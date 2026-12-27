@@ -340,7 +340,7 @@ func (g *GitOps) MergeFromBase(cx *core.Scope) {
 
 func (g *GitOps) RenameBranch(cx *core.Scope) {
 	name := strings.TrimSpace(g.RenameText.GetUntracked())
-	if name == "" || g.Renaming.GetUntracked() || g.app.Client() == nil || g.app.SelectedWorkspace() == nil {
+	if name == "" || g.Renaming.GetUntracked() || g.app.Client() == nil || g.app.GitWorkspace() == nil {
 		return
 	}
 	g.Renaming.Set(true)

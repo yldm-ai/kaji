@@ -307,6 +307,9 @@ var Parameters = map[string][]string{
 	"RewindFilesChange":                 {"count"},
 	"RewindFilesKept":                   {"count"},
 	"RewindFilesMore":                   {"count"},
+	"SessionNotChanged":                 {"reason"},
+	"ComposerNoSuchMode":                {"name", "modes"},
+	"ComposerNoSuchAgent":               {"name", "agents"},
 	"ComposerHandedOff":                 {"provider"},
 	"ComposerModeSet":                   {"mode"},
 	"SlashCommandRan":                   {"command"},
@@ -1012,6 +1015,9 @@ type Translation struct {
 	RewindFilesChange                 func(count int) string
 	RewindFilesKept                   func(count int) string
 	RewindFilesMore                   func(count string) string
+	SessionNotChanged                 func(reason string) string
+	ComposerNoSuchMode                func(name string, modes string) string
+	ComposerNoSuchAgent               func(name string, agents string) string
 	ComposerHandedOff                 func(provider string) string
 	ComposerModeSet                   func(mode string) string
 	SlashCommandRan                   func(command string) string
@@ -22684,6 +22690,9 @@ func init() {
 		i18n.MessageSpec{Key: "rewindFilesChange", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "rewindFilesKept", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "rewindFilesMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionNotChanged", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerNoSuchMode", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "modes", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerNoSuchAgent", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "agents", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerHandedOff", Params: []i18n.Param{{Name: "provider", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerModeSet", Params: []i18n.Param{{Name: "mode", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "slashCommandRan", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
@@ -23679,6 +23688,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RewindFilesMore != nil {
 		s.RewindFilesMore = t.RewindFilesMore
+	}
+	if t.SessionNotChanged != nil {
+		s.SessionNotChanged = t.SessionNotChanged
+	}
+	if t.ComposerNoSuchMode != nil {
+		s.ComposerNoSuchMode = t.ComposerNoSuchMode
+	}
+	if t.ComposerNoSuchAgent != nil {
+		s.ComposerNoSuchAgent = t.ComposerNoSuchAgent
 	}
 	if t.ComposerHandedOff != nil {
 		s.ComposerHandedOff = t.ComposerHandedOff
@@ -37125,6 +37143,153 @@ func ComposerFreshConversation(cx *core.Scope) string {
 // ComposerFreshConversation is the package's ComposerFreshConversation in the language of msgs.
 func (msgs Messages) ComposerFreshConversation() string {
 	return msgs.text(textComposerFreshConversation)
+}
+
+// SessionNotChanged says "The session was not changed: {reason}"
+// in the language the app shows under cx.
+//
+// The host refused a change of a session's agent, model, mode or options, or could not be asked. reason is its own words.
+func SessionNotChanged(cx *core.Scope, reason string) string {
+	return For(cx).SessionNotChanged(reason)
+}
+
+// SessionNotChanged is the package's SessionNotChanged in the language of msgs.
+func (msgs Messages) SessionNotChanged(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionNotChanged(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionNotChanged", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionNotChanged; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionNotChanged", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionNotChanged; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The session was not changed: " + msgs.arg(reason)
+		case "ja":
+			return "セッションを変更できませんでした：" + reason
+		case "zh-Hans":
+			return "会话未更改：" + reason
+		}
+	}
+}
+
+// ComposerNoSuchMode says "There is no mode \"{name}\" here. It has: {modes}"
+// in the language the app shows under cx.
+//
+// After /mode with a name the agent does not have.
+func ComposerNoSuchMode(cx *core.Scope, name string, modes string) string {
+	return For(cx).ComposerNoSuchMode(name, modes)
+}
+
+// ComposerNoSuchMode is the package's ComposerNoSuchMode in the language of msgs.
+func (msgs Messages) ComposerNoSuchMode(name string, modes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerNoSuchMode(name, modes))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerNoSuchMode", name, modes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerNoSuchMode; f != nil {
+					return f(name, modes)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerNoSuchMode", name, modes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerNoSuchMode; f != nil {
+					return f(name, modes)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "There is no mode \"" + msgs.arg(name) + "\" here. It has: " + msgs.arg(modes)
+		case "ja":
+			return "モード「" + name + "」はありません。使えるモード：" + modes
+		case "zh-Hans":
+			return "没有名为“" + name + "”的模式。可用的模式：" + modes
+		}
+	}
+}
+
+// ComposerNoSuchAgent says "There is no agent \"{name}\" ready. Ready are: {agents}"
+// in the language the app shows under cx.
+//
+// After /handoff with a name no ready agent has.
+func ComposerNoSuchAgent(cx *core.Scope, name string, agents string) string {
+	return For(cx).ComposerNoSuchAgent(name, agents)
+}
+
+// ComposerNoSuchAgent is the package's ComposerNoSuchAgent in the language of msgs.
+func (msgs Messages) ComposerNoSuchAgent(name string, agents string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerNoSuchAgent(name, agents))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerNoSuchAgent", name, agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerNoSuchAgent; f != nil {
+					return f(name, agents)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerNoSuchAgent", name, agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerNoSuchAgent; f != nil {
+					return f(name, agents)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "There is no agent \"" + msgs.arg(name) + "\" ready. Ready are: " + msgs.arg(agents)
+		case "ja":
+			return "使えるエージェントに「" + name + "」はありません。使えるエージェント：" + agents
+		case "zh-Hans":
+			return "没有可用的智能体“" + name + "”。可用的有：" + agents
+		}
+	}
 }
 
 // ComposerHandedOff says "Handed off to {provider}"

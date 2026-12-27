@@ -2355,22 +2355,12 @@ func (s *AppState) handleSlashCommand(text string) bool {
 	switch cmd {
 	case "/mode":
 		if len(fields) >= 2 {
-			mode := fields[1]
-			s.ComposerMode.Set(mode)
-			if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
-				s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: agID, Mode: mode})
-			}
-			s.NotifyInfo(locales.ComposerModeSet(s.Scope, mode))
+			s.switchModeByName(text, rawArgs)
 			return true
 		}
 	case "/handoff":
 		if len(fields) >= 2 {
-			target := fields[1]
-			s.ComposerProvider.Set(target)
-			if agID := s.SelectedSessionID.GetUntracked(); agID != "" {
-				s.UpdateActiveSession(protocol.UpdateSessionRequest{SessionID: agID, Provider: target})
-			}
-			s.NotifyInfo(locales.ComposerHandedOff(s.Scope, target))
+			s.handOffByName(text, rawArgs)
 			return true
 		}
 	case "/goal":
@@ -2683,29 +2673,6 @@ func (s *AppState) failureReason(err error) string {
 		return locales.HostAnswerTimeout(s.Scope)
 	}
 	return err.Error()
-}
-
-func (s *AppState) UpdateActiveSession(req protocol.UpdateSessionRequest) {
-	cl := s.Client()
-	if cl == nil || req.SessionID == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		ag, err := cl.UpdateSession(ctx, req)
-		s.Scope.Post(func() {
-			if err == nil {
-				s.upsertSession(ag)
-				return
-			}
-			s.NotifyError(s.failureReason(err))
-			// The composer already shows the choice, so it goes back to what the session works with.
-			if kept := s.sessionUntracked(req.SessionID); kept != nil && s.SelectedSessionID.GetUntracked() == req.SessionID {
-				s.composeLike(*kept)
-			}
-		})
-	}()
 }
 
 // ResolvePermission answers a session's permission request with dec. An "always" covers only the command when the request names what it does.

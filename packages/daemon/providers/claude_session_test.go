@@ -474,3 +474,42 @@ func TestSubagentModelFollowsItsAnswers(t *testing.T) {
 		}
 	}
 }
+
+// Claude waits for the answer to every request it makes, and says when it no longer needs one.
+func TestClaudeRequestsAreAnsweredOrWithdrawn(t *testing.T) {
+	const done = `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]},"session_id":"s"}'
+echo '{"type":"result","subtype":"success","session_id":"s"}'
+while read -r line; do :; done
+`
+	for _, tc := range []struct{ name, body string }{
+		{"a question of an MCP server", `echo '{"type":"control_request","request_id":"e1","request":{"subtype":"elicitation","mcp_server_name":"m","message":"Which one?"}}'
+await '"action":"decline"'
+`},
+		{"a request Kaji does not know", `echo '{"type":"control_request","request_id":"u1","request":{"subtype":"from_a_later_version"}}'
+await '"subtype":"error"'
+`},
+		{"a withdrawn permission", `echo '{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
+while [ ! -e "$ASKED" ]; do sleep 0.05; done
+echo '{"type":"control_cancel_request","request_id":"p1"}'
+while [ ! -e "$ASKED.over" ]; do sleep 0.05; done
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: scriptedAgent(t, "await '\"user\"'\n"+tc.body+done)})
+			t.Cleanup(func() { cl.CloseSession("se-1") })
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			asked := filepath.Join(t.TempDir(), "asked")
+			res, err := cl.RunTurn(ctx, TurnRequest{SessionID: "se-1", Cwd: t.TempDir(), Prompt: "hi", Env: map[string]string{"ASKED": asked},
+				AskPermission: func(ctx context.Context, _ protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+					_ = os.WriteFile(asked, nil, 0o600)
+					<-ctx.Done()
+					_ = os.WriteFile(asked+".over", nil, 0o600)
+					return protocol.PermissionDeny, ctx.Err()
+				}}, newRecordingSink())
+			if err != nil || res.LastText != "done" {
+				t.Fatalf("text = %q, err = %v", res.LastText, err)
+			}
+		})
+	}
+}
