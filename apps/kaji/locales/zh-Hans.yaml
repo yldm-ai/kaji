@@ -438,6 +438,8 @@ sessionTurnRepeatedCall:
   message: "{tool} 以相同的输入和结果连续运行了 {calls} 次"
 turnServiceAway:
   message: "暂时连不上模型。"
+turnFolderHeld:
+  message: "项目文件夹打不开。如果电脑上正在询问是否允许 Kaji 访问，请先在电脑上回答，然后再试一次。"
 turnSignIn:
   message: "{agent} 尚未登录，或密钥被拒绝。"
 turnNoCredit:
@@ -4257,6 +4259,12 @@ remoteStopWaiting:
   message: "「{name}」仍在 {host} 上运行，连上那台电脑后会立即停止。"
 remoteStopStopped:
   message: "已停止 {host} 上的「{name}」。"
+chatAnswerAllowed:
+  message: "{who} 在 {service} 中允许了这一次：{subject}"
+chatAnswerDenied:
+  message: "{who} 在 {service} 中拒绝了：{subject}"
+chatAnswerAnswered:
+  message: "{who} 在 {service} 中回答了：{subject} {answer}"
 remoteStopLeft:
   message: "{host} 上的「{name}」已接到别的任务，没有停止。"
 remoteStopOff:
@@ -6484,6 +6492,12 @@ botsWhoCanAskEmpty:
   message: 仅你可以向此机器人提问。
 botsWhoCanAskAdd:
   message: 允许访问
+botsChatEdit:
+  message: 编辑
+botsChatPrompt:
+  message: 此聊天的指令
+botsMayDecide:
+  message: 可在聊天中批准
 botsKeepOnlyMe:
   message: 仅限本人
 botsGroupMembers:

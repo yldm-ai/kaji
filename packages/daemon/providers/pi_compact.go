@@ -38,11 +38,24 @@ func piCompactError(err error) error {
 // readPiCompactResult reads the compact command's result (CompactionResult{summary, firstKeptEntryId, tokensBefore}).
 func readPiCompactResult(data json.RawMessage) *protocol.CompactionDetail {
 	var res struct {
+		Summary      string  `json:"summary"`
 		TokensBefore float64 `json:"tokensBefore"`
 	}
 	out := &protocol.CompactionDetail{Trigger: protocol.CompactionManual}
-	if json.Unmarshal(data, &res) == nil && res.TokensBefore > 0 {
-		out.BeforeTokens = int(res.TokensBefore)
+	if json.Unmarshal(data, &res) == nil {
+		out.BeforeTokens, out.Kept = max(int(res.TokensBefore), 0), strings.TrimSpace(res.Summary)
+	}
+	return out
+}
+
+// piCompaction reads what Pi says about a compaction it did by itself, live or in its file of the conversation.
+func piCompaction(result map[string]any) *protocol.CompactionDetail {
+	out := &protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Kept: firstString(result, "summary")}
+	if before, ok := finiteNumber(result["tokensBefore"]); ok && before > 0 {
+		out.BeforeTokens = int(before)
+	}
+	if after, ok := finiteNumber(result["estimatedTokensAfter"]); ok && after > 0 {
+		out.AfterTokens = int(after)
 	}
 	return out
 }

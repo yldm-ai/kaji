@@ -135,6 +135,13 @@ func (m *Manager) AppendPluginTimeline(req protocol.SessionTimelineAppendRequest
 	})
 }
 
+// Note adds a notice to the conversation of a session.
+func (m *Manager) Note(sessionID string, item protocol.TimelineItem) error {
+	item.Type, item.ID = protocol.TimelineNotification, "note-"+uuid.NewString()[:8]
+	_, err := m.appendLiveTimelineItem(sessionID, item)
+	return err
+}
+
 // appendLiveTimelineItem appends an item outside the provider's own stream to a session's timeline, in its active turn, and streams it to clients.
 func (m *Manager) appendLiveTimelineItem(sessionID string, item protocol.TimelineItem) (protocol.TimelineRow, error) {
 	m.mu.RLock()

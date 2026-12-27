@@ -167,6 +167,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"computer_set_text":   protocol.PermDaemonManage,
 	"browser_logs":        protocol.PermWorkspaceRead,
 	"browser_wait":        protocol.PermWorkspaceRead,
+	"browser_read":        protocol.PermWorkspaceRead,
 	"browser_new_tab":     protocol.PermWorkspaceWrite,
 	"browser_close_tab":   protocol.PermWorkspaceWrite,
 	"browser_resize":      protocol.PermWorkspaceWrite,
@@ -184,6 +185,7 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"browser_forward":     protocol.PermWorkspaceWrite,
 	"browser_reload":      protocol.PermWorkspaceWrite,
 	"browser_evaluate":    protocol.PermWorkspaceWrite,
+	"browser_dialog":      protocol.PermWorkspaceWrite,
 
 	// Visuals. render_visual is only registered for Kaji sessions, so outside principals never see it.
 	"render_visual": protocol.PermWorkspaceWrite,

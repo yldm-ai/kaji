@@ -33,14 +33,14 @@ func newDaemonCmd() *cobra.Command {
 			if listen == "" {
 				listen = os.Getenv("KAJI_LISTEN")
 			}
-			webHandler, err := resolveWebUI(webUI, webUIDir)
+			webHandler, fetchWebApp, err := resolveWebUI(webUI, webUIDir)
 			if err != nil {
 				return err
 			}
 			if !desktopManaged && !practice && selfupdate.Supported {
-				return daemoncmd.RunDaemon(listen, serviceManaged, webHandler)
+				return daemoncmd.RunDaemon(listen, serviceManaged, webHandler, fetchWebApp)
 			}
-			return daemoncmd.RunDaemonForeground(listen, desktopManaged, serviceManaged, webHandler, practice)
+			return daemoncmd.RunDaemonForeground(listen, desktopManaged, serviceManaged, webHandler, fetchWebApp, practice)
 		},
 	}
 	runCmd.Flags().StringVar(&listen, "listen", "", "Listen address (default 127.0.0.1:6767)")
@@ -49,7 +49,7 @@ func newDaemonCmd() *cobra.Command {
 	_ = runCmd.Flags().MarkHidden("desktop-managed")
 	runCmd.Flags().BoolVar(&serviceManaged, "service-managed", false, "Mark the daemon as run by launchd or systemd (`kaji daemon service install`)")
 	_ = runCmd.Flags().MarkHidden("service-managed")
-	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the bundled web UI at the daemon's HTTP origin ($KAJI_WEB_UI_ENABLED)")
+	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the web app, downloaded from the release if this kaji has none built in, at the daemon's HTTP origin ($KAJI_WEB_UI_ENABLED)")
 	runCmd.Flags().StringVar(&webUIDir, "web-ui-dir", "", "Serve the web UI from this `nsgo build -target web` directory ($KAJI_WEB_UI_DIR)")
 
 	var anyTLSLink string

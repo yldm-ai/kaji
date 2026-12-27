@@ -33,7 +33,7 @@ import (
 )
 
 // RunDaemon runs a standalone daemon, which replaces itself by other versions, until SIGINT/SIGTERM or a shutdown RPC.
-func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler) error {
+func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler, fetchWebApp bool) error {
 	inherited, replaced, err := selfupdate.Inherit()
 	if err != nil {
 		slog.Warn("take over from the previous daemon", "err", err)
@@ -64,7 +64,7 @@ func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler) erro
 			return err
 		}
 	}
-	r := &standalone{home: home, exe: exe, serviceManaged: serviceManaged, webHandler: webHandler, inherited: inherited,
+	r := &standalone{home: home, exe: exe, serviceManaged: serviceManaged, webHandler: webHandler, fetchWebApp: fetchWebApp, inherited: inherited,
 		intents: make(chan server.LifecycleIntent, 1), closed: make(chan error, 1), ready: make(chan struct{})}
 	started := func() {}
 	if replaced {
@@ -156,6 +156,7 @@ type standalone struct {
 	home, exe      string
 	serviceManaged bool
 	webHandler     http.Handler
+	fetchWebApp    bool
 	inherited      selfupdate.Handover
 	intents        chan server.LifecycleIntent
 	// closed delivers why the process ends after its daemon closed for a replacement that did not come.
@@ -178,6 +179,7 @@ func (r *standalone) start() (*server.Daemon, error) {
 		ServiceManaged: r.serviceManaged,
 		WorkerBinary:   r.exe,
 		WebUIHandler:   r.webHandler,
+		WebUI:          r.fetchWebApp,
 		Listener:       ln,
 		Scripts:        r.inherited.Scripts,
 		Versions:       r.versions,

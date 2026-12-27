@@ -43,7 +43,8 @@ type Conn struct {
 	nextID atomic.Uint64
 	closed atomic.Bool
 
-	sendMu     sync.Mutex
+	// sending is held by the message that is being written. A peer that stops reading may keep it for as long as it lives.
+	sending    chan struct{}
 	mu         sync.Mutex
 	readErr    error
 	pending    map[uint64]chan rpcResult
@@ -62,6 +63,7 @@ func New(w io.WriteCloser, r io.Reader, opts Options) *Conn {
 	c := &Conn{
 		w:       w,
 		opts:    opts,
+		sending: make(chan struct{}, 1),
 		pending: make(map[uint64]chan rpcResult, 8),
 		drained: make(chan struct{}),
 	}
@@ -71,7 +73,7 @@ func New(w io.WriteCloser, r io.Reader, opts Options) *Conn {
 	return c
 }
 
-// Call sends a request and waits for its result. A nil params omits the member. When the peer's output ends first the error wraps the read failure, or is io.EOF when the output simply ended.
+// Call sends a request and waits for its result, but no longer than ctx even while the peer does not read what is sent. A nil params omits the member. When the peer's output ends first the error wraps the read failure, or is io.EOF when the output simply ended.
 func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	if c.closed.Load() {
 		return nil, c.closedCallErr(method)
@@ -84,29 +86,47 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 	}
 	done := make(chan rpcResult, 1)
 
-	c.sendMu.Lock()
+	select {
+	case c.sending <- struct{}{}:
+	default:
+		select {
+		case c.sending <- struct{}{}:
+		case <-ctx.Done():
+			releaseLineEncoder(pe)
+			return nil, ctx.Err()
+		}
+	}
 	c.mu.Lock()
 	if c.closed.Load() {
 		c.mu.Unlock()
-		c.sendMu.Unlock()
+		<-c.sending
 		releaseLineEncoder(pe)
 		return nil, c.closedCallErr(method)
 	}
 	c.pending[n] = done
 	c.mu.Unlock()
 
-	_, werr := c.w.Write(pe.buf.Bytes())
-	c.sendMu.Unlock()
-	releaseLineEncoder(pe)
-	if werr != nil {
-		c.mu.Lock()
-		delete(c.pending, n)
-		closed := c.closed.Load()
-		c.mu.Unlock()
-		if closed {
-			return nil, c.closedCallErr(method)
+	// A message is never cut short, so one the peer does not take is left to be written when the caller gives up.
+	written := make(chan error, 1)
+	go func() {
+		_, err := c.w.Write(pe.buf.Bytes())
+		<-c.sending
+		releaseLineEncoder(pe)
+		written <- err
+	}()
+	select {
+	case <-ctx.Done():
+	case werr := <-written:
+		if werr != nil {
+			c.mu.Lock()
+			delete(c.pending, n)
+			closed := c.closed.Load()
+			c.mu.Unlock()
+			if closed {
+				return nil, c.closedCallErr(method)
+			}
+			return nil, &peerGoneError{werr}
 		}
-		return nil, &peerGoneError{werr}
 	}
 
 	select {
@@ -164,14 +184,14 @@ func (c *Conn) Notify(method string, params any) error {
 		releaseLineEncoder(pe)
 		return err
 	}
-	c.sendMu.Lock()
+	c.sending <- struct{}{}
 	if c.closed.Load() {
-		c.sendMu.Unlock()
+		<-c.sending
 		releaseLineEncoder(pe)
 		return jsonrpc2.ErrClosed
 	}
 	_, werr := c.w.Write(pe.buf.Bytes())
-	c.sendMu.Unlock()
+	<-c.sending
 	releaseLineEncoder(pe)
 	if werr != nil {
 		return &peerGoneError{werr}
@@ -261,14 +281,14 @@ func (r *Request) Reply(result any, err error) error {
 		releaseLineEncoder(pe)
 		return encErr
 	}
-	r.conn.sendMu.Lock()
+	r.conn.sending <- struct{}{}
 	if r.conn.closed.Load() {
-		r.conn.sendMu.Unlock()
+		<-r.conn.sending
 		releaseLineEncoder(pe)
 		return jsonrpc2.ErrClosed
 	}
 	_, werr := r.conn.w.Write(pe.buf.Bytes())
-	r.conn.sendMu.Unlock()
+	<-r.conn.sending
 	releaseLineEncoder(pe)
 	if werr != nil {
 		return &peerGoneError{werr}
