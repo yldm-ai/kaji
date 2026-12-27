@@ -77,9 +77,11 @@ type Options struct {
 	// Self is the serverId of this daemon.
 	Self string
 	// Node is this computer as a node of another daemon, and Left whether it was removed from the fleet.
-	Node   *Node
-	Left   func() bool
-	Logger *slog.Logger
+	Node *Node
+	Left func() bool
+	// OnCredential hears that a node got a credential, once it exists, or that it was taken back; it may be nil.
+	OnCredential func(issued bool, c protocol.NodeCredential)
+	Logger       *slog.Logger
 }
 
 // Manager issues, renews and revokes the credentials of all nodes. What it does follows from the hosts, the settings and the record alone, so whatever a restart or an error interrupts is done in a later round.
@@ -335,8 +337,15 @@ func (m *Manager) revoke(ctx context.Context, c protocol.NodeCredential, why str
 		now := time.Now().UTC()
 		c.RevokedAt, c.Reason, c.Error = &now, why, ""
 		m.o.Logger.Info("revoked a credential of a node", "node", c.Node, "kind", c.Kind, "name", c.Name, "reason", why)
+		m.report(false, c)
 	}
 	return errors.Join(err, m.o.Store.SaveNodeCredential(c))
+}
+
+func (m *Manager) report(issued bool, c protocol.NodeCredential) {
+	if m.o.OnCredential != nil {
+		m.o.OnCredential(issued, c)
+	}
 }
 
 func toolEnv(c protocol.NodeCredential) []string {
@@ -361,6 +370,7 @@ func (m *Manager) issue(ctx context.Context, c protocol.NodeCredential, create f
 	err := create(issueCtx, c)
 	if err == nil {
 		m.o.Logger.Info("issued a credential to a node", "node", c.Node, "kind", c.Kind, "name", c.Name, "scope", c.Scope)
+		m.report(true, c)
 		return c, nil
 	}
 	// The answer may only have been lost. When it cannot be taken back now either, the record stays and a later round does it.

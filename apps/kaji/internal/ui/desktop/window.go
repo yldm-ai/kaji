@@ -1,0 +1,171 @@
+package desktop
+
+import (
+	"sync"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// WindowLimits keep a window at a width the desktop's layout has room in.
+var WindowLimits = core.WindowConstraints{MinWidth: 600}
+
+// installNewWindow lets the app open more windows, each with its own navigation and workspace selection over the same host (Paseo desktop window-manager.ts: New Window and open-in-new-window).
+func installNewWindow(cx *core.Scope, app *state.AppState, studio StudioLayout) {
+	if !desktop.IsAvailable(cx) {
+		return
+	}
+	app.Shell.OpenWindowWithWS = func(wsID string) {
+		opts := windowOptions(app)
+		opts.StudioApp = studio != nil
+		title := "Kaji Desktop"
+		if studio != nil {
+			title = "Kaji Studio"
+		}
+		key := ""
+		if wsID != "" {
+			for _, w := range app.Workspaces.GetUntracked() {
+				if w.ID == wsID {
+					title = w.Title + " — " + title
+				}
+			}
+			key = "workspace:" + wsID
+		}
+		frame := desktop.Frame(cx)
+		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden, Constraints: WindowLimits}, func(wcx *core.Scope) core.Node {
+			return Root{Studio: studio, App: state.NewAppState(wcx, opts), Secondary: true, InitialWorkspaceID: wsID}
+		})
+	}
+}
+
+// windowOptions starts a new window on the active host, with what it takes to connect to it, and knows this computer's daemon for when the user goes back to that.
+func windowOptions(app *state.AppState) state.BootOptions {
+	opts := state.BootOptions{SkipFirstRun: true, LocalHomeDir: app.DaemonHome(), Tailnet: app.Tailnet, Cloudflare: app.Cloudflare.Shared()}
+	active := app.ActiveHostID.GetUntracked()
+	for _, h := range app.Hosts.GetUntracked() {
+		if h.IsLocal {
+			opts.DaemonURL = h.URL
+		} else if h.ID == active {
+			opts.Host = &h
+		}
+	}
+	return opts
+}
+
+// selectInitialWorkspace opens wsID in a new window once the host listed it.
+func selectInitialWorkspace(cx *core.Scope, app *state.AppState, wsID string) {
+	if wsID == "" {
+		return
+	}
+	done := false
+	cx.Effect(func() {
+		if done {
+			return
+		}
+		list := app.Workspaces.Get()
+		for _, w := range list {
+			if w.ID == wsID {
+				done = true
+				cx.Untrack(func() { app.SelectWorkspace(wsID) })
+				return
+			}
+		}
+	})
+}
+
+// Keep the last regular frame for Restore. The launch options own the initial zoom even when the previous session ended in a smaller window.
+func rememberWindowFrame(cx *core.Scope, app *state.AppState) {
+	if !desktop.IsAvailable(cx) {
+		return
+	}
+
+	var (
+		mu      sync.Mutex
+		timer   *time.Timer
+		pending state.WindowState
+		seq     uint64
+	)
+	cx.Effect(func() {
+		f := desktop.Frame(cx)
+		if desktop.Maximized(cx) || desktop.FullScreen(cx) || f.Width <= 0 || f.Height <= 0 {
+			return
+		}
+		next := state.WindowState{X: float64(f.X), Y: float64(f.Y), Width: float64(f.Width), Height: float64(f.Height), Saved: true}
+		mu.Lock()
+		pending = next
+		seq++
+		// A drag reports a frame per step; store the one it ends on, reusing one timer across resize steps.
+		if timer == nil {
+			timer = time.AfterFunc(400*time.Millisecond, func() {
+				mu.Lock()
+				ws := pending
+				mine := seq
+				mu.Unlock()
+				app.Scope.Post(func() {
+					mu.Lock()
+					current := seq
+					mu.Unlock()
+					if mine == current {
+						_ = app.Shell.WindowState.Set(ws)
+					}
+				})
+			})
+		} else {
+			timer.Reset(400 * time.Millisecond)
+		}
+		mu.Unlock()
+	})
+	cx.Cleanup(func() {
+		mu.Lock()
+		seq++
+		if timer != nil {
+			timer.Stop()
+		}
+		mu.Unlock()
+	})
+}
+
+// Both clients start with language and tool setup. Only Studio offers company setup and only Desktop announces Desktop releases.
+func showFirstRunSheets(cx *core.Scope, app *state.AppState, tools func() bool, studio bool) {
+	if app.SkipFirstRun() {
+		return
+	}
+	sh, company := app.Shell, app.StudioCompany
+	// asked is the host the setup prompt was last decided for, first that none was yet. Only the first host of a session may open the full first-run wizard; a host switched to later offers its company setup alone.
+	asked, first, news := "", true, false
+	cx.Effect(func() {
+		if app.ConnStatus.Get() != "connected" {
+			return
+		}
+		if host := app.ActiveHostID.Get(); first || host != asked {
+			if studio && company.CanEdit() && !company.Settled.Get() {
+				return
+			}
+			asked = host
+			cx.Untrack(func() {
+				switch {
+				case first && !sh.OnboardingCompleted.Get():
+					sh.StartOnboarding(state.OnboardingFirstRunSteps(studio && company.SetupDue()))
+					access := app.ServerInfo.Get().Access
+					if access.Allows(protocol.PermWorkspaceManage) && access.Allows(protocol.PermWorkspaceRead) {
+						sh.RefreshProjectSuggestions()
+					}
+				case studio && company.SetupDue() && !sh.OnboardingOpen.Get():
+					sh.StartOnboarding([]int{state.OnboardingCompany})
+				}
+				first = false
+			})
+		}
+		if studio || news || sh.OnboardingOpen.Get() || !tools() {
+			return
+		}
+		news = true
+		cx.Untrack(func() {
+			sh.OpenWhatsNew(changelog.NewerThan(changelog.Latest(), sh.LastSeenRelease.Get()), true)
+		})
+	})
+}

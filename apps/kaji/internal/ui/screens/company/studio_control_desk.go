@@ -10,7 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
+
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -482,7 +482,7 @@ func (d *ControlDesk) Reassign(cx *core.Scope, emp ControlEmployee) core.Node {
 		rm := r
 		roomMenuItems = append(roomMenuItems, motion.MenuItem{
 			TestID:   "studio-ctrl-move-room-" + rm.ID,
-			Icon:     studio.StationIcon(d.Deps.Kind(), rm.ID, targetLvl),
+			Icon:     StationIcon(d.Deps.Kind(), rm.ID, targetLvl),
 			TextFunc: func() string { return d.Deps.RoomName(rm.ID, targetLvl) },
 			OnSelect: func() { d.MoveRoom.Set(rm.ID) },
 		})
@@ -519,7 +519,7 @@ func (d *ControlDesk) Reassign(cx *core.Scope, emp ControlEmployee) core.Node {
 					Open:         roomMenuOpen.Get,
 					OnOpenChange: func(v bool, _ base.Reason) { roomMenuOpen.Set(v) },
 					LabelFunc:    func() string { return d.Deps.RoomName(targetRm, targetLvl) },
-					Trigger:      ui.Button{Icon: studio.StationIcon(d.Deps.Kind(), targetRm, targetLvl), TextFunc: func() string { return d.Deps.RoomName(targetRm, targetLvl) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall},
+					Trigger:      ui.Button{Icon: StationIcon(d.Deps.Kind(), targetRm, targetLvl), TextFunc: func() string { return d.Deps.RoomName(targetRm, targetLvl) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall},
 					Children:     roomMenuItems,
 				},
 				motion.Button{
@@ -575,7 +575,7 @@ func (d *ControlDesk) DispatchTarget(cx *core.Scope) core.Node {
 		}
 		items = append(items, motion.MenuItem{
 			TestID:   "studio-ctrl-dispatch-" + r.ID,
-			Icon:     func() *core.SVG { return studio.StationIcon(d.Deps.Kind(), r.ID, floor())() },
+			Icon:     func() *core.SVG { return StationIcon(d.Deps.Kind(), r.ID, floor())() },
 			TextFunc: func() string { return d.Deps.RoomName(r.ID, floor()) },
 			OnSelect: func() { d.dispatchRoom.Set(r.ID) },
 		})
