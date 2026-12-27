@@ -31,6 +31,8 @@ type Options struct {
 	BroadcastDelivery bool
 	ClientName        string // optional display name reported in hello clientInfo
 	Platform          string // optional platform reported in hello clientInfo
+	// Language, when set, is asked at each connection for the BCP 47 tag of the language the app shows.
+	Language func() string
 	// Dialer, when set, replaces the WebSocket dial (used for routed sessions through another daemon and for Tailscale hosts).
 	Dialer func(ctx context.Context) (relay.Transport, error)
 	// Permissions, when set, limits the session to these (protocol.Envelope.Permissions).

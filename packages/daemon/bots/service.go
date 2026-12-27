@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -71,7 +72,8 @@ type Service struct {
 	studio        sync.WaitGroup
 	reportWake    chan struct{}
 	practiceStart chan func(error)
-	lastReport    string // Owned by the background scheduler.
+	appLanguage   atomic.Pointer[string] // of the app that connected last, nil until one did
+	lastReport    string                 // Owned by the background scheduler.
 	studioMu      sync.Mutex
 	suggestionMu  sync.Mutex
 	accountMu     sync.Mutex

@@ -22,6 +22,7 @@ import (
 	"github.com/nsgo-dev/nsgo/audio"
 	"github.com/nsgo-dev/nsgo/audio/voice"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/microphone"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -698,6 +699,9 @@ type AppState struct {
 	cfgReadHost *core.Signal[string]
 	cfgWaiting  []waitingConfigEdit
 
+	// language is the language the app is shown in, for the greeting of a computer: dials run off the graph's goroutine.
+	language atomic.Pointer[string]
+
 	studioSubsMu      sync.Mutex
 	studioSubSeq      uint64
 	kilnProgressSubs  map[uint64]func(protocol.KilnProgressEvent)
@@ -1082,6 +1086,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		s.Live = newLiveState(cx, s)
 	}
 	s.watchDictation(cx)
+	// Before the first dial below: the language goes with the greeting.
+	s.language.Store(new(i18n.Language(cx)))
+	cx.Effect(func() { s.language.Store(new(i18n.Language(cx))) })
 
 	cx.Cleanup(func() {
 		s.shutdown()
@@ -1129,6 +1136,13 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		go s.bootstrap()
 	}
 	return s
+}
+
+func (s *AppState) shownLanguage() string {
+	if language := s.language.Load(); language != nil {
+		return *language
+	}
+	return ""
 }
 
 func (s *AppState) shutdown() {
@@ -1374,6 +1388,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		Dialer:     s.dialerFor(host, noLAN),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
+		Language:   s.shownLanguage,
 	}, client.EventHandlers{
 		OnEvent: func(sm protocol.SessionMessage) {
 			switch sm.Type {

@@ -538,9 +538,9 @@ func (s *session) page() protocol.FetchTimelineResponse {
 		StartCursor: &protocol.TimelineCursor{Epoch: s.Epoch, Seq: 1}, EndCursor: &protocol.TimelineCursor{Epoch: s.Epoch, Seq: s.LastSequence}}
 }
 
-// info is what the host says of itself on every connection.
+// info is what the host says of itself on every connection. It has no version, being a part of the app.
 func (h *Host) info() protocol.ServerInfoPayload {
-	return protocol.ServerInfoPayload{Status: "server_info", ServerID: ID, Hostname: h.w.host, Version: "demo", ProtocolVersion: protocol.ProtocolVersion, MinProtocolVersion: protocol.MinProtocolVersion, OS: "darwin", Arch: "arm64", HomeDir: root, Generation: 1,
+	return protocol.ServerInfoPayload{Status: "server_info", ServerID: ID, Hostname: h.w.host, ProtocolVersion: protocol.ProtocolVersion, MinProtocolVersion: protocol.MinProtocolVersion, OS: "darwin", Arch: "arm64", HomeDir: root, Generation: 1,
 		Features: protocol.ServerFeatures{OwnedSubscriptions: true, DirectorySync: true, SelectiveSessionTimeline: true, WholeTurnTimeline: true, Worktrees: true},
 		Access:   &protocol.SessionAccess{PrincipalID: "demo", Permissions: []protocol.DaemonPermission{protocol.PermDaemonRead, protocol.PermWorkspaceRead, protocol.PermWorkspaceWrite, protocol.PermWorkspaceManage}}}
 }

@@ -42,6 +42,8 @@ type Notice struct {
 	Icon   Icon
 	Tint   func() core.Color
 	Title  func() string
+	// OnPress, when set, opens what the notice is about, with a chevron behind the title.
+	OnPress func()
 	// End closes or hides it, in a target of its own.
 	End      core.Node
 	Children []core.Node
@@ -52,6 +54,10 @@ func (n Notice) Render(cx *core.Scope) core.Node {
 	head := []core.Node{
 		core.View{Style: core.Style{Width: core.Pt(avatarSize), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, Children: []core.Node{theme.IconOf(n.Icon, 22, n.Tint)}},
 		Label(n.Title, TypeName.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(11, 0)}), colors.Text, 3),
+	}
+	if n.OnPress != nil {
+		head = []core.Node{base.Button{TestID: n.TestID + "-open", LabelFunc: n.Title, OnPress: func(core.PressEvent) { n.OnPress() }, Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}), StyleFunc: Pressed(cx),
+			Children: append(head, theme.Icon(lucide.ChevronRight, 18, colors.Faint))}}
 	}
 	right := Inset
 	if n.End != nil {
