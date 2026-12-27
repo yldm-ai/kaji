@@ -53,6 +53,10 @@ func runStandaloneHelper(args []string) int {
 			takeoverStartTimeout = time.Second
 			startServer = func(server.Options) (*server.Daemon, error) { select {} }
 		}
+		if server.Version == "0.5.0.0" {
+			// Only an official release has an updater.
+			server.Channel = server.ChannelRelease
+		}
 		if server.Version == "0.6.0.0" {
 			trialLife = 100 * time.Millisecond
 		}
@@ -364,7 +368,7 @@ func TestADaemonReplacesItselfBesideRunningWork(t *testing.T) {
 func TestATrialKeepsToItself(t *testing.T) {
 	first, other, _ := makeSwapTestBinaries(t)
 	t.Setenv(devrelease.TrialEnv, "1")
-	s := startStandalone(t, versionOf(t, first, "0.1.0.0").Binary)
+	s := startStandalone(t, versionOf(t, first, "0.5.0.0").Binary)
 	if v, err := s.cl.DaemonVersions(s.ctx); err != nil || v.Update != nil {
 		t.Errorf("a trial looks for updates: %+v, %v", v, err)
 	}
