@@ -1348,6 +1348,12 @@ skillsFromUser:
   message: "自分用"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: スキルを検索
+skillsNoMatch:
+  message: 一致するスキルはありません。
+skillsRead:
+  message: "{name} を読む"
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:

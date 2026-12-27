@@ -1388,6 +1388,12 @@ skillsFromUser:
   message: "Yours"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: Search skills
+skillsNoMatch:
+  message: No skill matches.
+skillsRead:
+  message: "Read {name}"
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:
