@@ -436,6 +436,12 @@ sessionTurnThoughtInCircles:
   message: "模型思考时一直在重复同一段内容，已停止本轮"
 sessionTurnRepeatedCall:
   message: "{tool} 以相同的输入和结果连续运行了 {calls} 次"
+turnServiceAway:
+  message: "暂时连不上模型。"
+turnSignIn:
+  message: "{agent} 尚未登录，或密钥被拒绝。"
+turnNoCredit:
+  message: "{agent} 所用的账号余额不足。"
 turnRetrySeconds:
   message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
 turnRetryMinutes:
@@ -3447,6 +3453,10 @@ settingsKajiTools:
   message: 为会话提供 Kaji 工具
 settingsKajiToolsDesc:
   message: 由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。
+settingsToolSearch:
+  message: 按需加载工具
+settingsToolSearchDesc:
+  message: 会话开始时只带子智能体工具，其他分组在搜索到时才加载，为上下文留出更多空间。
 settingsToolGroupOrchestration:
   message: 编排
 settingsToolGroupOrchestrationDesc:
@@ -4689,6 +4699,12 @@ daemonKeepAwakePartialNotice:
   message: "正在部分保持电脑唤醒"
 daemonKeepAwakeFailed:
   message: "无法保持唤醒：{reason}"
+settingsAgentIdle:
+  message: 释放空闲智能体的时间
+settingsAgentIdleDesc:
+  message: 释放无事可做的 Claude Code 占用的内存，下一条消息会让它接着原来的对话重新启动。
+settingsAgentIdleNever:
+  message: 从不
 daemonRunningWork:
   message: "运行中的工作"
 daemonRunningWorkDetail:
@@ -8873,6 +8889,10 @@ shellAgentCheckLogin:
   message: "检查登录状态"
 shellAgentSignedIn:
   message: "已登录"
+agentSetUp:
+  message: "设置智能体"
+agentSignedOut:
+  message: "{agent} 尚未登录。"
 shellAgentNotSignedIn:
   message: "未能确认登录状态。请重新登录或测试连接。"
 shellAgentLoginDone:

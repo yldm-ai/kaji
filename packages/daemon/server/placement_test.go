@@ -372,6 +372,8 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	cfg.BackupModels = []protocol.BackupModel{{Provider: "demo", Model: "kaji-careful"}}
 	cfg.QuickReplies = []string{"Run the tests"}
 	cfg.Worktrees.Root = t.TempDir()
+	cfg.KajiToolSearch = true
+	cfg.AgentIdleMinutes = 30
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -384,6 +386,8 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	delete(old, "backupModels")
 	delete(old, "quickReplies")
 	delete(old, "worktrees")
+	delete(old, "kajiToolSearch")
+	delete(old, "agentIdleMinutes")
 	if err := cl.Call(ctx, protocol.MsgDaemonConfigSetReq, old, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -405,11 +409,17 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	if got := d.cfgMgr.Config().Worktrees; got != cfg.Worktrees {
 		t.Errorf("worktrees are now %+v", got)
 	}
+	if !d.cfgMgr.Config().KajiToolSearch {
+		t.Error("kaji_tool_search is off now")
+	}
+	if got := d.cfgMgr.Config().AgentIdleMinutes; got != 30 {
+		t.Errorf("agent_idle_minutes is now %d", got)
+	}
 	cfg.BackupModels = append(cfg.BackupModels, cfg.BackupModels[0])
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
 		t.Error("a list with the same model twice was accepted")
 	}
-	cfg.BackupModels, cfg.QuickReplies, cfg.Worktrees.Root = nil, nil, ""
+	cfg.BackupModels, cfg.QuickReplies, cfg.Worktrees.Root, cfg.KajiToolSearch = nil, nil, "", false
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil || d.cfgMgr.Config().Worktrees.Root != "" {
 		t.Errorf("the folder for worktrees was not cleared: %+v, %v", d.cfgMgr.Config().Worktrees, err)
 	}
@@ -418,6 +428,9 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	}
 	if got := d.cfgMgr.Config().QuickReplies; len(got) != 0 {
 		t.Errorf("the quick replies were not cleared: %q", got)
+	}
+	if d.cfgMgr.Config().KajiToolSearch {
+		t.Error("kaji_tool_search was not turned off")
 	}
 }
 

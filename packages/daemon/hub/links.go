@@ -156,7 +156,8 @@ func (m *LinkManager) SetStanding(fn func(protocol.ConnectedHost) bool) {
 func (m *LinkManager) Report(from string, members []protocol.FleetMember) {
 	reported := make(map[string]protocol.FleetMember, len(members))
 	for _, f := range members {
-		if f.Left() || f.ServerID == m.localServerID {
+		// The control computer names all of its hosts. A member without a name is one that nobody can reach any more, such as an earlier installation that nobody removed.
+		if f.Left() || f.ServerID == m.localServerID || f.Name == "" {
 			continue
 		}
 		reported[f.ServerID] = protocol.FleetMember{ServerID: f.ServerID, Name: f.Name, Online: f.Online, Version: f.Version}
