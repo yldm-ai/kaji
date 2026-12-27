@@ -777,10 +777,7 @@ func (s *AppState) ReplaceSessionWithDraft(sessionID string) {
 
 // composeLike sets the composer up as session a is, also where a leaves the choice to its provider. What the composer last held can be another session's.
 func (s *AppState) composeLike(a protocol.SessionSnapshot) {
-	profile := ""
-	if slices.ContainsFunc(s.Profiles.GetUntracked(), func(p protocol.SessionProfile) bool { return p.ID == a.ProfileID }) {
-		profile = a.ProfileID
-	}
+	profile := s.knownProfile(a.ProfileID)
 	s.Scope.Batch(func() {
 		s.ComposerProvider.Set(a.Provider)
 		s.ComposerModel.Set(a.Model)
@@ -789,6 +786,14 @@ func (s *AppState) composeLike(a protocol.SessionSnapshot) {
 		s.ComposerOptions.Set(a.ProviderOptions)
 		s.SelectedProfileID.Set(profile)
 	})
+}
+
+// knownProfile is id while the host has that profile, else "".
+func (s *AppState) knownProfile(id string) string {
+	if slices.ContainsFunc(s.Profiles.GetUntracked(), func(p protocol.SessionProfile) bool { return p.ID == id }) {
+		return id
+	}
+	return ""
 }
 
 // StartNewSessionDraft opens the selected workspace's new-session draft with the create-session preferences.
