@@ -467,6 +467,10 @@ func cloneTimelineRows(src []protocol.TimelineRow) []protocol.TimelineRow {
 			cp := *it.RemoteStop
 			it.RemoteStop = &cp
 		}
+		if it.RemoteRuns != nil {
+			cp := *it.RemoteRuns
+			it.RemoteRuns = &cp
+		}
 		if it.Limit != nil {
 			cp := *it.Limit
 			it.Limit = &cp

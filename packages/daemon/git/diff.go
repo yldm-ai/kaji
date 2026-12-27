@@ -196,12 +196,13 @@ func (s *Service) DiffWithOptions(ctx context.Context, cwd string, opts DiffOpti
 		mode = protocol.DiffModeWorkingTree
 	}
 	resp := protocol.CheckoutDiffResponse{Cwd: cwd, Mode: mode}
+	if gitbin.Missing() {
+		resp.Problem = gitbin.ErrMissing.Error()
+		return resp, nil
+	}
 	layout, headID, ok := s.repoLayoutWithHeadID(ctx, cwd)
 	if !ok {
 		resp.Problem = cwd + " is not a git repository"
-		if gitbin.Missing() {
-			resp.Problem = gitbin.ErrMissing.Error()
-		}
 		return resp, nil
 	}
 	topLevel := layout.topLevel

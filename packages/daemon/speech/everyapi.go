@@ -114,7 +114,19 @@ func asrFrame(kind, flags, encoding byte, payload []byte) []byte {
 	return append(b, payload...)
 }
 
-var errASRFrame = errors.New("speech recognition sent a message that Kaji cannot read")
+var (
+	errASRFrame    = errors.New("speech recognition sent a message that Kaji cannot read")
+	asrGzipPool    sync.Pool
+	asrGunzipBuf   = sync.Pool{New: func() any { b := bytes.NewBuffer(make([]byte, 0, 1024)); return b }}
+	asrConfigFrame = func() []byte {
+		config, _ := json.Marshal(map[string]any{
+			"user":    map[string]any{"uid": "kaji"},
+			"audio":   map[string]any{"format": "pcm", "codec": "raw", "rate": dictationSampleRate, "bits": 16, "channel": 1},
+			"request": map[string]any{"model_name": "bigmodel", "enable_itn": true, "enable_punc": true},
+		})
+		return asrFrame(asrConfig, 0, asrJSON, config)
+	}()
+)
 
 // parseASRResult returns the text so far in a frame of the recognizer, and whether it is the final one.
 func parseASRResult(frame []byte) (text string, last bool, err error) {
@@ -151,14 +163,35 @@ func parseASRResult(frame []byte) (text string, last bool, err error) {
 		return "", false, errASRFrame
 	}
 	payload := rest[:size]
+	var gunzipBuf *bytes.Buffer
 	if encoding&0xf == asrGzip && len(payload) > 0 {
-		zr, err := gzip.NewReader(bytes.NewReader(payload))
+		br := bytes.NewReader(payload)
+		zr, _ := asrGzipPool.Get().(*gzip.Reader)
+		if zr == nil {
+			zr, err = gzip.NewReader(br)
+		} else {
+			err = zr.Reset(br)
+		}
 		if err != nil {
 			return "", false, errASRFrame
 		}
-		if payload, err = io.ReadAll(io.LimitReader(zr, asrMessageLimit)); err != nil {
+		gunzipBuf = asrGunzipBuf.Get().(*bytes.Buffer)
+		gunzipBuf.Reset()
+		_, err = io.Copy(gunzipBuf, io.LimitReader(zr, asrMessageLimit))
+		cerr := zr.Close()
+		asrGzipPool.Put(zr)
+		if err != nil || (cerr != nil && gunzipBuf.Len() < asrMessageLimit) {
+			if gunzipBuf.Cap() <= 64<<10 {
+				asrGunzipBuf.Put(gunzipBuf)
+			}
 			return "", false, errASRFrame
 		}
+		payload = gunzipBuf.Bytes()
+		defer func() {
+			if gunzipBuf.Cap() <= 64<<10 {
+				asrGunzipBuf.Put(gunzipBuf)
+			}
+		}()
 	}
 	last = flags&asrLast != 0
 	if len(payload) == 0 {
@@ -215,12 +248,7 @@ func (s *Service) recognize(ctx context.Context, audio <-chan []int16, partial f
 	defer conn.CloseNow()
 	conn.SetReadLimit(asrMessageLimit)
 
-	config, _ := json.Marshal(map[string]any{
-		"user":    map[string]any{"uid": "kaji"},
-		"audio":   map[string]any{"format": "pcm", "codec": "raw", "rate": dictationSampleRate, "bits": 16, "channel": 1},
-		"request": map[string]any{"model_name": "bigmodel", "enable_itn": true, "enable_punc": true},
-	})
-	if err := conn.Write(ctx, websocket.MessageBinary, asrFrame(asrConfig, 0, asrJSON, config)); err != nil {
+	if err := conn.Write(ctx, websocket.MessageBinary, asrConfigFrame); err != nil {
 		return "", fmt.Errorf("EveryAPI speech recognition: %w", err)
 	}
 	// A failed write also ends the reads below, whose error is the one that says why.
@@ -249,15 +277,30 @@ func (s *Service) recognize(ctx context.Context, audio <-chan []int16, partial f
 	}
 }
 
+func encodeASRAudioFrame(dst []byte, pending []int16, flags byte) []byte {
+	payloadLen := 2 * len(pending)
+	totalLen := 8 + payloadLen
+	if cap(dst) < totalLen {
+		dst = make([]byte, totalLen)
+	} else {
+		dst = dst[:totalLen]
+	}
+	dst[0], dst[1], dst[2], dst[3] = asrVersion, asrAudio<<4|flags, 0, 0
+	binary.BigEndian.PutUint32(dst[4:8], uint32(payloadLen))
+	out := dst[8:]
+	for i, v := range pending {
+		binary.LittleEndian.PutUint16(out[2*i:], uint16(v))
+	}
+	return dst
+}
+
 func sendASRAudio(ctx context.Context, conn *websocket.Conn, audio <-chan []int16) error {
 	var pending []int16
+	var frameBuf []byte
 	send := func(flags byte) error {
-		raw := make([]byte, 2*len(pending))
-		for i, v := range pending {
-			binary.LittleEndian.PutUint16(raw[2*i:], uint16(v))
-		}
+		frameBuf = encodeASRAudioFrame(frameBuf, pending, flags)
 		pending = pending[:0]
-		return conn.Write(ctx, websocket.MessageBinary, asrFrame(asrAudio, flags, 0, raw))
+		return conn.Write(ctx, websocket.MessageBinary, frameBuf)
 	}
 	for {
 		select {

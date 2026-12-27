@@ -107,7 +107,7 @@ func (h *Host) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // Start mounts page and the app's messages in a wide window, on a host with one project, "kaji", that answers as ready says, which may be nil.
-func Start(t *testing.T, ready func(*Host), page func(*core.Scope, *state.AppState) core.Node) *App {
+func Start(t *testing.T, ready func(*Host), page func(*core.Scope, *state.AppState) core.Node, opts ...nsgotest.Option) *App {
 	t.Helper()
 	h := &Host{answers: map[string]func(json.RawMessage) (any, string){}, asked: map[string][]json.RawMessage{}}
 	h.Always(protocol.MsgDirectoryChangesReq, protocol.DirectoryChangesResponse{Mode: protocol.DirectoryModeSnapshot, Projects: []protocol.Project{{ID: "kaji", Name: "kaji", Path: "/kaji"}}})
@@ -126,7 +126,7 @@ func Start(t *testing.T, ready func(*Host), page func(*core.Scope, *state.AppSta
 			core.Scroll{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{page(cx, a.State)}},
 			ui.Toasts{Toaster: a.State.Toasts},
 		}}
-	}, nsgotest.Size(1100, 2400), nsgotest.Environment(core.Environment{Locale: "en"}))
+	}, append([]nsgotest.Option{nsgotest.Size(1100, 2400), nsgotest.Environment(core.Environment{Locale: "en"})}, opts...)...)
 	// What the app reads on connecting replaces what a test puts in its place, so it has to be there first.
 	a.WaitUntil(10*time.Second, func() bool {
 		return a.State.ConnStatus.GetUntracked() == "connected" && len(a.State.Projects.GetUntracked()) == 1 && len(a.State.Providers.GetUntracked()) == 1

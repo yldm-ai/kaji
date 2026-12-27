@@ -343,9 +343,13 @@ func (s *Service) localStatus(ctx context.Context, cwd string, baseBranch string
 		Cwd:       cwd,
 		UpdatedAt: time.Now().UTC(),
 	}
+	// The layout of a repository stays known after git was removed, and would make it one without changes.
+	if gitbin.Missing() {
+		st.GitMissing = true
+		return st, ctx.Err()
+	}
 	layout, ok := s.repoLayout(ctx, cwd)
 	if !ok {
-		st.GitMissing = gitbin.Missing()
 		return st, ctx.Err()
 	}
 	if ctx.Err() != nil {
@@ -745,7 +749,7 @@ func readWorktreeFile(absPath string) string {
 // Commits returns a page of commit history with parent hashes and refs for the commit graph, 60 commits when the request names no limit and 500 at most.
 func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsRequest) ([]protocol.GitCommit, error) {
 	cwd, limit := req.Cwd, req.Limit
-	if !s.IsGitRepo(ctx, cwd) {
+	if gitbin.Missing() || !s.IsGitRepo(ctx, cwd) {
 		return nil, nil
 	}
 	limit = pageLimit(limit, 60, 500)

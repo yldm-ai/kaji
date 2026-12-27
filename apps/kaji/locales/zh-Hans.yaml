@@ -4257,6 +4257,12 @@ remoteStopStopped:
   message: "已停止 {host} 上的「{name}」。"
 remoteStopLeft:
   message: "{host} 上的「{name}」已接到别的任务，没有停止。"
+remoteStopOff:
+  message: "「{name}」仍在 {host} 上运行。与那台电脑的连接已关闭，重新打开后会停止。"
+remoteStopRefused:
+  message: "「{name}」会继续在 {host} 上运行，这台电脑没有权限停止它。"
+remoteStopGone:
+  message: "「{name}」可能仍在 {host} 上运行，那台电脑已不在连接列表中。"
 modelHandover:
   message: "{from} 已停止，由 {to} 继续。"
 settingsLimitsTitle:

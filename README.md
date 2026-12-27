@@ -48,6 +48,8 @@ On a server the script puts only `kaji-cli` into `~/.local/bin`. Run `~/.local/b
 
 The daemon updates itself, see [Updates](#standalone-daemons).
 
+Where other programs need the memory too, limit what the agents and their builds may take together. With systemd they run in `kaji-agents.slice`, apart from the daemon: `systemctl --user set-property kaji-agents.slice MemoryHigh=12G MemoryMax=16G`.
+
 Run the daemon as a normal user. Claude Code refuses `full-access` mode as root unless `IS_SANDBOX=1` is set. Set it only in a VM or container you can throw away, since the session then runs any command as root without asking: `kaji-cli run --provider claude --mode full-access --env IS_SANDBOX=1 "<task>"` sets it for one session until the daemon restarts. For all Claude agents, permanently, add it to `config.yaml` in the Kaji home (`~/.kaji` by default) and run `kaji-cli daemon reload`:
 
 ```yaml
@@ -483,6 +485,8 @@ A manager agent can run everything from these events and never has to ask at an 
 ```bash
 kaji-cli control digest --json    # sessions, tasks, hosts, pull requests and the rollout in one answer
 ```
+
+`needsInput` lists the sessions that wait for an answer, also those of an offline host with their last known state. `inbox` is what the inbox of the control page counts and is usually more: `total` has the failures, failed checks, overdue and nearly due tasks and sessions that go on only when someone says so too, and leaves out offline hosts. Its `needsInput` says how many of them are in the first list, `reasons` counts them by reason, and `items` names each. What a browser has snoozed is missing only from the count in that browser.
 
 `hosts[].details` has the state behind the events above, read from each host at that moment: the `providers` and whether they are ready, `cloudNodes` and `cloudBudgets`, the `queue` of work without a host, the `swarms` with what they have used, the `update`, the `configError`, and the sign-ins in `auth` that end. For a host that is away it is the last known state. `kaji-cli control status` shows the same as text.
 

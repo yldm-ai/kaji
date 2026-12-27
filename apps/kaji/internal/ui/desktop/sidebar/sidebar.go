@@ -37,6 +37,16 @@ type listView struct {
 }
 
 func (v View) Render(cx *core.Scope) core.Node {
+	if !v.App.Workbench() {
+		return v.list(cx)
+	}
+	return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+		workbenchDestinations(cx, v.App, v.OnDismiss),
+		core.Show{When: v.App.DesktopTasksShown, Then: v.list},
+	}}
+}
+
+func (v View) list(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := v.App
 	sh := app.Shell
@@ -75,7 +85,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return ids
 	}, slices.Equal)
 	listFocused := core.NewSignal(cx, false)
-	filterShown := core.NewSignal(cx, false)
+	filterShown := core.NewSignal(cx, app.Workbench())
 	cursor := core.NewMemo(cx, func() string {
 		if !listFocused.Get() {
 			return ""
@@ -90,6 +100,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 			if len(sec.Workspaces) > 0 {
 				return false
 			}
+		}
+		if app.Workbench() && app.SidebarFilter.Get() != "" && !app.ShowArchived.Get() {
+			return len(app.OtherHosts(app.SidebarFilter.Get())) == 0
 		}
 		return true
 	}
@@ -118,6 +131,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			motion.QuietSky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss),
 			projectHint(cx, app),
 			filterRow(cx, app, filterShown),
+			workbenchGroups(cx, app),
 			// The label the list is filtered by, clearable wherever the filter came from (the list's options, a chip on a row or the workspace header).
 			shellkit.LabelFilterChip(cx, app),
 
@@ -187,12 +201,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			sidebar.DaemonUpdateConfirm(cx, app),
 		},
 	}
-	if !app.Workbench() {
-		return list
-	}
-	return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
-		workbenchDestinations(cx, app, v.OnDismiss), list,
-	}}
+	return list
 }
 
 // sidebarHeader is the search box, which opens the command center on the workspaces, with the list's options at its end, and + for a new task in Home's dispatch bar.
@@ -278,20 +287,20 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 // workbenchHeader starts Kaji Desktop's list with a new task. The search is in the window's title bar.
 func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool]) core.Node {
 	colors := ui.ColorsOf(cx)
-	label := theme.Textf(func() string { return locales.NewWorkspace(cx) }, 13, ui.Medium, colors.Text)
-	label.MaxLines, label.Style.FlexShrink, label.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
 	return core.View{TestID: "sidebar-header",
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Top: 12, Right: 8, Bottom: 8, Left: 8}, FlexShrink: core.NoShrink},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Top: 10, Right: 9, Bottom: 8, Left: 14}, FlexShrink: core.NoShrink},
 		Children: []core.Node{
-			motion.Button{TestID: "sidebar-new", LabelFunc: func() string { return locales.NewWorkspace(cx) }, Tooltip: core.Text{ContentFunc: shortcuts.Tooltip(cx, app, "workspace.new")}, OnPress: func(core.PressEvent) { app.Home.Show(true) },
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(34), Padding: core.Symmetric(0, 6), FlexGrow: 1, MinWidth: core.Pt(0), CornerRadius: 8, BorderWidth: 1},
-				StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Background(), BorderColor: colors.Line(), Hover: &core.Style{Background: colors.Hover()}}
-				},
-				Children: []core.Node{theme.Icon(lucide.Plus, 16, colors.Accent), label}},
+			core.Text{ContentFunc: func() string { return locales.NavWorkspaces(cx) }, MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
 			ui.Tooltip{TextFunc: func() string { return locales.ShellSidebarView(cx) }, Trigger: listOptions(cx, app, filterShown)},
+			motion.Button{TestID: "sidebar-new", LabelFunc: func() string { return locales.NewWorkspace(cx) }, Tooltip: core.Text{ContentFunc: shortcuts.Tooltip(cx, app, "workspace.new")}, OnPress: func(core.PressEvent) { app.Home.Show(true) },
+				Style:     core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Height: core.Pt(30), Width: core.Pt(30), FlexShrink: core.NoShrink, CornerRadius: 8},
+				StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+				Children:  []core.Node{theme.Icon(lucide.Plus, 18, colors.Text)}},
 		}}
 }
+
+// NavigationWidth is reserved even when the workspace list is folded.
+const NavigationWidth core.Points = 52
 
 // Keep global destinations separate from the scrolling, filterable workspace list.
 func workbenchDestinations(cx *core.Scope, app *state.AppState, dismiss func()) core.Node {
@@ -315,9 +324,9 @@ func workbenchDestinations(cx *core.Scope, app *state.AppState, dismiss func()) 
 		}
 		return locales.NavHome(cx)
 	}
-	return core.View{TestID: "workbench-navigation", Style: core.Style{Width: core.Pt(50), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(12, 0), Borders: core.Edges{Right: 1}},
+	return core.View{TestID: "workbench-navigation", Style: core.Style{Width: core.Pt(NavigationWidth), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Symmetric(10, 0)},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Background(), BorderColors: core.EdgeColors{Right: colors.Line()}}
+			return core.Style{Background: ui.Mix(theme.SidebarSurface(cx), colors.Text(), 0.045)}
 		},
 		Children: []core.Node{
 			core.View{Children: []core.Node{
@@ -393,8 +402,11 @@ func emptyList(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	if app.Workbench() {
 		return core.View{Style: core.Style{Padding: core.Symmetric(12, 8), Gap: 6}, Children: []core.Node{
-			theme.Textf(func() string { return locales.NavWorkspaces(cx) }, 12, ui.Semibold, colors.Muted),
-			theme.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 12, ui.Regular, colors.Faint),
+			core.Show{When: func() bool { return app.SidebarFilter.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+				return core.Text{TestID: "sidebar-no-results", ContentFunc: func() string { return locales.ContentSearchNoResults(cx) }, Style: core.Style{FontSize: 13}, StyleFunc: theme.Colored(colors.Muted)}
+			}, Else: func(cx *core.Scope) core.Node {
+				return theme.Textf(func() string { return locales.SidebarNoWorkspaces(cx) }, 13, ui.Regular, colors.Muted)
+			}},
 		}}
 	}
 	return core.View{
