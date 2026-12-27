@@ -205,10 +205,7 @@ func TestMergeWorkspaceSnapshotTakesOnlyTheStatusOfAPush(t *testing.T) {
 
 func TestMergeSessionSnapshotKeepsTheArchivedSessionOnScreen(t *testing.T) {
 	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
-	s := &AppState{Scope: cx, Sessions: core.NewSignalFunc(cx, []protocol.SessionSnapshot(nil), nil), SelectedSessionID: core.NewSignal(cx, "read")}
-	for _, id := range []string{"read", "other"} {
-		s.upsertSession(protocol.SessionSnapshot{ID: id, Archived: true})
-	}
+	s := &AppState{Scope: cx, Sessions: core.NewSignalFunc(cx, []protocol.SessionSnapshot{{ID: "read", Archived: true}, {ID: "other", Archived: true}}, nil), SelectedSessionID: core.NewSignal(cx, "read")}
 	if got := s.mergeSessionSnapshot([]protocol.SessionSnapshot{{ID: "impl"}}, s.sessionWrites.count.Load()); len(got) != 2 || got[0].ID != "read" || got[1].ID != "impl" {
 		t.Fatalf("merged %+v, want read, impl", got)
 	}
