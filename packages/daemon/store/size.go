@@ -91,8 +91,8 @@ func (s *Store) Compact(ctx context.Context) error {
 			case <-time.After(time.Second):
 			}
 		}
-		var busy, log, done int64
-		if err := s.db.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &log, &done); err != nil {
+		busy, err := s.checkpointTruncate(ctx)
+		if err != nil {
 			return err
 		}
 		if busy == 0 {
@@ -100,6 +100,15 @@ func (s *Store) Compact(ctx context.Context) error {
 		}
 	}
 	return ErrStillRead
+}
+
+func (s *Store) checkpointTruncate(ctx context.Context) (int64, error) {
+	// Direct write transactions hold s.mu across statements on s.db's single connection; running a PRAGMA without s.mu can land inside an open transaction and fail with SQLITE_LOCKED.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var busy, log, done int64
+	err := s.db.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &log, &done)
+	return busy, err
 }
 
 func (s *Store) vacuum(ctx context.Context) error {
