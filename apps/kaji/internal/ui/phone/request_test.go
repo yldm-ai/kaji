@@ -3,6 +3,7 @@
 package phone
 
 import (
+	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -261,6 +262,29 @@ func TestAChoiceTakesAnAnswerInOnesOwnWords(t *testing.T) {
 	app, _ = startQuestion(t, item, item)
 	if app.Exists("id:request-reply-input") || !app.Exists("id:request-reply-send") {
 		t.Fatal("a form of options only has a send button and no field")
+	}
+}
+
+// TestAPickWhoseLabelHasACommaIsMarked picks such an option in a form of one choice and one with several, and takes it back.
+func TestAPickWhoseLabelHasACommaIsMarked(t *testing.T) {
+	options := []protocol.SessionQuestionOption{{Label: "Yes"}, {Label: "Yes, delete it"}}
+	app, answer := startQuestion(t,
+		protocol.SessionQuestionItem{Header: "One", Options: options},
+		protocol.SessionQuestionItem{Header: "Many", Options: options, MultiSelect: true},
+	)
+	marked := func(id string) bool { return app.Find("id:request-option-" + id).Props.Selected }
+	for i, key := range []string{"One", "Many"} {
+		plain, comma := fmt.Sprintf("%d-0", i), fmt.Sprintf("%d-1", i)
+		app.Press("id:request-option-" + comma)
+		app.Settle()
+		if marked(plain) || !marked(comma) {
+			t.Errorf("%s: marked = %v and %v, want only the option that was picked", key, marked(plain), marked(comma))
+		}
+		app.Press("id:request-option-" + comma)
+		app.Settle()
+		if got := answer().Picked[key]; got != "" || marked(comma) {
+			t.Errorf("%s: a second press leaves %q picked", key, got)
+		}
 	}
 }
 

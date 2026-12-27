@@ -1972,8 +1972,9 @@ func (c *Client) SubscribeCreation(ctx context.Context, kind protocol.CreationKi
 	return out.Snapshot, err
 }
 
+// AbortSession stops a session and everything it started; a daemon from before that ends its turn only.
 func (c *Client) AbortSession(ctx context.Context, sessionID string) error {
-	return c.Call(ctx, protocol.MsgAbortSessionReq, map[string]string{"sessionId": sessionID}, nil)
+	return c.Call(ctx, protocol.MsgAbortSessionReq, protocol.SessionAbortRequest{SessionID: sessionID}, nil)
 }
 
 func (c *Client) UpdateSession(ctx context.Context, req protocol.UpdateSessionRequest) (protocol.SessionSnapshot, error) {

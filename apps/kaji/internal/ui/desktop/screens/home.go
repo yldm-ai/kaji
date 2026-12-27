@@ -149,13 +149,13 @@ func desktopStart(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{TestID: "home-empty",
 		Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(16, 24)},
 		Children: []core.Node{
-			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(456), Gap: 24}, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 14}, Children: []core.Node{
-					theme.KajiMark{Size: 43, TestID: "home-brand-mark"},
+			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(432), Gap: 32}, Children: []core.Node{
+				core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 16}, Children: []core.Node{
+					theme.KajiMark{Size: 60, TestID: "home-brand-mark"},
 					core.Text{ContentFunc: func() string { return locales.WelcomeTitle(cx) }, Style: core.Style{FontSize: 28, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 				}},
-				core.View{TestID: "workbench-start", Style: core.Style{Padding: core.All(5), BorderWidth: 1, CornerRadius: 15}, StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
+				core.View{TestID: "workbench-start", Style: core.Style{Padding: core.All(6), BorderWidth: 1, CornerRadius: 16}, StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Background(), BorderColor: colors.Line(), Shadows: []core.BoxShadow{ui.Shadow(0, 4, 20, 0, ui.Black(.04))}}
 				}, Children: []core.Node{
 					action("welcome-open-project", lucide.FolderOpen, locales.ShellAddProject, func() { app.NewWorkspaceOpen.Set(true) }),
 					core.Show{When: func() bool { return app.Shell.ToolShown(state.ToolImportSession) }, Then: func(*core.Scope) core.Node {

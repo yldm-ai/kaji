@@ -519,6 +519,13 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 	routingVal := core.NewSignal(cx, string(protocol.BotGroupRoutingLead))
 	leadVal := core.NewSignal(cx, "")
 	selectedIDs := core.NewSignalFunc(cx, []string(nil), nil)
+	// members are the picked bots the computer still has: one deleted since has no row to take the pick back, and the computer refuses a group with it.
+	members := func() []string {
+		bots := app.Bots.Bots.Get()
+		return slices.DeleteFunc(slices.Clone(selectedIDs.Get()), func(id string) bool {
+			return !slices.ContainsFunc(bots, func(b protocol.Bot) bool { return b.ID == id })
+		})
+	}
 
 	toggleMember := func(botID string) {
 		cur := append([]string(nil), selectedIDs.GetUntracked()...)
@@ -554,19 +561,23 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	// leads is whether one of the members can be named to answer first.
 	leads := func() bool {
-		return routingVal.Get() == string(protocol.BotGroupRoutingLead) && len(selectedIDs.Get()) > 0
+		return routingVal.Get() == string(protocol.BotGroupRoutingLead) && len(members()) > 0
 	}
 	create := func() {
 		name := strings.TrimSpace(nameVal.GetUntracked())
 		if name == "" || app.Bots.Busy.GetUntracked() {
 			return
 		}
+		ids, lead := core.Untracked(cx, members), leadVal.GetUntracked()
+		if !slices.Contains(ids, lead) {
+			lead = ""
+		}
 		app.Bots.CreateGroup(protocol.BotGroup{
 			Name:         name,
 			Description:  strings.TrimSpace(descVal.GetUntracked()),
-			MemberBotIDs: selectedIDs.GetUntracked(),
+			MemberBotIDs: ids,
 			RoutingMode:  protocol.BotGroupRoutingMode(routingVal.GetUntracked()),
-			LeadBotID:    leadVal.GetUntracked(),
+			LeadBotID:    lead,
 		}, func() {
 			nameVal.Set("")
 			descVal.Set("")
@@ -578,7 +589,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	if s := sheetViews.Use(cx); s != nil {
 		return s.NewBotGroup(cx, app, formdata.NewBotGroupForm{
-			Name: nameVal, Purpose: descVal, Routing: routingVal, Lead: leadVal, Members: selectedIDs.Get,
+			Name: nameVal, Purpose: descVal, Routing: routingVal, Lead: leadVal, Members: members,
 			Toggle: toggleMember, Routings: routings, LeadOptions: leadOptions, Leads: leads, Create: create,
 		})
 	}

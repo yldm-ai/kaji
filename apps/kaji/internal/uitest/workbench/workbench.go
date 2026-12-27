@@ -7,6 +7,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +76,15 @@ func Workbench(t *testing.T) {
 	app.Settle()
 	chatInTheMiddle(t, app, st, "desktop-explorer-panel")
 	app.Screenshot("workbench/02-conversation")
+	app.Find("id:workbench-titlebar >> id:ws-header")
+	if app.Exists("id:workspace-surface >> id:ws-header") {
+		t.Fatal("workspace actions take a second toolbar")
+	}
+	rail := app.Find("id:workbench-navigation").WindowFrame()
+	list := app.Find("id:sidebar-scroll").WindowFrame()
+	if rail.Origin.X+rail.Size.Width > list.Origin.X+1 || rail.Size.Height < list.Size.Height {
+		t.Fatalf("navigation %+v does not sit beside the list %+v", rail, list)
+	}
 	if app.Exists("id:right-tool-stripe") {
 		t.Fatal("the separate tool rail takes space from the conversation")
 	}
@@ -257,6 +268,21 @@ func LeavesTerminal(t *testing.T) {
 	}
 
 	inTerminal()
+	// Exercise the focused terminal all the way to the shell. The echoed command is not the result.
+	cl := fixture.DialTestDaemon(t, d)
+	id := fixture.ReadState(app, st.ActiveTerminalID.GetUntracked)
+	for _, key := range "echo terminalinput0044" {
+		if key == ' ' {
+			app.Key("space")
+		} else {
+			app.Key(string(key))
+		}
+	}
+	app.Key("enter")
+	app.WaitUntil(10*time.Second, func() bool {
+		out, err := cl.CaptureTerminal(t.Context(), id)
+		return err == nil && slices.Contains(strings.Split(out, "\n"), "terminalinput0044")
+	})
 	app.Press("id:explorer-file-main.go")
 	app.WaitFor("id:workbench-tools >> id:tab-editor", 5*time.Second)
 	left("a file")
@@ -337,6 +363,10 @@ func NarrowWindow(t *testing.T) {
 	app.Resize(desktop.WindowLimits.MinWidth, 700)
 	app.Settle()
 	app.Screenshot("workbench/12-narrow")
+	search, header, review := app.Find("id:workbench-command").WindowFrame(), app.Find("id:ws-header").WindowFrame(), app.Find("id:workbench-review").WindowFrame()
+	if search.Origin.X+search.Size.Width > header.Origin.X+1 || header.Origin.X+header.Size.Width > review.Origin.X+1 || header.Size.Width < 360 {
+		t.Fatalf("workspace header %+v between search %+v and review %+v", header, search, review)
+	}
 	if !app.Exists("id:ade-console") || !app.Exists("id:primary-pane-host") {
 		t.Fatal("the conversation is gone from a narrow window")
 	}
@@ -344,6 +374,13 @@ func NarrowWindow(t *testing.T) {
 	if config.Size.Width <= 0 || mic.Size.Width <= 0 || config.Origin.X+config.Size.Width > mic.Origin.X+1 {
 		t.Fatalf("composer controls at minimum width: config %+v, microphone %+v", config, mic)
 	}
+	if app.Exists("id:composer-mode-label") {
+		t.Fatal("permission badge crowds the model button in a narrow split")
+	}
+	app.Press("id:composer-config")
+	fixture.WaitState(t, app, 3*time.Second, st.Chat.ConfigOpen.GetUntracked)
+	app.Key("escape")
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return !st.Chat.ConfigOpen.GetUntracked() })
 	app.Type("id:session-composer", "Describe main.go")
 	app.Key("enter")
 	app.WaitFor("text:Received prompt: Describe main.go", 15*time.Second)

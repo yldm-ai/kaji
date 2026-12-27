@@ -281,6 +281,13 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		text := workspace.TurnRetryText(cx, app, first)
 		return core.View{TestID: "turn-retry-notice", Children: []core.Node{phoneNote(cx, lucide.RefreshCw, colors.Waiting, func() string { return withReason(text(), r.Error) })}}
 	}
+	if s := first.Item.RemoteStop; s != nil {
+		icon, color := workspace.RemoteStopIcon(*s), colors.Faint
+		if s.State == protocol.RemoteStopWaiting {
+			color = colors.Waiting
+		}
+		return core.View{TestID: "remote-stop-row", Children: []core.Node{phoneNote(cx, icon, color, func() string { return workspace.RemoteStopText(cx, *s) })}}
+	}
 	if h := first.Item.Handover; h != nil {
 		return core.View{TestID: "model-handover-row", Children: []core.Node{phoneNote(cx, lucide.ArrowRightLeft, colors.Waiting, func() string { return withReason(workspace.ModelHandoverText(cx, app, first.Item), h.Error) })}}
 	}

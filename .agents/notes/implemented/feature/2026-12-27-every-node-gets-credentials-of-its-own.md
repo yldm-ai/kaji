@@ -22,7 +22,7 @@ A cloud node came with an EveryAPI token and deploy keys, while a computer added
 
 ## Alternatives considered
 
-- **Installation tokens of a GitHub App**: they end after an hour, cover several repositories and work with `gh pr create`. They need an app registered by every user, its private key on the issuer and a refresh each hour while the issuer may be asleep. This becomes worth it when nodes have to open pull requests themselves.
+- **Installation tokens of a GitHub App**: they end after an hour, cover several repositories and work with `gh pr create`. They need an app registered by every user, its private key on the issuer and a refresh each hour while the issuer may be asleep. Cloud nodes [get them for pull requests](2026-12-27-cloud-nodes-open-pull-requests.md), since their daemon is awake while it manages them; other computers do not.
 - **A fine-grained personal token per node**: limited to repositories as well. GitHub has no way to create one without its website.
 - **Copy the issuer's sign-ins to each node**: nothing to create. One stolen computer opens both accounts, and removing it ends nothing.
 - **Hand the token out for each session instead of keeping it on the node**: less lies on the disk. Sessions of a node would stop whenever the issuer is off, and an agent can read its own environment anyway.

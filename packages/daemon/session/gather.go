@@ -180,6 +180,7 @@ func (m *Manager) sendGathered(groupID string, wait bool) {
 	}
 	// Read together with the group: another child that ends at the same moment finds no group any more and forgets the swarm.
 	stop := m.orch.swarms[groupID].Stop
+	wait = wait || m.stops.hasEnded(m.orch.swarms[groupID].Operation)
 	m.orch.mu.Unlock()
 	if len(group) == 0 {
 		m.forgetSwarm(groupID)

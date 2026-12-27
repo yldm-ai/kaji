@@ -202,6 +202,7 @@ func (s *Store) StopOwnWork() (Stopped, error) {
 		{nil, `DELETE FROM swarms`},
 		{nil, `DELETE FROM finish_subscriptions`},
 		{nil, `DELETE FROM parent_questions`},
+		{nil, `DELETE FROM remote_subagents`},
 		{nil, `DELETE FROM restacks WHERE status = 'pending'`},
 	} {
 		res, err := tx.Exec(step.query)

@@ -42,6 +42,8 @@ const (
 	ScheduleDeferUsageLimit = "usage-limit"
 	// ScheduleDeferDaemonRestart: the daemon was settling for an update restart.
 	ScheduleDeferDaemonRestart = "daemon-restart"
+	// ScheduleDeferStopped: the user stopped the target session and has not written to it since.
+	ScheduleDeferStopped = "stopped"
 )
 
 // ScheduleDeferral tracks consecutive deferred runs of a schedule (Cindy's consecutiveDeferrals), so a schedule that keeps finding its session busy is visible. It is cleared when a run reaches its session.
