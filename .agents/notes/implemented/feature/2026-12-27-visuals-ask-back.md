@@ -18,4 +18,4 @@ alma (`desktop-native/internal/app/bp_genui_widget.go`) sends such words at once
 
 ## Verification
 
-- `TestVisualWordsWaitInTheComposer` in the app's state and the scenario `TestKajiVisualReplies`.
+- `TestVisualWordsWaitInTheComposer` in the app's state and the scenario `TestKajiVisualRepliesVisualAcceptance`.
