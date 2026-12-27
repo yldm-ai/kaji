@@ -51,10 +51,7 @@ func (d *Daemon) promote() error {
 	if !d.sharesHosts() {
 		return errors.New("this daemon keeps its hosts to itself, so it has no fleet to control")
 	}
-	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ControlCenter.Enabled = true }); err != nil {
-		return err
-	}
-	return d.conn.fleet.Promote()
+	return d.control.promote()
 }
 
 // viaLink reports whether c is another daemon. Its questions are answered here, never passed on, so that two daemons that disagree about the role do not ask each other forever.
