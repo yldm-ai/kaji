@@ -582,6 +582,7 @@ func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) error {
 		Description: detail.Description,
 		Command:     detail.Command,
 		Input:       input,
+		Whole:       tool == "Bash" && wholeCall(tool, input),
 	})
 	if err != nil {
 		return err

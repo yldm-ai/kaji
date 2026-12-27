@@ -72,6 +72,29 @@ func TestACPPermissionRequestNamesTheShell(t *testing.T) {
 	}
 }
 
+// A chat may decide only a command in the agent's shell whose input tells all, and only when the agent can allow it once.
+func TestACPRequestsThatAChatMayDecide(t *testing.T) {
+	const once, ls = `{"optionId":"allow","kind":"allow_once"}`, `{"toolCallId":"c1","kind":"execute","title":"ls","rawInput":{"command":"ls","cwd":"/w"}}`
+	for _, c := range []struct {
+		name, toolCall, options string
+		whole                   bool
+	}{
+		{"a command", ls, once, true},
+		{"a grant for the session", ls, `{"optionId":"allow_for_session","kind":"allow_always"}`, false},
+		{"a field nobody knows", `{"toolCallId":"c1","kind":"execute","title":"ls","rawInput":{"command":"ls","elevated":true}}`, once, false},
+		{"a command outside the input", `{"toolCallId":"c1","kind":"execute","title":"ls","rawInput":{"cwd":"/w"},"content":[{"type":"content","content":{"type":"text","text":"$ ls"}}]}`, once, false},
+		{"the end of plan mode", `{"toolCallId":"c1","kind":"switch_mode","title":"Ready to code?","rawInput":{"plan":"Do it"}}`, `{"optionId":"exit-plan-default","kind":"allow_once"}`, false},
+		{"a change", `{"toolCallId":"c1","kind":"edit","title":"Edit a.go","rawInput":{"file_path":"/w/a.go"},"content":[{"type":"diff","path":"/w/a.go","oldText":"one","newText":"two"}]}`, once, false},
+		{"a tool of a server", `{"toolCallId":"c1","kind":"execute","title":"mcp__box__exec","rawInput":{"command":"ls"}}`, once, false},
+	} {
+		p := NewACPProvider(ACPProviderSpec{ID: "test"}, protocol.ProviderUserConf{})
+		req, _ := p.acpPermissionRequest([]byte(`{"toolCall":`+c.toolCall+`,"options":[`+c.options+`]}`), nil, nil)
+		if req.Whole != c.whole {
+			t.Errorf("%s: a chat may decide = %v", c.name, req.Whole)
+		}
+	}
+}
+
 // An agent without a mode for full access stays in the one that asks, and Kaji allows what it asks for.
 func TestACPFullAccessWithoutAModeOfTheAgent(t *testing.T) {
 	st := &acpSessionState{Modes: []protocol.SessionMode{{ID: "default"}, {ID: "plan"}}, CurrentModeID: "plan"}

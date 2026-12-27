@@ -90,7 +90,24 @@ func UsageHistory(t *testing.T) {
 	app.Press("id:usage-history-days-7")
 	bars(7)
 	app.WaitForGone("id:usage-history-day-"+time.Now().AddDate(0, 0, -20).Format(time.DateOnly), 3*time.Second)
+	app.Press("id:usage-history-days-365")
+	app.WaitFor("id:usage-history-calendar", 5*time.Second)
+	bars(365)
+	app.WaitFor(today, 3*time.Second)
+	app.WaitFor("id:usage-history-day-"+time.Now().AddDate(0, 0, -364).Format(time.DateOnly), 3*time.Second)
+	app.Post(func() {
+		st.Resources.History.View.Set(demoUsageHistory(protocol.UsageHistoryDays(time.Now(), 365)))
+	})
+	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:usage-history-row")) == 3 })
+	fixture.ExpireToasts(app)
+	app.Screenshot("usage-history/year")
+	// Everything recorded is one turn of this month.
+	app.Press("id:usage-history-days-0")
+	app.WaitForGone("id:usage-history-calendar", 5*time.Second)
+	bars(1)
+	app.WaitFor("id:usage-history-day-"+time.Now().Format("2006-01")+"-01", 3*time.Second)
 	app.Press("id:usage-history-days-30")
+	app.WaitFor(today, 5*time.Second)
 	bars(30)
 
 	app.Post(func() {

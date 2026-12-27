@@ -34,6 +34,7 @@ func New() *formdata.Sheets {
 		ReplaceDraft:    ReplaceDraftSheet,
 		ResourceEnd:     ResourceEndSheet,
 		Rewind:          RewindSheet,
+		SaveChat:        SaveConversationSheet,
 		SessionFiles:    SessionFilesSheet,
 		SessionMove:     SessionMoveSheet,
 		ShareTarget:     ShareTargetSheet,

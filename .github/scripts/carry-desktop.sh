@@ -4,7 +4,8 @@
 #   carry-desktop.sh TARGETS FOLDER
 #
 # TARGETS are the NSGo desktop targets the release builds: macos_arm64,linux_x64,linux_arm64, or "" for none. It is all or none, because one signed list, nsgo-update.yaml, names the packages of every target, and a build writes only its own into it: the apps of the others would find no update any more. The website, install.sh and the update check of installed apps all read releases/latest/download/, so each release has to hold the installers, if only earlier ones. Only the files named here are carried: what an earlier release had for another platform, such as Windows, stays behind.
-# Either way FOLDER then holds each package its nsgo-update.yaml names, with the SHA-256 given there, or the script fails.
+# The web app, kaji-web.yaml with its archive, is built together with the desktop app and carried like it. A release from before there was one has none, and then neither has the next.
+# Either way FOLDER then holds each package its nsgo-update.yaml and kaji-web.yaml name, with the SHA-256 given there, or the script fails.
 # With CARRY_CACHE set to a folder, the files are kept there under their SHA-256, and the next release takes those that did not change from it.
 set -euo pipefail
 targets=$1
@@ -21,33 +22,35 @@ unname_windows() {
 }
 
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
-# check fails unless the folder holds what its signed list names. An app that finds the list but not the package could not update.
+# check LIST fails unless the folder holds what this signed list names. An app that finds the list but not the package could not update.
 check() {
-  local name sum
+  local list=$1 name sum
   while read -r name sum; do
     if [[ ! -f "$folder/$name" ]]; then
-      echo "::error::nsgo-update.yaml names $name, which this release would not have." >&2
+      echo "::error::$list names $name, which this release would not have." >&2
       return 1
     fi
     if [[ "$(sha256 "$folder/$name")" != "$sum" ]]; then
-      echo "::error::$name is not the file that nsgo-update.yaml names." >&2
+      echo "::error::$name is not the file that $list names." >&2
       return 1
     fi
-  done < <(awk '{ gsub(/"/, "") } $1 == "-" && $2 == "url:" { name = $3 } $1 == "sha256:" && name !~ /:\/\// && name != "" { print name, $2; name = "" }' "$folder/nsgo-update.yaml")
+  done < <(awk '{ gsub(/"/, "") } $1 == "-" && $2 == "url:" { name = $3 } $1 == "sha256:" && name !~ /:\/\// && name != "" { print name, $2; name = "" }' "$folder/$list")
 }
 if [[ -n "$targets" ]]; then
   for target in ${targets//,/ }; do
     if ! grep -q "^  $target:" "$folder/nsgo-update.yaml"; then echo "::error::nsgo-update.yaml names no package for $target." >&2; exit 1; fi
   done
-  check
+  if [[ ! -f "$folder/kaji-web.yaml" ]]; then echo "::error::The release builds the desktop app and not the web app, which every release after it would then miss. Run pack-web.sh first." >&2; exit 1; fi
+  check nsgo-update.yaml
+  check kaji-web.yaml
   unname_windows
   exit
 fi
 
-# The first ones every release has had, and the script stops without them. Packages for Linux came later: check misses them when the list names them.
+# The first ones every release has had, and the script stops without them. Packages for Linux and the web app came later: check misses them when a list names them.
 patterns=('kaji-[0-9]*-macos-arm64.dmg*' 'appcast-macos_arm64.xml*' 'install.sh' 'nsgo-update.yaml*')
 needed=${#patterns[@]}
-patterns+=('kaji-[0-9]*-linux-x64.*' 'kaji-[0-9]*-linux-arm64.*' 'appcast-linux_x64.xml*' 'appcast-linux_arm64.xml*' 'nsgo-update-notes-*.md')
+patterns+=('kaji-[0-9]*-linux-x64.*' 'kaji-[0-9]*-linux-arm64.*' 'appcast-linux_x64.xml*' 'appcast-linux_arm64.xml*' 'nsgo-update-notes-*.md' 'kaji-web.yaml' 'kaji-web-[0-9]*.zip')
 
 mkdir -p "$folder"
 # A connection to GitHub's storage sometimes slows to a crawl while a new one is fast, so curl gives up below 200 kB/s and goes on from there with a new one.
@@ -105,4 +108,5 @@ for file in "$folder"/kaji-[0-9]*-linux-x64.AppImage; do
   name=${file##*/kaji-}
   echo "Linux ${name%-linux-x64.AppImage}"
 done
-check
+check nsgo-update.yaml
+if [[ -f "$folder/kaji-web.yaml" ]]; then check kaji-web.yaml; fi

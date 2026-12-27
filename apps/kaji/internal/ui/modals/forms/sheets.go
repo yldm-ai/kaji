@@ -41,6 +41,7 @@ type Sheets struct {
 	ReplaceDraft    func(cx *core.Scope, app *state.AppState) core.Node
 	ResourceEnd     func(cx *core.Scope, app *state.AppState, title, text func() string) core.Node
 	Rewind          func(cx *core.Scope, app *state.AppState, mode *core.Signal[string]) core.Node
+	SaveChat        func(cx *core.Scope, app *state.AppState) core.Node
 	SessionFiles    func(cx *core.Scope, app *state.AppState) core.Node
 	SessionMove     func(cx *core.Scope, app *state.AppState, move func() *protocol.SessionMoveSnapshot, hostName func() string) core.Node
 	ShareTarget     func(cx *core.Scope, app *state.AppState, f ShareForm) core.Node

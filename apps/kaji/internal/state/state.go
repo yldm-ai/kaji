@@ -728,7 +728,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		TranslateInto:        core.NewPersisted(cx, "kaji.translateInto", "", core.PersistOptions{}),
 		TranslateBoth:        core.NewPersisted(cx, "kaji.translateBoth", false, core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", DefaultInterfaceSize, core.PersistOptions{}),
-		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
+		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", DefaultCodeSize, core.PersistOptions{}),
 		CodeFont:             core.NewPersisted(cx, "kaji.codeFont", "", core.PersistOptions{}),
 		BrowserSearch:        core.NewPersisted(cx, "kaji.browserSearch", "", core.PersistOptions{}),
 		InterfaceFont:        core.NewPersisted(cx, "kaji.interfaceFont", "", core.PersistOptions{}),

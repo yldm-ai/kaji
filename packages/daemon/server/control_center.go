@@ -1389,7 +1389,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	pulls := c.d.pulls.watcher.Recent()
 	var reports []protocol.ControlSessionReport
 	var details map[string]*protocol.HostDetails
-	placement := c.askHosts(ctx, func() { details = c.details(ctx) }, func() { reports = c.sessions(ctx, nil, protocol.ControlSessionsRequest{}).Sessions })
+	placement := c.askHosts(ctx, func() { details = c.details(ctx) }, func() { reports = c.sessions(ctx, nil, protocol.ControlSessionsRequest{}, "").Sessions })
 	sessions, earlier := digestSessions(reports, time.Now())
 	ledger, records := c.d.tasks.summary(time.Now()), c.inboxRecords()
 	c.mu.Lock()
