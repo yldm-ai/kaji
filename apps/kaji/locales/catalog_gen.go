@@ -339,6 +339,7 @@ var Parameters = map[string][]string{
 	"ExplorerSaveTooLarge":              {"name", "size", "limit"},
 	"ExplorerRevealFailed":              {"name", "error_"},
 	"ChatFilesAttached":                 {"count"},
+	"StudioPageFailed":                  {"address"},
 	"FleetArenaLaneCount":               {"count"},
 	"CleanupScanning":                   {"done", "total"},
 	"CleanupSelected":                   {"count"},
@@ -1036,6 +1037,7 @@ type Translation struct {
 	ExplorerSaveTooLarge              func(name string, size string, limit string) string
 	ExplorerRevealFailed              func(name string, error_ string) string
 	ChatFilesAttached                 func(count int) string
+	StudioPageFailed                  func(address string) string
 	FleetArenaLaneCount               func(count int) string
 	CleanupScanning                   func(done string, total string) string
 	CleanupSelected                   func(count int) string
@@ -2354,7 +2356,8 @@ const (
 	textExplorerSaveToDevice
 	textChatDropFilesTitle
 	textChatDropFilesHint
-	textStudioLaunchFailed
+	textStudioAppOffer
+	textStudioAppPage
 	textNavStudio
 	textStudioEndShift
 	textStudioResumeShift
@@ -6512,7 +6515,8 @@ var keyOfText = [numTexts]string{
 	"explorerSaveToDevice",
 	"chatDropFilesTitle",
 	"chatDropFilesHint",
-	"studioLaunchFailed",
+	"studioAppOffer",
+	"studioAppPage",
 	"navStudio",
 	"studioEndShift",
 	"studioResumeShift",
@@ -10668,7 +10672,8 @@ Save to this computer…
 Save to this device…
 Drop files to attach
 Images and source files will be uploaded to the active session
-Could not open Kaji Studio. Make sure it is installed.
+The 3D world is an app of its own now, Kaji Studio.
+Download page
 CEO Studio
 End shift
 Return to desk
@@ -14824,7 +14829,8 @@ HTML をコピー
 このデバイスに保存…
 ファイルをドロップして添付
 画像やソースファイルがアクティブなセッションに添付されます
-Kaji Studio を開けません。インストールされているか確認してください。
+3D の世界は、独立したアプリ Kaji Studio になりました。
+ダウンロードページ
 CEO スタジオ
 退勤
 席に戻る
@@ -18980,7 +18986,8 @@ Kaji 没有麦克风或语音识别的权限。
 存到此设备…
 松开即可附加文件
 图片与源码文件将自动上传并附加到当前会话
-无法打开 Kaji Studio，请确认已安装。
+3D 世界现在是一个独立的应用：Kaji Studio。
+下载页面
 CEO 工作室
 下班
 返回工位
@@ -22585,6 +22592,7 @@ func init() {
 		i18n.MessageSpec{Key: "explorerSaveTooLarge", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRevealFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatFilesAttached", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "studioPageFailed", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "fleetArenaLaneCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "cleanupScanning", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cleanupSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23636,6 +23644,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ChatFilesAttached != nil {
 		s.ChatFilesAttached = t.ChatFilesAttached
+	}
+	if t.StudioPageFailed != nil {
+		s.StudioPageFailed = t.StudioPageFailed
 	}
 	if t.FleetArenaLaneCount != nil {
 		s.FleetArenaLaneCount = t.FleetArenaLaneCount
@@ -39432,12 +39443,66 @@ func ChatDropFilesHint(cx *core.Scope) string { return textFor(cx, textChatDropF
 // ChatDropFilesHint is the package's ChatDropFilesHint in the language of msgs.
 func (msgs Messages) ChatDropFilesHint() string { return msgs.text(textChatDropFilesHint) }
 
-// StudioLaunchFailed says "Could not open Kaji Studio. Make sure it is installed."
+// StudioAppOffer says "The 3D world is an app of its own now, Kaji Studio."
 // in the language the app shows under cx.
-func StudioLaunchFailed(cx *core.Scope) string { return textFor(cx, textStudioLaunchFailed) }
+func StudioAppOffer(cx *core.Scope) string { return textFor(cx, textStudioAppOffer) }
 
-// StudioLaunchFailed is the package's StudioLaunchFailed in the language of msgs.
-func (msgs Messages) StudioLaunchFailed() string { return msgs.text(textStudioLaunchFailed) }
+// StudioAppOffer is the package's StudioAppOffer in the language of msgs.
+func (msgs Messages) StudioAppOffer() string { return msgs.text(textStudioAppOffer) }
+
+// StudioAppPage says "Download page"
+// in the language the app shows under cx.
+func StudioAppPage(cx *core.Scope) string { return textFor(cx, textStudioAppPage) }
+
+// StudioAppPage is the package's StudioAppPage in the language of msgs.
+func (msgs Messages) StudioAppPage() string { return msgs.text(textStudioAppPage) }
+
+// StudioPageFailed says "Could not open {address}."
+// in the language the app shows under cx.
+func StudioPageFailed(cx *core.Scope, address string) string {
+	return For(cx).StudioPageFailed(address)
+}
+
+// StudioPageFailed is the package's StudioPageFailed in the language of msgs.
+func (msgs Messages) StudioPageFailed(address string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StudioPageFailed(address))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "studioPageFailed", address); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StudioPageFailed; f != nil {
+					return f(address)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "studioPageFailed", address); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StudioPageFailed; f != nil {
+					return f(address)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Could not open " + msgs.arg(address) + "."
+		case "ja":
+			return address + " を開けませんでした。"
+		case "zh-Hans":
+			return "无法打开 " + address + "。"
+		}
+	}
+}
 
 // NavStudio says "CEO Studio"
 // in the language the app shows under cx.

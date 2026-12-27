@@ -84,6 +84,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		addProjectDialog(cx, r.App),
 		onboardingDialog(cx, r.App, r.OpenDesk),
 		changelogDialog(cx, r.App),
+		studioAppDialog(cx, r.App),
 		shareTargetDialog(cx, r.App),
 		newBotDialog(cx, r.App),
 		newBotGroupDialog(cx, r.App),

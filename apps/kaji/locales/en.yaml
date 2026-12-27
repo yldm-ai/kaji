@@ -1939,8 +1939,12 @@ chatFilesAttached:
   message: "{count, plural, one {Attached # file} other {Attached # files}}"
 chatDropFilesHint:
   message: Images and source files will be uploaded to the active session
-studioLaunchFailed:
-  message: "Could not open Kaji Studio. Make sure it is installed."
+studioAppOffer:
+  message: "The 3D world is an app of its own now, Kaji Studio."
+studioAppPage:
+  message: "Download page"
+studioPageFailed:
+  message: "Could not open {address}."
 navStudio:
   message: "CEO Studio"
 studioEndShift:
