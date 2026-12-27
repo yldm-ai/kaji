@@ -247,6 +247,7 @@ kaji run --on auto --toleration ci "Run the slow tests"
 kaji cluster load                                           # load and free slots of every host, and why the next one is next
 ```
 
+- While no host has room, the work is queued on the daemon. `kaji tasks` lists it as `queued`, and it starts by itself once a host is ready, even if the command was stopped. Runs with `--image` or `--file` need the command until a host is chosen.
 - A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.
 - Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, up to 5 minutes while a host is held back by its CPU or has no free slot, or up to 30 minutes while a new [cloud node](#cloud-nodes) starts.
 - While work waits, the command says for what. If the daemon is replaced by an update meanwhile, the command goes on with the new one.

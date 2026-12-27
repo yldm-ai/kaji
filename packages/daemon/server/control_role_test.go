@@ -137,7 +137,7 @@ func TestWorkStaysWhereTheAskingComputerCanFollow(t *testing.T) {
 	}
 }
 
-// While no host has room, the work waits at the control computer, but only as long as somebody waits for it.
+// While no host has room, a workspace waits at the control computer, but only as long as somebody waits for it. Only a run, which has a session, belongs to the daemon.
 func TestWaitingWorkEndsWithWhoAskedForIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
@@ -154,7 +154,7 @@ func TestWaitingWorkEndsWithWhoAskedForIt(t *testing.T) {
 	}
 	ask := func(ctx context.Context, key string) chan error {
 		req, done := a.request("Hello"), make(chan error, 1)
-		req.IdempotencyKey = key
+		req.IdempotencyKey, req.InitialSession = key, nil
 		go func() { _, err := a.placeWorkspace(ctx, nil, req); done <- err }()
 		waitFor(t, 20*time.Second, key+" to wait", func() bool { return waiting() == 1 })
 		return done
@@ -184,6 +184,42 @@ func TestWaitingWorkEndsWithWhoAskedForIt(t *testing.T) {
 	}
 	if count != 1 {
 		t.Errorf("%d workspaces were made, want the one that somebody waited for", count)
+	}
+}
+
+// Work that a worker was asked for, and that waits at the control computer, outlives its client and the daemon of the worker.
+func TestQueuedWorkOfAWorkerOutlivesItsClient(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, b := newControlledHosts(t, ctx)
+	for _, h := range []*placedHost{control, a, b} {
+		h.cpu.Store(95)
+	}
+	control.conn.placer.Refresh(ctx)
+	var log placementLog
+	caller := dialTestClient(t, ctx, client.Options{URL: a.WSURL(), ClientType: protocol.ClientCLI}, log.handlers())
+	req := a.request("Hello")
+	req.Subscribe = true
+	gone := make(chan error, 1)
+	go func() {
+		_, err := caller.CreateWorkspace(ctx, req)
+		gone <- err
+	}()
+	waitFor(t, 20*time.Second, "the work to wait", func() bool { return log.has("Queued for up to") })
+	_ = caller.Close()
+	<-gone
+	records, err := a.store.OwnTaskRecords(a.ServerID())
+	if err != nil || len(records) != 1 || records[0].Status != protocol.TaskQueued || !log.has(records[0].ID) {
+		t.Fatalf("records %+v, %v; said %q", records, err, log.said)
+	}
+	a.Close()
+	a.restart(t)
+	b.cpu.Store(5)
+	waitTask(t, a.Daemon, records[0].ID, "the session on the host with room", func(r protocol.TaskRecord) bool {
+		return r.SessionID != "" && (r.ContinuedOn == b.ServerID() || r.ServerID == b.ServerID())
+	})
+	if list, _ := b.store.ListWorkspaces(true); len(list) != 1 {
+		t.Errorf("the host has %d workspaces, want one", len(list))
 	}
 }
 
