@@ -47,21 +47,21 @@ type ollamaTurn struct {
 	thinking *model.Thinking
 }
 
-// ollamaFor returns how a turn with the named model talks to service s, nil when that is not Ollama. window is the model's context where it is known.
-func ollamaFor(ctx context.Context, s kajiService, name string) (turn *ollamaTurn, window int64, err error) {
+// ollamaFor returns how a turn with the named model talks to service s, nil when it talks to it like to any other. is reports whether that is Ollama, and window is the model's context where it is known.
+func ollamaFor(ctx context.Context, s kajiService, name string) (turn *ollamaTurn, window int64, is bool, err error) {
 	root, isV1 := strings.CutSuffix(s.baseURL, "/v1")
 	if s.api != builtin.APIChat || !isV1 {
-		return nil, 0, nil
+		return nil, 0, false, nil
 	}
 	base, err := url.Parse(root)
 	if err != nil {
-		return nil, 0, nil
+		return nil, 0, false, nil
 	}
 	ollamaOthers.Lock()
 	other := time.Since(ollamaOthers.at[root]) < ollamaOtherFor
 	ollamaOthers.Unlock()
 	if other {
-		return nil, 0, nil
+		return nil, 0, false, nil
 	}
 	next := ollamaAuth{key: s.apiKey, headers: s.headers, next: http.DefaultTransport}
 	client := api.NewClient(base, &http.Client{Transport: next, CheckRedirect: kajiModelListClient.CheckRedirect})
@@ -75,22 +75,22 @@ func ollamaFor(ctx context.Context, s kajiService, name string) (turn *ollamaTur
 			ollamaOthers.at[root] = time.Now()
 			ollamaOthers.Unlock()
 		}
-		return nil, 0, ctx.Err()
+		return nil, 0, false, ctx.Err()
 	}
 	show, err := client.Show(ctx, &api.ShowRequest{Model: name})
 	if err != nil || show.RemoteHost != "" {
 		// The turn itself says what is wrong with the model, and one that runs at ollama.com has a size of its own.
-		return nil, 0, ctx.Err()
+		return nil, 0, true, ctx.Err()
 	}
 	// The owner's choice, in the model or for all of Ollama, holds for every address.
 	if chosen := ollamaChosenContext(show); chosen > 0 {
-		return nil, int64(chosen), nil
+		return nil, int64(chosen), true, nil
 	}
 	size, err := ollamaLoad(ctx, client, name, ollamaMaxContext(show))
 	if err != nil || size == 0 {
-		return nil, 0, ctx.Err()
+		return nil, 0, true, ctx.Err()
 	}
-	return &ollamaTurn{api: client, next: next, context: size, thinking: show.Thinking}, int64(size), nil
+	return &ollamaTurn{api: client, next: next, context: size, thinking: show.Thinking}, int64(size), true, nil
 }
 
 // ollamaChosenContext is the context the owner of a model set for it, 0 for none.
