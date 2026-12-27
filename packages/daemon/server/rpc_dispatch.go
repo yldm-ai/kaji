@@ -70,6 +70,13 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgAccessMCPClientCreateReq,
 		protocol.MsgAccessInviteRevokeReq,
 	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleToolHooksRPC(c, sm)
+	},
+		protocol.MsgToolHooksListReq,
+		protocol.MsgToolHooksSaveReq,
+		protocol.MsgToolHooksDeleteReq,
+	)
 
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleTimelineSyncRPC(ctx, c, sm)
