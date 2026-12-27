@@ -302,6 +302,8 @@ var Parameters = map[string][]string{
 	"SessionFilesOlder":                 {"count"},
 	"ContentSearchSummary":              {"results", "files"},
 	"ContentSearchSummaryTruncated":     {"results", "files"},
+	"TrayShowWindow":                    {"name"},
+	"TrayQuit":                          {"name"},
 	"QuestionRemoveAttachment":          {"name"},
 	"QuestionAttachmentLimit":           {"count"},
 	"RewindFilesChange":                 {"count"},
@@ -645,6 +647,7 @@ var Parameters = map[string][]string{
 	"ShellProjectsAdded":                {"count"},
 	"ShellFolderCreated":                {"path"},
 	"ShellClonedInto":                   {"path"},
+	"ShellAboutKaji":                    {"name"},
 	"ShellAddSelected":                  {"count"},
 	"ShellArchiveCountTitle":            {"count"},
 	"ShellArchiveSelected":              {"count"},
@@ -656,6 +659,7 @@ var Parameters = map[string][]string{
 	"HomeSessionCount":                  {"count"},
 	"HomeMoreSessions":                  {"count"},
 	"HomeWakes":                         {"time_"},
+	"ShellOnboardWelcome":               {"name"},
 	"ShellSelectedCount":                {"count"},
 	"ShellSessionCount":                 {"count"},
 	"ShellShortcutTaken":                {"key", "action"},
@@ -1006,6 +1010,8 @@ type Translation struct {
 	SessionFilesOlder                 func(count string) string
 	ContentSearchSummary              func(results int, files int) string
 	ContentSearchSummaryTruncated     func(results int, files int) string
+	TrayShowWindow                    func(name string) string
+	TrayQuit                          func(name string) string
 	QuestionRemoveAttachment          func(name string) string
 	QuestionAttachmentLimit           func(count string) string
 	RewindFilesChange                 func(count int) string
@@ -1349,6 +1355,7 @@ type Translation struct {
 	ShellProjectsAdded                func(count int) string
 	ShellFolderCreated                func(path string) string
 	ShellClonedInto                   func(path string) string
+	ShellAboutKaji                    func(name string) string
 	ShellAddSelected                  func(count int) string
 	ShellArchiveCountTitle            func(count int) string
 	ShellArchiveSelected              func(count int) string
@@ -1360,6 +1367,7 @@ type Translation struct {
 	HomeSessionCount                  func(count int) string
 	HomeMoreSessions                  func(count int) string
 	HomeWakes                         func(time_ string) string
+	ShellOnboardWelcome               func(name string) string
 	ShellSelectedCount                func(count int) string
 	ShellSessionCount                 func(count int) string
 	ShellShortcutTaken                func(key string, action string) string
@@ -2187,8 +2195,6 @@ const (
 	textEditorReplacePlaceholder
 	textEditorReplace
 	textEditorReplaceAll
-	textTrayShowWindow
-	textTrayQuit
 	textProfilePickerLabel
 	textQuestionSubmit
 	textQuestionOtherPlaceholder
@@ -3987,7 +3993,6 @@ const (
 	textHomeStartInPlace
 	textGoalCommandUsage
 	textShellUndo
-	textShellAboutKaji
 	textShellAddProject
 	textShellSession
 	textShellArchiveProject
@@ -4083,7 +4088,6 @@ const (
 	textShellOnboardCharges
 	textShellOnboardReviewDraft
 	textShellOnboardDefaultAgent
-	textShellOnboardWelcome
 	textShellOpen
 	textShellOpenInNewWindow
 	textShellPanes
@@ -6367,8 +6371,6 @@ var keyOfText = [numTexts]string{
 	"editorReplacePlaceholder",
 	"editorReplace",
 	"editorReplaceAll",
-	"trayShowWindow",
-	"trayQuit",
 	"profilePickerLabel",
 	"questionSubmit",
 	"questionOtherPlaceholder",
@@ -8167,7 +8169,6 @@ var keyOfText = [numTexts]string{
 	"homeStartInPlace",
 	"goalCommandUsage",
 	"shellUndo",
-	"shellAboutKaji",
 	"shellAddProject",
 	"shellSession",
 	"shellArchiveProject",
@@ -8263,7 +8264,6 @@ var keyOfText = [numTexts]string{
 	"shellOnboardCharges",
 	"shellOnboardReviewDraft",
 	"shellOnboardDefaultAgent",
-	"shellOnboardWelcome",
 	"shellOpen",
 	"shellOpenInNewWindow",
 	"shellPanes",
@@ -10545,8 +10545,6 @@ Find in file…
 Replace with…
 Replace
 Replace All
-Show Kaji
-Quit Kaji
 Profile
 Submit Answer
 Custom answer (optional)…
@@ -12345,7 +12343,6 @@ Until
 Start without a worktree
 /goal <objective> sets a goal; /goal pause, resume or clear controls it
 Undo
-About Kaji
 Add project
 Session
 Archive project workspaces
@@ -12441,7 +12438,6 @@ Summarize this project and explain how to run it. Do not edit any files.
 This task uses your provider account and may incur charges.
 Finish setup to review attachments or multiple sessions on Home before sending.
 Default agent
-Welcome to Kaji
 Open
 Open in new window
 Panes
@@ -14723,8 +14719,6 @@ PR を更新
 置換後の文字列…
 置換
 すべて置換
-Kaji を表示
-Kaji を終了
 プロファイル
 回答を送信
 カスタム回答（任意）…
@@ -16523,7 +16517,6 @@ Kaji が予期せず終了したため、このターンは完了していませ
 ワークツリーなしで開始
 /goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します
 元に戻す
-Kaji について
 プロジェクトを追加
 セッション
 プロジェクトのワークスペースをアーカイブ
@@ -16619,7 +16612,6 @@ Kaji Demo Agent がこのホストに一時プロジェクトを作成し、内�
 プロバイダーのアカウントを使用します。料金が発生する場合があります。
 設定を完了し、ホームで添付ファイルやセッション数を確認してから送信してください。
 既定のエージェント
-Kaji へようこそ
 開く
 新しいウインドウで開く
 ペイン
@@ -18901,8 +18893,6 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 替换为…
 替换
 全部替换
-显示 Kaji 主窗口
-退出 Kaji
 配置
 提交回答
 自定义补充说明（可选）…
@@ -20701,7 +20691,6 @@ Kaji 意外退出，这一轮没有做完
 不用 worktree 启动
 /goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标
 撤销
-关于 Kaji
 添加项目
 会话
 归档该项目的工作区
@@ -20797,7 +20786,6 @@ Kaji 演示智能体会在这台主机上创建并总结一个临时项目，无
 此任务会使用你的提供商账号，可能产生费用。
 请先完成设置，在首页确认附件或会话数量后再发送。
 默认智能体
-欢迎使用 Kaji
 打开
 在新窗口中打开
 面板
@@ -22672,6 +22660,8 @@ func init() {
 		i18n.MessageSpec{Key: "sessionFilesOlder", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contentSearchSummary", Params: []i18n.Param{{Name: "results", Kind: i18n.ParamInt}, {Name: "files", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "contentSearchSummaryTruncated", Params: []i18n.Param{{Name: "results", Kind: i18n.ParamInt}, {Name: "files", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "trayShowWindow", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "trayQuit", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "questionRemoveAttachment", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "questionAttachmentLimit", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "rewindFilesChange", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23015,6 +23005,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellProjectsAdded", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellFolderCreated", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellClonedInto", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "shellAboutKaji", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellAddSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellArchiveCountTitle", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellArchiveSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23026,6 +23017,7 @@ func init() {
 		i18n.MessageSpec{Key: "homeSessionCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "homeMoreSessions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "homeWakes", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "shellOnboardWelcome", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellSelectedCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellSessionCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellShortcutTaken", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}, {Name: "action", Kind: i18n.ParamString}}},
@@ -23656,6 +23648,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ContentSearchSummaryTruncated != nil {
 		s.ContentSearchSummaryTruncated = t.ContentSearchSummaryTruncated
+	}
+	if t.TrayShowWindow != nil {
+		s.TrayShowWindow = t.TrayShowWindow
+	}
+	if t.TrayQuit != nil {
+		s.TrayQuit = t.TrayQuit
 	}
 	if t.QuestionRemoveAttachment != nil {
 		s.QuestionRemoveAttachment = t.QuestionRemoveAttachment
@@ -24686,6 +24684,9 @@ func Supply(lang string, t Translation) {
 	if t.ShellClonedInto != nil {
 		s.ShellClonedInto = t.ShellClonedInto
 	}
+	if t.ShellAboutKaji != nil {
+		s.ShellAboutKaji = t.ShellAboutKaji
+	}
 	if t.ShellAddSelected != nil {
 		s.ShellAddSelected = t.ShellAddSelected
 	}
@@ -24718,6 +24719,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.HomeWakes != nil {
 		s.HomeWakes = t.HomeWakes
+	}
+	if t.ShellOnboardWelcome != nil {
+		s.ShellOnboardWelcome = t.ShellOnboardWelcome
 	}
 	if t.ShellSelectedCount != nil {
 		s.ShellSelectedCount = t.ShellSelectedCount
@@ -36443,19 +36447,95 @@ func EditorReplaceAll(cx *core.Scope) string { return textFor(cx, textEditorRepl
 // EditorReplaceAll is the package's EditorReplaceAll in the language of msgs.
 func (msgs Messages) EditorReplaceAll() string { return msgs.text(textEditorReplaceAll) }
 
-// TrayShowWindow says "Show Kaji"
+// TrayShowWindow says "Show {name}"
 // in the language the app shows under cx.
-func TrayShowWindow(cx *core.Scope) string { return textFor(cx, textTrayShowWindow) }
+func TrayShowWindow(cx *core.Scope, name string) string { return For(cx).TrayShowWindow(name) }
 
 // TrayShowWindow is the package's TrayShowWindow in the language of msgs.
-func (msgs Messages) TrayShowWindow() string { return msgs.text(textTrayShowWindow) }
+func (msgs Messages) TrayShowWindow(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayShowWindow(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trayShowWindow", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrayShowWindow; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trayShowWindow", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrayShowWindow; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Show " + msgs.arg(name)
+		case "ja":
+			return name + " を表示"
+		case "zh-Hans":
+			return "显示 " + name + " 主窗口"
+		}
+	}
+}
 
-// TrayQuit says "Quit Kaji"
+// TrayQuit says "Quit {name}"
 // in the language the app shows under cx.
-func TrayQuit(cx *core.Scope) string { return textFor(cx, textTrayQuit) }
+func TrayQuit(cx *core.Scope, name string) string { return For(cx).TrayQuit(name) }
 
 // TrayQuit is the package's TrayQuit in the language of msgs.
-func (msgs Messages) TrayQuit() string { return msgs.text(textTrayQuit) }
+func (msgs Messages) TrayQuit(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TrayQuit(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "trayQuit", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TrayQuit; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "trayQuit", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TrayQuit; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Quit " + msgs.arg(name)
+		case "ja":
+			return name + " を終了"
+		case "zh-Hans":
+			return "退出 " + name
+		}
+	}
+}
 
 // ProfilePickerLabel says "Profile"
 // in the language the app shows under cx.
@@ -67012,12 +67092,50 @@ func (msgs Messages) ShellClonedInto(path string) string {
 	}
 }
 
-// ShellAboutKaji says "About Kaji"
+// ShellAboutKaji says "About {name}"
 // in the language the app shows under cx.
-func ShellAboutKaji(cx *core.Scope) string { return textFor(cx, textShellAboutKaji) }
+func ShellAboutKaji(cx *core.Scope, name string) string { return For(cx).ShellAboutKaji(name) }
 
 // ShellAboutKaji is the package's ShellAboutKaji in the language of msgs.
-func (msgs Messages) ShellAboutKaji() string { return msgs.text(textShellAboutKaji) }
+func (msgs Messages) ShellAboutKaji(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellAboutKaji(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "shellAboutKaji", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ShellAboutKaji; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "shellAboutKaji", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ShellAboutKaji; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "About " + msgs.arg(name)
+		case "ja":
+			return name + " について"
+		case "zh-Hans":
+			return "关于 " + name
+		}
+	}
+}
 
 // ShellAddProject says "Add project"
 // in the language the app shows under cx.
@@ -68415,12 +68533,52 @@ func (msgs Messages) ShellOnboardDefaultAgent() string {
 	return msgs.text(textShellOnboardDefaultAgent)
 }
 
-// ShellOnboardWelcome says "Welcome to Kaji"
+// ShellOnboardWelcome says "Welcome to {name}"
 // in the language the app shows under cx.
-func ShellOnboardWelcome(cx *core.Scope) string { return textFor(cx, textShellOnboardWelcome) }
+func ShellOnboardWelcome(cx *core.Scope, name string) string {
+	return For(cx).ShellOnboardWelcome(name)
+}
 
 // ShellOnboardWelcome is the package's ShellOnboardWelcome in the language of msgs.
-func (msgs Messages) ShellOnboardWelcome() string { return msgs.text(textShellOnboardWelcome) }
+func (msgs Messages) ShellOnboardWelcome(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellOnboardWelcome(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "shellOnboardWelcome", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ShellOnboardWelcome; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "shellOnboardWelcome", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ShellOnboardWelcome; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Welcome to " + msgs.arg(name)
+		case "ja":
+			return name + " へようこそ"
+		case "zh-Hans":
+			return "欢迎使用 " + name
+		}
+	}
+}
 
 // ShellOpen says "Open"
 // in the language the app shows under cx.

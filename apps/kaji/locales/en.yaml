@@ -1502,9 +1502,9 @@ editorReplace:
 editorReplaceAll:
   message: Replace All
 trayShowWindow:
-  message: Show Kaji
+  message: "Show {name}"
 trayQuit:
-  message: Quit Kaji
+  message: "Quit {name}"
 profilePickerLabel:
   message: Profile
 questionSubmit:
@@ -5882,7 +5882,7 @@ shellFolderCreated:
 shellClonedInto:
   message: "Cloned into {path}"
 shellAboutKaji:
-  message: "About Kaji"
+  message: "About {name}"
 shellAddProject:
   message: "Add project"
 shellAddSelected:
@@ -6108,7 +6108,7 @@ shellOnboardReviewDraft:
 shellOnboardDefaultAgent:
   message: "Default agent"
 shellOnboardWelcome:
-  message: "Welcome to Kaji"
+  message: "Welcome to {name}"
 shellOpen:
   message: "Open"
 shellOpenInNewWindow:
