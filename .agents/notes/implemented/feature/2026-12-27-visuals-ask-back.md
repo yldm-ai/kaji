@@ -14,7 +14,14 @@ A visual an agent shows with `render_visual` could only be looked at. A page tha
 - Words are cut at 4000 characters.
 - `render_visual` and Kaji's skill tell agents about it.
 
-alma (`desktop-native/internal/app/bp_genui_widget.go`) sends such words at once.
+## Alternatives considered
+
+- Sending the words at once, as alma (`desktop-native/internal/app/bp_genui_widget.go`) does: the page would start a turn, which the decision rules out.
+
+## Consequences
+
+- The user presses twice, once in the page and once to send.
+- A page can leave words in the message box that the user did not choose, but nothing happens with them until they are sent.
 
 ## Verification
 

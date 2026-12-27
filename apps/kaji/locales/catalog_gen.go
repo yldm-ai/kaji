@@ -275,6 +275,7 @@ var Parameters = map[string][]string{
 	"ScriptsOpenBrowser":                {"address"},
 	"SidebarScriptsRunning":             {"names"},
 	"SidebarUnmerged":                   {"count", "base"},
+	"ProjectsRemoveTitle":               {"name"},
 	"TerminalImported":                  {"app"},
 	"TerminalImportFailed":              {"app", "error_"},
 	"SettingsEnterToSendOffDetail":      {"key"},
@@ -306,6 +307,9 @@ var Parameters = map[string][]string{
 	"RewindFilesChange":                 {"count"},
 	"RewindFilesKept":                   {"count"},
 	"RewindFilesMore":                   {"count"},
+	"SessionNotChanged":                 {"reason"},
+	"ComposerNoSuchMode":                {"name", "modes"},
+	"ComposerNoSuchAgent":               {"name", "agents"},
 	"ComposerHandedOff":                 {"provider"},
 	"ComposerModeSet":                   {"mode"},
 	"SlashCommandRan":                   {"command"},
@@ -978,6 +982,7 @@ type Translation struct {
 	ScriptsOpenBrowser                func(address string) string
 	SidebarScriptsRunning             func(names string) string
 	SidebarUnmerged                   func(count int, base string) string
+	ProjectsRemoveTitle               func(name string) string
 	TerminalImported                  func(app string) string
 	TerminalImportFailed              func(app string, error_ string) string
 	SettingsEnterToSendOffDetail      func(key string) string
@@ -1009,6 +1014,9 @@ type Translation struct {
 	RewindFilesChange                 func(count int) string
 	RewindFilesKept                   func(count int) string
 	RewindFilesMore                   func(count string) string
+	SessionNotChanged                 func(reason string) string
+	ComposerNoSuchMode                func(name string, modes string) string
+	ComposerNoSuchAgent               func(name string, agents string) string
 	ComposerHandedOff                 func(provider string) string
 	ComposerModeSet                   func(mode string) string
 	SlashCommandRan                   func(command string) string
@@ -1903,6 +1911,7 @@ const (
 	textProjectsShipCustom
 	textProjectsShipPrompt
 	textProjectsRemove
+	textProjectsRemoveDetail
 	textProjectsSaved
 	textSchedulesEmpty
 	textSchedulesCreate
@@ -5494,7 +5503,7 @@ const (
 	textPhControlAll
 	textPhControlWaiting
 	textPhControlRunning
-	textPhControlNew
+	textPhControlFinished
 	textPhControlFailed
 	textPhControlSnoozed
 	textPhControlDone
@@ -6082,6 +6091,7 @@ var keyOfText = [numTexts]string{
 	"projectsShipCustom",
 	"projectsShipPrompt",
 	"projectsRemove",
+	"projectsRemoveDetail",
 	"projectsSaved",
 	"schedulesEmpty",
 	"schedulesCreate",
@@ -9673,7 +9683,7 @@ var keyOfText = [numTexts]string{
 	"phControlAll",
 	"phControlWaiting",
 	"phControlRunning",
-	"phControlNew",
+	"phControlFinished",
 	"phControlFailed",
 	"phControlSnoozed",
 	"phControlDone",
@@ -10259,6 +10269,7 @@ Push to trunk
 Custom prompt
 Ship prompt
 Remove project
+Its settings, secrets and MCP servers are deleted for good, while its files stay on disk.
 Project saved
 No schedules yet
 New schedule
@@ -13102,7 +13113,7 @@ Export MP4 with Stage
 Show MP4 in folder
 NSGo Stage · Video cover
 Video cover
-Install the desktop edition with kaji-stage to render videos.
+Install Kaji Studio, which brings the renderer, to make videos.
 Start from a template
 Orbit arcade
 Character
@@ -13848,9 +13859,9 @@ This host is no longer here
 It was removed, or the current host no longer links to it.
 New conversation
 All
-Needs you
+Needs input
 Running
-New
+Done
 Failed
 Snoozed
 Done
@@ -14436,6 +14447,7 @@ Worktree セットアップコマンド
 カスタムプロンプト
 シッププロンプト
 プロジェクトを削除
+設定、シークレット、MCP サーバーは完全に削除されますが、ファイルはディスクに残ります。
 プロジェクトを保存しました
 スケジュールがありません
 新規スケジュール
@@ -17279,7 +17291,7 @@ Stage で MP4 書き出し
 MP4 をフォルダで表示
 NSGo Stage · カバー
 カバー
-kaji-stage を含むデスクトップ版をインストールしてください。
+動画を作るには、レンダラーが付属する Kaji Studio をインストールしてください。
 テンプレートから作成
 Orbit アーケード
 キャラクター
@@ -18025,9 +18037,9 @@ https:// または http:// で始まるアドレスを入力してください
 削除されたか、現在のホストからのリンクがなくなりました。
 新しい会話
 すべて
-あなた待ち
+入力待ち
 実行中
-新着
+完了
 失敗
 延期中
 完了
@@ -18613,6 +18625,7 @@ Worktree 初始化命令
 自定义提示词
 交付提示词
 移除项目
+它的设置、密钥和 MCP 服务器会被永久删除，磁盘上的文件保留。
 项目已保存
 暂无定时任务
 新建定时任务
@@ -21456,7 +21469,7 @@ Stage 导出 MP4
 在文件夹中查看 MP4
 NSGo Stage · 影片封面
 影片封面
-未找到渲染器，请安装包含 kaji-stage 的桌面版。
+要生成视频，请安装自带渲染器的 Kaji Studio。
 从模板新建
 星环街机
 角色
@@ -22202,9 +22215,9 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 它已被移除，或当前主机不再连接它。
 新对话
 全部
-等你
+等待输入
 进行中
-新结果
+已完成
 失败
 已延后
 完成
@@ -22638,6 +22651,7 @@ func init() {
 		i18n.MessageSpec{Key: "scriptsOpenBrowser", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sidebarScriptsRunning", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sidebarUnmerged", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "base", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "projectsRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImported", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "terminalImportFailed", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsEnterToSendOffDetail", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
@@ -22669,6 +22683,9 @@ func init() {
 		i18n.MessageSpec{Key: "rewindFilesChange", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "rewindFilesKept", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "rewindFilesMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionNotChanged", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerNoSuchMode", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "modes", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerNoSuchAgent", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "agents", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerHandedOff", Params: []i18n.Param{{Name: "provider", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerModeSet", Params: []i18n.Param{{Name: "mode", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "slashCommandRan", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
@@ -23568,6 +23585,9 @@ func Supply(lang string, t Translation) {
 	if t.SidebarUnmerged != nil {
 		s.SidebarUnmerged = t.SidebarUnmerged
 	}
+	if t.ProjectsRemoveTitle != nil {
+		s.ProjectsRemoveTitle = t.ProjectsRemoveTitle
+	}
 	if t.TerminalImported != nil {
 		s.TerminalImported = t.TerminalImported
 	}
@@ -23660,6 +23680,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RewindFilesMore != nil {
 		s.RewindFilesMore = t.RewindFilesMore
+	}
+	if t.SessionNotChanged != nil {
+		s.SessionNotChanged = t.SessionNotChanged
+	}
+	if t.ComposerNoSuchMode != nil {
+		s.ComposerNoSuchMode = t.ComposerNoSuchMode
+	}
+	if t.ComposerNoSuchAgent != nil {
+		s.ComposerNoSuchAgent = t.ComposerNoSuchAgent
 	}
 	if t.ComposerHandedOff != nil {
 		s.ComposerHandedOff = t.ComposerHandedOff
@@ -32948,6 +32977,60 @@ func ProjectsRemove(cx *core.Scope) string { return textFor(cx, textProjectsRemo
 // ProjectsRemove is the package's ProjectsRemove in the language of msgs.
 func (msgs Messages) ProjectsRemove() string { return msgs.text(textProjectsRemove) }
 
+// ProjectsRemoveTitle says "Remove {name}?"
+// in the language the app shows under cx.
+func ProjectsRemoveTitle(cx *core.Scope, name string) string {
+	return For(cx).ProjectsRemoveTitle(name)
+}
+
+// ProjectsRemoveTitle is the package's ProjectsRemoveTitle in the language of msgs.
+func (msgs Messages) ProjectsRemoveTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProjectsRemoveTitle(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "projectsRemoveTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProjectsRemoveTitle; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "projectsRemoveTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProjectsRemoveTitle; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Remove " + msgs.arg(name) + "?"
+		case "ja":
+			return name + " を削除しますか？"
+		case "zh-Hans":
+			return "移除 " + name + "？"
+		}
+	}
+}
+
+// ProjectsRemoveDetail says "Its settings, secrets and MCP servers are deleted for good, while its files stay on disk."
+// in the language the app shows under cx.
+func ProjectsRemoveDetail(cx *core.Scope) string { return textFor(cx, textProjectsRemoveDetail) }
+
+// ProjectsRemoveDetail is the package's ProjectsRemoveDetail in the language of msgs.
+func (msgs Messages) ProjectsRemoveDetail() string { return msgs.text(textProjectsRemoveDetail) }
+
 // ProjectsSaved says "Project saved"
 // in the language the app shows under cx.
 func ProjectsSaved(cx *core.Scope) string { return textFor(cx, textProjectsSaved) }
@@ -37042,6 +37125,153 @@ func ComposerFreshConversation(cx *core.Scope) string {
 // ComposerFreshConversation is the package's ComposerFreshConversation in the language of msgs.
 func (msgs Messages) ComposerFreshConversation() string {
 	return msgs.text(textComposerFreshConversation)
+}
+
+// SessionNotChanged says "The session was not changed: {reason}"
+// in the language the app shows under cx.
+//
+// The host refused a change of a session's agent, model, mode or options, or could not be asked. reason is its own words.
+func SessionNotChanged(cx *core.Scope, reason string) string {
+	return For(cx).SessionNotChanged(reason)
+}
+
+// SessionNotChanged is the package's SessionNotChanged in the language of msgs.
+func (msgs Messages) SessionNotChanged(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionNotChanged(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionNotChanged", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionNotChanged; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionNotChanged", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionNotChanged; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The session was not changed: " + msgs.arg(reason)
+		case "ja":
+			return "セッションを変更できませんでした：" + reason
+		case "zh-Hans":
+			return "会话未更改：" + reason
+		}
+	}
+}
+
+// ComposerNoSuchMode says "There is no mode \"{name}\" here. It has: {modes}"
+// in the language the app shows under cx.
+//
+// After /mode with a name the agent does not have.
+func ComposerNoSuchMode(cx *core.Scope, name string, modes string) string {
+	return For(cx).ComposerNoSuchMode(name, modes)
+}
+
+// ComposerNoSuchMode is the package's ComposerNoSuchMode in the language of msgs.
+func (msgs Messages) ComposerNoSuchMode(name string, modes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerNoSuchMode(name, modes))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerNoSuchMode", name, modes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerNoSuchMode; f != nil {
+					return f(name, modes)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerNoSuchMode", name, modes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerNoSuchMode; f != nil {
+					return f(name, modes)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "There is no mode \"" + msgs.arg(name) + "\" here. It has: " + msgs.arg(modes)
+		case "ja":
+			return "モード「" + name + "」はありません。使えるモード：" + modes
+		case "zh-Hans":
+			return "没有名为“" + name + "”的模式。可用的模式：" + modes
+		}
+	}
+}
+
+// ComposerNoSuchAgent says "There is no agent \"{name}\" ready. Ready are: {agents}"
+// in the language the app shows under cx.
+//
+// After /handoff with a name no ready agent has.
+func ComposerNoSuchAgent(cx *core.Scope, name string, agents string) string {
+	return For(cx).ComposerNoSuchAgent(name, agents)
+}
+
+// ComposerNoSuchAgent is the package's ComposerNoSuchAgent in the language of msgs.
+func (msgs Messages) ComposerNoSuchAgent(name string, agents string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerNoSuchAgent(name, agents))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerNoSuchAgent", name, agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerNoSuchAgent; f != nil {
+					return f(name, agents)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerNoSuchAgent", name, agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerNoSuchAgent; f != nil {
+					return f(name, agents)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "There is no agent \"" + msgs.arg(name) + "\" ready. Ready are: " + msgs.arg(agents)
+		case "ja":
+			return "使えるエージェントに「" + name + "」はありません。使えるエージェント：" + agents
+		case "zh-Hans":
+			return "没有可用的智能体“" + name + "”。可用的有：" + agents
+		}
+	}
 }
 
 // ComposerHandedOff says "Handed off to {provider}"
@@ -76829,7 +77059,7 @@ func StageCover(cx *core.Scope) string { return textFor(cx, textStageCover) }
 // StageCover is the package's StageCover in the language of msgs.
 func (msgs Messages) StageCover() string { return msgs.text(textStageCover) }
 
-// StageMissing says "Install the desktop edition with kaji-stage to render videos."
+// StageMissing says "Install Kaji Studio, which brings the renderer, to make videos."
 // in the language the app shows under cx.
 func StageMissing(cx *core.Scope) string { return textFor(cx, textStageMissing) }
 
@@ -84787,7 +85017,7 @@ func PhControlAll(cx *core.Scope) string { return textFor(cx, textPhControlAll) 
 // PhControlAll is the package's PhControlAll in the language of msgs.
 func (msgs Messages) PhControlAll() string { return msgs.text(textPhControlAll) }
 
-// PhControlWaiting says "Needs you"
+// PhControlWaiting says "Needs input"
 // in the language the app shows under cx.
 func PhControlWaiting(cx *core.Scope) string { return textFor(cx, textPhControlWaiting) }
 
@@ -84801,12 +85031,12 @@ func PhControlRunning(cx *core.Scope) string { return textFor(cx, textPhControlR
 // PhControlRunning is the package's PhControlRunning in the language of msgs.
 func (msgs Messages) PhControlRunning() string { return msgs.text(textPhControlRunning) }
 
-// PhControlNew says "New"
+// PhControlFinished says "Done"
 // in the language the app shows under cx.
-func PhControlNew(cx *core.Scope) string { return textFor(cx, textPhControlNew) }
+func PhControlFinished(cx *core.Scope) string { return textFor(cx, textPhControlFinished) }
 
-// PhControlNew is the package's PhControlNew in the language of msgs.
-func (msgs Messages) PhControlNew() string { return msgs.text(textPhControlNew) }
+// PhControlFinished is the package's PhControlFinished in the language of msgs.
+func (msgs Messages) PhControlFinished() string { return msgs.text(textPhControlFinished) }
 
 // PhControlFailed says "Failed"
 // in the language the app shows under cx.

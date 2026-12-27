@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -11,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -120,7 +118,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	}
 	args = append(args, claudeModeArgs(req)...)
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := oneShotCommand(ctx, bin, args...)
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
@@ -216,7 +214,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	}
 
 	result.LastText = lastText.String()
-	if err := cmd.Wait(); err != nil {
+	if err := waitHarness(cmd); err != nil {
 		msg := cmp.Or(strings.TrimSpace(stderrBuf.String()), strings.TrimSpace(failure), err.Error())
 		return result, claudeExitError(msg)
 	}
@@ -438,11 +436,11 @@ func (c *ClaudeProvider) ListProviderSessions(ctx context.Context, cwd string) (
 		}
 	}
 	return newestPastSessions(files, func(f pastSessionFile) (protocol.ProviderSessionSummary, bool) {
-		dir, title, byProgram := readClaudeSessionMeta(f.path)
+		dir, title, notTheirs := readClaudeSessionMeta(f.path)
 		if dir == "" {
 			dir = strings.ReplaceAll(filepath.Base(filepath.Dir(f.path)), "-", string(filepath.Separator))
 		}
-		if byProgram || !sameFolder(dir, cwd) {
+		if notTheirs || !sameFolder(dir, cwd) {
 			return protocol.ProviderSessionSummary{}, false
 		}
 		return protocol.ProviderSessionSummary{Provider: "claude", Cwd: dir, Title: cmp.Or(title, "Claude session "+f.id[:min(8, len(f.id))])}, true
@@ -457,23 +455,26 @@ func sessionTitle(prompt string) string {
 	return prompt
 }
 
-// readClaudeSessionMeta reads where a transcript's session runs and what it is about: the name the user gave it or else what they asked first. byProgram is set for a session run through the SDK or `claude -p`, as Kaji does.
-func readClaudeSessionMeta(path string) (cwd, title string, byProgram bool) {
+// readClaudeSessionMeta reads where a transcript's session runs and what it is about: the name the user gave it or else what they asked first. notTheirs is set for a session run through the SDK or `claude -p`, as Kaji does, and for a file in which nobody said anything.
+func readClaudeSessionMeta(path string) (cwd, title string, notTheirs bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", "", false
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 32*1024), 512*1024)
-	for lines := 0; lines < pastSessionHeadLines && sc.Scan() && (cwd == "" || title == ""); lines++ {
+	lines, said := 0, false
+	// A picture in the first message makes a line of megabytes.
+	for line := range stdiorpc.NewLineReader(f).Lines() {
+		if lines++; lines > pastSessionHeadLines {
+			return cwd, title, false
+		}
 		var row struct {
 			claudeHistoryRow
 			Cwd         string `json:"cwd"`
 			Entrypoint  string `json:"entrypoint"`
 			CustomTitle string `json:"customTitle"`
 		}
-		if json.Unmarshal(sc.Bytes(), &row) != nil {
+		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
 		if strings.HasPrefix(row.Entrypoint, "sdk-") {
@@ -482,17 +483,19 @@ func readClaudeSessionMeta(path string) (cwd, title string, byProgram bool) {
 		if cwd == "" {
 			cwd = row.Cwd
 		}
-		if title != "" {
-			continue
-		}
+		said = said || row.Message != nil && (row.Type == "user" || row.Type == "assistant")
 		switch {
+		case title != "":
 		case row.Type == "custom-title":
 			title = firstAsk(row.CustomTitle)
 		case row.Type == "user" && !row.IsMeta && !row.IsSidechain && !row.IsCompactSummary && row.Message != nil:
 			title = firstAsk(extractBlockTextRaw(row.Message.Content))
 		}
+		if said && cwd != "" && title != "" {
+			break
+		}
 	}
-	return cwd, title, false
+	return cwd, title, !said
 }
 
 func containsFoldASCII(s, lower string) bool {

@@ -846,6 +846,10 @@ projectsShipPrompt:
   message: 交付提示词
 projectsRemove:
   message: 移除项目
+projectsRemoveTitle:
+  message: "移除 {name}？"
+projectsRemoveDetail:
+  message: 它的设置、密钥和 MCP 服务器会被永久删除，磁盘上的文件保留。
 projectsSaved:
   message: 项目已保存
 schedulesEmpty:
@@ -1580,6 +1584,12 @@ chatNothingToExport:
   message: "没有可导出的对话"
 composerFreshConversation:
   message: "已开始新对话"
+sessionNotChanged:
+  message: "会话未更改：{reason}"
+composerNoSuchMode:
+  message: "没有名为“{name}”的模式。可用的模式：{modes}"
+composerNoSuchAgent:
+  message: "没有可用的智能体“{name}”。可用的有：{agents}"
 composerHandedOff:
   message: "已交接给 {provider}"
 composerModeSet:
@@ -7453,7 +7463,7 @@ stageReady:
 stageCover:
   message: "影片封面"
 stageMissing:
-  message: "未找到渲染器，请安装包含 kaji-stage 的桌面版。"
+  message: "要生成视频，请安装自带渲染器的 Kaji Studio。"
 kilnNew:
   message: "从模板新建"
 kilnArcade:
@@ -9001,11 +9011,11 @@ phoneNewConversation:
 phControlAll:
   message: "全部"
 phControlWaiting:
-  message: "等你"
+  message: "等待输入"
 phControlRunning:
   message: "进行中"
-phControlNew:
-  message: "新结果"
+phControlFinished:
+  message: "已完成"
 phControlFailed:
   message: "失败"
 phControlSnoozed:

@@ -463,5 +463,7 @@ func AcceptFleetHome(t *testing.T) {
 	app.Press("id:home-project-manage")
 	app.WaitFor("id:screen-projects", 3*time.Second)
 	app.Press("id:screen-projects >> role:button >> text:Remove project")
+	app.WaitFor("id:project-remove-confirm", 3*time.Second)
+	app.Press("id:project-remove-confirm")
 	app.WaitUntil(5*time.Second, func() bool { list, _ := cl.ListProjects(ctx); return len(list) == 0 })
 }
