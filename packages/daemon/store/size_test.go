@@ -5,7 +5,10 @@ package store
 import (
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -80,5 +83,75 @@ func TestSizeOfDatabaseInMemory(t *testing.T) {
 	}
 	if size, err := s.Size(t.Context()); err != nil || size.Total != 0 {
 		t.Fatalf("%+v, %v", size, err)
+	}
+}
+
+func TestCompactWithConcurrentWrites(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.SaveSession(protocol.SessionSnapshot{ID: "session-0", Title: "session-0"}); err != nil {
+		t.Fatal(err)
+	}
+
+	var stop atomic.Bool
+	var wg sync.WaitGroup
+	errCh := make(chan error, 8)
+	for w := range 2 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			items := make([]protocol.TimelineItem, 10)
+			for n := 0; !stop.Load(); n++ {
+				for i := range items {
+					items[i] = protocol.TimelineItem{
+						Type: protocol.TimelineUserMessage,
+						ID:   fmt.Sprintf("w%d-%d-%d", id, n, i),
+						Text: fmt.Sprintf("msg %d %s", n, strings.Repeat("word ", 20)),
+					}
+				}
+				if _, err := s.AppendTimelineRows("session-0", 0, items); err != nil {
+					select {
+					case errCh <- fmt.Errorf("writer %d: %w", id, err):
+					default:
+					}
+					return
+				}
+			}
+		}(w)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for !stop.Load() {
+			if _, err := s.Size(t.Context()); err != nil {
+				select {
+				case errCh <- fmt.Errorf("size: %w", err):
+				default:
+				}
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+
+	var compactErr error
+	for i := range 12 {
+		if err := s.Compact(t.Context()); err != nil {
+			compactErr = fmt.Errorf("compact %d: %w", i, err)
+			break
+		}
+	}
+	stop.Store(true)
+	wg.Wait()
+	close(errCh)
+
+	if compactErr != nil {
+		t.Fatal(compactErr)
+	}
+	for err := range errCh {
+		t.Fatal(err)
 	}
 }
