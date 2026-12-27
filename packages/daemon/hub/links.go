@@ -5,6 +5,7 @@ package hub
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -491,6 +492,12 @@ func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onD
 	}, client.EventHandlers{
 		OnDisconnect: func(error) { onDisconnect() },
 		OnEvent:      func(sm protocol.SessionMessage) { m.dispatchEvent(h.ID, sm) },
+		// The client keeps what has a handler of its own from OnEvent.
+		OnPlacementUpdate: func(up protocol.PlacementUpdate) {
+			if raw, err := json.Marshal(up); err == nil {
+				m.dispatchEvent(h.ID, protocol.SessionMessage{Type: protocol.MsgPlacementUpdate, Data: raw})
+			}
+		},
 	})
 	if err := cli.Connect(ctx); err != nil {
 		return nil, err

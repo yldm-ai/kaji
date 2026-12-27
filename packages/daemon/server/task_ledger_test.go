@@ -367,7 +367,7 @@ func TestTaskLedgerOfForwardedWork(t *testing.T) {
 	if r := ledgerTask(t, d, id); r.ContinuedOn != "mill" || r.SessionID != "se-far" || !r.HostOffline || r.Status != protocol.TaskRunning {
 		t.Errorf("forwarded %+v", r)
 	}
-	d.tasks.reconcile()
+	d.tasks.reconcile(nil)
 	if r := ledgerTask(t, d, id); r.Status != protocol.TaskRunning {
 		t.Errorf("after a restart %+v", r)
 	}
