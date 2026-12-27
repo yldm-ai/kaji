@@ -174,12 +174,12 @@ func compactHandoffCard(cx *core.Scope, app *state.AppState, sessionID string) c
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
 					theme.Icon(lucide.FoldVertical, 15, colors.Accent),
-					theme.Textf(func() string { return locales.CompactUnsupportedTitle(cx) }, 13, ui.Medium, colors.Text),
+					cardTitle(theme.Textf(func() string { return locales.CompactUnsupportedTitle(cx) }, 13, ui.Medium, colors.Text)),
 				},
 			},
 			theme.Textf(func() string { return locales.CompactUnsupportedMessage(cx) }, 12.5, ui.Regular, colors.Muted),
 			core.View{
-				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
+				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
 					motion.Action{
 						TestID:   "compact-handoff-cancel",

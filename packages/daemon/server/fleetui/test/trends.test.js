@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { historyOf, samplesCSV, plotSpan, readingAt } from "../trends.js";
+import { comparisons, historyOf, samplesCSV, plotSpan, readingAt } from "../trends.js";
 
 const end = Date.parse("2026-12-26T12:00:00Z");
 const sample = (seconds, value) => ({ at: end - seconds * 1000, value });
@@ -54,4 +54,15 @@ test("a locked time reads the closest sample without filling missing values", ()
   assert.equal(readingAt(series, end - 120000), null);
   assert.equal(readingAt(series, end), 18);
   assert.equal(readingAt([], end), null);
+});
+
+test("one host compares simultaneous resources, multiple hosts compare one resource", () => {
+  const desk = { ...host, metrics: [...host.metrics, { key: "memory", known: true, series: [sample(20, 60), sample(0, 30)] },
+    { key: "sessions", known: true, series: [sample(20, 0), sample(0, 1)] }] };
+  const rows = historyOf([desk], "cpu", end, 5);
+  const entries = comparisons([desk], rows, end, 5);
+  assert.deepEqual(entries.map(r => r.metric), ["cpu", "memory", "sessions"]);
+  assert.deepEqual(entries.map(r => readingAt(r.series, entries[1].peakAt)), [null, 60, 0]);
+  assert.equal(rows[0].name, "Desk");
+  assert.equal(comparisons([desk, host], rows, end, 5), rows);
 });

@@ -250,14 +250,16 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 								theme.Icon(reviewdata.ToolIcon(row.Item.Detail), 14, colors.Muted),
 								core.Text{
 									ContentFunc: toolName,
-									Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium},
+									MaxLines:    1,
+									Style:       core.Style{FontSize: 12.5, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 									StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 								},
 								core.Text{
 									ContentFunc: toolSum,
 									MaxLines:    1,
-									Style:       core.Style{FontSize: 12, FontFamily: ui.Mono, FlexShrink: core.Shrink(1)},
-									StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+									// The file or the command gives way before the name of the tool.
+									Style:     core.Style{FontSize: 12, FontFamily: ui.Mono, FlexShrink: core.Shrink(1000), MinWidth: core.Pt(0)},
+									StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 								},
 							},
 						},
@@ -352,7 +354,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 								}),
 								core.Text{
 									ContentFunc: func() string { return tItem().Content },
-									Style:       core.Style{FontSize: 12.5},
+									Style:       core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 									StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 								},
 							},

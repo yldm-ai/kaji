@@ -23,6 +23,18 @@ func BenchmarkPrepareOffice1F(b *testing.B) {
 	}
 }
 
+func BenchmarkPrepareCampus(b *testing.B) {
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		scene, err := prepareStage(false, staffCapacity{}, false)
+		if err != nil {
+			b.Fatal(err)
+		}
+		_ = scene
+	}
+}
+
 func BenchmarkSurfaceMaps(b *testing.B) {
 	kinds := []string{"satin", "woven", "parquet", "oak", "stone"}
 	b.ReportAllocs()

@@ -1349,25 +1349,26 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			pool := capacity.Get()
 			upper, look := level.Get().staffed(hires.Get()), company.Get()
 			var generation int
-			// loaded is the device of a scene whose first frame has not been drawn yet, and first that of one whose first frame may still be at work.
-			var loaded, first *gpu.Device
+			// loaded is the device of a scene whose first frame has not been drawn yet, and waitingFirst reports that its first frame has been submitted and is waiting on WaitIdle.
+			var loaded *gpu.Device
+			var waitingFirst bool
 			// load builds the scene of a new device. The first frame starts it, as there is none while nobody can see the window: behind a locked screen or after a start in the background the scene would hold gigabytes for nothing.
 			var load func()
-			fallback := func() { generation++; chart.Set(true); opening.Set(false); late.Set(false) }
+			fallback := func() { generation++; waitingFirst = false; chart.Set(true); opening.Set(false); late.Set(false) }
 			// A lost device calls OnReady again, which builds the scene anew, so the view keeps no copies of its textures and buffers in memory.
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(),
 				OnResize:  func(int, int) { painted.Set(false) },
 				OnSuspend: func() { painted.Set(false) },
 				OnDeviceLost: func(gpu.DeviceLostEvent) {
 					generation++
-					load, loaded, first = nil, nil, nil
+					load, loaded, waitingFirst = nil, nil, false
 					painted.Set(false)
 					// Its resources went with the device.
 					w.renderer = nil
 				},
 				OnReady: func(dev *gpu.Device) {
 					generation++
-					load, loaded, first = nil, nil, nil
+					load, loaded, waitingFirst = nil, nil, false
 					painted.Set(false)
 					if dev.Adapter().API == gpu.APISoftware {
 						fallback()
@@ -1432,14 +1433,32 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					} else if !ok {
 						return
 					}
-					if dev := first; dev != nil {
-						// The plan stays until the graphics card has drawn the first frame. After an installation it compiles all shaders for it, which takes many seconds.
-						first = nil
+					if waitingFirst {
+						return
+					}
+					if loaded == nil && chart.GetUntracked() || !w.due(painted.GetUntracked()) {
+						return
+					}
+					firstDev := loaded
+					loaded = nil
+					view := floor()
+					if err := w.render(fr, view); err != nil {
+						fallback()
+						fmt.Printf("Skyport frame: %v\n", err)
+						return
+					}
+					if view.Rendered != nil {
+						(*view.Rendered)++
+					}
+					if firstDev != nil {
+						// The plan stays until the graphics card has drawn the first frame. Start waiting immediately after submission instead of deferring to the next display tick.
+						waitingFirst = true
 						current, settled := generation, w.settled
 						go func() {
-							dev.WaitIdle()
+							firstDev.WaitIdle()
 							vcx.Post(func() {
 								if current == generation {
+									waitingFirst = false
 									ready = true
 									chart.Set(false)
 									late.Set(false)
@@ -1450,23 +1469,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 							debug.FreeOSMemory()
 							settled()
 						}()
-						return
-					}
-					if loaded == nil && chart.GetUntracked() || !w.due(painted.GetUntracked()) {
-						return
-					}
-					first, loaded = loaded, nil
-					view := floor()
-					if err := w.render(fr, view); err != nil {
-						first = nil
-						fallback()
-						fmt.Printf("Skyport frame: %v\n", err)
-						return
-					}
-					if view.Rendered != nil {
-						(*view.Rendered)++
-					}
-					if first == nil && !painted.GetUntracked() {
+					} else if !painted.GetUntracked() {
 						ready = true
 						painted.Set(true)
 					}

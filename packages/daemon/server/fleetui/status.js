@@ -1,3 +1,5 @@
+import { createRules, warnings } from "./watch.js";
+import { createTimeline } from "./timeline.js";
 import { createNotice, createToolbar } from "./controls.js";
 import { fleetModel } from "./model.js";
 import { createCard, createOverview } from "./view.js";
@@ -24,7 +26,7 @@ export function createStatus(prefs, choose) {
   let query = "", shown = [], pointerInside = false, fleet, t;
   const cards = new Map(), trends = createTrends();
   const scope = createScope(() => reset("all"));
-  let host = null;
+  let host = null, reviewing = false;
   function reset(filter) {
     query = "";
     toolbar.clearSearch();
@@ -38,6 +40,7 @@ export function createStatus(prefs, choose) {
   });
   const noMatch = createNotice("ui-empty", showAll);
   const overview = createOverview(false, key => {
+    reviewing = false;
     scope.clear();
     reset(prefs.filter === key ? "all" : key);
   });
@@ -56,7 +59,8 @@ export function createStatus(prefs, choose) {
   }
   grid.addEventListener("click", updateExpand);
   toolbar.el.append(expand);
-  const incidents = createAlerts(h => {
+  function openHost(h) {
+    if (reviewing) { reviewing = false; draw(); }
     if (!shown.includes(h.key)) {
       scope.clear();
       reset("all");
@@ -66,9 +70,20 @@ export function createStatus(prefs, choose) {
     updateExpand();
     part.el.querySelector(".disclose").focus({ preventScroll: true });
     part.el.scrollIntoView({ block: "start" });
+  }
+  let source;
+  const watch = createRules(() => update(source, t));
+  const incidents = createAlerts(openHost, watch, h => {
+    if (host && host !== h.serverId) scope.clear();
+    reviewing = true;
+    draw();
+    timeline.select(h.key);
   });
   const monitor = el("div", "monitor", trends.el, incidents.el);
-  const root = el("div", "dashboard fleet", overview.el, monitor, overview.route, toolbar.el, grid, noMatch.el, incidents.dialog);
+  const timeline = createTimeline(() => { reviewing = !reviewing; draw(); }, openHost);
+  const live = el("div", "live-view", monitor, overview.route, toolbar.el, grid, noMatch.el);
+  const totals = el("div", "fleet-totals", overview.el, timeline.launch);
+  const root = el("div", "dashboard fleet", totals, timeline.panel, live, incidents.dialog);
   grid.addEventListener("pointerenter", () => { pointerInside = true; });
   grid.addEventListener("pointerleave", () => { pointerInside = false; });
 
@@ -88,7 +103,10 @@ export function createStatus(prefs, choose) {
     const filter = host === null ? prefs.filter : "all";
     const counts = Object.fromEntries(Object.entries(filters).map(([key, match]) => [key, scoped.filter(match).length]));
     toolbar.update({ hosts: scoped.length, counts, filter, sort: prefs.sort }, t);
-    overview.update(fleet.summary, t, filter);
+    overview.update(fleet.summary, t, reviewing ? "" : filter);
+    timeline.update(scoped, fleet.collectedAt, t, reviewing);
+    live.hidden = reviewing;
+    if (reviewing) return;
     const terms = scoped.length > 1 ? query.toLowerCase().split(/\s+/).filter(Boolean) : [];
     const list = scoped.filter(h => filters[filter](h) && terms.every(w => h.search.includes(w)) || hold && shown.includes(h.key));
     trends.update(list, fleet.collectedAt, t);
@@ -129,14 +147,26 @@ export function createStatus(prefs, choose) {
     if (focused !== document.activeElement && grid.contains(focused)) focused.focus({ preventScroll: true });
   }
 
+  function update(data, texts, hold) {
+    source = data;
+    t = texts;
+    fleet = fleetModel(data, t);
+    watch.update(t);
+    for (const h of fleet.hosts) {
+      h.warnings = warnings(h, fleet.collectedAt, watch.rules);
+      if (h.warnings.length && !h.attention) {
+        h.attention = true;
+        fleet.summary.attention.push(h.name);
+      }
+    }
+    root.classList.toggle("one-host", fleet.hosts.length === 1);
+    draw(hold && (pointerInside || grid.contains(document.activeElement)));
+  }
+
   return {
     el: root, scope: scope.el, warn: incidents.warn,
-    focusSearch: () => !incidents.dialog.open && toolbar.focusSearch(),
-    dispose() { incidents.dialog.close(); },
-    update(data, texts, hold) {
-      t = texts;
-      fleet = fleetModel(data, t);
-      draw(hold && (pointerInside || grid.contains(document.activeElement)));
-    },
+    focusSearch: () => !reviewing && !incidents.dialog.open && toolbar.focusSearch(),
+    dispose() { incidents.dispose(); },
+    update,
   };
 }

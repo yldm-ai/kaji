@@ -106,13 +106,19 @@ type cachedCityMode struct {
 }
 
 var (
-	sharedCityAssets = sync.OnceValue(func() *scenemodel.Assets { return scenemodel.NewAssets(cityFiles) })
-	cityDayCache     cachedCityMode
-	cityNightCache   cachedCityMode
-	daySkyOnce       sync.Once
-	daySkyCube       *render3d.HDRCubemap
-	daySkyErr        error
+	cityDayCache   cachedCityMode
+	cityNightCache cachedCityMode
+	daySkyOnce     sync.Once
+	daySkyCube     *render3d.HDRCubemap
+	daySkyErr      error
 )
+
+// loadCityAssets returns a fresh Assets instance with packed images for one scene build
+// so DropUploadedData can release decoded models and textures immediately after GPU upload
+// without retaining them globally or interfering with concurrent loads.
+func loadCityAssets() *scenemodel.Assets {
+	return scenemodel.NewAssets(cityFiles).KeepImagesPacked()
+}
 
 var pendantIDs = [count]string{"pendant0", "pendant1", "pendant2", "pendant3", "pendant4", "pendant5"}
 
@@ -130,8 +136,7 @@ func cityObjects(daylight string, sun float32) []sceneformat.ObjectDoc {
 	return objects
 }
 
-func prepareCityMode(night bool) (*scenemodel.Assets, scenemodel.Environment, error) {
-	assets := sharedCityAssets()
+func prepareCityMode(night bool) (scenemodel.Environment, error) {
 	cache := &cityDayCache
 	if night {
 		cache = &cityNightCache
@@ -152,31 +157,12 @@ func prepareCityMode(night bool) (*scenemodel.Assets, scenemodel.Environment, er
 		envDoc.Sky = &sceneformat.SkyDoc{Kind: "hdr", HDR: sky, RadianceSize: 128}
 		envDoc.Fog = &sceneformat.FogDoc{Mode: "linear", Start: 25, End: 93, Color: haze}
 
-		// Warm the shared street glTF model and bake the HDR sky/IBL concurrently on cold start.
-		// Day/night material overrides are applied per built scene so both modes share one decoded model and texture cache.
-		var (
-			wg       sync.WaitGroup
-			modelErr error
-			envBuilt *scenemodel.Built
-			envErr   error
-		)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, modelErr = assets.Model(StreetModel)
-		}()
-
-		envBuilt, envErr = scenemodel.Build(&sceneformat.SceneDoc{
+		envBuilt, envErr := scenemodel.Build(&sceneformat.SceneDoc{
 			Version:     sceneformat.CurrentVersion,
 			Environment: envDoc,
-		}, scene3d.NewScene().Root(), assets)
+		}, scene3d.NewScene().Root(), scenemodel.NewAssets(cityFiles))
 		if envErr == nil && !night {
 			envErr = SetDaySky(envBuilt)
-		}
-		wg.Wait()
-		if modelErr != nil {
-			cache.err = modelErr
-			return
 		}
 		if envErr != nil {
 			cache.err = envErr
@@ -192,7 +178,7 @@ func prepareCityMode(night bool) (*scenemodel.Assets, scenemodel.Environment, er
 		env.SSAO, env.HasSSAO = ao, true
 		cache.env = env
 	})
-	return assets, cache.env, cache.err
+	return cache.env, cache.err
 }
 
 // applyCityStreetMaterials applies daylight facade finishes or nighttime emissives onto a freshly built
@@ -276,10 +262,12 @@ func applyCityStreetMaterials(scene *scenemodel.Built, night bool) {
 }
 
 func build(night bool) (*district, error) {
-	assets, env, err := prepareCityMode(night)
+	defer loadLean()()
+	env, err := prepareCityMode(night)
 	if err != nil {
 		return nil, err
 	}
+	assets := loadCityAssets()
 	sun, daylight := float32(3.5), "#fff1db"
 	if night {
 		sun, daylight = .37, "#a8c4ff"

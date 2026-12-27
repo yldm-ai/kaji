@@ -186,7 +186,10 @@ type stationPanel struct {
 
 // The face has its own UVs and hit target, while sharing the room's draw node.
 func (p stationPanel) mount(scene *scenemodel.Built, b *fittings, display func(string) *scenemodel.Texture) {
-	d := scene.Drawables[len(scene.Drawables)-1]
+	p.mountOn(scene, scene.Drawables[len(scene.Drawables)-1], b, display)
+}
+
+func (p stationPanel) mountOn(scene *scenemodel.Built, d *scenemodel.Drawable, b *fittings, display func(string) *scenemodel.Texture) {
 	b.box(0xffffff, p.x, p.y, p.z, p.width, p.height, .008)
 	for _, v := range b.mesh.Positions {
 		b.mesh.UVs = append(b.mesh.UVs, math3d.Vec2{X: .5 + (v.X-p.x)/p.width, Y: .5 - (v.Y-p.y)/p.height})

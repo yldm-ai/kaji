@@ -8,6 +8,26 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
+// looksLikeIP quickly filters out hostnames that cannot be IPv4 or IPv6 literals so netip.ParseAddr never allocates a parseAddrError on regular domain names.
+func looksLikeIP(h string) bool {
+	if len(h) == 0 {
+		return false
+	}
+	if strings.IndexByte(h, ':') >= 0 {
+		return true
+	}
+	if h[0] < '0' || h[0] > '9' {
+		return false
+	}
+	for i := 1; i < len(h); i++ {
+		b := h[i]
+		if (b < '0' || b > '9') && b != '.' {
+			return false
+		}
+	}
+	return true
+}
+
 // lanHost is the host of a direct daemon URL on the local network: a private or link-local address or a .local name, which iOS 14+ and macOS 15+ keep from the app until the user allows Local Network access. Loopback, public and Tailscale addresses answer "".
 func lanHost(rawURL string) string {
 	_, h, ok := URLHost(rawURL)
@@ -16,6 +36,9 @@ func lanHost(rawURL string) string {
 	}
 	if len(h) >= 6 && strings.EqualFold(h[len(h)-6:], ".local") {
 		return h
+	}
+	if !looksLikeIP(h) {
+		return ""
 	}
 	ip, err := netip.ParseAddr(h)
 	if err != nil {
