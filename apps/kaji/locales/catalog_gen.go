@@ -413,6 +413,7 @@ var Parameters = map[string][]string{
 	"SideChatsPill":                     {"count"},
 	"ConnRelayRemoved":                  {"host"},
 	"ConnAnyTLSCertificate":             {"fingerprint"},
+	"ConnHostName":                      {"name"},
 	"ConnLocalNetworkDenied":            {"host"},
 	"GitMergeIntoBase":                  {"base"},
 	"GitSquashIntoBase":                 {"base"},
@@ -1120,6 +1121,7 @@ type Translation struct {
 	SideChatsPill                     func(count int) string
 	ConnRelayRemoved                  func(host string) string
 	ConnAnyTLSCertificate             func(fingerprint string) string
+	ConnHostName                      func(name string) string
 	ConnLocalNetworkDenied            func(host string) string
 	GitMergeIntoBase                  func(base string) string
 	GitSquashIntoBase                 func(base string) string
@@ -1959,6 +1961,7 @@ const (
 	textTerminalContrastOff
 	textTerminalImport
 	textTerminalImportDetail
+	textSettingsAddresses
 	textSettingsShowWorkspaceTabs
 	textSettingsTranslateReplies
 	textSettingsTranslateRepliesDetail
@@ -5690,6 +5693,7 @@ const (
 	textPlacementReady
 	textPlacementOff
 	textPlacementRestarting
+	textPlacementNoSlot
 	textPlacementNoLabel
 	textPlacementSilent
 	textPlacementNoAgents
@@ -6139,6 +6143,7 @@ var keyOfText = [numTexts]string{
 	"terminalContrastOff",
 	"terminalImport",
 	"terminalImportDetail",
+	"settingsAddresses",
 	"settingsShowWorkspaceTabs",
 	"settingsTranslateReplies",
 	"settingsTranslateRepliesDetail",
@@ -9870,6 +9875,7 @@ var keyOfText = [numTexts]string{
 	"placementReady",
 	"placementOff",
 	"placementRestarting",
+	"placementNoSlot",
 	"placementNoLabel",
 	"placementSilent",
 	"placementNoAgents",
@@ -10317,6 +10323,7 @@ Minimum contrast
 As programs choose
 Import from another terminal
 Takes its font, cursor and, from Ghostty, its theme
+Other addresses for pairing
 Workspace tabs
 Translate replies
 The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
@@ -14048,6 +14055,7 @@ Next task goes here
 Has room for tasks
 No automatic tasks: turned off
 No automatic tasks: restarting
+No automatic tasks: no room for one more session now
 No automatic tasks: lacks a label the task needs
 No automatic tasks: no answer
 No automatic tasks: no agent is ready; install one or sign in
@@ -14495,6 +14503,7 @@ Kaji
 プログラムのまま
 ほかのターミナルから読み込む
 フォントとカーソル、Ghostty ではテーマも読み込みます
+ペアリング用のほかのアドレス
 ワークスペースのタブ
 返信を翻訳
 ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
@@ -18226,6 +18235,7 @@ CPU
 タスクの空きあり
 自動タスクなし：オフ
 自動タスクなし：再起動中
+自動タスクなし：今はセッションを追加する余裕なし
 自動タスクなし：タスクに必要なラベルがありません
 自動タスクなし：応答なし
 自動タスクなし：使えるエージェントなし。インストールかログインが必要
@@ -18673,6 +18683,7 @@ Kaji
 保持程序的颜色
 从其他终端导入
 导入字体和光标；Ghostty 还会导入配色
+配对用的其他地址
 工作区标签行
 翻译回复
 每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
@@ -22404,6 +22415,7 @@ CPU
 可以接收任务
 不接收自动任务：已关闭
 不接收自动任务：正在重启
+不接收自动任务：目前没有余量再运行一个会话
 不接收自动任务：缺少任务需要的标签
 不接收自动任务：没有响应
 不接收自动任务：没有可用的智能体，请安装或登录
@@ -22789,6 +22801,7 @@ func init() {
 		i18n.MessageSpec{Key: "sideChatsPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "connRelayRemoved", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "connAnyTLSCertificate", Params: []i18n.Param{{Name: "fingerprint", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "connHostName", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "connLocalNetworkDenied", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitMergeIntoBase", Params: []i18n.Param{{Name: "base", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitSquashIntoBase", Params: []i18n.Param{{Name: "base", Kind: i18n.ParamString}}},
@@ -23998,6 +24011,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ConnAnyTLSCertificate != nil {
 		s.ConnAnyTLSCertificate = t.ConnAnyTLSCertificate
+	}
+	if t.ConnHostName != nil {
+		s.ConnHostName = t.ConnHostName
 	}
 	if t.ConnLocalNetworkDenied != nil {
 		s.ConnLocalNetworkDenied = t.ConnLocalNetworkDenied
@@ -33455,6 +33471,13 @@ func (msgs Messages) TerminalImportFailed(app string, error_ string) string {
 		}
 	}
 }
+
+// SettingsAddresses says "Other addresses for pairing"
+// in the language the app shows under cx.
+func SettingsAddresses(cx *core.Scope) string { return textFor(cx, textSettingsAddresses) }
+
+// SettingsAddresses is the package's SettingsAddresses in the language of msgs.
+func (msgs Messages) SettingsAddresses() string { return msgs.text(textSettingsAddresses) }
 
 // SettingsShowWorkspaceTabs says "Workspace tabs"
 // in the language the app shows under cx.
@@ -49086,6 +49109,51 @@ func (msgs Messages) ConnAnyTLSCertificate(fingerprint string) string {
 			return "AnyTLS サーバーの証明書は信頼されていません。自分のサーバーの証明書であれば、このフィンガープリントでパソコンを追加し直してください：" + fingerprint
 		case "zh-Hans":
 			return "AnyTLS 服务器的证书不受信任。如果这是你自己服务器的证书，请用这个指纹重新添加电脑：" + fingerprint
+		}
+	}
+}
+
+// ConnHostName says "The computer answers, but does not know itself as {name}. Use its IP address, or add the name there in Settings > Hosts > Other addresses for pairing."
+// in the language the app shows under cx.
+func ConnHostName(cx *core.Scope, name string) string { return For(cx).ConnHostName(name) }
+
+// ConnHostName is the package's ConnHostName in the language of msgs.
+func (msgs Messages) ConnHostName(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ConnHostName(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "connHostName", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ConnHostName; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "connHostName", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ConnHostName; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The computer answers, but does not know itself as " + msgs.arg(name) + ". Use its IP address, or add the name there in Settings > Hosts > Other addresses for pairing."
+		case "ja":
+			return "コンピューターは応答しましたが、" + name + " という名前を受け付けません。IP アドレスを使うか、そのコンピューターの「設定 > ホスト > ペアリング用のほかのアドレス」に名前を追加してください。"
+		case "zh-Hans":
+			return "电脑有响应，但不接受 " + name + " 这个名称。请改用它的 IP 地址，或在那台电脑的“设置 > 主机 > 配对用的其他地址”中添加这个名称。"
 		}
 	}
 }
@@ -90369,6 +90437,13 @@ func (msgs Messages) PlacementDisk(size string) string {
 		}
 	}
 }
+
+// PlacementNoSlot says "No automatic tasks: no room for one more session now"
+// in the language the app shows under cx.
+func PlacementNoSlot(cx *core.Scope) string { return textFor(cx, textPlacementNoSlot) }
+
+// PlacementNoSlot is the package's PlacementNoSlot in the language of msgs.
+func (msgs Messages) PlacementNoSlot() string { return msgs.text(textPlacementNoSlot) }
 
 // PlacementTainted says "Only tasks that tolerate the taints {taints}"
 // in the language the app shows under cx.
