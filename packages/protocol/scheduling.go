@@ -35,6 +35,37 @@ const (
 // TolerateAll is the toleration that accepts every taint.
 const TolerateAll = "*"
 
+// ControlTaint is the taint that the control computer of a fleet has without being configured, unless PlacementConfig.ControlWork is set. Besides placed work it holds back what would start there by itself: subagents whose host nobody named, and sessions that go on after a restart or a usage limit.
+const ControlTaint = "control"
+
+// LabelTolerations holds the tolerations of a session, a comma list as in HostRules, so that it may go on by itself on a host with these taints.
+const LabelTolerations = "kaji.tolerations"
+
+// SessionTolerates reports whether a session with these labels tolerates taint.
+func SessionTolerates(labels map[string]string, taint string) bool {
+	list := strings.FieldsFunc(labels[LabelTolerations], func(r rune) bool { return r == ',' || r == ' ' })
+	return HostRules{Tolerations: list}.tolerates(taint)
+}
+
+// WithTolerations returns labels with these tolerations added to those they have. labels is not changed.
+func WithTolerations(labels map[string]string, tolerations ...string) map[string]string {
+	if len(tolerations) == 0 {
+		return labels
+	}
+	list := strings.FieldsFunc(labels[LabelTolerations], func(r rune) bool { return r == ',' || r == ' ' })
+	for _, t := range tolerations {
+		if !slices.Contains(list, t) {
+			list = append(list, t)
+		}
+	}
+	out := maps.Clone(labels)
+	if out == nil {
+		out = map[string]string{}
+	}
+	out[LabelTolerations] = strings.Join(list, ",")
+	return out
+}
+
 // HostRules say which hosts a piece of work may be placed on. The zero value accepts every host without taints.
 type HostRules struct {
 	// NodeSelector lists labels the host must have with exactly these values.

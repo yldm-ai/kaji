@@ -43,6 +43,32 @@ func (d *Daemon) ownPlacementStatus(ctx context.Context) protocol.PlacementStatu
 	return st
 }
 
+// whyNoWork is the line of the digest about a host that takes no work or holds sessions back.
+func whyNoWork(h *protocol.PlacementHost) string {
+	if h == nil {
+		return ""
+	}
+	var why []string
+	if h.Reason != "" {
+		why = append(why, placementReason(h.Reason, h.Load, protocol.HostRules{}))
+	}
+	if l := h.Load; l != nil {
+		// The taint of a control computer hides that it is overloaded as well.
+		if l.Reason != "" && l.Reason != h.Reason {
+			why = append(why, placementReason(l.Reason, l, protocol.HostRules{}))
+		}
+		if q := l.LoadPerCore(); q > 1 && l.Reason != protocol.PlacementNoSlot {
+			why = append(why, fmt.Sprintf("its load average is %.0f on %d cores", *l.Load1, l.Cores))
+		}
+		if l.Held == 1 {
+			why = append(why, "1 session waits to go on")
+		} else if l.Held > 1 {
+			why = append(why, fmt.Sprintf("%d sessions wait to go on", l.Held))
+		}
+	}
+	return strings.Join(why, "; ")
+}
+
 // whyNext says why the next host of st is next, or why none is.
 func whyNext(st protocol.PlacementStatus) string {
 	var ready []placement.Candidate

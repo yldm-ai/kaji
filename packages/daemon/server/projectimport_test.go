@@ -236,6 +236,10 @@ func TestSyncedProjectTakesPlacedWork(t *testing.T) {
 	gh := githubtest.New(t)
 	gh.AddGitRepo(t, "acme/shop", "")
 	here, there := newImportHost(t, ctx, gh, 40), newImportHost(t, ctx, gh, 5)
+	// The work may also stay on the control computer.
+	if _, err := here.cfgMgr.UpdateConfig(func(cfg *protocol.DaemonConfig) { cfg.Placement.ControlWork = true }); err != nil {
+		t.Fatal(err)
+	}
 	here.signIn(t, ctx, gh)
 	imported, err := here.cl.ImportProject(ctx, protocol.ProjectImportRequest{Repo: gh.URL + "/acme/shop"})
 	if err != nil {

@@ -88,12 +88,12 @@ func (m *Manager) StopWork(sessionID string) {
 	_ = m.Abort(sessionID)
 }
 
-// releaseContinuations lets everybody go on who waits for a session of the previous daemon. failed has the sessions whose next turn could not start.
-func (m *Manager) releaseContinuations(failed map[string]error) {
+// releaseContinuations lets everybody go on who waits for a session of the previous daemon, except for the sessions in held, which still wait for their next turn. failed has the sessions whose next turn could not start.
+func (m *Manager) releaseContinuations(failed map[string]error, held map[string]bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for id, la := range m.sessions {
-		if !la.continues.pending() {
+		if !la.continues.pending() || held[id] {
 			continue
 		}
 		if err := failed[id]; err != nil {

@@ -166,6 +166,10 @@ type Manager struct {
 	autoResumeDefault func() bool
 	// resumeGate is asked before a session continues at the reset of its usage limit (see SetResumeGate).
 	resumeGate atomic.Pointer[func(sessionID, runID string) bool]
+	// admission decides about sessions that go on by themselves (see admission.go).
+	admission admission
+	// buildEnv adds what limits the builds of an agent to its environment (see SetBuildEnv).
+	buildEnv atomic.Pointer[func(env map[string]string) map[string]string]
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
 	// titleGen writes session titles after the first turn and on regenerate (see titles.go).
@@ -814,6 +818,8 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
 	goalRow := la.beginGoalTurnLocked(turnID, src)
+	// A prompt takes the place of the continuation that a restart left and that was held back.
+	la.dropResumeMarkLocked()
 	la.snap.Status = protocol.SessionStatusRunning
 	la.snap.ActiveTurnID = turnID
 	la.snap.WaitingOn = nil
@@ -1294,6 +1300,9 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		// Studio stops its assignments when the daemon restarts, so their turns must not go on without it.
 		Detachable: snap.Labels["kaji.bot_role"] != "studio",
 		ReadOnly:   snap.ReadOnly,
+	}
+	if fn := m.buildEnv.Load(); fn != nil {
+		req.Env = (*fn)(req.Env)
 	}
 	if fn := m.agentIdle.Load(); fn != nil {
 		req.IdleRelease = (*fn)()

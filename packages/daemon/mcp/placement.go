@@ -62,6 +62,8 @@ type swarmHost struct {
 	offline    bool
 	// closed says why its user does not want work placed there, which a task that names the host may do all the same.
 	closed string
+	// capped says which cap of its load the host has reached. It takes no worker then, not even the only one of a swarm.
+	capped string
 }
 
 // load is the share of the host's cores that are taken: the busiest of its CPU reading, its load average and one core for every running session, which may be waiting for its model now and compile a moment later, plus the cores of every worker already placed there that they do not show. A worker counts for what its task asked for.
@@ -117,7 +119,7 @@ func (h *swarmHost) lowMemory() bool {
 
 // isFull reports whether one more worker does not fit without formatting a reason string.
 func (h *swarmHost) isFull() bool {
-	if h.lowMemory() {
+	if h.capped != "" || h.lowMemory() {
 		return true
 	}
 	if d, ok := h.status.LowestDiskFree(); ok && d.Free < swarmMinDisk {
@@ -128,6 +130,9 @@ func (h *swarmHost) isFull() bool {
 
 // full says why one more worker does not fit, "" when it does.
 func (h *swarmHost) full() string {
+	if h.capped != "" {
+		return h.capped
+	}
 	if h.lowMemory() {
 		return fmt.Sprintf("low memory (%.1f GB available)", float64(*h.status.MemoryAvailable)/(1<<30))
 	}
@@ -173,7 +178,7 @@ func placeWorker(hosts []*swarmHost) *swarmHost {
 	var bestFull bool
 	var bestLoad float64
 	for _, h := range hosts {
-		if !h.usable() {
+		if !h.usable() || h.capped != "" {
 			continue
 		}
 		full := h.isFull()

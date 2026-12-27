@@ -394,10 +394,15 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 			switch p := h.Placement; {
 			case p == nil:
 				room = "unknown"
+			case h.Why != "" && p.Reason != "":
+				room = "0: " + h.Why
 			case p.Reason != "":
 				room = "0: " + protocol.PlacementReasonText(p.Reason, p.Load, protocol.HostRules{})
 			case p.Load != nil && p.Load.Slots != nil:
 				room = fmt.Sprintf("%d (cap %d)", *p.Load.Slots, p.Load.Caps.MaxSessions)
+				if h.Why != "" {
+					room += ": " + h.Why
+				}
 			}
 		}
 		var counts []string

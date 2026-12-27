@@ -160,29 +160,53 @@ func (m *Manager) CaptureRunningForRestart() int {
 	return count
 }
 
-// ResumeRecoveredSessions continues the sessions marked during shutdown, and tells the callers of those that do not go on. A turn that had not begun gets its own prompt again, any other a continuation prompt.
+// ResumeRecoveredSessions continues the sessions marked during shutdown, and tells the callers of those that do not go on. A session that may not go on now keeps its mark (see RetryHeldBack). A turn that had not begun gets its own prompt again, any other a continuation prompt.
 func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 	defer m.beginStart()()
 	if strings.TrimSpace(resumePrompt) == "" {
 		resumePrompt = "Daemon restarted while your turn was in progress. Review workspace state and continue cleanly."
 	}
+	m.admission.resuming.Lock()
+	defer m.admission.resuming.Unlock()
+	if m.TurnsHeld() && m.admission.resumed {
+		return 0
+	}
+	m.admission.resumed = true
 	m.mu.RLock()
-	// cutTurns maps each session that goes on to the turn the previous daemon left, which is empty when that daemon settled it.
-	cutTurns := make(map[string]string)
-	for id, la := range m.sessions {
+	var marked []*liveSession
+	for _, la := range m.sessions {
 		la.mu.Lock()
 		if !la.snap.Archived && la.snap.Labels[resumeOnStartupLabel] == "true" {
-			la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{resumeOnStartupLabel: ""})
+			marked = append(marked, la)
+		}
+		la.mu.Unlock()
+	}
+	m.mu.RUnlock()
+	// cutTurns maps each session that goes on to the turn the previous daemon left, which is empty when that daemon settled it.
+	cutTurns := make(map[string]string)
+	held := map[string]bool{}
+	for _, la := range marked {
+		la.mu.Lock()
+		id, studio := la.snap.ID, la.snap.Labels["kaji.bot_role"] == "studio"
+		la.mu.Unlock()
+		if !studio && !m.admit(la, false) {
+			// The mark stays, so RetryHeldBack finds the session again, as the next daemon would.
+			held[id] = true
+			continue
+		}
+		la.mu.Lock()
+		// A prompt may have started the session meanwhile.
+		if la.snap.Labels[resumeOnStartupLabel] == "true" {
+			la.dropResumeMarkLocked()
 			if saved, err := m.store.SaveSession(la.snap); err == nil {
 				la.snap = saved
 			}
-			if la.snap.Labels["kaji.bot_role"] != "studio" {
+			if !studio {
 				cutTurns[id] = la.cutTurnID
 			}
 		}
 		la.mu.Unlock()
 	}
-	m.mu.RUnlock()
 
 	failed := map[string]error{}
 	for id, turnID := range cutTurns {
@@ -212,7 +236,7 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 			failed[id] = err
 		}
 	}
-	m.releaseContinuations(failed)
+	m.releaseContinuations(failed, held)
 	m.reportCutChildren()
 	return len(cutTurns)
 }

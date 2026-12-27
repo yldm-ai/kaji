@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -49,6 +50,11 @@ func (d *Daemon) startPlacement() {
 	ctx, cancel := context.WithCancel(context.Background())
 	d.conn.placer, d.conn.stopPlacer = placement.NewPlacer(placementSource{d}), cancel
 	go d.conn.placer.Run(ctx)
+	// Until followLoad has read the load. The sessions of the previous daemon may start before that.
+	d.setBuildSlots(d.placementConfig().BuildSlots(runtime.NumCPU(), 0), "at start")
+	d.sessions.SetAdmission(d.admitSession)
+	d.sessions.SetBuildEnv(d.buildSlots.Env)
+	go d.followLoad(ctx)
 }
 
 type placementSource struct{ d *Daemon }
@@ -88,7 +94,7 @@ func (s placementSource) Load(ctx context.Context, id string) (load protocol.Hos
 }
 
 func (d *Daemon) hostLoad(ctx context.Context) protocol.HostLoad {
-	return d.gauge.Load(d.loadReading(ctx), d.cfgMgr.Config().Placement)
+	return d.gauge.Load(d.loadReading(ctx), d.placementConfig())
 }
 
 func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
@@ -98,7 +104,7 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 	} else {
 		m = d.resources.Load(ctx)
 	}
-	r := placement.Reading{Cores: m.Cores, CPUPercent: m.CPUBusyPercent, Load1: m.Load1, Draining: d.restartHeld()}
+	r := placement.Reading{Held: d.sessions.HeldBack(), Cores: m.Cores, CPUPercent: m.CPUBusyPercent, Load1: m.Load1, Draining: d.restartHeld()}
 	// The load average only stands in for an unknown CPU reading: it stays high for minutes after a burst, and on Linux it counts processes that wait for a disk, so it would close an idle host.
 	if r.CPUPercent == nil && m.Load1 != nil && m.Cores > 0 {
 		perCore := 100 * *m.Load1 / float64(m.Cores)
@@ -144,7 +150,7 @@ func placementFromClient(data json.RawMessage, current protocol.PlacementConfig)
 		return current, err
 	}
 	// The current config shares its memory with everyone who reads it, so nothing is decoded into it.
-	next := protocol.PlacementConfig{Labels: maps.Clone(current.Labels), Taints: slices.Clone(current.Taints), SessionCores: current.SessionCores, SessionMemoryGB: current.SessionMemoryGB, SessionDiskGB: current.SessionDiskGB}
+	next := protocol.PlacementConfig{Labels: maps.Clone(current.Labels), Taints: slices.Clone(current.Taints), SessionCores: current.SessionCores, SessionMemoryGB: current.SessionMemoryGB, SessionDiskGB: current.SessionDiskGB, ControlWork: current.ControlWork, BuildJobs: current.BuildJobs}
 	var lists struct {
 		Labels json.RawMessage `json:"labels"`
 		Taints json.RawMessage `json:"taints"`
@@ -249,7 +255,7 @@ func (d *Daemon) reserve(ctx context.Context, req protocol.HostReserveRequest) (
 		}
 		res.ProjectID = proj.ID
 	}
-	res.ID, res.Load = d.gauge.Reserve(d.loadReading(ctx), d.cfgMgr.Config().Placement)
+	res.ID, res.Load = d.gauge.Reserve(d.loadReading(ctx), d.placementConfig())
 	res.Reason = res.Load.Reason
 	if res.ID != "" {
 		res.Reason = ""
@@ -322,6 +328,12 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 		want.Provider = cmp.Or(want.Provider, req.InitialSession.Provider)
 	}
 	req.Placement, req.Reservation = nil, ""
+	if req.InitialSession != nil && len(want.Tolerations) > 0 {
+		// The session keeps them, so that it may also go on by itself where it was placed.
+		cfg := *req.InitialSession
+		cfg.Labels = protocol.WithTolerations(cfg.Labels, want.Tolerations...)
+		req.InitialSession = &cfg
+	}
 	var task string
 	defer func() { d.tasks.settle(task, resp, err) }()
 	if key != "" {

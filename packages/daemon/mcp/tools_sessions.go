@@ -351,6 +351,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if c.caller == "" && workspaceID == "" && strings.TrimSpace(in.Cwd) == "" {
 			return nil, nil, errors.New("cwd or workspaceId is required")
 		}
+		if createReq.Config.Labels, err = s.tolerated(ctx, c.caller, in.ServerID, in.Labels); err != nil {
+			return nil, nil, err
+		}
 		createReq.CallerSessionID = c.caller
 		createReq.NotifyOnFinish = c.caller != "" && boolOr(in.NotifyOnFinish, true)
 		ag, err := am.Create(createReq)
@@ -712,6 +715,18 @@ func (s *Server) registerSessionTools(c *catalog) {
 		}
 		return jsonTextResult(run), nil, nil
 	})
+}
+
+// tolerated returns the labels of a new session on this host, or an error when the host is cordoned and nobody chose it: whoever names the host accepts that, and so do the subagents of a session that tolerates it.
+func (s *Server) tolerated(ctx context.Context, caller, serverID string, labels map[string]string) (map[string]string, error) {
+	if s.deps.HostLoad == nil || !slices.Contains(s.deps.HostLoad(ctx).Caps.Taints, protocol.ControlTaint) || protocol.SessionTolerates(labels, protocol.ControlTaint) {
+		return labels, nil
+	}
+	me, _ := s.sessions.Get(caller)
+	if serverID == "" && !protocol.SessionTolerates(me.Labels, protocol.ControlTaint) {
+		return nil, errors.New("this is the control computer of the fleet, which takes no new work by itself. Pass server_id \"auto\" to start the session on the least loaded host, or the serverId of this host if it has to run here")
+	}
+	return protocol.WithTolerations(labels, protocol.ControlTaint), nil
 }
 
 // placeSession starts the session of req in a new worktree on the least loaded host. It is not a child of the caller, which may be on another host.

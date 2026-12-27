@@ -440,6 +440,8 @@ type ControlDigestHost struct {
 	// Load, Placement and Details are those of ControlHost.
 	Load      *HookHost      `json:"load,omitempty"`
 	Placement *PlacementHost `json:"placement,omitempty"`
+	// Why says in words why the host takes no work now and how many sessions wait to go on there, "" when neither is so.
+	Why string `json:"why,omitempty"`
 	// GC is the last garbage collection there that freed space.
 	GC      *GCSummary   `json:"gc,omitempty"`
 	Details *HostDetails `json:"details,omitempty"`

@@ -219,7 +219,7 @@ func TestTurnStoppedWhileTheDaemonClosesIsNotContinued(t *testing.T) {
 // A session that was to go on after a restart and cannot is over for whoever waits for it.
 func TestWorkThatCannotGoOnAfterARestartIsOver(t *testing.T) {
 	mgr, id := interruptTurn(t, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "msg-1", TurnID: "turn-1", Text: "half"})
-	mgr.releaseContinuations(map[string]error{id: errors.New("no room")})
+	mgr.releaseContinuations(map[string]error{id: errors.New("no room")}, nil)
 	if _, err := mgr.WaitForWork(t.Context(), id); err == nil || !strings.Contains(err.Error(), "no room") {
 		t.Fatalf("err = %v", err)
 	}

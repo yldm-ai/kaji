@@ -104,7 +104,8 @@ func startPlacedHosts(t *testing.T, ctx context.Context, maxSessions int, names 
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg.Placement.MaxSessions = maxSessions
+		// The first host controls the others, and these tests are about hosts that all take work. See cordon_test.go for one that does not.
+		cfg.Placement.MaxSessions, cfg.Placement.ControlWork = maxSessions, true
 		if _, err := h.cl.SetDaemonConfig(ctx, cfg); err != nil {
 			t.Fatal(err)
 		}

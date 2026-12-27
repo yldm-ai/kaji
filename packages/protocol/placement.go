@@ -59,6 +59,24 @@ type PlacementConfig struct {
 	Labels map[string]string `json:"labels" yaml:"labels,omitempty"`
 	// Taints, each key or key=value, keep off all placed work that does not tolerate them. Work a user starts here by choosing the host ignores them.
 	Taints []string `json:"taints" yaml:"taints,omitempty"`
+	// ControlWork lets the control computer of a fleet take work like every other host. Without it that computer has ControlTaint.
+	// It and BuildJobs are sent when they are zero too, for the reason that Labels are.
+	ControlWork bool `json:"controlWork" yaml:"control_work,omitempty"`
+	// BuildJobs is how many compilers, linkers and vet runs of Go the sessions of this host may run at once, all together. 0 works it out from the cores and the memory, see BuildSlots.
+	BuildJobs int `json:"buildJobs" yaml:"build_jobs,omitempty"`
+}
+
+// BuildSlots is how many Go build tools may run at once on a machine with that many cores and bytes of memory: BuildJobs, or as many as fit below the CPU and memory caps when each takes two cores and 2 GB.
+func (c PlacementConfig) BuildSlots(cores int, memoryTotal uint64) int {
+	if c.BuildJobs > 0 {
+		return c.BuildJobs
+	}
+	e := c.Effective(cores, memoryTotal)
+	n := cores * e.MaxCPUPercent / 100 / 2
+	if memoryTotal > 0 {
+		n = min(n, int(float64(memoryTotal)/(2<<30)*float64(e.MaxMemoryPercent)/100))
+	}
+	return max(n, 1)
 }
 
 // Effective is the config with its defaults filled in and its caps in range, for a machine with that many cores and bytes of memory.
@@ -214,6 +232,8 @@ type HostLoad struct {
 	Workers int `json:"workers"`
 	// Queued counts the messages and schedule runs that wait for their turn.
 	Queued int `json:"queued"`
+	// Held counts the sessions that would go on by themselves and wait, because the host is cordoned or has no room.
+	Held int `json:"held,omitempty"`
 	// Caps are the caps in effect, with all labels and taints of the host.
 	Caps PlacementConfig `json:"caps"`
 	// Slots is how many more sessions fit into what the machine has left now of its caps, whatever uses the rest. Caps.MaxSessions is only its upper limit. It is 0 for a machine that does not accept work and nil from a daemon that predates it.
@@ -349,6 +369,9 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 	case PlacementLabels:
 		return "lacks the label " + detail
 	case PlacementTaint:
+		if detail == ControlTaint {
+			return "is the control computer, which only takes work that tolerates " + ControlTaint
+		}
 		return "has the taint " + detail + ", which the work does not tolerate"
 	case PlacementOff:
 		return "takes no automatic work (placement.disabled)"

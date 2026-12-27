@@ -17,6 +17,8 @@ One daemon of a fleet is the control computer (`hub.Fleet.Control`). The others 
 - **New work** that can run anywhere goes to the control computer as `placement.place.request`. It chooses, reserves and creates the workspace there, or answers `here`, and the asking daemon creates it from its own request. Both keep a receipt, the asking one before it sends, so a repeated request finds the same workspace.
 - **Questions about the fleet** (load, status page, tasks, control status and sessions, issued credentials) are passed on by a worker, which replaces the host IDs by its own. A daemon never passes on what came over a link, so two that disagree about the role cannot ask each other in a circle.
 
+The control computer itself takes no work that does not tolerate it ([the control computer is cordoned](2026-12-27-the-control-computer-is-cordoned.md)).
+
 ### When the control computer is gone
 
 Nothing that runs depends on it. A worker starts new work itself and says so in `placedBecause`, drops the last report and links to the other hosts directly. `kaji control promote` on any other computer moves the role. The settings that belong to one computer do not move: the webhook, node credentials, cloud pools and `kaji rollout watch`. A node accepts credentials from the new control computer in place of those of the former issuer, which then issues no more and lets what it issued expire.

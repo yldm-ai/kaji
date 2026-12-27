@@ -219,6 +219,14 @@ kaji control promote     # on the computer that is to have the role
 
 If the control computer is gone, sessions go on and every other computer starts new work itself until you run that command on one of them. The former control computer steps down when it is back. The webhook, node credentials, cloud pools and `kaji rollout watch` are settings of one computer: set them up on the new one too.
 
+The control computer is cordoned while it has other hosts: it has the taint `control`, so it takes no automatic work, and sessions that a restart or a usage limit stopped do not go on there by themselves. What you start there yourself runs, and so do its schedules and bots.
+
+```bash
+kaji run --on auto --toleration control "Check the fleet"   # this task may run there
+kaji run --label kaji.tolerations=control "Lead the fleet"  # this session may go on there after a restart
+kaji daemon config set placement.control_work true          # on the control computer: take work like every other host
+```
+
 Every computer opens the whole fleet. An app or phone that is connected to one of them lists the sessions, approvals and hosts of all, and opens and answers them through that one, so it needs no way of its own to the others. It has the same rights on all of them: a device that may only look on the computer it is paired with may only look everywhere.
 
 The phone also keeps the fleet when the computer it is paired with goes away: it enters by another one, at any address where that one takes paired devices: at home, over Tailscale, or one you added in Settings. For that, at least one more computer has to listen for other devices (`--listen 0.0.0.0:6767`) or be signed in to Tailscale with `kaji daemon tailscale login`. To revoke a device on one computer revokes it on all.
@@ -240,6 +248,8 @@ kaji cluster load                                           # load and free slot
 - While work waits, the command says for what. If the daemon is replaced by an update meanwhile, the command goes on with the new one.
 - Taints do not limit what you start on a host by choosing it yourself.
 - How many sessions a host can start is worked out from what is free now, whatever uses the rest, and what one session is expected to take: `placement.session_cores`, `placement.session_memory_gb` and `placement.session_disk_gb`. A host without a free slot gets no work, also when all others are full. A load average above the number of cores leaves none.
+- Sessions that go on after a restart need a free slot too, so they start one after another as there is room. `kaji control digest` says how many wait, and why.
+- The Go compilers, linkers and vet runs of all sessions on a host share a limit, `placement.build_jobs`. By default it follows from the cores and the memory, and it falls while the host is overloaded. Sharing it needs Linux with `flock`; elsewhere it holds for each `go` command by itself.
 - A host without the project clones it first, with its own access to the repository. If it cannot, the work goes to the next host.
 
 ### Disk space

@@ -244,6 +244,10 @@ func TestSwarmFallsBackWhenAHostCannotStartAWorker(t *testing.T) {
 	f.src.providers().Register(committer{})
 	f.dst.providers().Register(committer{})
 	liftLoadCap(t, f.src)
+	// The host to fall back to is the control computer.
+	if _, err := f.src.cfgMgr.UpdateConfig(func(cfg *protocol.DaemonConfig) { cfg.Placement.ControlWork = true }); err != nil {
+		t.Fatal(err)
+	}
 	gitT(t, f.srcRepo, "push", "--quiet", "origin", "feature/retry-invoices")
 	// The other host cannot reach origin, so it never gets the commit to start from.
 	gitT(t, f.dstRepo, "config", "url./nowhere/.pushInsteadOf", f.originRemote)

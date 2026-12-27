@@ -344,12 +344,17 @@ func (r *swarmRound) consider(sub store.FinishSubscription) {
 
 const keptUnfit = "its room is kept for a task of higher priority"
 
-// mismatch says why a host may not take a task. One that names its host has agreed to its taints, and so has a worker that is there already.
+// mismatch says why a host may not take a task. One that names its host has agreed to its taints, and so has a worker that is there already, except on a control computer, which has become one or was cordoned since.
 func (h *swarmHost) mismatch(t store.SwarmTask) string {
+	rules := t.HostRules
 	if t.Resume {
+		if t.Host == "" && slices.Contains(h.taints, protocol.ControlTaint) {
+			if reason, _ := (protocol.HostRules{Tolerations: rules.Tolerations}).Mismatch(nil, []string{protocol.ControlTaint}); reason != "" {
+				return "it is the control computer, which the task does not tolerate"
+			}
+		}
 		return ""
 	}
-	rules := t.HostRules
 	if t.Host != "" {
 		rules.Tolerations = []string{protocol.TolerateAll}
 	} else if h.closed != "" {
@@ -392,7 +397,7 @@ func (r *swarmRound) choose(sub store.FinishSubscription, must bool) (host *swar
 		if t.Resume {
 			c.skip = ""
 		}
-		if h.unfit != "" || (!must && !c.room(r.maxLoad)) {
+		if h.unfit != "" || h.capped != "" || (!must && !c.room(r.maxLoad)) {
 			return nil, wait{protocol.SwarmWaitRoom, "host " + h.name + " has no room for it: " + cmp.Or(h.unfit, h.crowded())}, false
 		}
 		h.take()
@@ -424,6 +429,8 @@ func (r *swarmRound) nobody() string {
 // crowded says in words that stay the same from one look to the next what the host is short of, since the swarm log notes every new reason.
 func (h *swarmHost) crowded() string {
 	switch {
+	case h.capped != "":
+		return "it " + h.capped
 	case h.lowMemory():
 		return "it is low on memory"
 	case h.isFull():
@@ -542,9 +549,17 @@ func (r *swarmRound) countRequests() {
 // localLabels reads this computer's labels and taints. Whether it takes work that others place does not matter for its own sessions.
 func (r *swarmRound) localLabels(ctx context.Context, h *swarmHost) {
 	if r.s.deps.HostLoad != nil {
-		caps := r.s.deps.HostLoad(ctx).Caps
-		h.labels, h.taints = caps.Labels, caps.Taints
+		load := r.s.deps.HostLoad(ctx)
+		h.labels, h.taints, h.capped = load.Caps.Labels, load.Caps.Taints, cappedBy(&load)
 	}
+}
+
+// cappedBy names the cap for CPU, memory or load that a host has reached, "" for none.
+func cappedBy(load *protocol.HostLoad) string {
+	if load.Reason == protocol.PlacementCPU || load.Reason == protocol.PlacementMemory || load.Reason == protocol.PlacementNoSlot && load.LoadPerCore() > 1 {
+		return protocol.PlacementReasonText(load.Reason, load, protocol.HostRules{})
+	}
+	return ""
 }
 
 // worktrees reports whether the workers get worktrees. Only painters go without: those of a lead outside of a repository, and of a swarm that a version before worktrees for painters queued.
@@ -632,7 +647,7 @@ func (r *swarmRound) askHost(ctx context.Context, h RemoteHosts, host *swarmHost
 	case err != nil:
 		return "its labels are unknown: " + err.Error()
 	default:
-		host.labels, host.taints = load.Caps.Labels, load.Caps.Taints
+		host.labels, host.taints, host.capped = load.Caps.Labels, load.Caps.Taints, cappedBy(&load)
 		switch load.Reason {
 		case protocol.PlacementOff:
 			host.closed = "it takes no placed work"
@@ -820,7 +835,11 @@ func (r *swarmRound) startWorker(ctx context.Context, t store.SwarmTask, w swarm
 	cfg.Title = w.Title
 	cfg.Labels = map[string]string{session.LabelSwarm: r.caller.ID}
 	cfg.SystemPrompt = fmt.Sprintf("You are one of several sessions that work on this repository in parallel, each on its own part. You have a git worktree of your own on branch %s. Do only your part. Commit all of your work on that branch: only commits reach the session that started you. Do not push, merge or switch branches. End with a short report of what you changed, how you checked it and what is left.", w.Branch)
+	if cfg.Labels = protocol.WithTolerations(cfg.Labels, t.Tolerations...); t.Host != "" {
+		cfg.Labels = protocol.WithTolerations(cfg.Labels, protocol.ControlTaint)
+	}
 	if r.sw.Canvas {
+		cfg.Labels = protocol.WithTolerations(cfg.Labels, protocol.ControlTaint)
 		cfg.Labels[protocol.LabelPainter] = "true"
 		cfg.SystemPrompt = painterPrompt
 	}

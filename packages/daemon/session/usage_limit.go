@@ -176,7 +176,7 @@ func (m *Manager) lookAtUsageLimitLocked(la *liveSession, delay time.Duration) {
 			return
 		}
 		la.mu.Unlock()
-		if gate := m.resumeGate.Load(); gate != nil && !(*gate)(sessionID, runID) {
+		if gate := m.resumeGate.Load(); gate != nil && !(*gate)(sessionID, runID) || !m.admit(la, false) {
 			la.mu.Lock()
 			if lim := la.snap.UsageLimit; lim.WaitingForReset() && lim.RunID == runID {
 				m.lookAtUsageLimitLocked(la, laterLook)

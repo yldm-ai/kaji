@@ -581,7 +581,8 @@ func (c *controlCenter) digestKeyLocked(digest protocol.ControlDigest) string {
 	for i := range digest.Hosts {
 		d := &digest.Hosts[i]
 		// What changes in the details is an event of its own.
-		d.Load, d.GC, d.Details = nil, nil, nil
+		// The placement holds the whole load, and its reason comes and goes with it.
+		d.Load, d.GC, d.Details, d.Placement, d.Why = nil, nil, nil, nil, ""
 		if !d.Online {
 			d.Error = ""
 		}
@@ -1352,6 +1353,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	out := protocol.ControlDigest{Tasks: c.taskListLocked(), TaskLedger: ledger, NeedsInput: c.needsInputLocked(time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
 	for _, h := range c.hostsLocked() {
 		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, Placement: placement(h), GC: h.gc, Details: details[h.id], Sessions: map[string]int{}}
+		sum.Why = whyNoWork(sum.Placement)
 		for _, s := range h.sessions {
 			if !protocol.SessionStateFinished(s.State) {
 				sum.Sessions[s.State]++

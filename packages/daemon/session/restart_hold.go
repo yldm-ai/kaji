@@ -125,9 +125,27 @@ func (m *Manager) resumeHeld(sessionID string) {
 		return
 	}
 	if len(la.snap.QueuedMessages) == 0 {
+		goal := la.goalTurnReadyLocked()
 		la.mu.Unlock()
+		if goal && !m.admit(la, false) {
+			m.noteHeld(sessionID)
+			return
+		}
 		// A held goal turn was dropped rather than queued; the goal continues if it is still active.
 		m.continueGoal(sessionID)
+		return
+	}
+	// A person's prompt may start on a cordoned host, as they chose the session.
+	byPerson := la.snap.QueuedMessages[0].Source == nil
+	la.mu.Unlock()
+	if !m.admit(la, byPerson) {
+		m.noteHeld(sessionID)
+		return
+	}
+	la.mu.Lock()
+	if st := la.snap.Status; la.reattaching || la.rewinding || st == protocol.SessionStatusRunning || st == protocol.SessionStatusInitializing || st == protocol.SessionStatusClosed || len(la.snap.QueuedMessages) == 0 {
+		// What started meanwhile takes the queue along.
+		la.mu.Unlock()
 		return
 	}
 	next := la.takeQueuedLocked()

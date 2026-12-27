@@ -33,6 +33,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
+	"github.com/yldm-ai/kaji/packages/daemon/buildslots"
 	"github.com/yldm-ai/kaji/packages/daemon/canvas"
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -194,6 +195,7 @@ type Daemon struct {
 	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
 	remoteVideoTickets *nettunnel.Service
 	gauge              *placement.Gauge
+	buildSlots         *buildslots.Slots
 	placing            singleflight.Group
 	conn               *connectedHostsState // connected clients, host links/routes, network tunnel
 
@@ -436,6 +438,7 @@ func Start(opts Options) (*Daemon, error) {
 		cfgMgr:           cfgMgr,
 		agentWorkers:     workers,
 		gauge:            placement.NewGauge(),
+		buildSlots:       buildslots.New(filepath.Join(cfgMgr.HomeDir(), "build-slots")),
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),

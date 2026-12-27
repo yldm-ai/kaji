@@ -41,8 +41,8 @@ type Reading struct {
 	MemoryPercent *float64
 	DiskFree      *uint64
 
-	Running, Workers, Queued int
-	Draining                 bool
+	Running, Workers, Queued, Held int
+	Draining                       bool
 	// NoAgents means that no provider is ready, and NoGit that git is missing. Sessions can start with neither.
 	NoAgents, NoGit bool
 }
@@ -247,6 +247,7 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		Reserved:      g.reservedCountLocked(),
 		Workers:       r.Workers,
 		Queued:        r.Queued,
+		Held:          r.Held,
 		Caps:          caps,
 		CollectedAt:   now.UTC(),
 	}

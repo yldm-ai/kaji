@@ -19,6 +19,25 @@ func machineAt(cpu float64) func() protocol.MachineStatus {
 	}
 }
 
+// letControlWork takes the cordon off d, which controls the others.
+func letControlWork(t *testing.T, d cliDaemon) {
+	t.Helper()
+	cfg, err := d.cl.GetDaemonConfig(d.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Placement.ControlWork = true
+	if _, err := d.cl.SetDaemonConfig(d.ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	// Until the next reading of the load, which happens every few seconds.
+	for end := time.Now().Add(20 * time.Second); cliJSON[protocol.PlacementStatus](t, d.Addr(), "cluster", "load").Hosts[0].Reason == protocol.PlacementTaint; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the control computer still takes no work")
+		}
+	}
+}
+
 // kaji run --on auto lets the daemon choose the host and does the whole run there.
 func TestCLIRunOnTheLeastLoadedHost(t *testing.T) {
 	d, remote := startLoadedCLIDaemon(t, machineAt(95)), startLoadedCLIDaemon(t, machineAt(10))
@@ -32,6 +51,10 @@ func TestCLIRunOnTheLeastLoadedHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := linkHost(t, d, remote, buildServer)
+	if out, err := runCLI(t, "--host", d.Addr(), "cluster", "load"); err != nil || !strings.Contains(out, "no: is the control computer") || !strings.Contains(out, "TAINTS") {
+		t.Errorf("the table with a cordoned control computer is\n%s%v", out, err)
+	}
+	letControlWork(t, d)
 
 	st := cliJSON[protocol.PlacementStatus](t, d.Addr(), "cluster", "load")
 	if len(st.Hosts) != 2 || st.Hosts[0].Reason != protocol.PlacementCPU || st.Hosts[1].ID != host.ID || !st.Hosts[1].Next {
@@ -73,6 +96,7 @@ func TestCLIPlacementByLabelsAndTaints(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := linkHost(t, d, remote, buildServer)
+	letControlWork(t, d)
 	if out, err := runCLI(t, "--host", d.Addr(), "cluster", "load"); err != nil || strings.Contains(out, "LABELS") || strings.Contains(out, "TAINTS") {
 		t.Errorf("the table without labels is\n%s%v", out, err)
 	}

@@ -1230,7 +1230,7 @@ func (m *Manager) cutByExit(sessionID string) (cut, now bool) {
 	}
 	la.mu.Lock()
 	cutTurnID := la.cutTurnID
-	goesOn := la.snap.Status != protocol.SessionStatusIdle || la.handover != nil || runsSubagents(la.snap)
+	goesOn := la.snap.Status != protocol.SessionStatusIdle || la.handover != nil || runsSubagents(la.snap) || la.continues.pending()
 	la.mu.Unlock()
 	if goesOn || m.waitsForLock(sessionID) {
 		return false, false
