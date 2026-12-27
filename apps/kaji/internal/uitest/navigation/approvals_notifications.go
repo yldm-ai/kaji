@@ -4,6 +4,7 @@ package navigation
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,7 +63,7 @@ func ChildApprovalsInParent(t *testing.T) {
 	}
 }
 
-// NotificationActionsAndRetirement checks that another session's permission notification carries Allow once and Deny where the platform shows a notification's buttons, that choosing Allow once re-reads the request and answers it without an in-app toast, and that answering retires the OS notification.
+// NotificationActionsAndRetirement checks that another session's permission notification carries Allow once and Deny where the platform shows a notification's buttons, that Allow once on a notification of an earlier run re-reads the request and answers it without an in-app toast, that answering retires the OS notification, and that a second press says it came too late.
 func NotificationActionsAndRetirement(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("a platform target shows no notification the test can act on")
@@ -81,22 +82,42 @@ func NotificationActionsAndRetirement(t *testing.T) {
 	}
 	noteID := protocol.SessionNotificationID(other.ID)
 	app.WaitUntil(8*time.Second, func() bool { return hasNotification(app, noteID) })
+	var shown core.Notification
 	for _, n := range app.Notifications {
 		if n.ID != noteID {
 			continue
 		}
-		want := []core.NotificationAction{{ID: string(protocol.PermissionAllowOnce), Title: "Allow once"}, {ID: string(protocol.PermissionDeny), Title: "Deny", Destructive: true}}
-		if !slices.Equal(n.Actions, want) {
-			t.Fatalf("notification actions %+v, want %+v", n.Actions, want)
+		if len(n.Actions) != 2 || n.Actions[0].Title != "Allow once" || n.Actions[1].Title != "Deny" || !n.Actions[1].Destructive {
+			t.Fatalf("notification actions %+v, want Allow once and Deny", n.Actions)
 		}
+		shown = n
 	}
 	if app.Exists("id:notify-action-allow") {
 		t.Fatal("the in-app toast showed beside a notification that carries the buttons")
 	}
 
-	app.ChooseNotificationAction(noteID, string(protocol.PermissionAllowOnce), "")
+	// The notification may be older than the app: the window that showed it is gone after a restart, and what the button answers is in its ID alone.
+	var id map[string]string
+	if err := json.Unmarshal([]byte(shown.Actions[0].ID), &id); err != nil {
+		t.Fatal(err)
+	}
+	id["window"] = "an earlier run"
+	earlier, err := json.Marshal(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allow := string(earlier)
+	shown.Actions = []core.NotificationAction{{ID: allow, Title: "Allow once"}}
+	app.Notifications = slices.DeleteFunc(app.Notifications, func(n core.Notification) bool { return n.ID == noteID })
+	app.Notifications = append(app.Notifications, shown)
+	app.ChooseNotificationAction(noteID, allow, "")
 	app.WaitUntil(10*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, other.ID).PendingPermissions) == 0 })
 	app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
+
+	// A press on what the system still shows of it comes too late, and says so.
+	app.Notifications = append(app.Notifications, shown)
+	app.ChooseNotificationAction(noteID, allow, "")
+	app.WaitFor("text:This request was already handled or has changed.", 5*time.Second)
 }
 
 // NotificationReplies checks that another session's question is answered with an option on its notification or in the user's own words, and that the notification of its finish takes the next message.

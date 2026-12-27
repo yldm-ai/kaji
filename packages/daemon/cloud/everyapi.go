@@ -131,13 +131,21 @@ func (e EveryAPI) gateway(ctx context.Context) (address string, perUSD float64, 
 }
 
 func (e EveryAPI) Issue(ctx context.Context, name, address string, quotaUSD float64) (Token, error) {
+	return e.IssueFor(ctx, name, address, quotaUSD, tokenTTL)
+}
+
+// IssueFor creates a token that ends after ttl. Without an address it works from everywhere, for computers whose address changes.
+func (e EveryAPI) IssueFor(ctx context.Context, name, address string, quotaUSD float64, ttl time.Duration) (Token, error) {
 	gateway, perUSD, err := e.gateway(ctx)
 	if err != nil {
 		return Token{}, err
 	}
 	// Limited in every way there is: agents run whatever a repository tells them on a machine with an open SSH port.
-	if _, err := e.Run(ctx, "token", "create", "--name", name, "--quota", strconv.FormatInt(max(int64(quotaUSD*perUSD), 1), 10),
-		"--expires", strconv.FormatInt(time.Now().Add(tokenTTL).Unix(), 10), "--ip", address); err != nil {
+	args := []string{"token", "create", "--name", name, "--quota", strconv.FormatInt(max(int64(quotaUSD*perUSD), 1), 10), "--expires", strconv.FormatInt(time.Now().Add(ttl).Unix(), 10)}
+	if address != "" {
+		args = append(args, "--ip", address)
+	}
+	if _, err := e.Run(ctx, args...); err != nil {
 		return Token{}, err
 	}
 	// The CLI does not tell the ID of a new token.

@@ -3,12 +3,14 @@ package studio
 
 import (
 	"fmt"
-	"github.com/yldm-ai/kaji/packages/protocol"
 	"io/fs"
 	"math"
 	"runtime/debug"
 	"sync"
 	"time"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
+	"github.com/yldm-ai/kaji/packages/protocol"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/gameloop"
 	"github.com/nsgo-dev/nsgo-game/pkg/input"
@@ -91,15 +93,7 @@ const (
 	SeatCelebrating = "celebrating"
 )
 
-// CommandBeam describes an animated 3D dispatch or transfer arc shown on the office floor.
-type CommandBeam struct {
-	ID       uint64
-	FromRoom string  // "" or "@ceo" starts from the central executive hub
-	ToRoom   string  // target room ID
-	ToSeat   int     // -1 targets room center; 0..3 targets a specific seat
-	Kind     string  // "command" | "dispatch" | "reassign" | "broadcast" | "approve"
-	Duration float32 // seconds; <= 0 defaults to 3.0
-}
+type CommandBeam = company.CommandBeam
 
 // NewCommandBeams returns a comparable pointer for Floor.CommandBeams.
 func NewCommandBeams(beams ...CommandBeam) *[]CommandBeam {
@@ -537,12 +531,13 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	}
 	if office {
 		furnishLounge(doc, company)
+		if err := capacity.expand(doc); err != nil {
+			return nil, err
+		}
 	} else {
 		files = campusStreet(doc, files)
 	}
-	if err := capacity.expand(doc); err != nil {
-		return nil, err
-	}
+	keepStage(doc, office)
 	var stageAssets *scenemodel.Assets
 	if embedded {
 		if office {
@@ -1463,6 +1458,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						samples.Set(w.sampleCount())
 						return
 					}
+					// The renderer of an earlier floor went with its view.
+					w.renderer = nil
 					office := w.office
 					current := generation
 					install := func(scene *scenemodel.Built, err error) {
@@ -1488,15 +1485,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						if current != generation {
 							return
 						}
-						if opening.GetUntracked() && !ready || activeAssets.Load() != nil {
-							// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
-							go func() {
-								scene, err := prepareLevel(office, pool, upper, look)
-								vcx.Post(func() { install(scene, err) })
-							}()
-							return
-						}
-						install(prepareLevel(office, pool, upper, look))
+						// Decode and assemble a private CPU scene, so that the window goes on. Only the live view may upload it to its GPU device.
+						go func() {
+							scene, err := prepareLevel(office, pool, upper, look)
+							vcx.Post(func() { install(scene, err) })
+						}()
 					}
 				},
 				OnFrame: func(fr *gpu.Frame) {

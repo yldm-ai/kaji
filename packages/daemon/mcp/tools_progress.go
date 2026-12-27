@@ -4,6 +4,7 @@ package mcp
 
 import (
 	"context"
+	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -66,8 +67,15 @@ func (s *Server) registerProgressTools(c *catalog) {
 
 // sessionInstructions are the instructions of the server for a session whose tools c holds.
 func sessionInstructions(c *catalog) string {
-	if c.caller == "" || !c.cfg.KajiToolGroupEnabled(protocol.KajiToolGroupOrchestration) || !c.policy.ToolEnabled(reportProgressTool) {
+	if c.caller == "" {
 		return ""
 	}
-	return progressInstructions
+	policy := ""
+	if snap, ok := c.owner.sessions.Get(c.caller); ok && c.owner.sessions.Dispatched(snap) {
+		policy = protocol.DispatchedWorkPolicy
+	}
+	if !c.cfg.KajiToolGroupEnabled(protocol.KajiToolGroupOrchestration) || !c.policy.ToolEnabled(reportProgressTool) {
+		return policy
+	}
+	return strings.TrimSpace(progressInstructions + " " + policy)
 }
