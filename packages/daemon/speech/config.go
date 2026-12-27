@@ -65,15 +65,26 @@ func normalizeSite(site string) string {
 	if strings.EqualFold(strings.TrimSpace(site), protocol.SpeechSiteVoiceMode) || strings.EqualFold(strings.TrimSpace(site), "voice") {
 		return protocol.SpeechSiteVoiceMode
 	}
-	if strings.EqualFold(strings.TrimSpace(site), protocol.SpeechSiteReadAloud) {
-		return protocol.SpeechSiteReadAloud
+	for _, s := range []string{protocol.SpeechSiteReadAloud, protocol.SpeechSiteDictationStandIn, protocol.SpeechSiteVoiceModeStandIn} {
+		if strings.EqualFold(strings.TrimSpace(site), s) {
+			return s
+		}
+	}
+	return protocol.SpeechSiteDictation
+}
+
+// settingsSite returns the site whose settings the normalized site has, dictation or voice mode.
+func settingsSite(site string) string {
+	switch site {
+	case protocol.SpeechSiteVoiceMode, protocol.SpeechSiteReadAloud, protocol.SpeechSiteVoiceModeStandIn:
+		return protocol.SpeechSiteVoiceMode
 	}
 	return protocol.SpeechSiteDictation
 }
 
 func featureFor(cfg protocol.SpeechConfig, site string) protocol.SpeechFeatureConfig {
 	var f *protocol.SpeechFeatureConfig
-	if site == protocol.SpeechSiteVoiceMode || site == protocol.SpeechSiteReadAloud {
+	if site == protocol.SpeechSiteVoiceMode {
 		f = cfg.VoiceMode
 	} else {
 		f = cfg.Dictation
@@ -123,6 +134,8 @@ func (s *Service) resolveSTT(site string) sttPlan {
 	if site == protocol.SpeechSiteCall {
 		return sttPlan{Enabled: true, Provider: providerEveryAPI, Model: callSTTModel}
 	}
+	standIn := site == protocol.SpeechSiteDictationStandIn || site == protocol.SpeechSiteVoiceModeStandIn
+	site = settingsSite(site)
 	cfg := s.getCfg()
 	feat := featureFor(cfg, site)
 	eng := feat.STT
@@ -163,8 +176,12 @@ func (s *Service) resolveSTT(site string) sttPlan {
 	case "native":
 		plan.Provider = providerNative
 	default:
+		setUp := plan.APIKey != "" || explicitEndpoint != ""
+		if standIn {
+			setUp = explicitEndpoint != "" || firstEnv("OPENAI_STT_BASE_URL") != ""
+		}
 		switch {
-		case plan.APIKey != "" || explicitEndpoint != "":
+		case setUp:
 			plan.Provider = providerOpenAI
 		default:
 			whisperBin, _ = exec.LookPath("whisper-cli")
@@ -198,8 +215,9 @@ func (s *Service) callTTS(ctx context.Context) (ttsPlan, error) {
 	return ttsPlan{Provider: providerEveryAPI, Endpoint: joinBaseURL(cred.BaseURL, "/audio/speech"), Model: callTTSModel, Voice: defaultVoice, APIKey: cred.Key}, nil
 }
 
+// resolveTTS returns what speaks for site. The voice service does it only where one was set up for speech: an OPENAI_API_KEY alone may be there for an agent, and nobody chose to send it what is said, and to pay for that.
 func (s *Service) resolveTTS(site string) ttsPlan {
-	site = normalizeSite(site)
+	site = settingsSite(normalizeSite(site))
 	cfg := s.getCfg()
 	eng := featureFor(cfg, site).TTS
 
@@ -214,15 +232,11 @@ func (s *Service) resolveTTS(site string) ttsPlan {
 	plan.Endpoint = firstNonEmpty(explicitEndpoint, joinBaseURL(firstEnv("OPENAI_TTS_BASE_URL", "OPENAI_BASE_URL"), "/audio/speech"), defaultTTSEndpoint)
 
 	providerEnv := "KAJI_DICTATION_TTS_PROVIDER"
-	if site == protocol.SpeechSiteVoiceMode || site == protocol.SpeechSiteReadAloud {
+	if site == protocol.SpeechSiteVoiceMode {
 		providerEnv = "KAJI_VOICE_TTS_PROVIDER"
 	}
 	provider := strings.ToLower(firstNonEmpty(firstEnv(providerEnv), eng.Provider))
-	setUp := plan.APIKey != "" || explicitEndpoint != ""
-	if site == protocol.SpeechSiteReadAloud {
-		// The key may be there for an agent. Nobody chose to send it the replies, and to pay for that.
-		setUp = explicitEndpoint != "" || firstEnv("OPENAI_TTS_BASE_URL") != ""
-	}
+	setUp := explicitEndpoint != "" || firstEnv("OPENAI_TTS_BASE_URL") != ""
 	useOpenAI := provider == "openai" || (provider == "" && setUp)
 	if useOpenAI {
 		plan.Provider = providerOpenAI
@@ -242,6 +256,14 @@ func (s *Service) resolveTTS(site string) ttsPlan {
 func (s *Service) siteStatus(site string) *protocol.SpeechSiteStatus {
 	stt := s.resolveSTT(site)
 	tts := s.resolveTTS(site)
+	standIn := protocol.SpeechSiteDictationStandIn
+	if site == protocol.SpeechSiteVoiceMode {
+		standIn = protocol.SpeechSiteVoiceModeStandIn
+	}
+	instead := s.resolveSTT(standIn)
+	if !instead.Streaming() {
+		instead.Provider = ""
+	}
 	return &protocol.SpeechSiteStatus{
 		Enabled:     stt.Enabled,
 		STTProvider: stt.Provider,
@@ -250,5 +272,6 @@ func (s *Service) siteStatus(site string) *protocol.SpeechSiteStatus {
 		TTSProvider: tts.Provider,
 		Voice:       tts.Voice,
 		Streaming:   stt.Streaming(),
+		StandIn:     instead.Provider,
 	}
 }

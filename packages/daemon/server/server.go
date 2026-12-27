@@ -595,7 +595,6 @@ func Start(opts Options) (*Daemon, error) {
 			d.touchWorkspaceMirrors(root)
 			d.refreshCheckoutDiffs(root)
 		})
-		d.watcher.StartPoll(prPollInterval, d.autoArchivePollRoots)
 		if existingWS, err := st.ListWorkspaces(false); err == nil {
 			for _, ws := range existingWS {
 				d.watcher.Watch(ws.Cwd)
@@ -637,7 +636,8 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireWorkflowHooks()
 	d.arenaChecks = startArenaChecks(d)
 	d.gc = newCollector(cfgMgr.HomeDir())
-	d.startEventHooks()
+	cut := d.sessions.TakeCutTurns()
+	d.startEventHooks(cut)
 	// It reports merged pull requests as events.
 	d.cr.start()
 	d.startResources()
@@ -655,7 +655,6 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
-	cut := d.sessions.TakeCutTurns()
 	for _, ev := range cut {
 		d.boards.TurnSettled(ev)
 	}
@@ -859,6 +858,7 @@ func (d *Daemon) Close() {
 		d.eventHooks.close()
 	}
 	if d.sessions != nil {
+		d.sessions.HoldTurnsForClose()
 		d.sessions.CaptureRunningForRestart()
 	}
 	if d.agentWorkers != nil {
@@ -3507,8 +3507,8 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 		proj.DefaultBranch = d.git.DefaultBranch(ctx, abs)
 		proj.RemoteURL = d.git.RemoteURL(ctx, abs)
 	}
-	saved, err := d.store.SaveProject(proj)
-	if err == nil {
+	saved, added, err := d.store.AddProject(proj)
+	if added {
 		d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 	}
 	return saved, err

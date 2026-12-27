@@ -29,6 +29,8 @@ const (
 	startTimeout  = 20 * time.Second
 	callTimeout   = 30 * time.Second
 	exitTimeout   = 5 * time.Second
+	// applyTimeout bounds how long the end of a worker waits for the events it reported before.
+	applyTimeout = 5 * time.Second
 	// maxSocketPath keeps socket paths within the limit of the platform with the shortest one (104 bytes on macOS).
 	maxSocketPath = 92
 )
@@ -229,10 +231,7 @@ func (h *Host) acquire(ctx context.Context, sessionID string) (*client, error) {
 		}
 		c.exit()
 	}
-	h.mu.Lock()
-	detached := h.detached
-	h.mu.Unlock()
-	if detached {
+	if h.isDetached() {
 		return nil, errors.New("the daemon is closing")
 	}
 	generation := h.generation.Load()
@@ -243,7 +242,7 @@ func (h *Host) acquire(ctx context.Context, sessionID string) (*client, error) {
 	c.generation = generation
 	h.mu.Lock()
 	h.clients[sessionID] = c
-	detached = h.detached
+	detached := h.detached
 	h.mu.Unlock()
 	if detached {
 		c.detach()
@@ -255,13 +254,61 @@ func (h *Host) acquire(ctx context.Context, sessionID string) (*client, error) {
 // Outdate has every worker replaced before its next work, once it is idle: a worker, and the agent it holds, keep the environment they started with.
 func (h *Host) Outdate() { h.generation.Add(1) }
 
-func (h *Host) spawn(ctx context.Context, sessionID string) (*client, error) {
-	name := strings.Map(func(r rune) rune {
+func (h *Host) isDetached() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.detached
+}
+
+// fileName is the session's part of the names of its worker's files.
+func fileName(sessionID string) string {
+	return strings.Map(func(r rune) rune {
 		if r == '/' || r == '\\' || r == 0 {
 			return '_'
 		}
 		return r
 	}, sessionID)
+}
+
+// logPath is where the session's workers print to; each one starts it anew.
+func (h *Host) logPath(sessionID string) string {
+	return filepath.Join(h.opts.Dir, fileName(sessionID)+".log")
+}
+
+// workerGone is the error of a turn whose worker went, with what the worker printed about it.
+func (h *Host) workerGone(sessionID string) error {
+	out, _ := os.ReadFile(h.logPath(sessionID))
+	reason := lastWords(string(out))
+	if reason == "" {
+		return errWorkerGone
+	}
+	log.Printf("session %s: its worker ended: %s", sessionID, reason)
+	return fmt.Errorf("%w: %s", errWorkerGone, reason)
+}
+
+// maxLastWords bounds the reason lastWords returns.
+const maxLastWords = 500
+
+// lastWords returns the line of a process's output that says why it ended: the start of a Go crash report, whose stack traces follow it, or else the last line.
+func lastWords(out string) string {
+	last := ""
+	for line := range strings.Lines(out) {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		last = line
+		if strings.HasPrefix(line, "panic: ") || strings.HasPrefix(line, "fatal error: ") || strings.HasPrefix(line, "SIG") {
+			break
+		}
+	}
+	if len(last) > maxLastWords {
+		last = strings.ToValidUTF8(last[:maxLastWords], "") + "…"
+	}
+	return last
+}
+
+func (h *Host) spawn(ctx context.Context, sessionID string) (*client, error) {
+	name := fileName(sessionID)
 	// Each worker has files of its own: the previous one may still be removing its files while this one starts.
 	instance := name + "-" + uuid.NewString()[:8]
 	socket := filepath.Join(h.opts.Dir, instance+".sock")
@@ -273,7 +320,7 @@ func (h *Host) spawn(ctx context.Context, sessionID string) (*client, error) {
 		socket = filepath.Join(dir, "s")
 	}
 	meta := filepath.Join(h.opts.Dir, instance+".json")
-	logPath := filepath.Join(h.opts.Dir, name+".log")
+	logPath := h.logPath(sessionID)
 	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return nil, err
@@ -392,7 +439,7 @@ func (h *Host) ResumeSession(req providers.TurnRequest, drained func()) {
 func (h *Host) ResumeTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	c := h.client(req.SessionID)
 	if c == nil {
-		return providers.TurnResult{}, errWorkerGone
+		return providers.TurnResult{}, h.workerGone(req.SessionID)
 	}
 	profile := ""
 	for _, t := range c.state.Turns {
@@ -465,7 +512,7 @@ func (p *hosted) Compact(ctx context.Context, req providers.CompactRequest, sink
 	return res, err
 }
 
-// run runs a turn in the agent's worker. ran is false when the turn belongs in the daemon, or when no worker could be started; the latter only costs the turn its independence from the daemon.
+// run runs a turn in the agent's worker. ran is false when the turn belongs in the daemon, or when no worker could be started; the latter only costs the turn its independence from the daemon. A closing daemon runs no turn: ErrTurnDetached leaves it to the next one, whether or not a worker has it.
 func (p *hosted) run(ctx context.Context, params startParams, req providers.TurnRequest, sink providers.EventSink) (res providers.TurnResult, ran bool, err error) {
 	if !req.Detachable || req.SessionID == "" || req.TurnID == "" {
 		return providers.TurnResult{}, false, nil
@@ -475,6 +522,9 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 		if err != nil {
 			if ctx.Err() != nil {
 				return providers.TurnResult{}, true, ctx.Err()
+			}
+			if p.host.isDetached() {
+				return providers.TurnResult{}, true, providers.ErrTurnDetached
 			}
 			log.Printf("session %s: %v; running the turn in the daemon", req.SessionID, err)
 			return providers.TurnResult{}, false, nil

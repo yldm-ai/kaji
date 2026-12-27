@@ -22,15 +22,22 @@ func DiagnosticsSheet(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return core.Group{
 			sheetFacts(cx,
-				fact(locales.PhSettingsConnection, func() string {
-					switch app.ConnStatus.Get() {
-					case "connected":
-						return locales.HostConnected(cx)
-					case "connecting":
-						return locales.PhSettingsConnecting(cx)
-					}
-					return locales.HostDisconnected(cx)
-				}),
+				core.Group{
+					fact(locales.PhSettingsConnection, func() string {
+						switch app.ConnStatus.Get() {
+						case "connected":
+							return locales.HostConnected(cx)
+						case "connecting":
+							return locales.PhSettingsConnecting(cx)
+						}
+						return locales.HostDisconnected(cx)
+					}),
+					core.Show{When: func() bool { return formdata.ConnReason(app) != "" }, Then: func(cx *core.Scope) core.Node {
+						return core.View{TestID: "diagnostics-reason", Style: core.Style{Padding: core.Symmetric(10, phone.Inset)}, Children: []core.Node{
+							phone.Label(func() string { return formdata.ConnReason(app) }, phone.TypeBody, phone.ColorsOf(cx).Danger, 0),
+						}}
+					}},
+				},
 				fact(locales.DaemonServerId, func() string { return app.ServerInfo.Get().ServerID }),
 				fact(locales.DaemonVersionLabel, func() string { return app.ServerInfo.Get().Version }),
 				fact(locales.SettingsVersion, func() string {

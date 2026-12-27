@@ -31,8 +31,11 @@ const DictationPCMFormat = "audio/pcm;rate=16000;bits=16"
 const (
 	SpeechSiteDictation = "dictation"
 	SpeechSiteVoiceMode = "voiceMode"
-	// SpeechSiteReadAloud is a reply read aloud. It has the voice settings of voice mode, but a voice service makes the sound only where one was set up for speech: an OPENAI_API_KEY alone may be there for something else, and is not used.
+	// SpeechSiteReadAloud is a reply read aloud. It has the voice settings of voice mode.
 	SpeechSiteReadAloud = "readAloud"
+	// SpeechSiteDictationStandIn and SpeechSiteVoiceModeStandIn are dictation and voice mode when the host listens because the device's own recognition cannot start. Nobody chose the host then, so a service takes the audio only where one was set up for speech: an OPENAI_API_KEY alone may be there for something else. The host's own program takes it otherwise.
+	SpeechSiteDictationStandIn = "dictationStandIn"
+	SpeechSiteVoiceModeStandIn = "voiceModeStandIn"
 	// SpeechSiteCall is a voice call with a session. It always uses EveryAPI, with the account of the daemon's computer, and none of the speech settings.
 	SpeechSiteCall = "call"
 )
@@ -52,7 +55,7 @@ type DictationStartRequest struct {
 	DictationID string `json:"dictationId"`
 	Format      string `json:"format,omitempty"`
 	Language    string `json:"language,omitempty"`
-	Site        string `json:"site,omitempty"` // "dictation" (default) | "voiceMode" | "call"
+	Site        string `json:"site,omitempty"` // "dictation" (default) | "voiceMode" | "dictationStandIn" | "voiceModeStandIn" | "call"
 }
 
 type DictationStartResponse struct {
@@ -152,4 +155,6 @@ type SpeechSiteStatus struct {
 	TTSProvider string `json:"ttsProvider,omitempty"`
 	Voice       string `json:"voice,omitempty"`
 	Streaming   bool   `json:"streaming"`
+	// StandIn is what recognizes speech here when the device's own recognition cannot start, empty for nothing. Older hosts leave it out.
+	StandIn string `json:"standIn,omitempty"`
 }

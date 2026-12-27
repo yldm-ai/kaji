@@ -157,7 +157,7 @@ func (s *Service) BranchContains(ctx context.Context, cwd, branch, commit string
 	return false
 }
 
-// DeleteLandedBranch deletes a local branch whose work is in base, in the default branch or in the branch that repoRoot has checked out, or which stands at merged, the head of a merged pull request. Any other branch stays: `git branch -d` would delete one that was only pushed as well, and once the forge deleted its copy and a fetch noticed, nothing would hold the commits.
+// DeleteLandedBranch deletes a local branch whose work is in base, in the default branch or in the branch that repoRoot has checked out, or which stands at merged, a commit that a merged pull request has. Any other branch stays: `git branch -d` would delete one that was only pushed as well, and once the forge deleted its copy and a fetch noticed, nothing would hold the commits.
 func (s *Service) DeleteLandedBranch(ctx context.Context, repoRoot, branch, base, merged string) error {
 	commit := s.BranchCommit(ctx, repoRoot, branch)
 	if commit == "" {

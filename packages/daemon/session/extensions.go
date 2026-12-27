@@ -5,6 +5,7 @@ package session
 import (
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -157,13 +158,15 @@ func (m *Manager) CaptureRunningForRestart() int {
 	return count
 }
 
-// ResumeRecoveredSessions dispatches a continuation prompt to any sessions marked during shutdown, and tells the callers of those that do not go on.
+// ResumeRecoveredSessions continues the sessions marked during shutdown, and tells the callers of those that do not go on. A turn that had not begun gets its own prompt again, any other a continuation prompt.
 func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
+	defer m.beginStart()()
 	if strings.TrimSpace(resumePrompt) == "" {
 		resumePrompt = "Daemon restarted while your turn was in progress. Review workspace state and continue cleanly."
 	}
 	m.mu.RLock()
-	var ids []string
+	// cutTurns maps each session that goes on to the turn the previous daemon left, which is empty when that daemon settled it.
+	cutTurns := make(map[string]string)
 	for id, la := range m.sessions {
 		la.mu.Lock()
 		if !la.snap.Archived && la.snap.Labels[resumeOnStartupLabel] == "true" {
@@ -172,19 +175,47 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 				la.snap = saved
 			}
 			if la.snap.Labels["kaji.bot_role"] != "studio" {
-				ids = append(ids, id)
+				cutTurns[id] = la.cutTurnID
 			}
 		}
 		la.mu.Unlock()
 	}
 	m.mu.RUnlock()
 
-	for _, id := range ids {
-		_, _ = m.SendMessage(protocol.SendSessionMessageRequest{
-			SessionID: id,
-			Text:      resumePrompt,
-		})
+	for id, turnID := range cutTurns {
+		req := protocol.SendSessionMessageRequest{SessionID: id, Text: resumePrompt}
+		if row, ok := m.unansweredPrompt(id, turnID); ok {
+			if row.Item.Type == protocol.TimelineUserMessage {
+				if m.store.RetireTimelineRow(id, row.Sequence) == nil {
+					m.invalidateTimelineView(id)
+					row.Retired = true
+					if la, ok := m.lookup(id); ok {
+						m.broadcastRetired(la, []protocol.TimelineRow{row})
+					}
+				}
+				req.Text = row.Item.Text
+			} else {
+				// The message of another session or a plugin stays where it is shown.
+				req.Text = "Daemon restarted before you received this message:\n\n" + row.Item.Detail.Output
+			}
+			req.Attachments = row.Item.Attachments
+		}
+		// Ahead of the prompts that waited behind the interrupted turn.
+		if _, err := m.deliverPrompt(req, "", nil, true); err != nil {
+			log.Printf("session %s: continue after the restart: %v", id, err)
+		}
 	}
 	m.reportCutChildren()
-	return len(ids)
+	return len(cutTurns)
+}
+
+// unansweredPrompt returns the row of the prompt of turnID, which the previous daemon left before the agent did anything in it; ok is false when the turn had begun, or had no prompt of a user or another session.
+func (m *Manager) unansweredPrompt(sessionID, turnID string) (row protocol.TimelineRow, ok bool) {
+	rows, err := m.store.TurnRows(sessionID, turnID)
+	if err != nil || len(rows) != 1 {
+		return row, false
+	}
+	it := rows[0].Item
+	message := it.Type == protocol.TimelineToolCall && strings.HasPrefix(it.CallID, sessionMessageCallPrefix) && it.Detail != nil
+	return rows[0], it.Type == protocol.TimelineUserMessage || message
 }

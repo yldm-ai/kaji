@@ -47,7 +47,7 @@ var dictationEngines = []struct {
 	}},
 	{DictationServer, func(app *nsgotest.App, s *AppState) recording {
 		s.VoiceRecording.Set(true)
-		u := s.currentUtterance(true)
+		u := s.currentUtterance(false)
 		app.Settle()
 		// The daemon's answers may be on their way when the recording ends.
 		return recording{func(text string) { s.partialTranscript(u.draft, text) }, func(text string) { s.finishTranscript(u.draft, text, nil) }}
