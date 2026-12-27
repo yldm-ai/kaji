@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"mvdan.cc/sh/v3/shell"
@@ -707,6 +708,7 @@ func (s *AppState) AddACPPreset(id string, done func(error)) {
 func (s *AppState) SaveSessionProfile(p protocol.SessionProfile, done func(error)) {
 	cl := s.Client()
 	if cl == nil {
+		done(errors.New(locales.DaemonNotConnected(s.Scope)))
 		return
 	}
 	go func() {

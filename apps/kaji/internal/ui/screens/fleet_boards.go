@@ -1021,18 +1021,26 @@ func BoardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 						core.Show{
 							When: sendingBack.Get,
 							Then: func(cx *core.Scope) core.Node {
+								sending := core.NewSignal(cx, false)
 								send := func() {
-									if msg := strings.TrimSpace(message.GetUntracked()); msg != "" {
-										app.Boards.SendBack(id, msg)
-										message.Set("")
-										sendingBack.Set(false)
+									msg := strings.TrimSpace(message.GetUntracked())
+									if msg == "" || sending.GetUntracked() {
+										return
 									}
+									sending.Set(true)
+									app.Boards.SendBack(id, msg, func(ok bool) {
+										sending.Set(false)
+										if ok && strings.TrimSpace(message.GetUntracked()) == msg {
+											message.Set("")
+											sendingBack.Set(false)
+										}
+									})
 								}
 								return core.View{
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 									Children: []core.Node{
 										motion.Input{TestID: "board-card-send-back-input-" + id, Value: message.Get, OnChange: message.Set, OnSubmit: func(string) { send() }, PlaceholderFunc: func() string { return locales.BoardCardSendBackPlaceholder(cx) }, LabelFunc: func() string { return locales.BoardCardSendBack(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
-										motion.IconButton{TestID: "board-card-send-back-submit-" + id, Icon: lucide.CornerDownLeft, Size: 24, LabelFunc: func() string { return locales.BoardCardSendBack(cx) }, OnPress: send},
+										motion.IconButton{TestID: "board-card-send-back-submit-" + id, Icon: lucide.CornerDownLeft, Size: 24, Disabled: sending.Get, LabelFunc: func() string { return locales.BoardCardSendBack(cx) }, OnPress: send},
 									},
 								}
 							},
@@ -1241,10 +1249,10 @@ func fleetWorkspaceKanbanCard(cx *core.Scope, app *state.AppState, item func() p
 				},
 				core.Text{
 					ContentFunc: func() string {
-						if w.Branch != "" {
-							return w.Branch
+						if branch := item().Branch; branch != "" {
+							return branch
 						}
-						if w.Kind == protocol.WorkspaceKindWorktree {
+						if item().Kind == protocol.WorkspaceKindWorktree {
 							return locales.WorkspaceKindWorktree(cx)
 						}
 						return locales.WorkspaceKindDirectory(cx)

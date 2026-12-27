@@ -391,7 +391,10 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		}
 	}
 
+	// opened counts what was opened in the form, so that the answer to a save does not close what was opened since.
+	opened := 0
 	openCreate := func() {
+		opened++
 		studioDraft = nil
 		form.reset(defaultScheduleProvider(app))
 		app.Bots.Refresh()
@@ -399,6 +402,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		showForm.Set(true)
 	}
 	openEdit := func(sc protocol.Schedule) {
+		opened++
 		studioDraft = nil
 		form.load(sc)
 		form.loadEndpoint(app, sc)
@@ -450,6 +454,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			senderSecret = strings.TrimSpace(form.senderSecret.GetUntracked())
 		}
 		saving.Set(true)
+		saves := opened
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -478,6 +483,9 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				if (newWebhook || secretErr != nil) && saved.Webhook != nil {
 					// The dialog stays open on the saved schedule to show them.
 					openEdit(saved)
+					return
+				}
+				if opened != saves {
 					return
 				}
 				showForm.Set(false)

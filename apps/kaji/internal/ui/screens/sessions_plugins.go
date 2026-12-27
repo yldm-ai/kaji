@@ -76,7 +76,10 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 				return
 			}
 			app.Scope.Post(func() {
-				editingPluginID.Set("")
+				// Another plugin's settings may have been opened since.
+				if editingPluginID.GetUntracked() == pid {
+					editingPluginID.Set("")
+				}
 				app.NotifyInfo(pid + ": " + locales.ActionSave(cx))
 			})
 		}()
@@ -331,7 +334,11 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 				func(cx *core.Scope, key func() string, _ func() int) core.Node {
 					id := key()
 					if p, ok := findPlugin(app, id); ok && len(p.Settings) > 0 {
-						return pluginSettingsForm(cx, app, id, func() { editingPluginID.Set("") })
+						return pluginSettingsForm(cx, app, id, func() {
+							if editingPluginID.GetUntracked() == id {
+								editingPluginID.Set("")
+							}
+						})
 					}
 					return motion.FormSection{
 						TitleFunc: func() string { return locales.PluginsSettingsTitle(cx) + " · " + id },
