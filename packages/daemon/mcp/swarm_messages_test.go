@@ -57,7 +57,7 @@ func TestSwarmMembersTalk(t *testing.T) {
 
 	b.g.end("a", nil)
 	b.g.end("c", nil)
-	b.until("the results", func() bool { return strings.Contains(b.heard(), "did c") })
+	b.until("the results", func() bool { return strings.Contains(b.heard(), "All 3 sessions") })
 	fails(b.cs, "over", "all")
 	if n := strings.Count(strings.Join(b.log(), "\n"), " message To "); n != 3 {
 		t.Fatalf("%d messages in the log:\n%s", n, strings.Join(b.log(), "\n"))
