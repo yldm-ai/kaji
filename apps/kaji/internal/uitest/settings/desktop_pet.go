@@ -48,10 +48,12 @@ func petEnvironment() core.Environment {
 func startPet(t *testing.T, env core.Environment, storage map[string]string) *petApp {
 	t.Helper()
 	a := &petApp{t: t, env: env}
-	a.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+	view := func(cx *core.Scope) core.Node {
 		a.st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true, InitialAppearance: "light"})
 		return fixture.RootOf(cx, a.st)
-	}, nsgotest.Size(1280, 820), nsgotest.NoGPU(), nsgotest.Environment(env), nsgotest.Trace(&a.commits), fixture.EnglishStorage(storage))
+	}
+	// On Linux and Windows a test sees the pet's window only when it starts the app as main does.
+	a.App = nsgotest.StartApp(t, func(root *core.Scope) { root.SetMainView(view) }, nsgotest.Size(1280, 820), nsgotest.NoGPU(), nsgotest.Environment(env), nsgotest.Trace(&a.commits), fixture.EnglishStorage(storage))
 	a.WaitFor("id:kaji-root", 10*time.Second)
 	return a
 }
