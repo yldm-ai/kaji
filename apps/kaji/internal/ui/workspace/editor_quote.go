@@ -87,6 +87,13 @@ func (q *editorQuote) lineBounds(line, column int, end editor.Position) (core.Bo
 	return out, true
 }
 
+// take quotes the selection in the composer.
+func (q *editorQuote) take() {
+	sel := q.ref.Selections()[0]
+	q.app.QuoteOpenFile(q.ref.SelectedText(), min(sel.Anchor.Line, sel.Head.Line)+1)
+	q.selected.Set(false)
+}
+
 func (q *editorQuote) button(cx *core.Scope) core.Node {
 	return core.Show{When: q.selected.Get, Then: func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
@@ -104,11 +111,7 @@ func (q *editorQuote) button(cx *core.Scope) core.Node {
 				Variant:  ui.ButtonSecondary,
 				Style:    core.Style{CornerRadius: ui.RadiusControl},
 				Size:     ui.SizeSmall,
-				OnPress: func() {
-					sel := q.ref.Selections()[0]
-					q.app.QuoteOpenFile(q.ref.SelectedText(), min(sel.Anchor.Line, sel.Head.Line)+1)
-					q.selected.Set(false)
-				},
+				OnPress:  q.take,
 			}},
 		}
 	}}

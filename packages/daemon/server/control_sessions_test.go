@@ -155,6 +155,24 @@ func TestControlSessions(t *testing.T) {
 		t.Errorf("the host says %+v, %v", own, err)
 	}
 
+	// A list for a phone has the archived sessions of every host too, and starts no git.
+	archived := sessionOn(t, hostClient, "feat/archived")
+	if _, err := hostClient.WaitForFinish(t.Context(), archived, 30000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hostClient.ArchiveSession(t.Context(), archived, true); err != nil {
+		t.Fatal(err)
+	}
+	all, err := center.cl.ControlSessions(t.Context(), protocol.ControlSessionsRequest{Archived: true, Brief: true})
+	if err != nil || len(all.Sessions) != 3 {
+		t.Fatalf("all sessions = %+v, %v", all.Sessions, err)
+	}
+	for _, r := range all.Sessions {
+		if (r.State == protocol.HookStateArchived) != (r.SessionID == archived) || r.Git != nil || r.UpdatedAt == nil {
+			t.Errorf("in the list: %+v", r)
+		}
+	}
+
 	// A message is the answer. What the turn then does by itself is not reported as a need.
 	if _, err := host.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: remote, Text: "here is the key"}); err != nil {
 		t.Fatal(err)
@@ -175,7 +193,7 @@ func TestControlSessions(t *testing.T) {
 func TestAskedNeeds(t *testing.T) {
 	now := time.Now()
 	got := startMockDaemon(t, t.TempDir(), "127.0.0.1:0").askedNeeds(protocol.SessionSnapshot{
-		PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p", ToolName: "Bash", Command: "make  ship TOKEN=hunter2", CreatedAt: now}},
+		PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p", ToolName: "Bash", Command: "make  ship TOKEN=hunter2", CreatedAt: now}, {ID: "m", ToolName: "mcp__files__delete_file", FilePath: "notes.md", CreatedAt: now}},
 		PendingQuestions: []protocol.SessionQuestionRequest{
 			{ID: "q", Questions: []protocol.SessionQuestionItem{{Question: "Which one?", Options: []protocol.SessionQuestionOption{{Label: "A"}}}}, CreatedAt: now},
 			{ID: "r", Kind: "plan", CreatedAt: now},
@@ -185,7 +203,7 @@ func TestAskedNeeds(t *testing.T) {
 	for _, n := range got {
 		texts = append(texts, n.RequestID+" "+n.Kind+" "+n.Text)
 	}
-	if want := []string{"p approval Bash: make ship TOKEN=[redacted]", "q decision Which one?", "r approval a plan"}; !slices.Equal(texts, want) {
+	if want := []string{"p approval Bash: make ship TOKEN=[redacted]", "m approval Delete file · files: notes.md", "q decision Which one?", "r approval a plan"}; !slices.Equal(texts, want) {
 		t.Errorf("needs = %q, want %q", texts, want)
 	}
 }
