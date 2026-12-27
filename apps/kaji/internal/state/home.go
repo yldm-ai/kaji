@@ -718,7 +718,6 @@ type HomeState struct {
 
 	dispatches         *core.Persisted[dispatchBook]
 	running            *core.Signal[map[string]bool]
-	uploading          *core.Signal[map[string]int]
 	interaction        uint64
 	directoryReady     bool
 	pendingNewTaskHost string
@@ -779,7 +778,6 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	h := &HomeState{
 		app:            s,
 		dispatches:     core.NewPersisted(cx, "kaji.home.dispatch", dispatchBook{}, core.PersistOptions{}),
-		uploading:      core.NewSignalFunc(cx, map[string]int{}, nil),
 		running:        core.NewSignalFunc(cx, map[string]bool{}, nil),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),

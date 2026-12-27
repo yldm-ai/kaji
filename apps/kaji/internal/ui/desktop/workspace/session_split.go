@@ -212,7 +212,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 													}
 													return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpSplitPicture(item()) }, func() { app.RemoveSplitAttachment(item()) })
 												}),
-											uploadChips(app, uploads),
+											workspace.UploadChips(app, uploads),
 										},
 									}
 								},

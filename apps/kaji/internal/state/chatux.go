@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"maps"
 	"mime"
@@ -939,33 +940,48 @@ func (s *AppState) uploadAttachment(key, cwd, name, mimeType string, data []byte
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
+	relUpload := protocol.AttachmentUploadPath(name)
+	s.trackUpload(key, name, mimeType, data, local, func() (func([]byte) error, error) {
+		cl := s.Client()
+		if cl == nil {
+			return nil, errors.New(locales.DaemonNotConnected(s.Scope))
+		}
+		return func(data []byte) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			return cl.UploadFile(ctx, cwd, relUpload, mimeType, data)
+		}, nil
+	}, func(sent []byte) {
+		// The upload belongs to the composer it was attached in, even if the user switched sessions meanwhile.
+		s.Chat.appendAttachment(key, attachmentFor(name, mimeType, relUpload, sent))
+	})
+}
+
+// trackUpload sends a file with what open returns, and hands it to arrived. Until then it stands in the draft of composer key, also after it failed, to be sent again or removed.
+func (s *AppState) trackUpload(key, name, mimeType string, data []byte, local string, open func() (func([]byte) error, error), arrived func([]byte)) {
 	up := ComposerUpload{ID: uuid.NewString(), Name: name, key: key}
 	if strings.HasPrefix(mimeType, "image/") && len(data) > 0 {
 		up.Preview = data
 	}
 	up.again = func() {
 		up.Error = ""
-		cl := s.Client()
-		if cl == nil {
-			up.Error = locales.DaemonNotConnected(s.Scope)
+		send, err := open()
+		if err != nil {
+			up.Error = err.Error()
 			s.NotifyError(up.Error)
 			s.Chat.putUpload(up)
 			return
 		}
 		s.Chat.putUpload(up)
 		go func() {
-			relUpload := protocol.AttachmentUploadPath(name)
 			var err error
 			sent := data
 			if local != "" {
 				sent, err = os.ReadFile(local)
 			}
 			if err == nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer cancel()
-				err = cl.UploadFile(ctx, cwd, relUpload, mimeType, sent)
+				err = send(sent)
 			}
-			att := attachmentFor(name, mimeType, relUpload, sent)
 			s.Scope.Post(func() {
 				if _, ok := s.Chat.upload(up.ID); !ok {
 					return
@@ -977,8 +993,7 @@ func (s *AppState) uploadAttachment(key, cwd, name, mimeType string, data []byte
 					return
 				}
 				s.Chat.CancelUpload(up.ID)
-				// The upload belongs to the composer it was attached in, even if the user switched sessions meanwhile.
-				s.Chat.appendAttachment(key, att)
+				arrived(sent)
 			})
 		}()
 	}

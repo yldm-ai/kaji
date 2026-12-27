@@ -596,6 +596,26 @@ func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att
 	return ComposerChip(cx, testID, icon, colors.Muted, label, onRemove)
 }
 
+// UploadChips are the files that have not arrived in a draft: on their way, or failed with a button that tries again.
+func UploadChips(app *state.AppState, uploads func() []state.ComposerUpload) core.Node {
+	return core.Each(uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
+		up := core.Untracked(cx, item)
+		remove := func() { app.Chat.CancelUpload(up.ID) }
+		return core.Show{When: func() bool { return item().Error != "" }, Then: func(cx *core.Scope) core.Node {
+			return ComposerChip(cx, "composer-upload-failed", lucide.TriangleAlert, ui.ColorsOf(cx).Danger, up.Name, remove, motion.IconButton{
+				TestID:    "composer-upload-retry",
+				Icon:      lucide.RotateCcw,
+				Size:      16,
+				LabelFunc: func() string { return locales.ComposerAttachmentRetry(cx) },
+				Tooltip:   func() string { return locales.ComposerAttachmentRetry(cx) + ": " + item().Error },
+				OnPress:   func() { app.Chat.RetryUpload(up.ID) },
+			})
+		}, Else: func(cx *core.Scope) core.Node {
+			return ComposerChip(cx, "composer-upload", lucide.Paperclip, ui.ColorsOf(cx).Muted, up.Name+"…", remove)
+		}}
+	})
+}
+
 // ComposerChip is a removable chip over a prompt editor, with actions before the button that removes it.
 func ComposerChip(cx *core.Scope, testID string, icon func() *core.SVG, tint func() core.Color, label string, onRemove func(), actions ...core.Node) core.Node {
 	colors := ui.ColorsOf(cx)

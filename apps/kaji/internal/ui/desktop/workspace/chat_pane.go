@@ -238,7 +238,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 											}
 											return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpComposerPicture(item()) }, func() { app.RemovePendingAttachment(item()) })
 										}),
-									uploadChips(app, app.Chat.Uploads),
+									workspace.UploadChips(app, app.Chat.Uploads),
 								},
 							}
 						},

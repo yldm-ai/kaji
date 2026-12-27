@@ -2,9 +2,8 @@ package state
 
 import (
 	"context"
-	"maps"
+	"errors"
 	"mime"
-	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -48,9 +47,16 @@ func (h *HomeState) Attachments() []protocol.SessionAttachment {
 	return h.dispatches.Get().Attachments[homeKey(h.app.ActiveHostID.Get(), h.Project())]
 }
 
-func (h *HomeState) Uploading() bool {
-	return h.uploading.Get()[homeKey(h.app.ActiveHostID.Get(), h.Project())] > 0
+// Uploading reports whether a file has not arrived in the task's draft, also one that failed (tracked).
+func (h *HomeState) Uploading() bool { return len(h.Uploads()) > 0 }
+
+// Uploads are the files that have not arrived in the task's draft (tracked).
+func (h *HomeState) Uploads() []ComposerUpload {
+	return h.app.Chat.filterUploads(h.app.Chat.uploads.Get(), homeUploadKey(homeKey(h.app.ActiveHostID.Get(), h.Project())))
 }
+
+// homeUploadKey names Home's draft key among the drafts of the conversations.
+func homeUploadKey(key string) string { return "home:" + key }
 
 func (h *HomeState) addAttachment(key string, att protocol.SessionAttachment) {
 	b := h.dispatches.GetUntracked().copy()
@@ -103,41 +109,25 @@ func (h *HomeState) upload(name, mimeType string, data []byte, local string) {
 	key := homeKey(host, p)
 	h.project.Set(p.ID)
 	h.interaction++
-	active := maps.Clone(h.uploading.GetUntracked())
-	active[key]++
-	h.uploading.Set(active)
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
 	// Keep the original name for display, but never overwrite another draft's bytes.
 	rel := protocol.AttachmentUploadPath(uuid.NewString() + "-" + filepath.Base(name))
 	limit := locales.ComposerAttachmentTooLarge(h.app.Scope, name, formatMegabytes(FileUploadMaxBytes))
-	go func() {
-		var err error
-		if local != "" {
-			data, err = os.ReadFile(local)
-		}
-		if err == nil && len(data) <= FileUploadMaxBytes {
-			err = h.app.callOnHost(host, 30*time.Second, func(ctx context.Context, cl *client.Client) error {
+	h.app.trackUpload(homeUploadKey(key), name, mimeType, data, local, func() (func([]byte) error, error) {
+		return func(data []byte) error {
+			if len(data) > FileUploadMaxBytes {
+				return errors.New(limit)
+			}
+			return h.app.callOnHost(host, 30*time.Second, func(ctx context.Context, cl *client.Client) error {
 				return cl.UploadFile(ctx, p.Path, rel, mimeType, data)
 			})
-		}
-		h.app.Scope.Post(func() {
-			active := maps.Clone(h.uploading.GetUntracked())
-			active[key]--
-			h.uploading.Set(active)
-			if err != nil {
-				h.app.NotifyError(err.Error())
-				return
-			}
-			if len(data) > FileUploadMaxBytes {
-				h.app.NotifyError(limit)
-				return
-			}
-			// A worktree or arena lane has a different working directory. Reference the host's project upload by its full path.
-			att := attachmentFor(name, mimeType, filepath.Join(p.Path, rel), data)
-			att.Data = ""
-			h.addAttachment(key, att)
-		})
-	}()
+		}, nil
+	}, func(data []byte) {
+		// A worktree or arena lane has a different working directory. Reference the host's project upload by its full path.
+		att := attachmentFor(name, mimeType, filepath.Join(p.Path, rel), data)
+		att.Data = ""
+		h.addAttachment(key, att)
+	})
 }

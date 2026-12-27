@@ -579,7 +579,7 @@ func (w *WorkCompose) Page(cx *core.Scope) core.Node {
 			roomy(phone.Strip{TestID: "compose-to", Small: true, Items: func() []phone.StripItem { return w.strip(cx) }, Selected: func(id string) bool { return w.To.Get().Key == id }, OnPress: func(id string) { w.pick(cx, id) }},
 				phone.Hairline(cx, 0)),
 			workText(cx, w),
-			roomy(phoneAttachments(cx, w.App.Home), core.Show{When: func() bool { return w.To.Get().Provider != "" && w.App.Home.HasUnassigned() }, Then: func(cx *core.Scope) core.Node {
+			roomy(phoneAttachments(cx, w.App.Home, w.App.Chat), core.Show{When: func() bool { return w.To.Get().Provider != "" && w.App.Home.HasUnassigned() }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{AlignItems: core.AlignStart, Padding: core.Edges{Left: 8}}, Children: []core.Node{phone.TextAction(cx, "home-carry", func() string { return locales.ComposerRestorePrompt(cx) }, w.App.Home.CarryUnassigned)}}
 			}},
 				core.Show{When: func() bool { return w.To.Get().Order() && w.Form.Blocked() != "" }, Then: func(cx *core.Scope) core.Node {
