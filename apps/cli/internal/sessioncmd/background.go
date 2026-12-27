@@ -166,6 +166,14 @@ func newSessionSubagentsCmd() *cobra.Command {
 						if s.Background {
 							label += " (background)"
 						}
+						ran := s.UpdatedAt.Sub(s.CreatedAt)
+						if !s.Status.Finished() {
+							ran = time.Since(s.CreatedAt)
+							if s.Activity != "" {
+								label += " (" + string(s.Activity) + ")"
+							}
+						}
+						label += " " + max(ran, 0).Round(time.Second).String()
 						fmt.Printf("%-9s %-22s %-10s %s\n", s.Provider, s.ID, s.Status, label)
 					}
 				})
