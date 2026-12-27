@@ -189,7 +189,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 		if s.ActiveNav.Get() != NavWorkspace {
 			return ""
 		}
-		if s.ActivePane.Get() == PaneTerminal || s.SplitPane.Get() == PaneTerminal {
+		if s.ActivePane.Get() == PaneTerminal || s.SplitPane.Get() == PaneTerminal || s.workbenchDock() {
 			return s.ActiveTerminalID.Get()
 		}
 		return ""

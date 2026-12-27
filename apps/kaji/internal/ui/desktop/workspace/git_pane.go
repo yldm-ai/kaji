@@ -142,7 +142,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			// Branch + Pull toolbar
-			equipment(cx, state.PaneGit, instrumentOpen, toggleInstrument, core.View{
+			equipment(cx, app, state.PaneGit, instrumentOpen, toggleInstrument, core.View{
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,

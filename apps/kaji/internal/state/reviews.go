@@ -173,7 +173,7 @@ func (r *ReviewsState) OpenInDiff(run protocol.ReviewRun) {
 	app.DiffMode.Set(mode)
 	app.SelectedDiffPath.Set("")
 	if app.SplitPane.GetUntracked() != PaneDiff {
-		app.ActivePane.Set(PaneDiff)
+		app.ShowPane(PaneDiff)
 	}
 }
 

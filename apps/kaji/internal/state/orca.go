@@ -471,7 +471,7 @@ func (s *AppState) OpenTaskDrawer(source string) {
 	}
 	s.TaskDrawer.Set(source)
 	s.ActiveNav.Set(NavWorkspace)
-	s.ActivePane.Set(PaneGit)
+	s.ShowPane(PaneGit)
 }
 
 // StartWorkspaceFromIssue creates an isolated worktree and a session briefed on an issue; the daemon renders the repository's issue prompt and derives the branch and title.
@@ -566,5 +566,5 @@ func (s *AppState) OpenURLInBrowser(rawURL string) {
 		}
 	}
 	s.ActiveNav.Set(NavWorkspace)
-	s.ActivePane.Set(PaneBrowser)
+	s.ShowPane(PaneBrowser)
 }
