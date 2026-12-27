@@ -10,7 +10,7 @@ The deploy service extends the PATH too, for the sign-in programs of a kubeconfi
 
 ## Decision
 
-- **The daemon appends the usual folders for user-installed programs to its PATH when it starts** (`toolpath.Augment`, called by `prepareDaemonEnv`). Sessions, terminals, git and `gh` inherit the result. It takes `login.ExtendPath` of nsgo-deployer, which the deploy service uses, and adds the folders that one lacks.
+- **The daemon appends the usual folders for user-installed programs to its PATH when it starts** (`toolpath.Augment`, called by `prepareDaemonEnv`). Sessions, terminals, git and `gh` inherit the result. It takes `login.ExtendPath` of nsgo-deployer, which the deploy service uses, and adds the folders that one lacks — including filesystem-discovered Node version managers (`nvm`, `fnm`, `mise`, `asdf`, `nodenv`, `pnpm`, `n`) and Homebrew keg-only `node@*` formulas (see [Providers find companion runtimes and check interpreters](2026-12-27-providers-find-companion-runtimes-and-check-interpreters.md)).
 - **What the PATH has stays first and in its order.** A program that was found before is never replaced by another one.
 - **Folders are added whether they exist or not**, so a CLI that is installed later is found without a restart.
 - The commands that run a daemon do it, not `server.Start`: tests and demos start daemons inside a process that is not theirs.
@@ -24,7 +24,7 @@ The deploy service extends the PATH too, for the sign-in programs of a kubeconfi
 ## Consequences
 
 - Services that are installed already work after an update, without a new installation.
-- Folders that only a shell profile knows, such as those of nvm, are still missing. The binary path in the provider's settings, or installing the service from a terminal, covers them.
+- Folders that only a custom shell profile knows and that are not in the standard manager layouts are still missing. The binary path in the provider's settings (whose companion runtime directory is appended at launch), or installing the service from a terminal, covers them.
 - A program that exists only in one of these folders can now be found where it was not before.
 
 ## Verification

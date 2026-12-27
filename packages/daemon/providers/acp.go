@@ -83,9 +83,10 @@ func (p *ACPProvider) Capabilities() protocol.AgentCapabilityFlags {
 
 func (p *ACPProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	bin, ok := lookupBinary(p.conf.BinaryPath, p.spec.Command)
-	status := protocol.ProviderStatusUnavailable
-	if ok {
-		status = protocol.ProviderStatusReady
+	status, snapErr := binarySnapshotStatus(bin, ok, p.conf.Env["PATH"])
+	var ver string
+	if status == protocol.ProviderStatusReady {
+		ver = probeBinaryVersion(ctx, bin)
 	}
 	models := p.spec.Models
 	if len(models) == 0 {
@@ -101,7 +102,8 @@ func (p *ACPProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEnt
 		Status:         status,
 		Enabled:        true,
 		BinaryPath:     bin,
-		Version:        probeBinaryVersion(ctx, bin),
+		Version:        ver,
+		Error:          snapErr,
 		FetchedAt:      nowISO(),
 		DefaultModeID:  "default",
 		Modes:          defaultModes(),
@@ -121,7 +123,8 @@ func (p *ACPProvider) launch(l LaunchOverride) (bin string, args []string, env [
 	for k, v := range p.spec.Env {
 		extra[k] = v
 	}
-	env = LaunchOverride{Env: l.Env, ShimDir: l.ShimDir}.environ(extra)
+	env = LaunchOverride{Env: l.Env, ShimDir: l.ShimDir, ExtraPathDirs: l.ExtraPathDirs}.environ(extra)
+	env = withBinaryPath(env, bin)
 	return bin, args, env, ok
 }
 

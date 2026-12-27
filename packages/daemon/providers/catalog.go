@@ -106,7 +106,7 @@ type stdioRPC struct {
 func startStdioRPC(ctx context.Context, bin string, args []string, dir string, env []string, onNotify func(string, json.RawMessage)) (*stdioRPC, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Env = env
+	cmd.Env = withBinaryPath(env, bin)
 	procgroup.KillOnCancel(cmd)
 	c := &stdioRPC{cmd: cmd}
 	stdin, err := cmd.StdinPipe()

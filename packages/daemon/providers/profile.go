@@ -127,9 +127,12 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		launchOK = ok
 		snap.BinaryPath = bin
 		snap.Version = ""
+		snap.Error = ""
 		if ok {
-			snap.Status = protocol.ProviderStatusReady
-			snap.Version = probeBinaryVersion(ctx, bin)
+			snap.Status, snap.Error = binarySnapshotStatus(bin, true, p.launch.Env["PATH"])
+			if snap.Status == protocol.ProviderStatusReady {
+				snap.Version = probeBinaryVersion(ctx, bin)
+			}
 		} else {
 			snap.Status = protocol.ProviderStatusUnavailable
 		}

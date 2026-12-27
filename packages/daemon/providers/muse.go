@@ -91,10 +91,11 @@ func museEffortOptions(variants []string, def string) []protocol.AgentSelectOpti
 
 func (p *MuseProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	bin, ok := lookupBinary(p.conf.BinaryPath, "muse")
-	status := protocol.ProviderStatusUnavailable
-	if ok {
-		status = protocol.ProviderStatusReady
+	status, snapErr := binarySnapshotStatus(bin, ok, p.conf.Env["PATH"])
+	var ver string
+	if status == protocol.ProviderStatusReady {
 		p.warmCatalog(bin)
+		ver = probeBinaryVersion(ctx, bin)
 	}
 	models := p.cachedModels()
 	if len(models) == 0 {
@@ -110,7 +111,8 @@ func (p *MuseProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEn
 		Status:         status,
 		Enabled:        true,
 		BinaryPath:     bin,
-		Version:        probeBinaryVersion(ctx, bin),
+		Version:        ver,
+		Error:          snapErr,
 		FetchedAt:      nowISO(),
 		DefaultModeID:  "onRequest",
 		Modes:          museModes,
@@ -148,7 +150,7 @@ func (p *MuseProvider) warmCatalog(bin string) {
 func readMuseCatalog(bin string) []protocol.AgentModelDefinition {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	conn, err := msp.Start(msp.Options{Binary: bin, Timeout: 5 * time.Second})
+	conn, err := msp.Start(msp.Options{Binary: bin, Timeout: 5 * time.Second, Prepare: applyBinaryPath})
 	if err != nil {
 		return nil
 	}
@@ -1094,7 +1096,7 @@ func (p *MuseProvider) ListProviderSessions(ctx context.Context, cwd string) ([]
 	if !ok {
 		return nil, nil
 	}
-	conn, err := msp.Start(msp.Options{Binary: bin, Timeout: 5 * time.Second})
+	conn, err := msp.Start(msp.Options{Binary: bin, Timeout: 5 * time.Second, Prepare: applyBinaryPath})
 	if err != nil {
 		return nil, err
 	}

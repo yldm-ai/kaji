@@ -61,7 +61,7 @@ var everyAPIProfiles = []everyAPIProfile{
 	{id: protocol.EveryAPIPiProviderID, extends: "pi", tool: "pi", label: "Pi (EveryAPI)"},
 }
 
-func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderUserConf) *profileProvider {
+func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf, baseConf protocol.ProviderUserConf) *profileProvider {
 	if len(conf.Command) == 0 {
 		command := everyAPICommand
 		if conf.BinaryPath != "" {
@@ -91,6 +91,9 @@ func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderU
 		}, conf)
 	}
 	p := r.newProfile(e.id, kind, base, conf)
+	if bp := expandHome(strings.TrimSpace(baseConf.BinaryPath)); bp != "" {
+		p.launch.ExtraPathDirs = binaryRuntimeDirs(bp)
+	}
 	p.routed = true
 	p.everyAPIExtends = e.extends
 	return p
@@ -162,6 +165,12 @@ func everyAPISignedIn() bool {
 	return !errors.Is(err, os.ErrNotExist)
 }
 
+// everyAPIPath returns the effective PATH used to look up the tool EveryAPI runs, excluding the shim folder and including any ExtraPathDirs.
+func (p *profileProvider) everyAPIPath(override string) string {
+	path := cmp.Or(override, p.launch.Env["PATH"], os.Getenv("PATH"))
+	return appendPathDirs(withoutPath(path, p.launch.ShimDir), p.launch.ExtraPathDirs...)
+}
+
 // everyAPIProblem says why a launch through EveryAPI cannot work, nil for any other launch. found tells whether the launcher itself is installed.
 func (p *profileProvider) everyAPIProblem(found bool) error {
 	tool := p.everyAPIToolStr
@@ -175,13 +184,26 @@ func (p *profileProvider) everyAPIProblem(found bool) error {
 	case !everyAPISignedIn():
 		return errEveryAPISignedOut
 	}
-	if _, ok := lookupBinary(everyAPIPrograms[tool], ""); !ok {
+	program := everyAPIPrograms[tool]
+	path := p.everyAPIPath("")
+	candidates := lookAllPrograms(program, path)
+	if len(candidates) == 0 {
 		if err, known := everyAPIMissingToolErr[tool]; known {
 			return err
 		}
-		return fmt.Errorf("%s CLI not found on PATH; EveryAPI starts the installed one", everyAPIPrograms[tool])
+		return fmt.Errorf("%s CLI not found on PATH; EveryAPI starts the installed one", program)
 	}
-	return nil
+	var firstErr error
+	for _, cand := range candidates {
+		err := missingInterpreter(cand, path)
+		if err == nil {
+			return nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // everyAPITool returns which of everyAPIPrograms a launch command starts through EveryAPI (`everyapi [flags] use [flags] <tool> ...`), or "" when it does not. Commands written by hand count too.
@@ -282,6 +304,12 @@ func RunEveryAPIShim(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Ensure companion runtimes (such as node beside an npm-installed codex) are reachable on PATH.
+	if next := appendPathDirs(os.Getenv("PATH"), binaryRuntimeDirs(bin)...); next != os.Getenv("PATH") {
+		if err := os.Setenv("PATH", next); err != nil {
+			return err
+		}
+	}
 	argv, err := everyAPIToolArgs(args[2:], os.Getenv("CODEX_HOME"))
 	if err != nil {
 		return err
@@ -295,25 +323,7 @@ const codexVersionTimeout = 5 * time.Second
 // lookEveryAPIProgram finds the program EveryAPI is to start on path. Other programs are called codex too, such as a script of the user's own, so when there are several the first that says it is the Codex CLI is taken, and the first of all when none does.
 // Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-starts-the-codex-that-is-codex.md.
 func lookEveryAPIProgram(program, path string) (string, error) {
-	var found []string
-	seen := map[string]bool{}
-	for _, dir := range filepath.SplitList(path) {
-		if !filepath.IsAbs(dir) {
-			continue
-		}
-		bin, err := exec.LookPath(filepath.Join(dir, program))
-		if err != nil {
-			continue
-		}
-		real, err := filepath.EvalSymlinks(bin)
-		if err != nil {
-			real = bin
-		}
-		if !seen[real] {
-			seen[real] = true
-			found = append(found, bin)
-		}
-	}
+	found := lookAllPrograms(program, path)
 	if len(found) == 0 {
 		return "", &exec.Error{Name: program, Err: exec.ErrNotFound}
 	}
@@ -332,7 +342,7 @@ func notCodex(bin, path string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), codexVersionTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--version")
-	cmd.Env = append(os.Environ(), "PATH="+path)
+	cmd.Env = append(os.Environ(), "PATH="+appendPathDirs(path, binaryRuntimeDirs(bin)...))
 	cmd.WaitDelay = time.Second
 	out, err := versionOutput(cmd)
 	line := firstLine(out)
@@ -352,7 +362,7 @@ func (p *profileProvider) explainCodexLaunch(err error, path string) error {
 	if err == nil || p.everyAPIToolStr != "codex" || !strings.Contains(err.Error(), "prepare codex:") {
 		return err
 	}
-	path = withoutPath(cmp.Or(path, os.Getenv("PATH")), p.launch.ShimDir)
+	path = p.everyAPIPath(path)
 	bin, lookErr := lookEveryAPIProgram(everyAPIPrograms["codex"], path)
 	if lookErr != nil {
 		return fmt.Errorf("%w (%w)", err, everyAPIMissingToolErr["codex"])

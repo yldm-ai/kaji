@@ -349,7 +349,7 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host Sessio
 	for _, e := range everyAPIProfiles {
 		// An entry that sets `extends` defines a profile of its own under this id.
 		if conf := cfg.Providers[e.id]; conf.Extends == "" {
-			r.Register(r.newEveryAPIProfile(e, conf))
+			r.Register(r.newEveryAPIProfile(e, conf, cfg.Providers[e.extends]))
 		}
 	}
 
@@ -624,6 +624,10 @@ func (r *Registry) Snapshots(ctx context.Context) []protocol.ProviderSnapshotEnt
 			cacheable = false
 		}
 		snap := p.Snapshot(ctx)
+		if cacheable && snap.Status != protocol.ProviderStatusReady && snap.Error != "" {
+			// A provider blocked by a missing runtime (such as node) should reflect the runtime appearing immediately, even if it sits outside PATH.
+			cacheable = false
+		}
 		if pp, ok := p.(*profileProvider); ok {
 			markSteering(p, &snap)
 			decorateWithKind(pp.kind, &snap)
@@ -1007,7 +1011,9 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 				tctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
 				ver := ""
-				if out, err := versionOutput(exec.CommandContext(tctx, path, "--version")); err == nil {
+				cmd := exec.CommandContext(tctx, path, "--version")
+				applyBinaryPath(cmd)
+				if out, err := versionOutput(cmd); err == nil {
 					line := firstLine(out)
 					if len(line) > 48 {
 						line = line[:48]

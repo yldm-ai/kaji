@@ -84,3 +84,91 @@ func TestAugmentFindsAProgramInstalledLater(t *testing.T) {
 		t.Errorf("found %q, %v; want %q", got, err, want)
 	}
 }
+
+func TestAugmentIncludesNodeVersionManagers(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("NVM_DIR", "")
+	t.Setenv("FNM_DIR", "")
+	t.Setenv("MISE_DATA_DIR", "")
+	t.Setenv("ASDF_DATA_DIR", "")
+	t.Setenv("NODENV_ROOT", "")
+	t.Setenv("PNPM_HOME", "")
+	t.Setenv("N_PREFIX", "")
+
+	// nvm with lts/* -> lts/jod -> v22.14.0 (while v24.0.0 is also installed, default alias wins).
+	for _, dir := range []string{
+		filepath.Join(home, ".nvm", "versions", "node", "v22.14.0", "bin"),
+		filepath.Join(home, ".nvm", "versions", "node", "v24.0.0", "bin"),
+		filepath.Join(home, ".nvm", "alias", "lts"),
+		filepath.Join(home, ".local", "share", "fnm", "node-versions", "v20.11.0", "installation", "bin"),
+		filepath.Join(home, ".local", "share", "fnm", "node-versions", "v22.12.0", "installation", "bin"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, ".nvm", "alias", "default"), []byte("lts/*\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".nvm", "alias", "lts", "*"), []byte("lts/jod\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".nvm", "alias", "lts", "jod"), []byte("22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fake Homebrew opt directory with keg-only node@20 and node@22.
+	brewOpt := t.TempDir()
+	for _, name := range []string{"node@20", "node@22"} {
+		if err := os.MkdirAll(filepath.Join(brewOpt, name, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prevBrew := homebrewOptRoots
+	homebrewOptRoots = []string{brewOpt}
+	t.Cleanup(func() { homebrewOptRoots = prevBrew })
+
+	t.Setenv("PATH", t.TempDir())
+	if err := Augment(); err != nil {
+		t.Fatal(err)
+	}
+	got := filepath.SplitList(os.Getenv("PATH"))
+	want := []string{
+		filepath.Join(home, ".local", "share", "mise", "shims"),
+		filepath.Join(home, ".asdf", "shims"),
+		filepath.Join(home, ".nodenv", "shims"),
+		filepath.Join(home, ".nvm", "versions", "node", "v22.14.0", "bin"),
+		filepath.Join(home, ".local", "share", "fnm", "node-versions", "v22.12.0", "installation", "bin"),
+	}
+	if runtime.GOOS != "windows" {
+		want = append(want, filepath.Join(brewOpt, "node@22", "bin"), filepath.Join(brewOpt, "node@20", "bin"))
+	}
+	for _, dir := range want {
+		if !slices.Contains(got, dir) {
+			t.Errorf("%s missing in %v", dir, got)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		i22 := slices.Index(got, filepath.Join(brewOpt, "node@22", "bin"))
+		i20 := slices.Index(got, filepath.Join(brewOpt, "node@20", "bin"))
+		if i22 < 0 || i20 < 0 || i22 > i20 {
+			t.Errorf("node@22 (%d) should precede node@20 (%d)", i22, i20)
+		}
+	}
+}
+
+func TestResolveNVMBinFallbackWithoutAlias(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("NVM_DIR", "")
+	for _, v := range []string{"v18.20.0", "v22.14.0", "v20.19.0"} {
+		if err := os.MkdirAll(filepath.Join(home, ".nvm", "versions", "node", v, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := filepath.Join(home, ".nvm", "versions", "node", "v22.14.0", "bin")
+	if got := resolveNVMBin(home); got != want {
+		t.Errorf("resolveNVMBin = %q, want %q", got, want)
+	}
+}
