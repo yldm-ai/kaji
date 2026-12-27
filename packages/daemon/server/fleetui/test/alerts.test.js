@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { alertHistory, closestLimits } from "../alerts.js";
+import { reviewMetric } from "../review.js";
+import { words } from "../words.js";
 
 const h = { serverId: "x", name: "Desk", state: "active" };
 const busy = { ...h, placement: { wrong: true, reason: "cpu" } };
@@ -43,4 +45,44 @@ test("the healthy overview compares relative headroom and ignores missing limits
   assert.equal(nearest.host.name, "nearer");
   assert.equal(nearest.share, .9);
   assert.deepEqual(closestLimits([{ ...h, metrics: cpu(null, 95) }]), []);
+});
+
+test("a change keeps its own readings, limits and five minutes of history", () => {
+  const observe = alertHistory(), at = 1000000;
+  const series = [{ at: at - 300001, value: 3 }, { at: at - 300000, value: 0 },
+    { at: at - 10000, value: null }, { at, value: 146 }];
+  const metric = { key: "cpu", known: true, value: 146, limit: 80, limitText: "80%", series };
+  const [event] = observe([{ ...busy, metrics: [metric] }], at);
+  assert.equal(observe.active("x"), event);
+  metric.value = 40;
+  series.at(-1).value = 40;
+  metric.limit = 95;
+  observe([{ ...busy, metrics: [metric] }], at + 1000);
+  assert.equal(observe.active("x"), event);
+  const [recovery] = observe([{ ...h, metrics: [metric] }], at + 2000);
+  assert.equal(observe.active("x"), undefined);
+  assert.equal(recovery.metrics[0].value, 40);
+  const reading = reviewMetric(event.metrics[0], event.at, words.zh);
+  assert.equal(reading.text, "146%");
+  assert.equal(reading.limit, 80);
+  assert.ok(reading.max >= 146);
+  assert.deepEqual(reading.series.map(p => p.value), [0, null, 146]);
+});
+
+test("offline history leaves the gap to the observation blank and omits a missing limit", () => {
+  const metric = { key: "sessions", known: true, value: 7, limit: 8, limitText: "–",
+    series: [{ at: 80000, value: 4 }, { at: 100000, value: 7 }] };
+  const [event] = alertHistory()([{ ...offline, metrics: [metric] }], 100000);
+  const reading = reviewMetric(event.metrics[0], event.at, words.en);
+  assert.equal(reading.text, "–");
+  assert.equal(reading.limitText, "–");
+  assert.deepEqual(reading.series, [{ at: -200000, value: null }, { at: 80000, value: 4 }, { at: 100000, value: null }]);
+});
+
+test("an active issue remains reviewable after it rolls out of the change log", () => {
+  const observe = alertHistory(), [initial] = observe([busy], 1);
+  for (let i = 2; i <= 55; i++) observe([busy, { ...(i % 2 ? busy : h), serverId: "y" }], i);
+  assert.equal(observe.active("x"), initial);
+  observe([], 56);
+  assert.equal(observe.active("x"), undefined);
 });

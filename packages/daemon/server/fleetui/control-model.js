@@ -199,3 +199,48 @@ export function lookupCommand(row) {
 export function pullRequestURL(value) {
   return /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\/?$/.test(value) ? value : "";
 }
+
+// A watch baseline is local to the page. Never retain titles, requests,
+// identifiers from other rows or the free text that grows with the wait age.
+function checkpoint(row) {
+  return {
+    state: row.state, old: !!row.old, percent: row.percent, phase: row.phase,
+    late: !!(row.late || row.overdueTask), stuck: !!row.stuck, answer: !!row.needsAnswer,
+    tests: row.tests?.failed, checks: row.prs?.at(-1)?.checks,
+  };
+}
+
+export function watchChanges() {
+  const seen = new Map();
+  function mark(rows) {
+    for (const row of rows) seen.set(row.key, checkpoint(row));
+  }
+  function compare(rows, pins, t) {
+    for (const key of seen.keys()) if (!pins.has(key)) seen.delete(key);
+    const changes = new Map();
+    for (const row of rows) {
+      const before = seen.get(row.key);
+      if (!before) { mark([row]); continue; }
+      const now = checkpoint(row), parts = [];
+      const delta = (key, format, prefix = "") => {
+        if (before[key] === now[key]) return;
+        const text = v => v == null ? "–" : format(v);
+        parts.push(prefix + text(before[key]) + " → " + text(now[key]));
+      };
+      delta("old", v => v ? t.offline : t.online);
+      if (!now.old && !before.old) {
+        delta("state", v => label(t.work.states, v));
+        delta("percent", v => v + "%");
+        delta("phase", v => label(t.work.phases, v));
+        delta("tests", String, t.panel.testFailures + " ");
+        delta("checks", v => ({ passed: t.panel.passed, failed: t.work.states.failed, pending: t.work.states.waiting })[v] || v, "PR ");
+        if (before.late !== now.late) parts.push(now.late ? t.panel.late : t.panel.noLongerLate);
+        if (before.answer !== now.answer && before.state === now.state) parts.push(now.answer ? t.work.states.needs_input : t.panel.answered);
+        if (!before.stuck && now.stuck) parts.push(t.panel.stuck);
+      }
+      if (parts.length) changes.set(row.key, parts.join(" · "));
+    }
+    return changes;
+  }
+  return { mark, compare };
+}
