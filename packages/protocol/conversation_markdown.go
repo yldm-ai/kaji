@@ -61,21 +61,17 @@ func conversationMarkdown(session SessionSnapshot, rows []TimelineRow, full bool
 		case TimelineReasoning:
 			if full && strings.TrimSpace(it.Text) != "" {
 				b.WriteString("## Thinking\n\n")
-				writeQuoted(&b, it.Text)
+				writeQuoted(&b, strings.TrimSpace(it.Text))
+				b.WriteByte('\n')
 			}
 		default:
 			if full && strings.TrimSpace(it.Text) != "" {
-				writeQuoted(&b, it.Text)
+				writeQuoted(&b, strings.TrimSpace(it.Text))
+				b.WriteByte('\n')
 			}
 		}
 	}
 	return b.String()
-}
-
-func writeQuoted(b *strings.Builder, text string) {
-	b.WriteString("> ")
-	b.WriteString(strings.ReplaceAll(strings.TrimSpace(text), "\n", "\n> "))
-	b.WriteString("\n\n")
 }
 
 // writeToolDetail writes what a tool was given and what it returned.
