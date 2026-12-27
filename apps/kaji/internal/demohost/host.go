@@ -484,7 +484,7 @@ func (h *Host) answer(kind string, data json.RawMessage) (any, error) {
 
 // page is the whole timeline, which is short.
 func (s *session) page() protocol.FetchTimelineResponse {
-	return protocol.FetchTimelineResponse{SessionID: s.ID, Epoch: s.Epoch, Rows: slices.Clone(s.rows), LastSequence: s.LastSequence, Direction: protocol.TimelineTail,
+	return protocol.FetchTimelineResponse{SessionID: s.ID, Epoch: s.Epoch, Rows: slices.Clone(s.rows), LastSequence: s.LastSequence, Direction: protocol.TimelineDirectionTail,
 		StartCursor: &protocol.TimelineCursor{Epoch: s.Epoch, Seq: 1}, EndCursor: &protocol.TimelineCursor{Epoch: s.Epoch, Seq: s.LastSequence}}
 }
 
