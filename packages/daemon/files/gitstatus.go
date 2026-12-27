@@ -6,11 +6,12 @@ import (
 	"bytes"
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 )
 
 const (
@@ -108,7 +109,7 @@ func readGitStates(absRoot string) gitStates {
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
 	defer cancel()
 	git := func(args ...string) ([]byte, bool) {
-		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd := gitbin.Command(ctx, args...)
 		cmd.Dir = absRoot
 		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 		var stdout bytes.Buffer
