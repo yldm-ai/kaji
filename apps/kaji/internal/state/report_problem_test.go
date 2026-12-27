@@ -6,12 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestProblemURL(t *testing.T) {
 	s := NewMobileTestState(t)
-	s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "srv_private", Hostname: "studio-of-someone", Version: "0.2.1"})
+	s.ServerInfo = core.NewSignalFunc(s.Scope, protocol.ServerInfoPayload{ServerID: "srv_private", Hostname: "studio-of-someone", Version: "0.2.1"}, nil)
 	got := s.ProblemURL()
 	u, err := url.Parse(got)
 	if err != nil || !strings.HasPrefix(got, ProblemPage+"?") {
