@@ -3423,6 +3423,9 @@ const (
 	textEditorViewSource
 	textEditorRevealInFiles
 	textEditorBinaryFile
+	textEditorLargeFile
+	textEditorShowAnyway
+	textEditorFileTooLarge
 	textEditorTableEmpty
 	textMediaUnavailable
 	textMediaHostOutdated
@@ -7634,6 +7637,9 @@ var keyOfText = [numTexts]string{
 	"editorViewSource",
 	"editorRevealInFiles",
 	"editorBinaryFile",
+	"editorLargeFile",
+	"editorShowAnyway",
+	"editorFileTooLarge",
 	"editorTableEmpty",
 	"mediaUnavailable",
 	"mediaHostOutdated",
@@ -11843,6 +11849,9 @@ Preview
 Source
 Reveal in files
 This file is binary and cannot be shown.
+This text is too large to edit.
+Show anyway
+This text is too large to show.
 This file is empty.
 This file cannot be shown while its computer is out of reach.
 Kaji on that computer is too old to show a file of this size. Update it there.
@@ -16052,6 +16061,9 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 ソース
 ファイルで表示
 バイナリファイルのため表示できません。
+このテキストは大きすぎるため編集できません。
+それでも表示
+このテキストは大きすぎるため表示できません。
 このファイルは空です。
 このファイルのあるコンピューターに接続できないため、表示できません。
 そのコンピューターの Kaji が古いため、このサイズのファイルを表示できません。そちらで更新してください。
@@ -20261,6 +20273,9 @@ Kaji 会选择一个可用的快速模型
 源码
 在文件中显示
 这是二进制文件，无法显示。
+此文本过大，无法编辑。
+仍然显示
+此文本过大，无法显示。
 这个文件是空的。
 文件所在的电脑当前无法连接，暂时不能显示。
 那台电脑上的 Kaji 版本过旧，无法显示这么大的文件，请先在那边更新。
@@ -54017,6 +54032,27 @@ func EditorBinaryFile(cx *core.Scope) string { return textFor(cx, textEditorBina
 
 // EditorBinaryFile is the package's EditorBinaryFile in the language of msgs.
 func (msgs Messages) EditorBinaryFile() string { return msgs.text(textEditorBinaryFile) }
+
+// EditorLargeFile says "This text is too large to edit."
+// in the language the app shows under cx.
+func EditorLargeFile(cx *core.Scope) string { return textFor(cx, textEditorLargeFile) }
+
+// EditorLargeFile is the package's EditorLargeFile in the language of msgs.
+func (msgs Messages) EditorLargeFile() string { return msgs.text(textEditorLargeFile) }
+
+// EditorShowAnyway says "Show anyway"
+// in the language the app shows under cx.
+func EditorShowAnyway(cx *core.Scope) string { return textFor(cx, textEditorShowAnyway) }
+
+// EditorShowAnyway is the package's EditorShowAnyway in the language of msgs.
+func (msgs Messages) EditorShowAnyway() string { return msgs.text(textEditorShowAnyway) }
+
+// EditorFileTooLarge says "This text is too large to show."
+// in the language the app shows under cx.
+func EditorFileTooLarge(cx *core.Scope) string { return textFor(cx, textEditorFileTooLarge) }
+
+// EditorFileTooLarge is the package's EditorFileTooLarge in the language of msgs.
+func (msgs Messages) EditorFileTooLarge() string { return msgs.text(textEditorFileTooLarge) }
 
 // EditorTableEmpty says "This file is empty."
 // in the language the app shows under cx.

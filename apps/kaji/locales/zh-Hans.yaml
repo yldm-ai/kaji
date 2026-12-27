@@ -4221,6 +4221,12 @@ editorRevealInFiles:
   message: 在文件中显示
 editorBinaryFile:
   message: 这是二进制文件，无法显示。
+editorLargeFile:
+  message: 此文本过大，无法编辑。
+editorShowAnyway:
+  message: 仍然显示
+editorFileTooLarge:
+  message: 此文本过大，无法显示。
 editorTableEmpty:
   message: 这个文件是空的。
 mediaUnavailable:

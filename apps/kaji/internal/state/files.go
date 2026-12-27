@@ -226,6 +226,55 @@ func (s *AppState) loadTabData(cl *client.Client, cwd string, t OpenFileTab) {
 	}()
 }
 
+// ShowLargeText loads the text that is too large to edit into its tab, to be read. done runs on the graph goroutine at the end, also when it failed.
+func (s *AppState) ShowLargeText(path string, done func()) {
+	cl, ws := s.Client(), s.SelectedWorkspace()
+	if cl == nil || ws == nil {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		done()
+		return
+	}
+	cwd := ws.Cwd
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		res, data, err := readLargeText(ctx, cl, cwd, path)
+		s.Scope.Post(func() {
+			defer done()
+			if !s.workspaceSelected(cwd) {
+				return
+			}
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.updateOpenTab(path, func(t *OpenFileTab) { t.replace(res, data) })
+		})
+	}()
+}
+
+// readLargeText reads path, and the bytes of a text over the size for editing as well. The revision is of before the bytes, so a change in between is one the tab does not have yet.
+func readLargeText(ctx context.Context, cl *client.Client, cwd, path string) (protocol.FileReadResponse, []byte, error) {
+	res, err := cl.ReadFile(ctx, cwd, path)
+	if err != nil || !openFileTabFrom(res).LargeText() || res.Size > protocol.MaxFileDownloadBytes {
+		return res, nil, err
+	}
+	data, err := cl.DownloadFile(ctx, cwd, path)
+	return res, data, err
+}
+
+// replace puts what was read from the disk into the tab; data is the whole of a large text that shows.
+func (t *OpenFileTab) replace(res protocol.FileReadResponse, data []byte) {
+	path, sub := t.Path, t.SubscriptionID
+	*t = openFileTabFrom(res)
+	t.Path, t.SubscriptionID = path, sub
+	if data != nil {
+		t.Whole = true
+		t.Content = strings.ToValidUTF8(string(data), "\uFFFD")
+		t.Original = t.Content
+	}
+}
+
 // SetOfficeEdits makes edits (office.Edits.String) the unsaved state of the Office document open at path.
 func (s *AppState) SetOfficeEdits(path, edits string) {
 	s.updateOpenTab(path, func(t *OpenFileTab) { t.Content = edits })
@@ -379,7 +428,8 @@ func (s *AppState) applyFileVersion(path string, v protocol.FileVersion) {
 			}
 			return
 		}
-		if tab.Dirty() {
+		// A large text, often a log that grows, is loaded again only when the user asks.
+		if tab.Dirty() || tab.Whole {
 			s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskChanged, v.Revision })
 			return
 		}
@@ -406,6 +456,12 @@ func (s *AppState) reloadOpenFile(path string, onlyIfClean bool) {
 		return
 	}
 	cwd := ws.Cwd
+	for _, t := range s.OpenFiles.GetUntracked() {
+		if t.Path == path && t.Whole {
+			s.ShowLargeText(path, func() {})
+			return
+		}
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -427,10 +483,7 @@ func (s *AppState) reloadOpenFile(path string, onlyIfClean bool) {
 					t.OfflineAt = time.Time{}
 					return
 				}
-				sub := t.SubscriptionID
-				*t = openFileTabFrom(res)
-				t.Path = path
-				t.SubscriptionID = sub
+				t.replace(res, nil)
 			})
 		})
 		t := openFileTabFrom(res)
