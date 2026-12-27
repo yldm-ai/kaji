@@ -22,8 +22,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// FileUploadMaxBytes is the largest file the app uploads as a prompt attachment (Paseo attachments/upload-limit.ts).
-const FileUploadMaxBytes = 50 * 1024 * 1024
+// FileUploadMaxBytes is the largest file the app uploads as a prompt attachment. The daemon takes uploads as large as the files it hands out, and refuses a larger one.
+const FileUploadMaxBytes = protocol.MaxFileDownloadBytes
 
 // draftPersistDelay batches composer keystrokes into one storage write.
 const draftPersistDelay = 400 * time.Millisecond
@@ -745,6 +745,20 @@ func (s *AppState) ArchiveSession(sessionID string) {
 
 // unarchiveSession takes back the archive of a session of host. It shows the session again when show is set or no other one took its place.
 func (s *AppState) unarchiveSession(host, sessionID string, show bool) {
+	s.unarchive(host, sessionID, func(snap protocol.SessionSnapshot) {
+		if s.SelectedWorkspaceID.GetUntracked() == snap.WorkspaceID && (show || s.SelectedSessionID.GetUntracked() == "") {
+			s.SelectSession(sessionID)
+		}
+	})
+}
+
+// RestoreSession takes the archived session on screen back into the lists.
+func (s *AppState) RestoreSession(sessionID string) {
+	s.unarchive(s.ActiveHostID.GetUntracked(), sessionID, nil)
+}
+
+// unarchive takes a session of host out of the archive and calls done (nil for nothing) once the app has it.
+func (s *AppState) unarchive(host, sessionID string, done func(protocol.SessionSnapshot)) {
 	cl := s.Client()
 	if cl == nil || s.ActiveHostID.GetUntracked() != host {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
@@ -763,8 +777,8 @@ func (s *AppState) unarchiveSession(host, sessionID string, show bool) {
 				return
 			}
 			s.upsertSession(snap)
-			if s.SelectedWorkspaceID.GetUntracked() == snap.WorkspaceID && (show || s.SelectedSessionID.GetUntracked() == "") {
-				s.SelectSession(sessionID)
+			if done != nil {
+				done(snap)
 			}
 		})
 	}()

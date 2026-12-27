@@ -46,36 +46,6 @@ func (s *AppState) CloseWorkspaceTab(workspaceID string) {
 	}
 }
 
-// SearchChats queries full-text conversation timelines across the daemon.
-func (s *AppState) SearchChats(query string) {
-	s.ChatSearchQuery.Set(query)
-	s.ChatSearching.Set(false)
-	q := strings.TrimSpace(query)
-	if q == "" {
-		s.ChatSearchResults.Set(nil)
-		return
-	}
-	cl := s.Client()
-	if cl == nil {
-		return
-	}
-	s.ChatSearching.Set(true)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		res, err := cl.SearchChats(ctx, protocol.SearchSessionsRequest{Query: q, Limit: 40})
-		s.Scope.Post(func() {
-			if s.ChatSearchQuery.GetUntracked() != query {
-				return
-			}
-			s.ChatSearching.Set(false)
-			if err == nil {
-				s.ChatSearchResults.Set(res.Matches)
-			}
-		})
-	}()
-}
-
 // queueMove moves the source to the target's slot without modifying the live snapshot.
 func queueMove(sessionID string, rows []protocol.QueuedMessage, source, target string) (protocol.QueueReorderRequest, bool) {
 	ids := make([]string, len(rows))

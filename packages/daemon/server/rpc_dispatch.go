@@ -651,6 +651,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgPlacementStatusReq,
 		protocol.MsgFleetStatusReq,
 		protocol.MsgPlacementPlaceReq,
+		protocol.MsgPlacementGiveUpReq,
 		protocol.MsgHostReserveReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {

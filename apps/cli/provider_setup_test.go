@@ -73,14 +73,15 @@ func TestCLIProviderConfigureAndVerify(t *testing.T) {
 	}))
 	t.Cleanup(service.Close)
 	url := service.URL + "/v1"
-	options := func() map[string]any {
+	conf := func() protocol.ProviderUserConf {
 		t.Helper()
 		cfg, err := f.cl.GetDaemonConfig(f.ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return cfg.Providers["kaji"].Options
+		return cfg.Providers["kaji"]
 	}
+	options := func() map[string]any { return conf().Options }
 
 	var out struct {
 		Status string `json:"status"`
@@ -122,6 +123,20 @@ func TestCLIProviderConfigureAndVerify(t *testing.T) {
 	f.fails("is not usable", "provider", "verify", "kaji")
 	f.fails("built-in demo agent", "provider", "verify", "demo")
 
+	withStdin(t, "test-key\n", func() { f.ok(nil, "provider", "configure", "kaji", "--url", url, "--key") })
+	withStdin(t, "X-Team: secret-team\nx-org: secret-org\n", func() { f.ok(nil, "provider", "configure", "kaji", "--headers") })
+	if got := fmt.Sprint(conf().HeaderNames); got != "[X-Org X-Team]" {
+		t.Fatalf("saved headers = %s", got)
+	}
+	withStdin(t, "not a header\n", func() { f.fails("Name: value", "provider", "configure", "kaji", "--headers") })
+	if text := stderrOf(t, func() { f.ok(nil, "provider", "configure", "kaji", "--url", stranger.URL+"/v1") }); !strings.Contains(text, "request headers were removed") {
+		t.Fatalf("the removed headers were not mentioned: %q", text)
+	}
+	if got := conf().HeaderNames; len(got) != 0 {
+		t.Fatalf("the new service gets the headers %v", got)
+	}
+	f.ok(nil, "provider", "configure", "kaji", "--remove-key", "--url", "")
+
 	const removed = "saved API key was removed"
 	if text := stderrOf(t, func() { f.ok(nil, "provider", "configure", "kaji", "--url", stranger.URL+"/v1") }); strings.Contains(text, removed) {
 		t.Fatalf("there was no key to remove: %q", text)
@@ -141,6 +156,18 @@ func TestCLIAddsAnotherModelService(t *testing.T) {
 	runCLICapture(t, d.Addr(), "provider", "configure", "kaji-at-home", "--url", service.URL+"/v1")
 	if out := runCLICapture(t, d.Addr(), "provider", "configure", "kaji-at-home"); !strings.Contains(out, service.URL+"/v1") {
 		t.Errorf("the new service shows %q", out)
+	}
+	runCLICapture(t, d.Addr(), "provider", "add-model", "kaji-at-home", "hidden", "--name", "Hidden one")
+	runCLICapture(t, d.Addr(), "provider", "refresh", "kaji-at-home")
+	if out := runCLICapture(t, d.Addr(), "provider", "models", "kaji-at-home", "--thinking"); !strings.Contains(out, "Hidden one") || !strings.Contains(out, "local") || !strings.Contains(out, "high") {
+		t.Errorf("the models are %q", out)
+	}
+	runCLICapture(t, d.Addr(), "provider", "remove-model", "kaji-at-home", "hidden")
+	if out := runCLICapture(t, d.Addr(), "provider", "models", "kaji-at-home"); strings.Contains(out, "Hidden one") {
+		t.Errorf("the removed model is still there: %q", out)
+	}
+	if err := runCLIError(d.Addr(), "provider", "remove-model", "kaji-at-home", "local"); err == nil {
+		t.Error("a model of the service itself was removed")
 	}
 	if out := runCLICapture(t, d.Addr(), "provider", "configure", "kaji"); strings.Contains(out, service.URL+"/v1") {
 		t.Errorf("the first service changed too: %q", out)
