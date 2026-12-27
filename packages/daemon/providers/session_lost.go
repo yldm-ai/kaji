@@ -52,7 +52,7 @@ const piSessionMissing = "No session found matching"
 // piLostSession reports a session file that is gone, since Pi starts an empty session at such a path without a word. A custom launch command may run Pi where this host cannot see its files.
 func piLostSession(req TurnRequest) error {
 	path := req.Resume.ProviderSessionID
-	if !filepath.IsAbs(path) || len(req.Launch.Command) > 0 {
+	if !filepath.IsAbs(path) || len(req.Launch.Command) > 0 && !piThroughEveryAPI(req.Launch) {
 		return nil
 	}
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {

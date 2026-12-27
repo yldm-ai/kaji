@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -71,7 +72,7 @@ func snapshotTree(ctx context.Context, cwd string, partial bool) (string, error)
 	if !seeded {
 		base := "HEAD"
 		if _, err := runGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-			base = emptyTreeObjectID
+			base = emptyTree(ctx, top)
 		}
 		if _, err := runGitEnv(ctx, top, env, "read-tree", base); err != nil {
 			return "", err
@@ -262,7 +263,7 @@ func DeleteRefs(ctx context.Context, cwd, prefix string) error {
 	cmd.Env = gitEnv()
 	cmd.Stdin = strings.NewReader(stdin.String())
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return fmt.Errorf("git update-ref -z --stdin: %s", strings.TrimSpace(string(out)))
 	}

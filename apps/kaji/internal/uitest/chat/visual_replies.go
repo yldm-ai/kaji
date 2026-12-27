@@ -175,4 +175,15 @@ func VisualRepliesVisualAcceptance(t *testing.T) {
 	if app.Exists("id:visual-link-open-" + shown) {
 		t.Fatal("a javascript: link asked to open")
 	}
+
+	// Words the page has for the agent wait in the message box, below what is written there, and are there once.
+	app.Type("id:session-composer-input", "One question:")
+	for range 2 {
+		app.PostMessage("id:visual-webview-"+shown, `{"kajiVisualPrompt":"Why is the parser slower?"}`)
+	}
+	app.WaitUntil(3*time.Second, func() bool {
+		return app.Find("id:session-composer-input").Text == "One question:\n\nWhy is the parser slower?"
+	})
+	app.Settle()
+	app.Screenshot("visual-replies/follow-up")
 }

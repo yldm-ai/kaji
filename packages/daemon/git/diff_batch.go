@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -64,7 +65,7 @@ func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int,
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	stdoutPipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return "", false, &gitCmdError{args: args, err: err}
@@ -77,7 +78,7 @@ func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int,
 	_, readErr := buf.ReadFrom(limited)
 	if buf.Len() > maxBytes {
 		cancel()
-		killChildren(cmd)
+		procgroup.KillSession(cmd)
 		_ = stdoutPipe.Close()
 		_ = cmd.Wait()
 		return "", true, nil
@@ -90,7 +91,7 @@ func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int,
 		waitErr = readErr
 	}
 	if ctx.Err() != nil {
-		killChildren(cmd)
+		procgroup.KillSession(cmd)
 		waitErr = ctx.Err()
 	}
 	return buf.String(), false, &gitCmdError{args: args, stdout: buf.String(), stderr: stderr.String(), err: waitErr}
@@ -220,7 +221,7 @@ func batchReadBlobsWithCache(ctx context.Context, cwd, commonDir string, cache *
 	cmd.Dir = cwd
 	cmd.Env = gitEnv()
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

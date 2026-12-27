@@ -44,7 +44,6 @@ const drawings = {
   blocked: [ring, "M5.2 8h5.6"],
   waiting: [ring, "M8 4.8V8l2.1 1.4"],
   trouble: ["M8 2.2 14.3 13.3H1.7Z", "M8 6.4v3.2M8 11.4v.1"],
-  more: ["m6 3.5 4.5 4.5L6 12.5"],
 };
 const sameDrawing = { running: "updating", done: "ready" }; // the states of a rollout
 
@@ -99,41 +98,18 @@ function createFact() {
   return { el: root, update(f) { text(label, f.label); text(value, f.value); root.classList.toggle("zero", f.value === "0"); } };
 }
 
-function createMember() {
-  const icon = createIcon(), state = el("span", "state-word"), version = el("span", "version"), pid = el("span"), up = el("span"), work = el("span", "work"), counts = el("dl", "counts"), parts = new Map();
-  const root = el("li", "", icon.el, el("div", "who", state, version, pid, up), work, counts);
+// createRollout tells of the last change of a computer's daemon to another version.
+function createRollout() {
+  const icon = createIcon(), title = el("span"), error = el("p", "error"), action = el("p", "action");
+  const root = el("section", "rollout", el("p", "title", icon.el, title), error, action);
   return {
     el: root,
-    update(m, t) {
-      icon.set(m.state); text(state, m.stateLabel); text(version, m.version); text(pid, `PID ${m.pid}`); text(up, t.up(m.uptime));
-      text(work, m.receives ? t.newWork : "");
-      const facts = m.facts.filter(f => f.value !== "0");
-      counts.hidden = !facts.length;
-      keyed(counts, parts, facts, createFact, (part, f) => part.update(f));
-    },
-  };
-}
-
-function createCluster() {
-  const name = el("span", "name"), count = el("span", "count"), rolloutIcon = createIcon(), rolloutText = el("span"), rollout = el("span", "rollout", rolloutIcon.el, rolloutText);
-  const error = el("p", "error"), action = el("p", "action"), balancer = el("p", "balancer"), list = el("ul"), parts = new Map();
-  const details = el("details", "", el("summary", "", createIcon("more").el, el("span", "title", name, count), rollout), balancer, list);
-  const root = el("section", "cluster", details, error, action);
-  let first = true;
-  return {
-    el: root,
-    update(c, t) {
-      root.hidden = !c;
-      if (!c) return;
-      // A replacement under way is worth seeing at once; otherwise the summary says enough. After that only the reader opens and closes the list, so a rollout never moves the page.
-      if (first) details.open = c.members.length > 1 && (c.rollout?.state === "running" || c.rollout?.state === "waiting");
-      first = false;
-      text(name, t.daemons); text(count, String(c.members.length)); text(balancer, c.title);
-      rollout.hidden = !c.rollout;
-      error.hidden = !c.rollout?.error;
-      action.hidden = !c.rollout?.action; text(action, c.rollout?.action || "");
-      if (c.rollout) { rolloutIcon.set(c.rollout.state); text(rolloutText, c.rollout.title); whole(error, c.rollout.error); }
-      keyed(list, parts, c.members, createMember, (part, m) => part.update(m, t));
+    update(r, t) {
+      root.hidden = !r;
+      if (!r) return;
+      icon.set(r.state); text(title, r.title);
+      error.hidden = !r.error; whole(error, r.error);
+      action.hidden = !r.action; text(action, r.action);
     },
   };
 }
@@ -165,8 +141,8 @@ export function createCard() {
   const self = el("span", "self"), version = el("span"), up = el("span"), problem = el("p", "problem"), action = el("p", "action"), error = el("p", "error"), trouble = el("div", "trouble", problem, action, error);
   const head = el("header", "", name, state, el("p", "meta", self, version, up));
   const metrics = el("div", "metrics-grid"), range = el("p", "range"), measured = el("section", "metrics", metrics, range), charts = new Map();
-  const placement = createPlacement(), facts = el("dl", "facts"), factParts = new Map(), cluster = createCluster();
-  const root = el("article", "card", el("div", "top", head, trouble), placement.el, measured, facts, cluster.el);
+  const placement = createPlacement(), facts = el("dl", "facts"), factParts = new Map(), rollout = createRollout();
+  const root = el("article", "card", el("div", "top", head, trouble), placement.el, measured, facts, rollout.el);
   return {
     el: root,
     update(h, t) {
@@ -187,7 +163,7 @@ export function createCard() {
       placement.update(down ? null : h.placement, t);
       facts.hidden = down || !h.facts.length;
       keyed(facts, factParts, h.facts, createFact, (part, f) => part.update(f));
-      cluster.update(down ? null : h.cluster, t);
+      rollout.update(down ? null : h.rollout, t);
     },
   };
 }

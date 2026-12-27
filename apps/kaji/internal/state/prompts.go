@@ -211,7 +211,7 @@ func fieldDefaults(sp protocol.SavedPrompt, values map[string]string) map[string
 func (p *PromptsState) finish(form PromptForm) {
 	cl := p.app.Client()
 	if cl == nil {
-		p.app.NotifyError(locales.DaemonNotConnected(p.app.Scope))
+		p.failed(form, locales.DaemonNotConnected(p.app.Scope))
 		return
 	}
 	if form.Action == PromptInsert {
@@ -219,6 +219,14 @@ func (p *PromptsState) finish(form PromptForm) {
 		return
 	}
 	p.run(form)
+}
+
+// failed says why the form's prompt was not inserted or run. What was filled in shows in the form sheet again, unless the user has gone to another composer or opened another form since.
+func (p *PromptsState) failed(form PromptForm, reason string) {
+	p.app.NotifyError(reason)
+	if len(form.Prompt.Fields) > 0 && p.Form.GetUntracked() == nil && p.app.Chat.ActiveDraftKey() == form.draftKey {
+		p.Form.Set(&form)
+	}
 }
 
 func (p *PromptsState) insert(cl *client.Client, form PromptForm) {
@@ -229,7 +237,7 @@ func (p *PromptsState) insert(cl *client.Client, form PromptForm) {
 		out, err := cl.RenderPrompt(ctx, req)
 		p.app.Scope.Post(func() {
 			if err != nil {
-				p.app.NotifyError(err.Error())
+				p.failed(form, err.Error())
 				return
 			}
 			p.insertText(form.draftKey, form.at, out.Text)
@@ -288,7 +296,7 @@ func (p *PromptsState) run(form PromptForm) {
 			ThinkingOptionID: s.ComposerThinking.GetUntracked(),
 		}
 		if req.WorkspaceID == "" {
-			s.NotifyError(locales.SavedPromptNeedsWorkspace(s.Scope))
+			p.failed(form, locales.SavedPromptNeedsWorkspace(s.Scope))
 			return
 		}
 	}
@@ -301,7 +309,7 @@ func (p *PromptsState) run(form PromptForm) {
 		})
 		s.Scope.Post(func() {
 			if err != nil {
-				s.NotifyError(err.Error())
+				p.failed(form, err.Error())
 				return
 			}
 			s.upsertSession(res.Session)

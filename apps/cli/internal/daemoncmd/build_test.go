@@ -50,8 +50,8 @@ func TestStatusNamesOneVersionUnlessBuildsDiffer(t *testing.T) {
 		{"unreachable", old, Build{}, false, "", nil, "CLI:      0.2.0.128 (release, 50722d5e)\n"},
 		{"different", old, updated, true, "", nil, "Version:  daemon 0.2.0.164 (release, 7f60f0fa), but this CLI is 0.2.0.128 (release, 50722d5e); `kaji daemon link-cli` makes them one\n"},
 		{"daemon of another home", old, updated, true, "", "/srv/kaji", "Version:  daemon 0.2.0.164 (release, 7f60f0fa), but this CLI is 0.2.0.128 (release, 50722d5e); `kaji daemon link-cli --home \"/srv/kaji\"` makes them one\n"},
-		{"newer host", old, updated, true, "mini:6767", nil, "Version:  daemon 0.2.0.164 (release, 7f60f0fa), but this CLI is 0.2.0.128 (release, 50722d5e); update this computer with `kaji cluster roll`\n"},
-		{"older host", updated, old, true, "mini:6767", nil, "Version:  daemon 0.2.0.128 (release, 50722d5e), but this CLI is 0.2.0.164 (release, 7f60f0fa); update that host with `kaji cluster roll --host mini:6767`\n"},
+		{"newer host", old, updated, true, "mini:6767", nil, "Version:  daemon 0.2.0.164 (release, 7f60f0fa), but this CLI is 0.2.0.128 (release, 50722d5e); update this computer with `kaji daemon update`\n"},
+		{"older host", updated, old, true, "mini:6767", nil, "Version:  daemon 0.2.0.128 (release, 50722d5e), but this CLI is 0.2.0.164 (release, 7f60f0fa); update that host with `kaji daemon update --host mini:6767`\n"},
 	} {
 		if got := buildLines(tc.cli, tc.daemon, tc.online, versionFix(tc.cli, tc.daemon, tc.host, tc.home)); got != tc.want {
 			t.Errorf("%s:\n%swant:\n%s", tc.name, got, tc.want)

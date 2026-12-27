@@ -19,6 +19,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -193,14 +194,14 @@ func cloneOnce(ctx context.Context, bin string, env []string, cwd string, args .
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	cmd.WaitDelay = cloneGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	err := cmd.Run()
 	// The clone is done when git is, even if something its hooks started still holds the output.
 	if err == nil || errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
 		return "", nil
 	}
 	if ctx.Err() != nil {
-		killChildren(cmd)
+		procgroup.KillSession(cmd)
 	}
 	return strings.TrimSpace(addressLoginRe.ReplaceAllString(output.String(), "://")), err
 }

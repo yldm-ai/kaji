@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/singleflight"
 )
@@ -95,14 +96,14 @@ func execGit(ctx context.Context, cwd string, env []string, args ...string) (str
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = gitGrace
-	stopWithChildren(cmd)
+	procgroup.StopSession(cmd)
 	err := cmd.Run()
 	// ErrWaitDelay is a git that succeeded, while a process its hook left in the background still holds the output.
 	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
 		return stdout.String(), nil
 	}
 	if ctx.Err() != nil {
-		killChildren(cmd)
+		procgroup.KillSession(cmd)
 		err = ctx.Err()
 	}
 	return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
@@ -178,7 +179,8 @@ func (e *gitCmdError) Error() string {
 	if msg == "" {
 		msg = e.err.Error()
 	}
-	return fmt.Sprintf("git %s: %s", strings.Join(e.args, " "), msg)
+	// An address among the arguments, or one that git repeats, may carry the login it is used with.
+	return addressLoginRe.ReplaceAllString(fmt.Sprintf("git %s: %s", strings.Join(e.args, " "), msg), "://")
 }
 
 func (e *gitCmdError) Unwrap() error { return e.err }
@@ -512,7 +514,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 	if needTrackedNumstat && !preDiffDone {
 		head := "HEAD"
 		if st.HeadSHA == "" {
-			head = emptyTreeObjectID
+			head = emptyTree(ctx, cwd)
 		}
 		wg.Add(1)
 		go func() {
@@ -754,7 +756,7 @@ func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsReque
 	}
 	out, err := runGit(ctx, cwd, args...)
 	if err != nil {
-		if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) == emptyTreeObjectID {
+		if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) != "HEAD" {
 			// Nothing has been committed yet.
 			return nil, nil
 		}
@@ -999,12 +1001,23 @@ func (s *Service) Discard(ctx context.Context, cwd string, paths []string) error
 			return fmt.Errorf("%s matches no file git knows and no untracked file; nothing was discarded", strings.TrimPrefix(spec, ":(literal)"))
 		}
 	}
+	var ignored map[string]bool
 	if len(tracked) > 0 {
+		if len(untracked) > 0 {
+			if ignored, err = ignoredEntries(ctx, root); err != nil {
+				return err
+			}
+		}
 		if _, err := runGit(ctx, cwd, slices.Concat([]string{"checkout", "--"}, tracked, except)...); err != nil {
 			return err
 		}
 	}
 	if len(untracked) > 0 {
+		kept, err := keepIgnored(ctx, root, ignored)
+		if err != nil {
+			return err
+		}
+		ignore = append(ignore, kept...)
 		if _, err := runGit(ctx, cwd, slices.Concat([]string{"clean", "-fd"}, ignore, []string{"--"}, untracked)...); err != nil {
 			return err
 		}

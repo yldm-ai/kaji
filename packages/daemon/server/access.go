@@ -284,10 +284,24 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 		if err == nil && !ok {
 			err = errors.New("principal not found")
 		}
+		var ended []*wsClient
 		if err == nil {
-			d.closePrincipalSessions(req.ID, "credential revoked")
+			ended = d.sessionsForPrincipal(req.ID)
+			for _, c := range ended {
+				c.mu.Lock()
+				c.setAuthLocked(false, 0)
+				c.mu.Unlock()
+			}
 		}
 		d.accessMu.Unlock()
+		if err == nil {
+			d.revokePrincipalTunnels(req.ID)
+		}
+		for _, c := range ended {
+			d.endLostGrants(c)
+			// A peer that does not answer holds this up for seconds.
+			go c.transport.Close(websocket.StatusPolicyViolation, "credential revoked")
+		}
 		if err == nil {
 			revoked.ID = req.ID
 			d.accessEvent(protocol.HookAuthRevoked, revoked)
@@ -430,34 +444,88 @@ func (d *Daemon) updatePrincipal(client *wsClient, req protocol.UpdatePrincipalR
 	if !client.permissions().covers(perms) {
 		return protocol.AccessPrincipal{}, errors.New("cannot grant permissions this session does not hold")
 	}
+	p, live, err := d.savePrincipalGrants(req, perms)
+	if err != nil {
+		return p, err
+	}
+	if !slices.Contains(perms, protocol.PermTunnelManage) {
+		d.revokePrincipalTunnels(p.ID)
+	}
+	for _, c := range live {
+		d.endLostGrants(c)
+	}
+	return p, nil
+}
+
+// savePrincipalGrants stores the new grants and applies them to the live sessions of the principal, which it returns.
+func (d *Daemon) savePrincipalGrants(req protocol.UpdatePrincipalRequest, perms []protocol.DaemonPermission) (protocol.AccessPrincipal, []*wsClient, error) {
 	d.accessMu.Lock()
 	defer d.accessMu.Unlock()
 	p, ok, err := d.store.GetPrincipal(req.PrincipalID)
 	if err != nil {
-		return p, err
+		return p, nil, err
 	}
 	if !ok {
-		return p, errors.New("principal not found")
+		return p, nil, errors.New("principal not found")
 	}
 	p.Permissions = perms
 	if name := strings.TrimSpace(req.Name); name != "" {
 		p.Name = name
 	}
 	if err := d.store.SavePrincipal(p); err != nil {
-		return p, err
+		return p, nil, err
 	}
 	// Live sessions narrow (or widen) to the new grants immediately.
-	for _, c := range d.sessionsForPrincipal(p.ID) {
+	live := d.sessionsForPrincipal(p.ID)
+	for _, c := range live {
 		c.mu.Lock()
 		c.setAuthLocked(c.authenticated, newSessionPermissions(perms))
 		c.principalName = p.Name
 		c.mu.Unlock()
-		if !slices.Contains(perms, protocol.PermTunnelManage) {
-			d.conn.net.RevokeOwner(c.id)
-		}
 	}
-	p.Online = len(d.sessionsForPrincipal(p.ID)) > 0
-	return p, nil
+	p.Online = len(live) > 0
+	return p, live, nil
+}
+
+// endLostGrants ends what a session started under a grant it no longer has and that goes on without another request: what is sent to it, and what runs on a socket of its own. Call it without accessMu, as a stream takes a moment to end.
+func (d *Daemon) endLostGrants(c *wsClient) {
+	perms := c.permissions()
+	if !perms.has(protocol.PermDaemonManage) {
+		d.remoteDesktop.StopClient(c.id, "this device may no longer control this computer")
+		d.endClientRoutes(c)
+		d.plugins.ReleaseOwner(c.id)
+	}
+	if !perms.has(protocol.PermWorkspaceWrite) {
+		d.browserTools.UnregisterConnection(c.id)
+	}
+	if !perms.has(protocol.PermWorkspaceRead) {
+		d.eventHooks.unwatch(c)
+		d.dropCheckoutDiffs(c)
+	}
+	var ended []func()
+	c.mu.Lock()
+	if !perms.has(protocol.PermAccessManage) {
+		c.clientsSub = false
+	}
+	if !perms.has(protocol.PermWorkspaceRead) {
+		ended = c.takeSubscriptionsLocked()
+	}
+	c.mu.Unlock()
+	for _, fn := range ended {
+		fn()
+	}
+}
+
+// netTunnelOwner names the owner of the network tunnels a client opens: its principal and its connection. A tunnel has a socket of its own and can outlive that connection.
+func netTunnelOwner(c *wsClient) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.principalID + "/" + c.id
+}
+
+// revokePrincipalTunnels ends the network tunnels of a principal, also those whose connection is gone.
+func (d *Daemon) revokePrincipalTunnels(principalID string) {
+	d.conn.net.RevokeOwners(func(owner string) bool { return strings.HasPrefix(owner, principalID+"/") })
 }
 
 func (d *Daemon) listPrincipals() ([]protocol.AccessPrincipal, error) {
@@ -494,17 +562,6 @@ func (d *Daemon) sessionsForPrincipal(id string) []*wsClient {
 		}
 	}
 	return out
-}
-
-// closePrincipalSessions disconnects every live socket of a revoked principal, with the network tunnels opened from it.
-func (d *Daemon) closePrincipalSessions(id, reason string) {
-	for _, c := range d.sessionsForPrincipal(id) {
-		c.mu.Lock()
-		c.setAuthLocked(false, 0)
-		c.mu.Unlock()
-		d.conn.net.RevokeOwner(c.id)
-		_ = c.transport.Close(websocket.StatusPolicyViolation, reason)
-	}
 }
 
 // connMetaFor classifies a direct peer: "local" (loopback), "tailscale", or "direct".

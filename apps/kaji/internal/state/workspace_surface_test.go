@@ -37,6 +37,11 @@ type surfaceDaemon struct {
 	fresh          int                 // requests that asked to look anew
 	cwds           map[string][]string // the folders each kind of request was about
 	gone           string              // the repository of /folder that was deleted
+	// prompts are the messages sent, by session, and attached the names of what they carried.
+	prompts  map[string][]string
+	attached []string
+	// replies answer requests of the kinds this daemon has no answer of its own for, as they are when the request arrives.
+	replies map[string]any
 }
 
 func (d *surfaceDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
@@ -82,6 +87,11 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		Path           string `json:"path"`
 		SubscriptionID string `json:"subscriptionId"`
 		Fresh          bool   `json:"fresh"`
+		SessionID      string `json:"sessionId"`
+		Text           string `json:"text"`
+		Attachments    []struct {
+			Name string `json:"name"`
+		} `json:"attachments"`
 	}
 	_ = json.Unmarshal(sm.Data, &req)
 	name := req.Cwd[min(1, len(req.Cwd)):]
@@ -132,8 +142,25 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		reply.Data = []byte(`{"aborted":true}`)
 	case protocol.MsgFileReadReq, protocol.MsgFileSubscribeReq, protocol.MsgFileUnsubscribeReq:
 		reply.Data = d.file(sm.Type, req.Cwd+"/"+req.Path, req.SubscriptionID)
+	case protocol.MsgPluginExecCommandReq:
+		reply.Data, _ = json.Marshal(protocol.PluginCommandResult{Prompt: "written by the plugin"})
+	case protocol.MsgSendSessionMsgReq:
+		d.mu.Lock()
+		d.prompts[req.SessionID] = append(d.prompts[req.SessionID], req.Text)
+		for _, a := range req.Attachments {
+			d.attached = append(d.attached, a.Name)
+		}
+		d.mu.Unlock()
+		reply.Data, _ = json.Marshal(protocol.SessionSnapshot{ID: req.SessionID, WorkspaceID: "a"})
 	default:
-		reply.Type, reply.Error = protocol.MsgRPCError, "not supported"
+		d.mu.Lock()
+		answer, ok := d.replies[sm.Type]
+		d.mu.Unlock()
+		if ok {
+			reply.Data, _ = json.Marshal(answer)
+		} else {
+			reply.Type, reply.Error = protocol.MsgRPCError, "not supported"
+		}
 	}
 	if name == "empty" && reply.Error == "" {
 		reply.Data = []byte("null")
@@ -214,6 +241,13 @@ func (d *surfaceDaemon) fail(why string, kinds ...string) {
 	}
 }
 
+// reply sets the answer to later requests of kind.
+func (d *surfaceDaemon) reply(kind string, answer any) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.replies[kind] = answer
+}
+
 // hold keeps back the answers to requests of these kinds made from now on until the function it returns is called.
 func (d *surfaceDaemon) hold(kinds ...string) (release func()) {
 	gate := make(chan struct{})
@@ -270,7 +304,7 @@ var surfaceReads = []string{protocol.MsgFileListReq, protocol.MsgCheckoutStatusR
 
 func startSurfaceApp(t *testing.T) (*nsgotest.App, *AppState, *surfaceDaemon) {
 	t.Helper()
-	d := &surfaceDaemon{toClient: make(chan []byte, 64), done: make(chan struct{}), fails: map[string]string{}, held: map[string]chan struct{}{}, asked: map[string]int{}, files: map[string]string{}, watched: map[string]string{}}
+	d := &surfaceDaemon{toClient: make(chan []byte, 64), done: make(chan struct{}), fails: map[string]string{}, held: map[string]chan struct{}{}, asked: map[string]int{}, files: map[string]string{}, watched: map[string]string{}, prompts: map[string][]string{}, replies: map[string]any{}}
 	var s *AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		// Without a URL the app would connect to the daemon that runs on this machine.
