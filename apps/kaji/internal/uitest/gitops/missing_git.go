@@ -56,7 +56,9 @@ func MissingGit(t *testing.T) {
 	fixture.RevealRow(app, ws.Workspace.ID)
 	app.Press(row)
 	fixture.ShowDocument(app, "git")
-	app.WaitFor("id:pane-git >> id:git-missing >> text:Git is not installed on this computer.", 10*time.Second)
+	if v := app.WaitFor("id:pane-git >> id:git-missing", 10*time.Second); v.Text != "Git is not installed on this computer." {
+		t.Fatalf("the Git pane says %q", v.Text)
+	}
 	app.Settle()
 	app.Screenshot("missing-git/pane")
 	app.Press("id:pane-git >> id:git-install")
