@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -307,6 +308,9 @@ var healthClient = &http.Client{
 	},
 }
 
+// portRetry is how long a health check waits before it asks again for a port to connect from.
+const portRetry = 250 * time.Millisecond
+
 // Healthy reports whether a Kaji daemon answers /health on addr.
 func Healthy(addr string) bool { return probeHealth(addr, "", 400*time.Millisecond) }
 
@@ -456,6 +460,14 @@ func probeHealth(addr, serverID string, timeout time.Duration) bool {
 		}
 	}
 	resp, err := healthClient.Do(req)
+	for errors.Is(err, syscall.EADDRNOTAVAIL) && ctx.Err() == nil {
+		// Something on this computer opened so many connections that it has no port left for one more. That says nothing about the daemon.
+		select {
+		case <-ctx.Done():
+		case <-time.After(portRetry):
+			resp, err = healthClient.Do(req)
+		}
+	}
 	if err != nil {
 		return false
 	}

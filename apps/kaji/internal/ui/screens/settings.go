@@ -821,7 +821,7 @@ func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			settingItem(cx, app, "appearance.color-theme", core.View{Style: core.Style{Padding: core.All(12)}, Children: []core.Node{shellkit.ThemePicker(cx, app)}}),
 		},
-	}, settingsAtComputer(cx, settingsTerminal(cx, app)), settingsBesideList(cx, settingsChatDisplay(cx, app))}
+	}, settingsAtComputer(cx, settingsTerminal(cx, app)), settingsTerminalProfiles(cx, app), settingsBesideList(cx, settingsChatDisplay(cx, app))}
 }
 
 func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -175,5 +176,39 @@ func TestTerminalOfAnUnknownProfileOrFolder(t *testing.T) {
 	gone := filepath.Join(repo, "gone")
 	if info, err := cl.CreateTerminal(t.Context(), protocol.CreateTerminalRequest{Cwd: gone}); err == nil || !strings.Contains(err.Error(), "the folder "+gone+" does not exist") {
 		t.Errorf("missing folder: %+v %v", info, err)
+	}
+}
+
+// The app writes ~ for the home directory in a profile, as it does not know the host's.
+func TestTerminalProfileStartsInTheHome(t *testing.T) {
+	cl, repo := arenaDaemon(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	shell := filepath.Join(home, "my shell")
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\nprintf 'given %s\\n' \"$1\"\nexec /bin/cat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.TerminalProfiles = append(cfg.TerminalProfiles, protocol.TerminalProfile{ID: "mine", Name: "Mine", Shell: "~/my shell", Args: []string{"~/notes"}})
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	info, err := cl.CreateTerminal(t.Context(), protocol.CreateTerminalRequest{Cwd: repo, ProfileID: "mine"})
+	if err != nil || info.Shell != shell || info.Title != "Mine" {
+		t.Fatalf("terminal = %+v, %v", info, err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		out, err := cl.CaptureTerminal(t.Context(), info.ID)
+		if err == nil && strings.Contains(strings.ReplaceAll(out, "\n", ""), "given "+filepath.Join(home, "notes")) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the program printed %q, %v", out, err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
