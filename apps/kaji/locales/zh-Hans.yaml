@@ -2783,6 +2783,14 @@ boardPausedUntil:
   message: "暂停至 {time}"
 boardStopped:
   message: "连续两张失败，已停止"
+boardDelete:
+  message: "删除看板"
+boardDeleteTitle:
+  message: "删除看板“{name}”？"
+boardDeleteCards:
+  message: "{count, plural, =0 {看板里没有卡片。} other {# 张卡片会一起删除，它们的工作区和对话会保留。}}"
+boardDeleteGithub:
+  message: "GitHub 上不会有任何变化。"
 boardArchiveOnAccept:
   message: 卡片通过时归档其工作区
 boardGithubProject:
