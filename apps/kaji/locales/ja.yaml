@@ -1554,6 +1554,12 @@ chatNothingToExport:
   message: "書き出せる会話がありません"
 composerFreshConversation:
   message: "新しい会話を始めました"
+sessionNotChanged:
+  message: "セッションを変更できませんでした：{reason}"
+composerNoSuchMode:
+  message: "モード「{name}」はありません。使えるモード：{modes}"
+composerNoSuchAgent:
+  message: "使えるエージェントに「{name}」はありません。使えるエージェント：{agents}"
 composerHandedOff:
   message: "{provider} に引き継ぎました"
 composerModeSet:

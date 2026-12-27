@@ -1591,6 +1591,15 @@ chatNothingToExport:
   message: "No conversation to export"
 composerFreshConversation:
   message: "Started a fresh conversation"
+sessionNotChanged:
+  message: "The session was not changed: {reason}"
+  description: The host refused a change of a session's agent, model, mode or options, or could not be asked. reason is its own words.
+composerNoSuchMode:
+  message: "There is no mode \"{name}\" here. It has: {modes}"
+  description: After /mode with a name the agent does not have.
+composerNoSuchAgent:
+  message: "There is no agent \"{name}\" ready. Ready are: {agents}"
+  description: After /handoff with a name no ready agent has.
 composerHandedOff:
   message: "Handed off to {provider}"
 composerModeSet:

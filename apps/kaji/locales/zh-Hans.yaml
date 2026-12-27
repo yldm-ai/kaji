@@ -1554,6 +1554,12 @@ chatNothingToExport:
   message: "没有可导出的对话"
 composerFreshConversation:
   message: "已开始新对话"
+sessionNotChanged:
+  message: "会话未更改：{reason}"
+composerNoSuchMode:
+  message: "没有名为“{name}”的模式。可用的模式：{modes}"
+composerNoSuchAgent:
+  message: "没有可用的智能体“{name}”。可用的有：{agents}"
 composerHandedOff:
   message: "已交接给 {provider}"
 composerModeSet:
