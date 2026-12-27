@@ -14,7 +14,7 @@ var controlNow = time.Date(2026, 12, 23, 9, 41, 0, 0, time.UTC)
 func minutesAgo(n int) time.Time { return controlNow.Add(-time.Duration(n) * time.Minute) }
 
 func controlSession(id, ws string, minutes int, change ...func(*protocol.SessionSnapshot)) protocol.SessionSnapshot {
-	a := protocol.SessionSnapshot{ID: id, WorkspaceID: ws, Status: protocol.SessionStatusIdle, UpdatedAt: minutesAgo(minutes)}
+	a := protocol.SessionSnapshot{ID: id, WorkspaceID: ws, Status: protocol.SessionStatusIdle, LastSequence: 1, UpdatedAt: minutesAgo(minutes)}
 	for _, c := range change {
 		c(&a)
 	}
@@ -90,17 +90,20 @@ func TestControlClassifies(t *testing.T) {
 		{"asks for a permission", controlSession("a", "w", 5, working, asksAgo("p", 5)), AttentionPermission, ControlWaiting},
 		{"asks before its request has arrived", controlSession("a", "w", 5, unread(protocol.AttentionPermission, 5)), AttentionPermission, ControlWaiting},
 		{"works", controlSession("a", "w", 5, working), AttentionWorking, ControlRunning},
-		{"finished, unread", controlSession("a", "w", 5, unread(protocol.AttentionFinished, 5)), AttentionReady, ControlNew},
+		{"finished, unread", controlSession("a", "w", 5, unread(protocol.AttentionFinished, 5)), AttentionReady, ControlDone},
 		{"failed, unread", controlSession("a", "w", 5, unread(protocol.AttentionError, 5)), AttentionFailed, ControlFailed},
-		{"failed, read", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.Status = protocol.SessionStatusError }), AttentionIdle, ControlAll},
-		{"stopped by a usage limit", controlSession("a", "w", 5, limit), AttentionUsageLimited, ControlFailed},
-		{"read", controlSession("a", "w", 5), AttentionIdle, ControlAll},
+		{"failed, read", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.Status = protocol.SessionStatusError }), AttentionIdle, ControlFailed},
+		{"stopped by a usage limit", controlSession("a", "w", 5, limit), AttentionUsageLimited, ControlRunning},
+		{"read", controlSession("a", "w", 5), AttentionIdle, ControlDone},
+		{"closed", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.Status = protocol.SessionStatusClosed }), AttentionIdle, ControlDone},
+		{"without a message yet", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.LastSequence = 0 }), AttentionIdle, ControlWaiting},
+		{"with a paused goal", controlSession("a", "w", 5, func(a *protocol.SessionSnapshot) { a.Goal = &protocol.SessionGoal{Status: protocol.GoalPaused} }), AttentionIdle, ControlWaiting},
 	} {
 		rows := buildControl(ControlInput{Workspaces: controlSpaces("w"), Sessions: []protocol.SessionSnapshot{tt.session}})
 		if len(rows) != 1 || rows[0].Kind != tt.kind {
 			t.Fatalf("%s: rows = %+v, want one of kind %v", tt.name, rows, tt.kind)
 		}
-		for _, f := range ControlFilters {
+		for _, f := range append([]ControlFilter{ControlAll, ControlSnoozed}, ControlStatuses...) {
 			if want := f == ControlAll || f == tt.filter; rows[0].In(f) != want {
 				t.Fatalf("%s: under filter %q = %v, want %v", tt.name, f, !want, want)
 			}
@@ -256,7 +259,7 @@ func TestControlSnoozeAndDone(t *testing.T) {
 	})
 	wantKeys(t, "rows", rows, "workspace:snoozed", "workspace:woken", "workspace:pinned")
 	counts := CountControl(rows)
-	if counts[ControlAll] != 2 || counts[ControlWaiting] != 1 || counts[ControlSnoozed] != 1 {
+	if counts[ControlAll] != 2 || counts[ControlWaiting] != 1 || counts[ControlDone] != 1 || counts[ControlSnoozed] != 1 {
 		t.Fatalf("counts = %v", counts)
 	}
 	// Its request stays, for the conversation, and has no card in the deck.

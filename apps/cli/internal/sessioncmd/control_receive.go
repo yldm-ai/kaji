@@ -32,7 +32,7 @@ func newControlReceiveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "receive",
 		Short: "Receive the events of a control center and append each once to a file",
-		Long:  "Receive the events that a control center or a daemon posts to its webhook, and append each to a file as a line {\"ts\": <arrival in Unix seconds>, \"body\": \"<the event as JSON>\"}. An event is acknowledged once it is on disk, so none is lost while the receiver or its computer is down: the sender tries for a day. After a restart the receiver goes on with the file, and leaves out what it has by the ID and by the number of the host. With install it runs as a systemd user service from the boot on.",
+		Long:  "Receive the events that a control center or a daemon posts to its webhook, and append each to a file as a line {\"ts\": <arrival in Unix seconds>, \"body\": \"<the event as JSON>\"}. An event is acknowledged once it is on disk, so the sender keeps it while the receiver or its computer is down; what gets over 30 minutes old arrives as one events.backlog, and failures arrive themselves for a day. Read the file with kaji control follow, which prints each event once. After a restart the receiver goes on with the file, and leaves out what it has by the ID and by the number of the host. With install it runs as a systemd user service from the boot on.",
 		Example: "  kaji control receive --file events.jsonl\n" +
 			"  kaji control receive install --file ~/events.jsonl --listen 127.0.0.1:9000\n" +
 			"  kaji daemon config set control_center.webhook_url http://127.0.0.1:9000/",

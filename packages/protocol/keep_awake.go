@@ -1,6 +1,6 @@
 package protocol
 
-// Keep-awake RPCs and event (Orca's computer-awake mode): the daemon holds an OS sleep assertion always, never, or while sessions, schedule runs and workflow runs are working.
+// Keep-awake RPCs and event (Orca's computer-awake mode): the daemon holds an OS sleep assertion always, never, or while sessions, schedule runs, workflow runs and agents in terminals are working.
 const (
 	MsgKeepAwakeGetReq  = "daemon.keep_awake.get.request"
 	MsgKeepAwakeGetResp = "daemon.keep_awake.get.response"
@@ -16,7 +16,7 @@ type KeepAwakeMode string
 const (
 	KeepAwakeOff KeepAwakeMode = "off"
 	KeepAwakeOn  KeepAwakeMode = "on"
-	// KeepAwakeSession holds the assertion only while a session, schedule run or workflow run is working; it is the default.
+	// KeepAwakeSession holds the assertion only while a session, a schedule run, a workflow run or an agent in a terminal is working; it is the default.
 	KeepAwakeSession KeepAwakeMode = "session"
 )
 

@@ -21,3 +21,15 @@ func TestImportedSessionIsNotOfferedAgain(t *testing.T) {
 		t.Errorf("after the import: %+v", got)
 	}
 }
+
+// EveryAPI's Claude Code goes on with the sessions that Claude Code lists.
+func TestSessionImportedIntoAnotherProviderIsNotOfferedAgain(t *testing.T) {
+	mgr, _ := newRetryManager(t, 0)
+	handle := &protocol.SessionPersistenceHandle{Provider: protocol.EveryAPIClaudeProviderID, ProviderSessionID: "past-1"}
+	if _, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: handle.Provider}, ResumeFrom: handle}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mgr.WithoutHeldSessions([]protocol.ProviderSessionSummary{{Provider: "claude", ProviderSessionID: "past-1"}, {Provider: "codex", ProviderSessionID: "past-1"}}); len(got) != 1 || got[0].Provider != "codex" {
+		t.Errorf("offered: %+v", got)
+	}
+}

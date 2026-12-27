@@ -60,6 +60,10 @@ func home(t *testing.T, name string) *config.Manager {
 	must(t, err)
 	_, err = st.SaveBoard(protocol.Board{ID: "d" + name, ProjectID: "p" + name, Name: "Board", AutoRun: protocol.BoardAutoRun{Enabled: true, Concurrency: 3}})
 	must(t, err)
+	_, err = st.SaveWorkflow(protocol.WorkflowSpec{ID: "w" + name, Name: "nightly", Trigger: "cron:0 3 * * *", YAMLSource: "trigger: cron:0 3 * * *"})
+	must(t, err)
+	_, err = st.SaveWorkflow(protocol.WorkflowSpec{ID: "k" + name, Name: "on a hook", Trigger: "hook:turn_end"})
+	must(t, err)
 	_, err = st.SaveConnectedHost(protocol.ConnectedHost{ID: "h" + name, Name: "host-" + name, URL: "ws://192.0.2.1:1", AuthToken: "token-of-" + name})
 	must(t, err)
 	vault := secrets.NewService(st, mgr.HomeDir())
@@ -113,7 +117,7 @@ func TestMoveToAnotherComputer(t *testing.T) {
 	leftovers(t, from.HomeDir())
 	id := to.ServerID()
 	res := apply(t, data, to, false)
-	if res.Stopped == nil || *res.Stopped != (store.Stopped{Schedules: 1, Bots: 1, Boards: 1, Goals: 1, Messages: 3}) {
+	if res.Stopped == nil || *res.Stopped != (store.Stopped{Schedules: 1, Bots: 1, Boards: 1, Goals: 1, Messages: 3, Workflows: 1}) {
 		t.Errorf("stopped = %+v", res.Stopped)
 	}
 	if len(res.MissingProjects) != 1 {
@@ -146,6 +150,14 @@ func TestMoveToAnotherComputer(t *testing.T) {
 	if !schedule.Paused || !bot.Paused || board.AutoRun.Enabled || board.AutoRun.Concurrency != 3 {
 		t.Errorf("still at work: %+v %+v %+v", schedule.Paused, bot.Paused, board.AutoRun)
 	}
+	workflow, _, err := st.GetWorkflow("w1")
+	must(t, err)
+	if workflow.Trigger != "manual" || workflow.YAMLSource != "trigger: cron:0 3 * * *" {
+		t.Errorf("the workflow still starts by the clock, or lost its times: %q, %q", workflow.Trigger, workflow.YAMLSource)
+	}
+	if workflow, _, err := st.GetWorkflow("k1"); err != nil || workflow.Trigger != "hook:turn_end" {
+		t.Errorf("a workflow that no clock starts changed: %q, %v", workflow.Trigger, err)
+	}
 	if hosts, err := st.ListConnectedHosts(); err != nil || len(hosts) != 1 || hosts[0].ID != "h2" {
 		t.Errorf("connected hosts = %+v, %v", hosts, err)
 	}
@@ -173,6 +185,9 @@ func TestMoveGoesOn(t *testing.T) {
 	defer st.Close()
 	s, _, err := st.GetSession("s1")
 	must(t, err)
+	if workflow, _, err := st.GetWorkflow("w1"); err != nil || workflow.Trigger != "cron:0 3 * * *" {
+		t.Errorf("the workflow does not go on: %q, %v", workflow.Trigger, err)
+	}
 	if schedule, _, err := st.GetSchedule("c1"); err != nil || schedule.Paused || len(s.QueuedMessages) != 2 {
 		t.Errorf("stopped: %+v, %d queued, %v", schedule.Paused, len(s.QueuedMessages), err)
 	}

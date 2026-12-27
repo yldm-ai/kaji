@@ -374,6 +374,25 @@ func TestTurningItOffClearsTheNode(t *testing.T) {
 	}
 }
 
+// A tool's credential whose file is gone from the node ends when the next one comes, also while the node still has its EveryAPI key.
+func TestALostToolCredentialIsRevoked(t *testing.T) {
+	w := newWorld(t)
+	w.settings.Tools = []protocol.NodeToolCredential{{Name: "npm", Issue: "issue", Revoke: "revoke", File: ".npmrc"}}
+	w.round()
+	path := filepath.Join(w.home, ".npmrc")
+	old, _ := os.ReadFile(path)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	w.round()
+	if b, _ := os.ReadFile(path); len(b) == 0 || string(b) == string(old) {
+		t.Fatalf(".npmrc = %q after %q", b, old)
+	}
+	if len(w.tokens) != 2 || len(w.live()) != 3 {
+		t.Fatalf("the lost one is still there: %v %+v", w.tokens, w.live())
+	}
+}
+
 func TestAFileOfTheUserIsNotReplaced(t *testing.T) {
 	w := newWorld(t)
 	w.settings.Tools = []protocol.NodeToolCredential{{Name: "npm", Issue: "issue", Revoke: "revoke", File: ".npmrc"}}
@@ -452,5 +471,14 @@ func TestGitUsesTheKeyOfTheRepository(t *testing.T) {
 		if len(b) == 0 || want == "" && strings.Contains(string(b), "-i ") || want != "" && !strings.Contains(string(b), want+" ") {
 			t.Errorf("%s: ssh got %q, want the key %q", address, b, want)
 		}
+	}
+}
+
+// TestInstallerThatLeavesAProcessBehindSucceeds installs a program with a command that starts a server in the background, which keeps the command's output open.
+func TestInstallerThatLeavesAProcessBehindSucceeds(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := installProgram(t.Context(), "kaji-test-program", "sleep 6 & printf '#!/bin/sh\\n' > '"+bin+"/kaji-test-program'; chmod +x '"+bin+"/kaji-test-program'"); err != nil {
+		t.Fatal(err)
 	}
 }

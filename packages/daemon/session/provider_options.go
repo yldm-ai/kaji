@@ -54,7 +54,7 @@ func (s *managerSink) OnSessionInfo(info providers.SessionInfo) {
 		return
 	}
 	s.la.snap.UpdatedAt = time.Now().UTC()
-	saved, err := s.mgr.store.SaveSession(s.la.snap)
+	saved, err := s.mgr.saveLocked(s.la)
 	if err == nil {
 		s.la.snap = saved
 	}

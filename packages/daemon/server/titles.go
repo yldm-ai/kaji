@@ -89,23 +89,27 @@ func (d *Daemon) regenerateWorkspaceTitle(ctx context.Context, workspaceID strin
 	if err != nil {
 		return protocol.Workspace{}, err
 	}
-	cur, ok, err := d.store.GetWorkspace(workspaceID)
-	switch {
-	case err != nil:
+	refused := errors.New("workspace not found")
+	saved, ok, err := d.store.UpdateWorkspace(workspaceID, func(cur *protocol.Workspace) bool {
+		switch {
+		case cur.Title != ws.Title:
+			refused = session.ErrTitleChanged
+			return false
+		case cur.UserTitled() && !force:
+			refused = session.ErrUserTitle
+			return false
+		}
+		cur.Title, cur.TitleSource = name.Title, protocol.TitleSourceAuto
+		return true
+	})
+	if err != nil {
 		return protocol.Workspace{}, err
-	case !ok:
-		return protocol.Workspace{}, errors.New("workspace not found")
-	case cur.Title != ws.Title:
-		return protocol.Workspace{}, session.ErrTitleChanged
-	case cur.UserTitled() && !force:
-		return protocol.Workspace{}, session.ErrUserTitle
 	}
-	cur.Title, cur.TitleSource = name.Title, protocol.TitleSourceAuto
-	saved, err := d.store.SaveWorkspace(cur)
-	if err == nil {
-		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	if !ok {
+		return protocol.Workspace{}, refused
 	}
-	return saved, err
+	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	return saved, nil
 }
 
 // workspaceFirstPrompt is the prompt a workspace was started with: the first prompt of its oldest session that has one (side chats aside), else the arena prompt.
