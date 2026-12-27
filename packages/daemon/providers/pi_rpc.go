@@ -494,12 +494,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				if errMsg, _ := raw["errorMessage"].(string); errMsg != "" {
 					done.Error = errMsg
 				} else if result, ok := raw["result"].(map[string]any); ok {
-					if before, ok := finiteNumber(result["tokensBefore"]); ok && before > 0 {
-						done.BeforeTokens = int(before)
-					}
-					if after, ok := finiteNumber(result["estimatedTokensAfter"]); ok && after > 0 {
-						done.AfterTokens = int(after)
-					}
+					done = piCompaction(result)
 				} else {
 					done.Canceled = true
 				}

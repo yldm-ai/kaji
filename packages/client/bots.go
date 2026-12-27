@@ -351,6 +351,13 @@ func (c *Client) WriteBotChat(ctx context.Context, req protocol.BotChatSendReque
 	return c.Call(ctx, protocol.MsgBotChatSendReq, req, nil)
 }
 
+// SetBotChat replaces the project and the instructions of a chat.
+func (c *Client) SetBotChat(ctx context.Context, req protocol.BotChatSetRequest) (protocol.BotChat, error) {
+	var out protocol.BotChat
+	err := c.Call(ctx, protocol.MsgBotChatSetReq, req, &out)
+	return out, err
+}
+
 // ScanBotImport inspects a folder (and optional pasted reply) without modifying it.
 func (c *Client) ScanBotImport(ctx context.Context, req protocol.BotImportScanRequest) (protocol.BotImportPlan, error) {
 	var out protocol.BotImportPlan

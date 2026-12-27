@@ -19,6 +19,8 @@ type SessionHost interface {
 	Wrap(p Provider, adapter Adapter) Provider
 	// LiveTurns lists the unsettled turns of a session that survived the previous daemon, oldest first; ok is false when it has none.
 	LiveTurns(sessionID string) (turns []LiveTurn, ok bool)
+	// ModeOf is the mode that the agent of a session that survived the previous daemon works in, which is the one its latest turn began in and not one the user chose since; empty when the host does not know.
+	ModeOf(sessionID string) string
 	// HoldsTurn reports whether turnID runs in the host's own process, where it goes on without the daemon.
 	HoldsTurn(sessionID, turnID string) bool
 	// ResumeSession takes a surviving session up again: its events reach req's callbacks from now on. drained is called once everything that happened before was delivered.

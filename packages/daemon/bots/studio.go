@@ -642,6 +642,9 @@ func (r *studioRun) saveSnapshot() error {
 	return err
 }
 
+// studioStopWait is how long a turn that ran out of time has to end and say what it cost.
+const studioStopWait = 10 * time.Second
+
 func (r *studioRun) turn(id, prompt string, attachments ...protocol.SessionAttachment) (string, error) {
 	if err := r.available(); err != nil {
 		return "", err
@@ -697,29 +700,42 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.SessionAttac
 	if _, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: prompt, Attachments: attachments}); err != nil {
 		return "", err
 	}
+	// charge records the turn, whose end is ev, in the ledger and in the assignment, so that it counts towards their limits.
+	charge := func(ev session.TurnSettled) error {
+		c := protocol.StudioCharge{At: time.Now().UTC(), SessionID: id, Provider: before.Provider, Model: before.Model, ElapsedMS: time.Since(started).Milliseconds(), Failed: ev.Failed || ev.Canceled, USD: studioCharge(before, ev.Session)}
+		if ev.Usage != nil {
+			c.Tokens = ev.Usage.InputTokens + ev.Usage.OutputTokens
+		}
+		if c.USD > 0 && before.Provider != "demo" {
+			if err := r.s.settleStudioTurn(started, room, c.USD); err != nil {
+				return err
+			}
+		}
+		r.item.Studio.Charges = append(r.item.Studio.Charges, c)
+		if r.worker {
+			return nil
+		}
+		return r.save()
+	}
 	select {
 	case <-ctx.Done():
 		_ = m.Stop(id)
+		// The stopped turn cost something too, which the provider says as it ends.
+		ev := session.TurnSettled{Canceled: true}
+		select {
+		case ev = <-finished:
+		case <-time.After(studioStopWait):
+		case <-r.s.stopCh:
+		}
+		_ = charge(ev)
 		return "", ctx.Err()
 	case <-r.s.stopCh:
 		_ = m.Stop(id)
 		return "", errors.New("studio closed")
 	case ev := <-finished:
 		if ev.Session.ID == id {
-			c := protocol.StudioCharge{At: time.Now().UTC(), SessionID: id, Provider: before.Provider, Model: before.Model, ElapsedMS: time.Since(started).Milliseconds(), Failed: ev.Failed || ev.Canceled, USD: studioCharge(before, ev.Session)}
-			if ev.Usage != nil {
-				c.Tokens = ev.Usage.InputTokens + ev.Usage.OutputTokens
-			}
-			if c.USD > 0 && before.Provider != "demo" {
-				if err := r.s.settleStudioTurn(started, room, c.USD); err != nil {
-					return "", err
-				}
-			}
-			r.item.Studio.Charges = append(r.item.Studio.Charges, c)
-			if !r.worker {
-				if err := r.save(); err != nil {
-					return "", err
-				}
+			if err := charge(ev); err != nil {
+				return "", err
 			}
 		}
 		if ev.Canceled {
