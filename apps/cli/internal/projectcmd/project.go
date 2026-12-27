@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -320,6 +322,23 @@ type PendingPermission struct {
 	SessionID   string `json:"sessionId"`
 	Tool        string `json:"tool"`
 	Description string `json:"description"`
+	// Command and File are what the tool would run or touch. The agent wrote the description, so it is no substitute for them.
+	Command string `json:"command,omitempty"`
+	File    string `json:"file,omitempty"`
+}
+
+// operation is the request on one line as its terminal shows it: the whole command or file, or the description of a tool that has neither. Characters that would move the cursor or not be seen are written out, so that nothing hides a part of it.
+func (p PendingPermission) operation() string {
+	text := cmdutil.FirstNonEmpty(p.Command, p.File, p.Description)
+	var b strings.Builder
+	for _, r := range cmdutil.OneLine(text, utf8.RuneCountInString(text)) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			fmt.Fprintf(&b, "<U+%04X>", r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 func collectPermissions(sessions []protocol.SessionSnapshot) []PendingPermission {
@@ -331,6 +350,8 @@ func collectPermissions(sessions []protocol.SessionSnapshot) []PendingPermission
 				SessionID:   a.ID,
 				Tool:        p.ToolName,
 				Description: cmdutil.FirstNonEmpty(p.Description, p.Command, p.FilePath, p.Title),
+				Command:     p.Command,
+				File:        p.FilePath,
 			})
 		}
 	}
@@ -462,9 +483,9 @@ func NewPermitCmd() *cobra.Command {
 					}
 					rows := make([][]string, len(items))
 					for i, p := range items {
-						rows[i] = []string{p.SessionID, p.ID, p.Tool, cmdutil.OneLine(cmdutil.OrDash(p.Description), 60)}
+						rows[i] = []string{p.SessionID, p.ID, p.Tool, cmdutil.OrDash(p.operation())}
 					}
-					cmdutil.PrintTable([]string{"SESSION", "REQ_ID", "TOOL", "DESCRIPTION"}, rows)
+					cmdutil.PrintTable([]string{"SESSION", "REQ_ID", "TOOL", "OPERATION"}, rows)
 				})
 				return nil
 			})

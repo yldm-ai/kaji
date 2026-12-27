@@ -32,3 +32,21 @@ func TestSelectPermissionsNamesOneRequest(t *testing.T) {
 		t.Errorf("ambiguous prefix = %v %v", got, err)
 	}
 }
+
+func TestPermissionListShowsTheWholeOperation(t *testing.T) {
+	long := "go test " + strings.Repeat("./pkg ", 30) + "&& rm -rf build"
+	for _, c := range []struct {
+		in   protocol.SessionPermissionRequest
+		want string
+	}{
+		{protocol.SessionPermissionRequest{Description: "Run the tests", Command: long}, long},
+		{protocol.SessionPermissionRequest{Description: "Save notes", FilePath: "/tmp/notes.md"}, "/tmp/notes.md"},
+		{protocol.SessionPermissionRequest{Description: "Look something up"}, "Look something up"},
+		{protocol.SessionPermissionRequest{Command: "rm -rf build\x1b[2K\rgit\nstatus\u202e"}, "rm -rf build<U+001B>[2K git status<U+202E>"},
+	} {
+		got := collectPermissions([]protocol.SessionSnapshot{{PendingPermissions: []protocol.SessionPermissionRequest{c.in}}})
+		if op := got[0].operation(); op != c.want {
+			t.Errorf("operation = %q, want %q", op, c.want)
+		}
+	}
+}
