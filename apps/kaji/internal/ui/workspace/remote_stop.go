@@ -19,6 +19,12 @@ func RemoteStopText(cx *core.Scope, s protocol.RemoteStop) string {
 		return locales.RemoteStopWaiting(cx, name, s.HostName)
 	case protocol.RemoteStopLeft:
 		return locales.RemoteStopLeft(cx, name, s.HostName)
+	case protocol.RemoteStopOff:
+		return locales.RemoteStopOff(cx, name, s.HostName)
+	case protocol.RemoteStopRefused:
+		return locales.RemoteStopRefused(cx, name, s.HostName)
+	case protocol.RemoteStopGone:
+		return locales.RemoteStopGone(cx, name, s.HostName)
 	}
 	return locales.RemoteStopStopped(cx, name, s.HostName)
 }
@@ -26,8 +32,10 @@ func RemoteStopText(cx *core.Scope, s protocol.RemoteStop) string {
 // RemoteStopIcon is the icon beside that text.
 func RemoteStopIcon(s protocol.RemoteStop) func() *core.SVG {
 	switch s.State {
-	case protocol.RemoteStopWaiting:
+	case protocol.RemoteStopWaiting, protocol.RemoteStopOff:
 		return lucide.CloudOff
+	case protocol.RemoteStopRefused, protocol.RemoteStopGone:
+		return lucide.TriangleAlert
 	case protocol.RemoteStopLeft:
 		return lucide.CircleArrowRight
 	}
@@ -37,7 +45,7 @@ func RemoteStopIcon(s protocol.RemoteStop) func() *core.SVG {
 // remoteStopRow is the timeline notice about it. Such a row never changes once appended.
 func remoteStopRow(cx *core.Scope, s protocol.RemoteStop) core.Node {
 	color := func() core.Color {
-		if s.State == protocol.RemoteStopWaiting {
+		if s.GoesOn() {
 			return theme.StatusWarning(cx.Dark())
 		}
 		return ui.ColorsOf(cx).Muted()
