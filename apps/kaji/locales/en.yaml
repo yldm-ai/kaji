@@ -9148,6 +9148,29 @@ phControlDate:
   message: "{month}/{day}"
 phControlDiscard:
   message: "Discard this task?"
+# Phone, the list of all sessions (phSessions*)
+phSessionsAll:
+  message: "All sessions"
+phSessionsNeedsInput:
+  message: "Needs input"
+phSessionsDone:
+  message: "Done"
+phSessionsWaiting:
+  message: "Waiting"
+phSessionsWaitingReset:
+  message: "Waiting for its limit"
+phSessionsAsks:
+  message: "Needs an answer"
+phSessionsForYou:
+  message: "Waiting for you"
+phSessionsCopy:
+  message: "Copy session ID {id}"
+phSessionsCopied:
+  message: "Session ID copied"
+phSessionsMissing:
+  message: "Sessions may be missing from {hosts}"
+phSessionsAway:
+  message: "This computer cannot be reached now"
 # Phone, a conversation and its pages (phThread*)
 phThreadMessage:
   message: "Message"
