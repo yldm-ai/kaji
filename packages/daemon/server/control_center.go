@@ -517,7 +517,7 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 			archived = known
 			delete(h.sessions, ev.Session.ID)
 		} else {
-			next := protocol.ControlSession{HookSession: *ev.Session, State: ev.State, NeedsInputSince: ev.NeedsInputSince, Progress: ev.Progress}
+			next := protocol.ControlSession{HookSession: *ev.Session, State: ev.State, NeedsInputSince: ev.NeedsInputSince, Progress: ev.Progress, Result: ev.Result}
 			if ev.State != protocol.HookStateRunning {
 				next.Cut = last.Cut
 			}
@@ -885,7 +885,7 @@ func (c *controlCenter) reconcileLocked(h *controlHost, res protocol.ControlWatc
 
 // changedLocked reports that a session is in another state than the last known one, whose events are lost.
 func (c *controlCenter) changedLocked(h *controlHost, s, last protocol.ControlSession, known bool) {
-	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: s.State, PreviousState: last.State, NeedsInputSince: s.NeedsInputSince, Progress: s.Progress}
+	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: s.State, PreviousState: last.State, NeedsInputSince: s.NeedsInputSince, Progress: s.Progress, Result: s.Result}
 	if s.State == protocol.HookStateNeedsInput {
 		ev.Needs = s.AllNeeds()
 	}
