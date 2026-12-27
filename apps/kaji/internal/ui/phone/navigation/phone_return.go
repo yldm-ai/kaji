@@ -1,6 +1,7 @@
 package navigation
 
 import (
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -15,7 +16,7 @@ const (
 	returnWait = 5 * time.Second
 )
 
-// leftConversation is the conversation a phone showed as the app went to the background, zero while it is in front or showed something else.
+// leftConversation is the conversation a phone showed as the app went to the background, or had under a page as the changes or a file, zero while it is in front or showed something else.
 type leftConversation struct {
 	Server  string `json:"server,omitempty"`
 	Session string `json:"session,omitempty"`
@@ -38,7 +39,7 @@ func (sh *Stack) WatchReturn(cx *core.Scope) {
 				if place.Get() != (leftConversation{}) {
 					_ = place.Set(leftConversation{})
 				}
-			case s.SinglePane.Get() && sh.PhoneTop().Page == PhoneThread && s.SelectedSessionID.Get() != "":
+			case s.SinglePane.Get() && slices.ContainsFunc(sh.PhoneRoutes(), func(r PhoneRoute) bool { return r.Page == PhoneThread }) && s.SelectedSessionID.Get() != "":
 				_ = place.Set(leftConversation{Server: s.ServerInfo.Get().ServerID, Session: s.SelectedSessionID.Get(), At: cx.WallTime().Unix()})
 			}
 		})

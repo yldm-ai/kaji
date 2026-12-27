@@ -217,8 +217,11 @@ type HookEvent struct {
 	ServerID string `json:"serverId"`
 	// HostName is that daemon's name. Only the control center sets it.
 	HostName string `json:"hostName,omitempty"`
-	// Sequence counts the events the sending daemon sent since it started; a gap means that events were lost, and a lower number that the daemon restarted.
-	Sequence int64 `json:"sequence"`
+	// Stream names the run of numbers that Sequence and HostSequence belong to. It outlives restarts of the sending daemon and is another one only when that lost its numbers, which then start at 1 again. A sample of `kaji control test` has none and no numbers.
+	Stream string `json:"stream,omitempty"`
+	// Sequence counts the events of the stream, and HostSequence those of it that are about ServerID. A gap means that events were lost, or could have been because the sending daemon was killed.
+	Sequence     int64 `json:"sequence"`
+	HostSequence int64 `json:"hostSequence,omitempty"`
 	// Summary says the event in one plain line.
 	Summary string `json:"summary"`
 	// Session is set on every session event, and on the event of a pull request when the session it belongs to is known.
@@ -240,6 +243,8 @@ type HookEvent struct {
 	PreviousPhase string `json:"previousPhase,omitempty"`
 	// Progress is what the session last said about its work. It is set with State when the session said anything.
 	Progress *SessionProgress `json:"progress,omitempty"`
+	// Result is set with the state done, when the session said anything.
+	Result *HookResult `json:"result,omitempty"`
 	// Stuck says why a session is stuck. It is set on session.stuck.
 	Stuck *ControlStuck `json:"stuck,omitempty"`
 	// Cut is set on session.prompt_cut.
@@ -295,7 +300,15 @@ type HookBudget struct {
 	DailyUSD  float64 `json:"dailyUsd"`
 }
 
-// HookSession identifies the session of an event. It carries no conversation text; what a session writes about its own work is in HookEvent.Progress.
+// HookResult is what came out of a session that is done.
+type HookResult struct {
+	// Summary is what the session reported when it was done, or else the beginning of its last reply.
+	Summary string `json:"summary,omitempty"`
+	// PullRequests are the URLs of the change requests that the session opened or reported.
+	PullRequests []string `json:"pullRequests,omitempty"`
+}
+
+// HookSession identifies the session of an event. It carries no conversation text; what a session writes about its own work is in HookEvent.Progress and HookEvent.Result.
 type HookSession struct {
 	ID          string `json:"id"`
 	Title       string `json:"title,omitempty"`
@@ -341,7 +354,28 @@ type HookHost struct {
 	// Pressure says what the machine is short of; nil at level none.
 	Pressure *HostPressure `json:"pressure,omitempty"`
 	Machine  MachineStatus `json:"machine"`
+	// DiskUse is what takes the most space on the disk that is short, of what Kaji knows: workspaces, build caches and its own home, the largest first. Empty while the disk is not short.
+	DiskUse []HookDiskUse `json:"diskUse,omitempty"`
 }
+
+// HookDiskUse is a directory that takes a lot of space.
+type HookDiskUse struct {
+	// Kind is DiskUseWorkspace, DiskUseCache or DiskUseHome.
+	Kind  string `json:"kind"`
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+	// Partial says that the time was up before all of it was counted, so it is larger.
+	Partial     bool   `json:"partial,omitempty"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
+	Title       string `json:"title,omitempty"`
+}
+
+// Kinds of HookDiskUse.
+const (
+	DiskUseWorkspace = "workspace" // the directory of a workspace
+	DiskUseCache     = "cache"     // a build cache
+	DiskUseHome      = "home"      // the Kaji home, with its daemon builds and rollouts
+)
 
 // HookRolloutNode says how a rollout went on one node.
 type HookRolloutNode struct {
