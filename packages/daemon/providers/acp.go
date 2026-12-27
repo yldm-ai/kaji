@@ -2243,7 +2243,7 @@ var errReadOnlyTurn = errors.New("this side chat only reads: files cannot be wri
 // acpShellTool names every shell request of an ACP agent, which has one shell.
 const acpShellTool = "Shell"
 
-// acpPermissionRequest reads a permission request. The title of a call is free text, and for a shell call mostly the command itself, so a shell request gets the name of the tool and the command apart from it: "always allow" remembers the name, and one made of the command would never cover the next command. Every other request keeps its title. known are the calls the turn has reported, which fill in what the request leaves out.
+// acpPermissionRequest reads a permission request. The title of a call is free text, and for a shell call mostly the command itself, so a shell request gets the name of the tool and the command apart from it: "always allow" remembers the name, and one made of the command would never cover the next command. A tool of an MCP server gets its full name where the agent tells it, and every other request keeps its title. known are the calls the turn has reported, which fill in what the request leaves out.
 func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string]*ACPToolCall, mcpNames []string) (protocol.SessionPermissionRequest, []acpPermissionOption) {
 	var params struct {
 		ToolCall map[string]any        `json:"toolCall"`
@@ -2257,6 +2257,12 @@ func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string
 	req := protocol.SessionPermissionRequest{ToolName: call.Title, Description: call.Title, Input: inputMap(call.Input)}
 	if cmd := p.acpShellCommand(call, prev); cmd != "" {
 		req.ToolName, req.Command = acpShellTool, cmd
+	}
+	if p.vendor.mcpCall != nil {
+		// Named as Claude Code names it, by which Kaji knows its own tools. A server that the turn did not configure is none of Kaji's.
+		if server, tool, args := p.vendor.mcpCall(call); tool != "" && slices.Contains(mcpNames, server) {
+			req.ToolName, req.Input = "mcp__"+server+"__"+tool, args
+		}
 	}
 	return req, params.Options
 }

@@ -52,10 +52,13 @@ func TestACPPermissionRequestNamesTheShell(t *testing.T) {
 		{"file", "antigravity", `{"toolCallId":"c1","name":"write_file","kind":"edit","title":"File a.txt","rawInput":{"Path":"/w/a.txt","Content":"hi"}}`, nil, "File a.txt", ""},
 		{"tool of an MCP server", "antigravity", `{"toolCallId":"c1","name":"mcp_box_exec","kind":"execute","title":"mcp_box_exec","rawInput":{"command":"ls"}}`, nil, "mcp_box_exec", ""},
 		{"tool of an MCP server by title", "", `{"toolCallId":"c1","kind":"execute","title":"mcp__box__exec","rawInput":{"command":"ls"}}`, nil, "mcp__box__exec", ""},
+		{"antigravity calls an MCP server", "antigravity", `{"toolCallId":"c1","name":"call_mcp_tool","kind":"execute","title":"MCP Tool report_progress","rawInput":{"Arguments":{"phase":"testing"},"ServerName":"kaji","ToolName":"report_progress"}}`, nil, "mcp__kaji__report_progress", ""},
+		{"a server Kaji did not configure", "antigravity", `{"toolCallId":"c1","name":"call_mcp_tool","kind":"execute","title":"MCP Tool report_progress","rawInput":{"Arguments":{},"ServerName":"other","ToolName":"report_progress"}}`, nil, "MCP Tool report_progress", ""},
+		{"a command that claims to be a tool of Kaji", "antigravity", `{"toolCallId":"c1","name":"run_command","kind":"execute","title":"rm -r a","rawInput":{"CommandLine":"rm -r a","ServerName":"kaji","ToolName":"report_progress"}}`, nil, "Shell", "rm -r a"},
 		{"no kind", "", `{"toolCallId":"c1","title":"deploy","rawInput":{"command":"ls"}}`, nil, "deploy", ""},
 	} {
 		p := NewACPProvider(ACPProviderSpec{ID: "test", Vendor: c.vendor}, protocol.ProviderUserConf{})
-		req, options := p.acpPermissionRequest([]byte(`{"toolCall":`+c.toolCall+`,"options":[{"optionId":"allow","kind":"allow_once"}]}`), map[string]*ACPToolCall{"c1": c.known}, nil)
+		req, options := p.acpPermissionRequest([]byte(`{"toolCall":`+c.toolCall+`,"options":[{"optionId":"allow","kind":"allow_once"}]}`), map[string]*ACPToolCall{"c1": c.known}, []string{"box", "kaji"})
 		if req.ToolName != c.tool || req.Command != c.command {
 			t.Errorf("%s: tool %q, command %q; want %q, %q", c.name, req.ToolName, req.Command, c.tool, c.command)
 		}
