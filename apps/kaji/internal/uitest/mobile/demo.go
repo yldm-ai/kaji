@@ -74,4 +74,22 @@ func MobileDemo(t *testing.T) {
 	for _, s := range st.Sessions.GetUntracked() {
 		show("thread-"+s.ID, func(*navigation.Stack) { st.OpenSession(s.ID) })
 	}
+
+	// Its login fix has changes to look at, and the pages beside the conversation answer as well.
+	login := st.Sessions.GetUntracked()[0].ID
+	for _, s := range st.Sessions.GetUntracked() {
+		login = min(login, s.ID)
+	}
+	for _, pane := range []state.PaneKind{state.PaneDiff, state.PaneEditor, state.PaneGit} {
+		app.Post(func() { st.OpenSession(login) })
+		app.Settle()
+		app.Post(func() { st.OpenPane(pane) })
+		if pane == state.PaneDiff {
+			app.WaitFor("id:diff-viewer >> text:/func \\(m \\*Sessions\\) Use/", 5*time.Second)
+		}
+		quiet("pane-" + string(pane))
+		app.Screenshot("demo/pane-" + string(pane))
+		app.Post(func() { navigation.Of(st.Shell).LeaveOverlays() })
+		app.Settle()
+	}
 }
