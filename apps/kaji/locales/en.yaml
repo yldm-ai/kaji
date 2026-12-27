@@ -446,6 +446,9 @@ turnServiceAway:
 turnSignIn:
   message: "{agent} is not signed in, or its key was refused."
   description: Error of a turn the service refused for a missing or wrong sign-in. A button to sign in follows.
+turnNoCredit:
+  message: "The account of {agent} has no credit left."
+  description: Error of a turn the service refused because the account has no money or quota left. A button to the agent's settings follows, where another account or key can be used.
 turnRetrySeconds:
   message: "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
   description: Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.
@@ -991,6 +994,8 @@ terminalImported:
   message: "Imported the look of {app}"
 terminalImportFailed:
   message: "Could not import from {app}: {error}"
+settingsAddresses:
+  message: "Other addresses for pairing"
 settingsShowWorkspaceTabs:
   message: "Workspace tabs"
 settingsTranslateReplies:
@@ -1125,6 +1130,10 @@ folderRepositoryBehind:
   message: "{count, plural, one {# commit to pull} other {# commits to pull}}"
 folderRepositoryGone:
   message: "This folder no longer has the repository {name}."
+gitNoRepository:
+  message: "This folder has no Git repository."
+gitStartRepository:
+  message: "Create Repository"
 folderRepositoriesAll:
   message: "All repositories"
 folderRepositoryLimits:
@@ -3703,6 +3712,8 @@ connAnyTLSRefused:
   message: "The AnyTLS server hung up. Check the AnyTLS password."
 connAnyTLSCertificate:
   message: "The AnyTLS server's certificate is not trusted. If it is your server's own, add the computer again with this fingerprint: {fingerprint}"
+connHostName:
+  message: "The computer answers, but does not know itself as {name}. Use its IP address, or add the name there in Settings > Hosts > Other addresses for pairing."
 connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
 sideChatAllowChanges:
@@ -5160,6 +5171,10 @@ pluginsReload:
   message: "Reload"
 pluginsReloaded:
   message: "Plugin reloaded"
+pluginsChatTitle:
+  message: "Chats"
+pluginsChat:
+  message: "It can bring messages from {service} to your bots. No chat gets an answer until you allow it."
 pluginsInstalledToast:
   message: "Plugin installed"
 pluginsLogs:
@@ -6531,6 +6546,18 @@ botsFeishuNeeds:
   message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection. For files it also needs im:message:readonly and im:resource."
 botsDingtalkNeeds:
   message: "In its developer console the app needs a robot in Stream mode, and a published version."
+botsPluginPick:
+  message: "Choose a plugin"
+botsPluginNone:
+  message: "No installed plugin connects a chat service."
+botsPluginHint:
+  message: "Answers in the chats of {name} that you allow"
+botsPluginGone:
+  message: "The plugin {name} is not installed any more."
+botsPluginOff:
+  message: "The plugin {name} is switched off."
+botsPluginNoChats:
+  message: "The plugin {name} brings no chat messages."
 botsChatTaken:
   message: "Another program already receives the messages of this bot."
 botsAccessPrincipalPlaceholder:
@@ -9697,6 +9724,8 @@ nodeUptime:
   message: "Up {duration}"
 nodeSessions:
   message: "{count, plural, one {# session} other {# sessions}}"
+nodeAppBehind:
+  message: "v{version} is out. Update the Kaji app on that computer."
 nodeWorkers:
   message: "{count, plural, one {# worker} other {# workers}}"
 nodesActive:
@@ -9739,6 +9768,8 @@ placementMemory:
   message: "No automatic tasks: no memory left below {limit}"
 placementDisk:
   message: "No automatic tasks: too little disk space, {size} must stay free"
+placementNoSlot:
+  message: "No automatic tasks: no room for one more session now"
 placementTainted:
   message: "Only tasks that tolerate the taints {taints}"
 placementNoLabel:

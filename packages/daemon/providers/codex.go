@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -948,7 +947,8 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	if req.ThinkingOption != "" {
 		args = append(args, "-c", fmt.Sprintf("model_reasoning_effort=%q", req.ThinkingOption))
 	}
-	args = append(args, codexMcpConfigArgs(req.McpServers)...)
+	mcpArgs, mcpEnv := codexMcpConfigArgs(req.McpServers)
+	args = append(args, mcpArgs...)
 	switch req.heldMode() {
 	case "plan":
 		args = append(args, "--sandbox", "read-only")
@@ -974,10 +974,11 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		args = append(args, prompt)
 	}
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := oneShotCommand(ctx, bin, args...)
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
+	applyTurnEnv(cmd, mcpEnv)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return TurnResult{}, err
@@ -1096,7 +1097,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		_ = cmd.Wait()
 		return result, fmt.Errorf("reading codex output: %w", readErr)
 	}
-	waitErr := cmd.Wait()
+	waitErr := waitHarness(cmd)
 	if failure != "" && ctx.Err() == nil {
 		return result, errors.New(failure)
 	}

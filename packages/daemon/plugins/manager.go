@@ -35,6 +35,7 @@ type Manager struct {
 	tunnels map[string]tunnelExposure
 	tools   *toolRegistry
 	notify  *notificationLimiter
+	chats   chatQueues
 	// providerIDs are the provider IDs currently registered from plugin processes.
 	providerIDs map[string]bool
 	// starting marks plugins whose process is between spawn and ready; stopGen counts stops per plugin so a start that raced a stop discards its process.
@@ -301,7 +302,7 @@ func loadManifest(abs string) (protocol.PluginManifest, error) {
 			if err := yaml.Unmarshal(b, &manifest); err != nil {
 				return protocol.PluginManifest{}, fmt.Errorf("%s: %w", candidate, err)
 			}
-			return manifest, nil
+			return manifest, checkChat(manifest)
 		}
 	}
 	for _, candidate := range []string{"paseo-plugin.json", "manifest.json", "package.json"} {
@@ -309,7 +310,7 @@ func loadManifest(abs string) (protocol.PluginManifest, error) {
 			if err := json.Unmarshal(b, &manifest); err != nil {
 				return protocol.PluginManifest{}, fmt.Errorf("%s: %w", candidate, err)
 			}
-			return manifest, nil
+			return manifest, checkChat(manifest)
 		}
 	}
 	return protocol.PluginManifest{
@@ -440,6 +441,7 @@ func (m *Manager) SetEnabled(id string, enabled bool) (protocol.PluginManifest, 
 	if m.active(p) {
 		_ = m.startPlugin(p)
 	} else {
+		m.chats.close(id)
 		m.stopPlugin(id)
 	}
 	m.contributionsChanged()
@@ -450,6 +452,7 @@ func (m *Manager) SetEnabled(id string, enabled bool) (protocol.PluginManifest, 
 // Remove stops the plugin, clears its log tail and configuration, and deletes a managed (git/npm) checkout it owns. A directory source is never deleted.
 func (m *Manager) Remove(id string) error {
 	p, ok := m.get(id)
+	m.chats.close(id)
 	m.stopPlugin(id)
 	if err := m.store.DeletePlugin(id); err != nil {
 		return err

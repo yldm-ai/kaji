@@ -241,7 +241,7 @@ func TestFailedTurnNamesItsKind(t *testing.T) {
 		{"no network", protocol.ErrorCodeTurnServiceAway, errors.New("API Error: Connection error.")},
 		{"wrong key", protocol.ErrorCodeTurnSignIn, errors.New("Invalid API key · Please run /login")},
 		{"named by the agent", protocol.ErrorCodeTurnSignIn, &providers.SignInError{Message: "API Error: 403 Your organization has been disabled."}},
-		{"no credit", "", errors.New("Credit balance is too low")},
+		{"no credit", protocol.ErrorCodeTurnNoCredit, errors.New("Credit balance is too low")},
 		{"a file about an author", "", errors.New("authors.txt: no space left on device")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -259,7 +259,7 @@ func TestFailedTurnNamesItsKind(t *testing.T) {
 			if last.Type != protocol.TimelineError || last.ErrorCode != c.code || last.Text != c.err.Error() {
 				t.Fatalf("the turn ends with %s %q %q", last.Type, last.ErrorCode, last.Text)
 			}
-			if want := map[bool]string{true: "limit-test"}[c.code == protocol.ErrorCodeTurnSignIn]; last.FromProvider != want {
+			if want := map[string]string{protocol.ErrorCodeTurnSignIn: "limit-test", protocol.ErrorCodeTurnNoCredit: "limit-test"}[c.code]; last.FromProvider != want {
 				t.Fatalf("the error is about %q, want %q", last.FromProvider, want)
 			}
 		})

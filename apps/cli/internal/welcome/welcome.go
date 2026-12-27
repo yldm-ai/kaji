@@ -329,6 +329,8 @@ func hostNote(h Host, remote bool) (string, color.Color) {
 		words = append(words, "memory full")
 	case protocol.PlacementDisk:
 		words = append(words, "disk full")
+	case protocol.PlacementNoSlot:
+		words = append(words, "no free slot")
 	case protocol.PlacementDraining:
 		words = append(words, "restarting")
 	default:

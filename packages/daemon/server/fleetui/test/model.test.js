@@ -219,8 +219,14 @@ test("a daemon that counts its slots is taken at its word", () => {
   }
 });
 
+test("a host without a free slot says what limits it and is no reason to look", () => {
+  const h = one(node({ reason: "no_slot", load: load({ cores: 10, slots: 0, load1: 48, accepting: false }) }));
+  assert.deepEqual([h.placement.kind, h.placement.title, h.placement.detail, h.placement.slots, h.attention, h.stateLabel], ["blocked", "No free slots", "Limited by a load average of 48 on 10 cores", 0, false, "Online"]);
+  for (const t of Object.values(words)) assert.equal(one(node({ reason: "no_slot", load: null }), t).placement.detail, t.reasons.no_slot);
+});
+
 test("a host that takes no tasks adds no free slots", () => {
-  const nodes = ["cpu", "off", "taint", "draining", "disk"].map(reason => node({ id: reason, reason }));
+  const nodes = ["cpu", "off", "taint", "draining", "disk", "no_slot"].map(reason => node({ id: reason, reason }));
   nodes.push(node({ id: "gone", state: "offline", load: null, reason: "offline" }), node({ id: "old", load: null, reason: "outdated" }));
   assert.equal(fleetModel({ collectedAt: fixture.collectedAt, nodes }, words.en).summary.slots, 0);
   assert.equal(fleetModel({ collectedAt: fixture.collectedAt, nodes: [...nodes, node()] }, words.en).summary.slots, 3);

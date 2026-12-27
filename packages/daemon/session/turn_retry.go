@@ -54,6 +54,8 @@ func (m *Manager) failureCode(la *liveSession, err error) string {
 	switch {
 	case m.passingFailure(la, err):
 		return protocol.ErrorCodeTurnServiceAway
+	case isBillingDepletionText(err.Error()):
+		return protocol.ErrorCodeTurnNoCredit
 	case providers.IsSignInError(err):
 		return protocol.ErrorCodeTurnSignIn
 	}

@@ -125,7 +125,20 @@ func startStandalone(t *testing.T, binary string) *standaloneTest {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = control.Stop(home, control.StopOptions{Timeout: 20 * time.Second, Force: true})
+		// Asked to shut down, the daemon ends its terminals. A signal leaves them to the next daemon, and none comes for this home.
+		if err := devrelease.Shutdown(home, false); err != nil {
+			t.Errorf("shut down the daemon: %v", err)
+			_, _ = control.Stop(home, control.StopOptions{Timeout: 20 * time.Second, Force: true})
+		}
+		// A worker removes its socket as it ends.
+		workers := filepath.Join(home, "terminals", "*.sock")
+		left, _ := filepath.Glob(workers)
+		for deadline := time.Now().Add(5 * time.Second); len(left) > 0 && time.Now().Before(deadline); left, _ = filepath.Glob(workers) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if len(left) > 0 {
+			t.Errorf("terminals outlive the test: %v", left)
+		}
 		_ = os.RemoveAll(home)
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

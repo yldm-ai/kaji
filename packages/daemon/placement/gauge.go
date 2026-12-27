@@ -148,9 +148,12 @@ func (g *Gauge) Reserve(r Reading, cfg protocol.PlacementConfig) (id string, loa
 	if sessionScore > load.Score {
 		load.Score = sessionScore
 	}
-	if load.Running+load.Reserved >= load.Caps.MaxSessions {
+	switch {
+	case load.Running+load.Reserved >= load.Caps.MaxSessions:
 		load.Reason = protocol.PlacementSessions
 		load.Accepting, load.Slots = false, new(0)
+	case *load.Slots == 0:
+		load.Reason, load.Accepting = protocol.PlacementNoSlot, false
 	}
 	return id, load
 }
@@ -306,7 +309,7 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		l.Reason = protocol.PlacementSessions
 	}
 	l.Accepting = l.Reason == ""
-	// Processes that queue for the cores, or for the disk a full swap keeps busy, slow new work down even where the cores look partly idle. That puts the host behind others but does not close it, as the average stays high for a while after a burst.
+	// Processes that queue for the cores, or for the disk a full swap keeps busy, slow new work down even where the cores look partly idle. Work waits until the average is down again, which takes a minute or two after a burst.
 	queue := l.LoadPerCore()
 	if queue > 1 {
 		l.Score = max(l.Score, queue)
@@ -314,6 +317,9 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 	l.Slots = new(0)
 	if l.Accepting && queue <= 1 {
 		l.Slots = new(freeSlots(&l, r.MemoryTotal))
+	}
+	if l.Accepting && *l.Slots == 0 {
+		l.Reason, l.Accepting = protocol.PlacementNoSlot, false
 	}
 	return l
 }

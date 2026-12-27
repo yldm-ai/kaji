@@ -40,7 +40,7 @@ func TestPhoneBranchNameOutlivesARefusal(t *testing.T) {
 	refused("git-rename-branch", "feat/session", protocol.MsgCheckoutRenameBranchReq)
 	s.state.Ship.RenameOpen.Set(false)
 	s.WaitForGone("id:git-rename-branch-input", 3*time.Second)
-	s.Press("id:git-branch-select")
+	s.Press("id:git-more")
 	s.WaitFor("id:git-new-branch-btn", 3*time.Second)
 	s.Press("id:git-new-branch-btn")
 	refused("git-new-branch", "feat/login", protocol.MsgCheckoutSwitchReq)
