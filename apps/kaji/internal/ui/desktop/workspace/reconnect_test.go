@@ -125,12 +125,15 @@ func TestPictureTabAndViewerReadOnceTheHostIsBack(t *testing.T) {
 	s.state.OpenFile("plan.png")
 	s.WaitFor("id:picture-unreadable", 5*time.Second)
 	s.state.OpenPictures([]state.Picture{{Name: "Other", Path: "other.png", Cwd: "/work"}}, 0)
-	s.WaitUntil(5*time.Second, func() bool { return len(s.Query("id:picture-unreadable")) == 2 })
+	s.WaitFor("id:picture-viewer >> id:picture-unreadable", 5*time.Second)
 	host.leave(s)
 	host.put("plan.png", tinyPicture(t))
 	host.put("other.png", tinyPicture(t))
 	host.comeBack(s)
-	s.WaitForGone("id:picture-unreadable", 5*time.Second)
+	s.WaitFor("id:picture-viewer >> id:picture", 5*time.Second)
+	s.state.PictureShow.Set(nil)
+	s.Settle()
+	s.WaitFor("id:picture", 5*time.Second)
 }
 
 // TestFileFilterSearchesOnceTheHostIsBack types a filter while the host is away.

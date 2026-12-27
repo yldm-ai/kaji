@@ -55,7 +55,6 @@ func TestFileMentionsAnswerTheNextLetters(t *testing.T) {
 	if want := []string{"/w handler"}; !slices.Equal(asked, want) {
 		t.Fatalf("after a failed question asked %q, want %q", asked, want)
 	}
-	answer(true, "internal/web/handler.go")
 	// Another workspace does not list the files of this one, also not when the answer comes late.
 	list("/other", "h")
 	answer(true, "internal/web/handler.go")
