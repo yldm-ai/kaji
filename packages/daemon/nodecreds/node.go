@@ -75,6 +75,8 @@ type NodeOptions struct {
 	Projects func(ctx context.Context) []string
 	// Mask hides a value in the output of sessions.
 	Mask func(name, value string)
+	// Control returns the serverId of the control computer of the fleet, whose credentials replace those of another issuer; it may be nil.
+	Control func() string
 	// Changed is called when agents may work now that did not before.
 	Changed func()
 	// Install runs the installer of a program unless it is there.
@@ -199,6 +201,18 @@ func (n *Node) refuse(h held, issuer string) error {
 	return nil
 }
 
+// follow lets the control computer take the place of another issuer. The keys for GitHub go, because it cannot add those of another issuer again; the rest stays until it is replaced.
+func (n *Node) follow(ctx context.Context, h held, issuer string) (held, error) {
+	if h.Issuer == "" || h.Issuer == issuer || issuer == "" || n.o.Control == nil || n.o.Control() != issuer {
+		return h, n.refuse(h, issuer)
+	}
+	if err := n.dropGitHub(ctx); err != nil {
+		return h, err
+	}
+	h.Issuer, h.Repos = issuer, nil
+	return h, n.save(h)
+}
+
 // Prepare says what this computer has and makes what the issuer needs from it. The private keys never leave it.
 func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (protocol.NodePrepareResponse, error) {
 	n.mu.Lock()
@@ -206,7 +220,7 @@ func (n *Node) Prepare(ctx context.Context, req protocol.NodePrepareRequest) (pr
 	var resp protocol.NodePrepareResponse
 	h, err := n.load()
 	if err == nil {
-		err = n.refuse(h, req.Issuer)
+		h, err = n.follow(ctx, h, req.Issuer)
 	}
 	if err != nil {
 		return resp, err

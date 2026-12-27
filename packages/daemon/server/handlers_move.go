@@ -79,7 +79,7 @@ func (d *Daemon) handleSessionMoveRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgSessionMoveStartResp, sm.RequestID, nil, err)
 			return true
 		}
-		snap, err := d.startSessionMove(req)
+		snap, err := d.startSessionMove(ctx, req)
 		d.sendSessionReply(client, protocol.MsgSessionMoveStartResp, sm.RequestID, snap, err)
 	case protocol.MsgSessionMoveCancelReq:
 		var req protocol.SessionMoveCancelRequest
@@ -127,7 +127,7 @@ type moveTarget struct {
 	online bool
 }
 
-func (d *Daemon) resolveMoveTarget(ref string) (moveTarget, error) {
+func (d *Daemon) resolveMoveTarget(ctx context.Context, ref string) (moveTarget, error) {
 	if d.conn.links.IsLocal(ref) {
 		return moveTarget{}, errors.New("choose another host; the session already runs on this one")
 	}
@@ -135,7 +135,7 @@ func (d *Daemon) resolveMoveTarget(ref string) (moveTarget, error) {
 	if !ok {
 		return moveTarget{}, fmt.Errorf("connected host %q not found", ref)
 	}
-	_, _, err := d.conn.links.Client(h.ID)
+	_, _, err := d.conn.links.Dial(ctx, h.ID)
 	return moveTarget{host: h, online: err == nil}, nil
 }
 
@@ -148,7 +148,7 @@ func (d *Daemon) estimateSessionMove(ctx context.Context, req protocol.SessionMo
 	if err != nil {
 		return est, err
 	}
-	target, err := d.resolveMoveTarget(req.HostID)
+	target, err := d.resolveMoveTarget(ctx, req.HostID)
 	if err != nil {
 		return est, err
 	}
@@ -180,7 +180,7 @@ func (d *Daemon) estimateSessionMove(ctx context.Context, req protocol.SessionMo
 		return est, nil
 	}
 
-	cli, _, err := d.conn.links.Client(target.host.ID)
+	cli, _, err := d.conn.links.Dial(ctx, target.host.ID)
 	if err != nil {
 		est.Blockers = append(est.Blockers, protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockHostOffline, Detail: target.host.Name})
 		return est, nil
@@ -199,7 +199,7 @@ func (d *Daemon) estimateSessionMove(ctx context.Context, req protocol.SessionMo
 }
 
 // startSessionMove checks that the session can move and runs the move in the background, reporting it through session.move.progress.
-func (d *Daemon) startSessionMove(req protocol.SessionMoveRequest) (protocol.SessionMoveSnapshot, error) {
+func (d *Daemon) startSessionMove(ctx context.Context, req protocol.SessionMoveRequest) (protocol.SessionMoveSnapshot, error) {
 	mode := req.Mode
 	if mode == "" {
 		mode = protocol.SessionMoveModeMove
@@ -217,7 +217,7 @@ func (d *Daemon) startSessionMove(req protocol.SessionMoveRequest) (protocol.Ses
 	if blocker != nil {
 		return protocol.SessionMoveSnapshot{}, moveBlockerError(*blocker)
 	}
-	target, err := d.resolveMoveTarget(req.HostID)
+	target, err := d.resolveMoveTarget(ctx, req.HostID)
 	if err != nil {
 		return protocol.SessionMoveSnapshot{}, err
 	}
@@ -355,7 +355,7 @@ func (d *Daemon) runSessionMove(ctx context.Context, job *moveJob, ag protocol.S
 		total += p.Size
 	}
 
-	cli, _, err := d.conn.links.Client(job.snap.HostID)
+	cli, _, err := d.conn.links.Dial(ctx, job.snap.HostID)
 	if err != nil {
 		fail(err)
 		return
