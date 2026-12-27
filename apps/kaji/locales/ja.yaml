@@ -9558,6 +9558,8 @@ placementMemory:
   message: "自動タスクなし：メモリに上限 {limit} までの余裕なし"
 placementDisk:
   message: "自動タスクなし：ディスクの空き不足（{size} を確保）"
+placementNoSlot:
+  message: "自動タスクなし：今はセッションを追加する余裕なし"
 placementTainted:
   message: "テイント {taints} を許容するタスクのみ"
 placementNoLabel:

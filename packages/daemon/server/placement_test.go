@@ -26,6 +26,8 @@ type placedHost struct {
 	repo    string
 	project protocol.Project
 	cpu     atomic.Int64
+	// load1 is the load average, unknown while it is 0.
+	load1 atomic.Int64
 }
 
 func (h *placedHost) load() protocol.MachineStatus {
@@ -34,6 +36,9 @@ func (h *placedHost) load() protocol.MachineStatus {
 	// Unknown until the test sets it. The daemon measures itself while the test prepares, and smoothing would hold the set value back.
 	if cpu := float64(h.cpu.Load()); cpu != 0 {
 		st.CPUBusyPercent = &cpu
+	}
+	if load1 := float64(h.load1.Load()); load1 != 0 {
+		st.Load1 = &load1
 	}
 	return st
 }
@@ -119,7 +124,7 @@ func TestPlacementGoesToTheLeastLoadedHost(t *testing.T) {
 	if list, _ := here.store.ListWorkspaces(true); len(list) != 0 {
 		t.Errorf("this host has %d workspaces too", len(list))
 	}
-	if !strings.HasPrefix(resp.PlacedBecause, "Build Server at ") || !strings.HasSuffix(resp.PlacedBecause, "(CPU 70%) has no free slot") {
+	if !strings.HasPrefix(resp.PlacedBecause, "Build Server at ") || !strings.Contains(resp.PlacedBecause, " takes no work: has no free slot: ") || !strings.HasSuffix(resp.PlacedBecause, "(CPU 70% of 80%, memory 12% of 85%)") {
 		t.Errorf("placed because %q", resp.PlacedBecause)
 	}
 	if resp.Session == nil {
@@ -151,7 +156,7 @@ func TestPlacementKeepsWorkHereThatOthersCannotDo(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	here, there, _ := newPlacedHosts(t, ctx, 8)
-	here.cpu.Store(70)
+	here.cpu.Store(50)
 	here.conn.placer.Refresh(ctx)
 	local := func(name string, req protocol.CreateWorkspaceRequest) {
 		t.Helper()
@@ -199,7 +204,7 @@ func TestPlacementClonesTheProjectWhereItIsMissing(t *testing.T) {
 	defer cancel()
 	here, there, link := newPlacedHosts(t, ctx, 8)
 	there.forgetProject(t, ctx)
-	here.cpu.Store(70)
+	here.cpu.Store(50)
 	there.cpu.Store(5)
 	here.conn.placer.Refresh(ctx)
 	projects := func() []protocol.Project {
@@ -264,7 +269,7 @@ func TestPlacementSaysWhyAHostCouldNotClone(t *testing.T) {
 	}
 	// Work without the label goes on here.
 	there.cpu.Store(5)
-	here.cpu.Store(70)
+	here.cpu.Store(50)
 	here.conn.placer.Refresh(ctx)
 	resp, err := here.cl.CreateWorkspace(ctx, here.request("Hello"))
 	if err != nil || resp.Host != nil {
@@ -286,9 +291,9 @@ func TestWhyPlaced(t *testing.T) {
 	pve3 := host("pve3", 2.35, 45, 40, 0, 1)
 	load1 := 47.0
 	pve3.Load.Cores, pve3.Load.Load1 = 20, &load1
-	st := protocol.PlacementStatus{Hosts: []protocol.PlacementHost{{ID: "macbook-pro"}, {ID: "macbook-air"}, {ID: "oracle"}, {ID: "pve3"}, {ID: "nas", Name: "nas", Reason: protocol.PlacementOffline}}}
-	ready := []placement.Candidate{oracle, air, pro, pve3}
-	const busy = "; macbook-pro at 85% of its limits (CPU 68%) is more loaded; pve3 at 235% of its limits (load average 47 on 20 cores) has no free slot; nas takes no work: offline"
+	st := protocol.PlacementStatus{Hosts: []protocol.PlacementHost{{ID: "macbook-pro"}, {ID: "macbook-air"}, {ID: "oracle"}, {ID: "pve3", Name: "pve3", Load: &pve3.Load, Reason: protocol.PlacementNoSlot}, {ID: "nas", Name: "nas", Reason: protocol.PlacementOffline}}}
+	ready := []placement.Candidate{oracle, air, pro}
+	const busy = "; macbook-pro at 85% of its limits (CPU 68%) is more loaded; pve3 takes no work: has no free slot: its load average is 47 on 20 cores; nas takes no work: offline"
 	if got, want := whyPlaced(oracle, ready, st, nil, protocol.HostRules{}), "oracle at 20% of its limits (memory 17%) with 3 free slots; macbook-air at 64% of its limits (CPU 51%) is more loaded"+busy; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -547,7 +552,43 @@ func TestPlacementQueuesUntilTheCPUIsFree(t *testing.T) {
 	}
 }
 
-func TestLoadAverageDoesNotCloseAnIdleHost(t *testing.T) {
+// TestPlacementQueuesWhileNoHostHasAFreeSlot rebuilds 2026-12-27, when work went to a host with a load average of 48 on 10 cores because every other host had refused it.
+func TestPlacementQueuesWhileNoHostHasAFreeSlot(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	was := placementWait
+	placementWait = 100 * time.Millisecond
+	t.Cleanup(func() { placementWait = was })
+	here, there, link := newPlacedHosts(t, ctx, 8)
+	here.cpu.Store(95)
+	there.cpu.Store(40)
+	there.load1.Store(38)
+	here.conn.placer.Refresh(ctx)
+	st, err := here.cl.PlacementStatus(ctx)
+	if err != nil || st.Hosts[1].Reason != protocol.PlacementNoSlot || st.Hosts[0].Next || st.Hosts[1].Next || !strings.Contains(st.Why, "Build Server: has no free slot: its load average is 38 on 8 cores") {
+		t.Errorf("status %+v, %v", st, err)
+	}
+	type result struct {
+		resp protocol.CreateWorkspaceResponse
+		err  error
+	}
+	done := make(chan result, 1)
+	go func() {
+		resp, err := here.placeWorkspace(ctx, nil, here.request("Hello"))
+		done <- result{resp, err}
+	}()
+	select {
+	case r := <-done:
+		t.Fatalf("not queued: placed on %+v because %q, %v", r.resp.Host, r.resp.PlacedBecause, r.err)
+	case <-time.After(10 * placementWait):
+	}
+	there.load1.Store(2)
+	if r := <-done; r.err != nil || r.resp.Host == nil || r.resp.Host.ID != link {
+		t.Errorf("queued work went to %+v, %v once the host had room", r.resp.Host, r.err)
+	}
+}
+
+func TestLoadAverageIsNotTheCPU(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	busy, load1 := 3.0, 40.0
@@ -564,8 +605,8 @@ func TestLoadAverageDoesNotCloseAnIdleHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	if l := d.hostLoad(ctx); !l.Accepting || l.CPUPercent == nil || *l.CPUPercent != busy {
-		t.Errorf("an idle host with a high load average: %+v", l)
+	if l := d.hostLoad(ctx); l.Reason != protocol.PlacementNoSlot || l.CPUPercent == nil || *l.CPUPercent != busy {
+		t.Errorf("a host with idle cores and a high load average: %+v", l)
 	}
 	known.Store(false)
 	if r := d.loadReading(ctx); r.CPUPercent == nil || *r.CPUPercent != 500 {

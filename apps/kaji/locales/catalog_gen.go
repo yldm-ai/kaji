@@ -5691,6 +5691,7 @@ const (
 	textPlacementReady
 	textPlacementOff
 	textPlacementRestarting
+	textPlacementNoSlot
 	textPlacementNoLabel
 	textPlacementSilent
 	textPlacementNoAgents
@@ -9872,6 +9873,7 @@ var keyOfText = [numTexts]string{
 	"placementReady",
 	"placementOff",
 	"placementRestarting",
+	"placementNoSlot",
 	"placementNoLabel",
 	"placementSilent",
 	"placementNoAgents",
@@ -14051,6 +14053,7 @@ Next task goes here
 Has room for tasks
 No automatic tasks: turned off
 No automatic tasks: restarting
+No automatic tasks: no room for one more session now
 No automatic tasks: lacks a label the task needs
 No automatic tasks: no answer
 No automatic tasks: no agent is ready; install one or sign in
@@ -18230,6 +18233,7 @@ CPU
 タスクの空きあり
 自動タスクなし：オフ
 自動タスクなし：再起動中
+自動タスクなし：今はセッションを追加する余裕なし
 自動タスクなし：タスクに必要なラベルがありません
 自動タスクなし：応答なし
 自動タスクなし：使えるエージェントなし。インストールかログインが必要
@@ -22409,6 +22413,7 @@ CPU
 可以接收任务
 不接收自动任务：已关闭
 不接收自动任务：正在重启
+不接收自动任务：目前没有余量再运行一个会话
 不接收自动任务：缺少任务需要的标签
 不接收自动任务：没有响应
 不接收自动任务：没有可用的智能体，请安装或登录
@@ -90381,6 +90386,13 @@ func (msgs Messages) PlacementDisk(size string) string {
 		}
 	}
 }
+
+// PlacementNoSlot says "No automatic tasks: no room for one more session now"
+// in the language the app shows under cx.
+func PlacementNoSlot(cx *core.Scope) string { return textFor(cx, textPlacementNoSlot) }
+
+// PlacementNoSlot is the package's PlacementNoSlot in the language of msgs.
+func (msgs Messages) PlacementNoSlot() string { return msgs.text(textPlacementNoSlot) }
 
 // PlacementTainted says "Only tasks that tolerate the taints {taints}"
 // in the language the app shows under cx.
