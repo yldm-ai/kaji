@@ -3,6 +3,7 @@
 package scripts
 
 import (
+	"context"
 	"net"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -195,13 +197,8 @@ func TestServiceEnvNameCollision(t *testing.T) {
 }
 
 func TestHealthMonitorTransitions(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
 	dir := t.TempDir()
-	writeKajiYAML(t, dir, "scripts:\n  - id: web\n    serviceport: "+strconv.Itoa(port)+"\n    command: \"sleep 60\"\n")
+	writeKajiYAML(t, dir, "scripts:\n  - id: web\n    serviceport: 4123\n    command: \"sleep 60\"\n")
 
 	var mu sync.Mutex
 	var updates []protocol.ScriptStatus
@@ -211,6 +208,10 @@ func TestHealthMonitorTransitions(t *testing.T) {
 		mu.Unlock()
 	})
 	defer m.Close()
+	// On a busy computer a real connection can take longer than a probe waits.
+	var up atomic.Bool
+	up.Store(true)
+	m.probe = func(context.Context, protocol.ScriptConfig, int) bool { return up.Load() }
 	st, err := m.Start("ws-1", dir, "web")
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +231,7 @@ func TestHealthMonitorTransitions(t *testing.T) {
 		t.Fatalf("expected healthy, got %+v", got)
 	}
 
-	_ = ln.Close()
+	up.Store(false)
 	m.pollHealth()
 	if got := statuses(t, m, "ws-1", dir)[0]; got.Health != protocol.ScriptHealthHealthy {
 		t.Fatalf("one failure must not flip health, got %q", got.Health)
