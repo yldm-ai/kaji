@@ -22,9 +22,13 @@ func PhoneText(cx *core.Scope, app *state.AppState, text func() string, streamin
 	colors := phone.ColorsOf(cx)
 	return reading.Text(cx, app, ui.TextView{
 		MarkdownFunc: text, Options: textview.Options{Streaming: streaming}, FadeIn: 140 * time.Millisecond, Selectable: selectable, OnTextSelection: selection,
-		OnLinkPress:  func(e textview.LinkPressEvent) { reviewdata.OpenReplyLink(app, e.URL) },
-		LinkMenu:     workspace.ReplyLinkMenu(cx, app),
-		RenderImage:  func(cx *core.Scope, img textview.Image) core.Node { return reviewdata.ReplyImage(cx, app, img) },
+		OnLinkPress: func(e textview.LinkPressEvent) {
+			reviewdata.OpenReplyLink(app, app.SelectedSessionID.GetUntracked(), e.URL)
+		},
+		LinkMenu: workspace.ReplyLinkMenu(cx, app, app.SelectedSessionID.Get),
+		RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
+			return reviewdata.ReplyImage(cx, app, app.SelectedSessionID.Get(), img)
+		},
 		OnImagePress: func(img textview.Image) { reviewdata.OpenReplyImage(app, app.SelectedSessionID.GetUntracked(), img) },
 		Extensions:   []textview.Extension{reviewdata.RedactedExtension}, RenderCustom: reviewdata.RedactedChip,
 		StyleOf:              phoneTextStyle(colors),

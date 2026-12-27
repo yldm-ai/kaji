@@ -550,3 +550,23 @@ func TestProjectKeepsTheNoteOfATurnCutShort(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkIn(t *testing.T) {
+	file := func(p string) Link { return Link{Kind: LinkFile, Path: p, Place: Place{Line: 3}} }
+	for _, c := range []struct {
+		link     Link
+		from, to string
+		want     Link
+	}{
+		{file("pkg/a.go"), "/work/demo", "/work/demo", file("pkg/a.go")},
+		{file("pkg/a.go"), "/work/other", "/work/demo", file("/work/other/pkg/a.go")},
+		{file("/work/demo/pkg/a.go"), "/work/other", "/work/demo", file("pkg/a.go")},
+		{file("a.go"), "/work/demo/worktrees/x", "/work/demo", file("worktrees/x/a.go")},
+		{file("a.go"), `C:\work\other`, `C:\work\demo`, file("C:/work/other/a.go")},
+		{Link{Kind: LinkExternal, URL: "https://example.com"}, "/work/other", "/work/demo", Link{Kind: LinkExternal, URL: "https://example.com"}},
+	} {
+		if got := c.link.In(c.from, c.to); got != c.want {
+			t.Errorf("%+v of %s in %s is %+v, want %+v", c.link, c.from, c.to, got, c.want)
+		}
+	}
+}
