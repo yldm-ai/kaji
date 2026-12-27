@@ -298,6 +298,8 @@ type AgentSkill struct {
 	Source      string `json:"source"` // "workspace" | "user" | "builtin"
 	Path        string `json:"path,omitempty"`
 	Content     string `json:"content,omitempty"`
+	// Agents are the provider IDs of the agents known to read the folders the skill is in, whether they are installed or not.
+	Agents []string `json:"agents,omitempty"`
 }
 
 // --- GitHub Forge & Worktree ---
@@ -485,6 +487,9 @@ type ConnectedHost struct {
 	Error         string     `json:"error,omitempty"`    // last link error (identity mismatch, auth, unreachable)
 	// FromFleet marks a host that another daemon told this one about, not a user.
 	FromFleet bool `json:"fromFleet,omitempty"`
+	// EntryAddresses and EntryKey are where a paired device can enter the fleet by this host instead, see FleetMember.
+	EntryAddresses string `json:"entryAddresses,omitempty"`
+	EntryKey       string `json:"entryKey,omitempty"`
 }
 
 // FindConnectedHost returns the host that ref means: its ID or server ID, or its name in any case. A name that several hosts share is an error, since a guess could send files or a session to the wrong computer.

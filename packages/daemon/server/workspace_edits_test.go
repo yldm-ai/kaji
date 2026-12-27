@@ -243,6 +243,41 @@ func TestArchivingAWorktreeStopsWhatRunsInIt(t *testing.T) {
 	waitFor(t, 15*time.Second, "the terminal to end", func() bool { return len(d.terminals.List(ws.ID)) == 0 })
 }
 
+func TestArchivingAWorktreeArchivesTheWorkspacesInItsFolders(t *testing.T) {
+	_, d, ws := editsFixture(t)
+	sub := filepath.Join(ws.Cwd, "services", "api")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	beside := ws.Cwd + "-notes"
+	if err := os.MkdirAll(beside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, dir := range []string{sub, beside} {
+		created, err := d.createWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[dir] = created.Workspace.ID
+	}
+	res, err := d.archiveWorktree(t.Context(), protocol.WorktreeArchiveRequest{RepoRoot: ws.OriginalWorkDir, Name: "feat/cart"})
+	if err != nil || !res.RemovedDirectory {
+		t.Fatalf("archive: %+v, %v", res, err)
+	}
+	slices.Sort(res.ArchivedWorkspaces)
+	want := []string{ws.ID, ids[sub]}
+	slices.Sort(want)
+	if !slices.Equal(res.ArchivedWorkspaces, want) {
+		t.Errorf("archived %v, want %v", res.ArchivedWorkspaces, want)
+	}
+	for dir, archived := range map[string]bool{sub: true, beside: false} {
+		if got, _, err := d.store.GetWorkspace(ids[dir]); err != nil || got.Archived != archived {
+			t.Errorf("%s: archived %v, want %v, %v", filepath.Base(dir), got.Archived, archived, err)
+		}
+	}
+}
+
 func TestRecordingARenamedBranchKeepsWhatChangedMeanwhile(t *testing.T) {
 	_, d, ws := editsFixture(t)
 	done := make(chan struct{})

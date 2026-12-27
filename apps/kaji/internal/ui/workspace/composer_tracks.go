@@ -97,6 +97,32 @@ func SubagentStatusVariant(status protocol.ProviderSubagentStatus) ui.BadgeVaria
 	}
 }
 
+// SubagentStatus is the state of a provider subagent, for a running one what it does.
+func SubagentStatus(cx *core.Scope, s protocol.ProviderSubagent) string {
+	if !s.Status.Finished() {
+		if text := theme.ActivityLabel(cx, s.Activity); text != "" {
+			return text
+		}
+	}
+	return reviewdata.SubagentStatusLabel(cx, s.Status)
+}
+
+// SubagentRan is how long a provider subagent runs at the time now of this device, or took.
+func SubagentRan(app *state.AppState, s protocol.ProviderSubagent, now time.Time) time.Duration {
+	if s.Status.Finished() {
+		return s.UpdatedAt.Sub(s.CreatedAt)
+	}
+	return app.HostTime(now).Sub(s.CreatedAt)
+}
+
+// ChildRuns is how long the turn of a child session runs, 0 when none does.
+func ChildRuns(app *state.AppState, a protocol.SessionSnapshot, now time.Time) time.Duration {
+	if a.TurnStartedAt == nil || !ChildIsRunning(a) {
+		return 0
+	}
+	return app.HostTime(now).Sub(*a.TurnStartedAt)
+}
+
 func ChildStatusLabel(cx *core.Scope, a protocol.SessionSnapshot) string {
 	switch {
 	case protocol.SessionNeedsInput(a):
@@ -195,7 +221,7 @@ func SubagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 								}}
 							}},
 							motion.Badge{
-								TextFunc:    func() string { s, _ := descriptor(); return reviewdata.SubagentStatusLabel(cx, s.Status) },
+								TextFunc:    func() string { s, _ := descriptor(); return SubagentStatus(cx, s) },
 								VariantFunc: func() ui.BadgeVariant { s, _ := descriptor(); return SubagentStatusVariant(s.Status) },
 							},
 							theme.Textf(func() string {

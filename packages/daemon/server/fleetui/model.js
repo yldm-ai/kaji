@@ -181,7 +181,7 @@ function host(n, now, t) {
   }
   const p = placement(n, now, t), name = n.name || n.id || n.serverId || UNKNOWN, { icon, label } = badge(n, p, t);
   return {
-    key: n.id || "self", name, self: !n.id, state: n.state || "", stateLabel: label, icon,
+    key: n.id || "self", name, self: !n.id, control: Boolean(n.control), state: n.state || "", stateLabel: label, icon,
     attention: isDown(n) || Boolean(p?.wrong) || n.versions?.rollout?.state === "failed",
     version: version(n.version), uptime: s ? duration(s.uptimeSec, t) : "",
     problem: isDown(n) ? t.problems[n.state] : "", action: isDown(n) ? t.actions[n.state] : "", error: n.error || "",

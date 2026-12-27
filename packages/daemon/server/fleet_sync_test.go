@@ -220,7 +220,7 @@ func TestFleetKeepsCredentialsAndPrivateHosts(t *testing.T) {
 	})
 	a.add(t, "b", b)
 	waitFor(t, 10*time.Second, "b to learn of a", func() bool { _, ok := b.host(t, a); return ok })
-	res, err := a.conn.fleet.Receive(t.Context(), protocol.FleetSync{ServerID: b.ServerID()})
+	res, err := a.conn.fleet.Receive(t.Context(), protocol.FleetSync{ServerID: b.ServerID()}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestFleetKeepsCredentialsAndPrivateHosts(t *testing.T) {
 	if list, _ := private.listHosts(); len(list) != 1 {
 		t.Errorf("a private daemon learned hosts: %+v", list)
 	}
-	if _, err := private.conn.fleet.Receive(t.Context(), protocol.FleetSync{ServerID: a.ServerID()}); err == nil {
+	if _, err := private.conn.fleet.Receive(t.Context(), protocol.FleetSync{ServerID: a.ServerID()}, true); err == nil {
 		t.Error("a private daemon answered an exchange")
 	}
 }

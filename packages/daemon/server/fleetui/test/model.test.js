@@ -59,6 +59,7 @@ test("the fixture in every language", () => {
 test("each host of the fixture", () => {
   const [build, oracle, pro, studio, air, ci, gpu, black] = fleetModel(fixture, words.en).hosts;
   assert.ok(build.self && build.key === "self" && !oracle.self);
+  assert.ok(build.control && !oracle.control);
   assert.equal(build.uptime, "3d 4h");
   assert.equal(build.rollout.title, "Replaced v0.2.0.128 with v0.2.0.129");
   assert.ok(build.metrics.every(m => m.series.length >= 180 && !m.over));

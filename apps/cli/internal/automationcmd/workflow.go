@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -159,6 +160,9 @@ func NewSkillCmd() *cobra.Command {
 			cmdutil.PrintOutput(list, func() {
 				for _, sk := range list {
 					fmt.Printf("%-10s %-22s %s\n", sk.Source, sk.Name, sk.Description)
+					if len(sk.Agents) > 0 {
+						fmt.Printf("%-10s %-22s read by %s\n", "", "", strings.Join(sk.Agents, ", "))
+					}
 				}
 			})
 			return nil

@@ -119,6 +119,13 @@ func printHostLoads(st protocol.PlacementStatus) {
 	running, slots, limit := protocol.PlacementCapacity(st.Hosts)
 	fmt.Printf("%d running, %d can start now (at most %d if every host were idle)\n\n", running, slots, limit)
 	cmdutil.PrintTable(head, rows)
+	if c := st.Control; c != nil {
+		away := ""
+		if !c.Online {
+			away = " (does not answer; `kaji control promote` gives the role to the computer it runs on)"
+		}
+		fmt.Printf("\nControl computer: %s%s\n", c.Name, away)
+	}
 	if st.Why != "" {
 		fmt.Println("\nNext:", st.Why)
 	}
