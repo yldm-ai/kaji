@@ -126,7 +126,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
 					JustifyContent: core.JustifySpaceBetween,
-					Padding:        core.Symmetric(6, 12),
+					Padding:        core.Symmetric(4, 10),
 					Borders:        core.Edges{Bottom: 1},
 					Gap:            8,
 					FlexShrink:     core.NoShrink,
@@ -156,15 +156,14 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 													Direction:    core.Row,
 													AlignItems:   core.AlignCenter,
 													Gap:          6,
-													Padding:      core.Symmetric(4, 10),
-													CornerRadius: 999,
-													BorderWidth:  1,
+													Padding:      core.Symmetric(6, 10),
+													CornerRadius: 7,
 												},
 												StyleFunc: func() core.Style {
 													if item().Active {
-														return core.Style{Background: colors.Raised(), BorderColor: colors.Border(), Color: colors.Text()}
+														return core.Style{Background: colors.Now().Selection, Color: colors.Accent()}
 													}
-													return core.Style{BorderColor: colors.Line(), Color: colors.Muted()}
+													return core.Style{Color: colors.Muted()}
 												},
 												Children: []core.Node{
 													core.EachFunc(func() []protocol.TerminalInfo { return item().Terminals }, func(t protocol.TerminalInfo) string { return t.ID }, shared.EqualTerminalInfo,
@@ -172,25 +171,25 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 															return shared.TerminalActivityDot(cx, t)
 														}),
 													theme.Icon(lucide.Terminal, 12, theme.Inherited),
-													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(200), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
+													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(200), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 												},
 											}
 										}),
-									motion.Action{
-										TestID:   "btn-new-terminal",
-										TextFunc: func() string { return locales.TerminalNew(cx) },
-										Icon:     lucide.Plus,
-										Variant:  ui.ButtonOutline,
-										Size:     ui.SizeSmall,
-										OnPress:  func() { app.CreateAndAttachTerminal() },
+									motion.IconButton{
+										TestID:    "btn-new-terminal",
+										LabelFunc: func() string { return locales.TerminalNew(cx) },
+										Icon:      lucide.Plus, Size: 28,
+										Disabled: app.TerminalStarting,
+										OnPress:  app.CreateAndAttachTerminal,
 									},
+									core.Show{When: func() bool { return hasTerminals.Get() && app.TerminalStarting() }, Then: func(cx *core.Scope) core.Node { return ui.Spinner{Size: 14} }},
 									terminalProfileMenu(cx, app),
 								},
 							},
 						},
 					},
 					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: core.NoShrink},
 						Children: []core.Node{
 							core.Show{
 								When: func() bool { d := app.TerminalDesk.Get(); return d != nil && d.Selected() },
@@ -270,18 +269,24 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 						When: hasTerminals.Get,
 						Then: func(cx *core.Scope) core.Node { return app.TerminalDesk.GetUntracked().View() },
 						Else: func(cx *core.Scope) core.Node {
-							return core.View{
-								Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10},
-								Children: []core.Node{
-									theme.Icon(lucide.Terminal, 24, colors.Muted),
-									theme.Textf(func() string { return locales.PaneTerminal(cx) }, 14, ui.Medium, colors.Text),
-									motion.Action{
-										TestID:   "btn-start-terminal",
-										TextFunc: func() string { return locales.TerminalNew(cx) },
-										Icon:     lucide.Plus,
-										Variant:  ui.ButtonSecondary,
-										OnPress:  func() { app.CreateAndAttachTerminal() },
-									},
+							return core.Show{
+								When: app.TerminalStarting,
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{TestID: "terminal-starting", Style: core.Style{FlexGrow: 1, Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 9}, Children: []core.Node{
+										ui.Spinner{Size: 16},
+										theme.Textf(func() string { return locales.PaneTerminal(cx) }, 13, ui.Medium, colors.Muted),
+									}}
+								},
+								Else: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+										Children: []core.Node{motion.Action{
+											TestID:   "btn-start-terminal",
+											TextFunc: func() string { return locales.TerminalNew(cx) },
+											Icon:     lucide.Plus, Variant: ui.ButtonSecondary,
+											OnPress: app.CreateAndAttachTerminal,
+										}},
+									}
 								},
 							}
 						},

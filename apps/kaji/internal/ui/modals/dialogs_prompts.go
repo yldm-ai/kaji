@@ -304,6 +304,10 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 	providerOptions := func() []ui.Option[string] {
 		out := []ui.Option[string]{{Value: "", Label: locales.SavedPromptProviderAny(cx)}}
 		for _, p := range app.Providers.Get() {
+			// The host refuses a message to an agent that is switched off. One the prompt has already still shows.
+			if !p.Enabled && p.Provider != provider.Get() {
+				continue
+			}
 			label := p.Label
 			if label == "" {
 				label = p.Provider
@@ -457,9 +461,15 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return field().EffectiveType() == protocol.PromptFieldSelect },
 										Then: func(cx *core.Scope) core.Node {
+											// The choices are kept as they are typed: read back from the field, a comma without a choice after it yet would go again.
+											choices := core.NewSignal(cx, strings.Join(core.Untracked(cx, field).Options, ", "))
 											return formdata.ModalField(cx, func() string { return locales.SavedPromptFieldOptions(cx) }, "", motion.Input{
-												Value:    func() string { return strings.Join(field().Options, ", ") },
-												OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Options = formdata.SplitChoices(v) }) },
+												TestID: "prompt-editor-field-options-" + strconv.Itoa(index()),
+												Value:  choices.Get,
+												OnChange: func(v string) {
+													choices.Set(v)
+													updateRow(key, func(f *protocol.PromptField) { f.Options = formdata.SplitChoices(v) })
+												},
 											})
 										},
 									},
@@ -511,6 +521,7 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 													Value:       model.Get,
 													OnChange:    setModel,
 													OptionsFunc: modelOptions,
+													Searchable:  true,
 												},
 											},
 											motion.FormRow{

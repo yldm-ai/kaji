@@ -109,11 +109,18 @@ func swarmTaskReason(t protocol.SwarmTaskState, now time.Time) string {
 	if t.NotBefore == nil || !t.NotBefore.After(now) {
 		return reason
 	}
-	next := fmt.Sprintf("next try at %s (in %s)", t.NotBefore.Local().Format("15:04:05"), t.NotBefore.Sub(now).Round(time.Second))
-	if reason == "" {
-		return next
+	var buf [192]byte
+	out := buf[:0]
+	if reason != "" {
+		out = append(out, strings.TrimSuffix(reason, ".")...)
+		out = append(out, "; "...)
 	}
-	return strings.TrimSuffix(reason, ".") + "; " + next
+	out = append(out, "next try at "...)
+	out = t.NotBefore.Local().AppendFormat(out, "15:04:05")
+	out = append(out, " (in "...)
+	out = append(out, t.NotBefore.Sub(now).Round(time.Second).String()...)
+	out = append(out, ')')
+	return string(out)
 }
 
 func newSwarmEventsCmd() *cobra.Command {

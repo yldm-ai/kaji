@@ -283,3 +283,23 @@ func TestInstallWritesThroughALinkedConfig(t *testing.T) {
 		t.Fatalf("linked settings: %s, %v", b, err)
 	}
 }
+
+// A settings file whose hooks are no object is one without Kaji's hooks.
+func TestInstalledWithHooksThatAreNoObject(t *testing.T) {
+	for _, settings := range []string{`{"hooks": null}`, `{"hooks": []}`, `{"hooks": "x"}`} {
+		o := testOptions(t)
+		path := claudeProvider.ConfigPath(o)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(settings), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if claudeProvider.Installed(o) {
+			t.Errorf("%s has Kaji's hooks", settings)
+		}
+		if changed, err := claudeProvider.Install(o); err != nil || !changed || !claudeProvider.Installed(o) {
+			t.Errorf("Install into %s = %v, %v", settings, changed, err)
+		}
+	}
+}

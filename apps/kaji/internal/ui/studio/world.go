@@ -461,11 +461,16 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 // uploadPerFrame is how much of a scene goes to the graphics card with each frame.
 const uploadPerFrame = 24 << 20
 
-func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) error {
+func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) (err error) {
 	if w.settled != nil {
 		w.settled()
 	}
 	w.settled = sync.OnceFunc(loadLean())
+	defer func() {
+		if err != nil {
+			w.settled()
+		}
+	}()
 	if cx != nil {
 		cx.Cleanup(w.settled)
 	}
@@ -475,7 +480,6 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 		clear(w.crowd.posed)
 	}
 	w.built = built
-	var err error
 	opts := w.rendererOptions()
 	// Register the fixed geometry once. Picking and room lighting still use the complete scene.
 	all := w.built.Drawables
@@ -1254,6 +1258,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	w.keys.Bind("zoomout", input.Key("-"), input.Key("_"))
 	w.keys.WatchKeys(cx)
 	frame := core.NewSignal(cx, 0)
+	// standing is where the player is and looks, {X, Z, yaw}. The map follows it rather than every frame.
+	standing := core.NewSignal(cx, [3]float32{w.player.X, w.player.Z, w.yaw})
 	chart := core.NewSignal(cx, true)
 	opening := core.NewSignal(cx, w.office)
 	// late says that the first picture takes long enough to tell the user why.
@@ -1296,6 +1302,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 		loop.Rate = limit(w.pace(float32(dt.Seconds()), f))
 		w.settle(float32(dt.Seconds()), f)
 		w.steps++
+		standing.Set([3]float32{w.player.X, w.player.Z, w.yaw})
 		frame.Set(frame.GetUntracked() + 1)
 	}}
 	limit = motion.StopWhileAway(cx, loop)
@@ -1354,14 +1361,22 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			var waitingFirst bool
 			// load builds the scene of a new device. The first frame starts it, as there is none while nobody can see the window: behind a locked screen or after a start in the background the scene would hold gigabytes for nothing.
 			var load func()
-			fallback := func() { generation++; waitingFirst = false; chart.Set(true); opening.Set(false); late.Set(false) }
+			// unload ends the loading of a scene whose first frame does not come.
+			unload := func() {
+				generation++
+				waitingFirst = false
+				if w.settled != nil {
+					w.settled()
+				}
+			}
+			fallback := func() { unload(); chart.Set(true); opening.Set(false); late.Set(false) }
 			// A lost device calls OnReady again, which builds the scene anew, so the view keeps no copies of its textures and buffers in memory.
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(),
 				OnResize:  func(int, int) { painted.Set(false) },
 				OnSuspend: func() { painted.Set(false) },
 				OnDeviceLost: func(gpu.DeviceLostEvent) {
-					generation++
-					load, loaded, waitingFirst = nil, nil, false
+					unload()
+					load, loaded = nil, nil
 					painted.Set(false)
 					// Its resources went with the device.
 					w.renderer = nil
@@ -1517,9 +1532,9 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 				return floor().MapTitle
 			}
 			return core.Dynamic(func(cx *core.Scope) core.Node {
-				l := floor().storey()
+				l := level.Get()
 				nodes := []core.Node{
-					core.Canvas{Style: core.Style{Width: core.Pt(MinimapWidth), Height: core.Pt(MinimapHeight), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, size core.Size) { _ = frame.Get(); w.drawMinimap(d, floor()) }},
+					core.Canvas{Style: core.Style{Width: core.Pt(MinimapWidth), Height: core.Pt(MinimapHeight), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, size core.Size) { _ = standing.Get(); w.drawMinimap(d, floor()) }},
 					core.View{OnPress: func(core.PressEvent) { talk(ToggleAtlas) }, Style: core.Style{Position: core.Absolute, Top: core.Pt(35), Bottom: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0)}},
 					motion.Button{TestID: "studio-map", LabelFunc: func() string { return floor().MapTitle }, OnPress: func(core.PressEvent) { talk(ToggleAtlas) }, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Height: core.Pt(35), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 14)}, Children: []core.Node{theme.Icon(lucide.Map, 16, gold), theme.Textf(title, 14, ui.Semibold, gold), core.View{Style: core.Style{FlexGrow: 1}}, theme.Text("M", 12, ui.Semibold, gold), theme.Icon(lucide.ChevronRight, 14, gold)}},
 				}

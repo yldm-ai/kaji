@@ -47,22 +47,15 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 	return ui.Sheet{TestID: s.TestID, Open: s.Open, OnClose: s.OnClose, CloseOnSwipe: true, LabelFunc: s.Title, Style: style, Children: []core.Node{content}}
 }
 
-// sheetScroll scrolls what a sheet holds once that is higher than the sheet. While all of it fits, it stays at its top: on iOS the scroll view is still where the keyboard comes up when it makes room for the focused field, and would keep that room and its offset after the sheet has moved above the keyboard.
+// sheetScroll scrolls what a sheet holds once that is higher than the sheet. While all of it fits, nothing in it moves.
 func sheetScroll(cx *core.Scope, kids []core.Node) core.Node {
 	height, content := core.NewSignal(cx, core.Points(0)), core.NewSignal(cx, core.Points(0))
-	fits := core.NewMemo(cx, func() bool { return content.Get() <= height.Get()+1 })
-	scroll := &core.Ref{}
-	return core.Scroll{Ref: scroll, Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Margin: core.Symmetric(0, -Inset)},
+	return core.Scroll{Style: core.Style{FlexShrink: core.Shrink(1), MinHeight: core.Pt(0), Margin: core.Symmetric(0, -Inset)},
 		OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) },
 		BehaviorFunc: func() core.ScrollBehavior {
 			b := Typing
-			b.NoScroll = fits.Get()
+			b.NoScroll = content.Get() <= height.Get()+1
 			return b
-		},
-		OnScroll: func(e core.ScrollEvent) {
-			if e.Offset.Y > 0 && fits.GetUntracked() {
-				scroll.ScrollTo(core.Point{}, false)
-			}
 		},
 		Children: []core.Node{core.View{OnLayout: func(b core.Bounds) { content.Set(b.Size.Height) }, Children: kids}}}
 }

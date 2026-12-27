@@ -190,7 +190,7 @@ type AppState struct {
 	PetHidden      *core.Signal[bool]
 	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
 	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
-	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
+	LanguagePref   *core.Persisted[string] // "" (the system's) | "en" | "zh-Hans" | "ja"
 	// TranslateReplies translates the reply that ends a turn of an open conversation into the language of the app without a press.
 	TranslateReplies *core.Persisted[bool]
 	// InterfaceSize is the text size of the interface in points, DefaultInterfaceSize for texts as they are written, and CodeSize that of the file editor, terminals and a computer's diffs, whatever the interface size (CodeFontSize).
@@ -714,7 +714,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PetPlace:             core.NewPersisted(cx, "kaji.pet.place", PetPlace{}, core.PersistOptions{}),
 		PetHidden:            core.NewSignal(cx, false),
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
-		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
+		LanguagePref:         core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
 		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", DefaultInterfaceSize, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
@@ -3052,7 +3052,7 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 	s.CreateWorkspaceInPane(req, "", nil)
 }
 
-// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed; it reports whether to go there, else a notice offers it.
+// CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed; it reports whether to go there. When it says no, or the user went to another conversation meanwhile, a notice offers the workspace instead.
 func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func() bool) {
 	s.applyCreationRules(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
@@ -3060,6 +3060,7 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 	}
 	req.Subscribe = true
 	key := req.IdempotencyKey
+	from := s.place()
 	s.Scope.Post(func() {
 		s.WorkspaceCreation.Set(&protocol.CreationSnapshot{Kind: protocol.CreationKindWorkspace, IdempotencyKey: key, Phase: protocol.CreationAccepted})
 	})
@@ -3092,7 +3093,7 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 					s.ShowPane(pane)
 				}
 			}
-			if onCreated == nil || onCreated() {
+			if (onCreated == nil || onCreated()) && !s.place().leaves(from) {
 				show()
 				return
 			}
@@ -3532,6 +3533,13 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 	if cl == nil || ws == nil {
 		return
 	}
+	desk := s.TerminalDesk.GetUntracked()
+	if desk != nil && desk.key.workspace == ws.ID && desk.key.host == s.ActiveHostID.GetUntracked() {
+		if desk.starting.GetUntracked() {
+			return
+		}
+		desk.starting.Set(true)
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -3543,6 +3551,9 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			Cols:        80,
 		})
 		s.Scope.Post(func() {
+			if desk != nil && s.TerminalDesk.GetUntracked() == desk {
+				desk.starting.Set(false)
+			}
 			switch {
 			case s.Client() != cl:
 			case err != nil:

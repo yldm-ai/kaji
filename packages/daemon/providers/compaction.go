@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // ErrCompactionUnsupported reports a provider, or an installed provider version, that cannot compact its session context natively.
@@ -22,6 +24,29 @@ type CompactRequest struct {
 // Compactor is implemented by providers that can compact their own session context. The returned TurnResult carries the session handle to resume afterwards and, when the provider reports it, the context window usage after the compaction.
 type Compactor interface {
 	Compact(ctx context.Context, req CompactRequest, sink EventSink) (TurnResult, error)
+}
+
+// CompactionSink is implemented by sinks that record a compaction the agent did by itself in the middle of a turn, as Claude Code and Codex do once their context window is almost full. It is optional like UsageObserverSink.
+type CompactionSink interface {
+	// OnCompactionStart says that the agent began to compact, for one that tells so. OnCompaction then ends it.
+	OnCompactionStart()
+	// OnCompaction says how a compaction ended: Error is set on d when it failed, and Canceled when it was stopped.
+	OnCompaction(d protocol.CompactionDetail)
+}
+
+// startCompaction tells the sink that the agent began a compaction nobody asked for.
+func startCompaction(sink EventSink) {
+	if c, ok := sink.(CompactionSink); ok {
+		c.OnCompactionStart()
+	}
+}
+
+// reportCompaction tells the sink how a compaction nobody asked for ended.
+func reportCompaction(sink EventSink, d *protocol.CompactionDetail) {
+	if c, ok := sink.(CompactionSink); ok {
+		d.Trigger = protocol.CompactionAuto
+		c.OnCompaction(*d)
+	}
 }
 
 // ContextWindowExceededError is a turn failure the provider identified as the conversation no longer fitting its model's context window (Codex contextWindowExceeded).

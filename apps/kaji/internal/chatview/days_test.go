@@ -13,7 +13,7 @@ func TestDayBreaks(t *testing.T) {
 	tokyo := time.FixedZone("JST", 9*3600)
 	at := func(day, hour int) time.Time { return time.Date(2026, 12, day, hour, 0, 0, 0, tokyo).UTC() }
 	row := func(key string, when time.Time) Entry {
-		return Entry{Key: key, Row: protocol.TimelineRow{Timestamp: when}}
+		return Entry{Key: key, Row: &protocol.TimelineRow{Timestamp: when}}
 	}
 	entries := []Entry{
 		row("a", at(20, 23)),
@@ -22,7 +22,7 @@ func TestDayBreaks(t *testing.T) {
 		row("c", at(21, 8)),
 		// A clock that went back does not begin a day.
 		row("d", at(20, 22)),
-		{Key: "e", Kind: EntryToolGroup, Calls: []protocol.TimelineRow{{Timestamp: at(24, 9)}, {Timestamp: at(25, 1)}}},
+		{Key: "e", Kind: EntryToolGroup, Calls: []*protocol.TimelineRow{{Timestamp: at(24, 9)}, {Timestamp: at(25, 1)}}},
 		row("f", at(24, 23)),
 	}
 	got := DayBreaks(entries, tokyo)

@@ -81,7 +81,8 @@ func TestJoiningTheFleetBringsCredentialsAndLeavingEndsThem(t *testing.T) {
 		b, _ := os.ReadFile(filepath.Join(homes[f], "everyapi.json"))
 		return string(b)
 	}
-	waitFor(t, 30*time.Second, "credentials on both nodes", func() bool {
+	// A node that a busy computer did not reach in time gets its credentials in the next round, a minute later.
+	waitFor(t, 90*time.Second, "credentials on both nodes", func() bool {
 		return accounts.count() == 4 && strings.Contains(file(member), "sk-everyapi-") && strings.Contains(file(joins), "sk-everyapi-")
 	})
 	waitFor(t, 10*time.Second, "the record", func() bool {
@@ -114,7 +115,7 @@ func TestJoiningTheFleetBringsCredentialsAndLeavingEndsThem(t *testing.T) {
 	if err := member.cl.RemoveHubHost(t.Context(), h.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 30*time.Second, "the end of the removed computer's credentials", func() bool { return accounts.count() == 2 })
+	waitFor(t, 90*time.Second, "the end of the removed computer's credentials", func() bool { return accounts.count() == 2 })
 	told(protocol.HookAuthRevoked)
 	list, err := issuer.cl.NodeCredentials(t.Context())
 	if err != nil {

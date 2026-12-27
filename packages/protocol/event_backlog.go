@@ -26,13 +26,21 @@ type HookBacklog struct {
 
 // Add counts ev, or what ev counts when it is a backlog itself.
 func (b *HookBacklog) Add(ev *HookEvent) {
-	more := HookBacklog{Count: 1, Types: map[string]int{ev.Type: 1}, From: ev.Time, To: ev.Time}
-	if ev.Backlog != nil {
-		more = *ev.Backlog
-	}
 	if b.Types == nil {
-		b.Types = map[string]int{}
+		b.Types = make(map[string]int, 4)
 	}
+	if ev.Backlog == nil {
+		if b.Count == 0 || ev.Time.Before(b.From) {
+			b.From = ev.Time
+		}
+		if ev.Time.After(b.To) {
+			b.To = ev.Time
+		}
+		b.Count++
+		b.Types[ev.Type]++
+		return
+	}
+	more := ev.Backlog
 	if b.Count == 0 || more.From.Before(b.From) {
 		b.From = more.From
 	}
@@ -105,7 +113,8 @@ func NewEventLatency(took []time.Duration) *EventLatency {
 	if len(took) == 0 {
 		return nil
 	}
-	sorted := slices.Sorted(slices.Values(took))
+	sorted := slices.Clone(took)
+	slices.Sort(sorted)
 	at := func(percent int) int64 { return sorted[(len(sorted)*percent+99)/100-1].Milliseconds() }
 	return &EventLatency{Count: len(sorted), P50Millis: at(50), P95Millis: at(95), MaxMillis: at(100)}
 }

@@ -73,10 +73,16 @@ type world struct {
 	gitHubErr  error
 	pool       protocol.CloudPoolConfig
 	signInErr  error
+	// issued are the GitHub tokens in order, by their value, with the repositories they are for.
+	issued   []string
+	ended    []string
+	appErr   error
+	appLacks string
+	identity [2]string
 }
 
 func newWorld() *world {
-	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, secrets: map[string]string{}, hosts: map[string]string{}, tokens: map[string]string{}, unready: map[string]string{}, deployKeys: map[string]string{}, quiet: 1 << 30, stopped: map[string]bool{}}
+	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, secrets: map[string]string{}, hosts: map[string]string{}, tokens: map[string]string{}, unready: map[string]string{}, deployKeys: map[string]string{}, identity: [2]string{"Ada O'Neil", "ada@example.com"}, quiet: 1 << 30, stopped: map[string]bool{}}
 }
 
 func (w *world) lock() func() { w.mu.Lock(); return w.mu.Unlock }
@@ -315,6 +321,23 @@ func (w *world) Revoke(_ context.Context, name string) error {
 	return nil
 }
 
+func (w *world) IssueToken(_ context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubToken, error) {
+	defer w.lock()()
+	if w.appErr != nil {
+		return GitHubToken{}, w.appErr
+	}
+	repos = slices.DeleteFunc(slices.Clone(repos), func(r string) bool { return r == w.appLacks })
+	t := GitHubToken{Value: fmt.Sprintf("ghs_%d", len(w.issued)), Login: fmt.Sprintf("app-%d[bot]", app.ID), Repos: repos, ExpiresAt: time.Now().Add(time.Hour)}
+	w.issued = append(w.issued, strings.Join(repos, " "))
+	return t, nil
+}
+
+func (w *world) RevokeToken(_ context.Context, token string) error {
+	defer w.lock()()
+	w.ended = append(w.ended, token)
+	return nil
+}
+
 func (w *world) manager(t *testing.T, dir string) *Manager {
 	t.Helper()
 	m := NewManager(Options{
@@ -323,8 +346,13 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 		Open: func(_ string, credentials map[string]string) (Provider, error) {
 			return fakeProvider{w, cmp.Or(credentials["accessKeyId"], credentials["serviceAccount"])}, nil
 		},
-		Tokens:     w,
-		DeployKeys: w,
+		Tokens:       w,
+		DeployKeys:   w,
+		GitHubTokens: w,
+		GitIdentity: func(context.Context) (string, string) {
+			defer w.lock()()
+			return w.identity[0], w.identity[1]
+		},
 		Pool: func() protocol.CloudPool {
 			defer w.lock()()
 			p, _, err := w.pool.Resolve(w.config)
@@ -434,7 +462,7 @@ func TestNodeComesUpAndIsDestroyedWhenIdle(t *testing.T) {
 		if !slices.Equal(w.cloned, []string{"https://example.com/acme/app.git"}) {
 			t.Fatalf("cloned %v", w.cloned)
 		}
-		if len(w.scripts) != 2 || w.scripts[0] != readyScript {
+		if len(w.scripts) != 3 || w.scripts[0] != readyScript || !strings.Contains(w.scripts[1], "user.name") || !strings.Contains(w.scripts[2], "KAJI_SETUP") {
 			t.Fatalf("scripts = %q", w.scripts)
 		}
 		if _, ok := w.secrets[setupKey(n.ID)]; ok {

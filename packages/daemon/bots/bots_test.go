@@ -130,7 +130,7 @@ func TestUnreadableMemoryIsNotReplaced(t *testing.T) {
 			t.Errorf("%s = %q, %v", filepath.Base(path), got, err)
 		}
 	}
-	if snap, err := s.AppendMemory(protocol.BotTextUpdateRequest{BotID: b.ID, Content: "New"}); err != nil || snap.Memory != known+"\n- New" && snap.Memory != known+"\n- New\n" {
+	if snap, err := s.AppendMemory(protocol.BotTextUpdateRequest{BotID: b.ID, Content: "New"}); err != nil || strings.TrimSpace(snap.Memory) != known+"\n- New (noted "+time.Now().Format(time.DateOnly)+")" {
 		t.Errorf("memory = %q, %v", snap.Memory, err)
 	}
 	if got := readGroupMemorySnapshot(g).SharedMemory; got != known+"\n" {

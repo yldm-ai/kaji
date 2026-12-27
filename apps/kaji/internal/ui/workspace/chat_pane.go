@@ -33,6 +33,12 @@ func DemoPrompts(cx *core.Scope) []demoPrompt {
 	}
 }
 
+// sentChip and sentChipText keep the button of something a sent message carries inside its bubble, however long the name.
+var (
+	sentChip     = core.Style{MaxWidth: core.Pct(100), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
+	sentChipText = core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
+)
+
 // sentPicture is a picture a sent message of session sessionID carries, small enough to keep the conversation in view. Pressing it shows the whole picture.
 func sentPicture(cx *core.Scope, app *state.AppState, sessionID string, att protocol.SessionAttachment) core.Node {
 	return motion.Button{
@@ -58,6 +64,9 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	if row.Item.Retry != nil {
 		return turnRetryNotice(cx, app, row)
 	}
+	if s := row.Item.SubagentStop(); s != nil {
+		return remoteStopRow(cx, *s)
+	}
 	if row.Item.Handover != nil {
 		return modelHandoverRow(cx, app, row.Item)
 	}
@@ -74,98 +83,113 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		promptText := core.NewMemo(cx, func() string { return itemFn().Item.Text })
 		hasAttachments := core.NewMemo(cx, func() bool { return len(itemFn().Item.Attachments) > 0 }).Get
 		actions, hovered := sentActions(cx, app, sessionID, itemFn), core.NewSignal(cx, false)
-		bubble := core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}}
+		bubble := core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}}
+		promptStyle := core.Style{FontSize: 14}
+		head := sentHead(cx, itemFn, actions, hovered.Get, app.Workbench())
+		var above, below core.Node = head, core.Group{}
 		if app.Workbench() {
+			above, below = core.Group{}, head
+			promptStyle = core.Style{FontSize: 15, LineHeight: 23}
 			bubble.Borders = core.Edges{}
-			bubble.BorderWidth = 1
-			bubble.CornerRadius = 12
+			bubble.MaxWidth = core.Pct(88)
+			bubble.CornerRadius = 16
 			bubble.Padding = core.Symmetric(12, 16)
 		}
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
-				sentHead(cx, itemFn, actions, hovered.Get),
-				core.View{
-					Style: bubble,
-					StyleFunc: func() core.Style {
-						if app.Workbench() {
-							return core.Style{Background: colors.Surface(), BorderColor: colors.Line(), Color: colors.Text()}
-						}
-						return core.Style{Background: ui.Alpha(colors.Accent(), .12), BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: colors.Text()}
-					},
-					Children: []core.Node{
-						// A TextView, not a Text, so the transcript's find reaches prompts; the prompt shows as written.
-						core.Show{
-							When: func() bool { return promptText.Get() != "" },
-							Then: func(cx *core.Scope) core.Node {
-								return ui.TextView{
-									DocumentFunc: func() textview.Document { return PlainDocument(promptText.Get()) },
-									Selectable:   true,
-									Styles:       textview.Styles{textview.PartParagraph: core.Style{FontSize: 14}},
-								}
-							},
+				above,
+				// In a row the bubble narrows to the conversation and shortens the names in it. As a column's item it is never narrower than the longest of them.
+				core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, AlignSelf: core.AlignStretch, MinWidth: core.Pt(0)}, Children: []core.Node{
+					core.View{
+						Style: bubble,
+						StyleFunc: func() core.Style {
+							if app.Workbench() {
+								return core.Style{Background: ui.Mix(colors.Background(), colors.Accent(), 0.10), Color: colors.Text()}
+							}
+							return core.Style{Background: ui.Alpha(colors.Accent(), .12), BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: colors.Text()}
 						},
-						core.Show{
-							When: hasAttachments,
-							Then: func(cx *core.Scope) core.Node {
-								return core.View{
-									Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
-									Children: []core.Node{
-										core.Each(func() []protocol.SessionAttachment { return itemFn().Item.Attachments },
-											func(a protocol.SessionAttachment) string { return state.AttachmentKey(a) + a.Name },
-											func(cx *core.Scope, aFn func() protocol.SessionAttachment, _ func() int) core.Node {
-												att := aFn()
-												if att.Type == protocol.AttachmentSessionRef {
+						Children: []core.Node{
+							// A TextView, not a Text, so the transcript's find reaches prompts; the prompt shows as written.
+							core.Show{
+								When: func() bool { return promptText.Get() != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return ui.TextView{
+										DocumentFunc: func() textview.Document { return PlainDocument(promptText.Get()) },
+										Selectable:   true,
+										Styles:       textview.Styles{textview.PartParagraph: promptStyle},
+									}
+								},
+							},
+							core.Show{
+								When: hasAttachments,
+								Then: func(cx *core.Scope) core.Node {
+									return core.View{
+										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
+										Children: []core.Node{
+											core.Each(func() []protocol.SessionAttachment { return itemFn().Item.Attachments },
+												func(a protocol.SessionAttachment) string { return state.AttachmentKey(a) + a.Name },
+												func(cx *core.Scope, aFn func() protocol.SessionAttachment, _ func() int) core.Node {
+													att := aFn()
+													if att.Type == protocol.AttachmentSessionRef {
+														return motion.Action{
+															Text:      state.ContextAttachmentLabel(att),
+															Icon:      ContextAttachmentIcon(att),
+															Variant:   ui.ButtonOutline,
+															Size:      ui.SizeSmall,
+															Style:     sentChip,
+															TextStyle: sentChipText,
+															OnPress: func() {
+																app.OpenSessionDeepLink(app.SessionRefChipLink(att.Path))
+															},
+														}
+													}
+													if protocol.IsContextAttachment(att) {
+														return sentQuoteChip(cx, att)
+													}
+													if protocol.IsForgeAttachment(att) {
+														icon := lucide.CircleDot
+														if att.Type == protocol.AttachmentForgeChangeRequest {
+															icon = lucide.GitPullRequest
+														}
+														return motion.Action{
+															Text:      state.ForgeAttachmentLabel(att),
+															Icon:      icon,
+															Variant:   ui.ButtonOutline,
+															Size:      ui.SizeSmall,
+															Style:     sentChip,
+															TextStyle: sentChipText,
+															OnPress: func() {
+																if att.URL != "" {
+																	cx.OpenURL(att.URL, nil)
+																}
+															},
+														}
+													}
+													if state.IsPicture(att) {
+														return sentPicture(cx, app, core.Untracked(cx, sessionID), att)
+													}
 													return motion.Action{
-														Text:    state.ContextAttachmentLabel(att),
-														Icon:    ContextAttachmentIcon(att),
-														Variant: ui.ButtonOutline,
-														Size:    ui.SizeSmall,
+														Text:      reviewdata.NonEmpty(att.Name, filepath.Base(att.Path)),
+														Icon:      lucide.Paperclip,
+														Variant:   ui.ButtonOutline,
+														Size:      ui.SizeSmall,
+														Style:     sentChip,
+														TextStyle: sentChipText,
 														OnPress: func() {
-															app.OpenSessionDeepLink(app.SessionRefChipLink(att.Path))
+															aCopy := att
+															app.LightboxAttachment.Set(&aCopy)
 														},
 													}
-												}
-												if protocol.IsContextAttachment(att) {
-													return sentQuoteChip(cx, att)
-												}
-												if protocol.IsForgeAttachment(att) {
-													icon := lucide.CircleDot
-													if att.Type == protocol.AttachmentForgeChangeRequest {
-														icon = lucide.GitPullRequest
-													}
-													return motion.Action{
-														Text:    state.ForgeAttachmentLabel(att),
-														Icon:    icon,
-														Variant: ui.ButtonOutline,
-														Size:    ui.SizeSmall,
-														OnPress: func() {
-															if att.URL != "" {
-																cx.OpenURL(att.URL, nil)
-															}
-														},
-													}
-												}
-												if state.IsPicture(att) {
-													return sentPicture(cx, app, core.Untracked(cx, sessionID), att)
-												}
-												return motion.Action{
-													Text:    reviewdata.NonEmpty(att.Name, filepath.Base(att.Path)),
-													Icon:    lucide.Paperclip,
-													Variant: ui.ButtonOutline,
-													Size:    ui.SizeSmall,
-													OnPress: func() {
-														aCopy := att
-														app.LightboxAttachment.Set(&aCopy)
-													},
-												}
-											}),
-									},
-								}
+												}),
+										},
+									}
+								},
 							},
 						},
 					},
-				},
+				}},
+				below,
 			},
 		}
 		menu := make([]core.Node, 0, len(actions))

@@ -172,18 +172,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 		optNodes := make([]core.Node, 0, len(item.Options))
 		for optIndex, opt := range item.Options {
 			o := opt
-			isChosen := func() bool {
-				cur := answer().Picked[key]
-				if item.MultiSelect {
-					for _, part := range strings.Split(cur, ", ") {
-						if part == o.Label {
-							return true
-						}
-					}
-					return false
-				}
-				return cur == o.Label
-			}
+			isChosen := func() bool { return state.OptionPicked(item, answer().Picked[key], o.Label) }
 			label := []core.Node{cardTitle(theme.Text(o.Label, 12.5, ui.Semibold, colors.Text))}
 			if optIndex < 9 {
 				label = append([]core.Node{theme.Text(strconv.Itoa(optIndex+1), 11, ui.Semibold, colors.Muted)}, label...)
@@ -342,13 +331,14 @@ func questionAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, remo
 			Padding:      core.Symmetric(3, 8),
 			CornerRadius: 999,
 			BorderWidth:  1,
+			MaxWidth:     core.Pct(100),
 		},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
 		},
 		Children: []core.Node{
 			theme.Icon(icon, 11, colors.Muted),
-			core.Text{Content: att.Name, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+			core.Text{Content: att.Name, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(220), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 			motion.IconButton{
 				Icon:      lucide.X,
 				Size:      16,

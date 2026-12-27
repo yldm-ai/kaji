@@ -104,7 +104,7 @@ func TestRestoreKeepingRefusesToReplaceAFolderItCannotKeep(t *testing.T) {
 			r.write("tools/own/x.js", "installed\n")
 			r.git("-C", "tools/own", "init", "-q")
 			r.git("-C", "tools/own", "add", ".")
-			r.git("-C", "tools/own", "commit", "-q", "-m", "own work")
+			r.git("-C", "tools/own", "-c", "user.name=Kaji Test", "-c", "user.email=test@kaji.dev", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "own work")
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

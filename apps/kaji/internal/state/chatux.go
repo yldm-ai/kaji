@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -235,6 +236,33 @@ func (u *ChatUXState) kept(key string) ComposerDraftEntry {
 		return u.drafts[key]
 	}
 	return u.store.GetUntracked()[key]
+}
+
+// StoredText is what is written under key on the active host and was not sent yet, "" when there is nothing.
+func (u *ChatUXState) StoredText(key string) string {
+	return u.kept(hostDraftKey(u.app.ActiveHostID.GetUntracked(), key)).Text
+}
+
+// StoreText keeps text under key on the active host until it is sent, also while the app is closed. An empty one ends it.
+func (u *ChatUXState) StoreText(key, text string) {
+	u.put(hostDraftKey(u.app.ActiveHostID.GetUntracked(), key), ComposerDraftEntry{Text: text})
+}
+
+// KeepDraft has the field text show and keep what is written under key, which may change to another one while the field stays. An empty key keeps nothing.
+func (u *ChatUXState) KeepDraft(cx *core.Scope, key func() string, text *core.Signal[string]) {
+	shown := ""
+	cx.Effect(func() {
+		k, written := key(), text.Get()
+		cx.Untrack(func() {
+			switch {
+			case k != shown:
+				shown = k
+				text.Set(u.StoredText(k))
+			case k != "":
+				u.StoreText(k, written)
+			}
+		})
+	})
 }
 
 func (u *ChatUXState) put(key string, e ComposerDraftEntry) {
@@ -483,7 +511,7 @@ func (u *ChatUXState) dropDraft(key string) {
 	}
 }
 
-// applyProviderPreference selects the model, mode and thinking level last used with provider, else the provider's first model.
+// applyProviderPreference selects the model, mode and thinking level last used with provider, else the provider's first model and default mode.
 func (u *ChatUXState) applyProviderPreference(provider string) {
 	s := u.app
 	pref := u.Preferences.GetUntracked().ProviderPreferences[provider]
@@ -499,9 +527,7 @@ func (u *ChatUXState) applyProviderPreference(provider string) {
 	if model != "" {
 		s.ComposerModel.Set(model)
 	}
-	if pref.Mode != "" {
-		s.ComposerMode.Set(pref.Mode)
-	}
+	s.ComposerMode.Set(cmp.Or(pref.Mode, s.defaultModeOf(provider)))
 	if t := pref.ThinkingByModel[model]; t != "" {
 		s.ComposerThinking.Set(t)
 	}

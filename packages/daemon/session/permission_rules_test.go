@@ -231,3 +231,50 @@ func TestAutoModeSkipsTheReviewForAnAllowedCommand(t *testing.T) {
 	r.wantAsked("Bash:git commit -m two && sudo ls", true)
 	r.wantAsked("Bash:cat .env", true)
 }
+
+// twiceProvider asks for two commands in one turn.
+type twiceProvider struct{ commandProvider }
+
+func (p *twiceProvider) RunTurn(ctx context.Context, req providers.TurnRequest, _ providers.EventSink) (providers.TurnResult, error) {
+	for _, command := range []string{"rm -r a", "rm -r b"} {
+		resp, err := req.AskPermissionDetailed(ctx, protocol.SessionPermissionRequest{ToolName: "Bash", Command: command})
+		if err != nil {
+			return providers.TurnResult{}, err
+		}
+		p.mu.Lock()
+		p.answers = append(p.answers, resp.Decision)
+		p.mu.Unlock()
+	}
+	return providers.TurnResult{LastText: "done"}, nil
+}
+
+func TestFullAccessCountsForTheRunningTurn(t *testing.T) {
+	for began, wantAsked := range map[string]int{protocol.SessionModeDefault: 1, protocol.SessionModePlan: 2, protocol.SessionModeFullAccess: 2} {
+		t.Run(began, func(t *testing.T) {
+			r := newRuleTest(t, began)
+			prov := &twiceProvider{commandProvider{Provider: r.prov.Provider}}
+			r.reg.Register(prov)
+			if _, err := r.mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: r.id, Text: "go"}); err != nil {
+				t.Fatal(err)
+			}
+			for i := range wantAsked {
+				var req protocol.SessionPermissionRequest
+				select {
+				case req = <-r.perms:
+				case <-time.After(10 * time.Second):
+					t.Fatalf("request %d did not come", i+1)
+				}
+				if _, err := r.mgr.Update(protocol.UpdateSessionRequest{SessionID: r.id, Mode: protocol.SessionModeFullAccess}); err != nil {
+					t.Fatal(err)
+				}
+				if err := r.mgr.ResolvePermission(protocol.PermissionResponseRequest{SessionID: r.id, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			waitFor(t, "the turn", func() bool { a, _ := r.mgr.Get(r.id); return a.Status == protocol.SessionStatusIdle })
+			if len(r.perms) > 0 || len(prov.answers) != 2 {
+				t.Fatalf("asked again: %d, answers %v", len(r.perms), prov.answers)
+			}
+		})
+	}
+}

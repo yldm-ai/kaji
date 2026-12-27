@@ -47,7 +47,18 @@ func WorkingLabelFromSummary(cx *core.Scope, st WsSessionSummary) string {
 	return cmp.Or(theme.ActivityLabel(cx, st.activity), WaitingLabelFromSummary(cx, st))
 }
 
+// RowStatusTextFromSummary is RowTimeTextFromSummary for a list whose rows have no line for what the workspace does: a workspace that works says there what it waits for on other sessions or a lock.
 func RowStatusTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Workspace, st WsSessionSummary, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
+	if kind == state.AttentionWorking && (w.Archived || !app.Shell.IsCompleted(w.ID)) {
+		if waits := WaitingLabelFromSummary(cx, st); waits != "" && WorkingLabelFromSummary(cx, st) == waits {
+			return waits
+		}
+	}
+	return RowTimeTextFromSummary(cx, app, w, st, kind, now, age)
+}
+
+// RowTimeTextFromSummary names what a workspace waits on while it waits on the user, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active, as age writes it.
+func RowTimeTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Workspace, st WsSessionSummary, kind state.AttentionKind, now time.Time, age func(time.Duration) string) string {
 	if !w.Archived && app.Shell.IsCompleted(w.ID) {
 		return locales.InboxDone(cx)
 	}
@@ -64,9 +75,6 @@ func RowStatusTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Wo
 		return shellkit.SnoozedLabel(cx, w)
 	}
 	if kind == state.AttentionWorking {
-		if waits := WaitingLabelFromSummary(cx, st); waits != "" && WorkingLabelFromSummary(cx, st) == waits {
-			return waits
-		}
 		if since := st.workingSince; !since.IsZero() {
 			return age(app.HostTime(now).Sub(since))
 		}

@@ -27,7 +27,7 @@ type ModelBrowserEntry struct {
 	Model           protocol.AgentModelDefinition
 }
 
-// ModelBrowserEntries are the models of every provider that answer query (tracked): those with the query in their name, else those with each of its words in it however the name is spelled.
+// ModelBrowserEntries are the models of every provider that is switched on, as far as they answer query (tracked): those with the query in their name, else those with each of its words in it however the name is spelled.
 func ModelBrowserEntries(app *state.AppState, query string) []ModelBrowserEntry {
 	q := ToLowerFast(strings.TrimSpace(query))
 	providers := app.Providers.Get()
@@ -45,7 +45,7 @@ func ModelBrowserEntries(app *state.AppState, query string) []ModelBrowserEntry 
 	keyBytes := 0
 	for pi := range providers {
 		p := &providers[pi]
-		if len(p.Models) == 0 {
+		if !p.Enabled || len(p.Models) == 0 {
 			continue
 		}
 		pName := p.Label
@@ -79,7 +79,7 @@ func ModelBrowserEntries(app *state.AppState, query string) []ModelBrowserEntry 
 		if words := modelWords(q); len(words) > 0 {
 			for pi := range providers {
 				p := &providers[pi]
-				if len(p.Models) == 0 {
+				if !p.Enabled || len(p.Models) == 0 {
 					continue
 				}
 				pClean := lettersAndDigits(cmp.Or(p.Label, p.Provider))
@@ -351,7 +351,7 @@ func CompactContext(app *state.AppState) {
 func ReadyProviders(app *state.AppState) (ready, all int) {
 	list := app.Providers.Get()
 	for _, p := range list {
-		if p.Status == protocol.ProviderStatusReady {
+		if p.Enabled && p.Status == protocol.ProviderStatusReady {
 			ready++
 		}
 	}

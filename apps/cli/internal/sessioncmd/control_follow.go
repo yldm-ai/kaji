@@ -61,12 +61,21 @@ func followEvents(ctx context.Context, path, cursor string, asJSON bool, out, lo
 		return err
 	}
 	defer f.Close()
-	var took []time.Duration
+	var tookBuf [1000]time.Duration
+	tookCount := 0
+	tookHead := 0
 	defer func() {
+		var took []time.Duration
+		if tookCount == len(tookBuf) {
+			took = tookBuf[:]
+		} else {
+			took = tookBuf[:tookCount]
+		}
 		if l := protocol.NewEventLatency(took); l != nil {
 			_, _ = fmt.Fprintf(log, "From event to this output: %s\n", l)
 		}
 	}()
+	var lineBuf []byte
 	tick := time.NewTicker(followPoll)
 	defer tick.Stop()
 	for {
@@ -76,15 +85,27 @@ func followEvents(ctx context.Context, path, cursor string, asJSON bool, out, lo
 			}
 			d := max(0, time.Since(e.Event.Time))
 			if e.Event.Backlog == nil && !e.Event.Time.IsZero() {
-				if took = append(took, d); len(took) > 1000 {
-					took = took[1:]
+				tookBuf[tookHead] = d
+				tookHead = (tookHead + 1) % len(tookBuf)
+				if tookCount < len(tookBuf) {
+					tookCount++
 				}
 			}
 			if asJSON {
-				_, err := fmt.Fprintf(out, "%s\n", e.Body)
+				lineBuf = append(lineBuf[:0], e.Body...)
+				lineBuf = append(lineBuf, '\n')
+				_, err := out.Write(lineBuf)
 				return err
 			}
-			_, err := fmt.Fprintf(out, "%s  +%s  %-8s  %s  %s\n", e.Event.Time.Local().Format("2006-01-02 15:04:05"), d.Round(time.Millisecond), strings.ToUpper(e.Event.Severity), e.Event.Type, cmdutil.OneLine(e.Event.Summary, 1000))
+			lineBuf = e.Event.Time.Local().AppendFormat(lineBuf[:0], "2006-01-02 15:04:05")
+			lineBuf = append(lineBuf, "  +"...)
+			lineBuf = append(lineBuf, d.Round(time.Millisecond).String()...)
+			lineBuf = fmt.Appendf(lineBuf, "  %-8s  ", strings.ToUpper(e.Event.Severity))
+			lineBuf = append(lineBuf, e.Event.Type...)
+			lineBuf = append(lineBuf, "  "...)
+			lineBuf = append(lineBuf, cmdutil.OneLine(e.Event.Summary, 1000)...)
+			lineBuf = append(lineBuf, '\n')
+			_, err := out.Write(lineBuf)
 			return err
 		})
 		if ctx.Err() != nil {

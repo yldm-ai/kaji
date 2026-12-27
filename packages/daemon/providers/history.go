@@ -552,6 +552,11 @@ func (p *PiRPCProvider) ReadSessionHistory(ctx context.Context, providerSessionI
 	return parsePiJSONLFile(path)
 }
 
+type piHistoryRow struct {
+	Type    string                `json:"type"`
+	Message *claudeHistoryMessage `json:"message"`
+}
+
 func parsePiJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -560,24 +565,23 @@ func parsePiJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	defer f.Close()
 	var items []protocol.TimelineItem
 	lines := stdiorpc.NewLineReader(f)
-	for line := range lines.Lines() {
-		var row map[string]any
-		if json.Unmarshal(line, &row) != nil {
+	for raw := range lines.Lines() {
+		line := bytes.TrimSpace(raw)
+		if len(line) == 0 {
 			continue
 		}
-		if firstString(row, "type") != "message" {
+		if !bytes.Contains(line, claudeMessageKeyBytes) && !bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
-		msg, _ := row["message"].(map[string]any)
-		if msg == nil {
+		var row piHistoryRow
+		if json.Unmarshal(line, &row) != nil || row.Type != "message" || row.Message == nil {
 			continue
 		}
-		role := firstString(msg, "role")
-		txt := extractCodexMessageContent(msg["content"])
+		txt := extractCodexMessageContentRaw(row.Message.Content)
 		if txt == "" {
 			continue
 		}
-		switch role {
+		switch row.Message.Role {
 		case "user":
 			items = append(items, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: txt})
 		case "assistant":

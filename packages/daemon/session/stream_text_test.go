@@ -120,6 +120,7 @@ func TestTextIsPassedOnBeforeWhatFollowsIt(t *testing.T) {
 		"tool":       func(p *streamProbe) { p.sink.OnToolCallStart("c-1", "Bash", nil) },
 		"todos":      func(p *streamProbe) { p.sink.OnTodos([]protocol.TodoItem{{ID: "1"}}) },
 		"notice":     func(p *streamProbe) { p.sink.OnNotice("info", "note") },
+		"compaction": func(p *streamProbe) { p.sink.OnCompaction(protocol.CompactionDetail{}) },
 		"reasoning":  func(p *streamProbe) { p.sink.OnReasoningDelta("why") },
 		"end":        func(p *streamProbe) { p.sink.finalize(1, "m", nil) },
 		"new daemon": func(p *streamProbe) { p.sink.leave() },
@@ -210,6 +211,107 @@ func TestResumedTurnCompletesTextThatWasNotSaved(t *testing.T) {
 			t.Fatalf("sent %q after what the clients had", got)
 		}
 	})
+}
+
+// A compaction the agent did by itself shows in its turn and counts, once, also when the next daemon hears of it again.
+func TestAgentsOwnCompactionIsRecordedOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newStreamProbe(t)
+		done := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 182000, AfterTokens: 31000}
+		p.sink.OnAssistantDelta("Half of it is done.")
+		p.sink.OnCompaction(done)
+		rows, err := p.mgr.store.TurnRows(p.sink.sessionID, "turn-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, _ := p.mgr.Get(p.sink.sessionID)
+		if len(rows) != 2 || rows[1].Item.Type != protocol.TimelineCompaction || *rows[1].Item.Compaction != done || snap.CompactionCount != 1 || snap.LastSequence != rows[1].Sequence {
+			t.Fatalf("rows %+v, %d compactions up to row %d", rows, snap.CompactionCount, snap.LastSequence)
+		}
+
+		next := p.mgr.newSink(p.sink.la, snap, "turn-1")
+		next.resume(rows)
+		next.OnAssistantDelta("Half of it is done.")
+		next.OnCompaction(done)
+		if again, _ := p.mgr.Get(p.sink.sessionID); len(p.stored()) != 2 || again.CompactionCount != 1 {
+			t.Fatalf("%d rows and %d compactions after a restart", len(p.stored()), again.CompactionCount)
+		}
+		next.OnCompaction(done)
+		if again, _ := p.mgr.Get(p.sink.sessionID); len(p.stored()) != 3 || again.CompactionCount != 2 {
+			t.Fatalf("%d rows and %d compactions after the second one", len(p.stored()), again.CompactionCount)
+		}
+	})
+}
+
+// A compaction the agent begins has one row, which stays open until it ends, however it ends.
+func TestAgentsOwnCompactionEndsItsRow(t *testing.T) {
+	compacted := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 99500, AfterTokens: 1343}
+	failed := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Error: "overloaded"}
+	canceled := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Canceled: true}
+	for name, tc := range map[string]struct {
+		end   func(s *managerSink)
+		want  protocol.CompactionDetail
+		count int
+	}{
+		"compacted":            {func(s *managerSink) { s.OnCompaction(compacted) }, compacted, 1},
+		"failed":               {func(s *managerSink) { s.OnCompaction(failed) }, failed, 0},
+		"stopped by the agent": {func(s *managerSink) { s.OnCompaction(canceled) }, canceled, 0},
+		"the turn ended":       {func(s *managerSink) { s.finalize(1, "m", nil) }, canceled, 0},
+	} {
+		for _, restarted := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, restarted %v", name, restarted), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					p := newStreamProbe(t)
+					sink := p.sink
+					rows := func() []protocol.TimelineRow {
+						t.Helper()
+						rows, err := p.mgr.store.TurnRows(sink.sessionID, "turn-1")
+						if err != nil {
+							t.Fatal(err)
+						}
+						return rows
+					}
+					sink.OnCompactionStart()
+					if got := rows(); len(got) != 1 || got[0].Item.Type != protocol.TimelineCompaction || !got[0].Item.Streaming {
+						t.Fatalf("the compaction in progress shows as %+v", got)
+					}
+					if restarted {
+						sink.leave()
+						snap, _ := p.mgr.Get(sink.sessionID)
+						sink = p.mgr.newSink(p.sink.la, snap, "turn-1")
+						sink.resume(rows())
+						sink.OnCompactionStart()
+					}
+					time.Sleep(4 * time.Second)
+					tc.end(sink)
+					want := tc.want
+					want.DurationMs = 4000
+					got := rows()
+					if len(got) != 1 || got[0].Item.Streaming || *got[0].Item.Compaction != want {
+						t.Fatalf("the ended compaction shows as %+v, want %+v", got, want)
+					}
+					if last := p.events[len(p.events)-1]; last.Row == nil || last.Row.Item.Streaming || *last.Row.Item.Compaction != want {
+						t.Fatalf("clients saw %+v last", last)
+					}
+					if snap, _ := p.mgr.Get(sink.sessionID); snap.CompactionCount != tc.count {
+						t.Fatalf("%d compactions, want %d", snap.CompactionCount, tc.count)
+					}
+					if !restarted {
+						return
+					}
+					// The next daemon hears all of it again.
+					snap, _ := p.mgr.Get(sink.sessionID)
+					again := p.mgr.newSink(p.sink.la, snap, "turn-1")
+					again.resume(got)
+					again.OnCompactionStart()
+					tc.end(again)
+					if snap, _ := p.mgr.Get(sink.sessionID); len(rows()) != 1 || *rows()[0].Item.Compaction != want || snap.CompactionCount != tc.count {
+						t.Fatalf("%d rows and %d compactions when it was told again", len(rows()), snap.CompactionCount)
+					}
+				})
+			})
+		}
+	}
 }
 
 func TestSecretSplitAcrossPiecesStaysMasked(t *testing.T) {

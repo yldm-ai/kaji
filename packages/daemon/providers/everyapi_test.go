@@ -485,3 +485,42 @@ func TestEveryAPIStartsTheCodexThatIsCodex(t *testing.T) {
 		t.Errorf("update target = %s", bin)
 	}
 }
+
+func TestEveryAPISessionsDoNotAskByDefault(t *testing.T) {
+	useEveryAPI(t, true)
+	ids := []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID}
+	check := func(what string, conf map[string]protocol.ProviderUserConf, want string, ids ...string) {
+		t.Helper()
+		r := everyAPIRegistry(t, conf)
+		for _, id := range ids {
+			if snap := everyAPISnapshot(t, r, id); snap.DefaultModeID != want || !hasMode(snap.Modes, protocol.SessionModeFullAccess) {
+				t.Errorf("%s: %s starts in %q of %+v, want %q", what, id, snap.DefaultModeID, snap.Modes, want)
+			}
+		}
+	}
+	t.Setenv("IS_SANDBOX", "1") // Claude Code refuses full access to root otherwise.
+	check("no choice made", nil, "full-access", ids...)
+	check("command written by hand", map[string]protocol.ProviderUserConf{"claude": {Command: []string{"everyapi", "use", "claude", "--"}}}, "full-access", "claude")
+	check("without EveryAPI", nil, "default", "claude", "codex")
+	check("mode of the user's own", map[string]protocol.ProviderUserConf{ids[0]: {DefaultModeID: "default"}}, "default", ids[0])
+
+	settings := filepath.Join(filepath.Dir(EveryAPICredentials()), "settings.json")
+	for body, want := range map[string]string{`{"dangerous_mode": false}`: "default", `{"dangerous_mode": true}`: "full-access", `{"language": "en"}`: "full-access"} {
+		if err := os.WriteFile(settings, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		check(body, nil, want, ids...)
+	}
+}
+
+// agy lists no mode that skips approvals, so the catalog must not take full access away again.
+func TestEveryAPIAntigravityKeepsFullAccess(t *testing.T) {
+	useEveryAPI(t, true)
+	r := everyAPIRegistry(t, nil)
+	pp, _ := r.profile(protocol.EveryAPIAntigravityProviderID)
+	own := []protocol.SessionMode{{ID: "default"}, {ID: "accept-edits"}, {ID: "plan"}}
+	snap := pp.snapshot(context.Background(), &ProviderCatalog{Modes: own})
+	if snap.DefaultModeID != "full-access" || len(snap.Modes) != 4 || len(own) != 3 {
+		t.Fatalf("starts in %q of %+v", snap.DefaultModeID, snap.Modes)
+	}
+}
