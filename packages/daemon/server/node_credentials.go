@@ -35,7 +35,7 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 	}
 	o := nodecreds.Options{
 		Store: d.store, Tokens: cloud.NewEveryAPI(), DeployKeys: cloud.NewGitHub(), RunTool: runNodeTool, Hosts: credentialHosts{d}, Projects: d.projectRemotes,
-		Self: d.cfgMgr.ServerID(), Logger: d.logger(),
+		Self: d.cfgMgr.ServerID(), Logger: d.logger(), OnCredential: d.hostEvents.nodeCredential,
 		Settings: func() protocol.NodeCredentials {
 			// Loading the config checked them already.
 			s, _ := d.cfgMgr.Config().NodeCredentials.Resolve()

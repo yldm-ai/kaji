@@ -116,13 +116,22 @@ func (c ControlCenterConfig) AnswersRoutine() bool {
 }
 
 func (c ControlCenterConfig) autoAnswer() (bool, error) {
-	switch strings.ToLower(strings.TrimSpace(c.AutoAnswer)) {
+	return onUnlessOff("control_center.auto_answer", c.AutoAnswer)
+}
+
+// ApprovesLowRisk reports whether sessions that were given their work get low-risk requests approved.
+func (c DaemonConfig) ApprovesLowRisk() (bool, error) {
+	return onUnlessOff("auto_approve", c.AutoApprove)
+}
+
+func onUnlessOff(name, value string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "", "on", "true":
 		return true, nil
 	case "off", "false":
 		return false, nil
 	}
-	return false, errors.New("control_center.auto_answer must be on or off")
+	return false, errors.New(name + " must be on or off")
 }
 
 // ProgressAfter is how long an unfinished session may go without a progress update before session.stuck, 0 for no such event.
@@ -243,6 +252,8 @@ type ControlSession struct {
 	// Cut says that the last restart of its daemon cut its prompt off.
 	Cut      *HookPromptCut   `json:"cut,omitempty"`
 	Progress *SessionProgress `json:"progress,omitempty"`
+	// Result is what came out of the session, in the state done.
+	Result *HookResult `json:"result,omitempty"`
 	// ProgressAt is the last sign of progress: a report, a change of the to-do list or of the state, or the start of a turn. A daemon too old to say leaves it out.
 	ProgressAt *time.Time `json:"progressAt,omitempty"`
 }

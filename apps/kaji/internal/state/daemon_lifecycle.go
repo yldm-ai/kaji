@@ -121,7 +121,8 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		PreferManaged: true,
 		OwnHome:       own,
 		ConnectOnly:   !manage,
-		AppVersion:    core.App().Version,
+		AppVersion:    localdaemon.BundledVersion(),
+		Studio:        s.opts.StudioApp,
 	})
 	if err != nil {
 		return "", err
@@ -131,8 +132,15 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		localdaemon.PublishShown(ld)
 	}
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		ld.Close()
+		return "", context.Canceled
+	}
+	previous := s.localDaemon
 	s.localDaemon = ld
 	s.mu.Unlock()
+	previous.Detach()
 	mode, pid, pending := string(ld.Mode()), ld.PID(), ld.PendingUpdate()
 	s.Scope.Post(func() {
 		lc.Home.Set(ld.Home())

@@ -134,7 +134,21 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		EqualPtr(a.Compaction, b.Compaction) &&
 		EqualPtr(a.Cancel, b.Cancel) &&
 		equalRestackPtr(a.Restack, b.Restack) &&
-		a.Interrupted == b.Interrupted
+		a.Interrupted == b.Interrupted &&
+		equalAskedPtr(a.Asked, b.Asked)
+}
+
+func equalAskedPtr(a, b *protocol.AskedQuestion) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.ID == b.ID && a.Kind == b.Kind && a.Title == b.Title && a.Outcome == b.Outcome && a.Notes == b.Notes &&
+		slices.EqualFunc(a.Items, b.Items, func(a, b protocol.AskedItem) bool {
+			return a.Header == b.Header && a.Question == b.Question && a.Answer == b.Answer && a.Secret == b.Secret && slices.Equal(a.Options, b.Options)
+		})
 }
 
 func EqualTimelineRow(a, b protocol.TimelineRow) bool {

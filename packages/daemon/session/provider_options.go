@@ -33,6 +33,7 @@ func patchProviderOptions(current, patch map[string]any) map[string]any {
 
 // OnSessionInfo applies provider-reported session changes (a session-initiated mode switch or a generated title) to the session snapshot.
 func (s *managerSink) OnSessionInfo(info providers.SessionInfo) {
+	s.mcpFailed(info.McpFailed)
 	s.la.mu.Lock()
 	changed := false
 	if info.ModeID != "" && info.ModeID != s.la.snap.Mode && !(s.la.snap.Mode == protocol.SessionModeAuto && providers.IsDefaultLikeMode(info.ModeID)) {

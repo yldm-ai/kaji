@@ -5,6 +5,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -81,12 +82,12 @@ func (c *controlCenter) sessions(ctx context.Context, req protocol.ControlSessio
 		g.Go(func() error {
 			switch {
 			case s.host == c.local:
-				s.reports, s.answered = c.d.sessionReports(ctx), true
+				s.reports, s.answered = c.d.sessionReports(ctx, req.Archived, req.Brief), true
 			case s.cli != nil && s.err == "":
 				ctx, cancel := context.WithTimeout(ctx, controlSessionsTimeout)
 				defer cancel()
 				var res protocol.ControlSessionsResponse
-				err := s.cli.Call(ctx, protocol.MsgControlSessionsReq, protocol.ControlSessionsRequest{Local: true}, &res)
+				err := s.cli.Call(ctx, protocol.MsgControlSessionsReq, protocol.ControlSessionsRequest{Local: true, Archived: req.Archived, Brief: req.Brief}, &res)
 				if err != nil {
 					s.err = "The host did not answer: " + err.Error()
 				} else {
@@ -180,7 +181,7 @@ func baseReport(s protocol.ControlSession) protocol.ControlSessionReport {
 		}
 	}
 	if len(s.Requests) > 0 {
-		r.Needs = s.AllNeeds()
+		r.Needs = protocol.BriefNeeds(s.AllNeeds())
 	}
 	if len(r.Needs) == 0 && s.State == protocol.HookStateNeedsInput && s.NeedsInputSince != nil {
 		r.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Text: "It asked for a permission or an answer.", Since: *s.NeedsInputSince}}}
@@ -193,9 +194,9 @@ func baseReport(s protocol.ControlSession) protocol.ControlSessionReport {
 	return r
 }
 
-// sessionReports reports on this daemon's own sessions that are not archived. Host, task and what follows from the time are for the caller to fill in.
-func (d *Daemon) sessionReports(ctx context.Context) []protocol.ControlSessionReport {
-	snaps := d.sessions.List("", false)
+// sessionReports reports on this daemon's own sessions, the archived ones only if asked for, and without what git says when brief. Host, task and what follows from the time are for the caller to fill in.
+func (d *Daemon) sessionReports(ctx context.Context, archived, brief bool) []protocol.ControlSessionReport {
+	snaps := d.sessions.List("", archived)
 	// The sessions at work are the first to ask git for, which may run out of time.
 	slices.SortStableFunc(snaps, func(a, b protocol.SessionSnapshot) int {
 		return cmp.Or(quietRank(a)-quietRank(b), b.UpdatedAt.Compare(a.UpdatedAt))
@@ -208,6 +209,9 @@ func (d *Daemon) sessionReports(ctx context.Context) []protocol.ControlSessionRe
 	for i, snap := range snaps {
 		var ws protocol.Workspace
 		out[i], ws = d.sessionReport(snap)
+		if brief || snap.Archived {
+			continue
+		}
 		g.Go(func() error {
 			d.readBranch(ctx, &out[i], snap, ws)
 			return nil
@@ -228,7 +232,8 @@ func quietRank(a protocol.SessionSnapshot) int {
 func (d *Daemon) sessionReport(snap protocol.SessionSnapshot) (protocol.ControlSessionReport, protocol.Workspace) {
 	r := baseReport(d.controlSession(snap))
 	r.Error, r.WaitingFor = snap.LastError, waitingFor(snap)
-	last := snap.UpdatedAt
+	last, updated := snap.UpdatedAt, snap.UpdatedAt
+	r.UpdatedAt = &updated
 	if at, ok := d.sessions.LastProgressAt(snap.ID); ok {
 		last = at
 	}
@@ -360,15 +365,25 @@ func observedPhase(snap protocol.SessionSnapshot) string {
 // askedNeeds are the open permission requests and questions of a session.
 func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNeed {
 	var out []protocol.ControlNeed
-	add := func(id, kind string, since time.Time, routine bool, text ...string) {
-		out = append(out, protocol.ControlNeed{RequestID: id, SessionNeed: protocol.SessionNeed{Kind: kind, Routine: routine, Text: protocol.PreviewText(redactDiagnostic(d.secretRedactor(snap.WorkspaceID).Redact(cmp.Or(text...)))), Since: since.UTC()}})
+	add := func(id, kind string, since time.Time, routine bool, req *protocol.ControlRequest, text ...string) {
+		out = append(out, protocol.ControlNeed{RequestID: id, Request: req, SessionNeed: protocol.SessionNeed{Kind: kind, Routine: routine, Text: protocol.PreviewText(redactDiagnostic(d.secretRedactor(snap.WorkspaceID).Redact(cmp.Or(text...)))), Since: since.UTC()}})
 	}
 	for _, p := range snap.PendingPermissions {
+		tool := protocol.ToolLabel(p.ToolName)
 		what := cmp.Or(p.Command, p.FilePath, p.Description, p.Title)
-		if what != "" && p.ToolName != "" {
-			what = p.ToolName + ": " + what
+		if what == p.ToolName {
+			what = ""
 		}
-		add(p.ID, protocol.NeedApproval, p.CreatedAt, false, what, p.ToolName, "a permission")
+		if what == "" && len(p.Input) > 0 {
+			// The tools of MCP servers have no other description.
+			if b, err := json.Marshal(p.Input); err == nil {
+				what = string(b)
+			}
+		}
+		if what != "" && tool != "" {
+			what = tool + ": " + what
+		}
+		add(p.ID, protocol.NeedApproval, p.CreatedAt, false, d.permissionAsked(snap, p), what, tool, "a permission")
 	}
 	for _, q := range snap.PendingQuestions {
 		kind, text := protocol.NeedInput, q.Title
@@ -385,7 +400,7 @@ func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNee
 			kind, text = protocol.NeedApproval, cmp.Or(q.Title, "a plan")
 		}
 		_, routine := protocol.RoutineAnswers(q)
-		add(q.ID, kind, q.CreatedAt, routine, text, "a question")
+		add(q.ID, kind, q.CreatedAt, routine, d.questionAsked(snap, q), text, "a question")
 	}
 	return out
 }

@@ -5,7 +5,7 @@ package metadata
 import (
 	"context"
 	"fmt"
-	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -65,24 +65,76 @@ func (s *Service) SuggestReplies(ctx context.Context, cwd, prompt, reply string,
 	return cleanSuggestedReplies(out.Replies), nil
 }
 
-// suggestedReplyMark is the mark of a list a model puts before a reply.
-var suggestedReplyMark = regexp.MustCompile(`^(?:[-*•>]|\d{1,2}[.)、]) *`)
+// stripSuggestedReplyMark removes a leading list marker matching ^(?:[-*•>]|\d{1,2}[.)、]) *.
+func stripSuggestedReplyMark(s string) string {
+	if s == "" {
+		return s
+	}
+	i := 0
+	switch s[0] {
+	case '-', '*', '>':
+		i = 1
+	case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		d := 1
+		if len(s) > 1 && s[1] >= '0' && s[1] <= '9' {
+			d = 2
+		}
+		if d < len(s) {
+			if s[d] == '.' || s[d] == ')' {
+				i = d + 1
+			} else if strings.HasPrefix(s[d:], "、") {
+				i = d + len("、")
+			}
+		}
+	default:
+		if strings.HasPrefix(s, "•") {
+			i = len("•")
+		}
+	}
+	if i == 0 {
+		return s
+	}
+	for i < len(s) && s[i] == ' ' {
+		i++
+	}
+	return s[i:]
+}
+
+func toLowerKeyFast(s string) string {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'A' && c <= 'Z') || c >= utf8.RuneSelf {
+			return strings.ToLower(s)
+		}
+	}
+	return s
+}
 
 // cleanSuggestedReplies puts each reply on one line, without a list mark, quotation marks or a final period, and drops repeats and the ones too long to be picked.
 func cleanSuggestedReplies(list []string) []string {
+	if len(list) == 0 {
+		return nil
+	}
 	var out []string
-	seen := map[string]bool{}
+	var seenBuf [8]string
+	seen := seenBuf[:0]
 	for _, reply := range list {
-		reply = suggestedReplyMark.ReplaceAllString(collapseSpaces(reply), "")
+		reply = stripSuggestedReplyMark(collapseSpaces(reply))
 		reply = strings.TrimSpace(strings.Trim(reply, "\"'`“”‘’「」『』"))
 		if !strings.HasSuffix(reply, "..") {
 			reply = strings.TrimRight(reply, ".。")
 		}
-		key := strings.ToLower(reply)
-		if reply == "" || seen[key] || utf8.RuneCountInString(reply) > maxSuggestedReplyChars {
+		if reply == "" || utf8.RuneCountInString(reply) > maxSuggestedReplyChars {
 			continue
 		}
-		seen[key] = true
+		key := toLowerKeyFast(reply)
+		if slices.Contains(seen, key) {
+			continue
+		}
+		seen = append(seen, key)
+		if out == nil {
+			out = make([]string, 0, min(len(list), protocol.MaxSuggestedReplies))
+		}
 		if out = append(out, reply); len(out) == protocol.MaxSuggestedReplies {
 			break
 		}

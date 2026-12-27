@@ -274,9 +274,9 @@ func (s *controlPagesServer) controlStatus(ctx context.Context) (controlPageData
 		}
 		s.data = controlPageData{s.d.control.status(context.WithoutCancel(ctx)), ledger}
 		for i, h := range s.data.Hosts {
-			// The page needs to know what is short and how much; the processes and disks behind it stay off the network.
+			// The page needs to know what is short and how much; the processes and disks behind it stay off the network, and so does what a session replied.
 			for n := range h.Sessions {
-				h.Sessions[n].Requests = nil
+				h.Sessions[n].Requests, h.Sessions[n].Result = nil, nil
 			}
 			if h.Load != nil {
 				load := &protocol.HookHost{Level: h.Load.Level}
@@ -355,6 +355,7 @@ func (d *Daemon) createControlLink(ctx context.Context, issuerPerms sessionPermi
 	if err := d.store.CreatePrincipal(p, token); err != nil {
 		return res, err
 	}
+	d.accessEvent(protocol.HookAuthIssued, p)
 	return protocol.CreateControlLinkResponse{Principal: p, Token: token, Pages: d.controlPages(ctx)}, nil
 }
 

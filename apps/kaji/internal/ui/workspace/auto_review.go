@@ -102,14 +102,14 @@ func autoReviewRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.Node
 func AutoReviewSummary(cx *core.Scope, r protocol.AutoReview) string {
 	if r.Source == protocol.AutoReviewSourcePlugin {
 		if r.Decision == protocol.AutoReviewBlock {
-			return locales.PluginPermissionBlocked(cx, r.PluginID, r.ToolName)
+			return locales.PluginPermissionBlocked(cx, r.PluginID, protocol.ToolLabel(r.ToolName))
 		}
-		return locales.PluginPermissionAllowed(cx, r.PluginID, r.ToolName)
+		return locales.PluginPermissionAllowed(cx, r.PluginID, protocol.ToolLabel(r.ToolName))
 	}
 	if r.Decision == protocol.AutoReviewBlock {
-		return locales.AutoReviewBlocked(cx, r.ToolName)
+		return locales.AutoReviewBlocked(cx, protocol.ToolLabel(r.ToolName))
 	}
-	return locales.AutoReviewAllowed(cx, r.ToolName)
+	return locales.AutoReviewAllowed(cx, protocol.ToolLabel(r.ToolName))
 }
 
 // AutoReviewNote explains on a permission card why auto mode asks the user: a consent boundary its static policy never approves, the reviewer being unavailable, or the reviewer's own reason.
