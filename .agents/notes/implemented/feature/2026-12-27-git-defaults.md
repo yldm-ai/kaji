@@ -13,7 +13,7 @@ New work always started from the default branch of its repository, on a branch t
 - The base branch counts in every repository that has it, on the computer or on origin. The others keep their own default branch. `git.BaseBranch` is asked wherever new work begins; `git.DefaultBranch` stays the answer where Kaji compares or decides whether work has landed, because a wrong answer there could delete something.
 - A project keeps the branch it starts from (`Project.DefaultBranch`). When the choice changes, the daemon brings all projects in line and tells its clients. A client no longer writes that field back from an old copy.
 - Pushing after a commit is off at first and concerns the Commit… window, the one place that commits and does not push. The button then says "Commit & push". It never forces, and it does not push the branch the work goes back to, where a push asks first in the rest of the app. A push that fails is shown as one, with the commit kept.
-- Git itself judges the names (`git check-ref-format`), when they are chosen and not when the next session starts.
+- Git itself judges the names (`git check-ref-format`), when they are chosen and not when the next session starts. `git.CheckBranchDefaults` does so for the app and for `kaji daemon config set`. Only a value that changes is judged, so a bad name that is in `config.yaml` already does not keep the daemon from starting.
 
 ## Alternatives considered
 
@@ -29,5 +29,5 @@ New work always started from the default branch of its repository, on a branch t
 
 ## Verification required
 
-- `TestNewWorkFollowsTheGitDefaults` in `packages/daemon/server`, `TestAutoBranchNamesDoNotCollide` in `packages/daemon/git`, `TestAutoNameKeepsTheStatusGitCouldNotRead` for the prefix of a name a model found.
+- `TestNewWorkFollowsTheGitDefaults` in `packages/daemon/server`, `TestAutoBranchNamesDoNotCollide` in `packages/daemon/git`, `TestSetRefusesBranchDefaultsGitDoesNotTake` in `packages/daemon/config`, `TestAutoNameKeepsTheStatusGitCouldNotRead` for the prefix of a name a model found.
 - The scenarios `TestKajiShipPrimaryAction` (the window pushes, and does not on the default branch) and `TestKajiAcceptSettings`.

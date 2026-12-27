@@ -76,7 +76,7 @@ type Service struct {
 	unmerged sync.Map
 
 	folderSearches folderSearches
-}
+	}
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
 
@@ -1549,6 +1549,23 @@ func (s *Service) CheckBranchName(ctx context.Context, name string) error {
 	}
 	if _, err := runGit(ctx, "", "check-ref-format", "refs/heads/"+name); err != nil {
 		return fmt.Errorf("invalid branch name %q", name)
+	}
+	return nil
+}
+
+// CheckBranchDefaults refuses a branch prefix or a base branch in next that differs from the one in current and that git would refuse once new work starts. It takes the space around both away.
+func CheckBranchDefaults(ctx context.Context, next *protocol.WorktreesConfig, current protocol.WorktreesConfig) error {
+	next.BranchPrefix, next.Base = strings.TrimSpace(next.BranchPrefix), strings.TrimSpace(next.Base)
+	if prefix := next.BranchPrefix; prefix != "" && prefix != strings.TrimSpace(current.BranchPrefix) {
+		if len(prefix) > protocol.MaxBranchPrefix {
+			return fmt.Errorf("the prefix of new branches can have %d characters: %s", protocol.MaxBranchPrefix, prefix)
+		}
+		if validateBranchName(ctx, "", prefix+"a") != nil {
+			return fmt.Errorf("a branch cannot begin with %q", prefix)
+		}
+	}
+	if next.Base != "" && next.Base != strings.TrimSpace(current.Base) {
+		return validateBranchName(ctx, "", next.Base)
 	}
 	return nil
 }
