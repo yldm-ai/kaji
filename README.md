@@ -106,6 +106,30 @@ kaji project sync <project-id> --to <host>   # clone it on another connected com
 
 A build without a GitHub app of its own needs `--client-id` once, with the client ID of an [OAuth app](https://github.com/settings/developers) that has device flow enabled. The token stays in the daemon's secret store: sessions do not get it, and it is not sent to other computers.
 
+### Credentials for connected hosts
+
+One command gives every connected host credentials of its own, now and whenever one joins. Run it once, on the computer that is signed in with `everyapi auth login` and `gh auth login`:
+
+```sh
+kaji host credentials enable --quota 50 --repo owner/repo
+kaji host add --ssh user@server --bootstrap --service      # nothing to sign in to there
+kaji host credentials                                      # who has what, until when; --all also lists what was revoked
+kaji host credentials disable                              # revokes everything
+```
+
+- **EveryAPI:** each host gets a token that spends at most the quota in 30 days and is then replaced. It can use models and cannot manage your account. The `everyapi` CLI and Claude Code are installed on a host that lacks them, unless `node_credentials.install_agents` is false.
+- **GitHub:** each host gets a deploy key per repository, for those named with `--repo` and for the projects it shares with this computer. The private key is made on the host and never leaves it. Hosts can clone and push but not open pull requests. Your `gh` account needs the right to administer the repositories.
+- **Anything else:** `node_credentials.tools` in `config.yaml` names a command that issues a credential, one that revokes it, and the file it goes to on the host. The commands get `KAJI_CREDENTIAL_NAME`, `KAJI_NODE_NAME` and `KAJI_EXPIRES_AT`:
+
+  ```yaml
+  node_credentials:
+    tools:
+      - {name: npm, issue: ./issue-npm-token, revoke: ./revoke-npm-token, file: .npmrc}
+  ```
+- Removing a host, on any computer of the fleet, revokes its credentials. So does an absence of 37 days. This computer has to run for that; until then an EveryAPI token still ends by its own expiry.
+- A host where somebody signed in to EveryAPI or GitHub keeps that sign-in and gets no other. Credentials only go over SSH, `wss://`, AnyTLS or Tailscale.
+- Sessions on a host run as the same user as Kaji, so they can read that host's credentials. The limits and the revocation are what bounds them.
+
 ### Cloud nodes
 
 Kaji can create virtual machines in your own account at AWS, Google Cloud, Azure, Alibaba Cloud, Tencent Cloud or Volcengine. Each one runs a Kaji daemon and joins the connected hosts, so placement can put work on it. After 30 minutes without work, the daemon that created it destroys it.

@@ -662,6 +662,14 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgCloudActivityReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleNodeCredentialsRPC(ctx, c, sm)
+	},
+		protocol.MsgNodeCredentialsListReq,
+		protocol.MsgNodeCredentialsPrepareReq,
+		protocol.MsgNodeCredentialsInstallReq,
+		protocol.MsgNodeCredentialsClearReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleControlRPC(ctx, c, sm)
 	},
 		protocol.MsgControlWatchReq,

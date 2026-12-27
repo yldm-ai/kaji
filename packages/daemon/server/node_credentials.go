@@ -1,0 +1,175 @@
+//go:build !js
+
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/nodecreds"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// NodeCredentialOptions replace the accounts that credentials come from and the computer they go to (tests).
+type NodeCredentialOptions struct {
+	Tokens     nodecreds.Tokens
+	DeployKeys cloud.DeployKeys
+	Node       nodecreds.NodeOptions
+}
+
+func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
+	home, _ := os.UserHomeDir()
+	node := nodecreds.NodeOptions{
+		Dir: filepath.Join(d.cfgMgr.HomeDir(), "node-credentials"), Home: home, EveryAPIFile: providers.EveryAPICredentials(),
+		SignedInToGitHub: d.signedInToGitHub, Projects: d.projectRemotes, Mask: d.secrets.Mask, Changed: d.credentialsChanged,
+	}
+	o := nodecreds.Options{
+		Store: d.store, Tokens: cloud.NewEveryAPI(), DeployKeys: cloud.NewGitHub(), RunTool: runNodeTool, Hosts: credentialHosts{d}, Projects: d.projectRemotes,
+		Self: d.cfgMgr.ServerID(), Logger: d.logger(),
+		Settings: func() protocol.NodeCredentials {
+			// Loading the config checked them already.
+			s, _ := d.cfgMgr.Config().NodeCredentials.Resolve()
+			s.Enabled = s.Enabled && !d.opts.StudioPractice
+			return s
+		},
+		CloudNodes: func() ([]string, error) {
+			list, err := d.store.ListCloudNodes()
+			ids := make([]string, len(list))
+			for i, n := range list {
+				ids[i] = "cloud-" + n.Node.ID
+			}
+			return ids, err
+		},
+		Left: func() bool {
+			members, err := d.store.FleetMembers()
+			return err == nil && members[d.cfgMgr.ServerID()].Left()
+		},
+	}
+	if t := d.opts.NodeCredentials; t != nil {
+		o.Tokens, o.DeployKeys = t.Tokens, t.DeployKeys
+		node.Home, node.EveryAPIFile, node.SignedInToGitHub, node.Install = t.Node.Home, t.Node.EveryAPIFile, t.Node.SignedInToGitHub, t.Node.Install
+	} else if d.opts.Cloud != nil {
+		// A test with clouds of its own must not reach the accounts of whoever runs it.
+		o.Tokens, o.DeployKeys = nil, d.opts.Cloud.DeployKeys
+	}
+	o.Node = nodecreds.NewNode(node)
+	d.credNode = o.Node
+	return nodecreds.NewManager(o)
+}
+
+// credentialHosts are the connected hosts as the issuer of credentials sees them.
+type credentialHosts struct{ d *Daemon }
+
+func (h credentialHosts) List() ([]protocol.ConnectedHost, error) { return h.d.listHosts() }
+
+func (h credentialHosts) Supports(id string) bool {
+	cli, _, err := h.d.conn.links.Client(id)
+	return err == nil && cli.ServerInfo().Features.NodeCredentials
+}
+
+func (h credentialHosts) Call(ctx context.Context, id, msgType string, req, out any) error {
+	return h.d.conn.links.Call(ctx, id, msgType, req, out)
+}
+
+// signedInToGitHub reports whether the user gave this computer access to GitHub, with gh or in Kaji.
+func (d *Daemon) signedInToGitHub(ctx context.Context) bool {
+	if st, err := d.imports.github.Status(); err == nil && st.Connected {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	// It reads the sign-in from this computer and asks nobody.
+	return exec.CommandContext(ctx, "gh", "auth", "token", "--hostname", "github.com").Run() == nil
+}
+
+// projectRemotes lists the addresses of the projects of this daemon.
+func (d *Daemon) projectRemotes(context.Context) []string {
+	projects, err := d.store.ListProjects()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, p := range projects {
+		if p.RemoteURL != "" {
+			out = append(out, withoutLogin(p.RemoteURL))
+		}
+	}
+	return out
+}
+
+// credentialsChanged has the providers of EveryAPI looked at again and everyone told.
+func (d *Daemon) credentialsChanged() {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID} {
+			if _, err := d.providers().Refresh(ctx, id); err != nil {
+				d.logger().Debug("look at a provider after its credentials changed", "provider", id, "err", err)
+			}
+		}
+	}()
+}
+
+func runNodeTool(ctx context.Context, command string, env []string) (string, error) {
+	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd.Env = append(os.Environ(), env...)
+	cmd.WaitDelay = time.Second
+	var out, problem bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &problem
+	if err := cmd.Run(); err != nil {
+		// Not the standard output, which can hold the credential.
+		text := strings.TrimSpace(problem.String())
+		return "", fmt.Errorf("its command failed: %w: %s", err, text[max(len(text)-300, 0):])
+	}
+	return out.String(), nil
+}
+
+// handleNodeCredentialsRPC serves node.credentials.*. The requests wait for programs, so they run off the client's read loop.
+func (d *Daemon) handleNodeCredentialsRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+	serve := func(respType string, req any, fn func() (any, error)) {
+		if req != nil && json.Unmarshal(sm.Data, req) != nil {
+			// The parser's error could quote a credential.
+			d.sendSessionReply(client, respType, sm.RequestID, nil, errors.New("the request cannot be read"))
+			return
+		}
+		go func() {
+			if d.opts.StudioPractice && req != nil {
+				d.sendSessionReply(client, respType, sm.RequestID, nil, errors.New("a practice daemon takes no credentials"))
+				return
+			}
+			data, err := fn()
+			d.sendSessionReply(client, respType, sm.RequestID, data, err)
+		}()
+	}
+	switch sm.Type {
+	case protocol.MsgNodeCredentialsListReq:
+		serve(protocol.MsgNodeCredentialsListResp, nil, func() (any, error) { return d.nodeCreds.List() })
+	case protocol.MsgNodeCredentialsPrepareReq:
+		var req protocol.NodePrepareRequest
+		serve(protocol.MsgNodeCredentialsPrepareResp, &req, func() (any, error) { return d.credNode.Prepare(ctx, req) })
+	case protocol.MsgNodeCredentialsInstallReq:
+		var req protocol.NodeInstallRequest
+		serve(protocol.MsgNodeCredentialsInstallResp, &req, func() (any, error) { return nil, d.credNode.Install(ctx, req) })
+	case protocol.MsgNodeCredentialsClearReq:
+		var req protocol.NodeClearRequest
+		serve(protocol.MsgNodeCredentialsClearResp, &req, func() (any, error) {
+			if req.Issuer == "" {
+				return nil, errors.New("the issuer is missing")
+			}
+			return nil, d.credNode.Clear(ctx, req.Issuer)
+		})
+	default:
+		return false
+	}
+	return true
+}
