@@ -98,7 +98,7 @@ func SwarmPanel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	app, cl, res := startSwarm(ctx, t, core.Size{Width: 1280, Height: 820}, core.IdiomDesktop)
-	app.WaitFor("id:ws-row-"+res.Workspace.ID, 15*time.Second)
+	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
 	app.WaitFor("id:session-conversation", 5*time.Second)
 	sw := swarmWaits(ctx, t, app, cl)
