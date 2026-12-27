@@ -1,7 +1,7 @@
 version: 1
 title: "Kaji: コーディングエージェント"
 subtitle: Mac で進む作業を手元で確認
-keywords: [コーディング, エージェント, AI, 開発, コードレビュー, 差分, git, ターミナル, リモート, プログラミング, linux, mac]
+keywords: [コーディング, エージェント, AI, 開発, コードレビュー, 差分, git, プルリクエスト, リモート, プログラミング, linux, mac]
 support_url: https://github.com/yldm-ai/kaji/issues
 marketing_url: https://kaji.yldm.ai/ja
 privacy_policy_url: https://kaji.yldm.ai/ja/privacy

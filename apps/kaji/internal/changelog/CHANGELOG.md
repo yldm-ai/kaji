@@ -249,6 +249,7 @@
 - Scroll up in a long conversation on a phone and a new button lists your own messages, each of which leads back to its turn.
 - A phone lets you feel when the turn you are watching ends, and differently when it failed.
 - Hold the icon of the phone app to start a conversation, to dictate one at once, or to open the session that waits for you.
+- On an iPad, Kaji starts in the language of the system instead of in Chinese, and Settings no longer offers updates on an iPhone or iPad, where the App Store brings them.
 - On an iPad and an unfolded phone, the lists stay on the left while a conversation, a computer or a page of Settings opens beside them; turning or folding keeps your draft and your place.
 - On phones, the new Hosts tab shows the load of every computer and starts a session on the one you pick, and the bell in Control opens one page for notifications and push addresses.
 - Phone message copy now matches the readable assistant reply shown on screen while keeping user prompts verbatim.

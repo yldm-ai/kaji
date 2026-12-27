@@ -16,7 +16,8 @@ GIVE WORK
 READ WHAT CHANGED
 - Go through the changes file by file and comment on a line.
 - Commit, push and open a pull request.
-- Use the terminal and the files of the computer, and look at the page a session is building.
+- Read the files of the project and the checks of a pull request, and look at the page a session is building.
+- Take over the screen of your computer when you need it.
 
 ON IPAD
 - The list and the session stand side by side.

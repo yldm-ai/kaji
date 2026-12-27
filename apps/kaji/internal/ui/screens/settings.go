@@ -666,29 +666,32 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					}),
 			},
 		}),
-		motion.FormSection{
-			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
-			Children: []core.Node{
-				settingItem(cx, app, "updates.check", motion.FormRow{
-					TitleFunc: func() string {
-						if app.LocalRevision() != "" {
-							return "Kaji · " + appVersion(cx, app)
-						}
-						return locales.SettingsUpToDate(cx, appVersion(cx, app))
-					},
-					Control: motion.Action{
-						TestID:   "settings-check-updates",
-						TextFunc: func() string { return locales.SettingsCheckUpdates(cx) },
-						Icon:     lucide.RefreshCw,
-						Variant:  ui.ButtonOutline,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { updater.Check(cx) },
-					},
-				}),
-				updateModeRow(cx, app),
-				updateChannelRow(cx, app),
-			},
-		},
+		// The store updates the app on a phone and a tablet, and About has its version.
+		core.Show{When: func() bool { return !SettingsOnTouch(cx) }, Then: func(cx *core.Scope) core.Node {
+			return motion.FormSection{
+				TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
+				Children: []core.Node{
+					settingItem(cx, app, "updates.check", motion.FormRow{
+						TitleFunc: func() string {
+							if app.LocalRevision() != "" {
+								return "Kaji · " + appVersion(cx, app)
+							}
+							return locales.SettingsUpToDate(cx, appVersion(cx, app))
+						},
+						Control: motion.Action{
+							TestID:   "settings-check-updates",
+							TextFunc: func() string { return locales.SettingsCheckUpdates(cx) },
+							Icon:     lucide.RefreshCw,
+							Variant:  ui.ButtonOutline,
+							Size:     ui.SizeSmall,
+							OnPress:  func() { updater.Check(cx) },
+						},
+					}),
+					updateModeRow(cx, app),
+					updateChannelRow(cx, app),
+				},
+			}
+		}},
 		crashReportsSection(cx, app),
 	}
 }
