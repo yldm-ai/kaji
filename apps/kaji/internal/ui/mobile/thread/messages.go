@@ -290,6 +290,9 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		}
 		return core.View{TestID: "remote-stop-row", Children: []core.Node{phoneNote(cx, icon, color, func() string { return workspace.RemoteStopText(cx, *s) })}}
 	}
+	if a := first.Item.ChatAnswer; a != nil {
+		return core.View{TestID: "chat-answer-row", Children: []core.Node{phoneNote(cx, workspace.ChatAnswerIcon(*a), colors.Faint, func() string { return workspace.ChatAnswerText(cx, *a) })}}
+	}
 	if h := first.Item.Handover; h != nil {
 		return core.View{TestID: "model-handover-row", Children: []core.Node{phoneNote(cx, lucide.ArrowRightLeft, colors.Waiting, func() string { return withReason(workspace.ModelHandoverText(cx, app, first.Item), h.Error) })}}
 	}

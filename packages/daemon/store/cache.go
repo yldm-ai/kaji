@@ -471,6 +471,10 @@ func cloneTimelineRows(src []protocol.TimelineRow) []protocol.TimelineRow {
 			cp := *it.RemoteRuns
 			it.RemoteRuns = &cp
 		}
+		if it.ChatAnswer != nil {
+			cp := *it.ChatAnswer
+			it.ChatAnswer = &cp
+		}
 		if it.Limit != nil {
 			cp := *it.Limit
 			it.Limit = &cp
