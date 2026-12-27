@@ -871,7 +871,7 @@ func (s *Service) probeOpenCodeGo(ctx context.Context, agg localAgg) reading {
 	token := firstEnv("OPENCODE_API_KEY", "OPENCODE_GO_API_KEY")
 	if token == "" {
 		home, _ := os.UserHomeDir()
-		token = readJSONTokenField(filepath.Join(home, ".local", "share", "opencode", "auth.json"), "key", "access_token", "token")
+		token = openCodeKey(filepath.Join(home, ".local", "share", "opencode", "auth.json"))
 	}
 	if token == "" {
 		return fallbackLocal(snap, agg, protocol.UsageErrorNoCredentials, "No OpenCode Go credentials found")
@@ -910,6 +910,27 @@ func (s *Service) probeOpenCodeGo(ctx context.Context, agg localAgg) reading {
 		}
 	}
 	return snap
+}
+
+// openCodeKey reads the key of OpenCode's own service, "" without one. The file holds an entry for every vendor the user signed in to from OpenCode, so only the entries of OpenCode itself are looked at.
+func openCodeKey(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var entries map[string]json.RawMessage
+	if json.Unmarshal(b, &entries) != nil {
+		return ""
+	}
+	for _, id := range []string{"opencode-go", "opencode"} {
+		var entry struct {
+			Key string `json:"key"`
+		}
+		if json.Unmarshal(entries[id], &entry) == nil && strings.TrimSpace(entry.Key) != "" {
+			return strings.TrimSpace(entry.Key)
+		}
+	}
+	return ""
 }
 
 func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) reading {

@@ -147,3 +147,40 @@ func TestUsageCollectorsRealHTTPParsing(t *testing.T) {
 		t.Fatalf("expected only claude when filtered, got %+v", filtered)
 	}
 }
+
+// OpenCode keeps the keys of every vendor the user signed in to in one file. Only its own may go to its own service.
+func TestOpenCodeUsageReadsItsOwnKey(t *testing.T) {
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(`{"rolling":{"used_percent":15}}`))
+	}))
+	defer srv.Close()
+	for _, tc := range []struct{ name, auth, want string }{
+		{"other vendors only", `{"openai":{"type":"api","key":"other-key"},"site":{"type":"wellknown","key":"K","token":"other-token"}}`, ""},
+		{"its own among others", `{"anthropic":{"type":"api","key":"other-key"},"opencode-go":{"type":"api","key":"go-key"},"openai":{"type":"api","key":"other-key"}}`, "Bearer go-key"},
+		{"the key of OpenCode Zen", `{"openai":{"type":"api","key":"other-key"},"opencode":{"type":"api","key":"zen-key"}}`, "Bearer zen-key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sent = nil
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("OPENCODE_API_KEY", "")
+			t.Setenv("OPENCODE_GO_API_KEY", "")
+			dir := filepath.Join(home, ".local", "share", "opencode")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(tc.auth), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			svc := NewService(nil)
+			svc.endpoints.OpenCodeGo = srv.URL
+			svc.probeOpenCodeGo(t.Context(), localAgg{})
+			if got := strings.Join(sent, ","); got != tc.want {
+				t.Fatalf("sent %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
