@@ -150,6 +150,7 @@ func TestTurnTimeCounterSkipsPauseAndSleep(t *testing.T) {
 }
 
 func TestTurnTimeLimitWarnsOnceAndStops(t *testing.T) {
+	t.Parallel()
 	mgr := newLimitTestManager(t, &turnLimitProvider{}, protocol.DaemonConfig{TurnMaxMinutes: 2})
 	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{})
 	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hang"})
@@ -179,6 +180,7 @@ func TestTurnTimeLimitWarnsOnceAndStops(t *testing.T) {
 }
 
 func TestTurnTimeLimitExcludesPermissionWait(t *testing.T) {
+	t.Parallel()
 	mgr := newLimitTestManager(t, &turnLimitProvider{}, protocol.DaemonConfig{TurnMaxMinutes: 1})
 	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{})
 	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "ask"})
@@ -195,6 +197,7 @@ func TestTurnTimeLimitExcludesPermissionWait(t *testing.T) {
 }
 
 func TestTurnCostLimitStopsTurn(t *testing.T) {
+	t.Parallel()
 	mgr := newLimitTestManager(t, &turnLimitProvider{}, protocol.DaemonConfig{TurnMaxCostUSD: 1})
 	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{})
 	// The provider's counter is cumulative: 0.5, 0.85 and 1.2 USD into the turn.
@@ -266,6 +269,7 @@ func TestCostLimitsSkipProviderWithoutCost(t *testing.T) {
 }
 
 func TestCostCapHoldsNextTurnAndKeepsQueue(t *testing.T) {
+	t.Parallel()
 	prov := &turnLimitProvider{}
 	mgr := newLimitTestManager(t, prov, protocol.DaemonConfig{SessionMaxCostUSD: 1})
 	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{})
@@ -329,6 +333,7 @@ func TestCostCapHoldsNextTurnAndKeepsQueue(t *testing.T) {
 }
 
 func TestRaisingTurnLimitContinuesStoppedTurn(t *testing.T) {
+	t.Parallel()
 	prov := &turnLimitProvider{}
 	mgr := newLimitTestManager(t, prov, protocol.DaemonConfig{TurnMaxMinutes: 1})
 	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{})
@@ -354,6 +359,7 @@ func TestRaisingTurnLimitContinuesStoppedTurn(t *testing.T) {
 }
 
 func TestChildBudgetWarnsHoldsAndNotifiesParent(t *testing.T) {
+	t.Parallel()
 	prov := &turnLimitProvider{}
 	mgr := newLimitTestManager(t, prov, protocol.DaemonConfig{ChildSessionDefaultBudget: protocol.ChildBudget{Turns: 3}})
 	lead := createLimitSession(t, mgr, protocol.CreateSessionRequest{})

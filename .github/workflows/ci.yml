@@ -33,6 +33,7 @@ jobs:
       - run: .github/scripts/carry-desktop_test.sh
       - run: .github/scripts/finish-desktop_test.sh
       - run: .github/scripts/dev-version_test.sh
+      - run: GOWORK=off go -C .github/scripts/gotest test -trimpath ./...
       - run: shellcheck packages/daemon/cloud/images/*.sh
       - run: packages/daemon/cloud/images/build_test.sh
       - run: shellcheck deploy/pve9/*.sh
@@ -66,8 +67,8 @@ jobs:
           git config --global user.name 'Kaji CI'
           git config --global user.email 'ci@example.invalid'
           modules=(./packages/{protocol,sshtunnel,relay,client,daemon}/... ./apps/cli/...)
-          go vet "${modules[@]}"
-          go test -timeout 15m "${modules[@]}"
+          go vet -trimpath "${modules[@]}"
+          GOWORK=off go -C .github/scripts/gotest run -trimpath . --scope backend --profile --timeout 15m "${modules[@]}"
       - run: make cli
       - name: Archive the Linux CLI
         run: tar -C bin -czf kaji-linux-amd64.tar.gz kaji
@@ -110,8 +111,8 @@ jobs:
       - name: Test the public stage module without the private desktop dependency
         run: |
           go work edit -dropuse=./apps/kaji
-          go vet ./apps/kaji/tools/kaji-stage/...
-          go test ./apps/kaji/tools/kaji-stage/...
+          go vet -trimpath ./apps/kaji/tools/kaji-stage/...
+          go test -trimpath ./apps/kaji/tools/kaji-stage/...
 
   desktop:
     name: Desktop with local voice

@@ -11,6 +11,7 @@ import (
 
 // TestSideChatOnlyReads starts a side chat of a session with full access, lets it change things, and holds it back again.
 func TestSideChatOnlyReads(t *testing.T) {
+	t.Parallel()
 	prov := &recordingProvider{id: "plain"}
 	mgr, _ := newRewindTestManager(t, prov)
 	parent := runTurns(t, mgr, "plain", "hi")

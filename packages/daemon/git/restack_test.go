@@ -26,6 +26,7 @@ func restackRepo(t *testing.T) *testRepo {
 }
 
 func TestPrepareRestackRecordsHeadAndSavesBackupRef(t *testing.T) {
+	t.Parallel()
 	r := restackRepo(t)
 	now := time.Unix(1_800_000_000, 0)
 	got, err := r.svc.PrepareRestack(r.ctx, r.dir, "main", now)
@@ -56,6 +57,7 @@ func TestPrepareRestackRecordsHeadAndSavesBackupRef(t *testing.T) {
 }
 
 func TestPrepareRestackRefusals(t *testing.T) {
+	t.Parallel()
 	r := restackRepo(t)
 	r.write("greet.go", "package main // edited\n")
 	if _, err := r.svc.PrepareRestack(r.ctx, r.dir, "main", time.Now()); !errors.Is(err, ErrRestackDirty) {
@@ -78,6 +80,7 @@ func TestPrepareRestackRefusals(t *testing.T) {
 }
 
 func TestVerifyRestackEqualAndMismatch(t *testing.T) {
+	t.Parallel()
 	r := restackRepo(t)
 	rs, err := r.svc.PrepareRestack(r.ctx, r.dir, "main", time.Now())
 	if err != nil {
@@ -127,6 +130,7 @@ func TestVerifyRestackEqualAndMismatch(t *testing.T) {
 }
 
 func TestPrepareRestackNotesPushedBranch(t *testing.T) {
+	t.Parallel()
 	r := restackRepo(t)
 	origin := filepath.Join(r.root, "origin.git")
 	r.gitIn(r.root, "init", "-q", "--bare", "-b", "main", origin)

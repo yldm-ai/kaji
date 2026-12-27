@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -149,6 +150,7 @@ await never
 
 // An agent that ignores the request to stop is killed.
 func TestStoppedTurnKillsAnAgentThatIgnoresIt(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		make func(string) Provider
 		body string
@@ -157,6 +159,7 @@ func TestStoppedTurnKillsAnAgentThatIgnoresIt(t *testing.T) {
 		"pi":  {fakePiProvider, fakePiHandshake + fakePiSpeaks},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			sink := &speechSink{recordingSink: newRecordingSink(), spoke: cancel}
@@ -174,6 +177,7 @@ func TestStoppedTurnKillsAnAgentThatIgnoresIt(t *testing.T) {
 
 // A finished turn ends although the agent, or a command it left running, keeps the process's output open.
 func TestFinishedTurnDoesNotWaitForALingeringAgent(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		make func(string) Provider
 		body string
@@ -188,6 +192,7 @@ echo '{"id":"kaji-4","type":"response","command":"get_session_stats","success":t
 	} {
 		for end, last := range map[string]string{"agent": "exec sleep 30\n", "command": "sleep 30 &\nexit 0\n"} {
 			t.Run(name+"/"+end, func(t *testing.T) {
+				t.Parallel()
 				start := time.Now()
 				res, err := tc.make(scriptedAgent(t, tc.body+last)).RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi"}, newRecordingSink())
 				if err != nil || res.LastText != "working" {
@@ -207,6 +212,7 @@ func allowOnce(context.Context, protocol.SessionPermissionRequest) (protocol.Per
 
 // Closing a Claude session lets Claude Code end its background shells, which run in process groups of their own and outlive a killed parent.
 func TestClaudeCloseLetsItCleanUp(t *testing.T) {
+	t.Parallel()
 	stopped := filepath.Join(t.TempDir(), "stopped")
 	bin := scriptedAgent(t, `trap 'echo stopped > "$STOPPED"; exit 0' TERM
 await '"type":"user"'
@@ -234,6 +240,7 @@ while :; do sleep 0.05; done
 
 // A Claude process that stopped reading its input must not keep a stopped turn running.
 func TestClaudeStopWhileThePromptIsWritten(t *testing.T) {
+	t.Parallel()
 	bin := scriptedAgent(t, "exec sleep 60\n")
 	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
 	ctx, cancel := context.WithCancel(t.Context())
@@ -255,6 +262,7 @@ func TestClaudeStopWhileThePromptIsWritten(t *testing.T) {
 
 // Claude Code writes a message in one line, whatever its size.
 func TestClaudeReadsVeryLongLines(t *testing.T) {
+	t.Parallel()
 	const size = 17 << 20
 	bin := scriptedAgent(t, `case "$*" in *--input-format*) await '"type":"user"';; esac
 printf '{"type":"assistant","session_id":"s","message":{"content":[{"type":"text","text":"'
@@ -265,6 +273,7 @@ case "$*" in *--input-format*) await never;; esac
 `)
 	for name, ask := range map[string]func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error){"session": allowOnce, "one shot": nil} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
@@ -279,6 +288,7 @@ case "$*" in *--input-format*) await never;; esac
 
 // An agent that refuses the turn ends it, also when a child of its launcher still holds the output open.
 func TestRefusedTurnEndsWhileAChildHoldsTheOutput(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		make func(string) Provider
@@ -293,6 +303,7 @@ echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"no such model"}}
 `},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			bin := scriptedAgent(t, "sleep 20 &\n"+tc.body+"await never\n")
 			start := time.Now()
 			_, err := tc.make(bin).RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi"}, newRecordingSink())
@@ -309,19 +320,21 @@ echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"no such model"}}
 // Stopping a turn that is one process also stops the agent behind a launcher, which else goes on and keeps the output open.
 func TestStoppedOneShotTurnStopsTheAgentBehindItsLauncher(t *testing.T) {
 	t.Setenv("KAJI_CODEX_TRANSPORT", "exec")
-	for name, p := range map[string]func(string) Provider{
+	cases := map[string]func(string) Provider{
 		"claude": func(bin string) Provider { return NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin}) },
 		"codex":  func(bin string) Provider { return NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin}) },
 		"plain": func(bin string) Provider {
 			return NewACPProvider(ACPProviderSpec{ID: "fake", Label: "Fake", Command: "fake"}, protocol.ProviderUserConf{BinaryPath: bin})
 		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			started, went := filepath.Join(dir, "started"), filepath.Join(dir, "went-on")
-			bin := scriptedAgent(t, `(echo > "$STARTED"; sleep 6; echo > "$WENT"; sleep 14) &
+	}
+	var wg sync.WaitGroup
+	for name, p := range cases {
+		dir := t.TempDir()
+		bin := scriptedAgent(t, `(echo > "$STARTED"; sleep 6; echo > "$WENT"; sleep 14) &
 wait
 `)
+		wg.Go(func() {
+			started, went := filepath.Join(dir, "started"), filepath.Join(dir, "went-on")
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			go func() {
@@ -335,15 +348,17 @@ wait
 			start := time.Now()
 			_, err := p(bin).RunTurn(ctx, TurnRequest{SessionID: "a", Cwd: dir, Prompt: "hi", Env: map[string]string{"STARTED": started, "WENT": went}}, newRecordingSink())
 			if err == nil {
-				t.Fatal("the stopped turn succeeded")
+				t.Errorf("%s: the stopped turn succeeded", name)
+				return
 			}
 			if took := time.Since(start); took > 15*time.Second {
-				t.Errorf("the stopped turn went on for %s", took)
+				t.Errorf("%s: the stopped turn went on for %s", name, took)
 			}
 			time.Sleep(time.Until(start.Add(8 * time.Second)))
 			if _, err := os.Stat(went); err == nil {
-				t.Error("the agent went on after the turn was stopped")
+				t.Errorf("%s: the agent went on after the turn was stopped", name)
 			}
 		})
 	}
+	wg.Wait()
 }

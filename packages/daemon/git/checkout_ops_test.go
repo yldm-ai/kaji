@@ -94,6 +94,7 @@ func checkoutCode(err error) protocol.CheckoutErrorCode {
 }
 
 func TestMergeToBaseMergeAndSquashRestoreBranch(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.git("checkout", "-b", "feat/a")
 	r.write("feature.txt", "feature\n")
@@ -142,6 +143,7 @@ func TestMergeToBaseRejectsSelfAndDirty(t *testing.T) {
 }
 
 func TestMergeToBaseConflictAbortsAndRestores(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.git("checkout", "-b", "feat/c")
 	r.write("app.txt", "feature side\n")
@@ -177,6 +179,7 @@ func TestMergeToBaseConflictAbortsAndRestores(t *testing.T) {
 }
 
 func TestMergeToBaseUsesBaseWorktree(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	wt := filepath.Join(r.root, "wt-feature")
 	if _, err := r.svc.CreateWorktree(r.ctx, r.dir, "feat/wt", "main", wt); err != nil {
@@ -203,6 +206,7 @@ func TestMergeToBaseUsesBaseWorktree(t *testing.T) {
 }
 
 func TestMergeFromBase(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.git("checkout", "-b", "feat/d")
 	r.git("checkout", "main")
@@ -239,6 +243,7 @@ func TestMergeFromBase(t *testing.T) {
 }
 
 func TestMostAheadBaseRefPrefersOrigin(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	head := r.git("rev-parse", "HEAD")
 	r.write("ahead.txt", "x\n")
@@ -255,6 +260,7 @@ func TestMostAheadBaseRefPrefersOrigin(t *testing.T) {
 }
 
 func TestRenameAndValidateBranch(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.git("checkout", "-b", "feat/old")
 	if _, err := r.svc.RenameBranch(r.ctx, r.dir, "Bad Name"); checkoutCode(err) != protocol.CheckoutErrNotAllowed {
@@ -293,6 +299,7 @@ func TestValidateBranchSlug(t *testing.T) {
 }
 
 func TestCommitDiff(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	root := r.git("rev-parse", "HEAD")
 	r.write("app.txt", "one\nTWO\nthree\n")
@@ -345,6 +352,7 @@ func TestCommitDiff(t *testing.T) {
 }
 
 func TestDiffWithOptionsModes(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.git("checkout", "-b", "feat/e")
 	r.write("committed.txt", "c\n")
@@ -419,6 +427,7 @@ func TestDiffWithOptionsModes(t *testing.T) {
 
 // TestDiffMissingBaseComparesHEAD covers a base branch that no longer exists, as after renaming the checked-out base: the branch comparisons fall back to HEAD instead of failing, so "all" still lists the uncommitted changes.
 func TestDiffMissingBaseComparesHEAD(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.git("branch", "-m", "main", "feat/renamed")
 	r.write("app.txt", "one\ntwo\nfour\n")
@@ -441,6 +450,7 @@ func TestDiffMissingBaseComparesHEAD(t *testing.T) {
 
 // TestDiffBaseOnlyOnOriginComparesOrigin covers a base branch that exists only as origin's, as in a clone of a feature branch: the branch comparisons use origin's base and still list the branch's commits.
 func TestDiffBaseOnlyOnOriginComparesOrigin(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.git("update-ref", "refs/remotes/origin/main", "main")
 	r.git("checkout", "-q", "-b", "feat/x")
@@ -458,6 +468,7 @@ func TestDiffBaseOnlyOnOriginComparesOrigin(t *testing.T) {
 }
 
 func TestDiffTotalCapTruncates(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	big := strings.Repeat("0123456789abcdef\n", 40*1024) // ~680KB each
 	for _, name := range []string{"a.txt", "b.txt", "c.txt", "d.txt"} {
@@ -490,6 +501,7 @@ func numbered(n, edit int, text string) string {
 
 // TestDiffLeavesNoFileUnexplained runs every comparison over a change past the total size cap that also holds a file past the cap for one: each file carries its contents, its patch or the reason it does not, and a deferred one loads in full by path.
 func TestDiffLeavesNoFileUnexplained(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	const bigLines, lines = 32000, 16000 // 672 KB and 336 KB
 	names := []string{"b.txt", "c.txt", "d.txt", "e.txt", "f.txt"}
@@ -608,6 +620,7 @@ func TestDiffLeavesNoFileUnexplained(t *testing.T) {
 
 // TestDiffLoadsBothSidesOfADeferredPath covers paths a diff lists or reads twice: one with staged and unstaged changes, which are together past the total cap, and a renamed one, which stays a rename when both of its paths are asked for.
 func TestDiffLoadsBothSidesOfADeferredPath(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	const lines = 24000 // 504 KB
 	r.write("a.txt", numbered(lines, -1, ""))
@@ -651,6 +664,7 @@ func TestDiffLoadsBothSidesOfADeferredPath(t *testing.T) {
 
 // TestDiffTooLargeFileOutOfIndex has a large file removed from the index but still on disk, which the "all" diff merges from a deletion and an untracked file: the deletion's patch must not pass for the file's change.
 func TestDiffTooLargeFileOutOfIndex(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("big.txt", numbered(32000, -1, ""))
 	r.commitAll("table")
@@ -712,6 +726,7 @@ func TestForgeHelpers(t *testing.T) {
 
 // TestDiffNamesBothVersionsOfAnImage checks that every comparison names the two versions of a changed image, and that each can be read as long as it exists.
 func TestDiffNamesBothVersionsOfAnImage(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	const first, second, third = "\x89PNG\r\n\x00first", "\x89PNG\r\n\x00second", "\x89PNG\r\n\x00third"
 	r.write("logo.png", first)

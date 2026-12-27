@@ -48,6 +48,7 @@ func update(t *testing.T, mgr *Manager, req protocol.PluginUpdatePreviewRequest)
 }
 
 func TestUpdateToAnAnnotatedTag(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newTestManager(t)
 	repo, release := pluginRepo(t)
 	release("1.0.0")
@@ -67,6 +68,7 @@ func TestUpdateToAnAnnotatedTag(t *testing.T) {
 }
 
 func TestUpdatingADisabledPluginDoesNotStartIt(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newTestManager(t)
 	repo, release := pluginRepo(t)
 	release("1.0.0")
@@ -93,6 +95,7 @@ func TestUpdatingADisabledPluginDoesNotStartIt(t *testing.T) {
 }
 
 func TestPluginListIsCurrentAfterAChangeDuringARead(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newTestManager(t)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "kaji-plugin.yaml"), []byte("id: toggle\n"), 0o644); err != nil {
@@ -134,6 +137,7 @@ func TestRunToolStopsWithWhatItStarted(t *testing.T) {
 }
 
 func TestExitOfAPluginServerIsSeenWhileItsChildRuns(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newTestManager(t)
 	mgr.SetGlobalEnabled(true)
 	dir := t.TempDir()
@@ -168,6 +172,7 @@ func TestExitOfAPluginServerIsSeenWhileItsChildRuns(t *testing.T) {
 
 // A plugin installed from a branch is updated from that branch, not moved to the repository's default one.
 func TestUpdateFollowsTheInstalledRef(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newTestManager(t)
 	repo, release := pluginRepo(t)
 	release("1.0.0")
@@ -198,6 +203,7 @@ func TestUpdateFollowsTheInstalledRef(t *testing.T) {
 
 // An update that cannot be registered leaves the installed version in place and at work.
 func TestFailedUpdateKeepsTheInstalledVersion(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newTestManager(t)
 	mgr.SetGlobalEnabled(true)
 	repo, _ := pluginRepo(t)
@@ -239,6 +245,7 @@ func TestFailedUpdateKeepsTheInstalledVersion(t *testing.T) {
 
 // A plugin server that no longer reads its input fills the pipe, which must hold up neither a caller past its deadline nor the end of the plugin.
 func TestPluginThatStopsReadingHoldsNobodyUp(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newTestManager(t)
 	mgr.SetGlobalEnabled(true)
 	dir := t.TempDir()

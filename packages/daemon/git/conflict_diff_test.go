@@ -14,6 +14,7 @@ import (
 
 // TestWorkingTreeDiffDuringAConflict lists every changed file while a merge waits for its conflict to be resolved, each once.
 func TestWorkingTreeDiffDuringAConflict(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("a.txt", "a\n")
 	r.write("z.txt", "z\n")
@@ -52,6 +53,7 @@ func TestWorkingTreeDiffDuringAConflict(t *testing.T) {
 
 // TestWorkingTreeDiffSaysThatItFailed must not pass an unreadable index off as a checkout without changes.
 func TestWorkingTreeDiffSaysThatItFailed(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("app.txt", "changed\n")
 	if err := os.WriteFile(filepath.Join(r.dir, ".git", "index"), []byte("broken"), 0o600); err != nil {

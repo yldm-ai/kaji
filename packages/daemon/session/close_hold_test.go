@@ -81,6 +81,7 @@ func TestSessionMessageWhoseTurnNeverBeganIsPassedOn(t *testing.T) {
 }
 
 func TestClosingDaemonStartsNoTurn(t *testing.T) {
+	t.Parallel()
 	mgr := newOpsTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {

@@ -114,6 +114,7 @@ func TestStoppedChildTakesItsPermissionNoticeBack(t *testing.T) {
 }
 
 func TestOrphanAsksTheUser(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		// part does to the parent, or the one above it, what the case is about.
@@ -180,6 +181,7 @@ func toldInterrupted(t *testing.T, mgr *Manager, sessionID string) int {
 }
 
 func TestCutChildTellsItsParent(t *testing.T) {
+	t.Parallel()
 	for _, queued := range []bool{false, true} {
 		t.Run(fmt.Sprintf("more work queued: %v", queued), func(t *testing.T) {
 			old, sp, st := newOrchestrationManager(t)
@@ -243,6 +245,7 @@ func TestCutChildOfAGroupLetsTheOthersThrough(t *testing.T) {
 }
 
 func TestChildThatGoesOnIsNotReportedAsCut(t *testing.T) {
+	t.Parallel()
 	t.Run("the daemon continues it", func(t *testing.T) {
 		old, sp, st := newOrchestrationManager(t)
 		lead := createChild(t, old, "", "Lead")
@@ -319,6 +322,7 @@ func (h *idleWorkers) drain() {
 
 // A worker that waits between two turns outlives a daemon that ends before it handed over the next one.
 func TestCutChildWithALiveWorkerTellsItsParent(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		// early has the workers done before the callers are told.
@@ -360,6 +364,7 @@ func TestCutChildWithALiveWorkerTellsItsParent(t *testing.T) {
 
 // The user decides whether a session goes on whose own turn the crash cut off.
 func TestCutParentIsNotStartedByItsCutChildren(t *testing.T) {
+	t.Parallel()
 	for _, gathered := range []bool{false, true} {
 		t.Run(fmt.Sprintf("gathered: %v", gathered), func(t *testing.T) {
 			old, sp, st := newOrchestrationManager(t)
@@ -390,6 +395,7 @@ func TestCutParentIsNotStartedByItsCutChildren(t *testing.T) {
 
 // The swarm settles its own workers, so the parent hears of each once, and one that was cut too is not started by it either.
 func TestCutSwarmWorkerIsReportedOnce(t *testing.T) {
+	t.Parallel()
 	for _, leadCut := range []bool{false, true} {
 		t.Run(fmt.Sprintf("lead cut: %v", leadCut), func(t *testing.T) {
 			old, sp, st := newOrchestrationManager(t)

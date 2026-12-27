@@ -64,6 +64,7 @@ func TestRunWaitsForUsageLimitAcrossARestart(t *testing.T) {
 
 // A turn that a closing daemon ended is continued by the next one, and so is the run it belongs to.
 func TestRunGoesOnWithTheTurnAfterARestart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ag := f.busySession(t)
 	at := time.Now().Add(-time.Minute).UTC()

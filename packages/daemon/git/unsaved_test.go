@@ -8,6 +8,7 @@ import (
 )
 
 func TestUnsavedWork(t *testing.T) {
+	t.Parallel()
 	r := newRemoteRepo(t)
 	check := func(name, dir string, want ...string) {
 		t.Helper()

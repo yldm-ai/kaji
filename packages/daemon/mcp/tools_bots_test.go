@@ -19,6 +19,7 @@ import (
 )
 
 func TestMCPBotToolsEndToEnd(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	st, err := store.Open(home)
 	if err != nil {
@@ -253,6 +254,7 @@ func TestMCPBotToolsEndToEnd(t *testing.T) {
 }
 
 func TestMCPPrimaryBotOrchestrationTools(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	st, err := store.Open(home)
 	if err != nil {
@@ -482,6 +484,7 @@ func TestMCPPrimaryBotOrchestrationTools(t *testing.T) {
 }
 
 func TestBotCreateNeverExceedsTheCallersPermission(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -61,6 +61,7 @@ func partFile(dir string, parts []protocol.SessionMovePart, name string) string 
 }
 
 func TestMoveSnapshotRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := NewService()
 	_, src, dst := moveRepos(t)
@@ -152,6 +153,7 @@ func TestMoveSnapshotRoundTrip(t *testing.T) {
 }
 
 func TestMoveSnapshotWithoutUnpushedCommits(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := NewService()
 	_, src, dst := moveRepos(t)
@@ -177,6 +179,7 @@ func TestMoveSnapshotWithoutUnpushedCommits(t *testing.T) {
 }
 
 func TestMoveSnapshotCaps(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := NewService()
 	_, src, _ := moveRepos(t)
@@ -208,6 +211,7 @@ func TestMoveSnapshotCaps(t *testing.T) {
 }
 
 func TestMoveSnapshotRefusesUnportableRepositories(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := NewService()
 
@@ -245,6 +249,7 @@ func TestMoveSnapshotRefusesUnportableRepositories(t *testing.T) {
 }
 
 func TestPrepareMoveBranchRefusesDivergedBranch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := NewService()
 	_, src, dst := moveRepos(t)
@@ -279,6 +284,7 @@ func TestPrepareMoveBranchRefusesDivergedBranch(t *testing.T) {
 }
 
 func TestExtractUntrackedTarStaysInsideTheCheckout(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := NewService()
 	_, src, _ := moveRepos(t)

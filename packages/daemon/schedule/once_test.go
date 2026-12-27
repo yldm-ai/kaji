@@ -17,6 +17,7 @@ func in(d time.Duration) *time.Time {
 }
 
 func TestOneTimeScheduleRunsOnceAndIsArmedAgain(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sc, err := f.runner.Create(protocol.Schedule{Name: "tonight", At: in(3 * time.Second), Prompt: "hello", Provider: "demo", Cwd: t.TempDir()})
 	if err != nil {
@@ -138,6 +139,7 @@ func TestOneTimeScheduleValidation(t *testing.T) {
 }
 
 func TestRunStopsAtItsTimeLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var later atomic.Int64
 	f.runner.now = func() time.Time { return time.Now().UTC().Add(time.Duration(later.Load())) }

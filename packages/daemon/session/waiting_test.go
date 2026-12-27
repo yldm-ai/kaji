@@ -64,6 +64,7 @@ func waitsForSessions(t *testing.T, mgr *Manager, sessionID string, want ...stri
 }
 
 func TestLeadNotifiesOnceAfterAllItsSessions(t *testing.T) {
+	t.Parallel()
 	mgr, sp, _ := newOrchestrationManager(t)
 	lead := createChild(t, mgr, "", "Lead")
 	signals := attentionSignals(t, mgr)
@@ -88,6 +89,7 @@ func TestLeadNotifiesOnceAfterAllItsSessions(t *testing.T) {
 }
 
 func TestWaitForGatheredSessionsCountsDown(t *testing.T) {
+	t.Parallel()
 	mgr, sp, _ := newOrchestrationManager(t)
 	mgr.orch.waitCheckInterval = 200 * time.Millisecond
 	lead := createChild(t, mgr, "", "Lead")
@@ -111,6 +113,7 @@ func TestWaitForGatheredSessionsCountsDown(t *testing.T) {
 
 // A wait that ends without a message leaves nobody to start the lead's next turn, so its finish is announced then.
 func TestWaitThatEndsWithoutAMessageIsAnnounced(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(t *testing.T, mgr *Manager, sp *scriptedProvider, leadID, childID string){
 		"the subscription is dropped": func(t *testing.T, mgr *Manager, _ *scriptedProvider, leadID, childID string) {
 			mgr.UnsubscribeFinish(leadID, childID)
@@ -155,6 +158,7 @@ func TestWaitThatEndsWithoutAMessageIsAnnounced(t *testing.T) {
 }
 
 func TestDeletedChildWakesTheLeadWhichThenFinishes(t *testing.T) {
+	t.Parallel()
 	mgr, sp, _ := newOrchestrationManager(t)
 	lead := createChild(t, mgr, "", "Lead")
 	signals := attentionSignals(t, mgr)
@@ -169,6 +173,7 @@ func TestDeletedChildWakesTheLeadWhichThenFinishes(t *testing.T) {
 }
 
 func TestWaitForALockIsNotAFinish(t *testing.T) {
+	t.Parallel()
 	mgr, _, _ := newOrchestrationManager(t)
 	mgr.orch.waitCheckInterval = 200 * time.Millisecond
 	var waits atomic.Bool
@@ -192,6 +197,7 @@ func TestWaitForALockIsNotAFinish(t *testing.T) {
 }
 
 func TestWaitForBackgroundSubagentsIsNotAFinish(t *testing.T) {
+	t.Parallel()
 	mgr, _, _ := newOrchestrationManager(t)
 	mgr.orch.waitCheckInterval = 200 * time.Millisecond
 	mgr.orch.ownTurnGrace = 800 * time.Millisecond
@@ -213,6 +219,7 @@ func TestWaitForBackgroundSubagentsIsNotAFinish(t *testing.T) {
 }
 
 func TestBackgroundCommandIsNotAWait(t *testing.T) {
+	t.Parallel()
 	mgr, _, _ := newOrchestrationManager(t)
 	lead := createChild(t, mgr, "", "Lead")
 	signals := attentionSignals(t, mgr)
@@ -224,6 +231,7 @@ func TestBackgroundCommandIsNotAWait(t *testing.T) {
 
 // What needs the user is announced although other sessions still work.
 func TestWaitDoesNotHideWhatNeedsTheUser(t *testing.T) {
+	t.Parallel()
 	t.Run("the user stops the lead", func(t *testing.T) {
 		mgr, sp, _ := newOrchestrationManager(t)
 		lead := createChild(t, mgr, "", "Lead")
@@ -255,6 +263,7 @@ func TestWaitDoesNotHideWhatNeedsTheUser(t *testing.T) {
 }
 
 func TestWaitIsTakenUpAgainAfterARestart(t *testing.T) {
+	t.Parallel()
 	mgr, sp, st := newOrchestrationManager(t)
 	lead, locked := createChild(t, mgr, "", "Lead"), createChild(t, mgr, "", "Locked")
 	locks := func(id string) (string, bool) { return "build", id == locked.ID }

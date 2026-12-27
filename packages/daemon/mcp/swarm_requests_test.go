@@ -391,6 +391,7 @@ func (b *swarmBench) waiting() map[string]string {
 }
 
 func TestSwarmPlacesByLabelsAndTaints(t *testing.T) {
+	t.Parallel()
 	gpu := &farMachine{id: "kaji-gpu", name: "gpu", load: protocol.HostLoad{Caps: protocol.PlacementConfig{Labels: map[string]string{"os": "linux", "gpu": "yes"}, Taints: []string{"dedicated=ml"}}}}
 	mac := &farMachine{id: "kaji-mac", name: "mac", load: protocol.HostLoad{Caps: protocol.PlacementConfig{Labels: map[string]string{"os": "darwin"}}}}
 	off := &farMachine{id: "kaji-off", name: "off", load: protocol.HostLoad{Reason: protocol.PlacementOff, Caps: protocol.PlacementConfig{Labels: map[string]string{"os": "plan9"}}}}
@@ -435,6 +436,7 @@ func TestSwarmPlacesByLabelsAndTaints(t *testing.T) {
 }
 
 func TestSwarmTaskNothingMatchesWaitsAndFails(t *testing.T) {
+	t.Parallel()
 	b := newSwarmBench(t, 4)
 	b.load.Caps.Labels = map[string]string{"gpu": "yes"}
 	b.swarm(nil, part("a", nil), part("c", nil))
@@ -452,6 +454,7 @@ func TestSwarmTaskNothingMatchesWaitsAndFails(t *testing.T) {
 }
 
 func TestSwarmOrdersByPriorityAndFitsRequests(t *testing.T) {
+	t.Parallel()
 	b := newSwarmBench(t, 4)
 	b.refuse("priority must be -100 to 100", nil, part("a", map[string]any{"priority": 101}))
 	b.refuse("cpu must be", nil, part("a", map[string]any{"cpu": -1}))
@@ -481,6 +484,7 @@ func TestSwarmOrdersByPriorityAndFitsRequests(t *testing.T) {
 }
 
 func TestSwarmWorkerGoesOnAfterErrors(t *testing.T) {
+	t.Parallel()
 	b := newSwarmBench(t, 4)
 	b.swarm(nil, part("a", nil), part("b", nil))
 	b.works("a", "b")
@@ -503,6 +507,7 @@ func TestSwarmWorkerGoesOnAfterErrors(t *testing.T) {
 }
 
 func TestSwarmRetriesAreUsedUp(t *testing.T) {
+	t.Parallel()
 	b := newSwarmBench(t, 4)
 	b.swarm(map[string]any{"retries": 1}, part("a", nil), part("b", nil))
 	for i := range 2 {
@@ -521,6 +526,7 @@ func TestSwarmRetriesAreUsedUp(t *testing.T) {
 }
 
 func TestSwarmPreemptsTheLeastUrgentWorker(t *testing.T) {
+	t.Parallel()
 	b := newSwarmBench(t, 3)
 	b.g.asks["asking"] = true
 	b.swarm(nil, part("asking", map[string]any{"priority": -9}), part("older", map[string]any{"priority": -5}), part("steady", nil))
@@ -559,6 +565,7 @@ func TestSwarmPreemptsTheLeastUrgentWorker(t *testing.T) {
 }
 
 func TestSwarmPreemptsOnlyWhenThatMakesRoom(t *testing.T) {
+	t.Parallel()
 	b := newSwarmBench(t, 4)
 	b.swarm(nil, part("a", nil), part("b", nil), part("c", nil), part("d", nil))
 	b.works("a", "b", "c", "d")
@@ -576,6 +583,7 @@ func TestSwarmPreemptsOnlyWhenThatMakesRoom(t *testing.T) {
 }
 
 func TestSwarmRetriesARemoteWorkerInItsSession(t *testing.T) {
+	t.Parallel()
 	far := &farMachine{id: "kaji-far", name: "far", load: protocol.HostLoad{Caps: protocol.PlacementConfig{Labels: map[string]string{"gpu": "yes"}}}}
 	b := newSwarmBench(t, 4, far)
 	b.swarm(nil, part("a", map[string]any{"nodeSelector": map[string]string{"gpu": "yes"}}), part("b", map[string]any{"host": "local"}))

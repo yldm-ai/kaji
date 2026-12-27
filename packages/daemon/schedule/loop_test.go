@@ -33,6 +33,7 @@ func TestConditionMet(t *testing.T) {
 }
 
 func TestLoopStartsAtOnceAndEndsOnItsCondition(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ag := f.idleSession(t)
 	// A message of a moment ago does not hold the first run back.
@@ -71,6 +72,7 @@ func TestLoopStartsAtOnceAndEndsOnItsCondition(t *testing.T) {
 }
 
 func TestLoopEndsAfterItsRuns(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ag := f.idleSession(t)
 	sc, err := f.runner.StartLoop(protocol.LoopStartRequest{SessionID: ag.ID, Prompt: "hello", EveryMs: 1000, MaxRuns: 2, ForMs: time.Hour.Milliseconds()})
@@ -86,6 +88,7 @@ func TestLoopEndsAfterItsRuns(t *testing.T) {
 }
 
 func TestStopLoop(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ag := f.idleSession(t)
 	sc, err := f.runner.StartLoop(protocol.LoopStartRequest{SessionID: ag.ID, Prompt: "hello", ForMs: time.Hour.Milliseconds()})

@@ -146,6 +146,7 @@ func TestBackupModelGoesOn(t *testing.T) {
 
 // A model that fails late in a long turn is replaced like one that fails at once.
 func TestBackupModelGoesOnWithALongTurn(t *testing.T) {
+	t.Parallel()
 	own := &backupProvider{id: "own", calls: 600, fail: map[string]error{"big": errUsedUp}}
 	other := &backupProvider{id: "other", modes: []string{"default"}}
 	mgr := newBackupManager(t, []protocol.BackupModel{{Provider: "other", Model: "big"}}, own, other)
@@ -175,6 +176,7 @@ func TestBackupModelContinuesStartedWork(t *testing.T) {
 }
 
 func TestNoBackupModelGoesOn(t *testing.T) {
+	t.Parallel()
 	small := []protocol.BackupModel{{Provider: "own", Model: "small"}}
 	for _, c := range []struct {
 		name string
@@ -202,6 +204,7 @@ func TestNoBackupModelGoesOn(t *testing.T) {
 
 // A session that asks before it acts must not go on with a provider that never asks.
 func TestBackupModelKeepsThePermissionMode(t *testing.T) {
+	t.Parallel()
 	bot := protocol.NSGoBotProviderID
 	for _, c := range []struct {
 		name, own, other, mode string

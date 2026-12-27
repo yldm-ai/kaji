@@ -10,6 +10,7 @@ import (
 
 // TestApplyTaskInAFolderOfTheRepository integrates a task whose workspace is a folder of its repository, while the task changed files of other folders too.
 func TestApplyTaskInAFolderOfTheRepository(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("apps/web/page.txt", "old\n")
 	r.write("packages/lib/lib.txt", "old\n")

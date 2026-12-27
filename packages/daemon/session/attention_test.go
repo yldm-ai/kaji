@@ -102,6 +102,7 @@ func waitSignal(t *testing.T, ch chan AttentionSignal) AttentionSignal {
 }
 
 func TestManagerFinishAttentionReadAndUnread(t *testing.T) {
+	t.Parallel()
 	mgr, signals := newAttentionTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{
 		WorkspaceID: "ws-1",
@@ -159,6 +160,7 @@ func TestManagerFinishAttentionReadAndUnread(t *testing.T) {
 }
 
 func TestManagerPermissionAttentionStaysWhilePending(t *testing.T) {
+	t.Parallel()
 	mgr, signals := newAttentionTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{
 		WorkspaceID: "ws-2",

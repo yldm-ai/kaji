@@ -272,6 +272,7 @@ func TestSettleRecoveredRuntimeKeepsTheStateOfALiveSession(t *testing.T) {
 }
 
 func TestDemoBackgroundWorkEndToEnd(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{WorkspaceID: "ws", Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "Run the tests in the background"})
 	if err != nil {

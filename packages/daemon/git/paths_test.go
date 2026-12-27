@@ -16,6 +16,7 @@ import (
 
 // TestPathsAreNotPatterns names files whose names git would read as a pattern that matches others.
 func TestPathsAreNotPatterns(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("a1.txt", "one\n")
 	r.write("[a]1.txt", "one\n")
@@ -51,6 +52,7 @@ func TestPathsAreNotPatterns(t *testing.T) {
 }
 
 func TestDiscardFoldersAndWrongNames(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("sub/s.txt", "one\n")
 	r.commitAll("sub")
@@ -82,6 +84,7 @@ func TestDiscardFoldersAndWrongNames(t *testing.T) {
 }
 
 func TestRepositoryWithoutCommits(t *testing.T) {
+	t.Parallel()
 	r := &testRepo{t: t, dir: t.TempDir(), ctx: t.Context(), svc: NewService()}
 	r.git("init", "-q", "-b", "main")
 	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
@@ -102,6 +105,7 @@ func TestRepositoryWithoutCommits(t *testing.T) {
 
 // TestUnusualFileNames checks that names git would quote and escape come back as they are.
 func TestUnusualFileNames(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows has no such names")
 	}
@@ -161,6 +165,7 @@ func TestBranchesLeaveOutADetachedHead(t *testing.T) {
 }
 
 func TestDiffSaysWhatItCouldNotFollow(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.git("checkout", "-q", "-b", "feat")
 	r.write("gone.txt", "x\n")
@@ -200,6 +205,7 @@ func TestDiffSaysWhatItCouldNotFollow(t *testing.T) {
 }
 
 func TestResetRestackKeepsUntrackedFiles(t *testing.T) {
+	t.Parallel()
 	r := restackRepo(t)
 	rs, err := r.svc.PrepareRestack(r.ctx, r.dir, "main", time.Now())
 	if err != nil {
@@ -239,6 +245,7 @@ func TestPageLimit(t *testing.T) {
 
 // TestDiffPathsAreFromTheRoot checks that a diff names files from the repository root wherever it is asked for, and takes a name written another way.
 func TestDiffPathsAreFromTheRoot(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("sub/s.txt", "one\n")
 	r.commitAll("sub")
@@ -292,6 +299,7 @@ func TestDiffPathsAreFromTheRoot(t *testing.T) {
 
 // TestResetRestackOverTrackedNames has a file of the old head stand in the way under the same name although git tracks what is there.
 func TestResetRestackOverTrackedNames(t *testing.T) {
+	t.Parallel()
 	r := restackRepo(t)
 	r.write("mod", "a file\n")
 	r.write("Readme", "text\n")

@@ -11,6 +11,7 @@ import (
 )
 
 func TestAskApp(t *testing.T) {
+	t.Parallel()
 	m, _ := newTestManager(t)
 	ag, err := m.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Mode: protocol.SessionModeAuto}})
 	if err != nil {

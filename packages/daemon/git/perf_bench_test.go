@@ -363,6 +363,7 @@ func TestRepoLayoutCacheInvalidatesOnRepoChange(t *testing.T) {
 }
 
 func TestCommitDiffCacheCoherenceAndImmutability(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	testGit := func(args ...string) string {
@@ -434,6 +435,7 @@ func TestCommitDiffCacheCoherenceAndImmutability(t *testing.T) {
 }
 
 func TestSingleflightConcurrentCoalescing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	testGit := func(args ...string) string {
@@ -520,6 +522,7 @@ func TestSingleflightConcurrentCoalescing(t *testing.T) {
 }
 
 func TestDirectWorktreesParityAndCoherence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	testGit := func(args ...string) string {
@@ -612,6 +615,7 @@ func TestDirectWorktreesParityAndCoherence(t *testing.T) {
 }
 
 func TestMergeBaseCacheAndGitAttributesCoherence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	testGit := func(args ...string) string {
@@ -696,6 +700,7 @@ func TestMergeBaseCacheAndGitAttributesCoherence(t *testing.T) {
 }
 
 func TestBranchDiffCacheCoherenceAndImmutability(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	testGit := func(args ...string) string {

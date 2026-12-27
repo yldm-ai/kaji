@@ -45,6 +45,7 @@ func interruptedRows(rows []protocol.TimelineRow) []protocol.TimelineRow {
 }
 
 func TestTurnCutShortSettlesItsRows(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, prompt string
 		end          func(t *testing.T, mgr *Manager, sessionID string)
@@ -107,6 +108,7 @@ func TestTurnCutShortSettlesItsRows(t *testing.T) {
 
 // Whoever asks for the end of a turn that just failed gets it once the conversation says so, not while its command still reads as running.
 func TestWaitersGetAFailedTurnOnceItIsWrittenDown(t *testing.T) {
+	t.Parallel()
 	prov := lateToolProvider{newStallProvider(false), make(chan providers.EventSink, 1)}
 	mgr, _ := newRewindTestManager(t, prov)
 	ag := createStallSession(t, mgr)
@@ -195,6 +197,7 @@ func TestCrashSettlesTheTurnItCut(t *testing.T) {
 
 // A turn that is reported or continued some other way gets no row or no attention of its own.
 func TestCrashStaysQuietWhereSomethingElseTells(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		labels    map[string]string

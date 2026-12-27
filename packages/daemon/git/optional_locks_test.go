@@ -11,6 +11,7 @@ import (
 
 // A status the daemon runs in the background must not rewrite the index: rewriting it takes index.lock, and a commit the user starts at that moment fails with "Unable to create index.lock".
 func TestStatusLeavesTheIndexAlone(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	index := filepath.Join(r.dir, ".git", "index")
 	// The file's stat no longer matches the index entry, so a status with optional locks would refresh the entry and write the index back.
@@ -34,6 +35,7 @@ func TestStatusLeavesTheIndexAlone(t *testing.T) {
 
 // A commit that starts while another git process briefly holds index.lock, as a diff refreshing the index does, goes through once the lock is released.
 func TestCommitWaitsOutABriefIndexLock(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("app.txt", "one\ntwo\nthree\nfour\n")
 	r.git("add", "app.txt")
@@ -55,6 +57,7 @@ func TestCommitWaitsOutABriefIndexLock(t *testing.T) {
 
 // A lock left behind by a crashed git still fails the command instead of hanging.
 func TestCommitFailsOnAStaleIndexLock(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("app.txt", "changed\n")
 	r.git("add", "app.txt")

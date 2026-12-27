@@ -13,6 +13,7 @@ import (
 )
 
 func TestTurnStartedAtFollowsTheTurn(t *testing.T) {
+	t.Parallel()
 	mgr := newOpsTestManager(t)
 	perms := subscribePermissions(t, mgr)
 	before := time.Now()

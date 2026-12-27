@@ -86,6 +86,7 @@ func (f *fixture) waitRuntime(t *testing.T, cond func(protocol.ScheduleRuntimeSn
 
 // A heartbeat due while its session works is deferred with growing backoff instead of failing, leaves no run record, and runs once the session is free.
 func TestHeartbeatDefersWhileSessionBusy(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	clk := f.useClock(t)
 	ag := f.busySession(t)
@@ -142,6 +143,7 @@ func TestHeartbeatDefersWhileSessionBusy(t *testing.T) {
 
 // Someone who just messaged the session keeps its heartbeats away for a minute; a manual run is the user's own request and goes through.
 func TestHeartbeatYieldsToRecentUserInput(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	clk := f.useClock(t)
 	ag := f.idleSession(t)
@@ -195,6 +197,7 @@ func TestPauseClearsDeferral(t *testing.T) {
 
 // Runs past the concurrency cap wait in the order they came due and start as slots free up; manual runs are refused while every slot is taken.
 func TestRunSlotsCapAndWaitInOrder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.runner.SetLimits(func() protocol.SchedulesConfig { return protocol.SchedulesConfig{MaxConcurrentRuns: 1} })
 	var pushes []protocol.ScheduleRuntimeSnapshot
@@ -249,6 +252,7 @@ func TestRunSlotsCapAndWaitInOrder(t *testing.T) {
 
 // Waking from sleep after a fire was due runs the schedule once, however many slots were missed.
 func TestReconcileRunsMissedFireOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sc, err := f.runner.Create(protocol.Schedule{Name: "hourly", EveryMs: int64(time.Hour / time.Millisecond), Prompt: "hello", Provider: "demo", Cwd: t.TempDir()})
 	if err != nil {

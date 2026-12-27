@@ -20,6 +20,7 @@ func detachable(turnID string) providers.TurnRequest {
 
 // What a worker reported before it went counts, however far behind the daemon is with it.
 func TestOutcomeReportedBeforeTheWorkerWentCounts(t *testing.T) {
+	t.Parallel()
 	for range 50 {
 		host := fakeWorker(t, func(conn *stdiorpc.Conn, r *stdiorpc.Request) {
 			switch r.Method {

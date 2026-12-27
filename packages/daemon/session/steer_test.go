@@ -116,6 +116,7 @@ func TestSteerWaitsFirstInLineWhenTheTurnCannotTakeIt(t *testing.T) {
 }
 
 func TestSteersTheTurnNeverReadAreSentAfterIt(t *testing.T) {
+	t.Parallel()
 	// The provider hands back the first messages itself, and the rest stay in the channel or did not fit into it.
 	for _, take := range []int{0, 3} {
 		t.Run(fmt.Sprintf("take=%d", take), func(t *testing.T) {
@@ -290,6 +291,7 @@ func TestSteerWaitsBehindACompaction(t *testing.T) {
 
 // The turn ends while the steered message is still on its way to the clients.
 func TestClientsGetASteeredRowBeforeItIsTakenBack(t *testing.T) {
+	t.Parallel()
 	mgr, sp, _ := newOrchestrationManager(t)
 	mgr.getRegistry().Register(&steerableProvider{scriptedProvider: sp})
 	id := startGated(t, mgr, sp, "steerable")

@@ -254,7 +254,7 @@ func TestUnsignedReleaseBecomesTheLatest(t *testing.T) {
 // TestSignedIndexIsAccepted signs with the NSGo command that a release build uses.
 func TestSignedIndexIsAccepted(t *testing.T) {
 	tool := filepath.Join(t.TempDir(), "nsgo")
-	if out, err := exec.Command("go", "build", "-o", tool, "github.com/nsgo-dev/nsgo/cmd/nsgo").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-trimpath", "-o", tool, "github.com/nsgo-dev/nsgo/cmd/nsgo").CombinedOutput(); err != nil {
 		t.Skipf("the NSGo command does not build here: %v\n%s", err, out)
 	}
 	_, key := testKey(t)

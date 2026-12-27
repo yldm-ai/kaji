@@ -29,6 +29,7 @@ func refRowsInPage(rows []protocol.TimelineRow, newest bool) int {
 }
 
 func TestRowsInPageExactParity(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	cases := []struct {
 		name string

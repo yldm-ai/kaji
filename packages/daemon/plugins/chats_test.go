@@ -100,6 +100,7 @@ func takeChat(t *testing.T, got chan chatapp.Message) chatapp.Message {
 }
 
 func TestPluginChat(t *testing.T) {
+	t.Parallel()
 	mgr, id, _ := chatPlugin(t, "chat:\n  service: QQ\n")
 	if e := bring(t, mgr, id, chatText("room:1", "nobody")); !strings.Contains(e, "no bot") {
 		t.Errorf("without a bot the plugin was told %q", e)
@@ -184,6 +185,7 @@ func TestPluginChat(t *testing.T) {
 
 // TestPluginChatFetchesFilesWhenTheyAreRead: the plugin hears of a file only when somebody reads it, and names a place in its own directory.
 func TestPluginChatFetchesFilesWhenTheyAreRead(t *testing.T) {
+	t.Parallel()
 	mgr, id, _ := chatPlugin(t, "chat:\n  service: QQ\n")
 	_, got := readChats(t, mgr, id)
 	if err := os.WriteFile(filepath.Join(mgr.pluginDataDir(id), "in.txt"), []byte("hello"), 0o600); err != nil {
@@ -270,6 +272,7 @@ func TestPluginChatFlood(t *testing.T) {
 }
 
 func TestPluginChatEndsWithThePlugin(t *testing.T) {
+	t.Parallel()
 	mgr, id, _ := chatPlugin(t, "chat:\n  service: QQ\n")
 	app, got := readChats(t, mgr, id)
 	proc := mgr.process(id)

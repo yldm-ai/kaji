@@ -86,6 +86,7 @@ func (f *fixture) waitSchedule(t *testing.T, id string, cond func(protocol.Sched
 }
 
 func TestHeartbeatPromptsExistingSession(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ag := f.idleSession(t)
 
@@ -151,6 +152,7 @@ func TestHeartbeatCompletesWhenTargetArchived(t *testing.T) {
 }
 
 func TestIntervalScheduleCompletesAtMaxRunsAndArchives(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sc, err := f.runner.Create(protocol.Schedule{
 		Name: "tick", EveryMs: 1000, MaxRuns: 1, Prompt: "hello", Provider: "demo",
@@ -374,6 +376,7 @@ func TestAnchoredIntervalSurvivesRestart(t *testing.T) {
 }
 
 func TestHeartbeatWithArchivedTargetCanStillBePausedAndEdited(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ag := f.idleSession(t)
 	sc, err := f.runner.Create(protocol.Schedule{Name: "hb", Cron: "0 0 1 1 *", Prompt: "ping", TargetSessionID: ag.ID})

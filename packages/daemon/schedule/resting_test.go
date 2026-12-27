@@ -11,6 +11,7 @@ import (
 
 // A run whose session waits for its usage limit or for a permission leaves its slot to others.
 func TestWaitingRunGivesItsSlotBack(t *testing.T) {
+	t.Parallel()
 	for name, prompt := range map[string]string{"usage limit": "simulate the usage limit", "permission": "deploy it"} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)

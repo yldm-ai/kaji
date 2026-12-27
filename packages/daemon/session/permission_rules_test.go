@@ -138,6 +138,7 @@ func (r *ruleTest) rules() []protocol.PermissionRule {
 var alwaysCommand = protocol.PermissionResponseRequest{Decision: protocol.PermissionAllowAlways, Scope: protocol.PermissionScopeCommand}
 
 func TestAlwaysAllowACommandCoversOnlyThatCommand(t *testing.T) {
+	t.Parallel()
 	r := newRuleTest(t, "default")
 	req, asked := r.run("Bash:go test ./a", alwaysCommand)
 	if !asked || protocol.PermissionRulesText(req.AlwaysRules) != "go test" {
@@ -168,6 +169,7 @@ func TestAlwaysAllowACommandCoversOnlyThatCommand(t *testing.T) {
 }
 
 func TestAlwaysAllowAnExactCommand(t *testing.T) {
+	t.Parallel()
 	r := newRuleTest(t, "default")
 	req, _ := r.run("Bash:rm -r build", alwaysCommand)
 	if len(req.AlwaysRules) != 1 || !req.AlwaysRules[0].Exact || req.AlwaysRules[0].Command != "rm -r build" {
@@ -188,6 +190,7 @@ func TestAlwaysAllowWithoutScopeCoversTheTool(t *testing.T) {
 }
 
 func TestPermissionRulesSurviveARestartAndCanBeTakenBack(t *testing.T) {
+	t.Parallel()
 	r := newRuleTest(t, "default")
 	r.run("Bash:go test ./a && go vet ./a", alwaysCommand)
 	r.run("Bash:go build ./a && go test ./a", alwaysCommand)
@@ -214,6 +217,7 @@ func TestPermissionRulesSurviveARestartAndCanBeTakenBack(t *testing.T) {
 }
 
 func TestAutoModeSkipsTheReviewForAnAllowedCommand(t *testing.T) {
+	t.Parallel()
 	r := newRuleTest(t, protocol.SessionModeAuto)
 	calls := 0
 	r.mgr.SetAutoReviewer(func(context.Context, autoreview.ModelRequest) (autoreview.ModelVerdict, error) {

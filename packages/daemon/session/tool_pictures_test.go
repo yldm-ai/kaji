@@ -12,6 +12,7 @@ import (
 
 // The pictures of a session's tools stay with its forks and go with the session.
 func TestToolPicturesFollowTheirSession(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "plain"})
 	mgr.getRegistry().Register(providers.NewMockProvider())
 	dir := t.TempDir()

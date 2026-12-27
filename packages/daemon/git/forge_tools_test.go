@@ -81,6 +81,7 @@ func TestCreateChangeRequestDefaultsBodyToTemplate(t *testing.T) {
 }
 
 func TestMergeRefusesMovedHead(t *testing.T) {
+	t.Parallel()
 	repo, _ := newForgeRepo(t, "https://gitlab.com/acme/rocket.git", "feature/boost")
 	head := "4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d"
 	fake := installFakeForgeCLI(t, map[string]string{
@@ -119,6 +120,7 @@ func TestMergeRefusesMovedHead(t *testing.T) {
 }
 
 func TestApproveRefusesMovedHead(t *testing.T) {
+	t.Parallel()
 	repo, _ := newForgeRepo(t, "https://gitlab.com/acme/rocket.git", "feature/boost")
 	head := "4f2c9d1e8b7a6c5d4e3f2a1b0c9d8e7f6a5b4c3d"
 	installFakeForgeCLI(t, map[string]string{
@@ -167,6 +169,7 @@ func TestTailLogLines(t *testing.T) {
 }
 
 func TestChangeRequestCILogsTailsFailingJobs(t *testing.T) {
+	t.Parallel()
 	repo, head := newForgeRepo(t, "https://gitlab.com/acme/rocket.git", "feature/boost")
 	var trace strings.Builder
 	for i := range 500 {
@@ -206,6 +209,7 @@ func TestChangeRequestCILogsTailsFailingJobs(t *testing.T) {
 }
 
 func TestGitLabReviewThreadsAndDetail(t *testing.T) {
+	t.Parallel()
 	repo, head := newForgeRepo(t, "https://gitlab.com/acme/rocket.git", "feature/boost")
 	installFakeForgeCLI(t, map[string]string{
 		"glab mr view 7 -F json":                  strings.Replace(gitlabMRJSON, "%s", head, 1),
@@ -236,6 +240,7 @@ func TestGitLabReviewThreadsAndDetail(t *testing.T) {
 }
 
 func TestForgeCommentStateAndUpdateWrites(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// GitHub: conversation comments and issue state go through the REST API with JSON bodies.

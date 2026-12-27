@@ -10,6 +10,7 @@ import (
 )
 
 func TestMergeBranchLeavesNoConflictBehind(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	base := strings.TrimSpace(mustGit(t, r.dir, "branch", "--show-current"))
 	file := filepath.Join(r.dir, "clash.txt")

@@ -9,6 +9,7 @@ import (
 )
 
 func TestReportsAndPaintingAskNobody(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{protocol.SessionModeDefault, protocol.SessionModeAuto} {
 		t.Run(mode, func(t *testing.T) {
 			r := newRuleTest(t, mode)

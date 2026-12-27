@@ -95,6 +95,7 @@ func (f *fullDisk) prompts(t *testing.T, sessionID string) int {
 
 // A run that cannot be saved does not start, and starts once when there is room again.
 func TestOneTimeRunWaitsForRoomOnTheDisk(t *testing.T) {
+	t.Parallel()
 	f := newFullDisk(t)
 	ag := f.idleSession(t)
 	before := f.prompts(t, ag.ID)

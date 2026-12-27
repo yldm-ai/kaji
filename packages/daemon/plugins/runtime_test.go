@@ -545,6 +545,7 @@ func gitRun(t *testing.T, dir string, args ...string) string {
 }
 
 func TestGitSourceInstallPreviewApply(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}

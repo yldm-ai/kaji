@@ -38,6 +38,7 @@ func squashFeat(t *testing.T, repo string) {
 }
 
 func TestLandedIn(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		setup func(t *testing.T, repo string)
@@ -90,6 +91,7 @@ func TestLandedIn(t *testing.T) {
 }
 
 func TestDeleteLandedBranch(t *testing.T) {
+	t.Parallel()
 	ctx, s, repo := context.Background(), NewService(), landedRepo(t)
 	if err := s.DeleteLandedBranch(ctx, repo, "feat", "main", ""); err == nil || s.BranchCommit(ctx, repo, "feat") == "" {
 		t.Fatalf("deleting unmerged work: %v", err)
@@ -102,6 +104,7 @@ func TestDeleteLandedBranch(t *testing.T) {
 }
 
 func TestCheckoutAndBranchContain(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := NewService()
 	repo := landedRepo(t)
@@ -130,6 +133,7 @@ func TestCheckoutAndBranchContain(t *testing.T) {
 }
 
 func TestUnmergedCommits(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		base  string
@@ -176,6 +180,7 @@ func TestUnmergedCommits(t *testing.T) {
 
 // The count of a checkout is kept until its branch or its base moves.
 func TestUnmergedCommitsFollowsBothBranches(t *testing.T) {
+	t.Parallel()
 	repo := landedRepo(t)
 	svc, ctx := NewService(), context.Background()
 	mustGit(t, repo, "checkout", "--quiet", "feat")

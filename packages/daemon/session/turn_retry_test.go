@@ -93,6 +93,7 @@ func retryRows(t *testing.T, mgr *Manager, id string) (retries []protocol.TurnRe
 }
 
 func TestTurnIsTriedAgainAfterPassingErrors(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name    string
 		tries   []retryTry
@@ -140,6 +141,7 @@ func TestTurnIsTriedAgainAfterPassingErrors(t *testing.T) {
 }
 
 func TestTurnIsNotTriedAgain(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name    string
 		retries int
@@ -233,6 +235,7 @@ func TestRowsOfLastTry(t *testing.T) {
 }
 
 func TestFailedTurnNamesItsKind(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, code string
 		err        error

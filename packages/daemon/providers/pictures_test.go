@@ -93,6 +93,7 @@ func decode64(t *testing.T, s any) []byte {
 
 // TestAgentsGetAnUploadedPhotoUpright sends a photo named the way the composer does, below the session's directory, through each agent's own request.
 func TestAgentsGetAnUploadedPhotoUpright(t *testing.T) {
+	t.Parallel()
 	cwd := t.TempDir()
 	rel := protocol.AttachmentUploadPath("photo.jpg")
 	file := filepath.Join(cwd, filepath.FromSlash(rel))
@@ -105,44 +106,58 @@ func TestAgentsGetAnUploadedPhotoUpright(t *testing.T) {
 	req := TurnRequest{Cwd: cwd, Attachments: []protocol.SessionAttachment{{Type: "image", Name: "photo.jpg", Path: rel, MimeType: "image/jpeg"}}}
 	const w, h = 1500, 2000
 
-	if p := kajiPrompt(cwd, "", req.Attachments); len(p.Images) != 1 {
-		t.Errorf("kaji gets %d pictures and the text %q", len(p.Images), p.Text)
-	} else {
-		checkUpright(t, "kaji", decode64(t, p.Images[0].Data), w, h)
-	}
-	if blocks := buildACPPromptBlocks(req); len(blocks) != 1 || blocks[0]["type"] != "image" {
-		t.Errorf("acp gets %v", blocks)
-	} else {
-		checkUpright(t, "acp", decode64(t, blocks[0]["data"]), w, h)
-	}
-	if _, images := buildPiPromptAndImages(cwd, "", req.Attachments); len(images) != 1 {
-		t.Errorf("pi gets %d pictures", len(images))
-	} else {
-		checkUpright(t, "pi", decode64(t, images[0]["data"]), w, h)
-	}
-	if input := (&museTurn{req: req}).turnInput(t.Context(), "", req.Attachments, true); len(input) != 1 || input[0]["type"] != "image" {
-		t.Errorf("muse gets %v", input)
-	} else {
-		checkUpright(t, "muse", decode64(t, input[0]["base64Data"]), w, h)
-	}
-
-	input, remove := codexTurnInput(req)
-	if len(input) != 1 || input[0]["type"] != "localImage" {
-		t.Fatalf("codex gets %v", input)
-	}
-	sent := input[0]["path"].(string)
-	data, err := os.ReadFile(sent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkUpright(t, "codex", data, w, h)
-	remove()
-	if _, err := os.Stat(sent); !os.IsNotExist(err) {
-		t.Errorf("the turned copy is still there after the turn: %v", err)
-	}
-	if _, err := os.Stat(file); err != nil {
-		t.Errorf("the attached file is gone: %v", err)
-	}
+	t.Run("kaji", func(t *testing.T) {
+		t.Parallel()
+		if p := kajiPrompt(cwd, "", req.Attachments); len(p.Images) != 1 {
+			t.Errorf("kaji gets %d pictures and the text %q", len(p.Images), p.Text)
+		} else {
+			checkUpright(t, "kaji", decode64(t, p.Images[0].Data), w, h)
+		}
+	})
+	t.Run("acp", func(t *testing.T) {
+		t.Parallel()
+		if blocks := buildACPPromptBlocks(req); len(blocks) != 1 || blocks[0]["type"] != "image" {
+			t.Errorf("acp gets %v", blocks)
+		} else {
+			checkUpright(t, "acp", decode64(t, blocks[0]["data"]), w, h)
+		}
+	})
+	t.Run("pi", func(t *testing.T) {
+		t.Parallel()
+		if _, images := buildPiPromptAndImages(cwd, "", req.Attachments); len(images) != 1 {
+			t.Errorf("pi gets %d pictures", len(images))
+		} else {
+			checkUpright(t, "pi", decode64(t, images[0]["data"]), w, h)
+		}
+	})
+	t.Run("muse", func(t *testing.T) {
+		t.Parallel()
+		if input := (&museTurn{req: req}).turnInput(t.Context(), "", req.Attachments, true); len(input) != 1 || input[0]["type"] != "image" {
+			t.Errorf("muse gets %v", input)
+		} else {
+			checkUpright(t, "muse", decode64(t, input[0]["base64Data"]), w, h)
+		}
+	})
+	t.Run("codex", func(t *testing.T) {
+		t.Parallel()
+		input, remove := codexTurnInput(req)
+		if len(input) != 1 || input[0]["type"] != "localImage" {
+			t.Fatalf("codex gets %v", input)
+		}
+		sent := input[0]["path"].(string)
+		data, err := os.ReadFile(sent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkUpright(t, "codex", data, w, h)
+		remove()
+		if _, err := os.Stat(sent); !os.IsNotExist(err) {
+			t.Errorf("the turned copy is still there after the turn: %v", err)
+		}
+		if _, err := os.Stat(file); err != nil {
+			t.Errorf("the attached file is gone: %v", err)
+		}
+	})
 }
 
 func TestReadyPicture(t *testing.T) {
@@ -202,6 +217,7 @@ func TestPictureParts(t *testing.T) {
 
 // TestLongPicturesComeInParts covers a screenshot of a whole page, which used to reach a model as a strip 213 pixels wide.
 func TestLongPicturesComeInParts(t *testing.T) {
+	t.Parallel()
 	cwd := t.TempDir()
 	if err := os.WriteFile(filepath.Join(cwd, "page.png"), pngPicture(t, 1280, 12000), 0o600); err != nil {
 		t.Fatal(err)
@@ -219,26 +235,44 @@ func TestLongPicturesComeInParts(t *testing.T) {
 	}
 
 	const note = "page.png is a long picture. It is shown as 7 pictures"
-	if blocks, _ := claudeContent(req).([]map[string]any); len(blocks) != 8 || !strings.Contains(blocks[7]["text"].(string), note) || !strings.Contains(blocks[7]["text"].(string), `path="page.png"`) {
-		t.Errorf("claude gets %d blocks", len(blocks))
-	}
-	if blocks := buildACPPromptBlocks(req); len(blocks) != 9 || !strings.Contains(blocks[1]["text"].(string), note) {
-		t.Errorf("acp gets %d blocks", len(blocks))
-	}
-	if p := kajiPrompt(cwd, "Look", req.Attachments); len(p.Images) != 7 || !strings.Contains(p.Text, note) {
-		t.Errorf("kaji gets %d pictures and %q", len(p.Images), p.Text)
-	}
-	if text, images := buildPiPromptAndImages(cwd, "Look", req.Attachments); len(images) != 7 || !strings.Contains(text, note) {
-		t.Errorf("pi gets %d pictures and %q", len(images), text)
-	}
-	if input := (&museTurn{req: req}).turnInput(t.Context(), "Look", req.Attachments, false); len(input) != 8 || !strings.Contains(input[7]["text"].(string), note) {
-		t.Errorf("muse gets %d parts", len(input))
-	}
-	input, remove := codexTurnInput(req)
-	defer remove()
-	if len(input) != 8 || !strings.Contains(input[0]["text"].(string), note) {
-		t.Errorf("codex gets %d parts", len(input))
-	}
+	t.Run("claude", func(t *testing.T) {
+		t.Parallel()
+		if blocks, _ := claudeContent(req).([]map[string]any); len(blocks) != 8 || !strings.Contains(blocks[7]["text"].(string), note) || !strings.Contains(blocks[7]["text"].(string), `path="page.png"`) {
+			t.Errorf("claude gets %d blocks", len(blocks))
+		}
+	})
+	t.Run("acp", func(t *testing.T) {
+		t.Parallel()
+		if blocks := buildACPPromptBlocks(req); len(blocks) != 9 || !strings.Contains(blocks[1]["text"].(string), note) {
+			t.Errorf("acp gets %d blocks", len(blocks))
+		}
+	})
+	t.Run("kaji", func(t *testing.T) {
+		t.Parallel()
+		if p := kajiPrompt(cwd, "Look", req.Attachments); len(p.Images) != 7 || !strings.Contains(p.Text, note) {
+			t.Errorf("kaji gets %d pictures and %q", len(p.Images), p.Text)
+		}
+	})
+	t.Run("pi", func(t *testing.T) {
+		t.Parallel()
+		if text, images := buildPiPromptAndImages(cwd, "Look", req.Attachments); len(images) != 7 || !strings.Contains(text, note) {
+			t.Errorf("pi gets %d pictures and %q", len(images), text)
+		}
+	})
+	t.Run("muse", func(t *testing.T) {
+		t.Parallel()
+		if input := (&museTurn{req: req}).turnInput(t.Context(), "Look", req.Attachments, false); len(input) != 8 || !strings.Contains(input[7]["text"].(string), note) {
+			t.Errorf("muse gets %d parts", len(input))
+		}
+	})
+	t.Run("codex", func(t *testing.T) {
+		t.Parallel()
+		input, remove := codexTurnInput(req)
+		defer remove()
+		if len(input) != 8 || !strings.Contains(input[0]["text"].(string), note) {
+			t.Errorf("codex gets %d parts", len(input))
+		}
+	})
 }
 
 func TestFilesNoModelReadsStayFiles(t *testing.T) {

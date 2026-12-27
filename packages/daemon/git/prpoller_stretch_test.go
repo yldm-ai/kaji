@@ -10,6 +10,7 @@ import (
 )
 
 func TestChangeRequestPollerStretchesIntervals(t *testing.T) {
+	t.Parallel()
 	p := NewChangeRequestPoller()
 	p.Interval = 20 * time.Millisecond
 	p.Tick = 5 * time.Millisecond

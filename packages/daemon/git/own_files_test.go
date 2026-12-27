@@ -14,6 +14,7 @@ import (
 
 // TestOwnHomeIsNotRead has the daemon's Kaji home inside the repository, as in a dotfiles repository. Its files are listed, and none is opened.
 func TestOwnHomeIsNotRead(t *testing.T) {
+	t.Parallel()
 	const secret = "row of the database\n"
 	for _, home := range []string{".kaji", "."} {
 		r := newTestRepo(t)
@@ -72,6 +73,7 @@ func TestOwnHomeIsNotRead(t *testing.T) {
 
 // A bot's checkout lies in the Kaji home, and its files are the user's.
 func TestCheckoutInsideTheHomeIsRead(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.svc.Home = r.root
 	r.write("mine.txt", "my line\n")
@@ -86,6 +88,7 @@ func TestCheckoutInsideTheHomeIsRead(t *testing.T) {
 
 // TestOwnHomeIsNotRemoved has the daemon's home below the checkout, untracked but for one file, under a name that is a pattern to git and by a link.
 func TestOwnHomeIsNotRemoved(t *testing.T) {
+	t.Parallel()
 	const secret = "row of the database\n"
 	r := newTestRepo(t)
 	r.git("config", "core.excludesFile", filepath.Join(r.root, "none"))

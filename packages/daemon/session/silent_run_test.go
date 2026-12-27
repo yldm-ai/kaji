@@ -38,6 +38,7 @@ func TestSettleAttentionSilentRun(t *testing.T) {
 }
 
 func TestSilentRunPermissionStillNotifies(t *testing.T) {
+	t.Parallel()
 	mgr, signals := newAttentionTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{
 		Cwd:    t.TempDir(),
@@ -67,6 +68,7 @@ func TestSilentRunPermissionStillNotifies(t *testing.T) {
 }
 
 func TestRaiseAttentionAndEndSilentRun(t *testing.T) {
+	t.Parallel()
 	mgr, signals := newAttentionTestManager(t)
 	create := func() protocol.SessionSnapshot {
 		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Labels: silentLabels("run-1")}, Prompt: "Summarize the workspace"})

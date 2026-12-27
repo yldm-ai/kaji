@@ -42,6 +42,7 @@ func (f *fixture) busy(what string, ok func(protocol.DaemonBusy) bool) {
 func detached(b protocol.DaemonBusy) bool { return !b.Busy && b.DetachedTurns == 1 }
 
 func TestDaemonIsReplacedWhileATurnRuns(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.session("steps")
 	f.awaitLines(id, 3)
@@ -59,6 +60,7 @@ func TestDaemonIsReplacedWhileATurnRuns(t *testing.T) {
 }
 
 func TestScheduleRunGoesOnAcrossARestart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	sc, err := f.cl.CreateSchedule(f.ctx, protocol.Schedule{Name: "Nightly", Cron: "0 0 1 1 *", Prompt: "steps", Cwd: f.cwd, Provider: "claude"})
 	if err != nil {
@@ -96,6 +98,7 @@ func (f *fixture) scheduleRun(id string) protocol.ScheduleRun {
 }
 
 func TestWorkflowRunGoesOnAcrossARestart(t *testing.T) {
+	t.Parallel()
 	for name, source := range map[string]string{
 		"steps": `
 id: release
@@ -158,6 +161,7 @@ states:
 }
 
 func TestDaemonThatCannotListenLeavesTheTurnAlone(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.session("steps")
 	f.awaitLines(id, 3)

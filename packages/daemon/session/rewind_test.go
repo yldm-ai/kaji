@@ -227,6 +227,7 @@ func TestRewindConversationFallsBackToSeededSession(t *testing.T) {
 }
 
 func TestRewindInsideTurnSkipsNativeRewind(t *testing.T) {
+	t.Parallel()
 	prov := &rewindingProvider{recordingProvider{id: "native"}}
 	mgr, st := newRewindTestManager(t, prov)
 	ag := runTurns(t, mgr, "native")
@@ -527,6 +528,7 @@ func TestMovedSessionCannotBeRewoundOrGivenAGoal(t *testing.T) {
 
 // The checkpoint of a later turn holds that turn's files, not those of the turn that was asked for.
 func TestRewindFilesRefusesATurnWithoutItsOwnCheckpoint(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "plain"})
 	ag := runTurns(t, mgr, "plain", "one")
 	gitInit(t, ag.Cwd)
@@ -772,6 +774,7 @@ func TestForkOfARunningTurnShowsNothingInProgress(t *testing.T) {
 
 // Going back writes over what the user changed after the turn. Taking that back brings it all, also after a restart.
 func TestRewindOfFilesCanBeTakenBack(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newRewindTestManager(t, &recordingProvider{id: "plain"})
 	ag := runTurns(t, mgr, "plain", "zero")
 	gitInit(t, ag.Cwd)
@@ -838,6 +841,7 @@ func TestRewindOfFilesCanBeTakenBack(t *testing.T) {
 
 // The files cannot go back. The conversation and the provider's session stay as they are.
 func TestRewindThatFailsOnTheFilesLeavesTheConversation(t *testing.T) {
+	t.Parallel()
 	prov := &rewindingProvider{recordingProvider{id: "native"}}
 	mgr, _ := newRewindTestManager(t, prov)
 	ag := runTurns(t, mgr, "native", "zero")

@@ -54,6 +54,7 @@ func TestFailedCommandReportsItsOutput(t *testing.T) {
 }
 
 func TestCommandStoppedAtItsTimeLimit(t *testing.T) {
+	t.Parallel()
 	mgr, dir := shellPlugin(t, "exec sleep 60\n")
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
@@ -64,6 +65,7 @@ func TestCommandStoppedAtItsTimeLimit(t *testing.T) {
 
 // What a script started ends with it at its time limit.
 func TestCommandAtItsTimeLimitEndsWhatItStarted(t *testing.T) {
+	t.Parallel()
 	mgr, dir := shellPlugin(t, "(sleep 4; echo > went-on) >/dev/null 2>&1 &\necho > started\nwait\n")
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()

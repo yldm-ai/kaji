@@ -26,6 +26,15 @@ import (
 
 const password = "a long password"
 
+func TestMain(m *testing.M) {
+	if scryptWorkFactor != 0 {
+		fmt.Fprintf(os.Stderr, "expected default production scryptWorkFactor 0, got %d\n", scryptWorkFactor)
+		os.Exit(1)
+	}
+	scryptWorkFactor = 10
+	os.Exit(m.Run())
+}
+
 // home is a daemon's home directory with one project, one session that has work ahead, and settings of its own, all named after name.
 func home(t *testing.T, name string) *config.Manager {
 	t.Helper()
@@ -112,6 +121,7 @@ func apply(t *testing.T, data []byte, to *config.Manager, goOn bool) Result {
 }
 
 func TestMoveToAnotherComputer(t *testing.T) {
+	t.Parallel()
 	from, to := home(t, "1"), home(t, "2")
 	data := export(t, from, "1.2.3.4")
 	leftovers(t, from.HomeDir())
@@ -176,6 +186,7 @@ func TestMoveToAnotherComputer(t *testing.T) {
 }
 
 func TestMoveGoesOn(t *testing.T) {
+	t.Parallel()
 	from, to := home(t, "1"), home(t, "2")
 	if res := apply(t, export(t, from, "1.2.3.4"), to, true); res.Stopped != nil {
 		t.Errorf("stopped = %+v", res.Stopped)
@@ -194,6 +205,7 @@ func TestMoveGoesOn(t *testing.T) {
 }
 
 func TestUndo(t *testing.T) {
+	t.Parallel()
 	from, to := home(t, "1"), home(t, "2")
 	if _, err := Undo(to.HomeDir()); err == nil {
 		t.Error("undid an import that never was")
@@ -219,6 +231,7 @@ func TestUndo(t *testing.T) {
 
 // What belongs to the computer must not leave it, and nothing in the file may be readable.
 func TestFileContent(t *testing.T) {
+	t.Parallel()
 	from := home(t, "1")
 	must(t, from.SetPassword("daemon password"))
 	data := export(t, from, "1.2.3.4")
@@ -256,6 +269,7 @@ func TestFileContent(t *testing.T) {
 }
 
 func TestRefusedFiles(t *testing.T) {
+	t.Parallel()
 	from, to := home(t, "1"), home(t, "2")
 	good := export(t, from, "1.2.3.4")
 	pack := func(names ...string) []byte {
@@ -326,6 +340,7 @@ func (a *afterBytes) Write(p []byte) (int, error) {
 }
 
 func TestStoppedHalfWay(t *testing.T) {
+	t.Parallel()
 	from, to := home(t, "1"), home(t, "2")
 	data := export(t, from, "1.2.3.4")
 	ctx, stop := context.WithCancel(t.Context())
@@ -341,6 +356,7 @@ func TestStoppedHalfWay(t *testing.T) {
 
 // A process that is killed cannot remove what it unpacked.
 func TestLeftoversOfAKilledProcess(t *testing.T) {
+	t.Parallel()
 	from, to := home(t, "1"), home(t, "2")
 	left := func(mgr *config.Manager, name string, age time.Duration) string {
 		dir := filepath.Join(mgr.HomeDir(), name)
@@ -363,6 +379,7 @@ func TestLeftoversOfAKilledProcess(t *testing.T) {
 }
 
 func TestScriptsOfABotStayExecutable(t *testing.T) {
+	t.Parallel()
 	from, to := home(t, "1"), home(t, "2")
 	must(t, os.WriteFile(filepath.Join(from.HomeDir(), "bots", "bot1", "check.sh"), []byte("#!/bin/sh\n"), 0o755))
 	apply(t, export(t, from, "1.2.3.4"), to, false)
@@ -376,6 +393,7 @@ func TestScriptsOfABotStayExecutable(t *testing.T) {
 }
 
 func TestFailedImportPutsEverythingBack(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
 		t.Skip("needs a folder that cannot be moved")
 	}
@@ -410,6 +428,7 @@ func TestFailedImportPutsEverythingBack(t *testing.T) {
 
 // An agent works on when its daemon stops. Its session must be there when it comes back.
 func TestImportWaitsForAgents(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh")
 	}

@@ -61,6 +61,7 @@ func heardOfSwarm(t *testing.T, st *store.Store, leadID string) (out []string) {
 
 // TestLeadHearsOfTheLimitWhenWorkersEndTogether ends all workers of a stopped swarm at the same moment: the one message about them still names the limit.
 func TestLeadHearsOfTheLimitWhenWorkersEndTogether(t *testing.T) {
+	t.Parallel()
 	m, st, _ := budgetManager(t, protocol.DaemonConfig{})
 	stop := &protocol.TurnLimit{Kind: protocol.LimitSwarmTime, Limit: 1}
 	for range 100 {
@@ -150,6 +151,7 @@ func TestSwarmEndsWhenItsMoneyIsSpent(t *testing.T) {
 }
 
 func TestSwarmEndsWhenItsTimeIsOver(t *testing.T) {
+	t.Parallel()
 	m, st, _ := budgetManager(t, protocol.DaemonConfig{})
 	m.SetSwarmBudgetClock(5*time.Millisecond, 100*time.Millisecond)
 	stops := make(chan *protocol.TurnLimit, 10)

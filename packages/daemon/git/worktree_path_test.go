@@ -11,6 +11,7 @@ import (
 )
 
 func TestWorktreeRoot(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	if got, want := r.svc.WorktreeDir(r.dir, "feat/one"), filepath.Join(r.root, "repo-wt-feat-one"); got != want {
 		t.Fatalf("without a folder the worktree goes to %s, want %s", got, want)

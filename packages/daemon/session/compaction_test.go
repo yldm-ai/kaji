@@ -184,6 +184,7 @@ func createSession(t *testing.T, mgr *Manager, provider, prompt string) protocol
 }
 
 func TestAutoCompactRunsBeforeTheQueuedMessage(t *testing.T) {
+	t.Parallel()
 	mgr := newCompactionManager(t)
 	mgr.SetAutoCompactDefault(func() protocol.AutoCompactConfig {
 		return protocol.AutoCompactConfig{Enabled: true, ThresholdPercent: 85, Instructions: "keep the decisions"}
@@ -266,6 +267,7 @@ func TestAutoCompactGate(t *testing.T) {
 }
 
 func TestOverflowCompactsAndSendsThePromptAgain(t *testing.T) {
+	t.Parallel()
 	mgr := newCompactionManager(t)
 	ag := createSession(t, mgr, "demo", "hello")
 	waitSession(t, mgr, ag.ID, idleAfter(0))
@@ -300,6 +302,7 @@ func TestOverflowCompactsAndSendsThePromptAgain(t *testing.T) {
 
 // An overflow after hours of work is the usual one, so the prompt is found however many rows the turn has.
 func TestOverflowOfALongTurnCompactsAndSendsThePromptAgain(t *testing.T) {
+	t.Parallel()
 	p := &longTurnProvider{MockProvider: fastMock(), err: &providers.ContextWindowExceededError{Message: "ran out of room"}}
 	mgr := newCompactionManager(t, p)
 	ag := createSession(t, mgr, "long-test", "hello")
@@ -316,6 +319,7 @@ func TestOverflowOfALongTurnCompactsAndSendsThePromptAgain(t *testing.T) {
 }
 
 func TestOverflowAfterTheRetrySurfacesTheError(t *testing.T) {
+	t.Parallel()
 	p := &overflowProvider{MockProvider: fastMock()}
 	mgr := newCompactionManager(t, p)
 	ag := createSession(t, mgr, "overflow-test", "hello")
@@ -344,6 +348,7 @@ func TestOverflowAfterTheRetrySurfacesTheError(t *testing.T) {
 }
 
 func TestGoalTurnOverflowCompactsThenTheNextGoalTurnRuns(t *testing.T) {
+	t.Parallel()
 	p := &overflowProvider{MockProvider: fastMock()}
 	mgr := newCompactionManager(t, p)
 	ag := createSession(t, mgr, "overflow-test", "hello")
@@ -369,6 +374,7 @@ func TestGoalTurnOverflowCompactsThenTheNextGoalTurnRuns(t *testing.T) {
 }
 
 func TestCompactWhileRunningQueuesAheadOfPrompts(t *testing.T) {
+	t.Parallel()
 	mgr := newCompactionManager(t)
 	ag := createSession(t, mgr, "demo", "first")
 	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "second"}); err != nil {
@@ -395,6 +401,7 @@ func TestCompactWhileRunningQueuesAheadOfPrompts(t *testing.T) {
 }
 
 func TestCompactUnsupportedOffersAHandoff(t *testing.T) {
+	t.Parallel()
 	p := &plainProvider{Provider: fastMock()}
 	mgr := newCompactionManager(t, p)
 	ag := createSession(t, mgr, "plain-test", "hello")
@@ -491,6 +498,7 @@ func TestCompactInstructionsRoundTrip(t *testing.T) {
 
 // Whoever waits for a prompt that overflowed gets the answer to that prompt, not the reply before it.
 func TestWaitForFinishLastsUntilTheOverflowedPromptIsAnswered(t *testing.T) {
+	t.Parallel()
 	mgr := newCompactionManager(t)
 	ag := createSession(t, mgr, "demo", "hello")
 	waitSession(t, mgr, ag.ID, idleAfter(0))
@@ -506,6 +514,7 @@ func TestWaitForFinishLastsUntilTheOverflowedPromptIsAnswered(t *testing.T) {
 }
 
 func TestWaitAfterCompactingAStoppedSession(t *testing.T) {
+	t.Parallel()
 	mgr := newCompactionManager(t)
 	ag := createSession(t, mgr, "demo", "first")
 	waitSession(t, mgr, ag.ID, idleAfter(0))
@@ -558,6 +567,7 @@ func (p *gatedCompactor) Compact(ctx context.Context, req providers.CompactReque
 
 // A message taken from the queue that cannot start yet goes back to its place, ahead of what was sent after it.
 func TestQueueKeepsItsOrderWhenACompactionEndsUnderARestartHold(t *testing.T) {
+	t.Parallel()
 	p := &gatedCompactor{overflowProvider: overflowProvider{MockProvider: fastMock()}, release: make(chan struct{})}
 	mgr := newCompactionManager(t, p)
 	ag := createSession(t, mgr, "overflow-test", "hello")
@@ -587,6 +597,7 @@ func TestQueueKeepsItsOrderWhenACompactionEndsUnderARestartHold(t *testing.T) {
 
 // Stopping the compaction of an overflowed turn stops that turn's prompt too, also when a message interrupts it.
 func TestMessageThatInterruptsAnOverflowCompactionReplacesThePrompt(t *testing.T) {
+	t.Parallel()
 	p := &gatedCompactor{overflowProvider: overflowProvider{MockProvider: fastMock()}, release: make(chan struct{})}
 	mgr := newCompactionManager(t, p)
 	ag := createSession(t, mgr, "overflow-test", "hello")
@@ -610,6 +621,7 @@ func TestMessageThatInterruptsAnOverflowCompactionReplacesThePrompt(t *testing.T
 
 // Whoever waits for the end of a session's work must hear of it also when the last thing it did was to compact.
 func TestTurnBeforeACompactionIsReportedAsSettled(t *testing.T) {
+	t.Parallel()
 	mgr := newCompactionManager(t)
 	mgr.SetAutoCompactDefault(func() protocol.AutoCompactConfig {
 		return protocol.AutoCompactConfig{Enabled: true, ThresholdPercent: 85}

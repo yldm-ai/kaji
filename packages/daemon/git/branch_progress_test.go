@@ -9,6 +9,7 @@ import (
 )
 
 func TestBranchProgress(t *testing.T) {
+	t.Parallel()
 	_, dir, _ := moveRepos(t)
 	s := NewService()
 	mustGit(t, dir, "checkout", "--quiet", "-b", "feat/x")

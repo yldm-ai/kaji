@@ -1,4 +1,4 @@
-.PHONY: dev dev-web dev-phone build-phone test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
+.PHONY: dev dev-web dev-phone build-phone test test-backend test-affected test-profile test-gotest test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -27,14 +27,24 @@ dev-web:
 dev-phone:
 	go tool nsgo dev -target ios apps/kaji/mobile
 
+TEST_BASE ?= origin/main
+TEST_ARGS ?=
+GOTEST := GOWORK=off go -C .github/scripts/gotest run -trimpath .
+
 test:
-	go test ./packages/protocol/...
-	go test ./packages/sshtunnel/...
-	go test ./packages/relay/...
-	go test ./packages/client/...
-	go test ./packages/daemon/...
-	go test ./apps/cli/...
-	go test -timeout 30m ./apps/kaji/...
+	$(GOTEST) --scope all --timeout 30m $(if $(TEST_ARGS),-- $(TEST_ARGS))
+
+test-backend:
+	$(GOTEST) --scope backend --timeout 15m $(if $(TEST_ARGS),-- $(TEST_ARGS))
+
+test-affected:
+	$(GOTEST) --scope backend --affected --base "$(TEST_BASE)" --timeout 15m $(if $(TEST_ARGS),-- $(TEST_ARGS))
+
+test-profile:
+	$(GOTEST) --scope backend --profile --timeout 15m -- $(or $(TEST_ARGS),-count=1)
+
+test-gotest:
+	GOWORK=off go -C .github/scripts/gotest test -trimpath ./...
 
 test-app:
 	go tool nsgo test -timeout 30m apps/kaji
@@ -51,7 +61,7 @@ build-phone:
 	go tool nsgo build -target ios -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/kaji/mobile
 
 cli:
-	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli
+	go build -trimpath -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli
 
 # Moves the news in changelog.d into the newest section of CHANGELOG.md.
 changelog:

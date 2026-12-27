@@ -13,6 +13,7 @@ import (
 )
 
 func TestSharedLinksOfWorktreesMadeTogetherKeepTheExcludeFile(t *testing.T) {
+	t.Parallel()
 	f := newSharedFixture(t)
 	ctx := context.Background()
 	exclude := filepath.Join(f.main, ".git", "info", "exclude")
@@ -44,6 +45,7 @@ func TestSharedLinksOfWorktreesMadeTogetherKeepTheExcludeFile(t *testing.T) {
 }
 
 func TestSharedLinkWithPatternCharactersIsExcluded(t *testing.T) {
+	t.Parallel()
 	f := newSharedFixture(t)
 	const rel = "app/[id]/node_modules"
 	writeFile(t, filepath.Join(f.main, "app", "[id]", "node_modules", "x.js"), "1\n")

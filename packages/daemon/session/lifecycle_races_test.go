@@ -81,6 +81,7 @@ func startSession(t *testing.T, mgr *Manager, provider, prompt string) protocol.
 }
 
 func TestDeletedSessionStaysDeletedWhenItsTurnEnds(t *testing.T) {
+	t.Parallel()
 	prov := newHeldProvider("alpha")
 	mgr, st := newRewindTestManager(t, prov)
 	snap := startSession(t, mgr, "alpha", "one")
@@ -201,6 +202,7 @@ func TestProviderSwitchDuringARewindKeepsTheSessionsApart(t *testing.T) {
 }
 
 func TestProviderStartsNoTurnDuringARewind(t *testing.T) {
+	t.Parallel()
 	alpha := &midRewindProvider{rewindingProvider: rewindingProvider{recordingProvider{id: "alpha"}}}
 	mgr, _ := newRewindTestManager(t, alpha)
 	snap := runTurns(t, mgr, "alpha", "one", "two")
@@ -229,6 +231,7 @@ func (p *historyProvider) ReadSessionHistory(context.Context, string, string) ([
 }
 
 func TestChangesWhileTheHistoryIsReadAreKept(t *testing.T) {
+	t.Parallel()
 	prov := &historyProvider{recordingProvider: recordingProvider{id: "alpha"}}
 	mgr, st := newRewindTestManager(t, prov)
 	prov.reading = func() {

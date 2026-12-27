@@ -15,6 +15,7 @@ import (
 )
 
 func TestNestedRepositories(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	git := func(t *testing.T, dir string, args ...string) {
 		t.Helper()
@@ -124,6 +125,7 @@ func TestNestedRepositories(t *testing.T) {
 // A search that does not reach the end says so, and the worktree stays.
 // A plugin may give a workspace a clone in place of a worktree. Its other branches and its stashes are in no other repository.
 func TestNestedRepositoriesCountACloneItself(t *testing.T) {
+	t.Parallel()
 	ctx, f := context.Background(), newSharedFixture(t)
 	clone := filepath.Join(t.TempDir(), "clone")
 	mustGit(t, f.main, "clone", "--quiet", f.main, clone)
@@ -140,6 +142,7 @@ func TestNestedRepositoriesCountACloneItself(t *testing.T) {
 
 // git worktree remove takes a file that it was told to skip without a word, changed or not.
 func TestRemoveWorktreeKeepsChangesGitSkips(t *testing.T) {
+	t.Parallel()
 	ctx, f := context.Background(), newSharedFixture(t)
 	mustGit(t, f.wt, "update-index", "--skip-worktree", "README.md")
 	writeFile(t, filepath.Join(f.wt, "README.md"), "my own\n")
@@ -156,6 +159,7 @@ func TestRemoveWorktreeKeepsChangesGitSkips(t *testing.T) {
 }
 
 func TestNestedRepositoriesUnfinishedSearch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newSharedFixture(t)
 	for _, name := range []string{"a", "b", "c"} {

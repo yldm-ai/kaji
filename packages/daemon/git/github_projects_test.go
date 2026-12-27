@@ -77,6 +77,7 @@ func TestGitHubProjectErrorsSayWhatToDo(t *testing.T) {
 }
 
 func TestParseGitHubProject(t *testing.T) {
+	t.Parallel()
 	installFakeForgeCLI(t, nil, nil)
 	repo, _ := newForgeRepo(t, "https://github.com/acme/widgets.git", "feat/x")
 	svc := NewService()
@@ -99,6 +100,7 @@ func TestParseGitHubProject(t *testing.T) {
 }
 
 func TestListAndChangeGitHubProjects(t *testing.T) {
+	t.Parallel()
 	installFakeForgeCLI(t, nil, nil)
 	repo, _ := newForgeRepo(t, "https://github.com/acme/widgets.git", "feat/x")
 	f := installFakeForgeInput(t, func(r recordedRequest) (string, error) {

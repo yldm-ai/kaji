@@ -127,6 +127,7 @@ func (p *repeatProvider) RunTurn(ctx context.Context, req providers.TurnRequest,
 }
 
 func TestTurnRepeatingOneCallIsStopped(t *testing.T) {
+	t.Parallel()
 	run := func(calls int) (*Manager, protocol.SessionSnapshot) {
 		mgr, _ := newRewindTestManager(t, &repeatProvider{})
 		mgr.limits.grace = time.Second

@@ -24,6 +24,7 @@ func newSHA256Repo(t *testing.T) *testRepo {
 }
 
 func TestRepositoryWithSHA256Objects(t *testing.T) {
+	t.Parallel()
 	r := newSHA256Repo(t)
 	tree, err := SnapshotTree(r.ctx, r.dir)
 	if err != nil || len(tree) != 64 {

@@ -11,6 +11,7 @@ import (
 )
 
 func TestScheduleStartsFromAProfile(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	pm := profiles.NewManager(f.st)
 	p, err := pm.SaveProfile(protocol.SessionProfile{Name: "Nightly", Provider: "demo", Model: "kaji-fast", Mode: "plan", SystemPrompt: "Report only."})

@@ -23,6 +23,7 @@ func diffPaths(files []protocol.CheckoutDiffFile) []string {
 }
 
 func TestPinSnapshotCapturesUntrackedAndLeavesIndexAlone(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write(".gitignore", "ignored.log\n")
 	r.commitAll("ignore logs")
@@ -67,6 +68,7 @@ func TestPinSnapshotCapturesUntrackedAndLeavesIndexAlone(t *testing.T) {
 }
 
 func TestTurnDiffShowsOnlyTheTurnsChanges(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	// Uncommitted work from before the turn stays out of the turn's diff.
 	r.write("before.txt", "earlier work\n")
@@ -119,6 +121,7 @@ func TestTurnDiffShowsOnlyTheTurnsChanges(t *testing.T) {
 }
 
 func TestTurnDiffReportsMissingCheckpoint(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	resp, err := r.svc.DiffWithOptions(r.ctx, r.dir, DiffOptions{Mode: protocol.DiffModeTurn, FromRef: "0123456789abcdef0123456789abcdef01234567"})
 	if err != nil {
@@ -133,6 +136,7 @@ func TestTurnDiffReportsMissingCheckpoint(t *testing.T) {
 }
 
 func TestSnapshotTreeSeesSameSizeEditInTheIndexsSecond(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	// Compare only mtime seconds and size, as git builds without nanosecond stat support do, so the racy-git case is deterministic.
 	r.git("config", "core.trustctime", "false")
@@ -162,6 +166,7 @@ func TestSnapshotTreeSeesSameSizeEditInTheIndexsSecond(t *testing.T) {
 }
 
 func TestApplyTaskConflictAndReplay(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("shared.txt", "base\n")
 	r.commitAll("initial")
@@ -206,6 +211,7 @@ func TestApplyTaskConflictAndReplay(t *testing.T) {
 
 // A preview names what RestoreSnapshot writes, below the directory only, and counts what it leaves alone.
 func TestRestorePreviewNamesWhatRestoringWrites(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("sub/kept.txt", "same\n")
 	r.write("sub/edited name.txt", "one\ntwo\n")

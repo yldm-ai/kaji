@@ -242,6 +242,7 @@ func settled(status string) func(protocol.SessionSnapshot) bool {
 }
 
 func TestGoalRunsUntilVerifiedComplete(t *testing.T) {
+	t.Parallel()
 	p := &goalProvider{Provider: providers.NewMockProvider(), verdicts: []string{"continue", "continue", "complete"}, tokens: 100}
 	mgr, st, ag := newGoalManager(t, p)
 	if _, err := mgr.SetGoal(protocol.SessionGoalSetRequest{SessionID: ag.ID, Objective: "  "}); err == nil {
@@ -354,6 +355,7 @@ func TestGoalBlockedVerdictAndClear(t *testing.T) {
 }
 
 func TestGoalUserMessageRunsFirstAndDoesNotCount(t *testing.T) {
+	t.Parallel()
 	p := &goalProvider{Provider: providers.NewMockProvider(), verdicts: []string{"continue", "complete"}, gate: make(chan struct{})}
 	mgr, _, ag := newGoalManager(t, p)
 	if _, err := mgr.SetGoal(protocol.SessionGoalSetRequest{SessionID: ag.ID, Objective: "Ship the release"}); err != nil {
@@ -378,6 +380,7 @@ func TestGoalUserMessageRunsFirstAndDoesNotCount(t *testing.T) {
 }
 
 func TestGoalPauseAndStopWin(t *testing.T) {
+	t.Parallel()
 	p := &goalProvider{Provider: providers.NewMockProvider(), gate: make(chan struct{})}
 	mgr, _, ag := newGoalManager(t, p)
 	if _, err := mgr.SetGoal(protocol.SessionGoalSetRequest{SessionID: ag.ID, Objective: "Ship the release"}); err != nil {
@@ -412,6 +415,7 @@ func TestGoalPauseAndStopWin(t *testing.T) {
 }
 
 func TestGoalPausesAfterRestart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	st, err := store.Open(dir)
 	if err != nil {

@@ -349,6 +349,7 @@ func (f *fixture) awaitLines(id string, n int) {
 var stepsDone = []string{"user_message: steps", "assistant_message: before ", "tool tool-1 completed", "assistant_message: after"}
 
 func TestTurnGoesOnAcrossARestart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.session("steps")
 	f.awaitLines(id, 3)
@@ -376,6 +377,7 @@ func TestTurnGoesOnAcrossARestart(t *testing.T) {
 }
 
 func TestTurnThatEndedWithoutADaemonIsSettledOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.session("steps")
 	f.awaitLines(id, 3)
@@ -395,6 +397,7 @@ func TestTurnThatEndedWithoutADaemonIsSettledOnce(t *testing.T) {
 }
 
 func TestPermissionRequestSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.session("ask")
 	pending := func(a protocol.SessionSnapshot) bool { return len(a.PendingPermissions) == 1 }
@@ -412,6 +415,7 @@ func TestPermissionRequestSurvivesARestart(t *testing.T) {
 }
 
 func TestCancelAfterARestart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.session("steps")
 	f.awaitLines(id, 3)
@@ -423,6 +427,7 @@ func TestCancelAfterARestart(t *testing.T) {
 }
 
 func TestTurnClaudeStartedWithoutADaemonIsDelivered(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.session("background")
 	f.await(id, "the first turn", func(a protocol.SessionSnapshot) bool { return idle(a) && len(f.lines(id)) == 2 })
@@ -435,6 +440,7 @@ func TestTurnClaudeStartedWithoutADaemonIsDelivered(t *testing.T) {
 }
 
 func TestWorkerEndsWithItsSession(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.session("hello")
 	f.await(id, "the turn", idle)
@@ -454,6 +460,7 @@ func TestWorkerEndsWithItsSession(t *testing.T) {
 }
 
 func TestNextTurnRunsOnTheNewBuild(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.session("steps")
 	f.awaitLines(id, 3)
@@ -480,6 +487,7 @@ func TestNextTurnRunsOnTheNewBuild(t *testing.T) {
 }
 
 func TestTurnFailsWhenItsWorkerDies(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.session("steps")
 	f.awaitLines(id, 3)
@@ -498,6 +506,7 @@ func TestTurnFailsWhenItsWorkerDies(t *testing.T) {
 
 // A worker, and the agent in it, keep the environment they started with, so the next turn after a change of the proxy needs a new one.
 func TestNextTurnRunsWithTheNewProxy(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	id := f.session("first")
 	f.await(id, "the first turn", idle)
@@ -511,7 +520,9 @@ func TestNextTurnRunsWithTheNewProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.send(id, "second")
-	f.await(id, "the second turn", func(a protocol.SessionSnapshot) bool { return idle(a) && strings.HasPrefix(a.LastAssistantText, "second pid") })
+	f.await(id, "the second turn", func(a protocol.SessionSnapshot) bool {
+		return idle(a) && strings.HasPrefix(a.LastAssistantText, "second pid")
+	})
 	if after := f.workers(); len(before) != 1 || len(after) != 1 || before[0] == after[0] {
 		t.Fatalf("the worker must be a new one: %v then %v", before, after)
 	}

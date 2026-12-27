@@ -78,6 +78,7 @@ func (o worktreeOps) CreateWorkspace(_ context.Context, req protocol.CreateWorks
 }
 
 func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)

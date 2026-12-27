@@ -10,6 +10,7 @@ import (
 )
 
 func TestFolderWorktreeSources(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	web := folderRepo(t, root, "web")
 	folderRepo(t, root, "api")

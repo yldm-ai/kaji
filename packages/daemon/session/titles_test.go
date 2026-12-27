@@ -93,6 +93,7 @@ func TestSessionTitleGeneratedAfterFirstTurn(t *testing.T) {
 }
 
 func TestTitleFollowsTheConversation(t *testing.T) {
+	t.Parallel()
 	gen := &fakeTitles{titles: []string{"Fix flaky retry test", "Fix flaky retry test", "Write the release notes"}}
 	mgr := newTitleTestManager(t, gen)
 	var follow atomic.Bool

@@ -30,6 +30,7 @@ func (c *fakeChats) DeliverRun(_ context.Context, address string, run protocol.S
 }
 
 func TestScheduleDeliversItsAnswer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	chats := &fakeChats{}
 	f.runner.SetChats(chats)

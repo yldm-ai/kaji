@@ -306,6 +306,7 @@ func TestEveryProvidersTurnStopsAfterARestart(t *testing.T) {
 }
 
 func TestSteeringReachesTheWorker(t *testing.T) {
+	t.Parallel()
 	for _, restart := range []bool{false, true} {
 		t.Run(fmt.Sprintf("restart=%v", restart), func(t *testing.T) {
 			f := newFixture(t)

@@ -40,6 +40,7 @@ func afterRestart(t *testing.T, p *goalProvider, snap protocol.SessionSnapshot, 
 
 // An update waits for the end of a goal's turn and holds the next one, which the daemon after the update starts.
 func TestGoalGoesOnAfterAnUpdateBetweenItsTurns(t *testing.T) {
+	t.Parallel()
 	p := &goalProvider{Provider: providers.NewMockProvider(), verdicts: []string{"complete"}}
 	mgr := afterRestart(t, p, protocol.SessionSnapshot{ID: "se-goal", Status: protocol.SessionStatusIdle, Goal: &protocol.SessionGoal{Objective: "Ship", Status: protocol.GoalActive, StartedAt: time.Now(), Turns: 1}}, true)
 	mgr.ResumeHeldTurns()
@@ -48,6 +49,7 @@ func TestGoalGoesOnAfterAnUpdateBetweenItsTurns(t *testing.T) {
 
 // A goal turn that a closing daemon ended goes on in the next one, and so does its goal.
 func TestGoalGoesOnAfterAnUpdateDuringItsTurn(t *testing.T) {
+	t.Parallel()
 	p := &goalProvider{Provider: providers.NewMockProvider(), verdicts: []string{"complete"}}
 	mgr := afterRestart(t, p, protocol.SessionSnapshot{ID: "se-goal", Status: protocol.SessionStatusRunning, ActiveTurnID: "turn-1", Labels: map[string]string{resumeOnStartupLabel: "true"}, Goal: &protocol.SessionGoal{Objective: "Ship", Status: protocol.GoalActive, StartedAt: time.Now(), Turns: 1, RunID: "turn-1"}}, false)
 	mgr.ResumeRecoveredSessions("")
@@ -59,6 +61,7 @@ func TestGoalGoesOnAfterAnUpdateDuringItsTurn(t *testing.T) {
 
 // A goal turn that had not begun gets its directive again, and does not count twice.
 func TestGoalTurnThatNeverBeganStartsAfterAnUpdate(t *testing.T) {
+	t.Parallel()
 	p := &goalProvider{Provider: providers.NewMockProvider(), verdicts: []string{"complete"}}
 	mgr, id := cutGoalTurn(t, p)
 	mgr.ResumeRecoveredSessions("")
@@ -94,6 +97,7 @@ func cutGoalTurn(t *testing.T, p *goalProvider) (*Manager, string) {
 
 // A continuation that cannot be sent at the reset, because the session is being copied to another host just then, is tried again.
 func TestUsageLimitContinuationThatFailsIsTriedAgain(t *testing.T) {
+	t.Parallel()
 	useResumeGrace(t, 0)
 	st, err := store.Open(t.TempDir())
 	if err != nil {

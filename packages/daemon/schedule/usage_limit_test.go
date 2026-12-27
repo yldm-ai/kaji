@@ -11,6 +11,7 @@ import (
 
 // A scheduled run whose turn stops at the account usage limit waits for the continuation instead of failing, and fails only once the continuation is canceled.
 func TestRunWaitsForUsageLimitReset(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ag := f.idleSession(t)
 	sc, err := f.runner.Create(protocol.Schedule{Name: "Nightly", Cron: "0 0 1 1 *", Prompt: "simulate the usage limit", TargetSessionID: ag.ID})

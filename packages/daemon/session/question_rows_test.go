@@ -41,6 +41,7 @@ func questionRows(t *testing.T, mgr *Manager, sessionID string) (out []protocol.
 }
 
 func TestAnAnswerStaysInTheTranscript(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		answer protocol.QuestionAnswerRequest
 		want   string
@@ -75,6 +76,7 @@ func TestAnAnswerStaysInTheTranscript(t *testing.T) {
 }
 
 func TestAStoppedTurnLeavesItsQuestionUnanswered(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newTestManager(t)
 	id, _ := askDemo(t, mgr)
 	if err := mgr.Abort(id); err != nil {

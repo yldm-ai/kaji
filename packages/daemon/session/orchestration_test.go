@@ -629,6 +629,7 @@ func TestUndeliveredMessageDropsSubscription(t *testing.T) {
 }
 
 func TestLastResponseAndActivityReadTheTimelineTail(t *testing.T) {
+	t.Parallel()
 	mgr, _, st := newOrchestrationManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "scripted"}})
 	if err != nil {

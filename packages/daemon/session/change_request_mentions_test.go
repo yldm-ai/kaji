@@ -36,6 +36,7 @@ func TestChangeRequestMentions(t *testing.T) {
 }
 
 func TestLastTurnChangeRequestMentions(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)

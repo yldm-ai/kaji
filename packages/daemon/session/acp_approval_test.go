@@ -137,6 +137,7 @@ func needsInput(s protocol.SessionSnapshot) bool { return len(s.PendingPermissio
 
 // One "always" lets the turn go on to its end, and the message sent meanwhile runs after it.
 func TestAlwaysAllowResumesAnACPSession(t *testing.T) {
+	t.Parallel()
 	mgr, id := acpApprovalSession(t)
 	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "run: touch one\nrun: mkdir two\nrun: rm -r two"}); err != nil {
 		t.Fatal(err)
@@ -161,6 +162,7 @@ func TestAlwaysAllowResumesAnACPSession(t *testing.T) {
 
 // A narrower answer still asks about everything else.
 func TestNarrowApprovalsOfAnACPSessionAskAgain(t *testing.T) {
+	t.Parallel()
 	mgr, id := acpApprovalSession(t)
 	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "run: go test ./a\nrun: go test ./b\nrun: rm -r two\nrun: rm -r three"}); err != nil {
 		t.Fatal(err)

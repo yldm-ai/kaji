@@ -13,6 +13,7 @@ import (
 
 // TestNewFilesCountWhenTheUserHidesThem works in a repository whose user has git status leave untracked files out, which must not make them deletable.
 func TestNewFilesCountWhenTheUserHidesThem(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.git("config", "status.showUntrackedFiles", "no")
 	wt := filepath.Join(r.root, "wt")
@@ -44,6 +45,7 @@ func TestNewFilesCountWhenTheUserHidesThem(t *testing.T) {
 
 // TestDiffsDoNotFollowTheUsersDisplaySettings reads diffs where the user has git show them another way, such as through difftastic.
 func TestDiffsDoNotFollowTheUsersDisplaySettings(t *testing.T) {
+	t.Parallel()
 	for _, setting := range [][2]string{
 		{"diff.external", "echo shown by another program #"},
 		{"color.ui", "always"},

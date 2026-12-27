@@ -136,6 +136,7 @@ func TestWaitedEndIsNotReportedAgain(t *testing.T) {
 }
 
 func TestWaitKeepsNoticesItDidNotReplace(t *testing.T) {
+	t.Parallel()
 	mgr, sp, _ := newOrchestrationManager(t)
 	lead := createChild(t, mgr, "", "Lead")
 	a, b := startWorker(t, mgr, sp, lead.ID, "Alpha"), startWorker(t, mgr, sp, lead.ID, "Beta")
@@ -219,6 +220,7 @@ func TestChildWithBackgroundSubagentReportsOnce(t *testing.T) {
 }
 
 func TestChildThatStaysIdleAfterItsSubagentIsReported(t *testing.T) {
+	t.Parallel()
 	mgr, sp, _ := newOrchestrationManager(t)
 	mgr.orch.ownTurnGrace = 20 * time.Millisecond
 	lead := createChild(t, mgr, "", "Lead")

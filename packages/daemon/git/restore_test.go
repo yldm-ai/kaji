@@ -15,6 +15,7 @@ const beforeRef = "refs/kaji/checkpoints/a1/rewind-1"
 
 // Everything that restoring writes over can be brought back: what the user or another session changed since, and files that git was told not to look at.
 func TestRestoreKeepingCanBeTakenBack(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	// The user's own ignore file can cover logs.
 	r.git("config", "core.excludesFile", filepath.Join(r.root, "none"))
@@ -73,6 +74,7 @@ func TestRestoreKeepingCanBeTakenBack(t *testing.T) {
 
 // The checkpoint knows what a file looked like that the user marked as unchanged, so going back does not put the committed one in its place.
 func TestCheckpointHoldsFilesMarkedUnchanged(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.git("update-index", "--assume-unchanged", "app.txt")
 	r.write("app.txt", "my own settings\n")
@@ -93,6 +95,7 @@ func TestCheckpointHoldsFilesMarkedUnchanged(t *testing.T) {
 
 // A folder with installed packages or a repository of its own stands where a file was, and a restore by git deletes it with everything in it.
 func TestRestoreKeepingRefusesToReplaceAFolderItCannotKeep(t *testing.T) {
+	t.Parallel()
 	for name, fill := range map[string]func(r *testRepo){
 		"installed packages": func(r *testRepo) {
 			r.write(".gitignore", "node_modules\n")
@@ -131,6 +134,7 @@ func TestRestoreKeepingRefusesToReplaceAFolderItCannotKeep(t *testing.T) {
 
 // A file cannot be written half way, as on a full disk. The others are put back too.
 func TestRestoreKeepingPutsFilesBackWhenItFails(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
 		t.Skip("needs a folder that cannot be written to")
 	}

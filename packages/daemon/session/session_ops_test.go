@@ -104,6 +104,7 @@ func TestPermissionDenyMessageReachesProvider(t *testing.T) {
 }
 
 func TestPermissionAllowWithUpdatedInput(t *testing.T) {
+	t.Parallel()
 	mgr := newOpsTestManager(t)
 	perms := subscribePermissions(t, mgr)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{
@@ -226,6 +227,7 @@ func TestDetachClearsParent(t *testing.T) {
 }
 
 func TestReloadInterruptsRunningTurnAndRestoresSession(t *testing.T) {
+	t.Parallel()
 	mgr := newOpsTestManager(t)
 	perms := subscribePermissions(t, mgr)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{

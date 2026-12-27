@@ -231,6 +231,7 @@ func TestTurnStallAbortsHungTurn(t *testing.T) {
 }
 
 func TestTurnStallForceClosesIgnoredInterrupt(t *testing.T) {
+	t.Parallel()
 	prov := newStallProvider(true)
 	mgr := newStallTestManager(t, prov, 1)
 	ag := createStallSession(t, mgr)
@@ -266,6 +267,7 @@ func TestTurnStallForceClosesIgnoredInterrupt(t *testing.T) {
 }
 
 func TestTurnStallPausedWhileWaitingForPermission(t *testing.T) {
+	t.Parallel()
 	mgr := newStallTestManager(t, newStallProvider(false), 1)
 	ag := createStallSession(t, mgr)
 	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "ask"})
@@ -282,6 +284,7 @@ func TestTurnStallPausedWhileWaitingForPermission(t *testing.T) {
 }
 
 func TestTurnStallPausedWhileBackgroundWorkRuns(t *testing.T) {
+	t.Parallel()
 	mgr := newStallTestManager(t, newStallProvider(false), 1)
 	ag := createStallSession(t, mgr)
 	if err := mgr.SetDaemonBackgroundWork(DaemonBackgroundWork{SessionID: ag.ID, Namespace: "test", ID: "build", Kind: protocol.BackgroundWorkKindOther, Description: "Build", StartedAt: time.Now()}); err != nil {
@@ -299,6 +302,7 @@ func TestTurnStallPausedWhileBackgroundWorkRuns(t *testing.T) {
 }
 
 func TestTurnStallLimitAndOverride(t *testing.T) {
+	t.Parallel()
 	zero, one := 0, 1
 	cases := []struct {
 		name     string
@@ -393,6 +397,7 @@ func (p hungCompactor) Compact(ctx context.Context, _ providers.CompactRequest, 
 }
 
 func TestStalledCompactionFails(t *testing.T) {
+	t.Parallel()
 	for _, ignoreCancel := range []bool{false, true} {
 		prov := newStallProvider(ignoreCancel)
 		mgr, _ := newRewindTestManager(t, hungCompactor{prov})

@@ -15,6 +15,7 @@ import (
 
 // A page travels as one message, so a turn too large for one arrives in parts, and each way through the history still meets every row once.
 func TestHistoryPagesStayWithinTheirBudget(t *testing.T) {
+	t.Parallel()
 	mgr, st := newRewindTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Title: "Long"}})
 	if err != nil {
@@ -120,6 +121,7 @@ func checkPageSize(t *testing.T, page any, rows int) {
 
 // Find in a chat asks for the page that reaches back to the latest older message with its text, however far that is.
 func TestHistoryPageReachesTheMessageWithAText(t *testing.T) {
+	t.Parallel()
 	mgr, st := newRewindTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Title: "Long"}})
 	if err != nil {

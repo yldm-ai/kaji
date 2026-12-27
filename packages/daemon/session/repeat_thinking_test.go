@@ -78,6 +78,7 @@ func (p *loopThinker) RunTurn(ctx context.Context, req providers.TurnRequest, si
 }
 
 func TestTurnThatThinksInCirclesIsStopped(t *testing.T) {
+	t.Parallel()
 	for calls, want := range map[int]protocol.SessionStatus{20: protocol.SessionStatusError, 0: protocol.SessionStatusIdle} {
 		mgr, _ := newRewindTestManager(t, &loopThinker{})
 		mgr.limits.grace = time.Second

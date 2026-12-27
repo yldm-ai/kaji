@@ -14,6 +14,7 @@ import (
 
 // A turn that ends hands over to the queued message a moment later, and the session reads as idle in between. Waiting in that gap must report the queued message's turn, not the one that just ended.
 func TestWaitForFinishHoldsDuringQueueHandover(t *testing.T) {
+	t.Parallel()
 	mgr, _ := newTestManager(t)
 	got := make(chan protocol.WaitForFinishResponse, 1)
 	var once sync.Once

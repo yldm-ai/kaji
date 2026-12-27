@@ -51,6 +51,7 @@ func divergedRepo(t *testing.T, feat string, conflicting bool) *testRepo {
 }
 
 func TestMergeRefusesDuringAnotherOperation(t *testing.T) {
+	t.Parallel()
 	allowDirty := false
 	for _, op := range []string{"merge", "cherry-pick"} {
 		t.Run(op, func(t *testing.T) {
@@ -98,6 +99,7 @@ func TestMergeRefusesDuringAnotherOperation(t *testing.T) {
 
 // Git itself would go on and drop the merge or cherry-pick, so that main does not count as merged after the next commit.
 func TestCreatingABranchAndStashingKeepTheOperation(t *testing.T) {
+	t.Parallel()
 	for _, op := range []string{"merge", "cherry-pick", "rebase"} {
 		t.Run(op, func(t *testing.T) {
 			r := divergedRepo(t, "feat", true)
@@ -130,6 +132,7 @@ func TestCreatingABranchAndStashingKeepTheOperation(t *testing.T) {
 }
 
 func TestMergeToBaseRefusesUncommittedChanges(t *testing.T) {
+	t.Parallel()
 	for _, strategy := range []string{protocol.MergeMethodMerge, protocol.MergeMethodSquash} {
 		t.Run(strategy, func(t *testing.T) {
 			// The branch name must not read as git reporting a conflict.
@@ -177,6 +180,7 @@ func TestMergeToBaseRefusesUncommittedChanges(t *testing.T) {
 }
 
 func TestMergeToBaseNeedsABranch(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.git("tag", "v1")
 	r.write("notes.txt", "notes\n")
@@ -205,6 +209,7 @@ func TestMergeToBaseNeedsABranch(t *testing.T) {
 }
 
 func TestFailedMergeIsUndone(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the hooks are shell scripts")
 	}
@@ -256,6 +261,7 @@ func TestFailedMergeIsUndone(t *testing.T) {
 }
 
 func TestFailedMergeDropsTheBranchItMade(t *testing.T) {
+	t.Parallel()
 	r := newRemoteRepo(t)
 	r.git("checkout", "-q", "-b", "feat")
 	r.write("app.txt", "feat side\n")
@@ -274,6 +280,7 @@ func TestFailedMergeDropsTheBranchItMade(t *testing.T) {
 }
 
 func TestSquashWithNothingToMerge(t *testing.T) {
+	t.Parallel()
 	r := divergedRepo(t, "feat", false)
 	squash := protocol.MergeToBaseRequest{Cwd: r.dir, BaseRef: "main", Strategy: protocol.MergeMethodSquash}
 	if _, err := r.svc.MergeToBase(r.ctx, squash); err != nil {
@@ -289,6 +296,7 @@ func TestSquashWithNothingToMerge(t *testing.T) {
 }
 
 func TestStashPopConflictNamesTheFiles(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("app.txt", "stashed\n")
 	if _, err := r.svc.Stash(r.ctx, r.dir, "push", ""); err != nil {
@@ -308,6 +316,7 @@ func TestStashPopConflictNamesTheFiles(t *testing.T) {
 
 // TestBranchNamedLikeATag gives both branches of a merge a tag of the same name on an older commit, which git resolves first.
 func TestBranchNamedLikeATag(t *testing.T) {
+	t.Parallel()
 	for _, strategy := range []string{protocol.MergeMethodMerge, protocol.MergeMethodSquash} {
 		r := divergedRepo(t, "feat", false)
 		r.git("tag", "feat", "main~1")
@@ -356,6 +365,7 @@ func TestBranchNamedLikeATag(t *testing.T) {
 
 // Without a tag in the way, the commit message names the branch as before.
 func TestMergeMessageNamesTheBranch(t *testing.T) {
+	t.Parallel()
 	r := divergedRepo(t, "feat", false)
 	if err := r.svc.MergeFromBase(r.ctx, protocol.MergeFromBaseRequest{Cwd: r.dir, BaseRef: "main"}); err != nil {
 		t.Fatal(err)
@@ -366,6 +376,7 @@ func TestMergeMessageNamesTheBranch(t *testing.T) {
 }
 
 func TestMergeBranchNeedsABranchCheckedOut(t *testing.T) {
+	t.Parallel()
 	r := divergedRepo(t, "feat", false)
 	r.git("checkout", "-q", "--detach", "main")
 	before := checkoutState(t, r, r.dir)
@@ -379,6 +390,7 @@ func TestMergeBranchNeedsABranchCheckedOut(t *testing.T) {
 
 // git switches the branch before it runs the hook, and then fails with it.
 func TestMergeToBaseReturnsAfterAFailedCheckoutHook(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the hooks are shell scripts")
 	}
@@ -426,6 +438,7 @@ func TestMergeToBaseReturnsAfterAFailedCheckoutHook(t *testing.T) {
 }
 
 func TestMergeRefusedByAHookSaysSo(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the hooks are shell scripts")
 	}
@@ -462,6 +475,7 @@ func TestMergeRefusedByAHookSaysSo(t *testing.T) {
 
 // A hook that runs after the merge can use up the time git has, when the merge is already made.
 func TestMergeMadeBeforeGitWasStoppedIsNotSomeoneElses(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		command string
 		merge   [][]string

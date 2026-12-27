@@ -100,6 +100,7 @@ func TestSearchTermsAndSessionRefs(t *testing.T) {
 }
 
 func TestReadSessionWindowsRoundsAndCitations(t *testing.T) {
+	t.Parallel()
 	mgr, _, _ := newOrchestrationManager(t)
 	ag, seqs := seedConversation(t, mgr, 300, map[int]protocol.TimelineItem{
 		20:  {Type: protocol.TimelineAssistantMessage, Text: "Decision: store sessions in Postgres."},
@@ -172,6 +173,7 @@ func TestReadSessionDropsCitationsThatStayInvalid(t *testing.T) {
 }
 
 func TestReadSessionRespectsMaxChars(t *testing.T) {
+	t.Parallel()
 	mgr, _, _ := newOrchestrationManager(t)
 	at := map[int]protocol.TimelineItem{}
 	for i := range 60 {
@@ -199,6 +201,7 @@ func TestReadSessionRespectsMaxChars(t *testing.T) {
 
 // TestReadSessionCitesOnlyTheAnsweringRound checks that an entry only an earlier round showed cannot be cited: the range the model asks for pushes it out of the last round's budget.
 func TestReadSessionCitesOnlyTheAnsweringRound(t *testing.T) {
+	t.Parallel()
 	mgr, _, _ := newOrchestrationManager(t)
 	at := map[int]protocol.TimelineItem{}
 	for i := range 60 {

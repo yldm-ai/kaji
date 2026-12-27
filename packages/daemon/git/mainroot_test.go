@@ -10,6 +10,7 @@ import (
 )
 
 func TestMainRepoRootResolvesWorktreesAndSubdirs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

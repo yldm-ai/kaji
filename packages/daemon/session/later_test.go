@@ -49,6 +49,7 @@ func saw(p *limitProvider, want ...string) bool {
 }
 
 func TestLaterMessagesAreSentAtTheirTime(t *testing.T) {
+	t.Parallel()
 	_, p, mgr, id := newLaterTest(t)
 	addLater(t, mgr, id, "tomorrow", 24*time.Hour)
 	addLater(t, mgr, id, "second", 300*time.Millisecond)
@@ -92,6 +93,7 @@ func TestLaterMessageSentNowOrWithdrawn(t *testing.T) {
 }
 
 func TestLaterMessageSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	st, _, mgr, id := newLaterTest(t)
 	msg := addLater(t, mgr, id, "after the restart", 24*time.Hour)
 	// The daemon was down when the time came.
@@ -121,6 +123,7 @@ func TestLaterMessageSurvivesARestart(t *testing.T) {
 }
 
 func TestArchivedSessionKeepsItsLaterMessages(t *testing.T) {
+	t.Parallel()
 	_, p, mgr, id := newLaterTest(t)
 	addLater(t, mgr, id, "wait for me", 100*time.Millisecond)
 	if _, err := mgr.Archive(id, true); err != nil {
@@ -140,6 +143,7 @@ func TestArchivedSessionKeepsItsLaterMessages(t *testing.T) {
 }
 
 func TestLaterMessageThatCannotBeSentSaysWhy(t *testing.T) {
+	t.Parallel()
 	_, p, mgr, id := newLaterTest(t)
 	msg := addLater(t, mgr, id, "too late", 100*time.Millisecond)
 	la, _ := mgr.lookup(id)

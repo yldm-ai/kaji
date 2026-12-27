@@ -59,6 +59,7 @@ func waitIdle(t *testing.T, mgr *Manager, sessionID string, wantRows int) {
 }
 
 func TestSendMessageClientMessageIDIsIdempotent(t *testing.T) {
+	t.Parallel()
 	mgr := newReceiptTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
@@ -93,6 +94,7 @@ func TestSendMessageClientMessageIDIsIdempotent(t *testing.T) {
 }
 
 func TestSendMessageClientMessageIDSurvivesQueue(t *testing.T) {
+	t.Parallel()
 	mgr := newReceiptTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {

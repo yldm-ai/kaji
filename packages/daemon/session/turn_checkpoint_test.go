@@ -18,6 +18,7 @@ import (
 
 // TestTurnCheckpointsPinForkDeleteAndRewind covers the pinned turn checkpoints: a finished turn's row carries both checkpoints and its stat, a fork pins its own copy, deleting a session drops only its refs, and a rewind restores an untracked file without staging it.
 func TestTurnCheckpointsPinForkDeleteAndRewind(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	git := func(args ...string) string {
 		t.Helper()
@@ -115,6 +116,7 @@ func TestTurnCheckpointsPinForkDeleteAndRewind(t *testing.T) {
 
 // A stopping daemon stores the checkpoints it is taking before it closes its store, and takes no new ones.
 func TestCloseCheckpointsWaitsAndRefusesNewOnes(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	if out, err := exec.Command("git", "init", repo).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %s (%v)", out, err)

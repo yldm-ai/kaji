@@ -90,6 +90,7 @@ func noPermission(t *testing.T, perms chan protocol.SessionPermissionRequest) {
 }
 
 func TestAutoModeApprovesAllowlistedCommandWithoutReviewer(t *testing.T) {
+	t.Parallel()
 	mgr, perms := autoTestManager(t)
 	var calls atomic.Int32
 	mgr.SetAutoReviewer(func(context.Context, autoreview.ModelRequest) (autoreview.ModelVerdict, error) {
@@ -150,6 +151,7 @@ func TestAutoModeBlockReturnsReasonToSession(t *testing.T) {
 }
 
 func TestAutoModeReviewerFailureAsksWithOneNotice(t *testing.T) {
+	t.Parallel()
 	mgr, perms := autoTestManager(t)
 	mgr.SetAutoReviewer(func(context.Context, autoreview.ModelRequest) (autoreview.ModelVerdict, error) {
 		return autoreview.ModelVerdict{}, errors.New("quota exhausted")
@@ -199,6 +201,7 @@ func TestAutoModeReviewerFailureAsksWithOneNotice(t *testing.T) {
 }
 
 func TestDefaultModeKeepsAllowAlways(t *testing.T) {
+	t.Parallel()
 	mgr, perms := autoTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{
 		WorkspaceID: "ws-1",

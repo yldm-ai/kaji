@@ -17,6 +17,7 @@ import (
 )
 
 func TestGitCheckpointRewindAndQuestionFlow(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	runGit := func(args ...string) {
 		t.Helper()

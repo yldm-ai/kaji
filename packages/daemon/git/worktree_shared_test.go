@@ -77,6 +77,7 @@ func TestSafeRelativePath(t *testing.T) {
 }
 
 func TestLinkSharedDirectoriesRules(t *testing.T) {
+	t.Parallel()
 	f := newSharedFixture(t)
 	ctx := context.Background()
 	svc := NewService()
@@ -124,6 +125,7 @@ func TestLinkSharedDirectoriesRules(t *testing.T) {
 }
 
 func TestRemoveWorktreeNeverReachesSharedTargets(t *testing.T) {
+	t.Parallel()
 	f := newSharedFixture(t)
 	ctx := context.Background()
 	svc := NewService()
@@ -149,6 +151,7 @@ func TestRemoveWorktreeNeverReachesSharedTargets(t *testing.T) {
 
 // A removal may be cut short while git still looks for work that would be lost, so finishing it looks again unless it is forced.
 func TestFinishWorktreeRemovalKeepsWork(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write(".gitignore", "build/\n")
 	r.write("a.txt", "a\n")
@@ -191,6 +194,7 @@ func TestFinishWorktreeRemovalKeepsWork(t *testing.T) {
 
 // What a removal that broke off left becomes the worktree it was: on its branch, with the deleted files back and the ones that stayed untouched.
 func TestRestorePartialWorktree(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("a.txt", "a\n")
 	r.write("docs/b.txt", "b\n")
@@ -264,6 +268,7 @@ func TestRestorePartialWorktree(t *testing.T) {
 }
 
 func TestArchiveWorktreeToleratesSharedLinksAndRefusesAtRiskFiles(t *testing.T) {
+	t.Parallel()
 	f := newSharedFixture(t)
 	ctx := context.Background()
 	svc := NewService()
@@ -299,6 +304,7 @@ func TestArchiveWorktreeToleratesSharedLinksAndRefusesAtRiskFiles(t *testing.T) 
 }
 
 func TestAtRiskLocalFilesClassification(t *testing.T) {
+	t.Parallel()
 	f := newSharedFixture(t)
 	ctx := context.Background()
 	writeFile(t, filepath.Join(f.main, "local.db"), "same rows\n")
@@ -332,6 +338,7 @@ func TestAtRiskLocalFilesClassification(t *testing.T) {
 }
 
 func TestAtRiskLocalFilesBudgetsMakeResultUnknown(t *testing.T) {
+	t.Parallel()
 	f := newSharedFixture(t)
 	ctx := context.Background()
 	for i := range 5 {
@@ -359,6 +366,7 @@ func TestAtRiskLocalFilesBudgetsMakeResultUnknown(t *testing.T) {
 }
 
 func TestFinishWorktreeRemovalLeavesARepository(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	r.write("a.txt", "a\n")
 	r.commitAll("files")

@@ -129,6 +129,7 @@ func TestSessionLostMidTurnStartsOverWithTheNextPrompt(t *testing.T) {
 }
 
 func TestCompactingALostSessionStartsOver(t *testing.T) {
+	t.Parallel()
 	p := &overflowProvider{MockProvider: fastMock(), compactErr: errLost}
 	mgr := newCompactionManager(t, p)
 	ag := createSession(t, mgr, "overflow-test", "hello")

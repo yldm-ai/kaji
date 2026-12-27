@@ -146,6 +146,7 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 }
 
 func TestTurnBeforeRewritesThePromptTheProviderReceives(t *testing.T) {
+	t.Parallel()
 	mgr, prov, hooks := newMutableHookManager(t)
 	hooks.beforeTurn = func(p TurnPrompt) TurnPromptResult {
 		return TurnPromptResult{Text: p.Text + "\n\nRun the tests before you answer."}
@@ -195,6 +196,7 @@ func TestTurnBeforeKeepsGoalDirectiveLast(t *testing.T) {
 }
 
 func TestTurnBeforeCancelDropsQueuedMessageAndRunsTheNext(t *testing.T) {
+	t.Parallel()
 	mgr, prov, hooks := newMutableHookManager(t)
 	hooks.beforeTurn = func(p TurnPrompt) TurnPromptResult {
 		if strings.Contains(p.Text, "deploy") {
@@ -246,6 +248,7 @@ func TestTurnBeforeCancelDropsQueuedMessageAndRunsTheNext(t *testing.T) {
 }
 
 func TestPluginContinueLoopGuardStopsAtThree(t *testing.T) {
+	t.Parallel()
 	mgr, prov, hooks := newMutableHookManager(t)
 	hooks.continueAs = "looper"
 	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "gated"}, Prompt: "start"})
@@ -294,6 +297,7 @@ func TestPluginContinueLoopGuardStopsAtThree(t *testing.T) {
 }
 
 func TestPluginPermissionAllowWithUpdatedInputReachesProvider(t *testing.T) {
+	t.Parallel()
 	mgr, perms := autoTestManager(t)
 	hooks := &mutableHooks{mgr: mgr}
 	hooks.permission = func(req protocol.SessionPermissionRequest, a PermissionAction) (PermissionVerdict, bool) {
@@ -325,6 +329,7 @@ func TestPluginPermissionAllowWithUpdatedInputReachesProvider(t *testing.T) {
 }
 
 func TestPluginPermissionDenyReachesProvider(t *testing.T) {
+	t.Parallel()
 	mgr, perms := autoTestManager(t)
 	hooks := &mutableHooks{mgr: mgr}
 	hooks.permission = func(protocol.SessionPermissionRequest, PermissionAction) (PermissionVerdict, bool) {
@@ -353,6 +358,7 @@ func TestPluginPermissionDenyReachesProvider(t *testing.T) {
 }
 
 func TestPluginPermissionAskFallsThroughToAutoMode(t *testing.T) {
+	t.Parallel()
 	mgr, perms := autoTestManager(t)
 	hooks := &mutableHooks{mgr: mgr}
 	mgr.SetLifecycleHooks(hooks)
@@ -375,6 +381,7 @@ func TestPluginPermissionAskFallsThroughToAutoMode(t *testing.T) {
 }
 
 func TestPluginPermissionStoppedTurnShowsNoCard(t *testing.T) {
+	t.Parallel()
 	mgr, perms := autoTestManager(t)
 	hooks := &mutableHooks{mgr: mgr}
 	entered := make(chan struct{})

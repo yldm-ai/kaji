@@ -218,6 +218,7 @@ func TestHandoffBudgetFollowsConfigAndContextWindow(t *testing.T) {
 }
 
 func TestHandoffRestoredAtStartupUsesConfiguredBudget(t *testing.T) {
+	t.Parallel()
 	mgr, st := newRewindTestManager(t, &recordingProvider{id: "alpha"}, &recordingProvider{id: "beta"})
 	prompts := make([]string, 10)
 	for i := range prompts {

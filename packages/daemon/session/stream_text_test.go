@@ -116,6 +116,7 @@ func TestTextHeldBackArrivesWithoutMoreOfIt(t *testing.T) {
 
 // Whatever follows a piece of text finds all of it sent and saved.
 func TestTextIsPassedOnBeforeWhatFollowsIt(t *testing.T) {
+	t.Parallel()
 	for name, follow := range map[string]func(p *streamProbe){
 		"tool":       func(p *streamProbe) { p.sink.OnToolCallStart("c-1", "Bash", nil) },
 		"todos":      func(p *streamProbe) { p.sink.OnTodos([]protocol.TodoItem{{ID: "1"}}) },

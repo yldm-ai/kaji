@@ -61,6 +61,9 @@ var hostSecrets = []string{"cloud.", "proxy."}
 // ErrPassword reports that the password does not open the file.
 var ErrPassword = errors.New("the password does not open this file")
 
+// scryptWorkFactor overrides age's default scrypt work factor when positive (tests only).
+var scryptWorkFactor int
+
 // Manifest says what a file is, and is its first entry.
 type Manifest struct {
 	Format int `json:"format"`
@@ -145,6 +148,9 @@ func Export(ctx context.Context, w io.Writer, mgr *config.Manager, version, pass
 	recipient, err := age.NewScryptRecipient(password)
 	if err != nil {
 		return m, err
+	}
+	if scryptWorkFactor > 0 {
+		recipient.SetWorkFactor(scryptWorkFactor)
 	}
 	sealed, err := age.Encrypt(w, recipient)
 	if err != nil {

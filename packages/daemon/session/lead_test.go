@@ -218,6 +218,7 @@ func TestSendQueuedNowChecksOwner(t *testing.T) {
 }
 
 func TestAskParentReplyWakesAsker(t *testing.T) {
+	t.Parallel()
 	mgr, sp, _ := newOrchestrationManager(t)
 	lead, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "scripted", Title: "Lead"}})
 	if err != nil {
@@ -284,6 +285,7 @@ func TestAskParentReplyWakesAsker(t *testing.T) {
 }
 
 func TestAskParentTimeoutAndClose(t *testing.T) {
+	t.Parallel()
 	mgr, sp, st := newOrchestrationManager(t)
 	mgr.SetRuntimeTools(RuntimeTools{AskTimeout: func() time.Duration { return 30 * time.Millisecond }})
 	lead, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "scripted", Title: "Lead"}})

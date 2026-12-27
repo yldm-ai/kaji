@@ -84,6 +84,7 @@ func TestChildRunsTheModelChosenForIt(t *testing.T) {
 }
 
 func TestTaskRulesFollowTheProject(t *testing.T) {
+	t.Parallel()
 	mgr, sp, st := newOrchestrationManager(t)
 	for id, project := range map[string]string{"ws-1": "p-1", "ws-2": "p-1", "ws-3": "p-2", "ws-4": "", "ws-5": ""} {
 		if _, err := st.SaveWorkspace(protocol.Workspace{ID: id, ProjectID: project, Title: id, Cwd: t.TempDir(), Kind: protocol.WorkspaceKindDirectory, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {

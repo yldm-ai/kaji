@@ -100,6 +100,7 @@ func waitPluginSessionIdle(t *testing.T, mgr *Manager, id string) protocol.Sessi
 }
 
 func TestSessionPluginLifecycleHooks(t *testing.T) {
+	t.Parallel()
 	st, err := store.Open(":memory:")
 	if err != nil {
 		t.Fatal(err)

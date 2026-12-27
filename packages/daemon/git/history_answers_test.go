@@ -9,6 +9,7 @@ import (
 
 // TestMissingHistoryIsAskedForAgain asks about commits that arrive only later. What git could not know then must not stay the answer.
 func TestMissingHistoryIsAskedForAgain(t *testing.T) {
+	t.Parallel()
 	r := newTestRepo(t)
 	root := r.git("rev-parse", "HEAD")
 	r.git("branch", "old")

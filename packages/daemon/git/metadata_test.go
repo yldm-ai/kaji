@@ -38,6 +38,7 @@ func initMetadataRepo(t *testing.T) string {
 }
 
 func TestCommitDiffPrefersStagedChanges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := initMetadataRepo(t)
 	svc := NewService()
@@ -81,6 +82,7 @@ func TestCommitDiffPrefersStagedChanges(t *testing.T) {
 }
 
 func TestBranchDiffAndRename(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := initMetadataRepo(t)
 	svc := NewService()
@@ -135,6 +137,7 @@ func TestValidateBranchSlugGeneratedNames(t *testing.T) {
 }
 
 func TestBranchDiffWithoutMergeBaseExcludesWorkingTree(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := initMetadataRepo(t)
 	svc := NewService()
@@ -164,6 +167,7 @@ func TestBranchDiffWithoutMergeBaseExcludesWorkingTree(t *testing.T) {
 }
 
 func TestCommitDiffListsLargeUntrackedFileWithoutPatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := initMetadataRepo(t)
 	svc := NewService()
@@ -182,6 +186,7 @@ func TestCommitDiffListsLargeUntrackedFileWithoutPatch(t *testing.T) {
 
 // TestDiffShowsALinkAsGitStoresIt covers the links of a working tree diff, tracked and untracked: their content is the path they point at, not that of a file outside the repository.
 func TestDiffShowsALinkAsGitStoresIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := initMetadataRepo(t)
 	target := filepath.Join(t.TempDir(), "notes.txt")

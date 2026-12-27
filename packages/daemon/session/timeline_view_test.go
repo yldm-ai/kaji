@@ -13,6 +13,7 @@ import (
 
 // A conversation that grows while it is read shows every entry once.
 func TestTimelineViewOfAGrowingConversationHasNoDuplicates(t *testing.T) {
+	t.Parallel()
 	mgr := newOpsTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {
@@ -66,6 +67,7 @@ func TestTimelineViewOfAGrowingConversationHasNoDuplicates(t *testing.T) {
 
 // A row that changes while the conversation is read must not stay behind in the cache with its old text.
 func TestTimelineViewShowsARowChangedWhileItWasBuilt(t *testing.T) {
+	t.Parallel()
 	mgr := newOpsTestManager(t)
 	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
 	if err != nil {

@@ -16,6 +16,7 @@ import (
 
 // Clients see an agent's worker, follow what it does, and find it again behind the next daemon.
 func TestClientsFollowTheWorkerOfAnSession(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	updates := make(chan protocol.AgentWorkerStatus, 64)
 	watch := func() {

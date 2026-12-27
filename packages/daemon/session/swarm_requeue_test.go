@@ -111,6 +111,7 @@ func TestFailedWorkerWaitsLongerEveryTime(t *testing.T) {
 }
 
 func TestErrorsThatOnlyRepeatAreNotTriedAgain(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{
 		"Stuck repeating the same call: Bash",
 		"You've hit your usage limit. Try again at 5pm.",
@@ -324,6 +325,7 @@ func (h *farWorker) messages() []protocol.SendSessionMessageRequest {
 }
 
 func TestRemoteWorkerIsPausedAndTriedAgain(t *testing.T) {
+	t.Parallel()
 	m, sp, st := newOrchestrationManager(t)
 	m.orch.remotePoll = time.Millisecond
 	host := &farWorker{}

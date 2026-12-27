@@ -10,6 +10,7 @@ import (
 
 // TestDiscardKeepsFilesOnlyADiscardedRuleIgnores throws away an edited .gitignore together with other changes.
 func TestDiscardKeepsFilesOnlyADiscardedRuleIgnores(t *testing.T) {
+	t.Parallel()
 	for _, cwd := range []string{".", "app"} {
 		t.Run(cwd, func(t *testing.T) {
 			r := newTestRepo(t)

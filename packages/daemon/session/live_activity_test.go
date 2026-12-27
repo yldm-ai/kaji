@@ -50,6 +50,7 @@ func shell(command string) *protocol.ToolCallDetail {
 }
 
 func TestActivityFollowsTheToolCalls(t *testing.T) {
+	t.Parallel()
 	mgr := newOpsTestManager(t)
 	mgr.activityLinger = 50 * time.Millisecond
 	id, sink, end, pushed := startActivityTurn(t, mgr)

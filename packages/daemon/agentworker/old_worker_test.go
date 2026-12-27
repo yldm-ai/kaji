@@ -207,6 +207,7 @@ func TestPromptTakenBackAfterItsTurnHoldsNothingUp(t *testing.T) {
 
 // A worker too busy to answer may take the turn later, when the daemon has given up on it.
 func TestWorkerThatDoesNotAnswerAStartIsEnded(t *testing.T) {
+	t.Parallel()
 	exited := make(chan struct{}, 1)
 	host := fakeWorkerWith(t, agentworker.HostOptions{CallTimeout: 200 * time.Millisecond}, func(_ *stdiorpc.Conn, r *stdiorpc.Request) {
 		switch r.Method {

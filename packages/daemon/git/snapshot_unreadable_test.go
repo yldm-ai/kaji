@@ -10,6 +10,7 @@ import (
 
 // TestSnapshotLeavesOutWhatGitCannotAdd keeps checkpoints working beside files git cannot store: one of another user, as a database container leaves them, and a repository without a commit yet.
 func TestSnapshotLeavesOutWhatGitCannotAdd(t *testing.T) {
+	t.Parallel()
 	if os.Getuid() == 0 {
 		t.Skip("root reads every file")
 	}

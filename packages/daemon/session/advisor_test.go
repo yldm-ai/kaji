@@ -30,6 +30,7 @@ func newAdvisedSession(t *testing.T, mgr *Manager, prompt string) protocol.Sessi
 }
 
 func TestAskAdvisorKeepsOneAdvisorPerSession(t *testing.T) {
+	t.Parallel()
 	mgr, sp, _ := newOrchestrationManager(t)
 	saveProfile(t, mgr, protocol.SessionProfile{ID: profiles.AdvisorID, Name: "Advisor", Provider: "scripted", Model: "large", ThinkingOption: "high", SystemPrompt: "Advise.", Mode: protocol.SessionModeFullAccess})
 	caller := newAdvisedSession(t, mgr, "Refactor the lexer")
