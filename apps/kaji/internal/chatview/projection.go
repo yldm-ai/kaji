@@ -152,6 +152,11 @@ func isSpeakTool(name string) bool {
 	return strings.EqualFold(strings.TrimSpace(name), "speak")
 }
 
+// isChecksGivenUpPtr reports the row which says that Kaji stopped reporting failed checks. It waits for the user, who does not open the work of a turn to find it.
+func isChecksGivenUpPtr(r *protocol.TimelineRow) bool {
+	return r.Item.Type == protocol.TimelineToolCall && r.Item.ToolName == "checks_given_up"
+}
+
 func isGroupable(r protocol.TimelineRow) bool {
 	return isGroupablePtr(&r)
 }
@@ -161,7 +166,7 @@ func isGroupablePtr(r *protocol.TimelineRow) bool {
 	case protocol.TimelineReasoning:
 		return true
 	case protocol.TimelineToolCall:
-		if isTurnTriggerPtr(r) {
+		if isTurnTriggerPtr(r) || isChecksGivenUpPtr(r) {
 			return false
 		}
 		if r.Item.Detail != nil && r.Item.Detail.Type == protocol.ToolDetailPlan {
@@ -483,7 +488,7 @@ func isRowReply(r *protocol.TimelineRow) bool {
 	return r.Item.Type == protocol.TimelineAssistantMessage
 }
 
-// staysVisibleWhenCollapsed keeps turn triggers, context markers, goal completion dividers, restack verifications, the note that a turn was cut short, what the user was asked and answered and published visuals out of a folded turn; a visual is part of the answer and shows above the reply.
+// staysVisibleWhenCollapsed keeps turn triggers, context markers, goal completion dividers, restack verifications, the note that a turn was cut short, what the user was asked and answered, published visuals and what went wrong or was refused out of a folded turn; a visual is part of the answer and shows above the reply.
 func staysVisibleWhenCollapsed(e *Entry) bool {
 	if e.Kind != EntryRow {
 		return false
@@ -493,10 +498,17 @@ func staysVisibleWhenCollapsed(e *Entry) bool {
 
 func rowStaysVisibleWhenCollapsed(r *protocol.TimelineRow) bool {
 	switch r.Item.Type {
-	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual, protocol.TimelineGoalAchieved, protocol.TimelineRestack, protocol.TimelineTurnInterrupted, protocol.TimelineQuestion:
+	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual, protocol.TimelineGoalAchieved, protocol.TimelineRestack, protocol.TimelineTurnInterrupted, protocol.TimelineQuestion,
+		protocol.TimelineError, protocol.TimelinePromptCanceled, protocol.TimelinePlugin:
 		return true
+	case protocol.TimelineNotification:
+		// That a request is tried again says nothing anymore once the turn has its reply.
+		return r.Item.Retry == nil
+	case protocol.TimelineAutoReview:
+		// What auto mode let through is part of the work; what it refused, and that it could not review, is not.
+		return r.Item.AutoReview != nil && (r.Item.AutoReview.Notice || r.Item.AutoReview.Decision == protocol.AutoReviewBlock)
 	}
-	return isTurnTriggerPtr(r)
+	return isTurnTriggerPtr(r) || isChecksGivenUpPtr(r)
 }
 
 // lastReplyIndex finds the start of the turn's last reply in [start, end), keeping a reply split across rows of one provider message whole.

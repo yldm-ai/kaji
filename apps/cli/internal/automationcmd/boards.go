@@ -261,7 +261,8 @@ func newBoardStartCmd() *cobra.Command {
 	var sessionRef string
 	cmd := &cobra.Command{
 		Use:   "start <card>",
-		Short: "Start a To do card in its own worktree workspace and session, or in an existing session's chat",
+		Short: "Start a card in its own worktree workspace and session, or in an existing session's chat",
+		Long:  "Start a card in its own worktree workspace and session, or in an existing session's chat. A card whose session stopped, failed or was archived starts over; what it did before stays in its earlier workspace.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Starting creates a worktree, which may take longer than a plain request.
@@ -389,6 +390,9 @@ func boardAutoRunLabel(b protocol.Board) string {
 	label := fmt.Sprintf("on (%d)", b.AutoRun.EffectiveConcurrency())
 	if until := b.AutoRun.PausedUntil; until != nil {
 		return label + ", paused until " + until.Local().Format("15:04")
+	}
+	if b.AutoRun.Stopped {
+		return label + ", stopped after two failures"
 	}
 	if b.AutoRun.Pause != "" {
 		return label + ", paused " + b.AutoRun.Pause

@@ -3,10 +3,15 @@
 package session
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -127,5 +132,95 @@ func TestTurnThatEndsWhileTheDaemonClosesIsNotContinued(t *testing.T) {
 	waitFor(t, "the turn to end", func() bool { s, _ := mgr.Get(ag.ID); return s.Status == protocol.SessionStatusIdle })
 	if s, _ := mgr.Get(ag.ID); s.Labels[resumeOnStartupLabel] != "" || len(s.QueuedMessages) != 1 {
 		t.Fatalf("labels %v, queue %q; want no mark and one queued", s.Labels, queuedTexts(s))
+	}
+}
+
+// killedProvider runs turns until release is closed; then its process is gone.
+type killedProvider struct {
+	recordingProvider
+	started chan struct{}
+	release chan struct{}
+}
+
+func (p *killedProvider) RunTurn(ctx context.Context, _ providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	sink.OnAssistantDelta("half of the")
+	close(p.started)
+	<-p.release
+	if ctx.Err() != nil {
+		return providers.TurnResult{}, ctx.Err()
+	}
+	return providers.TurnResult{Persistence: &protocol.SessionPersistenceHandle{Provider: "alpha", ProviderSessionID: "kept"}}, errors.New("signal: killed")
+}
+
+// A closing daemon kills the providers. The next one goes on with their turns, so nobody hears that they failed.
+func TestTurnThatTheClosingDaemonCutsDoesNotFail(t *testing.T) {
+	alpha := &killedProvider{recordingProvider: recordingProvider{id: "alpha"}, started: make(chan struct{}), release: make(chan struct{})}
+	mgr, st := newRewindTestManager(t, alpha)
+	var settled atomic.Int32
+	mgr.Subscribe("watch", Listener{OnTurnSettled: func(TurnSettled) { settled.Add(1) }})
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "alpha"}, Prompt: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-alpha.started
+	mgr.HoldTurnsForClose()
+	mgr.CaptureRunningForRestart()
+	close(alpha.release)
+	waitFor(t, "the turn to be left", func() bool { s, _ := mgr.Get(ag.ID); return s.Persistence != nil })
+	time.Sleep(50 * time.Millisecond)
+	if s, _ := mgr.Get(ag.ID); s.Status != protocol.SessionStatusRunning || s.LastError != "" || s.AttentionRequired || settled.Load() != 0 {
+		t.Fatalf("status %s, error %q, attention %v, %d turns settled", s.Status, s.LastError, s.AttentionRequired, settled.Load())
+	}
+
+	reg := providers.NewRegistry(protocol.DaemonConfig{})
+	next := &recordingProvider{id: "alpha"}
+	reg.Register(next)
+	after, err := NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.GoesOn(ag.ID) {
+		t.Fatal("the session does not count as going on")
+	}
+	after.ResumeRecoveredSessions("go on")
+	res, err := after.WaitForWork(t.Context(), ag.ID)
+	if err != nil || res.LastMessage != "reply" || res.Session.AttentionReason == protocol.AttentionError {
+		t.Fatalf("after the restart = %+v, %v", res, err)
+	}
+	if turn := next.lastTurn(); turn.Resume == nil || turn.Resume.ProviderSessionID != "kept" || turn.Prompt != "go on" {
+		t.Fatalf("the turn after the restart = %+v", turn)
+	}
+	if after.GoesOn(ag.ID) {
+		t.Fatal("the session still counts as going on")
+	}
+}
+
+// Whoever stops a turn while its daemon closes does not want it back.
+func TestTurnStoppedWhileTheDaemonClosesIsNotContinued(t *testing.T) {
+	alpha := &killedProvider{recordingProvider: recordingProvider{id: "alpha"}, started: make(chan struct{}), release: make(chan struct{})}
+	mgr, _ := newRewindTestManager(t, alpha)
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "alpha"}, Prompt: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-alpha.started
+	mgr.HoldTurnsForClose()
+	mgr.CaptureRunningForRestart()
+	if err := mgr.Abort(ag.ID); err != nil {
+		t.Fatal(err)
+	}
+	close(alpha.release)
+	waitFor(t, "the turn to end", func() bool { s, _ := mgr.Get(ag.ID); return s.Status == protocol.SessionStatusIdle })
+	if s, _ := mgr.Get(ag.ID); s.Labels[resumeOnStartupLabel] != "" {
+		t.Fatalf("labels %v", s.Labels)
+	}
+}
+
+// A session that was to go on after a restart and cannot is over for whoever waits for it.
+func TestWorkThatCannotGoOnAfterARestartIsOver(t *testing.T) {
+	mgr, id := interruptTurn(t, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, ID: "msg-1", TurnID: "turn-1", Text: "half"})
+	mgr.releaseContinuations(map[string]error{id: errors.New("no room")})
+	if _, err := mgr.WaitForWork(t.Context(), id); err == nil || !strings.Contains(err.Error(), "no room") {
+		t.Fatalf("err = %v", err)
 	}
 }

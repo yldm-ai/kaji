@@ -13,8 +13,8 @@ Kaji Desktop arranges the pages it shares with Studio in a window of its own.
 - **`desktop.standalone` lays out the window and `desktop.Console` lays out Studio's desk.** Both fill themselves with the same `pages`, so a fix to a pane reaches both. Kaji Desktop has a title bar in the row of the window's own buttons, with the sidebar, the history, the command center and the switches of the review, the terminal and the files.
 - **State asks for a pane, the client decides its place.** `AppState.ShowPane` replaces setting `ActivePane` to a tool. Studio shows the tool in the place of the conversation, as before. In Kaji Desktop it opens in the split beside the conversation, with a tab for each open tool, and terminals open in the dock below. A layout that Studio saved with a tool in the conversation's place is moved beside it when Kaji Desktop restores it.
 - **The root says which client it is, not a boot option.** `desktop.Root` calls `AppState.UseWorkbench` when it has no Studio layout, before anything shows. Further windows and tests that build a `Root` get the right layout without passing it on.
-- **Shared pages ask `AppState.Workbench` where the world shows through them.** Settings list their pages at the left, headers and toolbars are flat, and Home, the fleet, the bots and the first run have no artwork. The colours are NSGo's neutral ones unless the user chose a variant.
-- **A window is at least 864 points wide**: the sidebar, the rail of tools and 280 points for each side of a split. Studio keeps 600.
+- **Shared pages ask `AppState.Workbench` where the world shows through them.** Settings list their pages at the left, headers and toolbars are flat, and Home, the fleet, the bots and the first run have no artwork. Desktop uses its own light and dark palettes. A dark variant replaces only the dark palette. Studio keeps the colours of its world.
+- **The narrowest Desktop window is 808 points wide.** The project list takes 248 and the conversation and an open file each need 280. Files and Ports share the header of the right panel. At widths that cannot fit that panel the same tabs appear in a sheet. Only Studio reserves a separate strip for the tools and keeps its 600-point minimum.
 
 ## Alternatives considered
 
@@ -25,6 +25,7 @@ Kaji Desktop arranges the pages it shares with Studio in a window of its own.
 
 ## Consequences
 
+- Home offers a project, an imported conversation or the demo. Projects, the session fleet and automations sit above the workspace groups. They stay reachable when a filter hides every workspace.
 - Code that opens a tool must call `ShowPane`. Setting `ActivePane` to a tool puts it in the place of the conversation in Kaji Desktop too.
 - Both clients share the stored layout of a workspace, and each shows it in its own way.
 - The office stays reachable from the sidebar, which starts Kaji Studio. A link to the office in Kaji Desktop leaves its page as it is.

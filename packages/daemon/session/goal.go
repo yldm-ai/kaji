@@ -25,6 +25,8 @@ const goalFailureReasonLimit = 300
 type goalRun struct {
 	// toolUse records that the running turn called a tool, which is what counts as progress.
 	toolUse bool
+	// goesOn is set while the turn that follows is the goal turn a restart of the daemon cut.
+	goesOn bool
 }
 
 // goalVerdict is the verdict a session ended a goal turn with.
@@ -186,11 +188,6 @@ func decideGoal(g protocol.SessionGoal, o goalOutcome) (protocol.SessionGoal, bo
 	return next, !o.continues
 }
 
-// goalBudgetSpent reports whether the goal's turn or token limit leaves no room for another turn.
-func goalBudgetSpent(g protocol.SessionGoal) bool {
-	return (g.MaxTurns > 0 && g.Turns >= g.MaxTurns) || (g.BudgetTokens > 0 && g.TokensUsed >= g.BudgetTokens)
-}
-
 // SetGoal sets or replaces a session's goal and, when the session is free, starts its first goal turn. A turn already running is not judged against the new goal; the goal starts once it ends.
 func (m *Manager) SetGoal(req protocol.SessionGoalSetRequest) (protocol.SessionSnapshot, error) {
 	objective, err := protocol.NormalizeGoalObjective(req.Objective)
@@ -259,7 +256,7 @@ func (m *Manager) UpdateGoal(req protocol.SessionGoalUpdateRequest) (protocol.Se
 			}
 			next.Status = protocol.GoalPaused
 		case !*req.Paused && next.Status != protocol.GoalActive:
-			if goalBudgetSpent(next) {
+			if next.Spent() {
 				la.mu.Unlock()
 				return protocol.SessionSnapshot{}, errors.New("the goal used its turn limit or token budget; raise the limit to resume it")
 			}
@@ -390,7 +387,8 @@ func (m *Manager) pauseGoal(la *liveSession) {
 
 // beginGoalTurnLocked records whether the turn turnID that is starting is a goal turn and returns the details of its goal row, or nil. A usage-limit continuation of a goal that waited for its reset carries the goal on without counting another turn. Caller holds la.mu.
 func (la *liveSession) beginGoalTurnLocked(turnID string, src *protocol.SessionMessageSource) *protocol.TimelineGoal {
-	la.goal.toolUse = false
+	goesOn := la.goal.goesOn && src == nil
+	la.goal.toolUse, la.goal.goesOn = false, false
 	g := la.snap.Goal
 	if g == nil {
 		return nil
@@ -410,6 +408,9 @@ func (la *liveSession) beginGoalTurnLocked(turnID string, src *protocol.SessionM
 		// Another model goes on with the goal's turn, which does not count again.
 		next.RunID = turnID
 		row = &protocol.TimelineGoal{Objective: next.Objective, Turn: next.Turns, MaxTurns: next.MaxTurns}
+	case goesOn:
+		// The same goal turn, which does not count again.
+		next.RunID = turnID
 	default:
 		next.RunID = ""
 	}

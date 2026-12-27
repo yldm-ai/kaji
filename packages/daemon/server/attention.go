@@ -557,7 +557,11 @@ func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
 
 	var assistant string
 	if sig.Reason == protocol.AttentionFinished && sig.Message == "" {
-		assistant, _ = d.sessions.LastAssistantMessage(sig.Session.ID)
+		if sig.TurnID != "" {
+			assistant = d.sessions.TurnReply(sig.Session.ID, sig.TurnID)
+		} else {
+			assistant, _ = d.sessions.LastAssistantMessage(sig.Session.ID)
+		}
 	}
 	n := protocol.BuildSessionAttentionNotification(d.cfgMgr.ServerID(), sig.Session, sig.Reason, assistant)
 	if sig.Reason == protocol.AttentionFinished {
@@ -566,6 +570,9 @@ func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
 			wsPtr = &ws
 		}
 		d.finishedNotificationTextWithWorkspace(&n, sig.Session, wsPtr, assistant)
+	}
+	if sig.Reason == protocol.AttentionBack && hasWS && strings.TrimSpace(ws.Title) != "" {
+		n.Title = "Back from snooze · " + ws.Title
 	}
 	if preview := protocol.NotificationPreview(sig.Message); preview != "" {
 		n.Body = preview

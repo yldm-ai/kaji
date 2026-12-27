@@ -27,7 +27,7 @@ func officeSceneFixture(t *testing.T) (*sceneformat.SceneDoc, *scenemodel.Built)
 	if err != nil {
 		t.Fatal(err)
 	}
-	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), embeddedOfficeAssets())
+	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), loadAssets(assets))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func officeSceneFixture(t *testing.T) (*sceneformat.SceneDoc, *scenemodel.Built)
 func TestAtriumExhibits(t *testing.T) {
 	doc, original := officeSceneFixture(t)
 	installAtriumExhibits(doc, "")
-	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), embeddedOfficeAssets())
+	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), loadAssets(assets))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -688,7 +688,7 @@ func TestOfficeSceneCastLook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	office, err := scenemodel.Build(doc, scene3d.NewScene().Root(), embeddedOfficeAssets())
+	office, err := scenemodel.Build(doc, scene3d.NewScene().Root(), loadAssets(assets))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -118,6 +118,7 @@ type OpenFileTab struct {
 	Revision       string
 	Kind           string // text | image | binary
 	Binary         bool
+	Whole          bool   // a text over the editor's limit shows because the user asked for it: Content is all of it, to read only
 	Data           []byte // image and Office tabs: the file's bytes, nil until they are loaded
 	DataError      string // why Data could not be loaded
 	SubscriptionID string
@@ -128,6 +129,9 @@ type OpenFileTab struct {
 }
 
 func (t OpenFileTab) Dirty() bool { return t.Content != t.Original }
+
+// LargeText reports whether the file is a text over the size the daemon hands out for editing, which it sends without its content.
+func (t OpenFileTab) LargeText() bool { return t.Binary && t.Kind == protocol.FileKindText }
 
 // Office reports whether the tab shows an Office document. Its Content is then not the file's text but the edits made since Data was loaded (office.Edits), so that unsaved changes, Revert and conflicts work as they do for text.
 func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) != "" }
@@ -3412,6 +3416,7 @@ func (s *AppState) RemoveHost(id string) {
 	s.Hosts.Set(next)
 	s.persistRemoteHosts(next)
 	s.closeSSHProxy(id)
+	s.Browser.forgetComputer(id)
 	s.SyncBackgroundHosts()
 	if s.ActiveHostID.GetUntracked() != id {
 		return

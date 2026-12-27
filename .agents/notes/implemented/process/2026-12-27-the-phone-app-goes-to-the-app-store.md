@@ -1,4 +1,6 @@
-# The phone app goes to the App Store
+# Agent Note: The phone app goes to the App Store
+
+Status: implemented
 
 ## Problem
 

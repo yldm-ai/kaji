@@ -3,10 +3,14 @@
 package server
 
 import (
+	"cmp"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -83,23 +87,55 @@ func (d *Daemon) scheduleSnoozeWake() {
 	}
 	now := time.Now()
 	var next time.Time
+	var back []protocol.Workspace
 	for _, ws := range list {
 		at := ws.SnoozedUntil
 		if at == nil || protocol.IsSnoozeIndefinite(at) {
 			continue
 		}
 		if !at.After(now) {
-			d.wakeWorkspace(ws.ID)
+			if d.wakeWorkspace(ws.ID) {
+				back = append(back, ws)
+			}
 			continue
 		}
 		if next.IsZero() || at.Before(next) {
 			next = *at
 		}
 	}
+	if len(back) > 0 {
+		d.goAttention(func() { d.announceBack(back) })
+	}
 	if next.IsZero() {
 		return
 	}
-	w.timer = time.AfterFunc(next.Sub(now), d.scheduleSnoozeWake)
+	w.timer = time.AfterFunc(snoozeWait(now, next), d.scheduleSnoozeWake)
+}
+
+// announceBack tells the user that the snooze of workspaces is over: one notification that opens the first of them that has a session and names the others.
+func (d *Daemon) announceBack(back []protocol.Workspace) {
+	for i, ws := range back {
+		var last *protocol.SessionSnapshot
+		for _, s := range d.sessions.List(ws.ID, false) {
+			if s.ParentSessionID == "" && (last == nil || s.UpdatedAt.After(last.UpdatedAt)) {
+				last = &s
+			}
+		}
+		if last == nil {
+			continue
+		}
+		var others []string
+		for _, o := range slices.Delete(slices.Clone(back), i, i+1) {
+			others = append(others, cmp.Or(strings.TrimSpace(o.Title), filepath.Base(o.Cwd)))
+		}
+		d.dispatchSessionAttention(session.AttentionSignal{Session: *last, Reason: protocol.AttentionBack, Message: strings.Join(others, ", ")})
+		return
+	}
+}
+
+// snoozeWait is how long the timer waits for the wake time next. A timer stands still while a Mac sleeps, so a long wait is cut into short ones that read the clock again.
+func snoozeWait(now, next time.Time) time.Duration {
+	return min(next.Sub(now), time.Minute)
 }
 
 // stopSnoozeWake stops the wake timer when the daemon closes.

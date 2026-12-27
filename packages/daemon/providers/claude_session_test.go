@@ -293,6 +293,46 @@ func TestClaudeSessionInterruptKeepsProcess(t *testing.T) {
 	}
 }
 
+// A kept process goes on as long as what plugins ask of the launch holds for it.
+func TestClaudeSessionStartsAgainForAnotherLaunch(t *testing.T) {
+	c := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: writeClaudeSessionWrapper(t)})
+	base := TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi", LaunchEnv: map[string]string{"FIRST_ONLY": "1", "REGION": "eu"},
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			return "", context.Canceled
+		}}
+	t.Cleanup(func() { c.CloseSession("a") })
+	var last *claudeSession
+	for _, step := range []struct {
+		name  string
+		env   map[string]string
+		wrap  []string
+		fresh bool
+	}{
+		{"first launch", base.LaunchEnv, nil, true},
+		{"without what only the first launch had", map[string]string{"REGION": "eu"}, nil, false},
+		{"another value", map[string]string{"REGION": "us"}, nil, true},
+		{"a new variable", map[string]string{"REGION": "us", "TOKEN": "x"}, nil, true},
+		{"a wrapper", map[string]string{"REGION": "us", "TOKEN": "x"}, []string{"/usr/bin/env"}, true},
+		{"the same wrapper", map[string]string{"REGION": "us", "TOKEN": "x"}, []string{"/usr/bin/env"}, false},
+	} {
+		req := base
+		req.LaunchEnv, req.Wrap = step.env, step.wrap
+		if last != nil {
+			req.Resume = &protocol.SessionPersistenceHandle{ProviderSessionID: "sess-live"}
+		}
+		if _, err := c.RunTurn(t.Context(), req, newRecordingSink()); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		c.sessions.mu.Lock()
+		cur := c.sessions.bySession["a"]
+		c.sessions.mu.Unlock()
+		if cur == nil || (cur != last) != step.fresh {
+			t.Errorf("%s: new process = %v, want %v", step.name, cur != last, step.fresh)
+		}
+		last = cur
+	}
+}
+
 func TestClaudeSessionTurnOnExitedProcessIsRefusedAndRetried(t *testing.T) {
 	bin := writeClaudeSessionWrapper(t)
 	cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
