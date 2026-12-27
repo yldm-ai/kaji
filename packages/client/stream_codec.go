@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"reflect"
 	"time"
+	"unicode/utf8"
 	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -167,7 +168,8 @@ func parseFastInt64(b []byte, i int) (int64, int, bool) {
 		u = u*10 + d
 		i++
 	}
-	if i == start {
+	// JSON has no leading zeros, and the last digit can still make a number too large.
+	if i == start || b[start] == '0' && i > start+1 || u > 1<<63-1 {
 		return 0, i, false
 	}
 	if i < len(b) && (b[i] == '.' || b[i] == 'e' || b[i] == 'E') {
@@ -503,6 +505,7 @@ func scanFastToolCallDetail(data []byte, i int, d *rawToolCallDetail) (int, bool
 	}
 }
 
+// rawTimelineItem holds a timeline item before its strings are copied. An object or a list that comes twice is left to encoding/json, which merges the two.
 type rawTimelineItem struct {
 	typ               []byte
 	id                rawJSONStr
@@ -513,6 +516,7 @@ type rawTimelineItem struct {
 	toolName          rawJSONStr
 	toolStatus        rawJSONStr
 	detail            rawToolCallDetail
+	detailSeen        bool
 	errorCode         rawJSONStr
 	severity          rawJSONStr
 	fromProvider      rawJSONStr
@@ -616,9 +620,10 @@ func scanFastTimelineItem(data []byte, i int, item *rawTimelineItem) (int, bool)
 			i = vnext
 		case "detail":
 			vnext, vok := scanFastToolCallDetail(data, i, &item.detail)
-			if !vok {
+			if !vok || item.detailSeen {
 				return i, false
 			}
+			item.detailSeen = true
 			i = vnext
 		case "errorCode":
 			val, vnext, vok := scanFastJSONString(data, i)
@@ -829,6 +834,9 @@ func scanFastTimelineRow(data []byte, i int, row *rawTimelineRow) (int, bool) {
 // Returns false (resetting *ev) on \uXXXX escapes or nested optional objects so the caller falls back to json.Unmarshal.
 func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 	*ev = protocol.SessionStreamEvent{}
+	if !utf8.Valid(data) {
+		return false
+	}
 	i := skipJSONSpaces(data, 0)
 	if i >= len(data) || data[i] != '{' {
 		return false
@@ -847,6 +855,7 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 		subagentIDRaw rawJSONStr
 		ts            time.Time
 		row           rawTimelineRow
+		rowSeen       bool
 	)
 	for {
 		key, next, ok := scanPlainJSONString(data, i)
@@ -921,9 +930,10 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 			i = vnext
 		case "row":
 			vnext, vok := scanFastTimelineRow(data, i, &row)
-			if !vok {
+			if !vok || rowSeen {
 				return false
 			}
+			rowSeen = true
 			i = vnext
 		default:
 			return false
@@ -1214,6 +1224,9 @@ func parseFastFetchTimelineResponse(data []byte, out *protocol.FetchTimelineResp
 		return false
 	}
 	*out = protocol.FetchTimelineResponse{}
+	if !utf8.Valid(data) {
+		return false
+	}
 	i := skipJSONSpaces(data, 0)
 	if i >= len(data) || data[i] != '{' {
 		return false
@@ -1236,8 +1249,10 @@ func parseFastFetchTimelineResponse(data []byte, out *protocol.FetchTimelineResp
 		foundSeq       int64
 		hasStartCursor bool
 		startCursor    protocol.TimelineCursor
+		startSeen      bool
 		hasEndCursor   bool
 		endCursor      protocol.TimelineCursor
+		endSeen        bool
 		rowsSeen       bool
 		rowsNonNil     bool
 		stackRows      [64]rawTimelineRow
@@ -1273,6 +1288,9 @@ func parseFastFetchTimelineResponse(data []byte, out *protocol.FetchTimelineResp
 			epoch = int(v)
 			i = vnext
 		case "rows":
+			if rowsSeen {
+				return false
+			}
 			rowsSeen = true
 			if i+4 <= len(data) && string(data[i:i+4]) == "null" {
 				rowsNonNil = false
@@ -1347,16 +1365,18 @@ func parseFastFetchTimelineResponse(data []byte, out *protocol.FetchTimelineResp
 			i = vnext
 		case "startCursor":
 			present, vnext, vok := scanFastTimelineCursor(data, i, &startCursor)
-			if !vok {
+			if !vok || startSeen {
 				return false
 			}
+			startSeen = true
 			hasStartCursor = present
 			i = vnext
 		case "endCursor":
 			present, vnext, vok := scanFastTimelineCursor(data, i, &endCursor)
-			if !vok {
+			if !vok || endSeen {
 				return false
 			}
+			endSeen = true
 			hasEndCursor = present
 			i = vnext
 		case "hasOlder":
@@ -1374,6 +1394,9 @@ func parseFastFetchTimelineResponse(data []byte, out *protocol.FetchTimelineResp
 			hasNewer = v
 			i = vnext
 		case "retiredSequences":
+			if retiredSeen {
+				return false
+			}
 			retiredSeen = true
 			if i+4 <= len(data) && string(data[i:i+4]) == "null" {
 				retiredNonNil = false
@@ -1673,6 +1696,9 @@ func parseFastFetchTimelineResponse(data []byte, out *protocol.FetchTimelineResp
 
 // parseFastSessionDeleted parses {"sessionId":"..."} with zero reflection.
 func parseFastSessionDeleted(data []byte) (string, bool) {
+	if !utf8.Valid(data) {
+		return "", false
+	}
 	i := skipJSONSpaces(data, 0)
 	if i >= len(data) || data[i] != '{' {
 		return "", false
@@ -1768,6 +1794,9 @@ func parseFastTerminalInfo(data []byte, out *protocol.TerminalInfo) bool {
 		return false
 	}
 	*out = protocol.TerminalInfo{}
+	if !utf8.Valid(data) {
+		return false
+	}
 	i := skipJSONSpaces(data, 0)
 	if i >= len(data) || data[i] != '{' {
 		return false
@@ -1784,7 +1813,7 @@ func parseFastTerminalInfo(data []byte, out *protocol.TerminalInfo) bool {
 		hasExitCode                                          bool
 		exitCode                                             int
 		createdAt                                            time.Time
-		hasActivity                                          bool
+		hasActivity, activitySeen                            bool
 		actStateRaw, actReasonRaw                            rawJSONStr
 		actChangedAt                                         int64
 	)
@@ -1843,7 +1872,7 @@ func parseFastTerminalInfo(data []byte, out *protocol.TerminalInfo) bool {
 			cols, i = int(v), vnext
 		case "slot":
 			v, vnext, vok := parseFastInt64(data, i)
-			if !vok || v < 0 || v > 255 {
+			if !vok || data[i] == '-' || v > 255 {
 				return false
 			}
 			slot, i = uint8(v), vnext
@@ -1881,6 +1910,10 @@ func parseFastTerminalInfo(data []byte, out *protocol.TerminalInfo) bool {
 			}
 			createdAt, i = t, vnext
 		case "activity":
+			if activitySeen {
+				return false
+			}
+			activitySeen = true
 			if i+4 <= len(data) && string(data[i:i+4]) == "null" {
 				hasActivity = false
 				i += 4
@@ -2034,6 +2067,9 @@ func parseFastFileUpdate(data []byte, out *protocol.FileUpdatePayload) bool {
 		return false
 	}
 	*out = protocol.FileUpdatePayload{}
+	if !utf8.Valid(data) {
+		return false
+	}
 	i := skipJSONSpaces(data, 0)
 	if i >= len(data) || data[i] != '{' {
 		return false

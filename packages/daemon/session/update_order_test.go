@@ -3,6 +3,7 @@
 package session
 
 import (
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -79,5 +80,23 @@ func TestUpdateOrder(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("sent %q, want %q", got, want)
 		}
+	}
+}
+
+// What a listener that panicked left waiting is older than the next update and goes out ahead of it.
+func TestUpdateOrderAfterAPanic(t *testing.T) {
+	var o updateOrder
+	var heard []int
+	hear := func(n int) func() { return func() { heard = append(heard, n) } }
+	func() {
+		defer func() { _ = recover() }()
+		o.update("a", 1, func() {
+			o.update("a", 2, hear(2))
+			panic("listener")
+		})
+	}()
+	o.update("a", 3, hear(3))
+	if !slices.Equal(heard, []int{2, 3}) {
+		t.Fatalf("heard %v, want [2 3]", heard)
 	}
 }
