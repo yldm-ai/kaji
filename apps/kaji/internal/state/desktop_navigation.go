@@ -76,7 +76,9 @@ func (sh *ShellUIState) watchDesktopNavigation(cx *core.Scope) {
 		}
 		splitTerminal := app.SplitPane.Get() == PaneTerminal
 		cx.Untrack(func() {
-			if host != sh.history.host || sh.TerminalDock.GetUntracked() != loc.workspace || loc.pane == PaneTerminal || splitTerminal {
+			// Kaji Desktop keeps the terminals below each workspace as it was left (WorkspaceLayout.Dock).
+			left := !app.workbench && (host != sh.history.host || sh.TerminalDock.GetUntracked() != loc.workspace)
+			if left || loc.pane == PaneTerminal || splitTerminal {
 				sh.TerminalDock.Set("")
 			}
 			sh.history.visit(host, loc)

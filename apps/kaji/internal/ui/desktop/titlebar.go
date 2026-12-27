@@ -34,7 +34,10 @@ func titleBar(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Children: []core.Node{
 			core.View{Style: side, Children: []core.Node{
-				toggle("btn-toggle-sidebar", lucide.PanelLeft, locales.SidebarToggle, "sidebar.toggle.left", app.DesktopTasksShown, app.ToggleTasks),
+				// Settings has the list of its pages in the sidebar's place.
+				core.Show{When: func() bool { return app.ActiveNav.Get() != state.NavSettings }, Then: func(*core.Scope) core.Node {
+					return toggle("btn-toggle-sidebar", lucide.PanelLeft, locales.SidebarToggle, "sidebar.toggle.left", app.DesktopTasksShown, app.ToggleTasks)
+				}},
 				shellkit.HistoryButtons(cx, app),
 			}},
 			motion.Button{TestID: "workbench-command", LabelFunc: func() string { return locales.CommandCenter(cx) }, OnPress: func(core.PressEvent) { app.CommandOpen.Set(true) },

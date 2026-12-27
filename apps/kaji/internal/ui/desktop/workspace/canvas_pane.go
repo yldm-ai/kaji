@@ -13,7 +13,7 @@ import (
 // canvasButton opens the canvas of a swarm from the document strip.
 func canvasButton(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
-		When: func() bool { return app.CanvasSession() != "" && app.ActivePane.Get() != state.PaneCanvas },
+		When: func() bool { return app.CanvasSession() != "" && !app.PaneOpen(state.PaneCanvas) },
 		Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
 			label := func() string { return locales.PaneCanvas(cx) }

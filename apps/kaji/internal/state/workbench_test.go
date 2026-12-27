@@ -43,6 +43,45 @@ func TestWorkbenchOpensToolsBesideTheConversation(t *testing.T) {
 	wantPanes(t, s, PaneChat, "", PaneEditor)
 }
 
+// Each workspace keeps its terminals below the conversation as they were left, over a look at another workspace, at Settings and into the next start.
+func TestWorkbenchKeepsTheTerminalsOfEachWorkspace(t *testing.T) {
+	app, s, _ := startSurfaceApp(t)
+	app.Post(s.UseWorkbench)
+	shown := func(want bool, when string) {
+		t.Helper()
+		app.Settle()
+		var got bool
+		app.Post(func() { got = core.Untracked(s.Scope, s.DockVisible) })
+		app.Settle()
+		if got != want {
+			t.Fatalf("the terminals show: %v, %s", got, when)
+		}
+	}
+	app.Post(func() { s.SelectWorkspace("a") })
+	shown(false, "before they were opened")
+	app.Post(func() { s.ShowPane(PaneTerminal) })
+	shown(true, "after they were opened")
+	app.Post(func() { s.ActiveNav.Set(NavSettings) })
+	app.Settle()
+	app.Post(func() { s.ActiveNav.Set(NavWorkspace) })
+	shown(true, "back from Settings")
+	app.Post(func() { s.SelectWorkspace("b") })
+	shown(false, "in a workspace where they were not opened")
+	app.Post(func() { s.ShowPane(PaneTerminal) })
+	shown(true, "in the second workspace")
+	app.Post(func() { s.Shell.ToggleTerminalDock() })
+	shown(false, "after they were hidden there")
+	app.Post(func() { s.SelectWorkspace("a") })
+	shown(true, "back in the first workspace")
+	app.Post(func() {
+		layouts := s.Shell.WorkspaceLayouts.GetUntracked()
+		if !layouts[s.Shell.layoutKey("a")].Dock || layouts[s.Shell.layoutKey("b")].Dock {
+			t.Errorf("the next start shows %+v", layouts)
+		}
+	})
+	app.Settle()
+}
+
 func TestStudioShowsToolsInTheConversationsPlace(t *testing.T) {
 	s := newPaneTestState(t)
 	s.ShowPane(PaneEditor)
