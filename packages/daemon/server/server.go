@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -1133,7 +1134,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		d.removeClient(client)
 		d.plugins.ReleaseOwner(client.id)
 		d.browserTools.UnregisterConnection(client.id)
-		d.remoteDesktop.StopClient(client.id)
+		d.remoteDesktop.StopClient(client.id, "")
 		d.gitHost.ReleaseClient(client.id)
 		client.close()
 		d.closeClientRoutes(client)
@@ -1338,17 +1339,24 @@ func (c *wsClient) onClose(key string, fn func()) bool {
 	return open
 }
 
+// takeSubscriptionsLocked forgets the terminals, files and canvases this client follows and returns what ends each; callers hold c.mu.
+func (c *wsClient) takeSubscriptionsLocked() []func() {
+	ended := slices.Collect(maps.Values(c.termDetach))
+	ended = slices.AppendSeq(ended, maps.Values(c.fileSubs))
+	ended = slices.AppendSeq(ended, maps.Values(c.canvasStops))
+	clear(c.termDetach)
+	clear(c.fileSubs)
+	clear(c.canvasStops)
+	return ended
+}
+
 func (c *wsClient) close() {
 	c.mu.Lock()
 	if !c.closed {
 		c.closed = true
 	}
 	c.closeSend()
-	detaches := make([]func(), 0, len(c.termDetach))
-	for _, fn := range c.termDetach {
-		detaches = append(detaches, fn)
-	}
-	c.termDetach = nil
+	detaches := c.takeSubscriptionsLocked()
 	for _, up := range c.fileUploads {
 		if up.move != nil {
 			up.move.abort()
@@ -1358,14 +1366,6 @@ func (c *wsClient) close() {
 		}
 	}
 	c.fileUploads = nil
-	for _, fn := range c.fileSubs {
-		detaches = append(detaches, fn)
-	}
-	c.fileSubs = nil
-	for _, fn := range c.canvasStops {
-		detaches = append(detaches, fn)
-	}
-	c.canvasStops = nil
 	c.mu.Unlock()
 	for _, fn := range detaches {
 		fn()
@@ -2328,6 +2328,10 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 				}
 			}
 			go d.sendFile(client, frame.StreamID, meta)
+			return
+		}
+		if meta.Size < 0 {
+			sendErr("invalid upload size")
 			return
 		}
 		if meta.Add && meta.Folder {
