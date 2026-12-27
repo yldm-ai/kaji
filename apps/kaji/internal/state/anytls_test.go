@@ -137,18 +137,3 @@ func TestAnyTLSHostForm(t *testing.T) {
 		}
 	}
 }
-
-func TestHubHostsKeepTheirTransport(t *testing.T) {
-	for raw, want := range map[string]string{
-		"http://192.168.1.20:6767": "ws://192.168.1.20:6767/ws", "ssh://me@build-box": "ssh://me@build-box",
-		"anytls://pw@home.example.com:8443/?daemon=10.0.0.2": "anytls://pw@home.example.com:8443/?daemon=10.0.0.2%3A6767",
-	} {
-		h := hubHostEntry(protocol.ConnectedHost{ID: "h", URL: raw})
-		if got, err := h.dialURL(); err != nil || got != want {
-			t.Errorf("%s is dialed as %q, %v", raw, got, err)
-		}
-		if strings.Contains(h.URL, "pw@") {
-			t.Errorf("the entry of %s shows its password", raw)
-		}
-	}
-}

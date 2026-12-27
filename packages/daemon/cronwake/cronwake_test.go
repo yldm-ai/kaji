@@ -132,3 +132,20 @@ func TestReconcileSparseAndBatchRearm(t *testing.T) {
 		t.Fatalf("re-armed entries invalid: %+v", entries)
 	}
 }
+
+// A host that wakes seconds after a fire has not run it: the cron's timer stood still, and re-arming the entry moves on to the fire after it.
+func TestReconcileRunsAFireJustBeforeTheHostWoke(t *testing.T) {
+	c := cron.New()
+	c.Start()
+	defer c.Stop()
+	entries := map[string]cron.EntryID{"a": c.Schedule(hourly{}, cron.FuncJob(func() {}))}
+	next := c.Entry(entries["a"]).Next
+	if missed := Reconcile(c, entries, next.Add(10*time.Second), true); len(missed) != 1 {
+		t.Fatalf("%d jobs to run, want the one that came due ten seconds before the look at the clock", len(missed))
+	}
+	// Awake, the cron itself is about to run it.
+	next = c.Entry(entries["a"]).Next
+	if missed := Reconcile(c, entries, next.Add(10*time.Second), false); len(missed) != 0 {
+		t.Fatalf("%d jobs run beside the cron", len(missed))
+	}
+}

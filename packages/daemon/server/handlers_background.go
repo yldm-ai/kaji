@@ -25,6 +25,16 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 		d.sendSessionReply(client, protocol.MsgBackgroundWorkListResp, sm.RequestID, protocol.BackgroundWorkListResponse{SessionID: req.SessionID, Items: items}, err)
 		return true
 
+	case protocol.MsgBackgroundWorkOutputReq:
+		var req protocol.BackgroundWorkOutputRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgBackgroundWorkOutputResp, sm.RequestID, nil, err)
+			return true
+		}
+		out, err := d.sessions.BackgroundWorkOutput(req)
+		d.sendSessionReply(client, protocol.MsgBackgroundWorkOutputResp, sm.RequestID, out, err)
+		return true
+
 	case protocol.MsgBackgroundWorkStopReq:
 		var req protocol.BackgroundWorkStopRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {

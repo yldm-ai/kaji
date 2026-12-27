@@ -82,8 +82,11 @@ func (s *Service) checkPlugins() []string {
 				return news
 			}
 			if problem == protocol.BotConnectorProblemPluginGone && c.Enabled {
-				c.Enabled = false
-				if _, err := s.deps.Store.SaveBotConnector(c, ""); err != nil {
+				if _, err := s.deps.Store.UpdateBotConnector(c.ID, func(now *protocol.BotConnector) bool {
+					off := now.Enabled && now.Kind == c.Kind && now.AppID == c.AppID
+					now.Enabled = now.Enabled && !off
+					return off
+				}); err != nil {
 					slog.Warn("bots: the connector of a removed plugin could not be switched off", "connector", c.ID, "error", err)
 				}
 			}

@@ -63,7 +63,7 @@ func ollamaFor(ctx context.Context, s kajiService, name string) (turn *ollamaTur
 	if other {
 		return nil, 0, nil
 	}
-	next := ollamaAuth{key: s.apiKey, next: http.DefaultTransport}
+	next := ollamaAuth{key: s.apiKey, headers: s.headers, next: http.DefaultTransport}
 	client := api.NewClient(base, &http.Client{Transport: next, CheckRedirect: kajiModelListClient.CheckRedirect})
 	probe, cancel := context.WithTimeout(ctx, ollamaProbeTimeout)
 	defer cancel()
@@ -161,16 +161,22 @@ func ollamaLoaded(ctx context.Context, client *api.Client, name string) (int, er
 	return 0, nil
 }
 
-// ollamaAuth sends the service's key, if it has one, with each request.
+// ollamaAuth sends the service's key and headers, if it has any, with each request.
 type ollamaAuth struct {
-	key  string
-	next http.RoundTripper
+	key     string
+	headers map[string]string
+	next    http.RoundTripper
 }
 
 func (a ollamaAuth) RoundTrip(req *http.Request) (*http.Response, error) {
-	if a.key != "" {
+	if a.key != "" || len(a.headers) > 0 {
 		req = req.Clone(req.Context())
+	}
+	if a.key != "" {
 		req.Header.Set("Authorization", "Bearer "+a.key)
+	}
+	for name, value := range a.headers {
+		req.Header.Set(name, value)
 	}
 	return a.next.RoundTrip(req)
 }

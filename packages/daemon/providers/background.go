@@ -15,6 +15,8 @@ type BackgroundWorkInput struct {
 	Description string
 	Command     string
 	CanStop     bool
+	// OutputFile is the file on this host the work writes its output to, "" when there is none.
+	OutputFile string
 }
 
 // SubagentEventType distinguishes descriptor upserts from child timeline entries.

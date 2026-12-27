@@ -515,3 +515,24 @@ func TestStoppedRunFailsAndKeepsItsSession(t *testing.T) {
 		}
 	}
 }
+
+// An interval written as a cron expression keeps its grid like one in EveryMs.
+func TestEveryExpressionSurvivesRestart(t *testing.T) {
+	f := newFixture(t)
+	created := time.Now().UTC().Add(-50 * time.Minute).Truncate(time.Second)
+	if _, err := f.st.SaveSchedule(protocol.Schedule{ID: "sched-1", Prompt: "x", Provider: "demo", Cron: "@every 1h", CreatedAt: created}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := NewRunner(f.st, f.sessions, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	sc, err := r.Get("sched-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := created.Add(time.Hour); sc.NextRunAt == nil || !sc.NextRunAt.Equal(want) {
+		t.Fatalf("next run at %v, want %v", sc.NextRunAt, want)
+	}
+}

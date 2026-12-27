@@ -184,10 +184,8 @@ func checkDataFile(mgr *config.Manager, file, passwordFile string) error {
 
 // confirmUntil asks like cmdutil.Confirm and takes the end of ctx for a no.
 func confirmUntil(ctx context.Context, prompt string) bool {
-	answer := make(chan bool, 1)
-	go func() { answer <- cmdutil.Confirm(prompt) }()
 	select {
-	case yes := <-answer:
+	case yes := <-cmdutil.ConfirmLater(prompt):
 		return yes
 	case <-ctx.Done():
 		return false

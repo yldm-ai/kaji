@@ -87,6 +87,8 @@ hostPairedFromLink:
   message: "Paired a new host from the link"
 hostSwitched:
   message: "Switched to host {name}"
+hostEnteredElsewhere:
+  message: "{away} does not answer. Connected through {name}."
 hostError:
   message: Connection error
 hostAdd:
@@ -448,6 +450,15 @@ sessionTurnThoughtInCircles:
 sessionTurnRepeatedCall:
   message: "{tool} ran {calls} times in a row with the same input and result"
   description: Names the tool call a stopped turn kept repeating.
+turnServiceAway:
+  message: "The model could not be reached."
+  description: Error of a turn that ended because the model service was out of reach, broken or overloaded. The agent's own message follows in small print.
+turnSignIn:
+  message: "{agent} is not signed in, or its key was refused."
+  description: Error of a turn the service refused for a missing or wrong sign-in. A button to sign in follows.
+turnNoCredit:
+  message: "The account of {agent} has no credit left."
+  description: Error of a turn the service refused because the account has no money or quota left. A button to the agent's settings follows, where another account or key can be used.
 turnRetrySeconds:
   message: "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
   description: Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.
@@ -1369,6 +1380,12 @@ skillsTitle:
   message: Discovered Skills
 skillsSubtitle:
   message: SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
+skillsFromProject:
+  message: "Project"
+skillsFromUser:
+  message: "Yours"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:
@@ -1455,6 +1472,10 @@ searchChatsEmpty:
   message: Type to search conversation timelines.
 searchChatsNoMatches:
   message: No matching chats.
+searchChatsUnasked:
+  message: "Not searched: {computers}"
+searchChatsArchived:
+  message: Archived conversations
 searchChatsKindTitle:
   message: Title
 searchChatsKindMessage:
@@ -2271,6 +2292,8 @@ studioClosedItem:
   message: "Closed"
 studioMap:
   message: "Floor map"
+studioPreparingView:
+  message: "Preparing the 3D view…"
 studioBoard:
   message: "Project board"
 studioCEO:
@@ -3533,6 +3556,10 @@ settingsKajiTools:
   message: Kaji tools for sessions
 settingsKajiToolsDesc:
   message: Sessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.
+settingsToolSearch:
+  message: Find tools when needed
+settingsToolSearchDesc:
+  message: Sessions start with the tools for subagents and load the other groups once they look for them, which leaves more of the context free.
 settingsToolGroupOrchestration:
   message: Orchestration
 settingsToolGroupOrchestrationDesc:
@@ -3600,6 +3627,12 @@ providerDiagnostic:
   message: "Diagnostics"
 providerRemove:
   message: "Remove"
+providerModelAdd:
+  message: "Add a model"
+providerModelId:
+  message: "Model ID"
+providerModelRemove:
+  message: "Remove {name}"
 providerShownModels:
   message: "Models shown in pickers"
 actionCopy:
@@ -3646,6 +3679,10 @@ backgroundWorkHeartbeat:
   message: "Heartbeat"
 backgroundWorkOther:
   message: "Background"
+backgroundWorkNoOutput:
+  message: "Nothing written yet"
+backgroundWorkOutput:
+  message: "Show the output"
 backgroundWorkStop:
   message: "Stop"
 backgroundWorkStopping:
@@ -4779,6 +4816,12 @@ daemonKeepAwakePartialNotice:
   message: "Partly keeping the computer awake"
 daemonKeepAwakeFailed:
   message: "Could not keep awake: {reason}"
+settingsAgentIdle:
+  message: Release quiet agents after
+settingsAgentIdleDesc:
+  message: Frees the memory of a Claude Code that has nothing to do. The next message starts it again where it was.
+settingsAgentIdleNever:
+  message: Never
 daemonRunningWork:
   message: "Running work"
 daemonRunningWorkDetail:
@@ -5338,6 +5381,10 @@ settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
   message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+settingsArchiveFinished:
+  message: Archive finished conversations
+settingsArchiveFinishedDetail:
+  message: A conversation stays while its work is not committed, pushed or merged. The chat search also finds archived ones.
 settingsFailedChecks:
   message: Send failed checks to the session
 settingsFailedChecksDetail:
@@ -5452,6 +5499,10 @@ skillsRepoProblemTwice:
   message: "Another skill of the repository has the same name"
 skillsRepoProblemTooLarge:
   message: "It has too many or too large files"
+sessionIsArchived:
+  message: This conversation is archived
+sessionRestore:
+  message: Restore
 sessionArchivedToast:
   message: "Archived {title}"
 sessionNothingToArchive:
@@ -9038,6 +9089,11 @@ shellAgentCheckLogin:
   message: "Check sign-in"
 shellAgentSignedIn:
   message: "Signed in"
+agentSetUp:
+  message: "Set up an agent"
+agentSignedOut:
+  message: "{agent} is not signed in."
+  description: The agent's own command said so. A button to sign in follows.
 shellAgentNotSignedIn:
   message: "Sign-in could not be confirmed. Sign in again or test the connection."
 shellAgentLoginDone:
@@ -9737,6 +9793,12 @@ kajiAgentServiceKeyKept:
   message: "Leave empty to keep the saved key"
 kajiAgentServiceKeyAgain:
   message: "Enter the key for this service"
+kajiAgentServiceHeaders:
+  message: "Request headers"
+kajiAgentServiceHeadersForm:
+  message: "Name: value"
+kajiAgentServiceHeadersWrong:
+  message: "Write each request header on a line of its own, as Name: value."
 shellAgentNoService:
   message: "Set up a model service in Provider settings, then refresh."
 nsgoBotConnection:
@@ -9793,6 +9855,8 @@ canvasFailed:
   message: "The canvas could not be loaded."
 nodesTitle:
   message: "Nodes"
+nodeControl:
+  message: "Control computer"
 nodeActive:
   message: "Active"
 nodeDraining:
@@ -10061,3 +10125,9 @@ callMicOn:
   message: "Unmute microphone"
 callHasMicrophone:
   message: "The voice call is using the microphone"
+phoneDemoStart:
+  message: "Try it without a computer"
+phoneDemo:
+  message: "This is a demo"
+phoneDemoLeave:
+  message: "Leave"

@@ -3,6 +3,7 @@
 package sshtunnel
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"errors"
@@ -18,7 +19,7 @@ var deliverScript string
 // Link returns a URL from which a host can download a build.
 type Link func(context.Context) (string, error)
 
-// RunDelivered runs the kaji build bin on a host with args and returns its standard output. The build is installed as name in home, a Kaji home on the host or "" for the default one, when it is not there yet: the host downloads it from link, or receives it over SSH when link is nil. Either way it has to have the SHA-256 of bin, so link need not be trusted. Neither the installed kaji nor the running daemon is changed.
+// RunDelivered runs the kaji build bin on a host with args and returns its standard output. The build is installed as name in home, a Kaji home on the host or "" for the default one, when it is not there yet: the host downloads it from link, or receives it over SSH when link is nil or the host has nothing to download it with. Either way it has to have the SHA-256 of bin, so link need not be trusted. Neither the installed kaji nor the running daemon is changed.
 func RunDelivered(ctx context.Context, t Target, bin LocalBinary, home, name string, link Link, args ...string) (string, error) {
 	out, err := runDelivered(ctx, t, bin, home, name, "installed", nil, args)
 	if err == nil && strings.HasSuffix(strings.TrimSpace(out), "MISSING") {
@@ -31,11 +32,15 @@ func RunDelivered(ctx context.Context, t Target, bin LocalBinary, home, name str
 			if strings.ContainsFunc(address, func(r rune) bool { return r <= ' ' || r == '"' || r == '\\' }) {
 				return "", errors.New("the download address of the build is not a valid URL")
 			}
-			return runDelivered(ctx, t, bin, home, name, "url", strings.NewReader(address+"\n"), args)
+			out, err = runDelivered(ctx, t, bin, home, name, "url", strings.NewReader(address+"\n"), args)
+			var be *BootstrapError
+			if !errors.As(err, &be) || be.Code != ErrNoDownloader {
+				return out, err
+			}
 		}
 		f, ferr := os.Open(bin.Path)
 		if ferr != nil {
-			return "", ferr
+			return "", cmp.Or(err, ferr)
 		}
 		defer f.Close()
 		out, err = runDelivered(ctx, t, bin, home, name, "stdin", f, args)

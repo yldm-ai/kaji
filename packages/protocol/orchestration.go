@@ -119,7 +119,7 @@ const (
 	KajiToolsModeDeferred = "deferred"
 )
 
-// ValidateKajiToolsModes rejects a per-provider kaji_tools mode other than all or deferred (compared case-insensitively; empty means all).
+// ValidateKajiToolsModes rejects a per-provider kaji_tools mode other than all or deferred (compared case-insensitively; empty follows the setting of the host).
 func ValidateKajiToolsModes(c DaemonConfig) error {
 	ids := make([]string, 0, len(c.Providers))
 	for id := range c.Providers {
@@ -140,7 +140,7 @@ func ValidateKajiToolsModes(c DaemonConfig) error {
 type KajiToolsPolicy struct {
 	Enabled       *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
 	DisabledTools []string `json:"disabledTools,omitempty" yaml:"disabled_tools,omitempty"`
-	// Mode is KajiToolsModeAll (the default) or KajiToolsModeDeferred.
+	// Mode is KajiToolsModeAll or KajiToolsModeDeferred; empty follows DaemonConfig.KajiToolSearch.
 	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
 }
 
@@ -186,4 +186,12 @@ func (c DaemonConfig) KajiToolsPolicyFor(providerID string) *KajiToolsPolicy {
 		return conf.KajiTools
 	}
 	return nil
+}
+
+// KajiToolsDeferredFor reports whether sessions of a provider load the tool groups other than orchestration only when tool_search matches them: the mode of the provider's own policy decides, and without one KajiToolSearch.
+func (c DaemonConfig) KajiToolsDeferredFor(providerID string) bool {
+	if p := c.KajiToolsPolicyFor(providerID); p != nil && p.Mode != "" {
+		return p.Deferred()
+	}
+	return c.KajiToolSearch
 }

@@ -38,6 +38,8 @@ type liveness struct {
 	probe      int64
 	probeSince time.Time
 	probeEnd   int64
+	// probeDone is closed by the answer to the check.
+	probeDone chan struct{}
 	// drop ends the connection. It is nil while nothing watches the connection.
 	drop context.CancelCauseFunc
 }
@@ -63,8 +65,9 @@ func (l *liveness) answered(timestamp int64) {
 	if timestamp == l.ping {
 		l.ping, l.acked = 0, l.pingEnd
 	}
-	if timestamp >= l.probe {
+	if l.probe != 0 && timestamp >= l.probe {
 		l.probe = 0
+		close(l.probeDone)
 	}
 }
 
@@ -104,19 +107,29 @@ func (l *liveness) silent(limit time.Duration) bool {
 	return time.Since(l.since) > limit+ahead
 }
 
-// startProbe begins a check with a ping of timestamp, and reports whether that ping is to be sent. A check that runs already starts its wait over.
-func (l *liveness) startProbe(timestamp int64) bool {
+// startProbe begins a check with a ping of timestamp and returns what the answer closes, or nil when that ping is not to be sent. A check that runs already starts its wait over.
+func (l *liveness) startProbe(timestamp int64) <-chan struct{} {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.drop == nil {
-		return false
+		return nil
 	}
 	l.probeSince = time.Now()
 	if l.probe != 0 {
-		return false
+		return nil
 	}
-	l.probe, l.probeEnd = timestamp, -1
-	return true
+	l.probe, l.probeEnd, l.probeDone = timestamp, -1, make(chan struct{})
+	return l.probeDone
+}
+
+// end drops a connection that is watched.
+func (l *liveness) end() {
+	l.mu.Lock()
+	drop := l.drop
+	l.mu.Unlock()
+	if drop != nil {
+		drop(errSilent)
+	}
 }
 
 // probeSent records that the ping of the check with timestamp is about to be written.
@@ -148,12 +161,15 @@ func (l *liveness) probed(timestamp int64, limit time.Duration) (over, failed bo
 	return failed, failed
 }
 
-// Probe finds out whether the daemon still answers, and drops the connection when nothing arrives for limit. It is for a moment at which the connection may have died without a sign, as when this computer slept, and finds that out sooner than watchSilence, which it leaves alone. It does not wait, and does nothing for a connection that is not watched.
-func (c *Client) Probe(limit time.Duration) {
+// Probe finds out whether the daemon still answers, and drops the connection when nothing arrives for limit. It is for a moment at which the connection may have died without a sign, as when this computer slept, and finds that out sooner than watchSilence, which it leaves alone. It does not wait: the channel is closed by the answer, for which nothing counts that was sent before the question. It is nil when a check runs already and for a connection that is not watched.
+func (c *Client) Probe(limit time.Duration) (answered <-chan struct{}) {
 	h := c.activeTransport.Load()
+	if h == nil {
+		return nil
+	}
 	timestamp := time.Now().UnixMilli()
-	if h == nil || !h.live.startProbe(timestamp) {
-		return
+	if answered = h.live.startProbe(timestamp); answered == nil {
+		return nil
 	}
 	// The write waits for those before it, which on a dead connection may never end.
 	go func() {
@@ -180,6 +196,14 @@ func (c *Client) Probe(limit time.Duration) {
 			}
 		}
 	}()
+	return answered
+}
+
+// Drop ends the connection as if it was lost.
+func (c *Client) Drop() {
+	if h := c.activeTransport.Load(); h != nil {
+		h.live.end()
+	}
 }
 
 // watchSilence drops a connection whose other side is gone, which ends the read loop as any lost connection does.
