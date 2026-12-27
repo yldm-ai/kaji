@@ -43,7 +43,7 @@ const (
 type livePress struct {
 	Allow                       bool
 	Server, Session, Permission string
-	// Asked is when the request was made, in Unix nanoseconds, and Operation the digest of the command shown.
+	// Asked is when the request was made, in Unix nanoseconds, zero on a notification, which is not told, and Operation the digest of the command shown.
 	Asked     int64
 	Operation string
 	// Lang is the app's language, for a press that starts the app without its settings.
@@ -93,7 +93,7 @@ func (p livePress) matches(a protocol.SessionSnapshot) bool {
 		return false
 	}
 	for _, r := range a.PendingPermissions {
-		if r.ID != p.Permission || r.CreatedAt.UnixNano() != p.Asked || liveDigest(protocol.PermissionOperationText(r)) != p.Operation {
+		if r.ID != p.Permission || p.Asked != 0 && r.CreatedAt.UnixNano() != p.Asked || liveDigest(protocol.PermissionOperationText(r)) != p.Operation {
 			continue
 		}
 		return !p.Allow || len(a.PendingPermissions)+len(a.PendingQuestions) == 1
@@ -205,7 +205,8 @@ func (l *LiveState) answer(p livePress) {
 	defer cancel()
 	key := livePermissionKey(p.Server, p.Session, p.Permission)
 	if l.begin(ctx, key) {
-		l.settle(key, l.deliver(ctx, p))
+		phase, _ := l.deliver(ctx, p)
+		l.settle(key, phase)
 	}
 }
 
@@ -249,14 +250,14 @@ func (l *LiveState) settle(key string, phase livePhase) {
 	}
 }
 
-// deliver returns liveIdle when the computer took the decision, or when it no longer asks what the user saw and the lists say what it asks now, and liveUnconfirmed when it could not be reached or did not confirm.
-func (l *LiveState) deliver(ctx context.Context, p livePress) livePhase {
+// deliver returns liveIdle when the computer took the decision, or when it no longer asks what the user saw and the lists say what it asks now, and liveUnconfirmed when it could not be reached or did not confirm. stale is set when the computer no longer asked it.
+func (l *LiveState) deliver(ctx context.Context, p livePress) (phase livePhase, stale bool) {
 	s := l.app
 	dialed := false
 	for {
 		var target liveTarget
 		if !l.onUI(ctx, func() { target = l.target(p.Server) }) {
-			return liveUnconfirmed
+			return liveUnconfirmed, false
 		}
 		if target.call != nil {
 			var a protocol.SessionSnapshot
@@ -266,9 +267,9 @@ func (l *LiveState) deliver(ctx context.Context, p livePress) livePhase {
 			if err == nil {
 				if !p.matches(a) {
 					l.onUI(ctx, func() { target.apply(a) })
-					return liveIdle
+					return liveIdle, true
 				}
-				return l.decide(ctx, target, p)
+				return l.decide(ctx, target, p), false
 			}
 		}
 		if !dialed && target.active {
@@ -278,7 +279,7 @@ func (l *LiveState) deliver(ctx context.Context, p livePress) livePhase {
 		}
 		select {
 		case <-ctx.Done():
-			return liveUnconfirmed
+			return liveUnconfirmed, false
 		case <-time.After(300 * time.Millisecond):
 		}
 	}

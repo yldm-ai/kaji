@@ -49,17 +49,23 @@ type SlotCard struct {
 	Since      time.Time
 }
 
-// AttentionSlotState is the attention slot above the composer: every wait on the user in the selected workspace, its sessions' child sessions and side chats included, one card at a time, and once the last is handled the next workspace that needs the user.
+// AttentionSlotState is the attention slot above the composer: every wait on the user in the selected workspace and in the chat of the split beside it, their child sessions and side chats included, one card at a time, and once the last is handled the next workspace that needs the user.
 type AttentionSlotState struct {
 	app *AppState
-	// Cards are the selected workspace's waits, most urgent first, the longest waiting first within a kind. A card's request does not change while it waits; its views read the session's other state live.
+	// Cards are the waits of the selected workspace and of the split, most urgent first, the longest waiting first within a kind. A card's request does not change while it waits; its views read the session's other state live.
 	Cards *core.Memo[[]SlotCard]
-	// current is the key of the card on show; while no card has it the first shows.
+	// current is the key of the card on show; while no card has it, the one held names shows, or else the first.
 	current *core.Signal[string]
+	// AtHand is whether the pointer is over the slot or its keys have the keyboard.
+	AtHand *core.Signal[bool]
+	// held is the key of the card the user is about to answer, "" while there is none: a more urgent card that arrives waits behind it and does not take its place under the hand.
+	held *core.Signal[string]
 	// Next is the workspace the slot offers once it has emptied ("" for none), for nextDuration or until the user types.
 	Next *core.Signal[string]
 	// Open is whether the slot shows: while it has cards or offers Next. It changes in the same step as Next, so the slot that hands its last card over to the offer stays put and keeps the keyboard focus.
 	Open *core.Signal[bool]
+	// aside are the keys of the questions the user put aside, which show as one line until they are taken up again.
+	aside *core.Signal[map[string]bool]
 	// stopNext stops the timer that ends the offer.
 	stopNext func() bool
 }
@@ -68,7 +74,7 @@ type AttentionSlotState struct {
 const nextDuration = 3 * time.Second
 
 func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
-	sl := &AttentionSlotState{app: s, current: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
+	sl := &AttentionSlotState{app: s, current: core.NewSignal(cx, ""), AtHand: core.NewSignal(cx, false), held: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false), aside: core.NewSignalFunc[map[string]bool](cx, nil, nil)}
 	type sessionStamp struct {
 		id       string
 		epoch    int
@@ -82,6 +88,7 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		hasPrev       bool
 		prevWSID      string
 		prevSelID     string
+		prevSplitID   string
 		prevHost      string
 		prevHand      string
 		prevFail      *GitFailure
@@ -99,6 +106,10 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		}
 		wsID := s.SelectedWorkspaceID.Get()
 		selectedID := s.SelectedSessionID.Get()
+		splitID := ""
+		if s.SessionSplitVisible() {
+			splitID = s.SplitSessionID.Get()
+		}
 		sessions := s.Sessions.Get()
 		handoff := s.Compaction.HandoffOffer.Get()
 		host := s.ActiveHostID.Get()
@@ -107,7 +118,7 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		delta := &s.lastSessionUpsert
 		// O(1) fast path when a single session upserts in place outside the selected workspace's scope.
 		if hasPrev &&
-			wsID == prevWSID && selectedID == prevSelID && host == prevHost && handoff == prevHand && failure == prevFail &&
+			wsID == prevWSID && selectedID == prevSelID && splitID == prevSplitID && host == prevHost && handoff == prevHand && failure == prevFail &&
 			delta.seq == prevUpsertSeq+1 &&
 			sPtr == prevSessPtr && len(sessions) == prevSessLen &&
 			sPtr == delta.listPtr && len(sessions) == delta.listLen &&
@@ -125,8 +136,9 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 			} else {
 				indices = collectSlotIndices(wsID, sessions, idxBuf[:0])
 			}
+			indices = withSplitSession(indices, sessions, splitID)
 		}
-		if hasPrev && wsID == prevWSID && selectedID == prevSelID && host == prevHost && handoff == prevHand && failure == prevFail && len(indices) == len(prevStamps) {
+		if hasPrev && wsID == prevWSID && selectedID == prevSelID && splitID == prevSplitID && host == prevHost && handoff == prevHand && failure == prevFail && len(indices) == len(prevStamps) {
 			same := true
 			for i, ai := range indices {
 				a := &sessions[ai]
@@ -150,7 +162,7 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 			cards[i].Origin = host
 		}
 		hasPrev = true
-		prevWSID, prevSelID, prevHost, prevHand, prevFail = wsID, selectedID, host, handoff, failure
+		prevWSID, prevSelID, prevSplitID, prevHost, prevHand, prevFail = wsID, selectedID, splitID, host, handoff, failure
 		prevSessPtr, prevSessLen, prevUpsertSeq = sPtr, len(sessions), delta.seq
 		if cap(prevIndices) < len(indices) {
 			prevIndices = make([]int, len(indices))
@@ -187,6 +199,14 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		return slices.EqualFunc(a, b, func(x, y SlotCard) bool {
 			return x.Origin == y.Origin && x.Session.ID == y.Session.ID && x.Session.Epoch == y.Session.Epoch && x.Key == y.Key && x.Session.Title == y.Session.Title
 		})
+	})
+	cx.Effect(func() {
+		c, _, ok := sl.Current()
+		held := ""
+		if ok && (sl.AtHand.Get() || sl.answerBegun(c)) {
+			held = c.Key
+		}
+		sl.held.Set(held)
 	})
 	// The slot offers the next workspace when its last card goes, and stops offering it when another workspace opens or a card arrives.
 	prevWS, prevCount := "", 0
@@ -287,6 +307,23 @@ func slotCards(wsID, selectedID string, sessions []protocol.SessionSnapshot, fai
 	var buf [16]int
 	indices := collectSlotIndices(wsID, sessions, buf[:0])
 	return slotCardsFromIndices(wsID, selectedID, sessions, indices, failure, handoff)
+}
+
+// withSplitSession adds the session splitID, which the split shows, and the sessions it started to indices. The daemon sends no notice about a session on screen, so what it waits for has to show here also when it belongs to another workspace.
+func withSplitSession(indices []int, sessions []protocol.SessionSnapshot, splitID string) []int {
+	for ids := []string{splitID}; len(ids) > 0 && splitID != ""; ids = ids[1:] {
+		for i := range sessions {
+			a := &sessions[i]
+			if a.ID != ids[0] && a.ParentSessionID != ids[0] || slices.Contains(indices, i) {
+				continue
+			}
+			indices = append(indices, i)
+			if a.ID != ids[0] {
+				ids = append(ids, a.ID)
+			}
+		}
+	}
+	return indices
 }
 
 func slotCardsFromIndices(wsID, selectedID string, sessions []protocol.SessionSnapshot, indices []int, failure *GitFailure, handoff string) []SlotCard {
@@ -477,13 +514,23 @@ func (sl *AttentionSlotState) Current() (SlotCard, int, bool) {
 	if len(cards) == 0 {
 		return SlotCard{}, 0, false
 	}
-	key := sl.current.Get()
-	for i, c := range cards {
-		if c.Key == key {
-			return c, i, true
+	at := 0
+	for _, key := range [...]string{sl.current.Get(), sl.held.Get()} {
+		if i := slices.IndexFunc(cards, func(c SlotCard) bool { return c.Key == key }); i >= 0 {
+			at = i
+			break
 		}
 	}
-	return cards[0], 0, true
+	return cards[at], at, true
+}
+
+// answerBegun reports whether c is a question whose form holds what the user picked or wrote (tracked).
+func (sl *AttentionSlotState) answerBegun(c SlotCard) bool {
+	if c.Kind != SlotQuestion {
+		return false
+	}
+	_, begun := sl.app.QuestionAnswers.Get()[c.DraftQuestion().ID]
+	return begun
 }
 
 // currentUntracked is Current, untracked.
@@ -507,20 +554,53 @@ func (sl *AttentionSlotState) Step(delta int) bool {
 // Show shows the card with key.
 func (sl *AttentionSlotState) Show(key string) { sl.current.Set(key) }
 
+// PutAside folds question card key to one line, so that the user can read on, write and answer later, or takes it up again. The session goes on waiting.
+func (sl *AttentionSlotState) PutAside(key string, aside bool) {
+	next := map[string]bool{}
+	for _, c := range sl.Cards.GetUntracked() {
+		if c.Kind == SlotQuestion && (c.Key == key && aside || c.Key != key && sl.aside.GetUntracked()[c.Key]) {
+			next[c.Key] = true
+		}
+	}
+	sl.aside.Set(next)
+}
+
+// Aside reports whether card key is put aside (tracked).
+func (sl *AttentionSlotState) Aside(key string) bool { return sl.aside.Get()[key] }
+
+// TakeUp shows the card on show in full again and reports whether it was put aside. The keys that answer a card do that first, as nobody can see what they would answer.
+func (sl *AttentionSlotState) TakeUp() bool {
+	c, _, ok := sl.currentUntracked()
+	if !ok || !sl.aside.GetUntracked()[c.Key] {
+		return false
+	}
+	sl.PutAside(c.Key, false)
+	return true
+}
+
 // Approve allows the permission on show, for the rest of the session when always, or sends the question's answer or approves the plan. It reports whether the card took it.
 func (sl *AttentionSlotState) Approve(always bool) bool {
+	if sl.TakeUp() {
+		return true
+	}
 	c, _, ok := sl.currentUntracked()
 	return ok && sl.app.ApproveCard(c, always)
 }
 
-// Deny denies the permission on show or sends the plan back for revision; a question form has no refusal of its own. It reports whether the card took it.
+// Deny denies the permission on show, declines the question or sends the plan back for revision. It reports whether the card took it.
 func (sl *AttentionSlotState) Deny() bool {
+	if sl.TakeUp() {
+		return true
+	}
 	c, _, ok := sl.currentUntracked()
 	return ok && sl.app.DenyCard(c)
 }
 
 // Option picks option n (from 1) of the question on show (AppState.PickQuestionDigit). It reports whether the card had that option.
 func (sl *AttentionSlotState) Option(n int) bool {
+	if sl.TakeUp() {
+		return true
+	}
 	c, _, ok := sl.currentUntracked()
 	return ok && sl.app.PickCardOption(c, n)
 }
@@ -545,10 +625,10 @@ func (sl *AttentionSlotState) Offers(id string) bool {
 		return len(sl.Cards.Get()) > 1
 	}
 	verb, isVerb := strings.CutPrefix(id, "attention.")
-	return isVerb && ok && sl.app.CardOffers(c, verb)
+	return isVerb && ok && !sl.Aside(c.Key) && sl.app.CardOffers(c, verb)
 }
 
-// ApproveCard allows permission card c, for the rest of the session when always, or sends question card c's answer or approves its plan. It reports whether c took it. The attention slot and Home's list decide their cards through it.
+// ApproveCard allows permission card c, for the rest of the session when always, or sends question card c's answer, once it has one, or approves its plan. It reports whether c took it. The attention slot and Home's list decide their cards through it.
 func (s *AppState) ApproveCard(c SlotCard, always bool) bool {
 	switch {
 	case c.Kind == SlotPermission:
@@ -562,12 +642,12 @@ func (s *AppState) ApproveCard(c SlotCard, always bool) bool {
 	return false
 }
 
-// DenyCard denies permission card c or sends plan card c back for revision; a question form has no refusal of its own. It reports whether c took it.
+// DenyCard denies permission card c, declines question card c or sends its plan back for revision. It reports whether c took it.
 func (s *AppState) DenyCard(c SlotCard) bool {
 	switch {
 	case c.Kind == SlotPermission:
 		return s.DecidePermission(c, protocol.PermissionDeny, "")
-	case c.Kind == SlotQuestion && c.Question.Kind == QuestionKindPlan:
+	case c.Kind == SlotQuestion:
 		return s.answerCard(c, false)
 	}
 	return false
@@ -585,21 +665,21 @@ func (s *AppState) PickCardOption(c SlotCard, n int) bool {
 	}
 	item := q.Questions[i]
 	s.PickQuestionOption(q, i, item.Options[n-1].Label)
-	if !item.MultiSelect && i == len(q.Questions)-1 {
+	if !item.MultiSelect && i == len(q.Questions)-1 && s.questionReady(q) {
 		return s.answerCard(c, true)
 	}
 	return true
 }
 
-// CardOffers reports whether verb applies to card c (tracked): "approve", "approve_always", "deny" or "option.N" with N from 1 to 9.
+// CardOffers reports whether verb applies to card c (tracked): "approve", for a question once its answer can be sent, "approve_always", "deny" or "option.N" with N from 1 to 9.
 func (s *AppState) CardOffers(c SlotCard, verb string) bool {
 	switch verb {
 	case "approve":
-		return c.Kind == SlotPermission || c.Kind == SlotQuestion
+		return c.Kind == SlotPermission || c.Kind == SlotQuestion && s.QuestionAnswered(c.DraftQuestion())
 	case "approve_always":
 		return c.Kind == SlotPermission
 	case "deny":
-		return c.Kind == SlotPermission || (c.Kind == SlotQuestion && c.Question.Kind == QuestionKindPlan)
+		return c.Kind == SlotPermission || c.Kind == SlotQuestion
 	}
 	n, isOption := strings.CutPrefix(verb, "option.")
 	if !isOption || c.Kind != SlotQuestion || c.Question.Kind == QuestionKindPlan {

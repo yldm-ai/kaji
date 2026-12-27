@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -41,14 +40,11 @@ func newPromptListCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(resp.Prompts, func() {
-					tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-					if !cmdutil.FlagNoHeaders {
-						fmt.Fprintln(tw, "NAME\tSCOPE\tFIELDS\tTITLE")
-					}
+					rows := make([][]string, 0, len(resp.Prompts))
 					for _, p := range resp.Prompts {
-						fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", p.Name, describePromptScope(p), promptFieldNames(p), p.DisplayTitle())
+						rows = append(rows, []string{p.Name, describePromptScope(p), promptFieldNames(p), p.DisplayTitle()})
 					}
-					_ = tw.Flush()
+					cmdutil.PrintTable([]string{"NAME", "SCOPE", "FIELDS", "TITLE"}, rows)
 					if resp.RepoError != "" {
 						fmt.Fprintln(os.Stderr, "Some repository prompts were skipped:", resp.RepoError)
 					}

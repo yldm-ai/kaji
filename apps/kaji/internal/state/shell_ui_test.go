@@ -140,6 +140,10 @@ func TestResumeCommand(t *testing.T) {
 	if got := ResumeCommand(a); got != "everyapi use codex -- resume abc" {
 		t.Fatalf("everyapi-codex: %q", got)
 	}
+	a.Provider = protocol.EveryAPIPiProviderID
+	if got := ResumeCommand(a); got != "everyapi use pi -- --session abc" {
+		t.Fatalf("everyapi-pi: %q", got)
+	}
 	a.Persistence = nil
 	if ResumeCommand(a) != "" {
 		t.Fatal("no session, no command")

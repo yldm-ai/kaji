@@ -10,7 +10,7 @@
 ARG GO_IMAGE=golang:1.27-bookworm
 ARG BASE_IMAGE=debian:bookworm-slim
 
-# The NSGo web build (WebAssembly) is the same for every image platform. Empty packages stand in for nsgo-voice and nsgo-office, private modules that the web build does not compile, so that the image builds without access to them.
+# The NSGo web build (WebAssembly) is the same for every image platform. Empty packages stand in for nsgo-voice and nsgo-office, private modules that the web build does not compile, so that the image builds without access to them. They need every package that the app imports, also outside the web build: nsgo runs `go mod tidy` when one is missing, and that ignores the workspace and downloads the private modules.
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS web
 WORKDIR /src
 COPY --parents go.work go.work.sum **/go.mod **/go.sum ./
@@ -21,6 +21,10 @@ RUN set -eux; \
     mkdir -p /nsgo-office; \
     echo 'module github.com/oneo-dev/nsgo-office' > /nsgo-office/go.mod; \
     echo 'package office' > /nsgo-office/office.go; \
+    for package in docx pdf pptx xlsx; do \
+      mkdir "/nsgo-office/$package"; \
+      echo "package $package" > "/nsgo-office/$package/$package.go"; \
+    done; \
     go work edit -replace=github.com/nsgo-dev/nsgo-voice=/nsgo-voice -replace=github.com/oneo-dev/nsgo-office=/nsgo-office; \
     go mod download
 COPY . .

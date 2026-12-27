@@ -38,7 +38,7 @@ func MobileNotificationsPage(t *testing.T) {
 			return mobileui.Root{App: st}
 		}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(core.IdiomPhone), storage)
 		app.WaitFor("id:tab-bar", 8*time.Second)
-		app.WaitUntil(8*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
+		fixture.WaitState(t, app, 8*time.Second, func() bool { return st.ConnStatus.GetUntracked() == "connected" })
 		fixture.PressMobileTab(app, "tab-control")
 		return app
 	}
@@ -67,7 +67,7 @@ func MobileNotificationsPage(t *testing.T) {
 			finished = kind
 		}
 	}
-	before := finished.Get(st.NotificationPreferences().Events)
+	before := finished.Get(fixture.ReadState(app, st.NotificationPreferences).Events)
 	app.Press("id:notify-event-" + finished.ID)
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return finished.Get(st.NotificationPreferences().Events) != before })
 	app.Settle()
@@ -117,7 +117,7 @@ func MobileNotificationsPage(t *testing.T) {
 	app.Screenshot("notifications/remove")
 	app.Press("id:notify-push-remove-confirm")
 	app.WaitFor("id:notify-push-empty", 10*time.Second)
-	if n := len(st.PushDevices.GetUntracked()); n != 0 {
+	if n := len(fixture.ReadState(app, st.PushDevices.GetUntracked)); n != 0 {
 		t.Fatalf("%d push devices are left", n)
 	}
 	fixture.ExpireToasts(app)

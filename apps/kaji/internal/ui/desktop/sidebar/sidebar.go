@@ -1,7 +1,6 @@
 package sidebar
 
 import (
-	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -191,6 +190,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool], onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
+	if app.Workbench() {
+		return workbenchHeader(cx, app, filterShown)
+	}
 	return core.View{
 		TestID:  "sidebar-header",
 		Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
@@ -262,6 +264,22 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 			},
 		},
 	}
+}
+
+// workbenchHeader starts Kaji Desktop's list with a new task. The search is in the window's title bar.
+func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool]) core.Node {
+	colors := ui.ColorsOf(cx)
+	label := theme.Textf(func() string { return locales.NewWorkspace(cx) }, 13, ui.Medium, colors.Text)
+	label.MaxLines, label.Style.FlexShrink, label.Style.MinWidth = 1, core.Shrink(1), core.Pt(0)
+	return core.View{TestID: "sidebar-header",
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Top: 10, Right: 10, Bottom: 6, Left: 10}, FlexShrink: core.NoShrink},
+		Children: []core.Node{
+			motion.Button{TestID: "sidebar-new", LabelFunc: func() string { return locales.NewWorkspace(cx) }, Tooltip: core.Text{ContentFunc: shortcuts.Tooltip(cx, app, "workspace.new")}, OnPress: func(core.PressEvent) { app.Home.Show(true) },
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 7, Height: core.Pt(30), FlexGrow: 1, MinWidth: core.Pt(0), CornerRadius: 7, BorderWidth: 1},
+				StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Line()} },
+				Children:  []core.Node{theme.Icon(lucide.Plus, 15, colors.Text), label}},
+			ui.Tooltip{TextFunc: func() string { return locales.ShellSidebarView(cx) }, Trigger: listOptions(cx, app, filterShown)},
+		}}
 }
 
 // homeRow is the list's first row: Home, with the number of workspaces that wait on the user to act on the hosts Home ranks (state.HomeState.Waiting).
@@ -532,17 +550,9 @@ func rowRunningGlyph(cx *core.Scope, app *state.AppState, item func() protocol.W
 	}}
 }
 
-// unmergedText says how many commits of w its base branch does not have yet, or "" when it has all of them. The daemon counted them with the checkout, so a row asks nobody.
-func unmergedText(cx *core.Scope, w protocol.Workspace) string {
-	if st := w.CheckoutStatus; st != nil && st.Unmerged > 0 && !w.Archived {
-		return locales.SidebarUnmerged(cx, st.Unmerged, cmp.Or(w.BaseBranch, st.BaseBranch))
-	}
-	return ""
-}
-
 // rowUnmergedGlyph marks a workspace whose commits are not merged yet, so that finished work is not forgotten. The changes that are not committed are its line counts.
 func rowUnmergedGlyph(cx *core.Scope, item func() protocol.Workspace, quiet func() core.Color) core.Node {
-	text := core.NewMemo(cx, func() string { return unmergedText(cx, item()) })
+	text := core.NewMemo(cx, func() string { return sidebar.UnmergedText(cx, item()) })
 	return core.Show{When: func() bool { return text.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 		return ui.Tooltip{
 			TestID:   "ws-unmerged-" + item().ID,

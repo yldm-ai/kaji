@@ -5,6 +5,8 @@ package client
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"sync"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 )
 
 // tunnelPeer is the daemon's end of a net tunnel whose client end a test reads and writes.
@@ -156,5 +159,148 @@ func TestCloseWhileAFileArrives(t *testing.T) {
 		_ = c.Close()
 		close(closed)
 		wg.Wait()
+	}
+}
+
+// scriptedDaemon answers hello and then the requests in replies, each with the frames listed for its type. A frame without a type ends the connection.
+func scriptedDaemon(t *testing.T, handlers EventHandlers, replies map[string][]protocol.SessionMessage) *Client {
+	t.Helper()
+	tr := newBenchMemTransport(16)
+	send := func(kind protocol.EnvelopeType, payload any) {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		frame, _ := json.Marshal(protocol.Envelope{Type: kind, Payload: raw})
+		tr.readCh <- benchFrame{typ: websocket.MessageText, data: frame}
+	}
+	go func() {
+		for {
+			var in struct {
+				Type    protocol.EnvelopeType
+				Payload struct{ Type, RequestID string }
+			}
+			select {
+			case f := <-tr.writeCh:
+				if err := json.Unmarshal(f.data, &in); err != nil {
+					t.Error(err)
+					return
+				}
+			case <-tr.closed:
+				return
+			}
+			if in.Type == protocol.EnvelopeHello {
+				send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ServerID: "srv", ProtocolVersion: protocol.ProtocolVersion, MinProtocolVersion: protocol.MinProtocolVersion})
+				continue
+			}
+			for i, sm := range replies[in.Payload.Type] {
+				if sm.Type == "" {
+					_ = tr.Close(websocket.StatusGoingAway, "")
+					return
+				}
+				if i == 0 {
+					sm.RequestID = in.Payload.RequestID
+				}
+				send(protocol.EnvelopeSession, sm)
+			}
+		}
+	}()
+	cl := New(Options{Dialer: func(context.Context) (relay.Transport, error) { return tr, nil }}, handlers)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cl.Close() })
+	return cl
+}
+
+func sessionReply(t *testing.T, msgType string, data any) protocol.SessionMessage {
+	t.Helper()
+	raw, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return protocol.SessionMessage{Type: msgType, Data: raw}
+}
+
+// A connection can end right after the daemon's answer to hello. Connect then fails or OnDisconnect runs, because a caller that hears neither never dials again.
+func TestConnectionThatEndsWhileConnectingIsReported(t *testing.T) {
+	info, _ := json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ServerID: "srv", ProtocolVersion: protocol.ProtocolVersion, MinProtocolVersion: protocol.MinProtocolVersion})
+	frame, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
+	for i := range 5000 {
+		tr := &endingTransport{benchMemTransport: newBenchMemTransport(4), answer: frame}
+		lost := make(chan struct{})
+		cl := New(Options{Dialer: func(context.Context) (relay.Transport, error) { return tr, nil }}, EventHandlers{OnDisconnect: func(error) { close(lost) }})
+		if err := cl.Connect(t.Context()); err == nil {
+			select {
+			case <-lost:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("attempt %d: the client counts as connected (%v) and nobody was told that the connection ended", i, cl.Connected())
+			}
+		}
+		_ = cl.Close()
+	}
+}
+
+// endingTransport reads one frame and then the end of the connection.
+type endingTransport struct {
+	*benchMemTransport
+	answer []byte
+}
+
+func (e *endingTransport) Read(context.Context) (websocket.MessageType, []byte, error) {
+	if e.answer == nil {
+		return 0, nil, io.EOF
+	}
+	raw := e.answer
+	e.answer = nil
+	return websocket.MessageText, raw, nil
+}
+
+func TestDictationEndsWithTheConnection(t *testing.T) {
+	cl := scriptedDaemon(t, EventHandlers{}, map[string][]protocol.SessionMessage{
+		protocol.MsgDictationStartReq: {sessionReply(t, protocol.MsgDictationStartResp, struct{}{})},
+		protocol.MsgDictationFinishReq: {
+			sessionReply(t, protocol.MsgDictationFinishResp, protocol.DictationFinishResponse{TimeoutMs: 60_000}),
+			{},
+		},
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ds, err := cl.StartDictationStream(ctx, DictationStreamOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ds.Finish(ctx); err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("finish on a lost connection = %v, want the loss at once", err)
+	}
+}
+
+// The host may hang up right behind the reply that opens the route.
+func TestRouteThatEndsBehindItsReply(t *testing.T) {
+	const id = "route-1"
+	for range 500 {
+		cl := scriptedDaemon(t, EventHandlers{}, map[string][]protocol.SessionMessage{
+			protocol.MsgHubRouteOpenReq: {
+				sessionReply(t, protocol.MsgHubRouteOpenResp, protocol.HostRouteOpenResponse{RouteID: id}),
+				sessionReply(t, protocol.MsgHubRouteFrame, protocol.HostRouteFrame{RouteID: id, Text: "first"}),
+				sessionReply(t, protocol.MsgHubRouteClosed, protocol.HostRouteCloseRequest{RouteID: id, Reason: "host went away"}),
+			},
+		})
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		rt, err := cl.OpenRoute(ctx, "host")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, got, err := rt.Read(ctx); err != nil || string(got) != "first" {
+			t.Fatalf("first frame = %q, %v", got, err)
+		}
+		if _, _, err := rt.Read(ctx); err == nil || err.Error() != "host went away" {
+			t.Fatalf("after the host hung up: %v", err)
+		}
+		cancel()
+		_ = cl.Close()
 	}
 }

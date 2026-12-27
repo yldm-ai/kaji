@@ -199,8 +199,13 @@ func TestEachOpenQuestionHasItsOwnField(t *testing.T) {
 	if app.Exists("id:request-reply-input") || app.Exists("id:request-reply-input-0") {
 		t.Fatal("a field stands under no question")
 	}
-	app.Press("id:request-option-0-1")
 	app.Type("id:request-reply-input-1", "shop")
+	app.Type("id:request-reply-input-2", "8080")
+	if !app.Find("id:request-reply-send").Props.Disabled {
+		t.Fatal("the form can be sent although no database is chosen")
+	}
+	app.Press("id:request-option-0-1")
+	app.Clear("id:request-reply-input-2")
 	if !app.Find("id:request-reply-send").Props.Disabled {
 		t.Fatal("the form can be sent without the port")
 	}
@@ -222,7 +227,7 @@ func TestAChoiceTakesAnAnswerInOnesOwnWords(t *testing.T) {
 		t.Fatal("an empty answer can be sent")
 	}
 	app.Type("id:request-reply-input", "MySQL ")
-	if got := answer().Picked["Which database?"]; got != "SQLite" {
+	if got := answer().Picked["Which database?"]; got != "" {
 		t.Fatalf("%q is picked while the answer is written", got)
 	}
 	app.Press("id:request-reply-send")
@@ -237,6 +242,14 @@ func TestAChoiceTakesAnAnswerInOnesOwnWords(t *testing.T) {
 	app.Settle()
 	if got := answer().Picked["Which database?"]; !app.Exists("id:request-outcome") || got != "PostgreSQL" {
 		t.Fatalf("the tap answered %q", got)
+	}
+
+	// Or none of it is answered.
+	app, _ = startQuestion(t, item)
+	app.Press("id:request-decline")
+	app.Settle()
+	if !app.Exists("id:request-outcome") || !app.Exists("text:Declined") {
+		t.Fatal("a question cannot be declined")
 	}
 
 	// A session that takes its options only gets no words it would drop.

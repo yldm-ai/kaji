@@ -171,6 +171,7 @@ func equalQuestionItem(a, b protocol.SessionQuestionItem) bool {
 		a.Question == b.Question &&
 		a.MultiSelect == b.MultiSelect &&
 		a.OptionsOnly == b.OptionsOnly &&
+		a.Secret == b.Secret &&
 		slices.Equal(a.Options, b.Options)
 }
 

@@ -11,10 +11,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// notificationReply is the ID of a notification's reply action or of one of a question's options. It says all that answering takes, as the choice may be what starts the app again. The notification's own ID names the session.
+// notificationReply is the ID of a notification's reply action, of one of a question's options, or of a permission's Allow once and Deny. It says all that answering takes, as the choice may be what starts the app again. The notification's own ID names the session.
 type notificationReply struct {
 	// Window is the window that showed the notification (AppState.replyWindow).
 	Window string `json:"window"`
@@ -22,6 +23,8 @@ type notificationReply struct {
 	// Question is the pending question that is answered, empty for the reply to a finished session, and Option the label of the option the action stands for, empty for typed text.
 	Question string `json:"question,omitempty"`
 	Option   string `json:"option,omitempty"`
+	// Permission is the decision on a permission request, a livePress as the Live Activity's buttons carry it.
+	Permission string `json:"permission,omitempty"`
 }
 
 // replyWindows are the open windows of this process that showed a notification with a reply action.
@@ -42,14 +45,9 @@ func (s *AppState) offerReply(ev protocol.SessionAttentionEvent, n *core.Notific
 	if !buttons {
 		return
 	}
-	if s.replyWindow == "" {
-		window := uuid.NewString()
-		s.replyWindow = window
-		replyWindows.Store(window, true)
-		cx.Cleanup(func() { replyWindows.Delete(window) })
-	}
+	window := s.notificationWindow()
 	id := func(option string) string {
-		b, _ := json.Marshal(notificationReply{Window: s.replyWindow, Host: s.ActiveHostID.GetUntracked(), Question: act.RequestID, Option: option})
+		b, _ := json.Marshal(notificationReply{Window: window, Host: s.ActiveHostID.GetUntracked(), Question: act.RequestID, Option: option})
 		return string(b)
 	}
 	// A question whose options do not all fit takes typed text only, as the ones left out could not be told from the notification.
@@ -62,6 +60,32 @@ func (s *AppState) offerReply(ev protocol.SessionAttentionEvent, n *core.Notific
 	}
 	if reply && !act.OptionsOnly {
 		n.Actions = append(n.Actions, core.NotificationAction{ID: id(""), Title: locales.HomeReply(cx), Reply: true, ReplyPlaceholder: locales.HomeReplyPlaceholder(cx)})
+	}
+}
+
+// notificationWindow is this window's name in the actions of the notifications it shows.
+func (s *AppState) notificationWindow() string {
+	if s.replyWindow == "" {
+		window := uuid.NewString()
+		s.replyWindow = window
+		replyWindows.Store(window, true)
+		s.Scope.Cleanup(func() { replyWindows.Delete(window) })
+	}
+	return s.replyWindow
+}
+
+// permissionActions are Allow once and Deny for the request act of a session, each naming the exact request and what the notification shows of it.
+func (s *AppState) permissionActions(sessionID string, act protocol.NotificationAction) []core.NotificationAction {
+	cx, window := s.Scope, s.notificationWindow()
+	id := func(allow bool) string {
+		b, _ := json.Marshal(notificationReply{Window: window, Permission: encodeLivePress(livePress{
+			Allow: allow, Server: s.ServerInfo.GetUntracked().ServerID, Session: sessionID, Permission: act.RequestID, Operation: liveDigest(act.OperationText),
+		})})
+		return string(b)
+	}
+	return []core.NotificationAction{
+		{ID: id(true), Title: locales.PermissionAllowOnce(cx)},
+		{ID: id(false), Title: locales.PermissionDeny(cx), Destructive: true},
 	}
 }
 
@@ -100,12 +124,70 @@ func (s *AppState) answerNotificationReply(r core.NotificationResponse, main boo
 	}
 	text := strings.TrimSpace(r.Text)
 	switch {
+	case a.Permission != "":
+		if p, ok := parseLivePress(a.Permission); ok {
+			s.answerNotificationPress(p)
+		}
 	case a.Question != "":
 		s.answerNotificationQuestion(sessionID, a, text)
 	case text != "":
 		s.sendNotificationReply(sessionID, a.Host, text)
 	}
 	return true
+}
+
+// answerNotificationPress sends the decision p to the computer that runs the session, connecting to it first where the choice started the app or woke it, and says when it did not arrive or came too late.
+func (s *AppState) answerNotificationPress(p livePress) {
+	release := s.Scope.HoldBackgroundTime("Answer a notification", nil)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), livePressDeadline)
+		defer cancel()
+		phase, stale := (&LiveState{app: s}).deliver(ctx, p)
+		s.Scope.Post(func() {
+			defer release()
+			switch {
+			case phase == liveUnconfirmed:
+				s.notifyUnanswered(p.Session, locales.NotifyActionNotDelivered(s.Scope))
+			case stale:
+				s.notifyUnanswered(p.Session, locales.NotifyActionStale(s.Scope))
+			}
+		})
+	}()
+}
+
+// notifyUnanswered says why a choice on a session's notification did nothing: in the app, or on a new notification while no one sees the app.
+func (s *AppState) notifyUnanswered(sessionID, why string) {
+	cx := s.Scope
+	if core.Untracked(cx, cx.Env().Lifecycle) != core.LifecycleBackground {
+		s.NotifyError(why)
+		return
+	}
+	title := "Kaji"
+	for _, a := range s.Sessions.GetUntracked() {
+		if a.ID == sessionID && strings.TrimSpace(a.Title) != "" {
+			title = a.Title
+		}
+	}
+	s.showNotification(core.Notification{ID: protocol.SessionNotificationID(sessionID), Title: title, Body: why}, nil)
+}
+
+// whenConnected runs fn with the client of host, which the app may still be connecting to after a choice that started it, and with nil when that takes longer than livePressDeadline.
+func (s *AppState) whenConnected(host string, fn func(*client.Client)) {
+	const step = 300 * time.Millisecond
+	var try func(left time.Duration)
+	try = func(left time.Duration) {
+		cl := s.clientOf(host)
+		if cl != nil && s.ConnStatus.GetUntracked() == "connected" {
+			fn(cl)
+			return
+		}
+		if left <= 0 {
+			fn(nil)
+			return
+		}
+		s.Scope.AfterFunc(step, func() { try(left - step) })
+	}
+	try(livePressDeadline)
 }
 
 // sendNotificationReply sends text to a session of host through the outbox, which keeps it until the host answers.
@@ -120,30 +202,34 @@ func (s *AppState) answerNotificationQuestion(sessionID string, a notificationRe
 			s.sendNotificationReply(sessionID, a.Host, text)
 			return
 		}
-		s.NotifyError(why)
+		s.notifyUnanswered(sessionID, why)
 	}
-	cl := s.clientOf(a.Host)
-	if cl == nil {
-		missed(locales.NotifyActionNotDelivered(s.Scope))
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		session, err := cl.GetSession(ctx, sessionID)
-		s.Scope.Post(func() {
-			if err != nil || s.Client() != cl {
-				missed(locales.NotifyActionNotDelivered(s.Scope))
-				return
-			}
-			req, ok := notificationAnswer(session, a, text)
-			if !ok {
-				missed(locales.NotifyActionStale(s.Scope))
-				return
-			}
-			s.AnswerQuestion(req)
-		})
-	}()
+	release := s.Scope.HoldBackgroundTime("Answer a notification", nil)
+	s.whenConnected(a.Host, func(cl *client.Client) {
+		if cl == nil {
+			missed(locales.NotifyActionNotDelivered(s.Scope))
+			release()
+			return
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			defer cancel()
+			session, err := cl.GetSession(ctx, sessionID)
+			s.Scope.Post(func() {
+				defer release()
+				if err != nil || s.Client() != cl {
+					missed(locales.NotifyActionNotDelivered(s.Scope))
+					return
+				}
+				req, ok := notificationAnswer(session, a, text)
+				if !ok {
+					missed(locales.NotifyActionStale(s.Scope))
+					return
+				}
+				s.AnswerQuestion(req)
+			})
+		}()
+	})
 }
 
 // notificationAnswer is the answer to the pending question that a names, as the question's form gives it: the option under the question's key, or typed text as the form's notes. It is not ok when the question no longer waits as the notification showed it.

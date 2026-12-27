@@ -503,6 +503,11 @@ func (s *AppState) RememberComposerSelection() {
 
 // dispatchPrompt sends text with attachments to the selected session, or creates one with them; how says whether a new session opens or starts in the background, and whether a running session is steered (see composer_power.go). A send that fails puts the message back into the composer it came from, or offers to for a background start; restoreText false restores the attachments only, for prompts the app wrote itself. A message written while the host is disconnected, or whose send was cut off by a dropped connection, waits in the host's outbox under the same ID until the host connects again.
 func (s *AppState) dispatchPrompt(text string, attachments []protocol.SessionAttachment, restoreText bool, how sendMode) {
+	s.dispatchPromptOr(text, attachments, restoreText, how, nil)
+}
+
+// dispatchPromptOr is dispatchPrompt for a caller with something of its own to put back: refused, when not nil, runs on the UI thread when the message did not arrive and does not wait in the outbox either.
+func (s *AppState) dispatchPromptOr(text string, attachments []protocol.SessionAttachment, restoreText bool, how sendMode, refused func()) {
 	key := s.Chat.ActiveDraftKey()
 	host := s.ActiveHostID.GetUntracked()
 	wsID := s.SelectedWorkspaceID.GetUntracked()
@@ -559,6 +564,9 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.SessionAtt
 			if outboxRetryable(err) {
 				s.Outbox.Enqueue(host, outboxEntry())
 				return
+			}
+			if refused != nil {
+				refused()
 			}
 			restored := ""
 			if restoreText {

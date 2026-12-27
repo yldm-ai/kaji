@@ -427,7 +427,10 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 			motion.Reveal{
 				When: func() bool { return settingsOpen.Get() && hasBoard() },
 				Then: func(cx *core.Scope) core.Node {
-					return boardSettingsPanel(cx, app, current(), func() { settingsOpen.Set(false) })
+					id := core.NewMemo(cx, func() string { return current().ID })
+					return PerSelection(id.Get, func(cx *core.Scope) core.Node {
+						return boardSettingsPanel(cx, app, current(), func() { settingsOpen.Set(false) })
+					})
 				},
 			},
 		},
