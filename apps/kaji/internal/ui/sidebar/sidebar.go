@@ -364,3 +364,11 @@ func SectionTitle(cx *core.Scope, sec state.SidebarSection) string {
 	}
 	return ""
 }
+
+// UnmergedText says how many commits of w its base branch does not have yet, or "" when it has all of them. The daemon counted them with the checkout, so a row asks nobody.
+func UnmergedText(cx *core.Scope, w protocol.Workspace) string {
+	if st := w.CheckoutStatus; st != nil && st.Unmerged > 0 && !w.Archived {
+		return locales.SidebarUnmerged(cx, st.Unmerged, cmp.Or(w.BaseBranch, st.BaseBranch))
+	}
+	return ""
+}

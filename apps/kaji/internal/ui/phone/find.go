@@ -15,8 +15,10 @@ type Find struct {
 	OnChange    func(string)
 	Placeholder func() string
 	// At is where among how many matches the page stands, and None whether there is nothing to step through.
-	At         func() string
-	None       func() bool
+	At   func() string
+	None func() bool
+	// Busy turns At into a spinner while more of the page is read for the word; nil never does.
+	Busy       func() bool
 	Prev, Next func()
 	Close      func()
 }
@@ -30,7 +32,12 @@ func (f Find) Render(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return f.Value() != "" }, Then: func(*core.Scope) core.Node {
 			at := Label(f.At, TypeMeta.Merge(core.Style{Padding: core.Edges{Left: 8}, FlexShrink: core.NoShrink}), colors.Muted, 1)
 			at.TestID = f.ID + "-count"
-			return at
+			if f.Busy == nil {
+				return at
+			}
+			return core.Show{When: f.Busy, Then: func(*core.Scope) core.Node {
+				return core.View{TestID: f.ID + "-busy", Style: core.Style{Padding: core.Edges{Left: 8}}, Children: []core.Node{ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Faint}}}
+			}, Else: func(*core.Scope) core.Node { return at }}
 		}},
 		IconButton{TestID: f.ID + "-prev", Icon: lucide.ChevronUp, Label: func() string { return locales.PhThreadFindPrev(cx) }, Disabled: f.None, OnPress: f.Prev},
 		IconButton{TestID: f.ID + "-next", Icon: lucide.ChevronDown, Label: func() string { return locales.PhThreadFindNext(cx) }, Disabled: f.None, OnPress: f.Next},

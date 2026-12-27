@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -67,7 +68,6 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/trash"
 	"github.com/yldm-ai/kaji/packages/daemon/tunnels"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
-	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
 	"github.com/yldm-ai/kaji/packages/daemon/workflows"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
@@ -85,18 +85,13 @@ type Options struct {
 	DesktopManaged bool
 	// ServiceManaged marks a daemon launched by launchd or systemd from `kaji daemon service install`.
 	ServiceManaged bool
-	// Listener takes the daemon's connections instead of a TCP port of its own; clients reach it at PublicAddr through the balancer process BalancerPID (see package cluster).
-	Listener    net.Listener
-	PublicAddr  string
-	BalancerPID int
-	// ClusterStatus reports the daemons behind the same balancer; nil without one.
-	ClusterStatus func() protocol.ClusterStatus
-	// ClusterAction starts an action on them. It returns before the action replaces this daemon.
-	ClusterAction func(protocol.ClusterActionRequest) error
-	// AdoptScripts reads the scripts of draining daemons, which this one shows and controls; nil without a balancer.
-	AdoptScripts scripts.Source
-	// WorkerLink connects to the processes that run sessions and terminals; nil without a balancer.
-	WorkerLink   workerlink.Dialer
+	// Listener takes the daemon's connections, for one that keeps its port while it is replaced (see package selfupdate); nil opens ListenAddr.
+	Listener net.Listener
+	// Versions reports what can take the place of this daemon, and VersionAction starts that. It returns before the daemon is replaced. Both are nil for a daemon that something else replaces.
+	Versions      func() protocol.DaemonVersions
+	VersionAction func(protocol.DaemonVersionAction) error
+	// Scripts are those the daemon that this process was before left running.
+	Scripts      []scripts.Handed
 	WebUIHandler http.Handler // optional embedded web client handler
 	// ChangeRequestPollInterval overrides the 20s PR polling interval (tests).
 	ChangeRequestPollInterval time.Duration
@@ -122,6 +117,8 @@ type Options struct {
 	RemoteDesktopBackend remotedesktop.Backend
 	// RemoteDesktopDevices replaces the attached phones and emulators (tests); with a RemoteDesktopBackend and without this there are none.
 	RemoteDesktopDevices remotedesktop.Devices
+	// RemoteSimulators replaces the installed simulators in the same way.
+	RemoteSimulators RemoteSimulators
 	// RemoteDesktopVideo replaces the video session's worker process (tests).
 	RemoteDesktopVideo func(ctx context.Context, stream io.ReadWriteCloser) error
 	// OnLifecycle receives restart/shutdown requests after the daemon has closed itself; nil means restart RPCs are refused and shutdown only closes the daemon.
@@ -183,6 +180,8 @@ type Daemon struct {
 	hostEvents    *hostEvents
 	tasks         *taskLedger
 	remoteDesktop *remotedesktop.Service
+	// simulators are the installed simulators and emulators, nil where there is no remote desktop to show them.
+	simulators RemoteSimulators
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
 	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
 	remoteVideoTickets *nettunnel.Service
@@ -212,6 +211,8 @@ type Daemon struct {
 	screenOn   *power.Holder
 	screenOnMu sync.Mutex
 	unsubAwake func()
+	// awakeTerminals orders what terminals report to awake.
+	awakeTerminals sync.Mutex
 	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
 	gate updateGate
 
@@ -315,6 +316,8 @@ type Daemon struct {
 
 	log     *slog.Logger
 	logFile *config.LogFile
+	// versionAnswer is held while an action on the daemon's version is accepted and answered.
+	versionAnswer sync.Mutex
 	// lifecycleOnce makes the first restart/shutdown request the only one acted on.
 	lifecycleOnce sync.Once
 	// tidyingStorage is set while the database is written anew.
@@ -507,6 +510,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetWorkspaceFolders(d.workspaceFolders)
 	d.files.SetExtraDirs(d.extraDirsOf)
 	am.SetSharedMcpServers(d.sharedMcpServers)
+	am.SetSharedMcpProblems(d.sharedMcpProblems)
 	am.SetWorktreeLister(d.git.ListWorktrees)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
@@ -524,11 +528,11 @@ func Start(opts Options) (*Daemon, error) {
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
 	})
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
+		d.keepAwakeTerminal(info.ID)
 		d.broadcastSessionEvent(protocol.MsgTerminalUpdateEvent, info)
 	})
 	if workerBin != "" {
 		d.terminals.SetWorkerLauncher(workerBin, []string{"_pty-worker"}, cfgMgr.HomeDir())
-		d.terminals.SetWorkerLink(opts.WorkerLink)
 		d.terminals.RestoreDetached()
 	}
 	d.scripts = scripts.NewManager(func(st protocol.ScriptStatus) {
@@ -701,9 +705,6 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.listener = ln
 	d.listenAddr = ln.Addr().String()
-	if opts.Listener != nil {
-		d.listenAddr = opts.PublicAddr
-	}
 	d.configureSessionTools()
 	d.configureServiceBindHost()
 	d.scripts.SetListenHost(d.listenAddr)
@@ -737,11 +738,7 @@ func Start(opts Options) (*Daemon, error) {
 		mux.HandleFunc("/", d.handleIndex)
 	}
 
-	if opts.AdoptScripts != nil {
-		if err := d.scripts.Adopt(opts.AdoptScripts); err != nil {
-			d.logger().Warn("the scripts of draining daemons are not shown", "err", err)
-		}
-	}
+	d.scripts.Adopt(opts.Scripts)
 
 	if cred, err := cfgMgr.WriteLocalCredential(); err == nil {
 		d.localCredential = cred
@@ -771,7 +768,6 @@ func Start(opts Options) (*Daemon, error) {
 		ServiceManaged: opts.ServiceManaged,
 		StartedAt:      d.startedAt,
 		Executable:     daemonExecutable(),
-		BalancerPID:    opts.BalancerPID,
 	})
 
 	go func() {
@@ -987,7 +983,10 @@ func (d *Daemon) Close() {
 		cancel()
 	}
 	if d.cfgMgr != nil {
-		if d.opts.BalancerPID == 0 {
+		if d.draining {
+			// Whoever looks for the daemon meanwhile waits for the next one.
+			d.cfgMgr.MarkReplacing(os.Getpid())
+		} else {
 			d.cfgMgr.ClearPIDIfOwned(os.Getpid(), d.startedAt)
 		}
 		d.cfgMgr.DeleteLocalCredential()
@@ -1141,7 +1140,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		d.removeClient(client)
 		d.plugins.ReleaseOwner(client.id)
 		d.browserTools.UnregisterConnection(client.id)
-		d.remoteDesktop.StopClient(client.id)
+		d.remoteDesktop.StopClient(client.id, "")
 		d.gitHost.ReleaseClient(client.id)
 		client.close()
 		d.closeClientRoutes(client)
@@ -1346,17 +1345,24 @@ func (c *wsClient) onClose(key string, fn func()) bool {
 	return open
 }
 
+// takeSubscriptionsLocked forgets the terminals, files and canvases this client follows and returns what ends each; callers hold c.mu.
+func (c *wsClient) takeSubscriptionsLocked() []func() {
+	ended := slices.Collect(maps.Values(c.termDetach))
+	ended = slices.AppendSeq(ended, maps.Values(c.fileSubs))
+	ended = slices.AppendSeq(ended, maps.Values(c.canvasStops))
+	clear(c.termDetach)
+	clear(c.fileSubs)
+	clear(c.canvasStops)
+	return ended
+}
+
 func (c *wsClient) close() {
 	c.mu.Lock()
 	if !c.closed {
 		c.closed = true
 	}
 	c.closeSend()
-	detaches := make([]func(), 0, len(c.termDetach))
-	for _, fn := range c.termDetach {
-		detaches = append(detaches, fn)
-	}
-	c.termDetach = nil
+	detaches := c.takeSubscriptionsLocked()
 	for _, up := range c.fileUploads {
 		if up.move != nil {
 			up.move.abort()
@@ -1366,14 +1372,6 @@ func (c *wsClient) close() {
 		}
 	}
 	c.fileUploads = nil
-	for _, fn := range c.fileSubs {
-		detaches = append(detaches, fn)
-	}
-	c.fileSubs = nil
-	for _, fn := range c.canvasStops {
-		detaches = append(detaches, fn)
-	}
-	c.canvasStops = nil
 	c.mu.Unlock()
 	for _, fn := range detaches {
 		fn()
@@ -1436,7 +1434,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			WebhookLog:               true,
 			TerminalsSurviveRestart:  d.terminals.SurvivesRestart(),
 			UpdateGate:               true,
-			Cluster:                  true,
+			DaemonVersion:            true,
 			AgentWorker:              d.agentWorkers != nil,
 			Placement:                true,
 			HostRules:                true,
@@ -1450,6 +1448,8 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
 			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
+			RemoteSimulators:         d.simulators != nil,
+			RemoteDeviceButtons:      true,
 			ProjectIcons:             true,
 			ProjectSetupSuggest:      true,
 			Kiln:                     true,
@@ -2337,6 +2337,10 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			go d.sendFile(client, frame.StreamID, meta)
 			return
 		}
+		if meta.Size < 0 {
+			sendErr("invalid upload size")
+			return
+		}
 		if meta.Add && meta.Folder {
 			path, err := d.files.AddFolder(meta.Cwd, meta.Path)
 			sendAdded(path, err)
@@ -2500,7 +2504,7 @@ type daemonStatusResponse struct {
 	KeepAwake       protocol.KeepAwakeStatus `json:"keepAwake"`
 	Draining        bool                     `json:"draining"`
 	Workers         *int                     `json:"workers,omitempty"`
-	Cluster         *protocol.ClusterStatus  `json:"cluster,omitempty"`
+	Versions        *protocol.DaemonVersions `json:"versions,omitempty"`
 	GC              protocol.GCStatus        `json:"gc"`
 }
 
@@ -2872,7 +2876,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Cwd string `json:"cwd"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		list := d.providers().ListAllSessions(ctx, req.Cwd)
+		list := d.sessions.WithoutHeldSessions(d.providers().ListAllSessions(ctx, req.Cwd))
 		d.sendSessionReply(client, protocol.MsgFetchProviderSessionsResp, sm.RequestID, list, nil)
 
 	case protocol.MsgProvidersListReq:
@@ -3394,10 +3398,8 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			wc := d.agentWorkers.Count()
 			status.Workers = &wc
 		}
-		if d.opts.ClusterStatus != nil {
-			cs := d.clusterStatus()
-			status.Cluster = &cs
-		}
+		versions := d.daemonVersions()
+		status.Versions = &versions
 		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, status, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
@@ -3425,9 +3427,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, gc, webhook, center, pulls, rollout, clouds, pool, private := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts
+			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove
 			*c = next
-			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts = passHash, gc, webhook, center, pulls, rollout, clouds, pool, private
+			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
@@ -3560,9 +3562,10 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 			Config:      cfg,
 			Prompt:      req.InitialPrompt, Attachments: req.InitialAttachments,
 		})
-		if err == nil {
-			resp.Session = &ag
+		if err != nil {
+			return resp, fmt.Errorf("the workspace was created, but not its session: %w", err)
 		}
+		resp.Session = &ag
 	}
 	return resp, nil
 }
@@ -3757,7 +3760,7 @@ func startAgentWorkers(workerBin, home string, opts Options) *agentworker.Host {
 	if workerBin == "" || opts.StudioPractice {
 		return nil
 	}
-	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), Version: Version, Link: opts.WorkerLink})
+	host, err := agentworker.NewHost(agentworker.HostOptions{Command: []string{workerBin, "_agent-worker"}, Dir: filepath.Join(home, "agent-workers"), Version: Version})
 	if err != nil {
 		log.Printf("sessions run in the daemon: %v", err)
 		return nil

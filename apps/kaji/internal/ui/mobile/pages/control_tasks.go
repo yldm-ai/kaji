@@ -22,8 +22,10 @@ func (c *controlPage) taskRow(cx *core.Scope, item func() state.HomeDispatch, _ 
 	stopped := core.NewMemo(cx, func() bool { return !h.Running(key) }).Get
 	status := func() string { return strings.ReplaceAll(companydata.DispatchStatus(cx, h, item()), "\n", " · ") }
 	title := func() string { return strings.Join(strings.Fields(item().Text), " ") }
+	// It has no session yet, and so no ID.
+	line := phone.StatusLine{TestID: "control-status-" + key, Status: func() string { return h.DispatchStatus(item()) }, Host: func() string { return phone.RowHost(cx, c.app, state.ControlRow{}) }, ID: func() string { return "" }}
 	return phone.ThreadRow{TestID: "control-task-" + key,
-		LabelFunc: func() string { return title() + ", " + item().ProjectName + ", " + status() },
+		LabelFunc: func() string { return phone.Spoken(title(), item().ProjectName, line.Spoken(cx), status()) },
 		Avatar: phone.TileAvatar{Project: func() string { return cmp.Or(item().ProjectID, item().ProjectName) }, Provider: func() string { return item().Provider }, Extends: func() string { return c.app.ProviderExtends(item().Provider) }, Badge: func() phone.Badge {
 			if stopped() {
 				return phone.Failed
@@ -40,6 +42,7 @@ func (c *controlPage) taskRow(cx *core.Scope, item func() state.HomeDispatch, _ 
 			return phone.ToneRunning
 		},
 		Preview: status,
+		Status:  line,
 		Action: &phone.RowAction{TestID: "control-task-retry-" + key, Text: func() string { return locales.SessionMoveRetry(cx) }, Shown: func() bool { return stopped() && phone.Online(c.app) && h.CanDispatch(item()) },
 			OnPress: c.steady(key, func() { h.RetryDispatch(key) })},
 		OnPress: c.steady(key, func() { c.task.Set(key) }),

@@ -52,7 +52,7 @@ func PhoneBot(cx *core.Scope, app *state.AppState, id string) core.Node {
 // PhoneGroup is the page of the selected bot group, whose ID is id.
 func PhoneGroup(cx *core.Scope, app *state.AppState, id string) core.Node {
 	return phone.PushPage(cx, func(cx *core.Scope) core.Node {
-		confirms, g := screens.NewBotsConfirms(cx), screens.NewBotGroupPage(cx, app)
+		confirms, g := screens.NewBotsConfirms(cx), screens.NewBotGroupPage(cx, app, id)
 		var kept protocol.BotGroup
 		var with []protocol.Bot
 		group := core.NewMemoFunc(cx, func() protocol.BotGroup {

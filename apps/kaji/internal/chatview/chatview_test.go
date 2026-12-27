@@ -355,6 +355,10 @@ func TestLatestStepStaysBetweenCalls(t *testing.T) {
 	if got := LatestStep([]protocol.TimelineRow{thought(1)}); got != "" {
 		t.Fatalf("without a call = %q", got)
 	}
+	remote := tool(1, "mcp__browser__take_screenshot", protocol.ToolDetailUnknown, "", protocol.ToolCallCompleted)
+	if got := LatestStep([]protocol.TimelineRow{remote}); got != "Take screenshot · browser" {
+		t.Fatalf("the tool of an MCP server = %q", got)
+	}
 }
 
 func TestProjectPreservesPinnedLogOnCompletion(t *testing.T) {

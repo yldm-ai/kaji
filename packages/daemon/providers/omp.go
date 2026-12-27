@@ -20,6 +20,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -586,14 +587,14 @@ func connectMCPServer(ctx context.Context, cwd string, cfg protocol.McpServerCon
 type stdioTransport struct{ cmd *exec.Cmd }
 
 func (t stdioTransport) Connect(ctx context.Context) (mcp.Connection, error) {
-	isolateProcessGroup(t.cmd)
+	procgroup.Isolate(t.cmd)
 	conn, err := (&mcp.CommandTransport{Command: t.cmd}).Connect(ctx)
 	if err != nil {
 		return nil, err
 	}
 	return &stdioConnection{Connection: conn, end: sync.OnceValue(func() error {
 		err := conn.Close()
-		killProcessGroup(t.cmd)
+		procgroup.Kill(t.cmd)
 		return err
 	})}, nil
 }
