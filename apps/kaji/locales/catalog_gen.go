@@ -869,6 +869,7 @@ var Parameters = map[string][]string{
 	"PhSettingsJoining":                 {"name"},
 	"PhSettingsRefused":                 {"name"},
 	"PhSettingsNoAnswer":                {"name"},
+	"KajiAgentServiceMainland":          {"name"},
 	"NsgoBotAccessHint":                 {"command"},
 	"ForgeCliNotInstalled":              {"cli"},
 	"ForgeNotSignedIn":                  {"cli", "host"},
@@ -1622,6 +1623,7 @@ type Translation struct {
 	PhSettingsJoining                 func(name string) string
 	PhSettingsRefused                 func(name string) string
 	PhSettingsNoAnswer                func(name string) string
+	KajiAgentServiceMainland          func(name string) string
 	NsgoBotAccessHint                 func(command string) string
 	ForgeCliNotInstalled              func(cli string) string
 	ForgeNotSignedIn                  func(cli string, host string) string
@@ -5854,6 +5856,9 @@ const (
 	textPhSettingsRemove
 	textSettingsProviderNotSetUp
 	textKajiAgentService
+	textKajiAgentServiceName
+	textKajiAgentServiceOther
+	textKajiAgentServiceGetKey
 	textKajiAgentServiceApi
 	textKajiAgentServiceApiByModel
 	textKajiAgentServiceUrl
@@ -10158,6 +10163,9 @@ var keyOfText = [numTexts]string{
 	"phSettingsRemove",
 	"settingsProviderNotSetUp",
 	"kajiAgentService",
+	"kajiAgentServiceName",
+	"kajiAgentServiceOther",
+	"kajiAgentServiceGetKey",
 	"kajiAgentServiceApi",
 	"kajiAgentServiceApiByModel",
 	"kajiAgentServiceUrl",
@@ -14460,6 +14468,9 @@ Address
 Remove computer
 Not set up
 Model service
+Service
+Other
+Get a key
 API type
 Match the model
 Service URL
@@ -18762,6 +18773,9 @@ LAN
 コンピューターを削除
 未設定
 モデルサービス
+サービス
+その他
+キーを取得
 API の種類
 モデルに合わせて選択
 サービス URL
@@ -23064,6 +23078,9 @@ Token
 移除电脑
 未设置
 模型服务
+服务
+其他
+获取 key
 接口类型
 按模型自动选择
 服务地址
@@ -23957,6 +23974,7 @@ func init() {
 		i18n.MessageSpec{Key: "phSettingsJoining", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsNoAnswer", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "kajiAgentServiceMainland", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nsgoBotAccessHint", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "forgeCliNotInstalled", Params: []i18n.Param{{Name: "cli", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "forgeNotSignedIn", Params: []i18n.Param{{Name: "cli", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
@@ -26124,6 +26142,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhSettingsNoAnswer != nil {
 		s.PhSettingsNoAnswer = t.PhSettingsNoAnswer
+	}
+	if t.KajiAgentServiceMainland != nil {
+		s.KajiAgentServiceMainland = t.KajiAgentServiceMainland
 	}
 	if t.NsgoBotAccessHint != nil {
 		s.NsgoBotAccessHint = t.NsgoBotAccessHint
@@ -93116,6 +93137,74 @@ func KajiAgentService(cx *core.Scope) string { return textFor(cx, textKajiAgentS
 
 // KajiAgentService is the package's KajiAgentService in the language of msgs.
 func (msgs Messages) KajiAgentService() string { return msgs.text(textKajiAgentService) }
+
+// KajiAgentServiceName says "Service"
+// in the language the app shows under cx.
+func KajiAgentServiceName(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceName) }
+
+// KajiAgentServiceName is the package's KajiAgentServiceName in the language of msgs.
+func (msgs Messages) KajiAgentServiceName() string { return msgs.text(textKajiAgentServiceName) }
+
+// KajiAgentServiceOther says "Other"
+// in the language the app shows under cx.
+func KajiAgentServiceOther(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceOther) }
+
+// KajiAgentServiceOther is the package's KajiAgentServiceOther in the language of msgs.
+func (msgs Messages) KajiAgentServiceOther() string { return msgs.text(textKajiAgentServiceOther) }
+
+// KajiAgentServiceMainland says "{name} (mainland China)"
+// in the language the app shows under cx.
+func KajiAgentServiceMainland(cx *core.Scope, name string) string {
+	return For(cx).KajiAgentServiceMainland(name)
+}
+
+// KajiAgentServiceMainland is the package's KajiAgentServiceMainland in the language of msgs.
+func (msgs Messages) KajiAgentServiceMainland(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.KajiAgentServiceMainland(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "kajiAgentServiceMainland", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].KajiAgentServiceMainland; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "kajiAgentServiceMainland", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].KajiAgentServiceMainland; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " (mainland China)"
+		case "ja":
+			return name + "（中国本土）"
+		case "zh-Hans":
+			return name + "（中国大陆）"
+		}
+	}
+}
+
+// KajiAgentServiceGetKey says "Get a key"
+// in the language the app shows under cx.
+func KajiAgentServiceGetKey(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceGetKey) }
+
+// KajiAgentServiceGetKey is the package's KajiAgentServiceGetKey in the language of msgs.
+func (msgs Messages) KajiAgentServiceGetKey() string { return msgs.text(textKajiAgentServiceGetKey) }
 
 // KajiAgentServiceApi says "API type"
 // in the language the app shows under cx.
