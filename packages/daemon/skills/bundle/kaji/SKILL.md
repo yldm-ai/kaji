@@ -42,7 +42,7 @@ A session is one managed conversation with a coding agent, with an ID such as `s
 
 Keep the `sessionId` returned by `create_session`; every later call needs it.
 
-Some providers start with only the orchestration tools plus `tool_search` and `tool_call`. Search by purpose (`tool_search { query: "terminal" }`) to load the workspace, schedules, pull_requests or browser tools; if they do not show up in your tool list, call them through `tool_call { name, arguments }`.
+Some sessions start with only the orchestration tools plus `tool_search` and `tool_call`. Search by purpose (`tool_search { query: "terminal" }`) to load the workspace, schedules, pull_requests or browser tools; if they do not show up in your tool list, call them through `tool_call { name, arguments }`.
 
 ## Waiting
 

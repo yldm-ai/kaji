@@ -36,7 +36,9 @@ const nodesTimeout = 8 * time.Second
 type Node struct {
 	ID, Name, ServerID string
 	Hub                bool
-	Phase              NodePhase
+	// Control marks the control computer of the active daemon's fleet.
+	Control bool
+	Phase   NodePhase
 	// Version is the daemon's version, also when only the link or the handshake told it.
 	Version string
 	// Status and Machine are the last answers, nil for a daemon that is out of reach or did not give one.
@@ -150,13 +152,15 @@ type NodesState struct {
 	readings *core.Signal[map[string]nodeReading]
 	// placement is the active daemon's view of the hosts it places work on, by server ID.
 	placement *core.Signal[map[string]protocol.PlacementHost]
-	inFlight  map[string]bool
-	clusters  nodeClusters
-	watch     nodesWatch
+	// control is the serverId of the control computer, "" while there is none.
+	control  *core.Signal[string]
+	inFlight map[string]bool
+	clusters nodeClusters
+	watch    nodesWatch
 }
 
 func newNodesState(cx *core.Scope, app *AppState) *NodesState {
-	return &NodesState{app: app, readings: core.NewSignalFunc(cx, map[string]nodeReading{}, nil), placement: core.NewSignalFunc(cx, map[string]protocol.PlacementHost(nil), nil), inFlight: map[string]bool{}, clusters: newNodeClusters(cx)}
+	return &NodesState{app: app, readings: core.NewSignalFunc(cx, map[string]nodeReading{}, nil), placement: core.NewSignalFunc(cx, map[string]protocol.PlacementHost(nil), nil), control: core.NewSignal(cx, ""), inFlight: map[string]bool{}, clusters: newNodeClusters(cx)}
 }
 
 // remoteReachable reports whether the app has a way to ask remote host id now (tracked).
@@ -169,6 +173,7 @@ func (n *NodesState) remoteReachable(id string) bool {
 func (n *NodesState) List() []Node {
 	s := n.app
 	readings, placement, clusters := n.readings.Get(), n.placement.Get(), n.clusters.answers.Get()
+	control := n.control.Get()
 	remote := s.RemoteSessions.Get()
 	active := s.ActiveHostID.Get()
 	info := s.ServerInfo.Get()
@@ -192,6 +197,7 @@ func (n *NodesState) List() []Node {
 			}
 		}
 		if node.ServerID != "" {
+			node.Control = node.ServerID == control
 			if seen != nil {
 				seen[node.ServerID] = true
 			}
@@ -300,6 +306,7 @@ func (n *NodesState) refreshPlacement() {
 	cl := s.Client()
 	if cl == nil || s.ConnStatus.GetUntracked() != "connected" || !s.ServerInfo.GetUntracked().Features.Placement {
 		n.placement.Set(nil)
+		n.control.Set("")
 		return
 	}
 	if n.inFlight[placementAsk] {
@@ -323,6 +330,11 @@ func (n *NodesState) refreshPlacement() {
 				}
 			}
 			n.placement.Set(next)
+			control := ""
+			if st.Control != nil {
+				control = st.Control.ServerID
+			}
+			n.control.Set(control)
 		})
 	}()
 }

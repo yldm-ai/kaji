@@ -355,7 +355,7 @@ func perWorkspace(app *state.AppState, build func(*core.Scope, *state.AppState) 
 func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Node {
 	switch kind {
 	case state.PaneTerminal:
-		return terminalPane(cx, app, "")
+		return terminalPane(cx, app, false)
 	case state.PaneEditor:
 		return editorPane(cx, app)
 	case state.PaneDiff:

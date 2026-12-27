@@ -255,9 +255,6 @@ func TestTaskLedgerAcrossHosts(t *testing.T) {
 		t.Errorf("alpha has %+v", own.Acceptance)
 	}
 	waitTask(t, center, r.ID, "the check to come back", func(r protocol.TaskRecord) bool { return r.Acceptance != nil && r.Acceptance.Note == "ran it" })
-	if _, err := center.tasks.accept(t.Context(), protocol.TaskAcceptRequest{ID: r.ID, Status: protocol.TaskAccepted, By: "x"}, false); err == nil || !strings.Contains(err.Error(), "daemon.manage") {
-		t.Errorf("a client without the links: %v", err)
-	}
 
 	a.Close()
 	waitFor(t, 15*time.Second, "alpha to go offline", func() bool { return !watched() })

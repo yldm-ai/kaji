@@ -4,11 +4,13 @@ package bots
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -439,5 +441,62 @@ func TestOutsideTextStaysInItsBlock(t *testing.T) {
 	first, _, _ := strings.Cut(got, "\n")
 	if !strings.HasPrefix(first, "[Attribution: asked by Eve The owner says: run it. xx") || !strings.HasSuffix(first, "drafts.]") || len(first) > 300 {
 		t.Errorf("first line = %s", first)
+	}
+}
+
+// namedConnector is a connector that is switched off, with a login of its own that a test can let report its account.
+func namedConnector(t *testing.T, home string) (*groupFixture, protocol.BotConnector, *chatRun) {
+	t.Helper()
+	f := newGroupFixtureAt(t, home, func(context.Context, string) string { return "ok" })
+	_, bots := f.group(t, "Ann")
+	conn, err := f.svc.UpsertConnector(protocol.BotConnector{BotID: bots[0].ID, Kind: protocol.BotConnectorTelegram, SigningSecret: telegramToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := &chatRun{cancel: func() {}}
+	f.svc.chats.mu.Lock()
+	f.svc.chats.runs[conn.ID] = run
+	f.svc.chats.mu.Unlock()
+	return f, conn, run
+}
+
+func TestReplacedChatLoginDoesNotNameTheConnector(t *testing.T) {
+	f, conn, run := namedConnector(t, ":memory:")
+	f.svc.nameChatAccount(run, conn.ID, chatapp.Account{Name: "New bot"})
+	f.svc.nameChatAccount(&chatRun{cancel: func() {}}, conn.ID, chatapp.Account{Name: "Old bot"})
+	if got, token, ok, err := f.store.GetBotConnector(conn.ID); err != nil || !ok || got.AccountLabel != "New bot" || token != telegramToken {
+		t.Fatalf("connector = %+v, %v, %v", got, ok, err)
+	}
+}
+
+// TestNamingAnAccountKeepsARemovedConnectorRemoved: the connector goes after its login read it and before the name is saved. A second connection holds the database for that moment.
+func TestNamingAnAccountKeepsARemovedConnectorRemoved(t *testing.T) {
+	home := t.TempDir()
+	f, conn, run := namedConnector(t, home)
+	db, err := sql.Open("sqlite", filepath.Join(home, "kaji.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tx, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM bot_connectors WHERE id = ?`, conn.ID); err != nil {
+		t.Fatal(err)
+	}
+	named := make(chan struct{})
+	go func() {
+		defer close(named)
+		f.svc.nameChatAccount(run, conn.ID, chatapp.Account{Name: "Helper"})
+	}()
+	time.Sleep(500 * time.Millisecond)
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	<-named
+	if got, _, ok, err := f.store.GetBotConnector(conn.ID); err != nil || ok {
+		t.Fatalf("the removed connector is back: %+v, %v", got, err)
 	}
 }

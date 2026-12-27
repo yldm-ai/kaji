@@ -159,6 +159,9 @@ func (d *Daemon) redeemInvitation(token string, clientType protocol.ClientType) 
 		return admission{}, fmt.Errorf("redeem invitation: %w", err)
 	}
 	d.accessEvent(protocol.HookAuthIssued, p)
+	if d.conn != nil {
+		d.conn.fleet.Wake()
+	}
 	return admission{principalID: p.ID, principalName: p.Name, permissions: p.Permissions, issued: credential}, nil
 }
 
@@ -171,11 +174,21 @@ func (c *wsClient) applyAdmission(adm admission, env protocol.Envelope) {
 	c.appVersion = env.AppVersion
 	c.principalID = adm.principalID
 	c.principalName = adm.principalName
+	if env.Permissions != nil {
+		limit := newSessionPermissions(env.Permissions)
+		if c.limited {
+			limit &= c.limit
+		}
+		c.limited, c.limit = true, limit
+	}
 	c.setAuthLocked(true, newSessionPermissions(adm.permissions))
 	c.issuedCredential = adm.issued
 }
 
 func (c *wsClient) setAuthLocked(authenticated bool, perms sessionPermissions) {
+	if c.limited {
+		perms &= c.limit
+	}
 	c.authenticated = authenticated
 	c.perms = perms
 	c.authFlag.Store(authenticated)
@@ -286,23 +299,12 @@ func (d *Daemon) handleAccessSessionRPC(client *wsClient, sm protocol.SessionMes
 		}
 		var ended []*wsClient
 		if err == nil {
-			ended = d.sessionsForPrincipal(req.ID)
-			for _, c := range ended {
-				c.mu.Lock()
-				c.setAuthLocked(false, 0)
-				c.mu.Unlock()
-			}
+			ended = d.lockOut(req.ID)
 		}
 		d.accessMu.Unlock()
 		if err == nil {
-			d.revokePrincipalTunnels(req.ID)
-		}
-		for _, c := range ended {
-			d.endLostGrants(c)
-			// A peer that does not answer holds this up for seconds.
-			go c.transport.Close(websocket.StatusPolicyViolation, "credential revoked")
-		}
-		if err == nil {
+			d.endRevoked(req.ID, ended, "credential revoked")
+			d.conn.fleet.Wake()
 			revoked.ID = req.ID
 			d.accessEvent(protocol.HookAuthRevoked, revoked)
 		}
@@ -449,12 +451,8 @@ func (d *Daemon) updatePrincipal(client *wsClient, req protocol.UpdatePrincipalR
 	if err != nil {
 		return p, err
 	}
-	if !slices.Contains(perms, protocol.PermTunnelManage) {
-		d.revokePrincipalTunnels(p.ID)
-	}
-	for _, c := range live {
-		d.endLostGrants(c)
-	}
+	d.endNarrowed(p, live)
+	d.conn.fleet.Wake()
 	return p, nil
 }
 
@@ -473,19 +471,55 @@ func (d *Daemon) savePrincipalGrants(req protocol.UpdatePrincipalRequest, perms 
 	if name := strings.TrimSpace(req.Name); name != "" {
 		p.Name = name
 	}
-	if err := d.store.SavePrincipal(p); err != nil {
+	if err := d.store.ChangePrincipal(p); err != nil {
 		return p, nil, err
 	}
-	// Live sessions narrow (or widen) to the new grants immediately.
+	live := d.applyGrants(p)
+	p.Online = len(live) > 0
+	return p, live, nil
+}
+
+// applyGrants narrows or widens the live sessions of p to its grants and returns them. The caller holds accessMu, and calls endNarrowed without it.
+func (d *Daemon) applyGrants(p protocol.AccessPrincipal) []*wsClient {
 	live := d.sessionsForPrincipal(p.ID)
 	for _, c := range live {
 		c.mu.Lock()
-		c.setAuthLocked(c.authenticated, newSessionPermissions(perms))
+		c.setAuthLocked(c.authenticated, newSessionPermissions(p.Permissions))
 		c.principalName = p.Name
 		c.mu.Unlock()
 	}
-	p.Online = len(live) > 0
-	return p, live, nil
+	return live
+}
+
+// endNarrowed ends what p may no longer do.
+func (d *Daemon) endNarrowed(p protocol.AccessPrincipal, live []*wsClient) {
+	if !slices.Contains(p.Permissions, protocol.PermTunnelManage) {
+		d.revokePrincipalTunnels(p.ID)
+	}
+	for _, c := range live {
+		d.endLostGrants(c)
+	}
+}
+
+// lockOut takes all rights from the live sessions of a principal that is gone and returns them. The caller holds accessMu, and calls endRevoked without it.
+func (d *Daemon) lockOut(principalID string) []*wsClient {
+	live := d.sessionsForPrincipal(principalID)
+	for _, c := range live {
+		c.mu.Lock()
+		c.setAuthLocked(false, 0)
+		c.mu.Unlock()
+	}
+	return live
+}
+
+// endRevoked closes the sessions of a principal that is gone, with what they started.
+func (d *Daemon) endRevoked(principalID string, live []*wsClient, reason string) {
+	d.revokePrincipalTunnels(principalID)
+	for _, c := range live {
+		d.endLostGrants(c)
+		// A peer that does not answer holds this up for seconds.
+		go c.transport.Close(websocket.StatusPolicyViolation, reason)
+	}
 }
 
 // endLostGrants ends what a session started under a grant it no longer has and that goes on without another request: what is sent to it, and what runs on a socket of its own. Call it without accessMu, as a stream takes a moment to end.
@@ -493,9 +527,10 @@ func (d *Daemon) endLostGrants(c *wsClient) {
 	perms := c.permissions()
 	if !perms.has(protocol.PermDaemonManage) {
 		d.remoteDesktop.StopClient(c.id, "this device may no longer control this computer")
-		d.endClientRoutes(c)
 		d.plugins.ReleaseOwner(c.id)
 	}
+	// A session on another host has the rights that this one began it with. The device opens it again with those it has now.
+	d.endClientRoutes(c)
 	if !perms.has(protocol.PermWorkspaceWrite) {
 		d.browserTools.UnregisterConnection(c.id)
 	}

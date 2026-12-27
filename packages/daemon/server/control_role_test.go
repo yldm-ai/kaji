@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,7 +103,7 @@ func TestTheControlComputerPlacesTheWorkOfTheOthers(t *testing.T) {
 	if err != nil || len(st.Hosts) != 3 || st.Hosts[0].ID != "" || st.Hosts[0].ServerID != a.ServerID() || st.Control == nil || st.Control.ServerID != control.ServerID() || !st.Control.Online || st.Last == nil {
 		t.Errorf("status %+v, %v", st, err)
 	}
-	if fleet, err := a.fleetStatus(ctx); err != nil || len(fleet.Nodes) != 3 || fleet.Nodes[0].ID != "" || fleet.Nodes[0].ServerID != a.ServerID() {
+	if fleet, err := a.fleetStatus(ctx); err != nil || len(fleet.Nodes) != 3 || fleet.Nodes[0].ID != "" || fleet.Nodes[0].ServerID != a.ServerID() || fleet.Nodes[0].Control || !slices.ContainsFunc(fleet.Nodes, func(n protocol.FleetNode) bool { return n.Control && n.ServerID == control.ServerID() }) {
 		t.Errorf("fleet %+v, %v", fleet, err)
 	}
 	// Only the control computer looks at the others.
@@ -133,6 +134,56 @@ func TestWorkStaysWhereTheAskingComputerCanFollow(t *testing.T) {
 	ask.Workspace.IdempotencyKey, ask.Hosts = "known-b", []string{b.ServerID()}
 	if res, err := control.placeFor(ctx, nil, ask); err != nil || res.Host == nil || res.Host.ServerID != b.ServerID() {
 		t.Errorf("placed on %+v, %v; want b", res.Host, err)
+	}
+}
+
+// While no host has room, the work waits at the control computer, but only as long as somebody waits for it.
+func TestWaitingWorkEndsWithWhoAskedForIt(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, b := newControlledHosts(t, ctx)
+	all := []*placedHost{control, a, b}
+	for _, h := range all {
+		h.cpu.Store(95)
+	}
+	control.conn.placer.Refresh(ctx)
+	waiting := func() (n int) {
+		control.conn.asks.mu.Lock()
+		defer control.conn.asks.mu.Unlock()
+		return len(control.conn.asks.ends)
+	}
+	ask := func(ctx context.Context, key string) chan error {
+		req, done := a.request("Hello"), make(chan error, 1)
+		req.IdempotencyKey = key
+		go func() { _, err := a.placeWorkspace(ctx, nil, req); done <- err }()
+		waitFor(t, 20*time.Second, key+" to wait", func() bool { return waiting() == 1 })
+		return done
+	}
+	gone, leave := context.WithCancel(ctx)
+	left := ask(gone, "left")
+	leave()
+	if err := <-left; err == nil {
+		t.Fatal("work was started without room for it")
+	}
+	waitFor(t, 5*time.Second, "the control computer to stop waiting", func() bool { return waiting() == 0 })
+
+	stayed := ask(ctx, "stayed")
+	for _, h := range all {
+		h.cpu.Store(5)
+	}
+	if err := <-stayed; err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, h := range all {
+		list, err := h.store.ListWorkspaces(true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count += len(list)
+	}
+	if count != 1 {
+		t.Errorf("%d workspaces were made, want the one that somebody waited for", count)
 	}
 }
 

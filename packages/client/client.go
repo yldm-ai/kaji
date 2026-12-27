@@ -33,6 +33,8 @@ type Options struct {
 	Platform          string // optional platform reported in hello clientInfo
 	// Dialer, when set, replaces the WebSocket dial (used for routed sessions through another daemon and for Tailscale hosts).
 	Dialer func(ctx context.Context) (relay.Transport, error)
+	// Permissions, when set, limits the session to these (protocol.Envelope.Permissions).
+	Permissions []protocol.DaemonPermission
 }
 
 // EventHandlers receives asynchronous server push events.
@@ -1037,6 +1039,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		AppVersion:         c.opts.AppVersion,
 		AuthToken:          c.opts.AuthToken,
 		ClientInfo:         c.helloClientInfo(),
+		Permissions:        c.opts.Permissions,
 		Capabilities: &protocol.ClientCapabilities{
 			OwnedSubscriptions: !c.opts.BroadcastDelivery,
 			BinaryTerminal:     true,
@@ -1204,6 +1207,10 @@ func (c *Client) writeLocked(ctx context.Context, msgType websocket.MessageType,
 	// A write to a connection the other side just dropped can still succeed locally.
 	if h == nil || c.lostAtomic.Load() {
 		return errors.New("not connected")
+	}
+	// The daemon would end the connection, and with it everything else that is under way.
+	if most := relay.MaxMessage(h.tr); len(data) > most {
+		return fmt.Errorf("the request has %s, and the host takes at most %s at once", protocol.FormatBytes(uint64(len(data))), protocol.FormatBytes(uint64(most)))
 	}
 	h.live.wrote(len(data))
 	return h.tr.Write(ctx, msgType, data)

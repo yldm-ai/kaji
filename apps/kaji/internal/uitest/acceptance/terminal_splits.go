@@ -273,7 +273,7 @@ func TerminalSplits(t *testing.T) {
 
 	// The panes' own keys split and close the focused pane.
 	if fixture.Headless() {
-		app.Press("id:terminal-active")
+		app.Press("id:terminal-active-screen")
 		fixture.WaitState(t, app, 3*time.Second, func() bool { return st.FocusedTerminalID.GetUntracked() == st.ActiveTerminalID.GetUntracked() })
 		app.Key(state.TerminalSplitKey(workspace.SplitRight))
 		waitPanes(3)

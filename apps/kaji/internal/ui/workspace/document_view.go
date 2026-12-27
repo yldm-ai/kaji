@@ -3,6 +3,7 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"github.com/oneo-dev/nsgo-office/pptx"
 	"github.com/oneo-dev/nsgo-office/xlsx"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -78,7 +80,10 @@ func documentPages(cx *core.Scope, app *state.AppState, file string, src *viewer
 	case ".pptx":
 		s := pptx.NewState(cx)
 		return s, pptx.View{TestID: "document-pages", Source: src, State: s, Label: label, Gap: documentGap, Padding: documentGap, PageStyle: page, OnLink: follow, Style: fill}
-	case ".xlsx":
+	case ".xlsx", ".xls":
+		if strings.EqualFold(path.Ext(file), ".xls") {
+			src = oldWorkbook(src)
+		}
 		s := xlsx.NewState(cx)
 		return s, xlsx.View{TestID: "document-pages", Source: src, State: s, Label: label, OnLink: follow, Style: fill}
 	}
@@ -152,7 +157,6 @@ func documentBar(cx *core.Scope, doc viewer.State, outlined *core.Signal[bool], 
 
 // documentFind is the pane's find bar over the pages. The viewer searches, the bar drives it.
 func documentFind(cx *core.Scope, app *state.AppState, doc viewer.State, finder viewer.Finder, reading bool) core.Node {
-	colors := ui.ColorsOf(cx)
 	open := func() bool { return app.PaneFindOpen.Get() && doc.Status() == viewer.Ready }
 	cx.Effect(func() {
 		query := ""
@@ -169,48 +173,7 @@ func documentFind(cx *core.Scope, app *state.AppState, doc viewer.State, finder 
 		return MatchAt(m.Index+1, m.Count)
 	}
 	none := func() bool { return finder.Matches().Count == 0 }
-	hide := func() { app.PaneFindOpen.Set(false) }
-	return core.Show{When: open, Then: func(cx *core.Scope) core.Node {
-		placeholder := func() string { return locales.EditorFindPlaceholder(cx) }
-		if draw := FindBar.Use(cx); reading && draw != nil {
-			return draw(FindControls{ID: "editor-find", Value: app.PaneFindQuery.Get, OnChange: app.PaneFindQuery.Set, Placeholder: placeholder, At: at, None: none, Prev: finder.FindPrevious, Next: finder.FindNext, Close: hide})
-		}
-		bar, field := &core.Ref{}, &core.Ref{}
-		cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways, FocusWithin: field}, finder.FindPrevious)
-		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways, FocusWithin: bar}, hide)
-		cx.Post(func() {
-			field.Focus()
-			field.SelectAll()
-		})
-		count := theme.Textf(at, 11.5, ui.Medium, colors.Muted)
-		count.TestID = "editor-find-count"
-		return core.View{
-			TestID: "editor-find-bar",
-			Ref:    bar,
-			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(5, 10), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink},
-			StyleFunc: func() core.Style {
-				return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-			},
-			Children: []core.Node{
-				theme.Icon(lucide.Search, 13, colors.Muted),
-				motion.Input{
-					TestID:          "editor-find-input",
-					Ref:             field,
-					Value:           app.PaneFindQuery.Get,
-					OnChange:        app.PaneFindQuery.Set,
-					OnSubmit:        func(string) { finder.FindNext() },
-					SubmitBehavior:  core.SubmitBehaviorSubmit,
-					PlaceholderFunc: placeholder,
-					LabelFunc:       placeholder,
-					Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(120), Height: core.Pt(26)},
-				},
-				count,
-				motion.IconButton{TestID: "editor-find-prev", Icon: lucide.ChevronUp, Size: 22, Disabled: none, LabelFunc: func() string { return locales.TerminalFindPrevious(cx) }, OnPress: finder.FindPrevious},
-				motion.IconButton{TestID: "editor-find-next", Icon: lucide.ChevronDown, Size: 22, Disabled: none, LabelFunc: func() string { return locales.TerminalFindNext(cx) }, OnPress: finder.FindNext},
-				motion.IconButton{Icon: lucide.X, Size: 22, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: hide},
-			},
-		}
-	}}
+	return previewFindBar(cx, app, reading, open, at, none, finder.FindPrevious, finder.FindNext)
 }
 
 // documentHeadings lists where the document's outline leads, beside its pages.
@@ -344,4 +307,25 @@ func documentProblem(cx *core.Scope, err error) string {
 		return locales.DocumentDamaged(cx)
 	}
 	return locales.MediaFailed(cx)
+}
+
+// oldWorkbookLimit bounds the .xls file that is turned into an .xlsx one.
+const oldWorkbookLimit = 64 << 20
+
+// oldWorkbook is the .xls workbook src as the viewer of workbooks reads it.
+func oldWorkbook(src *viewer.Source) *viewer.Source {
+	return viewer.Reader(func(ctx context.Context) (io.ReadCloser, error) {
+		data, err := src.Read(ctx, oldWorkbookLimit)
+		if err != nil {
+			return nil, err
+		}
+		data, err = office.WorkbookFromXLS(data)
+		switch {
+		case errors.Is(err, office.ErrProtected):
+			return nil, viewer.ErrEncrypted
+		case err != nil:
+			return nil, viewer.ErrInvalid
+		}
+		return io.NopCloser(bytes.NewReader(data)), nil
+	})
 }
