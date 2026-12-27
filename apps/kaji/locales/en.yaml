@@ -437,6 +437,8 @@ sessionTurnStalledTools:
 sessionTurnRepeated:
   message: "Stuck repeating the same call — turn stopped"
   description: Error shown when a running turn was stopped because it made one tool call over and over.
+sessionTurnThoughtInCircles:
+  message: "The model kept repeating itself while thinking — turn stopped"
 sessionTurnRepeatedCall:
   message: "{tool} ran {calls} times in a row with the same input and result"
   description: Names the tool call a stopped turn kept repeating.
@@ -2728,6 +2730,8 @@ boardCardAttach:
   message: Attach files
 boardCardStart:
   message: Start
+boardCardStartAgain:
+  message: Start again
 boardCardOpenChat:
   message: Open chat
 boardCardSendBack:
@@ -2780,6 +2784,9 @@ boardPause:
 boardPausedUntil:
   message: "paused until {time}"
   description: "Beside the auto-run switch while the board is in such hours; time is when they end."
+boardStopped:
+  message: "stopped after two failures"
+  description: "Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again."
 boardArchiveOnAccept:
   message: Archive the workspace when a card is accepted
 boardGithubProject:
@@ -3441,6 +3448,8 @@ notifyTitleSessionError:
   message: Session needs attention
 notifyTitleSessionFinished:
   message: Session finished
+notifyTitleSnoozeOver:
+  message: Back from snooze
 notifySessionFinishedDetail:
   message: When a session completes a turn
 notifyTitleTerminalNeedsInput:
@@ -4526,6 +4535,10 @@ schedulesTargetNewSession:
   message: "New session each run"
 schedulesTargetExistingSession:
   message: "Existing session (heartbeat)"
+schedulesTargetBot:
+  message: "Bot"
+schedulesBotRequired:
+  message: "Choose a bot"
 schedulesSession:
   message: "Session"
 schedulesSessionRequired:
@@ -7000,6 +7013,8 @@ labelsDelete:
   message: Delete label
 schedulesNamePlaceholder:
   message: Daily security review
+schedulesPromptPayload:
+  message: "{body} is the request body, {field} one of its fields"
 schedulesPromptPlaceholder:
   message: Run tests and report regressions
 botsGroupMemoryPlaceholder:

@@ -721,6 +721,7 @@ var Parameters = map[string][]string{
 	"ChatTurnTokens":                    {"read", "written"},
 	"ChatTurnCost":                      {"cost"},
 	"ExplorerEntryActions":              {"name"},
+	"SchedulesPromptPayload":            {"body", "field"},
 	"RemoteDesktopDisplay":              {"n"},
 	"RemoteDesktopClipTake":             {"host"},
 	"RemoteDesktopClipGive":             {"host"},
@@ -1437,6 +1438,7 @@ type Translation struct {
 	ChatTurnTokens                    func(read string, written string) string
 	ChatTurnCost                      func(cost string) string
 	ExplorerEntryActions              func(name string) string
+	SchedulesPromptPayload            func(body string, field string) string
 	RemoteDesktopDisplay              func(n string) string
 	RemoteDesktopClipTake             func(host string) string
 	RemoteDesktopClipGive             func(host string) string
@@ -1764,6 +1766,7 @@ const (
 	textSessionDelete
 	textSessionCopyMessage
 	textSessionTurnRepeated
+	textSessionTurnThoughtInCircles
 	textTurnLimitSwarmDetail
 	textTurnLimitHeldDetail
 	textTurnLimitRaise
@@ -2762,6 +2765,7 @@ const (
 	textBoardCardPrompt
 	textBoardCardAttach
 	textBoardCardStart
+	textBoardCardStartAgain
 	textBoardCardOpenChat
 	textBoardCardSendBack
 	textBoardCardSendBackPlaceholder
@@ -2785,6 +2789,7 @@ const (
 	textBoardModel
 	textBoardBaseBranch
 	textBoardPause
+	textBoardStopped
 	textBoardArchiveOnAccept
 	textBoardGithubProject
 	textBoardGithubProjectOther
@@ -3065,6 +3070,7 @@ const (
 	textNotifySessionErrorDetail
 	textNotifyTitleSessionError
 	textNotifyTitleSessionFinished
+	textNotifyTitleSnoozeOver
 	textNotifySessionFinishedDetail
 	textNotifyTitleTerminalNeedsInput
 	textNotifyTerminalNeedsInputDetail
@@ -3511,6 +3517,8 @@ const (
 	textSchedulesTarget
 	textSchedulesTargetNewSession
 	textSchedulesTargetExistingSession
+	textSchedulesTargetBot
+	textSchedulesBotRequired
 	textSchedulesSession
 	textSchedulesSessionRequired
 	textSchedulesProvider
@@ -5979,6 +5987,7 @@ var keyOfText = [numTexts]string{
 	"sessionDelete",
 	"sessionCopyMessage",
 	"sessionTurnRepeated",
+	"sessionTurnThoughtInCircles",
 	"turnLimitSwarmDetail",
 	"turnLimitHeldDetail",
 	"turnLimitRaise",
@@ -6977,6 +6986,7 @@ var keyOfText = [numTexts]string{
 	"boardCardPrompt",
 	"boardCardAttach",
 	"boardCardStart",
+	"boardCardStartAgain",
 	"boardCardOpenChat",
 	"boardCardSendBack",
 	"boardCardSendBackPlaceholder",
@@ -7000,6 +7010,7 @@ var keyOfText = [numTexts]string{
 	"boardModel",
 	"boardBaseBranch",
 	"boardPause",
+	"boardStopped",
 	"boardArchiveOnAccept",
 	"boardGithubProject",
 	"boardGithubProjectOther",
@@ -7280,6 +7291,7 @@ var keyOfText = [numTexts]string{
 	"notifySessionErrorDetail",
 	"notifyTitleSessionError",
 	"notifyTitleSessionFinished",
+	"notifyTitleSnoozeOver",
 	"notifySessionFinishedDetail",
 	"notifyTitleTerminalNeedsInput",
 	"notifyTerminalNeedsInputDetail",
@@ -7726,6 +7738,8 @@ var keyOfText = [numTexts]string{
 	"schedulesTarget",
 	"schedulesTargetNewSession",
 	"schedulesTargetExistingSession",
+	"schedulesTargetBot",
+	"schedulesBotRequired",
 	"schedulesSession",
 	"schedulesSessionRequired",
 	"schedulesProvider",
@@ -10192,6 +10206,7 @@ Status could not be read
 Delete
 Copy
 Stuck repeating the same call — turn stopped
+The model kept repeating itself while thinking — turn stopped
 The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits.
 New messages wait in the queue until the limit is raised.
 Raise limit
@@ -11190,6 +11205,7 @@ Title
 Prompt
 Attach files
 Start
+Start again
 Open chat
 Send back
 What should change?
@@ -11213,6 +11229,7 @@ Provider
 Model
 Base branch
 No automatic starts between
+stopped after two failures
 Archive the workspace when a card is accepted
 GitHub project
 Another project…
@@ -11493,6 +11510,7 @@ Session errored
 When a session stops with an error
 Session needs attention
 Session finished
+Back from snooze
 When a session completes a turn
 Terminal needs input
 When an agent in a terminal is waiting for input
@@ -11939,6 +11957,8 @@ Time zone
 Target
 New session each run
 Existing session (heartbeat)
+Bot
+Choose a bot
 Session
 Choose the session to send the prompt to
 Provider
@@ -14405,6 +14425,7 @@ git サブモジュールを含むリポジトリは移動できません。
 削除
 コピー
 同じ呼び出しを繰り返していたため、このターンを停止しました
+モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました
 スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。
 上限が引き上げられるまで、新しいメッセージはキューで待機します。
 上限を引き上げる
@@ -15403,6 +15424,7 @@ Git の状態が不明
 プロンプト
 ファイルを添付
 開始
+もう一度開始
 チャットを開く
 差し戻す
 何を直しますか？
@@ -15426,6 +15448,7 @@ Git の状態が不明
 モデル
 ベースブランチ
 自動で開始しない時間帯
+2 件続けて失敗したため停止中
 カードの承認時にワークスペースをアーカイブ
 GitHub プロジェクト
 別のプロジェクト…
@@ -15706,6 +15729,7 @@ Kaji の通知は有効です
 セッションがエラーで停止したとき
 セッションの対応が必要
 セッションが完了
+スヌーズが終了
 セッションがターンを完了したとき
 ターミナルが入力を待機
 ターミナル内のエージェントが入力を待っているとき
@@ -16152,6 +16176,8 @@ worktree を削除
 対象
 毎回新しいセッション
 既存のセッション（ハートビート）
+ボット
+ボットを選んでください
 セッション
 プロンプトを送るセッションを選択してください
 プロバイダー
@@ -18618,6 +18644,7 @@ Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状
 删除
 复制
 一直在重复同一次调用，已停止本轮
+模型思考时一直在重复同一段内容，已停止本轮
 蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。
 新消息会留在队列中，直到上限被调高。
 调高上限
@@ -19616,6 +19643,7 @@ Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于�
 提示词
 附加文件
 开始
+重新开始
 打开对话
 退回
 需要修改什么？
@@ -19639,6 +19667,7 @@ Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于�
 模型
 基准分支
 不自动开始的时段
+连续两张失败，已停止
 卡片通过时归档其工作区
 GitHub 项目
 其他项目…
@@ -19919,6 +19948,7 @@ Kaji 通知已开启
 当会话因错误停止时
 会话需要处理
 会话已完成
+稍后处理的时间到了
 当会话完成一轮回复时
 终端等待输入
 当终端中的智能体等待输入时
@@ -20365,6 +20395,8 @@ PR 合并后立即删除对应的 worktree
 目标
 每次新建会话
 已有会话（心跳）
+机器人
+请选择机器人
 会话
 请选择接收提示词的会话
 提供商
@@ -23290,6 +23322,7 @@ func init() {
 		i18n.MessageSpec{Key: "chatTurnTokens", Params: []i18n.Param{{Name: "read", Kind: i18n.ParamString}, {Name: "written", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatTurnCost", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesPromptPayload", Params: []i18n.Param{{Name: "body", Kind: i18n.ParamString}, {Name: "field", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDisplay", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipTake", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipGive", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -25124,6 +25157,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ExplorerEntryActions != nil {
 		s.ExplorerEntryActions = t.ExplorerEntryActions
+	}
+	if t.SchedulesPromptPayload != nil {
+		s.SchedulesPromptPayload = t.SchedulesPromptPayload
 	}
 	if t.RemoteDesktopDisplay != nil {
 		s.RemoteDesktopDisplay = t.RemoteDesktopDisplay
@@ -29553,6 +29589,17 @@ func SessionTurnRepeated(cx *core.Scope) string { return textFor(cx, textSession
 
 // SessionTurnRepeated is the package's SessionTurnRepeated in the language of msgs.
 func (msgs Messages) SessionTurnRepeated() string { return msgs.text(textSessionTurnRepeated) }
+
+// SessionTurnThoughtInCircles says "The model kept repeating itself while thinking — turn stopped"
+// in the language the app shows under cx.
+func SessionTurnThoughtInCircles(cx *core.Scope) string {
+	return textFor(cx, textSessionTurnThoughtInCircles)
+}
+
+// SessionTurnThoughtInCircles is the package's SessionTurnThoughtInCircles in the language of msgs.
+func (msgs Messages) SessionTurnThoughtInCircles() string {
+	return msgs.text(textSessionTurnThoughtInCircles)
+}
 
 // SessionTurnRepeatedCall says "{tool} ran {calls} times in a row with the same input and result"
 // in the language the app shows under cx.
@@ -43755,6 +43802,13 @@ func BoardCardStart(cx *core.Scope) string { return textFor(cx, textBoardCardSta
 // BoardCardStart is the package's BoardCardStart in the language of msgs.
 func (msgs Messages) BoardCardStart() string { return msgs.text(textBoardCardStart) }
 
+// BoardCardStartAgain says "Start again"
+// in the language the app shows under cx.
+func BoardCardStartAgain(cx *core.Scope) string { return textFor(cx, textBoardCardStartAgain) }
+
+// BoardCardStartAgain is the package's BoardCardStartAgain in the language of msgs.
+func (msgs Messages) BoardCardStartAgain() string { return msgs.text(textBoardCardStartAgain) }
+
 // BoardCardOpenChat says "Open chat"
 // in the language the app shows under cx.
 func BoardCardOpenChat(cx *core.Scope) string { return textFor(cx, textBoardCardOpenChat) }
@@ -44013,6 +44067,15 @@ func (msgs Messages) BoardPausedUntil(time_ string) string {
 		}
 	}
 }
+
+// BoardStopped says "stopped after two failures"
+// in the language the app shows under cx.
+//
+// Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again.
+func BoardStopped(cx *core.Scope) string { return textFor(cx, textBoardStopped) }
+
+// BoardStopped is the package's BoardStopped in the language of msgs.
+func (msgs Messages) BoardStopped() string { return msgs.text(textBoardStopped) }
 
 // BoardArchiveOnAccept says "Archive the workspace when a card is accepted"
 // in the language the app shows under cx.
@@ -47526,6 +47589,13 @@ func NotifyTitleSessionFinished(cx *core.Scope) string {
 func (msgs Messages) NotifyTitleSessionFinished() string {
 	return msgs.text(textNotifyTitleSessionFinished)
 }
+
+// NotifyTitleSnoozeOver says "Back from snooze"
+// in the language the app shows under cx.
+func NotifyTitleSnoozeOver(cx *core.Scope) string { return textFor(cx, textNotifyTitleSnoozeOver) }
+
+// NotifyTitleSnoozeOver is the package's NotifyTitleSnoozeOver in the language of msgs.
+func (msgs Messages) NotifyTitleSnoozeOver() string { return msgs.text(textNotifyTitleSnoozeOver) }
 
 // NotifySessionFinishedDetail says "When a session completes a turn"
 // in the language the app shows under cx.
@@ -55405,6 +55475,20 @@ func SchedulesTargetExistingSession(cx *core.Scope) string {
 func (msgs Messages) SchedulesTargetExistingSession() string {
 	return msgs.text(textSchedulesTargetExistingSession)
 }
+
+// SchedulesTargetBot says "Bot"
+// in the language the app shows under cx.
+func SchedulesTargetBot(cx *core.Scope) string { return textFor(cx, textSchedulesTargetBot) }
+
+// SchedulesTargetBot is the package's SchedulesTargetBot in the language of msgs.
+func (msgs Messages) SchedulesTargetBot() string { return msgs.text(textSchedulesTargetBot) }
+
+// SchedulesBotRequired says "Choose a bot"
+// in the language the app shows under cx.
+func SchedulesBotRequired(cx *core.Scope) string { return textFor(cx, textSchedulesBotRequired) }
+
+// SchedulesBotRequired is the package's SchedulesBotRequired in the language of msgs.
+func (msgs Messages) SchedulesBotRequired() string { return msgs.text(textSchedulesBotRequired) }
 
 // SchedulesSession says "Session"
 // in the language the app shows under cx.
@@ -74530,6 +74614,53 @@ func SchedulesNamePlaceholder(cx *core.Scope) string {
 // SchedulesNamePlaceholder is the package's SchedulesNamePlaceholder in the language of msgs.
 func (msgs Messages) SchedulesNamePlaceholder() string {
 	return msgs.text(textSchedulesNamePlaceholder)
+}
+
+// SchedulesPromptPayload says "{body} is the request body, {field} one of its fields"
+// in the language the app shows under cx.
+func SchedulesPromptPayload(cx *core.Scope, body string, field string) string {
+	return For(cx).SchedulesPromptPayload(body, field)
+}
+
+// SchedulesPromptPayload is the package's SchedulesPromptPayload in the language of msgs.
+func (msgs Messages) SchedulesPromptPayload(body string, field string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesPromptPayload(body, field))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesPromptPayload", body, field); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesPromptPayload; f != nil {
+					return f(body, field)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesPromptPayload", body, field); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesPromptPayload; f != nil {
+					return f(body, field)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(body) + " is the request body, " + msgs.arg(field) + " one of its fields"
+		case "ja":
+			return body + " はリクエスト本文、" + field + " はその中の項目です"
+		case "zh-Hans":
+			return body + " 是请求正文，" + field + " 是其中一个字段"
+		}
+	}
 }
 
 // SchedulesPromptPlaceholder says "Run tests and report regressions"
