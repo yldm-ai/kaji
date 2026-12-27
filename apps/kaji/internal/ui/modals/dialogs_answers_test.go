@@ -145,11 +145,11 @@ func TestImportListsLocalTimesAndImportsOnce(t *testing.T) {
 func TestSearchExcerptFollowsTheQuery(t *testing.T) {
 	app, st, _, _ := startRefusing(t, core.IdiomDesktop, protocol.MsgCreateSessionReq, chatSearchDialog)
 	match := protocol.ChatSearchMatch{SessionID: "s", SessionTitle: "Fix the login", Provider: "codex", MatchKind: protocol.SearchKindMessage, Sequence: 4, Snippet: "Please look at the build"}
-	st.ChatSearchResults.Set([]protocol.ChatSearchMatch{match})
+	st.ChatSearchResults.Set([]state.ChatMatch{{ChatSearchMatch: match}})
 	st.ChatSearchOpen.Set(true)
 	app.WaitFor("text:Please look at the build", 3*time.Second)
 	match.Snippet = "and the page after login stays blank"
-	st.ChatSearchResults.Set([]protocol.ChatSearchMatch{match})
+	st.ChatSearchResults.Set([]state.ChatMatch{{ChatSearchMatch: match}})
 	app.Settle()
 	if !app.Exists("text:and the page after login stays blank") || app.Exists("text:Please look at the build") {
 		t.Error("the row keeps the excerpt of the earlier query")

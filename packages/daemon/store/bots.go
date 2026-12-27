@@ -1010,6 +1010,37 @@ func (s *Store) SaveBotConnector(conn protocol.BotConnector, webhookSecret strin
 	return conn, err
 }
 
+// UpdateBotConnector changes a connector as it is saved now and keeps its secret, so that settings saved meanwhile stay. A connector that is gone stays gone. change returns false to leave it as it is.
+func (s *Store) UpdateBotConnector(id string, change func(*protocol.BotConnector) bool) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var raw []byte
+	err := s.db.QueryRow(`SELECT data FROM bot_connectors WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var conn protocol.BotConnector
+	if err := json.Unmarshal(raw, &conn); err != nil {
+		return false, err
+	}
+	if !change(&conn) {
+		return false, nil
+	}
+	conn.UpdatedAt = time.Now().UTC()
+	if raw, err = json.Marshal(conn); err != nil {
+		return false, err
+	}
+	res, err := s.db.Exec(`UPDATE bot_connectors SET data = ?, updated_at = ? WHERE id = ?`, string(raw), conn.UpdatedAt.UnixNano(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 func (s *Store) GetBotConnector(id string) (protocol.BotConnector, string, bool, error) {
 	var raw []byte
 	var secret string

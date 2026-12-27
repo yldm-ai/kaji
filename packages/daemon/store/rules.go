@@ -3,7 +3,7 @@
 package store
 
 import (
-	"encoding/json"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -29,11 +29,30 @@ func (s *Store) migrateRules() error {
 
 // ListRules returns every rule of the host, with those that were deleted, oldest first.
 func (s *Store) ListRules() ([]protocol.StoredRule, error) {
-	rows, err := s.roDB().Query(`SELECT id, project_id, '', data FROM rules ORDER BY created_at, id`)
+	var cacheGen uint64
+	if s.cache != nil {
+		if list, hit, gen := s.cache.getRules(); hit {
+			return list, nil
+		} else {
+			cacheGen = gen
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listRules != nil {
+		rows, err = s.stmts.listRules.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT id, project_id, '', data FROM rules ORDER BY created_at, id`)
+	}
 	if err != nil {
 		return nil, err
 	}
 	list, _, err := scanRecords[protocol.StoredRule](s, "rules", rows)
+	if err == nil && s.cache != nil {
+		s.cache.setRules(cacheGen, list)
+	}
 	return list, err
 }
 
@@ -70,10 +89,18 @@ func (s *Store) SaveRule(r protocol.StoredRule) (protocol.StoredRule, error) {
 		}
 	}
 	r.UpdatedAt = time.Now().UTC()
-	data, err := json.Marshal(r)
+	pb, data, err := encodePooledJSON(&r)
 	if err != nil {
 		return r, err
 	}
-	_, err = s.db.Exec(`INSERT INTO rules(id, project_id, data, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, data=excluded.data`, r.ID, r.ProjectID, string(data), r.UpdatedAt.UnixNano())
+	defer putPooledJSON(pb)
+	if s.stmts != nil && s.stmts.upsertRule != nil {
+		_, err = s.stmts.upsertRule.Exec(r.ID, r.ProjectID, bytesToString(data), r.UpdatedAt.UnixNano())
+	} else {
+		_, err = s.db.Exec(`INSERT INTO rules(id, project_id, data, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, data=excluded.data`, r.ID, r.ProjectID, bytesToString(data), r.UpdatedAt.UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateRules()
+	}
 	return r, err
 }

@@ -1028,6 +1028,8 @@ settingsLaunchAtLogin:
   message: "Start when you log in"
 settingsLaunchAtLoginRefused:
   message: "Your system keeps this off. Turn the app on in the system's login items."
+settingsStartHidden:
+  message: "Start without a window at login"
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
@@ -1472,6 +1474,10 @@ searchChatsEmpty:
   message: Type to search conversation timelines.
 searchChatsNoMatches:
   message: No matching chats.
+searchChatsUnasked:
+  message: "Not searched: {computers}"
+searchChatsArchived:
+  message: Archived conversations
 searchChatsKindTitle:
   message: Title
 searchChatsKindMessage:
@@ -1992,6 +1998,20 @@ studioAppOffer:
   message: "The 3D world is an app of its own now, Kaji Studio."
 studioAppPage:
   message: "Download page"
+studioAppDownload:
+  message: "Download"
+studioAppProgress:
+  message: "{loaded} of {total}"
+studioAppDrag:
+  message: "Drag Kaji Studio into Applications."
+studioAppOpen:
+  message: "Open Kaji Studio"
+studioAppNone:
+  message: "There is no Kaji Studio for this computer yet."
+studioAppFailed:
+  message: "Could not get Kaji Studio: {reason}"
+studioAppNoInstaller:
+  message: "no app opens this kind of file"
 studioPageFailed:
   message: "Could not open {address}."
 navStudio:
@@ -3471,6 +3491,10 @@ notifyTitleSessionError:
   message: Session needs attention
 notifyTitleSessionFinished:
   message: Session finished
+notifyTitleAutomationFailed:
+  message: "Automation failed"
+notifyTitleAutomationApproval:
+  message: "Automation needs approval"
 notifyTitleSnoozeOver:
   message: Back from snooze
 notifySessionFinishedDetail:
@@ -5377,6 +5401,10 @@ settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
   message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+settingsArchiveFinished:
+  message: Archive finished conversations
+settingsArchiveFinishedDetail:
+  message: A conversation stays while its work is not committed, pushed or merged. The chat search also finds archived ones.
 settingsFailedChecks:
   message: Send failed checks to the session
 settingsFailedChecksDetail:
@@ -5491,6 +5519,10 @@ skillsRepoProblemTwice:
   message: "Another skill of the repository has the same name"
 skillsRepoProblemTooLarge:
   message: "It has too many or too large files"
+sessionIsArchived:
+  message: This conversation is archived
+sessionRestore:
+  message: Restore
 sessionArchivedToast:
   message: "Archived {title}"
 sessionNothingToArchive:

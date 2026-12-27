@@ -988,6 +988,8 @@ settingsLaunchAtLogin:
   message: "登录时启动"
 settingsLaunchAtLoginRefused:
   message: "系统没有允许。请在系统的登录项中打开本应用。"
+settingsStartHidden:
+  message: "登录时启动后不打开窗口"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
@@ -1432,6 +1434,10 @@ searchChatsEmpty:
   message: 输入关键词以搜索历史对话。
 searchChatsNoMatches:
   message: 没有匹配的对话。
+searchChatsUnasked:
+  message: "未能搜索：{computers}"
+searchChatsArchived:
+  message: 已归档的对话
 searchChatsKindTitle:
   message: 标题
 searchChatsKindMessage:
@@ -1948,6 +1954,20 @@ studioAppOffer:
   message: "3D 世界现在是一个独立的应用：Kaji Studio。"
 studioAppPage:
   message: "下载页面"
+studioAppDownload:
+  message: "下载"
+studioAppProgress:
+  message: "{loaded} / {total}"
+studioAppDrag:
+  message: "把 Kaji Studio 拖到“应用程序”里。"
+studioAppOpen:
+  message: "打开 Kaji Studio"
+studioAppNone:
+  message: "这台电脑还没有可用的 Kaji Studio。"
+studioAppFailed:
+  message: "无法获取 Kaji Studio：{reason}"
+studioAppNoInstaller:
+  message: "没有应用能打开这种文件"
 studioPageFailed:
   message: "无法打开 {address}。"
 navStudio:
@@ -3381,6 +3401,10 @@ notifyTitleSessionError:
   message: 会话需要处理
 notifyTitleSessionFinished:
   message: 会话已完成
+notifyTitleAutomationFailed:
+  message: "自动化失败了"
+notifyTitleAutomationApproval:
+  message: "自动化在等你批准"
 notifyTitleSnoozeOver:
   message: 稍后处理的时间到了
 notifySessionFinishedDetail:
@@ -3968,7 +3992,7 @@ gitReviews:
 gitReviewsEmpty:
   message: 暂无评审或评论
 diffAllChanges:
-  message: 分支 vs base
+  message: 分支全部更改
 diffIgnoreWhitespace:
   message: 隐藏空白更改
 diffBinaryFile:
@@ -5255,6 +5279,10 @@ settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+settingsArchiveFinished:
+  message: 归档已完成的对话
+settingsArchiveFinishedDetail:
+  message: 改动尚未提交、推送或合并的对话会保留。归档后的对话仍可在对话搜索中找到。
 settingsFailedChecks:
   message: 把失败的检查交给会话
 settingsFailedChecksDetail:
@@ -5369,6 +5397,10 @@ skillsRepoProblemTwice:
   message: "仓库中有另一个同名技能"
 skillsRepoProblemTooLarge:
   message: "文件过多或过大"
+sessionIsArchived:
+  message: 此对话已归档
+sessionRestore:
+  message: 恢复
 sessionArchivedToast:
   message: "已归档 {title}"
 sessionNothingToArchive:

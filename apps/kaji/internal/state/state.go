@@ -143,8 +143,9 @@ func (t OpenFileTab) Office() bool { return t.Binary && office.KindOf(t.Path) !=
 // BootOptions configures how AppState initializes (used by both production main and nsgotest).
 type BootOptions struct {
 	BackendKey        updatekey.PublicKey
-	LaunchStudio      bool // Enter the office directly, including practice builds.
-	StudioApp         bool // The independent Studio client shares the daemon but has its own release stream.
+	StudioKey         updatekey.PublicKey // signs the releases of Kaji Studio
+	LaunchStudio      bool                // Enter the office directly, including practice builds.
+	StudioApp         bool                // The independent Studio client shares the daemon but has its own release stream.
 	LocalRevision     string
 	LaunchSession     *SessionDeepLink
 	FurtherWindow     bool   // another window of the app is open, which keeps the browser tabs that come back after a restart
@@ -202,7 +203,9 @@ type AppState struct {
 	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
 	ShowWorkspaceTabs *core.Persisted[bool]
 	EnterToSend       *core.Persisted[bool]
-	RemoteHostsPref   *core.Persisted[string] // JSON-encoded remote HostEntry slice
+	// StartHidden has a start at login open no window.
+	StartHidden     *core.Persisted[bool]
+	RemoteHostsPref *core.Persisted[string] // JSON-encoded remote HostEntry slice
 	// UsagePinsPref holds the windows pinned to the sidebar usage summary; nil means the default summary windows (see usage.go).
 	UsagePinsPref *core.Persisted[[]UsagePin]
 
@@ -461,7 +464,8 @@ type AppState struct {
 	unsent                    *core.Signal[map[string]Unsent] // messages the daemon did not take, by the field they go back to (see ReturnUnsent)
 	ChatSearchOpen            *core.Signal[bool]
 	ChatSearchQuery           *core.Signal[string]
-	ChatSearchResults         *core.Signal[[]protocol.ChatSearchMatch]
+	chatSearch                int // counts the searches, so that late answers to an older one are dropped
+	ChatSearchResults         *core.Signal[[]ChatMatch]
 	PaneFindOpen              *core.Signal[bool]
 	PaneFindQuery             *core.Signal[string]
 	EditorReveal              *core.Signal[EditorReveal]
@@ -481,8 +485,10 @@ type AppState struct {
 	// ProviderDetails is the agent whose details Settings shows, "" for none.
 	ProviderDetails *core.Signal[string]
 	signIns         *core.Signal[map[string]signInCheck]
-	// ChatSearching is on while the host has not answered the current query.
+	// ChatSearching is on while a computer has not answered the current query.
 	ChatSearching *core.Signal[bool]
+	// ChatSearchUnasked names the computers whose conversations the current query did not reach.
+	ChatSearchUnasked *core.Signal[[]string]
 	// UsageOpen shows the Usage dialog over the current destination.
 	UsageOpen           *core.Signal[bool]
 	VoiceOverlayOpen    *core.Signal[bool]
@@ -602,7 +608,7 @@ type AppState struct {
 
 	// Regenerate title on sessions and workspaces
 	Titles *TitlesState
-	// StudioApp opens Kaji Studio.
+	// StudioApp opens Kaji Studio and gets it where it is missing.
 	StudioApp *StudioAppState
 
 	// Workspace mirrors of connected hosts into local checkouts, and the Mirror to local checkout sheet
@@ -710,6 +716,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
+		StartHidden:          core.NewPersisted(cx, "kaji.startHidden", false, core.PersistOptions{}),
 		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
 		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),
 		NavPref:              core.NewPersisted(cx, "kaji.activeNav", "", core.PersistOptions{}),
@@ -821,8 +828,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		unsent:               core.NewSignalFunc(cx, map[string]Unsent(nil), nil),
 		ChatSearchOpen:       core.NewSignal(cx, false),
 		ChatSearchQuery:      core.NewSignal(cx, ""),
-		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
+		ChatSearchResults:    core.NewSignalFunc(cx, []ChatMatch(nil), nil),
 		ChatSearching:        core.NewSignal(cx, false),
+		ChatSearchUnasked:    core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string]),
 		PaneFindOpen:         core.NewSignal(cx, false),
 		PaneFindQuery:        core.NewSignal(cx, ""),
 		EditorReveal:         core.NewSignal(cx, EditorReveal{}),
@@ -1341,7 +1349,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		URL:        dialURL,
 		ClientType: protocol.ClientDesktop,
 		AuthToken:  s.authTokenFor(host, dialURL),
-		Dialer:     s.hostDialer(host, noLAN),
+		Dialer:     s.dialerFor(host, noLAN),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
 	}, client.EventHandlers{
@@ -1491,6 +1499,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.onTerminalAttention(ev)
 				s.handleTerminalAttention(ev)
 			})
+		},
+		OnAutomationAttention: func(ev protocol.AutomationAttentionEvent) {
+			onHost(func() { s.handleAutomationAttention(ev) })
 		},
 		OnPluginsChanged: func(list []protocol.PluginManifest) {
 			s.Scope.Post(func() {
@@ -1878,6 +1889,16 @@ func (s *AppState) SelectedSession() *protocol.SessionSnapshot {
 		return &cp
 	}
 	return nil
+}
+
+// SelectedSessionArchived reports whether the session on screen is archived (tracked). Its workspace's own notice says it for a session archived along with that.
+func (s *AppState) SelectedSessionArchived() bool {
+	a := s.SelectedSession()
+	if a == nil || !a.Archived {
+		return false
+	}
+	ws := s.SelectedWorkspace()
+	return ws == nil || !ws.Archived
 }
 
 // ProjectName returns the name of project id on the active host, "" for none (tracked).
@@ -2376,6 +2397,9 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	attachments := append([]protocol.SessionAttachment(nil), s.PendingAttachments.GetUntracked()...)
 	s.ComposerDraft.Set("")
 	s.PendingAttachments.Set(nil)
+	if a := s.sessionUntracked(s.SelectedSessionID.GetUntracked()); a != nil && a.Archived && how != sendToNew {
+		s.unarchive(s.ActiveHostID.GetUntracked(), a.ID, nil)
+	}
 	s.dispatchComposer(text, attachments, how)
 }
 
@@ -3123,6 +3147,7 @@ func (s *AppState) CheckoutPath(file string) string {
 
 // OpenFile loads a workspace file into a tab in the multi-tab Editor pane. While the host is unreachable it opens the copy kept from the last time the file was viewed (file_cache.go).
 func (s *AppState) OpenFile(relPath string) {
+	s.leaveTerminal()
 	s.EditorReveal.Set(EditorReveal{})
 	s.setSourceView(relPath, false)
 	cl := s.Client()

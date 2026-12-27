@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -73,9 +72,13 @@ func (s *AppState) ExtraDirOf(p string) string {
 
 // FullPath is where ws has the entry p: one of its own folder is named from there, one of a further folder by its full path.
 func FullPath(ws protocol.Workspace, p string) string {
-	file := filepath.FromSlash(p)
-	if filepath.IsAbs(file) || strings.HasPrefix(p, "/") {
-		return file
+	switch {
+	case p == "" || p == ".":
+		return ws.Cwd
+	case !isHostPath(p):
+		return JoinHostPath(ws.Cwd, p)
+	case strings.Contains(ws.Cwd, `\`):
+		return strings.ReplaceAll(p, "/", `\`)
 	}
-	return filepath.Join(ws.Cwd, file)
+	return p
 }

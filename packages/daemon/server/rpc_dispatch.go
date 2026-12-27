@@ -224,6 +224,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgWorkflowRunsReq,
 		protocol.MsgWorkflowCancelReq,
 		protocol.MsgWorkflowGateResolveReq,
+		protocol.MsgAutomationSeenReq,
 		protocol.MsgTunnelStatusReq,
 		protocol.MsgTunnelStartReq,
 		protocol.MsgTunnelStopReq,

@@ -208,9 +208,21 @@ func RestorePreview(ctx context.Context, cwd, ref string) (preview protocol.Rewi
 		return protocol.RewindPreview{}, true, err
 	}
 	lines := parseNumstatZ(numstat)
-	fields := strings.Split(status, "\x00")
-	for i := 0; i+1 < len(fields); i += 2 {
-		if fields[i] == "D" {
+	rest := status
+	for len(rest) > 0 {
+		nul1 := strings.IndexByte(rest, 0)
+		if nul1 < 0 {
+			break
+		}
+		code := rest[:nul1]
+		rest = rest[nul1+1:]
+		nul2 := strings.IndexByte(rest, 0)
+		if nul2 < 0 {
+			break
+		}
+		path := rest[:nul2]
+		rest = rest[nul2+1:]
+		if code == "D" {
 			preview.Kept++
 			continue
 		}
@@ -218,8 +230,8 @@ func RestorePreview(ctx context.Context, cwd, ref string) (preview protocol.Rewi
 		if len(preview.Files) == protocol.RewindPreviewFiles {
 			continue
 		}
-		st := lines[fields[i+1]]
-		preview.Files = append(preview.Files, protocol.RewindFile{Path: fields[i+1], Additions: st.add, Deletions: st.del, Binary: st.binary, Restored: fields[i] == "A" && !onDisk(cwd, fields[i+1])})
+		st := lines[path]
+		preview.Files = append(preview.Files, protocol.RewindFile{Path: path, Additions: st.add, Deletions: st.del, Binary: st.binary, Restored: code == "A" && !onDisk(cwd, path)})
 	}
 	return preview, true, nil
 }
@@ -243,9 +255,18 @@ func DeleteRefs(ctx context.Context, cwd, prefix string) error {
 		return err
 	}
 	var refs []string
-	for _, ref := range strings.Split(strings.TrimSpace(out), "\n") {
-		if ref = strings.TrimSpace(ref); ref != "" {
-			refs = append(refs, ref)
+	trimmed := strings.TrimSpace(out)
+	for len(trimmed) > 0 {
+		var line string
+		if nl := strings.IndexByte(trimmed, '\n'); nl >= 0 {
+			line = trimmed[:nl]
+			trimmed = trimmed[nl+1:]
+		} else {
+			line = trimmed
+			trimmed = ""
+		}
+		if line = strings.TrimSpace(line); line != "" {
+			refs = append(refs, line)
 		}
 	}
 	if len(refs) == 0 {
@@ -261,6 +282,7 @@ func DeleteRefs(ctx context.Context, cwd, prefix string) error {
 		defer cancel()
 	}
 	var stdin strings.Builder
+	stdin.Grow(len(out) + len(refs)*9)
 	for _, ref := range refs {
 		stdin.WriteString("delete ")
 		stdin.WriteString(ref)

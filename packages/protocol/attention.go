@@ -28,6 +28,8 @@ const (
 
 	MsgSessionAttentionEvent  = "session_attention_required"
 	MsgTerminalAttentionEvent = "terminal_attention_required"
+	// MsgAutomationAttentionEvent carries an AutomationAttentionEvent.
+	MsgAutomationAttentionEvent = "automation_attention_required"
 )
 
 // Attention reasons carried by SessionSnapshot.AttentionReason. Permission and question prompts keep their historical "permission:<tool>" and "question:<kind>" forms; AttentionKind folds them into AttentionPermission.
@@ -139,6 +141,11 @@ func SessionNotificationID(sessionID string) string { return "session:" + sessio
 // TerminalNotificationID names a terminal's attention notification, as SessionNotificationID does a session's.
 func TerminalNotificationID(workspaceID, terminalID string) string {
 	return "terminal:" + workspaceID + ":" + terminalID
+}
+
+// AutomationNotificationID is the notification ID of a schedule or workflow.
+func AutomationNotificationID(kind, id string) string {
+	return "automation:" + kind + ":" + id
 }
 
 // Notification action kinds (Cindy's notification actions).
@@ -302,6 +309,32 @@ type TerminalAttentionEvent struct {
 	Muted bool `json:"muted,omitempty"`
 }
 
+// Kinds of an automation, for AutomationAttentionEvent and AutomationNotificationID.
+const (
+	AutomationSchedule = "schedule"
+	AutomationWorkflow = "workflow"
+)
+
+// AutomationAttentionEvent tells clients that a schedule or a workflow, which may have no session to show it, failed or waits for an approval.
+type AutomationAttentionEvent struct {
+	ServerID string `json:"serverId,omitempty"`
+	Kind     string `json:"kind"` // AutomationSchedule | AutomationWorkflow
+	ID       string `json:"id"`
+	RunID    string `json:"runId,omitempty"`
+	Reason   string `json:"reason"` // AttentionError | AttentionPermission
+	Name     string `json:"name"`
+	// Title and Body are the texts of a push notification.
+	Title        string `json:"title"`
+	Body         string `json:"body"`
+	ShouldNotify bool   `json:"shouldNotify"`
+}
+
+// AutomationSeenRequest says that the user has seen how the runs of a schedule or a workflow ended; one of the two is set.
+type AutomationSeenRequest struct {
+	ScheduleID string `json:"scheduleId,omitempty"`
+	WorkflowID string `json:"workflowId,omitempty"`
+}
+
 // --- Notification preferences ---
 
 // NotificationEventPreferences toggles each notifying event.
@@ -438,8 +471,8 @@ func normalizeMuted(in []string) []string {
 
 // NotificationKind identifies what a notification is about, for ShouldDeliver. Muted marks an event of a muted workspace or session.
 type NotificationKind struct {
-	Kind     string // "session" | "terminal" | "plugin"
-	Reason   string // session: finished|error|permission|back; terminal: needs_input|finished
+	Kind     string // "session" | "terminal" | "automation" | "plugin"
+	Reason   string // session: finished|error|permission|back; terminal: needs_input|finished; automation: error|permission
 	PluginID string
 	Muted    bool
 }
@@ -453,7 +486,7 @@ func (p NotificationPreferences) ShouldDeliver(k NotificationKind) bool {
 		return false
 	}
 	switch k.Kind {
-	case "session":
+	case "session", "automation":
 		switch k.Reason {
 		case AttentionPermission:
 			return p.Events.SessionPermission

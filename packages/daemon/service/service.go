@@ -337,10 +337,12 @@ func RenderUnit(s Spec) string {
 		writeSystemdEscapedFrom(&b, s.PathEnv, first, false)
 		b.WriteByte('"')
 	}
+	// These paths take no quotes, but systemd expands % in them too.
+	logPath := strings.ReplaceAll(s.LogPath, "%", "%%")
 	b.WriteString(unitMid)
-	b.WriteString(s.LogPath)
+	b.WriteString(logPath)
 	b.WriteString(unitErrPrefix)
-	b.WriteString(s.LogPath)
+	b.WriteString(logPath)
 	b.WriteString(unitFooter)
 	return b.String()
 }

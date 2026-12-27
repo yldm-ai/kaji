@@ -79,6 +79,7 @@ type Runner struct {
 	// onRuntime hears every change of the run slots, waiting runs and deferrals.
 	onRuntime func(protocol.ScheduleRuntimeSnapshot)
 	onUpdate  func(protocol.Schedule)
+	onTrouble func(protocol.Schedule)
 	ws        WorkspaceOps
 	// notifiable reports whether a session of providerID (sessionID "" for one about to be created) can call schedule_notify; nil assumes it can.
 	notifiable func(providerID, sessionID string) bool
@@ -313,6 +314,9 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 			interruptedOnce = interruptedOnce || r.ranOnce(sc, run)
 			if started := run.StartedAt; sc.LastRunAt == nil || !started.Before(*sc.LastRunAt) {
 				sc.LastRunAt, sc.LastStatus, changed = &started, run.Status, true
+				if t := troubleOf(sc, run, r.sessionShowsError(run)); t != nil {
+					sc.Trouble = t
+				}
 			}
 			if run.Silent && run.SessionID != "" {
 				_, _ = r.sessions.EndSilentRun(run.SessionID, run.ID, false)
@@ -681,6 +685,7 @@ func (r *Runner) Create(sc protocol.Schedule) (protocol.Schedule, error) {
 	sc.Deferred = nil
 	sc.LastRunAt = nil
 	sc.LastStatus = ""
+	sc.Trouble = nil
 	sc.NextRunAt = nil
 	r.mu.Lock()
 	if err := r.syncEndpointLocked(&sc, nil); err != nil {
@@ -734,6 +739,8 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 		sc.Deferred = nil
 	}
 	sc.NextRunAt = nil
+	// Whoever changes the schedule has seen how it is.
+	sc.Trouble = nil
 	if err := r.syncEndpointLocked(&sc, &cur); err != nil {
 		r.mu.Unlock()
 		return sc, err
@@ -1530,7 +1537,7 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 	case waitRes.Session.Status == protocol.SessionStatusError:
 		status, summary, errText = protocol.ScheduleRunFailed, "", waitRes.Session.LastError
 	case waitRes.Canceled:
-		status, summary, errText = protocol.ScheduleRunFailed, "", "the session was stopped before the run finished"
+		status, summary, errText = protocol.ScheduleRunFailed, "", runStopped
 	}
 	run.Met = status == protocol.ScheduleRunCompleted && conditionMet(sc.Until, summary)
 	if status == protocol.ScheduleRunCompleted {
@@ -1573,6 +1580,7 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	r.reportRunActivity(run.ID, false)
 	r.runSessions.CompareAndDelete(run.SessionID, scheduleID)
 
+	shown, troubled := r.sessionShowsError(run), false
 	r.mu.Lock()
 	// Notify may have flagged the run while it was in flight; the lock keeps that flag from being overwritten.
 	if cur, ok, err := r.store.GetScheduleRun(run.ID); err == nil && ok && cur.Notified {
@@ -1591,6 +1599,13 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	started := run.StartedAt
 	sc.LastRunAt = &started
 	sc.LastStatus = status
+	if t := troubleOf(sc, run, shown); t != nil {
+		// One notice is enough until the user has seen it, however often the schedule fails.
+		troubled = sc.Trouble == nil
+		sc.Trouble = t
+	} else if status == protocol.ScheduleRunCompleted {
+		sc.Trouble = nil
+	}
 	// Whatever its outcome, a settled run ends the deferral; a deferral left behind would be retried on every reconcile tick.
 	sc.Deferred = nil
 	if _, had := r.deferred[scheduleID]; had {
@@ -1619,8 +1634,12 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 		return run
 	}
 	r.fillNextRunLocked(&saved)
+	onTrouble := r.onTrouble
 	r.mu.Unlock()
 	r.notify(saved)
+	if troubled && onTrouble != nil {
+		onTrouble(saved)
+	}
 	r.releaseSlot()
 	// The next queued event, if any, starts now that the run's slot is free.
 	go r.drain(scheduleID)

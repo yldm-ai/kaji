@@ -1361,3 +1361,46 @@ func TestStudioCompanyCheckpoint(t *testing.T) {
 		t.Fatal("specialist work replayed or checkpoint lost")
 	}
 }
+
+// TestBotWorkerThatCannotStartLeavesNoWorktree: only a worktree without work in it goes, so the one that a Git hook wrote a file into stays.
+func TestBotWorkerThatCannotStartLeavesNoWorktree(t *testing.T) {
+	repo := seedCheckoutRepo(t)
+	d, cl, ctx := startCheckoutDaemon(t)
+	bot, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Scout", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spawn := func(branch string) protocol.Workspace {
+		t.Helper()
+		if _, err := cl.SpawnBotWorker(ctx, protocol.BotWorkerSpawnRequest{BotID: bot.ID, Cwd: repo, Branch: branch, Provider: "missing", Prompt: "Fix the link"}); err == nil {
+			t.Fatal("a worker of an unknown provider started")
+		}
+		list, _, err := d.store.ScanWorkspaces(true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ws := range list {
+			if ws.Branch == branch {
+				return ws
+			}
+		}
+		t.Fatalf("no workspace on %s in %+v", branch, list)
+		return protocol.Workspace{}
+	}
+	ws := spawn("feat/clean")
+	if !ws.Archived {
+		t.Fatalf("workspace = %+v", ws)
+	}
+	for deadline := time.Now().Add(15 * time.Second); isDir(ws.Cwd); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the worktree is still there")
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".git", "hooks", "post-checkout"), []byte("#!/bin/sh\necho work >work.txt\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ws = spawn("feat/changed")
+	if data, err := os.ReadFile(filepath.Join(ws.Cwd, "work.txt")); ws.Archived || err != nil || string(data) != "work\n" {
+		t.Fatalf("workspace = %+v, file %q, %v", ws, data, err)
+	}
+}

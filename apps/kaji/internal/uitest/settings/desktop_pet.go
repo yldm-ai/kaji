@@ -48,10 +48,12 @@ func petEnvironment() core.Environment {
 func startPet(t *testing.T, env core.Environment, storage map[string]string) *petApp {
 	t.Helper()
 	a := &petApp{t: t, env: env}
-	a.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+	view := func(cx *core.Scope) core.Node {
 		a.st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true, InitialAppearance: "light"})
 		return fixture.RootOf(cx, a.st)
-	}, nsgotest.Size(1280, 820), nsgotest.NoGPU(), nsgotest.Environment(env), nsgotest.Trace(&a.commits), fixture.EnglishStorage(storage))
+	}
+	// On Linux and Windows a test sees the pet's window only when it starts the app as main does.
+	a.App = nsgotest.StartApp(t, func(root *core.Scope) { root.SetMainView(view) }, nsgotest.Size(1280, 820), nsgotest.NoGPU(), nsgotest.Environment(env), nsgotest.Trace(&a.commits), fixture.EnglishStorage(storage))
 	a.WaitFor("id:kaji-root", 10*time.Second)
 	return a
 }
@@ -288,7 +290,9 @@ func DesktopPetMoves(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("reads the headless model's window commands")
 	}
-	a := startPet(t, petEnvironment(), map[string]string{"kaji.pet": `{"version":0,"value":true}`})
+	env := petEnvironment()
+	env.OS = core.OSWindows // On a Mac the app stays without a window.
+	a := startPet(t, env, map[string]string{"kaji.pet": `{"version":0,"value":true}`})
 	p := a.pet()
 	if p == nil {
 		t.Fatal("the saved setting shows no pet")
@@ -308,7 +312,9 @@ func DesktopPetMoves(t *testing.T) {
 	if f := a.petFrame(); f.X != 1440-170 || f.Y != 830-200 {
 		t.Errorf("dragged off the screen the window went to %+v", f)
 	}
-	// The app ends with its last window, which the pet's is not.
+	// Without a tray icon the app ends with its last window, which the pet's is not.
+	a.SetTrayVisible("index:0", false)
+	a.Settle()
 	if !a.CloseWindow() || a.Quits != 1 {
 		t.Errorf("closing the last window quit the app %d times", a.Quits)
 	}
