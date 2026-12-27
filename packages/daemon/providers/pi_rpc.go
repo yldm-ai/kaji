@@ -497,6 +497,9 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 					if before, ok := finiteNumber(result["tokensBefore"]); ok && before > 0 {
 						done.BeforeTokens = int(before)
 					}
+					if after, ok := finiteNumber(result["estimatedTokensAfter"]); ok && after > 0 {
+						done.AfterTokens = int(after)
+					}
 					reportCompaction(sink, done)
 				}
 			case "agent_end":

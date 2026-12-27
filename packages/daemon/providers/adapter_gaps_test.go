@@ -50,7 +50,7 @@ func TestPiTurnLastsUntilPiSettles(t *testing.T) {
 		full   = `{"type":"agent_end","messages":[{"role":"assistant","content":[],"stopReason":"error","errorMessage":"the context is full"}],"willRetry":false}`
 		ended  = `{"type":"agent_end","messages":[{"role":"assistant","content":[{"type":"text","text":"hello"}],"stopReason":"stop"}],"willRetry":false}`
 		hello  = `{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"hello"}}`
-		packed = `{"type":"compaction_start","reason":"threshold"}` + "\n" + `{"type":"compaction_end","reason":"threshold","result":{"summary":"s","tokensBefore":99500}}`
+		packed = `{"type":"compaction_start","reason":"threshold"}` + "\n" + `{"type":"compaction_end","reason":"threshold","result":{"summary":"s","tokensBefore":99500,"estimatedTokensAfter":1343}}`
 		done   = `{"type":"agent_settled","aborted":false}`
 	)
 	for _, tc := range []struct {
@@ -74,6 +74,11 @@ func TestPiTurnLastsUntilPiSettles(t *testing.T) {
 			res, err := NewPiRPCProvider(PiRPCProviderSpec{ID: "pi", Label: "Pi", Command: "pi"}, protocol.ProviderUserConf{BinaryPath: bin}).RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi"}, sink)
 			if err != nil || res.LastText != tc.text || len(sink.compacted) != tc.compactions || res.Usage == nil {
 				t.Fatalf("text = %q, err = %v, compactions = %d, usage = %+v", res.LastText, err, len(sink.compacted), res.Usage)
+			}
+			for _, c := range sink.compacted {
+				if c.BeforeTokens != 99500 || c.AfterTokens != 1343 {
+					t.Fatalf("the compaction went from %d to %d tokens", c.BeforeTokens, c.AfterTokens)
+				}
 			}
 		})
 	}
