@@ -100,7 +100,7 @@ type Options struct {
 	// ResourceSampleInterval and ResourceThresholds override the host pressure sampler's 15s interval and default thresholds (tests).
 	ResourceSampleInterval time.Duration
 	ResourceThresholds     *resources.Thresholds
-	// MachineLoad overrides the machine status that placement measures (tests).
+	// MachineLoad overrides the machine status that placement and swarms measure and that clients are told (tests).
 	MachineLoad func() protocol.MachineStatus
 	// GCBuildCaches and GCDiskFree replace the build caches of the computer and the free space of its disks for garbage collection (tests).
 	GCBuildCaches []string
@@ -592,7 +592,7 @@ func Start(opts Options) (*Daemon, error) {
 		Ops:            daemonOps{d: d},
 		Boards:         d.boards,
 		Bots:           d.bots,
-		MachineStatus:  func(ctx context.Context) protocol.MachineStatus { return d.resources.MachineStatus(ctx) },
+		MachineStatus:  d.machineStatus,
 		HostLoad:       d.hostLoad,
 		Config:         cfgMgr.Config,
 		Principal:      d.activePrincipal,
