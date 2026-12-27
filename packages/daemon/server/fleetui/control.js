@@ -1,0 +1,191 @@
+import { controlModel, groups } from "./control-model.js";
+import { createSearch, createNotice, picker } from "./controls.js";
+import { el, icon, button, say, put, keyed } from "./dom.js";
+import { stored } from "./storage.js";
+import { createInspector, progressBar, hostSummary } from "./inspect.js";
+import { createScope } from "./scope.js";
+import { createOverview } from "./view.js";
+
+function createRow(select) {
+  let current;
+  const title = el("b"), info = el("span", "work-info"), alert = el("strong"), state = el("span", "badge");
+  const mark = icon("chat"), pinned = icon("pin").el, progress = el("span", "row-progress");
+  const action = button("work-action", () => select(current), mark.el,
+    el("span", "work-copy", title, info, alert, progress), pinned, state);
+  pinned.classList.add("pinned");
+  const root = el("li", "work-row", action);
+  return {
+    el: root,
+    update(row, selected, pins, t) {
+      current = row;
+      const tone = row.old ? "old" : row.state;
+      put(root, "data-tone", tone);
+      root.classList.toggle("escalated", !row.old && (row.stuck || row.late || row.overdueTask));
+      put(action, "aria-pressed", String(row.key === selected));
+      pinned.toggleAttribute("hidden", !pins.has(row.key));
+      mark.show(({ failed: "failed", running: "pulse", needs_input: "chat", done: "done", archived: "ledger", closed: "done" })[tone] || "clock");
+      say(title, row.title);
+      say(info, row.info);
+      say(alert, row.alert || "");
+      say(state, row.label);
+      progress.hidden = row.percent == null || row.finished;
+      if (!progress.hidden) progress.replaceChildren(progressBar(row.percent, t.panel.progress));
+    },
+  };
+}
+
+function createGroup(select) {
+  const rows = new Map(), list = el("ul");
+  return {
+    el: list,
+    update(items, selected, pins, t) {
+      list.hidden = !items.length;
+      keyed(list, rows, items, () => createRow(select), (part, row) => part.update(row, selected, pins, t));
+    },
+  };
+}
+
+export function createControl() {
+  let model, t, tab = "sessions", query = "", filter = "all", sort = "priority", selected = null;
+  const pins = new Set(), folds = new Set();
+  const pinKey = "kaji-control-pins";
+  try {
+    const saved = JSON.parse(stored.get("sessionStorage", pinKey));
+    if (Array.isArray(saved)) for (const key of saved) if (typeof key === "string") pins.add(key);
+  } catch { /* ignore malformed tab preferences */ }
+  const scope = createScope(() => { selected = null; draw(); });
+  const inspector = createInspector(navigate, key => {
+    if (pins.has(key)) pins.delete(key); else pins.add(key);
+    stored.set("sessionStorage", pinKey, JSON.stringify([...pins]));
+    draw();
+  });
+  const overview = createOverview(true, shortcut), off = el("h2"), enable = el("p");
+  const command = el("code", "", "kaji daemon config set control_center.enabled true");
+  const notice = el("section", "unavailable", icon("panels").el, off, enable, command);
+  const tabs = ["sessions", "tasks", "ledger"].map(key => {
+    const label = el("span"), count = el("span", "ui-count");
+    const item = button("ui-chip", () => {
+      if (tab !== key) {
+        tab = key;
+        selected = null;
+        if (["late", "stuck", "attention"].includes(filter)) filter = "all";
+      }
+      draw();
+    }, label, count);
+    return { key, label, count, item };
+  });
+  const search = createSearch(value => { query = value; draw(); });
+  const states = picker("filter", ["all", "attention", "needs_input", "running", "failed", "finished", "stuck", "late", "pinned"], value => {
+    if (["attention", "late", "stuck"].includes(value)) tab = value === "late" ? "tasks" : "sessions";
+    filter = value;
+    draw();
+  });
+  const order = picker("sort", ["priority", "sortRecent"], value => { sort = value; draw(); });
+  const nav = el("div", "ui-chips", ...tabs.map(tab => tab.item));
+  const toolbar = el("div", "ui-toolbar", nav, search.el, states.el, order.el);
+  const urgent = createGroup(open), current = createGroup(open), past = createGroup(open);
+  const priority = el("h2", "priority"), others = el("h2"), finished = el("summary");
+  const history = el("details", "history", finished, past.el);
+  history.addEventListener("toggle", () => {
+    if (history.open) folds.add(tab); else folds.delete(tab);
+    draw();
+  });
+  const empty = createNotice("ui-empty", () => { scope.clear(); reset(); draw(); search.focus(); });
+  const list = el("section", "work-list", priority, urgent.el, others, current.el, history, empty.el);
+  const capacity = el("span"), resources = el("div", "resources");
+  const hosts = el("details", "host-health", el("summary", "", icon("server").el, capacity, icon("chevron").el), resources);
+  let hostStamp = "";
+  const board = el("div", "work-board", list, inspector.dock);
+  const root = el("div", "dashboard control", notice, overview.el, hosts, toolbar, board, inspector.dialog);
+
+  function reset() {
+    selected = null;
+    query = "";
+    filter = "all";
+    search.clear();
+  }
+  function shortcut(key) {
+    const active = tab === (key === "late" ? "tasks" : "sessions") && filter === key;
+    scope.clear();
+    reset();
+    tab = key === "late" ? "tasks" : "sessions";
+    if (!active) filter = key;
+    draw();
+  }
+  function open(row) {
+    selected = row.key;
+    inspector.dock.scrollTop = inspector.dialog.scrollTop = 0;
+    draw();
+    inspector.show();
+  }
+  function navigate(row) {
+    reset();
+    tab = row.kind;
+    if (row.finished) folds.add(tab);
+    open(row);
+    if (!inspector.dialog.open) list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+  }
+  function draw() {
+    const w = t.work, p = t.panel;
+    const host = scope.update(model.hosts, t);
+    const active = !query && host === null && (tab === "sessions" || filter === "late") ? filter : "";
+    overview.update({ ...model.summary, stuck: model.sessions.filter(s => s.stuck).length, late: model.tasks.filter(k => k.late).length }, t, active);
+    const scoped = model.hosts.filter(h => host === null || h.key === host);
+    hosts.hidden = !scoped.length;
+    const stamp = JSON.stringify([document.documentElement.lang, host, scoped]);
+    if (stamp !== hostStamp) {
+      hostStamp = stamp;
+      const { online, slots, hosts: total } = model.summary;
+      say(capacity, host === null ? [t.hostsOnline + " " + online + "/" + total, t.freeNow + " " + slots].join(" · ") : scoped[0].name + " · " + scoped[0].capacity);
+      resources.replaceChildren(...scoped.map(h => hostSummary(h, t)));
+    }
+    search.update(t.find);
+    states.update(t.allStates, { ...w.states, ...p, all: t.allStates, finished: t.finished }, filter);
+    states.el.classList.toggle("filtered", filter !== "all");
+    order.update(t.sort, p, sort);
+    let rows;
+    for (const { key, label, count, item } of tabs) {
+      put(item, "aria-pressed", String(tab === key));
+      say(label, key === "sessions" ? t.sessions : w[key]);
+      const mode = tab !== key && ["late", "stuck", "attention"].includes(filter) ? "all" : filter;
+      const found = groups(model[key], host, query, mode, sort === "sortRecent", pins);
+      say(count, String(found.urgent.length + found.current.length + found.past.length));
+      if (tab === key) rows = found;
+    }
+    priority.hidden = !rows.urgent.length;
+    say(priority, (tab === "tasks" ? p.overdueTasks : w.attention) + " · " + rows.urgent.length);
+    others.hidden = !rows.urgent.length || !rows.current.length;
+    say(others, tab === "tasks" ? w.tasks : t.others);
+    history.hidden = !rows.past.length;
+    history.open = folds.has(tab);
+    say(finished, w.older(rows.past.length));
+    const visible = [...rows.urgent, ...rows.current, ...(history.open ? rows.past : [])];
+    const row = visible.find(r => r.key === selected) || visible[0];
+    if (selected && row?.key !== selected && !inspector.dialog.open) inspector.dock.scrollTop = 0;
+    if (selected && row?.key !== selected) inspector.dialog.close();
+    selected = row?.key ?? null;
+    urgent.update(rows.urgent, selected, pins, t);
+    current.update(rows.current, selected, pins, t);
+    past.update(rows.past, selected, pins, t);
+    inspector.update(row, row ? model : { hosts: scoped }, t, pins);
+    empty.el.hidden = !!(rows.urgent.length || rows.current.length || rows.past.length);
+    const filtered = host !== null || query.trim() || filter !== "all";
+    empty.update(filtered ? t.noResults : { sessions: w.none, tasks: t.noTasks, ledger: t.noLedger }[tab], filtered ? t.reset : "");
+  }
+  return {
+    el: root, scope: scope.el, focusSearch: () => !inspector.dialog.open && search.focus(),
+    dispose() {
+      stored.set("sessionStorage", pinKey, "");
+      inspector.dispose();
+    },
+    update(data, texts) {
+      t = texts;
+      model = controlModel(data, t, document.documentElement.lang);
+      notice.hidden = !data.unavailable;
+      toolbar.hidden = board.hidden = overview.el.hidden = !notice.hidden;
+      say(off, t.work.off);
+      say(enable, t.work.enable);
+      draw();
+    },
+  };
+}
