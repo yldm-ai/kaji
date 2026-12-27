@@ -53,6 +53,9 @@ func runStandaloneHelper(args []string) int {
 			takeoverStartTimeout = time.Second
 			startServer = func(server.Options) (*server.Daemon, error) { select {} }
 		}
+		if server.Version == "0.6.0.0" {
+			trialLife = 100 * time.Millisecond
+		}
 		if server.Version == "0.8.0.0" {
 			// It passes the rehearsal and cannot start.
 			mgr, err := config.Open(cmdutil.FlagHome)
@@ -355,6 +358,29 @@ func TestADaemonReplacesItselfBesideRunningWork(t *testing.T) {
 		t.Fatalf("the address is still taken after the daemon stopped: %v", err)
 	}
 	_ = ln.Close()
+}
+
+// One that whoever started it left behind updated itself for hours and collected the caches that builds were using.
+func TestATrialKeepsToItself(t *testing.T) {
+	first, other, _ := makeSwapTestBinaries(t)
+	t.Setenv(devrelease.TrialEnv, "1")
+	s := startStandalone(t, versionOf(t, first, "0.1.0.0").Binary)
+	if v, err := s.cl.DaemonVersions(s.ctx); err != nil || v.Update != nil {
+		t.Errorf("a trial looks for updates: %+v, %v", v, err)
+	}
+
+	home := t.TempDir()
+	// It may be over before anybody sees it ready, which is an error here too.
+	res, _ := control.Start(control.StartOptions{Home: home, Binary: versionOf(t, other, "0.6.0.0").Binary, Args: []string{"--listen", "127.0.0.1:0"}, Timeout: time.Minute})
+	for control.Alive(home) {
+		if s.ctx.Err() != nil {
+			t.Fatalf("the trial goes on: %+v", res)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if log, _ := os.ReadFile(filepath.Join(home, "daemon.log")); !strings.Contains(string(log), "nobody ended this trial") {
+		t.Errorf("the trial did not end by itself: %s", log)
+	}
 }
 
 func TestABuildThatDoesNotWorkIsReplacedByThePreviousOne(t *testing.T) {

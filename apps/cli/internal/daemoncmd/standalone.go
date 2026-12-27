@@ -92,6 +92,9 @@ func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler) erro
 // healthTimeout is how long a daemon that took over has to answer the first request.
 const healthTimeout = 10 * time.Second
 
+// trialLife is how long a trial (see devrelease.TrialEnv) runs when whoever started it is gone.
+var trialLife = 10 * time.Minute
+
 // takeoverStartTimeout is how long a daemon that took over has to start. Its rehearsal already did the same work with a copy of the database.
 var takeoverStartTimeout = 3 * time.Minute
 
@@ -213,7 +216,12 @@ func (r *standalone) run(d *server.Daemon) error {
 	if err := r.replacer.Begin(work); err != nil {
 		slog.Warn("record the version that runs", "err", err)
 	}
-	if server.BuildChannel() == server.ChannelRelease {
+	trial := os.Getenv(devrelease.TrialEnv) == "1"
+	var trialOver <-chan time.Time
+	if trial {
+		trialOver = time.After(trialLife)
+	}
+	if server.BuildChannel() == server.ChannelRelease && !trial {
 		r.updater = newUpdater(r.home, r.replacer, d.AutoUpdateChanged)
 		go r.updater.Run(work)
 	}
@@ -223,7 +231,9 @@ func (r *standalone) run(d *server.Daemon) error {
 		fmt.Printf("Web UI: http://%s/\n", d.Addr())
 	}
 	followDaemon(r.home, r.exe, r.serviceManaged)
-	d.StartGC(work)
+	if !trial {
+		d.StartGC(work)
+	}
 
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
@@ -240,6 +250,10 @@ func (r *standalone) run(d *server.Daemon) error {
 		settle()
 		d.Close()
 		return nil
+	case <-trialOver:
+		stopWork()
+		d.Close()
+		return errors.New("nobody ended this trial")
 	case err := <-r.closed:
 		return err
 	case in := <-r.intents:
