@@ -26,8 +26,8 @@ func (boardToolOps) SessionGone(string) bool { return false }
 func (boardToolOps) SendMessage(string, string, []protocol.SessionAttachment) error {
 	return nil
 }
-func (boardToolOps) LastReply(string) string       { return "" }
-func (boardToolOps) ArchiveWorkspace(string) error { return nil }
+func (boardToolOps) TurnReply(string, string) string { return "" }
+func (boardToolOps) ArchiveWorkspace(string) error   { return nil }
 func (boardToolOps) IssuePrompt(_ context.Context, _ protocol.Board, issue protocol.ForgeIssue) string {
 	return "Resolve: " + issue.Title
 }

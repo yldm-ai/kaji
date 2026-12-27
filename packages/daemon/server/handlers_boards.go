@@ -333,8 +333,8 @@ func (o boardOps) SendMessage(sessionID, text string, attachments []protocol.Ses
 	return err
 }
 
-func (o boardOps) LastReply(sessionID string) string {
-	return o.d.sessions.LastReply(sessionID)
+func (o boardOps) TurnReply(sessionID, turnID string) string {
+	return o.d.sessions.TurnReply(sessionID, turnID)
 }
 
 func (o boardOps) ArchiveWorkspace(workspaceID string) error {

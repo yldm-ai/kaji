@@ -557,7 +557,11 @@ func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
 
 	var assistant string
 	if sig.Reason == protocol.AttentionFinished && sig.Message == "" {
-		assistant, _ = d.sessions.LastAssistantMessage(sig.Session.ID)
+		if sig.TurnID != "" {
+			assistant = d.sessions.TurnReply(sig.Session.ID, sig.TurnID)
+		} else {
+			assistant, _ = d.sessions.LastAssistantMessage(sig.Session.ID)
+		}
 	}
 	n := protocol.BuildSessionAttentionNotification(d.cfgMgr.ServerID(), sig.Session, sig.Reason, assistant)
 	if sig.Reason == protocol.AttentionFinished {
