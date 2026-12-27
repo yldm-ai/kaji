@@ -19,6 +19,8 @@ type retryTry struct {
 	say, tool   string
 	err         error
 	undelivered []string
+	// cost is what the try costs, which the agent adds to where the counter stood.
+	cost float64
 	// forgets marks the conversation as one the agent cannot reopen.
 	forgets bool
 }
@@ -52,7 +54,7 @@ func (p *retryProvider) RunTurn(ctx context.Context, req providers.TurnRequest, 
 	}
 	return providers.TurnResult{
 		Persistence: handle,
-		Usage:       &protocol.SessionUsage{InputTokens: 100, OutputTokens: 10},
+		Usage:       &protocol.SessionUsage{InputTokens: 100, OutputTokens: 10, TotalCostUSD: req.CostSoFar + try.cost},
 		Undelivered: try.undelivered,
 	}, try.err
 }
@@ -136,6 +138,33 @@ func TestTurnIsTriedAgainAfterPassingErrors(t *testing.T) {
 				t.Errorf("usage = %+v, want that of %d tries", snap.Usage, len(c.tries))
 			}
 		})
+	}
+}
+
+// An agent that knows only what a try costs itself goes on counting where the try before it stopped.
+func TestEachTryOfATurnAddsItsCost(t *testing.T) {
+	mgr, p := newRetryManager(t, 5, retryTry{cost: 1, err: errOverloaded}, retryTry{cost: 1, err: errOverloaded}, retryTry{cost: 0.5, say: "Done."}, retryTry{cost: 0.25, say: "Done."})
+	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{Prompt: "fix it"})
+	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "and now?"})
+	waitTurnFinished(t, mgr, ag.ID)
+	var counters []float64
+	for _, r := range p.requests() {
+		counters = append(counters, r.CostSoFar)
+	}
+	if !reflect.DeepEqual(counters, []float64{0, 1, 2, 2.5}) {
+		t.Errorf("the tries began at %v", counters)
+	}
+	if snap, _ := mgr.Get(ag.ID); snap.Limits == nil || snap.Limits.CostUsedUSD != 2.75 || snap.Limits.CostUnknown {
+		t.Errorf("limits = %+v", snap.Limits)
+	}
+	var replies []float64
+	for _, r := range activeRows(t, mgr, ag.ID) {
+		if r.Item.Type == protocol.TimelineAssistantMessage && r.Item.TurnUsage != nil {
+			replies = append(replies, r.Item.TurnUsage.TotalCostUSD)
+		}
+	}
+	if !reflect.DeepEqual(replies, []float64{2.5, 0.25}) {
+		t.Errorf("the replies tell %v, want what each turn cost", replies)
 	}
 }
 

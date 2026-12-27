@@ -50,10 +50,10 @@ func kajiAgentService(t *testing.T, leaked *atomic.Bool) *httptest.Server {
 			ran = ran || m.Role == "tool"
 		}
 		if ran || len(req.Tools) == 0 {
-			fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"The notes file is in place."}}]}`+"\n\n"+`data: {"choices":[{"finish_reason":"stop"}]}`+"\n\n")
+			fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"The notes file is in place."}}]}`+"\n\n"+`data: {"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":900,"completion_tokens":20}}`+"\n\n")
 		} else {
 			args, _ := json.Marshal(`{"command":"echo done > notes.txt","description":"Write the notes file"}`)
-			fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"bash","arguments":%s}}]}}]}`+"\n\n"+`data: {"choices":[{"finish_reason":"tool_calls"}]}`+"\n\n", args)
+			fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"bash","arguments":%s}}]}}]}`+"\n\n"+`data: {"choices":[{"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":800,"completion_tokens":30}}`+"\n\n", args)
 		}
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	}))
@@ -143,6 +143,25 @@ func KajiAgentSetup(t *testing.T) {
 	app.Press("id:provider-model-remove-studio-preview")
 	app.WaitForGone("id:provider-model-studio-preview", 10*time.Second)
 
+	// The price of a model that its service does not tell, without which a cost limit does not hold.
+	app.WaitFor("id:provider-detail-dialog >> text:studio-large · price not known", 5*time.Second)
+	app.ScrollIntoView("id:provider-model-facts-studio-large")
+	app.Press("id:provider-model-facts-studio-large")
+	app.WaitFor("id:model-facts-save", 3*time.Second)
+	app.Type("id:model-facts-context", "128000")
+	app.Type("id:model-facts-input", "2")
+	if app.Enabled("id:model-facts-save") {
+		t.Fatal("half a price can be saved")
+	}
+	app.Type("id:model-facts-output", "8")
+	app.Settle()
+	app.Screenshot("kaji-agent/price")
+	app.Press("id:model-facts-save")
+	app.WaitFor("id:provider-detail-dialog >> text:studio-large · 128k context · $2 in, $8 out per 1M tokens", 10*time.Second)
+	app.WaitForGone("id:model-facts", 3*time.Second)
+	app.Settle()
+	app.Screenshot("kaji-agent/price-saved")
+
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cl := fixture.DialTestDaemon(t, d)
@@ -156,7 +175,12 @@ func KajiAgentSetup(t *testing.T) {
 	// Ask before every command, so the test does not depend on the reviewer of auto mode.
 	conf := cfg.Providers[protocol.KajiAgentProviderID]
 	conf.DefaultModeID = "default"
+	if f := conf.ModelFacts["studio-large"]; f.ContextWindow != 128000 || f.Price == nil || f.Price.Input != 2 || f.Price.Output != 8 {
+		t.Fatalf("saved %+v", conf.ModelFacts)
+	}
 	cfg.Providers[protocol.KajiAgentProviderID] = conf
+	// studio-small has no price, so this limit does not hold for it.
+	cfg.TurnMaxCostUSD = 5
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -188,6 +212,22 @@ func KajiAgentSetup(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("kaji-agent/answer")
+
+	if app.Exists("id:cost-unknown-notice") {
+		t.Fatal("a session whose model has a price says that its cost is not known")
+	}
+	second, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws.Workspace.ID, Config: protocol.SessionConfig{Provider: protocol.KajiAgentProviderID, Model: "studio-small", Mode: "full-access"}, Prompt: "Write the notes file"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:session-tab-"+second.ID, 5*time.Second)
+	app.Press("id:session-tab-" + second.ID)
+	app.WaitFor("id:cost-unknown-notice >> text:The cost limits don't hold here: the cost of studio-small is not known.", 15*time.Second)
+	app.WaitFor("text:The notes file is in place.", 15*time.Second)
+	app.Settle()
+	app.Screenshot("kaji-agent/cost-unknown")
+	app.Press("id:cost-enter-price")
+	app.WaitFor("id:provider-detail-dialog >> id:provider-model-facts-studio-small", 5*time.Second)
 }
 
 // KajiAgentKeyStaysWithItsService: pointing the session at another service without a new key drops the saved one.

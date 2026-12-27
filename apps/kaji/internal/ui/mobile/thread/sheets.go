@@ -2,7 +2,6 @@ package thread
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -258,8 +257,8 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 				if u.InputTokens > 0 || u.OutputTokens > 0 {
 					fact("thread-details-tokens", locales.PhThreadTokens, locales.PhThreadTokensOf(cx, workspace.CompactCount(int(u.InputTokens)), workspace.CompactCount(int(u.OutputTokens))))
 				}
-				if u.TotalCostUSD > 0 {
-					fact("thread-details-cost", locales.PhThreadCost, fmt.Sprintf("$%.4f", u.TotalCostUSD))
+				if cost := workspace.TurnCost(cx, *u); cost != "" {
+					fact("thread-details-cost", locales.PhThreadCost, cost)
 				}
 			}
 			return phone.Actions(cx, rows...)

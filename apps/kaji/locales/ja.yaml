@@ -1912,6 +1912,34 @@ contextOutputTokens:
   message: 出力トークン
 contextEstCost:
   message: 推定コスト
+costNotKnown:
+  message: "不明"
+costAtLeast:
+  message: "{cost} 以上"
+costUnpriced:
+  message: "コスト上限は効きません。{model} のコストが不明です。"
+costUnreported:
+  message: "コスト上限は効きません。{agent} はコストを報告しません。"
+costEnterPrice:
+  message: "料金を入力"
+modelContext:
+  message: "コンテキスト {tokens}"
+modelPriceUnknown:
+  message: "料金不明"
+modelPriceFree:
+  message: "無料"
+modelPrice:
+  message: "100 万トークンあたり入力 {input}、出力 {output}"
+modelFactsEdit:
+  message: "{model} の料金とコンテキスト"
+modelContextTokens:
+  message: "コンテキスト（トークン）"
+modelPriceInput:
+  message: "入力（$ / 100 万）"
+modelPriceOutput:
+  message: "出力（$ / 100 万）"
+modelPriceCached:
+  message: "キャッシュ入力（$ / 100 万）"
 contextCompactNow:
   message: コンテキストを圧縮
 compactionRunning:

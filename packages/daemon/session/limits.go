@@ -295,6 +295,14 @@ func (m *Manager) keepsSessionCost(provider string) bool {
 	return ok && k.KeepsSessionCost()
 }
 
+// costGrowthLocked is what the provider's cost counter grew by when it stands at total. Caller holds la.mu.
+func (la *liveSession) costGrowthLocked(total float64) float64 {
+	if total < la.limits.lastCost {
+		return total
+	}
+	return total - la.limits.lastCost
+}
+
 // noteTurnUsage counts the cost a provider reported mid-turn toward the running turn, warns once at LimitWarnPercent of its cost limit and stops it at the limit. Usage whose cost is not known cannot count: the user hears once that the limits do not hold for it.
 func (m *Manager) noteTurnUsage(la *liveSession, turnID string, u protocol.SessionUsage) {
 	if u.CostUnknown {
@@ -312,10 +320,7 @@ func (m *Manager) noteTurnUsage(la *liveSession, turnID string, u protocol.Sessi
 	}
 	la.mu.Lock()
 	sessionID := la.snap.ID
-	delta := u.TotalCostUSD - la.limits.lastCost
-	if delta < 0 {
-		delta = u.TotalCostUSD
-	}
+	delta := la.costGrowthLocked(u.TotalCostUSD)
 	la.limits.lastCost = u.TotalCostUSD
 	la.usage.spend.cost += delta
 	la.usage.spend.told = true

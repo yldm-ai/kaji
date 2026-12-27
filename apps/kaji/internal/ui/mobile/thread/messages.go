@@ -284,6 +284,9 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		text := workspace.TurnRetryText(cx, app, first)
 		return core.View{TestID: "turn-retry-notice", Children: []core.Node{phoneNote(cx, lucide.RefreshCw, colors.Waiting, func() string { return withReason(text(), r.Error) })}}
 	}
+	if workspace.CostUnknown(first.Item) {
+		return core.View{TestID: "cost-unknown-notice", Children: []core.Node{phoneNote(cx, lucide.CircleDollarSign, colors.Waiting, func() string { return workspace.CostUnknownText(cx, app, first.Item) })}}
+	}
 	if s := first.Item.SubagentStop(); s != nil {
 		icon, color := workspace.RemoteStopIcon(*s), colors.Faint
 		if s.GoesOn() {

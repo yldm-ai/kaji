@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -53,6 +54,65 @@ func newProviderRemoveModelCmd() *cobra.Command {
 			}, func(provider string) { cmdutil.PrintDone("removed", args[1], "Removed "+args[1]+" from "+provider) })
 		},
 	}
+}
+
+func newProviderSetModelCmd() *cobra.Command {
+	var facts protocol.ModelFacts
+	var price protocol.ModelPrice
+	var reset bool
+	cmd := &cobra.Command{
+		Use:   "set-model <provider> <model>",
+		Short: "Say what a model of Kaji's own agent costs and how much it holds",
+		Long:  "Say what a model of Kaji's own agent costs and how much context it holds, for a model whose service does not tell. The cost limits of a session hold only for a model whose price is known. Prices are in USD for a million tokens; 0 for both input and output is a free model.",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			model, given := strings.TrimSpace(args[1]), cmd.Flags().Changed
+			if model == "" {
+				return errors.New("the model cannot be empty")
+			}
+			if !reset && !given("context") && !given("input") && !given("output") && !given("cached") {
+				return errors.New("give --context, --input and --output, or --reset")
+			}
+			if given("input") != given("output") || given("cached") && !given("input") {
+				return errors.New("a price needs both --input and --output")
+			}
+			return editProviderModels(args[0], func(p protocol.ProviderSnapshotEntry, conf *protocol.ProviderUserConf) error {
+				if !p.IsKajiAgent() {
+					return fmt.Errorf("%s works out its costs itself", p.Provider)
+				}
+				next := conf.ModelFacts[model]
+				if reset {
+					next = protocol.ModelFacts{}
+				}
+				if given("context") {
+					next.ContextWindow = facts.ContextWindow
+				}
+				if given("input") {
+					next.Price = &price
+				}
+				conf.SetModelFacts(model, next)
+				return conf.ValidateModelFacts()
+			}, func(provider string) { cmdutil.PrintDone("set", model, "Set "+model+" of "+provider) })
+		},
+	}
+	cmd.Flags().IntVar(&facts.ContextWindow, "context", 0, "How many tokens the model holds, 0 to leave it to the service")
+	cmd.Flags().Float64Var(&price.Input, "input", 0, "USD for a million input tokens")
+	cmd.Flags().Float64Var(&price.Output, "output", 0, "USD for a million output tokens")
+	cmd.Flags().Float64Var(&price.CachedInput, "cached", 0, "USD for a million input tokens read from the cache (default: as --input)")
+	cmd.Flags().BoolVar(&reset, "reset", false, "Forget what was said of the model before")
+	return cmd
+}
+
+// modelFactColumns are the context and the prices of a model, with a dash for what is not known.
+func modelFactColumns(m protocol.AgentModelDefinition) []string {
+	out := []string{"-", "-", "-"}
+	if m.ContextWindowMaxTokens > 0 {
+		out[0] = strconv.Itoa(m.ContextWindowMaxTokens)
+	}
+	if m.Price != nil {
+		out[1], out[2] = "$"+strconv.FormatFloat(m.Price.Input, 'f', -1, 64), "$"+strconv.FormatFloat(m.Price.Output, 'f', -1, 64)
+	}
+	return out
 }
 
 // editProviderModels changes the settings of a provider with edit, and calls done with its ID once they are saved.

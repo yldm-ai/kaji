@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -280,8 +279,8 @@ func turnMetricsDetail(cx *core.Scope, it protocol.TimelineItem) string {
 		if u.InputTokens > 0 || u.OutputTokens > 0 {
 			lines = append(lines, locales.ChatTurnTokens(cx, number(int64(u.InputTokens)), number(int64(u.OutputTokens))))
 		}
-		if u.TotalCostUSD > 0 {
-			lines = append(lines, locales.ChatTurnCost(cx, fmt.Sprintf("$%.4f", u.TotalCostUSD)))
+		if cost := TurnCost(cx, *u); cost != "" {
+			lines = append(lines, locales.ChatTurnCost(cx, cost))
 		}
 	}
 	return strings.Join(lines, "\n")

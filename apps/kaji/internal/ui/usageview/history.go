@@ -551,6 +551,17 @@ func Spend(usd float64) string {
 	return string(b)
 }
 
+// Cost writes what the turns of a session cost, and says so when the cost of some is not known.
+func Cost(cx *core.Scope, u protocol.SessionUsage) string {
+	switch {
+	case !u.CostUnknown:
+		return Spend(u.TotalCostUSD)
+	case u.TotalCostUSD == 0:
+		return locales.CostNotKnown(cx)
+	}
+	return locales.CostAtLeast(cx, Spend(u.TotalCostUSD))
+}
+
 // CompactTokens writes a token count in three digits or so: 940, 12.4k, 3.1M.
 func CompactTokens(n int64) string {
 	var (

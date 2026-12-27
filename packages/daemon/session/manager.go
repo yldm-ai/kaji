@@ -2768,6 +2768,13 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 	if s.la.sink == s {
 		s.la.sink = nil
 	}
+	var cost float64
+	if usage != nil {
+		cost = s.la.usage.spend.cost
+		if usage.TotalCostUSD > 0 {
+			cost += s.la.costGrowthLocked(usage.TotalCostUSD)
+		}
+	}
 	s.la.mu.Unlock()
 	if row := s.assistantText.row; row != nil {
 		s.assistantText.syncRowText()
@@ -2777,6 +2784,8 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 		row.Item.TurnModel = model
 		if usage != nil {
 			uCopy := *usage
+			// The provider's counter goes on over turns, and the reply tells what its own turn cost.
+			uCopy.TotalCostUSD = cost
 			row.Item.TurnUsage = &uCopy
 		}
 		_ = s.mgr.store.UpdateTimelineRow(*row)

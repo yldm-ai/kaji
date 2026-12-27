@@ -1957,6 +1957,42 @@ contextOutputTokens:
   message: Output tokens
 contextEstCost:
   message: Estimated cost
+costNotKnown:
+  message: "Not known"
+  description: 'Stands in place of an amount of money that nobody could work out.'
+costAtLeast:
+  message: "{cost} or more"
+  description: 'An amount of money that leaves out some turns whose cost is not known, such as "$1.20 or more".'
+costUnpriced:
+  message: "The cost limits don't hold here: the cost of {model} is not known."
+  description: 'Notice in a conversation that has a cost limit. Same as costUnreported, for a model whose price the user can enter.'
+costUnreported:
+  message: "The cost limits don't hold here: {agent} does not report what it costs."
+costEnterPrice:
+  message: "Enter price"
+modelContext:
+  message: "{tokens} context"
+  description: 'Part of the line below a model name in the settings, such as "128k context".'
+modelPriceUnknown:
+  message: "price not known"
+  description: 'Part of the same line as modelContext.'
+modelPriceFree:
+  message: "free"
+  description: 'Part of the same line as modelContext: the model costs nothing.'
+modelPrice:
+  message: "{input} in, {output} out per 1M tokens"
+  description: 'Part of the same line as modelContext; both amounts include the currency sign.'
+modelFactsEdit:
+  message: "Price and context of {model}"
+  description: 'Accessibility name of the button that edits what is known of a model.'
+modelContextTokens:
+  message: "Context (tokens)"
+modelPriceInput:
+  message: "Input, $ per 1M"
+modelPriceOutput:
+  message: "Output, $ per 1M"
+modelPriceCached:
+  message: "Cached input, $ per 1M"
 contextCompactNow:
   message: Compact context
 compactionRunning:

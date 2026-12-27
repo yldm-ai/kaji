@@ -1912,6 +1912,34 @@ contextOutputTokens:
   message: 输出 Token
 contextEstCost:
   message: 预估费用
+costNotKnown:
+  message: "未知"
+costAtLeast:
+  message: "{cost} 以上"
+costUnpriced:
+  message: "费用上限在这里不起作用：不知道 {model} 的费用。"
+costUnreported:
+  message: "费用上限在这里不起作用：{agent} 不报告费用。"
+costEnterPrice:
+  message: "填写价格"
+modelContext:
+  message: "上下文 {tokens}"
+modelPriceUnknown:
+  message: "价格未知"
+modelPriceFree:
+  message: "免费"
+modelPrice:
+  message: "每百万 token 输入 {input}，输出 {output}"
+modelFactsEdit:
+  message: "{model} 的价格和上下文"
+modelContextTokens:
+  message: "上下文（token）"
+modelPriceInput:
+  message: "输入，美元/百万"
+modelPriceOutput:
+  message: "输出，美元/百万"
+modelPriceCached:
+  message: "缓存输入，美元/百万"
 contextCompactNow:
   message: 立即压缩上下文
 compactionRunning:

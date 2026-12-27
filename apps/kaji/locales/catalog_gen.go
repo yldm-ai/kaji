@@ -344,6 +344,12 @@ var Parameters = map[string][]string{
 	"WorkspaceRestoring":                {"title"},
 	"WorkspaceRestoredPartial":          {"title"},
 	"ContextWindowUsage":                {"percent"},
+	"CostAtLeast":                       {"cost"},
+	"CostUnpriced":                      {"model"},
+	"CostUnreported":                    {"agent"},
+	"ModelContext":                      {"tokens"},
+	"ModelPrice":                        {"input", "output"},
+	"ModelFactsEdit":                    {"model"},
 	"CompactionTokens":                  {"before", "after"},
 	"CompactionTokensLeft":              {"after"},
 	"ContextAutoCompactAt":              {"percent"},
@@ -1120,6 +1126,12 @@ type Translation struct {
 	WorkspaceRestoring                func(title string) string
 	WorkspaceRestoredPartial          func(title string) string
 	ContextWindowUsage                func(percent string) string
+	CostAtLeast                       func(cost string) string
+	CostUnpriced                      func(model string) string
+	CostUnreported                    func(agent string) string
+	ModelContext                      func(tokens string) string
+	ModelPrice                        func(input string, output string) string
+	ModelFactsEdit                    func(model string) string
 	CompactionTokens                  func(before string, after string) string
 	CompactionTokensLeft              func(after string) string
 	ContextAutoCompactAt              func(percent string) string
@@ -2513,6 +2525,14 @@ const (
 	textContextCachedTokens
 	textContextOutputTokens
 	textContextEstCost
+	textCostNotKnown
+	textCostEnterPrice
+	textModelPriceUnknown
+	textModelPriceFree
+	textModelContextTokens
+	textModelPriceInput
+	textModelPriceOutput
+	textModelPriceCached
 	textContextCompactNow
 	textCompactionRunning
 	textCompactionDone
@@ -6861,6 +6881,14 @@ var keyOfText = [numTexts]string{
 	"contextCachedTokens",
 	"contextOutputTokens",
 	"contextEstCost",
+	"costNotKnown",
+	"costEnterPrice",
+	"modelPriceUnknown",
+	"modelPriceFree",
+	"modelContextTokens",
+	"modelPriceInput",
+	"modelPriceOutput",
+	"modelPriceCached",
 	"contextCompactNow",
 	"compactionRunning",
 	"compactionDone",
@@ -11207,6 +11235,14 @@ Input tokens
 Cached input tokens
 Output tokens
 Estimated cost
+Not known
+Enter price
+price not known
+free
+Context (tokens)
+Input, $ per 1M
+Output, $ per 1M
+Cached input, $ per 1M
 Compact context
 Compacting context…
 Compacted
@@ -15553,6 +15589,14 @@ HTML をコピー
 キャッシュ入力トークン
 出力トークン
 推定コスト
+不明
+料金を入力
+料金不明
+無料
+コンテキスト（トークン）
+入力（$ / 100 万）
+出力（$ / 100 万）
+キャッシュ入力（$ / 100 万）
 コンテキストを圧縮
 コンテキストを圧縮中…
 圧縮しました
@@ -19899,6 +19943,14 @@ Kaji 没有麦克风或语音识别的权限。
 缓存命中 Token
 输出 Token
 预估费用
+未知
+填写价格
+价格未知
+免费
+上下文（token）
+输入，美元/百万
+输出，美元/百万
+缓存输入，美元/百万
 立即压缩上下文
 正在压缩上下文…
 已压缩
@@ -23698,6 +23750,12 @@ func init() {
 		i18n.MessageSpec{Key: "workspaceRestoring", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceRestoredPartial", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contextWindowUsage", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "costAtLeast", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "costUnpriced", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "costUnreported", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "modelContext", Params: []i18n.Param{{Name: "tokens", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "modelPrice", Params: []i18n.Param{{Name: "input", Kind: i18n.ParamString}, {Name: "output", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "modelFactsEdit", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokens", Params: []i18n.Param{{Name: "before", Kind: i18n.ParamString}, {Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokensLeft", Params: []i18n.Param{{Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contextAutoCompactAt", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
@@ -24838,6 +24896,24 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ContextWindowUsage != nil {
 		s.ContextWindowUsage = t.ContextWindowUsage
+	}
+	if t.CostAtLeast != nil {
+		s.CostAtLeast = t.CostAtLeast
+	}
+	if t.CostUnpriced != nil {
+		s.CostUnpriced = t.CostUnpriced
+	}
+	if t.CostUnreported != nil {
+		s.CostUnreported = t.CostUnreported
+	}
+	if t.ModelContext != nil {
+		s.ModelContext = t.ModelContext
+	}
+	if t.ModelPrice != nil {
+		s.ModelPrice = t.ModelPrice
+	}
+	if t.ModelFactsEdit != nil {
+		s.ModelFactsEdit = t.ModelFactsEdit
 	}
 	if t.CompactionTokens != nil {
 		s.CompactionTokens = t.CompactionTokens
@@ -41073,6 +41149,350 @@ func ContextEstCost(cx *core.Scope) string { return textFor(cx, textContextEstCo
 
 // ContextEstCost is the package's ContextEstCost in the language of msgs.
 func (msgs Messages) ContextEstCost() string { return msgs.text(textContextEstCost) }
+
+// CostNotKnown says "Not known"
+// in the language the app shows under cx.
+//
+// Stands in place of an amount of money that nobody could work out.
+func CostNotKnown(cx *core.Scope) string { return textFor(cx, textCostNotKnown) }
+
+// CostNotKnown is the package's CostNotKnown in the language of msgs.
+func (msgs Messages) CostNotKnown() string { return msgs.text(textCostNotKnown) }
+
+// CostAtLeast says "{cost} or more"
+// in the language the app shows under cx.
+//
+// An amount of money that leaves out some turns whose cost is not known, such as "$1.20 or more".
+func CostAtLeast(cx *core.Scope, cost string) string { return For(cx).CostAtLeast(cost) }
+
+// CostAtLeast is the package's CostAtLeast in the language of msgs.
+func (msgs Messages) CostAtLeast(cost string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CostAtLeast(cost))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "costAtLeast", cost); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CostAtLeast; f != nil {
+					return f(cost)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "costAtLeast", cost); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CostAtLeast; f != nil {
+					return f(cost)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(cost) + " or more"
+		case "ja":
+			return cost + " 以上"
+		case "zh-Hans":
+			return cost + " 以上"
+		}
+	}
+}
+
+// CostUnpriced says "The cost limits don't hold here: the cost of {model} is not known."
+// in the language the app shows under cx.
+//
+// Notice in a conversation that has a cost limit. Same as costUnreported, for a model whose price the user can enter.
+func CostUnpriced(cx *core.Scope, model string) string { return For(cx).CostUnpriced(model) }
+
+// CostUnpriced is the package's CostUnpriced in the language of msgs.
+func (msgs Messages) CostUnpriced(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CostUnpriced(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "costUnpriced", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CostUnpriced; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "costUnpriced", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CostUnpriced; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The cost limits don't hold here: the cost of " + msgs.arg(model) + " is not known."
+		case "ja":
+			return "コスト上限は効きません。" + model + " のコストが不明です。"
+		case "zh-Hans":
+			return "费用上限在这里不起作用：不知道 " + model + " 的费用。"
+		}
+	}
+}
+
+// CostUnreported says "The cost limits don't hold here: {agent} does not report what it costs."
+// in the language the app shows under cx.
+func CostUnreported(cx *core.Scope, agent string) string { return For(cx).CostUnreported(agent) }
+
+// CostUnreported is the package's CostUnreported in the language of msgs.
+func (msgs Messages) CostUnreported(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CostUnreported(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "costUnreported", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CostUnreported; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "costUnreported", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CostUnreported; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The cost limits don't hold here: " + msgs.arg(agent) + " does not report what it costs."
+		case "ja":
+			return "コスト上限は効きません。" + agent + " はコストを報告しません。"
+		case "zh-Hans":
+			return "费用上限在这里不起作用：" + agent + " 不报告费用。"
+		}
+	}
+}
+
+// CostEnterPrice says "Enter price"
+// in the language the app shows under cx.
+func CostEnterPrice(cx *core.Scope) string { return textFor(cx, textCostEnterPrice) }
+
+// CostEnterPrice is the package's CostEnterPrice in the language of msgs.
+func (msgs Messages) CostEnterPrice() string { return msgs.text(textCostEnterPrice) }
+
+// ModelContext says "{tokens} context"
+// in the language the app shows under cx.
+//
+// Part of the line below a model name in the settings, such as "128k context".
+func ModelContext(cx *core.Scope, tokens string) string { return For(cx).ModelContext(tokens) }
+
+// ModelContext is the package's ModelContext in the language of msgs.
+func (msgs Messages) ModelContext(tokens string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModelContext(tokens))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "modelContext", tokens); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ModelContext; f != nil {
+					return f(tokens)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "modelContext", tokens); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ModelContext; f != nil {
+					return f(tokens)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(tokens) + " context"
+		case "ja":
+			return "コンテキスト " + tokens
+		case "zh-Hans":
+			return "上下文 " + tokens
+		}
+	}
+}
+
+// ModelPriceUnknown says "price not known"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext.
+func ModelPriceUnknown(cx *core.Scope) string { return textFor(cx, textModelPriceUnknown) }
+
+// ModelPriceUnknown is the package's ModelPriceUnknown in the language of msgs.
+func (msgs Messages) ModelPriceUnknown() string { return msgs.text(textModelPriceUnknown) }
+
+// ModelPriceFree says "free"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext: the model costs nothing.
+func ModelPriceFree(cx *core.Scope) string { return textFor(cx, textModelPriceFree) }
+
+// ModelPriceFree is the package's ModelPriceFree in the language of msgs.
+func (msgs Messages) ModelPriceFree() string { return msgs.text(textModelPriceFree) }
+
+// ModelPrice says "{input} in, {output} out per 1M tokens"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext; both amounts include the currency sign.
+func ModelPrice(cx *core.Scope, input string, output string) string {
+	return For(cx).ModelPrice(input, output)
+}
+
+// ModelPrice is the package's ModelPrice in the language of msgs.
+func (msgs Messages) ModelPrice(input string, output string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModelPrice(input, output))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "modelPrice", input, output); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ModelPrice; f != nil {
+					return f(input, output)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "modelPrice", input, output); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ModelPrice; f != nil {
+					return f(input, output)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(input) + " in, " + msgs.arg(output) + " out per 1M tokens"
+		case "ja":
+			return "100 万トークンあたり入力 " + input + "、出力 " + output
+		case "zh-Hans":
+			return "每百万 token 输入 " + input + "，输出 " + output
+		}
+	}
+}
+
+// ModelFactsEdit says "Price and context of {model}"
+// in the language the app shows under cx.
+//
+// Accessibility name of the button that edits what is known of a model.
+func ModelFactsEdit(cx *core.Scope, model string) string { return For(cx).ModelFactsEdit(model) }
+
+// ModelFactsEdit is the package's ModelFactsEdit in the language of msgs.
+func (msgs Messages) ModelFactsEdit(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModelFactsEdit(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "modelFactsEdit", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ModelFactsEdit; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "modelFactsEdit", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ModelFactsEdit; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Price and context of " + msgs.arg(model)
+		case "ja":
+			return model + " の料金とコンテキスト"
+		case "zh-Hans":
+			return model + " 的价格和上下文"
+		}
+	}
+}
+
+// ModelContextTokens says "Context (tokens)"
+// in the language the app shows under cx.
+func ModelContextTokens(cx *core.Scope) string { return textFor(cx, textModelContextTokens) }
+
+// ModelContextTokens is the package's ModelContextTokens in the language of msgs.
+func (msgs Messages) ModelContextTokens() string { return msgs.text(textModelContextTokens) }
+
+// ModelPriceInput says "Input, $ per 1M"
+// in the language the app shows under cx.
+func ModelPriceInput(cx *core.Scope) string { return textFor(cx, textModelPriceInput) }
+
+// ModelPriceInput is the package's ModelPriceInput in the language of msgs.
+func (msgs Messages) ModelPriceInput() string { return msgs.text(textModelPriceInput) }
+
+// ModelPriceOutput says "Output, $ per 1M"
+// in the language the app shows under cx.
+func ModelPriceOutput(cx *core.Scope) string { return textFor(cx, textModelPriceOutput) }
+
+// ModelPriceOutput is the package's ModelPriceOutput in the language of msgs.
+func (msgs Messages) ModelPriceOutput() string { return msgs.text(textModelPriceOutput) }
+
+// ModelPriceCached says "Cached input, $ per 1M"
+// in the language the app shows under cx.
+func ModelPriceCached(cx *core.Scope) string { return textFor(cx, textModelPriceCached) }
+
+// ModelPriceCached is the package's ModelPriceCached in the language of msgs.
+func (msgs Messages) ModelPriceCached() string { return msgs.text(textModelPriceCached) }
 
 // ContextCompactNow says "Compact context"
 // in the language the app shows under cx.
