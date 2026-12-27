@@ -8,7 +8,7 @@ Stop ended the turn of one session. The subagents and swarm workers it had start
 
 ## Decision
 
-- **Stop is about the work.** `Manager.Stop` ends the turn, the session's swarms (as `swarm.end.request` does), its subagents at every depth, those on another computer that it waits for, and the subagents its provider keeps in the background. `Manager.Abort` still ends one turn only.
+- **Stop is about the work.** `Manager.Stop` ends the turn, the session's swarms (as `swarm.end.request` does), its subagents at every depth, those on other computers (see [Stop reaches subagents on other computers](../feature/2026-12-27-stop-reaches-other-computers.md)), and the subagents its provider keeps in the background. `Manager.Abort` still ends one turn only.
 - **Who started a session is written down once, as it is made.** The label `kaji.started-by` names the session or the run of a schedule that started it, and `kaji.started-for` the operation there, which is the turn that the last message of the user or of another session began (`kaji.operation`). A subagent keeps both through a queue, a restart and a usage limit. Only the user ends it: a message or a steer of the user makes the session theirs for good. So side chats, forks, sessions the user started, and a subagent the user goes on with stay, together with what that subagent started. The sessions of Kaji Studio stay too, because the studio directs them and not their parent.
 - **A message says whose it is.** A prompt without a source used to count as the user's, also when the daemon sent it. `sentFor` of a message now names the session that started the recipient (the first prompt of a session made with a key, or with attachments only), the run of a schedule, or the daemon (the turn after a restart, news of a pull request). What it means is settled when the message arrives, not when its turn begins, so waiting changes nothing.
 - **The hold comes first.** The session gets the label `kaji.stopped` before anything is ended. Until somebody speaks to it, reports, questions, locks, time limits of questions and whatever else the daemon sends wait in its queue, also prompts that waited there before, and a turn that its provider starts by itself is stopped at once. The label is saved with the session: a daemon that ends right after the stop does not mark the turn as one to continue, and the next one does not start it. A session in which nothing worked or waited is not held. "Somebody" is the user, also through a message they planned for later, a waiting message they send now or a limit they raise, or another session that was not stopped itself, such as a subagent that the user has taken over.
@@ -33,8 +33,7 @@ Stop ended the turn of one session. The subagents and swarm workers it had start
 ## Consequences
 
 - Stopping a session of Claude Code that has subagents in the background ends its process, and with it commands it left running. Without such subagents these commands go on.
-- A subagent on another computer that its lead does not wait for goes on, as this computer has no record of it.
-- A subagent created before this version has no label, so Stop does not reach it. The same goes for one whose creation chose the computer itself.
+- A subagent created before this version has no label, so Stop does not reach it.
 - An older computer that leads a swarm pauses a worker with a plain stop request, which here also ends what the worker started.
 - A subagent that was already finished when its lead was stopped rests with it: news for it, such as a lock it asked for, waits until somebody writes to it.
 - When the user steers into the turn of a schedule's run, the time limit of the run still ends that turn. A turn of the user's own goes on.
