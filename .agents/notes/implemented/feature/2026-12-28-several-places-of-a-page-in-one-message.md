@@ -30,4 +30,4 @@ Design mode of the browser held one element. A second click replaced the first t
 
 ## Verification
 
-`design_pick_test.go` covers the message for one and several picks and the cut of the pictures. `TestSeveralPicksAreListedAndMarked` covers the list, the marks, a repeated element and a removal. `TestDesignInstructionStaysWhileAnUploadHoldsItBack` and `TestDesignModeGivesThePagesBack` hold as before.
+`design_pick_test.go` covers the message for one and several picks and the cut of the pictures. `TestSeveralPicksAreListedAndMarked` covers the list, the marks, a repeated element and a removal. `TestKajiBrowserPicks` picks an element and an area in the app, in a real web view where there is one. `TestDesignInstructionStaysWhileAnUploadHoldsItBack` and `TestDesignModeGivesThePagesBack` hold as before.

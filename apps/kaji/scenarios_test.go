@@ -455,6 +455,7 @@ func TestKajiFileFind(t *testing.T)                      { workspaces.FileFind(t
 func TestKajiFilePlace(t *testing.T)                     { workspaces.FilePlace(t) }
 func TestKajiWrapLines(t *testing.T)                     { workspaces.WrapLines(t) }
 func TestKajiBrowserConsole(t *testing.T)                { workspaces.BrowserConsole(t) }
+func TestKajiBrowserPicks(t *testing.T)                  { workspaces.BrowserPicks(t) }
 func TestKajiBrowserSearch(t *testing.T)                 { workspaces.BrowserSearch(t) }
 func TestKajiBrowserProfiles(t *testing.T)               { workspaces.BrowserProfiles(t) }
 func TestKajiProjectContentSearch(t *testing.T)          { workspaces.ProjectContentSearch(t) }
