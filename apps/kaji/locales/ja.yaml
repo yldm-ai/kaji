@@ -80,6 +80,8 @@ hostPairedFromLink:
   message: "リンクから新しいホストをペアリングしました"
 hostSwitched:
   message: "ホスト {name} に切り替えました"
+hostEnteredElsewhere:
+  message: "{away} が応答しないため、{name} 経由で接続しました。"
 hostError:
   message: 接続エラー
 hostAdd:
@@ -434,6 +436,12 @@ sessionTurnThoughtInCircles:
   message: "モデルが思考中に同じ内容を繰り返していたため、このターンを停止しました"
 sessionTurnRepeatedCall:
   message: "{tool} が同じ入力と結果で {calls} 回続けて実行されました"
+turnServiceAway:
+  message: "モデルに接続できませんでした。"
+turnSignIn:
+  message: "{agent} にサインインしていないか、キーが拒否されました。"
+turnNoCredit:
+  message: "{agent} のアカウントの残高がありません。"
 turnRetrySeconds:
   message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
 turnRetryMinutes:
@@ -1334,6 +1342,12 @@ skillsTitle:
   message: 検出済みスキル
 skillsSubtitle:
   message: ワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。
+skillsFromProject:
+  message: "プロジェクト"
+skillsFromUser:
+  message: "自分用"
+skillsFromKaji:
+  message: "Kaji"
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:
@@ -2232,6 +2246,8 @@ studioClosedItem:
   message: "完了"
 studioMap:
   message: "フロアマップ"
+studioPreparingView:
+  message: "3D 画面を準備中…"
 studioBoard:
   message: "プロジェクトボード"
 studioCEO:
@@ -3439,6 +3455,10 @@ settingsKajiTools:
   message: セッションに Kaji ツールを提供
 settingsKajiToolsDesc:
   message: Kaji が起動したセッションがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。
+settingsToolSearch:
+  message: 必要なツールだけ読み込む
+settingsToolSearchDesc:
+  message: セッションはサブエージェント用のツールで始まり、ほかのグループは検索したときに読み込みます。その分、コンテキストに空きができます。
 settingsToolGroupOrchestration:
   message: オーケストレーション
 settingsToolGroupOrchestrationDesc:
@@ -3549,6 +3569,10 @@ backgroundWorkHeartbeat:
   message: "ハートビート"
 backgroundWorkOther:
   message: "バックグラウンド"
+backgroundWorkNoOutput:
+  message: "まだ出力はありません"
+backgroundWorkOutput:
+  message: "出力を表示"
 backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
@@ -4677,6 +4701,12 @@ daemonKeepAwakePartialNotice:
   message: "スリープを一部防止しています"
 daemonKeepAwakeFailed:
   message: "スリープを防止できません: {reason}"
+settingsAgentIdle:
+  message: 待機中のエージェントを終了するまで
+settingsAgentIdleDesc:
+  message: することのない Claude Code のメモリを解放します。次のメッセージで続きから再開します。
+settingsAgentIdleNever:
+  message: 終了しない
 daemonRunningWork:
   message: "実行中の作業"
 daemonRunningWorkDetail:
@@ -8861,6 +8891,10 @@ shellAgentCheckLogin:
   message: "ログイン状態を確認"
 shellAgentSignedIn:
   message: "ログイン済み"
+agentSetUp:
+  message: "エージェントを設定"
+agentSignedOut:
+  message: "{agent} にログインしていません。"
 shellAgentNotSignedIn:
   message: "ログインを確認できません。再ログインするか接続をテストしてください。"
 shellAgentLoginDone:
@@ -9615,6 +9649,8 @@ canvasFailed:
   message: "キャンバスを読み込めませんでした。"
 nodesTitle:
   message: "ノード"
+nodeControl:
+  message: "管理用コンピューター"
 nodeActive:
   message: "稼働中"
 nodeDraining:
@@ -9966,3 +10002,9 @@ callMicOn:
   message: "マイクのミュートを解除"
 callHasMicrophone:
   message: "音声通話がマイクを使用中です"
+phoneDemoStart:
+  message: "コンピューターなしで試す"
+phoneDemo:
+  message: "これはデモです"
+phoneDemoLeave:
+  message: "終了"

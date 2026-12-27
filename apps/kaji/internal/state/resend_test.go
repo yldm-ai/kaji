@@ -2,6 +2,7 @@ package state
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -213,5 +214,50 @@ func TestAnEditWaitsForAFileOnItsWay(t *testing.T) {
 	}
 	if !s.Chat.EditingMessage("se-1") {
 		t.Fatal("the edit is gone")
+	}
+}
+
+func TestTryingAFailedTurnAgainSendsItsMessageOnce(t *testing.T) {
+	s, d, q := newResendTest(t)
+	s.TimelineSignal("se-1").Update(func(rows []protocol.TimelineRow) []protocol.TimelineRow {
+		return append(slices.Clone(rows), protocol.TimelineRow{SessionID: "se-1", Sequence: 5, Item: protocol.TimelineItem{Type: protocol.TimelineError, Text: "API Error: 529 Overloaded", ErrorCode: protocol.ErrorCodeTurnServiceAway}})
+	})
+	if s.TurnEndedAt("se-1", 4) || !s.TurnEndedAt("se-1", 5) {
+		t.Fatal("only the last turn can be tried again")
+	}
+	s.RetryFailedTurn("se-1", 5)
+	s.RetryFailedTurn("se-1", 5)
+	var back protocol.RewindSessionRequest
+	sm := d.request(t, protocol.MsgRewindSessionReq, &back)
+	if back.ToSequence != 3 || back.RewindFiles {
+		t.Fatalf("went back with %+v", back)
+	}
+	d.answer(sm, protocol.SessionSnapshot{ID: "se-1", WorkspaceID: "ws-1"}, "")
+	var send protocol.SendSessionMessageRequest
+	done := make(chan int, 1)
+	go func() {
+		for again := 0; ; {
+			var data json.RawMessage
+			switch sm := d.next(t, &data); sm.Type {
+			case protocol.MsgRewindSessionReq:
+				again++
+			case protocol.MsgSendSessionMsgReq:
+				_ = json.Unmarshal(data, &send)
+				done <- again
+				return
+			}
+		}
+	}()
+	again := -1
+	q.drainUntil(t, "the message", func() bool {
+		select {
+		case again = <-done:
+			return true
+		default:
+			return false
+		}
+	})
+	if again != 0 || send.Text != "second" || len(send.Attachments) != 1 {
+		t.Fatalf("sent %+v after going back %d times more", send, again)
 	}
 }

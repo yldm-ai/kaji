@@ -91,7 +91,7 @@ func DocumentOpen(app *state.AppState) bool {
 		return false
 	}
 	view := activeView(app)
-	return view == viewDocument || view == viewMedia && state.MediaKind(app.OpenFilePath.Get()) == state.MediaPDF
+	return view == viewDocument || view == viewMedia && state.MediaKind(app.OpenFilePath.Get()) == state.MediaDocument
 }
 
 // TwoViewers reports whether t can be shown rendered and as its source, or for an Office document as pages and in its editor.

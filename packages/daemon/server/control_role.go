@@ -67,7 +67,11 @@ func (d *Daemon) passToControl(ctx context.Context, c *wsClient, sm protocol.Ses
 	if d.isControl() || c.viaLink() {
 		return false
 	}
-	cli, _, err := d.controlLink()
+	cli, h, err := d.controlLink()
+	if perms := c.permissions(); err == nil && !perms.isOwner() {
+		// The control computer checks the rights of the device itself.
+		cli, err = d.limitedSession(ctx, h, perms)
+	}
 	if err != nil {
 		return false
 	}

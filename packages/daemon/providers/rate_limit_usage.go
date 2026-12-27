@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"cmp"
 	"errors"
 	"math"
 	"net/url"
@@ -247,6 +248,9 @@ func codexTurnError(v any) error {
 				msg = "Codex ran out of room in the model's context window"
 			}
 			return &ContextWindowExceededError{Message: msg}
+		}
+		if info, _ := e["codexErrorInfo"].(string); info == "unauthorized" {
+			return &SignInError{Message: cmp.Or(msg, "Codex is not signed in")}
 		}
 		if msg != "" {
 			return errors.New(msg)

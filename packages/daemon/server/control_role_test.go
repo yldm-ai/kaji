@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,7 +103,7 @@ func TestTheControlComputerPlacesTheWorkOfTheOthers(t *testing.T) {
 	if err != nil || len(st.Hosts) != 3 || st.Hosts[0].ID != "" || st.Hosts[0].ServerID != a.ServerID() || st.Control == nil || st.Control.ServerID != control.ServerID() || !st.Control.Online || st.Last == nil {
 		t.Errorf("status %+v, %v", st, err)
 	}
-	if fleet, err := a.fleetStatus(ctx); err != nil || len(fleet.Nodes) != 3 || fleet.Nodes[0].ID != "" || fleet.Nodes[0].ServerID != a.ServerID() {
+	if fleet, err := a.fleetStatus(ctx); err != nil || len(fleet.Nodes) != 3 || fleet.Nodes[0].ID != "" || fleet.Nodes[0].ServerID != a.ServerID() || fleet.Nodes[0].Control || !slices.ContainsFunc(fleet.Nodes, func(n protocol.FleetNode) bool { return n.Control && n.ServerID == control.ServerID() }) {
 		t.Errorf("fleet %+v, %v", fleet, err)
 	}
 	// Only the control computer looks at the others.

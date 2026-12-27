@@ -94,6 +94,13 @@ func (n *Node) Resume() error {
 	return n.startLocked()
 }
 
+// Enabled reports whether the user signed the node in, also while it starts or is offline.
+func (n *Node) Enabled() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.prefs.Enabled
+}
+
 func validControl(raw string) bool {
 	if raw == "" {
 		return true

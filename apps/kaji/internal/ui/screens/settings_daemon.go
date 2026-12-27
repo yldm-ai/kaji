@@ -194,7 +194,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 		rows = append(rows, dataFileRow(cx, app))
 	}
 	rows = append(rows,
-		hostValues{app, []core.Node{settingItem(cx, app, "daemon.resource-warnings", motion.FormRow{
+		hostValues{app, []core.Node{agentIdleRow(cx, app), settingItem(cx, app, "daemon.resource-warnings", motion.FormRow{
 			TitleFunc:  func() string { return locales.SettingsHostPressure(cx) },
 			DetailFunc: func() string { return locales.SettingsHostPressureDetail(cx) },
 			Control: motion.Switch{

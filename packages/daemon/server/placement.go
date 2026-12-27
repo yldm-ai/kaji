@@ -277,10 +277,8 @@ func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req proto
 	if err := rules.Validate(); err != nil {
 		return protocol.CreateWorkspaceResponse{}, err
 	}
-	// A client that may not manage this daemon may not use its links either. The tools of this daemon have no client.
-	links := client == nil || client.permissions().has(protocol.PermDaemonManage)
 	if key == "" {
-		return d.placeKeyed(ctx, client, req, "", links)
+		return d.placeKeyed(ctx, client, req, "")
 	}
 	// Two requests with one key must not choose two hosts.
 	type placed struct {
@@ -289,7 +287,7 @@ func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req proto
 	}
 	place := func() (any, error, bool) {
 		return d.placing.Do(key, func() (any, error) {
-			resp, err := d.placeKeyed(ctx, client, req, key, links)
+			resp, err := d.placeKeyed(ctx, client, req, key)
 			return placed{resp, rules}, err
 		})
 	}
@@ -309,7 +307,7 @@ func sameRules(a, b protocol.HostRules) bool {
 	return maps.Equal(a.NodeSelector, b.NodeSelector) && slices.Equal(a.Tolerations, b.Tolerations)
 }
 
-func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest, key string, links bool) (resp protocol.CreateWorkspaceResponse, err error) {
+func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest, key string) (resp protocol.CreateWorkspaceResponse, err error) {
 	want := protocol.HostReserveRequest{Provider: req.Placement.Provider, HostRules: req.Placement.HostRules}
 	if req.InitialSession != nil {
 		want.Provider = cmp.Or(want.Provider, req.InitialSession.Provider)
@@ -335,9 +333,6 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			resp.PlacedBecause = r.Why
 			return resp, err
 		}
-		if ok && !links {
-			return resp, errors.New("this work was placed on another host, which this client may not reach")
-		}
 		if ok && r.ByControl {
 			job := &placeJob{want: want, key: key, say: d.placementNews(client, req.Subscribe, key)}
 			ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Hosts: d.knownHosts()}
@@ -355,7 +350,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 		labelTask(&req, labels)
 	}
 	task = d.tasks.dispatch(req)
-	job := &placeJob{movable: links && d.describeMove(ctx, &req, &want), key: key, labels: labels, say: d.placementNews(client, req.Subscribe, key)}
+	job := &placeJob{movable: d.describeMove(ctx, &req, &want), key: key, labels: labels, say: d.placementNews(client, req.Subscribe, key)}
 	job.want, job.pushed = want, func() bool { return d.git.IsPushed(ctx, d.workspaceRequestDir(req), want.BaseCommit) }
 	away := ""
 	if job.movable && !d.isControl() {
