@@ -537,6 +537,10 @@ type PluginManifest struct {
 type PluginChat struct {
 	// Service is its name, as people know it.
 	Service string `json:"service" yaml:"service"`
+	// FileTypes are the types of files that can be sent to the service, as "image/png" or "image/*". Empty means every type.
+	FileTypes []string `json:"fileTypes,omitempty" yaml:"fileTypes,omitempty"`
+	// MaxFileSize is the size in bytes of the largest file that can be sent. Zero means that only Kaji's own limit counts.
+	MaxFileSize int64 `json:"maxFileSize,omitempty" yaml:"maxFileSize,omitempty"`
 }
 
 // SlashCommand represents a built-in, provider, or plugin slash command.

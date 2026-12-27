@@ -326,6 +326,7 @@ func TestSessionImportAfterTheDaemonWasReplaced(t *testing.T) {
 	defer cancel()
 	f := newMoveFixture(t, ctx, true)
 	const copyID = "mv-replaced"
+	var running store.SessionImportRecord
 	importOnce := func() protocol.SessionImportResult {
 		t.Helper()
 		dir := f.dst.moveStagingDir(copyID)
@@ -348,23 +349,47 @@ func TestSessionImportAfterTheDaemonWasReplaced(t *testing.T) {
 			t.Fatal(err)
 		}
 		sum := sha256.Sum256(timeline)
+		// What the store has of the import while it runs, for an attempt that ends there.
+		imported, watched := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(watched)
+			for {
+				select {
+				case <-imported:
+					return
+				case <-time.After(time.Millisecond):
+				}
+				if rec, ok, err := f.dst.store.GetSessionImport(copyID); err == nil && ok && rec.Status == store.SessionImportRunning {
+					running = rec
+				}
+			}
+		}()
 		res, err := f.dst.importSession(ctx, protocol.SessionImportRequest{
 			CopyID: copyID, Mode: protocol.SessionMoveModeMove, SourceServerID: f.src.ServerID(), Session: f.session, Git: snap.Git,
 			Parts: append(snap.Parts, protocol.SessionMovePart{Name: protocol.SessionMovePartTimeline, Size: int64(len(timeline)), SHA256: hex.EncodeToString(sum[:])}),
 		})
+		close(imported)
+		<-watched
 		if err != nil {
 			t.Fatalf("import: %v", err)
 		}
 		return res
 	}
 	first := importOnce()
-	for _, left := range []string{"the workspace", "the workspace and the session"} {
-		if left == "the workspace" {
+	for _, left := range []string{"the worktree", "the workspace", "the workspace and the session"} {
+		if left != "the workspace and the session" {
 			if err := f.dst.sessions.Delete(first.SessionID); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if err := f.dst.store.SaveSessionImport(store.SessionImportRecord{CopyID: copyID, Status: store.SessionImportRunning}); err != nil {
+		if left == "the worktree" {
+			if err := f.dst.store.DeleteWorkspace(first.WorkspaceID); err != nil {
+				t.Fatal(err)
+			}
+			gitT(t, first.Cwd, "reset", "--hard")
+			gitT(t, first.Cwd, "clean", "-fd")
+		}
+		if err := f.dst.store.SaveSessionImport(running); err != nil {
 			t.Fatal(err)
 		}
 		again := importOnce()

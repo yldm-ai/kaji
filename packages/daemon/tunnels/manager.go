@@ -29,6 +29,9 @@ var (
 	funnelSetupRe   = regexp.MustCompile(`https://login\.tailscale\.com/\S+`)
 )
 
+// errClosing refuses a tunnel while the daemon stops.
+var errClosing = errors.New("the daemon is closing")
+
 // readyTimeout bounds how long Expose waits for a provider to print its public URL before returning a connecting exposure.
 var readyTimeout = 6 * time.Second
 
@@ -106,7 +109,9 @@ type providerSlot struct {
 // Manager runs tunnel exposures keyed by exposure id, so several ports (daemon, workspace scripts, previews) can be public at once through any registered provider.
 type Manager struct {
 	// startMu is held from the look for a running exposure until a new one is listed, so that two requests for one do not both start it. It is taken before mu.
-	startMu         sync.Mutex
+	startMu sync.Mutex
+	// closed ends new exposures, guarded by startMu: the CLI of one that starts after CloseAll would outlive the daemon.
+	closed          bool
 	mu              sync.RWMutex
 	providers       map[string]Provider
 	sortedProviders []Provider
@@ -461,6 +466,10 @@ func (m *Manager) Expose(req protocol.TunnelExposureOpenRequest) (protocol.Tunne
 	target := protocol.TunnelExposureTarget{Host: host, Port: req.Port, Label: req.Label, Slug: req.Slug}
 
 	m.startMu.Lock()
+	if m.closed {
+		m.startMu.Unlock()
+		return protocol.TunnelExposure{}, errClosing
+	}
 	if cur, ok := m.Get(id); ok && cur.ProviderID == provider && cur.Target.Host == host && cur.Target.Port == req.Port &&
 		(cur.State == protocol.TunnelStateReady || cur.State == protocol.TunnelStateConnecting) {
 		m.startMu.Unlock()
@@ -540,8 +549,9 @@ func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTar
 	}
 	m.mu.Lock()
 	m.exposures[id] = e
+	snap := e.snap
 	m.mu.Unlock()
-	m.emit(e.snap)
+	m.emit(snap)
 
 	var readyOnce sync.Once
 	requireHTTPS := p.URLPattern == cloudflareURLRe || p.URLPattern == httpsURLRe || p.URLPattern == funnelURLRe
@@ -610,18 +620,19 @@ func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTar
 func (m *Manager) Close(id string) bool {
 	m.mu.Lock()
 	e, ok := m.exposures[id]
-	delete(m.exposures, id)
-	m.mu.Unlock()
 	if !ok {
+		m.mu.Unlock()
 		return false
 	}
+	delete(m.exposures, id)
+	e.snap.State = protocol.TunnelStateClosed
+	e.snap.UpdatedAt = time.Now().UTC()
+	snap := e.snap
+	m.mu.Unlock()
 	e.cancel()
 	if e.cmd != nil && e.cmd.Process != nil {
 		_ = e.cmd.Process.Kill()
 	}
-	snap := e.snap
-	snap.State = protocol.TunnelStateClosed
-	snap.UpdatedAt = time.Now().UTC()
 	m.emit(snap)
 	return true
 }
@@ -641,7 +652,11 @@ func (m *Manager) CloseMatching(prefix string) {
 	}
 }
 
+// CloseAll stops every tunnel for good, when the daemon stops.
 func (m *Manager) CloseAll() {
+	m.startMu.Lock()
+	m.closed = true
+	m.startMu.Unlock()
 	m.CloseMatching("")
 	m.closeExternals()
 }
