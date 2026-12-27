@@ -163,6 +163,10 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
+		// Newer versions also keep the messages they sent to the model, in rows of the type api-request-blob.
+		if row.Type != "" && row.Type != "user" && row.Type != "assistant" {
+			continue
+		}
 		if row.Message == nil || row.IsMeta || row.IsSidechain || row.IsCompactSummary {
 			continue
 		}

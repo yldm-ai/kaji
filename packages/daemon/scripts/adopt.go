@@ -127,6 +127,7 @@ func (m *Manager) follow(rs *runningScript, wait func() *int) {
 	}
 	close(rs.exited)
 	rs.mu.Lock()
+	rs.groupGone = !groupAlive(rs.status.PID)
 	rs.status.Running, rs.status.Healthy, rs.status.Health = false, false, ""
 	rs.status.ExitCode = code
 	rs.status.OutputTail = m.outputTail(rs)
@@ -138,4 +139,5 @@ func (m *Manager) follow(rs *runningScript, wait func() *int) {
 	close(rs.ended)
 	_ = rs.out.Close()
 	m.notify(st)
+	rs.watchGroup()
 }

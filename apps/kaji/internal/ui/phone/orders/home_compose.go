@@ -18,7 +18,7 @@ import (
 )
 
 // phoneAttachments are the files that go with the task, each on a line with its remove button.
-func phoneAttachments(cx *core.Scope, h *state.HomeState) core.Node {
+func phoneAttachments(cx *core.Scope, h *state.HomeState, chat *state.ChatUXState) core.Node {
 	colors := phone.ColorsOf(cx)
 	return core.Show{When: func() bool { return len(h.Attachments()) > 0 || h.Uploading() }, Then: func(cx *core.Scope) core.Node {
 		return core.Scroll{Behavior: phone.Typing, TestID: "home-attachments", Style: core.Style{MaxHeight: core.Pt(3 * phone.Target), FlexShrink: core.NoShrink}, Children: []core.Node{core.View{Children: []core.Node{
@@ -30,9 +30,18 @@ func phoneAttachments(cx *core.Scope, h *state.HomeState) core.Node {
 					phone.IconButton{Icon: lucide.X, Size: 18, Label: func() string { return locales.ComposerRemoveAttachment(cx) + ", " + name() }, OnPress: func() { h.RemoveAttachment(item()) }},
 				}}
 			}),
-			core.Show{When: h.Uploading, Then: func(*core.Scope) core.Node {
-				return core.View{Style: core.Style{MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter, AlignItems: core.AlignStart, Padding: core.Edges{Left: phone.Inset}}, Children: []core.Node{ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted}}}
-			}},
+			core.Each(h.Uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
+				up := core.Untracked(cx, item)
+				failed := func() bool { return item().Error != "" }
+				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: phone.Inset, Right: 4}}, Children: []core.Node{
+					core.Show{When: failed, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.TriangleAlert, 18, colors.Danger) }, Else: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }},
+					phone.Label(func() string { return up.Name }, phone.TypeBody.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
+					core.Show{When: failed, Then: func(cx *core.Scope) core.Node {
+						return phone.IconButton{TestID: "composer-upload-retry", Icon: lucide.RotateCcw, Size: 18, Label: func() string { return locales.ComposerAttachmentRetry(cx) + ", " + up.Name }, OnPress: func() { chat.RetryUpload(up.ID) }}
+					}},
+					phone.IconButton{TestID: "composer-upload-remove", Icon: lucide.X, Size: 18, Label: func() string { return locales.ComposerRemoveAttachment(cx) + ", " + up.Name }, OnPress: func() { chat.CancelUpload(up.ID) }},
+				}}
+			}),
 		}}}}
 	}}
 }

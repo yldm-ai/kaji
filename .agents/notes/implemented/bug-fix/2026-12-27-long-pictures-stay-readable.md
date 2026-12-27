@@ -20,6 +20,11 @@ The measures follow alma (`desktop-native/internal/app/d1_image_slices.go`, MIT)
 
 - A higher limit for the long side: models scale such a picture down themselves.
 
+## Consequences
+
+- A long picture costs the tokens of up to eight pictures instead of one.
+- A picture that needs more than eight parts is still scaled down, only less than before.
+
 ## Verification
 
 - `TestPictureParts` and `TestLongPicturesComeInParts` in `packages/daemon/providers`, the second one for each agent's own message format.

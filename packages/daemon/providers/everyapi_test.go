@@ -156,6 +156,9 @@ func TestEveryAPIRegistrationAndReadiness(t *testing.T) {
 	if list, err := pp.ListProviderSessions(context.Background(), ""); err != nil || list != nil {
 		t.Errorf("sessions = %v, %v", list, err)
 	}
+	if got := r.SessionLister(protocol.EveryAPIClaudeProviderID); got != "claude" {
+		t.Errorf("its sessions are listed by %q", got)
+	}
 	if bin, prefix, ok := pp.resolvedBinary(); !ok || prefix != nil || bin != filepath.Join(dir, "claude") {
 		t.Errorf("update target = %s %v", bin, prefix)
 	}
@@ -432,5 +435,53 @@ func TestEveryAPIShimScript(t *testing.T) {
 	name, body = everyAPIShimScript("windows", []string{`C:\Kaji App\kaji.exe`, EveryAPIShimCommand, `C:\shims`, "agy"})
 	if name != "agy.cmd" || body != "@\"C:\\Kaji App\\kaji.exe\" \"_everyapi-shim\" \"C:\\shims\" \"agy\" %*\r\n" {
 		t.Errorf("%s: %q", name, body)
+	}
+}
+
+// otherCodex is a program called codex that is not the Codex CLI and refuses whatever it is asked.
+const otherCodex = "#!/bin/sh\necho 'Error: OPENAI_API_KEY environment variable not set'\nexit 1\n"
+
+// preparingEveryAPI reads the models of Codex before it starts it, as the real CLI does, and hides what went wrong there.
+const preparingEveryAPI = `#!/bin/sh
+shift 3
+codex debug models --bundled >/dev/null 2>&1 || { echo "Error: prepare codex: read bundled Codex model metadata: exit status $?" >&2; exit 1; }
+exec codex --profile everyapi-codex-1 "$@"
+`
+
+func TestEveryAPIStartsTheCodexThatIsCodex(t *testing.T) {
+	dir := useEveryAPI(t, false)
+	other := t.TempDir()
+	t.Setenv("PATH", other+string(os.PathListSeparator)+os.Getenv("PATH"))
+	writeScript(t, filepath.Join(dir, "everyapi"), preparingEveryAPI)
+	writeScript(t, filepath.Join(other, "codex"), otherCodex)
+	r := everyAPIRegistry(t, nil)
+	p, _ := r.Get(protocol.EveryAPICodexProviderID)
+	turn := func() (string, error) {
+		sink := newRecordingSink()
+		_, err := p.RunTurn(context.Background(), TurnRequest{
+			Cwd: t.TempDir(), Prompt: "hi",
+			AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+				return protocol.PermissionAllowAlways, nil
+			},
+			AskQuestion: func(_ context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+				return protocol.QuestionAnswerRequest{QuestionID: req.ID, Approved: true, Answers: map[string]string{"Target": "Staging"}}, nil
+			},
+		}, sink)
+		return sink.assistant, err
+	}
+
+	_, err := turn()
+	if err == nil || !strings.Contains(err.Error(), "prepare codex:") || !strings.Contains(err.Error(), filepath.Join(other, "codex")) || !strings.Contains(err.Error(), "OPENAI_API_KEY") {
+		t.Fatalf("with the other program alone: %v", err)
+	}
+
+	helper := writeHelperWrapper(t, "codex-app-server")
+	writeScript(t, filepath.Join(dir, "codex"), "#!/bin/sh\ncase $1 in\n--version) echo codex-cli 0.180.0;;\ndebug) echo '{}';;\n*) exec '"+helper+"' \"$@\";;\nesac\n")
+	if text, err := turn(); err != nil || !strings.HasPrefix(text, "codex-app-ok") {
+		t.Fatalf("with Codex behind the other program: %q, %v", text, err)
+	}
+	pp, _ := r.profile(protocol.EveryAPICodexProviderID)
+	if bin, _, ok := pp.resolvedBinary(); !ok || bin != filepath.Join(dir, "codex") {
+		t.Errorf("update target = %s", bin)
 	}
 }

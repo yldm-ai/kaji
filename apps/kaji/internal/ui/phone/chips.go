@@ -14,6 +14,8 @@ type Chip struct {
 	Count    int
 	// Waits sets the count in the waiting color.
 	Waits bool
+	// Counted has a count of 0 show too, where the counts of several chips add up. Such a chip leaves nothing to show and cannot be chosen.
+	Counted bool
 }
 
 // Chips is a line of filters that scrolls sideways. The chosen one filters the list under it in place.
@@ -24,26 +26,30 @@ func Chips(cx *core.Scope, id string, chips func() []Chip, current func() string
 			core.Each(chips, func(c Chip) string { return c.ID }, func(cx *core.Scope, item func() Chip, _ func() int) core.Node {
 				on := func() bool { return current() == item().ID }
 				count := func() string {
-					if n := item().Count; n > 0 {
+					if n := item().Count; n > 0 || item().Counted {
 						return strconv.Itoa(n)
 					}
 					return ""
 				}
+				empty := func() bool { return item().Counted && item().Count == 0 && !on() }
 				name := Label(func() string { return item().Text }, TypeBody, nil, 1)
 				name.StyleFunc = func() core.Style {
 					if on() {
 						return core.Style{Color: colors.Text(), FontWeight: ui.Semibold}
 					}
+					if empty() {
+						return core.Style{Color: colors.Disabled(), FontWeight: ui.Medium}
+					}
 					return core.Style{Color: colors.Muted(), FontWeight: ui.Medium}
 				}
 				number := Label(count, TypeBody.Merge(core.Style{FontVariant: core.FontTabularNums}), nil, 1)
 				number.StyleFunc = func() core.Style {
-					if item().Waits {
+					if item().Waits && item().Count > 0 {
 						return core.Style{Color: colors.Waiting(), FontWeight: ui.Bold}
 					}
 					return core.Style{Color: colors.Faint(), FontWeight: ui.Medium}
 				}
-				return base.Button{Role: core.RoleTab, TestID: id + "-" + item().ID, Selected: on, LabelFunc: func() string {
+				return base.Button{Role: core.RoleTab, TestID: id + "-" + item().ID, Selected: on, Disabled: empty, LabelFunc: func() string {
 					if n := count(); n != "" {
 						return item().Text + ", " + n
 					}
