@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -183,7 +185,17 @@ func (d *Daemon) askToPlace(ctx context.Context, c *wsClient, h protocol.Connect
 	d.conn.placeNews.Store(key, job.say)
 	defer d.conn.placeNews.Delete(key)
 	var res protocol.PlacementPlaceResponse
-	if err := d.callAcrossRelink(ctx, h.ID, protocol.MsgPlacementPlaceReq, ask, &res); err != nil {
+	actx, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
+	if err := d.callAcrossRelink(actx, h.ID, protocol.MsgPlacementPlaceReq, ask, &res); err != nil {
+		if actx.Err() != nil && !d.stopping() {
+			// Otherwise the work would start for nobody once a host has room.
+			gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), giveUpTimeout)
+			defer cancel()
+			if err := d.conn.links.Call(gctx, h.ID, protocol.MsgPlacementGiveUpReq, protocol.PlacementGiveUpRequest{ServerID: ask.ServerID, IdempotencyKey: key}, nil); err != nil {
+				d.logger().Warn("give up a wait for a host", "control", h.Name, "err", err)
+			}
+		}
 		return resp, fmt.Errorf("%s was asked for a host: %w", h.Name, err)
 	}
 	if !res.Here {
@@ -203,6 +215,51 @@ func (d *Daemon) askToPlace(ctx context.Context, c *wsClient, h protocol.Connect
 // errControlAway means that the control computer was not asked, so nothing was started.
 var errControlAway = errors.New("the control computer does not answer")
 
+// giveUpTimeout bounds the word to the control computer that nobody waits for a host any more.
+const giveUpTimeout = 5 * time.Second
+
+// placeAsks are the requests of other daemons for a host that are under way, by placeAskKey. Several can have one key, as a request is sent again over a new link.
+type placeAsks struct {
+	mu   sync.Mutex
+	next int
+	ends map[string]map[int]context.CancelFunc
+}
+
+// placeAskKey is unique for the work of every daemon, as two may use the same idempotency key.
+func placeAskKey(serverID, key string) string { return serverID + "\x00" + key }
+
+// begin returns a context that ends with giveUp too, and what to call when the request has its answer.
+func (a *placeAsks) begin(ctx context.Context, key string) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.next++
+	id := a.next
+	if a.ends == nil {
+		a.ends = map[string]map[int]context.CancelFunc{}
+	}
+	if a.ends[key] == nil {
+		a.ends[key] = map[int]context.CancelFunc{}
+	}
+	a.ends[key][id] = cancel
+	return ctx, func() {
+		cancel()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if delete(a.ends[key], id); len(a.ends[key]) == 0 {
+			delete(a.ends, key)
+		}
+	}
+}
+
+func (a *placeAsks) giveUp(key string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, cancel := range a.ends[key] {
+		cancel()
+	}
+}
+
 // placeFor chooses a host for the work of another daemon and starts it there, or tells that daemon to start it itself.
 func (d *Daemon) placeFor(ctx context.Context, c *wsClient, ask protocol.PlacementPlaceRequest) (res protocol.PlacementPlaceResponse, err error) {
 	req := ask.Workspace
@@ -218,8 +275,9 @@ func (d *Daemon) placeFor(ctx context.Context, c *wsClient, ask protocol.Placeme
 	if err := ask.Want.HostRules.Validate(); err != nil {
 		return res, err
 	}
-	// Two daemons may use the same key.
-	receiptKey := ask.ServerID + "\x00" + key
+	receiptKey := placeAskKey(ask.ServerID, key)
+	ctx, done := d.conn.asks.begin(ctx, receiptKey)
+	defer done()
 	place := func() (any, error, bool) {
 		return d.placing.Do(receiptKey, func() (any, error) { return d.placeForKeyed(ctx, c, ask, req, receiptKey) })
 	}
