@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -29,8 +30,9 @@ func startShellNavApp(t *testing.T, w, h core.Points, extra ...nsgotest.Option) 
 	opts := append([]nsgotest.Option{nsgotest.Size(w, h), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil)}, extra...)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return fixture.RootOf(cx, st)
+		return desktop.Root{App: st}
 	}, opts...)
+	app.WaitFor("id:ade-console", 5*time.Second)
 	return app, d, func() *state.AppState { return st }
 }
 
@@ -75,7 +77,7 @@ func AcceptShellNavigation(t *testing.T) {
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() != "" })
 	demoID := fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked)
-	app.WaitFor("id:ws-row-"+demoID, 5*time.Second)
+	fixture.RevealRow(app, demoID)
 	app.WaitForGone("id:sidebar-empty-demo", 3*time.Second)
 
 	// A second workspace on the daemon shows up in the list.

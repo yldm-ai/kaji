@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -244,15 +245,43 @@ func FirstRunTools(t *testing.T) {
 	app.WaitFor("id:home-config-face >> text:/Demo/", 3*time.Second)
 }
 
-// FirstRunTask exercises the whole journey against a fresh host, including the response in the selected session's timeline.
+// FirstRunTask checks the Studio setup, including the company step.
 func FirstRunTask(t *testing.T, sample bool) {
+	firstTask(t, sample, true)
+}
+
+// DesktopFirstTask starts with empty preferences and no company setup.
+func DesktopFirstTask(t *testing.T) {
+	firstTask(t, false, false)
+}
+
+func firstTask(t *testing.T, sample, studio bool) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TMPDIR", t.TempDir())
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	// This scenario selects the built-in agent. Probing external CLIs can leave a writer in the temporary home after the test exits.
+	if runtime.GOOS != "windows" {
+		t.Setenv("PATH", "/usr/bin:/bin")
+	}
 	d := fixture.StartTestDaemon(t)
+	if runtime.GOOS != "windows" {
+		// Starting the daemon adds the usual CLI directories to PATH.
+		t.Setenv("PATH", "/usr/bin:/bin")
+	}
 	cl := fixture.DialTestDaemon(t, d)
-	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
-	for _, page := range []string{"onboarding-languages", "onboarding-company", "theme-picker"} {
+	storage := nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`})
+	var app *nsgotest.App
+	pages := []string{"onboarding-languages", "theme-picker"}
+	if studio {
+		app = fixture.StartShellTestAppOn(t, d, state.BootOptions{StudioApp: true}, storage)
+		pages = []string{"onboarding-languages", "onboarding-company", "theme-picker"}
+	} else {
+		app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			return desktop.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL()})
+		}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), storage)
+		app.WaitFor("id:ade-console", 5*time.Second)
+	}
+	for _, page := range pages {
 		app.WaitFor("id:"+page, 8*time.Second)
 		app.Press("id:onboarding-next")
 	}

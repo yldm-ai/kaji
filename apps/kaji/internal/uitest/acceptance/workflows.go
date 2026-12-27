@@ -15,7 +15,7 @@ import (
 )
 
 func DesktopFullWorkflow(t *testing.T) {
-	app, _ := fixture.StartTestApp(t, 1280, 820)
+	app, _ := fixture.StartDesktop(t, 1280, 820)
 
 	// 1. Welcome screen renders before any workspace is created.
 	app.WaitFor("id:home-surface", 3*time.Second)

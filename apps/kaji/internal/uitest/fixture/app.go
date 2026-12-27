@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -18,7 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Root is the app of the device a test runs as: the phone's on a phone or a tablet, which a headless test chooses with nsgotest.Idiom, and otherwise the desktop's, however narrow its window.
+// Root mounts Mobile on handheld devices and Studio elsewhere. Desktop scenarios use StartDesktop or desktop.Root for access to the window state.
 func Root(cx *core.Scope, opts state.BootOptions) core.Node {
 	return rootFor(cx, opts, cx.Env().Idiom())
 }
@@ -44,6 +45,17 @@ func handheld(idiom core.Idiom) bool {
 
 // DemoStart is how long a test waits for the demo workspace to open. The daemon runs several git commands before it answers and the app gives it a minute, which only a loaded machine comes close to.
 const DemoStart = 65 * time.Second
+
+// StartDesktop mounts the standalone ADE with a fresh host. Only the language is preset, so the test cannot depend on Studio opening its desk or pinning the sidebar.
+func StartDesktop(t *testing.T, w, h core.Points, opts ...nsgotest.Option) (*nsgotest.App, *server.Daemon) {
+	t.Helper()
+	d := StartTestDaemon(t)
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return desktop.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+	}, append([]nsgotest.Option{nsgotest.Size(w, h), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`})}, opts...)...)
+	app.WaitFor("id:ade-console", 5*time.Second)
+	return app, d
+}
 
 func StartTestApp(t *testing.T, w, h core.Points, opts ...nsgotest.Option) (*nsgotest.App, *server.Daemon) {
 	t.Helper()

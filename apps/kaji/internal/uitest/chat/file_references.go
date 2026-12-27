@@ -22,9 +22,11 @@ import (
 // FileReferences covers the files a reply refers to: one opens in the editor at its line, a document as its source, and one outside the workspace says why it does not. The menu of a reference copies it, and leaves out what a file outside the workspace has no place in.
 func FileReferences(t *testing.T) {
 	// The menu of a link in a text is the platform's, so the test names one that has it.
-	app, d := fixture.StartTestApp(t, 1440, 900, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
+	app, d := fixture.StartDesktop(t, 1440, 900, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
-	ws, dir := referringConversation(t, fixture.DialTestDaemon(t, d))
+	ws, session, dir := referringConversation(t, fixture.DialTestDaemon(t, d))
+	app.Press("id:btn-toggle-sidebar")
+	app.WaitFor("id:left-sidebar", 5*time.Second)
 	fixture.RevealRow(app, ws)
 	app.Press("id:ws-row-" + ws)
 	app.WaitFor("id:reply-file-pkg/ferry.go:120-122", 10*time.Second)
@@ -58,7 +60,7 @@ func FileReferences(t *testing.T) {
 	app.Screenshot("file-references/open-at-line")
 
 	back := func() {
-		app.Press("id:station-chat")
+		app.Press("id:session-tab-" + session)
 		app.WaitFor("id:assistant-message", 5*time.Second)
 		app.Settle()
 	}
@@ -89,8 +91,8 @@ func popupLabels(app *nsgotest.App) []string {
 	return out
 }
 
-// referringConversation makes a conversation whose reply refers to lines of a file, to a line of a document and to a file outside its folder. It returns its workspace and folder.
-func referringConversation(t *testing.T, cl *client.Client) (workspace, dir string) {
+// referringConversation makes a conversation whose reply refers to lines of a file, to a line of a document and to a file outside its folder. It returns the workspace ID, the session ID and the folder.
+func referringConversation(t *testing.T, cl *client.Client) (workspace, session, dir string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -123,5 +125,5 @@ func referringConversation(t *testing.T, cl *client.Client) (workspace, dir stri
 		t.Fatalf("create workspace: %v", err)
 	}
 	fixture.WaitSessionIdle(t, ctx, cl, res.Session.ID)
-	return res.Workspace.ID, dir
+	return res.Workspace.ID, res.Session.ID, dir
 }

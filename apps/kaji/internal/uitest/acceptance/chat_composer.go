@@ -15,7 +15,7 @@ import (
 
 // AcceptChatComposer walks the session conversation and its composer end to end against a real daemon and the demo provider: composer completions, the attention cards (permission, question, plan), tool calls, visual replies, the composer tray, the send menu, the stash, the goal chip, compaction, the turn and usage limits, the chat header's ⋯, side chats, chat search, and the session pill's menu with mute and split.
 func AcceptChatComposer(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1280, 820)
+	app, d := fixture.StartDesktop(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)

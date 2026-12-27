@@ -19,7 +19,7 @@ import (
 func AcceptPanes(t *testing.T) {
 	fixture.QuietShell(t)
 
-	app, d := fixture.StartTestApp(t, 1280, 820)
+	app, d := fixture.StartDesktop(t, 1280, 820)
 	headless := nsgotest.Target() == ""
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
@@ -78,6 +78,7 @@ func AcceptPanes(t *testing.T) {
 
 	// ⋯ Rename opens the rename dialog.
 	app.Press("id:ws-header-more")
+	app.WaitFor("id:ws-more-rename", 3*time.Second)
 	app.Press("id:ws-more-rename")
 	app.WaitFor("id:workspace-rename-dialog", 3*time.Second)
 	app.Settle()
@@ -228,9 +229,10 @@ func AcceptPanes(t *testing.T) {
 	}
 	app.WaitUntil(5*time.Second, func() bool { return len(terms()) == 1 })
 	tid := terms()[0].ID
-	if err := cl.SendTerminalInput(ctx, tid, "echo accept panes\r"); err != nil {
-		t.Fatal(err)
-	}
+	// Only the shell output contains "accept panes", so a local echo cannot pass this check.
+	app.WaitFor("id:terminal-active", 5*time.Second)
+	app.Type("id:terminal-active", "echo accept 'panes'")
+	app.Key("enter")
 	app.WaitUntil(5*time.Second, func() bool {
 		res, err := cl.CaptureTerminalLines(ctx, protocol.TerminalCaptureRequest{TerminalID: tid})
 		return err == nil && strings.Contains(res.Output, "accept panes")
