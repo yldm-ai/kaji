@@ -415,6 +415,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
 	}
 	if err == nil {
+		// The status is kept with its workspace, so what goes into it is copied: a part of out would keep the whole listing in memory.
 		for pos := 0; pos < len(out); {
 			var line string
 			if idx := strings.IndexByte(out[pos:], 0); idx >= 0 {
@@ -430,12 +431,12 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 			switch {
 			case strings.HasPrefix(line, "# branch.oid "):
 				if oid := strings.TrimSpace(line[len("# branch.oid "):]); oid != "(initial)" {
-					st.HeadSHA = oid
+					st.HeadSHA = strings.Clone(oid)
 				}
 			case strings.HasPrefix(line, "# branch.head "):
-				st.Branch = strings.TrimSpace(line[len("# branch.head "):])
+				st.Branch = strings.Clone(strings.TrimSpace(line[len("# branch.head "):]))
 			case strings.HasPrefix(line, "# branch.upstream "):
-				st.Upstream = strings.TrimSpace(line[len("# branch.upstream "):])
+				st.Upstream = strings.Clone(strings.TrimSpace(line[len("# branch.upstream "):]))
 			case strings.HasPrefix(line, "# branch.ab "):
 				rest := strings.TrimSpace(line[len("# branch.ab "):])
 				if sp := strings.IndexByte(rest, ' '); sp > 0 {
@@ -491,7 +492,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					if line[k] == ' ' {
 						spaces++
 						if spaces == 10 {
-							st.ConflictFiles = append(st.ConflictFiles, line[k+1:])
+							st.ConflictFiles = append(st.ConflictFiles, strings.Clone(line[k+1:]))
 							break
 						}
 					}
