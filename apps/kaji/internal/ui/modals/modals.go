@@ -13,7 +13,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pictures"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"

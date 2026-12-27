@@ -5,10 +5,9 @@ package phone
 import (
 	"testing"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
 )
 
 // TestComposerSendsTheWordBeingComposed presses Send while the keyboard still composes the last word, as an input method and most phone keyboards do until the next space.

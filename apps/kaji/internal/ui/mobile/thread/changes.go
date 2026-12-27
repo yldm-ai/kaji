@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
-
 	"github.com/nsgo-dev/nsgo/base"
 	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
@@ -19,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"

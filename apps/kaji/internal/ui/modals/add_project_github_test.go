@@ -8,11 +8,10 @@ import (
 	"testing"
 	"time"
 
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/daemon/githubauth/githubtest"
 	"github.com/yldm-ai/kaji/packages/daemon/server"

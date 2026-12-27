@@ -6,12 +6,11 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

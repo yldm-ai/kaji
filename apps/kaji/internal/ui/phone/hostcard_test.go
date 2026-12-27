@@ -6,11 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
 )
 
 // The whole card opens the computer. Its three meters are as wide as each other whatever they read, and leave with the readings.

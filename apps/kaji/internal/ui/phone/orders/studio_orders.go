@@ -6,16 +6,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
-
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"

@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -35,7 +37,7 @@ func PhoneBot(cx *core.Scope, app *state.AppState, id string) core.Node {
 			phone.PushHeader{
 				Title:   func() string { return bot().Name },
 				Detail:  func() string { return botAbout(cx, app, bot()) },
-				Avatar:  phone.FaceAvatar{Size: phone.AvatarThread, Face: func() string { return phone.BotFace(app, bot()) }, Badge: func() phone.Badge { return botBadge(app, bot()) }},
+				Avatar:  phone.FaceAvatar{Size: phone.AvatarThread, Face: func() string { return portraits.BotFace(app, bot()) }, Badge: func() phone.Badge { return botBadge(app, bot()) }},
 				TitleID: "bot-about", OnTitle: func() { navigation.Of(app.Shell).OpenContact(id) },
 				Lined: true, Trailing: botPhoneMenu(cx, app, confirms), Back: phone.Back(cx, app),
 			},

@@ -14,7 +14,7 @@ import (
 func SessionFace(cx *core.Scope, app *state.AppState, bot func() protocol.Bot, size core.Points) core.Node {
 	return core.Show{When: func() bool { return bot().ID != "" }, Then: func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: core.NoShrink}, AccessibilityElementsHidden: func() bool { return true }, Children: []core.Node{
-			portraits.Circle(cx, size, func() string { return portraits.LeadFace("lounge", bot().Name) }),
+			portraits.Circle(cx, size, func() string { return portraits.BotFace(app, bot()) }),
 		}}
 	}, Else: func(*core.Scope) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(ui.ColorsOf(cx).Inset), Children: []core.Node{motion.Portrait("ken", size)}}

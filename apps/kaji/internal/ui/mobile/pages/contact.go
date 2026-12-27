@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
-
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -16,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
 	prefsui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"

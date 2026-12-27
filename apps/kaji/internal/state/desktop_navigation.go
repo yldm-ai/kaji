@@ -4,9 +4,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yldm-ai/kaji/packages/protocol"
-
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Each window remembers locations on its current host. Only navigation signals belong here, never transcript updates, drafts or running operations.

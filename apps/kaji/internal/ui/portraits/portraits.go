@@ -6,6 +6,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -47,4 +48,17 @@ func Circle(cx *core.Scope, size core.Points, face func() string) core.Node {
 	return core.View{Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: size / 2, Overflow: core.Hidden}, StyleFunc: theme.Filled(ui.ColorsOf(cx).Raised), Children: []core.Node{
 		core.Image{SourceFunc: func() core.ImageSource { return Image(face()) }, ResizeMode: core.Cover, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}},
 	}}
+}
+
+// BotFace is a bot's portrait: that of the employee it works as, else one picked by its name (tracked).
+func BotFace(app *state.AppState, b protocol.Bot) string {
+	if studio := app.Shell.Studio.Get(); studio != nil && b.ID != "" {
+		staff := studio.Staff.Get()
+		for i := range staff {
+			if staff[i].ID == b.ID {
+				return Face(staff[i])
+			}
+		}
+	}
+	return LeadFace("lounge", b.Name)
 }

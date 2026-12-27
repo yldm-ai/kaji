@@ -6,10 +6,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 

@@ -6,11 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // readable is the least contrast WCAG AA asks of text this small.

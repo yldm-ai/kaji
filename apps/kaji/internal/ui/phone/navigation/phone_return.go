@@ -3,9 +3,8 @@ package navigation
 import (
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
 const (

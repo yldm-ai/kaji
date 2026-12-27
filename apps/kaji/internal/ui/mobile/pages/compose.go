@@ -3,11 +3,10 @@ package pages
 import (
 	"slices"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -15,7 +14,7 @@ import (
 
 // PhoneCompose is what the compose key opens over any page (ShellUIState.ComposeOpen), for the person, session or project ShellUIState.ComposeTo names. It keeps its text until the host has taken it.
 func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) core.Node {
-	sh, h := app.Shell, app.Home
+	sh, h := navigation.Of(app.Shell), app.Home
 	closed := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
 	w := &orderui.WorkCompose{
 		App: app, Form: s.Orders.Form, Desk: s.Control,
@@ -37,8 +36,8 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 		if h.FocusDispatch.Get() {
 			cx.Untrack(func() {
 				h.FocusDispatch.Set(false)
-				if !navigation.Of(sh).ComposeOpen.Get() {
-					navigation.Of(sh).OpenCompose(navigation.ComposeTarget{Provider: h.Config.Get().Provider})
+				if !sh.ComposeOpen.Get() {
+					sh.OpenCompose(navigation.ComposeTarget{Provider: h.Config.Get().Provider})
 				} else if w.To.Get().Provider == "" {
 					w.Choose(cx, orderui.WorkAgent(h.Config.Get().Provider))
 				}
@@ -50,13 +49,13 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 	cx.Effect(func() {
 		on := w.Form.Ordering.Get()
 		cx.Untrack(func() {
-			if open := navigation.Of(sh).ComposeOpen.Get(); on != open && (on || w.To.Get().Order()) {
-				navigation.Of(sh).ComposeOpen.Set(on)
+			if open := sh.ComposeOpen.Get(); on != open && (on || w.To.Get().Order()) {
+				sh.ComposeOpen.Set(on)
 			}
 		})
 	})
 	cx.Effect(func() {
-		open, target := navigation.Of(sh).ComposeOpen.Get(), navigation.Of(sh).ComposeTo.Get()
+		open, target := sh.ComposeOpen.Get(), sh.ComposeTo.Get()
 		cx.Untrack(func() {
 			if open {
 				w.Lined.Set(nil)
@@ -69,13 +68,13 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 			for _, part := range []*core.Signal[bool]{w.Finding, w.Projects, w.Branches, w.Checking, w.Options} {
 				part.Set(false)
 			}
-			navigation.Of(sh).ComposeTo.Set(navigation.ComposeTarget{})
-			navigation.Of(sh).ComposeDictate.Set(false)
+			sh.ComposeTo.Set(navigation.ComposeTarget{})
+			sh.ComposeDictate.Set(false)
 		})
 	})
 	// The page may open before the host has said who there is. Who comes later joins the line, and is chosen if the page waits for them.
 	cx.Effect(func() {
-		if !navigation.Of(sh).ComposeOpen.Get() {
+		if !sh.ComposeOpen.Get() {
 			return
 		}
 		w.Sessions()
@@ -84,7 +83,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 		cx.Untrack(func() {
 			if w.To.Get().Key == "" {
 				typed := h.Draft()
-				w.Begin(cx, navigation.Of(sh).ComposeTo.Get())
+				w.Begin(cx, sh.ComposeTo.Get())
 				// What was typed for nobody yet goes to who is chosen now. What waited here for a session stays.
 				if to := w.To.Get(); typed != w.Found && to.Key != "" && to.Provider == "" {
 					waiting := w.Read(to)
@@ -101,7 +100,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 	cx.Effect(func() {
 		on := h.Project() != nil
 		cx.Untrack(func() {
-			if on && !placed && navigation.Of(sh).ComposeOpen.Get() {
+			if on && !placed && sh.ComposeOpen.Get() {
 				if !h.HasUnassigned() {
 					w.Found = h.Draft()
 				}
@@ -116,7 +115,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 		cx.Untrack(func() {
 			to := w.To.Get()
 			switch {
-			case !navigation.Of(sh).ComposeOpen.Get() || to.Provider == "" || provider == "" || provider == to.Provider:
+			case !sh.ComposeOpen.Get() || to.Provider == "" || provider == "" || provider == to.Provider:
 			case !h.ConfigChosen() && slices.Contains(w.Sessions(), to):
 				h.SetProvider(to.Provider)
 			default:
@@ -125,7 +124,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 		})
 	})
 	cx.Cleanup(w.Close)
-	return core.Show{When: navigation.Of(sh).ComposeOpen.Get, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: sh.ComposeOpen.Get, Then: func(cx *core.Scope) core.Node {
 		return core.Modal{TestID: "compose", Animation: core.ModalSlide, Presentation: core.ModalFullScreen, LabelFunc: func() string { return locales.PhoneNewConversation(cx) },
 			OnRequestClose: func(string) {
 				if w.Finding.GetUntracked() {

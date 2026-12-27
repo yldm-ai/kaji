@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 )
 

@@ -4,9 +4,8 @@ package palette
 import (
 	"sync"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
-
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
 // The compact layout's roles past the ones NSGo's components read. DESIGN.md at the repository root describes the language and package phone holds its parts.

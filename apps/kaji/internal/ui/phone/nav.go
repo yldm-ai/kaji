@@ -3,10 +3,9 @@ package phone
 import (
 	"slices"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 )
 
 // Levels are what a page opens within itself in its own place, such as a search or a form over a list. While one is open it takes back, from the header and the system alike, before the page leaves. The shell provides them to each page; a page adds its own with InPage.

@@ -5,10 +5,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/palette"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 

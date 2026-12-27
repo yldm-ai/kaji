@@ -8,17 +8,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
-
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
-
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -429,9 +427,9 @@ func groupFaces(cx *core.Scope, app *state.AppState, size core.Points, members f
 		return core.Show{When: func() bool { return len(members()) > i }, Then: func(cx *core.Scope) core.Node {
 			a := phone.FaceAvatar{Size: small, Face: func() string {
 				if m := members(); i < len(m) {
-					return phone.BotFace(app, m[i])
+					return portraits.BotFace(app, m[i])
 				}
-				return phone.BotFace(app, protocol.Bot{})
+				return portraits.BotFace(app, protocol.Bot{})
 			}}
 			if i > 0 {
 				a.Badge = badge

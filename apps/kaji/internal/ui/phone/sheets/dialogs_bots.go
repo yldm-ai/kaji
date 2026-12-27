@@ -11,6 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -141,7 +142,7 @@ func NewBotGroupSheet(cx *core.Scope, app *state.AppState, f formdata.NewBotGrou
 		}},
 		core.Each(bots.Bots.Get, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
 			bot := core.Untracked(cx, b)
-			face := phone.FaceAvatar{Size: phone.AvatarQueue, Face: func() string { return phone.BotFace(app, b()) }}
+			face := phone.FaceAvatar{Size: phone.AvatarQueue, Face: func() string { return portraits.BotFace(app, b()) }}
 			return core.Group{
 				checkRow(cx, "bot-group-member-"+bot.Handle, face, func() string { return b().Name }, func() string { return b().Purpose }, phone.TypeMeta, func() bool { return slices.Contains(f.Members(), bot.ID) }, func(bool) { f.Toggle(bot.ID) }),
 				phone.Hairline(cx, phone.LabelEdge),
