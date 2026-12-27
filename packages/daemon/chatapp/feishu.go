@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -25,7 +27,9 @@ import (
 
 const (
 	// feishuLimit keeps a message readable. Feishu itself takes 150 KB.
-	feishuLimit   = 10_000
+	feishuLimit = 10_000
+	// feishuPicture is the largest picture Feishu takes as one.
+	feishuPicture = 10 << 20
 	feishuTimeout = 30 * time.Second
 )
 
@@ -98,6 +102,7 @@ func (f *feishu) Listen(ctx context.Context, ready func(Account), got func(Messa
 	defer stop()
 	events := dispatcher.NewEventDispatcher("", "").OnP2MessageReceiveV1(func(_ context.Context, e *larkim.P2MessageReceiveV1) error {
 		if m, ok := feishuMessage(e, me.OpenID); ok {
+			m.Files = f.files(m.Message, larkcore.StringValue(e.Event.Message.MessageType), larkcore.StringValue(e.Event.Message.Content))
 			take(m)
 		}
 		return nil
@@ -236,51 +241,147 @@ func feishuText(kind, content string) string {
 	return ""
 }
 
+// files are the files of a message by what its content names.
+func (f *feishu) files(message, kind, content string) []File {
+	file := func(key, sort, name, mimeType string) File {
+		return File{Name: name, MimeType: mimeType, open: func(ctx context.Context) (io.ReadCloser, error) {
+			resp, err := f.im.MessageResource.Get(ctx, larkim.NewGetMessageResourceReqBuilder().MessageId(message).FileKey(key).Type(sort).Build())
+			if err != nil {
+				return nil, err
+			}
+			if !resp.Success() || resp.File == nil {
+				return nil, resp.CodeError
+			}
+			return io.NopCloser(resp.File), nil
+		}}
+	}
+	var body struct {
+		ImageKey string `json:"image_key"`
+		FileKey  string `json:"file_key"`
+		FileName string `json:"file_name"`
+		Content  [][]struct {
+			ImageKey string `json:"image_key"`
+			FileKey  string `json:"file_key"`
+		} `json:"content"`
+	}
+	_ = json.Unmarshal([]byte(content), &body)
+	var out []File
+	switch {
+	case kind == "image" && body.ImageKey != "":
+		out = append(out, file(body.ImageKey, "image", "photo", ""))
+	case kind == "audio" && body.FileKey != "":
+		voice := file(body.FileKey, "file", "voice.ogg", audioType)
+		voice.Voice = true
+		out = append(out, voice)
+	case kind == "file" && body.FileKey != "", kind == "media" && body.FileKey != "":
+		out = append(out, file(body.FileKey, "file", body.FileName, ""))
+	case kind == "post":
+		for _, parts := range body.Content {
+			for _, p := range parts {
+				// A video has the key of its first picture as well.
+				if p.FileKey != "" {
+					out = append(out, file(p.FileKey, "file", "video.mp4", "video/mp4"))
+				} else if p.ImageKey != "" {
+					out = append(out, file(p.ImageKey, "image", "photo", ""))
+				}
+			}
+		}
+	}
+	return out
+}
+
+func (f *feishu) SendFile(ctx context.Context, to Address, file Upload) error {
+	var kind string
+	var content map[string]string
+	if err := withRetry(ctx, func() error {
+		if file.picture() && len(file.Data) <= feishuPicture {
+			resp, err := f.im.Image.Create(ctx, larkim.NewCreateImageReqBuilder().Body(
+				larkim.NewCreateImageReqBodyBuilder().ImageType(larkim.CreateImageImageTypeMessage).Image(file.reader()).Build(),
+			).Build())
+			if err != nil {
+				return err
+			}
+			if !resp.Success() || resp.Data == nil {
+				return resp.CodeError
+			}
+			kind, content = larkim.MsgTypeImage, map[string]string{"image_key": larkcore.StringValue(resp.Data.ImageKey)}
+			return nil
+		}
+		resp, err := f.im.File.Create(ctx, larkim.NewCreateFileReqBuilder().Body(
+			larkim.NewCreateFileReqBodyBuilder().FileType(feishuFileType(file.Name)).FileName(file.Name).File(file.reader()).Build(),
+		).Build())
+		if err != nil {
+			return err
+		}
+		if !resp.Success() || resp.Data == nil {
+			return resp.CodeError
+		}
+		kind, content = larkim.MsgTypeFile, map[string]string{"file_key": larkcore.StringValue(resp.Data.FileKey)}
+		return nil
+	}, feishuAgain); err != nil {
+		return err
+	}
+	return f.sendContent(ctx, to, kind, content, to.Thread != "")
+}
+
+// feishuFileType is the kind Feishu shows a file as.
+func feishuFileType(name string) string {
+	switch ext := strings.TrimPrefix(strings.ToLower(path.Ext(name)), "."); ext {
+	case "pdf", "doc", "xls", "ppt", "mp4":
+		return ext
+	case "docx", "xlsx", "pptx":
+		return ext[:3]
+	}
+	return larkim.CreateFileFileTypeStream
+}
+
 // feishuTag is how a text calls a person or everybody, which an answer must not do.
 var feishuTag = regexp.MustCompile(`(?i)<(/?at\b)`)
 
 func (f *feishu) Send(ctx context.Context, to Address, text string) error {
 	for i, part := range split(feishuTag.ReplaceAllString(text, "<\u200b$1"), feishuLimit) {
-		content, err := json.Marshal(map[string]string{"text": part})
-		if err != nil {
-			return err
-		}
-		// The same one again lets Feishu drop a message that arrived although the call failed.
-		once := rand.Text()
-		reply := func() error {
-			resp, err := f.im.Message.Reply(ctx, larkim.NewReplyMessageReqBuilder().MessageId(to.Message).Body(
-				larkim.NewReplyMessageReqBodyBuilder().MsgType(larkim.MsgTypeText).Content(string(content)).ReplyInThread(to.Thread != "").Uuid(once).Build(),
-			).Build())
-			if err == nil && !resp.Success() {
-				err = resp.CodeError
-			}
-			return err
-		}
-		write := func() error {
-			resp, err := f.im.Message.Create(ctx, larkim.NewCreateMessageReqBuilder().ReceiveIdType(larkim.CreateMessageV1ReceiveIDTypeChatId).Body(
-				larkim.NewCreateMessageReqBodyBuilder().ReceiveId(to.Chat).MsgType(larkim.MsgTypeText).Content(string(content)).Uuid(once).Build(),
-			).Build())
-			if err == nil && !resp.Success() {
-				err = resp.CodeError
-			}
-			return err
-		}
 		// Only a reply stays in a topic. Elsewhere the first part says what it answers.
-		if i == 0 || to.Thread != "" {
-			err = withRetry(ctx, reply, feishuAgain)
-			if refused, ok := errors.AsType[larkcore.CodeError](err); !ok || refused.Code != feishuGone {
-				if err != nil {
-					return err
-				}
-				continue
-			}
-			// The message it answers was deleted meanwhile.
-		}
-		if err := withRetry(ctx, write, feishuAgain); err != nil {
+		if err := f.sendContent(ctx, to, larkim.MsgTypeText, map[string]string{"text": part}, i == 0 || to.Thread != ""); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// sendContent sends one message, as an answer to the one in to when asReply is set and that one still exists.
+func (f *feishu) sendContent(ctx context.Context, to Address, kind string, body map[string]string, asReply bool) error {
+	content, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	// The same one again lets Feishu drop a message that arrived although the call failed.
+	once := rand.Text()
+	reply := func() error {
+		resp, err := f.im.Message.Reply(ctx, larkim.NewReplyMessageReqBuilder().MessageId(to.Message).Body(
+			larkim.NewReplyMessageReqBodyBuilder().MsgType(kind).Content(string(content)).ReplyInThread(to.Thread != "").Uuid(once).Build(),
+		).Build())
+		if err == nil && !resp.Success() {
+			err = resp.CodeError
+		}
+		return err
+	}
+	write := func() error {
+		resp, err := f.im.Message.Create(ctx, larkim.NewCreateMessageReqBuilder().ReceiveIdType(larkim.CreateMessageV1ReceiveIDTypeChatId).Body(
+			larkim.NewCreateMessageReqBodyBuilder().ReceiveId(to.Chat).MsgType(kind).Content(string(content)).Uuid(once).Build(),
+		).Build())
+		if err == nil && !resp.Success() {
+			err = resp.CodeError
+		}
+		return err
+	}
+	if asReply {
+		err := withRetry(ctx, reply, feishuAgain)
+		if refused, ok := errors.AsType[larkcore.CodeError](err); !ok || refused.Code != feishuGone {
+			return err
+		}
+		// The message it answers was deleted meanwhile.
+	}
+	return withRetry(ctx, write, feishuAgain)
 }
 
 // feishuAgain reports whether a call that failed can work later.
