@@ -383,6 +383,7 @@ var Parameters = map[string][]string{
 	"BoardCardClosingIssue":             {"issue"},
 	"ArenaKept":                         {"kept", "entered"},
 	"ArenaLaunched":                     {"count"},
+	"BrowserDesignSendAll":              {"count"},
 	"McpWorks":                          {"count"},
 	"McpFindShort":                      {"count"},
 	"McpFindFrom":                       {"title", "name"},
@@ -1141,6 +1142,7 @@ type Translation struct {
 	BoardCardClosingIssue             func(issue string) string
 	ArenaKept                         func(kept string, entered string) string
 	ArenaLaunched                     func(count int) string
+	BrowserDesignSendAll              func(count int) string
 	McpWorks                          func(count int) string
 	McpFindShort                      func(count string) string
 	McpFindFrom                       func(title string, name string) string
@@ -2957,6 +2959,7 @@ const (
 	textBrowserDesignNothing
 	textBrowserDesignInstruction
 	textBrowserDesignSend
+	textBrowserDesignArea
 	textExplorerPorts
 	textExplorerPortsEmpty
 	textExplorerPortsPreview
@@ -7276,6 +7279,7 @@ var keyOfText = [numTexts]string{
 	"browserDesignNothing",
 	"browserDesignInstruction",
 	"browserDesignSend",
+	"browserDesignArea",
 	"explorerPorts",
 	"explorerPortsEmpty",
 	"explorerPortsPreview",
@@ -11588,11 +11592,12 @@ Check failed
 Check again
 Saved workspace environment
 Design Mode
-Click any element in the page to capture its selector, HTML, and computed CSS for your session.
+Click an element or draw a frame around an area, as many as you like, and say what to change in each.
 Pick active element
 No element could be picked. Click one in the page.
 Describe the visual tweak you want…
 Send to Session
+Area
 Ports
 No listening TCP ports detected
 Preview
@@ -15905,11 +15910,12 @@ CLI で作成されたものを隠す
 もう一度チェック
 ワークスペースの環境変数を保存しました
 デザインモード
-ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
+要素をクリックするか、範囲をドラッグして囲んでください。いくつでも選べ、それぞれに変更内容を書けます。
 要素を取得
 要素を選択できませんでした。ページ内の要素をクリックしてください。
 修正したいUIの詳細を入力…
 セッションに送信
+範囲
 ポート
 リッスン中の TCP ポートはありません
 プレビュー
@@ -20222,11 +20228,12 @@ GitHub 项目
 重新检查
 已保存工作区环境变量
 设计模式
-点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
+点击元素，或拖动框选一个区域；可以选多处，并分别写明要改什么。
 捕获当前元素
 未能选取元素，请在页面中点击一个元素。
 输入希望会话修改的视觉或交互细节…
 发送给会话
+区域
 端口
 未检测到正在监听的 TCP 端口
 预览
@@ -23556,6 +23563,7 @@ func init() {
 		i18n.MessageSpec{Key: "boardCardClosingIssue", Params: []i18n.Param{{Name: "issue", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaKept", Params: []i18n.Param{{Name: "kept", Kind: i18n.ParamString}, {Name: "entered", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaLaunched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "browserDesignSendAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpWorks", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpFindShort", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "mcpFindFrom", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}, {Name: "name", Kind: i18n.ParamString}}},
@@ -24756,6 +24764,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ArenaLaunched != nil {
 		s.ArenaLaunched = t.ArenaLaunched
+	}
+	if t.BrowserDesignSendAll != nil {
+		s.BrowserDesignSendAll = t.BrowserDesignSendAll
 	}
 	if t.McpWorks != nil {
 		s.McpWorks = t.McpWorks
@@ -46365,7 +46376,7 @@ func BrowserDesignMode(cx *core.Scope) string { return textFor(cx, textBrowserDe
 // BrowserDesignMode is the package's BrowserDesignMode in the language of msgs.
 func (msgs Messages) BrowserDesignMode() string { return msgs.text(textBrowserDesignMode) }
 
-// BrowserDesignHint says "Click any element in the page to capture its selector, HTML, and computed CSS for your session."
+// BrowserDesignHint says "Click an element or draw a frame around an area, as many as you like, and say what to change in each."
 // in the language the app shows under cx.
 func BrowserDesignHint(cx *core.Scope) string { return textFor(cx, textBrowserDesignHint) }
 
@@ -46407,6 +46418,80 @@ func BrowserDesignSend(cx *core.Scope) string { return textFor(cx, textBrowserDe
 
 // BrowserDesignSend is the package's BrowserDesignSend in the language of msgs.
 func (msgs Messages) BrowserDesignSend() string { return msgs.text(textBrowserDesignSend) }
+
+// BrowserDesignSendAll says "{count, plural, other {Send # changes}}"
+// in the language the app shows under cx.
+func BrowserDesignSendAll(cx *core.Scope, count int) string {
+	return For(cx).BrowserDesignSendAll(count)
+}
+
+// BrowserDesignSendAll is the package's BrowserDesignSendAll in the language of msgs.
+func (msgs Messages) BrowserDesignSendAll(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserDesignSendAll(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserDesignSendAll", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserDesignSendAll; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserDesignSendAll", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserDesignSendAll; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			default:
+				b.WriteString("Send ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" changes")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString("件の変更を送信")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("发送 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 处修改")
+			}
+			return b.String()
+		}
+	}
+}
+
+// BrowserDesignArea says "Area"
+// in the language the app shows under cx.
+func BrowserDesignArea(cx *core.Scope) string { return textFor(cx, textBrowserDesignArea) }
+
+// BrowserDesignArea is the package's BrowserDesignArea in the language of msgs.
+func (msgs Messages) BrowserDesignArea() string { return msgs.text(textBrowserDesignArea) }
 
 // ExplorerPorts says "Ports"
 // in the language the app shows under cx.

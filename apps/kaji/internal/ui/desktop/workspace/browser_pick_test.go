@@ -60,8 +60,8 @@ func TestPickButtonShowsOnlyWhatThePageAnswered(t *testing.T) {
 			app.Advance(6 * time.Second)
 			app.Settle()
 			var got string
-			if p := s.BrowserPickedElement.GetUntracked(); p != nil {
-				got = p.Selector
+			if picks := s.BrowserSelectedPicks.GetUntracked(); len(picks) > 0 {
+				got = picks[0].Selector
 			}
 			if got != tc.picked {
 				t.Fatalf("picked %q, want %q", got, tc.picked)
@@ -118,11 +118,71 @@ func TestDesignModeGivesThePagesBack(t *testing.T) {
 
 	app.Press("id:btn-browser-design-mode")
 	check("turned on again", false, true)
-	app.Post(func() { s.SendDesignPickToSession(state.BrowserElementPick{Tag: "button", Selector: "#pay"}, "") })
+	app.Post(func() {
+		s.AddBrowserPick(state.BrowserElementPick{Tag: "button", Selector: "#pay"})
+		s.SendBrowserPicks()
+	})
 	check("an element was sent", false, false)
 	app.PostMessage("id:browser-webview-"+second, `{"type":"kaji-design-pick","tag":"a","selector":"#late"}`)
 	app.Settle()
-	if s.BrowserPickedElement.GetUntracked() != nil {
+	if len(s.BrowserSelectedPicks.GetUntracked()) != 0 {
 		t.Error("an element is picked outside design mode")
+	}
+}
+
+// TestSeveralPicksAreListedAndMarked picks an element twice and an area once on a page, writes what to change, and removes one: the list and the numbers in the page stay the same, and writing asks nothing of the page.
+func TestSeveralPicksAreListedAndMarked(t *testing.T) {
+	var s *state.AppState
+	var id string
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
+		s.Projects.Set([]protocol.Project{{ID: "p", Name: "orders"}})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", ProjectID: "p", Title: "Orders", Cwd: "/work", CreatedAt: cx.WallTime()}})
+		s.SelectedWorkspaceID.Set("w")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneBrowser)
+		id = s.Browser.OpenTab("w", "http://localhost:3000/", true, false).ID
+		return BrowserPane(cx, s)
+	}, nsgotest.Size(900, 700), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Locale: "en", HasWebView: true}))
+	app.Settle()
+	page := "id:browser-webview-" + id
+	marks := func() (last string, n int) {
+		for _, c := range app.FindMounted(page).WebCommands {
+			if strings.HasPrefix(c.Value, "window.__kajiDesignMark&&") {
+				last, n = c.Value, n+1
+			}
+		}
+		return last, n
+	}
+	app.Press("id:btn-browser-design-mode")
+	app.Settle()
+	const button = `{"type":"kaji-design-pick","kind":"element","tag":"button","selector":"#pay","rect":{"x":10,"y":20,"w":80,"h":30},"scroll":{"x":0,"y":100},"url":"http://localhost:3000/"}`
+	app.PostMessage(page, button)
+	app.Settle()
+	app.PostMessage(page, `{"type":"kaji-design-pick","kind":"area","tag":"main","selector":"main","rect":{"x":5,"y":6,"w":300,"h":200},"scroll":{"x":0,"y":0},"url":"http://localhost:3000/"}`)
+	app.Settle()
+	app.Type("id:browser-design-note-1", "Make it blue")
+	app.PostMessage(page, button)
+	app.Settle()
+	picks := s.BrowserSelectedPicks.GetUntracked()
+	if len(picks) != 2 || picks[0].Note != "Make it blue" || picks[1].Kind != state.BrowserPickArea {
+		t.Fatalf("the picks are %+v", picks)
+	}
+	before, n := marks()
+	if !strings.Contains(before, `{"n":1,"x":10,"y":120,"w":80,"h":30},{"n":2,"x":5,"y":6,"w":300,"h":200}`) {
+		t.Fatalf("the page was asked to mark %s", before)
+	}
+	app.Type("id:browser-design-note-2", "More space")
+	app.Settle()
+	if _, after := marks(); after != n {
+		t.Fatalf("writing a note marked the page %d times more", after-n)
+	}
+	app.Press("id:browser-design-remove-1")
+	app.Settle()
+	if after, _ := marks(); !strings.Contains(after, `[{"n":1,"x":5`) {
+		t.Fatalf("after the removal the page was asked to mark %s", after)
+	}
+	if got := app.Find("id:browser-design-note-2").Text; got != "More space" {
+		t.Fatalf("the note of the area became %q", got)
 	}
 }

@@ -2942,7 +2942,7 @@ workspaceEnvSaved:
 browserDesignMode:
   message: デザインモード
 browserDesignHint:
-  message: ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
+  message: "要素をクリックするか、範囲をドラッグして囲んでください。いくつでも選べ、それぞれに変更内容を書けます。"
 browserDesignCaptureSample:
   message: 要素を取得
 browserDesignNothing:
@@ -2951,6 +2951,10 @@ browserDesignInstruction:
   message: 修正したいUIの詳細を入力…
 browserDesignSend:
   message: セッションに送信
+browserDesignSendAll:
+  message: "{count, plural, other {#件の変更を送信}}"
+browserDesignArea:
+  message: "範囲"
 explorerPorts:
   message: ポート
 explorerPortsEmpty:
