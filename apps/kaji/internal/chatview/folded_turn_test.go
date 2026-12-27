@@ -61,3 +61,68 @@ func TestTheNoteOfGivenUpChecksIsInNoToolGroup(t *testing.T) {
 		t.Fatalf("keys = %v, want %v", got, want)
 	}
 }
+
+// The note that Kaji stopped reporting failed checks is not a tool call: it does not count toward a folded turn's summary and does not fold a turn that had no other work.
+func TestGivenUpChecksIsNotCountedAsFoldedWork(t *testing.T) {
+	bash := func(seq int64) protocol.TimelineRow {
+		return tool(seq, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCompleted)
+	}
+	givenUp := protocol.TimelineRow{
+		Sequence: 3,
+		Item:     protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolName: "checks_given_up", ToolStatus: protocol.ToolCallCompleted},
+	}
+
+	withWork := []protocol.TimelineRow{user(1, "fix it"), bash(2), givenUp, bash(4), reply(5, "Done.")}
+	out := Project(withWork, DisplayCollapseTurns, false, nil)
+	if got, want := keys(out), []string{"r:1", "t:1", "r:3", "r:5"}; !slices.Equal(got, want) {
+		t.Fatalf("keys = %v, want %v", got, want)
+	}
+	if want := (Summary{Commands: 2}); out[1].Summary != want {
+		t.Fatalf("summary = %+v, want %+v", out[1].Summary, want)
+	}
+
+	onlyNotice := []protocol.TimelineRow{user(1, "fix it"), {Sequence: 2, Item: givenUp.Item}, reply(3, "Done.")}
+	if got, want := keys(Project(onlyNotice, DisplayCollapseTurns, false, nil)), []string{"r:1", "r:2", "r:3"}; !slices.Equal(got, want) {
+		t.Fatalf("only checks_given_up: keys = %v, want %v", got, want)
+	}
+}
+
+// In a cached timeline, changing an auto-review row from allowed to refused or a notice invalidates the cache so the row stays visible in its folded turn.
+func TestCachedProjectionTracksAutoReviewChanges(t *testing.T) {
+	bash := func(seq int64) protocol.TimelineRow {
+		return tool(seq, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCompleted)
+	}
+	var rows []protocol.TimelineRow
+	seq := int64(1)
+	for range 25 {
+		rows = append(rows, user(seq, "hi"), bash(seq+1), reply(seq+2, "ok"))
+		seq += 3
+	}
+	reviewSeq := seq + 2
+	rows = append(rows,
+		user(seq, "run"),
+		bash(seq+1),
+		protocol.TimelineRow{Sequence: reviewSeq, Item: protocol.TimelineItem{Type: protocol.TimelineAutoReview, AutoReview: &protocol.AutoReview{Decision: protocol.AutoReviewAllow}}},
+		bash(seq+3),
+		reply(seq+4, "done"),
+	)
+	hasRow := func(entries []Entry, key string) bool {
+		for _, e := range entries {
+			if e.Key == key {
+				return true
+			}
+		}
+		return false
+	}
+	if hasRow(Project(rows, DisplayCollapseTurns, false, nil), rowKey(reviewSeq)) {
+		t.Fatal("allowed auto-review row should fold away")
+	}
+	rows[len(rows)-3].Item.AutoReview = &protocol.AutoReview{Decision: protocol.AutoReviewBlock}
+	if !hasRow(Project(rows, DisplayCollapseTurns, false, nil), rowKey(reviewSeq)) {
+		t.Fatal("refused auto-review row disappeared in cached projection")
+	}
+	rows[len(rows)-3].Item.AutoReview = &protocol.AutoReview{Decision: protocol.AutoReviewAsk, Notice: true}
+	if !hasRow(Project(rows, DisplayCollapseTurns, false, nil), rowKey(reviewSeq)) {
+		t.Fatal("auto-review notice row disappeared in cached projection")
+	}
+}

@@ -191,13 +191,21 @@ func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 	if td := it.TurnDiff; td != nil {
 		y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
 	}
-	rare := uint64(len(it.Title)) | uint64(len(it.VisualID)) | uint64(len(it.ErrorCode)) | uint64(len(it.Interrupted)) |
+	rare := uint64(len(it.Title)) | uint64(len(it.VisualID)) | uint64(len(it.ErrorCode)) | uint64(len(it.Interrupted)) | uint64(len(it.PluginID)) | uint64(len(it.Severity)) |
 		uint64(uintptr(unsafe.Pointer(it.Goal))) | uint64(uintptr(unsafe.Pointer(it.Compaction))) | uint64(uintptr(unsafe.Pointer(it.Restack))) |
-		uint64(uintptr(unsafe.Pointer(it.Handover))) | uint64(uintptr(unsafe.Pointer(it.Retry))) | uint64(uintptr(unsafe.Pointer(it.Limit))) | uint64(uintptr(unsafe.Pointer(it.Repeat))) | uint64(uintptr(unsafe.Pointer(it.Asked)))
+		uint64(uintptr(unsafe.Pointer(it.Handover))) | uint64(uintptr(unsafe.Pointer(it.Retry))) | uint64(uintptr(unsafe.Pointer(it.Limit))) | uint64(uintptr(unsafe.Pointer(it.Repeat))) | uint64(uintptr(unsafe.Pointer(it.Asked))) |
+		uint64(uintptr(unsafe.Pointer(it.AutoReview))) | uint64(uintptr(unsafe.Pointer(it.Cancel))) | uint64(uintptr(unsafe.Pointer(it.Stall)))
 	if rare != 0 {
-		y ^= strSig(it.Title) ^ (strSig(it.VisualID) << 5) ^ (strSig(it.ErrorCode) << 17) ^ (strSig(it.Interrupted) << 29)
+		y ^= strSig(it.Title) ^ (strSig(it.VisualID) << 5) ^ (strSig(it.ErrorCode) << 17) ^ (strSig(it.Interrupted) << 29) ^ (strSig(it.PluginID) << 11) ^ (strSig(it.Severity) << 23)
 		y ^= uint64(uintptr(unsafe.Pointer(it.Goal))) ^ uint64(uintptr(unsafe.Pointer(it.Compaction))) ^ uint64(uintptr(unsafe.Pointer(it.Restack)))
 		y ^= uint64(uintptr(unsafe.Pointer(it.Handover))) ^ uint64(uintptr(unsafe.Pointer(it.Retry))) ^ uint64(uintptr(unsafe.Pointer(it.Limit))) ^ uint64(uintptr(unsafe.Pointer(it.Repeat))) ^ uint64(uintptr(unsafe.Pointer(it.Asked)))
+		y ^= uint64(uintptr(unsafe.Pointer(it.AutoReview))) ^ uint64(uintptr(unsafe.Pointer(it.Cancel))) ^ uint64(uintptr(unsafe.Pointer(it.Stall)))
+		if ar := it.AutoReview; ar != nil {
+			y ^= strSig(string(ar.Decision)) * 0x517cc1b727220a95
+			if ar.Notice {
+				y ^= 0x9e3779b97f4a7c15
+			}
+		}
 	}
 	return x, y
 }

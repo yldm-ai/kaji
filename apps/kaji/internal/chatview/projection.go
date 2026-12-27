@@ -298,7 +298,7 @@ func accumulateSummary(c *protocol.TimelineRow, s *Summary, edited, read *smallS
 		s.Thoughts++
 		return
 	}
-	if c.Item.Type != protocol.TimelineToolCall || isTurnTriggerPtr(c) {
+	if c.Item.Type != protocol.TimelineToolCall || isTurnTriggerPtr(c) || isChecksGivenUpPtr(c) {
 		return
 	}
 	if callFailed(&c.Item) {
@@ -567,7 +567,7 @@ func summarizeEntries(entries []Entry) (Summary, bool) {
 		case EntryRow:
 			if e.Row.Item.Type == protocol.TimelineAssistantMessage {
 				hasReply = true
-			} else if (e.Row.Item.Type == protocol.TimelineToolCall || e.Row.Item.Type == protocol.TimelineReasoning) && !isTurnTriggerPtr(&e.Row) {
+			} else if (e.Row.Item.Type == protocol.TimelineToolCall || e.Row.Item.Type == protocol.TimelineReasoning) && !isTurnTriggerPtr(&e.Row) && !isChecksGivenUpPtr(&e.Row) {
 				accumulateSummary(&e.Row, &s, &edited, &read)
 			}
 		}
