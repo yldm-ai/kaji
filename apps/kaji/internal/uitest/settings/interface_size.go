@@ -195,7 +195,7 @@ func TextSizeKeys(t *testing.T) {
 	app.Screenshot("text-size-keys/home-20")
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
-	app.Type("id:command-center-palette >> role:textbox", "Default text size")
+	app.Type("id:command-center-palette >> role:textbox", "default text")
 	app.WaitFor("id:command-center-palette >> text:Default text size", 3*time.Second)
 	app.Key("enter")
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
