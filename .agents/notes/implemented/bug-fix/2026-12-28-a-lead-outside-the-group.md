@@ -15,6 +15,11 @@ The daemon refuses such a group and says why. Nothing is saved and nobody is wok
 - **Save the group and return a warning**: the kickoff message has already gone to the wrong member by then.
 - **Add the lead to the members**: a misspelled name cannot be added, and a bot from outside would read along in a group nobody put it into.
 
+## Consequences
+
+- A script that named a lead outside the group and got a group without one now gets an error.
+- An older Kaji that sends such a group is refused as well. Its app names only members.
+
 ## Verification
 
 `TestALeadHasToBeInTheGroup` in `packages/daemon/bots`.
