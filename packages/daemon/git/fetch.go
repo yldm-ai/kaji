@@ -30,6 +30,10 @@ const upstreamFetchInterval = 5 * time.Minute
 // FetchUpstream brings the remote-tracking branch that the branch checked out in cwd pulls from up to date, as FetchBranch does, unless that was done less than upstreamFetchInterval ago. The answer says whether the tracking branch moved, or why nothing was fetched: a detached checkout, and a branch without an upstream on a remote, have nothing to fetch.
 func (s *Service) FetchUpstream(ctx context.Context, cwd string) (protocol.CheckoutFetchUpstreamResponse, error) {
 	var resp protocol.CheckoutFetchUpstreamResponse
+	if gitbin.Missing() {
+		resp.Skipped = protocol.FetchSkippedNotGitRepo
+		return resp, nil
+	}
 	head, err := runGit(ctx, cwd, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil {
 		resp.Skipped = protocol.FetchSkippedDetached
