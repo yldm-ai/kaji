@@ -109,7 +109,7 @@ func NewService(deps Deps) *Service {
 		groupWakes:    make(map[string]*sync.Mutex),
 		chats: chats{
 			runs: make(map[string]*chatRun), problems: make(map[string]string),
-			refused: make(map[string][]protocol.BotConnectorCaller), answered: make(map[string]string),
+			refused: make(map[string][]protocol.BotConnectorCaller), answered: make(map[string]string), halted: make(map[string]bool),
 			telling: make(map[string]bool), plugins: make(map[string]string),
 		},
 	}

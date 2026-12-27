@@ -234,6 +234,60 @@ func TestTelegramConversation(t *testing.T) {
 	tg.silent(t)
 }
 
+// TestTelegramStop stops from the chat what the chat set going, with the messages that wait behind it, also after the conversation began anew.
+func TestTelegramStop(t *testing.T) {
+	tg := newFakeTelegram(t)
+	f, b, _ := telegramBot(t, tg, nil, protocol.BotConnector{})
+	f.provider.reply = func(ctx context.Context, prompt string) string {
+		if strings.Contains(prompt, "takes long") {
+			<-ctx.Done()
+			return ""
+		}
+		return "answer"
+	}
+	allowTelegram(t, f, b, "7")
+	allowTelegram(t, f, b, "8")
+	says := func(want string) {
+		t.Helper()
+		if m := tg.answer(t); !strings.HasPrefix(m["text"], want) {
+			t.Fatalf("answer = %v, want %q", m, want)
+		}
+	}
+	tg.write(7, 7, "/help")
+	says("Write what you want to ask.\n/new starts a new conversation.\n/stop stops what is running.")
+	tg.write(7, 7, "/stop")
+	says("Nothing is running.")
+
+	tg.write(7, 7, "this takes long")
+	<-f.provider.started
+	tg.write(7, 7, "and this waits")
+	tg.write(8, 8, "/stop")
+	says("Nothing is running.")
+	tg.write(7, 7, "/stop")
+	says("Stopped.")
+	tg.silent(t)
+	tg.write(7, 7, "/stop")
+	says("Nothing is running.")
+	tg.write(7, 7, "a new question")
+	if p := <-f.provider.started; !strings.Contains(p, "a new question") {
+		t.Fatalf("after the stop the bot got %q", p)
+	}
+	says("answer")
+
+	tg.write(7, 7, "takes long again")
+	<-f.provider.started
+	tg.write(7, 7, "/new")
+	says("New conversation.")
+	tg.write(7, 7, "/stop")
+	says("Stopped.")
+	tg.silent(t)
+	for _, a := range f.sessions.List("", false) {
+		if due := a.Labels[chatDueLabel]; due != "" || len(a.QueuedMessages) > 0 {
+			t.Errorf("a stopped session still owes %q and holds %d messages", due, len(a.QueuedMessages))
+		}
+	}
+}
+
 func TestTelegramAnswersOnlyWhoIsAllowed(t *testing.T) {
 	tg := newFakeTelegram(t)
 	f, b, _ := telegramBot(t, tg, func(string) string { return "answer" }, protocol.BotConnector{})
