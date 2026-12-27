@@ -1,6 +1,3 @@
-appName:
-  message: Kaji
-  description: The application name.
 NSCameraUsageDescription:
   message: Scan the code your computer shows to pair with it.
   description: Why the system asks for this permission (iOS and macOS).

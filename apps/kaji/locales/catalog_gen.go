@@ -1588,8 +1588,7 @@ var supplied atomic.Pointer[map[string]Translation]
 
 // The indexes of the messages without arguments in the tables.
 const (
-	textAppName = iota
-	textNSCameraUsageDescription
+	textNSCameraUsageDescription = iota
 	textNSMicrophoneUsageDescription
 	textNSSpeechRecognitionUsageDescription
 	textNSLocalNetworkUsageDescription
@@ -5770,7 +5769,6 @@ const (
 // keyOfText is the key of the message without arguments at each
 // index, by which Supply reads a Translation's Texts.
 var keyOfText = [numTexts]string{
-	"appName",
 	"NSCameraUsageDescription",
 	"NSMicrophoneUsageDescription",
 	"NSSpeechRecognitionUsageDescription",
@@ -9950,7 +9948,6 @@ var keyOfText = [numTexts]string{
 
 // textsEn are the messages without arguments in en, one a line.
 var textsEn = i18n.NewTextLines(`
-Kaji
 Scan the code your computer shows to pair with it.
 Dictate messages and talk in your sessions.
 Turn what you say into text.
@@ -14130,7 +14127,6 @@ The voice call is using the microphone
 
 // textsJa are the messages without arguments in ja, one a line.
 var textsJa = i18n.NewTextLines(`
-Kaji
 パソコンに表示されたコードを読み取ってペアリングします。
 メッセージの音声入力とセッションとの会話に使います。
 話した内容を文字にします。
@@ -18310,7 +18306,6 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
 var textsZhHans = i18n.NewTextLines(`
-Kaji
 扫描电脑上显示的二维码来配对。
 用于语音输入消息，以及在会话中对话。
 把你说的话转成文字。
@@ -25402,15 +25397,6 @@ func (msgs Messages) arg(s string) string {
 	}
 	return s
 }
-
-// AppName says "Kaji"
-// in the language the app shows under cx.
-//
-// The application name.
-func AppName(cx *core.Scope) string { return textFor(cx, textAppName) }
-
-// AppName is the package's AppName in the language of msgs.
-func (msgs Messages) AppName() string { return msgs.text(textAppName) }
 
 // NSCameraUsageDescription says "Scan the code your computer shows to pair with it."
 // in the language the app shows under cx.

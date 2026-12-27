@@ -1,5 +1,3 @@
-appName:
-  message: Kaji
 NSCameraUsageDescription:
   message: 扫描电脑上显示的二维码来配对。
 NSMicrophoneUsageDescription:
