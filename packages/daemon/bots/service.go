@@ -49,6 +49,8 @@ type Deps struct {
 	OnSuggestion    func(sug protocol.BotSuggestion)
 	// Admit limits how often outsiders may ask, by a key for whom they ask. Nil sets no limit.
 	Admit func(key string) bool
+	// Transcribe turns a voice message into text. Nil when the daemon has no speech to text.
+	Transcribe func(ctx context.Context, audio []byte, mimeType string) (string, error)
 	// ChatServer replaces the address of the chat services, for tests.
 	ChatServer string
 }
@@ -850,6 +852,9 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		return protocol.BotChatResponse{}, err
 	}
 	sysPrompt := BuildBotSystemPrompt(b, snap)
+	if outside != nil {
+		sysPrompt += "\n\n" + chatFilesPrompt(outside.service)
+	}
 	work, err := s.workContext(b, req)
 	if err != nil {
 		return protocol.BotChatResponse{}, err
