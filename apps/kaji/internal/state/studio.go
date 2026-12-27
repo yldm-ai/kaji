@@ -180,28 +180,41 @@ func (s *StudioState) Dispatch(order protocol.StudioOrder, starter protocol.BotC
 	}()
 }
 func (s *StudioState) Control(item protocol.BotItem, action, check string) {
-	s.ControlMission(item, protocol.StudioControl{Action: action, Check: check})
+	s.ControlMission(item, protocol.StudioControl{Action: action, Check: check}, nil)
 }
 
-func (s *StudioState) ControlMission(item protocol.BotItem, req protocol.StudioControl) {
-	s.controlMission(item, req, nil)
+// ControlMission asks the host for req on item and tells done, which may be nil, whether the host took it.
+func (s *StudioState) ControlMission(item protocol.BotItem, req protocol.StudioControl, done func(ok bool)) {
+	s.controlMission(item, req, func(_ protocol.BotItem, ok bool) {
+		if done != nil {
+			done(ok)
+		}
+	})
 }
 
 func (s *StudioState) FundNext(item protocol.BotItem, budget float64, turns int, done func(protocol.BotItem)) {
-	s.controlMission(item, protocol.StudioControl{Action: "fund-next", BudgetUSD: budget, MaxTurns: turns}, done)
+	s.controlMission(item, protocol.StudioControl{Action: "fund-next", BudgetUSD: budget, MaxTurns: turns}, func(saved protocol.BotItem, ok bool) {
+		if ok {
+			done(saved)
+		}
+	})
 }
 
-func (s *StudioState) controlMission(item protocol.BotItem, req protocol.StudioControl, done func(protocol.BotItem)) {
+func (s *StudioState) controlMission(item protocol.BotItem, req protocol.StudioControl, done func(saved protocol.BotItem, ok bool)) {
 	cl := s.app.Client()
-	if cl == nil || s.Busy.GetUntracked() {
+	if cl == nil {
+		s.app.NotifyError(locales.DaemonNotConnected(s.cx))
+		done(item, false)
+		return
+	}
+	if s.Busy.GetUntracked() {
+		done(item, false)
 		return
 	}
 	s.Busy.Set(true)
 	s.sendControl(cl, item, req, func(saved protocol.BotItem, ok bool) {
 		s.Busy.Set(false)
-		if ok && done != nil {
-			done(saved)
-		}
+		done(saved, ok)
 	})
 }
 
@@ -342,10 +355,12 @@ func (s *StudioState) BroadcastGroup(groupID, content string, done func(bool)) {
 	}()
 }
 
-func (s *StudioState) ReadReports(done func([]protocol.StudioReport)) {
+// ReadReports reads the company's reports and tells done, which always runs, whether the host answered.
+func (s *StudioState) ReadReports(done func(reports []protocol.StudioReport, ok bool)) {
 	cl := s.app.Client()
 	if cl == nil {
-		done(nil)
+		s.app.NotifyError(locales.DaemonNotConnected(s.cx))
+		done(nil, false)
 		return
 	}
 	go func() {
@@ -353,13 +368,15 @@ func (s *StudioState) ReadReports(done func([]protocol.StudioReport)) {
 		defer cancel()
 		reports, err := cl.StudioReports(ctx)
 		s.cx.Post(func() {
-			if s.app.Client() != cl {
-				return
-			}
-			if err != nil {
+			switch {
+			case s.app.Client() != cl:
+				done(nil, false)
+			case err != nil:
 				s.app.NotifyError(err.Error())
+				done(nil, false)
+			default:
+				done(reports, true)
 			}
-			done(reports)
 		})
 	}()
 }

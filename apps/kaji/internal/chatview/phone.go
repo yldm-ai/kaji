@@ -30,10 +30,10 @@ type PhoneEntry struct {
 	// Key is stable while a turn runs and once it is done.
 	Key string
 	// Row is the row of a PhoneRow, and for PhoneFiles the one that carries the turn's diff.
-	Row protocol.TimelineRow
+	Row *protocol.TimelineRow
 	// Turn is the sequence of the row the turn of a PhoneWork starts with, and Steps what the session did in it, oldest first: its tool calls, thoughts and task lists, and once the turn is folded what it said before its answer.
 	Turn  int64
-	Steps []protocol.TimelineRow
+	Steps []*protocol.TimelineRow
 	// Elapsed is how long a finished turn took.
 	Elapsed time.Duration
 	At      time.Time
@@ -47,48 +47,26 @@ func PhoneTurns(rows []protocol.TimelineRow, open, working bool, unfolded func(t
 	if out, ok := phoneTurnsCached(rows, open, working, unfolded); ok {
 		return out
 	}
-	visible := filterVisible(rows)
+	visible := keepVisible(rows)
 	if len(visible) == 0 {
 		return nil
 	}
-	initCap := len(visible) / 3
-	if initCap < 8 {
-		initCap = len(visible)
-	}
-	out := make([]PhoneEntry, 0, initCap)
-	var restScratch []PhoneEntry
-	var last time.Time
-	for start := 0; start < len(visible); {
-		end := start + 1
-		for end < len(visible) && !isTurnTriggerPtr(&visible[end]) && continuesTurnPtr(&visible[end-1], &visible[end]) {
-			end++
-		}
-		turn := visible[start:end]
-		if first := &turn[0]; !first.Timestamp.IsZero() && first.Timestamp.Sub(last) >= timeGap {
-			out = append(out, PhoneEntry{Kind: PhoneTime, Key: atKey(first.Sequence), At: first.Timestamp})
-		}
-		latest := end == len(visible)
-		out, restScratch = appendPhoneTurn(out, restScratch[:0], turn, latest && open, latest && working, unfolded)
-		last = turn[len(turn)-1].Timestamp
-		start = end
-	}
-	return out
+	return appendPhoneTurnsSlice(make([]PhoneEntry, 0, max(8, len(visible)/3)), nil, visible, time.Time{}, open, working, unfolded)
 }
 
-func appendPhoneTurn(out, rest []PhoneEntry, turn []protocol.TimelineRow, open, working bool, unfolded func(int64) bool) ([]PhoneEntry, []PhoneEntry) {
+func appendPhoneTurn(out, rest []PhoneEntry, turn []*protocol.TimelineRow, open, working bool, unfolded func(int64) bool) ([]PhoneEntry, []PhoneEntry) {
 	id := turn[0].Sequence
 	work := PhoneEntry{Kind: PhoneWork, Key: workKey(id), Turn: id, Live: working, Elapsed: turn[len(turn)-1].Timestamp.Sub(turn[0].Timestamp)}
-	if isTurnTriggerPtr(&turn[0]) {
+	if isTurnTriggerPtr(turn[0]) {
 		out = append(out, PhoneEntry{Kind: PhoneRow, Key: rowKey(turn[0].Sequence), Row: turn[0]})
 	}
 	fold := !open && (unfolded == nil || !unfolded(id))
 	answer := lastReply(turn)
 	var files *protocol.TimelineRow
-	// Fast path: check if all steps form a single contiguous subslice of turn (the common case) to avoid allocating and copying work.Steps.
+	// The steps are most often one stretch of the turn, which needs no list of its own.
 	stepStart, stepEnd := -1, -1
 	contiguous := true
-	for i := range turn {
-		r := &turn[i]
+	for i, r := range turn {
 		if r.Item.TurnDurationMs > 0 {
 			work.Elapsed = time.Duration(r.Item.TurnDurationMs) * time.Millisecond
 		}
@@ -105,20 +83,19 @@ func appendPhoneTurn(out, rest []PhoneEntry, turn []protocol.TimelineRow, open, 
 					stepEnd = i + 1
 				} else {
 					contiguous = false
-					work.Steps = make([]protocol.TimelineRow, 0, len(turn)-1)
+					work.Steps = make([]*protocol.TimelineRow, 0, len(turn)-1)
 					work.Steps = append(work.Steps, turn[stepStart:stepEnd]...)
-					work.Steps = append(work.Steps, *r)
+					work.Steps = append(work.Steps, r)
 				}
 			} else {
-				work.Steps = append(work.Steps, *r)
+				work.Steps = append(work.Steps, r)
 			}
 		default:
-			rest = append(rest, PhoneEntry{Kind: PhoneRow, Key: rowKey(r.Sequence), Row: *r})
+			rest = append(rest, PhoneEntry{Kind: PhoneRow, Key: rowKey(r.Sequence), Row: r})
 		}
 	}
 	if contiguous && stepStart >= 0 {
-		// Its own rows, as a tool group has: the app changes a held row in place as it streams.
-		work.Steps = slices.Clone(turn[stepStart:stepEnd])
+		work.Steps = turn[stepStart:stepEnd:stepEnd]
 	}
 	shown := len(work.Steps) > 0 || working
 	if shown && fold {
@@ -129,7 +106,7 @@ func appendPhoneTurn(out, rest []PhoneEntry, turn []protocol.TimelineRow, open, 
 		out = append(out, work)
 	}
 	if files != nil && !open {
-		out = append(out, PhoneEntry{Kind: PhoneFiles, Key: fileKey(id), Row: *files})
+		out = append(out, PhoneEntry{Kind: PhoneFiles, Key: fileKey(id), Row: files})
 	}
 	return out, rest
 }
@@ -150,7 +127,7 @@ func isStepPtr(r *protocol.TimelineRow) bool {
 }
 
 // lastReply is where the turn's last reply starts, which one provider message may spread over several rows, -1 without one.
-func lastReply(turn []protocol.TimelineRow) int {
+func lastReply(turn []*protocol.TimelineRow) int {
 	for i := len(turn) - 1; i >= 0; i-- {
 		if turn[i].Item.Type != protocol.TimelineAssistantMessage {
 			continue
@@ -189,11 +166,29 @@ func isReadStepPtr(r *protocol.TimelineRow) bool {
 
 // Steps groups what the session did into steps. Of the task lists only the latest is one, at the place of the first.
 func Steps(rows []protocol.TimelineRow) []Step {
+	// The steps keep their own rows, as the app changes a held row in place as it streams.
+	return stepsOf(slices.Clone(rows))
+}
+
+// StepList groups the work of the entry as Steps does.
+func (e PhoneEntry) StepList() []Step {
+	rows := make([]protocol.TimelineRow, len(e.Steps))
+	for i, r := range e.Steps {
+		rows[i] = *r
+	}
+	return stepsOf(rows)
+}
+
+// Summary counts the work of the entry.
+func (e PhoneEntry) Summary() Summary {
+	s, _ := summarizeRowsAndReply(e.Steps)
+	return s
+}
+
+func stepsOf(rows []protocol.TimelineRow) []Step {
 	if len(rows) == 0 {
 		return nil
 	}
-	// The steps keep their own rows, as the app changes a held row in place as it streams.
-	rows = slices.Clone(rows)
 	out := make([]Step, 0, len(rows))
 	todo := -1
 	// Track contiguous subslice bounds of the tail Step when it is a read run directly aliasing rows.
@@ -236,9 +231,9 @@ func Steps(rows []protocol.TimelineRow) []Step {
 }
 
 // CurrentCall is the tool call that runs now, false between calls.
-func CurrentCall(rows []protocol.TimelineRow) (protocol.TimelineRow, bool) {
+func CurrentCall(rows []*protocol.TimelineRow) (protocol.TimelineRow, bool) {
 	for i := len(rows) - 1; i >= 0; i-- {
-		r := &rows[i]
+		r := rows[i]
 		if r.Item.Type == protocol.TimelineToolCall && isRunningPtr(r) {
 			return *r, true
 		}

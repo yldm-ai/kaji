@@ -24,12 +24,14 @@ func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(str
 	refresh := func() {
 		confirm.Set("")
 		busy.Set(true)
-		game.ReadReports(func(rows []protocol.StudioReport) {
+		game.ReadReports(func(rows []protocol.StudioReport, ok bool) {
 			if lifetime.Err() != nil {
 				return
 			}
-			reports = rows
-			page.Set(0)
+			if ok {
+				reports = rows
+				page.Set(0)
+			}
 			busy.Set(false)
 		})
 	}

@@ -9,10 +9,10 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// suggestedReplies are the replies the last turn suggests, in a row over the empty message box. Tab in the box takes the first one.
+// suggestedReplies are the replies after the last turn, to go on with one that was cut short among them, in a row over the empty message box. Tab in the box takes the first one.
 func suggestedReplies(cx *core.Scope, app *state.AppState, focused func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	list := core.NewMemoFunc(cx, app.SuggestedReplies.List, nil).Get
+	list := core.NewMemoFunc(cx, app.SuggestedReplies.Offered, nil).Get
 	return core.Show{When: func() bool { return len(list()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.View{
 			TestID:    "suggested-replies",

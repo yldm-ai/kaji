@@ -45,7 +45,7 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 		if !t.stepsOpen.Get() {
 			return nil
 		}
-		return chatview.Steps(entry().Steps)
+		return entry().StepList()
 	}, nil).Get
 	steps := core.NewMemoFunc(cx, func() []chatview.Step {
 		all := allSteps()

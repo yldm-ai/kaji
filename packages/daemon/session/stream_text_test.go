@@ -120,6 +120,7 @@ func TestTextIsPassedOnBeforeWhatFollowsIt(t *testing.T) {
 		"tool":       func(p *streamProbe) { p.sink.OnToolCallStart("c-1", "Bash", nil) },
 		"todos":      func(p *streamProbe) { p.sink.OnTodos([]protocol.TodoItem{{ID: "1"}}) },
 		"notice":     func(p *streamProbe) { p.sink.OnNotice("info", "note") },
+		"compaction": func(p *streamProbe) { p.sink.OnCompaction(protocol.CompactionDetail{}) },
 		"reasoning":  func(p *streamProbe) { p.sink.OnReasoningDelta("why") },
 		"end":        func(p *streamProbe) { p.sink.finalize(1, "m", nil) },
 		"new daemon": func(p *streamProbe) { p.sink.leave() },
@@ -208,6 +209,36 @@ func TestResumedTurnCompletesTextThatWasNotSaved(t *testing.T) {
 		}
 		if got := p.deltas(); got != "lo world" {
 			t.Fatalf("sent %q after what the clients had", got)
+		}
+	})
+}
+
+// A compaction the agent did by itself shows in its turn and counts, once, also when the next daemon hears of it again.
+func TestAgentsOwnCompactionIsRecordedOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newStreamProbe(t)
+		done := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 182000, AfterTokens: 31000}
+		p.sink.OnAssistantDelta("Half of it is done.")
+		p.sink.OnCompaction(done)
+		rows, err := p.mgr.store.TurnRows(p.sink.sessionID, "turn-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, _ := p.mgr.Get(p.sink.sessionID)
+		if len(rows) != 2 || rows[1].Item.Type != protocol.TimelineCompaction || *rows[1].Item.Compaction != done || snap.CompactionCount != 1 || snap.LastSequence != rows[1].Sequence {
+			t.Fatalf("rows %+v, %d compactions up to row %d", rows, snap.CompactionCount, snap.LastSequence)
+		}
+
+		next := p.mgr.newSink(p.sink.la, snap, "turn-1")
+		next.resume(rows)
+		next.OnAssistantDelta("Half of it is done.")
+		next.OnCompaction(done)
+		if again, _ := p.mgr.Get(p.sink.sessionID); len(p.stored()) != 2 || again.CompactionCount != 1 {
+			t.Fatalf("%d rows and %d compactions after a restart", len(p.stored()), again.CompactionCount)
+		}
+		next.OnCompaction(done)
+		if again, _ := p.mgr.Get(p.sink.sessionID); len(p.stored()) != 3 || again.CompactionCount != 2 {
+			t.Fatalf("%d rows and %d compactions after the second one", len(p.stored()), again.CompactionCount)
 		}
 	})
 }

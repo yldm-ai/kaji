@@ -22,7 +22,10 @@ func TestRowsFitANarrowConversation(t *testing.T) {
 		return protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: name, ToolName: name, ToolStatus: status, Detail: &d}
 	}
 	for name, item := range map[string]protocol.TimelineItem{
-		"prompt":           {Type: protocol.TimelineUserMessage, Text: long},
+		"prompt": {Type: protocol.TimelineUserMessage, Text: long},
+		"prompt with files": {Type: protocol.TimelineUserMessage, Text: long, Attachments: []protocol.SessionAttachment{
+			{Type: "uploaded_file", Name: path, Path: path}, {Type: "uploaded_file", Name: "picture-of-" + path + ".png", Path: path + ".png", MimeType: "image/png"},
+			{Type: protocol.AttachmentSessionRef, Name: long, Path: "b"}, {Type: protocol.AttachmentFileQuote, Name: path + ":1200-1300", Path: path, Data: long}}},
 		"reply":            {Type: protocol.TimelineAssistantMessage, Text: long, TurnModel: "a-model-with-a-rather-long-name-2026-12-27", TurnDurationMs: 65000},
 		"thought":          {Type: protocol.TimelineReasoning, Text: long},
 		"command":          call("Bash", protocol.ToolCallCompleted, protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./" + path + " -run TestMissingOrders", Output: long}),

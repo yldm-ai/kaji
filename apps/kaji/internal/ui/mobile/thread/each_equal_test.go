@@ -24,10 +24,10 @@ func TestEqualOpenFileTabAndPhoneEntry(t *testing.T) {
 		Kind:  chatview.PhoneWork,
 		Key:   "w:1",
 		Turn:  1,
-		Steps: []protocol.TimelineRow{{Sequence: 2, Item: protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: "a"}}},
+		Steps: []*protocol.TimelineRow{{Sequence: 2, Item: protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: "a"}}},
 	}
 	pe2 := pe1
-	pe2.Steps = []protocol.TimelineRow{{Sequence: 2, Item: protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: "b"}}}
+	pe2.Steps = []*protocol.TimelineRow{{Sequence: 2, Item: protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: "b"}}}
 	if equalPhoneEntry(pe1, pe2) {
 		t.Fatal("expected PhoneEntry.Steps change to be detected")
 	}

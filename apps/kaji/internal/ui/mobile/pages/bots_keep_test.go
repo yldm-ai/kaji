@@ -50,8 +50,8 @@ func TestBotPageKeepsWhatIsWritten(t *testing.T) {
 func TestBotConversationsStayWhereTheyAreRead(t *testing.T) {
 	for _, c := range []struct {
 		name, list, write, send string
-		page       func(*core.Scope, *state.AppState) core.Node
-		put        func(s *state.AppState, n int)
+		page                    func(*core.Scope, *state.AppState) core.Node
+		put                     func(s *state.AppState, n int)
 	}{
 		{"bot", "id:bot-home-tab", "id:bot-chat-input", "id:bot-chat-send-btn", func(cx *core.Scope, s *state.AppState) core.Node {
 			bot := protocol.Bot{ID: "luna", Name: "Luna", Provider: "codex", HomeSessionID: "agent-a"}

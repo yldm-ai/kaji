@@ -65,6 +65,8 @@ type RemoteHost struct {
 	Status     RemoteHostStatus
 	Workspaces []protocol.Workspace
 	Sessions   []protocol.SessionSnapshot
+	// Alerts are its schedules and workflows that need the user, read on their own (pollRemoteAlerts).
+	Alerts []protocol.AutomationAlert
 	// Fetched is when the last list arrived.
 	Fetched time.Time
 	// Lost is when a saved host stopped answering, zero when that is not known.
@@ -78,6 +80,8 @@ type remoteSessionsState struct {
 	tried map[string]time.Time
 	// answers are the answers to each host that the lists from it can lack: those on their way, and those that were through only after the last list was asked for.
 	answers map[string][]*remoteAnswer
+	// alerts are the readings of each host's alerts.
+	alerts map[string]*remoteAlertsPoll
 }
 
 // remoteAnswer is a permission decision or question answer sent to a polled host. clear takes what it answers from a snapshot of session sessionID, and through is set once the host has it.
@@ -243,6 +247,7 @@ func routeHost(sessionID string, local []protocol.SessionSnapshot, remote []Remo
 func (s *AppState) initRemoteSessions(cx *core.Scope) {
 	s.remoteSessions.inFlight, s.remoteSessions.tried = map[string]bool{}, map[string]time.Time{}
 	s.remoteSessions.answers = map[string][]*remoteAnswer{}
+	s.remoteSessions.alerts = map[string]*remoteAlertsPoll{}
 	cx.Effect(func() {
 		hubs := s.HubHosts.Get()
 		self := s.ServerInfo.Get().ServerID
@@ -275,6 +280,7 @@ func (s *AppState) initRemoteSessions(cx *core.Scope) {
 			}
 		}
 		if len(remotes) > 0 {
+			s.pollDueRemoteAlerts(visibleRemoteHosts(remotes, s.ServerInfo.GetUntracked().ServerID), now)
 			s.markStaleRemoteHosts(now)
 		}
 		cx.AfterFunc(remoteSessionsTick, tick)
@@ -383,6 +389,7 @@ func (s *AppState) setSavedRemoteHost(h RemoteHost, workspaces []protocol.Worksp
 	h.Status, h.Fetched = RemoteOnline, s.Scope.Now()
 	h.Workspaces, h.Sessions = workspaces, sessions
 	next := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
+	h.Alerts = next[h.ID].Alerts
 	next[h.ID] = h
 	s.RemoteSessions.Set(next)
 }
