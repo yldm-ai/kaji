@@ -17,8 +17,10 @@ func TestProjectBecomesARepository(t *testing.T) {
 	if err != nil || added.IsGitRepo {
 		t.Fatalf("added %+v, %v", added, err)
 	}
-	if out, err := exec.Command("git", "-C", dir, "init", "-b", "main").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
+	for _, args := range [][]string{{"init", "-b", "main"}, {"-c", "user.name=Demo Dev", "-c", "user.email=dev@example.com", "commit", "--allow-empty", "-m", "initial"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
 	}
 	if st, err := cl.CheckoutStatus(ctx, dir, ""); err != nil || !st.IsGitRepo || st.GitMissing {
 		t.Fatalf("status %+v, %v", st, err)

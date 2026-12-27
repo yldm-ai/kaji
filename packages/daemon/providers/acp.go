@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"math/bits"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -244,10 +243,11 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	exitError := func(err error) error {
 		return harnessExitError(ctx, p.spec.Label, err, cmd, conn.Drained(), &stderrBuf)
 	}
-	// stop ends the turn's process after a failed handshake: the read loop drains before Wait closes stdout.
+	// stop ends the turn's process after a failed handshake: the read loop drains before Wait closes stdout. A child that outlives its launcher (npx, uvx) may hold the output open, so end bounds the wait.
 	stop := func() {
 		_ = conn.Close()
 		_ = cmd.Process.Kill()
+		end()
 		<-conn.Drained()
 		_ = cmd.Wait()
 	}
@@ -2314,7 +2314,7 @@ func chooseACPPermissionOption(options []acpPermissionOption, d protocol.Permiss
 func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {
 	args = append(append([]string(nil), args...), appendAttachmentsToPrompt(req.Prompt, req.Attachments))
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := oneShotCommand(ctx, bin, args...)
 	cmd.Dir = req.Cwd
 	cmd.Env = env
 	applyTurnEnv(cmd, req.Env)
@@ -2361,7 +2361,7 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 		_ = cmd.Wait()
 		return result, fmt.Errorf("reading %s output: %w", p.spec.Label, readErr)
 	}
-	if err := cmd.Wait(); err != nil {
+	if err := waitHarness(cmd); err != nil {
 		msg := strings.TrimSpace(stderrBuf.String())
 		if msg == "" {
 			msg = err.Error()

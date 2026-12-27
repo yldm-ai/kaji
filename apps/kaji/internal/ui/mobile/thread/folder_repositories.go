@@ -57,5 +57,12 @@ func phoneRepositories(cx *core.Scope, app *state.AppState, kind state.PaneKind,
 				return phone.Label(text, phone.TypeMeta, phone.ColorsOf(cx).Muted, 0)
 			})),
 		}}
+	}, func(cx *core.Scope) core.Node {
+		return core.View{TestID: "pane-" + string(kind), Style: phone.Fill, Children: []core.Node{
+			toolHeader(cx, app, kind),
+			phone.OfflineBar(cx, app),
+			phone.EmptyList(cx, lucide.FolderGit2, reviewdata.Saying(cx, locales.GitNoRepository),
+				phone.Button{TestID: "git-start-repository", Text: reviewdata.Saying(cx, locales.GitStartRepository), Busy: func() bool { return app.StartingRepository.Get() != "" }, Disabled: func() bool { return !phone.Online(app) }, OnPress: app.StartRepository}),
+		}}
 	}, page)
 }
