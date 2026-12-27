@@ -298,7 +298,7 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 
 Each event has an `id`, its `type` and `time`, the `summary` that says it in one plain sentence, and what it is about in fields of its own. `session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
 
-Events arrive one at a time and in order. While the receiver cannot be reached they wait for up to a day, also over a restart of the daemon, and are tried at least every 15 seconds or so. An event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts up from 1 at each start of the daemon, so a gap means that events were lost: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
+Events arrive one at a time and in order. While the receiver cannot be reached they wait for up to a day, also over a restart of the daemon, and are tried at least every 15 seconds or so. An event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts all events of a webhook and `hostSequence` those about one `serverId`. Both go on over a restart of the daemon, for as long as `stream` stays the same; a new `stream` starts at 1. A gap means that events were lost, or could have been because the daemon was killed: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
 
 ### Control center
 
@@ -328,6 +328,16 @@ A changed setting applies at once. `kaji-cli control status` shows the last deli
 - leaves out an event whose `X-Webhook-Id` it has seen, since an answer that got lost makes the center send it again.
 - with a secret, compares `X-Webhook-Signature` with `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`, and refuses what does not match.
 
+Kaji has a receiver that does all of this and appends each event once to a file, as a line `{"ts": <arrival in Unix seconds>, "body": "<the event as JSON>"}`:
+
+```bash
+kaji-cli control receive install --listen 127.0.0.1:9000 --file ~/events.jsonl   # a systemd user service that starts with the computer
+kaji-cli control receive --file events.jsonl                                      # the same in this terminal, on any system
+journalctl --user -u kaji-control-receiver                                        # what it left out, and gaps
+```
+
+It answers only once the event is on disk. After a restart it goes on with what the file has: a repeated event is left out by its `id`, and an old one by its `hostSequence`. Events that happened while it was away arrive when it is back, without the older ones. `--secret-file` names a file with `control_center.secret`, which an address that other computers reach needs. A service of a user runs before the login only after `loginctl enable-linger`.
+
 To check it, run `kaji-cli control test --event pr.merged`: it prints the status that the receiver answered, and fails when the receiver did not take the sample.
 
 The webhook works as the [event webhook](#event-webhook) does, which stays separate and reports on its own daemon only. Each event also has `serverId` and `hostName` of the daemon it is from, and `taskKey` when its session works on a registered task. These are sent at once:
@@ -337,7 +347,7 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `session.created`, `session.started`, `session.archived` | a session is new, starts a turn, or was archived or deleted |
 | `session.phase` | a session reports that its work is in another phase |
 | `session.progress` | a session reports how its work goes within a phase, at most once in 5 minutes for each session; then the newest report is sent |
-| `session.idle` | a session is done; its `state` is `done` |
+| `session.idle` | a session is done; its `state` is `done`. `result.summary` is what it reported at the end, or else the beginning of its last reply, and `result.pullRequests` has the pull requests it opened |
 | `session.failed` | a turn failed and nothing follows it by itself |
 | `session.permission_requested` | a session asks for a permission |
 | `session.auto_answered` | a session asked only whether to push, to open a pull request or to go on, and the [standing policy](#routine-questions) told it to; `needs` has what it asked and `answer` what it was told |
@@ -345,7 +355,7 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `session.question` | a session waits for an answer (`state` is `needs_input`), or for a permission if the event above is not sent, [reports](#progress-of-sessions) that it needs something, or came to a stop, for example at a limit, and has waited for you for 15 seconds (`waiting_input`). `needs` has each thing it waits for with its `ageSeconds` |
 | `session.stuck` | a session gets nowhere; `stuck.reason` is `no_answer` (it has waited for the same answer for `needs_input_after`), `no_progress` (it works, but no progress was seen for `no_progress_after`) or `stopped` (it ended its turn that long ago in the middle of a phase it had reported). Sent once each time, whatever `control_center.events` lists |
 | `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
-| `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent. A disk that runs low (under 5 GB free, `warning`) is sent at once, and again when it gets `severe` (under 1 GB) |
+| `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent. A disk that runs low (under 5 GB free, `warning`) is sent at once, and again when it gets `severe` (under 1 GB); `host.diskUse` then has the build caches, workspaces and the Kaji home that take the most space on it, the largest first |
 | `host.gc` | [garbage collection](#disk-space) freed disk space on a host |
 | `worktree.cleanup` | the [worktree of a merged pull request](#disk-space) on a host is gone, or stays and why |
 | `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict`, `pr.conflict_resolved`, `pr.behind`, `pr.ready_for_review`, `pr.review_comment` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
@@ -382,18 +392,19 @@ Only a question about pushing, opening a pull request or going on with the next 
 | `placement.queued` | new work waits because no host can take it; `placement.reasons` says why for each host. Sent once for each piece of work, and for a swarm once for each reason |
 | `placement.dispatched`, `placement.failed` | a host was chosen, with `chosenHost`, `why` and the `sessionId`; or no host took the work or could start it |
 | `host.provider_lost`, `host.provider_ready` | an agent such as Codex cannot be used any more on a host, or can be; it has to stay so for a minute |
-| `cloud.approved`, `cloud.created`, `cloud.ready`, `cloud.destroyed` | somebody accepted the price of a cloud node, or the cloud pool ordered it (`cloud.pool`); its machine exists, it takes work, it is gone |
+| `cloud.approved`, `cloud.created`, `cloud.ready`, `cloud.destroyed` | somebody accepted the price of a cloud node, or the cloud pool ordered it (`cloud.pool`); its machine exists, it takes work, it is gone. `cloud.costUsd` is what it has cost when it is gone, stopped or cannot be destroyed |
 | `cloud.paused` | the budget of the day is used up, so a node of the pool that has unfinished work is stopped. `cloud.ready` follows when it goes on |
 | `cloud.step_failed` | a step of setting up a node failed: `cloud.step`, `cloud.error`, and `cloud.fatal` when the node is destroyed because of it |
 | `cloud.destroy_failed` | a machine could not be destroyed three times in a row, and goes on costing money |
 | `cloud.budget` | the nodes of a provider used 50, 80 or 100 % (`cloud.percent`) of its budget of the day, or cost more than `cloud_pool.daily_alert_usd` (20); each once a day. `budget` has the numbers |
 | `daemon.update_started`, `daemon.update_failed` | a daemon downloads its next version, or cannot get it. `rollout.host_rolled` and `rollout.host_failed` say how the installation went |
 | `daemon.config_error`, `daemon.config_fixed` | `config.yaml` has an error, or no longer has it |
+| `auth.issued`, `auth.revoked` | a device, an MCP client or a link to the control pages was given access, or a connected host or cloud node its EveryAPI token, a deploy key or the credential of a tool (`auth.kind` is `node`); or it was taken back. The credential itself is never in an event |
 | `auth.expiring`, `auth.expired` | the sign-in to GitHub or the access of a paired device ends within three days, or ended. For a sign-in to GitHub without a known end, GitHub refusing it is the first sign |
 
 Error messages in them are shortened, and secrets of known formats are taken out. None has credentials.
 
-A manager agent can run everything from these events and never has to ask at an interval. It asks once when it starts, and again when `sequence` shows a gap:
+A manager agent can run everything from these events and never has to ask at an interval. It asks once when it starts, and again when `sequence` or `hostSequence` shows a gap:
 
 ```bash
 kaji-cli control digest --json    # sessions, tasks, hosts, pull requests and the rollout in one answer
@@ -710,8 +721,8 @@ Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) 
 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
-- **`apps/kaji/mobile/`** — The app for iOS, Android and a phone's browser, an NSGo project of its own (`main.go`, `nsgo.yaml`) over the shared code in `apps/kaji/internal/`. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
-- **`apps/kaji/`** — Native NSGo app for macOS, Linux and a computer's browser (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
+- **`apps/kaji/mobile/`** — The app for iPhone and iPad, an NSGo project of its own (`main.go`, `nsgo.yaml`) over the shared code in `apps/kaji/internal/`. It is for looking at sessions, answering and approving, starting work and notifications. Phones and tablets keep the control room and its tabs in both orientations. Terminals, scripts and editing files are on the desktop
+- **`apps/kaji/`** — Native NSGo app for macOS, Linux and the browser (`main.go`, `nsgo.yaml`, `assets/`, `locales/`, `resources/`, `internal/`):
   - Left sidebar with multi-host switcher, workspace labels, git diff stats, status dots, context menus, and Command Center (`⌘K`)
   - Desktop task navigator with the main chat pinned above collapsible Working and Completed lists. Select a subtask to switch chats, open it in split view, or inspect a provider transcript. Hiding the sidebar restores individual chat tabs.
   - Orca-style Agent Bots home with Needs You and Working Now queues, Fleet/Kanban supervision, parallel worktree Arena comparison, and one-click lane adoption
@@ -754,7 +765,7 @@ make dev
 # Run in the browser (WebAssembly)
 make dev-web
 
-# Run the phone's app in the browser, or with TARGET=ios or TARGET=android_arm64 on a simulator or device
+# Run the phone's app on an iOS simulator or device (needs Xcode)
 make dev-phone
 
 # Run Go tests with a real local CLI for managed daemon scenarios

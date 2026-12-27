@@ -33,6 +33,10 @@ type eventHooks struct {
 	// stopLog ends the goroutine that reads the rollout log, and logDone waits for it.
 	stopLog context.CancelFunc
 	logDone sync.WaitGroup
+	// ctx ends with close. measuring is the pressure event that waits until it is known what fills the disk; pressureMu is held by whoever changes it.
+	ctx        context.Context
+	pressureMu sync.Mutex
+	measuring  *measuredPressure
 
 	// mu is taken before logMu.
 	mu       sync.Mutex
@@ -63,6 +67,7 @@ func (d *Daemon) startEventHooks(cut []session.TurnSettled) {
 		epoch:    uuid.NewString(),
 		watchers: map[*wsClient]struct{}{},
 	}
+	h.ctx, h.stopLog = context.WithCancel(context.Background())
 	cuts := map[string]*protocol.HookPromptCut{}
 	for _, ev := range cut {
 		cuts[ev.Session.ID] = &protocol.HookPromptCut{At: time.Now().UTC(), Queued: len(ev.Session.QueuedMessages)}
@@ -113,15 +118,16 @@ func (d *Daemon) startEventHooks(cut []session.TurnSettled) {
 			}
 		},
 	})
-	ctx, cancel := context.WithCancel(context.Background())
-	h.stopLog = cancel
-	h.logDone.Go(func() { h.followRolloutLog(ctx) })
+	h.logDone.Go(func() { h.followRolloutLog(h.ctx) })
 }
 
 // close stops the events. The daemon calls it before it stops anything else, so the turns that a restart interrupts are not reported as ended.
 func (h *eventHooks) close() {
 	h.stopLog()
 	h.logDone.Wait()
+	h.pressureMu.Lock()
+	h.settlePressureLocked()
+	h.pressureMu.Unlock()
 	h.d.pulls.close()
 	h.unsub()
 	h.mu.Lock()
@@ -259,7 +265,30 @@ func sameKept(a, b *protocol.SessionKept) bool {
 }
 
 func (d *Daemon) controlSession(a protocol.SessionSnapshot) protocol.ControlSession {
-	return protocol.ControlSession{HookSession: d.hookSession(a), State: protocol.SessionHookState(a), NeedsInputSince: protocol.SessionHookNeedsInputSince(a), Requests: d.askedNeeds(a), Progress: a.Progress, ProgressAt: sessionProgressAt(a)}
+	s := protocol.ControlSession{HookSession: d.hookSession(a), State: protocol.SessionHookState(a), NeedsInputSince: protocol.SessionHookNeedsInputSince(a), Requests: d.askedNeeds(a), Progress: a.Progress, ProgressAt: sessionProgressAt(a)}
+	s.Result = resultOf(a, s)
+	return s
+}
+
+// resultOf is what came out of a session that is done: what it said itself, and else how its last reply begins.
+func resultOf(a protocol.SessionSnapshot, s protocol.ControlSession) *protocol.HookResult {
+	if s.State != protocol.HookStateDone {
+		return nil
+	}
+	r := &protocol.HookResult{Summary: a.LastAssistantText, PullRequests: slices.Clone(s.PullRequests)}
+	if p := s.Progress; p != nil {
+		if p.Phase == protocol.PhaseDone && p.Activity != "" {
+			r.Summary = p.Activity
+		}
+		if p.PullRequest != "" && !slices.Contains(r.PullRequests, p.PullRequest) {
+			r.PullRequests = append(r.PullRequests, p.PullRequest)
+		}
+	}
+	r.Summary = eventError(r.Summary)
+	if r.Summary == "" && len(r.PullRequests) == 0 {
+		return nil
+	}
+	return r
 }
 
 // newRequests are the permission requests of next that last did not have yet.
@@ -326,7 +355,7 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	if state != protocol.HookStateRunning {
 		next.Cut = last.Cut
 	}
-	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince, Progress: next.Progress}
+	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince, Progress: next.Progress, Result: next.Result}
 	if state == protocol.HookStateNeedsInput {
 		ev.Needs = protocol.WithAges(next.AllNeeds(), time.Now())
 	}
@@ -388,6 +417,8 @@ func (h *eventHooks) publishProgress(ev protocol.HookEvent, last *protocol.Sessi
 
 // hostPressure reports a sample of the resource monitor when the kind or the severity of the pressure changed. The monitor calls it one sample at a time.
 func (h *eventHooks) hostPressure(p *protocol.HostPressure) {
+	h.pressureMu.Lock()
+	defer h.pressureMu.Unlock()
 	next := &protocol.HookHost{Level: protocol.PressureNone, Pressure: p}
 	if p != nil {
 		next.Level = p.Severity
@@ -395,15 +426,28 @@ func (h *eventHooks) hostPressure(p *protocol.HostPressure) {
 	h.mu.Lock()
 	last := h.load
 	h.mu.Unlock()
+	if h.measuring != nil {
+		last = h.measuring.host
+	}
 	if last == nil {
 		last = &protocol.HookHost{Level: protocol.PressureNone}
 	}
 	if next.Level == last.Level && pressureKind(p) == pressureKind(last.Pressure) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// What came before goes out first.
+	h.settlePressureLocked()
+	ctx, cancel := context.WithTimeout(h.ctx, 5*time.Second)
 	defer cancel()
 	next.Machine = h.d.resources.MachineStatus(ctx)
+	if disk, ok := next.Machine.LowestDiskFree(); ok && pressureKind(p) == protocol.PressureDisk {
+		h.measureLocked(next, disk)
+		return
+	}
+	h.publishPressure(next)
+}
+
+func (h *eventHooks) publishPressure(next *protocol.HookHost) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.load = next
