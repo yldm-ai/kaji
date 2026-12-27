@@ -309,7 +309,7 @@ func (d *Daemon) createWorkspaceWorktree(ctx context.Context, repoRoot string, r
 		wreq.CheckoutSource = &protocol.ChangeRequestCheckoutSource{Kind: "change_request", Number: req.PRNumber}
 	}
 	if wreq.Branch == "" && wreq.CheckoutSource == nil && wreq.Action != protocol.WorktreeActionCheckout {
-		wreq.Branch = git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
+		wreq.Branch = d.git.AutoBranchName(nonEmptyStr(req.Title, req.InitialPrompt))
 	}
 	if (wreq.Action == "" || wreq.Action == protocol.WorktreeActionBranchOff) && wreq.CheckoutSource == nil && strings.TrimSpace(wreq.RefName) == "" {
 		// A plain branch-off goes through the plugin worktree lifecycle (worktree.create.before/after, worktree managers), which also applies worktree-include and the legacy onWorktreeCreate hook.

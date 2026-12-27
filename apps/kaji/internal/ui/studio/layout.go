@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -221,28 +222,12 @@ func nearestLift(x float32) int {
 	return 0
 }
 
-// DeskCapacity is how many staff a room seats in a company with this many specialist desks per room (protocol.StudioProfile.Hires). It excludes reception, lounge and meeting seats.
-func DeskCapacity(level int, id string, hires int) int {
-	if r, ok := building(level, level > 0).room(id); ok && r.Kind == "desk" {
-		return min(r.Stations, r.seatsFor(hires))
-	}
-	return 0
-}
-
-// activeHires is the number of specialist desks per room, 1 to protocol.MaxStudioHires; any other value reads as protocol.MaxStudioHires.
-func activeHires(hires int) int {
-	if hires < 1 || hires > protocol.MaxStudioHires {
-		return protocol.MaxStudioHires
-	}
-	return hires
-}
-
 // seatsFor is how many of the room's seats a company with this many specialist desks per room uses: the lead's seat and one desk per specialist in a desk room, every seat elsewhere. Seats from this index on have no furniture and take no staff.
 func (r *roomLayout) seatsFor(hires int) int {
 	if r.Kind != "desk" {
 		return len(r.Seats)
 	}
-	return min(len(r.Seats), 1+activeHires(hires))
+	return min(len(r.Seats), 1+officefloor.ActiveHires(hires))
 }
 
 // furnished is how many of the room's seats the built scene furnishes.
@@ -261,9 +246,9 @@ var staffedPlans = func() (plans [protocol.StudioFloors][protocol.MaxStudioHires
 // staffed is the plan to furnish for a company with this many specialist desks per room: fitStorey leaves out the desks and chairs of the seats past them, and the bench clusters shrink to the desks left standing, so the floor where a vacated desk stood is walkable.
 func (layout *officeLayout) staffed(hires int) *officeLayout {
 	if set := activeAssets.Load(); set != nil {
-		return set.plans[layout.level][activeHires(hires)-1]
+		return set.plans[layout.level][officefloor.ActiveHires(hires)-1]
 	}
-	return staffedPlans[layout.level][activeHires(hires)-1]
+	return staffedPlans[layout.level][officefloor.ActiveHires(hires)-1]
 }
 
 // furnish copies the loaded plan for a company with this many specialist desks per room.

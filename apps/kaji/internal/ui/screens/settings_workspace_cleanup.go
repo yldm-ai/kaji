@@ -26,49 +26,77 @@ func settingsWorkspaceCleanup(cx *core.Scope, app *state.AppState) core.Node {
 	})
 }
 
-// settingsWorktrees is the folder new worktrees go to, above the rules that remove them.
+// settingsWorktrees is what new worktrees and their branches start with, above the rules that remove them.
 func settingsWorktrees(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		core.Show{
 			When: func() bool { return app.ServerInfo.Get().Features.WorktreeFolder },
-			Then: func(cx *core.Scope) core.Node { return worktreeFolder(cx, app) },
+			Then: func(cx *core.Scope) core.Node { return worktreeDefaults(cx, app) },
 		},
 		settingsWorkspaceCleanup(cx, app),
 	}
 }
 
-func worktreeFolder(cx *core.Scope, app *state.AppState) core.Node {
-	last := app.DaemonConfig.GetUntracked().Worktrees.Root
+func worktreeDefaults(cx *core.Scope, app *state.AppState) core.Node {
+	return motion.FormSection{Children: []core.Node{
+		worktreeText(cx, app, "worktrees.folder", "settings-worktree-folder", locales.SettingsWorktreeFolder, func(cx *core.Scope) string { return locales.SettingsWorktreeFolderDefault(cx) },
+			func(c *protocol.WorktreesConfig) *string { return &c.Root }),
+		core.Show{
+			When: func() bool { return app.ServerInfo.Get().Features.GitDefaults },
+			Then: func(cx *core.Scope) core.Node {
+				return core.Group{
+					worktreeText(cx, app, "worktrees.branch-prefix", "settings-branch-prefix", locales.SettingsBranchPrefix, func(*core.Scope) string { return protocol.DefaultBranchPrefix },
+						func(c *protocol.WorktreesConfig) *string { return &c.BranchPrefix }),
+					worktreeText(cx, app, "worktrees.base", "settings-base-branch", locales.SettingsBaseBranch, func(cx *core.Scope) string { return locales.SettingsBaseBranchDefault(cx) },
+						func(c *protocol.WorktreesConfig) *string { return &c.Base }),
+					settingItem(cx, app, "worktrees.push", motion.FormRow{
+						TitleFunc: func() string { return locales.SettingsPushAfterCommit(cx) },
+						Control: motion.Switch{
+							TestID:  "settings-push-after-commit",
+							Checked: func() bool { return app.DaemonConfig.Get().Worktrees.PushAfterCommit },
+							OnChange: func(on bool) {
+								app.UpdateDaemonConfig(func(c *protocol.DaemonConfig) { c.Worktrees.PushAfterCommit = on }, nil)
+							},
+						},
+					}),
+				}
+			},
+		},
+	}}
+}
+
+// worktreeText edits one text of the worktree defaults, saved when the field is left; blank stands for the placeholder.
+func worktreeText(cx *core.Scope, app *state.AppState, id, testID string, title, placeholder func(*core.Scope) string, field func(*protocol.WorktreesConfig) *string) core.Node {
+	value := func(c protocol.DaemonConfig) string { return *field(&c.Worktrees) }
+	last := value(app.DaemonConfig.GetUntracked())
 	text := core.NewSignal(cx, last)
-	// A folder saved here, refused by the daemon or set by another client replaces the field; a change to anything else keeps what is being typed.
+	// A value saved here, refused by the daemon or set by another client replaces the field; a change to anything else keeps what is being typed.
 	cx.Effect(func() {
-		if v := app.DaemonConfig.Get().Worktrees.Root; v != last {
+		if v := value(app.DaemonConfig.Get()); v != last {
 			last = v
 			cx.Untrack(func() { text.Set(v) })
 		}
 	})
 	save := func() {
-		root := strings.TrimSpace(text.GetUntracked())
-		text.Set(root)
-		if root != app.DaemonConfig.GetUntracked().Worktrees.Root {
-			app.UpdateDaemonConfig(func(c *protocol.DaemonConfig) { c.Worktrees.Root = root }, nil)
+		v := strings.TrimSpace(text.GetUntracked())
+		text.Set(v)
+		if v != value(app.DaemonConfig.GetUntracked()) {
+			app.UpdateDaemonConfig(func(c *protocol.DaemonConfig) { *field(&c.Worktrees) = v }, nil)
 		}
 	}
-	return motion.FormSection{
-		Children: []core.Node{settingItem(cx, app, "worktrees.folder", motion.FormRow{
-			TitleFunc: func() string { return locales.SettingsWorktreeFolder(cx) },
-			Control: motion.Input{
-				TestID:          "settings-worktree-folder",
-				Value:           text.Get,
-				OnChange:        text.Set,
-				OnBlur:          save,
-				OnSubmit:        func(string) { save() },
-				PlaceholderFunc: func() string { return locales.SettingsWorktreeFolderDefault(cx) },
-				LabelFunc:       func() string { return locales.SettingsWorktreeFolder(cx) },
-				StyleFunc:       fieldWidth(cx, 260),
-			},
-		})},
-	}
+	return settingItem(cx, app, id, motion.FormRow{
+		TitleFunc: func() string { return title(cx) },
+		Control: motion.Input{
+			TestID:          testID,
+			Value:           text.Get,
+			OnChange:        text.Set,
+			OnBlur:          save,
+			OnSubmit:        func(string) { save() },
+			PlaceholderFunc: func() string { return placeholder(cx) },
+			LabelFunc:       func() string { return title(cx) },
+			StyleFunc:       fieldWidth(cx, 260),
+		},
+	})
 }
 
 // workspaceCleanupRuleRows edits one rule set: the daemon-wide rules in settings or a project's custom rules. testPrefix keeps the two editors' test ids apart, and item wraps each rule's row, by the rule's id, as settings makes its rows settings items.

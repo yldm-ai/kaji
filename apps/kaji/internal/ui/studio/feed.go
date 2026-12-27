@@ -2,11 +2,13 @@ package studio
 
 import (
 	"fmt"
-	"github.com/yldm-ai/kaji/packages/protocol"
 	"image"
 	"image/color"
 	"image/draw"
 	"strings"
+
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
+	"github.com/yldm-ai/kaji/packages/protocol"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	xdraw "golang.org/x/image/draw"
@@ -14,41 +16,6 @@ import (
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/math/fixed"
 )
-
-// ScreenReport is a comparable snapshot of one scoped assignment, never a terminal subscription.
-type ScreenReport struct {
-	Source                                      string
-	Number, Tasks, Integrated, Running, Blocked int
-	Revision, Check                             string
-	Files, Added, Removed                       int
-	Output                                      [4]string
-}
-
-func TerminalExcerpt(output string) [4]string {
-	var lines [4]string
-	if len(output) > 2048 {
-		output = output[len(output)-2048:]
-	}
-	for line := range strings.SplitSeq(output, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		copy(lines[:], lines[1:])
-		lines[3] = strings.Map(func(r rune) rune {
-			if r < 32 {
-				return ' '
-			}
-			return r
-		}, line[:min(50, len(line))])
-	}
-	return lines
-}
-
-// Workload contains only public counts. Each task belongs to exactly one department.
-type Workload struct {
-	Tasks, Integrated, Running, Blocked int
-}
 
 func (f Floor) productionTotals() (ScreenReport, string) {
 	var totals ScreenReport
@@ -72,27 +39,11 @@ func (f Floor) ActiveFloors() int {
 }
 
 // ActiveHires is the number of specialist desks per desk room, 1 to protocol.MaxStudioHires.
-func (f Floor) ActiveHires() int { return activeHires(f.Hires) }
+func (f Floor) ActiveHires() int { return officefloor.ActiveHires(f.Hires) }
 
 // StageLevel is the floor that hosts a cycle stage in this company: protocol.StudioProfile.StageLevel for the floors in use.
 func (f Floor) StageLevel(stage int) int {
 	return protocol.StudioProfile{Floors: f.ActiveFloors()}.StageLevel(stage)
-}
-
-func (f Floor) approvals() []bool {
-	if f.Company {
-		return f.Stages[:]
-	}
-	return f.Accepted[:]
-}
-func (f Floor) Progress() string {
-	approved := 0
-	for _, ok := range f.approvals() {
-		if ok {
-			approved++
-		}
-	}
-	return fmt.Sprintf("%d / %d", approved, len(f.approvals()))
 }
 
 type roomFeed struct {

@@ -135,7 +135,9 @@ type ShellUIState struct {
 	KeymapNoticeSeen *core.Persisted[bool]
 	// HiddenProvenance lists the sidebar provenance filters that are on (SidebarHide*).
 	HiddenProvenance *core.Persisted[[]string]
-	completions      *core.Persisted[map[string]string]
+	// HiddenTools lists what the user took out of the tool bar and the menus (Tool*).
+	HiddenTools *core.Persisted[[]string]
+	completions *core.Persisted[map[string]string]
 	// removalsTold is when each worktree the user was told about failed to be deleted, by host and workspace (noteWorktreeRemoval).
 	removalsTold *core.Persisted[map[string]string]
 
@@ -245,6 +247,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		completions:               core.NewPersisted(cx, "kaji.completed", map[string]string{}, core.PersistOptions{}),
 		removalsTold:              core.NewPersisted(cx, "kaji.worktreeRemovalsTold", map[string]string{}, core.PersistOptions{}),
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
+		HiddenTools:               core.NewPersisted(cx, "kaji.hiddenTools", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutsRebind:           core.NewSignal(cx, 0),
 		QuickTask:                 core.NewSignalFunc[func()](cx, nil, nil),

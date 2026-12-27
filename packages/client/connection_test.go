@@ -165,6 +165,12 @@ func TestCloseWhileAFileArrives(t *testing.T) {
 // scriptedDaemon answers hello and then the requests in replies, each with the frames listed for its type. A frame without a type ends the connection.
 func scriptedDaemon(t *testing.T, handlers EventHandlers, replies map[string][]protocol.SessionMessage) *Client {
 	t.Helper()
+	return askedDaemon(t, handlers, replies, func(string, json.RawMessage) {})
+}
+
+// askedDaemon is a scriptedDaemon that calls asked with each request before it answers.
+func askedDaemon(t *testing.T, handlers EventHandlers, replies map[string][]protocol.SessionMessage, asked func(msgType string, data json.RawMessage)) *Client {
+	t.Helper()
 	tr := newBenchMemTransport(16)
 	send := func(kind protocol.EnvelopeType, payload any) {
 		raw, err := json.Marshal(payload)
@@ -179,7 +185,10 @@ func scriptedDaemon(t *testing.T, handlers EventHandlers, replies map[string][]p
 		for {
 			var in struct {
 				Type    protocol.EnvelopeType
-				Payload struct{ Type, RequestID string }
+				Payload struct {
+					Type, RequestID string
+					Data            json.RawMessage
+				}
 			}
 			select {
 			case f := <-tr.writeCh:
@@ -194,6 +203,7 @@ func scriptedDaemon(t *testing.T, handlers EventHandlers, replies map[string][]p
 				send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ServerID: "srv", ProtocolVersion: protocol.ProtocolVersion, MinProtocolVersion: protocol.MinProtocolVersion})
 				continue
 			}
+			asked(in.Payload.Type, in.Payload.Data)
 			for i, sm := range replies[in.Payload.Type] {
 				if sm.Type == "" {
 					_ = tr.Close(websocket.StatusGoingAway, "")
@@ -275,6 +285,80 @@ func TestDictationEndsWithTheConnection(t *testing.T) {
 	}
 	if _, err := ds.Finish(ctx); err == nil || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("finish on a lost connection = %v, want the loss at once", err)
+	}
+}
+
+// What the daemon starts after its caller stopped waiting would run on without anybody who could stop it.
+func TestAStartNobodyWaitsForIsUndone(t *testing.T) {
+	for _, tc := range []struct {
+		name, start, stop string
+		reply             protocol.SessionMessage
+		run               func(*Client, context.Context) error
+		want              func(stop json.RawMessage) bool
+	}{
+		{"route", protocol.MsgHubRouteOpenReq, protocol.MsgHubRouteCloseReq,
+			sessionReply(t, protocol.MsgHubRouteOpenResp, protocol.HostRouteOpenResponse{RouteID: "route-1"}),
+			func(cl *Client, ctx context.Context) error { _, err := cl.OpenRoute(ctx, "host"); return err },
+			func(stop json.RawMessage) bool {
+				var req protocol.HostRouteCloseRequest
+				return json.Unmarshal(stop, &req) == nil && req.RouteID == "route-1"
+			}},
+		{"remote desktop", protocol.MsgRemoteDesktopStartReq, protocol.MsgRemoteDesktopStopReq,
+			sessionReply(t, protocol.MsgRemoteDesktopStartResp, protocol.RemoteDesktopStartResponse{}),
+			func(cl *Client, ctx context.Context) error {
+				_, err := cl.StartRemoteDesktop(ctx, protocol.RemoteDesktopStartRequest{})
+				return err
+			},
+			func(stop json.RawMessage) bool {
+				var req protocol.RemoteDesktopStopRequest
+				return json.Unmarshal(stop, &req) == nil && req.StreamID != 0 && !req.All
+			}},
+	} {
+		for _, timeout := range []time.Duration{0, time.Minute} {
+			ctx, cancel := context.WithCancel(t.Context())
+			if timeout > 0 {
+				ctx, cancel = context.WithTimeout(t.Context(), timeout)
+			}
+			returned, stopped := make(chan error, 1), make(chan json.RawMessage, 1)
+			cl := askedDaemon(t, EventHandlers{}, map[string][]protocol.SessionMessage{
+				tc.start: {tc.reply},
+				tc.stop:  {{Type: "stopped"}},
+			}, func(msgType string, data json.RawMessage) {
+				switch msgType {
+				case tc.start:
+					cancel()
+					if err := <-returned; !errors.Is(err, context.Canceled) {
+						t.Errorf("%s: a cancelled start = %v", tc.name, err)
+					}
+				case tc.stop:
+					stopped <- data
+				}
+			})
+			returned <- tc.run(cl, ctx)
+			select {
+			case data := <-stopped:
+				if !tc.want(data) {
+					t.Errorf("%s: stopped %s", tc.name, data)
+				}
+			case <-time.After(3 * time.Second):
+				t.Errorf("%s: it runs on after the caller stopped waiting", tc.name)
+			}
+			cancel()
+		}
+	}
+}
+
+// A host that hangs up right behind its last frame, such as the reason for a refusal, must not take the frame with it.
+func TestRouteDeliversItsLastFrameBeforeItsEnd(t *testing.T) {
+	for i := range 200_000 {
+		rt := &RouteTransport{in: make(chan routeFrame, 1), done: make(chan struct{})}
+		go func() {
+			rt.in <- routeFrame{typ: websocket.MessageText, data: []byte("last")}
+			rt.fail(io.EOF)
+		}()
+		if _, got, err := rt.Read(t.Context()); err != nil || string(got) != "last" {
+			t.Fatalf("attempt %d: read %q, %v", i, got, err)
+		}
 	}
 }
 
