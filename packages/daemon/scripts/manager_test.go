@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -859,6 +860,10 @@ func TestServiceOnIPv6LoopbackIsHealthy(t *testing.T) {
 		t.Skip("no IPv6 loopback:", err)
 	}
 	defer ln.Close()
+	// Some systems, such as Debian with an older /etc/hosts, resolve localhost to 127.0.0.1 only.
+	if addrs, err := net.DefaultResolver.LookupHost(t.Context(), "localhost"); err != nil || !slices.Contains(addrs, "::1") {
+		t.Skipf("localhost is not ::1 here: %v, %v", addrs, err)
+	}
 	if !probeService(t.Context(), protocol.ScriptConfig{}, ln.Addr().(*net.TCPAddr).Port) {
 		t.Fatal("a service that answers on http://localhost counts as unhealthy")
 	}
