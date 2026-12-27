@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -220,10 +221,34 @@ func (s *AppState) deleteSideChat(id string) {
 	}()
 }
 
-// SendSideChatPrompt sends a follow-up to side chat id; restore gets the text back when it does not arrive.
+// sideChatDraftKey is where the files for side chat id wait, among those for the answers to questions.
+func sideChatDraftKey(id string) string { return "side-chat:" + id }
+
+// SideChatFiles are the files that go with the next message to side chat id (tracked).
+func (s *AppState) SideChatFiles(id string) []protocol.SessionAttachment {
+	return s.QuestionAttachments(sideChatDraftKey(id), "")
+}
+
+// AttachSideChatFiles adds files to the next message to side chat id.
+func (s *AppState) AttachSideChatFiles(id string, files []core.File) {
+	s.AttachQuestionFiles(id, sideChatDraftKey(id), "", files)
+}
+
+// AttachSideChatPasted adds the pictures and files of a paste to the next message to side chat id.
+func (s *AppState) AttachSideChatPasted(id string, p core.PasteEvent) {
+	s.AttachQuestionPasted(id, sideChatDraftKey(id), "", p)
+}
+
+// RemoveSideChatFile takes the file at path out of the next message to side chat id.
+func (s *AppState) RemoveSideChatFile(id, path string) {
+	s.RemoveQuestionAttachment(sideChatDraftKey(id), "", path)
+}
+
+// SendSideChatPrompt sends a follow-up with its files to side chat id; restore gets the text back when it does not arrive.
 func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
 	text = strings.TrimSpace(text)
-	if id == "" || text == "" {
+	files := s.QuestionDraftAttachments(sideChatDraftKey(id))[""]
+	if id == "" || text == "" && len(files) == 0 {
 		return
 	}
 	cl := s.Client()
@@ -232,7 +257,8 @@ func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
 		restore(text)
 		return
 	}
-	req := protocol.SendSessionMessageRequest{SessionID: id, Text: text, ClientMessageID: newClientMessageID()}
+	req := protocol.SendSessionMessageRequest{SessionID: id, Text: text, Attachments: files, ClientMessageID: newClientMessageID()}
+	restoreFiles := s.takeQuestionDraft(sideChatDraftKey(id))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -241,6 +267,7 @@ func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
 			if err != nil {
 				s.NotifyError(err.Error())
 				restore(text)
+				restoreFiles()
 				return
 			}
 			s.upsertSession(ag)

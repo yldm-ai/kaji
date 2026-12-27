@@ -13,6 +13,7 @@ It also could not be asked about a passage without copying it by hand, and on th
 - `SideChatContextMaxChars` is 32,000, about 8,000 tokens. The text is built as before: the newest part, the state of the plan, and a mark for what is left out.
 - The hint to `get_session_activity` stays, for what the main session does after the side chat began.
 - Text selected in a reply offers "Ask in side chat" beside Quote. The side chat opens with the passage quoted in its field and sends nothing by itself (`AppState.AskAboutInSideChat`). On the phone the sheet for selecting text has the same button, and a reply's menu opens a side chat as `/side` does, with the draft as its question.
+- A message to a side chat takes files on the desktop: a button, a paste or a drop. They wait where the files for answers to questions wait, under a key of the side chat. On the phone the main view, one press away, has the whole message box.
 
 ## Alternatives considered
 
@@ -24,5 +25,5 @@ It also could not be asked about a passage without copying it by hand, and on th
 
 ## Verification
 
-- `TestASideChatOpensWithTheSelectionQuoted` in `internal/state`, and `TestKajiSideChats` asks about a selection.
+- `TestASideChatOpensWithTheSelectionQuoted` in `internal/state`, `TestASideChatMessageCarriesItsFiles` there too, and `TestKajiSideChats` asks about a selection.
 - `TestSideChatSeedsBoundedContextAndSendsPrompt` in `packages/daemon/session`.
