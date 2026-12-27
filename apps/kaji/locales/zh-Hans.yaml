@@ -991,7 +991,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "翻译回复"
 settingsTranslateRepliesDetail:
-  message: "每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
+  message: "每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
 settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
@@ -1256,6 +1256,10 @@ usageHistoryProjects:
   message: "项目"
 usageHistoryDays:
   message: "{count} 天"
+usageHistoryYear:
+  message: "1 年"
+usageHistoryAll:
+  message: "全部时间"
 usageHistoryEmpty:
   message: "这段时间没有结束的轮次。"
 usageHistoryNoProject:
@@ -1362,6 +1366,12 @@ skillsFromUser:
   message: "你的"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: 搜索技能
+skillsNoMatch:
+  message: 没有匹配的技能。
+skillsRead:
+  message: "阅读 {name}"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
@@ -4791,6 +4801,12 @@ settingsProxyPasswordSaved:
   message: "密码已保存在主机上。"
 settingsProxyBypass:
   message: "直接访问的主机"
+settingsCertificates:
+  message: "额外的证书"
+settingsCertificatesDetail:
+  message: "这台主机上的 PEM 文件，用于会检查加密连接的网络。"
+settingsCertificatesPending:
+  message: "之后启动的程序会信任它。守护进程自身的连接要重启后才生效。"
 settingsProxyConnection:
   message: "连接"
 settingsProxyWorks:
@@ -5495,6 +5511,10 @@ skillsRepoProblemTooLarge:
   message: "文件过多或过大"
 sessionIsArchived:
   message: 此对话已归档
+sessionDeleteTitle:
+  message: "彻底删除“{title}”？"
+sessionDeleteDetail:
+  message: "它的消息、检查点和图片会被删除，它改过的文件保持不变。"
 sessionRestore:
   message: 恢复
 sessionArchivedToast:
@@ -6043,6 +6063,12 @@ shellCopyResume:
   message: "复制恢复命令"
 shellCustomize:
   message: "自定义"
+shellTextLarger:
+  message: "放大文字"
+shellTextSmaller:
+  message: "缩小文字"
+shellTextDefault:
+  message: "默认文字大小"
 shellCycleTheme:
   message: "切换主题"
 shellDiscard:
@@ -6945,6 +6971,18 @@ readAloudNothing:
   message: 没有可朗读的内容
 readAloudNoVoice:
   message: 此设备没有这种语言的语音
+settingsTranslateInto:
+  message: "翻译为"
+settingsTranslateIntoApp:
+  message: "应用的语言"
+settingsTranslateBoth:
+  message: "同时显示原文"
+translatePassageTitle:
+  message: "译文"
+translatePassageFailed:
+  message: "无法翻译这段文字：{error}"
+translatePassageNothing:
+  message: "这段文字已经是你的语言了。"
 translateReply:
   message: "翻译"
 translateShowOriginal:
@@ -9735,6 +9773,14 @@ settingsProviderNotSetUp:
   message: "未设置"
 kajiAgentService:
   message: "模型服务"
+kajiAgentServiceName:
+  message: "服务"
+kajiAgentServiceOther:
+  message: "其他"
+kajiAgentServiceMainland:
+  message: "{name}（中国大陆）"
+kajiAgentServiceGetKey:
+  message: "获取 key"
 kajiAgentServiceApi:
   message: "接口类型"
 kajiAgentServiceApiByModel:
@@ -9973,6 +10019,10 @@ officeCellPlaceholder:
   message: "值或 =公式"
 officeEditText:
   message: "编辑文本"
+shortcutFocusComposer:
+  message: 写消息
+shortcutBranches:
+  message: 切换分支
 browserEditAddress:
   message: 编辑地址
 browserReloadPage:

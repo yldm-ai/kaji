@@ -32,6 +32,8 @@ type PromptForm struct {
 	Action PromptAction
 	// Values holds each field's starting value: what the caller passed, else the field's default.
 	Values map[string]string
+	// Selection is the text the prompt is about, where it was picked on one.
+	Selection string
 	// draftKey and at locate where an inserted prompt goes: the composer it was picked in and the byte offset of its token there.
 	draftKey string
 	at       int
@@ -155,11 +157,32 @@ func (p *PromptsState) takeMention(draft string) string {
 
 // Start runs or inserts the prompt name. Without values a prompt with fields opens the form sheet; with values, as from a slash command's argument, it opens only while a required field is still empty. A prompt this client has not listed yet goes to the daemon as it is, which resolves it.
 func (p *PromptsState) Start(name string, action PromptAction, values map[string]string) {
+	p.start(name, action, values, "")
+}
+
+// OnSelection lists the prompts that are about a selected text (tracked).
+func (p *PromptsState) OnSelection() []protocol.SavedPrompt {
+	var out []protocol.SavedPrompt
+	for _, sp := range p.List.Get() {
+		if sp.UsesSelection() {
+			out = append(out, sp)
+		}
+	}
+	return out
+}
+
+// InsertAbout puts the prompt name, filled with a selected text, into the composer on screen.
+func (p *PromptsState) InsertAbout(name, selection string) {
+	selection, _ = protocol.ClipResponseQuote(selection)
+	p.start(name, PromptInsert, nil, selection)
+}
+
+func (p *PromptsState) start(name string, action PromptAction, values map[string]string, selection string) {
 	sp, ok := p.Find(name)
 	if !ok {
 		sp = protocol.SavedPrompt{Name: name}
 	}
-	form := PromptForm{Prompt: sp, Action: action, Values: fieldDefaults(sp, values), draftKey: p.app.Chat.ActiveDraftKey(), at: -1}
+	form := PromptForm{Prompt: sp, Action: action, Values: fieldDefaults(sp, values), Selection: selection, draftKey: p.app.Chat.ActiveDraftKey(), at: -1}
 	ask := len(sp.Fields) > 0 && values == nil
 	for _, f := range sp.Fields {
 		if f.Required && strings.TrimSpace(form.Values[f.Name]) == "" {
@@ -230,7 +253,7 @@ func (p *PromptsState) failed(form PromptForm, reason string) {
 }
 
 func (p *PromptsState) insert(cl *client.Client, form PromptForm) {
-	req := protocol.PromptRenderRequest{Name: form.Prompt.Name, WorkspaceID: p.app.SelectedWorkspaceID.GetUntracked(), Fields: form.Values}
+	req := protocol.PromptRenderRequest{Name: form.Prompt.Name, WorkspaceID: p.app.SelectedWorkspaceID.GetUntracked(), Fields: form.Values, Selection: form.Selection}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -282,7 +305,7 @@ func byteAt(s string, i int) byte {
 // run sends the form's prompt to the session on screen, or starts a session in the selected workspace with the composer's provider, model, mode and thinking level as defaults for those the prompt leaves out.
 func (p *PromptsState) run(form PromptForm) {
 	s := p.app
-	req := protocol.PromptRunRequest{Name: form.Prompt.Name, Fields: form.Values}
+	req := protocol.PromptRunRequest{Name: form.Prompt.Name, Fields: form.Values, Selection: form.Selection}
 	if sessionID := s.SelectedSessionID.GetUntracked(); sessionID != "" {
 		req.SessionID = sessionID
 	} else {
