@@ -92,10 +92,29 @@ type FleetMember struct {
 	// JoinedAt and RemovedAt are the last times, in Unix milliseconds, that a user added the daemon to the fleet and removed it. The later one counts.
 	JoinedAt  int64 `json:"joinedAt,omitempty"`
 	RemovedAt int64 `json:"removedAt,omitempty"`
+	// ControlAt is the last time that the daemon was made the control computer of the fleet. The highest one of the members counts, see FleetControl.
+	ControlAt int64 `json:"controlAt,omitempty"`
+	// Online and Version are how the control computer sees the daemon. They mean nothing in what others send.
+	Online  bool   `json:"online,omitempty"`
+	Version string `json:"version,omitempty"`
 }
 
 // Left reports whether the daemon was removed from the fleet and not added again.
 func (m FleetMember) Left() bool { return m.RemovedAt > 0 && m.RemovedAt >= m.JoinedAt }
+
+// FleetControl returns the serverId of the control computer: the one daemon that places work, watches the hosts and keeps a link to each. It is "" as long as nobody was chosen.
+func FleetControl(members map[string]FleetMember) string {
+	best := FleetMember{}
+	for _, m := range members {
+		if m.ControlAt == 0 || m.Left() {
+			continue
+		}
+		if m.ControlAt > best.ControlAt || m.ControlAt == best.ControlAt && m.ServerID < best.ServerID {
+			best = m
+		}
+	}
+	return best.ServerID
+}
 
 // FleetSync is what one daemon tells another about the fleet, as the request and as the response of hub.fleet.sync.
 type FleetSync struct {

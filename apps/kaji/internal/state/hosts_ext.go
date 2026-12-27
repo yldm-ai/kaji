@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/demohost"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
@@ -160,6 +161,7 @@ type hostExtState struct {
 	ready map[string]relay.Transport
 	// setups holds the running and finished setups by SSH target (host_upgrade.go).
 	setups map[string]*hostSetup
+	demo   *demohost.Host // demo.go
 }
 
 // sshTarget returns the validated SSH target of a host.

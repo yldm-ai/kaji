@@ -50,6 +50,12 @@ type FleetNode struct {
 	Versions *DaemonVersions `json:"versions,omitempty"`
 }
 
+// MsgFleetStatusReq asks the control computer for the FleetStatus.
+const (
+	MsgFleetStatusReq  = "fleet.status.request"
+	MsgFleetStatusResp = "fleet.status.response"
+)
+
 // FleetStatus lists every host a daemon knows, itself first.
 type FleetStatus struct {
 	Nodes []FleetNode `json:"nodes"`
