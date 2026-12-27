@@ -57,7 +57,7 @@ test("limits, task deadlines and ledger outcomes survive filtering and translati
     const { hosts, tasks, ledger, summary } = controlModel(data, t, language);
     assert.equal(summary.slots, 0);
     assert.match(hosts[0].capacity, /97%.*90%/);
-    assert.equal(hosts[0].action, t.work.relief.cpu);
+    assert.equal(hosts[0].action, t.check.cpu);
     assert.equal(tasks[0].label, t.work.pending);
     assert.equal(tasks[0].alert, t.work.overdue);
     const { current, past } = groups(ledger, null, "");
@@ -206,4 +206,24 @@ test("a disappeared row is not completion, and stale work reports only the conne
   assert.equal(tracking.compare([], pins, words.en).size, 0);
   assert.equal(tracking.compare([{ ...row, old: true, state: "done" }], pins, words.en).get("a"), "Online → Offline");
   assert.equal(tracking.compare([{ ...row, needsAnswer: true }], pins, words.en).get("a"), "Needs an answer");
+});
+
+test("Control explains a placement block even without a separate pressure warning", () => {
+  const load = { running: 0, reserved: 1, cpuPercent: 98, memoryPercent: 62, load1: 42, cores: 20, caps: { maxCpuPercent: 80 } };
+  for (const [lang, t] of Object.entries(words)) {
+    const host = extra => {
+      const model = controlModel({ hosts: [{ ...online, placement: { load, reason: "cpu" }, ...extra }] }, t, lang);
+      return { ...model.hosts[0], readings: model.readings.get(online.serverId) };
+    };
+    const idle = host({});
+    assert.equal(idle.action, t.idle + t.unitSpace + t.check.cpu);
+    assert.equal(idle.recovery, t.clears(t.cpu, "70%"));
+    assert.deepEqual(idle.readings.map(r => r.value), ["98%", "62%", "42.00"]);
+    assert.equal(host({ sessions: [{ id: "a", state: "running" }] }).action, t.check.cpu);
+    assert.equal(host({ online: false }).action, "");
+    for (const stale of [host({ online: false }), host({ placement: { load, reason: "no_answer" } })]) {
+      assert.deepEqual(stale.readings, []);
+      assert.equal(stale.recovery, "");
+    }
+  }
 });

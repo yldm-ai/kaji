@@ -4,7 +4,7 @@ import { createSearch, createNotice, picker } from "./controls.js";
 import { el, icon, button, say, put, keyed } from "./dom.js";
 import { stored } from "./storage.js";
 import { createInspector, progressBar, hostSummary } from "./inspect.js";
-import { createScope } from "./scope.js";
+import { createScope, hostLink } from "./scope.js";
 import { createOverview } from "./view.js";
 
 function createDistribution(onSelect) {
@@ -165,7 +165,25 @@ export function createControl() {
   const overviewRow = el("div", "work-summary", distribution.el, hosts);
   let hostStamp = "";
   const board = el("div", "work-board", list, inspector.dock);
-  const root = el("div", "dashboard control", notice, overview.el, overviewRow, toolbar, board, inspector.dialog);
+  const name = el("h2"), state = el("span"), idleText = el("p"), info = el("p"), advice = el("p");
+  const readings = el("dl", "idle-readings");
+  const health = el("a", "jump", el("span"), icon("arrow").el);
+  const idle = el("section", "idle-host", el("div", "host-title", name, state), idleText,
+    readings, info, advice, health);
+  const root = el("div", "dashboard control", notice, overview.el, overviewRow, toolbar, board, idle, inspector.dialog);
+  function showIdle(h) {
+    say(name, h.name);
+    say(state, h.online ? t.online : t.offline);
+    say(idleText, h.online ? t.noWork : "");
+    const values = model.readings.get(h.key);
+    readings.hidden = !values.length;
+    readings.replaceChildren(...values.map(r => el("div", r.over ? "over" : "",
+      el("dt", "", r.label), el("dd", "", el("b", "", r.value), r.limit))));
+    say(info, h.recovery ? t.full + " · " + h.recovery : [h.warning, h.capacity].filter(Boolean).join(" · "));
+    say(advice, h.action || h.error || "");
+    health.href = hostLink("status", h.key);
+    say(health.firstChild, t.viewHealth);
+  }
 
   function reset() {
     inbox.reset();
@@ -213,6 +231,14 @@ export function createControl() {
     const active = inInbox && !query && host === null ? "attention" : !query && host === null && (tab === "sessions" || filter === "late") ? filter : "";
     overview.update({ ...model.summary, attention: pending, stuck: model.sessions.filter(s => s.stuck).length, late: model.tasks.filter(k => k.late).length }, t, active);
     const scoped = model.hosts.filter(h => host === null || h.key === host);
+    // Search misses, a missing linked host and unavailable data need their
+    // own recovery controls. Only collapse a genuinely empty host.
+    const idleHost = scoped.length === 1 && !query && filter === "all" &&
+      ![model.sessions, model.tasks, model.ledger].some(rows => rows.some(row => host === null || row.host === host));
+    idle.hidden = !notice.hidden || !idleHost;
+    toolbar.hidden = board.hidden = overviewRow.hidden = !notice.hidden || idleHost;
+    overview.el.hidden = !notice.hidden || idleHost && model.hosts.length === 1;
+    if (!idle.hidden) showIdle(scoped[0]);
     hosts.hidden = !scoped.length;
     const stamp = JSON.stringify([document.documentElement.lang, host, scoped]);
     if (stamp !== hostStamp) {
@@ -286,7 +312,6 @@ export function createControl() {
       t = texts;
       model = controlModel(data, t, document.documentElement.lang);
       notice.hidden = !data.unavailable;
-      toolbar.hidden = board.hidden = overview.el.hidden = overviewRow.hidden = !notice.hidden;
       say(off, t.work.off);
       say(enable, t.work.enable);
       draw();
