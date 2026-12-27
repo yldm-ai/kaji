@@ -141,7 +141,7 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	if cloud.InstanceType == "" && len(cloud.AllowedTypes) > 0 && !slices.Contains(cloud.AllowedTypes, CloudAnyType) && !slices.Contains(cloud.AllowedTypes, p.DefaultType) {
 		// Keep the larger compile default when the provider allows it, but honor
 		// an allow-list that intentionally excludes it.
-		for _, name := range slices.Sorted(cloud.AllowedTypes) {
+		for _, name := range slices.Sorted(slices.Values(cloud.AllowedTypes)) {
 			if _, ok := p.Types[name]; ok {
 				p.DefaultType = name
 				break
