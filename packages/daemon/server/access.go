@@ -399,9 +399,10 @@ func reachableAddr(addr string) string {
 	return net.JoinHostPort(ips[i].String(), port)
 }
 
-// Do not send a tailnet invitation token to any alternate address.
+// pairingOffer is how another device reaches this daemon. With Kaji's own Tailscale node it has no DirectURL, whose connection is not encrypted; those to the Addresses are, so nobody at another computer's address gets the token.
 func (d *Daemon) pairingOffer() protocol.PairingOffer {
 	offer := d.cfgMgr.PairingOffer(reachableAddr(d.listenAddr))
+	offer.Addresses = d.addresses()
 	if d.conn != nil && d.conn.tailnet != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()

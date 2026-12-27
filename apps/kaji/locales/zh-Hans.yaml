@@ -944,6 +944,8 @@ terminalImported:
   message: "已导入 {app} 的外观"
 terminalImportFailed:
   message: "无法从 {app} 导入：{error}"
+settingsAddresses:
+  message: "配对用的其他地址"
 settingsShowWorkspaceTabs:
   message: "工作区标签行"
 settingsTranslateReplies:

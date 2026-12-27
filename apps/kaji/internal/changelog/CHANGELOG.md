@@ -291,6 +291,7 @@
 
 ### Connected computers
 
+- A paired phone or computer knows every address of your computer, at home, over Tailscale and any you add in Settings, tries them in turn and learns new ones by itself; what it sends is encrypted for that computer.
 - After one `kaji host credentials enable`, every computer that joins gets an EveryAPI token with a limit and deploy keys for its repositories by itself, and loses them when you remove it; `kaji host credentials` lists who has what.
 - Phones, browsers and other computers connect to Kaji over the network once they are paired or with its password, so pair a device again if it is refused; `kaji host add` now takes the sign-in from a pairing link.
 - The desktop app, Kaji Studio included, shows the daemon that runs on the computer by itself, so sessions and swarms started from the terminal or another computer appear in it at once; Settings > Daemon turns an app with a Kaji home of its own back to that.

@@ -240,6 +240,7 @@ var SettingsIndex = []SettingEntry{
 	{"hosts.nodes", SettingsHosts, locales.Messages.NodesTitle, []string{"node", "daemon", "status", "health", "load", "uptime", "version", "workers", "cluster", "load balancer", "drain", "roll back", "limits"}},
 	{"hosts.add", SettingsHosts, locales.Messages.HostAdd, []string{"host", "ssh", "remote"}},
 	{"hosts.pair", SettingsHosts, locales.Messages.HostPair, []string{"pair", "qr", "phone"}},
+	{"hosts.addresses", SettingsHosts, locales.Messages.SettingsAddresses, []string{"address", "name", "port", "proxy", "pair", "tailscale"}},
 	{"hosts.directory-sync", SettingsHosts, locales.Messages.DirSyncTitle, []string{"sync", "push", "pull"}},
 
 	{"access.connect-mcp", SettingsAccess, locales.Messages.AccessMCPConnect, []string{"mcp", "claude code", "codex"}},

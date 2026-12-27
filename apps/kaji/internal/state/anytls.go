@@ -110,7 +110,7 @@ func (h HostEntry) Address() string {
 			return t.Daemon + " · AnyTLS " + t.Server
 		}
 	}
-	return h.URL
+	return cmp.Or(h.addressList(), h.URL)
 }
 
 // anyTLSHelp says what brings an AnyTLS host back when the server refused the connection, or "".

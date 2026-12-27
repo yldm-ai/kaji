@@ -153,6 +153,8 @@ type hostExtState struct {
 	mu  sync.Mutex
 	ssh map[string]sshProxy
 	bg  map[string]*backgroundHost
+	// roads are the ways to the paired hosts by ID (host_roads.go).
+	roads map[string]*hostRoads
 	// setups holds the running and finished setups by SSH target (host_upgrade.go).
 	setups map[string]*hostSetup
 }
@@ -594,10 +596,11 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				URL:        dialURL,
 				ClientType: protocol.ClientDesktop,
 				AuthToken:  s.authTokenFor(host, dialURL),
-				Dialer:     s.tailnetDialer(host),
+				Dialer:     s.hostDialer(host, false),
 				ClientName: deviceName(),
 				Platform:   runtime.GOOS,
 			}, client.EventHandlers{
+				OnServerInfo: func(info protocol.ServerInfoPayload) { s.noteAddresses(host, info.Addresses) },
 				OnWorkspaceUpdate: func(w protocol.Workspace) {
 					pushed(func() {
 						s.upsertHostWorkspace(host, w)

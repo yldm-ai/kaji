@@ -783,10 +783,11 @@ func newDaemonConfigCmd() *cobra.Command {
 	setCmd := &cobra.Command{
 		Use:   "set <path> <value>",
 		Short: "Set a config value and apply it to a running daemon",
-		Long:  "Set a config value and apply it to a running daemon. The value is read as YAML. The labels and taints of this host for automatic placement are comma lists, and an empty value removes them.",
+		Long:  "Set a config value and apply it to a running daemon. The value is read as YAML. The labels and taints of this host for automatic placement, and the addresses for pairing that it cannot know itself, are comma lists, and an empty value removes them.",
 		Example: "  kaji daemon config set swarm_max_workers 4\n" +
 			"  kaji daemon config set proxy.url http://127.0.0.1:7890\n" +
 			"  kaji daemon config set worktrees.root ~/worktrees\n" +
+			"  kaji daemon config set addresses mac.example.com,https://kaji.example.com\n" +
 			"  kaji daemon config set placement.labels gpu=yes,zone=home\n" +
 			"  kaji daemon config set placement.taints ci,team=web",
 		Args: cobra.ExactArgs(2),
@@ -825,7 +826,7 @@ func newDaemonConfigCmd() *cobra.Command {
 	return cmd
 }
 
-// hostListValue turns the comma lists of placement.labels and placement.taints into what config.yaml holds, or nil for an empty one. Every other value, and a map or list written as YAML, stays as it is.
+// hostListValue turns the comma lists of addresses, placement.labels and placement.taints into what config.yaml holds, or nil for an empty one. Every other value, and a map or list written as YAML, stays as it is.
 func hostListValue(path, raw string, value any) (any, error) {
 	switch value.(type) {
 	case map[string]any, []any:
@@ -838,6 +839,12 @@ func hostListValue(path, raw string, value any) (any, error) {
 			return nil, err
 		}
 		return labels, nil
+	case "addresses":
+		addresses := strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' })
+		if len(addresses) == 0 {
+			return nil, nil
+		}
+		return addresses, nil
 	case "placement.taints":
 		taints, err := protocol.ParseHostTaints(raw)
 		if err != nil || len(taints) == 0 {

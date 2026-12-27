@@ -944,6 +944,8 @@ terminalImported:
   message: "{app} の見た目を読み込みました"
 terminalImportFailed:
   message: "{app} から読み込めませんでした: {error}"
+settingsAddresses:
+  message: "ペアリング用のほかのアドレス"
 settingsShowWorkspaceTabs:
   message: "ワークスペースのタブ"
 settingsTranslateReplies:

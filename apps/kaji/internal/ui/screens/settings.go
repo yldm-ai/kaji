@@ -1052,6 +1052,9 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 					DetailFunc: func() string { return locales.HostPairSubtitle(cx) },
 					OnPress:    func() { app.PairDialogOpen.Set(true) },
 				})),
+				core.Show{When: func() bool { return app.ServerInfo.Get().Features.Addresses }, Then: func(cx *core.Scope) core.Node {
+					return hostValues{app, []core.Node{settingItem(cx, app, "hosts.addresses", addressesRow(cx, app))}}
+				}},
 			},
 		},
 		settingsAsk(cx, "host-remove-ask", removing),

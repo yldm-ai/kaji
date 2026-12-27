@@ -602,6 +602,8 @@ type DaemonConfig struct {
 	ArchiveFinishedAfter string `json:"archiveFinishedAfter" yaml:"archive_finished_after,omitempty"`
 	// Hostnames extends the DNS-rebinding Host allowlist beyond the defaults (localhost, *.localhost, IP literals). A leading dot matches a domain and its subdomains; "*" allows any host.
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
+	// Addresses are places where other devices reach this computer that it cannot know itself, such as a name of the user's own or a forwarded port. They go into pairing codes and to the paired apps, and their hosts pass the allowlist of Hostnames.
+	Addresses []string `json:"addresses,omitempty" yaml:"addresses,omitempty"`
 	// CORSAllowedOrigins lists browser origins (or "*") allowed to open WebSockets and call HTTP routes besides same-origin loopback pages.
 	CORSAllowedOrigins []string `json:"corsAllowedOrigins,omitempty" yaml:"cors_allowed_origins,omitempty"`
 	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, workspace, schedules, pull_requests, browser, computer, visuals) for every session.
@@ -777,5 +779,7 @@ type PairingOffer struct {
 	DirectURL        string `json:"directUrl,omitempty"`
 	DaemonPublicKey  string `json:"publicKey"` // base64 X25519 public key
 	RequireProtected bool   `json:"protected,omitempty"`
-	AuthToken        string `json:"token,omitempty"`
+	// Addresses are the places where the daemon can be reached with DaemonPublicKey (SealedURL), separated by spaces: those of the network at home first, then of Tailscale, then the others. An app that does not know them uses DirectURL.
+	Addresses string `json:"addrs,omitempty"`
+	AuthToken string `json:"token,omitempty"`
 }

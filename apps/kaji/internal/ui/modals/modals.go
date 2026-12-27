@@ -694,7 +694,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			offer, err := cl.GetPairingOffer(ctx)
-			if tailnet.Supported && err == nil && offer.TailnetURL == "" && (strings.HasPrefix(offer.DirectURL, "ws://127.") || strings.HasPrefix(offer.DirectURL, "ws://localhost:") || strings.HasPrefix(offer.DirectURL, "ws://[::1]:")) {
+			if tailnet.Supported && err == nil && offer.TailnetURL == "" && offer.Addresses == "" && (strings.HasPrefix(offer.DirectURL, "ws://127.") || strings.HasPrefix(offer.DirectURL, "ws://localhost:") || strings.HasPrefix(offer.DirectURL, "ws://[::1]:")) {
 				return
 			}
 			var inv protocol.CreateInvitationResponse

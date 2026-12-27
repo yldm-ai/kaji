@@ -96,6 +96,8 @@ type HostEntry struct {
 	Color         string `json:"color,omitempty"`
 	IsLocal       bool   `json:"isLocal,omitempty"`
 	PubKey        string `json:"pubKey,omitempty"`
+	// Addresses are where the daemon with PubKey said it can be reached, separated by spaces (host_roads.go).
+	Addresses string `json:"addresses,omitempty"`
 	// SSH transport (Transport == HostTransportSSH): the daemon on SSHTarget is reached with `ssh -W` through a loopback proxy.
 	Transport  string `json:"transport,omitempty"`
 	SSHTarget  string `json:"sshTarget,omitempty"`
@@ -1273,7 +1275,14 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		})
 		return
 	}
-	if lan := lanHost(dialURL); lan != "" && host.Transport != protocol.SessionTransportTailscale && !s.localNetworkAllowed() {
+	lan := lanHost(dialURL)
+	if host.sealed() && lan == "" {
+		for _, way := range s.waysTo(host, false) {
+			lan = cmp.Or(lan, lanHost(way.Name))
+		}
+	}
+	noLAN := lan != "" && !s.localNetworkAllowed()
+	if noLAN && (!host.sealed() || len(s.waysTo(host, true)) == 0) {
 		s.Scope.Post(func() {
 			s.RefusedHostID.Set("")
 			help := locales.ConnLocalNetworkDenied(s.Scope, lan)
@@ -1296,7 +1305,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		URL:        dialURL,
 		ClientType: protocol.ClientDesktop,
 		AuthToken:  s.authTokenFor(host, dialURL),
-		Dialer:     s.tailnetDialer(host),
+		Dialer:     s.hostDialer(host, noLAN),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
 	}, client.EventHandlers{
@@ -1319,6 +1328,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		},
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
 			s.adoptIssuedCredential(host, info.IssuedCredential)
+			s.noteAddresses(host, info.Addresses)
 			onHost(func() { s.ServerInfo.Set(info) })
 		},
 		OnProjectUpdate: func(p protocol.Project) {
@@ -3509,6 +3519,8 @@ func (s *AppState) AddHostFromPairing(input, customName string) error {
 			host.Transport = protocol.SessionTransportTailscale
 			host.URL = offer.TailnetURL
 		}
+		host.useAddresses(offer)
+		s.noteAddresses(host, host.Addresses)
 	}
 	s.saveAndConnectHost(host)
 	return nil

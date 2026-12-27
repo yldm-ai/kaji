@@ -707,6 +707,7 @@ func Start(opts Options) (*Daemon, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
+	mux.HandleFunc(protocol.SealedPath, d.handleSealedWS)
 	d.pages = newControlPagesServer(d)
 	// Connected hosts wake it, and cloud nodes write to its record.
 	d.nodeCreds = d.newNodeCredentials()
@@ -1079,9 +1080,13 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)
+	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn}, connMetaOf(r))
+}
+
+func connMetaOf(r *http.Request) connMeta {
 	meta := connMetaFor(r.RemoteAddr)
 	meta.forwarded = meta.transport == protocol.SessionTransportLocal && !isLocalRequest(r)
-	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn}, meta)
+	return meta
 }
 
 func (d *Daemon) handleNoiseWS(w http.ResponseWriter, r *http.Request, meta connMeta) {
@@ -1384,8 +1389,13 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 	principalID := client.principalID
 	perms := client.perms.list()
 	client.mu.Unlock()
+	addresses := ""
+	if !client.meta.onThisComputer() {
+		addresses = d.addresses()
+	}
 	payload, _ := json.Marshal(protocol.ServerInfoPayload{
 		Status:             "server_info",
+		Addresses:          addresses,
 		ServerID:           d.cfgMgr.ServerID(),
 		Hostname:           host,
 		Version:            Version,
@@ -1478,6 +1488,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SuggestReplies:           true,
 			SwarmStatus:              true,
 			McpDirectory:             true,
+			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
 			NodeCredentials:          !d.opts.StudioPractice,
 		},
@@ -3400,9 +3411,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after or quick_replies sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies or addresses sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies)}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses)}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
