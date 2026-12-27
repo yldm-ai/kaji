@@ -1,7 +1,6 @@
 package state
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -12,74 +11,96 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// AutomationAlert is a schedule or a workflow that failed while nobody looked, or that waits for an approval. No session of a workspace shows it.
+// AutomationAlert is an alert of the active host or of a remote one.
 type AutomationAlert struct {
-	// Automation is protocol.AutomationSchedule or AutomationWorkflow, and ID its ID.
-	Automation, ID, RunID string
-	Name                  string
+	protocol.AutomationAlert
 	// Kind is AttentionPermission or AttentionFailed.
 	Kind AttentionKind
-	// Text is what is asked, or the error.
-	Text string
-	At   time.Time
+	// HostID is the remote host the alert comes from, "" for the active host, and Offline says that the app does not reach that host.
+	HostID  string
+	Offline bool
+}
+
+func automationAlertOn(hostID string, offline bool, a protocol.AutomationAlert) AutomationAlert {
+	kind := AttentionFailed
+	if a.Reason == protocol.AttentionPermission {
+		kind = AttentionPermission
+	}
+	return AutomationAlert{AutomationAlert: a, Kind: kind, HostID: hostID, Offline: offline}
 }
 
 // Key identifies the alert in a list. Every waiting run needs an answer of its own.
 func (a AutomationAlert) Key() string {
-	if a.Kind == AttentionPermission {
-		return a.Automation + ":" + a.ID + ":" + a.RunID
+	key := a.Automation + ":" + a.ID
+	if a.HostID != "" {
+		key = a.HostID + ":" + key
 	}
-	return a.Automation + ":" + a.ID
+	if a.Kind == AttentionPermission {
+		key += ":" + a.RunID
+	}
+	return key
 }
 
-// AutomationAlerts are what the schedules and the runs of the workflows need the user for: what waits first, then the failures, the newest first. A workflow that failed several times is one alert.
-func AutomationAlerts(schedules []protocol.Schedule, runs []protocol.WorkflowRun) []AutomationAlert {
+// mergeAutomationAlerts are the alerts of the active host and those of the hosts, in the order of one list. A host the app does not reach keeps the last ones it told.
+func mergeAutomationAlerts(local []protocol.AutomationAlert, hosts []RemoteHost) []AutomationAlert {
 	var out []AutomationAlert
-	for i := range schedules {
-		sc := &schedules[i]
-		if t := sc.Trouble; t != nil {
-			out = append(out, AutomationAlert{Automation: protocol.AutomationSchedule, ID: sc.ID, RunID: t.RunID, Name: cmp.Or(sc.Name, sc.ID), Kind: AttentionFailed, Text: t.Error, At: t.At})
-		}
+	for _, a := range local {
+		out = append(out, automationAlertOn("", false, a))
 	}
-	failed := map[string]int{}
-	for i := range runs {
-		r := &runs[i]
-		a := AutomationAlert{Automation: protocol.AutomationWorkflow, ID: r.WorkflowID, RunID: r.ID, Name: cmp.Or(r.Name, r.WorkflowID), At: r.StartedAt}
-		switch {
-		case r.Status == "waiting_gate":
-			a.Kind = AttentionPermission
-			if r.PendingGate != nil {
-				a.Text = r.PendingGate.Prompt
-			}
-			out = append(out, a)
-		case r.Unseen:
-			a.Kind, a.Text = AttentionFailed, r.Error
-			if r.FinishedAt != nil {
-				a.At = *r.FinishedAt
-			}
-			if at, ok := failed[a.ID]; !ok {
-				failed[a.ID] = len(out)
-				out = append(out, a)
-			} else if a.At.After(out[at].At) {
-				out[at] = a
-			}
+	for i := range hosts {
+		for _, a := range hosts[i].Alerts {
+			out = append(out, automationAlertOn(hosts[i].ID, hosts[i].Status == RemoteOffline, a))
 		}
 	}
 	slices.SortStableFunc(out, func(a, b AutomationAlert) int {
-		return cmp.Or(cmp.Compare(a.Kind, b.Kind), b.At.Compare(a.At))
+		return protocol.CompareAutomationAlerts(a.AutomationAlert, b.AutomationAlert)
 	})
 	return out
 }
 
-// AutomationAlerts are the alerts of the active host (tracked).
-func (s *AppState) AutomationAlerts() []AutomationAlert {
-	return AutomationAlerts(s.Schedules.Get(), s.WorkflowRuns.Get())
+// localAutomationAlerts are the alerts of the active host (tracked).
+func (s *AppState) localAutomationAlerts() []protocol.AutomationAlert {
+	return protocol.AutomationAlerts(s.Schedules.Get(), s.WorkflowRuns.Get())
 }
 
-// OpenAutomationAlert shows the automation a is about, which ends the alert of a failure.
+// AutomationAlerts are the alerts of every host (tracked).
+func (s *AppState) AutomationAlerts() []AutomationAlert {
+	return mergeAutomationAlerts(s.localAutomationAlerts(), s.RemoteHosts())
+}
+
+// ScopedAutomationAlerts are the alerts of the hosts Home's list is narrowed to (tracked).
+func (s *AppState) ScopedAutomationAlerts() []AutomationAlert {
+	takesLocal, hosts := ScopeHosts(s.Home.HostFilter.Get(), s.ActiveHostID.Get(), s.RemoteHosts())
+	var local []protocol.AutomationAlert
+	if takesLocal {
+		local = s.localAutomationAlerts()
+	}
+	return mergeAutomationAlerts(local, hosts)
+}
+
+// OpenAutomationAlert shows the automation a is about, on the host it belongs to, which ends the alert of a failure.
 func (s *AppState) OpenAutomationAlert(a AutomationAlert) {
-	s.DismissAutomationAlert(a)
-	s.openAutomation(a.Automation)
+	if a.HostID == "" {
+		s.DismissAutomationAlert(a)
+		s.openAutomation(a.Automation)
+		return
+	}
+	h, ok := s.RemoteSessions.GetUntracked()[a.HostID]
+	if !ok {
+		return
+	}
+	entry, ok := s.remoteHostEntry(h)
+	if !ok {
+		return
+	}
+	s.switchHost(entry, func() bool {
+		if s.ActiveHostID.GetUntracked() != entry.ID || s.ConnStatus.GetUntracked() != "connected" {
+			return false
+		}
+		a.HostID = ""
+		s.OpenAutomationAlert(a)
+		return true
+	})
 }
 
 func (s *AppState) openAutomation(kind string) {
@@ -92,29 +113,114 @@ func (s *AppState) openAutomation(kind string) {
 
 // DismissAutomationAlert tells the host that the user has seen a failure. What waits for an approval stays until it is answered.
 func (s *AppState) DismissAutomationAlert(a AutomationAlert) {
-	cl := s.Client()
-	if cl == nil || a.Kind != AttentionFailed {
+	if a.Kind != AttentionFailed {
 		return
 	}
 	req := protocol.AutomationSeenRequest{WorkflowID: a.ID}
 	if a.Automation == protocol.AutomationSchedule {
 		req = protocol.AutomationSeenRequest{ScheduleID: a.ID}
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		if err := cl.MarkAutomationSeen(ctx, req); err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+	send := func(ctx context.Context) error {
+		cl := s.Client()
+		if cl == nil {
+			return errNotConnected
 		}
+		return cl.MarkAutomationSeen(ctx, req)
+	}
+	if a.HostID != "" {
+		h, ok := s.RemoteSessions.GetUntracked()[a.HostID]
+		if !ok {
+			return
+		}
+		send = func(ctx context.Context) error {
+			return s.callRemoteHost(ctx, h, protocol.MsgAutomationSeenReq, req, nil)
+		}
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), remoteSessionsTimeout)
+		defer cancel()
+		err := send(ctx)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+			} else if a.HostID != "" {
+				s.pollRemoteAlerts(a.HostID)
+			}
+		})
 	}()
 }
 
-// automationsWaiting is how many runs of workflows wait for an approval (tracked).
+// remoteAlertsPoll is where the reading of one remote host's alerts stands; the UI goroutine owns it.
+type remoteAlertsPoll struct {
+	tried time.Time
+	busy  bool
+	// again is set when the alerts changed while they were being read.
+	again bool
+}
+
+// pollDueRemoteAlerts reads the alerts of every remote host the app reaches again, remoteSessionsPoll after the last time. No host streams them to an app that shows another one.
+func (s *AppState) pollDueRemoteAlerts(hosts []RemoteHost, now time.Time) {
+	for i := range hosts {
+		p := s.remoteSessions.alerts[hosts[i].ID]
+		if hosts[i].Status == RemoteOffline || p != nil && (p.busy || now.Sub(p.tried) < remoteSessionsPoll) {
+			continue
+		}
+		s.pollRemoteAlerts(hosts[i].ID)
+	}
+}
+
+// pollRemoteAlerts reads the alerts of remote host id. A daemon that does not know the request has none to show, and one that does not answer keeps those it had; its workspaces are listed on their own either way.
+func (s *AppState) pollRemoteAlerts(id string) {
+	h, ok := s.RemoteSessions.GetUntracked()[id]
+	if !ok {
+		return
+	}
+	p := s.remoteSessions.alerts[id]
+	if p == nil {
+		p = &remoteAlertsPoll{}
+		s.remoteSessions.alerts[id] = p
+	}
+	if p.busy {
+		p.again = true
+		return
+	}
+	p.busy, p.tried = true, s.Scope.Now()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), remoteSessionsTimeout)
+		defer cancel()
+		var alerts []protocol.AutomationAlert
+		err := s.callRemoteHost(ctx, h, protocol.MsgAutomationAlertsReq, nil, &alerts)
+		s.Scope.Post(func() {
+			p.busy = false
+			if p.again {
+				p.again = false
+				s.pollRemoteAlerts(id)
+				return
+			}
+			if err != nil || slices.Equal(alerts, s.RemoteSessions.GetUntracked()[id].Alerts) {
+				return
+			}
+			s.updateRemoteHost(id, func(h *RemoteHost) { h.Alerts = alerts })
+		})
+	}()
+}
+
+// automationsWaiting is how many runs of workflows wait for an approval, on every host the app reaches (tracked).
 func (s *AppState) automationsWaiting() int {
 	n := 0
 	for _, r := range s.WorkflowRuns.Get() {
 		if r.Status == "waiting_gate" {
 			n++
+		}
+	}
+	for _, h := range s.RemoteHosts() {
+		if h.Status == RemoteOffline {
+			continue
+		}
+		for i := range h.Alerts {
+			if h.Alerts[i].Reason == protocol.AttentionPermission {
+				n++
+			}
 		}
 	}
 	return n
@@ -140,7 +246,7 @@ func (s *AppState) initAutomationNotices(cx *core.Scope) {
 	var live map[string]bool
 	cx.Effect(func() {
 		now := map[string]bool{}
-		for _, a := range s.AutomationAlerts() {
+		for _, a := range s.localAutomationAlerts() {
 			now[protocol.AutomationNotificationID(a.Automation, a.ID)] = true
 		}
 		cx.Untrack(func() {

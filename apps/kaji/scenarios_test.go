@@ -107,6 +107,7 @@ func TestKajiSkillsFromRepository(t *testing.T) {
 func TestKajiPluginChats(t *testing.T)                   { acceptance.PluginChats(t) }
 func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) { automation.PluginRuntimeVisualAcceptance(t) }
 func TestKajiAutomationAlerts(t *testing.T)              { automation.AlertsWhereThePersonLooks(t) }
+func TestKajiAlertsOfEveryComputer(t *testing.T)         { automation.AlertsOfEveryComputer(t) }
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
 func TestKajiSchedulePreRunSilentVisual(t *testing.T)    { automation.SchedulePreRunSilentVisual(t) }
 func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
