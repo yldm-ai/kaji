@@ -42,7 +42,7 @@ var (
 	errNoControlWebhook = errors.New("the control center has no webhook; set control_center.webhook_url in its config.yaml")
 )
 
-// controlCenter merges the events of this daemon and of its connected hosts, keeps the state they add up to and the register of tasks (control_tasks.go), and posts to the configured webhook. It only reads from the hosts, and changes nothing about where work goes. While the role is off it follows this daemon only, which costs nothing and sends nothing.
+// controlCenter merges the events of this daemon and of its connected hosts, keeps the state they add up to and the register of tasks (control_tasks.go), and posts to the configured webhook. It changes nothing about where work goes, and all it does to a session is to have its daemon answer routine asks (control_answers.go). While the role is off it follows this daemon only, which costs nothing and sends nothing.
 type controlCenter struct {
 	d       *Daemon
 	sender  *eventhooks.Sender
@@ -117,6 +117,8 @@ type controlHost struct {
 	stopped map[string]time.Time
 	// escalated holds, by session, the request that session.stuck was sent for.
 	escalated map[string]time.Time
+	// answers holds, by session, the routine asks it had answered.
+	answers map[string]*routineAnswers
 	// diskLow is the worst level that was sent for the disk during the shortage.
 	diskLow string
 	// reportsProgress says that the daemon tells of the progress of its sessions. stalled holds, by session, the last progress that session.stuck was sent for, and followedSince is from when on a lack of progress counts: the center may just have started, or the computer have slept.
@@ -250,6 +252,7 @@ func (c *controlCenter) tick(now time.Time) {
 	c.resumeLocalLocked(now)
 	for _, h := range c.hostsLocked() {
 		c.stoppedLocked(h, now)
+		c.answerLocked(h, cfg, now)
 		c.escalateLocked(h, cfg, now)
 		c.stallLocked(h, cfg, now)
 		c.progressDueLocked(h, now)
@@ -447,7 +450,7 @@ func (c *controlCenter) emitDigest(digest protocol.ControlDigest) {
 // digestKeyLocked is what a digest says apart from pull requests, which are news each time, and from what changes all the time: the load, of which only a reported pressure counts, freed disk space, the wording of a connection error, how long a session has waited and what it does at the moment. How far a session is counts.
 func (c *controlCenter) digestKeyLocked(digest protocol.ControlDigest) string {
 	digest.NeedsInput, digest.PullRequests, digest.FinishedEarlier = nil, nil, 0
-	digest.Sessions = sessionsNews(digest.Sessions)
+	digest.Sessions, digest.TaskLedger = sessionsNews(digest.Sessions), ledgerNews(digest.TaskLedger)
 	if r := digest.Rollout; r != nil {
 		// Whether a host is away at the moment is no news about a rollout.
 		key := protocol.HookRollout{Version: r.Version, Commit: r.Commit}
@@ -499,6 +502,11 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		if last.State != protocol.HookStateNeedsInput && next.WaitingSince() != nil && newNeed(last.Progress, next.Progress) {
 			ev.Type, ev.ID, ev.State, ev.NeedsInputSince = protocol.HookSessionQuestion, uuid.NewString(), last.State, next.WaitingSince()
 			ev.Needs = next.AllNeeds()
+			stops := next
+			stops.State, stops.NeedsInputSince = protocol.HookStateNeedsInput, next.WaitingSince()
+			if c.answersLocked(h, c.config(), stops, time.Now()) {
+				return
+			}
 			c.sendLocked(h, ev)
 		}
 		return
@@ -573,7 +581,7 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		c.sendLocked(h, ev)
 		return
 	}
-	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateNeedsInput && !asked && !c.asksPermission(ev) {
+	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateNeedsInput && !asked && !c.asksPermission(ev) && !c.answersLocked(h, c.config(), h.sessions[ev.Session.ID], time.Now()) {
 		ev.Type, ev.ID = protocol.HookSessionQuestion, uuid.NewString()
 		c.sendLocked(h, ev)
 	}
@@ -1105,9 +1113,10 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	placement := c.placements(ctx)
 	details := c.details(ctx)
 	sessions, earlier := digestSessions(c.sessions(ctx, protocol.ControlSessionsRequest{}).Sessions, time.Now())
+	ledger := c.d.tasks.summary(time.Now())
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := protocol.ControlDigest{Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
+	out := protocol.ControlDigest{Tasks: c.taskListLocked(), TaskLedger: ledger, NeedsInput: c.needsInputLocked(time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
 	for _, h := range c.hostsLocked() {
 		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, Placement: placement(h), GC: h.gc, Details: details[h.id], Sessions: map[string]int{}}
 		for _, s := range h.sessions {
@@ -1152,6 +1161,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		err := center()
 		if err == nil {
 			res = d.control.status(ctx)
+			res.TaskLedger = d.tasks.summary(time.Now())
 			details := d.control.details(ctx)
 			for i := range res.Hosts {
 				res.Hosts[i].Details = details[res.Hosts[i].HostID]

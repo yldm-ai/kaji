@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -20,7 +21,7 @@ import (
 func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 	// It gives way to the page of a step and is back after it.
 	open := func() bool {
-		return app.SplitPane.Get() == state.PaneSideChat && app.SideChatID.Get() != "" && app.Shell.PhoneTop().Page == state.PhoneThread
+		return app.SplitPane.Get() == state.PaneSideChat && app.SideChatID.Get() != "" && navigation.Of(app.Shell).PhoneTop().Page == navigation.PhoneThread
 	}
 	conv, draft := chat.NewConversationState(cx), core.NewSignal(cx, "")
 	// The side chat stays while the sheet slides out, so its content does not vanish before it.

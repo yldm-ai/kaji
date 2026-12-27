@@ -15,7 +15,7 @@ import (
 func TestPhoneNodes(t *testing.T) {
 	app, s := startHosts(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, func(cx *core.Scope, s *state.AppState) core.Node {
 		s.SettingsSection.Set(state.SettingsHosts)
-		s.Shell.MoreDetailOpen.Set(true)
+		s.Shell.DetailOpen.Set(true)
 		return PhoneSettingsPage(cx, s, state.SettingsHosts)
 	})
 	s.HubHosts.Set([]protocol.ConnectedHost{

@@ -5,6 +5,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -71,19 +72,6 @@ func RowBadge(r state.ControlRow) Badge {
 	return NoBadge
 }
 
-// BotFace is a bot's portrait: that of the employee it works as, else one picked by its name (tracked).
-func BotFace(app *state.AppState, b protocol.Bot) string {
-	if studio := app.Shell.Studio.Get(); studio != nil && b.ID != "" {
-		staff := studio.Staff.Get()
-		for i := range staff {
-			if staff[i].ID == b.ID {
-				return Face(staff[i])
-			}
-		}
-	}
-	return LeadFace("lounge", b.Name)
-}
-
 // RowAvatar is the portrait of a person or a bot, or a session's tile, with r's badge.
 func RowAvatar(cx *core.Scope, app *state.AppState, row func() state.ControlRow, size core.Points, behind func() core.Color) core.Node {
 	someone := core.NewMemo(cx, func() bool { r := row(); return r.Staff.Name != "" || r.Bot.Name != "" }).Get
@@ -91,9 +79,9 @@ func RowAvatar(cx *core.Scope, app *state.AppState, row func() state.ControlRow,
 	return core.Show{When: someone, Then: func(*core.Scope) core.Node {
 		return FaceAvatar{Face: func() string {
 			if r := row(); r.Staff.Name == "" {
-				return BotFace(app, r.Bot)
+				return portraits.BotFace(app, r.Bot)
 			}
-			return Face(row().Staff)
+			return portraits.Face(row().Staff)
 		}, Size: size, Badge: badge, Behind: behind}
 	}, Else: func(*core.Scope) core.Node {
 		provider := func() string { return row().Session.Provider }

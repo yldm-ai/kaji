@@ -61,8 +61,8 @@ var DarkVariants = []DarkVariant{
 	},
 }
 
-// sidebarRole names the palette color SidebarSurface reads when a variant sets one.
-const sidebarRole = "kajiSidebar"
+// SidebarRole names the palette color SidebarSurface reads when a variant sets one.
+const SidebarRole = "kajiSidebar"
 
 var (
 	defaultThemeOnce sync.Once
@@ -109,7 +109,7 @@ func buildVariantTheme(v *DarkVariant) *core.Theme {
 	p.SetColor("track", v.Surface3)
 	p.SetColor("knob", fg)
 	p.SetColor("down", v.Destructive)
-	p.SetColor(sidebarRole, v.SurfaceSidebar)
+	p.SetColor(SidebarRole, v.SurfaceSidebar)
 	return t
 }
 
@@ -144,7 +144,7 @@ func buildCampusBase() *core.Theme {
 	p.SetColor("line", core.RGB(0xd6c6a0))
 	p.SetColor("faint", core.RGB(0x626f7c))
 	p.SetColor("accentFill", core.RGB(0x006963))
-	p.SetColor(sidebarRole, core.RGB(0xe3d7ba))
+	p.SetColor(SidebarRole, core.RGB(0xe3d7ba))
 
 	p = &t.Dark
 	p.Background, p.Surface = core.RGB(0x091429), core.RGB(0x10243f)
@@ -160,7 +160,7 @@ func buildCampusBase() *core.Theme {
 	p.SetColor("line", core.RGB(0x2c4a68))
 	p.SetColor("faint", core.RGB(0xa1afbd))
 	p.SetColor("accentFill", core.RGB(0xffda90))
-	p.SetColor(sidebarRole, core.RGB(0x0a1a31))
+	p.SetColor(SidebarRole, core.RGB(0x0a1a31))
 	return t
 }
 

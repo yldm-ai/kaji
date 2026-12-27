@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -45,8 +46,8 @@ func TestPhoneSubagentStepsOpen(t *testing.T) {
 	s := startPhone(t, core.Environment{Locale: "en", FontScale: 1}, core.Size{Width: 390, Height: 844}, loginTurn(), func(cx *core.Scope, app *state.AppState) core.Node {
 		return core.View{Style: phone.Fill, Children: []core.Node{
 			PhoneView(cx, app),
-			core.Show{When: func() bool { return app.Shell.PhoneTop().Page == state.PhoneThreadDetail }, Then: func(cx *core.Scope) core.Node {
-				return outputPage(cx, app, strings.TrimPrefix(core.Untracked(cx, app.Shell.PhoneTop).ID, "output:"))
+			core.Show{When: func() bool { return navigation.Of(app.Shell).PhoneTop().Page == navigation.PhoneThreadDetail }, Then: func(cx *core.Scope) core.Node {
+				return outputPage(cx, app, strings.TrimPrefix(core.Untracked(cx, navigation.Of(app.Shell).PhoneTop).ID, "output:"))
 			}},
 		}}
 	})

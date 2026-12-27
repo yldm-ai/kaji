@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -267,7 +268,7 @@ func openStep(app *state.AppState, s chatview.Step, subagent string) {
 	if subagent != "" {
 		timeline += "?" + url.QueryEscape(subagent)
 	}
-	app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "output:"+timeline+":"+strings.Join(seqs, ","))
+	navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneThreadDetail, "output:"+timeline+":"+strings.Join(seqs, ","))
 }
 
 // TailLines returns at most the last n newline-separated lines of s without allocating.

@@ -356,7 +356,7 @@ func TestControlAnswerIsHeldAndOffersTheNext(t *testing.T) {
 	clock := core.NewManualClock(controlNow)
 	cx := core.NewRoot(core.RootOptions{Post: func(fn func()) { fn() }, Clock: clock})
 	s := &AppState{Scope: cx}
-	s.CompactLayout = core.NewSignal(cx, true)
+	s.SinglePane = core.NewSignal(cx, true)
 	s.ActiveHostID, s.SelectedWorkspaceID, s.ConnStatus = core.NewSignal(cx, "local"), core.NewSignal(cx, "one"), core.NewSignal(cx, "connected")
 	s.Workspaces = core.NewSignalFunc(cx, controlSpaces("one", "two"), nil)
 	first, second := controlSession("a", "one", 5, asksAgo("p1", 5)), controlSession("b", "two", 3, asksAgo("p2", 3))

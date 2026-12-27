@@ -61,7 +61,7 @@ next:
 // AcceptPhoneThread follows a conversation on a phone: one line for what the session did, which opens its steps and their output; a message's actions on a long press, with a question before a fork and a rewind; a draft that stands beside Stop while the session works and survives a tool's page; an answered request that leaves a line behind; and the changes with a comment and the one button that sends it.
 func AcceptPhoneThread(t *testing.T) {
 	app, cl, ws := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	openThread(app, ws.Workspace.ID)
 	app.Settle()

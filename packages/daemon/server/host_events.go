@@ -164,7 +164,7 @@ func eventError(text string) string {
 // providers lists the agents that are switched on. known is false for one whose state is still being looked up.
 func (f *hostEvents) providers(ctx context.Context) (list []protocol.HookProvider, known []bool) {
 	list = []protocol.HookProvider{}
-	for _, p := range f.d.providers.Snapshots(ctx) {
+	for _, p := range f.d.providers().Snapshots(ctx) {
 		if !p.Enabled {
 			continue
 		}
@@ -239,7 +239,7 @@ func (f *hostEvents) checkConfig(now time.Time) {
 	problem := invalid
 	if problem == "" {
 		// The daemon runs without them.
-		problem = strings.Join(f.d.providers.InvalidProfiles(), "; ")
+		problem = strings.Join(f.d.providers().InvalidProfiles(), "; ")
 	}
 	problem = eventError(problem)
 	f.mu.Lock()

@@ -429,7 +429,7 @@ func backOnlyNavigates(cx *core.Scope, app *state.AppState) bool {
 	case core.IdiomPhone, core.IdiomTablet:
 		return true
 	}
-	return app.CompactLayout.Get()
+	return app.SinglePane.Get()
 }
 
 // ComposerBindings binds the composer actions' current keys for as long as cx lives, which the composer keeps while it has the keyboard focus. They fire even though the composer's editor has the focus, ahead of its own keys. run performs an action by id.

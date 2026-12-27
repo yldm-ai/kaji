@@ -482,8 +482,11 @@ func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
 func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 	switch {
 	case strings.HasPrefix(id, "studio:"):
-		// A phone answers a mission on its orders page.
-		s.Shell.OpenStudioOrders()
+		if pages := s.Shell.Pages; pages != nil {
+			pages.OpenStudioOrders()
+		} else {
+			s.ActiveNav.Set(NavStudio)
+		}
 	case strings.HasPrefix(id, "session:"):
 		s.openPressed(&pressedTarget{session: strings.TrimPrefix(id, "session:"), opened: opened})
 	case strings.HasPrefix(id, "terminal:"):

@@ -8,6 +8,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -25,7 +26,9 @@ func SubagentTranscriptSheet(cx *core.Scope, app *state.AppState) core.Node {
 	})
 	subagent := func() protocol.ProviderSubagent { s, _ := reviewdata.SubagentAt(app, shown.Get()); return s }
 	// It gives way to the page of a step and is back after it.
-	open := func() bool { return viewer.Get().SubagentID != "" && app.Shell.PhoneTop().Page == state.PhoneThread }
+	open := func() bool {
+		return viewer.Get().SubagentID != "" && navigation.Of(app.Shell).PhoneTop().Page == navigation.PhoneThread
+	}
 	back := core.Show{When: func() bool { _, ok := reviewdata.OuterSubagent(app, shown.Get()); return ok }, Then: func(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "subagent-transcript-back", Icon: lucide.CornerUpLeft, Label: func() string { return locales.ShellBack(cx) }, OnPress: func() {
 			if outer, ok := reviewdata.OuterSubagent(app, shown.GetUntracked()); ok {

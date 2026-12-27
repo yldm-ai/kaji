@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -144,7 +145,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 	})
 	// Asked for on the contact's page, find opens once the conversation is back on top.
 	cx.Effect(func() {
-		if find := app.Shell.FindInThread; find.Get() && t.onTop() {
+		if find := navigation.Of(app.Shell).FindInThread; find.Get() && t.onTop() {
 			cx.Untrack(func() {
 				find.Set(false)
 				t.Conv.OpenSearch()
@@ -155,7 +156,9 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 }
 
 // onTop reports whether the conversation is the page that shows, and not one it opened over itself (tracked).
-func (t *phoneThread) onTop() bool { return t.App.Shell.PhoneTop().Page == state.PhoneThread }
+func (t *phoneThread) onTop() bool {
+	return navigation.Of(t.App.Shell).PhoneTop().Page == navigation.PhoneThread
+}
 
 // threadRow is the row of the Control list the conversation belongs to, which names it (tracked). A mission's row carries who leads the latest mission of its workspace, and here the mission the conversation is about and whoever of its team it is with.
 func threadRow(app *state.AppState) state.ControlRow {
@@ -192,7 +195,7 @@ func (t *phoneThread) header(cx *core.Scope) core.Node {
 				return cmp.Or(phone.RowWork(r), phone.RowPlace(app, r))
 			},
 			Avatar:   phone.RowAvatar(cx, app, row, phone.AvatarThread, t.colors.Background),
-			OnTitle:  func() { app.Shell.OpenContact(core.Untracked(cx, row).Contact()) },
+			OnTitle:  func() { navigation.Of(app.Shell).OpenContact(core.Untracked(cx, row).Contact()) },
 			TitleID:  "thread-contact",
 			Waiting:  app.Control.WaitingElsewhere,
 			Lined:    true,
@@ -378,7 +381,7 @@ func phoneStatusNotice(cx *core.Scope, app *state.AppState, n workspace.Workspac
 				return locales.SetupRun(cx)
 			}
 			return locales.SetupRunAgain(cx)
-		}, Run: selected(app.RunWorkspaceSetup), OnPress: func() { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "setup") }}
+		}, Run: selected(app.RunWorkspaceSetup), OnPress: func() { navigation.Of(app.Shell).OpenPhoneDetail(navigation.PhoneThreadDetail, "setup") }}
 	case workspace.NoticeMirror:
 		mirror := func() protocol.MirrorSnapshot {
 			if ws := app.SelectedWorkspace(); ws != nil {

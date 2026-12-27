@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	prefsui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/settingsdata"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -118,7 +119,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 
 // PhoneHosts lists the paired computers over any page while ShellUIState.HostsOpen, and adds one.
 func PhoneHosts(cx *core.Scope, app *state.AppState) core.Node {
-	open := app.Shell.HostsOpen
+	open := navigation.Of(app.Shell).HostsOpen
 	// A computer paired before its name was read this way keeps a container's ID, which every page would show.
 	if cx.Env().Idiom() == core.IdiomPhone {
 		cx.Effect(func() {

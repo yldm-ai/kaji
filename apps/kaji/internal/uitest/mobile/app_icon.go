@@ -9,7 +9,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -17,7 +16,7 @@ import (
 // MobileAppIconMenu starts from the menu of the app's icon: a new conversation, one that listens at once, and the session that waits for the user, by its name in the app's lists. That one opens over the page of a new conversation, which keeps what was written.
 func MobileAppIconMenu(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
-	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{Locale: "en", Speech: true}), nsgotest.Idiom(core.IdiomPhone), nsgotest.Widgets(true), nsgotest.AppShortcuts())
+	app := startPhoneOn(t, d, nsgotest.Environment(core.Environment{Locale: "en", Speech: true}), nsgotest.Idiom(core.IdiomPhone), nsgotest.Widgets(true), nsgotest.AppShortcuts())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	const title = "Check the build"

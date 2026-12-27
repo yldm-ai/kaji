@@ -122,7 +122,7 @@ func (s *AppState) FocusTerminal(id string) {
 
 // terminalVisible reports whether the user is looking at terminal id now, which a phone never shows.
 func (s *AppState) terminalVisible(workspaceID, id string) bool {
-	if s.CompactLayout.GetUntracked() || s.ActiveNav.GetUntracked() != NavWorkspace || s.SelectedWorkspaceID.GetUntracked() != workspaceID {
+	if s.SinglePane.GetUntracked() || s.ActiveNav.GetUntracked() != NavWorkspace || s.SelectedWorkspaceID.GetUntracked() != workspaceID {
 		return false
 	}
 	pane := s.ActivePane.GetUntracked() == PaneTerminal || s.SplitPane.GetUntracked() == PaneTerminal

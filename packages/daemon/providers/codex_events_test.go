@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -139,7 +140,7 @@ func TestCodexPlanStatus(t *testing.T) {
 
 const codexTestThread = "01a2afeb-ee19-7832-b331-a9b946211d55"
 
-func writeRollout(t *testing.T, body string) {
+func writeRollout(t *testing.T, body string) (path string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", home)
@@ -147,8 +148,86 @@ func writeRollout(t *testing.T, body string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "rollout-2026-12-26T10-00-00-"+codexTestThread+".jsonl"), []byte(body), 0o600); err != nil {
+	path = filepath.Join(dir, "rollout-2026-12-26T10-00-00-"+codexTestThread+".jsonl")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	return path
+}
+
+// packRollout writes the packed form of the rollout file at path, as Codex does with one that was quiet for some days.
+func packRollout(t *testing.T, path string) {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enc.Close()
+	if err := os.WriteFile(path+".zst", enc.EncodeAll(body, nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Codex packs the files of threads that were quiet for some days, and unpacks one that is resumed.
+func TestCodexSessionsThatArePacked(t *testing.T) {
+	long := strings.Repeat("a", 3<<20)
+	path := writeRollout(t, `{"type":"session_meta","payload":{"id":"`+codexTestThread+`","cwd":"/w"}}
+{"type":"event_msg","payload":{"type":"user_message","message":"hello"}}
+{"type":"event_msg","payload":{"type":"agent_message","message":"`+long+`"}}
+{"type":"event_msg","payload":{"type":"agent_message","message":"bye"}}
+`)
+	p := NewCodexProvider(protocol.ProviderUserConf{})
+	check := func(state string) {
+		t.Helper()
+		list, err := p.ListProviderSessions(t.Context(), "/w")
+		if err != nil || len(list) != 1 || list[0].ProviderSessionID != codexTestThread || list[0].Cwd != "/w" {
+			t.Errorf("%s: sessions = %+v, err = %v", state, list, err)
+		}
+		if list, err := p.ListProviderSessions(t.Context(), "/elsewhere"); err != nil || len(list) != 0 {
+			t.Errorf("%s: sessions of another folder = %+v, err = %v", state, list, err)
+		}
+		for _, id := range []string{codexTestThread, "rollout-2026-12-26T10-00-00-" + codexTestThread} {
+			items, err := p.ReadSessionHistory(t.Context(), id, "/w")
+			if err != nil || len(items) != 3 || items[0].Text != "hello" || items[1].Text != long || items[2].Text != "bye" {
+				t.Errorf("%s: history of %s has %d items, err = %v", state, id, len(items), err)
+			}
+		}
+	}
+	packRollout(t, path)
+	check("both forms")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	check("packed")
+	// The name found a moment ago may be the other one by now.
+	if items, err := parseCodexJSONLFile(path); err != nil || len(items) != 3 {
+		t.Errorf("%d items under the old name, err = %v", len(items), err)
+	}
+	if err := os.WriteFile(path+".zst", []byte("no zstd"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := p.ReadSessionHistory(t.Context(), codexTestThread, "/w"); err == nil {
+		t.Errorf("a damaged file gave %d items and no error", len(items))
+	}
+}
+
+// Codex can write a folder on Windows with the prefix \\?\, which is still the workspace's folder.
+func TestCodexSessionsOfAWindowsFolder(t *testing.T) {
+	for written, folder := range map[string]string{
+		`\\\\?\\C:\\work\\demo`:           `C:\work\demo`,
+		`\\\\?\\UNC\\server\\share\\demo`: `\\server\share\demo`,
+		`C:\\work\\demo`:                  `C:\work\demo`,
+		`/work/demo`:                      `/work/demo`,
+	} {
+		writeRollout(t, `{"type":"session_meta","payload":{"id":"`+codexTestThread+`","cwd":"`+written+`"}}`+"\n")
+		list, err := NewCodexProvider(protocol.ProviderUserConf{}).ListProviderSessions(t.Context(), folder)
+		if err != nil || len(list) != 1 || list[0].Cwd != folder {
+			t.Errorf("sessions of %s: %+v, %v", folder, list, err)
+		}
 	}
 }
 

@@ -23,8 +23,8 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return state.MirrorSource{}
 	}
-	if s := phoneSheets.Use(cx); s != nil {
-		return s.workspaceMirror(cx, app, source)
+	if s := sheetViews.Use(cx); s != nil {
+		return s.WorkspaceMirror(cx, app, source)
 	}
 	return motion.Dialog{
 		TestID:    "workspace-mirror-dialog",

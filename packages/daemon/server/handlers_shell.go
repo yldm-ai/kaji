@@ -131,7 +131,7 @@ func (d *Daemon) listProjectSuggestions(ctx context.Context, req protocol.Projec
 			}
 		}
 		if len(unique) == 1 {
-			if p, ok := d.providers.Get(unique[0]); ok {
+			if p, ok := d.providers().Get(unique[0]); ok {
 				if list, err := p.ListProviderSessions(ctx, ""); err == nil {
 					sessions = list
 				}
@@ -140,7 +140,7 @@ func (d *Daemon) listProjectSuggestions(ctx context.Context, req protocol.Projec
 			results := make([][]protocol.ProviderSessionSummary, len(unique))
 			var wg sync.WaitGroup
 			for i, id := range unique {
-				p, ok := d.providers.Get(id)
+				p, ok := d.providers().Get(id)
 				if !ok {
 					continue
 				}
@@ -163,7 +163,7 @@ func (d *Daemon) listProjectSuggestions(ctx context.Context, req protocol.Projec
 			}
 		}
 	} else {
-		sessions = d.providers.ListAllSessions(ctx, "")
+		sessions = d.providers().ListAllSessions(ctx, "")
 	}
 
 	home, _ := os.UserHomeDir()
