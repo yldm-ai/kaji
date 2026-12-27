@@ -96,6 +96,9 @@ func KajiAgentSetup(t *testing.T) {
 	app.Settle()
 	app.Screenshot("kaji-agent/service-chosen")
 	app.Press("id:kaji-agent-service")
+	// It is the last of a list that scrolls.
+	app.WaitFor("id:kaji-agent-service-deepseek", 3*time.Second)
+	app.Key("end")
 	app.WaitFor("id:kaji-agent-service-other", 3*time.Second)
 	app.Press("id:kaji-agent-service-other")
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:kaji-agent-url").Text == "" })
