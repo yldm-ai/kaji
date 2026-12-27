@@ -90,7 +90,7 @@ func (r kajiModelRequest) text(role string) string {
 
 func kajiSays(text string) []string {
 	content, _ := json.Marshal(text)
-	return []string{fmt.Sprintf(`{"choices":[{"delta":{"content":%s}}]}`, content), `{"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10}}`}
+	return []string{fmt.Sprintf(`{"choices":[{"delta":{"content":%s}}]}`, content), `{"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":10,"prompt_tokens_details":{"cached_tokens":60}}}`}
 }
 
 func kajiRuns(command string) []string {
@@ -253,7 +253,7 @@ func TestKajiAgentAsksBeforeItRuns(t *testing.T) {
 			if sink.tools["call_1"] != want || res.LastText != "finished" || sink.assistant != "finished" {
 				t.Fatalf("tool = %s, last text = %q, assistant = %q", sink.tools["call_1"], res.LastText, sink.assistant)
 			}
-			if u := res.Usage; u.InputTokens != 150 || u.OutputTokens != 15 || u.ContextWindowUsed != 100 {
+			if u := res.Usage; u.InputTokens != 90 || u.CachedInputTokens != 60 || u.OutputTokens != 15 || u.ContextWindowUsed != 100 {
 				t.Fatalf("usage = %+v", u)
 			}
 		})

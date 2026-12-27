@@ -465,7 +465,8 @@ func (t *kajiTurn) event(ev agent.Event) {
 		t.sink.OnToolCallUpdate(ev.Segment, status, t.output(ev.Segment, ev.Text))
 	case agent.Usage:
 		t.mu.Lock()
-		t.usage.InputTokens += int(ev.Input)
+		t.usage.InputTokens += int(ev.Input - ev.Cached)
+		t.usage.CachedInputTokens += int(ev.Cached)
 		t.usage.OutputTokens += int(ev.Output)
 		t.usage.ContextWindowUsed = int(ev.Tokens)
 		t.usage.ContextWindowMaxTokens = t.window
