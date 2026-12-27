@@ -108,7 +108,7 @@ func WaitingTerminals(t *testing.T) {
 
 	app.Press(row)
 	fixture.WaitState(t, app, 8*time.Second, func() bool {
-		return f.st.SelectedWorkspaceID.GetUntracked() == f.idle && f.st.ActivePane.GetUntracked() == state.PaneTerminal
+		return f.st.SelectedWorkspaceID.GetUntracked() == f.idle && f.st.PaneOpen(state.PaneTerminal)
 	})
 	app.Post(func() { f.st.Home.Show(false) })
 	app.WaitFor("id:home-list", 5*time.Second)
