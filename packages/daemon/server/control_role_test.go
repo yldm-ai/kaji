@@ -277,3 +277,56 @@ func TestALinkIsNotPassedOn(t *testing.T) {
 		t.Errorf("a link was answered with %+v, %v", fleet, err)
 	}
 }
+
+// A standby takes over once most of the fleet has lost the control computer, and not while another computer still reaches it.
+func TestAStandbyTakesOver(t *testing.T) {
+	defer func(after, tick time.Duration) { failoverAfter, failoverTick = after, tick }(failoverAfter, failoverTick)
+	failoverAfter, failoverTick = 500*time.Millisecond, 100*time.Millisecond
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, b := newControlledHosts(t, ctx)
+	yes, worker := true, protocol.HostRoleWorker
+	if _, err := b.cl.ChangePlacement(ctx, protocol.PlacementChange{Standby: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.cl.ChangePlacement(ctx, protocol.PlacementChange{Role: &worker}); err == nil {
+		t.Error("a standby became a worker")
+	}
+	if _, err := a.cl.ChangePlacement(ctx, protocol.PlacementChange{Role: &worker}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.cl.ControlPromote(ctx); err == nil || !strings.Contains(err.Error(), "role worker") {
+		t.Errorf("a worker was promoted: %v", err)
+	}
+	if err := b.controlGone(ctx, control.ServerID()); err == nil || !strings.Contains(err.Error(), "still reaches it") {
+		t.Errorf("the others say of a control computer that answers: %v", err)
+	}
+	time.Sleep(3 * failoverAfter)
+	if b.isControl() {
+		t.Fatal("the standby took over from a control computer that answers")
+	}
+
+	control.Close()
+	waitFor(t, 60*time.Second, "the standby to take over", func() bool {
+		_, _, err := a.controlLink()
+		return b.isControl() && b.control.on() && err == nil && a.conn.fleet.Control() == b.ServerID()
+	})
+	a.cpu.Store(5)
+	b.cpu.Store(70)
+	b.conn.placer.Refresh(ctx)
+	if resp, err := b.cl.CreateWorkspace(ctx, b.request("Hello")); err != nil || resp.Host == nil || resp.Host.ServerID != a.ServerID() {
+		t.Errorf("the new control computer placed on %+v, %v", resp.Host, err)
+	}
+}
+
+// Without a majority nobody takes over: the two computers may only have lost each other.
+func TestAStandbyOfTwoWaitsForAPerson(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	control, b, _ := newPlacedHosts(t, ctx, 4)
+	waitFor(t, 20*time.Second, "the role", func() bool { return control.isControl() && !b.isControl() })
+	control.Close()
+	if err := b.controlGone(ctx, control.ServerID()); err == nil || !strings.Contains(err.Error(), "only 1 of 2") {
+		t.Errorf("a fleet of two agreed: %v", err)
+	}
+}

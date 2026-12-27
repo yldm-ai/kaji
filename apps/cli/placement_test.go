@@ -61,6 +61,110 @@ func TestCLIRunOnTheLeastLoadedHost(t *testing.T) {
 	}
 }
 
+// A control host gives new work to the others, however busy they are, and keeps the sessions it has. The commands name hosts as kaji cluster load does.
+func TestCLIClusterRolesCordonAndDrain(t *testing.T) {
+	d, remote := startLoadedCLIDaemon(t, machineAt(10)), startLoadedCLIDaemon(t, machineAt(50))
+	repo, origin := newShipRepo(t)
+	testGit(t, repo, "remote", "set-url", "origin", origin)
+	testGit(t, repo, "push", "--quiet", "origin", "main")
+	there := filepath.Join(t.TempDir(), "checkout")
+	testGit(t, repo, "clone", "--quiet", "-b", "main", origin, there)
+	if _, err := remote.cl.CreateProject(remote.ctx, protocol.CreateProjectRequest{Path: there}); err != nil {
+		t.Fatal(err)
+	}
+	host := linkHost(t, d, remote, buildServer)
+	self := d.ServerID()
+	type result struct{ SessionID, Status, Host string }
+	run := func(args ...string) result {
+		t.Helper()
+		return cliJSON[result](t, d.Addr(), append([]string{"run", "--on", "auto", "--cwd", repo, "--provider", "demo", "Say hello"}, args...)...)
+	}
+	cluster := func(args ...string) protocol.PlacementConfig {
+		t.Helper()
+		return cliJSON[protocol.PlacementConfig](t, d.Addr(), append([]string{"cluster"}, args...)...)
+	}
+	before := run()
+	if before.Host != "" {
+		t.Fatalf("the idle control computer did not get the first work: %+v", before)
+	}
+
+	if c := cluster("role", self, "control"); c.Role != protocol.HostRoleControl {
+		t.Fatalf("role: %+v", c)
+	}
+	for _, args := range [][]string{nil, {"--toleration", "*"}} {
+		if got := run(args...); got.Host != host.ID || got.Status != "completed" {
+			t.Errorf("%v: %+v, want it on %s", args, got, host.ID)
+		}
+	}
+	// Uncordoning does not lift the role.
+	cluster("uncordon", self)
+	// The room of the last work is given back a moment after it started.
+	waitUntil(t, "the other host to be next", func() bool {
+		st := cliJSON[protocol.PlacementStatus](t, d.Addr(), "cluster", "load")
+		return len(st.Hosts) == 2 && st.Hosts[0].Reason == protocol.PlacementControlOnly && !st.Hosts[0].Next && st.Hosts[1].Next
+	})
+	if out, err := runCLI(t, "--host", d.Addr(), "cluster", "load"); err != nil || !strings.Contains(out, "ROLE") || !strings.Contains(out, "is a control host") {
+		t.Errorf("the table is\n%s%v", out, err)
+	}
+	if list, err := d.cl.ListSessions(d.ctx, "", true); err != nil || len(list) != 1 || list[0].ID != before.SessionID {
+		t.Errorf("the control host has the sessions %+v, %v, want only %s", list, err, before.SessionID)
+	}
+
+	// The other host is changed through this one, by its name.
+	if c := cluster("label", buildServer, "gpu=yes", "zone=home"); c.Labels["gpu"] != "yes" {
+		t.Errorf("label: %+v", c)
+	}
+	if c := cluster("label", buildServer, "zone-"); len(c.Labels) != 1 {
+		t.Errorf("label removal: %+v", c)
+	}
+	if c := cluster("taint", buildServer, "ci", "team=web"); len(c.Taints) != 2 {
+		t.Errorf("taint: %+v", c)
+	}
+	if c := cluster("taint", buildServer, "team-", "ci-"); len(c.Taints) != 0 {
+		t.Errorf("taint removal: %+v", c)
+	}
+	cliFails(t, d.Addr(), "no host is called", "cluster", "cordon", "nowhere")
+	cliFails(t, d.Addr(), "unknown role", "cluster", "role", self, "boss")
+	cliFails(t, d.Addr(), "control promote", "cluster", "role", self, "worker")
+	if c, err := remote.cl.GetDaemonConfig(remote.ctx); err != nil || c.Placement.Labels["gpu"] != "yes" {
+		t.Errorf("the other host has %+v, %v", c.Placement, err)
+	}
+
+	// With both closed, nobody takes the work.
+	cluster("cordon", buildServer)
+	cliFails(t, d.Addr(), "no host", "run", "--on", "auto", "--cwd", repo, "--provider", "demo", "Say hello")
+	cluster("uncordon", buildServer)
+
+	// A session at work keeps the drain waiting and is not stopped.
+	busy := cliJSON[result](t, d.Addr(), "run", "--on", "auto", "--no-wait", "--cwd", repo, "--provider", "demo", "Hang forever")
+	waitUntil(t, "the session to be at work", func() bool {
+		s, err := remote.cl.GetSession(remote.ctx, busy.SessionID)
+		return err == nil && s.Status == protocol.SessionStatusRunning
+	})
+	cliFails(t, d.Addr(), "still run", "cluster", "drain", buildServer, "--timeout", "3s")
+	s, err := remote.cl.GetSession(remote.ctx, busy.SessionID)
+	if err != nil || s.Status != protocol.SessionStatusRunning {
+		t.Fatalf("the drain touched the session at work: %+v, %v", s, err)
+	}
+	if c, err := remote.cl.GetDaemonConfig(remote.ctx); err != nil || !c.Placement.Disabled {
+		t.Errorf("the host is not cordoned after the drain: %+v, %v", c.Placement, err)
+	}
+	if err := remote.cl.AbortSession(remote.ctx, busy.SessionID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Idle sessions move to the host that takes work again. The drained host sends them itself, so it has to know the other one, as every host of a fleet does; addresses on the loopback are not shared.
+	linkHost(t, remote, d, "Control")
+	cluster("role", self, "any")
+	drained := cliJSON[struct {
+		Moved  []struct{ SessionID, Host string }
+		Stayed []struct{ SessionID, Reason string }
+	}](t, d.Addr(), "cluster", "drain", buildServer, "--move", "--timeout", "2m")
+	if len(drained.Moved) == 0 {
+		t.Errorf("no idle session moved: %+v", drained)
+	}
+}
+
 // Labels and taints set with kaji daemon config set decide where kaji run --on auto goes.
 func TestCLIPlacementByLabelsAndTaints(t *testing.T) {
 	d, remote := startLoadedCLIDaemon(t, machineAt(10)), startLoadedCLIDaemon(t, machineAt(50))

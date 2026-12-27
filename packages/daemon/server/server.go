@@ -1470,6 +1470,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			AgentWorker:              d.agentWorkers != nil,
 			Placement:                true,
 			HostRules:                true,
+			HostRoles:                true,
 			Proxy:                    true,
 			ProxyTest:                true,
 			WorktreeFolder:           true,

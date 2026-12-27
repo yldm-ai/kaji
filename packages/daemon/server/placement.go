@@ -49,6 +49,7 @@ func (d *Daemon) startPlacement() {
 	ctx, cancel := context.WithCancel(context.Background())
 	d.conn.placer, d.conn.stopPlacer = placement.NewPlacer(placementSource{d}), cancel
 	go d.conn.placer.Run(ctx)
+	go d.watchControl(ctx)
 }
 
 type placementSource struct{ d *Daemon }
@@ -135,7 +136,7 @@ func (d *Daemon) anyAgentReady(ctx context.Context) bool {
 	})
 }
 
-// placementFromClient reads the placement config out of a daemon config that a client sent. A client that predates it, or its labels, taints and session estimates, leaves those out, which must not change them, while a cap the client leaves out is at its default.
+// placementFromClient reads the placement config out of a daemon config that a client sent. A client that predates it, or its labels, taints, role and session estimates, leaves those out, which must not change them, while a cap the client leaves out is at its default.
 func placementFromClient(data json.RawMessage, current protocol.PlacementConfig) (protocol.PlacementConfig, error) {
 	var sent struct {
 		Placement json.RawMessage `json:"placement"`
@@ -144,7 +145,7 @@ func placementFromClient(data json.RawMessage, current protocol.PlacementConfig)
 		return current, err
 	}
 	// The current config shares its memory with everyone who reads it, so nothing is decoded into it.
-	next := protocol.PlacementConfig{Labels: maps.Clone(current.Labels), Taints: slices.Clone(current.Taints), SessionCores: current.SessionCores, SessionMemoryGB: current.SessionMemoryGB, SessionDiskGB: current.SessionDiskGB}
+	next := protocol.PlacementConfig{Labels: maps.Clone(current.Labels), Taints: slices.Clone(current.Taints), Role: current.Role, Standby: current.Standby, SessionCores: current.SessionCores, SessionMemoryGB: current.SessionMemoryGB, SessionDiskGB: current.SessionDiskGB}
 	var lists struct {
 		Labels json.RawMessage `json:"labels"`
 		Taints json.RawMessage `json:"taints"`
@@ -179,6 +180,14 @@ func (d *Daemon) handlePlacementRPC(ctx context.Context, client *wsClient, sm pr
 		}
 		res, err := d.fleetStatus(ctx)
 		d.sendSessionReply(client, protocol.MsgFleetStatusResp, sm.RequestID, res, err)
+	case protocol.MsgPlacementSetReq:
+		var req protocol.PlacementChange
+		var res protocol.PlacementConfig
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			res, err = d.changePlacement(req)
+		}
+		d.sendSessionReply(client, protocol.MsgPlacementSetResp, sm.RequestID, res, err)
 	case protocol.MsgPlacementPlaceReq:
 		var req protocol.PlacementPlaceRequest
 		var res protocol.PlacementPlaceResponse
@@ -524,15 +533,15 @@ func (d *Daemon) chooseHost(ctx context.Context, job *placeJob) (host placement.
 		for _, h := range st.Hosts {
 			if h.ID == "" || movable {
 				r := hostReason(h, refused)
-				barred = barred || r == protocol.PlacementLabels || r == protocol.PlacementTaint
-				waits = waits || !lasting(r) && r != protocol.PlacementOff && r != protocol.PlacementOutdated
+				barred = barred || r == protocol.PlacementLabels || r == protocol.PlacementTaint || protocol.PlacementClosed(r)
+				waits = waits || !lasting(r) && !protocol.PlacementClosed(r) && r != protocol.PlacementOutdated
 				busy = busy || r == protocol.PlacementCPU || r == protocol.PlacementNoSlot
-				if h.ID == cloned && (lasting(r) || r == protocol.PlacementOff || r == protocol.PlacementOffline || r == protocol.PlacementNoAnswer) {
+				if h.ID == cloned && (lasting(r) || protocol.PlacementClosed(r) || r == protocol.PlacementOffline || r == protocol.PlacementNoAnswer) {
 					hasClone = false
 				}
 			}
 		}
-		// Labels and taints may have been changed since the last reading, so the hosts are asked again before the work is given up at once.
+		// Labels, taints, the role and the cordon may have been changed since the last reading, so the hosts are asked again before the work is given up at once.
 		if !waits && barred && !asked {
 			asked = true
 			maps.DeleteFunc(refused, func(_, r string) bool { return r == protocol.PlacementLabels || r == protocol.PlacementTaint })

@@ -337,12 +337,15 @@ func (r *swarmRound) consider(sub store.FinishSubscription) {
 
 const keptUnfit = "its room is kept for a task of higher priority"
 
-// mismatch says why a host may not take a task. One that names its host has agreed to its taints, and so has a worker that is there already.
+// mismatch says why a host may not take a task. One that names its host has agreed to its taints, though not to work on a control host, and so has a worker that is there already.
 func (h *swarmHost) mismatch(t store.SwarmTask) string {
 	if t.Resume {
 		return ""
 	}
 	rules := t.HostRules
+	if h.controlOnly {
+		return h.closed
+	}
 	if t.Host != "" {
 		rules.Tolerations = []string{protocol.TolerateAll}
 	} else if h.closed != "" {
@@ -535,8 +538,9 @@ func (r *swarmRound) countRequests() {
 // localLabels reads this computer's labels and taints. Whether it takes work that others place does not matter for its own sessions.
 func (r *swarmRound) localLabels(ctx context.Context, h *swarmHost) {
 	if r.s.deps.HostLoad != nil {
-		caps := r.s.deps.HostLoad(ctx).Caps
-		h.labels, h.taints = caps.Labels, caps.Taints
+		load := r.s.deps.HostLoad(ctx)
+		h.labels, h.taints = load.Caps.Labels, load.Caps.Taints
+		h.closeFor(load.Reason)
 	}
 }
 
@@ -626,10 +630,7 @@ func (r *swarmRound) askHost(ctx context.Context, h RemoteHosts, host *swarmHost
 		return "its labels are unknown: " + err.Error()
 	default:
 		host.labels, host.taints = load.Caps.Labels, load.Caps.Taints
-		switch load.Reason {
-		case protocol.PlacementOff:
-			host.closed = "it takes no placed work"
-		case protocol.PlacementDraining:
+		if host.closeFor(load.Reason); load.Reason == protocol.PlacementDraining {
 			host.closed = "it is about to restart and takes no new work"
 		}
 	}
