@@ -278,6 +278,7 @@ require (
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
+	github.com/thlib/go-timezone-local v0.1.0 // indirect
 	github.com/tidwall/gjson v1.14.4 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect

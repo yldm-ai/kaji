@@ -261,6 +261,8 @@ type SessionPermissionRequest struct {
 	AutoReview *AutoReview `json:"autoReview,omitempty"`
 	// AlwaysRules are what an allow_always answer with PermissionScopeCommand adds to the session's PermissionRules.
 	AlwaysRules []PermissionRule `json:"alwaysRules,omitempty"`
+	// App is set when the session asks to use an app of the computer. An allow_once answer then counts for this session and an allow_always one for every session; ToolName is the name of the app.
+	App *ComputerApp `json:"app,omitempty"`
 }
 
 // SessionQuestionOption represents a selectable choice in a structured session question.

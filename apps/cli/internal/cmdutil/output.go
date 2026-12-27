@@ -93,6 +93,24 @@ func PrintDone(action, id, sentence string) {
 	PrintOutput(res, func() { fmt.Println(sentence) })
 }
 
+// StoppedAt is the error of a command that did several things in turn and ended at one that failed. left is how many it did not try. The command prints what it did before.
+func StoppedAt(what string, err error, left int) error {
+	if left > 0 {
+		return fmt.Errorf("%s: %w (%d more not tried)", what, err, left)
+	}
+	return fmt.Errorf("%s: %w", what, err)
+}
+
+// outputErr is why the last result could not be written as data.
+var outputErr error
+
+// OutputError returns why a result could not be written as data, once.
+func OutputError() error {
+	err := outputErr
+	outputErr = nil
+	return err
+}
+
 func writeOutput(w io.Writer, v any, human func()) {
 	// The daemon answers an empty list with null, which would break a script that iterates the output.
 	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Slice && rv.IsNil() {
@@ -100,14 +118,18 @@ func writeOutput(w io.Writer, v any, human func()) {
 	}
 	switch OutputFormat() {
 	case FormatJSON:
-		b, _ := json.MarshalIndent(v, "", "  ")
+		b, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			outputErr = fmt.Errorf("write the result: %w", err)
+			return
+		}
 		b = append(b, '\n')
 		_, _ = w.Write(b)
 		return
 	case FormatYAML:
 		b, err := ToYAML(v)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
+			outputErr = fmt.Errorf("write the result: %w", err)
 			return
 		}
 		_, _ = w.Write(b)

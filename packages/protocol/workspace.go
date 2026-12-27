@@ -636,6 +636,10 @@ type DaemonConfig struct {
 	RemoteDesktop bool `json:"remoteDesktop" yaml:"remote_desktop"`
 	// SessionComputerUse lets sessions on this daemon see the screen and drive the pointer and keyboard through the computer_* MCP tools; off by default, independent of RemoteDesktop.
 	SessionComputerUse bool `json:"sessionComputerUse" yaml:"session_computer_use"`
+	// ComputerUseAsks has a session ask the user before it acts in an app that is not in ComputerUseApps. It still sees the whole screen. Off by default.
+	ComputerUseAsks bool `json:"computerUseAsks" yaml:"computer_use_asks,omitempty"`
+	// ComputerUseApps are the apps the user allowed for every session. The daemon adds to it when the user says so and clients read it in RemoteDesktopStatus, so that none can bring back an app by saving the settings it saw.
+	ComputerUseApps []ComputerApp `json:"-" yaml:"computer_use_apps,omitempty"`
 	// HandoffTokenBudget caps the chat history, in estimated tokens, that a provider switch, fork or rewind hands to a new provider session (see EffectiveHandoffTokenBudget).
 	HandoffTokenBudget int `json:"handoffTokenBudget,omitempty" yaml:"handoff_token_budget,omitempty"`
 	// TurnStallMinutes stops a running turn that has had no progress events for this many minutes (0 disables, at most MaxTurnStallMinutes). Time spent waiting for the user, running background tasks or with the machine asleep does not count.

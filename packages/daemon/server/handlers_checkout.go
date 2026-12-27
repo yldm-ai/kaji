@@ -169,9 +169,15 @@ func checkoutOpResponse(cwd string, err error) protocol.CheckoutOpResponse {
 	return protocol.CheckoutOpResponse{Cwd: cwd, Success: err == nil, Error: git.ToCheckoutError(err)}
 }
 
+// checkoutChanged drops what was read of the checkout at cwd before it changed, so nobody who asks from now on is told of the state before.
+func (d *Daemon) checkoutChanged(cwd string) {
+	d.files.InvalidateGitStatus(cwd)
+	d.git.CheckoutChanged()
+}
+
 // notifyCheckoutMutation pushes fresh checkout status and diffs after a git mutation, without waiting for the file watcher.
 func (d *Daemon) notifyCheckoutMutation(cwd string) {
-	d.files.InvalidateGitStatus(cwd)
+	d.checkoutChanged(cwd)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

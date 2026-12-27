@@ -23,7 +23,7 @@ type scheduleTriggerFlags struct {
 }
 
 func (f *scheduleTriggerFlags) register(cmd *cobra.Command, update bool) {
-	cmd.Flags().StringVar(&f.webhook, "webhook", "", "Start a run on each signed webhook delivery from this sender: "+strings.Join(protocol.WebhookPresets, ", "))
+	cmd.Flags().StringVar(&f.webhook, "webhook", "", "Start a run on each signed webhook delivery from this sender: "+strings.Join(protocol.WebhookPresets, ", ")+"; {{payload}} in the prompt is the request body, {{payload.issue.title}} one of its fields")
 	cmd.Flags().StringVar(&f.events, "webhook-events", "", "Comma-separated events the webhook accepts, each event or event.action (e.g. pull_request.opened,check_run.completed); default all")
 	cmd.Flags().IntVar(&f.maxRuns, "webhook-max-runs", 0, fmt.Sprintf("Pause the schedule after this many webhook runs (1-%d; 0: no limit)", protocol.WebhookMaxRunsLimit))
 	prUsage := "Start a run when this pull or merge request changes"

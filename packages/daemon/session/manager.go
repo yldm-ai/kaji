@@ -160,6 +160,8 @@ type Manager struct {
 	// usageWindows and autoResumeDefault feed usage-limit recovery (see usage_limit.go).
 	usageWindows      func(provider string) []protocol.UsageMetric
 	autoResumeDefault func() bool
+	// resumeGate is asked before a session continues at the reset of its usage limit (see SetResumeGate).
+	resumeGate atomic.Pointer[func(sessionID, runID string) bool]
 	// autoReviewer is the model reviewer of the auto permission mode (see auto_review.go). It is atomic because it is read while a turn waits on a permission.
 	autoReviewer atomic.Pointer[autoreview.Generator]
 	// titleGen writes session titles after the first turn and on regenerate (see titles.go).
@@ -1479,6 +1481,15 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		req.AutoReview = review
 	}
 	req.AlwaysRules = autoreview.CommandRules(req, cwd)
+	resp, err := m.askPermission(ctx, la, req)
+	if err == nil && resp.Decision == protocol.PermissionAllowAlways {
+		resp.Decision = m.addPermissionRules(la, req, resp.Scope)
+	}
+	return resp, err
+}
+
+// askPermission shows req to the user and waits for the answer.
+func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
 	la.permWaiters[req.ID] = ch
@@ -1508,9 +1519,6 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		m.clearPendingPermission(la, req.ID, "canceled")
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
 	case resp := <-ch:
-		if resp.Decision == protocol.PermissionAllowAlways {
-			resp.Decision = m.addPermissionRules(la, req, resp.Scope)
-		}
 		return resp, nil
 	}
 }
@@ -1823,7 +1831,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 
 	m.broadcastUpdate(saved)
 	if attention != "" {
-		m.broadcastAttention(AttentionSignal{Session: saved, Reason: attention, UnreadSince: saved.AttentionTimestamp})
+		m.broadcastAttention(AttentionSignal{Session: saved, TurnID: turnID, Reason: attention, UnreadSince: saved.AttentionTimestamp})
 	}
 	for _, ch := range waiters {
 		close(ch)
@@ -2269,6 +2277,31 @@ func (m *Manager) LastReply(sessionID string) string {
 	}
 	var b strings.Builder
 	for _, r := range rows[start : end+1] {
+		b.WriteString(r.Item.Text)
+	}
+	return b.String()
+}
+
+// TurnReply is the reply that turn turnID ended with, "" when the agent said nothing in it, so that nobody takes the words of an earlier turn for its result. Without a turn it is LastReply.
+func (m *Manager) TurnReply(sessionID, turnID string) string {
+	if turnID == "" {
+		return m.LastReply(sessionID)
+	}
+	rows, err := m.store.TurnRows(sessionID, turnID)
+	if err != nil {
+		return ""
+	}
+	said := func(r protocol.TimelineRow) bool { return r.Item.Type == protocol.TimelineAssistantMessage }
+	end := len(rows)
+	for end > 0 && !said(rows[end-1]) {
+		end--
+	}
+	start := end
+	for start > 0 && said(rows[start-1]) {
+		start--
+	}
+	var b strings.Builder
+	for _, r := range rows[start:end] {
 		b.WriteString(r.Item.Text)
 	}
 	return b.String()

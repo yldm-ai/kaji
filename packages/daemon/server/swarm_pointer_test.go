@@ -125,7 +125,7 @@ func TestPaintersGetWorktrees(t *testing.T) {
 	defer cancel()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	d := startTestDaemon(t, t.TempDir())
+	d := startSwarmDaemon(t, t.TempDir())
 	liftLoadCap(t, d)
 	gate := make(chan struct{})
 	close(gate)

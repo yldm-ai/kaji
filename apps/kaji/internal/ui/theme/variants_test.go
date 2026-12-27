@@ -31,12 +31,15 @@ func contrast(a, b core.Color) float64 {
 	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 }
 
-// everyPalette is each palette the app can show: the desktop's and the phone's, light, default dark and every dark variant.
+// everyPalette covers each app's light, default dark and custom dark themes.
 func everyPalette() map[string]core.Palette {
-	desktop, phone := theme.CampusTheme(""), palette.PhoneTheme("")
-	palettes := map[string]core.Palette{"desktop light": desktop.Light, "desktop dark": desktop.Dark, "phone light": phone.Light, "phone dark": phone.Dark}
-	for _, v := range theme.DarkVariants {
-		palettes["desktop "+v.Name], palettes["phone "+v.Name] = theme.CampusTheme(v.Name).Dark, palette.PhoneTheme(v.Name).Dark
+	palettes := map[string]core.Palette{}
+	for name, makeTheme := range map[string]func(string) *core.Theme{"desktop": theme.DesktopTheme, "studio": theme.CampusTheme, "phone": palette.PhoneTheme} {
+		base := makeTheme("")
+		palettes[name+" light"], palettes[name+" dark"] = base.Light, base.Dark
+		for _, v := range theme.DarkVariants {
+			palettes[name+" "+v.Name] = makeTheme(v.Name).Dark
+		}
 	}
 	return palettes
 }
