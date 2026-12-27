@@ -303,8 +303,11 @@ func workbenchDestinations(cx *core.Scope, app *state.AppState, dismiss func()) 
 	}
 	compact := func() bool { return true }
 	row := func(id string, icon func() *core.SVG, label func(*core.Scope) string, shortcut string, section state.NavSection) core.Node {
-		return shownTool(app, string(section), navItem(cx, app, compact, id, icon, func() string { return label(cx) }, shortcut,
-			func() bool { return app.ActiveNav.Get() == section }, func() { app.ActiveNav.Set(section); closeSidebar() }))
+		open := func() bool { return app.ActiveNav.Get() == section }
+		// A hidden place that is open shows where the user is, until it is left.
+		return core.Show{When: func() bool { return app.Shell.ToolShown(string(section)) || open() }, Then: func(cx *core.Scope) core.Node {
+			return navItem(cx, app, compact, id, icon, func() string { return label(cx) }, shortcut, open, func() { app.ActiveNav.Set(section); closeSidebar() })
+		}}
 	}
 	home := func() string {
 		if n := app.Home.WaitingCount(); n > 0 {
