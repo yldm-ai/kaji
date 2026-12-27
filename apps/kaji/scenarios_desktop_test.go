@@ -50,7 +50,8 @@ func TestKajiRepositoryViewFinishesWriteAfterReconnect(t *testing.T) {
 	gitops.RepositoryViewFinishesWriteAfterReconnect(t)
 }
 
-func TestKajiDesktopWorkbench(t *testing.T)    { workbench.Workbench(t) }
-func TestKajiDesktopHasNoWorld(t *testing.T)   { workbench.HasNoWorld(t) }
-func TestKajiDesktopNarrowWindow(t *testing.T) { workbench.NarrowWindow(t) }
-func TestKajiDesktopLight(t *testing.T)        { workbench.Light(t) }
+func TestKajiDesktopWorkbench(t *testing.T)     { workbench.Workbench(t) }
+func TestKajiDesktopHasNoWorld(t *testing.T)    { workbench.HasNoWorld(t) }
+func TestKajiDesktopNarrowWindow(t *testing.T)  { workbench.NarrowWindow(t) }
+func TestKajiDesktopTerminalsStay(t *testing.T) { workbench.TerminalsStay(t) }
+func TestKajiDesktopLight(t *testing.T)         { workbench.Light(t) }

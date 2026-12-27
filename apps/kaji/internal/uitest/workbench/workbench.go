@@ -4,6 +4,7 @@
 package workbench
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // start opens Kaji Desktop on a daemon of its own.
@@ -220,6 +222,37 @@ func HasNoWorld(t *testing.T) {
 	}
 	if nav := fixture.ReadState(app, st.ActiveNav.GetUntracked); nav == state.NavStudio {
 		t.Error("the window is in the studio's office")
+	}
+}
+
+// TerminalsStay goes back and forth between two workspaces whose terminals show below: each shows its own at once.
+func TerminalsStay(t *testing.T) {
+	app, d, st := start(t, 1440, 900)
+	openDemo(t, app, d)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	res, err := fixture.DialTestDaemon(t, d).CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspaces := []string{fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked), res.Workspace.ID}
+	terminals := map[string]string{}
+	for _, ws := range workspaces {
+		app.WaitFor("id:ws-row-"+ws, 5*time.Second)
+		app.Press("id:ws-row-" + ws)
+		fixture.WaitState(t, app, 5*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == ws })
+		app.Press("id:workbench-terminal")
+		app.WaitFor("id:terminal-dock >> id:terminal-active", 10*time.Second)
+		fixture.WaitState(t, app, 10*time.Second, func() bool {
+			id := st.ActiveTerminalID.GetUntracked()
+			terminals[ws] = id
+			return id != "" && id != terminals[workspaces[0]] || ws == workspaces[0] && id != ""
+		})
+	}
+	for _, ws := range []string{workspaces[0], workspaces[1], workspaces[0]} {
+		app.Press("id:ws-row-" + ws)
+		app.WaitFor("id:terminal-dock >> id:terminal-tab-"+terminals[ws], 10*time.Second)
+		app.WaitFor("id:terminal-dock >> id:terminal-active", 5*time.Second)
 	}
 }
 
