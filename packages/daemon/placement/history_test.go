@@ -179,7 +179,7 @@ func TestGaugeReopensBelowALowCap(t *testing.T) {
 		want   bool
 	}{{9, false}, {5, false}, {4, true}, {7, true}, {8, false}} {
 		r := idle()
-		r.MemoryPercent = &s.memory
+		r.MemoryTotal, r.MemoryPercent = 512<<30, &s.memory
 		if got := g.Load(r, protocol.PlacementConfig{MaxMemoryPercent: 8}).Accepting; got != s.want {
 			t.Errorf("step %d at %v%%: accepting %v, want %v", i, s.memory, got, s.want)
 		}

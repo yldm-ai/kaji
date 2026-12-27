@@ -51,6 +51,8 @@ type RequestCard struct {
 	Avatar     core.Node
 	Name, Work func() string
 	Queue      core.Node
+	// Status stands under the deck's head, nil for none.
+	Status core.Node
 	// Note stands under a permission's command.
 	Note core.Node
 	// OnOpen shows the request in full: its conversation, or its order.
@@ -281,7 +283,11 @@ func (r RequestCard) Render(cx *core.Scope) core.Node {
 	if r.Place == InThread {
 		pad = core.Edges{Top: 13, Left: 14, Right: 14, Bottom: 14}
 	}
-	return core.View{TestID: r.TestID + "-card", Role: core.RoleGroup, LabelFunc: func() string { return RequestKind(cx, r.Request) }, Style: core.Style{Padding: pad, Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: theme.Filled(c.colors.Surface), Children: append([]core.Node{c.head()}, body...)}
+	head := []core.Node{c.head()}
+	if r.Status != nil {
+		head = append(head, r.Status)
+	}
+	return core.View{TestID: r.TestID + "-card", Role: core.RoleGroup, LabelFunc: func() string { return RequestKind(cx, r.Request) }, Style: core.Style{Padding: pad, Gap: 12}.Merge(Rounded(RadiusDeck)), StyleFunc: theme.Filled(c.colors.Surface), Children: append(head, body...)}
 }
 
 // guard has the card ignore taps for a moment, as what is under the finger has just changed.

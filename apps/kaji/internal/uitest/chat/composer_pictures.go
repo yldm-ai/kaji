@@ -50,6 +50,7 @@ func ComposerPictures(t *testing.T) {
 		t.Helper()
 		app.Paste("id:session-composer-input", core.PasteEvent{Files: []core.PastedFile{{Name: name, MIME: mime, Data: data}}})
 		app.WaitFor("id:session-composer >> text:"+name, 5*time.Second)
+		app.WaitForGone("id:composer-upload", 10*time.Second)
 	}
 	pictures := func(n int) func() bool {
 		return func() bool { return len(app.Query("id:composer-thumbnail")) == n }

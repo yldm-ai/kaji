@@ -72,26 +72,6 @@ func sessionQueueDrawer(cx *core.Scope, app *state.AppState, sessionID func() st
 	}
 }
 
-// uploadChips are the files that have not arrived in a draft: on their way, or failed with a button that tries again.
-func uploadChips(app *state.AppState, uploads func() []state.ComposerUpload) core.Node {
-	return core.Each(uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
-		up := core.Untracked(cx, item)
-		remove := func() { app.Chat.CancelUpload(up.ID) }
-		return core.Show{When: func() bool { return item().Error != "" }, Then: func(cx *core.Scope) core.Node {
-			return workspace.ComposerChip(cx, "composer-upload-failed", lucide.TriangleAlert, ui.ColorsOf(cx).Danger, up.Name, remove, motion.IconButton{
-				TestID:    "composer-upload-retry",
-				Icon:      lucide.RotateCcw,
-				Size:      16,
-				LabelFunc: func() string { return locales.ComposerAttachmentRetry(cx) },
-				Tooltip:   func() string { return locales.ComposerAttachmentRetry(cx) + ": " + item().Error },
-				OnPress:   func() { app.Chat.RetryUpload(up.ID) },
-			})
-		}, Else: func(cx *core.Scope) core.Node {
-			return workspace.ComposerChip(cx, "composer-upload", lucide.Paperclip, ui.ColorsOf(cx).Muted, up.Name+"…", remove)
-		}}
-	})
-}
-
 func queueRecovery(cx *core.Scope, app *state.AppState, id func() string) core.Node {
 	key := func() string { return app.ActiveHostID.Get() + "/session:" + id() }
 	return core.Show{When: func() bool { return id() != "" && len(app.Chat.Recovered(key())) > 0 }, Then: func(cx *core.Scope) core.Node {

@@ -99,6 +99,14 @@ describe("downloads", () => {
     "kaji-cli-linux-arm64",
     "kaji-0.1.0.1-macos-arm64.dmg.sha256",
     "kaji-0.1.0.1-macos-arm64.dmg",
+    "kaji-0.1.0.1-linux-x64.deb",
+    "kaji-0.1.0.1-linux-arm64.deb",
+    "kaji-0.1.0.1-linux-x64.AppImage",
+    "kaji-0.1.0.1-linux-x64.AppImage.zsync",
+    "kaji-0.1.0.1-linux-arm64.AppImage",
+    "kaji-studio-0.1.0.9-macos-arm64.dmg",
+    "kaji-studio-0.1.0.10-macos-arm64.dmg",
+    "kaji-studio-0.1.0.9-linux-x64.deb",
   ];
   const release = ReleaseSchema.parse({
     tag_name: "v0.1.0.1",
@@ -108,11 +116,19 @@ describe("downloads", () => {
 
   it.each<[Platform, Parameters<typeof findFile>[2], string]>([
     ["macos", "dmg", "kaji-0.1.0.1-macos-arm64.dmg"],
-    ["linux", "x64", "kaji-cli-linux-amd64"],
-    ["linux", "arm64", "kaji-cli-linux-arm64"],
+    ["linux", "debX64", "kaji-0.1.0.1-linux-x64.deb"],
+    ["linux", "debArm64", "kaji-0.1.0.1-linux-arm64.deb"],
+    ["linux", "appImageX64", "kaji-0.1.0.1-linux-x64.AppImage"],
+    ["linux", "appImageArm64", "kaji-0.1.0.1-linux-arm64.AppImage"],
   ])("finds the %s %s package, not its checksum", (platform, format, name) => {
     expect(findFile(release, platform, format)?.name).toBe(name);
     expect(findFile(undefined, platform, format)).toBeUndefined();
+  });
+
+  it("finds the newest Kaji Studio among those its release gathers", () => {
+    expect(findFile(release, "macos", "dmg", "studio")?.name).toBe("kaji-studio-0.1.0.10-macos-arm64.dmg");
+    expect(findFile(release, "linux", "debX64", "studio")?.name).toBe("kaji-studio-0.1.0.9-linux-x64.deb");
+    expect(findFile(release, "linux", "debArm64", "studio")).toBeUndefined();
   });
 
   it("reads the version of an installer that an earlier release built", () => {
