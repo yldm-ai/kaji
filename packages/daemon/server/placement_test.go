@@ -373,6 +373,7 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	cfg.QuickReplies = []string{"Run the tests"}
 	cfg.Worktrees.Root = t.TempDir()
 	cfg.KajiToolSearch = true
+	cfg.AgentIdleMinutes = 30
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -386,6 +387,7 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	delete(old, "quickReplies")
 	delete(old, "worktrees")
 	delete(old, "kajiToolSearch")
+	delete(old, "agentIdleMinutes")
 	if err := cl.Call(ctx, protocol.MsgDaemonConfigSetReq, old, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -409,6 +411,9 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	}
 	if !d.cfgMgr.Config().KajiToolSearch {
 		t.Error("kaji_tool_search is off now")
+	}
+	if got := d.cfgMgr.Config().AgentIdleMinutes; got != 30 {
+		t.Errorf("agent_idle_minutes is now %d", got)
 	}
 	cfg.BackupModels = append(cfg.BackupModels, cfg.BackupModels[0])
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err == nil {

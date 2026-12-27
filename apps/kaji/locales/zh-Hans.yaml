@@ -4693,6 +4693,12 @@ daemonKeepAwakePartialNotice:
   message: "正在部分保持电脑唤醒"
 daemonKeepAwakeFailed:
   message: "无法保持唤醒：{reason}"
+settingsAgentIdle:
+  message: 释放空闲智能体的时间
+settingsAgentIdleDesc:
+  message: 释放无事可做的 Claude Code 占用的内存，下一条消息会让它接着原来的对话重新启动。
+settingsAgentIdleNever:
+  message: 从不
 daemonRunningWork:
   message: "运行中的工作"
 daemonRunningWorkDetail:

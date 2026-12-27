@@ -78,6 +78,8 @@ type ServerFeatures struct {
 	QuickReplies bool `json:"quickReplies,omitempty"`
 	// KajiToolSearch means the daemon keeps DaemonConfig.KajiToolSearch.
 	KajiToolSearch bool `json:"kajiToolSearch,omitempty"`
+	// AgentIdle means the daemon follows DaemonConfig.AgentIdleMinutes.
+	AgentIdle bool `json:"agentIdle,omitempty"`
 	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
 	SendFailedChecks    bool `json:"sendFailedChecks,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`

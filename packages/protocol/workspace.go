@@ -647,6 +647,8 @@ type DaemonConfig struct {
 	HandoffTokenBudget int `json:"handoffTokenBudget,omitempty" yaml:"handoff_token_budget,omitempty"`
 	// TurnStallMinutes stops a running turn that has had no progress events for this many minutes (0 disables, at most MaxTurnStallMinutes). Time spent waiting for the user, running background tasks or with the machine asleep does not count.
 	TurnStallMinutes int `json:"turnStallMinutes" yaml:"turn_stall_minutes"`
+	// AgentIdleMinutes is how long the process of an agent with nothing to do stays before it is released (0 keeps it, at most MaxAgentIdleMinutes). The next message starts it again with the same conversation.
+	AgentIdleMinutes int `json:"agentIdleMinutes" yaml:"agent_idle_minutes"`
 	// TurnRepeatCalls stops a running turn that made one tool call this many times in a row with the same input and the same result (0 disables, else MinTurnRepeatCalls to MaxTurnRepeatCalls). Tools that wait, look for a change or act on a page, a screen or a terminal do not count. Unless it is 0, a turn whose model repeats one passage while it thinks is stopped too.
 	TurnRepeatCalls int `json:"turnRepeatCalls" yaml:"turn_repeat_calls"`
 	// TurnRetries is how often in a row a running turn is tried again after its agent gave up on an overloaded service or a lost connection (0 disables, at most MaxTurnRetries).

@@ -3641,6 +3641,9 @@ const (
 	textDaemonKeepAwakeActive
 	textDaemonKeepAwakePartial
 	textDaemonKeepAwakePartialNotice
+	textSettingsAgentIdle
+	textSettingsAgentIdleDesc
+	textSettingsAgentIdleNever
 	textDaemonRunningWork
 	textDaemonRunningWorkDetail
 	textDaemonBusyIdle
@@ -7874,6 +7877,9 @@ var keyOfText = [numTexts]string{
 	"daemonKeepAwakeActive",
 	"daemonKeepAwakePartial",
 	"daemonKeepAwakePartialNotice",
+	"settingsAgentIdle",
+	"settingsAgentIdleDesc",
+	"settingsAgentIdleNever",
 	"daemonRunningWork",
 	"daemonRunningWorkDetail",
 	"daemonBusyIdle",
@@ -12105,6 +12111,9 @@ While sessions run
 Keeping the computer awake
 Keeping the computer awake, unless a desktop on it puts it to sleep
 Partly keeping the computer awake
+Release quiet agents after
+Frees the memory of a Claude Code that has nothing to do. The next message starts it again where it was.
+Never
 Running work
 An update restarts the daemon only after this work ends. Terminals stay open across the restart.
 Idle
@@ -16336,6 +16345,9 @@ Kaji を閉じてもセッションが動き続けます
 スリープを防止しています
 スリープを防止していますが、デスクトップ環境がスリープさせることがあります
 スリープを一部防止しています
+待機中のエージェントを終了するまで
+することのない Claude Code のメモリを解放します。次のメッセージで続きから再開します。
+終了しない
 実行中の作業
 更新によるデーモンの再起動は、この作業が終わるまで待ちます。ターミナルは再起動後も開いたままです。
 アイドル
@@ -20567,6 +20579,9 @@ Pull Request
 正在保持电脑唤醒
 正在保持电脑唤醒，但电脑上的桌面环境仍可能让它睡眠
 正在部分保持电脑唤醒
+释放空闲智能体的时间
+释放无事可做的 Claude Code 占用的内存，下一条消息会让它接着原来的对话重新启动。
+从不
 运行中的工作
 更新只会在这些工作结束后重启守护进程。终端在重启后保持打开。
 空闲
@@ -57506,6 +57521,27 @@ func (msgs Messages) DaemonKeepAwakeFailed(reason string) string {
 		}
 	}
 }
+
+// SettingsAgentIdle says "Release quiet agents after"
+// in the language the app shows under cx.
+func SettingsAgentIdle(cx *core.Scope) string { return textFor(cx, textSettingsAgentIdle) }
+
+// SettingsAgentIdle is the package's SettingsAgentIdle in the language of msgs.
+func (msgs Messages) SettingsAgentIdle() string { return msgs.text(textSettingsAgentIdle) }
+
+// SettingsAgentIdleDesc says "Frees the memory of a Claude Code that has nothing to do. The next message starts it again where it was."
+// in the language the app shows under cx.
+func SettingsAgentIdleDesc(cx *core.Scope) string { return textFor(cx, textSettingsAgentIdleDesc) }
+
+// SettingsAgentIdleDesc is the package's SettingsAgentIdleDesc in the language of msgs.
+func (msgs Messages) SettingsAgentIdleDesc() string { return msgs.text(textSettingsAgentIdleDesc) }
+
+// SettingsAgentIdleNever says "Never"
+// in the language the app shows under cx.
+func SettingsAgentIdleNever(cx *core.Scope) string { return textFor(cx, textSettingsAgentIdleNever) }
+
+// SettingsAgentIdleNever is the package's SettingsAgentIdleNever in the language of msgs.
+func (msgs Messages) SettingsAgentIdleNever() string { return msgs.text(textSettingsAgentIdleNever) }
 
 // DaemonRunningWork says "Running work"
 // in the language the app shows under cx.

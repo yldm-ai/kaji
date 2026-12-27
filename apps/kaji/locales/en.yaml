@@ -4797,6 +4797,12 @@ daemonKeepAwakePartialNotice:
   message: "Partly keeping the computer awake"
 daemonKeepAwakeFailed:
   message: "Could not keep awake: {reason}"
+settingsAgentIdle:
+  message: Release quiet agents after
+settingsAgentIdleDesc:
+  message: Frees the memory of a Claude Code that has nothing to do. The next message starts it again where it was.
+settingsAgentIdleNever:
+  message: Never
 daemonRunningWork:
   message: "Running work"
 daemonRunningWorkDetail:
