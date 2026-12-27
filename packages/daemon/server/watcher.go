@@ -31,8 +31,7 @@ const (
 	watchCanaryTimeout = 3 * time.Second
 	watchTick          = time.Second
 	// watchReadTimeout bounds one status read. A read cut off by it reports nothing, so a large repository on a busy computer needs enough of it.
-	watchReadTimeout  = 20 * time.Second
-	watchCanaryPrefix = "kaji-watch-canary-"
+	watchReadTimeout = 20 * time.Second
 )
 
 // workspaceWatcher observes workspace trees and their Git metadata (including the real gitdir and common dir of linked worktrees) via fsnotify and emits debounced CheckoutStatus updates whenever files or refs change on disk. Every root also gets a periodic rescan, and roots whose watcher is unavailable (capped tree, failed watch, or a canary event that never arrived) are polled instead.
@@ -225,7 +224,7 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 		canaryDir = abs
 	}
 	if !wr.degraded {
-		wr.canary = watchCanaryPrefix + uuid.NewString()[:8]
+		wr.canary = git.WatchCanaryPrefix + uuid.NewString()[:8]
 		wr.canaryPath = filepath.Join(canaryDir, wr.canary)
 		wr.canaryAt = time.Now()
 	}
@@ -474,7 +473,7 @@ func (w *workspaceWatcher) loop() {
 
 func (w *workspaceWatcher) handleEvent(ev fsnotify.Event) {
 	base := filepath.Base(ev.Name)
-	if strings.HasPrefix(base, watchCanaryPrefix) {
+	if strings.HasPrefix(base, git.WatchCanaryPrefix) {
 		var done string
 		w.mu.Lock()
 		for _, wr := range w.roots {

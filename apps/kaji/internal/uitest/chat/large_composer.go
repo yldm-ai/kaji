@@ -19,7 +19,7 @@ func LargeComposer(t *testing.T) {
 	app.WaitFor("text:Analysis for", 10*time.Second)
 
 	lines := []string{"Plan the release of the storefront.", "- Freeze the catalog on Monday", "- Try the checkout with a card that is refused", "- Write to the customers with open orders"}
-	// write opens the box id on the page surface and fills it line by line.
+	// write opens the box id on the page surface and fills it line by line. Return starts the next item of the list, so its marker is typed once.
 	write := func(id, button, surface string) {
 		t.Helper()
 		input := "id:" + id + "-input"
@@ -30,6 +30,9 @@ func LargeComposer(t *testing.T) {
 		for i, line := range lines {
 			if i > 0 {
 				app.Key("enter")
+			}
+			if i > 1 {
+				line = strings.TrimPrefix(line, "- ")
 			}
 			app.Type(input, line)
 		}

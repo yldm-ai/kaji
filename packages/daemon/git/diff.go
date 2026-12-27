@@ -104,6 +104,12 @@ func (b *diffBudget) give(n int) {
 	b.remaining += n
 }
 
+// CheckoutChanged keeps a status or diff that is asked for from now on from being answered by a read that began before, and so may have missed the change of a checkout.
+func (s *Service) CheckoutChanged() {
+	s.statusFlight.renew()
+	s.diffFlight.renew()
+}
+
 func diffOptionsFlightKey(topLevel string, mode protocol.CheckoutDiffMode, opts DiffOptions) string {
 	var b strings.Builder
 	b.Grow(len(topLevel) + len(mode) + len(opts.BaseRef) + len(opts.FromRef) + len(opts.ToRef) + 32)

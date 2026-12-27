@@ -292,6 +292,24 @@ func TestControlTitleStaysWhole(t *testing.T) {
 	}
 }
 
+// The page says which computer it shows on phones from 390 points on, however many actions stand beside it. The chevron does not cost a wider phone the letters a narrower one shows.
+func TestControlNamesItsComputer(t *testing.T) {
+	for _, width := range []core.Points{390, 402, 430} {
+		r := startControl(t, nil, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(width, 800))
+		r.set(func() { r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: "Host computer"}}) })
+		if !r.Exists("id:home-host >> text:Host computer") {
+			t.Errorf("%v wide: the header does not name the computer", width)
+			continue
+		}
+		if f := r.Find("id:home-host >> text:Host computer").Bounds(); f.Size.Width < 44 {
+			t.Errorf("%v wide: the name has only %v", width, f.Size.Width)
+		}
+		if f := r.Find("id:open-settings").WindowFrame(); f.Origin.X+f.Size.Width > width {
+			t.Errorf("%v wide: the header leaves the screen", width)
+		}
+	}
+}
+
 func TestControlCardThatArrivesLeavesRowsUntapped(t *testing.T) {
 	quiet := []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20)}
 	r := startControl(t, quiet)

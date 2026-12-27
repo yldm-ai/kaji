@@ -69,6 +69,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		snoozeCustomDialog(cx, r.App),
 		sendLaterDialog(cx, r.App),
 		loopDialog(cx, r.App),
+		goalDialog(cx, r.App),
 		projectEditDialog(cx, r.App),
 		shortcutsDialog(cx, r.App),
 		contextWindowDetailsDialog(cx, r.App),

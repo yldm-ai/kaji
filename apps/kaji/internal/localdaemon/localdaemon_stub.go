@@ -63,6 +63,7 @@ func ManagedSupported() bool { return false }
 
 func Running(homeDir string) string                 { return "" }
 func LocalCredential(homeDir, target string) string { return "" }
+func Logs(string, int) (string, []string, error)    { return "", nil, errUnsupported }
 func HasOwnHome() bool                              { return false }
 func PublishShown(h *Handle)                        {}
 func LinkStage(h *Handle) error                     { return nil }

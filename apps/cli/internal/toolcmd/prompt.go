@@ -182,10 +182,14 @@ func newPromptEditCmd() *cobra.Command {
 				current := protocol.SavedPrompt{Name: name, Body: "Describe the task. Use {{field}} placeholders and {{branch}}, {{base}}, {{diff_files}} or {{selection}}."}
 				if err := cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 					p, err := findPrompt(ctx, cl, "", name)
+					if errors.Is(err, errNoPrompt) {
+						return nil
+					}
+					// A lookup that failed must not pass for a new prompt, whose template would replace the saved one.
 					if err == nil {
 						current = p
 					}
-					return nil
+					return err
 				}); err != nil {
 					return err
 				}
@@ -266,7 +270,9 @@ func editInEditor(name string, p protocol.SavedPrompt) ([]byte, error) {
 	return os.ReadFile(path)
 }
 
-// findPrompt resolves name among the prompts workspaceID can use.
+var errNoPrompt = errors.New("no saved prompt named")
+
+// findPrompt resolves name among the prompts workspaceID can use, or fails with errNoPrompt.
 func findPrompt(ctx context.Context, cl *client.Client, workspaceID, name string) (protocol.SavedPrompt, error) {
 	resp, err := cl.ListPrompts(ctx, workspaceID)
 	if err != nil {
@@ -277,7 +283,7 @@ func findPrompt(ctx context.Context, cl *client.Client, workspaceID, name string
 			return p, nil
 		}
 	}
-	return protocol.SavedPrompt{}, fmt.Errorf("no saved prompt named %q", name)
+	return protocol.SavedPrompt{}, fmt.Errorf("%w %q", errNoPrompt, name)
 }
 
 // parseFieldPairs reads --field key=value flags.

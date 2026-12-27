@@ -2364,8 +2364,13 @@ func (s *Store) DeleteSchedule(id string) error {
 // ScheduleRunLimit is how many runs of one schedule are kept: more than any view reads, and few enough that a schedule that runs every minute does not grow the database, and each of its copies, for good.
 const ScheduleRunLimit = 1000
 
-// SaveScheduleRun saves a run of a schedule that exists and forgets the oldest ones beyond ScheduleRunLimit, but never one that is still running. A run that ends after its schedule was deleted leaves no record, as nothing would ever list or delete it.
+// SaveScheduleRun saves a run of a schedule that exists and forgets the oldest ones beyond ScheduleRunLimit, but never one that is still running. A run that ends after its schedule was deleted leaves no record, as nothing would ever list or delete it. What a webhook's request body gave to the run's prompt is not kept with it.
 func (s *Store) SaveScheduleRun(r protocol.ScheduleRun) error {
+	if r.Trigger != nil && r.Trigger.Payload != nil {
+		trigger := *r.Trigger
+		trigger.Payload = nil
+		r.Trigger = &trigger
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	b, err := json.Marshal(r)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"strings"
@@ -22,6 +23,9 @@ const maxScrollbackBytes = 256 * 1024
 
 // titleDebounce lets a quick command's title settle before clients see it, as Paseo's TERMINAL_TITLE_DEBOUNCE_MS.
 const titleDebounce = 150 * time.Millisecond
+
+// endsWithDaemonNotice is the first line of a terminal that a restart or an update of the daemon ends, while it keeps the others.
+const endsWithDaemonNotice = "\x1b[2mKaji could not start a process of its own for this terminal, so it ends when Kaji restarts or updates.\x1b[0m\r\n"
 
 type ptyProcess struct {
 	Shell  string
@@ -87,6 +91,7 @@ type Manager struct {
 	stateDir       string
 	activityURL    string
 	hookCLI        string
+	log            *slog.Logger
 	onActivity     func(info protocol.TerminalInfo, previous *protocol.TerminalActivity)
 }
 
@@ -95,7 +100,15 @@ func NewManager(onUpdate func(protocol.TerminalInfo)) *Manager {
 		sessions: make(map[string]*session),
 		nextSlot: 1,
 		onUpdate: onUpdate,
+		log:      slog.New(slog.DiscardHandler),
 	}
+}
+
+// SetLogger sets where the manager reports terminals that could not start as they should.
+func (m *Manager) SetLogger(log *slog.Logger) {
+	m.mu.Lock()
+	m.log = log
+	m.mu.Unlock()
 }
 
 // SetWorkerLauncher enables detached PTY workers that survive daemon restarts.
@@ -238,6 +251,7 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 	stateDir := m.stateDir
 	activityURL := m.activityURL
 	hookCLI := m.hookCLI
+	log := m.log
 	m.mu.Unlock()
 
 	id := "term-" + uuid.NewString()[:8]
@@ -278,8 +292,9 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 	}
 
 	var proc *ptyProcess
-	if workerBin != "" && stateDir != "" {
-		proc, err = spawnDetachedWorker(workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: named})
+	var workerErr error
+	if detachedWorkersSupported && workerBin != "" && stateDir != "" {
+		proc, workerErr = spawnDetachedWorker(workerBin, workerArgs, stateDir, info, args, env, workerState{Token: token, ManualTitle: named})
 	}
 	if proc == nil {
 		proc, err = startPTY(shell, args, req.Cwd, env, rows, cols)
@@ -292,6 +307,11 @@ func (m *Manager) Create(req protocol.CreateTerminalRequest, profile *protocol.T
 	}
 
 	s := m.newSession(info, proc, token)
+	if workerErr != nil {
+		log.Warn("a terminal runs inside the daemon and ends with it, since its own process did not start", "terminal", id, "err", workerErr)
+		s.scrollback.Write([]byte(endsWithDaemonNotice))
+		s.emu.Feed([]byte(endsWithDaemonNotice))
+	}
 	m.mu.Lock()
 	m.sessions[id] = s
 	if m.slots[info.Slot] == nil {

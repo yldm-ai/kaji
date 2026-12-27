@@ -408,7 +408,7 @@ func (m *Manager) writeDaemonConfig(cfg protocol.DaemonConfig) error {
 			if err != nil {
 				return err
 			}
-			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+			if err := m.writeConfigFile(b); err != nil {
 				return err
 			}
 			m.configSig = statFile(m.configPath())
@@ -434,7 +434,7 @@ func (m *Manager) writeDaemonConfig(cfg protocol.DaemonConfig) error {
 			if err != nil {
 				return err
 			}
-			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+			if err := m.writeConfigFile(b); err != nil {
 				return err
 			}
 			m.configSig = statFile(m.configPath())
@@ -467,7 +467,7 @@ func (m *Manager) writeDaemonConfig(cfg protocol.DaemonConfig) error {
 			if err != nil {
 				return err
 			}
-			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+			if err := m.writeConfigFile(b); err != nil {
 				return err
 			}
 			m.configSig = statFile(m.configPath())
@@ -487,7 +487,7 @@ func (m *Manager) writeDaemonConfig(cfg protocol.DaemonConfig) error {
 		_ = st.Close()
 		return err
 	}
-	if err = WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+	if err = m.writeConfigFile(b); err != nil {
 		_ = vault.DeleteInternal("agents/" + ref)
 		_ = st.Close()
 		return err
@@ -524,7 +524,7 @@ func (m *Manager) writeConfigTree(tree map[string]any, agentUnchanged bool) erro
 			if err != nil {
 				return err
 			}
-			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+			if err := m.writeConfigFile(b); err != nil {
 				return err
 			}
 			m.configSig = statFile(m.configPath())
@@ -554,7 +554,7 @@ func (m *Manager) writeConfigTree(tree map[string]any, agentUnchanged bool) erro
 			if err != nil {
 				return err
 			}
-			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+			if err := m.writeConfigFile(b); err != nil {
 				return err
 			}
 			m.configSig = statFile(m.configPath())
@@ -588,7 +588,7 @@ func (m *Manager) writeConfigTree(tree map[string]any, agentUnchanged bool) erro
 			if err != nil {
 				return err
 			}
-			if err := WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+			if err := m.writeConfigFile(b); err != nil {
 				return err
 			}
 			m.configSig = statFile(m.configPath())
@@ -609,7 +609,7 @@ func (m *Manager) writeConfigTree(tree map[string]any, agentUnchanged bool) erro
 		_ = st.Close()
 		return err
 	}
-	if err = WriteFileAtomic(m.configPath(), b, 0o600); err != nil {
+	if err = m.writeConfigFile(b); err != nil {
 		_ = vault.DeleteInternal("agents/" + ref)
 		_ = st.Close()
 		return err
