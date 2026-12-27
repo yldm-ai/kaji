@@ -57,6 +57,7 @@
 - A Parallel Arena can run a check such as `make test` on each agent's result, and Kaji remembers whose work you kept: `kaji arena standings` and the launcher show it for each agent and model.
 - When Kaji quits unexpectedly while a swarm works, a lead that was cut off too always waits for you; it sometimes went on by itself.
 - A swarm now has a budget, $10 and 120 minutes unless you change it in Settings > Models & permissions > Limits: when it is used up its workers stop and the conversation says why, and `kaji swarm status` shows what was used.
+- Workers of a swarm no longer wait for your permission to paint on the shared canvas or to report their progress, and a restart of Kaji no longer gives a swarm up to a minute more than its budget.
 - The pointer of a painter that was stopped leaves the shared canvas at once instead of finishing its strokes.
 - Computers can carry labels and taints that decide which automatic work they get, swarm tasks can ask for CPU, memory and priority, failed swarm workers try again by themselves, `kaji swarm status` and `kaji swarm events` show what happens, and workspace cleanup can remove the worktrees of finished workers.
 - A swarm now has at most 32 tasks and 8 workers at once unless you raise it in Settings > Models & permissions > Limits, and painters' pointers leave the shared canvas when they stop work.
