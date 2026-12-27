@@ -150,12 +150,29 @@ func TestSignInToMcpServer(t *testing.T) {
 	if signedIn() {
 		t.Error("the sign-in is still listed after the server took it back")
 	}
+	over := func() bool {
+		t.Helper()
+		list, err := cl.ListMcpServers(ctx, protocol.SecretScopeDaemon, "")
+		if err != nil || len(list) != 1 {
+			t.Fatalf("list %+v, %v", list, err)
+		}
+		if told := d.sharedMcpProblems(ws.ID)["docs"] != ""; told != list[0].SignInOver || told != (list[0].Problem != "") {
+			t.Errorf("sessions hear of it: %v, the list says %+v", told, list[0])
+		}
+		return list[0].SignInOver
+	}
+	if !over() {
+		t.Error("nobody hears that the server took the sign-in back")
+	}
 	if res, err := cl.TestMcpServer(ctx, docs); err != nil || !res.NeedsSignIn {
 		t.Errorf("test after that: %+v, %v", res, err)
 	}
 
 	signIn()
-	if err := cl.SignOutMcpServer(ctx, docs); err != nil || signedIn() {
+	if over() {
+		t.Error("the sign-in counts as ended after a new one")
+	}
+	if err := cl.SignOutMcpServer(ctx, docs); err != nil || signedIn() || over() {
 		t.Errorf("sign out: %v", err)
 	}
 	// A sign-in belongs to one address.

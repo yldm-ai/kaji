@@ -120,9 +120,10 @@ const (
 	PhoneSettingsPage PhonePage = "settings-page"
 	PhoneSection      PhonePage = "section"
 	PhoneUsage        PhonePage = "usage"
-	// PhoneHost is the load of the state.Node with ID, and PhoneNotifications what tells the user that a session waits. OpenPhoneDetail pushes both.
+	// PhoneHost is the load of the state.Node with ID, and PhoneNotifications what tells the user that a session waits. PhoneSessions is every session of every computer. OpenPhoneDetail pushes them.
 	PhoneHost          PhonePage = "host"
 	PhoneNotifications PhonePage = "notifications"
+	PhoneSessions      PhonePage = "sessions"
 	// These are pages with an ID of their own making, pushed by OpenPhoneDetail over the page that opens them.
 	PhoneThreadDetail   PhonePage = "thread-detail"
 	PhoneTeamDetail     PhonePage = "team-detail"
@@ -151,7 +152,7 @@ func (r PhoneRoute) Same(o PhoneRoute) bool { return r.Page == o.Page && r.ID ==
 // overlay reports whether r says nothing about where ActiveNav is: it lies over any page.
 func (r PhoneRoute) overlay() bool {
 	switch r.Page {
-	case PhoneSettings, PhoneUsage, PhoneThreadDetail, PhoneTeamDetail, PhoneSettingsDetail, PhoneHost, PhoneNotifications:
+	case PhoneSettings, PhoneUsage, PhoneThreadDetail, PhoneTeamDetail, PhoneSettingsDetail, PhoneHost, PhoneNotifications, PhoneSessions:
 		return true
 	}
 	return false

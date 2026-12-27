@@ -221,6 +221,32 @@ func (f *Fleet) Receive(ctx context.Context, in protocol.FleetSync) (protocol.Fl
 	return protocol.FleetSync{ServerID: f.cfg.ServerID, Members: members}, nil
 }
 
+func needsFleetMerge(known map[string]protocol.FleetMember, want protocol.FleetMember) bool {
+	cur, exists := known[want.ServerID]
+	if !exists {
+		return true
+	}
+	return (want.Name != "" && cur.Name == "") || want.JoinedAt > cur.JoinedAt || want.RemovedAt > cur.RemovedAt
+}
+
+func applyFleetMergeLocal(known map[string]protocol.FleetMember, want protocol.FleetMember) {
+	cur, exists := known[want.ServerID]
+	if !exists {
+		known[want.ServerID] = want
+		return
+	}
+	if cur.Name == "" && want.Name != "" {
+		cur.Name = want.Name
+	}
+	if want.JoinedAt > cur.JoinedAt {
+		cur.JoinedAt = want.JoinedAt
+	}
+	if want.RemovedAt > cur.RemovedAt {
+		cur.RemovedAt = want.RemovedAt
+	}
+	known[want.ServerID] = cur
+}
+
 // members returns every daemon this one knows of in the order of their IDs, this one without addresses.
 func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 	f.mu.Lock()
@@ -229,7 +255,12 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 	if err != nil {
 		return nil, err
 	}
+	known, err := f.cfg.Store.FleetMembers()
+	if err != nil {
+		return nil, err
+	}
 	self := protocol.FleetMember{ServerID: f.cfg.ServerID}
+	dirty := false
 	for _, h := range hosts {
 		if h.ServerID == "" || h.FromFleet || ownedByOneDaemon(h) {
 			continue
@@ -237,18 +268,29 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 		// Hosts from before there was a fleet have no times yet. Whoever added a host also put this daemon into the fleet.
 		added := h.CreatedAt.UnixMilli()
 		self.JoinedAt = max(self.JoinedAt, added)
-		if err := f.cfg.Store.MergeFleetMember(protocol.FleetMember{ServerID: h.ServerID, JoinedAt: added}); err != nil {
+		want := protocol.FleetMember{ServerID: h.ServerID, JoinedAt: added}
+		if needsFleetMerge(known, want) {
+			if err := f.cfg.Store.MergeFleetMember(want); err != nil {
+				return nil, err
+			}
+			applyFleetMergeLocal(known, want)
+			dirty = true
+		}
+	}
+	if needsFleetMerge(known, self) {
+		if err := f.cfg.Store.MergeFleetMember(self); err != nil {
+			return nil, err
+		}
+		applyFleetMergeLocal(known, self)
+		dirty = true
+	}
+	if dirty {
+		known, err = f.cfg.Store.FleetMembers()
+		if err != nil {
 			return nil, err
 		}
 	}
-	if err := f.cfg.Store.MergeFleetMember(self); err != nil {
-		return nil, err
-	}
-	known, err := f.cfg.Store.FleetMembers()
-	if err != nil {
-		return nil, err
-	}
-	byServer := map[string]protocol.ConnectedHost{}
+	byServer := make(map[string]protocol.ConnectedHost, len(hosts))
 	for _, h := range hosts {
 		if h.ServerID != "" && !ownedByOneDaemon(h) {
 			byServer[h.ServerID] = h
@@ -282,35 +324,62 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 		return context.Canceled
 	}
 	st := f.cfg.Store
-	merge := func(m protocol.FleetMember) error {
-		known := protocol.FleetMember{ServerID: m.ServerID, JoinedAt: m.JoinedAt, RemovedAt: m.RemovedAt}
+	known, err := st.FleetMembers()
+	if err != nil {
+		return err
+	}
+	merge := func(m protocol.FleetMember) (bool, error) {
+		want := protocol.FleetMember{ServerID: m.ServerID, JoinedAt: m.JoinedAt, RemovedAt: m.RemovedAt}
 		if m.ServerID == f.cfg.ServerID {
 			// This computer then introduces itself with the name its user gave it on the other one.
-			known.Name = fleetName(m.Name)
+			want.Name = fleetName(m.Name)
 		}
-		return st.MergeFleetMember(known)
+		if !needsFleetMerge(known, want) {
+			return false, nil
+		}
+		if err := st.MergeFleetMember(want); err != nil {
+			return false, err
+		}
+		applyFleetMergeLocal(known, want)
+		return true, nil
 	}
 	// The sender first: one that was removed has no say about the others, only about having joined again.
+	senderDirty := false
 	for _, m := range in.Members {
 		if m.ServerID == in.ServerID {
-			if err := merge(m); err != nil {
+			wrote, err := merge(m)
+			if err != nil {
 				return err
+			}
+			if wrote {
+				senderDirty = true
 			}
 		}
 	}
-	known, err := st.FleetMembers()
-	if err != nil || known[in.ServerID].Left() {
-		return err
+	if senderDirty {
+		if known, err = st.FleetMembers(); err != nil {
+			return err
+		}
 	}
+	if known[in.ServerID].Left() {
+		return nil
+	}
+	otherDirty := false
 	for _, m := range in.Members {
 		if m.ServerID != "" && m.ServerID != in.ServerID {
-			if err := merge(m); err != nil {
+			wrote, err := merge(m)
+			if err != nil {
 				return err
+			}
+			if wrote {
+				otherDirty = true
 			}
 		}
 	}
-	if known, err = st.FleetMembers(); err != nil {
-		return err
+	if otherDirty {
+		if known, err = st.FleetMembers(); err != nil {
+			return err
+		}
 	}
 	hosts, err := st.ListConnectedHosts()
 	if err != nil {
@@ -318,9 +387,10 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 	}
 	selfLeft := known[f.cfg.ServerID].Left()
 	changed := false
-	here := map[string]protocol.ConnectedHost{}
-	taken := map[string]bool{}
-	for _, h := range hosts {
+	here := make(map[string]protocol.ConnectedHost, len(hosts))
+	hereIdx := make(map[string]int, len(hosts))
+	taken := make(map[string]bool, len(hosts)*2)
+	for i, h := range hosts {
 		if h.ServerID != "" && !ownedByOneDaemon(h) && (known[h.ServerID].Left() || selfLeft && h.FromFleet) {
 			if err := st.DeleteConnectedHost(h.ID); err != nil {
 				return err
@@ -331,6 +401,7 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 		taken[h.ID], taken[h.URL] = true, true
 		if h.ServerID != "" {
 			here[h.ServerID] = h
+			hereIdx[h.ServerID] = i
 		}
 	}
 	live := f.cfg.Links.Overlay(hosts)
@@ -338,15 +409,21 @@ func (f *Fleet) apply(in protocol.FleetSync) error {
 		if selfLeft || m.ServerID == "" || m.ServerID == f.cfg.ServerID || known[m.ServerID].Left() {
 			continue
 		}
-		addrs := fleetAddresses(m.Addresses)
-		if len(addrs) == 0 {
+		if len(m.Addresses) == 0 {
 			continue
 		}
 		if h, ok := here[m.ServerID]; ok {
-			i := slices.IndexFunc(live, func(l protocol.ConnectedHost) bool { return l.ID == h.ID })
-			if h.FromFleet && !h.Disabled && (live[i].Status == LinkOffline || live[i].Status == LinkError) && (len(addrs) > 1 || addrs[0] != h.URL) {
-				f.findAddress(h, addrs, m.ServerID == in.ServerID)
+			idx, hasLive := hereIdx[m.ServerID]
+			if hasLive && h.FromFleet && !h.Disabled && (live[idx].Status == LinkOffline || live[idx].Status == LinkError) {
+				addrs := fleetAddresses(m.Addresses)
+				if len(addrs) > 0 && (len(addrs) > 1 || addrs[0] != h.URL) {
+					f.findAddress(h, addrs, m.ServerID == in.ServerID)
+				}
 			}
+			continue
+		}
+		addrs := fleetAddresses(m.Addresses)
+		if len(addrs) == 0 {
 			continue
 		}
 		if slices.ContainsFunc(addrs, func(u string) bool { return taken[u] }) {
@@ -431,6 +508,16 @@ func fleetAddresses(in []string) []string {
 }
 
 func fleetName(name string) string {
-	r := []rune(strings.TrimSpace(name))
-	return string(r[:min(len(r), fleetMaxName)])
+	name = strings.TrimSpace(name)
+	if len(name) <= fleetMaxName {
+		return name
+	}
+	n := 0
+	for i := range name {
+		if n == fleetMaxName {
+			return name[:i]
+		}
+		n++
+	}
+	return name
 }

@@ -37,11 +37,11 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 		}
 		list, err := d.store.ListMcpServers(req.Scope, req.ScopeID)
 		for i := range list {
-			list[i].SignedIn = d.signedInToMcp(list[i])
+			d.describeMcpServer(&list[i])
 		}
 		if !client.permissions().has(secretScopePermission(req.Scope, true)) {
 			for i := range list {
-				list[i].Config = withoutMcpValues(list[i].Config)
+				list[i].Config, list[i].Problem = withoutMcpValues(list[i].Config), ""
 			}
 		}
 		d.sendSessionReply(client, protocol.MsgMcpServerListResp, sm.RequestID, protocol.McpServerListResponse{Servers: list}, err)
@@ -59,7 +59,7 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 		}
 		saved, err := d.store.SaveMcpServer(req.Server)
 		if err == nil {
-			saved.SignedIn = d.signedInToMcp(saved)
+			d.describeMcpServer(&saved)
 			d.logger().Info("mcp server saved", "scope", saved.Scope, "scopeId", saved.ScopeID, "name", saved.Name, "disabled", saved.Disabled)
 		}
 		d.sendSessionReply(client, protocol.MsgMcpServerSetResp, sm.RequestID, protocol.McpServerSetResponse{Server: saved}, err)
@@ -207,14 +207,21 @@ func (d *Daemon) savedMcpServer(scope protocol.SecretScope, scopeID, name string
 	return list[i], nil
 }
 
-// signedInToMcp reports whether somebody signed in to srv at its present address.
-func (d *Daemon) signedInToMcp(srv protocol.SharedMcpServer) bool {
-	_, cfg, _, err := d.mcpServerAsSessionsGetIt(srv)
+// describeMcpServer fills in what the daemon knows about srv at its present address without reaching it.
+func (d *Daemon) describeMcpServer(srv *protocol.SharedMcpServer) {
+	srv.SignedIn, srv.SignInOver, srv.Problem = false, false, ""
+	_, cfg, _, err := d.mcpServerAsSessionsGetIt(*srv)
 	if err != nil {
-		return false
+		srv.Problem = err.Error()
+		return
 	}
-	g, err := d.mcpGrantOf(srv, cfg.URL)
-	return err == nil && g != nil
+	g, err := d.keptMcpGrant(*srv, cfg.URL)
+	if err != nil || g == nil {
+		return
+	}
+	if srv.SignedIn = g.Token != nil; !srv.SignedIn {
+		srv.SignInOver, srv.Problem = true, errMcpSignInOver.Error()
+	}
 }
 
 // mcpServerAsSessionsGetIt is srv with its secrets filled in, the directory its sessions work in, and what hides those secrets from a message.
@@ -228,10 +235,14 @@ func (d *Daemon) mcpServerAsSessionsGetIt(srv protocol.SharedMcpServer) (dir str
 	env, red := d.secrets.ScopeEnv(srv.Scope, srv.ScopeID)
 	cfg, missing := protocol.ExpandMcpSecrets(srv.Config, env)
 	if len(missing) > 0 {
-		slices.Sort(missing)
-		return dir, cfg, red.Redact, errors.New("no secret is named " + strings.Join(slices.Compact(missing), ", "))
+		return dir, cfg, red.Redact, missingMcpSecrets(missing)
 	}
 	return dir, cfg, red.Redact, nil
+}
+
+func missingMcpSecrets(names []string) error {
+	slices.Sort(names)
+	return errors.New("no secret is named " + strings.Join(slices.Compact(names), ", "))
 }
 
 // testMcpServer lists the tools of srv from the directory and with the secrets and the sign-in its sessions have.
@@ -348,6 +359,25 @@ func (d *Daemon) sharedMcpServers(workspaceID, sessionID string) map[string]prot
 			cfg = d.signedInMcpServer(srv, sessionID)
 		}
 		out[srv.Name] = cfg
+	}
+	return out
+}
+
+// sharedMcpProblems says why shared servers of a workspace will not work for its sessions, by name, as far as that shows without reaching them.
+func (d *Daemon) sharedMcpProblems(workspaceID string) map[string]string {
+	servers, _ := d.mcpServersInUse(workspaceID)
+	if len(servers) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	env := d.workspaceSecretEnv(workspaceID)
+	for name, srv := range servers {
+		cfg, missing := protocol.ExpandMcpSecrets(srv.Config, env)
+		if len(missing) > 0 {
+			out[name] = missingMcpSecrets(missing).Error() + ". Add it in Settings > Secrets"
+		} else if g, err := d.keptMcpGrant(srv, cfg.URL); err == nil && g != nil && g.Token == nil {
+			out[name] = errMcpSignInOver.Error()
+		}
 	}
 	return out
 }
