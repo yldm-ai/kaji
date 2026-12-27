@@ -91,6 +91,42 @@ func (s *AppState) HoldsRepositories() bool {
 	return st != nil && !st.IsGitRepo
 }
 
+// StartsRepository reports whether the open workspace is a folder without git, neither around nor below it, of which the host can make a repository (tracked).
+func (s *AppState) StartsRepository() bool {
+	st, folder, info := s.CheckoutStatus.Get(), s.FolderRepositories.Get(), s.ServerInfo.Get()
+	if st == nil || st.IsGitRepo || folder.Cwd == "" || folder.Cwd != st.Cwd || len(folder.Repositories) > 0 {
+		return false
+	}
+	return info.Features.StartRepository && info.Access.Allows(protocol.PermWorkspaceWrite) && filepath.Clean(folder.Cwd) != filepath.Clean(info.HomeDir)
+}
+
+// StartRepository makes a repository of the open workspace's folder. Nothing is committed.
+func (s *AppState) StartRepository() {
+	cl, ws := s.Client(), s.SelectedWorkspace()
+	if cl == nil || ws == nil || s.StartingRepository.GetUntracked() != "" {
+		return
+	}
+	w := *ws
+	s.StartingRepository.Set(w.Cwd)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		st, err := cl.InitRepository(ctx, w.Cwd)
+		s.Scope.Post(func() {
+			s.StartingRepository.Set("")
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			if cur := s.SelectedWorkspace(); s.Client() != cl || cur == nil || cur.ID != w.ID {
+				return
+			}
+			s.setCheckoutStatus(st)
+			s.RefreshWorkspaceSurface(w.ID, w.Cwd, w.BaseBranch)
+		})
+	}()
+}
+
 // noteFolderRepository puts a status the daemon pushed for one of the listed repositories in its row.
 func (s *AppState) noteFolderRepository(cwd string, st protocol.CheckoutStatus) {
 	folder := s.FolderRepositories.GetUntracked()

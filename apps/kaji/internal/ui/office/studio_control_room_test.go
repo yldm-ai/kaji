@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -136,8 +136,8 @@ func TestBuildControlRosterUnified(t *testing.T) {
 
 func TestEnrichFloorStatuses(t *testing.T) {
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-	var floor [12]studio.Crew
-	floor[0] = studio.Crew{
+	var floor [12]officefloor.Crew
+	floor[0] = officefloor.Crew{
 		Room:      "engineering",
 		Job:       "job-1",
 		Phase:     "building",
@@ -146,7 +146,7 @@ func TestEnrichFloorStatuses(t *testing.T) {
 		Keys:      [4]string{"se-run", "se-perm", "se-err", "se-init"},
 		Employees: [4]string{"emp-0", "emp-1", "emp-2", "emp-3"},
 	}
-	floor[1] = studio.Crew{
+	floor[1] = officefloor.Crew{
 		Room:      "product",
 		Job:       "job-done",
 		Phase:     "idle",
@@ -176,14 +176,14 @@ func TestEnrichFloorStatuses(t *testing.T) {
 
 	enrichFloorStatuses(&floor, items, sessions, now)
 
-	want := [4]string{studio.SeatWorking, studio.SeatAttention, studio.SeatError, studio.SeatThinking}
+	want := [4]string{officefloor.SeatWorking, officefloor.SeatAttention, officefloor.SeatError, officefloor.SeatThinking}
 	if floor[0].SeatStatuses != want {
 		t.Fatalf("engineering SeatStatuses = %v, want %v", floor[0].SeatStatuses, want)
 	}
 	if !floor[0].Working[0] || floor[0].Working[1] || floor[0].Working[2] || floor[0].Working[3] {
 		t.Fatalf("engineering Working = %v, want [true false false false]", floor[0].Working)
 	}
-	if floor[1].SeatStatuses[0] != studio.SeatCelebrating {
+	if floor[1].SeatStatuses[0] != officefloor.SeatCelebrating {
 		t.Fatalf("product seat 0 expected celebrating, got %q", floor[1].SeatStatuses[0])
 	}
 }

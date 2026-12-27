@@ -431,7 +431,7 @@ func TestTotalsShowTheirFormat(t *testing.T) {
 func TestEscapedCharactersOfCells(t *testing.T) {
 	f := excelize.NewFile()
 	defer f.Close()
-	for i, text := range []string{"first@second", "part_x0041_7", "plain"} {
+	for i, text := range []string{"first@second", "part@7", "plain"} {
 		cell, _ := excelize.CoordinatesToCellName(1, i+1)
 		if err := f.SetCellStr("Sheet1", cell, text); err != nil {
 			t.Fatal(err)
@@ -444,6 +444,7 @@ func TestEscapedCharactersOfCells(t *testing.T) {
 	var parts []string
 	for name, content := range unpack(t, b.Bytes()) {
 		content = strings.ReplaceAll(content, "first@second", "first_x000D_\nsecond")
+		content = strings.ReplaceAll(content, "part@7", "part_x005F_x0041_7")
 		if name == "xl/worksheets/sheet1.xml" {
 			content = strings.Replace(content, "</sheetData>", `<row r="4"><c r="A4" t="inlineStr"><is><t>inline_x0009_text</t></is></c></row></sheetData>`, 1)
 		}
@@ -465,5 +466,12 @@ func TestEscapedCharactersOfCells(t *testing.T) {
 	again := load(t, "a.xlsx", saved(t, load(t, "a.xlsx", data, Edits{"Sheet1!A1": strings.Replace(opened.Text("Sheet1!A1"), "second", "third", 1)})), nil)
 	if got := again.Sheets[0].Rows[0][0]; got != "first\nthird" {
 		t.Errorf("the edited cell is %q, want %q", got, "first\nthird")
+	}
+	// What is typed is no code, whatever it looks like.
+	for _, typed := range []string{"part_x0041_8", "_x0041_x0042_", "_x005F_x0041_", "'_x0041_"} {
+		again := load(t, "a.xlsx", saved(t, load(t, "a.xlsx", data, Edits{"Sheet1!A2": typed})), nil)
+		if got, want := again.Sheets[0].Rows[1][0], strings.TrimPrefix(typed, "'"); got != want {
+			t.Errorf("the typed text reads %q after saving, want %q", got, want)
+		}
 	}
 }

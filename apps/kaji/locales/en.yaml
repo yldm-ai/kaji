@@ -1121,6 +1121,10 @@ folderRepositoryBehind:
   message: "{count, plural, one {# commit to pull} other {# commits to pull}}"
 folderRepositoryGone:
   message: "This folder no longer has the repository {name}."
+gitNoRepository:
+  message: "This folder has no Git repository."
+gitStartRepository:
+  message: "Create Repository"
 folderRepositoriesAll:
   message: "All repositories"
 folderRepositoryLimits:

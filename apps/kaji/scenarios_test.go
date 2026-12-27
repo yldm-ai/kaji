@@ -197,6 +197,7 @@ func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory
 func TestKajiCommitFiles(t *testing.T)                    { gitops.CommitFiles(t) }
 func TestKajiFolderRepositories(t *testing.T)             { gitops.FolderRepositories(t) }
 func TestKajiFurtherRepositories(t *testing.T)            { gitops.FurtherRepositories(t) }
+func TestKajiStartRepository(t *testing.T)                { gitops.StartRepository(t) }
 func TestKajiFolderWorktrees(t *testing.T)                { gitops.FolderWorktrees(t) }
 func TestKajiSwitchRepository(t *testing.T)               { gitops.SwitchRepository(t) }
 

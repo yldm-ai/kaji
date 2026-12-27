@@ -2032,6 +2032,8 @@ const (
 	textHostConnect
 	textHostPairSubtitle
 	textFolderRepositoriesIncomplete
+	textGitNoRepository
+	textGitStartRepository
 	textFolderRepositoriesAll
 	textFolderRepositoryLimits
 	textFolderRepositoryLimitsPhone
@@ -6217,6 +6219,8 @@ var keyOfText = [numTexts]string{
 	"hostConnect",
 	"hostPairSubtitle",
 	"folderRepositoriesIncomplete",
+	"gitNoRepository",
+	"gitStartRepository",
 	"folderRepositoriesAll",
 	"folderRepositoryLimits",
 	"folderRepositoryLimitsPhone",
@@ -10400,6 +10404,8 @@ Try interactive demo workspace
 Connect
 Show QR code and E2EE pairing link for mobile clients
 This folder is large and may hold more repositories.
+This folder has no Git repository.
+Create Repository
 All repositories
 Ship, Restack, another base branch and the repository view need a workspace of its own.
 Ship, Restack and other bases are off here.
@@ -14583,6 +14589,8 @@ Claude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントを�
 接続
 モバイル端末用の QR コードと E2EE ペアリングリンクを表示
 フォルダーが大きいため、ほかにもリポジトリがある可能性があります。
+このフォルダーには Git リポジトリがありません。
+リポジトリを作成
 すべてのリポジトリ
 シップ、コミットの整理、ベースブランチの変更、リポジトリビューは、専用のワークスペースで使えます。
 シップ、整理、ベース変更はここでは使えません。
@@ -18766,6 +18774,8 @@ Tailscale 未连接
 连接
 显示二维码与端到端加密配对链接，供移动端扫码连接
 此文件夹较大，可能还有其他仓库。
+此文件夹中没有 Git 仓库。
+创建仓库
 所有仓库
 交付、重整提交、更换基准分支和仓库视图需要单独的工作区。
 此处不能交付、重整提交或更换基准。
@@ -34482,6 +34492,20 @@ func (msgs Messages) FolderRepositoryGone(name string) string {
 		}
 	}
 }
+
+// GitNoRepository says "This folder has no Git repository."
+// in the language the app shows under cx.
+func GitNoRepository(cx *core.Scope) string { return textFor(cx, textGitNoRepository) }
+
+// GitNoRepository is the package's GitNoRepository in the language of msgs.
+func (msgs Messages) GitNoRepository() string { return msgs.text(textGitNoRepository) }
+
+// GitStartRepository says "Create Repository"
+// in the language the app shows under cx.
+func GitStartRepository(cx *core.Scope) string { return textFor(cx, textGitStartRepository) }
+
+// GitStartRepository is the package's GitStartRepository in the language of msgs.
+func (msgs Messages) GitStartRepository() string { return msgs.text(textGitStartRepository) }
 
 // FolderRepositoriesAll says "All repositories"
 // in the language the app shows under cx.

@@ -103,6 +103,9 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	if len(section(state.SettingsGeneral).QueryMounted("id:settings-item-general.enter-to-send")) > 0 {
 		t.Error("General offers to send with Return, which starts a new line on a phone")
 	}
+	if len(section(state.SettingsGeneral).QueryMounted("id:settings-check-updates")) > 0 {
+		t.Error("General offers updates, which the store brings to a phone")
+	}
 	if app = section(state.SettingsAppearance); len(app.QueryMounted("id:settings-item-appearance.interface-size")) == 0 || len(app.QueryMounted("id:settings-item-appearance.code-size")) == 0 {
 		t.Error("Appearance leaves out the interface size or the code size")
 	}
@@ -121,6 +124,12 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	app.Settle()
 	if app.Exists("id:settings-result-general.enter-to-send") {
 		t.Error("the search finds sending with Return")
+	}
+	app.Clear("id:settings-search")
+	app.Type("id:settings-search", "beta")
+	app.Settle()
+	if app.Exists("id:settings-result-updates.channel") {
+		t.Error("the search finds the release channel")
 	}
 	app.Clear("id:settings-search")
 	app.Type("id:settings-search", "sync")

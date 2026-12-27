@@ -195,6 +195,8 @@ type ServerFeatures struct {
 	TerminalQuotes bool `json:"terminalQuotes,omitempty"`
 	// ImprovePrompts advertises session.metadata.improve_prompt.request.
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
+	// StartRepository advertises checkout.init.request.
+	StartRepository bool `json:"startRepository,omitempty"`
 	// TranslateReplies advertises session.metadata.translate.request.
 	TranslateReplies bool `json:"translateReplies,omitempty"`
 	// SuggestReplies advertises session.metadata.suggest_replies.request.

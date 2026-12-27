@@ -1084,6 +1084,10 @@ folderRepositoryBehind:
   message: "{count, plural, other {未プルのコミット # 件}}"
 folderRepositoryGone:
   message: "リポジトリ {name} はこのフォルダーにありません。"
+gitNoRepository:
+  message: "このフォルダーには Git リポジトリがありません。"
+gitStartRepository:
+  message: "リポジトリを作成"
 folderRepositoriesAll:
   message: "すべてのリポジトリ"
 folderRepositoryLimits:
