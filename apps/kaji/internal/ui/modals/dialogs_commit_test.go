@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -76,6 +77,9 @@ func startCommit(t *testing.T, idiom core.Idiom) (app *nsgotest.App, st *state.A
 	t.Cleanup(srv.Close)
 	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(theme.CampusTheme(""))
+		if idiom == core.IdiomPhone {
+			sheetViews.Provide(cx, sheetui.New())
+		}
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws" + strings.TrimPrefix(srv.URL, "http"), SkipFirstRun: true})
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{commitDialog(cx, st)}}
 	}, nsgotest.Size(1100, 860), nsgotest.Environment(core.Environment{Idiom: idiom, Locale: "en"}))
