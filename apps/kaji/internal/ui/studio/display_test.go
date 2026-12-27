@@ -1,6 +1,8 @@
 package studio
 
 import (
+	"image"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
@@ -25,6 +27,46 @@ func TestMovingDisplays(t *testing.T) {
 				for axis := range 2 {
 					if uv.Offset[axis] < 0 || uv.Offset[axis]+uv.Scale[axis] > 1.00001 {
 						t.Fatalf("%s %s sampled outside display at %d", company, kind, i)
+					}
+				}
+			}
+		}
+	}
+}
+
+// A film takes two seconds, however many pictures its sheet holds.
+func TestFilmsKeepTheirPace(t *testing.T) {
+	for _, kind := range []string{"lobby", "play", "wall4", "audio", "marketing"} {
+		offset := func(elapsed float32) [2]float32 {
+			var mat scenemodel.Material
+			setDisplayFrameKind(&mat, kind, 0, elapsed)
+			return mat.UVTransform.Offset
+		}
+		if offset(.002) == offset(1.002) {
+			t.Errorf("%s starts again after one second", kind)
+		}
+		if offset(.002) != offset(2.002) {
+			t.Errorf("%s does not start again after two seconds", kind)
+		}
+	}
+}
+
+// The heading of a team's report screen names the team and its state, and both have to fit.
+func TestReportHeadingsFit(t *testing.T) {
+	for _, kind := range protocol.StudioKinds {
+		for level := range 5 {
+			for _, room := range officeRooms {
+				for _, phase := range displayPhases {
+					heading := strings.ToUpper(protocol.StudioDiscipline(kind, room, level)) + "  /  " + phase
+					img := progressTexture(ScreenReport{}, heading, "").Image.(*image.RGBA)
+					b := img.Bounds()
+					margin := img.RGBAAt(b.Max.X-1, 0)
+					for y := range b.Dy() / 6 {
+						for x := b.Max.X - 12; x < b.Max.X; x++ {
+							if img.RGBAAt(x, y) != margin {
+								t.Fatalf("%q runs off the screen", heading)
+							}
+						}
 					}
 				}
 			}
