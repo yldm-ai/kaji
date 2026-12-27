@@ -69,7 +69,8 @@ h1{font-size:19px}h2{font-size:17px}h3{font-size:15px}h4,h5,h6{font-size:14px}
 ul,ol{padding-left:22px}
 li>ul,li>ol{margin-bottom:0}
 code{font:12.5px/1.5 ui-monospace,monospace;background:var(--code);border-radius:5px;padding:1px 5px}
-pre{background:var(--code);border-radius:8px;padding:10px 12px;white-space:pre-wrap}
+li:has(>input){list-style:none;margin-left:-20px}
+pre{tab-size:4;background:var(--code);border-radius:8px;padding:10px 12px;white-space:pre-wrap}
 pre code{background:none;padding:0}
 blockquote{padding-left:12px;border-left:3px solid var(--line);color:var(--muted)}
 table{border-collapse:collapse}
