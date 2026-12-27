@@ -178,7 +178,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 					motion.Action{TestID: "onboarding-agent-refresh-models", TextFunc: func() string { return locales.ProviderRefresh(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: disabled, OnPress: refresh},
 				}},
 				theme.Textf(func() string { return locales.ShellAgentVerifyCost(cx) }, 12, ui.Regular, colors.Muted),
-				motion.Action{TestID: "onboarding-agent-verify", TextFunc: func() string { return locales.ShellAgentVerify(cx) }, Variant: ui.ButtonPrimary, Disabled: disabled, OnPress: verify},
+				screens.VerifyAgent(cx, app, id, disabled, verify),
 			}}
 		}},
 		core.Show{When: busy.Get, Then: func(cx *core.Scope) core.Node {

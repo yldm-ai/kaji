@@ -454,6 +454,7 @@ type AppState struct {
 	ImportSessionInto *core.Signal[string]
 	// ProviderDetails is the agent whose details Settings shows, "" for none.
 	ProviderDetails *core.Signal[string]
+	signIns         *core.Signal[map[string]signInCheck]
 	// ChatSearching is on while the host has not answered the current query.
 	ChatSearching *core.Signal[bool]
 	// UsageOpen shows the Usage dialog over the current destination.
@@ -811,6 +812,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ImportSessionOpen:    core.NewSignal(cx, false),
 		ImportSessionInto:    core.NewSignal(cx, ""),
 		ProviderDetails:      core.NewSignal(cx, ""),
+		signIns:              core.NewSignalFunc(cx, map[string]signInCheck{}, nil),
 		UsageOpen:            core.NewSignal(cx, false),
 		AutomationsTab:       core.NewSignal(cx, AutomationsSchedules),
 		ProjectsTab:          core.NewSignal(cx, ProjectsTabList),

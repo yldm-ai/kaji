@@ -1,0 +1,237 @@
+package state
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/mod/semver"
+)
+
+// SignIn is what an agent's own command said about its account.
+type SignIn int
+
+const (
+	// SignInUnknown is an agent that was not asked, cannot be asked, or gave no clear answer.
+	SignInUnknown SignIn = iota
+	SignedIn
+	SignedOut
+)
+
+const (
+	signInWait = 5 * time.Second
+	signInKept = 5 * time.Minute
+	// Older releases of Claude Code take "auth status" for a prompt and send it to the model.
+	claudeAuthSince = "v2.1.41"
+)
+
+type signInCheck struct {
+	result  SignIn
+	at      time.Time
+	running bool
+}
+
+// AgentLoginCommand returns the commands that sign in to the agent id and that tell whether it is signed in, nil for the ones it does not have. Only these fixed commands run on the client: a host cannot supply an executable or arguments.
+func AgentLoginCommand(id string) (login, status []string) {
+	switch id {
+	case "claude":
+		return []string{"claude", "auth", "login"}, []string{"claude", "auth", "status"}
+	case "codex":
+		return []string{"codex", "login"}, []string{"codex", "login", "status"}
+	case protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID:
+		return []string{"everyapi", "auth", "login"}, []string{"everyapi", "auth", "status"}
+	case "cursor":
+		return []string{"cursor-agent", "login"}, nil
+	case "opencode":
+		return []string{"opencode", "auth", "login"}, nil
+	case "kimi":
+		return []string{"kimi", "login"}, nil
+	case "gemini", "pi", "omp":
+		return []string{id}, nil
+	}
+	return nil, nil
+}
+
+// AgentAccount is the agent whose commands the provider p signs in with, and the environment that leads them to the account p has of its own.
+func AgentAccount(p protocol.ProviderSnapshotEntry) (agent string, env []string) {
+	if p.AccountDir == "" {
+		return p.Provider, nil
+	}
+	if name := protocol.ProviderAccountEnv(p.Extends); name != "" {
+		env = []string{name + "=" + localPath(p.AccountDir)}
+	}
+	return p.Extends, env
+}
+
+// localPath resolves the ~ of a folder on this computer.
+func localPath(dir string) string {
+	if rest, ok := strings.CutPrefix(dir, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, rest)
+		}
+	}
+	return dir
+}
+
+func localLoginBinary(path, name string) bool {
+	switch runtime.GOOS {
+	case "darwin", "windows", "linux":
+	default:
+		return false
+	}
+	bin, err := exec.LookPath(name)
+	if err != nil {
+		return false
+	}
+	local, err := os.Stat(bin)
+	if err != nil {
+		return false
+	}
+	host, err := os.Stat(path)
+	return err == nil && os.SameFile(local, host)
+}
+
+// CanSignInHere reports whether the provider id runs on this computer with a program its commands reach (tracked).
+func (s *AppState) CanSignInHere(id string) bool {
+	p := s.ProviderByID(id)
+	if p == nil || !s.LocalProviderHost() {
+		return false
+	}
+	agent, _ := AgentAccount(*p)
+	login, _ := AgentLoginCommand(agent)
+	return len(login) > 0 && localLoginBinary(p.BinaryPath, login[0])
+}
+
+// SignInOf is what the provider id's own command last said about its account (tracked).
+func (s *AppState) SignInOf(id string) SignIn {
+	if !s.LocalProviderHost() {
+		return SignInUnknown
+	}
+	return s.signIns.Get()[id].result
+}
+
+// CheckSignIn asks the provider id's own command whether it is signed in, unless it answered a few minutes ago. It looks by itself, so it leaves out what it cannot judge: a provider with a saved key or a command of its own.
+func (s *AppState) CheckSignIn(id string) {
+	conf := s.DaemonConfig.GetUntracked().Providers[id]
+	if conf.HasSecret || len(conf.Command) > 0 {
+		return
+	}
+	if c := s.signIns.GetUntracked()[id]; c.running || !c.at.IsZero() && time.Since(c.at) < signInKept {
+		return
+	}
+	s.AskSignIn(id, nil)
+}
+
+// AskSignIn asks the provider id's own command now, and gives done the answer.
+func (s *AppState) AskSignIn(id string, done func(SignIn)) {
+	p := s.ProviderByID(id)
+	if p == nil || !s.CanSignInHere(id) {
+		return
+	}
+	agent, env := AgentAccount(*p)
+	_, status := AgentLoginCommand(agent)
+	if len(status) == 0 {
+		return
+	}
+	last := s.signIns.GetUntracked()[id]
+	last.running = true
+	s.setSignIn(id, last)
+	ctx := s.Scope.Context()
+	go func() {
+		op, cancel := context.WithTimeout(ctx, signInWait)
+		defer cancel()
+		result := askSignIn(op, status, env)
+		s.Scope.Post(func() {
+			s.setSignIn(id, signInCheck{result: result, at: time.Now()})
+			if done != nil {
+				done(result)
+			}
+		})
+	}()
+}
+
+// forgetSignIn drops the answer about the provider id after something contradicted it.
+func (s *AppState) forgetSignIn(id string) {
+	s.signIns.Update(func(m map[string]signInCheck) map[string]signInCheck {
+		m = maps.Clone(m)
+		delete(m, id)
+		return m
+	})
+}
+
+func (s *AppState) setSignIn(id string, c signInCheck) {
+	s.signIns.Update(func(m map[string]signInCheck) map[string]signInCheck {
+		m = maps.Clone(m)
+		if m == nil {
+			m = map[string]signInCheck{}
+		}
+		m[id] = c
+		return m
+	})
+}
+
+func askSignIn(ctx context.Context, status, env []string) SignIn {
+	env = slices.Concat(os.Environ(), []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}, env)
+	run := func(args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, status[0], args...)
+		cmd.Dir, _ = os.UserHomeDir()
+		cmd.Env = env
+		// A child that keeps the output open must not hold the answer back.
+		cmd.WaitDelay = 100 * time.Millisecond
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	if status[0] == "claude" {
+		out, err := run("--version")
+		if err != nil || !hasClaudeAuth(out) {
+			return SignInUnknown
+		}
+	}
+	out, err := run(status[1:]...)
+	return readSignIn(status[0], out, err)
+}
+
+var releaseVersion = regexp.MustCompile(`\d+\.\d+\.\d+`)
+
+func hasClaudeAuth(version string) bool {
+	v := "v" + releaseVersion.FindString(version)
+	return semver.IsValid(v) && semver.Compare(v, claudeAuthSince) >= 0
+}
+
+// readSignIn takes only the program's own words for signed out, as it also fails for other reasons.
+func readSignIn(program, out string, err error) SignIn {
+	if exit := (*exec.ExitError)(nil); err != nil && !errors.As(err, &exit) {
+		return SignInUnknown
+	}
+	if program == "claude" {
+		var answer struct {
+			LoggedIn *bool `json:"loggedIn"`
+		}
+		start := strings.IndexByte(out, '{')
+		if start < 0 || json.NewDecoder(bytes.NewReader([]byte(out[start:]))).Decode(&answer) != nil || answer.LoggedIn == nil {
+			return SignInUnknown
+		}
+		if *answer.LoggedIn {
+			return SignedIn
+		}
+		return SignedOut
+	}
+	switch {
+	case err == nil:
+		return SignedIn
+	case program == "codex" && strings.Contains(out, "Not logged in"), program == "everyapi" && strings.Contains(out, "everyapi auth login"):
+		return SignedOut
+	}
+	return SignInUnknown
+}

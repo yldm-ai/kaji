@@ -13,6 +13,7 @@
 
 ### Agents and models
 
+- Before your first task, Kaji asks the chosen agent on this computer by itself whether it is signed in, says so when it is not, and leads to its sign-in; for Claude Code, Codex and EveryAPI.
 - Codex sessions from more than about two weeks ago can be imported again: Codex packs their files, and Kaji now reads those too.
 - Rules you adopt are now kept by the computer and reach every session it starts, also those of boards, schedules, workflows and the `kaji` command, and Settings > Profiles & Skills lets you write, change and delete them; `kaji rule` does the same on the command line.
 - Adding a skill also takes the address of its page on skills.sh, or the install command copied from there, and shows that skill only.

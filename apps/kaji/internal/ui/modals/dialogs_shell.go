@@ -696,7 +696,11 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 						}),
 						page(state.OnboardingProjects, func(cx *core.Scope) core.Node { return onboardingProjects(cx, app) }),
 						page(state.OnboardingPhone, func(cx *core.Scope) core.Node {
-							return onboardingSummary(cx, app, busy.Get, failure.Get, runDemo, next)
+							return onboardingSummary(cx, app, busy.Get, failure.Get, runDemo, next, func(id string) {
+								settingUp.Set(false)
+								setup.Set(id)
+								step.Set(state.OnboardingProviders)
+							})
 						}),
 					},
 				},
@@ -1068,7 +1072,7 @@ func onboardingProjects(cx *core.Scope, app *state.AppState) core.Node {
 	}}
 }
 
-func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, failure func() string, runDemo, finish func()) core.Node {
+func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, failure func() string, runDemo, finish func(), signIn func(id string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := func(icon func() *core.SVG, label func(*core.Scope) string, value func() string) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
@@ -1094,7 +1098,7 @@ func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, fa
 			}),
 		}},
 		core.Show{When: func() bool { return app.ServerInfo.Get().Access.Allows(protocol.PermWorkspaceManage) }, Then: func(cx *core.Scope) core.Node {
-			return screens.FirstTask(cx, app, busy, runDemo, finish)
+			return screens.FirstTask(cx, app, busy, runDemo, finish, signIn)
 		}},
 		core.Show{When: func() bool { return failure() != "" }, Then: func(cx *core.Scope) core.Node {
 			return theme.Textf(failure, 12, ui.Regular, colors.Danger)

@@ -16,6 +16,7 @@ func FailedTurnRepair(item protocol.TimelineItem, reason string) string {
 
 // OpenProviderDetails shows the details of the agent id in Settings, where it signs in.
 func (s *AppState) OpenProviderDetails(id string) {
+	s.forgetSignIn(id)
 	s.ProviderDetails.Set(id)
 	s.OpenSetting(SettingsProviders)
 }

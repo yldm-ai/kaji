@@ -123,6 +123,10 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 							return large.Button(cx, "home-dispatch-large", ref)
 						},
 					},
+					// Later on a failed turn says so in its conversation.
+					core.Show{When: func() bool { return len(app.Sessions.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
+						return SignedOutNotice(cx, app, app.OpenProviderDetails)
+					}},
 					core.Show{When: h.HasUnassigned, Then: func(cx *core.Scope) core.Node {
 						return motion.Action{TestID: "home-carry", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.ComposerRestorePrompt(cx) }, OnPress: h.CarryUnassigned}
 					}},
@@ -210,7 +214,7 @@ func homeHostMenu(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // FirstTask uses the project draft and the same durable dispatch as Home. Only Home shows the full attachment and multi-session controls.
-func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, finish func()) core.Node {
+func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, finish func(), signIn func(id string)) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	ready := func() bool {
@@ -259,6 +263,7 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 						homeConfigMenu(cx, app),
 						core.Show{When: func() bool { p := h.Project(); return p != nil && p.IsGitRepo }, Then: func(cx *core.Scope) core.Node { return homeWorktreeSwitch(cx, app) }},
 					}},
+					SignedOutNotice(cx, app, signIn),
 					core.Show{When: func() bool { return h.Config.Get().Provider != "demo" }, Then: func(cx *core.Scope) core.Node {
 						return theme.Textf(func() string { return locales.ShellOnboardCharges(cx) }, 12, ui.Regular, colors.Muted)
 					}},
