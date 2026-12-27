@@ -26,11 +26,14 @@ type recordingHost struct {
 	// calls are the requests of each type, and answers what a type gets instead of a refusal; a function answers by the request, with nil for a refusal.
 	calls   map[string][]json.RawMessage
 	answers map[string]any
+	// held are the replies kept back for the types in holding, oldest first.
+	holding map[string]bool
+	held    map[string][]func(answer any)
 }
 
 func newRecordingHost(t *testing.T) *recordingHost {
 	t.Helper()
-	h := &recordingHost{calls: map[string][]json.RawMessage{}, answers: map[string]any{}}
+	h := &recordingHost{calls: map[string][]json.RawMessage{}, answers: map[string]any{}, holding: map[string]bool{}, held: map[string][]func(any){}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -61,6 +64,16 @@ func newRecordingHost(t *testing.T) *recordingHost {
 				reply := protocol.SessionMessage{Type: protocol.MsgRPCError, RequestID: sm.RequestID, Error: "refused"}
 				h.mu.Lock()
 				h.calls[sm.Type] = append(h.calls[sm.Type], sm.Data)
+				if h.holding[sm.Type] {
+					h.held[sm.Type] = append(h.held[sm.Type], func(answer any) {
+						data, _ := json.Marshal(answer)
+						payload, _ := json.Marshal(protocol.SessionMessage{Type: "answer", RequestID: sm.RequestID, Data: data})
+						b, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
+						_ = conn.Write(r.Context(), websocket.MessageText, b)
+					})
+					h.mu.Unlock()
+					continue
+				}
 				a, ok := h.answers[sm.Type]
 				if by, isFunc := a.(func(json.RawMessage) any); isFunc {
 					a = by(sm.Data)
@@ -91,6 +104,21 @@ func (h *recordingHost) answer(kind string, with any) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.answers[kind] = with
+}
+
+// hold keeps back the replies to requests of a type until release gives them.
+func (h *recordingHost) hold(kind string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.holding[kind] = true
+}
+
+// release answers the held request number i of a type, counted from 0.
+func (h *recordingHost) release(kind string, i int, with any) {
+	h.mu.Lock()
+	reply := h.held[kind][i]
+	h.mu.Unlock()
+	reply(with)
 }
 
 func (h *recordingHost) count(kind string) int {

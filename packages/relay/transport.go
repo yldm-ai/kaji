@@ -297,6 +297,9 @@ func (s *SecureTransport) Read(ctx context.Context) (websocket.MessageType, []by
 		if !started {
 			return 0, nil, errors.New("relay continuation chunk without first chunk")
 		}
+		if len(chunk) > int(expected)-len(assembled) {
+			return 0, nil, fmt.Errorf("relay length mismatch: got more than %d", expected)
+		}
 		assembled = append(assembled, chunk...)
 		if flags&recordFlagFinal != 0 {
 			if uint32(len(assembled)) != expected {

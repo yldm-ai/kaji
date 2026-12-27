@@ -167,7 +167,7 @@ func chosen(r *protocol.ControlSessionReport, req protocol.ControlSessionsReques
 func baseReport(s protocol.ControlSession) protocol.ControlSessionReport {
 	r := protocol.ControlSessionReport{
 		SessionID: s.ID, Title: s.Title, ParentSessionID: s.ParentSessionID, Provider: s.Provider, Model: s.Model,
-		WorkspaceID: s.WorkspaceID, Repository: s.Repository, Branch: s.Branch, State: s.State, ProgressAt: s.ProgressAt,
+		WorkspaceID: s.WorkspaceID, Repository: s.Repository, Branch: s.Branch, State: s.State, ProgressAt: s.ProgressAt, Error: s.Error,
 	}
 	r.Activity, r.Percent, r.Step, r.Steps = s.Progress.Now()
 	urls := s.PullRequests
