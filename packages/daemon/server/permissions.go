@@ -280,6 +280,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgPluginRemoveReq:          reqDaemonManage,
 	protocol.MsgPluginLogsReq:            reqDaemonManage,
 	protocol.MsgPluginReloadReq:          reqDaemonManage,
+	protocol.MsgPluginCatalogReq:         reqDaemonManage,
 	protocol.MsgPluginSourceInstallReq:   reqDaemonManage,
 	protocol.MsgPluginUpdatePreviewReq:   reqDaemonManage,
 	protocol.MsgPluginUpdateApplyReq:     reqDaemonManage,

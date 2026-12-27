@@ -293,6 +293,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.diagnostics", SettingsDaemon, locales.Messages.DiagnosticsTitle, []string{"diagnostics", "debug"}},
 
 	{"plugins.install", SettingsPlugins, locales.Messages.SettingsPluginInstall, []string{"plugin", "npm", "git"}},
+	{"plugins.directory", SettingsPlugins, locales.Messages.PluginsFind, []string{"plugin", "directory", "catalog", "store", "marketplace"}},
 	{"plugins.enabled", SettingsPlugins, locales.Messages.PluginsGlobalTitle, []string{"plugin", "hooks"}},
 
 	{"about.version", SettingsAbout, locales.Messages.SettingsVersion, []string{"version", "build"}},

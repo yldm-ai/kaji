@@ -5336,6 +5336,8 @@ pluginsSourcePlaceholder:
   message: "Directory, git:owner/repo, Git URL, or npm:package"
 pluginsSourceLabel:
   message: "Plugin source"
+pluginsFind:
+  message: "Find plugins"
 pluginsGlobalTitle:
   message: "Run installed plugins"
 pluginsGlobalDetail:

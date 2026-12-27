@@ -360,6 +360,7 @@ func TestKajiSecretsRedactionVisual(t *testing.T)   { settings.SecretsRedactionV
 func TestKajiImportGoesToItsFolder(t *testing.T)    { sessions.ImportGoesToItsFolder(t) }
 func TestKajiSharedMcpServers(t *testing.T)         { settings.SharedMcpServers(t) }
 func TestKajiMcpDirectory(t *testing.T)             { settings.McpDirectory(t) }
+func TestKajiPluginDirectory(t *testing.T)          { settings.PluginDirectory(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
 func TestKajiReadableColors(t *testing.T)           { settings.ReadableColors(t) }
 func TestKajiCodeFont(t *testing.T)                 { settings.CodeFont(t) }

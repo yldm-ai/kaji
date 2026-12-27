@@ -5215,6 +5215,8 @@ pluginsSourcePlaceholder:
   message: "目录、git:owner/repo、Git URL 或 npm:包名"
 pluginsSourceLabel:
   message: "插件来源"
+pluginsFind:
+  message: "查找插件"
 pluginsGlobalTitle:
   message: "运行已安装的插件"
 pluginsGlobalDetail:

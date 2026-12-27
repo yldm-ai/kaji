@@ -138,6 +138,8 @@ type Options struct {
 	GitHub *GitHubOptions
 	// McpDirectory replaces the registry that the daemon searches for MCP servers (tests).
 	McpDirectory mcpdirectory.Client
+	// PluginDirectoryURL replaces the address of the plugin directory (tests).
+	PluginDirectoryURL string
 }
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
@@ -503,6 +505,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.skills.Snapshot = d.git.RemoteSnapshot
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
+	d.plugins.DirectoryURL = opts.PluginDirectoryURL
 	d.plugins.SeedBuiltins()
 	d.plugins.SyncProviders(d.providers(), cfgMgr.Config())
 	d.registerOptionProviders(d.providers())
@@ -1554,6 +1557,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SwarmStatus:              true,
 			SwarmEnd:                 true,
 			McpDirectory:             true,
+			PluginCatalog:            true,
 			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
 			FleetEntry:               true,

@@ -227,6 +227,8 @@ type ServerFeatures struct {
 	SwarmEnd bool `json:"swarmEnd,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
+	// PluginCatalog advertises plugin.catalog.request.
+	PluginCatalog bool `json:"pluginCatalog,omitempty"`
 	// Addresses advertises SealedPath and DaemonConfig.Addresses.
 	Addresses bool `json:"addresses,omitempty"`
 	// FleetEntry means that the daemon passes every device on to the hosts of the fleet, with the rights that the device has here, and that it follows Envelope.Permissions.
