@@ -241,6 +241,28 @@ func claudeExitError(msg string) error {
 	return fmt.Errorf("claude exited with error: %s", msg)
 }
 
+// claudeAnswers returns the answers to a form as Claude Code looks them up: by the text of the question, while Kaji names a question by its header when it has one. Anything it finds nothing for reads as not answered. Text beside the form goes to the first question.
+func claudeAnswers(items []protocol.SessionQuestionItem, given map[string]string) (answers map[string]string, annotations map[string]any) {
+	answers = map[string]string{}
+	for _, q := range items {
+		if text, ok := given[cmp.Or(q.Header, q.Question)]; ok {
+			answers[q.Question] = text
+		} else if text, ok := given[q.Question]; ok {
+			answers[q.Question] = text
+		}
+	}
+	note := questionNote(items, given)
+	if note == "" || len(items) == 0 {
+		return answers, nil
+	}
+	first := items[0].Question
+	if answers[first] == "" {
+		answers[first] = note
+		return answers, nil
+	}
+	return answers, map[string]any{first: map[string]any{"notes": note}}
+}
+
 // handleClaudeControlTool answers Claude Code's bidirectional stream-json control protocol (--permission-prompt-tool stdio): live permission approval, AskUserQuestion forms, and ExitPlanMode plan approval cards.
 func (c *ClaudeProvider) handleClaudeControlTool(
 	ctx context.Context,
@@ -325,7 +347,11 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 		for k, v := range input {
 			updated[k] = v
 		}
-		updated["answers"] = ans.Answers
+		answers, notes := claudeAnswers(items, ans.Answers)
+		updated["answers"] = answers
+		if notes != nil {
+			updated["annotations"] = notes
+		}
 		replyAllow(updated)
 		return
 	}

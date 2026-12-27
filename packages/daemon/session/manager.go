@@ -1414,7 +1414,10 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		// The turn ended while plugins answered; nobody is left to review the request or answer a card.
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, err
 	}
-	if m.needsNoQuestion(snap, req) {
+	if low := m.approvesLowRisk(snap, req); low || m.needsNoQuestion(snap, req) {
+		if low {
+			log.Printf("auto approve: session %s %s %s", snap.ID, req.ToolName, req.ID)
+		}
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
 	}
 	if auto {
