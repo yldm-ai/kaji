@@ -3,6 +3,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -406,7 +407,7 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 	pinned := l.serverID
 	l.mu.Unlock()
 	if pinned != "" && pinned != info.ServerID {
-		return fmt.Sprintf("destination identity changed (pinned %s, got %s); update the host with replaceIdentity to accept it", pinned, info.ServerID)
+		return identityChanged(pinned, info.ServerID)
 	}
 	if pinned == "" {
 		// Pin onto the stored record, not the copy the link started with, so name edits made while dialing survive and a host removed meanwhile is not saved back.
@@ -442,6 +443,10 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 	l.serverID = info.ServerID
 	l.mu.Unlock()
 	return ""
+}
+
+func identityChanged(pinned, got string) string {
+	return fmt.Sprintf("destination identity changed (pinned %s, got %s); update the host with replaceIdentity to accept it", pinned, cmp.Or(got, "none"))
 }
 
 func (m *LinkManager) storedHost(id string) (protocol.ConnectedHost, bool) {

@@ -653,7 +653,7 @@ func (s *Service) branchOffPullRequestWorktree(ctx context.Context, req protocol
 	cancel()
 	branch := strings.TrimSpace(req.Branch)
 	if branch == "" {
-		branch = AutoBranchName(fmt.Sprintf("pr-%d", number))
+		branch = s.AutoBranchName(fmt.Sprintf("pr-%d", number))
 	}
 	if err := validateBranchName(ctx, req.RepoRoot, branch); err != nil {
 		return protocol.WorktreeCreateResult{}, err
