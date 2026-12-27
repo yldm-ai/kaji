@@ -90,7 +90,7 @@ func TestOfficeIdenticalFacesFullFloor(t *testing.T) {
 	if err := capacity.expand(doc); err != nil {
 		t.Fatal(err)
 	}
-	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), embeddedOfficeAssets())
+	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), loadAssets(assets))
 	if err != nil {
 		t.Fatal(err)
 	}

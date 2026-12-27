@@ -307,17 +307,50 @@ func (s *AppState) StartLocalDaemon() {
 	}()
 }
 
-// LoadDaemonLogs fetches the tail of the active host's daemon log into LogLines.
+// logTailLines is how many lines of the daemon log the app shows.
+const logTailLines = 200
+
+// OwnsDaemonLog reports whether the log of the active host is a file of this computer that the app knows (tracked).
+func (s *AppState) OwnsDaemonLog() bool {
+	return s.ActiveHostID.Get() == localHostID && s.opts.AutoStartLocal && s.opts.DaemonURL == "" && localdaemon.Supported()
+}
+
+// CanReadDaemonLogs reports whether the log of the active host can be shown (tracked).
+func (s *AppState) CanReadDaemonLogs() bool {
+	return s.ConnStatus.Get() == "connected" || s.OwnsDaemonLog()
+}
+
+// OpenDaemonLogs shows the end of the active host's daemon log.
+func (s *AppState) OpenDaemonLogs() {
+	s.Lifecycle.LogPath.Set("")
+	s.Lifecycle.LogLines.Set(nil)
+	s.Lifecycle.LogsOpen.Set(true)
+	s.LoadDaemonLogs()
+}
+
+// LoadDaemonLogs reads the end of the active host's daemon log into LogLines: from the daemon, or from the file while this computer's does not run.
 func (s *AppState) LoadDaemonLogs() {
 	cl := s.Client()
-	if cl == nil {
+	owns := core.Untracked(s.Scope, s.OwnsDaemonLog)
+	if cl == nil && !owns {
 		return
 	}
+	host := s.ActiveHostID.GetUntracked()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		res, err := cl.DaemonLogs(ctx, 200)
+		var res protocol.DaemonLogsResponse
+		err := errNotConnected
+		if cl != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			res, err = cl.DaemonLogs(ctx, logTailLines)
+			cancel()
+		}
+		if err != nil && owns {
+			res.Path, res.Lines, err = localdaemon.Logs(s.DaemonHome(), logTailLines)
+		}
 		s.Scope.Post(func() {
+			if s.ActiveHostID.GetUntracked() != host {
+				return
+			}
 			if err != nil {
 				s.NotifyError(err.Error())
 				return
@@ -326,6 +359,16 @@ func (s *AppState) LoadDaemonLogs() {
 			s.Lifecycle.LogLines.Set(res.Lines)
 		})
 	}()
+}
+
+// RevealDaemonLog shows the log in this computer's file manager. The log of the app itself is beside it.
+func (s *AppState) RevealDaemonLog() {
+	path := s.Lifecycle.LogPath.GetUntracked()
+	s.Scope.RevealFile(path, func(err error) {
+		if err != nil {
+			s.NotifyError(locales.ExplorerRevealFailed(s.Scope, filepath.Base(path), err.Error()))
+		}
+	})
 }
 
 // FetchDaemonDiagnostics returns the active host's diagnostic report. It blocks; call it off the engine goroutine.

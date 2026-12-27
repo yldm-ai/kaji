@@ -1,9 +1,11 @@
 package city
 
 import (
+	"math"
+
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
-	"math"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 )
 
 type vec = math3d.Vec3
@@ -90,9 +92,9 @@ func atCampus(p vec) bool {
 }
 
 // Crossing is measured in the plaza frame. Keep the same heading across the quarter turn, even when walking backwards.
-type Crossing struct{ Offset, Orbit float32 }
+type Crossing = officefloor.Crossing
 
-func (c Crossing) walker() walker {
+func arriving(c Crossing) walker {
 	return walker{pos: vec{X: -StreetLimit + .2, Z: c.Offset}, yaw: math.Pi/2 - c.Orbit, tilt: .06, goal: street}
 }
 func (w walker) crossing() Crossing {

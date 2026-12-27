@@ -60,6 +60,8 @@ type ServerFeatures struct {
 	ChatBots bool `json:"chatBots,omitempty"`
 	// ChatApps means that these are also the kinds whose NeedsApp is true.
 	ChatApps bool `json:"chatApps,omitempty"`
+	// PluginChats means that BotConnectorPlugin is one of these kinds too.
+	PluginChats bool `json:"pluginChats,omitempty"`
 	// RunningScripts means script.running.request lists the scripts that run in every workspace.
 	RunningScripts bool `json:"runningScripts,omitempty"`
 	// SessionFiles means session.files.request lists the files a session wrote or edited.
@@ -121,6 +123,8 @@ type ServerFeatures struct {
 	ProxyTest bool `json:"proxyTest,omitempty"`
 	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
 	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
+	// GitDefaults means WorktreesConfig has a branch prefix, a base branch and PushAfterCommit.
+	GitDefaults bool `json:"gitDefaults,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.
@@ -193,6 +197,8 @@ type ServerFeatures struct {
 	TerminalQuotes bool `json:"terminalQuotes,omitempty"`
 	// ImprovePrompts advertises session.metadata.improve_prompt.request.
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
+	// StartRepository advertises checkout.init.request.
+	StartRepository bool `json:"startRepository,omitempty"`
 	// TranslateReplies advertises session.metadata.translate.request.
 	TranslateReplies bool `json:"translateReplies,omitempty"`
 	// SuggestReplies advertises session.metadata.suggest_replies.request.

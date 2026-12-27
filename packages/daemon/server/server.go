@@ -477,7 +477,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.logger().Warn("the proxy is not in use", "err", err)
 	}
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
-	d.git.WorktreeRoot = d.worktreeRoot
+	d.git.WorktreeRoot, d.git.BranchPrefix, d.git.Base = d.worktreeRoot, d.branchPrefix, d.baseBranch
 	d.imports = d.newProjectImports()
 	d.pulls = &pullRequestEvents{d: d, remotes: make(map[string]string)}
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
@@ -524,6 +524,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireTitleGenerator()
 	d.wireRecaps()
 	d.wireSuggestedReplies()
+	d.sessions.SetSkillCheck(d.skills.CheckProposal)
 	d.wireSessionReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
@@ -781,6 +782,10 @@ func Start(opts Options) (*Daemon, error) {
 	d.schedules.ResumeRuns()
 	// Prompts the previous daemon held for its restart start now.
 	d.sessions.ReattachSessions()
+	if d.baseBranch() != "" {
+		// It may have been chosen while the daemon did not run.
+		go d.followBaseBranch(context.Background())
+	}
 	go d.sessions.ResumeHeldTurns()
 	// Sessions whose turn ended with the previous daemon continue. Not before the port is open: a daemon that cannot open it closes at once, and closing marks the sessions that go on in their workers too.
 	go d.sessions.ResumeRecoveredSessions("")
@@ -1414,6 +1419,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScriptRunTarget:          true,
 			ChatBots:                 true,
 			ChatApps:                 true,
+			PluginChats:              true,
 			Storage:                  true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
@@ -1453,6 +1459,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Proxy:                    true,
 			ProxyTest:                true,
 			WorktreeFolder:           true,
+			GitDefaults:              true,
 			CloudNodes:               true,
 			ControlCenter:            true,
 			TaskLedger:               true,
@@ -1489,6 +1496,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TerminalQuotes:           true,
 			WorkspaceFolders:         true,
 			ImprovePrompts:           true,
+			StartRepository:          true,
 			TranslateReplies:         true,
 			SuggestReplies:           true,
 			SwarmStatus:              true,
@@ -2592,7 +2600,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		saved, ok, err := d.store.UpdateProject(p.ID, func(cur *protocol.Project) bool {
 			// The client sends the whole project from its own copy, which may be older than what the daemon found out or recorded itself. No client edits these fields.
-			p.Path, p.IsGitRepo, p.RemoteURL, p.AllowedSetupHashes, p.CreatedAt = cur.Path, cur.IsGitRepo, cur.RemoteURL, cur.AllowedSetupHashes, cur.CreatedAt
+			p.Path, p.IsGitRepo, p.DefaultBranch, p.RemoteURL, p.AllowedSetupHashes, p.CreatedAt = cur.Path, cur.IsGitRepo, cur.DefaultBranch, cur.RemoteURL, cur.AllowedSetupHashes, cur.CreatedAt
 			*cur = p
 			return true
 		})
@@ -2919,6 +2927,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.watcher.Watch(req.Cwd)
 		}
 		st := d.git.Status(ctx, req.Cwd, d.baseRefFor(req.Cwd, req.BaseBranch))
+		d.noteRepository(ctx, st)
 		d.sendSessionReply(client, protocol.MsgCheckoutStatusResp, sm.RequestID, st, nil)
 
 	case protocol.MsgCheckoutDiffReq:
@@ -3430,7 +3439,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			proxy, err = takeProxyPassword(&next.Proxy)
 		}
 		if err == nil && next.Worktrees != current.Worktrees {
-			err = checkWorktreeFolder(next.Worktrees)
+			err = d.checkWorktrees(ctx, &next.Worktrees, current.Worktrees)
 		}
 		if err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
@@ -3445,6 +3454,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
+		}
+		if err == nil && saved.Worktrees.Base != current.Worktrees.Base {
+			go d.followBaseBranch(context.WithoutCancel(ctx))
 		}
 		if err == nil {
 			err = d.useProxy(proxy)
@@ -3474,8 +3486,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonPairingResp, sm.RequestID, offer, nil)
 
 	case protocol.MsgDaemonReloadReq:
+		base := d.baseBranch()
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
+			if d.baseBranch() != base {
+				go d.followBaseBranch(context.WithoutCancel(ctx))
+			}
 			err = d.useProxy(nil)
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
@@ -3567,7 +3583,7 @@ func (d *Daemon) createProject(ctx context.Context, req protocol.CreateProjectRe
 		WorktreeSetup: req.WorktreeSetup,
 	}
 	if isGit {
-		proj.DefaultBranch = d.git.DefaultBranch(ctx, abs)
+		proj.DefaultBranch = d.git.BaseBranch(ctx, abs)
 		proj.RemoteURL = gitremote.WithoutLogin(d.git.RemoteURL(ctx, abs))
 	}
 	saved, added, err := d.store.AddProject(proj)
@@ -3672,7 +3688,7 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	if d.git.IsGitRepo(ctx, absCwd) {
 		kind = protocol.WorkspaceKindLocalCheckout
 		if baseBranch == "" {
-			baseBranch = d.git.DefaultBranch(ctx, absCwd)
+			baseBranch = d.git.BaseBranch(ctx, absCwd)
 		}
 	}
 	var untrusted *protocol.UntrustedWorkspaceSource

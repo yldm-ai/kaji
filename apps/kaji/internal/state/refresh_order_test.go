@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -128,5 +129,67 @@ func TestAPushedHostStaysWhileTheListsAreRead(t *testing.T) {
 	app.WaitUntil(20*time.Second, func() bool { return len(s.PushDevices.GetUntracked()) == 0 })
 	if n := len(s.HubHosts.GetUntracked()); n != 1 {
 		t.Errorf("the older list left %d of 1 connected hosts", n)
+	}
+}
+
+// Removing a push address refreshes the lists while the refresh of adding it may still wait for an answer.
+func TestAnOlderRefreshKeepsTheListsOfALaterOne(t *testing.T) {
+	s, d, q := newPromptTestState(t)
+	s.Tunnels = core.NewSignalFunc(s.Scope, []protocol.TunnelStatus(nil), nil)
+	s.PushDevices = core.NewSignalFunc(s.Scope, []protocol.PushDevice{{Token: "before"}}, nil)
+	s.SpeechStatus = core.NewSignalFunc(s.Scope, protocol.SpeechStatus{}, nil)
+	s.Skills = core.NewSignalFunc(s.Scope, []protocol.AgentSkill(nil), nil)
+	// Most of these requests have no data to decode.
+	next := func() protocol.SessionMessage {
+		t.Helper()
+		select {
+		case req := <-d.requests:
+			return req
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing was asked")
+			return protocol.SessionMessage{}
+		}
+	}
+	// finish answers a refresh from its first request on, and returns once its lists are posted.
+	finish := func(req protocol.SessionMessage, devices []protocol.PushDevice) {
+		t.Helper()
+		for {
+			switch req.Type {
+			case protocol.MsgPushListReq:
+				d.answerWith(req, devices)
+			case protocol.MsgSpeechStatusReq:
+				d.answerWith(req, protocol.SpeechStatus{})
+			default:
+				d.answerWith(req, []string{})
+			}
+			if req.Type == protocol.MsgSkillListReq {
+				break
+			}
+			req = next()
+		}
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+			q.mu.Lock()
+			posted := len(q.fns) > 0
+			q.mu.Unlock()
+			if posted {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the lists were not applied")
+			}
+		}
+		q.drain()
+	}
+	q.drain()
+	s.refreshTunnelsAndHub()
+	older := next()
+	s.refreshTunnelsAndHub()
+	finish(next(), nil)
+	if n := len(s.PushDevices.GetUntracked()); n != 0 {
+		t.Fatalf("%d addresses are left after the later refresh", n)
+	}
+	finish(older, []protocol.PushDevice{{Token: "removed"}})
+	if n := len(s.PushDevices.GetUntracked()); n != 0 {
+		t.Error("the older refresh brought the removed address back")
 	}
 }

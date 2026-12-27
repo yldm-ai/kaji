@@ -607,7 +607,7 @@ func (e *Engine) waitRestartHold(ctx context.Context, runID string) bool {
 	}
 }
 
-// RecoverStepRuns takes up the linear runs the previous daemon left running: a run waiting for a session whose turn outlived that daemon waits on, a run between two steps continues with the next one, and any other fails, since repeating a step that was cut short may not be safe. The owner calls it once, together with RecoverMachineRuns.
+// RecoverStepRuns takes up the linear runs the previous daemon left running: a run waiting for a session that goes on (see session.Manager.GoesOn) waits on, a run between two steps continues with the next one, and any other fails, since repeating a step that was cut short may not be safe. The owner calls it once, together with RecoverMachineRuns.
 func (e *Engine) RecoverStepRuns() {
 	if e.store == nil {
 		return
@@ -665,9 +665,7 @@ func (e *Engine) resumableStep(run protocol.WorkflowRun) (int, bool) {
 	for i, st := range run.Steps {
 		switch {
 		case st.Status == "running" && st.Kind == "session" && st.SessionID != "":
-			// The session manager settled every turn that ended with the previous daemon, so a running session is still at this step.
-			ag, ok := e.sessions.Get(st.SessionID)
-			return i, ok && ag.Status == protocol.SessionStatusRunning
+			return i, e.sessions.GoesOn(st.SessionID)
 		case st.Status == "pending":
 			// Every step before it is settled and it has not started.
 			return i, true
@@ -952,13 +950,13 @@ func (e *Engine) runStep(
 			}
 		}
 		sr.SessionID = sessionID
-		res, err := e.sessions.WaitForFinish(stepCtx, sessionID)
+		res, err := e.sessions.WaitForWork(stepCtx, sessionID)
 		if err != nil {
 			return finish("failed", err)
 		}
 		if res.TimedOut {
 			if !e.closing.Load() {
-				_ = e.sessions.Abort(sessionID)
+				e.sessions.StopWork(sessionID)
 			}
 			return finish("failed", stepCtx.Err())
 		}

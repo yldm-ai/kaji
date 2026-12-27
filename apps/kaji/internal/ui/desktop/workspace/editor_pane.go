@@ -161,6 +161,9 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										LabelFunc: func() string { return locales.EditorRevealInFiles(cx) },
 										OnPress:   func() { app.RevealInExplorer(app.OpenFilePath.GetUntracked()) },
 									},
+									core.Show{When: func() bool { return state.WebPageFile(app.OpenFilePath.Get()) && cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
+										return motion.IconButton{TestID: "editor-open-browser", Icon: lucide.Globe, Size: 26, LabelFunc: func() string { return locales.BrowserOpenFile(cx) }, OnPress: func() { app.OpenFileInBrowser(app.OpenFilePath.GetUntracked()) }}
+									}},
 									wrapLinesButton(cx, app, "editor-wrap-lines", func() bool { return !find.Available() }),
 									motion.IconButton{
 										TestID:    "editor-find-toggle",

@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -51,6 +52,8 @@ type Deps struct {
 	Admit func(key string) bool
 	// Transcribe turns a voice message into text. Nil when the daemon has no speech to text.
 	Transcribe func(ctx context.Context, audio []byte, mimeType string) (string, error)
+	// PluginChats connects the chat service of a plugin, whose name it returns too. problem is one of the protocol.BotConnectorProblemPlugin values when there is none, and err means that nobody knows.
+	PluginChats func(pluginID string) (app chatapp.App, name, problem string, err error)
 	// ChatServer replaces the address of the chat services, for tests.
 	ChatServer string
 }
@@ -102,6 +105,7 @@ func NewService(deps Deps) *Service {
 		chats: chats{
 			runs: make(map[string]*chatRun), problems: make(map[string]string),
 			refused: make(map[string][]protocol.BotConnectorCaller), answered: make(map[string]string),
+			telling: make(map[string]bool), plugins: make(map[string]string),
 		},
 	}
 	if deps.Sessions != nil {
@@ -136,7 +140,7 @@ func (s *Service) Start() {
 	s.recordReports(time.Now())
 	go s.backgroundLoop()
 	s.wakeQueue()
-	s.syncChats()
+	s.PluginsChanged()
 }
 
 // Close stops the background scheduler cleanly.
@@ -167,6 +171,13 @@ func (s *Service) Close() {
 
 func (s *Service) backgroundLoop() {
 	defer close(s.doneCh)
+	// A check that waits for its session must not hold up the end of the daemon.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-s.stopCh
+		cancel()
+	}()
 	ticker := time.NewTicker(10 * time.Minute)
 	defer ticker.Stop()
 	sweep := time.NewTicker(30 * time.Second)
@@ -199,12 +210,12 @@ func (s *Service) backgroundLoop() {
 			// The settings can switch bots off as a whole.
 			s.syncChats()
 		case now := <-ticker.C:
-			s.runPeriodicChecks(now)
+			s.runPeriodicChecks(ctx, now)
 		}
 	}
 }
 
-func (s *Service) runPeriodicChecks(now time.Time) {
+func (s *Service) runPeriodicChecks(ctx context.Context, now time.Time) {
 	if !s.botsEnabled() {
 		return
 	}
@@ -219,7 +230,7 @@ func (s *Service) runPeriodicChecks(now time.Time) {
 		if b.LookAroundEnabled && b.LookAroundHours > 0 && isWeekdayWorkHour(now) {
 			due := b.LastLookAroundAt == nil || now.Sub(*b.LastLookAroundAt) >= time.Duration(b.LookAroundHours)*time.Hour
 			if due {
-				_, _ = s.RunLookAround(context.Background(), b.ID)
+				_, _ = s.RunLookAround(ctx, b.ID)
 			}
 		}
 		if b.MemoryUpkeep != "" && b.MemoryUpkeep != protocol.BotMemoryUpkeepOff {
@@ -229,7 +240,7 @@ func (s *Service) runPeriodicChecks(now time.Time) {
 			}
 			due := b.LastMemoryUpkeepAt == nil || now.Sub(*b.LastMemoryUpkeepAt) >= minGap
 			if due && now.Hour() >= 3 {
-				_, _ = s.RunMemoryUpkeep(context.Background(), b.ID)
+				_, _ = s.RunMemoryUpkeep(ctx, b.ID)
 			}
 		}
 	}
@@ -1947,6 +1958,11 @@ func (s *Service) AddAccessRule(rule protocol.BotAccessRule) (protocol.BotAccess
 	if rule.Source == "" {
 		rule.Source = protocol.BotConnectorSlack
 	}
+	if rule.Source == protocol.BotConnectorPlugin {
+		if _, chat, ok := protocol.CutPluginChat(rule.Principal); !ok || chat == "*" {
+			return protocol.BotAccessRule{}, errors.New("name one chat of a plugin as <plugin ID>:<chat ID>")
+		}
+	}
 	if rule.ID == "" {
 		rule.ID = "acc-" + uuid.NewString()[:8]
 	}
@@ -2035,6 +2051,10 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 		}
 		conn.SigningEnabled = true
 		conn.WebhookURL = s.webhookURL(b.ID, conn.ID)
+	} else if conn.Kind == protocol.BotConnectorPlugin {
+		if err := s.checkPluginConnector(&conn); err != nil {
+			return protocol.BotConnector{}, err
+		}
 	} else if conn.Kind.ChatService() {
 		secret = strings.TrimSpace(conn.SigningSecret)
 		conn.SigningSecret = ""
@@ -2070,6 +2090,9 @@ func (s *Service) RotateConnectorKey(connectorID string) (protocol.BotConnectorR
 	}
 	if !ok {
 		return protocol.BotConnectorRotateKeyResponse{}, fmt.Errorf("connector %q not found", connectorID)
+	}
+	if conn.Kind == protocol.BotConnectorPlugin {
+		return protocol.BotConnectorRotateKeyResponse{}, errors.New("the chats of a plugin have no key")
 	}
 	if conn.Kind.ChatService() {
 		return protocol.BotConnectorRotateKeyResponse{}, fmt.Errorf("the token of a %s bot comes from %s: make a new one there and save it here", connectorService(conn.Kind), connectorService(conn.Kind))

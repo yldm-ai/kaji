@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"runtime"
@@ -16,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
+	"tailscale.com/net/socks5"
 )
 
 // errForwardOffline is what a page gets while the app is not connected to the computer its server runs on; the app shows the lost connection itself.
@@ -69,6 +71,10 @@ type browserForward struct {
 	cancel context.CancelFunc
 
 	listener net.Listener // UI goroutine
+	// socks answers in place of a forward to one port, for the pages that load through the computer (BrowserState.proxy).
+	socks *socks5.Server
+	// files answers in place of a forward for the pages in a folder of the workspace.
+	files *webFolder
 
 	tunnelMu sync.Mutex
 	tunnel   *client.NetTunnel
@@ -107,6 +113,17 @@ func listenLoopback(port int) (net.Listener, error) {
 }
 
 func (f *browserForward) serve(ln net.Listener) {
+	if f.socks != nil {
+		_ = f.socks.Serve(ln)
+		return
+	}
+	if f.files != nil {
+		srv := &http.Server{Handler: f.files, ReadHeaderTimeout: 10 * time.Second}
+		stop := context.AfterFunc(f.ctx, func() { _ = srv.Close() })
+		defer stop()
+		_ = srv.Serve(ln)
+		return
+	}
 	_ = client.Forward(f.ctx, ln, f.dial, f.report)
 }
 
@@ -129,12 +146,16 @@ func (f *browserForward) close() {
 }
 
 func (f *browserForward) dial(ctx context.Context) (net.Conn, error) {
+	return f.dialTo(ctx, f.dest, f.port)
+}
+
+func (f *browserForward) dialTo(ctx context.Context, dest string, port int) (net.Conn, error) {
 	for again := false; ; again = true {
 		nt, err := f.open(ctx)
 		if err != nil {
 			return nil, err
 		}
-		conn, err := nt.Dial(ctx, f.dest, f.port)
+		conn, err := nt.Dial(ctx, dest, port)
 		if err == nil {
 			f.failMu.Lock()
 			f.failed = ""
@@ -198,6 +219,8 @@ func (f *browserForward) open(ctx context.Context) (*client.NetTunnel, error) {
 	return nt, nil
 }
 
+func tunnelDenied(err error) bool { return strings.HasPrefix(err.Error(), "permission denied") }
+
 func (f *browserForward) report(err error) {
 	if errors.Is(err, errForwardOffline) {
 		return
@@ -216,7 +239,7 @@ func (f *browserForward) report(err error) {
 		}
 		name := s.dialed.GetUntracked().Name
 		// The daemon answers so to a device that may not open tunnels, whose access only the computer can change.
-		if strings.HasPrefix(err.Error(), "permission denied") {
+		if tunnelDenied(err) {
 			s.NotifyError(locales.BrowserForwardDenied(s.Scope, name, locales.AccessPresetOwner(s.Scope)))
 			return
 		}
@@ -230,9 +253,13 @@ func (b *BrowserState) watch(cx *core.Scope) {
 		for id := range b.forwards {
 			b.dropForwards(id)
 		}
+		for _, f := range b.proxies {
+			f.close()
+		}
 	})
 	b.followUses(cx)
 	b.followSight(cx)
+	b.keepTabs(cx)
 	cx.Effect(func() {
 		host := b.app.ActiveHostID.Get()
 		cx.Untrack(func() { b.hostChanged(host) })
@@ -252,6 +279,9 @@ func (b *BrowserState) watch(cx *core.Scope) {
 
 // relisten opens every forward's listener again. The tabs of one whose port was taken meanwhile load through another port.
 func (b *BrowserState) relisten() {
+	for _, f := range b.proxies {
+		f.relisten()
+	}
 	open := map[*browserForward]bool{}
 	var lost []string
 	for id, list := range b.forwards {
@@ -278,7 +308,7 @@ func (b *BrowserState) relisten() {
 func (b *BrowserState) hostChanged(host string) {
 	if b.host != "" && b.host != host {
 		// The address opened last would otherwise open on the next computer with its first workspace.
-		if u, err := url.Parse(b.app.BrowserURL.GetUntracked()); err == nil && loopbackName(u.Hostname()) {
+		if u, err := url.Parse(b.app.BrowserURL.GetUntracked()); err == nil && (u.Scheme == "file" || loopbackName(u.Hostname())) {
 			b.app.BrowserURL.Set("")
 		}
 	}
@@ -298,7 +328,8 @@ func (b *BrowserState) hostChanged(host string) {
 
 // load points a tab at rawURL: its web view gets the address that reaches it from this device, which for a loopback address of another computer is a forward's.
 func (b *BrowserState) load(id, rawURL string) {
-	src, host := b.source(id, rawURL)
+	tab, _ := b.Tab(id)
+	src, host := b.source(id, tab.Profile, rawURL)
 	b.updateTab(id, func(t *BrowserTab) {
 		t.URL, t.SourceURL, t.Loading, t.Failed, t.Away = rawURL, src, src != "", "", false
 		if host != "" {
@@ -307,14 +338,27 @@ func (b *BrowserState) load(id, rawURL string) {
 	})
 }
 
-// source is the address a tab's web view loads for rawURL, and the computer that serves it when it goes through a forward.
-func (b *BrowserState) source(id, rawURL string) (src, host string) {
+// source is the address a tab's web view loads for rawURL, and the computer it needs for that: the one that serves it through a forward, or that the profile loads pages through.
+func (b *BrowserState) source(id, profile, rawURL string) (src, host string) {
+	u, err := url.Parse(rawURL)
+	if err == nil && u.Scheme == "file" {
+		return b.fileSource(id, b.app.forwardHost(), u)
+	}
 	host = b.app.forwardHost()
+	through, proxied := throughHost(profile)
+	if proxied && through != host {
+		return "", through
+	}
 	if host == "" {
 		return rawURL, ""
 	}
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" || !loopbackName(u.Hostname()) {
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" {
+		return rawURL, ""
+	}
+	if !loopbackName(u.Hostname()) {
+		if proxied {
+			return rawURL, host
+		}
 		return rawURL, ""
 	}
 	port, err := urlPort(u)
@@ -390,6 +434,9 @@ func (b *BrowserState) PageURL(id, rawURL string) string {
 	}
 	for _, f := range b.forwards[id] {
 		if f.local == port {
+			if f.files != nil {
+				return f.pageFile(u)
+			}
 			u.Host = f.address
 			return u.String()
 		}

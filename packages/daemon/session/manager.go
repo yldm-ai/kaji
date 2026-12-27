@@ -71,6 +71,8 @@ type liveSession struct {
 	retrying bool
 	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
 	usage usageLimitState
+	// continues is set when the previous daemon ended the session's turn and this one goes on with it (see goes_on.go). It never changes.
+	continues *continuation
 	// backup tracks the models that failed on the running work (see backup_model.go).
 	backup backupState
 	// goal tracks the running turn's goal progress evidence (see goal.go).
@@ -168,6 +170,9 @@ type Manager struct {
 	recaps atomic.Pointer[recapWriter]
 	// suggestReplies writes the replies suggested after a turn (see suggested_replies.go).
 	suggestReplies atomic.Pointer[ReplySuggester]
+	// skillCheck and skillAnswers are for the skills sessions propose (see skill_proposal.go).
+	skillCheck   func(protocol.SkillProposal) (protocol.SkillProposal, error)
+	skillAnswers sync.Mutex
 	// secrets supplies workspace secrets for provider env and output redaction (see secrets.go).
 	secrets atomic.Pointer[SecretSource]
 	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).
@@ -274,6 +279,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
+		}
+		if !a.Archived && a.Labels[resumeOnStartupLabel] == "true" && a.Labels["kaji.bot_role"] != "studio" {
+			la.continues = &continuation{done: make(chan struct{})}
 		}
 		if a.Usage != nil && (live || (a.Persistence != nil && m.keepsSessionCost(a.Provider))) {
 			// The session's cost counter goes on where it was.
@@ -1224,6 +1232,9 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 // endTurn settles a turn its provider returned from.
 func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *managerSink, startedAt time.Time, res providers.TurnResult, err error, hooks LifecycleHooks) {
 	turnID := sink.turnID
+	if m.leaveCutTurn(la, sink, res, err) {
+		return
+	}
 	if errors.Is(err, providers.ErrTurnDetached) {
 		sink.leave()
 		la.mu.Lock()
@@ -1640,6 +1651,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.SessionStatusIdle
+		if stopped {
+			la.dropResumeMarkLocked()
+		}
 		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			if held {
 				m.noteHeldLocked(la)
