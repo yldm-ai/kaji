@@ -56,7 +56,9 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 	// Unset until the user edits the field, so a config read that lands while the form is open still shows.
 	apiEdit := core.NewSignal[*string](cx, nil)
 	urlEdit := core.NewSignal[*string](cx, nil)
+	headersEdit := core.NewSignal[*string](cx, nil)
 	key := core.NewSignal(cx, "")
+	takesHeaders := func() bool { return app.ServerInfo.Get().Features.ModelHeaders }
 	api := func() string {
 		if v := apiEdit.Get(); v != nil {
 			return *v
@@ -72,11 +74,27 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 	sameService := func() bool {
 		return sameKajiAgentService(savedAPI(), savedURL(), api(), strings.TrimSpace(baseURL()))
 	}
+	headers := func() string {
+		if v := headersEdit.Get(); v != nil {
+			return *v
+		}
+		if !sameService() {
+			return ""
+		}
+		return strings.TrimSpace(protocol.KeptHeaderLines(app.DaemonConfig.Get().Providers[id].HeaderNames))
+	}
 	save := func() {
 		nextAPI, nextURL, nextKey := core.Untracked(cx, api), strings.TrimSpace(core.Untracked(cx, baseURL)), strings.TrimSpace(key.GetUntracked())
 		// The saved key belongs to the service it was entered for, so another service does not get it.
 		replaceKey := nextKey != "" || !core.Untracked(cx, sameService)
 		failed("")
+		nextHeaders := headersEdit.GetUntracked()
+		if nextHeaders != nil {
+			if _, err := protocol.ParseHeaderLines(*nextHeaders); err != nil {
+				failed(locales.KajiAgentServiceHeadersWrong(cx))
+				return
+			}
+		}
 		app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) {
 			cfg.Providers = maps.Clone(cfg.Providers)
 			if cfg.Providers == nil {
@@ -95,10 +113,17 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 			if replaceKey {
 				conf.Env = map[string]string{protocol.KajiAgentAPIKeyEnv: nextKey}
 			}
+			if nextHeaders != nil {
+				if conf.Env == nil {
+					conf.Env = make(map[string]string)
+				}
+				conf.Env[protocol.KajiAgentHeadersEnv] = *nextHeaders
+			}
 			cfg.Providers[id] = conf
 		}, func(protocol.DaemonConfig) {
 			apiEdit.Set(nil)
 			urlEdit.Set(nil)
+			headersEdit.Set(nil)
 			key.Set("")
 			saving.Set("refresh")
 			app.RefreshProviderCatalog(id, func(err error) {
@@ -165,6 +190,26 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 						},
 						LabelFunc: func() string { return locales.KajiAgentServiceKey(cx) },
 					}},
+				},
+			},
+			core.Show{
+				When: takesHeaders,
+				Then: func(cx *core.Scope) core.Node {
+					return motion.FormRow{
+						TitleFunc: func() string { return locales.KajiAgentServiceHeaders(cx) },
+						Control: core.View{
+							StyleFunc: fieldWidth(cx, 260),
+							Children: []core.Node{motion.Input{
+								TestID:          "kaji-agent-headers",
+								Value:           headers,
+								OnChange:        func(v string) { headersEdit.Set(&v) },
+								Multiline:       true,
+								NoAutoCorrect:   true,
+								PlaceholderFunc: func() string { return locales.KajiAgentServiceHeadersForm(cx) },
+								LabelFunc:       func() string { return locales.KajiAgentServiceHeaders(cx) },
+							}},
+						},
+					}
 				},
 			},
 			core.View{

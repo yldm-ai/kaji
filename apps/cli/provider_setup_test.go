@@ -73,14 +73,15 @@ func TestCLIProviderConfigureAndVerify(t *testing.T) {
 	}))
 	t.Cleanup(service.Close)
 	url := service.URL + "/v1"
-	options := func() map[string]any {
+	conf := func() protocol.ProviderUserConf {
 		t.Helper()
 		cfg, err := f.cl.GetDaemonConfig(f.ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return cfg.Providers["kaji"].Options
+		return cfg.Providers["kaji"]
 	}
+	options := func() map[string]any { return conf().Options }
 
 	var out struct {
 		Status string `json:"status"`
@@ -121,6 +122,20 @@ func TestCLIProviderConfigureAndVerify(t *testing.T) {
 	}
 	f.fails("is not usable", "provider", "verify", "kaji")
 	f.fails("built-in demo agent", "provider", "verify", "demo")
+
+	withStdin(t, "test-key\n", func() { f.ok(nil, "provider", "configure", "kaji", "--url", url, "--key") })
+	withStdin(t, "X-Team: secret-team\nx-org: secret-org\n", func() { f.ok(nil, "provider", "configure", "kaji", "--headers") })
+	if got := fmt.Sprint(conf().HeaderNames); got != "[X-Org X-Team]" {
+		t.Fatalf("saved headers = %s", got)
+	}
+	withStdin(t, "not a header\n", func() { f.fails("Name: value", "provider", "configure", "kaji", "--headers") })
+	if text := stderrOf(t, func() { f.ok(nil, "provider", "configure", "kaji", "--url", stranger.URL+"/v1") }); !strings.Contains(text, "request headers were removed") {
+		t.Fatalf("the removed headers were not mentioned: %q", text)
+	}
+	if got := conf().HeaderNames; len(got) != 0 {
+		t.Fatalf("the new service gets the headers %v", got)
+	}
+	f.ok(nil, "provider", "configure", "kaji", "--remove-key", "--url", "")
 
 	const removed = "saved API key was removed"
 	if text := stderrOf(t, func() { f.ok(nil, "provider", "configure", "kaji", "--url", stranger.URL+"/v1") }); strings.Contains(text, removed) {

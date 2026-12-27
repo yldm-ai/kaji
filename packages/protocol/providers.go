@@ -233,7 +233,9 @@ func (p ProviderSnapshotEntry) IsKajiAgent() bool {
 
 // How providers.kaji names its model service. The key is an environment variable, because the daemon seals those and never sends them back to a client.
 const (
-	KajiAgentAPIKeyEnv     = "KAJI_AGENT_API_KEY"
+	KajiAgentAPIKeyEnv = "KAJI_AGENT_API_KEY"
+	// KajiAgentHeadersEnv holds further headers of each request to the service, one "Name: value" a line.
+	KajiAgentHeadersEnv    = "KAJI_AGENT_HEADERS"
 	KajiAgentOptionBaseURL = "baseUrl"
 	// KajiAgentOptionAPI is the protocol the service speaks: one of the KajiAgentAPI values, KajiAgentAPIChat when unset.
 	KajiAgentOptionAPI = "api"
@@ -273,4 +275,4 @@ const (
 )
 
 // ProviderSecretEnvs are the variables a settings form sends alone, because it never sees the others of the profile.
-var ProviderSecretEnvs = []string{KajiAgentAPIKeyEnv, NSGoBotAccessEnv}
+var ProviderSecretEnvs = []string{KajiAgentAPIKeyEnv, KajiAgentHeadersEnv, NSGoBotAccessEnv}
