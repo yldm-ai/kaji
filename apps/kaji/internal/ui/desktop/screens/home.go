@@ -467,9 +467,14 @@ func homeHostFilter(cx *core.Scope, app *state.AppState) core.Node {
 
 // homeRowHost names the host of a row and its identity color (tracked): the remote host's, or the active host's.
 func homeRowHost(app *state.AppState, r state.HomeRow) (name, color string) {
-	if r.HostID != "" {
-		rh, _ := app.RemoteHost(r.HostID)
-		return companydata.NonEmptyStr(rh.Name, r.HostID), rh.Color
+	return homeHostIdentity(app, r.HostID)
+}
+
+// homeHostIdentity is the name and the identity color of remote host hostID, or of the active host when it is "" (tracked).
+func homeHostIdentity(app *state.AppState, hostID string) (name, color string) {
+	if hostID != "" {
+		rh, _ := app.RemoteHost(hostID)
+		return companydata.NonEmptyStr(rh.Name, hostID), rh.Color
 	}
 	id := app.ActiveHostID.Get()
 	for _, e := range app.Hosts.Get() {
@@ -579,7 +584,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 			},
 			core.Show{
 				When: func() bool {
-					return key == state.HomeNeedsYou && sec().Count == 0 && len(terminals()) == 0 && len(app.AutomationAlerts()) == 0
+					return key == state.HomeNeedsYou && sec().Count == 0 && len(terminals()) == 0 && len(app.ScopedAutomationAlerts()) == 0
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{

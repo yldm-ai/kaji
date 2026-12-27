@@ -81,8 +81,14 @@ func TestWorkflowTellsTheClients(t *testing.T) {
 	if len(told) != 0 {
 		t.Fatalf("the second failure is told as well: %+v", <-told)
 	}
+	if alerts, err := cl.ListAutomationAlerts(ctx); err != nil || len(alerts) != 1 || alerts[0].ID != wf.ID || alerts[0].Reason != protocol.AttentionError || alerts[0].Text == "" {
+		t.Fatalf("the alerts = %+v, %v", alerts, err)
+	}
 	if err := cl.MarkAutomationSeen(ctx, protocol.AutomationSeenRequest{WorkflowID: wf.ID}); err != nil {
 		t.Fatal(err)
+	}
+	if alerts, err := cl.ListAutomationAlerts(ctx); err != nil || len(alerts) != 0 {
+		t.Fatalf("the alerts after a look = %+v, %v", alerts, err)
 	}
 	runs, err := cl.ListWorkflowRuns(ctx, wf.ID, 10)
 	if err != nil || len(runs) != 2 || runs[0].Unseen || runs[1].Unseen {

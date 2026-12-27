@@ -93,6 +93,10 @@ const (
 	MsgAutomationSeenResp      = "automation.seen.response"
 	MsgWorkflowUpdateEvent     = "workflow_update"
 
+	// automation.alerts lists the AutomationAlerts of the daemon.
+	MsgAutomationAlertsReq  = "automation.alerts.request"
+	MsgAutomationAlertsResp = "automation.alerts.response"
+
 	// Network Tunnels (Tailscale Funnel / Cloudflared)
 	MsgTunnelStatusReq  = "tunnel.status.request"
 	MsgTunnelStatusResp = "tunnel.status.response"
