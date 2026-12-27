@@ -177,7 +177,8 @@ func (e *gitCmdError) Error() string {
 	if msg == "" {
 		msg = e.err.Error()
 	}
-	return fmt.Sprintf("git %s: %s", strings.Join(e.args, " "), msg)
+	// An address among the arguments, or one that git repeats, may carry the login it is used with.
+	return addressLoginRe.ReplaceAllString(fmt.Sprintf("git %s: %s", strings.Join(e.args, " "), msg), "://")
 }
 
 func (e *gitCmdError) Unwrap() error { return e.err }
@@ -510,7 +511,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 	if needTrackedNumstat && !preDiffDone {
 		head := "HEAD"
 		if st.HeadSHA == "" {
-			head = emptyTreeObjectID
+			head = emptyTree(ctx, cwd)
 		}
 		wg.Add(1)
 		go func() {
@@ -752,7 +753,7 @@ func (s *Service) Commits(ctx context.Context, req protocol.CheckoutCommitsReque
 	}
 	out, err := runGit(ctx, cwd, args...)
 	if err != nil {
-		if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) == emptyTreeObjectID {
+		if ctx.Err() == nil && s.headOrEmptyTree(ctx, cwd) != "HEAD" {
 			// Nothing has been committed yet.
 			return nil, nil
 		}
@@ -997,12 +998,23 @@ func (s *Service) Discard(ctx context.Context, cwd string, paths []string) error
 			return fmt.Errorf("%s matches no file git knows and no untracked file; nothing was discarded", strings.TrimPrefix(spec, ":(literal)"))
 		}
 	}
+	var ignored map[string]bool
 	if len(tracked) > 0 {
+		if len(untracked) > 0 {
+			if ignored, err = ignoredEntries(ctx, root); err != nil {
+				return err
+			}
+		}
 		if _, err := runGit(ctx, cwd, slices.Concat([]string{"checkout", "--"}, tracked, except)...); err != nil {
 			return err
 		}
 	}
 	if len(untracked) > 0 {
+		kept, err := keepIgnored(ctx, root, ignored)
+		if err != nil {
+			return err
+		}
+		ignore = append(ignore, kept...)
 		if _, err := runGit(ctx, cwd, slices.Concat([]string{"clean", "-fd"}, ignore, []string{"--"}, untracked)...); err != nil {
 			return err
 		}

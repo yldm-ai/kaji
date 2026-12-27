@@ -246,13 +246,21 @@ func (s *Service) RestoreMirrorTarget(ctx context.Context, top, branch, head str
 	return err
 }
 
-// discardWorkingTree resets tracked files to HEAD and removes untracked files that are not ignored.
+// discardWorkingTree resets tracked files to HEAD and removes untracked files that are not ignored, neither by the rules in force before the reset nor by those after it.
 func discardWorkingTree(ctx context.Context, top string) error {
+	ignored, err := ignoredEntries(ctx, top)
+	if err != nil {
+		return err
+	}
 	if _, err := runGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
 		if _, err := runGit(ctx, top, "reset", "--hard", "--quiet"); err != nil {
 			return err
 		}
 	}
-	_, err := runGit(ctx, top, "clean", "-fd", "--quiet")
+	kept, err := keepIgnored(ctx, top, ignored)
+	if err != nil {
+		return err
+	}
+	_, err = runGit(ctx, top, append([]string{"clean", "-fd", "--quiet"}, kept...)...)
 	return err
 }
