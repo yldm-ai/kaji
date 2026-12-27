@@ -68,7 +68,7 @@ func RequestKind(cx *core.Scope, req state.ControlRequest) string {
 		case p.FilePath != "" && editsFiles(p.ToolName):
 			return locales.PhoneAsksEdit(cx)
 		}
-		return locales.PhoneAsksUse(cx, p.ToolName)
+		return locales.PhoneAsksUse(cx, protocol.ToolLabel(p.ToolName))
 	case state.ControlPlan:
 		return locales.PhoneAsksPlan(cx)
 	case state.ControlAccept:
@@ -155,7 +155,7 @@ func permissionText(p protocol.SessionPermissionRequest) (text string, mono bool
 		return t, false
 	}
 	if t := strings.TrimSpace(p.Title); t != "" {
-		return t, false
+		return protocol.ToolLabel(t), false
 	}
 	return "", false
 }
@@ -493,13 +493,13 @@ func (c *requestCard) always(cx *core.Scope, allow func(func() bool) func()) []c
 		}
 	}
 	tool := func() bool { return c.App.DecidePermission(card, protocol.PermissionAllowAlways, "") }
-	ask := func() string { return locales.PhoneAlwaysAllowAsk(cx, p.ToolName) }
-	scope := func() string { return locales.PhoneAlwaysAllowScope(cx, p.ToolName) }
+	ask := func() string { return locales.PhoneAlwaysAllowAsk(cx, protocol.ToolLabel(p.ToolName)) }
+	scope := func() string { return locales.PhoneAlwaysAllowScope(cx, protocol.ToolLabel(p.ToolName)) }
 	if len(p.AlwaysRules) == 0 {
 		if p.ToolName == "" {
 			return nil
 		}
-		return []core.Node{button(c.TestID+"-always", func() string { return locales.PhoneAlwaysAllow(cx, p.ToolName) }, ask, scope, tool)}
+		return []core.Node{button(c.TestID+"-always", func() string { return locales.PhoneAlwaysAllow(cx, protocol.ToolLabel(p.ToolName)) }, ask, scope, tool)}
 	}
 	command := protocol.PermissionRulesText(p.AlwaysRules)
 	only := func() bool { return c.App.AlwaysAllowCard(card) }
@@ -510,7 +510,7 @@ func (c *requestCard) always(cx *core.Scope, allow func(func() bool) func()) []c
 		out = append(out, button(c.TestID+"-always", func() string { return locales.PermissionAllowAlwaysCommand(cx, command) }, func() string { return locales.PhoneAlwaysAllowAsk(cx, command) }, func() string { return locales.PhoneAlwaysAllowCommandScope(cx, command) }, only))
 	}
 	if p.ToolName != "" && !strings.Contains(p.ToolName, " ") {
-		out = append(out, button(c.TestID+"-always-tool", func() string { return locales.PermissionAllowAlwaysAny(cx, p.ToolName) }, ask, scope, tool))
+		out = append(out, button(c.TestID+"-always-tool", func() string { return locales.PermissionAllowAlwaysAny(cx, protocol.ToolLabel(p.ToolName)) }, ask, scope, tool))
 	}
 	return out
 }

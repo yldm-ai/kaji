@@ -369,17 +369,21 @@ func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNee
 		out = append(out, protocol.ControlNeed{RequestID: id, Request: req, SessionNeed: protocol.SessionNeed{Kind: kind, Routine: routine, Text: protocol.PreviewText(redactDiagnostic(d.secretRedactor(snap.WorkspaceID).Redact(cmp.Or(text...)))), Since: since.UTC()}})
 	}
 	for _, p := range snap.PendingPermissions {
+		tool := protocol.ToolLabel(p.ToolName)
 		what := cmp.Or(p.Command, p.FilePath, p.Description, p.Title)
-		if (what == "" || what == p.ToolName) && len(p.Input) > 0 {
+		if what == p.ToolName {
+			what = ""
+		}
+		if what == "" && len(p.Input) > 0 {
 			// The tools of MCP servers have no other description.
 			if b, err := json.Marshal(p.Input); err == nil {
 				what = string(b)
 			}
 		}
-		if what != "" && p.ToolName != "" {
-			what = p.ToolName + ": " + what
+		if what != "" && tool != "" {
+			what = tool + ": " + what
 		}
-		add(p.ID, protocol.NeedApproval, p.CreatedAt, false, d.permissionAsked(snap, p), what, p.ToolName, "a permission")
+		add(p.ID, protocol.NeedApproval, p.CreatedAt, false, d.permissionAsked(snap, p), what, tool, "a permission")
 	}
 	for _, q := range snap.PendingQuestions {
 		kind, text := protocol.NeedInput, q.Title

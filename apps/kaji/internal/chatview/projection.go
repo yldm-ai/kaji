@@ -934,9 +934,9 @@ func stepNamePtr(r *protocol.TimelineRow) string {
 			}
 			if v := strings.TrimSpace(s); v != "" {
 				first, _, _ := strings.Cut(v, "\n")
-				return r.Item.ToolName + " · " + first
+				return protocol.ToolLabel(r.Item.ToolName) + " · " + first
 			}
 		}
 	}
-	return r.Item.ToolName
+	return protocol.ToolLabel(r.Item.ToolName)
 }

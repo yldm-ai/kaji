@@ -549,7 +549,9 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 			}
 			return ""
 		}
-		said := func() string { return cmp.Or(title(), call().Item.ToolName, locales.SessionStatusRunning(cx)) }
+		said := func() string {
+			return cmp.Or(title(), protocol.ToolLabel(call().Item.ToolName), locales.SessionStatusRunning(cx))
+		}
 		now := workspace.EverySecond(cx)
 		lastLine := func() string {
 			if d := call().Item.Detail; d != nil {
