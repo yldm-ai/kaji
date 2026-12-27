@@ -24,7 +24,7 @@ Closing the main window ended the app, also on macOS. With it went the notificat
 
 - On Windows and Linux with a tray, closing the window no longer ends Kaji. The tray menu and `mod+q` do.
 - A hidden window reports the lifecycle `background`, so the daemon treats the device as one nobody looks at and sends it notifications, as with a minimized window.
-- A window closed in full screen on macOS leaves full screen first, which needs the repair of https://github.com/nsgo-dev/nsgo/issues/6456.
+- A window closed in full screen on macOS leaves full screen first, as NSGo does since https://github.com/nsgo-dev/nsgo/issues/6456.
 
 ## Verification
 
