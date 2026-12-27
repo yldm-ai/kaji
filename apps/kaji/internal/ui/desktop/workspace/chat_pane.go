@@ -108,7 +108,8 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		return ag != nil && (ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing)
 	}
 	composerFocused := core.NewSignal(cx, false)
-	editor := &core.Ref{}
+	editor, dock := &core.Ref{}, &core.Ref{}
+	reserve := reserveToastRoom(cx, app, state.ChatPaneMain, dock, room)
 	// The composer takes the keyboard back when the attention slot hands it over.
 	cx.Effect(func() {
 		if app.Shell.FocusComposer.Get() {
@@ -170,7 +171,11 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		insets = core.Edges{Top: 8, Right: 16, Bottom: 16, Left: 16}
 	}
 	return core.View{
-		OnLayout: large.Dock,
+		Ref: dock,
+		OnLayout: func(b core.Bounds) {
+			large.Dock(b)
+			reserve()
+		},
 		Style: core.Style{
 			Padding:    insets,
 			FlexShrink: core.NoShrink,
