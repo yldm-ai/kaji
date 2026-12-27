@@ -116,14 +116,19 @@ func (s *Service) ListChats(idOrHandle string) ([]protocol.BotChat, error) {
 				if !allowed {
 					continue
 				}
-				out = append(out, protocol.BotChat{
-					Address: c.Address, BotID: b.ID, BotName: b.Name, Kind: conn.Kind, AccountLabel: conn.AccountLabel,
-					Name: cmp.Or(c.Place, c.Person, c.Username, c.Chat), Group: c.Place != "", Problem: conn.Problem,
-				})
+				out = append(out, shownChat(b, conn, c))
 			}
 		}
 	}
 	return out, nil
+}
+
+func shownChat(b protocol.Bot, conn protocol.BotConnector, c store.BotChat) protocol.BotChat {
+	return protocol.BotChat{
+		Address: c.Address, BotID: b.ID, BotName: b.Name, Kind: conn.Kind, AccountLabel: conn.AccountLabel,
+		Name: cmp.Or(c.Place, c.Person, c.Username, c.Chat), Group: c.Place != "", Problem: conn.Problem,
+		ProjectID: c.ProjectID, Prompt: c.Prompt,
+	}
 }
 
 // connectorChats are the chats a connector knows. A plugin's chat is known once it is allowed, since Who Can Ask names it.
@@ -228,7 +233,7 @@ func (s *Service) WriteChat(ctx context.Context, req protocol.BotChatSendRequest
 
 // DeliverRun writes what a scheduled run answered to a chat, with the files that the answer links in the outbox.
 func (s *Service) DeliverRun(ctx context.Context, address string, run protocol.SessionSnapshot, answer string) error {
-	text, names := chatUploads(run.Cwd, protocol.WithoutSilentParts(answer))
+	text, names := chatUploads(run.Cwd, chatFolder(run), protocol.WithoutSilentParts(answer))
 	if text == "" && len(names) == 0 {
 		// The run chose to stay silent.
 		return nil
@@ -240,7 +245,7 @@ func (s *Service) DeliverRun(ctx context.Context, address string, run protocol.S
 			missing = append(missing, fmt.Errorf("only the first %d files were sent", chatFiles))
 			break
 		}
-		file, err := s.readUpload(run.WorkspaceID, run.Cwd, name)
+		file, err := s.readUpload(run, name)
 		if err != nil {
 			missing = append(missing, fmt.Errorf("%s: %w", filepath.Base(name), err))
 			continue

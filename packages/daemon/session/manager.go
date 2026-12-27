@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/heldfolder"
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
@@ -105,9 +106,8 @@ type liveSession struct {
 	spokenAfterTurnID string
 	// abortedTurnID is the turn Abort was called on; stoppedTurnID may also be one the scheduler paused.
 	abortedTurnID string
-	// promptSpoken and promptStallMinutes are the settings the running turn's prompt was sent with, for when the daemon sends it again.
-	promptSpoken       bool
-	promptStallMinutes *int
+	// promptSpoken says how the running turn's prompt was sent, for when the daemon sends it again, as SessionSnapshot.TurnStallMinutes does.
+	promptSpoken bool
 	// subagentsDone reports the session's end to its followers when no turn follows its last background subagent (see awaitOwnTurnLocked).
 	subagentsDone *time.Timer
 	// waitCheck looks again at what the session waits for (see waiting.go).
@@ -868,7 +868,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	la.snap.AttentionRequired = false
 	la.snap.AttentionReason = ""
 	la.snap.AttentionTimestamp = nil
-	la.promptSpoken, la.promptStallMinutes = req.Spoken, req.TurnStallMinutes
+	la.promptSpoken, la.snap.TurnStallMinutes = req.Spoken, req.TurnStallMinutes
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
 	if stopped {
@@ -1042,7 +1042,18 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	return snap, nil
 }
 
+// folderPatience is how long a turn waits for its folder to open before it ends and says so.
+var folderPatience = 15 * time.Second
+
 func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID string, in turnInput) {
+	la.mu.Lock()
+	cwd := la.snap.Cwd
+	la.mu.Unlock()
+	// The hooks and the agent would wait in a folder that does not open, without a word to anybody.
+	if err := heldfolder.Check(ctx, cwd, folderPatience); err != nil {
+		m.finishTurn(la, turnID, nil, err)
+		return
+	}
 	hooks := m.lifecycleHooks()
 	prompt, ok := m.hookTurnPrompt(ctx, la, turnID, in, hooks)
 	if !ok {

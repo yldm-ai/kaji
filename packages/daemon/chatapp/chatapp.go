@@ -95,17 +95,21 @@ func withRetry(ctx context.Context, call func() error, again func(error) (bool, 
 // split cuts text into parts of at most limit UTF-16 units, which is how the services count, at a line or a word where it can.
 func split(text string, limit int) []string {
 	var parts []string
-	for text = strings.TrimSpace(text); text != ""; text = strings.TrimSpace(text) {
+	for text = strings.TrimSpace(text); text != ""; {
 		end := unitsEnd(text, limit)
+		blank := " \n"
 		if end < len(text) {
 			if i := strings.LastIndexByte(text[:end], '\n'); i > end/2 {
-				end = i
+				// The next line keeps its indentation, which code needs.
+				end, blank = i, "\n"
 			} else if i := strings.LastIndexByte(text[:end], ' '); i > end/2 {
 				end = i
 			}
 		}
-		parts = append(parts, strings.TrimRight(text[:end], " \n"))
-		text = text[end:]
+		if part := strings.TrimRight(text[:end], " \n"); part != "" {
+			parts = append(parts, part)
+		}
+		text = strings.TrimLeft(text[end:], blank)
 	}
 	return parts
 }

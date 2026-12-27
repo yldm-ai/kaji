@@ -50,6 +50,9 @@ type controlCenter struct {
 	stopped context.Context
 	stop    context.CancelFunc
 
+	// choosing makes reading the setting and taking the role for it one step. It is taken before mu.
+	choosing sync.Mutex
+
 	// mu is taken after the locks of eventHooks.
 	mu     sync.Mutex
 	closed bool
@@ -242,20 +245,42 @@ func (c *controlCenter) config() protocol.ControlCenterConfig {
 // on reports whether this daemon is the control center: it is set to be one, and is the control computer.
 func (c *controlCenter) on() bool { return c.config().Enabled && c.d.isControl() }
 
-// tick takes up a changed role, reports what has lasted too long, and sends the digest when it is due and says something. The first one goes out a whole interval after the center started or got its webhook.
-func (c *controlCenter) tick(now time.Time) {
+// takeUpSetting takes the role when somebody turned the setting on here since it was last read, after the choice of the other computer.
+func (c *controlCenter) takeUpSetting() protocol.ControlCenterConfig {
+	c.choosing.Lock()
+	defer c.choosing.Unlock()
 	cfg := c.config()
 	c.mu.Lock()
 	chosen := cfg.Enabled && !c.wanted
 	c.wanted = cfg.Enabled
-	changed := c.on() != c.enabled
 	c.mu.Unlock()
 	if chosen && c.d.sharesHosts() && !c.d.isControl() {
-		// Somebody turned the setting on here, after the choice of the other computer.
 		if err := c.d.conn.fleet.Promote(); err != nil {
 			c.d.logger().Error("become the control computer", "error", err)
 		}
 	}
+	return cfg
+}
+
+// promote turns the setting on and takes the role. The next tick does not take that for a new choice, which would undo one made elsewhere since.
+func (c *controlCenter) promote() error {
+	c.choosing.Lock()
+	defer c.choosing.Unlock()
+	if _, err := c.d.cfgMgr.UpdateConfig(func(cfg *protocol.DaemonConfig) { cfg.ControlCenter.Enabled = true }); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.wanted = true
+	c.mu.Unlock()
+	return c.d.conn.fleet.Promote()
+}
+
+// tick takes up a changed role, reports what has lasted too long, and sends the digest when it is due and says something. The first one goes out a whole interval after the center started or got its webhook.
+func (c *controlCenter) tick(now time.Time) {
+	cfg := c.takeUpSetting()
+	c.mu.Lock()
+	changed := c.on() != c.enabled
+	c.mu.Unlock()
 	if changed {
 		c.hostsChanged()
 	}
@@ -1482,6 +1507,9 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			before = protocol.PlacementControl{ServerID: d.conn.fleet.Control(), Name: h.Name, Online: err == nil}
 		}
 		d.sendSessionReply(client, protocol.MsgControlPromoteResp, sm.RequestID, before, d.promote())
+	case protocol.MsgControlSeenReq:
+		_, _, err := d.controlLink()
+		d.sendSessionReply(client, protocol.MsgControlSeenResp, sm.RequestID, protocol.PlacementControl{ServerID: d.conn.fleet.Control(), Online: err == nil || d.isControl()}, nil)
 	case protocol.MsgControlPagesReq:
 		d.sendSessionReply(client, protocol.MsgControlPagesResp, sm.RequestID, d.controlPages(ctx), nil)
 	case protocol.MsgControlLinkCreateReq:

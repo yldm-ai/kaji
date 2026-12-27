@@ -102,8 +102,8 @@ func TestPass6FieldByFieldCodecParity_Workspace(t *testing.T) {
 
 func TestPass6FieldByFieldCodecParity_SessionSnapshot(t *testing.T) {
 	st := reflect.TypeFor[protocol.SessionSnapshot]()
-	if st.NumField() != 60 {
-		t.Fatalf("protocol.SessionSnapshot has %d fields (expected 60)", st.NumField())
+	if st.NumField() != 61 {
+		t.Fatalf("protocol.SessionSnapshot has %d fields (expected 61)", st.NumField())
 	}
 	for i := 0; i < st.NumField(); i++ {
 		f := st.Field(i)
@@ -186,8 +186,8 @@ func TestPass6FieldByFieldCodecParity_SessionSnapshot(t *testing.T) {
 
 func TestPass6FieldByFieldCodecParity_TimelineItem(t *testing.T) {
 	tt := reflect.TypeFor[protocol.TimelineItem]()
-	if tt.NumField() != 41 {
-		t.Fatalf("protocol.TimelineItem has %d fields (expected 41)", tt.NumField())
+	if tt.NumField() != 42 {
+		t.Fatalf("protocol.TimelineItem has %d fields (expected 42)", tt.NumField())
 	}
 	for i := 0; i < tt.NumField(); i++ {
 		f := tt.Field(i)

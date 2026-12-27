@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -22,6 +21,7 @@ import (
 
 // FirstRunLanguage: a fresh install opens the wizard over the campus map without waiting for the tools, in Simplified Chinese until the user picks a language. Each pick switches the wizard at once, and the company step then writes in the language picked, with System following the owner's language.
 func FirstRunLanguage(t *testing.T) {
+	fixture.InStudio(t)
 	// The system's language is English here: the wizard opens in it, and System leads back to it. Under -target the machine's own language would otherwise decide.
 	app := fixture.StartShellTestApp(t, state.BootOptions{}, nsgotest.Storage(map[string]string{}), nsgotest.Locale("en"))
 	app.WaitFor("id:onboarding-dialog >> id:onboarding-languages", 10*time.Second)
@@ -51,6 +51,7 @@ func FirstRunLanguage(t *testing.T) {
 
 // FirstRunCompany: the company step offers the four company types, floors and specialists per room with the headcount they staff, and an optional budget. A budget it cannot use keeps the user on the step and saves nothing; Next saves the company and the typed limits to the host.
 func FirstRunCompany(t *testing.T) {
+	fixture.InStudio(t)
 	d := fixture.StartTestDaemon(t)
 	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{})
 	app.WaitFor("id:onboarding-dialog >> id:onboarding-languages", 5*time.Second)
@@ -254,7 +255,7 @@ func FirstRunTask(t *testing.T, sample bool) {
 	d := fixture.StartTestDaemon(t)
 	cl := fixture.DialTestDaemon(t, d)
 	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
-	for _, page := range []string{"onboarding-languages", "onboarding-company", "theme-picker"} {
+	for _, page := range []string{"onboarding-languages", "theme-picker"} {
 		app.WaitFor("id:"+page, 8*time.Second)
 		app.Press("id:onboarding-next")
 	}
@@ -360,7 +361,7 @@ func FirstRunOnPhone(t *testing.T) {
 				storage["kaji.activeNav"] = `{"version":0,"value":"` + last + `"}`
 			}
 			d := fixture.StartTestDaemon(t)
-			app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Locale("ja"), nsgotest.Storage(storage))
+			app := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{}, nsgotest.Locale("ja"), nsgotest.Storage(storage))
 			app.WaitFor("id:tab-control >> text:管制室", 10*time.Second)
 			app.WaitFor("id:control-room-surface", 5*time.Second)
 			app.Settle()
@@ -375,6 +376,7 @@ func FirstRunOnPhone(t *testing.T) {
 
 // FirstRunCompanyNarrow: the company step fits a window as narrow as a phone, where the cards stack, and saves from there too.
 func FirstRunCompanyNarrow(t *testing.T) {
+	fixture.InStudio(t)
 	d := fixture.StartTestDaemon(t)
 	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Size(390, 844))
 	app.WaitFor("id:onboarding-dialog >> id:onboarding-languages", 5*time.Second)
@@ -398,6 +400,7 @@ func FirstRunCompanyNarrow(t *testing.T) {
 
 // ExistingUserCompany: a client that finished onboarding before, connecting to a host that never set up its company, gets the company step alone. What's New stays away, since Kaji Desktop announces the releases. The host's refusal to close a floor someone works on shows on the step and keeps it open; the saved company never asks again.
 func ExistingUserCompany(t *testing.T) {
+	fixture.InStudio(t)
 	d := fixture.StartTestDaemon(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -453,6 +456,7 @@ func SecondClientSkipsCompany(t *testing.T) {
 
 // FirstRunCompanyConflict: a company another client saves while the wizard is open is not overwritten. Next shows the host's refusal and the company it now has, and the next Next saves on top of that company.
 func FirstRunCompanyConflict(t *testing.T) {
+	fixture.InStudio(t)
 	d := fixture.StartTestDaemon(t)
 	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{})
 	app.WaitFor("id:onboarding-dialog >> id:onboarding-languages", 5*time.Second)
@@ -481,6 +485,7 @@ func FirstRunCompanyConflict(t *testing.T) {
 
 // CompanyOnNewHost: a client whose first host has its company, switching in the same session to a host that never set one up, gets that host's company step alone, and the step saves to the new host only.
 func CompanyOnNewHost(t *testing.T) {
+	fixture.InStudio(t)
 	first := fixture.StartTestDaemon(t)
 	fixture.SetUpCompany(t, first)
 	fresh := fixture.StartTestDaemon(t)

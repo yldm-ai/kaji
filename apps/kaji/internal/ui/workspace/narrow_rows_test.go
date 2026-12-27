@@ -40,6 +40,7 @@ func TestRowsFitANarrowConversation(t *testing.T) {
 		"notice":           {Type: protocol.TimelineNotification, Severity: "warning", Text: long},
 		"limit":            {Type: protocol.TimelineNotification, Severity: "warning", Text: long, Limit: &protocol.TurnLimit{Kind: "turn", Measure: protocol.LimitMeasureUSD, Limit: 60, Used: 48}},
 		"retry":            {Type: protocol.TimelineNotification, Severity: "warning", Text: long, Retry: &protocol.TurnRetry{Attempt: 1, Max: 3, WaitSeconds: 90, Error: long}},
+		"decided in chat":  {Type: protocol.TimelineNotification, Severity: "info", Text: long, ChatAnswer: &protocol.ChatAnswer{Service: protocol.BotConnectorTelegram, Person: "Ana", PersonID: "7", Decision: protocol.ChatDenied, Subject: long}},
 		"runs elsewhere":   {Type: protocol.TimelineNotification, Severity: "warning", Text: long, RemoteStop: &protocol.RemoteStop{HostName: "the-computer-in-the-warehouse-with-a-long-name", SessionID: "se-1", Title: long, State: protocol.RemoteStopWaiting}},
 		"backup model":     {Type: protocol.TimelineModelBackup, Text: long, Handover: &protocol.ModelHandover{FromModel: "a-model-with-a-rather-long-name", ToModel: "another-model-with-a-long-name", Error: long}},
 		"limit is over":    {Type: protocol.TimelineUsageResumed, Text: long},

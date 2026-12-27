@@ -586,6 +586,9 @@ func TestControlMovedAndFront(t *testing.T) {
 	if got := controlMoved(controlView{Rows: rows("a")}, controlView{Rows: rows("a"), Deck: deck("x"), Front: "x"}); !slices.Equal(got, []string{"a"}) {
 		t.Errorf("a card above moves every row, got %v", got)
 	}
+	if got := controlMoved(controlView{Rows: rows("a")}, controlView{Rows: rows("a"), Alerts: []state.AutomationAlert{{}}}); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("an alert above moves every row, got %v", got)
+	}
 	last := controlView{Deck: deck("x", "y", "z"), Front: "y"}
 	for _, c := range []struct {
 		deck []state.ControlRequest

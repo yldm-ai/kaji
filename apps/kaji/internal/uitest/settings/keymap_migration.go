@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -66,7 +65,7 @@ func KeymapMigrationNewUser(t *testing.T) {
 	if app.Exists("id:whats-new-keys") || app.Exists("id:changelog-dialog") {
 		t.Fatal("a new user saw What's New over onboarding")
 	}
-	walkOnboarding(app)
+	walkOnboarding(app, false)
 	app.Settle()
 	if app.Exists("id:whats-new-keys") || app.Exists("id:changelog-dialog") {
 		t.Fatal("a new user saw the key comparison after onboarding")
@@ -81,7 +80,7 @@ func KeymapMigrationNotOnPhones(t *testing.T) {
 	}
 	d := fixture.StartTestDaemon(t)
 	fixture.SetUpCompany(t, d)
-	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(map[string]string{
+	app := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{}, fixture.EnglishStorage(map[string]string{
 		"kaji.onboardingCompleted": `{"version":0,"value":true}`,
 		"kaji.lastSeenRelease":     `{"version":0,"value":"0.0.1"}`,
 	}))

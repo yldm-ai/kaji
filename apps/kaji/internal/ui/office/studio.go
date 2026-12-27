@@ -219,8 +219,8 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		floor                    int
 	}
 	type assignmentDraft struct {
-		brief, criteria, check, designCheck, qualityCheck *core.Signal[string]
-		planID                                            string
+		brief, criteria, check, designCheck, qualityCheck, objective, signals *core.Signal[string]
+		planID                                                                string
 		// keptBrief and keptCriteria are what this window last read or stored of the two, which another window may have changed since.
 		keptBrief, keptCriteria string
 	}
@@ -252,14 +252,6 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	kickoff := core.NewSignal(cx, false)
 	budgetText := core.NewSignal(cx, "")
 	quotaText := core.NewSignal(cx, "")
-	raiseText := core.NewSignal(cx, "")
-	raiseTurns := core.NewSignal(cx, "")
-	manageKey := core.NewSignal(cx, "")
-	editGroup := core.NewSignal(cx, "")
-	editRole := core.NewSignal(cx, "")
-	editTitle := core.NewSignal(cx, "")
-	editDeps := core.NewSignal(cx, "")
-	editCap := core.NewSignal(cx, "")
 	confirmEdit := core.NewSignal(cx, "")
 	budget := func(raw string) float64 {
 		raw = strings.TrimSpace(raw)
@@ -398,7 +390,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		key := draftKey{find(baseID.Get()).WorkspaceID, project.Get(), currentRoom().ID, floorIndex.Get()}
 		if drafts[key] == nil {
 			brief, criteria := app.Chat.StoredText(orderKey(key, "brief")), app.Chat.StoredText(orderKey(key, "criteria"))
-			drafts[key] = &assignmentDraft{qualityCheck: core.NewSignal(cx, ""), designCheck: core.NewSignal(cx, ""), check: core.NewSignal(cx, ""), brief: core.NewSignal(cx, brief), criteria: core.NewSignal(cx, criteria), keptBrief: brief, keptCriteria: criteria}
+			drafts[key] = &assignmentDraft{qualityCheck: core.NewSignal(cx, ""), designCheck: core.NewSignal(cx, ""), check: core.NewSignal(cx, ""), objective: core.NewSignal(cx, ""), signals: core.NewSignal(cx, ""), brief: core.NewSignal(cx, brief), criteria: core.NewSignal(cx, criteria), keptBrief: brief, keptCriteria: criteria}
 		}
 		return drafts[key]
 	}
@@ -424,6 +416,8 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	check := func() string { return draft().check.Get() }
 	qualityCheck := func() string { return draft().qualityCheck.Get() }
 	designCheck := func() string { return draft().designCheck.Get() }
+	objective := func() string { return draft().objective.Get() }
+	signals := func() string { return draft().signals.Get() }
 	hasDraft := func() bool {
 		return brief() != "" || criteria() != "" || check() != "" || designCheck() != "" || qualityCheck() != ""
 	}
@@ -750,7 +744,6 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	cyclePreview := core.NewSignal(cx, false)
 	cycleBudget := core.NewSignal(cx, "")
 	cycleTurns := core.NewSignal(cx, "")
-	signals := core.NewSignal(cx, "")
 	autoRelease := core.NewSignal(cx, false)
 	autoRounds := core.NewSignal(cx, "")
 	repairs := core.NewSignal(cx, "")
@@ -760,9 +753,8 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	headModels := core.NewSignal(cx, "")
 	recruitHeads := core.NewSignal(cx, false)
 	managed := core.NewSignal(cx, false)
-	objective := core.NewSignal(cx, "")
 	invalidCycle := func() bool {
-		if count(cycleTurns.Get(), protocol.MaxStudioTurns) < 0 || len(designCheck()) > 4096 || len(signals.Get()) > 4096 || count(turnMinutes.Get(), protocol.MaxStudioTurnMinutes) < 0 || count(checkMinutes.Get(), protocol.MaxStudioCheckMinutes) < 0 {
+		if count(cycleTurns.Get(), protocol.MaxStudioTurns) < 0 || len(designCheck()) > 4096 || len(signals()) > 4096 || count(turnMinutes.Get(), protocol.MaxStudioTurnMinutes) < 0 || count(checkMinutes.Get(), protocol.MaxStudioCheckMinutes) < 0 {
 			return true
 		}
 		if _, err := protocol.ParseStudioHeads(headModels.Get()); recruitHeads.Get() && err != nil {
@@ -772,7 +764,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 			return false
 		}
 		rounds, watch := count(autoRounds.Get(), protocol.MaxStudioAutoRounds), count(watchHours.Get(), protocol.MaxStudioWatchHours)
-		return len(qualityCheck()) > 4096 || rounds < 0 || rounds > 0 && strings.TrimSpace(objective.Get()) == "" || count(repairs.Get(), protocol.MaxStudioRepairs) < 0 || watch < 0 || watch > 0 && (rounds == 0 || strings.TrimSpace(signals.Get()) == "")
+		return len(qualityCheck()) > 4096 || rounds < 0 || rounds > 0 && strings.TrimSpace(objective()) == "" || count(repairs.Get(), protocol.MaxStudioRepairs) < 0 || watch < 0 || watch > 0 && (rounds == 0 || strings.TrimSpace(signals()) == "")
 	}
 	missingMandate := func() bool {
 		if !managed.Get() {
@@ -830,7 +822,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 			order.BudgetUSD = budget(cycleBudget.Get())
 			order.MaxTurns = count(cycleTurns.Get(), protocol.MaxStudioTurns)
 			if order.ProjectID != "" {
-				order.Signals = strings.TrimSpace(signals.Get())
+				order.Signals = strings.TrimSpace(signals())
 				order.DesignCheck = strings.TrimSpace(designCheck())
 			}
 			order.RecruitHeads = recruitHeads.Get()
@@ -844,7 +836,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 				if order.ProjectID != "" {
 					order.QualityCheck = strings.TrimSpace(qualityCheck())
 				}
-				order.Objective = strings.TrimSpace(objective.Get())
+				order.Objective = strings.TrimSpace(objective())
 				order.AutoRelease = autoRelease.Get()
 				order.AutoRounds = count(autoRounds.Get(), protocol.MaxStudioAutoRounds)
 				order.Repairs = count(repairs.Get(), protocol.MaxStudioRepairs)
@@ -870,7 +862,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 			}
 			if submitted == draft() {
 				if cycle {
-					objective.Set("")
+					submitted.objective.Set("")
 				}
 				cyclePreview.Set(false)
 				managed.Set(false)
@@ -1530,6 +1522,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 				return label
 			}, 13, ui.Medium, colors.Text))
 			if m.Phase == "stopped" && m.BudgetReached() {
+				raiseText, raiseTurns := notesFor("raise/"+it.ID), notesFor("raise-turns/"+it.ID)
 				context = append(context, look.Field(motion.Input{TestID: "studio-raise", Value: raiseText.Get, OnChange: raiseText.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }}), look.Field(motion.Input{TestID: "studio-raise-turns", Value: raiseTurns.Get, OnChange: raiseTurns.Set, LabelFunc: func() string { return locales.StudioTurnCeiling(cx) }}), look.Run(motion.Action{TestID: "studio-fund", Icon: lucide.RefreshCw, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioRaiseBudget(cx) }, Disabled: func() bool {
 					v, n := budget(raiseText.Get()), count(raiseTurns.Get(), protocol.MaxStudioTurns)
 					return game.Busy.Get() || !protocol.ValidStudioBudget(v) || n < 0 || v <= 0 && n <= 0
@@ -1869,6 +1862,8 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		}
 		manage := func(index int) core.Node {
 			key := fmt.Sprintf("%s-%d", it.ID, index)
+			// Each mission has a form of its own, which is open for the member that manageKey names.
+			manageKey, editGroup, editRole, editTitle, editDeps, editCap := notesFor("manage/"+it.ID), notesFor("edit-group/"+it.ID), notesFor("edit-role/"+it.ID), notesFor("edit-title/"+it.ID), notesFor("edit-deps/"+it.ID), notesFor("edit-cap/"+it.ID)
 			return core.Dynamic(func(cx *core.Scope) core.Node {
 				if manageKey.Get() != key {
 					label := locales.StudioAdjust
@@ -1895,14 +1890,15 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 					return look.Field(motion.Input{TestID: "studio-edit-" + id, Value: value, OnChange: func(v string) { confirmEdit.Set(""); set(v) }, LabelFunc: func() string { return label(cx) }})
 				}
 				action := func(kind string, label func(*core.Scope) string) core.Node {
+					confirm := key + "/" + kind
 					return look.Act("studio-edit-"+kind, lucide.NotebookPen, func() string {
-						if confirmEdit.Get() == kind {
+						if confirmEdit.Get() == confirm {
 							return locales.StudioApplyChange(cx) + " · " + label(cx)
 						}
 						return label(cx)
 					}, func() {
-						if confirmEdit.Get() != kind {
-							confirmEdit.Set(kind)
+						if confirmEdit.Get() != confirm {
+							confirmEdit.Set(confirm)
 							return
 						}
 						req := protocol.StudioControl{Action: kind, Member: index, Group: editGroup.Get(), Role: editRole.Get(), Assignment: editTitle.Get()}
@@ -2251,10 +2247,10 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		if missingMandate() {
 			return locales.StudioManagedNeeds(cx)
 		}
-		if len([]rune(strings.TrimSpace(objective.Get()))) > 500 {
+		if len([]rune(strings.TrimSpace(objective()))) > 500 {
 			return locales.StudioObjectiveLimit(cx)
 		}
-		if strings.TrimSpace(objective.Get()) != "" {
+		if strings.TrimSpace(objective()) != "" {
 			return locales.StudioObjectiveRules(cx)
 		}
 		return locales.StudioManagedRules(cx)
@@ -2264,7 +2260,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	}
 	cannotDeliver := func() bool { return cannotDispatch() || missingCheck() }
 	cannotCycle := func() bool {
-		return cannotQueue() || missingCheck() || missingMandate() || invalidCycle() || managed.Get() && len([]rune(strings.TrimSpace(objective.Get()))) > 500 || !protocol.ValidStudioBudget(budget(cycleBudget.Get()))
+		return cannotQueue() || missingCheck() || missingMandate() || invalidCycle() || managed.Get() && len([]rune(strings.TrimSpace(objective()))) > 500 || !protocol.ValidStudioBudget(budget(cycleBudget.Get()))
 	}
 	// The team size menu offers one to the company's specialists per room.
 	seatLimits := func() []core.Node {
@@ -2388,7 +2384,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 				core.View{Style: row, Children: []core.Node{
 					motion.Action{TestID: "studio-enqueue", Icon: lucide.Plus, Size: ui.SizeSmall, TextFunc: func() string { return locales.StudioAddQueue(cx) }, Disabled: cannotQueue, OnPress: func() { dispatch(false, true, false) }},
 					core.Show{When: canCycle, Then: func(cx *core.Scope) core.Node {
-						return small("studio-cycle", lucide.GitBranch, func() string { return locales.StudioCycle(cx) }, func() { objective.Set(""); managed.Set(false); cyclePreview.Set(!cyclePreview.Get()) })
+						return small("studio-cycle", lucide.GitBranch, func() string { return locales.StudioCycle(cx) }, func() { draft().objective.Set(""); managed.Set(false); cyclePreview.Set(!cyclePreview.Get()) })
 					}},
 				}},
 				core.Show{When: func() bool { return canCycle() && cyclePreview.Get() }, Then: func(cx *core.Scope) core.Node {
@@ -2400,7 +2396,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 							if !managed.Get() {
 								return theme.Textf(func() string { return locales.StudioCyclePlan(cx) }, 13, ui.Medium, colors.Text)
 							}
-							return motion.Input{TestID: "studio-objective", Value: objective.Get, OnChange: objective.Set, LabelFunc: func() string { return locales.StudioObjective(cx) }, PlaceholderFunc: func() string { return locales.StudioObjectiveHint(cx) }}
+							return motion.Input{TestID: "studio-objective", Value: objective, OnChange: func(v string) { draft().objective.Set(v) }, LabelFunc: func() string { return locales.StudioObjective(cx) }, PlaceholderFunc: func() string { return locales.StudioObjectiveHint(cx) }}
 						}),
 						small("studio-managed", lucide.Crown, func() string {
 							if managed.Get() {
@@ -2438,7 +2434,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 							return motion.Input{TestID: "studio-design-check", Value: designCheck, OnChange: func(v string) { draft().designCheck.Set(v) }, LabelFunc: func() string { return locales.StudioDesignCheck(cx) }, PlaceholderFunc: func() string { return locales.StudioDesignCheckHint(cx) }}
 						}},
 						core.Show{When: func() bool { return project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-							return motion.Input{TestID: "studio-signals", Value: signals.Get, OnChange: signals.Set, LabelFunc: func() string { return locales.StudioSignals(cx) }, PlaceholderFunc: func() string { return locales.StudioSignalsHint(cx) }}
+							return motion.Input{TestID: "studio-signals", Value: signals, OnChange: func(v string) { draft().signals.Set(v) }, LabelFunc: func() string { return locales.StudioSignals(cx) }, PlaceholderFunc: func() string { return locales.StudioSignalsHint(cx) }}
 						}},
 						core.Show{When: func() bool { return managed.Get() && project.Get() != "" && candidate().Provider != "demo" }, Then: func(cx *core.Scope) core.Node {
 							return motion.Input{TestID: "studio-quality-check", Value: qualityCheck, OnChange: func(v string) { draft().qualityCheck.Set(v) }, LabelFunc: func() string { return locales.StudioQualityCheck(cx) }, PlaceholderFunc: func() string { return locales.StudioQualityCheckHint(cx) }}
@@ -2645,7 +2641,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 			if to == from || hasDraft() {
 				return
 			}
-			for _, move := range [][2]*core.Signal[string]{{from.brief, to.brief}, {from.criteria, to.criteria}, {from.check, to.check}, {from.designCheck, to.designCheck}, {from.qualityCheck, to.qualityCheck}} {
+			for _, move := range [][2]*core.Signal[string]{{from.brief, to.brief}, {from.criteria, to.criteria}, {from.check, to.check}, {from.designCheck, to.designCheck}, {from.qualityCheck, to.qualityCheck}, {from.objective, to.objective}, {from.signals, to.signals}} {
 				move[1].Set(move[0].Get())
 				move[0].Set("")
 			}
@@ -2727,8 +2723,8 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 				},
 				Native: native, Kickoff: kickoff, Members: text(memberText), Parallel: text(parallelText), Quotas: text(quotaText), Budget: text(budgetText), SwarmHint: swarmHint,
 				CanCycle: canCycle, Cycling: cyclePreview, Managed: managed, Recruit: recruitHeads, Release: autoRelease, CycleHint: cycleHint,
-				Objective: text(objective), CycleBudget: text(cycleBudget), CycleTurns: text(cycleTurns), TurnMinutes: text(turnMinutes), CheckMinutes: text(checkMinutes),
-				Heads: text(headModels), Signals: text(signals), Rounds: text(autoRounds), Repairs: text(repairs), Watch: text(watchHours),
+				Objective: written(objective, func(d *assignmentDraft) *core.Signal[string] { return d.objective }), CycleBudget: text(cycleBudget), CycleTurns: text(cycleTurns), TurnMinutes: text(turnMinutes), CheckMinutes: text(checkMinutes),
+				Heads: text(headModels), Signals: written(signals, func(d *assignmentDraft) *core.Signal[string] { return d.signals }), Rounds: text(autoRounds), Repairs: text(repairs), Watch: text(watchHours),
 				Dispatch: dispatch, CannotDispatch: cannotDispatch, CannotDeliver: cannotDeliver, CannotQueue: cannotQueue, CannotSave: cannotSave, CannotCycle: cannotCycle,
 				Save: savePlan, Plans: plans.Get, DeletePlan: deletePlan, LoadPlan: loadPlan,
 				PlanPlace: func(p companydata.StudioPlan) string {

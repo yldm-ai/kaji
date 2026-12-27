@@ -30,6 +30,9 @@ const (
 	// MsgControlPromoteReq makes the daemon that is asked the control computer of its fleet. The answer is a PlacementControl for the one before, empty when there was none.
 	MsgControlPromoteReq  = "control.promote.request"
 	MsgControlPromoteResp = "control.promote.response"
+	// MsgControlSeenReq asks a daemon which control computer it follows and whether that answers it. A standby asks before it takes over.
+	MsgControlSeenReq  = "control.seen.request"
+	MsgControlSeenResp = "control.seen.response"
 	// MsgControlDigestReq reads the digest as it is now, and can send it.
 	MsgControlDigestReq  = "control.digest.request"
 	MsgControlDigestResp = "control.digest.response"
