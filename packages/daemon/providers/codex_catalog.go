@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -223,6 +224,41 @@ func capitalize(s string) string {
 		return "Extra High"
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// ReadUsage asks a short-lived `codex app-server` what is left of the plan of its account. Codex signs in by itself, so this also works where its sign-in is in a keychain or has to be renewed first.
+func (c *CodexProvider) ReadUsage(ctx context.Context, launch LaunchOverride) (usage.Observation, error) {
+	bin, prefix, ok := launch.resolve(c.conf.BinaryPath, "codex")
+	if !ok {
+		return usage.Observation{}, errNotInstalled
+	}
+	rpc, err := startStdioRPC(ctx, bin, append(prefix, "app-server"), probeDir(), launch.environ(probeEnv), nil)
+	if err != nil {
+		return usage.Observation{}, err
+	}
+	defer rpc.Close()
+	if _, err := rpc.Call(ctx, "initialize", map[string]any{"clientInfo": map[string]any{"name": "kaji", "version": "0.1.0"}}); err != nil {
+		return usage.Observation{}, err
+	}
+	rpc.Notify("initialized", nil)
+	raw, err := rpc.Call(ctx, "account/rateLimits/read", nil)
+	if err != nil {
+		return usage.Observation{}, err
+	}
+	var resp struct {
+		RateLimits map[string]any            `json:"rateLimits"`
+		ByID       map[string]map[string]any `json:"rateLimitsByLimitId"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return usage.Observation{}, fmt.Errorf("account/rateLimits/read: %w", err)
+	}
+	// The limit of a single model has an ID of its own.
+	limits := resp.RateLimits
+	if id := stringField(limits, "limitId"); id != "" && id != "codex" {
+		limits = resp.ByID["codex"]
+	}
+	obs, _ := readCodexRateLimitUsage(limits)
+	return obs, nil
 }
 
 // FetchCatalog asks a short-lived `codex app-server` for model/list and collaborationMode/list.

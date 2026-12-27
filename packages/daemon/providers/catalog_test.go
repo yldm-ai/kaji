@@ -216,6 +216,10 @@ func runFakeCodexCatalogServer() {
 				{"name": "Code", "mode": "code"},
 				{"name": "Plan", "mode": "plan", "developer_instructions": "plan only"},
 			}})
+		case "account/rateLimits/read":
+			own := map[string]any{"limitId": "codex", "planType": "pro", "primary": map[string]any{"usedPercent": 12, "windowDurationMins": 300, "resetsAt": 4102444800}, "credits": map[string]any{"balance": "7.5"}}
+			model := map[string]any{"limitId": "codex_spark", "limitName": "Spark", "primary": map[string]any{"usedPercent": 99, "windowDurationMins": 300}}
+			reply(map[string]any{"rateLimits": model, "rateLimitsByLimitId": map[string]any{"codex": own, "codex_spark": model}})
 		case "thread/start":
 			b, _ := json.Marshal(params["config"])
 			threadConfig = string(b)
@@ -226,6 +230,25 @@ func runFakeCodexCatalogServer() {
 			text := fmt.Sprintf("tier=%v mode=%v config=%s", params["serviceTier"], mode["mode"], threadConfig)
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "item/completed", "params": map[string]any{"item": map[string]any{"id": "msg-1", "type": "agentMessage", "text": text}}})
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "turn/completed", "params": map[string]any{"turn": map[string]any{"id": "turn-1", "status": "completed"}}})
+		}
+	}
+}
+
+func TestCodexTellsItsOwnUsage(t *testing.T) {
+	reg := NewRegistry(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{"codex": {BinaryPath: writeHelperWrapper(t, "codex-catalog")}}})
+	t.Cleanup(reg.Close)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	got, err := reg.CodexUsage(ctx, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Plan != "pro" || len(got.Windows) != 1 || got.Windows[0].ID != "five_hour" || got.Windows[0].UsedPercent != 12 || got.Windows[0].ResetAt != "2100-01-01T00:00:00Z" || len(got.Balances) != 1 || got.Balances[0].Used != 7.5 {
+		t.Errorf("usage = %+v", got)
+	}
+	for _, id := range []string{"claude", "everyapi-codex", "none"} {
+		if _, err := reg.CodexUsage(ctx, id); err == nil {
+			t.Errorf("%s has a Codex account", id)
 		}
 	}
 }
