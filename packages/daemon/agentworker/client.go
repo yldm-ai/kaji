@@ -5,6 +5,7 @@ package agentworker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"sync"
@@ -74,7 +75,11 @@ type client struct {
 	activity  activity
 	idleSince time.Time
 	startedAt time.Time
-	gone      chan struct{}
+	// cgroup counts the processes of the worker, and kills how many of them the kernel had ended for want of memory when the worker was attached. outOfMemory is set before gone is closed.
+	cgroup      cgroup
+	kills       uint64
+	outOfMemory bool
+	gone        chan struct{}
 	// applied is closed once run applied the last event it can.
 	applied chan struct{}
 }
@@ -122,6 +127,13 @@ func (c *client) begin() {
 	}()
 }
 
+func (c *client) countIn(g cgroup) {
+	kills := g.kills()
+	c.mu.Lock()
+	c.cgroup, c.kills = g, kills
+	c.mu.Unlock()
+}
+
 func (c *client) receive(r *stdiorpc.Request) {
 	if r.Method != methodEvents {
 		_ = r.Reply(nil, stdiorpc.MethodNotFound("unknown method "+r.Method))
@@ -148,6 +160,8 @@ func (c *client) end() {
 		return
 	}
 	c.over = true
+	// The cgroup goes with the last program of the worker, so this cannot wait.
+	c.outOfMemory = c.cgroup.kills() > c.kills
 	detached := c.detached
 	c.cond.Broadcast()
 	c.mu.Unlock()
@@ -354,6 +368,9 @@ func (c *client) wait(ctx context.Context, t *clientTurn) (providers.TurnResult,
 					return providers.TurnResult{Undelivered: undelivered()}, providers.ErrTurnDetached
 				case ctx.Err() != nil:
 					return providers.TurnResult{Undelivered: undelivered()}, ctx.Err()
+				}
+				if c.outOfMemory {
+					return providers.TurnResult{Undelivered: undelivered()}, fmt.Errorf("%w: %w", errWorkerGone, errOutOfMemory)
 				}
 				return providers.TurnResult{Undelivered: undelivered()}, c.host.workerGone(c.sessionID)
 			}
