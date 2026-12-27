@@ -270,7 +270,7 @@ type HookEvent struct {
 	Auth      *HookAuth      `json:"auth,omitempty"`
 	// Test says that nothing happened: somebody asked for a sample with `kaji control test`.
 	Test bool `json:"test,omitempty"`
-	// Error says why a host is offline, when known.
+	// Error says why a host is offline, when known, and why a session failed, on session.failed and with the states failed and waiting_reset of session.state.
 	Error string `json:"error,omitempty"`
 	// Digest is set on control.digest.
 	Digest *ControlDigest `json:"digest,omitempty"`
