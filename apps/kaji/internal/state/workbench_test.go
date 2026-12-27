@@ -16,6 +16,9 @@ func newWorkbenchTestState(t *testing.T) *AppState {
 	if s.Shell.FocusMode == nil {
 		s.Shell.FocusMode = core.NewSignal(s.Scope, false)
 	}
+	if s.FocusedTerminalID == nil {
+		s.FocusedTerminalID = core.NewSignal(s.Scope, "")
+	}
 	return s
 }
 
