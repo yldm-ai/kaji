@@ -13,6 +13,7 @@ func (m *Manager) WithoutHeldSessions(list []protocol.ProviderSessionSummary) []
 	type key struct{ provider, id string }
 	held := make(map[key]bool)
 	m.mu.RLock()
+	reg := m.registry
 	sessions := make([]*liveSession, 0, len(m.sessions))
 	for _, la := range m.sessions {
 		sessions = append(sessions, la)
@@ -21,7 +22,7 @@ func (m *Manager) WithoutHeldSessions(list []protocol.ProviderSessionSummary) []
 	for _, la := range sessions {
 		la.mu.Lock()
 		if p := la.snap.Persistence; p != nil {
-			held[key{p.Provider, p.ProviderSessionID}] = true
+			held[key{reg.SessionLister(p.Provider), p.ProviderSessionID}] = true
 		}
 		la.mu.Unlock()
 	}
