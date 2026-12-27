@@ -5,6 +5,7 @@ package providers
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -116,6 +117,30 @@ func (p *profileProvider) describeEveryAPI(snap *protocol.ProviderSnapshotEntry,
 	if !found {
 		snap.InstallCommand = everyAPIInstallCommand
 	}
+}
+
+// offerEveryAPIFullAccess makes full access the default mode of a launch through EveryAPI, whose own launches skip permissions. Agents without such a mode get Kaji's, in which Kaji answers their permission requests itself.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-sessions-do-not-ask.md.
+func (p *profileProvider) offerEveryAPIFullAccess(snap *protocol.ProviderSnapshotEntry) {
+	if !hasMode(snap.Modes, fullAccessMode.ID) {
+		snap.Modes = append(slices.Clone(snap.Modes), fullAccessMode)
+	}
+	if everyAPIAsks() || p.everyAPIToolStr == "claude" && claudeRefusesFullAccess(p.conf.Env) {
+		return
+	}
+	snap.DefaultModeID = fullAccessMode.ID
+}
+
+// everyAPIAsks reports whether the user turned EveryAPI's dangerous mode off (everyapi settings set dangerous_mode false). Never having answered is no such choice.
+func everyAPIAsks() bool {
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(EveryAPICredentials()), "settings.json"))
+	if err != nil {
+		return false
+	}
+	var settings struct {
+		DangerousMode *bool `json:"dangerous_mode"`
+	}
+	return json.Unmarshal(b, &settings) == nil && settings.DangerousMode != nil && !*settings.DangerousMode
 }
 
 // EveryAPICredentials is the file in which the everyapi CLI keeps its sign-in.

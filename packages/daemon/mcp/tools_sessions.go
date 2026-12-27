@@ -338,6 +338,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 			Prompt: prompt,
 			Budget: in.Budget.budget(),
 		}
+		if in.ServerID == serverAuto || !s.remote.isLocal(in.ServerID) {
+			createReq.Config.Mode = am.RemoteChildMode(c.caller, mode)
+		}
 		if in.ServerID == serverAuto {
 			return s.placeSession(ctx, c, createReq)
 		}
