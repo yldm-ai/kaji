@@ -284,3 +284,49 @@ func TestDamagedTimelineItemLeavesTheOthersToAFork(t *testing.T) {
 		t.Errorf("a session with only a damaged message has something to hand over: %v, %v", ok, err)
 	}
 }
+
+// A damaged record cannot run, so it keeps neither an import from stopping the rest nor a start from taking up the runs that were under way.
+func TestDamagedRecordsDoNotKeepTheOthersFromStopping(t *testing.T) {
+	st, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	must := func(_ any, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"good", "bad"} {
+		must(st.SaveSchedule(protocol.Schedule{ID: id, Name: id, Cron: "0 3 * * *"}))
+		must(st.SaveBot(protocol.Bot{ID: id, Handle: id, Name: id}))
+		must(st.SaveBotItem(protocol.BotItem{ID: id, BotID: id, Status: protocol.BotItemPlanned}))
+		must(st.SaveBoard(protocol.Board{ID: id, Name: id, AutoRun: protocol.BoardAutoRun{Enabled: true}}))
+		must(st.SaveSession(protocol.SessionSnapshot{ID: id, Cwd: "/work", QueuedMessages: []protocol.QueuedMessage{{ID: "q", Text: "queued"}}, Goal: &protocol.SessionGoal{Objective: "finish", Status: protocol.GoalActive}}))
+		must(st.SaveWorkflow(protocol.WorkflowSpec{ID: id, Name: id, Trigger: "cron:0 3 * * *"}))
+		must(nil, st.SaveWorkflowRun(protocol.WorkflowRun{ID: id, WorkflowID: id, Status: "running"}))
+	}
+	tables := []string{"schedules", "bots", "bot_items", "boards", "sessions", "workflows", "workflow_runs"}
+	const broken = `{"id":"bad","title":"cut o`
+	for _, table := range tables {
+		must(st.db.Exec(`UPDATE `+table+` SET data = ? WHERE id = 'bad'`, broken))
+	}
+
+	if runs, err := st.ListUnfinishedWorkflowRuns(""); err != nil || len(runs) != 1 || runs[0].ID != "good" {
+		t.Errorf("unfinished runs = %+v, %v", runs, err)
+	}
+	stopped, err := st.StopOwnWork()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Stopped{Schedules: 1, Bots: 1, Boards: 1, Goals: 1, Messages: 1, WorkflowRuns: 1, Workflows: 1}); stopped != want {
+		t.Errorf("stopped = %+v, want %+v", stopped, want)
+	}
+	for _, table := range tables {
+		var raw string
+		if err := st.db.QueryRow(`SELECT data FROM ` + table + ` WHERE id = 'bad'`).Scan(&raw); err != nil || raw != broken {
+			t.Errorf("the damaged row in %s became %q, %v", table, raw, err)
+		}
+	}
+}

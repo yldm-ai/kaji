@@ -179,7 +179,7 @@ func dataFileStopped(cx *core.Scope, res state.DataFileResult) string {
 		text func(*core.Scope, int) string
 	}{
 		{st.Schedules, locales.DataFileSchedules}, {st.Bots, locales.DataFileBots}, {st.Boards, locales.DataFileBoards},
-		{st.Goals, locales.DataFileGoals}, {st.WorkflowRuns, locales.DataFileWorkflows}, {st.Messages, locales.DataFileMessages},
+		{st.Goals, locales.DataFileGoals}, {st.WorkflowRuns, locales.DataFileWorkflows}, {st.Workflows, locales.DataFileTimedWorkflows}, {st.Messages, locales.DataFileMessages},
 	} {
 		if p.n > 0 {
 			parts = append(parts, p.text(cx, p.n))

@@ -4958,6 +4958,8 @@ dataFileGoals:
   message: "{count, plural, one {# goal} other {# goals}}"
 dataFileWorkflows:
   message: "{count, plural, one {# workflow run} other {# workflow runs}}"
+dataFileTimedWorkflows:
+  message: "{count, plural, one {# workflow with fixed times} other {# workflows with fixed times}}"
 dataFileMessages:
   message: "{count, plural, one {# waiting message} other {# waiting messages}}"
 dataFileExportShort:

@@ -219,6 +219,7 @@ func stoppedText(s store.Stopped) string {
 		{s.Boards, "1 board no longer starts its cards", "%d boards no longer start their cards"},
 		{s.Goals, "1 goal is paused", "%d goals are paused"},
 		{s.WorkflowRuns, "1 workflow run is canceled", "%d workflow runs are canceled"},
+		{s.Workflows, "1 workflow no longer starts by the clock", "%d workflows no longer start by the clock"},
 		{s.Messages, "1 waiting message is left out", "%d waiting messages are left out"},
 	} {
 		switch {

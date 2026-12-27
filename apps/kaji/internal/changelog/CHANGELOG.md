@@ -29,6 +29,7 @@
 - Finished steps of OpenCode, Gemini and other ACP agents keep their command, file and output, and a Pi turn whose model request failed says so instead of ending as if it had worked.
 - A turn that an ACP agent ended early, because it refused the request or reached a limit, says so instead of looking finished, and Muse Code starts with the command and environment you set for it.
 - Codex sessions with sub-agents no longer end their turn early or mix the sub-agents' text into the reply, and imported Codex sessions show their messages and commands and can be continued.
+- Opening a session at the moment its agent starts to write no longer keeps the rest of the conversation from being saved.
 - Stopping a turn or closing a session also ends the commands its agent started, instead of leaving them running on the computer.
 - On Windows, an agent you just installed is found without restarting Kaji.
 - A long turn that fills the context or loses its model goes on by itself like a short one, and a large picture of an earlier message can be marked up again.
@@ -383,6 +384,8 @@
 - An issue in the PR tab's list goes on the project's board with one press, as a card that links back to it; `kaji board add --issue` does the same, and an issue that is on the board already is not added twice.
 - A bot can no longer give a bot it creates more permissions than it has itself.
 - One damaged record no longer hides all your schedules, boards or plugins: the others are listed, and the daemon log names the damaged one.
+- One damaged record no longer keeps you from removing people from a bot's access, holds back the findings of finished reviews, or keeps workflow runs from going on after a restart.
+- A schedule keeps its newest 1,000 runs, so its history no longer grows without end.
 - Deleting a workflow also removes its run history, and a run that was still queued ends as canceled.
 - Bots in a group answer every message, also when several arrive while a bot is still writing or the daemon restarts meanwhile, and no longer post an earlier reply again.
 - The studio reads the whole report of an employee who worked for a long time, instead of stopping the assignment because no report came back.
@@ -421,6 +424,8 @@
 - `kaji daemon export` writes everything Kaji keeps, with your keys, to one file encrypted with a password, and `kaji daemon import` brings it in on another computer; the replaced data is kept and `--undo` brings it back.
 - Stopping `kaji daemon import` or `export` no longer leaves an unpacked copy of your data and keys behind, and the scripts of a bot stay executable on the other computer.
 - An import with `kaji daemon import` that is cut short, as by a power failure, is taken back at the next start, and it waits until no agent works any more.
+- Workflows that start at fixed times no longer run on both computers after an import, and one damaged record no longer keeps the whole import from working.
+- The daily copies of the database go on after the clock of the computer was ahead for a while.
 
 ### Settings and speed
 

@@ -541,6 +541,7 @@ var Parameters = map[string][]string{
 	"DataFileBoards":                    {"count"},
 	"DataFileGoals":                     {"count"},
 	"DataFileWorkflows":                 {"count"},
+	"DataFileTimedWorkflows":            {"count"},
 	"DataFileMessages":                  {"count"},
 	"StorageAtLeast":                    {"size"},
 	"StorageTidy":                       {"size"},
@@ -1248,6 +1249,7 @@ type Translation struct {
 	DataFileBoards                    func(count int) string
 	DataFileGoals                     func(count int) string
 	DataFileWorkflows                 func(count int) string
+	DataFileTimedWorkflows            func(count int) string
 	DataFileMessages                  func(count int) string
 	StorageAtLeast                    func(size string) string
 	StorageTidy                       func(size string) string
@@ -22942,6 +22944,7 @@ func init() {
 		i18n.MessageSpec{Key: "dataFileBoards", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "dataFileGoals", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "dataFileWorkflows", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "dataFileTimedWorkflows", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "dataFileMessages", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "storageAtLeast", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "storageTidy", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
@@ -24407,6 +24410,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DataFileWorkflows != nil {
 		s.DataFileWorkflows = t.DataFileWorkflows
+	}
+	if t.DataFileTimedWorkflows != nil {
+		s.DataFileTimedWorkflows = t.DataFileTimedWorkflows
 	}
 	if t.DataFileMessages != nil {
 		s.DataFileMessages = t.DataFileMessages
@@ -59372,6 +59378,62 @@ func (msgs Messages) DataFileWorkflows(count int) string {
 			return "ワークフロー実行 " + i18n.FormatNumber("ja", float64(count)) + " 件"
 		case "zh-Hans":
 			return i18n.FormatNumber("zh-Hans", float64(count)) + " 次工作流运行"
+		}
+	}
+}
+
+// DataFileTimedWorkflows says "{count, plural, one {# workflow with fixed times} other {# workflows with fixed times}}"
+// in the language the app shows under cx.
+func DataFileTimedWorkflows(cx *core.Scope, count int) string {
+	return For(cx).DataFileTimedWorkflows(count)
+}
+
+// DataFileTimedWorkflows is the package's DataFileTimedWorkflows in the language of msgs.
+func (msgs Messages) DataFileTimedWorkflows(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DataFileTimedWorkflows(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "dataFileTimedWorkflows", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DataFileTimedWorkflows; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "dataFileTimedWorkflows", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DataFileTimedWorkflows; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workflow with fixed times")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" workflows with fixed times")
+			}
+			return b.String()
+		case "ja":
+			return "定時ワークフロー " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个定时工作流"
 		}
 	}
 }

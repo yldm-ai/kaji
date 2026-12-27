@@ -4857,6 +4857,8 @@ dataFileGoals:
   message: "{count} 个目标"
 dataFileWorkflows:
   message: "{count} 次工作流运行"
+dataFileTimedWorkflows:
+  message: "{count} 个定时工作流"
 dataFileMessages:
   message: "{count} 条等待发送的消息"
 dataFileExportShort:

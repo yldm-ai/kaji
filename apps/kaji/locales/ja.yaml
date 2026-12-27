@@ -4857,6 +4857,8 @@ dataFileGoals:
   message: "目標 {count} 件"
 dataFileWorkflows:
   message: "ワークフロー実行 {count} 件"
+dataFileTimedWorkflows:
+  message: "定時ワークフロー {count} 件"
 dataFileMessages:
   message: "待機中のメッセージ {count} 件"
 dataFileExportShort:

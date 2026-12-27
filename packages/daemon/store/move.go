@@ -169,9 +169,11 @@ type Stopped struct {
 	Goals        int64 `json:"goals"`
 	Messages     int64 `json:"messages"`
 	WorkflowRuns int64 `json:"workflowRuns"`
+	// Workflows are those that a clock started. They became manual ones; their YAML still has the times.
+	Workflows int64 `json:"workflows"`
 }
 
-// StopOwnWork pauses everything in the database that starts work without the user, for a copy that runs beside the daemon it was made from: each schedule would run twice, and each waiting message would be sent twice.
+// StopOwnWork pauses everything in the database that starts work without the user, for a copy that runs beside the daemon it was made from: each schedule would run twice, and each waiting message would be sent twice. A record that does not parse stays as it is: nothing can run it.
 func (s *Store) StopOwnWork() (Stopped, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -181,21 +183,22 @@ func (s *Store) StopOwnWork() (Stopped, error) {
 	}
 	defer tx.Rollback()
 	var out Stopped
-	if err := tx.QueryRow(`SELECT COALESCE(SUM(COALESCE(json_array_length(data, '$.laterMessages'), 0) + COALESCE(json_array_length(data, '$.queuedMessages'), 0)), 0) FROM sessions`).Scan(&out.Messages); err != nil {
+	if err := tx.QueryRow(`SELECT COALESCE(SUM(CASE WHEN json_valid(data) THEN COALESCE(json_array_length(data, '$.laterMessages'), 0) + COALESCE(json_array_length(data, '$.queuedMessages'), 0) END), 0) FROM sessions`).Scan(&out.Messages); err != nil {
 		return Stopped{}, err
 	}
 	for _, step := range []struct {
 		count *int64
 		query string
 	}{
-		{&out.Schedules, `UPDATE schedules SET data = json_set(data, '$.paused', json('true')) WHERE NOT COALESCE(json_extract(data, '$.paused'), 0)`},
-		{&out.Bots, `UPDATE bots SET data = json_set(data, '$.paused', json('true')) WHERE NOT COALESCE(json_extract(data, '$.paused'), 0)`},
-		{nil, `UPDATE bot_items SET data = json_set(data, '$.studio.autoResume', json('false')) WHERE json_extract(data, '$.studio.autoResume')`},
-		{&out.Boards, `UPDATE boards SET data = json_set(data, '$.autoRun.enabled', json('false')) WHERE json_extract(data, '$.autoRun.enabled')`},
-		{&out.Goals, `UPDATE sessions SET data = json_set(data, '$.goal.status', 'paused') WHERE json_extract(data, '$.goal.status') IN ('active', 'usageLimited')`},
-		{nil, `UPDATE sessions SET data = json_remove(data, '$.laterMessages', '$.queuedMessages', '$.labels.resume_on_startup')`},
-		{nil, `UPDATE sessions SET data = json_set(data, '$.usageLimit.autoResume', json('false')) WHERE json_extract(data, '$.usageLimit.autoResume')`},
-		{&out.WorkflowRuns, `UPDATE workflow_runs SET data = json_set(json_remove(data, '$.pendingGate'), '$.status', 'canceled') WHERE json_extract(data, '$.status') IN ('queued', 'running', 'waiting_gate')`},
+		{&out.Schedules, `UPDATE schedules SET data = json_set(data, '$.paused', json('true')) WHERE CASE WHEN json_valid(data) THEN NOT COALESCE(json_extract(data, '$.paused'), 0) END`},
+		{&out.Bots, `UPDATE bots SET data = json_set(data, '$.paused', json('true')) WHERE CASE WHEN json_valid(data) THEN NOT COALESCE(json_extract(data, '$.paused'), 0) END`},
+		{nil, `UPDATE bot_items SET data = json_set(data, '$.studio.autoResume', json('false')) WHERE CASE WHEN json_valid(data) THEN json_extract(data, '$.studio.autoResume') END`},
+		{&out.Boards, `UPDATE boards SET data = json_set(data, '$.autoRun.enabled', json('false')) WHERE CASE WHEN json_valid(data) THEN json_extract(data, '$.autoRun.enabled') END`},
+		{&out.Goals, `UPDATE sessions SET data = json_set(data, '$.goal.status', 'paused') WHERE CASE WHEN json_valid(data) THEN json_extract(data, '$.goal.status') IN ('active', 'usageLimited') END`},
+		{nil, `UPDATE sessions SET data = json_remove(data, '$.laterMessages', '$.queuedMessages', '$.labels.resume_on_startup') WHERE json_valid(data)`},
+		{nil, `UPDATE sessions SET data = json_set(data, '$.usageLimit.autoResume', json('false')) WHERE CASE WHEN json_valid(data) THEN json_extract(data, '$.usageLimit.autoResume') END`},
+		{&out.WorkflowRuns, `UPDATE workflow_runs SET data = json_set(json_remove(data, '$.pendingGate'), '$.status', 'canceled') WHERE CASE WHEN json_valid(data) THEN json_extract(data, '$.status') IN ('queued', 'running', 'waiting_gate') END`},
+		{&out.Workflows, `UPDATE workflows SET data = json_set(data, '$.trigger', 'manual') WHERE CASE WHEN json_valid(data) THEN trim(json_extract(data, '$.trigger'), char(9, 10, 13, 32)) LIKE 'cron:%' END`},
 		{nil, `DELETE FROM swarms`},
 		{nil, `DELETE FROM finish_subscriptions`},
 		{nil, `DELETE FROM parent_questions`},
