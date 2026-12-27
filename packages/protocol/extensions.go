@@ -442,7 +442,7 @@ type WorkflowRun struct {
 	ID          string             `json:"id"`
 	WorkflowID  string             `json:"workflowId"`
 	Name        string             `json:"name"`
-	Status      string             `json:"status"` // "queued" | "running" | "waiting_gate" | "completed" | "failed" | "canceled"
+	Status      string             `json:"status"` // "queued" | "running" | "waiting_gate" | "completed" | "failed" | "canceled" | "skipped"
 	Cwd         string             `json:"cwd"`
 	Variables   map[string]string  `json:"variables,omitempty"`
 	Steps       []WorkflowStepRun  `json:"steps"`
@@ -450,6 +450,8 @@ type WorkflowRun struct {
 	Error       string             `json:"error,omitempty"`
 	StartedAt   time.Time          `json:"startedAt"`
 	FinishedAt  *time.Time         `json:"finishedAt,omitempty"`
+	// Skips is how many starts of a cron trigger in a row a "skipped" run stands for.
+	Skips int `json:"skips,omitempty"`
 
 	WorkflowMachineRunFields
 }

@@ -49,7 +49,7 @@ func standalone(cx *core.Scope, app *state.AppState) Surface {
 	}
 }
 
-const sidebarWidth core.Points = 264
+const sidebarWidth core.Points = 248
 
 // workbench fills Kaji Desktop's window as an editor's: the projects and their sessions at the left, the conversation in the middle, files, diffs and other tools beside it and terminals below.
 func workbench(cx *core.Scope, app *state.AppState, visible func() bool) core.Node {
@@ -59,9 +59,9 @@ func workbench(cx *core.Scope, app *state.AppState, visible func() bool) core.No
 	})
 	sheet := explorerSheet(cx, app, func() core.Points {
 		if sidebarShown.Get() {
-			return sidebarWidth + 40
+			return sidebarWidth
 		}
-		return 40
+		return 0
 	})
 	motion.Reflow(cx, func() { sidebarShown.Get() })
 	stretch := core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)}

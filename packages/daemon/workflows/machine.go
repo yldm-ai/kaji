@@ -938,13 +938,13 @@ func (e *Engine) execSessionState(ctx, sctx context.Context, run *protocol.Workf
 		attempt.SessionID = ag.ID
 		persist()
 	}
-	res, err := e.sessions.WaitForFinish(sctx, sessionID)
+	res, err := e.sessions.WaitForWork(sctx, sessionID)
 	if err != nil {
 		return protocol.WorkflowOutcomeError, err
 	}
 	if res.TimedOut {
 		if !e.closing.Load() {
-			_ = e.sessions.Abort(sessionID)
+			e.sessions.StopWork(sessionID)
 		}
 		if ctx.Err() != nil {
 			return protocol.WorkflowOutcomeError, ctx.Err()
@@ -956,6 +956,10 @@ func (e *Engine) execSessionState(ctx, sctx context.Context, run *protocol.Workf
 	if res.Canceled {
 		// The session is kept, because its work is not done.
 		return protocol.WorkflowOutcomeError, errSessionStopped
+	}
+	if res.Session.LastError == protocol.TurnCutByExitText {
+		// Nothing goes on with this turn, and what it said before is no result.
+		return protocol.WorkflowOutcomeError, errRunInterrupted
 	}
 	if step.AutoArchive {
 		_, _ = e.sessions.Archive(sessionID, true)

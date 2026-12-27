@@ -402,6 +402,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ShowArchived.Update(func(v bool) bool { return !v })
 		case id == "nav:projects":
 			app.ActiveNav.Set(state.NavProjects)
+		case id == "nav:studio":
+			app.OpenStudio()
 		case id == "nav:automations":
 			app.ActiveNav.Set(state.NavAutomations)
 		case id == "nav:schedules":
@@ -1096,7 +1098,7 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "action:focus-mode", Label: locales.ShellFocusMode(cx), Group: actions, Icon: lucide.Maximize(), Checked: sh.FocusMode.Get()},
 		base.CommandItem{ID: "action:cycle-theme", Label: locales.ShellCycleTheme(cx), Group: actions, Icon: lucide.Palette()},
 		base.CommandItem{ID: "action:whats-new", Label: locales.ShellWhatsNew(cx), Keywords: kwWhatsNew, Group: actions, Icon: lucide.Gift()},
-		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx), Keywords: kwOnboarding, Group: actions, Icon: lucide.Compass()},
+		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx, core.App().Name), Keywords: kwOnboarding, Group: actions, Icon: lucide.Compass()},
 	)
 	if app.SelectedWorkspaceID.Get() != "" {
 		splitPane := app.SplitPane.Get()
@@ -1136,6 +1138,7 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 	out = append(out,
 		base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: navGroup, Icon: lucide.FolderGit2()},
 		base.CommandItem{ID: "nav:bots", Label: locales.BotsSectionTitle(cx), Keywords: kwNavBots, Group: navGroup, Icon: lucide.Bot()},
+		base.CommandItem{ID: "nav:studio", Label: locales.NavStudio(cx), Group: navGroup, Icon: lucide.Gamepad2()},
 		base.CommandItem{ID: "nav:automations", Label: navAutoKW[0], Group: navGroup, Icon: lucide.Timer()},
 		base.CommandItem{ID: "nav:schedules", Label: locales.NavSchedules(cx), Keywords: navAutoKW, Group: navGroup, Icon: lucide.Clock()},
 		base.CommandItem{ID: "nav:workflows", Label: locales.NavWorkflows(cx), Keywords: navAutoKW, Group: navGroup, Icon: lucide.Workflow()},

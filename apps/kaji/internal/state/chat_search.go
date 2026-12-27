@@ -134,7 +134,7 @@ func (s *AppState) SearchArchivedChats() {
 	s.ChatSearchOpen.Set(true)
 }
 
-// OpenChatMatch opens the conversation of a match, on its own computer. An archived one can be read as it is and restored from there.
+// OpenChatMatch opens the conversation of a match at the message that matched, on its own computer. An archived one can be read as it is and restored from there.
 func (s *AppState) OpenChatMatch(m ChatMatch) {
 	s.ChatSearchOpen.Set(false)
 	open := func(workspace string) {
@@ -145,6 +145,10 @@ func (s *AppState) OpenChatMatch(m ChatMatch) {
 		s.ActivePane.Set(PaneChat)
 		if s.sessionUntracked(m.SessionID) == nil {
 			s.readSession(m.SessionID)
+		}
+		// A title belongs to no message.
+		if m.Sequence > 0 {
+			s.JumpToTimelinePrompt(m.SessionID, m.Sequence)
 		}
 	}
 	if m.HostID == "" {

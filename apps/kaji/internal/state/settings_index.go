@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -115,6 +116,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
 	{"general.remote-desktop", SettingsGeneral, locales.Messages.SettingsRemoteDesktop, []string{"remote desktop", "screen", "control", "vnc"}},
 	{"general.session-computer-use", SettingsGeneral, locales.Messages.SettingsSessionComputerUse, []string{"computer use", "sessions", "bots", "mouse", "keyboard", "screenshot"}},
+	{"general.computer-use-asks", SettingsGeneral, locales.Messages.SettingsComputerUseAsks, []string{"computer use", "apps", "allow", "permission"}},
 	{"general.failed-checks", SettingsGeneral, locales.Messages.SettingsFailedChecks, []string{"ci", "checks", "pull request", "pipeline"}},
 	{"general.usage-limit-auto-resume", SettingsGeneral, locales.Messages.SettingsUsageLimitAutoResume, []string{"usage limit", "resume", "quota"}},
 	{"general.review-auto-send", SettingsGeneral, locales.Messages.SettingsReviewAutoSend, []string{"review", "findings"}},
@@ -131,6 +133,7 @@ var SettingsIndex = []SettingEntry{
 	{"appearance.code-font", SettingsAppearance, locales.Messages.SettingsCodeFont, []string{"font", "family", "editor", "monospace"}},
 	{"appearance.chat-width", SettingsAppearance, locales.Messages.SettingsChatWidth, []string{"chat", "conversation", "wide", "width"}},
 	{"appearance.desktop-pet", SettingsAppearance, locales.Messages.PetTitle, []string{"companion", "character", "mascot", "floating"}},
+	{"appearance.tools", SettingsAppearance, locales.Messages.SettingsTools, []string{"hide", "show", "sidebar", "tool bar", "menu", "buttons"}},
 	{"appearance.workspace-tabs", SettingsAppearance, locales.Messages.SettingsShowWorkspaceTabs, []string{"tab row", "workspace"}},
 	{"appearance.color-theme", SettingsAppearance, locales.Messages.ShellThemes, []string{"color", "palette", "theme"}},
 	{"terminal.font", SettingsAppearance, locales.Messages.TerminalFont, []string{"terminal", "font", "family"}},
@@ -225,6 +228,9 @@ var SettingsIndex = []SettingEntry{
 	{"studio.leads", SettingsStudio, locales.Messages.SettingsStudioLeads, []string{"heads", "leads", "names", "cycle"}},
 
 	{"worktrees.folder", SettingsWorktrees, locales.Messages.SettingsWorktreeFolder, []string{"worktree", "folder", "directory", "disk", "path", "location"}},
+	{"worktrees.branch-prefix", SettingsWorktrees, locales.Messages.SettingsBranchPrefix, []string{"git", "branch", "prefix", "name"}},
+	{"worktrees.base", SettingsWorktrees, locales.Messages.SettingsBaseBranch, []string{"git", "branch", "base", "default", "main", "develop"}},
+	{"worktrees.push", SettingsWorktrees, locales.Messages.SettingsPushAfterCommit, []string{"git", "push", "commit", "remote"}},
 	{"cleanup.merged", SettingsWorktrees, locales.Messages.SettingsCleanupMerged, []string{"cleanup", "worktree", "merged"}},
 	{"cleanup.inactive-days", SettingsWorktrees, locales.Messages.SettingsCleanupInactive, []string{"cleanup", "worktree", "archive"}},
 	{"cleanup.inactive-action", SettingsWorktrees, locales.Messages.SettingsCleanupInactiveAction, []string{"cleanup", "archive", "delete"}},
@@ -287,7 +293,7 @@ var SettingsIndex = []SettingEntry{
 	{"about.version", SettingsAbout, locales.Messages.SettingsVersion, []string{"version", "build"}},
 	{"about.local-update", SettingsAbout, locales.Messages.LocalUpdate, []string{"upgrade", "rollback", "build", "source", "本地更新", "构建", "回退"}},
 	{"about.whats-new", SettingsAbout, locales.Messages.ShellWhatsNew, []string{"changelog", "release notes"}},
-	{"about.onboarding", SettingsAbout, locales.Messages.ShellOnboardWelcome, []string{"onboarding", "tour"}},
+	{"about.onboarding", SettingsAbout, func(m locales.Messages) string { return m.ShellOnboardWelcome(core.App().Name) }, []string{"onboarding", "tour"}},
 	{"about.licenses", SettingsAbout, locales.Messages.SettingsLicenses, []string{"license", "open source", "notices"}},
 }
 

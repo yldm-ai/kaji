@@ -34,7 +34,7 @@ type RouteTransport struct {
 func (c *Client) OpenRoute(ctx context.Context, hostID string) (*RouteTransport, error) {
 	rt := &RouteTransport{parent: c, in: make(chan routeFrame, 1024), done: make(chan struct{})}
 	// The route is known before the next frame is read: the host may hang up right behind the reply, and nothing else would end the route.
-	reply, err := c.roundTripThen(ctx, protocol.MsgHubRouteOpenReq, protocol.HostRouteOpenRequest{HostID: hostID}, rt.opened)
+	reply, err := c.startOnDaemon(ctx, protocol.MsgHubRouteOpenReq, protocol.HostRouteOpenRequest{HostID: hostID}, rt.opened, c.closeUnusedRoute)
 	if err == nil {
 		var res protocol.HostRouteOpenResponse
 		err = json.Unmarshal(reply.Data, &res)
@@ -47,6 +47,17 @@ func (c *Client) OpenRoute(ctx context.Context, hostID string) (*RouteTransport,
 		return nil, err
 	}
 	return rt, nil
+}
+
+// closeUnusedRoute closes a route that the daemon opened after its caller stopped waiting. The daemon would keep its connection to the host for as long as this client stays connected.
+func (c *Client) closeUnusedRoute(sm protocol.SessionMessage) {
+	var res protocol.HostRouteOpenResponse
+	if json.Unmarshal(sm.Data, &res) != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = c.Call(ctx, protocol.MsgHubRouteCloseReq, protocol.HostRouteCloseRequest{RouteID: res.RouteID, Reason: "nobody waits for the route"}, nil)
 }
 
 // opened takes the reply to the request that opens the route.
@@ -314,6 +325,12 @@ func (rt *RouteTransport) Read(ctx context.Context) (websocket.MessageType, []by
 	case f := <-rt.in:
 		return f.typ, f.data, nil
 	case <-rt.done:
+		// A frame and the end can both have arrived since the look above, and select takes either.
+		select {
+		case f := <-rt.in:
+			return f.typ, f.data, nil
+		default:
+		}
 		rt.mu.Lock()
 		err := rt.err
 		rt.mu.Unlock()

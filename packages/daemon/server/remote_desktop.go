@@ -32,6 +32,8 @@ func (d *Daemon) startRemoteDesktop(workerBin string) {
 		Devices:         attached,
 		Enabled:         func() bool { return d.cfgMgr.Config().RemoteDesktop },
 		SessionsEnabled: func() bool { return d.cfgMgr.Config().SessionComputerUse },
+		AsksForApps:     func() bool { return d.cfgMgr.Config().ComputerUseAsks },
+		AppAllowed:      d.computerAppAllowed,
 		SessionsChanged: func(sessions []protocol.RemoteDesktopSession) {
 			// The desktop may take a moment to answer, which the stream does not wait for.
 			go d.screenWatchedChanged()
@@ -57,6 +59,9 @@ func (d *Daemon) remoteDesktopConfigChanged(cfg protocol.DaemonConfig) {
 	if !cfg.SessionComputerUse {
 		d.remoteDesktop.SessionsTurnedOff()
 	}
+	if !cfg.SessionComputerUse || !cfg.ComputerUseAsks {
+		d.computerApps.forgetAll()
+	}
 }
 
 // daemonComputerTools serves the computer_* MCP tools from the remote desktop service, which starts after the MCP server is built.
@@ -70,8 +75,8 @@ func (c daemonComputerTools) Screenshot(a remotedesktop.Controller, displayID in
 	return c.d.remoteDesktop.SessionScreenshot(a, displayID)
 }
 
-func (c daemonComputerTools) Input(a remotedesktop.Controller, displayID int, in protocol.RemoteDesktopInput) error {
-	return c.d.remoteDesktop.SessionInput(a, displayID, in)
+func (c daemonComputerTools) Input(a remotedesktop.Controller, displayID int, ins ...protocol.RemoteDesktopInput) error {
+	return c.d.remoteDesktop.SessionInput(a, displayID, ins...)
 }
 
 func (c daemonComputerTools) CanReadControls() bool {
@@ -94,7 +99,7 @@ func (c daemonComputerTools) ControlText(a remotedesktop.Controller, number int,
 func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgRemoteDesktopStatusReq:
-		d.sendSessionReply(client, protocol.MsgRemoteDesktopStatusResp, sm.RequestID, d.remoteDesktop.Status(), nil)
+		d.sendSessionReply(client, protocol.MsgRemoteDesktopStatusResp, sm.RequestID, d.remoteDesktopStatus(), nil)
 	case protocol.MsgRemoteDesktopPermissionsReq:
 		// Older clients send no payload and mean every missing grant.
 		var req protocol.RemoteDesktopPermissionsRequest
@@ -108,7 +113,18 @@ func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.Ses
 			d.sendSessionReply(client, protocol.MsgRemoteDesktopPermissionsResp, sm.RequestID, nil, err)
 			return true
 		}
-		d.sendSessionReply(client, protocol.MsgRemoteDesktopPermissionsResp, sm.RequestID, d.remoteDesktop.Status(), nil)
+		d.sendSessionReply(client, protocol.MsgRemoteDesktopPermissionsResp, sm.RequestID, d.remoteDesktopStatus(), nil)
+	case protocol.MsgRemoteDesktopForgetAppReq:
+		var req protocol.RemoteDesktopForgetAppRequest
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			err = d.forgetComputerApp(req.ID)
+		}
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgRemoteDesktopForgetAppResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgRemoteDesktopForgetAppResp, sm.RequestID, d.remoteDesktopStatus(), nil)
 	case protocol.MsgRemoteDesktopStartReq:
 		var req protocol.RemoteDesktopStartRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {

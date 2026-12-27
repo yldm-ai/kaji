@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -306,22 +305,5 @@ func (d *Daemon) importProjectOn(ctx context.Context, hostID, remote string) (pr
 	// The host ends a clone after GitCloneTimeout and then says so.
 	ctx, cancel := context.WithTimeout(ctx, protocol.GitCloneTimeout+time.Minute)
 	defer cancel()
-	return cli.ImportProject(ctx, protocol.ProjectImportRequest{Repo: withoutLogin(remote)})
-}
-
-// withoutLogin is address without a password, and without a user name unless ssh needs it.
-func withoutLogin(address string) string {
-	if !strings.Contains(address, "://") {
-		return address
-	}
-	u, err := url.Parse(address)
-	if err != nil || u.User == nil {
-		return address
-	}
-	if strings.HasSuffix(u.Scheme, "ssh") {
-		u.User = url.User(u.User.Username())
-	} else {
-		u.User = nil
-	}
-	return u.String()
+	return cli.ImportProject(ctx, protocol.ProjectImportRequest{Repo: gitremote.WithoutLogin(remote)})
 }

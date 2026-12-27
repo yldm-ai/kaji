@@ -695,6 +695,10 @@ func (d *Daemon) importSession(ctx context.Context, req protocol.SessionImportRe
 		return protocol.SessionImportResult{}, err
 	} else if ok && rec.Status == store.SessionImportDone && rec.Result != nil {
 		return *rec.Result, nil
+	} else if ok {
+		if err := d.takeBackSessionImport(req.CopyID); err != nil {
+			return protocol.SessionImportResult{}, fmt.Errorf("what an earlier attempt left could not be removed: %w", err)
+		}
 	}
 	if err := d.store.SaveSessionImport(store.SessionImportRecord{CopyID: req.CopyID, Status: store.SessionImportRunning}); err != nil {
 		return protocol.SessionImportResult{}, err
@@ -719,6 +723,24 @@ func (d *Daemon) importSession(ctx context.Context, req protocol.SessionImportRe
 func copyIDSuffix(copyID string) string {
 	sum := sha256.Sum256([]byte(copyID))
 	return hex.EncodeToString(sum[:])[:8]
+}
+
+// takeBackSessionImport removes the session, the workspace and the worktree an earlier attempt made, when the daemon stopped before that attempt could end. They have the IDs the next attempt uses, and the worktree holds the branch it checks out.
+func (d *Daemon) takeBackSessionImport(copyID string) error {
+	suffix := copyIDSuffix(copyID)
+	if _, ok := d.sessions.Get("se-" + suffix); ok {
+		if err := d.sessions.Delete("se-" + suffix); err != nil {
+			return err
+		}
+	}
+	ws, ok, err := d.store.GetWorkspace("ws-" + suffix)
+	if err != nil || !ok {
+		return err
+	}
+	if _, err := d.archiveWorkspace(ws, true, true); err != nil {
+		return err
+	}
+	return d.waitWorktreeRemoval(ws.ID)
 }
 
 func (d *Daemon) runSessionImport(ctx context.Context, req protocol.SessionImportRequest) (protocol.SessionImportResult, error) {
@@ -764,7 +786,7 @@ func (d *Daemon) runSessionImport(ctx context.Context, req protocol.SessionImpor
 	}
 
 	suffix := copyIDSuffix(req.CopyID)
-	branch, err := d.git.PrepareMoveBranch(ctx, proj.Path, req.Git, files[protocol.SessionMovePartBundle], git.AutoBranchName(req.Session.Title))
+	branch, err := d.git.PrepareMoveBranch(ctx, proj.Path, req.Git, files[protocol.SessionMovePartBundle], d.git.AutoBranchName(req.Session.Title))
 	if err != nil {
 		return protocol.SessionImportResult{}, err
 	}

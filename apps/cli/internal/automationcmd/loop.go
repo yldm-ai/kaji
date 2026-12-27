@@ -142,12 +142,17 @@ func newLoopStopCmd() *cobra.Command {
 					}
 				}
 				stopped := []protocol.Schedule{}
-				for _, id := range ids {
+				var failed error
+				for i, id := range ids {
 					sc, err := cl.StopLoop(ctx, id)
 					if err != nil {
-						return err
+						failed = cmdutil.StoppedAt("stop loop "+id, err, len(ids)-i-1)
+						break
 					}
 					stopped = append(stopped, sc)
+				}
+				if failed != nil && len(stopped) == 0 {
+					return failed
 				}
 				cmdutil.PrintOutput(stopped, func() {
 					if len(stopped) == 0 {
@@ -157,7 +162,7 @@ func newLoopStopCmd() *cobra.Command {
 						fmt.Printf("Stopped loop %s after %s\n", sc.ID, runCount(sc.RunCount))
 					}
 				})
-				return nil
+				return failed
 			})
 		},
 	}

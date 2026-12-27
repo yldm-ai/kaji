@@ -45,13 +45,13 @@ func SettingsLaunchAtLogin(t *testing.T) {
 	// The system keeps an app off that the user turned off there.
 	app.RefuseLaunchAtLogin = true
 	app.Press(toggle)
-	app.WaitFor("text:Your system keeps this off. Turn Kaji on in the system's login items.", 3*time.Second)
+	app.WaitFor("text:Your system keeps this off. Turn the app on in the system's login items.", 3*time.Second)
 	expect(false)
 	app.Screenshot("settings/launch-at-login-refused")
 	app.RefuseLaunchAtLogin = false
 	app.Press(toggle)
 	expect(true)
-	app.WaitForGone("text:Your system keeps this off. Turn Kaji on in the system's login items.", 3*time.Second)
+	app.WaitForGone("text:Your system keeps this off. Turn the app on in the system's login items.", 3*time.Second)
 	app.Press(toggle)
 	expect(false)
 	if app.LaunchAtLogin {
