@@ -28,6 +28,8 @@ const (
 	gcLowDiskRetry = 30 * time.Minute
 	// gcUpkeepInterval is how often old daemon builds and build caches are looked at. A busy host installs a build with every merge and fills a cache with tens of gigabytes an hour, which gc.interval_hours is too long for.
 	gcUpkeepInterval = 30 * time.Minute
+	// gcLowDiskUpkeep replaces it while a disk is low: builds that run fill the space that a collection freed within half an hour.
+	gcLowDiskUpkeep = 10 * time.Minute
 )
 
 var errGCRunning = errors.New("a garbage collection is already in progress")
@@ -110,7 +112,7 @@ func (d *Daemon) StartGC(ctx context.Context) {
 	d.gc.started = started
 	d.gc.mu.Unlock()
 	go func() {
-		var lastLow, lastMerged time.Time
+		var lastLow, lastMerged, last time.Time
 		tick := time.NewTicker(gcTick)
 		defer tick.Stop()
 		for {
@@ -132,22 +134,32 @@ func (d *Daemon) StartGC(ctx context.Context) {
 			if !cfg.Auto {
 				continue
 			}
-			trigger := ""
-			switch {
-			case now.Sub(lastLow) >= gcLowDiskRetry && d.gcDiskLow(cfg):
-				trigger, lastLow = protocol.GCTriggerLowDisk, now
-			case !now.Before(d.gc.due(cfg)):
-				trigger = protocol.GCTriggerScheduled
-			case !now.Before(d.gc.upkeepDue()):
-				trigger = protocol.GCTriggerUpkeep
-			default:
+			trigger := d.gc.trigger(cfg, now, last, lastLow, d.gcDiskLow(cfg))
+			if trigger == "" {
 				continue
+			}
+			last = now
+			if trigger == protocol.GCTriggerLowDisk {
+				lastLow = now
 			}
 			if _, err := d.collectGarbage(ctx, trigger, false); err != nil && ctx.Err() == nil && !errors.Is(err, errGCRunning) {
 				d.logger().Warn("garbage collection", "trigger", trigger, "err", err)
 			}
 		}
 	}()
+}
+
+// trigger says which collection to start now, "" for none. last is when this process started the last one, and lastLow the last one for a low disk.
+func (g *collector) trigger(cfg protocol.GCConfig, now, last, lastLow time.Time, low bool) string {
+	switch {
+	case low && now.Sub(lastLow) >= gcLowDiskRetry:
+		return protocol.GCTriggerLowDisk
+	case !now.Before(g.due(cfg)):
+		return protocol.GCTriggerScheduled
+	case !now.Before(g.upkeepDue()), low && now.Sub(last) >= gcLowDiskUpkeep:
+		return protocol.GCTriggerUpkeep
+	}
+	return ""
 }
 
 // due is when the next scheduled collection is: an interval after the last one, also when the daemon restarted since.

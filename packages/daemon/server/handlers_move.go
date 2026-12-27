@@ -490,12 +490,13 @@ func (d *Daemon) cancelSessionMove(moveID string) error {
 
 // listSessionMoves returns the running moves and the most recent finished ones, newest first. A move the store has as running was cut off by a restart and is reported failed.
 func (d *Daemon) listSessionMoves() ([]protocol.SessionMoveSnapshot, error) {
+	// Locked first: a move that ends between the two reads would be running in the store and have no job, as after a restart.
+	d.moves.mu.Lock()
+	defer d.moves.mu.Unlock()
 	stored, err := d.store.ListSessionMoves(sessionMoveHistory)
 	if err != nil {
 		return nil, err
 	}
-	d.moves.mu.Lock()
-	defer d.moves.mu.Unlock()
 	out := make([]protocol.SessionMoveSnapshot, 0, len(stored))
 	for _, m := range stored {
 		if j := d.moves.jobs[m.ID]; j != nil {

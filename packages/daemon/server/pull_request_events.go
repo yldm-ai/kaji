@@ -342,6 +342,7 @@ func (d *Daemon) hookSession(a protocol.SessionSnapshot) protocol.HookSession {
 			}
 		}
 	}
+	out.Dispatched = protocol.SessionDispatched(a, protocol.Workspace{})
 	if a.WorkspaceID == "" {
 		return out
 	}
@@ -349,6 +350,7 @@ func (d *Daemon) hookSession(a protocol.SessionSnapshot) protocol.HookSession {
 	if err != nil || !ok {
 		return out
 	}
+	out.Dispatched = protocol.SessionDispatched(a, ws)
 	out.Branch = ws.Branch
 	if st := ws.CheckoutStatus; st != nil && st.Branch != "" {
 		out.Branch = st.Branch
