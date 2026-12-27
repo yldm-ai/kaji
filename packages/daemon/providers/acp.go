@@ -2209,8 +2209,13 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 			blocks = append(blocks, map[string]any{"type": "text", "text": protocol.RenderContextAttachment(a)})
 			continue
 		}
-		if pic, ok := openPicture(req.Cwd, a); ok {
-			blocks = append(blocks, map[string]any{"type": "image", "mimeType": pic.MimeType, "data": pic.base64()})
+		if parts, ok := openPictures(req.Cwd, a); ok {
+			if note := withPartsNote("", a, len(parts)); note != "" {
+				blocks = append(blocks, map[string]any{"type": "text", "text": note})
+			}
+			for _, pic := range parts {
+				blocks = append(blocks, map[string]any{"type": "image", "mimeType": pic.MimeType, "data": pic.base64()})
+			}
 			continue
 		}
 		if a.Path != "" {

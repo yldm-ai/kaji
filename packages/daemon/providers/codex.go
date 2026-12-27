@@ -812,8 +812,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 
 // codexTurnInput is the input of a turn: the prompt with the files it names, then its pictures. Pictures sent alone go without a text item, as models refuse an empty one. Call remove once the turn is over: Codex reads the pictures from their files.
 func codexTurnInput(req TurnRequest) (input []map[string]any, remove func()) {
-	files, rest, remove := pictureFiles(req.Cwd, req.Attachments)
-	if text := appendAttachmentsToPrompt(req.Prompt, rest); text != "" || len(files) == 0 {
+	files, prompt, rest, remove := pictureFiles(req.Cwd, req.Prompt, req.Attachments)
+	if text := appendAttachmentsToPrompt(prompt, rest); text != "" || len(files) == 0 {
 		input = append(input, map[string]any{"type": "text", "text": text})
 	}
 	for _, f := range files {
@@ -947,12 +947,12 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	case "full-access":
 		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 	}
-	files, nonImageAttachments, removePictures := pictureFiles(req.Cwd, req.Attachments)
+	files, prompt, nonImageAttachments, removePictures := pictureFiles(req.Cwd, req.Prompt, req.Attachments)
 	defer removePictures()
 	for _, f := range files {
 		args = append(args, "-i", f)
 	}
-	prompt := appendAttachmentsToPrompt(req.Prompt, nonImageAttachments)
+	prompt = appendAttachmentsToPrompt(prompt, nonImageAttachments)
 	if prompt == "" {
 		// The CLI always sends its prompt argument as text, so pictures sent alone are named in it.
 		prompt = appendAttachmentsToPrompt("", req.Attachments)

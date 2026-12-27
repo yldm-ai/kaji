@@ -4,12 +4,15 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"image/png"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -34,6 +37,16 @@ const (
 	pictureMaxPixels = 120_000_000
 	// pictureQuality is the JPEG quality of a picture written again.
 	pictureQuality = 88
+
+	// longPictureFrom and longPictureShape are the long side in pixels, and that side against the other one, from which on a picture is sent in parts.
+	longPictureFrom  = 2048
+	longPictureShape = 2.5
+	// A part is at most partLong by partShort pixels, which no model scales down much further, and repeats partOverlap of the one before, so that no line of text is cut in two.
+	partLong    = 1536
+	partShort   = 1024
+	partOverlap = 64
+	// partsMax bounds what one picture costs. An even longer one is scaled down until its parts fit.
+	partsMax = 8
 )
 
 // picture is an attached picture as a model takes it.
@@ -46,29 +59,29 @@ type picture struct {
 
 func (p picture) base64() string { return base64.StdEncoding.EncodeToString(p.Data) }
 
-// openPicture reads an attached picture for a model, from its file below cwd or else from the bytes it carries. A model is shown the pixels as they are stored, so a photo that only its EXIF data turns upright is turned here, and one too large for a request is scaled down. ok is false for an attachment that is no picture a model takes, such as an SVG, or a HEIC photo on a computer that cannot read one, which an agent can still open by its path.
-func openPicture(cwd string, a protocol.SessionAttachment) (p picture, ok bool) {
+// openPictures reads an attached picture for a model, from its file below cwd or else from the bytes it carries. A model is shown the pixels as they are stored, so a photo that only its EXIF data turns upright is turned here, one too large for a request is scaled down, and a long one comes in parts (see pictureParts). ok is false for an attachment that is no picture a model takes, such as an SVG, or a HEIC photo on a computer that cannot read one, which an agent can still open by its path.
+func openPictures(cwd string, a protocol.SessionAttachment) (parts []picture, ok bool) {
 	if !isPicture(a) {
-		return picture{}, false
+		return nil, false
+	}
+	read := func(data []byte, file string) ([]picture, bool) {
+		parts, err := readyPictures(data)
+		if err == nil && parts[0].Data == nil {
+			parts[0].Data, parts[0].Path = data, file
+		}
+		return parts, err == nil
 	}
 	if a.Path != "" {
 		file := attachedFile(cwd, a.Path)
 		if data, err := store.ReadFile(file); err == nil {
-			p, err := readyPicture(data)
-			if err == nil && p.Data == nil {
-				p.Data, p.Path = data, file
-			}
-			return p, err == nil
+			return read(data, file)
 		}
 	}
 	data, err := base64.StdEncoding.DecodeString(a.Data)
 	if err != nil {
-		return picture{}, false
+		return nil, false
 	}
-	if p, err = readyPicture(data); err == nil && p.Data == nil {
-		p.Data = data
-	}
-	return p, err == nil
+	return read(data, "")
 }
 
 func isPicture(a protocol.SessionAttachment) bool {
@@ -132,25 +145,134 @@ func readyPicture(data []byte) (picture, error) {
 		return picture{MimeType: "image/" + format}, nil
 	}
 
-	var img image.Image
-	if format == "jpeg" || format == "png" || format == "gif" {
-		img, _, err = image.Decode(bytes.NewReader(data))
-		if err != nil {
-			return picture{}, err
-		}
-		img = orientAndFitImage(img, orient, pictureMaxSide, format == "jpeg")
-	} else {
-		// Only the library's own decoders: it can also hand a file to ImageMagick.
-		// imaging.Decode already applies EXIF auto-orientation.
-		img, err = imaging.Decode(bytes.NewReader(data), imaging.Backends(imaging.GO_IMAGE))
-		if err != nil {
-			return picture{}, err
-		}
-		img = orientAndFitImage(img, 1, pictureMaxSide, false)
+	img, err := decodePicture(data, format, orient, pictureMaxSide)
+	if err != nil {
+		return picture{}, err
 	}
+	return encodePicture(img, format, len(data))
+}
 
+// readyPictures is readyPicture for a picture that may be long. Such a one comes in parts, always with their bytes.
+func readyPictures(data []byte) ([]picture, error) {
+	if isHEIF(data) {
+		photo, err := heifJPEG(data)
+		if err != nil {
+			return nil, err
+		}
+		parts, err := readyPictures(photo)
+		if err == nil && parts[0].Data == nil {
+			parts[0].Data = photo
+		}
+		return parts, err
+	}
+	if cfg, format, err := image.DecodeConfig(bytes.NewReader(data)); err == nil && cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= pictureMaxPixels/cfg.Height {
+		orient := pictureOrientation(data)
+		w, h := cfg.Width, cfg.Height
+		if orient >= 5 {
+			w, h = h, w
+		}
+		if rects := pictureParts(w, h); rects != nil {
+			return cutPicture(data, format, orient, max(w, h), rects)
+		}
+	}
+	p, err := readyPicture(data)
+	if err != nil {
+		return nil, err
+	}
+	return []picture{p}, nil
+}
+
+// pictureParts cuts an upright picture of w by h pixels along its long side, nil for one that is readable whole. A long screenshot scaled to the size a model takes is a strip some dozens of pixels wide.
+func pictureParts(w, h int) []image.Rectangle {
+	long, short := float64(max(w, h)), float64(min(w, h))
+	if long <= longPictureFrom || long <= longPictureShape*short {
+		return nil
+	}
+	const step = partLong - partOverlap
+	drawn := min(long*min(1, partShort/short), partLong+step*(partsMax-1))
+	count := int(math.Ceil((drawn - partOverlap) / step))
+	span := long * partLong / drawn
+	parts := make([]image.Rectangle, count)
+	for i := range parts {
+		from := float64(i) * (long - span) / float64(count-1)
+		start, end := int(from), min(int(math.Ceil(from+span)), int(long))
+		if h >= w {
+			parts[i] = image.Rect(0, start, w, end)
+		} else {
+			parts[i] = image.Rect(start, 0, end, h)
+		}
+	}
+	return parts
+}
+
+func cutPicture(data []byte, format string, orient, side int, rects []image.Rectangle) ([]picture, error) {
+	img, err := decodePicture(data, format, orient, side)
+	if err != nil {
+		return nil, err
+	}
+	parts := make([]picture, len(rects))
+	for i, r := range rects {
+		var part image.Image
+		r = r.Add(img.Bounds().Min)
+		if sub, ok := img.(interface {
+			SubImage(image.Rectangle) image.Image
+		}); ok {
+			part = sub.SubImage(r)
+		} else {
+			part = imaging.Crop(img, r)
+		}
+		if parts[i], err = encodePicture(orientAndFitImage(part, 1, partLong, format == "jpeg"), format, 0); err != nil {
+			return nil, err
+		}
+	}
+	return parts, nil
+}
+
+// withPartsNote tells the model in the prompt that a is one picture, in n parts.
+func withPartsNote(prompt string, a protocol.SessionAttachment, n int) string {
+	if n < 2 {
+		return prompt
+	}
+	note := fmt.Sprintf("%s is a long picture. It is shown as %d pictures in order, each repeating a little of the one before.", cmp.Or(a.Name, filepath.Base(a.Path)), n)
+	if prompt == "" {
+		return note
+	}
+	return prompt + "\n\n" + note
+}
+
+// longPicture reports whether the attached file a is a picture that is sent in parts.
+func longPicture(cwd string, a protocol.SessionAttachment) bool {
+	f, err := os.Open(attachedFile(cwd, a.Path))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	cfg, _, err := image.DecodeConfig(f)
+	return err == nil && pictureParts(cfg.Width, cfg.Height) != nil
+}
+
+// decodePicture reads a picture upright, scaled down to maxSide.
+func decodePicture(data []byte, format string, orient, maxSide int) (image.Image, error) {
+	if format == "jpeg" || format == "png" || format == "gif" {
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		return orientAndFitImage(img, orient, maxSide, format == "jpeg"), nil
+	}
+	// Only the library's own decoders: it can also hand a file to ImageMagick.
+	// imaging.Decode already applies EXIF auto-orientation.
+	img, err := imaging.Decode(bytes.NewReader(data), imaging.Backends(imaging.GO_IMAGE))
+	if err != nil {
+		return nil, err
+	}
+	return orientAndFitImage(img, 1, maxSide, false), nil
+}
+
+// encodePicture writes img, which came from a file of the given format and size, as a model takes it.
+func encodePicture(img image.Image, format string, size int) (picture, error) {
 	var out bytes.Buffer
-	out.Grow(min(len(data), pictureMaxBytes/4))
+	out.Grow(min(size, pictureMaxBytes/4))
 	if format != "jpeg" {
 		// Screenshots and drawings keep their sharp edges and see-through parts.
 		enc := png.Encoder{CompressionLevel: png.BestSpeed}
@@ -727,41 +849,50 @@ func parseTIFFOrientation(tiff []byte) int {
 	return 1
 }
 
-// pictureFiles splits attachments into the files of pictures, for an agent that takes them by path, and the rest. A picture that had to be changed, or that has no file, is in a temporary one until remove is called.
-func pictureFiles(cwd string, attachments []protocol.SessionAttachment) (files []string, rest []protocol.SessionAttachment, remove func()) {
+// pictureFiles splits attachments into the files of pictures, for an agent that takes them by path, and the rest, and adds to the prompt what is to be said about them. A picture that had to be changed, or that has no file, is in temporary ones until remove is called.
+func pictureFiles(cwd, prompt string, attachments []protocol.SessionAttachment) (files []string, text string, rest []protocol.SessionAttachment, remove func()) {
 	var temp []string
 	for _, a := range attachments {
-		p, ok := openPicture(cwd, a)
-		if ok && p.Path == "" {
-			var err error
-			if p.Path, err = tempPicture(p); err == nil {
-				temp = append(temp, p.Path)
-			} else {
-				ok = false
+		parts, ok := openPictures(cwd, a)
+		var paths []string
+		for _, p := range parts {
+			if ok && p.Path == "" {
+				var err error
+				if p.Path, err = tempPicture(p); err == nil {
+					temp = append(temp, p.Path)
+				} else {
+					ok = false
+				}
 			}
+			paths = append(paths, p.Path)
 		}
 		if ok {
-			files = append(files, p.Path)
+			files = append(files, paths...)
+			prompt = withPartsNote(prompt, a, len(parts))
 		} else {
 			rest = append(rest, a)
 		}
 	}
-	return files, rest, func() {
+	return files, prompt, rest, func() {
 		for _, f := range temp {
 			_ = os.Remove(f)
 		}
 	}
 }
 
-// claudeContent is the content of a prompt to Claude, which opens the files the prompt names by itself, pictures included. A picture that only comes with its bytes goes into the content, and so does a photo that Claude cannot open.
+// claudeContent is the content of a prompt to Claude, which opens the files the prompt names by itself, pictures included. A picture that only comes with its bytes goes into the content, and so do a photo that Claude cannot open and a long one, which it would scale down to a strip.
 func claudeContent(req TurnRequest) any {
 	var blocks []map[string]any
 	var rest []protocol.SessionAttachment
+	prompt := req.Prompt
 	for _, a := range req.Attachments {
 		onDisk := fileExists(req.Cwd, a.Path)
-		if isPicture(a) && (a.Data != "" && !onDisk || namesHEIF(a.Path)) {
-			if p, ok := openPicture(req.Cwd, a); ok {
-				blocks = append(blocks, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": p.MimeType, "data": p.base64()}})
+		if isPicture(a) && (a.Data != "" && !onDisk || namesHEIF(a.Path) || onDisk && longPicture(req.Cwd, a)) {
+			if parts, ok := openPictures(req.Cwd, a); ok {
+				for _, p := range parts {
+					blocks = append(blocks, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": p.MimeType, "data": p.base64()}})
+				}
+				prompt = withPartsNote(prompt, a, len(parts))
 				if !onDisk {
 					continue
 				}
@@ -769,7 +900,7 @@ func claudeContent(req TurnRequest) any {
 		}
 		rest = append(rest, a)
 	}
-	text := appendAttachmentsToPrompt(req.Prompt, rest)
+	text := appendAttachmentsToPrompt(prompt, rest)
 	if len(blocks) == 0 {
 		return text
 	}

@@ -53,9 +53,13 @@ func TestHEICPhotosReachTheModel(t *testing.T) {
 	// A system that does not know the type calls it a file.
 	for _, mime := range []string{"image/heic", "application/octet-stream"} {
 		photo := protocol.SessionAttachment{Type: "image", Name: "IMG_1.HEIC", Path: "IMG_1.HEIC", MimeType: mime}
-		p, ok := openPicture(cwd, photo)
-		if !ok || p.MimeType != "image/jpeg" || p.Path != "" {
-			t.Fatalf("%s: got a %q at %q, %v", mime, p.MimeType, p.Path, ok)
+		parts, ok := openPictures(cwd, photo)
+		if !ok {
+			t.Fatalf("%s: no picture", mime)
+		}
+		p := parts[0]
+		if p.MimeType != "image/jpeg" || p.Path != "" {
+			t.Fatalf("%s: got a %q at %q", mime, p.MimeType, p.Path)
 		}
 		checkUpright(t, mime, p.Data, 48, 64)
 

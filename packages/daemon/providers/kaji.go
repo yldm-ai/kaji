@@ -627,8 +627,11 @@ func kajiPrompt(cwd, text string, attachments []protocol.SessionAttachment) agen
 	var p agent.Prompt
 	var rest []protocol.SessionAttachment
 	for _, a := range attachments {
-		if pic, ok := openPicture(cwd, a); ok {
-			p.Images = append(p.Images, agent.Image{Path: a.Path, MimeType: pic.MimeType, Data: pic.base64()})
+		if parts, ok := openPictures(cwd, a); ok {
+			for _, pic := range parts {
+				p.Images = append(p.Images, agent.Image{Path: a.Path, MimeType: pic.MimeType, Data: pic.base64()})
+			}
+			text = withPartsNote(text, a, len(parts))
 			continue
 		}
 		rest = append(rest, a)
