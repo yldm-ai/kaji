@@ -85,6 +85,10 @@ func NewOperationsDesk(cx *core.Scope, game *state.StudioState, selected func() 
 				return
 			}
 			busy.Set(false)
+			// A scan that failed says nothing about what the last one found.
+			if !ok {
+				return
+			}
 			if d.scanned != p.ID {
 				d.todos = nil
 				d.issues = nil
@@ -95,7 +99,7 @@ func NewOperationsDesk(cx *core.Scope, game *state.StudioState, selected func() 
 			} else {
 				d.todos = rows
 			}
-			if ok && len(rows) == 0 {
+			if len(rows) == 0 {
 				notice.Set(locales.StudioDeskNoMatches(cx))
 			}
 		})

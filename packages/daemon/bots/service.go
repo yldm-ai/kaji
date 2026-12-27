@@ -57,6 +57,8 @@ type Deps struct {
 	Admit func(key string) bool
 	// Transcribe turns a voice message into text. Nil when the daemon has no speech to text.
 	Transcribe func(ctx context.Context, audio []byte, mimeType string) (string, error)
+	// Models are the models of a provider.
+	Models func(ctx context.Context, provider string) []protocol.AgentModelDefinition
 	// PluginChats connects the chat service of a plugin, whose name it returns too. problem is one of the protocol.BotConnectorProblemPlugin values when there is none, and err means that nobody knows.
 	PluginChats func(pluginID string) (app chatapp.App, name, problem string, err error)
 	// ChatServer replaces the address of the chat services, for tests.
@@ -109,7 +111,7 @@ func NewService(deps Deps) *Service {
 		groupWakes:    make(map[string]*sync.Mutex),
 		chats: chats{
 			runs: make(map[string]*chatRun), problems: make(map[string]string),
-			refused: make(map[string][]protocol.BotConnectorCaller), answered: make(map[string]string),
+			refused: make(map[string][]protocol.BotConnectorCaller), answered: make(map[string]string), halted: make(map[string]bool),
 			telling: make(map[string]bool), plugins: make(map[string]string),
 		},
 	}
@@ -915,14 +917,17 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		}
 	}
 
+	model := b.Model
 	if outside != nil {
+		model = s.chatModel(outside.chat, b)
 		existing, ok := s.chatSession(outside.conversation, func(a protocol.SessionSnapshot) bool {
-			return a.Provider == b.Provider && a.Model == b.Model && a.Mode == wantMode
+			return a.Provider == b.Provider && a.Model == model && a.Mode == wantMode
 		})
 		if ok {
 			sent, err := s.askSession(existing.ID, turnPrompt, outside)
 			return protocol.BotChatResponse{Bot: b, Session: sent}, err
 		}
+		s.endChat(outside.conversation)
 	}
 
 	if !reused {
@@ -940,7 +945,8 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		}
 		firstPrompt := turnPrompt
 		if outside != nil {
-			labels[chatLabel] = outside.conversation
+			labels[chatLabel], labels[chatPastLabel] = outside.conversation, outside.conversation
+			labels[chatTopicLabel] = outside.topic
 			// Only a message sent to a session can have the ID that its answer is found by.
 			firstPrompt = ""
 		}
@@ -948,7 +954,7 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 			Cwd: b.Dir,
 			Config: protocol.SessionConfig{
 				Provider:        b.Provider,
-				Model:           b.Model,
+				Model:           model,
 				Mode:            mapBotPermToSessionMode(b.PermissionMode),
 				Title:           fmt.Sprintf("%s (@%s)", b.Name, b.Handle),
 				TitleSource:     protocol.TitleSourceUser,

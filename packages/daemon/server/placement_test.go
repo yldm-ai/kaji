@@ -27,7 +27,8 @@ type placedHost struct {
 	project protocol.Project
 	cpu     atomic.Int64
 	// load1 is the load average, unknown while it is 0.
-	load1 atomic.Int64
+	load1        atomic.Int64
+	fleetOptions *FleetOptions
 }
 
 func (h *placedHost) load() protocol.MachineStatus {
@@ -86,11 +87,12 @@ func startPlacedHosts(t *testing.T, ctx context.Context, maxSessions int, names 
 		}
 		f := newFleetDaemon(t)
 		url := "ws://" + f.addr + "/ws"
-		d, err := Start(Options{HomeDir: f.home, ListenAddr: f.addr, MachineLoad: h.load, Fleet: &FleetOptions{
+		h.fleetOptions = &FleetOptions{
 			SelfAddresses: func(protocol.ConnectedHost) []string { return []string{url} },
 			ShareAddress:  func(h protocol.ConnectedHost) string { return h.URL },
 			SelfEntry:     func() string { return f.addr },
-		}})
+		}
+		d, err := Start(Options{HomeDir: f.home, ListenAddr: f.addr, MachineLoad: h.load, Fleet: h.fleetOptions})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -200,8 +202,13 @@ func TestPlacementKeepsWorkHereThatOthersCannotDo(t *testing.T) {
 	}
 
 	gitT(t, here.repo, "push", "--quiet", "origin", "main")
-	if resp, err := here.placeKeyed(ctx, nil, here.request("Hello"), ""); err != nil || resp.Host == nil {
+	if resp, err := here.placeKeyed(ctx, nil, func(string) {}, here.request("Hello"), ""); err != nil || resp.Host == nil {
 		t.Errorf("the pushed branch was not placed on the idle host: %v", err)
+	}
+	req = here.request("Hello")
+	req.InitialSession.Env = map[string]string{"MODE": "fast"}
+	if resp, err := here.placeWorkspace(ctx, nil, req); err != nil || resp.Host == nil {
+		t.Errorf("work with an environment was not placed on the idle host: %v", err)
 	}
 }
 

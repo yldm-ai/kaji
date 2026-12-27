@@ -346,10 +346,18 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	if ollama != nil {
 		driver.Client = &http.Client{Transport: ollama}
 	}
+	var skills []string
+	moreSkills := ""
+	// A turn that only names a branch has no work a skill could cover.
+	if req.Background != nil || req.Resume != nil {
+		home, _ := os.UserHomeDir()
+		skills, moreSkills = kajiSkills(req.Cwd, home, window)
+	}
 	sess, info, err := driver.Start(agent.StartOptions{
 		Dir:          req.Cwd,
 		Cursor:       cursor,
-		SystemPrompt: joinPrompt(kajiAgentEnds, projectRules(req.Cwd), req.SystemPrompt),
+		SystemPrompt: joinPrompt(kajiAgentEnds, projectRules(req.Cwd), moreSkills, req.SystemPrompt),
+		Skills:       skills,
 		MCPServers:   kajiMcpServers(req.McpServers, sink),
 		Env:          given,
 		Settings:     agent.Settings{Model: model, Effort: req.ThinkingOption},
