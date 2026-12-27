@@ -116,6 +116,7 @@
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
 - While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
 - Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
+- What a computer answers after you moved on to another workspace, session or bot no longer shows up, or gets saved, in the one you opened since.
 - A conversation with very long turns opens instead of losing the connection again and again, and a jump to an earlier message reaches it however far back it is.
 - A message sent into a running turn that was not read there no longer stays in the chat twice when the app was away meanwhile.
 - A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.

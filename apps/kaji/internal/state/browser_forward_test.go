@@ -191,6 +191,19 @@ func TestBrowserReachesTheComputersLoopback(t *testing.T) {
 	app.Settle()
 	waitClosed(t, app, tab.SourceURL)
 
+	// A tab opened again goes to the computer like before, not to a server of this device.
+	app.Post(func() {
+		phone.SelectedWorkspaceID.Set("ws")
+		phone.Browser.ReopenTab()
+	})
+	app.Settle()
+	again := browserTabNow(t, phone, phone.Browser.Active.GetUntracked()["ws"])
+	if body, err := fetchPage(again.SourceURL); again.URL != page || again.SourceURL == page || again.HostID == "" || err != nil || body != "dev server /app?x=1" {
+		t.Fatalf("the tab opened again is %+v and gets %q, %v", again, body, err)
+	}
+	app.Post(func() { phone.Browser.CloseTab(again.ID) })
+	app.Settle()
+
 	// Any other address loads as it is.
 	if got := browserTabNow(t, phone, openBrowserTab(app, phone, "https://example.com/")); got.SourceURL != "https://example.com/" || len(phone.Browser.forwards) != 0 {
 		t.Fatalf("a public page loads %q with %d forwards", got.SourceURL, len(phone.Browser.forwards))

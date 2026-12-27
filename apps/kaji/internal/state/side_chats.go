@@ -118,7 +118,7 @@ func (s *AppState) TakeSideChatOpening() string {
 	return text
 }
 
-// StartSideChat creates a side chat beside parentID, sending prompt when it is not empty, and opens it in the side pane. A question that fails to start goes back into the parent's composer as a /side command, ready to send again.
+// StartSideChat creates a side chat beside parentID, sending prompt when it is not empty, and opens it in the side pane while that conversation is still on screen. A question that fails to start goes back into the parent's composer as a /side command, ready to send again.
 func (s *AppState) StartSideChat(parentID, prompt string, attachments []protocol.SessionAttachment) {
 	s.startSideChat(parentID, prompt, attachments, "")
 }
@@ -147,8 +147,11 @@ func (s *AppState) startSideChat(parentID, prompt string, attachments []protocol
 				return
 			}
 			s.upsertSession(side)
-			s.sideChatOpening = opening
-			s.OpenSideChat(side.ID)
+			// Starting one can take a while, and the user may read another conversation by now.
+			if s.sideChatParent() == parentID {
+				s.sideChatOpening = opening
+				s.OpenSideChat(side.ID)
+			}
 		})
 	}()
 }

@@ -79,6 +79,8 @@ type BotsState struct {
 	itemLog   []botItemWrite
 	memoryAt  uint64
 	memoryBot string
+	// detailsBot is the bot the items, suggestions, memory, rules and connectors were last loaded for.
+	detailsBot string
 }
 
 // botItemWrite is one item change applied after a load may have started.
@@ -115,6 +117,24 @@ func (b *BotsState) itemsAfter(list []protocol.BotItem, since uint64, keep func(
 func (b *BotsState) noteMemory(botID string) {
 	b.memoryAt = b.writes.Add(1)
 	b.memoryBot = botID
+}
+
+// showMemory shows what botID's memory holds after a change, unless the user went to another bot meanwhile.
+func (b *BotsState) showMemory(botID string, snap protocol.BotMemorySnapshot) {
+	if b.SelectedBotID.GetUntracked() != botID {
+		return
+	}
+	b.noteMemory(botID)
+	b.Memory.Set(&snap)
+}
+
+// memoryShown reports whether botID's memory is loaded. Until it is, the editors can still hold the text of the bot before, which must not be saved as botID's, so it is asked for once more.
+func (b *BotsState) memoryShown(botID string) bool {
+	if snap := b.Memory.GetUntracked(); snap != nil && snap.BotID == botID {
+		return true
+	}
+	b.LoadBotDetails(botID)
+	return false
 }
 
 func newBotsState(cx *core.Scope, app *AppState) *BotsState {
@@ -241,6 +261,16 @@ func (b *BotsState) OpenNewBot(tab string) {
 
 // SelectBot navigates to a bot's workspace screen and loads its items, suggestions, memory, access rules, connectors, and home timeline.
 func (b *BotsState) SelectBot(botID string) {
+	if botID != "" && b.detailsBot != botID {
+		b.detailsBot = botID
+		b.app.Scope.Batch(func() {
+			b.Items.Set(nil)
+			b.Suggestions.Set(nil)
+			b.Memory.Set(nil)
+			b.AccessRules.Set(nil)
+			b.Connectors.Set(nil)
+		})
+	}
 	b.SelectedGroupID.Set("")
 	b.SelectedBotID.Set(botID)
 	b.RotatedWebhookSecret.Set("")
@@ -293,6 +323,9 @@ func (b *BotsState) BotWorkers(botID string) []protocol.SessionSnapshot {
 // SelectGroup navigates to a multi-bot group screen and loads its messages, work items, shared memory, and active timelines.
 func (b *BotsState) SelectGroup(groupID string) {
 	changed := b.SelectedGroupID.GetUntracked() != groupID
+	if snap := b.GroupMemory.GetUntracked(); snap != nil && snap.GroupID != groupID {
+		b.GroupMemory.Set(nil)
+	}
 	b.SelectedBotID.Set("")
 	b.SelectedGroupID.Set(groupID)
 	if changed {
@@ -831,7 +864,7 @@ func (b *BotsState) SpawnWorker(req protocol.BotWorkerSpawnRequest) {
 // SaveSoul updates SOUL.md for the bot.
 func (b *BotsState) SaveSoul(botID, content string) {
 	cl := b.app.Client()
-	if cl == nil {
+	if cl == nil || !b.memoryShown(botID) {
 		return
 	}
 	go func() {
@@ -843,9 +876,7 @@ func (b *BotsState) SaveSoul(botID, content string) {
 				b.app.NotifyError(err.Error())
 				return
 			}
-			cp := snap
-			b.noteMemory(botID)
-			b.Memory.Set(&cp)
+			b.showMemory(botID, snap)
 			b.app.NotifyInfo(locales.BotsSavedSoul(b.app.Scope))
 		})
 	}()
@@ -854,7 +885,7 @@ func (b *BotsState) SaveSoul(botID, content string) {
 // SaveMemory updates MEMORY.md for the bot.
 func (b *BotsState) SaveMemory(botID, content string) {
 	cl := b.app.Client()
-	if cl == nil {
+	if cl == nil || !b.memoryShown(botID) {
 		return
 	}
 	go func() {
@@ -866,9 +897,7 @@ func (b *BotsState) SaveMemory(botID, content string) {
 				b.app.NotifyError(err.Error())
 				return
 			}
-			cp := snap
-			b.noteMemory(botID)
-			b.Memory.Set(&cp)
+			b.showMemory(botID, snap)
 			b.app.NotifyInfo(locales.BotsSavedMemory(b.app.Scope))
 		})
 	}()
@@ -889,9 +918,7 @@ func (b *BotsState) SaveTopic(botID, slug, content string) {
 				b.app.NotifyError(err.Error())
 				return
 			}
-			cp := snap
-			b.noteMemory(botID)
-			b.Memory.Set(&cp)
+			b.showMemory(botID, snap)
 		})
 	}()
 }
@@ -911,9 +938,7 @@ func (b *BotsState) SaveSkill(botID, slug, content string) {
 				b.app.NotifyError(err.Error())
 				return
 			}
-			cp := snap
-			b.noteMemory(botID)
-			b.Memory.Set(&cp)
+			b.showMemory(botID, snap)
 		})
 	}()
 }
@@ -935,9 +960,7 @@ func (b *BotsState) RunMemoryUpkeep(botID string) {
 				b.app.NotifyError(err.Error())
 				return
 			}
-			cp := res.Snapshot
-			b.noteMemory(botID)
-			b.Memory.Set(&cp)
+			b.showMemory(botID, res.Snapshot)
 			// The daemon's summary is English or the model's diff, so the toast says what happened in the app's language.
 			if res.Changed {
 				b.app.NotifyInfo(locales.BotsMemoryUpkeepDone(b.app.Scope))
@@ -963,9 +986,7 @@ func (b *BotsState) UndoMemory(botID string) {
 				b.app.NotifyError(err.Error())
 				return
 			}
-			cp := snap
-			b.noteMemory(botID)
-			b.Memory.Set(&cp)
+			b.showMemory(botID, snap)
 			b.app.NotifyInfo(locales.BotsRestoredMemory(b.app.Scope))
 		})
 	}()
@@ -1077,8 +1098,9 @@ func (b *BotsState) DeleteItem(itemID string) {
 				return
 			}
 			b.noteItem(protocol.BotItem{ID: itemID}, true)
-			list := slices.DeleteFunc(append([]protocol.BotItem(nil), b.Items.GetUntracked()...), func(x protocol.BotItem) bool { return x.ID == itemID })
-			b.Items.Set(list)
+			for _, list := range []*core.Signal[[]protocol.BotItem]{b.Items, b.GroupItems, b.StudioItems} {
+				list.Set(slices.DeleteFunc(slices.Clone(list.GetUntracked()), func(x protocol.BotItem) bool { return x.ID == itemID }))
+			}
 			b.Refresh()
 		})
 	}()
@@ -1180,6 +1202,11 @@ func (b *BotsState) UpdateGroup(g protocol.BotGroup) {
 func (b *BotsState) SaveGroupMemory(groupID, content string) {
 	cl := b.app.Client()
 	if cl == nil || groupID == "" {
+		return
+	}
+	// As with a bot's memory, the editor holds nothing of the group until its memory is loaded.
+	if snap := b.GroupMemory.GetUntracked(); snap == nil || snap.GroupID != groupID {
+		b.LoadGroupDetails(groupID)
 		return
 	}
 	go func() {
@@ -1470,7 +1497,9 @@ func (b *BotsState) KeepOnlyMe(botID string) {
 				b.app.NotifyError(err.Error())
 				return
 			}
-			b.AccessRules.Set(nil)
+			if b.SelectedBotID.GetUntracked() == botID {
+				b.AccessRules.Set(nil)
+			}
 		})
 	}()
 }

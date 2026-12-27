@@ -83,23 +83,35 @@ func (s *AppState) SetWorkspaceBoardStatus(workspaceID string, status protocol.W
 	if cl == nil || workspaceID == "" {
 		return
 	}
-	// Optimistic update for snappy Kanban & header transitions.
-	s.Workspaces.Update(func(list []protocol.Workspace) []protocol.Workspace {
-		out := append([]protocol.Workspace(nil), list...)
-		for i := range out {
-			if out[i].ID == workspaceID {
-				out[i].BoardStatus = status
-				break
+	show := func(status protocol.WorkspaceBoardStatus) {
+		s.Workspaces.Update(func(list []protocol.Workspace) []protocol.Workspace {
+			out := append([]protocol.Workspace(nil), list...)
+			for i := range out {
+				if out[i].ID == workspaceID {
+					out[i].BoardStatus = status
+					break
+				}
 			}
-		}
-		return out
-	})
+			return out
+		})
+	}
+	var before protocol.WorkspaceBoardStatus
+	if ws := s.workspaceByID(workspaceID); ws != nil {
+		before = ws.BoardStatus
+	}
+	// Optimistic update for snappy Kanban & header transitions.
+	show(status)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		ws, err := cl.SetWorkspaceBoardStatus(ctx, workspaceID, status)
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				if now := s.workspaceByID(workspaceID); now != nil && now.BoardStatus == status {
+					show(before)
+				}
+			})
 			return
 		}
 		s.Scope.Post(func() { s.upsertWorkspace(ws) })
@@ -191,12 +203,14 @@ func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *st
 			return
 		}
 		s.Scope.Post(func() {
-			if resp.Env == nil {
-				resp.Env = map[string]string{}
+			if s.SelectedWorkspaceID.GetUntracked() == ws.ID {
+				if resp.Env == nil {
+					resp.Env = map[string]string{}
+				}
+				s.WorkspaceEnv.Set(resp.Env)
+				s.WorkspaceEnvPath.Set(resp.DotEnvPath)
+				s.WorkspaceSecrets.Set(resp.Secrets)
 			}
-			s.WorkspaceEnv.Set(resp.Env)
-			s.WorkspaceEnvPath.Set(resp.DotEnvPath)
-			s.WorkspaceSecrets.Set(resp.Secrets)
 			s.NotifyInfo(locales.WorkspaceEnvSaved(s.Scope))
 		})
 	}()
@@ -542,7 +556,7 @@ func (s *AppState) SendDesignPickToSession(pick BrowserElementPick, instruction 
 	if pick.ScreenshotData != "" {
 		b.WriteString("\nA screenshot of the selected element was captured and is available to the client.\n")
 		if _, err := base64.StdEncoding.DecodeString(pick.ScreenshotData); err == nil {
-			s.PendingAttachments.Set([]protocol.SessionAttachment{{Type: "image", Name: "design-mode.png", MimeType: "image/png", Data: pick.ScreenshotData}})
+			s.PendingAttachments.Set(append(slices.Clone(s.PendingAttachments.GetUntracked()), protocol.SessionAttachment{Type: "image", Name: "design-mode.png", MimeType: "image/png", Data: pick.ScreenshotData}))
 		}
 	}
 	s.BrowserPickedElement.Set(nil)
