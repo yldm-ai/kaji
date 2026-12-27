@@ -15,6 +15,10 @@ The update to 0.2.1.184 was taken back on one of eight computers with "stopped a
 - Asking again after any error: a daemon that is gone refuses the connection, and callers count on hearing that at once.
 - A longer time for the check: ports that were closed are free again after 30 seconds on macOS and 60 on Linux, and gradually before that. 30 seconds are enough unless the other program goes on.
 
+## Consequences
+
+On a computer without a free port, a health check takes as long as it may, where it used to fail at once. If the shortage lasts longer than the 30 seconds of the last check, the update is still taken back.
+
 ## Verification
 
 `TestHealthCheckWaitsForAFreePort` has a dialer refuse the first connections. The shortage itself was not caused again on a real computer.
