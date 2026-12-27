@@ -3562,9 +3562,10 @@ func (d *Daemon) createWorkspace(ctx context.Context, req protocol.CreateWorkspa
 			Config:      cfg,
 			Prompt:      req.InitialPrompt, Attachments: req.InitialAttachments,
 		})
-		if err == nil {
-			resp.Session = &ag
+		if err != nil {
+			return resp, fmt.Errorf("the workspace was created, but not its session: %w", err)
 		}
+		resp.Session = &ag
 	}
 	return resp, nil
 }

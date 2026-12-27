@@ -177,6 +177,7 @@
 - A name, label or archive that you change while Kaji sets a base branch, adopts an arena winner or restores a worktree is kept.
 - `kaji worktree archive` also ends the sessions, terminals and scripts of the workspaces on that worktree, which used to go on in a folder that was no longer there.
 - Removing a queued Ship from a session's queue also ends its "shipping" state, which used to stay until the next Ship.
+- An agent that starts another one on the least busy computer is told why when that session cannot be created, instead of getting a workspace without one.
 - New worktrees can go to a folder you choose, also on another disk, instead of beside their repository: Settings > Worktrees & cleanup, or `kaji daemon config set worktrees.root`.
 - Rest the pointer on a workspace in the sidebar to see its whole title, its state, model and branch, and the last reply.
 - The sidebar lists every other computer with its workspaces under its name, which folds them, and the + beside it starts a workspace there.

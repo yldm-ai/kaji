@@ -267,3 +267,16 @@ func TestRecordingARenamedBranchKeepsWhatChangedMeanwhile(t *testing.T) {
 		}
 	}
 }
+
+func TestAWorkspaceWithoutItsSessionSaysWhy(t *testing.T) {
+	d, cl, ctx := startCheckoutDaemon(t)
+	dir := t.TempDir()
+	_, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, InitialSession: &protocol.SessionConfig{Provider: "nobody"}, InitialPrompt: "Fix the login"})
+	if err == nil || !strings.Contains(err.Error(), `unknown provider "nobody"`) {
+		t.Fatalf("a session that could not be made: %v", err)
+	}
+	list, err := d.store.ListWorkspaces(false)
+	if err != nil || !slices.ContainsFunc(list, func(ws protocol.Workspace) bool { return samePath(ws.Cwd, dir) }) {
+		t.Fatalf("the workspace is gone: %+v, %v", list, err)
+	}
+}
