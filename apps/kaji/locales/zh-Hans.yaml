@@ -7029,6 +7029,8 @@ eventShowMessage:
   message: "显示消息"
 chatTurnTook:
   message: "用时：{time}"
+chatPagesRead:
+  message: "{count, plural, other {阅读了 # 个网页}}"
 chatTurnTokens:
   message: "Token：输入 {read}，输出 {written}"
 chatTurnCost:
