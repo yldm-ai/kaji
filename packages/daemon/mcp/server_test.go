@@ -191,14 +191,16 @@ func waitSettled(t *testing.T, am *session.Manager, id string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for {
-		snap, _ := am.Get(id)
-		if snap.Status != protocol.SessionStatusRunning && len(snap.QueuedMessages) == 0 {
-			return
-		}
-		if _, err := am.WaitForFinish(ctx, id); err != nil || ctx.Err() != nil {
+	// Between two turns a session is idle and its next message already left the queue. Another wait goes on until that message has its turn, so only one that finds nothing new is the end.
+	for last := (time.Time{}); ; {
+		res, err := am.WaitForFinish(ctx, id)
+		if err != nil || ctx.Err() != nil {
 			t.Fatalf("session %s did not settle", id)
 		}
+		if len(res.Session.QueuedMessages) == 0 && res.Session.UpdatedAt.Equal(last) {
+			return
+		}
+		last = res.Session.UpdatedAt
 	}
 }
 

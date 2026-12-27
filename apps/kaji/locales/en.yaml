@@ -1028,6 +1028,8 @@ settingsLaunchAtLogin:
   message: "Start when you log in"
 settingsLaunchAtLoginRefused:
   message: "Your system keeps this off. Turn the app on in the system's login items."
+settingsStartHidden:
+  message: "Start without a window at login"
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
@@ -1472,6 +1474,10 @@ searchChatsEmpty:
   message: Type to search conversation timelines.
 searchChatsNoMatches:
   message: No matching chats.
+searchChatsUnasked:
+  message: "Not searched: {computers}"
+searchChatsArchived:
+  message: Archived conversations
 searchChatsKindTitle:
   message: Title
 searchChatsKindMessage:
@@ -1992,6 +1998,20 @@ studioAppOffer:
   message: "The 3D world is an app of its own now, Kaji Studio."
 studioAppPage:
   message: "Download page"
+studioAppDownload:
+  message: "Download"
+studioAppProgress:
+  message: "{loaded} of {total}"
+studioAppDrag:
+  message: "Drag Kaji Studio into Applications."
+studioAppOpen:
+  message: "Open Kaji Studio"
+studioAppNone:
+  message: "There is no Kaji Studio for this computer yet."
+studioAppFailed:
+  message: "Could not get Kaji Studio: {reason}"
+studioAppNoInstaller:
+  message: "no app opens this kind of file"
 studioPageFailed:
   message: "Could not open {address}."
 navStudio:
@@ -3471,6 +3491,10 @@ notifyTitleSessionError:
   message: Session needs attention
 notifyTitleSessionFinished:
   message: Session finished
+notifyTitleAutomationFailed:
+  message: "Automation failed"
+notifyTitleAutomationApproval:
+  message: "Automation needs approval"
 notifyTitleSnoozeOver:
   message: Back from snooze
 notifySessionFinishedDetail:
@@ -3623,6 +3647,12 @@ providerDiagnostic:
   message: "Diagnostics"
 providerRemove:
   message: "Remove"
+providerModelAdd:
+  message: "Add a model"
+providerModelId:
+  message: "Model ID"
+providerModelRemove:
+  message: "Remove {name}"
 providerShownModels:
   message: "Models shown in pickers"
 actionCopy:
@@ -3677,6 +3707,42 @@ backgroundWorkStop:
   message: "Stop"
 backgroundWorkStopping:
   message: "Stopping…"
+swarmProgress:
+  message: "Swarm {done}/{total}"
+  description: "Chip above the composer: how many tasks of the swarm the session started are done."
+swarmTitle:
+  message: "Swarm"
+swarmBudget:
+  message: "{cost} of {maxCost}, {minutes} of {maxMinutes} min"
+  description: "What a swarm used of the money and the time it may use."
+swarmCounts:
+  message: "{running} running, {waiting} waiting"
+swarmTaskRunning:
+  message: "Running"
+swarmTaskWaiting:
+  message: "Waiting"
+swarmTaskDone:
+  message: "Done"
+swarmTaskRetries:
+  message: "{count, plural, one {tried again once} other {tried again # times}}"
+swarmWaitLimit:
+  message: "Starts when another worker is done"
+swarmWaitRoom:
+  message: "Starts when a computer has room"
+swarmWaitHost:
+  message: "No computer can take it now"
+swarmWaitRetry:
+  message: "Failed, goes on by itself soon"
+swarmWaitRetryAt:
+  message: "Failed, goes on by itself at {time}"
+swarmEnd:
+  message: "End swarm"
+swarmEnding:
+  message: "Ending…"
+swarmEndTitle:
+  message: "End this swarm?"
+swarmEndMessage:
+  message: "Waiting tasks are dropped and running workers are stopped. What they committed stays on their branches."
 subagentsPill:
   message: "{count, plural, one {# subagent} other {# subagents}}"
 subagentsRunning:
@@ -4476,6 +4542,8 @@ settingsTerminalHooks:
   message: Terminal agent hooks
 settingsTerminalHooksDetail:
   message: Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
+settingsTerminalHooksFailed:
+  message: "Some hooks could not be changed: {reason}"
 settingsWorktreeFolder:
   message: Folder for new worktrees
 settingsWorktreeFolderDefault:
@@ -5371,6 +5439,10 @@ settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
   message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+settingsArchiveFinished:
+  message: Archive finished conversations
+settingsArchiveFinishedDetail:
+  message: A conversation stays while its work is not committed, pushed or merged. The chat search also finds archived ones.
 settingsFailedChecks:
   message: Send failed checks to the session
 settingsFailedChecksDetail:
@@ -5485,6 +5557,10 @@ skillsRepoProblemTwice:
   message: "Another skill of the repository has the same name"
 skillsRepoProblemTooLarge:
   message: "It has too many or too large files"
+sessionIsArchived:
+  message: This conversation is archived
+sessionRestore:
+  message: Restore
 sessionArchivedToast:
   message: "Archived {title}"
 sessionNothingToArchive:
@@ -9775,6 +9851,12 @@ kajiAgentServiceKeyKept:
   message: "Leave empty to keep the saved key"
 kajiAgentServiceKeyAgain:
   message: "Enter the key for this service"
+kajiAgentServiceHeaders:
+  message: "Request headers"
+kajiAgentServiceHeadersForm:
+  message: "Name: value"
+kajiAgentServiceHeadersWrong:
+  message: "Write each request header on a line of its own, as Name: value."
 shellAgentNoService:
   message: "Set up a model service in Provider settings, then refresh."
 nsgoBotConnection:

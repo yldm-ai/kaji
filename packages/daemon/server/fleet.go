@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// fleetFiles is the page: index.html at protocol.FleetPath and the files it loads below it.
+// fleetFiles serves the shared shell at /status and /control, with assets under /status/.
 // A pattern does not reach into directories, so the tests and their data stay out.
 //
 //go:embed fleetui/index.html fleetui/*.css fleetui/*.js
@@ -104,6 +104,7 @@ func (d *Daemon) collectFleetStatus() protocol.FleetStatus {
 		wg.Go(func() {
 			h := known[p.ID]
 			n := protocol.FleetNode{ID: p.ID, ServerID: p.ServerID, Name: p.Name, Version: h.Version, Load: p.Load, History: d.conn.placer.History(p.ID), Reason: p.Reason, Next: p.Next, Control: status.Control != nil && status.Control.ServerID == p.ServerID}
+			n.PlacementHistory = d.conn.placer.PlacementHistory(p.ID)
 			var s fleetHostStatus
 			var err error
 			switch {

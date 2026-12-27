@@ -152,8 +152,10 @@ type Daemon struct {
 	sessions      *session.Manager
 	profiles      *profiles.Manager
 	terminals     *terminal.Manager
-	scripts       *scripts.Manager
-	schedules     *schedule.Runner
+	// terminalHooksError is why the last install or removal of the terminal agent hooks failed.
+	terminalHooksError atomic.Pointer[string]
+	scripts            *scripts.Manager
+	schedules          *schedule.Runner
 	// boards keeps the Kanban boards and moves their cards as card sessions work (see handlers_boards.go).
 	boards *boards.Dispatcher
 	// bots manages persistent Orca Bots, their memory/soul files, items, groups, Look Around, and webhooks (see handlers_bots.go).
@@ -221,6 +223,8 @@ type Daemon struct {
 	awakeTerminals sync.Mutex
 	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
 	gate updateGate
+	// openRuns tells a run that begins to wait for an approval from one that waited already.
+	openRuns openWorkflowRuns
 
 	browserMu      sync.Mutex
 	browserWaiters map[string]chan protocol.BrowserCommandResult
@@ -537,6 +541,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.keepAwakeWorkflowRun(run)
 		d.trackWorkflowRun(run)
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
+		d.noteWorkflowRun(run)
 	})
 	d.tidyProjectRemotes()
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
@@ -570,6 +575,7 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.schedules = sched
+	sched.SetTroubleListener(d.noteScheduleTrouble)
 	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
 	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
@@ -656,6 +662,9 @@ func Start(opts Options) (*Daemon, error) {
 			_ = d.store.DeleteCanvas(sessionID)
 			d.retireSessionPush(protocol.SessionSnapshot{ID: sessionID})
 			d.broadcastSessionEvent(protocol.MsgSessionDeletedEvent, map[string]string{"sessionId": sessionID})
+		},
+		OnSwarm: func(protocol.SwarmEvent, *protocol.TurnLimit) {
+			d.broadcastSessionEvent(protocol.MsgSwarmsChangedEvent, struct{}{})
 		},
 	})
 	d.watchAgentWorkers()
@@ -1261,6 +1270,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 					continue
 				}
 			}
+			// Read before they are checked, so that serveRequest notices every later change.
+			admitted := client.permissions()
 			if d.rejectInbound(client, sm) {
 				continue
 			}
@@ -1279,7 +1290,7 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				d.enqueueRouteFrame(client, sm)
 				continue
 			}
-			go d.handleSessionRPC(ctx, client, sm)
+			go d.serveRequest(ctx, client, sm, admitted)
 		}
 	}
 }
@@ -1469,6 +1480,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Proxy:                    true,
 			ProxyTest:                true,
 			WorktreeFolder:           true,
+			ArchiveFinished:          true,
 			GitDefaults:              true,
 			CloudNodes:               true,
 			ControlCenter:            true,
@@ -1511,11 +1523,13 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TranslateReplies:         true,
 			SuggestReplies:           true,
 			SwarmStatus:              true,
+			SwarmEnd:                 true,
 			McpDirectory:             true,
 			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
 			FleetEntry:               true,
 			NodeCredentials:          !d.opts.StudioPractice,
+			ModelHeaders:             true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -2630,8 +2644,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
-		err := d.store.DeleteProject(req.ProjectID)
+		schedules, err := d.projectSchedules(req.ProjectID)
 		if err == nil {
+			err = d.store.DeleteProject(req.ProjectID)
+		}
+		if err == nil {
+			err = d.pauseSchedules(schedules)
 			for _, srv := range servers {
 				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
 			}
@@ -3465,7 +3483,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
-			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
+			d.applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
 		}
 		if err == nil && saved.Worktrees.Base != current.Worktrees.Base {
 			go d.followBaseBranch(context.WithoutCancel(ctx))

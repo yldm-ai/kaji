@@ -35,13 +35,28 @@ func newSavedTabs(cx *core.Scope) *core.Persisted[[]savedTab] {
 
 // tabsToSave are the tabs that show a web page, without those of archived workspaces. A name and password in an address are not written to the disk.
 func tabsToSave(tabs []BrowserTab, shown, folders map[string]string, workspaces []protocol.Workspace) []savedTab {
+	if len(tabs) == 0 {
+		return nil
+	}
+	var archivedWS map[string]struct{}
+	for i := range workspaces {
+		if workspaces[i].Archived {
+			if archivedWS == nil {
+				archivedWS = make(map[string]struct{}, 8)
+			}
+			archivedWS[workspaces[i].ID] = struct{}{}
+		}
+	}
 	out := make([]savedTab, 0, len(tabs))
-	for _, t := range tabs {
+	for i := range tabs {
+		t := &tabs[i]
+		if archivedWS != nil {
+			if _, arch := archivedWS[t.WorkspaceID]; arch {
+				continue
+			}
+		}
 		u, err := url.Parse(t.URL)
 		if err != nil || (u.Host == "" || u.Scheme != "http" && u.Scheme != "https") && (u.Scheme != "file" || folders[t.ID] == "") {
-			continue
-		}
-		if slices.ContainsFunc(workspaces, func(w protocol.Workspace) bool { return w.Archived && w.ID == t.WorkspaceID }) {
 			continue
 		}
 		page, folder := t.URL, ""
@@ -63,7 +78,17 @@ func (b *BrowserState) keepTabs(cx *core.Scope) {
 		return
 	}
 	cx.Effect(func() {
-		tabs, shown, workspaces := b.Tabs.Get(), b.Active.Get(), b.app.Workspaces.Get()
+		tabs := b.Tabs.Get()
+		if len(tabs) == 0 {
+			// Avoid subscribing to Workspaces and Active when no browser tabs exist.
+			cx.Untrack(func() {
+				if len(b.saved.GetUntracked()) > 0 {
+					_ = b.saved.Set([]savedTab{})
+				}
+			})
+			return
+		}
+		shown, workspaces := b.Active.Get(), b.app.Workspaces.Get()
 		cx.Untrack(func() {
 			// When the device cannot store them, the tabs only do not come back.
 			if next := tabsToSave(tabs, shown, b.folders, workspaces); !slices.Equal(next, b.saved.GetUntracked()) {

@@ -40,6 +40,15 @@ type SessionImportRecord struct {
 	Status string                        `json:"status"`
 	Result *protocol.SessionImportResult `json:"result,omitempty"`
 	Error  string                        `json:"error,omitempty"`
+	// Worktree is the one the import is about to make. The daemon may stop before a workspace names it.
+	Worktree *SessionImportWorktree `json:"worktree,omitempty"`
+}
+
+// SessionImportWorktree is where an import checks out a branch.
+type SessionImportWorktree struct {
+	RepoRoot string `json:"repoRoot"`
+	Branch   string `json:"branch"`
+	Dir      string `json:"dir"`
 }
 
 func (s *Store) migrateSessionMoves() error {

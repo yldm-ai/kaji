@@ -10,7 +10,7 @@ import { words } from "./words.js";
  * @typedef {{key: string, label: string, value: string}} Fact
  * @typedef {{kind: "next"|"ready"|"blocked", wrong: boolean, reason: string, title: string, detail: string, action: string, slots: number|null, used: number|null}} Placement  used is the share of its limits, 1 is full; slots is the sessions that fit now, null when that is not known
  * @typedef {{state: string, title: string, error: string, action: string}} Rollout
- * @typedef {{key: string, name: string, self: boolean, state: string, stateLabel: string, icon: string, attention: boolean, version: string, uptime: string, problem: string, action: string, error: string, metrics: Metric[], facts: Fact[], placement: Placement|null, rollout: Rollout|null, search: string}} Host
+ * @typedef {{key: string, name: string, serverId: string, self: boolean, state: string, stateLabel: string, icon: string, attention: boolean, version: string, uptime: string, problem: string, action: string, error: string, metrics: Metric[], facts: Fact[], placement: Placement|null, rollout: Rollout|null, search: string}} Host
  * @typedef {{hosts: number, online: number, attention: string[], running: number, slots: number, queued: number, next: string, nextRoom: string, why: string}} Summary  attention holds names
  * @typedef {{collectedAt: number, summary: Summary, hosts: Host[]}} Fleet
  */
@@ -86,7 +86,7 @@ function metrics(n, now, t) {
 const running = l => (number(l.running) ?? 0) + (number(l.reserved) ?? 0);
 
 // blockedBy says why a host gets no work, with the numbers behind it. A host that reached a cap stays closed until it is clearly below it (reopenPercent, reopenShare and reopenDisk of packages/daemon/placement/gauge.go), so its reading may be fine again.
-function blockedBy(reason, l, t) {
+export function blockedBy(reason, l, t) {
   const caps = l?.caps ?? {};
   const share = (value, limit, name) => {
     if (number(value) === null || !(limit > 0)) return "";
@@ -113,7 +113,7 @@ const isDown = n => n.state === "offline" || n.state === "failed";
 const calmReasons = new Set(["off", "draining", "taint", "no_slot"]);
 
 // room says how many more sessions fit now and which limit is closest. A session limit alone promises slots that a busy machine does not have, so the share of the closest limit that is left counts for the sessions too. It is an estimate: nobody knows what the next session will need. A daemon that counts its slots itself (freeSlots of packages/daemon/placement/gauge.go) is taken at its word. One that does not has room for one at least.
-function room(l, t) {
+export function room(l, t) {
   const caps = l?.caps ?? {}, max = caps.maxSessions, taken = running(l ?? {}) + (number(l?.queued) ?? 0), limits = [];
   const limit = (value, cap, text) => number(value) !== null && cap > 0 && limits.push({ share: value / cap, text });
   limit(l?.cpuPercent, caps.maxCpuPercent, () => t.of.cpu(percent(l.cpuPercent), percent(caps.maxCpuPercent)));
@@ -181,11 +181,11 @@ function host(n, now, t) {
   }
   const p = placement(n, now, t), name = n.name || n.id || n.serverId || UNKNOWN, { icon, label } = badge(n, p, t);
   return {
-    key: n.id || "self", name, self: !n.id, control: Boolean(n.control), state: n.state || "", stateLabel: label, icon,
+    key: n.id || "self", serverId: n.serverId || n.id || "", name, self: !n.id, control: Boolean(n.control), state: n.state || "", stateLabel: label, icon,
     attention: isDown(n) || Boolean(p?.wrong) || n.versions?.rollout?.state === "failed",
     version: version(n.version), uptime: s ? duration(s.uptimeSec, t) : "",
     problem: isDown(n) ? t.problems[n.state] : "", action: isDown(n) ? t.actions[n.state] : "", error: n.error || "",
-    metrics: metrics(n, now, t), facts, placement: p, rollout: rollout(n.versions?.rollout, t),
+    placementHistory: list(n.placementHistory), metrics: metrics(n, now, t), facts, placement: p, rollout: rollout(n.versions?.rollout, t),
     search: [name, n.serverId, n.version, label].filter(Boolean).join(" ").toLowerCase(),
   };
 }
@@ -193,13 +193,14 @@ function host(n, now, t) {
 /** @returns {Fleet} */
 export function fleetModel(status, t) {
   const now = Date.parse(status?.collectedAt) || 0, nodes = list(status?.nodes), hosts = nodes.map(n => host(n, now, t));
-  const total = pick => nodes.reduce((sum, n) => sum + (number(pick(n)) ?? 0), 0), next = hosts[nodes.findIndex(n => n.next)];
+  const online = nodes.filter(n => !isDown(n));
+  const total = pick => online.reduce((sum, n) => sum + (number(pick(n)) ?? 0), 0), next = hosts[nodes.findIndex(n => n.next)];
   return {
     collectedAt: now, hosts,
     summary: {
-      hosts: hosts.length, online: nodes.filter(n => !isDown(n)).length, attention: hosts.filter(h => h.attention).map(h => h.name),
-      running: total(n => (n.load ? running(n.load) : n.status?.runningSessions)), slots: hosts.reduce((sum, h) => sum + (h.placement?.slots ?? 0), 0),
-      queued: total(n => n.load?.queued), next: next?.name || "", nextRoom: next?.placement?.title || "", why: status?.why || "",
+      hosts: hosts.length, online: online.length, attention: hosts.filter(h => h.attention).map(h => h.name),
+      running: total(n => (n.load && n.reason !== "no_answer" ? running(n.load) : n.status?.runningSessions)), slots: hosts.reduce((sum, h) => sum + (h.placement?.slots ?? 0), 0),
+      queued: total(n => n.reason === "no_answer" ? 0 : n.load?.queued), next: next?.name || "", nextRoom: next?.placement?.title || "", why: status?.why || "",
     },
   };
 }

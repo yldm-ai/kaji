@@ -333,12 +333,13 @@ func dialWorkerProcess(socketPath, metaPath, shell string) (*ptyProcess, error) 
 	}
 
 	go func() {
+		// A connection that ends without an exit code, because the worker died, says nothing about how the program ended: like for a program that a signal ended, that is -1.
+		defer wc.finishExit(-1)
 		defer pw.Close()
 		br := bufio.NewReaderSize(conn, 32*1024)
 		for {
 			kind, payload, rerr := readFrame(br)
 			if rerr != nil {
-				wc.finishExit(0)
 				return
 			}
 			switch kind {

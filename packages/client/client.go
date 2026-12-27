@@ -61,6 +61,8 @@ type EventHandlers struct {
 	// OnSessionAttention and OnTerminalAttention hear attention events; ShouldNotify marks the one client picked to show a notification.
 	OnSessionAttention  func(protocol.SessionAttentionEvent)
 	OnTerminalAttention func(protocol.TerminalAttentionEvent)
+	// OnAutomationAttention receives the failures and approvals of schedules and workflows.
+	OnAutomationAttention func(protocol.AutomationAttentionEvent)
 	// OnWorkspaceSetupProgress receives workspace_setup_progress snapshots of worktree setup runs.
 	OnWorkspaceSetupProgress func(protocol.WorkspaceSetupProgress)
 	// OnEvent receives every push event that has no dedicated handler above.
@@ -311,6 +313,8 @@ func internSessionMsgType(b []byte) string {
 		return protocol.MsgSessionAttentionEvent
 	case protocol.MsgTerminalAttentionEvent:
 		return protocol.MsgTerminalAttentionEvent
+	case protocol.MsgAutomationAttentionEvent:
+		return protocol.MsgAutomationAttentionEvent
 	case protocol.MsgFileUpdateEvent:
 		return protocol.MsgFileUpdateEvent
 	case protocol.MsgHubRouteFrame:
@@ -1201,12 +1205,23 @@ func (c *Client) writeRaw(ctx context.Context, msgType websocket.MessageType, da
 	return c.writeLocked(wctx, msgType, data)
 }
 
+// tooLargeError refuses a message that the host would not read. Nothing was sent, and the connection goes on.
+type tooLargeError struct{ size, most int }
+
+func (e tooLargeError) Error() string {
+	return fmt.Sprintf("the request has %s, and the host takes at most %s at once", protocol.FormatBytes(uint64(e.size)), protocol.FormatBytes(uint64(e.most)))
+}
+
 // writeLocked writes to the socket, which closes when ctx ends first. The caller holds writeMu.
 func (c *Client) writeLocked(ctx context.Context, msgType websocket.MessageType, data []byte) error {
 	h := c.activeTransport.Load()
 	// A write to a connection the other side just dropped can still succeed locally.
 	if h == nil || c.lostAtomic.Load() {
 		return errors.New("not connected")
+	}
+	// The daemon would end the connection, and with it everything else that is under way.
+	if most := relay.MaxMessage(h.tr); len(data) > most {
+		return tooLargeError{size: len(data), most: most}
 	}
 	h.live.wrote(len(data))
 	return h.tr.Write(ctx, msgType, data)
@@ -1575,6 +1590,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnTerminalAttention(ev)
 			}
 		}
+	case protocol.MsgAutomationAttentionEvent:
+		if c.handlers.OnAutomationAttention != nil {
+			var ev protocol.AutomationAttentionEvent
+			if json.Unmarshal(sm.Data, &ev) == nil {
+				c.handlers.OnAutomationAttention(ev)
+			}
+		}
 	case protocol.MsgWorkspaceSetupProgressEvent:
 		if c.handlers.OnWorkspaceSetupProgress != nil {
 			var ev protocol.WorkspaceSetupProgress
@@ -1727,7 +1749,8 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			c.idleRPCs.Put(p)
 		}
 		putTimer(timer)
-		if ctx.Err() != nil {
+		// A request that is too large was refused here, and would be again over a new connection.
+		if ctx.Err() != nil || errors.As(err, new(tooLargeError)) {
 			return protocol.SessionMessage{}, err
 		}
 		return protocol.SessionMessage{}, fmt.Errorf("%w: %v", ErrConnectionLost, err)

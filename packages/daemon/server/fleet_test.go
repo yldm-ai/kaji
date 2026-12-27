@@ -53,6 +53,9 @@ func TestFleetPageShowsEveryHost(t *testing.T) {
 	if other.ID != link || other.Name != "Build Server" || other.State != protocol.FleetActive || other.Status == nil || other.Status.StartedAt.IsZero() || other.Load == nil || other.Load.Caps.MaxSessions != 4 || !other.Next {
 		t.Errorf("connected node %+v", other)
 	}
+	if spans := own.PlacementHistory; len(spans) == 0 || spans[len(spans)-1].Reason != protocol.PlacementCPU || len(other.PlacementHistory) == 0 {
+		t.Errorf("placement history of this host %+v, of the connected one %+v", spans, other.PlacementHistory)
+	}
 	if len(own.History) == 0 || len(other.History) == 0 || other.History[0].MemoryPercent == nil {
 		t.Errorf("history of this host %+v, of the connected one %+v", own.History, other.History)
 	}
@@ -103,6 +106,10 @@ func TestFleetPageLoadsOnlyWhatIsServed(t *testing.T) {
 	if csp := page.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || strings.Contains(csp, "unsafe") {
 		t.Errorf("content security policy %q", csp)
 	}
+	control, controlHTML := get(protocol.ControlPath, "")
+	if control.StatusCode != http.StatusOK || controlHTML != html || control.Header.Get("Content-Security-Policy") != page.Header.Get("Content-Security-Policy") {
+		t.Error("control and status must serve the same shell and policy")
+	}
 	types := map[string]string{".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
 	// The files the page names, and the modules those import.
 	queue := []string{""}
@@ -127,7 +134,7 @@ func TestFleetPageLoadsOnlyWhatIsServed(t *testing.T) {
 			queue = append(queue, ref)
 		}
 	}
-	for _, ref := range []string{"status/app.js", "status/model.js", "status/words.js", "status/style.css"} {
+	for _, ref := range []string{"status/app.js", "status/status.js", "status/model.js", "status/words.js", "status/style.css", "status/control.js", "status/control-model.js", "status/control.css"} {
 		if bodies[ref] == "" {
 			t.Errorf("the page does not load %s", ref)
 		}

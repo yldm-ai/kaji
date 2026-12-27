@@ -326,7 +326,8 @@ func (t *nsgoBotTurn) observe(conv *agio.Conversation) (done bool, err error) {
 		for _, s := range turn.Segments {
 			t.show(turn, s)
 		}
-		usage.InputTokens += int(turn.Input)
+		usage.InputTokens += int(turn.Input - turn.Cached)
+		usage.CachedInputTokens += int(turn.Cached)
 		usage.OutputTokens += int(turn.Output)
 		running = running || turn.Status == transcript.Running
 		last = turn

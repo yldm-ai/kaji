@@ -988,6 +988,8 @@ settingsLaunchAtLogin:
   message: "登录时启动"
 settingsLaunchAtLoginRefused:
   message: "系统没有允许。请在系统的登录项中打开本应用。"
+settingsStartHidden:
+  message: "登录时启动后不打开窗口"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
@@ -1432,6 +1434,10 @@ searchChatsEmpty:
   message: 输入关键词以搜索历史对话。
 searchChatsNoMatches:
   message: 没有匹配的对话。
+searchChatsUnasked:
+  message: "未能搜索：{computers}"
+searchChatsArchived:
+  message: 已归档的对话
 searchChatsKindTitle:
   message: 标题
 searchChatsKindMessage:
@@ -1948,6 +1954,20 @@ studioAppOffer:
   message: "3D 世界现在是一个独立的应用：Kaji Studio。"
 studioAppPage:
   message: "下载页面"
+studioAppDownload:
+  message: "下载"
+studioAppProgress:
+  message: "{loaded} / {total}"
+studioAppDrag:
+  message: "把 Kaji Studio 拖到“应用程序”里。"
+studioAppOpen:
+  message: "打开 Kaji Studio"
+studioAppNone:
+  message: "这台电脑还没有可用的 Kaji Studio。"
+studioAppFailed:
+  message: "无法获取 Kaji Studio：{reason}"
+studioAppNoInstaller:
+  message: "没有应用能打开这种文件"
 studioPageFailed:
   message: "无法打开 {address}。"
 navStudio:
@@ -3381,6 +3401,10 @@ notifyTitleSessionError:
   message: 会话需要处理
 notifyTitleSessionFinished:
   message: 会话已完成
+notifyTitleAutomationFailed:
+  message: "自动化失败了"
+notifyTitleAutomationApproval:
+  message: "自动化在等你批准"
 notifyTitleSnoozeOver:
   message: 稍后处理的时间到了
 notifySessionFinishedDetail:
@@ -3521,6 +3545,12 @@ providerDiagnostic:
   message: "诊断"
 providerRemove:
   message: "移除"
+providerModelAdd:
+  message: "添加模型"
+providerModelId:
+  message: "模型 ID"
+providerModelRemove:
+  message: "移除 {name}"
 providerShownModels:
   message: "在选择器中显示的模型"
 actionCopy:
@@ -3575,6 +3605,40 @@ backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
   message: "正在停止…"
+swarmProgress:
+  message: "蜂群 {done}/{total}"
+swarmTitle:
+  message: "蜂群"
+swarmBudget:
+  message: "{cost} / {maxCost}，{minutes} / {maxMinutes} 分钟"
+swarmCounts:
+  message: "{running} 个运行中，{waiting} 个等待中"
+swarmTaskRunning:
+  message: "运行中"
+swarmTaskWaiting:
+  message: "等待中"
+swarmTaskDone:
+  message: "已完成"
+swarmTaskRetries:
+  message: "{count, plural, other {已重试 # 次}}"
+swarmWaitLimit:
+  message: "其他工作者完成后开始"
+swarmWaitRoom:
+  message: "有电脑空闲时开始"
+swarmWaitHost:
+  message: "目前没有电脑能接手"
+swarmWaitRetry:
+  message: "失败，稍后自动继续"
+swarmWaitRetryAt:
+  message: "失败，{time} 自动继续"
+swarmEnd:
+  message: "结束蜂群"
+swarmEnding:
+  message: "正在结束…"
+swarmEndTitle:
+  message: "结束这个蜂群？"
+swarmEndMessage:
+  message: "等待中的任务会取消，运行中的工作者会停止。已提交的内容保留在各自的分支上。"
 subagentsPill:
   message: "{count} 个子智能体"
 subagentsRunning:
@@ -3962,7 +4026,7 @@ gitReviews:
 gitReviewsEmpty:
   message: 暂无评审或评论
 diffAllChanges:
-  message: 分支 vs base
+  message: 分支全部更改
 diffIgnoreWhitespace:
   message: 隐藏空白更改
 diffBinaryFile:
@@ -4369,6 +4433,8 @@ settingsTerminalHooks:
   message: 终端智能体钩子
 settingsTerminalHooksDetail:
   message: 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
+settingsTerminalHooksFailed:
+  message: "部分钩子无法更改：{reason}"
 settingsWorktreeFolder:
   message: 新 worktree 的存放位置
 settingsWorktreeFolderDefault:
@@ -5249,6 +5315,10 @@ settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+settingsArchiveFinished:
+  message: 归档已完成的对话
+settingsArchiveFinishedDetail:
+  message: 改动尚未提交、推送或合并的对话会保留。归档后的对话仍可在对话搜索中找到。
 settingsFailedChecks:
   message: 把失败的检查交给会话
 settingsFailedChecksDetail:
@@ -5363,6 +5433,10 @@ skillsRepoProblemTwice:
   message: "仓库中有另一个同名技能"
 skillsRepoProblemTooLarge:
   message: "文件过多或过大"
+sessionIsArchived:
+  message: 此对话已归档
+sessionRestore:
+  message: 恢复
 sessionArchivedToast:
   message: "已归档 {title}"
 sessionNothingToArchive:
@@ -9591,6 +9665,12 @@ kajiAgentServiceKeyKept:
   message: "留空则沿用已保存的 key"
 kajiAgentServiceKeyAgain:
   message: "请输入这个服务的 key"
+kajiAgentServiceHeaders:
+  message: "请求头"
+kajiAgentServiceHeadersForm:
+  message: "名称: 值"
+kajiAgentServiceHeadersWrong:
+  message: "每行写一个请求头，格式为 名称: 值。"
 shellAgentNoService:
   message: "请先在提供商设置里配置模型服务，然后刷新。"
 nsgoBotConnection:

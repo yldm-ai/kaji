@@ -19,7 +19,7 @@ func usageLimitResumedRow(cx *core.Scope) core.Node {
 		Style:  core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 8)},
 		Children: []core.Node{
 			theme.Icon(lucide.TimerReset, 13, colors.Muted),
-			theme.Textf(func() string { return locales.UsageLimitResumed(cx) }, 11.5, ui.Regular, colors.Muted),
+			noticeText(func() string { return locales.UsageLimitResumed(cx) }, colors.Muted),
 		},
 	}
 }

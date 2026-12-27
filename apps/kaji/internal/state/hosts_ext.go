@@ -19,6 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/demohost"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/relay"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
@@ -156,6 +157,8 @@ type hostExtState struct {
 	bg  map[string]*backgroundHost
 	// roads are the ways to the paired hosts by ID (host_roads.go).
 	roads map[string]*hostRoads
+	// ready are connections by host ID that wait for the next dial (conn_lost.go).
+	ready map[string]relay.Transport
 	// setups holds the running and finished setups by SSH target (host_upgrade.go).
 	setups map[string]*hostSetup
 	demo   *demohost.Host // demo.go
@@ -354,6 +357,7 @@ func (s *AppState) afterHostConnected(cl *client.Client) {
 	}()
 	s.Scope.Post(s.SyncBackgroundHosts)
 	s.Scope.Post(s.Mirror.Refresh)
+	s.Scope.Post(s.refreshSwarms)
 	s.Resources.loadPressure(cl)
 	s.RemoteDesktop.afterConnect(cl)
 	s.StudioCompany.load(cl)
@@ -430,6 +434,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &st) == nil {
 			s.Scope.Post(func() { s.RemoteDesktop.applySessionsEvent(st) })
 		}
+	case protocol.MsgSwarmsChangedEvent:
+		s.Scope.Post(s.refreshSwarms)
 	case protocol.MsgCanvasFrameEvent:
 		s.applyCanvasFrame(sm)
 	case protocol.MsgHostPressureEvent:
@@ -477,7 +483,9 @@ func (s *AppState) swapHostLists(id string) {
 	s.Sessions.Set(slices.Clone(next.Sessions))
 	s.Labels.Set(nil)
 	s.Schedules.Set(nil)
+	s.Swarms.Set(nil)
 	s.Terminals.Set(nil)
+	s.forgetWaitingTerminals()
 	s.Bots.StudioItems.Set(nil)
 	// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 	s.HubHosts.Set(nil)
@@ -605,7 +613,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				URL:        dialURL,
 				ClientType: protocol.ClientDesktop,
 				AuthToken:  s.authTokenFor(host, dialURL),
-				Dialer:     s.hostDialer(host, false),
+				Dialer:     s.dialerFor(host, false),
 				ClientName: deviceName(),
 				Platform:   runtime.GOOS,
 			}, client.EventHandlers{

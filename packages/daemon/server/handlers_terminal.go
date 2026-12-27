@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/terminal"
 	"github.com/yldm-ai/kaji/packages/daemon/terminal/agenthooks"
@@ -30,7 +31,7 @@ func (d *Daemon) setupTerminalActivity() {
 	}
 	d.terminals.SetActivityListener(d.onTerminalActivity)
 	if d.cfgMgr.Config().EnableTerminalAgentHooks {
-		go applyTerminalAgentHooks(true)
+		d.applyTerminalAgentHooks(true)
 	}
 }
 
@@ -50,17 +51,20 @@ func (d *Daemon) hookCLI() string {
 	return ""
 }
 
-// applyTerminalAgentHooks installs Kaji's hooks into the sessions' configs when enabled and removes them when disabled. Installing edits the user's real session configs, so it is opt-in (EnableTerminalAgentHooks); a failure leaves terminals working without activity.
-func applyTerminalAgentHooks(enabled bool) {
+// applyTerminalAgentHooks installs Kaji's hooks into the sessions' configs when enabled and removes them when disabled. Installing edits the user's real session configs, so it is opt-in (EnableTerminalAgentHooks); a failure leaves terminals working without activity and shows in Settings (DaemonConfig.TerminalAgentHooksError).
+func (d *Daemon) applyTerminalAgentHooks(enabled bool) {
 	var err error
 	if enabled {
 		err = agenthooks.InstallAll(agenthooks.Options{})
 	} else {
 		err = agenthooks.UninstallAll(agenthooks.Options{})
 	}
+	failed := ""
 	if err != nil {
 		log.Printf("terminal agent hooks: %v", err)
+		failed = strings.ReplaceAll(err.Error(), "\n", "; ")
 	}
+	d.terminalHooksError.Store(&failed)
 }
 
 // onTerminalActivity raises terminal attention when a terminal's session finishes a turn or waits for input, through the same audience and push plan as hook-reported attention.

@@ -4,6 +4,9 @@ package tunnels
 
 import (
 	"context"
+	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,13 +26,17 @@ type externalState struct {
 	list      func() []ExternalProvider
 	running   map[string]ExternalProvider
 	statusMap map[string]protocol.TunnelStatus
+	// opening has what cancels a tunnel that is not open yet, and starts the lock that makes the starts of one provider wait for each other.
+	opening map[string]context.CancelFunc
+	starts  map[string]*sync.Mutex
+	closed  bool
 }
 
 func (m *Manager) ext() *externalState {
 	if st := m.external.Load(); st != nil {
 		return st
 	}
-	st := &externalState{running: map[string]ExternalProvider{}, statusMap: map[string]protocol.TunnelStatus{}}
+	st := &externalState{running: map[string]ExternalProvider{}, statusMap: map[string]protocol.TunnelStatus{}, opening: map[string]context.CancelFunc{}, starts: map[string]*sync.Mutex{}}
 	if m.external.CompareAndSwap(nil, st) {
 		return st
 	}
@@ -64,35 +71,65 @@ func (m *Manager) findExternal(id string) ExternalProvider {
 }
 
 func (m *Manager) startExternal(p ExternalProvider, localAddr string) (protocol.TunnelStatus, error) {
-	_ = m.stopExternal(strings.ToLower(p.ID()))
+	st, key := m.ext(), strings.ToLower(p.ID())
+	st.mu.Lock()
+	start := st.starts[key]
+	if start == nil {
+		start = new(sync.Mutex)
+		st.starts[key] = start
+	}
+	st.mu.Unlock()
+	start.Lock()
+	defer start.Unlock()
+	_ = m.stopExternal(key)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	url, err := p.Open(ctx, localAddr)
-	if err != nil {
-		return protocol.TunnelStatus{Provider: p.ID(), Installed: true, Error: err.Error()}, err
+	st.mu.Lock()
+	if st.closed {
+		st.mu.Unlock()
+		return protocol.TunnelStatus{Provider: p.ID(), Installed: true}, errClosing
 	}
+	st.opening[key] = cancel
+	st.mu.Unlock()
+	url, err := p.Open(ctx, localAddr)
 	now := time.Now().UTC()
 	status := protocol.TunnelStatus{Provider: p.ID(), Installed: true, Running: true, PublicURL: url, LocalAddr: localAddr, StartedAt: &now}
-	st := m.ext()
 	st.mu.Lock()
-	key := strings.ToLower(p.ID())
-	st.running[key] = p
-	st.statusMap[key] = status
+	_, wanted := st.opening[key]
+	delete(st.opening, key)
+	if wanted && err == nil {
+		st.running[key] = p
+		st.statusMap[key] = status
+	}
 	st.mu.Unlock()
+	switch {
+	case !wanted:
+		if err == nil {
+			_ = p.Close()
+		}
+		return protocol.TunnelStatus{Provider: p.ID(), Installed: true}, errors.New("the tunnel was stopped before it was open")
+	case err != nil:
+		return protocol.TunnelStatus{Provider: p.ID(), Installed: true, Error: err.Error()}, err
+	}
 	return status, nil
 }
 
-// stopExternal closes a running plugin tunnel; it reports false when provider is not one.
+// stopExternal closes a plugin tunnel that runs or is being opened; it reports false when provider is not one.
 func (m *Manager) stopExternal(provider string) bool {
 	st := m.external.Load()
 	if st == nil {
 		return false
 	}
 	st.mu.Lock()
-	p := st.running[provider]
+	p, cancel := st.running[provider], st.opening[provider]
 	delete(st.running, provider)
 	delete(st.statusMap, provider)
+	delete(st.opening, provider)
 	st.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		return true
+	}
 	if p == nil {
 		return false
 	}
@@ -151,15 +188,10 @@ func (m *Manager) externalStatus() []protocol.TunnelStatus {
 }
 
 func (m *Manager) closeExternals() {
-	st := m.external.Load()
-	if st == nil {
-		return
-	}
+	st := m.ext()
 	st.mu.Lock()
-	ids := make([]string, 0, len(st.running))
-	for id := range st.running {
-		ids = append(ids, id)
-	}
+	st.closed = true
+	ids := slices.AppendSeq(slices.Collect(maps.Keys(st.running)), maps.Keys(st.opening))
 	st.mu.Unlock()
 	for _, id := range ids {
 		m.stopExternal(id)

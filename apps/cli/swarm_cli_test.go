@@ -105,5 +105,12 @@ func TestSwarmStatusAndEventsCommands(t *testing.T) {
 		t.Errorf("events: %v\n%s", err, out)
 	}
 	cliFails(t, addr, "nobody", "swarm", "events", "--session", "nobody")
+	cliFails(t, addr, "this swarm is over", "swarm", "end", "fg-gone")
+	if out, err := runCLI(t, "--host", addr, "swarm", "end", "fg-cli", "-o", "table"); err != nil || !strings.Contains(out, "Ended swarm fg-cli") {
+		t.Errorf("end: %v\n%s", err, out)
+	}
+	if swarms := cliJSON[[]protocol.SwarmInfo](t, addr, "swarm", "status"); len(swarms) == 1 && swarms[0].Budget.Stop == nil {
+		t.Errorf("the swarm goes on: %+v", swarms)
+	}
 	cliFails(t, addr, "at least 1", "swarm", "events", "--limit", "0")
 }

@@ -161,12 +161,12 @@ func TestCLISessionOpsEndToEnd(t *testing.T) {
 	if out, err = runCLI(t, "--host", host, "project", "rename", projs[0].ID, "Demo Project"); err != nil || !strings.Contains(out, "Demo Project") {
 		t.Fatalf("project rename = %q %v", out, err)
 	}
-	out, err = runCLI(t, "--host", host, "-q", "workspace", "create", "--path", dir, "--title", "scratch")
+	out, err = runCLI(t, "--host", host, "-q", "workspace", "create", "--path", dir, "--title", "Title to take back")
 	if err != nil {
 		t.Fatalf("workspace create: %v", err)
 	}
 	wsID := strings.TrimSpace(out)
-	if out, err = runCLI(t, "--host", host, "workspace", "rename", wsID, "--reset"); err != nil || strings.Contains(out, "scratch") {
+	if out, err = runCLI(t, "--host", host, "workspace", "rename", wsID, "--reset"); err != nil || strings.Contains(out, "Title to take back") {
 		t.Fatalf("workspace rename --reset = %q %v", out, err)
 	}
 	if out, err = runCLI(t, "--host", host, "workspace", "archive", wsID); err != nil || !strings.Contains(out, wsID+"  archived") {

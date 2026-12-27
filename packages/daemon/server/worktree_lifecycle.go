@@ -234,12 +234,12 @@ func (d *Daemon) publishSetupSnapshot(workspaceID string, snap protocol.Workspac
 	d.broadcastSessionEvent(protocol.MsgWorkspaceSetupProgressEvent, protocol.WorkspaceSetupProgress{WorkspaceID: workspaceID, WorkspaceSetupSnapshot: snap})
 }
 
-// startWorkspaceSetup runs the workspace's setup commands in the background. It returns false when a run is already in progress.
+// startWorkspaceSetup runs the workspace's setup commands in the background. It returns false when a run is already in progress, or the daemon stops: nothing would end the commands then.
 func (d *Daemon) startWorkspaceSetup(ws protocol.Workspace) bool {
 	l := &d.lifecycle
 	l.mu.Lock()
 	l.ensure()
-	if _, running := l.setups[ws.ID]; running {
+	if _, running := l.setups[ws.ID]; running || l.stopping {
 		l.mu.Unlock()
 		return false
 	}
@@ -595,6 +595,11 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 	rmCtx, rmCancel := context.WithCancel(context.Background())
 	op := &lifecycleOp{cancel: cancel, abort: rmCancel, done: make(chan struct{})}
 	l.archives[ws.ID] = op
+	if l.stopping {
+		// stopAll does not see this one any more.
+		cancel()
+		rmCancel()
+	}
 	l.mu.Unlock()
 	release := func() {
 		l.mu.Lock()

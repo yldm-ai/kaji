@@ -302,6 +302,7 @@ var Parameters = map[string][]string{
 	"ProfileApplied":                    {"name"},
 	"ProfileAppliedToSession":           {"name"},
 	"PushTestSent":                      {"count"},
+	"SearchChatsUnasked":                {"computers"},
 	"SearchChatsWarnUnknownField":       {"token"},
 	"SearchChatsWarnInvalid":            {"token"},
 	"SessionFilesOlder":                 {"count"},
@@ -350,6 +351,8 @@ var Parameters = map[string][]string{
 	"ExplorerSaveTooLarge":              {"name", "size", "limit"},
 	"ExplorerRevealFailed":              {"name", "error_"},
 	"ChatFilesAttached":                 {"count"},
+	"StudioAppProgress":                 {"loaded", "total"},
+	"StudioAppFailed":                   {"reason"},
 	"StudioPageFailed":                  {"address"},
 	"FleetArenaLaneCount":               {"count"},
 	"CleanupScanning":                   {"done", "total"},
@@ -410,8 +413,14 @@ var Parameters = map[string][]string{
 	"AgentUpdatesBusy":                  {"names"},
 	"ProviderUpdateAvailable":           {"version"},
 	"ProviderBasedOn":                   {"name"},
+	"ProviderModelRemove":               {"name"},
 	"TrackTasksProgress":                {"completed", "total"},
 	"BackgroundWorkPill":                {"count"},
+	"SwarmProgress":                     {"done", "total"},
+	"SwarmBudget":                       {"cost", "maxCost", "minutes", "maxMinutes"},
+	"SwarmCounts":                       {"running", "waiting"},
+	"SwarmTaskRetries":                  {"count"},
+	"SwarmWaitRetryAt":                  {"time_"},
 	"SubagentsPill":                     {"count"},
 	"SubagentsRunning":                  {"count"},
 	"SubagentDetachMessage":             {"title"},
@@ -485,6 +494,7 @@ var Parameters = map[string][]string{
 	"ExplorerToTrashOf":                 {"host"},
 	"ExplorerNoTrash":                   {"reason"},
 	"ExplorerRenamed":                   {"path"},
+	"SettingsTerminalHooksFailed":       {"reason"},
 	"SettingsCleanupInactiveDays":       {"days"},
 	"SchedulesOnceAt":                   {"time_"},
 	"SchedulesWebhookSenderSecret":      {"sender"},
@@ -1030,6 +1040,7 @@ type Translation struct {
 	ProfileApplied                    func(name string) string
 	ProfileAppliedToSession           func(name string) string
 	PushTestSent                      func(count int) string
+	SearchChatsUnasked                func(computers string) string
 	SearchChatsWarnUnknownField       func(token string) string
 	SearchChatsWarnInvalid            func(token string) string
 	SessionFilesOlder                 func(count string) string
@@ -1078,6 +1089,8 @@ type Translation struct {
 	ExplorerSaveTooLarge              func(name string, size string, limit string) string
 	ExplorerRevealFailed              func(name string, error_ string) string
 	ChatFilesAttached                 func(count int) string
+	StudioAppProgress                 func(loaded string, total string) string
+	StudioAppFailed                   func(reason string) string
 	StudioPageFailed                  func(address string) string
 	FleetArenaLaneCount               func(count int) string
 	CleanupScanning                   func(done string, total string) string
@@ -1138,8 +1151,14 @@ type Translation struct {
 	AgentUpdatesBusy                  func(names string) string
 	ProviderUpdateAvailable           func(version string) string
 	ProviderBasedOn                   func(name string) string
+	ProviderModelRemove               func(name string) string
 	TrackTasksProgress                func(completed string, total string) string
 	BackgroundWorkPill                func(count int) string
+	SwarmProgress                     func(done string, total string) string
+	SwarmBudget                       func(cost string, maxCost string, minutes string, maxMinutes string) string
+	SwarmCounts                       func(running string, waiting string) string
+	SwarmTaskRetries                  func(count int) string
+	SwarmWaitRetryAt                  func(time_ string) string
 	SubagentsPill                     func(count int) string
 	SubagentsRunning                  func(count string) string
 	SubagentDetachMessage             func(title string) string
@@ -1213,6 +1232,7 @@ type Translation struct {
 	ExplorerToTrashOf                 func(host string) string
 	ExplorerNoTrash                   func(reason string) string
 	ExplorerRenamed                   func(path string) string
+	SettingsTerminalHooksFailed       func(reason string) string
 	SettingsCleanupInactiveDays       func(days int) string
 	SchedulesOnceAt                   func(time_ string) string
 	SchedulesWebhookSenderSecret      func(sender string) string
@@ -2015,6 +2035,7 @@ const (
 	textSettingsEnterToSendDetail
 	textSettingsLaunchAtLogin
 	textSettingsLaunchAtLoginRefused
+	textSettingsStartHidden
 	textSettingsPrivacy
 	textSettingsCrashReports
 	textSettingsCrashReportsDetail
@@ -2219,6 +2240,7 @@ const (
 	textSearchChatsPlaceholder
 	textSearchChatsEmpty
 	textSearchChatsNoMatches
+	textSearchChatsArchived
 	textSearchChatsKindTitle
 	textSearchChatsKindMessage
 	textSearchChatsKindTool
@@ -2429,6 +2451,11 @@ const (
 	textChatDropFilesHint
 	textStudioAppOffer
 	textStudioAppPage
+	textStudioAppDownload
+	textStudioAppDrag
+	textStudioAppOpen
+	textStudioAppNone
+	textStudioAppNoInstaller
 	textNavStudio
 	textStudioEndShift
 	textStudioResumeShift
@@ -3096,6 +3123,8 @@ const (
 	textNotifySessionErrorDetail
 	textNotifyTitleSessionError
 	textNotifyTitleSessionFinished
+	textNotifyTitleAutomationFailed
+	textNotifyTitleAutomationApproval
 	textNotifyTitleSnoozeOver
 	textNotifySessionFinishedDetail
 	textNotifyTitleTerminalNeedsInput
@@ -3155,6 +3184,8 @@ const (
 	textProviderCheckUpdate
 	textProviderDiagnostic
 	textProviderRemove
+	textProviderModelAdd
+	textProviderModelId
 	textProviderShownModels
 	textActionCopy
 	textAcpCatalogTitle
@@ -3180,6 +3211,18 @@ const (
 	textBackgroundWorkOutput
 	textBackgroundWorkStop
 	textBackgroundWorkStopping
+	textSwarmTitle
+	textSwarmTaskRunning
+	textSwarmTaskWaiting
+	textSwarmTaskDone
+	textSwarmWaitLimit
+	textSwarmWaitRoom
+	textSwarmWaitHost
+	textSwarmWaitRetry
+	textSwarmEnd
+	textSwarmEnding
+	textSwarmEndTitle
+	textSwarmEndMessage
 	textSubagentsArchiveFinished
 	textSubagentOpen
 	textSubagentArchive
@@ -3849,6 +3892,8 @@ const (
 	textSettingsBrowserToolsDetail
 	textSettingsUsageLimitAutoResume
 	textSettingsUsageLimitAutoResumeDetail
+	textSettingsArchiveFinished
+	textSettingsArchiveFinishedDetail
 	textSettingsFailedChecks
 	textSettingsFailedChecksDetail
 	textSettingsReviewAutoSend
@@ -3896,6 +3941,8 @@ const (
 	textSkillsRepoProblemEdited
 	textSkillsRepoProblemTwice
 	textSkillsRepoProblemTooLarge
+	textSessionIsArchived
+	textSessionRestore
 	textSessionNothingToArchive
 	textQueueOrder
 	textQueueFirst
@@ -5747,6 +5794,9 @@ const (
 	textKajiAgentServiceKey
 	textKajiAgentServiceKeyKept
 	textKajiAgentServiceKeyAgain
+	textKajiAgentServiceHeaders
+	textKajiAgentServiceHeadersForm
+	textKajiAgentServiceHeadersWrong
 	textShellAgentNoService
 	textNsgoBotConnection
 	textNsgoBotAddress
@@ -6253,6 +6303,7 @@ var keyOfText = [numTexts]string{
 	"settingsEnterToSendDetail",
 	"settingsLaunchAtLogin",
 	"settingsLaunchAtLoginRefused",
+	"settingsStartHidden",
 	"settingsPrivacy",
 	"settingsCrashReports",
 	"settingsCrashReportsDetail",
@@ -6457,6 +6508,7 @@ var keyOfText = [numTexts]string{
 	"searchChatsPlaceholder",
 	"searchChatsEmpty",
 	"searchChatsNoMatches",
+	"searchChatsArchived",
 	"searchChatsKindTitle",
 	"searchChatsKindMessage",
 	"searchChatsKindTool",
@@ -6667,6 +6719,11 @@ var keyOfText = [numTexts]string{
 	"chatDropFilesHint",
 	"studioAppOffer",
 	"studioAppPage",
+	"studioAppDownload",
+	"studioAppDrag",
+	"studioAppOpen",
+	"studioAppNone",
+	"studioAppNoInstaller",
 	"navStudio",
 	"studioEndShift",
 	"studioResumeShift",
@@ -7334,6 +7391,8 @@ var keyOfText = [numTexts]string{
 	"notifySessionErrorDetail",
 	"notifyTitleSessionError",
 	"notifyTitleSessionFinished",
+	"notifyTitleAutomationFailed",
+	"notifyTitleAutomationApproval",
 	"notifyTitleSnoozeOver",
 	"notifySessionFinishedDetail",
 	"notifyTitleTerminalNeedsInput",
@@ -7393,6 +7452,8 @@ var keyOfText = [numTexts]string{
 	"providerCheckUpdate",
 	"providerDiagnostic",
 	"providerRemove",
+	"providerModelAdd",
+	"providerModelId",
 	"providerShownModels",
 	"actionCopy",
 	"acpCatalogTitle",
@@ -7418,6 +7479,18 @@ var keyOfText = [numTexts]string{
 	"backgroundWorkOutput",
 	"backgroundWorkStop",
 	"backgroundWorkStopping",
+	"swarmTitle",
+	"swarmTaskRunning",
+	"swarmTaskWaiting",
+	"swarmTaskDone",
+	"swarmWaitLimit",
+	"swarmWaitRoom",
+	"swarmWaitHost",
+	"swarmWaitRetry",
+	"swarmEnd",
+	"swarmEnding",
+	"swarmEndTitle",
+	"swarmEndMessage",
 	"subagentsArchiveFinished",
 	"subagentOpen",
 	"subagentArchive",
@@ -8087,6 +8160,8 @@ var keyOfText = [numTexts]string{
 	"settingsBrowserToolsDetail",
 	"settingsUsageLimitAutoResume",
 	"settingsUsageLimitAutoResumeDetail",
+	"settingsArchiveFinished",
+	"settingsArchiveFinishedDetail",
 	"settingsFailedChecks",
 	"settingsFailedChecksDetail",
 	"settingsReviewAutoSend",
@@ -8134,6 +8209,8 @@ var keyOfText = [numTexts]string{
 	"skillsRepoProblemEdited",
 	"skillsRepoProblemTwice",
 	"skillsRepoProblemTooLarge",
+	"sessionIsArchived",
+	"sessionRestore",
 	"sessionNothingToArchive",
 	"queueOrder",
 	"queueFirst",
@@ -9985,6 +10062,9 @@ var keyOfText = [numTexts]string{
 	"kajiAgentServiceKey",
 	"kajiAgentServiceKeyKept",
 	"kajiAgentServiceKeyAgain",
+	"kajiAgentServiceHeaders",
+	"kajiAgentServiceHeadersForm",
+	"kajiAgentServiceHeadersWrong",
 	"shellAgentNoService",
 	"nsgoBotConnection",
 	"nsgoBotAddress",
@@ -10489,6 +10569,7 @@ Press Enter to send
 Send messages on Return; use Shift+Return for a newline
 Start when you log in
 Your system keeps this off. Turn the app on in the system's login items.
+Start without a window at login
 Privacy
 Send crash reports
 Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.
@@ -10693,6 +10774,7 @@ Global Chat Search
 Search chats, or narrow with provider:, file:, in:title, after:3d…
 Type to search conversation timelines.
 No matching chats.
+Archived conversations
 Title
 Message
 Tool
@@ -10903,6 +10985,11 @@ Drop files to attach
 Images and source files will be uploaded to the active session
 The 3D world is an app of its own now, Kaji Studio.
 Download page
+Download
+Drag Kaji Studio into Applications.
+Open Kaji Studio
+There is no Kaji Studio for this computer yet.
+no app opens this kind of file
 CEO Studio
 End shift
 Return to desk
@@ -11570,6 +11657,8 @@ Session errored
 When a session stops with an error
 Session needs attention
 Session finished
+Automation failed
+Automation needs approval
 Back from snooze
 When a session completes a turn
 Terminal needs input
@@ -11629,6 +11718,8 @@ Refresh models
 Check for updates
 Diagnostics
 Remove
+Add a model
+Model ID
 Models shown in pickers
 Copy
 ACP agents
@@ -11654,6 +11745,18 @@ Nothing written yet
 Show the output
 Stop
 Stopping…
+Swarm
+Running
+Waiting
+Done
+Starts when another worker is done
+Starts when a computer has room
+No computer can take it now
+Failed, goes on by itself soon
+End swarm
+Ending…
+End this swarm?
+Waiting tasks are dropped and running workers are stopped. What they committed stays on their branches.
 Archive finished
 Open
 Archive
@@ -12323,6 +12426,8 @@ Session browser tools
 Let sessions open, read and control browser tabs through the browser_* MCP tools
 Continue after usage limits reset
 When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+Archive finished conversations
+A conversation stays while its work is not committed, pushed or merged. The chat search also finds archived ones.
 Send failed checks to the session
 When checks fail on a pull request that a session opened, the session starts on them, at most three times in a row
 Send review findings automatically
@@ -12370,6 +12475,8 @@ Another skill of that name is installed
 Changed on this host; remove it first to install it again
 Another skill of the repository has the same name
 It has too many or too large files
+This conversation is archived
+Restore
 No session to archive
 Reorder message
 Move to front
@@ -14221,6 +14328,9 @@ Service URL
 API key
 Leave empty to keep the saved key
 Enter the key for this service
+Request headers
+Name: value
+Write each request header on a line of its own, as Name: value.
 Set up a model service in Provider settings, then refresh.
 Connection
 Address
@@ -14725,6 +14835,7 @@ Enter で送信
 Return で送信、Shift+Return で改行します
 ログイン時に起動
 システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。
+ログイン時はウインドウを開かずに起動
 プライバシー
 クラッシュレポートを送信
 アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。
@@ -14929,6 +15040,7 @@ Kaji テスト
 チャットを検索、provider:・file:・in:title・after:3d で絞り込み…
 キーワードを入力して検索します。
 一致するチャットはありません。
+アーカイブ済みの会話
 タイトル
 メッセージ
 ツール
@@ -15139,6 +15251,11 @@ HTML をコピー
 画像やソースファイルがアクティブなセッションに添付されます
 3D の世界は、独立したアプリ Kaji Studio になりました。
 ダウンロードページ
+ダウンロード
+Kaji Studio を「アプリケーション」にドラッグしてください。
+Kaji Studio を開く
+このコンピュータ用の Kaji Studio はまだありません。
+この種類のファイルを開くアプリがありません
 CEO スタジオ
 退勤
 席に戻る
@@ -15806,6 +15923,8 @@ Kaji の通知は有効です
 セッションがエラーで停止したとき
 セッションの対応が必要
 セッションが完了
+自動化が失敗しました
+自動化が承認を待っています
 スヌーズが終了
 セッションがターンを完了したとき
 ターミナルが入力を待機
@@ -15865,6 +15984,8 @@ Kaji が起動したセッションがサブエージェントを作成し、ワ
 アップデートを確認
 診断
 削除
+モデルを追加
+モデル ID
 ピッカーに表示するモデル
 コピー
 ACP エージェント
@@ -15890,6 +16011,18 @@ MCP サーバー（JSON）
 出力を表示
 停止
 停止中…
+スウォーム
+実行中
+待機中
+完了
+ほかのワーカーが終わると始まります
+コンピューターに空きができると始まります
+今は引き受けられるコンピューターがありません
+失敗しました。まもなく自動で再開します
+スウォームを終了
+終了しています…
+このスウォームを終了しますか？
+待機中のタスクは取り消され、実行中のワーカーは停止します。コミット済みの内容はそれぞれのブランチに残ります。
 完了分をアーカイブ
 開く
 アーカイブ
@@ -16559,6 +16692,8 @@ Kaji のブラウザーで開く
 browser_* MCP ツールでセッションがブラウザーのタブを開き、読み取り、操作できるようにします
 使用量上限のリセット後に自動で再開
 Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+終わった会話をアーカイブ
+作業がコミット、プッシュ、マージされていない会話は残ります。アーカイブした会話もチャット検索で見つかります。
 失敗したチェックをセッションに送る
 セッションが作成したプルリクエストのチェックが失敗したとき、セッションが修正を始めます（連続 3 回まで）
 レビューの指摘を自動で送信
@@ -16606,6 +16741,8 @@ owner/repo またはアドレス
 このホストで変更されています。再インストールするには先に削除してください
 リポジトリ内に同じ名前のスキルがもう一つあります
 ファイルが多すぎるか、大きすぎます
+この会話はアーカイブ済みです
+復元
 アーカイブするセッションがありません
 メッセージを並べ替える
 先頭に移動
@@ -18457,6 +18594,9 @@ API の種類
 API キー
 空欄なら保存済みのキーを使います
 このサービスのキーを入力してください
+リクエストヘッダー
+名前: 値
+リクエストヘッダーは 1 行に 1 つ、「名前: 値」の形で入力してください。
 プロバイダー設定でモデルサービスを設定してから更新してください。
 接続
 アドレス
@@ -18961,6 +19101,7 @@ Kaji
 按回车发送消息，Shift+回车换行
 登录时启动
 系统没有允许。请在系统的登录项中打开本应用。
+登录时启动后不打开窗口
 隐私
 发送崩溃报告
 报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。
@@ -19165,6 +19306,7 @@ Kaji 测试
 搜索对话，或用 provider:、file:、in:title、after:3d 筛选…
 输入关键词以搜索历史对话。
 没有匹配的对话。
+已归档的对话
 标题
 消息
 工具
@@ -19375,6 +19517,11 @@ Kaji 没有麦克风或语音识别的权限。
 图片与源码文件将自动上传并附加到当前会话
 3D 世界现在是一个独立的应用：Kaji Studio。
 下载页面
+下载
+把 Kaji Studio 拖到“应用程序”里。
+打开 Kaji Studio
+这台电脑还没有可用的 Kaji Studio。
+没有应用能打开这种文件
 CEO 工作室
 下班
 返回工位
@@ -20042,6 +20189,8 @@ Kaji 通知已开启
 当会话因错误停止时
 会话需要处理
 会话已完成
+自动化失败了
+自动化在等你批准
 稍后处理的时间到了
 当会话完成一轮回复时
 终端等待输入
@@ -20101,6 +20250,8 @@ Pull Request
 检查更新
 诊断
 移除
+添加模型
+模型 ID
 在选择器中显示的模型
 复制
 ACP 智能体
@@ -20126,6 +20277,18 @@ Shell
 显示输出
 停止
 正在停止…
+蜂群
+运行中
+等待中
+已完成
+其他工作者完成后开始
+有电脑空闲时开始
+目前没有电脑能接手
+失败，稍后自动继续
+结束蜂群
+正在结束…
+结束这个蜂群？
+等待中的任务会取消，运行中的工作者会停止。已提交的内容保留在各自的分支上。
 归档已完成
 打开
 归档
@@ -20274,7 +20437,7 @@ HEAD 处于分离状态
 将日志交给会话
 评审
 暂无评审或评论
-分支 vs base
+分支全部更改
 隐藏空白更改
 二进制文件不显示
 文件过大，无法显示
@@ -20795,6 +20958,8 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 允许会话通过 browser_* MCP 工具打开、读取和操作浏览器标签页
 用量上限重置后自动继续
 Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+归档已完成的对话
+改动尚未提交、推送或合并的对话会保留。归档后的对话仍可在对话搜索中找到。
 把失败的检查交给会话
 会话创建的 Pull Request 检查失败时，会话自动开始修复，最多连续三次
 自动发送审查结果
@@ -20842,6 +21007,8 @@ Kaji 自带同名技能
 已在此主机上修改；要重新安装，请先移除
 仓库中有另一个同名技能
 文件过多或过大
+此对话已归档
+恢复
 没有可归档的会话
 调整消息顺序
 移到队首
@@ -22693,6 +22860,9 @@ Token
 API key
 留空则沿用已保存的 key
 请输入这个服务的 key
+请求头
+名称: 值
+每行写一个请求头，格式为 名称: 值。
 请先在提供商设置里配置模型服务，然后刷新。
 连接
 地址
@@ -23010,6 +23180,7 @@ func init() {
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileAppliedToSession", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "searchChatsUnasked", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnInvalid", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionFilesOlder", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
@@ -23058,6 +23229,8 @@ func init() {
 		i18n.MessageSpec{Key: "explorerSaveTooLarge", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRevealFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatFilesAttached", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "studioAppProgress", Params: []i18n.Param{{Name: "loaded", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "studioAppFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioPageFailed", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "fleetArenaLaneCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "cleanupScanning", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
@@ -23118,8 +23291,14 @@ func init() {
 		i18n.MessageSpec{Key: "agentUpdatesBusy", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerUpdateAvailable", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "providerBasedOn", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerModelRemove", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trackTasksProgress", Params: []i18n.Param{{Name: "completed", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "backgroundWorkPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "swarmProgress", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "swarmBudget", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}, {Name: "maxCost", Kind: i18n.ParamString}, {Name: "minutes", Kind: i18n.ParamString}, {Name: "maxMinutes", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "swarmCounts", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "waiting", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "swarmTaskRetries", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "swarmWaitRetryAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "subagentsPill", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "subagentsRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "subagentDetachMessage", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
@@ -23193,6 +23372,7 @@ func init() {
 		i18n.MessageSpec{Key: "explorerToTrashOf", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerNoTrash", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRenamed", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsTerminalHooksFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsCleanupInactiveDays", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "schedulesOnceAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesWebhookSenderSecret", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
@@ -24019,6 +24199,9 @@ func Supply(lang string, t Translation) {
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
 	}
+	if t.SearchChatsUnasked != nil {
+		s.SearchChatsUnasked = t.SearchChatsUnasked
+	}
 	if t.SearchChatsWarnUnknownField != nil {
 		s.SearchChatsWarnUnknownField = t.SearchChatsWarnUnknownField
 	}
@@ -24162,6 +24345,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ChatFilesAttached != nil {
 		s.ChatFilesAttached = t.ChatFilesAttached
+	}
+	if t.StudioAppProgress != nil {
+		s.StudioAppProgress = t.StudioAppProgress
+	}
+	if t.StudioAppFailed != nil {
+		s.StudioAppFailed = t.StudioAppFailed
 	}
 	if t.StudioPageFailed != nil {
 		s.StudioPageFailed = t.StudioPageFailed
@@ -24343,11 +24532,29 @@ func Supply(lang string, t Translation) {
 	if t.ProviderBasedOn != nil {
 		s.ProviderBasedOn = t.ProviderBasedOn
 	}
+	if t.ProviderModelRemove != nil {
+		s.ProviderModelRemove = t.ProviderModelRemove
+	}
 	if t.TrackTasksProgress != nil {
 		s.TrackTasksProgress = t.TrackTasksProgress
 	}
 	if t.BackgroundWorkPill != nil {
 		s.BackgroundWorkPill = t.BackgroundWorkPill
+	}
+	if t.SwarmProgress != nil {
+		s.SwarmProgress = t.SwarmProgress
+	}
+	if t.SwarmBudget != nil {
+		s.SwarmBudget = t.SwarmBudget
+	}
+	if t.SwarmCounts != nil {
+		s.SwarmCounts = t.SwarmCounts
+	}
+	if t.SwarmTaskRetries != nil {
+		s.SwarmTaskRetries = t.SwarmTaskRetries
+	}
+	if t.SwarmWaitRetryAt != nil {
+		s.SwarmWaitRetryAt = t.SwarmWaitRetryAt
 	}
 	if t.SubagentsPill != nil {
 		s.SubagentsPill = t.SubagentsPill
@@ -24567,6 +24774,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ExplorerRenamed != nil {
 		s.ExplorerRenamed = t.ExplorerRenamed
+	}
+	if t.SettingsTerminalHooksFailed != nil {
+		s.SettingsTerminalHooksFailed = t.SettingsTerminalHooksFailed
 	}
 	if t.SettingsCleanupInactiveDays != nil {
 		s.SettingsCleanupInactiveDays = t.SettingsCleanupInactiveDays
@@ -34276,6 +34486,13 @@ func (msgs Messages) SettingsLaunchAtLoginRefused() string {
 	return msgs.text(textSettingsLaunchAtLoginRefused)
 }
 
+// SettingsStartHidden says "Start without a window at login"
+// in the language the app shows under cx.
+func SettingsStartHidden(cx *core.Scope) string { return textFor(cx, textSettingsStartHidden) }
+
+// SettingsStartHidden is the package's SettingsStartHidden in the language of msgs.
+func (msgs Messages) SettingsStartHidden() string { return msgs.text(textSettingsStartHidden) }
+
 // SettingsPrivacy says "Privacy"
 // in the language the app shows under cx.
 func SettingsPrivacy(cx *core.Scope) string { return textFor(cx, textSettingsPrivacy) }
@@ -36718,6 +36935,60 @@ func SearchChatsNoMatches(cx *core.Scope) string { return textFor(cx, textSearch
 
 // SearchChatsNoMatches is the package's SearchChatsNoMatches in the language of msgs.
 func (msgs Messages) SearchChatsNoMatches() string { return msgs.text(textSearchChatsNoMatches) }
+
+// SearchChatsUnasked says "Not searched: {computers}"
+// in the language the app shows under cx.
+func SearchChatsUnasked(cx *core.Scope, computers string) string {
+	return For(cx).SearchChatsUnasked(computers)
+}
+
+// SearchChatsUnasked is the package's SearchChatsUnasked in the language of msgs.
+func (msgs Messages) SearchChatsUnasked(computers string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SearchChatsUnasked(computers))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "searchChatsUnasked", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SearchChatsUnasked; f != nil {
+					return f(computers)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "searchChatsUnasked", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SearchChatsUnasked; f != nil {
+					return f(computers)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Not searched: " + msgs.arg(computers)
+		case "ja":
+			return "検索できなかったコンピューター: " + computers
+		case "zh-Hans":
+			return "未能搜索：" + computers
+		}
+	}
+}
+
+// SearchChatsArchived says "Archived conversations"
+// in the language the app shows under cx.
+func SearchChatsArchived(cx *core.Scope) string { return textFor(cx, textSearchChatsArchived) }
+
+// SearchChatsArchived is the package's SearchChatsArchived in the language of msgs.
+func (msgs Messages) SearchChatsArchived() string { return msgs.text(textSearchChatsArchived) }
 
 // SearchChatsKindTitle says "Title"
 // in the language the app shows under cx.
@@ -40629,6 +40900,133 @@ func StudioAppPage(cx *core.Scope) string { return textFor(cx, textStudioAppPage
 
 // StudioAppPage is the package's StudioAppPage in the language of msgs.
 func (msgs Messages) StudioAppPage() string { return msgs.text(textStudioAppPage) }
+
+// StudioAppDownload says "Download"
+// in the language the app shows under cx.
+func StudioAppDownload(cx *core.Scope) string { return textFor(cx, textStudioAppDownload) }
+
+// StudioAppDownload is the package's StudioAppDownload in the language of msgs.
+func (msgs Messages) StudioAppDownload() string { return msgs.text(textStudioAppDownload) }
+
+// StudioAppProgress says "{loaded} of {total}"
+// in the language the app shows under cx.
+func StudioAppProgress(cx *core.Scope, loaded string, total string) string {
+	return For(cx).StudioAppProgress(loaded, total)
+}
+
+// StudioAppProgress is the package's StudioAppProgress in the language of msgs.
+func (msgs Messages) StudioAppProgress(loaded string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StudioAppProgress(loaded, total))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "studioAppProgress", loaded, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StudioAppProgress; f != nil {
+					return f(loaded, total)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "studioAppProgress", loaded, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StudioAppProgress; f != nil {
+					return f(loaded, total)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(loaded) + " of " + msgs.arg(total)
+		case "ja":
+			return loaded + " / " + total
+		case "zh-Hans":
+			return loaded + " / " + total
+		}
+	}
+}
+
+// StudioAppDrag says "Drag Kaji Studio into Applications."
+// in the language the app shows under cx.
+func StudioAppDrag(cx *core.Scope) string { return textFor(cx, textStudioAppDrag) }
+
+// StudioAppDrag is the package's StudioAppDrag in the language of msgs.
+func (msgs Messages) StudioAppDrag() string { return msgs.text(textStudioAppDrag) }
+
+// StudioAppOpen says "Open Kaji Studio"
+// in the language the app shows under cx.
+func StudioAppOpen(cx *core.Scope) string { return textFor(cx, textStudioAppOpen) }
+
+// StudioAppOpen is the package's StudioAppOpen in the language of msgs.
+func (msgs Messages) StudioAppOpen() string { return msgs.text(textStudioAppOpen) }
+
+// StudioAppNone says "There is no Kaji Studio for this computer yet."
+// in the language the app shows under cx.
+func StudioAppNone(cx *core.Scope) string { return textFor(cx, textStudioAppNone) }
+
+// StudioAppNone is the package's StudioAppNone in the language of msgs.
+func (msgs Messages) StudioAppNone() string { return msgs.text(textStudioAppNone) }
+
+// StudioAppFailed says "Could not get Kaji Studio: {reason}"
+// in the language the app shows under cx.
+func StudioAppFailed(cx *core.Scope, reason string) string { return For(cx).StudioAppFailed(reason) }
+
+// StudioAppFailed is the package's StudioAppFailed in the language of msgs.
+func (msgs Messages) StudioAppFailed(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StudioAppFailed(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "studioAppFailed", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StudioAppFailed; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "studioAppFailed", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StudioAppFailed; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Could not get Kaji Studio: " + msgs.arg(reason)
+		case "ja":
+			return "Kaji Studio を入手できませんでした: " + reason
+		case "zh-Hans":
+			return "无法获取 Kaji Studio：" + reason
+		}
+	}
+}
+
+// StudioAppNoInstaller says "no app opens this kind of file"
+// in the language the app shows under cx.
+func StudioAppNoInstaller(cx *core.Scope) string { return textFor(cx, textStudioAppNoInstaller) }
+
+// StudioAppNoInstaller is the package's StudioAppNoInstaller in the language of msgs.
+func (msgs Messages) StudioAppNoInstaller() string { return msgs.text(textStudioAppNoInstaller) }
 
 // StudioPageFailed says "Could not open {address}."
 // in the language the app shows under cx.
@@ -48047,6 +48445,28 @@ func (msgs Messages) NotifyTitleSessionFinished() string {
 	return msgs.text(textNotifyTitleSessionFinished)
 }
 
+// NotifyTitleAutomationFailed says "Automation failed"
+// in the language the app shows under cx.
+func NotifyTitleAutomationFailed(cx *core.Scope) string {
+	return textFor(cx, textNotifyTitleAutomationFailed)
+}
+
+// NotifyTitleAutomationFailed is the package's NotifyTitleAutomationFailed in the language of msgs.
+func (msgs Messages) NotifyTitleAutomationFailed() string {
+	return msgs.text(textNotifyTitleAutomationFailed)
+}
+
+// NotifyTitleAutomationApproval says "Automation needs approval"
+// in the language the app shows under cx.
+func NotifyTitleAutomationApproval(cx *core.Scope) string {
+	return textFor(cx, textNotifyTitleAutomationApproval)
+}
+
+// NotifyTitleAutomationApproval is the package's NotifyTitleAutomationApproval in the language of msgs.
+func (msgs Messages) NotifyTitleAutomationApproval() string {
+	return msgs.text(textNotifyTitleAutomationApproval)
+}
+
 // NotifyTitleSnoozeOver says "Back from snooze"
 // in the language the app shows under cx.
 func NotifyTitleSnoozeOver(cx *core.Scope) string { return textFor(cx, textNotifyTitleSnoozeOver) }
@@ -49088,6 +49508,67 @@ func ProviderRemove(cx *core.Scope) string { return textFor(cx, textProviderRemo
 // ProviderRemove is the package's ProviderRemove in the language of msgs.
 func (msgs Messages) ProviderRemove() string { return msgs.text(textProviderRemove) }
 
+// ProviderModelAdd says "Add a model"
+// in the language the app shows under cx.
+func ProviderModelAdd(cx *core.Scope) string { return textFor(cx, textProviderModelAdd) }
+
+// ProviderModelAdd is the package's ProviderModelAdd in the language of msgs.
+func (msgs Messages) ProviderModelAdd() string { return msgs.text(textProviderModelAdd) }
+
+// ProviderModelId says "Model ID"
+// in the language the app shows under cx.
+func ProviderModelId(cx *core.Scope) string { return textFor(cx, textProviderModelId) }
+
+// ProviderModelId is the package's ProviderModelId in the language of msgs.
+func (msgs Messages) ProviderModelId() string { return msgs.text(textProviderModelId) }
+
+// ProviderModelRemove says "Remove {name}"
+// in the language the app shows under cx.
+func ProviderModelRemove(cx *core.Scope, name string) string {
+	return For(cx).ProviderModelRemove(name)
+}
+
+// ProviderModelRemove is the package's ProviderModelRemove in the language of msgs.
+func (msgs Messages) ProviderModelRemove(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderModelRemove(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerModelRemove", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderModelRemove; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerModelRemove", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderModelRemove; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Remove " + msgs.arg(name)
+		case "ja":
+			return name + " を削除"
+		case "zh-Hans":
+			return "移除 " + name
+		}
+	}
+}
+
 // ProviderShownModels says "Models shown in pickers"
 // in the language the app shows under cx.
 func ProviderShownModels(cx *core.Scope) string { return textFor(cx, textProviderShownModels) }
@@ -49363,6 +49844,348 @@ func BackgroundWorkStopping(cx *core.Scope) string { return textFor(cx, textBack
 
 // BackgroundWorkStopping is the package's BackgroundWorkStopping in the language of msgs.
 func (msgs Messages) BackgroundWorkStopping() string { return msgs.text(textBackgroundWorkStopping) }
+
+// SwarmProgress says "Swarm {done}/{total}"
+// in the language the app shows under cx.
+//
+// Chip above the composer: how many tasks of the swarm the session started are done.
+func SwarmProgress(cx *core.Scope, done string, total string) string {
+	return For(cx).SwarmProgress(done, total)
+}
+
+// SwarmProgress is the package's SwarmProgress in the language of msgs.
+func (msgs Messages) SwarmProgress(done string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SwarmProgress(done, total))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "swarmProgress", done, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SwarmProgress; f != nil {
+					return f(done, total)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "swarmProgress", done, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SwarmProgress; f != nil {
+					return f(done, total)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Swarm " + msgs.arg(done) + "/" + msgs.arg(total)
+		case "ja":
+			return "スウォーム " + done + "/" + total
+		case "zh-Hans":
+			return "蜂群 " + done + "/" + total
+		}
+	}
+}
+
+// SwarmTitle says "Swarm"
+// in the language the app shows under cx.
+func SwarmTitle(cx *core.Scope) string { return textFor(cx, textSwarmTitle) }
+
+// SwarmTitle is the package's SwarmTitle in the language of msgs.
+func (msgs Messages) SwarmTitle() string { return msgs.text(textSwarmTitle) }
+
+// SwarmBudget says "{cost} of {maxCost}, {minutes} of {maxMinutes} min"
+// in the language the app shows under cx.
+//
+// What a swarm used of the money and the time it may use.
+func SwarmBudget(cx *core.Scope, cost string, maxCost string, minutes string, maxMinutes string) string {
+	return For(cx).SwarmBudget(cost, maxCost, minutes, maxMinutes)
+}
+
+// SwarmBudget is the package's SwarmBudget in the language of msgs.
+func (msgs Messages) SwarmBudget(cost string, maxCost string, minutes string, maxMinutes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SwarmBudget(cost, maxCost, minutes, maxMinutes))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "swarmBudget", cost, maxCost, minutes, maxMinutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SwarmBudget; f != nil {
+					return f(cost, maxCost, minutes, maxMinutes)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "swarmBudget", cost, maxCost, minutes, maxMinutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SwarmBudget; f != nil {
+					return f(cost, maxCost, minutes, maxMinutes)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(cost) + " of " + msgs.arg(maxCost) + ", " + msgs.arg(minutes) + " of " + msgs.arg(maxMinutes) + " min"
+		case "ja":
+			return cost + " / " + maxCost + "、" + minutes + " / " + maxMinutes + " 分"
+		case "zh-Hans":
+			return cost + " / " + maxCost + "，" + minutes + " / " + maxMinutes + " 分钟"
+		}
+	}
+}
+
+// SwarmCounts says "{running} running, {waiting} waiting"
+// in the language the app shows under cx.
+func SwarmCounts(cx *core.Scope, running string, waiting string) string {
+	return For(cx).SwarmCounts(running, waiting)
+}
+
+// SwarmCounts is the package's SwarmCounts in the language of msgs.
+func (msgs Messages) SwarmCounts(running string, waiting string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SwarmCounts(running, waiting))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "swarmCounts", running, waiting); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SwarmCounts; f != nil {
+					return f(running, waiting)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "swarmCounts", running, waiting); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SwarmCounts; f != nil {
+					return f(running, waiting)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(running) + " running, " + msgs.arg(waiting) + " waiting"
+		case "ja":
+			return "実行中 " + running + "、待機中 " + waiting
+		case "zh-Hans":
+			return running + " 个运行中，" + waiting + " 个等待中"
+		}
+	}
+}
+
+// SwarmTaskRunning says "Running"
+// in the language the app shows under cx.
+func SwarmTaskRunning(cx *core.Scope) string { return textFor(cx, textSwarmTaskRunning) }
+
+// SwarmTaskRunning is the package's SwarmTaskRunning in the language of msgs.
+func (msgs Messages) SwarmTaskRunning() string { return msgs.text(textSwarmTaskRunning) }
+
+// SwarmTaskWaiting says "Waiting"
+// in the language the app shows under cx.
+func SwarmTaskWaiting(cx *core.Scope) string { return textFor(cx, textSwarmTaskWaiting) }
+
+// SwarmTaskWaiting is the package's SwarmTaskWaiting in the language of msgs.
+func (msgs Messages) SwarmTaskWaiting() string { return msgs.text(textSwarmTaskWaiting) }
+
+// SwarmTaskDone says "Done"
+// in the language the app shows under cx.
+func SwarmTaskDone(cx *core.Scope) string { return textFor(cx, textSwarmTaskDone) }
+
+// SwarmTaskDone is the package's SwarmTaskDone in the language of msgs.
+func (msgs Messages) SwarmTaskDone() string { return msgs.text(textSwarmTaskDone) }
+
+// SwarmTaskRetries says "{count, plural, one {tried again once} other {tried again # times}}"
+// in the language the app shows under cx.
+func SwarmTaskRetries(cx *core.Scope, count int) string { return For(cx).SwarmTaskRetries(count) }
+
+// SwarmTaskRetries is the package's SwarmTaskRetries in the language of msgs.
+func (msgs Messages) SwarmTaskRetries(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SwarmTaskRetries(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "swarmTaskRetries", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SwarmTaskRetries; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "swarmTaskRetries", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SwarmTaskRetries; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("tried again once")
+			default:
+				b.WriteString("tried again ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" times")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("再試行 ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 回")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("已重试 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SwarmWaitLimit says "Starts when another worker is done"
+// in the language the app shows under cx.
+func SwarmWaitLimit(cx *core.Scope) string { return textFor(cx, textSwarmWaitLimit) }
+
+// SwarmWaitLimit is the package's SwarmWaitLimit in the language of msgs.
+func (msgs Messages) SwarmWaitLimit() string { return msgs.text(textSwarmWaitLimit) }
+
+// SwarmWaitRoom says "Starts when a computer has room"
+// in the language the app shows under cx.
+func SwarmWaitRoom(cx *core.Scope) string { return textFor(cx, textSwarmWaitRoom) }
+
+// SwarmWaitRoom is the package's SwarmWaitRoom in the language of msgs.
+func (msgs Messages) SwarmWaitRoom() string { return msgs.text(textSwarmWaitRoom) }
+
+// SwarmWaitHost says "No computer can take it now"
+// in the language the app shows under cx.
+func SwarmWaitHost(cx *core.Scope) string { return textFor(cx, textSwarmWaitHost) }
+
+// SwarmWaitHost is the package's SwarmWaitHost in the language of msgs.
+func (msgs Messages) SwarmWaitHost() string { return msgs.text(textSwarmWaitHost) }
+
+// SwarmWaitRetry says "Failed, goes on by itself soon"
+// in the language the app shows under cx.
+func SwarmWaitRetry(cx *core.Scope) string { return textFor(cx, textSwarmWaitRetry) }
+
+// SwarmWaitRetry is the package's SwarmWaitRetry in the language of msgs.
+func (msgs Messages) SwarmWaitRetry() string { return msgs.text(textSwarmWaitRetry) }
+
+// SwarmWaitRetryAt says "Failed, goes on by itself at {time}"
+// in the language the app shows under cx.
+func SwarmWaitRetryAt(cx *core.Scope, time_ string) string { return For(cx).SwarmWaitRetryAt(time_) }
+
+// SwarmWaitRetryAt is the package's SwarmWaitRetryAt in the language of msgs.
+func (msgs Messages) SwarmWaitRetryAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SwarmWaitRetryAt(time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "swarmWaitRetryAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SwarmWaitRetryAt; f != nil {
+					return f(time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "swarmWaitRetryAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SwarmWaitRetryAt; f != nil {
+					return f(time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Failed, goes on by itself at " + msgs.arg(time_)
+		case "ja":
+			return "失敗しました。" + time_ + " に自動で再開します"
+		case "zh-Hans":
+			return "失败，" + time_ + " 自动继续"
+		}
+	}
+}
+
+// SwarmEnd says "End swarm"
+// in the language the app shows under cx.
+func SwarmEnd(cx *core.Scope) string { return textFor(cx, textSwarmEnd) }
+
+// SwarmEnd is the package's SwarmEnd in the language of msgs.
+func (msgs Messages) SwarmEnd() string { return msgs.text(textSwarmEnd) }
+
+// SwarmEnding says "Ending…"
+// in the language the app shows under cx.
+func SwarmEnding(cx *core.Scope) string { return textFor(cx, textSwarmEnding) }
+
+// SwarmEnding is the package's SwarmEnding in the language of msgs.
+func (msgs Messages) SwarmEnding() string { return msgs.text(textSwarmEnding) }
+
+// SwarmEndTitle says "End this swarm?"
+// in the language the app shows under cx.
+func SwarmEndTitle(cx *core.Scope) string { return textFor(cx, textSwarmEndTitle) }
+
+// SwarmEndTitle is the package's SwarmEndTitle in the language of msgs.
+func (msgs Messages) SwarmEndTitle() string { return msgs.text(textSwarmEndTitle) }
+
+// SwarmEndMessage says "Waiting tasks are dropped and running workers are stopped. What they committed stays on their branches."
+// in the language the app shows under cx.
+func SwarmEndMessage(cx *core.Scope) string { return textFor(cx, textSwarmEndMessage) }
+
+// SwarmEndMessage is the package's SwarmEndMessage in the language of msgs.
+func (msgs Messages) SwarmEndMessage() string { return msgs.text(textSwarmEndMessage) }
 
 // SubagentsPill says "{count, plural, one {# subagent} other {# subagents}}"
 // in the language the app shows under cx.
@@ -55459,6 +56282,53 @@ func SettingsTerminalHooksDetail(cx *core.Scope) string {
 // SettingsTerminalHooksDetail is the package's SettingsTerminalHooksDetail in the language of msgs.
 func (msgs Messages) SettingsTerminalHooksDetail() string {
 	return msgs.text(textSettingsTerminalHooksDetail)
+}
+
+// SettingsTerminalHooksFailed says "Some hooks could not be changed: {reason}"
+// in the language the app shows under cx.
+func SettingsTerminalHooksFailed(cx *core.Scope, reason string) string {
+	return For(cx).SettingsTerminalHooksFailed(reason)
+}
+
+// SettingsTerminalHooksFailed is the package's SettingsTerminalHooksFailed in the language of msgs.
+func (msgs Messages) SettingsTerminalHooksFailed(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsTerminalHooksFailed(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsTerminalHooksFailed", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsTerminalHooksFailed; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsTerminalHooksFailed", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsTerminalHooksFailed; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Some hooks could not be changed: " + msgs.arg(reason)
+		case "ja":
+			return "一部のフックを変更できませんでした：" + reason
+		case "zh-Hans":
+			return "部分钩子无法更改：" + reason
+		}
+	}
 }
 
 // SettingsWorktreeFolder says "Folder for new worktrees"
@@ -62743,6 +63613,24 @@ func (msgs Messages) SettingsUsageLimitAutoResumeDetail() string {
 	return msgs.text(textSettingsUsageLimitAutoResumeDetail)
 }
 
+// SettingsArchiveFinished says "Archive finished conversations"
+// in the language the app shows under cx.
+func SettingsArchiveFinished(cx *core.Scope) string { return textFor(cx, textSettingsArchiveFinished) }
+
+// SettingsArchiveFinished is the package's SettingsArchiveFinished in the language of msgs.
+func (msgs Messages) SettingsArchiveFinished() string { return msgs.text(textSettingsArchiveFinished) }
+
+// SettingsArchiveFinishedDetail says "A conversation stays while its work is not committed, pushed or merged. The chat search also finds archived ones."
+// in the language the app shows under cx.
+func SettingsArchiveFinishedDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsArchiveFinishedDetail)
+}
+
+// SettingsArchiveFinishedDetail is the package's SettingsArchiveFinishedDetail in the language of msgs.
+func (msgs Messages) SettingsArchiveFinishedDetail() string {
+	return msgs.text(textSettingsArchiveFinishedDetail)
+}
+
 // SettingsFailedChecks says "Send failed checks to the session"
 // in the language the app shows under cx.
 func SettingsFailedChecks(cx *core.Scope) string { return textFor(cx, textSettingsFailedChecks) }
@@ -63621,6 +64509,20 @@ func SkillsRepoProblemTooLarge(cx *core.Scope) string {
 func (msgs Messages) SkillsRepoProblemTooLarge() string {
 	return msgs.text(textSkillsRepoProblemTooLarge)
 }
+
+// SessionIsArchived says "This conversation is archived"
+// in the language the app shows under cx.
+func SessionIsArchived(cx *core.Scope) string { return textFor(cx, textSessionIsArchived) }
+
+// SessionIsArchived is the package's SessionIsArchived in the language of msgs.
+func (msgs Messages) SessionIsArchived() string { return msgs.text(textSessionIsArchived) }
+
+// SessionRestore says "Restore"
+// in the language the app shows under cx.
+func SessionRestore(cx *core.Scope) string { return textFor(cx, textSessionRestore) }
+
+// SessionRestore is the package's SessionRestore in the language of msgs.
+func (msgs Messages) SessionRestore() string { return msgs.text(textSessionRestore) }
 
 // SessionArchivedToast says "Archived {title}"
 // in the language the app shows under cx.
@@ -90933,6 +91835,35 @@ func KajiAgentServiceKeyAgain(cx *core.Scope) string {
 // KajiAgentServiceKeyAgain is the package's KajiAgentServiceKeyAgain in the language of msgs.
 func (msgs Messages) KajiAgentServiceKeyAgain() string {
 	return msgs.text(textKajiAgentServiceKeyAgain)
+}
+
+// KajiAgentServiceHeaders says "Request headers"
+// in the language the app shows under cx.
+func KajiAgentServiceHeaders(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceHeaders) }
+
+// KajiAgentServiceHeaders is the package's KajiAgentServiceHeaders in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeaders() string { return msgs.text(textKajiAgentServiceHeaders) }
+
+// KajiAgentServiceHeadersForm says "Name: value"
+// in the language the app shows under cx.
+func KajiAgentServiceHeadersForm(cx *core.Scope) string {
+	return textFor(cx, textKajiAgentServiceHeadersForm)
+}
+
+// KajiAgentServiceHeadersForm is the package's KajiAgentServiceHeadersForm in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeadersForm() string {
+	return msgs.text(textKajiAgentServiceHeadersForm)
+}
+
+// KajiAgentServiceHeadersWrong says "Write each request header on a line of its own, as Name: value."
+// in the language the app shows under cx.
+func KajiAgentServiceHeadersWrong(cx *core.Scope) string {
+	return textFor(cx, textKajiAgentServiceHeadersWrong)
+}
+
+// KajiAgentServiceHeadersWrong is the package's KajiAgentServiceHeadersWrong in the language of msgs.
+func (msgs Messages) KajiAgentServiceHeadersWrong() string {
+	return msgs.text(textKajiAgentServiceHeadersWrong)
 }
 
 // ShellAgentNoService says "Set up a model service in Provider settings, then refresh."

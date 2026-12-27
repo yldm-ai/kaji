@@ -89,6 +89,8 @@ const (
 	MsgWorkflowCancelResp      = "workflow.cancel.response"
 	MsgWorkflowGateResolveReq  = "workflow.gate.resolve.request"
 	MsgWorkflowGateResolveResp = "workflow.gate.resolve.response"
+	MsgAutomationSeenReq       = "automation.seen.request"
+	MsgAutomationSeenResp      = "automation.seen.response"
 	MsgWorkflowUpdateEvent     = "workflow_update"
 
 	// Network Tunnels (Tailscale Funnel / Cloudflared)
@@ -184,6 +186,7 @@ type ChatSearchMatch struct {
 	SessionTitle string `json:"sessionTitle"`
 	WorkspaceID  string `json:"workspaceId"`
 	Provider     string `json:"provider"`
+	Archived     bool   `json:"archived,omitempty"`
 	Sequence     int64  `json:"sequence"`
 	ItemType     string `json:"itemType"`
 	// MatchKind is what matched: SearchKindTitle, SearchKindMessage, SearchKindTool or SearchKindFile; Path is the touched file of a file match.
@@ -453,6 +456,8 @@ type WorkflowRun struct {
 	FinishedAt  *time.Time         `json:"finishedAt,omitempty"`
 	// Skips is how many starts of a cron trigger in a row a "skipped" run stands for.
 	Skips int `json:"skips,omitempty"`
+	// Unseen is set on a failed run until the user has seen it or a later run of the workflow succeeds.
+	Unseen bool `json:"unseen,omitempty"`
 
 	WorkflowMachineRunFields
 }

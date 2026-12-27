@@ -85,6 +85,11 @@ func activeView(app *state.AppState) string {
 	return viewSource
 }
 
+// MarkdownFindAvailable is true only in the standalone editor's rendered Markdown view.
+func MarkdownFindAvailable(app *state.AppState) bool {
+	return app.Workbench() && activeView(app) == viewMarkdown
+}
+
 // DocumentOpen reports whether the pages of a PDF or an Office document show, which have a search of their own (tracked).
 func DocumentOpen(app *state.AppState) bool {
 	if !documentViews {
@@ -220,6 +225,11 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 		case viewMedia:
 			return editorMedia(cx, app, !edits)
 		case viewMarkdown:
+			var search *textview.Search
+			var findBar core.Node = core.Group{}
+			if app.Workbench() {
+				search, findBar = markdownFind(cx, app)
+			}
 			var selected func(core.TextSelection)
 			var quote, bar core.Node = core.Group{}, nil
 			drawBar := QuoteBar.Use(cx)
@@ -262,6 +272,7 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 						Children: []core.Node{core.View{Style: core.Style{Position: core.Relative}, Children: []core.Node{
 							reading.Document(cx, app, ui.TextView{
 								TestID:          "editor-markdown-text",
+								Search:          search,
 								MarkdownFunc:    activeContent,
 								Selectable:      true,
 								OnTextSelection: selected,
@@ -286,10 +297,11 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 					},
 				},
 			}
-			if outline.Separate {
-				return over(document)
+			var content core.Node = document
+			if !outline.Separate {
+				content = outline.beside(cx, document)
 			}
-			return over(outline.beside(cx, document))
+			return core.Group{findBar, over(content)}
 		case viewHTML:
 			return core.Show{
 				When: func() bool { return cx.Env().HasWebView() },

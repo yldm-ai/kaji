@@ -524,15 +524,31 @@ func (d *Daemon) endRevoked(principalID string, live []*wsClient, reason string)
 
 // endLostGrants ends what a session started under a grant it no longer has and that goes on without another request: what is sent to it, and what runs on a socket of its own. Call it without accessMu, as a stream takes a moment to end.
 func (d *Daemon) endLostGrants(c *wsClient) {
+	// A session on another host has the rights that this one began it with. The device opens it again with those it has now.
+	d.endClientRoutes(c)
+	d.endUngranted(c)
+}
+
+// serveRequest answers a request that was let in while the client had the rights admitted. When it lost some of them since, what the request started came too late for endLostGrants.
+func (d *Daemon) serveRequest(ctx context.Context, c *wsClient, sm protocol.SessionMessage, admitted sessionPermissions) {
+	d.handleSessionRPC(ctx, c, sm)
+	if admitted&^c.permissions() != 0 {
+		// openRoute looks at the rights by itself.
+		d.endUngranted(c)
+	}
+}
+
+func (d *Daemon) endUngranted(c *wsClient) {
 	perms := c.permissions()
 	if !perms.has(protocol.PermDaemonManage) {
 		d.remoteDesktop.StopClient(c.id, "this device may no longer control this computer")
 		d.plugins.ReleaseOwner(c.id)
 	}
-	// A session on another host has the rights that this one began it with. The device opens it again with those it has now.
-	d.endClientRoutes(c)
 	if !perms.has(protocol.PermWorkspaceWrite) {
 		d.browserTools.UnregisterConnection(c.id)
+	}
+	if !perms.has(protocol.PermTunnelManage) {
+		d.conn.net.RevokeOwner(netTunnelOwner(c))
 	}
 	if !perms.has(protocol.PermWorkspaceRead) {
 		d.eventHooks.unwatch(c)

@@ -81,6 +81,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.Sessi
 			// Child sessions link back to their parent and can detach; the parent's subagents live in the composer track.
 			subagentParentCallout(cx, app),
 			sessionFolderCallout(cx, app),
+			sessionArchivedCallout(cx, app),
 
 			// Conversation viewport
 			conversation.Viewport(cx, "session-conversation", app.Chat.ColumnWidth(760), func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
@@ -120,7 +121,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	workspace.FocusJoinedDraft(cx, app, state.ChatPaneMain, editor, app.ComposerDraft.Get)
 	// What the user types while nothing has the keyboard, as after a click on the transcript, goes to the composer, whichever pane is open beside it. Only Review has letters for keys of its own (j, k, n, p) while nothing has the keyboard, which would swallow a part of what is typed.
 	cx.Effect(func() {
-		if app.ActivePane.Get() != state.PaneDiff && (app.FocusedChatPane.Get() != state.ChatPaneSplit || !app.SessionSplitVisible()) {
+		if !app.PaneOpen(state.PaneDiff) && (app.FocusedChatPane.Get() != state.ChatPaneSplit || !app.SessionSplitVisible()) {
 			cx.FocusOnTyping(editor)
 		}
 	})
@@ -351,8 +352,12 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 
 // composerAccessories are the composer's left controls: attach files, and the session configuration chip.
 func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
+	room := core.NewSignal(cx, core.Points(0))
+	// Less than this leaves the chip no letter of the model's name.
+	narrow := core.NewMemo(cx, func() bool { return room.Get() > 0 && room.Get() < 96 })
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+		OnLayout: func(b core.Bounds) { room.Set(b.Size.Width) },
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Attach files and images (uploaded as binary file transfers).
 			motion.IconButton{
@@ -373,7 +378,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			workspace.ComposerConfigMenu(cx, app, nil),
+			workspace.ComposerConfigMenu(cx, app, narrow.Get, nil),
 		},
 	}
 }

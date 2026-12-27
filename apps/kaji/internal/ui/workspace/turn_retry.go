@@ -40,10 +40,10 @@ func turnRetryNotice(cx *core.Scope, app *state.AppState, row protocol.TimelineR
 	r, text := *row.Item.Retry, TurnRetryText(cx, app, row)
 	warning := func() core.Color { return theme.StatusWarning(cx.Dark()) }
 	children := []core.Node{core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MaxWidth: core.Pct(100)},
 		Children: []core.Node{
 			theme.Icon(lucide.RefreshCw, 13, warning),
-			theme.Textf(text, 11.5, ui.Regular, warning),
+			noticeText(text, warning),
 		},
 	}}
 	if r.Error != "" {

@@ -988,6 +988,8 @@ settingsLaunchAtLogin:
   message: "ログイン時に起動"
 settingsLaunchAtLoginRefused:
   message: "システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。"
+settingsStartHidden:
+  message: "ログイン時はウインドウを開かずに起動"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
@@ -1432,6 +1434,10 @@ searchChatsEmpty:
   message: キーワードを入力して検索します。
 searchChatsNoMatches:
   message: 一致するチャットはありません。
+searchChatsUnasked:
+  message: "検索できなかったコンピューター: {computers}"
+searchChatsArchived:
+  message: アーカイブ済みの会話
 searchChatsKindTitle:
   message: タイトル
 searchChatsKindMessage:
@@ -1948,6 +1954,20 @@ studioAppOffer:
   message: "3D の世界は、独立したアプリ Kaji Studio になりました。"
 studioAppPage:
   message: "ダウンロードページ"
+studioAppDownload:
+  message: "ダウンロード"
+studioAppProgress:
+  message: "{loaded} / {total}"
+studioAppDrag:
+  message: "Kaji Studio を「アプリケーション」にドラッグしてください。"
+studioAppOpen:
+  message: "Kaji Studio を開く"
+studioAppNone:
+  message: "このコンピュータ用の Kaji Studio はまだありません。"
+studioAppFailed:
+  message: "Kaji Studio を入手できませんでした: {reason}"
+studioAppNoInstaller:
+  message: "この種類のファイルを開くアプリがありません"
 studioPageFailed:
   message: "{address} を開けませんでした。"
 navStudio:
@@ -3381,6 +3401,10 @@ notifyTitleSessionError:
   message: セッションの対応が必要
 notifyTitleSessionFinished:
   message: セッションが完了
+notifyTitleAutomationFailed:
+  message: "自動化が失敗しました"
+notifyTitleAutomationApproval:
+  message: "自動化が承認を待っています"
 notifyTitleSnoozeOver:
   message: スヌーズが終了
 notifySessionFinishedDetail:
@@ -3521,6 +3545,12 @@ providerDiagnostic:
   message: "診断"
 providerRemove:
   message: "削除"
+providerModelAdd:
+  message: "モデルを追加"
+providerModelId:
+  message: "モデル ID"
+providerModelRemove:
+  message: "{name} を削除"
 providerShownModels:
   message: "ピッカーに表示するモデル"
 actionCopy:
@@ -3575,6 +3605,40 @@ backgroundWorkStop:
   message: "停止"
 backgroundWorkStopping:
   message: "停止中…"
+swarmProgress:
+  message: "スウォーム {done}/{total}"
+swarmTitle:
+  message: "スウォーム"
+swarmBudget:
+  message: "{cost} / {maxCost}、{minutes} / {maxMinutes} 分"
+swarmCounts:
+  message: "実行中 {running}、待機中 {waiting}"
+swarmTaskRunning:
+  message: "実行中"
+swarmTaskWaiting:
+  message: "待機中"
+swarmTaskDone:
+  message: "完了"
+swarmTaskRetries:
+  message: "{count, plural, other {再試行 # 回}}"
+swarmWaitLimit:
+  message: "ほかのワーカーが終わると始まります"
+swarmWaitRoom:
+  message: "コンピューターに空きができると始まります"
+swarmWaitHost:
+  message: "今は引き受けられるコンピューターがありません"
+swarmWaitRetry:
+  message: "失敗しました。まもなく自動で再開します"
+swarmWaitRetryAt:
+  message: "失敗しました。{time} に自動で再開します"
+swarmEnd:
+  message: "スウォームを終了"
+swarmEnding:
+  message: "終了しています…"
+swarmEndTitle:
+  message: "このスウォームを終了しますか？"
+swarmEndMessage:
+  message: "待機中のタスクは取り消され、実行中のワーカーは停止します。コミット済みの内容はそれぞれのブランチに残ります。"
 subagentsPill:
   message: "サブエージェント {count}"
 subagentsRunning:
@@ -4369,6 +4433,8 @@ settingsTerminalHooks:
   message: ターミナルエージェントフック
 settingsTerminalHooksDetail:
   message: ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。
+settingsTerminalHooksFailed:
+  message: "一部のフックを変更できませんでした：{reason}"
 settingsWorktreeFolder:
   message: 新しいワークツリーの保存先
 settingsWorktreeFolderDefault:
@@ -5249,6 +5315,10 @@ settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+settingsArchiveFinished:
+  message: 終わった会話をアーカイブ
+settingsArchiveFinishedDetail:
+  message: 作業がコミット、プッシュ、マージされていない会話は残ります。アーカイブした会話もチャット検索で見つかります。
 settingsFailedChecks:
   message: 失敗したチェックをセッションに送る
 settingsFailedChecksDetail:
@@ -5363,6 +5433,10 @@ skillsRepoProblemTwice:
   message: "リポジトリ内に同じ名前のスキルがもう一つあります"
 skillsRepoProblemTooLarge:
   message: "ファイルが多すぎるか、大きすぎます"
+sessionIsArchived:
+  message: この会話はアーカイブ済みです
+sessionRestore:
+  message: 復元
 sessionArchivedToast:
   message: "{title} をアーカイブしました"
 sessionNothingToArchive:
@@ -9591,6 +9665,12 @@ kajiAgentServiceKeyKept:
   message: "空欄なら保存済みのキーを使います"
 kajiAgentServiceKeyAgain:
   message: "このサービスのキーを入力してください"
+kajiAgentServiceHeaders:
+  message: "リクエストヘッダー"
+kajiAgentServiceHeadersForm:
+  message: "名前: 値"
+kajiAgentServiceHeadersWrong:
+  message: "リクエストヘッダーは 1 行に 1 つ、「名前: 値」の形で入力してください。"
 shellAgentNoService:
   message: "プロバイダー設定でモデルサービスを設定してから更新してください。"
 nsgoBotConnection:

@@ -49,6 +49,8 @@ type connectedHostsState struct {
 
 	// placeNews takes what the control computer says about work it places for this daemon: a func(string, ...any) by idempotency key.
 	placeNews sync.Map
+	// asks is the work that this daemon, as the control computer, places for others.
+	asks placeAsks
 
 	routesMu sync.Mutex
 	routes   map[string]*hostRoute
@@ -917,14 +919,14 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 func (d *Daemon) attachNetTunnel(ctx context.Context, client *wsClient, env protocol.Envelope) bool {
 	var hello protocol.TunnelHelloPayload
 	_ = json.Unmarshal(env.Payload, &hello)
-	owner, ok := d.conn.net.RedeemTicket(hello.Ticket)
+	// The session's writer goroutine cancels ctx once sendCh closes, so the tunnel runs on its own context and ends when the socket closes.
+	serve, ok := d.conn.net.ServeTicket(context.WithoutCancel(ctx), client.transport, hello.Ticket)
 	if !ok {
 		_ = client.transport.Close(websocket.StatusPolicyViolation, "tunnel ticket is invalid, expired, or already used")
 		return true
 	}
 	// The ticket was issued to an authenticated session; this socket now belongs to the tunnel.
 	d.releaseSocket(client)
-	// The session's writer goroutine cancels ctx once sendCh closes, so the tunnel runs on its own context and ends when the socket closes.
-	d.conn.net.Serve(context.WithoutCancel(ctx), client.transport, owner)
+	serve()
 	return true
 }

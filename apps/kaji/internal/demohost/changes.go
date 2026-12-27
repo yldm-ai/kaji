@@ -18,6 +18,21 @@ const (
 	s.ExpiresAt = time.Now().Add(idle)
 	return s, nil`
 
+	// loginHead is session.go above the lines of loginPatch.
+	loginHead = `package calendar
+
+import (
+	"errors"
+	"time"
+)
+
+var ErrSignedOut = errors.New("signed out")
+
+type Sessions struct{ byID map[string]*Session }
+
+type Session struct {
+	ID, User  string
+`
 	loginPatch = `@@ -14,10 +14,14 @@ type Session struct {
  	ExpiresAt time.Time
  }
@@ -56,16 +71,22 @@ const (
 // changes are what the session that fixes the login has changed so far.
 func changes() []protocol.CheckoutDiffFile {
 	files := []protocol.CheckoutDiffFile{
-		{Path: "session.go", Status: "modified", Patch: loginPatch},
+		{Path: "session.go", Status: "modified", Patch: loginPatch, OldContent: loginHead, NewContent: loginHead},
 		{Path: "session_test.go", Status: "added", Patch: testPatch},
 	}
 	for i := range files {
-		for line := range strings.Lines(files[i].Patch) {
+		f := &files[i]
+		for line := range strings.Lines(f.Patch) {
 			switch line[0] {
 			case '+':
-				files[i].Additions++
+				f.Additions++
+				f.NewContent += line[1:]
 			case '-':
-				files[i].Deletions++
+				f.Deletions++
+				f.OldContent += line[1:]
+			case ' ':
+				f.OldContent += line[1:]
+				f.NewContent += line[1:]
 			}
 		}
 	}

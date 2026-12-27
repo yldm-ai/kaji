@@ -1,7 +1,6 @@
 package preferences
 
 import (
-	"net/url"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -23,8 +22,8 @@ func SettingsHostAddressFrom(h state.HostEntry) string {
 	if h.Transport == state.HostTransportAnyTLS {
 		return h.Address()
 	}
-	if u, err := url.Parse(h.URL); err == nil {
-		return u.Host
+	if hostPort, _, ok := state.URLHost(h.URL); ok {
+		return hostPort
 	}
 	return ""
 }

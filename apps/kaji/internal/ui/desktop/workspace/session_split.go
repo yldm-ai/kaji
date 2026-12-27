@@ -33,7 +33,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	workspace.FocusJoinedDraft(cx, app, state.ChatPaneSplit, editor, app.SplitDraft.Get)
 	// The chat written in last gets what the user types while nothing has the keyboard, as in ComposerDock.
 	cx.Effect(func() {
-		if app.ActivePane.Get() != state.PaneDiff && app.FocusedChatPane.Get() == state.ChatPaneSplit {
+		if !app.PaneOpen(state.PaneDiff) && app.FocusedChatPane.Get() == state.ChatPaneSplit {
 			cx.FocusOnTyping(editor)
 		}
 	})
@@ -79,7 +79,8 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 					Direction:  core.Row,
 					AlignItems: core.AlignCenter,
 					Gap:        6,
-					Padding:    core.Symmetric(6, 12),
+					Height:     core.Pt(tabStripHeight(app)),
+					Padding:    core.Symmetric(0, 12),
 					Borders:    core.Edges{Bottom: 1},
 					FlexShrink: core.NoShrink,
 				},

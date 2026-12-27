@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1206,5 +1207,37 @@ func TestWorkerReplyBeforeACompactionIsDelivered(t *testing.T) {
 				t.Fatalf("delivery: %+v, err=%v", got, err)
 			}
 		})
+	}
+}
+
+// TestWorkerThatCannotStartGivesItsWorkspaceBack covers the unknown provider, which only the start of the session finds.
+func TestWorkerThatCannotStartGivesItsWorkspaceBack(t *testing.T) {
+	f := newGroupFixture(t, func(context.Context, string) string { return "ok" })
+	_, bots := f.group(t, "Ann")
+	made, archived := 0, []string{}
+	f.svc.deps.CreateWorkspace = func(context.Context, protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+		made++
+		return protocol.CreateWorkspaceResponse{Workspace: protocol.Workspace{ID: "ws-new", Cwd: t.TempDir(), Kind: protocol.WorkspaceKindWorktree}}, nil
+	}
+	f.svc.deps.ArchiveWorkspace = func(ctx context.Context, id string, removeWorktree bool) (protocol.Workspace, error) {
+		if !removeWorktree || ctx.Err() != nil {
+			t.Errorf("archive of %s: worktree %v, context %v", id, removeWorktree, ctx.Err())
+		}
+		archived = append(archived, id)
+		return protocol.Workspace{ID: id, Archived: true}, nil
+	}
+	spawn := func(cwd, provider string) error {
+		_, err := f.svc.SpawnWorker(t.Context(), protocol.BotWorkerSpawnRequest{BotID: bots[0].ID, Cwd: cwd, Provider: provider, Prompt: "Fix the link"})
+		return err
+	}
+	if err := spawn("/src/app", "missing"); err == nil || made != 1 || !slices.Equal(archived, []string{"ws-new"}) {
+		t.Fatalf("err = %v, workspaces made %d, archived %v", err, made, archived)
+	}
+	// Without a workspace of its own there is nothing to give back.
+	if err := spawn("", "missing"); err == nil || made != 1 || len(archived) != 1 {
+		t.Fatalf("err = %v, workspaces made %d, archived %v", err, made, archived)
+	}
+	if err := spawn("/src/app", "grouptest"); err != nil || made != 2 || len(archived) != 1 {
+		t.Fatalf("err = %v, workspaces made %d, archived %v", err, made, archived)
 	}
 }

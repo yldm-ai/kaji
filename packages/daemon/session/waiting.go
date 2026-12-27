@@ -3,7 +3,6 @@
 package session
 
 import (
-	"reflect"
 	"slices"
 	"time"
 
@@ -129,7 +128,7 @@ func (m *Manager) checkWait(la *liveSession, current func() bool, over bool) {
 		attention = settleAttention(&la.snap, false, false, time.Now().UTC())
 	default:
 		m.checkWaitLaterLocked(la, waits == nil)
-		if waits == nil || reflect.DeepEqual(waits, la.snap.WaitingOn) {
+		if waits == nil || waitingOnEqual(waits, la.snap.WaitingOn) {
 			la.mu.Unlock()
 			return
 		}
@@ -144,4 +143,17 @@ func (m *Manager) checkWait(la *liveSession, current func() bool, over bool) {
 	if attention != "" {
 		m.broadcastAttention(AttentionSignal{Session: snap, Reason: attention, UnreadSince: snap.AttentionTimestamp})
 	}
+}
+
+func waitingOnEqual(a, b *protocol.SessionWaitingOn) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Subagents == b.Subagents &&
+		a.Lock == b.Lock &&
+		(a.SessionIDs == nil) == (b.SessionIDs == nil) &&
+		slices.Equal(a.SessionIDs, b.SessionIDs)
 }

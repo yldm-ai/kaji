@@ -39,6 +39,13 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 		}
 		return ""
 	})
+	// accountID is the provider that signs in here, "" for one that does not.
+	accountID := core.NewMemo(cx, func() string {
+		if p := entry(); p != nil && (p.AccountDir != "" || p.BinaryPath != "" && signsIn(p.Provider)) {
+			return p.Provider
+		}
+		return ""
+	})
 	isNSGoBot := func() bool { p := entry(); return p != nil && p.IsNSGoBot() }
 	needsNoProgram := func() bool { p := entry(); return p != nil && p.NeedsNoProgram() }
 	// report puts the error of an action, or none as it starts, in place of what the last one said.
@@ -245,15 +252,16 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							return nsgoBotForm(cx, app, providerID.GetUntracked(), busy, report)
 						},
 					},
-					core.Show{
-						When: func() bool {
-							p := entry()
-							return p != nil && (p.AccountDir != "" || p.BinaryPath != "" && signsIn(p.Provider))
-						},
-						Then: func(cx *core.Scope) core.Node {
-							return agentAccount(cx, app, *app.ProviderByID(providerID.GetUntracked()), busy, begin, report)
-						},
-					},
+					// Adding an account leads from one sign-in to the next. A sign-in under way goes on when the list of agents changes.
+					core.Dynamic(func(cx *core.Scope) core.Node {
+						id := accountID.Get()
+						if id == "" {
+							return core.Group{}
+						}
+						return core.Untracked(cx, func() core.Node {
+							return agentAccount(cx, app, *app.ProviderByID(id), busy, begin, report)
+						})
+					}),
 					core.Show{
 						When: func() bool { p := entry(); return p != nil && protocol.ProviderTakesAnother(p.Provider) },
 						Then: func(cx *core.Scope) core.Node {
@@ -398,7 +406,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 						},
 					},
 					core.Show{
-						When: func() bool { p := entry(); return p != nil && len(p.Models) > 0 },
+						When: func() bool { p := entry(); return p != nil && (len(p.Models) > 0 || takesModels(*p)) },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.FormSection{
 								TitleFunc: func() string { return locales.ProviderShownModels(cx) },
@@ -422,15 +430,39 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 															}
 															return item().ID
 														},
-														Control: motion.Checkbox{
-															TestID:    "provider-model-" + item().ID,
-															LabelFunc: func() string { return item().Label },
-															Checked:   func() bool { return isShown(item().ID) },
-															OnChange:  func(on bool) { toggleShown(item().ID, on) },
+														Control: core.View{
+															Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+															Children: []core.Node{
+																core.Show{
+																	When: func() bool { return app.DaemonConfig.Get().Providers[providerID.Get()].HasAddedModel(item().ID) },
+																	Then: func(cx *core.Scope) core.Node {
+																		return motion.IconButton{
+																			TestID:    "provider-model-remove-" + item().ID,
+																			Icon:      lucide.Trash,
+																			Size:      24,
+																			LabelFunc: func() string { return locales.ProviderModelRemove(cx, item().Label) },
+																			OnPress: func() {
+																				id := item().ID
+																				app.SaveProviderConf(providerID.GetUntracked(), func(c *protocol.ProviderUserConf) { c.RemoveModel(id) })
+																			},
+																		}
+																	},
+																},
+																motion.Checkbox{
+																	TestID:    "provider-model-" + item().ID,
+																	LabelFunc: func() string { return item().Label },
+																	Checked:   func() bool { return isShown(item().ID) },
+																	OnChange:  func(on bool) { toggleShown(item().ID, on) },
+																},
+															},
 														},
 													}
 												}),
 										},
+									},
+									core.Show{
+										When: func() bool { p := entry(); return p != nil && takesModels(*p) },
+										Then: func(cx *core.Scope) core.Node { return providerModelForm(cx, app, entry) },
 									},
 								},
 							}
