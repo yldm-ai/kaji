@@ -26,7 +26,7 @@ func startEscapeBackApp(t *testing.T, idiom core.Idiom, w, h core.Points) (*nsgo
 	}
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return fixture.RootFor(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true}, idiom)
 	}, nsgotest.Size(w, h), nsgotest.Idiom(idiom), fixture.EnglishStorage(nil))
 	if idiom == core.IdiomPhone {
 		app.WaitFor("id:control-room-surface", 3*time.Second)

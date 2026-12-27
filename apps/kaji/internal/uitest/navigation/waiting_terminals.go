@@ -104,6 +104,8 @@ func WaitingTerminals(t *testing.T) {
 	app.Settle()
 	app.Screenshot("waiting-terminals/command-center")
 	app.Post(func() { f.st.CommandOpen.Set(false) })
+	// In a window the clock stands between two steps, and the search takes the press while it fades.
+	app.Advance(time.Second)
 	app.Settle()
 
 	app.Press(row)

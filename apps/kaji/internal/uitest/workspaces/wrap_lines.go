@@ -51,7 +51,7 @@ func WrapLines(t *testing.T) {
 	app.WaitForGone("id:editor-tab-main.go >> text:/•/", 3*time.Second)
 
 	// The diff follows the same switch and has one of its own.
-	app.Press("id:station-diff")
+	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:diff-file-main.go >> id:diff-viewer", 8*time.Second)
 	app.Settle()
 	app.Screenshot("wrap-lines/diff-wraps")

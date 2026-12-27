@@ -28,10 +28,20 @@ type gitStates struct {
 }
 
 func (g gitStates) of(rel string, isDir bool) string {
-	if state := g.paths[rel]; state != "" || !isDir {
-		return state
+	for {
+		if state := g.paths[rel]; state != "" {
+			return state
+		}
+		if isDir && g.dirs[rel] != "" {
+			return g.dirs[rel]
+		}
+		// Git names a file composed that is not on the disk.
+		name := composed(rel)
+		if name == rel {
+			return ""
+		}
+		rel = name
 	}
-	return g.dirs[rel]
 }
 
 // gitStatusRun is one read of a workspace's status, shared by every listing that asks while it runs and for gitStatusMaxAge after.

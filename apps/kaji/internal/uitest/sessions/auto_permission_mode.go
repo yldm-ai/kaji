@@ -70,6 +70,7 @@ func AutoPermissionMode(t *testing.T) {
 
 	// The mode menu offers Auto between Plan and Full access, each mode with its description.
 	app.Press("id:composer-config")
+	app.WaitFor("id:composer-mode", 5*time.Second)
 	app.Press("id:composer-mode")
 	app.WaitFor("id:composer-mode-auto", 3*time.Second)
 	app.WaitFor("text:Approve safe actions, review the rest, ask only when risky", 3*time.Second)

@@ -44,6 +44,12 @@ func (o Owner) key() ownerKey {
 // startSlack absorbs the delay between starting a process and recording it, and clock adjustments between the two.
 const startSlack = 3 * time.Second
 
+// startedThen reports whether a process that has run for elapsed at now is the one recorded as started at recorded. The clocks disagree after the computer slept, during which the monotonic one stands still, and after the wall clock was set, so agreement on either one is enough.
+func startedThen(now time.Time, elapsed time.Duration, recorded time.Time) bool {
+	near := func(d time.Duration) bool { return d >= -startSlack && d <= startSlack }
+	return near(now.Sub(recorded)-elapsed) || near(now.Round(0).Sub(recorded.Round(0))-elapsed)
+}
+
 // attribution is the result of summing owner process trees.
 type attribution struct {
 	usage []protocol.ResourceUsage
@@ -172,8 +178,7 @@ func attribute(procs []procInfo, owners []Owner, now time.Time, cpu func(procInf
 			continue
 		}
 		if !o.StartedAt.IsZero() {
-			started := now.Add(-procs[idx].Elapsed)
-			if d := started.Sub(o.StartedAt); d > startSlack || d < -startSlack {
+			if !startedThen(now, procs[idx].Elapsed, o.StartedAt) {
 				res.gone = append(res.gone, o)
 				continue
 			}

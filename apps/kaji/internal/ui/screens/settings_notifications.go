@@ -150,7 +150,11 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 										return
 									}
 									cx.PickFiles(core.PickFilesOptions{Title: locales.NotifySound(cx), Types: []string{"audio/*", ".mp3", ".wav", ".m4a", ".aac"}}, func(files []core.File, err error) {
-										if err == nil && len(files) == 1 && files[0].Path != "" {
+										if err != nil {
+											app.NotifyError(err.Error())
+											return
+										}
+										if len(files) == 1 && files[0].Path != "" {
 											update(func(p *protocol.NotificationPreferences) { p.Sound = files[0].Path })
 										}
 									})

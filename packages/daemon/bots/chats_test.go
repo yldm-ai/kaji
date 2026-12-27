@@ -31,8 +31,10 @@ type fakeTelegram struct {
 	sent    chan map[string]string
 	mu      sync.Mutex
 	taken   bool
-	next    int
-	flood   atomic.Bool
+	// plain refuses messages with formatting.
+	plain bool
+	next  int
+	flood atomic.Bool
 	// files are the files that people sent, by ID.
 	files map[string]string
 }
@@ -77,6 +79,15 @@ func newFakeTelegram(t *testing.T) *fakeTelegram {
 			}
 		case "getFile":
 			fmt.Fprintf(w, `{"ok":true,"result":{"file_id":"x","file_unique_id":"x","file_path":%q}}`, r.FormValue("file_id"))
+		case "sendRichMessage":
+			f.mu.Lock()
+			plain := f.plain
+			f.mu.Unlock()
+			if plain {
+				fail(http.StatusBadRequest)
+				return
+			}
+			fallthrough
 		case "sendMessage", "sendPhoto", "sendDocument":
 			got := map[string]string{"method": method}
 			for _, files := range r.MultipartForm.File {
@@ -232,6 +243,84 @@ func TestTelegramConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	tg.silent(t)
+}
+
+func TestTelegramShowsFormatting(t *testing.T) {
+	const answer = "## Result\n\n| Test | Time |\n|---|--:|\n| all | 3 s |\n\nNo `error` left."
+	tg := newFakeTelegram(t)
+	f, b, _ := telegramBot(t, tg, func(string) string { return answer }, protocol.BotConnector{})
+	allowTelegram(t, f, b, "7")
+	tg.write(7, -7, "@helper_bot how is it?")
+	m := tg.answer(t)
+	if m["method"] != "sendRichMessage" || m["chat_id"] != "-7" || !strings.Contains(m["reply_parameters"], "message_id") {
+		t.Errorf("answer = %v", m)
+	}
+	for _, want := range []string{`"type":"heading"`, `"type":"table"`, `"type":"code"`} {
+		if !strings.Contains(m["rich_message"], want) {
+			t.Errorf("no %s in %s", want, m["rich_message"])
+		}
+	}
+	tg.mu.Lock()
+	tg.plain = true
+	tg.mu.Unlock()
+	tg.write(7, -7, "@helper_bot and now?")
+	if m := tg.answer(t); m["method"] != "sendMessage" || m["text"] != answer || !strings.Contains(m["reply_parameters"], "message_id") {
+		t.Errorf("answer after formatting was refused = %v", m)
+	}
+}
+
+// TestTelegramStop stops from the chat what the chat set going, with the messages that wait behind it, also after the conversation began anew.
+func TestTelegramStop(t *testing.T) {
+	tg := newFakeTelegram(t)
+	f, b, _ := telegramBot(t, tg, nil, protocol.BotConnector{})
+	f.provider.reply = func(ctx context.Context, prompt string) string {
+		if strings.Contains(prompt, "takes long") {
+			<-ctx.Done()
+			return ""
+		}
+		return "answer"
+	}
+	allowTelegram(t, f, b, "7")
+	allowTelegram(t, f, b, "8")
+	says := func(want string) {
+		t.Helper()
+		if m := tg.answer(t); !strings.HasPrefix(m["text"], want) {
+			t.Fatalf("answer = %v, want %q", m, want)
+		}
+	}
+	tg.write(7, 7, "/help")
+	says("Write what you want to ask.\n/new starts a new conversation.\n/stop stops what is running.\n/threads lists the conversations before.\n/continue goes back to the last one, or to one by its number.\n/model lists the models and changes the one in use.")
+	tg.write(7, 7, "/stop")
+	says("Nothing is running.")
+
+	tg.write(7, 7, "this takes long")
+	<-f.provider.started
+	tg.write(7, 7, "and this waits")
+	tg.write(8, 8, "/stop")
+	says("Nothing is running.")
+	tg.write(7, 7, "/stop")
+	says("Stopped.")
+	tg.silent(t)
+	tg.write(7, 7, "/stop")
+	says("Nothing is running.")
+	tg.write(7, 7, "a new question")
+	if p := <-f.provider.started; !strings.Contains(p, "a new question") {
+		t.Fatalf("after the stop the bot got %q", p)
+	}
+	says("answer")
+
+	tg.write(7, 7, "takes long again")
+	<-f.provider.started
+	tg.write(7, 7, "/new")
+	says("New conversation.")
+	tg.write(7, 7, "/stop")
+	says("Stopped.")
+	tg.silent(t)
+	for _, a := range f.sessions.List("", false) {
+		if due := a.Labels[chatDueLabel]; due != "" || len(a.QueuedMessages) > 0 {
+			t.Errorf("a stopped session still owes %q and holds %d messages", due, len(a.QueuedMessages))
+		}
+	}
 }
 
 func TestTelegramAnswersOnlyWhoIsAllowed(t *testing.T) {

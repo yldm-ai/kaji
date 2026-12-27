@@ -118,7 +118,7 @@ func AcceptDiffGit(t *testing.T) {
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
+	}, nsgotest.Size(1840, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	shot := func(name string) { app.Settle(); app.Screenshot("accept-diff-git/" + name) }
 	scope := func(id string) {
 		app.Press("id:diff-mode-select")
@@ -144,17 +144,18 @@ func AcceptDiffGit(t *testing.T) {
 	app.WaitFor("id:diff-file-app.go >> id:diff-viewer", 5*time.Second)
 	shot("01-diff-all-changes")
 
-	// 2. Unified and Split swap the toggle's label.
-	unified := app.Exists("id:diff-toggle-unified >> text:Unified")
-	if !unified && !app.Exists("id:diff-toggle-unified >> text:Split") {
-		t.Fatal("the view toggle names neither Unified nor Split")
+	// 2. The toggle names the view it changes to, Unified or Split.
+	changesTo := func() string { return app.Find("id:diff-toggle-unified").Props.Label }
+	first := changesTo()
+	other, known := map[string]string{"Unified": "Split", "Split": "Unified"}[first]
+	if !known {
+		t.Fatalf("the view toggle names neither Unified nor Split but %q", first)
 	}
-	other := map[bool]string{true: "text:Split", false: "text:Unified"}[unified]
 	app.Press("id:diff-toggle-unified")
-	app.WaitFor("id:diff-toggle-unified >> "+other, 3*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return changesTo() == other })
 	shot("02-diff-view-toggled")
 	app.Press("id:diff-toggle-unified")
-	app.WaitForGone("id:diff-toggle-unified >> "+other, 3*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return changesTo() == first })
 
 	// 3. Hide tests drops the test file from the tree and the stack, and brings it back.
 	app.Press("id:diff-hide-tests")
@@ -246,8 +247,10 @@ func AcceptDiffGit(t *testing.T) {
 		t.Fatalf("saved note = %+v", note)
 	}
 	app.WaitFor("id:review-note-"+note.ID, 5*time.Second)
-	// The window is short, so the comments wait folded under the diff.
-	app.Press("id:review-comments-fold")
+	// In a short window the comments wait folded under the diff.
+	if !app.Exists("id:review-comments-list") {
+		app.Press("id:review-comments-fold")
+	}
 	app.WaitFor("id:review-comment-"+note.ID, 3*time.Second)
 	shot("08-diff-note-saved")
 	app.Press("id:review-comment-resolve-" + note.ID)
