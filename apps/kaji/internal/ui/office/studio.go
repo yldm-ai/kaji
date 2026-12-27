@@ -20,6 +20,7 @@ import (
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -1090,10 +1091,17 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 	})
 	filter := core.NewSignal(cx, 0)
 	todayOnly := core.NewSignal(cx, false)
+	// The figures of the day follow the calendar while nothing happens in the company.
+	clock := usageview.MinuteClock(cx)
+	today := core.NewMemo(cx, func() time.Time {
+		clock.Get()
+		y, m, d := cx.WallTime().Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, cx.WallTime().Location())
+	})
 	historyItems := func() []protocol.BotItem {
 		list := companydata.OfficeItems(items(), "")
 		if todayOnly.Get() {
-			now := time.Now()
+			now := today.Get()
 			list = slices.DeleteFunc(list, func(it protocol.BotItem) bool { return !acceptedToday(it, now) })
 		}
 		return list
@@ -1498,9 +1506,12 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 				return label
 			}, 13, ui.Medium, colors.Text))
 			if m.Phase == "stopped" && m.BudgetReached() {
-				context = append(context, look.Field(motion.Input{TestID: "studio-raise", Value: raiseText.Get, OnChange: raiseText.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }}), look.Field(motion.Input{TestID: "studio-raise-turns", Value: raiseTurns.Get, OnChange: raiseTurns.Set, LabelFunc: func() string { return locales.StudioTurnCeiling(cx) }}), look.Act("studio-fund", lucide.RefreshCw, func() string { return locales.StudioRaiseBudget(cx) }, func() {
-					game.ControlMission(it, protocol.StudioControl{Action: "resume", BudgetUSD: budget(raiseText.Get()), MaxTurns: max(0, count(raiseTurns.Get(), protocol.MaxStudioTurns))}, nil)
-				}))
+				context = append(context, look.Field(motion.Input{TestID: "studio-raise", Value: raiseText.Get, OnChange: raiseText.Set, LabelFunc: func() string { return locales.StudioBudgetUSD(cx) }}), look.Field(motion.Input{TestID: "studio-raise-turns", Value: raiseTurns.Get, OnChange: raiseTurns.Set, LabelFunc: func() string { return locales.StudioTurnCeiling(cx) }}), look.Run(motion.Action{TestID: "studio-fund", Icon: lucide.RefreshCw, Busy: game.Busy.Get, TextFunc: func() string { return locales.StudioRaiseBudget(cx) }, Disabled: func() bool {
+					v, n := budget(raiseText.Get()), count(raiseTurns.Get(), protocol.MaxStudioTurns)
+					return game.Busy.Get() || !protocol.ValidStudioBudget(v) || n < 0 || v <= 0 && n <= 0
+				}, OnPress: func() {
+					game.ControlMission(it, protocol.StudioControl{Action: "resume", BudgetUSD: budget(raiseText.Get()), MaxTurns: count(raiseTurns.Get(), protocol.MaxStudioTurns)}, nil)
+				}}))
 			}
 		}
 		if m.Fallback != "" && it.Status != protocol.BotItemClosed {
@@ -2878,7 +2889,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, scene Scene, out *companyda
 		return list
 	}
 	total := func() officeSummary {
-		data := summarizeOffice(items(), roster(), time.Now())
+		data := summarizeOffice(items(), roster(), today.Get())
 		known := map[string]bool{}
 		for _, p := range officeRoster(items(), roster()) {
 			known[p.key] = true
