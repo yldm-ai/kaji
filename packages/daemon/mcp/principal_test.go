@@ -245,12 +245,12 @@ func TestPrincipalSessionModeCeilingCoversWaitingWork(t *testing.T) {
 		}
 		defer func() { _ = am.Abort(owned.ID) }()
 		waiting, err := am.Deliver(protocol.SendSessionMessageRequest{SessionID: owned.ID, Text: "run the tests"})
-		if err != nil || waiting.QueuedMessageID == "" {
+		if err != nil || len(waiting.Session.QueuedMessages) != 1 {
 			t.Fatalf("queued = %+v, err = %v", waiting, err)
 		}
 
 		for tool, args := range map[string]map[string]any{
-			"update_queued_message": {"sessionId": owned.ID, "messageId": waiting.QueuedMessageID, "text": "something else"},
+			"update_queued_message": {"sessionId": owned.ID, "messageId": waiting.Session.QueuedMessages[0].ID, "text": "something else"},
 			"reply":                 {"questionId": question.ID, "answer": "main"},
 		} {
 			if !tc.refused {
