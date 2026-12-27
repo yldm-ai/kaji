@@ -25,5 +25,5 @@ The button under a failed turn chose a settings page by parts of words in the er
 
 ## Verification
 
-- `TestFailedTurnNamesItsKind`, `TestSignInErrors`, `TestTryingAFailedTurnAgainSendsItsMessageOnce`, `TestHomeRepair` in the packages concerned.
+- `TestFailedTurnNamesItsKind`, `TestSignInErrors`, `TestTryingAFailedTurnAgainSendsItsMessageOnce`, `TestRepairReturnsWithoutRetargeting` in the packages concerned.
 - The scenario `TestKajiFailedTurn` with the demo agent and with a stand-in for Claude Code that is signed out.
