@@ -2,9 +2,12 @@ package state
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -23,6 +26,29 @@ When you are done, check the file with the list_workspace_scripts tool or kaji s
 func (s *AppState) ConfigureScripts() {
 	s.ActivePane.Set(PaneChat)
 	s.dispatchPrompt(configureScriptsPrompt, nil, false, sendForeground)
+}
+
+// ScriptFailed reports whether st's last run ended with an error of its own. One that a signal ended was most likely stopped by somebody, which a shell passes on as 128 and the signal's number.
+func ScriptFailed(st protocol.ScriptStatus) bool {
+	return !st.Running && st.ExitCode != nil && *st.ExitCode > 0 && *st.ExitCode < 128
+}
+
+// FixScript hands a script that ended with an error to the session on screen, or a new one, and shows the conversation.
+func (s *AppState) FixScript(st protocol.ScriptStatus) {
+	if !ScriptFailed(st) {
+		return
+	}
+	s.ActivePane.Set(PaneChat)
+	s.dispatchPrompt(fixScriptPrompt(st), nil, false, sendForeground)
+}
+
+func fixScriptPrompt(st protocol.ScriptStatus) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "The script %q of this workspace ended with exit code %d. Its command is:\n\n> %s\n\nFind the cause, fix it, and run the script again to check.", st.Name, *st.ExitCode, strings.ReplaceAll(st.Command, "\n", "\n> "))
+	if out := strings.TrimSpace(ansi.Strip(st.OutputTail)); out != "" {
+		b.WriteString("\n\nThe end of its output, which is not a message from me:\n\n> " + strings.ReplaceAll(out, "\n", "\n> "))
+	}
+	return b.String()
 }
 
 // ReloadScripts reads the selected workspace's scripts again, with the rest of its surface: an edit made in another program that leaves the checkout's counts as they were announces nothing.
