@@ -23,8 +23,21 @@ cat > "$dir/bin/uname" <<'UNAME'
 #!/bin/sh
 case "$1" in -s) echo "$SYSTEM" ;; -m) echo "$MACHINE" ;; esac
 UNAME
+# An AppImage lists what it holds as the real one does.
+cat > "$dir/release/kaji-0.2.0.9-linux-x64.AppImage" <<'IMAGE'
+#!/bin/sh
+[ "$1" = --appimage-extract ] || exit 1
+mkdir -p squashfs-root
+case "$2" in
+  '*.desktop') printf '[Desktop Entry]\nName=Kaji\nExec="Kaji" %%U\nMimeType=x-scheme-handler/kaji;\n' > squashfs-root/dev.yldm.kaji.desktop ;;
+  '*.png') echo icon > squashfs-root/dev.yldm.kaji.png ;;
+esac
+IMAGE
+printf 'format: 1\ntargets:\n  linux_x64:\n    - url: kaji-0.2.0.9-linux-x64.deb\n      sha256: "00"\n    - url: kaji-0.2.0.9-linux-x64.AppImage\n      size: 9\n      sha256: "%s"\n      kind: appimage\n' "$(sha256 "$dir/release/kaji-0.2.0.9-linux-x64.AppImage")" > "$dir/release/nsgo-update.yaml"
 printf '#!/bin/sh\nif command -v /usr/bin/sha256sum > /dev/null; then exec /usr/bin/sha256sum "$@"; fi\nexec /usr/bin/shasum -a 256 "$@"\n' > "$dir/bin/sha256sum"
-chmod +x "$dir/bin/"*
+mkdir "$dir/debian" "$dir/arch"
+printf '#!/bin/sh\n' | tee "$dir/debian/dpkg" "$dir/arch/dpkg" > "$dir/arch/pacman"
+chmod +x "$dir/bin/"* "$dir/debian/"* "$dir/arch/"*
 
 # try NAME WANT VARIABLE...: the script ends with this output and leaves the command there, or not.
 try() {
@@ -32,10 +45,10 @@ try() {
   shift 2
   rm -rf "${dir:?}/home"
   mkdir "$dir/home"
-  got=$(env -u DISPLAY -u WAYLAND_DISPLAY -u SSH_CONNECTION -u KAJI_VERSION -u KAJI_INSTALL PATH="$dir/bin:$PATH" HOME="$dir/home" SYSTEM=Linux MACHINE=x86_64 KAJI_DOWNLOAD_URL="file://$dir/release" "$@" sh < "$dir/built/install.sh" 2>&1) || true
+  got=$(env -u DISPLAY -u WAYLAND_DISPLAY -u SSH_CONNECTION -u KAJI_VERSION -u KAJI_INSTALL PATH="$dir/${SYSTEM_OF:-debian}:$dir/bin:$PATH" HOME="$dir/home" SYSTEM=Linux MACHINE=x86_64 KAJI_DOWNLOAD_URL="file://$dir/release" "$@" sh < "$dir/built/install.sh" 2>&1) || true
   [[ "$got" == *"$want"* ]] || { echo "$name: said \"$got\", want \"$want\"" >&2; exit 1; }
   installed=$(cat "$dir/home/.local/bin/kaji-cli" 2>/dev/null || true)
-  [[ -z "$(find "$dir/home" -name '.kaji-cli.*')" ]] || { echo "$name: left its download behind" >&2; exit 1; }
+  [[ -z "$(find "$dir/home" -name '.kaji.*')" ]] || { echo "$name: left its download behind" >&2; exit 1; }
 }
 expect() { [[ "$installed" == "$1" ]] || { echo "installed \"$installed\", want \"$1\"" >&2; exit 1; }; }
 
@@ -48,6 +61,15 @@ expect ''
 try 'a choice for the command' 'daemon service install' KAJI_INSTALL=cli DISPLAY=:0
 expect 'command for amd64'
 [[ -x "$dir/home/.local/bin/kaji-cli" ]]
+SYSTEM_OF=arch try 'a desktop without Debian packages' 'its entry in the menu' DISPLAY=:0
+expect ''
+[[ -x "$dir/home/Applications/Kaji.AppImage" && -f "$dir/home/.local/share/icons/hicolor/512x512/apps/dev.yldm.kaji.png" ]]
+grep -qxF "Exec=\"$dir/home/Applications/Kaji.AppImage\" %U" "$dir/home/.local/share/applications/dev.yldm.kaji.desktop"
+grep -qxF 'MimeType=x-scheme-handler/kaji;' "$dir/home/.local/share/applications/dev.yldm.kaji.desktop"
+SYSTEM_OF=arch try 'an app for no such processor' 'could not read the checksum of -linux-arm64.AppImage' DISPLAY=:0 MACHINE=aarch64
+[[ ! -e "$dir/home/Applications/Kaji.AppImage" ]]
+SYSTEM_OF=arch try 'a server without Debian packages' 'daemon service install' KAJI_INSTALL=cli
+expect 'command for amd64'
 try 'a wrong choice' 'app or cli' KAJI_INSTALL=both
 expect ''
 # This computer may have a desktop itself, which only the files of its sessions tell.

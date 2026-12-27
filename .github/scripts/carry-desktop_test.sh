@@ -32,7 +32,7 @@ mac=(kaji-0.1.1.20-macos-arm64.dmg kaji-0.1.1.20-macos-arm64.dmg.sha256 appcast-
 linux=()
 for arch in x64 arm64; do
   linux+=("appcast-linux_$arch.xml" "appcast-linux_$arch.xml.sha256" "kaji-0.1.1.20-linux-$arch.AppImage.zsync")
-  for kind in deb pkg.tar.gz AppImage; do linux+=("kaji-0.1.1.20-linux-$arch.$kind" "kaji-0.1.1.20-linux-$arch.$kind.sha256"); done
+  for kind in deb AppImage; do linux+=("kaji-0.1.1.20-linux-$arch.$kind" "kaji-0.1.1.20-linux-$arch.$kind.sha256"); done
 done
 packages=(macos_arm64=kaji-0.1.1.20-macos-arm64.dmg linux_x64=kaji-0.1.1.20-linux-x64.deb linux_x64=kaji-0.1.1.20-linux-x64.AppImage linux_arm64=kaji-0.1.1.20-linux-arm64.deb linux_arm64=kaji-0.1.1.20-linux-arm64.AppImage)
 windows=(kaji-0.1.1.20-windows-x64-setup.exe kaji-0.1.1.20-windows-x64-setup.exe.sha256 appcast-windows_x64.xml appcast-windows_x64.xml.sha256 install.ps1 kaji-cli-windows-amd64.exe)

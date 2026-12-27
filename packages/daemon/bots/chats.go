@@ -3,6 +3,7 @@
 package bots
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -262,7 +263,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	if err != nil || !fresh {
 		return
 	}
-	conversation := strings.Join([]string{connID, m.Chat, m.Thread}, ":")
+	conversation := connID + ":" + m.Chat + ":" + m.Thread
 	switch say := func(text string) { s.sendChat(run, connID, m.Address, text) }; {
 	case s.deps.Admit != nil && !s.deps.Admit("bot:"+connID):
 		say("Too many messages at once. Try again in a minute.")
@@ -271,8 +272,8 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	case m.Text == "/new":
 		s.endChat(conversation)
 		say("New conversation.")
-	case m.Text == "":
-		say("Only text can be read here.")
+	case m.Text == "" && len(m.Files) == 0:
+		say("This kind of message cannot be read here.")
 	default:
 		name := firstNonEmpty(m.From.Name, m.From.Username, m.From.ID)
 		where := ""
@@ -284,17 +285,36 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		run.asked[ref] = m.From
 		s.chats.mu.Unlock()
 		s.showTyping(run, ref, m.Address)
+		done := func() {
+			s.stopTyping(run, ref)
+			s.askedBy(run, ref)
+		}
+		text, files := m.Text, []protocol.SessionAttachment(nil)
+		if len(m.Files) > 0 {
+			b, err := s.GetBot(conn.BotID)
+			if err != nil {
+				done()
+				return
+			}
+			var problem string
+			if text, files, problem = s.readChatFiles(run.ctx, connID, b.Dir, m); problem != "" {
+				say(problem)
+			}
+			if text == "" && len(files) == 0 {
+				done()
+				return
+			}
+		}
 		_, err := s.chat(run.ctx, protocol.BotChatRequest{
 			BotID:          conn.BotID,
-			Prompt:         fmt.Sprintf("%s message from %s%s:\n%s", service, name, where, m.Text),
+			Prompt:         fmt.Sprintf("%s message from %s%s:\n%s", service, name, where, cmp.Or(text, "(only files)")),
 			Source:         string(conn.Kind) + ":" + m.Chat,
 			AskedBy:        name,
 			UntrustedInput: true,
-		}, &outsideMessage{conversation: conversation, ref: ref})
+		}, &outsideMessage{conversation: conversation, ref: ref, service: service, files: files})
 		if err != nil {
 			slog.Warn("bots: a chat message could not be given to the bot", "connector", connID, "error", err)
-			s.stopTyping(run, ref)
-			s.askedBy(run, ref)
+			done()
 			say("This cannot be answered right now.")
 		}
 	}
@@ -368,20 +388,34 @@ func (s *Service) forgetRefused(rule protocol.BotAccessRule) {
 	}
 }
 
-// outsideMessage is a message from a chat service: the conversation it belongs to, whose session it continues, and its own reference, which becomes the ID of the session's message.
-type outsideMessage struct{ conversation, ref string }
+// outsideMessage is a message from a chat service: the conversation it belongs to, whose session it continues, its own reference, which becomes the ID of the session's message, and its files.
+type outsideMessage struct {
+	conversation, ref, service string
+	files                      []protocol.SessionAttachment
+}
 
 func chatRef(connID string, a chatapp.Address) string {
-	return chatPrefix + strings.Join([]string{connID, a.Chat, a.Thread, a.Message}, ":")
+	return chatPrefix + connID + ":" + a.Chat + ":" + a.Thread + ":" + a.Message
 }
 
 func parseChatRef(ref string) (connID string, to chatapp.Address, ok bool) {
 	rest, ok := strings.CutPrefix(ref, chatPrefix)
-	p := strings.Split(rest, ":")
-	if !ok || len(p) != 4 {
+	if !ok {
 		return "", chatapp.Address{}, false
 	}
-	return p[0], chatapp.Address{Chat: p[1], Thread: p[2], Message: p[3]}, true
+	connID, rest, ok = strings.Cut(rest, ":")
+	if !ok {
+		return "", chatapp.Address{}, false
+	}
+	chat, rest, ok := strings.Cut(rest, ":")
+	if !ok {
+		return "", chatapp.Address{}, false
+	}
+	thread, msg, ok := strings.Cut(rest, ":")
+	if !ok || strings.IndexByte(msg, ':') >= 0 {
+		return "", chatapp.Address{}, false
+	}
+	return connID, chatapp.Address{Chat: chat, Thread: thread, Message: msg}, true
 }
 
 // chatSession finds the session that continues a conversation with the bot as it is set now.
@@ -401,7 +435,7 @@ func (s *Service) askSession(id, prompt string, outside *outsideMessage) (protoc
 	if _, err := s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: id, Labels: map[string]string{chatDueLabel: outside.ref}}); err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
-	return s.deps.Sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: prompt, ClientMessageID: outside.ref, ActiveTurnBehavior: "queue"})
+	return s.deps.Sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: prompt, Attachments: outside.files, ClientMessageID: outside.ref, ActiveTurnBehavior: "queue"})
 }
 
 // endChat makes the next message of a conversation start a new session. The old one stays, and still sends the answers it owes.
@@ -470,6 +504,10 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 		// Empty when the bot chose to stay silent.
 		text = protocol.WithoutSilentParts(text)
 	}
+	var files []string
+	if !ev.Canceled && !ev.Failed {
+		text, files = chatUploads(ev.Session.Cwd, text)
+	}
 	if s.deps.RedactOutput != nil {
 		text = s.deps.RedactOutput(ev.Session.WorkspaceID, text)
 	}
@@ -484,6 +522,7 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 		if text != "" {
 			s.sendChat(run, connID, to, text)
 		}
+		s.sendChatFiles(run, connID, to, ev.Session.WorkspaceID, ev.Session.Cwd, files)
 	}
 }
 

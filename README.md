@@ -17,7 +17,7 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 - **What sessions know.** Rules, skills from a repository and MCP servers are set once and reach every session they are meant for, whatever its agent.
 - **Accounts and quotas.** Claude Code and Codex can use several accounts side by side. Backup models go on with a turn when its own model stops.
 - **Other computers.** Connect them, let Kaji choose where work runs, move a session, control a desktop from afar, or run work on [cloud nodes](#cloud-nodes).
-- **Your data.** Deleted files go to the trash with an Undo. The daemon copies its database once a day while it changes, and `kaji daemon export` writes everything to one encrypted file for another computer.
+- **Your data.** Deleted files go to the trash with an Undo. The daemon copies its database once a day while it changes, and Settings > Daemon or `kaji daemon export` writes everything to one encrypted file for another computer.
 
 ## Install Kaji
 
@@ -29,8 +29,8 @@ The desktop app includes the CLI and manages a local daemon for you. Choose the 
 | --- | --- | --- |
 | macOS · Apple silicon | [DMG](https://kaji.yldm.ai/download) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-arm64) |
 | macOS · Intel | None | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-amd64) |
-| Linux · x64 | [Install script, .deb, Arch package or AppImage](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-amd64) |
-| Linux · arm64 | [Install script, .deb, Arch package or AppImage](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-arm64) |
+| Linux · x64 | [Install script, .deb or AppImage](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-amd64) |
+| Linux · arm64 | [Install script, .deb or AppImage](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-arm64) |
 
 On macOS, open the signed and notarized DMG and drag Kaji to Applications.
 
@@ -42,7 +42,7 @@ To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version
 curl -fsSL https://github.com/yldm-ai/kaji/releases/latest/download/install.sh | sh
 ```
 
-On a computer with a desktop the script installs the app: the `.deb` with apt or the Arch package with pacman. It needs GTK 4.14 or newer, as in Ubuntu 24.04 and Debian 13. For other distributions the [latest release](https://github.com/yldm-ai/kaji/releases/latest) has an AppImage. The app updates itself, whichever of them you use.
+On a computer with a desktop the script installs the app: the `.deb` on Debian and Ubuntu, elsewhere the AppImage, in `~/Applications` and in the menu. Both are also in the [latest release](https://github.com/yldm-ai/kaji/releases/latest). The app needs GTK 4.14 or newer, as in Ubuntu 24.04, Debian 13, Fedora and Arch, and it updates itself.
 
 On a server the script puts only `kaji-cli` into `~/.local/bin`. Run `~/.local/bin/kaji-cli daemon service install` to start the daemon, which runs your sessions, and `~/.local/bin/kaji-cli daemon pair` for a link that connects another computer. You can also install it [over SSH](#another-computer-over-ssh) from Kaji on your computer. `KAJI_INSTALL=app` or `KAJI_INSTALL=cli` before `sh` chooses for the script.
 

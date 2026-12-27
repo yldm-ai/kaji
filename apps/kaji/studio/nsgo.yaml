@@ -54,6 +54,8 @@ apple:
       NSAllowsLocalNetworking: true
 
 linux:
+  # Distributions without Debian packages take the AppImage.
+  packages: [deb, appimage]
   # AppImageUpdate would look in the latest release of the repository, which is Kaji's. The app itself reads the feed above.
   appimage_update: ""
   summary: See your coding agents at work in a 3D office
@@ -64,7 +66,6 @@ linux:
   # NSGo names GTK 4 and WebKitGTK 6 itself. Without these the app starts too, but has no repositories, sound and video, 3D pictures or file dialogs.
   recommends:
     deb: [git, gstreamer1.0-plugins-good, gstreamer1.0-libav, libegl1, libgles2, libgl1-mesa-dri, xdg-desktop-portal-gtk]
-    arch: ["git: repositories", "gst-plugins-good: sounds and video", "gst-libav: H.264 and AAC video", "mesa: 3D pictures", "xdg-desktop-portal-gtk: file dialogs"]
 
 licenses:
   allow:
