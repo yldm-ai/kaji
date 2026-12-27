@@ -1954,6 +1954,20 @@ studioAppOffer:
   message: "3D の世界は、独立したアプリ Kaji Studio になりました。"
 studioAppPage:
   message: "ダウンロードページ"
+studioAppDownload:
+  message: "ダウンロード"
+studioAppProgress:
+  message: "{loaded} / {total}"
+studioAppDrag:
+  message: "Kaji Studio を「アプリケーション」にドラッグしてください。"
+studioAppOpen:
+  message: "Kaji Studio を開く"
+studioAppNone:
+  message: "このコンピュータ用の Kaji Studio はまだありません。"
+studioAppFailed:
+  message: "Kaji Studio を入手できませんでした: {reason}"
+studioAppNoInstaller:
+  message: "この種類のファイルを開くアプリがありません"
 studioPageFailed:
   message: "{address} を開けませんでした。"
 navStudio:
@@ -3387,6 +3401,10 @@ notifyTitleSessionError:
   message: セッションの対応が必要
 notifyTitleSessionFinished:
   message: セッションが完了
+notifyTitleAutomationFailed:
+  message: "自動化が失敗しました"
+notifyTitleAutomationApproval:
+  message: "自動化が承認を待っています"
 notifyTitleSnoozeOver:
   message: スヌーズが終了
 notifySessionFinishedDetail:

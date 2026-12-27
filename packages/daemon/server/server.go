@@ -223,6 +223,8 @@ type Daemon struct {
 	awakeTerminals sync.Mutex
 	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
 	gate updateGate
+	// openRuns tells a run that begins to wait for an approval from one that waited already.
+	openRuns openWorkflowRuns
 
 	browserMu      sync.Mutex
 	browserWaiters map[string]chan protocol.BrowserCommandResult
@@ -539,6 +541,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.keepAwakeWorkflowRun(run)
 		d.trackWorkflowRun(run)
 		d.broadcastSessionEvent(protocol.MsgWorkflowUpdateEvent, run)
+		d.noteWorkflowRun(run)
 	})
 	d.tidyProjectRemotes()
 	d.terminals = terminal.NewManager(func(info protocol.TerminalInfo) {
@@ -572,6 +575,7 @@ func Start(opts Options) (*Daemon, error) {
 		return nil, err
 	}
 	d.schedules = sched
+	sched.SetTroubleListener(d.noteScheduleTrouble)
 	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
 	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
