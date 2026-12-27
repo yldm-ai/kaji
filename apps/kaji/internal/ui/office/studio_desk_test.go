@@ -280,7 +280,7 @@ func TestTodayEndsAtMidnight(t *testing.T) {
 	o.Clock.SetWallTime(noon)
 	o.FastForward(time.Minute)
 	o.Press("id:studio-company")
-	accepted := func() string { return o.Find("id:studio-today").Label }
+	accepted := func() string { return o.Find("id:studio-today").Props.Label }
 	if got := accepted(); !strings.HasSuffix(got, " 1") {
 		t.Fatalf("on the day of the work the office shows %q", got)
 	}
