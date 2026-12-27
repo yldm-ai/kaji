@@ -9795,6 +9795,8 @@ canvasFailed:
   message: "The canvas could not be loaded."
 nodesTitle:
   message: "Nodes"
+nodeControl:
+  message: "Control computer"
 nodeActive:
   message: "Active"
 nodeDraining:

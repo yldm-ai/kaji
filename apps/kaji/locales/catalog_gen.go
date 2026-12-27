@@ -5750,6 +5750,7 @@ const (
 	textCanvasNone
 	textCanvasFailed
 	textNodesTitle
+	textNodeControl
 	textNodeActive
 	textNodeDraining
 	textNodeUpdating
@@ -9975,6 +9976,7 @@ var keyOfText = [numTexts]string{
 	"canvasNone",
 	"canvasFailed",
 	"nodesTitle",
+	"nodeControl",
 	"nodeActive",
 	"nodeDraining",
 	"nodeUpdating",
@@ -14198,6 +14200,7 @@ Show names
 No swarm has a canvas in this workspace.
 The canvas could not be loaded.
 Nodes
+Control computer
 Active
 Draining
 Updating
@@ -18421,6 +18424,7 @@ URL、キー、モデルは別になります。
 このワークスペースにはスウォームのキャンバスがありません。
 キャンバスを読み込めませんでした。
 ノード
+管理用コンピューター
 稼働中
 停止準備中
 アップデート中
@@ -22644,6 +22648,7 @@ API key
 此工作区中没有蜂群的画布。
 无法加载画布。
 节点
+控制电脑
 运行中
 排空中
 更新中
@@ -91009,6 +91014,13 @@ func NodesTitle(cx *core.Scope) string { return textFor(cx, textNodesTitle) }
 
 // NodesTitle is the package's NodesTitle in the language of msgs.
 func (msgs Messages) NodesTitle() string { return msgs.text(textNodesTitle) }
+
+// NodeControl says "Control computer"
+// in the language the app shows under cx.
+func NodeControl(cx *core.Scope) string { return textFor(cx, textNodeControl) }
+
+// NodeControl is the package's NodeControl in the language of msgs.
+func (msgs Messages) NodeControl() string { return msgs.text(textNodeControl) }
 
 // NodeActive says "Active"
 // in the language the app shows under cx.

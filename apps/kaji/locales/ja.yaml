@@ -9615,6 +9615,8 @@ canvasFailed:
   message: "キャンバスを読み込めませんでした。"
 nodesTitle:
   message: "ノード"
+nodeControl:
+  message: "管理用コンピューター"
 nodeActive:
   message: "稼働中"
 nodeDraining:

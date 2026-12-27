@@ -9615,6 +9615,8 @@ canvasFailed:
   message: "无法加载画布。"
 nodesTitle:
   message: "节点"
+nodeControl:
+  message: "控制电脑"
 nodeActive:
   message: "运行中"
 nodeDraining:
