@@ -250,7 +250,11 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 		return core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{ui.Tooltip{
 			TextFunc: text,
 			Style:    core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-			Trigger:  motion.Action{TestID: id, TextFunc: text, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Style: core.Style{MaxWidth: core.Pct(100)}, OnPress: press},
+			Trigger: motion.Action{
+				TestID: id, TextFunc: text, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: press,
+				Style:     core.Style{MaxWidth: core.Pct(100), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+				TextStyle: core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			},
 		}}}
 	}
 	// An agent that puts the command into the tool's name has no tool-wide answer worth offering beside the command's.
