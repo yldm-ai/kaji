@@ -17,6 +17,7 @@ const (
 
 // LaunchOptions configures Launch.
 type LaunchOptions struct {
+	Studio        bool
 	Home          string
 	Listen        string
 	PreferManaged bool

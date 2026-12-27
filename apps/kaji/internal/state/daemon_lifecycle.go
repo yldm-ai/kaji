@@ -118,7 +118,8 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		PreferManaged: true,
 		OwnHome:       own,
 		ConnectOnly:   !manage,
-		AppVersion:    core.App().Version,
+		AppVersion:    localdaemon.BundledVersion(),
+		Studio:        s.opts.StudioApp,
 	})
 	if err != nil {
 		return "", err

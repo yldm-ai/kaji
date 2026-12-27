@@ -5,17 +5,23 @@
 set -euo pipefail
 
 sha=$1
+project=apps/kaji
+prefix=v
+if [[ ${2:-} == studio ]]; then
+  project=apps/kaji/studio
+  prefix=studio-v
+fi
 number='(0|[1-9][0-9]*)'
 pattern="$number\.$number\.$number\.$number"
-version=$(git show "$sha:apps/kaji/nsgo.yaml" | sed -nE 's/^version: *//p')
+version=$(git show "$sha:$project/nsgo.yaml" | sed -nE 's/^version: *//p')
 if ! [[ "$version" =~ ^$pattern$ ]]; then
-  echo "apps/kaji/nsgo.yaml: version \"$version\" does not have four numbers" >&2
+  echo "$project/nsgo.yaml: version \"$version\" does not have four numbers" >&2
   exit 1
 fi
 
 # releases lists the released versions, oldest first, that the given git tag options select.
 releases() {
-  git tag --list "$@" | sed -nE "s/^v($pattern)$/\1/p" | sort -V
+  git tag --list "$@" | sed -nE "s/^${prefix}($pattern)$/\1/p" | sort -V
 }
 
 if [[ -n "$(releases --contains "$sha")" ]]; then
@@ -25,7 +31,7 @@ newest=$(releases | tail -1)
 if [[ "${newest%.*}" == "${version%.*}" ]]; then
   version=${newest%.*}.$((${newest##*.} + 1))
 elif [[ "$(printf '%s\n%s\n' "$newest" "$version" | sort -V | tail -1)" != "$version" ]]; then
-  echo "version $version is not newer than the released $newest: raise version in apps/kaji/nsgo.yaml" >&2
+  echo "version $version is not newer than the released $newest: raise version in $project/nsgo.yaml" >&2
   exit 1
 fi
 if (( ${version##*.} < 100 )); then version=${version%.*}.100; fi
@@ -34,10 +40,10 @@ min_protocol() {
   { git show "$1:packages/protocol/version.go" 2>/dev/null || true; } | sed -nE 's/^[[:space:]]*MinProtocolVersion = ([0-9]+)$/\1/p'
 }
 if [[ -n "$newest" && "${newest%.*}" == "${version%.*}" ]]; then
-  before=$(min_protocol "v$newest")
+  before=$(min_protocol "$prefix$newest")
   now=$(min_protocol "$sha")
   if (( ${now:-1} > ${before:-1} )); then
-    echo "MinProtocolVersion went from ${before:-1} to $now since $newest: raise MAJOR.MINOR.PATCH in apps/kaji/nsgo.yaml for a release that older apps cannot connect to" >&2
+    echo "MinProtocolVersion went from ${before:-1} to $now since $newest: raise MAJOR.MINOR.PATCH in $project/nsgo.yaml for a release that older apps cannot connect to" >&2
     exit 1
   fi
 fi

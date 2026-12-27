@@ -8,10 +8,11 @@ A phone is for looking at sessions, approving, dispatching work and hearing abou
 
 ## Decision
 
-`apps/kaji` is the app for macOS, Linux and the browser of a computer. `apps/kaji/mobile` is the app for iOS, Android and the browser of a phone. Both are NSGo projects in one Go module and share the business state, data models and common controls under `internal/`.
+The Go module now builds three NSGo projects. Kaji Desktop (`apps/kaji`) opens the ADE console directly. Kaji Studio (`apps/kaji/studio`) starts in the 3D world and embeds the same console. Kaji Mobile (`apps/kaji/mobile`) is for iOS, Android and phone browsers. All three share business state, data models and common controls under `internal/`.
 
-- **Each project mounts one shell.** `apps/kaji` mounts `ui/shell`, `apps/kaji/mobile` mounts `ui/mobile`, and neither may depend on the other's. `TestNoPlatformSDK` and `TestImportBoundaries` enforce it. What both do around their shell (the tray, sounds, links that open the app) is in `ui/approot`.
-- **A narrow desktop window is still the desktop.** Its shell has no phone layout at any width, and `shell.WindowLimits` keeps windows at 600 points or more, the width from which the desktop layout has always been used.
+- **The dependency goes from Studio to Desktop.** Only Studio mounts `ui/shell`, which embeds `ui/desktop.Console` at the desk. Desktop opens `kaji-studio://open` from the stripe and keeps its current workspace. Station icons and dispatch data live in `ui/screens/company` so the console does not link the world. Only Mobile mounts `ui/mobile`. The roots share preferences and notifications through `ui/approot`.
+- **Studio and Desktop share a host, with independent releases.** Studio has its own bundle ID, `studio-v` tags and signed update feed. The bundled CLI follows the backend version. Both clients can start the local service, and only the last managed client to quit may shut it down. A practice launcher keeps its explicit home and daemon URL.
+- **A narrow desktop window is still the desktop.** Its shell has no phone layout at any width, and `desktop.WindowLimits` keeps windows at 600 points or more, the width from which the desktop layout has always been used.
 - **The phone has no IDE tools.** Terminal, scripts, environment and secrets, design, browser profiles and developer tools, and every way to change a file by hand are on the desktop only. `phonePanes` in `internal/ui/phone/navigation/stack.go` lists the tools a phone has, and `HasPane` is the only question to ask. Whatever opens another tool on a phone shows the conversation of its workspace.
 - **Files are read-only on a phone.** It can read, search, attach and save them. Changes to files come from a session.
 - **The root chooses how a screen opens.** The mobile root supplies `screens.PageLook` for pages and `forms.Sheets` for dialogs. Tablets keep the shared dialogs. A change of width can resize a page without changing which app owns it.
@@ -31,9 +32,9 @@ A phone is for looking at sessions, approving, dispatching work and hearing abou
 - Text selected in a terminal can no longer be quoted on a phone, because the phone has no terminal.
 - A computer's browser window can still be narrower than 600 points, and the page is cramped there.
 - The desktop can build without `ui/phone` or `ui/mobile`. A new shared screen that needs a control from the phone has to accept it from the caller. Tests that mount such a page directly must supply the same controls as its root.
-- `mobile/resources/sounds` holds copies of the sounds of the desktop app, because NSGo refuses resources from outside a project (https://github.com/nsgo-dev/nsgo/issues/6432). A test compares them.
+- `mobile/resources/sounds` and `studio/resources/sounds` hold copies of the sounds of the desktop app, because NSGo refuses resources from outside a project (https://github.com/nsgo-dev/nsgo/issues/6432). A test compares them.
 - A tablet's browser that calls itself a computer gets the desktop page.
 
 ## Verification
 
-`TestImportBoundaries` checks source imports across build tags. `TestNoPlatformSDK` checks the full dependency graph of each executable, including the two web builds that share a target platform. Phone scenarios start the mobile root directly. NSGo applies `nsgotest.Idiom` only to headless tests, so a native test window on a Mac would otherwise start the desktop app. `TestNarrowWindowStaysTheDesktop`, `TestPhoneShowsTheConversationForADesktopTool` and `TestKajiPhoneFilesAreReadOnly` cover the changed behavior, and CI compiles the phone's project for Android and the web. It was looked at in the web builds, and has not run on an iOS or Android device.
+`TestImportBoundaries` checks source imports across build tags. `TestNoPlatformSDK` checks the full dependency graph of each executable, including the three web builds that share a target platform. Phone scenarios start the mobile root directly. NSGo applies `nsgotest.Idiom` only to headless tests, so a native test window on a Mac would otherwise start the desktop app. `TestNarrowWindowStaysTheDesktop`, `TestPhoneShowsTheConversationForADesktopTool` and `TestKajiPhoneFilesAreReadOnly` cover the changed behavior, and CI compiles the phone's project for Android and the web. It was looked at in the web builds, and has not run on an iOS or Android device.

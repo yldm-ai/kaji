@@ -1868,6 +1868,8 @@ chatFilesAttached:
   message: "{count, plural, other {# 件のファイルを添付しました}}"
 chatDropFilesHint:
   message: 画像やソースファイルがアクティブなセッションに添付されます
+studioLaunchFailed:
+  message: "Kaji Studio を開けません。インストールされているか確認してください。"
 navStudio:
   message: "CEO スタジオ"
 studioEndShift:

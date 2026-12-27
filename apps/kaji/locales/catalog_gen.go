@@ -2331,6 +2331,7 @@ const (
 	textExplorerSaveToDevice
 	textChatDropFilesTitle
 	textChatDropFilesHint
+	textStudioLaunchFailed
 	textNavStudio
 	textStudioEndShift
 	textStudioResumeShift
@@ -6458,6 +6459,7 @@ var keyOfText = [numTexts]string{
 	"explorerSaveToDevice",
 	"chatDropFilesTitle",
 	"chatDropFilesHint",
+	"studioLaunchFailed",
 	"navStudio",
 	"studioEndShift",
 	"studioResumeShift",
@@ -10583,6 +10585,7 @@ Save to this computer…
 Save to this device…
 Drop files to attach
 Images and source files will be uploaded to the active session
+Could not open Kaji Studio. Make sure it is installed.
 CEO Studio
 End shift
 Return to desk
@@ -14708,6 +14711,7 @@ HTML をコピー
 このデバイスに保存…
 ファイルをドロップして添付
 画像やソースファイルがアクティブなセッションに添付されます
+Kaji Studio を開けません。インストールされているか確認してください。
 CEO スタジオ
 退勤
 席に戻る
@@ -18833,6 +18837,7 @@ Kaji 没有麦克风或语音识别的权限。
 存到此设备…
 松开即可附加文件
 图片与源码文件将自动上传并附加到当前会话
+无法打开 Kaji Studio，请确认已安装。
 CEO 工作室
 下班
 返回工位
@@ -39098,6 +39103,13 @@ func ChatDropFilesHint(cx *core.Scope) string { return textFor(cx, textChatDropF
 
 // ChatDropFilesHint is the package's ChatDropFilesHint in the language of msgs.
 func (msgs Messages) ChatDropFilesHint() string { return msgs.text(textChatDropFilesHint) }
+
+// StudioLaunchFailed says "Could not open Kaji Studio. Make sure it is installed."
+// in the language the app shows under cx.
+func StudioLaunchFailed(cx *core.Scope) string { return textFor(cx, textStudioLaunchFailed) }
+
+// StudioLaunchFailed is the package's StudioLaunchFailed in the language of msgs.
+func (msgs Messages) StudioLaunchFailed() string { return msgs.text(textStudioLaunchFailed) }
 
 // NavStudio says "CEO Studio"
 // in the language the app shows under cx.

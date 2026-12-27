@@ -11,12 +11,12 @@ import (
 
 // The app works with the root package of nsgo-deployer and its panel. The SDKs of the platforms belong to the daemon, and one import of its project package would put them all into every phone and browser.
 func TestNoPlatformSDK(t *testing.T) {
-	for _, build := range []string{". darwin/arm64", ". windows/amd64", ". linux/amd64", ". js/wasm", "./mobile ios/arm64", "./mobile android/arm64", "./mobile js/wasm"} {
+	for _, build := range []string{". darwin/arm64", ". windows/amd64", ". linux/amd64", ". js/wasm", "./studio darwin/arm64", "./studio js/wasm", "./mobile ios/arm64", "./mobile android/arm64", "./mobile js/wasm"} {
 		app, target, _ := strings.Cut(build, " ")
 		system, arch, _ := strings.Cut(target, "/")
 		project := "desktop"
-		if app == "./mobile" {
-			project = "mobile"
+		if app != "." {
+			project = strings.TrimPrefix(app, "./")
 		}
 		t.Run(project+"-"+system+"-"+arch, func(t *testing.T) {
 			cmd := exec.Command("go", "list", "-deps", app)
@@ -33,9 +33,15 @@ func TestNoPlatformSDK(t *testing.T) {
 						t.Errorf("%s depends on %s", build, pkg)
 					}
 				}
-				// The phone's shell and the desktop's are never in one app.
+				// Studio embeds the desktop console. The console never pulls in the world or its assets.
 				root := "github.com/yldm-ai/kaji/apps/kaji/internal/ui/"
 				other := []string{"mobile", "phone"}
+				if app == "." {
+					other = append(other, "shell", "office", "studio", "city", "beach")
+					if pkg == "github.com/yldm-ai/kaji-assets/runtime/studio" || pkg == "github.com/yldm-ai/kaji-assets/runtime/city" {
+						t.Errorf("Desktop bundles %s", pkg)
+					}
+				}
 				if app == "./mobile" {
 					other = []string{"shell", "desktop"}
 				}

@@ -63,4 +63,15 @@ expect 'a raised version may' 0.3.0.100
 git tag v0.3.0.100
 commit 0.3.0.0
 expect 'build after that' 0.3.0.101
+mkdir -p apps/kaji/studio
+printf 'name: Kaji Studio\nversion: 0.1.0.0\n' > apps/kaji/studio/nsgo.yaml
+commit 0.3.0.0
+git tag v0.3.0.101
+[[ $("$script" HEAD studio) == 0.1.0.100 ]]
+git tag studio-v0.1.0.100
+[[ -z $("$script" HEAD studio) ]]
+commit 0.3.0.0
+[[ $("$script" HEAD studio) == 0.1.0.101 ]]
+git tag studio-v0.1.0.101
+expect 'a Studio release does not consume a desktop release' 0.3.0.102
 echo ok
