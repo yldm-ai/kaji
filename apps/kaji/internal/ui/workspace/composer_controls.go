@@ -18,13 +18,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ComposerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model, thinking effort and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/session-controls) and the profile, all driven by the provider snapshot. While narrow, which may be nil, the chip shows only the mark of the provider. face replaces the chip.
-func ComposerConfigMenu(cx *core.Scope, app *state.AppState, narrow func() bool, face *motion.MenuFace) core.Node {
+// ComposerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model, thinking effort and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/session-controls) and the profile, all driven by the provider snapshot. room measures the accessory row including the attach button. A custom face replaces the chip.
+func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Points, face *motion.MenuFace) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := app.Chat.ConfigOpen
-	if narrow == nil {
-		narrow = func() bool { return false }
-	}
 	choose := func(apply func()) func() {
 		return func() {
 			open.Set(false)
@@ -117,12 +114,11 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, narrow func() bool,
 		}
 		return fmt.Sprintf("%s: %s", locales.ProfilePickerLabel(cx), profileLabel())
 	})
-	// The chip cuts its end first where it is narrow: the mode goes before the thinking effort, and the model stays longest.
-	summary := func() string {
+	// Keep the full provider and permission in the accessible name even on a split pane.
+	summary := func(compact bool) string {
 		parts := []string{providerLabel(), modelLabel()}
-		if app.Workbench() && app.SplitPane.Get() != "" && modelLabel() != "" && provider() != nil && model() != nil {
-			// With half a pane, lead with the model and keep the provider's name in the accessible label.
-			parts[0], parts[1] = parts[1], parts[0]
+		if compact && model() != nil && modelLabel() != "" {
+			parts = parts[1:]
 		}
 		if options := thinking(); len(options) > 1 {
 			cur := app.ComposerThinking.Get()
@@ -130,25 +126,41 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, narrow func() bool,
 				parts = append(parts, options[i].Label)
 			}
 		}
-		if len(modes()) > 0 {
+		if !compact && len(modes()) > 0 {
 			parts = append(parts, modeLabel())
 		}
 		return strings.Join(parts, " · ")
 	}
 
+	// Reserve 28 points for the attachment button. Keep the full configuration in the accessible name at every width.
+	narrow := func() bool {
+		if room == nil || room() == 0 {
+			return false
+		}
+		if app.Workbench() {
+			return room() < 138
+		}
+		return room() < 96
+	}
+	wide := func() bool { return !app.Workbench() || room == nil || room() >= 268 }
 	if face == nil {
+		var mode core.Node = core.Group{}
+		if app.Workbench() {
+
+			mode = core.Show{When: func() bool { return wide() && len(modes()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				return core.Text{TestID: "composer-mode-label", ContentFunc: modeLabel, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontWeight: ui.Medium, FlexShrink: core.NoShrink, MaxWidth: core.Pt(120), Padding: core.Symmetric(3, 7), CornerRadius: 6}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted(), Background: colors.Background()} }}
+			}}
+		}
 		face = &motion.MenuFace{
 			TestID: "composer-config-face",
 			Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 8), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Overflow: core.Hidden},
 			StyleFunc: func() core.Style {
-				style := core.Style{Hover: &core.Style{Background: colors.Hover()}}
-				if app.Workbench() {
-					style.Background, style.BorderWidth, style.BorderColor = colors.Inset(), 1, colors.Line()
-				}
+				s := core.Style{Hover: &core.Style{Background: colors.Hover()}}
 				if narrow() {
-					style.Gap, style.Padding = 3, core.Symmetric(4, 5)
+					s.Padding = core.Symmetric(5, 3)
+					s.Gap = 3
 				}
-				return style
+				return s
 			},
 			Children: []core.Node{
 				// SVGFunc keeps the chip's brand mark in step with the selected provider.
@@ -162,16 +174,17 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, narrow func() bool,
 					Style:     core.Style{Width: core.Pt(13), Height: core.Pt(13), FlexShrink: core.NoShrink},
 					StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
 				},
-				core.Show{When: func() bool { return !narrow() }, Then: func(*core.Scope) core.Node {
+				core.Show{When: func() bool { return !narrow() }, Then: func(cx *core.Scope) core.Node {
 					return core.Text{
-						ContentFunc: summary,
+						ContentFunc: func() string { return summary(app.Workbench()) },
 						MaxLines:    1,
 						Style:       core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 					}
 				}},
+				mode,
 				// What subagents run shows only when it differs from this session.
-				core.Show{When: func() bool { return !narrow() && subagentModelLabel(app) != "" }, Then: func(cx *core.Scope) core.Node {
+				core.Show{When: func() bool { return !narrow() && wide() && subagentModelLabel(app) != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.Text{
 						TestID:      "composer-subagents-chosen",
 						ContentFunc: func() string { return locales.ComposerSubagents(cx, subagentModelLabel(app)) },
@@ -188,7 +201,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, narrow func() bool,
 		TestID: "composer-config",
 		LabelFunc: func() string {
 			if app.Workbench() {
-				return locales.ComposerSessionConfig(cx) + ", " + summary()
+				return locales.ComposerSessionConfig(cx) + ", " + summary(false)
 			}
 			return locales.ComposerSessionConfig(cx)
 		},

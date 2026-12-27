@@ -1,6 +1,7 @@
 package state
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -70,4 +71,45 @@ func TestJumpWaitsForTheFirstPage(t *testing.T) {
 	}
 	d.answerWith(req, protocol.FetchTimelineResponse{SessionID: "se-1", Epoch: 1, Rows: seqRows(5, 6, 10)})
 	q.drainUntil(t, "the message", func() bool { return s.TimelineView("se-1").RevealSeq.GetUntracked() == 6 })
+}
+
+// Opening a match selects the workspace and then the chat, which asks for the latest turns twice. The later answer must not take away the history the jump has read back to its message.
+func TestJumpSurvivesASecondFirstPage(t *testing.T) {
+	s, d, q := newPromptTestState(t)
+	s.tsync, s.timelines = newTimelineSync(), map[string]*core.Signal[[]protocol.TimelineRow]{}
+	tail := protocol.FetchTimelineResponse{SessionID: "se-1", Epoch: 1, Rows: seqRows(11, 12), HasOlder: true, EndCursor: &protocol.TimelineCursor{Epoch: 1, Seq: 12}}
+	var first, second, asked protocol.FetchTimelineRequest
+	go s.loadTimelineTail(s.Client(), "se-1")
+	early := d.next(t, &first)
+	go s.loadTimelineTail(s.Client(), "se-1")
+	late := d.next(t, &second)
+	s.JumpToTimelinePrompt("se-1", 6)
+	d.answerWith(early, tail)
+	q.drainUntil(t, "the latest turns", func() bool { return s.TimelineView("se-1").LoadingOlder.GetUntracked() })
+	d.answerWith(d.next(t, &asked), protocol.FetchTimelineResponse{SessionID: "se-1", Epoch: 1, Rows: seqRows(5, 6, 10)})
+	q.drainUntil(t, "the message", func() bool { return s.TimelineView("se-1").RevealSeq.GetUntracked() == 6 })
+	d.answerWith(late, tail)
+	// The chat only asks for what is newer than its rows.
+	var after protocol.FetchTimelineRequest
+	req := make(chan protocol.SessionMessage, 1)
+	go func() { req <- <-d.requests }()
+	var sm protocol.SessionMessage
+	q.drainUntil(t, "the question for newer rows", func() bool {
+		select {
+		case sm = <-req:
+			return true
+		default:
+			return false
+		}
+	})
+	if err := json.Unmarshal(sm.Data, &after); err != nil {
+		t.Fatal(err)
+	}
+	if after.Direction != protocol.TimelineDirectionAfter || after.Cursor == nil || after.Cursor.Seq != 12 {
+		t.Fatalf("asked %+v", after)
+	}
+	if rows := s.TimelineSignal("se-1").GetUntracked(); len(rows) != 5 {
+		t.Fatalf("the chat holds %d rows, want the 5 it had read", len(rows))
+	}
+	d.answerWith(sm, protocol.FetchTimelineResponse{SessionID: "se-1", Epoch: 1})
 }

@@ -459,7 +459,7 @@ func appendTimelineItemJSON(dst []byte, item *protocol.TimelineItem, stripCheckp
 }
 
 func appendTimelineItemJSONWithText(dst []byte, item *protocol.TimelineItem, stripCheckpoints bool, textVal string) ([]byte, bool) {
-	if len(item.Attachments) > 0 || len(item.Todos) > 0 || item.Stall != nil || item.Limit != nil ||
+	if len(item.Attachments) > 0 || len(item.Todos) > 0 || item.Stall != nil || item.Limit != nil || item.RemoteStop != nil ||
 		len(item.PluginData) > 0 ||
 		item.Goal != nil || item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil || item.Asked != nil ||
 		(item.Detail != nil && (len(item.Detail.RawInput) > 0 || len(item.Detail.Pictures) > 0)) {

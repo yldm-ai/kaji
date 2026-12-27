@@ -240,18 +240,22 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 	}
 	// Keys sent before the prompt can be lost while the shell starts.
 	app.WaitUntil(10*time.Second, captureHas(" %"))
-	report := func(state string) {
-		t.Helper()
-		// Ctrl-U first drops what waits at the prompt, such as a dropped path.
-		cmd := "\x15" + `curl -s -X POST -H 'Content-Type: application/json' -d "{\"terminalId\":\"$KAJI_TERMINAL_ID\",\"token\":\"$KAJI_ACTIVITY_TOKEN\",\"state\":\"` + state + `\"}" "$KAJI_TERMINAL_ACTIVITY_URL"; clear` + "\r"
-		if err := cl.SendTerminalInput(ctx, tid, cmd); err != nil {
-			t.Fatal(err)
-		}
+	report := func(state string) string {
+		return `curl -s -X POST -H 'Content-Type: application/json' -d "{\"terminalId\":\"$KAJI_TERMINAL_ID\",\"token\":\"$KAJI_ACTIVITY_TOKEN\",\"state\":\"` + state + `\"}" "$KAJI_TERMINAL_ACTIVITY_URL"`
 	}
 
-	// A session hook in the terminal reports a running turn: the tab shows the working dot.
-	report(protocol.HookActivityRunning)
+	// A session hook in the terminal reports a running turn: the tab shows the working dot. The command lasts until Enter, as the shell's next prompt ends a turn too.
+	if err := cl.SendTerminalInput(ctx, tid, "clear; "+report(protocol.HookActivityRunning)+"; read -r line; "+report(protocol.HookActivityIdle)+"\r"); err != nil {
+		t.Fatal(err)
+	}
 	app.WaitFor("id:terminal-activity-"+tid, 8*time.Second)
+	app.Settle()
+	app.Screenshot("terminal-depth-00-working")
+	// The turn ends while the terminal is in view: its finished attention is cleared at once.
+	if err := cl.SendTerminalInput(ctx, tid, "\r"); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitForGone("id:terminal-activity-"+tid, 8*time.Second)
 
 	// Rename the terminal, and drop a file, whose quoted path is typed at the prompt. A target run cannot synthesize the dialog's submit or a file drop, so it takes the same steps through the daemon.
 	if err := cl.SendTerminalInput(ctx, tid, "echo kaji find demo\r"); err != nil {
@@ -286,11 +290,8 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("terminal-depth-01-terminal-pane")
 
-	// The turn ends while the terminal is in view: its finished attention is cleared at once.
 	app.Press("id:find-close")
 	app.WaitForGone("id:find-bar", 3*time.Second)
-	report(protocol.HookActivityIdle)
-	app.WaitForGone("id:terminal-activity-"+tid, 8*time.Second)
 
 	// General settings, where terminal agent hooks are enabled.
 	app.Press("id:nav-settings")

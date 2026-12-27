@@ -168,7 +168,17 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	}
 	insets := core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}
 	if app.Workbench() {
-		insets = core.Edges{Top: 8, Right: 16, Bottom: 16, Left: 16}
+		insets = core.Edges{Top: 8, Right: 18, Bottom: 20, Left: 18}
+	}
+	height := large.Height(cx)
+	if app.Workbench() {
+		expanded := height
+		height = func() core.Points {
+			if cx.Env().Window().Height >= 780 && !app.DockVisible() {
+				return max(56, expanded())
+			}
+			return expanded()
+		}
 	}
 	return core.View{
 		Ref: dock,
@@ -218,7 +228,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						State:              conv,
 						Draft:              app.ComposerDraft.Get,
 						OnDraftChange:      large.Typed(app.UpdateComposerDraft),
-						EditorHeight:       large.Height(cx),
+						EditorHeight:       height,
 						ContinueLists:      true,
 						SubmitBehaviorFunc: large.ReturnKey(cx, app),
 						LabelFunc:          func() string { return locales.ComposerPlaceholder(cx) },
@@ -354,8 +364,6 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 // composerAccessories are the composer's left controls: attach files, and the session configuration chip.
 func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 	room := core.NewSignal(cx, core.Points(0))
-	// Less than this leaves the chip no letter of the model's name.
-	narrow := core.NewMemo(cx, func() bool { return room.Get() > 0 && room.Get() < 96 })
 	return core.View{
 		OnLayout: func(b core.Bounds) { room.Set(b.Size.Width) },
 		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
@@ -379,7 +387,7 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			workspace.ComposerConfigMenu(cx, app, narrow.Get, nil),
+			workspace.ComposerConfigMenu(cx, app, room.Get, nil),
 		},
 	}
 }

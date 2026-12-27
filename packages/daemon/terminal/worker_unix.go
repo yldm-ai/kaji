@@ -472,23 +472,29 @@ func spawnDetachedWorker(workerBin string, workerBaseArgs []string, stateDir str
 		close(exited)
 	}()
 
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if proc, err := dialWorkerProcess(sockPath, metaPath, info.Shell); err == nil {
+	// A busy machine can delay both the worker and this goroutine. Try the socket after every wake, even the last one, before giving up on a shell that may already be running. Leave time for the reply within the desktop's ten-second request.
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		proc, err := dialWorkerProcess(sockPath, metaPath, info.Shell)
+		if err == nil {
 			return proc, nil
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			_ = cmd.Process.Kill()
+			<-exited
+			_ = os.Remove(metaPath)
+			_ = os.Remove(sockPath)
+			return nil, fmt.Errorf("timed out waiting for detached PTY worker socket: %w", err)
 		}
 		select {
 		case <-exited:
 			_ = os.Remove(metaPath)
 			_ = os.Remove(sockPath)
 			return nil, fmt.Errorf("the detached PTY worker ended before it could be reached: %s", cmd.ProcessState)
-		case <-time.After(25 * time.Millisecond):
+		case <-time.After(min(remaining, 25*time.Millisecond)):
 		}
 	}
-	_ = cmd.Process.Kill()
-	_ = os.Remove(metaPath)
-	_ = os.Remove(sockPath)
-	return nil, errors.New("timed out waiting for detached PTY worker socket")
 }
 
 // RestoreDetached scans stateDir/terminals for surviving detached PTY workers

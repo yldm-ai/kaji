@@ -40,6 +40,13 @@ func (c *Client) ResolveWorkflowGateWithNote(ctx context.Context, runID, choice,
 	return c.Call(ctx, protocol.MsgWorkflowGateResolveReq, protocol.WorkflowGateResolveRequest{RunID: runID, Choice: choice, Note: note, Actor: actor}, nil)
 }
 
+// ListAutomationAlerts lists the schedules and workflows that failed while nobody looked or that wait for an approval.
+func (c *Client) ListAutomationAlerts(ctx context.Context) ([]protocol.AutomationAlert, error) {
+	var alerts []protocol.AutomationAlert
+	err := c.Call(ctx, protocol.MsgAutomationAlertsReq, nil, &alerts)
+	return alerts, err
+}
+
 // MarkAutomationSeen says that the user has seen how the runs of a schedule or a workflow ended.
 func (c *Client) MarkAutomationSeen(ctx context.Context, req protocol.AutomationSeenRequest) error {
 	return c.Call(ctx, protocol.MsgAutomationSeenReq, req, nil)

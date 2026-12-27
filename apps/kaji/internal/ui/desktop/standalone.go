@@ -57,9 +57,12 @@ func workbench(cx *core.Scope, app *state.AppState, visible func() bool) core.No
 	sidebarShown := core.NewMemo(cx, func() bool {
 		return app.DesktopTasksShown() && !app.Shell.FocusMode.Get() && app.ActiveNav.Get() != state.NavSettings
 	})
+	listWidth := func() core.Points {
+		return min(316, max(sidebarWidth, cx.Env().Window().Width*0.22))
+	}
 	sheet := explorerSheet(cx, app, func() core.Points {
 		if sidebarShown.Get() {
-			return sidebarWidth
+			return listWidth()
 		}
 		return 0
 	})
@@ -69,7 +72,7 @@ func workbench(cx *core.Scope, app *state.AppState, visible func() bool) core.No
 		titleBar(cx, app),
 		core.View{Style: stretch.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
 			core.Show{When: sidebarShown.Get, Then: func(cx *core.Scope) core.Node {
-				return core.View{Style: core.Style{Width: core.Pt(sidebarWidth), FlexShrink: core.NoShrink}, Children: []core.Node{sidebar.View{App: app}}}
+				return core.View{StyleFunc: func() core.Style { return core.Style{Width: core.Pt(listWidth()), FlexShrink: core.NoShrink} }, Children: []core.Node{sidebar.View{App: app}}}
 			}},
 			pages(cx, app, "workbench-page", sheet, visible, nil),
 		}},

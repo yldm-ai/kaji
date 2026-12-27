@@ -699,10 +699,10 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.SessionAttac
 	}
 	select {
 	case <-ctx.Done():
-		_ = m.Abort(id)
+		_ = m.Stop(id)
 		return "", ctx.Err()
 	case <-r.s.stopCh:
-		_ = m.Abort(id)
+		_ = m.Stop(id)
 		return "", errors.New("studio closed")
 	case ev := <-finished:
 		if ev.Session.ID == id {

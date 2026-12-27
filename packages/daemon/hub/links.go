@@ -715,6 +715,16 @@ func (m *LinkManager) online() []onlineHost {
 	return out
 }
 
+// Online lists the IDs of the saved hosts whose link is up.
+func (m *LinkManager) Online() []string {
+	hosts := m.online()
+	ids := make([]string, len(hosts))
+	for i, h := range hosts {
+		ids[i] = h.host.ID
+	}
+	return ids
+}
+
 // answers reports whether the daemon with this serverId is at url and lets this one in without a credential.
 func (m *LinkManager) answers(ctx context.Context, url, serverID string) bool {
 	ctx, cancel := context.WithTimeout(ctx, linkConnectTimeout)

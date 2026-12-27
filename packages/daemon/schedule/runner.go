@@ -88,7 +88,7 @@ type Runner struct {
 	// prTriggers polls the change requests of schedules with a PR trigger; nil until SetPRTriggers.
 	prTriggers PRTriggers
 	// botChat routes bot-owned schedules (sc.BotID != "") through the bot service so SOUL.md, MEMORY.md, and bot MCP tools apply.
-	botChat func(ctx context.Context, botID, prompt, source string) (string, error)
+	botChat func(ctx context.Context, botID, prompt, source, sentFor string) (string, error)
 	// chats takes the answers of schedules with DeliverTo.
 	chats atomic.Pointer[Chats]
 	// restartHold defers due runs and refuses manual ones while the daemon settles for a restart.
@@ -216,7 +216,7 @@ func (r *Runner) SetNotifyAvailable(fn func(providerID, sessionID string) bool) 
 
 // SetBotChat installs the callback that dispatches bot-owned schedules (sc.BotID != "")
 // through the bot's home session so its SOUL.md, MEMORY.md, and bot MCP tools apply.
-func (r *Runner) SetBotChat(fn func(ctx context.Context, botID, prompt, source string) (string, error)) {
+func (r *Runner) SetBotChat(fn func(ctx context.Context, botID, prompt, source, sentFor string) (string, error)) {
 	r.mu.Lock()
 	r.botChat = fn
 	r.mu.Unlock()
@@ -1278,10 +1278,17 @@ func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops Wo
 	var sessionID string
 	var err error
 	if sc.BotID != "" && botChat != nil {
-		if _, ok, lookup := r.store.GetBot(sc.BotID); lookup == nil && !ok {
+		bot, ok, lookup := r.store.GetBot(sc.BotID)
+		if lookup == nil && !ok {
 			return r.finish(sc.ID, run, protocol.ScheduleRunFailed, "", "the bot of this schedule was deleted", true)
 		}
-		sessionID, err = botChat(r.ctx, sc.BotID, runPrompt(sc, run), "schedule:"+sc.ID)
+		if run.Manual {
+			r.sessions.LiftStop(bot.HomeSessionID)
+		}
+		sessionID, err = botChat(r.ctx, sc.BotID, runPrompt(sc, run), "schedule:"+sc.ID, protocol.ScheduleRunSource(run.ID))
+		if errors.Is(err, session.ErrStopped) {
+			err = errBusy{sessionID: bot.HomeSessionID, reason: protocol.ScheduleDeferStopped}
+		}
 	} else if sc.TargetsSession() {
 		sessionID, err = r.promptTargetSession(sc, run)
 	} else {
@@ -1433,6 +1440,12 @@ func (r *Runner) promptTargetSession(sc protocol.Schedule, run protocol.Schedule
 	if reason := r.sessionBusy(snap); reason != "" {
 		return "", errBusy{sessionID: snap.ID, reason: reason}
 	}
+	if run.Manual {
+		// The user asks for it now.
+		r.sessions.LiftStop(snap.ID)
+	} else if r.sessions.Stopped(snap.ID) {
+		return "", errBusy{sessionID: snap.ID, reason: protocol.ScheduleDeferStopped}
+	}
 	labels := runLabels(sc, runID)
 	if !sc.Silent {
 		// An empty value removes a silent label an earlier round of this session may have left.
@@ -1442,7 +1455,7 @@ func (r *Runner) promptTargetSession(sc protocol.Schedule, run protocol.Schedule
 		return "", err
 	}
 	body := buildFireBody(sc, run)
-	ag, err := r.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: snap.ID, Text: body, TurnStallMinutes: r.stallOverride()})
+	ag, err := r.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: snap.ID, Text: body, TurnStallMinutes: r.stallOverride(), SentFor: protocol.ScheduleRunSource(runID)})
 	if err == nil {
 		if queuedID := queuedPrompt(ag, body); queuedID != "" {
 			// The session started a turn between the busy check and the send. A run never waits in a session's queue, where it would hold its slot doing nothing, so the prompt is withdrawn and the run deferred.
@@ -1493,6 +1506,7 @@ func (r *Runner) launchNewSession(sc protocol.Schedule, run *protocol.ScheduleRu
 			ProfileID:      sc.ProfileID,
 			Title:          title,
 			Labels:         runLabels(sc, run.ID),
+			StartedBy:      protocol.ScheduleRunSource(run.ID),
 		},
 		Prompt:           runPrompt(sc, *run),
 		TurnStallMinutes: r.stallOverride(),
@@ -1519,7 +1533,8 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		t := time.AfterFunc(max(0, limit-r.now().Sub(run.StartedAt)), func() {
 			if r.ctx.Err() == nil {
 				stopped.Store(true)
-				r.sessions.StopWork(run.SessionID)
+				// The user's own turns in the session, and what they started, go on.
+				r.sessions.StopOperation(run.SessionID, protocol.ScheduleRunSource(run.ID))
 			}
 		})
 		defer t.Stop()

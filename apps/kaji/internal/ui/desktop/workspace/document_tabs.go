@@ -18,7 +18,7 @@ import (
 // The two strips line up across the divider, even when the conversation only has a draft.
 func tabStripHeight(app *state.AppState) core.Points {
 	if app.Workbench() {
-		return 42
+		return 40
 	}
 	return 36
 }
@@ -40,7 +40,7 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *workspace.SessionConve
 		scroll.Style.FlexBasis = core.Pt(0)
 		scroll.OnLayout = func(b core.Bounds) {
 			room.Set(b.Size.Width)
-			tabWidth.Set(min(210, max(64, b.Size.Width-3)))
+			tabWidth.Set(min(292, max(64, b.Size.Width-3)))
 		}
 		gap = core.Group{}
 	}
@@ -158,12 +158,13 @@ func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, acti
 		}
 	})
 	if app.Workbench() {
-		return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(30), Padding: core.Edges{Right: 3}, CornerRadius: 7, FlexShrink: core.NoShrink},
+		return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(tabStripHeight(app) - 1), Padding: core.Edges{Right: 3, Top: 2}, Borders: core.Edges{Bottom: 2}, FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style {
+				line := core.Transparent
 				if selected.Get() {
-					return core.Style{Background: colors.Now().Selection}
+					line = colors.Accent()
 				}
-				return core.Style{}
+				return core.Style{BorderColors: core.EdgeColors{Bottom: line}}
 			}, Children: children}
 	}
 	return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(35), Padding: core.Edges{Right: 3, Top: 2}, Borders: core.Edges{Bottom: 2}, FlexShrink: core.NoShrink},
@@ -256,6 +257,12 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 				return theme.StateBucketDot(protocol.SessionStateBucket(item()), cx.Dark(), ui.ColorsOf(cx).Faint())
 			}
 			active := func() bool { return app.ActivePane.Get() == state.PaneChat && selected() }
+			nameStyle := core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(180)}
+			if app.Workbench() {
+				nameStyle.FontSize = 13
+				nameStyle.FontWeight = ui.Medium
+				nameStyle.MaxWidth = core.Pt(250)
+			}
 			pill := motion.Button{Selected: active,
 				TestID:    "session-tab-" + item().ID,
 				LabelFunc: func() string { return item().Title },
@@ -281,7 +288,7 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 					core.Text{
 						ContentFunc: func() string { return item().Title },
 						MaxLines:    1,
-						Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(180)},
+						Style:       nameStyle,
 					},
 					sessionMutedGlyph(cx, item),
 					core.Show{

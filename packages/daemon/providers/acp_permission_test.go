@@ -3,8 +3,12 @@
 package providers
 
 import (
+	"context"
+	"encoding/json"
+	"io"
 	"testing"
 
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -66,4 +70,62 @@ func TestACPPermissionRequestNamesTheShell(t *testing.T) {
 			t.Errorf("%s: options = %+v", c.name, options)
 		}
 	}
+}
+
+// An agent without a mode for full access stays in the one that asks, and Kaji allows what it asks for.
+func TestACPFullAccessWithoutAModeOfTheAgent(t *testing.T) {
+	st := &acpSessionState{Modes: []protocol.SessionMode{{ID: "default"}, {ID: "plan"}}, CurrentModeID: "plan"}
+	calls := acpSelectionCalls(st, "s", TurnRequest{Mode: protocol.SessionModeFullAccess})
+	if len(calls) != 1 || calls[0].params["modeId"] != "default" {
+		t.Fatalf("a session in plan mode is switched with %+v", calls)
+	}
+	for _, c := range []struct {
+		req   TurnRequest
+		asked bool
+	}{
+		{TurnRequest{Mode: protocol.SessionModeFullAccess}, false},
+		{TurnRequest{Mode: protocol.SessionModeFullAccess, ReadOnly: true}, true},
+		{TurnRequest{Mode: protocol.SessionModeDefault}, true},
+		{TurnRequest{Mode: protocol.SessionModeAuto}, true},
+	} {
+		asked := false
+		c.req.AskPermission = func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			asked = true
+			return protocol.PermissionDeny, nil
+		}
+		outcome := askACP(t, c.req)
+		if want := map[bool]string{false: "yes", true: "no"}[c.asked]; asked != c.asked || outcome != want {
+			t.Errorf("mode %s, read only %v: asked %v and answered %q", c.req.Mode, c.req.ReadOnly, asked, outcome)
+		}
+	}
+}
+
+// askACP lets an agent ask for permission during a turn of req and returns the option it is given.
+func askACP(t *testing.T, req TurnRequest) string {
+	t.Helper()
+	agentIn, kajiOut := io.Pipe()
+	kajiIn, agentOut := io.Pipe()
+	t.Cleanup(func() { _ = kajiOut.Close(); _ = agentOut.Close() })
+	p := &ACPProvider{}
+	stdiorpc.New(kajiOut, kajiIn, stdiorpc.Options{Name: "acp", Handle: func(r *stdiorpc.Request) {
+		ask, options := p.acpPermissionRequest(r.Params, nil, nil)
+		go p.handleACPPermission(t.Context(), r, ask, options, req, newRecordingSink())
+	}})
+	agent := stdiorpc.New(agentOut, agentIn, stdiorpc.Options{Name: "agent"})
+	raw, err := agent.Call(t.Context(), "session/request_permission", map[string]any{
+		"toolCall": map[string]any{"toolCallId": "1", "title": "ls", "kind": "execute"},
+		"options":  []map[string]string{{"optionId": "yes", "kind": "allow_once"}, {"optionId": "no", "kind": "reject_once"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var res struct {
+		Outcome struct {
+			OptionID string `json:"optionId"`
+		} `json:"outcome"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		t.Fatal(err)
+	}
+	return res.Outcome.OptionID
 }

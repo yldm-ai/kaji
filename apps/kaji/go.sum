@@ -577,8 +577,8 @@ github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261227074329-3865bde18295 h1:C5/0bT
 github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261227074329-3865bde18295/go.mod h1:VFCzt6in3YMHkNtqx5lX7DDce7dzjGMcR9/3Pd+oCS4=
 github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b h1:GjrVbnUYOxQLfBty2+d8biUSftK6FuxMW3Ttp7Ba8lU=
 github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b/go.mod h1:3oWoDNyM6JLJq0pMwIyMi3MnRgUgPLVMwScmaCLYV9c=
-github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091926-92de2ac18764 h1:dZdFJDCHUO143QzHrMaGdbkCP/K1lYefAmTuL6c2zpE=
-github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091926-92de2ac18764/go.mod h1:pGQGgbg0ZkNGVseRQ/kBQh0Oh7ofxzYTz5dcMkPnCfw=
+github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227115249-1909e5eeaedc h1:7Ozs/16vQ8clHz7J8EBLRQTLLMW9iwjb1Dxwu+VaNsg=
+github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227115249-1909e5eeaedc/go.mod h1:pGQGgbg0ZkNGVseRQ/kBQh0Oh7ofxzYTz5dcMkPnCfw=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261226231511-d73002638a6d h1:DOTmw1gscQyq2HPOWdY0IkY+CYvSc5FyH6rLNma5M2A=
 github.com/nsgo-dev/nsgo-media v0.2.1-0.20261226231511-d73002638a6d/go.mod h1:hlRVyPrt9sulTNmjmbbKG+9sT/5mxoVt80Z9/V1Ldl0=
 github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261227090954-095140850168 h1:MD1vI7xa5SKi3g7im/SyPg6YQOhVa79CBMa+VQbIrJQ=

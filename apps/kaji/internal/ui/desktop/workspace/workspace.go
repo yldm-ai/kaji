@@ -139,7 +139,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					// Desktop navigation adapts to the space beside the sidebar.
-					core.Show{When: details, Then: func(cx *core.Scope) core.Node { return DesktopHeader(cx, app) }},
+					core.Show{When: func() bool { return !app.Workbench() && details() }, Then: func(cx *core.Scope) core.Node { return DesktopHeader(cx, app) }},
 
 					// One status bar for the workspace's notices, the most pressing first.
 					statusBar(cx, app),

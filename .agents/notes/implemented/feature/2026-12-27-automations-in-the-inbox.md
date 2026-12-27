@@ -23,7 +23,7 @@ Home and Control show what waits for an approval first and the failures after it
 ## Consequences
 
 - An older app ignores the event and the two fields. An older daemon drops the fields when it writes the record again, so a failure is forgotten and nothing else.
-- Home shows only the automations of the computer it is connected to. The workspaces of other computers come without their schedules.
+- The automations of other computers show as well, see 2026-12-27-automations-of-every-computer.md.
 
 ## Verification
 

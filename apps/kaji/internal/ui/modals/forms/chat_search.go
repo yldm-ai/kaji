@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -23,7 +24,7 @@ const maxChatSearchSuggestions = 8
 
 // chatSearchToken extracts the field and partial value from a query ending in a non-negated "field:..." token.
 func chatSearchToken(query string) (before, field, partial string, ok bool) {
-	if query == "" || unicode.IsSpace(rune(query[len(query)-1])) {
+	if last, _ := utf8.DecodeLastRuneInString(query); query == "" || unicode.IsSpace(last) {
 		return "", "", "", false
 	}
 	start := strings.LastIndexFunc(query, unicode.IsSpace) + 1

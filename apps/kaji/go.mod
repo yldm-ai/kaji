@@ -20,7 +20,7 @@ require (
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b // carries nsgo-dev/nsgo#6534, which studioapp needs on macOS and NSGo's main does not have yet
 	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261227074329-3865bde18295
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227091926-92de2ac18764
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227115249-1909e5eeaedc
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261226231511-d73002638a6d
 	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261227090954-095140850168
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261227024219-bdf8ad7761e4

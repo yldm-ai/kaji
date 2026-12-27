@@ -56,7 +56,8 @@ type TerminalDesk struct {
 	cwd   string
 	panes *workspace.Workspace
 	// changed runs follow again after something it does not read changed.
-	changed *core.Signal[int]
+	changed  *core.Signal[int]
+	starting *core.Signal[bool]
 	// seen are the terminals that were listed, closing those whose pane was closed and which the daemon has not ended yet.
 	seen, closing map[string]bool
 	// named are the names the panes were given, by pane ID.
@@ -80,6 +81,12 @@ type TerminalTab struct {
 
 // ShowTerminals asks for the desk of the selected workspace, which stays while the workspace is selected even if its view goes.
 func (s *AppState) ShowTerminals() { s.deskWanted.Set(s.SelectedWorkspaceID.GetUntracked()) }
+
+// TerminalStarting covers the initial list and the request for a new tab. The empty state must not offer another shell while either is pending.
+func (s *AppState) TerminalStarting() bool {
+	d := s.TerminalDesk.Get()
+	return d == nil || d.starting.Get()
+}
 
 // watchTerminalDesk makes the desk of the selected workspace once its terminals are to be shown, from the layout it was left with.
 func (s *AppState) watchTerminalDesk(cx *core.Scope) {
@@ -165,7 +172,7 @@ func (s *AppState) clientOf(host string) *client.Client {
 }
 
 func (s *AppState) newTerminalDesk(cx *core.Scope, p *deskPlan) *TerminalDesk {
-	d := &TerminalDesk{app: s, key: p.key, cwd: p.cwd, changed: core.NewSignal(cx, 0), seen: map[string]bool{}, closing: map[string]bool{}, named: map[string]string{}, claimed: map[string]bool{}}
+	d := &TerminalDesk{app: s, key: p.key, cwd: p.cwd, changed: core.NewSignal(cx, 0), starting: core.NewSignal(cx, false), seen: map[string]bool{}, closing: map[string]bool{}, named: map[string]string{}, claimed: map[string]bool{}}
 	opts := workspace.Options{
 		Open:               d.open,
 		Layout:             p.layout,
