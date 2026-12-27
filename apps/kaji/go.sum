@@ -575,8 +575,8 @@ github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646/go.mod h1:jpp1/29i3P1S
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e/go.mod h1:zD1mROLANZcx1PVRCS0qkT7pwLkGfwJo4zjcN/Tysno=
 github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b h1:PQjnOUrDjpVdEEFaKJfwejzTnnGgxpi9gIDojH9GDhc=
 github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
-github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227202344-87870b97149f h1:VN6DAdUtPnssATY/nBoejHgnv2eJd5Ffod/vu4ys97k=
-github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227202344-87870b97149f/go.mod h1:IgUWxi87zi+OC8j4ReUpA/bKaET9eUV7qmdSbwrlwcw=
+github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227203555-f8c30dd68065 h1:LDMTihbWRT+swH+Bz70Yp7kdyMMVxgybg7NpupOfBfc=
+github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227203555-f8c30dd68065/go.mod h1:IgUWxi87zi+OC8j4ReUpA/bKaET9eUV7qmdSbwrlwcw=
 github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261227074329-3865bde18295 h1:C5/0bTMgvU6vNrQ4bkFyNjR6q4x9REWTqIFbFN77ZH8=
 github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261227074329-3865bde18295/go.mod h1:VFCzt6in3YMHkNtqx5lX7DDce7dzjGMcR9/3Pd+oCS4=
 github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b h1:GjrVbnUYOxQLfBty2+d8biUSftK6FuxMW3Ttp7Ba8lU=
