@@ -5,6 +5,7 @@ package hosts
 import (
 	"context"
 	"io"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -45,6 +46,9 @@ func (h *fakeHostClipboard) Write(c remote.ClipboardContent) error {
 
 // RemoteDesktopPhoneClipboard copies at a host a phone controls: the phone's clipboard changes only once its user takes the copy, and the host's only when they send theirs.
 func RemoteDesktopPhoneClipboard(t *testing.T) {
+	if !fixture.Headless() && runtime.GOOS != "ios" {
+		t.Skip("only an iPhone keeps the clipboards apart")
+	}
 	needVideo(t)
 	clip := &fakeHostClipboard{}
 	_ = clip.Write(remote.ClipboardContent{Text: "copied before"})
@@ -71,7 +75,7 @@ func RemoteDesktopPhoneClipboard(t *testing.T) {
 	ui.WaitFor("id:session", 20*time.Second)
 
 	// What the host's clipboard held before is there to take, without being offered.
-	ui.WaitUntil(10*time.Second, func() bool { return app.RemoteDesktop.HostClip.GetUntracked() != nil })
+	fixture.WaitState(t, ui, 10*time.Second, func() bool { return app.RemoteDesktop.HostClip.GetUntracked() != nil })
 	if ui.Exists("id:remote-desktop-clip-offer") {
 		t.Fatal("the phone offers what was copied before it came")
 	}
