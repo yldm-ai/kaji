@@ -478,6 +478,9 @@ var Parameters = map[string][]string{
 	"SessionRecapAsk":                   {"ask"},
 	"RemoteStopWaiting":                 {"name", "host"},
 	"RemoteStopStopped":                 {"name", "host"},
+	"ChatAnswerAllowed":                 {"who", "service", "subject"},
+	"ChatAnswerDenied":                  {"who", "service", "subject"},
+	"ChatAnswerAnswered":                {"who", "service", "subject", "answer"},
 	"RemoteStopLeft":                    {"name", "host"},
 	"RemoteStopOff":                     {"name", "host"},
 	"RemoteStopRefused":                 {"name", "host"},
@@ -1226,6 +1229,9 @@ type Translation struct {
 	SessionRecapAsk                   func(ask string) string
 	RemoteStopWaiting                 func(name string, host string) string
 	RemoteStopStopped                 func(name string, host string) string
+	ChatAnswerAllowed                 func(who string, service string, subject string) string
+	ChatAnswerDenied                  func(who string, service string, subject string) string
+	ChatAnswerAnswered                func(who string, service string, subject string, answer string) string
 	RemoteStopLeft                    func(name string, host string) string
 	RemoteStopOff                     func(name string, host string) string
 	RemoteStopRefused                 func(name string, host string) string
@@ -4373,6 +4379,7 @@ const (
 	textBotsWhoCanAskTitle
 	textBotsWhoCanAskEmpty
 	textBotsWhoCanAskAdd
+	textBotsMayDecide
 	textBotsKeepOnlyMe
 	textBotsGroupMembers
 	textBotsGroupComposerPlaceholder
@@ -8648,6 +8655,7 @@ var keyOfText = [numTexts]string{
 	"botsWhoCanAskTitle",
 	"botsWhoCanAskEmpty",
 	"botsWhoCanAskAdd",
+	"botsMayDecide",
 	"botsKeepOnlyMe",
 	"botsGroupMembers",
 	"botsGroupComposerPlaceholder",
@@ -12921,6 +12929,7 @@ New webhook signing secret (shown once)
 Who can ask
 Only you can ask this bot.
 Allow requester
+Can approve in chats
 Keep only me
 Members
 Message group, or type @ for bots / @all...
@@ -17194,6 +17203,7 @@ Soul (SOUL.md)
 質問できるユーザー
 あなただけがこのボットに質問できます。
 許可を追加
+チャットで承認できる
 自分のみに制限
 メンバー
 送信、@ でボットや @all を指定...
@@ -21467,6 +21477,7 @@ Issue 和 Pull Request
 谁可以提问
 仅你可以向此机器人提问。
 允许访问
+可在聊天中批准
 仅限本人
 成员
 发消息，输入 @ 提及机器人或 @all...
@@ -23411,6 +23422,9 @@ func init() {
 		i18n.MessageSpec{Key: "sessionRecapAsk", Params: []i18n.Param{{Name: "ask", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopWaiting", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopStopped", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatAnswerAllowed", Params: []i18n.Param{{Name: "who", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}, {Name: "subject", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatAnswerDenied", Params: []i18n.Param{{Name: "who", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}, {Name: "subject", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatAnswerAnswered", Params: []i18n.Param{{Name: "who", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}, {Name: "subject", Kind: i18n.ParamString}, {Name: "answer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopLeft", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopOff", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
@@ -24791,6 +24805,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteStopStopped != nil {
 		s.RemoteStopStopped = t.RemoteStopStopped
+	}
+	if t.ChatAnswerAllowed != nil {
+		s.ChatAnswerAllowed = t.ChatAnswerAllowed
+	}
+	if t.ChatAnswerDenied != nil {
+		s.ChatAnswerDenied = t.ChatAnswerDenied
+	}
+	if t.ChatAnswerAnswered != nil {
+		s.ChatAnswerAnswered = t.ChatAnswerAnswered
 	}
 	if t.RemoteStopLeft != nil {
 		s.RemoteStopLeft = t.RemoteStopLeft
@@ -54963,6 +54986,153 @@ func (msgs Messages) RemoteStopStopped(name string, host string) string {
 	}
 }
 
+// ChatAnswerAllowed says "{who} allowed this once in {service}: {subject}"
+// in the language the app shows under cx.
+//
+// Conversation notice: somebody approved a request of the session in a chat service such as Telegram. {subject} is the command.
+func ChatAnswerAllowed(cx *core.Scope, who string, service string, subject string) string {
+	return For(cx).ChatAnswerAllowed(who, service, subject)
+}
+
+// ChatAnswerAllowed is the package's ChatAnswerAllowed in the language of msgs.
+func (msgs Messages) ChatAnswerAllowed(who string, service string, subject string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatAnswerAllowed(who, service, subject))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatAnswerAllowed", who, service, subject); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatAnswerAllowed; f != nil {
+					return f(who, service, subject)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatAnswerAllowed", who, service, subject); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatAnswerAllowed; f != nil {
+					return f(who, service, subject)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(who) + " allowed this once in " + msgs.arg(service) + ": " + msgs.arg(subject)
+		case "ja":
+			return who + " が " + service + " で一度だけ許可しました: " + subject
+		case "zh-Hans":
+			return who + " 在 " + service + " 中允许了这一次：" + subject
+		}
+	}
+}
+
+// ChatAnswerDenied says "{who} refused this in {service}: {subject}"
+// in the language the app shows under cx.
+//
+// The same for a refusal.
+func ChatAnswerDenied(cx *core.Scope, who string, service string, subject string) string {
+	return For(cx).ChatAnswerDenied(who, service, subject)
+}
+
+// ChatAnswerDenied is the package's ChatAnswerDenied in the language of msgs.
+func (msgs Messages) ChatAnswerDenied(who string, service string, subject string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatAnswerDenied(who, service, subject))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatAnswerDenied", who, service, subject); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatAnswerDenied; f != nil {
+					return f(who, service, subject)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatAnswerDenied", who, service, subject); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatAnswerDenied; f != nil {
+					return f(who, service, subject)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(who) + " refused this in " + msgs.arg(service) + ": " + msgs.arg(subject)
+		case "ja":
+			return who + " が " + service + " で拒否しました: " + subject
+		case "zh-Hans":
+			return who + " 在 " + service + " 中拒绝了：" + subject
+		}
+	}
+}
+
+// ChatAnswerAnswered says "{who} answered in {service}: {subject} {answer}"
+// in the language the app shows under cx.
+//
+// The same for a question: {subject} is the question.
+func ChatAnswerAnswered(cx *core.Scope, who string, service string, subject string, answer string) string {
+	return For(cx).ChatAnswerAnswered(who, service, subject, answer)
+}
+
+// ChatAnswerAnswered is the package's ChatAnswerAnswered in the language of msgs.
+func (msgs Messages) ChatAnswerAnswered(who string, service string, subject string, answer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatAnswerAnswered(who, service, subject, answer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatAnswerAnswered", who, service, subject, answer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatAnswerAnswered; f != nil {
+					return f(who, service, subject, answer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatAnswerAnswered", who, service, subject, answer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatAnswerAnswered; f != nil {
+					return f(who, service, subject, answer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(who) + " answered in " + msgs.arg(service) + ": " + msgs.arg(subject) + " " + msgs.arg(answer)
+		case "ja":
+			return who + " が " + service + " で回答しました: " + subject + " " + answer
+		case "zh-Hans":
+			return who + " 在 " + service + " 中回答了：" + subject + " " + answer
+		}
+	}
+}
+
 // RemoteStopLeft says "{name} on {host} was not stopped, because it has been given other work there."
 // in the language the app shows under cx.
 //
@@ -73177,6 +73347,15 @@ func BotsWhoCanAskAdd(cx *core.Scope) string { return textFor(cx, textBotsWhoCan
 
 // BotsWhoCanAskAdd is the package's BotsWhoCanAskAdd in the language of msgs.
 func (msgs Messages) BotsWhoCanAskAdd() string { return msgs.text(textBotsWhoCanAskAdd) }
+
+// BotsMayDecide says "Can approve in chats"
+// in the language the app shows under cx.
+//
+// Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat.
+func BotsMayDecide(cx *core.Scope) string { return textFor(cx, textBotsMayDecide) }
+
+// BotsMayDecide is the package's BotsMayDecide in the language of msgs.
+func (msgs Messages) BotsMayDecide() string { return msgs.text(textBotsMayDecide) }
 
 // BotsKeepOnlyMe says "Keep only me"
 // in the language the app shows under cx.
