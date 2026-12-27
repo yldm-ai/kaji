@@ -20,6 +20,12 @@ Finished conversations are archived by themselves after a day. After the five se
 - Archived matches in the order of the rank: old conversations would push out the ones being worked on.
 - The daemon includes archived sessions in every search: agents and the CLI use the same search and rely on the documented default.
 
+## Consequences
+
+- A search without `archived:` costs each computer a second question whenever the first one leaves room in the list. A computer that has filled the list is not asked again.
+- `archived:false` in a query brings back the search as it was before.
+- A daemon of an earlier version finds archived conversations too, but its settings do not offer when finished ones are archived, as it does not report `archiveFinished`.
+
 ## Verification
 
 - `TestSearchFindsArchivedConversationsLast` and `TestMergeSessionSnapshotKeepsTheArchivedSessionOnScreen` in the app's state, `TestSearchSaysWhichSessionsAreArchived` in the daemon.
