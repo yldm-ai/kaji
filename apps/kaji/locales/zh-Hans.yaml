@@ -2557,6 +2557,8 @@ cleanupKeepSetupRunning:
   message: 初始化运行中
 cleanupKeepScheduleRunning:
   message: 定时任务进行中
+cleanupKeepPlanned:
+  message: 这里还有计划中的任务
 cleanupKeepSharedWorktree:
   message: 另一个工作区正在使用此目录
 cleanupKeepOpenPR:

@@ -66,6 +66,10 @@ func (d *Daemon) cleanUpMerged(cwd string, seen protocol.PullRequestInfo) {
 	fresh := d.git.Status(ctx, cwd, "")
 	pr := fresh.PullRequest
 	if pr == nil || !strings.EqualFold(pr.State, "merged") || pr.URL != seen.URL {
+		if pr != nil && pr.URL != seen.URL && (strings.EqualFold(pr.State, "open") || strings.EqualFold(pr.State, "draft")) {
+			// The branch goes on in another pull request, such as one into a second branch.
+			return
+		}
 		// The forge may not answer now, or another pull request has the branch. The same commit is proof enough.
 		if seen.HeadSHA == "" || seen.HeadSHA != fresh.HeadSHA {
 			return

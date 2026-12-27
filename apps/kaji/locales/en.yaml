@@ -2595,6 +2595,8 @@ cleanupKeepSetupRunning:
   message: Setup running
 cleanupKeepScheduleRunning:
   message: Schedule run in progress
+cleanupKeepPlanned:
+  message: Something is planned here
 cleanupKeepSharedWorktree:
   message: Another workspace uses this folder
 cleanupKeepOpenPR:

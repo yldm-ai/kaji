@@ -18,6 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/resources"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/daemon/workflows"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -94,7 +95,34 @@ const cwdSharedSentinel = "\x00shared"
 type cleanupWSRuntime struct {
 	lastActivity    time.Time
 	agentRunning    bool
+	goesOn          bool
+	planned         bool
+	processRunning  bool
 	terminalRunning bool
+}
+
+// addSession counts a session of the workspace.
+func (rt *cleanupWSRuntime) addSession(a *protocol.SessionSnapshot) {
+	if a.UpdatedAt.After(rt.lastActivity) {
+		rt.lastActivity = a.UpdatedAt
+	}
+	if a.Archived {
+		return
+	}
+	if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || protocol.SessionNeedsInput(*a) {
+		rt.agentRunning = true
+	}
+	// Between two turns a session looks idle, although its subagents, the sessions it waits for or its goal bring it back.
+	goal := a.Goal != nil && (a.Goal.Status == protocol.GoalActive || a.Goal.Status == protocol.GoalUsageLimited)
+	if goal || protocol.SessionWorking(*a) || len(a.QueuedMessages) > 0 || a.UsageLimit.WaitingForReset() {
+		rt.goesOn = true
+	}
+	if len(a.LaterMessages) > 0 {
+		rt.planned = true
+	}
+	if len(a.BackgroundWork) > 0 {
+		rt.processRunning = true
+	}
 }
 
 // cleanupContext is what one evaluation pass reads once for every workspace.
@@ -112,6 +140,8 @@ type cleanupContext struct {
 	// Pre-indexed maps built once in loadCleanupContext to avoid O(W^2) samePath scans and 4*W List calls.
 	cwdOwner  map[string]string
 	wsRuntime map[string]cleanupWSRuntime
+	// workFolders are the folders outside of their own workspace in which sessions are at work, plannedFolders those in which schedules and workflow runs go on.
+	workFolders, plannedFolders []string
 }
 
 func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
@@ -132,19 +162,38 @@ func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 	for _, p := range unreadable {
 		cc.unreadableProjects[p.ID] = true
 	}
-	if schedules, err := d.store.ListSchedules(); err == nil {
-		for _, sc := range schedules {
-			runs, err := d.store.ListScheduleRuns(sc.ID, 200)
-			if err != nil {
-				continue
+	// What is planned protects a worktree, so without it nothing is cleaned up.
+	schedules, err := d.store.ListSchedules()
+	if err != nil {
+		return cc, err
+	}
+	planned := map[string]bool{}
+	for _, sc := range schedules {
+		if !sc.Completed {
+			planned[sc.WorkspaceID], planned[sc.TargetSessionID] = true, true
+			if !sc.TargetsSession() {
+				cc.plannedFolders = append(cc.plannedFolders, sc.Cwd)
 			}
-			for _, r := range runs {
-				if r.WorkspaceID != "" {
-					cc.scheduleRuns[r.WorkspaceID] = r.Status
-				}
+		}
+		runs, err := d.store.ListScheduleRuns(sc.ID, 200)
+		if err != nil {
+			continue
+		}
+		for _, r := range runs {
+			if r.WorkspaceID != "" {
+				cc.scheduleRuns[r.WorkspaceID] = r.Status
 			}
 		}
 	}
+	workflowRuns, err := d.store.ListUnfinishedWorkflowRuns("")
+	if err != nil {
+		return cc, err
+	}
+	for _, r := range workflowRuns {
+		planned[r.ID] = true
+		cc.plannedFolders = append(cc.plannedFolders, r.Cwd)
+	}
+	delete(planned, "")
 	if cc.active, cc.unreadableActive, err = d.store.ScanWorkspaces(false); err != nil {
 		return cc, err
 	}
@@ -174,15 +223,16 @@ func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 	cc.wsRuntime = make(map[string]cleanupWSRuntime, len(cc.active))
 	for i := range allSessions {
 		a := &allSessions[i]
+		if a.WorkFolder != "" && !a.Archived && protocol.SessionWorking(*a) {
+			cc.workFolders = append(cc.workFolders, a.WorkFolder)
+		}
 		if a.WorkspaceID == "" {
 			continue
 		}
 		rt := cc.wsRuntime[a.WorkspaceID]
-		if a.UpdatedAt.After(rt.lastActivity) {
-			rt.lastActivity = a.UpdatedAt
-		}
-		if !a.Archived && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || protocol.SessionNeedsInput(*a)) {
-			rt.agentRunning = true
+		rt.addSession(a)
+		if !a.Archived && (planned[a.ID] || planned[a.Labels[workflows.LabelWorkflowRun]]) {
+			rt.planned = true
 		}
 		cc.wsRuntime[a.WorkspaceID] = rt
 	}
@@ -199,6 +249,13 @@ func (d *Daemon) loadCleanupContext() (cleanupContext, error) {
 			rt.terminalRunning = true
 		}
 		cc.wsRuntime[t.WorkspaceID] = rt
+	}
+	for i := range cc.active {
+		if ws := &cc.active[i]; planned[ws.ID] || ws.SnoozedUntil != nil {
+			rt := cc.wsRuntime[ws.ID]
+			rt.planned = true
+			cc.wsRuntime[ws.ID] = rt
+		}
 	}
 	return cc, nil
 }
@@ -284,19 +341,19 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 			if rt.agentRunning {
 				in.sessionRunning = true
 			}
+			in.goesOn, in.planned, in.processRunning = rt.goesOn, rt.planned, rt.processRunning
 			if rt.terminalRunning {
 				in.terminalRunning = true
 			}
 		}
 	} else {
+		rt := cleanupWSRuntime{lastActivity: last}
 		for _, a := range d.sessions.List(ws.ID, true) {
-			if a.UpdatedAt.After(last) {
-				last = a.UpdatedAt
-			}
-			if !a.Archived && (a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || protocol.SessionNeedsInput(a)) {
-				in.sessionRunning = true
-			}
+			rt.addSession(&a)
 		}
+		last = rt.lastActivity
+		in.sessionRunning = in.sessionRunning || rt.agentRunning
+		in.goesOn, in.planned, in.processRunning = rt.goesOn, rt.planned, rt.processRunning
 		for _, t := range d.terminals.List(ws.ID) {
 			if t.CreatedAt.After(last) {
 				last = t.CreatedAt
@@ -307,6 +364,9 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 		}
 	}
 	in.lastActivity = last
+	inside := func(dir string) bool { return usesFolder(dir, ws) }
+	in.goesOn = in.goesOn || slices.ContainsFunc(cc.workFolders, inside)
+	in.planned = in.planned || slices.ContainsFunc(cc.plannedFolders, inside)
 
 	if cc.cwdOwner != nil {
 		if ws.Cwd != "" {
@@ -344,8 +404,13 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 	in.git.Additions, in.git.Deletions = st.Status.Additions, st.Status.Deletions
 	in.git.Unpushed = st.Unpushed
 	in.git.UpstreamGone = st.UpstreamGone
-	if pr := cleanupStoredPR(ws); in.git.PRState == "merged" && pr.HeadSHA != "" && st.Known {
-		in.unlanded = !d.inPullRequest(ctx, ws.Cwd, st.Status.HeadSHA, pr) && !d.git.LandedIn(ctx, ws.Cwd, st.Status.HeadSHA, cmp.Or(pr.BaseBranch, ws.BaseBranch))
+	if pr := cleanupStoredPR(ws); in.git.PRState == "merged" && st.Known {
+		base, head := cmp.Or(pr.BaseBranch, ws.BaseBranch), st.Status.HeadSHA
+		in.unlanded = !d.inPullRequest(ctx, ws.Cwd, head, pr) && !d.git.LandedIn(ctx, ws.Cwd, head, base)
+		if pr.HeadSHA == "" && in.unlanded {
+			// The forge did not say which commits it merged, so only the base branch can tell.
+			in.unlanded = !d.git.BranchContains(ctx, ws.Cwd, base, head)
+		}
 	}
 	if rules, _ := cc.rules(ws); rules.FinishedSwarmWorkers && st.Known {
 		in.swarmTaken = d.swarmWorkTaken(ctx, ws, st.Status)
@@ -419,7 +484,7 @@ func (d *Daemon) evaluateWorkspace(ctx context.Context, cc cleanupContext, ws pr
 		in.shared = used || err != nil
 		if !mode.force {
 			name, err := resources.WorkingIn(ctx, ws.Cwd, d.resourceOwners())
-			in.processRunning = err != nil || name != ""
+			in.processRunning = in.processRunning || err != nil || name != ""
 		}
 		v = evaluateCleanup(in, rules, source, now, mode)
 	}
