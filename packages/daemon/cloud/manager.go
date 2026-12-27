@@ -114,6 +114,8 @@ type Options struct {
 	OnChange func()
 	// OnEvent hears of each step in the life of a node (the cloud events of package protocol). It can be called with the lock of the manager held and must not call it back; it may be nil.
 	OnEvent func(eventType string, c protocol.HookCloud)
+	// OnCredential hears that a node got a credential, once it exists, or that it was taken back; it may be nil.
+	OnCredential func(issued bool, c protocol.NodeCredential)
 	// OnAlert reports that the day's cost at the pool's provider passed cloud_pool.daily_alert_usd.
 	OnAlert func(protocol.CloudBudget)
 	Logger  *slog.Logger
@@ -556,7 +558,7 @@ func (m *Manager) Destroy(ctx context.Context, req protocol.CloudDestroyRequest)
 		if err := m.drop(n); err != nil {
 			return err
 		}
-		m.event(protocol.HookCloudDestroyFailed, rec.Node, protocol.HookCloud{Error: "It was forgotten before the provider said that its machine is gone: " + rec.Node.Error})
+		m.event(protocol.HookCloudDestroyFailed, rec.Node, protocol.HookCloud{CostUSD: m.costOf(rec.Node.ID), Error: "It was forgotten before the provider said that its machine is gone: " + rec.Node.Error})
 		return nil
 	case protocol.CloudNodePaused:
 		if !req.Force {
@@ -920,6 +922,39 @@ func (m *Manager) event(eventType string, n protocol.CloudNode, more protocol.Ho
 	m.o.OnEvent(eventType, more)
 }
 
+// credential reports what a node was given or lost.
+func (m *Manager) credential(issued bool, n protocol.CloudNode, c protocol.NodeCredential) {
+	if m.o.OnCredential != nil {
+		c.Node, c.NodeName, c.Name = hostID(n.ID), displayName(n), tokenName(n.ID)
+		m.o.OnCredential(issued, c)
+	}
+}
+
+// costOf is what a node has cost so far in US dollars, nil when no price is known. The caller must not hold m.mu.
+func (m *Manager) costOf(id string) *float64 {
+	spans, err := m.o.Store.ListCloudSpend(time.Unix(0, 0))
+	if err != nil {
+		m.o.Logger.Warn("read what a cloud node cost", "node", id, "error", err)
+		return nil
+	}
+	var cost *float64
+	now := time.Now()
+	for _, s := range spans {
+		if s.NodeID != id {
+			continue
+		}
+		end := s.End
+		if end.IsZero() {
+			end = now
+		}
+		if cost == nil {
+			cost = new(float64)
+		}
+		*cost += max(end.Sub(s.Start), 0).Hours() * s.HourlyUSD
+	}
+	return cost
+}
+
 // detail shows progress; it is not worth failing for.
 func (m *Manager) detail(n *node, text string) {
 	if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.Node.Detail = text }); err != nil && !errors.Is(err, errDestroying) {
@@ -1086,6 +1121,7 @@ func (m *Manager) signIn(ctx context.Context, n *node, target sshtunnel.Target) 
 	if err != nil {
 		return err
 	}
+	m.credential(true, rec.Node, protocol.NodeCredential{Kind: protocol.NodeCredentialEveryAPI, ExpiresAt: time.Now().UTC().Add(tokenTTL)})
 	script, err := tokenScript(token)
 	if err != nil {
 		return err
@@ -1128,6 +1164,7 @@ func (m *Manager) revokeToken(n *node) error {
 		return fmt.Errorf("the EveryAPI token %s could not be revoked: %w", tokenName(rec.Node.ID), err)
 	}
 	m.revoked(rec.Node.ID, protocol.NodeCredentialEveryAPI, "")
+	m.credential(false, rec.Node, protocol.NodeCredential{Kind: protocol.NodeCredentialEveryAPI})
 	return m.save(n, func(rec *store.CloudNodeRecord) error {
 		rec.TokenRequested = false
 		return nil
@@ -1319,7 +1356,7 @@ func (m *Manager) destroy(n *node) {
 				err = m.finish(n)
 			}
 			if err == nil && tokenErr == nil {
-				m.event(protocol.HookCloudDestroyed, rec.Node, protocol.HookCloud{Error: rec.Failure})
+				m.event(protocol.HookCloudDestroyed, rec.Node, protocol.HookCloud{CostUSD: m.costOf(id), Error: rec.Failure})
 				return
 			}
 		}
@@ -1329,7 +1366,7 @@ func (m *Manager) destroy(n *node) {
 			message = err.Error()
 			m.o.Logger.Warn("destroy cloud node", "node", id, "error", err)
 			if tries++; tries == destroyFailures {
-				m.event(protocol.HookCloudDestroyFailed, rec.Node, protocol.HookCloud{Error: message})
+				m.event(protocol.HookCloudDestroyFailed, rec.Node, protocol.HookCloud{CostUSD: m.costOf(id), Error: message})
 			}
 		}
 		if err := m.save(n, func(rec *store.CloudNodeRecord) error {

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/office"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -77,7 +79,7 @@ func TestCutTurnIsExplainedInTheUsersLanguage(t *testing.T) {
 					t.Errorf("the row on Control says %q, want %q", got, want)
 				}
 			}
-			if got := screens.ControlWaitText(cx, lastError); got != want {
+			if got := office.ControlWaitText(cx, lastError); got != want {
 				t.Errorf("the Studio control room says %q, want %q", got, want)
 			}
 			contact := workContact{workTeam: workTeam{app: s}, row: func() state.ControlRow {

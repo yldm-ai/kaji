@@ -15,7 +15,7 @@ Sessions that were given a fix or a feature finish it and then stop to ask "shou
 - **The host judges, the center decides, the host answers.** The host has the whole text, while events carry it shortened, so it marks a need as `routine`. The center has the role, the switch `control_center.auto_answer` (on by default) and the register of tasks. It sends `session.auto_answer.request`, and the host checks the ask again as it is then.
 - **Each answer is `session.auto_answered`**, in the event log, both webhooks and the history of the task. `session.question` is left out for it, and sent after all when the host refuses.
 - **Three answers within an hour are the limit** for a session. One that asks more often does not get on by being told to.
-- **Permission requests are never answered.** They are the boundary that the user set with the mode of the session.
+- **Permission requests are not answered here.** Those that only look, fetch or test do not come up in a dispatched session, see [low-risk requests do not wait](2026-12-27-low-risk-requests-do-not-wait.md). All others are for a person.
 - **`session.stuck` stays the escalation after 10 minutes.** It has the session, the host and the question in `needs` and `summary`, so no second event says the same.
 
 ## Alternatives considered

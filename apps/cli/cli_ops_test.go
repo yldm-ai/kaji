@@ -187,7 +187,7 @@ func TestCLIPermitFlow(t *testing.T) {
 	defer d.Close()
 	host := d.WSURL()
 
-	out, err := runCLI(t, "--host", host, "-o", "json", "run", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
+	out, err := runCLI(t, "--host", host, "-o", "json", "run", "--provider", "demo", "--cwd", t.TempDir(), "please publish with permission")
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestRunWaitFlagFalseMeansNoWait(t *testing.T) {
 	}
 	defer d.Close()
 
-	out, err := runCLI(t, "--host", d.WSURL(), "-o", "json", "run", "--wait=false", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
+	out, err := runCLI(t, "--host", d.WSURL(), "-o", "json", "run", "--wait=false", "--provider", "demo", "--cwd", t.TempDir(), "please publish with permission")
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -280,7 +280,12 @@ func TestRunWaitFlagFalseMeansNoWait(t *testing.T) {
 }
 
 func TestCLIAllowsOneCommandForTheSession(t *testing.T) {
-	d := startCLIDaemon(t)
+	// The low-risk policy would approve git status before anybody is asked.
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("auto_approve: \"off\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := startCLIDaemonWith(t, server.Options{HomeDir: home})
 	run := cliJSON[sessioncmd.RunResult](t, d.Addr(), "run", "--provider", "demo", "--cwd", t.TempDir(), "please run shell check with permission")
 	if run.Status != "permission" {
 		t.Fatalf("run = %+v, want a permission request", run)
