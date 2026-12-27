@@ -3,6 +3,7 @@ package protocol
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -1012,54 +1013,68 @@ func HasBroadcastMention(text string) bool {
 	return false
 }
 
-// MatchGroupMemberMentions resolves @handle and @DisplayName mentions against a group's member roster, preserving mention order.
+// MatchGroupMemberMentions resolves @handle and @DisplayName mentions against a group's member roster: first the members named by handle, then those named by display name, each in mention order. One mention names the member whose handle or name is the longest that fits there, so "@Scout Two" is not also a mention of Scout.
 func MatchGroupMemberMentions(text string, members []Bot) []string {
-	if len(members) == 0 || strings.TrimSpace(text) == "" {
+	if len(members) == 0 || strings.IndexByte(text, '@') < 0 {
 		return nil
 	}
-	byHandle := make(map[string]Bot, len(members))
-	for _, m := range members {
-		byHandle[strings.ToLower(m.Handle)] = m
+	byHandle := make(map[string]string, len(members))
+	names := make([]string, len(members))
+	for i, m := range members {
+		byHandle[strings.ToLower(m.Handle)] = m.Handle
+		names[i] = strings.ToLower(strings.TrimSpace(m.Name))
 	}
-	seen := make(map[string]bool)
-	var out []string
-	for _, h := range ExtractBotMentions(text) {
-		if b, ok := byHandle[h]; ok && !seen[b.Handle] {
-			seen[b.Handle] = true
-			out = append(out, b.Handle)
+	var handles, named []string
+	lower := strings.ToLower(text)
+	for pos := 0; ; {
+		off := strings.IndexByte(lower[pos:], '@')
+		if off < 0 {
+			break
 		}
-	}
-	// Also match @DisplayName (supports Unicode / Chinese / spaced bot names).
-	lowerText := strings.ToLower(text)
-	for _, m := range members {
-		if seen[m.Handle] {
+		at := pos + off
+		pos = at + 1
+		if at > 0 && isBotMentionPreByte(lower[at-1]) {
 			continue
 		}
-		name := strings.ToLower(strings.TrimSpace(m.Name))
-		if name == "" {
-			continue
+		rest := lower[pos:]
+		word := 0
+		for word < min(len(rest), 32) && isBotMentionWordByte(rest[word]) {
+			word++
 		}
-		needle := "@" + name
-		idx := strings.Index(lowerText, needle)
-		for idx >= 0 {
-			validLeft := idx == 0
-			if !validLeft {
-				prev := lowerText[idx-1]
-				validLeft = !((prev >= 'a' && prev <= 'z') || (prev >= '0' && prev <= '9') || prev == '.' || prev == '_' || prev == '%' || prev == '+' || prev == '-')
+		longest := 0
+		handle, isHandle := byHandle[NormalizeBotHandle(rest[:word])]
+		if isHandle = isHandle && isBotHandleAlnum(rest[0]); isHandle {
+			longest = word
+		}
+		var here []string
+		for i, name := range names {
+			if name == "" || len(name) < longest || !strings.HasPrefix(rest, name) {
+				continue
 			}
-			if validLeft {
-				seen[m.Handle] = true
-				out = append(out, m.Handle)
-				break
+			// A name that ends like a word ends where the word does. Names in scripts without spaces have no such end.
+			if end := len(name); end < len(rest) && isBotMentionWordByte(name[end-1]) && isBotMentionWordByte(rest[end]) {
+				continue
 			}
-			next := strings.Index(lowerText[idx+1:], needle)
-			if next < 0 {
-				break
+			if len(name) > longest {
+				longest, here, isHandle = len(name), here[:0], false
 			}
-			idx = idx + 1 + next
+			here = append(here, members[i].Handle)
+		}
+		if isHandle && !slices.Contains(handles, handle) {
+			handles = append(handles, handle)
+		}
+		for _, h := range here {
+			if !slices.Contains(named, h) {
+				named = append(named, h)
+			}
 		}
 	}
-	return out
+	for _, h := range named {
+		if !slices.Contains(handles, h) {
+			handles = append(handles, h)
+		}
+	}
+	return handles
 }
 
 // FormatBotHowToAsk returns the user-facing "How to ask" line for a connector and bot handle.

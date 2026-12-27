@@ -111,3 +111,30 @@ func TestWithoutSilentParts(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupMentionNamesOneMember(t *testing.T) {
+	members := []Bot{
+		{Handle: "rev", Name: "Rev"},
+		{Handle: "reviewer", Name: "Reviewer"},
+		{Handle: "scout", Name: "Scout"},
+		{Handle: "second-scout", Name: "Scout Two"},
+		{Handle: "ming", Name: "小明"},
+		{Handle: "mingming", Name: "小明明"},
+	}
+	for text, want := range map[string][]string{
+		"@Reviewer please look":         {"reviewer"},
+		"@Rev please look":              {"rev"},
+		"@reverse is no member":         nil,
+		"@Scout Two, go":                {"second-scout"},
+		"@Scout go":                     {"scout"},
+		"@Scout Two and @scout":         {"scout", "second-scout"},
+		"请@小明明看一下":                      {"mingming"},
+		"请@小明看一下":                       {"ming"},
+		"write to a@scout.dev":          nil,
+		"@reviewer, then @Rev, @rev, @": {"reviewer", "rev"},
+	} {
+		if got := MatchGroupMemberMentions(text, members); !reflect.DeepEqual(got, want) {
+			t.Errorf("MatchGroupMemberMentions(%q) = %v, want %v", text, got, want)
+		}
+	}
+}
