@@ -301,6 +301,8 @@ type AppState struct {
 	TaskDrawer *core.Signal[string]
 	// FocusedChatPane is the chat whose composer last held the keyboard: ChatPaneMain or ChatPaneSplit.
 	FocusedChatPane *core.Signal[string]
+	// ComposerHeight is how much of a phone's screen the composer on it takes from the bottom, zero while none shows.
+	ComposerHeight *core.Signal[core.Points]
 	// SplitDraft and SplitAttachments are the split composer's draft, stored per session as the main composer's (see ChatUXState).
 	SplitDraft       *core.Signal[string]
 	SplitAttachments *core.Signal[[]protocol.SessionAttachment]
@@ -753,6 +755,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		OpenToolPanes:        core.NewSignalFunc(cx, []PaneKind(nil), nil),
 		TaskDrawer:           core.NewSignal(cx, ""),
 		FocusedChatPane:      core.NewSignal(cx, ChatPaneMain),
+		ComposerHeight:       core.NewSignal(cx, core.Points(0)),
 		SplitDraft:           core.NewSignal(cx, ""),
 		SplitAttachments:     core.NewSignalFunc(cx, []protocol.SessionAttachment(nil), nil),
 		CompactLayout:        core.NewSignal(cx, false),

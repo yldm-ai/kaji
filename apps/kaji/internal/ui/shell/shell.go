@@ -630,13 +630,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Rebindable keyboard shortcuts
 			shortcuts.Bindings(app, dispatchAction),
 
-			// Toast stack (bottom-end; inset above the compact bottom tab bar so toasts never block tab navigation)
+			// Toast stack (bottom-end; above the compact bottom tab bar or composer so toasts never block them)
 			core.Show{
 				When: isCompact.Get,
-				Then: func(cx *core.Scope) core.Node {
-					// The system's back closes a toast before it leaves the page: https://github.com/nsgo-dev/nsgo/issues/5393
-					return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Inset: 64, Polite: true}
-				},
+				Then: func(cx *core.Scope) core.Node { return phone.Toasts(app) },
 				Else: func(cx *core.Scope) core.Node {
 					return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Polite: true}
 				},
