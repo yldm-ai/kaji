@@ -193,6 +193,10 @@ func (r *forgeResolver) resolveHost(ctx context.Context, host string) string {
 	r.mu.Unlock()
 
 	id := probeForgeHost(ctx, host)
+	if id == "" && ctx.Err() != nil {
+		// The caller stopped waiting, so nothing was learned about the host.
+		return ""
+	}
 	res := forgeResolution{forge: id}
 	if id == "" {
 		res.expires = r.now().Add(forgeNegativeProbeTTL)
@@ -219,12 +223,14 @@ func (r *forgeResolver) sshHostname(ctx context.Context, alias string) string {
 		tctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		out, err := exec.CommandContext(tctx, path, "-G", alias).Output()
 		cancel()
-		if err == nil {
-			for _, line := range strings.Split(string(out), "\n") {
-				if h, ok := strings.CutPrefix(line, "hostname "); ok && strings.TrimSpace(h) != "" {
-					resolved = protocol.NormalizeForgeHost(h)
-					break
-				}
+		if err != nil {
+			// It did not answer, in time or at all: the next caller asks again.
+			return alias
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			if h, ok := strings.CutPrefix(line, "hostname "); ok && strings.TrimSpace(h) != "" {
+				resolved = protocol.NormalizeForgeHost(h)
+				break
 			}
 		}
 	}
