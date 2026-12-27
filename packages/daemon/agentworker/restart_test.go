@@ -407,6 +407,9 @@ func TestPermissionRequestSurvivesARestart(t *testing.T) {
 	if again.ID != first.ID || again.Command != "make" {
 		t.Fatalf("the same request must be shown again: %+v then %+v", first, again)
 	}
+	if first.CreatedAt.IsZero() || !again.CreatedAt.Equal(first.CreatedAt) {
+		t.Fatalf("the request was made at %s, not at %s", first.CreatedAt, again.CreatedAt)
+	}
 	if err := f.cl.ResolvePermission(f.ctx, protocol.PermissionResponseRequest{SessionID: id, PermissionID: again.ID, Decision: protocol.PermissionAllowOnce}); err != nil {
 		t.Fatal(err)
 	}
@@ -514,7 +517,9 @@ func TestNextTurnRunsWithTheNewProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.send(id, "second")
-	f.await(id, "the second turn", func(a protocol.SessionSnapshot) bool { return idle(a) && strings.HasPrefix(a.LastAssistantText, "second pid") })
+	f.await(id, "the second turn", func(a protocol.SessionSnapshot) bool {
+		return idle(a) && strings.HasPrefix(a.LastAssistantText, "second pid")
+	})
 	if after := f.workers(); len(before) != 1 || len(after) != 1 || before[0] == after[0] {
 		t.Fatalf("the worker must be a new one: %v then %v", before, after)
 	}

@@ -149,7 +149,7 @@ func TestSilentHostHoldsUpADigestOnce(t *testing.T) {
 	})
 	wg.Go(func() {
 		start := time.Now()
-		st := center.control.readStatus(t.Context(), true)
+		st := center.control.readStatus(t.Context(), true, center.control.inboxRecords())
 		if took := time.Since(start); took > 8*time.Second {
 			t.Errorf("the status took %s", took)
 		}

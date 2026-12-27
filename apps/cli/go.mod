@@ -98,6 +98,7 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/errdefs/pkg v0.3.0 // indirect
+	github.com/coreos/go-systemd/v22 v22.8.0 // indirect
 	github.com/creachadair/msync v0.10.1 // indirect
 	github.com/creack/pty v1.1.25-0.20260601142114-9246436fffe8 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
@@ -174,7 +175,7 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b // indirect
-	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227081532-fa8abc716ec1 // indirect
+	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227092957-53cea4b73095 // indirect
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261226231511-d73002638a6d // indirect
 	github.com/ollama/ollama v0.40.26 // indirect
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1 // indirect

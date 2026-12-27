@@ -25,28 +25,6 @@ func (la *liveSession) dropResumeMarkLocked() {
 	}
 }
 
-// requestTimes has when each open request of a was made, by its ID.
-func requestTimes(a protocol.SessionSnapshot) map[string]time.Time {
-	out := make(map[string]time.Time, len(a.PendingPermissions)+len(a.PendingQuestions))
-	for _, p := range a.PendingPermissions {
-		out[p.ID] = p.CreatedAt
-	}
-	for _, q := range a.PendingQuestions {
-		out[q.ID] = q.CreatedAt
-	}
-	return out
-}
-
-// firstAsked is when the request id was made: now, or before a restart that it outlived. Each update of the daemon would otherwise make a session that has waited for hours look as if it had just asked.
-func (la *liveSession) firstAsked(id string) time.Time {
-	la.mu.Lock()
-	defer la.mu.Unlock()
-	if at := la.askedAt[id]; !at.IsZero() {
-		return at
-	}
-	return time.Now().UTC()
-}
-
 // leaveCutTurn leaves a turn that ended with err because its daemon closes, and reports whether it did. The session stays at work, and the next daemon ends the turn and goes on with it (see ResumeRecoveredSessions), so nobody hears of a failure that is none: no schedule, workflow, board, goal, parent or phone.
 func (m *Manager) leaveCutTurn(la *liveSession, sink *managerSink, res providers.TurnResult, err error) bool {
 	if err == nil || errors.Is(err, providers.ErrTurnDetached) || !m.closing.Load() {
@@ -143,6 +121,10 @@ func (m *Manager) reattach(la *liveSession, host providers.SessionHost) {
 	}
 	if active != "" {
 		m.resumeTurn(la, snap, sysPrompt, env, active, host)
+		if m.stops.has(snap.ID) {
+			// The daemon ended before the stop reached the worker.
+			_ = m.Abort(snap.ID)
+		}
 	}
 	// Work that outlived its turn asks for permissions through a request of its own.
 	host.ResumeSession(m.turnRequest(la, snap, sysPrompt, env, "", m.newSink(la, snap, "")), func() { m.reattached(la) })

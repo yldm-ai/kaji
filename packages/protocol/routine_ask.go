@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Routine asks: a session that was given its work asks whether to push, to open a pull request or to go on. The standing policy answers these, so nobody has to. Everything else is for a person.
@@ -67,8 +68,8 @@ var (
 	// othersOpen is what is left to somebody else, who opens the pull request once the branch is there: "so that Alex can open the PR", "or leave it to Alex".
 	othersOpen = regexp.MustCompile(`\b(so( that)? [\w-]+ can (open|create|raise|review) (it|(the|a) (pr|pull request))|(or|and) (leave|hand) (it|that|this) (to|over to) [\w-]+)\b`)
 
-	workBranch   = regexp.MustCompile(`^(feat|feature|fix|bugfix|hotfix|chore|docs|refactor|perf|test|ci|kaji)/[\w./-]+$`)
-	plainNumber  = regexp.MustCompile(`^#?\d+$`)
+	routineReplacer = strings.NewReplacer("’", "'", "‘", "'", "`", "", "*", "", "？", "?\n", "。", ".\n", "！", "!\n")
+
 	baseBranch   = regexp.MustCompile(`\b(against|targeting) (origin/)?(main|master|develop)\b`)
 	webAddress   = regexp.MustCompile(`https?://\S+`)
 	codeBlock    = regexp.MustCompile("(?s)```.*?(```|$)")
@@ -86,45 +87,288 @@ var (
 	stepContext = regexp.MustCompile(`\b(will|would|i'll|i'd|going to|plan\w*|propos\w*|suggest\w*|recommend\w*|next|could|can|options?|either|alternativ\w*|instead|risk\w*|delet\w*|drop\w*|remov\w*|wip(e|es|ing)|overwrit\w*|reset\w*|migrat\w*|merg(e|es|ing)|cost\w*|spend\w*|buy|budget\w*|send\w*|email\w*|e-mail\w*|customers?|users?)\b|\$\d`)
 )
 
+func isPlainNumber(w string) bool {
+	if len(w) > 0 && w[0] == '#' {
+		w = w[1:]
+	}
+	if len(w) == 0 {
+		return false
+	}
+	for i := 0; i < len(w); i++ {
+		if w[i] < '0' || w[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isWorkBranch(w string) bool {
+	prefix, rest, ok := strings.Cut(w, "/")
+	if !ok || len(rest) == 0 {
+		return false
+	}
+	switch prefix {
+	case "feat", "feature", "fix", "bugfix", "hotfix", "chore", "docs", "refactor", "perf", "test", "ci", "kaji":
+	default:
+		return false
+	}
+	for i := 0; i < len(rest); i++ {
+		c := rest[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '/' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func lowerStringFast(s string) string {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x80 {
+			return strings.ToLower(s)
+		}
+		if c >= 'A' && c <= 'Z' {
+			b := make([]byte, len(s))
+			copy(b, s[:i])
+			for j := i; j < len(s); j++ {
+				ch := s[j]
+				if ch >= 0x80 {
+					return strings.ToLower(s)
+				}
+				if ch >= 'A' && ch <= 'Z' {
+					ch += 'a' - 'A'
+				}
+				b[j] = ch
+			}
+			return string(b)
+		}
+	}
+	return s
+}
+
+func needsRoutineReplace(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '`' || c == '*' || c >= 0x80 {
+			return true
+		}
+	}
+	return false
+}
+
+func isASCIIOrUnicodeSpaceAt(s string) bool {
+	c := s[0]
+	if c < 0x80 {
+		return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'
+	}
+	r, _ := utf8.DecodeRuneInString(s)
+	return unicode.IsSpace(r)
+}
+
+// maybeRiskyContext is a zero-alloc prefilter that rejects lowercase sentences containing none of
+// the required keyword stems of riskyContext before running the regexp engine.
+func maybeRiskyContext(s string) bool {
+	n := len(s)
+	for i := 0; i < n; i++ {
+		switch s[i] {
+		case 'a':
+			if strings.HasPrefix(s[i:], "api key") {
+				return true
+			}
+		case 'b':
+			if strings.HasPrefix(s[i:], "billing") {
+				return true
+			}
+		case 'c':
+			if strings.HasPrefix(s[i:], "credential") || strings.HasPrefix(s[i:], "cannot be undone") || strings.HasPrefix(s[i:], "charg") {
+				return true
+			}
+		case 'd':
+			if strings.HasPrefix(s[i:], "diverged") || strings.HasPrefix(s[i:], "deploy") || strings.HasPrefix(s[i:], "destructive") ||
+				strings.HasPrefix(s[i:], "delete") || strings.HasPrefix(s[i:], "drop") || strings.HasPrefix(s[i:], "discard") {
+				return true
+			}
+		case 'e':
+			if strings.HasPrefix(s[i:], "email") || strings.HasPrefix(s[i:], "e-mail") {
+				return true
+			}
+		case 'f':
+			if strings.HasPrefix(s[i:], "force") {
+				return true
+			}
+		case 'i':
+			if strings.HasPrefix(s[i:], "irreversibl") {
+				return true
+			}
+		case 'm':
+			if strings.HasPrefix(s[i:], "merge") {
+				return true
+			}
+		case 'o':
+			if strings.HasPrefix(s[i:], "overwrite") {
+				return true
+			}
+		case 'p':
+			if strings.HasPrefix(s[i:], "password") || strings.HasPrefix(s[i:], "private key") || strings.HasPrefix(s[i:], "prod") ||
+				strings.HasPrefix(s[i:], "publish") || strings.HasPrefix(s[i:], "paid") || strings.HasPrefix(s[i:], "purchas") ||
+				strings.HasPrefix(s[i:], "purge") || strings.HasPrefix(s[i:], "post") {
+				return true
+			}
+		case 'r':
+			if strings.HasPrefix(s[i:], "rewrit") || strings.HasPrefix(s[i:], "releas") || strings.HasPrefix(s[i:], "remove") || strings.HasPrefix(s[i:], "reset") {
+				return true
+			}
+		case 's':
+			if strings.HasPrefix(s[i:], "secret") || strings.HasPrefix(s[i:], "send") {
+				return true
+			}
+		case 't':
+			if strings.HasPrefix(s[i:], "truncate") {
+				return true
+			}
+		case 'u':
+			if strings.HasPrefix(s[i:], "unless you") {
+				return true
+			}
+		case 'w':
+			if strings.HasPrefix(s[i:], "wipe") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func matchesRiskyContext(s string) bool {
+	return maybeRiskyContext(s) && riskyContext.MatchString(s)
+}
+
+func maybeAskPhrase(s string) bool {
+	n := len(s)
+	for i := 0; i < n; i++ {
+		switch s[i] {
+		case 'a':
+			if strings.HasPrefix(s[i:], "awaiting your") {
+				return true
+			}
+		case 'c':
+			if strings.HasPrefix(s[i:], "confirm whether") {
+				return true
+			}
+		case 'l':
+			if strings.HasPrefix(s[i:], "let me know") {
+				return true
+			}
+		case 'n':
+			if strings.HasPrefix(s[i:], "need your") {
+				return true
+			}
+		case 'p':
+			if strings.HasPrefix(s[i:], "please ") {
+				return true
+			}
+		case 'r':
+			if strings.HasPrefix(s[i:], "ready for your") {
+				return true
+			}
+		case 's':
+			if strings.HasPrefix(s[i:], "say the word") {
+				return true
+			}
+		case 't':
+			if strings.HasPrefix(s[i:], "tell me") {
+				return true
+			}
+		case 'u':
+			if strings.HasPrefix(s[i:], "up to you") {
+				return true
+			}
+		case 'w':
+			if strings.HasPrefix(s[i:], "waiting for your") {
+				return true
+			}
+		case 'y':
+			if strings.HasPrefix(s[i:], "your call") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // routineSentences splits text into sentences in lower case, a line of its own ending one too.
 func routineSentences(text string) []string {
-	text = strings.NewReplacer("’", "'", "‘", "'", "`", "", "*", "", "？", "?\n", "。", ".\n", "！", "!\n").Replace(webAddress.ReplaceAllString(text, " "))
+	if strings.Contains(text, "http://") || strings.Contains(text, "https://") {
+		text = webAddress.ReplaceAllString(text, " ")
+	}
+	if needsRoutineReplace(text) {
+		text = routineReplacer.Replace(text)
+	}
+	text = lowerStringFast(text)
 	var out []string
-	for line := range strings.Lines(strings.ToLower(text)) {
+	for len(text) > 0 {
+		var line string
+		if nl := strings.IndexByte(text, '\n'); nl >= 0 {
+			line = text[:nl+1]
+			text = text[nl+1:]
+		} else {
+			line = text
+			text = ""
+		}
 		start := 0
-		runes := []rune(line)
-		for i, r := range runes {
-			if (r == '.' || r == '?' || r == '!') && (i+1 == len(runes) || unicode.IsSpace(runes[i+1])) {
-				out = append(out, strings.TrimSpace(string(runes[start:i+1])))
+		for i := 0; i < len(line); i++ {
+			c := line[i]
+			if (c == '.' || c == '?' || c == '!') && (i+1 == len(line) || isASCIIOrUnicodeSpaceAt(line[i+1:])) {
+				if seg := strings.TrimSpace(line[start : i+1]); seg != "" {
+					out = append(out, seg)
+				}
 				start = i + 1
 			}
 		}
-		out = append(out, strings.TrimSpace(string(runes[start:])))
+		if seg := strings.TrimSpace(line[start:]); seg != "" {
+			out = append(out, seg)
+		}
 	}
-	return slices.DeleteFunc(out, func(s string) bool { return s == "" })
+	return out
 }
 
 func asks(sentence string) bool {
 	if strings.HasSuffix(sentence, "?") {
 		return true
 	}
-	if courtesy.MatchString(sentence) {
+	if strings.Contains(sentence, "let me know if ") && courtesy.MatchString(sentence) {
 		_, _, plain := routineTokens(sentence)
-		return plain || riskyContext.MatchString(sentence) || stepContext.MatchString(sentence)
+		return plain || matchesRiskyContext(sentence) || stepContext.MatchString(sentence)
 	}
-	return askPhrase.MatchString(sentence)
+	return maybeAskPhrase(sentence) && askPhrase.MatchString(sentence)
+}
+
+func isTokenSep(r rune) bool {
+	switch r {
+	case ',', ';', ':', '.', '?', '!', '(', ')', '"':
+		return true
+	}
+	return unicode.IsSpace(r)
 }
 
 // routineTokens reports whether every word of s is one of routineWords, and which of the actions that the policy allows it names: a push, a commit or a pull request, or going on.
 func routineTokens(s string) (pushes, goesOn, known bool) {
-	s = pullRequests.ReplaceAllString(strings.ToLower(strings.ReplaceAll(s, "’", "'")), "pull request")
-	s = baseBranch.ReplaceAllString(s, "against branch")
+	if strings.Contains(s, "’") {
+		s = strings.ReplaceAll(s, "’", "'")
+	}
+	s = lowerStringFast(s)
+	if strings.Contains(s, "merge") {
+		s = pullRequests.ReplaceAllString(s, "pull request")
+	}
+	if strings.Contains(s, "against") || strings.Contains(s, "targeting") {
+		s = baseBranch.ReplaceAllString(s, "against branch")
+	}
 	s = othersOpen.ReplaceAllString(s, "")
-	words := strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(`,;:.?!()"`, r) })
+	words := strings.FieldsFunc(s, isTokenSep)
 	begins, rest := false, false
 	for i, w := range words {
 		w = strings.Trim(w, "`*'–—-")
-		if w == "" || plainNumber.MatchString(w) || workBranch.MatchString(w) {
+		if w == "" || isPlainNumber(w) || isWorkBranch(w) {
 			continue
 		}
 		if !routineWords[w] {
@@ -156,11 +400,21 @@ func routineAmong(sentences, asked []string) bool {
 		onlyGoesOn = onlyGoesOn || !pushes
 	}
 	for _, s := range sentences {
-		if riskyContext.MatchString(s) || onlyGoesOn && !slices.Contains(asked, s) && stepContext.MatchString(s) {
+		if matchesRiskyContext(s) || onlyGoesOn && !slices.Contains(asked, s) && stepContext.MatchString(s) {
 			return false
 		}
 	}
 	return true
+}
+
+func collectAsked(sentences []string) []string {
+	var asked []string
+	for _, s := range sentences {
+		if asks(s) {
+			asked = append(asked, s)
+		}
+	}
+	return asked
 }
 
 // RoutineAsk reports whether text, which a session wrote to say what it needs, only asks whether to push, to open a pull request or to go on.
@@ -170,7 +424,7 @@ func RoutineAsk(text string) bool {
 		return false
 	}
 	sentences := routineSentences(text)
-	asked := slices.DeleteFunc(slices.Clone(sentences), func(s string) bool { return !asks(s) })
+	asked := collectAsked(sentences)
 	if len(asked) == 0 {
 		// "Permission to push the branch".
 		asked = sentences
@@ -180,7 +434,16 @@ func RoutineAsk(text string) bool {
 
 // TrailingAsk returns what a session asks at the end of its reply, empty when it asks nothing there, and whether that is routine.
 func TrailingAsk(reply string) (ask string, routine bool) {
-	reply = strings.TrimSpace(codeBlock.ReplaceAllString(strings.ReplaceAll(reply, "\r\n", "\n"), "\n"))
+	if strings.IndexByte(reply, '\r') >= 0 {
+		reply = strings.ReplaceAll(reply, "\r\n", "\n")
+	}
+	if strings.Contains(reply, "```") {
+		reply = codeBlock.ReplaceAllString(reply, "\n")
+	}
+	reply = strings.TrimSpace(reply)
+	if reply == "" {
+		return "", false
+	}
 	paragraphs := slices.DeleteFunc(strings.Split(reply, "\n\n"), func(p string) bool { return strings.TrimSpace(p) == "" })
 	if len(paragraphs) == 0 {
 		return "", false
@@ -190,16 +453,32 @@ func TrailingAsk(reply string) (ask string, routine bool) {
 	for at > 0 && listItem.MatchString(paragraphs[at]) {
 		at--
 	}
-	tail := strings.Join(paragraphs[at:], "\n")
-	if !slices.ContainsFunc(routineSentences(tail), asks) {
+	var tail string
+	if at == len(paragraphs)-1 {
+		tail = paragraphs[at]
+	} else {
+		tail = strings.Join(paragraphs[at:], "\n")
+	}
+	tailSentences := routineSentences(tail)
+	if !slices.ContainsFunc(tailSentences, asks) {
 		return "", false
 	}
-	sentences := routineSentences(reply)
-	asked := slices.DeleteFunc(slices.Clone(sentences), func(s string) bool { return !asks(s) })
+	var sentences []string
+	if at == 0 && len(paragraphs) == 1 {
+		sentences = tailSentences
+	} else {
+		sentences = routineSentences(reply)
+	}
+	asked := collectAsked(sentences)
 	options, open := false, false
 	for line := range strings.Lines(tail) {
-		options = options || open && listItem.MatchString(line)
-		open = open || slices.ContainsFunc(routineSentences(line), asks)
+		if open && listItem.MatchString(line) {
+			options = true
+			break
+		}
+		if !open && slices.ContainsFunc(routineSentences(line), asks) {
+			open = true
+		}
 	}
 	return strings.Join(strings.Fields(PlainMarkdown(tail)), " "), !options && routineAmong(sentences, asked)
 }
@@ -242,15 +521,15 @@ func routineOption(options []SessionQuestionOption) int {
 	best, withPull := -1, false
 	for i, o := range options {
 		refuses, agrees, pull := false, false, false
-		for w := range strings.FieldsFuncSeq(strings.ToLower(strings.ReplaceAll(o.Label, "’", "'")), func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(",;:.!()", r) }) {
-			if !routineWords[w] && !plainNumber.MatchString(w) && !workBranch.MatchString(w) {
+		for w := range strings.FieldsFuncSeq(lowerStringFast(strings.ReplaceAll(o.Label, "’", "'")), func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(",;:.!()", r) }) {
+			if !routineWords[w] && !isPlainNumber(w) && !isWorkBranch(w) {
 				return -1
 			}
 			refuses = refuses || routineRefusals[w]
 			agrees = agrees || w == "yes" || w == "sure" || w == "ok" || w == "okay"
 			pull = pull || w == "pr" || w == "pull"
 		}
-		if riskyContext.MatchString(strings.ToLower(o.Description)) {
+		if o.Description != "" && matchesRiskyContext(lowerStringFast(o.Description)) {
 			return -1
 		}
 		_, _, acts := routineTokens(o.Label)

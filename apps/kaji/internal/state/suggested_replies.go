@@ -2,11 +2,13 @@ package state
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -77,6 +79,46 @@ func (r *SuggestedRepliesState) List() []string {
 		return nil
 	}
 	return got.replies
+}
+
+// Offered is what a computer offers over the message box: to go on, after a turn that ended before it was done, and then what the model suggests (tracked). A phone has the first among the quick replies over its box.
+func (r *SuggestedRepliesState) Offered() []string {
+	list := r.List()
+	if !r.cutShort() || strings.TrimSpace(r.app.ComposerDraft.Get()) != "" || len(r.app.PendingAttachments.Get()) > 0 {
+		return list
+	}
+	next := locales.QuickReplyContinue(r.app.Scope)
+	if slices.Contains(list, next) {
+		return list
+	}
+	return append([]string{next}, list...)
+}
+
+// cutShort reports whether the last turn on screen was stopped, cut off or failed after its agent had begun, and neither goes on nor waits for something else than a word of the user (tracked). An agent that had not begun needs its message again, not a word to go on.
+func (r *SuggestedRepliesState) cutShort() bool {
+	a := r.app.SelectedSession()
+	if a == nil || a.Archived || a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing || len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 || len(a.QueuedMessages) > 0 {
+		return false
+	}
+	rows := r.app.TimelineSignal(a.ID).Get()
+	if len(rows) == 0 {
+		return false
+	}
+	switch last := rows[len(rows)-1].Item; {
+	case last.Type == protocol.TimelineTurnInterrupted:
+	case last.Type == protocol.TimelineError && (last.ErrorCode == "" || last.ErrorCode == protocol.ErrorCodeTurnStalled):
+	default:
+		return false
+	}
+	for _, row := range slices.Backward(rows) {
+		switch row.Item.Type {
+		case protocol.TimelineAssistantMessage, protocol.TimelineToolCall:
+			return true
+		case protocol.TimelineUserMessage:
+			return false
+		}
+	}
+	return false
 }
 
 // Take puts a reply into the message box, where the user changes or sends it.

@@ -317,8 +317,10 @@ func (c *SessionConversation) unfoldAt(seq int64) bool {
 	entries := c.projected.GetUntracked()
 	for i := len(entries) - 1; i >= 0; i-- {
 		e := &entries[i]
-		at := e.Row.Sequence
+		var at int64
 		switch e.Kind {
+		case chatview.EntryRow:
+			at = e.Row.Sequence
 		case chatview.EntryToolGroup:
 			at = e.Calls[0].Sequence
 		case chatview.EntryTurnSummary:
@@ -576,7 +578,7 @@ func (c *SessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 	case chatview.EntryTurnSummary:
 		node = turnSummaryNode(cx, item, c.toggleTurn)
 	default:
-		itemRow := func() protocol.TimelineRow { return item().Row }
+		itemRow := func() protocol.TimelineRow { return *item().Row }
 		var row core.Node
 		if item().Row.Item.Type == protocol.TimelineAssistantMessage && item().Row.Item.Limit == nil {
 			row = replyNode(cx, c.App, c.SessionID, itemRow, func() bool { return item().FirstReply }, func() bool { return item().LastReply })
@@ -644,13 +646,13 @@ func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att
 		icon, label, testID = ContextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
 	}
 	if state.IsPicture(att) {
-		name := core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
+		name := core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
 		if cx.Env().CanRenderDrawings() {
 			face := motion.Button{
 				TestID:    "composer-picture",
 				LabelFunc: func() string { return locales.MarkupTitle(cx) + ": " + label },
 				OnPress:   func(core.PressEvent) { onMarkUp() },
-				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 				Children:  []core.Node{composerPicture(cx, app, cwd, att, false), name},
 			}
 			return composerChipFrame(cx, testID, onRemove, face)
@@ -658,6 +660,25 @@ func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att
 		return composerChipFrame(cx, testID, onRemove, composerPicture(cx, app, cwd, att, true), name)
 	}
 	return ComposerChip(cx, testID, icon, colors.Muted, label, onRemove)
+}
+
+// attachmentRoom is the height the attachments of a message take over its box: two lines and a part of the third, which shows that there are more.
+const attachmentRoom = 96
+
+// ComposerAttachments are the chips of what a message carries, over its box. However many they are, the box and the conversation keep their room: what does not fit scrolls, and count, their number, brings the newest into sight when it grows.
+func ComposerAttachments(cx *core.Scope, testID string, count func() int, chips ...core.Node) core.Node {
+	ref := &core.Ref{}
+	before := 0
+	cx.Effect(func() {
+		now := count()
+		if now > before {
+			cx.Post(func() { ref.ScrollToEnd(false) })
+		}
+		before = now
+	})
+	return core.Scroll{TestID: testID, Ref: ref, Style: core.Style{Width: core.Pct(100), MaxHeight: core.Pt(attachmentRoom)}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: chips},
+	}}
 }
 
 // UploadChips are the files that have not arrived in a draft: on their way, or failed with a button that tries again.
@@ -685,7 +706,7 @@ func ComposerChip(cx *core.Scope, testID string, icon func() *core.SVG, tint fun
 	colors := ui.ColorsOf(cx)
 	return composerChipFrame(cx, testID, onRemove,
 		theme.Icon(icon, 11, tint),
-		core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+		core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		core.Group(actions),
 	)
 }
@@ -701,6 +722,7 @@ func composerChipFrame(cx *core.Scope, testID string, onRemove func(), body ...c
 			Padding:      core.Symmetric(3, 8),
 			CornerRadius: 999,
 			BorderWidth:  1,
+			MaxWidth:     core.Pct(100),
 		},
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}

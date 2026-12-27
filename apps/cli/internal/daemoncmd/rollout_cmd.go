@@ -4,6 +4,7 @@ package daemoncmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -145,7 +146,20 @@ func NewRolloutCmd() *cobra.Command {
 	apply.Flags().BoolVar(&f.replacePinned, "replace-pinned", false, "")
 	apply.Flags().BoolVar(&f.retry, "retry", false, "")
 
-	cmd.AddCommand(watch, now, status, apply)
+	cloudNodes := &cobra.Command{Use: rollout.CloudNodesCommand, Short: "Print the cloud nodes of this computer and their keys, for a watch on another one", Hidden: true, Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		if err := refuseRemoteHost("kaji rollout " + rollout.CloudNodesCommand); err != nil {
+			return err
+		}
+		return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			hosts, err := cl.ListHubHosts(ctx)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(os.Stdout).Encode(rollout.ExportCloudNodes(hosts))
+		})
+	}}
+
+	cmd.AddCommand(watch, now, status, apply, cloudNodes)
 	return cmd
 }
 
@@ -195,19 +209,35 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	log := func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "%s  %s\n", time.Now().Format(time.DateTime), fmt.Sprintf(format, args...))
 	}
+	if err := rollout.Sweep(dir); err != nil {
+		log("what an earlier rollout left could not be removed: %v", err)
+	}
 	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, Log: log}
-	listHosts := func() (hosts []protocol.ConnectedHost, err error) {
+	cloud := &rollout.CloudNodes{Dir: dir, Log: log}
+	// The hosts are read again each time, so that new ones take part.
+	listHosts := func(ctx context.Context) (hosts []protocol.ConnectedHost, self string, err error) {
+		control := ""
 		err = cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-			hosts, err = cl.ListHubHosts(ctx)
-			return err
+			self = cl.ServerInfo().ServerID
+			if hosts, err = cl.ListHubHosts(ctx); err != nil {
+				return err
+			}
+			// Without an answer the hosts are the ones this daemon has.
+			if st, err := cl.PlacementStatus(ctx); err == nil && st.Control != nil {
+				control = st.Control.ServerID
+			}
+			return nil
 		})
-		return hosts, err
+		if err != nil {
+			return nil, "", err
+		}
+		return cloud.Merge(ctx, hosts, self, control), self, nil
 	}
 	src.Platforms = func(ctx context.Context) []string {
 		if len(cfg.Platforms) > 0 {
 			return cfg.Platforms
 		}
-		hosts, err := listHosts()
+		hosts, _, err := listHosts(ctx)
 		if err != nil {
 			log("building for all platforms, because the hosts could not be listed: %v", err)
 			return protocol.RolloutPlatforms
@@ -239,16 +269,12 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 				log("the event %s could not be recorded: %v", eventType, err)
 			}
 		},
-		Nodes: func(context.Context) (nodes []rollout.Node, err error) {
-			// The hosts are read again each time, so that new ones take part.
-			err = cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				var hosts []protocol.ConnectedHost
-				if hosts, err = cl.ListHubHosts(ctx); err == nil {
-					nodes = rollout.Nodes(hosts, rollout.NodeOptions{Home: cmdutil.FlagHome, ServerID: cl.ServerInfo().ServerID, Hostname: hostname, Soak: f.soak, ReplacePinned: f.replacePinned, Target: target})
-				}
-				return err
-			})
-			return nodes, err
+		Nodes: func(ctx context.Context) ([]rollout.Node, error) {
+			hosts, self, err := listHosts(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return rollout.Nodes(hosts, rollout.NodeOptions{Home: cmdutil.FlagHome, ServerID: self, Hostname: hostname, Soak: f.soak, ReplacePinned: f.replacePinned, Target: target}), nil
 		},
 		Log:  log,
 		Poll: f.poll, Quiet: f.quiet, Limit: f.limit, Retry: time.Minute, Check: 5 * time.Minute,

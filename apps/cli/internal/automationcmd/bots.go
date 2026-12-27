@@ -44,6 +44,8 @@ func NewBotCmd() *cobra.Command {
 		newBotGroupCmd(),
 		newBotAccessCmd(),
 		newBotConnectorCmd(),
+		newBotChatsCmd(),
+		newBotWriteCmd(),
 		newBotImportCmd(),
 	)
 	return cmd
@@ -506,6 +508,8 @@ func newBotWorkerCmd() *cobra.Command {
 					ItemID:    strings.TrimSpace(itemID),
 					Provider:  strings.TrimSpace(provider),
 					Model:     strings.TrimSpace(model),
+
+					CallerSessionID: cmdutil.ResolveCallerSessionID(ctx, cl),
 				})
 				if err != nil {
 					return err

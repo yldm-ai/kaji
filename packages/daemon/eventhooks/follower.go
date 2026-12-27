@@ -24,7 +24,8 @@ type Follower struct {
 	seen         seenEvents
 	last         string
 
-	file *os.File
+	file   *os.File
+	reader *bufio.Reader
 	// offset is where the first line begins that was not read.
 	offset int64
 }
@@ -118,7 +119,7 @@ func (f *Follower) resume() error {
 
 type followedLine struct {
 	head   eventHead
-	body   string
+	body   []byte
 	offset int64
 }
 
@@ -141,6 +142,8 @@ func (f *Follower) read() ([]followedLine, error) {
 			if err != nil || len(rest) > 0 {
 				return rest, err
 			}
+		} else if now.Size() == f.offset {
+			return nil, nil
 		} else if now.Size() < f.offset {
 			f.offset = 0
 		}
@@ -158,9 +161,13 @@ func (f *Follower) readOn() (out []followedLine, err error) {
 	if _, err := f.file.Seek(f.offset, io.SeekStart); err != nil {
 		return nil, err
 	}
-	in := bufio.NewReaderSize(f.file, 1<<16)
+	if f.reader == nil {
+		f.reader = bufio.NewReaderSize(f.file, 1<<16)
+	} else {
+		f.reader.Reset(f.file)
+	}
 	for {
-		line, err := in.ReadBytes('\n')
+		line, err := f.reader.ReadBytes('\n')
 		if errors.Is(err, io.EOF) {
 			// A line without an end is still being written.
 			return out, nil
@@ -170,8 +177,11 @@ func (f *Follower) readOn() (out []followedLine, err error) {
 		}
 		var l receivedLine
 		var head eventHead
-		if json.Unmarshal(line, &l) == nil && json.Unmarshal([]byte(l.Body), &head) == nil && head.ID != "" {
-			out = append(out, followedLine{head, l.Body, f.offset})
+		if json.Unmarshal(line, &l) == nil {
+			body := []byte(l.Body)
+			if json.Unmarshal(body, &head) == nil && head.ID != "" {
+				out = append(out, followedLine{head, body, f.offset})
+			}
 		}
 		f.offset += int64(len(line))
 	}
@@ -197,7 +207,7 @@ func (f *Follower) Poll(now time.Time, emit func(FollowedEvent) error) error {
 			continue
 		}
 		ev := protocol.HookEvent{}
-		if err := json.Unmarshal([]byte(l.body), &ev); err != nil {
+		if err := json.Unmarshal(l.body, &ev); err != nil {
 			// A newer Kaji may give a field another form. What every event has is enough to hand it on.
 			ev = protocol.HookEvent{ID: l.head.ID, Type: l.head.Type, Time: l.head.Time, ServerID: l.head.ServerID}
 		}
@@ -205,7 +215,7 @@ func (f *Follower) Poll(now time.Time, emit func(FollowedEvent) error) error {
 			backlog.Add(&ev)
 			continue
 		}
-		keep = append(keep, kept{FollowedEvent{ev, []byte(l.body)}, f.position()})
+		keep = append(keep, kept{FollowedEvent{ev, l.body}, f.position()})
 	}
 	if backlog.Count > 0 {
 		ev := protocol.HookEvent{ID: uuid.NewString(), Type: protocol.HookEventsBacklog, Time: now.UTC(), Backlog: backlog}

@@ -374,6 +374,8 @@ func (f *hostEvents) nodeCredential(issued bool, c protocol.NodeCredential) {
 	switch c.Kind {
 	case protocol.NodeCredentialGitHub:
 		what = "the deploy key for " + c.Scope
+	case protocol.NodeCredentialGitHubToken:
+		what = "the GitHub token for " + c.Scope
 	case protocol.NodeCredentialTool:
 		what = "the credential for " + c.Scope
 	}

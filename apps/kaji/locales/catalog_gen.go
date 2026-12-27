@@ -373,6 +373,8 @@ var Parameters = map[string][]string{
 	"CleanupDeleteBranches":             {"count"},
 	"BoardCardOpenIssue":                {"ref"},
 	"BoardPausedUntil":                  {"time_"},
+	"BoardDeleteTitle":                  {"name"},
+	"BoardDeleteCards":                  {"count"},
 	"BoardGithubProjectOpen":            {"project"},
 	"BoardGithubProjectFailed":          {"error_"},
 	"BoardIssuesFailed":                 {"error_"},
@@ -474,6 +476,12 @@ var Parameters = map[string][]string{
 	"WorkspaceUntrustedBanner":          {"number", "repository"},
 	"GitForgeIssuesTitle":               {"forge"},
 	"SessionRecapAsk":                   {"ask"},
+	"RemoteStopWaiting":                 {"name", "host"},
+	"RemoteStopStopped":                 {"name", "host"},
+	"RemoteStopLeft":                    {"name", "host"},
+	"RemoteStopOff":                     {"name", "host"},
+	"RemoteStopRefused":                 {"name", "host"},
+	"RemoteStopGone":                    {"name", "host"},
 	"ModelHandover":                     {"from", "to"},
 	"SettingsLimitsSwarmTaskCount":      {"count"},
 	"SettingsLimitsSwarmWorkerCount":    {"count"},
@@ -658,6 +666,7 @@ var Parameters = map[string][]string{
 	"LoopCount":                         {"count"},
 	"LoopEnds":                          {"time_"},
 	"LoopUntil":                         {"condition"},
+	"SchedulesNotDelivered":             {"reason"},
 	"UsageDurationDaysHours":            {"days", "hours"},
 	"UsageDurationHoursMinutes":         {"hours", "minutes"},
 	"UsageDurationMinutes":              {"minutes"},
@@ -807,6 +816,7 @@ var Parameters = map[string][]string{
 	"PhThreadEdited":                    {"count"},
 	"PhThreadSearched":                  {"count"},
 	"PhThreadUsed":                      {"count"},
+	"PhThreadAllowed":                   {"count"},
 	"PhThreadSteps":                     {"count"},
 	"PhThreadEarlier":                   {"count"},
 	"PhThreadAllFiles":                  {"count"},
@@ -1111,6 +1121,8 @@ type Translation struct {
 	CleanupDeleteBranches             func(count int) string
 	BoardCardOpenIssue                func(ref string) string
 	BoardPausedUntil                  func(time_ string) string
+	BoardDeleteTitle                  func(name string) string
+	BoardDeleteCards                  func(count int) string
 	BoardGithubProjectOpen            func(project string) string
 	BoardGithubProjectFailed          func(error_ string) string
 	BoardIssuesFailed                 func(error_ string) string
@@ -1212,6 +1224,12 @@ type Translation struct {
 	WorkspaceUntrustedBanner          func(number string, repository string) string
 	GitForgeIssuesTitle               func(forge string) string
 	SessionRecapAsk                   func(ask string) string
+	RemoteStopWaiting                 func(name string, host string) string
+	RemoteStopStopped                 func(name string, host string) string
+	RemoteStopLeft                    func(name string, host string) string
+	RemoteStopOff                     func(name string, host string) string
+	RemoteStopRefused                 func(name string, host string) string
+	RemoteStopGone                    func(name string, host string) string
 	ModelHandover                     func(from string, to string) string
 	SettingsLimitsSwarmTaskCount      func(count int) string
 	SettingsLimitsSwarmWorkerCount    func(count int) string
@@ -1396,6 +1414,7 @@ type Translation struct {
 	LoopCount                         func(count int) string
 	LoopEnds                          func(time_ string) string
 	LoopUntil                         func(condition string) string
+	SchedulesNotDelivered             func(reason string) string
 	UsageDurationDaysHours            func(days string, hours string) string
 	UsageDurationHoursMinutes         func(hours string, minutes string) string
 	UsageDurationMinutes              func(minutes string) string
@@ -1545,6 +1564,7 @@ type Translation struct {
 	PhThreadEdited                    func(count int) string
 	PhThreadSearched                  func(count int) string
 	PhThreadUsed                      func(count int) string
+	PhThreadAllowed                   func(count int) string
 	PhThreadSteps                     func(count int) string
 	PhThreadEarlier                   func(count int) string
 	PhThreadAllFiles                  func(count int) string
@@ -2843,6 +2863,8 @@ const (
 	textBoardBaseBranch
 	textBoardPause
 	textBoardStopped
+	textBoardDelete
+	textBoardDeleteGithub
 	textBoardArchiveOnAccept
 	textBoardGithubProject
 	textBoardGithubProjectOther
@@ -3523,6 +3545,7 @@ const (
 	textExplorerToTrash
 	textExplorerFilterFiles
 	textExplorerReadFailed
+	textExplorerEmptyFolder
 	textExplorerNoMatches
 	textExplorerGitAdded
 	textExplorerGitModified
@@ -3658,6 +3681,7 @@ const (
 	textSchedulesRunQuiet
 	textSchedulesRunAlerted
 	textSchedulesRunInterrupted
+	textSchedulesDeferredStopped
 	textScriptsHealthPending
 	textScriptsHealthHealthy
 	textScriptsHealthUnhealthy
@@ -4121,6 +4145,8 @@ const (
 	textLoopNeedsSession
 	textLoopNoAttachments
 	textSchedulesUntil
+	textSchedulesDeliverTo
+	textSchedulesDeliverUnknown
 	textHomeStartInPlace
 	textShellUndo
 	textShellAddProject
@@ -4186,6 +4212,7 @@ const (
 	textHomeReady
 	textHomeMoreActions
 	textHomeTryDemo
+	textHomeStarting
 	textHomeLastTurn
 	textHomeReply
 	textHomeReplyPlaceholder
@@ -7111,6 +7138,8 @@ var keyOfText = [numTexts]string{
 	"boardBaseBranch",
 	"boardPause",
 	"boardStopped",
+	"boardDelete",
+	"boardDeleteGithub",
 	"boardArchiveOnAccept",
 	"boardGithubProject",
 	"boardGithubProjectOther",
@@ -7791,6 +7820,7 @@ var keyOfText = [numTexts]string{
 	"explorerToTrash",
 	"explorerFilterFiles",
 	"explorerReadFailed",
+	"explorerEmptyFolder",
 	"explorerNoMatches",
 	"explorerGitAdded",
 	"explorerGitModified",
@@ -7926,6 +7956,7 @@ var keyOfText = [numTexts]string{
 	"schedulesRunQuiet",
 	"schedulesRunAlerted",
 	"schedulesRunInterrupted",
+	"schedulesDeferredStopped",
 	"scriptsHealthPending",
 	"scriptsHealthHealthy",
 	"scriptsHealthUnhealthy",
@@ -8389,6 +8420,8 @@ var keyOfText = [numTexts]string{
 	"loopNeedsSession",
 	"loopNoAttachments",
 	"schedulesUntil",
+	"schedulesDeliverTo",
+	"schedulesDeliverUnknown",
 	"homeStartInPlace",
 	"shellUndo",
 	"shellAddProject",
@@ -8454,6 +8487,7 @@ var keyOfText = [numTexts]string{
 	"homeReady",
 	"homeMoreActions",
 	"homeTryDemo",
+	"homeStarting",
 	"homeLastTurn",
 	"homeReply",
 	"homeReplyPlaceholder",
@@ -11377,6 +11411,8 @@ Model
 Base branch
 No automatic starts between
 stopped after two failures
+Delete board
+Nothing changes on GitHub.
 Archive the workspace when a card is accepted
 GitHub project
 Another project…
@@ -12057,6 +12093,7 @@ Duplicate
 It goes to the trash.
 Filter files...
 Couldn't read this folder
+This folder is empty
 No matching files
 Added
 Modified
@@ -12192,6 +12229,7 @@ Skipped
 Quiet
 Alerted
 Interrupted
+Paused by the stop until you write to the session
 Starting
 Healthy
 Unreachable
@@ -12655,6 +12693,8 @@ The deploy is live
 Select a session to repeat a prompt in it
 /loop does not take attachments
 Until
+Send answers to
+This chat is not available
 Start without a worktree
 Undo
 Add project
@@ -12720,6 +12760,7 @@ Manage projects…
 Ready
 More actions
 Try demo
+Starting Kaji
 Last turn
 Reply
 Reply to the session
@@ -15643,6 +15684,8 @@ Git の状態が不明
 ベースブランチ
 自動で開始しない時間帯
 2 件続けて失敗したため停止中
+ボードを削除
+GitHub 側は変わりません。
 カードの承認時にワークスペースをアーカイブ
 GitHub プロジェクト
 別のプロジェクト…
@@ -16323,6 +16366,7 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 ゴミ箱に移動します。
 ファイルを絞り込み...
 このフォルダを読み込めませんでした
+このフォルダは空です
 一致するファイルはありません
 追加
 変更
@@ -16458,6 +16502,7 @@ URL
 サイレント
 通知済み
 中断
+停止により一時停止中。セッションに送信すると再開します
 起動中
 正常
 応答なし
@@ -16921,6 +16966,8 @@ Kaji が予期せず終了したため、このターンは完了していませ
 プロンプトを繰り返すセッションを選択してください
 /loop には添付ファイルを付けられません
 終了条件
+回答の送信先
+このチャットは利用できません
 ワークツリーなしで開始
 元に戻す
 プロジェクトを追加
@@ -16986,6 +17033,7 @@ Kaji が予期せず終了したため、このターンは完了していませ
 確認待ち
 その他の操作
 デモを試す
+Kaji を起動しています
 前回のターン
 返信
 セッションに返信
@@ -19909,6 +19957,8 @@ Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于�
 基准分支
 不自动开始的时段
 连续两张失败，已停止
+删除看板
+GitHub 上不会有任何变化。
 卡片通过时归档其工作区
 GitHub 项目
 其他项目…
@@ -20589,6 +20639,7 @@ Kaji 会选择一个可用的快速模型
 会移到废纸篓。
 筛选文件...
 无法读取此文件夹
+这个文件夹是空的
 没有匹配的文件
 已新增
 已修改
@@ -20724,6 +20775,7 @@ Pull Request
 静默
 已提醒
 已中断
+已随停止暂停，给会话发消息后继续
 启动中
 正常
 无响应
@@ -21187,6 +21239,8 @@ token 上限
 先选择一个会话再重复提示词
 /loop 不能带附件
 结束条件
+回答发送到
+这个聊天不可用
 不用 worktree 启动
 撤销
 添加项目
@@ -21252,6 +21306,7 @@ worktree
 待查看
 更多操作
 试用演示
+正在启动 Kaji
 上一轮
 回复
 回复会话
@@ -23251,6 +23306,8 @@ func init() {
 		i18n.MessageSpec{Key: "cleanupDeleteBranches", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "boardCardOpenIssue", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardPausedUntil", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "boardDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "boardDeleteCards", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "boardGithubProjectOpen", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardIssuesFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
@@ -23352,6 +23409,12 @@ func init() {
 		i18n.MessageSpec{Key: "workspaceUntrustedBanner", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}, {Name: "repository", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitForgeIssuesTitle", Params: []i18n.Param{{Name: "forge", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionRecapAsk", Params: []i18n.Param{{Name: "ask", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteStopWaiting", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteStopStopped", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteStopLeft", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteStopOff", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteStopRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteStopGone", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "modelHandover", Params: []i18n.Param{{Name: "from", Kind: i18n.ParamString}, {Name: "to", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmTaskCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmWorkerCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23536,6 +23599,7 @@ func init() {
 		i18n.MessageSpec{Key: "loopCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "loopEnds", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "loopUntil", Params: []i18n.Param{{Name: "condition", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesNotDelivered", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageDurationDaysHours", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamString}, {Name: "hours", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageDurationHoursMinutes", Params: []i18n.Param{{Name: "hours", Kind: i18n.ParamString}, {Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "usageDurationMinutes", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -23685,6 +23749,7 @@ func init() {
 		i18n.MessageSpec{Key: "phThreadEdited", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadSearched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadUsed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "phThreadAllowed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadSteps", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadEarlier", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadAllFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24412,6 +24477,12 @@ func Supply(lang string, t Translation) {
 	if t.BoardPausedUntil != nil {
 		s.BoardPausedUntil = t.BoardPausedUntil
 	}
+	if t.BoardDeleteTitle != nil {
+		s.BoardDeleteTitle = t.BoardDeleteTitle
+	}
+	if t.BoardDeleteCards != nil {
+		s.BoardDeleteCards = t.BoardDeleteCards
+	}
 	if t.BoardGithubProjectOpen != nil {
 		s.BoardGithubProjectOpen = t.BoardGithubProjectOpen
 	}
@@ -24714,6 +24785,24 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SessionRecapAsk != nil {
 		s.SessionRecapAsk = t.SessionRecapAsk
+	}
+	if t.RemoteStopWaiting != nil {
+		s.RemoteStopWaiting = t.RemoteStopWaiting
+	}
+	if t.RemoteStopStopped != nil {
+		s.RemoteStopStopped = t.RemoteStopStopped
+	}
+	if t.RemoteStopLeft != nil {
+		s.RemoteStopLeft = t.RemoteStopLeft
+	}
+	if t.RemoteStopOff != nil {
+		s.RemoteStopOff = t.RemoteStopOff
+	}
+	if t.RemoteStopRefused != nil {
+		s.RemoteStopRefused = t.RemoteStopRefused
+	}
+	if t.RemoteStopGone != nil {
+		s.RemoteStopGone = t.RemoteStopGone
 	}
 	if t.ModelHandover != nil {
 		s.ModelHandover = t.ModelHandover
@@ -25267,6 +25356,9 @@ func Supply(lang string, t Translation) {
 	if t.LoopUntil != nil {
 		s.LoopUntil = t.LoopUntil
 	}
+	if t.SchedulesNotDelivered != nil {
+		s.SchedulesNotDelivered = t.SchedulesNotDelivered
+	}
 	if t.UsageDurationDaysHours != nil {
 		s.UsageDurationDaysHours = t.UsageDurationDaysHours
 	}
@@ -25713,6 +25805,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhThreadUsed != nil {
 		s.PhThreadUsed = t.PhThreadUsed
+	}
+	if t.PhThreadAllowed != nil {
+		s.PhThreadAllowed = t.PhThreadAllowed
 	}
 	if t.PhThreadSteps != nil {
 		s.PhThreadSteps = t.PhThreadSteps
@@ -44932,6 +45027,151 @@ func BoardStopped(cx *core.Scope) string { return textFor(cx, textBoardStopped) 
 // BoardStopped is the package's BoardStopped in the language of msgs.
 func (msgs Messages) BoardStopped() string { return msgs.text(textBoardStopped) }
 
+// BoardDelete says "Delete board"
+// in the language the app shows under cx.
+func BoardDelete(cx *core.Scope) string { return textFor(cx, textBoardDelete) }
+
+// BoardDelete is the package's BoardDelete in the language of msgs.
+func (msgs Messages) BoardDelete() string { return msgs.text(textBoardDelete) }
+
+// BoardDeleteTitle says "Delete the board {name}?"
+// in the language the app shows under cx.
+func BoardDeleteTitle(cx *core.Scope, name string) string { return For(cx).BoardDeleteTitle(name) }
+
+// BoardDeleteTitle is the package's BoardDeleteTitle in the language of msgs.
+func (msgs Messages) BoardDeleteTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BoardDeleteTitle(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "boardDeleteTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BoardDeleteTitle; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "boardDeleteTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BoardDeleteTitle; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Delete the board " + msgs.arg(name) + "?"
+		case "ja":
+			return "ボード「" + name + "」を削除しますか?"
+		case "zh-Hans":
+			return "删除看板“" + name + "”？"
+		}
+	}
+}
+
+// BoardDeleteCards says "{count, plural, =0 {It has no cards.} one {# card goes with it. Its workspace and its conversation stay.} other {# cards go with it. Their workspaces and conversations stay.}}"
+// in the language the app shows under cx.
+//
+// Under the question whether to delete a board: what goes with it and what stays.
+func BoardDeleteCards(cx *core.Scope, count int) string { return For(cx).BoardDeleteCards(count) }
+
+// BoardDeleteCards is the package's BoardDeleteCards in the language of msgs.
+func (msgs Messages) BoardDeleteCards(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BoardDeleteCards(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "boardDeleteCards", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BoardDeleteCards; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "boardDeleteCards", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BoardDeleteCards; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch {
+			case count == 0:
+				b.WriteString("It has no cards.")
+			default:
+				switch i18n.Cardinal("en", float64(count)) {
+				case i18n.One:
+					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+					b.WriteString(" card goes with it. Its workspace and its conversation stay.")
+				default:
+					b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+					b.WriteString(" cards go with it. Their workspaces and conversations stay.")
+				}
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch {
+			case count == 0:
+				b.WriteString("カードはありません。")
+			default:
+				switch i18n.Cardinal("ja", float64(count)) {
+				default:
+					b.WriteString("カード ")
+					b.WriteString(i18n.FormatNumber("ja", float64(count)))
+					b.WriteString(" 枚も削除されます。ワークスペースと会話は残ります。")
+				}
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch {
+			case count == 0:
+				b.WriteString("看板里没有卡片。")
+			default:
+				switch i18n.Cardinal("zh-Hans", float64(count)) {
+				default:
+					b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+					b.WriteString(" 张卡片会一起删除，它们的工作区和对话会保留。")
+				}
+			}
+			return b.String()
+		}
+	}
+}
+
+// BoardDeleteGithub says "Nothing changes on GitHub."
+// in the language the app shows under cx.
+//
+// Follows when the board is in step with a GitHub project or follows issues.
+func BoardDeleteGithub(cx *core.Scope) string { return textFor(cx, textBoardDeleteGithub) }
+
+// BoardDeleteGithub is the package's BoardDeleteGithub in the language of msgs.
+func (msgs Messages) BoardDeleteGithub() string { return msgs.text(textBoardDeleteGithub) }
+
 // BoardArchiveOnAccept says "Archive the workspace when a card is accepted"
 // in the language the app shows under cx.
 func BoardArchiveOnAccept(cx *core.Scope) string { return textFor(cx, textBoardArchiveOnAccept) }
@@ -54625,6 +54865,300 @@ func BackupModelsAdd(cx *core.Scope) string { return textFor(cx, textBackupModel
 // BackupModelsAdd is the package's BackupModelsAdd in the language of msgs.
 func (msgs Messages) BackupModelsAdd() string { return msgs.text(textBackupModelsAdd) }
 
+// RemoteStopWaiting says "{name} is still running on {host}. It will be stopped as soon as that computer can be reached."
+// in the language the app shows under cx.
+//
+// Conversation notice after the user stopped a session whose subagent {name} runs on another computer, {host}, that does not answer.
+func RemoteStopWaiting(cx *core.Scope, name string, host string) string {
+	return For(cx).RemoteStopWaiting(name, host)
+}
+
+// RemoteStopWaiting is the package's RemoteStopWaiting in the language of msgs.
+func (msgs Messages) RemoteStopWaiting(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteStopWaiting(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteStopWaiting", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteStopWaiting; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteStopWaiting", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteStopWaiting; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is still running on " + msgs.arg(host) + ". It will be stopped as soon as that computer can be reached."
+		case "ja":
+			return "「" + name + "」は " + host + " でまだ実行中です。接続でき次第、停止します。"
+		case "zh-Hans":
+			return "「" + name + "」仍在 " + host + " 上运行，连上那台电脑后会立即停止。"
+		}
+	}
+}
+
+// RemoteStopStopped says "{name} on {host} has been stopped."
+// in the language the app shows under cx.
+//
+// Conversation notice that follows remoteStopWaiting once the computer has stopped the subagent.
+func RemoteStopStopped(cx *core.Scope, name string, host string) string {
+	return For(cx).RemoteStopStopped(name, host)
+}
+
+// RemoteStopStopped is the package's RemoteStopStopped in the language of msgs.
+func (msgs Messages) RemoteStopStopped(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteStopStopped(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteStopStopped", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteStopStopped; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteStopStopped", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteStopStopped; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " on " + msgs.arg(host) + " has been stopped."
+		case "ja":
+			return host + " の「" + name + "」を停止しました。"
+		case "zh-Hans":
+			return "已停止 " + host + " 上的「" + name + "」。"
+		}
+	}
+}
+
+// RemoteStopLeft says "{name} on {host} was not stopped, because it has been given other work there."
+// in the language the app shows under cx.
+//
+// Conversation notice after the user stopped a session, when somebody else has gone on with its subagent {name} on another computer, {host}.
+func RemoteStopLeft(cx *core.Scope, name string, host string) string {
+	return For(cx).RemoteStopLeft(name, host)
+}
+
+// RemoteStopLeft is the package's RemoteStopLeft in the language of msgs.
+func (msgs Messages) RemoteStopLeft(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteStopLeft(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteStopLeft", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteStopLeft; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteStopLeft", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteStopLeft; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " on " + msgs.arg(host) + " was not stopped, because it has been given other work there."
+		case "ja":
+			return host + " の「" + name + "」は別の作業を受けているため、停止しませんでした。"
+		case "zh-Hans":
+			return host + " 上的「" + name + "」已接到别的任务，没有停止。"
+		}
+	}
+}
+
+// RemoteStopOff says "{name} is still running on {host}. It will be stopped once the connection to that computer is turned on again."
+// in the language the app shows under cx.
+//
+// Conversation notice like remoteStopWaiting, when the user has turned off the connection to the computer {host} in Kaji.
+func RemoteStopOff(cx *core.Scope, name string, host string) string {
+	return For(cx).RemoteStopOff(name, host)
+}
+
+// RemoteStopOff is the package's RemoteStopOff in the language of msgs.
+func (msgs Messages) RemoteStopOff(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteStopOff(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteStopOff", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteStopOff; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteStopOff", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteStopOff; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is still running on " + msgs.arg(host) + ". It will be stopped once the connection to that computer is turned on again."
+		case "ja":
+			return "「" + name + "」は " + host + " でまだ実行中です。" + host + " への接続をオンに戻すと停止します。"
+		case "zh-Hans":
+			return "「" + name + "」仍在 " + host + " 上运行。与那台电脑的连接已关闭，重新打开后会停止。"
+		}
+	}
+}
+
+// RemoteStopRefused says "{name} keeps running on {host}, because this computer is not allowed to stop it there."
+// in the language the app shows under cx.
+//
+// Conversation notice after the user stopped a session whose subagent {name} runs on another computer, {host}, that does not let this one stop it. Nothing more is tried.
+func RemoteStopRefused(cx *core.Scope, name string, host string) string {
+	return For(cx).RemoteStopRefused(name, host)
+}
+
+// RemoteStopRefused is the package's RemoteStopRefused in the language of msgs.
+func (msgs Messages) RemoteStopRefused(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteStopRefused(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteStopRefused", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteStopRefused; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteStopRefused", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteStopRefused; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " keeps running on " + msgs.arg(host) + ", because this computer is not allowed to stop it there."
+		case "ja":
+			return "「" + name + "」は " + host + " で実行を続けます。このコンピュータには停止する権限がありません。"
+		case "zh-Hans":
+			return "「" + name + "」会继续在 " + host + " 上运行，这台电脑没有权限停止它。"
+		}
+	}
+}
+
+// RemoteStopGone says "{name} may still be running on {host}, which is no longer one of the connected computers."
+// in the language the app shows under cx.
+//
+// Conversation notice after the user stopped a session whose subagent {name} runs on another computer, {host}, that the user has removed from Kaji. Nothing more is tried.
+func RemoteStopGone(cx *core.Scope, name string, host string) string {
+	return For(cx).RemoteStopGone(name, host)
+}
+
+// RemoteStopGone is the package's RemoteStopGone in the language of msgs.
+func (msgs Messages) RemoteStopGone(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteStopGone(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteStopGone", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteStopGone; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteStopGone", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteStopGone; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " may still be running on " + msgs.arg(host) + ", which is no longer one of the connected computers."
+		case "ja":
+			return "「" + name + "」は " + host + " でまだ実行中の可能性があります。" + host + " は接続先から削除されています。"
+		case "zh-Hans":
+			return "「" + name + "」可能仍在 " + host + " 上运行，那台电脑已不在连接列表中。"
+		}
+	}
+}
+
 // ModelHandover says "{from} stopped. {to} goes on."
 // in the language the app shows under cx.
 //
@@ -56099,6 +56633,13 @@ func ExplorerReadFailed(cx *core.Scope) string { return textFor(cx, textExplorer
 
 // ExplorerReadFailed is the package's ExplorerReadFailed in the language of msgs.
 func (msgs Messages) ExplorerReadFailed() string { return msgs.text(textExplorerReadFailed) }
+
+// ExplorerEmptyFolder says "This folder is empty"
+// in the language the app shows under cx.
+func ExplorerEmptyFolder(cx *core.Scope) string { return textFor(cx, textExplorerEmptyFolder) }
+
+// ExplorerEmptyFolder is the package's ExplorerEmptyFolder in the language of msgs.
+func (msgs Messages) ExplorerEmptyFolder() string { return msgs.text(textExplorerEmptyFolder) }
 
 // ExplorerNoMatches says "No matching files"
 // in the language the app shows under cx.
@@ -58041,6 +58582,17 @@ func (msgs Messages) SchedulesDeferredDaemonRestart(time_ string) string {
 			return "守护进程正在为更新重启，" + time_ + " 重试"
 		}
 	}
+}
+
+// SchedulesDeferredStopped says "Paused by the stop until you write to the session"
+// in the language the app shows under cx.
+func SchedulesDeferredStopped(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeferredStopped)
+}
+
+// SchedulesDeferredStopped is the package's SchedulesDeferredStopped in the language of msgs.
+func (msgs Messages) SchedulesDeferredStopped() string {
+	return msgs.text(textSchedulesDeferredStopped)
 }
 
 // ScriptsHealthPending says "Starting"
@@ -68744,6 +69296,73 @@ func SchedulesUntil(cx *core.Scope) string { return textFor(cx, textSchedulesUnt
 // SchedulesUntil is the package's SchedulesUntil in the language of msgs.
 func (msgs Messages) SchedulesUntil() string { return msgs.text(textSchedulesUntil) }
 
+// SchedulesDeliverTo says "Send answers to"
+// in the language the app shows under cx.
+//
+// Field of a schedule: the chat in Telegram, Discord or another service that gets the answer of each run.
+func SchedulesDeliverTo(cx *core.Scope) string { return textFor(cx, textSchedulesDeliverTo) }
+
+// SchedulesDeliverTo is the package's SchedulesDeliverTo in the language of msgs.
+func (msgs Messages) SchedulesDeliverTo() string { return msgs.text(textSchedulesDeliverTo) }
+
+// SchedulesDeliverUnknown says "This chat is not available"
+// in the language the app shows under cx.
+//
+// Choice in the field for the chat that gets the answers, when the saved chat is not among those that can be written to.
+func SchedulesDeliverUnknown(cx *core.Scope) string { return textFor(cx, textSchedulesDeliverUnknown) }
+
+// SchedulesDeliverUnknown is the package's SchedulesDeliverUnknown in the language of msgs.
+func (msgs Messages) SchedulesDeliverUnknown() string { return msgs.text(textSchedulesDeliverUnknown) }
+
+// SchedulesNotDelivered says "Not delivered: {reason}"
+// in the language the app shows under cx.
+//
+// Detail of a finished run whose answer did not reach the chat. {reason} is an error text.
+func SchedulesNotDelivered(cx *core.Scope, reason string) string {
+	return For(cx).SchedulesNotDelivered(reason)
+}
+
+// SchedulesNotDelivered is the package's SchedulesNotDelivered in the language of msgs.
+func (msgs Messages) SchedulesNotDelivered(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesNotDelivered(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesNotDelivered", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesNotDelivered; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesNotDelivered", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesNotDelivered; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Not delivered: " + msgs.arg(reason)
+		case "ja":
+			return "送信できませんでした: " + reason
+		case "zh-Hans":
+			return "没有送达：" + reason
+		}
+	}
+}
+
 // HomeStartInPlace says "Start without a worktree"
 // in the language the app shows under cx.
 //
@@ -70419,6 +71038,13 @@ func HomeTryDemo(cx *core.Scope) string { return textFor(cx, textHomeTryDemo) }
 
 // HomeTryDemo is the package's HomeTryDemo in the language of msgs.
 func (msgs Messages) HomeTryDemo() string { return msgs.text(textHomeTryDemo) }
+
+// HomeStarting says "Starting Kaji"
+// in the language the app shows under cx.
+func HomeStarting(cx *core.Scope) string { return textFor(cx, textHomeStarting) }
+
+// HomeStarting is the package's HomeStarting in the language of msgs.
+func (msgs Messages) HomeStarting() string { return msgs.text(textHomeStarting) }
 
 // HomeLastTurn says "Last turn"
 // in the language the app shows under cx.
@@ -88711,6 +89337,61 @@ func (msgs Messages) PhThreadUsed(count int) string {
 			return "ツールを" + i18n.FormatNumber("ja", float64(count)) + "回使用"
 		case "zh-Hans":
 			return "用了 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 次工具"
+		}
+	}
+}
+
+// PhThreadAllowed says "{count, plural, one {# action} other {# actions}} approved automatically"
+// in the language the app shows under cx.
+func PhThreadAllowed(cx *core.Scope, count int) string { return For(cx).PhThreadAllowed(count) }
+
+// PhThreadAllowed is the package's PhThreadAllowed in the language of msgs.
+func (msgs Messages) PhThreadAllowed(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhThreadAllowed(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phThreadAllowed", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhThreadAllowed; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phThreadAllowed", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhThreadAllowed; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" action")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" actions")
+			}
+			b.WriteString(" approved automatically")
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + "件の操作を自動で承認"
+		case "zh-Hans":
+			return "自动批准了 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 个操作"
 		}
 	}
 }

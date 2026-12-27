@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -54,6 +55,8 @@ type Source struct {
 	Platforms func(ctx context.Context) []string
 	// Log tells how long the stages of a build took, and about a check that only passed when it was repeated. It may be nil, and is called from several goroutines.
 	Log func(format string, args ...any)
+	// memory is what the commands of a build and of its check share; nil means devrelease.SharedBudget.
+	memory *devrelease.Budget
 }
 
 // OriginOf returns the URL of the remote "origin" when repo is a checkout, and repo itself otherwise.
@@ -231,7 +234,32 @@ func (s Source) build(ctx context.Context, commit, dir string) (Build, error) {
 			return Build{}, err
 		}
 	}
-	return s.buildAndCheck(ctx, commit, dir, release)
+	var b Build
+	err := s.onceMore(ctx, commit, func(s Source) (err error) {
+		b, err = s.buildAndCheck(ctx, commit, dir, release)
+		return err
+	})
+	return b, err
+}
+
+// lostEntry matches what the go command says when an entry of its cache went away while it was in use, such as in a cleanup.
+var lostEntry = regexp.MustCompile(`[/\\][0-9a-f]{64}-[ad]: (no such file or directory|The system cannot find)`)
+
+// onceMore runs work, and again when it failed for something that says nothing about the commit, because nobody would try it again before the next merge. That is a command that the system killed, most likely because memory ran out, after which only one command runs at a time, and an entry that the cache of Go lost during the build.
+func (s Source) onceMore(ctx context.Context, commit string, work func(Source) error) error {
+	err := work(s)
+	switch {
+	case err == nil || ctx.Err() != nil:
+		return err
+	case strings.Contains(err.Error(), killed):
+		s.log("the system killed a command of %s, most likely for its memory; it starts once more with one command at a time: %v", short(commit), err)
+		s.memory = devrelease.SingleLane()
+	case lostEntry.MatchString(err.Error()):
+		s.log("the Go cache lost an entry that %s needed; it starts once more: %v", short(commit), err)
+	default:
+		return err
+	}
+	return work(s)
 }
 
 // complete returns b with the platforms no node has and, with a key, the signed index: what a release needs for everybody else. The nodes never wait for it. b itself and its files stay as they are, because the nodes may still be getting them.
@@ -245,7 +273,7 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 		return b, err
 	}
 	// The next merge may be built beside this.
-	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{Release: b.Version, Platforms: missing, Procs: max(1, runtime.GOMAXPROCS(0)/4), SignTool: s.Key != nil})
+	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{Release: b.Version, Platforms: missing, Procs: max(1, runtime.GOMAXPROCS(0)/4), Memory: s.memory, SignTool: s.Key != nil})
 	if err != nil {
 		return b, fmt.Errorf("build the rest of the release: %w", err)
 	}
@@ -288,7 +316,7 @@ func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) 
 		if slices.Contains(protocol.RolloutPlatforms, hostPlatform) && !slices.Contains(platforms, hostPlatform) {
 			platforms = append(slices.Clone(platforms), hostPlatform)
 		}
-		version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, devrelease.PlatformBuild{Release: release, Platforms: platforms, Procs: procs})
+		version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, devrelease.PlatformBuild{Release: release, Platforms: platforms, Procs: procs, Memory: s.memory})
 		if err != nil {
 			return err
 		}

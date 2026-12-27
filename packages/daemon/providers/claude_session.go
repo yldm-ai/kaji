@@ -613,10 +613,14 @@ func (s *claudeSession) terminate(waitErr error) {
 	s.published = nil
 	reporter := s.reporter
 	var events []SubagentEvent
+	ended := protocol.ProviderSubagentFailed
+	if closing {
+		ended = protocol.ProviderSubagentCanceled
+	}
 	for id, st := range s.subagents {
 		if st.status == protocol.ProviderSubagentRunning {
-			st.status = protocol.ProviderSubagentFailed
-			events = append(events, SubagentEvent{Type: SubagentUpsert, ID: id, Status: protocol.ProviderSubagentFailed})
+			st.status = ended
+			events = append(events, SubagentEvent{Type: SubagentUpsert, ID: id, Status: ended})
 		}
 	}
 	close(s.bgChanged)
@@ -1108,6 +1112,8 @@ func (s *claudeSession) handleSystem(ev map[string]any) {
 		if turn := s.currentTurn(); turn != nil && turn.compacting {
 			turn.compacted = true
 			turn.result.Compaction = readClaudeCompactBoundary(ev)
+		} else if parent, _ := ev["parent_tool_use_id"].(string); turn != nil && parent == "" {
+			reportCompaction(turn.sink, readClaudeCompactBoundary(ev))
 		}
 	case "task_started":
 		s.emit(s.observeTaskStarted(ev))

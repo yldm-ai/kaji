@@ -22,15 +22,17 @@ import (
 
 // FirstRunLanguage: a fresh install opens the wizard over the campus map without waiting for the tools, in Simplified Chinese until the user picks a language. Each pick switches the wizard at once, and the company step then writes in the language picked, with System following the owner's language.
 func FirstRunLanguage(t *testing.T) {
-	// The owner's language is English here, set apart from the Simplified Chinese the wizard opens in, so System is seen to follow it; under -target the machine's own language would otherwise decide, which may be Chinese.
+	// The system's language is English here: the wizard opens in it, and System leads back to it. Under -target the machine's own language would otherwise decide.
 	app := fixture.StartShellTestApp(t, state.BootOptions{}, nsgotest.Storage(map[string]string{}), nsgotest.Locale("en"))
 	app.WaitFor("id:onboarding-dialog >> id:onboarding-languages", 10*time.Second)
 	if app.Exists("id:campus-desk") {
 		t.Fatal("a fresh install opened the tools under the wizard")
 	}
-	app.WaitFor("id:onboarding-dialog >> text:选择语言", 3*time.Second)
-	app.Press("id:onboarding-language-en")
 	app.WaitFor("id:onboarding-dialog >> text:Choose your language", 3*time.Second)
+	app.Settle()
+	app.Screenshot("onboarding/language-first")
+	app.Press("id:onboarding-language-zh-Hans")
+	app.WaitFor("id:onboarding-dialog >> text:选择语言", 3*time.Second)
 	app.Press("id:onboarding-language-ja")
 	app.WaitFor("id:onboarding-dialog >> text:言語を選ぶ", 3*time.Second)
 	app.Settle()

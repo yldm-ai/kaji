@@ -300,6 +300,7 @@ Restart=on-failure
 RestartSec=30
 TimeoutStopSec=30
 KillMode=process
+OOMPolicy=continue
 StandardOutput=append:`
 	unitErrPrefix = "\nStandardError=append:"
 	unitFooter    = `

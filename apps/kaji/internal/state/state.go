@@ -190,7 +190,7 @@ type AppState struct {
 	PetHidden      *core.Signal[bool]
 	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
 	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
-	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
+	LanguagePref   *core.Persisted[string] // "" (the system's) | "en" | "zh-Hans" | "ja"
 	// TranslateReplies translates the reply that ends a turn of an open conversation into the language of the app without a press.
 	TranslateReplies *core.Persisted[bool]
 	// InterfaceSize is the text size of the interface in points, DefaultInterfaceSize for texts as they are written, and CodeSize that of the file editor, terminals and a computer's diffs, whatever the interface size (CodeFontSize).
@@ -714,7 +714,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PetPlace:             core.NewPersisted(cx, "kaji.pet.place", PetPlace{}, core.PersistOptions{}),
 		PetHidden:            core.NewSignal(cx, false),
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
-		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
+		LanguagePref:         core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
 		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", DefaultInterfaceSize, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
@@ -1268,6 +1268,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ConnError.Set("")
 				s.RefusedHostID.Set("")
 				s.Home.directoryReady = false
+				s.Home.answered.Set(false)
 				s.swapHostLists(shown.ID)
 				s.StudioCompany.reset()
 				s.clearHostChoices()
@@ -1735,6 +1736,7 @@ func (s *AppState) refreshAll(done func()) {
 						}
 					}
 				}
+				s.Home.answered.Set(true)
 				if projErr == nil && wsErr == nil {
 					s.Home.directoryLoaded()
 				}
@@ -3530,6 +3532,13 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 	if cl == nil || ws == nil {
 		return
 	}
+	desk := s.TerminalDesk.GetUntracked()
+	if desk != nil && desk.key.workspace == ws.ID && desk.key.host == s.ActiveHostID.GetUntracked() {
+		if desk.starting.GetUntracked() {
+			return
+		}
+		desk.starting.Set(true)
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -3541,6 +3550,9 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			Cols:        80,
 		})
 		s.Scope.Post(func() {
+			if desk != nil && s.TerminalDesk.GetUntracked() == desk {
+				desk.starting.Set(false)
+			}
 			switch {
 			case s.Client() != cl:
 			case err != nil:

@@ -567,7 +567,7 @@ func (c *controlCenter) emitDigest(digest protocol.ControlDigest) {
 
 // digestKeyLocked is what a digest says apart from pull requests, which are news each time, and from what changes all the time: the load, of which only a reported pressure counts, freed disk space, the wording of a connection error, how long a session has waited and what it does at the moment. How far a session is counts.
 func (c *controlCenter) digestKeyLocked(digest protocol.ControlDigest) string {
-	digest.NeedsInput, digest.PullRequests, digest.FinishedEarlier = nil, nil, 0
+	digest.NeedsInput, digest.Inbox, digest.PullRequests, digest.FinishedEarlier = nil, nil, nil, 0
 	digest.Sessions, digest.TaskLedger = sessionsNews(digest.Sessions), ledgerNews(digest.TaskLedger)
 	if r := digest.Rollout; r != nil {
 		// Whether a host is away at the moment is no news about a rollout.
@@ -1274,10 +1274,39 @@ func (c *controlCenter) ledgerHostsLocked(l *protocol.ControlLedger) {
 
 // status is the state without the task ledger and the details of the hosts, which the control page does not show.
 func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
-	return c.readStatus(ctx, false)
+	return c.readStatus(ctx, false, c.inboxRecords())
 }
 
-func (c *controlCenter) readStatus(ctx context.Context, full bool) protocol.ControlStatus {
+// inboxRecords are the ledger records that the control page lists, from which the inbox is made; nil when they could not be read.
+func (c *controlCenter) inboxRecords() []protocol.TaskRecord {
+	records, err := c.d.tasks.pageTasks()
+	if err != nil {
+		c.d.logger().Warn("control center: read the task ledger for the inbox", "error", err)
+		return nil
+	}
+	return records
+}
+
+// inboxLocked is the inbox of the page, the status and the digest; nil without records.
+func (c *controlCenter) inboxLocked(records []protocol.TaskRecord, tasks []protocol.ControlTask, now time.Time) *protocol.ControlInbox {
+	if records == nil {
+		return nil
+	}
+	var hosts []protocol.ControlHost
+	for _, h := range c.hostsLocked() {
+		hosts = append(hosts, protocol.ControlHost{ServerID: h.serverID, Online: h.online, Sessions: sortedSessions(h)})
+	}
+	return protocol.NewControlInbox(hosts, tasks, records, now)
+}
+
+func sortedSessions(h *controlHost) []protocol.ControlSession {
+	out := slices.AppendSeq(make([]protocol.ControlSession, 0, len(h.sessions)), maps.Values(h.sessions))
+	slices.SortFunc(out, func(a, b protocol.ControlSession) int { return cmp.Compare(a.ID, b.ID) })
+	return out
+}
+
+// readStatus takes the records of the ledger that the inbox is made from.
+func (c *controlCenter) readStatus(ctx context.Context, full bool, records []protocol.TaskRecord) protocol.ControlStatus {
 	repos, hook := c.d.pulls.watcher.Repositories(), c.d.pulls.hook.status()
 	var details map[string]*protocol.HostDetails
 	var ledger *protocol.ControlLedger
@@ -1294,6 +1323,7 @@ func (c *controlCenter) readStatus(ctx context.Context, full bool) protocol.Cont
 	c.lostHostsLocked()
 	c.ledgerHostsLocked(ledger)
 	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos, Rollout: c.rollouts.current(), GitHubHook: hook, TaskLedger: ledger}
+	st.Inbox = c.inboxLocked(records, st.Tasks, time.Now())
 	if st.Webhook {
 		st.Delivery = new(c.sender.Delivery())
 	}
@@ -1303,8 +1333,7 @@ func (c *controlCenter) readStatus(ctx context.Context, full bool) protocol.Cont
 	}
 	for _, h := range c.hostsLocked() {
 		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, GC: h.gc, Details: details[h.id]}
-		out.Sessions = slices.AppendSeq(make([]protocol.ControlSession, 0, len(h.sessions)), maps.Values(h.sessions))
-		slices.SortFunc(out.Sessions, func(a, b protocol.ControlSession) int { return cmp.Compare(a.ID, b.ID) })
+		out.Sessions = sortedSessions(h)
 		out.Placement = placement(h)
 		st.Hosts = append(st.Hosts, out)
 	}
@@ -1337,7 +1366,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	var details map[string]*protocol.HostDetails
 	placement := c.askHosts(ctx, func() { details = c.details(ctx) }, func() { reports = c.sessions(ctx, nil, protocol.ControlSessionsRequest{}).Sessions })
 	sessions, earlier := digestSessions(reports, time.Now())
-	ledger := c.d.tasks.summary(time.Now())
+	ledger, records := c.d.tasks.summary(time.Now()), c.inboxRecords()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.lostHostsLocked()
@@ -1350,6 +1379,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 		r.TaskKey = c.taskOfLocked(r.ServerID, r.SessionID)
 	}
 	out := protocol.ControlDigest{Tasks: c.taskListLocked(), TaskLedger: ledger, NeedsInput: c.needsInputLocked(time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
+	out.Inbox = c.inboxLocked(records, out.Tasks, time.Now())
 	for _, h := range c.hostsLocked() {
 		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, Placement: placement(h), GC: h.gc, Details: details[h.id], Sessions: map[string]int{}}
 		for _, s := range h.sessions {
@@ -1400,7 +1430,7 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		var res protocol.ControlStatus
 		err := center()
 		if err == nil {
-			res = d.control.readStatus(ctx, true)
+			res = d.control.readStatus(ctx, true, d.control.inboxRecords())
 		}
 		d.sendSessionReply(client, protocol.MsgControlStatusResp, sm.RequestID, res, err)
 	case protocol.MsgControlHostReq:
@@ -1409,11 +1439,8 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.ControlSessionsRequest
 		var res protocol.ControlSessionsResponse
 		err := json.Unmarshal(sm.Data, &req)
-		if err == nil && !req.Local && d.passToControl(ctx, client, sm, protocol.MsgControlSessionsResp) {
-			return true
-		}
 		if err == nil {
-			res = d.control.sessions(ctx, client, req)
+			res, err = d.controlSessions(ctx, client, sm, req)
 		}
 		d.sendSessionReply(client, protocol.MsgControlSessionsResp, sm.RequestID, res, err)
 	case protocol.MsgControlTaskRegisterReq:

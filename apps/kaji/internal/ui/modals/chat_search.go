@@ -42,13 +42,13 @@ func chatSearchHints(cx *core.Scope, app *state.AppState) core.Node {
 							core.Each(suggestions.Get,
 								func(s formdata.ChatSearchSuggestion) string { return s.Label },
 								func(cx *core.Scope, item func() formdata.ChatSearchSuggestion, _ func() int) core.Node {
-									s := item()
+									label := item().Label
 									return motion.Action{
-										TestID:  "chat-search-suggest-" + s.Label,
-										Text:    s.Label,
+										TestID:  "chat-search-suggest-" + label,
+										Text:    label,
 										Variant: ui.ButtonOutline,
 										Size:    ui.SizeSmall,
-										OnPress: func() { app.SearchChats(s.Query) },
+										OnPress: func() { app.SearchChats(core.Untracked(cx, item).Query) },
 									}
 								}),
 						},

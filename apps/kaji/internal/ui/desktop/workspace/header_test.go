@@ -34,3 +34,31 @@ func TestHeaderCutsALongPlaceShort(t *testing.T) {
 		}
 	}
 }
+
+// While the state of the checkout is read nothing stands behind the divider, so it is not there either.
+func TestHeaderDividesOnlyWhatIsThere(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Update the charts", Cwd: "/work", CreatedAt: cx.WallTime()}})
+		s.SelectedWorkspaceID.Set("w")
+		return DesktopHeader(cx, s)
+	}, nsgotest.Size(900, 60))
+	app.Settle()
+	if app.Exists("id:ws-header-divider") {
+		t.Error("a divider stands before nothing")
+	}
+	if app.Exists("id:ship-primary") || app.Exists("id:ship-menu") {
+		t.Error("the header offers steps of a checkout it has not read")
+	}
+	app.Post(func() { s.CheckoutStatus.Set(&protocol.CheckoutStatus{IsGitRepo: true, Branch: "main"}) })
+	app.Settle()
+	if !app.Exists("id:ws-header-divider") || !app.Exists("id:btn-branch-switcher") {
+		t.Error("the branch is not set apart from the place")
+	}
+	app.Post(func() { s.CheckoutStatus.Set(nil) })
+	app.Settle()
+	if app.Exists("id:ws-header-divider") {
+		t.Error("the divider stays without the branch")
+	}
+}

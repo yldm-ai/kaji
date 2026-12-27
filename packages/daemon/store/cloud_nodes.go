@@ -42,6 +42,9 @@ type CloudNodeRecord struct {
 	AddedLayers string `json:"addedLayers,omitempty"`
 	// NoAccess has a line for each repository the node could not get access to, as Node.Missing says it; work for one of them tries again.
 	NoAccess string `json:"noAccess,omitempty"`
+	// TokenRepos lists, separated by spaces, the repositories that the node got a GitHub token for. AccessNote is the part of Node.Missing about commits and pull requests, which goes once they work.
+	TokenRepos string `json:"tokenRepos,omitempty"`
+	AccessNote string `json:"accessNote,omitempty"`
 	// Failure is why the node did not come up or was lost; it stays when the machine is gone.
 	Failure string `json:"failure,omitempty"`
 	// CheckedAt is the last answer about the node's activity.

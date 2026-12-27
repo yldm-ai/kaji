@@ -830,7 +830,7 @@ func (r *swarmRound) startWorker(ctx context.Context, t store.SwarmTask, w swarm
 	}
 	req := protocol.CreateSessionRequest{SessionID: w.SessionID, WorkspaceID: w.WorkspaceID, Config: cfg, Prompt: t.Prompt, Budget: r.sw.Budget}
 	if w.ServerID == "" {
-		req.CallerSessionID = r.caller.ID
+		req.CallerSessionID, req.Operation = r.caller.ID, r.sw.Operation
 		_, err := r.s.sessions.Create(req)
 		return err
 	}

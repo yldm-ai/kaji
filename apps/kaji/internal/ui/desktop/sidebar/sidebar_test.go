@@ -33,6 +33,7 @@ func TestDesktopWorkspaceList(t *testing.T) {
 		s.UseWorkbench()
 		s.Projects.Set(projects[:1])
 		s.Workspaces.Set(rows)
+		s.RemoteWorkspaces.Set([]state.HostWorkspace{{HostID: "build", HostName: "Builder", Workspace: protocol.Workspace{ID: "remote", Title: "Release pipeline"}}})
 		s.Sessions.Set(sessions)
 		s.Shell.SidebarShowBranch.Set(true)
 		s.SelectedWorkspaceID.Set(rows[0].ID)
@@ -48,6 +49,11 @@ func TestDesktopWorkspaceList(t *testing.T) {
 	if !app.Exists("id:ws-row-ws-0001 >> text:feat/task-0001") || app.Exists("id:ws-branch-ws-0001") {
 		t.Error("a user title matching the branch should appear exactly once")
 	}
+	status := app.Find("id:ws-state-ws-0005").WindowFrame()
+	counts := app.Find("id:ws-line-counts-ws-0005").WindowFrame()
+	if counts.Origin.Y < status.Origin.Y+status.Size.Height || counts.Origin.X+counts.Size.Width < status.Origin.X {
+		t.Errorf("line counts %+v must sit below the time %+v", counts, status)
+	}
 	list := app.Find("id:sidebar-list").WindowFrame()
 	app.Scroll("id:sidebar-scroll", 480)
 	app.Settle()
@@ -57,5 +63,21 @@ func TestDesktopWorkspaceList(t *testing.T) {
 	}
 	if app.Find("id:nav-home").WindowFrame().Origin.Y != nav.Origin.Y || app.Exists("id:sidebar-list >> id:workbench-navigation") {
 		t.Fatal("navigation moved with the workspace list")
+	}
+	app.Type("id:sidebar-filter", "dependencies")
+	app.Settle()
+	if !app.Exists("id:ws-row-ws-0005") || app.Exists("id:ws-row-ws-0000") {
+		t.Fatal("search by session title did not isolate its workspace")
+	}
+	app.Screenshot("sidebar/filtered")
+	app.Key("escape")
+	app.Settle()
+	if !app.Exists("id:ws-row-ws-0000") || app.Exists("id:sidebar-filter-clear") {
+		t.Fatal("Escape did not restore the workspace list")
+	}
+	app.Type("id:sidebar-filter", "pipeline")
+	app.Settle()
+	if !app.Exists("id:sidebar-host-build") || app.Exists("id:sidebar-no-results") {
+		t.Fatal("a remote match should not show an empty result")
 	}
 }

@@ -391,6 +391,19 @@ func relativeTo(p, root string) string {
 	return p[len(root)+1:]
 }
 
+// In is l, whose path is one of the folder from, with the path the folder to has for the same file.
+func (l Link) In(from, to string) Link {
+	if l.Kind != LinkFile || l.Path == "" || from == to {
+		return l
+	}
+	p := l.Path
+	if p[0] != '/' && !hasWindowsDrive(p) {
+		p = path.Join(strings.ReplaceAll(from, "\\", "/"), p)
+	}
+	l.Path = relativeTo(p, to)
+	return l
+}
+
 // ImageSource says where an image a reply refers to comes from: a URL the platform loads itself (remote), or a file in the workspace the daemon reads (Paseo assistant-image/file-acquisition.ts).
 func ImageSource(src, root string) (remoteURL, workspacePath string) {
 	src = strings.TrimSpace(src)

@@ -1,0 +1,710 @@
+package studio
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"image"
+	"io/fs"
+	"runtime"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+	"unsafe"
+
+	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
+	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+type diagEntry struct {
+	name  string
+	count int
+	bytes int64
+	extra string
+}
+
+func imgDimensions(img image.Image) (w, h int, kind string) {
+	if img == nil {
+		return 0, 0, "nil"
+	}
+	b := img.Bounds()
+	w, h = b.Dx(), b.Dy()
+	switch img.(type) {
+	case *render3d.EncodedImage:
+		return w, h, "encoded"
+	case *render3d.DroppedImage:
+		return w, h, "dropped"
+	case *image.RGBA:
+		return w, h, "rgba"
+	default:
+		return w, h, fmt.Sprintf("%T", img)
+	}
+}
+
+func gpuTexBytes(t *scenemodel.Texture) int64 {
+	if t == nil {
+		return 0
+	}
+	if t.KTX2 != nil && len(t.KTX2.Bytes) > 0 {
+		return int64(len(t.KTX2.Bytes))
+	}
+	w, h, _ := imgDimensions(t.Image)
+	if w <= 0 || h <= 0 {
+		return 0
+	}
+	b := int64(w) * int64(h) * 4
+	if t.Mipmaps {
+		b = b * 4 / 3
+	}
+	return b
+}
+
+func cpuTexBytes(t *scenemodel.Texture) int64 {
+	if t == nil {
+		return 0
+	}
+	var total int64
+	if t.Encoded != nil {
+		total += int64(len(t.Encoded.Bytes))
+	}
+	switch img := t.Image.(type) {
+	case *image.RGBA:
+		total += int64(len(img.Pix))
+	case *render3d.EncodedImage:
+		// EncodedImage stores compressed bytes; estimate from bounds not decoded pixels
+		total += 0
+	}
+	return total
+}
+
+func gpuMeshBytes(m *render3d.Mesh, hasColors, hasOutline, hasTangents, needsUncoloredShadow bool) int64 {
+	nv := int64(len(m.Positions))
+	ni := int64(len(m.Indices))
+	// Standard vertex layout in render3d: pos(12) + norm(12) + uv(8) = 32 bytes/vert; index = 4 bytes
+	// Colored vertex layout: pos(12) + norm(12) + uv(8) + color(16) = 48 bytes/vert
+	var b int64
+	if hasColors {
+		b += nv*48 + ni*4
+		if needsUncoloredShadow {
+			b += nv*32 + ni*4
+		}
+	} else {
+		b += nv*32 + ni*4
+	}
+	if hasTangents {
+		// Tangent buffer: vec4 (16 bytes/vert)
+		b += nv * 16
+	}
+	if hasOutline {
+		// Outline mesh: separate vertex + index buffer (~32 bytes/vert + 4 bytes/idx)
+		b += nv*32 + ni*4
+	}
+	return b
+}
+
+func cpuMeshBytes(m *render3d.Mesh, colors int, skin *scenemodel.PartSkin) int64 {
+	var b int64
+	b += int64(len(m.Positions)) * int64(unsafe.Sizeof(vec{}))
+	b += int64(len(m.Normals)) * int64(unsafe.Sizeof(vec{}))
+	b += int64(len(m.UVs)) * 8
+	b += int64(len(m.UV2s)) * 8
+	b += int64(len(m.Tangents)) * 16
+	b += int64(len(m.Indices)) * 4
+	b += int64(colors) * 16
+	if skin != nil {
+		b += int64(len(skin.Joints)) * 8
+		b += int64(len(skin.Weights)) * 16
+	}
+	return b
+}
+
+func analyzeBuilt(t *testing.T, label string, built *scenemodel.Built, office bool) {
+	t.Helper()
+	t.Logf("\n================ %s ================", label)
+	t.Logf("Drawables: %d, Models: %d, Lights: %d, Meshes counter: %d, Materials counter: %d",
+		len(built.Drawables), len(built.Models), len(built.Lights), built.Meshes, built.Materials)
+
+	// 1. Analyze GPU Mesh Buffers (mirroring scenemodel.acquireMesh dedup)
+	type meshDedupKey struct {
+		meshID  uint32
+		colored bool
+		outline bool
+		skinned *scenemodel.Part
+	}
+	seenMeshes := map[meshDedupKey]bool{}
+	seenMatIDs := map[uint32]bool{}
+
+	var (
+		totalMeshRefs         int
+		uniqueRigidMeshes     int
+		uniqueSkinMeshes      int
+		rigidGPUBytes         int64
+		skinGPUBytes          int64
+		coloredGPUBytes       int64
+		outlineGPUBytes       int64
+		tangentGPUBytes       int64
+		rigidTris, skinTris   int64
+		rigidVerts, skinVerts int64
+		cpuMeshTotal          int64
+		cpuSkinTotal          int64
+		cpuRigidAfterDrop     int64
+	)
+
+	catMeshBytes := map[string]int64{}
+	catMeshCount := map[string]int{}
+	catMeshTris := map[string]int64{}
+	var topMeshes []diagEntry
+
+	classifyObj := func(obj, node string) string {
+		switch {
+		case strings.HasPrefix(obj, "staff_"):
+			return "staff_*"
+		case obj == "ceo" || obj == "mira" || obj == "ken" || obj == "luna" || strings.HasPrefix(obj, "hire"):
+			return "cast_hero"
+		case strings.HasPrefix(node, "detail_"):
+			return "detail_fittings"
+		case strings.HasPrefix(obj, "prop_"):
+			return "prop_*"
+		case strings.HasPrefix(obj, "room_"):
+			return "room_*"
+		case obj == "office_floor" || obj == "office_ceiling":
+			return obj
+		case obj == "waterfront":
+			return "waterfront"
+		default:
+			return "other:" + obj
+		}
+	}
+
+	// Track identical geometry (same positions slice ptr) uploaded under DIFFERENT MeshIDs!
+	posPtrToMeshIDs := map[uintptr]map[uint32]string{}
+
+	for _, d := range built.Drawables {
+		if d == nil {
+			continue
+		}
+		for pi := range d.Parts {
+			p := &d.Parts[pi]
+			totalMeshRefs++
+			seenMatIDs[p.MaterialID] = true
+			skinned := d.Skin != nil && p.Skin != nil
+			colored := len(p.VertexColors) > 0
+			outline := p.Material.HasOutline()
+			tangents := p.Material.NormalTexture != nil && !p.Material.Unlit
+			k := meshDedupKey{meshID: p.MeshID, colored: colored, outline: outline}
+			if skinned {
+				k.skinned = p
+			}
+			if len(p.Mesh.Positions) > 0 {
+				ptr := uintptr(unsafe.Pointer(&p.Mesh.Positions[0]))
+				if posPtrToMeshIDs[ptr] == nil {
+					posPtrToMeshIDs[ptr] = map[uint32]string{}
+				}
+				posPtrToMeshIDs[ptr][p.MeshID] = d.Object + "/" + d.Node.Name
+			}
+
+			// CPU bytes (note: same underlying slice may be shared across parts; we also measure actual heap via ReadMemStats)
+			if seenMeshes[k] {
+				continue
+			}
+			seenMeshes[k] = true
+			mb := gpuMeshBytes(&p.Mesh, colored, outline, tangents, true)
+			tris := int64(len(p.Mesh.Indices) / 3)
+			verts := int64(len(p.Mesh.Positions))
+			cat := classifyObj(d.Object, d.Node.Name)
+			catMeshBytes[cat] += mb
+			catMeshCount[cat]++
+			catMeshTris[cat] += tris
+
+			cbytes := cpuMeshBytes(&p.Mesh, len(p.VertexColors), p.Skin)
+			cpuMeshTotal += cbytes
+			if skinned {
+				uniqueSkinMeshes++
+				skinGPUBytes += mb
+				skinTris += tris
+				skinVerts += verts
+				cpuSkinTotal += cbytes
+			} else {
+				uniqueRigidMeshes++
+				rigidGPUBytes += mb
+				rigidTris += tris
+				rigidVerts += verts
+				cpuRigidAfterDrop += int64(len(p.Mesh.Positions))*12 + int64(len(p.Mesh.Indices))*4
+			}
+			if colored {
+				coloredGPUBytes += mb
+			}
+			if outline {
+				outlineGPUBytes += int64(len(p.Mesh.Positions))*32 + int64(len(p.Mesh.Indices))*4
+			}
+			if tangents {
+				tangentGPUBytes += int64(len(p.Mesh.Positions)) * 16
+			}
+			topMeshes = append(topMeshes, diagEntry{
+				name:  fmt.Sprintf("%s/%s (meshID=%d skin=%v col=%v out=%v tan=%v)", d.Object, d.Node.Name, p.MeshID, skinned, colored, outline, tangents),
+				bytes: mb,
+				extra: fmt.Sprintf("v=%d tri=%d", verts, tris),
+			})
+		}
+	}
+
+	dupGeomMeshes := 0
+	for _, ids := range posPtrToMeshIDs {
+		if len(ids) > 1 {
+			dupGeomMeshes += len(ids) - 1
+		}
+	}
+
+	t.Logf("--- GPU MESH BUFFERS (estimated) ---")
+	t.Logf("Total part refs: %d | Unique GPU mesh slots: %d (rigid=%d, skinned=%d) | Unique MaterialIDs: %d | Same-PosPtr multi-MeshID: %d",
+		totalMeshRefs, uniqueRigidMeshes+uniqueSkinMeshes, uniqueRigidMeshes, uniqueSkinMeshes, len(seenMatIDs), dupGeomMeshes)
+	t.Logf("Total GPU mesh bytes: %.1f MB (rigid=%.1f MB [%d tris, %d verts], skinned=%.1f MB [%d tris, %d verts])",
+		float64(rigidGPUBytes+skinGPUBytes)/(1<<20),
+		float64(rigidGPUBytes)/(1<<20), rigidTris, rigidVerts,
+		float64(skinGPUBytes)/(1<<20), skinTris, skinVerts)
+	t.Logf("  of which colored(dual-upload)=%.1f MB, outline=%.1f MB, tangents=%.1f MB",
+		float64(coloredGPUBytes)/(1<<20), float64(outlineGPUBytes)/(1<<20), float64(tangentGPUBytes)/(1<<20))
+	t.Logf("CPU mesh bytes (unique slots): total=%.1f MB, skinned(retained after drop)=%.1f MB, rigid pos+idx(retained)=%.1f MB",
+		float64(cpuMeshTotal)/(1<<20), float64(cpuSkinTotal)/(1<<20), float64(cpuRigidAfterDrop)/(1<<20))
+
+	var catList []diagEntry
+	for k, v := range catMeshBytes {
+		catList = append(catList, diagEntry{name: k, count: catMeshCount[k], bytes: v, extra: fmt.Sprintf("tris=%d", catMeshTris[k])})
+	}
+	sort.Slice(catList, func(i, j int) bool { return catList[i].bytes > catList[j].bytes })
+	for _, e := range catList {
+		t.Logf("  category %-20s: %6.2f MB (%4d GPU meshes, %s)", e.name, float64(e.bytes)/(1<<20), e.count, e.extra)
+	}
+	sort.Slice(topMeshes, func(i, j int) bool { return topMeshes[i].bytes > topMeshes[j].bytes })
+	t.Logf("  Top 15 largest single GPU mesh slots:")
+	for i := range min(15, len(topMeshes)) {
+		e := topMeshes[i]
+		t.Logf("    %6.2f MB | %s | %s", float64(e.bytes)/(1<<20), e.extra, e.name)
+	}
+
+	// 2. Analyze GPU Textures
+	type texKey struct {
+		ptr  *scenemodel.Texture
+		srgb bool
+	}
+	seenTex := map[texKey]int{}
+	texOwners := map[texKey]string{}
+	texByName := map[string][]*scenemodel.Texture{}
+
+	addTex := func(t *scenemodel.Texture, srgb bool, owner string) {
+		if t == nil {
+			return
+		}
+		k := texKey{ptr: t, srgb: srgb}
+		if seenTex[k] == 0 {
+			texOwners[k] = owner
+			texByName[t.Name] = append(texByName[t.Name], t)
+		}
+		seenTex[k]++
+	}
+
+	for _, d := range built.Drawables {
+		if d == nil {
+			continue
+		}
+		for i := range d.Parts {
+			m := &d.Parts[i].Material
+			owner := d.Object + "/" + d.Node.Name
+			addTex(m.BaseColorTexture, true, owner)
+			addTex(m.MetallicRoughnessTexture, false, owner)
+			addTex(m.NormalTexture, false, owner)
+			addTex(m.OcclusionTexture, false, owner)
+			addTex(m.EmissiveTexture, true, owner)
+		}
+	}
+
+	var totalGPUTex, totalCPUTex int64
+	texCatBytes := map[string]int64{}
+	texCatCount := map[string]int{}
+	var topTex []diagEntry
+	dupNameCount := 0
+	var dupNameBytes int64
+	type contentKey struct {
+		hash    [32]byte
+		srgb    bool
+		mipmaps bool
+	}
+	byHash := map[contentKey][]string{}
+	hashBytes := map[contentKey]int64{}
+
+	for k, refs := range seenTex {
+		tex := k.ptr
+		gb := gpuTexBytes(tex)
+		cb := cpuTexBytes(tex)
+		totalGPUTex += gb
+		totalCPUTex += cb
+		w, h, kind := imgDimensions(tex.Image)
+		if tex.Encoded != nil && len(tex.Encoded.Bytes) > 0 {
+			ck := contentKey{hash: sha256.Sum256(tex.Encoded.Bytes), srgb: k.srgb, mipmaps: tex.Mipmaps}
+			byHash[ck] = append(byHash[ck], fmt.Sprintf("%s(%dx%d)", texOwners[k], w, h))
+			hashBytes[ck] = gb
+		} else if rgba, ok := tex.Image.(*image.RGBA); ok && len(rgba.Pix) > 0 {
+			ck := contentKey{hash: sha256.Sum256(rgba.Pix), srgb: k.srgb, mipmaps: tex.Mipmaps}
+			byHash[ck] = append(byHash[ck], fmt.Sprintf("%s[%s](%dx%d)", texOwners[k], tex.Name, w, h))
+			hashBytes[ck] = gb
+		}
+		cat := "glb_model"
+		switch {
+		case strings.HasPrefix(tex.Name, "studio-"):
+			cat = "display_studio"
+		case strings.HasPrefix(tex.Name, "finish-"):
+			cat = "finish_surface"
+		case strings.HasPrefix(tex.Name, "poster-"):
+			cat = "poster_kind"
+		}
+		texCatBytes[cat] += gb
+		texCatCount[cat]++
+		topTex = append(topTex, diagEntry{
+			name:  fmt.Sprintf("%q (srgb=%v mip=%v %dx%d %s refs=%d owner=%s)", tex.Name, k.srgb, tex.Mipmaps, w, h, kind, refs, texOwners[k]),
+			bytes: gb,
+			extra: fmt.Sprintf("cpu=%.1fMB", float64(cb)/(1<<20)),
+		})
+	}
+
+	for name, list := range texByName {
+		if len(list) > 1 {
+			dupNameCount += len(list) - 1
+			for _, tx := range list[1:] {
+				dupNameBytes += gpuTexBytes(tx)
+			}
+			if name != "" {
+				t.Logf("  [DUP TEX NAME] %q appears %d times (%.1f MB each)", name, len(list), float64(gpuTexBytes(list[0]))/(1<<20))
+			}
+		}
+	}
+
+	var dupHashCount int
+	var dupHashBytes int64
+	for ck, owners := range byHash {
+		if len(owners) > 1 {
+			dupHashCount += len(owners) - 1
+			dupHashBytes += int64(len(owners)-1) * hashBytes[ck]
+			t.Logf("  [DUP CONTENT HASH] %d copies x %.2f MB = %.2f MB wasted: %v",
+				len(owners), float64(hashBytes[ck])/(1<<20), float64(int64(len(owners)-1)*hashBytes[ck])/(1<<20), owners)
+		}
+	}
+
+	t.Logf("--- GPU TEXTURES (estimated) ---")
+	t.Logf("Unique (ptr,srgb) textures: %d | Total GPU tex bytes: %.1f MB | CPU bytes: %.1f MB | Dup-name: %d (%.1f MB) | Dup-content-hash: %d (%.1f MB wasted)",
+		len(seenTex), float64(totalGPUTex)/(1<<20), float64(totalCPUTex)/(1<<20), dupNameCount, float64(dupNameBytes)/(1<<20), dupHashCount, float64(dupHashBytes)/(1<<20))
+	for k, v := range texCatBytes {
+		t.Logf("  tex category %-16s: %6.2f MB (%d textures)", k, float64(v)/(1<<20), texCatCount[k])
+	}
+	sort.Slice(topTex, func(i, j int) bool { return topTex[i].bytes > topTex[j].bytes })
+	t.Logf("  Top 25 largest GPU textures:")
+	for i := range min(25, len(topTex)) {
+		e := topTex[i]
+		t.Logf("    %6.2f MB (%s) | %s", float64(e.bytes)/(1<<20), e.extra, e.name)
+	}
+
+	// Check same-MeshID vs splitSurface impact
+	if office {
+		w := &world{built: built, office: true, room: "lobby"}
+		t0 := time.Now()
+		s := w.officeNodes()
+		tNodes := time.Since(t0)
+		t1 := time.Now()
+		base := s.separateDisplays(built)
+		tSep := time.Since(t1)
+		var sepTexBytes int64
+		sepTexSeen := map[*scenemodel.Texture]bool{}
+		sepPanels := 0
+		for _, feed := range s.feeds {
+			for _, d := range feed.templates {
+				sepPanels++
+				for i := range d.Parts {
+					if tx := d.Parts[i].Material.BaseColorTexture; tx != nil && !sepTexSeen[tx] {
+						sepTexSeen[tx] = true
+						sepTexBytes += cpuTexBytes(tx)
+					}
+				}
+			}
+		}
+		t.Logf("officeNodes: %v | separateDisplays: %v (base=%d drawables, %d feeds, %d panels, retained feed template CPU tex=%.1f MB)",
+			tNodes, tSep, len(base), len(s.feeds), sepPanels, float64(sepTexBytes)/(1<<20))
+	}
+}
+
+func profilePrepareSteps(t *testing.T, label string, office bool, cap staffCapacity, plan *officeLayout, company string) *scenemodel.Built {
+	t.Helper()
+	t.Logf("\n--- Timing breakdown: %s ---", label)
+	tTotal := time.Now()
+	company = companyLook(company)
+	upper := plan.level > 0
+	var files fs.FS = assets
+
+	t0 := time.Now()
+	doc := cloneSceneDoc(embeddedSceneDoc())
+	if office && upper {
+		installAtriumExhibits(doc, company)
+	}
+	if office {
+		furnishLounge(doc, company)
+		if err := cap.expand(doc); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		files = campusStreet(doc, files)
+	}
+	keepStage(doc, office)
+	if !office {
+		files = streetFiles{assets}
+	}
+	tDoc := time.Since(t0)
+
+	t1 := time.Now()
+	stageAssets := loadAssets(files)
+	if !office {
+		if err := city.PrepareDayStreet(stageAssets, doc.Environment); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tStreet := time.Since(t1)
+
+	t2 := time.Now()
+	built, err := scenemodel.Build(doc, scene3d.NewScene().Root(), stageAssets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tBuild := time.Since(t2)
+
+	t3 := time.Now()
+	shadeCast(built, (&world{office: office}).look())
+	tShade := time.Since(t3)
+
+	var tFinish, tRefine, tFittings, tLOD, tPromenade time.Duration
+	if office {
+		sources := furnitureSources(built)
+		tf0 := time.Now()
+		b, err := newFittings(company)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = b
+		display, _ := finishSurfaces(built, company)
+		tFinish = time.Since(tf0)
+
+		tf1 := time.Now()
+		if err := refineOfficeMeshes(built); err != nil {
+			t.Fatal(err)
+		}
+		tRefine = time.Since(tf1)
+
+		// Finish the rest of fitStorey by calling fitStorey-like or just re-measuring via full prepareLevel
+		_ = display
+		tf2 := time.Now()
+		// Actually run addFurnitureDistance on the refined scene
+		if err := addFurnitureDistance(built, sources); err != nil {
+			t.Fatal(err)
+		}
+		tLOD = time.Since(tf2)
+		_ = tFittings
+	} else {
+		tp := time.Now()
+		if err := fitPromenade(built); err != nil {
+			t.Fatal(err)
+		}
+		tPromenade = time.Since(tp)
+	}
+	t.Logf("  doc=%v streetPrep=%v scenemodel.Build=%v shadeCast=%v finishSurfaces=%v refineOfficeMeshes=%v addFurnLOD=%v fitPromenade=%v | sum=%v",
+		tDoc, tStreet, tBuild, tShade, tFinish, tRefine, tLOD, tPromenade, time.Since(tTotal))
+	return built
+}
+
+func TestPerfMemoryDiagnostic(t *testing.T) {
+	if testing.Short() {
+		t.Skip("diagnostic")
+	}
+	// Clear global caches to see cold vs warm
+	surfaceMapCache.Range(func(k, _ any) bool { surfaceMapCache.Delete(k); return true })
+
+	// 1. Campus cold & warm
+	profilePrepareSteps(t, "Campus (cold)", false, staffCapacity{}, storey(false), protocol.StudioKindGame)
+	t0 := time.Now()
+	campus, err := prepareStage(false, staffCapacity{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Campus prepareStage (warm): %v", time.Since(t0))
+	analyzeBuilt(t, "CAMPUS", campus, false)
+
+	// Measure Campus heap before and after DropUploadedData
+	runtime.GC()
+	var mBefore, mAfter runtime.MemStats
+	runtime.ReadMemStats(&mBefore)
+	campus.DropUploadedData()
+	runtime.GC()
+	runtime.ReadMemStats(&mAfter)
+	t.Logf("Campus Go HeapAlloc: beforeDrop=%.1f MB -> afterDrop=%.1f MB",
+		float64(mBefore.HeapAlloc)/(1<<20), float64(mAfter.HeapAlloc)/(1<<20))
+	campus = nil
+	runtime.GC()
+
+	// 2. Office 1F cold & warm
+	profilePrepareSteps(t, "Office 1F (partial steps)", true, staffCapacity{}, building(0, false), protocol.StudioKindGame)
+
+	t1 := time.Now()
+	office1F, err := prepareLevel(true, staffCapacity{}, building(0, false), protocol.StudioKindGame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Office 1F prepareLevel (cold fitting cache): %v", time.Since(t1))
+	t2 := time.Now()
+	office1FWarm, err := prepareLevel(true, staffCapacity{}, building(0, false), protocol.StudioKindGame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Office 1F prepareLevel (warm fitting cache): %v", time.Since(t2))
+	_ = office1FWarm
+	analyzeBuilt(t, "OFFICE 1F (game)", office1F, true)
+
+	runtime.GC()
+	runtime.ReadMemStats(&mBefore)
+	office1F.DropUploadedData()
+	runtime.GC()
+	runtime.ReadMemStats(&mAfter)
+	t.Logf("Office 1F Go HeapAlloc: beforeDrop=%.1f MB -> afterDrop=%.1f MB",
+		float64(mBefore.HeapAlloc)/(1<<20), float64(mAfter.HeapAlloc)/(1<<20))
+	office1F = nil
+	office1FWarm = nil
+	runtime.GC()
+
+	// 3. Office 2F (upper)
+	t3 := time.Now()
+	office2F, err := prepareLevel(true, staffCapacity{}, building(1, true), protocol.StudioKindGame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("Office 2F prepareLevel: %v", time.Since(t3))
+	analyzeBuilt(t, "OFFICE 2F (game)", office2F, true)
+
+	// Measure surfaceMapCache retained size
+	var surfCacheBytes int64
+	surfCacheEntries := 0
+	surfaceMapCache.Range(func(_, v any) bool {
+		tx := v.(*scenemodel.Texture)
+		surfCacheEntries++
+		surfCacheBytes += cpuTexBytes(tx)
+		return true
+	})
+	t.Logf("Global caches: surfaceMapCache=%d entries (%.1f MB)",
+		surfCacheEntries, float64(surfCacheBytes)/(1<<20))
+
+	// Check which models are loaded in Campus vs Office
+	modelsCampus := []string{}
+	c2, _ := prepareStage(false, staffCapacity{}, false)
+	for k := range c2.Models {
+		modelsCampus = append(modelsCampus, k)
+	}
+	slices.Sort(modelsCampus)
+	t.Logf("Campus loaded Models (%d): %v", len(modelsCampus), modelsCampus)
+
+	modelsOffice := []string{}
+	for k := range office2F.Models {
+		modelsOffice = append(modelsOffice, k)
+	}
+	slices.Sort(modelsOffice)
+	t.Logf("Office 2F loaded Models (%d): %v", len(modelsOffice), modelsOffice)
+}
+
+func TestStudioMemoryAndLoadOptimizations(t *testing.T) {
+	// 1. Campus skips the 13 unused legacy room models while keeping their anchor nodes and pre-baked daylight environment.
+	campus, err := prepareStage(false, staffCapacity{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unused := range []string{"hall", "product", "engineering", "launch", "design", "meeting", "lounge", "lobby", "data", "marketing", "support", "ops", "security"} {
+		if campus.Models[unused] != nil {
+			t.Errorf("campus loaded unused legacy model %q", unused)
+		}
+		if campus.Objects[unused] == nil {
+			t.Errorf("campus dropped anchor node %q", unused)
+		}
+	}
+	if campus.Environment.SkyCubemap == nil || campus.Environment.IBLPrefilter == nil || campus.Environment.IBLIntensity < 1 {
+		t.Errorf("campus missing pre-baked daylight IBL: sky=%v prefilter=%v ibl=%.2f",
+			campus.Environment.SkyCubemap != nil, campus.Environment.IBLPrefilter != nil, campus.Environment.IBLIntensity)
+	}
+
+	// 2. Office keeps skinned cast hero triangle count bounded (no 4x subdivision of 94k-tri sculpts)
+	//    and keeps procedural display texture GPU budget compact.
+	office1F, err := prepareLevel(true, staffCapacity{}, building(0, false), protocol.StudioKindGame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heroTris := 0
+	seenTex := map[*scenemodel.Texture]bool{}
+	var displayGPUBytes int64
+	monitorMeshIDs := map[uint32]bool{}
+	monitorScreens := 0
+	for _, d := range office1F.Drawables {
+		switch d.Object {
+		case "ceo", "mira", "ken", "luna", "hire1", "hire2", "hire3":
+			for _, p := range d.Parts {
+				heroTris += len(p.Mesh.Indices) / 3
+			}
+		}
+		for i := range d.Parts {
+			p := &d.Parts[i]
+			if tx := p.Material.BaseColorTexture; tx != nil {
+				if strings.HasPrefix(tx.Name, "studio-") && !seenTex[tx] {
+					seenTex[tx] = true
+					displayGPUBytes += gpuTexBytes(tx)
+				}
+			}
+			if strings.HasPrefix(d.Object, "prop_") && d.Node.Name == "screen" && p.Material.BaseColorTexture != nil && strings.HasPrefix(p.Material.BaseColorTexture.Name, "studio-") {
+				monitorScreens++
+				monitorMeshIDs[p.MeshID] = true
+			}
+		}
+	}
+	if heroTris > 1_200_000 {
+		t.Errorf("office cast hero triangles = %d, want <= 1,200,000", heroTris)
+	}
+	if displayGPUBytes > 60<<20 {
+		t.Errorf("office display texture GPU bytes = %.1f MB, want <= 60 MB", float64(displayGPUBytes)/(1<<20))
+	}
+	if monitorScreens > 10 && len(monitorMeshIDs) >= monitorScreens/2 {
+		t.Errorf("monitor screens did not share UV-remapped meshes: %d unique MeshIDs for %d screens", len(monitorMeshIDs), monitorScreens)
+	}
+
+	// 3. separateDisplays drops unused studio-milestones / studio-review template pixel buffers,
+	//    and progressTexture / reportTexture render compact 384x216 images with shared feed MeshIDs.
+	w := &world{built: office1F, office: true, room: "lobby"}
+	s := w.officeNodes()
+	s.separateDisplays(office1F)
+	for _, key := range []string{"@production"} {
+		feed := s.feeds[key]
+		if feed == nil || len(feed.templates) == 0 {
+			t.Fatalf("missing feed %s", key)
+		}
+		tx := feed.templates[0].Parts[0].Material.BaseColorTexture
+		if _, dropped := tx.Image.(*render3d.DroppedImage); !dropped {
+			t.Errorf("feed %s template texture %q was not dropped", key, tx.Name)
+		}
+		builtFeed, generated := feed.render(ScreenReport{Tasks: 4, Integrated: 2, Running: 1, Blocked: 1}, "1 / 4")
+		if len(generated) == 0 {
+			t.Fatalf("feed %s did not return generated textures", key)
+		}
+		if b := generated[0].Image.Bounds(); b.Dx() != 384 || b.Dy() != 216 {
+			t.Errorf("progressTexture bounds = %v, want 384x216", b)
+		}
+		if len(builtFeed.Drawables) == 0 {
+			t.Fatalf("feed %s rendered zero drawables", key)
+		}
+	}
+	repTex := reportTexture(ScreenReport{Number: 7, Tasks: 5, Integrated: 3, Running: 1, Blocked: 1, Revision: "abc1234", Files: 2, Added: 10, Removed: 4, Check: "OK"}, "BUILDING", false)
+	if b := repTex.Image.Bounds(); b.Dx() != 384 || b.Dy() != 216 {
+		t.Errorf("reportTexture bounds = %v, want 384x216", b)
+	}
+}
+

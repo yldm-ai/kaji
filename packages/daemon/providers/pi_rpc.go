@@ -134,6 +134,17 @@ type piRPCResponse struct {
 	Error   string          `json:"error,omitempty"`
 }
 
+// disposition is what Pi says became of a prompt: "started", or "handled" when a command of an extension answered it and no run follows. It is empty for other answers, before Pi 0.99 and in OMP.
+func (r piRPCResponse) disposition() string {
+	var data struct {
+		Disposition string `json:"disposition"`
+	}
+	if r.Command != "prompt" || len(r.Data) == 0 || json.Unmarshal(r.Data, &data) != nil {
+		return ""
+	}
+	return data.Disposition
+}
+
 func (p *PiRPCProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	return p.run(ctx, req, sink, nil)
 }
@@ -303,6 +314,11 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			}
 		}()
 
+		// Pi goes on after agent_end: it compacts a context that is nearly full, tries again or takes a message that waited. A Pi that says what became of the prompt also says with agent_settled when all of that is done.
+		var (
+			settles bool
+			ended   error
+		)
 		lines := stdiorpc.NewLineReader(stdout)
 		for rawLine := range lines.Lines() {
 			line := bytes.TrimSpace(rawLine)
@@ -330,6 +346,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				case piFrameResponse:
 					var resp piRPCResponse
 					if json.Unmarshal(line, &resp) == nil && resp.ID != "" {
+						settles = settles || resp.disposition() == "started"
 						pendingMu.Lock()
 						ch := pending[resp.ID]
 						pendingMu.Unlock()
@@ -348,6 +365,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			if typ == "response" {
 				var resp piRPCResponse
 				if json.Unmarshal(line, &resp) == nil && resp.ID != "" {
+					settles = settles || resp.disposition() == "started"
 					pendingMu.Lock()
 					ch := pending[resp.ID]
 					pendingMu.Unlock()
@@ -469,15 +487,33 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 					sink.OnNotice("info", p.spec.Label+": compacting context…")
 				}
 			case "compaction_end":
-				if errMsg, _ := raw["errorMessage"].(string); errMsg != "" && compact == nil {
+				if compact != nil {
+					continue
+				}
+				if errMsg, _ := raw["errorMessage"].(string); errMsg != "" {
 					sink.OnNotice("warning", p.spec.Label+": compaction failed: "+errMsg)
+				} else if result, ok := raw["result"].(map[string]any); ok { // one that was stopped has none
+					done := &protocol.CompactionDetail{}
+					if before, ok := finiteNumber(result["tokensBefore"]); ok && before > 0 {
+						done.BeforeTokens = int(before)
+					}
+					if after, ok := finiteNumber(result["estimatedTokensAfter"]); ok && after > 0 {
+						done.AfterTokens = int(after)
+					}
+					reportCompaction(sink, done)
 				}
 			case "agent_end":
-				if willRetry, _ := raw["willRetry"].(bool); willRetry {
+				ended = piRunError(raw)
+				if willRetry, _ := raw["willRetry"].(bool); willRetry || settles {
 					continue
 				}
 				select {
-				case turnDone <- piRunError(raw):
+				case turnDone <- ended:
+				default:
+				}
+			case "agent_settled":
+				select {
+				case turnDone <- ended:
 				default:
 				}
 			case "process_exit":
@@ -550,7 +586,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 	}
 	resMu.Lock()
-	tellPiRefusals(sink, req.Resume, result.Persistence, refused)
+	tellRefusals(sink, req.Resume, result.Persistence, refused)
 	resMu.Unlock()
 
 	var runErr error
@@ -577,7 +613,8 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			promptFields["images"] = images
 		}
 
-		if _, err := call("prompt", promptFields); err != nil {
+		prompted, err := call("prompt", promptFields)
+		if err != nil {
 			if ctx.Err() != nil {
 				abort()
 				err = ctx.Err()
@@ -594,12 +631,14 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			return result, err
 		}
 
-		// 4. Wait for agent_end or context cancellation.
-		select {
-		case runErr = <-turnDone:
-		case <-ctx.Done():
-			abort()
-			runErr = ctx.Err()
+		// 4. Wait for the end of the run or context cancellation. A prompt that a command answered starts none.
+		if prompted.disposition() != "handled" {
+			select {
+			case runErr = <-turnDone:
+			case <-ctx.Done():
+				abort()
+				runErr = ctx.Err()
+			}
 		}
 	}
 

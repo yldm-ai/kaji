@@ -640,7 +640,10 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 			defer cancel()
 		}
 	}
-	persist()
+	// A run taken up at a gate is shown once the gate takes a choice, see execGateState.
+	if run.Status != "waiting_gate" {
+		persist()
+	}
 
 	for {
 		if err := runCtx.Err(); err != nil {

@@ -4,8 +4,6 @@ package providers
 
 import (
 	"encoding/json"
-	"maps"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -32,14 +30,14 @@ type ACPToolCall struct {
 type acpVendor struct {
 	// toolCall rewrites a tool call into the name and detail Kaji shows.
 	toolCall func(call ACPToolCall, previous *ACPToolCall) (string, *protocol.ToolCallDetail)
-	// permission says what a permission request is about, which ACP itself only tells in a title.
-	permission func(kind, cwd string, req *protocol.SessionPermissionRequest)
+	// mcpCall names the server, the tool and the arguments of a call to a tool of an MCP server that the agent sends through a tool of its own.
+	mcpCall func(call ACPToolCall) (server, tool string, args map[string]any)
 	// notification handles a notification the ACP client does not know and reports whether it did.
 	notification func(method string, params json.RawMessage, sink EventSink) bool
 }
 
 var acpVendors = map[string]acpVendor{
-	"antigravity": {toolCall: AntigravityToolCall, permission: antigravityPermission},
+	"antigravity": {toolCall: AntigravityToolCall, mcpCall: antigravityMCPRequest},
 	"hermes":      {toolCall: HermesToolCall},
 	"hoplite":     {notification: HopliteRunPhase},
 }
@@ -272,31 +270,13 @@ func AntigravityToolCall(call ACPToolCall, _ *ACPToolCall) (string, *protocol.To
 	return "", &protocol.ToolCallDetail{Type: protocol.ToolDetailRead, FilePath: path, RawInput: in}
 }
 
-// antigravityPermission names the tool, command or file of a request from agy, whose title is a sentence or the whole command. Without it no policy knows the request, and "allow always" is kept for that one title.
-func antigravityPermission(kind, cwd string, req *protocol.SessionPermissionRequest) {
-	in := req.Input
-	server, _ := in["ServerName"].(string)
-	tool, _ := in["ToolName"].(string)
-	command, isCommand := in["CommandLine"].(string)
-	path, _ := in["Path"].(string)
-	_, writes := in["Content"]
-	switch {
-	case server != "" && tool != "":
-		req.ToolName = "mcp__" + server + "__" + tool
-		req.Input, _ = in["Arguments"].(map[string]any)
-	case server != "" || tool != "":
-	case isCommand && command != "":
-		req.ToolName, req.Command = "run_command", command
-		if dir, _ := in["Cwd"].(string); dir != "" {
-			if !filepath.IsAbs(dir) {
-				dir = filepath.Join(cwd, dir)
-			}
-			req.Input = maps.Clone(in)
-			req.Input["cwd"] = dir
-		}
-	case path != "" && kind == "read" && !writes:
-		req.ToolName, req.FilePath = "read_file", path
+// antigravityMCPRequest reads a call that agy sends as "call_mcp_tool", with the server and the tool in the input. The model writes the input of every tool, so these fields count for this one only.
+func antigravityMCPRequest(call ACPToolCall) (server, tool string, args map[string]any) {
+	if call.Name != "call_mcp_tool" {
+		return "", "", nil
 	}
+	in := inputMap(call.Input)
+	return firstString(in, "ServerName"), firstString(in, "ToolName"), inputMap(in["Arguments"])
 }
 
 // antigravityMCPCall resolves "mcp_<server>_<tool>": the wire uses the same separator inside names and between server and tool, so a server is only named when exactly one configured server matches.
