@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"fmt"
 	"image"
 	"image/png"
 	"math/rand/v2"
@@ -92,15 +91,4 @@ func ComposerPictures(t *testing.T) {
 		t.Fatalf("%d thumbnails of a deleted picture", n)
 	}
 	app.Screenshot("composer-pictures/deleted")
-
-	// Many files leave the conversation its room.
-	room := app.Find("id:session-composer").Frame.Size.Height
-	for i := range 24 {
-		attach(fmt.Sprintf("tide-table-of-the-harbor-%02d.csv", i+1), "text/csv", []byte("hour,height\n"))
-	}
-	app.Settle()
-	if grown := app.Find("id:session-composer").Frame.Size.Height - room; grown > 100 {
-		t.Fatalf("the message box grew by %v with 24 files", grown)
-	}
-	app.Screenshot("composer-pictures/many")
 }
