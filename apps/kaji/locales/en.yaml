@@ -4906,6 +4906,64 @@ daemonStorage:
   message: "Storage"
 daemonStorageShow:
   message: "Show usage"
+dataFileTitle:
+  message: "All data"
+dataFileDetail:
+  message: "Projects, conversations, settings and saved keys in one encrypted file"
+dataFileElsewhere:
+  message: "This daemon was not started by Kaji. Import with kaji daemon import."
+dataFileExport:
+  message: "Export data"
+dataFileImport:
+  message: "Import data"
+dataFileExportHint:
+  message: "Choose a password of at least 8 characters. Without it nobody can open the file, not even you."
+dataFilePassword:
+  message: "Password"
+dataFileAgain:
+  message: "Password again"
+dataFileChoose:
+  message: "Choose where…"
+dataFileOpen:
+  message: "Open"
+dataFileExported:
+  message: "Wrote {file}. Keep the password."
+dataFileMade:
+  message: "Made on {date} by Kaji {version}"
+dataFileReplaces:
+  message: "It replaces the projects, conversations, settings and saved keys on this computer. They are kept, and you can undo the import."
+dataFileMoved:
+  message: "The other computer no longer runs Kaji"
+dataFileMovedDetail:
+  message: "Schedules, bots and waiting messages go on here"
+dataFileBusy:
+  message: "Something is still running here. Let it finish or stop it first."
+dataFileReplace:
+  message: "Replace"
+dataFileImported:
+  message: "The data is here."
+dataFileUndone:
+  message: "The data from before the import is back."
+dataFileStopped:
+  message: "So that nothing runs twice, these are paused or left out: {list}"
+dataFileMissing:
+  message: "Folders of projects that this computer does not have:"
+dataFileSchedules:
+  message: "{count, plural, one {# schedule} other {# schedules}}"
+dataFileBots:
+  message: "{count, plural, one {# bot} other {# bots}}"
+dataFileBoards:
+  message: "{count, plural, one {# board} other {# boards}}"
+dataFileGoals:
+  message: "{count, plural, one {# goal} other {# goals}}"
+dataFileWorkflows:
+  message: "{count, plural, one {# workflow run} other {# workflow runs}}"
+dataFileMessages:
+  message: "{count, plural, one {# waiting message} other {# waiting messages}}"
+dataFileExportShort:
+  message: "Export…"
+dataFileImportShort:
+  message: "Import…"
 storageConversations:
   message: "Conversations"
 storageSearch:

@@ -4805,6 +4805,64 @@ daemonStorage:
   message: "存储空间"
 daemonStorageShow:
   message: "查看占用"
+dataFileTitle:
+  message: "全部数据"
+dataFileDetail:
+  message: "项目、对话、设置和保存的密钥，放在一个加密文件里"
+dataFileElsewhere:
+  message: "这个守护进程不是由 Kaji 启动的，请用 kaji daemon import 导入。"
+dataFileExport:
+  message: "导出数据"
+dataFileImport:
+  message: "导入数据"
+dataFileExportHint:
+  message: "请设置至少 8 个字符的密码。没有密码，任何人都打不开这个文件，你自己也不行。"
+dataFilePassword:
+  message: "密码"
+dataFileAgain:
+  message: "再次输入密码"
+dataFileChoose:
+  message: "选择位置…"
+dataFileOpen:
+  message: "打开"
+dataFileExported:
+  message: "已写入 {file}。请保管好密码。"
+dataFileMade:
+  message: "由 Kaji {version} 于 {date} 生成"
+dataFileReplaces:
+  message: "它会替换这台电脑上的项目、对话、设置和保存的密钥。原来的数据会保留，可以撤销。"
+dataFileMoved:
+  message: "另一台电脑不再运行 Kaji"
+dataFileMovedDetail:
+  message: "定时任务、机器人和等待发送的消息会在这里继续"
+dataFileBusy:
+  message: "这里还有任务在运行，请等它结束或先停止它。"
+dataFileReplace:
+  message: "替换"
+dataFileImported:
+  message: "数据已导入。"
+dataFileUndone:
+  message: "已恢复导入前的数据。"
+dataFileStopped:
+  message: "为避免重复运行，以下内容已暂停或略去：{list}"
+dataFileMissing:
+  message: "这台电脑上没有的项目文件夹："
+dataFileSchedules:
+  message: "{count} 个定时任务"
+dataFileBots:
+  message: "{count} 个机器人"
+dataFileBoards:
+  message: "{count} 个看板"
+dataFileGoals:
+  message: "{count} 个目标"
+dataFileWorkflows:
+  message: "{count} 次工作流运行"
+dataFileMessages:
+  message: "{count} 条等待发送的消息"
+dataFileExportShort:
+  message: "导出…"
+dataFileImportShort:
+  message: "导入…"
 storageConversations:
   message: "对话"
 storageSearch:
