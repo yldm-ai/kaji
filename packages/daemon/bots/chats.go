@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -52,7 +53,11 @@ type chats struct {
 	plugins map[string]string
 	// answered is per session the last turn whose answer went out: a turn is reported once more after a compaction.
 	answered map[string]string
-	done     sync.WaitGroup
+	// asks are per session the request that its chat can answer.
+	asks map[string]*chatAsk
+	// halted are the sessions whose turn a chat stopped. The command was answered, so the turn's end is not reported to the chat as well.
+	halted map[string]bool
+	done   sync.WaitGroup
 }
 
 type chatRun struct {
@@ -304,7 +309,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		return
 	}
 	s.rememberChat(conn, m, who)
-	conversation := connID + ":" + chatPart.Replace(m.Chat) + ":" + chatPart.Replace(m.Thread)
+	conversation := chatConversation(connID, m.Address)
 	limit := "bot:" + connID
 	if conn.Kind == protocol.BotConnectorPlugin {
 		limit += ":" + m.Chat
@@ -318,15 +323,32 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 		delete(run.flooded, m.Chat)
 	}
 	s.chats.mu.Unlock()
+	home := chatAddress(connID, chatHome(conn.Kind, m.Address))
+	command, rest, _ := strings.Cut(m.Text, " ")
+	rest = strings.TrimSpace(rest)
 	switch say := func(text string) { s.sendChat(run, connID, m.Address, text) }; {
 	case flooded && told:
 	case flooded:
 		say("Too many messages at once. Try again in a minute.")
-	case m.Text == "/start":
-		say("Write what you want to ask. /new starts a new conversation.")
+	case m.Text == "/start", m.Text == "/help":
+		say(chatHelp())
 	case m.Text == "/new":
 		s.endChat(conversation)
 		say("New conversation.")
+	case m.Text == "/stop":
+		if s.stopChat(run, conversation) {
+			say("Stopped.")
+		} else {
+			say("Nothing is running.")
+		}
+	case command == "/model":
+		say(s.chooseModel(run.ctx, conn, who, conversation, home, rest))
+	case command == "/approve", command == "/deny", command == "/answer":
+		say(s.decideInChat(conn, m.From, conversation, command, rest))
+	case m.Text == "/threads":
+		say(s.listThreads(conversation))
+	case command == "/continue" && len(strings.Fields(rest)) < 2:
+		say(s.continueThread(conn, conversation, home, rest))
 	case m.Text == "" && len(m.Files) == 0:
 		say("This kind of message cannot be read here.")
 	default:
@@ -351,8 +373,13 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 				done()
 				return
 			}
+			setup, err := s.chatSetup(home, b)
+			if err != nil {
+				done()
+				return
+			}
 			var problem string
-			if text, files, problem = s.readChatFiles(run.ctx, connID, b.Dir, m); problem != "" {
+			if text, files, problem = s.readChatFiles(run.ctx, connID, setup, m); problem != "" {
 				say(problem)
 			}
 			if text == "" && len(files) == 0 {
@@ -366,7 +393,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 			Source:         string(conn.Kind) + ":" + outsideName(m.Chat),
 			AskedBy:        name,
 			UntrustedInput: true,
-		}, &outsideMessage{conversation: conversation, ref: ref, service: service, files: files})
+		}, &outsideMessage{conversation: conversation, chat: home, topic: cmp.Or(chatTopic(m.Text), "(only files)"), ref: ref, service: service, files: files})
 		if err != nil {
 			slog.Warn("bots: a chat message could not be given to the bot", "connector", connID, "error", err)
 			done()
@@ -473,10 +500,10 @@ func (s *Service) forgetRefused(rule protocol.BotAccessRule) {
 	}
 }
 
-// outsideMessage is a message from a chat service: the conversation it belongs to, whose session it continues, its own reference, which becomes the ID of the session's message, and its files.
+// outsideMessage is a message from a chat service: the conversation it belongs to, whose session it continues, the chat whose settings it has, how it begins, its own reference, which becomes the ID of the session's message, and its files.
 type outsideMessage struct {
-	conversation, ref, service string
-	files                      []protocol.SessionAttachment
+	conversation, chat, topic, ref, service string
+	files                                   []protocol.SessionAttachment
 }
 
 // chatPart keeps an ID with a colon in one piece where IDs are joined with colons.
@@ -526,6 +553,9 @@ func (s *Service) askSession(id, prompt string, outside *outsideMessage) (protoc
 	if _, err := s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: id, Labels: map[string]string{chatDueLabel: outside.ref}}); err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
+	s.chats.mu.Lock()
+	delete(s.chats.halted, id)
+	s.chats.mu.Unlock()
 	return s.deps.Sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: prompt, Attachments: outside.files, ClientMessageID: outside.ref, ActiveTurnBehavior: "queue"})
 }
 
@@ -536,10 +566,67 @@ func (s *Service) endChat(conversation string) {
 		if !ok {
 			return
 		}
-		if _, err := s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: a.ID, Labels: map[string]string{chatLabel: ""}}); err != nil {
+		if _, err := s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: a.ID, Labels: map[string]string{chatLabel: "", chatPastLabel: conversation}}); err != nil {
 			return
 		}
 	}
+}
+
+// chatCommands are the commands of a chat besides /start and /help, as /help lists them.
+var chatCommands = []struct{ name, does string }{
+	{"/new", "starts a new conversation."},
+	{"/stop", "stops what is running."},
+	{"/threads", "lists the conversations before."},
+	{"/continue", "goes back to the last one, or to one by its number."},
+	{"/model", "lists the models and changes the one in use."},
+}
+
+func chatHelp() string {
+	var b strings.Builder
+	b.WriteString("Write what you want to ask.")
+	for _, c := range chatCommands {
+		b.WriteString("\n" + c.name + " " + c.does)
+	}
+	return b.String()
+}
+
+// stopChat ends what the conversation set going, drops its messages that still wait, and reports whether there was anything. A conversation that began anew can still owe it answers of the sessions before.
+func (s *Service) stopChat(run *chatRun, conversation string) bool {
+	asked := chatPrefix + conversation + ":"
+	stopped := false
+	for _, a := range s.deps.Sessions.List("", false) {
+		if a.Labels[chatLabel] != conversation && !strings.HasPrefix(a.Labels[chatDueLabel], asked) {
+			continue
+		}
+		s.chats.mu.Lock()
+		s.chats.halted[a.ID] = true
+		s.chats.mu.Unlock()
+		for _, q := range a.QueuedMessages {
+			if strings.HasPrefix(q.ClientMessageID, asked) {
+				if _, err := s.deps.Sessions.RemoveQueuedMessage(a.ID, q.ID); err == nil {
+					stopped = true
+				}
+			}
+		}
+		if strings.HasPrefix(a.Labels[chatDueLabel], asked) {
+			_, _ = s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: a.ID, Labels: map[string]string{chatDueLabel: ""}})
+		}
+		_, waits := s.deps.Sessions.PendingResume(a.ID)
+		held := s.deps.Sessions.Stopped(a.ID)
+		s.deps.Sessions.StopWork(a.ID)
+		// A session with nothing to stop is not held.
+		stopped = stopped || waits || !held && s.deps.Sessions.Stopped(a.ID)
+	}
+	s.chats.mu.Lock()
+	defer s.chats.mu.Unlock()
+	for ref, stop := range run.typing {
+		if strings.HasPrefix(ref, asked) {
+			stop()
+			delete(run.typing, ref)
+		}
+	}
+	maps.DeleteFunc(run.asked, func(ref string, _ chatapp.Person) bool { return strings.HasPrefix(ref, asked) })
+	return stopped
 }
 
 // TurnCut answers for a turn that ended with the previous daemon, which nobody could hear.
@@ -576,8 +663,11 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 		return
 	}
 	s.chats.mu.Lock()
-	again := ev.TurnID != "" && s.chats.answered[ev.Session.ID] == ev.TurnID
+	again := ev.TurnID != "" && s.chats.answered[ev.Session.ID] == ev.TurnID || ev.Canceled && s.chats.halted[ev.Session.ID]
 	s.chats.answered[ev.Session.ID] = ev.TurnID
+	if ev.Canceled {
+		delete(s.chats.halted, ev.Session.ID)
+	}
 	run := s.chats.runs[connID]
 	s.chats.mu.Unlock()
 	if again {
@@ -597,10 +687,10 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 	}
 	var files []string
 	if !ev.Canceled && !ev.Failed {
-		text, files = chatUploads(ev.Session.Cwd, text)
+		text, files = chatUploads(ev.Session.Cwd, chatFolder(ev.Session), text)
 	}
 	if s.deps.RedactOutput != nil {
-		text = s.deps.RedactOutput(ev.Session.WorkspaceID, text)
+		text = s.deps.RedactOutput(s.secretsOf(ev.Session), text)
 	}
 	text = protocol.MaskKeys(text)
 	if ref == due {
@@ -614,7 +704,7 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 		if text != "" {
 			s.sendChat(run, connID, to, text)
 		}
-		s.sendChatFiles(run, connID, to, ev.Session.WorkspaceID, ev.Session.Cwd, files)
+		s.sendChatFiles(run, connID, to, ev.Session, files)
 	}
 }
 
@@ -635,20 +725,6 @@ func (s *Service) mayStillAsk(connID string, who chatapp.Person) bool {
 	}
 	allowed, err := s.chatCallerAllowed(conn, who)
 	return err == nil && allowed
-}
-
-// askInKaji tells the person who asked that the work waits for the owner.
-func (s *Service) askInKaji(sig session.AttentionSignal) {
-	connID, to, ok := parseChatRef(sig.Session.Labels[chatDueLabel])
-	if !ok || sig.Reason != protocol.AttentionPermission {
-		return
-	}
-	s.chats.mu.Lock()
-	run := s.chats.runs[connID]
-	s.chats.mu.Unlock()
-	if run != nil {
-		s.sendChat(run, connID, to, "This waits for an approval in Kaji.")
-	}
 }
 
 func (s *Service) sendChat(run *chatRun, connID string, to chatapp.Address, text string) {

@@ -15,28 +15,37 @@ func HasCodeFonts(cx *core.Scope) bool {
 	return cx.Env().Desktop() && cx.Env().OS() != core.OSWeb
 }
 
+// interfaceFontRow chooses the font of the interface among this computer's.
+func interfaceFontRow(cx *core.Scope, app *state.AppState) core.Node {
+	return fontRow(cx, app, "interface-font", func() string { return locales.SettingsInterfaceFont(cx) }, app.InterfaceFont, state.InterfaceFonts)
+}
+
 // codeFontRow chooses the font of code among this computer's monospaced ones.
 func codeFontRow(cx *core.Scope, app *state.AppState) core.Node {
+	return fontRow(cx, app, "code-font", func() string { return locales.SettingsCodeFont(cx) }, app.CodeFont, state.MonospacedFonts)
+}
+
+func fontRow(cx *core.Scope, app *state.AppState, id string, title func() string, font *core.Persisted[string], installed func() []string) core.Node {
 	if !HasCodeFonts(cx) {
 		return nil
 	}
 	fonts := core.NewSignalFunc(cx, []string(nil), slices.Equal)
 	go func() {
-		names := state.MonospacedFonts()
+		names := installed()
 		cx.Post(func() { fonts.Set(names) })
 	}()
-	return settingItem(cx, app, "appearance.code-font", motion.FormRow{
-		TitleFunc: func() string { return locales.SettingsCodeFont(cx) },
+	return settingItem(cx, app, "appearance."+id, motion.FormRow{
+		TitleFunc: title,
 		Control: motion.Select[string]{
-			TestID:     "settings-code-font",
+			TestID:     "settings-" + id,
 			Searchable: true,
-			Value:      app.CodeFont.Get,
-			OnChange:   func(v string) { _ = app.CodeFont.Set(v) },
+			Value:      font.Get,
+			OnChange:   func(v string) { _ = font.Set(v) },
 			OptionsFunc: func() []ui.Option[string] {
 				opts := []ui.Option[string]{{Label: locales.TerminalFontSystem(cx)}}
 				names := fonts.Get()
 				// A chosen font stays in the list when it is not installed any more, or not listed yet.
-				if chosen := app.CodeFont.Get(); chosen != "" && !slices.Contains(names, chosen) {
+				if chosen := font.Get(); chosen != "" && !slices.Contains(names, chosen) {
 					opts = append(opts, ui.Option[string]{Value: chosen, Label: chosen})
 				}
 				for _, name := range names {

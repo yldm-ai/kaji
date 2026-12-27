@@ -1041,6 +1041,8 @@ type attachState struct {
 	Harness    []providers.HarnessProcess      `json:"harness,omitempty"`
 	// IdleSince is when the last turn ended; zero while one runs, before the first one and from workers that do not say.
 	IdleSince time.Time `json:"idleSince,omitzero"`
+	// Mode is the session mode that the latest turn of a daemon began in; empty from workers that do not say.
+	Mode string `json:"mode,omitempty"`
 }
 
 type turnState struct {

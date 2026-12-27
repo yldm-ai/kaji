@@ -87,6 +87,11 @@ func (b *phoneBrowser) address(cx *core.Scope) core.Node {
 			return phone.IconButton{TestID: id, Icon: icon, Label: reviewdata.Saying(cx, label), OnPress: act}
 		}}
 	}
+	// The keyboard for addresses has no space key.
+	keyboard, hint := core.KeyboardURL, func() string { return "localhost:3000" }
+	if b.App.BrowserSearch.GetUntracked() != "" {
+		keyboard, hint = core.KeyboardDefault, func() string { return locales.BrowserSearchPlaceholder(cx) }
+	}
 	return core.View{TestID: "browser-navigation", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, MinHeight: core.Pt(56)}, StyleFunc: func() core.Style {
 		// The icons' targets reach past the margin they stand on.
 		if open() {
@@ -97,7 +102,7 @@ func (b *phoneBrowser) address(cx *core.Scope) core.Node {
 		step(lucide.ArrowLeft, locales.BrowserBack, "browser-back", b.on(func(r *core.Ref) { r.GoBack() })),
 		step(lucide.ArrowRight, locales.BrowserForward, "browser-forward", b.on(func(r *core.Ref) { r.GoForward() })),
 		b.Bar.Around(core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-			phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: core.KeyboardURL, Value: b.Bar.Text.Get, OnChange: b.Bar.Typed, OnSubmit: func() { b.Bar.Submit(b.Bar.Text.GetUntracked()); cx.DismissKeyboard() }, Placeholder: func() string { return "localhost:3000" }},
+			phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: keyboard, Value: b.Bar.Text.Get, OnChange: b.Bar.Typed, OnSubmit: func() { b.Bar.Submit(b.Bar.Text.GetUntracked()); cx.DismissKeyboard() }, Placeholder: hint},
 		),
 		step(lucide.RotateCw, locales.BrowserReload, "browser-reload", func() { b.App.Browser.Reload(core.Untracked(cx, b.ActiveID)) }),
 	}}

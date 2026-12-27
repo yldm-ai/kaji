@@ -16,7 +16,7 @@ import (
 
 // CommitFiles covers a chosen commit: its files stand in a folder tree beside their diffs, to read only, a large generated file loads when asked for, and a file opens as it was after the commit although the file on disk has moved on. A commit that cannot be read says why.
 func CommitFiles(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1280, 900)
+	app, d := fixture.StartTestApp(t, 1840, 900)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)

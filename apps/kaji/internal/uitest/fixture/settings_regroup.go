@@ -24,7 +24,8 @@ func SelectSettingsSection(app *nsgotest.App, id string) {
 			continue
 		}
 		group := "id:settings-group-" + string(sec.Group)
-		app.WaitFor(group, 5*time.Second)
+		// Kaji Desktop lists every page.
+		app.WaitUntil(5*time.Second, func() bool { return app.Exists(group) || len(app.QueryMounted(row)) > 0 })
 		if len(app.QueryMounted(row)) == 0 {
 			press(group)
 		}
