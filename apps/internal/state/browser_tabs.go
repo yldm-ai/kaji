@@ -105,6 +105,8 @@ type BrowserState struct {
 	awake *core.Signal[map[string]bool]
 	// uses maps a session ID to the tab it works in during its turn.
 	uses *core.Signal[map[string]browserUse]
+	// control says which tabs wait for the user.
+	control browserControl
 
 	// Touched only on the UI goroutine.
 	seq     int
@@ -166,6 +168,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		awake:      core.NewSignalFunc(s.Scope, map[string]bool{}, nil),
 		rest:       newPageRest(),
 		uses:       core.NewSignalFunc(s.Scope, map[string]browserUse{}, nil),
+		control:    newBrowserControl(s.Scope),
 		HostLabel:  fmt.Sprintf("%s · Kaji (%s)", host, instance[:4]),
 		instanceID: instance,
 		refs:       map[string]*core.Ref{},
@@ -188,7 +191,7 @@ func newBrowserState(s *AppState) *BrowserState {
 }
 
 // browserTabCommands run without a web view; the rest need the browser pane mounted.
-var browserTabCommands = []string{protocol.BrowserCmdListTabs, protocol.BrowserCmdNewTab, protocol.BrowserCmdCloseTab, protocol.BrowserCmdResize}
+var browserTabCommands = []string{protocol.BrowserCmdListTabs, protocol.BrowserCmdNewTab, protocol.BrowserCmdCloseTab, protocol.BrowserCmdResize, protocol.BrowserCmdHandOver, protocol.BrowserCmdWaitForUser}
 
 // registerBrowserHost advertises this window to the daemon's browser tool broker. It may be called from a connection goroutine, so the web view capability is read on the scope's goroutine.
 func (b *BrowserState) registerBrowserHost(cl *client.Client) {
@@ -381,6 +384,7 @@ func (b *BrowserState) removeTab(id string) {
 		}
 		return out
 	})
+	b.dropControl(id)
 	b.dropForwards(id)
 	b.endReturns(func(r *signInReturn) bool { return r.tab == id })
 	b.dropConsole(id)
@@ -622,6 +626,15 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 		b.noteUse(req.SessionID, tab.ID)
 	}
 	switch cmd.Command {
+	case protocol.BrowserCmdHandOver, protocol.BrowserCmdWaitForUser:
+		b.answerUserCommand(req, tab)
+		return
+	}
+	if f := b.refusal(req); f != nil {
+		b.reply(*f)
+		return
+	}
+	switch cmd.Command {
 	case protocol.BrowserCmdCloseTab:
 		b.removeTab(tab.ID)
 		b.reply(protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: cmd.Command, BrowserID: tab.ID}))
@@ -812,6 +825,11 @@ func (b *BrowserState) runPageCommand(req protocol.BrowserAutomationRequest, loa
 		case <-time.After(10 * time.Second):
 		}
 	}
+	// The user may have taken the tab over while the command waited for its turn or its page.
+	if f := b.guard(req, ""); f != nil {
+		b.reply(*f)
+		return
+	}
 	began := false
 	if cmd.Command != protocol.BrowserCmdScreenshot {
 		_, err := b.eval(id, browserauto.BeginCommandScript, 3*time.Second)
@@ -823,6 +841,10 @@ func (b *BrowserState) runPageCommand(req protocol.BrowserAutomationRequest, loa
 		if raw, err := b.eval(id, browserauto.EndCommandScript, 2*time.Second); err == nil {
 			resp.Dialogs = browserauto.ParseDialogs(raw)
 		}
+	}
+	if taken, _ := onUI(b, time.Second, func() bool { return b.userTookOver(id) }); taken && resp.OK {
+		// What the command read may already be the user's.
+		resp = protocol.BrowserFailure(req.RequestID, protocol.BrowserErrUserControl, "The user took this tab over while the command ran, so it may have run in part. Call browser_wait_for_user with this browserId, then check the page with browser_snapshot.", false)
 	}
 	b.reply(resp)
 }
@@ -869,6 +891,10 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 				f = fail(protocol.BrowserErrTimeout, fmt.Sprintf("Browser element %s never became actionable: %s.", ref, a.Detail), true)
 			}
 			return a, &f
+		}
+		// Waiting for the element took a while.
+		if f := b.guard(req, ""); f != nil {
+			return a, f
 		}
 		return a, nil
 	}
@@ -1031,6 +1057,9 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		if f != nil {
 			return *f
 		}
+		if f := b.guard(req, browserauto.PaymentScript(expr, true, a.X, a.Y, false, false)); f != nil {
+			return *f
+		}
 		click := browserClickInput(a.X, a.Y, cmd.Button, cmd.DoubleClick, cmd.Modifiers)
 		if canSendInput(click) {
 			if err := sendInput(click); err != nil {
@@ -1075,6 +1104,13 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 				return *f
 			}
 			if f := runRef(browserauto.FocusScript(expr), cmd.Ref); f != nil {
+				return *f
+			}
+		}
+		// Enter and Space press what has the keyboard, and Enter sends its form. Typed text can hold a line break, which does the same.
+		if cmd.Command == protocol.BrowserCmdType && strings.ContainsAny(cmd.Text, "\r\n") || cmd.Command == protocol.BrowserCmdKeypress && pressesControl(cmd.Key) {
+			sends := cmd.Command == protocol.BrowserCmdType || !strings.HasSuffix(cmd.Key, " ") && !strings.Contains(strings.ToLower(cmd.Key), "space")
+			if f := b.guard(req, browserauto.PaymentScript("", false, 0, 0, sends, false)); f != nil {
 				return *f
 			}
 		}
@@ -1140,6 +1176,9 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		if f != nil {
 			return *f
 		}
+		if f := b.guard(req, browserauto.PaymentScript(src, true, sa.X, sa.Y, false, false)); f != nil {
+			return *f
+		}
 		if drag := browserDragInputs(sa.X, sa.Y, ta.X, ta.Y); canSendInput(drag...) {
 			if err := sendInput(drag...); err != nil {
 				return pageErr(err)
@@ -1192,6 +1231,9 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 			if expr, f = resolve(cmd.Ref); f != nil {
 				return *f
 			}
+		}
+		if f := b.guard(req, browserauto.PaymentScript("", false, 0, 0, false, true)); f != nil {
+			return *f
 		}
 		fn := strings.TrimRight(strings.TrimSpace(cmd.Function), ";")
 		var r browserauto.EvaluateResult
@@ -1352,6 +1394,15 @@ func (b *BrowserState) screenshot(id string, fullPage bool) ([]byte, int, int, b
 	_, _ = b.eval(id, browserauto.ScrollToScript(m.ScrollX, m.ScrollY), 3*time.Second)
 	data, w, h, dropped, err := browserauto.StitchPNGWithin(segments, m.InnerHeight, protocol.BrowserScreenshotMaxBytes)
 	return data, w, h, truncated || dropped, err
+}
+
+// pressesControl reports whether a key can press a button or send a form. A key may come with modifiers, such as "Control+Enter".
+func pressesControl(key string) bool {
+	if key == " " {
+		return true
+	}
+	key = strings.ToLower(key[strings.LastIndex(key, "+")+1:])
+	return slices.Contains([]string{"enter", "return", "numpadenter", "space", "spacebar", " ", "\r", "\n"}, key)
 }
 
 // browserClickInput is a click at x, y as trusted input: the button ("left", "right" or "middle"), twice for a double click, with the modifier keys held ("Alt", "Control", "Meta", "Shift"; Meta is the platform key, Command on macOS).

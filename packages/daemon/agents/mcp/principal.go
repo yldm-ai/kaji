@@ -201,7 +201,10 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"cloudflare_purge_cache": protocol.PermDaemonManage,
 	"cloudflare_d1_query":    protocol.PermDaemonManage,
 
-	// Visuals. They are only registered for Kaji sessions, so outside principals never see them.
+	"browser_hand_over":     protocol.PermWorkspaceWrite,
+	"browser_wait_for_user": protocol.PermWorkspaceRead,
+
+	// Visuals. render_visual is only registered for Kaji sessions, so outside principals never see it.
 	"render_visual": protocol.PermWorkspaceWrite,
 	"make_picture":  protocol.PermWorkspaceWrite,
 }

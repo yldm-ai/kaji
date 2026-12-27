@@ -5843,6 +5843,39 @@ browserSessionTab:
 browserMiniOpen:
   message: "{page}: open in the Browser pane"
   description: "Label of the small view of the page a session works in, over its conversation. {page} is the title of the page."
+browserControlTake:
+  message: "Take over"
+  description: "Button over a page a session works in: from now on only the user acts in it."
+browserControlTaken:
+  message: "You have control"
+browserControlTakenDetail:
+  message: "Sessions can neither see nor use this page until you give it back."
+browserControlGiveBack:
+  message: "Give back"
+  description: "Button that ends browserControlTake: the session goes on in the page."
+browserControlAskedTitle:
+  message: "Needs you in the browser"
+  description: "A session asks the user to do something in a page, such as signing in. Its title can follow."
+browserControlDone:
+  message: "Done"
+  description: "Button: the user has done what the session asked for in the page, which the session gets back."
+browserControlDecline:
+  message: "Decline"
+browserPayTitle:
+  message: "Allow a payment at {site}?"
+  description: "{site} is the address of a shop, such as shop.example."
+browserPayPress:
+  message: "The session wants to press “{button}”."
+  description: "{button} is the text of the button in the page."
+browserPayStep:
+  message: "The session wants to act on a page that takes payments."
+browserPayAmount:
+  message: "The page says {amount}."
+  description: "{amount} is a price as the page shows it, such as $42.10."
+browserPayNoAmount:
+  message: "Check the amount in the page."
+browserPayApprove:
+  message: "Allow once"
 browserViewportReset:
   message: Reset viewport
 linkOpenInKaji:

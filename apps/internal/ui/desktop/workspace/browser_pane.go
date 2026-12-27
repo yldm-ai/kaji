@@ -261,6 +261,9 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 									}
 								},
 							},
+							core.Show{When: func() bool { return br.CanTakeOver(activeID()) }, Then: func(cx *core.Scope) core.Node {
+								return motion.Action{TestID: "browser-take-over", TextFunc: func() string { return locales.BrowserControlTake(cx) }, Icon: lucide.Hand, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { br.TakeOver(core.Untracked(cx, activeID)) }}
+							}},
 							profiles.Menu(cx, false),
 							motion.IconButton{
 								TestID:    "browser-open-system",
@@ -295,6 +298,7 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				}
 			}},
+			workspace.BrowserControl(cx, app, activeID),
 			// Quick localhost pills from running scripts
 			core.Show{
 				When: func() bool {

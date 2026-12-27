@@ -630,6 +630,9 @@ var Parameters = map[string][]string{
 	"BrowserMiniOpen":                   {"page"},
 	"SignInReturns":                     {"port", "computer"},
 	"SignInPortTaken":                   {"port"},
+	"BrowserPayTitle":                   {"site"},
+	"BrowserPayPress":                   {"button"},
+	"BrowserPayAmount":                  {"amount"},
 	"BrowserWindowHeld":                 {"address"},
 	"BrowserDownloaded":                 {"name"},
 	"BrowserDownloadFailed":             {"name", "error_"},
@@ -1508,6 +1511,9 @@ type Translation struct {
 	BrowserMiniOpen                   func(page string) string
 	SignInReturns                     func(port string, computer string) string
 	SignInPortTaken                   func(port string) string
+	BrowserPayTitle                   func(site string) string
+	BrowserPayPress                   func(button string) string
+	BrowserPayAmount                  func(amount string) string
 	BrowserWindowHeld                 func(address string) string
 	BrowserDownloaded                 func(name string) string
 	BrowserDownloadFailed             func(name string, error_ string) string
@@ -4324,6 +4330,16 @@ const (
 	textPluginsColorThemeDefault
 	textPluginsActions
 	textBrowserSessionTab
+	textBrowserControlTake
+	textBrowserControlTaken
+	textBrowserControlTakenDetail
+	textBrowserControlGiveBack
+	textBrowserControlAskedTitle
+	textBrowserControlDone
+	textBrowserControlDecline
+	textBrowserPayStep
+	textBrowserPayNoAmount
+	textBrowserPayApprove
 	textBrowserViewportReset
 	textLinkOpenInKaji
 	textLinkOpenInSystem
@@ -9148,6 +9164,16 @@ var keyOfText = [numTexts]string{
 	"pluginsColorThemeDefault",
 	"pluginsActions",
 	"browserSessionTab",
+	"browserControlTake",
+	"browserControlTaken",
+	"browserControlTakenDetail",
+	"browserControlGiveBack",
+	"browserControlAskedTitle",
+	"browserControlDone",
+	"browserControlDecline",
+	"browserPayStep",
+	"browserPayNoAmount",
+	"browserPayApprove",
 	"browserViewportReset",
 	"linkOpenInKaji",
 	"linkOpenInSystem",
@@ -13970,6 +13996,16 @@ Color theme
 Default
 Actions
 Opened by session
+Take over
+You have control
+Sessions can neither see nor use this page until you give it back.
+Give back
+Needs you in the browser
+Done
+Decline
+The session wants to act on a page that takes payments.
+Check the amount in the page.
+Allow once
 Reset viewport
 Open in Kaji's browser
 Open in the system browser
@@ -18792,6 +18828,16 @@ Kaji のセットアップに失敗しました
 デフォルト
 アクション
 セッションが開いたタブ
+引き継ぐ
+あなたが操作中
+返すまで、セッションはこのページを見ることも操作することもできません。
+返す
+ブラウザーで操作が必要です
+完了
+拒否
+セッションが支払いのあるページを操作しようとしています。
+金額をページで確認してください。
+今回のみ許可
 ビューポートをリセット
 Kaji のブラウザーで開く
 システムのブラウザーで開く
@@ -23614,6 +23660,16 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 默认
 操作
 由会话打开
+接管
+由你控制
+在你交还之前，会话无法查看或操作此页面。
+交还
+需要你在浏览器中操作
+完成
+拒绝
+会话想要操作一个可以付款的页面。
+请在页面中核对金额。
+仅允许一次
 重置视口
 在 Kaji 浏览器中打开
 在系统浏览器中打开
@@ -26568,6 +26624,9 @@ func init() {
 		i18n.MessageSpec{Key: "browserMiniOpen", Params: []i18n.Param{{Name: "page", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "signInReturns", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "computer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "signInPortTaken", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserPayTitle", Params: []i18n.Param{{Name: "site", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserPayPress", Params: []i18n.Param{{Name: "button", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserPayAmount", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserWindowHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloaded", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
@@ -28382,6 +28441,14 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SignInPortTaken != nil {
 		s.SignInPortTaken = t.SignInPortTaken
+	if t.BrowserPayTitle != nil {
+		s.BrowserPayTitle = t.BrowserPayTitle
+	}
+	if t.BrowserPayPress != nil {
+		s.BrowserPayPress = t.BrowserPayPress
+	}
+	if t.BrowserPayAmount != nil {
+		s.BrowserPayAmount = t.BrowserPayAmount
 	}
 	if t.BrowserWindowHeld != nil {
 		s.BrowserWindowHeld = t.BrowserWindowHeld
@@ -70398,6 +70465,233 @@ func (msgs Messages) BrowserMiniOpen(page string) string {
 		}
 	}
 }
+
+// BrowserControlTake says "Take over"
+// in the language the app shows under cx.
+//
+// Button over a page a session works in: from now on only the user acts in it.
+func BrowserControlTake(cx *core.Scope) string { return textFor(cx, textBrowserControlTake) }
+
+// BrowserControlTake is the package's BrowserControlTake in the language of msgs.
+func (msgs Messages) BrowserControlTake() string { return msgs.text(textBrowserControlTake) }
+
+// BrowserControlTaken says "You have control"
+// in the language the app shows under cx.
+func BrowserControlTaken(cx *core.Scope) string { return textFor(cx, textBrowserControlTaken) }
+
+// BrowserControlTaken is the package's BrowserControlTaken in the language of msgs.
+func (msgs Messages) BrowserControlTaken() string { return msgs.text(textBrowserControlTaken) }
+
+// BrowserControlTakenDetail says "Sessions can neither see nor use this page until you give it back."
+// in the language the app shows under cx.
+func BrowserControlTakenDetail(cx *core.Scope) string {
+	return textFor(cx, textBrowserControlTakenDetail)
+}
+
+// BrowserControlTakenDetail is the package's BrowserControlTakenDetail in the language of msgs.
+func (msgs Messages) BrowserControlTakenDetail() string {
+	return msgs.text(textBrowserControlTakenDetail)
+}
+
+// BrowserControlGiveBack says "Give back"
+// in the language the app shows under cx.
+//
+// Button that ends browserControlTake: the session goes on in the page.
+func BrowserControlGiveBack(cx *core.Scope) string { return textFor(cx, textBrowserControlGiveBack) }
+
+// BrowserControlGiveBack is the package's BrowserControlGiveBack in the language of msgs.
+func (msgs Messages) BrowserControlGiveBack() string { return msgs.text(textBrowserControlGiveBack) }
+
+// BrowserControlAskedTitle says "Needs you in the browser"
+// in the language the app shows under cx.
+//
+// A session asks the user to do something in a page, such as signing in. Its title can follow.
+func BrowserControlAskedTitle(cx *core.Scope) string {
+	return textFor(cx, textBrowserControlAskedTitle)
+}
+
+// BrowserControlAskedTitle is the package's BrowserControlAskedTitle in the language of msgs.
+func (msgs Messages) BrowserControlAskedTitle() string {
+	return msgs.text(textBrowserControlAskedTitle)
+}
+
+// BrowserControlDone says "Done"
+// in the language the app shows under cx.
+//
+// Button: the user has done what the session asked for in the page, which the session gets back.
+func BrowserControlDone(cx *core.Scope) string { return textFor(cx, textBrowserControlDone) }
+
+// BrowserControlDone is the package's BrowserControlDone in the language of msgs.
+func (msgs Messages) BrowserControlDone() string { return msgs.text(textBrowserControlDone) }
+
+// BrowserControlDecline says "Decline"
+// in the language the app shows under cx.
+func BrowserControlDecline(cx *core.Scope) string { return textFor(cx, textBrowserControlDecline) }
+
+// BrowserControlDecline is the package's BrowserControlDecline in the language of msgs.
+func (msgs Messages) BrowserControlDecline() string { return msgs.text(textBrowserControlDecline) }
+
+// BrowserPayTitle says "Allow a payment at {site}?"
+// in the language the app shows under cx.
+//
+// {site} is the address of a shop, such as shop.example.
+func BrowserPayTitle(cx *core.Scope, site string) string { return For(cx).BrowserPayTitle(site) }
+
+// BrowserPayTitle is the package's BrowserPayTitle in the language of msgs.
+func (msgs Messages) BrowserPayTitle(site string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserPayTitle(site))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserPayTitle", site); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserPayTitle; f != nil {
+					return f(site)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserPayTitle", site); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserPayTitle; f != nil {
+					return f(site)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Allow a payment at " + msgs.arg(site) + "?"
+		case "ja":
+			return site + " での支払いを許可しますか？"
+		case "zh-Hans":
+			return "允许在 " + site + " 付款？"
+		}
+	}
+}
+
+// BrowserPayPress says "The session wants to press “{button}”."
+// in the language the app shows under cx.
+//
+// {button} is the text of the button in the page.
+func BrowserPayPress(cx *core.Scope, button string) string { return For(cx).BrowserPayPress(button) }
+
+// BrowserPayPress is the package's BrowserPayPress in the language of msgs.
+func (msgs Messages) BrowserPayPress(button string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserPayPress(button))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserPayPress", button); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserPayPress; f != nil {
+					return f(button)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserPayPress", button); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserPayPress; f != nil {
+					return f(button)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The session wants to press “" + msgs.arg(button) + "”."
+		case "ja":
+			return "セッションが「" + button + "」を押そうとしています。"
+		case "zh-Hans":
+			return "会话想要点击“" + button + "”。"
+		}
+	}
+}
+
+// BrowserPayStep says "The session wants to act on a page that takes payments."
+// in the language the app shows under cx.
+func BrowserPayStep(cx *core.Scope) string { return textFor(cx, textBrowserPayStep) }
+
+// BrowserPayStep is the package's BrowserPayStep in the language of msgs.
+func (msgs Messages) BrowserPayStep() string { return msgs.text(textBrowserPayStep) }
+
+// BrowserPayAmount says "The page says {amount}."
+// in the language the app shows under cx.
+//
+// {amount} is a price as the page shows it, such as $42.10.
+func BrowserPayAmount(cx *core.Scope, amount string) string { return For(cx).BrowserPayAmount(amount) }
+
+// BrowserPayAmount is the package's BrowserPayAmount in the language of msgs.
+func (msgs Messages) BrowserPayAmount(amount string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserPayAmount(amount))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserPayAmount", amount); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserPayAmount; f != nil {
+					return f(amount)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserPayAmount", amount); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserPayAmount; f != nil {
+					return f(amount)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The page says " + msgs.arg(amount) + "."
+		case "ja":
+			return "ページの金額は " + amount + " です。"
+		case "zh-Hans":
+			return "页面显示的金额为 " + amount + "。"
+		}
+	}
+}
+
+// BrowserPayNoAmount says "Check the amount in the page."
+// in the language the app shows under cx.
+func BrowserPayNoAmount(cx *core.Scope) string { return textFor(cx, textBrowserPayNoAmount) }
+
+// BrowserPayNoAmount is the package's BrowserPayNoAmount in the language of msgs.
+func (msgs Messages) BrowserPayNoAmount() string { return msgs.text(textBrowserPayNoAmount) }
+
+// BrowserPayApprove says "Allow once"
+// in the language the app shows under cx.
+func BrowserPayApprove(cx *core.Scope) string { return textFor(cx, textBrowserPayApprove) }
+
+// BrowserPayApprove is the package's BrowserPayApprove in the language of msgs.
+func (msgs Messages) BrowserPayApprove() string { return msgs.text(textBrowserPayApprove) }
 
 // BrowserViewportReset says "Reset viewport"
 // in the language the app shows under cx.

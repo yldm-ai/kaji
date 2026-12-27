@@ -46,6 +46,18 @@ const (
 	// BrowserCmdDownloads lists the files a tab gave to the session, BrowserCmdTakeDownload hands one over in parts.
 	BrowserCmdDownloads    = "downloads"
 	BrowserCmdTakeDownload = "take_download"
+	// BrowserCmdHandOver gives a tab to the user for a step only they can do, and BrowserCmdWaitForUser waits until they gave it back or decided about a payment. Both answer with one of the BrowserUser outcomes.
+	BrowserCmdHandOver    = "hand_over"
+	BrowserCmdWaitForUser = "wait_for_user"
+)
+
+// What the user did with a tab that waited for them (BrowserAutomationResult.Outcome).
+const (
+	BrowserUserWaiting  = "waiting"  // not decided yet
+	BrowserUserDone     = "done"     // gave the tab back
+	BrowserUserDeclined = "declined" // refused the step or the payment
+	BrowserUserApproved = "approved" // allowed the payment once
+	BrowserUserNone     = "none"     // nothing waited for the user
 )
 
 // Results the daemon makes itself out of what a host answered: a file written into the session's folder.
@@ -62,6 +74,7 @@ var BrowserAutomationCommandNames = []string{
 	BrowserCmdHover, BrowserCmdDrag, BrowserCmdLogs, BrowserCmdEvaluate, BrowserCmdScroll,
 	BrowserCmdResize, BrowserCmdCloseTab, BrowserCmdRead, BrowserCmdDialog,
 	BrowserCmdDownloads, BrowserCmdTakeDownload,
+	BrowserCmdResize, BrowserCmdCloseTab, BrowserCmdHandOver, BrowserCmdWaitForUser,
 }
 
 // Browser automation error codes.
@@ -78,6 +91,9 @@ const (
 	BrowserErrUnsupported   = "browser_unsupported"
 	BrowserErrStaleRef      = "browser_stale_ref"
 	BrowserErrUnknown       = "browser_unknown_error"
+	// BrowserErrUserControl refuses a command on a tab the user has taken over, and BrowserErrApproval one that would pay before the user approved it.
+	BrowserErrUserControl = "browser_user_control"
+	BrowserErrApproval    = "browser_approval_required"
 )
 
 // Limits shared by the daemon validation and the UI host.
@@ -86,7 +102,10 @@ const (
 	BrowserWaitDefaultTimeoutMs = 5_000
 	BrowserLogsDefaultEntries   = 50
 	BrowserLogsMaxEntries       = 200
-	BrowserUploadMaxBytes       = 5 << 20 // base64 must fit the 8 MB outbound session frame budget
+	// BrowserUserWaitMs is how long one hand_over or wait_for_user call waits for the user. It stays under the minute after which some agents give up on a tool.
+	BrowserUserWaitMs     = 45_000
+	BrowserReasonMaxChars = 300
+	BrowserUploadMaxBytes = 5 << 20 // base64 must fit the 8 MB outbound session frame budget
 	// BrowserScreenshotMaxBytes caps a screenshot PNG: its base64 inside the host's response, and again inside an E2EE frame, must stay under the daemon's 16 MB websocket read limit, which otherwise closes the whole UI connection.
 	BrowserScreenshotMaxBytes = 8 << 20
 	// BrowserReadMaxChars is how much Markdown of a page one browser_read returns.
@@ -263,6 +282,7 @@ type BrowserAutomationResult struct {
 	Key       string   `json:"key,omitempty"`
 	Value     string   `json:"value,omitempty"`
 	Matched   string   `json:"matched,omitempty"`
+	Outcome   string   `json:"outcome,omitempty"`
 	FilePaths []string `json:"filePaths,omitempty"`
 	X         *float64 `json:"x,omitempty"`
 	Y         *float64 `json:"y,omitempty"`
@@ -509,6 +529,14 @@ func ValidateBrowserCommand(cmd *BrowserAutomationCommand) error {
 		}
 		if cmd.Offset < 0 {
 			return errors.New("offset must not be negative")
+		}
+	case BrowserCmdHandOver:
+		cmd.Text = strings.Join(strings.Fields(cmd.Text), " ")
+		if cmd.Text == "" {
+			return errors.New("reason must say what the user should do")
+		}
+		if r := []rune(cmd.Text); len(r) > BrowserReasonMaxChars {
+			cmd.Text = string(r[:BrowserReasonMaxChars-1]) + "…"
 		}
 	case BrowserCmdUpload:
 		if !IsBrowserRef(cmd.Ref) {
