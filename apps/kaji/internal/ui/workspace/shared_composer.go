@@ -25,12 +25,9 @@ func PictureName(cx *core.Scope, att protocol.SessionAttachment) string {
 }
 
 // HostImage is a picture an attachment carries, or keeps in the workspace.
-func HostImage(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment, style core.Style, fit core.ResizeMode) core.Node {
+func HostImage(cx *core.Scope, app *state.AppState, sessionID string, att protocol.SessionAttachment, style core.Style, fit core.ResizeMode) core.Node {
 	colors := ui.ColorsOf(cx)
-	cwd := ""
-	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
-		cwd = ws.Cwd
-	}
+	cwd := core.Untracked(cx, func() string { return reviewdata.SessionRoot(app, sessionID) })
 	data := pictureData(cx, app, cwd, att)
 	return core.Show{When: func() bool { return len(data.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: fit, Style: style, LabelFunc: func() string { return PictureName(cx, att) }}

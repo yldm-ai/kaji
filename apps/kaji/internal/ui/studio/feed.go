@@ -3,18 +3,14 @@ package studio
 import (
 	"fmt"
 	"image"
-	"image/color"
-	"image/draw"
 	"strings"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	"github.com/yldm-ai/kaji/packages/protocol"
 
+	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
-	xdraw "golang.org/x/image/draw"
-	"golang.org/x/image/font"
-	"golang.org/x/image/font/basicfont"
-	"golang.org/x/image/math/fixed"
 )
 
 func (f Floor) productionTotals() (ScreenReport, string) {
@@ -85,9 +81,19 @@ func (s *officeScene) separateDisplays(scene *scenemodel.Built) []*scenemodel.Dr
 			key := room
 			if tex.Name == "studio-milestones" {
 				key = "@production"
+				if tex.Image != nil {
+					if _, dropped := tex.Image.(*render3d.DroppedImage); !dropped {
+						tex.Image = render3d.NewDroppedImage(tex.Image)
+					}
+				}
 			}
 			if tex.Name == "studio-review" {
 				key = "@" + room
+				if tex.Image != nil {
+					if _, dropped := tex.Image.(*render3d.DroppedImage); !dropped {
+						tex.Image = render3d.NewDroppedImage(tex.Image)
+					}
+				}
 			}
 			if s.feeds[key] == nil {
 				s.feeds[key] = &roomFeed{}
@@ -106,16 +112,22 @@ func (s *officeScene) separateDisplays(scene *scenemodel.Built) []*scenemodel.Dr
 	return base
 }
 
-func (feed *roomFeed) render(report ScreenReport, phase string) *scenemodel.Built {
+func (feed *roomFeed) render(report ScreenReport, phase string) (*scenemodel.Built, []*scenemodel.Texture) {
 	scene := &scenemodel.Built{}
 	var summary, terminal *scenemodel.Texture
+	var generated []*scenemodel.Texture
+	meshIDs := make(map[uintptr]uint32, len(feed.templates))
 	for i, d := range feed.templates {
 		copyPanel := *d
 		p := d.Parts[0]
 		if p.Material.BaseColorTexture.Name == "studio-review" {
-			p.Material.BaseColorTexture = progressTexture(report, phase, "")
+			tex := progressTexture(report, phase, "")
+			generated = append(generated, tex)
+			p.Material.BaseColorTexture = tex
 		} else if p.Material.BaseColorTexture.Name == "studio-milestones" {
-			p.Material.BaseColorTexture = progressTexture(report, "YLDM   /   PRODUCTION", phase)
+			tex := progressTexture(report, "YLDM   /   PRODUCTION", phase)
+			generated = append(generated, tex)
+			p.Material.BaseColorTexture = tex
 		} else if report != (ScreenReport{}) {
 			tex := &summary
 			switch p.Material.BaseColorTexture.Name {
@@ -126,15 +138,29 @@ func (feed *roomFeed) render(report ScreenReport, phase string) *scenemodel.Buil
 			}
 			if *tex == nil {
 				*tex = reportTexture(report, phase, tex == &terminal)
+				generated = append(generated, *tex)
 			}
 			p.Material.BaseColorTexture = *tex
 		}
-		copyPanel.Parts = []scenemodel.Part{{Mesh: p.Mesh, VertexColors: p.VertexColors, Material: p.Material, MeshID: uint32(i), MaterialID: uint32(i)}}
+		var meshID uint32
+		if len(p.Mesh.Positions) > 0 {
+			ptr := uintptr(unsafe.Pointer(&p.Mesh.Positions[0]))
+			if id, ok := meshIDs[ptr]; ok {
+				meshID = id
+			} else {
+				meshID = uint32(scene.Meshes)
+				scene.Meshes++
+				meshIDs[ptr] = meshID
+			}
+		} else {
+			meshID = uint32(scene.Meshes)
+			scene.Meshes++
+		}
+		copyPanel.Parts = []scenemodel.Part{{Mesh: p.Mesh, VertexColors: p.VertexColors, Material: p.Material, MeshID: meshID, MaterialID: uint32(i)}}
 		scene.Drawables = append(scene.Drawables, &copyPanel)
 	}
-	scene.Meshes = len(scene.Drawables)
-	scene.Materials = scene.Meshes
-	return scene
+	scene.Materials = len(scene.Drawables)
+	return scene, generated
 }
 
 func (f Floor) reportFor(room string) (ScreenReport, string) {
@@ -204,10 +230,15 @@ func (w *world) syncReports(f Floor) error {
 				report = ScreenReport{Tasks: c.Workload.Tasks, Integrated: c.Workload.Integrated, Running: c.Workload.Running, Blocked: c.Workload.Blocked}
 			}
 			if feed.live == nil || feed.last != report || feed.phase != phase {
-				next := feed.render(report, phase)
+				next, generated := feed.render(report, phase)
 				h, err := w.renderer.Add(next)
 				if err != nil {
 					return fmt.Errorf("screen %s: %w", room, err)
+				}
+				for _, tx := range generated {
+					if tx != nil && tx.Image != nil {
+						tx.Image = render3d.NewDroppedImage(tx.Image)
+					}
 				}
 				w.renderer.Remove(feed.handle)
 				feed.live, feed.handle, feed.last, feed.phase = next, h, report, phase
@@ -231,66 +262,62 @@ func (w *world) syncReports(f Floor) error {
 }
 
 func progressTexture(r ScreenReport, heading, approved string) *scenemodel.Texture {
-	img := image.NewRGBA(image.Rect(0, 0, 768, 432))
-	navy := color.RGBA{14, 26, 45, 255}
-	muted := color.RGBA{155, 185, 210, 255}
-	white := color.RGBA{238, 246, 255, 255}
-	green := color.RGBA{92, 226, 189, 255}
-	gold := color.RGBA{255, 190, 100, 255}
-	fill := func(x, y, w, h int, c color.RGBA) {
-		draw.Draw(img, image.Rect(x, y, x+w, y+h), image.NewUniform(c), image.Point{}, draw.Src)
-	}
-	label := func(x, y, size int, c color.RGBA, text string) {
-		line := image.NewRGBA(image.Rect(0, 0, 7*len(text), 14))
-		pen := font.Drawer{Dst: line, Src: image.NewUniform(c), Face: basicfont.Face7x13, Dot: fixed.P(0, 11)}
-		pen.DrawString(text)
-		xdraw.NearestNeighbor.Scale(img, image.Rect(x, y, x+line.Bounds().Dx()*size, y+14*size), line, line.Bounds(), draw.Over, nil)
-	}
-	fill(0, 0, 768, 432, navy)
-	label(36, 25, 3, green, heading)
+	const width, height = 384, 216
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	const (
+		navy  = 0x0e1a2d
+		muted = 0x9bb9d2
+		white = 0xeef6ff
+		green = 0x5ce2bd
+		gold  = 0xffbe64
+		track = 0x354d67
+	)
+	fillRGBARect(img, 0, 0, width, height, navy)
+	drawBasicLabel(img, 18, 12, 2, green, heading)
 	if approved != "" {
-		label(36, 96, 2, muted, "MILESTONES")
-		label(36, 130, 7, white, approved)
-		label(386, 96, 2, muted, "INTEGRATED TASKS")
-		label(386, 142, 4, white, fmt.Sprintf("%d / %d", r.Integrated, r.Tasks))
+		drawBasicLabel(img, 18, 48, 1, muted, "MILESTONES")
+		drawBasicLabel(img, 18, 65, 3, white, approved)
+		drawBasicLabel(img, 193, 48, 1, muted, "INTEGRATED TASKS")
+		drawBasicLabel(img, 193, 71, 2, white, fmt.Sprintf("%d / %d", r.Integrated, r.Tasks))
 	} else {
-		label(36, 96, 2, muted, "INTEGRATED TASKS")
+		drawBasicLabel(img, 18, 48, 1, muted, "INTEGRATED TASKS")
 		if r.Tasks == 0 {
-			label(36, 148, 4, white, "NO TASKS ASSIGNED")
+			drawBasicLabel(img, 18, 74, 2, white, "NO TASKS ASSIGNED")
 		} else {
-			label(36, 132, 6, white, fmt.Sprintf("%d / %d", r.Integrated, r.Tasks))
+			drawBasicLabel(img, 18, 66, 3, white, fmt.Sprintf("%d / %d", r.Integrated, r.Tasks))
 		}
 	}
-	fill(36, 249, 696, 12, color.RGBA{53, 77, 103, 255})
+	fillRGBARect(img, 18, 124, 348, 6, track)
 	if r.Tasks > 0 {
-		fill(36, 249, 696*r.Integrated/r.Tasks, 12, green)
+		fillRGBARect(img, 18, 124, 348*r.Integrated/r.Tasks, 6, green)
 	}
-	label(36, 306, 2, muted, "RUNNING")
-	label(36, 337, 4, green, fmt.Sprint(r.Running))
-	label(386, 306, 2, muted, "BLOCKED")
+	drawBasicLabel(img, 18, 153, 1, muted, "RUNNING")
+	drawBasicLabel(img, 18, 168, 2, green, fmt.Sprint(r.Running))
+	drawBasicLabel(img, 193, 153, 1, muted, "BLOCKED")
+	blockedColor := gold
 	if r.Blocked == 0 {
-		gold = white
+		blockedColor = white
 	}
-	label(386, 337, 4, gold, fmt.Sprint(r.Blocked))
+	drawBasicLabel(img, 193, 168, 2, blockedColor, fmt.Sprint(r.Blocked))
 	return &scenemodel.Texture{Name: "studio-production", Image: img, Mipmaps: true}
 }
 
 func reportTexture(r ScreenReport, phase string, terminal bool) *scenemodel.Texture {
 	const width, height = 384, 216
 	sheet := image.NewRGBA(image.Rect(0, 0, width, height))
-
-	bar := func(x, y, w, h int, col color.RGBA) {
-		draw.Draw(sheet, image.Rect(x, y, x+w, y+h), image.NewUniform(col), image.Point{}, draw.Src)
+	const (
+		bg     = 0x0e1729
+		header = 0x1f344d
+		track  = 0x3a4b60
+		white  = 0xe6edff
+		aqua   = 0x6ae7d2
+		orange = 0xffab6e
+	)
+	text := func(y int, col int, line string) {
+		drawBasicLabel(sheet, 15, y-11, 1, col, line[:min(len(line), 50)])
 	}
-	text := func(y int, col color.RGBA, line string) {
-		pen := font.Drawer{Dst: sheet, Src: image.NewUniform(col), Face: basicfont.Face7x13, Dot: fixed.P(15, y)}
-		pen.DrawString(line[:min(len(line), 50)])
-	}
-	white := color.RGBA{230, 237, 255, 255}
-	aqua := color.RGBA{106, 231, 210, 255}
-	orange := color.RGBA{255, 171, 110, 255}
-	bar(0, 0, width, height, color.RGBA{14, 23, 41, 255})
-	bar(0, 0, width, 36, color.RGBA{31, 52, 77, 255})
+	fillRGBARect(sheet, 0, 0, width, height, bg)
+	fillRGBARect(sheet, 0, 0, width, 36, header)
 	text(23, aqua, fmt.Sprintf("YLDM    /    JOB %d     %s", r.Number, phase))
 	if terminal {
 		text(59, orange, r.Source)
@@ -299,9 +326,9 @@ func reportTexture(r ScreenReport, phase string, terminal bool) *scenemodel.Text
 		}
 	} else {
 		text(60, white, fmt.Sprintf("TASKS     %d / %d INTEGRATED", r.Integrated, r.Tasks))
-		bar(16, 73, 350, 6, color.RGBA{58, 75, 96, 255})
+		fillRGBARect(sheet, 16, 73, 350, 6, track)
 		if r.Tasks > 0 {
-			bar(16, 73, 350*r.Integrated/r.Tasks, 6, aqua)
+			fillRGBARect(sheet, 16, 73, 350*r.Integrated/r.Tasks, 6, aqua)
 		}
 		text(103, aqua, fmt.Sprintf("RUNNING   %d          BLOCKED   %d", r.Running, r.Blocked))
 		if r.Revision != "" {

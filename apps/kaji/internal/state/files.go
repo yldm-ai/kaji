@@ -196,7 +196,11 @@ func (s *AppState) loadTabData(cl *client.Client, cwd string, t OpenFileTab) {
 			}
 			s.updateOpenTab(t.Path, func(cur *OpenFileTab) {
 				// Edits of a document are saved over the revision its bytes are of, so the two must belong together.
-				if !doc || cur.Revision == t.Revision {
+				if doc && cur.Revision != t.Revision {
+					return
+				}
+				// A picture that cannot be read again stays as it was.
+				if doc || data != nil || cur.Data == nil {
 					cur.Data, cur.DataError = data, problem
 				}
 			})
@@ -219,8 +223,12 @@ func (s *AppState) loadTabData(cl *client.Client, cwd string, t OpenFileTab) {
 			}
 		}
 		if err == nil {
+			if data == nil && !doc {
+				// An empty file has been read, too.
+				data = []byte{}
+			}
 			set(data, "")
-		} else if doc {
+		} else {
 			set(nil, err.Error())
 		}
 	}()

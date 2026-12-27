@@ -29,7 +29,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	conversation.FollowPromptKeys(cx, state.ChatPaneSplit)
 	workspace.TranslateArrivals(cx, conversation, nil)
 	composerFocused := core.NewSignal(cx, false)
-	editor := &core.Ref{}
+	editor, dock := &core.Ref{}, &core.Ref{}
 	workspace.FocusJoinedDraft(cx, app, state.ChatPaneSplit, editor, app.SplitDraft.Get)
 	// The chat written in last gets what the user types while nothing has the keyboard, as in ComposerDock.
 	cx.Effect(func() {
@@ -61,6 +61,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	large := workspace.NewLargeEditor(cx, app.SplitDraft.Get, sessionID)
 	height := core.NewSignal(cx, core.Points(0))
 	large.In(height.Get)
+	reserve := reserveToastRoom(cx, app, state.ChatPaneSplit, dock, height.Get)
 	send := func() { app.SendSplitPrompt(app.SplitDraft.GetUntracked()) }
 	placeholder := func() string {
 		if conversation.Running() {
@@ -156,8 +157,12 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 			}, func() bool { return false }),
 			sessionQueueDrawer(cx, app, sessionID),
 			core.View{
-				OnLayout: large.Dock,
-				Style:    core.Style{Padding: core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 6},
+				Ref: dock,
+				OnLayout: func(b core.Bounds) {
+					large.Dock(b)
+					reserve()
+				},
+				Style: core.Style{Padding: core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{
 					goalChip(cx, app, sessionID),
 					splitLoops(cx, app, sessionID),

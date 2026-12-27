@@ -31,7 +31,7 @@ type Person struct {
 	Name     string
 }
 
-// Address is where an answer goes: a chat, a topic in it, and the message it answers.
+// Address is where a message goes: a chat, a topic in it, and the message it answers. Message is empty when it answers none.
 type Address struct {
 	Chat, Thread, Message string
 }
@@ -60,7 +60,7 @@ type Account struct {
 type App interface {
 	// Listen receives messages until ctx ends or the service refuses the bot. ready gets what the service knows about the bot once it accepted it, and may be called again. Messages in a group that are not for the bot are left out.
 	Listen(ctx context.Context, ready func(Account), got func(Message)) error
-	// Send answers with text of any length.
+	// Send writes text of any length.
 	Send(ctx context.Context, to Address, text string) error
 	// SendFile sends one file, a picture as a photo that shows in the chat.
 	SendFile(ctx context.Context, to Address, file Upload) error

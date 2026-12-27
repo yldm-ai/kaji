@@ -151,23 +151,6 @@ func newFittings(company string) (fittings, error) {
 	}, nil
 }
 
-type fittingCacheKey struct {
-	level   int
-	upper   bool
-	hires   int
-	company string
-	name    string
-}
-
-type cachedFitting struct {
-	mesh   render3d.Mesh
-	colors []math3d.Vec4
-	bounds math3d.AABB
-	panels []stationPanel
-}
-
-var fittingMeshCache sync.Map // fittingCacheKey -> *cachedFitting
-
 func attachFittingMesh(scene *scenemodel.Built, parent *scene3d.Node, object, name string, mesh render3d.Mesh, colors []math3d.Vec4, bounds math3d.AABB) error {
 	if parent == nil || len(colors) == 0 {
 		return fmt.Errorf("missing studio detail anchor or geometry: %s", name)
@@ -204,22 +187,11 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 	if err != nil {
 		return err
 	}
-	display := finishSurfaces(scene, company)
+	display, prewarmDisplays := finishSurfaces(scene, company)
 	if err := refineOfficeMeshes(scene); err != nil {
 		return err
 	}
-	useCache := activeAssets.Load() == nil
-	attachCached := func(parent *scene3d.Node, object, name string, upper bool, hires int, buildFn func() []stationPanel) ([]stationPanel, error) {
-		key := fittingCacheKey{level: layout.level, upper: upper, hires: hires, company: company, name: name}
-		if useCache {
-			if v, ok := fittingMeshCache.Load(key); ok {
-				cf := v.(*cachedFitting)
-				if err := attachFittingMesh(scene, parent, object, name, cf.mesh, cf.colors, cf.bounds); err != nil {
-					return nil, err
-				}
-				return cf.panels, nil
-			}
-		}
+	attachPart := func(parent *scene3d.Node, object, name string, buildFn func() []stationPanel) ([]stationPanel, error) {
 		panels := buildFn()
 		mesh, colors := b.mesh, b.colors
 		bounds := mesh.Bounds()
@@ -228,11 +200,14 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 			return nil, err
 		}
 		b.mesh, b.colors, b.origin, b.yaw = render3d.Mesh{}, nil, vec{}, 0
-		if useCache {
-			fittingMeshCache.LoadOrStore(key, &cachedFitting{mesh: mesh, colors: colors, bounds: bounds, panels: panels})
-		}
 		return panels, nil
 	}
+	type pendingPanels struct {
+		drawable *scenemodel.Drawable
+		panels   []stationPanel
+	}
+	var allPanels []pendingPanels
+	var panelKinds []string
 	propsByRoom := indexRoomProps(scene)
 	for _, room := range layout.Rooms {
 		key := "room_" + room.ID
@@ -241,7 +216,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 		props := propsByRoom[room.ID]
 		equipRoomWith(scene, room, company, props)
 		vacateSeatsWith(scene, room, props)
-		panels, err := attachCached(root, key, room.ID, room.upper, room.furnished(), func() []stationPanel {
+		panels, err := attachPart(root, key, room.ID, func() []stationPanel {
 			b.room(room)
 			b.origin, b.yaw = vec{}, 0
 			return b.stations(room)
@@ -249,17 +224,20 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 		if err != nil {
 			return err
 		}
-		for _, panel := range panels {
-			panel.mount(scene, &b, display)
+		if len(panels) > 0 {
+			allPanels = append(allPanels, pendingPanels{drawable: scene.Drawables[len(scene.Drawables)-1], panels: panels})
+			for _, p := range panels {
+				panelKinds = append(panelKinds, p.kind)
+			}
 		}
 		if room.level == 3 && room.ID == "meeting" {
-			if _, err := attachCached(root, key, "vocal", room.upper, 0, func() []stationPanel {
+			if _, err := attachPart(root, key, "vocal", func() []stationPanel {
 				b.vocalBooth()
 				return nil
 			}); err != nil {
 				return err
 			}
-			if _, err := attachCached(root, key, "glass", room.upper, 0, func() []stationPanel {
+			if _, err := attachPart(root, key, "glass", func() []stationPanel {
 				b.box(0x78acc2, 2.54, 1.54, -.94, .018, 1.18, 1.94)
 				return nil
 			}); err != nil {
@@ -270,7 +248,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 			glass.AlphaMode = render3d.AlphaBlend
 			for i, name := range []string{"boothA", "boothB"} {
 				idx := i
-				if _, err := attachCached(root, key, name, room.upper, 0, func() []stationPanel {
+				if _, err := attachPart(root, key, name, func() []stationPanel {
 					b.boothDoor(idx)
 					return nil
 				}); err != nil {
@@ -279,9 +257,14 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 			}
 		}
 	}
+	prewarmDisplays(panelKinds)
+	for _, group := range allPanels {
+		for _, panel := range group.panels {
+			panel.mountOn(scene, group.drawable, &b, display)
+		}
+	}
 	floor := scene.Objects["office_floor"]
-	floorUpper := layout.level > 0
-	if _, err := attachCached(floor, "office_floor", "atrium", floorUpper, 0, func() []stationPanel {
+	if _, err := attachPart(floor, "office_floor", "atrium", func() []stationPanel {
 		b.atrium()
 		if layout.level >= 2 {
 			tint := []int{0, 0, 0x26758b, 0xc27949, 0x5968b3}[layout.level]
@@ -362,13 +345,13 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 	}); err != nil {
 		return err
 	}
-	if _, err := attachCached(floor, "office_floor", "roofs", floorUpper, 0, func() []stationPanel {
+	if _, err := attachPart(floor, "office_floor", "roofs", func() []stationPanel {
 		b.rooftops(scene)
 		return nil
 	}); err != nil {
 		return err
 	}
-	if _, err := attachCached(floor, "office_floor", "eaveRing", floorUpper, 0, func() []stationPanel {
+	if _, err := attachPart(floor, "office_floor", "eaveRing", func() []stationPanel {
 		for side := range 4 {
 			b.eave(side, layout)
 		}
@@ -376,7 +359,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 	}); err != nil {
 		return err
 	}
-	if _, err := attachCached(floor, "office_floor", "eaveLift", floorUpper, 0, func() []stationPanel {
+	if _, err := attachPart(floor, "office_floor", "eaveLift", func() []stationPanel {
 		b.box(0xbcc6ca, liftCenter(), ceilingY+.17, layout.Bounds.Max[1]-1.14, 6.45, .24, 2.06)
 		b.box(graphite, liftCenter(), ceilingY+.302, layout.Bounds.Max[1]-1.14, 6.22, .024, 1.84)
 		for _, x := range layout.Lifts {
@@ -386,7 +369,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 	}); err != nil {
 		return err
 	}
-	if _, err := attachCached(scene.Objects["office_ceiling"], "office_ceiling", "canopy", floorUpper, 0, func() []stationPanel {
+	if _, err := attachPart(scene.Objects["office_ceiling"], "office_ceiling", "canopy", func() []stationPanel {
 		b.roofDeck()
 		b.canopy(layout)
 		if layout.level == 3 {
@@ -404,7 +387,7 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 	}
 	for i := range 4 {
 		idx := i
-		if _, err := attachCached(floor, "office_floor", fmt.Sprintf("district%d", i), floorUpper, 0, func() []stationPanel {
+		if _, err := attachPart(floor, "office_floor", fmt.Sprintf("district%d", i), func() []stationPanel {
 			b.district(idx)
 			return nil
 		}); err != nil {
@@ -477,7 +460,8 @@ func refineOfficeMeshes(scene *scenemodel.Built) error {
 		}
 		for i := range d.Parts {
 			p := &d.Parts[i]
-			if p.Skin == nil || p.Material.Unlit || len(p.VertexColors) > 0 || len(p.Mesh.Indices) < 300 {
+			// Smooth only coarse skinned ornament parts (<10k tris); already-dense 20k-100k hero body/cape sculpts do not benefit from 4x subdivision and otherwise add ~2.4M triangles (~180 MB GPU + ~140 MB CPU heap).
+			if p.Skin == nil || p.Material.Unlit || len(p.VertexColors) > 0 || len(p.Mesh.Indices) < 300 || len(p.Mesh.Indices) >= 30_000 {
 				continue
 			}
 			m := p.Mesh

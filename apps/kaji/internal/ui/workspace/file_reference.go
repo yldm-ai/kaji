@@ -129,8 +129,8 @@ func referenceItems(cx *core.Scope, actions []referenceAction) []core.Node {
 }
 
 // ReplyLinkMenu is the menu of a link in what a session says.
-func ReplyLinkMenu(cx *core.Scope, app *state.AppState) func(string, []core.MenuItem) []core.MenuItem {
-	return referenceLinkMenu(cx, app, func(url string) chatview.Link { return chatview.ClassifyLink(url, reviewdata.WorkspaceRoot(app)) })
+func ReplyLinkMenu(cx *core.Scope, app *state.AppState, sessionID func() string) func(string, []core.MenuItem) []core.MenuItem {
+	return referenceLinkMenu(cx, app, func(url string) chatview.Link { return reviewdata.ReplyLink(app, sessionID(), url) })
 }
 
 // referenceLinkMenu is the menu of a link in a text (textview.View.LinkMenu): referenceActions for a file, as classify tells, and webLinkMenu for the rest. The menu is made as the text renders, which must not depend on what it reads.

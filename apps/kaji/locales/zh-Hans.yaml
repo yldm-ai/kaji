@@ -5909,6 +5909,12 @@ loopNoAttachments:
   message: "/loop 不能带附件"
 schedulesUntil:
   message: "结束条件"
+schedulesDeliverTo:
+  message: "回答发送到"
+schedulesDeliverUnknown:
+  message: "这个聊天不可用"
+schedulesNotDelivered:
+  message: "没有送达：{reason}"
 homeStartInPlace:
   message: "不用 worktree 启动"
 usageDurationDaysHours:
