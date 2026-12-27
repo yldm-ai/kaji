@@ -28,7 +28,7 @@ dev:
 
 build:
   output: dist
-  targets: [macos_arm64, web]
+  targets: [macos_arm64, linux_x64, linux_arm64, web]
 
 i18n:
   dir: locales
@@ -56,6 +56,17 @@ apple:
     # The browser shows a paired computer's web servers over plain HTTP, from a port the app forwards on this device's loopback address.
     NSAppTransportSecurity:
       NSAllowsLocalNetworking: true
+
+linux:
+  summary: Run and watch coding agents on your computers
+  license: LicenseRef-proprietary
+  categories: [Development]
+  desktop:
+    Keywords: agent;ai;claude;codex;terminal;git;
+  # NSGo names GTK 4 and WebKitGTK 6 itself. Without these the app starts too, but has no repositories, sound and video, 3D pictures or file dialogs.
+  recommends:
+    deb: [git, gstreamer1.0-plugins-good, gstreamer1.0-libav, libegl1, libgles2, libgl1-mesa-dri, xdg-desktop-portal-gtk]
+    arch: ["git: repositories", "gst-plugins-good: sounds and video", "gst-libav: H.264 and AAC video", "mesa: 3D pictures", "xdg-desktop-portal-gtk: file dialogs"]
 
 licenses:
   allow:
