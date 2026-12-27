@@ -68,7 +68,7 @@ func TestDirectoryLeavesOutWhatNobodyReviewed(t *testing.T) {
 		{entry("a", "https://github.com/ann/a.git", commit), "git:owner/repo"},
 		{entry("a", "git:https://example.com/a.git", commit), "git:owner/repo"},
 		{entry("'../a'", "git:ann/a", commit), "ID"},
-		{entry("claude", "git:ann/a", commit), "ID"},
+		{entry("antigravity-provider", "git:ann/a", commit), "ID"},
 		{"  - {id: a, name: A, author: Ann, source: 'git:ann/a', ref: " + commit + "}\n", "description"},
 		{entry("ok", "git:ann/a", commit), "twice"},
 	} {
