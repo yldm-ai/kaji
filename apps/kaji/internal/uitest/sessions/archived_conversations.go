@@ -53,6 +53,8 @@ func ArchivedConversations(t *testing.T) {
 		fixture.ExpireToasts(app)
 		app.Key("mod+shift+f")
 		app.WaitFor("id:chat-search-dialog", 3*time.Second)
+		// The search still holds its last question.
+		app.Clear("id:chat-search-input")
 		app.Type("id:chat-search-input", "Cache research")
 		match := "id:chat-search-result-" + id + "-0"
 		app.WaitFor(match, 10*time.Second)
