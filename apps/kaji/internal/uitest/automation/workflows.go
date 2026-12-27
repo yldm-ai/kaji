@@ -198,6 +198,10 @@ func WorkflowsSkillsVisualAcceptance(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), ".claude", "skills", "kaji-handoff", "SKILL.md")); err != nil {
 		t.Fatalf("bundled skill not installed: %v", err)
 	}
+	app.ScrollIntoView("text:orchestrate-sessions")
+	app.Settle()
+	app.Screenshot("after-settings-skills-discovered")
+	app.ScrollIntoView("id:skills-bundle-toggle-kaji-plugin")
 	app.Press("id:skills-bundle-toggle-kaji-plugin")
 	app.WaitFor("id:skills-bundle-confirm", 5*time.Second)
 	app.ScrollIntoView("id:settings-bundled-skills")

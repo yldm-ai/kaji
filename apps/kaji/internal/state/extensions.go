@@ -14,7 +14,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
 // TrackWorkspaceTab ensures workspaceID appears in the open workspace tab bar.
@@ -765,32 +764,4 @@ func (s *AppState) SubagentsOf(parentSessionID string) []protocol.SessionSnapsho
 		}
 	}
 	return out
-}
-
-// ConnectToHubHost switches the active live connection to a registered Hub ConnectedHost.
-func (s *AppState) ConnectToHubHost(h protocol.ConnectedHost) {
-	s.ConnectHost(hubHostEntry(h))
-	s.NotifyInfo(locales.HostSwitched(s.Scope, h.Name))
-}
-
-// hubHostEntry is the host entry the app connects to a registered Hub ConnectedHost with: its WebSocket, ssh:// or anytls:// URL, empty when it was only saved with a relay address.
-func hubHostEntry(h protocol.ConnectedHost) HostEntry {
-	wsURL := strings.TrimSpace(h.URL)
-	if t, err := anytls.ParseURI(wsURL); err == nil {
-		return HostEntry{ID: h.ID, Name: h.Name, URL: anytls.Redact(wsURL), Token: h.AuthToken, Transport: HostTransportAnyTLS, TunnelPassword: t.Password}
-	}
-	if strings.HasPrefix(wsURL, "http://") {
-		wsURL = "ws://" + strings.TrimPrefix(wsURL, "http://")
-	} else if strings.HasPrefix(wsURL, "https://") {
-		wsURL = "wss://" + strings.TrimPrefix(wsURL, "https://")
-	}
-	if wsURL != "" && !strings.HasPrefix(wsURL, "ssh://") && !strings.HasSuffix(wsURL, "/ws") {
-		wsURL = strings.TrimRight(wsURL, "/") + "/ws"
-	}
-	return HostEntry{
-		ID:    h.ID,
-		Name:  h.Name,
-		URL:   wsURL,
-		Token: h.AuthToken,
-	}
 }

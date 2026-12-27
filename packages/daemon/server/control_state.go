@@ -53,7 +53,7 @@ func (c *controlCenter) stateFile() string {
 // loadState reads what the last run knew. It is called before anything else uses c.
 func (c *controlCenter) loadState(now time.Time) {
 	c.resumeAt, c.atStart = now.Add(controlResumeAfter), maps.Clone(c.local.sessions)
-	if !c.config().Enabled {
+	if !c.on() {
 		return
 	}
 	info, err := os.Stat(c.stateFile())
@@ -131,7 +131,7 @@ func (c *controlCenter) resumeLocalLocked(now time.Time) {
 func (c *controlCenter) saveState() {
 	c.saveMu.Lock()
 	defer c.saveMu.Unlock()
-	if !c.config().Enabled {
+	if !c.on() {
 		if err := os.Remove(c.stateFile()); err == nil || errors.Is(err, fs.ErrNotExist) {
 			c.written = nil
 		}

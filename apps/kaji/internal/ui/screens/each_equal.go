@@ -208,6 +208,7 @@ func equalBackgroundWorkItem(a, b protocol.BackgroundWorkItem) bool {
 		companydata.EqualTime(a.StartedAt, b.StartedAt) &&
 		a.CanStop == b.CanStop &&
 		a.StopToken == b.StopToken &&
+		a.HasOutput == b.HasOutput &&
 		a.Idle == b.Idle
 }
 
@@ -224,6 +225,7 @@ func equalProviderSubagent(a, b protocol.ProviderSubagent) bool {
 		a.Subtitle == b.Subtitle &&
 		a.Dismissed == b.Dismissed &&
 		a.Background == b.Background &&
+		a.Activity == b.Activity &&
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
