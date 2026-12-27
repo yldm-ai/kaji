@@ -35,7 +35,7 @@ func TimelineItemBudgetFor(t TimelineItemType) int {
 
 func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 	if len(item.Attachments) != 0 || len(item.Todos) != 0 || len(item.PluginData) != 0 ||
-		item.Stall != nil || item.Goal != nil || item.AutoReview != nil || item.Restack != nil {
+		item.Stall != nil || item.Goal != nil || item.AutoReview != nil || item.Restack != nil || item.Asked != nil {
 		return false
 	}
 	// Max structural nodeCost across all remaining scalar/string fields, TurnDiff, TurnUsage, Detail
@@ -463,6 +463,7 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addStr(5, c.Error, false)
 		m.addScalar(8, c.Canceled)
 		m.addScalar(11, c.SessionLost)
+		m.addStr(12, c.NeverReopens, false)
 	}
 	if c := item.Cancel; c != nil {
 		m.hasComplex = true
@@ -470,7 +471,7 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addStr(6, c.Reason, false)
 		m.addScalar(16, c.ReturnToComposer)
 	}
-	if item.Restack != nil {
+	if item.Restack != nil || item.Asked != nil {
 		m.hasComplex = true
 		m.unknownType = true
 	}

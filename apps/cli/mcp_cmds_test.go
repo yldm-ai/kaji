@@ -30,7 +30,7 @@ func TestCLIManagesSharedMcpServers(t *testing.T) {
 	if c := got[1].Config; c.Type != "http" || c.Headers["Authorization"] != "Bearer ${DOCS_TOKEN}" {
 		t.Errorf("URL server = %+v", c)
 	}
-	if out, err := runCLI(t, "--host", d.WSURL(), "mcp", "ls"); err != nil || !strings.Contains(out, "npx -y @playwright/mcp") {
+	if out, err := runCLI(t, "--host", d.WSURL(), "mcp", "ls"); err != nil || !strings.Contains(out, "npx -y @playwright/mcp") || !strings.Contains(out, "no secret is named DOCS_TOKEN") {
 		t.Errorf("mcp ls = %q, %v", out, err)
 	}
 

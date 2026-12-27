@@ -62,6 +62,8 @@ type AttentionSlotState struct {
 	Next *core.Signal[string]
 	// Open is whether the slot shows: while it has cards or offers Next. It changes in the same step as Next, so the slot that hands its last card over to the offer stays put and keeps the keyboard focus.
 	Open *core.Signal[bool]
+	// aside are the keys of the questions the user put aside, which show as one line until they are taken up again.
+	aside *core.Signal[map[string]bool]
 	// stopNext stops the timer that ends the offer.
 	stopNext func() bool
 }
@@ -70,7 +72,7 @@ type AttentionSlotState struct {
 const nextDuration = 3 * time.Second
 
 func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
-	sl := &AttentionSlotState{app: s, current: core.NewSignal(cx, ""), AtHand: core.NewSignal(cx, false), held: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false)}
+	sl := &AttentionSlotState{app: s, current: core.NewSignal(cx, ""), AtHand: core.NewSignal(cx, false), held: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false), aside: core.NewSignalFunc[map[string]bool](cx, nil, nil)}
 	type sessionStamp struct {
 		id       string
 		epoch    int
@@ -544,20 +546,53 @@ func (sl *AttentionSlotState) Step(delta int) bool {
 // Show shows the card with key.
 func (sl *AttentionSlotState) Show(key string) { sl.current.Set(key) }
 
+// PutAside folds question card key to one line, so that the user can read on, write and answer later, or takes it up again. The session goes on waiting.
+func (sl *AttentionSlotState) PutAside(key string, aside bool) {
+	next := map[string]bool{}
+	for _, c := range sl.Cards.GetUntracked() {
+		if c.Kind == SlotQuestion && (c.Key == key && aside || c.Key != key && sl.aside.GetUntracked()[c.Key]) {
+			next[c.Key] = true
+		}
+	}
+	sl.aside.Set(next)
+}
+
+// Aside reports whether card key is put aside (tracked).
+func (sl *AttentionSlotState) Aside(key string) bool { return sl.aside.Get()[key] }
+
+// TakeUp shows the card on show in full again and reports whether it was put aside. The keys that answer a card do that first, as nobody can see what they would answer.
+func (sl *AttentionSlotState) TakeUp() bool {
+	c, _, ok := sl.currentUntracked()
+	if !ok || !sl.aside.GetUntracked()[c.Key] {
+		return false
+	}
+	sl.PutAside(c.Key, false)
+	return true
+}
+
 // Approve allows the permission on show, for the rest of the session when always, or sends the question's answer or approves the plan. It reports whether the card took it.
 func (sl *AttentionSlotState) Approve(always bool) bool {
+	if sl.TakeUp() {
+		return true
+	}
 	c, _, ok := sl.currentUntracked()
 	return ok && sl.app.ApproveCard(c, always)
 }
 
-// Deny denies the permission on show or sends the plan back for revision; a question form has no refusal of its own. It reports whether the card took it.
+// Deny denies the permission on show, declines the question or sends the plan back for revision. It reports whether the card took it.
 func (sl *AttentionSlotState) Deny() bool {
+	if sl.TakeUp() {
+		return true
+	}
 	c, _, ok := sl.currentUntracked()
 	return ok && sl.app.DenyCard(c)
 }
 
 // Option picks option n (from 1) of the question on show (AppState.PickQuestionDigit). It reports whether the card had that option.
 func (sl *AttentionSlotState) Option(n int) bool {
+	if sl.TakeUp() {
+		return true
+	}
 	c, _, ok := sl.currentUntracked()
 	return ok && sl.app.PickCardOption(c, n)
 }
@@ -582,10 +617,10 @@ func (sl *AttentionSlotState) Offers(id string) bool {
 		return len(sl.Cards.Get()) > 1
 	}
 	verb, isVerb := strings.CutPrefix(id, "attention.")
-	return isVerb && ok && sl.app.CardOffers(c, verb)
+	return isVerb && ok && !sl.Aside(c.Key) && sl.app.CardOffers(c, verb)
 }
 
-// ApproveCard allows permission card c, for the rest of the session when always, or sends question card c's answer or approves its plan. It reports whether c took it. The attention slot and Home's list decide their cards through it.
+// ApproveCard allows permission card c, for the rest of the session when always, or sends question card c's answer, once it has one, or approves its plan. It reports whether c took it. The attention slot and Home's list decide their cards through it.
 func (s *AppState) ApproveCard(c SlotCard, always bool) bool {
 	switch {
 	case c.Kind == SlotPermission:
@@ -599,12 +634,12 @@ func (s *AppState) ApproveCard(c SlotCard, always bool) bool {
 	return false
 }
 
-// DenyCard denies permission card c or sends plan card c back for revision; a question form has no refusal of its own. It reports whether c took it.
+// DenyCard denies permission card c, declines question card c or sends its plan back for revision. It reports whether c took it.
 func (s *AppState) DenyCard(c SlotCard) bool {
 	switch {
 	case c.Kind == SlotPermission:
 		return s.DecidePermission(c, protocol.PermissionDeny, "")
-	case c.Kind == SlotQuestion && c.Question.Kind == QuestionKindPlan:
+	case c.Kind == SlotQuestion:
 		return s.answerCard(c, false)
 	}
 	return false
@@ -622,21 +657,21 @@ func (s *AppState) PickCardOption(c SlotCard, n int) bool {
 	}
 	item := q.Questions[i]
 	s.PickQuestionOption(q, i, item.Options[n-1].Label)
-	if !item.MultiSelect && i == len(q.Questions)-1 {
+	if !item.MultiSelect && i == len(q.Questions)-1 && s.questionReady(q) {
 		return s.answerCard(c, true)
 	}
 	return true
 }
 
-// CardOffers reports whether verb applies to card c (tracked): "approve", "approve_always", "deny" or "option.N" with N from 1 to 9.
+// CardOffers reports whether verb applies to card c (tracked): "approve", for a question once its answer can be sent, "approve_always", "deny" or "option.N" with N from 1 to 9.
 func (s *AppState) CardOffers(c SlotCard, verb string) bool {
 	switch verb {
 	case "approve":
-		return c.Kind == SlotPermission || c.Kind == SlotQuestion
+		return c.Kind == SlotPermission || c.Kind == SlotQuestion && s.QuestionAnswered(c.DraftQuestion())
 	case "approve_always":
 		return c.Kind == SlotPermission
 	case "deny":
-		return c.Kind == SlotPermission || (c.Kind == SlotQuestion && c.Question.Kind == QuestionKindPlan)
+		return c.Kind == SlotPermission || c.Kind == SlotQuestion
 	}
 	n, isOption := strings.CutPrefix(verb, "option.")
 	if !isOption || c.Kind != SlotQuestion || c.Question.Kind == QuestionKindPlan {

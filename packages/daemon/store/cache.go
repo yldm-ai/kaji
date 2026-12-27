@@ -438,6 +438,14 @@ func cloneTimelineRows(src []protocol.TimelineRow) []protocol.TimelineRow {
 			cp := *it.Handover
 			it.Handover = &cp
 		}
+		if it.Asked != nil {
+			cp := *it.Asked
+			cp.Items = slices.Clone(cp.Items)
+			for j := range cp.Items {
+				cp.Items[j].Options = slices.Clone(cp.Items[j].Options)
+			}
+			it.Asked = &cp
+		}
 		if it.Limit != nil {
 			cp := *it.Limit
 			it.Limit = &cp
