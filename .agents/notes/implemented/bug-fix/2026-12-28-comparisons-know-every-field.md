@@ -10,7 +10,7 @@ Some functions had a test that changes each field in turn. It covered two packag
 
 ## Decision
 
-- `fieldcheck.EveryField` runs for every comparison of two structs in the app, one `TestEqualityLooksAtEveryField` in each package. It also changes unexported fields. A field left out on purpose is named in the test, and the test fails when such an exception is no longer needed.
+- `fieldcheck.EveryField` runs for every comparison of two structs in the app, one `TestEqualityLooksAtEveryField` in each package. It also changes unexported fields. `fieldcheck.OnlyFields` is for the two rows that show a small part of a large type, a waiting terminal and a repository in a folder. A field left out on purpose is named in the test, and the test fails when such an exception is no longer needed.
 - `EqualSwarm` compares the messages and whether the cost is known, `EqualFileEntry` whether a folder is a further one, and the pull request of the sidebar when it was merged.
 - The sidebar's sections and the board use the full comparison of a workspace instead of selections of their own.
 

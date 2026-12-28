@@ -13,7 +13,7 @@ func TestEqualityLooksAtEveryField(t *testing.T) {
 	fieldcheck.EveryField(t, equalBotItemComment)
 	fieldcheck.EveryField(t, equalChatEntry)
 	fieldcheck.EveryField(t, EqualFileEntry)
-	fieldcheck.EveryField(t, equalFolderRepository)
+	fieldcheck.OnlyFields(t, equalFolderRepository, "Path", "Status.Branch", "Status.ChangedFiles", "Status.Ahead", "Status.Behind")
 	fieldcheck.EveryField(t, EqualLaterMessage)
 	fieldcheck.EveryField(t, equalMoveProposalPtr)
 	fieldcheck.EveryField(t, EqualOpenFileTab)

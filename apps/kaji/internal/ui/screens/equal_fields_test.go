@@ -20,7 +20,8 @@ func TestEqualityLooksAtEveryField(t *testing.T) {
 	fieldcheck.EveryField(t, EqualBotItemComment)
 	fieldcheck.EveryField(t, EqualBotSuggestion)
 	fieldcheck.EveryField(t, EqualControlRequest)
-	fieldcheck.EveryField(t, EqualControlRow)
+	// Which workspaces a row stands for is not shown, and only the list itself, which keeps them, asks for them.
+	fieldcheck.EveryField(t, EqualControlRow, "workspaces")
 	fieldcheck.EveryField(t, equalLaterMessage)
 	fieldcheck.EveryField(t, equalMoveProposalPtr)
 	fieldcheck.EveryField(t, EqualPermissionRequest)

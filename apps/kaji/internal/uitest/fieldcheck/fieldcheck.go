@@ -14,32 +14,58 @@ func EveryField[T any](t *testing.T, equal func(a, b T) bool, except ...string) 
 	t.Helper()
 	typ := reflect.TypeFor[T]()
 	left := map[string]bool{}
-	for _, path := range fieldPaths(typ, nil, map[reflect.Type]bool{}) {
-		var a, b T
-		setField(reflect.ValueOf(&a).Elem(), path, false)
-		setField(reflect.ValueOf(&b).Elem(), path, true)
-		if equal(a, b) {
-			name := ""
-			for at, i := typ, 0; i < len(path); i++ {
-				for at.Kind() == reflect.Pointer || at.Kind() == reflect.Slice {
-					at = at.Elem()
-				}
-				name += "." + at.Field(path[i]).Name
-				at = at.Field(path[i]).Type
-			}
-			name = strings.TrimPrefix(name, ".")
-			if i := slices.IndexFunc(except, func(e string) bool { return name == e || strings.HasPrefix(name, e+".") }); i >= 0 {
-				left[except[i]] = true
-				continue
-			}
-			t.Errorf("a changed %s of %s compares equal", name, typ)
+	for name, seen := range changes(equal) {
+		if seen {
+			continue
 		}
+		if i := slices.IndexFunc(except, func(e string) bool { return name == e || strings.HasPrefix(name, e+".") }); i >= 0 {
+			left[except[i]] = true
+			continue
+		}
+		t.Errorf("a changed %s of %s compares equal", name, typ)
 	}
 	for _, e := range except {
 		if !left[e] {
 			t.Errorf("%s of %s is an exception, but its change is seen", e, typ)
 		}
 	}
+}
+
+// OnlyFields is for a row that shows a small part of T: equal sees a change of each of fields, and of no other.
+func OnlyFields[T any](t *testing.T, equal func(a, b T) bool, fields ...string) {
+	t.Helper()
+	all := changes(equal)
+	for name, seen := range all {
+		if seen != slices.Contains(fields, name) {
+			t.Errorf("a changed %s of %s: seen is %v", name, reflect.TypeFor[T](), seen)
+		}
+	}
+	for _, name := range fields {
+		if _, ok := all[name]; !ok {
+			t.Errorf("%s has no field %s", reflect.TypeFor[T](), name)
+		}
+	}
+}
+
+// changes tells for each field of T, at any depth, whether equal sees a change of it.
+func changes[T any](equal func(a, b T) bool) map[string]bool {
+	typ := reflect.TypeFor[T]()
+	out := map[string]bool{}
+	for _, path := range fieldPaths(typ, nil, map[reflect.Type]bool{}) {
+		var a, b T
+		setField(reflect.ValueOf(&a).Elem(), path, false)
+		setField(reflect.ValueOf(&b).Elem(), path, true)
+		var name []string
+		for at, i := typ, 0; i < len(path); i++ {
+			for at.Kind() == reflect.Pointer || at.Kind() == reflect.Slice {
+				at = at.Elem()
+			}
+			name = append(name, at.Field(path[i]).Name)
+			at = at.Field(path[i]).Type
+		}
+		out[strings.Join(name, ".")] = !equal(a, b)
+	}
+	return out
 }
 
 func fieldPaths(typ reflect.Type, at []int, seen map[reflect.Type]bool) [][]int {
@@ -108,5 +134,7 @@ func setField(v reflect.Value, path []int, changed bool) {
 		v.Set(m)
 	case reflect.Interface:
 		v.Set(reflect.ValueOf("x"))
+	case reflect.Func:
+		v.Set(reflect.MakeFunc(v.Type(), func([]reflect.Value) []reflect.Value { return nil }))
 	}
 }
