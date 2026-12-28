@@ -364,6 +364,7 @@ func (s *AppState) pollRemoteHost(id string) {
 				}
 			}
 			now := s.Scope.Now()
+			was := s.RemoteSessions.GetUntracked()[id]
 			s.updateRemoteHost(id, func(h *RemoteHost) {
 				if err != nil {
 					h.Status = RemoteOffline
@@ -372,6 +373,9 @@ func (s *AppState) pollRemoteHost(id string) {
 				h.Workspaces, h.Sessions, h.Fetched = workspaces, sessions, now
 				h.Status = remoteHostStatus(true, false, now, now)
 			})
+			if err == nil && (was.Fetched.IsZero() || was.Status != RemoteOnline) {
+				s.Home.hostLoaded(id)
+			}
 			if err == nil && slices.ContainsFunc(answers, (*remoteAnswer).isThrough) {
 				s.pollRemoteHost(id)
 			}
@@ -392,6 +396,7 @@ func (s *AppState) setSavedRemoteHost(h RemoteHost, workspaces []protocol.Worksp
 	h.Alerts = next[h.ID].Alerts
 	next[h.ID] = h
 	s.RemoteSessions.Set(next)
+	s.Home.hostLoaded(h.ID)
 }
 
 // dropRemoteHost forgets a saved host whose background session stopped for good.
