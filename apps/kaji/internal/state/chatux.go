@@ -897,20 +897,11 @@ func (s *AppState) knownProfile(id string) string {
 	return ""
 }
 
-// StartNewSessionDraft opens the selected workspace's new-session draft with the agent of its project, else with the create-session preferences.
+// StartNewSessionDraft opens the selected workspace's new-session draft with the agent of its project or of the bot that gets it, else with the create-session preferences.
 func (s *AppState) StartNewSessionDraft() {
 	s.SelectedSessionID.Set("")
 	s.SelectedProfileID.Set("")
-	own := s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked())
-	if b := core.Untracked(s.Scope, s.Bots.SessionBot); b != nil && !projectAgentFirst(b, own) {
-		if p := s.ProviderByID(b.Provider); p != nil {
-			s.draftChosen = false
-			s.ComposerMode.Set("")
-			s.composeWith(*p, b.Model)
-			return
-		}
-	}
-	if s.draftWithProjectAgent() {
+	if s.draftWithItsAgent() {
 		return
 	}
 	if p := s.Chat.Preferences.GetUntracked(); p.Provider != "" {

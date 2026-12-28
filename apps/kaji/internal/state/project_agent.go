@@ -62,6 +62,20 @@ func (s *AppState) HostStart() protocol.SessionConfig {
 	return s.StartConfig(protocol.ProjectAgent{})
 }
 
+// draftWithItsAgent sets the new session's draft of the selected workspace up with the agent it runs on unless the user picks another, that of the bot who gets it or of the project, and reports whether there is one.
+func (s *AppState) draftWithItsAgent() bool {
+	own := s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked())
+	if b := core.Untracked(s.Scope, s.Bots.SessionBot); b != nil && !projectAgentFirst(b, own) {
+		if p := s.ProviderByID(b.Provider); p != nil {
+			s.draftChosen = false
+			s.ComposerMode.Set("")
+			s.composeWith(*p, b.Model)
+			return true
+		}
+	}
+	return s.draftWithProjectAgent()
+}
+
 // draftWithProjectAgent sets the new session's draft of the selected workspace up with the agent of its project, and reports whether the project has one of its own. The mode is the one last used with that agent, else its default: the composer may still hold the mode of the session it showed before, which nobody chose for this one.
 func (s *AppState) draftWithProjectAgent() bool {
 	own := s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked())

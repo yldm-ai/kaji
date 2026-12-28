@@ -354,12 +354,14 @@ func TestComposeLinesUpWhoArrivesLate(t *testing.T) {
 // TestComposeKeepsThePickedAgent opens the page for the primary bot, picks another agent for the task and comes back to the page, as a task taken back from Home does.
 func TestComposeKeepsThePickedAgent(t *testing.T) {
 	sessions, ready := phoneCompany()
-	r := startPhoneHost(t, sessions, ready, PhoneCompose)
+	r := startPhoneHost(t, sessions, func(h *phoneHost) {
+		ready(h)
+		h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "main", Name: "Kaji", IsPrimary: true, Provider: "claude"}, {ID: "luna", Name: "Luna", Provider: "codex"}}})
+	}, PhoneCompose)
 	info := r.s.ServerInfo.GetUntracked()
 	info.Features.BotSessions = true
 	r.s.ServerInfo.Set(info)
-	r.s.Bots.Bots.Set([]protocol.Bot{{ID: "main", Name: "Kaji", IsPrimary: true, Provider: "claude"}, {ID: "luna", Name: "Luna", Provider: "codex"}})
-	r.Settle()
+	r.WaitUntil(5*time.Second, func() bool { return len(r.s.Bots.Bots.GetUntracked()) == 2 })
 	want := func(what, bot, provider string, chosen bool) {
 		t.Helper()
 		r.Settle()

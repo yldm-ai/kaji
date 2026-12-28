@@ -139,3 +139,31 @@ func TestPrimaryBotFollowsTheAgentOfTheGuide(t *testing.T) {
 	list()
 	want("after it was given Claude Code", "claude", "")
 }
+
+// The guide saves the settings it read before the host made the primary bot.
+func TestSavingOlderSettingsKeepsThePrimaryBot(t *testing.T) {
+	cl, _ := startAgentHost(t, "codex")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot, err := cl.CreateBot(ctx, protocol.BotCreateRequest{EnsurePrimary: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.AgentIdleMinutes = 7
+	cfg.Bots.DefaultLookAroundHours = 5
+	saved, err := cl.SetDaemonConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Bots.PrimaryBotID != bot.ID || saved.AgentIdleMinutes != 7 || saved.Bots.DefaultLookAroundHours != 5 {
+		t.Fatalf("saved = primary %q, %d min, look around every %d h, want %q, 7 and 5", saved.Bots.PrimaryBotID, saved.AgentIdleMinutes, saved.Bots.DefaultLookAroundHours, bot.ID)
+	}
+	again, err := cl.CreateBot(ctx, protocol.BotCreateRequest{EnsurePrimary: true})
+	if err != nil || again.ID != bot.ID {
+		t.Fatalf("the next client got the bot %q, %v, want %q", again.ID, err, bot.ID)
+	}
+}
