@@ -85,6 +85,34 @@ func (f *fixture) waitSchedule(t *testing.T, id string, cond func(protocol.Sched
 	}
 }
 
+func webhookEvent(delivery, event, action string) protocol.ScheduleRunTrigger {
+	return protocol.ScheduleRunTrigger{Source: protocol.ScheduleTriggerWebhook, Event: event, Action: action, DeliveryID: delivery, Repository: "acme/widgets", Number: 7, ReceivedAt: time.Now().UTC()}
+}
+
+// waitRuns polls until the schedule has n settled runs and returns them newest first.
+func (f *fixture) waitRuns(t *testing.T, scheduleID string, n int) []protocol.ScheduleRun {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		runs, err := f.runner.Logs(scheduleID, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		settled := len(runs) >= n
+		for _, r := range runs {
+			settled = settled && r.Status != protocol.ScheduleRunRunning
+		}
+		if settled {
+			f.waitSchedule(t, scheduleID, func(sc protocol.Schedule) bool { return sc.LastStatus == runs[0].Status })
+			return runs
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("schedule %s: want %d settled runs, have %+v", scheduleID, n, runs)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestHeartbeatPromptsExistingSession(t *testing.T) {
 	f := newFixture(t)
 	ag := f.idleSession(t)

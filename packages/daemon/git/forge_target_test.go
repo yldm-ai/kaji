@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -94,6 +95,22 @@ echo '[]'
 		}
 		if got, err := os.ReadFile(said); err != nil || !strings.HasSuffix(string(got), want) {
 			t.Errorf("%s is searched with %q, %v", query, got, err)
+		}
+	}
+}
+
+func TestLongAnswerOfAForge(t *testing.T) {
+	fakeGHScript(t, `echo "a notice" >&2; i=0; while [ $i -lt 300 ]; do echo '[{"number":1}]'; i=$((i+1)); done`)
+	setLimit(t, &maxForgeAnswer, 2000)
+	r := newRemoteRepo(t)
+	_, prs := r.svc.ListGitHubPRs(r.ctx, r.dir, "open")
+	_, issues := r.svc.ListGitHubIssues(r.ctx, r.dir, "open", 10)
+	_, cli := runForgeCLI(r.ctx, r.dir, "gh", "api", "x")
+	_, gh := runGH(r.ctx, r.dir, "api", "x")
+	_, timed := runGHTimeout(r.ctx, r.dir, 10*time.Second, "api", "x")
+	for name, err := range map[string]error{"pull requests": prs, "issues": issues, "a forge's command": cli, "gh": gh, "gh with a time limit": timed} {
+		if err == nil || !strings.Contains(err.Error(), "the answer is too long: more than 2.0 KB") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
