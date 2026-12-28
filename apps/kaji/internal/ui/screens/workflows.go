@@ -231,8 +231,13 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				Variant:  ui.ButtonPrimary,
 				Size:     ui.SizeSmall,
 				OnPress: func() {
+					// It takes back the new workflow it opened, and nothing else that the editor holds.
+					if showEditor.GetUntracked() && editingID.GetUntracked() == "" && !saving.GetUntracked() {
+						showEditor.Set(false)
+						return
+					}
 					openDraft(starterWorkflowYAML, "")
-					showEditor.Update(func(v bool) bool { return !v })
+					showEditor.Set(true)
 				},
 			},
 		},

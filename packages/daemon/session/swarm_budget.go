@@ -57,39 +57,41 @@ func (m *Manager) swarmWithSubs(swarmID string) (sw store.Swarm, subs []store.Fi
 	return sw, subs, true
 }
 
-// sessionCost is what a session of this daemon cost so far, the running turn included.
-func (m *Manager) sessionCost(sessionID string) (usd float64, ok bool) {
+// sessionCost is what a session of this daemon cost so far, the running turn included. unknown says that nobody knows what some of it cost, which usd leaves out.
+func (m *Manager) sessionCost(sessionID string) (usd float64, unknown, ok bool) {
 	la, ok := m.lookup(sessionID)
 	if !ok {
-		return 0, false
+		return 0, false, false
 	}
 	la.mu.Lock()
 	defer la.mu.Unlock()
-	usd = la.usage.spend.cost
+	usd, unknown = la.usage.spend.cost, la.usage.spend.costUnknown
 	if l := la.snap.Limits; l != nil {
 		usd += l.CostUsedUSD
+		unknown = unknown || l.CostUnknown
 	}
-	return usd, true
+	return usd, unknown, true
 }
 
 // remoteCost is what a worker on another host cost, from what that host says of it. Its running turn shows only in the provider's own counter, which may start over with the provider's process.
-func remoteCost(child protocol.SessionSnapshot) (usd float64) {
+func remoteCost(child protocol.SessionSnapshot) (usd float64, unknown bool) {
 	if child.Limits != nil {
-		usd = child.Limits.CostUsedUSD
+		usd, unknown = child.Limits.CostUsedUSD, child.Limits.CostUnknown
 	}
 	if child.Usage != nil {
-		usd = max(usd, child.Usage.TotalCostUSD)
+		usd, unknown = max(usd, child.Usage.TotalCostUSD), unknown || child.Usage.CostUnknown
 	}
-	return usd
+	return usd, unknown
 }
 
 // workerCost is what the worker of a task cost when it ends.
-func (m *Manager) workerCost(sub store.FinishSubscription, child protocol.SessionSnapshot) float64 {
+func (m *Manager) workerCost(sub store.FinishSubscription, child protocol.SessionSnapshot) (usd float64, unknown bool) {
 	if sub.Remote != nil {
-		return max(sub.CostUSD, remoteCost(child))
+		usd, unknown = remoteCost(child)
+		return max(sub.CostUSD, usd), sub.CostUnknown || unknown
 	}
-	if usd, ok := m.sessionCost(sub.ChildSessionID); ok {
-		return usd
+	if usd, unknown, ok := m.sessionCost(sub.ChildSessionID); ok {
+		return usd, unknown
 	}
 	return remoteCost(child)
 }
@@ -108,8 +110,10 @@ func (m *Manager) swarmBudget(sw store.Swarm, subs []store.FinishSubscription) p
 	}
 	for _, sub := range subs {
 		b.CostUSD += sub.EarlierCostUSD
-		if live, ok := m.sessionCost(sub.ChildSessionID); ok && sub.Remote == nil && !sub.Done {
+		b.CostUnknown = b.CostUnknown || sub.CostUnknown
+		if live, unknown, ok := m.sessionCost(sub.ChildSessionID); ok && sub.Remote == nil && !sub.Done {
 			b.CostUSD += live
+			b.CostUnknown = b.CostUnknown || unknown
 		} else {
 			b.CostUSD += sub.CostUSD
 		}

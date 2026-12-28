@@ -2,37 +2,15 @@ package state
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
-
-// BrowserElementPick captures visual + structural context of a clicked DOM element
-// in Orca-style Browser Design Mode.
-type BrowserElementPick struct {
-	Tag      string            `json:"tag"`
-	ID       string            `json:"id"`
-	Classes  string            `json:"classes"`
-	Selector string            `json:"selector"`
-	Text     string            `json:"text"`
-	HTML     string            `json:"html"`
-	Styles   map[string]string `json:"styles"`
-	Rect     struct {
-		X float64 `json:"x"`
-		Y float64 `json:"y"`
-		W float64 `json:"w"`
-		H float64 `json:"h"`
-	} `json:"rect"`
-	URL            string `json:"url"`
-	ScreenshotData string `json:"screenshotData,omitempty"`
-}
 
 // EffectiveBoardStatus computes a workspace's Orca Kanban column: the column of the board card it was started for, else its explicit status, else derived from its sessions.
 func (s *AppState) EffectiveBoardStatus(ws protocol.Workspace) protocol.WorkspaceBoardStatus {
@@ -160,16 +138,27 @@ func (s *AppState) RefreshWorkspaceEnv(workspaceID string) {
 				}
 				s.WorkspaceEnv.Set(resp.Env)
 				s.WorkspaceEnvPath.Set(resp.DotEnvPath)
+				s.WorkspaceEnvUnused.Set(resp.Unused)
 				s.WorkspaceSecrets.Set(resp.Secrets)
 			}
 		})
 	}()
 }
 
-// SaveWorkspaceEnv gives the workspace's variable key a value, or removes it when value is nil. It keeps the variables in Kaji, or writes them to the .env file with syncDotEnv.
-func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *string, syncDotEnv bool) {
+// SaveWorkspaceEnv gives the workspace's variable key a value, or removes it when value is nil. It keeps the variables in Kaji, or writes them to the .env file with syncDotEnv. failed, when set, runs if that did not work.
+func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *string, syncDotEnv bool, failed func()) {
+	if ws.ID == "" {
+		return
+	}
+	refused := func(why string) {
+		if failed != nil {
+			failed()
+		}
+		s.NotifyError(why)
+	}
 	cl := s.Client()
-	if cl == nil || ws.ID == "" {
+	if cl == nil {
+		refused(locales.DaemonNotConnected(s.Scope))
 		return
 	}
 	env := map[string]string{}
@@ -181,7 +170,7 @@ func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *st
 			// An older daemon replaces the file, so start from what it holds now, not from what the pane last showed.
 			cur, err := cl.GetWorkspaceEnv(ctx, ws.ID)
 			if err != nil {
-				s.Scope.Post(func() { s.NotifyError(err.Error()) })
+				s.Scope.Post(func() { refused(err.Error()) })
 				return
 			}
 			clear(env)
@@ -199,7 +188,7 @@ func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *st
 			Names:       []string{key},
 		})
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() { refused(err.Error()) })
 			return
 		}
 		s.Scope.Post(func() {
@@ -209,6 +198,7 @@ func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *st
 				}
 				s.WorkspaceEnv.Set(resp.Env)
 				s.WorkspaceEnvPath.Set(resp.DotEnvPath)
+				s.WorkspaceEnvUnused.Set(resp.Unused)
 				s.WorkspaceSecrets.Set(resp.Secrets)
 			}
 			s.NotifyInfo(locales.WorkspaceEnvSaved(s.Scope))
@@ -517,53 +507,6 @@ func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
 		},
 		Issue: &issue,
 	})
-}
-
-// SendDesignPickToSession formats a Browser Design Mode element capture into a structured session prompt. It reports whether that went out: while an upload is under way nothing does, and the instruction has to stay.
-func (s *AppState) SendDesignPickToSession(pick BrowserElementPick, instruction string) bool {
-	if s.Chat.waitsForUpload(s.Chat.ActiveDraftKey()) {
-		return false
-	}
-	var b strings.Builder
-	b.WriteString("[Browser Design Mode Capture]\n")
-	if pick.URL != "" {
-		fmt.Fprintf(&b, "Page URL: %s\n", pick.URL)
-	}
-	fmt.Fprintf(&b, "Selector: `%s` (<%s>)\n", pick.Selector, pick.Tag)
-	if pick.Rect.W > 0 || pick.Rect.H > 0 {
-		fmt.Fprintf(&b, "Bounds: %.0fx%.0f at (%.0f, %.0f)\n", pick.Rect.W, pick.Rect.H, pick.Rect.X, pick.Rect.Y)
-	}
-	if len(pick.Styles) > 0 {
-		b.WriteString("Computed Styles:\n")
-		for k, v := range pick.Styles {
-			if v != "" {
-				fmt.Fprintf(&b, "- %s: %s\n", k, v)
-			}
-		}
-	}
-	if strings.TrimSpace(pick.HTML) != "" {
-		html := strings.TrimSpace(pick.HTML)
-		if len(html) > 600 {
-			html = strings.ToValidUTF8(html[:600], "") + "…"
-		}
-		fmt.Fprintf(&b, "\n```html\n%s\n```\n", html)
-	}
-	if strings.TrimSpace(instruction) != "" {
-		fmt.Fprintf(&b, "\nRequested change: %s\n", strings.TrimSpace(instruction))
-	} else {
-		b.WriteString("\nPlease inspect this UI element and help improve its styling/behavior.\n")
-	}
-	if pick.ScreenshotData != "" {
-		b.WriteString("\nA screenshot of the selected element was captured and is available to the client.\n")
-		if _, err := base64.StdEncoding.DecodeString(pick.ScreenshotData); err == nil {
-			s.PendingAttachments.Set(append(slices.Clone(s.PendingAttachments.GetUntracked()), protocol.SessionAttachment{Type: "image", Name: "design-mode.png", MimeType: "image/png", Data: pick.ScreenshotData}))
-		}
-	}
-	s.BrowserPickedElement.Set(nil)
-	s.BrowserDesignMode.Set(false)
-	s.ActivePane.Set(PaneChat)
-	s.SendRawPrompt(b.String())
-	return true
 }
 
 // OpenURLInBrowser switches to the workspace's embedded Browser pane and loads url in the tab it shows, or in a new one. The pane itself is only there while it shows, so it cannot notice the address by itself.

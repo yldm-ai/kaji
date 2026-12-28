@@ -59,6 +59,11 @@ type swarmUpdateInput struct {
 	CancelQueue bool        `json:"cancelQueue,omitempty" jsonschema:"Drop the tasks that have no worker yet; running workers go on, and so do those that wait to be tried again"`
 }
 
+type swarmMessageInput struct {
+	To   []string `json:"to" jsonschema:"Who gets it: titles of tasks, lead for the session that started the swarm, or all for every other worker"`
+	Text string   `json:"text" jsonschema:"The message, short and complete by itself"`
+}
+
 type swarmWorkerResult struct {
 	Title       string `json:"title"`
 	SessionID   string `json:"sessionId,omitempty"`
@@ -111,7 +116,24 @@ type swarmStatus struct {
 
 func (s *Server) registerSwarmTool(c *catalog) {
 	snap, ok := s.callerSnapshot(c)
-	if !ok || s.deps.Ops == nil || snap.Labels[session.LabelSwarm] != "" {
+	if !ok || s.deps.Ops == nil {
+		return
+	}
+	worker := snap.Labels[session.LabelSwarm] != ""
+	// A worker of another host's swarm can speak in it only when that host asks for its messages.
+	if !worker || snap.ParentSessionID != "" || snap.Labels[session.LabelSwarmRelay] != "" {
+		addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
+			Name:        "message_swarm",
+			Description: "Tell others in your swarm something they must know now: that you changed an interface they use, found the cause of a problem they have, or need a decision. The user reads along. They get it while they work, on whatever computer they are, and those who have not begun get it with their task. Send no greetings, thanks or progress, and do not wait for an answer: it arrives as a message. The results of the workers reach the lead without it.",
+		}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in swarmMessageInput) (*sdkmcp.CallToolResult, any, error) {
+			res, err := s.sessions.SpeakInSwarm(ctx, c.caller, in.To, in.Text)
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonTextResult(res), nil, nil
+		})
+	}
+	if worker {
 		return
 	}
 	limits := fmt.Sprintf(" The user allows up to %d tasks in a swarm and %d workers at once. All workers of a swarm together may cost $%.2f and work for %d minutes; then the swarm ends, running workers are stopped and waiting tasks are dropped. When the work needs more, ask the user to raise the limits; do not start several swarms to get around them.", c.cfg.SwarmTaskCap(), c.cfg.SwarmWorkerCap(), c.cfg.SwarmCostCap(), c.cfg.SwarmMinuteCap())

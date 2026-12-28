@@ -76,6 +76,20 @@ func Workbench(t *testing.T) {
 	app.Settle()
 	chatInTheMiddle(t, app, st, "desktop-explorer-panel")
 	app.Screenshot("workbench/02-conversation")
+	const grip = "id:composer-resize"
+	inputHeight := func() core.Points { return app.Find("id:session-composer-input").WindowFrame().Size.Height }
+	original := inputHeight()
+	app.Pan(grip, core.Point{Y: -32}, core.Point{Y: -96})
+	app.Settle()
+	if h := inputHeight(); h != original+96 {
+		t.Fatalf("drag raised the input from %v to %v, want %v", original, h, original+96)
+	}
+	app.Screenshot("workbench/14-composer-height")
+	app.DoublePress(grip)
+	app.Settle()
+	if h := inputHeight(); h != original {
+		t.Fatalf("double press left the input at %v, want %v", h, original)
+	}
 	app.Find("id:workbench-titlebar >> id:ws-header")
 	if app.Exists("id:workspace-surface >> id:ws-header") {
 		t.Fatal("workspace actions take a second toolbar")
@@ -202,6 +216,48 @@ func Workbench(t *testing.T) {
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Settle()
 	app.Screenshot("workbench/09-home")
+}
+
+// SplitComposer checks that each side owns its draft and height, including when the terminal takes some of the available room.
+func SplitComposer(t *testing.T) {
+	app, d, st := start(t, 1440, 900)
+	cwd := openDemo(t, app, d)
+	ws := fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked)
+	main := fixture.ReadState(app, st.SelectedSessionID.GetUntracked)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	other, err := fixture.DialTestDaemon(t, d).CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: ws, Cwd: cwd, Config: protocol.SessionConfig{Provider: "demo", Title: "Review"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:session-tab-"+other.ID, 5*time.Second)
+	app.Press("id:session-tab-" + main)
+	app.Post(func() { st.OpenSessionSplit(other.ID) })
+	const grip, input = "id:session-split-resize", "id:session-split-composer-input"
+	app.WaitFor(grip, 5*time.Second)
+	app.Type(input, "Review draft")
+	app.Settle()
+	height := func(id string) core.Points { return app.Find(id).WindowFrame().Size.Height }
+	left, right := height("id:session-composer-input"), height(input)
+	app.Pan(grip, core.Point{Y: -40}, core.Point{Y: -100})
+	app.Settle()
+	if height(input) != right+100 || height("id:session-composer-input") != left {
+		t.Fatal("dragging the split grip must resize only the split editor")
+	}
+	app.Press("id:workbench-terminal")
+	app.WaitFor("id:terminal-dock", 5*time.Second)
+	app.Settle()
+	app.Pan(grip, core.Point{Y: -50}, core.Point{Y: -450})
+	app.Settle()
+	field, dock := app.Find(input).WindowFrame(), app.Find("id:terminal-dock").WindowFrame()
+	if field.Origin.Y+field.Size.Height > dock.Origin.Y || height("id:session-split-conversation") < 1 {
+		t.Fatalf("split input %+v squeezed the conversation or overlaps terminal %+v", field, dock)
+	}
+	app.DoublePress(grip)
+	app.Settle()
+	if height(input) != right || app.Find(input).Text != "Review draft" {
+		t.Fatal("resetting the split editor must restore automatic height and keep its draft")
+	}
 }
 
 // HasNoWorld opens every section: none shows a piece of Studio's world, and the office is not one of them.

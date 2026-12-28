@@ -2,6 +2,7 @@ package thread
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -761,7 +762,9 @@ func commitPage(cx *core.Scope, app *state.AppState, sha string) core.Node {
 	colors := phone.ColorsOf(cx)
 	got, failed := core.NewSignalFunc(cx, protocol.CommitDiffResponse{}, nil), core.NewSignal(cx, "")
 	cx.Effect(func() {
-		if !phone.Online(app) || got.GetUntracked().Sha != "" {
+		online := phone.Online(app)
+		cx.Untrack(func() { failed.Set("") })
+		if !online || got.GetUntracked().Sha != "" {
 			return
 		}
 		cl, ws := app.Client(), core.Untracked(cx, app.GitWorkspace)
@@ -775,7 +778,8 @@ func commitPage(cx *core.Scope, app *state.AppState, sha string) core.Node {
 			res, err := cl.CommitDiff(ctx, cwd, sha)
 			cx.Post(func() {
 				switch {
-				case ctx.Err() != nil && err == nil:
+				// The connection went away or the page was left: nothing failed, and it is asked for again once there is a connection.
+				case errors.Is(ctx.Err(), context.Canceled):
 				case err != nil:
 					failed.Set(err.Error())
 				default:

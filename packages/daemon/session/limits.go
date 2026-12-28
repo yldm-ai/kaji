@@ -30,6 +30,10 @@ const maxLineageDepth = 64
 type limitState struct {
 	// lastCost is the provider's last reported cost; a turn's cost is the growth of this counter, and a drop means the provider's counter restarted.
 	lastCost float64
+	// tellsUnknown is whether the agent of the last turn says itself when it cannot tell a cost.
+	tellsUnknown bool
+	// unknownTold is the agent and model of which the user was told that their cost is not known.
+	unknownTold string
 	// waive is the limit kind the next turn may run past once ("Continue once").
 	waive string
 }
@@ -100,7 +104,10 @@ func (la *liveSession) limitHoldLocked(cfg protocol.DaemonConfig) *protocol.Turn
 
 // holdTurnLocked records that the session's next turn waits for a raised limit, unless that stop is already recorded. It returns the new stop, which gets a timeline card and the budget attention, or nil. Caller holds la.mu and saves the snapshot.
 func holdTurnLocked(la *liveSession, held *protocol.TurnLimit, turnID string) *protocol.TurnLimit {
-	next := *la.snap.Limits
+	next := protocol.SessionLimits{}
+	if la.snap.Limits != nil {
+		next = *la.snap.Limits
+	}
 	if next.Stop.Holds() && next.Stop.Kind == held.Kind && next.Stop.Measure == held.Measure {
 		return nil
 	}
@@ -112,11 +119,13 @@ func holdTurnLocked(la *liveSession, held *protocol.TurnLimit, turnID string) *p
 	return &stop
 }
 
-// markHeldAttention marks a session whose next turn waits for a raised limit unread with the budget reason.
-func markHeldAttention(snap *protocol.SessionSnapshot, now time.Time) {
-	snap.AttentionRequired = true
-	snap.AttentionReason = protocol.AttentionBudget
-	snap.AttentionTimestamp = &now
+// markHeldAttention marks a session whose next turn waits for a raised limit unread with the budget reason. The budget of the day has one notice for all of them.
+func markHeldAttention(snap *protocol.SessionSnapshot, stop *protocol.TurnLimit, now time.Time) {
+	if stop.Kind != protocol.LimitDay {
+		snap.AttentionRequired = true
+		snap.AttentionReason = protocol.AttentionBudget
+		snap.AttentionTimestamp = &now
+	}
 	// What it waited for can no longer start its next turn.
 	snap.WaitingOn = nil
 }
@@ -171,6 +180,10 @@ func budgetNote(b protocol.ChildBudget) string {
 
 // watchTurnLimits starts the limit bookkeeping of a turn that just started. Every turn is registered, so its cost counts toward the session's cap and budget even without a turn limit; waive is the limit "Continue once" lifted for this turn.
 func (m *Manager) watchTurnLimits(la *liveSession, snap protocol.SessionSnapshot, turnID, waive string, cfg protocol.DaemonConfig) {
+	tells := m.tellsUnknownCost(snap.Provider)
+	la.mu.Lock()
+	la.limits.tellsUnknown = tells
+	la.mu.Unlock()
 	minutes := snap.Limits.TurnMinutes(cfg)
 	if waive == protocol.LimitTurnTime {
 		minutes = 0
@@ -282,20 +295,38 @@ func (m *Manager) keepsSessionCost(provider string) bool {
 	return ok && k.KeepsSessionCost()
 }
 
-// noteTurnUsage counts the cost a provider reported mid-turn toward the running turn, warns once at LimitWarnPercent of its cost limit and stops it at the limit. Usage without cost (a provider that reports only tokens) never counts, so cost limits do not apply to such providers.
+// costGrowthLocked is what the provider's cost counter grew by when it stands at total. Caller holds la.mu.
+func (la *liveSession) costGrowthLocked(total float64) float64 {
+	if total < la.limits.lastCost {
+		return total
+	}
+	return total - la.limits.lastCost
+}
+
+// noteTurnUsage counts the cost a provider reported mid-turn toward the running turn, warns once at LimitWarnPercent of its cost limit and stops it at the limit. Usage whose cost is not known cannot count: the user hears once that the limits do not hold for it.
 func (m *Manager) noteTurnUsage(la *liveSession, turnID string, u protocol.SessionUsage) {
+	if u.CostUnknown {
+		cfg := m.limitConfig()
+		la.mu.Lock()
+		la.usage.spend.costUnknown = true
+		row := la.costUnknownRowLocked(turnID, nil, cfg)
+		la.mu.Unlock()
+		if row != nil {
+			m.recordLimitRow(la, *row)
+		}
+	}
 	if u.TotalCostUSD <= 0 {
 		return
 	}
 	la.mu.Lock()
 	sessionID := la.snap.ID
-	delta := u.TotalCostUSD - la.limits.lastCost
-	if delta < 0 {
-		delta = u.TotalCostUSD
-	}
+	delta := la.costGrowthLocked(u.TotalCostUSD)
 	la.limits.lastCost = u.TotalCostUSD
 	la.usage.spend.cost += delta
+	la.usage.spend.told = true
+	automation := la.snap.Labels[protocol.LabelAutomation]
 	la.mu.Unlock()
+	m.noteAutomationCost(automation, delta)
 
 	m.limits.mu.Lock()
 	r := m.limits.runs[sessionID]
@@ -454,7 +485,7 @@ func (m *Manager) SetLimits(req protocol.SessionLimitsSetRequest, callerSessionI
 		resume = true
 	case stop.Holds():
 		// Raising the limit from anywhere lets the queued work run.
-		if next.Held(cfg) == nil {
+		if next.Held(cfg) == nil && stop.Kind != protocol.LimitDay {
 			next.Stop = nil
 			resume = true
 		}
@@ -550,7 +581,7 @@ func (m *Manager) resumeAfterLimit(sessionID, callerID string, continueTurn bool
 		return err
 	}
 	if continueTurn {
-		_, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: limitContinuePrompt, SentFor: protocol.SentForDaemon})
+		_, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: limitContinuePrompt, TurnStallMinutes: snap.TurnStallMinutes, SentFor: protocol.SentForDaemon})
 		return err
 	}
 	m.continueGoal(sessionID)

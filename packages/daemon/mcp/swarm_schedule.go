@@ -733,6 +733,8 @@ func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, ho
 		r.dropWorkspace(ctx, out)
 		return swarmWorkerResult{}
 	}
+	// Messages may have been added until it was placed.
+	t.Prompt = r.s.sessions.SwarmPrompt(sub)
 	if err := r.startWorker(ctx, t, out); err != nil {
 		r.dropWorkspace(ctx, out)
 		return swarmWorkerResult{Title: out.Title, Host: out.Host, Error: err.Error()}
@@ -824,6 +826,12 @@ func (r *swarmRound) startWorker(ctx context.Context, t store.SwarmTask, w swarm
 	if r.sw.Canvas {
 		cfg.Labels[protocol.LabelPainter] = "true"
 		cfg.SystemPrompt = painterPrompt
+	}
+	if parts := r.s.sessions.SwarmParts(r.sw.ID); len(parts) > 1 {
+		cfg.SystemPrompt += " Yours is " + fmt.Sprintf("%q", t.Title) + "; the parts at work or waiting are " + strings.Join(parts, ", ") + "."
+	}
+	if w.ServerID != "" {
+		cfg.Labels[session.LabelSwarmRelay] = "true"
 	}
 	if w.ServerID == "" && r.hasCanvas() {
 		// From the first turn on the pointer of a session with this label is on the canvas while it works. Another host has no such canvas.

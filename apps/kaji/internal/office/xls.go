@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/kardianos/xls"
@@ -32,6 +34,11 @@ func WorkbookFromXLS(data []byte) ([]byte, error) {
 	}
 	book := excelize.NewFile()
 	defer book.Close()
+	// Move the starter sheet out of the way so a sheet named Sheet1 (in any case) keeps its exact name and order.
+	placeholder := unusedSheetName(old)
+	if err := book.SetSheetName(book.GetSheetName(0), placeholder); err != nil {
+		return nil, err
+	}
 	styles := map[string]int{"": 0, "General": 0}
 	shown := false
 	for i := range old.NumSheets() {
@@ -63,11 +70,8 @@ func WorkbookFromXLS(data []byte) ([]byte, error) {
 	if !shown {
 		return nil, fmt.Errorf("%w: no worksheet", ErrNotDocument)
 	}
-	// The sheet that every new workbook starts with, unless the old one has a sheet of that name.
-	if first := book.GetSheetName(0); !hasSheet(old, first) {
-		if err := book.DeleteSheet(first); err != nil {
-			return nil, err
-		}
+	if err := book.DeleteSheet(placeholder); err != nil {
+		return nil, err
 	}
 	out, err := book.WriteToBuffer()
 	if err != nil {
@@ -76,9 +80,19 @@ func WorkbookFromXLS(data []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-func hasSheet(book *xls.WorkBook, name string) bool {
+// unusedSheetName returns a valid Excel sheet name that does not match any worksheet in book (case-insensitively).
+func unusedSheetName(book *xls.WorkBook) string {
+	for i := 0; ; i++ {
+		name := "__kaji_tmp_" + strconv.Itoa(i)
+		if !hasSheetFold(book, name) {
+			return name
+		}
+	}
+}
+
+func hasSheetFold(book *xls.WorkBook, name string) bool {
 	for i := range book.NumSheets() {
-		if s, err := book.GetSheet(i); err == nil && s.Type == xls.SheetWorksheet && s.Name == name {
+		if s, err := book.GetSheet(i); err == nil && s.Type == xls.SheetWorksheet && strings.EqualFold(s.Name, name) {
 			return true
 		}
 	}

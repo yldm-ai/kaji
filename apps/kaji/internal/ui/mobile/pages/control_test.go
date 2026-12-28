@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,8 +35,14 @@ type controlRig struct {
 func startControl(t *testing.T, sessions []protocol.SessionSnapshot, opts ...nsgotest.Option) *controlRig {
 	t.Helper()
 	r := &controlRig{t: t, conn: "connected"}
+	// A refused connection arrives whenever it likes and moves the rows, which then ignore a press for a moment, so this host takes the connection and never answers.
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = silent.Close() })
 	r.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://" + silent.Addr().String(), SkipFirstRun: true})
 		r.s = s
 		cx.Effect(func() {
 			if s.ConnStatus.Get() != r.conn {
@@ -313,6 +320,31 @@ func TestControlNamesItsComputer(t *testing.T) {
 		if f := r.Find("id:open-settings").WindowFrame(); f.Origin.X+f.Size.Width > width {
 			t.Errorf("%v wide: the header leaves the screen", width)
 		}
+	}
+}
+
+// Beside a page the computer stands under the title, and its name takes the line instead of a rest of it.
+func TestControlNamesItsComputerInANarrowColumn(t *testing.T) {
+	const name = "MacBook Pro in the studio"
+	place := func(columns bool, width core.Points) (title, host core.Bounds, named core.Points) {
+		t.Helper()
+		r := startControl(t, nil, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(width, 800))
+		r.set(func() {
+			r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: name}})
+			navigation.Of(r.s.Shell).PhoneColumns.Set(columns)
+		})
+		return r.Find("id:control-room-surface >> role:header").WindowFrame(), r.Find("id:home-host").WindowFrame(), r.Find("id:home-host >> text:" + name).Bounds().Size.Width
+	}
+	_, _, whole := place(true, 800)
+	title, host, named := place(true, 320)
+	if named != whole {
+		t.Errorf("the name has %v of the %v it needs", named, whole)
+	}
+	if host.Origin.Y < title.Origin.Y+title.Size.Height-1 || host.Origin.X != title.Origin.X {
+		t.Errorf("the computer stands at %v, the title at %v", host, title)
+	}
+	if title, host, _ := place(false, 390); host.Origin.X < title.Origin.X+title.Size.Width {
+		t.Errorf("a phone's header has the computer at %v and the title at %v", host, title)
 	}
 }
 

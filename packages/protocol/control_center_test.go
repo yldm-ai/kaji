@@ -25,6 +25,8 @@ func TestControlCenterConfig(t *testing.T) {
 		{Events: []string{HookControlDigest}},
 		// needs_input_after switches session.stuck.
 		{Events: []string{HookSessionStuck}},
+		// What was told is always ended.
+		{Events: []string{HookSessionResolved}},
 		{NeedsInputAfter: "10s"}, {NeedsInputAfter: "soon"}, {PressureAfter: "-1m"}, {PressureAfter: "off"}, {OfflineAfter: "off"}, {PressureLevel: "none"},
 	} {
 		if err := c.Validate(); err == nil || strings.Contains(err.Error(), "hunter2") {
@@ -34,7 +36,7 @@ func TestControlCenterConfig(t *testing.T) {
 
 	on := ControlCenterConfig{Enabled: true, WebhookURL: "http://127.0.0.1:9/x", Secret: "s"}
 	hook := on.Webhook()
-	for _, e := range []string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookSessionStuck, HookHostOffline, HookHostOnline, HookHostPressure, HookPRMerged, HookControlDigest} {
+	for _, e := range []string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookSessionStuck, HookSessionResolved, HookHostOffline, HookHostOnline, HookHostPressure, HookPRMerged, HookControlDigest} {
 		if !hook.Wants(e) {
 			t.Errorf("%s is not sent by default", e)
 		}
@@ -43,7 +45,7 @@ func TestControlCenterConfig(t *testing.T) {
 		t.Errorf("webhook = %+v", hook)
 	}
 	on.Events = []string{HookHostOffline}
-	if hook := on.Webhook(); hook.Wants(HookSessionIdle) || !hook.Wants(HookControlDigest) || !hook.Wants(HookSessionStuck) || !slices.Equal(on.Events, []string{HookHostOffline}) {
+	if hook := on.Webhook(); hook.Wants(HookSessionIdle) || !hook.Wants(HookControlDigest) || !hook.Wants(HookSessionStuck) || !hook.Wants(HookSessionResolved) || !slices.Equal(on.Events, []string{HookHostOffline}) {
 		t.Errorf("webhook with one event = %+v", hook)
 	}
 	on.Enabled = false

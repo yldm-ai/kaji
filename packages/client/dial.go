@@ -104,5 +104,9 @@ func (c *Client) helloClientInfo() *protocol.HelloClientInfo {
 	if c.opts.ClientName == "" && c.opts.Platform == "" {
 		return nil
 	}
-	return &protocol.HelloClientInfo{Name: c.opts.ClientName, Platform: c.opts.Platform}
+	info := &protocol.HelloClientInfo{Name: c.opts.ClientName, Platform: c.opts.Platform}
+	if c.opts.Language != nil {
+		info.Language = c.opts.Language()
+	}
+	return info
 }

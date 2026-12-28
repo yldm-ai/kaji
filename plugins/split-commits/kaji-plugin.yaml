@@ -1,0 +1,19 @@
+id: split-commits
+name: Split commits
+version: 1.0.0
+description: Sorts uncommitted changes into commits that each do one thing.
+author: Kaji
+commands:
+  - name: split-commits
+    description: Sort uncommitted changes into several commits
+    argsHint: "[what to keep in mind]"
+    template: |-
+      Sort the uncommitted changes of this repository into commits that each do one thing.
+
+      To keep in mind: {{args}}
+
+      1. Read the whole diff, staged and unstaged, and the untracked files. Leave out files that look like secrets, build output or notes, and tell me which.
+      2. Show me the plan first: the commits in their order, each with its message in the style of this repository and the files or parts of files that go into it. Every commit should build on its own. Wait for my answer.
+      3. Then make the commits. Stage parts of a file where one file belongs to several commits. Change nothing in the files, and check at the end that the commits together are exactly the diff you started with.
+
+      Do not push.

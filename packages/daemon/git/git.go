@@ -1648,10 +1648,10 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 		"--json", "number,title,body,state,url,author,labels,updatedAt",
 	)
 	cmd.Dir = cwd
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	var out, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := runForgeCommand(tctx, cmd); err != nil {
-		return nil, fmt.Errorf("gh issue list: %s", strings.TrimSpace(out.String()))
+		return nil, fmt.Errorf("gh issue list: %s", cmp.Or(strings.TrimSpace(stderr.String()), err.Error()))
 	}
 	var raw []struct {
 		Number    int       `json:"number"`

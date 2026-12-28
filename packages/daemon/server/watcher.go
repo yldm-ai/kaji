@@ -203,7 +203,7 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 	w.mu.Lock()
 	wr.gitDir, wr.commonDir = gitDir, commonDir
 	w.mu.Unlock()
-	ignored := files.GitIgnoredPaths(abs)
+	ignored, _ := files.GitIgnoredPaths(abs)
 	w.mu.Lock()
 	wr.ignored, wr.ignoredAt = ignored, time.Now()
 	w.mu.Unlock()
@@ -279,7 +279,7 @@ func (w *workspaceWatcher) addTree(wr *watchedRoot, dir string, ignored map[stri
 				return filepath.SkipDir
 			}
 			if ignored != nil {
-				if rel, rerr := filepath.Rel(wr.root, path); rerr == nil && ignored[filepath.ToSlash(rel)] {
+				if rel, rerr := filepath.Rel(wr.root, path); rerr == nil && files.IsIgnored(ignored, filepath.ToSlash(rel)) {
 					return filepath.SkipDir
 				}
 			}
@@ -535,9 +535,12 @@ func (w *workspaceWatcher) handleEvent(ev fsnotify.Event) {
 				w.mu.Unlock()
 				if wr != nil && hasPathPrefix(ev.Name, wr.root) {
 					if needIgnored {
-						ignored = files.GitIgnoredPaths(wr.root)
+						fresh, err := files.GitIgnoredPaths(wr.root)
 						w.mu.Lock()
-						wr.ignored, wr.ignoredAt = ignored, time.Now()
+						if err == nil {
+							wr.ignored = fresh
+						}
+						ignored, wr.ignoredAt = wr.ignored, time.Now()
 						w.mu.Unlock()
 					}
 					if !w.addTree(wr, ev.Name, ignored) {

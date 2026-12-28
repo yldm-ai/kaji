@@ -241,16 +241,24 @@ func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
 		return host.dialURL()
 	}
 	s.hostExt.mu.Lock()
+	p := s.hostExt.ssh[host.ID]
+	s.hostExt.mu.Unlock()
+	if p != nil {
+		return p.URL(), nil
+	}
+	// It reads ssh's config, which may run commands of the user.
+	p, err := startSSHProxy(host.sshTarget())
+	if err != nil {
+		return "", err
+	}
+	s.hostExt.mu.Lock()
 	defer s.hostExt.mu.Unlock()
 	if s.hostExt.ssh == nil {
 		s.hostExt.ssh = make(map[string]sshProxy)
 	}
-	if p := s.hostExt.ssh[host.ID]; p != nil {
-		return p.URL(), nil
-	}
-	p, err := startSSHProxy(host.sshTarget())
-	if err != nil {
-		return "", err
+	if other := s.hostExt.ssh[host.ID]; other != nil {
+		p.Close()
+		return other.URL(), nil
 	}
 	s.hostExt.ssh[host.ID] = p
 	return p.URL(), nil
@@ -617,6 +625,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				Dialer:     s.dialerFor(host, false),
 				ClientName: deviceName(),
 				Platform:   runtime.GOOS,
+				Language:   s.shownLanguage,
 			}, client.EventHandlers{
 				OnServerInfo: func(info protocol.ServerInfoPayload) { s.noteAddresses(host, info.Addresses) },
 				OnWorkspaceUpdate: func(w protocol.Workspace) {

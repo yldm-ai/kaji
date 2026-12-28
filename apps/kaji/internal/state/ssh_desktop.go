@@ -12,11 +12,19 @@ import (
 )
 
 func startSSHProxy(t sshtunnel.Target) (sshProxy, error) {
-	p, err := sshtunnel.Start(t)
+	p, err := sshtunnel.Start(sshtunnel.AskingFirst(context.Background(), t))
 	if err != nil {
 		return nil, err
 	}
 	return p, nil
+}
+
+func unknownSSHHostKey(ctx context.Context, t sshtunnel.Target, trusted sshtunnel.HostKey) (sshtunnel.HostKey, error) {
+	return sshtunnel.UnknownHostKey(ctx, t, trusted)
+}
+
+func signInSSHOnce(ctx context.Context, t sshtunnel.Target, password string) error {
+	return sshtunnel.SignInOnce(ctx, t, password)
 }
 
 // SSHHostsSupported reports whether this build can reach hosts over SSH (it runs the system ssh client).
@@ -35,6 +43,7 @@ func runSSHBootstrap(ctx context.Context, home string, opts sshtunnel.BootstrapO
 	if cli := localdaemon.ActiveCLI(home); cli != "" {
 		opts.Local, _ = sshtunnel.LocalCLI(cli, opts.Version)
 	}
+	opts.Target = sshtunnel.AskingFirst(ctx, opts.Target)
 	_, err = sshtunnel.Bootstrap(ctx, opts, onEvent)
 	return err
 }

@@ -2,6 +2,7 @@ package usageview
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,14 @@ func MachineSummary(cx *core.Scope, st protocol.MachineStatus) string {
 	return strings.Join(parts, " · ")
 }
 
+func equalResourceGroup(a, b state.ResourceGroup) bool {
+	return a.Key == b.Key &&
+		a.Project == b.Project &&
+		a.Title == b.Title &&
+		a.Memory == b.Memory &&
+		slices.Equal(a.Usage, b.Usage)
+}
+
 // Resources is the Usage screen's Resources tab: the memory and CPU of every session, terminal and script process tree grouped by project and workspace, with a sort and an End that asks first (Orca resource manager).
 func Resources(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -59,7 +68,9 @@ func Resources(cx *core.Scope, app *state.AppState) core.Node {
 			return nil
 		}
 		return state.GroupResourceUsage(snap.Usage, app.Workspaces.Get(), app.Projects.Get(), res.Sort.Get())
-	}, nil).Get
+	}, func(a, b []state.ResourceGroup) bool {
+		return slices.EqualFunc(a, b, equalResourceGroup)
+	}).Get
 	return core.View{
 		TestID: "usage-resources",
 		Style:  core.Style{Gap: 14},
@@ -112,7 +123,7 @@ func Resources(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 			},
-			core.Each(groups, func(g state.ResourceGroup) string { return "group-" + g.Key },
+			core.EachFunc(groups, func(g state.ResourceGroup) string { return "group-" + g.Key }, equalResourceGroup,
 				func(cx *core.Scope, group func() state.ResourceGroup, _ func() int) core.Node {
 					return resourceGroup(cx, app, group)
 				}),

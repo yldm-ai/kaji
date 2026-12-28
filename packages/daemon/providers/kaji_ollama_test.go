@@ -216,7 +216,7 @@ func TestOllamaRefusalsReachTheAgent(t *testing.T) {
 	f := newFakeOllama(t, 4096, 1<<20, 0, func(n int) []string {
 		return []string{`{"message":{"role":"assistant","content":"Half"},"done":false}`, `{"error":"the runner stopped"}`}
 	})
-	turn, window, is, err := ollamaFor(t.Context(), kajiService{api: builtin.APIChat, baseURL: f.URL + "/v1"}, "qwen3:8b")
+	turn, window, is, _, err := ollamaFor(t.Context(), kajiService{api: builtin.APIChat, baseURL: f.URL + "/v1"}, "qwen3:8b")
 	if err != nil || turn == nil || window != 32768 || !is {
 		t.Fatalf("ollamaFor = %v, %d, %t, %v", turn, window, is, err)
 	}

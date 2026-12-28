@@ -31,7 +31,7 @@ func FollowPreferences(cx *core.Scope, app *state.AppState, look func(variant st
 		if t := theme.PluginTheme(app.PluginTheme.Get(), app.Plugins.Get()); t != nil {
 			return t
 		}
-		return look(app.Shell.ThemeVariant.Get())
+		return theme.WithLight(look(app.Shell.ThemeVariant.Get()), app.Shell.LightVariant.Get())
 	}
 	// The first SetTheme runs during render so that the subtree built after it subscribes to the theme.
 	cx.Untrack(func() { cx.SetTheme(active()) })

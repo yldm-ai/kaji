@@ -710,6 +710,24 @@ func TestCLIFailedTurnsExitWithAnError(t *testing.T) {
 	f.failsWith(&res, "turn failed", "wait", id)
 	f.failsWith(&res, "turn failed", "session", "side-chat", id, "usage limit")
 
+	// Several at once: the answers come in the order given, each session once, and one that failed fails the command.
+	other := f.run("--cwd", dir, "gamma")
+	f.ok(nil, "send", other, "--no-wait", "delta")
+	var all []sessioncmd.WaitResult
+	f.failsWith(&all, "1 of 2 sessions did not end with an answer", "wait", id, other, id)
+	if len(all) != 2 || all[0].SessionID != id || all[0].Status != "error" || all[1].SessionID != other || all[1].Status != "done" || !strings.Contains(all[1].Message, "delta") {
+		t.Fatalf("wait for two sessions = %+v", all)
+	}
+	f.ok(nil, "send", other, "--no-wait", "please hang forever")
+	f.fails("is running", "archive", id, other)
+	if f.session(id).Archived {
+		t.Fatal("a session was archived although another one named with it was running")
+	}
+	f.ok(nil, "archive", "--force", id, other)
+	if !f.session(id).Archived || !f.session(other).Archived {
+		t.Fatal("not both sessions are archived")
+	}
+
 	id = f.run("--cwd", dir, "beta")
 	f.ok(nil, "send", id, "--no-wait", "please hang forever")
 	f.failsWith(&res, "did not finish within", "wait", id, "--timeout", "1s")
@@ -815,6 +833,49 @@ func TestCLIRunIsRefusedBeforeItCreatesAnything(t *testing.T) {
 	id := f.run("--cwd", repo, "--worktree", "feat/leak", "hello")
 	if a := f.session(id); a.Cwd == repo {
 		t.Fatalf("the corrected run works in %s", a.Cwd)
+	}
+}
+
+// TestCLIRunTakesTheStandardInput pipes a file into run and send, as git diff | kaji run "Review this" - does.
+func TestCLIRunTakesTheStandardInput(t *testing.T) {
+	f := newConversationFixture(t)
+	pipe := func(text string) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "in")
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := os.Stdin
+		os.Stdin = in
+		t.Cleanup(func() { os.Stdin = old; in.Close() })
+	}
+	// sent is the whole message; a prompt's preview has only its beginning.
+	sent := func(id string) string {
+		t.Helper()
+		tl, err := f.cl.FetchTimeline(f.ctx, protocol.FetchTimelineRequest{SessionID: id, Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range tl.Rows {
+			if row.Item.Type == protocol.TimelineUserMessage {
+				return row.Item.Text
+			}
+		}
+		return ""
+	}
+	pipe("+ a new line")
+	id := f.run("--cwd", t.TempDir(), "Review this", "-")
+	if got := sent(id); got != "Review this\n\n+ a new line" {
+		t.Fatalf("run sent %q", got)
+	}
+	pipe("the whole message")
+	id = f.run("--cwd", t.TempDir(), "--prompt-file", "-")
+	if got := sent(id); got != "the whole message" {
+		t.Fatalf("run --prompt-file - sent %q", got)
 	}
 }
 
