@@ -235,6 +235,7 @@ func botsEmptyScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *core.Signal[string]) core.Node {
 	colors := ui.ColorsOf(cx)
+	memory := newBotMemoryEdits(cx, app)
 
 	tabBtn := func(tab state.BotTab, labelFn func() string, badgeFn func() int) core.Node {
 		active := func() bool { return app.Bots.ActiveTab.Get() == tab }
@@ -494,7 +495,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 							},
 							core.Show{
 								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabMemory },
-								Then: func(cx *core.Scope) core.Node { return botMemoryTab(cx, app) },
+								Then: func(cx *core.Scope) core.Node { return botMemoryTab(cx, app, memory) },
 							},
 							core.Show{
 								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabAccess },
@@ -546,6 +547,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}, nil)
 
+	conversation := &followEnd{}
 	sendChat := func(forceNew bool) {
 		b := app.Bots.SelectedBot()
 		if b == nil {
@@ -562,6 +564,7 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 		pendingNewChat.Set(false)
 		app.Bots.ChatWithOptions(b.ID, text, useNew)
 		chatPrompt.Set("")
+		conversation.toEnd()
 	}
 
 	homeMessages := core.NewMemoFunc(cx, func() []protocol.TimelineRow { return botHomeMessages(app) }, nil)
@@ -584,13 +587,6 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return app.Bots.BotWorkers(b.ID)
 	}, nil)
-
-	// The conversation follows its newest message, as a chat does, when a message arrives or another bot is selected.
-	messagesRef := &core.Ref{}
-	cx.Effect(func() {
-		_ = homeMessages.Get()
-		cx.Post(func() { messagesRef.ScrollToEnd(false) })
-	})
 
 	return core.View{
 		TestID: "bot-home-tab",
@@ -760,12 +756,14 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 												When: func() bool { return len(homeMessages.Get()) > 0 },
 												Then: func(cx *core.Scope) core.Node {
 													return core.Scroll{
-														TestID: "bot-home-messages",
-														Ref:    messagesRef,
-														Style:  core.Style{MaxHeight: core.Pt(440), Width: core.Pct(100)},
+														TestID:   "bot-home-messages",
+														Ref:      &conversation.scroll,
+														OnScroll: conversation.scrolled,
+														Style:    core.Style{MaxHeight: core.Pt(440), Width: core.Pct(100)},
 														Children: []core.Node{
 															core.View{
-																Style: core.Style{Gap: 12, Width: core.Pct(100), MinWidth: core.Pt(0), Padding: core.Edges{Right: 4}},
+																OnLayout: conversation.grown,
+																Style:    core.Style{Gap: 12, Width: core.Pct(100), MinWidth: core.Pt(0), Padding: core.Edges{Right: 4}},
 																Children: []core.Node{
 																	core.EachFunc(homeMessages.Get, func(r protocol.TimelineRow) string { return fmt.Sprintf("%d-%s", r.Sequence, r.Item.ID) }, screens.EqualTimelineRow,
 																		func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
@@ -1201,8 +1199,7 @@ func botItemsTab(cx *core.Scope, app *state.AppState) core.Node {
 								BotID:  b.ID,
 								Title:  title,
 								Status: protocol.BotItemStatus(newStatus.GetUntracked()),
-							})
-							newTitle.Set("")
+							}, screens.TakeDraft(newTitle))
 						},
 					},
 				},
@@ -1297,7 +1294,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 										OnPress: func() {
 											cp := item()
 											cp.Status = protocol.BotItemClosed
-											app.Bots.UpsertItem(cp)
+											app.Bots.UpsertItem(cp, nil)
 										},
 									}
 								},
@@ -1416,14 +1413,23 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 	}
 }
 
-func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
+// botMemoryEdits is what is written on a bot's memory tab and not saved yet, which waits there while another tab shows.
+type botMemoryEdits struct {
+	soul, memory, topicSlug, topicBody, skillSlug, skillBody *core.Signal[string]
+}
+
+func newBotMemoryEdits(cx *core.Scope, app *state.AppState) botMemoryEdits {
+	text := func() *core.Signal[string] { return core.NewSignal(cx, "") }
+	e := botMemoryEdits{topicSlug: text(), topicBody: text(), skillSlug: text(), skillBody: text()}
+	e.soul, e.memory = screens.BotMemoryDrafts(cx, func() *protocol.BotMemorySnapshot { return app.Bots.MemoryOf(app.Bots.SelectedBotID.Get()) })
+	return e
+}
+
+func botMemoryTab(cx *core.Scope, app *state.AppState, edits botMemoryEdits) core.Node {
 	colors := ui.ColorsOf(cx)
 	saved := func() *protocol.BotMemorySnapshot { return app.Bots.MemoryOf(app.Bots.SelectedBotID.Get()) }
-	soulDraft, memDraft := screens.BotMemoryDrafts(cx, saved)
-	topicSlug := core.NewSignal(cx, "")
-	topicBody := core.NewSignal(cx, "")
-	skillSlug := core.NewSignal(cx, "")
-	skillBody := core.NewSignal(cx, "")
+	soulDraft, memDraft := edits.soul, edits.memory
+	topicSlug, topicBody, skillSlug, skillBody := edits.topicSlug, edits.topicBody, edits.skillSlug, edits.skillBody
 
 	return core.View{
 		TestID: "bot-memory-tab",

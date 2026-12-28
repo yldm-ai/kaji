@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uiserver"
 	_ "github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 func Root(cx *core.Scope) core.Node {
@@ -27,6 +28,9 @@ func Root(cx *core.Scope) core.Node {
 }
 
 func main() {
+	if sshtunnel.AnswerSSH() {
+		return
+	}
 	// Leave room for the first WebGPU frame in wasm32's address space.
 	const limit = 2800 << 20
 	if runtime.GOOS == "js" && debug.SetMemoryLimit(-1) > limit {

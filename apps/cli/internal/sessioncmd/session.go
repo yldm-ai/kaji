@@ -8,13 +8,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -67,6 +70,7 @@ type runOptions struct {
 	prNumber                                    int
 	env, labels, options                        []string
 	attach                                      cmdutil.AttachFlags
+	promptFile                                  string
 	waitTimeout, outputSchema                   string
 	idempotencyKey                              string
 	placement                                   placementFlags
@@ -77,16 +81,20 @@ func NewRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [prompt]",
 		Short: "Create a session with a task and wait for it to finish",
-		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has room for it, see kaji cluster load. A host without the project clones it first. --node-selector and --toleration narrow down or widen the hosts it chooses from by their labels and taints. The prompt may be left out when --image or --file gives the session something to look at.",
+		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has room for it, see kaji cluster load. A host without the project clones it first. --node-selector and --toleration narrow down or widen the hosts it chooses from by their labels and taints. The prompt may be left out when --image or --file gives the session something to look at." + stdinPromptHelp,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			prompt := strings.TrimSpace(strings.Join(args, " "))
 			files, err := o.attach.Read()
 			if err != nil {
 				return err
 			}
-			if prompt == "" && (len(args) > 0 || len(files) == 0) {
+			if o.promptFile == "" && strings.TrimSpace(strings.Join(args, " ")) == "" && (len(args) > 0 || len(files) == 0) {
 				return errors.New("a prompt is required")
 			}
+			prompt, err := readPromptInput(cmd.InOrStdin(), args, "", o.promptFile, len(files) > 0)
+			if err != nil {
+				return err
+			}
+			prompt = strings.TrimSpace(prompt)
 			// The hidden legacy --wait flag still works: --wait=false behaves like --no-wait.
 			wait := !o.noWait && o.legacyWait
 			var schema *structured.Schema
@@ -448,6 +456,7 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.branch, "branch", "", "Existing branch (checkout-branch)")
 	f.IntVar(&o.prNumber, "pr-number", 0, "Pull request number (checkout-pr)")
 	o.attach.Bind(f)
+	f.StringVar(&o.promptFile, "prompt-file", "", promptFileHelp)
 	f.StringArrayVar(&o.env, "env", nil, "Environment variable KEY=VALUE for the session process (repeatable)")
 	f.StringArrayVar(&o.labels, "label", nil, "Label key=value (repeatable)")
 	o.placement.bind(f)
@@ -726,8 +735,26 @@ func finishWait(r WaitResult) error {
 	return failure
 }
 
-// readPromptInput reads the message from the one place that gives it. With attachments there may be none.
-func readPromptInput(args []string, promptFlag, promptFile string, attached bool) (string, error) {
+// stdinArg as the last argument of a message stands for the standard input.
+const stdinArg = "-"
+
+// stdinPromptLimit bounds what is read into a message from the standard input. More belongs in a file, which the session can read in parts.
+const stdinPromptLimit = 1 << 20
+
+const (
+	stdinPromptHelp = " A - as the last argument adds the standard input to the message."
+	promptFileHelp  = "Read the message from a UTF-8 text file, or - for the standard input"
+)
+
+// readPromptInput reads the message from the one place that gives it, with what in holds behind it when the arguments end with a -. With attachments there may be none.
+func readPromptInput(in io.Reader, args []string, promptFlag, promptFile string, attached bool) (string, error) {
+	piped := len(args) > 0 && args[len(args)-1] == stdinArg
+	if piped {
+		args = args[:len(args)-1]
+		if promptFile == stdinArg {
+			return "", errors.New("the standard input can be read only once: use either - or --prompt-file -")
+		}
+	}
 	sources := 0
 	var text string
 	if len(args) > 0 {
@@ -740,22 +767,52 @@ func readPromptInput(args []string, promptFlag, promptFile string, attached bool
 	}
 	if promptFile != "" {
 		sources++
-		b, err := os.ReadFile(promptFile)
-		if err != nil {
-			return "", fmt.Errorf("read --prompt-file: %w", err)
+		var err error
+		if promptFile == stdinArg {
+			text, err = readStdinPrompt(in)
+		} else if b, readErr := os.ReadFile(promptFile); readErr != nil {
+			err = fmt.Errorf("read --prompt-file: %w", readErr)
+		} else {
+			text = string(b)
 		}
-		text = string(b)
+		if err != nil {
+			return "", err
+		}
 	}
-	if sources == 0 && attached {
-		return "", nil
+	if sources > 1 || sources == 0 && !piped && !attached {
+		return "", errors.New("provide exactly one of a prompt argument, --prompt or --prompt-file, or - for the standard input")
 	}
-	if sources != 1 {
-		return "", errors.New("provide exactly one of a prompt argument, --prompt or --prompt-file")
-	}
-	if strings.TrimSpace(text) == "" {
+	if sources > 0 && strings.TrimSpace(text) == "" {
 		return "", errors.New("the message is empty")
 	}
+	if piped {
+		input, err := readStdinPrompt(in)
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(input) == "" {
+			return "", errors.New("the standard input is empty")
+		}
+		if text == "" {
+			return input, nil
+		}
+		return text + "\n\n" + input, nil
+	}
 	return text, nil
+}
+
+func readStdinPrompt(in io.Reader) (string, error) {
+	b, err := io.ReadAll(io.LimitReader(in, stdinPromptLimit+1))
+	if err != nil {
+		return "", fmt.Errorf("read the standard input: %w", err)
+	}
+	if len(b) > stdinPromptLimit {
+		return "", errors.New("the standard input is larger than 1 MB: save it to a file and pass that with --file")
+	}
+	if !utf8.Valid(b) {
+		return "", errors.New("the standard input is not UTF-8 text")
+	}
+	return string(b), nil
 }
 
 func NewSendCmd() *cobra.Command {
@@ -765,14 +822,14 @@ func NewSendCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "send <session-id> [message]",
 		Short: "Send a follow-up prompt to a session and wait for it to finish",
-		Long:  "Send a follow-up prompt to a session, wait for it to finish and print the answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout, and when the message was withdrawn from the session's queue. The message may be left out when --image or --file gives the session something to look at.",
+		Long:  "Send a follow-up prompt to a session, wait for it to finish and print the answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout, and when the message was withdrawn from the session's queue. The message may be left out when --image or --file gives the session something to look at." + stdinPromptHelp,
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			files, err := attach.Read()
 			if err != nil {
 				return err
 			}
-			text, err := readPromptInput(args[1:], promptFlag, promptFile, len(files) > 0)
+			text, err := readPromptInput(cmd.InOrStdin(), args[1:], promptFlag, promptFile, len(files) > 0)
 			if err != nil {
 				return err
 			}
@@ -837,7 +894,7 @@ func NewSendCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&promptFlag, "prompt", "", "Message text")
-	cmd.Flags().StringVar(&promptFile, "prompt-file", "", "Read the message from a UTF-8 text file")
+	cmd.Flags().StringVar(&promptFile, "prompt-file", "", promptFileHelp)
 	attach.Bind(cmd.Flags())
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return immediately without waiting for completion")
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
@@ -918,10 +975,10 @@ func hasQueuedMessage(a protocol.SessionSnapshot, id string) bool {
 func NewWaitCmd() *cobra.Command {
 	var timeoutFlag string
 	cmd := &cobra.Command{
-		Use:   "wait <session-id>",
-		Short: "Wait for a session to finish",
-		Long:  "Wait for a session to finish and print its answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
-		Args:  cobra.ExactArgs(1),
+		Use:   "wait <session-id>...",
+		Short: "Wait for one or more sessions to finish",
+		Long:  "Wait for a session to finish and print its answer. With several sessions, wait for all of them at the same time and print the answers in the order given, as a list with -o json. The exit code is not zero when a turn failed, was stopped or did not finish within --timeout.",
+		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			timeout, err := cmdutil.ParseDurationFlag("--timeout", timeoutFlag)
 			if err != nil {
@@ -929,30 +986,93 @@ func NewWaitCmd() *cobra.Command {
 			}
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
-			watch := newSessionWatch()
+			watches := make([]*sessionWatch, len(args))
+			for i := range watches {
+				watches[i] = newSessionWatch()
+			}
 			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
 			defer dcancel()
-			cl, err := cmdutil.DialClient(dctx, watch.handlers())
+			cl, err := cmdutil.DialClient(dctx, watchEach(watches))
 			if err != nil {
 				return err
 			}
 			defer cl.Close()
-			ag, err := cmdutil.ResolveSession(dctx, cl, args[0])
+			sessions, err := resolveSessions(dctx, cl, args)
 			if err != nil {
 				return err
 			}
-			if status := blockedOn(ag); status != "" {
-				return finishWait(describeWait(waitOutcome{Status: status, Session: ag}, ag.ID, timeout))
-			}
-			out, err := waitForSession(ctx, cl, watch, ag.ID, "", timeout, nil)
+			results, err := waitForSessions(ctx, cl, watches, sessions, timeout)
 			if err != nil {
 				return err
 			}
-			return finishWait(describeWait(out, ag.ID, timeout))
+			if len(args) == 1 {
+				return finishWait(results[0])
+			}
+			return finishWaits(results)
 		},
 	}
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "", "Maximum wait time (e.g. 30s, 5m, or seconds). Default: no limit")
 	return cmd
+}
+
+// resolveSessions finds the sessions args name, each once.
+func resolveSessions(ctx context.Context, cl *client.Client, args []string) ([]protocol.SessionSnapshot, error) {
+	var out []protocol.SessionSnapshot
+	for _, arg := range args {
+		a, err := cmdutil.ResolveSession(ctx, cl, arg)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(out, func(have protocol.SessionSnapshot) bool { return have.ID == a.ID }) {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// waitForSessions waits for all sessions at the same time, each with a watch of its own, and says how each wait ended. One whose wait breaks off, as when the connection is lost, ends the others.
+func waitForSessions(ctx context.Context, cl *client.Client, watches []*sessionWatch, sessions []protocol.SessionSnapshot, timeout time.Duration) ([]WaitResult, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	results := make([]WaitResult, len(sessions))
+	var wg sync.WaitGroup
+	for i, a := range sessions {
+		wg.Go(func() {
+			out := waitOutcome{Status: blockedOn(a), Session: a}
+			if out.Status == "" {
+				var err error
+				if out, err = waitForSession(ctx, cl, watches[i], a.ID, "", timeout, nil); err != nil {
+					cancel(err)
+					return
+				}
+			}
+			results[i] = describeWait(out, a.ID, timeout)
+		})
+	}
+	wg.Wait()
+	return results, context.Cause(ctx)
+}
+
+// finishWaits prints how the waits for several sessions ended and returns the error the command ends with.
+func finishWaits(results []WaitResult) error {
+	failed := 0
+	for _, r := range results {
+		if r.failure() != nil {
+			failed++
+		}
+	}
+	cmdutil.PrintOutput(results, func() {
+		for i, r := range results {
+			if i > 0 {
+				fmt.Println()
+			}
+			fmt.Printf("%s [%s]\n%s\n", r.SessionID, r.Status, r.Message)
+		}
+	})
+	if failed > 0 {
+		return fmt.Errorf("%d of %d sessions did not end with an answer", failed, len(results))
+	}
+	return nil
 }
 
 // --- logs / attach ---
@@ -1463,9 +1583,9 @@ func NewDeleteSessionCmd() *cobra.Command {
 func NewArchiveSessionCmd() *cobra.Command {
 	var force, unarchive bool
 	cmd := &cobra.Command{
-		Use:   "archive <session-id>",
-		Short: "Archive a session (soft-delete)",
-		Args:  cobra.ExactArgs(1),
+		Use:   "archive <session-id>...",
+		Short: "Archive one or more sessions (soft-delete)",
+		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
 			defer cancel()
@@ -1474,34 +1594,58 @@ func NewArchiveSessionCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+			sessions, err := resolveSessions(ctx, cl, args)
 			if err != nil {
 				return err
 			}
-			if !unarchive && a.Status == protocol.SessionStatusRunning {
-				if !force {
-					return fmt.Errorf("session %s is running; use --force to interrupt it and archive", a.ID)
-				}
-				if err := cl.AbortSession(ctx, a.ID); err != nil {
-					return err
-				}
-			}
-			saved, err := cl.ArchiveSession(ctx, a.ID, !unarchive)
-			if err != nil {
-				return err
+			running := func(a protocol.SessionSnapshot) bool { return !unarchive && a.Status == protocol.SessionStatusRunning }
+			if i := slices.IndexFunc(sessions, running); i >= 0 && !force {
+				return fmt.Errorf("session %s is running; use --force to interrupt it and archive", sessions[i].ID)
 			}
 			status := "archived"
 			if unarchive {
 				status = "unarchived"
 			}
-			cmdutil.PrintOutput(map[string]any{"sessionId": saved.ID, "status": status}, func() {
-				fmt.Printf("%s %s\n", strings.ToUpper(status[:1])+status[1:], saved.ID)
+			archive := func(a protocol.SessionSnapshot) error {
+				if running(a) {
+					if err := cl.AbortSession(ctx, a.ID); err != nil {
+						return err
+					}
+				}
+				_, err := cl.ArchiveSession(ctx, a.ID, !unarchive)
+				return err
+			}
+			type archived struct {
+				SessionID string `json:"sessionId"`
+				Status    string `json:"status"`
+			}
+			var results []archived
+			for i, a := range sessions {
+				if err = archive(a); err != nil {
+					if len(args) > 1 {
+						err = cmdutil.StoppedAt("archive "+a.ID, err, len(sessions)-i-1)
+					}
+					break
+				}
+				results = append(results, archived{SessionID: a.ID, Status: status})
+			}
+			if len(results) == 0 {
+				return err
+			}
+			var data any = results
+			if len(args) == 1 {
+				data = results[0]
+			}
+			cmdutil.PrintOutput(data, func() {
+				for _, r := range results {
+					fmt.Printf("%s %s\n", strings.ToUpper(status[:1])+status[1:], r.SessionID)
+				}
 			})
-			return nil
+			return err
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "Interrupt a running session before archiving")
-	cmd.Flags().BoolVar(&unarchive, "undo", false, "Unarchive the session instead")
+	cmd.Flags().BoolVar(&unarchive, "undo", false, "Unarchive the sessions instead")
 	return cmd
 }
 

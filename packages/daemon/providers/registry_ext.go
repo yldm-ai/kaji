@@ -43,6 +43,17 @@ func (r *Registry) CodexUsage(ctx context.Context, providerID string) (usage.Obs
 	if !ok {
 		return usage.Observation{}, fmt.Errorf("%q has no Codex account", providerID)
 	}
+	r.mu.RLock()
+	if err := r.asking.Err(); err != nil {
+		r.mu.RUnlock()
+		return usage.Observation{}, err
+	}
+	r.asks.Add(1)
+	r.mu.RUnlock()
+	defer r.asks.Done()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(r.asking, cancel)()
 	return codex.ReadUsage(ctx, pp.launch)
 }
 

@@ -44,6 +44,23 @@ func ForwardToDaemonBuild(root *cobra.Command, args []string) {
 	}
 }
 
+// NewerDaemonBuild returns the binary that the running daemon of the home in args updated itself to since this process started, "" while there is none. A command that runs for days asks from time to time, as an update replaces only the daemon.
+func NewerDaemonBuild(args []string) string {
+	home, err := config.ResolveHomeDir(homeFlag(args))
+	if err != nil {
+		return ""
+	}
+	if _, running := config.RunningDaemon(home); !running {
+		return ""
+	}
+	return daemonBuildBinary(home)
+}
+
+// ContinueIn goes on with the command line of this process in binary. It returns only when that fails.
+func ContinueIn(binary string) error {
+	return forwardTo(binary, append(os.Environ(), NoForwardEnv+"=1"))
+}
+
 // bare reports whether the command line names no command, so that kaji shows its welcome. That must come at once from the binary that was called, whatever state the daemon and its builds are in.
 func bare(args []string) bool {
 	fs := pflag.NewFlagSet("", pflag.ContinueOnError)

@@ -46,6 +46,8 @@ func TestPracticeOpening(t *testing.T) {
 			d.Close()
 		}
 	}()
+	// The rehearsal is held in the language of the app that opens the office.
+	dialTestClient(t, t.Context(), client.Options{URL: d.WSURL(), ClientType: protocol.ClientMobile, ClientName: "Phone", Language: func() string { return "ja" }}, client.EventHandlers{})
 	waitFor(t, 60*time.Second, "daily rehearsal", func() bool {
 		op, err := d.bots.StudioOperations()
 		if err != nil {
@@ -83,7 +85,7 @@ func TestPracticeOpening(t *testing.T) {
 			t.Fatalf("orders: %d %v", len(list), err)
 		}
 		for _, it := range list {
-			if it.Status != protocol.BotItemClosed || it.Studio.Provider != "demo" || it.Studio.ProjectID != "" || it.WorkspaceID == "" {
+			if it.Status != protocol.BotItemClosed || it.Studio.Provider != "demo" || it.Studio.ProjectID != "" || it.WorkspaceID == "" || it.Studio.Language != "ja" {
 				t.Fatal("unexpected project scope")
 			}
 		}

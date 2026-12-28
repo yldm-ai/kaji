@@ -3,6 +3,7 @@ package thread
 import (
 	"cmp"
 	"context"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -47,12 +48,41 @@ type phoneChanges struct {
 	scopes, list, menu, commit, comments, comment, targets, review *core.Signal[bool]
 	// chosen is the comment its sheet is about, and reply the answer to its thread.
 	chosen, reply *core.Signal[string]
-	// about is the file the menu was opened on. The diff is live, so the one on screen may be another by the time a row is tapped or discarding is confirmed.
-	about      *core.Signal[string]
+	// picked is the entry of the diff the user went to. Until it is one of the selected path, the first entry of that path shows.
+	picked *core.Signal[diffEntry]
+	// twice are the paths with staged and unstaged changes, which the diff lists once for each.
+	twice *core.Memo[map[string]bool]
+	// about is the entry the menu was opened on. The diff is live, so the one on screen may be another by the time a row is tapped or discarding is confirmed.
+	about      *core.Signal[diffEntry]
 	discarding *core.Signal[bool]
 	posting    *core.Signal[bool]
 	gitOp      workspace.GitOp
 	view       *basediff.Ref
+}
+
+// diffEntry names one entry of the diff.
+type diffEntry struct {
+	path   string
+	staged bool
+}
+
+func entryOf(f protocol.CheckoutDiffFile) diffEntry { return diffEntry{f.Path, f.Staged} }
+
+// findEntry is where the diff lists e, or else the first entry of its path, -1 when there is none.
+func findEntry(files []protocol.CheckoutDiffFile, e diffEntry) int {
+	first := -1
+	for i, f := range files {
+		if f.Path != e.path {
+			continue
+		}
+		if f.Staged == e.staged {
+			return i
+		}
+		if first < 0 {
+			first = i
+		}
+	}
+	return first
 }
 
 // draftPlace is the line a comment being written stands under, without a file when there is none. lost is set once the text it was written on has left the file.
@@ -68,12 +98,16 @@ func newPhoneChanges(cx *core.Scope, app *state.AppState) *phoneChanges {
 	c := &phoneChanges{app: app, colors: phone.ColorsOf(cx), ship: newPhoneShip(cx, app), loads: workspace.NewGeneratedLoads(cx),
 		focusing: sheet(), split: sheet(),
 		scopes: sheet(), list: sheet(), menu: sheet(), commit: sheet(), comments: sheet(), comment: sheet(), targets: sheet(), review: sheet(),
-		chosen: core.NewSignal(cx, ""), reply: core.NewSignal(cx, ""), about: core.NewSignal(cx, ""), discarding: sheet(), posting: sheet(), gitOp: workspace.DiffGitOp(app), view: &basediff.Ref{},
+		chosen: core.NewSignal(cx, ""), reply: core.NewSignal(cx, ""), about: core.NewSignal(cx, diffEntry{}), picked: core.NewSignal(cx, diffEntry{}), discarding: sheet(), posting: sheet(), gitOp: workspace.DiffGitOp(app), view: &basediff.Ref{},
 	}
 	c.files = workspace.VisibleDiffFiles(cx, app, c.loads)
 	c.file = core.NewMemoFunc(cx, func() protocol.CheckoutDiffFile {
 		files, at := c.files.Get(), app.SelectedDiffPath.Get()
-		if i := slices.IndexFunc(files, func(f protocol.CheckoutDiffFile) bool { return f.Path == at }); i >= 0 {
+		if e := c.picked.Get(); e.path == at {
+			if i := findEntry(files, e); i >= 0 {
+				return files[i]
+			}
+		} else if i := slices.IndexFunc(files, func(f protocol.CheckoutDiffFile) bool { return f.Path == at }); i >= 0 {
 			return files[i]
 		}
 		if len(files) > 0 {
@@ -81,6 +115,22 @@ func newPhoneChanges(cx *core.Scope, app *state.AppState) *phoneChanges {
 		}
 		return protocol.CheckoutDiffFile{}
 	}, nil)
+	c.twice = core.NewMemoFunc(cx, func() map[string]bool {
+		staged, twice := map[string]bool{}, map[string]bool{}
+		for _, f := range c.files.Get() {
+			if f.Staged {
+				staged[f.Path] = true
+			}
+		}
+		for _, f := range c.files.Get() {
+			if !f.Staged && staged[f.Path] {
+				twice[f.Path] = true
+			}
+		}
+		return twice
+	}, maps.Equal)
+	// A reply waits with its thread until it is sent.
+	app.Chat.KeepDraft(cx, c.replyKey, c.reply)
 	c.place = core.NewMemo(cx, func() draftPlace {
 		d, ok := app.ReviewNotes.Draft()
 		if !ok {
@@ -103,7 +153,6 @@ func newPhoneChanges(cx *core.Scope, app *state.AppState) *phoneChanges {
 	cx.Effect(func() {
 		app.CheckoutID()
 		cx.Untrack(func() {
-			c.reply.Set("")
 			c.menu.Set(false)
 			c.discarding.Set(false)
 		})
@@ -128,14 +177,35 @@ func newPhoneChanges(cx *core.Scope, app *state.AppState) *phoneChanges {
 
 // asked is the file the menu is about, without a path once it has left the diff (tracked).
 func (c *phoneChanges) asked() protocol.CheckoutDiffFile {
-	at := c.about.Get()
-	// A file with staged and unstaged changes is listed twice, and the page shows the first.
-	for _, f := range c.files.Get() {
-		if f.Path == at {
-			return f
-		}
+	files := c.files.Get()
+	if i := findEntry(files, c.about.Get()); i >= 0 {
+		return files[i]
 	}
 	return protocol.CheckoutDiffFile{}
+}
+
+// pick shows the entry f of the diff.
+func (c *phoneChanges) pick(f protocol.CheckoutDiffFile) {
+	c.picked.Set(entryOf(f))
+	c.app.SelectedDiffPath.Set(f.Path)
+}
+
+// name is the name of f's file, which also tells its staged changes from the others when the diff lists both (tracked).
+func (c *phoneChanges) name(cx *core.Scope, f protocol.CheckoutDiffFile) string {
+	name := path.Base(f.Path)
+	if f.Staged && c.twice.Get()[f.Path] {
+		name += " · " + locales.DiffStaged(cx)
+	}
+	return name
+}
+
+// replyKey is what the reply to the thread chosen is kept under (tracked).
+func (c *phoneChanges) replyKey() string {
+	id := c.chosen.Get()
+	if id == "" {
+		return ""
+	}
+	return "thread-reply:" + c.app.CheckoutID() + ":" + id
 }
 
 // writable reports whether f shows the lines a comment can stand under (tracked).
@@ -156,7 +226,8 @@ func (c *phoneChanges) start(side protocol.ReviewNoteSide, line int) {
 	if d.Saving {
 		return
 	}
-	note := workspace.NewReviewNote(c.files.GetUntracked(), workspace.DiffNoteDraft{Path: c.file.GetUntracked().Path, Side: side, Start: line, End: line}, d.Note.Body)
+	f := c.file.GetUntracked()
+	note := workspace.NewReviewNote([]protocol.CheckoutDiffFile{f}, workspace.DiffNoteDraft{Path: f.Path, Side: side, Start: line, End: line}, d.Note.Body)
 	note.ID = d.Note.ID
 	c.app.ReviewNotes.SetDraft(note)
 	c.focusing.Set(true)
@@ -164,14 +235,9 @@ func (c *phoneChanges) start(side protocol.ReviewNoteSide, line int) {
 
 // step shows the next file, or the one before.
 func (c *phoneChanges) step(by int) {
-	files, shown := c.files.GetUntracked(), c.file.GetUntracked().Path
-	at := slices.IndexFunc(files, func(f protocol.CheckoutDiffFile) bool { return f.Path == shown }) + by
-	// A file with staged and unstaged changes is listed twice.
-	for at >= 0 && at < len(files) && files[at].Path == shown {
-		at += by
-	}
-	if at >= 0 && at < len(files) {
-		c.app.SelectedDiffPath.Set(files[at].Path)
+	files := c.files.GetUntracked()
+	if at := findEntry(files, entryOf(c.file.GetUntracked())) + by; at >= 0 && at < len(files) {
+		c.pick(files[at])
 	}
 }
 
@@ -216,21 +282,21 @@ func switchRow(cx *core.Scope, id string, text func() string, on func() bool, se
 }
 
 func (c *phoneChanges) render(cx *core.Scope) core.Node {
-	total := func(n func(protocol.CheckoutDiffFile) int) func() int {
-		return func() int {
-			sum := 0
-			for _, f := range c.files.Get() {
-				sum += n(f)
-			}
-			return sum
+	type diffTotals struct{ additions, deletions int }
+	totals := core.NewMemo(cx, func() diffTotals {
+		var t diffTotals
+		for _, f := range c.files.Get() {
+			t.additions += f.Additions
+			t.deletions += f.Deletions
 		}
-	}
+		return t
+	}).Get
 	return core.View{TestID: "pane-diff", Style: phone.Fill, Children: []core.Node{
 		phone.PushHeader{Title: func() string { return locales.PhThreadFiles(cx, len(c.files.Get())) }, Detail: func() string { return c.scope(cx) }, TitleID: "diff-mode-select", Scoped: true, OnTitle: func() { c.scopes.Set(true) }, Back: phone.Back(cx, c.app),
 			Trailing: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink}, Children: []core.Node{
-				reviewui.PhoneCounts(cx, "diff-total", phone.TypeMonoName, total(func(f protocol.CheckoutDiffFile) int { return f.Additions }), total(func(f protocol.CheckoutDiffFile) int { return f.Deletions })),
+				reviewui.PhoneCounts(cx, "diff-total", phone.TypeMonoName, func() int { return totals().additions }, func() int { return totals().deletions }),
 				phone.IconButton{TestID: "diff-more", Icon: lucide.Ellipsis, Label: func() string { return locales.WorkspaceHeaderMore(cx) }, OnPress: func() {
-					c.about.Set(c.file.GetUntracked().Path)
+					c.about.Set(entryOf(c.file.GetUntracked()))
 					c.menu.Set(true)
 				}},
 			}}},
@@ -241,7 +307,7 @@ func (c *phoneChanges) render(cx *core.Scope) core.Node {
 				c.strip(cx),
 				c.shared(cx),
 				// The file on screen starts at its first line, whatever was read before it.
-				core.Each(func() []protocol.CheckoutDiffFile { return []protocol.CheckoutDiffFile{c.file.Get()} }, func(f protocol.CheckoutDiffFile) string { return strconv.FormatBool(f.Staged) + f.Path }, func(cx *core.Scope, f func() protocol.CheckoutDiffFile, _ func() int) core.Node {
+				core.Each(func() []protocol.CheckoutDiffFile { return []protocol.CheckoutDiffFile{c.file.Get()} }, entryOf, func(cx *core.Scope, f func() protocol.CheckoutDiffFile, _ func() int) core.Node {
 					return c.diff(cx, f)
 				}),
 			}}
@@ -282,35 +348,40 @@ func (c *phoneChanges) strip(cx *core.Scope) core.Node {
 	tabs := &core.Ref{}
 	// The tab of a file far away is not built, so the list goes to it.
 	cx.Effect(func() {
-		at := c.file.Get().Path
+		at := entryOf(c.file.Get())
 		cx.Post(func() {
-			if i := slices.IndexFunc(c.files.GetUntracked(), func(f protocol.CheckoutDiffFile) bool { return f.Path == at }); i >= 0 {
+			if i := findEntry(c.files.GetUntracked(), at); i >= 0 {
 				tabs.ScrollToIndexAt(i, .5, 0, true)
 			}
 		})
 	})
+	isCurrent := core.NewSelector(cx, func() diffEntry { return entryOf(c.file.Get()) })
 	return phoneStrip(cx, "diff-file-strip", c.eachFile(core.List{Ref: tabs, Horizontal: true, Gap: 20, EstimatedSize: 150, Style: core.Style{Height: core.Pt(46), FlexShrink: core.NoShrink}}, func(cx *core.Scope, f func() protocol.CheckoutDiffFile) core.Node {
-		file := core.Untracked(cx, f).Path
-		return stripTab{TestID: "diff-file-" + file, Text: func() string { return path.Base(file) }, Label: func() string { return file + ", " + countsLabel(f().Additions, f().Deletions) }, On: func() bool { return c.file.Get().Path == file }, OnPress: func() { app.SelectedDiffPath.Set(file) },
+		file := entryOf(core.Untracked(cx, f))
+		return stripTab{TestID: "diff-file-" + file.path, Text: func() string { return c.name(cx, f()) }, Label: func() string { return c.label(cx, f()) }, On: func() bool { return isCurrent(file) }, OnPress: func() { c.pick(core.Untracked(cx, f)) },
 			Lead:  core.Show{When: func() bool { return app.DiffReview.Viewed(app.CheckoutID(), f()) }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 14, colors.Muted) }},
 			Trail: reviewui.PhoneCounts(cx, "", phone.TypeMonoName, func() int { return f().Additions }, func() int { return f().Deletions }),
 		}
 	}), phone.IconButton{TestID: "diff-files", Icon: lucide.FolderTree, Label: func() string { return locales.DiffChangedFiles(cx) }, OnPress: func() { c.list.Set(true) }})
 }
 
+// label is what assistive technology reads of f's row (tracked).
+func (c *phoneChanges) label(cx *core.Scope, f protocol.CheckoutDiffFile) string {
+	return path.Join(path.Dir(f.Path), c.name(cx, f)) + ", " + countsLabel(f.Additions, f.Deletions)
+}
+
 // eachFile builds the rows of the changed files near the viewport of the scroll view that holds list: a change of tens of thousands of files would otherwise take minutes to show.
 func (c *phoneChanges) eachFile(list core.List, row func(*core.Scope, func() protocol.CheckoutDiffFile) core.Node) core.Node {
-	key := func(f protocol.CheckoutDiffFile) string { return strconv.FormatBool(f.Staged) + f.Path }
 	list.Viewport, list.MaxCells = core.ListViewportParent, 8
 	list.Count = func() int { return len(c.files.Get()) }
-	list.Key = func(i int) any { return key(c.files.Get()[i]) }
+	list.Key = func(i int) any { return entryOf(c.files.Get()[i]) }
 	list.Row = func(cx *core.Scope, r core.ListRow) core.Node {
 		return core.Each(func() []protocol.CheckoutDiffFile {
 			if files, i := c.files.Get(), r.Index(); i < len(files) {
 				return files[i : i+1]
 			}
 			return nil
-		}, key, func(cx *core.Scope, f func() protocol.CheckoutDiffFile, _ func() int) core.Node { return row(cx, f) })
+		}, entryOf, func(cx *core.Scope, f func() protocol.CheckoutDiffFile, _ func() int) core.Node { return row(cx, f) })
 	}
 	return list
 }
@@ -517,7 +588,6 @@ func (c *phoneChanges) noteState(cx *core.Scope, n protocol.ReviewNote) string {
 }
 
 func (c *phoneChanges) show(id string) {
-	c.reply.Set("")
 	c.chosen.Set(id)
 	c.comments.Set(false)
 	c.comment.Set(true)
@@ -615,7 +685,7 @@ func (c *phoneChanges) sheets(cx *core.Scope) core.Node {
 		phone.Sheet{TestID: "diff-file-list", Open: c.list.Get, OnClose: close(c.list), Title: func() string { return locales.PhThreadFiles(cx, len(c.files.Get())) }, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 			return core.Group{phoneDiffKinds(cx, c.app.DiffFiles.Get), c.fileRows(cx)}
 		})}},
-		phone.Sheet{TestID: "diff-menu", Open: c.menu.Get, OnClose: close(c.menu), Title: func() string { return path.Base(c.about.Get()) }, NoTitle: true, Children: []core.Node{core.Func(c.menuRows)}},
+		phone.Sheet{TestID: "diff-menu", Open: c.menu.Get, OnClose: close(c.menu), Title: func() string { return path.Base(c.about.Get().path) }, NoTitle: true, Children: []core.Node{core.Func(c.menuRows)}},
 		phone.Sheet{TestID: "diff-commit-sheet", Open: c.commit.Get, OnClose: close(c.commit), Title: reviewdata.Saying(cx, locales.PhThreadCommit), Children: []core.Node{phone.Actions(cx,
 			closing(c.commit, phone.ActionRow{TestID: "ship-commit-only", Icon: lucide.GitCommitHorizontal, Text: reviewdata.Saying(cx, locales.PhThreadCommitOnly), OnPress: func() { c.ship.press(cx, state.ShipStep{Kind: state.ShipCommit}) }}),
 			closing(c.commit, phone.ActionRow{TestID: "ship-commit-message", Icon: lucide.Pencil, Text: reviewdata.Saying(cx, locales.PhThreadOwnMessage), Push: true, OnPress: func() { app.Ship.CommitOpen.Set(true) }}),
@@ -624,7 +694,7 @@ func (c *phoneChanges) sheets(cx *core.Scope) core.Node {
 		phone.Sheet{TestID: "diff-comment-sheet", Open: c.comment.Get, OnClose: close(c.comment), Title: func() string { return c.one().Location() }, Children: []core.Node{core.Func(c.commentActions)}},
 		phone.Sheet{TestID: "diff-targets", Open: c.targets.Get, OnClose: close(c.targets), Title: reviewdata.Saying(cx, locales.DiffSendNotesTo), Children: []core.Node{core.Func(c.targetRows)}},
 		phone.Sheet{TestID: "diff-review-sheet", Open: c.review.Get, OnClose: close(c.review), Title: reviewdata.Saying(cx, locales.DiffReviewSessionChecks), Children: []core.Node{core.Func(c.reviewRows)}},
-		phoneConfirm(cx, "diff-discard", c.discarding, func(cx *core.Scope) string { return locales.PhThreadDiscardAsk(cx, path.Base(c.about.Get())) }, locales.DiffDiscard, func() { c.onFile((*client.Client).DiscardFiles) }),
+		phoneConfirm(cx, "diff-discard", c.discarding, func(cx *core.Scope) string { return locales.PhThreadDiscardAsk(cx, path.Base(c.about.Get().path)) }, locales.DiffDiscard, func() { c.onFile((*client.Client).DiscardFiles) }),
 	}
 }
 
@@ -677,28 +747,28 @@ func (c *phoneChanges) scopeRows(cx *core.Scope) core.Node {
 // fileRows is every file under its folder.
 func (c *phoneChanges) fileRows(cx *core.Scope) core.Node {
 	app, colors := c.app, c.colors
-	before := core.NewMemoFunc(cx, func() map[string]string {
-		folders, last := map[string]string{}, ""
+	before := core.NewMemoFunc(cx, func() map[diffEntry]string {
+		folders, last := map[diffEntry]string{}, ""
 		for i, f := range c.files.Get() {
 			if dir := path.Dir(f.Path); i == 0 || dir != last {
-				folders[f.Path], last = dir, dir
+				folders[entryOf(f)], last = dir, dir
 			}
 		}
 		return folders
 	}, nil).Get
 	return c.eachFile(core.List{EstimatedSize: 48}, func(cx *core.Scope, f func() protocol.CheckoutDiffFile) core.Node {
-		file := core.Untracked(cx, f).Path
-		on := func() bool { return c.file.Get().Path == file }
+		file := entryOf(core.Untracked(cx, f))
+		on := func() bool { return entryOf(c.file.Get()) == file }
 		return core.View{Children: []core.Node{
 			core.Show{When: func() bool { d := before()[file]; return d != "" && d != "." }, Then: func(*core.Scope) core.Node {
 				return phone.Label(func() string { return before()[file] }, phone.TypeMeta.Merge(core.Style{Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Top: 12, Bottom: 2}}), colors.Faint, 1)
 			}},
-			base.Button{TestID: "diff-list-" + file, LabelFunc: func() string { return file + ", " + countsLabel(f().Additions, f().Deletions) }, Selected: on, OnPress: func(core.PressEvent) {
+			base.Button{TestID: "diff-list-" + file.path, LabelFunc: func() string { return c.label(cx, f()) }, Selected: on, OnPress: func(core.PressEvent) {
 				c.list.Set(false)
-				app.SelectedDiffPath.Set(file)
+				c.pick(core.Untracked(cx, f))
 			}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(48), Padding: core.Symmetric(6, phone.Inset)}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 				phone.Label(func() string { return workspace.DiffStatusLetter(f().Status) }, phone.TypeMonoName.Merge(core.Style{Width: core.Pt(16)}), func() core.Color { return workspace.DiffStatusColor(cx, f().Status) }, 1),
-				phone.Label(func() string { return path.Base(file) }, phone.TypeMonoName.Merge(phone.Grow), func() core.Color {
+				phone.Label(func() string { return c.name(cx, f()) }, phone.TypeMonoName.Merge(phone.Grow), func() core.Color {
 					if app.DiffReview.Viewed(app.CheckoutID(), f()) && !on() {
 						return colors.Muted()
 					}
@@ -713,7 +783,7 @@ func (c *phoneChanges) fileRows(cx *core.Scope) core.Node {
 
 // onFile runs a git command on the file the menu is about.
 func (c *phoneChanges) onFile(op func(*client.Client, context.Context, string, []string) error) {
-	cl, file := c.app.Client(), c.about.GetUntracked()
+	cl, file := c.app.Client(), c.about.GetUntracked().path
 	if cl == nil || file == "" {
 		return
 	}
@@ -736,20 +806,20 @@ func (c *phoneChanges) menuRows(cx *core.Scope) core.Node {
 	return core.Group{
 		core.Show{When: has, Then: func(cx *core.Scope) core.Node {
 			return core.View{Children: []core.Node{
-				phone.Label(func() string { return shortPath(c.about.Get()) }, phone.TypeMonoName.Merge(core.Style{Padding: core.Symmetric(10, phone.Inset)}), c.colors.Faint, 1),
+				phone.Label(func() string { return shortPath(c.about.Get().path) }, phone.TypeMonoName.Merge(core.Style{Padding: core.Symmetric(10, phone.Inset)}), c.colors.Faint, 1),
 				switchRow(cx, "diff-file-viewed", reviewdata.Saying(cx, locales.PhThreadViewed), func() bool { return app.DiffReview.Viewed(checkout(), c.asked()) }, func(on bool) {
 					app.DiffReview.SetViewed(app.CheckoutID(), core.Untracked(cx, c.asked), on)
 				}),
 				phone.Actions(cx,
 					closing(c.menu, phone.ActionRow{TestID: "btn-diff-add-comment", Icon: lucide.MessageSquarePlus, Text: reviewdata.Saying(cx, locales.PhThreadComment), Disabled: func() bool {
 						f := c.file.Get()
-						return f.Path != c.about.Get() || !c.writable(f)
+						return entryOf(f) != entryOf(c.asked()) || !c.writable(f)
 					}, OnPress: c.first}),
 					closing(c.menu, phone.ActionRow{TestID: "diff-file-copy", Icon: lucide.Copy, Text: reviewdata.Saying(cx, locales.DiffCopyPath), OnPress: func() {
-						cx.SetClipboard(c.about.GetUntracked())
+						cx.SetClipboard(c.about.GetUntracked().path)
 						cx.PlayHaptic(core.HapticLight)
 					}}),
-					closing(c.menu, phone.ActionRow{TestID: "diff-file-open", Icon: lucide.FileText, Text: reviewdata.Saying(cx, locales.DiffOpenInEditor), Push: true, OnPress: func() { app.OpenFile(app.WorkspacePath(c.about.GetUntracked())) }}),
+					closing(c.menu, phone.ActionRow{TestID: "diff-file-open", Icon: lucide.FileText, Text: reviewdata.Saying(cx, locales.DiffOpenInEditor), Push: true, OnPress: func() { app.OpenFile(app.WorkspacePath(c.about.GetUntracked().path)) }}),
 				),
 				phone.Hairline(cx, 50),
 				core.Show{When: func() bool { return c.asked().Staged }, Then: func(cx *core.Scope) core.Node {
@@ -906,10 +976,16 @@ func (c *phoneChanges) commentActions(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 8}, Children: []core.Node{
 					phone.Field{TestID: "pr-thread-reply-input", Value: c.reply.Get, OnChange: c.reply.Set, Placeholder: reviewdata.Saying(cx, locales.GitPRThreadReplyPlaceholder), Multiline: true},
 					phone.SendButton(cx, "btn-pr-thread-send", reviewdata.Saying(cx, locales.GitPRThreadSend), func() bool { return empty() || busy() }, func() {
-						to, text := id(), c.reply.GetUntracked()
+						key, text := core.Untracked(cx, c.replyKey), c.reply.GetUntracked()
 						c.reply.Set("")
-						notes.ReplyToThread(to, text, func(ok bool) {
-							if !ok && id() == to {
+						app.Chat.StoreText(key, "")
+						notes.ReplyToThread(id(), text, func(ok bool) {
+							// The refused text goes back to its thread, whatever shows now, unless another reply was begun there.
+							if ok || app.Chat.StoredText(key) != "" {
+								return
+							}
+							app.Chat.StoreText(key, text)
+							if core.Untracked(app.Scope, c.replyKey) == key {
 								c.reply.Set(text)
 							}
 						})

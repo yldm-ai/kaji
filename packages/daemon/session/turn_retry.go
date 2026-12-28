@@ -80,6 +80,9 @@ func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov pro
 			// Nothing was said before this turn.
 			req.Resume = nil
 		}
+		la.mu.Lock()
+		req.CostSoFar = la.limits.lastCost
+		la.mu.Unlock()
 		res, err := prov.RunTurn(ctx, req, sink)
 		output := sink.tryOutput.Load()
 		if output || err == nil {
@@ -208,6 +211,7 @@ func addTokens(last, earlier *protocol.SessionUsage) *protocol.SessionUsage {
 	u.InputTokens += earlier.InputTokens
 	u.CachedInputTokens += earlier.CachedInputTokens
 	u.OutputTokens += earlier.OutputTokens
+	u.CostUnknown = u.CostUnknown || earlier.CostUnknown
 	return &u
 }
 

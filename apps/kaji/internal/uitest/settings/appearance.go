@@ -227,6 +227,8 @@ func walkOnboarding(app *nsgotest.App, company bool) {
 			app.Settle()
 			app.Screenshot("onboarding/" + page)
 		}
+		// From the agents on every step waits for the host, which may still start.
+		app.WaitUntil(10*time.Second, func() bool { return !app.Find("id:onboarding-next").Props.Disabled })
 		app.Press("id:onboarding-next")
 	}
 	app.WaitForGone("id:onboarding-dialog", 3*time.Second)

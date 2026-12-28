@@ -261,15 +261,18 @@ func (s *AppState) submitCapturedAudio(draft *dictationDraft, site string, captu
 	if site == "" {
 		s.NotifyError(locales.VoiceDictationFallback(s.Scope))
 		s.finishUtteranceUI()
+		draft.end(errNoRecognizer)
 		return
 	}
 	if len(captured) < 1600 { // < 0.1s
 		s.finishUtteranceUI()
+		draft.end(nil)
 		return
 	}
 	cl := s.Client()
 	if cl == nil {
 		s.finishUtteranceUI()
+		draft.end(errNoRecognizer)
 		return
 	}
 	wav := encodeWAVPCM16(captured, 16000)
@@ -307,6 +310,9 @@ func (s *AppState) ToggleServerMicDictation(standIn bool) {
 		} else {
 			s.VoiceLiveTranscript.Set("")
 			s.Speech.Phase.Set(VoicePhaseIdle)
+			if s.Talk.Phase.GetUntracked() != "" {
+				s.Talk.ended(nil)
+			}
 		}
 		return
 	}

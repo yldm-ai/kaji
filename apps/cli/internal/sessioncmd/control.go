@@ -69,7 +69,9 @@ func newControlPromoteCmd() *cobra.Command {
 						fmt.Println("No webhook is set: kaji daemon config set control_center.webhook_url URL")
 					}
 					if before.ServerID != "" {
-						fmt.Println("Node credentials, cloud pools and `kaji rollout watch` do not move by themselves; set those up here if " + cmp.Or(before.Name, "the other computer") + " had them.")
+						name := cmp.Or(before.Name, "the other computer")
+						fmt.Printf("Events go to the webhook of this computer from now on. If %s had one, its receiver hears nothing more: have whoever reads there read here, with kaji control follow.\n", name)
+						fmt.Println("Node credentials, cloud pools and `kaji rollout watch` do not move by themselves; set those up here if " + name + " had them.")
 					}
 				})
 				return nil
@@ -545,11 +547,11 @@ func hostDetailRows(hosts []protocol.ControlDigestHost) (rows [][]string) {
 			if why := cmp.Or(n.Error, n.Missing, n.Detail); why != "" {
 				state += ": " + why
 			}
-			add("cloud node "+cmp.Or(n.Spec.Name, n.ID)+" at "+n.Spec.Provider, state)
+			add("cloud node "+cmp.Or(n.Spec.Name, n.ID)+" at "+n.Spec.AccountRef(), state)
 		}
 		for _, b := range d.CloudBudgets {
 			if b.Budget != nil {
-				add("cloud budget of "+b.Provider, fmt.Sprintf("%.2f of %.2f USD used today", b.Budget.SpentUSD, b.Budget.DailyUSD))
+				add("cloud budget of "+b.Ref(), fmt.Sprintf("%.2f of %.2f USD used today", b.Budget.SpentUSD, b.Budget.DailyUSD))
 			}
 		}
 	}

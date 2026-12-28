@@ -39,6 +39,28 @@ func (e resultEntry) equal(o resultEntry) bool {
 	return e.tested == o.tested && e.OK == o.OK && e.Text == o.Text && e.NeedsSignIn == o.NeedsSignIn && slices.Equal(e.Tools, o.Tools)
 }
 
+func equalMcpServerConfig(a, b protocol.McpServerConfig) bool {
+	return a.Type == b.Type &&
+		a.Command == b.Command &&
+		a.URL == b.URL &&
+		a.AlwaysLoad == b.AlwaysLoad &&
+		slices.Equal(a.Args, b.Args) &&
+		maps.Equal(a.Env, b.Env) &&
+		maps.Equal(a.Headers, b.Headers)
+}
+
+func equalSharedMcpServer(a, b protocol.SharedMcpServer) bool {
+	return a.Name == b.Name &&
+		a.Scope == b.Scope &&
+		a.ScopeID == b.ScopeID &&
+		a.Disabled == b.Disabled &&
+		a.SignedIn == b.SignedIn &&
+		a.Problem == b.Problem &&
+		a.SignInOver == b.SignInOver &&
+		(a.UpdatedAt == b.UpdatedAt || a.UpdatedAt.Equal(b.UpdatedAt)) &&
+		equalMcpServerConfig(a.Config, b.Config)
+}
+
 // toolList is what a server offers: each tool's name, and what the server says about it.
 func toolList(cx *core.Scope, testID string, tools func() []protocol.McpTool) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -147,7 +169,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 					return motion.FormRow{TestID: opts.TestID + "-empty", Icon: lucide.Cable, TitleFunc: func() string { return locales.McpEmpty(cx) }}
 				},
 			},
-			core.Each(listed.Get, func(s protocol.SharedMcpServer) string { return s.Name },
+			core.EachFunc(listed.Get, func(s protocol.SharedMcpServer) string { return s.Name }, equalSharedMcpServer,
 				func(cx *core.Scope, item func() protocol.SharedMcpServer, _ func() int) core.Node {
 					name := item().Name
 					// Memoize per-row outcome so testing one server does not re-render unrelated rows.

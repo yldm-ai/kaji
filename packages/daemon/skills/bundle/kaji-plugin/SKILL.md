@@ -81,6 +81,12 @@ Connect a bot with `kaji bots connector add <bot> plugin --plugin <plugin ID>`. 
 
 A saved workflow with `trigger: hook:<event>` runs when Kaji dispatches that event: `worktree.created`, `session.finished`, `session.error`, or a provider hook event forwarded by `kaji hooks <provider> <event>`. Event fields are available as `${{ event.<field> }}`.
 
+## The plugin directory
+
+`kaji plugin find [text]` lists the plugins that Kaji's repository names, the same as Settings > Plugins > Find plugins, and `kaji plugin install <id>` installs one of them.
+
+To list a plugin there, open a pull request against `yldm-ai/kaji` that adds an entry to `packages/daemon/plugins/directory.yaml`; the comment at its top names the fields. The repository of the plugin must be public, and `ref` is the full commit that is to be reviewed and installed. A new release needs a pull request with its commit; whoever has the plugin is then offered the update.
+
 ## Developing
 
 1. Create the directory and manifest.

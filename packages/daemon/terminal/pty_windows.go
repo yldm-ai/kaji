@@ -135,7 +135,8 @@ func startPTY(shell string, args []string, cwd string, env []string, rows, cols 
 	}
 
 	mergedEnv := append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
-	mergedEnv = append(mergedEnv, env...)
+	// A block may hold each name once, and Windows does not say which of two values counts. Environ keeps the last one, whatever the case of the name.
+	mergedEnv = (&exec.Cmd{Env: append(mergedEnv, env...)}).Environ()
 	envBlock := createWindowsEnvBlock(mergedEnv)
 
 	siEx := &windows.StartupInfoEx{
@@ -211,12 +212,12 @@ func startPTY(shell string, args []string, cwd string, env []string, rows, cols 
 			return int(code)
 		},
 		Kill: func() error {
+			// Wait closes the handle once the process ends, and the system may give its number to another one.
 			procMu.Lock()
-			h := procHandle
-			procMu.Unlock()
-			if h != 0 {
-				_ = windows.TerminateProcess(h, 1)
+			if procHandle != 0 {
+				_ = windows.TerminateProcess(procHandle, 1)
 			}
+			procMu.Unlock()
 			return rw.Close()
 		},
 	}, nil

@@ -3,9 +3,11 @@
 package bots
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,7 +25,30 @@ func (s *Service) StartPractice(report func(error)) {
 	s.practiceStart <- report
 }
 
-// practiceBriefs rotate daily, keyed by company type and work language. A company without a work language rehearses in Simplified Chinese.
+// SetAppLanguage tells the practice office the language of an app that has connected, which a company without a work language rehearses in. The first rehearsal waits for it.
+func (s *Service) SetAppLanguage(tag string) {
+	if s.deps.StudioPractice {
+		s.appLanguage.Store(&tag)
+		s.wakeQueue()
+	}
+}
+
+// practiceLanguage is the language today's rehearsal is written in: the company's, else that of the app that connected last, else that of the rehearsal before, last. It is "" while nobody has said one.
+func (s *Service) practiceLanguage(p protocol.StudioProfile, last string) string {
+	if p.Language != "" {
+		return p.Language
+	}
+	app := s.appLanguage.Load()
+	if app == nil {
+		return last
+	}
+	if slices.Contains(protocol.StudioLanguages[:], *app) {
+		return cmp.Or(*app, "en")
+	}
+	return "en"
+}
+
+// practiceBriefs rotate daily, keyed by company type and work language.
 var practiceBriefs = map[string]map[string][5]string{
 	protocol.StudioKindGame: {
 		"zh-Hans": {
@@ -143,7 +168,7 @@ var practiceObjectives = map[string]map[string]string{
 	},
 }
 
-// practiceScript returns the day's practice brief and the objective for the company's type and work language.
+// practiceScript returns the day's practice brief and the objective for the company's type and work language, English for one it has none in.
 func practiceScript(p protocol.StudioProfile, day int) (brief, objective string) {
 	kind := p.Kind
 	if _, ok := practiceBriefs[kind]; !ok {
@@ -151,7 +176,7 @@ func practiceScript(p protocol.StudioProfile, day int) (brief, objective string)
 	}
 	lang := p.Language
 	if _, ok := practiceBriefs[kind][lang]; !ok {
-		lang = "zh-Hans"
+		lang = "en"
 	}
 	briefs := practiceBriefs[kind][lang]
 	return briefs[day%len(briefs)], practiceObjectives[kind][lang]
@@ -305,7 +330,7 @@ func (s *Service) practiceStep(now time.Time) error {
 		return err
 	}
 	today := practicePrefix + now.Format("2006-01-02")
-	latest := ""
+	latest, language := "", ""
 	var pending *protocol.BotItem
 	active := false
 	for i, it := range items {
@@ -313,7 +338,9 @@ func (s *Service) practiceStep(now time.Time) error {
 		if m == nil || !strings.HasPrefix(m.Cycle, practicePrefix) {
 			continue
 		}
-		latest = max(latest, m.Cycle)
+		if m.Cycle > latest {
+			latest, language = m.Cycle, m.Language
+		}
 		if it.Status == protocol.BotItemClosed {
 			continue
 		}
@@ -352,6 +379,9 @@ func (s *Service) practiceStep(now time.Time) error {
 	} else if n := limits.Limits.DailyTurns; n > 0 && n-limits.Ledger.Days[limits.Today] < practiceTurns {
 		return nil
 	}
+	if profile.Language = s.practiceLanguage(profile, language); profile.Language == "" {
+		return nil
+	}
 	gm, err := s.practiceTeam(profile)
 	if err != nil {
 		return err
@@ -359,7 +389,7 @@ func (s *Service) practiceStep(now time.Time) error {
 	brief, objective := practiceScript(profile, now.YearDay())
 	order := protocol.StudioOrder{Company: true, Managed: true, AutoResume: true, Enqueue: true, BotID: gm.ID, Room: "product", Brief: brief, Seats: 1, Objective: objective}
 	at := now.UTC()
-	base := &protocol.StudioMission{Provider: gm.Provider, Model: gm.Model, QueuePermission: gm.PermissionMode, Phase: "queued", QueuedAt: &at, Seats: order.Seats, AutoResume: true}
+	base := &protocol.StudioMission{Provider: gm.Provider, Model: gm.Model, QueuePermission: gm.PermissionMode, Phase: "queued", QueuedAt: &at, Seats: order.Seats, AutoResume: true, Language: profile.Language}
 	_, err = s.startCycle(order, gm, base, nil, today)
 	return err
 }

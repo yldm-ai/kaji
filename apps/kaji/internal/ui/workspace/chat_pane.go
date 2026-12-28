@@ -64,6 +64,9 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	if row.Item.Retry != nil {
 		return turnRetryNotice(cx, app, row)
 	}
+	if CostUnknown(row.Item) {
+		return costUnknownNotice(cx, app, row.Item)
+	}
 	if s := row.Item.SubagentStop(); s != nil {
 		return remoteStopRow(cx, *s)
 	}

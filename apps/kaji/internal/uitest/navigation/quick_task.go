@@ -39,9 +39,13 @@ func panelShows(s *nsgotest.Surface) bool {
 	return shown
 }
 
-// QuickTask covers the panel a system-wide key opens: it has no key until the user records one in Settings, which refuses a key without a modifier; the key shows and hides the panel; the panel shares Home's draft; sending from it, by its button or by key, starts the task, hides the panel and leaves the window on the page it was; and its composer follows a change of the app's language.
+// QuickTask covers the panel a system-wide key opens: it has no key until the user records one in Settings, which refuses a key without a modifier; the key shows and hides the panel; the panel shares Home's draft; sending from it, by its button or by key, starts the task and leaves the window on the page it was; the panel then shows the answer, takes one more question, says when the agent waits for the user, and opens the task in Kaji or takes a new one; and its composer follows a change of the app's language.
 func QuickTask(t *testing.T) {
 	view, opts, cl, _ := homeTestApp(t, 1440, 900, nil)
+	// The agents of the computer that runs the test may be signed out.
+	if _, err := cl.UpdateSessionPreferences(t.Context(), protocol.SessionPreferenceChange{Provider: "demo"}); err != nil {
+		t.Fatal(err)
+	}
 	// On Linux and Windows a test sees the app's other windows only when it starts the app as main does.
 	app := nsgotest.StartApp(t, func(root *core.Scope) { root.SetMainView(view) }, opts...)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -96,9 +100,7 @@ func QuickTask(t *testing.T) {
 	panel.Screenshot("quick-task/after-panel")
 	panel.Type("id:home-dispatch", " anywhere")
 	panel.Press("id:home-dispatch >> role:button >> text:Dispatch")
-	if panelShows(panel) {
-		t.Fatal("the panel still shows after sending")
-	}
+	panel.WaitFor("id:quick-answer-conversation >> text:hello from anywhere", 3*time.Second)
 	var started []protocol.Workspace
 	if !fixture.Poll(20*time.Second, func() bool {
 		started, _ = cl.ListWorkspaces(ctx, false)
@@ -106,10 +108,31 @@ func QuickTask(t *testing.T) {
 	}) {
 		t.Fatalf("workspaces after sending = %+v, want one", started)
 	}
+	// The answer and that of one more question come in the panel, over the page the window was on.
+	panel.WaitFor("id:quick-answer-text >> text:/hello from anywhere/", 20*time.Second)
+	panel.WaitForGone("id:quick-answer-running", 20*time.Second)
+	panel.Settle()
+	panel.Screenshot("quick-task/after-answer")
+	panel.Type("id:quick-answer-composer", "please deploy it")
+	panel.Press("id:quick-answer-composer >> role:button >> text:Send")
+	panel.WaitFor("id:quick-answer-conversation >> text:please deploy it", 10*time.Second)
+	panel.WaitFor("id:quick-answer-waiting", 20*time.Second)
+	panel.Screenshot("quick-task/after-waiting")
 	app.WaitFor("id:settings-shortcuts", 3*time.Second)
-	if panelShows(panel) {
-		t.Fatal("the panel came back although the task started")
+	if !panelShows(panel) {
+		t.Fatal("the panel hid before the user was done with it")
 	}
+	// Hidden and shown again, it still has the conversation.
+	press()
+	press()
+	panel.WaitFor("id:quick-answer-waiting", 3*time.Second)
+	panel.Press("id:quick-answer-open")
+	if panelShows(panel) {
+		t.Fatal("the panel still shows after opening the task in Kaji")
+	}
+	app.WaitFor("id:pane-chat >> text:please deploy it", 10*time.Second)
+	panel.WaitFor("id:home-dispatch-input", 3*time.Second)
+	app.Press("id:nav-settings")
 
 	// With "Press Enter to send" off, only the key of the dispatch bar sends, which has to do in the panel what its button does.
 	app.Press("id:settings-nav-general")
@@ -120,9 +143,7 @@ func QuickTask(t *testing.T) {
 	panel.WaitFor("id:quick-task >> id:home-dispatch-input", 3*time.Second)
 	panel.Type("id:home-dispatch", "hello by key")
 	panel.Key("mod+enter")
-	if panelShows(panel) {
-		t.Fatal("the panel still shows after sending by key")
-	}
+	panel.WaitFor("id:quick-answer-conversation >> text:hello by key", 3*time.Second)
 	if !fixture.Poll(20*time.Second, func() bool {
 		started, _ = cl.ListWorkspaces(ctx, false)
 		return len(started) == 2
@@ -130,6 +151,13 @@ func QuickTask(t *testing.T) {
 		t.Fatalf("workspaces after sending by key = %+v, want two", started)
 	}
 	app.WaitFor("id:settings-item-general.enter-to-send", 3*time.Second)
+	panel.WaitForGone("id:quick-answer-running", 20*time.Second)
+	panel.Press("id:quick-answer-new")
+	panel.WaitFor("id:home-dispatch-input", 3*time.Second)
+	if !panelShows(panel) {
+		t.Fatal("the panel hid although the user wants to write a new task")
+	}
+	press()
 
 	// The composer in the panel and the one on Home follow the app's language after they were built.
 	app.Press("id:settings-language-select")

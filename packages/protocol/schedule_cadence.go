@@ -44,6 +44,8 @@ const (
 	ScheduleDeferDaemonRestart = "daemon-restart"
 	// ScheduleDeferStopped: the user stopped the target session and has not written to it since.
 	ScheduleDeferStopped = "stopped"
+	// ScheduleDeferDayBudget: automations used up their budget of the day; RetryAt is when the next day begins.
+	ScheduleDeferDayBudget = "day-budget"
 )
 
 // ScheduleDeferral tracks consecutive deferred runs of a schedule (Cindy's consecutiveDeferrals), so a schedule that keeps finding its session busy is visible. It is cleared when a run reaches its session.
@@ -96,6 +98,8 @@ type ScheduleRuntimeSnapshot struct {
 	Waiting []string `json:"waiting,omitempty"`
 	// Deferred lists the schedules whose run is deferred (see Schedule.Deferred).
 	Deferred []string `json:"deferred,omitempty"`
+	// Spend is what schedules, boards and bots spent today; nil from a daemon that does not count it.
+	Spend *AutomationSpend `json:"spend,omitempty"`
 }
 
 // ScheduleInFlightRun is one run holding a slot.

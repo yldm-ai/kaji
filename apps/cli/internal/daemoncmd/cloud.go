@@ -38,7 +38,9 @@ A cloud node is a virtual machine with its own kaji daemon. It joins the connect
 
 A node costs money only after you accept its price, or once you approved the pool: ` + "`kaji cloud pool enable`" + ` lets the daemon create nodes of listed machine types for work that no host has room for.
 
-Every provider has a daily budget, 30 USD per UTC day unless cloud.<provider>.daily_budget_usd says otherwise. A node that you approve has to fit into it for whole days. Nodes of the pool take what is left and stop when it is used up.
+Commands take a provider, such as gcp, or one of several accounts there, such as gcp/work. Add an account with "kaji daemon config set cloud.gcp.accounts.work.daily_budget_usd 10", then sign in with "kaji cloud login gcp/work". Each account has its own credentials, region and budget, and takes other settings from its provider. cloud_pool.accounts lists the accounts that the pool uses.
+
+Every account has a daily budget, 30 USD per UTC day unless its daily_budget_usd says otherwise. A node that you approve has to fit into it for whole days. Nodes of the pool take what is left and stop when it is used up.
 
 cloud.<provider> in config.yaml also holds region, instance_type, allowed_types, images and image, and cloud_pool holds what only the pool needs. Change them with "kaji daemon config set".`,
 	}
@@ -50,7 +52,7 @@ cloud.<provider> in config.yaml also holds region, instance_type, allowed_types,
 func newCloudListCmd() *cobra.Command {
 	return &cobra.Command{
 		Use: "list", Aliases: []string{"ls", "status"},
-		Short: "List the cloud nodes and the providers with credentials",
+		Short: "List the cloud nodes, and what each account costs today",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -77,10 +79,18 @@ func poolLine(p protocol.CloudPoolStatus) string {
 	case p.Blocked != "":
 		return "Pool: on, but creates no node now: " + p.Blocked
 	}
-	return "Pool: on, at most " + protocol.FormatUSD(p.HourlyCapUSD) + " USD per hour at " + p.Provider
+	return "Pool: on, at most " + protocol.FormatUSD(p.HourlyCapUSD) + " USD per hour at " + strings.Join(poolAccounts(p), ", ")
 }
 
-// budgetLine says what a provider costs today.
+// poolAccounts names the accounts of the pool. A daemon that predates named accounts tells only the provider.
+func poolAccounts(p protocol.CloudPoolStatus) []string {
+	if len(p.Accounts) == 0 {
+		return []string{p.Provider}
+	}
+	return p.Accounts
+}
+
+// budgetLine says what an account costs today.
 func budgetLine(b *protocol.CloudBudget) string {
 	if b == nil {
 		return "Budget: unknown, as what the nodes have cost could not be read; see `kaji daemon logs`"
@@ -95,16 +105,26 @@ func newCloudPoolCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			p, err := cloudProvider(st, st.Pool.Provider)
-			if err != nil {
-				return err
-			}
 			out := struct {
 				protocol.CloudPoolStatus
-				Budget *protocol.CloudBudget `json:"budget,omitempty"`
-			}{st.Pool, p.Budget}
+				// Budget is that of the first account, and Budgets has those of all by their names.
+				Budget  *protocol.CloudBudget            `json:"budget,omitempty"`
+				Budgets map[string]*protocol.CloudBudget `json:"budgets"`
+			}{CloudPoolStatus: st.Pool, Budgets: map[string]*protocol.CloudBudget{}}
+			var lines []string
+			for i, ref := range poolAccounts(st.Pool) {
+				p, err := cloudProvider(st, ref)
+				if err != nil {
+					return err
+				}
+				if i == 0 {
+					out.Budget = p.Budget
+				}
+				out.Budgets[ref] = p.Budget
+				lines = append(lines, ref+": "+budgetLine(p.Budget))
+			}
 			cmdutil.PrintOutput(out, func() {
-				fmt.Printf("%s\n%s\n\n", poolLine(st.Pool), budgetLine(p.Budget))
+				fmt.Printf("%s\n%s\n\n", poolLine(st.Pool), strings.Join(lines, "\n"))
 				rows := make([][]string, len(st.Pool.Settings))
 				for i, s := range st.Pool.Settings {
 					rows[i] = []string{s.Path, s.Value, s.Source}
@@ -139,9 +159,7 @@ This approves the machine types and the caps that the command shows, once for al
 					return err
 				}
 				if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
-					types := slices.Sorted(maps.Keys(p.Types))
-					fmt.Printf("Machine types: %s, at %s in %s\nAt most:       %s USD per day and %s USD per hour, all nodes there together, plus traffic\nIdle nodes:    destroyed after %s\n",
-						strings.Join(types, ", "), p.Provider, p.Region, protocol.FormatUSD(p.DailyCapUSD), protocol.FormatUSD(p.HourlyCapUSD), p.IdleDestroy)
+					fmt.Print(poolApproval(p))
 				}
 				_, err = mgr.SetConfigValue("cloud_pool.enabled", true)
 				return err
@@ -163,6 +181,24 @@ This approves the machine types and the caps that the command shows, once for al
 	return cmd
 }
 
+// poolApproval says what enabling the pool approves.
+func poolApproval(p protocol.CloudPool) string {
+	var b strings.Builder
+	total := 0.0
+	for _, a := range p.Accounts {
+		var types []string
+		for _, t := range slices.Sorted(maps.Keys(p.Types)) {
+			if protocol.CloudTypeProvider(t) == a.Provider {
+				types = append(types, t)
+			}
+		}
+		fmt.Fprintf(&b, "Account:       %s in %s, at most %s USD per day, with %s\n", a.Ref(), a.Region, protocol.FormatUSD(a.DailyCapUSD), strings.Join(types, ", "))
+		total += a.DailyCapUSD
+	}
+	fmt.Fprintf(&b, "At most:       %s USD per day and %s USD per hour, all nodes there together, plus traffic\nIdle nodes:    destroyed after %s\n", protocol.FormatUSD(total), protocol.FormatUSD(p.HourlyCapUSD), p.IdleDestroy)
+	return b.String()
+}
+
 func printCloudStatus(st protocol.CloudStatus, now time.Time) {
 	fmt.Printf("%s\n\n", poolLine(st.Pool))
 	providers := make([][]string, len(st.Providers))
@@ -178,9 +214,9 @@ func printCloudStatus(st protocol.CloudStatus, now time.Time) {
 				spent += fmt.Sprintf(" + %d without a USD price", b.Uncounted)
 			}
 		}
-		providers[i] = []string{p.ID, p.Name, login, p.Region, p.InstanceType, cmdutil.OrDash(p.Image), budget, spent, hourly, reserved}
+		providers[i] = []string{p.Ref(), p.Name, login, p.Region, p.InstanceType, cmdutil.OrDash(p.Image), budget, spent, hourly, reserved}
 	}
-	cmdutil.PrintTable([]string{"PROVIDER", "NAME", "CREDENTIALS", "DEFAULT REGION", "DEFAULT TYPE", "DEFAULT IMAGE", "BUDGET/DAY", "SPENT TODAY", "PER HOUR", "IF ALL RUN ON"}, providers)
+	cmdutil.PrintTable([]string{"ACCOUNT", "PROVIDER", "CREDENTIALS", "DEFAULT REGION", "DEFAULT TYPE", "DEFAULT IMAGE", "BUDGET/DAY", "SPENT TODAY", "PER HOUR", "IF ALL RUN ON"}, providers)
 	fmt.Println()
 	if len(st.Nodes) == 0 {
 		fmt.Println("No cloud nodes")
@@ -192,9 +228,9 @@ func printCloudStatus(st protocol.CloudStatus, now time.Time) {
 		if n.IdleSince != nil && n.Phase == protocol.CloudNodeReady {
 			idle = now.Sub(*n.IdleSince).Round(time.Minute).String()
 		}
-		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.Provider, n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), idle, cmdutil.OrDash(strings.TrimSpace(cmp.Or(n.Error, n.Detail) + " " + n.Missing))}
+		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.AccountRef(), n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), idle, cmdutil.OrDash(strings.TrimSpace(cmp.Or(n.Error, n.Detail) + " " + n.Missing))}
 	}
-	cmdutil.PrintTable([]string{"ID", "NAME", "PROVIDER", "REGION", "TYPE", "PHASE", "PRICE", "IDLE", "DETAIL"}, rows)
+	cmdutil.PrintTable([]string{"ID", "NAME", "ACCOUNT", "REGION", "TYPE", "PHASE", "PRICE", "IDLE", "DETAIL"}, rows)
 }
 
 func formatUSD(v float64) string { return fmt.Sprintf("%.2f USD", v) }
@@ -209,12 +245,12 @@ func formatCloudPrice(p protocol.CloudPrice) string {
 func newCloudLoginCmd() *cobra.Command {
 	var fromEnv bool
 	cmd := &cobra.Command{
-		Use:   "login <provider>",
-		Short: "Store a cloud provider's credentials in the daemon",
-		Long: `Store a cloud provider's credentials in the daemon, which keeps them encrypted and shows them to nobody.
+		Use:   "login <provider>[/<account>]",
+		Short: "Store the credentials of a cloud account in the daemon",
+		Long: `Store the credentials of a cloud account in the daemon, which keeps them encrypted and shows them to nobody.
 
 A terminal asks for each value without showing it. Otherwise standard input holds a JSON object with the provider's credential fields, or for gcp the service account key file itself. Use credentials that may only manage virtual machines.`,
-		Example: "  kaji cloud login aws\n  kaji cloud login aws --from-env\n  kaji cloud login gcp < service-account.json",
+		Example: "  kaji cloud login aws\n  kaji cloud login aws --from-env\n  kaji cloud login gcp < service-account.json\n  kaji cloud login gcp/work < work-account.json",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// The prompts come before the timeout starts.
@@ -234,10 +270,10 @@ A terminal asks for each value without showing it. Otherwise standard input hold
 				return err
 			}
 			return cmdutil.WithClient(cloudTimeout, func(ctx context.Context, cl *client.Client) error {
-				if err := cl.CloudLogin(ctx, protocol.CloudLoginRequest{Provider: p.ID, Credentials: credentials}); err != nil {
+				if err := cl.CloudLogin(ctx, protocol.CloudLoginRequest{Provider: p.ID, Account: p.Account, Credentials: credentials}); err != nil {
 					return err
 				}
-				cmdutil.PrintDone("login", p.ID, "The daemon stored the credentials for "+p.Name+". The first quote shows whether the provider accepts them.")
+				cmdutil.PrintDone("login", p.Ref(), "The daemon stored the credentials for "+cloudTitle(p)+". The first quote shows whether the provider accepts them.")
 				return nil
 			})
 		},
@@ -246,15 +282,63 @@ A terminal asks for each value without showing it. Otherwise standard input hold
 	return cmd
 }
 
-func cloudProvider(st protocol.CloudStatus, id string) (protocol.CloudProvider, error) {
-	ids := make([]string, len(st.Providers))
+// cloudTitle names an account for people.
+func cloudTitle(p protocol.CloudProvider) string {
+	if p.Account == "" {
+		return p.Name
+	}
+	return p.Name + " (" + p.Account + ")"
+}
+
+// cloudProvider finds an account by its name, such as aws or gcp/work.
+func cloudProvider(st protocol.CloudStatus, ref string) (protocol.CloudProvider, error) {
+	provider, account, err := protocol.SplitCloudAccount(ref)
+	if err != nil {
+		return protocol.CloudProvider{}, err
+	}
+	refs := make([]string, len(st.Providers))
+	known := false
 	for i, p := range st.Providers {
-		if p.ID == id {
+		if p.Ref() == ref {
 			return p, nil
 		}
-		ids[i] = p.ID
+		refs[i] = p.Ref()
+		known = known || p.ID == provider
 	}
-	return protocol.CloudProvider{}, fmt.Errorf("unknown cloud provider %q; choose one of %s", id, strings.Join(ids, ", "))
+	if known && account != "" {
+		return protocol.CloudProvider{}, cmp.Or(accountsSupported(st), protocol.UnknownCloudAccount(provider, account))
+	}
+	return protocol.CloudProvider{}, fmt.Errorf("unknown cloud provider %q; choose one of %s", ref, strings.Join(refs, ", "))
+}
+
+// accountsSupported refuses a daemon that predates named accounts: it would ignore the name and use the provider's default account.
+func accountsSupported(st protocol.CloudStatus) error {
+	if len(st.Pool.Accounts) == 0 {
+		return errors.New("the daemon is older than this command and knows one account per provider; update it first")
+	}
+	return nil
+}
+
+// namedAccount splits the name of an account, and checks that the daemon knows named ones if it is one.
+func namedAccount(ctx context.Context, cl *client.Client, ref string) (provider, account string, err error) {
+	provider, account, err = protocol.SplitCloudAccount(ref)
+	if err != nil || account == "" {
+		return provider, account, err
+	}
+	st, err := cl.CloudStatus(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	return provider, account, accountsSupported(st)
+}
+
+// cloudQuote asks for the price of a node in an account, or with "" where the pool chooses.
+func cloudQuote(ctx context.Context, cl *client.Client, ref string, req protocol.CloudQuoteRequest) (protocol.CloudQuote, error) {
+	var err error
+	if req.Spec.Provider, req.Spec.Account, err = namedAccount(ctx, cl, ref); err != nil {
+		return protocol.CloudQuote{}, err
+	}
+	return cl.CloudQuote(ctx, req)
 }
 
 func readCloudCredentials(p protocol.CloudProvider, fromEnv bool, in *os.File) (map[string]string, error) {
@@ -269,7 +353,7 @@ func readCloudCredentials(p protocol.CloudProvider, fromEnv bool, in *os.File) (
 	}
 	if term.IsTerminal(int(in.Fd())) {
 		if p.ID == "gcp" {
-			return nil, errors.New("a service account key is a file; run `kaji cloud login gcp < key.json`")
+			return nil, fmt.Errorf("a service account key is a file; run `kaji cloud login %s < key.json`", p.Ref())
 		}
 		for _, f := range p.Fields {
 			v, err := toolcmd.ReadSecretValue(in, os.Stderr, f.Label)
@@ -301,12 +385,16 @@ func readCloudCredentials(p protocol.CloudProvider, fromEnv bool, in *os.File) (
 
 func newCloudLogoutCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "logout <provider>",
-		Short: "Make the daemon forget a cloud provider's credentials",
+		Use:   "logout <provider>[/<account>]",
+		Short: "Make the daemon forget the credentials of a cloud account",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				if err := cl.CloudLogout(ctx, protocol.CloudLogoutRequest{Provider: args[0]}); err != nil {
+				provider, account, err := namedAccount(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				if err := cl.CloudLogout(ctx, protocol.CloudLogoutRequest{Provider: provider, Account: account}); err != nil {
 					return err
 				}
 				cmdutil.PrintDone("logout", args[0], "The daemon forgot the credentials for "+args[0])
@@ -326,7 +414,7 @@ type cloudSpecFlags struct {
 func (f *cloudSpecFlags) bind(cmd *cobra.Command) {
 	fs := cmd.Flags()
 	fs.StringVar(&f.spec.Name, "name", "", "Name of the node")
-	fs.StringVar(&f.spec.Region, "region", "", "Region (default: the provider's, see `kaji cloud list`)")
+	fs.StringVar(&f.spec.Region, "region", "", "Region (default: the account's, see `kaji cloud list`)")
 	fs.StringVar(&f.spec.Zone, "zone", "", "Zone in the region")
 	fs.StringVar(&f.spec.InstanceType, "type", "", "Machine type (default: see `kaji cloud list`)")
 	fs.IntVar(&f.spec.DiskGB, "disk", 0, "Disk size in GB (default: cloud_pool.disk_gb, 40)")
@@ -340,9 +428,8 @@ func (f *cloudSpecFlags) bind(cmd *cobra.Command) {
 	fs.BoolVar(&f.spec.Exclusive, "exclusive", false, "Keep automatic placement off the node, so that only work that names it runs there")
 }
 
-func (f *cloudSpecFlags) request(provider string) (protocol.CloudQuoteRequest, error) {
+func (f *cloudSpecFlags) request() (protocol.CloudQuoteRequest, error) {
 	req := protocol.CloudQuoteRequest{Spec: f.spec}
-	req.Spec.Provider = provider
 	switch f.idle {
 	case "":
 	case "never":
@@ -377,7 +464,7 @@ func printCloudQuote(q protocol.CloudQuote) {
 		idle = "destroyed after " + (time.Duration(q.Spec.IdleMinutes) * time.Minute).String() + " without work"
 	}
 	fmt.Printf("quote:    %s, valid until %s\n", q.ID, q.ExpiresAt.Local().Format(time.TimeOnly))
-	fmt.Printf("machine:  %s %s (%s), %d GB disk, %s\n", q.Spec.Provider, q.Spec.InstanceType, q.Arch, q.Spec.DiskGB, place)
+	fmt.Printf("machine:  %s %s (%s), %d GB disk, %s\n", q.Spec.AccountRef(), q.Spec.InstanceType, q.Arch, q.Spec.DiskGB, place)
 	if q.Spec.Image != "" {
 		image := q.Spec.Image
 		if q.ImageNote != "" {
@@ -403,22 +490,22 @@ func printCloudQuote(q protocol.CloudQuote) {
 func newCloudQuoteCmd() *cobra.Command {
 	var f cloudSpecFlags
 	cmd := &cobra.Command{
-		Use:   "quote [provider]",
+		Use:   "quote [provider[/account]]",
 		Short: "Show what a cloud node would cost, without creating it",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req, err := f.request(strings.Join(args, ""))
+			req, err := f.request()
 			if err != nil {
 				return err
 			}
 			return cmdutil.WithClient(cloudTimeout, func(ctx context.Context, cl *client.Client) error {
-				q, err := cl.CloudQuote(ctx, req)
+				q, err := cloudQuote(ctx, cl, strings.Join(args, ""), req)
 				if err != nil {
 					return err
 				}
 				cmdutil.PrintOutput(q, func() {
 					printCloudQuote(q)
-					fmt.Printf("\nAccept it with: kaji cloud approve %s %s\n", q.ID, approvalFlag(q.Price))
+					fmt.Printf("\nAccept it with: %s\n", cloudApproveCommand(q))
 				})
 				return nil
 			})
@@ -454,9 +541,24 @@ func parseCloudPrice(flag, s string) (float64, string, error) {
 	return v, currency, nil
 }
 
+func cloudApproveCommand(q protocol.CloudQuote) string {
+	return fmt.Sprintf("kaji cloud approve %s %s%s", q.ID, approvalFlag(q.Price), cmdutil.OnArg())
+}
+
+func cloudCreatedLine(id string) string {
+	return fmt.Sprintf("Creating cloud node %s. Follow it with `kaji cloud list%s`; it takes work once it is ready.", id, cmdutil.OnArg())
+}
+
+func cloudDestroyLine(node string, forget bool) string {
+	if forget {
+		return "Forgot " + node + "; check in your cloud account that its machine is gone"
+	}
+	return "Destroying " + node + "; it leaves `kaji cloud list" + cmdutil.OnArg() + "` once its machine is gone"
+}
+
 func printCloudNode(n protocol.CloudNode) {
 	cmdutil.PrintOutput(n, func() {
-		fmt.Printf("Creating cloud node %s. Follow it with `kaji cloud list`; it takes work once it is ready.\n", n.ID)
+		fmt.Println(cloudCreatedLine(n.ID))
 	})
 }
 
@@ -500,17 +602,17 @@ func newCloudCreateCmd() *cobra.Command {
 	var maxHourly string
 	var unknown bool
 	cmd := &cobra.Command{
-		Use:   "create [provider]",
+		Use:   "create [provider[/account]]",
 		Short: "Create a cloud node within the pool's budget, or after you accept its price",
 		Long: `Create a cloud node within the pool's budget, or after you accept its price.
 
-A node that the approved pool covers is created without a question. For any other the command shows the price and asks. Without a terminal, --max-hourly accepts any price up to a limit.
+Without a provider the node goes to the account of the pool that has the most of today's budget left. A node that the approved pool covers is created without a question. For any other the command shows the price and asks. Without a terminal, --max-hourly accepts any price up to a limit.
 
 At aws and gcp a node has Claude Code, Codex and Antigravity, signed in through EveryAPI with a token of its own, and the tools of the project's language; use --image to choose. Elsewhere it is plain Ubuntu unless you name an image. Placement gives it work only when it has what the work needs: --repo clones a repository, --setup runs a script of yours.`,
 		Example: "  kaji cloud create --repo git@github.com:acme/app.git\n  kaji cloud create --exclusive --type c7i.xlarge --image go\n  kaji cloud create gcp --type e2-standard-4 --idle 1h --max-hourly \"0.20 USD\"",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req, err := f.request(strings.Join(args, ""))
+			req, err := f.request()
 			if err != nil {
 				return err
 			}
@@ -523,7 +625,7 @@ At aws and gcp a node has Claude Code, Codex and Antigravity, signed in through 
 			}
 			var q protocol.CloudQuote
 			if err := cmdutil.WithClient(cloudTimeout, func(ctx context.Context, cl *client.Client) error {
-				q, err = cl.CloudQuote(ctx, req)
+				q, err = cloudQuote(ctx, cl, strings.Join(args, ""), req)
 				return err
 			}); err != nil {
 				return err
@@ -602,11 +704,7 @@ The command refuses while the node works or holds changes, commits or stashes th
 				if err := cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: args[0], Force: force, Forget: forget}); err != nil {
 					return err
 				}
-				sentence := "Destroying " + args[0] + "; it leaves `kaji cloud list` once its machine is gone"
-				if forget {
-					sentence = "Forgot " + args[0] + "; check in your cloud account that its machine is gone"
-				}
-				cmdutil.PrintDone("destroy", args[0], sentence)
+				cmdutil.PrintDone("destroy", args[0], cloudDestroyLine(args[0], forget))
 				return nil
 			})
 		},
