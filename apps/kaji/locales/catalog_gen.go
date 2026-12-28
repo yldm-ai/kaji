@@ -2114,6 +2114,7 @@ const (
 	textSettingsChatWidthWide
 	textSettingsChatWidthFull
 	textTerminalFont
+	textInterfaceFontSystem
 	textTerminalFontSystem
 	textTerminalFontSize
 	textTerminalFontSizeCode
@@ -6512,6 +6513,7 @@ var keyOfText = [numTexts]string{
 	"settingsChatWidthWide",
 	"settingsChatWidthFull",
 	"terminalFont",
+	"interfaceFontSystem",
 	"terminalFontSystem",
 	"terminalFontSize",
 	"terminalFontSizeCode",
@@ -10908,6 +10910,7 @@ Standard
 Wide
 Full width
 Terminal font
+System font
 System monospaced
 Terminal font size
 Same as code size
@@ -15304,6 +15307,7 @@ Cron 式
 広い
 全幅
 ターミナルのフォント
+システムフォント
 システムの等幅フォント
 ターミナルの文字サイズ
 コードサイズと同じ
@@ -19700,6 +19704,7 @@ Cron 表达式
 较宽
 占满
 终端字体
+系统字体
 系统等宽字体
 终端字号
 与代码字号相同
@@ -35210,6 +35215,13 @@ func TerminalFont(cx *core.Scope) string { return textFor(cx, textTerminalFont) 
 
 // TerminalFont is the package's TerminalFont in the language of msgs.
 func (msgs Messages) TerminalFont() string { return msgs.text(textTerminalFont) }
+
+// InterfaceFontSystem says "System font"
+// in the language the app shows under cx.
+func InterfaceFontSystem(cx *core.Scope) string { return textFor(cx, textInterfaceFontSystem) }
+
+// InterfaceFontSystem is the package's InterfaceFontSystem in the language of msgs.
+func (msgs Messages) InterfaceFontSystem() string { return msgs.text(textInterfaceFontSystem) }
 
 // TerminalFontSystem says "System monospaced"
 // in the language the app shows under cx.
