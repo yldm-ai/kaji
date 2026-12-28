@@ -108,7 +108,7 @@ func editorReaches(app *state.AppState, ed state.ExternalEditor) bool {
 }
 
 // referenceMenu gives trigger, which stands for the file link names, the menu of referenceActions.
-func referenceMenu(app *state.AppState, link func() chatview.Link, trigger core.Node) core.Node {
+func referenceMenu(app *state.AppState, link func() chatview.Link, trigger core.Node) ui.ContextMenu {
 	return ui.ContextMenu{Trigger: trigger, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 		return core.Group(referenceItems(cx, referenceActions(cx, app, link)))
 	})}}
@@ -120,7 +120,10 @@ func replyPicture(cx *core.Scope, app *state.AppState, sessionID func() string, 
 	if _, file := chatview.ImageSource(img.Src, reviewdata.SessionRoot(app, sessionID())); file == "" {
 		return picture
 	}
-	return referenceMenu(app, func() chatview.Link { return reviewdata.ReplyLink(app, sessionID(), img.Src) }, picture)
+	menu := referenceMenu(app, func() chatview.Link { return reviewdata.ReplyLink(app, sessionID(), img.Src) }, picture)
+	// The picture is as wide as what is around it, which is the menu's trigger now.
+	menu.Style.Width = core.Pct(100)
+	return menu
 }
 
 // changedFileMenu gives trigger, which stands for a file of a diff, the menu of referenceActions. there reports whether the workspace still has the file (tracked). Without it only its name can be copied.
