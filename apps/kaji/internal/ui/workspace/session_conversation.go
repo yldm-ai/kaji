@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -646,8 +647,8 @@ func (c *SessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 	return core.View{Ref: ref, Children: []core.Node{c.dayLine(entryKey), c.Reading.lineAbove(cx, func() string { return entryKey }), node}}
 }
 
-// composerPicture is the thumbnail of the picture att, or an icon until it is read and when it cannot be shown. With opens, pressing it opens the picture whole.
-func composerPicture(cx *core.Scope, app *state.AppState, cwd string, att protocol.SessionAttachment, opens bool) core.Node {
+// composerPicture is the thumbnail of the picture att, size wide and high, or an icon until it is read and when it cannot be shown. With open, pressing it calls that.
+func composerPicture(cx *core.Scope, app *state.AppState, cwd string, att protocol.SessionAttachment, size core.Points, open func()) core.Node {
 	data := pictureData(cx, app, cwd, att)
 	broken := core.NewSignal(cx, false)
 	return core.Show{
@@ -658,25 +659,70 @@ func composerPicture(cx *core.Scope, app *state.AppState, cwd string, att protoc
 				Source:         core.ImageSource{Data: data.GetUntracked()},
 				ResizeMode:     core.Cover,
 				Still:          true,
-				Style:          core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 5, Overflow: core.Hidden, FlexShrink: core.NoShrink},
+				Style:          core.Style{Width: core.Pt(size), Height: core.Pt(size), CornerRadius: 5, Overflow: core.Hidden, FlexShrink: core.NoShrink},
 				ElementsHidden: true,
 				OnError:        func(error) { broken.Set(true) },
 			}
-			if !opens {
+			if open == nil {
 				return picture
 			}
 			return motion.Button{
 				TestID:    "composer-attachment-picture",
 				LabelFunc: func() string { return att.Name },
 				Tooltip:   core.Text{Content: att.Name},
-				OnPress: func(core.PressEvent) {
-					app.OpenPictures([]state.Picture{state.AttachedPicture(att, cwd)}, 0)
-				},
-				Children: []core.Node{picture},
+				OnPress:   func(core.PressEvent) { open() },
+				Children:  []core.Node{picture},
 			}
 		},
 		Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Image, 11, ui.ColorsOf(cx).Muted) },
 	}
+}
+
+// picturesShown is how many pictures of a waiting message show, beside the count of the others.
+const picturesShown = 4
+
+// MessagePictures are the pictures among the attachments of a message that waits, size wide and high. They are read in the directory cwd, and pressing one opens it, with the others beside it.
+func MessagePictures(cx *core.Scope, app *state.AppState, cwd string, attachments func() []protocol.SessionAttachment, size core.Points) core.Node {
+	pictures := core.NewMemoFunc(cx, func() []protocol.SessionAttachment {
+		return slices.DeleteFunc(slices.Clone(attachments()), func(a protocol.SessionAttachment) bool { return !state.IsPicture(a) })
+	}, slices.Equal)
+	return core.Show{When: func() bool { return len(pictures.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		return core.View{TestID: "message-pictures", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink}, Children: []core.Node{
+			core.Each(func() []protocol.SessionAttachment { return pictures.Get()[:min(picturesShown, len(pictures.Get()))] }, state.AttachmentKey, func(cx *core.Scope, item func() protocol.SessionAttachment, index func() int) core.Node {
+				return composerPicture(cx, app, cwd, core.Untracked(cx, item), size, func() {
+					all := pictures.GetUntracked()
+					open := make([]state.Picture, len(all))
+					for i, a := range all {
+						open[i] = state.AttachedPicture(a, cwd)
+					}
+					app.OpenPictures(open, core.Untracked(cx, index))
+				})
+			}),
+			core.Show{When: func() bool { return len(pictures.Get()) > picturesShown }, Then: func(cx *core.Scope) core.Node {
+				return theme.Textf(func() string { return "+" + strconv.Itoa(len(pictures.Get())-picturesShown) }, 11, ui.Medium, colors.Muted)
+			}},
+		}}
+	}}
+}
+
+// WaitingText is what a waiting message says beside its pictures: its text and the names of its other files, or the names of the pictures as well when it says nothing else.
+func WaitingText(msg protocol.QueuedMessage) []string {
+	var parts, pictures []string
+	if msg.Text != "" {
+		parts = append(parts, msg.Text)
+	}
+	for _, att := range msg.Attachments {
+		if state.IsPicture(att) {
+			pictures = append(pictures, state.AttachmentName(att))
+		} else {
+			parts = append(parts, state.AttachmentName(att))
+		}
+	}
+	if len(parts) == 0 {
+		return pictures
+	}
+	return parts
 }
 
 // composerAttachmentChip is one attachment waiting in a composer, with the button that removes it.
@@ -702,11 +748,11 @@ func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att
 				LabelFunc: func() string { return locales.MarkupTitle(cx) + ": " + label },
 				OnPress:   func(core.PressEvent) { onMarkUp() },
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-				Children:  []core.Node{composerPicture(cx, app, cwd, att, false), name},
+				Children:  []core.Node{composerPicture(cx, app, cwd, att, 24, nil), name},
 			}
 			return composerChipFrame(cx, testID, onRemove, face)
 		}
-		return composerChipFrame(cx, testID, onRemove, composerPicture(cx, app, cwd, att, true), name)
+		return composerChipFrame(cx, testID, onRemove, composerPicture(cx, app, cwd, att, 24, func() { app.OpenPictures([]state.Picture{state.AttachedPicture(att, cwd)}, 0) }), name)
 	}
 	return ComposerChip(cx, testID, icon, colors.Muted, label, onRemove)
 }
