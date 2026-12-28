@@ -1413,6 +1413,8 @@ skillsNoMatch:
   message: No skill matches.
 skillsRead:
   message: "Read {name}"
+skillsStillWith:
+  message: "{agents} still finds it"
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:

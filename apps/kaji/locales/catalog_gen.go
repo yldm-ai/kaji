@@ -302,6 +302,7 @@ var Parameters = map[string][]string{
 	"ProfileApplied":                    {"name"},
 	"ProfileAppliedToSession":           {"name"},
 	"SkillsRead":                        {"name"},
+	"SkillsStillWith":                   {"agents"},
 	"PushTestSent":                      {"count"},
 	"SearchChatsUnasked":                {"computers"},
 	"SearchChatsWarnUnknownField":       {"token"},
@@ -1060,6 +1061,7 @@ type Translation struct {
 	ProfileApplied                    func(name string) string
 	ProfileAppliedToSession           func(name string) string
 	SkillsRead                        func(name string) string
+	SkillsStillWith                   func(agents string) string
 	PushTestSent                      func(count int) string
 	SearchChatsUnasked                func(computers string) string
 	SearchChatsWarnUnknownField       func(token string) string
@@ -23470,6 +23472,7 @@ func init() {
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileAppliedToSession", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRead", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "skillsStillWith", Params: []i18n.Param{{Name: "agents", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "searchChatsUnasked", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
@@ -24508,6 +24511,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SkillsRead != nil {
 		s.SkillsRead = t.SkillsRead
+	}
+	if t.SkillsStillWith != nil {
+		s.SkillsStillWith = t.SkillsStillWith
 	}
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
@@ -37064,6 +37070,51 @@ func (msgs Messages) SkillsRead(name string) string {
 			return name + " を読む"
 		case "zh-Hans":
 			return "阅读 " + name
+		}
+	}
+}
+
+// SkillsStillWith says "{agents} still finds it"
+// in the language the app shows under cx.
+func SkillsStillWith(cx *core.Scope, agents string) string { return For(cx).SkillsStillWith(agents) }
+
+// SkillsStillWith is the package's SkillsStillWith in the language of msgs.
+func (msgs Messages) SkillsStillWith(agents string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsStillWith(agents))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "skillsStillWith", agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SkillsStillWith; f != nil {
+					return f(agents)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "skillsStillWith", agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SkillsStillWith; f != nil {
+					return f(agents)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agents) + " still finds it"
+		case "ja":
+			return agents + " は引き続き参照します"
+		case "zh-Hans":
+			return agents + " 仍会读取"
 		}
 	}
 }

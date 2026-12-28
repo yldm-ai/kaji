@@ -1372,6 +1372,8 @@ skillsNoMatch:
   message: 没有匹配的技能。
 skillsRead:
   message: "阅读 {name}"
+skillsStillWith:
+  message: "{agents} 仍会读取"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:

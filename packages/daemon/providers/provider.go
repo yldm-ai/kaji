@@ -57,6 +57,8 @@ type TurnRequest struct {
 	ReadOnly bool
 	// IdleRelease is how long a harness process that outlives its turns stays without work; 0 means protocol.DefaultAgentIdleMinutes, and a negative one keeps it.
 	IdleRelease time.Duration
+	// DisabledSkills are the names of skills the session does without, for a harness that can be told so.
+	DisabledSkills []string
 }
 
 // heldMode is the mode for a harness that has one for reading only.

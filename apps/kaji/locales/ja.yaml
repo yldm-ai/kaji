@@ -1372,6 +1372,8 @@ skillsNoMatch:
   message: 一致するスキルはありません。
 skillsRead:
   message: "{name} を読む"
+skillsStillWith:
+  message: "{agents} は引き続き参照します"
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:

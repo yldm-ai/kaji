@@ -54,6 +54,13 @@ func skillWhere(app *state.AppState, sk protocol.AgentSkill) string {
 	return where + " · " + folder
 }
 
+// skillStillWith names the installed agents that find a skill although it is switched off, "" for none.
+func skillStillWith(app *state.AppState, sk protocol.AgentSkill) string {
+	sk.Agents = slices.DeleteFunc(slices.Clone(sk.Agents), func(id string) bool { return slices.Contains(protocol.SkillSwitchAgents, id) })
+	sk.Path = ""
+	return skillWhere(app, sk)
+}
+
 // manySkills is how many skills a list has before it offers a search.
 const manySkills = 6
 
@@ -88,6 +95,7 @@ func settingsDiscoveredSkills(cx *core.Scope, app *state.AppState) core.Node {
 	query := core.NewSignal(cx, "")
 	opened := core.NewSignal[*protocol.AgentSkill](cx, nil)
 	shown := func() []protocol.AgentSkill { return skillsMatching(app.Skills.Get(), query.Get()) }
+	switches := func() bool { return app.ServerInfo.Get().Features.DisabledSkills }
 	many := core.NewMemo(cx, func() bool { return len(app.Skills.Get()) > manySkills }).Get
 	return core.Group{
 		motion.FormSection{
@@ -115,11 +123,22 @@ func settingsDiscoveredSkills(cx *core.Scope, app *state.AppState) core.Node {
 					Else: func(cx *core.Scope) core.Node {
 						return core.Each(shown, func(sk protocol.AgentSkill) string { return sk.ID },
 							func(cx *core.Scope, item func() protocol.AgentSkill, _ func() int) core.Node {
+								on := func() bool { return app.DaemonConfig.Get().SkillEnabled(item()) }
+								// Below says who finds the skill, and who still does while it is off.
+								below := func() string {
+									if on() {
+										return skillWhere(app, item())
+									}
+									if with := skillStillWith(app, item()); with != "" {
+										return locales.SkillsStillWith(cx, with)
+									}
+									return ""
+								}
 								return motion.FormRow{
 									TitleFunc:  func() string { return item().Name },
 									DetailFunc: func() string { return item().Description },
-									Below: core.Show{When: func() bool { return skillWhere(app, item()) != "" }, Then: func(cx *core.Scope) core.Node {
-										return theme.Textf(func() string { return skillWhere(app, item()) }, 11.5, ui.Regular, colors.Muted)
+									Below: core.Show{When: func() bool { return below() != "" }, Then: func(cx *core.Scope) core.Node {
+										return theme.Textf(below, 11.5, ui.Regular, colors.Muted)
 									}},
 									Control: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 										motion.Badge{TextFunc: func() string { return skillSource(cx, item().Source) }},
@@ -128,6 +147,17 @@ func settingsDiscoveredSkills(cx *core.Scope, app *state.AppState) core.Node {
 												now := core.Untracked(cx, item)
 												opened.Set(&now)
 											}}
+										}},
+										core.Show{When: func() bool { return switches() && item().Path != "" }, Then: func(cx *core.Scope) core.Node {
+											return motion.Switch{
+												TestID:    "skill-on-" + core.Untracked(cx, item).ID,
+												LabelFunc: func() string { return item().Name },
+												Checked:   on,
+												OnChange: func(on bool) {
+													folder := core.Untracked(cx, item).Folder()
+													app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.SetSkillEnabled(folder, on) }, nil)
+												},
+											}
 										}},
 									}},
 								}

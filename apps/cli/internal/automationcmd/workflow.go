@@ -157,9 +157,17 @@ func NewSkillCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			cfg, err := cl.GetDaemonConfig(ctx)
+			if err != nil {
+				return err
+			}
 			cmdutil.PrintOutput(list, func() {
 				for _, sk := range list {
-					fmt.Printf("%-10s %-22s %s\n", sk.Source, sk.Name, sk.Description)
+					name := sk.Name
+					if !cfg.SkillEnabled(sk) {
+						name += " (off)"
+					}
+					fmt.Printf("%-10s %-22s %s\n", sk.Source, name, sk.Description)
 					if len(sk.Agents) > 0 {
 						fmt.Printf("%-10s %-22s read by %s\n", "", "", strings.Join(sk.Agents, ", "))
 					}
@@ -171,6 +179,7 @@ func NewSkillCmd() *cobra.Command {
 	lsCmd.Flags().StringVar(&cwd, "cwd", "", "Workspace directory")
 	cmd.AddCommand(lsCmd)
 	cmd.AddCommand(skillInstallCommands()...)
+	cmd.AddCommand(switchSkillCommands()...)
 	cmd.AddCommand(repositorySkillCommands()...)
 	cmd.AddCommand(proposedSkillCommands()...)
 	return cmd

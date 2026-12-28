@@ -351,7 +351,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	// A turn that only names a branch has no work a skill could cover.
 	if req.Background != nil || req.Resume != nil {
 		home, _ := os.UserHomeDir()
-		skills, moreSkills = kajiSkills(req.Cwd, home, window)
+		skills, moreSkills = kajiSkills(req.Cwd, home, window, req.DisabledSkills)
 	}
 	sess, info, err := driver.Start(agent.StartOptions{
 		Dir:          req.Cwd,
