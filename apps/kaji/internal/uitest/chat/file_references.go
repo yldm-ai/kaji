@@ -74,9 +74,9 @@ func FileReferences(t *testing.T) {
 	}
 
 	back()
-	// A picture of a file has the file's menu, not the one of the reply around it.
-	app.WaitFor("id:assistant-message >> role:image >> nth=0", 5*time.Second)
-	app.RightClick("id:assistant-message >> role:image >> nth=0")
+	// A picture of a file has the file's menu, not the one of the reply around it. The first match is the text's view around the picture.
+	app.WaitFor("id:assistant-message >> role:image >> nth=1", 5*time.Second)
+	app.RightClick("id:assistant-message >> role:image >> nth=1")
 	app.WaitFor("id:reference-copy-reference", 3*time.Second)
 	if app.Exists("id:reply-menu-fork") {
 		t.Error("the menu of a picture opens the reply's too")
