@@ -448,7 +448,7 @@ func sessionStart(cx *core.Scope, app *state.AppState, room func() core.Points, 
 					}},
 				}},
 				core.Show{When: func() bool { return folder() != "" }, Then: func(*core.Scope) core.Node {
-					return motion.Button{TestID: "session-start-copy", LabelFunc: func() string { return locales.ExplorerCopyPath(cx) }, Tooltip: core.Text{ContentFunc: folder}, OnPress: func(core.PressEvent) { cx.SetClipboard(folder()) },
+					return motion.Button{TestID: "session-start-copy", LabelFunc: func() string { return locales.ExplorerCopyFullPath(cx) }, Tooltip: core.Text{ContentFunc: folder}, OnPress: func(core.PressEvent) { cx.SetClipboard(folder()) },
 						Style:     core.Style{Direction: core.Row, Gap: 7, AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, MaxWidth: core.Pct(100), Padding: core.Symmetric(3, 1), CornerRadius: 4},
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 						Children: []core.Node{
