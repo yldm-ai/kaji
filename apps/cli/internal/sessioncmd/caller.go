@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -39,6 +40,35 @@ func resolveRunTarget(ctx context.Context, cl *client.Client) (runTarget, bool) 
 		}
 	}
 	return runTarget{}, false
+}
+
+// projectAgent is the agent set for the project of the workspace, else for the innermost one whose folder holds dir. It is empty when the project has none of its own.
+func projectAgent(ctx context.Context, cl *client.Client, workspaceID, dir string) (protocol.ProjectAgent, error) {
+	projects, err := cl.ListProjects(ctx)
+	if err != nil {
+		return protocol.ProjectAgent{}, err
+	}
+	id := ""
+	if workspaceID != "" {
+		ws, err := cmdutil.FindWorkspace(ctx, cl, workspaceID)
+		if err != nil {
+			return protocol.ProjectAgent{}, err
+		}
+		id = ws.ProjectID
+	}
+	var found protocol.Project
+	for _, p := range projects {
+		if id != "" {
+			if p.ID == id {
+				return p.Agent, nil
+			}
+			continue
+		}
+		if rel, err := filepath.Rel(p.Path, dir); err == nil && filepath.IsLocal(rel) && len(p.Path) > len(found.Path) {
+			found = p
+		}
+	}
+	return found.Agent, nil
 }
 
 // dir is the directory the daemon gives a session created for the target without one of its own.

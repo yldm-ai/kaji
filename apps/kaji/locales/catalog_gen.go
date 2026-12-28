@@ -2082,6 +2082,8 @@ const (
 	textProjectsCleanupInherit
 	textProjectsCleanupOff
 	textProjectsCleanupCustom
+	textProjectsAgent
+	textProjectsAgentLast
 	textProjectsShipMode
 	textProjectsShipBranchPR
 	textProjectsShipTrunk
@@ -6508,6 +6510,8 @@ var keyOfText = [numTexts]string{
 	"projectsCleanupInherit",
 	"projectsCleanupOff",
 	"projectsCleanupCustom",
+	"projectsAgent",
+	"projectsAgentLast",
 	"projectsShipMode",
 	"projectsShipBranchPR",
 	"projectsShipTrunk",
@@ -10932,6 +10936,8 @@ Workspace cleanup
 Use global rules
 Off
 Custom rules
+Agent for new sessions
+Same as last time
 Ship
 Branch and pull request
 Push to trunk
@@ -15356,6 +15362,8 @@ Worktree セットアップコマンド
 全体のルールを使用
 オフ
 カスタムルール
+新しいセッションのエージェント
+前回と同じ
 シップ方法
 ブランチとプルリクエスト
 トランクへ直接プッシュ
@@ -19780,6 +19788,8 @@ Worktree 初始化命令
 使用全局规则
 关闭
 自定义规则
+新会话使用的智能体
+沿用上次的选择
 交付方式
 分支与 Pull Request
 直接推送到主干
@@ -35043,6 +35053,20 @@ func ProjectsCleanupCustom(cx *core.Scope) string { return textFor(cx, textProje
 
 // ProjectsCleanupCustom is the package's ProjectsCleanupCustom in the language of msgs.
 func (msgs Messages) ProjectsCleanupCustom() string { return msgs.text(textProjectsCleanupCustom) }
+
+// ProjectsAgent says "Agent for new sessions"
+// in the language the app shows under cx.
+func ProjectsAgent(cx *core.Scope) string { return textFor(cx, textProjectsAgent) }
+
+// ProjectsAgent is the package's ProjectsAgent in the language of msgs.
+func (msgs Messages) ProjectsAgent() string { return msgs.text(textProjectsAgent) }
+
+// ProjectsAgentLast says "Same as last time"
+// in the language the app shows under cx.
+func ProjectsAgentLast(cx *core.Scope) string { return textFor(cx, textProjectsAgentLast) }
+
+// ProjectsAgentLast is the package's ProjectsAgentLast in the language of msgs.
+func (msgs Messages) ProjectsAgentLast() string { return msgs.text(textProjectsAgentLast) }
 
 // ProjectsShipMode says "Ship"
 // in the language the app shows under cx.
