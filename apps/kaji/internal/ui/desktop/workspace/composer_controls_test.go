@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -182,6 +183,7 @@ func TestDesktopQuickControls(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.UseWorkbench()
+		motion.Flat.Provide(cx, s.Workbench)
 		s.Workspaces.Set([]protocol.Workspace{{ID: "one", Title: "Harbor", Cwd: "/projects/harbor", Branch: "release"}, {ID: "two", Title: "Beacon", Cwd: "/projects/beacon"}})
 		s.SelectedWorkspaceID.Set("one")
 		s.ActiveNav.Set(state.NavWorkspace)
@@ -238,10 +240,19 @@ func TestDesktopQuickControls(t *testing.T) {
 	pressPane("rail-git", "")
 	app.Press("id:rail-tools")
 	app.Settle()
+	app.Press("id:rail-pins")
+	app.Settle()
 	app.Press("id:rail-pin-browser")
 	app.Settle()
 	if app.Exists("id:rail-browser") {
 		t.Error("browser remained pinned")
+	}
+	app.Press("id:rail-tools")
+	app.Settle()
+	app.Screenshot("workbench/toolbox")
+	pressPane("rail-open-browser", state.PaneBrowser)
+	if app.Exists("id:rail-browser") {
+		t.Error("opening a tool once must not re-pin it")
 	}
 	app.Post(func() { s.ComposerDraft.Set("keep this draft") })
 	app.Settle()

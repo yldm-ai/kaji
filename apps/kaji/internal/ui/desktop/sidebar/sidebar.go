@@ -115,6 +115,10 @@ func (v View) list(cx *core.Scope) core.Node {
 
 	searching := func() bool { return app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) != "" }
 	sessionsOnly := core.NewSignal(cx, false)
+	var pins *core.Persisted[[]sessionPin]
+	if app.Workbench() {
+		pins = core.NewPersisted(cx, "kaji.desktop.pinned-sessions", []sessionPin{}, core.PersistOptions{})
+	}
 	hits := core.NewMemoFunc(cx, func() []sessionHit {
 		if !searching() {
 			return nil
@@ -152,7 +156,7 @@ func (v View) list(cx *core.Scope) core.Node {
 				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.Show{When: searching, Then: func(cx *core.Scope) core.Node {
-						return sessionResults(cx, app, sessionsOnly.Get, hits.Get, v.OnDismiss)
+						return sessionResults(cx, app, pins, sessionsOnly.Get, hits.Get, v.OnDismiss)
 					}},
 					core.Show{When: func() bool { return !sessionsOnly.Get() }, Then: func(cx *core.Scope) core.Node {
 						return core.View{
@@ -185,7 +189,7 @@ func (v View) list(cx *core.Scope) core.Node {
 									},
 								},
 								core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
-								sessionShortcuts(cx, app, sections.Get, searching, idx.Now.Get, v.OnDismiss),
+								sessionShortcuts(cx, app, pins, sections.Get, searching, idx.Now.Get, v.OnDismiss),
 								botsSidebarSection(cx, app, v.OnDismiss),
 								core.Show{
 									When: isEmpty,
@@ -307,7 +311,34 @@ func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 	return core.View{TestID: "sidebar-header",
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Top: 10, Right: 9, Bottom: 8, Left: 14}, FlexShrink: core.NoShrink},
 		Children: []core.Node{
-			core.Text{ContentFunc: func() string { return locales.NavWorkspaces(cx) }, MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+			core.Show{When: func() bool {
+				return app.ShowArchived.Get() || len(app.Sessions.Get()) == 0 || strings.TrimSpace(app.SidebarFilter.Get()) != ""
+			}, Then: func(cx *core.Scope) core.Node {
+				return core.Text{ContentFunc: func() string { return locales.NavWorkspaces(cx) }, MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)}
+			}, Else: func(cx *core.Scope) core.Node {
+				label := func() string { return locales.SettingsGroupSessions(cx) }
+				expanded := func() bool { return !app.Shell.SectionCollapsed("sessions:all") }
+				return motion.Button{TestID: "sidebar-toggle-conversations", LabelFunc: label, Expanded: expanded,
+					OnPress:   func(core.PressEvent) { app.Shell.ToggleSection("sessions:all") },
+					Style:     core.Style{Direction: core.Row, Height: core.Pt(30), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 6},
+					StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+					Children: []core.Node{
+						core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+						core.Icon{SVGFunc: func() *core.SVG {
+							if expanded() {
+								return lucide.ChevronDown()
+							}
+							return lucide.ChevronRight()
+						}, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(colors.Muted)},
+					}}
+			}},
+			core.Show{When: func() bool { return app.SelectedWorkspaceID.Get() != "" && !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
+				compose := func() string { return locales.SessionNew(cx) }
+				return ui.Tooltip{TextFunc: compose, Trigger: motion.IconButton{
+					TestID: "sidebar-compose", Icon: lucide.SquarePen, Size: 26, IconSize: 16, LabelFunc: compose,
+					OnPress: func() { app.StartNewSessionDraft(); app.OpenPane(state.PaneChat) },
+				}}
+			}},
 			ui.Tooltip{TextFunc: func() string { return locales.ShellSidebarView(cx) }, Trigger: listOptions(cx, app, filterShown)},
 			motion.Button{TestID: "sidebar-new", LabelFunc: func() string { return locales.NewWorkspace(cx) }, Tooltip: core.Text{ContentFunc: shortcuts.Tooltip(cx, app, "workspace.new")}, OnPress: func(core.PressEvent) { app.Home.Show(true) },
 				Style:     core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Height: core.Pt(30), Width: core.Pt(30), FlexShrink: core.NoShrink, CornerRadius: 8},
@@ -863,8 +894,14 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		TestID:    "sidebar-section-" + item().Key,
 		LabelFunc: func() string { return sidebar.SectionTitle(cx, item()) },
 		Expanded:  func() bool { return !collapsed() },
-		OnPress:   func(core.PressEvent) { sh.ToggleSection(item().Key) },
-		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: top, Right: 6, Bottom: bottom, Left: 6}},
+		OnPress: func(e core.PressEvent) {
+			if app.Workbench() && nested && e.Modifiers.Alt {
+				sh.FoldProjects(!core.Untracked(cx, collapsed))
+				return
+			}
+			sh.ToggleSection(item().Key)
+		},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: top, Right: 6, Bottom: bottom, Left: 6}},
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				icon := lucide.ChevronDown

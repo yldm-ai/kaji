@@ -1,11 +1,13 @@
 package sidebar
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -90,7 +92,7 @@ func searchScopes(cx *core.Scope, app *state.AppState, only *core.Signal[bool], 
 	}}
 }
 
-func sessionResults(cx *core.Scope, app *state.AppState, only func() bool, hits func() []sessionHit, dismiss func()) core.Node {
+func sessionResults(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]sessionPin], only func() bool, hits func() []sessionHit, dismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	const pageSize = 50
 	limit := core.NewSignal(cx, pageSize)
@@ -113,7 +115,7 @@ func sessionResults(cx *core.Scope, app *state.AppState, only func() bool, hits 
 				id := item().id
 				selected := func() bool { return app.SelectedSessionID.Get() == id }
 				label := func() string { return protocol.WorkspaceSessionTitle(item().workspace, item().title) }
-				return motion.Button{
+				row := motion.Button{
 					TestID: "sidebar-hit-" + id, LabelFunc: label, Selected: selected, Tooltip: core.Text{ContentFunc: label},
 					OnPress: func(core.PressEvent) {
 						if app.OpenSession(id) && dismiss != nil {
@@ -138,6 +140,7 @@ func sessionResults(cx *core.Scope, app *state.AppState, only func() bool, hits 
 						}},
 					},
 				}
+				return ui.ContextMenu{Trigger: row, Children: sessionActions(cx, app, pins, id)}
 			}),
 			core.Show{When: func() bool { return only() && len(hits()) > limit.Get() }, Then: func(cx *core.Scope) core.Node {
 				return motion.Action{TestID: "sidebar-more-sessions", TextFunc: func() string { return locales.ShellShowMore(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { limit.Update(func(n int) int { return n + pageSize }) }}
@@ -195,11 +198,13 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 	return rows
 }
 
-func sessionShortcuts(cx *core.Scope, app *state.AppState, sections func() []state.SidebarSection, searching func() bool, now func() time.Time, dismiss func()) core.Node {
+func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]sessionPin], sections func() []state.SidebarSection, searching func() bool, now func() time.Time, dismiss func()) core.Node {
 	if !app.Workbench() {
 		return core.Group{}
 	}
-	return core.Show{When: func() bool { return !searching() && !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool {
+		return !searching() && !app.ShowArchived.Get() && !app.Shell.SectionCollapsed("sessions:all")
+	}, Then: func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		rows := core.NewMemoFunc(cx, func() []shortcutSession {
 			// Keep the targets still while the user walks the list. A new host or filter still invalidates the set of eligible workspaces.
@@ -209,13 +214,24 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, sections func() []sta
 			}
 			return shortcutSessions(sections(), app.Sessions.Get())
 		}, slices.Equal)
-		group := func(key string, title func(*core.Scope) string, running bool) core.Node {
-			collapsed := core.NewSignal(cx, false)
+		pinned := core.NewMemoFunc(cx, func() map[string]bool {
+			host := app.ActiveHostID.Get()
+			ids := make(map[string]bool)
+			for _, pin := range pins.Get() {
+				if pin.Host == host {
+					ids[pin.Session] = true
+				}
+			}
+			return ids
+		}, maps.Equal)
+		group := func(key string, title func(*core.Scope) string, icon func() *core.SVG) core.Node {
+			collapsed := func() bool { return app.Shell.SectionCollapsed("sessions:" + key) }
 			limit := core.NewSignal(cx, 3)
 			items := core.NewMemoFunc(cx, func() []shortcutSession {
 				var out []shortcutSession
+				ids := pinned.Get()
 				for _, s := range rows.Get() {
-					if (s.bucket == protocol.BucketRunning) == running {
+					if shortcutGroup(s.bucket, ids[s.id]) == key {
 						out = append(out, s)
 					}
 				}
@@ -224,24 +240,24 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, sections func() []sta
 			label := func() string { return title(cx) }
 			return core.Show{When: func() bool { return len(items.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Top: 5, Bottom: 5}}, Children: []core.Node{
-					motion.Button{TestID: "sidebar-" + key, LabelFunc: label, OnPress: func(core.PressEvent) { collapsed.Set(!collapsed.GetUntracked()); limit.Set(3) },
+					motion.Button{TestID: "sidebar-" + key, LabelFunc: label, Expanded: func() bool { return !collapsed() }, OnPress: func(core.PressEvent) { app.Shell.ToggleSection("sessions:" + key); limit.Set(3) },
 						Style:     core.Style{Direction: core.Row, Gap: 5, Height: core.Pt(25), AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 7), CornerRadius: 6},
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 						Children: []core.Node{
-							theme.Textf(label, 11.5, ui.Semibold, colors.Muted),
+							theme.Icon(icon, 13, colors.Muted), theme.Textf(label, 11.5, ui.Semibold, colors.Muted),
 							theme.Textf(func() string { return strconv.Itoa(len(items.Get())) }, 11, ui.Medium, colors.Faint),
 							core.View{Style: core.Style{FlexGrow: 1}},
 							core.Icon{SVGFunc: func() *core.SVG {
-								if collapsed.Get() {
+								if collapsed() {
 									return lucide.ChevronRight()
 								}
 								return lucide.ChevronDown()
 							}, Style: core.Style{Width: core.Pt(12), Height: core.Pt(12)}, StyleFunc: theme.Colored(colors.Muted)},
 						}},
-					core.Show{When: func() bool { return !collapsed.Get() }, Then: func(cx *core.Scope) core.Node {
+					core.Show{When: func() bool { return !collapsed() }, Then: func(cx *core.Scope) core.Node {
 						return core.Group{
 							core.Each(func() []shortcutSession { list := items.Get(); return list[:min(limit.Get(), len(list))] }, func(row shortcutSession) string { return row.id }, func(cx *core.Scope, item func() shortcutSession, _ func() int) core.Node {
-								return shortcutRow(cx, app, item, now, dismiss)
+								return shortcutRow(cx, app, pins, item, now, dismiss)
 							}),
 							core.Show{When: func() bool { return len(items.Get()) > limit.Get() }, Then: func(cx *core.Scope) core.Node {
 								return motion.Button{TestID: "sidebar-" + key + "-more", LabelFunc: func() string { return locales.ShellShowMore(cx) }, OnPress: func(core.PressEvent) { limit.Set(limit.GetUntracked() + 8) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(4, 20), Gap: 5}, Children: []core.Node{theme.Icon(lucide.Plus, 11, colors.Muted), theme.Textf(func() string { return locales.ShellShowMore(cx) }, 12, ui.Regular, colors.Muted)}}
@@ -251,16 +267,73 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, sections func() []sta
 				}}
 			}}
 		}
-		return core.Group{group("running", locales.SessionStatusRunning, true), group("recent", locales.PaletteRecent, false)}
+		return core.Group{
+			group("attention", locales.SessionStatusAttention, lucide.Inbox),
+			group("pinned", locales.ShellPinned, lucide.Pin),
+			group("running", locales.SessionStatusRunning, lucide.Activity),
+			group("recent", locales.PaletteRecent, lucide.Clock3),
+		}
 	}}
 }
 
-func shortcutRow(cx *core.Scope, app *state.AppState, item func() shortcutSession, now func() time.Time, dismiss func()) core.Node {
+// A host can reuse another host's session IDs. Keep pins local to this desktop and that host.
+type sessionPin struct{ Host, Session string }
+
+// A request for input must surface even when a conversation is pinned.
+func shortcutGroup(bucket string, pinned bool) string {
+	switch {
+	case bucket == protocol.BucketNeedsInput || bucket == protocol.BucketFailed:
+		return "attention"
+	case pinned:
+		return "pinned"
+	case bucket == protocol.BucketRunning:
+		return "running"
+	default:
+		return "recent"
+	}
+}
+
+func sessionActions(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]sessionPin], id string) []core.Node {
+	pin := func() sessionPin { return sessionPin{app.ActiveHostID.Get(), id} }
+	pinned := func() bool { return slices.Contains(pins.Get(), pin()) }
+	return []core.Node{
+		core.Show{When: func() bool {
+			s := app.Session(id)
+			return s != nil && s.ParentSessionID == "" && s.SideChatOf == "" && !s.Archived
+		}, Then: func(cx *core.Scope) core.Node {
+			return motion.MenuItem{TestID: "sidebar-pin-" + id, Icon: lucide.Pin, TextFunc: func() string {
+				if pinned() {
+					return locales.ActionUnpin(cx)
+				}
+				return locales.ActionPin(cx)
+			}, OnSelect: func() {
+				key := core.Untracked(cx, pin)
+				_ = pins.Update(func(list []sessionPin) []sessionPin {
+					if i := slices.Index(list, key); i >= 0 {
+						return slices.Delete(slices.Clone(list), i, i+1)
+					}
+					return append(slices.Clone(list), key)
+				})
+			}}
+		}},
+		core.Show{When: func() bool {
+			return !app.SinglePane.Get() && app.SelectedWorkspaceID.Get() != "" && app.CanOpenSessionSplit(id)
+		}, Then: func(cx *core.Scope) core.Node {
+			return motion.MenuItem{TestID: "sidebar-split-" + id, Icon: lucide.Columns2, TextFunc: func() string { return locales.SessionSplitOpen(cx) }, OnSelect: func() { app.OpenSessionSplit(id) }}
+		}},
+		motion.MenuItem{TestID: "sidebar-copy-link-" + id, Icon: lucide.Link, TextFunc: func() string { return locales.ComposerCopySessionLink(cx) }, OnSelect: func() { app.CopySessionLink(id) }},
+		ui.MenuSeparator{},
+		motion.MenuItem{TestID: "sidebar-archive-" + id, Icon: lucide.Archive, TextFunc: func() string { return locales.SessionArchive(cx) }, OnSelect: func() { app.ArchiveSession(id) }},
+	}
+}
+
+func shortcutRow(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]sessionPin], item func() shortcutSession, now func() time.Time, dismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	id := item().id
 	active := func() bool { return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedSessionID.Get() == id }
 	name := func() string { return protocol.WorkspaceSessionTitle(item().workspace, item().title) }
-	return motion.Button{TestID: "sidebar-quick-" + id, LabelFunc: name, Tooltip: core.Text{ContentFunc: name}, Selected: active,
+	hovered, open := core.NewSignal(cx, false), core.NewSignal(cx, false)
+	row := motion.Button{TestID: "sidebar-quick-" + id, LabelFunc: name, Tooltip: core.Text{ContentFunc: name}, Selected: active,
 		OnPress: func(core.PressEvent) {
 			if session := app.Session(id); session == nil || session.Archived {
 				return
@@ -269,23 +342,46 @@ func shortcutRow(cx *core.Scope, app *state.AppState, item func() shortcutSessio
 				dismiss()
 			}
 		},
-		Style: core.Style{Height: core.Pt(30), Direction: core.Row, Gap: 7, AlignItems: core.AlignCenter, CornerRadius: 7, Padding: core.Symmetric(0, 8)},
-		StyleFunc: func() core.Style {
-			if active() {
-				return core.Style{Background: colors.Now().Selection}
-			}
-			return core.Style{Hover: &core.Style{Background: colors.Hover()}}
-		},
+		Style: core.Style{Height: core.Pt(30), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Direction: core.Row, Gap: 7, AlignItems: core.AlignCenter, Padding: core.Edges{Left: 8}},
 		Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 				return core.Style{Background: theme.StateBucketDot(item().bucket, cx.Dark(), colors.Faint())}
 			}},
 			core.Text{ContentFunc: func() string { return item().caption() }, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
-			core.Text{ContentFunc: func() string {
-				if item().bucket == protocol.BucketRunning || item().updated.IsZero() {
-					return ""
-				}
-				return shellkit.ShortDuration(max(0, now().Sub(item().updated)))
-			}, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(colors.Muted)},
 		}}
+	body := core.View{
+		Style:        core.Style{Direction: core.Row, Height: core.Pt(30), AlignItems: core.AlignCenter, CornerRadius: 7, Padding: core.Edges{Right: 4}},
+		OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) },
+		OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) },
+		StyleFunc: func() core.Style {
+			if active() {
+				return core.Style{Background: colors.Now().Selection}
+			}
+			if hovered.Get() || open.Get() {
+				return core.Style{Background: colors.Hover()}
+			}
+			return core.Style{}
+		},
+		Children: []core.Node{
+			row,
+			core.View{Style: core.Style{Width: core.Pt(32), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter}, Children: []core.Node{
+				core.Show{When: func() bool { return hovered.Get() || open.Get() || active() }, Then: func(cx *core.Scope) core.Node {
+					return motion.Menu{
+						TestID: "sidebar-actions-" + id, LabelFunc: func() string { return locales.NavMore(cx) },
+						Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+						Face:     motion.MenuFace{Style: core.Style{Height: core.Pt(24), Width: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Ellipsis, 15, colors.Muted)}},
+						Children: sessionActions(cx, app, pins, id),
+					}
+				}, Else: func(cx *core.Scope) core.Node {
+					return core.Text{ContentFunc: func() string {
+						if item().bucket == protocol.BucketRunning || item().updated.IsZero() {
+							return ""
+						}
+						return shellkit.ShortDuration(max(0, now().Sub(item().updated)))
+					}, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(colors.Muted)}
+				}},
+			}},
+		},
+	}
+	return ui.ContextMenu{Trigger: body, Children: sessionActions(cx, app, pins, id)}
 }

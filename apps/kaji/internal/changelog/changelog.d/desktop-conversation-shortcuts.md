@@ -1,3 +1,3 @@
 ### Chat
 
-- Kaji Desktop puts running and recent conversations above the project list, lets you switch workspaces and reasoning effort by the message box, and keeps pinned tools beside the conversation.
+- Kaji Desktop surfaces conversations that need attention, lets you pin or compare sessions from the sidebar, and puts workspace, reasoning and tool controls next to your chat.

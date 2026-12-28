@@ -418,7 +418,7 @@ func desktopToolRail(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	pinned := core.NewPersisted(cx, "kaji.desktop.rail", []state.PaneKind{state.PaneGit, state.PaneBrowser, state.PaneScripts}, core.PersistOptions{})
 	open := core.NewSignal(cx, false)
-	var buttons, choices []core.Node
+	var buttons, choices, tools []core.Node
 	for _, k := range []state.PaneKind{state.PaneGit, state.PaneEditor, state.PaneBrowser, state.PaneScripts, state.PaneDesign, state.PaneRepository, state.PaneDeploy} {
 		icon, label := shellkit.PaneMeta(cx, k)
 		if k == state.PaneGit {
@@ -446,6 +446,14 @@ func desktopToolRail(cx *core.Scope, app *state.AppState) core.Node {
 				return append(slices.Clone(list), k)
 			})
 		}
+		tools = append(tools, core.Show{When: available, Then: func(cx *core.Scope) core.Node {
+			return motion.MenuItem{TestID: "rail-open-" + string(k), TextFunc: label, Icon: icon, OnSelect: func() {
+				open.Set(false)
+				if !core.Untracked(cx, func() bool { return app.PaneOpen(k) }) {
+					app.Shell.TogglePane(k)
+				}
+			}}
+		}})
 		choices = append(choices, core.Show{When: available, Then: func(cx *core.Scope) core.Node {
 			return motion.MenuItem{TestID: "rail-pin-" + string(k), TextFunc: label, Icon: icon, Checked: selected, OnSelect: toggle}
 		}})
@@ -466,8 +474,8 @@ func desktopToolRail(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	buttons = append(buttons, motion.Menu{
 		TestID: "rail-tools", Placement: core.PlaceLeft, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-		LabelFunc: func() string { return locales.SettingsTools(cx) }, Face: headerMenuFace(cx, "rail-options", lucide.SlidersHorizontal, nil, open.Get),
-		Children: append([]core.Node{ui.MenuLabel{TextFunc: func() string { return locales.ShellPinned(cx) }}}, choices...),
+		LabelFunc: func() string { return locales.SettingsTools(cx) }, Face: headerMenuFace(cx, "rail-options", lucide.Wrench, nil, open.Get),
+		Children: []core.Node{core.Group(tools), ui.MenuSeparator{}, motion.Submenu{TestID: "rail-pins", Icon: lucide.Pin, Text: locales.ShellPinned(cx), Back: locales.ShellBack(cx), Children: choices}},
 	})
 	return core.View{TestID: "desktop-tool-rail", Style: core.Style{Width: core.Pt(42), MinHeight: core.Pt(0), FlexShrink: core.NoShrink, Padding: core.Edges{Top: 5}, AlignItems: core.AlignCenter, Gap: 5, Borders: core.Edges{Left: 1}}, StyleFunc: func() core.Style {
 		return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Left: colors.Line()}}
