@@ -154,7 +154,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 	row := itemFn()
 	item := row.Item
 	v := NewVisual(cx, app, row)
-	expanded := core.NewSignal(cx, false)
+	expanded, sharing := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	posted := func(data string) {
 		if v.Posted(data) {
 			expanded.Set(false)
@@ -202,6 +202,9 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 							Disabled:  v.notReady,
 							OnPress:   v.openInBrowser,
 						}
+					}},
+					core.Show{When: v.CanShare, Then: func(cx *core.Scope) core.Node {
+						return motion.IconButton{TestID: "visual-share-" + item.VisualID, Icon: lucide.Share2, Size: 26, LabelFunc: func() string { return locales.VisualShare(cx) }, OnPress: func() { sharing.Set(true) }}
 					}},
 					motion.IconButton{
 						TestID:    "visual-expand-" + item.VisualID,
@@ -292,6 +295,9 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 				},
 			},
 		},
+		core.Show{When: sharing.Get, Then: func(cx *core.Scope) core.Node {
+			return VisualShareDialog(cx, v.ShareForm(cx), func() { sharing.Set(false) })
+		}},
 		motion.AlertDialog{
 			TestID:          "visual-link-dialog-" + item.VisualID,
 			Open:            func() bool { return v.Link.Get() != "" },

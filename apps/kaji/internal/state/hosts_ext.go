@@ -398,6 +398,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		})
 	case protocol.MsgTunnelExposureChanged:
 		s.RefreshTunnelsAndHub()
+	case protocol.MsgSharedPagesChangedEvent:
+		s.Scope.Post(s.SharedPages.Refresh)
 	case protocol.MsgStudioProfileEvent:
 		s.StudioCompany.handleEvent(sm.Data)
 	case protocol.MsgKeepAwakeChanged:

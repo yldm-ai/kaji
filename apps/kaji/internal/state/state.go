@@ -455,6 +455,8 @@ type AppState struct {
 	Kept *KeptTexts
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// SharedPages holds the visuals the active host shares as public pages.
+	SharedPages *SharedPagesState
 	// Documents remembers the page each document was left at.
 	Documents *DocumentPlaces
 	// Boards holds the Kanban boards that dispatch cards to their own workspaces and sessions.
@@ -1042,6 +1044,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.PhoneCopy = newPhoneCopyState(cx, s, opts.ConversationsDir)
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.SharedPages = newSharedPagesState(cx, s)
 	s.Documents = newDocumentPlaces(cx, s)
 	s.Kept = newKeptTexts(cx, s)
 	s.Boards = newBoardsState(cx, s)
@@ -1915,6 +1918,7 @@ func (s *AppState) refreshAll(done func()) {
 		s.Scope.Post(s.Prompts.Refresh)
 		s.Scope.Post(s.LoadRules)
 		s.Scope.Post(s.Bots.Refresh)
+		s.Scope.Post(s.SharedPages.Refresh)
 	}()
 }
 
@@ -3582,6 +3586,7 @@ func (s *AppState) clearHostChoices() {
 	s.ScheduleResults.clear()
 	s.Tunnels.Set(nil)
 	s.PushDevices.Set(nil)
+	s.SharedPages.List.Set(protocol.SharedPageList{})
 	s.SpeechStatus.Set(protocol.SpeechStatus{})
 	s.Profiles.Set(nil)
 	s.Skills.Set(nil)

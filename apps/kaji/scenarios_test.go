@@ -505,6 +505,7 @@ func TestKajiOutsideAgentMCPAccess(t *testing.T) { sessions.OutsideAgentMCPAcces
 func TestKajiCommandOutputEnd(t *testing.T) { chat.CommandOutputEnd(t) }
 
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
+func TestKajiSharedPageVisualAcceptance(t *testing.T)    { chat.SharedPageVisualAcceptance(t) }
 func TestKajiSwarmCanvas(t *testing.T)                   { chat.SwarmCanvas(t) }
 func TestKajiSwarmPanel(t *testing.T)                    { sessions.SwarmPanel(t) }
 func TestKajiPhoneSwarm(t *testing.T)                    { sessions.PhoneSwarm(t) }

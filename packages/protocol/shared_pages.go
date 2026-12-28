@@ -92,7 +92,7 @@ type SharedPagePrepared struct {
 	WebPictures bool `json:"webPictures,omitempty"`
 }
 
-// Sensitive reports whether the page holds something that a person has to allow by a second press.
+// Sensitive reports whether the page holds something that a person has to allow expressly.
 func (p SharedPagePrepared) Sensitive() bool { return len(p.Secrets) > 0 || p.Home }
 
 // SharedPageShareRequest makes a visual public.

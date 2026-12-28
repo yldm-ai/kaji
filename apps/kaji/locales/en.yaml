@@ -1948,6 +1948,108 @@ visualUnavailable:
   message: "This visual is no longer available"
 visualNoBrowser:
   message: "No program on this computer opens web pages"
+sharedPagesTitle:
+  message: "Shared pages"
+sharedPagesServer:
+  message: "Server"
+sharedPagesNoServer:
+  message: "No server"
+sharedPagesSetServer:
+  message: "Set up a server"
+sharedPagesAddress:
+  message: "Address"
+sharedPagesKey:
+  message: "Key"
+sharedPagesKeyKept:
+  message: "Key (unchanged)"
+sharedPagesFooter:
+  message: "Visuals you share become public pages on this server. Whoever runs it gives you its address and a key."
+sharedPagesForgetTitle:
+  message: "Pages are still shared on this server"
+sharedPagesForgetDetail:
+  message: "They stay public until they expire, and you can no longer stop them from here."
+sharedPagesForget:
+  message: "Leave them public"
+sharedPagesEmpty:
+  message: "Nothing is shared"
+sharedPagesElsewhere:
+  message: "Shared from another computer"
+sharedPagesViews:
+  message: "{count, plural, one {# view} other {# views}}"
+sharedPagesUntil:
+  message: "Until {date}"
+sharedPagesTakenDown:
+  message: "Taken down by whoever runs the server"
+sharedPagesPasscode:
+  message: "Passcode"
+sharedPagesOpen:
+  message: "Open page"
+sharedPagesCopy:
+  message: "Copy address"
+sharedPagesCopied:
+  message: "Address copied"
+sharedPagesStop:
+  message: "Stop sharing"
+sharedPagesStopTitle:
+  message: "Stop sharing “{title}”?"
+sharedPagesStopDetail:
+  message: "The page is deleted from the server, and its address never works again."
+sharedPagesStopLater:
+  message: "Nobody can open the page any more. The server deletes its content within the hour."
+sharedPagesDays:
+  message: "{count, plural, one {In # day} other {In # days}}"
+sharedPagesUnreachable:
+  message: "The server for shared pages does not answer."
+sharedPagesNotAServer:
+  message: "There is no server for shared pages at this address."
+sharedPagesUnauthorized:
+  message: "The server does not accept the key."
+sharedPagesNotFound:
+  message: "This page is not shared any more."
+sharedPagesTooMany:
+  message: "You share as many pages as the server allows. Stop sharing one first."
+sharedPagesNoSpace:
+  message: "Your shared pages take all the space the server gives you. Stop sharing one first."
+sharedPagesTooLarge:
+  message: "The visual is too large for the server."
+sharedPagesTooOften:
+  message: "You shared too often in the last hour. Try again later."
+sharedPagesBlocked:
+  message: "Whoever runs the server does not allow this content."
+sharedPagesChanged:
+  message: "The visual has changed since you opened it. Close this and look at it again."
+sharedPagesInUse:
+  message: "Pages are still shared on the server."
+visualShare:
+  message: "Share as a page"
+visualSharePublic:
+  message: "Anyone with the address can open the page."
+visualShareTitle:
+  message: "Title"
+visualShareNewAddress:
+  message: "New address"
+visualShareUpdates:
+  message: "Replace “{title}”"
+visualShareExpires:
+  message: "Expires"
+visualShareNewPasscode:
+  message: "New passcode"
+visualShareShort:
+  message: "A passcode needs at least {count} letters."
+visualShareSecrets:
+  message: "It looks like it holds a secret: {names}"
+visualShareSecret:
+  message: "It looks like it holds a secret."
+visualShareHome:
+  message: "It names your home folder, and with it your account."
+visualShareWebPictures:
+  message: "Its pictures from the web will be missing."
+visualSharePress:
+  message: "Make public"
+visualSharePressAnyway:
+  message: "Make public anyway"
+visualShareDone:
+  message: "The page is public"
 visualOpenLinkTitle:
   message: "Open link in your browser?"
 visualOpenLink:

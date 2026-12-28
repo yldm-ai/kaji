@@ -345,6 +345,13 @@ var Parameters = map[string][]string{
 	"WorktreeRemovalRunning":            {"title"},
 	"WorkspaceRestoring":                {"title"},
 	"WorkspaceRestoredPartial":          {"title"},
+	"SharedPagesViews":                  {"count"},
+	"SharedPagesUntil":                  {"date"},
+	"SharedPagesStopTitle":              {"title"},
+	"SharedPagesDays":                   {"count"},
+	"VisualShareUpdates":                {"title"},
+	"VisualShareShort":                  {"count"},
+	"VisualShareSecrets":                {"names"},
 	"ContextWindowUsage":                {"percent"},
 	"CostAtLeast":                       {"cost"},
 	"CostUnpriced":                      {"model"},
@@ -1171,6 +1178,13 @@ type Translation struct {
 	WorktreeRemovalRunning            func(title string) string
 	WorkspaceRestoring                func(title string) string
 	WorkspaceRestoredPartial          func(title string) string
+	SharedPagesViews                  func(count int) string
+	SharedPagesUntil                  func(date string) string
+	SharedPagesStopTitle              func(title string) string
+	SharedPagesDays                   func(count int) string
+	VisualShareUpdates                func(title string) string
+	VisualShareShort                  func(count string) string
+	VisualShareSecrets                func(names string) string
 	ContextWindowUsage                func(percent string) string
 	CostAtLeast                       func(cost string) string
 	CostUnpriced                      func(model string) string
@@ -2607,6 +2621,50 @@ const (
 	textVisualSaveAs
 	textVisualUnavailable
 	textVisualNoBrowser
+	textSharedPagesTitle
+	textSharedPagesServer
+	textSharedPagesNoServer
+	textSharedPagesSetServer
+	textSharedPagesAddress
+	textSharedPagesKey
+	textSharedPagesKeyKept
+	textSharedPagesFooter
+	textSharedPagesForgetTitle
+	textSharedPagesForgetDetail
+	textSharedPagesForget
+	textSharedPagesEmpty
+	textSharedPagesElsewhere
+	textSharedPagesTakenDown
+	textSharedPagesPasscode
+	textSharedPagesOpen
+	textSharedPagesCopy
+	textSharedPagesCopied
+	textSharedPagesStop
+	textSharedPagesStopDetail
+	textSharedPagesStopLater
+	textSharedPagesUnreachable
+	textSharedPagesNotAServer
+	textSharedPagesUnauthorized
+	textSharedPagesNotFound
+	textSharedPagesTooMany
+	textSharedPagesNoSpace
+	textSharedPagesTooLarge
+	textSharedPagesTooOften
+	textSharedPagesBlocked
+	textSharedPagesChanged
+	textSharedPagesInUse
+	textVisualShare
+	textVisualSharePublic
+	textVisualShareTitle
+	textVisualShareNewAddress
+	textVisualShareExpires
+	textVisualShareNewPasscode
+	textVisualShareSecret
+	textVisualShareHome
+	textVisualShareWebPictures
+	textVisualSharePress
+	textVisualSharePressAnyway
+	textVisualShareDone
 	textVisualOpenLinkTitle
 	textVisualOpenLink
 	textWorkerTitle
@@ -7110,6 +7168,50 @@ var keyOfText = [numTexts]string{
 	"visualSaveAs",
 	"visualUnavailable",
 	"visualNoBrowser",
+	"sharedPagesTitle",
+	"sharedPagesServer",
+	"sharedPagesNoServer",
+	"sharedPagesSetServer",
+	"sharedPagesAddress",
+	"sharedPagesKey",
+	"sharedPagesKeyKept",
+	"sharedPagesFooter",
+	"sharedPagesForgetTitle",
+	"sharedPagesForgetDetail",
+	"sharedPagesForget",
+	"sharedPagesEmpty",
+	"sharedPagesElsewhere",
+	"sharedPagesTakenDown",
+	"sharedPagesPasscode",
+	"sharedPagesOpen",
+	"sharedPagesCopy",
+	"sharedPagesCopied",
+	"sharedPagesStop",
+	"sharedPagesStopDetail",
+	"sharedPagesStopLater",
+	"sharedPagesUnreachable",
+	"sharedPagesNotAServer",
+	"sharedPagesUnauthorized",
+	"sharedPagesNotFound",
+	"sharedPagesTooMany",
+	"sharedPagesNoSpace",
+	"sharedPagesTooLarge",
+	"sharedPagesTooOften",
+	"sharedPagesBlocked",
+	"sharedPagesChanged",
+	"sharedPagesInUse",
+	"visualShare",
+	"visualSharePublic",
+	"visualShareTitle",
+	"visualShareNewAddress",
+	"visualShareExpires",
+	"visualShareNewPasscode",
+	"visualShareSecret",
+	"visualShareHome",
+	"visualShareWebPictures",
+	"visualSharePress",
+	"visualSharePressAnyway",
+	"visualShareDone",
 	"visualOpenLinkTitle",
 	"visualOpenLink",
 	"workerTitle",
@@ -11611,6 +11713,50 @@ Visual HTML copied to clipboard
 Save as…
 This visual is no longer available
 No program on this computer opens web pages
+Shared pages
+Server
+No server
+Set up a server
+Address
+Key
+Key (unchanged)
+Visuals you share become public pages on this server. Whoever runs it gives you its address and a key.
+Pages are still shared on this server
+They stay public until they expire, and you can no longer stop them from here.
+Leave them public
+Nothing is shared
+Shared from another computer
+Taken down by whoever runs the server
+Passcode
+Open page
+Copy address
+Address copied
+Stop sharing
+The page is deleted from the server, and its address never works again.
+Nobody can open the page any more. The server deletes its content within the hour.
+The server for shared pages does not answer.
+There is no server for shared pages at this address.
+The server does not accept the key.
+This page is not shared any more.
+You share as many pages as the server allows. Stop sharing one first.
+Your shared pages take all the space the server gives you. Stop sharing one first.
+The visual is too large for the server.
+You shared too often in the last hour. Try again later.
+Whoever runs the server does not allow this content.
+The visual has changed since you opened it. Close this and look at it again.
+Pages are still shared on the server.
+Share as a page
+Anyone with the address can open the page.
+Title
+New address
+Expires
+New passcode
+It looks like it holds a secret.
+It names your home folder, and with it your account.
+Its pictures from the web will be missing.
+Make public
+Make public anyway
+The page is public
 Open link in your browser?
 Open
 Worker
@@ -16112,6 +16258,50 @@ HTML をコピー
 名前を付けて保存…
 このビジュアルは利用できなくなりました
 このコンピューターにはWebページを開くプログラムがありません
+共有ページ
+サーバー
+サーバーなし
+サーバーを設定
+アドレス
+キー
+キー（変更なし）
+共有したビジュアルは、このサーバー上の公開ページになります。アドレスとキーはサーバーの運営者から受け取ります。
+このサーバーにはまだ共有中のページがあります
+有効期限まで公開されたままになり、ここからは停止できなくなります。
+公開したままにする
+共有中のページはありません
+別のコンピューターから共有
+サーバーの運営者が削除しました
+パスコード
+ページを開く
+アドレスをコピー
+アドレスをコピーしました
+共有を停止
+ページはサーバーから削除され、このアドレスは二度と使えなくなります。
+ページはもう開けません。内容は 1 時間以内にサーバーから削除されます。
+共有ページのサーバーが応答しません。
+このアドレスには共有ページのサーバーがありません。
+サーバーがこのキーを受け付けません。
+このページはもう共有されていません。
+共有できるページ数の上限に達しています。先にどれかの共有を停止してください。
+サーバーで使える容量がいっぱいです。先にどれかの共有を停止してください。
+ビジュアルがサーバーの上限より大きすぎます。
+この 1 時間の共有回数が多すぎます。しばらくしてからお試しください。
+サーバーの運営者がこの内容を許可していません。
+開いた後にビジュアルが変更されました。閉じてもう一度確認してください。
+サーバーにまだ共有中のページがあります。
+ページとして共有
+アドレスを知っている人は誰でもこのページを開けます。
+タイトル
+新しいアドレス
+有効期限
+新しいパスコード
+秘密情報が含まれている可能性があります。
+ホームフォルダーの場所が含まれ、アカウント名がわかります。
+Web 上の画像は表示されません。
+公開する
+それでも公開する
+ページを公開しました
 ブラウザーでリンクを開きますか？
 開く
 ワーカー
@@ -20613,6 +20803,50 @@ Kaji 没有麦克风或语音识别的权限。
 另存为…
 此可视化内容已不可用
 此电脑上没有可打开网页的程序
+共享网页
+服务器
+没有服务器
+设置服务器
+地址
+密钥
+密钥（不变）
+你共享的可视化内容会成为此服务器上的公开网页。地址和密钥由服务器的运营者提供。
+此服务器上还有共享中的网页
+它们在到期前仍然公开，并且无法再从这里停止。
+让它们保持公开
+没有共享的网页
+从另一台电脑共享
+已被服务器的运营者下架
+访问码
+打开网页
+复制地址
+已复制地址
+停止共享
+网页会从服务器上删除，此地址将永久失效。
+已经没有人能打开此网页。服务器会在一小时内删除其内容。
+共享网页的服务器没有响应。
+此地址上没有共享网页的服务器。
+服务器不接受此密钥。
+此网页已不再共享。
+共享的网页已达到服务器允许的数量。请先停止共享其中一个。
+共享的网页已用完服务器给你的空间。请先停止共享其中一个。
+此可视化内容超过了服务器允许的大小。
+过去一小时内共享次数过多。请稍后再试。
+服务器的运营者不允许此内容。
+打开之后此可视化内容已更改。请关闭并重新查看。
+服务器上还有共享中的网页。
+共享为网页
+任何知道地址的人都可以打开此网页。
+标题
+新地址
+到期时间
+新访问码
+其中可能含有机密信息。
+其中含有你的个人文件夹路径，会暴露账户名。
+其中来自网络的图片不会显示。
+公开
+仍要公开
+网页已公开
 在浏览器中打开链接？
 打开
 工作进程
@@ -24574,6 +24808,13 @@ func init() {
 		i18n.MessageSpec{Key: "worktreeRemovalRunning", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceRestoring", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceRestoredPartial", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sharedPagesViews", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "sharedPagesUntil", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sharedPagesStopTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sharedPagesDays", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "visualShareUpdates", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "visualShareShort", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "visualShareSecrets", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contextWindowUsage", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "costAtLeast", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "costUnpriced", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
@@ -25766,6 +26007,27 @@ func Supply(lang string, t Translation) {
 	}
 	if t.WorkspaceRestoredPartial != nil {
 		s.WorkspaceRestoredPartial = t.WorkspaceRestoredPartial
+	}
+	if t.SharedPagesViews != nil {
+		s.SharedPagesViews = t.SharedPagesViews
+	}
+	if t.SharedPagesUntil != nil {
+		s.SharedPagesUntil = t.SharedPagesUntil
+	}
+	if t.SharedPagesStopTitle != nil {
+		s.SharedPagesStopTitle = t.SharedPagesStopTitle
+	}
+	if t.SharedPagesDays != nil {
+		s.SharedPagesDays = t.SharedPagesDays
+	}
+	if t.VisualShareUpdates != nil {
+		s.VisualShareUpdates = t.VisualShareUpdates
+	}
+	if t.VisualShareShort != nil {
+		s.VisualShareShort = t.VisualShareShort
+	}
+	if t.VisualShareSecrets != nil {
+		s.VisualShareSecrets = t.VisualShareSecrets
 	}
 	if t.ContextWindowUsage != nil {
 		s.ContextWindowUsage = t.ContextWindowUsage
@@ -42165,6 +42427,655 @@ func VisualNoBrowser(cx *core.Scope) string { return textFor(cx, textVisualNoBro
 
 // VisualNoBrowser is the package's VisualNoBrowser in the language of msgs.
 func (msgs Messages) VisualNoBrowser() string { return msgs.text(textVisualNoBrowser) }
+
+// SharedPagesTitle says "Shared pages"
+// in the language the app shows under cx.
+func SharedPagesTitle(cx *core.Scope) string { return textFor(cx, textSharedPagesTitle) }
+
+// SharedPagesTitle is the package's SharedPagesTitle in the language of msgs.
+func (msgs Messages) SharedPagesTitle() string { return msgs.text(textSharedPagesTitle) }
+
+// SharedPagesServer says "Server"
+// in the language the app shows under cx.
+func SharedPagesServer(cx *core.Scope) string { return textFor(cx, textSharedPagesServer) }
+
+// SharedPagesServer is the package's SharedPagesServer in the language of msgs.
+func (msgs Messages) SharedPagesServer() string { return msgs.text(textSharedPagesServer) }
+
+// SharedPagesNoServer says "No server"
+// in the language the app shows under cx.
+func SharedPagesNoServer(cx *core.Scope) string { return textFor(cx, textSharedPagesNoServer) }
+
+// SharedPagesNoServer is the package's SharedPagesNoServer in the language of msgs.
+func (msgs Messages) SharedPagesNoServer() string { return msgs.text(textSharedPagesNoServer) }
+
+// SharedPagesSetServer says "Set up a server"
+// in the language the app shows under cx.
+func SharedPagesSetServer(cx *core.Scope) string { return textFor(cx, textSharedPagesSetServer) }
+
+// SharedPagesSetServer is the package's SharedPagesSetServer in the language of msgs.
+func (msgs Messages) SharedPagesSetServer() string { return msgs.text(textSharedPagesSetServer) }
+
+// SharedPagesAddress says "Address"
+// in the language the app shows under cx.
+func SharedPagesAddress(cx *core.Scope) string { return textFor(cx, textSharedPagesAddress) }
+
+// SharedPagesAddress is the package's SharedPagesAddress in the language of msgs.
+func (msgs Messages) SharedPagesAddress() string { return msgs.text(textSharedPagesAddress) }
+
+// SharedPagesKey says "Key"
+// in the language the app shows under cx.
+func SharedPagesKey(cx *core.Scope) string { return textFor(cx, textSharedPagesKey) }
+
+// SharedPagesKey is the package's SharedPagesKey in the language of msgs.
+func (msgs Messages) SharedPagesKey() string { return msgs.text(textSharedPagesKey) }
+
+// SharedPagesKeyKept says "Key (unchanged)"
+// in the language the app shows under cx.
+func SharedPagesKeyKept(cx *core.Scope) string { return textFor(cx, textSharedPagesKeyKept) }
+
+// SharedPagesKeyKept is the package's SharedPagesKeyKept in the language of msgs.
+func (msgs Messages) SharedPagesKeyKept() string { return msgs.text(textSharedPagesKeyKept) }
+
+// SharedPagesFooter says "Visuals you share become public pages on this server. Whoever runs it gives you its address and a key."
+// in the language the app shows under cx.
+func SharedPagesFooter(cx *core.Scope) string { return textFor(cx, textSharedPagesFooter) }
+
+// SharedPagesFooter is the package's SharedPagesFooter in the language of msgs.
+func (msgs Messages) SharedPagesFooter() string { return msgs.text(textSharedPagesFooter) }
+
+// SharedPagesForgetTitle says "Pages are still shared on this server"
+// in the language the app shows under cx.
+func SharedPagesForgetTitle(cx *core.Scope) string { return textFor(cx, textSharedPagesForgetTitle) }
+
+// SharedPagesForgetTitle is the package's SharedPagesForgetTitle in the language of msgs.
+func (msgs Messages) SharedPagesForgetTitle() string { return msgs.text(textSharedPagesForgetTitle) }
+
+// SharedPagesForgetDetail says "They stay public until they expire, and you can no longer stop them from here."
+// in the language the app shows under cx.
+func SharedPagesForgetDetail(cx *core.Scope) string { return textFor(cx, textSharedPagesForgetDetail) }
+
+// SharedPagesForgetDetail is the package's SharedPagesForgetDetail in the language of msgs.
+func (msgs Messages) SharedPagesForgetDetail() string { return msgs.text(textSharedPagesForgetDetail) }
+
+// SharedPagesForget says "Leave them public"
+// in the language the app shows under cx.
+func SharedPagesForget(cx *core.Scope) string { return textFor(cx, textSharedPagesForget) }
+
+// SharedPagesForget is the package's SharedPagesForget in the language of msgs.
+func (msgs Messages) SharedPagesForget() string { return msgs.text(textSharedPagesForget) }
+
+// SharedPagesEmpty says "Nothing is shared"
+// in the language the app shows under cx.
+func SharedPagesEmpty(cx *core.Scope) string { return textFor(cx, textSharedPagesEmpty) }
+
+// SharedPagesEmpty is the package's SharedPagesEmpty in the language of msgs.
+func (msgs Messages) SharedPagesEmpty() string { return msgs.text(textSharedPagesEmpty) }
+
+// SharedPagesElsewhere says "Shared from another computer"
+// in the language the app shows under cx.
+func SharedPagesElsewhere(cx *core.Scope) string { return textFor(cx, textSharedPagesElsewhere) }
+
+// SharedPagesElsewhere is the package's SharedPagesElsewhere in the language of msgs.
+func (msgs Messages) SharedPagesElsewhere() string { return msgs.text(textSharedPagesElsewhere) }
+
+// SharedPagesViews says "{count, plural, one {# view} other {# views}}"
+// in the language the app shows under cx.
+func SharedPagesViews(cx *core.Scope, count int) string { return For(cx).SharedPagesViews(count) }
+
+// SharedPagesViews is the package's SharedPagesViews in the language of msgs.
+func (msgs Messages) SharedPagesViews(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SharedPagesViews(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sharedPagesViews", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SharedPagesViews; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sharedPagesViews", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SharedPagesViews; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" view")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" views")
+			}
+			return b.String()
+		case "ja":
+			return "表示 " + i18n.FormatNumber("ja", float64(count)) + " 回"
+		case "zh-Hans":
+			return "浏览 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 次"
+		}
+	}
+}
+
+// SharedPagesUntil says "Until {date}"
+// in the language the app shows under cx.
+func SharedPagesUntil(cx *core.Scope, date string) string { return For(cx).SharedPagesUntil(date) }
+
+// SharedPagesUntil is the package's SharedPagesUntil in the language of msgs.
+func (msgs Messages) SharedPagesUntil(date string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SharedPagesUntil(date))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sharedPagesUntil", date); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SharedPagesUntil; f != nil {
+					return f(date)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sharedPagesUntil", date); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SharedPagesUntil; f != nil {
+					return f(date)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Until " + msgs.arg(date)
+		case "ja":
+			return date + " まで"
+		case "zh-Hans":
+			return date + " 到期"
+		}
+	}
+}
+
+// SharedPagesTakenDown says "Taken down by whoever runs the server"
+// in the language the app shows under cx.
+func SharedPagesTakenDown(cx *core.Scope) string { return textFor(cx, textSharedPagesTakenDown) }
+
+// SharedPagesTakenDown is the package's SharedPagesTakenDown in the language of msgs.
+func (msgs Messages) SharedPagesTakenDown() string { return msgs.text(textSharedPagesTakenDown) }
+
+// SharedPagesPasscode says "Passcode"
+// in the language the app shows under cx.
+func SharedPagesPasscode(cx *core.Scope) string { return textFor(cx, textSharedPagesPasscode) }
+
+// SharedPagesPasscode is the package's SharedPagesPasscode in the language of msgs.
+func (msgs Messages) SharedPagesPasscode() string { return msgs.text(textSharedPagesPasscode) }
+
+// SharedPagesOpen says "Open page"
+// in the language the app shows under cx.
+func SharedPagesOpen(cx *core.Scope) string { return textFor(cx, textSharedPagesOpen) }
+
+// SharedPagesOpen is the package's SharedPagesOpen in the language of msgs.
+func (msgs Messages) SharedPagesOpen() string { return msgs.text(textSharedPagesOpen) }
+
+// SharedPagesCopy says "Copy address"
+// in the language the app shows under cx.
+func SharedPagesCopy(cx *core.Scope) string { return textFor(cx, textSharedPagesCopy) }
+
+// SharedPagesCopy is the package's SharedPagesCopy in the language of msgs.
+func (msgs Messages) SharedPagesCopy() string { return msgs.text(textSharedPagesCopy) }
+
+// SharedPagesCopied says "Address copied"
+// in the language the app shows under cx.
+func SharedPagesCopied(cx *core.Scope) string { return textFor(cx, textSharedPagesCopied) }
+
+// SharedPagesCopied is the package's SharedPagesCopied in the language of msgs.
+func (msgs Messages) SharedPagesCopied() string { return msgs.text(textSharedPagesCopied) }
+
+// SharedPagesStop says "Stop sharing"
+// in the language the app shows under cx.
+func SharedPagesStop(cx *core.Scope) string { return textFor(cx, textSharedPagesStop) }
+
+// SharedPagesStop is the package's SharedPagesStop in the language of msgs.
+func (msgs Messages) SharedPagesStop() string { return msgs.text(textSharedPagesStop) }
+
+// SharedPagesStopTitle says "Stop sharing “{title}”?"
+// in the language the app shows under cx.
+func SharedPagesStopTitle(cx *core.Scope, title string) string {
+	return For(cx).SharedPagesStopTitle(title)
+}
+
+// SharedPagesStopTitle is the package's SharedPagesStopTitle in the language of msgs.
+func (msgs Messages) SharedPagesStopTitle(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SharedPagesStopTitle(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sharedPagesStopTitle", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SharedPagesStopTitle; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sharedPagesStopTitle", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SharedPagesStopTitle; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Stop sharing “" + msgs.arg(title) + "”?"
+		case "ja":
+			return "「" + title + "」の共有を停止しますか？"
+		case "zh-Hans":
+			return "停止共享“" + title + "”？"
+		}
+	}
+}
+
+// SharedPagesStopDetail says "The page is deleted from the server, and its address never works again."
+// in the language the app shows under cx.
+func SharedPagesStopDetail(cx *core.Scope) string { return textFor(cx, textSharedPagesStopDetail) }
+
+// SharedPagesStopDetail is the package's SharedPagesStopDetail in the language of msgs.
+func (msgs Messages) SharedPagesStopDetail() string { return msgs.text(textSharedPagesStopDetail) }
+
+// SharedPagesStopLater says "Nobody can open the page any more. The server deletes its content within the hour."
+// in the language the app shows under cx.
+func SharedPagesStopLater(cx *core.Scope) string { return textFor(cx, textSharedPagesStopLater) }
+
+// SharedPagesStopLater is the package's SharedPagesStopLater in the language of msgs.
+func (msgs Messages) SharedPagesStopLater() string { return msgs.text(textSharedPagesStopLater) }
+
+// SharedPagesDays says "{count, plural, one {In # day} other {In # days}}"
+// in the language the app shows under cx.
+func SharedPagesDays(cx *core.Scope, count int) string { return For(cx).SharedPagesDays(count) }
+
+// SharedPagesDays is the package's SharedPagesDays in the language of msgs.
+func (msgs Messages) SharedPagesDays(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SharedPagesDays(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sharedPagesDays", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SharedPagesDays; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sharedPagesDays", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SharedPagesDays; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("In ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" day")
+			default:
+				b.WriteString("In ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" days")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 日後"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 天后"
+		}
+	}
+}
+
+// SharedPagesUnreachable says "The server for shared pages does not answer."
+// in the language the app shows under cx.
+func SharedPagesUnreachable(cx *core.Scope) string { return textFor(cx, textSharedPagesUnreachable) }
+
+// SharedPagesUnreachable is the package's SharedPagesUnreachable in the language of msgs.
+func (msgs Messages) SharedPagesUnreachable() string { return msgs.text(textSharedPagesUnreachable) }
+
+// SharedPagesNotAServer says "There is no server for shared pages at this address."
+// in the language the app shows under cx.
+func SharedPagesNotAServer(cx *core.Scope) string { return textFor(cx, textSharedPagesNotAServer) }
+
+// SharedPagesNotAServer is the package's SharedPagesNotAServer in the language of msgs.
+func (msgs Messages) SharedPagesNotAServer() string { return msgs.text(textSharedPagesNotAServer) }
+
+// SharedPagesUnauthorized says "The server does not accept the key."
+// in the language the app shows under cx.
+func SharedPagesUnauthorized(cx *core.Scope) string { return textFor(cx, textSharedPagesUnauthorized) }
+
+// SharedPagesUnauthorized is the package's SharedPagesUnauthorized in the language of msgs.
+func (msgs Messages) SharedPagesUnauthorized() string { return msgs.text(textSharedPagesUnauthorized) }
+
+// SharedPagesNotFound says "This page is not shared any more."
+// in the language the app shows under cx.
+func SharedPagesNotFound(cx *core.Scope) string { return textFor(cx, textSharedPagesNotFound) }
+
+// SharedPagesNotFound is the package's SharedPagesNotFound in the language of msgs.
+func (msgs Messages) SharedPagesNotFound() string { return msgs.text(textSharedPagesNotFound) }
+
+// SharedPagesTooMany says "You share as many pages as the server allows. Stop sharing one first."
+// in the language the app shows under cx.
+func SharedPagesTooMany(cx *core.Scope) string { return textFor(cx, textSharedPagesTooMany) }
+
+// SharedPagesTooMany is the package's SharedPagesTooMany in the language of msgs.
+func (msgs Messages) SharedPagesTooMany() string { return msgs.text(textSharedPagesTooMany) }
+
+// SharedPagesNoSpace says "Your shared pages take all the space the server gives you. Stop sharing one first."
+// in the language the app shows under cx.
+func SharedPagesNoSpace(cx *core.Scope) string { return textFor(cx, textSharedPagesNoSpace) }
+
+// SharedPagesNoSpace is the package's SharedPagesNoSpace in the language of msgs.
+func (msgs Messages) SharedPagesNoSpace() string { return msgs.text(textSharedPagesNoSpace) }
+
+// SharedPagesTooLarge says "The visual is too large for the server."
+// in the language the app shows under cx.
+func SharedPagesTooLarge(cx *core.Scope) string { return textFor(cx, textSharedPagesTooLarge) }
+
+// SharedPagesTooLarge is the package's SharedPagesTooLarge in the language of msgs.
+func (msgs Messages) SharedPagesTooLarge() string { return msgs.text(textSharedPagesTooLarge) }
+
+// SharedPagesTooOften says "You shared too often in the last hour. Try again later."
+// in the language the app shows under cx.
+func SharedPagesTooOften(cx *core.Scope) string { return textFor(cx, textSharedPagesTooOften) }
+
+// SharedPagesTooOften is the package's SharedPagesTooOften in the language of msgs.
+func (msgs Messages) SharedPagesTooOften() string { return msgs.text(textSharedPagesTooOften) }
+
+// SharedPagesBlocked says "Whoever runs the server does not allow this content."
+// in the language the app shows under cx.
+func SharedPagesBlocked(cx *core.Scope) string { return textFor(cx, textSharedPagesBlocked) }
+
+// SharedPagesBlocked is the package's SharedPagesBlocked in the language of msgs.
+func (msgs Messages) SharedPagesBlocked() string { return msgs.text(textSharedPagesBlocked) }
+
+// SharedPagesChanged says "The visual has changed since you opened it. Close this and look at it again."
+// in the language the app shows under cx.
+func SharedPagesChanged(cx *core.Scope) string { return textFor(cx, textSharedPagesChanged) }
+
+// SharedPagesChanged is the package's SharedPagesChanged in the language of msgs.
+func (msgs Messages) SharedPagesChanged() string { return msgs.text(textSharedPagesChanged) }
+
+// SharedPagesInUse says "Pages are still shared on the server."
+// in the language the app shows under cx.
+func SharedPagesInUse(cx *core.Scope) string { return textFor(cx, textSharedPagesInUse) }
+
+// SharedPagesInUse is the package's SharedPagesInUse in the language of msgs.
+func (msgs Messages) SharedPagesInUse() string { return msgs.text(textSharedPagesInUse) }
+
+// VisualShare says "Share as a page"
+// in the language the app shows under cx.
+func VisualShare(cx *core.Scope) string { return textFor(cx, textVisualShare) }
+
+// VisualShare is the package's VisualShare in the language of msgs.
+func (msgs Messages) VisualShare() string { return msgs.text(textVisualShare) }
+
+// VisualSharePublic says "Anyone with the address can open the page."
+// in the language the app shows under cx.
+func VisualSharePublic(cx *core.Scope) string { return textFor(cx, textVisualSharePublic) }
+
+// VisualSharePublic is the package's VisualSharePublic in the language of msgs.
+func (msgs Messages) VisualSharePublic() string { return msgs.text(textVisualSharePublic) }
+
+// VisualShareTitle says "Title"
+// in the language the app shows under cx.
+func VisualShareTitle(cx *core.Scope) string { return textFor(cx, textVisualShareTitle) }
+
+// VisualShareTitle is the package's VisualShareTitle in the language of msgs.
+func (msgs Messages) VisualShareTitle() string { return msgs.text(textVisualShareTitle) }
+
+// VisualShareNewAddress says "New address"
+// in the language the app shows under cx.
+func VisualShareNewAddress(cx *core.Scope) string { return textFor(cx, textVisualShareNewAddress) }
+
+// VisualShareNewAddress is the package's VisualShareNewAddress in the language of msgs.
+func (msgs Messages) VisualShareNewAddress() string { return msgs.text(textVisualShareNewAddress) }
+
+// VisualShareUpdates says "Replace “{title}”"
+// in the language the app shows under cx.
+func VisualShareUpdates(cx *core.Scope, title string) string {
+	return For(cx).VisualShareUpdates(title)
+}
+
+// VisualShareUpdates is the package's VisualShareUpdates in the language of msgs.
+func (msgs Messages) VisualShareUpdates(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VisualShareUpdates(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "visualShareUpdates", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].VisualShareUpdates; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "visualShareUpdates", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].VisualShareUpdates; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Replace “" + msgs.arg(title) + "”"
+		case "ja":
+			return "「" + title + "」を置き換える"
+		case "zh-Hans":
+			return "替换“" + title + "”"
+		}
+	}
+}
+
+// VisualShareExpires says "Expires"
+// in the language the app shows under cx.
+func VisualShareExpires(cx *core.Scope) string { return textFor(cx, textVisualShareExpires) }
+
+// VisualShareExpires is the package's VisualShareExpires in the language of msgs.
+func (msgs Messages) VisualShareExpires() string { return msgs.text(textVisualShareExpires) }
+
+// VisualShareNewPasscode says "New passcode"
+// in the language the app shows under cx.
+func VisualShareNewPasscode(cx *core.Scope) string { return textFor(cx, textVisualShareNewPasscode) }
+
+// VisualShareNewPasscode is the package's VisualShareNewPasscode in the language of msgs.
+func (msgs Messages) VisualShareNewPasscode() string { return msgs.text(textVisualShareNewPasscode) }
+
+// VisualShareShort says "A passcode needs at least {count} letters."
+// in the language the app shows under cx.
+func VisualShareShort(cx *core.Scope, count string) string { return For(cx).VisualShareShort(count) }
+
+// VisualShareShort is the package's VisualShareShort in the language of msgs.
+func (msgs Messages) VisualShareShort(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VisualShareShort(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "visualShareShort", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].VisualShareShort; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "visualShareShort", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].VisualShareShort; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "A passcode needs at least " + msgs.arg(count) + " letters."
+		case "ja":
+			return "パスコードは " + count + " 文字以上にしてください。"
+		case "zh-Hans":
+			return "访问码至少需要 " + count + " 个字符。"
+		}
+	}
+}
+
+// VisualShareSecrets says "It looks like it holds a secret: {names}"
+// in the language the app shows under cx.
+func VisualShareSecrets(cx *core.Scope, names string) string {
+	return For(cx).VisualShareSecrets(names)
+}
+
+// VisualShareSecrets is the package's VisualShareSecrets in the language of msgs.
+func (msgs Messages) VisualShareSecrets(names string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VisualShareSecrets(names))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "visualShareSecrets", names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].VisualShareSecrets; f != nil {
+					return f(names)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "visualShareSecrets", names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].VisualShareSecrets; f != nil {
+					return f(names)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "It looks like it holds a secret: " + msgs.arg(names)
+		case "ja":
+			return "秘密情報が含まれている可能性があります：" + names
+		case "zh-Hans":
+			return "其中可能含有机密信息：" + names
+		}
+	}
+}
+
+// VisualShareSecret says "It looks like it holds a secret."
+// in the language the app shows under cx.
+func VisualShareSecret(cx *core.Scope) string { return textFor(cx, textVisualShareSecret) }
+
+// VisualShareSecret is the package's VisualShareSecret in the language of msgs.
+func (msgs Messages) VisualShareSecret() string { return msgs.text(textVisualShareSecret) }
+
+// VisualShareHome says "It names your home folder, and with it your account."
+// in the language the app shows under cx.
+func VisualShareHome(cx *core.Scope) string { return textFor(cx, textVisualShareHome) }
+
+// VisualShareHome is the package's VisualShareHome in the language of msgs.
+func (msgs Messages) VisualShareHome() string { return msgs.text(textVisualShareHome) }
+
+// VisualShareWebPictures says "Its pictures from the web will be missing."
+// in the language the app shows under cx.
+func VisualShareWebPictures(cx *core.Scope) string { return textFor(cx, textVisualShareWebPictures) }
+
+// VisualShareWebPictures is the package's VisualShareWebPictures in the language of msgs.
+func (msgs Messages) VisualShareWebPictures() string { return msgs.text(textVisualShareWebPictures) }
+
+// VisualSharePress says "Make public"
+// in the language the app shows under cx.
+func VisualSharePress(cx *core.Scope) string { return textFor(cx, textVisualSharePress) }
+
+// VisualSharePress is the package's VisualSharePress in the language of msgs.
+func (msgs Messages) VisualSharePress() string { return msgs.text(textVisualSharePress) }
+
+// VisualSharePressAnyway says "Make public anyway"
+// in the language the app shows under cx.
+func VisualSharePressAnyway(cx *core.Scope) string { return textFor(cx, textVisualSharePressAnyway) }
+
+// VisualSharePressAnyway is the package's VisualSharePressAnyway in the language of msgs.
+func (msgs Messages) VisualSharePressAnyway() string { return msgs.text(textVisualSharePressAnyway) }
+
+// VisualShareDone says "The page is public"
+// in the language the app shows under cx.
+func VisualShareDone(cx *core.Scope) string { return textFor(cx, textVisualShareDone) }
+
+// VisualShareDone is the package's VisualShareDone in the language of msgs.
+func (msgs Messages) VisualShareDone() string { return msgs.text(textVisualShareDone) }
 
 // VisualOpenLinkTitle says "Open link in your browser?"
 // in the language the app shows under cx.
