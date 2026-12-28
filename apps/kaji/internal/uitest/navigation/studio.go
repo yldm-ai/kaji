@@ -1148,6 +1148,8 @@ func Campus(t *testing.T) {
 		app.Screenshot("campus/" + r.room + "-journal")
 		switch r.room {
 		case "plaza":
+			// Home shows its rows and the letter once the host's lists have arrived.
+			app.WaitFor("id:plaza-letter", 8*time.Second)
 			app.Press("id:plaza-letter")
 			app.WaitFor("id:home-dispatch-bar", 4*time.Second)
 		case "archive":

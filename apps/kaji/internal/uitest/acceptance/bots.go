@@ -267,7 +267,7 @@ func AcceptBots(t *testing.T) {
 	if !strings.HasPrefix(daemonBots(), prBot.ID+"@") {
 		t.Fatalf("the daemon does not list the most recently updated bot first: %s", daemonBots())
 	}
-	sidebarY := func(handle string) core.Points { return app.Find("id:sidebar-bot-" + handle).Frame.Origin.Y }
+	sidebarY := func(handle string) core.Points { return app.Find("id:sidebar-bot-" + handle).WindowFrame().Origin.Y }
 	if !(sidebarY("captain") < sidebarY("pr-review") && sidebarY("pr-review") < sidebarY("beta-helper")) {
 		t.Fatalf("sidebar bots not in creation order: captain=%.0f pr-review=%.0f beta-helper=%.0f", sidebarY("captain"), sidebarY("pr-review"), sidebarY("beta-helper"))
 	}

@@ -53,7 +53,17 @@ func (r *Recall) show(messages []string, index int) (string, bool) {
 
 // SentMessages returns the prompts sent in a timeline, newest first.
 func SentMessages(rows []protocol.TimelineRow) []string {
-	var out []string
+	count := 0
+	for i := len(rows) - 1; i >= 0; i-- {
+		r := &rows[i]
+		if r.Item.Type == protocol.TimelineUserMessage && hasNonSpace(r.Item.Text) {
+			count++
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	out := make([]string, 0, count)
 	for i := len(rows) - 1; i >= 0; i-- {
 		r := &rows[i]
 		if r.Item.Type != protocol.TimelineUserMessage {

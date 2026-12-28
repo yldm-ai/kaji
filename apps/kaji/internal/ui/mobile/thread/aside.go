@@ -108,8 +108,12 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 		}},
 		core.EachFunc(queued, func(m protocol.QueuedMessage) string { return app.ActiveHostID.Get() + owner() + m.ID }, workspace.EqualQueuedMessage, func(cx *core.Scope, msg func() protocol.QueuedMessage, index func() int) core.Node {
 			session, m := core.Untracked(cx, owner), core.Untracked(cx, msg)
+			cwd := ""
+			if a := core.Untracked(cx, t.Session); a != nil {
+				cwd = a.Cwd
+			}
 			busy := func() bool { return app.QueueMoving(session) || app.SelectedSessionMoved() || !phone.Online(app) }
-			return pendingBubble(cx, "queue-row-"+m.ID, "queue-sheet", func() string { return messageText(msg().Text, attachmentNames(msg().Attachments)) }, func() string { return locales.PhThreadPending(cx) }, nil, func(cx *core.Scope) []phone.ActionRow {
+			return pendingBubble(cx, "queue-row-"+m.ID, "queue-sheet", func() string { return strings.Join(workspace.WaitingText(msg()), "\n") }, func() string { return locales.PhThreadPending(cx) }, workspace.MessagePictures(cx, app, cwd, func() []protocol.SessionAttachment { return msg().Attachments }, 44), func(cx *core.Scope) []phone.ActionRow {
 				move := func(id string, icon phone.Icon, text func(*core.Scope) string, by int) phone.ActionRow {
 					return phone.ActionRow{TestID: id, Icon: icon, Text: func() string { return text(cx) }, Disabled: busy, OnPress: func() {
 						if all, i := core.Untracked(cx, queued), core.Untracked(cx, index)+by; i >= 0 && i < len(all) {

@@ -44,6 +44,21 @@ func RefreshUsage(app *state.AppState) {
 
 func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
 	tab := app.Resources.UsageTab
+	dialogWidth := core.NewMemo(cx, func() core.Points {
+		if !app.UsageOpen.Get() {
+			return 0
+		}
+		if w := cx.Env().Window().Width; w > 0 {
+			return min(820, w-40)
+		}
+		return 0
+	})
+	scrollMaxH := core.NewMemo(cx, func() core.Points {
+		if !app.UsageOpen.Get() {
+			return 240
+		}
+		return max(240, cx.Env().Window().Height-240)
+	})
 	return motion.Dialog{
 		TestID:       "usage-modal",
 		Open:         app.UsageOpen.Get,
@@ -51,8 +66,8 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 		TitleFunc:    func() string { return locales.UsageTitle(cx) },
 		// Wider than a dialog's default, for the quota cards.
 		StyleFunc: func() core.Style {
-			if w := cx.Env().Window().Width; w > 0 {
-				return core.Style{Width: core.Pt(min(820, w-40))}
+			if w := dialogWidth.Get(); w > 0 {
+				return core.Style{Width: core.Pt(w)}
 			}
 			return core.Style{}
 		},
@@ -97,7 +112,7 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 					},
 					core.Scroll{
 						StyleFunc: func() core.Style {
-							return core.Style{MaxHeight: core.Pt(max(240, cx.Env().Window().Height-240))}
+							return core.Style{MaxHeight: core.Pt(scrollMaxH.Get())}
 						},
 						Children: []core.Node{
 							motion.Reveal{
@@ -140,6 +155,10 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return t
 	})
+	totalSessions := core.NewMemo(cx, func() int { return totals.Get().sessions })
+	totalTokens := core.NewMemo(cx, func() int64 { return totals.Get().tokens })
+	totalSpend := core.NewMemo(cx, func() protocol.UsageTotal { return totals.Get().cost })
+	isEmpty := core.NewMemo(cx, func() bool { return totals.Get().empty })
 	return core.View{
 		Style: core.Style{Gap: 16},
 		Children: []core.Node{
@@ -151,18 +170,18 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12},
 				Children: []core.Node{
 					usageStatCard(colors, compact.Get, func() string { return locales.UsageTotalSessions(cx) }, func() string {
-						return strconv.Itoa(totals.Get().sessions)
+						return strconv.Itoa(totalSessions.Get())
 					}),
 					usageStatCard(colors, compact.Get, func() string { return locales.UsageTotalTokens(cx) }, func() string {
-						return usageview.CompactTokens(totals.Get().tokens)
+						return usageview.CompactTokens(totalTokens.Get())
 					}),
 					usageStatCard(colors, compact.Get, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
-						return usageview.HistoryCost(cx, totals.Get().cost)
+						return usageview.HistoryCost(cx, totalSpend.Get())
 					}),
 				},
 			},
 			core.Show{
-				When: func() bool { return totals.Get().empty },
+				When: isEmpty.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return centeredEmpty(cx, "observatory", func() string { return locales.UsageNoSources(cx) },
 						motion.Action{
@@ -214,7 +233,22 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compact func() bool, item func() protocol.UsageSnapshot, now func() time.Time) core.Node {
 	u := core.Untracked(cx, item)
 	chipMetrics := core.NewMemoFunc(cx, func() []protocol.UsageMetric { return UsageChipMetrics(item()) }, slices.Equal)
-	statusColor := func() core.Color {
+	hasChips := core.NewMemo(cx, func() bool { return len(chipMetrics.Get()) > 0 })
+	label := core.NewMemo(cx, func() string { return item().Label })
+	plan := core.NewMemo(cx, func() string { return item().Plan })
+	hasPlan := core.NewMemo(cx, func() bool { return plan.Get() != "" })
+	cardCost := core.NewMemo(cx, func() protocol.UsageTotal { return usageview.SnapshotCost(item()) })
+	hasCost := core.NewMemo(cx, func() bool { return cardCost.Get().CostUSD > 0 })
+	status := core.NewMemo(cx, func() string { return item().Status })
+	hasWindows := core.NewMemo(cx, func() bool { return usageview.HasWindows(item()) })
+	showsTotal := core.NewMemo(cx, func() bool { return item().UsedPercent > 0 && !hasWindows.Get() })
+	totalMetric := core.NewMemo(cx, func() protocol.UsageMetric {
+		snap := item()
+		return protocol.UsageMetric{UsedPercent: snap.UsedPercent, ResetAt: snap.ResetAt}
+	})
+	isKept := core.NewMemo(cx, func() bool { return state.UsageKept(item()) })
+	hasError := core.NewMemo(cx, func() bool { return item().Error != "" })
+	statusColor := core.NewMemo(cx, func() core.Color {
 		snap := item()
 		switch snap.Status {
 		case "ok":
@@ -230,6 +264,12 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 		default:
 			return colors.Muted()
 		}
+	})
+	keptStyle := func() core.Style {
+		if isKept.Get() {
+			return core.Style{Opacity: core.Alpha(.55)}
+		}
+		return core.Style{}
 	}
 
 	return core.View{
@@ -252,14 +292,14 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 						Children: []core.Node{
 							core.View{
 								Style:     core.Style{Width: core.Pt(8), Height: core.Pt(8), CornerRadius: 4},
-								StyleFunc: func() core.Style { return core.Style{Background: statusColor()} },
+								StyleFunc: func() core.Style { return core.Style{Background: statusColor.Get()} },
 							},
 							theme.ProviderMark{Provider: u.Provider, Extends: app.ProviderExtends(u.Provider), Size: 16},
-							theme.Textf(func() string { return item().Label }, 14, ui.Semibold, colors.Text),
+							theme.Textf(label.Get, 14, ui.Semibold, colors.Text),
 							core.Show{
-								When: func() bool { return item().Plan != "" },
+								When: hasPlan.Get,
 								Then: func(cx *core.Scope) core.Node {
-									return motion.Badge{TextFunc: func() string { return usageview.PlanLabel(cx, item().Plan) }}
+									return motion.Badge{TextFunc: func() string { return usageview.PlanLabel(cx, plan.Get()) }}
 								},
 							},
 						},
@@ -268,58 +308,54 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 						Children: []core.Node{
 							core.Show{
-								When: func() bool { return item().CostUSD > 0 },
+								When: hasCost.Get,
 								Then: func(cx *core.Scope) core.Node {
-									return theme.Textf(func() string { return usageview.HistoryCost(cx, usageview.SnapshotCost(item())) }, 12.5, ui.Medium, colors.Text)
+									return theme.Textf(func() string { return usageview.HistoryCost(cx, cardCost.Get()) }, 12.5, ui.Medium, colors.Text)
 								},
 							},
 							core.Show{When: compact, Then: func(cx *core.Scope) core.Node {
-								return Pages.Use(cx).Status(cx, func() string { return usageview.StatusLabel(cx, item().Status) })
+								return Pages.Use(cx).Status(cx, func() string { return usageview.StatusLabel(cx, status.Get()) })
 							}, Else: func(cx *core.Scope) core.Node {
-								return motion.Badge{TextFunc: func() string { return usageview.StatusLabel(cx, item().Status) }}
+								return motion.Badge{TextFunc: func() string { return usageview.StatusLabel(cx, status.Get()) }}
 							}},
 						},
 					},
 				},
 			},
 			core.Show{
-				When: func() bool { return usageview.HasWindows(item()) },
+				When: hasWindows.Get,
 				Then: func(cx *core.Scope) core.Node { return usageview.Windows(cx, app, item, true) },
 			},
 			core.Show{
-				When: func() bool { return item().UsedPercent > 0 && !usageview.HasWindows(item()) },
+				When: showsTotal.Get,
 				Then: func(cx *core.Scope) core.Node {
-					total := func() protocol.UsageMetric {
-						snap := item()
-						return protocol.UsageMetric{UsedPercent: snap.UsedPercent, ResetAt: snap.ResetAt}
-					}
 					return core.View{
 						Style:     core.Style{Gap: 4},
-						StyleFunc: func() core.Style { return usageview.KeptStyle(item()) },
+						StyleFunc: keptStyle,
 						Children: []core.Node{
 							core.View{
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
 									theme.Textf(func() string {
-										return cmp.Or(usageview.ResetLabel(cx, item().ResetAt, now()), locales.UsageTitle(cx))
+										return cmp.Or(usageview.ResetLabel(cx, totalMetric.Get().ResetAt, now()), locales.UsageTitle(cx))
 									}, 12, ui.Regular, colors.Muted),
-									theme.Textf(func() string { return usageview.ShareText(cx, total(), now()) }, 12, ui.Medium, colors.Text),
+									theme.Textf(func() string { return usageview.ShareText(cx, totalMetric.Get(), now()) }, 12, ui.Medium, colors.Text),
 								},
 							},
 							ui.Progress{
 								TestID: "usage-total-" + u.Provider,
-								Value:  func() float32 { return float32(usageview.Share(total(), now())) },
+								Value:  func() float32 { return float32(usageview.Share(totalMetric.Get(), now())) },
 							},
 						},
 					}
 				},
 			},
 			core.Show{
-				When: func() bool { return len(chipMetrics.Get()) > 0 },
+				When: hasChips.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style:     core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
-						StyleFunc: func() core.Style { return usageview.KeptStyle(item()) },
+						StyleFunc: keptStyle,
 						Children: []core.Node{
 							core.Each(chipMetrics.Get, func(m protocol.UsageMetric) string { return m.Label },
 								func(cx *core.Scope, mFn func() protocol.UsageMetric, _ func() int) core.Node {
@@ -340,7 +376,7 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 				},
 			},
 			core.Show{
-				When: func() bool { return item().Error != "" },
+				When: hasError.Get,
 				Then: func(cx *core.Scope) core.Node {
 					return theme.Textf(func() string { return usageview.FailureNote(cx, item(), now()) }, 12, ui.Regular, colors.Muted)
 				},
