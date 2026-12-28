@@ -21,6 +21,15 @@ const BrowserPickArea = "area"
 // browserPickMargin is how much of the page the picture of an element shows around it, in the page's pixels.
 const browserPickMargin = 120
 
+// A page can send picks itself while design mode is on, so their number and the length of what each says are bounded.
+const (
+	maxBrowserPicks     = 50
+	maxBrowserPickLine  = 300
+	maxBrowserPickStyle = 80
+	maxBrowserPickHTML  = 600
+	maxBrowserPickRules = 30
+)
+
 // BrowserElementPick captures visual + structural context of a clicked DOM element, or of an area of the page, with what the user wants changed there.
 type BrowserElementPick struct {
 	Kind     string            `json:"kind"`
@@ -46,15 +55,15 @@ type BrowserElementPick struct {
 		X float64 `json:"x"`
 		Y float64 `json:"y"`
 	} `json:"scroll"`
-	URL            string `json:"url"`
-	ScreenshotData string `json:"screenshotData,omitempty"`
+	URL string `json:"url"`
 
-	// Key tells picks apart, and Note is what to change.
-	Key  int    `json:"-"`
-	Note string `json:"-"`
+	// ScreenshotData is the picture Kaji took, Key tells picks apart, and Note is what to change. None of them comes from the page.
+	ScreenshotData string `json:"-"`
+	Key            int    `json:"-"`
+	Note           string `json:"-"`
 }
 
-// AddBrowserPick puts p behind the picks that wait to be sent and returns its key. An element that waits already keeps its place and note.
+// AddBrowserPick puts p behind the picks that wait to be sent and returns its key, or 0 when no more fit. An element that waits already keeps its place and note.
 func (s *AppState) AddBrowserPick(p BrowserElementPick) int {
 	picks := slices.Clone(s.BrowserSelectedPicks.GetUntracked())
 	for i, old := range picks {
@@ -64,6 +73,9 @@ func (s *AppState) AddBrowserPick(p BrowserElementPick) int {
 			s.BrowserSelectedPicks.Set(picks)
 			return p.Key
 		}
+	}
+	if len(picks) >= maxBrowserPicks {
+		return 0
 	}
 	p.Key = 1
 	for _, old := range picks {
@@ -126,32 +138,37 @@ func CropBrowserPick(shot []byte, p BrowserElementPick) []byte {
 	return buf.Bytes()
 }
 
-// describe writes what the session needs to find p in the project's code.
+// describe writes what the session needs to find p in the project's code. Everything the page says goes in as code, which it cannot leave, so that it does not read as a part of the user's request.
 func (p BrowserElementPick) describe(b *strings.Builder) {
 	if p.URL != "" {
-		fmt.Fprintf(b, "Page URL: %s\n", p.URL)
+		fmt.Fprintf(b, "Page URL: %s\n", CodeSpan(p.URL, maxBrowserPickLine))
 	}
+	what := "Selector"
 	if p.Kind == BrowserPickArea {
-		fmt.Fprintf(b, "Area inside: `%s` (<%s>)\n", p.Selector, p.Tag)
-	} else {
-		fmt.Fprintf(b, "Selector: `%s` (<%s>)\n", p.Selector, p.Tag)
+		what = "Area inside"
 	}
+	fmt.Fprintf(b, "%s: %s", what, CodeSpan(p.Selector, maxBrowserPickLine))
+	if p.Tag != "" {
+		fmt.Fprintf(b, " (%s)", CodeSpan("<"+p.Tag+">", maxBrowserPickStyle))
+	}
+	b.WriteByte('\n')
 	if p.Rect.W > 0 || p.Rect.H > 0 {
 		fmt.Fprintf(b, "Bounds: %.0fx%.0f at (%.0f, %.0f)\n", p.Rect.W, p.Rect.H, p.Rect.X, p.Rect.Y)
 	}
-	if len(p.Styles) > 0 {
-		b.WriteString("Computed Styles:\n")
-		for _, k := range slices.Sorted(maps.Keys(p.Styles)) {
-			if v := p.Styles[k]; v != "" {
-				fmt.Fprintf(b, "- %s: %s\n", k, v)
-			}
+	var rules []string
+	for _, k := range slices.Sorted(maps.Keys(p.Styles)) {
+		if v := p.Styles[k]; v != "" && len(rules) < maxBrowserPickRules {
+			rules = append(rules, "- "+CodeSpan(k+": "+v, maxBrowserPickStyle)+"\n")
 		}
 	}
+	if len(rules) > 0 {
+		b.WriteString("Computed Styles:\n" + strings.Join(rules, ""))
+	}
 	if html := strings.TrimSpace(p.HTML); html != "" {
-		if len(html) > 600 {
-			html = strings.ToValidUTF8(html[:600], "") + "…"
+		if len(html) > maxBrowserPickHTML {
+			html = strings.ToValidUTF8(html[:maxBrowserPickHTML], "") + "…"
 		}
-		fmt.Fprintf(b, "\n```html\n%s\n```\n", html)
+		b.WriteString("\n" + CodeBlock("html", html) + "\n")
 	}
 }
 

@@ -234,7 +234,7 @@ return 'design-mode-disabled';
 		var envelope struct {
 			Type string `json:"type"`
 		}
-		if json.Unmarshal([]byte(raw), &envelope) != nil || envelope.Type != "kaji-design-pick" || !app.BrowserDesignMode.GetUntracked() {
+		if json.Unmarshal([]byte(raw), &envelope) != nil || envelope.Type != "kaji-design-pick" || !app.BrowserDesignMode.GetUntracked() || id != core.Untracked(cx, activeID) {
 			return
 		}
 		var pick state.BrowserElementPick
