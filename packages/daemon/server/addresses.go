@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// addresses are where other devices reach this daemon with its key, separated by spaces: the addresses it listens on, those of the local network first and then those of Tailscale, and the ones the user entered. The entered ones count also when it listens on this computer only, as a proxy may stand before it.
+// addresses are where other devices reach this daemon with its key, separated by spaces: the addresses it listens on, those of the local network first and then those of Tailscale, that of its entry on Tailscale (tailnet_entry.go), and the ones the user entered. The entered ones count also when it listens on this computer only, as a proxy may stand before it.
 func (d *Daemon) addresses() string {
 	var out []string
 	if host, port, err := net.SplitHostPort(d.listenAddr); err == nil {
@@ -33,6 +33,7 @@ func (d *Daemon) addresses() string {
 			out = append(out, d.listenAddr)
 		}
 	}
+	out = append(out, d.tailnetEntry.addresses()...)
 	for _, a := range d.cfgMgr.Config().Addresses {
 		if _, err := protocol.SealedURL(a); err == nil {
 			out = append(out, a)

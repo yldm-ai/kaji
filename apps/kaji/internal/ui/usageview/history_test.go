@@ -15,9 +15,9 @@ func TestHistoryBars(t *testing.T) {
 		// The daemon answers in its own time zone.
 		{Start: days[0].UTC(), Provider: "codex", Turns: 1, InputTokens: 40, OutputTokens: 10},
 		{Start: days[2].UTC(), Provider: "codex", Turns: 1, InputTokens: 90, CachedInputTokens: 5000},
-		{Start: days[2].UTC(), Provider: "claude", Turns: 2, InputTokens: 100, OutputTokens: 10},
+		{Start: days[2].UTC(), Provider: "claude", Turns: 2, InputTokens: 100, OutputTokens: 10, CostUnknown: true},
 	}}})
-	if len(bars) != 3 || bars[0].Share != .25 || bars[1].Turns != 0 || bars[1].Share != 0 || bars[2].Share != 1 || bars[2].Tokens() != 200 || bars[2].Turns != 3 {
+	if len(bars) != 3 || bars[0].Share != .25 || bars[1].Turns != 0 || bars[1].Share != 0 || bars[2].Share != 1 || bars[2].Tokens() != 200 || bars[2].Turns != 3 || bars[0].CostUnknown || !bars[2].CostUnknown {
 		t.Fatalf("bars = %+v", bars)
 	}
 	for i, d := range days {
@@ -65,6 +65,7 @@ func TestHistoryCalendar(t *testing.T) {
 
 func TestHistoryTotalsMatchesProtocol(t *testing.T) {
 	v := buildBenchHistoryView(30)
+	v.History.Rows[4].CostUnknown = true
 	for _, tc := range []struct {
 		by  string
 		key func(protocol.UsageHistoryRow) string

@@ -2,6 +2,8 @@
 
 Status: implemented
 
+The official releases have no web app, see [the decision of the same day](../simplification/2026-12-28-releases-without-the-web-app.md). What follows holds for a release that has one, and for the serving.
+
 ## Problem
 
 The daemon can serve the app to a browser, but only the Docker image has the web build in its binary. The released `kaji` answered `--web-ui` with "this kaji binary has no web UI", so a server without a second computer could not be used with the app. `serve_web_ui` in `config.yaml` was on by default and did nothing.

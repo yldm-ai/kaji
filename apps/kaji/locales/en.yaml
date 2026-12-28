@@ -1305,6 +1305,9 @@ usageHistoryTurns:
   message: "Turns"
 usageHistorySpend:
   message: "Spend"
+usageHistorySpendUnknown:
+  message: "Spend not known"
+  description: 'Follows a day and its tokens when nobody knows what its turns cost.'
 usageHistoryModels:
   message: "Models"
 usageHistoryProjects:
@@ -5036,6 +5039,14 @@ schedulesRunQuiet:
   message: "Quiet"
 schedulesRunAlerted:
   message: "Alerted"
+navScheduleResults:
+  message: "Results"
+schedulesResultsEmpty:
+  message: "No schedule has run in the last 7 days."
+schedulesResultsQuiet:
+  message: "{count, plural, one {# more run in the last 7 days had nothing to report} other {# more runs in the last 7 days had nothing to report}}"
+schedulesRunWaiting:
+  message: "Waiting"
 schedulesRunInterrupted:
   message: "Interrupted"
 schedulesRunsProgress:
@@ -5664,6 +5675,11 @@ linkOpenInKaji:
 linkOpenInSystem:
   message: "Open in the system browser"
   description: "Menu of a web link in a reply: opens it in the default browser of this device."
+signInReturns:
+  message: "The page returns to port {port} on {computer}."
+  description: "Asked before a sign-in page opens that sends the browser back to a program on the connected computer. {computer} is its name."
+signInPortTaken:
+  message: "Port {port} of this device is in use, so the page cannot return to it."
 browserWindowHeld:
   message: "This page wants to open {address}"
   description: "A page asked for a new window without a click; the message has an Open button."

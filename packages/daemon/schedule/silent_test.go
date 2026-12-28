@@ -320,7 +320,7 @@ func TestScheduleNotifyAlertsSilentRound(t *testing.T) {
 	if !snap.AttentionRequired || snap.AttentionReason != protocol.AttentionFinished {
 		t.Fatalf("notify did not raise attention: %v/%q", snap.AttentionRequired, snap.AttentionReason)
 	}
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 	run, _, _ := f.st.GetScheduleRun(started.ID)
 	if run.Status != protocol.ScheduleRunCompleted || !run.Notified || run.Quiet() {
 		t.Fatalf("alerted round: %+v", run)

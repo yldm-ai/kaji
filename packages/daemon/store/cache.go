@@ -212,6 +212,7 @@ type compactUsageRec struct {
 	cachedTok  int64
 	outTok     int64
 	costUSD    float64
+	unknown    bool
 	provID     uint16
 	modelID    uint16
 	projID     uint16
@@ -3409,9 +3410,9 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.getPlugin, `SELECT data FROM plugins WHERE id = ?`)
 	prep(r, &ps.listPlugins, `SELECT id, data FROM plugins ORDER BY id ASC`)
 	prep(r, &ps.usageMinEnded, `SELECT MIN(ended_at) FROM usage_records`)
-	prep(r, &ps.usageRecordsSince, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd FROM usage_records WHERE ended_at >= ? AND ended_at < ? ORDER BY ended_at ASC`)
-	prep(r, &ps.usageRecordsAll, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd FROM usage_records ORDER BY ended_at ASC LIMIT 65537`)
-	prep(r, &ps.usageHistoryUniform, `SELECT MIN((ended_at - ?) / ?, ?) AS pidx, provider, model, project_id, MAX(project), COUNT(*), SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), SUM(cost_usd) FROM usage_records WHERE ended_at >= ? AND ended_at < ? GROUP BY pidx, provider, model, project_id ORDER BY pidx ASC`)
+	prep(r, &ps.usageRecordsSince, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown FROM usage_records WHERE ended_at >= ? AND ended_at < ? ORDER BY ended_at ASC`)
+	prep(r, &ps.usageRecordsAll, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown FROM usage_records ORDER BY ended_at ASC LIMIT 65537`)
+	prep(r, &ps.usageHistoryUniform, `SELECT MIN((ended_at - ?) / ?, ?) AS pidx, provider, model, project_id, MAX(project), COUNT(*), SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), SUM(cost_usd), MAX(cost_unknown) FROM usage_records WHERE ended_at >= ? AND ended_at < ? GROUP BY pidx, provider, model, project_id ORDER BY pidx ASC`)
 	prep(r, &ps.usageTokens, `SELECT provider, SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens) FROM usage_records GROUP BY provider`)
 	prep(r, &ps.listMcpServers, `SELECT name, disabled, config, updated_at FROM mcp_servers WHERE scope = ? AND scope_id = ? ORDER BY name ASC`)
 	prep(r, &ps.listCloudNodes, `SELECT data FROM cloud_nodes ORDER BY rowid`)
@@ -3540,7 +3541,7 @@ func (c *storeCache) internUsageLocked(s string) (uint16, bool) {
 	return uint16(id), true
 }
 
-func (c *storeCache) noteUsageRecordSaved(endedAt int64, provider, model, projectID, project string, inTok, cachedTok, outTok int64, costUSD float64, inserted bool) {
+func (c *storeCache) noteUsageRecordSaved(endedAt int64, provider, model, projectID, project string, inTok, cachedTok, outTok int64, costUSD float64, costUnknown, inserted bool) {
 	c.mu.Lock()
 	c.usageGen++
 	c.usageTokensValid = false
@@ -3578,6 +3579,7 @@ func (c *storeCache) noteUsageRecordSaved(endedAt int64, provider, model, projec
 						cachedTok:  cachedTok,
 						outTok:     outTok,
 						costUSD:    costUSD,
+						unknown:    costUnknown,
 						provID:     provID,
 						modelID:    modelID,
 						projID:     projID,
