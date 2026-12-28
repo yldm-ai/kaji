@@ -89,6 +89,9 @@ func (opts BootOptions) landing(saved string) (NavSection, func(*AppState)) {
 	if opts.LaunchStudio && opts.LaunchSession == nil {
 		return NavStudio, nil
 	}
+	if saved == "" && opts.LaunchSession == nil {
+		return NavBotHub, nil
+	}
 	return LandingNav(saved)
 }
 
@@ -1642,7 +1645,7 @@ func (h *HomeState) SetMode(id string) {
 
 // Dispatch starts the dispatch bar's task in a new workspace of the picked project, with its own worktree when the switch is on, or in Count arena lanes. Unless stay, it opens the workspace (Fleet's lanes for an arena); with stay the user stays on Home with an empty bar, ready for the next task. It reports whether it started one.
 func (h *HomeState) Dispatch(stay bool) bool {
-	if _, ok := h.start(stay); !ok {
+	if _, ok := h.start(stay, ""); !ok {
 		return false
 	}
 	if stay {
@@ -1653,7 +1656,7 @@ func (h *HomeState) Dispatch(stay bool) bool {
 
 // DispatchQuick starts the dispatch bar's task as Dispatch does and leaves the window and its focus alone. It returns the key of the task's record, which stays in Dispatches when the task could not start. One session's answer goes to the quick task panel (QuickAnswer).
 func (h *HomeState) DispatchQuick() (string, bool) {
-	key, ok := h.start(true)
+	key, ok := h.start(true, "")
 	if ok {
 		if b, i := h.lookup(key); i >= 0 && b.Records[i].Count <= 1 {
 			h.quick.Set(QuickAnswer{Key: key, HostID: b.Records[i].HostID, Text: b.Records[i].Text})
@@ -1662,9 +1665,15 @@ func (h *HomeState) DispatchQuick() (string, bool) {
 	return key, ok
 }
 
+// DispatchBot pins this conversation to its bot's host without changing the user's placement preferences.
+func (h *HomeState) DispatchBot(id string) bool {
+	_, ok := h.start(false, id)
+	return ok
+}
+
 // start takes the task from the dispatch bar and launches it.
-func (h *HomeState) start(stay bool) (string, bool) {
-	r, ok := h.takeDispatch()
+func (h *HomeState) start(stay bool, botID string) (string, bool) {
+	r, ok := h.takeDispatchFor(botID)
 	if !ok {
 		return "", false
 	}

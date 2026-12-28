@@ -679,6 +679,12 @@ func (c *controlPage) near() []phone.StripItem {
 		}
 	}
 	var sessions []phone.StripItem
+	if app.Bots.BotSessions() {
+		for _, b := range app.Bots.SortedBots() {
+			sessions = append(sessions, phone.StripItem{ID: "bot-" + b.ID, Name: b.Name, Face: portraits.BotFace(app, b)})
+		}
+		return append(sessions, out...)
+	}
 	for _, p := range app.Providers.Get() {
 		if p.Enabled && p.Status == protocol.ProviderStatusReady {
 			sessions = append(sessions, phone.StripItem{ID: "provider-" + p.Provider, Name: cmp.Or(p.Label, p.Provider), Provider: p.Provider, Extends: p.Extends})
@@ -692,6 +698,8 @@ func (c *controlPage) strip(cx *core.Scope) core.Node {
 		to := navigation.ComposeTarget{}
 		if staff, ok := strings.CutPrefix(id, "staff-"); ok {
 			to.Staff = staff
+		} else if bot, ok := strings.CutPrefix(id, "bot-"); ok {
+			to.BotID = bot
 		} else {
 			to.Provider = strings.TrimPrefix(id, "provider-")
 		}

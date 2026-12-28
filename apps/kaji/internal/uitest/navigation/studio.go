@@ -1272,7 +1272,7 @@ func CampusLandscape(t *testing.T) {
 	fixture.InStudio(t)
 	app, _ := fixture.StartTestApp(t, 844, 390, nsgotest.Idiom(core.IdiomPhone))
 	app.WaitFor("id:tabbar", 6*time.Second)
-	app.WaitFor("id:control-room-surface", 5*time.Second)
+	app.WaitFor("id:team-surface", 5*time.Second)
 	if app.Exists("id:campus-gpu") || app.Exists("id:studio-gpu") {
 		t.Fatal("a compact window mounted the game")
 	}

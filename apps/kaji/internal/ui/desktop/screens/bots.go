@@ -66,7 +66,7 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})},
 		Children: []core.Node{
-			screens.ScreenHeader(cx, app, lucide.Crown, func() string { return locales.BotsSectionTitle(cx) }, headerTrailing),
+			screens.ScreenHeader(cx, app, lucide.UsersRound, func() string { return locales.PhoneTeam(cx) }, headerTrailing),
 			core.Show{
 				When: func() bool { return app.Bots.SelectedGroup() != nil },
 				Then: func(cx *core.Scope) core.Node {

@@ -31,6 +31,7 @@ const (
 // WorkTo is who new work goes to: a provider's session, someone of the company, a department, the least busy department (workAuto) or everyone (workAll). Its Key names it in test ids and among the recents.
 type WorkTo struct {
 	Key      string
+	BotID    string
 	Provider string
 	Staff    string
 	Room     string
@@ -105,7 +106,7 @@ func (w *WorkCompose) KeepUnsent(cx *core.Scope) {
 func (w *WorkCompose) Begin(cx *core.Scope, target navigation.ComposeTarget) {
 	h := w.App.Home
 	ordering := w.Form.Ordering.Get()
-	if ordering || target.Staff != "" || target.Provider != "" {
+	if ordering || target.BotID != "" || target.Staff != "" || target.Provider != "" {
 		// What waits for somebody else stays with them.
 		w.To.Set(WorkTo{})
 	}
@@ -138,14 +139,27 @@ func (w *WorkCompose) Begin(cx *core.Scope, target navigation.ComposeTarget) {
 		w.To.Set(workRoom(w.Form.Room().ID, w.Form.Floor.Get()))
 	case ordering:
 		w.Choose(cx, workRoom(w.Form.Room().ID, w.Form.Floor.Get()))
+	case target.BotID != "":
+		if t, ok := find("bot-" + target.BotID); ok {
+			w.Choose(cx, t)
+		}
 	case target.Staff != "":
 		if t, ok := find("staff-" + target.Staff); ok {
 			w.Choose(cx, t)
 		}
-	case target.Provider != "":
+	case target.Provider != "" && w.App.Bots.BotSessions():
+		if b := w.App.Bots.SessionBot(); b != nil {
+			w.Choose(cx, workBot(*b))
+		}
+	case target.Provider != "" && !w.App.Bots.BotSessions():
 		w.Choose(cx, WorkAgent(target.Provider))
-	case to.Key != "" && strings.TrimSpace(w.Read(to)) != "":
+	case to.Key != "" && strings.TrimSpace(w.Read(to)) != "" && (to.Provider == "" || to.BotID != "" || !w.App.Bots.BotSessions()):
 		w.Choose(cx, to)
+	case w.App.Bots.BotSessions():
+		w.To.Set(WorkTo{})
+		if b := w.App.Bots.PrimaryBot(); b != nil {
+			w.Choose(cx, workBot(*b))
+		}
 	default:
 		var next WorkTo
 		if p := h.Config.Get().Provider; p != "" {
@@ -178,7 +192,7 @@ func (w *WorkCompose) Line() {
 	}
 	// A department shows once it was written to.
 	rooms := slices.DeleteFunc(append(w.departments(), WorkTo{Key: workAuto}), func(t WorkTo) bool { return recent(t) == workRecents })
-	known := slices.Concat(rooms, w.People(), w.Sessions())
+	known := slices.Concat(w.Sessions(), rooms, w.People())
 	slices.SortStableFunc(known, func(a, b WorkTo) int { return cmp.Compare(recent(a), recent(b)) })
 	for _, t := range known {
 		if !slices.Contains(keys, t.Key) {
@@ -188,9 +202,28 @@ func (w *WorkCompose) Line() {
 	w.Lined.Set(append(keys, WorkAll))
 }
 
-// sessions are the providers that can start a session (tracked).
+func workBot(b protocol.Bot) WorkTo {
+	return WorkTo{Key: "bot-" + b.ID, BotID: b.ID, Provider: b.Provider}
+}
+
+func (w *WorkCompose) bot(id string) protocol.Bot {
+	for _, b := range w.App.Bots.Bots.Get() {
+		if b.ID == id {
+			return b
+		}
+	}
+	return protocol.Bot{}
+}
+
+// Sessions lists the bots of the connected host, with the legacy provider picker for hosts without bot sessions.
 func (w *WorkCompose) Sessions() []WorkTo {
 	var out []WorkTo
+	if w.App.Bots.BotSessions() {
+		for _, b := range w.App.Bots.SortedBots() {
+			out = append(out, workBot(b))
+		}
+		return out
+	}
 	for _, p := range w.App.Providers.Get() {
 		if p.Enabled && p.Status != protocol.ProviderStatusUnavailable {
 			out = append(out, WorkAgent(p.Provider))
@@ -201,7 +234,9 @@ func (w *WorkCompose) Sessions() []WorkTo {
 
 // people are the company's staff and bots, the least busy first (tracked).
 func (w *WorkCompose) People() []WorkTo {
-	list := slices.DeleteFunc(slices.Clone(w.Desk.Now()), func(e companydata.ControlEmployee) bool { return e.Standalone })
+	list := slices.DeleteFunc(slices.Clone(w.Desk.Now()), func(e companydata.ControlEmployee) bool {
+		return e.Standalone || w.App.Bots.BotSessions() && e.StaffRecord == nil && e.BotID != ""
+	})
 	busy := func(e companydata.ControlEmployee) int {
 		switch {
 		case e.OffDuty:
@@ -240,6 +275,8 @@ func (w *WorkCompose) everyone() []WorkTo {
 
 func (w *WorkCompose) name(cx *core.Scope, t WorkTo) string {
 	switch {
+	case t.BotID != "":
+		return w.bot(t.BotID).Name
 	case t.Provider != "":
 		if p := w.App.ProviderByID(t.Provider); p != nil {
 			return cmp.Or(p.Label, p.Provider)
@@ -266,6 +303,8 @@ func WorkFace(e companydata.ControlEmployee) string {
 func (w *WorkCompose) item(cx *core.Scope, t WorkTo) phone.StripItem {
 	out := phone.StripItem{ID: t.Key, Name: w.name(cx, t)}
 	switch {
+	case t.BotID != "":
+		out.Face = portraits.BotFace(w.App, w.bot(t.BotID))
 	case t.Provider != "":
 		out.Provider, out.Extends = t.Provider, w.App.ProviderExtends(t.Provider)
 	case t.Staff != "":
@@ -388,6 +427,10 @@ func (w *WorkCompose) Choose(cx *core.Scope, t WorkTo) {
 		w.Form.Ordering.Set(false)
 		if from.Order() && project != "" {
 			w.App.Home.SetProject(project)
+		}
+		if t.BotID != "" {
+			w.App.Bots.SessionRecipient.Set(t.BotID)
+
 		}
 		if t.Provider != "" && t.Provider != w.App.Home.Config.Get().Provider {
 			w.App.Home.SetProvider(t.Provider)
@@ -520,8 +563,11 @@ func (w *WorkCompose) ready() bool {
 		return false
 	}
 	switch {
+	case to.BotID != "":
+		b := w.bot(to.BotID)
+		return b.ID != "" && !b.Paused && w.App.Bots.BotSessions() && !h.Uploading() && (h.Project() != nil || len(h.Attachments()) == 0)
 	case !to.Order() && to.Key != WorkAll:
-		return h.Project() != nil && !h.Uploading()
+		return !w.App.Bots.BotSessions() && h.Project() != nil && !h.Uploading()
 	case w.Desk.Deps.Game.Busy.Get() || !w.Desk.Deps.Game.Ready.Get():
 		return false
 	case to.Key == WorkAll:
@@ -543,6 +589,14 @@ func (w *WorkCompose) send(cx *core.Scope) {
 	}
 	app, to := w.App, w.To.GetUntracked()
 	switch {
+	case to.BotID != "" && core.Untracked(cx, app.Home.Project) == nil:
+		text := core.Untracked(cx, app.Home.Draft)
+		app.Home.SetDraft("")
+		w.sent(cx)
+		w.Close()
+		app.Bots.ActiveTab.Set(state.BotTabHome)
+		app.Bots.SelectBot(to.BotID)
+		app.Bots.ChatWithOptions(to.BotID, text, true)
 	case to.Key == WorkAll:
 		text := strings.TrimSpace(w.All.GetUntracked())
 		w.Desk.BroadcastText.Set(text)
@@ -560,7 +614,7 @@ func (w *WorkCompose) send(cx *core.Scope) {
 		if !core.Untracked(cx, app.HomeShown) {
 			app.ActiveNav.Set(state.NavHome)
 		}
-		if app.Home.Dispatch(false) {
+		if app.Home.DispatchBot(to.BotID) {
 			w.sent(cx)
 			w.Close()
 		}
@@ -657,7 +711,7 @@ func (w *WorkCompose) chips(cx *core.Scope) core.Node {
 		}}
 	}
 	small := phone.TypeBody.Merge(core.Style{FontSize: 14, LineHeight: 20, FontWeight: ui.Medium, MaxWidth: core.Pt(180)})
-	missing := func() bool { return !w.To.Get().Order() && w.project() == "" }
+	missing := func() bool { return w.To.Get().BotID == "" && !w.To.Get().Order() && w.project() == "" }
 	project := func() string {
 		id := w.project()
 		if name := phone.ProjectName(w.App, id); name != "" {

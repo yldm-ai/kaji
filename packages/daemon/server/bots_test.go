@@ -1051,6 +1051,68 @@ func TestBotGroupChatEndToEndAutoRepliesAndHandoffs(t *testing.T) {
 	}
 }
 
+func TestPhoneBotSessions(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	other, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Reviewer", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{EnsurePrimary: true})
+			if err != nil || !b.IsPrimary || b.ID == other.ID || b.LookAroundEnabled {
+				t.Errorf("default bot = %+v, %v", b, err)
+			}
+		})
+	}
+	wg.Wait()
+	list, err := cl.ListBots(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("bots = %d, %v", len(list), err)
+	}
+	if _, err := cl.SetPrimaryBot(ctx, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cl.CreateBot(ctx, protocol.BotCreateRequest{EnsurePrimary: true})
+	if err != nil || got.ID != other.ID {
+		t.Fatalf("selected primary = %s, %v", got.ID, err)
+	}
+	dir := t.TempDir()
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: dir, Name: "Harbor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := protocol.CreateWorkspaceRequest{BotID: other.ID, ProjectID: proj.ID, Cwd: dir, IdempotencyKey: "phone-bot-session-0001", InitialSession: &protocol.SessionConfig{Provider: "invalid"}, InitialPrompt: "Review the calendar"}
+	res, err := cl.CreateWorkspace(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := res.Session; s == nil || s.Provider != "demo" || s.Labels["kaji.bot_id"] != other.ID || s.Labels["kaji.bot_role"] != "project" || s.WorkspaceID != res.Workspace.ID {
+		t.Fatalf("wrong bot project session: %+v", s)
+	}
+	retry, err := cl.CreateWorkspace(ctx, req)
+	if err != nil || retry.Session == nil || retry.Session.ID != res.Session.ID {
+		t.Fatalf("replay = %+v, %v", retry, err)
+	}
+	next, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: res.Workspace.ID, BotID: other.ID, Prompt: "New conversation", IdempotencyKey: "next-bot-session-0001"})
+	if err != nil || next.ID == res.Session.ID || next.Labels["kaji.bot_id"] != other.ID {
+		t.Fatalf("next session = %+v, %v", next, err)
+	}
+	req.BotID = "missing"
+	req.IdempotencyKey = "phone-bot-session-0002"
+	if _, err := cl.CreateWorkspace(ctx, req); err == nil {
+		t.Fatal("missing bot started a provider session")
+	}
+}
+
 func TestPrimaryBotRPCAndEvents(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 

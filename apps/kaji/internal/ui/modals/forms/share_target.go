@@ -26,6 +26,13 @@ func ShareWorkspaces(app *state.AppState) []ui.Option[string] {
 
 // ShareProviders are what the session a share starts can run on.
 func ShareProviders(app *state.AppState) []ui.Option[string] {
+	if app.Bots.BotSessions() {
+		var list []ui.Option[string]
+		for _, b := range app.Bots.SortedBots() {
+			list = append(list, ui.Option[string]{Value: b.ID, Label: b.Name})
+		}
+		return list
+	}
 	var opts []ui.Option[string]
 	for _, p := range app.Providers.Get() {
 		// The host refuses the first message to an agent that is switched off.
@@ -45,6 +52,12 @@ func ShareProviders(app *state.AppState) []ui.Option[string] {
 func ShareProvider(app *state.AppState, provider *core.Signal[string]) string {
 	if p := provider.Get(); p != "" {
 		return p
+	}
+	if app.Bots.BotSessions() {
+		if b := app.Bots.PrimaryBot(); b != nil {
+			return b.ID
+		}
+		return ""
 	}
 	return app.ComposerProvider.Get()
 }

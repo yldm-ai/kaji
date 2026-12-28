@@ -117,7 +117,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 								// The chips wrap rather than run under Send in a narrow window.
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 4, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 								Children: []core.Node{
-									HomeConfigMenu(cx, app),
+									taskRecipient(cx, app),
 									homeWorktreeSwitch(cx, app),
 									homeCountMenu(cx, app),
 								},
@@ -277,7 +277,7 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 						LabelFunc:       func() string { return locales.ShellOnboardFirstTask(cx) },
 						PlaceholderFunc: func() string { return locales.HomeDispatchPlaceholder(cx) }},
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
-						HomeConfigMenu(cx, app),
+						taskRecipient(cx, app),
 						core.Show{When: func() bool { p := h.Project(); return h.GitMissing.Get() || p != nil && p.IsGitRepo }, Then: func(cx *core.Scope) core.Node { return homeWorktreeSwitch(cx, app) }},
 					}},
 					SignedOutNotice(cx, app, signIn),
@@ -299,6 +299,12 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 			}}
 		},
 	}
+}
+
+func taskRecipient(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Show{When: func() bool { return app.Bots.BotSessions() && app.Home.Count.Get() == 1 && !app.Home.Placed() }, Then: func(cx *core.Scope) core.Node {
+		return workspace.BotRecipient(cx, app, "home-recipient")
+	}, Else: func(cx *core.Scope) core.Node { return HomeConfigMenu(cx, app) }}
 }
 
 // HomeConfigMenu picks the new session's provider, and in submenus its model and mode.

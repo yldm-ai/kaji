@@ -17,6 +17,36 @@ func dispatchHome(t *testing.T, disk mapBackend) *HomeState {
 	return s.Home
 }
 
+func TestSessionRecipientStaysWithReceipt(t *testing.T) {
+	h := dispatchHome(t, mapBackend{})
+	s := h.app
+	info := s.ServerInfo.GetUntracked()
+	info.Features.BotSessions = true
+	s.ServerInfo.Set(info)
+	s.Bots.Bots.Set([]protocol.Bot{{ID: "main", IsPrimary: true, Provider: "demo"}, {ID: "reviewer", Provider: "codex"}})
+	h.SetDraft("Review")
+	first, ok := h.takeDispatch()
+	if !ok || first.BotID != "main" || first.Provider != "demo" {
+		t.Fatalf("default = %+v", first)
+	}
+	if !h.RestoreDispatch(first.Key) {
+		t.Fatal("restore failed")
+	}
+	s.Bots.SessionRecipient.Set("reviewer")
+	next, ok := h.takeDispatch()
+	if !ok || next.Key == first.Key || next.BotID != "reviewer" || next.Provider != "codex" {
+		t.Fatalf("selection = %+v", next)
+	}
+	s.Bots.SessionRecipient.Set("")
+	if !h.RestoreDispatch(next.Key) {
+		t.Fatal("restore failed")
+	}
+	replayed, ok := h.takeDispatch()
+	if !ok || replayed.Key != next.Key || replayed.BotID != next.BotID {
+		t.Fatalf("replay = %+v", replayed)
+	}
+}
+
 func TestNewTaskWaitsForDirectory(t *testing.T) {
 	for _, action := range []string{"existing", "empty", "navigate", "switch"} {
 		t.Run(action, func(t *testing.T) {

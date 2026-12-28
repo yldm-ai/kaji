@@ -65,6 +65,9 @@ func (s *AppState) callOnHost(host string, window time.Duration, fn func(context
 func (s *AppState) requestWorkspace(req protocol.CreateWorkspaceRequest) (resp protocol.CreateWorkspaceResponse, err error) {
 	err = s.callAcrossReconnect(creationTimeout, func(ctx context.Context, cl *client.Client) error {
 		var err error
+		if req.BotID != "" && !cl.ServerInfo().Features.BotSessions {
+			return errors.New("host does not support bot sessions")
+		}
 		resp, err = cl.CreateWorkspace(ctx, req)
 		return err
 	})

@@ -610,7 +610,9 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 	}
 	// One ID per message, made before the first attempt, so the outbox resends it as the same message.
 	messageID := newClientMessageID()
+	var botID string
 	if sessionID == "" {
+		botID = core.Untracked(s.Scope, s.Bots.sessionTarget)
 		messageID = newIdempotencyKey(protocol.CreationKindSession)
 		config.Rules = s.taskRules(s.projectForTask(wsID, ""))
 		config.ProfileID = s.SelectedProfileID.GetUntracked()
@@ -620,6 +622,7 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 			e := OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments}
 			if sessionID == "" {
 				cfg := config
+				e.BotID = botID
 				e.WorkspaceID, e.Config = wsID, &cfg
 			}
 			return e
@@ -665,6 +668,7 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 		go func() {
 			if sessionID == "" {
 				createReq := protocol.CreateSessionRequest{
+					BotID:          botID,
 					WorkspaceID:    wsID,
 					Config:         config,
 					Prompt:         text,

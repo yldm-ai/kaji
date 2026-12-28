@@ -81,6 +81,7 @@ func ConnectorProject(t *testing.T) {
 		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	phone := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
+	fixture.PressMobileTab(phone, "tab-control")
 	desktop.WaitFor("id:sidebar-bot-"+b.Handle, 10*time.Second)
 	desktop.Press("id:nav-home")
 	desktop.WaitFor("id:home-surface", 5*time.Second)
