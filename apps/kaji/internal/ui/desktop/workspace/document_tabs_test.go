@@ -3,6 +3,7 @@
 package workspace
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -135,5 +136,87 @@ func TestWorkbenchSessionTabGeometry(t *testing.T) {
 		if got := frames(); got != before {
 			t.Errorf("select %s moved visible tabs from %+v to %+v", id, before, got)
 		}
+	}
+}
+
+func TestWorkbenchCloseSessionTabs(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Workbench"}, {ID: "x", Title: "Second"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "a", WorkspaceID: "w", Title: "Review dependencies"},
+			{ID: "b", WorkspaceID: "w", Title: "Export"},
+			{ID: "c", WorkspaceID: "w", Title: "Release notes"},
+		})
+		s.SelectedWorkspaceID.Set("w")
+		s.SelectedSessionID.Set("b")
+		s.ActivePane.Set(state.PaneChat)
+		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, chat.NewConversationState(cx))
+		return documentTabs(cx, s, c)
+	}, nsgotest.Size(900, 320), nsgotest.Idiom(core.IdiomDesktop))
+	check := func(selected, visible string) {
+		t.Helper()
+		app.Settle()
+		app.Post(func() {
+			if got := s.SelectedSessionID.GetUntracked(); got != selected {
+				t.Errorf("selection = %q, want %q", got, selected)
+			}
+			sessions := s.Sessions.GetUntracked()
+			if len(sessions) != 3 || sessions[0].Archived || sessions[1].Archived || sessions[2].Archived {
+				t.Error("closing tabs changed session history")
+			}
+		})
+		for _, id := range []string{"a", "b", "c"} {
+			if app.Exists("id:session-tab-"+id) != strings.Contains(visible, id) {
+				t.Fatalf("tab %s visibility disagrees with %q", id, visible)
+			}
+		}
+	}
+	check("b", "abc")
+	app.Press("id:session-tab-close-a")
+	check("b", "bc")
+	app.Press("id:session-tab-close-b")
+	check("c", "c")
+	app.Press("id:session-tabs-restore")
+	app.Settle()
+	app.Screenshot("tabs/restore")
+	if f := app.Find("id:session-tab-restore-a").WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > 900 {
+		t.Errorf("restore menu clipped: %+v", f)
+	}
+	app.Press("id:session-tab-restore-a")
+	check("a", "ac")
+	app.Press("id:session-tab-c")
+	app.Press("id:session-tab-close-c")
+	check("a", "a")
+	app.Press("id:session-tab-close-a")
+	check("", "")
+	app.Post(func() { s.SelectWorkspace("x") })
+	app.Settle()
+	if app.Exists("id:session-tabs-restore") {
+		t.Fatal("another workspace inherited closed tabs")
+	}
+	app.Post(func() { s.SelectWorkspace("w") })
+	check("", "")
+	app.Post(func() { s.SelectSession("b") })
+	check("b", "b")
+	app.Post(func() { s.SelectSession("a") })
+	check("a", "ab")
+	app.RightClick("id:session-tab-a")
+	app.Settle()
+	app.Press("id:session-tab-a-close-right")
+	check("a", "a")
+	app.Resize(320, 320)
+	app.Settle()
+	closeButton := app.Find("id:session-tab-close-a").WindowFrame()
+	add := app.Find("id:ws-new-tab").WindowFrame()
+	if closeButton.Origin.X < 0 || closeButton.Origin.X+closeButton.Size.Width > add.Origin.X {
+		t.Errorf("narrow tab close button %+v reaches the new tab button %+v", closeButton, add)
+	}
+	app.Press("id:session-tabs-restore")
+	app.Settle()
+	if f := app.Find("id:session-tab-restore-b").WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > 320 {
+		t.Errorf("narrow restore menu clipped: %+v", f)
 	}
 }
