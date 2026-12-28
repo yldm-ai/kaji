@@ -21,12 +21,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
-// joinFakeSSH stands in for the ssh client: the tunnel leads to a daemon on this machine once $HOME/running is there, a remote command runs here, and a host's name says what is wrong with it. The answer of slow-box waits for $HOME/answer.
+// joinFakeSSH stands in for the ssh client: the tunnel leads to a daemon on this machine once $HOME/running is there, a remote command runs here, and a host's name says what is wrong with it. The answer of slow-box waits for $HOME/answer. new-box is a host that this computer has never seen and that lets it in with a password alone.
 const joinFakeSSH = `#!/bin/sh
 w=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    -o|-p) shift 2 ;;
+    -G) exit 0 ;;
+    -o) case "$2" in StrictHostKeyChecking=ask) ask=1 ;; PubkeyAuthentication=no) password=1 ;; esac; shift 2 ;;
+    -p) shift 2 ;;
     -W) w=${2##*:}; shift 2 ;;
     -*) shift ;;
     *) break ;;
@@ -36,6 +38,20 @@ host=$1; shift
 case "$host" in
   dev@locked-box) echo "$host: Permission denied (publickey)." >&2; exit 255 ;;
   gone-box) echo "ssh: connect to host $host port 22: No route to host" >&2; exit 255 ;;
+  dev@new-box)
+    if [ -n "$ask" ] && [ ! -f "$HOME/known" ]; then
+      "$SSH_ASKPASS" "The authenticity of host 'new-box (10.0.0.8)' can't be established.
+ED25519 key fingerprint is SHA256:newkey.
+Are you sure you want to continue connecting (yes/no/[fingerprint])? " > "$HOME/said"
+      [ "$(cat "$HOME/said")" != SHA256:newkey ] || touch "$HOME/known"
+    fi
+    if [ ! -f "$HOME/known" ]; then echo "Host key verification failed." >&2; exit 255; fi
+    if [ -n "$password" ]; then
+      "$SSH_ASKPASS" "$host's password: " > "$HOME/said"
+      [ "$(cat "$HOME/said")" != "correct horse" ] || touch "$HOME/in"
+    fi
+    rm -f "$HOME/said"
+    if [ ! -f "$HOME/in" ]; then echo "$host: Permission denied (publickey,password)." >&2; exit 255; fi ;;
   slow-box)
     while [ -d "$HOME" ] && [ ! -f "$HOME/answer" ]; do sleep 0.05; done
     echo "ssh: Could not resolve hostname $host" >&2; exit 255 ;;
@@ -343,5 +359,42 @@ func TestAddingAnSSHHostWithAWrongPasswordKeepsItsOwn(t *testing.T) {
 	j.closed(t)
 	if hosts := j.sshHosts(); len(hosts) != 1 || hosts[0].ID != kept.ID || hosts[0].Token != "example-secret" {
 		t.Fatalf("saved hosts = %+v", hosts)
+	}
+}
+
+func TestANewSSHHostIsTrustedAndSignedInToOnce(t *testing.T) {
+	j := startSSHJoinTest(t)
+	j.touch(t, "running")
+	j.add(t, "New box", "dev@new-box", 0, "")
+	first := j.failed(t)
+	if want := (sshtunnel.HostKey{Host: "new-box (10.0.0.8)", Type: "ED25519", Fingerprint: "SHA256:newkey"}); first.HostKey != want || first.CanSignIn() {
+		t.Fatalf("the question about the key is %+v", first)
+	}
+	if _, err := os.Stat(filepath.Join(j.home, "known")); err == nil {
+		t.Fatal("the key is trusted before the user said so")
+	}
+	j.app.Post(j.s.TrustSSHHostKey)
+	j.app.Settle()
+	locked := j.failed(t)
+	if !locked.CanSignIn() || !locked.KeyMissing || locked.SignInRefused {
+		t.Fatalf("after the key: %+v", locked)
+	}
+	j.app.Post(func() { j.s.SignInSSHHost("wrong") })
+	j.app.Settle()
+	if refused := j.failed(t); !refused.CanSignIn() || !refused.SignInRefused || strings.Contains(refused.Err, "wrong") {
+		t.Fatalf("a wrong password: %+v", refused)
+	}
+	j.app.Post(func() { j.s.SignInSSHHost("correct horse") })
+	j.app.Settle()
+	j.closed(t)
+	mine, err := os.ReadFile(filepath.Join(j.home, ".ssh", "id_ed25519.pub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(j.home, ".ssh", "authorized_keys")); err != nil || string(got) != string(mine) {
+		t.Fatalf("the host has the keys %q, %v", got, err)
+	}
+	if hosts := j.sshHosts(); len(hosts) != 1 || hosts[0].Token != "" {
+		t.Fatalf("saved hosts: %+v", hosts)
 	}
 }
