@@ -43,6 +43,7 @@ func equalBot(a, b protocol.Bot) bool {
 		a.OpenItemsCount == b.OpenItemsCount &&
 		a.OpenSuggestions == b.OpenSuggestions &&
 		a.ActiveWorkers == b.ActiveWorkers &&
+		a.Order == b.Order &&
 		sidebar.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		sidebar.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
