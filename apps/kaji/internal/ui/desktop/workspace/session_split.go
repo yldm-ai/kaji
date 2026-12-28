@@ -173,6 +173,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneSplit) },
 						Children: []core.Node{
 							queueRecovery(cx, app, sessionID),
+							messageHeld(cx, app, sessionID),
 							messageEditing(cx, app, sessionID),
 							chatRecipient(cx, app, sessionID, "split"),
 							workspace.PromptImprovement{App: app, Pane: state.ChatPaneSplit}.Line(cx),
@@ -201,7 +202,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								SendLabelFunc:      func() string { return locales.SessionSend(cx) },
 								StopLabelFunc:      func() string { return locales.SessionStop(cx) },
 								Running:            conversation.Running,
-								SendDisabled:       func() bool { return len(uploads()) > 0 },
+								SendDisabled:       func() bool { return app.Chat.SendBlocked(sessionID()) },
 								OnSend:             send,
 								OnStop:             app.StopSplitSession,
 								Trailing:           func(cx *core.Scope) core.Node { return large.Button(cx, "session-split-large", editor) },

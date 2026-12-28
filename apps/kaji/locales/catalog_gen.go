@@ -650,6 +650,7 @@ var Parameters = map[string][]string{
 	"OutboxSendFailed":                  {"error_"},
 	"ShareTooManyItems":                 {"count"},
 	"ComposerAttachmentTooLarge":        {"name", "limit"},
+	"ComposerHeld":                      {"count"},
 	"ComposerAttachmentMissing":         {"name"},
 	"ComposerAttachmentFailed":          {"name", "error_"},
 	"ComposerStashFull":                 {"limit"},
@@ -1441,6 +1442,7 @@ type Translation struct {
 	OutboxSendFailed                  func(error_ string) string
 	ShareTooManyItems                 func(count int) string
 	ComposerAttachmentTooLarge        func(name string, limit string) string
+	ComposerHeld                      func(count int) string
 	ComposerAttachmentMissing         func(name string) string
 	ComposerAttachmentFailed          func(name string, error_ string) string
 	ComposerStashFull                 func(limit string) string
@@ -4190,6 +4192,8 @@ const (
 	textShareRemoveFile
 	textShareFilesUnsupported
 	textComposerAttachmentUploading
+	textComposerHeldBack
+	textComposerHeldFirst
 	textComposerAttachmentRetry
 	textComposerStash
 	textComposerStashList
@@ -8624,6 +8628,8 @@ var keyOfText = [numTexts]string{
 	"shareRemoveFile",
 	"shareFilesUnsupported",
 	"composerAttachmentUploading",
+	"composerHeldBack",
+	"composerHeldFirst",
 	"composerAttachmentRetry",
 	"composerStash",
 	"composerStashList",
@@ -13056,6 +13062,8 @@ Send
 Remove file
 files cannot be shared into this version of Kaji
 An attachment is still uploading. Send again once it is there.
+Take back
+The message before is still waiting for its files.
 Try again
 Stash prompt
 Stashed prompts
@@ -17488,6 +17496,8 @@ Kaji に共有
 ファイルを削除
 このバージョンの Kaji ではファイルを共有できません
 添付をアップロード中です。完了してからもう一度送信してください
+取り消す
+前のメッセージがまだファイルの到着を待っています。
 再試行
 プロンプトを退避
 退避したプロンプト
@@ -21920,6 +21930,8 @@ Kaji 自带同名技能
 移除文件
 此版本的 Kaji 无法接收分享的文件
 附件还在上传，完成后再发送
+收回
+上一条消息还在等文件传完。
 重试
 暂存提示词
 暂存的提示词
@@ -24464,6 +24476,7 @@ func init() {
 		i18n.MessageSpec{Key: "outboxSendFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shareTooManyItems", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "composerAttachmentTooLarge", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerHeld", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "composerAttachmentMissing", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerAttachmentFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerStashFull", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
@@ -26231,6 +26244,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerAttachmentTooLarge != nil {
 		s.ComposerAttachmentTooLarge = t.ComposerAttachmentTooLarge
+	}
+	if t.ComposerHeld != nil {
+		s.ComposerHeld = t.ComposerHeld
 	}
 	if t.ComposerAttachmentMissing != nil {
 		s.ComposerAttachmentMissing = t.ComposerAttachmentMissing
@@ -69377,6 +69393,87 @@ func ComposerAttachmentUploading(cx *core.Scope) string {
 func (msgs Messages) ComposerAttachmentUploading() string {
 	return msgs.text(textComposerAttachmentUploading)
 }
+
+// ComposerHeld says "{count, plural, one {Goes when its file is there} other {Goes when its # files are there}}"
+// in the language the app shows under cx.
+func ComposerHeld(cx *core.Scope, count int) string { return For(cx).ComposerHeld(count) }
+
+// ComposerHeld is the package's ComposerHeld in the language of msgs.
+func (msgs Messages) ComposerHeld(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerHeld(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerHeld", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerHeld; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerHeld", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerHeld; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Goes when its file is there")
+			default:
+				b.WriteString("Goes when its ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files are there")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("ファイル ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件が届きしだい送信します")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件传完后发送")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ComposerHeldBack says "Take back"
+// in the language the app shows under cx.
+func ComposerHeldBack(cx *core.Scope) string { return textFor(cx, textComposerHeldBack) }
+
+// ComposerHeldBack is the package's ComposerHeldBack in the language of msgs.
+func (msgs Messages) ComposerHeldBack() string { return msgs.text(textComposerHeldBack) }
+
+// ComposerHeldFirst says "The message before is still waiting for its files."
+// in the language the app shows under cx.
+func ComposerHeldFirst(cx *core.Scope) string { return textFor(cx, textComposerHeldFirst) }
+
+// ComposerHeldFirst is the package's ComposerHeldFirst in the language of msgs.
+func (msgs Messages) ComposerHeldFirst() string { return msgs.text(textComposerHeldFirst) }
 
 // ComposerAttachmentMissing says "{name} was not attached. Try again or remove it first."
 // in the language the app shows under cx.

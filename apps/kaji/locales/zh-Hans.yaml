@@ -5819,6 +5819,12 @@ composerAttachmentTooLarge:
   message: "{name} 超过 {limit}"
 composerAttachmentUploading:
   message: 附件还在上传，完成后再发送
+composerHeld:
+  message: "{count, plural, other {# 个文件传完后发送}}"
+composerHeldBack:
+  message: "收回"
+composerHeldFirst:
+  message: "上一条消息还在等文件传完。"
 composerAttachmentMissing:
   message: "{name} 未能添加。请先重试或移除它。"
 composerAttachmentRetry:
