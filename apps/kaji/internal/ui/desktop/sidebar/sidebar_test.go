@@ -483,7 +483,7 @@ func TestDesktopCheckoutIdentity(t *testing.T) {
 		t.Error("the active host belongs in the footer and a unique title needs no qualifier")
 	}
 	for i, want := range []string{"#0000", "reports", "#0002"} {
-		if !app.Exists(fmt.Sprintf("id:ws-row-ws-%04d >> text:%s", i, want)) {
+		if app.Find(fmt.Sprintf("id:ws-identity-ws-%04d", i)).Text != want {
 			t.Errorf("duplicate checkout %d missing %q", i, want)
 		}
 	}

@@ -29,9 +29,11 @@ func TestNestedSwitchActsOnTheRowsThatShow(t *testing.T) {
 	}, nsgotest.Size(300, 900), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}))
 	left := func(id string) core.Points { return app.Find("id:ws-row-" + id).WindowFrame().Origin.X }
 	for _, nested := range []bool{false, true, false} {
-		if err := s.Shell.SidebarNested.Set(nested); err != nil {
-			t.Fatal(err)
-		}
+		app.Post(func() {
+			if err := s.Shell.SidebarNested.Set(nested); err != nil {
+				t.Error(err)
+			}
+		})
 		app.Settle()
 		if got := app.Exists("id:ws-tree-toggle-parent"); got != nested {
 			t.Errorf("nested %t: the parent offers to collapse: %t", nested, got)
