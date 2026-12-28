@@ -116,6 +116,9 @@ func ArchivedConversations(t *testing.T) {
 
 	// 4. The time after which finished ones are archived.
 	app.Post(func() { st.OpenSetting("general.archive-finished") })
+	app.WaitFor("id:settings-archive-finished >> text:Off", 5*time.Second)
+	app.Press("id:settings-archive-finished")
+	app.Press("id:settings-archive-finished-1")
 	app.WaitFor("id:settings-archive-finished >> text:After 1 day", 5*time.Second)
 	app.Press("id:settings-archive-finished")
 	app.Press("id:settings-archive-finished-0")

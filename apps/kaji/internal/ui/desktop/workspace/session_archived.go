@@ -1,6 +1,9 @@
 package workspace
 
 import (
+	"context"
+	"time"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -9,8 +12,31 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// The live directory omits archived sessions. Read only this draft's workspace without adding history to the active directory.
+func workspaceHistory(cx *core.Scope, app *state.AppState) *core.Resource[[]protocol.SessionSnapshot] {
+	type request struct {
+		client    *client.Client
+		workspace string
+	}
+	return core.NewResource(cx, func() (request, bool) {
+		app.ActiveHostID.Get()
+		app.ConnGen.Get()
+		ws := app.SelectedWorkspaceID.Get()
+		if ws == "" || app.SelectedSessionID.Get() != "" || app.ConnStatus.Get() != "connected" {
+			return request{}, false
+		}
+		cl := app.Client()
+		return request{cl, ws}, cl != nil
+	}, func(ctx context.Context, q request, _ core.ResourceInfo) ([]protocol.SessionSnapshot, error) {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		return q.client.ListSessions(ctx, q.workspace, true)
+	})
+}
 
 // sessionArchivedCallout says over an archived conversation that it is one, and takes it back into the lists or deletes it for good.
 func sessionArchivedCallout(cx *core.Scope, app *state.AppState) core.Node {

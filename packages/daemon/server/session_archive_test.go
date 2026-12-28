@@ -50,6 +50,13 @@ func archivePass(t *testing.T, d *Daemon, after time.Duration) {
 	}
 }
 
+func archiveAfterDay(t *testing.T, d *Daemon) {
+	t.Helper()
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ArchiveFinishedAfter = "24h" }); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFinishedSessionsAreArchived(t *testing.T) {
 	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
 	folder, local, clean, landed := finishedIn(t, d, t.TempDir()), finishedIn(t, d, seedCheckoutRepo(t)), remoteRepo(t), remoteRepo(t)
@@ -73,6 +80,11 @@ func TestFinishedSessionsAreArchived(t *testing.T) {
 		t.Errorf("%d active sessions, want the running one and the one without a message", n)
 	}
 
+	archivePass(t, d, 90*24*time.Hour)
+	if n := len(d.sessions.List("", false)); n != 6 {
+		t.Fatalf("default settings left %d sessions, want 6", n)
+	}
+	archiveAfterDay(t, d)
 	archivePass(t, d, 23*time.Hour)
 	if n := len(d.sessions.List("", false)); n != 6 {
 		t.Fatalf("%d sessions left before the time has passed, want 6", n)
@@ -113,6 +125,7 @@ esac
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	archiveAfterDay(t, d)
 	branch := func(name string) string {
 		repo := remoteRepo(t)
 		gitCmd(t, repo, "checkout", "-b", name)
@@ -175,6 +188,7 @@ esac
 // A session something comes back to is left alone, without a reason beside it, as nothing is asked of the user.
 func TestSessionsInUseAreNotArchived(t *testing.T) {
 	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	archiveAfterDay(t, d)
 	label := func(key, value string) func(*protocol.CreateSessionRequest) {
 		return func(r *protocol.CreateSessionRequest) { r.Config.Labels = map[string]string{key: value} }
 	}
@@ -245,6 +259,7 @@ func TestArchiveFinishedAfterOverTheWire(t *testing.T) {
 func TestControlCenterFollowsAutoArchive(t *testing.T) {
 	center, cl, events := startControlCenter(t, "[session.state]")
 	host := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
+	archiveAfterDay(t, host)
 	addControlHost(t, center, cl, "alpha", host)
 	repo := remoteRepo(t)
 	writeFile(t, repo, "app.txt", "changed\n")
