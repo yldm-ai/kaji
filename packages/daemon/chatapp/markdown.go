@@ -3,6 +3,7 @@
 package chatapp
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/go-telegram/bot/models"
@@ -251,6 +252,73 @@ func plainNode(n ast.Node, src []byte) string {
 		return ""
 	}
 	return plainText(n, src)
+}
+
+// asMarkdown is text for a service that takes Markdown, with each line on a line of its own, and false when text has no formatting or something that the service would not show as it is meant. Pictures, HTML and links that are no web address are never sent as formatting: they would let an answer load a picture, call a person or put words into the mouth of whoever presses them.
+func asMarkdown(answer string, shows func(n ast.Node, src []byte) bool) (string, bool) {
+	src := []byte(answer)
+	doc := markdown.Parse(text.NewReader(src))
+	if !formatted(doc) {
+		return "", false
+	}
+	var b strings.Builder
+	last := 0
+	err := ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		ok := true
+		switch n := n.(type) {
+		case *ast.Text:
+			if end := n.Segment.Stop; n.SoftLineBreak() && end >= last && end <= len(answer) {
+				b.WriteString(answer[last:end] + "  ")
+				last = end
+			}
+		case *ast.Link:
+			ok = webLink(n.Destination)
+		case *ast.Heading:
+			// One underlined with = or - is not known to either service.
+			ok = n.Pos() >= 0 && strings.HasPrefix(answer[n.Pos():], "#")
+		case *ast.Image, *ast.RawHTML, *ast.HTMLBlock, *ast.CodeBlock:
+			ok = false
+		}
+		if !ok || !shows(n, src) {
+			return ast.WalkStop, errNotShown
+		}
+		return ast.WalkContinue, nil
+	})
+	if err != nil {
+		return "", false
+	}
+	return b.String() + answer[last:], true
+}
+
+var errNotShown = errors.New("not shown")
+
+// dingtalkShows reports whether n is among what DingTalk names for its Markdown. Code, tables and struck words are not.
+func dingtalkShows(n ast.Node, src []byte) bool {
+	switch n := n.(type) {
+	case *ast.Document, *ast.Paragraph, *ast.TextBlock, *ast.Text, *ast.String, *ast.Heading, *ast.Emphasis, *ast.Blockquote, *ast.List, *ast.ListItem, *ast.ThematicBreak:
+		return true
+	case *ast.Link:
+		return n.Reference == nil
+	case *ast.CodeSpan:
+		// A word between its marks reads well, as long as nothing in it is taken for formatting.
+		return !strings.ContainsAny(plainText(n, src), "*_[]<>#`~")
+	}
+	return false
+}
+
+// firstWords is the beginning of an answer in one line, for the list of conversations.
+func firstWords(answer string, limit int) string {
+	src := []byte(answer)
+	doc := markdown.Parse(text.NewReader(src))
+	for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
+		if line := strings.Join(strings.Fields(plainText(n, src)), " "); line != "" {
+			return line[:unitsEnd(line, limit)]
+		}
+	}
+	return ""
 }
 
 // discordMarkdown is answer in the Markdown that Discord shows: it has no tables, which become text in columns, and only three levels of headings.
