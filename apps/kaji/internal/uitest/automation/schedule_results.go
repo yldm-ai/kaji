@@ -68,6 +68,7 @@ func ResultsOfSchedules(t *testing.T) {
 	}
 
 	const wait = 8 * time.Second
+	today := nsgotest.WallTime(time.Now())
 	row := func(r protocol.ScheduleRun) string { return "id:schedule-result-" + r.ID }
 	check := func(app *nsgotest.App) {
 		t.Helper()
@@ -79,13 +80,13 @@ func ResultsOfSchedules(t *testing.T) {
 		app.WaitFor(row(asks)+" >> text:Waiting", wait)
 		app.WaitFor("text:1 more run in the last 7 days had nothing to report", wait)
 	}
-	desktop := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
+	desktop := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, today)
 	fixture.OpenAutomationsTab(desktop, "results")
 	check(desktop)
 	desktop.Settle()
 	desktop.Screenshot("schedule-results/desktop")
 
-	phone := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
+	phone := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, today)
 	fixture.PressMobileTab(phone, "tab-settings")
 	phone.WaitFor("id:more-automations", wait)
 	phone.Press("id:more-automations")
