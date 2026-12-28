@@ -357,3 +357,38 @@ func TestNewWorkspaceRunsOnTheAgentItNames(t *testing.T) {
 		t.Errorf("no agent named: %+v, %+v", req, *req.InitialSession)
 	}
 }
+
+// A computer the user chooses takes the next task, whatever the daemon would have chosen, and only that one.
+func TestHomeSendsATaskToAChosenComputer(t *testing.T) {
+	h := dispatchHome(t, mapBackend{})
+	s := h.app
+	s.HubHosts.Set([]protocol.ConnectedHost{{ID: "host-build", ServerID: "kaji-build"}})
+	s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "kaji-laptop", Features: protocol.ServerFeatures{Placement: true}})
+	s.Projects.Set([]protocol.Project{{ID: "a", Name: "Atlas", Path: "/a", IsGitRepo: true}})
+	h.SetProject("a")
+	h.SetDraft("Say hello")
+
+	h.SendTo("kaji-laptop")
+	if h.Placed() || h.Target() != "" {
+		t.Errorf("a task for this computer is passed on to %q", h.Target())
+	}
+	h.Count.Set(3)
+	h.SendTo("kaji-build")
+	if !h.Placed() || h.Target() != "kaji-build" || !h.Worktree.GetUntracked() || h.Count.GetUntracked() != 1 {
+		t.Errorf("the task is passed on %v to %q, with a worktree %v, %d times", h.Placed(), h.Target(), h.Worktree.GetUntracked(), h.Count.GetUntracked())
+	}
+	r, ok := h.takeDispatch()
+	if !ok || !r.Automatic || r.Target != "kaji-build" {
+		t.Fatalf("dispatch = %+v, %v", r, ok)
+	}
+	if h.Target() != "" || !h.Automatic.GetUntracked() {
+		t.Errorf("the choice stays for the next task: %q, automatic %v", h.Target(), h.Automatic.GetUntracked())
+	}
+	if !h.RestoreDispatch(r.Key) || h.Target() != "kaji-build" {
+		t.Errorf("the task was restored for %q", h.Target())
+	}
+	h.SetAutomatic(true)
+	if !h.Placed() || h.Target() != "" {
+		t.Errorf("an automatic task goes to %q", h.Target())
+	}
+}

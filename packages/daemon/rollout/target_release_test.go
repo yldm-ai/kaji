@@ -122,6 +122,7 @@ func releaseTarget(t *testing.T, s *releases) (*Release, string) {
 	scripts, bin := filepath.Join(origin, ".github", "scripts"), t.TempDir()
 	gh := `#!/bin/sh
 [ "$GITHUB_REPOSITORY" = o/r ] || exit 1
+case "$2" in --paginate) echo 0.2.0.7; exit ;; repos/o/r/releases/tags/v0.2.0.7) ;; *) exit 1 ;; esac
 cd "$(dirname "$0")" && echo desktop > desktop
 printf 'targets:\n  linux_x64:\n    - url: kaji-0.2.0.7-linux-x64.deb\n      sha256: "e1eb72e080d8498fb7988921455ab4e66cc25cefd4b1a802446ed9e798e18b8b"\n' > list
 echo "nsgo-update.yaml file://$PWD/list 03611f6f7215ab51e2843f19b113c2b20b1bb5d2908639fd114bab23148d1f37"

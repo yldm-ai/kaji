@@ -65,8 +65,8 @@ type WorkCompose struct {
 	// found is the sessions' draft as the page came upon it, which nobody has typed into since.
 	Found string
 
-	Finding, Projects, Branches, Checking, Options *core.Signal[bool]
-	Text                                           *core.Ref
+	Finding, Projects, Branches, Hosts, Checking, Options *core.Signal[bool]
+	Text                                                  *core.Ref
 	// whole waits for the word the keyboard composes before the text goes.
 	whole phone.WholeDraft
 }
@@ -113,6 +113,10 @@ func (w *WorkCompose) Begin(cx *core.Scope, target navigation.ComposeTarget) {
 	if target.Project != "" {
 		w.setProject(target.Project)
 	}
+	if target.BotID != "" && h.Away() {
+		h.SendTo(w.App.ServerInfo.GetUntracked().ServerID)
+		h.ChooseBot(w.bot(target.BotID))
+	}
 	known := w.everyone()
 	find := func(key string) (WorkTo, bool) {
 		i := slices.IndexFunc(known, func(t WorkTo) bool { return t.Key == key })
@@ -147,15 +151,15 @@ func (w *WorkCompose) Begin(cx *core.Scope, target navigation.ComposeTarget) {
 		if t, ok := find("staff-" + target.Staff); ok {
 			w.Choose(cx, t)
 		}
-	case target.Provider != "" && w.App.Bots.BotSessions():
+	case target.Provider != "" && w.BotsLead():
 		if b := w.App.Bots.SessionBot(); b != nil {
 			w.Choose(cx, workBot(*b))
 		}
-	case target.Provider != "" && !w.App.Bots.BotSessions():
+	case target.Provider != "" && !w.BotsLead():
 		w.Choose(cx, WorkAgent(target.Provider))
-	case to.Key != "" && strings.TrimSpace(w.Read(to)) != "" && (to.Provider == "" || to.BotID != "" || !w.App.Bots.BotSessions()):
+	case to.Key != "" && strings.TrimSpace(w.Read(to)) != "" && (to.Provider == "" || (to.BotID != "") == w.BotsLead()):
 		w.Choose(cx, to)
-	case w.App.Bots.BotSessions():
+	case w.BotsLead():
 		w.To.Set(WorkTo{})
 		if b := w.App.Bots.PrimaryBot(); b != nil {
 			w.Choose(cx, workBot(*b))
@@ -194,7 +198,7 @@ func (w *WorkCompose) Line() {
 	rooms := slices.DeleteFunc(append(w.departments(), WorkTo{Key: workAuto}), func(t WorkTo) bool { return recent(t) == workRecents })
 	people, sessions := w.People(), w.Sessions()
 	known := slices.Concat(rooms, people, sessions)
-	if w.App.Bots.BotSessions() {
+	if w.BotsLead() {
 		known = slices.Concat(sessions, rooms, people)
 	}
 	slices.SortStableFunc(known, func(a, b WorkTo) int { return cmp.Compare(recent(a), recent(b)) })
@@ -219,10 +223,35 @@ func (w *WorkCompose) bot(id string) protocol.Bot {
 	return protocol.Bot{}
 }
 
-// Sessions lists the bots of the connected host, with the legacy provider picker for hosts without bot sessions.
+// BotsLead reports whether a bot of the connected host leads the next session. Bots and their memory stay on their host, so a provider takes what runs on another one (tracked).
+func (w *WorkCompose) BotsLead() bool { return w.App.Bots.BotSessions() && !w.App.Home.Away() }
+
+// FollowHost changes who the session is with once it runs where the other kind leads: from a bot to a provider, or back to the primary bot.
+func (w *WorkCompose) FollowHost(cx *core.Scope) {
+	to, lead := w.To.Get(), w.BotsLead()
+	if to.Provider == "" || (to.BotID != "") == lead {
+		return
+	}
+	var next WorkTo
+	if b := w.App.Bots.PrimaryBot(); lead && b != nil {
+		// The agent picked for the other computer does not come along.
+		w.App.Home.ChooseBot(*b)
+		next = workBot(*b)
+	} else if p := w.App.Home.Config.Get().Provider; !lead && p != "" {
+		next = WorkAgent(p)
+	}
+	if next.Key == "" {
+		w.To.Set(next)
+		return
+	}
+	w.Choose(cx, next)
+	w.Line()
+}
+
+// Sessions lists the bots of the connected host while they lead, else the providers.
 func (w *WorkCompose) Sessions() []WorkTo {
 	var out []WorkTo
-	if w.App.Bots.BotSessions() {
+	if w.BotsLead() {
 		for _, b := range w.App.Bots.SortedBots() {
 			out = append(out, workBot(b))
 		}
@@ -570,9 +599,9 @@ func (w *WorkCompose) ready() bool {
 	switch {
 	case to.BotID != "":
 		b := w.bot(to.BotID)
-		return b.ID != "" && !b.Paused && w.App.Bots.BotSessions() && !h.Uploading() && (h.Project() != nil || h.DirectoryReady() && len(h.Attachments()) == 0)
+		return b.ID != "" && !b.Paused && w.BotsLead() && !h.Uploading() && (h.Project() != nil || h.DirectoryReady() && len(h.Attachments()) == 0)
 	case !to.Order() && to.Key != WorkAll:
-		return !w.App.Bots.BotSessions() && h.Project() != nil && !h.Uploading()
+		return !w.BotsLead() && h.Project() != nil && !h.Uploading()
 	case w.Desk.Deps.Game.Busy.Get() || !w.Desk.Deps.Game.Ready.Get():
 		return false
 	case to.Key == WorkAll:
@@ -754,6 +783,12 @@ func (w *WorkCompose) chips(cx *core.Scope) core.Node {
 			core.Show{When: branched, Then: func(cx *core.Scope) core.Node {
 				text := func() string { return w.branch(cx) }
 				return chip("home-branch", func() string { return locales.PhWorkBranch(cx) + ", " + text() }, func() { w.Branches.Set(true) }, theme.Icon(lucide.GitBranch, 16, colors.Text), phone.Label(text, small, colors.Text, 1))
+			}},
+			core.Show{When: func() bool {
+				return w.To.Get().Provider != "" && w.App.Home.Project() != nil && len(w.App.Computers()) > 1
+			}, Then: func(cx *core.Scope) core.Node {
+				text := func() string { return workHost(cx, w.App) }
+				return chip("compose-host", func() string { return locales.PhWorkHost(cx) + ", " + text() }, func() { w.Hosts.Set(true) }, theme.Icon(lucide.Server, 16, colors.Text), phone.Label(text, small, colors.Text, 1))
 			}},
 			core.Show{When: func() bool { return w.To.Get().Order() && w.Form.Project.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				icon := lucide.CircleCheck

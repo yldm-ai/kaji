@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gives a release that does not build the desktop app the desktop files of the latest release, and prints the desktop versions they are of. It also takes the hint for Windows out of the install script, built or copied.
+# Gives a release that does not build the desktop app the newest desktop files, and prints the desktop versions they are of. They come from the newest full release that built the app itself, whether or not it is the latest. Made a prerelease or a draft again, it is passed over, and the next release carries the app before it. It also takes the hint for Windows out of the install script, built or copied.
 #
 #   carry-desktop.sh TARGETS FOLDER
 #
@@ -76,7 +76,15 @@ fetch() {
   used+="$3 "
 }
 [[ -z "$cache" ]] || mkdir -p "$cache"
-assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.assets[] | "\(.name) \(.browser_download_url) \(.digest // "" | ltrimstr("sha256:"))"')
+# A release built its app itself when the disk image has the number of the release.
+# shellcheck disable=SC2016 # $version is one of jq.
+built=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select((.draft or .prerelease) | not) | (.tag_name | ltrimstr("v")) as $version | select(any(.assets[]; .name == "kaji-\($version)-macos-arm64.dmg")) | $version')
+if [[ -z "$built" ]]; then
+  echo "::error::No release built the desktop app. Set the variable KAJI_DESKTOP_TARGETS and release again to build it." >&2
+  exit 1
+fi
+source=v$(sort -V <<< "$built" | tail -1)
+assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$source" --jq '.assets[] | "\(.name) \(.browser_download_url) \(.digest // "" | ltrimstr("sha256:"))"')
 while read -r name url sum; do
   for pattern in "${patterns[@]}"; do
     # shellcheck disable=SC2053 # The pattern is one.
@@ -92,7 +100,7 @@ unname_windows
 # A missing file would break downloads and updates for everybody, so the release stops here.
 for pattern in "${patterns[@]:0:needed}"; do
   if ! compgen -G "$folder/$pattern" >/dev/null; then
-    echo "::error::The latest release has no $pattern to carry over. Set the variable KAJI_DESKTOP_TARGETS and release again to build it." >&2
+    echo "::error::The release $source has no $pattern to carry over. Set the variable KAJI_DESKTOP_TARGETS and release again to build it." >&2
     exit 1
   fi
 done
