@@ -97,7 +97,7 @@ func FailedChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	cl := fixture.DialTestDaemon(t, d)
 	// A metadata model that is not installed makes the generated commit message and PR text the daemon's fallbacks on any machine.

@@ -100,7 +100,7 @@ func QuickTask(t *testing.T) {
 	panel.Screenshot("quick-task/after-panel")
 	panel.Type("id:home-dispatch", " anywhere")
 	panel.Press("id:home-dispatch >> role:button >> text:Dispatch")
-	panel.WaitFor("id:quick-answer-conversation >> text:hello from anywhere", 3*time.Second)
+	panel.WaitFor("id:quick-answer-conversation >> text:/^hello from anywhere$/", 3*time.Second)
 	var started []protocol.Workspace
 	if !fixture.Poll(20*time.Second, func() bool {
 		started, _ = cl.ListWorkspaces(ctx, false)
@@ -115,7 +115,7 @@ func QuickTask(t *testing.T) {
 	panel.Screenshot("quick-task/after-answer")
 	panel.Type("id:quick-answer-composer", "please deploy it")
 	panel.Press("id:quick-answer-composer >> role:button >> text:Send")
-	panel.WaitFor("id:quick-answer-conversation >> text:please deploy it", 10*time.Second)
+	panel.WaitFor("id:quick-answer-conversation >> text:/^please deploy it$/", 10*time.Second)
 	panel.WaitFor("id:quick-answer-waiting", 20*time.Second)
 	panel.Screenshot("quick-task/after-waiting")
 	app.WaitFor("id:settings-shortcuts", 3*time.Second)
@@ -143,7 +143,7 @@ func QuickTask(t *testing.T) {
 	panel.WaitFor("id:quick-task >> id:home-dispatch-input", 3*time.Second)
 	panel.Type("id:home-dispatch", "hello by key")
 	panel.Key("mod+enter")
-	panel.WaitFor("id:quick-answer-conversation >> text:hello by key", 3*time.Second)
+	panel.WaitFor("id:quick-answer-conversation >> text:/^hello by key$/", 3*time.Second)
 	if !fixture.Poll(20*time.Second, func() bool {
 		started, _ = cl.ListWorkspaces(ctx, false)
 		return len(started) == 2

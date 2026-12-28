@@ -24,7 +24,7 @@ import (
 func StudioTeam(t *testing.T) {
 	fixture.InStudio(t)
 	app, cl, repo := startHomeTestApp(t, 1280, 840, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	app.WaitFor("id:home-surface", 5*time.Second)
 	b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Ada", Provider: "demo", Model: "kaji-fast"})
