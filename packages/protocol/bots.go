@@ -1095,9 +1095,10 @@ func MatchGroupMemberMentions(text string, members []Bot) []string {
 	byHandle := make(map[string]string, len(members))
 	names := make([]string, len(members))
 	for i, m := range members {
-		if m.Handle != "" {
-			byHandle[strings.ToLower(m.Handle)] = m.Handle
+		if strings.TrimSpace(m.Handle) == "" {
+			continue
 		}
+		byHandle[strings.ToLower(m.Handle)] = m.Handle
 		names[i] = strings.ToLower(strings.TrimSpace(m.Name))
 	}
 	var handles, named []string
