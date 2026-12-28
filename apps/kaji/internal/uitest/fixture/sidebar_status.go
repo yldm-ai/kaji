@@ -71,6 +71,8 @@ func RevealRow(app *nsgotest.App, wsID string) {
 			app.WaitFor(row, time.Millisecond)
 			return
 		}
+		// What arrived while this waited is shown first: a press shows it as well, and the group found before it may then be gone.
+		app.Settle()
 		for _, g := range []string{state.InboxWorking, state.InboxSnoozed, state.InboxDone} {
 			// A collapsed group holds its header alone.
 			if nodes := app.Query("id:sidebar-group-inbox:" + g); len(nodes) > 0 && len(nodes[0].Children) == 1 {
