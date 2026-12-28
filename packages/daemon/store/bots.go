@@ -936,27 +936,52 @@ func (s *Store) SaveBotAccessRule(rule protocol.BotAccessRule) (protocol.BotAcce
 	if rule.AddedAt.IsZero() {
 		rule.AddedAt = time.Now().UTC()
 	}
-	raw, err := json.Marshal(rule)
+	pb, raw, err := encodePooledJSON(&rule)
 	if err != nil {
 		return rule, err
 	}
-	_, err = s.db.Exec(
-		`INSERT INTO bot_access_rules(id, bot_id, source, principal, data, added_at) VALUES(?,?,?,?,?,?)
-		 ON CONFLICT(bot_id, source, principal) DO UPDATE SET id=excluded.id, data=excluded.data, added_at=excluded.added_at`,
-		rule.ID, rule.BotID, string(rule.Source), strings.ToLower(strings.TrimSpace(rule.Principal)), string(raw), rule.AddedAt.UnixNano(),
-	)
+	defer putPooledJSON(pb)
+	principal := strings.ToLower(strings.TrimSpace(rule.Principal))
+	if s.stmts != nil && s.stmts.upsertBotAccessRule != nil {
+		_, err = s.stmts.upsertBotAccessRule.Exec(rule.ID, rule.BotID, string(rule.Source), principal, bytesToString(raw), rule.AddedAt.UnixNano())
+	} else {
+		_, err = s.db.Exec(
+			`INSERT INTO bot_access_rules(id, bot_id, source, principal, data, added_at) VALUES(?,?,?,?,?,?)
+			 ON CONFLICT(bot_id, source, principal) DO UPDATE SET id=excluded.id, data=excluded.data, added_at=excluded.added_at`,
+			rule.ID, rule.BotID, string(rule.Source), principal, bytesToString(raw), rule.AddedAt.UnixNano(),
+		)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateBotAccessRules(rule.BotID)
+	}
 	return rule, err
 }
 
 func (s *Store) ListBotAccessRules(botID string) ([]protocol.BotAccessRule, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM bot_access_rules WHERE bot_id = ? ORDER BY added_at ASC`, botID)
+	var gen uint64
+	if s.cache != nil {
+		if list, ok, g := s.cache.getBotAccessRules(botID); ok {
+			return list, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listBotAccessRules != nil {
+		rows, err = s.stmts.listBotAccessRules.Query(botID)
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM bot_access_rules WHERE bot_id = ? ORDER BY added_at ASC`, botID)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := make([]protocol.BotAccessRule, 0)
+	var raw sql.RawBytes
 	for rows.Next() {
-		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
@@ -966,7 +991,13 @@ func (s *Store) ListBotAccessRules(botID string) ([]protocol.BotAccessRule, erro
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setBotAccessRules(botID, gen, out)
+	}
+	return out, nil
 }
 
 func (s *Store) DeleteBotAccessRule(id string) error {
@@ -974,13 +1005,20 @@ func (s *Store) DeleteBotAccessRule(id string) error {
 	defer s.mu.Unlock()
 	// Rules added again by earlier versions carry their new id in data only.
 	res, err := s.db.Exec(`DELETE FROM bot_access_rules WHERE id = ?1 OR CASE WHEN json_valid(data) THEN json_extract(data, '$.id') = ?1 ELSE 0 END`, id)
-	return deleted(res, err, "access rule", id)
+	err = deleted(res, err, "access rule", id)
+	if err == nil && s.cache != nil {
+		s.cache.invalidateBotAccessRules("")
+	}
+	return err
 }
 
 func (s *Store) ClearBotAccessRules(botID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM bot_access_rules WHERE bot_id = ?`, botID)
+	if err == nil && s.cache != nil {
+		s.cache.invalidateBotAccessRules(botID)
+	}
 	return err
 }
 
@@ -991,22 +1029,34 @@ func (s *Store) SaveBotConnector(conn protocol.BotConnector, webhookSecret strin
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
 	conn.UpdatedAt = now
-	raw, err := json.Marshal(conn)
+	pb, raw, err := encodePooledJSON(&conn)
 	if err != nil {
 		return conn, err
 	}
+	defer putPooledJSON(pb)
 	if webhookSecret != "" {
-		_, err = s.db.Exec(
-			`INSERT INTO bot_connectors(id, bot_id, kind, webhook_secret, data, updated_at) VALUES(?,?,?,?,?,?)
-			 ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, webhook_secret=excluded.webhook_secret, data=excluded.data, updated_at=excluded.updated_at`,
-			conn.ID, conn.BotID, string(conn.Kind), webhookSecret, string(raw), now.UnixNano(),
-		)
+		if s.stmts != nil && s.stmts.upsertBotConnectorSecret != nil {
+			_, err = s.stmts.upsertBotConnectorSecret.Exec(conn.ID, conn.BotID, string(conn.Kind), webhookSecret, bytesToString(raw), now.UnixNano())
+		} else {
+			_, err = s.db.Exec(
+				`INSERT INTO bot_connectors(id, bot_id, kind, webhook_secret, data, updated_at) VALUES(?,?,?,?,?,?)
+				 ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, webhook_secret=excluded.webhook_secret, data=excluded.data, updated_at=excluded.updated_at`,
+				conn.ID, conn.BotID, string(conn.Kind), webhookSecret, bytesToString(raw), now.UnixNano(),
+			)
+		}
 	} else {
-		_, err = s.db.Exec(
-			`INSERT INTO bot_connectors(id, bot_id, kind, webhook_secret, data, updated_at) VALUES(?,?,?,'',?,?)
-			 ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, data=excluded.data, updated_at=excluded.updated_at`,
-			conn.ID, conn.BotID, string(conn.Kind), string(raw), now.UnixNano(),
-		)
+		if s.stmts != nil && s.stmts.upsertBotConnectorNoSecret != nil {
+			_, err = s.stmts.upsertBotConnectorNoSecret.Exec(conn.ID, conn.BotID, string(conn.Kind), bytesToString(raw), now.UnixNano())
+		} else {
+			_, err = s.db.Exec(
+				`INSERT INTO bot_connectors(id, bot_id, kind, webhook_secret, data, updated_at) VALUES(?,?,?,'',?,?)
+				 ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, data=excluded.data, updated_at=excluded.updated_at`,
+				conn.ID, conn.BotID, string(conn.Kind), bytesToString(raw), now.UnixNano(),
+			)
+		}
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateBotConnectors(conn.ID, conn.BotID)
 	}
 	return conn, err
 }
@@ -1018,6 +1068,9 @@ func (s *Store) UpdateBotConnector(id string, change func(*protocol.BotConnector
 	var raw []byte
 	err := s.db.QueryRow(`SELECT data FROM bot_connectors WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
+		if s.cache != nil {
+			s.cache.invalidateBotConnectors(id, "")
+		}
 		return false, nil
 	}
 	if err != nil {
@@ -1031,22 +1084,45 @@ func (s *Store) UpdateBotConnector(id string, change func(*protocol.BotConnector
 		return false, nil
 	}
 	conn.UpdatedAt = time.Now().UTC()
-	if raw, err = json.Marshal(conn); err != nil {
+	pb, encoded, err := encodePooledJSON(&conn)
+	if err != nil {
 		return false, err
 	}
-	res, err := s.db.Exec(`UPDATE bot_connectors SET data = ?, updated_at = ? WHERE id = ?`, string(raw), conn.UpdatedAt.UnixNano(), id)
+	defer putPooledJSON(pb)
+	res, err := s.db.Exec(`UPDATE bot_connectors SET data = ?, updated_at = ? WHERE id = ?`, bytesToString(encoded), conn.UpdatedAt.UnixNano(), id)
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
+	if err == nil && s.cache != nil {
+		s.cache.invalidateBotConnectors(id, conn.BotID)
+	}
 	return n == 1, err
 }
 
 func (s *Store) GetBotConnector(id string) (protocol.BotConnector, string, bool, error) {
-	var raw []byte
-	var secret string
-	err := s.roDB().QueryRow(`SELECT data, webhook_secret FROM bot_connectors WHERE id = ?`, id).Scan(&raw, &secret)
+	var gen uint64
+	if s.cache != nil {
+		if c, sec, found, hit, g := s.cache.getBotConnector(id); hit {
+			return c, sec, found, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		raw    []byte
+		secret string
+		err    error
+	)
+	if s.stmts != nil && s.stmts.getBotConnector != nil {
+		err = s.stmts.getBotConnector.QueryRow(id).Scan(&raw, &secret)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data, webhook_secret FROM bot_connectors WHERE id = ?`, id).Scan(&raw, &secret)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
+		if s.cache != nil {
+			s.cache.cacheBotConnectorRead(gen, id, protocol.BotConnector{}, "", false)
+		}
 		return protocol.BotConnector{}, "", false, nil
 	}
 	if err != nil {
@@ -1056,18 +1132,37 @@ func (s *Store) GetBotConnector(id string) (protocol.BotConnector, string, bool,
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return protocol.BotConnector{}, "", false, err
 	}
+	if s.cache != nil {
+		s.cache.cacheBotConnectorRead(gen, id, c, secret, true)
+	}
 	return c, secret, true, nil
 }
 
 func (s *Store) ListBotConnectors(botID string) ([]protocol.BotConnector, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM bot_connectors WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
+	var gen uint64
+	if s.cache != nil {
+		if list, ok, g := s.cache.getBotConnectorList(botID); ok {
+			return list, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listBotConnectors != nil {
+		rows, err = s.stmts.listBotConnectors.Query(botID)
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM bot_connectors WHERE bot_id = ? ORDER BY updated_at DESC`, botID)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := make([]protocol.BotConnector, 0)
+	var raw sql.RawBytes
 	for rows.Next() {
-		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
@@ -1077,7 +1172,13 @@ func (s *Store) ListBotConnectors(botID string) ([]protocol.BotConnector, error)
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setBotConnectorList(botID, gen, out)
+	}
+	return out, nil
 }
 
 func (s *Store) DeleteBotConnector(id string) error {
@@ -1087,7 +1188,12 @@ func (s *Store) DeleteBotConnector(id string) error {
 		return err
 	}
 	res, err := s.db.Exec(`DELETE FROM bot_connectors WHERE id = ?`, id)
-	return deleted(res, err, "connector", id)
+	err = deleted(res, err, "connector", id)
+	if err == nil && s.cache != nil {
+		s.cache.invalidateBotConnectors(id, "")
+		s.cache.invalidateBotChats()
+	}
+	return err
 }
 
 // BotChat is a chat in which somebody who may ask a bot wrote to it.
@@ -1117,11 +1223,32 @@ type BotChatSettings struct {
 	Prompt    string `json:"prompt,omitempty"`
 }
 
+func (s *Store) getBotChatLocked(address string) (BotChat, bool, error) {
+	if s.cache != nil {
+		if c, found, hit, _ := s.cache.getBotChat(address); hit {
+			return c, found, nil
+		}
+	}
+	var raw []byte
+	err := s.db.QueryRow(`SELECT data FROM bot_chats WHERE address = ?`, address).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return BotChat{}, false, nil
+	}
+	if err != nil {
+		return BotChat{}, false, err
+	}
+	var c BotChat
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return BotChat{}, false, err
+	}
+	return c, true, nil
+}
+
 // SaveBotChat notes who wrote in a chat last. Its settings stay as they are.
 func (s *Store) SaveBotChat(c BotChat) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	old, _, err := s.GetBotChat(c.Address)
+	old, _, err := s.getBotChatLocked(c.Address)
 	if err != nil {
 		return err
 	}
@@ -1133,7 +1260,7 @@ func (s *Store) SaveBotChat(c BotChat) error {
 func (s *Store) UpdateBotChat(address string, change func(*BotChatSettings)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c, ok, err := s.GetBotChat(address)
+	c, ok, err := s.getBotChatLocked(address)
 	if err != nil {
 		return err
 	}
@@ -1145,28 +1272,52 @@ func (s *Store) UpdateBotChat(address string, change func(*BotChatSettings)) err
 }
 
 func (s *Store) putBotChat(c BotChat) error {
-	raw, err := json.Marshal(c)
+	pb, raw, err := encodePooledJSON(&c)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(
-		`INSERT INTO bot_chats(address, connector_id, data, updated_at) VALUES(?,?,?,?)
-		 ON CONFLICT(address) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`,
-		c.Address, c.ConnectorID, string(raw), c.At.UnixNano(),
-	)
+	defer putPooledJSON(pb)
+	if s.stmts != nil && s.stmts.upsertBotChat != nil {
+		_, err = s.stmts.upsertBotChat.Exec(c.Address, c.ConnectorID, bytesToString(raw), c.At.UnixNano())
+	} else {
+		_, err = s.db.Exec(
+			`INSERT INTO bot_chats(address, connector_id, data, updated_at) VALUES(?,?,?,?)
+			 ON CONFLICT(address) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`,
+			c.Address, c.ConnectorID, bytesToString(raw), c.At.UnixNano(),
+		)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.setBotChat(c)
+	}
 	return err
 }
 
 // ListBotChats returns the chats of a connector in which somebody wrote last.
 func (s *Store) ListBotChats(connectorID string, limit int) ([]BotChat, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM bot_chats WHERE connector_id = ? ORDER BY updated_at DESC LIMIT ?`, connectorID, limit)
+	var gen uint64
+	if s.cache != nil {
+		if list, ok, g := s.cache.getBotChatList(connectorID, limit); ok {
+			return list, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listBotChats != nil {
+		rows, err = s.stmts.listBotChats.Query(connectorID, limit)
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM bot_chats WHERE connector_id = ? ORDER BY updated_at DESC LIMIT ?`, connectorID, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []BotChat
+	var raw sql.RawBytes
 	for rows.Next() {
-		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
@@ -1176,13 +1327,37 @@ func (s *Store) ListBotChats(connectorID string, limit int) ([]BotChat, error) {
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setBotChatList(connectorID, limit, gen, out)
+	}
+	return out, nil
 }
 
 func (s *Store) GetBotChat(address string) (BotChat, bool, error) {
-	var raw []byte
-	err := s.roDB().QueryRow(`SELECT data FROM bot_chats WHERE address = ?`, address).Scan(&raw)
+	var gen uint64
+	if s.cache != nil {
+		if c, found, hit, g := s.cache.getBotChat(address); hit {
+			return c, found, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if s.stmts != nil && s.stmts.getBotChat != nil {
+		err = s.stmts.getBotChat.QueryRow(address).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM bot_chats WHERE address = ?`, address).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
+		if s.cache != nil {
+			s.cache.cacheBotChatRead(gen, address, BotChat{}, false)
+		}
 		return BotChat{}, false, nil
 	}
 	if err != nil {
@@ -1191,6 +1366,9 @@ func (s *Store) GetBotChat(address string) (BotChat, bool, error) {
 	var c BotChat
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return BotChat{}, false, err
+	}
+	if s.cache != nil {
+		s.cache.cacheBotChatRead(gen, address, c, true)
 	}
 	return c, true, nil
 }

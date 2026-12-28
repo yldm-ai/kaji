@@ -7,11 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // account is an EveryAPI account behind the commands of the everyapi CLI, with their output as version 3.48.2 prints it.
@@ -117,6 +123,106 @@ func TestEveryAPIKeyForms(t *testing.T) {
 		}
 		if err != nil && strings.TrimSpace(printed) != "" && strings.Contains(err.Error(), strings.TrimSpace(printed)) {
 			t.Errorf("the error repeats what was printed: %v", err)
+		}
+	}
+}
+
+func TestWhatATokenHasLeft(t *testing.T) {
+	a := &account{names: []string{"laptop", "kaji-node-1", "kaji-node-12"}}
+	fake := &fakeCloud{t: t, handle: func(string, *http.Request, string) (int, string) { return 200, `{"data":{"quota_per_unit":500000}}` }}
+	quota := "-39075 remain / 25039075 used"
+	e := EveryAPI{HTTP: &http.Client{Transport: fake}, Run: func(ctx context.Context, args ...string) (string, error) {
+		if args[0] == "token" && args[1] == "show" {
+			if args[2] != "2" {
+				t.Errorf("asked for token %s", args[2])
+			}
+			return "Token #2\n  name:        kaji-node-1\n  status:      enabled\n  quota:       " + quota + "\n  models:      (all)\n", nil
+		}
+		return a.run(ctx, args...)
+	}}
+	names := []string{"kaji-node-1", "gone"}
+	got, err := e.Quota(t.Context(), names)
+	if err != nil || len(got) != 1 || got["kaji-node-1"].LeftUSD != -0.07815 || got["kaji-node-1"].State(50) != protocol.NodeQuotaUsed {
+		t.Fatalf("quota = %+v, %v", got, err)
+	}
+	quota = "unlimited"
+	if got, err = e.Quota(t.Context(), names); err != nil || got["kaji-node-1"].State(50) != "" {
+		t.Errorf("unlimited = %+v, %v", got, err)
+	}
+	quota = "a lot"
+	if _, err = e.Quota(t.Context(), names); err == nil {
+		t.Error("an answer that cannot be read counts as a quota")
+	}
+	quota = "0 remain / 1 used"
+	run := e.Run
+	e.Run = func(ctx context.Context, args ...string) (string, error) {
+		if args[1] == "show" && args[2] == "3" {
+			return "", errors.New("try again")
+		}
+		return run(ctx, args...)
+	}
+	if got, err = e.Quota(t.Context(), []string{"kaji-node-12", "kaji-node-1"}); err == nil || len(got) != 1 || got["kaji-node-1"].State(50) != protocol.NodeQuotaUsed {
+		t.Errorf("with one that cannot be read: %+v, %v", got, err)
+	}
+	if token, err := e.Key(t.Context(), "kaji-node-1"); err != nil || token.Key != accountKey("2") {
+		t.Errorf("key = %v, %v", token, err)
+	}
+	for _, call := range a.calls {
+		if !slices.Contains([]string{"auth credential", "token list", "token key"}, call) {
+			t.Errorf("reading a quota ran everyapi %s", call)
+		}
+	}
+}
+
+func TestACloudNodeGetsItsKeyAgain(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		n := order(t, m, protocol.CloudNodeSpec{}, "")
+		pass(time.Minute)
+		onlyNode(t, m, protocol.CloudNodeReady)
+		key := func(_ context.Context, name string) (Token, error) {
+			if name != tokenName(n.ID) {
+				t.Errorf("asked for the key of %s", name)
+			}
+			return Token{Key: accountKey("1"), Gateway: "https://gateway.example"}, nil
+		}
+		w.set(func() { w.scripts = nil })
+		if err := m.RestoreToken(t.Context(), n.HostID, key); err != nil {
+			t.Fatal(err)
+		}
+		if len(w.scripts) != 1 || !strings.HasPrefix(w.scripts[0], unlessSignedIn) || !strings.Contains(w.scripts[0], "KAJI_TOKEN") {
+			t.Errorf("scripts = %q", w.scripts)
+		}
+		w.set(func() { w.signInErr = errors.New("refused " + accountKey("1")) })
+		if err := m.RestoreToken(t.Context(), n.HostID, key); err == nil || strings.Contains(err.Error(), accountKey("1")) {
+			t.Errorf("error = %v", err)
+		}
+		if err := m.RestoreToken(t.Context(), "cloud-other", key); err == nil {
+			t.Error("a node that does not exist got a key")
+		}
+	})
+}
+
+func TestTheUsersSignInOnACloudNodeStays(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a shell script")
+	}
+	for file, want := range map[string]string{
+		`{"api_base":"x","access_token":"theirs"}`: "",
+		`{"api_base":"x","access_token": ""}`:      "restored\n",
+		`{"api_base":"x"}`:                         "restored\n",
+	} {
+		home := t.TempDir()
+		dir := filepath.Join(home, ".config", "everyapi")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "credentials.json"), []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("sh", "-c", unlessSignedIn+"echo restored")
+		cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
+		if out, err := cmd.Output(); err != nil || string(out) != want {
+			t.Errorf("%s: %q, %v", file, out, err)
 		}
 	}
 }

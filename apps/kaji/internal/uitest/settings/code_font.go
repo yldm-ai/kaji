@@ -131,6 +131,11 @@ func CodeFont(t *testing.T) {
 	app.WaitFor("id:settings-interface-font", 5*time.Second)
 	app.Press("id:settings-interface-font")
 	app.WaitFor("role:option >> text:"+font, 5*time.Second)
+	// The interface is not monospaced without a chosen font, so its default does not say so.
+	app.WaitFor("role:option >> text:System font", 3*time.Second)
+	if app.Exists("role:option >> text:System monospaced") {
+		t.Error("the default font of the interface is called monospaced")
+	}
 	app.Press("role:option >> text:" + font)
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.InterfaceFont.GetUntracked() == font })
 	app.Settle()

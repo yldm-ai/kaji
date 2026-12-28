@@ -17,15 +17,16 @@ func HasCodeFonts(cx *core.Scope) bool {
 
 // interfaceFontRow chooses the font of the interface among this computer's.
 func interfaceFontRow(cx *core.Scope, app *state.AppState) core.Node {
-	return fontRow(cx, app, "interface-font", func() string { return locales.SettingsInterfaceFont(cx) }, app.InterfaceFont, state.InterfaceFonts)
+	return fontRow(cx, app, "interface-font", func() string { return locales.SettingsInterfaceFont(cx) }, locales.InterfaceFontSystem, app.InterfaceFont, state.InterfaceFonts)
 }
 
 // codeFontRow chooses the font of code among this computer's monospaced ones.
 func codeFontRow(cx *core.Scope, app *state.AppState) core.Node {
-	return fontRow(cx, app, "code-font", func() string { return locales.SettingsCodeFont(cx) }, app.CodeFont, state.MonospacedFonts)
+	return fontRow(cx, app, "code-font", func() string { return locales.SettingsCodeFont(cx) }, locales.TerminalFontSystem, app.CodeFont, state.MonospacedFonts)
 }
 
-func fontRow(cx *core.Scope, app *state.AppState, id string, title func() string, font *core.Persisted[string], installed func() []string) core.Node {
+// fontRow chooses a font among the installed ones; system names the choice of none of them.
+func fontRow(cx *core.Scope, app *state.AppState, id string, title func() string, system func(*core.Scope) string, font *core.Persisted[string], installed func() []string) core.Node {
 	if !HasCodeFonts(cx) {
 		return nil
 	}
@@ -42,7 +43,7 @@ func fontRow(cx *core.Scope, app *state.AppState, id string, title func() string
 			Value:      font.Get,
 			OnChange:   func(v string) { _ = font.Set(v) },
 			OptionsFunc: func() []ui.Option[string] {
-				opts := []ui.Option[string]{{Label: locales.TerminalFontSystem(cx)}}
+				opts := []ui.Option[string]{{Label: system(cx)}}
 				names := fonts.Get()
 				// A chosen font stays in the list when it is not installed any more, or not listed yet.
 				if chosen := font.Get(); chosen != "" && !slices.Contains(names, chosen) {

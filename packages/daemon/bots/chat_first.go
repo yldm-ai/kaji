@@ -283,7 +283,7 @@ func (s *Service) writeChat(ctx context.Context, address, workspaceID, text stri
 	ctx, cancel := context.WithTimeout(ctx, chatSendLimit)
 	defer cancel()
 	if text != "" {
-		if err := run.app.Send(ctx, to, text); err != nil {
+		if err := chatapp.SendAnswer(ctx, run.app, to, text); err != nil {
 			return err
 		}
 	}

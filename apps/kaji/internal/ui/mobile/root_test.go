@@ -47,3 +47,24 @@ func TestTabletOpensUsageOnce(t *testing.T) {
 		t.Fatalf("Usage is open %d times", n)
 	}
 }
+
+// After an update that changed the default keys, a tablet with a keyboard compares them, and one without keeps the comparison for later.
+func TestTabletWithAKeyboardLearnsTheNewKeys(t *testing.T) {
+	for _, keyboard := range []bool{false, true} {
+		var s *state.AppState
+		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+			s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1"})
+			return Root{App: s}
+		}, nsgotest.Size(1024, 768), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomTablet, HardwareKeyboard: keyboard}), nsgotest.Storage(map[string]string{
+			"kaji.language":            `{"version":0,"value":"en"}`,
+			"kaji.onboardingCompleted": `{"version":0,"value":true}`,
+			"kaji.lastSeenRelease":     `{"version":0,"value":"0.0.1"}`,
+		}))
+		app.Settle()
+		app.Post(func() { s.ConnStatus.Set("connected") })
+		app.WaitFor("id:changelog-dialog", 3*time.Second)
+		if got := app.Exists("id:whats-new-keys"); got != keyboard {
+			t.Errorf("with a keyboard %v the sheet compares the keys: %v", keyboard, got)
+		}
+	}
+}

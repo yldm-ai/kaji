@@ -102,7 +102,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 					if thinking {
 						headers = []string{"ID", "MODEL", "THINKING IDS", "DEFAULT THINKING"}
 					} else if p.IsKajiAgent() {
-						headers = []string{"ID", "MODEL", "CONTEXT", "INPUT/1M", "OUTPUT/1M"}
+						headers = []string{"ID", "MODEL", "CONTEXT", "INPUT/1M", "OUTPUT/1M", "PICTURES"}
 					}
 					rows := make([][]string, 0, len(p.Models))
 					for _, m := range p.Models {
@@ -369,7 +369,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 	})
 
 	cmd.AddCommand(modelsCmd, diagnosticCmd, refreshCmd, installCmd, checkCmd, updateCmd, commandsCmd, agentsCmd, acpCmd)
-	cmd.AddCommand(newProviderConfigureCmd(), newProviderVerifyCmd(), newProviderAnotherCmd(), newProviderAddModelCmd(), newProviderRemoveModelCmd(), newProviderSetModelCmd())
+	cmd.AddCommand(newProviderConfigureCmd(), newProviderVerifyCmd(), newProviderAnotherCmd(), newProviderAddModelCmd(), newProviderRemoveModelCmd(), newProviderSetModelCmd(), newProviderWebCmd())
 }
 
 // printProviderOptions lists what --option can set on a provider's agents: each option's key, its values and the models that have it.

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -102,9 +103,15 @@ func SwarmMessageRoute(cx *core.Scope, m protocol.SwarmMessage) string {
 		}
 		return s
 	}
+	// A message to all names every worker.
+	const named = 3
+	more := ""
+	if n := len(m.To) - named; n > 1 {
+		m.To, more = m.To[:named], fmt.Sprintf(" +%d", n)
+	}
 	to := make([]string, len(m.To))
 	for i, s := range m.To {
 		to[i] = name(s)
 	}
-	return name(m.From) + " → " + strings.Join(to, ", ")
+	return name(m.From) + " → " + strings.Join(to, ", ") + more
 }
