@@ -29,12 +29,12 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 			settingItem(cx, app, "integrations.linear", motion.FormRow{
 				Title:      "Linear",
 				DetailFunc: func() string { return locales.IntegrationsLinearDetail(cx) },
-				Control:    motion.Action{TestID: "settings-linear-refresh", TextFunc: func() string { return locales.IntegrationsLinearRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
+				Control:    motion.Action{TestID: "settings-linear-refresh", TextFunc: func() string { return locales.ExplorerRefresh(cx) }, LabelFunc: func() string { return locales.IntegrationsLinearRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
 			}),
 			settingItem(cx, app, "integrations.jira", motion.FormRow{
 				Title:      "Jira",
 				DetailFunc: func() string { return locales.IntegrationsJiraDetail(cx) },
-				Control:    motion.Action{TestID: "settings-jira-refresh", TextFunc: func() string { return locales.IntegrationsJiraRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
+				Control:    motion.Action{TestID: "settings-jira-refresh", TextFunc: func() string { return locales.ExplorerRefresh(cx) }, LabelFunc: func() string { return locales.IntegrationsJiraRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
 			}),
 		},
 	}
@@ -1207,22 +1207,28 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							})
 					},
 				},
-				// Directory Sync controls
-				settingsAtComputer(cx, settingItem(cx, app, "hub.directory-sync", motion.FormRow{
+			},
+		},
+
+		// Directory sync controls
+		settingsAtComputer(cx, motion.FormSection{
+			TitleFunc: func() string { return locales.DirSyncSection(cx) },
+			Children: []core.Node{
+				settingItem(cx, app, "hub.directory-sync", motion.FormRow{
 					TitleFunc: func() string { return locales.DirSyncSource(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: syncSrc.Get, OnChange: syncSrc.Set, Placeholder: "/path/to/source", LabelFunc: func() string { return locales.DirSyncSource(cx) }}},
 					},
-				})),
-				settingsAtComputer(cx, motion.FormRow{
+				}),
+				motion.FormRow{
 					TitleFunc: func() string { return locales.DirSyncTarget(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children:  []core.Node{motion.Input{Value: syncDst.Get, OnChange: syncDst.Set, Placeholder: "/path/to/target", LabelFunc: func() string { return locales.DirSyncTarget(cx) }}},
 					},
-				}),
-				settingsAtComputer(cx, core.View{
+				},
+				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
 						motion.Action{
@@ -1252,9 +1258,9 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					},
-				}),
+				},
 			},
-		},
+		}),
 
 		// Push Notifications & Registered Devices list
 		motion.FormSection{

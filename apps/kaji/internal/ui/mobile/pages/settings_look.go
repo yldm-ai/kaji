@@ -28,11 +28,12 @@ var settingsTell = map[string]bool{
 	"settings-live-approvals":              true,
 	"settings-keep-conversations":          true,
 	"settings-notify-in-background":        true,
+	"settings-voice-mode-switch":           true,
 }
 
-// settingsTells reports whether the second line of the row whose control is id stays: besides settingsTell, a skill's and a session's own option, whose names alone say little.
+// settingsTells reports whether the second line of the row whose control is id stays: besides settingsTell, that of a skill, a plugin and a session's own option, whose names alone say little.
 func settingsTells(id string) bool {
-	return settingsTell[id] || strings.HasPrefix(id, "skills-bundle-toggle-") || strings.HasPrefix(id, "profile-option-")
+	return settingsTell[id] || strings.HasPrefix(id, "skills-bundle-toggle-") || strings.HasPrefix(id, "plugin-toggle-") || strings.HasPrefix(id, "profile-option-")
 }
 
 // settingsQuiet are rows without a choice whose second line only explains.
@@ -342,7 +343,11 @@ func settingsTextAction(cx *core.Scope, b motion.Action, text func() string) cor
 		}
 		return colors.AccentText()
 	}
-	return base.Button{Ref: b.Ref, TestID: b.TestID, LabelFunc: text, Disabled: b.Disabled, Busy: b.Busy, OnPress: func(core.PressEvent) {
+	label := settingsBound(b.Label, b.LabelFunc)
+	if label == nil {
+		label = text
+	}
+	return base.Button{Ref: b.Ref, TestID: b.TestID, LabelFunc: label, Disabled: b.Disabled, Busy: b.Busy, OnPress: func(core.PressEvent) {
 		if b.OnPress != nil && !core.Untracked(cx, busy) {
 			b.OnPress()
 		}

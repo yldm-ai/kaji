@@ -1880,6 +1880,8 @@ browserConsoleSendErrors:
   message: "Add errors to message"
 browserDevtoolsHint:
   message: Run JavaScript expressions against the active WebView or click Inspect DOM.
+dirSyncSection:
+  message: Directory sync
 dirSyncTitle:
   message: Directory sync between hosts
 dirSyncLocalPlaceholder:

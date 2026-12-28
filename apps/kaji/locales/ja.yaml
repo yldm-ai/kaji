@@ -1834,6 +1834,8 @@ browserConsoleSendErrors:
   message: "エラーをメッセージに追加"
 browserDevtoolsHint:
   message: アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。
+dirSyncSection:
+  message: ディレクトリ同期
 dirSyncTitle:
   message: ホスト間ディレクトリ同期
 dirSyncLocalPlaceholder:

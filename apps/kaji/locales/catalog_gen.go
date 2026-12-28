@@ -2594,6 +2594,7 @@ const (
 	textBrowserConsoleQuote
 	textBrowserConsoleSendErrors
 	textBrowserDevtoolsHint
+	textDirSyncSection
 	textDirSyncTitle
 	textDirSyncLocalPlaceholder
 	textDirSyncRemotePlaceholder
@@ -7143,6 +7144,7 @@ var keyOfText = [numTexts]string{
 	"browserConsoleQuote",
 	"browserConsoleSendErrors",
 	"browserDevtoolsHint",
+	"dirSyncSection",
 	"dirSyncTitle",
 	"dirSyncLocalPlaceholder",
 	"dirSyncRemotePlaceholder",
@@ -11690,6 +11692,7 @@ Added to your message
 Add to message
 Add errors to message
 Run JavaScript expressions against the active WebView or click Inspect DOM.
+Directory sync
 Directory sync between hosts
 /local/workspace
 /remote/workspace
@@ -16237,6 +16240,7 @@ DOM を検査
 メッセージに追加
 エラーをメッセージに追加
 アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。
+ディレクトリ同期
 ホスト間ディレクトリ同期
 /ローカルワークスペース
 /リモートワークスペース
@@ -20784,6 +20788,7 @@ Kaji 没有麦克风或语音识别的权限。
 添加到消息
 将错误添加到消息
 在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。
+目录同步
 跨主机目录同步
 /本地工作区路径
 /目标工作区路径
@@ -41919,6 +41924,13 @@ func BrowserDevtoolsHint(cx *core.Scope) string { return textFor(cx, textBrowser
 
 // BrowserDevtoolsHint is the package's BrowserDevtoolsHint in the language of msgs.
 func (msgs Messages) BrowserDevtoolsHint() string { return msgs.text(textBrowserDevtoolsHint) }
+
+// DirSyncSection says "Directory sync"
+// in the language the app shows under cx.
+func DirSyncSection(cx *core.Scope) string { return textFor(cx, textDirSyncSection) }
+
+// DirSyncSection is the package's DirSyncSection in the language of msgs.
+func (msgs Messages) DirSyncSection() string { return msgs.text(textDirSyncSection) }
 
 // DirSyncTitle says "Directory sync between hosts"
 // in the language the app shows under cx.
