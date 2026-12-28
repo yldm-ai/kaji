@@ -144,7 +144,7 @@ func TestPictureStoreMakesRoomWithTheOldest(t *testing.T) {
 
 // A photo of a phone lies on its side with a note to turn it, which the smaller copy no longer has.
 func TestScalePictureKeepsPhotosUpright(t *testing.T) {
-	small, err := ScalePicture(phonePhoto(t, 1200, 1600), 800)
+	small, err := ScalePicture(phonePhoto(t, 1600, 1200), 800)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -74,6 +74,8 @@ func TestUnreadMemorySaysWhyOnThePhone(t *testing.T) {
 			r.WaitFor("text:"+why, 5*time.Second)
 			r.Settle()
 			for _, e := range c.editors {
+				// The answer about the memory can come before the list of groups.
+				r.WaitFor(e, 5*time.Second)
 				if !r.Find(e).Input.Disabled {
 					t.Errorf("%s takes text before the saved one is there", e)
 				}
