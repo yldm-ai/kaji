@@ -460,6 +460,8 @@ turnLimitCostStopped:
   message: "已达到单轮费用上限（{amount}），本轮已停止"
 turnLimitCostCap:
   message: "已达到费用上限：{amount}"
+turnLimitDay:
+  message: "自动化已用完今天的预算：{used} / {limit}"
 turnLimitSwarmCost:
   message: "已达到蜂群费用上限：{used} / {limit}"
 turnLimitSwarmTime:
@@ -474,6 +476,10 @@ turnLimitBudgetCost:
   message: "预算已用完：{amount}"
 turnLimitHeldDetail:
   message: 新消息会留在队列中，直到上限被调高。
+turnLimitDayDetail:
+  message: "{time} 自动继续。你发的消息会立即开始。"
+turnLimitDayRaise:
+  message: 调整预算
 turnLimitRaise:
   message: 调高上限
 turnLimitContinueOnce:
@@ -956,6 +962,8 @@ terminalLightTheme:
   message: "浅色配色"
 terminalThemeKaji:
   message: "Kaji"
+terminalThemeApp:
+  message: "与应用相同"
 terminalCursor:
   message: "光标"
 terminalCursorBlock:
@@ -991,7 +999,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "翻译回复"
 settingsTranslateRepliesDetail:
-  message: "每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
+  message: "每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
 settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
@@ -1099,7 +1107,7 @@ confirmDeleteTitle:
 confirmDeleteDesc:
   message: 此操作无法撤销。
 welcomeTitle:
-  message: 欢迎使用 Kaji
+  message: "欢迎使用 {name}"
 welcomeSubtitle:
   message: 统一原生界面，驾驭 Claude Code、Codex、OpenCode、Cursor、Kimi、Pi 及 ACP 编程智能体。
 welcomeGetStarted:
@@ -1256,6 +1264,10 @@ usageHistoryProjects:
   message: "项目"
 usageHistoryDays:
   message: "{count} 天"
+usageHistoryYear:
+  message: "1 年"
+usageHistoryAll:
+  message: "全部时间"
 usageHistoryEmpty:
   message: "这段时间没有结束的轮次。"
 usageHistoryNoProject:
@@ -1362,6 +1374,12 @@ skillsFromUser:
   message: "你的"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: 搜索技能
+skillsNoMatch:
+  message: 没有匹配的技能。
+skillsRead:
+  message: "阅读 {name}"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
@@ -1828,6 +1846,14 @@ chatExportMarkdown:
   message: 复制对话为 Markdown
 chatSaveFile:
   message: 保存对话为文件…
+chatSaveTitle:
+  message: 保存对话
+chatSaveMessages:
+  message: 仅消息
+chatSaveWhole:
+  message: 包含思考和工具内容
+chatSaveJSON:
+  message: 全部内容（JSON）
 chatExportedToast:
   message: 已复制对话 Markdown 到剪贴板
 visualExpand:
@@ -1950,6 +1976,14 @@ explorerSaveToComputer:
   message: 存到这台电脑…
 explorerSaveToDevice:
   message: 存到此设备…
+explorerShare:
+  message: "分享…"
+explorerShareSelected:
+  message: "{count, plural, other {分享 # 个文件}}"
+explorerShareDownloading:
+  message: "{count, plural, other {正在获取 # 个文件…}}"
+explorerShareFailed:
+  message: "无法分享 {name}：{error}"
 explorerSaveDownloading:
   message: "正在下载 {name}…"
 explorerSaveFailed:
@@ -2795,6 +2829,8 @@ boardPause:
   message: "不自动开始的时段"
 boardPausedUntil:
   message: "暂停至 {time}"
+boardBudgetUntil:
+  message: "今天的预算已用完，{time} 继续"
 boardStopped:
   message: "连续两张失败，已停止"
 boardDelete:
@@ -2922,7 +2958,7 @@ workspaceEnvSaved:
 browserDesignMode:
   message: 设计模式
 browserDesignHint:
-  message: 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
+  message: "点击元素，或拖动框选一个区域；可以选多处，并分别写明要改什么。"
 browserDesignCaptureSample:
   message: 捕获当前元素
 browserDesignNothing:
@@ -2931,6 +2967,10 @@ browserDesignInstruction:
   message: 输入希望会话修改的视觉或交互细节…
 browserDesignSend:
   message: 发送给会话
+browserDesignSendAll:
+  message: "{count, plural, other {发送 # 处修改}}"
+browserDesignArea:
+  message: "区域"
 explorerPorts:
   message: 端口
 explorerPortsEmpty:
@@ -3427,6 +3467,10 @@ notifyTitleAutomationFailed:
   message: "自动化失败了"
 notifyTitleAutomationApproval:
   message: "自动化在等你批准"
+notifyTitleAutomationBudget:
+  message: "自动化已用完今天的预算"
+notifyBodyAutomationBudget:
+  message: "已花费 {spent}，预算 {limit}。正在进行的会做完，其余的明天继续。"
 notifyTitleSnoozeOver:
   message: 稍后处理的时间到了
 notifySessionFinishedDetail:
@@ -3445,6 +3489,18 @@ notifyMutedUrgent:
   message: "静音工作区的请求"
 notifyMutedUrgentDetail:
   message: "工作区或会话静音时，权限请求和提问仍会通知"
+notifyFinishedEvery:
+  message: "汇总完成通知"
+notifyFinishedEveryDetail:
+  message: "已完成的会话和终端合并成一条通知。需要你处理的仍会立即通知。"
+notifyAtOnce:
+  message: "不汇总"
+notifyEveryMinutes:
+  message: "{count, plural, other {每 # 分钟}}"
+notifyHourly:
+  message: "每小时"
+notifyGathered:
+  message: "{count, plural, other {# 项已完成}}"
 notifyPermission:
   message: 系统权限
 notifyPermissionGranted:
@@ -4301,6 +4357,10 @@ settingsLimitsSessionCost:
   message: 每个会话的费用上限
 settingsLimitsSessionCostDetail:
   message: 达到后暂停该会话的下一轮，直到你调高上限
+settingsLimitsAutomationDay:
+  message: 自动化每天的预算
+settingsLimitsAutomationDayDetail:
+  message: 定时任务、工作流、看板和机器人共用。用完后，到第二天之前不会再自动开始新的工作。
 settingsLimitsChildTurns:
   message: 子智能体轮数预算
 settingsLimitsChildDetail:
@@ -4463,6 +4523,12 @@ terminalFindNext:
   message: 下一个匹配
 terminalFindPrevious:
   message: 上一个匹配
+terminalProfiles:
+  message: "终端配置"
+terminalProfilesHint:
+  message: "每行一个，格式为“名称: 命令”。可从新建终端旁边的菜单启动。"
+terminalProfilesWrong:
+  message: "这一行需要名称和命令: {line}"
 terminalNewFromProfile:
   message: 从配置新建终端
 newWsLaunch:
@@ -4729,10 +4795,20 @@ schedulesDeferredUserActive:
   message: "会话正在对话，{time} 重试"
 schedulesDeferredUsageLimit:
   message: "已达用量上限，{time} 重试"
+schedulesDeferredDayBudget:
+  message: "今天的预算已用完，{time} 运行"
 schedulesDeferredDaemonRestart:
   message: "守护进程正在为更新重启，{time} 重试"
 schedulesDeferredStopped:
   message: "已随停止暂停，给会话发消息后继续"
+automationSpendToday:
+  message: "今天已花费 {spent}"
+automationSpendOf:
+  message: "今天已花费 {spent}，预算 {limit}"
+automationSpendStopped:
+  message: "今天的预算已用完：{spent} / {limit}。自动化 {time} 继续。"
+automationSpendUnknown:
+  message: "{count} 轮的费用未知：{providers}"
 scriptsHealthPending:
   message: "启动中"
 scriptsHealthHealthy:
@@ -4775,6 +4851,12 @@ settingsProxyPasswordSaved:
   message: "密码已保存在主机上。"
 settingsProxyBypass:
   message: "直接访问的主机"
+settingsCertificates:
+  message: "额外的证书"
+settingsCertificatesDetail:
+  message: "这台主机上的 PEM 文件，用于会检查加密连接的网络。"
+settingsCertificatesPending:
+  message: "之后启动的程序会信任它。守护进程自身的连接要重启后才生效。"
 settingsProxyConnection:
   message: "连接"
 settingsProxyWorks:
@@ -5077,6 +5159,16 @@ diagnosticsCopyDaemon:
   message: "复制守护进程报告"
 diagnosticsDaemonCopied:
   message: "守护进程报告已复制"
+phConnLog:
+  message: "连接日志"
+phConnLogMinutes:
+  message: "{count, plural, other {最近 # 分钟}}"
+phConnLogHour:
+  message: "最近 1 小时"
+phConnLogAll:
+  message: "全部"
+phConnLogShare:
+  message: "分享日志"
 cliToolTitle:
   message: "命令行工具"
 cliInstalledAt:
@@ -5479,6 +5571,10 @@ skillsRepoProblemTooLarge:
   message: "文件过多或过大"
 sessionIsArchived:
   message: 此对话已归档
+sessionDeleteTitle:
+  message: "彻底删除“{title}”？"
+sessionDeleteDetail:
+  message: "它的消息、检查点和图片会被删除，它改过的文件保持不变。"
 sessionRestore:
   message: 恢复
 sessionArchivedToast:
@@ -5771,6 +5867,14 @@ windowPictureAllow:
   message: "允许"
 quickTask:
   message: "快速任务"
+quickTaskOpenInKaji:
+  message: "在 Kaji 中打开"
+quickTaskNew:
+  message: "新任务"
+quickTaskFollowUp:
+  message: "继续提问"
+quickTaskWaiting:
+  message: "智能体正在 Kaji 中等待你的回答或批准。"
 shortcutScopeSystem:
   message: "在任何应用中"
 shortcutSystemTaken:
@@ -6027,6 +6131,12 @@ shellCopyResume:
   message: "复制恢复命令"
 shellCustomize:
   message: "自定义"
+shellTextLarger:
+  message: "放大文字"
+shellTextSmaller:
+  message: "缩小文字"
+shellTextDefault:
+  message: "默认文字大小"
 shellCycleTheme:
   message: "切换主题"
 shellDiscard:
@@ -6379,6 +6489,12 @@ composerSessionRefArchived:
 
 composerSuggestMentions:
   message: 提及
+composerMentionAnswer:
+  message: "本对话中的回答"
+composerMentionOwn:
+  message: "本对话中你的消息"
+searchChatsMention:
+  message: "把这条消息加到输入框"
 
 composerSuggestCommands:
   message: 命令和提示词
@@ -6508,6 +6624,8 @@ botsChatPrompt:
   message: 此聊天的指令
 botsMayDecide:
   message: 可在聊天中批准
+botsMayDecideForwarded:
+  message: "{service}不会标明转发的消息，因此此人转发的回答也会视为本人的回答。"
 botsKeepOnlyMe:
   message: 仅限本人
 botsGroupMembers:
@@ -6929,6 +7047,18 @@ readAloudNothing:
   message: 没有可朗读的内容
 readAloudNoVoice:
   message: 此设备没有这种语言的语音
+settingsTranslateInto:
+  message: "翻译为"
+settingsTranslateIntoApp:
+  message: "应用的语言"
+settingsTranslateBoth:
+  message: "同时显示原文"
+translatePassageTitle:
+  message: "译文"
+translatePassageFailed:
+  message: "无法翻译这段文字：{error}"
+translatePassageNothing:
+  message: "这段文字已经是你的语言了。"
 translateReply:
   message: "翻译"
 translateShowOriginal:
@@ -6975,6 +7105,8 @@ eventShowMessage:
   message: "显示消息"
 chatTurnTook:
   message: "用时：{time}"
+chatPagesRead:
+  message: "{count, plural, other {阅读了 # 个网页}}"
 chatTurnTokens:
   message: "Token：输入 {read}，输出 {written}"
 chatTurnCost:
@@ -7135,6 +7267,18 @@ remoteDesktopSwitchApp:
   message: "切换应用"
 remoteDesktopSearch:
   message: "搜索"
+remoteDesktopWindows:
+  message: "显示所有窗口"
+remoteDesktopScreenshot:
+  message: "截屏"
+remoteDesktopCloseWindow:
+  message: "关闭窗口"
+remoteDesktopLock:
+  message: "锁定电脑"
+remoteDesktopSpeak:
+  message: "语音输入"
+remoteDesktopSpeakEnd:
+  message: "输入所说的内容"
 remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
@@ -9399,6 +9543,8 @@ phThreadUsed:
   message: "用了 {count} 次工具"
 phThreadAllowed:
   message: "自动批准了 {count} 个操作"
+phThreadNew:
+  message: "{count} 条新消息"
 phThreadSteps:
   message: "{count} 步"
 phThreadEarlier:
@@ -9441,6 +9587,12 @@ phThreadPhoto:
   message: "照片"
 phThreadCamera:
   message: "拍照"
+phThreadVideo:
+  message: "视频"
+phThreadVoice:
+  message: "语音对话"
+phThreadTalkEdit:
+  message: "编辑"
 phThreadFile:
   message: "文件"
 phThreadProjectFile:
@@ -9719,6 +9871,14 @@ settingsProviderNotSetUp:
   message: "未设置"
 kajiAgentService:
   message: "模型服务"
+kajiAgentServiceName:
+  message: "服务"
+kajiAgentServiceOther:
+  message: "其他"
+kajiAgentServiceMainland:
+  message: "{name}（中国大陆）"
+kajiAgentServiceGetKey:
+  message: "获取 key"
 kajiAgentServiceApi:
   message: "接口类型"
 kajiAgentServiceApiByModel:
@@ -9957,6 +10117,10 @@ officeCellPlaceholder:
   message: "值或 =公式"
 officeEditText:
   message: "编辑文本"
+shortcutFocusComposer:
+  message: 写消息
+shortcutBranches:
+  message: 切换分支
 browserEditAddress:
   message: 编辑地址
 browserReloadPage:

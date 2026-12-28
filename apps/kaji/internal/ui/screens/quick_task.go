@@ -17,12 +17,22 @@ const (
 	quickTaskHeight = 520
 )
 
-// QuickTask registers the key of state.ActionQuickTask with the operating system and opens the panel it shows over any app: Home's dispatch bar, with the same draft, project and settings. Sending hides the panel and leaves the window as it is; a task that could not start brings the panel back with the reason and Retry.
-func QuickTask(cx *core.Scope, app *state.AppState) {
+// QuickTask registers the key of state.ActionQuickTask with the operating system and opens the panel it shows over any app: Home's dispatch bar, with the same draft, project and settings. Once a task was sent the panel shows its answer and takes further questions, and leaves the window as it is; a task of several sessions has no single answer and hides the panel. A task that could not start brings the panel back with the reason and Retry. reveal brings the window to the front, clear of what covers it.
+func QuickTask(cx *core.Scope, app *state.AppState, reveal func(show func())) {
 	h, sh := app.Home, app.Shell
-	ref := &core.Ref{}
+	ref, answerRef := &core.Ref{}, &core.Ref{}
+	answering := core.NewMemo(cx, func() bool { return h.QuickAnswer().Key != "" })
 	started := core.NewSignalFunc(cx, []string(nil), slices.Equal)
+	// left are the tasks whose answer the user gave up for the next task.
+	left := map[string]bool{}
 	var panel *desktop.Window
+	focus := func() {
+		if answering.GetUntracked() {
+			answerRef.Focus()
+		} else {
+			ref.Focus()
+		}
+	}
 	panel = desktop.OpenPanel(cx, desktop.PanelOptions{
 		Key: "quick-task", Width: quickTaskWidth, Height: quickTaskHeight, Transparent: true, HideOnBlur: true,
 	}, func(pcx *core.Scope) core.Node {
@@ -43,17 +53,46 @@ func QuickTask(cx *core.Scope, app *state.AppState) {
 			Children: []core.Node{
 				core.View{
 					Role: core.RoleGroup, LabelFunc: func() string { return locales.QuickTask(pcx) },
-					OnPress: func(core.PressEvent) { ref.Focus() },
+					OnPress: func(core.PressEvent) { focus() },
 					Style:   core.Style{CornerRadius: 20, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 14, Color: core.RGBA(0x000000, .28)}}},
 					StyleFunc: func() core.Style {
-						return core.Style{Background: colors.Background()}
-					},
-					Children: []core.Node{DispatchForm(pcx, app, ref, true, false, func(bool) {
-						if key, ok := h.DispatchQuick(); ok {
-							started.Set(append(slices.Clone(started.GetUntracked()), key))
-							panel.Hide()
+						s := core.Style{Background: colors.Background()}
+						if answering.Get() {
+							s.FlexGrow, s.FlexBasis, s.MinHeight, s.Overflow = 1, core.Pt(0), core.Pt(0), core.Hidden
 						}
-					})},
+						return s
+					},
+					Children: []core.Node{core.Show{
+						When: answering.Get,
+						Then: func(pcx *core.Scope) core.Node {
+							return quickAnswer(pcx, app, answerRef, func(then func()) {
+								id := core.Untracked(pcx, h.QuickAnswer).SessionID
+								panel.Hide()
+								h.CloseQuickAnswer()
+								reveal(func() {
+									app.OpenSession(id)
+									if then != nil {
+										then()
+									}
+								})
+							}, func() {
+								left[core.Untracked(pcx, h.QuickAnswer).Key] = true
+								h.CloseQuickAnswer()
+							})
+						},
+						Else: func(pcx *core.Scope) core.Node {
+							return DispatchForm(pcx, app, ref, true, false, func(bool) {
+								key, ok := h.DispatchQuick()
+								if !ok {
+									return
+								}
+								started.Set(append(slices.Clone(started.GetUntracked()), key))
+								if core.Untracked(pcx, h.QuickAnswer).Key != key {
+									panel.Hide()
+								}
+							})
+						},
+					}},
 				},
 			},
 		}
@@ -61,13 +100,15 @@ func QuickTask(cx *core.Scope, app *state.AppState) {
 	if panel == nil {
 		return
 	}
+	// The panel also hides by itself, when another window takes the focus.
+	cx.Effect(func() { h.QuickShown.Set(panel.Visible()) })
 	toggle := func() {
 		if panel.Visible() {
 			panel.Hide()
 			return
 		}
 		panel.Show()
-		cx.Post(ref.Focus)
+		cx.Post(focus)
 	}
 	sh.QuickTask.Set(toggle)
 	cx.Cleanup(func() { sh.QuickTask.Set(nil) })
@@ -81,8 +122,14 @@ func QuickTask(cx *core.Scope, app *state.AppState) {
 			return
 		}
 		var pending []string
-		failed := false
-		for _, r := range h.AllDispatches() {
+		failed, placed := false, false
+		records := h.AllDispatches()
+		for _, key := range keys {
+			// It may have started where the panel cannot show its answer: on a computer the daemon chose.
+			gone := !slices.ContainsFunc(records, func(r state.HomeDispatch) bool { return r.Key == key })
+			placed = placed || gone && !left[key] && h.QuickAnswer().Key != key
+		}
+		for _, r := range records {
 			if !slices.Contains(keys, r.Key) {
 				continue
 			}
@@ -96,6 +143,8 @@ func QuickTask(cx *core.Scope, app *state.AppState) {
 			started.Set(pending)
 			if failed {
 				panel.Show()
+			} else if placed {
+				panel.Hide()
 			}
 		})
 	})

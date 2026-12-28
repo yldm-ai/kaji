@@ -536,33 +536,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 			Then: func(cx *core.Scope) core.Node { return settingsRepositorySkills(cx, app) },
 		},
 		settingsTaskRules(cx, app),
-		motion.FormSection{
-			TitleFunc: func() string { return locales.SkillsTitle(cx) },
-			Children: []core.Node{
-				core.Show{
-					When: func() bool { return len(app.Skills.Get()) == 0 },
-					Then: func(cx *core.Scope) core.Node {
-						return core.View{
-							Style:    core.Style{Padding: core.All(14)},
-							Children: []core.Node{theme.Textf(func() string { return locales.SkillsEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
-						}
-					},
-					Else: func(cx *core.Scope) core.Node {
-						return core.Each(app.Skills.Get, func(sk protocol.AgentSkill) string { return sk.ID },
-							func(cx *core.Scope, item func() protocol.AgentSkill, _ func() int) core.Node {
-								return motion.FormRow{
-									TitleFunc:  func() string { return item().Name },
-									DetailFunc: func() string { return item().Description },
-									Below: core.Show{When: func() bool { return skillWhere(app, item()) != "" }, Then: func(cx *core.Scope) core.Node {
-										return theme.Textf(func() string { return skillWhere(app, item()) }, 11.5, ui.Regular, colors.Muted)
-									}},
-									Control: motion.Badge{TextFunc: func() string { return skillSource(cx, item().Source) }},
-								}
-							})
-					},
-				},
-			},
-		},
+		settingsDiscoveredSkills(cx, app),
 	}
 }
 

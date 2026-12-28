@@ -1,8 +1,10 @@
 package workspace
 
 import (
+	"cmp"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -51,8 +53,8 @@ func sentQuoteChip(cx *core.Scope, att protocol.SessionAttachment) core.Node {
 	}
 }
 
-// quoteSelectionButton floats a Quote button over the text selected in rendered Markdown, an assistant response or a document; quote cites the selection in the composer (T3 Code AssistantSelectionToolbar). With ask, a second button asks about the selection in a side chat.
-func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelection], quote, ask func(text string)) core.Node {
+// quoteSelectionButton floats a Quote button over the text selected in rendered Markdown, an assistant response or a document; quote cites the selection in the composer (T3 Code AssistantSelectionToolbar). With ask, a second button asks about the selection in a side chat. The arrow behind them translates it and lists the saved prompts that are about a selected text.
+func quoteSelectionButton(cx *core.Scope, app *state.AppState, selection *core.Signal[core.TextSelection], quote, ask func(text string)) core.Node {
 	selected := func() string {
 		sel := selection.Get()
 		if strings.TrimSpace(sel.Markdown) != "" {
@@ -60,8 +62,18 @@ func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelect
 		}
 		return sel.Text
 	}
+	// The open menu takes the keyboard, and with it the selection in some views, so it keeps the text it was opened on.
+	menu := core.NewSignalFunc(cx, core.TextSelection{}, nil)
+	at := func() core.TextSelection {
+		if held := menu.Get(); held.Bounds.Size.Height > 0 {
+			return held
+		}
+		return selection.Get()
+	}
 	return core.Show{
-		When: func() bool { return strings.TrimSpace(selected()) != "" && selection.Get().Bounds.Size.Height > 0 },
+		When: func() bool {
+			return menu.Get().Bounds.Size.Height > 0 || strings.TrimSpace(selected()) != "" && selection.Get().Bounds.Size.Height > 0
+		},
 		Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
 			button := func(testID string, text func(*core.Scope) string, icon func() *core.SVG, use func(text string)) core.Node {
@@ -83,11 +95,12 @@ func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelect
 			if ask != nil {
 				buttons = append(buttons, button("ask-selection", locales.SideChatAsk, lucide.MessageSquarePlus, ask))
 			}
+			buttons = append(buttons, selectionPrompts(cx, app, selection, menu))
 			return core.View{
 				// The buttons' own fill lets the text under them through.
 				Style: core.Style{Direction: core.Row, Gap: 4, Position: core.Absolute, ZIndex: 10, CornerRadius: ui.RadiusControl},
 				StyleFunc: func() core.Style {
-					b := selection.Get().Bounds
+					b := at().Bounds
 					// Above the selection, or below it when it starts at the top of the text.
 					top := b.Origin.Y - 32
 					if top < 0 {
@@ -97,6 +110,51 @@ func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelect
 				},
 				Children: buttons,
 			}
+		},
+	}
+}
+
+// selectionPrompts lists the saved prompts that are about a selected text. The picked one goes into the composer with the text in its place, so the user can add to it before sending. menu holds the selection while the list is open.
+func selectionPrompts(cx *core.Scope, app *state.AppState, selection, menu *core.Signal[core.TextSelection]) core.Node {
+	var held core.TextSelection
+	done := func() {
+		menu.Set(core.TextSelection{})
+		selection.Set(core.TextSelection{})
+	}
+	label := func() string { return locales.NavMore(cx) }
+	return motion.Menu{
+		TestID:    "selection-prompts",
+		LabelFunc: label,
+		Open:      func() bool { return menu.Get().Bounds.Size.Height > 0 },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if open {
+				held = selection.GetUntracked()
+				menu.Set(held)
+			} else {
+				done()
+			}
+		},
+		Trigger: ui.Button{LabelFunc: label, Icon: lucide.ChevronDown, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Style: core.Style{CornerRadius: ui.RadiusControl}},
+		Children: []core.Node{
+			core.Show{When: func() bool { return app.Translations.Available() && app.SelectedSessionID.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{TestID: "selection-translate", Icon: lucide.Languages, TextFunc: func() string { return locales.TranslateReply(cx) }, OnSelect: func() {
+					done()
+					app.Translations.TranslatePassage(app.SelectedSessionID.GetUntracked(), cmp.Or(strings.TrimSpace(held.Markdown), held.Text))
+				}}
+			}},
+			core.Each(app.Prompts.OnSelection, func(sp protocol.SavedPrompt) string { return sp.Name }, func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
+				name := item().Name
+				return motion.MenuItem{TestID: "selection-prompt-" + name, TextFunc: func() string { return item().DisplayTitle() }, OnSelect: func() {
+					done()
+					app.Prompts.InsertAbout(name, cmp.Or(strings.TrimSpace(held.Markdown), held.Text))
+					app.Shell.FocusComposer.Set(true)
+				}}
+			}),
+			core.Show{When: func() bool { return len(app.Prompts.OnSelection()) > 0 }, Then: func(*core.Scope) core.Node { return ui.MenuSeparator{} }},
+			motion.MenuItem{TestID: "selection-prompt-new", Icon: lucide.Plus, TextFunc: func() string { return locales.SavedPromptNew(cx) }, OnSelect: func() {
+				done()
+				app.Prompts.OpenEditor(protocol.SavedPrompt{Body: "\n\n{{" + protocol.PromptVarSelection + "}}"})
+			}},
 		},
 	}
 }

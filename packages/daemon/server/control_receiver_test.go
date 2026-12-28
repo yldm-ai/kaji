@@ -128,7 +128,7 @@ func (fakeNodeTokens) Issue(context.Context, string, string, float64) (cloud.Tok
 
 func (fakeNodeTokens) Revoke(context.Context, string) error { return nil }
 
-// Each event a manager was missing is made by what it is about, goes through a daemon and its webhook and is in the file of a receiver. After restarts of both sides nothing is there twice and the numbers go on.
+// Each event a manager was missing is made by what it is about, goes through a daemon and its webhook and is in the file of a receiver. After restarts of both sides nothing is there twice and the numbers of each stream go on.
 func TestControlEventsReachTheReceiverOnce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
@@ -298,7 +298,12 @@ func TestControlEventsReachTheReceiverOnce(t *testing.T) {
 		return ev.Type == protocol.HookSessionIdle && ev.Session.ID == last
 	})
 
-	ids, hosts, stream := map[string]bool{}, map[string]int64{}, ""
+	// What asks for somebody and what else is important have streams of their own.
+	type numbers struct {
+		sequence int64
+		hosts    map[string]int64
+	}
+	ids, streams := map[string]bool{}, map[string]*numbers{}
 	for i, body := range recv.bodies() {
 		if strings.Contains(body, "sk-node-secret") || strings.Contains(body, link.Token) {
 			t.Errorf("an event has a credential: %s", body)
@@ -307,13 +312,20 @@ func TestControlEventsReachTheReceiverOnce(t *testing.T) {
 		if err := json.NewDecoder(bytes.NewReader([]byte(body))).Decode(&ev); err != nil {
 			t.Fatal(err)
 		}
-		if i == 0 {
-			stream = ev.Stream
+		last := streams[ev.Stream]
+		if last == nil {
+			last = &numbers{hosts: map[string]int64{}}
+			streams[ev.Stream] = last
 		}
-		if ids[ev.ID] || ev.Stream == "" || ev.Stream != stream || ev.Sequence != int64(i+1) || ev.HostSequence != hosts[ev.ServerID]+1 {
-			t.Errorf("event %d, %s: id %s, stream %s, sequence %d, of the host %d after %d", i, ev.Type, ev.ID, ev.Stream, ev.Sequence, ev.HostSequence, hosts[ev.ServerID])
+		sequence, ofHost := ev.Sequence-last.sequence, ev.HostSequence-last.hosts[ev.ServerID]
+		// During the outage events let each other by, which takes new numbers.
+		if ids[ev.ID] || ev.Stream == "" || sequence < 1 || ofHost < 1 || i < len(before) && (sequence != 1 || ofHost != 1) {
+			t.Errorf("event %d, %s: id %s, stream %s, sequence %d after %d, of the host %d after %d", i, ev.Type, ev.ID, ev.Stream, ev.Sequence, last.sequence, ev.HostSequence, last.hosts[ev.ServerID])
 		}
-		ids[ev.ID], hosts[ev.ServerID] = true, ev.HostSequence
+		ids[ev.ID], last.sequence, last.hosts[ev.ServerID] = true, ev.Sequence, ev.HostSequence
+	}
+	if len(streams) != 3 {
+		t.Errorf("%d streams, want one of the questions, one of the other important events and one of the rest", len(streams))
 	}
 }
 
@@ -390,5 +402,60 @@ func TestControlEventReachesTheReaderOnce(t *testing.T) {
 		if n != 1 {
 			t.Errorf("event %s was handed on %d times", id, n)
 		}
+	}
+}
+
+// The question of a session is with the reader within 5 seconds, although the receiver took an event before it and never answers that one.
+func TestQuestionReachesTheReaderPastAStuckEvent(t *testing.T) {
+	recv := newReceiverBench(t)
+	release, stuck := make(chan struct{}), make(chan struct{}, 100)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Webhook-Event") != protocol.HookSessionCreated {
+			recv.r.ServeHTTP(w, r)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		stuck <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("control_center:\n  enabled: true\n  webhook_url: "+srv.URL+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := startMockDaemon(t, home, "127.0.0.1:0")
+	f, err := eventhooks.OpenFollower(recv.path, recv.path+".cursor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(f.Close)
+	id := runTurn(t, d, "ask me a question")
+	select {
+	case <-stuck:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the receiver did not get the event that it holds")
+	}
+	var took time.Duration
+	waitFor(t, 20*time.Second, "the question", func() bool {
+		if err := f.Poll(time.Now(), func(e eventhooks.FollowedEvent) error {
+			if e.Event.Type == protocol.HookSessionQuestion && e.Event.Session.ID == id {
+				took = time.Since(e.Event.Time)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return took > 0
+	})
+	t.Logf("the question took %s", took)
+	if took > 5*time.Second {
+		t.Errorf("the question took %s", took)
+	}
+	if n := d.control.sender.Delivery().Waiting; n == 0 {
+		t.Error("nothing was stuck")
 	}
 }

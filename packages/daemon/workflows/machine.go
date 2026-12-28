@@ -460,7 +460,7 @@ func (e *Engine) machineContext(run *protocol.WorkflowRun) *evalContext {
 }
 
 // startMachineRun accepts a run under the workflow's subject conflict policy and starts driving it.
-func (e *Engine) startMachineRun(wf protocol.WorkflowSpec, cwd string, vars map[string]string) (protocol.WorkflowRun, error) {
+func (e *Engine) startMachineRun(wf protocol.WorkflowSpec, cwd string, vars map[string]string, automation string) (protocol.WorkflowRun, error) {
 	run := protocol.WorkflowRun{
 		ID:         "wfrun-" + uuid.NewString()[:8],
 		WorkflowID: wf.ID,
@@ -468,6 +468,7 @@ func (e *Engine) startMachineRun(wf protocol.WorkflowSpec, cwd string, vars map[
 		Status:     "running",
 		Cwd:        cwd,
 		Variables:  vars,
+		Automation: automation,
 		Steps:      []protocol.WorkflowStepRun{},
 		StartedAt:  time.Now().UTC(),
 	}
@@ -632,6 +633,12 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 		e.settleUnseen(run)
 	}
 
+	if first := wf.States[run.CurrentState]; run.Automation != "" && len(run.Steps) == 0 && startsSession(first) && !e.sessions.AutomationsStoppedUntil().IsZero() {
+		// The time of the run begins with its work.
+		if e.waitDayBudget(ctx, run, first) {
+			run.StartedAt = time.Now().UTC()
+		}
+	}
 	runCtx := ctx
 	if wf.MaxRuntime != "" {
 		if d, err := protocol.ParseDuration(wf.MaxRuntime); err == nil && d > 0 {
@@ -659,10 +666,10 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 		}
 		stateID := run.CurrentState
 		idx, resuming := resumableAttempt(&run, stateID)
-		if !resuming && !e.waitRestartHold(runCtx, run.ID) {
+		step, ok := wf.States[stateID]
+		if !resuming && !(e.waitDayBudget(runCtx, run, step) && e.waitRestartHold(runCtx, run.ID)) {
 			continue
 		}
-		step, ok := wf.States[stateID]
 		if !ok {
 			finish("failed", fmt.Sprintf("state %q does not exist", stateID), nil)
 			return
@@ -928,7 +935,7 @@ func (e *Engine) execSessionState(ctx, sctx context.Context, run *protocol.Workf
 				Model:    step.Model,
 				Mode:     step.Mode,
 				Title:    title,
-				Labels:   map[string]string{LabelWorkflowRun: run.ID, LabelWorkflowState: step.ID},
+				Labels:   map[string]string{LabelWorkflowRun: run.ID, LabelWorkflowState: step.ID, protocol.LabelAutomation: run.Automation},
 			},
 			Prompt: sessionPrompt(renderTemplate(step.Prompt, ectx), step),
 		})
@@ -1552,7 +1559,7 @@ func (e *Engine) DispatchHook(event, cwd string, payload map[string]string) []pr
 		if dir == "" {
 			dir = cwd
 		}
-		run, err := e.Run(wf.ID, dir, vars)
+		run, err := e.RunFor(protocol.AutomationByWorkflow, wf.ID, dir, vars)
 		if err == nil {
 			started = append(started, run)
 		}

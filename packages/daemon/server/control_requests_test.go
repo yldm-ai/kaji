@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,8 +67,9 @@ func TestPermissionRequestsArePushedWhole(t *testing.T) {
 		if err := host.sessions.ResolvePermission(protocol.PermissionResponseRequest{SessionID: id, PermissionID: n.RequestID, Decision: protocol.PermissionAllowOnce}); err != nil {
 			t.Fatal(err)
 		}
-		if end := nextControlEvent(t, events, "the end", about(id)); end.Type != protocol.HookSessionIdle {
-			t.Errorf("%s: after the answer came %s", prompt, end.Type)
+		after := []string{nextControlEvent(t, events, "the answer", about(id)).Type, nextControlEvent(t, events, "the end", about(id)).Type}
+		if slices.Sort(after); !slices.Equal(after, []string{protocol.HookSessionIdle, protocol.HookSessionResolved}) {
+			t.Errorf("%s: after the answer came %s", prompt, after)
 		}
 		return ev
 	}

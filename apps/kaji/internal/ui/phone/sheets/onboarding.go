@@ -25,8 +25,8 @@ func OnboardingSheet(cx *core.Scope, app *state.AppState, f formdata.OnboardingF
 	return phone.Sheet{TestID: "onboarding-dialog", Open: sh.OnboardingOpen.Get, OnClose: f.Close, Title: whileOpen(cx, sh.OnboardingOpen.Get, f.Title), Children: []core.Node{
 		page(state.OnboardingAppearance, func(cx *core.Scope) core.Node {
 			// With any look the picker lays its cards out as on the phone's settings page.
-			motion.Look.Provide(cx, &motion.FormLook{Swatch: palette.Swatch})
-			return sheetPart(shellkit.ThemePicker(cx, app))
+			motion.Look.Provide(cx, &motion.FormLook{Theme: palette.PhoneTheme})
+			return sheetPart(shellkit.ThemeModes(cx, app))
 		}),
 		page(state.OnboardingProviders, func(cx *core.Scope) core.Node { return onboardingAgents(cx, app, f.Close) }),
 		page(state.OnboardingProjects, func(cx *core.Scope) core.Node { return onboardingProject(cx, app) }),

@@ -167,6 +167,8 @@ type Manager struct {
 	stall turnStallWatch
 	// limits stops turns at their time and cost limits and holds sessions at their cost cap or budget (see limits.go).
 	limits turnLimitWatch
+	// day sums what automations cost on the current day and holds them once its budget is used up (see day_budget.go).
+	day dayBudget
 	// usageWindows and autoResumeDefault feed usage-limit recovery (see usage_limit.go).
 	usageWindows      func(provider string) []protocol.UsageMetric
 	autoResumeDefault func() bool
@@ -568,7 +570,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		Status:          protocol.SessionStatusIdle,
 		ParentSessionID: req.Config.ParentSessionID,
 		Persistence:     req.ResumeFrom,
-		Labels:          mergeLabels(req.Config.Labels, map[string]string{startedByLabel: startedBy, startedForLabel: operation, operationLabel: "", stoppedLabel: "", stoppedWithLabel: ""}),
+		Labels:          mergeLabels(req.Config.Labels, map[string]string{startedByLabel: startedBy, startedForLabel: operation, operationLabel: "", stoppedLabel: "", stoppedWithLabel: "", protocol.LabelAutomation: m.startedAutomation(req, startedBy)}),
 		Rules:           append([]protocol.AppliedRule(nil), req.Config.Rules...),
 		ProfileID:       profile.ID,
 		ProfileName:     profile.Name,
@@ -696,6 +698,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	}
 	limitCfg := m.limitConfig()
 	about := m.operationBehind(src)
+	behind := m.automationBehind(src)
 	defer m.beginStart()()
 
 	la.mu.Lock()
@@ -729,15 +732,16 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			return protocol.SessionSnapshot{}, fmt.Errorf("plugin %s cannot continue the session: %s", src.Title, reason)
 		}
 	}
+	automation := la.automationOfLocked(src, req.SentFor, req.Automation, behind)
 	if m.stops.has(req.SessionID) && src != nil && (src.Kind == protocol.SessionMessageKindChecks || src.Kind == protocol.SessionMessageKindPolicy || src.Kind == protocol.SessionMessageKindPlugin) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, ErrStopped
 	}
-	if src != nil && src.Kind == protocol.SessionMessageKindChecks && (!la.checksReadyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+	if src != nil && src.Kind == protocol.SessionMessageKindChecks && (!la.checksReadyLocked() || m.turnsHeldLocked(la) || m.holdLocked(la, limitCfg, automation) != nil) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errChecksNotReady
 	}
-	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || m.holdLocked(la, limitCfg, automation) != nil) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errNothingRoutine
 	}
@@ -757,7 +761,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.mu.Unlock()
 		return snap, nil
 	}
-	limitHold := la.limitHoldLocked(limitCfg)
+	limitHold := m.holdLocked(la, limitCfg, automation)
 	if limitHold != nil && src != nil && src.Kind == protocol.SessionMessageKindGoal {
 		// A goal turn is not queued behind a cost cap or budget; the goal continues once the limit is raised. A cap lowered in settings holds the goal without a turn ending in it, so the stop is recorded here then.
 		stop := holdTurnLocked(la, limitHold, "")
@@ -766,7 +770,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			la.mu.Unlock()
 			return snap, nil
 		}
-		markHeldAttention(&la.snap, time.Now().UTC())
+		markHeldAttention(&la.snap, stop, time.Now().UTC())
 		saved, _ := m.saveLocked(la)
 		la.snap = saved
 		la.mu.Unlock()
@@ -800,6 +804,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			TurnStallMinutes: req.TurnStallMinutes,
 			Spoken:           req.Spoken,
 			SentFor:          req.SentFor,
+			Automation:       automation,
 		}
 		if isCompactionSource(src) {
 			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
@@ -815,7 +820,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		var stop *protocol.TurnLimit
 		if limitHold != nil && !busy {
 			if stop = holdTurnLocked(la, limitHold, ""); stop != nil {
-				markHeldAttention(&la.snap, time.Now().UTC())
+				markHeldAttention(&la.snap, stop, time.Now().UTC())
 			}
 		}
 		saved, _ := m.saveLocked(la)
@@ -852,6 +857,9 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	stopNote := ""
 	if !stopped {
 		stopNote = m.takeWorkLocked(la, turnID, src, req.SentFor, about)
+	}
+	if la.snap.Labels[protocol.LabelAutomation] != automation {
+		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{protocol.LabelAutomation: automation})
 	}
 	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
@@ -965,7 +973,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	if !ok {
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", sessionID)
 	}
-	about := m.operationBehind(src)
+	about, behind := m.operationBehind(src), m.automationBehind(src)
 	la.steerRowMu.Lock()
 	la.mu.Lock()
 	if la.deleted || la.snap.Status != protocol.SessionStatusRunning && la.snap.Status != protocol.SessionStatusInitializing {
@@ -994,6 +1002,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		TurnStallMinutes: req.TurnStallMinutes,
 		Spoken:           req.Spoken,
 		SentFor:          req.SentFor,
+		Automation:       la.automationOfLocked(src, req.SentFor, req.Automation, behind),
 	}
 	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
 		la.queueSteerLocked(msg)
@@ -1416,11 +1425,18 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 		req.ID = "qst-" + uuid.NewString()[:8]
 	}
 	if req.SessionID == "" {
+		la.mu.Lock()
 		req.SessionID = la.snap.ID
+		la.mu.Unlock()
 	}
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = la.askTime(req.ID)
 	}
+	la.mu.Lock()
+	if la.questionWaiters[req.ID] != nil {
+		req.ID += "-" + uuid.NewString()[:8]
+	}
+	la.mu.Unlock()
 	row := sink.asked(req)
 	la.mu.Lock()
 	if la.questionWaiters == nil {
@@ -1503,6 +1519,16 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 	if err != nil {
 		return err
 	}
+	// Only one answer counts. Somebody else may have given theirs meanwhile.
+	la.mu.Lock()
+	first := la.questionWaiters[req.QuestionID] == ch
+	if first {
+		delete(la.questionWaiters, req.QuestionID)
+	}
+	la.mu.Unlock()
+	if !first {
+		return fmt.Errorf("question %q not pending", req.QuestionID)
+	}
 	m.clearPendingQuestion(la, req.QuestionID)
 	m.broadcastStream(protocol.SessionStreamEvent{
 		Type:      protocol.StreamQuestionResolved,
@@ -1527,7 +1553,9 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		req.ID = "perm-" + uuid.NewString()[:8]
 	}
 	if req.SessionID == "" {
+		la.mu.Lock()
 		req.SessionID = la.snap.ID
+		la.mu.Unlock()
 	}
 	if req.CreatedAt.IsZero() {
 		req.CreatedAt = la.askTime(req.ID)
@@ -1595,6 +1623,10 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
+	if la.permWaiters[req.ID] != nil {
+		// Some agents number their requests by the call, which may ask twice at once. An answer has to find the request that was shown.
+		req.ID += "-" + uuid.NewString()[:8]
+	}
 	la.permWaiters[req.ID] = ch
 	hadPending := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
 	la.snap.PendingPermissions = append(la.snap.PendingPermissions, req)
@@ -1662,6 +1694,8 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 	}
 	la.mu.Lock()
 	ch, ok := la.permWaiters[req.PermissionID]
+	// Only the first answer counts, and whoever comes next hears it.
+	delete(la.permWaiters, req.PermissionID)
 	la.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("permission %q not pending", req.PermissionID)
@@ -1826,6 +1860,19 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.snap.QueuedMessages = queue
 		nextQueued = nil
 	}
+	if !limitHeld && nextQueued != nil {
+		if hold := m.holdLocked(la, limitCfg, la.queuedAutomationLocked(*nextQueued)); hold != nil {
+			// The budget of the day holds it, and a prompt of the user behind it would wait as well: that one goes first.
+			la.snap.QueuedMessages = queue
+			nextQueued = nil
+			if i := slices.IndexFunc(queue, func(q protocol.QueuedMessage) bool { return la.queuedAutomationLocked(q) == "" }); i >= 0 {
+				la.snap.QueuedMessages = slices.Concat(queue[i:i+1], queue[:i], queue[i+1:])
+				nextQueued = new(la.takeQueuedLocked())
+			} else {
+				heldStop, limitHeld = holdTurnLocked(la, hold, turnID), true
+			}
+		}
+	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
 	goalFires, goalAchieved := false, (*protocol.TimelineGoal)(nil)
 	if !handedOver {
@@ -1849,8 +1896,8 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	m.startWaitLocked(la, waits)
 	attention := settleAttention(&la.snap, failed, continues || waits.on != nil, time.Now().UTC())
 	if heldStop != nil {
-		markHeldAttention(&la.snap, time.Now().UTC())
-		if attention == "" {
+		markHeldAttention(&la.snap, heldStop, time.Now().UTC())
+		if attention == "" && heldStop.Kind != protocol.LimitDay {
 			attention = protocol.AttentionFinished
 		}
 	}
@@ -1963,6 +2010,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
 			Spoken:           nextQueued.Spoken,
 			SentFor:          nextQueued.SentFor,
+			Automation:       nextQueued.Automation,
 		}, nextQueued.ClientMessageID, nextQueued.Source, true)
 		delivered()
 	}

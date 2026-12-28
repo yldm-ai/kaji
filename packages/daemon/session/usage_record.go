@@ -18,6 +18,9 @@ type turnSpend struct {
 	cost   float64
 }
 
+// costUnknownFor reports whether a turn that used something has no known cost.
+func costUnknownFor(spend turnSpend) bool { return spend.cost == 0 }
+
 // recordUsageLocked writes what turn turnID used to the usage history. A turn that was stopped or failed counts with what it last reported. It runs before a staged provider switch, so the turn counts for the provider that ran it. Caller holds la.mu.
 func (m *Manager) recordUsageLocked(la *liveSession, turnID string, res *providers.TurnResult) {
 	spend, model := la.usage.spend, ""
@@ -31,6 +34,7 @@ func (m *Manager) recordUsageLocked(la *liveSession, turnID string, res *provide
 	if u := spend.tokens; u.InputTokens+u.CachedInputTokens+u.OutputTokens == 0 && spend.cost == 0 {
 		return
 	}
+	m.endAutomationTurn(la.snap.Labels[protocol.LabelAutomation], la.snap.Provider, cmp.Or(model, la.snap.Model), costUnknownFor(spend))
 	err := m.store.SaveUsageRecord(store.UsageRecord{
 		TurnID: turnID, SessionID: la.snap.ID, WorkspaceID: la.snap.WorkspaceID,
 		Provider: la.snap.Provider, Model: cmp.Or(model, la.snap.Model),

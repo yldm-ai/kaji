@@ -178,6 +178,9 @@ func TestDemoFiles(t *testing.T) {
 			if err != nil || got.Content == "" || got.Size != f.Size {
 				t.Errorf("%s: %s has %d bytes and is listed with %d: %v", w.Title, f.Path, got.Size, f.Size, err)
 			}
+			if data, err := cl.DownloadFile(t.Context(), w.Cwd, f.Path); err != nil || string(data) != got.Content {
+				t.Errorf("%s: %s comes as %q: %v", w.Title, f.Path, data, err)
+			}
 			if sub, err := cl.SubscribeFile(t.Context(), w.Cwd, f.Path); err != nil || sub.Initial.Revision != got.Revision || sub.Initial.Status != "ready" {
 				t.Errorf("%s: %s is watched as %+v: %v", w.Title, f.Path, sub, err)
 			}
@@ -199,6 +202,9 @@ func TestDemoFiles(t *testing.T) {
 		}
 		if found, err := cl.SearchFiles(t.Context(), w.Cwd, "readme", 10); err != nil || len(found) != 1 {
 			t.Errorf("%s finds %+v: %v", w.Title, found, err)
+		}
+		if _, err := cl.DownloadFile(t.Context(), w.Cwd, "nothing.go"); err == nil {
+			t.Errorf("%s hands out a file that is not there", w.Title)
 		}
 		if _, err := cl.ReadFile(t.Context(), w.Cwd, "nothing.go"); err == nil {
 			t.Errorf("%s reads a file that is not there", w.Title)

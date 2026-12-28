@@ -1,0 +1,107 @@
+//go:build !js
+
+package server
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// toldWait is a wait for somebody that the webhook was told of, until session.resolved says that it is over.
+type toldWait struct {
+	Since time.Time `json:"since"`
+	// State is the one the session waited in.
+	State string `json:"state"`
+	// Needs has all it asked for meanwhile, without the whole requests.
+	Needs []protocol.ControlNeed `json:"needs,omitempty"`
+}
+
+// noteWaitLocked remembers that ev, which is being sent, tells of a session of h that waits.
+func (c *controlCenter) noteWaitLocked(h *controlHost, ev protocol.HookEvent) {
+	switch {
+	case ev.Session == nil || !c.sender.Wants(ev.Type):
+		return
+	case ev.Type == protocol.HookSessionQuestion, ev.Type == protocol.HookSessionPermission:
+	case ev.Type == protocol.HookSessionStuck && ev.Stuck != nil && ev.Stuck.Reason == protocol.StuckNoAnswer:
+	default:
+		return
+	}
+	w, ok := h.told[ev.Session.ID]
+	if !ok {
+		w.Since = ev.Time
+	}
+	if ev.NeedsInputSince != nil && ev.NeedsInputSince.Before(w.Since) {
+		w.Since = *ev.NeedsInputSince
+	}
+	w.State = ev.State
+	w.Needs = slices.Clone(w.Needs)
+	for _, n := range ev.Needs {
+		if !slices.ContainsFunc(w.Needs, func(o protocol.ControlNeed) bool { return o.RequestID == n.RequestID && o.SessionNeed == n.SessionNeed }) {
+			w.Needs = append(w.Needs, protocol.ControlNeed{SessionNeed: n.SessionNeed, RequestID: n.RequestID})
+		}
+	}
+	if h.told == nil {
+		h.told = map[string]toldWait{}
+	}
+	h.told[ev.Session.ID] = w
+	c.stateRev++
+}
+
+// resolvedLocked sends session.resolved when the session of h no longer waits for what the webhook was told of. It is called after every event of a session, so nothing has to look for it.
+func (c *controlCenter) resolvedLocked(h *controlHost, session protocol.HookSession) {
+	w, ok := h.told[session.ID]
+	if !ok {
+		return
+	}
+	s, known := h.sessions[session.ID]
+	if known && (s.WaitingSince() != nil || w.State == protocol.HookStateWaitingInput && s.State == w.State) {
+		return
+	}
+	delete(h.told, session.ID)
+	c.stateRev++
+	state := protocol.HookStateArchived
+	if known {
+		session, state = s.HookSession, s.State
+	}
+	c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: time.Now().UTC(), Type: protocol.HookSessionResolved, Session: &session, State: state, PreviousState: w.State, NeedsInputSince: &w.Since, Needs: w.Needs})
+}
+
+// resolvedMeanwhileLocked is resolvedLocked for all sessions of h, whose events may be lost.
+func (c *controlCenter) resolvedMeanwhileLocked(h *controlHost) {
+	for _, id := range slices.SortedFunc(maps.Keys(h.told), cmp.Compare[string]) {
+		c.resolvedLocked(h, protocol.HookSession{ID: id})
+	}
+}
+
+// askedMoreLocked sends session.question for what a session asks for since last although it waited already. A permission has an event of its own, if that is sent.
+func (c *controlCenter) askedMoreLocked(h *controlHost, last protocol.ControlSession, ev protocol.HookEvent) {
+	if ev.State != protocol.HookStateNeedsInput || last.State != ev.State {
+		return
+	}
+	s := h.sessions[ev.Session.ID]
+	more := newNeed(last.Progress, s.Progress) || slices.ContainsFunc(s.Requests, func(n protocol.ControlNeed) bool {
+		return (n.Kind != protocol.NeedApproval || !c.sender.Wants(protocol.HookSessionPermission)) && !slices.ContainsFunc(last.Requests, func(l protocol.ControlNeed) bool { return l.RequestID == n.RequestID })
+	})
+	if !more || c.answersLocked(h, c.config(), s, time.Now()) {
+		return
+	}
+	ev.Type, ev.ID, ev.Time, ev.PreviousState, ev.NeedsInputSince, ev.Needs = protocol.HookSessionQuestion, uuid.NewString(), time.Now().UTC(), "", s.NeedsInputSince, s.AllNeeds()
+	c.sendLocked(h, ev)
+}
+
+// waitingSince is since when s waits for an answer, also when it came to a stop and the webhook was told so.
+func (h *controlHost) waitingSince(s protocol.ControlSession) *time.Time {
+	if at := s.WaitingSince(); at != nil {
+		return at
+	}
+	if w, ok := h.told[s.ID]; ok && s.State == protocol.HookStateWaitingInput && w.State == s.State {
+		return &w.Since
+	}
+	return nil
+}

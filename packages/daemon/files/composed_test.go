@@ -50,8 +50,8 @@ func TestNamesWithMarksApart(t *testing.T) {
 	if i < 0 || entries[i].GitState != "?" {
 		t.Errorf("a new file is not marked: %+v", entries)
 	}
-	if ignored := GitIgnoredPaths(root); !ignored[norm.NFC.String(hidden)] {
-		t.Fatalf("ignored = %v", ignored)
+	if ignored, err := GitIgnoredPaths(root); err != nil || !IsIgnored(ignored, hidden) {
+		t.Fatalf("ignored = %v, %v", ignored, err)
 	}
 	if got := found("log"); len(got) != 0 {
 		t.Errorf("a search finds the ignored %q", got)

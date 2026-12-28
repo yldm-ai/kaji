@@ -449,6 +449,7 @@ func (e *ompExtension) form(s *piRPCSession, raw map[string]any, html string) {
 		Title:     title,
 		Questions: questions,
 		CreatedAt: time.Now().UTC(),
+		Open:      true,
 	})
 	if ctx.Err() != nil && s.ctx.Err() == nil {
 		// OMP settled the request itself (cancel): it expects no reply.

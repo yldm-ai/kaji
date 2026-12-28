@@ -431,6 +431,10 @@ func AcceptBots(t *testing.T) {
 	})
 	addCtx, addCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	ana, err := cl.AddBotAccessRule(addCtx, protocol.BotAccessRule{BotID: prBot.ID, Source: protocol.BotConnectorTelegram, Principal: "7", DisplayName: "Ana"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mei, err := cl.AddBotAccessRule(addCtx, protocol.BotAccessRule{BotID: prBot.ID, Source: protocol.BotConnectorFeishu, Principal: "ou_7d8a6e6df7621556ce0d21922b676706ccs", DisplayName: "Mei"})
 	addCancel()
 	if err != nil {
 		t.Fatal(err)
@@ -445,10 +449,14 @@ func AcceptBots(t *testing.T) {
 	app.Press("id:bot-access-rule-decides-" + ana.ID)
 	acceptBotsWait(t, app, "Ana can approve in chats", func(ctx context.Context) bool {
 		rules, err := cl.ListBotAccessRules(ctx, prBot.ID)
-		return err == nil && len(rules) == 2 && !slices.ContainsFunc(rules, func(r protocol.BotAccessRule) bool {
-			return r.MayDecide != (r.ID == ana.ID) || app.Exists("id:bot-access-rule-decides-"+r.ID) != (r.ID == ana.ID)
+		return err == nil && len(rules) == 3 && !slices.ContainsFunc(rules, func(r protocol.BotAccessRule) bool {
+			return r.MayDecide != (r.ID == ana.ID) || app.Exists("id:bot-access-rule-decides-"+r.ID) != (r.ID == ana.ID || r.ID == mei.ID)
 		})
 	})
+	// Telegram marks what somebody forwards, Feishu does not.
+	if app.Exists("id:bot-access-rule-forwarded-"+ana.ID) || !strings.Contains(app.Find("id:bot-access-rule-forwarded-"+mei.ID).Text, "Feishu does not mark forwarded messages") {
+		t.Fatal("the switch does not say which service hides that a message was forwarded")
+	}
 	app.Settle()
 	app.Screenshot("accept-bots/11-bot-access")
 	app.Press("id:bot-connector-delete-" + hook.ID)

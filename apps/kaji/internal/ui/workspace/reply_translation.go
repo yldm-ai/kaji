@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
@@ -40,7 +39,7 @@ func TranslateArrivals(cx *core.Scope, c *SessionConversation, readable func(str
 		if !ok {
 			return
 		}
-		i18n.Language(cx)
+		c.App.Translations.Language()
 		r := TranslationOf(c.App, c.SessionID, func() protocol.TimelineRow { return row }, readable)
 		cx.Untrack(func() { c.App.Translations.Arrived(r.session(), r.item(), r.source()) })
 	})

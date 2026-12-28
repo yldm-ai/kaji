@@ -484,7 +484,8 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 			}
 			s.VoiceLiveTranscript.Set(text)
 			added := draft.write(text)
-			if final {
+			// A held message listens until OnEnd, also behind a result the recognizer will not change.
+			if final && !draft.talk {
 				s.VoiceRecording.Set(false)
 				s.VoiceLiveTranscript.Set("")
 				if s.VoiceModeEnabled.GetUntracked() && added != "" {
@@ -498,9 +499,14 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 			switch {
 			case text == "" && draft.live() && (errors.Is(err, core.SpeechUnavailable) || errors.Is(err, core.SpeechLanguageUnsupported)):
 				s.listenOnHost()
+				if !s.VoiceRecording.GetUntracked() {
+					draft.end(err)
+				}
+				return
 			case err != nil:
 				s.NotifySpeechError(err)
 			}
+			draft.end(err)
 		},
 	})
 	if err != nil {
@@ -511,7 +517,9 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 	s.speechSession = sess
 	s.mu.Unlock()
 	s.VoiceRecording.Set(true)
-	s.NotifyInfo(locales.VoiceListeningToast(s.Scope))
+	if !draft.talk {
+		s.NotifyInfo(locales.VoiceListeningToast(s.Scope))
+	}
 }
 
 // listenOnHost has the host listen because this device's own recognition cannot start, if the host has a program of its own or the user set a service up for speech there, and says what to choose otherwise.

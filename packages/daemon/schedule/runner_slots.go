@@ -47,6 +47,8 @@ func (e errBusy) Error() string {
 		return fmt.Sprintf("session %s was messaged within the last minute", e.sessionID)
 	case protocol.ScheduleDeferStopped:
 		return fmt.Sprintf("session %s was stopped and waits for the user", e.sessionID)
+	case protocol.ScheduleDeferDayBudget:
+		return "the automations used up their budget of the day"
 	}
 	return fmt.Sprintf("session %s is busy with another turn", e.sessionID)
 }
@@ -68,6 +70,21 @@ func (r *Runner) SetRuntimeListener(fn func(protocol.ScheduleRuntimeSnapshot)) {
 	r.mu.Lock()
 	r.onRuntime = fn
 	r.mu.Unlock()
+}
+
+// AutomationSpendChanged publishes what automations spent today and, once they may go on, starts the runs that waited for it.
+func (r *Runner) AutomationSpendChanged() {
+	if r.sessions.AutomationsStoppedUntil().IsZero() {
+		r.mu.Lock()
+		ids := slices.Collect(maps.Keys(r.deferred))
+		r.mu.Unlock()
+		for _, id := range ids {
+			if sc, ok, err := r.load(id); err == nil && ok && sc.Deferred != nil && sc.Deferred.LastReason == protocol.ScheduleDeferDayBudget {
+				r.fire(id)
+			}
+		}
+	}
+	r.pushRuntime()
 }
 
 // NoteUserInput records that someone sent the session a message now; its heartbeats are deferred for userActiveWindow.
@@ -250,6 +267,9 @@ func (r *Runner) deferRun(scheduleID, reason string) {
 	d.Count++
 	d.LastReason = reason
 	d.RetryAt = now.Add(protocol.ScheduleDeferDelay(d.Count))
+	if until := r.sessions.AutomationsStoppedUntil(); reason == protocol.ScheduleDeferDayBudget && !until.IsZero() {
+		d.RetryAt = until
+	}
 	sc.Deferred = &d
 	saved, err := r.store.SaveSchedule(sc)
 	if err == nil {
@@ -309,6 +329,7 @@ func (r *Runner) Runtime() protocol.ScheduleRuntimeSnapshot {
 		SlotsInUse:        r.slotsInUseLocked(),
 		MaxConcurrentRuns: r.maxRunsLocked(),
 		Waiting:           slices.Clone(r.waiting),
+		Spend:             new(r.sessions.AutomationSpend()),
 	}
 	for _, m := range r.missed {
 		if !slices.Contains(snap.Waiting, m.scheduleID) {

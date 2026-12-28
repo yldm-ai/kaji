@@ -516,7 +516,7 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 			continue
 		}
 		var held *protocol.TurnLimit
-		if child.Limits != nil && child.Limits.Stop.Holds() {
+		if child.Limits != nil && child.Limits.Stop.Holds() && !waitsForDay(child) {
 			held = child.Limits.Stop
 		}
 		working := !child.Archived && (protocol.SessionWorking(child) || (len(child.QueuedMessages) > 0 && held == nil))

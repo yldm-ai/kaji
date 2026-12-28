@@ -79,7 +79,7 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 													if m.Archived {
 														archived = motion.Badge{TestID: "chat-search-archived", Text: locales.SidebarArchived(cx)}
 													}
-													return motion.Button{
+													open := motion.Button{
 														TestID:  "chat-search-result-" + m.SessionID + "-" + strconv.FormatInt(m.Sequence, 10),
 														Label:   m.SessionTitle,
 														OnPress: func(core.PressEvent) { app.OpenChatMatch(m) },
@@ -88,6 +88,9 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 															CornerRadius: 8,
 															BorderWidth:  1,
 															Gap:          4,
+															FlexGrow:     1,
+															FlexShrink:   core.Shrink(1),
+															MinWidth:     core.Pt(0),
 														},
 														StyleFunc: func() core.Style {
 															return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
@@ -115,6 +118,12 @@ func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
 															},
 														},
 													}
+													return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+														open,
+														core.Show{When: func() bool { return app.CanMentionChatMatch(m) }, Then: func(cx *core.Scope) core.Node {
+															return motion.IconButton{TestID: "chat-search-mention-" + m.SessionID + "-" + strconv.FormatInt(m.Sequence, 10), Icon: lucide.MessageSquareQuote, Size: 28, LabelFunc: func() string { return locales.SearchChatsMention(cx) }, OnPress: func() { app.MentionChatMatch(core.Untracked(cx, item)) }}
+														}},
+													}}
 												})
 										},
 									},

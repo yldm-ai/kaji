@@ -265,6 +265,8 @@ type SessionPermissionRequest struct {
 	AlwaysRules []PermissionRule `json:"alwaysRules,omitempty"`
 	// App is set when the session asks to use an app of the computer. An allow_once answer then counts for this session and an allow_always one for every session; ToolName is the name of the app.
 	App *ComputerApp `json:"app,omitempty"`
+	// Whole is set by a provider that knows this kind of request in full: Command, FilePath and Input tell all that an allow_once answer allows, and it allows it only once. A chat service, where only the request itself is shown, decides nothing else. It never leaves the daemon.
+	Whole bool `json:"-"`
 }
 
 // SessionQuestionOption represents a selectable choice in a structured session question.
@@ -298,6 +300,8 @@ type SessionQuestionRequest struct {
 	Questions []SessionQuestionItem `json:"questions,omitempty"`
 	CreatedAt time.Time             `json:"createdAt"`
 	Resolved  bool                  `json:"resolved,omitempty"`
+	// Open is set by a provider that knows that the agent only wants to know something, and that no answer lets it do more. A chat service takes answers to no other question. It never leaves the daemon.
+	Open bool `json:"-"`
 }
 
 // QuestionAnswerRequest submits the user's structured answers to a SessionQuestionRequest.
@@ -355,6 +359,8 @@ type QueuedMessage struct {
 	Spoken bool `json:"spoken,omitempty"`
 	// SentFor is SendSessionMessageRequest.SentFor.
 	SentFor string `json:"sentFor,omitempty"`
+	// Automation is SendSessionMessageRequest.Automation.
+	Automation string `json:"automation,omitempty"`
 }
 
 // SessionSnapshot is the daemon's authoritative view of a managed session.
