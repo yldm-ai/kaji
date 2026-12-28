@@ -280,13 +280,24 @@ func pageError(err error) error {
 // kajiPageAddresses lets the agent reach public addresses alone. The range for benchmarks is no real address either, but proxies that take a computer's whole traffic answer every name with one of it.
 var (
 	kajiProxyRange    = netip.MustParsePrefix("198.18.0.0/15")
-	kajiPageAddresses = ssrf.New(ssrf.WithAnyPort(), ssrf.WithAllowedV4Prefixes(kajiProxyRange))
+	kajiPageAddresses = ssrf.New(ssrf.WithAnyPort(), ssrf.WithAllowedV4Prefixes(kajiProxyRange), ssrf.WithAllowedV6Prefixes(ssrf.IPv6NAT64Prefix))
 )
+
+// reached returns the address that a connection to ip ends at. A network with IPv6 alone reaches IPv4 through a translator (NAT64), at an address that ends in the IPv4 one.
+func reached(ip netip.Addr) (to netip.Addr, translated bool) {
+	ip = ip.Unmap().WithZone("")
+	if !ssrf.IPv6NAT64Prefix.Contains(ip) {
+		return ip, false
+	}
+	bytes := ip.As16()
+	return netip.AddrFrom4([4]byte(bytes[12:])), true
+}
 
 // local reports whether ip is on this computer or its local network. Public addresses can be, as a server has them, and every computer of a network with IPv6.
 func (w kajiWeb) local(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if kajiPageAddresses.SafeAddr(ip) != nil {
+	ip, translated := reached(ip)
+	// The proxies' range is theirs only where it stands by itself.
+	if kajiPageAddresses.SafeAddr(ip) != nil || translated && kajiProxyRange.Contains(ip) {
 		return true
 	}
 	own, err := w.interfaces()
@@ -309,7 +320,7 @@ var kajiAWSServices = netip.MustParsePrefix("fd00:ec2::/32")
 
 // linkLocal reports whether ip is one of the addresses at which a cloud machine finds its credentials. No page stands there, whatever the user allowed.
 func linkLocal(ip netip.Addr) bool {
-	ip = ip.Unmap()
+	ip, _ = reached(ip)
 	return ip.IsLinkLocalUnicast() || kajiAWSServices.Contains(ip)
 }
 
