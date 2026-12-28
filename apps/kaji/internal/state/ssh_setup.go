@@ -125,7 +125,7 @@ func (s *AppState) SetupSSHHost(target string, sshPort, daemonPort int) {
 		return
 	}
 	asService := st.AsService.GetUntracked()
-	fallback := appRelease()
+	fallback := localdaemon.BundledVersion()
 	if v := s.ServerInfo.GetUntracked().Version; v != "" && s.ActiveHostID.GetUntracked() == localHostID {
 		fallback = v
 	}

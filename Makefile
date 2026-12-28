@@ -50,11 +50,11 @@ build:
 build-phone:
 	go tool nsgo build -target ios -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/kaji/mobile
 
-# The package for the App Store and TestFlight, for `nsgo publish ios`. Its version and build number are those of the desktop's release.
+# The package for the App Store and TestFlight, for `nsgo publish ios`. It has a version of its own, so it is told which release of the desktop it goes with.
 build-phone-store: PHONE = $(shell .github/scripts/phone-version.sh)
 build-phone-store:
 	$(if $(PHONE),,$(error .github/scripts/phone-version.sh gave no version))
-	go tool nsgo build -channel store -target ios -version "$(word 1,$(PHONE))" -build-number "$(word 2,$(PHONE))" -ldflags "-X $(SERVER).Version=$(word 1,$(PHONE)).$(word 2,$(PHONE))" apps/kaji/mobile
+	go tool nsgo build -channel store -target ios -version "$(word 1,$(PHONE))" -build-number "$(word 2,$(PHONE))" -ldflags "-X github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon.backendVersion=$(word 3,$(PHONE)) -X $(SERVER).Version=$(word 3,$(PHONE))" apps/kaji/mobile
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli

@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
-# Prints the version and the build number of the phone's app for commit $1 (default HEAD), such as "0.2.2 104".
+# Prints what a build of the phone's app for commit $1 (default HEAD) is numbered: its version, its build number and the desktop release it goes with, such as "0.2.3 1936 0.2.2.113".
 #
-# Both come from the desktop's release: Apple allows three numbers in a version, so MAJOR.MINOR.PATCH is the version and BUILD the build number. A small release raises only the build number and a bigger one the version, by the rules in next-version.sh. A commit that is released has the numbers of the first release with it, any other those of the next release.
+# The version is that of apps/kaji/mobile/nsgo.yaml, raised there by hand for a big release. The build number is the number of commits, so it rises with every release by itself. Apple takes no build number twice, or one below the last, for a version.
 set -euo pipefail
 
+# TestFlight has builds up to this one.
+taken=1903
 sha=${1:-HEAD}
-release=$("$(dirname "${BASH_SOURCE[0]}")/next-version.sh" "$sha")
-if [[ -z "$release" ]]; then
-  number='(0|[1-9][0-9]*)'
-  release=$(git tag --list 'v*' --contains "$sha" | sed -nE "s/^v($number\.$number\.$number\.$number)$/\1/p" | sort -V | sed -n 1p)
+version=$(git show "$sha:apps/kaji/mobile/nsgo.yaml" | sed -nE 's/^version: *//p')
+number='(0|[1-9][0-9]*)'
+if ! [[ "$version" =~ ^$number\.$number\.$number$ ]]; then
+  echo "apps/kaji/mobile/nsgo.yaml: version \"$version\" does not have three numbers" >&2
+  exit 1
 fi
-echo "${release%.*} ${release##*.}"
+build=$(git rev-list --count "$sha")
+if (( build <= taken )); then
+  echo "build $build is not above $taken, which TestFlight has: build a newer commit, with its whole history" >&2
+  exit 1
+fi
+desktop=$(git tag --list 'v*' --merged "$sha" | sed -nE "s/^v($number\.$number\.$number\.$number)$/\1/p" | sort -V | tail -1)
+if [[ -z "$desktop" ]]; then
+  echo "no release tag of the desktop: fetch the tags" >&2
+  exit 1
+fi
+echo "$version $build $desktop"
