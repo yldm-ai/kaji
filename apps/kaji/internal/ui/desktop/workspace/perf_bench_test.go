@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui/chat"
@@ -332,5 +333,145 @@ func BenchmarkComposerTracksHot_2000Rows_500Sessions(b *testing.B) {
 		if len(workspace.ChildSessions(s, "se-0")) != 0 {
 			b.Fatal("expected no children")
 		}
+	}
+}
+
+// BenchmarkDocumentTabsUnrelatedSessionUpdate500 measures workbench documentTabs reactive cost when an unrelated session updates among 500 sessions.
+func BenchmarkDocumentTabsUnrelatedSessionUpdate500(b *testing.B) {
+	now := time.Now()
+	workspaces := make([]protocol.Workspace, 100)
+	for i := range workspaces {
+		workspaces[i] = protocol.Workspace{ID: fmt.Sprintf("ws-%03d", i), Title: fmt.Sprintf("Workspace %03d", i), Cwd: "/repo"}
+	}
+	sessions := make([]protocol.SessionSnapshot, 500)
+	for i := range sessions {
+		wsIdx := i % 100
+		if i < 8 {
+			wsIdx = 0
+		}
+		sessions[i] = protocol.SessionSnapshot{
+			ID:          fmt.Sprintf("se-%04d", i),
+			WorkspaceID: workspaces[wsIdx].ID,
+			Title:       fmt.Sprintf("Session %d", i),
+			Provider:    "claude",
+			Status:      protocol.SessionStatusIdle,
+			UpdatedAt:   now.Add(-time.Duration(i) * time.Second),
+		}
+	}
+
+	var s *state.AppState
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Workspaces.Set(workspaces)
+		s.Sessions.Set(sessions)
+		s.SelectedWorkspaceID.Set("ws-000")
+		s.SelectedSessionID.Set("se-0000")
+		s.ActivePane.Set(state.PaneChat)
+		conv := chat.NewConversationState(cx)
+		ac := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
+		return documentTabs(cx, s, ac)
+	}, nsgotest.Size(1000, 60), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		next := make([]protocol.SessionSnapshot, len(sessions))
+		copy(next, sessions)
+		next[499].LastSequence = int64(10 + i)
+		next[499].UpdatedAt = now.Add(time.Duration(i) * time.Second)
+		app.Post(func() { s.Sessions.Set(next) })
+		app.Settle()
+	}
+}
+
+// BenchmarkDesktopHeaderSessionUpdate500 measures DesktopHeader reactive cost when an unrelated session updates among 500 sessions.
+func BenchmarkDesktopHeaderSessionUpdate500(b *testing.B) {
+	now := time.Now()
+	workspaces := make([]protocol.Workspace, 100)
+	for i := range workspaces {
+		workspaces[i] = protocol.Workspace{ID: fmt.Sprintf("ws-%03d", i), Title: fmt.Sprintf("Workspace %03d", i), Cwd: "/repo"}
+	}
+	sessions := make([]protocol.SessionSnapshot, 500)
+	for i := range sessions {
+		sessions[i] = protocol.SessionSnapshot{
+			ID:          fmt.Sprintf("se-%04d", i),
+			WorkspaceID: workspaces[i%100].ID,
+			Title:       fmt.Sprintf("Session %d", i),
+			Provider:    "claude",
+			Status:      protocol.SessionStatusIdle,
+			UpdatedAt:   now.Add(-time.Duration(i) * time.Second),
+		}
+	}
+	sessions[0].Status = protocol.SessionStatusRunning
+
+	var s *state.AppState
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Workspaces.Set(workspaces)
+		s.Sessions.Set(sessions)
+		s.SelectedWorkspaceID.Set("ws-000")
+		s.SelectedSessionID.Set("se-0000")
+		return DesktopHeader(cx, s)
+	}, nsgotest.Size(1100, 60), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		next := make([]protocol.SessionSnapshot, len(sessions))
+		copy(next, sessions)
+		next[499].LastSequence = int64(10 + i)
+		next[499].UpdatedAt = now.Add(time.Duration(i) * time.Second)
+		app.Post(func() { s.Sessions.Set(next) })
+		app.Settle()
+	}
+}
+
+// BenchmarkComposerDockStreaming200 measures ComposerDock reactive cost during streaming updates on a 200-row conversation with 500 sessions.
+func BenchmarkComposerDockStreaming200(b *testing.B) {
+	now := time.Now()
+	sessions := make([]protocol.SessionSnapshot, 500)
+	for i := range sessions {
+		sessions[i] = protocol.SessionSnapshot{
+			ID:          fmt.Sprintf("se-%04d", i),
+			WorkspaceID: fmt.Sprintf("ws-%03d", i%100),
+			Title:       fmt.Sprintf("Session %d", i),
+			Provider:    "claude",
+			Status:      protocol.SessionStatusIdle,
+		}
+	}
+	sessions[0].Status = protocol.SessionStatusRunning
+	rows := make([]protocol.TimelineRow, 200)
+	for i := range rows {
+		rows[i] = protocol.TimelineRow{
+			SessionID: "se-0000", Sequence: int64(i + 1), Timestamp: now,
+			Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: fmt.Sprintf("Row %d", i)},
+		}
+	}
+	rows[199].Item.Streaming = true
+
+	var s *state.AppState
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "ws-000", Title: "Main", Cwd: "/repo"}})
+		s.Sessions.Set(sessions)
+		s.SelectedWorkspaceID.Set("ws-000")
+		s.SelectedSessionID.Set("se-0000")
+		s.TimelineSignal("se-0000").Set(rows)
+		conv := chat.NewConversationState(cx)
+		return dragdrop.Area{Children: []core.Node{ComposerDock(cx, s, conv, func() bool { return true }, func() bool { return true }, func() core.Points { return 700 })}}
+	}, nsgotest.Size(900, 200), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		next := make([]protocol.TimelineRow, len(rows))
+		copy(next, rows)
+		next[199].Item.Text = fmt.Sprintf("Streaming chunk %d", i)
+		app.Post(func() { s.TimelineSignal("se-0000").Set(next) })
+		app.Settle()
 	}
 }

@@ -243,13 +243,13 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 	rows := core.NewMemoFunc(cx, func() []treeRow {
 		all, why := listings.Get(), failed.Get()
-		if !connected.Get() {
+		if !connected.Get() && len(why) > 0 {
 			// The window already says that the host is away, so only a folder with nothing to show says it could not be read.
 			why = maps.Clone(why)
 			maps.DeleteFunc(why, func(dir, _ string) bool { return all[dir] != nil })
 		}
 		return buildTreeRows(all, expanded.Get(), why)
-	}, nil)
+	}, equalTreeRows)
 	// A listing says nothing about what is below it, so the folders open one level at a time.
 	closed := func() []string {
 		open := expanded.Get()
@@ -959,7 +959,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																	},
 																	Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Symmetric(5, 8), CornerRadius: 6, MinWidth: core.Pt(0)},
 																	StyleFunc: func() core.Style {
-																		if !e.IsDir && app.OpenFilePath.Get() == e.Path {
+																		if !e.IsDir && isSelected(e.Path) {
 																			return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
 																		}
 																		return core.Style{Color: colors.Muted()}
@@ -1237,6 +1237,10 @@ func equalTreeRow(a, b treeRow) bool {
 		ae.Size == be.Size &&
 		ae.GitState == be.GitState &&
 		(ae.ModTime == be.ModTime || ae.ModTime.Equal(be.ModTime))
+}
+
+func equalTreeRows(a, b []treeRow) bool {
+	return slices.EqualFunc(a, b, equalTreeRow)
 }
 
 // rowDirs lists the folders a row stands for, outermost first. The daemon merges a folder whose only entry is another folder into one row, named "a/b", and all of them expand and collapse together so the tree keeps its shape when one gets a second entry.

@@ -665,13 +665,11 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 	confirm := core.NewSignal(cx, false)
 	parentTitle := func() string {
 		ag := app.SelectedSession()
-		if ag == nil {
+		if ag == nil || ag.ParentSessionID == "" {
 			return ""
 		}
-		for _, a := range app.Sessions.Get() {
-			if a.ID == ag.ParentSessionID {
-				return a.Title
-			}
+		if parent := app.Session(ag.ParentSessionID); parent != nil {
+			return parent.Title
 		}
 		return ""
 	}

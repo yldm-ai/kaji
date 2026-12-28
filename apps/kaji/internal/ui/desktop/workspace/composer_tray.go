@@ -1,7 +1,7 @@
 package workspace
 
 import (
-	"fmt"
+	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -67,12 +67,18 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 		return st != nil && (st.Additions > 0 || st.Deletions > 0 || st.Dirty)
 	}
 	shown := func() bool {
-		for _, item := range []string{trayOutbox, trayQueue, trayLater, trayGoal, trayLoop, trackTasks, trackBackground, trackSwarm, trackSubagents, trackSideChats} {
-			if has(item) {
-				return true
-			}
-		}
-		return changes() || sessionShipping(app, sessionID())
+		return has(trayOutbox) ||
+			has(trayQueue) ||
+			has(trayLater) ||
+			has(trayGoal) ||
+			has(trayLoop) ||
+			tracks.has(trackTasks) ||
+			tracks.has(trackBackground) ||
+			tracks.has(trackSwarm) ||
+			tracks.has(trackSubagents) ||
+			tracks.has(trackSideChats) ||
+			changes() ||
+			sessionShipping(app, sessionID())
 	}
 	active := func(item string) bool { return open.Get() == item }
 	toggle := func(item string) {
@@ -172,7 +178,7 @@ func diffPill(cx *core.Scope, app *state.AppState) core.Node {
 			core.Text{
 				ContentFunc: func() string {
 					if st := app.CheckoutStatus.Get(); st != nil {
-						return fmt.Sprintf("+%d", st.Additions)
+						return "+" + strconv.Itoa(st.Additions)
 					}
 					return ""
 				},
@@ -182,7 +188,7 @@ func diffPill(cx *core.Scope, app *state.AppState) core.Node {
 			core.Text{
 				ContentFunc: func() string {
 					if st := app.CheckoutStatus.Get(); st != nil {
-						return fmt.Sprintf("-%d", st.Deletions)
+						return "-" + strconv.Itoa(st.Deletions)
 					}
 					return ""
 				},
