@@ -857,14 +857,9 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 			settingsBesideList(cx, settingItem(cx, app, "appearance.theme", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsTheme(cx) },
 				Control: motion.Select[string]{
-					TestID: "settings-theme-select",
-					Value:  app.AppearancePref.Get,
-					OnChange: func(v string) {
-						_ = app.AppearancePref.Set(v)
-						if v != "dark" {
-							_ = app.Shell.ThemeVariant.Set("")
-						}
-					},
+					TestID:   "settings-theme-select",
+					Value:    app.AppearancePref.Get,
+					OnChange: func(v string) { _ = app.AppearancePref.Set(v) },
 					Options: []ui.Option[string]{
 						{Value: "system", Label: locales.SettingsThemeSystem(cx)},
 						{Value: "light", Label: locales.SettingsThemeLight(cx)},

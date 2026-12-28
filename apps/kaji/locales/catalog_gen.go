@@ -2063,6 +2063,7 @@ const (
 	textTerminalDarkTheme
 	textTerminalLightTheme
 	textTerminalThemeKaji
+	textTerminalThemeApp
 	textTerminalCursor
 	textTerminalCursorBlock
 	textTerminalCursorBar
@@ -6381,6 +6382,7 @@ var keyOfText = [numTexts]string{
 	"terminalDarkTheme",
 	"terminalLightTheme",
 	"terminalThemeKaji",
+	"terminalThemeApp",
 	"terminalCursor",
 	"terminalCursorBlock",
 	"terminalCursorBar",
@@ -10697,6 +10699,7 @@ Same as code size
 Dark colors
 Light colors
 Kaji
+Same as the app
 Cursor
 Block
 Bar
@@ -15013,6 +15016,7 @@ Cron 式
 ダーク時の配色
 ライト時の配色
 Kaji
+アプリと同じ
 カーソル
 ブロック
 縦棒
@@ -19329,6 +19333,7 @@ Cron 表达式
 深色配色
 浅色配色
 Kaji
+与应用相同
 光标
 方块
 竖线
@@ -34583,6 +34588,13 @@ func TerminalThemeKaji(cx *core.Scope) string { return textFor(cx, textTerminalT
 
 // TerminalThemeKaji is the package's TerminalThemeKaji in the language of msgs.
 func (msgs Messages) TerminalThemeKaji() string { return msgs.text(textTerminalThemeKaji) }
+
+// TerminalThemeApp says "Same as the app"
+// in the language the app shows under cx.
+func TerminalThemeApp(cx *core.Scope) string { return textFor(cx, textTerminalThemeApp) }
+
+// TerminalThemeApp is the package's TerminalThemeApp in the language of msgs.
+func (msgs Messages) TerminalThemeApp() string { return msgs.text(textTerminalThemeApp) }
 
 // TerminalCursor says "Cursor"
 // in the language the app shows under cx.

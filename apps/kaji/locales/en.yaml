@@ -997,6 +997,8 @@ terminalLightTheme:
   message: "Light colors"
 terminalThemeKaji:
   message: "Kaji"
+terminalThemeApp:
+  message: "Same as the app"
 terminalCursor:
   message: "Cursor"
 terminalCursorBlock:
