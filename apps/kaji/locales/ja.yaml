@@ -5311,6 +5311,8 @@ pluginsSourcePlaceholder:
   message: "ディレクトリ、git:owner/repo、Git URL、または npm:パッケージ"
 pluginsSourceLabel:
   message: "プラグインのソース"
+pluginsFind:
+  message: "プラグインを探す"
 pluginsGlobalTitle:
   message: "インストール済みプラグインを実行"
 pluginsGlobalDetail:

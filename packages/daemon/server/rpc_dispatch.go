@@ -569,6 +569,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgPluginLogsReq,
 		protocol.MsgPluginReloadReq,
+		protocol.MsgPluginCatalogReq,
 		protocol.MsgPluginSourceInstallReq,
 		protocol.MsgPluginUpdatePreviewReq,
 		protocol.MsgPluginUpdateApplyReq,

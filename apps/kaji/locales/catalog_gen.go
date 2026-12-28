@@ -3951,6 +3951,7 @@ const (
 	textDevicesDisconnect
 	textPluginsSourcePlaceholder
 	textPluginsSourceLabel
+	textPluginsFind
 	textPluginsGlobalTitle
 	textPluginsGlobalDetail
 	textPluginsInstalledSection
@@ -8298,6 +8299,7 @@ var keyOfText = [numTexts]string{
 	"devicesDisconnect",
 	"pluginsSourcePlaceholder",
 	"pluginsSourceLabel",
+	"pluginsFind",
 	"pluginsGlobalTitle",
 	"pluginsGlobalDetail",
 	"pluginsInstalledSection",
@@ -12643,6 +12645,7 @@ This device
 Disconnect
 Directory, git:owner/repo, Git URL, or npm:package
 Plugin source
+Find plugins
 Run installed plugins
 Installed plugins are trusted, unsandboxed code that runs on the daemon host.
 Installed
@@ -16988,6 +16991,7 @@ Kaji のセットアップに失敗しました
 切断
 ディレクトリ、git:owner/repo、Git URL、または npm:パッケージ
 プラグインのソース
+プラグインを探す
 インストール済みプラグインを実行
 インストール済みプラグインは信頼済みでサンドボックス化されていないコードとして、デーモンのホスト上で実行されます。
 インストール済み
@@ -21333,6 +21337,7 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 断开
 目录、git:owner/repo、Git URL 或 npm:包名
 插件来源
+查找插件
 运行已安装的插件
 已安装的插件是受信任且未沙箱化的代码，会在守护进程所在主机上运行。
 已安装
@@ -65015,6 +65020,13 @@ func PluginsSourceLabel(cx *core.Scope) string { return textFor(cx, textPluginsS
 
 // PluginsSourceLabel is the package's PluginsSourceLabel in the language of msgs.
 func (msgs Messages) PluginsSourceLabel() string { return msgs.text(textPluginsSourceLabel) }
+
+// PluginsFind says "Find plugins"
+// in the language the app shows under cx.
+func PluginsFind(cx *core.Scope) string { return textFor(cx, textPluginsFind) }
+
+// PluginsFind is the package's PluginsFind in the language of msgs.
+func (msgs Messages) PluginsFind() string { return msgs.text(textPluginsFind) }
 
 // PluginsGlobalTitle says "Run installed plugins"
 // in the language the app shows under cx.

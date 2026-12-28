@@ -417,6 +417,12 @@ func (d *Daemon) handlePluginRuntimeRPC(ctx context.Context, client *wsClient, s
 		d.sendSessionReply(client, protocol.MsgPluginReloadResp, sm.RequestID, p, err)
 		return true
 
+	case protocol.MsgPluginCatalogReq:
+		go func() {
+			d.sendSessionReply(client, protocol.MsgPluginCatalogResp, sm.RequestID, d.plugins.Directory(context.Background()), nil)
+		}()
+		return true
+
 	case protocol.MsgPluginSourceInstallReq:
 		var req protocol.PluginSourceInstallRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
