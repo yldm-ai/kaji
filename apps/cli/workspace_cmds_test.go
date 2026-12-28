@@ -1086,7 +1086,9 @@ func TestCLIProjectAgent(t *testing.T) {
 		run := cliJSON[struct {
 			SessionID string `json:"sessionId"`
 		}](t, addr, append(append([]string{"run"}, args...), "hello")...)
-		return cliJSON[protocol.SessionSnapshot](t, addr, "session", "inspect", run.SessionID).Model
+		return cliJSON[struct {
+			Model string `json:"model"`
+		}](t, addr, "session", "inspect", run.SessionID).Model
 	}
 	before := model("--cwd", dir)
 	runCLICapture(t, addr, "project", "update", p.ID, "--agent", "demo/kaji-careful")
