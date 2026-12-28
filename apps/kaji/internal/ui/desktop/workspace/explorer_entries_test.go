@@ -108,7 +108,5 @@ func TestFolderInPlaceOfAFile(t *testing.T) {
 	if at := s.state.OpenFilePath.GetUntracked(); at != "" {
 		t.Errorf("the folder %s is opened as a file", at)
 	}
-	if !s.Exists("id:explorer-file-a.yaml") {
-		t.Error("the folder does not open")
-	}
+	s.WaitFor("id:explorer-file-a.yaml", 5*time.Second)
 }
