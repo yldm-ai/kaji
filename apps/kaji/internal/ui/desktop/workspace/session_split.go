@@ -183,6 +183,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							large.Escape(composerFocused.Get),
+							large.ResizeHandle(cx, app, "session-split-resize", editor),
 							chat.Composer{
 								TestID:             "session-split-composer",
 								Ref:                editor,
