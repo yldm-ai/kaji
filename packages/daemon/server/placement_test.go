@@ -29,6 +29,8 @@ type placedHost struct {
 	// load1 is the load average, unknown while it is 0.
 	load1        atomic.Int64
 	fleetOptions *FleetOptions
+	// slowSSH, while set, is what the daemon waits for when it looks up the address of a host, as it does for ssh.
+	slowSSH atomic.Pointer[chan struct{}]
 }
 
 func (h *placedHost) load() protocol.MachineStatus {
@@ -89,8 +91,13 @@ func startPlacedHosts(t *testing.T, ctx context.Context, maxSessions int, names 
 		url := "ws://" + f.addr + "/ws"
 		h.fleetOptions = &FleetOptions{
 			SelfAddresses: func(protocol.ConnectedHost) []string { return []string{url} },
-			ShareAddress:  func(h protocol.ConnectedHost) string { return h.URL },
-			SelfEntry:     func() string { return f.addr },
+			ShareAddress: func(to protocol.ConnectedHost) string {
+				if wait := h.slowSSH.Load(); wait != nil {
+					<-*wait
+				}
+				return to.URL
+			},
+			SelfEntry: func() string { return f.addr },
 		}
 		d, err := Start(Options{HomeDir: f.home, ListenAddr: f.addr, MachineLoad: h.load, Fleet: h.fleetOptions})
 		if err != nil {
