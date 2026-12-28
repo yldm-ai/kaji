@@ -10,6 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/handorder"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -26,6 +27,10 @@ func queueRow(cx *core.Scope, app *state.AppState, sessionID func() string, queu
 		return moved || app.QueueMoving(owner)
 	}
 	colors := ui.ColorsOf(cx)
+	cwd := ""
+	if a := core.Untracked(cx, func() *protocol.SessionSnapshot { return app.Session(owner) }); a != nil {
+		cwd = a.Cwd
+	}
 	expanded := core.NewSignal(cx, false)
 	text := func() string {
 		msg := item()
@@ -54,6 +59,7 @@ func queueRow(cx *core.Scope, app *state.AppState, sessionID func() string, queu
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, CornerRadius: 6},
 		Children: []core.Node{
 			row.Grip(cx, func() string { return locales.QueueOrder(cx) + " " + strconv.Itoa(index()+1) }, true),
+			workspace.MessagePictures(cx, app, cwd, func() []protocol.SessionAttachment { return item().Attachments }, 24),
 			motion.Button{
 				TestID: "queue-preview-" + item().ID, Expanded: expanded.Get,
 				LabelFunc: func() string {
@@ -70,7 +76,7 @@ func queueRow(cx *core.Scope, app *state.AppState, sessionID func() string, queu
 					if expanded.Get() {
 						lines = 0
 					}
-					return core.Text{TestID: "queue-text-" + item().ID, ContentFunc: text, MaxLines: lines, Style: core.Style{FontSize: 12}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
+					return core.Text{TestID: "queue-text-" + item().ID, ContentFunc: func() string { return strings.Join(workspace.WaitingText(item()), " · ") }, MaxLines: lines, Style: core.Style{FontSize: 12}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
 				})},
 			},
 			queueActions(cx, app, owner, item, disabled),
