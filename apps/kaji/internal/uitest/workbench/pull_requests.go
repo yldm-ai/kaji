@@ -335,7 +335,9 @@ func PullRequestsNarrow(t *testing.T) {
 	}
 	// The filters keep their whole names, each inside its own part of the bar.
 	names := map[string]string{"all": "All", "mergeable": "Mergeable", "conflict": "Conflict", "stale": "Stale"}
-	frame := func(id string) core.Bounds { return app.Find("id:pulls-filter-" + id + " >> text:" + names[id]).WindowFrame() }
+	frame := func(id string) core.Bounds {
+		return app.Find("id:pulls-filter-" + id + " >> text:" + names[id]).WindowFrame()
+	}
 	narrow := map[string]core.Points{}
 	for id := range names {
 		name, button := frame(id), app.Find("id:pulls-filter-"+id).WindowFrame()

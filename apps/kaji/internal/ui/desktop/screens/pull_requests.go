@@ -34,9 +34,9 @@ const (
 // pullSessionsShown is how many sessions of a change request its card lists.
 const pullSessionsShown = 5
 
-// The list is at least pullsListLeast wide, which holds the names of the filters in every language, and tells how many each has from pullsListCounts on. The line under its title has the numbers at any width.
+// The list is at least pullsListLeast wide, which holds the names of the filters in every language and leaves the merge buttons two to a row in the smallest window. It tells how many each has from pullsListCounts on. The line under its title has the numbers at any width.
 const (
-	pullsListLeast  core.Points = 264
+	pullsListLeast  core.Points = 240
 	pullsListCounts core.Points = 310
 )
 
@@ -232,7 +232,7 @@ func (p *pullsPage) filters(cx *core.Scope, counts func() bool) core.Node {
 		on := func() bool { return p.pulls.Filter.Get() == f }
 		count := func() string { return strconv.Itoa(p.pulls.Count(f)) }
 		children = append(children, motion.Button{TestID: "pulls-filter-" + string(f), LabelFunc: func() string { return names[f](cx) + " " + count() }, Selected: on, OnPress: func(core.PressEvent) { p.pulls.Filter.Set(f) },
-			Style: core.Style{Direction: core.Row, FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, Height: core.Pt(26), Padding: core.Symmetric(0, 5), CornerRadius: 13},
+			Style: core.Style{Direction: core.Row, FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, Height: core.Pt(26), Padding: core.Symmetric(0, 3), CornerRadius: 13},
 			StyleFunc: func() core.Style {
 				if on() {
 					return core.Style{Background: p.marked(0.12), Color: p.colors.Text()}
