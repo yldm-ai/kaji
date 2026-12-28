@@ -142,7 +142,10 @@ func (v View) list(cx *core.Scope) core.Node {
 			if app.Shell.SidebarFrozen.Get() == nil {
 				return fresh
 			}
-			return holdShortcuts(fresh, held.Get())
+			return holdRows(fresh, held.Get(), func(s shortcutSession) string { return s.id }, func(now, was shortcutSession) shortcutSession {
+				now.place = was.place
+				return now
+			})
 		}, equalShortcutSessions)
 		threads := core.NewMemoFunc(cx, func() map[string][]shortcutSession {
 			all := recent.Get()
