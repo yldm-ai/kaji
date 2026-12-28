@@ -34,9 +34,10 @@ func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], 
 		})
 	}
 	toggle := func(id string, text func() string, on func() bool, flip func()) core.Node {
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(3, phone.Inset)}, Children: []core.Node{
+		flips := &core.Ref{}
+		return core.View{LabelFor: flips, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(3, phone.Inset)}, Children: []core.Node{
 			phone.Label(text, phone.TypeLabel.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 0),
-			phone.Switch{TestID: id, Label: text, Checked: on, OnChange: func(bool) { flip() }},
+			phone.Switch{Ref: flips, TestID: id, Label: text, Checked: on, OnChange: func(bool) { flip() }},
 		}}
 	}
 	saved := func(p *core.Persisted[bool]) func() { return func() { _ = p.Set(!p.GetUntracked()) } }

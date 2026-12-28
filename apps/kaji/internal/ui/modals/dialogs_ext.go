@@ -260,6 +260,7 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 																	When: func() bool { return app.SelectedWorkspace() != nil },
 																	Then: func(cx *core.Scope) core.Node {
 																		return motion.Switch{
+																			LabelFunc: func() string { return item().Name },
 																			Checked: func() bool {
 																				ws := app.SelectedWorkspace()
 																				if ws == nil {

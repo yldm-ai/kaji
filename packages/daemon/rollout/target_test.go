@@ -186,6 +186,10 @@ type releases struct {
 	files  map[int64][]byte
 	tags   []string
 	failOn string
+	// faults is how many uploads of failOn fail, or 0 for all of them. Each leaves an unfinished file.
+	faults int
+	// keep is the tag of a release that cannot be removed.
+	keep   string
 	seen   []string
 	latest string
 }
@@ -235,6 +239,13 @@ func (s *releases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "releases/assets/"):
 		http.Redirect(w, r, s.url+"/signed/"+part[2], http.StatusFound)
+	case r.Method == http.MethodGet && len(part) == 3 && part[2] == "assets":
+		_ = json.NewEncoder(w).Encode(s.list[byID(part[1])].Assets)
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "releases/assets/"):
+		for _, rel := range s.list {
+			rel.Assets = slices.DeleteFunc(rel.Assets, func(a *github.ReleaseAsset) bool { return strconv.FormatInt(a.GetID(), 10) == part[2] })
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && path == "releases":
 		var req github.CreateReleaseRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
@@ -244,11 +255,20 @@ func (s *releases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(rel)
 	case r.Method == http.MethodPost && len(part) == 3 && part[2] == "assets":
 		name := r.URL.Query().Get("name")
-		if name == s.failOn {
-			w.WriteHeader(http.StatusBadGateway)
+		data, _ := io.ReadAll(r.Body)
+		if slices.ContainsFunc(s.list[byID(part[1])].Assets, func(a *github.ReleaseAsset) bool { return a.GetName() == name }) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
 			return
 		}
-		data, _ := io.ReadAll(r.Body)
+		if name == s.failOn {
+			if s.faults--; s.faults == 0 {
+				s.failOn = ""
+			}
+			rel := s.list[byID(part[1])]
+			rel.Assets = append(rel.Assets, &github.ReleaseAsset{ID: new(s.next), Name: &name, State: new("starter")})
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		s.files[s.next] = data
 		a := &github.ReleaseAsset{ID: new(s.next), Name: &name, Size: new(len(data)), State: new("uploaded")}
 		rel := s.list[byID(part[1])]
@@ -268,6 +288,10 @@ func (s *releases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(rel)
 	case r.Method == http.MethodDelete && part[0] == "releases":
 		i := byID(part[1])
+		if s.list[i].TagName == s.keep {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		s.list = slices.Delete(s.list, i, i+1)
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodDelete && strings.HasPrefix(path, "git/refs/tags/"):
@@ -301,6 +325,7 @@ func TestGitHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := made.(*gitHub)
+	target.pause = 0
 	base := srv.URL + "/"
 	if target.client, err = github.NewClient(github.WithAuthToken("gh-token"), github.WithURLs(&base, &base)); err != nil {
 		t.Fatal(err)

@@ -159,7 +159,9 @@ func plainName(name string) bool {
 
 // makeTargets are the targets of a makefile that stand for a command: those named in .PHONY, or without any the ones that do not look like a file. It reads names only, as asking make for them would run parts of the makefile.
 func makeTargets(makefile []byte) []string {
-	var targets, phony []string
+	var targets []string
+	// A makefile may name very many targets, so that looking for each in a list would take minutes.
+	seen, phony := map[string]bool{}, map[string]bool{}
 	text := strings.NewReplacer("\\\r\n", " ", "\\\n", " ").Replace(string(makefile))
 	inText := false
 	for line := range strings.Lines(text) {
@@ -177,19 +179,22 @@ func makeTargets(makefile []byte) []string {
 		}
 		right, _, _ = strings.Cut(right, ";")
 		if strings.TrimSpace(left) == ".PHONY" {
-			phony = append(phony, strings.Fields(right)...)
+			for _, name := range strings.Fields(right) {
+				phony[name] = true
+			}
 			continue
 		}
 		if strings.Contains(right, "=") {
 			continue
 		}
 		for _, name := range strings.Fields(left) {
-			if plainName(name) && !strings.HasPrefix(name, ".") && !slices.Contains(targets, name) {
+			if plainName(name) && !strings.HasPrefix(name, ".") && !seen[name] {
+				seen[name] = true
 				targets = append(targets, name)
 			}
 		}
 	}
-	command := func(name string) bool { return slices.Contains(phony, name) }
+	command := func(name string) bool { return phony[name] }
 	if !slices.ContainsFunc(targets, command) {
 		command = func(name string) bool { return !strings.ContainsAny(name, "./") }
 	}

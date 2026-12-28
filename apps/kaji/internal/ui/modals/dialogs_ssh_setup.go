@@ -169,11 +169,13 @@ func sshSetupControls(cx *core.Scope, app *state.AppState, start func()) core.No
 
 // sshSetupService chooses whether the setup has the host run Kaji as a user service.
 func sshSetupService(cx *core.Scope, app *state.AppState) core.Node {
-	st := app.SSHSetup
+	st, on := app.SSHSetup, &core.Ref{}
 	return core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
+		LabelFor: on,
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
 		Children: []core.Node{
 			motion.Switch{
+				Ref:       on,
 				TestID:    "ssh-setup-service",
 				Checked:   st.AsService.Get,
 				OnChange:  st.AsService.Set,
