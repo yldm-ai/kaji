@@ -130,6 +130,7 @@ func inGitDirResolved(real string) bool {
 	if filepath.Separator != '/' {
 		s = filepath.ToSlash(real)
 	}
+	s = folded(s)
 	for len(s) > 0 {
 		var part string
 		if i := strings.IndexByte(s, '/'); i >= 0 {
@@ -137,7 +138,7 @@ func inGitDirResolved(real string) bool {
 		} else {
 			part, s = s, ""
 		}
-		if part == ".git" {
+		if strings.EqualFold(part, ".git") {
 			return true
 		}
 	}
