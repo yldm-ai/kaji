@@ -49,7 +49,7 @@ type phoneList struct {
 	idx       *sidebar.SidebarIndex
 }
 
-// PhoneView is the compact layout's Spaces page: every workspace of the computer by project, and beside it the boards, the parallel attempts to compare and the archive.
+// PhoneView is the compact layout's Spaces page: every workspace of the computer by project and of the others by computer, and beside it the boards, the parallel attempts to compare and the archive.
 func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 	sh := app.Shell
 	colors := phone.ColorsOf(cx)
@@ -104,6 +104,9 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 			} else {
 				all++
 			}
+		}
+		for _, h := range app.FleetHosts("") {
+			all += len(h.Workspaces)
 		}
 		return []phone.Chip{
 			{ID: spacesAll, Text: locales.PhSpaceAll(cx), Count: all},
@@ -839,16 +842,16 @@ func phoneSnoozeKey(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 	}}
 }
 
-// phoneOtherHosts lists the workspaces of the other paired computers under each one's name, which folds them and starts a session there; choosing a workspace switches to its computer and opens it.
+// phoneOtherHosts lists the workspaces of the other computers of the fleet under each one's name, which folds them and starts a session there; choosing a workspace switches to its computer and opens it.
 func phoneOtherHosts(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
-	hosts := func() []state.HostGroup { return app.OtherHosts(app.SidebarFilter.Get()) }
+	hosts := core.NewMemoFunc(cx, func() []state.HostGroup { return app.FleetHosts(app.SidebarFilter.Get()) }, func(a, b []state.HostGroup) bool { return slices.EqualFunc(a, b, sidebar.EqualHostGroup) }).Get
 	return core.Show{When: func() bool { return len(hosts()) > 0 && !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "sidebar-other-hosts", Children: []core.Node{
 			core.EachFunc(hosts, func(h state.HostGroup) string { return h.ID }, sidebar.EqualHostGroup, func(cx *core.Scope, item func() state.HostGroup, _ func() int) core.Node {
 				id := item().ID
 				return core.View{TestID: "sidebar-host-" + id, Children: []core.Node{
 					phoneHostHead(cx, app, item),
-					core.Show{When: func() bool { return !app.Shell.HostFolded(id) }, Then: func(cx *core.Scope) core.Node { return phoneHostRows(cx, app, item, onDismiss) }},
+					core.Show{When: func() bool { return !app.Shell.FleetHostFolded(item()) }, Then: func(cx *core.Scope) core.Node { return phoneHostRows(cx, app, item, onDismiss) }},
 				}}
 			}),
 		}}
@@ -859,12 +862,12 @@ func phoneOtherHosts(cx *core.Scope, app *state.AppState, onDismiss func()) core
 func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGroup) core.Node {
 	colors := phone.ColorsOf(cx)
 	id := item().ID
-	folded := func() bool { return app.Shell.HostFolded(id) }
+	folded := func() bool { return app.Shell.FleetHostFolded(item()) }
 	empty := func() bool { return len(item().Workspaces) == 0 }
 	name := func() string { return item().Name }
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Top: 6}, Padding: core.Edges{Right: 4}}, Children: []core.Node{
 		base.Button{
-			TestID: "sidebar-host-toggle-" + id, LabelFunc: func() string { return sidebar.HostGroupLabel(cx, item()) }, Expanded: func() bool { return !folded() }, Disabled: empty, OnPress: func(core.PressEvent) { app.Shell.ToggleHost(id) },
+			TestID: "sidebar-host-toggle-" + id, LabelFunc: func() string { return sidebar.HostGroupLabel(cx, item()) }, Expanded: func() bool { return !folded() }, Disabled: empty, OnPress: func(core.PressEvent) { app.Shell.FoldHost(id, !core.Untracked(cx, folded)) },
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phoneHeadHeight), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: phone.Inset}},
 			StyleFunc: func() core.Style {
 				style := core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
