@@ -9,6 +9,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -137,6 +138,40 @@ func TestPictureStoreMakesRoomWithTheOldest(t *testing.T) {
 	for i, id := range ids {
 		if _, err := store.Read(id, 0); (err == nil) != (i == 2) {
 			t.Errorf("picture %d: %v", i, err)
+		}
+	}
+}
+
+// A photo of a phone lies on its side with a note to turn it, which the smaller copy no longer has.
+func TestScalePictureKeepsPhotosUpright(t *testing.T) {
+	small, err := ScalePicture(phonePhoto(t, 1200, 1600), 800)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkUpright(t, "a conversation", small, 600, 800)
+	if _, err := ScalePicture([]byte("no picture"), 800); err == nil {
+		t.Error("a text was scaled")
+	}
+}
+
+func TestMovingPicture(t *testing.T) {
+	still := testScreenshot(t, 30, 20)
+	webp := func(flags byte) []byte {
+		return append([]byte("RIFF\x00\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00"), flags, 0, 0, 0)
+	}
+	for name, c := range map[string]struct {
+		data []byte
+		want bool
+	}{
+		"gif":           {[]byte("GIF89a"), true},
+		"png":           {still, false},
+		"animated png":  {slices.Insert(slices.Clone(still), 33, []byte("\x00\x00\x00\x08acTL\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00")...), true},
+		"webp":          {webp(0x10), false},
+		"animated webp": {webp(0x12), true},
+		"nothing":       {nil, false},
+	} {
+		if got := MovingPicture(c.data); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}
 }
