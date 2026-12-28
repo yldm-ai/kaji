@@ -99,6 +99,7 @@ type Service struct {
 	groupMu       sync.Mutex
 	groupTurns    map[string][]*groupTurnTracker // sessionID -> group turns that have not ended, in the order they were sent
 	groupRunGen   map[string]uint64              // groupID -> generation incremented on Stop/Clear/Delete
+	groupStopped  map[string]time.Time           // groupID -> when that was last
 	groupWakes    map[string]*sync.Mutex         // groupID -> held while its bots are woken, so two messages do not start two sessions for one bot
 	unsubSessions func()
 
@@ -117,6 +118,7 @@ func NewService(deps Deps) *Service {
 		doneCh:        make(chan struct{}),
 		groupTurns:    make(map[string][]*groupTurnTracker),
 		groupRunGen:   make(map[string]uint64),
+		groupStopped:  make(map[string]time.Time),
 		groupWakes:    make(map[string]*sync.Mutex),
 		chats: chats{
 			runs: make(map[string]*chatRun), problems: make(map[string]string),
