@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -69,15 +70,12 @@ type Service struct {
 
 	// foundPRs is the pull request each checkout's branch had when the forge last answered, as a foundPR by cwd.
 	foundPRs sync.Map
+	// forgeLimited is until when, in Unix nanoseconds, the forge refuses lookups because its quota is used up.
+	forgeLimited atomic.Int64
 	// unmerged is the last count unmergedCommits made for each checkout, as an unmergedCount by cwd.
 	unmerged sync.Map
 
 	folderSearches folderSearches
-}
-
-type foundPR struct {
-	branch string
-	pr     protocol.PullRequestInfo
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
@@ -295,6 +293,15 @@ func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) pro
 
 // ReadStatus is Status for a caller that replaces what is known about cwd: the error says that git could not finish, so the status shows less than there is. A forge that does not answer is no error; the branch keeps the pull request it was last seen with.
 func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string) (protocol.CheckoutStatus, error) {
+	return s.readStatus(ctx, ctx, cwd, baseBranch, false)
+}
+
+// WatchStatus is ReadStatus for a status that is read again and again, or for many checkouts at once. It takes what the forge said lately and asks only when HEAD moved since or the answer is old, and never longer than forge lasts.
+func (s *Service) WatchStatus(ctx, forge context.Context, cwd string, baseBranch string) (protocol.CheckoutStatus, error) {
+	return s.readStatus(ctx, forge, cwd, baseBranch, true)
+}
+
+func (s *Service) readStatus(ctx, forge context.Context, cwd string, baseBranch string, reuse bool) (protocol.CheckoutStatus, error) {
 	st, err := s.localStatus(ctx, cwd, baseBranch)
 	if err != nil || !st.IsGitRepo {
 		return st, err
@@ -307,17 +314,25 @@ func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string)
 		return st, ctx.Err()
 	}
 	if st.Branch != "" && st.Branch != st.BaseBranch && st.Branch != "(detached)" {
-		var pr *protocol.PullRequestInfo
-		if st.Forge != nil {
-			pr, err = s.currentPR(ctx, cwd, st.Forge)
-		} else {
-			pr, err = s.lookupGitHubPR(ctx, cwd)
-			pr = stampPR(pr, "github")
+		known := s.knownPR(cwd, st.Branch)
+		pr := known.pr
+		if !reuse || !s.reusable(ctx, cwd, known) {
+			var found *protocol.PullRequestInfo
+			if st.Forge != nil {
+				found, err = s.currentPR(forge, cwd, st.Forge)
+			} else {
+				found, err = s.lookupGitHubPR(forge, cwd)
+				found = stampPR(found, "github")
+			}
+			if err == nil {
+				pr = found
+				s.noteFoundPR(cwd, st.Branch, pr)
+			} else {
+				s.noteForgeFailed(cwd, st.Branch, err)
+			}
 		}
-		if err == nil {
-			s.noteFoundPR(cwd, st.Branch, pr)
-		} else if known, ok := s.foundPRs.Load(filepath.Clean(cwd)); ok && known.(foundPR).branch == st.Branch {
-			last := known.(foundPR).pr
+		if pr != nil {
+			last := *pr
 			pr = stampPR(&last, "github")
 		}
 		st.PullRequest = pr
@@ -327,15 +342,6 @@ func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string)
 		st.Unmerged = s.unmergedCommits(ctx, st)
 	}
 	return st, nil
-}
-
-// noteFoundPR records what the forge answered about branch, checked out at cwd: its pull request, or nil when it has none.
-func (s *Service) noteFoundPR(cwd, branch string, pr *protocol.PullRequestInfo) {
-	if pr == nil {
-		s.foundPRs.Delete(filepath.Clean(cwd))
-		return
-	}
-	s.foundPRs.Store(filepath.Clean(cwd), foundPR{branch: branch, pr: *pr})
 }
 
 // LocalStatus is Status without the forge lookup: branch, ahead/behind, working tree counts and diff stats, read from git alone.
