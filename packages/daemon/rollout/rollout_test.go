@@ -186,20 +186,14 @@ func TestTheNextBuildRunsBesideARollout(t *testing.T) {
 	}
 }
 
-func TestRollUsesBoundedParallelism(t *testing.T) {
-	gate := make(chan struct{})
+func TestRollKeepsCanaryThenOffersRemainingNodes(t *testing.T) {
+	canaryGate, batchGate := make(chan struct{}), make(chan struct{})
 	var active, maximum atomic.Int32
 	nodes := make([]Node, 9)
-	for i := range nodes {
-		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: gate}
+	nodes[0] = &parallelNode{id: "0", active: &active, max: &maximum, gate: canaryGate}
+	for i := 1; i < len(nodes); i++ {
+		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: batchGate}
 	}
-	// The first node gets the build before any other.
-	nodes[0] = &slowNode{roll: func() {
-		time.Sleep(20 * time.Millisecond)
-		if n := maximum.Load(); n != 0 {
-			t.Errorf("%d nodes rolled beside the first one", n)
-		}
-	}}
 	f := &fixture{head: "c1", nodes: nodes}
 	r := f.runner(t, t.TempDir())
 	finished := make(chan Rollout, 1)
@@ -211,25 +205,37 @@ func TestRollUsesBoundedParallelism(t *testing.T) {
 		finished <- ro
 	}()
 	deadline := time.After(time.Second)
-	for maximum.Load() < rolloutParallelism {
+	for maximum.Load() < 1 {
 		select {
 		case <-deadline:
-			t.Fatal("rollout did not start the concurrency cap")
+			t.Fatal("rollout did not offer the canary host first")
 		default:
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if got := active.Load(); got > rolloutParallelism {
-		t.Fatalf("active nodes = %d, cap = %d", got, rolloutParallelism)
+	if got := active.Load(); got != 1 {
+		t.Fatalf("active canary hosts = %d", got)
 	}
-	close(gate)
+	close(canaryGate)
+	for maximum.Load() < int32(len(nodes)-1) {
+		select {
+		case <-deadline:
+			t.Fatal("rollout did not offer the remaining hosts in one batch")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if got := active.Load(); got != int32(len(nodes)-1) {
+		t.Fatalf("active batch hosts = %d, hosts = %d", got, len(nodes)-1)
+	}
+	close(batchGate)
 	select {
 	case <-finished:
 	case <-time.After(time.Second):
 		t.Fatal("rollout did not finish")
 	}
-	if got := maximum.Load(); got != rolloutParallelism {
-		t.Fatalf("maximum active nodes = %d, cap = %d", got, rolloutParallelism)
+	if got := maximum.Load(); got != int32(len(nodes)-1) {
+		t.Fatalf("maximum active batch nodes = %d, hosts = %d", got, len(nodes)-1)
 	}
 }
 

@@ -20,19 +20,11 @@ import (
 )
 
 func TestRolloutAppliesABuild(t *testing.T) {
-	base, other, broken := makeSwapTestBinaries(t)
+	base, _, broken := makeSwapTestBinaries(t)
 	t.Setenv(standaloneHelperEnv, "1")
 	// Each version has bytes of its own, by which a node tells whether it has the build.
 	release := func(version string) string {
-		data, err := os.ReadFile(other)
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(filepath.Dir(base), "kaji-"+version)
-		if err := os.WriteFile(path, append(data, version...), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		return path
+		return writeTestHelperScript(t, filepath.Dir(base), "kaji-"+version)
 	}
 	home, err := os.MkdirTemp("/tmp", "kaji-home-")
 	if err != nil {
@@ -120,7 +112,7 @@ func TestRolloutAppliesABuild(t *testing.T) {
 
 	// A daemon that hangs does not crash, so Apply ends it.
 	hanging := options(release("0.5.0.0"), "0.5.0.0")
-	hanging.Soak = 5 * time.Second
+	hanging.Soak = 2 * time.Second
 	if got := during(hanging, syscall.SIGSTOP, func(control.Instance) {}); got.Outcome != rollout.Failed || got.Version != "0.4.0.0" || !strings.Contains(got.Detail, "went back to 0.4.0.0") {
 		t.Fatalf("a hanging daemon: %+v", got)
 	}
