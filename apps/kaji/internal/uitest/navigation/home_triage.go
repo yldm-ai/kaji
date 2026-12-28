@@ -288,6 +288,9 @@ func HomeRecovery(t *testing.T) {
 	row := "control-task-" + r.Key
 	app.WaitFor("id:"+row, 8*time.Second)
 	app.WaitFor("id:control-task-retry-"+r.Key, 10*time.Second)
+	// The card of the other conversation's request moves the row down, and a row that has just moved takes no tap.
+	app.WaitFor("id:request-card", 10*time.Second)
+	app.Advance(state.CardGuard)
 	fixture.ExpireToasts(app)
 	app.Settle()
 	app.Screenshot("home/recovery")
