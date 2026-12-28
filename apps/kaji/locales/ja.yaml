@@ -3595,6 +3595,12 @@ liveApprovalsDetail:
   message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します"
 liveApprovalsDetailUnlocked:
   message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります"
+notifyInBackground:
+  message: "バックグラウンドで時々確認"
+notifyInBackgroundDetail:
+  message: "いつ確認するかは iOS が決めるため、通知は遅れることがあります。iOS が Kaji を終了した後は届きません。"
+notifyInBackgroundDetailAndroid:
+  message: "いつ確認するかは Android が決めるため、通知は遅れることがあります。Android が Kaji を終了した後は届きません。"
 liveWaitingApproval:
   message: "承認待ち"
 liveWaitingAnswer:

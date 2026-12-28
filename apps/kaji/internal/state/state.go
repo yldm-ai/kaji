@@ -547,10 +547,12 @@ type AppState struct {
 	NotificationSound     *core.Persisted[bool]
 	// NotifyFinishedEvery is the interval, in minutes, over which this device gathers what finished into one notification, 0 for none.
 	NotifyFinishedEvery *core.Persisted[int]
-	gathered            gatheredNotices
-	presence            *presenceTracker
-	attnClear           *attentionClearer
-	notifySound         *notificationSound
+	// Refresh looks at the computers from time to time while the phone app is out of sight.
+	Refresh     *BackgroundRefreshState
+	gathered    gatheredNotices
+	presence    *presenceTracker
+	attnClear   *attentionClearer
+	notifySound *notificationSound
 	// replyWindow names this window in the reply actions of the notifications it shows, empty before the first (see notification_reply.go).
 	replyWindow string
 	// QuestionDrafts holds each pending question's attachment draft (see question_drafts.go).
@@ -1116,6 +1118,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	if opts.Tailnet == nil {
 		s.Live = newLiveState(cx, s)
 	}
+	s.Refresh = newBackgroundRefreshState(cx, s)
 	s.watchDictation(cx)
 	// Before the first dial below: the language goes with the greeting.
 	s.language.Store(new(i18n.Language(cx)))
