@@ -499,11 +499,12 @@ func repositoryWithoutDotGit(dir string) bool {
 		return err == nil
 	}
 	for {
-		if exists(".git") {
-			return false
-		}
 		if exists("HEAD") && (exists("objects") || exists("commondir")) {
 			return true
+		}
+		// An empty folder named .git does not end the search. In a worktree it is a file.
+		if info, err := os.Stat(filepath.Join(dir, ".git")); err == nil && (!info.IsDir() || exists(filepath.Join(".git", "HEAD"))) {
+			return false
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -782,8 +783,8 @@ func wordValue(w *syntax.Word) (string, bool) {
 		return "", false
 	}
 	value := b.String()
-	if strings.HasPrefix(value, "~") && !strings.HasPrefix(bare.String(), "~") {
-		// A quoted ~ is a name like any other.
+	if _, bareStart := w.Parts[0].(*syntax.Lit); !bareStart && strings.HasPrefix(value, "~") {
+		// A ~ that is quoted, or stands behind quotes, is a name like any other.
 		value = "./" + value
 	}
 	return value, true

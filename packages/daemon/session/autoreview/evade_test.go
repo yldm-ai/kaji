@@ -22,6 +22,8 @@ var evading = []string{
 	`rm =ls`,
 	`cat =ls`,
 	`touch ~"/x"`,
+	`sort a {-o"",ran}`,
+	`touch ""{/etc/x,a}`,
 	`cat < /dev/tcp/127.0.0.1/80`,
 	`cat < /dev/udp/127.0.0.1/80`,
 	// The builtin evaluates what stands between the brackets.
@@ -281,7 +283,7 @@ func TestEverydayCommands(t *testing.T) {
 // A folder of a project can be a repository of its own without a folder named .git, and git then runs what the configuration in it says.
 func TestRepositoryInsideTheProject(t *testing.T) {
 	root, _ := testWorkspace(t)
-	mkdirs(t, filepath.Join(root, "lib", "objects"), filepath.Join(root, "lib", "refs"), filepath.Join(root, "lib", "sub"))
+	mkdirs(t, filepath.Join(root, "lib", "objects"), filepath.Join(root, "lib", "refs"), filepath.Join(root, "lib", "sub", ".git"))
 	if err := os.WriteFile(filepath.Join(root, "lib", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -297,6 +299,18 @@ func TestRepositoryInsideTheProject(t *testing.T) {
 	}
 	if v := classifyShell("git status", filepath.Join(root, "lib"), []string{root}); v.Outcome != Review {
 		t.Errorf("started in that folder: %+v", v)
+	}
+}
+
+// A quoted ~ is a folder of that name, here one that leads to a secret, and not the home folder.
+func TestQuotedTildeIsAName(t *testing.T) {
+	ws, outside := linkSpace(t)
+	mkdirs(t, filepath.Join(ws, "~"))
+	link(t, filepath.Join(outside, ".env"), filepath.Join(ws, "~", "notes"))
+	for _, command := range []string{`cat "~/notes"`, `cat '~/notes'`, `cat ""~/notes`, `head --lines=5 "~/notes"`, `wc --files0-from=~/notes`} {
+		if v := classifyShell(command, ws, []string{ws}); v.Outcome != Ask {
+			t.Errorf("%s: %+v", command, v)
+		}
 	}
 }
 
