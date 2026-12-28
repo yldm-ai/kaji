@@ -845,6 +845,18 @@ func (r *Runner) Logs(scheduleID string, limit int) ([]protocol.ScheduleRun, err
 	return r.store.ListScheduleRuns(scheduleID, limit)
 }
 
+// Results returns the latest runs of all schedules that have something to tell.
+func (r *Runner) Results() (protocol.ScheduleResults, error) {
+	runs, quiet, err := r.store.ListScheduleResults(r.now().Add(-protocol.ScheduleResultsPeriod), protocol.MaxScheduleResults)
+	if err != nil {
+		return protocol.ScheduleResults{}, err
+	}
+	for i := range runs {
+		runs[i].Summary = protocol.NotificationPreview(runs[i].Summary)
+	}
+	return protocol.ScheduleResults{Runs: append([]protocol.ScheduleRun{}, runs...), Quiet: quiet}, nil
+}
+
 // RunOnce triggers an immediate manual run; it does not move the cadence or complete the schedule. A manual run is not deferred or queued: it fails at once when its session is busy or every run slot is taken.
 func (r *Runner) RunOnce(scheduleID string) (protocol.ScheduleRun, error) {
 	sc, ok, err := r.load(scheduleID)

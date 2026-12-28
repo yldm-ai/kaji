@@ -226,7 +226,7 @@ type AppState struct {
 	navBeforeSettings NavSection
 	// NavPref remembers the last destination for the next launch (LandingNav).
 	NavPref *core.Persisted[string]
-	// AutomationsTab is the Automations tab that shows (AutomationsSchedules, AutomationsWorkflows), ProjectsTab the Projects one (ProjectsTabList, ProjectsTabCleanup, ProjectsTabArchived).
+	// AutomationsTab is the Automations tab that shows (AutomationsSchedules, AutomationsWorkflows, AutomationsResults), ProjectsTab the Projects one (ProjectsTabList, ProjectsTabCleanup, ProjectsTabArchived).
 	AutomationsTab   *core.Signal[string]
 	ProjectsTab      *core.Signal[string]
 	SidebarOpen      *core.Signal[bool]
@@ -433,6 +433,8 @@ type AppState struct {
 	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
 	FocusedTerminalID *core.Signal[string]
 	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
+	// ScheduleResults has what came of the runs of all schedules.
+	ScheduleResults *ScheduleResultsState
 	// ScheduleRuntime is the active host's live schedule run state (see schedule_runtime.go).
 	ScheduleRuntime *core.Signal[protocol.ScheduleRuntimeSnapshot]
 
@@ -1029,6 +1031,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Titles = newTitlesState(cx, s)
 	s.StudioApp = newStudioAppState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
+	s.ScheduleResults = newScheduleResults(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.Improver = newPromptImprover(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
@@ -3525,6 +3528,7 @@ func (s *AppState) clearHostChoices() {
 	s.ProviderSessions.Set(nil)
 	s.Workflows.Set(nil)
 	s.WorkflowRuns.Set(nil)
+	s.ScheduleResults.clear()
 	s.Tunnels.Set(nil)
 	s.PushDevices.Set(nil)
 	s.SpeechStatus.Set(protocol.SpeechStatus{})

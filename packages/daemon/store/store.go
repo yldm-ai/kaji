@@ -294,6 +294,7 @@ CREATE TABLE IF NOT EXISTS schedule_runs (
 	started_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_schedule_runs_sched ON schedule_runs(schedule_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_schedule_runs_started ON schedule_runs(started_at DESC);
 
 CREATE TABLE IF NOT EXISTS plugins (
 	id TEXT PRIMARY KEY,

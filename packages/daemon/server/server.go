@@ -1608,6 +1608,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SwarmEnd:                 true,
 			SwarmMessages:            true,
 			McpDirectory:             true,
+			ScheduleResults:          true,
 			PluginCatalog:            true,
 			ToolHooks:                true,
 			Addresses:                true,
@@ -3719,6 +3720,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		runs, err := d.schedules.Logs(req.ScheduleID, req.Limit)
 		d.sendSessionReply(client, protocol.MsgScheduleLogsResp, sm.RequestID, runs, err)
+
+	case protocol.MsgScheduleResultsReq:
+		results, err := d.schedules.Results()
+		d.sendSessionReply(client, protocol.MsgScheduleResultsResp, sm.RequestID, results, err)
 
 	case protocol.MsgScheduleRuntimeReq:
 		d.sendSessionReply(client, protocol.MsgScheduleRuntimeResp, sm.RequestID, d.schedules.Runtime(), nil)
