@@ -124,6 +124,31 @@ func TestPass11MuseTurnStreamParity(t *testing.T) {
 	}
 }
 
+// An addition to an earlier part of the reasoning cannot be shown any more, and nothing that was shown comes a second time.
+func TestMuseReasoningIsNotRepeated(t *testing.T) {
+	var assistant, reasoning strings.Builder
+	turn := &museTurn{
+		nativeID: "muse-s1",
+		sink:     &pass11CaptureSink{assistant: &assistant, reasoning: &reasoning},
+		items:    make(map[string]msp.Item),
+		emitted:  make(map[string]string),
+		started:  make(map[string]bool),
+		asked:    make(map[string]bool),
+	}
+	send := func(method string, payload map[string]any) {
+		b, _ := json.Marshal(payload)
+		turn.handleNotification(msp.Notification{Method: method, Params: b})
+	}
+	send("item/started", map[string]any{"sessionId": "muse-s1", "item": map[string]any{"itemId": "r1", "kind": "reasoning", "status": "inProgress", "revision": 1}})
+	for _, d := range [][2]string{{"summary.0", "first"}, {"summary.1", "second"}, {"summary.0", " step"}, {"summary.1", " step"}} {
+		send("item/delta", map[string]any{"sessionId": "muse-s1", "itemId": "r1", "field": d[0], "delta": d[1]})
+	}
+	send("item/completed", map[string]any{"sessionId": "muse-s1", "item": map[string]any{"itemId": "r1", "kind": "reasoning", "status": "completed", "revision": 2, "summary": []string{"first step", "second step"}}})
+	if got := reasoning.String(); got != "first\nsecond" {
+		t.Fatalf("reasoning = %q", got)
+	}
+}
+
 type pass11CaptureSink struct {
 	assistant *strings.Builder
 	reasoning *strings.Builder
