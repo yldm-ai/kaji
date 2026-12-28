@@ -230,8 +230,8 @@ func TestPromptFileSheet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cl.UpsertPrompt(ctx, protocol.SavedPrompt{Name: "triage", Title: "Triage a report", Description: "Finds what the pictures show", Body: "Since {{since}}: {{shots}} {{log}}", Fields: []protocol.PromptField{
-		{Name: "since", Label: "Since", Type: protocol.PromptFieldDate}, {Name: "shots", Label: "Screenshots", Type: protocol.PromptFieldImage, Required: true}, {Name: "log", Label: "Log", Type: protocol.PromptFieldFile},
+	if _, err := cl.UpsertPrompt(ctx, protocol.SavedPrompt{Name: "triage", Title: "Triage a report", Description: "Finds what the pictures show", Body: "Since {{since}}: {{shots}} {{logfile}}", Fields: []protocol.PromptField{
+		{Name: "since", Label: "Since", Type: protocol.PromptFieldDate}, {Name: "shots", Label: "Screenshots", Type: protocol.PromptFieldImage, Required: true}, {Name: "logfile", Label: "Log", Type: protocol.PromptFieldFile},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestPromptFileSheet(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.PickFiles = func(nsgotest.FilePick) []core.File { return []core.File{{Name: "server.log", Path: log}} }
-	app.Press("id:prompt-form-field-log")
+	app.Press("id:prompt-form-field-logfile")
 	app.WaitFor("text:server.log", 5*time.Second)
 	app.Settle()
 	app.Screenshot("prompt-files/phone")
@@ -311,7 +311,7 @@ func TestStartSheetsFitNarrowPhone(t *testing.T) {
 	sh := st.Shell
 	prompt := protocol.SavedPrompt{Name: "triage", Body: "{{area}} {{deep}} {{note}}", Description: "Sorts the open issues", Fields: []protocol.PromptField{
 		{Name: "area", Type: protocol.PromptFieldSelect, Options: []string{"login", "billing"}, Required: true}, {Name: "deep", Type: protocol.PromptFieldBool}, {Name: "note", Type: protocol.PromptFieldMultiline},
-		{Name: "since", Type: protocol.PromptFieldDate}, {Name: "shots", Label: "Screenshots of every step before and after", Type: protocol.PromptFieldImage}, {Name: "log", Type: protocol.PromptFieldFile},
+		{Name: "since", Type: protocol.PromptFieldDate}, {Name: "shots", Label: "Screenshots of every step before and after", Type: protocol.PromptFieldImage}, {Name: "logfile", Type: protocol.PromptFieldFile},
 	}}
 	for _, c := range []struct {
 		id, last string

@@ -107,7 +107,7 @@ func SavedPromptFiles(t *testing.T) {
 	}
 
 	// 2. The form takes a picked and a pasted picture and starts with today, and the message carries both.
-	app.Press("text:Demo >> nth=0")
+	app.Press("id:btn-settings-back")
 	app.WaitFor("id:session-composer-input", 5*time.Second)
 	app.Type("id:session-composer", "/compare")
 	app.WaitFor("text:/compare-shots", 5*time.Second)

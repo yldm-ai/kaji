@@ -46,7 +46,7 @@ func (p *PromptsState) AttachFiles(field protocol.PromptField, files []CardFile,
 	p.Sending.Update(func(names []string) []string {
 		return append(slices.Clone(names), slices.Repeat([]string{field.Name}, len(take))...)
 	})
-	p.app.copyFiles(take, func(name, mimeType string) (func([]byte) error, func([]byte) protocol.SessionAttachment) {
+	p.app.readFiles(take, func(name, mimeType string) (func([]byte) error, func([]byte) protocol.SessionAttachment) {
 		rel := protocol.AttachmentUploadPath(uuid.NewString()[:8] + "-" + path.Base(filepath.ToSlash(name)))
 		send, _ := p.app.uploadTo(host, ws.ProjectID, ws.Cwd, rel, name, mimeType)
 		return send, func(data []byte) protocol.SessionAttachment {

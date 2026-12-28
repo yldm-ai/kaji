@@ -736,13 +736,13 @@ func (b *BoardsState) AttachFiles(files []CardFile, done func(att protocol.Sessi
 		}
 		return
 	}
-	b.app.copyFiles(files, func(name, mimeType string) (func([]byte) error, func([]byte) protocol.SessionAttachment) {
+	b.app.readFiles(files, func(name, mimeType string) (func([]byte) error, func([]byte) protocol.SessionAttachment) {
 		return b.app.projectUpload(host, projects[i], name, mimeType)
 	}, done)
 }
 
-// copyFiles sends files where to says, which returns what copies the bytes of one and the attachment that refers to its copy. done runs on the graph goroutine for each one in the order of files, with false when it could not be copied.
-func (s *AppState) copyFiles(files []CardFile, to func(name, mimeType string) (send func([]byte) error, attachment func([]byte) protocol.SessionAttachment), done func(att protocol.SessionAttachment, ok bool)) {
+// readFiles sends files where to says, which returns what copies the bytes of one and the attachment that refers to its copy. done runs on the graph goroutine for each one in the order of files, with false when it could not be copied.
+func (s *AppState) readFiles(files []CardFile, to func(name, mimeType string) (send func([]byte) error, attachment func([]byte) protocol.SessionAttachment), done func(att protocol.SessionAttachment, ok bool)) {
 	var copies []func()
 	for _, f := range files {
 		if f.Path == "" && len(f.Data) == 0 || f.Path != "" && !s.checkUploadSize(f.Path) {
