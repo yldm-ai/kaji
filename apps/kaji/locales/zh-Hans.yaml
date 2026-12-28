@@ -6652,6 +6652,12 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: 复制会话链接
 
+workspaceCopyBranch:
+  message: 复制分支名
+
+workspaceCopyChangeRequest:
+  message: "复制 {ref}"
+
 sessionIdCopied:
   message: 已复制会话 ID
 

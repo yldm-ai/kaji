@@ -550,6 +550,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			if sh.PressWorkspaceRow(item().ID, ev.Modifiers, cx.Env().AppleKeys(), core.Untracked(cx, lv.order)) {
 				return
 			}
+			if lv.onDismiss == nil && ev.Clicks == 2 {
+				app.RenameWorkspaceID.Set(item().ID)
+				return
+			}
 			app.OpenAttention(item().ID)
 			if lv.onDismiss != nil {
 				lv.onDismiss()

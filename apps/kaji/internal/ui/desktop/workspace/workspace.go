@@ -182,8 +182,11 @@ func (v View) Render(cx *core.Scope) core.Node {
 														}
 														return wsID
 													}
+													closeTab := func() { app.CloseWorkspaceTab(wsID) }
+													rename := func() { app.RenameWorkspaceID.Set(wsID) }
 													chip := core.View{
-														TestID: "ws-tab-" + wsID,
+														TestID:     "ws-tab-" + wsID,
+														OnAuxClick: middleCloses(closeTab),
 														Style: core.Style{
 															Direction:    core.Row,
 															AlignItems:   core.AlignCenter,
@@ -201,7 +204,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 														Children: []core.Node{
 															motion.Button{
 																LabelFunc: title,
-																OnPress:   func(core.PressEvent) { app.SelectWorkspace(wsID) },
+																OnPress: func(e core.PressEvent) {
+																	app.SelectWorkspace(wsID)
+																	if e.Clicks == 2 {
+																		rename()
+																	}
+																},
 																Children: []core.Node{
 																	core.Text{
 																		ContentFunc: title,
@@ -220,12 +228,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 																Icon:      lucide.X,
 																Size:      14,
 																LabelFunc: func() string { return locales.ShellCloseTab(cx) },
-																OnPress:   func() { app.CloseWorkspaceTab(wsID) },
+																OnPress:   closeTab,
 															},
 														},
 													}
 													return tabContextMenu(cx, chip, "ws-tab-menu-"+wsID,
-														func() { app.CloseWorkspaceTab(wsID) },
+														nil, closeTab,
 														func(side string) { app.Shell.CloseWorkspaceTabs(app.Shell.WorkspaceTabsBeside(wsID, side)) },
 														motion.MenuItem{
 															TextFunc: func() string { return locales.ShellOpenInNewWindow(cx) },
@@ -240,7 +248,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 														motion.MenuItem{
 															TextFunc: func() string { return locales.ShellRename(cx) },
 															Icon:     lucide.Pencil,
-															OnSelect: func() { app.RenameWorkspaceID.Set(wsID) },
+															OnSelect: rename,
 														})
 												}),
 										},
@@ -492,10 +500,10 @@ func welcomeHero(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// tabContextMenu wraps a tab in Paseo's tab menu: close, close others, close to the left and to the right (workspace-tabs/close/internal/bulk.ts), plus any extra items.
-func tabContextMenu(cx *core.Scope, trigger core.Node, testID string, closeTab func(), closeSide func(side string), extra ...core.Node) core.Node {
+// tabContextMenu wraps a tab in Paseo's tab menu: close, close others, close to the left and to the right (workspace-tabs/close/internal/bulk.ts), plus any extra items. kept reports whether the tab cannot be closed now, nil for one that always can.
+func tabContextMenu(cx *core.Scope, trigger core.Node, testID string, kept func() bool, closeTab func(), closeSide func(side string), extra ...core.Node) core.Node {
 	items := []core.Node{
-		motion.MenuItem{TestID: testID + "-close", TextFunc: func() string { return locales.ShellCloseTab(cx) }, Icon: lucide.X, OnSelect: closeTab},
+		motion.MenuItem{TestID: testID + "-close", TextFunc: func() string { return locales.ShellCloseTab(cx) }, Icon: lucide.X, Disabled: kept, OnSelect: closeTab},
 		motion.MenuItem{TestID: testID + "-close-others", TextFunc: func() string { return locales.ShellCloseOthers(cx) }, OnSelect: func() { closeSide("others") }},
 		motion.MenuItem{TestID: testID + "-close-left", TextFunc: func() string { return locales.ShellCloseLeft(cx) }, Icon: lucide.ArrowLeftToLine, OnSelect: func() { closeSide("left") }},
 		motion.MenuItem{TestID: testID + "-close-right", TextFunc: func() string { return locales.ShellCloseRight(cx) }, Icon: lucide.ArrowRightToLine, OnSelect: func() { closeSide("right") }},

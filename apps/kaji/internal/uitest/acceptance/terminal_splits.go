@@ -294,6 +294,19 @@ func TerminalSplits(t *testing.T) {
 	if ids := waitPanes(2); !slices.Contains(ids, left) || len(terms(first)) != 2 {
 		t.Fatalf("the terminal closed although the user kept it: %v", ids)
 	}
+	// A middle click on its tab, which closes both panes, asks as well.
+	app.MouseDown("id:terminal-tab-"+left, core.MouseButtonMiddle)
+	app.MouseUp("id:terminal-tab-"+left, core.MouseButtonMiddle)
+	app.WaitFor("id:terminal-close-dialog >> text:Still running: cat. Closing the terminal ends it.", 5*time.Second)
+	app.Press("id:terminal-close-cancel")
+	app.WaitForGone("id:terminal-close-dialog", 3*time.Second)
+	if ids := waitPanes(2); !slices.Contains(ids, left) {
+		t.Fatalf("a middle click closed the terminal although the user kept it: %v", ids)
+	}
+	app.DoublePress("id:terminal-tab-" + left)
+	app.WaitFor("id:terminal-rename-dialog", 3*time.Second)
+	app.Press("id:terminal-rename-dialog >> text:Cancel")
+	app.WaitForGone("id:terminal-rename-dialog", 3*time.Second)
 	app.Press("id:btn-kill-terminal")
 	app.WaitFor("id:terminal-close-confirm", 5*time.Second)
 	app.Press("id:terminal-close-confirm")

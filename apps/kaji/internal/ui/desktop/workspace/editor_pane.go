@@ -68,7 +68,9 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 											return core.EachFunc(app.OpenFiles.Get, func(t state.OpenFileTab) string { return t.Path }, workspace.EqualOpenFileTab,
 												func(cx *core.Scope, item func() state.OpenFileTab, _ func() int) core.Node {
 													active := func() bool { return app.OpenFilePath.Get() == item().Path }
+													closeTab := func() { app.Shell.RequestCloseFiles([]string{item().Path}) }
 													chip := core.View{
+														OnAuxClick: middleCloses(closeTab),
 														Style: core.Style{
 															Direction:    core.Row,
 															AlignItems:   core.AlignCenter,
@@ -117,12 +119,12 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 																Icon:      lucide.X,
 																Size:      16,
 																LabelFunc: func() string { return locales.ShellCloseTab(cx) },
-																OnPress:   func() { app.Shell.RequestCloseFiles([]string{item().Path}) },
+																OnPress:   closeTab,
 															},
 														},
 													}
 													return tabContextMenu(cx, chip, "editor-tab-menu-"+filepath.Base(item().Path),
-														func() { app.Shell.RequestCloseFiles([]string{item().Path}) },
+														nil, closeTab,
 														func(side string) { app.Shell.RequestCloseFiles(app.Shell.FileTabsBeside(item().Path, side)) },
 														motion.MenuItem{
 															TextFunc: func() string { return locales.ShellCopyFilePath(cx) },

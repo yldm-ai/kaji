@@ -119,6 +119,50 @@ func TestDesktopSessionSearch(t *testing.T) {
 	app.Settle()
 }
 
+// A double click on a workspace opens it and asks for its name, and its menu copies its branch and its pull request's number, each while there is one.
+func TestWorkspaceRowByMouse(t *testing.T) {
+	projects, rows, sessions := seedSidebarBenchData(2, 1)
+	rows[0].CheckoutStatus = &protocol.CheckoutStatus{Branch: "fix/export", PullRequest: &protocol.PullRequestInfo{Forge: "gitlab", Number: 91}}
+	rows[1].Branch = ""
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects[:1])
+		s.Workspaces.Set(rows)
+		s.Sessions.Set(sessions)
+		s.SelectedWorkspaceID.Set(rows[1].ID)
+		s.ActiveNav.Set(state.NavWorkspace)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+	at := "id:ws-row-" + rows[0].ID
+	app.Press(at)
+	app.Settle()
+	app.Advance(2 * time.Second)
+	if id := s.RenameWorkspaceID.GetUntracked(); id != "" {
+		t.Fatalf("one click asks for the name of %q", id)
+	}
+	app.DoublePress(at)
+	app.Settle()
+	if s.RenameWorkspaceID.GetUntracked() != rows[0].ID || s.SelectedWorkspaceID.GetUntracked() != rows[0].ID {
+		t.Errorf("a double click asks for the name of %q", s.RenameWorkspaceID.GetUntracked())
+	}
+	for item, want := range map[string]string{"copy-branch": "fix/export", "copy-change-request": "!91"} {
+		app.RightClick(at)
+		app.Press("id:ws-menu-" + item + "-" + rows[0].ID)
+		app.Settle()
+		if app.Clipboard != want {
+			t.Errorf("%s copied %q, want %q", item, app.Clipboard, want)
+		}
+	}
+	app.RightClick("id:ws-row-" + rows[1].ID)
+	app.WaitFor("id:ws-menu-rename-"+rows[1].ID, time.Second)
+	if app.Exists("id:ws-menu-copy-branch-"+rows[1].ID) || app.Exists("id:ws-menu-copy-change-request-"+rows[1].ID) {
+		t.Error("a workspace without a branch offers to copy one")
+	}
+}
+
 func TestDesktopWorkspaceList(t *testing.T) {
 	projects, rows, sessions := seedSidebarBenchData(32, 1)
 	for i := range rows {
