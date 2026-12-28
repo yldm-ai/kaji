@@ -38,8 +38,13 @@ func (j *journey) objective(d location) string {
 			}
 		}
 	case state.NavAutomations:
-		if a.AutomationsTab.Get() == state.AutomationsWorkflows {
+		switch a.AutomationsTab.Get() {
+		case state.AutomationsWorkflows:
 			return fmt.Sprintf("%s  ·  %d", locales.NavWorkflows(cx), len(a.Workflows.Get()))
+		case state.AutomationsResults:
+			if a.ScheduleResults.Available() {
+				return locales.NavScheduleResults(cx)
+			}
 		}
 		return fmt.Sprintf("%s  ·  %d", locales.NavSchedules(cx), len(a.Schedules.Get()))
 	case state.NavProjects:

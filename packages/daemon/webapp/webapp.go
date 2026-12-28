@@ -1,6 +1,6 @@
 //go:build !js && !ios && !android
 
-// Package webapp fetches the web app for a daemon whose binary carries none, and serves it. Releases have it as a signed file of its own beside the binaries, so only computers that turn it on download it.
+// Package webapp fetches the web app for a daemon whose binary carries none, and serves it. A release that has it has it as a signed file of its own beside the binaries, so only computers that turn it on download it.
 package webapp
 
 import (
@@ -150,7 +150,7 @@ func (a *App) serve(have installed) error {
 // keep looks for the web app of this daemon's release until it is there. A release never changes, so that is once.
 func (a *App) keep(ctx context.Context, have installed) {
 	if a.version == "" {
-		a.problem(protocol.WebUIMissing, errors.New("a development build of kaji has no web app: start it with --web-ui-dir"))
+		a.problem(protocol.WebUIMissing, errors.New("a development build of kaji has no web app"))
 		return
 	}
 	for wait := firstRetry; ; wait = min(2*wait, lastRetry) {

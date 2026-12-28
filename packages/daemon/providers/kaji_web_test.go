@@ -102,7 +102,7 @@ func TestKajiKeepsOffLocalPages(t *testing.T) {
 	port := srv.URL[strings.LastIndex(srv.URL, ":"):]
 	direct := newKajiWeb(nil, nil)
 	direct.proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
-	for _, address := range []string{srv.URL, "http://localhost" + port, "http://[::1]" + port, "http://[::ffff:127.0.0.1]" + port, "http://169.254.169.254/latest/meta-data", "http://10.0.0.1", "http://192.168.1.1", "http://100.100.100.100", "http://[fd00::1]"} {
+	for _, address := range []string{srv.URL, "http://localhost" + port, "http://[::1]" + port, "http://[::ffff:127.0.0.1]" + port, "http://169.254.169.254/latest/meta-data", "http://10.0.0.1", "http://192.168.1.1", "http://100.100.100.100", "http://[fd00::1]", "http://[64:ff9b::192.168.1.1]"} {
 		if _, err := direct.fetch(t.Context(), address+"/page"); !errors.Is(err, errKajiLocalPage) {
 			t.Errorf("%s: %v", address, err)
 		}
@@ -164,6 +164,21 @@ func TestKajiLeavesLocalPagesToTheirAddress(t *testing.T) {
 	if got := strings.Join(referers, ""); len(referers) != 5 || got != "" {
 		t.Errorf("a redirect told the address before: %q", referers)
 	}
+	// The same without a proxy, from one host to another.
+	next := make(chan string, 1)
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next <- r.Referer()
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "from next door")
+	}))
+	defer second.Close()
+	first := httptest.NewServer(http.RedirectHandler(second.URL+"/", http.StatusFound))
+	defer first.Close()
+	if text, err := direct.fetch(t.Context(), first.URL+"/?token=secret"); err != nil || !strings.Contains(text, "from next door") {
+		t.Errorf("a redirect to another host: %v, %q", err, text)
+	} else if told := <-next; told != "" {
+		t.Errorf("a redirect told the next host the address before: %q", told)
+	}
 	for _, address := range []string{srv.URL + "/page", "http://192.168.1.1/", "http://router.lan/", "http://169.254.169.254/"} {
 		for _, first := range []string{"http://page.invalid/?to=", "http://192.168.1.1/?to=http://page.invalid/?to="} {
 			if _, err := through.fetch(t.Context(), first+address); !errors.Is(err, errKajiLedInside) {
@@ -171,7 +186,7 @@ func TestKajiLeavesLocalPagesToTheirAddress(t *testing.T) {
 			}
 		}
 	}
-	for _, address := range []string{"http://169.254.169.254/latest/meta-data", "http://[::ffff:169.254.169.254]/", "https://１６９.254.169.２５４/", "http://[fe80::1]/", "http://[fd00:ec2::254]/"} {
+	for _, address := range []string{"http://169.254.169.254/latest/meta-data", "http://[::ffff:169.254.169.254]/", "https://１６９.254.169.２５４/", "http://[fe80::1]/", "http://[fd00:ec2::254]/", "http://[64:ff9b::169.254.169.254]/"} {
 		for name, web := range map[string]kajiWeb{"direct": direct, "through a proxy": through} {
 			if _, err := web.fetch(t.Context(), address); !errors.Is(err, errKajiLinkLocal) {
 				t.Errorf("%s, %s: %v", address, name, err)
@@ -179,7 +194,7 @@ func TestKajiLeavesLocalPagesToTheirAddress(t *testing.T) {
 		}
 	}
 	// The address of a name can change between the lookup and the connection.
-	for address, refused := range map[string]bool{"169.254.169.254:80": true, "[fe80::1%lo0]:80": true, "[fd00:ec2::254]:80": true, "192.168.1.1:80": false, "[fd00::1]:80": false} {
+	for address, refused := range map[string]bool{"169.254.169.254:80": true, "[fe80::1%lo0]:80": true, "[fd00:ec2::254]:80": true, "[fd00:ec2::254%lo0]:80": true, "[64:ff9b::a9fe:a9fe]:80": true, "192.168.1.1:80": false, "[fd00::1]:80": false, "[64:ff9b::c0a8:101]:80": false} {
 		if err := checkLinkLocal("tcp", address, nil); (err != nil) != refused {
 			t.Errorf("a connection to %s: %v, want it refused: %v", address, err, refused)
 		}
@@ -206,6 +221,9 @@ func TestKajiKnowsTheAddressesOfItsComputer(t *testing.T) {
 		"51.15.10.20": true, "51.15.10.77": true, "::ffff:51.15.10.20": true, "51.15.11.1": false,
 		// A proxy that takes all traffic has names on the rest of its range.
 		"198.18.0.1": true, "198.18.3.4": false,
+		// A network with IPv6 alone writes IPv4 addresses like this.
+		"64:ff9b::51.15.11.1": false, "64:ff9b::51.15.10.20": true, "64:ff9b::51.15.10.77": true, "64:ff9b::127.0.0.1": true, "64:ff9b::10.0.0.1": true, "64:ff9b::192.168.1.1": true,
+		"64:ff9b::100.64.0.1": true, "64:ff9b::169.254.169.254": true, "64:ff9b::0.0.0.0": true, "64:ff9b::198.18.3.4": true, "64:ff9b:1::51.15.11.1": true,
 	} {
 		network := "tcp4"
 		ip := netip.MustParseAddr(address)

@@ -533,6 +533,7 @@ var Parameters = map[string][]string{
 	"SchedulesWebhookTestLost":          {"reason"},
 	"SchedulesTriggerWebhook":           {"sender"},
 	"SchedulesTriggerPR":                {"pr"},
+	"SchedulesResultsQuiet":             {"count"},
 	"SchedulesRunsProgress":             {"progress"},
 	"SchedulesNextRunAt":                {"time_"},
 	"SchedulesRuntimeRunning":           {"running", "limit"},
@@ -617,6 +618,8 @@ var Parameters = map[string][]string{
 	"PluginsChat":                       {"service"},
 	"PluginsHookPriority":               {"priority"},
 	"BrowserMiniOpen":                   {"page"},
+	"SignInReturns":                     {"port", "computer"},
+	"SignInPortTaken":                   {"port"},
 	"BrowserWindowHeld":                 {"address"},
 	"BrowserDownloaded":                 {"name"},
 	"BrowserDownloadFailed":             {"name", "error_"},
@@ -1320,6 +1323,7 @@ type Translation struct {
 	SchedulesWebhookTestLost          func(reason string) string
 	SchedulesTriggerWebhook           func(sender string) string
 	SchedulesTriggerPR                func(pr string) string
+	SchedulesResultsQuiet             func(count int) string
 	SchedulesRunsProgress             func(progress string) string
 	SchedulesNextRunAt                func(time_ string) string
 	SchedulesRuntimeRunning           func(running string, limit string) string
@@ -1404,6 +1408,8 @@ type Translation struct {
 	PluginsChat                       func(service string) string
 	PluginsHookPriority               func(priority string) string
 	BrowserMiniOpen                   func(page string) string
+	SignInReturns                     func(port string, computer string) string
+	SignInPortTaken                   func(port string) string
 	BrowserWindowHeld                 func(address string) string
 	BrowserDownloaded                 func(name string) string
 	BrowserDownloadFailed             func(name string, error_ string) string
@@ -2259,6 +2265,7 @@ const (
 	textUsageHistoryOutput
 	textUsageHistoryTurns
 	textUsageHistorySpend
+	textUsageHistorySpendUnknown
 	textUsageHistoryModels
 	textUsageHistoryProjects
 	textUsageHistoryYear
@@ -3842,6 +3849,9 @@ const (
 	textSchedulesRunSkipped
 	textSchedulesRunQuiet
 	textSchedulesRunAlerted
+	textNavScheduleResults
+	textSchedulesResultsEmpty
+	textSchedulesRunWaiting
 	textSchedulesRunInterrupted
 	textSchedulesDeferredStopped
 	textScriptsHealthPending
@@ -6680,6 +6690,7 @@ var keyOfText = [numTexts]string{
 	"usageHistoryOutput",
 	"usageHistoryTurns",
 	"usageHistorySpend",
+	"usageHistorySpendUnknown",
 	"usageHistoryModels",
 	"usageHistoryProjects",
 	"usageHistoryYear",
@@ -8263,6 +8274,9 @@ var keyOfText = [numTexts]string{
 	"schedulesRunSkipped",
 	"schedulesRunQuiet",
 	"schedulesRunAlerted",
+	"navScheduleResults",
+	"schedulesResultsEmpty",
+	"schedulesRunWaiting",
 	"schedulesRunInterrupted",
 	"schedulesDeferredStopped",
 	"scriptsHealthPending",
@@ -11099,6 +11113,7 @@ Cached input
 Output
 Turns
 Spend
+Spend not known
 Models
 Projects
 1 year
@@ -12682,6 +12697,9 @@ Failed
 Skipped
 Quiet
 Alerted
+Results
+No schedule has run in the last 7 days.
+Waiting
 Interrupted
 Paused by the stop until you write to the session
 Starting
@@ -15518,6 +15536,7 @@ Kaji が管理するローカルサービスが必要です。
 出力
 ターン
 費用
+費用は不明
 モデル
 プロジェクト
 1年
@@ -17101,6 +17120,9 @@ URL
 スキップ
 サイレント
 通知済み
+結果
+過去 7 日間に実行されたスケジュールはありません。
+待機中
 中断
 停止により一時停止中。セッションに送信すると再開します
 起動中
@@ -19937,6 +19959,7 @@ Token
 输出
 轮次
 费用
+费用未知
 模型
 项目
 1 年
@@ -21520,6 +21543,9 @@ Pull Request
 已跳过
 静默
 已提醒
+结果
+最近 7 天没有运行过定时任务。
+等待中
 已中断
 已随停止暂停，给会话发消息后继续
 启动中
@@ -24274,6 +24300,7 @@ func init() {
 		i18n.MessageSpec{Key: "schedulesWebhookTestLost", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerWebhook", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerPR", Params: []i18n.Param{{Name: "pr", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesResultsQuiet", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "schedulesRunsProgress", Params: []i18n.Param{{Name: "progress", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesNextRunAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesRuntimeRunning", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
@@ -24358,6 +24385,8 @@ func init() {
 		i18n.MessageSpec{Key: "pluginsChat", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pluginsHookPriority", Params: []i18n.Param{{Name: "priority", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserMiniOpen", Params: []i18n.Param{{Name: "page", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInReturns", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "computer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInPortTaken", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserWindowHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloaded", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
@@ -25804,6 +25833,9 @@ func Supply(lang string, t Translation) {
 	if t.SchedulesTriggerPR != nil {
 		s.SchedulesTriggerPR = t.SchedulesTriggerPR
 	}
+	if t.SchedulesResultsQuiet != nil {
+		s.SchedulesResultsQuiet = t.SchedulesResultsQuiet
+	}
 	if t.SchedulesRunsProgress != nil {
 		s.SchedulesRunsProgress = t.SchedulesRunsProgress
 	}
@@ -26055,6 +26087,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserMiniOpen != nil {
 		s.BrowserMiniOpen = t.BrowserMiniOpen
+	}
+	if t.SignInReturns != nil {
+		s.SignInReturns = t.SignInReturns
+	}
+	if t.SignInPortTaken != nil {
+		s.SignInPortTaken = t.SignInPortTaken
 	}
 	if t.BrowserWindowHeld != nil {
 		s.BrowserWindowHeld = t.BrowserWindowHeld
@@ -37220,6 +37258,19 @@ func UsageHistorySpend(cx *core.Scope) string { return textFor(cx, textUsageHist
 
 // UsageHistorySpend is the package's UsageHistorySpend in the language of msgs.
 func (msgs Messages) UsageHistorySpend() string { return msgs.text(textUsageHistorySpend) }
+
+// UsageHistorySpendUnknown says "Spend not known"
+// in the language the app shows under cx.
+//
+// Follows a day and its tokens when nobody knows what its turns cost.
+func UsageHistorySpendUnknown(cx *core.Scope) string {
+	return textFor(cx, textUsageHistorySpendUnknown)
+}
+
+// UsageHistorySpendUnknown is the package's UsageHistorySpendUnknown in the language of msgs.
+func (msgs Messages) UsageHistorySpendUnknown() string {
+	return msgs.text(textUsageHistorySpendUnknown)
+}
 
 // UsageHistoryModels says "Models"
 // in the language the app shows under cx.
@@ -60977,6 +61028,97 @@ func SchedulesRunAlerted(cx *core.Scope) string { return textFor(cx, textSchedul
 // SchedulesRunAlerted is the package's SchedulesRunAlerted in the language of msgs.
 func (msgs Messages) SchedulesRunAlerted() string { return msgs.text(textSchedulesRunAlerted) }
 
+// NavScheduleResults says "Results"
+// in the language the app shows under cx.
+func NavScheduleResults(cx *core.Scope) string { return textFor(cx, textNavScheduleResults) }
+
+// NavScheduleResults is the package's NavScheduleResults in the language of msgs.
+func (msgs Messages) NavScheduleResults() string { return msgs.text(textNavScheduleResults) }
+
+// SchedulesResultsEmpty says "No schedule has run in the last 7 days."
+// in the language the app shows under cx.
+func SchedulesResultsEmpty(cx *core.Scope) string { return textFor(cx, textSchedulesResultsEmpty) }
+
+// SchedulesResultsEmpty is the package's SchedulesResultsEmpty in the language of msgs.
+func (msgs Messages) SchedulesResultsEmpty() string { return msgs.text(textSchedulesResultsEmpty) }
+
+// SchedulesResultsQuiet says "{count, plural, one {# more run in the last 7 days had nothing to report} other {# more runs in the last 7 days had nothing to report}}"
+// in the language the app shows under cx.
+func SchedulesResultsQuiet(cx *core.Scope, count int) string {
+	return For(cx).SchedulesResultsQuiet(count)
+}
+
+// SchedulesResultsQuiet is the package's SchedulesResultsQuiet in the language of msgs.
+func (msgs Messages) SchedulesResultsQuiet(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesResultsQuiet(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesResultsQuiet", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesResultsQuiet; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesResultsQuiet", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesResultsQuiet; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more run in the last 7 days had nothing to report")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more runs in the last 7 days had nothing to report")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("過去 7 日間に、報告のない実行がほかに ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件ありました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("最近 7 天另有 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次运行没有需要报告的内容")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SchedulesRunWaiting says "Waiting"
+// in the language the app shows under cx.
+func SchedulesRunWaiting(cx *core.Scope) string { return textFor(cx, textSchedulesRunWaiting) }
+
+// SchedulesRunWaiting is the package's SchedulesRunWaiting in the language of msgs.
+func (msgs Messages) SchedulesRunWaiting() string { return msgs.text(textSchedulesRunWaiting) }
+
 // SchedulesRunInterrupted says "Interrupted"
 // in the language the app shows under cx.
 func SchedulesRunInterrupted(cx *core.Scope) string { return textFor(cx, textSchedulesRunInterrupted) }
@@ -66731,6 +66873,100 @@ func LinkOpenInSystem(cx *core.Scope) string { return textFor(cx, textLinkOpenIn
 
 // LinkOpenInSystem is the package's LinkOpenInSystem in the language of msgs.
 func (msgs Messages) LinkOpenInSystem() string { return msgs.text(textLinkOpenInSystem) }
+
+// SignInReturns says "The page returns to port {port} on {computer}."
+// in the language the app shows under cx.
+//
+// Asked before a sign-in page opens that sends the browser back to a program on the connected computer. {computer} is its name.
+func SignInReturns(cx *core.Scope, port string, computer string) string {
+	return For(cx).SignInReturns(port, computer)
+}
+
+// SignInReturns is the package's SignInReturns in the language of msgs.
+func (msgs Messages) SignInReturns(port string, computer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SignInReturns(port, computer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "signInReturns", port, computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SignInReturns; f != nil {
+					return f(port, computer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "signInReturns", port, computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SignInReturns; f != nil {
+					return f(port, computer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The page returns to port " + msgs.arg(port) + " on " + msgs.arg(computer) + "."
+		case "ja":
+			return "このページは " + computer + " のポート " + port + " に戻ります。"
+		case "zh-Hans":
+			return "该页面会返回 " + computer + " 的端口 " + port + "。"
+		}
+	}
+}
+
+// SignInPortTaken says "Port {port} of this device is in use, so the page cannot return to it."
+// in the language the app shows under cx.
+func SignInPortTaken(cx *core.Scope, port string) string { return For(cx).SignInPortTaken(port) }
+
+// SignInPortTaken is the package's SignInPortTaken in the language of msgs.
+func (msgs Messages) SignInPortTaken(port string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SignInPortTaken(port))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "signInPortTaken", port); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SignInPortTaken; f != nil {
+					return f(port)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "signInPortTaken", port); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SignInPortTaken; f != nil {
+					return f(port)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Port " + msgs.arg(port) + " of this device is in use, so the page cannot return to it."
+		case "ja":
+			return "このデバイスのポート " + port + " は使用中のため、ページから戻れません。"
+		case "zh-Hans":
+			return "此设备的端口 " + port + " 已被占用，页面无法返回。"
+		}
+	}
+}
 
 // BrowserWindowHeld says "This page wants to open {address}"
 // in the language the app shows under cx.

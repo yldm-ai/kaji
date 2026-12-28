@@ -308,7 +308,7 @@ func permissionText(kind protocol.BotConnectorKind, p protocol.SessionPermission
 
 // showablePermission combines rune count limit, showable check, and twin-free check in a single pass.
 func showablePermission(kind protocol.BotConnectorKind, text string) bool {
-	if strings.Contains(text, "```") || kind == protocol.BotConnectorFeishu && hasFeishuFormat(text) {
+	if strings.Contains(text, "```") || (kind == protocol.BotConnectorFeishu || kind == protocol.BotConnectorLark) && hasFeishuFormat(text) {
 		return false
 	}
 	var last rune

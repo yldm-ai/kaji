@@ -80,3 +80,49 @@ steps:
 		t.Fatalf("runs = %+v, %v", runs, err)
 	}
 }
+
+// A paused workflow has no timer, also after a restart, until it is saved without the pause. An edit of its YAML keeps it paused.
+func TestPausedWorkflowHasNoTimer(t *testing.T) {
+	st := openStore(t)
+	eng, _ := newTestEngine(t, st, nil)
+	timer := func(e *Engine, want bool) {
+		t.Helper()
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if _, ok := e.cronJobs["hourly"]; ok != want {
+			t.Fatalf("timer %v, want %v", ok, want)
+		}
+	}
+	source := `
+id: hourly
+trigger: "cron:0 * * * *"
+steps:
+  - id: ok
+    kind: gate
+    prompt: Go on?
+`
+	if _, err := eng.Save(protocol.WorkflowSpec{YAMLSource: source}); err != nil {
+		t.Fatal(err)
+	}
+	timer(eng, true)
+	if err := eng.Pause("hourly"); err != nil {
+		t.Fatal(err)
+	}
+	timer(eng, false)
+	eng.ReloadCronTriggers()
+	timer(eng, false)
+	eng.cronStart("hourly", "")
+	if runs, err := eng.ListRuns("hourly", 10); err != nil || len(runs) != 0 {
+		t.Fatalf("a paused workflow has %d runs, %v", len(runs), err)
+	}
+	wf, err := eng.Save(protocol.WorkflowSpec{ID: "hourly", YAMLSource: source, Paused: true})
+	if err != nil || !wf.Paused {
+		t.Fatalf("after an edit: paused %v, %v", wf.Paused, err)
+	}
+	timer(eng, false)
+	wf.Paused = false
+	if _, err := eng.Save(wf); err != nil {
+		t.Fatal(err)
+	}
+	timer(eng, true)
+}

@@ -841,10 +841,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		})
 	}, nil)
 	h.Sections = core.NewMemoFunc(cx, func() []HomeSectionView {
-		sections, expanded := FilterHomeSections(h.sections(), h.expanded.Get(), h.Filter.Get())
-		if s.SinglePane.Get() && s.Shell.Pages != nil {
-			sections, expanded = s.Shell.Pages.HomeSections(sections, expanded)
-		}
+		sections, expanded := h.laidOut(h.sections())
 		view := HomeView(sections, h.shown.Get(), s.Sessions.Get(), s.RemoteSessions.Get(), expanded)
 		host := s.ActiveHostID.Get()
 		for _, sec := range view {
@@ -854,6 +851,16 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		}
 		return view
 	}, nil)
+	// Rows the user asks for with another host or host filter are not new either.
+	cx.Effect(func() {
+		s.ActiveHostID.Get()
+		h.HostFilter.Get()
+		cx.Untrack(func() {
+			if h.held != 0 {
+				h.hold()
+			}
+		})
+	})
 	cx.Effect(func() {
 		if !s.HomeShown() {
 			cx.Untrack(func() { h.Filter.Set("") })
@@ -954,6 +961,15 @@ func (h *HomeState) sections() []SidebarSection {
 		return FreezeLayout(fresh, frozen)
 	}
 	return fresh
+}
+
+// laidOut narrows sections to what Home is asked to show, and returns them with the toggled keys that open them (tracked).
+func (h *HomeState) laidOut(sections []SidebarSection) ([]SidebarSection, []string) {
+	sections, toggled := FilterHomeSections(sections, h.expanded.Get(), h.Filter.Get())
+	if h.app.SinglePane.Get() && h.app.Shell.Pages != nil {
+		sections, toggled = h.app.Shell.Pages.HomeSections(sections, toggled)
+	}
+	return sections, toggled
 }
 
 func (h *HomeState) freshSections() []SidebarSection {
@@ -1059,7 +1075,7 @@ func (h *HomeState) Freeze(reason FreezeReason, on bool) {
 	cx := h.app.Scope
 	switch {
 	case was == 0 && h.held != 0:
-		h.frozen.Set(core.Untracked(cx, h.freshSections))
+		h.hold()
 	case was != 0 && h.held == 0:
 		if n := core.Untracked(cx, h.PendingWhileFrozen); n > 0 {
 			cx.Announce(locales.HomeNewWhileFrozen(cx, n))
@@ -1068,14 +1084,69 @@ func (h *HomeState) Freeze(reason FreezeReason, on bool) {
 	}
 }
 
-// PendingWhileFrozen is how many rows the frozen list holds back (tracked).
+// hold keeps the layout the list has now.
+func (h *HomeState) hold() { h.frozen.Set(core.Untracked(h.app.Scope, h.freshSections)) }
+
+// hostLoaded lets the rows of a host into the frozen list once its first lists since the app reached it are in, as they are not new, only loaded late. hostID is "" for the active host. The rows on screen keep their places, since the pointer may rest on an answer.
+func (h *HomeState) hostLoaded(hostID string) {
+	frozen := h.frozen.GetUntracked()
+	if frozen == nil {
+		return
+	}
+	h.frozen.Set(admitRows(core.Untracked(h.app.Scope, h.freshSections), frozen, func(key string) bool {
+		host, _ := SplitRemoteHostKey(key)
+		return host == hostID
+	}))
+}
+
+// admitRows is the layout frozen has with fresh's data (FreezeLayout), where the rows it holds back and let takes join at the end of their sections.
+func admitRows(fresh, frozen []SidebarSection, let func(id string) bool) []SidebarSection {
+	out := FreezeLayout(fresh, frozen)
+	on := map[string]bool{}
+	for _, sec := range out {
+		for _, w := range sec.Workspaces {
+			on[w.ID] = true
+		}
+	}
+	next := 0
+	for _, sec := range fresh {
+		sec.Workspaces = slices.DeleteFunc(slices.Clone(sec.Workspaces), func(w protocol.Workspace) bool { return on[w.ID] || !let(w.ID) })
+		i := slices.IndexFunc(out, func(o SidebarSection) bool { return o.Key == sec.Key })
+		switch {
+		case i >= 0:
+			out[i].Workspaces = slices.Concat(out[i].Workspaces, sec.Workspaces)
+			next = i + 1
+		case len(sec.Workspaces) > 0:
+			out = slices.Insert(out, next, sec)
+			next++
+		}
+	}
+	return out
+}
+
+// PendingWhileFrozen is how many rows the frozen list holds back that show once it lets go (tracked): not those of a folded section or behind Show more.
 func (h *HomeState) PendingWhileFrozen() int {
 	frozen := h.frozen.Get()
 	if frozen == nil {
 		return 0
 	}
 	fresh := h.freshSections()
-	return PendingWhileFrozen(fresh, FreezeLayout(fresh, frozen))
+	return PendingWhileFrozen(homeRowsOpen(h.laidOut(fresh)), FreezeLayout(fresh, frozen))
+}
+
+// homeRowsOpen leaves of sections the rows on show, given the keys the user toggled: none of a folded section, and only the first HomeSectionRows until its HomeMoreKey is toggled.
+func homeRowsOpen(sections []SidebarSection, toggled []string) []SidebarSection {
+	out := make([]SidebarSection, 0, len(sections))
+	for _, sec := range sections {
+		if HomeSectionCollapsed(sec.Key, toggled) {
+			continue
+		}
+		if len(sec.Workspaces) > HomeSectionRows && !slices.Contains(toggled, HomeMoreKey(sec.Key)) {
+			sec.Workspaces = sec.Workspaces[:HomeSectionRows]
+		}
+		out = append(out, sec)
+	}
+	return out
 }
 
 // Toggle opens or collapses section or row key.

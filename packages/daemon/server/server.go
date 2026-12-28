@@ -302,6 +302,7 @@ type Daemon struct {
 	localCredential string
 	fleet           fleetState
 	pages           *controlPagesServer
+	tailnetEntry    *tailnetEntry
 	webApp          *webapp.App // nil when the daemon was given its web build
 	// accessMu serializes principal-bound admission with grant updates and revocation.
 	accessMu sync.Mutex
@@ -777,6 +778,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/ws", d.handleWS)
 	mux.HandleFunc(protocol.SealedPath, d.handleSealedWS)
 	d.pages = newControlPagesServer(d)
+	d.tailnetEntry = &tailnetEntry{d: d, sealed: d.handleNoiseWS}
 	// Connected hosts wake it, and cloud nodes write to its record.
 	d.nodeCreds = d.newNodeCredentials()
 	d.placements = newPlacementQueue(d)
@@ -846,6 +848,7 @@ func Start(opts Options) (*Daemon, error) {
 		_ = d.httpServer.Serve(ln)
 	}()
 	d.pages.start()
+	d.tailnetEntry.start()
 	d.webAppChanged(cfgMgr.Config())
 	d.startPluginRuntime()
 	d.schedules.ResumeRuns()
@@ -941,6 +944,7 @@ func (d *Daemon) Close() {
 	if d.pages != nil {
 		d.pages.close()
 	}
+	d.tailnetEntry.close()
 	if d.webApp != nil {
 		d.webApp.Turn(false)
 	}
@@ -1605,6 +1609,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SwarmEnd:                 true,
 			SwarmMessages:            true,
 			McpDirectory:             true,
+			ScheduleResults:          true,
 			PluginCatalog:            true,
 			ToolHooks:                true,
 			Addresses:                true,
@@ -2956,12 +2961,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
-		schedules, err := d.projectSchedules(req.ProjectID)
+		automations, err := d.projectAutomations(req.ProjectID)
 		if err == nil {
 			err = d.store.DeleteProject(req.ProjectID)
 		}
 		if err == nil {
-			err = d.pauseSchedules(schedules)
+			err = d.pauseAutomations(automations)
 			for _, srv := range servers {
 				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
 			}
@@ -3718,6 +3723,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		runs, err := d.schedules.Logs(req.ScheduleID, req.Limit)
 		d.sendSessionReply(client, protocol.MsgScheduleLogsResp, sm.RequestID, runs, err)
 
+	case protocol.MsgScheduleResultsReq:
+		results, err := d.schedules.Results()
+		d.sendSessionReply(client, protocol.MsgScheduleResultsResp, sm.RequestID, results, err)
+
 	case protocol.MsgScheduleRuntimeReq:
 		d.sendSessionReply(client, protocol.MsgScheduleRuntimeResp, sm.RequestID, d.schedules.Runtime(), nil)
 
@@ -3818,9 +3827,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps, toolHooks := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps, c.ToolHooks
+			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks
 			config.ApplyChanges(c, current, next)
-			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps, c.ToolHooks = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps, toolHooks
+			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			d.applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
