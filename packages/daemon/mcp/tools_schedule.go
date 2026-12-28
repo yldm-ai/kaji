@@ -412,7 +412,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "create_heartbeat",
-		Description: "Create a recurring heartbeat that sends an existing session (by default yourself) a prompt on a cron or interval cadence, or once at a time",
+		Description: "Create a recurring heartbeat that sends an existing session (by default yourself) a prompt on a cron or interval cadence, or once at a time. Also use it, with at, when the user asks to be reminded of something: Kaji then notifies the user. Use a reminders or calendar app of the computer only when the user names it",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in createHeartbeatInput) (*sdkmcp.CallToolResult, any, error) {
 		target, err := callerOr(in.SessionID)
 		if err != nil {
