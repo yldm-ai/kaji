@@ -51,7 +51,7 @@ func NewUsageCmd() *cobra.Command {
 
 func writeUsage(w io.Writer, snaps []protocol.UsageSnapshot, now time.Time) {
 	for _, u := range snaps {
-		fmt.Fprintf(w, "%-14s %-11s %5.1f%%  $%.4f  sessions=%d  %s\n", u.Label, u.Status, u.UsedPercent, u.CostUSD, u.Sessions, u.Plan)
+		fmt.Fprintf(w, "%-14s %-11s %5.1f%%  %s  sessions=%d  %s\n", u.Label, u.Status, u.UsedPercent, recordedCost(u), u.Sessions, u.Plan)
 		kept := false
 		for _, m := range u.Metrics {
 			if !isUsageWindow(m) {
@@ -75,6 +75,17 @@ func writeUsage(w io.Writer, snaps []protocol.UsageSnapshot, now time.Time) {
 			fmt.Fprintf(w, "  reading failed at %s: %s\n", at, reason)
 		}
 	}
+}
+
+// recordedCost writes the cost of a source, in the words of the usage history when some of it is not known.
+func recordedCost(u protocol.UsageSnapshot) string {
+	switch {
+	case !u.CostUnknown:
+		return fmt.Sprintf("$%.4f", u.CostUSD)
+	case u.CostUSD == 0:
+		return "unknown"
+	}
+	return fmt.Sprintf("$%.4f+", u.CostUSD)
 }
 
 // isUsageWindow tells a limit with a used share from a counter, such as tokens, and a balance.

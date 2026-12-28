@@ -127,17 +127,16 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 	type usageTotals struct {
 		sessions int
 		tokens   int64
-		costUSD  float64
+		cost     protocol.UsageTotal
 		empty    bool
 	}
 	totals := core.NewMemo(cx, func() usageTotals {
 		snaps := app.UsageSnapshots.Get()
-		t := usageTotals{empty: len(snaps) == 0}
+		t := usageTotals{empty: len(snaps) == 0, cost: usageview.SnapshotCost(snaps...)}
 		for i := range snaps {
 			s := &snaps[i]
 			t.sessions += s.Sessions
 			t.tokens += s.InputTokens + s.OutputToken
-			t.costUSD += s.CostUSD
 		}
 		return t
 	})
@@ -158,7 +157,7 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 						return usageview.CompactTokens(totals.Get().tokens)
 					}),
 					usageStatCard(colors, compact.Get, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
-						return usageview.Spend(totals.Get().costUSD)
+						return usageview.HistoryCost(cx, totals.Get().cost)
 					}),
 				},
 			},
@@ -271,7 +270,7 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 							core.Show{
 								When: func() bool { return item().CostUSD > 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return theme.Textf(func() string { return usageview.Spend(item().CostUSD) }, 12.5, ui.Medium, colors.Text)
+									return theme.Textf(func() string { return usageview.HistoryCost(cx, usageview.SnapshotCost(item())) }, 12.5, ui.Medium, colors.Text)
 								},
 							},
 							core.Show{When: compact, Then: func(cx *core.Scope) core.Node {
@@ -332,7 +331,7 @@ func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compac
 											return core.Style{Padding: core.Symmetric(4, 8), CornerRadius: 6, BorderWidth: 1, Background: colors.Inset(), BorderColor: colors.Line()}
 										},
 										Children: []core.Node{
-											theme.Textf(func() string { return usageview.FormatMetricValue(mFn()) }, 11.5, ui.Regular, colors.Text),
+											theme.Textf(func() string { return usageview.MetricValue(cx, mFn()) }, 11.5, ui.Regular, colors.Text),
 										},
 									}
 								}),

@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -150,8 +151,8 @@ func failedUsageSnapshots(now time.Time) []protocol.UsageSnapshot {
 	}}
 }
 
-// startUsageFailures opens the app. show puts failedUsageSnapshots in place of what the daemon found, which is nothing; a view that reads usage as it opens needs it again.
-func startUsageFailures(t *testing.T, opts ...nsgotest.Option) (app *nsgotest.App, show func()) {
+// startUsage opens the app. show puts snaps in place of what the daemon found, which is nothing; a view that reads usage as it opens needs it again.
+func startUsage(t *testing.T, snaps func(now time.Time) []protocol.UsageSnapshot, root func(*core.Scope, *state.AppState) core.Node, opts ...nsgotest.Option) (app *nsgotest.App, show func()) {
 	t.Helper()
 	isolateUsageSources(t)
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
@@ -162,7 +163,7 @@ func startUsageFailures(t *testing.T, opts ...nsgotest.Option) (app *nsgotest.Ap
 	var st *state.AppState
 	app = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return fixture.RootOf(cx, st)
+		return root(cx, st)
 	}, append(opts, fixture.EnglishStorage(nil))...)
 	app.WaitUntil(15*time.Second, func() bool {
 		return fixture.ReadState(app, func() bool {
@@ -171,14 +172,14 @@ func startUsageFailures(t *testing.T, opts ...nsgotest.Option) (app *nsgotest.Ap
 	})
 	return app, func() {
 		app.WaitUntil(15*time.Second, func() bool { return !st.UsageRefreshing() })
-		app.Post(func() { st.UsageSnapshots.Set(failedUsageSnapshots(st.Scope.Now())) })
+		app.Post(func() { st.UsageSnapshots.Set(snaps(st.Scope.Now())) })
 		app.Settle()
 	}
 }
 
 // UsageKeptAfterFailedReading checks that a failed reading leaves the windows read before it in the sidebar and the Usage dialog, with when they were read and what went wrong, and that a window that has reset no longer shows its old share.
 func UsageKeptAfterFailedReading(t *testing.T) {
-	app, show := startUsageFailures(t, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	app, show := startUsage(t, failedUsageSnapshots, fixture.RootOf, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
 	show()
 	app.WaitFor("id:sidebar-usage-chip-claude/five_hour >> text:Reset", 3*time.Second)
 	app.WaitFor("id:sidebar-usage-chip-claude/weekly >> text:38%", 3*time.Second)
@@ -202,7 +203,7 @@ func UsageKeptAfterFailedReading(t *testing.T) {
 
 // UsageKeptAfterFailedReadingPhone is UsageKeptAfterFailedReading on a phone: the card on the settings page and the page about usage.
 func UsageKeptAfterFailedReadingPhone(t *testing.T) {
-	app, show := startUsageFailures(t, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	app, show := startUsage(t, failedUsageSnapshots, fixture.RootOf, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
 	fixture.PressMobileTab(app, "tab-settings")
 	app.WaitFor("id:more-usage", 5*time.Second)
 	show()
@@ -216,4 +217,56 @@ func UsageKeptAfterFailedReadingPhone(t *testing.T) {
 	app.WaitFor("id:usage-card-claude >> text:limiting how often usage can be read", 3*time.Second)
 	app.WaitFor("id:usage-card-cursor >> text:Sign-in expired", 3*time.Second)
 	app.Screenshot("usage-kept-phone")
+}
+
+// costUsageSnapshots are snapshots of agents of which one tells what it costs, one does for some turns only and one never does.
+func costUsageSnapshots(now time.Time) []protocol.UsageSnapshot {
+	claude := demoUsageSnapshots(now)[0]
+	claude.CostUSD, claude.Sessions, claude.InputTokens, claude.OutputToken = 41.2, 23, 3_400_000, 410_000
+	local := func(provider, label string, sessions int, in, out int64, cost float64) protocol.UsageSnapshot {
+		return protocol.UsageSnapshot{
+			Provider: provider, Label: label, Status: "ok", Plan: protocol.UsagePlanLocalHistory, FetchedAt: now,
+			Sessions: sessions, InputTokens: in, OutputToken: out, CostUSD: cost, CostUnknown: true,
+			Metrics: []protocol.UsageMetric{
+				{Label: "Sessions", Used: float64(sessions), Unit: "sessions"},
+				{Label: "Input tokens", Used: float64(in), Unit: "tokens"},
+				{Label: "Output tokens", Used: float64(out), Unit: "tokens"},
+				{Label: "Recorded cost", Used: cost, Unit: "usd", CostUnknown: true},
+			},
+		}
+	}
+	return []protocol.UsageSnapshot{claude, local("opencode", "OpenCode", 9, 820_000, 96_000, 3.18), local("grok", "Grok", 4, 210_000, 31_000, 0)}
+}
+
+// UsageCostNotKnown checks that the quotas say of the recorded spend when some of it is not known, in the total, on a card and in its figures.
+func UsageCostNotKnown(t *testing.T) {
+	app, show := startUsage(t, costUsageSnapshots, fixture.RootOf, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	fixture.OpenUsage(app)
+	show()
+	app.WaitFor("text:$44.38 or more", 3*time.Second)
+	app.WaitFor("id:usage-card-claude >> text:$41.20", 3*time.Second)
+	app.WaitFor("id:usage-card-opencode >> text:/^\\$3\\.18 or more$/", 3*time.Second)
+	app.WaitFor("id:usage-card-grok >> text:Recorded cost: Not known", 3*time.Second)
+	fixture.ExpireToasts(app)
+	app.Screenshot("usage-cost-not-known")
+}
+
+// UsageCostNotKnownPhone is UsageCostNotKnown on a phone, where a plus sign stands for the words beside a name.
+func UsageCostNotKnownPhone(t *testing.T) {
+	// A target that is no phone keeps its own idiom, so the root is named here.
+	phone := func(_ *core.Scope, app *state.AppState) core.Node { return mobile.Root{App: app} }
+	app, show := startUsage(t, costUsageSnapshots, phone, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	fixture.PressMobileTab(app, "tab-settings")
+	app.WaitFor("id:more-usage", 5*time.Second)
+	app.Press("id:more-usage")
+	app.WaitFor("id:usage-modal >> id:screen-usage", 3*time.Second)
+	show()
+	app.WaitFor("text:$44.38+", 3*time.Second)
+	app.WaitFor("id:usage-card-claude >> text:$41.20", 3*time.Second)
+	app.WaitFor("id:usage-card-opencode >> text:$3.18+", 3*time.Second)
+	fixture.ExpireToasts(app)
+	app.Settle()
+	app.Screenshot("usage-cost-not-known-phone")
+	app.ScrollIntoView("id:usage-card-grok")
+	app.WaitFor("id:usage-card-grok >> text:/Recorded cost: Not known/", 3*time.Second)
 }
