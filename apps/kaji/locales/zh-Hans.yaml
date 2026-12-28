@@ -868,6 +868,10 @@ projectsCleanupOff:
   message: 关闭
 projectsCleanupCustom:
   message: 自定义规则
+projectsAgent:
+  message: 新会话使用的智能体
+projectsAgentLast:
+  message: 沿用上次的选择
 projectsShipMode:
   message: 交付方式
 projectsShipBranchPR:
@@ -1268,6 +1272,8 @@ usageHistoryTurns:
   message: "轮次"
 usageHistorySpend:
   message: "费用"
+usageHistorySpendUnknown:
+  message: "费用未知"
 usageHistoryModels:
   message: "模型"
 usageHistoryProjects:
@@ -3057,6 +3063,48 @@ wsEnvUnusedHint:
   message: "这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。"
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
+hooksTitle:
+  message: "钩子"
+hooksFooter:
+  message: "这些命令以这台电脑所有者的身份运行，在每个会话使用工具的前后执行。标准输入会收到这次调用的 JSON，环境变量 KAJI_FILE 是涉及的文件。项目不能自行添加。"
+hooksAgents:
+  message: "Claude Code、Codex 和 Kaji 智能体的每个工具都会触发。其他智能体只有在请求许可时，才会在工具之前运行命令。"
+hooksOwnerOnly:
+  message: "只有这台电脑的所有者能查看和修改钩子"
+hooksOldHost:
+  message: "更新这台电脑上的 Kaji 后才能使用钩子"
+hooksEmpty:
+  message: "没有钩子"
+hooksAdd:
+  message: "添加钩子"
+hooksEdit:
+  message: "编辑钩子"
+hooksWhen:
+  message: "时机"
+hooksBefore:
+  message: "工具之前"
+hooksAfter:
+  message: "工具之后"
+hooksTools:
+  message: "工具"
+hooksEveryTool:
+  message: "所有工具"
+hooksCommands:
+  message: "Shell 命令"
+hooksEdits:
+  message: "文件修改"
+hooksNamed:
+  message: "按名称指定"
+hooksTime:
+  message: "时限"
+hooksSeconds:
+  message: "{count, plural, other {# 秒}}"
+hooksCommand:
+  message: "命令"
+hooksBeforeHint:
+  message: "退出码为 2 时会阻止这个工具，智能体会读到命令写入标准错误的内容作为原因。"
+hooksAfterHint:
+  message: "退出码为 2 时，智能体会读到命令写入标准错误的内容。"
 mcpTitle:
   message: "MCP 服务器"
 mcpSubtitle:
@@ -3599,6 +3647,12 @@ liveApprovalsDetail:
   message: "显示较短的命令，并提供“仅允许一次”和“拒绝”"
 liveApprovalsDetailUnlocked:
   message: "显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效"
+notifyInBackground:
+  message: "在后台不时查看"
+notifyInBackgroundDetail:
+  message: "由 iOS 决定何时查看，因此通知可能会迟到。iOS 关闭 Kaji 后不会再有通知。"
+notifyInBackgroundDetailAndroid:
+  message: "由 Android 决定何时查看，因此通知可能会迟到。Android 关闭 Kaji 后不会再有通知。"
 liveWaitingApproval:
   message: "等待批准"
 liveWaitingAnswer:
@@ -4865,6 +4919,14 @@ schedulesRunQuiet:
   message: "静默"
 schedulesRunAlerted:
   message: "已提醒"
+navScheduleResults:
+  message: "结果"
+schedulesResultsEmpty:
+  message: "最近 7 天没有运行过定时任务。"
+schedulesResultsQuiet:
+  message: "{count, plural, other {最近 7 天另有 # 次运行没有需要报告的内容}}"
+schedulesRunWaiting:
+  message: "等待中"
 schedulesRunInterrupted:
   message: "已中断"
 schedulesRunsProgress:
@@ -5485,6 +5547,10 @@ linkOpenInKaji:
   message: "在 Kaji 浏览器中打开"
 linkOpenInSystem:
   message: "在系统浏览器中打开"
+signInReturns:
+  message: "该页面会返回 {computer} 的端口 {port}。"
+signInPortTaken:
+  message: "此设备的端口 {port} 已被占用，页面无法返回。"
 browserWindowHeld:
   message: "此网页想要打开 {address}"
 browserDownloaded:

@@ -398,6 +398,7 @@ var Parameters = map[string][]string{
 	"ArenaKept":                         {"kept", "entered"},
 	"ArenaLaunched":                     {"count"},
 	"BrowserDesignSendAll":              {"count"},
+	"HooksSeconds":                      {"count"},
 	"McpWorks":                          {"count"},
 	"McpFindShort":                      {"count"},
 	"McpFindFrom":                       {"title", "name"},
@@ -532,6 +533,7 @@ var Parameters = map[string][]string{
 	"SchedulesWebhookTestLost":          {"reason"},
 	"SchedulesTriggerWebhook":           {"sender"},
 	"SchedulesTriggerPR":                {"pr"},
+	"SchedulesResultsQuiet":             {"count"},
 	"SchedulesRunsProgress":             {"progress"},
 	"SchedulesNextRunAt":                {"time_"},
 	"SchedulesRuntimeRunning":           {"running", "limit"},
@@ -616,6 +618,8 @@ var Parameters = map[string][]string{
 	"PluginsChat":                       {"service"},
 	"PluginsHookPriority":               {"priority"},
 	"BrowserMiniOpen":                   {"page"},
+	"SignInReturns":                     {"port", "computer"},
+	"SignInPortTaken":                   {"port"},
 	"BrowserWindowHeld":                 {"address"},
 	"BrowserDownloaded":                 {"name"},
 	"BrowserDownloadFailed":             {"name", "error_"},
@@ -1184,6 +1188,7 @@ type Translation struct {
 	ArenaKept                         func(kept string, entered string) string
 	ArenaLaunched                     func(count int) string
 	BrowserDesignSendAll              func(count int) string
+	HooksSeconds                      func(count int) string
 	McpWorks                          func(count int) string
 	McpFindShort                      func(count string) string
 	McpFindFrom                       func(title string, name string) string
@@ -1318,6 +1323,7 @@ type Translation struct {
 	SchedulesWebhookTestLost          func(reason string) string
 	SchedulesTriggerWebhook           func(sender string) string
 	SchedulesTriggerPR                func(pr string) string
+	SchedulesResultsQuiet             func(count int) string
 	SchedulesRunsProgress             func(progress string) string
 	SchedulesNextRunAt                func(time_ string) string
 	SchedulesRuntimeRunning           func(running string, limit string) string
@@ -1402,6 +1408,8 @@ type Translation struct {
 	PluginsChat                       func(service string) string
 	PluginsHookPriority               func(priority string) string
 	BrowserMiniOpen                   func(page string) string
+	SignInReturns                     func(port string, computer string) string
+	SignInPortTaken                   func(port string) string
 	BrowserWindowHeld                 func(address string) string
 	BrowserDownloaded                 func(name string) string
 	BrowserDownloadFailed             func(name string, error_ string) string
@@ -2074,6 +2082,8 @@ const (
 	textProjectsCleanupInherit
 	textProjectsCleanupOff
 	textProjectsCleanupCustom
+	textProjectsAgent
+	textProjectsAgentLast
 	textProjectsShipMode
 	textProjectsShipBranchPR
 	textProjectsShipTrunk
@@ -2257,6 +2267,7 @@ const (
 	textUsageHistoryOutput
 	textUsageHistoryTurns
 	textUsageHistorySpend
+	textUsageHistorySpendUnknown
 	textUsageHistoryModels
 	textUsageHistoryProjects
 	textUsageHistoryYear
@@ -3051,6 +3062,26 @@ const (
 	textWsEnvUnused
 	textWsEnvUnusedHint
 	textWsEnvSyncDisk
+	textHooksTitle
+	textHooksFooter
+	textHooksAgents
+	textHooksOwnerOnly
+	textHooksOldHost
+	textHooksEmpty
+	textHooksAdd
+	textHooksEdit
+	textHooksWhen
+	textHooksBefore
+	textHooksAfter
+	textHooksTools
+	textHooksEveryTool
+	textHooksCommands
+	textHooksEdits
+	textHooksNamed
+	textHooksTime
+	textHooksCommand
+	textHooksBeforeHint
+	textHooksAfterHint
 	textMcpTitle
 	textMcpSubtitle
 	textMcpProjectSubtitle
@@ -3296,6 +3327,9 @@ const (
 	textLiveApprovals
 	textLiveApprovalsDetail
 	textLiveApprovalsDetailUnlocked
+	textNotifyInBackground
+	textNotifyInBackgroundDetail
+	textNotifyInBackgroundDetailAndroid
 	textLiveWaitingApproval
 	textLiveWaitingAnswer
 	textLiveFinished
@@ -3821,6 +3855,9 @@ const (
 	textSchedulesRunSkipped
 	textSchedulesRunQuiet
 	textSchedulesRunAlerted
+	textNavScheduleResults
+	textSchedulesResultsEmpty
+	textSchedulesRunWaiting
 	textSchedulesRunInterrupted
 	textSchedulesDeferredStopped
 	textScriptsHealthPending
@@ -6476,6 +6513,8 @@ var keyOfText = [numTexts]string{
 	"projectsCleanupInherit",
 	"projectsCleanupOff",
 	"projectsCleanupCustom",
+	"projectsAgent",
+	"projectsAgentLast",
 	"projectsShipMode",
 	"projectsShipBranchPR",
 	"projectsShipTrunk",
@@ -6659,6 +6698,7 @@ var keyOfText = [numTexts]string{
 	"usageHistoryOutput",
 	"usageHistoryTurns",
 	"usageHistorySpend",
+	"usageHistorySpendUnknown",
 	"usageHistoryModels",
 	"usageHistoryProjects",
 	"usageHistoryYear",
@@ -7453,6 +7493,26 @@ var keyOfText = [numTexts]string{
 	"wsEnvUnused",
 	"wsEnvUnusedHint",
 	"wsEnvSyncDisk",
+	"hooksTitle",
+	"hooksFooter",
+	"hooksAgents",
+	"hooksOwnerOnly",
+	"hooksOldHost",
+	"hooksEmpty",
+	"hooksAdd",
+	"hooksEdit",
+	"hooksWhen",
+	"hooksBefore",
+	"hooksAfter",
+	"hooksTools",
+	"hooksEveryTool",
+	"hooksCommands",
+	"hooksEdits",
+	"hooksNamed",
+	"hooksTime",
+	"hooksCommand",
+	"hooksBeforeHint",
+	"hooksAfterHint",
 	"mcpTitle",
 	"mcpSubtitle",
 	"mcpProjectSubtitle",
@@ -7698,6 +7758,9 @@ var keyOfText = [numTexts]string{
 	"liveApprovals",
 	"liveApprovalsDetail",
 	"liveApprovalsDetailUnlocked",
+	"notifyInBackground",
+	"notifyInBackgroundDetail",
+	"notifyInBackgroundDetailAndroid",
 	"liveWaitingApproval",
 	"liveWaitingAnswer",
 	"liveFinished",
@@ -8223,6 +8286,9 @@ var keyOfText = [numTexts]string{
 	"schedulesRunSkipped",
 	"schedulesRunQuiet",
 	"schedulesRunAlerted",
+	"navScheduleResults",
+	"schedulesResultsEmpty",
+	"schedulesRunWaiting",
 	"schedulesRunInterrupted",
 	"schedulesDeferredStopped",
 	"scriptsHealthPending",
@@ -10876,6 +10942,8 @@ Workspace cleanup
 Use global rules
 Off
 Custom rules
+Agent for new sessions
+Same as last time
 Ship
 Branch and pull request
 Push to trunk
@@ -11059,6 +11127,7 @@ Cached input
 Output
 Turns
 Spend
+Spend not known
 Models
 Projects
 1 year
@@ -11853,6 +11922,26 @@ value
 Not used
 A project may not set this in its .env file, because it steers programs. Add it below to use it.
 Sync .env file
+Hooks
+These commands run on this computer as its owner, around the tools of every session. They get the call as JSON on standard input, and the file in KAJI_FILE. A project cannot add any.
+Claude Code, Codex and the Kaji agent run them for every tool. Other agents run them before a tool only when they ask for permission.
+Only the owner of this computer can see and change its hooks
+Update Kaji on this computer to use hooks
+No hooks
+Add hook
+Edit hook
+When
+Before a tool
+After a tool
+Tools
+Every tool
+Shell commands
+File changes
+Tools by name
+Time limit
+Command
+Exit code 2 stops the tool, and the agent reads what the command wrote to standard error as the reason.
+With exit code 2 the agent reads what the command wrote to standard error.
 MCP servers
 Every session gets the tools of these servers, whatever its agent, from its next turn on. ${NAME} stands for the secret of that name.
 For the sessions of this project. A server replaces the one of the same name in Settings, and one that is off turns that one off.
@@ -12098,6 +12187,9 @@ Shows running sessions by title on the Lock Screen
 Approve from the Lock Screen
 Shows short commands there, with Allow once and Deny
 Shows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runs
+Look now and then in the background
+iOS decides when, so a notification can come late. Nothing comes once iOS has closed Kaji.
+Android decides when, so a notification can come late. Nothing comes once Android has closed Kaji.
 Waiting for approval
 Waiting for an answer
 Finished
@@ -12623,6 +12715,9 @@ Failed
 Skipped
 Quiet
 Alerted
+Results
+No schedule has run in the last 7 days.
+Waiting
 Interrupted
 Paused by the stop until you write to the session
 Starting
@@ -15276,6 +15371,8 @@ Worktree セットアップコマンド
 全体のルールを使用
 オフ
 カスタムルール
+新しいセッションのエージェント
+前回と同じ
 シップ方法
 ブランチとプルリクエスト
 トランクへ直接プッシュ
@@ -15459,6 +15556,7 @@ Kaji が管理するローカルサービスが必要です。
 出力
 ターン
 費用
+費用は不明
 モデル
 プロジェクト
 1年
@@ -16253,6 +16351,26 @@ KEY_NAME
 未使用
 プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。
 .env ファイルに同期
+フック
+これらのコマンドはこのコンピュータの所有者として、すべてのセッションのツールの前後に実行されます。呼び出しの内容は標準入力に JSON で、ファイルは KAJI_FILE で渡されます。プロジェクトが追加することはできません。
+Claude Code、Codex、Kaji エージェントではすべてのツールで実行されます。ほかのエージェントでは、許可を求めたときだけツールの前に実行されます。
+フックを表示・変更できるのは、このコンピュータの所有者だけです
+フックを使うには、このコンピュータの Kaji を更新してください
+フックはありません
+フックを追加
+フックを編集
+タイミング
+ツールの前
+ツールの後
+ツール
+すべてのツール
+シェルコマンド
+ファイルの変更
+名前で指定
+制限時間
+コマンド
+終了コード 2 でツールを止め、標準エラーに書かれた内容を理由としてエージェントに伝えます。
+終了コード 2 のとき、標準エラーに書かれた内容をエージェントが読みます。
 MCP サーバー
 エージェントの種類にかかわらず、すべてのセッションが次のターンからこれらのサーバーのツールを使えます。${NAME} は同じ名前のシークレットに置き換わります。
 このプロジェクトのセッション用です。設定にある同名のサーバーを置き換え、オフにすると同名のサーバーもオフになります。
@@ -16498,6 +16616,9 @@ Kaji の通知は有効です
 ロック画面で承認
 短いコマンドを「今回のみ許可」と「拒否」付きで表示します
 短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります
+バックグラウンドで時々確認
+いつ確認するかは iOS が決めるため、通知は遅れることがあります。iOS が Kaji を終了した後は届きません。
+いつ確認するかは Android が決めるため、通知は遅れることがあります。Android が Kaji を終了した後は届きません。
 承認待ち
 回答待ち
 完了
@@ -17023,6 +17144,9 @@ URL
 スキップ
 サイレント
 通知済み
+結果
+過去 7 日間に実行されたスケジュールはありません。
+待機中
 中断
 停止により一時停止中。セッションに送信すると再開します
 起動中
@@ -19676,6 +19800,8 @@ Worktree 初始化命令
 使用全局规则
 关闭
 自定义规则
+新会话使用的智能体
+沿用上次的选择
 交付方式
 分支与 Pull Request
 直接推送到主干
@@ -19859,6 +19985,7 @@ Token
 输出
 轮次
 费用
+费用未知
 模型
 项目
 1 年
@@ -20653,6 +20780,26 @@ GitHub 项目
 未使用
 这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。
 同步写入 .env 文件
+钩子
+这些命令以这台电脑所有者的身份运行，在每个会话使用工具的前后执行。标准输入会收到这次调用的 JSON，环境变量 KAJI_FILE 是涉及的文件。项目不能自行添加。
+Claude Code、Codex 和 Kaji 智能体的每个工具都会触发。其他智能体只有在请求许可时，才会在工具之前运行命令。
+只有这台电脑的所有者能查看和修改钩子
+更新这台电脑上的 Kaji 后才能使用钩子
+没有钩子
+添加钩子
+编辑钩子
+时机
+工具之前
+工具之后
+工具
+所有工具
+Shell 命令
+文件修改
+按名称指定
+时限
+命令
+退出码为 2 时会阻止这个工具，智能体会读到命令写入标准错误的内容作为原因。
+退出码为 2 时，智能体会读到命令写入标准错误的内容。
 MCP 服务器
 无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。${NAME} 会替换为同名密钥。
 供本项目的会话使用。它会替换设置中的同名服务器；关闭后，同名服务器也会关闭。
@@ -20898,6 +21045,9 @@ Kaji 通知已开启
 在锁屏上批准
 显示较短的命令，并提供“仅允许一次”和“拒绝”
 显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效
+在后台不时查看
+由 iOS 决定何时查看，因此通知可能会迟到。iOS 关闭 Kaji 后不会再有通知。
+由 Android 决定何时查看，因此通知可能会迟到。Android 关闭 Kaji 后不会再有通知。
 等待批准
 等待回答
 已完成
@@ -21423,6 +21573,9 @@ Pull Request
 已跳过
 静默
 已提醒
+结果
+最近 7 天没有运行过定时任务。
+等待中
 已中断
 已随停止暂停，给会话发消息后继续
 启动中
@@ -24042,6 +24195,7 @@ func init() {
 		i18n.MessageSpec{Key: "arenaKept", Params: []i18n.Param{{Name: "kept", Kind: i18n.ParamString}, {Name: "entered", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaLaunched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "browserDesignSendAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "hooksSeconds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpWorks", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpFindShort", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "mcpFindFrom", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}, {Name: "name", Kind: i18n.ParamString}}},
@@ -24176,6 +24330,7 @@ func init() {
 		i18n.MessageSpec{Key: "schedulesWebhookTestLost", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerWebhook", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerPR", Params: []i18n.Param{{Name: "pr", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesResultsQuiet", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "schedulesRunsProgress", Params: []i18n.Param{{Name: "progress", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesNextRunAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesRuntimeRunning", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
@@ -24260,6 +24415,8 @@ func init() {
 		i18n.MessageSpec{Key: "pluginsChat", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pluginsHookPriority", Params: []i18n.Param{{Name: "priority", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserMiniOpen", Params: []i18n.Param{{Name: "page", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInReturns", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "computer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInPortTaken", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserWindowHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloaded", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
@@ -25301,6 +25458,9 @@ func Supply(lang string, t Translation) {
 	if t.BrowserDesignSendAll != nil {
 		s.BrowserDesignSendAll = t.BrowserDesignSendAll
 	}
+	if t.HooksSeconds != nil {
+		s.HooksSeconds = t.HooksSeconds
+	}
 	if t.McpWorks != nil {
 		s.McpWorks = t.McpWorks
 	}
@@ -25703,6 +25863,9 @@ func Supply(lang string, t Translation) {
 	if t.SchedulesTriggerPR != nil {
 		s.SchedulesTriggerPR = t.SchedulesTriggerPR
 	}
+	if t.SchedulesResultsQuiet != nil {
+		s.SchedulesResultsQuiet = t.SchedulesResultsQuiet
+	}
 	if t.SchedulesRunsProgress != nil {
 		s.SchedulesRunsProgress = t.SchedulesRunsProgress
 	}
@@ -25954,6 +26117,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserMiniOpen != nil {
 		s.BrowserMiniOpen = t.BrowserMiniOpen
+	}
+	if t.SignInReturns != nil {
+		s.SignInReturns = t.SignInReturns
+	}
+	if t.SignInPortTaken != nil {
+		s.SignInPortTaken = t.SignInPortTaken
 	}
 	if t.BrowserWindowHeld != nil {
 		s.BrowserWindowHeld = t.BrowserWindowHeld
@@ -34900,6 +35069,20 @@ func ProjectsCleanupCustom(cx *core.Scope) string { return textFor(cx, textProje
 // ProjectsCleanupCustom is the package's ProjectsCleanupCustom in the language of msgs.
 func (msgs Messages) ProjectsCleanupCustom() string { return msgs.text(textProjectsCleanupCustom) }
 
+// ProjectsAgent says "Agent for new sessions"
+// in the language the app shows under cx.
+func ProjectsAgent(cx *core.Scope) string { return textFor(cx, textProjectsAgent) }
+
+// ProjectsAgent is the package's ProjectsAgent in the language of msgs.
+func (msgs Messages) ProjectsAgent() string { return msgs.text(textProjectsAgent) }
+
+// ProjectsAgentLast says "Same as last time"
+// in the language the app shows under cx.
+func ProjectsAgentLast(cx *core.Scope) string { return textFor(cx, textProjectsAgentLast) }
+
+// ProjectsAgentLast is the package's ProjectsAgentLast in the language of msgs.
+func (msgs Messages) ProjectsAgentLast() string { return msgs.text(textProjectsAgentLast) }
+
 // ProjectsShipMode says "Ship"
 // in the language the app shows under cx.
 func ProjectsShipMode(cx *core.Scope) string { return textFor(cx, textProjectsShipMode) }
@@ -37129,6 +37312,19 @@ func UsageHistorySpend(cx *core.Scope) string { return textFor(cx, textUsageHist
 
 // UsageHistorySpend is the package's UsageHistorySpend in the language of msgs.
 func (msgs Messages) UsageHistorySpend() string { return msgs.text(textUsageHistorySpend) }
+
+// UsageHistorySpendUnknown says "Spend not known"
+// in the language the app shows under cx.
+//
+// Follows a day and its tokens when nobody knows what its turns cost.
+func UsageHistorySpendUnknown(cx *core.Scope) string {
+	return textFor(cx, textUsageHistorySpendUnknown)
+}
+
+// UsageHistorySpendUnknown is the package's UsageHistorySpendUnknown in the language of msgs.
+func (msgs Messages) UsageHistorySpendUnknown() string {
+	return msgs.text(textUsageHistorySpendUnknown)
+}
 
 // UsageHistoryModels says "Models"
 // in the language the app shows under cx.
@@ -48054,6 +48250,212 @@ func WsEnvSyncDisk(cx *core.Scope) string { return textFor(cx, textWsEnvSyncDisk
 // WsEnvSyncDisk is the package's WsEnvSyncDisk in the language of msgs.
 func (msgs Messages) WsEnvSyncDisk() string { return msgs.text(textWsEnvSyncDisk) }
 
+// HooksTitle says "Hooks"
+// in the language the app shows under cx.
+func HooksTitle(cx *core.Scope) string { return textFor(cx, textHooksTitle) }
+
+// HooksTitle is the package's HooksTitle in the language of msgs.
+func (msgs Messages) HooksTitle() string { return msgs.text(textHooksTitle) }
+
+// HooksFooter says "These commands run on this computer as its owner, around the tools of every session. They get the call as JSON on standard input, and the file in KAJI_FILE. A project cannot add any."
+// in the language the app shows under cx.
+func HooksFooter(cx *core.Scope) string { return textFor(cx, textHooksFooter) }
+
+// HooksFooter is the package's HooksFooter in the language of msgs.
+func (msgs Messages) HooksFooter() string { return msgs.text(textHooksFooter) }
+
+// HooksAgents says "Claude Code, Codex and the Kaji agent run them for every tool. Other agents run them before a tool only when they ask for permission."
+// in the language the app shows under cx.
+func HooksAgents(cx *core.Scope) string { return textFor(cx, textHooksAgents) }
+
+// HooksAgents is the package's HooksAgents in the language of msgs.
+func (msgs Messages) HooksAgents() string { return msgs.text(textHooksAgents) }
+
+// HooksOwnerOnly says "Only the owner of this computer can see and change its hooks"
+// in the language the app shows under cx.
+func HooksOwnerOnly(cx *core.Scope) string { return textFor(cx, textHooksOwnerOnly) }
+
+// HooksOwnerOnly is the package's HooksOwnerOnly in the language of msgs.
+func (msgs Messages) HooksOwnerOnly() string { return msgs.text(textHooksOwnerOnly) }
+
+// HooksOldHost says "Update Kaji on this computer to use hooks"
+// in the language the app shows under cx.
+func HooksOldHost(cx *core.Scope) string { return textFor(cx, textHooksOldHost) }
+
+// HooksOldHost is the package's HooksOldHost in the language of msgs.
+func (msgs Messages) HooksOldHost() string { return msgs.text(textHooksOldHost) }
+
+// HooksEmpty says "No hooks"
+// in the language the app shows under cx.
+func HooksEmpty(cx *core.Scope) string { return textFor(cx, textHooksEmpty) }
+
+// HooksEmpty is the package's HooksEmpty in the language of msgs.
+func (msgs Messages) HooksEmpty() string { return msgs.text(textHooksEmpty) }
+
+// HooksAdd says "Add hook"
+// in the language the app shows under cx.
+func HooksAdd(cx *core.Scope) string { return textFor(cx, textHooksAdd) }
+
+// HooksAdd is the package's HooksAdd in the language of msgs.
+func (msgs Messages) HooksAdd() string { return msgs.text(textHooksAdd) }
+
+// HooksEdit says "Edit hook"
+// in the language the app shows under cx.
+func HooksEdit(cx *core.Scope) string { return textFor(cx, textHooksEdit) }
+
+// HooksEdit is the package's HooksEdit in the language of msgs.
+func (msgs Messages) HooksEdit() string { return msgs.text(textHooksEdit) }
+
+// HooksWhen says "When"
+// in the language the app shows under cx.
+func HooksWhen(cx *core.Scope) string { return textFor(cx, textHooksWhen) }
+
+// HooksWhen is the package's HooksWhen in the language of msgs.
+func (msgs Messages) HooksWhen() string { return msgs.text(textHooksWhen) }
+
+// HooksBefore says "Before a tool"
+// in the language the app shows under cx.
+func HooksBefore(cx *core.Scope) string { return textFor(cx, textHooksBefore) }
+
+// HooksBefore is the package's HooksBefore in the language of msgs.
+func (msgs Messages) HooksBefore() string { return msgs.text(textHooksBefore) }
+
+// HooksAfter says "After a tool"
+// in the language the app shows under cx.
+func HooksAfter(cx *core.Scope) string { return textFor(cx, textHooksAfter) }
+
+// HooksAfter is the package's HooksAfter in the language of msgs.
+func (msgs Messages) HooksAfter() string { return msgs.text(textHooksAfter) }
+
+// HooksTools says "Tools"
+// in the language the app shows under cx.
+func HooksTools(cx *core.Scope) string { return textFor(cx, textHooksTools) }
+
+// HooksTools is the package's HooksTools in the language of msgs.
+func (msgs Messages) HooksTools() string { return msgs.text(textHooksTools) }
+
+// HooksEveryTool says "Every tool"
+// in the language the app shows under cx.
+func HooksEveryTool(cx *core.Scope) string { return textFor(cx, textHooksEveryTool) }
+
+// HooksEveryTool is the package's HooksEveryTool in the language of msgs.
+func (msgs Messages) HooksEveryTool() string { return msgs.text(textHooksEveryTool) }
+
+// HooksCommands says "Shell commands"
+// in the language the app shows under cx.
+func HooksCommands(cx *core.Scope) string { return textFor(cx, textHooksCommands) }
+
+// HooksCommands is the package's HooksCommands in the language of msgs.
+func (msgs Messages) HooksCommands() string { return msgs.text(textHooksCommands) }
+
+// HooksEdits says "File changes"
+// in the language the app shows under cx.
+func HooksEdits(cx *core.Scope) string { return textFor(cx, textHooksEdits) }
+
+// HooksEdits is the package's HooksEdits in the language of msgs.
+func (msgs Messages) HooksEdits() string { return msgs.text(textHooksEdits) }
+
+// HooksNamed says "Tools by name"
+// in the language the app shows under cx.
+func HooksNamed(cx *core.Scope) string { return textFor(cx, textHooksNamed) }
+
+// HooksNamed is the package's HooksNamed in the language of msgs.
+func (msgs Messages) HooksNamed() string { return msgs.text(textHooksNamed) }
+
+// HooksTime says "Time limit"
+// in the language the app shows under cx.
+func HooksTime(cx *core.Scope) string { return textFor(cx, textHooksTime) }
+
+// HooksTime is the package's HooksTime in the language of msgs.
+func (msgs Messages) HooksTime() string { return msgs.text(textHooksTime) }
+
+// HooksSeconds says "{count, plural, one {# second} other {# seconds}}"
+// in the language the app shows under cx.
+func HooksSeconds(cx *core.Scope, count int) string { return For(cx).HooksSeconds(count) }
+
+// HooksSeconds is the package's HooksSeconds in the language of msgs.
+func (msgs Messages) HooksSeconds(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HooksSeconds(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "hooksSeconds", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].HooksSeconds; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "hooksSeconds", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].HooksSeconds; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" second")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" seconds")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 秒")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 秒")
+			}
+			return b.String()
+		}
+	}
+}
+
+// HooksCommand says "Command"
+// in the language the app shows under cx.
+func HooksCommand(cx *core.Scope) string { return textFor(cx, textHooksCommand) }
+
+// HooksCommand is the package's HooksCommand in the language of msgs.
+func (msgs Messages) HooksCommand() string { return msgs.text(textHooksCommand) }
+
+// HooksBeforeHint says "Exit code 2 stops the tool, and the agent reads what the command wrote to standard error as the reason."
+// in the language the app shows under cx.
+func HooksBeforeHint(cx *core.Scope) string { return textFor(cx, textHooksBeforeHint) }
+
+// HooksBeforeHint is the package's HooksBeforeHint in the language of msgs.
+func (msgs Messages) HooksBeforeHint() string { return msgs.text(textHooksBeforeHint) }
+
+// HooksAfterHint says "With exit code 2 the agent reads what the command wrote to standard error."
+// in the language the app shows under cx.
+func HooksAfterHint(cx *core.Scope) string { return textFor(cx, textHooksAfterHint) }
+
+// HooksAfterHint is the package's HooksAfterHint in the language of msgs.
+func (msgs Messages) HooksAfterHint() string { return msgs.text(textHooksAfterHint) }
+
 // McpTitle says "MCP servers"
 // in the language the app shows under cx.
 func McpTitle(cx *core.Scope) string { return textFor(cx, textMcpTitle) }
@@ -51230,6 +51632,37 @@ func LiveApprovalsDetailUnlocked(cx *core.Scope) string {
 // LiveApprovalsDetailUnlocked is the package's LiveApprovalsDetailUnlocked in the language of msgs.
 func (msgs Messages) LiveApprovalsDetailUnlocked() string {
 	return msgs.text(textLiveApprovalsDetailUnlocked)
+}
+
+// NotifyInBackground says "Look now and then in the background"
+// in the language the app shows under cx.
+//
+// A switch: the phone app asks the computers from time to time whether something waits for the user, while it is not on screen.
+func NotifyInBackground(cx *core.Scope) string { return textFor(cx, textNotifyInBackground) }
+
+// NotifyInBackground is the package's NotifyInBackground in the language of msgs.
+func (msgs Messages) NotifyInBackground() string { return msgs.text(textNotifyInBackground) }
+
+// NotifyInBackgroundDetail says "iOS decides when, so a notification can come late. Nothing comes once iOS has closed Kaji."
+// in the language the app shows under cx.
+func NotifyInBackgroundDetail(cx *core.Scope) string {
+	return textFor(cx, textNotifyInBackgroundDetail)
+}
+
+// NotifyInBackgroundDetail is the package's NotifyInBackgroundDetail in the language of msgs.
+func (msgs Messages) NotifyInBackgroundDetail() string {
+	return msgs.text(textNotifyInBackgroundDetail)
+}
+
+// NotifyInBackgroundDetailAndroid says "Android decides when, so a notification can come late. Nothing comes once Android has closed Kaji."
+// in the language the app shows under cx.
+func NotifyInBackgroundDetailAndroid(cx *core.Scope) string {
+	return textFor(cx, textNotifyInBackgroundDetailAndroid)
+}
+
+// NotifyInBackgroundDetailAndroid is the package's NotifyInBackgroundDetailAndroid in the language of msgs.
+func (msgs Messages) NotifyInBackgroundDetailAndroid() string {
+	return msgs.text(textNotifyInBackgroundDetailAndroid)
 }
 
 // LiveWaitingApproval says "Waiting for approval"
@@ -60689,6 +61122,97 @@ func SchedulesRunAlerted(cx *core.Scope) string { return textFor(cx, textSchedul
 // SchedulesRunAlerted is the package's SchedulesRunAlerted in the language of msgs.
 func (msgs Messages) SchedulesRunAlerted() string { return msgs.text(textSchedulesRunAlerted) }
 
+// NavScheduleResults says "Results"
+// in the language the app shows under cx.
+func NavScheduleResults(cx *core.Scope) string { return textFor(cx, textNavScheduleResults) }
+
+// NavScheduleResults is the package's NavScheduleResults in the language of msgs.
+func (msgs Messages) NavScheduleResults() string { return msgs.text(textNavScheduleResults) }
+
+// SchedulesResultsEmpty says "No schedule has run in the last 7 days."
+// in the language the app shows under cx.
+func SchedulesResultsEmpty(cx *core.Scope) string { return textFor(cx, textSchedulesResultsEmpty) }
+
+// SchedulesResultsEmpty is the package's SchedulesResultsEmpty in the language of msgs.
+func (msgs Messages) SchedulesResultsEmpty() string { return msgs.text(textSchedulesResultsEmpty) }
+
+// SchedulesResultsQuiet says "{count, plural, one {# more run in the last 7 days had nothing to report} other {# more runs in the last 7 days had nothing to report}}"
+// in the language the app shows under cx.
+func SchedulesResultsQuiet(cx *core.Scope, count int) string {
+	return For(cx).SchedulesResultsQuiet(count)
+}
+
+// SchedulesResultsQuiet is the package's SchedulesResultsQuiet in the language of msgs.
+func (msgs Messages) SchedulesResultsQuiet(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesResultsQuiet(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesResultsQuiet", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesResultsQuiet; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesResultsQuiet", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesResultsQuiet; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more run in the last 7 days had nothing to report")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more runs in the last 7 days had nothing to report")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("過去 7 日間に、報告のない実行がほかに ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件ありました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("最近 7 天另有 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次运行没有需要报告的内容")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SchedulesRunWaiting says "Waiting"
+// in the language the app shows under cx.
+func SchedulesRunWaiting(cx *core.Scope) string { return textFor(cx, textSchedulesRunWaiting) }
+
+// SchedulesRunWaiting is the package's SchedulesRunWaiting in the language of msgs.
+func (msgs Messages) SchedulesRunWaiting() string { return msgs.text(textSchedulesRunWaiting) }
+
 // SchedulesRunInterrupted says "Interrupted"
 // in the language the app shows under cx.
 func SchedulesRunInterrupted(cx *core.Scope) string { return textFor(cx, textSchedulesRunInterrupted) }
@@ -66443,6 +66967,100 @@ func LinkOpenInSystem(cx *core.Scope) string { return textFor(cx, textLinkOpenIn
 
 // LinkOpenInSystem is the package's LinkOpenInSystem in the language of msgs.
 func (msgs Messages) LinkOpenInSystem() string { return msgs.text(textLinkOpenInSystem) }
+
+// SignInReturns says "The page returns to port {port} on {computer}."
+// in the language the app shows under cx.
+//
+// Asked before a sign-in page opens that sends the browser back to a program on the connected computer. {computer} is its name.
+func SignInReturns(cx *core.Scope, port string, computer string) string {
+	return For(cx).SignInReturns(port, computer)
+}
+
+// SignInReturns is the package's SignInReturns in the language of msgs.
+func (msgs Messages) SignInReturns(port string, computer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SignInReturns(port, computer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "signInReturns", port, computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SignInReturns; f != nil {
+					return f(port, computer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "signInReturns", port, computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SignInReturns; f != nil {
+					return f(port, computer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The page returns to port " + msgs.arg(port) + " on " + msgs.arg(computer) + "."
+		case "ja":
+			return "このページは " + computer + " のポート " + port + " に戻ります。"
+		case "zh-Hans":
+			return "该页面会返回 " + computer + " 的端口 " + port + "。"
+		}
+	}
+}
+
+// SignInPortTaken says "Port {port} of this device is in use, so the page cannot return to it."
+// in the language the app shows under cx.
+func SignInPortTaken(cx *core.Scope, port string) string { return For(cx).SignInPortTaken(port) }
+
+// SignInPortTaken is the package's SignInPortTaken in the language of msgs.
+func (msgs Messages) SignInPortTaken(port string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SignInPortTaken(port))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "signInPortTaken", port); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SignInPortTaken; f != nil {
+					return f(port)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "signInPortTaken", port); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SignInPortTaken; f != nil {
+					return f(port)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Port " + msgs.arg(port) + " of this device is in use, so the page cannot return to it."
+		case "ja":
+			return "このデバイスのポート " + port + " は使用中のため、ページから戻れません。"
+		case "zh-Hans":
+			return "此设备的端口 " + port + " 已被占用，页面无法返回。"
+		}
+	}
+}
 
 // BrowserWindowHeld says "This page wants to open {address}"
 // in the language the app shows under cx.

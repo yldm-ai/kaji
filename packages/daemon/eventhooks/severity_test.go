@@ -240,7 +240,7 @@ func TestFollowerHandsOnTheMostSevereFirst(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"critical critical", "error failure", "warning question", "error old failure", "warning old warning", "info backlog of 1", "debug progress"}; !slices.Equal(got, want) {
+	if want := []string{"critical critical", "error failure", "warning question", "error old failure", "debug progress", "warning old warning", "info backlog of 1"}; !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }

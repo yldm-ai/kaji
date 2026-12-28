@@ -66,6 +66,7 @@ func newComposerTestWindow(store *core.Store, post func(func())) *AppState {
 		SelectedProfileID:   core.NewSignal(cx, ""),
 		Sessions:            core.NewSignalFunc(cx, []protocol.SessionSnapshot(nil), nil),
 		Workspaces:          core.NewSignalFunc(cx, []protocol.Workspace(nil), nil),
+		Projects:            core.NewSignalFunc(cx, []protocol.Project(nil), nil),
 		Providers:           core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
 		Subagents:           core.NewSignalFunc(cx, []protocol.SubagentDefinition(nil), nil),
 		SplitPane:           core.NewSignal(cx, PaneKind("")),
@@ -79,6 +80,7 @@ func newComposerTestWindow(store *core.Store, post func(func())) *AppState {
 	s.remoteSessions = remoteSessionsState{inFlight: map[string]bool{}, tried: map[string]time.Time{}, answers: map[string][]*remoteAnswer{}}
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.Chat = newChatUXState(cx, s)
+	s.Home = &HomeState{app: s, running: core.NewSignalFunc(cx, map[string]bool{}, nil), frozen: core.NewSignalFunc(cx, []SidebarSection(nil), nil)}
 	addDictationTestState(s)
 	return s
 }

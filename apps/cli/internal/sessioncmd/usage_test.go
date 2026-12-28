@@ -29,6 +29,8 @@ func TestWriteUsage(t *testing.T) {
 		}},
 		{Label: "Kimi", Status: "error", Error: "The provider answered\n500", FetchedAt: now, Metrics: []protocol.UsageMetric{{Label: "Input tokens", Used: 9, Unit: "tokens"}}},
 		{Label: "Grok", Status: "unavailable", Error: "No Grok credentials found", FetchedAt: now},
+		{Label: "Kaji", Status: "ok", CostUSD: 1.25, CostUnknown: true, Sessions: 2, FetchedAt: now},
+		{Label: "Cursor", Status: "ok", CostUnknown: true, Sessions: 1, FetchedAt: now},
 	}, now)
 	want := []string{
 		"Claude Code    ok           42.0%  $0.0000  sessions=3  Max",
@@ -43,6 +45,8 @@ func TestWriteUsage(t *testing.T) {
 		"  reading failed at " + clock(0) + ": The provider answered 500",
 		"Grok           unavailable   0.0%  $0.0000  sessions=0  ",
 		"  No Grok credentials found",
+		"Kaji           ok            0.0%  $1.2500+  sessions=2  ",
+		"Cursor         ok            0.0%  unknown  sessions=1  ",
 	}
 	got := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	for i := range max(len(got), len(want)) {

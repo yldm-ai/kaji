@@ -26,6 +26,27 @@ func TestFastEncodersKnowEveryField(t *testing.T) {
 	fieldtest.Each(t, func(t *testing.T, v *protocol.FileUpdatePayload) {
 		sameJSON(t, v, appendFileUpdatePayloadJSONFast)
 	})
+	fieldtest.Each(t, func(t *testing.T, v *protocol.CheckoutStatus) {
+		sameJSON(t, v, appendCheckoutStatusJSONFast)
+	})
+	fieldtest.Each(t, func(t *testing.T, v *protocol.PullRequestInfo) {
+		sameJSON(t, &protocol.CheckoutStatus{PullRequest: v}, appendCheckoutStatusJSONFast)
+	})
+	fieldtest.Each(t, func(t *testing.T, v *protocol.CICheck) {
+		sameJSON(t, &protocol.CheckoutStatus{PullRequest: &protocol.PullRequestInfo{Checks: []protocol.CICheck{*v}}}, appendCheckoutStatusJSONFast)
+	})
+	fieldtest.Each(t, func(t *testing.T, v *protocol.ForgeInfo) {
+		sameJSON(t, &protocol.CheckoutStatus{Forge: v}, appendCheckoutStatusJSONFast)
+	})
+	fieldtest.Each(t, func(t *testing.T, v *protocol.CheckoutStatusEvent) {
+		sameJSON(t, v, appendCheckoutStatusEventJSONFast)
+	})
+	fieldtest.Each(t, func(t *testing.T, v *protocol.Workspace) {
+		sameJSON(t, v, appendWorkspaceJSONFast)
+	})
+	fieldtest.Each(t, func(t *testing.T, v *protocol.Project) {
+		sameJSON(t, v, appendProjectJSONFast)
+	})
 }
 
 func sameJSON[T any](t *testing.T, v *T, fast func([]byte, *T) ([]byte, bool)) {

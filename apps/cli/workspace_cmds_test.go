@@ -1077,3 +1077,41 @@ func TestCLIQuiet(t *testing.T) {
 	quiet("TOKEN", "secret", "rm", "TOKEN")
 	withStdin(t, "a long secret value\n", func() { quiet("TOKEN", "secret", "set", "TOKEN") })
 }
+
+func TestCLIProjectAgent(t *testing.T) {
+	addr, dir, other := startCLIDaemon(t).Addr(), t.TempDir(), t.TempDir()
+	p := cliJSON[[]protocol.Project](t, addr, "project", "create", dir)[0]
+	model := func(args ...string) string {
+		t.Helper()
+		run := cliJSON[struct {
+			SessionID string `json:"sessionId"`
+		}](t, addr, append(append([]string{"run"}, args...), "hello")...)
+		return cliJSON[struct {
+			Model string `json:"model"`
+		}](t, addr, "session", "inspect", run.SessionID).Model
+	}
+	before := model("--cwd", dir)
+	runCLICapture(t, addr, "project", "update", p.ID, "--agent", "demo/kaji-careful")
+	if got := cliJSON[protocol.Project](t, addr, "project", "show", p.ID).Agent; got != (protocol.ProjectAgent{Provider: "demo", Model: "kaji-careful"}) {
+		t.Fatalf("the project's agent is %+v", got)
+	}
+	for _, tt := range []struct {
+		name, want string
+		args       []string
+	}{
+		{"a run in the project", "kaji-careful", []string{"--cwd", dir}},
+		{"a run elsewhere", before, []string{"--cwd", other}},
+		{"a run that names its agent", before, []string{"--cwd", dir, "--provider", "demo"}},
+		{"a run that names its model", "kaji-fast", []string{"--cwd", dir, "--model", "kaji-fast"}},
+	} {
+		if got := model(tt.args...); got != tt.want {
+			t.Errorf("%s has model %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	cliFails(t, addr, "nosuch", "project", "update", p.ID, "--agent", "nosuch")
+	cliFails(t, addr, "nosuch", "project", "update", p.ID, "--agent", "demo/nosuch")
+	runCLICapture(t, addr, "project", "update", p.ID, "--agent", "")
+	if got := model("--cwd", dir); got != before {
+		t.Errorf("without an agent of its own the project runs model %q, want %q", got, before)
+	}
+}

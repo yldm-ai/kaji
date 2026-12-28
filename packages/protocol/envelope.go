@@ -127,6 +127,8 @@ type ServerFeatures struct {
 	HostRules bool `json:"hostRules,omitempty"`
 	// HostRoles means the daemon keeps a role and a standby in its placement config and advertises placement.set.request and control.seen.request.
 	HostRoles bool `json:"hostRoles,omitempty"`
+	// ToolHooks advertises the tool_hooks.* requests.
+	ToolHooks bool `json:"toolHooks,omitempty"`
 	// Proxy means the daemon follows DaemonConfig.Proxy.
 	Proxy bool `json:"proxy,omitempty"`
 	// PictureService means the daemon follows DaemonConfig.Pictures.
@@ -163,6 +165,8 @@ type ServerFeatures struct {
 	ProjectIcons bool `json:"projectIcons,omitempty"`
 	// ProjectSetupSuggest advertises project.setup.suggest.request.
 	ProjectSetupSuggest bool `json:"projectSetupSuggest,omitempty"`
+	// ProjectAgents means a project keeps the agent its new sessions start with (Project.Agent).
+	ProjectAgents bool `json:"projectAgents,omitempty"`
 	// Kiln advertises the kiln.* 3D build, stage movie export, and GLB read RPCs.
 	Kiln bool `json:"kiln,omitempty"`
 	// GoogleWork advertises the googlework.* OAuth and Google Workspace RPCs.
@@ -241,6 +245,8 @@ type ServerFeatures struct {
 	SwarmMessages bool `json:"swarmMessages,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
+	// ScheduleResults advertises schedule.results.request.
+	ScheduleResults bool `json:"scheduleResults,omitempty"`
 	// PluginCatalog advertises plugin.catalog.request.
 	PluginCatalog bool `json:"pluginCatalog,omitempty"`
 	// Addresses advertises SealedPath and DaemonConfig.Addresses.

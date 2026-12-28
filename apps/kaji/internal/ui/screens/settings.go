@@ -48,6 +48,7 @@ var SettingsSectionViews = map[string]settingsSectionView{
 	state.SettingsPrompts:       {lucide.ScrollText, locales.SettingsPrompts, settingsPrompts},
 	state.SettingsSessionTools:  {lucide.Wrench, locales.SettingsSessionTools, settingsSessionTools},
 	state.SettingsMcp:           {lucide.Cable, locales.McpTitle, settingsMcp},
+	state.SettingsHooks:         {lucide.Terminal, locales.HooksTitle, settingsToolHooks},
 	state.SettingsBots:          {lucide.Bot, locales.BotsSettingsTitle, settingsBots},
 	state.SettingsStudio:        {lucide.Building, locales.SettingsStudio, settingsStudio},
 	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorktrees},
@@ -206,7 +207,7 @@ func stationInstrument(id string) string {
 		return "lockbox"
 	case state.SettingsProviders, state.SettingsBots, state.SettingsStudio, state.SettingsProfiles:
 		return "guild"
-	case state.SettingsModels, state.SettingsSessionTools, state.SettingsMcp, state.SettingsPlugins:
+	case state.SettingsModels, state.SettingsSessionTools, state.SettingsMcp, state.SettingsHooks, state.SettingsPlugins:
 		return "flask"
 	case state.SettingsWorktrees:
 		return "pane-git"
@@ -841,7 +842,7 @@ func appVersion(cx *core.Scope, app *state.AppState) string {
 	return v
 }
 
-// settingsAppearance is Settings → Appearance: theme, sizes and the workspace tab row, the color themes, and how the chat shows a session's work.
+// settingsAppearance is Settings → Appearance: sizes, fonts and the workspace tab row, light or dark with the color schemes, and how the chat shows a session's work.
 func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{settingsAppearanceForm(cx, app), motion.FormSection{
 		TitleFunc: func() string { return locales.ShellThemes(cx) },
@@ -857,19 +858,6 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			DockIconPicker(cx, app),
 			dockRow(cx, app),
-			settingsBesideList(cx, settingItem(cx, app, "appearance.theme", motion.FormRow{
-				TitleFunc: func() string { return locales.SettingsTheme(cx) },
-				Control: motion.Select[string]{
-					TestID:   "settings-theme-select",
-					Value:    app.AppearancePref.Get,
-					OnChange: func(v string) { _ = app.AppearancePref.Set(v) },
-					Options: []ui.Option[string]{
-						{Value: "system", Label: locales.SettingsThemeSystem(cx)},
-						{Value: "light", Label: locales.SettingsThemeLight(cx)},
-						{Value: "dark", Label: locales.SettingsThemeDark(cx)},
-					},
-				},
-			})),
 			core.Show{
 				When: func() bool { return len(theme.PluginThemeChoices(app.Plugins.Get())) > 0 },
 				Then: func(cx *core.Scope) core.Node {
@@ -949,7 +937,7 @@ func settingsFields(cx *core.Scope, align core.Align) core.Style {
 	return core.Style{Direction: core.Row, AlignItems: align, Gap: 8}
 }
 
-// settingsBesideList is node, or nothing on a phone, where the grid of themes has light, dark and the system's choice as well, a workspace has no row of tabs, and a conversation is as wide as the screen, always folds its finished turns and has no outline.
+// settingsBesideList is node, or nothing on a phone, where a workspace has no row of tabs, and a conversation is as wide as the screen, always folds its finished turns and has no outline.
 func settingsBesideList(cx *core.Scope, node core.Node) core.Node {
 	if motion.Look.Use(cx) != nil {
 		return nil

@@ -225,7 +225,7 @@ func (e *Engine) findMissedStarts() {
 // missed returns the cron start of wf that nobody was there for after from, when it did not run since.
 func (e *Engine) missed(wf protocol.WorkflowSpec, from time.Time) (time.Time, bool) {
 	expr, ok := cutPrefixFold(strings.TrimSpace(wf.Trigger), "cron:")
-	if !ok {
+	if !ok || wf.Paused {
 		return time.Time{}, false
 	}
 	spec, err := cronwake.Parse(strings.TrimSpace(expr), "")
@@ -280,6 +280,9 @@ func (e *Engine) ReloadCronTriggers() {
 	}
 	hooks := make(map[string][]protocol.WorkflowSpec)
 	for _, wf := range list {
+		if wf.Paused {
+			continue
+		}
 		trig := strings.TrimSpace(wf.Trigger)
 		if name, ok := cutPrefixFold(trig, "hook:"); ok {
 			if key := strings.ToLower(strings.TrimSpace(name)); key != "" {
@@ -321,6 +324,9 @@ func (e *Engine) syncWorkflowTriggers(wf protocol.WorkflowSpec) {
 		e.removeHookIndexLocked(wf.ID)
 	}
 	e.mu.Unlock()
+	if wf.Paused {
+		return
+	}
 
 	trig := strings.TrimSpace(wf.Trigger)
 	if name, ok := cutPrefixFold(trig, "hook:"); ok {
@@ -447,6 +453,7 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 		if wf.Cwd != "" {
 			parsed.Cwd = wf.Cwd
 		}
+		parsed.Paused = wf.Paused
 		wf = parsed
 	} else if err := normalizeSpec(&wf); err != nil {
 		return protocol.WorkflowSpec{}, err
@@ -468,6 +475,21 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 		err = e.store.DeleteWebhookEndpoint(protocol.WebhookTargetWorkflow, saved.ID)
 	}
 	return saved, err
+}
+
+// Pause keeps the trigger of a workflow from starting it until it is saved without Paused.
+func (e *Engine) Pause(id string) error {
+	wf, ok, err := e.store.GetWorkflow(id)
+	if err != nil || !ok || wf.Paused {
+		return err
+	}
+	wf.Paused = true
+	saved, err := e.store.SaveWorkflow(wf)
+	if err != nil {
+		return err
+	}
+	e.syncWorkflowTriggers(saved)
+	return nil
 }
 
 // Delete deletes a workflow with its history. A run that goes on may finish; one that was queued never starts, which clients learn as its cancellation.
@@ -573,7 +595,7 @@ func (e *Engine) MarkSeen(workflowID string) error {
 // cronStart starts the run of a cron trigger. While an earlier run of the workflow is not over it starts none, unless the workflow says itself what happens to several runs about one subject: approvals that nobody gives at night would pile up. The history says what was skipped, and why a start failed.
 func (e *Engine) cronStart(workflowID, cwd string) {
 	wf, ok, err := e.store.GetWorkflow(workflowID)
-	if err != nil || !ok {
+	if err != nil || !ok || wf.Paused {
 		return
 	}
 	if wf.Subject == nil {

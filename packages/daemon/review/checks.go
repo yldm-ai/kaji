@@ -437,7 +437,8 @@ func readCheckDir(dir, sub string) ([]protocol.ReviewCheck, error, *cachedCheckD
 			continue
 		}
 		stamps = append(stamps, cachedCheckStamp{path: fullPath, meta: meta})
-		if !meta.isRegular || meta.size > maxCheckFileBytes {
+		// The entry itself has to be the file: the checks come with the repository, and a link would put any file of this computer into the reviewer's prompt.
+		if !e.Type().IsRegular() || !meta.isRegular || meta.size > maxCheckFileBytes {
 			errs = append(errs, fmt.Errorf("%s: not a regular file of at most %d bytes", source, maxCheckFileBytes))
 			continue
 		}

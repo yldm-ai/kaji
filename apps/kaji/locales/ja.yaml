@@ -868,6 +868,10 @@ projectsCleanupOff:
   message: オフ
 projectsCleanupCustom:
   message: カスタムルール
+projectsAgent:
+  message: 新しいセッションのエージェント
+projectsAgentLast:
+  message: 前回と同じ
 projectsShipMode:
   message: シップ方法
 projectsShipBranchPR:
@@ -1268,6 +1272,8 @@ usageHistoryTurns:
   message: "ターン"
 usageHistorySpend:
   message: "費用"
+usageHistorySpendUnknown:
+  message: "費用は不明"
 usageHistoryModels:
   message: "モデル"
 usageHistoryProjects:
@@ -3057,6 +3063,48 @@ wsEnvUnusedHint:
   message: "プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。"
 wsEnvSyncDisk:
   message: .env ファイルに同期
+hooksTitle:
+  message: "フック"
+hooksFooter:
+  message: "これらのコマンドはこのコンピュータの所有者として、すべてのセッションのツールの前後に実行されます。呼び出しの内容は標準入力に JSON で、ファイルは KAJI_FILE で渡されます。プロジェクトが追加することはできません。"
+hooksAgents:
+  message: "Claude Code、Codex、Kaji エージェントではすべてのツールで実行されます。ほかのエージェントでは、許可を求めたときだけツールの前に実行されます。"
+hooksOwnerOnly:
+  message: "フックを表示・変更できるのは、このコンピュータの所有者だけです"
+hooksOldHost:
+  message: "フックを使うには、このコンピュータの Kaji を更新してください"
+hooksEmpty:
+  message: "フックはありません"
+hooksAdd:
+  message: "フックを追加"
+hooksEdit:
+  message: "フックを編集"
+hooksWhen:
+  message: "タイミング"
+hooksBefore:
+  message: "ツールの前"
+hooksAfter:
+  message: "ツールの後"
+hooksTools:
+  message: "ツール"
+hooksEveryTool:
+  message: "すべてのツール"
+hooksCommands:
+  message: "シェルコマンド"
+hooksEdits:
+  message: "ファイルの変更"
+hooksNamed:
+  message: "名前で指定"
+hooksTime:
+  message: "制限時間"
+hooksSeconds:
+  message: "{count, plural, other {# 秒}}"
+hooksCommand:
+  message: "コマンド"
+hooksBeforeHint:
+  message: "終了コード 2 でツールを止め、標準エラーに書かれた内容を理由としてエージェントに伝えます。"
+hooksAfterHint:
+  message: "終了コード 2 のとき、標準エラーに書かれた内容をエージェントが読みます。"
 mcpTitle:
   message: "MCP サーバー"
 mcpSubtitle:
@@ -3599,6 +3647,12 @@ liveApprovalsDetail:
   message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します"
 liveApprovalsDetailUnlocked:
   message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります"
+notifyInBackground:
+  message: "バックグラウンドで時々確認"
+notifyInBackgroundDetail:
+  message: "いつ確認するかは iOS が決めるため、通知は遅れることがあります。iOS が Kaji を終了した後は届きません。"
+notifyInBackgroundDetailAndroid:
+  message: "いつ確認するかは Android が決めるため、通知は遅れることがあります。Android が Kaji を終了した後は届きません。"
 liveWaitingApproval:
   message: "承認待ち"
 liveWaitingAnswer:
@@ -4865,6 +4919,14 @@ schedulesRunQuiet:
   message: "サイレント"
 schedulesRunAlerted:
   message: "通知済み"
+navScheduleResults:
+  message: "結果"
+schedulesResultsEmpty:
+  message: "過去 7 日間に実行されたスケジュールはありません。"
+schedulesResultsQuiet:
+  message: "{count, plural, other {過去 7 日間に、報告のない実行がほかに # 件ありました}}"
+schedulesRunWaiting:
+  message: "待機中"
 schedulesRunInterrupted:
   message: "中断"
 schedulesRunsProgress:
@@ -5485,6 +5547,10 @@ linkOpenInKaji:
   message: "Kaji のブラウザーで開く"
 linkOpenInSystem:
   message: "システムのブラウザーで開く"
+signInReturns:
+  message: "このページは {computer} のポート {port} に戻ります。"
+signInPortTaken:
+  message: "このデバイスのポート {port} は使用中のため、ページから戻れません。"
 browserWindowHeld:
   message: "このページが {address} を開こうとしています"
 browserDownloaded:

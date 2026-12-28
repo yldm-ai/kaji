@@ -4,6 +4,7 @@ package githost
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -108,9 +109,6 @@ func openScopeDirect(cwd, dir string) (*scope, bool) {
 				return nil, false
 			}
 			if info.IsDir() {
-				if _, err := os.Stat(filepath.Join(dotGit, "HEAD")); err != nil {
-					return nil, false
-				}
 				toplevel = cur
 				gitDir = dotGit
 			} else if info.Mode().IsRegular() && info.Size() <= 64<<10 {
@@ -128,9 +126,6 @@ func openScopeDirect(cwd, dir string) (*scope, bool) {
 				}
 				realGit, err := filepath.EvalSymlinks(target)
 				if err != nil {
-					return nil, false
-				}
-				if _, err := os.Stat(filepath.Join(realGit, "HEAD")); err != nil {
 					return nil, false
 				}
 				toplevel = cur
@@ -165,6 +160,11 @@ func openScopeDirect(cwd, dir string) (*scope, bool) {
 			commonDir = realCommon
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, false
+	}
+
+	// These two directories become readable, and .git and commondir are files that can name any directory.
+	if !isGitDir(gitDir, commonDir) {
 		return nil, false
 	}
 
@@ -241,10 +241,37 @@ func openScopeDirect(cwd, dir string) (*scope, bool) {
 	return s, true
 }
 
+// isGitDir reports whether git would take gitDir with commonDir for a repository: a HEAD that names a ref or a commit, and the objects and refs.
+func isGitDir(gitDir, commonDir string) bool {
+	headPath := filepath.Join(gitDir, "HEAD")
+	if info, err := os.Lstat(headPath); err != nil || !info.Mode().IsRegular() || info.Size() > 4<<10 {
+		return false
+	}
+	data, err := os.ReadFile(headPath)
+	if err != nil {
+		return false
+	}
+	head := strings.TrimRight(string(data), " \t\r\n")
+	if ref, ok := strings.CutPrefix(head, "ref:"); ok {
+		if !strings.HasPrefix(strings.TrimLeft(ref, " \t"), "refs/") {
+			return false
+		}
+	} else if _, err := hex.DecodeString(head); err != nil || len(head) != 40 && len(head) != 64 {
+		return false
+	}
+	for _, name := range [...]string{"objects", "refs"} {
+		if info, err := os.Stat(filepath.Join(commonDir, name)); err != nil || !info.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+// hasWorktreeConfig reports whether the config may set core.worktree, also when it cannot be read.
 func hasWorktreeConfig(cfgPath string) bool {
 	f, err := os.Open(cfgPath)
 	if err != nil {
-		return false
+		return !errors.Is(err, fs.ErrNotExist)
 	}
 	var buf [1024]byte
 	total := 0
@@ -257,15 +284,13 @@ func hasWorktreeConfig(cfgPath string) bool {
 		}
 		if rErr != nil {
 			_ = f.Close()
-			return false
+			return true
 		}
 	}
 	_ = f.Close()
 	// Config is >= 1KB; read full file to avoid missing a match across the boundary.
-	if full, rErr := os.ReadFile(cfgPath); rErr == nil {
-		return containsASCIIFold(full, "worktree")
-	}
-	return false
+	full, err := os.ReadFile(cfgPath)
+	return err != nil || containsASCIIFold(full, "worktree")
 }
 
 func containsASCIIFold(haystack []byte, needle string) bool {

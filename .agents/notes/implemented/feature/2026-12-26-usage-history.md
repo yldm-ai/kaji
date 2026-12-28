@@ -24,11 +24,12 @@ The daemon writes one row to `usage_records` when a turn or a compaction settles
 ## Consequences
 
 - Cached input is a figure of its own and is left out of the bars and of "Tokens", since it would dwarf everything else at a tenth of the price or less.
-- The token totals start at zero with the update. Recorded spend still comes from the sessions, as before.
-- Agents that report no cost show none; Kaji does not estimate it from the tokens.
+- The token totals start at zero with the update. Recorded spend still comes from the sessions, as before, and carries the same mark (`UsageSnapshot.CostUnknown`) when a session had turns whose cost is not known. A provider that tells its own spend, such as Cursor, knows all of it.
+- Agents that report no cost show none; Kaji does not estimate it from the tokens. A day, model or project with such a turn says that its cost is not known, or that it was at least the sum of the others (`UsageHistoryRow.CostUnknown`). Turns recorded before 2026-12-28 count as known.
+- The phone shows the same history in cards, as its page has no room for the table: tokens and turns stand under a name, the cost beside it.
 - Requests Kaji makes outside a turn, such as titles and commit messages, are not recorded.
 - One row per turn is kept for good, about a hundred bytes.
 
 ## Verification
 
-`TestTurnsAreRecordedInTheUsageHistory` covers a running cost counter, a stopped turn and a deleted session. `TestKajiUsageHistory` runs a turn and opens the tab. `TestUsageHistory` covers the edges of periods and a turn saved twice.
+`TestTurnsAreRecordedInTheUsageHistory` covers a running cost counter, a stopped turn and a deleted session. `TestKajiUsageHistory` runs a turn and opens the tab. `TestKajiUsageHistoryPhone` opens it on a phone. `TestKajiUsageCostNotKnown` and `TestRecordedCostSaysWhenSomeIsNotKnown` cover the recorded spend. `TestUsageHistory` covers the edges of periods and a turn saved twice.

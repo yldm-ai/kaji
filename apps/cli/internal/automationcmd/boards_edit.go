@@ -83,19 +83,16 @@ func newBoardCreateCmd() *cobra.Command {
 	return cmd
 }
 
-// checkBoardChoice refuses a provider the daemon does not have, and a model, mode or thinking level that the provider does not have in the project. provider is the one the command was given; without it the rest is for the first of fallbacks named, or else for the daemon's default provider. The board keeps what it is given, and only the session of a card would show the mistake.
+// checkBoardChoice refuses a provider the daemon does not have, and a model, mode or thinking level that the provider does not have in the project. provider is the one the command was given; without it the rest is for the first of fallbacks named, or else for the project's agent or the daemon's default provider. The board keeps what it is given, and only the session of a card would show the mistake.
 func checkBoardChoice(ctx context.Context, cl *client.Client, projectID string, choice cmdutil.ProviderChoice, provider string, fallbacks ...string) error {
 	if provider == "" && choice.Model == "" && choice.Mode == "" && choice.Thinking == "" {
 		return nil
 	}
 	id := cmdutil.FirstNonEmpty(append([]string{provider}, fallbacks...)...)
 	if id == "" {
-		cfg, err := cl.GetDaemonConfig(ctx)
-		if err != nil {
+		var err error
+		if id, err = defaultProvider(ctx, cl, projectID); err != nil || id == "" {
 			return err
-		}
-		if id = cfg.DefaultProvider; id == "" {
-			return nil
 		}
 	}
 	p, err := cmdutil.FindProvider(ctx, cl, id)
@@ -109,14 +106,26 @@ func checkBoardChoice(ctx context.Context, cl *client.Client, projectID string, 
 	return err
 }
 
-// providerChange resolves a provider setting before and after a change, where an empty one stands for the next of fallbacks and at last for the daemon's default provider. It returns the new provider, and "" when the change leaves the same one.
-func providerChange(ctx context.Context, cl *client.Client, before, after string, fallbacks ...string) (string, error) {
+// defaultProvider is the provider of a card when neither it nor its board names one: the one of the project's agent, else the daemon's.
+func defaultProvider(ctx context.Context, cl *client.Client, projectID string) (string, error) {
+	list, err := cl.ListProjects(ctx)
+	if err != nil {
+		return "", err
+	}
+	if i := slices.IndexFunc(list, func(p protocol.Project) bool { return p.ID == projectID }); i >= 0 && list[i].Agent.Provider != "" {
+		return list[i].Agent.Provider, nil
+	}
+	cfg, err := cl.GetDaemonConfig(ctx)
+	return cfg.DefaultProvider, err
+}
+
+// providerChange resolves a provider setting before and after a change, where an empty one stands for the next of fallbacks and at last for the project's agent or the daemon's default provider. It returns the new provider, and "" when the change leaves the same one.
+func providerChange(ctx context.Context, cl *client.Client, projectID, before, after string, fallbacks ...string) (string, error) {
 	resolve := func(id string) (string, error) {
 		if id = cmdutil.FirstNonEmpty(append([]string{id}, fallbacks...)...); id != "" {
 			return id, nil
 		}
-		cfg, err := cl.GetDaemonConfig(ctx)
-		return cfg.DefaultProvider, err
+		return defaultProvider(ctx, cl, projectID)
 	}
 	if before == after {
 		return "", nil
@@ -180,7 +189,7 @@ func newBoardSetCmd() *cobra.Command {
 						apply()
 					}
 				}
-				provider, err := providerChange(ctx, cl, before, b.Provider)
+				provider, err := providerChange(ctx, cl, b.ProjectID, before, b.Provider)
 				if err != nil {
 					return err
 				}
@@ -409,7 +418,7 @@ func newBoardEditCmd() *cobra.Command {
 				provider := ""
 				want.Provider = strings.ToLower(strings.TrimSpace(want.Provider))
 				if changed("provider") {
-					if provider, err = providerChange(ctx, cl, c.Provider, want.Provider, board.Provider); err != nil {
+					if provider, err = providerChange(ctx, cl, board.ProjectID, c.Provider, want.Provider, board.Provider); err != nil {
 						return err
 					}
 					c.Provider = want.Provider
@@ -437,7 +446,7 @@ func newBoardEditCmd() *cobra.Command {
 						}
 					}
 				}
-				choice := cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID, CurrentModel: protocol.BoardCardSessionConfig(board, c, "").Model}
+				choice := cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID, CurrentModel: protocol.BoardCardSessionConfig(board, c, protocol.ProjectAgent{}).Model}
 				if changed("model") || changed("thinking") {
 					choice.Thinking = c.ThinkingOptionID
 				}

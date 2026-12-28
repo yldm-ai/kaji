@@ -54,6 +54,21 @@ func (c *chat) textWidth() int { return max(20, min(c.width, 110)) }
 
 // chatText makes text of a session safe to show: an escape sequence in what a tool or a page wrote must not move the cursor, change the title or fill the clipboard of the terminal.
 func chatText(s string) string {
+	clean := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 0x20 && c < 0x7f) || c == '\n' {
+			continue
+		}
+		clean = false
+		break
+	}
+	if clean {
+		return s
+	}
+	if strings.IndexByte(s, '\x1b') >= 0 || strings.IndexByte(s, 0x9b) >= 0 {
+		s = ansi.Strip(s)
+	}
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n':
@@ -64,12 +79,16 @@ func chatText(s string) string {
 			return -1
 		}
 		return r
-	}, ansi.Strip(s))
+	}, s)
 }
 
 // chatColors writes s with the colors the terminal has.
 func chatColors(s string, p colorprofile.Profile) string {
+	if p == colorprofile.TrueColor || strings.IndexByte(s, '\x1b') < 0 {
+		return s
+	}
 	var b bytes.Buffer
+	b.Grow(len(s))
 	_, _ = io.WriteString(&colorprofile.Writer{Forward: &b, Profile: p}, s)
 	return b.String()
 }
@@ -109,8 +128,28 @@ func (m *chatMarkdown) render(s string) string {
 	return ansi.Wrap(s, m.width, "")
 }
 
+func (c *chat) renderMarkdownCached(r *chatRow) string {
+	w := c.textWidth()
+	if r.hasRendered && r.renderedText == r.text && r.renderedWidth == w && r.renderedDark == c.dark {
+		return r.renderedOut
+	}
+	out := c.markdown.render(r.text)
+	r.renderedText = r.text
+	r.renderedOut = out
+	r.renderedWidth = w
+	r.renderedDark = c.dark
+	r.hasRendered = true
+	return out
+}
+
 // render is a finished row as it stands in the scrollback, "" for one with nothing to show.
 func (c *chat) render(r *chatRow) string {
+	if r.item.Type == protocol.TimelineAssistantMessage {
+		if strings.TrimSpace(chatText(r.text)) == "" {
+			return ""
+		}
+		return c.renderMarkdownCached(r)
+	}
 	text := strings.TrimSpace(chatText(r.text))
 	wrap := func(s string) string { return ansi.Wrap(s, c.textWidth(), "") }
 	switch r.item.Type {
@@ -119,11 +158,6 @@ func (c *chat) render(r *chatRow) string {
 			text = strings.TrimSpace(text + "\n[" + chatText(cmp.Or(a.Name, a.Path)) + "]")
 		}
 		return c.styles.user.Render(indent(ansi.Wrap(text, c.textWidth()-2, ""), "› ", "  "))
-	case protocol.TimelineAssistantMessage:
-		if text == "" {
-			return ""
-		}
-		return c.markdown.render(r.text)
 	case protocol.TimelineReasoning:
 		if text == "" {
 			return ""
@@ -168,15 +202,17 @@ func (c *chat) tool(item *protocol.TimelineItem) string {
 		line += "  " + chatText(cmdutil.OneLine(target, 400))
 	}
 	line = ansi.Truncate(line, c.textWidth(), "…")
-	if out := strings.TrimSpace(chatText(d.Output)); item.ToolStatus == protocol.ToolCallFailed && out != "" {
-		lines := strings.Split(out, "\n")
-		if len(lines) > 5 {
-			lines = append(lines[:5], "…")
+	if item.ToolStatus == protocol.ToolCallFailed && d.Output != "" {
+		if out := strings.TrimSpace(chatText(d.Output)); out != "" {
+			lines := strings.SplitN(out, "\n", 6)
+			if len(lines) > 5 {
+				lines[5] = "…"
+			}
+			for i, l := range lines {
+				lines[i] = c.styles.dim.Render(ansi.Truncate("  "+l, c.textWidth(), "…"))
+			}
+			line += "\n" + strings.Join(lines, "\n")
 		}
-		for i, l := range lines {
-			lines[i] = c.styles.dim.Render(ansi.Truncate("  "+l, c.textWidth(), "…"))
-		}
-		line += "\n" + strings.Join(lines, "\n")
 	}
 	return line
 }
@@ -238,27 +274,55 @@ func (c *chat) secret() bool {
 
 // liveView is what the session works on, the end of it when there is more than room for it.
 func (c *chat) liveView(room int) string {
+	if len(c.live) == 0 {
+		return ""
+	}
 	var parts []string
+	if len(c.live) > 1 {
+		parts = make([]string, 0, len(c.live))
+	}
 	for _, r := range c.live {
 		var s string
 		switch r.item.Type {
 		case protocol.TimelineAssistantMessage:
-			s = c.markdown.render(r.text)
+			s = c.renderMarkdownCached(r)
 		case protocol.TimelineReasoning:
 			s = c.styles.dim.Render(lastLines(ansi.Wrap(strings.TrimSpace(chatText(r.text)), c.textWidth(), ""), 4))
 		default:
 			s = c.render(r)
 		}
 		if s != "" {
+			if len(c.live) == 1 {
+				return lastLines(s, max(1, room))
+			}
 			parts = append(parts, s)
 		}
+	}
+	if len(parts) == 0 {
+		return ""
 	}
 	return lastLines(strings.Join(parts, "\n\n"), max(1, room))
 }
 
 func lastLines(s string, n int) string {
-	lines := strings.Split(s, "\n")
-	return strings.Join(lines[max(0, len(lines)-n):], "\n")
+	if n <= 0 {
+		return ""
+	}
+	// Scan backward for the nth newline from the end without allocating a split slice.
+	pos := len(s)
+	for range n {
+		idx := strings.LastIndexByte(s[:pos], '\n')
+		if idx < 0 {
+			return s
+		}
+		pos = idx
+	}
+	return s[pos+1:]
+}
+
+// promptLine is a title or a choice of a prompt on one line, so that no line break draws a choice that is not there.
+func promptLine(s string) string {
+	return cmdutil.Visible(cmdutil.OneLine(s, len(s)))
 }
 
 func (c *chat) promptView() string {
@@ -267,12 +331,12 @@ func (c *chat) promptView() string {
 		return ""
 	}
 	var b strings.Builder
-	title := chatText(p.title)
+	title := promptLine(p.title)
 	if p.question != nil && len(p.question.Questions) > 1 {
 		title = fmt.Sprintf("%d/%d  %s", p.item+1, len(p.question.Questions), title)
 	}
 	b.WriteString(c.styles.title.Render(ansi.Wrap(title, c.textWidth(), "")))
-	if body := strings.TrimSpace(chatText(p.body)); body != "" {
+	if body := strings.TrimSpace(cmdutil.Visible(strings.ReplaceAll(p.body, "\t", " "))); body != "" {
 		// What is allowed must be readable to its end, so a long command says that it goes on.
 		lines := strings.Split(ansi.Wrap(body, c.textWidth()-2, ""), "\n")
 		if room := max(3, c.height-len(p.choices)-8); len(lines) > room {
@@ -293,7 +357,7 @@ func (c *chat) promptView() string {
 			}
 			label += box
 		}
-		label += chatText(o.label)
+		label += promptLine(o.label)
 		if i == p.cursor {
 			label = c.styles.accent.Render(label)
 		}
@@ -307,10 +371,22 @@ func (c *chat) promptView() string {
 
 // status is the line below the message box: what the session does and which keys count now.
 func (c *chat) status() string {
-	left := strings.Join(nonEmpty(cmp.Or(c.session.Model, c.session.Provider), c.session.Mode), " · ")
+	modelOrProv := cmp.Or(c.session.Model, c.session.Provider)
+	mode := c.session.Mode
+	var left string
+	switch {
+	case modelOrProv != "" && mode != "":
+		left = modelOrProv + " · " + mode
+	case modelOrProv != "":
+		left = modelOrProv
+	default:
+		left = mode
+	}
 	running := c.session.Status == protocol.SessionStatusRunning
 	state, keys := "", "Enter sends · Ctrl+C leaves"
 	switch {
+	case c.lost:
+		state, keys = "no connection, trying again", "Ctrl+C leaves"
 	case c.prompt != nil:
 		state, keys = "waits for you", "↑↓ or a number, then Enter"
 		switch p := c.prompt; {
@@ -337,15 +413,20 @@ func (c *chat) status() string {
 	case c.session.WaitingOn != nil:
 		state = "waits for others"
 	}
-	return c.styles.dim.Render(ansi.Truncate(strings.Join(nonEmpty(state, chatText(left), keys), "   "), c.width, "…"))
-}
-
-func nonEmpty(s ...string) []string {
-	out := s[:0:0]
-	for _, v := range s {
-		if v != "" {
-			out = append(out, v)
+	cleanLeft := chatText(left)
+	var b strings.Builder
+	b.Grow(len(state) + len(cleanLeft) + len(keys) + 6)
+	writePart := func(p string) {
+		if p == "" {
+			return
 		}
+		if b.Len() > 0 {
+			b.WriteString("   ")
+		}
+		b.WriteString(p)
 	}
-	return out
+	writePart(state)
+	writePart(cleanLeft)
+	writePart(keys)
+	return c.styles.dim.Render(ansi.Truncate(b.String(), c.width, "…"))
 }

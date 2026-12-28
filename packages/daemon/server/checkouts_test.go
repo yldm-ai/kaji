@@ -59,6 +59,44 @@ printf '{"number":9,"title":"%s","state":"OPEN","headRefName":"x","baseRefName":
 	}
 }
 
+// A forge that does not answer must not hold up the list, which the client stops waiting for after 15 seconds.
+func TestReadCheckoutsDoNotWaitForTheForge(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake gh is a shell script")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := initRepo(t)
+	if out, err := exec.Command("git", "-C", repo, "checkout", "-q", "-b", "feat").CombinedOutput(); err != nil {
+		t.Fatalf("%s (%v)", out, err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var list []protocol.Workspace
+	for i := range 3 * checkoutReads {
+		dir := filepath.Join(t.TempDir(), fmt.Sprintf("task-%d", i))
+		if out, err := exec.Command("git", "-C", repo, "worktree", "add", "-q", "-b", filepath.Base(dir), dir).CombinedOutput(); err != nil {
+			t.Fatalf("%s (%v)", out, err)
+		}
+		list = append(list, protocol.Workspace{ID: filepath.Base(dir), Cwd: dir, BaseBranch: "main"})
+	}
+	d := &Daemon{git: git.NewService()}
+	for round, most := range []time.Duration{checkoutForgeWait + 5*time.Second, 5 * time.Second} {
+		began := time.Now()
+		d.readCheckouts(context.Background(), list)
+		if took := time.Since(began); took > most {
+			t.Errorf("list %d took %s", round+1, took)
+		}
+		for i, w := range list {
+			if w.CheckoutStatus == nil || w.CheckoutStatus.Branch != w.ID {
+				t.Fatalf("list %d: %s: %+v", round+1, w.ID, w.CheckoutStatus)
+			}
+			list[i].CheckoutStatus = nil
+		}
+	}
+}
+
 // At most checkoutReads roots are read at once, and the ones still waiting give up when the daemon stops.
 func TestWatcherReadsStopWithTheDaemon(t *testing.T) {
 	w, err := newWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) { t.Error("reported after the watcher was closed") })

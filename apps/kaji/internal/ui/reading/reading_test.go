@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -52,6 +53,41 @@ func TestTextCopiesAndOpensItsBlocks(t *testing.T) {
 	show = st.PictureShow.GetUntracked()
 	if show.Pictures[0].Name != "Diagram" || show.Pictures[0].Copy == nil {
 		t.Errorf("the diagram opened %+v", show)
+	}
+}
+
+// An address in the code of a conversation opens; other code, a file and a view that takes no presses keep theirs as it is.
+func TestTextOpensAddressesInCode(t *testing.T) {
+	const said = "Run `main.go:12`, then open `localhost:5173`."
+	var pressed []string
+	press := func(e textview.LinkPressEvent) { pressed = append(pressed, e.URL) }
+	app, _ := start(t, core.IdiomPhone, func(cx *core.Scope, st *state.AppState) core.Node {
+		return core.Group{
+			core.View{TestID: "said", Children: []core.Node{Text(cx, st, ui.TextView{MarkdownFunc: func() string { return said }, OnLinkPress: press})}},
+			core.View{TestID: "still", Children: []core.Node{Text(cx, st, ui.TextView{Markdown: said})}},
+			core.View{TestID: "file", Children: []core.Node{Document(cx, st, ui.TextView{Markdown: said, OnLinkPress: press})}},
+		}
+	})
+	links := func(in string) (out []string) {
+		text := app.Find("id:" + in + " >> text:/then open/")
+		for _, s := range text.Spans {
+			if s.Link {
+				out = append(out, text.Text[s.Start:s.End])
+			}
+		}
+		return out
+	}
+	if got := links("said"); len(got) != 1 || got[0] != "localhost:5173" {
+		t.Fatalf("the links of the reply are %q", got)
+	}
+	for _, in := range []string{"still", "file"} {
+		if got := links(in); len(got) != 0 {
+			t.Errorf("%s has the links %q", in, got)
+		}
+	}
+	app.Press("id:said >> text:localhost:5173")
+	if len(pressed) != 1 || pressed[0] != "http://localhost:5173" {
+		t.Errorf("the press opened %q", pressed)
 	}
 }
 

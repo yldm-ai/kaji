@@ -524,3 +524,34 @@ func TestEveryAPIAntigravityKeepsFullAccess(t *testing.T) {
 		t.Fatalf("starts in %q of %+v", snap.DefaultModeID, snap.Modes)
 	}
 }
+
+// EveryAPI says that the session expired when it refuses the token of a node, also when only its quota is used up.
+func TestARefusedTokenOfANodeIsNotCalledAnExpiredSession(t *testing.T) {
+	useEveryAPI(t, false)
+	t.Cleanup(func() { SetEveryAPIQuotaUsed(0) })
+	p := &profileProvider{everyAPIToolStr: "codex"}
+	refusal := errors.New("your session expired — run 'everyapi auth login' again")
+	credentials := func(body string) {
+		if err := os.WriteFile(EveryAPICredentials(), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	credentials(`{"api_base":"https://gateway.example"}`)
+	SetEveryAPIQuotaUsed(50)
+	err := p.explainEveryAPIRefusal(refusal)
+	if text := err.Error(); !strings.HasPrefix(text, "EveryAPI quota used up: ") || !strings.Contains(text, "50 USD") || strings.Contains(text, "expired") || !IsRefusedError(text) || IsPassingError(text) || !errors.Is(err, refusal) {
+		t.Errorf("used up: %v", err)
+	}
+	SetEveryAPIQuotaUsed(0)
+	if text := p.explainEveryAPIRefusal(refusal).Error(); !strings.Contains(text, "quota is used up, or it was revoked") || !IsRefusedError(text) || IsPassingError(text) {
+		t.Errorf("not known yet: %s", text)
+	}
+	if other := errors.New("disk full"); p.explainEveryAPIRefusal(other) != other {
+		t.Error("another error was replaced")
+	}
+	credentials(`{"api_base":"https://gateway.example","access_token":"theirs"}`)
+	SetEveryAPIQuotaUsed(50)
+	if p.explainEveryAPIRefusal(refusal) != refusal {
+		t.Error("the user's own sign-in did expire")
+	}
+}

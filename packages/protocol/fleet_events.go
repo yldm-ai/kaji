@@ -46,6 +46,9 @@ const (
 	HookAuthRevoked  = "auth.revoked"  // it was taken back and works no more
 	HookAuthExpiring = "auth.expiring" // a sign-in or an access ends soon
 	HookAuthExpired  = "auth.expired"  // it ended, or is refused
+
+	HookAuthQuotaLow  = "auth.quota_low"  // the EveryAPI token of a node has a quarter of its quota left, or a tenth, from which on placement keeps new work off the node
+	HookAuthQuotaUsed = "auth.quota_used" // nothing is left, so sessions there fail until somebody raises it
 )
 
 // FleetEventTypes lists the events of this file that are not about one session.
@@ -55,7 +58,7 @@ var FleetEventTypes = []string{
 	HookProviderLost, HookProviderReady,
 	HookCloudApproved, HookCloudCreated, HookCloudReady, HookCloudPaused, HookCloudStepFailed, HookCloudDestroyed, HookCloudDestroyFailed, HookCloudBudget,
 	HookDaemonUpdateStarted, HookDaemonUpdateFailed, HookDaemonConfigError, HookDaemonConfigFixed,
-	HookAuthIssued, HookAuthRevoked, HookAuthExpiring, HookAuthExpired,
+	HookAuthIssued, HookAuthRevoked, HookAuthExpiring, HookAuthExpired, HookAuthQuotaLow, HookAuthQuotaUsed,
 }
 
 // CloudBudgetSteps are the parts of an account's daily budget, in percent, that cloud.budget is sent for, once a day each.
@@ -147,6 +150,9 @@ type HookAuth struct {
 	Name      string     `json:"name"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 	Error     string     `json:"error,omitempty"`
+	// LimitUSD is the quota of a token and LeftUSD what is left of it, on auth.quota_low and auth.quota_used.
+	LimitUSD float64  `json:"limitUsd,omitempty"`
+	LeftUSD  *float64 `json:"leftUsd,omitempty"`
 }
 
 // Kinds of HookAuth.
@@ -653,6 +659,16 @@ func (a *HookAuth) describe(eventType string, now time.Time, host string) string
 		return out + "."
 	case HookAuthRevoked:
 		return fmt.Sprintf("%s: %s was revoked and works no more.", host, a.Name)
+	}
+	switch {
+	case eventType == HookAuthQuotaLow && a.LeftUSD != nil:
+		out := fmt.Sprintf("%s: %s has %.2f of its %s USD left.", host, a.Name, *a.LeftUSD, FormatUSD(a.LimitUSD))
+		if NodeQuotaWorse(NodeQuotaLow, NodeQuotaOf(*a.LeftUSD, a.LimitUSD)) {
+			out += " The computer gets no new work."
+		}
+		return out
+	case eventType == HookAuthQuotaUsed:
+		return fmt.Sprintf("%s: %s has spent its %s USD. Sessions there fail and the computer gets no new work until you raise the quota in the EveryAPI account.", host, a.Name, FormatUSD(a.LimitUSD))
 	}
 	if eventType == HookAuthExpiring && a.ExpiresAt != nil {
 		return fmt.Sprintf("%s: %s ends in %s.", host, a.Name, PlainAge(max(0, a.ExpiresAt.Sub(now))))

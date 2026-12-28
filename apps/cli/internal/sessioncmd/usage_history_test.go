@@ -45,4 +45,21 @@ Recorded since 2026-02-28.
 	if out.String() != want {
 		t.Errorf("table:\n%s\nwant:\n%s", out.String(), want)
 	}
+
+	history.Rows[1].CostUnknown = true
+	history.Rows = append(history.Rows, protocol.UsageHistoryRow{Start: days[2], Provider: "kaji", Model: "own", Turns: 1, InputTokens: 7, CostUnknown: true})
+	totals = history.Totals(usageHistoryKeys["provider"])
+	out.Reset()
+	writeUsageHistory(&out, totals, "provider", &days[0])
+	want = `  PROVIDER  TURNS  INPUT  CACHED  OUTPUT     COST
+     codex      3    150     900      15        -
+    claude      1    400       0      40   $1.50+
+      kaji      1      7       0       0  unknown
+     total      5    557     900      55   $1.50+
+Recorded since 2026-02-28.
+A cost with + or unknown leaves out turns whose cost is not known.
+`
+	if out.String() != want {
+		t.Errorf("table:\n%s\nwant:\n%s", out.String(), want)
+	}
 }

@@ -285,7 +285,13 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		return core.View{TestID: "turn-retry-notice", Children: []core.Node{phoneNote(cx, lucide.RefreshCw, colors.Waiting, func() string { return withReason(text(), r.Error) })}}
 	}
 	if workspace.CostUnknown(first.Item) {
-		return core.View{TestID: "cost-unknown-notice", Children: []core.Node{phoneNote(cx, lucide.CircleDollarSign, colors.Waiting, func() string { return workspace.CostUnknownText(cx, app, first.Item) })}}
+		notice := []core.Node{phoneNote(cx, lucide.CircleDollarSign, colors.Waiting, func() string { return workspace.CostUnknownText(cx, app, first.Item) })}
+		if first.Item.ErrorCode == protocol.ErrorCodeCostUnpriced {
+			notice = append(notice, core.View{Style: core.Style{AlignItems: core.AlignStart, Padding: core.Edges{Left: 27}}, Children: []core.Node{
+				phone.Button{TestID: "cost-enter-price", Text: func() string { return locales.CostEnterPrice(cx) }, OnPress: func() { app.OpenProviderDetails(first.Item.FromProvider) }},
+			}})
+		}
+		return core.View{TestID: "cost-unknown-notice", Style: core.Style{Gap: 8}, Children: notice}
 	}
 	if s := first.Item.SubagentStop(); s != nil {
 		icon, color := workspace.RemoteStopIcon(*s), colors.Faint

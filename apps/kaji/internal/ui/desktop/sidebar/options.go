@@ -147,7 +147,12 @@ func filterRow(cx *core.Scope, app *state.AppState, filterShown *core.Signal[boo
 }
 
 func filterField(cx *core.Scope, app *state.AppState) core.Node {
-	label := func() string { return locales.SidebarFilterPlaceholder(cx) }
+	label := func() string {
+		if app.Workbench() {
+			return locales.SidebarSearch(cx)
+		}
+		return locales.SidebarFilterPlaceholder(cx)
+	}
 	field := motion.Input{
 		TestID: "sidebar-filter", Value: app.SidebarFilter.Get, OnChange: app.SidebarFilter.Set,
 		AutoFocus: !app.Workbench(), PlaceholderFunc: label, LabelFunc: label, Style: core.Style{Height: core.Pt(28)},

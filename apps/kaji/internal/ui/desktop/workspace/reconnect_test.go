@@ -68,6 +68,8 @@ func TestConversationReadsItsPicturesOnceTheHostIsBack(t *testing.T) {
 	}
 
 	host.comeBack(s)
+	// The app asks from goroutines of its own, so a request made here can overtake them.
+	s.WaitUntil(10*time.Second, func() bool { return host.count(downloads) >= 3 && host.count(protocol.MsgFileReadReq) > 0 })
 	s.afterAnswers(t)
 	asked := func(kind string) string {
 		host.mu.Lock()
