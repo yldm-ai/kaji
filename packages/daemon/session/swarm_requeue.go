@@ -474,7 +474,7 @@ func (m *Manager) ResumeSwarmTask(ctx context.Context, sub store.FinishSubscript
 		return err
 	}
 	m.SwarmTaskStarted(sub.ID)
-	if cur.Remote == nil && !protocol.SessionWorking(snap) && snap.Limits != nil && snap.Limits.Stop.Holds() {
+	if cur.Remote == nil && !protocol.SessionWorking(snap) && snap.Limits != nil && snap.Limits.Stop.Holds() && !waitsForDay(snap) {
 		// The limit was reached while it waited, so no turn begins that could end.
 		m.endSubscription(cur, snap, finishNotice{reason: heldReason(snap.Limits.Stop), event: protocol.SessionNotificationFinished, held: snap.Limits.Stop}, "")
 	}

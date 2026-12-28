@@ -91,6 +91,7 @@ func addDictationTestState(s *AppState) {
 	s.VoiceLiveTranscript = core.NewSignal(s.Scope, "")
 	s.VoiceLevel = core.NewSignal(s.Scope, float32(0))
 	s.VoiceMuted = core.NewSignal(s.Scope, false)
+	s.Talk = newHoldTalk(s.Scope, s)
 }
 
 func TestQueueRecoveryDoesNotMergeDraftOrAttachments(t *testing.T) {

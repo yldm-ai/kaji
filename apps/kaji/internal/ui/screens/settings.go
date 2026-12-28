@@ -555,6 +555,31 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange: func(v bool) { _ = app.TranslateReplies.Set(v) },
 					},
 				}),
+				settingItem(cx, app, "general.translate-into", motion.FormRow{
+					TitleFunc: func() string { return locales.SettingsTranslateInto(cx) },
+					Control: motion.Select[string]{
+						TestID:     "settings-translate-into",
+						LabelFunc:  func() string { return locales.SettingsTranslateInto(cx) },
+						Searchable: true,
+						Value:      app.TranslateInto.Get,
+						OnChange:   func(v string) { _ = app.TranslateInto.Set(v) },
+						OptionsFunc: func() []ui.Option[string] {
+							opts := []ui.Option[string]{{Label: locales.SettingsTranslateIntoApp(cx)}}
+							for _, l := range state.TranslationLanguages {
+								opts = append(opts, ui.Option[string]{TestID: "settings-translate-into-" + l.Tag, Value: l.Tag, Label: l.Name})
+							}
+							return opts
+						},
+					},
+				}),
+				settingItem(cx, app, "general.translate-both", motion.FormRow{
+					TitleFunc: func() string { return locales.SettingsTranslateBoth(cx) },
+					Control: motion.Switch{
+						TestID:   "settings-translate-both",
+						Checked:  app.TranslateBoth.Get,
+						OnChange: func(v bool) { _ = app.TranslateBoth.Set(v) },
+					},
+				}),
 				browserSearchRow(cx, app),
 				settingsAtComputer(cx, settingItem(cx, app, "general.enter-to-send", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsEnterToSend(cx) },
@@ -829,17 +854,13 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 		TitleFunc: sectionTitle(cx, locales.SettingsAppearance),
 		Children: []core.Node{
 			DockIconPicker(cx, app),
+			dockRow(cx, app),
 			settingsBesideList(cx, settingItem(cx, app, "appearance.theme", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsTheme(cx) },
 				Control: motion.Select[string]{
-					TestID: "settings-theme-select",
-					Value:  app.AppearancePref.Get,
-					OnChange: func(v string) {
-						_ = app.AppearancePref.Set(v)
-						if v != "dark" {
-							_ = app.Shell.ThemeVariant.Set("")
-						}
-					},
+					TestID:   "settings-theme-select",
+					Value:    app.AppearancePref.Get,
+					OnChange: func(v string) { _ = app.AppearancePref.Set(v) },
 					Options: []ui.Option[string]{
 						{Value: "system", Label: locales.SettingsThemeSystem(cx)},
 						{Value: "light", Label: locales.SettingsThemeLight(cx)},

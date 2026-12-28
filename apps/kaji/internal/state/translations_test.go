@@ -97,3 +97,60 @@ func TestRepliesTranslatedAsTheyArrive(t *testing.T) {
 		t.Errorf("the same failure is told again, or tried again: %d requests", asked())
 	}
 }
+
+// The language and the original beside a translation follow Settings.
+func TestTranslateIntoAnotherLanguage(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	tr := s.Translations
+	text := func() string { return tr.Text("session-a", "reply", "Fertig.") }
+	if err := s.TranslateInto.Set("fr"); err != nil {
+		t.Fatal(err)
+	}
+	tr.Toggle("session-a", "reply", "Fertig.")
+	app.WaitUntil(5*time.Second, func() bool { return text() == "fr: Fertig." })
+	_ = s.TranslateBoth.Set(true)
+	if got := text(); got != "Fertig.\n\n---\n\nfr: Fertig." {
+		t.Errorf("with the original: %q", got)
+	}
+	_ = s.TranslateInto.Set("ko")
+	if got := text(); got != "Fertig." {
+		t.Errorf("the French translation shows for Korean: %q", got)
+	}
+	if got := d.times(protocol.MsgMetadataTranslateReq); got != 1 {
+		t.Errorf("asked %d times", got)
+	}
+}
+
+func TestTranslateASelectedText(t *testing.T) {
+	app, s, d := startSurfaceApp(t)
+	tr := s.Translations
+	_ = s.TranslateInto.Set("fr")
+	tr.TranslatePassage("session-a", " ")
+	if tr.Passage() != nil {
+		t.Fatal("an empty text is translated")
+	}
+	tr.TranslatePassage("session-a", " Fertig. ")
+	if p := tr.Passage(); p == nil || p.Source != "Fertig." || p.Text != "" {
+		t.Fatalf("on its way: %+v", p)
+	}
+	app.WaitUntil(5*time.Second, func() bool { p := tr.Passage(); return p != nil && p.Text == "fr: Fertig." })
+	tr.ClosePassage()
+	if tr.Passage() != nil {
+		t.Fatal("a closed translation stays")
+	}
+	release := d.hold(protocol.MsgMetadataTranslateReq)
+	tr.TranslatePassage("session-a", "Offen.")
+	app.WaitUntil(5*time.Second, func() bool { return d.times(protocol.MsgMetadataTranslateReq) == 2 })
+	tr.ClosePassage()
+	release()
+	settleAnswers(app)
+	if tr.Passage() != nil {
+		t.Fatal("a stopped translation came through")
+	}
+	d.fail("no model", protocol.MsgMetadataTranslateReq)
+	tr.TranslatePassage("session-a", "Offen.")
+	app.WaitFor("text:/could not be translated: .*no model/", 5*time.Second)
+	if tr.Passage() != nil {
+		t.Fatal("a failed translation stays open")
+	}
+}

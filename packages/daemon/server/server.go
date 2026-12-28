@@ -263,6 +263,9 @@ type Daemon struct {
 	// stopSessionArchive ends the job that archives finished sessions.
 	stopSessionArchive func()
 	moves              sessionMoves
+	// stopAutomationDay ends the watch for the next day of the budget for automations.
+	stopAutomationDay func()
+
 	// stopDatabaseCopies ends the daily copies of the database.
 	stopDatabaseCopies func()
 	// searchBackfill indexes timelines older than the session search index.
@@ -601,6 +604,12 @@ func Start(opts Options) (*Daemon, error) {
 		// A freed run slot may let a board's auto-run start its next card.
 		d.boards.Kick()
 	})
+	am.SetAutomationSpendListener(func(reached bool) {
+		sched.AutomationSpendChanged()
+		if reached {
+			d.noteBudgetReached()
+		}
+	})
 	d.wireKeepAwake()
 	d.wireUpdateGate()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
@@ -693,13 +702,14 @@ func Start(opts Options) (*Daemon, error) {
 	d.cr.start()
 	d.startResources()
 	d.startRemoteDesktop(workerBin)
-	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor string) (string, error) {
+	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor, automation string) (string, error) {
 		res, err := d.bots.Chat(ctx, protocol.BotChatRequest{
 			BotID:  botID,
 			Prompt: prompt,
 			Source: source,
 
-			SentFor: sentFor,
+			SentFor:    sentFor,
+			Automation: automation,
 		})
 		if err != nil {
 			return "", err
@@ -720,6 +730,9 @@ func Start(opts Options) (*Daemon, error) {
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
 	d.stopSessionArchive = d.startSessionArchive()
+	dayCtx, stopDay := context.WithCancel(context.Background())
+	d.stopAutomationDay = stopDay
+	d.sessions.WatchAutomationDay(dayCtx)
 	d.startSearchBackfill()
 	d.stopDatabaseCopies = startDatabaseCopies(cfgMgr.HomeDir())
 
@@ -1017,6 +1030,9 @@ func (d *Daemon) Close() {
 		d.stopSessionArchive()
 	}
 	d.stopSearchBackfill()
+	if d.stopAutomationDay != nil {
+		d.stopAutomationDay()
+	}
 	if d.stopDatabaseCopies != nil {
 		d.stopDatabaseCopies()
 		d.stopDatabaseCopies = nil
@@ -1272,6 +1288,10 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			client.mu.Lock()
 			client.meta.clientInfo = env.ClientInfo
 			client.mu.Unlock()
+			switch client.clientType {
+			case protocol.ClientDesktop, protocol.ClientMobile, protocol.ClientBrowser:
+				d.bots.SetAppLanguage(env.ClientInfo.AppLanguage())
+			}
 			d.sendServerInfo(client, version)
 			d.notifyClientsChanged()
 		case protocol.EnvelopeTunnelHello:
@@ -3613,6 +3633,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(saved)
 			d.webAppChanged(saved)
 			go d.schedules.LimitsChanged()
+			go d.sessions.AutomationLimitChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, d.clientConfig(saved), err)
 
@@ -3650,6 +3671,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(cfg)
 			d.webAppChanged(cfg)
 			go d.schedules.LimitsChanged()
+			go d.sessions.AutomationLimitChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, d.clientConfig(cfg), err)
 

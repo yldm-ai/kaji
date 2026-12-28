@@ -47,6 +47,8 @@ func TurnLimitText(cx *core.Scope, lim protocol.TurnLimit) string {
 		return locales.TurnLimitCostStopped(cx, formatUSD(lim.Limit))
 	case protocol.LimitCostCap:
 		return locales.TurnLimitCostCap(cx, formatUSD(lim.Limit))
+	case protocol.LimitDay:
+		return locales.TurnLimitDay(cx, formatUSD(lim.Used), formatUSD(lim.Limit))
 	case protocol.LimitSwarmCost:
 		return locales.TurnLimitSwarmCost(cx, formatUSD(lim.Used), formatUSD(lim.Limit))
 	case protocol.LimitSwarmTime:
@@ -111,6 +113,8 @@ func TurnLimitSummary(cx *core.Scope, lim protocol.TurnLimit, titleID string) []
 		},
 	}
 	switch {
+	case lim.Kind == protocol.LimitDay:
+		out = append(out, theme.Textf(func() string { return locales.TurnLimitDayDetail(cx, lim.Until.Local().Format("15:04")) }, 11.5, ui.Regular, colors.Muted))
 	case lim.Holds():
 		out = append(out, theme.Textf(func() string { return locales.TurnLimitHeldDetail(cx) }, 11.5, ui.Regular, colors.Muted))
 	case lim.OfSwarm():

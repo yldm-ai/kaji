@@ -229,9 +229,17 @@ func TestControlBellAndPressure(t *testing.T) {
 	}
 
 	y := func(sel string) core.Points { return app.Find(sel).WindowFrame().Origin.Y }
-	pressure, row := y("text:npm run dev"), y("id:control-row-workspace:b")
+	pressure, row := y("id:host-pressure-notice"), y("id:control-row-workspace:b")
 	if card := y("text:Fix auth"); card >= pressure || pressure >= row {
 		t.Fatalf("card at %v, pressure at %v, row at %v", card, pressure, row)
+	}
+	// It is one line, however much the computer runs, and the page of the computers has the rest.
+	if h := app.Find("id:host-pressure-notice").WindowFrame().Size.Height; h > 60 || app.Exists("text:npm run dev") {
+		t.Fatalf("the pressure takes %v above the conversations", h)
+	}
+	app.Press("id:host-pressure-notice-open")
+	if tab := navigation.Of(s.Shell).MobileTab(); tab != navigation.MobileTabHosts {
+		t.Fatalf("the pressure opened %v", tab)
 	}
 
 	app.Press("id:control-notifications")

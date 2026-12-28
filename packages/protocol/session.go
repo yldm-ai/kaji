@@ -300,6 +300,8 @@ type SessionQuestionRequest struct {
 	Questions []SessionQuestionItem `json:"questions,omitempty"`
 	CreatedAt time.Time             `json:"createdAt"`
 	Resolved  bool                  `json:"resolved,omitempty"`
+	// Open is set by a provider that knows that the agent only wants to know something, and that no answer lets it do more. A chat service takes answers to no other question. It never leaves the daemon.
+	Open bool `json:"-"`
 }
 
 // QuestionAnswerRequest submits the user's structured answers to a SessionQuestionRequest.
@@ -357,6 +359,8 @@ type QueuedMessage struct {
 	Spoken bool `json:"spoken,omitempty"`
 	// SentFor is SendSessionMessageRequest.SentFor.
 	SentFor string `json:"sentFor,omitempty"`
+	// Automation is SendSessionMessageRequest.Automation.
+	Automation string `json:"automation,omitempty"`
 }
 
 // SessionSnapshot is the daemon's authoritative view of a managed session.

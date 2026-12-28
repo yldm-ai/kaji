@@ -22,7 +22,7 @@ Kaji's own agent works with any service that speaks the OpenAI or Anthropic prot
 ## Consequences
 
 - A service that moves needs a new version of Kaji; until then its address can be typed.
-- Azure is not in the list. Its address holds the name of the user's resource, and its requests need a version.
+- Azure is not in the list, since its address holds the name of the user's resource and a choice could not fill it. Typed by hand, `https://<resource>.openai.azure.com/openai/v1` is an address like any other: this form takes the key as the other services do and needs no version, and a model goes by the name of its deployment. The older form, with the deployment in the path and `api-version` behind it, does not work, because the agent's library puts `/chat/completions` at the end of an address. This follows Microsoft's documentation; no Azure account was used.
 
 ## Verification
 

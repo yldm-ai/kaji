@@ -91,7 +91,7 @@ func (e catalogEntry) image(ctx context.Context, p Provider, c protocol.CloudPro
 	ref := c.ImageFor(layer, o.Spec.Region)
 	configured, known := ref != "", slices.Contains(protocol.CloudImageLayers, layer)
 	if !configured && !known {
-		return choice{}, fmt.Errorf("there is no image %q for %s in %s; choose one of %s, or add it to cloud.%s.images in config.yaml", layer, e.Name, o.Spec.Region, strings.Join(e.layers(c), ", "), e.ID)
+		return choice{}, fmt.Errorf("there is no image %q for %s in %s; choose one of %s, or add it to %s.images in config.yaml", layer, e.title(), o.Spec.Region, strings.Join(e.layers(c), ", "), e.configPath())
 	}
 	r, ok := p.(imageResolver)
 	if configured && !ok {
