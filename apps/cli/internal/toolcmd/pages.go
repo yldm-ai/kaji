@@ -128,7 +128,7 @@ func newPagesShareCmd() *cobra.Command {
 				if !cmdutil.Confirm("Share it?") {
 					return errors.New("nothing was shared")
 				}
-				req.AllowSensitive = true
+				req.AllowSensitive = req.AllowSensitive || found.Sensitive()
 			}
 			if passcode {
 				if req.Passcode, err = ReadSecretValue(os.Stdin, os.Stderr, "the passcode"); err != nil {
