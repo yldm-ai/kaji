@@ -34,7 +34,7 @@ func kajiAgentService(t *testing.T, leaked *atomic.Bool) *httptest.Server {
 			leaked.Store(true)
 		}
 		if strings.HasSuffix(r.URL.Path, "/models") {
-			fmt.Fprint(w, `{"data":[{"id":"studio-large"},{"id":"studio-small"}]}`)
+			fmt.Fprint(w, `{"data":[{"id":"studio-large"},{"id":"studio-small","architecture":{"input_modalities":["text"]}}]}`)
 			return
 		}
 		var req struct {
@@ -153,6 +153,7 @@ func KajiAgentSetup(t *testing.T) {
 
 	// The price of a model that its service does not tell, without which a cost limit does not hold.
 	app.WaitFor("id:provider-detail-dialog >> text:studio-large · price not known", 5*time.Second)
+	app.WaitFor("id:provider-detail-dialog >> text:studio-small · price not known · no pictures", 5*time.Second)
 	app.ScrollIntoView("id:provider-model-facts-studio-large")
 	app.Press("id:provider-model-facts-studio-large")
 	app.WaitFor("id:model-facts-save", 3*time.Second)
@@ -171,6 +172,15 @@ func KajiAgentSetup(t *testing.T) {
 	app.WaitForGone("id:model-facts", 3*time.Second)
 	app.Settle()
 	app.Screenshot("kaji-agent/price-saved")
+
+	// Another model can describe pictures for the one that cannot see them, which is not offered for it.
+	app.ScrollIntoView("id:kaji-agent-picture-model")
+	app.Press("id:kaji-agent-picture-model")
+	app.WaitFor("id:kaji-agent-picture-model-studio-large", 3*time.Second)
+	if app.Exists("id:kaji-agent-picture-model-studio-small") {
+		t.Fatal("a model that cannot see pictures is offered to describe them")
+	}
+	app.Press("id:kaji-agent-picture-model-studio-large")
 
 	// The agent searches the web only with a service of the user's.
 	app.ScrollIntoView("id:kaji-agent-local-pages")
@@ -200,7 +210,7 @@ func KajiAgentSetup(t *testing.T) {
 		}
 		conf := cfg.Providers[protocol.KajiAgentProviderID]
 		service, _ := protocol.KajiAgentSearch(conf.Options)
-		return service == protocol.KajiAgentSearchBrave && conf.HasSearchKey && conf.HasSecret && conf.Options[protocol.KajiAgentOptionLocalPages] == true
+		return service == protocol.KajiAgentSearchBrave && conf.HasSearchKey && conf.HasSecret && conf.Options[protocol.KajiAgentOptionPictureModel] == "studio-large" && conf.Options[protocol.KajiAgentOptionLocalPages] == true
 	})
 	cfg, err := cl.GetDaemonConfig(ctx)
 	if err != nil {

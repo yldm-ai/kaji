@@ -71,7 +71,9 @@ type AgentModelDefinition struct {
 	IsDefault              bool     `json:"isDefault,omitempty"`
 	ContextWindowMaxTokens int      `json:"contextWindowMaxTokens,omitempty"`
 	// Price is what the model costs, for an agent that works out its cost from it; nil when nobody knows.
-	Price                   *ModelPrice         `json:"price,omitempty"`
+	Price *ModelPrice `json:"price,omitempty"`
+	// Pictures says whether the model takes pictures; nil when nobody knows.
+	Pictures                *bool               `json:"pictures,omitempty"`
 	ThinkingOptions         []AgentSelectOption `json:"thinkingOptions,omitempty"`
 	DefaultThinkingOptionID string              `json:"defaultThinkingOptionId,omitempty"`
 	Legacy                  bool                `json:"legacy,omitempty"`

@@ -258,10 +258,14 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						if id := kajiAgentID.Get(); id != "" {
 							form := KajiAgentServiceForm(cx, app, id, busy, opened, report)
-							if !app.ServerInfo.Get().Features.AgentWeb {
-								return form
+							forms := core.Group{form}
+							if app.ServerInfo.Get().Features.ModelPictures {
+								forms = append(forms, pictureModelForm(cx, app, id))
 							}
-							return core.Group{form, agentWebForm(cx, app, id)}
+							if app.ServerInfo.Get().Features.AgentWeb {
+								forms = append(forms, agentWebForm(cx, app, id))
+							}
+							return forms
 						}
 						return core.Group{}
 					}),

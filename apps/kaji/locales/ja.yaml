@@ -1950,6 +1950,20 @@ modelPriceOutput:
   message: "出力（$ / 100 万）"
 modelPriceCached:
   message: "キャッシュ入力（$ / 100 万）"
+modelPictures:
+  message: "画像"
+modelPicturesListed:
+  message: "サービスの情報に従う"
+modelPicturesSeen:
+  message: "見られる"
+modelPicturesNot:
+  message: "見られない"
+modelNoPictures:
+  message: "画像は不可"
+kajiAgentPictureModel:
+  message: "見られないモデルの代わりに説明するモデル"
+picturesUnseen:
+  message: "{model} は画像を見られません。保存場所だけが伝わります。"
 contextCompactNow:
   message: コンテキストを圧縮
 compactionRunning:

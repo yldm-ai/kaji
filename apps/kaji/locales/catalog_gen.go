@@ -350,6 +350,7 @@ var Parameters = map[string][]string{
 	"ModelContext":                      {"tokens"},
 	"ModelPrice":                        {"input", "output"},
 	"ModelFactsEdit":                    {"model"},
+	"PicturesUnseen":                    {"model"},
 	"CompactionTokens":                  {"before", "after"},
 	"CompactionTokensLeft":              {"after"},
 	"ContextAutoCompactAt":              {"percent"},
@@ -1135,6 +1136,7 @@ type Translation struct {
 	ModelContext                      func(tokens string) string
 	ModelPrice                        func(input string, output string) string
 	ModelFactsEdit                    func(model string) string
+	PicturesUnseen                    func(model string) string
 	CompactionTokens                  func(before string, after string) string
 	CompactionTokensLeft              func(after string) string
 	ContextAutoCompactAt              func(percent string) string
@@ -2544,6 +2546,12 @@ const (
 	textModelPriceInput
 	textModelPriceOutput
 	textModelPriceCached
+	textModelPictures
+	textModelPicturesListed
+	textModelPicturesSeen
+	textModelPicturesNot
+	textModelNoPictures
+	textKajiAgentPictureModel
 	textContextCompactNow
 	textCompactionRunning
 	textCompactionDone
@@ -6936,6 +6944,12 @@ var keyOfText = [numTexts]string{
 	"modelPriceInput",
 	"modelPriceOutput",
 	"modelPriceCached",
+	"modelPictures",
+	"modelPicturesListed",
+	"modelPicturesSeen",
+	"modelPicturesNot",
+	"modelNoPictures",
+	"kajiAgentPictureModel",
 	"contextCompactNow",
 	"compactionRunning",
 	"compactionDone",
@@ -11326,6 +11340,12 @@ Context (tokens)
 Input, $ per 1M
 Output, $ per 1M
 Cached input, $ per 1M
+Pictures
+As the service says
+Can see them
+Can't see them
+no pictures
+Model that describes them for models that can't see them
 Compact context
 Compacting context…
 Compacted
@@ -15716,6 +15736,12 @@ HTML をコピー
 入力（$ / 100 万）
 出力（$ / 100 万）
 キャッシュ入力（$ / 100 万）
+画像
+サービスの情報に従う
+見られる
+見られない
+画像は不可
+見られないモデルの代わりに説明するモデル
 コンテキストを圧縮
 コンテキストを圧縮中…
 圧縮しました
@@ -20106,6 +20132,12 @@ Kaji 没有麦克风或语音识别的权限。
 输入，美元/百万
 输出，美元/百万
 缓存输入，美元/百万
+图片
+以服务提供的信息为准
+能看图
+看不了图
+看不了图片
+替看不了图片的模型描述图片的模型
 立即压缩上下文
 正在压缩上下文…
 已压缩
@@ -23942,6 +23974,7 @@ func init() {
 		i18n.MessageSpec{Key: "modelContext", Params: []i18n.Param{{Name: "tokens", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "modelPrice", Params: []i18n.Param{{Name: "input", Kind: i18n.ParamString}, {Name: "output", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "modelFactsEdit", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "picturesUnseen", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokens", Params: []i18n.Param{{Name: "before", Kind: i18n.ParamString}, {Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokensLeft", Params: []i18n.Param{{Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contextAutoCompactAt", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
@@ -25103,6 +25136,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ModelFactsEdit != nil {
 		s.ModelFactsEdit = t.ModelFactsEdit
+	}
+	if t.PicturesUnseen != nil {
+		s.PicturesUnseen = t.PicturesUnseen
 	}
 	if t.CompactionTokens != nil {
 		s.CompactionTokens = t.CompactionTokens
@@ -41726,6 +41762,99 @@ func ModelPriceCached(cx *core.Scope) string { return textFor(cx, textModelPrice
 
 // ModelPriceCached is the package's ModelPriceCached in the language of msgs.
 func (msgs Messages) ModelPriceCached() string { return msgs.text(textModelPriceCached) }
+
+// ModelPictures says "Pictures"
+// in the language the app shows under cx.
+func ModelPictures(cx *core.Scope) string { return textFor(cx, textModelPictures) }
+
+// ModelPictures is the package's ModelPictures in the language of msgs.
+func (msgs Messages) ModelPictures() string { return msgs.text(textModelPictures) }
+
+// ModelPicturesListed says "As the service says"
+// in the language the app shows under cx.
+func ModelPicturesListed(cx *core.Scope) string { return textFor(cx, textModelPicturesListed) }
+
+// ModelPicturesListed is the package's ModelPicturesListed in the language of msgs.
+func (msgs Messages) ModelPicturesListed() string { return msgs.text(textModelPicturesListed) }
+
+// ModelPicturesSeen says "Can see them"
+// in the language the app shows under cx.
+func ModelPicturesSeen(cx *core.Scope) string { return textFor(cx, textModelPicturesSeen) }
+
+// ModelPicturesSeen is the package's ModelPicturesSeen in the language of msgs.
+func (msgs Messages) ModelPicturesSeen() string { return msgs.text(textModelPicturesSeen) }
+
+// ModelPicturesNot says "Can't see them"
+// in the language the app shows under cx.
+func ModelPicturesNot(cx *core.Scope) string { return textFor(cx, textModelPicturesNot) }
+
+// ModelPicturesNot is the package's ModelPicturesNot in the language of msgs.
+func (msgs Messages) ModelPicturesNot() string { return msgs.text(textModelPicturesNot) }
+
+// ModelNoPictures says "no pictures"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext: the model cannot look at pictures.
+func ModelNoPictures(cx *core.Scope) string { return textFor(cx, textModelNoPictures) }
+
+// ModelNoPictures is the package's ModelNoPictures in the language of msgs.
+func (msgs Messages) ModelNoPictures() string { return msgs.text(textModelNoPictures) }
+
+// KajiAgentPictureModel says "Model that describes them for models that can't see them"
+// in the language the app shows under cx.
+//
+// Below the title "Pictures".
+func KajiAgentPictureModel(cx *core.Scope) string { return textFor(cx, textKajiAgentPictureModel) }
+
+// KajiAgentPictureModel is the package's KajiAgentPictureModel in the language of msgs.
+func (msgs Messages) KajiAgentPictureModel() string { return msgs.text(textKajiAgentPictureModel) }
+
+// PicturesUnseen says "{model} can't see pictures. It only learns where they are."
+// in the language the app shows under cx.
+//
+// Warning below the pictures attached to a message, before it is sent.
+func PicturesUnseen(cx *core.Scope, model string) string { return For(cx).PicturesUnseen(model) }
+
+// PicturesUnseen is the package's PicturesUnseen in the language of msgs.
+func (msgs Messages) PicturesUnseen(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PicturesUnseen(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "picturesUnseen", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PicturesUnseen; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "picturesUnseen", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PicturesUnseen; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(model) + " can't see pictures. It only learns where they are."
+		case "ja":
+			return model + " は画像を見られません。保存場所だけが伝わります。"
+		case "zh-Hans":
+			return model + " 看不了图片，只会得到图片的位置。"
+		}
+	}
+}
 
 // ContextCompactNow says "Compact context"
 // in the language the app shows under cx.

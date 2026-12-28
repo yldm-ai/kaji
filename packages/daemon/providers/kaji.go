@@ -268,17 +268,18 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	maps.Copy(given, req.Env)
 	maps.Copy(given, req.LaunchEnv)
 	config := svc.model(model)
-	ollama, window, isOllama, isFree, err := ollamaFor(ctx, svc, model)
+	ollama, err := ollamaFor(ctx, svc, model)
 	if err != nil {
 		return TurnResult{}, err
 	}
-	if isOllama {
+	if ollama.is {
 		// It is told how much to think in one way for all models, and not in the way of the service that made the model.
 		config.Provider = "ollama"
 	}
 	// Known, the agent sums the conversation up before it is full.
-	config.ContextWindow = window
-	p.knownModel(ctx, svc, &config, isFree)
+	config.ContextWindow = ollama.window
+	pictures := slices.ContainsFunc(req.Attachments, isPictureAttachment)
+	p.knownModel(ctx, svc, &config, ollama, pictures)
 	driver := &builtin.Driver{
 		Models:         func() []builtin.ModelConfig { return []builtin.ModelConfig{config} },
 		SessionsDir:    dir,
@@ -290,15 +291,15 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		// What the user set, not what a session was started with: another agent can start one.
 		Tools: turn.hostTools(newKajiWeb(req.Launch.Env, p.conf.Options)),
 	}
-	if ollama != nil {
-		driver.Client = &http.Client{Transport: ollama}
+	if ollama.turn != nil {
+		driver.Client = &http.Client{Transport: ollama.turn}
 	}
 	var skills []string
 	moreSkills := ""
 	// A turn that only names a branch has no work a skill could cover.
 	if req.Background != nil || req.Resume != nil {
 		home, _ := os.UserHomeDir()
-		skills, moreSkills = kajiSkills(req.Cwd, home, window)
+		skills, moreSkills = kajiSkills(req.Cwd, home, ollama.window)
 	}
 	sess, info, err := driver.Start(agent.StartOptions{
 		Dir:          req.Cwd,
@@ -318,7 +319,12 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		turn.heard = req.Resume.Metadata[refusedKey] == "off"
 	}
 
-	prompt := kajiPrompt(req.Cwd, req.Prompt, req.Attachments)
+	var prompt agent.Prompt
+	if pictures && !config.Images {
+		prompt = turn.promptWithoutPictures(ctx, p)
+	} else {
+		prompt = kajiPrompt(req.Cwd, req.Prompt, req.Attachments)
+	}
 	for {
 		if err := sess.Prompt(ctx, prompt); err != nil {
 			return turn.result(info.Cursor), err

@@ -83,7 +83,7 @@ func TestKajiKnowsAModelFromTheBestSource(t *testing.T) {
 	} {
 		config := svc.model(tc.model)
 		config.ContextWindow = tc.window
-		p.knownModel(t.Context(), svc, &config, tc.free)
+		p.knownModel(t.Context(), svc, &config, ollamaModel{free: tc.free}, false)
 		if got := fmt.Sprintf("%d %+v", config.ContextWindow, config.Pricing); len(got) < len(tc.want) || got[:len(tc.want)] != tc.want {
 			t.Errorf("%s: %s, want %s", tc.model, got, tc.want)
 		}
