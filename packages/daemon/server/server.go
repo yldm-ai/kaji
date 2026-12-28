@@ -2601,16 +2601,16 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 }
 
 // readTransfer reads the workspace file a client downloads, the version of it that meta.Blob names or the part that meta.Length asks for, and tells the size of the whole.
-func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) (data []byte, size int64, err error) {
+func (d *Daemon) readTransfer(ctx context.Context, client *wsClient, meta protocol.FileBeginMeta) (data []byte, size int64, err error) {
 	switch {
 	case meta.Picture != "":
 		data, err = d.sessions.Pictures(meta.SessionID).Read(meta.Picture, meta.MaxSide)
 	case meta.Blob != "":
 		data, err = d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
 	case meta.Length != 0:
-		return d.files.ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
+		return d.files.Through(d.readableTo(ctx, client)).ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
 	default:
-		data, err = d.files.ReadBytes(meta.Cwd, meta.Path)
+		data, err = d.files.Through(d.readableTo(ctx, client)).ReadBytes(meta.Cwd, meta.Path)
 		if err == nil && meta.MaxSide > 0 && !providers.MovingPicture(data) {
 			// Smaller only saves time, so what cannot be scaled goes as it is.
 			if small, err := providers.ScalePicture(data, meta.MaxSide); err == nil {
@@ -2815,7 +2815,7 @@ func (d *Daemon) sendFile(client *wsClient, streamID uint32, meta protocol.FileB
 	send := func(op protocol.FileTransferOpcode, payload []byte) {
 		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(op, streamID, payload))
 	}
-	data, size, err := d.readTransfer(context.Background(), meta)
+	data, size, err := d.readTransfer(context.Background(), client, meta)
 	if err != nil {
 		send(protocol.FileOpError, []byte(err.Error()))
 		return
@@ -3493,7 +3493,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Path string `json:"path"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		res, err := d.files.Read(req.Cwd, req.Path)
+		res, err := d.files.Through(d.readableTo(ctx, client)).Read(req.Cwd, req.Path)
 		d.sendSessionReply(client, protocol.MsgFileReadResp, sm.RequestID, res, err)
 
 	case protocol.MsgFileWriteReq:
