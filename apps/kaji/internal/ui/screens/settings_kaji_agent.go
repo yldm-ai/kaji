@@ -38,8 +38,8 @@ func sameKajiAgentService(apiA, urlA, apiB, urlB string) bool {
 	return origin(apiA, urlA) == origin(apiB, urlB)
 }
 
-// KajiAgentServiceForm sets the model service of the built-in agent, or of a profile that extends it. The saved key never comes back from the daemon, so its field starts empty.
-func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving *core.Signal[string], failed func(string)) core.Node {
+// KajiAgentServiceForm sets the model service of the built-in agent, or of a profile that extends it. The saved key never comes back from the daemon, so its field starts empty. opened returns whether what shows the form still shows it for this provider, as a late answer says nothing about the next one.
+func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving *core.Signal[string], opened func() (still func() bool), failed func(string)) core.Node {
 	option := func(name string) string {
 		value, _ := app.DaemonConfig.Get().Providers[id].Options[name].(string)
 		return strings.TrimSpace(value)
@@ -103,6 +103,7 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 		return strings.TrimSpace(protocol.KeptHeaderLines(app.DaemonConfig.Get().Providers[id].HeaderNames))
 	}
 	save := func() {
+		still := opened()
 		nextAPI, nextURL, nextKey := core.Untracked(cx, api), strings.TrimSpace(core.Untracked(cx, baseURL)), strings.TrimSpace(key.GetUntracked())
 		// The saved key belongs to the service it was entered for, so another service does not get it.
 		replaceKey := nextKey != "" || !core.Untracked(cx, sameService)
@@ -145,8 +146,13 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 			other.Set(false)
 			headersEdit.Set(nil)
 			key.Set("")
-			saving.Set("refresh")
+			if still() {
+				saving.Set("refresh")
+			}
 			app.RefreshProviderCatalog(id, func(err error) {
+				if !still() {
+					return
+				}
 				saving.Set("")
 				if err != nil {
 					failed(err.Error())

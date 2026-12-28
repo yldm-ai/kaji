@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"math"
@@ -1276,6 +1277,16 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		command, args, err := state.ParseCustomACPCommand(cmd)
 		if err != nil {
 			app.NotifyError(locales.SettingsProviderCustomInvalid(cx, err.Error()))
+			return
+		}
+		// A second provider under an ID takes the place of the first, also of one that comes with Kaji.
+		p := core.Untracked(cx, func() *protocol.ProviderSnapshotEntry { return app.ProviderByID(id) })
+		if p != nil || slices.ContainsFunc(app.DaemonConfig.GetUntracked().CustomACP, func(c protocol.CustomACPProviderConfig) bool { return c.ID == id }) {
+			label := id
+			if p != nil {
+				label = cmp.Or(p.Label, id)
+			}
+			app.NotifyError(locales.ShellShortcutTaken(cx, id, label))
 			return
 		}
 		app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) {

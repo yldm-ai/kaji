@@ -24,6 +24,8 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 	clients := core.NewSignalFunc(cx, []protocol.ConnectedClient(nil), nil)
 	devices := core.NewSignalFunc(cx, []protocol.AccessPrincipal(nil), nil)
 	invites := core.NewSignalFunc(cx, []protocol.PairingInvitation(nil), nil)
+	// clientsUnread and devicesUnread say why a list could not be read, "" once it was.
+	clientsUnread, devicesUnread := core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	preset := core.NewSignal(cx, protocol.PresetOperator)
 	created := core.NewSignal(cx, (*protocol.CreateInvitationResponse)(nil))
 	creating := core.NewSignal(cx, false)
@@ -47,7 +49,15 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 		l.invites, l.inviteErr = cl.ListInvitations(ctx)
 		return l, nil
 	}
+	why := func(err error) string {
+		if err == nil {
+			return ""
+		}
+		return err.Error()
+	}
 	show := func(l lists) {
+		clientsUnread.Set(why(l.clientsErr))
+		devicesUnread.Set(why(l.devErr))
 		if l.clientsErr == nil {
 			clients.Set(l.clients)
 		}
@@ -103,6 +113,8 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 
 	hostLoad(cx, app, func() {
 		clients.Set(nil)
+		clientsUnread.Set("")
+		devicesUnread.Set("")
 		devices.Set(nil)
 		invites.Set(nil)
 		created.Set(nil)
@@ -219,6 +231,12 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 					TestID:    "access-clients",
 					TitleFunc: func() string { return locales.AccessClientsTitle(cx) },
 					Children: []core.Node{
+						core.Show{
+							When: func() bool { return len(clients.Get()) == 0 && clientsUnread.Get() != "" },
+							Then: func(cx *core.Scope) core.Node {
+								return motion.FormRow{TitleFunc: clientsUnread.Get, TitleStyle: core.Style{Color: colors.Muted()}}
+							},
+						},
 						core.Each(clients.Get, func(c protocol.ConnectedClient) string { return c.SessionID },
 							func(cx *core.Scope, item func() protocol.ConnectedClient, _ func() int) core.Node {
 								c := item()
@@ -261,7 +279,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 							When: func() bool { return len(pairedDevices()) == 0 },
 							Then: func(cx *core.Scope) core.Node {
 								return motion.FormRow{
-									TitleFunc:  func() string { return locales.AccessNoDevices(cx) },
+									TitleFunc:  func() string { return cmp.Or(devicesUnread.Get(), locales.AccessNoDevices(cx)) },
 									TitleStyle: core.Style{Color: colors.Muted()},
 								}
 							},
@@ -294,7 +312,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 							When: func() bool { return len(mcpClients()) == 0 },
 							Then: func(cx *core.Scope) core.Node {
 								return motion.FormRow{
-									TitleFunc:  func() string { return locales.AccessMCPNone(cx) },
+									TitleFunc:  func() string { return cmp.Or(devicesUnread.Get(), locales.AccessMCPNone(cx)) },
 									TitleStyle: core.Style{Color: colors.Muted()},
 								}
 							},
