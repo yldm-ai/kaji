@@ -759,6 +759,12 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgRemoteSimulatorSetReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleRemoteWindowRPC(c, sm)
+	},
+		protocol.MsgRemoteWindowsReq,
+		protocol.MsgRemoteWindowFrontReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleRemoteDeviceRPC(c, sm)
 	},
 		protocol.MsgRemoteDevicePressReq,
