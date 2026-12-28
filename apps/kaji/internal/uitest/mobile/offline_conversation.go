@@ -5,6 +5,10 @@ package mobile
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,7 +83,14 @@ func MobileOfflineConversation(t *testing.T) {
 		t.Fatal("a computer that answers counts as offline")
 	}
 	app.SetEnvironment(core.Environment{Idiom: core.IdiomPhone, OS: core.OSIOS, Lifecycle: core.LifecycleBackground})
-	app.Settle()
+	// The files are written beside the app, so the next start waits for the one that holds the conversation.
+	app.WaitUntil(20*time.Second, func() bool {
+		paths, _ := filepath.Glob(filepath.Join(dir, "*", "*.json"))
+		return slices.ContainsFunc(paths, func(path string) bool {
+			data, _ := os.ReadFile(path)
+			return strings.Contains(string(data), `"rows"`) && strings.Contains(string(data), "Rename the parser")
+		})
+	})
 
 	app, st = start("ws://127.0.0.1:1/ws")
 	app.WaitUntil(20*time.Second, func() bool { return len(st.Sessions.GetUntracked()) == 2 })

@@ -362,9 +362,12 @@ func (k *PhoneCopyState) plan() {
 		return
 	}
 	k.due = true
-	k.app.Scope.AfterFunc(copiedDelay, func() {
-		k.due = false
-		k.write()
+	// The effect that plans a write stops the timers of its last run, so the timer belongs to the app.
+	k.app.Scope.Run(func() {
+		k.app.Scope.AfterFunc(copiedDelay, func() {
+			k.due = false
+			k.write()
+		})
 	})
 }
 
