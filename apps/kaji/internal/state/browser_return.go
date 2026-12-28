@@ -101,15 +101,26 @@ func (s *AppState) OpenSignIn(inKaji bool) {
 
 // openReturn carries the link's port to the computer under the same number, the only one the page returns to.
 func (b *BrowserState) openReturn(link SignInLink) (*signInReturn, error) {
-	// The same sign-in begun again takes the place of the one before.
-	b.endReturns(func(r *signInReturn) bool { return r.port == link.Port })
-	ln, err := listenExact(link.dest, link.Port)
-	if err != nil {
-		return nil, err
+	var f *browserForward
+	// The same sign-in begun again takes the place of the one before and keeps its listener: a closed one can answer for a moment longer, while a program this device starts still holds it, and the port would look taken.
+	b.returns = slices.DeleteFunc(b.returns, func(r *signInReturn) bool {
+		if r.port != link.Port || r.host != link.host || r.dest != link.dest {
+			return false
+		}
+		r.stop()
+		f = r.browserForward
+		return true
+	})
+	if f == nil {
+		b.endReturns(func(r *signInReturn) bool { return r.port == link.Port })
+		ln, err := listenExact(link.dest, link.Port)
+		if err != nil {
+			return nil, err
+		}
+		f = &browserForward{app: b.app, host: link.host, dest: link.dest, port: link.Port, local: link.Port, listener: ln}
+		f.ctx, f.cancel = context.WithCancel(context.Background())
+		go f.serve(ln)
 	}
-	f := &browserForward{app: b.app, host: link.host, dest: link.dest, port: link.Port, local: link.Port, listener: ln}
-	f.ctx, f.cancel = context.WithCancel(context.Background())
-	go f.serve(ln)
 	r := &signInReturn{browserForward: f}
 	r.stop = b.app.Scope.AfterFunc(returnTime, func() { b.endReturns(func(o *signInReturn) bool { return o == r }) })
 	b.returns = append(b.returns, r)
