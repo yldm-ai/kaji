@@ -49,7 +49,7 @@ func VisualShareDialog(cx *core.Scope, f *reviewdata.ShareForm, shut func()) cor
 		Children: []core.Node{core.Show{When: shared, Then: func(cx *core.Scope) core.Node {
 			row := func(id string, text func() string, press func()) core.Node {
 				value := theme.Textf(text, 12.5, ui.Regular, colors.Text)
-				value.TestID, value.Selectable = id, true
+				value.TestID, value.Selectable = id, core.SelectableOn
 				value.Style.FontFamily, value.Style.FlexGrow, value.Style.FlexShrink = ui.Mono, 1, core.Shrink(1)
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{value,
 					motion.IconButton{TestID: id + "-copy", Icon: lucide.Copy, Size: 26, LabelFunc: func() string { return locales.ActionCopy(cx) }, OnPress: press}}}

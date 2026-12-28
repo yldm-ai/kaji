@@ -3,6 +3,7 @@ package reviewdata
 import (
 	"crypto/rand"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -151,7 +152,7 @@ func (f *ShareForm) Short() bool {
 }
 
 func (f *ShareForm) ShortHint() string {
-	return locales.VisualShareShort(f.Cx, protocol.MinSharedPagePasscode)
+	return locales.VisualShareShort(f.Cx, strconv.Itoa(protocol.MinSharedPagePasscode))
 }
 
 // Warnings say what to look at before the page is public (tracked).
