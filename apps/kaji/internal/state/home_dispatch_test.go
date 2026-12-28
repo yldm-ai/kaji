@@ -55,7 +55,7 @@ func TestNewTaskWaitsForDirectory(t *testing.T) {
 			s.NewWorkspaceOpen = core.NewSignal(s.Scope, false)
 			s.Projects.Set(nil)
 			h.Show(true)
-			if s.NewWorkspaceOpen.GetUntracked() {
+			if h.DirectoryReady() || s.NewWorkspaceOpen.GetUntracked() {
 				t.Fatal("opened a dialog before the first directory arrived")
 			}
 			switch action {
@@ -67,7 +67,7 @@ func TestNewTaskWaitsForDirectory(t *testing.T) {
 				s.ActiveHostID.Set("remote")
 			}
 			h.directoryLoaded()
-			if s.NewWorkspaceOpen.GetUntracked() != (action == "empty") || h.FocusDispatch.GetUntracked() != (action == "existing") {
+			if !h.DirectoryReady() || s.NewWorkspaceOpen.GetUntracked() != (action == "empty") || h.FocusDispatch.GetUntracked() != (action == "existing") {
 				t.Fatal("new task did not respect the loaded directory or newer navigation")
 			}
 		})

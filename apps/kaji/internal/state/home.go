@@ -724,7 +724,7 @@ type HomeState struct {
 	quick          *core.Signal[QuickAnswer]
 	QuickShown     *core.Signal[bool]
 	interaction    uint64
-	directoryReady bool
+	directoryReady *core.Signal[bool]
 	// answered is set once the active host answered, or refused, the first reading of its lists: until then empty lists say nothing about it.
 	answered           *core.Signal[bool]
 	pendingNewTaskHost string
@@ -794,6 +794,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		quick:          core.NewSignal(cx, QuickAnswer{}),
 		QuickShown:     core.NewSignal(cx, false),
 		answered:       core.NewSignal(cx, false),
+		directoryReady: core.NewSignal(cx, false),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
 		Worktree:       core.NewSignal(cx, false),
@@ -991,7 +992,7 @@ func (h *HomeState) Show(dispatch bool) {
 		return
 	}
 	if len(h.app.Projects.GetUntracked()) == 0 && len(h.app.Workspaces.GetUntracked()) == 0 {
-		if !h.directoryReady {
+		if !h.directoryReady.GetUntracked() {
 			h.pendingNewTaskHost = h.app.ActiveHostID.GetUntracked()
 			return
 		}
@@ -1010,9 +1011,12 @@ func (h *HomeState) Starting() bool {
 	return false
 }
 
+// DirectoryReady distinguishes a confirmed empty directory from a host still loading its projects (tracked).
+func (h *HomeState) DirectoryReady() bool { return h.directoryReady.Get() }
+
 // An empty startup cache says nothing about the connected host. Resolve the request once both lists arrive.
 func (h *HomeState) directoryLoaded() {
-	h.directoryReady = true
+	h.directoryReady.Set(true)
 	host := h.pendingNewTaskHost
 	h.pendingNewTaskHost = ""
 	if host != "" && host == h.app.ActiveHostID.GetUntracked() && h.app.HomeShown() && !h.app.NewWorkspaceOpen.GetUntracked() {

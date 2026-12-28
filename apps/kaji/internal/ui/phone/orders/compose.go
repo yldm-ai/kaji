@@ -569,7 +569,7 @@ func (w *WorkCompose) ready() bool {
 	switch {
 	case to.BotID != "":
 		b := w.bot(to.BotID)
-		return b.ID != "" && !b.Paused && w.App.Bots.BotSessions() && !h.Uploading() && (h.Project() != nil || len(h.Attachments()) == 0)
+		return b.ID != "" && !b.Paused && w.App.Bots.BotSessions() && !h.Uploading() && (h.Project() != nil || h.DirectoryReady() && len(h.Attachments()) == 0)
 	case !to.Order() && to.Key != WorkAll:
 		return !w.App.Bots.BotSessions() && h.Project() != nil && !h.Uploading()
 	case w.Desk.Deps.Game.Busy.Get() || !w.Desk.Deps.Game.Ready.Get():

@@ -1359,7 +1359,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ConnHelp.Set("")
 				s.ConnError.Set("")
 				s.RefusedHostID.Set("")
-				s.Home.directoryReady = false
+				s.Home.directoryReady.Set(false)
 				s.Home.answered.Set(false)
 				s.swapHostLists(shown.ID)
 				s.StudioCompany.reset()
