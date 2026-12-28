@@ -11,6 +11,7 @@ A long reply that arrived while the phone was in the pocket had to be searched f
 - The phone keeps the same kind of read mark as the desktop, `workspace.Reading`. A conversation counts as read while it is the page on top, the app is not in the background and the computer answers. The line and its count come from `chatview.PhoneUnread`, which counts prompts and replies and not the steps between them.
 - The button over the line goes as soon as the line has been seen. The way down says how many messages arrived below.
 - `AppState.ShareFiles` fetches the files first and opens the system's share sheet once all are there. A file that is missing or larger than a download may be stops the whole share, so nobody sends half of what they chose.
+- A text that is shared goes through `protocol.MaskKeys`, as the export of a conversation does, and so does the connection log. Copying stays as it reads.
 - Files are chosen with a mark in the place of their icon and stay chosen across folders. The bar under the list shares or attaches them.
 - Videos have a row of their own that uses the system's picker for media, which leaves them on disk. Pictures keep the picker that makes them smaller.
 - Holding the microphone takes a message (`state.HoldTalk`). It uses the engine dictation is set to. The words stay in a card over the message box until the microphone is let go: anywhere they are sent, on Edit they go into the message box, on Cancel they are dropped.

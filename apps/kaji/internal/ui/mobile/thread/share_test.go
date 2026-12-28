@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,14 +17,17 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TestPhoneSharesAReply hands a reply to another app from its menu, as it reads.
+// TestPhoneSharesAReply hands a reply to another app from its menu, as it reads but for an access key in it.
 func TestPhoneSharesAReply(t *testing.T) {
-	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, loginTurn(), PhoneView)
+	turn := loginTurn()
+	reply := turn[len(turn)-1].Text
+	turn[len(turn)-1].Text = reply + "\n\nThe key was ghp_" + strings.Repeat("a1", 18) + "."
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, turn, PhoneView)
 	s.LongPress("text:/Found it: two requests/")
 	s.WaitFor("id:message-share", 3*time.Second)
 	s.Press("id:message-share")
 	s.Settle()
-	want := loginTurn()[len(loginTurn())-1].Text
+	want := reply + "\n\nThe key was " + protocol.RedactedMarker(protocol.MaskedKey) + "."
 	if len(s.Shares) != 1 || s.Shares[0].Text != want || len(s.Shares[0].Files) != 0 {
 		t.Fatalf("shared %+v, want the text %q", s.Shares, want)
 	}

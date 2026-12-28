@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // connLogLimit is how many events the connection log keeps, the newest.
@@ -88,11 +89,11 @@ func (s *AppState) logConnection(cx *core.Scope) {
 	})
 }
 
-// ShareConnLog hands the log of the last span to another app of this device as a file.
+// ShareConnLog hands the log of the last span to another app of this device as a file, without the access keys that a reason of a failure may quote.
 func (s *AppState) ShareConnLog(span time.Duration) {
 	cx := s.Scope
 	now := cx.WallTime()
 	head := fmt.Sprintf("Kaji %s, server %s\nWritten %s\n\n", core.App().Version, s.ServerInfo.GetUntracked().Version, now.Format(time.RFC3339))
 	text := core.Untracked(cx, func() string { return s.ConnLog.Text(now, span) })
-	s.share(core.ShareOptions{Files: []core.SharedFile{{Name: "kaji-connection-" + now.Format("20060102-150405") + ".log", Data: []byte(head + text)}}})
+	s.share(core.ShareOptions{Files: []core.SharedFile{{Name: "kaji-connection-" + now.Format("20060102-150405") + ".log", Data: []byte(protocol.MaskKeys(head + text))}}})
 }

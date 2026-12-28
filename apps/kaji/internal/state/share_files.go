@@ -52,8 +52,8 @@ func (s *AppState) ShareFiles(files []protocol.FileEntry) {
 	}()
 }
 
-// ShareText hands a text to another app of this device.
-func (s *AppState) ShareText(text string) { s.share(core.ShareOptions{Text: text}) }
+// ShareText hands a text to another app of this device, without the access keys in it.
+func (s *AppState) ShareText(text string) { s.share(core.ShareOptions{Text: protocol.MaskKeys(text)}) }
 
 func (s *AppState) share(o core.ShareOptions) {
 	s.Scope.Share(o, func(_ bool, err error) {
