@@ -90,6 +90,7 @@ func settingsBackupModels(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			return out
 		}, nil)
+		listLen := core.NewMemo(cx, func() int { return len(list()) }).Get
 		return motion.FormSection{
 			TestID:     "settings-backup-models",
 			TitleFunc:  func() string { return locales.BackupModelsTitle(cx) },
@@ -109,7 +110,7 @@ func settingsBackupModels(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{When: func() bool { return app.ServerInfo.Get().Features.BackupModels }, Then: func(cx *core.Scope) core.Node {
 					return core.Group{
 						core.Each(list, protocol.BackupModel.String, func(cx *core.Scope, item func() protocol.BackupModel, index func() int) core.Node {
-							return backupModelRow(cx, app, item, index, list)
+							return backupModelRow(cx, app, item, index, listLen)
 						}),
 						settingItem(cx, app, "backup-models.add", motion.FormRow{
 							TitleFunc: func() string { return locales.BackupModelsAdd(cx) },
@@ -119,7 +120,7 @@ func settingsBackupModels(cx *core.Scope, app *state.AppState) core.Node {
 								PlaceholderFunc: func() string { return locales.MetadataModelPlaceholder(cx) },
 								Value:           func() string { return "" },
 								Searchable:      true,
-								Disabled:        func() bool { return len(list()) >= protocol.MaxBackupModels },
+								Disabled:        func() bool { return listLen() >= protocol.MaxBackupModels },
 								OptionsFunc:     availableOptions.Get,
 								OnChange: func(v string) {
 									if b := backupModelOf(v); b.Provider != "" {
@@ -140,11 +141,11 @@ func backupModelOf(option string) protocol.BackupModel {
 	return protocol.BackupModel{Provider: provider, Model: model}
 }
 
-func backupModelRow(cx *core.Scope, app *state.AppState, item func() protocol.BackupModel, index func() int, listFn func() []protocol.BackupModel) core.Node {
+func backupModelRow(cx *core.Scope, app *state.AppState, item func() protocol.BackupModel, index func() int, listLen func() int) core.Node {
 	b := core.Untracked(cx, item)
 	id := b.Provider + "-" + b.Model
-	name := func() string { return app.ModelTitle(b.Provider, b.Model) }
-	last := func() bool { return index() == len(listFn())-1 }
+	name := core.NewMemo(cx, func() string { return app.ModelTitle(b.Provider, b.Model) }).Get
+	last := func() bool { return index() == listLen()-1 }
 	edit := func(fn func([]protocol.BackupModel, int) []protocol.BackupModel) func() {
 		return func() {
 			list := slices.Clone(app.DaemonConfig.GetUntracked().BackupModels)

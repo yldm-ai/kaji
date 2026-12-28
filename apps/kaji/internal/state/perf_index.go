@@ -259,6 +259,7 @@ type sessionUpsertDelta struct {
 	newBadge       bool
 	prevRetireKind string
 	newRetireKind  string
+	workUnchanged  bool
 }
 
 // badgeWSIndex caches non-archived, non-snoozed workspace indices for O(A) zero-alloc badge counting while Workspaces does not change and no snooze wakes, plus an O(1) fast path when a single session upserts in place without changing badge eligibility. UI goroutine only.
