@@ -56,7 +56,7 @@ func TestPagesCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.cl.WaitForFinish(d.ctx, res.Session.ID, time.Minute); err != nil {
+	if _, err := d.cl.WaitForFinish(d.ctx, res.Session.ID, 60_000); err != nil {
 		t.Fatal(err)
 	}
 	addr := d.Addr()
