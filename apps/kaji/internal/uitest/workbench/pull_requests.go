@@ -194,7 +194,7 @@ func PullRequests(t *testing.T) {
 	}
 	search("#8100")
 	app.Find("id:pulls-open-gpui-kit-8100")
-	app.Screenshot("pull-requests/06-number")
+	app.Screenshot("pull-requests/08-number")
 	app.Press("id:pulls-open-nsh-8100")
 	app.WaitFor("id:pull-merged-nsh-8100", 10*time.Second)
 	if app.Exists("id:pulls-open-nsh-8100") {
@@ -204,7 +204,7 @@ func PullRequests(t *testing.T) {
 	expect("pull-block", "This pull request is no longer open")
 	expect("pulls-summary", "1 conflict · 1 stale · 4 in total")
 	app.Settle()
-	app.Screenshot("pull-requests/07-opened")
+	app.Screenshot("pull-requests/09-opened")
 	app.Press("id:pulls-search-toggle")
 	search("https://github.com/acme/gpui-kit/pull/5259")
 	only("an address", "gpui-kit-5259")
