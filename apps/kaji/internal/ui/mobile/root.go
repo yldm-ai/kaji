@@ -51,6 +51,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	// The page the last launch ended on is not where the next one starts: what waits for the user is. Only a conversation the system closed in the background comes back (WatchReturn).
 	stack.SelectMobileTab(navigation.MobileTabControl)
 	motion.Flat.Provide(cx, func() bool { return true })
+	phone.ProvideOverlays(cx)
 	approot.FollowPreferences(cx, app, palette.PhoneTheme)
 
 	welcome(cx, app)

@@ -381,7 +381,7 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 			OnOpen: func() { listed.Set(true) }, OnClose: func() { listed.Set(false) },
 			PopupStyle: core.Style{MaxHeight: core.Pt(236), Padding: core.Symmetric(6, 0), Overflow: core.Hidden, BorderWidth: 1}.Merge(phone.Rounded(phone.RadiusCard)),
 			PopupStyleFunc: func() core.Style {
-				return core.Style{Width: core.Pt(min(c.width.Get()-16, phone.MaxWidth)), Background: colors.Surface2(), BorderColor: colors.Line()}
+				return core.Style{Width: core.Pt(min(c.width.Get()-16, phone.MaxWidth)), BorderColor: colors.Line()}.Merge(phone.SheetStyle(cx, colors))
 			},
 			ItemStyle: core.Style{MinHeight: core.Pt(52), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(4, 14)},
 			ItemStyleFunc: func() core.Style {
@@ -464,7 +464,7 @@ func (c *phoneComposer) stop(cx *core.Scope, disc bool) core.Node {
 			st = core.Style{Opacity: core.Alpha(.4)}
 		}
 		if disc {
-			st = st.Merge(phone.GlassStyle(cx, colors))
+			st = st.Merge(phone.GlassControl(cx, colors))
 		}
 		return st
 	}, Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), CornerRadius: 4}, StyleFunc: theme.Filled(colors.Danger)}}}

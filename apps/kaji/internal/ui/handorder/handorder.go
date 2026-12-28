@@ -107,7 +107,7 @@ func (r Row) Grip(cx *core.Scope, label func() string, number bool) core.Node {
 // Menu opens the row's places on a right click, the menu key or a long press on trigger.
 func (r Row) Menu(cx *core.Scope, style core.Style, trigger core.Node) core.Node {
 	open := core.NewSignal(cx, false)
-	return ui.ContextMenu{
+	return motion.ContextMenu{
 		TestID: r.List + "-menu-" + r.ID, Style: style, Trigger: trigger,
 		Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v && !r.disabled() && len(r.IDs()) > 1) },
 		Children: r.Items(cx, func() { open.Set(false) }),

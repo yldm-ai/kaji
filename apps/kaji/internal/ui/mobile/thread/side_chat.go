@@ -91,6 +91,6 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 				}}
 			}},
 			switchRow(cx, "side-chat-allow-changes", reviewdata.Saying(cx, locales.SideChatAllowChanges), func() bool { return !side().ReadOnly }, func(on bool) { app.AllowSideChatChanges(shown.GetUntracked(), on) }),
-			phone.Composer{TestID: "side-chat-composer", SendID: "side-chat-send", Value: func() string { return app.SideChatText(shown.Get()) }, OnChange: func(text string) { app.SetSideChatText(shown.GetUntracked(), text) }, Placeholder: reviewdata.Saying(cx, locales.SideChatPlaceholder), SendLabel: reviewdata.Saying(cx, locales.SessionSend), Disabled: func() bool { return !phone.Online(app) }, OnSend: send},
+			phone.Composer{OnSheet: true, TestID: "side-chat-composer", SendID: "side-chat-send", Value: func() string { return app.SideChatText(shown.Get()) }, OnChange: func(text string) { app.SetSideChatText(shown.GetUntracked(), text) }, Placeholder: reviewdata.Saying(cx, locales.SideChatPlaceholder), SendLabel: reviewdata.Saying(cx, locales.SessionSend), Disabled: func() bool { return !phone.Online(app) }, OnSend: send},
 		}}
 }

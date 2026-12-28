@@ -23,7 +23,7 @@ import (
 
 // PhoneBot is the page of the selected bot, whose ID is id.
 func PhoneBot(cx *core.Scope, app *state.AppState, id string) core.Node {
-	return phone.PushPage(cx, func(cx *core.Scope) core.Node {
+	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 		confirms := screens.NewBotsConfirms(cx)
 		// The page keeps its bot on its way out, when nothing is selected any more.
 		kept := protocol.Bot{ID: id}
@@ -51,7 +51,7 @@ func PhoneBot(cx *core.Scope, app *state.AppState, id string) core.Node {
 
 // PhoneGroup is the page of the selected bot group, whose ID is id.
 func PhoneGroup(cx *core.Scope, app *state.AppState, id string) core.Node {
-	return phone.PushPage(cx, func(cx *core.Scope) core.Node {
+	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 		confirms, g := screens.NewBotsConfirms(cx), screens.NewBotGroupPage(cx, app, id)
 		var kept protocol.BotGroup
 		var with []protocol.Bot
