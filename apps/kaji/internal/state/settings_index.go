@@ -128,6 +128,7 @@ var SettingsIndex = []SettingEntry{
 	{"updates.check", SettingsGeneral, locales.Messages.SettingsCheckUpdates, []string{"update", "version"}},
 	{"updates.mode", SettingsGeneral, locales.Messages.UpdateMode, []string{"update", "automatic"}},
 	{"updates.channel", SettingsGeneral, locales.Messages.UpdateChannel, []string{"update", "beta", "stable"}},
+	{"general.keep-conversations", SettingsGeneral, locales.Messages.SettingsKeepConversations, []string{"offline", "privacy", "cache", "storage", "conversations"}},
 	{"general.crash-reports", SettingsGeneral, locales.Messages.SettingsCrashReports, []string{"privacy", "sentry", "errors", "telemetry"}},
 
 	{"appearance.theme", SettingsAppearance, locales.Messages.SettingsTheme, []string{"dark", "light", "theme"}},
@@ -334,6 +335,8 @@ func (s *AppState) HasSetting(id string) bool {
 		return s.Cloudflare != nil
 	case "general.crash-reports":
 		return errtrack.Supported
+	case "general.keep-conversations":
+		return s.PhoneCopy.Supported()
 	case "appearance.dock":
 		return s.Scope.Env().Desktop() && s.Scope.Env().OS() == core.OSMacOS
 	case "notifications.finished-every":

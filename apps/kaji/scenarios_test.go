@@ -304,6 +304,7 @@ func TestKajiMobileAppIconMenu(t *testing.T)              { mobile.MobileAppIcon
 func TestKajiMobileTwoColumns(t *testing.T)               { mobile.MobileTwoColumns(t) }
 func TestKajiMobileChangesMessages(t *testing.T)          { mobile.MobileChangesMessages(t) }
 func TestKajiMobileHostSwitch(t *testing.T)               { mobile.MobileHostSwitch(t) }
+func TestKajiMobileOfflineConversation(t *testing.T)      { mobile.MobileOfflineConversation(t) }
 
 func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }
 func TestKajiChildApprovalsInParent(t *testing.T) { navigation.ChildApprovalsInParent(t) }

@@ -2145,6 +2145,8 @@ const (
 	textSettingsShowInDockDetail
 	textSettingsStartHidden
 	textSettingsPrivacy
+	textSettingsKeepConversations
+	textSettingsKeepConversationsDetail
 	textSettingsCrashReports
 	textSettingsCrashReportsDetail
 	textTailnetSignIn
@@ -3676,6 +3678,7 @@ const (
 	textArchiveUnreadable
 	textArchiveEmpty
 	textEditorWebPreviewUnavailable
+	textThreadNotKept
 	textExplorerNewFolder
 	textExplorerDuplicate
 	textExplorerToTrash
@@ -6544,6 +6547,8 @@ var keyOfText = [numTexts]string{
 	"settingsShowInDockDetail",
 	"settingsStartHidden",
 	"settingsPrivacy",
+	"settingsKeepConversations",
+	"settingsKeepConversationsDetail",
 	"settingsCrashReports",
 	"settingsCrashReportsDetail",
 	"tailnetSignIn",
@@ -8075,6 +8080,7 @@ var keyOfText = [numTexts]string{
 	"archiveUnreadable",
 	"archiveEmpty",
 	"editorWebPreviewUnavailable",
+	"threadNotKept",
 	"explorerNewFolder",
 	"explorerDuplicate",
 	"explorerToTrash",
@@ -10941,6 +10947,8 @@ Show Kaji in the Dock
 Without it, Kaji is in the menu bar only, and not in the app switcher.
 Start without a window at login
 Privacy
+Keep conversations on this device
+You can read the last messages while a computer is offline. Turning this off deletes them.
 Send crash reports
 Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.
 Sign in to Tailscale
@@ -12472,6 +12480,7 @@ This archive holds too many files to list.
 This archive could not be read.
 This archive is empty.
 Web preview is not available on this device.
+This conversation is not on this device yet. Open it once while the computer is online.
 New folder
 Duplicate
 It goes to the trash.
@@ -15338,6 +15347,8 @@ Dock に Kaji を表示
 オフにすると、Kaji はメニューバーだけに表示され、アプリスイッチャーにも出ません。
 ログイン時はウインドウを開かずに起動
 プライバシー
+この端末に会話を保存
+コンピュータがオフラインの間も最近のメッセージを読めます。オフにすると削除されます。
 クラッシュレポートを送信
 アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。
 Tailscale にログイン
@@ -16869,6 +16880,7 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 このアーカイブを読み取れませんでした。
 このアーカイブは空です。
 このデバイスでは Web プレビューを利用できません。
+この会話はまだこの端末にありません。コンピュータがオンラインのときに一度開いてください。
 新規フォルダ
 複製
 ゴミ箱に移動します。
@@ -19735,6 +19747,8 @@ Kaji
 关闭后，Kaji 只在菜单栏显示，也不会出现在应用切换器中。
 登录时启动后不打开窗口
 隐私
+在此设备上保留对话
+电脑离线时仍可阅读最近的消息。关闭后会立即删除。
 发送崩溃报告
 报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。
 登录 Tailscale
@@ -21266,6 +21280,7 @@ Kaji 会选择一个可用的快速模型
 无法读取这个压缩包。
 这个压缩包是空的。
 此设备不支持网页预览。
+此设备上还没有这个对话。请在电脑在线时打开一次。
 新建文件夹
 创建副本
 会移到废纸篓。
@@ -35642,6 +35657,30 @@ func SettingsPrivacy(cx *core.Scope) string { return textFor(cx, textSettingsPri
 
 // SettingsPrivacy is the package's SettingsPrivacy in the language of msgs.
 func (msgs Messages) SettingsPrivacy() string { return msgs.text(textSettingsPrivacy) }
+
+// SettingsKeepConversations says "Keep conversations on this device"
+// in the language the app shows under cx.
+//
+// Switch of the phone and tablet app.
+func SettingsKeepConversations(cx *core.Scope) string {
+	return textFor(cx, textSettingsKeepConversations)
+}
+
+// SettingsKeepConversations is the package's SettingsKeepConversations in the language of msgs.
+func (msgs Messages) SettingsKeepConversations() string {
+	return msgs.text(textSettingsKeepConversations)
+}
+
+// SettingsKeepConversationsDetail says "You can read the last messages while a computer is offline. Turning this off deletes them."
+// in the language the app shows under cx.
+func SettingsKeepConversationsDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsKeepConversationsDetail)
+}
+
+// SettingsKeepConversationsDetail is the package's SettingsKeepConversationsDetail in the language of msgs.
+func (msgs Messages) SettingsKeepConversationsDetail() string {
+	return msgs.text(textSettingsKeepConversationsDetail)
+}
 
 // SettingsCrashReports says "Send crash reports"
 // in the language the app shows under cx.
@@ -58711,6 +58750,15 @@ func (msgs Messages) FileOfflineUnavailable(path string) string {
 		}
 	}
 }
+
+// ThreadNotKept says "This conversation is not on this device yet. Open it once while the computer is online."
+// in the language the app shows under cx.
+//
+// Shown in place of the messages of a conversation while its computer does not answer.
+func ThreadNotKept(cx *core.Scope) string { return textFor(cx, textThreadNotKept) }
+
+// ThreadNotKept is the package's ThreadNotKept in the language of msgs.
+func (msgs Messages) ThreadNotKept() string { return msgs.text(textThreadNotKept) }
 
 // ExplorerNewFolder says "New folder"
 // in the language the app shows under cx.
