@@ -3609,6 +3609,18 @@ settingsToolGroupBrowser:
   message: 浏览器
 settingsToolGroupVisuals:
   message: "可视化回复"
+settingsPictures:
+  message: "图片"
+settingsPicturesService:
+  message: "制作图片的服务"
+settingsPicturesServiceDetail:
+  message: "通过 OpenAI 的 Images API 为会话制作和编辑图片。描述文字和要编辑的图片会发送给它。"
+settingsPicturesModel:
+  message: "模型"
+settingsPicturesKey:
+  message: "密钥"
+settingsPicturesKeyKept:
+  message: "主机保存着一个密钥"
 settingsToolGroupVisualsDesc:
   message: "会话在对话中展示的图表、表格和示意图"
 composerSubagents:

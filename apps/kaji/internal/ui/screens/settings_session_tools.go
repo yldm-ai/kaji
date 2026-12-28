@@ -44,6 +44,9 @@ func settingsSessionTools(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
+	noVisuals := func() bool {
+		return toolsOff() || !app.DaemonConfig.Get().KajiToolGroupEnabled(protocol.KajiToolGroupVisuals)
+	}
 	return hostSettings(cx, app, motion.FormSection{
 		TitleFunc: sectionTitle(cx, locales.SettingsSessionTools),
 		Children: []core.Node{
@@ -91,5 +94,5 @@ func settingsSessionTools(cx *core.Scope, app *state.AppState) core.Node {
 				func() string { return locales.SettingsToolGroupVisuals(cx) },
 				func() string { return locales.SettingsToolGroupVisualsDesc(cx) }),
 		},
-	})
+	}, picturesSection(cx, app, noVisuals))
 }

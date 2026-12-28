@@ -191,8 +191,9 @@ var toolPermissions = map[string]protocol.DaemonPermission{
 	"browser_save_download": protocol.PermWorkspaceWrite,
 	"browser_export":        protocol.PermWorkspaceWrite,
 
-	// Visuals. render_visual is only registered for Kaji sessions, so outside principals never see it.
+	// Visuals. They are only registered for Kaji sessions, so outside principals never see them.
 	"render_visual": protocol.PermWorkspaceWrite,
+	"make_picture":  protocol.PermWorkspaceWrite,
 }
 
 // principalAllows reports whether p may use the named tool; unclassified tools are denied.

@@ -508,6 +508,11 @@ func Start(opts Options) (*Daemon, error) {
 	if err := d.useSpeechKey(); err != nil {
 		d.logger().Warn("the key of the speech service is not in use", "err", err)
 	}
+	if key, err := d.pictureKey(cfgMgr.Config().Pictures); err != nil {
+		d.logger().Warn("the service for pictures is not in use", "err", err)
+	} else {
+		d.secrets.Mask(pictureKeyName, key)
+	}
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.git.WorktreeRoot, d.git.BranchPrefix, d.git.Base = d.worktreeRoot, d.branchPrefix, d.baseBranch
 	d.imports = d.newProjectImports()
@@ -627,6 +632,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
 		Profiles:       d.profiles,
 		Prompts:        d.prompts,
+		Pictures:       d.pictureService,
 		Reviews:        d.reviews,
 		Workflows:      d.workflows,
 		ChangeRequests: d.cr.watches,
@@ -1542,6 +1548,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Proxy:                    true,
 			ProxyTest:                true,
 			OwnCertificates:          true,
+			PictureService:           true,
 			WorktreeFolder:           true,
 			ArchiveFinished:          true,
 			GitDefaults:              true,
@@ -3599,9 +3606,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies, addresses, computer_use_asks, kaji_tool_search or agent_idle_minutes sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, pictures, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies, addresses, computer_use_asks, kaji_tool_search or agent_idle_minutes sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Pictures: current.Pictures, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
@@ -3609,6 +3616,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var proxy *url.URL
 		if err == nil {
 			proxy, err = takeProxyPassword(&next.Proxy)
+		}
+		pictureKey := ""
+		if err == nil {
+			pictureKey, err = takePictureKey(&next.Pictures)
 		}
 		if err == nil {
 			err = checkCertificates(&next.Proxy, current.Proxy)
@@ -3634,7 +3645,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			go d.followBaseBranch(context.WithoutCancel(ctx))
 		}
 		if err == nil {
-			err = d.useProxy(proxy)
+			err = errors.Join(d.useProxy(proxy), d.keepPictureKey(saved.Pictures, pictureKey))
 			if e := d.useCertificates(); e != nil {
 				if saved.Proxy.CAFile != current.Proxy.CAFile {
 					err = errors.Join(err, e)
