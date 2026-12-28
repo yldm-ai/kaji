@@ -68,6 +68,11 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 		return companydata.EqualProject(*a, *b)
 	})
 
+	isCompact := core.NewMemo(cx, func() bool { return Pages.Use(cx) != nil })
+	// On a phone the projects are a list and a project's details open in its place (state.ShellUIState.DetailOpen), with back to the list.
+	detailOpen := app.Shell.DetailOpen
+	editing := core.NewSignal(cx, editOnOpen)
+
 	// The projects are read again whenever the app refreshes, which must not take what is being changed.
 	var loaded struct {
 		id, name, setup, shared, shipPrompt string
@@ -78,6 +83,13 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 	cx.Effect(func() {
 		p := selectedProj.Get()
 		cx.Untrack(func() {
+			if p != nil && loaded.id != "" && p.ID != loaded.id && loaded.id == app.SelectedProjID.GetUntracked() {
+				// The chosen project is gone, and its details would show the first one instead.
+				editing.Set(false)
+				if isCompact.GetUntracked() {
+					detailOpen.Set(false)
+				}
+			}
 			if p != nil {
 				same := p.ID == loaded.id
 				loaded.id = p.ID
@@ -96,11 +108,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 		})
 	})
 
-	isCompact := core.NewMemo(cx, func() bool { return Pages.Use(cx) != nil })
-	// On a phone the projects are a list and a project's details open in its place (state.ShellUIState.DetailOpen), with back to the list.
-	detailOpen := app.Shell.DetailOpen
 	listLevel := func() bool { return !isCompact.Get() || !detailOpen.Get() }
-	editing := core.NewSignal(cx, editOnOpen)
 	removing, removeOpen := core.NewSignalFunc(cx, protocol.Project{}, nil), core.NewSignal(cx, false)
 	detailShown := func() bool {
 		if isCompact.Get() {
@@ -369,11 +377,17 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																					OnPress: func() {
 																						p := selectedProj.GetUntracked()
 																						cl := app.Client()
-																						if p == nil || cl == nil {
+																						if p == nil {
+																							return
+																						}
+																						if cl == nil {
+																							app.NotifyError(locales.DaemonNotConnected(cx))
 																							return
 																						}
 																						updated := *p
-																						updated.Name = strings.TrimSpace(nameDraft.GetUntracked())
+																						// A project without a name could not be told from the others.
+																						updated.Name = cmp.Or(strings.TrimSpace(nameDraft.GetUntracked()), p.Name)
+																						nameDraft.Set(updated.Name)
 																						updated.WorktreeSetup = strings.TrimSpace(setupDraft.GetUntracked())
 																						updated.SharedPaths = shellkit.ParseSharedPaths(sharedDraft.GetUntracked())
 																						updated.ShipMode = shipModeDraft.GetUntracked()
@@ -486,6 +500,7 @@ func projectRemoveDialog(cx *core.Scope, app *state.AppState, project func() pro
 					open.Set(false)
 					cl, id := app.Client(), core.Untracked(cx, project).ID
 					if cl == nil {
+						app.NotifyError(locales.DaemonNotConnected(cx))
 						return
 					}
 					go func() {

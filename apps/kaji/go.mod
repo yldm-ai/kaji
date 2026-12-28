@@ -19,16 +19,16 @@ require (
 	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b // carries nsgo-dev/nsgo#6534, which studioapp needs on macOS and NSGo's main does not have yet
-	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261227074329-3865bde18295
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228025007-7e8f0f600677
+	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261228010849-b6f7cf3e8637
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227115249-1909e5eeaedc
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261226231511-d73002638a6d
-	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261227090954-095140850168
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261228022348-ca692fe0261e
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228014932-765b918da546
+	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261228015529-22a91ab59604
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261227024219-bdf8ad7761e4
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226192416-a2262feb0f79
-	github.com/nsgo-dev/nsgo-rich v0.0.0-20261226231718-74c263ca9ec5
-	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226180838-33da44e9e9bc
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261228004450-99eaf5199e05
+	github.com/nsgo-dev/nsgo-rich v0.0.0-20261227160142-ab7fe62cd272
+	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261227123852-b783e1b4c12d
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570
 	github.com/oneo-dev/nsgo-office v0.0.0-20261223170841-36982267eb94
 	github.com/sergeymakinen/go-ico v1.0.0
@@ -287,10 +287,10 @@ require (
 	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
 	github.com/thlib/go-timezone-local v0.1.0 // indirect
-	github.com/tidwall/gjson v1.19.0 // indirect
-	github.com/tidwall/match v1.1.1 // indirect
-	github.com/tidwall/pretty v1.2.1 // indirect
-	github.com/tidwall/sjson v1.2.5 // indirect
+	github.com/tidwall/gjson v1.21.3 // indirect
+	github.com/tidwall/match v1.2.0 // indirect
+	github.com/tidwall/pretty v1.3.1 // indirect
+	github.com/tidwall/sjson v1.2.12 // indirect
 	github.com/tiendc/go-deepcopy v1.7.2 // indirect
 	github.com/tjfoc/gmsm v1.4.1 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
