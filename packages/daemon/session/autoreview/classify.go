@@ -57,6 +57,7 @@ const (
 	reasonUnsafeOption      = "command option can write files or run programs"
 	reasonRedirectOutside   = "redirects output outside the workspace"
 	reasonOutsideWriteBuild = "build output goes outside the workspace"
+	reasonDotDotLink        = "a path goes up from a symbolic link"
 )
 
 // maxShellChars bounds the command text the classifier parses; longer commands go to the reviewer.
@@ -71,6 +72,11 @@ func Classify(a Action, roots []string) Verdict {
 				return askVerdict(reasonCredential, protocol.AutoReviewCodeCredentialPath)
 			}
 		}
+		for _, p := range a.Paths {
+			if dotDotAfterLink(p, a.Cwd) {
+				return Verdict{Outcome: Review, Reason: reasonDotDotLink}
+			}
+		}
 		return Verdict{Outcome: Allow, Reason: reasonReadOnly}
 	case KindEdit:
 		if len(a.Paths) == 0 {
@@ -79,6 +85,9 @@ func Classify(a Action, roots []string) Verdict {
 		resolvedRoots := resolveRoots(roots)
 		worst := Verdict{Outcome: Allow, Reason: reasonWorkspaceEdit}
 		for _, p := range a.Paths {
+			if dotDotAfterLink(p, a.Cwd) {
+				worst = worse(worst, Verdict{Outcome: Review, Reason: reasonDotDotLink})
+			}
 			abs := absPath(p, a.Cwd)
 			worst = worse(worst, classifyWriteResolved(abs, resolvePath(abs), resolvedRoots, reasonOutsideWorkspace))
 		}
@@ -93,18 +102,6 @@ func Classify(a Action, roots []string) Verdict {
 
 // classifyWrite decides a write to an absolute path: credentials and system paths need the user, anything outside the roots, inside .git or in agent and editor configuration needs review.
 func classifyWrite(p string, roots []string, outsideReason string) Verdict {
-	if len(roots) == 1 && roots[0] != "" {
-		cleanP := cleanPathFast(p)
-		cleanRoot := cleanPathFast(roots[0])
-		if realP, realRoot, ok := resolvePathWithinRoot(cleanP, cleanRoot); ok {
-			var single [1]string
-			single[0] = realRoot
-			return classifyWriteResolved(cleanP, realP, single[:], outsideReason)
-		}
-		var single [1]string
-		single[0] = resolvePath(cleanRoot)
-		return classifyWriteResolved(cleanP, resolvePath(cleanP), single[:], outsideReason)
-	}
 	return classifyWriteResolved(p, resolvePath(p), resolveRoots(roots), outsideReason)
 }
 
