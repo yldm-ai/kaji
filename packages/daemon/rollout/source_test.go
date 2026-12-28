@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -455,6 +456,35 @@ func TestTestBinCacheIsBounded(t *testing.T) {
 	}
 	if total > 10 {
 		t.Fatalf("test-bins cache is %d bytes, want at most 10", total)
+	}
+}
+
+func TestCheckKeepsLittleOfALoop(t *testing.T) {
+	const loop = "KAJI_TEST_PRINTS_IN_A_LOOP"
+	if os.Getenv(loop) != "" {
+		fmt.Println("--- FAIL: TestLoop (0.00s)")
+		line := strings.Repeat("x", 1023)
+		for range 256 << 10 {
+			fmt.Println(line)
+		}
+		os.Exit(1)
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCheckKeepsLittleOfALoop$")
+	cmd.Env = append(os.Environ(), loop+"=1")
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err := runKept(cmd, nil)
+	runtime.ReadMemStats(&after)
+	if err == nil || !strings.HasPrefix(err.Error(), "exit status 1: --- FAIL: TestLoop (0.00s)\nxxx") || len(err.Error()) > maxReport+100 {
+		t.Errorf("a program that prints 256 MB fails with %.200v", err)
+	}
+	if took := (after.TotalAlloc - before.TotalAlloc) >> 20; took > 200 {
+		t.Errorf("256 MB of output took %d MB of memory", took)
+	}
+
+	short := gitbin.NewAnswer(10)
+	if err := runKept(exec.CommandContext(t.Context(), "go", "version"), short); !errors.Is(err, gitbin.ErrLongAnswer) || short.String() != "" {
+		t.Errorf("an answer that is too long gives %q, %v", short, err)
 	}
 }
 

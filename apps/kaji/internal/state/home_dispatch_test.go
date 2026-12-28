@@ -309,3 +309,51 @@ func TestHomeKeepsAFileThatDidNotArrive(t *testing.T) {
 		t.Fatalf("after the file was removed: %v with %d files", ok, len(r.Attachments))
 	}
 }
+
+// A project's own agent goes before the primary bot's, and the bot still gets the task. A bot picked for the task brings its own.
+func TestProjectAgentGoesBeforeThePrimaryBots(t *testing.T) {
+	h := dispatchHome(t, mapBackend{})
+	s := h.app
+	info := s.ServerInfo.GetUntracked()
+	info.Features.BotSessions = true
+	s.ServerInfo.Set(info)
+	s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "claude", Enabled: true, Status: protocol.ProviderStatusReady}, {Provider: "codex", Enabled: true, Status: protocol.ProviderStatusReady}, {Provider: "gemini", Enabled: true, Status: protocol.ProviderStatusReady}})
+	s.Projects.Set([]protocol.Project{{ID: "a", Name: "Atlas", Path: "/a"}, {ID: "b", Name: "Books", Path: "/b", Agent: protocol.ProjectAgent{Provider: "codex", Model: "small"}}})
+	reviewer := protocol.Bot{ID: "reviewer", Provider: "gemini"}
+	s.Bots.Bots.Set([]protocol.Bot{{ID: "main", IsPrimary: true, Provider: "claude"}, reviewer})
+	want := func(project, bot, provider, model string, override bool) {
+		t.Helper()
+		h.SetProject(project)
+		if cfg := h.Config.GetUntracked(); cfg.Provider != provider || cfg.Model != model {
+			t.Errorf("project %s: Home shows %q %q, want %q %q", project, cfg.Provider, cfg.Model, provider, model)
+		}
+		h.SetDraft("Review")
+		r, ok := h.takeDispatch()
+		if !ok || r.BotID != bot || r.Provider != provider || r.Model != model || r.BotModelOverride != override {
+			t.Errorf("project %s: the task goes to %q on %q %q (override %v), want %q on %q %q (override %v)", project, r.BotID, r.Provider, r.Model, r.BotModelOverride, bot, provider, model, override)
+		}
+	}
+	want("a", "main", "claude", "", false)
+	want("b", "main", "codex", "small", true)
+	h.ChooseBot(reviewer)
+	want("b", "reviewer", "gemini", "", false)
+}
+
+func TestNewWorkspaceRunsOnTheAgentItNames(t *testing.T) {
+	s := dispatchHome(t, mapBackend{}).app
+	info := s.ServerInfo.GetUntracked()
+	info.Features.BotSessions = true
+	s.ServerInfo.Set(info)
+	s.Bots.Bots.Set([]protocol.Bot{{ID: "main", IsPrimary: true, Provider: "claude"}})
+	named := &protocol.SessionConfig{Provider: "codex"}
+	req := protocol.CreateWorkspaceRequest{ProjectID: "a", InitialSession: named}
+	s.giveToSessionBot(&req)
+	if req.BotID != "main" || !req.InitialSession.BotModelOverride || named.BotModelOverride {
+		t.Errorf("a named agent: %+v, %+v", req, *req.InitialSession)
+	}
+	req = protocol.CreateWorkspaceRequest{ProjectID: "a", InitialSession: &protocol.SessionConfig{}}
+	s.giveToSessionBot(&req)
+	if req.BotID != "main" || req.InitialSession.BotModelOverride {
+		t.Errorf("no agent named: %+v, %+v", req, *req.InitialSession)
+	}
+}

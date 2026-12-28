@@ -275,7 +275,7 @@ func (s *AppState) ApplyLocalDaemon() {
 				return
 			}
 
-			res, swapErr := ld.ReplaceWith(bin, ver)
+			res, swapErr := s.replaceDaemon(func() (localdaemon.ReplaceResult, error) { return ld.ReplaceWith(bin, ver) })
 			if swapErr != nil || res.RolledBack {
 				_ = u.manager.SaveDaemonSelection(prevSel)
 			}

@@ -230,6 +230,72 @@ func TestRelease(t *testing.T) {
 	}
 }
 
+// TestAReplacedUploadIsRemoved covers the draft that stays when the upload of a version broke off and the next version came before it was repeated.
+func TestAReplacedUploadIsRemoved(t *testing.T) {
+	mark := new(releaseMark + " on a developer's computer.")
+	s := &releases{files: map[int64][]byte{}, next: 100, latest: "v0.2.0.170", list: []*github.RepositoryRelease{
+		{ID: 1, TagName: "v0.2.0.170", Body: mark},
+		{ID: 2, TagName: "v0.2.0.99", Draft: true, Body: mark},
+		{ID: 3, TagName: "v0.2.0.150", Draft: true, Body: new("written by hand")},
+		{ID: 4, TagName: "v0.2.0.151", Draft: true, Body: new("Not " + releaseMark)},
+		{ID: 5, TagName: "v0.2.0.160", Prerelease: true, Body: mark},
+		{ID: 6, TagName: "v0.2.0.171", Draft: true, Body: new("written by hand")},
+		{ID: 7, TagName: "v0.2.0.180", Draft: true, Body: mark},
+		{ID: 8, TagName: "nightly", Draft: true, Body: mark},
+	}}
+	target, head := releaseTarget(t, s)
+	broken, b := releaseBuild(t, head, "0.2.0.161"), releaseBuild(t, head, "0.2.0.171")
+	s.failOn = backendrelease.Index
+	if err := target.Upload(t.Context(), broken); err == nil {
+		t.Fatal("the upload did not break off")
+	}
+	s.failOn = ""
+	before := s.names()
+	if before[len(before)-1] != "v0.2.0.161" {
+		t.Fatalf("no draft is left of the upload that broke off: %v", before)
+	}
+
+	dir := t.TempDir()
+	var log strings.Builder
+	publish := func() {
+		p := &publisher{dir: dir, target: target, promoter: target, cur: &Publication{Build: b}, published: func(context.Context, Publication) {}, log: func(format string, args ...any) { fmt.Fprintf(&log, format+"\n", args...) }}
+		p.publish(t.Context())
+		if pub := publication(t, dir); pub.Released == nil || pub.Error != "" || s.latest != "v0.2.0.171" {
+			t.Fatalf("publication %+v, latest %s, log %s", pub, s.latest, &log)
+		}
+	}
+	// A draft that cannot be removed does not hold back the release or the removal of the others.
+	s.keep = "v0.2.0.99"
+	kept := append(before[:len(before)-1:len(before)-1], "v0.2.0.171")
+	if publish(); !slices.Equal(s.names(), kept) || !strings.Contains(log.String(), "could not be removed") {
+		t.Fatalf("releases %v, want %v, log %s", s.names(), kept, &log)
+	}
+	s.keep = ""
+	publish()
+	want := []string{"v0.2.0.170", "v0.2.0.150", "v0.2.0.151", "v0.2.0.160", "v0.2.0.171", "v0.2.0.180", "nightly", "v0.2.0.171"}
+	if got := s.names(); !slices.Equal(got, want) {
+		t.Fatalf("releases %v, want %v", got, want)
+	}
+}
+
+func TestAFileIsSentAgainAfterAFault(t *testing.T) {
+	s := &releases{files: map[int64][]byte{}, next: 100, latest: "v0.2.0.170", list: []*github.RepositoryRelease{{ID: 1, TagName: "v0.2.0.170"}}}
+	target, head := releaseTarget(t, s)
+	b := releaseBuild(t, head, "0.2.0.171")
+	s.failOn, s.faults = "kaji-cli-linux-arm64", 1
+	if err := target.Upload(t.Context(), b); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.seen) != 1 || len(s.list) != 2 || asset(s.list[1], "linux/arm64") == nil {
+		t.Fatalf("drafts %v, releases %v, files %v", s.seen, s.names(), s.list[1].Assets)
+	}
+	// A second fault in a row ends the upload.
+	s.failOn, s.faults = "kaji-cli-linux-arm64", 2
+	if err := target.Upload(t.Context(), releaseBuild(t, head, "0.2.0.172")); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Fatalf("error %v", err)
+	}
+}
+
 func TestUnsignedReleaseBecomesTheLatest(t *testing.T) {
 	s := &releases{files: map[int64][]byte{}, next: 100, latest: "v0.2.0.170", list: []*github.RepositoryRelease{{ID: 1, TagName: "v0.2.0.170"}}}
 	target, head := releaseTarget(t, s)

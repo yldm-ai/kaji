@@ -37,6 +37,9 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 			return true
 		}
 		prefs, err := d.sessionPreferences(&change)
+		if err == nil && change.Default {
+			err = d.bots.FollowDefaultAgent(change.Provider, prefs.ProviderPreferences[change.Provider].Model)
+		}
 		d.sendSessionReply(client, protocol.MsgSessionPreferencesUpdateResp, sm.RequestID, prefs, err)
 		return true
 	case protocol.MsgProviderVerifyReq:

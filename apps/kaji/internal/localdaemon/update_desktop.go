@@ -56,6 +56,7 @@ func (h *Handle) ReplaceWith(binary, targetVersion string) (ReplaceResult, error
 	home := h.home
 	addr := h.addr
 	timeout, environment := h.startTimeout, h.environment
+	quit, clients := h.quit, h.clients
 	var pending *PendingUpdate
 	if h.pending != nil {
 		p := *h.pending
@@ -101,7 +102,9 @@ func (h *Handle) ReplaceWith(binary, targetVersion string) (ReplaceResult, error
 	if listenAddr != "" {
 		args = append([]string{"--listen", listenAddr}, args...)
 	}
-	res, err := control.Start(control.StartOptions{Home: home, Binary: binary, Args: args, Timeout: timeout})
+	// The other product goes on with this daemon after this app has quit.
+	giveUp := func() bool { return closed(quit) && !clients.otherActive() }
+	res, err := control.Start(control.StartOptions{Home: home, Binary: binary, Args: args, Timeout: timeout, EndLate: true, GiveUp: giveUp})
 	if err == nil {
 		h.adopt(&Handle{addr: res.Instance.ListenAddr, pid: res.Instance.PID})
 		ver := res.Instance.Version
@@ -110,14 +113,17 @@ func (h *Handle) ReplaceWith(binary, targetVersion string) (ReplaceResult, error
 		}
 		return ReplaceResult{Version: ver, LogPath: logPath}, nil
 	}
+	if errors.Is(err, control.ErrGivenUp) {
+		return ReplaceResult{LogPath: logPath}, err
+	}
 	startErr := err
 	stopUnhealthy(home)
 	if !canRollBackTo(prevExe, binary) {
 		return ReplaceResult{LogPath: logPath}, fmt.Errorf("%w (%v); see %s", ErrReplaceFailed, startErr, logPath)
 	}
-	res, err = control.Start(control.StartOptions{Home: home, Binary: prevExe, Args: args, Timeout: timeout})
+	res, err = control.Start(control.StartOptions{Home: home, Binary: prevExe, Args: args, Timeout: timeout, GiveUp: giveUp})
 	if err != nil {
-		return ReplaceResult{LogPath: logPath}, fmt.Errorf("%w (%v), and daemon %s did not start again (%v); see %s", ErrReplaceFailed, startErr, prevVersion, err, logPath)
+		return ReplaceResult{LogPath: logPath}, fmt.Errorf("%w (%v), and daemon %s did not start again (%w); see %s", ErrReplaceFailed, startErr, prevVersion, err, logPath)
 	}
 	h.adopt(&Handle{addr: res.Instance.ListenAddr, pid: res.Instance.PID})
 	return ReplaceResult{Version: res.Instance.Version, RolledBack: true, LogPath: logPath}, nil

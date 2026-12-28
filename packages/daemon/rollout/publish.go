@@ -145,8 +145,12 @@ func (p *publisher) publish(ctx context.Context) {
 		p.log("%s is released", version)
 	}
 	p.save()
-	if p.cur.Released != nil {
-		p.published(ctx, *p.cur)
+	if p.cur.Released == nil {
+		return
+	}
+	p.published(ctx, *p.cur)
+	if err := p.target.Prune(uctx, p.cur.Build); err != nil && ctx.Err() == nil {
+		p.log("old uploads could not be removed from %s: %v", p.target, err)
 	}
 }
 

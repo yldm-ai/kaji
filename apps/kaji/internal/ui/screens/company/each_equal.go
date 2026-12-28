@@ -111,7 +111,9 @@ func EqualCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 }
 
 func EqualHomeDispatch(a, b state.HomeDispatch) bool {
-	return slices.Equal(a.Rules, b.Rules) &&
+	return a.BotModelOverride == b.BotModelOverride &&
+		a.BotID == b.BotID &&
+		slices.Equal(a.Rules, b.Rules) &&
 		slices.Equal(a.Attachments, b.Attachments) &&
 		a.Key == b.Key &&
 		a.HostID == b.HostID &&

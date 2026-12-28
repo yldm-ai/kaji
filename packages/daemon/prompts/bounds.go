@@ -5,13 +5,37 @@ package prompts
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/aymerick/raymond"
 	"github.com/aymerick/raymond/ast"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // maxRepeatedChars is how much text a template may write again, beyond writing each of its parts once, before it is refused. A rendered prompt has at most protocol.PromptBodyMaxChars, so only text that is thrown away can come near it.
 const maxRepeatedChars = 1_000_000
+
+// clipValue shortens a value that no rendered prompt has room for. A template may write it thousands of times before the prompt is refused as too long, which it still is: what is left of its text, and of the space on either side, has one character too many wherever it is written, and the text ends with a letter, so trimming does not make it fit.
+func clipValue(v string) string {
+	if len(v) <= protocol.PromptBodyMaxChars {
+		return v
+	}
+	text := strings.TrimSpace(v)
+	before, after, _ := strings.Cut(v, text)
+	return clipText(before, " ") + clipText(text, "…") + clipText(after, " ")
+}
+
+// clipText ends text with last once it has as many characters as a rendered prompt may have.
+func clipText(text, last string) string {
+	n := 0
+	for i := range text {
+		if n == protocol.PromptBodyMaxChars {
+			return text[:i] + last
+		}
+		n++
+	}
+	return text
+}
 
 var errTemplateRepeats = errors.New("the template repeats its parts too often: use fewer {{#each}} blocks, and fewer helpers in parentheses, inside each other")
 
