@@ -1029,8 +1029,11 @@ func botGroupWorkTab(cx *core.Scope, app *state.AppState) core.Node {
 		TestID: "bot-group-work-tab",
 		Style:  core.Style{Gap: 14},
 		Children: []core.Node{
+			screens.ProjectTeamWork(cx, app, func(project, lead string) {
+				app.Home.Show(true)
+			}),
 			core.Show{
-				When: func() bool { return len(app.Bots.GroupItems.Get()) == 0 },
+				When: func() bool { return len(app.Bots.GroupItems.Get()) == 0 && !screens.HasTeamProject(app) },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style: core.Style{Padding: core.Symmetric(28, 12), AlignItems: core.AlignCenter, Gap: 6},

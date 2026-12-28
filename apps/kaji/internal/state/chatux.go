@@ -612,8 +612,9 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 	messageID := newClientMessageID()
 	var botID string
 	if sessionID == "" {
-		botID = core.Untracked(s.Scope, s.Bots.sessionTarget)
-		ofProject := projectAgentFirst(core.Untracked(s.Scope, s.Bots.SessionBot), s.workspaceAgent(wsID))
+		projectID := s.projectForTask(wsID, "")
+		botID = core.Untracked(s.Scope, func() string { return s.Bots.sessionTarget(projectID) })
+		ofProject := projectAgentFirst(core.Untracked(s.Scope, func() *protocol.Bot { return s.Bots.ProjectBot(projectID) }), s.workspaceAgent(wsID))
 		config.BotModelOverride = botID != "" && (s.draftChosen || ofProject) && how != sendToNew
 		messageID = newIdempotencyKey(protocol.CreationKindSession)
 		config.Rules = s.taskRules(s.projectForTask(wsID, ""))
@@ -977,7 +978,7 @@ func (s *AppState) projectHolding(dir string) *protocol.Project {
 	return found
 }
 
-// ProjectWorktreePreference reports whether the last workspace created for the project of folder dir got its own worktree; a project without one created yet starts without, and so does one outside Git, where the daemon refuses a worktree and some screens hide the switch.
+// ProjectWorktreePreference honors the last choice. A Git project with a team starts isolated until its owner chooses otherwise.
 func (s *AppState) ProjectWorktreePreference(dir string) bool {
 	if slices.ContainsFunc(s.Projects.GetUntracked(), func(p protocol.Project) bool {
 		return !p.IsGitRepo && filepath.Clean(p.Path) == filepath.Clean(dir)
@@ -988,6 +989,11 @@ func (s *AppState) ProjectWorktreePreference(dir string) bool {
 	for _, k := range s.projectPrefKeys(dir) {
 		if v, ok := stored[k]; ok {
 			return v
+		}
+	}
+	for _, p := range s.Projects.GetUntracked() {
+		if p.IsGitRepo && filepath.Clean(p.Path) == filepath.Clean(dir) {
+			return core.Untracked(s.Scope, func() bool { return s.Bots.BotSessions() && s.Bots.ProjectTeam(p.ID) != nil })
 		}
 	}
 	return false

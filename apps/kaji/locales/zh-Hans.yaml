@@ -7609,6 +7609,12 @@ remoteSimulatorShutDown:
   message: "关机"
 remoteSimulatorForeign:
   message: "它不是由 Kaji 启动的，可能正被其他程序使用。"
+remoteOpenWindows:
+  message: "打开的窗口"
+remoteWindowsNone:
+  message: "没有打开的窗口。"
+remoteWindowMinimized:
+  message: "已最小化"
 remoteDeviceMenu:
   message: "设备"
 remoteDeviceShot:

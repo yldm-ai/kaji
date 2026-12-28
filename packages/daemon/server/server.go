@@ -1527,6 +1527,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
+			ProjectTeams:             true,
 			BotSessions:              true,
 			ChatBots:                 true,
 			ChatApps:                 true,
@@ -1589,6 +1590,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RemoteDesktopVideo:       d.remoteVideo != nil,
 			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
 			RemoteSimulators:         d.simulators != nil,
+			RemoteWindows:            d.remoteDesktop.CanListWindows(),
 			RemoteDeviceButtons:      true,
 			ProjectIcons:             true,
 			ProjectSetupSuggest:      true,

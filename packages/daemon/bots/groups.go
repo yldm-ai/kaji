@@ -129,6 +129,13 @@ func (s *Service) ListGroups() ([]protocol.BotGroup, error) {
 // UpsertGroup creates or updates a multi-bot group, validating distinct member names,
 // routing mode, lead bot, and ensuring the shared group workspace directory exists.
 func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
+	if id := g.ProjectKey(); id != "" {
+		if _, ok, err := s.deps.Store.GetProject(id); err != nil {
+			return protocol.BotGroup{}, err
+		} else if !ok {
+			return protocol.BotGroup{}, errors.New("project not found")
+		}
+	}
 	g.Name = strings.TrimSpace(g.Name)
 	if g.Name == "" {
 		return protocol.BotGroup{}, errors.New("bot group name is required")
@@ -211,8 +218,8 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 			g.Dir = existing.Dir
 		}
 	}
-	if dir := s.ensureGroupWorkspace(g, members); dir != "" {
-		g.Dir = dir
+	if g.Dir == "" && s.deps.HomeDir != "" {
+		g.Dir = BotGroupDir(s.deps.HomeDir, g.ID)
 	}
 
 	// Which sessions belong to the members is the daemon's to say: clients send back the group they show, which may be older than the last wake.
@@ -220,6 +227,9 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 	var removed []string
 	saved, ok, err := s.deps.Store.UpdateBotGroup(g.ID, func(cur *protocol.BotGroup) {
 		next := g
+		if next.ProjectID == nil {
+			next.ProjectID = cur.ProjectID
+		}
 		for botID, sessionID := range cur.MemberSessions {
 			if !seenIDs[botID] {
 				removed = append(removed, sessionID)
@@ -238,6 +248,7 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 	if err != nil {
 		return protocol.BotGroup{}, err
 	}
+	s.ensureGroupWorkspace(saved, members)
 	s.archiveGroupSessions(removed)
 	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Group: &saved})
 	return saved, nil

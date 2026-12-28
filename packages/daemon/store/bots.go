@@ -785,7 +785,35 @@ func (s *Store) UpdateBotGroup(id string, change func(*protocol.BotGroup)) (prot
 	return saved, true, err
 }
 
+// ProjectTeam reads the same group that owns the chat and its shared memory.
+func (s *Store) ProjectTeam(projectID string) (protocol.BotGroup, error) {
+	if projectID == "" {
+		return protocol.BotGroup{}, nil
+	}
+	var raw []byte
+	err := s.roDB().QueryRow("SELECT data FROM bot_groups WHERE json_extract(data, '$.projectId') = ?", projectID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.BotGroup{}, nil
+	}
+	if err != nil {
+		return protocol.BotGroup{}, err
+	}
+	var g protocol.BotGroup
+	err = json.Unmarshal(raw, &g)
+	return g, err
+}
+
 func (s *Store) saveBotGroupLocked(g protocol.BotGroup) (protocol.BotGroup, error) {
+	// Serialize competing assignments with the group write, including two simultaneous creates.
+	if id := g.ProjectKey(); id != "" {
+		var taken bool
+		if err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM bot_groups WHERE id <> ? AND json_extract(data, '$.projectId') = ?)", g.ID, id).Scan(&taken); err != nil {
+			return g, err
+		}
+		if taken {
+			return g, errors.New("this project already has a team")
+		}
+	}
 	now := time.Now().UTC()
 	if g.CreatedAt.IsZero() {
 		g.CreatedAt = now

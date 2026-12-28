@@ -193,6 +193,31 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 	if !ok {
 		return fmt.Errorf("project %q not found", b.ProjectID)
 	}
+	cfg := protocol.BoardCardSessionConfig(b, c, o.DefaultAgent(b.ProjectID))
+	team, err := o.d.store.ProjectTeam(proj.ID)
+	if err != nil {
+		return err
+	}
+	if team.ID != "" {
+		lead, err := o.d.bots.ProjectSession(protocol.PrimaryBotTarget, proj.ID)
+		if err != nil {
+			return err
+		}
+		// An explicit runtime selection stays local to the card. A board cannot grant the lead broader permissions.
+		cfg.BotModelOverride = c.Provider != "" || b.Provider != "" || proj.Agent.Provider != "" || c.Model != "" || b.Model != "" || cfg.ThinkingOption != "" || cfg.Mode == "plan"
+		if c.Provider == "" && b.Provider == "" && proj.Agent.Provider == "" {
+			cfg.Provider = lead.Provider
+		}
+		applyBotOptions(&lead, cfg)
+		lead.Title = cfg.Title
+		cfg = lead
+	}
+	if auto {
+		if cfg.Labels == nil {
+			cfg.Labels = map[string]string{}
+		}
+		cfg.Labels[protocol.LabelAutomation] = protocol.AutomationByBoard
+	}
 	ws, err := o.d.provisionWorkspace(ctx, protocol.CreateWorkspaceRequest{
 		ProjectID:      proj.ID,
 		Cwd:            proj.Path,
@@ -210,10 +235,6 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 	}); err == nil && ok {
 		ws = saved
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
-	}
-	cfg := protocol.BoardCardSessionConfig(b, c, o.DefaultAgent(b.ProjectID))
-	if auto {
-		cfg.Labels = map[string]string{protocol.LabelAutomation: protocol.AutomationByBoard}
 	}
 	if _, err := o.d.sessions.Create(protocol.CreateSessionRequest{
 		SessionID:   c.SessionID,
