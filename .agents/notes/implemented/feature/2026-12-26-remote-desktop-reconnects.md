@@ -26,7 +26,6 @@ When the connection to the other computer broke, as when a phone changes network
 
 - An older daemon gives the same reasons, so this works against it.
 - While the view reconnects the computer's own screens are not covered.
-- On a Mac that two devices watch, the second one's capture can take the picture from the first (nsgo-dev/nsgo-remote#119). Connecting again does not cure that.
 - A session that never got a picture still falls back to single pictures at once, but not while it resumes.
 
 ## Verification
