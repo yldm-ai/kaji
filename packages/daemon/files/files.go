@@ -44,12 +44,10 @@ func (s *Service) Observer() *Observer {
 	return s.observer
 }
 
-// Close releases the file observer, if one was created.
+// Close releases the file observer. Requests that still run get an observer that is closed.
 func (s *Service) Close() {
-	s.observerOnce.Do(func() {})
-	if s.observer != nil {
-		s.observer.Close()
-	}
+	s.observerOnce.Do(func() { s.observer = &Observer{svc: s, closed: true} })
+	s.observer.Close()
 }
 
 // resolveSafe is locate for an entry that is to be used, which a file of Kaji's own database must not be.
