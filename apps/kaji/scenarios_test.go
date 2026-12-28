@@ -175,6 +175,8 @@ func TestKajiClaudeLiveReply(t *testing.T)           { chat.ClaudeLiveReply(t) }
 func TestKajiClaudeLiveFile(t *testing.T)            { chat.ClaudeLiveFile(t) }
 
 func TestKajiVoiceCall(t *testing.T)                  { chat.VoiceCall(t) }
+func TestKajiBotCall(t *testing.T)                    { chat.BotCall(t) }
+func TestKajiPhoneBotCall(t *testing.T)               { chat.PhoneBotCall(t) }
 func TestKajiVoiceCallLight(t *testing.T)             { chat.VoiceCallLight(t) }
 func TestKajiVoiceCallSignedOut(t *testing.T)         { chat.VoiceCallSignedOut(t) }
 func TestKajiVoiceCallWithoutMicrophone(t *testing.T) { chat.VoiceCallWithoutMicrophone(t) }

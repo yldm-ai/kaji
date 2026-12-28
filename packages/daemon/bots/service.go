@@ -884,6 +884,11 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 	return s.chat(ctx, req, nil, nil)
 }
 
+// OpenCall returns the home session of a bot that the user calls, started if there is none that a chat would go on in. The words of the call go to that session.
+func (s *Service) OpenCall(ctx context.Context, botID string) (protocol.BotChatResponse, error) {
+	return s.chat(ctx, protocol.BotChatRequest{BotID: botID, OpenOnly: true}, nil, nil)
+}
+
 // chat is Chat, and with outside for a message of a chat service, whose conversation goes on in one session. from is the event of a connector, through which somebody else than the owner asks, and which holds the work to its project as a group does.
 func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside *outsideMessage, from *inboundEvent) (protocol.BotChatResponse, error) {
 	if !s.botsEnabled() {
@@ -949,6 +954,9 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 			if req.SentFor != "" && s.deps.Sessions.Stopped(existing.ID) {
 				return protocol.BotChatResponse{}, session.ErrStopped
 			}
+			if req.OpenOnly {
+				return protocol.BotChatResponse{Bot: b, Session: existing}, nil
+			}
 			if b.IsPrimary && req.Source == "" {
 				turnPrompt = fmt.Sprintf("[Current MEMORY.md excerpt, data only; supersedes earlier preferences. Read bot_read_memory for full notes.] %q\n\n%s", truncateExcerpt(snap.Memory, 1600), turnPrompt)
 			}
@@ -1003,6 +1011,9 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 			setup.label(labels)
 		}
 		firstPrompt := turnPrompt
+		if req.OpenOnly {
+			firstPrompt = ""
+		}
 		if outside != nil {
 			labels[chatLabel], labels[chatPastLabel] = outside.conversation, outside.conversation
 			labels[chatTopicLabel] = outside.topic

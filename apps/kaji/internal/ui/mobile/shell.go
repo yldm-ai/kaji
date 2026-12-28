@@ -136,7 +136,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 			}},
 			pages,
 		}},
-		mobilepages.PhoneCompose(cx, app, company), mobilepages.PhoneHosts(cx, app),
+		mobilepages.PhoneCompose(cx, app, company), mobilepages.PhoneHosts(cx, app), mobilepages.PhoneCall(cx, app),
 	}}
 }
 

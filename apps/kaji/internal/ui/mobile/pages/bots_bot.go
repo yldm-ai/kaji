@@ -221,9 +221,14 @@ func sessionRequest(cx *core.Scope, app *state.AppState, requests func() []state
 
 // sessionCard answers request, which is sessionRequest's, in place, as a conversation does.
 func sessionCard(app *state.AppState, id string, request func() []state.ControlRequest) core.Node {
+	return sessionCardTo(app, id, request, func(sessionID string) { app.OpenSession(sessionID) })
+}
+
+// sessionCardTo is sessionCard whose conversation opens by open.
+func sessionCardTo(app *state.AppState, id string, request func() []state.ControlRequest, open func(sessionID string)) core.Node {
 	return core.EachFunc(request, func(r state.ControlRequest) string { return r.Key }, screens.EqualControlRequest, func(cx *core.Scope, r func() state.ControlRequest, _ func() int) core.Node {
 		req := core.Untracked(cx, r)
-		return phone.RequestCard{App: app, Request: req, Place: phone.InThread, TestID: id, OnOpen: func() { app.OpenSession(req.Card.Session.ID) }}
+		return phone.RequestCard{App: app, Request: req, Place: phone.InThread, TestID: id, OnOpen: func() { open(req.Card.Session.ID) }}
 	})
 }
 

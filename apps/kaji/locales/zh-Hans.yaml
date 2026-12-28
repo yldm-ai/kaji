@@ -10583,6 +10583,12 @@ callMicOff:
   message: "麦克风静音"
 callMicOn:
   message: "取消麦克风静音"
+callInterrupt:
+  message: "打断发言"
+callShrink:
+  message: "把通话缩小"
+callReturn:
+  message: "回到与 {name} 的通话"
 callHasMicrophone:
   message: "语音通话正在使用麦克风"
 phoneDemoStart:

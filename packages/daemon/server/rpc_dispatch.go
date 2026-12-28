@@ -341,6 +341,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgBotOrderReq,
 		protocol.MsgBotTemplatesReq,
 		protocol.MsgBotChatReq,
+		protocol.MsgBotCallReq,
 		protocol.MsgStudioPackageReq,
 		protocol.MsgStudioOperationsReq,
 		protocol.MsgStudioLimitsReq,

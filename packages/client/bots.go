@@ -76,6 +76,13 @@ func (c *Client) ChatBot(ctx context.Context, req protocol.BotChatRequest) (prot
 	return out, err
 }
 
+// OpenBotCall returns a bot's home session for a voice call, started if need be.
+func (c *Client) OpenBotCall(ctx context.Context, botID string) (protocol.BotChatResponse, error) {
+	var out protocol.BotChatResponse
+	err := c.Call(ctx, protocol.MsgBotCallReq, protocol.BotCallRequest{BotID: botID}, &out)
+	return out, err
+}
+
 // SpawnBotWorker delegates code work from a bot to an isolated git worktree worker.
 func (c *Client) SpawnBotWorker(ctx context.Context, req protocol.BotWorkerSpawnRequest) (protocol.BotWorkerSpawnResponse, error) {
 	var out protocol.BotWorkerSpawnResponse

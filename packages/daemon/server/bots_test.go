@@ -1404,3 +1404,50 @@ func TestBotWorkerThatCannotStartLeavesNoWorktree(t *testing.T) {
 		t.Fatalf("workspace = %+v, file %q, %v", ws, data, err)
 	}
 }
+
+// TestBotCallOpensTheHomeConversation: a call starts the conversation of a bot that has none, without a message, and goes on in the one that a chat uses.
+func TestBotCallOpensTheHomeConversation(t *testing.T) {
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientID: "bot-call"}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cl.Close() })
+	if !cl.ServerInfo().Features.BotCall {
+		t.Fatal("the daemon does not announce calls with bots")
+	}
+	bot, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Luna", Handle: "luna", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened, err := cl.OpenBotCall(ctx, bot.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := opened.Session.ID
+	if home == "" || opened.Bot.HomeSessionID != home || opened.Session.Status != protocol.SessionStatusIdle {
+		t.Fatalf("opened %q (%s) for a bot at home in %q", home, opened.Session.Status, opened.Bot.HomeSessionID)
+	}
+	if page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: home}); err != nil || len(page.Rows) > 0 {
+		t.Fatalf("the call wrote %+v: %v", page.Rows, err)
+	}
+	if again, err := cl.OpenBotCall(ctx, bot.ID); err != nil || again.Session.ID != home {
+		t.Fatalf("the second call is in %q: %v", again.Session.ID, err)
+	}
+	if chat, err := cl.ChatBot(ctx, protocol.BotChatRequest{BotID: bot.ID, Prompt: "hello"}); err != nil || chat.Session.ID != home {
+		t.Fatalf("a chat goes on in %q, not in %q: %v", chat.Session.ID, home, err)
+	}
+	paused := true
+	if _, err := cl.UpdateBot(ctx, protocol.BotUpdateRequest{BotID: bot.ID, Paused: &paused}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.OpenBotCall(ctx, bot.ID); err == nil {
+		t.Fatal("a paused bot takes a call")
+	}
+}

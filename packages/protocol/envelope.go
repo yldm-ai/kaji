@@ -100,7 +100,9 @@ type ServerFeatures struct {
 	Voice        bool `json:"voice"`
 	// VoiceCall means the daemon serves SpeechSiteCall and follows SendSessionMessageRequest.Spoken.
 	VoiceCall bool `json:"voiceCall,omitempty"`
-	MCPTools  bool `json:"mcpTools"`
+	// BotCall advertises bot.call.request.
+	BotCall  bool `json:"botCall,omitempty"`
+	MCPTools bool `json:"mcpTools"`
 	// Timeline sync: selective session_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveSessionTimeline bool `json:"selectiveSessionTimeline,omitempty"`
 	TimelineFreshnessCheck   bool `json:"timelineFreshnessCheck,omitempty"`

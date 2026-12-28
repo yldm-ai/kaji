@@ -183,6 +183,12 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
 			out, err = d.bots.Chat(context.WithoutCancel(ctx), req)
 		}
+	case protocol.MsgBotCallReq:
+		respType = protocol.MsgBotCallResp
+		var req protocol.BotCallRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = d.bots.OpenCall(context.WithoutCancel(ctx), req.BotID)
+		}
 	case protocol.MsgStudioPackageReq:
 		respType = protocol.MsgStudioPackageResp
 		var req protocol.StudioControl
