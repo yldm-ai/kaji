@@ -1,4 +1,6 @@
-# Main compiles and reads sessions fast again
+# Agent Note: Main compiles and reads sessions fast again
+
+Status: implemented
 
 ## Problem
 
