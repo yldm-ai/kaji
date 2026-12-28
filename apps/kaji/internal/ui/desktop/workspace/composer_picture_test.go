@@ -122,7 +122,7 @@ func TestComposerWarnsOfUnseenPictures(t *testing.T) {
 	notes := protocol.SessionAttachment{Type: "uploaded_file", Name: "notes.txt", MimeType: "text/plain", Path: ".kaji/uploads/notes.txt"}
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		return workspace.PicturesUnseen(cx, s, s.PendingAttachments.Get)
 	}, nsgotest.Size(500, 60))
 	app.Post(func() {
