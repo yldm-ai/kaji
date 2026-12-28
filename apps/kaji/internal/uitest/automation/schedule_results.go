@@ -106,7 +106,7 @@ func ResultsOfSchedules(t *testing.T) {
 
 	desktop.Press(row(later))
 	desktop.WaitFor("id:workspace-surface", wait)
-	desktop.WaitFor("text:/Read the issues that were opened/", wait)
+	desktop.WaitFor("text:/Read the issues that were opened/ >> nth=0", wait)
 
 	// The lists have no archived session, the results do.
 	if _, err := cl.ArchiveSession(ctx, answered.SessionID, true); err != nil {
@@ -116,5 +116,5 @@ func ResultsOfSchedules(t *testing.T) {
 	desktop.WaitFor(row(answered), wait)
 	desktop.Press(row(answered))
 	desktop.WaitForGone("id:automations-surface", wait)
-	desktop.WaitFor("text:/Read the issues that were opened/", wait)
+	desktop.WaitFor("text:/Read the issues that were opened/ >> nth=0", wait)
 }
