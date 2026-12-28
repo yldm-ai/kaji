@@ -14,7 +14,11 @@ import (
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 )
 
-var surfaceMapCache sync.Map // map[string]*scenemodel.Texture
+var (
+	surfaceMapCache sync.Map // map[string]*scenemodel.Texture
+	// droppedDisplayPlaceholder backs studio-milestones / studio-review templates whose live feeds always replace them with progressTexture before upload.
+	droppedDisplayPlaceholder = image.NewRGBA(image.Rect(0, 0, 1, 1))
+)
 
 // Small tileable surfaces, drawn once. Keep the room palette and the evening tint in the material multiplier. Each scene gets a texture of its own over the shared picture, which it may drop.
 func surfaceMap(kind string) *scenemodel.Texture {
@@ -162,7 +166,7 @@ func buildSurfaceMap(kind string) *scenemodel.Texture {
 }
 
 // canonicalDisplayContent maps screen slots that render identical programs, status rows, and live feed scopes onto one shared texture.
-func canonicalDisplayContent(content string) string {
+func canonicalDisplayContent(company, content string) string {
 	switch content {
 	case "ops", "security":
 		return "engineering"
@@ -170,8 +174,26 @@ func canonicalDisplayContent(content string) string {
 		return "wall1"
 	case "product":
 		return "wall2"
+	case "lounge":
+		return "wall0"
+	case "launch":
+		if gameKind(company) {
+			return "design"
+		}
 	}
 	return content
+}
+
+func isLiveOnlyDisplay(content string) bool {
+	return content == "milestones" || content == "review"
+}
+
+func droppedDisplay(content string) *scenemodel.Texture {
+	return &scenemodel.Texture{
+		Name:    "studio-" + content,
+		Image:   render3d.NewDroppedImage(droppedDisplayPlaceholder),
+		Mipmaps: true,
+	}
 }
 
 // finishSurfaces textures the office surfaces and programs its screens for a company type (companyLook), returning the display program cache and a parallel prewarmer for station panels.
@@ -233,9 +255,13 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 		var missing []string
 		seen := map[string]bool{}
 		for _, raw := range contents {
-			c := canonicalDisplayContent(raw)
+			c := canonicalDisplayContent(company, raw)
 			key := "display-" + c
 			if maps[key] != nil || seen[c] {
+				continue
+			}
+			if isLiveOnlyDisplay(c) {
+				maps[key] = droppedDisplay(c)
 				continue
 			}
 			seen[c] = true
@@ -245,7 +271,8 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 			return
 		}
 		results := make([]*scenemodel.Texture, len(missing))
-		workers := min(len(missing), runtime.GOMAXPROCS(0))
+		// Cap display synthesis concurrency to keep peak RGBA scratch allocations bounded during parallel loads.
+		workers := min(len(missing), runtime.GOMAXPROCS(0), 4)
 		if workers <= 1 {
 			for i, c := range missing {
 				results[i] = workstationDisplay(company, c, art)
@@ -274,10 +301,14 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 	}
 
 	display := func(content string) *scenemodel.Texture {
-		content = canonicalDisplayContent(content)
+		content = canonicalDisplayContent(company, content)
 		key := "display-" + content
 		if maps[key] == nil {
-			maps[key] = workstationDisplay(company, content, art)
+			if isLiveOnlyDisplay(content) {
+				maps[key] = droppedDisplay(content)
+			} else {
+				maps[key] = workstationDisplay(company, content, art)
+			}
 		}
 		return maps[key]
 	}
@@ -296,10 +327,16 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 		meshID uint32
 		uvs    []math3d.Vec2
 	}
+	type doorMeshKey struct {
+		meshID uint32
+		right  bool
+	}
 	var pendingDisplays []pendingDisplay
 	var pendingDisplayContents []string
 	var pendingPosters []pendingPoster
 	screenMeshes := make(map[uint32]screenMesh, 16)
+	doorMeshes := make(map[doorMeshKey]screenMesh, 4)
+	synthMeshes := make(map[uint32]screenMesh, 8)
 	wallPanels := map[string]int{}
 	const (
 		flagChecked uint8 = 1 << iota
@@ -344,20 +381,29 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 				return
 			}
 			kind = "satin"
-			splitSurface(scene, p)
 			m.BaseColor = linearTint(0xffffff)
 			m.Metallic = .23
 			m.Roughness = .57
 			m.Emissive = vec{X: .078, Y: .077, Z: .072}
-			start := float32(0)
-			if strings.HasSuffix(parent.Name, "Right") {
-				start = .5
-			}
-			bounds := p.Mesh.Bounds()
-			p.Mesh.UVs = make([]math3d.Vec2, len(p.Mesh.Positions))
-			for j, v := range p.Mesh.Positions {
-				u := (v.X - bounds.Min.X) / bounds.Size().X
-				p.Mesh.UVs[j] = math3d.Vec2{X: start + u*.5, Y: (v.Y - bounds.Min.Y) / bounds.Size().Y}
+			isRight := strings.HasSuffix(parent.Name, "Right")
+			dk := doorMeshKey{meshID: p.MeshID, right: isRight}
+			if cached, ok := doorMeshes[dk]; ok {
+				splitMaterialWithMesh(scene, p, cached.meshID)
+				p.Mesh.UVs = cached.uvs
+			} else {
+				splitSurface(scene, p)
+				start := float32(0)
+				if isRight {
+					start = .5
+				}
+				bounds := p.Mesh.Bounds()
+				uvs := make([]math3d.Vec2, len(p.Mesh.Positions))
+				for j, v := range p.Mesh.Positions {
+					u := (v.X - bounds.Min.X) / bounds.Size().X
+					uvs[j] = math3d.Vec2{X: start + u*.5, Y: (v.Y - bounds.Min.Y) / bounds.Size().Y}
+				}
+				p.Mesh.UVs = uvs
+				doorMeshes[dk] = screenMesh{meshID: p.MeshID, uvs: uvs}
 			}
 		case isScreen:
 			content := room
@@ -399,7 +445,7 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 					content = "device"
 				}
 			}
-			content = canonicalDisplayContent(content)
+			content = canonicalDisplayContent(company, content)
 			// Screen meshes can be atlas-mapped or unwrapped at different rotations.
 			// Identical monitor geometries across rooms share one UV-remapped GPU mesh slot while keeping independent materials.
 			origMeshID := p.MeshID
@@ -453,24 +499,30 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 			return
 		}
 		synthesizedUV := len(p.Mesh.UVs) == 0
-		if synthesizedUV {
-			p.Mesh.UVs = make([]math3d.Vec2, len(p.Mesh.Positions))
-			for k, v := range p.Mesh.Positions {
-				normal := p.Mesh.Normals[k]
-				u, t := v.X, v.Y
-				if absf(normal.Y) > .7 {
-					t = v.Z
-				} else if absf(normal.X) > .7 {
-					u = v.Z
-				}
-				p.Mesh.UVs[k] = math3d.Vec2{X: u + .5, Y: t + .5}
-			}
-		}
+		origMeshID := p.MeshID
 		// Each floor plane has unit UVs regardless of room dimensions. Specify repeat counts in metres, independently from the display atlas transforms.
 		switch kind {
 		case "stone", "parquet", "woven":
 			if synthesizedUV {
-				splitSurface(scene, p)
+				if cached, ok := synthMeshes[origMeshID]; ok {
+					splitMaterialWithMesh(scene, p, cached.meshID)
+					p.Mesh.UVs = cached.uvs
+				} else {
+					uvs := make([]math3d.Vec2, len(p.Mesh.Positions))
+					for k, v := range p.Mesh.Positions {
+						normal := p.Mesh.Normals[k]
+						u, t := v.X, v.Y
+						if absf(normal.Y) > .7 {
+							t = v.Z
+						} else if absf(normal.X) > .7 {
+							u = v.Z
+						}
+						uvs[k] = math3d.Vec2{X: u + .5, Y: t + .5}
+					}
+					splitSurface(scene, p)
+					p.Mesh.UVs = uvs
+					synthMeshes[origMeshID] = screenMesh{meshID: p.MeshID, uvs: uvs}
+				}
 			} else {
 				splitMaterial(scene, p)
 			}
@@ -479,6 +531,20 @@ func finishSurfaces(scene *scenemodel.Built, company string) (func(string) *scen
 				span = 1.6
 			}
 			m.UVTransform.Scale = [2]float32{scale.X / span, scale.Z / span}
+		default:
+			if synthesizedUV {
+				p.Mesh.UVs = make([]math3d.Vec2, len(p.Mesh.Positions))
+				for k, v := range p.Mesh.Positions {
+					normal := p.Mesh.Normals[k]
+					u, t := v.X, v.Y
+					if absf(normal.Y) > .7 {
+						t = v.Z
+					} else if absf(normal.X) > .7 {
+						u = v.Z
+					}
+					p.Mesh.UVs[k] = math3d.Vec2{X: u + .5, Y: t + .5}
+				}
+			}
 		}
 		if maps[kind] == nil {
 			maps[kind] = surfaceMap(kind)

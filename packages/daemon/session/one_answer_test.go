@@ -78,3 +78,41 @@ func TestAQuestionEndsWithItsTime(t *testing.T) {
 		t.Error("a late answer counts")
 	}
 }
+
+// Stopping a turn ends its requests at that moment, not only when the turn has noticed. An answer given in between would be reported as taken and never reach the agent.
+func TestAStoppedTurnTakesNoAnswer(t *testing.T) {
+	m, _ := newTestManager(t)
+	ag, err := m.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	la, err := m.liveSession(ag.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := &managerSink{mgr: m, la: la, sessionID: ag.ID, turnID: "t1"}
+	for range 200 {
+		ctx, cancel := context.WithCancel(t.Context())
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			_, _ = m.askPermission(ctx, la, protocol.SessionPermissionRequest{ID: "p", SessionID: ag.ID, ToolName: "Bash", Command: "ls"})
+		})
+		wg.Go(func() {
+			_, _ = m.requestQuestion(ctx, la, sink, protocol.SessionQuestionRequest{ID: "q", Kind: "question", Open: true, Questions: []protocol.SessionQuestionItem{{Question: "Which one?"}}})
+		})
+		for snap, _ := m.Get(ag.ID); len(snap.PendingPermissions) == 0 || len(snap.PendingQuestions) == 0; snap, _ = m.Get(ag.ID) {
+			time.Sleep(100 * time.Microsecond)
+		}
+		cancel()
+		if m.ResolvePermission(protocol.PermissionResponseRequest{SessionID: ag.ID, PermissionID: "p", Decision: protocol.PermissionAllowOnce}) == nil {
+			t.Fatal("an approval counts after the stop")
+		}
+		if m.ResolveQuestion(protocol.QuestionAnswerRequest{SessionID: ag.ID, QuestionID: "q", Approved: true, Answers: map[string]string{"Which one?": "This"}}) == nil {
+			t.Fatal("an answer counts after the stop")
+		}
+		wg.Wait()
+	}
+	if snap, _ := m.Get(ag.ID); len(snap.PendingPermissions)+len(snap.PendingQuestions) != 0 || snap.AttentionRequired {
+		t.Errorf("still asks %+v, %+v", snap.PendingPermissions, snap.PendingQuestions)
+	}
+}

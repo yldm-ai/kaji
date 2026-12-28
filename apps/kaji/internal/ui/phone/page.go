@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -237,23 +238,27 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		}
 		return h.Waiting()
 	}
-	back := base.Button{TestID: "btn-mobile-back", LabelFunc: func() string {
-		if n := waiting(); n > 0 {
-			return locales.ShellBack(cx) + ", " + locales.PhoneWaitingElsewhere(cx, n)
-		}
-		return locales.ShellBack(cx)
-	}, OnPress: func(core.PressEvent) {
+	// leading is the key before the title, with the number of conversations that wait where the user does not see them.
+	leading := func(id string, icon Icon, size core.Points, label func() string, waiting func() int, press func()) core.Node {
+		return base.Button{TestID: id, LabelFunc: func() string {
+			if n := waiting(); n > 0 {
+				return label() + ", " + locales.PhoneWaitingElsewhere(cx, n)
+			}
+			return label()
+		}, OnPress: func(core.PressEvent) { press() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(Target), Height: core.Pt(Target), FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx), Children: []core.Node{
+			theme.Icon(icon, size, colors.Text),
+			core.Show{When: func() bool { return waiting() > 0 }, Then: func(*core.Scope) core.Node {
+				return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.WaitingFill), Children: []core.Node{
+					core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: theme.Colored(func() core.Color { return core.RGB(0x1A0C04) })},
+				}}
+			}},
+		}}
+	}
+	back := leading("btn-mobile-back", lucide.ChevronLeft, 27, func() string { return locales.ShellBack(cx) }, waiting, func() {
 		if levels == nil || !levels.Back(cx) {
 			h.Back()
 		}
-	}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(Target), Height: core.Pt(Target), FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx), Children: []core.Node{
-		theme.Icon(lucide.ChevronLeft, 27, colors.Text),
-		core.Show{When: func() bool { return waiting() > 0 }, Then: func(*core.Scope) core.Node {
-			return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.WaitingFill), Children: []core.Node{
-				core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: theme.Colored(func() core.Color { return core.RGB(0x1A0C04) })},
-			}}
-		}},
-	}}
+	})
 	one := core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 	// marked puts the chevron of the target after the line it belongs to.
 	marked := func(line core.Node, icon Icon) core.Node {
@@ -289,10 +294,20 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		title = base.Button{TestID: h.TitleID, LabelFunc: label, OnPress: func(core.PressEvent) { h.OnTitle() }, Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(Target)}), StyleFunc: Pressed(cx), Children: middle}
 	}
 	kids := []core.Node{back, title}
-	if first := firstKey.Use(cx); first != nil {
-		kids[0] = core.Show{When: func() bool { return !first() || levels != nil && levels.Open() }, Then: func(*core.Scope) core.Node { return back }, Else: func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{Width: core.Pt(Inset - 4), FlexShrink: core.NoShrink}}
-		}}
+	if at := besideKey.Use(cx); at != nil {
+		hidden := at.stack.ListHidden.Get
+		list := leading("phone-list-toggle", lucide.PanelLeft, 21, func() string {
+			if hidden() {
+				return locales.PhoneListShow(cx)
+			}
+			return locales.PhoneListHide(cx)
+		}, func() int {
+			if !hidden() {
+				return 0
+			}
+			return waiting()
+		}, func() { at.stack.ToggleList() })
+		kids[0] = core.Show{When: func() bool { return !at.first() || levels != nil && levels.Open() }, Then: func(*core.Scope) core.Node { return back }, Else: func(*core.Scope) core.Node { return list }}
 	}
 	if h.Trailing != nil {
 		kids = append(kids, h.Trailing)
@@ -322,13 +337,23 @@ func Online(app *state.AppState) bool { return app.ConnStatus.Get() == "connecte
 
 // OfflineBar says that the host does not answer and since when, and dials it again. What the page showed last stays readable under it.
 func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
+	return OfflineBarOf(cx, app, app.PhoneCopy.ListAt)
+}
+
+// OfflineBarOf is OfflineBar of a page whose content the phone kept at the time that at returns, zero for what the host sent since the app started. It stays until the host has sent that content anew.
+func OfflineBarOf(cx *core.Scope, app *state.AppState, at func() time.Time) core.Node {
 	colors := ColorsOf(cx)
-	return core.Show{When: func() bool { return !Online(app) }, Then: func(cx *core.Scope) core.Node {
+	dialing := func() bool { return app.ConnStatus.Get() == "connecting" || Online(app) }
+	return core.Show{When: func() bool { return !Online(app) || !at().IsZero() }, Then: func(cx *core.Scope) core.Node {
 		now := usageview.MinuteClock(cx)
 		return core.View{TestID: "phone-offline", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(52), Margin: core.Edges{Left: DeckInset, Right: DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{
 			theme.Icon(lucide.WifiOff, 19, colors.Muted),
 			Label(func() string {
+				now.Get()
+				kept := at()
 				switch lost := app.LostAt.Get(); {
+				case !kept.IsZero() && !app.ActiveHostNeedsPairing():
+					return locales.EditorOfflineCopy(cx, workspace.OfflineCopyTime(cx, kept, cx.WallTime()))
 				case app.ConnStatus.Get() == "connecting":
 					return locales.PhSettingsConnecting(cx)
 				case app.ActiveHostNeedsPairing():
@@ -340,7 +365,7 @@ func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
 					return lostFor(cx, now.Get().Sub(lost))
 				}
 			}, TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
-			core.Show{When: func() bool { return app.ConnStatus.Get() == "connecting" }, Then: func(*core.Scope) core.Node {
+			core.Show{When: dialing, Then: func(*core.Scope) core.Node {
 				return core.View{Style: core.Style{Padding: core.Symmetric(0, 13)}, Children: []core.Node{ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted}}}
 			}, Else: func(cx *core.Scope) core.Node {
 				return core.Show{When: app.ActiveHostNeedsPairing, Then: func(cx *core.Scope) core.Node {

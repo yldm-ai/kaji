@@ -16,6 +16,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
+	"github.com/yldm-ai/kaji/packages/daemon/kiln"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -391,6 +393,58 @@ func checkAbsoluteDir(sm protocol.SessionMessage) error {
 	return nil
 }
 
+// readableTo is where the handlers find the files whose content client asks for. A session without workspace.write gets them out of a registered folder that is held open, so a link that changes after checkReadPaths leads nowhere outside. more are further folders it may read.
+func (d *Daemon) readableTo(ctx context.Context, client *wsClient, more ...string) realpath.Place {
+	if client.permissions().has(protocol.PermWorkspaceWrite) {
+		return realpath.Plain
+	}
+	var roots []string
+	return func(path string) (realpath.File, error) {
+		if roots == nil {
+			workspaces, err := d.store.ListWorkspaces(false)
+			if err != nil {
+				return realpath.File{}, err
+			}
+			if roots, err = d.fillReadRoots(newReadRootsScratch(), workspaces); err != nil {
+				return realpath.File{}, err
+			}
+			for _, dir := range more {
+				if real, err := realReadPath(dir); err == nil {
+					roots = append(roots, real)
+				}
+			}
+		}
+		real, err := realReadPath(path)
+		if err != nil {
+			return realpath.File{}, errReadOutside
+		}
+		root := outermost(roots, real)
+		if root == "" {
+			checkouts := d.registeredRepoCheckouts(ctx, roots, real)
+			if root = outermost(checkouts, real); root == "" {
+				return realpath.File{}, errReadOutside
+			}
+			roots = append(roots, checkouts...)
+		}
+		name, err := filepath.Rel(root, real)
+		if err != nil {
+			return realpath.File{}, errReadOutside
+		}
+		return realpath.Inside(root, name)
+	}
+}
+
+// outermost is the root that holds path and lies in no other one, or "". One that lies in another could itself be replaced by a link.
+func outermost(roots []string, path string) string {
+	found := ""
+	for _, root := range roots {
+		if pathWithin(root, path) && (found == "" || len(root) < len(found)) {
+			found = root
+		}
+	}
+	return found
+}
+
 type readRootsScratch struct {
 	seenRaw  map[string]struct{}
 	seenReal map[string]struct{}
@@ -398,13 +452,15 @@ type readRootsScratch struct {
 }
 
 var readRootsScratchPool = sync.Pool{
-	New: func() any {
-		return &readRootsScratch{
-			seenRaw:  make(map[string]struct{}, 64),
-			seenReal: make(map[string]struct{}, 64),
-			roots:    make([]string, 0, 64),
-		}
-	},
+	New: func() any { return newReadRootsScratch() },
+}
+
+func newReadRootsScratch() *readRootsScratch {
+	return &readRootsScratch{
+		seenRaw:  make(map[string]struct{}, 64),
+		seenReal: make(map[string]struct{}, 64),
+		roots:    make([]string, 0, 64),
+	}
 }
 
 // checkReadableInWorkspaces is the zero-SQLite fast path when dir matches an active registered workspace root
@@ -652,6 +708,25 @@ func (d *Daemon) registeredRepoCheckouts(ctx context.Context, roots []string, pa
 		return nil
 	}
 	return checkouts
+}
+
+// readKilnModel reads a part of a model from the Kiln output directory or a registered workspace.
+func (d *Daemon) readKilnModel(ctx context.Context, client *wsClient, req protocol.KilnReadModelRequest) (data []byte, totalSize int64, eof bool, err error) {
+	var more []string
+	if root, err := d.resolveKilnOutputRoot(); err == nil {
+		more = append(more, root)
+	}
+	at, err := d.readableTo(ctx, client, more...)(req.Path)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	defer at.Close()
+	file, err := at.Open()
+	if err != nil {
+		return nil, 0, false, err
+	}
+	defer file.Close()
+	return kiln.ReadChunkOf(file, req.Offset, req.Limit)
 }
 
 // isKilnOutput reports whether path is in the directory Kiln builds write to.

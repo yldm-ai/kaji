@@ -122,7 +122,7 @@ func TestTelegramSendsFiles(t *testing.T) {
 	f, b, _ := telegramBot(t, tg, func(string) string { return <-answers }, protocol.BotConnector{})
 	f.svc.deps.RedactOutput = func(_, out string) string { return strings.ReplaceAll(out, "s3cret", "[filtered]") }
 	allowTelegram(t, f, b, "7")
-	outbox(t, b, map[string]string{"chart.png": pngData, "report v2.txt": "fine", "keys.txt": "s3cret"})
+	outbox(t, b, map[string]string{"chart.png": pngData, "report v2.txt": "token=ghp_" + strings.Repeat("a1B2", 9) + "\n", "keys.txt": "s3cret"})
 	if err := os.Symlink(filepath.Join(b.Dir, "SOUL.md"), filepath.Join(b.Dir, chatOutbox, "link.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestTelegramSendsFiles(t *testing.T) {
 	if m := tg.answer(t); m["method"] != "sendPhoto" || m["file"] != "chart.png" || m["chat_id"] != "7" {
 		t.Errorf("picture = %v", m)
 	}
-	if m := tg.answer(t); m["method"] != "sendDocument" || m["file"] != "report v2.txt" {
+	if m := tg.answer(t); m["method"] != "sendDocument" || m["file"] != "report v2.txt" || !strings.HasPrefix(m["data"], "token=") || strings.Contains(m["data"], "ghp_") {
 		t.Errorf("file = %v", m)
 	}
 

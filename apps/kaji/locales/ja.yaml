@@ -1024,6 +1024,10 @@ settingsStartHidden:
   message: "ログイン時はウインドウを開かずに起動"
 settingsPrivacy:
   message: "プライバシー"
+settingsKeepConversations:
+  message: "この端末に会話を保存"
+settingsKeepConversationsDetail:
+  message: "コンピュータがオフラインの間も最近のメッセージを読めます。オフにすると削除されます。"
 settingsCrashReports:
   message: "クラッシュレポートを送信"
 settingsCrashReportsDetail:
@@ -1392,6 +1396,8 @@ skillsNoMatch:
   message: 一致するスキルはありません。
 skillsRead:
   message: "{name} を読む"
+skillsStillWith:
+  message: "{agents} は引き続き参照します"
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:
@@ -4597,6 +4603,8 @@ editorOfflineCopy:
   message: "オフラインコピー（{time} に取得）"
 fileOfflineUnavailable:
   message: "{path} のオフラインコピーはまだありません。ホストに接続中に一度開いてください。"
+threadNotKept:
+  message: "この会話はまだこの端末にありません。コンピュータがオンラインのときに一度開いてください。"
 explorerNewFolder:
   message: 新規フォルダ
 explorerDuplicate:
@@ -9548,6 +9556,12 @@ phoneNextRequest:
   message: "次のリクエスト"
 phoneWaitingElsewhere:
   message: "ほかに{count}件の会話が待っています"
+phoneListShow:
+  message: "一覧を表示"
+phoneListHide:
+  message: "一覧を隠す"
+phoneListResize:
+  message: "一覧の幅を変更"
 phoneTeam:
   message: "チーム"
 phHostsOnline:

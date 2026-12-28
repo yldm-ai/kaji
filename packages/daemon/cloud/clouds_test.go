@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -95,6 +96,7 @@ type cloudCase struct {
 	arch        string
 	image       string
 	zone        string
+	zones       string              // the others of the region
 	price       protocol.CloudPrice // without the note
 	deleted     string
 }
@@ -169,7 +171,7 @@ func cloudCases(t *testing.T) []cloudCase {
 		},
 		{
 			provider: "gcp", credentials: map[string]string{"serviceAccount": gcpKey(t)},
-			arch: amd64, image: "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-amd64", zone: "us-central1-a", spec: protocol.CloudNodeSpec{Region: "us-central1"},
+			arch: amd64, image: "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-amd64", zone: "us-central1-a", zones: "us-central1-b", spec: protocol.CloudNodeSpec{Region: "us-central1"},
 			price: protocol.CloudPrice{Known: true, Hourly: 0.09, Currency: "USD"}, deleted: "kaji-node-" + testNode,
 			fake: func(f *fakeCloud) func(string, *http.Request, string) (int, string) {
 				sku := func(description, unit, usage string, nanos int) obj {
@@ -411,7 +413,7 @@ func TestClouds(t *testing.T) {
 			}
 			offer.Price.Note = ""
 			spec.Zone = c.zone
-			if want := (Offer{Spec: spec, Arch: c.arch, Image: c.image, Price: c.price}); offer != want {
+			if want := (Offer{Spec: spec, Arch: c.arch, Image: c.image, Price: c.price, Zones: c.zones}); offer != want {
 				t.Fatalf("offer = %+v, want %+v", offer, want)
 			}
 			if fake.created {
@@ -592,6 +594,32 @@ func TestGCPStopsAndStarts(t *testing.T) {
 	}
 	if err := p.(Pauser).Start(t.Context(), r); err == nil || !strings.Contains(err.Error(), "no capacity") {
 		t.Fatalf("a start without capacity: %v", err)
+	}
+}
+
+// TestGCPTellsAFullZoneFromOtherFailures: only a zone without machines is a reason to ask another zone, a used up quota holds for all of them.
+func TestGCPTellsAFullZoneFromOtherFailures(t *testing.T) {
+	for code, full := range map[string]bool{"ZONE_RESOURCE_POOL_EXHAUSTED": true, "ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS": true, "QUOTA_EXCEEDED": false} {
+		fake := &fakeCloud{t: t}
+		fake.handle = func(action string, r *http.Request, body string) (int, string) {
+			switch {
+			case r.URL.Host == "oauth2.googleapis.com":
+				return 200, `{"access_token":"t","token_type":"Bearer","expires_in":3600}`
+			case action == "POST /compute/v1/projects/acme/zones/us-central1-a/instances":
+				return 200, `{"name":"op","status":"RUNNING"}`
+			case strings.HasSuffix(action, "/operations/op/wait"):
+				return 200, jsonOf(obj{"name": "op", "status": "DONE", "error": obj{"errors": []obj{{"code": code, "message": "refused"}}}})
+			}
+			return fake.unexpected(action, body)
+		}
+		p, err := newGCP(map[string]string{"serviceAccount": gcpKey(t)}, &http.Client{Transport: fake})
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = p.Create(t.Context(), Request{NodeID: testNode, Spec: protocol.CloudNodeSpec{Region: "us-central1", Zone: "us-central1-a", InstanceType: "e2-standard-2", DiskGB: 40}})
+		if err == nil || err.Error() != "refused" || errors.As(err, new(noCapacityError)) != full {
+			t.Errorf("%s: %T %v", code, err, err)
+		}
 	}
 }
 

@@ -26,6 +26,9 @@ type Stack struct {
 	StaffID *core.Signal[string]
 	// PhoneColumns is set while the compact layout is wide enough to keep the tabs beside the pages they push.
 	PhoneColumns *core.Signal[bool]
+	// ListHidden puts the tabs beside an open page away, and ListWidth is how wide the user made them, 0 for what the window gives them. Both last beyond this launch.
+	ListHidden *core.Persisted[bool]
+	ListWidth  *core.Persisted[float64]
 	// phoneTab, phoneRoutes and phoneDetail are the compact layout's root tab, the pages over it and the detail page on top (watchPhone). phoneTab tells of the tab chosen again too, which scrolls its page to the top.
 	phoneTab    *core.Signal[MobileTab]
 	phoneRoutes *core.Signal[[]PhoneRoute]
@@ -52,6 +55,8 @@ func Mount(app *state.AppState) *Stack {
 		ComposeDictate: core.NewSignal(cx, false),
 		phoneTab:       core.NewSignalFunc(cx, MobileTabControl, nil),
 		PhoneColumns:   core.NewSignal(cx, false),
+		ListHidden:     core.NewPersisted(cx, "kaji.phoneListHidden", false, core.PersistOptions{}),
+		ListWidth:      core.NewPersisted(cx, "kaji.phoneListWidth", 0.0, core.PersistOptions{}),
 		phoneRoutes:    core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]),
 		FindInThread:   core.NewSignal(cx, false),
 		phoneDetail:    core.NewSignal(cx, PhoneRoute{}),
@@ -463,10 +468,25 @@ func (sh *Stack) PhoneShows(page PhonePage, id string) bool {
 	return slices.ContainsFunc(sh.phoneRoutes.Get(), func(r PhoneRoute) bool { return r.Page == page && r.ID == id })
 }
 
-// SelectMobileTab shows tab's root page, without anything that lay over it. In two columns the pages stand beside the tabs and stay.
+// TabsShown reports whether the root page of the tab is on the screen: no page lies over it, or it stands beside them and is not put away (tracked).
+func (sh *Stack) TabsShown() bool {
+	return len(sh.phoneRoutes.Get()) == 0 || sh.PhoneColumns.Get() && !sh.ListHidden.Get()
+}
+
+// ToggleList puts the tabs beside an open page away or brings them back, and reports false where they do not stand beside one.
+func (sh *Stack) ToggleList() bool {
+	if !sh.PhoneColumns.GetUntracked() || len(sh.phoneRoutes.GetUntracked()) == 0 {
+		return false
+	}
+	_ = sh.ListHidden.Set(!sh.ListHidden.GetUntracked())
+	return true
+}
+
+// SelectMobileTab shows tab's root page, without anything that lay over it. In two columns the pages stand beside the tabs and stay, and tabs that were put away come back.
 func (sh *Stack) SelectMobileTab(tab MobileTab) {
 	sh.phoneTab.Set(tab)
 	if sh.PhoneColumns.GetUntracked() && len(sh.phoneRoutes.GetUntracked()) > 0 {
+		_ = sh.ListHidden.Set(false)
 		return
 	}
 	sh.showRoutes(nil)

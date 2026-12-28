@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/text/cases"
@@ -344,7 +345,7 @@ func TestSyncLeavesTheOwnDatabaseAlone(t *testing.T) {
 		t.Errorf("sync over the home: %+v, %v", res, err)
 	}
 	m := NewManager(nil)
-	if _, err := m.ReadSyncFiles(protocol.DirSyncReadRequest{Dir: src, Paths: []string{".kaji/kaji.db"}}); !errors.Is(err, store.ErrOwnFile) {
+	if _, err := m.ReadSyncFiles(protocol.DirSyncReadRequest{Dir: src, Paths: []string{".kaji/kaji.db"}}, realpath.Plain); !errors.Is(err, store.ErrOwnFile) {
 		t.Errorf("read = %v, want it refused", err)
 	}
 	for _, req := range []protocol.DirSyncApplyRequest{

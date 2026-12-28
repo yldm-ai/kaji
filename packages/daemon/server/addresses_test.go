@@ -55,6 +55,18 @@ func TestPairingWithSeveralAddresses(t *testing.T) {
 	if got := d.cfgMgr.Config().Addresses; !slices.Equal(got, entered) {
 		t.Fatalf("addresses = %q", got)
 	}
+	// One that knows it can take the last one away.
+	cfg.Addresses, cfg.DisabledSkills = nil, []string{"pdf"}
+	if saved, err := owner.SetDaemonConfig(ctx, cfg); err != nil || len(saved.Addresses) != 0 || len(saved.DisabledSkills) != 1 {
+		t.Fatalf("addresses %q, skills switched off %q, %v", saved.Addresses, saved.DisabledSkills, err)
+	}
+	if err := owner.Call(ctx, protocol.MsgDaemonConfigSetReq, map[string]any{"pluginsEnabled": true}, nil); err != nil || len(d.cfgMgr.Config().DisabledSkills) != 1 {
+		t.Fatalf("a client from before the setting switched a skill on: %v", err)
+	}
+	cfg.Addresses, cfg.DisabledSkills = entered, nil
+	if saved, err := owner.SetDaemonConfig(ctx, cfg); err != nil || len(saved.DisabledSkills) != 0 {
+		t.Fatalf("skills switched off %q, %v", saved.DisabledSkills, err)
+	}
 	if health("mac.kaji.test:7000") != http.StatusOK || health("kaji.kaji.test") != http.StatusOK || health("evil.kaji.test") != http.StatusForbidden {
 		t.Fatal("only the names the user entered may pass the allowlist")
 	}

@@ -223,7 +223,7 @@ func (s *Service) WriteChat(ctx context.Context, req protocol.BotChatSendRequest
 		case s.holdsSecret("", f.Data):
 			return fmt.Errorf("%s holds a saved secret", name)
 		}
-		files = append(files, chatapp.Upload{Name: name, Data: f.Data})
+		files = append(files, chatapp.Upload{Name: name, Data: maskedFile(f.Data)})
 	}
 	if len(files) > chatFiles {
 		return fmt.Errorf("a message has at most %d files", chatFiles)
@@ -303,4 +303,16 @@ func (s *Service) holdsSecret(workspaceID string, data []byte) bool {
 	}
 	text := string(data)
 	return s.deps.RedactOutput(workspaceID, text) != text
+}
+
+// maskedFile masks the access keys in a text file, as in an answer. What a document or an archive packs is not looked into.
+func maskedFile(data []byte) []byte {
+	if !utf8.Valid(data) {
+		return data
+	}
+	text := string(data)
+	if masked := protocol.MaskKeys(text); masked != text {
+		return []byte(masked)
+	}
+	return data
 }

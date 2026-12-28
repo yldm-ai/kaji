@@ -1024,6 +1024,10 @@ settingsStartHidden:
   message: "登录时启动后不打开窗口"
 settingsPrivacy:
   message: "隐私"
+settingsKeepConversations:
+  message: "在此设备上保留对话"
+settingsKeepConversationsDetail:
+  message: "电脑离线时仍可阅读最近的消息。关闭后会立即删除。"
 settingsCrashReports:
   message: "发送崩溃报告"
 settingsCrashReportsDetail:
@@ -1392,6 +1396,8 @@ skillsNoMatch:
   message: 没有匹配的技能。
 skillsRead:
   message: "阅读 {name}"
+skillsStillWith:
+  message: "{agents} 仍会读取"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
@@ -4597,6 +4603,8 @@ editorOfflineCopy:
   message: "离线副本，获取于 {time}"
 fileOfflineUnavailable:
   message: "{path} 还没有离线副本。请在主机连接时打开一次。"
+threadNotKept:
+  message: "此设备上还没有这个对话。请在电脑在线时打开一次。"
 explorerNewFolder:
   message: 新建文件夹
 explorerDuplicate:
@@ -9548,6 +9556,12 @@ phoneNextRequest:
   message: "下一个请求"
 phoneWaitingElsewhere:
   message: "另有 {count} 个对话等你"
+phoneListShow:
+  message: "显示列表"
+phoneListHide:
+  message: "隐藏列表"
+phoneListResize:
+  message: "调整列表宽度"
 phoneTeam:
   message: "团队"
 phHostsOnline:

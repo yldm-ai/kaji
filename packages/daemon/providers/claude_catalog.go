@@ -253,6 +253,13 @@ func claudeOptionArgs(req TurnRequest) []string {
 	if v, ok := optionBool(req.Options, "ultracode"); ok {
 		settings["ultracode"] = v
 	}
+	if len(req.DisabledSkills) > 0 {
+		overrides := make(map[string]string, len(req.DisabledSkills))
+		for _, name := range req.DisabledSkills {
+			overrides[name] = "off"
+		}
+		settings["skillOverrides"] = overrides
+	}
 	if len(settings) > 0 {
 		if b, err := json.Marshal(settings); err == nil {
 			args = append(args, "--settings", string(b))

@@ -346,6 +346,22 @@ func TestCodexExecConfigArgs(t *testing.T) {
 	}
 }
 
+func TestSkillsThatAreOff(t *testing.T) {
+	off := TurnRequest{DisabledSkills: []string{"deploy", "pdf"}}
+	if got := strings.Join(claudeOptionArgs(off), " "); got != `--settings {"skillOverrides":{"deploy":"off","pdf":"off"}}` {
+		t.Errorf("Claude Code gets %s", got)
+	}
+	if got := strings.Join(codexExecConfigArgs(off), " "); got != `-c skills.config=[{enabled = false, name = 'deploy'}, {enabled = false, name = 'pdf'}]` {
+		t.Errorf("codex exec gets %s", got)
+	}
+	if got, _ := codexThreadConfig(off)["skills.config"].([]any); len(got) != 2 {
+		t.Errorf("a thread of Codex gets %v", got)
+	}
+	if claudeOptionArgs(TurnRequest{}) != nil || codexThreadConfig(TurnRequest{}) != nil {
+		t.Error("something is sent although every skill is on")
+	}
+}
+
 func TestPiCatalogAndCommands(t *testing.T) {
 	bin := writeHelperWrapper(t, "pi")
 	p := NewPiRPCProvider(PiRPCProviderSpec{ID: "pi", Label: "Pi", Command: bin}, protocol.ProviderUserConf{BinaryPath: bin})

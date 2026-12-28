@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// MobileTwoColumns opens conversations beside the lists on a tablet: a tab changes the list alone, the open conversation is marked in it, back is there only over a page of its own, and folding or turning the window keeps the draft and the place in the conversation.
+// MobileTwoColumns opens conversations beside the lists on a tablet: a tab changes the list alone, the open conversation is marked in it, back is there only over a page of its own, folding or turning the window keeps the draft and the place in the conversation, and the list can be put away and dragged wider or narrower.
 func MobileTwoColumns(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("a window on a computer cannot be a tablet")
@@ -129,4 +129,31 @@ func MobileTwoColumns(t *testing.T) {
 	app.Key("mod+enter")
 	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:session-composer-input").Text == "" })
 	app.WaitFor("id:session-conversation >> id:user-message >> text:Keep this draft", 5*time.Second)
+
+	// 7. The list goes away and leaves the conversation the window, with the draft as it was, and comes back as wide as it was made.
+	app.Type("id:session-composer-input", "And this one")
+	app.Press("id:phone-list-toggle")
+	app.WaitForGone("id:phone-tabs-column", 3*time.Second)
+	app.Settle()
+	if at := app.Find("id:session-conversation").WindowFrame(); at.Origin.X != 0 || at.Size.Width != 1024 {
+		t.Fatalf("without the list the conversation takes %v", at)
+	}
+	app.Screenshot("two-columns/list-hidden")
+	app.Key("mod+b")
+	app.WaitFor("id:phone-tabs-column", 3*time.Second)
+	was := app.Find("id:phone-tabs-column").WindowFrame().Size.Width
+	app.Drag("id:phone-tabs-resize", core.Point{X: 80})
+	app.Settle()
+	beside("made wider")
+	app.Screenshot("two-columns/list-wider")
+	if now := app.Find("id:phone-tabs-column").WindowFrame().Size.Width; now < was+50 {
+		t.Fatalf("dragged wider the list went from %v to %v", was, now)
+	}
+	app.Drag("id:phone-tabs-resize", core.Point{X: -300})
+	app.Settle()
+	beside("made narrower")
+	app.Screenshot("two-columns/list-narrower")
+	if got := app.Find("id:session-composer-input").Text; got != "And this one" {
+		t.Fatalf("the draft is %q", got)
+	}
 }
