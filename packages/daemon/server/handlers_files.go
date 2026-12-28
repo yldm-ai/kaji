@@ -27,7 +27,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 			d.sendSessionReply(client, protocol.MsgFileVersionResp, sm.RequestID, nil, err)
 			return true
 		}
-		d.sendSessionReply(client, protocol.MsgFileVersionResp, sm.RequestID, d.files.Version(req.Cwd, req.Path), nil)
+		d.sendSessionReply(client, protocol.MsgFileVersionResp, sm.RequestID, d.files.Through(d.readableTo(ctx, client)).Version(req.Cwd, req.Path), nil)
 		return true
 
 	case protocol.MsgFileSaveReq:

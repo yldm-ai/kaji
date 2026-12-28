@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -50,17 +51,17 @@ func fileRevision(info os.FileInfo, data []byte) string {
 }
 
 // readRevision computes the revision of an open regular file, hashing its content when it is small enough to edit.
-func readRevision(full string, info os.FileInfo) (string, []byte, error) {
+func readRevision(file realpath.File, info os.FileInfo) (string, []byte, error) {
 	if info.Size() > MaxEditableFileBytes {
 		return fileRevision(info, nil), nil, nil
 	}
-	data, err := os.ReadFile(full)
+	data, err := file.ReadFile()
 	if err != nil {
 		return "", nil, err
 	}
 	// The file may have changed between Stat and ReadFile; hash what was read and size it consistently.
 	if int64(len(data)) != info.Size() {
-		if fresh, serr := os.Stat(full); serr == nil {
+		if fresh, serr := file.Stat(); serr == nil {
 			info = fresh
 		}
 	}
@@ -113,15 +114,21 @@ func formatModTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano)
 
 // Version reports the current on-disk version of root/rel: ready with revision and kind, missing, or error.
 func (s *Service) Version(root, rel string) protocol.FileVersion {
+	return s.Through(realpath.Plain).Version(root, rel)
+}
+
+// Version is Service.Version for what the Reader may read.
+func (r Reader) Version(root, rel string) protocol.FileVersion {
 	cwd, _ := filepath.Abs(root)
 	out := protocol.FileVersion{Cwd: cwd, Path: filepath.ToSlash(filepath.Clean(rel))}
-	_, full, err := s.resolve(root, rel)
+	file, err := r.file(root, rel)
 	if err != nil {
 		out.Status = protocol.FileVersionError
 		out.Error = err.Error()
 		return out
 	}
-	info, err := os.Stat(full)
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			out.Status = protocol.FileVersionMissing
@@ -136,7 +143,7 @@ func (s *Service) Version(root, rel string) protocol.FileVersion {
 		out.Error = "requested path is not a file"
 		return out
 	}
-	rev, data, err := readRevision(full, info)
+	rev, data, err := readRevision(file, info)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			out.Status = protocol.FileVersionMissing
@@ -147,7 +154,7 @@ func (s *Service) Version(root, rel string) protocol.FileVersion {
 		return out
 	}
 	if data == nil {
-		data = readSample(full)
+		data = readSample(file)
 	}
 	out.Status = protocol.FileVersionReady
 	out.Size = info.Size()
@@ -157,8 +164,8 @@ func (s *Service) Version(root, rel string) protocol.FileVersion {
 	return out
 }
 
-func readSample(full string) []byte {
-	f, err := os.Open(full)
+func readSample(file realpath.File) []byte {
+	f, err := file.Open()
 	if err != nil {
 		return nil
 	}
