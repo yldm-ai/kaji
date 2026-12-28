@@ -1776,6 +1776,8 @@ markupPen:
   message: ペン
 markupNote:
   message: 番号付きメモ
+markupCover:
+  message: 隠す
 markupUndo:
   message: 元に戻す
 markupRedo:
