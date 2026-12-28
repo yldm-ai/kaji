@@ -78,6 +78,9 @@ func LockFile(path string, wait time.Duration) (*InstanceLock, error) {
 	}
 }
 
+// File is the locked file. A process that inherits it has the lock too, until Release.
+func (l *InstanceLock) File() *os.File { return l.file }
+
 // LockHeld reports whether some process currently holds this home directory's instance lock.
 func (m *Manager) LockHeld() bool {
 	f, err := os.OpenFile(m.lockPath(), os.O_RDWR, 0o600)

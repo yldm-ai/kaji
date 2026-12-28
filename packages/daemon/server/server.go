@@ -787,6 +787,9 @@ func Start(opts Options) (*Daemon, error) {
 	d.tailnetEntry = &tailnetEntry{d: d, sealed: d.handleNoiseWS}
 	// Connected hosts wake it, and cloud nodes write to its record.
 	d.nodeCreds = d.newNodeCredentials()
+	d.creationService().recoverCut(d.workspaceExists, func(ctx context.Context, journal *os.File) error {
+		return d.git.DiscardUnfinishedWorktree(ctx, journal, d.startedAt)
+	})
 	d.placements = newPlacementQueue(d)
 	d.startConnectedHosts()
 	// Placement asks it which hosts take work.
@@ -4120,7 +4123,8 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	}
 	var untrusted *protocol.UntrustedWorkspaceSource
 	if len(repositories) > 0 {
-		wctx, release := d.creationService().untilStopped(ctx)
+		// A journal is for one worktree.
+		wctx, release := d.creationService().untilStopped(git.WithWorktreeJournal(ctx, nil))
 		absCwd, branch, err = d.createFolderWorktrees(wctx, proj.Path, repositories, req)
 		release()
 		if err != nil {
