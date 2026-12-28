@@ -40,8 +40,9 @@ type vec = math3d.Vec3
 type world struct {
 	level int
 	// uploads brings the scene to the graphics card, a part with each frame, and is nil once it has arrived. uploaded are the drawables it brings.
-	uploads  *render3d.Uploader
-	uploaded []*scenemodel.Drawable
+	uploads   *render3d.Uploader
+	prewarmer *scenemodel.PipelinePrewarmer
+	uploaded  []*scenemodel.Drawable
 	// settled ends the frugal memory use of the last setup, once its first frame is drawn.
 	settled func()
 	// hires is Floor.Hires for the floor in view, which storey furnishes the plan for.
@@ -423,6 +424,7 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	}
 	if office {
 		furnishLounge(doc, company)
+		pruneIslandProps(doc, plan)
 		if err := capacity.expand(doc); err != nil {
 			return nil, err
 		}
@@ -445,6 +447,7 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 	}
 	shadeCast(built, (&world{office: office}).look())
 	if office {
+		dedupeRigidPropMeshes(built)
 		sources := furnitureSources(built)
 		if err := fitStorey(built, plan, company); err != nil {
 			return nil, err
@@ -461,7 +464,29 @@ func prepareFrom(files fs.FS, office bool, capacity staffCapacity, plan *officeL
 // uploadPerFrame is how much of a scene goes to the graphics card with each frame.
 const uploadPerFrame = 24 << 20
 
-func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) (err error) {
+// pipelinePrewarmBudget caps incremental GPU shader pipeline compilation per frame during scene loading.
+const pipelinePrewarmBudget = 4 * time.Millisecond
+
+func deriveStageManifest(scene *scenemodel.Built, office bool, sampleCount int) *render3d.PipelineManifest {
+	if scene == nil {
+		return nil
+	}
+	if office {
+		officeShadows(scene)
+		officeEnvironment(scene)
+	}
+	return scenemodel.DerivePipelineManifest(nil, nil, nil, scenemodel.PipelineDeriveOptions{
+		Built:       []*scenemodel.Built{scene},
+		SampleCount: sampleCount,
+		IncludeSSAO: office,
+	})
+}
+
+func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) error {
+	return w.setupWithManifest(cx, dev, built, nil)
+}
+
+func (w *world) setupWithManifest(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built, manifest *render3d.PipelineManifest) (err error) {
 	if w.settled != nil {
 		w.settled()
 	}
@@ -475,6 +500,7 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 		cx.Cleanup(w.settled)
 	}
 	w.scn = nil
+	w.prewarmer = nil
 	if w.crowd != nil {
 		clear(w.crowd.rigs)
 		clear(w.crowd.posed)
@@ -505,26 +531,52 @@ func (w *world) setup(cx *core.Scope, dev *gpu.Device, built *scenemodel.Built) 
 		w.renderer = nil
 		return fmt.Errorf("renderer draws %d samples per pixel, the view has %d", got, w.sampleCount())
 	}
+	if manifest != nil {
+		w.prewarmer = w.renderer.NewPrewarmer(manifest)
+	}
 	w.setupOffice()
 	return nil
 }
 
-// receive uploads the next part of the scene and reports whether all of it has arrived on the graphics card, before which the renderer draws none of its objects. It is called once a frame, so that the window goes on while hundreds of megabytes are on their way.
+// receive uploads the next part of the scene and warms shader pipelines incrementally, reporting whether all of it has arrived on the graphics card, before which the renderer draws none of its objects. It is called once a frame, so that the window goes on while hundreds of megabytes are on their way.
 func (w *world) receive() (bool, error) {
-	if w.uploads == nil {
+	if w.uploads == nil && w.prewarmer == nil {
 		return true, nil
 	}
-	w.uploads.Step()
-	if ok, err := w.renderer.SceneReady(); !ok || err != nil {
-		return false, err
+	if w.uploads != nil {
+		w.uploads.Step()
+		ok, err := w.renderer.SceneReady()
+		if err != nil {
+			w.prewarmer = nil
+			_ = w.uploads.Close()
+			w.uploads = nil
+			return false, err
+		}
+		if ok {
+			_ = w.uploads.Close()
+			w.uploads = nil
+			// The graphics card has its own copy now. Picking needs the positions, which stay, and the screens that show reports are not part of these drawables.
+			all := w.built.Drawables
+			w.built.Drawables = w.uploaded
+			w.built.DropUploadedData()
+			w.built.Drawables, w.uploaded = all, nil
+		}
 	}
-	_ = w.uploads.Close()
-	w.uploads = nil
-	// The graphics card has its own copy now. Picking needs the positions, which stay, and the screens that show reports are not part of these drawables.
-	all := w.built.Drawables
-	w.built.Drawables = w.uploaded
-	w.built.DropUploadedData()
-	w.built.Drawables, w.uploaded = all, nil
+	if w.prewarmer != nil && !w.prewarmer.Done() {
+		w.prewarmer.Step(pipelinePrewarmBudget)
+		if err := w.prewarmer.Err(); err != nil {
+			w.prewarmer = nil
+			if w.uploads != nil {
+				_ = w.uploads.Close()
+				w.uploads = nil
+			}
+			return false, err
+		}
+	}
+	if w.uploads != nil || (w.prewarmer != nil && !w.prewarmer.Done()) {
+		return false, nil
+	}
+	w.prewarmer = nil
 	return true, nil
 }
 
@@ -1380,6 +1432,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					painted.Set(false)
 					// Its resources went with the device.
 					w.renderer = nil
+					w.uploads = nil
+					w.prewarmer = nil
 				},
 				OnReady: func(dev *gpu.Device) {
 					generation++
@@ -1396,11 +1450,14 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					}
 					// The renderer of an earlier floor went with its view, so the plan takes its place.
 					w.renderer = nil
+					w.uploads = nil
+					w.prewarmer = nil
 					chart.Set(true)
 					late.Set(false)
 					office := w.office
+					sampleCount := w.sampleCount()
 					current := generation
-					install := func(scene *scenemodel.Built, err error) {
+					install := func(scene *scenemodel.Built, manifest *render3d.PipelineManifest, err error) {
 						if current != generation {
 							return
 						}
@@ -1408,7 +1465,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 							previousLevel, previousUpper, previousHires := w.level, w.upper, w.hires
 							w.level, w.upper, w.hires = upper.level, upper.level > 0, upper.hires
 							w.crowd = nil
-							err = w.setup(vcx, dev, scene)
+							err = w.setupWithManifest(vcx, dev, scene, manifest)
 							w.level, w.upper, w.hires = previousLevel, previousUpper, previousHires
 						}
 						if err != nil {
@@ -1426,7 +1483,11 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						// Decode and assemble a private CPU scene, so that the window goes on. Only the live view may upload it to its GPU device.
 						go func() {
 							scene, err := prepareLevel(office, pool, upper, look)
-							vcx.Post(func() { install(scene, err) })
+							var manifest *render3d.PipelineManifest
+							if err == nil {
+								manifest = deriveStageManifest(scene, office, sampleCount)
+							}
+							vcx.Post(func() { install(scene, manifest, err) })
 						}()
 					}
 				},

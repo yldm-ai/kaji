@@ -63,6 +63,8 @@ type ApplyOptions struct {
 	ReplacePinned bool
 	// Retry offers a build again that already failed on this computer.
 	Retry bool
+	// Watch also watches a daemon that runs the build already, because whoever watched it before did not see the end.
+	Watch bool
 }
 
 // appManaged is why a daemon that the Kaji app started gets no build: the app brings its own, and replacing it from here would restart the app's daemon under its user.
@@ -90,7 +92,16 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 		return Result{Outcome: Failed, Version: from, Detail: errors.Join(errors.New("the delivered build is damaged"), err).Error()}
 	}
 	if inst.BuildSHA256 == o.SHA256 {
-		return Result{Outcome: Current, Version: from}
+		if !o.Watch {
+			return Result{Outcome: Current, Version: from}
+		}
+		if err := soak(ctx, home, inst, o); err != nil {
+			if ctx.Err() == nil {
+				err = goBack(ctx, home, inst, o, err)
+			}
+			return Result{Outcome: Failed, From: from, Version: runningVersion(home), Detail: err.Error()}
+		}
+		return Result{Outcome: Current, Version: o.Version}
 	}
 	st, err := versions(ctx, home, inst)
 	if err != nil {

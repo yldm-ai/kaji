@@ -189,6 +189,12 @@ func helloRefused(err error) bool {
 	return slices.ContainsFunc([]string{"authentication", "password required", "device credential", "invitation"}, func(s string) bool { return strings.Contains(text, s) })
 }
 
+// pairingRefused reports whether err says that host no longer lets this device in.
+func pairingRefused(host HostEntry, err error) bool {
+	var mismatch *protocol.ProtocolMismatchError
+	return !host.IsLocal && host.Transport != HostTransportSSH && !errors.As(err, &mismatch) && helloRefused(err)
+}
+
 // dialNeedsUser reports whether dialing host again cannot help before the user does something: the computer does not take the credential, or ssh, whose words cause carries, cannot sign in or verify the host's key. The credential of this computer's own daemon is read again for each dial, so a refusal there can pass by itself.
 func dialNeedsUser(host HostEntry, err, cause error) bool {
 	var mismatch *protocol.ProtocolMismatchError

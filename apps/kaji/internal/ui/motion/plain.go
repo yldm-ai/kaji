@@ -1,6 +1,7 @@
 package motion
 
 import (
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -49,6 +50,10 @@ func plainRow(node core.Node) (core.Node, core.Points) {
 		if n.Icon != nil || n.Leading != nil {
 			return n, plainRowPad + max(plainRowIcon, n.LeadingWidth) + 10
 		}
+	case dragdrop.Target:
+		row, inset := plainRow(n.View)
+		n.View = row.(core.View)
+		return n, inset
 	case core.View:
 		if pad := &n.Style.Padding; pad.Left != 0 || pad.Right != 0 {
 			pad.Left, pad.Right = plainRowPad, plainRowPad

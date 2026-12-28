@@ -4,12 +4,14 @@ package server
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -253,6 +255,115 @@ func TestViewerReadsRegisteredCheckouts(t *testing.T) {
 	rt.d.kiln.outputRoot = func() (string, error) { return models, nil }
 	if b, err := rt.viewer.KilnReadModel(ctx, filepath.Join(models, "job", "model.glb")); err != nil || string(b) != "model" {
 		t.Fatalf("viewer read of a built model = %q, %v", b, err)
+	}
+}
+
+// TestViewerReadsWhileALinkChanges changes a file for a link to the outside and back while a viewer reads it, so some links come between the check and the read. A refusal is fine, the text behind the link is not.
+func TestViewerReadsWhileALinkChanges(t *testing.T) {
+	ctx, rt := newReadTest(t)
+	projects, err := rt.d.store.ListProjects()
+	if err != nil || len(projects) != 1 {
+		t.Fatalf("projects = %+v, %v", projects, err)
+	}
+	// Both have the same length, so only the version by its hash tells them apart. A link that stays inside works like the file.
+	const inside = "inside, inside"
+	outside := filepath.Join(rt.outside, "swapped.txt")
+	writeTestFile(t, outside, secretText)
+	leaked, err := rt.owner.FileVersion(ctx, rt.outside, "swapped.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(rt.repo, "real.txt")
+	writeTestFile(t, real, inside)
+	// The icon of a project of an IDE may be a link.
+	writeTestFile(t, filepath.Join(rt.repo, ".idea", "workspace.xml"), "<project/>")
+	const changing = ".idea/icon.svg"
+	name := filepath.Join(rt.repo, changing)
+	place := func(target string) {
+		tmp := name + ".tmp"
+		if err := os.Symlink(target, tmp); err != nil {
+			t.Error(err)
+		}
+		if err := os.Rename(tmp, name); err != nil {
+			t.Error(err)
+		}
+	}
+	place(real)
+	reads := map[string]func() (string, error){
+		"read": func() (string, error) {
+			res, err := rt.viewer.ReadFile(ctx, rt.repo, changing)
+			return res.Content, err
+		},
+		"version": func() (string, error) {
+			v, err := rt.viewer.FileVersion(ctx, rt.repo, changing)
+			if err == nil && v.Error != "" {
+				err = errors.New(v.Error)
+			}
+			if v.Revision == leaked.Revision {
+				return secretText, err
+			}
+			return inside, err
+		},
+		"download": func() (string, error) {
+			b, err := rt.viewer.DownloadFile(ctx, rt.repo, changing)
+			return string(b), err
+		},
+		"sync": func() (string, error) {
+			resp, err := rt.viewer.DirSyncRead(ctx, protocol.DirSyncReadRequest{Dir: rt.repo, Paths: []string{changing}})
+			if err != nil || len(resp.Files) != 1 {
+				return "", errors.Join(errors.New("no file"), err)
+			}
+			b, err := base64.StdEncoding.DecodeString(resp.Files[0].ContentBase64)
+			return string(b), err
+		},
+		"model": func() (string, error) {
+			b, err := rt.viewer.KilnReadModel(ctx, name)
+			return string(b), err
+		},
+		"icon": func() (string, error) {
+			icon, err := rt.viewer.ProjectIcon(ctx, projects[0].ID)
+			if icon.Path == "" && err == nil {
+				err = errors.New("no icon")
+			}
+			return string(icon.Data), err
+		},
+	}
+	for what, read := range reads {
+		if got, err := read(); err != nil || got != inside {
+			t.Fatalf("%s through a link that stays inside = %q, %v", what, got, err)
+		}
+	}
+	stop := make(chan struct{})
+	var swapping sync.WaitGroup
+	swapping.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				place(outside)
+				place(real)
+			}
+		}
+	})
+	defer swapping.Wait()
+	defer close(stop)
+	for what, read := range reads {
+		good, refusals := 0, 0
+		for end := time.Now().Add(3 * time.Second); time.Now().Before(end); {
+			switch got, err := read(); {
+			case strings.Contains(got, secretText):
+				t.Errorf("%s gave the text behind a link to the outside, after %d good reads and %d refusals", what, good, refusals)
+				end = time.Time{}
+			case err != nil:
+				refusals++
+			case got == inside:
+				good++
+			}
+		}
+		if good == 0 || refusals == 0 {
+			t.Logf("%s: %d good reads and %d refusals", what, good, refusals)
+		}
 	}
 }
 

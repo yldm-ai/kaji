@@ -782,9 +782,12 @@ type DaemonConfig struct {
 	Cloud map[string]CloudProviderConfig `json:"-" yaml:"cloud,omitempty"`
 	// PrivateHosts keeps the connected hosts of this daemon to itself: it neither tells other daemons about them nor learns theirs. It is only set in config.yaml, so that no connected daemon can change it by saving the settings it sees.
 	PrivateHosts bool `json:"-" yaml:"private_hosts,omitempty"`
-	// TailnetEntry lets paired devices in at the Tailscale address of this computer although the daemon listens on the loopback interface only. As it opens a port, it is only set in config.yaml.
-	TailnetEntry bool `json:"-" yaml:"tailnet_entry,omitempty"`
+	// TailnetEntry set to false keeps paired devices out at the Tailscale address of this computer, where they are let in although the daemon listens on the loopback interface only. As it is about an open port, it is only set in config.yaml.
+	TailnetEntry *bool `json:"-" yaml:"tailnet_entry,omitempty"`
 }
+
+// TailnetEntryOn reports whether paired devices are let in at the Tailscale address of this computer. They are unless config.yaml says otherwise.
+func (c DaemonConfig) TailnetEntryOn() bool { return c.TailnetEntry == nil || *c.TailnetEntry }
 
 // ChildSessionModel is a provider with one of its models and thinking levels, each its own default when empty.
 type ChildSessionModel struct {

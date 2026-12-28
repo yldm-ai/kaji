@@ -104,14 +104,7 @@ func (d *Daemon) projectIcon(ctx context.Context, client *wsClient, id string) (
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	icon, err := files.ProjectIcon(ctx, proj.Path)
-	if err != nil || icon.Path == "" || client.permissions().has(protocol.PermWorkspaceWrite) {
-		return icon, err
-	}
-	if err := d.checkReadable(ctx, proj.Path, icon.Path); err != nil {
-		return protocol.ProjectIconResponse{}, err
-	}
-	return icon, nil
+	return files.ProjectIcon(ctx, proj.Path, d.readableTo(ctx, client))
 }
 
 func (d *Daemon) listProjectSuggestions(ctx context.Context, req protocol.ProjectSuggestionsRequest, now time.Time) (protocol.ProjectSuggestionsResponse, error) {

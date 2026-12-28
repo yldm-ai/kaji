@@ -19,7 +19,7 @@ func TestMovingDisplays(t *testing.T) {
 			mat := scenemodel.Material{BaseColorTexture: tex}
 			for i := range movieFrames {
 				prev := mat.UVTransform
-				setDisplayFrame(&mat, 0, (float32(i)+.1)/60)
+				setDisplayFrame(&mat, 0, (float32(i)+.1)/movieRate)
 				uv := mat.UVTransform
 				if uv == prev {
 					t.Fatalf("%s %s stalled at %d", company, kind, i)

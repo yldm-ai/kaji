@@ -26,12 +26,16 @@ func TestExtractJSON(t *testing.T) {
 		"prose":         "Sure! {\"a\": 1} is the answer.",
 		"braceInString": `noise {"a": "}"} tail`,
 		"plain":         `{"a": 1}`,
+		"longFence":     "As in [1]:\n````json\n{\"a\": 1}\n````",
+		"longBareFence": "`````\n\"yes\"\n`````",
 	}
 	want := map[string]string{
 		"fenced":        `{"a": 1}`,
 		"prose":         `{"a": 1}`,
 		"braceInString": `{"a": "}"}`,
 		"plain":         `{"a": 1}`,
+		"longFence":     `{"a": 1}`,
+		"longBareFence": `"yes"`,
 	}
 	for name, in := range cases {
 		if got := ExtractJSON(in); got != want[name] {
