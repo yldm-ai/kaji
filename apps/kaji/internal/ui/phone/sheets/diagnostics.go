@@ -52,6 +52,7 @@ func DiagnosticsSheet(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 12, Left: phone.Inset, Right: phone.Inset}}, Children: []core.Node{
 				phone.Button{TestID: "btn-copy-daemon-diagnostics", Text: func() string { return locales.DiagnosticsCopyDaemon(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { formdata.CopyDaemonDiagnostics(cx, app) }},
 				phone.Button{TestID: "btn-copy-diagnostics", Kind: phone.Primary, Text: func() string { return locales.DiagnosticsCopy(cx) }, OnPress: func() { formdata.CopyDiagnostics(cx, app) }},
+				phone.Button{TestID: "btn-report-problem", Text: func() string { return locales.ReportProblem(cx) }, OnPress: app.ReportProblem},
 			}},
 			phone.SheetTitle(cx, func() string { return locales.PhConnLog(cx) }),
 			core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Left: phone.Inset, Right: phone.Inset}}, Children: []core.Node{

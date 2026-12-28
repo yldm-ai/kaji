@@ -129,6 +129,8 @@ type ServerFeatures struct {
 	HostRoles bool `json:"hostRoles,omitempty"`
 	// Proxy means the daemon follows DaemonConfig.Proxy.
 	Proxy bool `json:"proxy,omitempty"`
+	// PictureService means the daemon follows DaemonConfig.Pictures.
+	PictureService bool `json:"pictureService,omitempty"`
 	// ProxyTest advertises proxy.test.request.
 	ProxyTest bool `json:"proxyTest,omitempty"`
 	// OwnCertificates means the daemon follows ProxyConfig.CAFile.
@@ -171,6 +173,8 @@ type ServerFeatures struct {
 	ProjectImport bool `json:"projectImport,omitempty"`
 	// RepositorySkills advertises the agent.skills.repository.* requests.
 	RepositorySkills bool `json:"repositorySkills,omitempty"`
+	// ModelFacts means the daemon keeps what the user says of a model (ProviderUserConf.ModelFacts).
+	ModelFacts bool `json:"modelFacts,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.
@@ -231,6 +235,8 @@ type ServerFeatures struct {
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 	// SwarmEnd advertises swarm.end.request and swarms.changed.
 	SwarmEnd bool `json:"swarmEnd,omitempty"`
+	// SwarmMessages advertises swarm.message.request.
+	SwarmMessages bool `json:"swarmMessages,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
 	// PluginCatalog advertises plugin.catalog.request.

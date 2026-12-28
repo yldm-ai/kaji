@@ -17,17 +17,18 @@ func taskNavigator(cx *core.Scope, app *state.AppState) core.Node {
 	family := app.Shell.TaskFamily
 	return core.Show{When: func() bool { return family.Get().HasSubtasks() }, Then: func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
+		isSelectedSession := core.NewSelector(cx, app.SelectedSessionID.Get)
 		return core.View{
 			TestID:    "task-family",
 			Style:     core.Style{Borders: core.Edges{Top: 1}, Padding: core.Symmetric(7, 8), Gap: 2, FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} },
 			Children: []core.Node{
-				taskRow(cx, app, func() state.TaskEntry { return family.Get().Main }, true),
+				taskRow(cx, app, func() state.TaskEntry { return family.Get().Main }, true, isSelectedSession),
 				core.Scroll{
 					StyleFunc: func() core.Style { return core.Style{MaxHeight: core.Pt(min(250, cx.Env().Window().Height*0.32))} },
 					Children: []core.Node{core.View{Children: []core.Node{
-						taskGroup(cx, app, "working", locales.InboxWorking, func() []state.TaskEntry { return family.Get().Working }),
-						taskGroup(cx, app, "completed", locales.SubagentStatusCompleted, func() []state.TaskEntry { return family.Get().Completed }),
+						taskGroup(cx, app, "working", locales.InboxWorking, func() []state.TaskEntry { return family.Get().Working }, isSelectedSession),
+						taskGroup(cx, app, "completed", locales.SubagentStatusCompleted, func() []state.TaskEntry { return family.Get().Completed }, isSelectedSession),
 					}}},
 				},
 			},
@@ -35,7 +36,7 @@ func taskNavigator(cx *core.Scope, app *state.AppState) core.Node {
 	}}
 }
 
-func taskGroup(cx *core.Scope, app *state.AppState, id string, label func(*core.Scope) string, rows func() []state.TaskEntry) core.Node {
+func taskGroup(cx *core.Scope, app *state.AppState, id string, label func(*core.Scope) string, rows func() []state.TaskEntry, isSelectedSession func(string) bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	key := "subtasks:" + id
 	expanded := func() bool { return !app.Shell.SectionCollapsed(key) }
@@ -60,7 +61,7 @@ func taskGroup(cx *core.Scope, app *state.AppState, id string, label func(*core.
 			},
 			core.Show{When: expanded, Then: func(cx *core.Scope) core.Node {
 				return core.EachFunc(rows, taskKey, equalTaskEntry, func(cx *core.Scope, item func() state.TaskEntry, _ func() int) core.Node {
-					return taskRow(cx, app, item, false)
+					return taskRow(cx, app, item, false, isSelectedSession)
 				})
 			}},
 		}}
@@ -74,13 +75,16 @@ func taskKey(t state.TaskEntry) string {
 	return "session-" + t.SessionID
 }
 
-func taskRow(cx *core.Scope, app *state.AppState, item func() state.TaskEntry, main bool) core.Node {
+func taskRow(cx *core.Scope, app *state.AppState, item func() state.TaskEntry, main bool, isSelectedSession func(string) bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	id := taskKey(item())
 	if main {
 		id = "main"
 	}
-	selected := func() bool { return item().TranscriptID == "" && item().SessionID == app.SelectedSessionID.Get() }
+	selected := func() bool {
+		t := item()
+		return t.TranscriptID == "" && isSelectedSession(t.SessionID)
+	}
 	label := func() string {
 		t := item()
 		status := theme.AttentionLabel(cx, t.Kind)

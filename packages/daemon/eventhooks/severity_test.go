@@ -166,7 +166,7 @@ func TestTheEndOfAWaitKeepsItsPlace(t *testing.T) {
 	var got []string
 	done := map[int]bool{}
 	for {
-		i := mostUrgent(len(evs), func(i int) *protocol.HookEvent {
+		i := mostUrgent(len(evs), time.Now(), func(i int) *protocol.HookEvent {
 			if done[i] {
 				return nil
 			}
@@ -240,7 +240,7 @@ func TestFollowerHandsOnTheMostSevereFirst(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"critical critical", "error old failure", "error failure", "warning question", "warning old warning", "info backlog of 1", "debug progress"}; !slices.Equal(got, want) {
+	if want := []string{"critical critical", "error failure", "warning question", "error old failure", "warning old warning", "info backlog of 1", "debug progress"}; !slices.Equal(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }

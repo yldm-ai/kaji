@@ -1003,7 +1003,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "返信を翻訳"
 settingsTranslateRepliesDetail:
-  message: "ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
+  message: "ターンを締めくくる返信と、スマートフォンで開いた思考を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
 settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
@@ -1780,6 +1780,8 @@ markupPen:
   message: ペン
 markupNote:
   message: 番号付きメモ
+markupCover:
+  message: 隠す
 markupUndo:
   message: 元に戻す
 markupRedo:
@@ -1916,6 +1918,34 @@ contextOutputTokens:
   message: 出力トークン
 contextEstCost:
   message: 推定コスト
+costNotKnown:
+  message: "不明"
+costAtLeast:
+  message: "{cost} 以上"
+costUnpriced:
+  message: "コスト上限は効きません。{model} のコストが不明です。"
+costUnreported:
+  message: "コスト上限は効きません。{agent} はコストを報告しません。"
+costEnterPrice:
+  message: "料金を入力"
+modelContext:
+  message: "コンテキスト {tokens}"
+modelPriceUnknown:
+  message: "料金不明"
+modelPriceFree:
+  message: "無料"
+modelPrice:
+  message: "100 万トークンあたり入力 {input}、出力 {output}"
+modelFactsEdit:
+  message: "{model} の料金とコンテキスト"
+modelContextTokens:
+  message: "コンテキスト（トークン）"
+modelPriceInput:
+  message: "入力（$ / 100 万）"
+modelPriceOutput:
+  message: "出力（$ / 100 万）"
+modelPriceCached:
+  message: "キャッシュ入力（$ / 100 万）"
 contextCompactNow:
   message: コンテキストを圧縮
 compactionRunning:
@@ -2995,6 +3025,10 @@ wsEnvKeyPlaceholder:
   message: KEY_NAME
 wsEnvValPlaceholder:
   message: 値
+wsEnvUnused:
+  message: "未使用"
+wsEnvUnusedHint:
+  message: "プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。"
 wsEnvSyncDisk:
   message: .env ファイルに同期
 mcpTitle:
@@ -3585,6 +3619,18 @@ settingsToolGroupBrowser:
   message: ブラウザー
 settingsToolGroupVisuals:
   message: "ビジュアル返信"
+settingsPictures:
+  message: "画像"
+settingsPicturesService:
+  message: "画像を作るサービス"
+settingsPicturesServiceDetail:
+  message: "OpenAI の Images API を通じて、セッションのために画像を作成・編集します。説明文と編集する画像がこのサービスに送られます。"
+settingsPicturesModel:
+  message: "モデル"
+settingsPicturesKey:
+  message: "キー"
+settingsPicturesKeyKept:
+  message: "ホストがキーを保管しています"
 settingsToolGroupVisualsDesc:
   message: "セッションがチャットに表示するグラフ・表・図"
 composerSubagents:
@@ -3721,6 +3767,14 @@ swarmEnd:
   message: "スウォームを終了"
 swarmEnding:
   message: "終了しています…"
+swarmEveryWorker:
+  message: "全ワーカー"
+swarmMessageTo:
+  message: "メッセージの宛先"
+swarmMessage:
+  message: "ワーカーにメッセージ"
+swarmMessageYou:
+  message: "あなた"
 swarmEndTitle:
   message: "このスウォームを終了しますか？"
 swarmEndMessage:
@@ -6967,6 +7021,24 @@ menuView:
   message: 表示
 menuToggleFullScreen:
   message: フルスクリーン切替
+menuWindow:
+  message: ウインドウ
+menuMinimize:
+  message: しまう
+menuZoom:
+  message: 拡大/縮小
+menuBringAllToFront:
+  message: すべてを手前に移動
+menuAbout:
+  message: "{name} について"
+menuServices:
+  message: サービス
+menuHide:
+  message: "{name} を非表示"
+menuHideOthers:
+  message: ほかを非表示
+menuShowAll:
+  message: すべてを表示
 botsGroupSettings:
   message: グループ設定
 botsGroupRoutingLabel:

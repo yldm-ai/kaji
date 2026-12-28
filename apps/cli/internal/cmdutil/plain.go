@@ -1,0 +1,127 @@
+//go:build !js
+
+package cmdutil
+
+import (
+	"bufio"
+	"cmp"
+	"io"
+	"os"
+	"strings"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
+	"golang.org/x/term"
+)
+
+// PlainText takes escape sequences and control characters out of text that somebody else wrote, such as an agent, a page or the name of a session, and leaves line breaks and tabs. On a terminal they could write to the clipboard, change the title, or move the cursor and show something else than what is there. The structured formats keep the text as it is.
+func PlainText(s string) string {
+	if !strings.ContainsFunc(s, drives) {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if drives(r) {
+			return -1
+		}
+		return r
+	}, ansi.Strip(s))
+}
+
+// PlainChunk is PlainText for a part of a text that is still being written. A sequence may go on in the next part, so only the characters that make it one are taken out.
+func PlainChunk(s string) string {
+	if !strings.ContainsFunc(s, drives) {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if drives(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+func drives(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r) }
+
+// ProgramOutput is the output of a program that ran elsewhere, for the output of this command. A terminal gets its colors and nothing else that drives it; a file or another program gets everything.
+func ProgramOutput(s string) string {
+	if !term.IsTerminal(int(os.Stdout.Fd())) {
+		return s
+	}
+	return colorsOnly(s) + colorsEnd(s)
+}
+
+// colorsEnd ends the colors that s may have begun.
+func colorsEnd(s string) string {
+	if strings.Contains(s, "\x1b[") {
+		return "\x1b[0m"
+	}
+	return ""
+}
+
+// forTerminal runs print, which writes to os.Stdout for a person, and passes on what it writes without what would drive the terminal beside colors: names, messages and output of others are in nearly everything this command prints. It does nothing of that when out is no terminal.
+func forTerminal(out *os.File, print func()) {
+	if !term.IsTerminal(int(out.Fd())) {
+		print()
+		return
+	}
+	filtered(out, print)
+}
+
+func filtered(out io.Writer, print func()) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		print()
+		return
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer r.Close()
+		lines, end := bufio.NewReader(r), ""
+		for {
+			line, err := lines.ReadString('\n')
+			end = cmp.Or(end, colorsEnd(line))
+			_, _ = io.WriteString(out, colorsOnly(line))
+			if err != nil {
+				_, _ = io.WriteString(out, end)
+				return
+			}
+		}
+	}()
+	defer func() {
+		os.Stdout = stdout
+		_ = w.Close()
+		<-done
+	}()
+	print()
+}
+
+// colorsOnly takes out everything that drives a terminal, except for colors.
+func colorsOnly(s string) string {
+	if !strings.ContainsFunc(s, drives) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	var state byte
+	p := ansi.NewParser()
+	for s != "" {
+		seq, width, n, next := ansi.DecodeSequence(s, state, p)
+		if n <= 0 {
+			break
+		}
+		state, s = next, s[n:]
+		switch {
+		case width > 0, seq == "\n", seq == "\t":
+			b.WriteString(seq)
+		case strings.HasPrefix(seq, "\x1b[") && strings.HasSuffix(seq, "m") && strings.Trim(seq[2:len(seq)-1], "0123456789;:") == "":
+			b.WriteString(seq)
+		case !strings.ContainsFunc(seq, drives):
+			// Such as a mark that joins the letter before it.
+			b.WriteString(seq)
+		}
+	}
+	return b.String()
+}

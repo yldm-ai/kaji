@@ -152,6 +152,7 @@ type Manager struct {
 	receipts     *messageReceipts
 	stops        stoppedSessions
 	elsewhere    elsewhere
+	relay        swarmRelay
 	orch         *orchestration
 	profiles     *profiles.Manager
 	pictureDir   string
@@ -1748,7 +1749,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if stalled {
 		turnErr = la.stallErr
 	}
-	m.recordUsageLocked(la, turnID, res)
+	costUnknown := m.recordUsageLocked(la, turnID, res, turnErr == nil)
 	cut := turnErr != nil
 	if cut {
 		la.cutTurnID = turnID
@@ -1854,6 +1855,10 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.backup = backupState{}
 	}
 	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)
+	var unknownRow *protocol.TimelineItem
+	if costUnknown {
+		unknownRow = la.costUnknownRowLocked(turnID, res, limitCfg)
+	}
 	limitHeld := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
 	if limitHeld && nextQueued != nil {
 		// The cost cap or budget holds the next turn, so the queue stays as it was until the limit is raised.
@@ -1973,6 +1978,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Usage:     u,
 			Timestamp: time.Now().UTC(),
 		})
+	}
+	if unknownRow != nil {
+		m.recordLimitRow(la, *unknownRow)
 	}
 	if heldStop != nil {
 		m.recordLimitRow(la, limitStopItem(*heldStop))
@@ -2761,6 +2769,13 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 	if s.la.sink == s {
 		s.la.sink = nil
 	}
+	var cost float64
+	if usage != nil {
+		cost = s.la.usage.spend.cost
+		if usage.TotalCostUSD > 0 {
+			cost += s.la.costGrowthLocked(usage.TotalCostUSD)
+		}
+	}
 	s.la.mu.Unlock()
 	if row := s.assistantText.row; row != nil {
 		s.assistantText.syncRowText()
@@ -2770,6 +2785,8 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 		row.Item.TurnModel = model
 		if usage != nil {
 			uCopy := *usage
+			// The provider's counter goes on over turns, and the reply tells what its own turn cost.
+			uCopy.TotalCostUSD = cost
 			row.Item.TurnUsage = &uCopy
 		}
 		_ = s.mgr.store.UpdateTimelineRow(*row)

@@ -279,6 +279,7 @@ func TestKajiBrowserToolsVisualAcceptance(t *testing.T)    { hosts.BrowserToolsV
 func TestKajiBrowserAutomationLivePage(t *testing.T)       { hosts.BrowserAutomationLivePage(t) }
 func TestKajiBrowserLinks(t *testing.T)                    { hosts.BrowserLinks(t) }
 func TestKajiBrowserMiniView(t *testing.T)                 { hosts.BrowserMiniView(t) }
+func TestKajiBrowserSessionFiles(t *testing.T)             { hosts.BrowserSessionFiles(t) }
 
 func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	mobile.MobileAllScreensVisualAcceptance(t)
@@ -333,6 +334,7 @@ func TestKajiHomeRecovery(t *testing.T)                 { navigation.HomeRecover
 func TestKajiQuickTask(t *testing.T)                    { navigation.QuickTask(t) }
 func TestKajiWindowPicture(t *testing.T)                { navigation.WindowPicture(t) }
 func TestKajiWithoutWindow(t *testing.T)                { navigation.WithoutWindow(t) }
+func TestKajiMacMenus(t *testing.T)                     { navigation.MacMenus(t) }
 func TestKajiHomeCompact(t *testing.T)                  { navigation.HomeCompact(t) }
 func TestKajiNavConsolidation(t *testing.T)             { navigation.NavConsolidation(t) }
 func TestKajiHideTools(t *testing.T)                    { navigation.HideTools(t) }
@@ -503,6 +505,7 @@ func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatRet
 
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }
 func TestSidebarShowsEachProjectsOwnIcon(t *testing.T) { settings.SidebarShowsEachProjectsOwnIcon(t) }
+func TestKajiPictureService(t *testing.T)              { settings.PictureService(t) }
 func TestKajiProviderLogos(t *testing.T)               { settings.ProviderLogos(t) }
 func TestKajiProviderLogosDark(t *testing.T)           { settings.ProviderLogosDark(t) }
 func TestKajiAgentSetup(t *testing.T)                  { settings.KajiAgentSetup(t) }

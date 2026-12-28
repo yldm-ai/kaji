@@ -1003,7 +1003,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "翻译回复"
 settingsTranslateRepliesDetail:
-  message: "每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
+  message: "每轮结束时的回复，以及在手机上打开的思考内容，显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
 settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
@@ -1780,6 +1780,8 @@ markupPen:
   message: 画笔
 markupNote:
   message: 编号备注
+markupCover:
+  message: 遮盖
 markupUndo:
   message: 撤销
 markupRedo:
@@ -1916,6 +1918,34 @@ contextOutputTokens:
   message: 输出 Token
 contextEstCost:
   message: 预估费用
+costNotKnown:
+  message: "未知"
+costAtLeast:
+  message: "{cost} 以上"
+costUnpriced:
+  message: "费用上限在这里不起作用：不知道 {model} 的费用。"
+costUnreported:
+  message: "费用上限在这里不起作用：{agent} 不报告费用。"
+costEnterPrice:
+  message: "填写价格"
+modelContext:
+  message: "上下文 {tokens}"
+modelPriceUnknown:
+  message: "价格未知"
+modelPriceFree:
+  message: "免费"
+modelPrice:
+  message: "每百万 token 输入 {input}，输出 {output}"
+modelFactsEdit:
+  message: "{model} 的价格和上下文"
+modelContextTokens:
+  message: "上下文（token）"
+modelPriceInput:
+  message: "输入，美元/百万"
+modelPriceOutput:
+  message: "输出，美元/百万"
+modelPriceCached:
+  message: "缓存输入，美元/百万"
 contextCompactNow:
   message: 立即压缩上下文
 compactionRunning:
@@ -2995,6 +3025,10 @@ wsEnvKeyPlaceholder:
   message: 变量名
 wsEnvValPlaceholder:
   message: 变量值
+wsEnvUnused:
+  message: "未使用"
+wsEnvUnusedHint:
+  message: "这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。"
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
 mcpTitle:
@@ -3585,6 +3619,18 @@ settingsToolGroupBrowser:
   message: 浏览器
 settingsToolGroupVisuals:
   message: "可视化回复"
+settingsPictures:
+  message: "图片"
+settingsPicturesService:
+  message: "制作图片的服务"
+settingsPicturesServiceDetail:
+  message: "通过 OpenAI 的 Images API 为会话制作和编辑图片。描述文字和要编辑的图片会发送给它。"
+settingsPicturesModel:
+  message: "模型"
+settingsPicturesKey:
+  message: "密钥"
+settingsPicturesKeyKept:
+  message: "主机保存着一个密钥"
 settingsToolGroupVisualsDesc:
   message: "会话在对话中展示的图表、表格和示意图"
 composerSubagents:
@@ -3721,6 +3767,14 @@ swarmEnd:
   message: "结束蜂群"
 swarmEnding:
   message: "正在结束…"
+swarmEveryWorker:
+  message: "全部工作者"
+swarmMessageTo:
+  message: "消息发给谁"
+swarmMessage:
+  message: "给工作者发消息"
+swarmMessageYou:
+  message: "你"
 swarmEndTitle:
   message: "结束这个蜂群？"
 swarmEndMessage:
@@ -6967,6 +7021,24 @@ menuView:
   message: 视图
 menuToggleFullScreen:
   message: 切换全屏
+menuWindow:
+  message: 窗口
+menuMinimize:
+  message: 最小化
+menuZoom:
+  message: 缩放
+menuBringAllToFront:
+  message: 前置全部窗口
+menuAbout:
+  message: "关于 {name}"
+menuServices:
+  message: 服务
+menuHide:
+  message: "隐藏 {name}"
+menuHideOthers:
+  message: 隐藏其他
+menuShowAll:
+  message: 全部显示
 botsGroupSettings:
   message: 群聊设置
 botsGroupRoutingLabel:

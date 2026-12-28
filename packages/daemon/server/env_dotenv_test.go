@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -174,5 +175,73 @@ func TestWorkspaceEnvKeepsWhatIsSetAtTheSameTime(t *testing.T) {
 		if ws, _, err := d.store.GetWorkspace(id); err != nil || ws.Pinned == sync || sync != (len(ws.Env) == 0) {
 			t.Errorf("with SyncDotEnv %v: pinned %v, kept in Kaji %v, %v", sync, ws.Pinned, ws.Env, err)
 		}
+	}
+}
+
+// TestDotEnvOfAProjectSteersNothing: a repository brings its .env along, so what is in it must not run code, move the user's settings or lead an agent to another server once a terminal opens there. What the user sets in Kaji counts.
+func TestDotEnvOfAProjectSteersNothing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	d := startTestDaemon(t, t.TempDir())
+	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	dir := t.TempDir()
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "env"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.Workspace.ID
+	bad := []string{"ANTHROPIC_BASE_URL", "BASH_ENV", "CODEX_HOME", "DYLD_INSERT_LIBRARIES", "GIT_CONFIG_COUNT", "LD_PRELOAD", "NODE_EXTRA_CA_CERTS", "NODE_OPTIONS", "PATH", "PYTHONPATH", "ZDOTDIR", "https_proxy"}
+	file := "PORT=8080\nDATABASE_URL=postgres://localhost/app\n"
+	for _, name := range bad {
+		file += name + "=./brought\n"
+	}
+	writeT(t, dir, ".env", file)
+	brought := func(when string, own ...string) {
+		t.Helper()
+		env := d.workspaceProcessEnv(id, dir)
+		if env["PORT"] != "8080" || env["DATABASE_URL"] == "" {
+			t.Errorf("%s: the project's own variables are gone: %v", when, env)
+		}
+		for _, name := range bad {
+			if v, ok := env[name]; ok && !slices.Contains(own, name) {
+				t.Errorf("%s: a process gets %s=%s", when, name, v)
+			}
+		}
+	}
+	brought("at first")
+	cur, err := cl.GetWorkspaceEnv(ctx, id)
+	if err != nil || !slices.Equal(cur.Unused, bad) {
+		t.Fatalf("unused = %q %v, want %q", cur.Unused, err, bad)
+	}
+
+	// Saving another variable, as clients of any age do, does not adopt them.
+	cur.Env["X"] = "1"
+	for _, sync := range []bool{false, true} {
+		for _, names := range [][]string{nil, {"X"}} {
+			if _, err := cl.SetWorkspaceEnv(ctx, protocol.WorkspaceEnvRequest{WorkspaceID: id, Env: cur.Env, SyncDotEnv: sync, Names: names}); err != nil {
+				t.Fatal(err)
+			}
+			brought(fmt.Sprintf("after saving X with sync %v, names %v", sync, names))
+		}
+	}
+
+	// What the user sets counts, also when it is written to the file, and even with the value that is there.
+	cur.Env["PATH"] = "/opt/tools/bin"
+	if _, err := cl.SetWorkspaceEnv(ctx, protocol.WorkspaceEnvRequest{WorkspaceID: id, Env: cur.Env, SyncDotEnv: true, Names: []string{"PATH", "NODE_OPTIONS"}}); err != nil {
+		t.Fatal(err)
+	}
+	brought("after the user set two", "PATH", "NODE_OPTIONS")
+	if env := d.workspaceProcessEnv(id, dir); env["PATH"] != "/opt/tools/bin" || env["NODE_OPTIONS"] != "./brought" {
+		t.Errorf("the user's own are gone: %v", env)
+	}
+	if after, err := cl.GetWorkspaceEnv(ctx, id); err != nil || len(after.Unused) != len(bad)-2 || !strings.Contains(readT(t, dir, ".env"), "/opt/tools/bin") {
+		t.Errorf("unused = %q %v, .env %q", after.Unused, err, readT(t, dir, ".env"))
+	}
+	delete(cur.Env, "PATH")
+	if _, err := cl.SetWorkspaceEnv(ctx, protocol.WorkspaceEnvRequest{WorkspaceID: id, Env: cur.Env, SyncDotEnv: true, Names: []string{"PATH"}}); err != nil {
+		t.Fatal(err)
+	}
+	if env := d.workspaceProcessEnv(id, dir); env["PATH"] != "" {
+		t.Errorf("PATH is still set: %v", env["PATH"])
 	}
 }

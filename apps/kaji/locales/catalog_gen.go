@@ -344,6 +344,12 @@ var Parameters = map[string][]string{
 	"WorkspaceRestoring":                {"title"},
 	"WorkspaceRestoredPartial":          {"title"},
 	"ContextWindowUsage":                {"percent"},
+	"CostAtLeast":                       {"cost"},
+	"CostUnpriced":                      {"model"},
+	"CostUnreported":                    {"agent"},
+	"ModelContext":                      {"tokens"},
+	"ModelPrice":                        {"input", "output"},
+	"ModelFactsEdit":                    {"model"},
 	"CompactionTokens":                  {"before", "after"},
 	"CompactionTokensLeft":              {"after"},
 	"ContextAutoCompactAt":              {"percent"},
@@ -755,6 +761,8 @@ var Parameters = map[string][]string{
 	"RewindGitCheckpoint":               {"ref"},
 	"BrowserForwardDenied":              {"host", "role"},
 	"BrowserForwardFailed":              {"port", "host", "error_"},
+	"MenuAbout":                         {"name"},
+	"MenuHide":                          {"name"},
 	"TranslatePassageFailed":            {"error_"},
 	"TranslateFailed":                   {"error_"},
 	"EventSessionFinished":              {"name"},
@@ -1120,6 +1128,12 @@ type Translation struct {
 	WorkspaceRestoring                func(title string) string
 	WorkspaceRestoredPartial          func(title string) string
 	ContextWindowUsage                func(percent string) string
+	CostAtLeast                       func(cost string) string
+	CostUnpriced                      func(model string) string
+	CostUnreported                    func(agent string) string
+	ModelContext                      func(tokens string) string
+	ModelPrice                        func(input string, output string) string
+	ModelFactsEdit                    func(model string) string
 	CompactionTokens                  func(before string, after string) string
 	CompactionTokensLeft              func(after string) string
 	ContextAutoCompactAt              func(percent string) string
@@ -1531,6 +1545,8 @@ type Translation struct {
 	RewindGitCheckpoint               func(ref string) string
 	BrowserForwardDenied              func(host string, role string) string
 	BrowserForwardFailed              func(port string, host string, error_ string) string
+	MenuAbout                         func(name string) string
+	MenuHide                          func(name string) string
 	TranslatePassageFailed            func(error_ string) string
 	TranslateFailed                   func(error_ string) string
 	EventSessionFinished              func(name string) string
@@ -2459,6 +2475,7 @@ const (
 	textMarkupArrow
 	textMarkupPen
 	textMarkupNote
+	textMarkupCover
 	textMarkupUndo
 	textMarkupRedo
 	textMarkupSave
@@ -2515,6 +2532,14 @@ const (
 	textContextCachedTokens
 	textContextOutputTokens
 	textContextEstCost
+	textCostNotKnown
+	textCostEnterPrice
+	textModelPriceUnknown
+	textModelPriceFree
+	textModelContextTokens
+	textModelPriceInput
+	textModelPriceOutput
+	textModelPriceCached
 	textContextCompactNow
 	textCompactionRunning
 	textCompactionDone
@@ -3007,6 +3032,8 @@ const (
 	textWsEnvAddVar
 	textWsEnvKeyPlaceholder
 	textWsEnvValPlaceholder
+	textWsEnvUnused
+	textWsEnvUnusedHint
 	textWsEnvSyncDisk
 	textMcpTitle
 	textMcpSubtitle
@@ -3274,6 +3301,12 @@ const (
 	textSettingsToolGroupComputer
 	textSettingsToolGroupBrowser
 	textSettingsToolGroupVisuals
+	textSettingsPictures
+	textSettingsPicturesService
+	textSettingsPicturesServiceDetail
+	textSettingsPicturesModel
+	textSettingsPicturesKey
+	textSettingsPicturesKeyKept
 	textSettingsToolGroupVisualsDesc
 	textComposerSubagentsFollow
 	textComposerModelDefault
@@ -3326,6 +3359,10 @@ const (
 	textSwarmWaitRetry
 	textSwarmEnd
 	textSwarmEnding
+	textSwarmEveryWorker
+	textSwarmMessageTo
+	textSwarmMessage
+	textSwarmMessageYou
 	textSwarmEndTitle
 	textSwarmEndMessage
 	textSubagentsArchiveFinished
@@ -4623,6 +4660,13 @@ const (
 	textReportProblemOpen
 	textMenuView
 	textMenuToggleFullScreen
+	textMenuWindow
+	textMenuMinimize
+	textMenuZoom
+	textMenuBringAllToFront
+	textMenuServices
+	textMenuHideOthers
+	textMenuShowAll
 	textBotsGroupSettings
 	textBotsGroupRoutingLabel
 	textBotsGroupRoutingLead
@@ -6809,6 +6853,7 @@ var keyOfText = [numTexts]string{
 	"markupArrow",
 	"markupPen",
 	"markupNote",
+	"markupCover",
 	"markupUndo",
 	"markupRedo",
 	"markupSave",
@@ -6865,6 +6910,14 @@ var keyOfText = [numTexts]string{
 	"contextCachedTokens",
 	"contextOutputTokens",
 	"contextEstCost",
+	"costNotKnown",
+	"costEnterPrice",
+	"modelPriceUnknown",
+	"modelPriceFree",
+	"modelContextTokens",
+	"modelPriceInput",
+	"modelPriceOutput",
+	"modelPriceCached",
 	"contextCompactNow",
 	"compactionRunning",
 	"compactionDone",
@@ -7357,6 +7410,8 @@ var keyOfText = [numTexts]string{
 	"wsEnvAddVar",
 	"wsEnvKeyPlaceholder",
 	"wsEnvValPlaceholder",
+	"wsEnvUnused",
+	"wsEnvUnusedHint",
 	"wsEnvSyncDisk",
 	"mcpTitle",
 	"mcpSubtitle",
@@ -7624,6 +7679,12 @@ var keyOfText = [numTexts]string{
 	"settingsToolGroupComputer",
 	"settingsToolGroupBrowser",
 	"settingsToolGroupVisuals",
+	"settingsPictures",
+	"settingsPicturesService",
+	"settingsPicturesServiceDetail",
+	"settingsPicturesModel",
+	"settingsPicturesKey",
+	"settingsPicturesKeyKept",
 	"settingsToolGroupVisualsDesc",
 	"composerSubagentsFollow",
 	"composerModelDefault",
@@ -7676,6 +7737,10 @@ var keyOfText = [numTexts]string{
 	"swarmWaitRetry",
 	"swarmEnd",
 	"swarmEnding",
+	"swarmEveryWorker",
+	"swarmMessageTo",
+	"swarmMessage",
+	"swarmMessageYou",
 	"swarmEndTitle",
 	"swarmEndMessage",
 	"subagentsArchiveFinished",
@@ -8973,6 +9038,13 @@ var keyOfText = [numTexts]string{
 	"reportProblemOpen",
 	"menuView",
 	"menuToggleFullScreen",
+	"menuWindow",
+	"menuMinimize",
+	"menuZoom",
+	"menuBringAllToFront",
+	"menuServices",
+	"menuHideOthers",
+	"menuShowAll",
 	"botsGroupSettings",
 	"botsGroupRoutingLabel",
 	"botsGroupRoutingLead",
@@ -10815,7 +10887,7 @@ All
 Other addresses for pairing
 Workspace tabs
 Translate replies
-The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model.
+The reply that ends a turn shows translated, the original one press away, and so does a thought you open on the phone. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
 Start when you log in
@@ -11157,6 +11229,7 @@ Box
 Arrow
 Pen
 Numbered note
+Cover
 Undo
 Redo
 Add to message
@@ -11213,6 +11286,14 @@ Input tokens
 Cached input tokens
 Output tokens
 Estimated cost
+Not known
+Enter price
+price not known
+free
+Context (tokens)
+Input, $ per 1M
+Output, $ per 1M
+Cached input, $ per 1M
 Compact context
 Compacting context…
 Compacted
@@ -11705,6 +11786,8 @@ Automatically injected into this workspace's terminals and scripts.
 Add variable
 KEY_NAME
 value
+Not used
+A project may not set this in its .env file, because it steers programs. Add it below to use it.
 Sync .env file
 MCP servers
 Every session gets the tools of these servers, whatever its agent, from its next turn on. ${NAME} stands for the secret of that name.
@@ -11972,6 +12055,12 @@ Pull requests
 Computer
 Browser
 Visual replies
+Pictures
+Service for pictures
+Makes and edits pictures for sessions through the OpenAI Images API. Descriptions and the pictures to edit go to it.
+Model
+Key
+The host keeps a key
 Charts, tables and diagrams sessions show in the chat
 Same as the main session
 Default
@@ -12024,6 +12113,10 @@ No computer can take it now
 Failed, goes on by itself soon
 End swarm
 Ending…
+All workers
+Who gets the message
+Message the workers
+You
 End this swarm?
 Waiting tasks are dropped and running workers are stopped. What they committed stays on their branches.
 Archive finished
@@ -13321,6 +13414,13 @@ Report a problem
 Open GitHub
 View
 Toggle Full Screen
+Window
+Minimize
+Zoom
+Bring All to Front
+Services
+Hide Others
+Show All
 Group settings
 Reply mode
 Smart lead
@@ -15163,7 +15263,7 @@ Kaji
 ペアリング用のほかのアドレス
 ワークスペースのタブ
 返信を翻訳
-ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
+ターンを締めくくる返信と、スマートフォンで開いた思考を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
 ログイン時に起動
@@ -15505,6 +15605,7 @@ CLI で作成
 矢印
 ペン
 番号付きメモ
+隠す
 元に戻す
 やり直す
 メッセージに追加
@@ -15561,6 +15662,14 @@ HTML をコピー
 キャッシュ入力トークン
 出力トークン
 推定コスト
+不明
+料金を入力
+料金不明
+無料
+コンテキスト（トークン）
+入力（$ / 100 万）
+出力（$ / 100 万）
+キャッシュ入力（$ / 100 万）
 コンテキストを圧縮
 コンテキストを圧縮中…
 圧縮しました
@@ -16053,6 +16162,8 @@ CLI で作成されたものを隠す
 変数を追加
 KEY_NAME
 値
+未使用
+プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。
 .env ファイルに同期
 MCP サーバー
 エージェントの種類にかかわらず、すべてのセッションが次のターンからこれらのサーバーのツールを使えます。${NAME} は同じ名前のシークレットに置き換わります。
@@ -16320,6 +16431,12 @@ Kaji が起動したセッションがサブエージェントを作成し、ワ
 コンピュータ操作
 ブラウザー
 ビジュアル返信
+画像
+画像を作るサービス
+OpenAI の Images API を通じて、セッションのために画像を作成・編集します。説明文と編集する画像がこのサービスに送られます。
+モデル
+キー
+ホストがキーを保管しています
 セッションがチャットに表示するグラフ・表・図
 メインセッションと同じ
 デフォルト
@@ -16372,6 +16489,10 @@ MCP サーバー（JSON）
 失敗しました。まもなく自動で再開します
 スウォームを終了
 終了しています…
+全ワーカー
+メッセージの宛先
+ワーカーにメッセージ
+あなた
 このスウォームを終了しますか？
 待機中のタスクは取り消され、実行中のワーカーは停止します。コミット済みの内容はそれぞれのブランチに残ります。
 完了分をアーカイブ
@@ -17669,6 +17790,13 @@ Webhook URL
 GitHub を開く
 表示
 フルスクリーン切替
+ウインドウ
+しまう
+拡大/縮小
+すべてを手前に移動
+サービス
+ほかを非表示
+すべてを表示
 グループ設定
 返信モード
 リード協調
@@ -19511,7 +19639,7 @@ Kaji
 配对用的其他地址
 工作区标签行
 翻译回复
-每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
+每轮结束时的回复，以及在手机上打开的思考内容，显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
 登录时启动
@@ -19853,6 +19981,7 @@ Kaji 没有麦克风或语音识别的权限。
 箭头
 画笔
 编号备注
+遮盖
 撤销
 重做
 加入消息
@@ -19909,6 +20038,14 @@ Kaji 没有麦克风或语音识别的权限。
 缓存命中 Token
 输出 Token
 预估费用
+未知
+填写价格
+价格未知
+免费
+上下文（token）
+输入，美元/百万
+输出，美元/百万
+缓存输入，美元/百万
 立即压缩上下文
 正在压缩上下文…
 已压缩
@@ -20401,6 +20538,8 @@ GitHub 项目
 添加变量
 变量名
 变量值
+未使用
+这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。
 同步写入 .env 文件
 MCP 服务器
 无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。${NAME} 会替换为同名密钥。
@@ -20668,6 +20807,12 @@ Pull Request
 电脑操作
 浏览器
 可视化回复
+图片
+制作图片的服务
+通过 OpenAI 的 Images API 为会话制作和编辑图片。描述文字和要编辑的图片会发送给它。
+模型
+密钥
+主机保存着一个密钥
 会话在对话中展示的图表、表格和示意图
 跟随主会话
 默认
@@ -20720,6 +20865,10 @@ Shell
 失败，稍后自动继续
 结束蜂群
 正在结束…
+全部工作者
+消息发给谁
+给工作者发消息
+你
 结束这个蜂群？
 等待中的任务会取消，运行中的工作者会停止。已提交的内容保留在各自的分支上。
 归档已完成
@@ -22017,6 +22166,13 @@ Webhook 地址
 打开 GitHub
 视图
 切换全屏
+窗口
+最小化
+缩放
+前置全部窗口
+服务
+隐藏其他
+全部显示
 群聊设置
 回复模式
 主控协作
@@ -23708,6 +23864,12 @@ func init() {
 		i18n.MessageSpec{Key: "workspaceRestoring", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceRestoredPartial", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contextWindowUsage", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "costAtLeast", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "costUnpriced", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "costUnreported", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "modelContext", Params: []i18n.Param{{Name: "tokens", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "modelPrice", Params: []i18n.Param{{Name: "input", Kind: i18n.ParamString}, {Name: "output", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "modelFactsEdit", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokens", Params: []i18n.Param{{Name: "before", Kind: i18n.ParamString}, {Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokensLeft", Params: []i18n.Param{{Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contextAutoCompactAt", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
@@ -24119,6 +24281,8 @@ func init() {
 		i18n.MessageSpec{Key: "rewindGitCheckpoint", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardDenied", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "role", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardFailed", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "menuAbout", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "menuHide", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "translatePassageFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "translateFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventSessionFinished", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -24848,6 +25012,24 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ContextWindowUsage != nil {
 		s.ContextWindowUsage = t.ContextWindowUsage
+	}
+	if t.CostAtLeast != nil {
+		s.CostAtLeast = t.CostAtLeast
+	}
+	if t.CostUnpriced != nil {
+		s.CostUnpriced = t.CostUnpriced
+	}
+	if t.CostUnreported != nil {
+		s.CostUnreported = t.CostUnreported
+	}
+	if t.ModelContext != nil {
+		s.ModelContext = t.ModelContext
+	}
+	if t.ModelPrice != nil {
+		s.ModelPrice = t.ModelPrice
+	}
+	if t.ModelFactsEdit != nil {
+		s.ModelFactsEdit = t.ModelFactsEdit
 	}
 	if t.CompactionTokens != nil {
 		s.CompactionTokens = t.CompactionTokens
@@ -26081,6 +26263,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserForwardFailed != nil {
 		s.BrowserForwardFailed = t.BrowserForwardFailed
+	}
+	if t.MenuAbout != nil {
+		s.MenuAbout = t.MenuAbout
+	}
+	if t.MenuHide != nil {
+		s.MenuHide = t.MenuHide
 	}
 	if t.TranslatePassageFailed != nil {
 		s.TranslatePassageFailed = t.TranslatePassageFailed
@@ -35219,7 +35407,7 @@ func (msgs Messages) SettingsTranslateReplies() string {
 	return msgs.text(textSettingsTranslateReplies)
 }
 
-// SettingsTranslateRepliesDetail says "The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model."
+// SettingsTranslateRepliesDetail says "The reply that ends a turn shows translated, the original one press away, and so does a thought you open on the phone. Each translation uses the metadata model."
 // in the language the app shows under cx.
 func SettingsTranslateRepliesDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsTranslateRepliesDetail)
@@ -40117,6 +40305,13 @@ func MarkupNote(cx *core.Scope) string { return textFor(cx, textMarkupNote) }
 // MarkupNote is the package's MarkupNote in the language of msgs.
 func (msgs Messages) MarkupNote() string { return msgs.text(textMarkupNote) }
 
+// MarkupCover says "Cover"
+// in the language the app shows under cx.
+func MarkupCover(cx *core.Scope) string { return textFor(cx, textMarkupCover) }
+
+// MarkupCover is the package's MarkupCover in the language of msgs.
+func (msgs Messages) MarkupCover() string { return msgs.text(textMarkupCover) }
+
 // MarkupUndo says "Undo"
 // in the language the app shows under cx.
 func MarkupUndo(cx *core.Scope) string { return textFor(cx, textMarkupUndo) }
@@ -41097,6 +41292,350 @@ func ContextEstCost(cx *core.Scope) string { return textFor(cx, textContextEstCo
 
 // ContextEstCost is the package's ContextEstCost in the language of msgs.
 func (msgs Messages) ContextEstCost() string { return msgs.text(textContextEstCost) }
+
+// CostNotKnown says "Not known"
+// in the language the app shows under cx.
+//
+// Stands in place of an amount of money that nobody could work out.
+func CostNotKnown(cx *core.Scope) string { return textFor(cx, textCostNotKnown) }
+
+// CostNotKnown is the package's CostNotKnown in the language of msgs.
+func (msgs Messages) CostNotKnown() string { return msgs.text(textCostNotKnown) }
+
+// CostAtLeast says "{cost} or more"
+// in the language the app shows under cx.
+//
+// An amount of money that leaves out some turns whose cost is not known, such as "$1.20 or more".
+func CostAtLeast(cx *core.Scope, cost string) string { return For(cx).CostAtLeast(cost) }
+
+// CostAtLeast is the package's CostAtLeast in the language of msgs.
+func (msgs Messages) CostAtLeast(cost string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CostAtLeast(cost))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "costAtLeast", cost); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CostAtLeast; f != nil {
+					return f(cost)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "costAtLeast", cost); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CostAtLeast; f != nil {
+					return f(cost)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(cost) + " or more"
+		case "ja":
+			return cost + " 以上"
+		case "zh-Hans":
+			return cost + " 以上"
+		}
+	}
+}
+
+// CostUnpriced says "The cost limits don't hold here: the cost of {model} is not known."
+// in the language the app shows under cx.
+//
+// Notice in a conversation that has a cost limit. Same as costUnreported, for a model whose price the user can enter.
+func CostUnpriced(cx *core.Scope, model string) string { return For(cx).CostUnpriced(model) }
+
+// CostUnpriced is the package's CostUnpriced in the language of msgs.
+func (msgs Messages) CostUnpriced(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CostUnpriced(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "costUnpriced", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CostUnpriced; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "costUnpriced", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CostUnpriced; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The cost limits don't hold here: the cost of " + msgs.arg(model) + " is not known."
+		case "ja":
+			return "コスト上限は効きません。" + model + " のコストが不明です。"
+		case "zh-Hans":
+			return "费用上限在这里不起作用：不知道 " + model + " 的费用。"
+		}
+	}
+}
+
+// CostUnreported says "The cost limits don't hold here: {agent} does not report what it costs."
+// in the language the app shows under cx.
+func CostUnreported(cx *core.Scope, agent string) string { return For(cx).CostUnreported(agent) }
+
+// CostUnreported is the package's CostUnreported in the language of msgs.
+func (msgs Messages) CostUnreported(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CostUnreported(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "costUnreported", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CostUnreported; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "costUnreported", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CostUnreported; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The cost limits don't hold here: " + msgs.arg(agent) + " does not report what it costs."
+		case "ja":
+			return "コスト上限は効きません。" + agent + " はコストを報告しません。"
+		case "zh-Hans":
+			return "费用上限在这里不起作用：" + agent + " 不报告费用。"
+		}
+	}
+}
+
+// CostEnterPrice says "Enter price"
+// in the language the app shows under cx.
+func CostEnterPrice(cx *core.Scope) string { return textFor(cx, textCostEnterPrice) }
+
+// CostEnterPrice is the package's CostEnterPrice in the language of msgs.
+func (msgs Messages) CostEnterPrice() string { return msgs.text(textCostEnterPrice) }
+
+// ModelContext says "{tokens} context"
+// in the language the app shows under cx.
+//
+// Part of the line below a model name in the settings, such as "128k context".
+func ModelContext(cx *core.Scope, tokens string) string { return For(cx).ModelContext(tokens) }
+
+// ModelContext is the package's ModelContext in the language of msgs.
+func (msgs Messages) ModelContext(tokens string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModelContext(tokens))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "modelContext", tokens); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ModelContext; f != nil {
+					return f(tokens)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "modelContext", tokens); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ModelContext; f != nil {
+					return f(tokens)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(tokens) + " context"
+		case "ja":
+			return "コンテキスト " + tokens
+		case "zh-Hans":
+			return "上下文 " + tokens
+		}
+	}
+}
+
+// ModelPriceUnknown says "price not known"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext.
+func ModelPriceUnknown(cx *core.Scope) string { return textFor(cx, textModelPriceUnknown) }
+
+// ModelPriceUnknown is the package's ModelPriceUnknown in the language of msgs.
+func (msgs Messages) ModelPriceUnknown() string { return msgs.text(textModelPriceUnknown) }
+
+// ModelPriceFree says "free"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext: the model costs nothing.
+func ModelPriceFree(cx *core.Scope) string { return textFor(cx, textModelPriceFree) }
+
+// ModelPriceFree is the package's ModelPriceFree in the language of msgs.
+func (msgs Messages) ModelPriceFree() string { return msgs.text(textModelPriceFree) }
+
+// ModelPrice says "{input} in, {output} out per 1M tokens"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext; both amounts include the currency sign.
+func ModelPrice(cx *core.Scope, input string, output string) string {
+	return For(cx).ModelPrice(input, output)
+}
+
+// ModelPrice is the package's ModelPrice in the language of msgs.
+func (msgs Messages) ModelPrice(input string, output string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModelPrice(input, output))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "modelPrice", input, output); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ModelPrice; f != nil {
+					return f(input, output)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "modelPrice", input, output); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ModelPrice; f != nil {
+					return f(input, output)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(input) + " in, " + msgs.arg(output) + " out per 1M tokens"
+		case "ja":
+			return "100 万トークンあたり入力 " + input + "、出力 " + output
+		case "zh-Hans":
+			return "每百万 token 输入 " + input + "，输出 " + output
+		}
+	}
+}
+
+// ModelFactsEdit says "Price and context of {model}"
+// in the language the app shows under cx.
+//
+// Accessibility name of the button that edits what is known of a model.
+func ModelFactsEdit(cx *core.Scope, model string) string { return For(cx).ModelFactsEdit(model) }
+
+// ModelFactsEdit is the package's ModelFactsEdit in the language of msgs.
+func (msgs Messages) ModelFactsEdit(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModelFactsEdit(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "modelFactsEdit", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ModelFactsEdit; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "modelFactsEdit", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ModelFactsEdit; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Price and context of " + msgs.arg(model)
+		case "ja":
+			return model + " の料金とコンテキスト"
+		case "zh-Hans":
+			return model + " 的价格和上下文"
+		}
+	}
+}
+
+// ModelContextTokens says "Context (tokens)"
+// in the language the app shows under cx.
+func ModelContextTokens(cx *core.Scope) string { return textFor(cx, textModelContextTokens) }
+
+// ModelContextTokens is the package's ModelContextTokens in the language of msgs.
+func (msgs Messages) ModelContextTokens() string { return msgs.text(textModelContextTokens) }
+
+// ModelPriceInput says "Input, $ per 1M"
+// in the language the app shows under cx.
+func ModelPriceInput(cx *core.Scope) string { return textFor(cx, textModelPriceInput) }
+
+// ModelPriceInput is the package's ModelPriceInput in the language of msgs.
+func (msgs Messages) ModelPriceInput() string { return msgs.text(textModelPriceInput) }
+
+// ModelPriceOutput says "Output, $ per 1M"
+// in the language the app shows under cx.
+func ModelPriceOutput(cx *core.Scope) string { return textFor(cx, textModelPriceOutput) }
+
+// ModelPriceOutput is the package's ModelPriceOutput in the language of msgs.
+func (msgs Messages) ModelPriceOutput() string { return msgs.text(textModelPriceOutput) }
+
+// ModelPriceCached says "Cached input, $ per 1M"
+// in the language the app shows under cx.
+func ModelPriceCached(cx *core.Scope) string { return textFor(cx, textModelPriceCached) }
+
+// ModelPriceCached is the package's ModelPriceCached in the language of msgs.
+func (msgs Messages) ModelPriceCached() string { return msgs.text(textModelPriceCached) }
 
 // ContextCompactNow says "Compact context"
 // in the language the app shows under cx.
@@ -47217,6 +47756,20 @@ func WsEnvValPlaceholder(cx *core.Scope) string { return textFor(cx, textWsEnvVa
 // WsEnvValPlaceholder is the package's WsEnvValPlaceholder in the language of msgs.
 func (msgs Messages) WsEnvValPlaceholder() string { return msgs.text(textWsEnvValPlaceholder) }
 
+// WsEnvUnused says "Not used"
+// in the language the app shows under cx.
+func WsEnvUnused(cx *core.Scope) string { return textFor(cx, textWsEnvUnused) }
+
+// WsEnvUnused is the package's WsEnvUnused in the language of msgs.
+func (msgs Messages) WsEnvUnused() string { return msgs.text(textWsEnvUnused) }
+
+// WsEnvUnusedHint says "A project may not set this in its .env file, because it steers programs. Add it below to use it."
+// in the language the app shows under cx.
+func WsEnvUnusedHint(cx *core.Scope) string { return textFor(cx, textWsEnvUnusedHint) }
+
+// WsEnvUnusedHint is the package's WsEnvUnusedHint in the language of msgs.
+func (msgs Messages) WsEnvUnusedHint() string { return msgs.text(textWsEnvUnusedHint) }
+
 // WsEnvSyncDisk says "Sync .env file"
 // in the language the app shows under cx.
 func WsEnvSyncDisk(cx *core.Scope) string { return textFor(cx, textWsEnvSyncDisk) }
@@ -50685,6 +51238,52 @@ func (msgs Messages) SettingsToolGroupVisuals() string {
 	return msgs.text(textSettingsToolGroupVisuals)
 }
 
+// SettingsPictures says "Pictures"
+// in the language the app shows under cx.
+func SettingsPictures(cx *core.Scope) string { return textFor(cx, textSettingsPictures) }
+
+// SettingsPictures is the package's SettingsPictures in the language of msgs.
+func (msgs Messages) SettingsPictures() string { return msgs.text(textSettingsPictures) }
+
+// SettingsPicturesService says "Service for pictures"
+// in the language the app shows under cx.
+func SettingsPicturesService(cx *core.Scope) string { return textFor(cx, textSettingsPicturesService) }
+
+// SettingsPicturesService is the package's SettingsPicturesService in the language of msgs.
+func (msgs Messages) SettingsPicturesService() string { return msgs.text(textSettingsPicturesService) }
+
+// SettingsPicturesServiceDetail says "Makes and edits pictures for sessions through the OpenAI Images API. Descriptions and the pictures to edit go to it."
+// in the language the app shows under cx.
+func SettingsPicturesServiceDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsPicturesServiceDetail)
+}
+
+// SettingsPicturesServiceDetail is the package's SettingsPicturesServiceDetail in the language of msgs.
+func (msgs Messages) SettingsPicturesServiceDetail() string {
+	return msgs.text(textSettingsPicturesServiceDetail)
+}
+
+// SettingsPicturesModel says "Model"
+// in the language the app shows under cx.
+func SettingsPicturesModel(cx *core.Scope) string { return textFor(cx, textSettingsPicturesModel) }
+
+// SettingsPicturesModel is the package's SettingsPicturesModel in the language of msgs.
+func (msgs Messages) SettingsPicturesModel() string { return msgs.text(textSettingsPicturesModel) }
+
+// SettingsPicturesKey says "Key"
+// in the language the app shows under cx.
+func SettingsPicturesKey(cx *core.Scope) string { return textFor(cx, textSettingsPicturesKey) }
+
+// SettingsPicturesKey is the package's SettingsPicturesKey in the language of msgs.
+func (msgs Messages) SettingsPicturesKey() string { return msgs.text(textSettingsPicturesKey) }
+
+// SettingsPicturesKeyKept says "The host keeps a key"
+// in the language the app shows under cx.
+func SettingsPicturesKeyKept(cx *core.Scope) string { return textFor(cx, textSettingsPicturesKeyKept) }
+
+// SettingsPicturesKeyKept is the package's SettingsPicturesKeyKept in the language of msgs.
+func (msgs Messages) SettingsPicturesKeyKept() string { return msgs.text(textSettingsPicturesKeyKept) }
+
 // SettingsToolGroupVisualsDesc says "Charts, tables and diagrams sessions show in the chat"
 // in the language the app shows under cx.
 func SettingsToolGroupVisualsDesc(cx *core.Scope) string {
@@ -51851,6 +52450,34 @@ func SwarmEnding(cx *core.Scope) string { return textFor(cx, textSwarmEnding) }
 
 // SwarmEnding is the package's SwarmEnding in the language of msgs.
 func (msgs Messages) SwarmEnding() string { return msgs.text(textSwarmEnding) }
+
+// SwarmEveryWorker says "All workers"
+// in the language the app shows under cx.
+func SwarmEveryWorker(cx *core.Scope) string { return textFor(cx, textSwarmEveryWorker) }
+
+// SwarmEveryWorker is the package's SwarmEveryWorker in the language of msgs.
+func (msgs Messages) SwarmEveryWorker() string { return msgs.text(textSwarmEveryWorker) }
+
+// SwarmMessageTo says "Who gets the message"
+// in the language the app shows under cx.
+func SwarmMessageTo(cx *core.Scope) string { return textFor(cx, textSwarmMessageTo) }
+
+// SwarmMessageTo is the package's SwarmMessageTo in the language of msgs.
+func (msgs Messages) SwarmMessageTo() string { return msgs.text(textSwarmMessageTo) }
+
+// SwarmMessage says "Message the workers"
+// in the language the app shows under cx.
+func SwarmMessage(cx *core.Scope) string { return textFor(cx, textSwarmMessage) }
+
+// SwarmMessage is the package's SwarmMessage in the language of msgs.
+func (msgs Messages) SwarmMessage() string { return msgs.text(textSwarmMessage) }
+
+// SwarmMessageYou says "You"
+// in the language the app shows under cx.
+func SwarmMessageYou(cx *core.Scope) string { return textFor(cx, textSwarmMessageYou) }
+
+// SwarmMessageYou is the package's SwarmMessageYou in the language of msgs.
+func (msgs Messages) SwarmMessageYou() string { return msgs.text(textSwarmMessageYou) }
 
 // SwarmEndTitle says "End this swarm?"
 // in the language the app shows under cx.
@@ -77649,6 +78276,145 @@ func MenuToggleFullScreen(cx *core.Scope) string { return textFor(cx, textMenuTo
 
 // MenuToggleFullScreen is the package's MenuToggleFullScreen in the language of msgs.
 func (msgs Messages) MenuToggleFullScreen() string { return msgs.text(textMenuToggleFullScreen) }
+
+// MenuWindow says "Window"
+// in the language the app shows under cx.
+func MenuWindow(cx *core.Scope) string { return textFor(cx, textMenuWindow) }
+
+// MenuWindow is the package's MenuWindow in the language of msgs.
+func (msgs Messages) MenuWindow() string { return msgs.text(textMenuWindow) }
+
+// MenuMinimize says "Minimize"
+// in the language the app shows under cx.
+func MenuMinimize(cx *core.Scope) string { return textFor(cx, textMenuMinimize) }
+
+// MenuMinimize is the package's MenuMinimize in the language of msgs.
+func (msgs Messages) MenuMinimize() string { return msgs.text(textMenuMinimize) }
+
+// MenuZoom says "Zoom"
+// in the language the app shows under cx.
+func MenuZoom(cx *core.Scope) string { return textFor(cx, textMenuZoom) }
+
+// MenuZoom is the package's MenuZoom in the language of msgs.
+func (msgs Messages) MenuZoom() string { return msgs.text(textMenuZoom) }
+
+// MenuBringAllToFront says "Bring All to Front"
+// in the language the app shows under cx.
+func MenuBringAllToFront(cx *core.Scope) string { return textFor(cx, textMenuBringAllToFront) }
+
+// MenuBringAllToFront is the package's MenuBringAllToFront in the language of msgs.
+func (msgs Messages) MenuBringAllToFront() string { return msgs.text(textMenuBringAllToFront) }
+
+// MenuAbout says "About {name}"
+// in the language the app shows under cx.
+func MenuAbout(cx *core.Scope, name string) string { return For(cx).MenuAbout(name) }
+
+// MenuAbout is the package's MenuAbout in the language of msgs.
+func (msgs Messages) MenuAbout(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MenuAbout(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "menuAbout", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].MenuAbout; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "menuAbout", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].MenuAbout; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "About " + msgs.arg(name)
+		case "ja":
+			return name + " について"
+		case "zh-Hans":
+			return "关于 " + name
+		}
+	}
+}
+
+// MenuServices says "Services"
+// in the language the app shows under cx.
+func MenuServices(cx *core.Scope) string { return textFor(cx, textMenuServices) }
+
+// MenuServices is the package's MenuServices in the language of msgs.
+func (msgs Messages) MenuServices() string { return msgs.text(textMenuServices) }
+
+// MenuHide says "Hide {name}"
+// in the language the app shows under cx.
+func MenuHide(cx *core.Scope, name string) string { return For(cx).MenuHide(name) }
+
+// MenuHide is the package's MenuHide in the language of msgs.
+func (msgs Messages) MenuHide(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MenuHide(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "menuHide", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].MenuHide; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "menuHide", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].MenuHide; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Hide " + msgs.arg(name)
+		case "ja":
+			return name + " を非表示"
+		case "zh-Hans":
+			return "隐藏 " + name
+		}
+	}
+}
+
+// MenuHideOthers says "Hide Others"
+// in the language the app shows under cx.
+func MenuHideOthers(cx *core.Scope) string { return textFor(cx, textMenuHideOthers) }
+
+// MenuHideOthers is the package's MenuHideOthers in the language of msgs.
+func (msgs Messages) MenuHideOthers() string { return msgs.text(textMenuHideOthers) }
+
+// MenuShowAll says "Show All"
+// in the language the app shows under cx.
+func MenuShowAll(cx *core.Scope) string { return textFor(cx, textMenuShowAll) }
+
+// MenuShowAll is the package's MenuShowAll in the language of msgs.
+func (msgs Messages) MenuShowAll() string { return msgs.text(textMenuShowAll) }
 
 // BotsGroupSettings says "Group settings"
 // in the language the app shows under cx.

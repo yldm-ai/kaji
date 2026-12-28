@@ -421,7 +421,7 @@ func (s *Sender) outdated(ev protocol.HookEvent) bool {
 
 // dueLocked moves the event to send next to the front of the queue, or returns how long it takes until there is one. Those that let the others by come last.
 func (s *Sender) dueLocked(now time.Time) time.Duration {
-	at := mostUrgent(len(s.queue), func(i int) *protocol.HookEvent {
+	at := mostUrgent(len(s.queue), now, func(i int) *protocol.HookEvent {
 		if s.passed[s.queue[i].ID] != nil {
 			return nil
 		}

@@ -16,7 +16,7 @@ Tests reproduce both. The computer of the manager in the report was out of reach
 - **What asks for somebody has a lane of its own** (`HookEvent.Asks`): `session.question`, `session.permission_requested`, `session.stuck` and `session.state` with `needs_input`, and `session.resolved`, which must not arrive before the question it ends. The lane is a second sender with its own queue file (`*-queue-asking.json`), and tries again after at most 2 seconds while the receiver cannot be reached.
 - **The lane has its own `stream`.** A receiver leaves out an event whose number and time are not newer than the last of its stream, so two lanes with common numbers would lose events at receivers that are installed already.
 - **An event without an answer lets the others by.** It gets a new number when it is tried again, for the same reason, and keeps its `id`. Below warning it is given up only after the receiver took other events after five of its attempts: then it is this event, and not the receiver.
-- **The reader chooses one event at a time**, by [severity](../feature/2026-12-27-events-have-a-severity.md), and judges the age at that moment. The cursor file lists what was handed on before older events (`ahead`), so a restart neither repeats nor loses any.
+- **The reader chooses one event at a time**, by [severity](../feature/2026-12-27-events-have-a-severity.md) and with [new ones before old ones](2026-12-28-new-events-pass-a-standing-backlog.md), and judges the age at that moment. The cursor file lists what was handed on before older events (`ahead`), so a restart neither repeats nor loses any.
 
 ## Alternatives considered
 
@@ -29,7 +29,7 @@ Tests reproduce both. The computer of the manager in the report was out of reach
 - `session.state` with `needs_input` can arrive before an older event of the same session. `time` tells which is newer.
 - A receiver that answers no event at all still gets each again until it is 30 minutes old, and has to leave out the `id` it knows.
 - A question that gets no answer itself holds up the next question for one attempt, at most 10 seconds.
-- What `kaji control follow` has written into a pipe is out of its hands. A program that does its work before it reads on still gets those events first.
+- What a program has read from the pipe of `kaji control follow` into its own memory is out of Kaji's hands. It gets those events first. Outside Linux that goes for the whole pipe.
 - An older Kaji that reads the cursor file ignores `ahead` and repeats those events once.
 
 ## Verification
