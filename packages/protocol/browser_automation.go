@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -315,17 +316,7 @@ func isASCIIHexByte(b byte) bool {
 }
 
 func isBrowserCommandKnown(cmd string) bool {
-	switch cmd {
-	case BrowserCmdListTabs, BrowserCmdNewTab, BrowserCmdCloseTab,
-		BrowserCmdNavigate, BrowserCmdBack, BrowserCmdForward, BrowserCmdReload,
-		BrowserCmdSnapshot, BrowserCmdRead, BrowserCmdScreenshot,
-		BrowserCmdClick, BrowserCmdFill, BrowserCmdType, BrowserCmdKeypress,
-		BrowserCmdSelect, BrowserCmdHover, BrowserCmdScroll, BrowserCmdDrag,
-		BrowserCmdWait, BrowserCmdEvaluate, BrowserCmdLogs, BrowserCmdResize,
-		BrowserCmdUpload, BrowserCmdDialog:
-		return true
-	}
-	return false
+	return slices.Contains(BrowserAutomationCommandNames, cmd)
 }
 
 // IsBrowserID reports whether id is a tab ID as browser_new_tab and browser_list_tabs return them.
