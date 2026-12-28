@@ -17,6 +17,11 @@ Status: implemented
 - **Go on with the draft of the replaced version**: only the newest version is of use to anybody.
 - **Remove the drafts before the upload**: a failed removal would then have to be told apart from a failed release.
 
+## Consequences
+
+- An older version that a second computer is just uploading as a rollout loses its draft when a newer one comes out, and that upload fails. One computer publishes the releases, one after the other, so this does not happen today.
+- A draft that somebody makes by hand is safe as long as its notes do not start with the mark.
+
 ## Verification
 
 - `TestAReplacedUploadIsRemoved` breaks off the upload of one version, publishes the next, and looks at which of nine releases and drafts are left, also when one cannot be removed.
