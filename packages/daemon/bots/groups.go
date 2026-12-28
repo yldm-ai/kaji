@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -147,6 +148,12 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 	resolved := make([]string, 0, len(g.MemberBotIDs))
 	members := make([]protocol.Bot, 0, len(g.MemberBotIDs))
 	for _, ref := range g.MemberBotIDs {
+		if existing != nil && slices.Contains(existing.MemberBotIDs, ref) {
+			// A bot that was deleted before deleted bots left their groups.
+			if _, found, err := s.deps.Store.GetBot(ref); err == nil && !found {
+				continue
+			}
+		}
 		b, err := s.GetBot(ref)
 		if err != nil {
 			return protocol.BotGroup{}, err
@@ -162,6 +169,9 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 		seenNames[nameKey] = true
 		resolved = append(resolved, b.ID)
 		members = append(members, b)
+	}
+	if len(resolved) == 0 {
+		return protocol.BotGroup{}, errors.New("bot group must include at least one bot")
 	}
 	g.MemberBotIDs = resolved
 	if g.ID == "" {
@@ -229,6 +239,39 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 	s.archiveGroupSessions(removed)
 	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Group: &saved})
 	return saved, nil
+}
+
+// leaveGroups takes a deleted bot out of every group. A group stays when it was the last member, with its messages and files.
+func (s *Service) leaveGroups(botID string) {
+	groups, err := s.deps.Store.ListBotGroups()
+	if err != nil {
+		slog.Warn("bots: a deleted bot could not leave its groups", "bot", botID, "error", err)
+		return
+	}
+	for _, g := range groups {
+		if !slices.Contains(g.MemberBotIDs, botID) {
+			continue
+		}
+		var sessionID string
+		saved, ok, err := s.deps.Store.UpdateBotGroup(g.ID, func(cur *protocol.BotGroup) {
+			cur.MemberBotIDs = slices.DeleteFunc(cur.MemberBotIDs, func(id string) bool { return id == botID })
+			if cur.LeadBotID == botID {
+				cur.LeadBotID = ""
+			}
+			sessionID = cur.MemberSessions[botID]
+			delete(cur.MemberSessions, botID)
+		})
+		if err != nil {
+			slog.Warn("bots: a deleted bot could not leave a group", "bot", botID, "group", g.ID, "error", err)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		s.archiveGroupSessions([]string{sessionID})
+		s.ensureGroupWorkspace(saved, s.loadGroupMembers(saved))
+		s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Group: &saved})
+	}
 }
 
 func (s *Service) archiveGroupSessions(sessionIDs []string) {
@@ -1163,8 +1206,7 @@ func (s *Service) dispatchGroupMemberTurn(
 	// Reuse the bot's dedicated group-scoped session if compatible and unarchived.
 	if existingID := g.MemberSessions[mb.ID]; existingID != "" {
 		if existing, ok := s.deps.Sessions.Get(existingID); ok && !existing.Archived &&
-			existing.Provider == mb.Provider &&
-			existing.Model == mb.Model &&
+			usesModelOf(existing, mb.Provider, mb.Model) &&
 			existing.Mode == wantMode {
 			sent, err := s.sendGroupTurn(existing.ID, tracker)
 			if err == nil || errors.Is(err, errGroupStopped) {

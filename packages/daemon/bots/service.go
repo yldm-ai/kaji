@@ -680,6 +680,7 @@ func (s *Service) DeleteBot(idOrHandle string, removeFiles bool) error {
 	if s.primaryBotID() == b.ID {
 		_, _ = s.SetPrimaryBot("")
 	}
+	s.leaveGroups(b.ID)
 	if removeFiles && b.Dir != "" {
 		_ = os.RemoveAll(b.Dir)
 		invalidateMemorySnapshotCache(b.Dir)
@@ -942,8 +943,7 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 	private := !req.UntrustedInput && (req.Source == "" || strings.HasPrefix(req.Source, "schedule:") || strings.HasPrefix(req.Source, "group_handoff:"))
 	if private && !req.NewChat && b.HomeSessionID != "" {
 		if existing, ok := s.deps.Sessions.Get(b.HomeSessionID); ok && !existing.Archived &&
-			existing.Provider == b.Provider &&
-			existing.Model == b.Model &&
+			usesModelOf(existing, b.Provider, b.Model) &&
 			existing.Mode == wantMode &&
 			existing.Labels["kaji.bot_is_primary"] == wantPrimaryLabel {
 			if req.SentFor != "" && s.deps.Sessions.Stopped(existing.ID) {
@@ -970,7 +970,7 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 	if outside != nil {
 		model = s.chatModel(outside.chat, b)
 		existing, ok := s.chatSession(outside.conversation, func(a protocol.SessionSnapshot) bool {
-			return a.Provider == b.Provider && a.Model == model && a.Mode == wantMode && a.Labels[chatSetupLabel] == setup.mark
+			return usesModelOf(a, b.Provider, model) && a.Mode == wantMode && a.Labels[chatSetupLabel] == setup.mark
 		})
 		if ok {
 			sent, err := s.askSession(existing.ID, turnPrompt, outside)
@@ -2407,6 +2407,15 @@ func (s *Service) webhookURL(botID, connectorID string) string {
 		}
 	}
 	return fmt.Sprintf("%s/hooks/bots/%s/%s", base, botID, connectorID)
+}
+
+// usesModelOf reports whether a session runs on a provider and model, or did until another provider took over because of a limit or a lost connection.
+func usesModelOf(a protocol.SessionSnapshot, provider, model string) bool {
+	if a.Provider == provider && a.Model == model {
+		return true
+	}
+	from := a.Labels[protocol.LabelProviderFallbackFrom]
+	return from != "" && from == provider && a.Labels[protocol.LabelProviderFallbackModel] == model
 }
 
 func mapBotPermToSessionMode(perm protocol.BotPermissionMode) string {
