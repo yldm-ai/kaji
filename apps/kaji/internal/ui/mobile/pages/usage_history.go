@@ -31,7 +31,7 @@ func settingsHistory(cx *core.Scope, app *state.AppState) core.Node {
 			return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 				usageTotals(cx, "usage-history-totals",
 					usageTotal(cx, func() string { return locales.UsageHistoryTokens(cx) }, func() string { return usageview.CompactTokens(total.Get().Tokens()) }),
-					usageTotal(cx, func() string { return locales.UsageHistorySpend(cx) }, func() string { return usageview.HistoryCost(cx, total.Get()) }),
+					usageTotal(cx, func() string { return locales.UsageHistorySpend(cx) }, func() string { return usageview.ShortCost(cx, total.Get()) }),
 					usageTotal(cx, func() string { return locales.UsageHistoryTurns(cx) }, func() string { return number(total.Get().Turns) }),
 				),
 				phone.Panel(cx, "", usageview.HistoryDays(cx, h)),

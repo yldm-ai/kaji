@@ -147,7 +147,7 @@ func UsageHistoryPhone(t *testing.T) {
 		st.Resources.History.View.Set(demoUsageHistory(protocol.UsageHistoryDays(time.Now(), 30)))
 	})
 	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:usage-history-row")) == 5 })
-	app.WaitFor("id:usage-history-totals >> text:/ or more$/", 3*time.Second)
+	app.WaitFor("id:usage-history-totals >> text:/^\\$[0-9.]+\\+$/", 3*time.Second)
 	app.WaitFor("id:usage-history-table >> text:Not known", 3*time.Second)
 	fixture.ExpireToasts(app)
 	app.Settle()

@@ -20,7 +20,7 @@ const (
 	historyChartHeight = 132
 	historyColumnWidth = 76
 	// historySpendWidth holds an amount and the words that it leaves something out.
-	historySpendWidth = 108
+	historySpendWidth = 124
 )
 
 // HistoryPeriods are the lengths of the period to choose from, in days.
@@ -600,6 +600,14 @@ func Cost(cx *core.Scope, u protocol.SessionUsage) string {
 // HistoryCost writes what the turns of t cost, and says so when the cost of some is not known.
 func HistoryCost(cx *core.Scope, t protocol.UsageTotal) string {
 	return Cost(cx, protocol.SessionUsage{TotalCostUSD: t.CostUSD, CostUnknown: t.CostUnknown})
+}
+
+// ShortCost is HistoryCost for a narrow place, with a plus sign for the words that some cost is not known.
+func ShortCost(cx *core.Scope, t protocol.UsageTotal) string {
+	if t.CostUnknown && t.CostUSD != 0 {
+		return Spend(t.CostUSD) + "+"
+	}
+	return HistoryCost(cx, t)
 }
 
 // CompactTokens writes a token count in three digits or so: 940, 12.4k, 3.1M.
