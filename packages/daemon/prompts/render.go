@@ -235,7 +235,7 @@ func execFastTemplate(ft *fastTemplate, fields []resolvedFieldVal, vars map[stri
 	for vi, name := range ft.varNames {
 		sl := &slots[vi]
 		if !sl.set {
-			sl.str = vars[name]
+			sl.str = clipValue(vars[name])
 		}
 		if sl.isBool {
 			extra += 5
@@ -318,7 +318,7 @@ func Render(p protocol.SavedPrompt, values map[string]string, vars map[string]st
 		} else {
 			ctx = make(map[string]any, len(vars)+len(p.Fields))
 			for k, v := range vars {
-				ctx[k] = raymond.SafeString(v)
+				ctx[k] = raymond.SafeString(clipValue(v))
 			}
 		}
 	}
@@ -363,9 +363,9 @@ func Render(p protocol.SavedPrompt, values map[string]string, vars map[string]st
 		}
 		if hasTemplate {
 			if useFast {
-				fastFields = append(fastFields, resolvedFieldVal{name: f.Name, str: v})
+				fastFields = append(fastFields, resolvedFieldVal{name: f.Name, str: clipValue(v)})
 			} else {
-				ctx[f.Name] = raymond.SafeString(v)
+				ctx[f.Name] = raymond.SafeString(clipValue(v))
 			}
 		}
 	}
@@ -395,8 +395,8 @@ func Render(p protocol.SavedPrompt, values map[string]string, vars map[string]st
 		out = strings.TrimSpace(rendered)
 	}
 	if len(out) > protocol.PromptBodyMaxChars {
-		if n := utf8.RuneCountInString(out); n > protocol.PromptBodyMaxChars {
-			return "", fmt.Errorf("prompt %s renders %d characters, more than %d", p.Name, n, protocol.PromptBodyMaxChars)
+		if utf8.RuneCountInString(out) > protocol.PromptBodyMaxChars {
+			return "", fmt.Errorf("prompt %s renders more than %d characters", p.Name, protocol.PromptBodyMaxChars)
 		}
 	}
 	return out, nil
