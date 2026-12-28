@@ -283,8 +283,13 @@ func splitDropTarget(cx *core.Scope, app *state.AppState, pane func() state.Pane
 	width := core.NewSignal(cx, core.Points(0))
 	over := core.NewSignal(cx, false)
 	swap := motion.Swap(cx, func() {
+		kind := pane()
+		// Desktop keeps the same chat surface when the workspace or session changes. Moving its host would also move the start panel and transcript.
+		if app.Workbench() && kind == state.PaneChat {
+			return
+		}
 		app.SelectedWorkspaceID.Get()
-		switch pane() {
+		switch kind {
 		case state.PaneChat:
 			app.SelectedSessionID.Get()
 		case state.PaneTerminal:
