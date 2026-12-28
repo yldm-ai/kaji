@@ -468,7 +468,7 @@ func phoneSection(cx *core.Scope, app *state.AppState, item func() state.Sidebar
 			}}}
 		}
 		if topic := item().Name; item().Kind == "topic" && topic != "" {
-			header = ui.ContextMenu{Trigger: header, Children: sidebar.TopicActions(cx, app, topic)}
+			header = motion.ContextMenu{Trigger: header, Children: sidebar.TopicActions(cx, app, topic)}
 		}
 		return core.View{TestID: "sidebar-group-" + item().Key, Children: []core.Node{
 			header,
