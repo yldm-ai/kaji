@@ -60,7 +60,7 @@ func QuickPrompt(cx *core.Scope, app *state.AppState, panel screens.QuickPanel) 
 				}},
 			},
 		},
-		core.ScrollView{TestID: "quick-prompt-fields", Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0)}, Children: []core.Node{
+		ui.ScrollView{TestID: "quick-prompt-fields", Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0)}, Children: []core.Node{
 			core.View{Style: core.Style{Gap: 12, Padding: core.All(16)}, Children: []core.Node{
 				core.Show{When: func() bool { return !f.Listing.Get() }, Then: func(cx *core.Scope) core.Node {
 					return quickPromptWorkspace(cx, app, f)
