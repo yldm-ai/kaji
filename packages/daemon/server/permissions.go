@@ -281,6 +281,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgPluginRemoveReq:          reqDaemonManage,
 	protocol.MsgPluginLogsReq:            reqDaemonManage,
 	protocol.MsgPluginReloadReq:          reqDaemonManage,
+	protocol.MsgPluginCatalogReq:         reqDaemonManage,
 	protocol.MsgPluginSourceInstallReq:   reqDaemonManage,
 	protocol.MsgPluginUpdatePreviewReq:   reqDaemonManage,
 	protocol.MsgPluginUpdateApplyReq:     reqDaemonManage,
@@ -346,6 +347,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgPushListReq:         reqDaemonRead,
 	protocol.MsgPushTestReq:         reqWorkspaceRead,
 	protocol.MsgSpeechStatusReq:     reqDaemonRead,
+	protocol.MsgSpeechVoicesReq:     reqDaemonRead,
+	protocol.MsgSpeechKeySetReq:     reqDaemonManage,
 	protocol.MsgSpeechTranscribeReq: reqWorkspaceWrite,
 	protocol.MsgSpeechSynthesizeReq: reqWorkspaceWrite,
 	// Streaming dictation, local speech models and the voice assistant session.

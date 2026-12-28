@@ -47,6 +47,9 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 		return ""
 	})
 	isNSGoBot := func() bool { p := entry(); return p != nil && p.IsNSGoBot() }
+	hasFacts := func() bool { p := entry(); return p != nil && usesModelFacts(app, *p) }
+	// editing is the model whose price and context are being entered.
+	editing := core.NewSignal(cx, "")
 	needsNoProgram := func() bool { p := entry(); return p != nil && p.NeedsNoProgram() }
 	// report puts the error of an action, or none as it starts, in place of what the last one said.
 	report := func(err string) {
@@ -64,6 +67,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 	reset := func() {
 		opening++
 		busy.Set("")
+		editing.Set("")
 		report("")
 		diagnostic.Set("")
 		check.Set(nil)
@@ -450,11 +454,21 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 															if isNSGoBot() {
 																return ""
 															}
+															if hasFacts() {
+																return modelFactsText(cx, item())
+															}
 															return item().ID
+														},
+														Below: core.Show{
+															When: func() bool { return hasFacts() && editing.Get() == item().ID },
+															Then: func(cx *core.Scope) core.Node {
+																return modelFactsForm(cx, app, providerID.GetUntracked(), core.Untracked(cx, item), func() { editing.Set("") })
+															},
 														},
 														Control: core.View{
 															Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 															Children: []core.Node{
+																core.Show{When: hasFacts, Then: func(cx *core.Scope) core.Node { return modelFactsButton(cx, editing, item) }},
 																core.Show{
 																	When: func() bool { return app.DaemonConfig.Get().Providers[providerID.Get()].HasAddedModel(item().ID) },
 																	Then: func(cx *core.Scope) core.Node {

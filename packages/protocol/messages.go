@@ -341,6 +341,8 @@ type SendSessionMessageRequest struct {
 	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
 	// Spoken marks what the user said in a voice call. The agent is told to answer for the ear; the timeline shows the words alone.
 	Spoken bool `json:"spoken,omitempty"`
+	// Automation says which automation sends the message by itself (AutomationBySchedule and so on), or AutomationByHand that the user asked for one that looks so. The daemon sets it, not a client.
+	Automation string `json:"-"`
 }
 
 type UpdateSessionRequest struct {

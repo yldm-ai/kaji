@@ -1320,6 +1320,8 @@ func scheduleDeferralLabel(cx *core.Scope, d protocol.ScheduleDeferral) string {
 		return locales.SchedulesDeferredUsageLimit(cx, at)
 	case protocol.ScheduleDeferDaemonRestart:
 		return locales.SchedulesDeferredDaemonRestart(cx, at)
+	case protocol.ScheduleDeferDayBudget:
+		return locales.SchedulesDeferredDayBudget(cx, at)
 	case protocol.ScheduleDeferStopped:
 		return locales.SchedulesDeferredStopped(cx)
 	}

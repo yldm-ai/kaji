@@ -7,6 +7,7 @@ tool github.com/nsgo-dev/nsgo/cmd/nsgo
 require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.3
 	github.com/beevik/etree v1.8.1
+	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/clipperhouse/uax29/v2 v2.7.0
 	github.com/coder/websocket v1.8.17
 	github.com/ebitengine/purego v0.11.3
@@ -119,7 +120,6 @@ require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/chainguard-dev/git-urls v1.0.2 // indirect
-	github.com/charmbracelet/x/ansi v0.12.0 // indirect
 	github.com/clbanning/mxj/v2 v2.7.0 // indirect
 	github.com/cli/go-gh/v2 v2.17.1 // indirect
 	github.com/cli/safeexec v1.0.1 // indirect
@@ -232,7 +232,7 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 // indirect
-	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227092957-53cea4b73095 // indirect
+	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227203555-f8c30dd68065 // indirect
 	github.com/ollama/ollama v0.40.26 // indirect
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect

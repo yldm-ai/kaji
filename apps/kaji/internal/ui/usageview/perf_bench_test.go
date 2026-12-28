@@ -2,6 +2,7 @@ package usageview
 
 import (
 	"math"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -293,5 +294,40 @@ func TestParseRFC3339InstantParity(t *testing.T) {
 		if ok && !got.Equal(want) {
 			t.Fatalf("parseRFC3339Instant(%q) = %v, want %v", s, got, want)
 		}
+	}
+}
+
+func TestPass10UsageEqualParity(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	snap1 := protocol.UsageSnapshot{
+		Provider: "claude", Label: "Claude", Status: "ok", FetchedAt: now,
+		Metrics: []protocol.UsageMetric{{ID: "5h", Label: "5h", UsedPercent: 42}},
+	}
+	snap2 := snap1
+	snap2.Metrics = append([]protocol.UsageMetric(nil), snap1.Metrics...)
+	w1 := state.PinnedUsageWindow{Key: "claude/5h", Provider: "claude", Metric: snap1.Metrics[0], Snapshot: snap1}
+	w2 := state.PinnedUsageWindow{Key: "claude/5h", Provider: "claude", Metric: snap2.Metrics[0], Snapshot: snap2}
+	g1 := pinnedGroup{provider: "claude", label: "Claude", snapshot: snap1, windows: []state.PinnedUsageWindow{w1}}
+	g2 := pinnedGroup{provider: "claude", label: "Claude", snapshot: snap2, windows: []state.PinnedUsageWindow{w2}}
+	g3 := g2
+	g3.windows = []state.PinnedUsageWindow{{Key: "claude/5h", Provider: "claude", Metric: protocol.UsageMetric{ID: "5h", UsedPercent: 55}, Snapshot: snap2}}
+
+	if got, want := equalPinnedGroup(g1, g2), reflect.DeepEqual(g1, g2); got != want {
+		t.Errorf("equalPinnedGroup(same) = %v, want %v", got, want)
+	}
+	if got, want := equalPinnedGroup(g1, g3), reflect.DeepEqual(g1, g3); got != want {
+		t.Errorf("equalPinnedGroup(diff) = %v, want %v", got, want)
+	}
+
+	rg1 := state.ResourceGroup{Key: "ws-1", Title: "Main", Memory: 1024, Usage: []protocol.ResourceUsage{{Kind: protocol.ResourceKindSession, ID: "se-1", MemoryBytes: 1024}}}
+	rg2 := rg1
+	rg2.Usage = append([]protocol.ResourceUsage(nil), rg1.Usage...)
+	rg3 := rg2
+	rg3.Memory = 2048
+	if got, want := equalResourceGroup(rg1, rg2), reflect.DeepEqual(rg1, rg2); got != want {
+		t.Errorf("equalResourceGroup(same) = %v, want %v", got, want)
+	}
+	if got, want := equalResourceGroup(rg1, rg3), reflect.DeepEqual(rg1, rg3); got != want {
+		t.Errorf("equalResourceGroup(diff) = %v, want %v", got, want)
 	}
 }

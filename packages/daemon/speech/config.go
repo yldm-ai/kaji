@@ -34,6 +34,7 @@ type sttPlan struct {
 	Enabled   bool
 	Provider  string // openai | whisper-cli | native | everyapi
 	Endpoint  string
+	Chosen    bool // the address was chosen for speech, and is not the usual one
 	Model     string
 	Language  string
 	APIKey    string
@@ -51,6 +52,7 @@ func (p sttPlan) Streaming() bool {
 type ttsPlan struct {
 	Provider string // openai | macos-say | espeak | everyapi | ""
 	Endpoint string
+	Chosen   bool // as in sttPlan
 	Model    string
 	Voice    string
 	Speed    float64
@@ -153,10 +155,11 @@ func (s *Service) resolveSTT(site string) sttPlan {
 		plan.Language = firstNonEmpty(firstEnv("KAJI_VOICE_LANGUAGE", "KAJI_DICTATION_LANGUAGE"), eng.Language, cfg.Language)
 	}
 
-	keyEnv := firstNonEmpty(eng.APIKeyEnv, cfg.APIKeyEnv, "OPENAI_API_KEY")
-	plan.APIKey = firstEnv(keyEnv)
 	explicitEndpoint := firstNonEmpty(joinBaseURL(eng.BaseURL, "/audio/transcriptions"), cfg.STTEndpoint)
 	plan.Endpoint = firstNonEmpty(explicitEndpoint, joinBaseURL(firstEnv("OPENAI_STT_BASE_URL", "OPENAI_BASE_URL"), "/audio/transcriptions"), defaultSTTEndpoint)
+	plan.Chosen = explicitEndpoint != "" || firstEnv("OPENAI_STT_BASE_URL") != ""
+	entered := s.enteredKey(plan.Endpoint)
+	plan.APIKey = keyOf(eng, cfg, entered)
 
 	providerEnv := "KAJI_DICTATION_STT_PROVIDER"
 	localModelEnv := "KAJI_DICTATION_LOCAL_STT_MODEL"
@@ -178,7 +181,7 @@ func (s *Service) resolveSTT(site string) sttPlan {
 	default:
 		setUp := plan.APIKey != "" || explicitEndpoint != ""
 		if standIn {
-			setUp = explicitEndpoint != "" || firstEnv("OPENAI_STT_BASE_URL") != ""
+			setUp = plan.Chosen || entered != ""
 		}
 		switch {
 		case setUp:
@@ -215,29 +218,37 @@ func (s *Service) callTTS(ctx context.Context) (ttsPlan, error) {
 	return ttsPlan{Provider: providerEveryAPI, Endpoint: joinBaseURL(cred.BaseURL, "/audio/speech"), Model: callTTSModel, Voice: defaultVoice, APIKey: cred.Key}, nil
 }
 
-// resolveTTS returns what speaks for site. The voice service does it only where one was set up for speech: an OPENAI_API_KEY alone may be there for an agent, and nobody chose to send it what is said, and to pay for that.
+// keyOf returns the key for one engine: the one that its own settings name, then the one entered for speech, then the one of the environment.
+func keyOf(eng protocol.SpeechEngineConfig, cfg protocol.SpeechConfig, entered string) string {
+	if name := strings.TrimSpace(eng.APIKeyEnv); name != "" {
+		return firstEnv(name)
+	}
+	return firstNonEmpty(entered, firstEnv(firstNonEmpty(cfg.APIKeyEnv, "OPENAI_API_KEY")))
+}
+
+// resolveTTS returns what speaks for site. The voice service does it only where one was set up for speech, which entering its key there does too: an OPENAI_API_KEY alone may be there for an agent, and nobody chose to send it what is said, and to pay for that.
 func (s *Service) resolveTTS(site string) ttsPlan {
 	site = settingsSite(normalizeSite(site))
 	cfg := s.getCfg()
 	eng := featureFor(cfg, site).TTS
 
-	keyEnv := firstNonEmpty(eng.APIKeyEnv, cfg.APIKeyEnv, "OPENAI_API_KEY")
 	plan := ttsPlan{
-		APIKey: firstEnv(keyEnv),
-		Voice:  firstNonEmpty(eng.Voice, firstEnv("TTS_VOICE"), cfg.Voice, defaultVoice),
-		Model:  firstNonEmpty(eng.Model, firstEnv("TTS_MODEL"), defaultTTSModel),
-		Speed:  eng.Speed,
+		Voice: firstNonEmpty(eng.Voice, firstEnv("TTS_VOICE"), cfg.Voice, defaultVoice),
+		Model: firstNonEmpty(eng.Model, firstEnv("TTS_MODEL"), defaultTTSModel),
+		Speed: eng.Speed,
 	}
 	explicitEndpoint := firstNonEmpty(joinBaseURL(eng.BaseURL, "/audio/speech"), cfg.TTSEndpoint)
 	plan.Endpoint = firstNonEmpty(explicitEndpoint, joinBaseURL(firstEnv("OPENAI_TTS_BASE_URL", "OPENAI_BASE_URL"), "/audio/speech"), defaultTTSEndpoint)
+	plan.Chosen = explicitEndpoint != "" || firstEnv("OPENAI_TTS_BASE_URL") != ""
+	entered := s.enteredKey(plan.Endpoint)
+	plan.APIKey = keyOf(eng, cfg, entered)
 
 	providerEnv := "KAJI_DICTATION_TTS_PROVIDER"
 	if site == protocol.SpeechSiteVoiceMode {
 		providerEnv = "KAJI_VOICE_TTS_PROVIDER"
 	}
 	provider := strings.ToLower(firstNonEmpty(firstEnv(providerEnv), eng.Provider))
-	setUp := explicitEndpoint != "" || firstEnv("OPENAI_TTS_BASE_URL") != ""
-	useOpenAI := provider == "openai" || (provider == "" && setUp)
+	useOpenAI := provider == "openai" || (provider == "" && (plan.Chosen || entered != ""))
 	if useOpenAI {
 		plan.Provider = providerOpenAI
 		return plan

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -107,14 +108,15 @@ func TestControlCenterMergesDaemons(t *testing.T) {
 	alphaWatched := addControlHost(t, center, cl, "alpha", a)
 	addControlHost(t, center, cl, "beta", b)
 
-	var last int64
+	// Each lane has a stream with numbers of its own.
+	last := map[string]int64{}
 	next := func(what string, want func(protocol.HookEvent) bool) protocol.HookEvent {
 		t.Helper()
 		return nextControlEvent(t, events, what, func(ev protocol.HookEvent) bool {
-			if ev.Sequence != last+1 {
-				t.Fatalf("sequence %d after %d", ev.Sequence, last)
+			if ev.Sequence != last[ev.Stream]+1 {
+				t.Fatalf("sequence %d after %d", ev.Sequence, last[ev.Stream])
 			}
-			last = ev.Sequence
+			last[ev.Stream] = ev.Sequence
 			return want(ev)
 		})
 	}
@@ -153,14 +155,17 @@ func TestControlCenterMergesDaemons(t *testing.T) {
 	}
 	waitFor(t, 5*time.Second, "the link to drop", func() bool { return !alphaWatched() })
 	missed := runTurn(t, a, "hello")
-	for _, typ := range []string{protocol.HookSessionStarted, protocol.HookSessionFinished, protocol.HookSessionIdle} {
-		next(typ+" after the link dropped", func(ev protocol.HookEvent) bool {
-			if ev.Type == protocol.HookHostOffline {
-				t.Fatal("a short outage was reported")
-			}
-			return ev.Type == typ && ev.Session.ID == missed
-		})
-	}
+	// session.idle is more severe than the other two and may pass them.
+	turn := map[string]bool{protocol.HookSessionStarted: true, protocol.HookSessionFinished: true, protocol.HookSessionIdle: true}
+	next("the turn after the link dropped", func(ev protocol.HookEvent) bool {
+		if ev.Type == protocol.HookHostOffline {
+			t.Fatal("a short outage was reported")
+		}
+		if ev.Session != nil && ev.Session.ID == missed {
+			delete(turn, ev.Type)
+		}
+		return len(turn) == 0
+	})
 
 	a.Close()
 	if ev := next("host.offline", func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookHostOffline }); ev.ServerID != idA || ev.HostName != "alpha" {
@@ -210,17 +215,33 @@ func TestControlCenterReconcilesRestartedDaemon(t *testing.T) {
 	}
 	c.applyLocked(h, protocol.ControlEvent{Epoch: "two", Sequence: 4, Event: protocol.HookEvent{Type: protocol.HookSessionQuestion, Session: &protocol.HookSession{ID: "same"}}})
 	c.mu.Unlock()
-	for _, want := range []string{"session.state done done", "session.idle done done", "session.state asks needs_input", "session.question asks needs_input", "session.state broke failed", "session.failed broke failed", "session.state gone archived", "session.failed same "} {
+	// What asks for somebody and what else is important go beside the rest, each in order. The rest has two severities, so its order depends on how fast the first is sent.
+	asking := []string{"session.state asks needs_input", "session.question asks needs_input"}
+	rest := []string{"session.state done done", "session.idle done done", "session.state gone archived"}
+	urgent := []string{"session.state broke failed", "session.failed broke failed", "session.failed same "}
+	for len(asking)+len(urgent)+len(rest) > 0 {
 		select {
 		case ev := <-got:
-			if s := ev.Type + " " + ev.Session.ID + " " + ev.State; s != want || ev.ServerID != "srv-h" {
-				t.Fatalf("event %q of %s, want %q", s, ev.ServerID, want)
+			lane := &rest
+			switch {
+			case ev.Asks():
+				lane = &asking
+			case ev.Important():
+				lane = &urgent
 			}
+			s := ev.Type + " " + ev.Session.ID + " " + ev.State
+			if i := slices.Index(rest, s); lane == &rest && i > 0 {
+				rest[0], rest[i] = rest[i], rest[0]
+			}
+			if len(*lane) == 0 || s != (*lane)[0] || ev.ServerID != "srv-h" {
+				t.Fatalf("event %q of %s, want the first of %q", s, ev.ServerID, *lane)
+			}
+			*lane = (*lane)[1:]
 			if ev.Session.ID == "broke" && (ev.Error != broke.Error || !strings.Contains(ev.Summary, broke.Error)) {
 				t.Errorf("%s does not say why the session failed: error %q, summary %q", ev.Type, ev.Error, ev.Summary)
 			}
 		case <-time.After(10 * time.Second):
-			t.Fatalf("no event, want %q", want)
+			t.Fatalf("no event, want %q, %q and %q", asking, urgent, rest)
 		}
 	}
 	if len(got) != 0 {

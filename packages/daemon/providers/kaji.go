@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -69,6 +68,12 @@ func (p *KajiProvider) Capabilities() protocol.AgentCapabilityFlags {
 
 // SupportsSteering reports that a running turn takes further messages.
 func (p *KajiProvider) SupportsSteering() bool { return true }
+
+// KeepsSessionCost reports that the session's cost goes on over turns, as RunTurn adds to TurnRequest.CostSoFar.
+func (p *KajiProvider) KeepsSessionCost() bool { return true }
+
+// TellsUnknownCost reports that a turn says when the price of its model is not known.
+func (p *KajiProvider) TellsUnknownCost() bool { return true }
 
 var kajiModes = []protocol.SessionMode{
 	{ID: "default", Label: "Default", Description: "Ask before every command and tool"},
@@ -147,76 +152,14 @@ func (s kajiService) model(id string) builtin.ModelConfig {
 	return builtin.ModelConfig{ID: id, Model: id, API: s.api, BaseURL: s.baseURL, APIKey: s.apiKey, Headers: s.headers, Images: true}
 }
 
-// models asks the service which models it offers.
-func (s kajiService) models(ctx context.Context) ([]protocol.AgentModelDefinition, error) {
-	if err := s.check(); err != nil {
-		return nil, err
-	}
-	base := s.baseURL
-	anthropic := s.api == builtin.APIAnthropic
-	switch {
-	case anthropic && base == "":
-		base = builtin.DefaultAnthropicBaseURL + "/v1"
-	case anthropic && !strings.HasSuffix(base, "/v1"):
-		base += "/v1"
-	case base == "":
-		base = builtin.DefaultBaseURL
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/models", nil)
-	if err != nil {
-		return nil, err
-	}
-	if anthropic {
-		req.URL.RawQuery = "limit=1000"
-		req.Header.Set("anthropic-version", "2023-06-01")
-		if s.apiKey != "" {
-			req.Header.Set("x-api-key", s.apiKey)
-		}
-	} else if s.apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+s.apiKey)
-	}
-	for name, value := range s.headers {
-		req.Header.Set(name, value)
-	}
-	resp, err := kajiModelListClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("list models: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		// The body may quote the key back, so only the status is reported.
-		return nil, fmt.Errorf("list models: the service answered %s", resp.Status)
-	}
-	var list struct {
-		Data []struct {
-			ID          string `json:"id"`
-			DisplayName string `json:"display_name"`
-		} `json:"data"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, kajiModelListLimit)).Decode(&list); err != nil {
-		return nil, fmt.Errorf("list models: %w", err)
-	}
-	var out []protocol.AgentModelDefinition
-	for _, m := range list.Data {
-		if m.ID == "" {
-			continue
-		}
-		label := m.DisplayName
-		if label == "" {
-			label = m.ID
-		}
-		def, _ := (*KajiProvider)(nil).DescribeModel(m.ID)
-		def.Label, def.IsDefault = label, len(out) == 0
-		out = append(out, def)
-	}
-	return out, nil
-}
-
 // DescribeModel returns what is known of a model from its name alone, for one that the service does not list.
 func (*KajiProvider) DescribeModel(id string) (protocol.AgentModelDefinition, bool) {
 	def := protocol.AgentModelDefinition{Provider: protocol.KajiAgentProviderID, ID: id, Label: id, IsSelectable: true, DefaultThinkingOptionID: "medium"}
 	if spec, ok := builtin.LookupModelSpec("", id); ok {
 		def.ContextWindowMaxTokens = int(spec.ContextWindow)
+		if spec.Pricing != (builtin.ModelPricing{}) {
+			def.Price = kajiModelPrice(spec.Pricing)
+		}
 	}
 	for _, e := range append([]string{"off"}, builtin.DefaultEfforts...) {
 		def.ThinkingOptions = append(def.ThinkingOptions, protocol.AgentSelectOption{ID: e, Label: strings.ToUpper(e[:1]) + e[1:], IsDefault: e == "medium"})
@@ -324,7 +267,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	maps.Copy(given, req.Env)
 	maps.Copy(given, req.LaunchEnv)
 	config := svc.model(model)
-	ollama, window, isOllama, err := ollamaFor(ctx, svc, model)
+	ollama, window, isOllama, isFree, err := ollamaFor(ctx, svc, model)
 	if err != nil {
 		return TurnResult{}, err
 	}
@@ -334,6 +277,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	}
 	// Known, the agent sums the conversation up before it is full.
 	config.ContextWindow = window
+	p.knownModel(ctx, svc, &config, isFree)
 	driver := &builtin.Driver{
 		Models:         func() []builtin.ModelConfig { return []builtin.ModelConfig{config} },
 		SessionsDir:    dir,
@@ -412,6 +356,7 @@ type kajiTurn struct {
 	failure  string
 	changed  string // the tool and input an answer asked for in place of a call, allowed once without asking again
 	usage    protocol.SessionUsage
+	cost     float64 // what the turn cost so far, in USD
 	window   int
 	// thought says that the model thought although the session has its thinking off, and heard that the turn before told so.
 	thought, heard bool
@@ -472,6 +417,7 @@ func (t *kajiTurn) result(cursor string) TurnResult {
 		Persistence: handle,
 		Usage:       &usage,
 		LastText:    t.lastText,
+		Model:       t.model,
 		Undelivered: t.undelivered,
 	}
 }
@@ -516,6 +462,9 @@ func (t *kajiTurn) event(ev agent.Event) {
 		t.usage.OutputTokens += int(ev.Output)
 		t.usage.ContextWindowUsed = int(ev.Tokens)
 		t.usage.ContextWindowMaxTokens = t.window
+		t.cost += ev.Cost
+		t.usage.TotalCostUSD = t.req.CostSoFar + t.cost
+		t.usage.CostUnknown = t.usage.CostUnknown || ev.Unpriced
 		usage := t.usage
 		t.mu.Unlock()
 		t.sink.OnUsage(usage)
@@ -582,6 +531,7 @@ func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) error {
 		Description: detail.Description,
 		Command:     detail.Command,
 		Input:       input,
+		Whole:       tool == "Bash" && wholeCall(tool, input),
 	})
 	if err != nil {
 		return err

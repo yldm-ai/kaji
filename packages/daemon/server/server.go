@@ -138,6 +138,8 @@ type Options struct {
 	GitHub *GitHubOptions
 	// McpDirectory replaces the registry that the daemon searches for MCP servers (tests).
 	McpDirectory mcpdirectory.Client
+	// PluginDirectoryURL replaces the address of the plugin directory (tests).
+	PluginDirectoryURL string
 }
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
@@ -263,6 +265,9 @@ type Daemon struct {
 	// stopSessionArchive ends the job that archives finished sessions.
 	stopSessionArchive func()
 	moves              sessionMoves
+	// stopAutomationDay ends the watch for the next day of the budget for automations.
+	stopAutomationDay func()
+
 	// stopDatabaseCopies ends the daily copies of the database.
 	stopDatabaseCopies func()
 	// searchBackfill indexes timelines older than the session search index.
@@ -433,6 +438,11 @@ func Start(opts Options) (*Daemon, error) {
 		lock.Release()
 		return nil, err
 	}
+	// Before anything here makes a request of its own.
+	_, certificatesErr := trustCertificates(cfgMgr)
+	if certificatesErr == nil {
+		certificatesErr = proxyenv.UseTrusted()
+	}
 	workerBin := opts.WorkerBinary
 	if workerBin == "" {
 		workerBin = resolvePTYWorkerBinary()
@@ -489,8 +499,14 @@ func Start(opts Options) (*Daemon, error) {
 		Target:  opts.DeployTarget,
 	})
 	d.openLog()
+	if certificatesErr != nil {
+		d.logger().Warn("the certificates of the settings are not in use", "err", certificatesErr)
+	}
 	if err := d.useProxy(nil); err != nil {
 		d.logger().Warn("the proxy is not in use", "err", err)
+	}
+	if err := d.useSpeechKey(); err != nil {
+		d.logger().Warn("the key of the speech service is not in use", "err", err)
 	}
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.git.WorktreeRoot, d.git.BranchPrefix, d.git.Base = d.worktreeRoot, d.branchPrefix, d.baseBranch
@@ -503,6 +519,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.skills.Snapshot = d.git.RemoteSnapshot
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
+	d.plugins.DirectoryURL = opts.PluginDirectoryURL
 	d.plugins.SeedBuiltins()
 	d.plugins.SyncProviders(d.providers(), cfgMgr.Config())
 	d.registerOptionProviders(d.providers())
@@ -592,6 +609,12 @@ func Start(opts Options) (*Daemon, error) {
 		d.busyChanged()
 		// A freed run slot may let a board's auto-run start its next card.
 		d.boards.Kick()
+	})
+	am.SetAutomationSpendListener(func(reached bool) {
+		sched.AutomationSpendChanged()
+		if reached {
+			d.noteBudgetReached()
+		}
 	})
 	d.wireKeepAwake()
 	d.wireUpdateGate()
@@ -685,13 +708,14 @@ func Start(opts Options) (*Daemon, error) {
 	d.cr.start()
 	d.startResources()
 	d.startRemoteDesktop(workerBin)
-	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor string) (string, error) {
+	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor, automation string) (string, error) {
 		res, err := d.bots.Chat(ctx, protocol.BotChatRequest{
 			BotID:  botID,
 			Prompt: prompt,
 			Source: source,
 
-			SentFor: sentFor,
+			SentFor:    sentFor,
+			Automation: automation,
 		})
 		if err != nil {
 			return "", err
@@ -712,6 +736,9 @@ func Start(opts Options) (*Daemon, error) {
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
 	d.stopSessionArchive = d.startSessionArchive()
+	dayCtx, stopDay := context.WithCancel(context.Background())
+	d.stopAutomationDay = stopDay
+	d.sessions.WatchAutomationDay(dayCtx)
 	d.startSearchBackfill()
 	d.stopDatabaseCopies = startDatabaseCopies(cfgMgr.HomeDir())
 
@@ -1009,6 +1036,9 @@ func (d *Daemon) Close() {
 		d.stopSessionArchive()
 	}
 	d.stopSearchBackfill()
+	if d.stopAutomationDay != nil {
+		d.stopAutomationDay()
+	}
 	if d.stopDatabaseCopies != nil {
 		d.stopDatabaseCopies()
 		d.stopDatabaseCopies = nil
@@ -1018,6 +1048,7 @@ func (d *Daemon) Close() {
 		d.awake.Close()
 	}
 	proxyenv.Set(nil, nil)
+	_, _ = proxyenv.Trust("", "")
 	if d.screenOn != nil {
 		d.screenOn.Close()
 	}
@@ -1263,6 +1294,10 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			client.mu.Lock()
 			client.meta.clientInfo = env.ClientInfo
 			client.mu.Unlock()
+			switch client.clientType {
+			case protocol.ClientDesktop, protocol.ClientMobile, protocol.ClientBrowser:
+				d.bots.SetAppLanguage(env.ClientInfo.AppLanguage())
+			}
 			d.sendServerInfo(client, version)
 			d.notifyClientsChanged()
 		case protocol.EnvelopeTunnelHello:
@@ -1506,6 +1541,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			HostRoles:                true,
 			Proxy:                    true,
 			ProxyTest:                true,
+			OwnCertificates:          true,
 			WorktreeFolder:           true,
 			ArchiveFinished:          true,
 			GitDefaults:              true,
@@ -1524,6 +1560,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GoogleWork:               true,
 			ProjectImport:            true,
 			RepositorySkills:         true,
+			ModelFacts:               true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			IssueCards:               true,
@@ -1535,6 +1572,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScheduleProfile:          true,
 			BotChats:                 true,
 			BotChatSettings:          true,
+			SpeechKey:                true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,
@@ -1555,6 +1593,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SwarmEnd:                 true,
 			SwarmMessages:            true,
 			McpDirectory:             true,
+			PluginCatalog:            true,
 			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
 			FleetEntry:               true,
@@ -3315,6 +3354,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			for _, p := range d.cfgMgr.Config().TerminalProfiles {
 				if p.ID == req.ProfileID {
 					cp := p
+					// The app writes ~ for the home directory of this host, which it does not know.
+					cp.Shell, cp.Args = expandHome(p.Shell), slices.Clone(p.Args)
+					for i, arg := range cp.Args {
+						cp.Args[i] = expandHome(arg)
+					}
 					profile = &cp
 					break
 				}
@@ -3566,6 +3610,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err == nil {
 			proxy, err = takeProxyPassword(&next.Proxy)
 		}
+		if err == nil {
+			err = checkCertificates(&next.Proxy, current.Proxy)
+		}
 		if err == nil && next.Worktrees != current.Worktrees {
 			err = d.checkWorktrees(ctx, &next.Worktrees, current.Worktrees)
 		}
@@ -3588,6 +3635,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		if err == nil {
 			err = d.useProxy(proxy)
+			if e := d.useCertificates(); e != nil {
+				if saved.Proxy.CAFile != current.Proxy.CAFile {
+					err = errors.Join(err, e)
+				} else {
+					d.logger().Warn("the certificates of the settings are not in use", "err", e)
+				}
+			}
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
@@ -3595,6 +3649,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(saved)
 			d.webAppChanged(saved)
 			go d.schedules.LimitsChanged()
+			go d.sessions.AutomationLimitChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, d.clientConfig(saved), err)
 
@@ -3624,7 +3679,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			if d.baseBranch() != base {
 				go d.followBaseBranch(context.WithoutCancel(ctx))
 			}
-			err = d.useProxy(nil)
+			err = errors.Join(d.useProxy(nil), d.useCertificates())
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())
@@ -3632,6 +3687,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(cfg)
 			d.webAppChanged(cfg)
 			go d.schedules.LimitsChanged()
+			go d.sessions.AutomationLimitChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, d.clientConfig(cfg), err)
 

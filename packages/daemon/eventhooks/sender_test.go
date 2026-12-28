@@ -154,7 +154,7 @@ func TestSenderWaitsForAnAbsentReceiver(t *testing.T) {
 		return newSender("srv", file, read, slog.New(slog.DiscardHandler), 10, time.Millisecond)
 	}
 	s := start()
-	s.Emit(protocol.HookEvent{Type: protocol.HookSessionFinished})
+	s.Emit(protocol.HookEvent{Type: protocol.HookSessionArchived})
 	s.Emit(protocol.HookEvent{ID: "second", Type: protocol.HookSessionIdle, Time: time.Now()})
 	time.Sleep(200 * time.Millisecond) // many more attempts than maxTries
 	if d := s.Delivery(); d.Waiting != 2 || d.Error == "" {
@@ -170,7 +170,7 @@ func TestSenderWaitsForAnAbsentReceiver(t *testing.T) {
 	mu.Unlock()
 	s = start()
 	defer s.Close(0)
-	if r := next(t, got); r.ev.Type != protocol.HookSessionFinished || r.ev.Sequence != 1 || r.ev.ID == "" {
+	if r := next(t, got); r.ev.Type != protocol.HookSessionArchived || r.ev.Sequence != 1 || r.ev.ID == "" {
 		t.Fatalf("first event = %+v", r.ev)
 	}
 	if r := next(t, got); r.ev.ID != "second" || r.header.Get("X-Webhook-Id") != "second" || r.header.Get("X-Webhook-Event") != protocol.HookSessionIdle {
@@ -213,8 +213,7 @@ func TestSenderHangingReceiver(t *testing.T) {
 	}))
 	defer srv.Close()
 	defer close(release)
-	var log bytes.Buffer
-	s := testSender(t, protocol.EventWebhookConfig{URL: srv.URL}, &log, 1)
+	s := testSender(t, protocol.EventWebhookConfig{URL: srv.URL}, io.Discard, 1)
 	s.Emit(protocol.HookEvent{Type: protocol.HookSessionIdle})
 	<-reached
 	start := time.Now()
@@ -225,8 +224,9 @@ func TestSenderHangingReceiver(t *testing.T) {
 	if took := time.Since(start); took > 5*time.Second {
 		t.Fatalf("emitting and closing took %s", took)
 	}
-	if n := strings.Count(log.String(), "event dropped"); n != 2 {
-		t.Fatalf("%d dropped events logged, want 2:\n%s", n, log.String())
+	// The one being sent, and a summary of those that are too many.
+	if len(s.queue) != 2 || s.queue[1].Backlog == nil || s.queue[1].Backlog.Count != 3 {
+		t.Fatalf("waiting: %+v", s.queue)
 	}
 	s.Emit(protocol.HookEvent{Type: protocol.HookSessionIdle}) // after Close: ignored, no panic
 }

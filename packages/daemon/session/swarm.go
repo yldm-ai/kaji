@@ -493,11 +493,12 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		if len(res.SwarmMessages) > 0 {
 			m.relayFromWorker(sub, res.SwarmMessages, res.TimedOut)
 		}
-		if usd := remoteCost(child); usd > sub.CostUSD {
+		if usd, unknown := remoteCost(child); usd > sub.CostUSD || unknown && !sub.CostUnknown {
 			m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
 				ok := s.ChildSessionID == sub.ChildSessionID
 				if ok {
-					s.CostUSD = usd
+					s.CostUSD = max(s.CostUSD, usd)
+					s.CostUnknown = s.CostUnknown || unknown
 				}
 				return ok
 			})
@@ -519,7 +520,7 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 			continue
 		}
 		var held *protocol.TurnLimit
-		if child.Limits != nil && child.Limits.Stop.Holds() {
+		if child.Limits != nil && child.Limits.Stop.Holds() && !waitsForDay(child) {
 			held = child.Limits.Stop
 		}
 		working := !child.Archived && (protocol.SessionWorking(child) || (len(child.QueuedMessages) > 0 && held == nil))

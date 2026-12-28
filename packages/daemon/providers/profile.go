@@ -219,6 +219,9 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 			}
 		}
 	}
+	if len(p.conf.ModelFacts) > 0 {
+		snap.Models = withModelFacts(snap.Models, p.conf.ModelFacts)
+	}
 	if len(p.conf.ShownModels) > 0 {
 		snap.ShownModels = append([]string(nil), p.conf.ShownModels...)
 	}
@@ -229,6 +232,21 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		snap.DefaultModeID = p.conf.DefaultModeID
 	}
 	return snap
+}
+
+// withModelFacts returns models with what the user says of them.
+func withModelFacts(models []protocol.AgentModelDefinition, facts map[string]protocol.ModelFacts) []protocol.AgentModelDefinition {
+	models = slices.Clone(models)
+	for i := range models {
+		f := facts[models[i].ID]
+		if f.ContextWindow > 0 {
+			models[i].ContextWindowMaxTokens = f.ContextWindow
+		}
+		if f.Price != nil {
+			models[i].Price = f.Price
+		}
+	}
+	return models
 }
 
 func hasMode(modes []protocol.SessionMode, id string) bool {
@@ -325,6 +343,7 @@ func profileModelDefinition(m protocol.ProviderProfileModel, known *protocol.Age
 	md := protocol.AgentModelDefinition{ID: m.ID, Label: m.Label, Description: m.Description, IsDefault: m.IsDefault, IsSelectable: true}
 	if known != nil {
 		md.ContextWindowMaxTokens = known.ContextWindowMaxTokens
+		md.Price = known.Price
 		md.ThinkingOptions = known.ThinkingOptions
 		md.DefaultThinkingOptionID = known.DefaultThinkingOptionID
 		if md.Description == "" {
@@ -489,6 +508,12 @@ func (p *profileProvider) SupportsSteering() bool {
 func (p *profileProvider) KeepsSessionCost() bool {
 	k, ok := p.base.(SessionCostKeeper)
 	return ok && k.KeepsSessionCost()
+}
+
+// TellsUnknownCost forwards whether the base provider says when it cannot tell a cost.
+func (p *profileProvider) TellsUnknownCost() bool {
+	t, ok := p.base.(CostTeller)
+	return ok && t.TellsUnknownCost()
 }
 
 // StopBackgroundWork forwards a background work stop to the base provider; the session manager checks for it on the registered (wrapped) provider.

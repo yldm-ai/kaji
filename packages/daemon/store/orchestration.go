@@ -52,6 +52,8 @@ type FinishSubscription struct {
 	EarlierCostUSD float64 `json:"earlierCostUsd,omitempty"`
 	// SwarmHeard is the ID of the last message to the swarm that was fetched from a worker on another host.
 	SwarmHeard int64 `json:"swarmHeard,omitempty"`
+	// CostUnknown says that nobody knows what some of that cost, which both leave out.
+	CostUnknown bool `json:"costUnknown,omitempty"`
 }
 
 // SwarmTask is one part of a swarm's work.

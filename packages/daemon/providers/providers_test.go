@@ -346,10 +346,16 @@ func runFakePiRPCServer() {
 			_ = enc.Encode(map[string]any{
 				"type": "tool_execution_end", "toolCallId": "pi-tc-1", "toolName": "bash", "result": "hi", "isError": false,
 			})
-			_ = enc.Encode(map[string]any{
-				"type": "extension_ui_request", "id": "ui-1", "method": "confirm", "title": "Bash", "message": "Run echo hi?",
-			})
+			ask := map[string]any{"type": "extension_ui_request", "id": "ui-1", "method": "confirm", "title": "Bash", "message": "Run echo hi?"}
+			if text, _ := req["message"].(string); strings.Contains(text, "let me choose") {
+				ask = map[string]any{"type": "extension_ui_request", "id": "ui-2", "method": "select", "title": "Run echo hi?", "options": []string{"Always", "Once"}, "timeout": 200}
+			}
+			_ = enc.Encode(ask)
 		case "extension_ui_response":
+			reply := "pi-reply-ok"
+			if req["id"] == "ui-2" {
+				reply = fmt.Sprintf("picked %v, cancelled %v", req["value"], req["cancelled"])
+			}
 			// The window is almost full, so Pi compacts by itself, at the first try in vain.
 			for _, end := range []map[string]any{{"errorMessage": "overloaded"}, {"result": map[string]any{"summary": "summary", "tokensBefore": 182000}}} {
 				_ = enc.Encode(map[string]any{"type": "compaction_start", "reason": "threshold"})
@@ -358,7 +364,7 @@ func runFakePiRPCServer() {
 			}
 			_ = enc.Encode(map[string]any{
 				"type":                  "message_update",
-				"assistantMessageEvent": map[string]any{"type": "text_delta", "delta": "pi-reply-ok"},
+				"assistantMessageEvent": map[string]any{"type": "text_delta", "delta": reply},
 			})
 			_ = enc.Encode(map[string]any{"type": "agent_end", "willRetry": false})
 		case "get_session_stats":

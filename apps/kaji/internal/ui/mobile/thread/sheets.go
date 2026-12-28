@@ -2,13 +2,13 @@ package thread
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
@@ -31,6 +31,121 @@ func newThreadSheet(cx *core.Scope) threadSheet {
 func (s threadSheet) show(row protocol.TimelineRow) { s.row.Set(row); s.open.Set(true) }
 func (s threadSheet) close()                        { s.open.Set(false) }
 
+var fileActionTestIDs = [...]string{
+	"message-file-0", "message-file-1", "message-file-2", "message-file-3",
+	"message-file-4", "message-file-5", "message-file-6", "message-file-7",
+}
+
+type a11yActionsKey struct {
+	lang         string
+	itemType     protocol.TimelineItemType
+	streaming    bool
+	hasDetails   bool
+	canTranslate bool
+	speakStop    bool
+}
+
+type a11yActionsCache struct {
+	valid bool
+	key   a11yActionsKey
+	out   []core.AccessibilityAction
+}
+
+// accessibilityActions builds the assistive-technology action list for row
+// directly without allocating action-sheet closures, copy text, or readable
+// markdown unless a translation label actually requires it.
+func (t *phoneThread) accessibilityActions(cx *core.Scope, row protocol.TimelineRow, cache *a11yActionsCache) []core.AccessibilityAction {
+	app, item := t.App, row.Item
+	lang := i18n.Language(cx)
+	if item.Type == protocol.TimelineUserMessage {
+		k := a11yActionsKey{lang: lang, itemType: item.Type}
+		if cache != nil && cache.valid && cache.key == k {
+			return cache.out
+		}
+		out := []core.AccessibilityAction{
+			{Name: "message-copy", Label: locales.ActionCopy(cx)},
+			{Name: "message-select", Label: locales.PhThreadSelectText(cx)},
+			{Name: "message-edit", Label: locales.MessageEdit(cx)},
+			{Name: "message-resend", Label: locales.MessageResend(cx)},
+			{Name: "message-copy-prompt-link", Label: locales.ComposerCopyPromptLink(cx)},
+		}
+		if cache != nil {
+			cache.valid, cache.key, cache.out = true, k, out
+		}
+		return out
+	}
+
+	id := core.Untracked(cx, t.SessionID)
+	canTranslate := app.Translations.Available() && !item.Streaming
+	translationsEmpty := !canTranslate || app.Translations.Empty()
+	speakStop := false
+	if reading := app.ReadingAloud.GetUntracked(); reading != "" && reading == state.SpokenKey(id, item.ID) {
+		speakStop = true
+	}
+	hasDetails := item.TurnModel != "" || item.TurnDurationMs > 0 || item.TurnUsage != nil
+	fileLinks := workspace.ExtractFileLinkTokens(item.Text)
+	k := a11yActionsKey{
+		lang:         lang,
+		itemType:     item.Type,
+		streaming:    item.Streaming,
+		hasDetails:   hasDetails,
+		canTranslate: canTranslate,
+		speakStop:    speakStop,
+	}
+	if cache != nil && cache.valid && len(fileLinks) == 0 && translationsEmpty && cache.key == k {
+		return cache.out
+	}
+
+	out := make([]core.AccessibilityAction, 0, 10+len(fileLinks))
+	out = append(out,
+		core.AccessibilityAction{Name: "message-copy", Label: locales.ActionCopy(cx)},
+		core.AccessibilityAction{Name: "message-select", Label: locales.PhThreadSelectText(cx)},
+	)
+	if !item.Streaming {
+		out = append(out,
+			core.AccessibilityAction{Name: "message-quote", Label: locales.ComposerQuote(cx)},
+			core.AccessibilityAction{Name: "message-side-chat", Label: locales.SideChatAsk(cx)},
+		)
+	}
+	if canTranslate {
+		label := locales.TranslateReply(cx)
+		if !translationsEmpty {
+			label = app.Translations.Label(cx, t.SessionID(), item.ID, readableReply(item.Text))
+		}
+		out = append(out, core.AccessibilityAction{Name: "message-translate", Label: label})
+	}
+	speakLabel := locales.ChatReadAloud(cx)
+	if speakStop {
+		speakLabel = locales.ChatReadAloudStop(cx)
+	}
+	out = append(out,
+		core.AccessibilityAction{Name: "message-speak", Label: speakLabel},
+		core.AccessibilityAction{Name: "message-rule", Label: locales.PhThreadSaveRule(cx)},
+		core.AccessibilityAction{Name: "message-fork", Label: locales.PhThreadForkHere(cx)},
+		core.AccessibilityAction{Name: "message-rewind", Label: locales.PhThreadRewind(cx)},
+	)
+	if hasDetails {
+		out = append(out, core.AccessibilityAction{Name: "message-details", Label: locales.PhThreadDetails(cx)})
+	}
+	for i, link := range fileLinks {
+		var name string
+		if i < len(fileActionTestIDs) {
+			name = fileActionTestIDs[i]
+		} else {
+			name = "message-file-" + strconv.Itoa(i)
+		}
+		out = append(out, core.AccessibilityAction{Name: name, Label: link})
+	}
+	if cache != nil {
+		if len(fileLinks) == 0 && translationsEmpty {
+			cache.valid, cache.key, cache.out = true, k, out
+		} else {
+			cache.valid, cache.out = false, nil
+		}
+	}
+	return out
+}
+
 // actions are what a message offers: on a long press, and by name to assistive technology.
 func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.ActionRow {
 	app, item := t.App, row.Item
@@ -49,6 +164,7 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 			cx.PlayHaptic(core.HapticLight)
 		}),
 		action("message-select", lucide.TextCursorInput, locales.PhThreadSelectText, func() { t.selecting.show(row) }),
+		action("message-share", lucide.Share, locales.PictureShare, func() { app.ShareText(said) }),
 	}
 	if item.Type == protocol.TimelineUserMessage {
 		return append(rows, action("message-edit", lucide.Pencil, locales.MessageEdit, func() {
@@ -141,8 +257,8 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 				if u.InputTokens > 0 || u.OutputTokens > 0 {
 					fact("thread-details-tokens", locales.PhThreadTokens, locales.PhThreadTokensOf(cx, workspace.CompactCount(int(u.InputTokens)), workspace.CompactCount(int(u.OutputTokens))))
 				}
-				if u.TotalCostUSD > 0 {
-					fact("thread-details-cost", locales.PhThreadCost, fmt.Sprintf("$%.4f", u.TotalCostUSD))
+				if cost := workspace.TurnCost(cx, *u); cost != "" {
+					fact("thread-details-cost", locales.PhThreadCost, cost)
 				}
 			}
 			return phone.Actions(cx, rows...)
@@ -187,12 +303,39 @@ func (t *phoneThread) selectSheet(cx *core.Scope) core.Node {
 					app.Shell.FocusComposer.Set(true)
 				}}
 			}},
+			phone.Button{TestID: "share-selection", Icon: lucide.Share, Text: func() string { return locales.PictureShare(cx) }, Disabled: func() bool { return selected() == "" }, OnPress: func() {
+				text := core.Untracked(cx, selected)
+				t.selecting.close()
+				app.ShareText(text)
+			}},
 			core.Show{When: func() bool { return t.selecting.row.Get().Item.Type == protocol.TimelineAssistantMessage }, Then: func(cx *core.Scope) core.Node {
 				return phone.Button{TestID: "ask-selection", Icon: lucide.MessageSquarePlus, Text: func() string { return locales.SideChatAsk(cx) }, Disabled: func() bool { return selected() == "" || !phone.Online(app) }, OnPress: func() {
 					text := core.Untracked(cx, selected)
 					t.selecting.close()
 					app.AskAboutInSideChat(text)
 				}}
+			}},
+			core.Show{When: func() bool {
+				return app.Translations.Available() && t.selecting.row.Get().Item.Type == protocol.TimelineAssistantMessage
+			}, Then: func(cx *core.Scope) core.Node {
+				return phone.Button{TestID: "selection-translate", Icon: lucide.Languages, Text: func() string { return locales.TranslateReply(cx) }, Disabled: func() bool { return selected() == "" || !phone.Online(app) }, OnPress: func() {
+					text := core.Untracked(cx, selected)
+					t.selecting.close()
+					app.Translations.TranslatePassage(core.Untracked(cx, t.SessionID), text)
+				}}
+			}},
+			core.Show{When: func() bool {
+				return selected() != "" && t.selecting.row.Get().Item.Type == protocol.TimelineAssistantMessage
+			}, Then: func(cx *core.Scope) core.Node {
+				return core.Each(app.Prompts.OnSelection, func(sp protocol.SavedPrompt) string { return sp.Name }, func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
+					name := item().Name
+					return phone.Button{TestID: "selection-prompt-" + name, Icon: lucide.Sparkles, Text: func() string { return item().DisplayTitle() }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() {
+						text := core.Untracked(cx, selected)
+						t.selecting.close()
+						app.Prompts.InsertAbout(name, text)
+						app.Shell.FocusComposer.Set(true)
+					}}
+				})
 			}},
 		}},
 	}}

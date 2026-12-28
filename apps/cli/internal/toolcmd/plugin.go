@@ -106,18 +106,26 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 	installCmd := &cobra.Command{
 		Use:     "install <source>",
 		Aliases: []string{"add"},
-		Short:   "Trust and install a plugin from a directory, git:owner/repo[:subdir], a Git URL, or npm:package[@version]",
-		Long:    "Plugins are trusted, unsandboxed code: their server process and build steps run with the daemon user's access on the daemon host.",
+		Short:   "Trust and install a plugin by its ID in the plugin directory, or from a folder, git:owner/repo[:subdir], a Git URL, or npm:package[@version]",
+		Long:    "A name without a slash that is no folder here is looked up in the plugin directory, which `kaji plugin find` shows.\n\nPlugins are trusted, unsandboxed code: their server process and build steps run with the daemon user's access on the daemon host.",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			source := args[0]
-			if src, err := plugins.ParseSource(source); err == nil && src.Kind == "directory" {
-				if source, err = cmdutil.WorkingDir(src.Path); err != nil {
+			req := protocol.PluginSourceInstallRequest{Source: args[0], ID: installID, Ref: installRef}
+			listed := namesListedPlugin(req.Source)
+			if src, err := plugins.ParseSource(req.Source); err == nil && src.Kind == "directory" && !listed {
+				if req.Source, err = cmdutil.WorkingDir(src.Path); err != nil {
 					return err
 				}
 			}
 			return withPluginClient(10*time.Minute, func(ctx context.Context, cl *client.Client) error {
-				p, err := cl.InstallPluginSource(ctx, protocol.PluginSourceInstallRequest{Source: source, ID: installID, Ref: installRef})
+				if listed {
+					entry, err := listedPlugin(ctx, cl, req.Source)
+					if err != nil {
+						return err
+					}
+					req = protocol.PluginSourceInstallRequest{Source: entry.Source, ID: cmp.Or(installID, entry.ID), Ref: cmp.Or(installRef, entry.Ref)}
+				}
+				p, err := cl.InstallPluginSource(ctx, req)
 				if err != nil {
 					return err
 				}
@@ -324,7 +332,7 @@ func addPluginRuntimeCommands(cmd *cobra.Command) {
 		},
 	}
 
-	cmd.AddCommand(initCmd, installCmd, logsCmd, updateCmd, reloadCmd,
+	cmd.AddCommand(initCmd, newPluginFindCmd(), installCmd, logsCmd, updateCmd, reloadCmd,
 		toggle("enable", "Enable a plugin", true),
 		toggle("disable", "Disable a plugin", false),
 		removeCmd, globalCmd)

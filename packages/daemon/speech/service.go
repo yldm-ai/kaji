@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -29,6 +31,7 @@ type Service struct {
 	models    *ModelLibrary
 	dictation *DictationManager
 	account   *everyAPIAccount
+	key       atomic.Pointer[Key]
 }
 
 func NewService(getCfg func() protocol.SpeechConfig) *Service {
@@ -78,6 +81,7 @@ func (s *Service) Status() protocol.SpeechStatus {
 		TTSReady:    tts.Provider != "",
 		Dictation:   s.siteStatus(protocol.SpeechSiteDictation),
 		VoiceMode:   s.siteStatus(protocol.SpeechSiteVoiceMode),
+		KeySet:      s.keySet(),
 		ReadAloud:   &protocol.SpeechSiteStatus{Enabled: reading.Provider != "", TTSProvider: reading.Provider, Voice: reading.Voice},
 	}
 	if stt.Provider == providerOpenAI {
@@ -101,7 +105,7 @@ func (s *Service) Transcribe(ctx context.Context, req protocol.SpeechTranscribeR
 	if lang := strings.TrimSpace(req.Language); lang != "" {
 		plan.Language = lang
 	}
-	text, err := s.transcribeAudio(ctx, plan, raw, req.MimeType)
+	text, err := s.transcribeAudio(ctx, plan, raw, req.MimeType, s.httpCli.Timeout)
 	if err != nil {
 		return protocol.SpeechTranscribeResponse{}, err
 	}
@@ -114,7 +118,7 @@ func (s *Service) transcribeSegment(ctx context.Context, wav []byte, site, langu
 	if lang := strings.TrimSpace(language); lang != "" {
 		plan.Language = lang
 	}
-	return s.transcribeAudio(ctx, plan, wav, "audio/wav")
+	return s.transcribeAudio(ctx, plan, wav, "audio/wav", s.httpCli.Timeout)
 }
 
 // StartDictation opens a streaming dictation session when the site's STT engine runs on the daemon.
@@ -140,7 +144,32 @@ func (s *Service) StartDictation(owner string, req protocol.DictationStartReques
 	return resp, err
 }
 
-func (s *Service) transcribeAudio(ctx context.Context, plan sttPlan, raw []byte, mimeType string) (string, error) {
+// audioExtension names the kind of a recording as speech services know it, which read it from the name of the file. What the sender did not say is read from the recording itself.
+func audioExtension(mimeType string, raw []byte) string {
+	for _, m := range []string{mimeType, http.DetectContentType(raw)} {
+		if parsed, _, err := mime.ParseMediaType(m); err == nil {
+			m = parsed
+		}
+		switch strings.ToLower(m) {
+		case "audio/webm", "video/webm":
+			return "webm"
+		case "audio/ogg", "application/ogg", "audio/opus":
+			return "ogg"
+		case "audio/mpeg", "audio/mp3":
+			return "mp3"
+		case "audio/mp4", "audio/m4a", "audio/x-m4a":
+			return "m4a"
+		case "video/mp4":
+			return "mp4"
+		case "audio/flac", "audio/x-flac":
+			return "flac"
+		}
+	}
+	return "wav"
+}
+
+// transcribeAudio turns one recording into text; a service gets wait for its answer.
+func (s *Service) transcribeAudio(ctx context.Context, plan sttPlan, raw []byte, mimeType string, wait time.Duration) (string, error) {
 	if !plan.Enabled {
 		return "", errors.New("speech-to-text is disabled for this feature")
 	}
@@ -150,11 +179,7 @@ func (s *Service) transcribeAudio(ctx context.Context, plan sttPlan, raw []byte,
 	case providerOpenAI:
 		var body bytes.Buffer
 		mw := multipart.NewWriter(&body)
-		ext := "wav"
-		if strings.Contains(mimeType, "webm") {
-			ext = "webm"
-		}
-		fw, err := mw.CreateFormFile("file", "audio."+ext)
+		fw, err := mw.CreateFormFile("file", "audio."+audioExtension(mimeType, raw))
 		if err != nil {
 			return "", err
 		}
@@ -173,7 +198,9 @@ func (s *Service) transcribeAudio(ctx context.Context, plan sttPlan, raw []byte,
 		if plan.APIKey != "" {
 			httpReq.Header.Set("Authorization", "Bearer "+plan.APIKey)
 		}
-		resp, err := s.httpCli.Do(httpReq)
+		cli := *s.httpCli
+		cli.Timeout = wait
+		resp, err := cli.Do(httpReq)
 		if err != nil {
 			return "", err
 		}

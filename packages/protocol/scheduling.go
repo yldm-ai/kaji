@@ -287,6 +287,8 @@ type SwarmBudget struct {
 	// CostUSD is what its workers cost so far, as far as their providers report it.
 	CostUSD    float64 `json:"costUsd"`
 	MaxCostUSD float64 `json:"maxCostUsd"`
+	// CostUnknown says that the cost of some of its work is not known, so that CostUSD leaves it out and MaxCostUSD does not hold for it.
+	CostUnknown bool `json:"costUnknown,omitempty"`
 	// Minutes counts the time in which a worker was at work.
 	Minutes    float64 `json:"minutes"`
 	MaxMinutes int     `json:"maxMinutes"`

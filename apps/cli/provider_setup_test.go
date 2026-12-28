@@ -95,6 +95,8 @@ func TestCLIProviderConfigureAndVerify(t *testing.T) {
 	f.fails("does not offer that model", "provider", "verify", "kaji/nosuch")
 
 	f.fails("unknown --api", "provider", "configure", "kaji", "--api", "nosuch")
+	f.fails("unknown --service", "provider", "configure", "kaji", "--service", "nosuch")
+	f.fails("--service or --url", "provider", "configure", "kaji", "--service", "ollama", "--url", url)
 	f.fails("--url must start", "provider", "configure", "kaji", "--url", "ftp://x")
 	f.fails("NSGo Bot", "provider", "configure", "kaji", "--address", "bot.example.com")
 	f.fails("no service to configure", "provider", "configure", "claude", "--url", url)
@@ -114,6 +116,12 @@ func TestCLIProviderConfigureAndVerify(t *testing.T) {
 	f.ok(&out, "provider", "configure", "kaji", "--url", stranger.URL+"/v1")
 	if len(leaked) != 0 || out.Models != 1 {
 		t.Fatalf("the new service got the old key %d times; configure = %+v", len(leaked), out)
+	}
+
+	// A service by its name brings its address and API. Whether LM Studio runs on this computer does not matter.
+	_, _ = runCLI(t, "--host", f.d.Addr(), "provider", "configure", "kaji", "--service", "lmstudio")
+	if named, _ := protocol.ModelServiceByID("lmstudio"); options()[protocol.KajiAgentOptionBaseURL] != named.BaseURL || options()[protocol.KajiAgentOptionAPI] != named.API {
+		t.Fatalf("--service lmstudio stored %v", options())
 	}
 
 	f.ok(&out, "provider", "configure", "kaji", "--remove-key", "--url", "")
@@ -161,6 +169,24 @@ func TestCLIAddsAnotherModelService(t *testing.T) {
 	runCLICapture(t, d.Addr(), "provider", "refresh", "kaji-at-home")
 	if out := runCLICapture(t, d.Addr(), "provider", "models", "kaji-at-home", "--thinking"); !strings.Contains(out, "Hidden one") || !strings.Contains(out, "local") || !strings.Contains(out, "high") {
 		t.Errorf("the models are %q", out)
+	}
+	// models is what the command shows once the daemon read the service's list again, which it does not do by itself in this test.
+	models := func() string {
+		runCLICapture(t, d.Addr(), "provider", "refresh", "kaji-at-home")
+		return runCLICapture(t, d.Addr(), "-o", "table", "provider", "models", "kaji-at-home")
+	}
+	runCLICapture(t, d.Addr(), "provider", "set-model", "kaji-at-home", "local", "--context", "64000", "--input", "0.5", "--output", "2")
+	if out := models(); !strings.Contains(out, "64000") || !strings.Contains(out, "$0.5") || !strings.Contains(out, "$2") {
+		t.Errorf("the price is not among %q", out)
+	}
+	for _, args := range [][]string{{"kaji-at-home", "local"}, {"kaji-at-home", "local", "--input", "1"}, {"kaji-at-home", "local", "--input", "-1", "--output", "1"}, {"claude", "opus", "--input", "1", "--output", "1"}} {
+		if err := runCLIError(d.Addr(), append([]string{"provider", "set-model"}, args...)...); err == nil {
+			t.Errorf("set-model %v was accepted", args)
+		}
+	}
+	runCLICapture(t, d.Addr(), "provider", "set-model", "kaji-at-home", "local", "--reset")
+	if out := models(); !strings.Contains(out, "local") || strings.Contains(out, "64000") || strings.Contains(out, "$") {
+		t.Errorf("the forgotten price is still among %q", out)
 	}
 	runCLICapture(t, d.Addr(), "provider", "remove-model", "kaji-at-home", "hidden")
 	if out := runCLICapture(t, d.Addr(), "provider", "models", "kaji-at-home"); strings.Contains(out, "Hidden one") {

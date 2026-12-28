@@ -72,6 +72,11 @@ func TestCompletions(t *testing.T) {
 		want    map[completionKind]int
 	}{
 		{name: "@ lists files and sessions only, files never crowded out by 20 commands", trigger: triggerMention, query: "main", src: src, want: map[completionKind]int{completionFile: completionFiles, completionSession: 1}},
+		{name: "@ lists projects and messages after sessions", trigger: triggerMention, query: "main", src: completionSources{
+			Sessions: src.Sessions,
+			Projects: []protocol.Project{{ID: "p1", Name: "Main shop"}, {ID: "p2", Name: "Billing"}},
+			Messages: func(q string) []state.MessageMention { return []state.MessageMention{{ItemID: "m1", Excerpt: q}} },
+		}, want: map[completionKind]int{completionSession: 1, completionProject: 1, completionMessage: 1}},
 		{name: "@ files match their path", trigger: triggerMention, query: "readme", src: completionSources{Files: files}, want: map[completionKind]int{completionFile: 1}},
 		{name: "@ lists the provider's subagents between files and sessions, up to their cap", trigger: triggerMention, query: "main", src: completionSources{Files: files[:2], Subagents: subagents, Sessions: src.Sessions}, want: map[completionKind]int{completionFile: 2, completionSubagent: completionAgents, completionSession: 1}},
 		{name: "/ lists commands, saved prompts and the forge items its words find", trigger: triggerSlash, query: "main", src: src, want: map[completionKind]int{completionCommand: completionCommands, completionPrompt: 2, completionForgeItem: 1}},
