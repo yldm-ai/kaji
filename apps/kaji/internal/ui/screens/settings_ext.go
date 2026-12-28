@@ -730,7 +730,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 							TitleFunc: func() string { return locales.KajiAgentServiceKey(cx) },
 							Control: core.View{
 								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
-								StyleFunc: fieldWidth(cx, 240),
+								StyleFunc: fieldWidth(cx, 290),
 								Children: []core.Node{
 									motion.Input{
 										TestID:        "settings-voice-key",
