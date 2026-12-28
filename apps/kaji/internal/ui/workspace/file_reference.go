@@ -120,10 +120,7 @@ func replyPicture(cx *core.Scope, app *state.AppState, sessionID func() string, 
 	if _, file := chatview.ImageSource(img.Src, reviewdata.SessionRoot(app, sessionID())); file == "" {
 		return picture
 	}
-	menu := referenceMenu(app, func() chatview.Link { return reviewdata.ReplyLink(app, sessionID(), img.Src) }, picture)
-	// The picture is as wide as what is around it, which is the menu's trigger now.
-	menu.Style.Width = core.Pct(100)
-	return menu
+	return referenceMenu(app, func() chatview.Link { return reviewdata.ReplyLink(app, sessionID(), img.Src) }, picture)
 }
 
 // changedFileMenu gives trigger, which stands for a file of a diff, the menu of referenceActions. there reports whether the workspace still has the file (tracked). Without it only its name can be copied.

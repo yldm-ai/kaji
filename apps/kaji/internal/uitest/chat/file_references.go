@@ -145,7 +145,7 @@ func referringConversation(t *testing.T, cl *client.Client) (workspace, dir stri
 	if err := os.WriteFile(filepath.Join(dir, "map.png"), chart.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prompt := "The ferry leaves late in `pkg/ferry.go:120-122`, as [the route](route.md#L60) says and [the notes](" + root + "/notes.md) do not. The times are in `表/ferries.csv`\n\n![The harbor](map.png)"
+	prompt := "The ferry leaves late in `pkg/ferry.go:120-122`, as [the route](route.md#L60) says and [the notes](" + root + "/notes.md) do not. The times are in `表/ferries.csv`\n\n![The harbor](map.png)\n\nThat is the harbor."
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Ferry times", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Ferry times"}, InitialPrompt: prompt})
 	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
