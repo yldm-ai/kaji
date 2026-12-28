@@ -38,6 +38,7 @@ func New() *formdata.Sheets {
 		SessionFiles:    SessionFilesSheet,
 		SessionMove:     SessionMoveSheet,
 		ShareTarget:     ShareTargetSheet,
+		SignInLink:      SignInLinkSheet,
 		Storage:         StorageSheet,
 		Time:            TimeSheet,
 		TitleRegenerate: TitleRegenerateSheet,
