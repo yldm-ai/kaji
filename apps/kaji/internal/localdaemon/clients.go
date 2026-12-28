@@ -14,16 +14,24 @@ type clients struct {
 	own         *config.InstanceLock
 }
 
-func joinClients(home string, studio bool) *clients {
-	own, other := "desktop.lock", "studio.lock"
+// clientLocks names the locks of this product and of the other one in the home they share.
+func clientLocks(studio bool) (own, other string) {
 	if studio {
-		own, other = other, own
+		return "studio.lock", "desktop.lock"
 	}
+	return "desktop.lock", "studio.lock"
+}
+
+func joinClients(home string, studio bool) *clients {
+	own, other := clientLocks(studio)
 	lock, _ := config.LockFile(filepath.Join(home, own), 0)
 	return &clients{home: home, own: lock, other: filepath.Join(home, other)}
 }
 
 func (c *clients) otherActive() bool {
+	if c == nil {
+		return false
+	}
 	lock, err := config.LockFile(c.other, 0)
 	if err != nil {
 		return true

@@ -711,8 +711,12 @@ type AppState struct {
 	// keepAwakePushes counts the daemon.keep_awake.changed pushes received, so a keep-awake reply read after a push, which carries the newer status, does not land over it.
 	keepAwakePushes uint64
 	// keepAwakeChoices counts the keep-awake modes chosen in the app, so only the latest choice's reply is applied. UI thread only.
-	keepAwakeChoices  uint64
-	closed            bool
+	keepAwakeChoices uint64
+	closed           bool
+	// starts is held for reading while this computer's daemon is started or replaced, and quit is closed when the app quits and its daemon is to end with it.
+	starts            sync.RWMutex
+	quit              chan struct{}
+	endLate           []func() // end the daemons whose start took too long and that the app has not taken over; guarded by mu
 	tsync             *timelineSync
 	sessionIdx        idIndex
 	wsIdx             idIndex
@@ -756,6 +760,7 @@ type AppState struct {
 func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s := &AppState{
 		Scope:                cx,
+		quit:                 make(chan struct{}),
 		Toasts:               ui.NewToaster(cx),
 		opts:                 opts,
 		DockIcon:             core.NewPersisted(cx, "kaji.dock-icon", "ice", core.PersistOptions{}),
@@ -1227,6 +1232,12 @@ func (s *AppState) shutdown() {
 		_ = cl.Close()
 	}
 	s.shutdownHostExt()
+	if keep, _, _ := s.Lifecycle.prefs(); !keep {
+		s.endDaemonStarts()
+		if ld == nil {
+			s.endLateDaemons()
+		}
+	}
 	if ld != nil {
 		ld.Close()
 	}
