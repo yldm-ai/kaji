@@ -63,7 +63,7 @@ func rowTint(cx *core.Scope, idx *sidebar.SidebarIndex, item func() protocol.Wor
 // rowMutedGlyph marks a muted row with a bell-off icon, so a muted workspace reads as listed but silent.
 func rowMutedGlyph(cx *core.Scope, item func() protocol.Workspace) core.Node {
 	return core.Show{
-		When: func() bool { return item().IsMuted(time.Now()) },
+		When: shellkit.WorkspaceMuted(cx, item),
 		Then: func(cx *core.Scope) core.Node {
 			return shellkit.MutedGlyph(cx, "ws-muted-"+item().ID, func() *time.Time { return item().MutedUntil })
 		},

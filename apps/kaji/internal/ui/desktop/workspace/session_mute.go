@@ -12,7 +12,7 @@ import (
 // sessionMutedGlyph marks a muted session's tab with a bell-off icon.
 func sessionMutedGlyph(cx *core.Scope, item func() protocol.SessionSnapshot) core.Node {
 	return core.Show{
-		When: func() bool { return item().IsMuted(time.Now()) },
+		When: shellkit.SessionMuted(cx, item),
 		Then: func(cx *core.Scope) core.Node {
 			return shellkit.MutedGlyph(cx, "session-muted-"+item().ID, func() *time.Time { return item().MutedUntil })
 		},
@@ -23,6 +23,6 @@ func sessionMutedGlyph(cx *core.Scope, item func() protocol.SessionSnapshot) cor
 func sessionMuteMenu(cx *core.Scope, app *state.AppState, item func() protocol.SessionSnapshot) core.Node {
 	id := core.Untracked(cx, item).ID
 	return shellkit.MuteMenu(cx, "session-tab-mute-"+id,
-		func() bool { return item().IsMuted(time.Now()) },
+		shellkit.SessionMuted(cx, item),
 		func(muted bool, until *time.Time) { app.SetSessionMute(id, muted, until) })
 }

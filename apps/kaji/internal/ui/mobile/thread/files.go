@@ -96,15 +96,30 @@ func (f *phoneFiles) follow(cx *core.Scope) {
 		})
 	})
 	// The workspace's list changes with every refresh of the checkout, so the folder stays live while a session works.
+	// told says that the user knows the folder at cannot be read: one that was deleted fails again with every refresh, until it can be read or another is opened.
+	at, told := "", false
 	cx.Effect(func() {
 		app.WorkspaceFiles.Get()
 		dir := f.dir.Get()
+		if folder := app.SelectedWorkspaceID.GetUntracked() + ":" + dir; folder != at {
+			at, told = folder, false
+		}
+		folder := at
 		if !f.listing.Get() && app.OpenFilePath.Get() != "" || !phone.Online(app) {
 			return
 		}
 		f.call(cx, func(ctx context.Context, cl *client.Client, cwd string) (func(), error) {
 			list, err := cl.ListFiles(ctx, cwd, dir)
-			return func() { f.put(dir, list) }, err
+			return func() {
+				if err == nil {
+					f.put(dir, list)
+				} else if folder == at && !told {
+					app.NotifyError(err.Error())
+				}
+				if folder == at {
+					told = err != nil
+				}
+			}, nil
 		})
 	})
 	cx.Effect(func() {
