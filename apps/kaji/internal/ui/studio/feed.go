@@ -74,8 +74,8 @@ func (s *officeScene) separateDisplays(scene *scenemodel.Built) []*scenemodel.Dr
 					continue
 				}
 			case "studio-design":
-				// In game studios, launch screens share studio-design; separate only launch so design monitors stay in base and keep studio-design GPU-resident.
-				if room != "launch" {
+				// In game studios, launch screens share studio-design; separate only those so design monitors stay in base and keep studio-design GPU-resident.
+				if room != "launch" && d.Parts[i].Material.Name != "studio-launch" {
 					continue
 				}
 			default:

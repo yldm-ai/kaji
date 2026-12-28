@@ -25,14 +25,21 @@ import (
 func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.SessionConversation) core.Node {
 	colors := ui.ColorsOf(cx)
 	dropActive := core.NewSignal(cx, false)
-	room := core.NewSignal(cx, core.Points(0))
-	transcript := conversation.Viewport(cx, "session-conversation", app.Chat.ColumnWidth(760), func(cx *core.Scope) core.Node { return emptyChatState(cx, app, room.Get) }, func() bool { return true })
+	empty := func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }
+	width := app.Chat.ColumnWidth(760)
+	transcript := func(cx *core.Scope) core.Node {
+		return conversation.Viewport(cx, "session-conversation", width, empty, func() bool { return true })
+	}
+	var body core.Node
 	if app.Workbench() {
-		transcript = core.View{
-			Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-			OnLayout: func(b core.Bounds) { room.Set(b.Size.Height) },
-			Children: []core.Node{transcript},
-		}
+		// A draft can grow downwards as history arrives. Only the message transcript should follow its end.
+		body = core.Show{When: func() bool { return conversation.SessionID() == "" }, Then: func(cx *core.Scope) core.Node {
+			return core.Scroll{TestID: "session-conversation", Style: ui.FillRest, Children: []core.Node{
+				core.View{Style: core.Style{Padding: core.Symmetric(22, 20), MinWidth: core.Pt(0), FlexShrink: core.NoShrink}, Children: []core.Node{empty(cx)}},
+			}}
+		}, Else: transcript}
+	} else {
+		body = transcript(cx)
 	}
 
 	return core.View{
@@ -92,7 +99,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.Sessi
 			sessionArchivedCallout(cx, app),
 
 			// Conversation viewport
-			transcript,
+			body,
 
 			// Where the session stands, for a user who comes back to it
 			sessionRecap(cx, app),
@@ -311,7 +318,7 @@ func promptRecall(cx *core.Scope, app *state.AppState, timeline func() []protoco
 	}
 }
 
-func emptyChatState(cx *core.Scope, app *state.AppState, room func() core.Points) core.Node {
+func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	// The example prompts drive the demo provider's scripted turns, so only a demo agent offers them; any other session offers the latest saved prompts.
 	demo := func() bool {
@@ -360,7 +367,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState, room func() core.Points
 		},
 	}
 	if app.Workbench() {
-		return sessionStart(cx, app, room, suggestions)
+		return sessionStart(cx, app, suggestions)
 	}
 	return core.View{
 		Style: core.Style{
@@ -378,8 +385,8 @@ func emptyChatState(cx *core.Scope, app *state.AppState, room func() core.Points
 	}
 }
 
-// sessionStart stays in the transcript so a short pane can scroll to the last suggestion without moving the composer.
-func sessionStart(cx *core.Scope, app *state.AppState, room func() core.Points, suggestions core.Node) core.Node {
+// Align from the top on the first layout. Centering the whole stack moves the tools when history or suggestions change.
+func sessionStart(cx *core.Scope, app *state.AppState, suggestions core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	folder := func() string {
 		if ws := app.SelectedWorkspace(); ws != nil {
@@ -432,9 +439,8 @@ func sessionStart(cx *core.Scope, app *state.AppState, room func() core.Points, 
 		return ""
 	}
 	return core.View{
-		TestID:    "session-start",
-		Style:     core.Style{Padding: core.Symmetric(14, 4), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 14, MinWidth: core.Pt(0)},
-		StyleFunc: func() core.Style { return core.Style{MinHeight: core.Pt(max(0, room()-72))} },
+		TestID: "session-start",
+		Style:  core.Style{Padding: core.Edges{Top: 42, Left: 4, Right: 4, Bottom: 14}, AlignItems: core.AlignCenter, Gap: 14, MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(476), Gap: 14}, Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{

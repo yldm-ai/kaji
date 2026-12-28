@@ -135,6 +135,9 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 
 // filterRow is the field that filters the list by title, shown from the list's options and while it holds text.
 func filterRow(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool]) core.Node {
+	if app.Workbench() {
+		return core.Group{}
+	}
 	return motion.Reveal{
 		When: func() bool { return filterShown.Get() || app.SidebarFilter.Get() != "" },
 		Then: func(cx *core.Scope) core.Node {
@@ -167,7 +170,7 @@ func filterField(cx *core.Scope, app *state.AppState) core.Node {
 	field.Ref = editor
 	field.OnFocus = func() { focused.Set(true) }
 	field.OnBlur = func() { focused.Set(false) }
-	field.Style = core.Style{Height: core.Pt(34), Padding: core.Symmetric(0, 30), CornerRadius: 9}
+	field.Style = core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 27), CornerRadius: 7}
 	field.StyleFunc = func() core.Style {
 		if focused.Get() {
 			return core.Style{Background: colors.Background()}
@@ -176,9 +179,9 @@ func filterField(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	return core.View{Children: []core.Node{
 		field,
-		core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(9), Top: core.Pt(10), PointerEvents: core.PointerEventsNone}, Children: []core.Node{theme.Icon(lucide.Search, 14, colors.Muted)}},
+		core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(8), Top: core.Pt(9), PointerEvents: core.PointerEventsNone}, Children: []core.Node{theme.Icon(lucide.Search, 14, colors.Muted)}},
 		core.Show{When: func() bool { return app.SidebarFilter.Get() != "" }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(3), Top: core.Pt(3)}, Children: []core.Node{
+			return core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(2), Top: core.Pt(2)}, Children: []core.Node{
 				motion.IconButton{TestID: "sidebar-filter-clear", Icon: lucide.X, LabelFunc: func() string { return locales.TerminalClear(cx) }, Size: 28, IconSize: 14, OnPress: func() { clear(); editor.Focus() }},
 			}}
 		}},
@@ -205,20 +208,21 @@ func workbenchGroups(cx *core.Scope, app *state.AppState) core.Node {
 		return motion.Button{
 			TestID: "workbench-group-" + mode, Selected: selected, LabelFunc: name, Tooltip: core.Text{ContentFunc: name},
 			OnPress: func(core.PressEvent) { setGrouping(app, mode) },
-			Style:   core.Style{Height: core.Pt(28), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), CornerRadius: 14, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+			Style:   core.Style{Height: core.Pt(28), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), CornerRadius: 6, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 			StyleFunc: func() core.Style {
 				if selected() {
-					return core.Style{Background: colors.Now().Selection, Color: colors.Accent()}
+					return core.Style{Background: colors.Background(), Color: colors.Text()}
 				}
 				return core.Style{Color: colors.Muted(), Hover: &core.Style{Background: colors.Hover(), Color: colors.Text()}}
 			},
 			Children: []core.Node{core.Text{ContentFunc: func() string { return title(cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Semibold}}},
 		}
 	}
-	return core.View{Style: core.Style{Direction: core.Row, Gap: 2, FlexShrink: core.NoShrink, Padding: core.Edges{Top: 3, Right: 10, Bottom: 4, Left: 10}}, Children: []core.Node{
-		tab(state.SidebarGroupProject, locales.BoardProject, locales.ShellGroupByProject),
-		tab(state.SidebarGroupStatus, locales.DaemonStatus, locales.ShellGroupByStatus),
-		tab(state.SidebarGroupTimeline, locales.InboxSnoozeTime, locales.ShellGroupByTime),
+	return core.View{Style: core.Style{Direction: core.Row, Gap: 4, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink, Padding: core.Edges{Top: 1, Right: 10, Bottom: 4, Left: 10}}, Children: []core.Node{
+		core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2, Padding: core.Symmetric(2, 2), CornerRadius: 8}, StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Text(), 0.05)} }, Children: []core.Node{
+			tab(state.SidebarGroupProject, locales.BoardProject, locales.ShellGroupByProject),
+			tab(state.SidebarGroupStatus, locales.DaemonStatus, locales.ShellGroupByStatus),
+			tab(state.SidebarGroupTimeline, locales.InboxSnoozeTime, locales.ShellGroupByTime)}},
 		core.Show{When: func() bool { return app.Shell.GroupingNow() == state.SidebarGroupProject }, Then: func(cx *core.Scope) core.Node {
 			folded := app.Shell.ProjectsFolded
 			label := func() string {

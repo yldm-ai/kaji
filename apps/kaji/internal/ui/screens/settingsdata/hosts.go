@@ -49,7 +49,7 @@ func resolveHostState(hostID, activeID, connStatus string, lostAt time.Time, rem
 
 func NewHostListIndex(cx *core.Scope, app *state.AppState) *HostListIndex {
 	dupNames := core.NewMemoFunc(cx, func() map[string]struct{} {
-		hosts := app.Hosts.Get()
+		hosts := app.Computers()
 		if len(hosts) < 2 {
 			return nil
 		}
@@ -80,7 +80,7 @@ func NewHostListIndex(cx *core.Scope, app *state.AppState) *HostListIndex {
 	cx.Effect(func() {
 		activeID := app.ActiveHostID.Get()
 		connStatus := app.ConnStatus.Get()
-		lostAt := app.LostAt.Get()
+		lostAt := hostview.LostSince(app)
 		remotes := app.RemoteSessions.Get()
 		dialing := app.DialingHosts.Get()
 		for hostID, entry := range idx.stateSigs {
@@ -100,7 +100,7 @@ func (idx *HostListIndex) StateFor(rowScope *core.Scope, hostID string) func() h
 			hostID,
 			idx.app.ActiveHostID.GetUntracked(),
 			idx.app.ConnStatus.GetUntracked(),
-			idx.app.LostAt.GetUntracked(),
+			core.Untracked(rowScope, func() time.Time { return hostview.LostSince(idx.app) }),
 			idx.app.RemoteSessions.GetUntracked(),
 			idx.app.DialingHosts.GetUntracked(),
 		)
