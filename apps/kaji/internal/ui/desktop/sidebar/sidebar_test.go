@@ -279,6 +279,11 @@ func TestDesktopSessionShortcuts(t *testing.T) {
 	if !app.Exists(quick(7)) {
 		t.Fatal("show more did not reveal an older session")
 	}
+	app.Press("id:sidebar-recent-less")
+	app.Settle()
+	if app.Exists(quick(7)) || !app.Exists(quick(3)) {
+		t.Fatal("show fewer must return to the first three")
+	}
 	app.Press(quick(6))
 	app.Settle()
 	app.Post(func() {
@@ -346,6 +351,15 @@ func TestDesktopSessionActions(t *testing.T) {
 		t.Fatal("folding conversations should leave the projects visible")
 	}
 	app.Screenshot("sidebar/projects")
+	app.Press("id:project-compose-proj-01")
+	app.Settle()
+	app.Post(func() {
+		if s.SelectedWorkspaceID.GetUntracked() != rows[1].ID || s.SelectedSessionID.GetUntracked() != "" {
+			t.Error("new draft opened outside the requested project")
+		}
+		s.OpenSession(sessions[0].ID)
+	})
+	app.Settle()
 	app.Press("id:sidebar-toggle-conversations")
 	app.Settle()
 	if app.Exists("id:sidebar-quick-se-0000-1") {
@@ -378,6 +392,39 @@ func TestDesktopSessionActions(t *testing.T) {
 	app.Post(func() {
 		if s.SelectedSessionID.GetUntracked() != "" || s.SelectedWorkspaceID.GetUntracked() != rows[0].ID {
 			t.Error("new draft did not stay in its workspace")
+		}
+	})
+	app.Settle()
+}
+
+func TestDesktopChooseProjectDraft(t *testing.T) {
+	projects, rows, sessions := seedSidebarBenchData(3, 1)
+	rows[1].ProjectID = rows[0].ProjectID
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		st.UseWorkbench()
+		st.Projects.Set(projects)
+		st.Workspaces.Set(rows)
+		st.Sessions.Set(sessions)
+		st.SelectedWorkspaceID.Set(rows[2].ID)
+		st.SelectedSessionID.Set(sessions[2].ID)
+		st.ActiveNav.Set(state.NavWorkspace)
+		return dragdrop.Area{Children: []core.Node{View{App: st}}}
+	}, nsgotest.Size(360, 820), nsgotest.Idiom(core.IdiomDesktop))
+	app.Settle()
+	app.Press("id:project-compose-proj-00")
+	app.Settle()
+	app.Find("id:project-draft-ws-0000")
+	if app.Exists("id:project-draft-ws-0002") {
+		t.Fatal("another project's checkout is offered")
+	}
+	app.Screenshot("sidebar/checkout")
+	app.Press("id:project-draft-ws-0001")
+	app.Settle()
+	app.Post(func() {
+		if st.SelectedWorkspaceID.GetUntracked() != rows[1].ID || st.SelectedSessionID.GetUntracked() != "" {
+			t.Error("draft did not use the requested checkout")
 		}
 	})
 	app.Settle()

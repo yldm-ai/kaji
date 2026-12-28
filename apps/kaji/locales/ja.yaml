@@ -10528,3 +10528,23 @@ phoneDemo:
   message: "これはデモです"
 phoneDemoLeave:
   message: "終了"
+writingHeading:
+  message: "見出し"
+writingBold:
+  message: "太字"
+writingItalic:
+  message: "斜体"
+writingList:
+  message: "箇条書き"
+writingOrdered:
+  message: "番号付きリスト"
+writingTask:
+  message: "チェックリスト"
+writingCode:
+  message: "インラインコード"
+writingBlock:
+  message: "コードブロック"
+writingLink:
+  message: "リンク"
+sidebarFewer:
+  message: "表示を減らす"

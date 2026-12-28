@@ -487,3 +487,37 @@ func Light(t *testing.T) {
 	chatInTheMiddle(t, app, st, "workbench-tools")
 	app.Screenshot("workbench/08-light")
 }
+
+// StartProfile opens the first terminal from the draft page. Revealing the dock must not start a second shell.
+func StartProfile(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("requires a POSIX shell")
+	}
+	app, d, st := start(t, 1280, 820)
+	openDemo(t, app, d)
+	cl := fixture.DialTestDaemon(t, d)
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.TerminalProfiles = append(cfg.TerminalProfiles, protocol.TerminalProfile{ID: "review", Name: "Review", Shell: "/bin/sh"})
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	app.Press("id:workbench-new-chat")
+	app.WaitFor("id:start-btn-new-terminal-profile", 5*time.Second)
+	app.Press("id:start-btn-new-terminal-profile")
+	app.WaitFor("id:start-terminal-profile-review", 5*time.Second)
+	app.Press("id:start-terminal-profile-review")
+	app.WaitFor("id:terminal-dock >> id:terminal-active", 10*time.Second)
+	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.ActiveTerminalID.GetUntracked() != "" && !st.TerminalStarting() })
+	app.Settle()
+	ws := fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked)
+	terms, err := cl.ListTerminals(t.Context(), ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(terms) != 1 || terms[0].Shell != "/bin/sh" || terms[0].ID != fixture.ReadState(app, st.ActiveTerminalID.GetUntracked) {
+		t.Fatalf("terminals after picking the shell = %+v", terms)
+	}
+}

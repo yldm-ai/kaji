@@ -282,3 +282,143 @@ func TestDesktopQuickControls(t *testing.T) {
 		t.Error("narrow composer must keep its full configuration menu")
 	}
 }
+
+func TestDesktopWritingAndResume(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		motion.Flat.Provide(cx, s.Workbench)
+		s.Workspaces.Set([]protocol.Workspace{{ID: "harbor", Title: "Harbor", Cwd: "/projects/harbor", Branch: "release"}, {ID: "other", Title: "Other"}})
+		s.SelectedWorkspaceID.Set("harbor")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneChat)
+		s.ComposerProvider.Set("claude")
+		s.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "plan", WorkspaceID: "harbor", Title: "Plan the release", UpdatedAt: time.Unix(100, 0)},
+			{ID: "audit", WorkspaceID: "harbor", LastUserText: "Check the export", UpdatedAt: time.Unix(200, 0)},
+			{ID: "child", WorkspaceID: "harbor", ParentSessionID: "plan", Title: "Child"},
+			{ID: "old", WorkspaceID: "harbor", Archived: true, Title: "Old"},
+			{ID: "other", WorkspaceID: "other", Title: "Other"},
+		})
+		conv := chat.NewConversationState(cx)
+		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
+		return dragdrop.Area{Children: []core.Node{documentTabs(cx, s, c), chatPane(cx, s, c), ComposerDock(cx, s, conv, func() bool { return true }, func() bool { return false }, nil)}}
+	}, nsgotest.Size(760, 720), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	const input = "id:session-composer-input"
+	app.Settle()
+	app.Screenshot("writing/resume")
+	app.Post(func() {
+		s.DaemonConfig.Set(protocol.DaemonConfig{TerminalProfiles: []protocol.TerminalProfile{{ID: "default", Name: "Default", Default: true}, {ID: "login", Name: "Login shell"}}})
+	})
+	app.Settle()
+	app.Press("id:start-btn-new-terminal-profile")
+	app.Settle()
+	app.Find("id:start-terminal-profile-login")
+	app.Screenshot("writing/shell")
+	app.Key("escape")
+	app.Settle()
+	app.Post(func() { s.DaemonConfig.Set(protocol.DaemonConfig{}) })
+	app.Settle()
+	app.Press("id:composer-mention")
+	app.Settle()
+	if got := app.Find(input).Text; got != "@" {
+		t.Fatalf("mention inserted %q", got)
+	}
+	app.Key("escape")
+	app.Focus(input)
+	app.Key("cmd+a")
+	app.Key("backspace")
+	app.Settle()
+	app.Press("id:composer-command")
+	app.Settle()
+	if got := app.Find(input).Text; got != "/" {
+		t.Fatalf("slash inserted %q", got)
+	}
+	app.Key("escape")
+	app.Focus(input)
+	app.Key("cmd+a")
+	app.Key("backspace")
+	app.Settle()
+	app.Type(input, "Ship the release")
+	app.Press("id:composer-large")
+	app.Settle()
+	app.Screenshot("writing/expanded")
+	app.Focus(input)
+	app.Key("cmd+a")
+	app.Settle()
+	app.Press("id:writing-bold")
+	app.Settle()
+	if got := app.Find(input).Text; got != "**Ship the release**" {
+		t.Fatalf("formatted draft %q", got)
+	}
+	app.Press("id:writing-preview")
+	app.Settle()
+	app.Find("id:writing-rendered")
+	app.Screenshot("writing/preview")
+	app.Press("id:writing-source")
+	app.Settle()
+	if got := app.Find(input).Text; got != "**Ship the release**" {
+		t.Fatalf("preview changed draft %q", got)
+	}
+	app.Resize(330, 620)
+	app.Settle()
+	if b := app.Find("id:writing-preview").WindowFrame(); b.Origin.X+b.Size.Width > 330 {
+		t.Fatal("preview outside narrow editor")
+	}
+	app.Press("id:composer-large")
+	app.Resize(760, 720)
+	app.Settle()
+	if app.Exists("id:writing-bold") {
+		t.Fatal("toolbar outlived expanded editor")
+	}
+	for _, id := range []string{"old", "child", "other"} {
+		if app.Exists("id:resume-" + id) {
+			t.Fatalf("unexpected recent session %s", id)
+		}
+	}
+	if app.Find("id:resume-audit").WindowFrame().Origin.Y >= app.Find("id:resume-plan").WindowFrame().Origin.Y {
+		t.Fatal("recent sessions must be newest first")
+	}
+	app.Press("id:resume-plan")
+	app.Settle()
+	app.Post(func() {
+		if s.SelectedSessionID.GetUntracked() != "plan" {
+			t.Error("recent session was not opened")
+		}
+		s.StartNewSessionDraft()
+	})
+	app.Settle()
+	if got := app.Find(input).Text; got != "**Ship the release**" {
+		t.Fatalf("resume lost draft %q", got)
+	}
+}
+
+func TestWritingSelection(t *testing.T) {
+	for _, tt := range []struct {
+		id, text  string
+		selection core.TextRange
+		want      string
+		next      core.TextRange
+	}{
+		{"bold", "𠮷田さん", core.TextRange{Start: 3, End: 0}, "**𠮷田**", core.TextRange{Start: 2, End: 5}},
+		{"ordered", "one\ntwo\n", core.TextRange{Start: 0, End: 8}, "1. one\n2. two\n", core.TextRange{Start: 3, End: 14}},
+		{"link", "site", core.TextRange{Start: 0, End: 4}, "[site]()", core.TextRange{Start: 7, End: 7}},
+		{"task", "标题", core.TextRange{Start: 2, End: 2}, "\n- [ ] ", core.TextRange{Start: 9, End: 9}},
+		{"code", "", core.TextRange{}, "``", core.TextRange{Start: 1, End: 1}},
+	} {
+		t.Run(tt.id, func(t *testing.T) {
+			for _, a := range writingActions {
+				if a.id != tt.id {
+					continue
+				}
+				got, next := a.edit(tt.text, tt.selection)
+				if got != tt.want || next != tt.next {
+					t.Fatalf("edit = %q %+v, want %q %+v", got, next, tt.want, tt.next)
+				}
+				return
+			}
+			t.Fatalf("missing action %s", tt.id)
+		})
+	}
+}

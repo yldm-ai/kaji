@@ -10683,3 +10683,23 @@ phoneDemo:
   message: "This is a demo"
 phoneDemoLeave:
   message: "Leave"
+writingHeading:
+  message: "Heading"
+writingBold:
+  message: "Bold"
+writingItalic:
+  message: "Italic"
+writingList:
+  message: "Bulleted list"
+writingOrdered:
+  message: "Numbered list"
+writingTask:
+  message: "Checklist"
+writingCode:
+  message: "Inline code"
+writingBlock:
+  message: "Code block"
+writingLink:
+  message: "Link"
+sidebarFewer:
+  message: "Show fewer"

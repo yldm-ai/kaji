@@ -190,6 +190,15 @@ func TestWorkbenchCloseSessionTabs(t *testing.T) {
 		}
 	}
 	check("b", "abc")
+	app.Press("id:ws-new-tab")
+	app.Settle()
+	app.Press("id:tab-list")
+	app.Settle()
+	app.Screenshot("tabs/switch")
+	app.Press("id:tab-list-a")
+	check("a", "abc")
+	app.Press("id:session-tab-b")
+	check("b", "abc")
 	app.Press("id:session-tab-close-a")
 	check("b", "bc")
 	app.Press("id:session-tab-close-b")

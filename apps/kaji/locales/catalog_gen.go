@@ -6187,6 +6187,16 @@ const (
 	textPhoneDemoStart
 	textPhoneDemo
 	textPhoneDemoLeave
+	textWritingHeading
+	textWritingBold
+	textWritingItalic
+	textWritingList
+	textWritingOrdered
+	textWritingTask
+	textWritingCode
+	textWritingBlock
+	textWritingLink
+	textSidebarFewer
 	numTexts
 )
 
@@ -10622,6 +10632,16 @@ var keyOfText = [numTexts]string{
 	"phoneDemoStart",
 	"phoneDemo",
 	"phoneDemoLeave",
+	"writingHeading",
+	"writingBold",
+	"writingItalic",
+	"writingList",
+	"writingOrdered",
+	"writingTask",
+	"writingCode",
+	"writingBlock",
+	"writingLink",
+	"sidebarFewer",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -15055,6 +15075,16 @@ The voice call is using the microphone
 Try it without a computer
 This is a demo
 Leave
+Heading
+Bold
+Italic
+Bulleted list
+Numbered list
+Checklist
+Inline code
+Code block
+Link
+Show fewer
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -19488,6 +19518,16 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 コンピューターなしで試す
 これはデモです
 終了
+見出し
+太字
+斜体
+箇条書き
+番号付きリスト
+チェックリスト
+インラインコード
+コードブロック
+リンク
+表示を減らす
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -23921,6 +23961,16 @@ CPU 上限
 不连接电脑，先试一试
 这是演示
 退出
+标题
+加粗
+斜体
+无序列表
+有序列表
+待办清单
+行内代码
+代码块
+链接
+收起
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -100512,6 +100562,76 @@ func PhoneDemoLeave(cx *core.Scope) string { return textFor(cx, textPhoneDemoLea
 
 // PhoneDemoLeave is the package's PhoneDemoLeave in the language of msgs.
 func (msgs Messages) PhoneDemoLeave() string { return msgs.text(textPhoneDemoLeave) }
+
+// WritingHeading says "Heading"
+// in the language the app shows under cx.
+func WritingHeading(cx *core.Scope) string { return textFor(cx, textWritingHeading) }
+
+// WritingHeading is the package's WritingHeading in the language of msgs.
+func (msgs Messages) WritingHeading() string { return msgs.text(textWritingHeading) }
+
+// WritingBold says "Bold"
+// in the language the app shows under cx.
+func WritingBold(cx *core.Scope) string { return textFor(cx, textWritingBold) }
+
+// WritingBold is the package's WritingBold in the language of msgs.
+func (msgs Messages) WritingBold() string { return msgs.text(textWritingBold) }
+
+// WritingItalic says "Italic"
+// in the language the app shows under cx.
+func WritingItalic(cx *core.Scope) string { return textFor(cx, textWritingItalic) }
+
+// WritingItalic is the package's WritingItalic in the language of msgs.
+func (msgs Messages) WritingItalic() string { return msgs.text(textWritingItalic) }
+
+// WritingList says "Bulleted list"
+// in the language the app shows under cx.
+func WritingList(cx *core.Scope) string { return textFor(cx, textWritingList) }
+
+// WritingList is the package's WritingList in the language of msgs.
+func (msgs Messages) WritingList() string { return msgs.text(textWritingList) }
+
+// WritingOrdered says "Numbered list"
+// in the language the app shows under cx.
+func WritingOrdered(cx *core.Scope) string { return textFor(cx, textWritingOrdered) }
+
+// WritingOrdered is the package's WritingOrdered in the language of msgs.
+func (msgs Messages) WritingOrdered() string { return msgs.text(textWritingOrdered) }
+
+// WritingTask says "Checklist"
+// in the language the app shows under cx.
+func WritingTask(cx *core.Scope) string { return textFor(cx, textWritingTask) }
+
+// WritingTask is the package's WritingTask in the language of msgs.
+func (msgs Messages) WritingTask() string { return msgs.text(textWritingTask) }
+
+// WritingCode says "Inline code"
+// in the language the app shows under cx.
+func WritingCode(cx *core.Scope) string { return textFor(cx, textWritingCode) }
+
+// WritingCode is the package's WritingCode in the language of msgs.
+func (msgs Messages) WritingCode() string { return msgs.text(textWritingCode) }
+
+// WritingBlock says "Code block"
+// in the language the app shows under cx.
+func WritingBlock(cx *core.Scope) string { return textFor(cx, textWritingBlock) }
+
+// WritingBlock is the package's WritingBlock in the language of msgs.
+func (msgs Messages) WritingBlock() string { return msgs.text(textWritingBlock) }
+
+// WritingLink says "Link"
+// in the language the app shows under cx.
+func WritingLink(cx *core.Scope) string { return textFor(cx, textWritingLink) }
+
+// WritingLink is the package's WritingLink in the language of msgs.
+func (msgs Messages) WritingLink() string { return msgs.text(textWritingLink) }
+
+// SidebarFewer says "Show fewer"
+// in the language the app shows under cx.
+func SidebarFewer(cx *core.Scope) string { return textFor(cx, textSidebarFewer) }
+
+// SidebarFewer is the package's SidebarFewer in the language of msgs.
+func (msgs Messages) SidebarFewer() string { return msgs.text(textSidebarFewer) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {
