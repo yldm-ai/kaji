@@ -975,6 +975,7 @@ var Parameters = map[string][]string{
 	"CloudflareNotForgotten":            {"reason"},
 	"CloudflareNotRead":                 {"reason"},
 	"CallPanel":                         {"name"},
+	"CallReturn":                        {"name"},
 	"PullsMergeableCount":               {"count"},
 	"PullsConflictCount":                {"count"},
 	"PullsStaleCount":                   {"count"},
@@ -1813,6 +1814,7 @@ type Translation struct {
 	CloudflareNotForgotten            func(reason string) string
 	CloudflareNotRead                 func(reason string) string
 	CallPanel                         func(name string) string
+	CallReturn                        func(name string) string
 	PullsMergeableCount               func(count int) string
 	PullsConflictCount                func(count int) string
 	PullsStaleCount                   func(count int) string
@@ -6365,6 +6367,8 @@ const (
 	textCallSpeakerOn
 	textCallMicOff
 	textCallMicOn
+	textCallInterrupt
+	textCallShrink
 	textCallHasMicrophone
 	textPhoneDemoStart
 	textPhoneStartBroken
@@ -10954,6 +10958,8 @@ var keyOfText = [numTexts]string{
 	"callSpeakerOn",
 	"callMicOff",
 	"callMicOn",
+	"callInterrupt",
+	"callShrink",
 	"callHasMicrophone",
 	"phoneDemoStart",
 	"phoneStartBroken",
@@ -15541,6 +15547,8 @@ Turn speaker off
 Turn speaker on
 Mute microphone
 Unmute microphone
+Stop speaking
+Keep the call in a bar
 The voice call is using the microphone
 Try it without a computer
 Kaji keeps closing while it starts
@@ -20128,6 +20136,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 スピーカーをオン
 マイクをミュート
 マイクのミュートを解除
+読み上げを止める
+通話を小さく表示
 音声通話がマイクを使用中です
 コンピューターなしで試す
 Kaji が起動中に繰り返し終了しています
@@ -24715,6 +24725,8 @@ CPU 上限
 打开扬声器
 麦克风静音
 取消麦克风静音
+打断发言
+把通话缩小
 语音通话正在使用麦克风
 不连接电脑，先试一试
 Kaji 多次在启动时退出
@@ -25658,6 +25670,7 @@ func init() {
 		i18n.MessageSpec{Key: "cloudflareNotForgotten", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cloudflareNotRead", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "callPanel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "callReturn", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsMergeableCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "pullsConflictCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "pullsStaleCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -28122,6 +28135,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CallPanel != nil {
 		s.CallPanel = t.CallPanel
+	}
+	if t.CallReturn != nil {
+		s.CallReturn = t.CallReturn
 	}
 	if t.PullsMergeableCount != nil {
 		s.PullsMergeableCount = t.PullsMergeableCount
@@ -103034,6 +103050,71 @@ func CallMicOn(cx *core.Scope) string { return textFor(cx, textCallMicOn) }
 
 // CallMicOn is the package's CallMicOn in the language of msgs.
 func (msgs Messages) CallMicOn() string { return msgs.text(textCallMicOn) }
+
+// CallInterrupt says "Stop speaking"
+// in the language the app shows under cx.
+//
+// Accessible name of the face in a voice call; pressing it silences what the agent is saying.
+func CallInterrupt(cx *core.Scope) string { return textFor(cx, textCallInterrupt) }
+
+// CallInterrupt is the package's CallInterrupt in the language of msgs.
+func (msgs Messages) CallInterrupt() string { return msgs.text(textCallInterrupt) }
+
+// CallShrink says "Keep the call in a bar"
+// in the language the app shows under cx.
+//
+// Accessible name of the button that makes the phone's voice call a small bar, so the app can be used meanwhile.
+func CallShrink(cx *core.Scope) string { return textFor(cx, textCallShrink) }
+
+// CallShrink is the package's CallShrink in the language of msgs.
+func (msgs Messages) CallShrink() string { return msgs.text(textCallShrink) }
+
+// CallReturn says "Back to the call with {name}"
+// in the language the app shows under cx.
+//
+// Accessible name of the bar that opens the phone's voice call again; name is the session or the bot.
+func CallReturn(cx *core.Scope, name string) string { return For(cx).CallReturn(name) }
+
+// CallReturn is the package's CallReturn in the language of msgs.
+func (msgs Messages) CallReturn(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CallReturn(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "callReturn", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CallReturn; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "callReturn", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CallReturn; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Back to the call with " + msgs.arg(name)
+		case "ja":
+			return name + " との通話に戻る"
+		case "zh-Hans":
+			return "回到与 " + name + " 的通话"
+		}
+	}
+}
 
 // CallHasMicrophone says "The voice call is using the microphone"
 // in the language the app shows under cx.

@@ -1556,6 +1556,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Plugins:                  true,
 			Voice:                    true,
 			VoiceCall:                true,
+			BotCall:                  true,
 			MCPTools:                 true,
 			SelectiveSessionTimeline: true,
 			TimelineFreshnessCheck:   true,

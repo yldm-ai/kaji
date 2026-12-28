@@ -10736,6 +10736,12 @@ callMicOff:
   message: "マイクをミュート"
 callMicOn:
   message: "マイクのミュートを解除"
+callInterrupt:
+  message: "読み上げを止める"
+callShrink:
+  message: "通話を小さく表示"
+callReturn:
+  message: "{name} との通話に戻る"
 callHasMicrophone:
   message: "音声通話がマイクを使用中です"
 phoneDemoStart:

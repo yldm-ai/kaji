@@ -52,6 +52,10 @@ type CallState struct {
 	Caption *core.Signal[string]
 	// Problem is why the last words were not understood, sent or spoken.
 	Problem *core.Signal[string]
+	// Opening is the bot whose conversation is being opened for a call, "" for none.
+	Opening *core.Signal[string]
+	// Shrunk is a phone's call that shows as a bar over the app instead of covering it.
+	Shrunk *core.Signal[bool]
 
 	connected *core.Signal[bool]
 	hearing   *core.Signal[bool]
@@ -75,6 +79,8 @@ func newCallState(cx *core.Scope, app *AppState) *CallState {
 		Level:      core.NewSignal(cx, float32(0)),
 		Caption:    core.NewSignal(cx, ""),
 		Problem:    core.NewSignal(cx, ""),
+		Opening:    core.NewSignal(cx, ""),
+		Shrunk:     core.NewSignal(cx, false),
 		connected:  core.NewSignal(cx, false),
 		hearing:    core.NewSignal(cx, false),
 		speaking:   core.NewSignal(cx, false),
@@ -126,6 +132,64 @@ func (c *CallState) Phase() CallPhase {
 	return CallListening
 }
 
+// CanCallBot reports whether a bot can be called now (tracked). A paused one takes no messages.
+func (c *CallState) CanCallBot(b protocol.Bot) bool {
+	return b.ID != "" && !b.Paused && c.Available() && c.app.ServerInfo.Get().Features.BotCall
+}
+
+// Bot is the bot on the line, the zero one while a session is that is no bot's home (tracked).
+func (c *CallState) Bot() protocol.Bot {
+	id := c.SessionID.Get()
+	if id == "" {
+		return protocol.Bot{}
+	}
+	for _, b := range c.app.Bots.Bots.Get() {
+		if b.HomeSessionID == id {
+			return b
+		}
+	}
+	return protocol.Bot{}
+}
+
+// StartBot calls a bot: the agent of its home conversation, which the host starts if there is none yet.
+func (c *CallState) StartBot(botID string) {
+	s := c.app
+	if botID == "" || c.Opening.GetUntracked() != "" {
+		return
+	}
+	if c.line != nil && core.Untracked(s.Scope, c.Bot).ID == botID {
+		c.Shrunk.Set(false)
+		return
+	}
+	cl := s.Client()
+	if cl == nil {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		return
+	}
+	line := c.line
+	c.Opening.Set(botID)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		res, err := cl.OpenBotCall(ctx, botID)
+		s.Scope.Post(func() {
+			c.Opening.Set("")
+			// Meanwhile the user went to another host, or called or hung up on somebody.
+			if s.Client() != cl || c.line != line {
+				return
+			}
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.Bots.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
+			// A call ends when its session is not among those of the host, which may tell of a new one only later.
+			s.upsertSession(res.Session)
+			c.Start(res.Session.ID)
+		})
+	}()
+}
+
 // Start calls the agent of a session, ending a call with another one.
 func (c *CallState) Start(sessionID string) {
 	s := c.app
@@ -159,6 +223,7 @@ func (c *CallState) Start(sessionID string) {
 		c.Level.Set(0)
 		c.sending.Set(0)
 		c.connected.Set(false)
+		c.Shrunk.Set(false)
 		c.SessionID.Set(sessionID)
 	})
 	// The replies arrive only for a conversation that was opened.
@@ -202,6 +267,14 @@ func (c *CallState) ToggleSpeaker() {
 		if off {
 			l.voice.hush()
 		}
+	}
+}
+
+// Interrupt silences what the agent is saying, as speaking does, for a place that is too loud to talk over it. What it says next is read aloud again.
+func (c *CallState) Interrupt() {
+	if l := c.line; l != nil {
+		l.voice.hush()
+		c.interrupted()
 	}
 }
 

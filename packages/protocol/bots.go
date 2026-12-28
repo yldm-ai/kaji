@@ -28,6 +28,8 @@ const (
 	MsgBotTemplatesResp   = "bot.templates.response"
 	MsgBotChatReq         = "bot.chat.request"
 	MsgBotChatResp        = "bot.chat.response"
+	MsgBotCallReq         = "bot.call.request"
+	MsgBotCallResp        = "bot.call.response"
 	MsgBotWorkerSpawnReq  = "bot.worker.spawn.request"
 	MsgBotWorkerSpawnResp = "bot.worker.spawn.response"
 
@@ -401,6 +403,13 @@ type BotChatRequest struct {
 	SentFor string `json:"-"`
 	// Automation is SendSessionMessageRequest.Automation of the prompt.
 	Automation string `json:"-"`
+	// OpenOnly opens the home conversation without a prompt.
+	OpenOnly bool `json:"-"`
+}
+
+// BotCallRequest opens a bot's home conversation for a voice call, starting one when the bot has none that fits its settings. It sends nothing to the bot and is answered with a BotChatResponse.
+type BotCallRequest struct {
+	BotID string `json:"botId"`
 }
 
 // BotChatResponse returns the session handling the bot chat turn.
