@@ -100,3 +100,32 @@ func TestNamedRepoIsTriedAgain(t *testing.T) {
 		}
 	})
 }
+
+// TestLongWorkKeepsItsToken: work of several hours always finds a token that lasts, also while the node's daemon is too busy to answer.
+func TestLongWorkKeepsItsToken(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() {
+			w.pool.GitHubApp = protocol.CloudGitHubApp{ID: 7, KeyFile: "/key.pem"}
+			w.activity.Working = []string{"1 turn"}
+		})
+		n := order(t, m, protocol.CloudNodeSpec{Repo: testRepo, Image: "base"}, "")
+		pass(time.Minute)
+		on := m.byHost(n.HostID)
+		for minute := range 180 {
+			if minute == 60 {
+				w.set(func() { w.callErr = errors.New("busy") })
+			}
+			pass(time.Minute)
+			on.prepare.Lock()
+			left := time.Until(on.gitHub.ExpiresAt)
+			on.prepare.Unlock()
+			if left < 25*time.Minute {
+				t.Fatalf("after %d minutes the token lasts only %s", minute, left)
+			}
+		}
+		defer w.lock()()
+		if len(w.issued) < 5 || len(w.issued) > 8 || len(w.ended) != 0 {
+			t.Fatalf("%d tokens in three hours, ended early: %q", len(w.issued), w.ended)
+		}
+	})
+}

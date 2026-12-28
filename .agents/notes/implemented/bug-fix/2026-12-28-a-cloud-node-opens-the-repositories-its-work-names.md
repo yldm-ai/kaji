@@ -21,6 +21,7 @@ Sessions on cloud nodes could not clone a private repository, and `gh auth statu
 - **The work waits up to 15 seconds.** The first command on the node then finds the access. Giving it goes on after that, but a routed session answers no ping meanwhile and must not look dead.
 - **A sign-in on the node stays while it works.** When `gh` says that nobody is signed in, or GitHub answers 401, Kaji keeps a copy as `~/.config/kaji-node/gh-ended` and signs the node in. No answer from GitHub changes nothing.
 - Renewal, scope and revocation are those of the two notes above.
+- **A token is renewed while the node does not answer, too.** Renewal hung on the answer of the node's daemon, so long work that kept it busy could lose its token. It goes over SSH and does not need that daemon.
 
 ## Alternatives considered
 
@@ -38,5 +39,6 @@ Sessions on cloud nodes could not clone a private repository, and `gh auth statu
 
 - `named_repos_test.go` in `packages/daemon/cloud` covers what counts as a repository, and a node without one from its first work through renewal to its removal. `TestGitHubSignInScript` runs the script in a real shell with a `gh` that answers in each way.
 - `TestWorkForACloudNodeOpensTheRepositoriesItNames` in `packages/daemon/server` sends work from a session, through a passed-on request, through a routed session and through placement, and checks an issue and a device that may only read.
+- `TestLongWorkKeepsItsToken` runs work for three hours, two of them without an answer of the node's daemon. It fails without the change.
 - `gh` 2.106 was asked while signed out (exit code 4) and with a made-up token (HTTP 401).
 - Not run: a node at a real cloud.
