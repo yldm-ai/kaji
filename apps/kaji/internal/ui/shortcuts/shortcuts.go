@@ -324,16 +324,13 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 			if a.Scope == state.ScopeNotEditing {
 				opts.When = core.KeyNotEditing
 			}
-			if a.Live != nil && !a.Live(app) {
+			id := a.ID
+			combo := app.Shell.ShortcutCombo(id)
+			if combo == "" || a.Live != nil && !a.Live(app) {
 				continue
 			}
 			if a.InText {
 				opts.When = core.KeyAlways
-			}
-			id := a.ID
-			combo := app.Shell.ShortcutCombo(id)
-			if combo == "" {
-				continue
 			}
 			if combo == "escape" {
 				if id == "session.interrupt" && backOnlyNavigates(cx, app) {

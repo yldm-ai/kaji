@@ -56,6 +56,9 @@ func (sh *ShellUIState) Unread() []string {
 	return sh.app.workspacesWith(list, unreadSession)
 }
 
+// AnyUnread reports whether MarkAllRead has something to do (tracked).
+func (sh *ShellUIState) AnyUnread() bool { return sh.anyUnread.Get() }
+
 func unreadSession(a protocol.SessionSnapshot) bool {
 	return a.AttentionRequired && protocol.AttentionKind(a.AttentionReason) != protocol.AttentionPermission
 }

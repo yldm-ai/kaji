@@ -146,7 +146,7 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 			provenance(state.SidebarHideAutomation, "sidebar-hide-automation", func() string { return locales.SidebarHideAutomation(cx) }),
 			provenance(state.SidebarHideCLI, "sidebar-hide-cli", func() string { return locales.SidebarHideCLI(cx) }),
 			provenance(state.SidebarHideOtherClient, "sidebar-hide-other-client", func() string { return locales.SidebarHideOtherClient(cx) }),
-			core.Show{When: func() bool { return len(sh.Unread()) > 0 }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: sh.AnyUnread, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
 					ui.MenuSeparator{},
 					motion.MenuItem{TestID: "sidebar-read-all", TextFunc: func() string { return locales.WorkspaceMarkAllRead(cx) }, Icon: lucide.CheckCheck, OnSelect: func() { sh.MarkAllRead() }},
