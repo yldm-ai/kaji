@@ -154,7 +154,8 @@ func AcceptAutomations(t *testing.T) {
 	}
 	app.WaitFor("id:screen-schedules >> text:/^Completed$/", 5*time.Second)
 	app.WaitForGone("id:screen-schedules >> text:/^Running$/", 5*time.Second)
-	app.WaitFor(card+" >> text:/1\\/5 runs/", 5*time.Second)
+	// A run started by hand does not count toward the limit.
+	app.WaitFor(card+" >> text:/0\\/5 runs/", 5*time.Second)
 	app.Settle()
 	app.Screenshot("accept-automations-04-schedule-run-history")
 

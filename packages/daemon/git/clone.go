@@ -3,7 +3,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -191,8 +190,8 @@ func cloneOnce(ctx context.Context, bin string, env []string, cwd string, args .
 	}
 	cmd.Dir = cwd
 	cmd.Env = env
-	var output bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &output, &output
+	output := &gitbin.Messages{}
+	cmd.Stdout, cmd.Stderr = output, output
 	cmd.WaitDelay = cloneGrace
 	procgroup.StopSession(cmd)
 	err := cmd.Run()

@@ -661,11 +661,20 @@ func (s *AppState) AnswerQuestion(req protocol.QuestionAnswerRequest) {
 	if cl == nil {
 		return
 	}
+	// The question goes away with its answer, which is then no longer written in vain.
+	open, begun := s.openAnswers[req.QuestionID]
+	delete(s.openAnswers, req.QuestionID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := cl.AnswerQuestion(ctx, req); err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				if begun {
+					s.openAnswers[req.QuestionID] = open
+					s.returnAnswers()
+				}
+			})
 			return
 		}
 		s.Scope.Post(func() { s.clearQuestionDraft(req.QuestionID) })

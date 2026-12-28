@@ -131,6 +131,7 @@ func (s *AppState) AttachForgeItem(it protocol.ForgeItem) {
 
 // RemovePendingAttachment detaches one pending attachment. A detached forge item is remembered so auto-attachment does not bring it back while its URL is still in the draft.
 func (s *AppState) RemovePendingAttachment(att protocol.SessionAttachment) {
+	s.ComposerUndo().note(att)
 	key := AttachmentKey(att)
 	cur := s.PendingAttachments.GetUntracked()
 	next := make([]protocol.SessionAttachment, 0, len(cur))

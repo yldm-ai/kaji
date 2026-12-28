@@ -89,6 +89,10 @@ var (
 	gitGrace = 5 * time.Second
 	// folderPatience is how long git waits for a folder that does not open before it is not started there.
 	folderPatience = 5 * time.Second
+	// maxGitAnswer is how much of what git prints is read into memory. A listing of a million files takes about half of it. A longer answer is an error: work that is not saved, or a protected file, may be named in what is missing.
+	maxGitAnswer = 256 << 20
+	// maxForgeAnswer is maxGitAnswer for the command lines of forges, which answer in pages.
+	maxForgeAnswer = 64 << 20
 )
 
 // execGit runs git once. The end of ctx asks git and what it started to stop, so git removes its locks, and kills what is still there after gitGrace.
@@ -100,19 +104,22 @@ func execGit(ctx context.Context, cwd string, env []string, args ...string) (str
 	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	stdout, stderr := gitbin.NewAnswer(maxGitAnswer), &gitbin.Messages{}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 	cmd.WaitDelay = gitGrace
 	procgroup.StopSession(cmd)
 	err := cmd.Run()
 	// ErrWaitDelay is a git that succeeded, while a process its hook left in the background still holds the output.
-	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
-		return stdout.String(), nil
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
 	}
-	if ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil {
 		procgroup.KillSession(cmd)
 		err = ctx.Err()
+	}
+	if err = stdout.Err(err); err == nil {
+		return stdout.String(), nil
 	}
 	return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
 }
@@ -183,6 +190,9 @@ func (e *gitCmdError) Error() string {
 	}
 	if errors.Is(e.err, context.DeadlineExceeded) {
 		msg = strings.TrimSuffix("it took too long and was stopped: "+msg, ": ")
+	}
+	if errors.Is(e.err, gitbin.ErrLongAnswer) {
+		msg = strings.TrimSuffix(e.err.Error()+": "+msg, ": ")
 	}
 	if msg == "" {
 		msg = e.err.Error()
@@ -1603,8 +1613,8 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	}
 	cmd := forgeCommand(ctx, "gh", args...)
 	cmd.Dir = cwd
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	out := &gitbin.Messages{}
+	cmd.Stdout, cmd.Stderr = out, out
 	if err := runForgeCommand(ctx, cmd); err != nil {
 		return nil, fmt.Errorf("gh pr create: %s", strings.TrimSpace(out.String()))
 	}
@@ -1667,9 +1677,12 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 		"--json", "number,title,body,state,url,author,labels,updatedAt",
 	)
 	cmd.Dir = cwd
-	var out, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &stderr
-	if err := runForgeCommand(tctx, cmd); err != nil {
+	out, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
+	cmd.Stdout, cmd.Stderr = out, stderr
+	if err := out.Err(runForgeCommand(tctx, cmd)); err != nil {
+		if errors.Is(err, gitbin.ErrLongAnswer) {
+			return nil, fmt.Errorf("gh issue list: %w", err)
+		}
 		return nil, fmt.Errorf("gh issue list: %s", cmp.Or(strings.TrimSpace(stderr.String()), err.Error()))
 	}
 	var raw []struct {

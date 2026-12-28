@@ -196,6 +196,8 @@ repositoryOutsideWorkspace:
   message: "{path} is outside this workspace's folder"
 repositoryNoWorkspace:
   message: "No workspace is open for {path}"
+openPathElsewhere:
+  message: "{name} is on this computer, but Kaji shows {host}"
 paneFiles:
   message: Files
 paneNewTab:
@@ -1631,6 +1633,10 @@ questionAttach:
   message: "Attach files"
 questionRemoveAttachment:
   message: "Remove {name}"
+questionAnswerReturned:
+  message: "The question is gone. What you wrote for it is back in the message box."
+questionAnswerStashed:
+  message: "The question is gone. What you wrote for it is in your stashed prompts."
 questionAttachmentLimit:
   message: "An answer takes at most {count} files"
 planApproveBtn:
@@ -9731,6 +9737,8 @@ phonePairingLink:
   message: "Paste a pairing link"
 phoneComputers:
   message: "Computers"
+phoneOtherComputers:
+  message: "{count, plural, one {# other computer} other {# other computers}}"
 phoneAddComputer:
   message: "Add computer"
 phoneMoveTitle:

@@ -118,6 +118,12 @@ type codexRPCMessage struct {
 	} `json:"error,omitempty"`
 }
 
+// codexStartLimit and codexRoutedStartLimit bound how long Codex may take to answer its first request, without and with EveryAPI in front. A busy build computer needs most of a minute.
+var (
+	codexStartLimit       = 45 * time.Second
+	codexRoutedStartLimit = 2 * time.Minute
+)
+
 // runAppServerTurn drives `codex app-server` over bidirectional stdio JSON-RPC 2.0, supporting interactive command/file approval dialogs and request_user_input forms. A non-nil compact compacts the resumed thread with thread/compact/start instead of starting a turn. Returns fallback=true only if startup/initialize failed before any turn work began.
 func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink, compact *CompactRequest) (TurnResult, bool, error) {
 	args := append(slices.Clone(prefix), "app-server")
@@ -630,17 +636,21 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	// 1. Handshake (`initialize` + `initialized`). If this fails, fall back cleanly to `codex exec`.
-	initTimeout := 8 * time.Second
+	initTimeout := codexStartLimit
 	routed := everyAPITool(req.Launch.Command) != ""
 	if routed {
 		// EveryAPI fetches its model catalog before it starts Codex.
-		initTimeout = 30 * time.Second
+		initTimeout = codexRoutedStartLimit
 	}
 	initCtx, cancelInit := context.WithTimeout(ctx, initTimeout)
 	defer cancelInit()
 	if _, err := callRPC(initCtx, "initialize", map[string]any{
 		"clientInfo": map[string]any{"name": codexClientName, "version": "0.1.0"},
 	}); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			// It runs, but a loaded computer has not got round to it. `codex exec` would start no faster and could not ask for approval. IsPassingError knows the wording, so the turn is tried again.
+			return TurnResult{}, false, fmt.Errorf("Codex did not start: the first request timed out after %s, and this computer may be overloaded", initTimeout)
+		}
 		return TurnResult{}, true, exitError(err)
 	}
 	_ = conn.Notify("initialized", nil)

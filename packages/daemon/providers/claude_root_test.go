@@ -4,6 +4,7 @@ package providers
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -51,5 +52,36 @@ func TestClaudeRootRefusalSaysWhatToDo(t *testing.T) {
 func TestClaudeExitErrorKeepsOtherMessages(t *testing.T) {
 	if got := claudeExitError("root cause: boom").Error(); got != "claude exited with error: root cause: boom" {
 		t.Fatalf("unrelated error changed: %q", got)
+	}
+}
+
+// Claude Code gets the advisor's variable unless somebody set it, and is started once for a turn, so no turn waits for it twice.
+func TestClaudeDeprecatedAdvisorDefault(t *testing.T) {
+	bin := scriptedAgent(t, `echo "$CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR" >> "$OUT"
+echo '{"type":"result","subtype":"success","session_id":"s"}'
+`)
+	for _, tc := range []struct{ name, ambient, turn, want string }{
+		{name: "default", want: "1"},
+		{name: "daemon's environment", ambient: "0", want: "0"},
+		{name: "turn's environment", turn: "0", want: "0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(claudeDeprecatedAdvisorEnv, tc.ambient)
+			if tc.ambient == "" {
+				_ = os.Unsetenv(claudeDeprecatedAdvisorEnv)
+			}
+			out := filepath.Join(t.TempDir(), "out")
+			env := map[string]string{"OUT": out}
+			if tc.turn != "" {
+				env[claudeDeprecatedAdvisorEnv] = tc.turn
+			}
+			cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
+			if _, err := cl.RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi", Env: env}, newRecordingSink()); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := os.ReadFile(out); string(got) != tc.want+"\n" {
+				t.Errorf("starts of Claude Code saw %q, want one with %q", got, tc.want)
+			}
+		})
 	}
 }
