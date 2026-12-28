@@ -57,6 +57,7 @@ const (
 	reasonUnsafeOption      = "command option can write files or run programs"
 	reasonRedirectOutside   = "redirects output outside the workspace"
 	reasonOutsideWriteBuild = "build output goes outside the workspace"
+	reasonGitOwnConfig      = "the folder is a git repository of its own, whose configuration can run programs"
 	reasonDotDotLink        = "a path goes up from a symbolic link"
 )
 

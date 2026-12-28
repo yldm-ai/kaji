@@ -214,7 +214,7 @@ var evading = []string{
 
 // everyday are commands that agents run all the time to look around, and that go on without a question.
 var everyday = []string{
-	`echo "rm -rf x"`, `echo '$(id)' '> /etc/x'`, `echo ---`, `echo -n x`, `printf '%s\n' '`+"`a`"+`'`, `printf '%s\n' -v`, `printf -- '- %s\n' a`, `printf '%d%%\n' 5`,
+	`echo "rm -rf x"`, `echo '$(id)' '> /etc/x'`, `echo ---`, `echo -n x`, `printf '%s\n' '` + "`a`" + `'`, `printf '%s\n' -v`, `printf -- '- %s\n' a`, `printf '%d%%\n' 5`,
 	`ls`, `ls -la`, `ls -lAh --color=never src`, `ls -1 src/`, `ls -ltr`, `pwd`, `cat a.txt b.txt`, `cat -n a.txt`, `head -n 20 a.txt`, `head -20 a.txt`, `head -c 100 a.txt`, `tail -n +5 a.txt`, `tail -50 a.txt`, `tail -f a.txt`,
 	`wc -l a.txt`, `stat a.txt`, `stat -f '%z %m' a.txt`, `stat -c %s a.txt`, `file a.txt`, `file -b --mime-type a.txt`, `which go node`, `type go`, `whoami`, `id -u`, `uname -a`, `basename a/b.txt .txt`, `dirname a/b`, `realpath a`, `readlink -f a`,
 	`du -sh .`, `du -h -d 1 src`, `df -h .`, `cut -d: -f1 a.txt`, `tr a-z A-Z`, `tr -d '\n'`, `nl -ba a.txt`, `column -t a.txt`, `cmp a b`, `diff -u a b`, `diff -rq a b`, `diff --brief a b`,
