@@ -3,7 +3,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -187,9 +187,9 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 	cmd := forgeCommand(tctx, "gh", "pr", "list", "--state", state, "--limit", "30",
 		"--json", "number,title,body,state,url,isDraft,headRefName,baseRefName,author,updatedAt,statusCheckRollup")
 	cmd.Dir = cwd
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	if err := runForgeCommand(tctx, cmd); err != nil {
+	stdout := gitbin.NewAnswer(maxForgeAnswer)
+	cmd.Stdout = stdout
+	if err := stdout.Err(runForgeCommand(tctx, cmd)); err != nil {
 		return nil, fmt.Errorf("gh pr list: %w", err)
 	}
 	var raw []struct {

@@ -23,6 +23,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/resources"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/errgroup"
 )
@@ -55,6 +56,10 @@ type Source struct {
 	Platforms func(ctx context.Context) []string
 	// Log tells how long the stages of a build took, and about a check that only passed when it was repeated. It may be nil, and is called from several goroutines.
 	Log func(format string, args ...any)
+	// MinFree is how many bytes the disk of Dir has to have free before something is built or checked. Below it the build waits. 0 never waits.
+	MinFree int64
+	// free returns the free bytes of the disk of a directory; nil asks the system.
+	free func(dir string) (int64, error)
 	// memory is what the commands of a build and of its check share; nil means devrelease.SharedBudget.
 	memory *devrelease.Budget
 }
@@ -210,6 +215,9 @@ func (s Source) Build(ctx context.Context, commit string) (Build, error) {
 	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return b, nil
 	}
+	if err := s.waitForSpace(ctx, commit); err != nil {
+		return Build{}, err
+	}
 	dir := s.buildDir(s.buildName(commit))
 	if err := os.RemoveAll(dir); err != nil {
 		return Build{}, err
@@ -284,6 +292,9 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 	if len(missing) == 0 && (s.Key == nil || b.Index != "") {
 		return b, nil
 	}
+	if err := s.waitForSpace(ctx, b.Commit); err != nil {
+		return b, err
+	}
 	dir := filepath.Join(s.buildDir(s.buildName(b.Commit)), "release")
 	if err := os.RemoveAll(dir); err != nil {
 		return b, err
@@ -307,6 +318,37 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 		}
 	}
 	return full, nil
+}
+
+// spacePoll is how often a build that waits for free space looks again.
+const spacePoll = 30 * time.Second
+
+// waitForSpace waits until the disk has room for a build and its check, which use a few gigabytes for a while. That it is full says nothing about the commit. A disk that cannot be asked holds nothing up.
+func (s Source) waitForSpace(ctx context.Context, commit string) error {
+	free := s.free
+	if free == nil {
+		free = func(dir string) (int64, error) {
+			free, _, err := resources.DiskUsage(dir)
+			return int64(free), err
+		}
+	}
+	for waited := false; ; waited = true {
+		left, err := free(s.Dir)
+		if err != nil || left >= s.MinFree {
+			if waited {
+				s.log("the disk has room for %s again", short(commit))
+			}
+			return ctx.Err()
+		}
+		if !waited {
+			s.log("%s waits: the disk has %.1f GB free, and a build starts from %.1f GB on", short(commit), float64(left)/1e9, float64(s.MinFree)/1e9)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(spacePoll):
+		}
+	}
 }
 
 // buildAndCheck builds for the nodes and, for a release, checks the commit at the same time. The first of them that fails ends the other.

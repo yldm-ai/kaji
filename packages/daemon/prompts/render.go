@@ -67,7 +67,8 @@ func simplePathName(n ast.Node) (string, bool) {
 		return "", false
 	}
 	name := p.Parts[0]
-	if name == "this" {
+	// A name in brackets, {{[name]}}, is raymond's to read.
+	if name == "this" || strings.HasPrefix(name, "[") {
 		return "", false
 	}
 	return name, true

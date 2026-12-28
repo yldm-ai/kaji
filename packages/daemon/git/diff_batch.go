@@ -62,8 +62,8 @@ func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int,
 	cmd := gitbin.Command(cmdCtx, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stderr := &gitbin.Messages{}
+	cmd.Stderr = stderr
 	cmd.WaitDelay = gitGrace
 	procgroup.StopSession(cmd)
 	stdoutPipe, err := cmd.StdoutPipe()

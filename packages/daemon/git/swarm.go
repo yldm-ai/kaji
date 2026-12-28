@@ -30,9 +30,11 @@ func (s *Service) SwarmBase(ctx context.Context, cwd string) (SwarmBase, error) 
 	}
 	b := SwarmBase{HeadSHA: head, RemoteURL: gitremote.WithoutLogin(s.RemoteURL(ctx, cwd))}
 	b.Pushed = b.RemoteURL != "" && s.IsPushed(ctx, cwd, head)
-	if out, err := runGit(ctx, cwd, "status", "--porcelain", "--untracked-files=normal"); err == nil {
-		b.Dirty = strings.TrimSpace(out) != ""
+	out, err := runGit(ctx, cwd, "status", "--porcelain", "--untracked-files=normal")
+	if err != nil {
+		return SwarmBase{}, err
 	}
+	b.Dirty = strings.TrimSpace(out) != ""
 	return b, nil
 }
 

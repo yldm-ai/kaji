@@ -30,7 +30,7 @@ require (
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261227160142-ab7fe62cd272
 	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261227123852-b783e1b4c12d
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570
-	github.com/oneo-dev/nsgo-office v0.0.0-20261223170841-36982267eb94
+	github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/xuri/excelize/v2 v2.11.1

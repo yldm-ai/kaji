@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -684,4 +685,56 @@ func pause(d time.Duration) {
 	handoff.Unlock() //nolint:staticcheck // only the order counts
 	time.Sleep(d)
 	synctest.Wait()
+}
+
+// testBuild is a build of commit whose binaries are shell scripts.
+func testBuild(t *testing.T, commit string) Build {
+	t.Helper()
+	b := Build{Commit: commit, Version: "0.2.0.1-dev.1", Binaries: map[string]devrelease.PlatformBinary{}}
+	dir := t.TempDir()
+	for _, platform := range protocol.RolloutPlatforms {
+		path := filepath.Join(dir, fileName(platform))
+		content := "#!/bin/sh\necho \"" + commit[:12] + " " + platform + " $3\"\n"
+		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		sum, err := devrelease.Digest(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Binaries[platform] = devrelease.PlatformBinary{Path: path, SHA256: sum, Size: int64(len(content))}
+	}
+	return b
+}
+
+func commit(i int) string { return fmt.Sprintf("%012x%028x", 0xabc000+i, 0) }
+
+// fakeTarget fails as long as err is set.
+type fakeTarget struct {
+	err     error
+	uploads int
+}
+
+func (*fakeTarget) String() string { return "the shelf" }
+func (f *fakeTarget) Upload(context.Context, Build) error {
+	f.uploads++
+	return f.err
+}
+func (*fakeTarget) Link(context.Context, Build, string) (string, error) { return "", nil }
+func (*fakeTarget) Prune(context.Context, Build) error                  { return errors.New("no permission") }
+
+// promoter is a target that counts promotions, and fails the first times.
+type promoter struct {
+	fakeTarget
+	failures, calls int
+}
+
+func (p *promoter) Complete(_ context.Context, b Build) (Build, error) { return b, nil }
+
+func (p *promoter) Promote(context.Context, Build) error {
+	p.calls++
+	if p.calls <= p.failures {
+		return errors.New("offline")
+	}
+	return nil
 }
