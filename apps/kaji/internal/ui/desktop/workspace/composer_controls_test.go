@@ -483,6 +483,11 @@ func TestWritingSelection(t *testing.T) {
 }
 
 func TestDesktopSessionStartStaysPut(t *testing.T) {
+	opts := []nsgotest.Option{nsgotest.Size(800, 760), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`})}
+	// Native windows run their own display clock. The headless animator can also inspect the frames before it settles.
+	if nsgotest.Target() == "" {
+		opts = append(opts, nsgotest.ManualFrames())
+	}
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
@@ -505,7 +510,7 @@ func TestDesktopSessionStartStaysPut(t *testing.T) {
 		conv := chat.NewConversationState(cx)
 		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
 		return dragdrop.Area{Children: []core.Node{documentTabs(cx, s, c), splitDropTarget(cx, s, s.ActivePane.Get, chatPane(cx, s, c)), ComposerDock(cx, s, conv, func() bool { return true }, func() bool { return false }, nil)}}
-	}, nsgotest.Size(800, 760), nsgotest.ManualFrames(), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, opts...)
 	app.Settle()
 	app.Find("id:resume-more")
 	app.Screenshot("anchor/draft")
