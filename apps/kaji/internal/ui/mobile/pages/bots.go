@@ -186,7 +186,7 @@ func botGroupPhoneMenu(cx *core.Scope, app *state.AppState, confirms screens.Bot
 			core.Show{
 				When: func() bool {
 					g := app.Bots.SelectedGroup()
-					return g != nil && len(app.Bots.GroupActiveSessions(g.ID)) > 0
+					return g != nil && app.Bots.GroupCanStop(g.ID)
 				},
 				Then: func(cx *core.Scope) core.Node {
 					return motion.MenuItem{

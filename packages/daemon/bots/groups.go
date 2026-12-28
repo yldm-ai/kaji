@@ -282,7 +282,7 @@ func (s *Service) archiveGroupSessions(sessionIDs []string) {
 	}
 	for _, id := range sessionIDs {
 		if id != "" {
-			_ = s.deps.Sessions.Abort(id)
+			s.deps.Sessions.StopWork(id)
 			_, _ = s.deps.Sessions.Archive(id, true)
 		}
 	}
@@ -331,7 +331,7 @@ func (s *Service) DeleteGroup(id string) error {
 	return nil
 }
 
-// StopGroup aborts all currently running bot sessions in this group and cancels any pending handoff chain.
+// StopGroup ends whatever the bots do for this group, also what they started or wait for, and cancels any pending handoff chain. It returns how many bots had something to stop.
 func (s *Service) StopGroup(groupID string) (int, error) {
 	g, ok, err := s.deps.Store.GetBotGroup(groupID)
 	if err != nil {
@@ -340,18 +340,19 @@ func (s *Service) StopGroup(groupID string) (int, error) {
 	if !ok {
 		return 0, fmt.Errorf("bot group %q not found", groupID)
 	}
-	g = s.cutOffGroupTurns(g)
 	stopped := 0
-	if s.deps.Sessions != nil {
-		for _, agID := range g.MemberSessions {
-			if agID == "" {
-				continue
-			}
-			if ag, exists := s.deps.Sessions.Get(agID); exists &&
-				(ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing || len(ag.PendingPermissions) > 0) {
-				if err := s.deps.Sessions.Stop(agID); err == nil {
-					stopped++
-				}
+	// The second round is for a bot that woke another one while the first was on its way to it.
+	for range 2 {
+		g = s.cutOffGroupTurns(g)
+		if s.deps.Sessions == nil {
+			break
+		}
+		for _, id := range g.MemberSessions {
+			held := s.deps.Sessions.Stopped(id)
+			s.deps.Sessions.StopWork(id)
+			// A session with nothing to stop is not held.
+			if !held && s.deps.Sessions.Stopped(id) {
+				stopped++
 			}
 		}
 	}
@@ -754,6 +755,13 @@ func (s *Service) SendGroupMessage(_ context.Context, req protocol.BotGroupSendR
 	if content == "" {
 		return protocol.BotGroupSendResponse{}, errors.New("message content is required")
 	}
+	// Read before the sender is asked about: a stop from here on makes the wakes of this message void.
+	runGen := s.currentGroupRunGen(g.ID)
+	if s.deps.Sessions != nil {
+		if err := s.deps.Sessions.MayStart(req.CallerSessionID); err != nil {
+			return protocol.BotGroupSendResponse{}, err
+		}
+	}
 
 	senderType := strings.TrimSpace(req.SenderType)
 	if senderType == "" {
@@ -832,7 +840,7 @@ func (s *Service) SendGroupMessage(_ context.Context, req protocol.BotGroupSendR
 		nextHop = 1
 	}
 
-	woken, sessionIDs := s.wakeGroupBots(g, members, msg, targets, nextHop, allowPass)
+	woken, sessionIDs := s.wakeGroupBots(g, members, msg, targets, nextHop, runGen, allowPass)
 	return protocol.BotGroupSendResponse{
 		Message:    msg,
 		WokenBots:  woken,
@@ -1135,12 +1143,14 @@ func (s *Service) lockGroupWake(groupID string) func() {
 	return mu.Unlock
 }
 
+// wakeGroupBots gives the message to the targets. runGen is the run of the group that the message belongs to: once the group was stopped since, nobody wakes.
 func (s *Service) wakeGroupBots(
 	g protocol.BotGroup,
 	members []protocol.Bot,
 	trigger protocol.BotGroupMessage,
 	targets []protocol.Bot,
 	hop int,
+	runGen uint64,
 	allowPass bool,
 ) ([]string, []string) {
 	if len(targets) == 0 {
@@ -1154,7 +1164,6 @@ func (s *Service) wakeGroupBots(
 		return woken, nil
 	}
 
-	runGen := s.currentGroupRunGen(g.ID)
 	defer s.lockGroupWake(g.ID)()
 	// Another message may have started sessions while this one waited.
 	g, ok, err := s.deps.Store.GetBotGroup(g.ID)
@@ -1607,5 +1616,5 @@ func (s *Service) finalizeGroupTurn(ev session.TurnSettled, tr groupTurnTracker,
 		}
 		return
 	}
-	s.wakeGroupBots(g, members, msg, handoffTargets, tr.hop+1, false)
+	s.wakeGroupBots(g, members, msg, handoffTargets, tr.hop+1, tr.runGen, false)
 }

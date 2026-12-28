@@ -754,6 +754,8 @@ type BotGroupSendRequest struct {
 	Hop        int    `json:"hop,omitempty"`
 	// Kickoff lets a bot-initiated group creation kickoff obey @all and routingMode without waking the sender itself.
 	Kickoff bool `json:"kickoff,omitempty"`
+	// CallerSessionID is the session whose tool posts the message; empty when the user does.
+	CallerSessionID string `json:"callerSessionId,omitempty"`
 }
 
 // BotGroupSendResponse returns the posted message and the member bots woken by routing or @mentions.
