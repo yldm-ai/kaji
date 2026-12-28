@@ -146,7 +146,8 @@ func ReviewCommentColumn(t *testing.T) {
 	app.Press("id:composer-context-attachment-review_comment >> role:button")
 	app.WaitForGone("id:composer-context-attachment-review_comment", 3*time.Second)
 
-	// 4. mod+enter sends the listed open comments to the session on screen.
+	// 7. The key that opens Review takes the keyboard from the composer, so mod+enter sends the listed open comments to the session on screen, and not the message being written there.
+	app.Type("id:session-composer-input", "Still being written")
 	app.Key("mod+alt+4")
 	app.WaitFor("id:review-comment-"+note.ID, 5*time.Second)
 	app.Key("mod+enter")
@@ -171,6 +172,9 @@ func ReviewCommentColumn(t *testing.T) {
 		u, err := cl.ListReviewNotes(ctx, wsID)
 		return err == nil && len(u.Notes) == 1 && !u.Notes[0].SentAt.IsZero()
 	})
+	if got := app.Find("id:session-composer-input").Text; got != "Still being written" {
+		t.Fatalf("the message being written is %q after the comments were sent", got)
+	}
 }
 
 // ReviewThreadsMovedToReview covers the PR pane's thread line: the card counts the open review threads and opens the Review pane's comment column on them.
