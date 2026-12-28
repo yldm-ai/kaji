@@ -50,6 +50,24 @@ func SignInCheck(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cl := fixture.DialTestDaemon(t, d)
+	// Claude Code is the only agent: another one that this computer has would take over new work, as Claude Code is not signed in.
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents, err := cl.ListProviders(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Providers = map[string]protocol.ProviderUserConf{}
+	for _, p := range agents {
+		if p.Provider != "claude" {
+			cfg.Providers[p.Provider] = protocol.ProviderUserConf{Disabled: true}
+		}
+	}
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
 	// A short neutral path keeps the machine's temp directory out of screenshots.
 	dir, err := os.MkdirTemp("/tmp", "sign-in-check-")
 	if err != nil {
