@@ -65,7 +65,16 @@ func MobileDemo(t *testing.T) {
 	for _, page := range []navigation.PhonePage{navigation.PhoneUsage, navigation.PhoneNotifications, navigation.PhoneSessions} {
 		show(string(page), func(n *navigation.Stack) { n.OpenPhoneDetail(page, "") })
 	}
-	show("host", func(n *navigation.Stack) { n.OpenPhoneDetail(navigation.PhoneHost, st.ActiveHostID.GetUntracked()) })
+	show("host", func(n *navigation.Stack) {
+		n.OpenPhoneDetail(navigation.PhoneHost, st.ActiveHostID.GetUntracked())
+		app.Settle()
+		// It is a part of the app: no address and no version of its own.
+		for _, made := range []string{"text:/demo:/", "text:/^vdemo/"} {
+			if app.Exists(made) {
+				t.Errorf("the page of the demo computer shows %s", made)
+			}
+		}
+	})
 	for _, nav := range []state.NavSection{state.NavAutomations, state.NavProjects} {
 		show("section-"+string(nav), func(n *navigation.Stack) { n.OpenMoreDestination(nav) })
 	}

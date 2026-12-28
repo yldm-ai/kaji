@@ -38,7 +38,10 @@ func (s *Service) startCycle(req protocol.StudioOrder, b protocol.Bot, base *pro
 		return empty, err
 	}
 	// Every stage of the cycle writes for the company as it was set up when the cycle opened.
-	base.Kind, base.Language = profile.Kind, profile.Language
+	base.Kind = profile.Kind
+	if !strings.HasPrefix(cycle, practicePrefix) {
+		base.Language = profile.Language
+	}
 	design := *base
 	design.Room, design.Check = "design", req.StageCheck(protocol.StudioDesignStage)
 	if err := validateCheck(&design); err != nil {

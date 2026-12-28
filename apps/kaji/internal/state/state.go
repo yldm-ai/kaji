@@ -22,6 +22,7 @@ import (
 	"github.com/nsgo-dev/nsgo/audio"
 	"github.com/nsgo-dev/nsgo/audio/voice"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/microphone"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -535,7 +536,7 @@ type AppState struct {
 	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
 	JiraIssues           *core.Signal[[]protocol.ForgeIssue]
 	BrowserDesignMode    *core.Signal[bool]
-	BrowserPickedElement *core.Signal[*BrowserElementPick]
+	BrowserSelectedPicks *core.Signal[[]BrowserElementPick]
 
 	// Attention, presence & notifications (see attention.go)
 	NotificationPrefsPref *core.Persisted[string] // JSON protocol.NotificationPreferences
@@ -710,6 +711,9 @@ type AppState struct {
 	// cfgReadHost is the host whose config DaemonConfig holds from a read; edits made while it is not the active host wait in cfgWaiting for one, as a save sends the whole config.
 	cfgReadHost *core.Signal[string]
 	cfgWaiting  []waitingConfigEdit
+
+	// language is the language the app is shown in, for the greeting of a computer: dials run off the graph's goroutine.
+	language atomic.Pointer[string]
 
 	studioSubsMu      sync.Mutex
 	studioSubSeq      uint64
@@ -912,7 +916,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		TerminalLayout:       core.NewSignalFunc(cx, (*workspace.Layout)(nil), sameTerminalLayout),
 		deskWanted:           core.NewSignal(cx, ""),
 		BrowserDesignMode:    core.NewSignal(cx, false),
-		BrowserPickedElement: core.NewSignal[*BrowserElementPick](cx, nil),
+		BrowserSelectedPicks: core.NewSignalFunc(cx, []BrowserElementPick(nil), nil),
 		WorkspaceSetups:      core.NewSignalFunc(cx, map[string]protocol.WorkspaceSetupSnapshot{}, nil),
 		WorkspaceRecovery:    core.NewSignalFunc(cx, map[string]protocol.WorkspaceRecoveryState{}, nil),
 		ConnectedClients:     core.NewSignalFunc(cx, []protocol.ConnectedClient(nil), nil),
@@ -1102,6 +1106,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		s.Live = newLiveState(cx, s)
 	}
 	s.watchDictation(cx)
+	// Before the first dial below: the language goes with the greeting.
+	s.language.Store(new(i18n.Language(cx)))
+	cx.Effect(func() { s.language.Store(new(i18n.Language(cx))) })
 
 	cx.Cleanup(func() {
 		s.shutdown()
@@ -1149,6 +1156,13 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		go s.bootstrap()
 	}
 	return s
+}
+
+func (s *AppState) shownLanguage() string {
+	if language := s.language.Load(); language != nil {
+		return *language
+	}
+	return ""
 }
 
 func (s *AppState) shutdown() {
@@ -1394,6 +1408,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		Dialer:     s.dialerFor(host, noLAN),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
+		Language:   s.shownLanguage,
 	}, client.EventHandlers{
 		OnEvent: func(sm protocol.SessionMessage) {
 			switch sm.Type {

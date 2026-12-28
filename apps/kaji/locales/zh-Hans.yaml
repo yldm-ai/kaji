@@ -956,6 +956,8 @@ terminalLightTheme:
   message: "浅色配色"
 terminalThemeKaji:
   message: "Kaji"
+terminalThemeApp:
+  message: "与应用相同"
 terminalCursor:
   message: "光标"
 terminalCursorBlock:
@@ -2948,7 +2950,7 @@ workspaceEnvSaved:
 browserDesignMode:
   message: 设计模式
 browserDesignHint:
-  message: 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
+  message: "点击元素，或拖动框选一个区域；可以选多处，并分别写明要改什么。"
 browserDesignCaptureSample:
   message: 捕获当前元素
 browserDesignNothing:
@@ -2957,6 +2959,10 @@ browserDesignInstruction:
   message: 输入希望会话修改的视觉或交互细节…
 browserDesignSend:
   message: 发送给会话
+browserDesignSendAll:
+  message: "{count, plural, other {发送 # 处修改}}"
+browserDesignArea:
+  message: "区域"
 explorerPorts:
   message: 端口
 explorerPortsEmpty:

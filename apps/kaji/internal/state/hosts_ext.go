@@ -617,6 +617,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				Dialer:     s.dialerFor(host, false),
 				ClientName: deviceName(),
 				Platform:   runtime.GOOS,
+				Language:   s.shownLanguage,
 			}, client.EventHandlers{
 				OnServerInfo: func(info protocol.ServerInfoPayload) { s.noteAddresses(host, info.Addresses) },
 				OnWorkspaceUpdate: func(w protocol.Workspace) {

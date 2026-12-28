@@ -28,6 +28,38 @@ func TestTerminalLookApply(t *testing.T) {
 	}
 }
 
+// Terminals have the colors of the app's schemes until the user picks some for them.
+func TestTerminalFollowsTheScheme(t *testing.T) {
+	for scheme, name := range schemeTerminals {
+		if _, err := terminal.BundledTheme(name); err != nil {
+			t.Errorf("%s: %v", scheme, err)
+		}
+	}
+	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(mapBackend{}), Post: func(func()) {}})
+	s := &AppState{Scope: cx, TerminalLook: core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}), PluginTheme: core.NewPersisted(cx, "kaji.pluginTheme", "", core.PersistOptions{})}
+	s.Shell = &ShellUIState{app: s, ThemeVariant: core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}), LightVariant: core.NewPersisted(cx, "kaji.lightVariant", "", core.PersistOptions{})}
+	look := func() (got TerminalLook) {
+		s.Scope.Untrack(func() { got = s.TerminalLook.Get().inScheme(s) })
+		return got
+	}
+	if got := look(); got != (TerminalLook{}) {
+		t.Fatalf("Kaji's own colors: %+v", got)
+	}
+	_ = s.Shell.ThemeVariant.Set("nord")
+	_ = s.Shell.LightVariant.Set("solarized-light")
+	if got := look(); got != (TerminalLook{DarkTheme: "Nord", LightTheme: "iTerm2 Solarized Light"}) {
+		t.Fatalf("the schemes' colors: %+v", got)
+	}
+	s.UpdateTerminalLook(func(l *TerminalLook) { l.DarkTheme = "Dracula" })
+	if got := look(); got != (TerminalLook{DarkTheme: "Dracula", LightTheme: "iTerm2 Solarized Light"}) {
+		t.Fatalf("a color theme of the terminal's own: %+v", got)
+	}
+	_ = s.PluginTheme.Set("plugin/theme")
+	if got := look(); got != (TerminalLook{DarkTheme: "Dracula"}) {
+		t.Fatalf("beside a plugin's theme: %+v", got)
+	}
+}
+
 func TestTerminalLookTakesConfig(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
