@@ -730,6 +730,7 @@ var Parameters = map[string][]string{
 	"ShellArchiveSelected":              {"count"},
 	"ShellCloning":                      {"repo"},
 	"ShellCopied":                       {"text"},
+	"TopicOffer":                        {"model"},
 	"ShellLinesAdded":                   {"count"},
 	"ShellLinesDeleted":                 {"count"},
 	"HomeShowMore":                      {"count"},
@@ -1566,6 +1567,7 @@ type Translation struct {
 	ShellArchiveSelected              func(count int) string
 	ShellCloning                      func(repo string) string
 	ShellCopied                       func(text string) string
+	TopicOffer                        func(model string) string
 	ShellLinesAdded                   func(count int) string
 	ShellLinesDeleted                 func(count int) string
 	HomeShowMore                      func(count int) string
@@ -3791,6 +3793,8 @@ const (
 	textMetadataSuggestRepliesHint
 	textMetadataTitlesFollow
 	textMetadataTitlesFollowHint
+	textMetadataSortTopics
+	textMetadataSortTopicsHint
 	textSessionRecap
 	textMetadataInstructions
 	textMetadataInstructionsHint
@@ -4525,6 +4529,19 @@ const (
 	textShellGroupByProject
 	textShellGroupByStatus
 	textShellGroupByTime
+	textShellGroupByTopic
+	textTopicTitle
+	textTopicOther
+	textTopicNone
+	textTopicNew
+	textTopicRename
+	textTopicRemove
+	textTopicName
+	textTopicAutomatic
+	textTopicSortAgain
+	textTopicSorting
+	textTopicTurnOn
+	textTopicOfferAnyModel
 	textShellGroupFiles
 	textShellGroupNavigate
 	textShellGroupPanes
@@ -8349,6 +8366,8 @@ var keyOfText = [numTexts]string{
 	"metadataSuggestRepliesHint",
 	"metadataTitlesFollow",
 	"metadataTitlesFollowHint",
+	"metadataSortTopics",
+	"metadataSortTopicsHint",
 	"sessionRecap",
 	"metadataInstructions",
 	"metadataInstructionsHint",
@@ -9083,6 +9102,19 @@ var keyOfText = [numTexts]string{
 	"shellGroupByProject",
 	"shellGroupByStatus",
 	"shellGroupByTime",
+	"shellGroupByTopic",
+	"topicTitle",
+	"topicOther",
+	"topicNone",
+	"topicNew",
+	"topicRename",
+	"topicRemove",
+	"topicName",
+	"topicAutomatic",
+	"topicSortAgain",
+	"topicSorting",
+	"topicTurnOn",
+	"topicOfferAnyModel",
 	"shellGroupFiles",
 	"shellGroupNavigate",
 	"shellGroupPanes",
@@ -12905,6 +12937,8 @@ Suggest replies
 After each turn of the session on screen, up to three replies you may want to send. Each costs a small request; you pick and send them.
 Titles follow the conversation
 Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay.
+Sort workspaces by topic
+For the sidebar grouped by topic. New workspaces are sorted after their first turn. What you sort yourself stays.
 Recap
 Instructions
 Applied to all generated metadata on this host
@@ -13639,6 +13673,19 @@ Archived workspaces
 Group by project
 Group by status
 Group by time
+Group by topic
+Topic
+Other
+No topic
+New topic
+Rename topic
+Remove topic
+Name of the topic
+Sort automatically
+Sort again
+Sorting by topic…
+Sort by topic
+A small model of your agents can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays.
 Files
 Navigate
 Workspace panes
@@ -17461,6 +17508,8 @@ Kaji が使うモデルを選びます
 表示中のセッションのターンが終わるたびに、送りたくなりそうな返信を最大 3 つ示します。毎回小さなリクエストを使います。選んで送るのは自分です。
 タイトルを会話に合わせる
 4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません
+ワークスペースをトピックごとに整理
+サイドバーをトピックでグループ化したときに使います。新しいワークスペースは最初のターンの後に整理されます。自分で整理したものは変わりません
 要約
 指示
 このホストで生成されるすべてのメタデータに適用されます
@@ -18195,6 +18244,19 @@ Kaji が予期せず終了したため、このターンは完了していませ
 プロジェクトでグループ化
 状態でグループ化
 時間でグループ化
+トピックでグループ化
+トピック
+その他
+トピックなし
+新しいトピック
+トピック名を変更
+トピックを解除
+トピック名
+自動で整理
+整理し直す
+トピックごとに整理しています…
+トピックごとに整理
+お使いのエージェントの小型モデルがこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。
 ファイル
 移動
 ワークスペースのペイン
@@ -22017,6 +22079,8 @@ Kaji 会选择一个可用的快速模型
 屏幕上的会话每轮结束后，给出最多三条你可能想发的回复。每次消耗一个小请求；由你选择并发送。
 标题跟随对话
 每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变
+按主题整理工作区
+用于按主题分组的侧边栏。新工作区在第一轮之后整理，你自己整理的不会变
 概要
 指令
 应用于此主机上生成的所有元数据
@@ -22751,6 +22815,19 @@ token 上限
 按项目分组
 按状态分组
 按时间分组
+按主题分组
+主题
+其他
+无主题
+新建主题
+重命名主题
+移除主题
+主题名称
+自动整理
+重新整理
+正在按主题整理…
+按主题整理
+你的智能体里的一个小模型可以整理这个列表。它会读取每个工作区的标题、项目、分支和第一条消息。你自己整理的不会变。
 文件
 导航
 工作区面板
@@ -25254,6 +25331,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellArchiveSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellCloning", Params: []i18n.Param{{Name: "repo", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellCopied", Params: []i18n.Param{{Name: "text", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "topicOffer", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellLinesAdded", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellLinesDeleted", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "homeShowMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -27226,6 +27304,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellCopied != nil {
 		s.ShellCopied = t.ShellCopied
+	}
+	if t.TopicOffer != nil {
+		s.TopicOffer = t.TopicOffer
 	}
 	if t.ShellLinesAdded != nil {
 		s.ShellLinesAdded = t.ShellLinesAdded
@@ -59179,6 +59260,20 @@ func (msgs Messages) MetadataTitlesFollowHint() string {
 	return msgs.text(textMetadataTitlesFollowHint)
 }
 
+// MetadataSortTopics says "Sort workspaces by topic"
+// in the language the app shows under cx.
+func MetadataSortTopics(cx *core.Scope) string { return textFor(cx, textMetadataSortTopics) }
+
+// MetadataSortTopics is the package's MetadataSortTopics in the language of msgs.
+func (msgs Messages) MetadataSortTopics() string { return msgs.text(textMetadataSortTopics) }
+
+// MetadataSortTopicsHint says "For the sidebar grouped by topic. New workspaces are sorted after their first turn. What you sort yourself stays."
+// in the language the app shows under cx.
+func MetadataSortTopicsHint(cx *core.Scope) string { return textFor(cx, textMetadataSortTopicsHint) }
+
+// MetadataSortTopicsHint is the package's MetadataSortTopicsHint in the language of msgs.
+func (msgs Messages) MetadataSortTopicsHint() string { return msgs.text(textMetadataSortTopicsHint) }
+
 // SessionRecap says "Recap"
 // in the language the app shows under cx.
 func SessionRecap(cx *core.Scope) string { return textFor(cx, textSessionRecap) }
@@ -76122,6 +76217,142 @@ func ShellGroupByTime(cx *core.Scope) string { return textFor(cx, textShellGroup
 
 // ShellGroupByTime is the package's ShellGroupByTime in the language of msgs.
 func (msgs Messages) ShellGroupByTime() string { return msgs.text(textShellGroupByTime) }
+
+// ShellGroupByTopic says "Group by topic"
+// in the language the app shows under cx.
+func ShellGroupByTopic(cx *core.Scope) string { return textFor(cx, textShellGroupByTopic) }
+
+// ShellGroupByTopic is the package's ShellGroupByTopic in the language of msgs.
+func (msgs Messages) ShellGroupByTopic() string { return msgs.text(textShellGroupByTopic) }
+
+// TopicTitle says "Topic"
+// in the language the app shows under cx.
+func TopicTitle(cx *core.Scope) string { return textFor(cx, textTopicTitle) }
+
+// TopicTitle is the package's TopicTitle in the language of msgs.
+func (msgs Messages) TopicTitle() string { return msgs.text(textTopicTitle) }
+
+// TopicOther says "Other"
+// in the language the app shows under cx.
+func TopicOther(cx *core.Scope) string { return textFor(cx, textTopicOther) }
+
+// TopicOther is the package's TopicOther in the language of msgs.
+func (msgs Messages) TopicOther() string { return msgs.text(textTopicOther) }
+
+// TopicNone says "No topic"
+// in the language the app shows under cx.
+func TopicNone(cx *core.Scope) string { return textFor(cx, textTopicNone) }
+
+// TopicNone is the package's TopicNone in the language of msgs.
+func (msgs Messages) TopicNone() string { return msgs.text(textTopicNone) }
+
+// TopicNew says "New topic"
+// in the language the app shows under cx.
+func TopicNew(cx *core.Scope) string { return textFor(cx, textTopicNew) }
+
+// TopicNew is the package's TopicNew in the language of msgs.
+func (msgs Messages) TopicNew() string { return msgs.text(textTopicNew) }
+
+// TopicRename says "Rename topic"
+// in the language the app shows under cx.
+func TopicRename(cx *core.Scope) string { return textFor(cx, textTopicRename) }
+
+// TopicRename is the package's TopicRename in the language of msgs.
+func (msgs Messages) TopicRename() string { return msgs.text(textTopicRename) }
+
+// TopicRemove says "Remove topic"
+// in the language the app shows under cx.
+func TopicRemove(cx *core.Scope) string { return textFor(cx, textTopicRemove) }
+
+// TopicRemove is the package's TopicRemove in the language of msgs.
+func (msgs Messages) TopicRemove() string { return msgs.text(textTopicRemove) }
+
+// TopicName says "Name of the topic"
+// in the language the app shows under cx.
+func TopicName(cx *core.Scope) string { return textFor(cx, textTopicName) }
+
+// TopicName is the package's TopicName in the language of msgs.
+func (msgs Messages) TopicName() string { return msgs.text(textTopicName) }
+
+// TopicAutomatic says "Sort automatically"
+// in the language the app shows under cx.
+func TopicAutomatic(cx *core.Scope) string { return textFor(cx, textTopicAutomatic) }
+
+// TopicAutomatic is the package's TopicAutomatic in the language of msgs.
+func (msgs Messages) TopicAutomatic() string { return msgs.text(textTopicAutomatic) }
+
+// TopicSortAgain says "Sort again"
+// in the language the app shows under cx.
+func TopicSortAgain(cx *core.Scope) string { return textFor(cx, textTopicSortAgain) }
+
+// TopicSortAgain is the package's TopicSortAgain in the language of msgs.
+func (msgs Messages) TopicSortAgain() string { return msgs.text(textTopicSortAgain) }
+
+// TopicSorting says "Sorting by topic…"
+// in the language the app shows under cx.
+func TopicSorting(cx *core.Scope) string { return textFor(cx, textTopicSorting) }
+
+// TopicSorting is the package's TopicSorting in the language of msgs.
+func (msgs Messages) TopicSorting() string { return msgs.text(textTopicSorting) }
+
+// TopicTurnOn says "Sort by topic"
+// in the language the app shows under cx.
+func TopicTurnOn(cx *core.Scope) string { return textFor(cx, textTopicTurnOn) }
+
+// TopicTurnOn is the package's TopicTurnOn in the language of msgs.
+func (msgs Messages) TopicTurnOn() string { return msgs.text(textTopicTurnOn) }
+
+// TopicOffer says "{model} can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+// in the language the app shows under cx.
+func TopicOffer(cx *core.Scope, model string) string { return For(cx).TopicOffer(model) }
+
+// TopicOffer is the package's TopicOffer in the language of msgs.
+func (msgs Messages) TopicOffer(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TopicOffer(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "topicOffer", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TopicOffer; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "topicOffer", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TopicOffer; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(model) + " can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+		case "ja":
+			return model + " がこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。"
+		case "zh-Hans":
+			return model + " 可以整理这个列表。它会读取每个工作区的标题、项目、分支和第一条消息。你自己整理的不会变。"
+		}
+	}
+}
+
+// TopicOfferAnyModel says "A small model of your agents can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+// in the language the app shows under cx.
+func TopicOfferAnyModel(cx *core.Scope) string { return textFor(cx, textTopicOfferAnyModel) }
+
+// TopicOfferAnyModel is the package's TopicOfferAnyModel in the language of msgs.
+func (msgs Messages) TopicOfferAnyModel() string { return msgs.text(textTopicOfferAnyModel) }
 
 // ShellGroupFiles says "Files"
 // in the language the app shows under cx.

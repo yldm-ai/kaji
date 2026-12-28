@@ -21,6 +21,7 @@ const (
 	SidebarGroupStatus   = "status"
 	SidebarGroupProject  = "project"
 	SidebarGroupTimeline = "timeline"
+	SidebarGroupTopic    = "topic"
 )
 
 // Add-project dialog tabs (Paseo add-project-flow).

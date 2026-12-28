@@ -218,6 +218,7 @@ type Daemon struct {
 
 	metadataSvcOnce sync.Once
 	metadataSvc     *metadata.Service
+	topics          topicSorter
 
 	acpPathMu      sync.Mutex
 	acpPathEnv     string
@@ -696,6 +697,9 @@ func Start(opts Options) (*Daemon, error) {
 		OnTurnSettled: func(ev session.TurnSettled) {
 			d.boards.TurnSettled(ev)
 			d.settleShipTurn(ev)
+			if !ev.Failed && !ev.Canceled {
+				d.sortTopicsSoon()
+			}
 			if (ev.Failed || ev.Canceled) && !ev.Continues && ev.Session.Labels[protocol.LabelCanvas] != "" {
 				d.canvases.Drop(ev.Session.ID)
 			}
@@ -954,6 +958,7 @@ func (d *Daemon) Close() {
 		d.pages.close()
 	}
 	d.tailnetEntry.close()
+	d.topics.stop()
 	if d.webApp != nil {
 		d.webApp.Turn(false)
 	}
@@ -3890,6 +3895,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.resources.SetEnabled(saved.HostPressureWarnings)
 			d.remoteDesktopConfigChanged(saved)
 			d.webAppChanged(saved)
+			d.sortTopicsSoon()
 			go d.schedules.LimitsChanged()
 			go d.sessions.AutomationLimitChanged()
 		}
@@ -3928,6 +3934,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.resources.SetEnabled(cfg.HostPressureWarnings)
 			d.remoteDesktopConfigChanged(cfg)
 			d.webAppChanged(cfg)
+			d.sortTopicsSoon()
 			go d.schedules.LimitsChanged()
 			go d.sessions.AutomationLimitChanged()
 		}

@@ -4549,6 +4549,10 @@ metadataTitlesFollow:
   message: "タイトルを会話に合わせる"
 metadataTitlesFollowHint:
   message: "4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません"
+metadataSortTopics:
+  message: "ワークスペースをトピックごとに整理"
+metadataSortTopicsHint:
+  message: "サイドバーをトピックでグループ化したときに使います。新しいワークスペースは最初のターンの後に整理されます。自分で整理したものは変わりません"
 sessionRecap:
   message: "要約"
 sessionRecapAsk:
@@ -6469,6 +6473,34 @@ shellGroupByStatus:
   message: "状態でグループ化"
 shellGroupByTime:
   message: "時間でグループ化"
+shellGroupByTopic:
+  message: "トピックでグループ化"
+topicTitle:
+  message: "トピック"
+topicOther:
+  message: "その他"
+topicNone:
+  message: "トピックなし"
+topicNew:
+  message: "新しいトピック"
+topicRename:
+  message: "トピック名を変更"
+topicRemove:
+  message: "トピックを解除"
+topicName:
+  message: "トピック名"
+topicAutomatic:
+  message: "自動で整理"
+topicSortAgain:
+  message: "整理し直す"
+topicSorting:
+  message: "トピックごとに整理しています…"
+topicTurnOn:
+  message: "トピックごとに整理"
+topicOffer:
+  message: "{model} がこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。"
+topicOfferAnyModel:
+  message: "お使いのエージェントの小型モデルがこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。"
 shellGroupFiles:
   message: "ファイル"
 shellGroupNavigate:

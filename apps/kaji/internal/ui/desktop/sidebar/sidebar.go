@@ -184,6 +184,7 @@ func (v View) list(cx *core.Scope) core.Node {
 			drop.outline(colors),
 			motion.QuietSky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss),
 			projectHint(cx, app),
+			topicOffer(cx, app),
 			filterRow(cx, app, filterShown),
 			core.Show{When: searching, Then: func(cx *core.Scope) core.Node {
 				cx.Cleanup(func() { sessionsOnly.Set(false) })
@@ -1059,6 +1060,9 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 				},
 			},
 		}
+	}
+	if topic := item().Name; item().Kind == "topic" && topic != "" {
+		headerNode = ui.ContextMenu{Trigger: header, Children: sidebar.TopicActions(cx, app, topic)}
 	}
 	if app.Workbench() && nested && item().ProjectID != "" {
 		key := func() string { return app.ActiveHostID.Get() + "\x00" + item().ProjectID }
