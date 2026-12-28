@@ -10107,6 +10107,8 @@ phControlDiscard:
 # Phone, the list of all sessions (phSessions*)
 phSessionsAll:
   message: "All sessions"
+phSessionsActive:
+  message: "Active"
 phSessionsNeedsInput:
   message: "Needs input"
 phSessionsDone:
