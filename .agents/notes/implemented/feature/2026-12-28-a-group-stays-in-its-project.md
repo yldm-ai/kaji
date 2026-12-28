@@ -27,7 +27,7 @@ The owner can give a chat a project (see 2026-12-28-a-chat-for-a-project), but t
 - In a group a bot no longer says what other sessions do, and it cannot message other bots there.
 - What the bot writes in its memory and items in a group is read by its other sessions, as before. It reaches them as notes and starts no turn by itself.
 - The setting that approves requests of low risk by itself does not count for chats: `SessionDispatched` leaves out every session with a bot role, which the workers have too.
-- Messages that come through the connectors for GitHub, Slack, Linear and webhooks belong to no chat with settings, and are not held to a project.
+- What comes through the connectors for GitHub, Slack, Linear and webhooks is held in the same way, see 2026-12-28-a-connector-has-a-project.md.
 
 ## Verification
 
