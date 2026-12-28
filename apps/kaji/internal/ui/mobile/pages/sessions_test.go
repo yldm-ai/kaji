@@ -75,6 +75,17 @@ func TestWorkspaceSessionsStayOnOneComputer(t *testing.T) {
 func TestSessionsPageFiltersAndCopies(t *testing.T) {
 	app, _ := startSessions(t, func() []protocol.SessionSnapshot { a, _ := sessionsSample(); return a }(), func() []protocol.SessionSnapshot { _, b := sessionsSample(); return b }())
 	row := func(id string) string { return "id:sessions-row-session-" + id }
+	top := func(sel string) core.Points { return app.Find(sel).WindowFrame().Origin.Y }
+	// What runs and what needs the user, each under its name, is all that shows at first.
+	if label := app.Find("id:sessions-chips-active").Props.Label; label != "Active, 2" {
+		t.Errorf("Active is labelled %q", label)
+	}
+	if app.Exists(row("c")) || app.Exists(row("d")) || app.Exists(row("e")) {
+		t.Error("finished sessions show before anybody asks for them")
+	}
+	if a, b, c, d := top("id:sessions-group-running"), top(row("a")), top("id:sessions-group-needs-input"), top(row("b")); a >= b || b >= c || c >= d {
+		t.Errorf("the groups stand at %v, %v, %v, %v", a, b, c, d)
+	}
 	for chip, want := range map[string]string{"running": "a", "needs-input": "b", "done": "c", "failed": "d", "archived": "e"} {
 		tab := "id:sessions-chips-" + chip
 		if label := app.Find(tab).Props.Label; label[len(label)-1] != '1' {
@@ -87,11 +98,22 @@ func TestSessionsPageFiltersAndCopies(t *testing.T) {
 				t.Errorf("under %s: %s shows = %v", chip, id, got)
 			}
 		}
+		if app.Exists("id:sessions-group-" + chip) {
+			t.Errorf("%s has a title besides its chip", chip)
+		}
 	}
 	app.Press("id:sessions-chips-all")
 	app.Settle()
 	if label := app.Find("id:sessions-chips-all").Props.Label; label != "All, 5" {
 		t.Errorf("All is labelled %q", label)
+	}
+	last := core.Points(0)
+	for _, group := range []string{"running", "needs-input", "done", "failed", "archived"} {
+		if y := top("id:sessions-group-" + group); y <= last {
+			t.Errorf("%s stands at %v, after %v", group, y, last)
+		} else {
+			last = y
+		}
 	}
 	if label := app.Find(row("d")).Props.Label; label[:len("Task of d, Failed · Studio, ")] != "Task of d, Failed · Studio, " {
 		t.Errorf("a row of another host says %q", label)
@@ -110,6 +132,8 @@ func TestSessionsPageHoldsItsOrder(t *testing.T) {
 		own = append(own, controlTalk(fmt.Sprintf("%02d", i), 10+i))
 	}
 	app, s := startSessions(t, own, nil)
+	app.Press("id:sessions-chips-all")
+	app.Settle()
 	y := func(id string) core.Points { return app.Find("id:sessions-row-session-" + id).WindowFrame().Origin.Y }
 	app.ScrollTo("id:sessions-list", core.Point{Y: 200})
 	before := y("04")
@@ -124,6 +148,32 @@ func TestSessionsPageHoldsItsOrder(t *testing.T) {
 	app.Advance(time.Second)
 	if y("30") > y("00") {
 		t.Fatal("back at the top the news should stand first")
+	}
+}
+
+// A session that asks something while the list is read further down stays where it is, and joins its group once the list is let go.
+func TestSessionsPageHoldsItsGroups(t *testing.T) {
+	var own []protocol.SessionSnapshot
+	for i := range 40 {
+		own = append(own, controlTalk(fmt.Sprintf("%02d", i), 10+i, controlWorks))
+	}
+	app, s := startSessions(t, own, nil)
+	y := func(id string) core.Points { return app.Find("id:sessions-row-session-" + id).WindowFrame().Origin.Y }
+	app.ScrollTo("id:sessions-list", core.Point{Y: 200})
+	before := y("05")
+	next := append([]protocol.SessionSnapshot(nil), own...)
+	next[4] = controlTalk("04", 14, controlAsks("ls"))
+	app.Post(func() { s.Sessions.Set(next) })
+	app.Settle()
+	if got := y("05"); got != before || y("04") >= got {
+		t.Fatalf("the row under it moved from %v to %v", before, got)
+	}
+	app.ScrollTo("id:sessions-list", core.Point{})
+	app.Advance(time.Second)
+	app.Press("id:sessions-chips-needs-input")
+	app.Settle()
+	if !app.Exists("id:sessions-row-session-04") || app.Exists("id:sessions-row-session-05") {
+		t.Fatal("the session is not under what needs input")
 	}
 }
 

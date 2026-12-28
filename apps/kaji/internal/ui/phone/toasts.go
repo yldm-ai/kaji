@@ -53,6 +53,15 @@ func Toasts(app *state.AppState) core.Node {
 			// The toasts stand in the safe area already, and leave 16 points of their own.
 			inset = max(height-cx.Env().SafeArea().Bottom-8, 0)
 		}
-		return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Inset: inset, Polite: true, NoCloseOnEscape: true}
+		return ui.Toasts{StyleFunc: toastLook(cx), Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Inset: inset, Polite: true, NoCloseOnEscape: true}
 	})
+}
+
+// toastLook puts a toast on the system's glass where there is any, with a sheet's color in it for the text. Elsewhere it keeps NSGo's look.
+func toastLook(cx *core.Scope) func() core.Style {
+	if !SystemBars(cx) {
+		return nil
+	}
+	colors := ColorsOf(cx)
+	return func() core.Style { return core.Style{BorderColor: core.Transparent}.Merge(SheetStyle(cx, colors)) }
 }

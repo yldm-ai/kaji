@@ -9938,6 +9938,8 @@ phControlDiscard:
 # Phone, the list of all sessions (phSessions*)
 phSessionsAll:
   message: "所有会话"
+phSessionsActive:
+  message: "活跃"
 phSessionsNeedsInput:
   message: "需要输入"
 phSessionsDone:

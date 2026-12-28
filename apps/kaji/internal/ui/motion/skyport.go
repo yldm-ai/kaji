@@ -215,7 +215,7 @@ func (d Dialog) Render(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return flat(cx) }, Then: func(cx *core.Scope) core.Node {
 		// A page pushed from a control in a dialog would open under it.
 		Look.Provide(cx, nil)
-		return ui.Dialog(d)
+		return onSurface(cx, ui.Dialog(d))
 	}, Else: d.framed}
 }
 
@@ -281,7 +281,7 @@ func (d AlertDialog) Render(cx *core.Scope) core.Node {
 	return node
 }
 func (d CommandDialog) Render(cx *core.Scope) core.Node {
-	return core.Show{When: func() bool { return flat(cx) }, Then: func(*core.Scope) core.Node { return ui.CommandDialog(d) }, Else: func(*core.Scope) core.Node {
+	return core.Show{When: func() bool { return flat(cx) }, Then: func(cx *core.Scope) core.Node { return paletteOnSurface(cx, d) }, Else: func(*core.Scope) core.Node {
 		framed := d
 		framed.Style = frame(d.Style)
 		return ui.CommandDialog(framed)

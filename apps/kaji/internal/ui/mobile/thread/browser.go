@@ -62,7 +62,7 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{When: b.Empty, Then: b.start},
 			core.Show{When: b.Selected, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Right: core.Pt(8)}, Children: []core.Node{
-					phone.Button{TestID: "btn-browser-quote", Icon: lucide.TextQuote, Text: reviewdata.Saying(cx, locales.ComposerQuote), OnPress: b.Quote},
+					phone.Button{Floats: true, TestID: "btn-browser-quote", Icon: lucide.TextQuote, Text: reviewdata.Saying(cx, locales.ComposerQuote), OnPress: b.Quote},
 				}}
 			}},
 		}},

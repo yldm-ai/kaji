@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -26,7 +27,7 @@ func phoneArchivedNotice(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					}}}
 				}},
-			ui.AlertDialog{TestID: "session-delete-dialog", Open: sure.Get, OnOpenChange: func(open bool, _ base.Reason) { sure.Set(open) },
+			motion.AlertDialog{TestID: "session-delete-dialog", Open: sure.Get, OnOpenChange: func(open bool, _ base.Reason) { sure.Set(open) },
 				TitleFunc: func() string { return locales.SessionDeleteTitle(cx, title) }, DescriptionFunc: func() string { return locales.SessionDeleteDetail(cx) },
 				Actions: []ui.AlertAction{
 					{TestID: "session-delete-cancel", Role: core.AlertCancel, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.ActionCancel(cx) }},

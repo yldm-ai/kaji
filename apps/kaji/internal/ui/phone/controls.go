@@ -29,9 +29,11 @@ type Button struct {
 	Icon      Icon
 	Kind      Kind
 	Grow      bool
-	Disabled  func() bool
-	Busy      func() bool
-	OnPress   func()
+	// Floats says that a Secondary one lies over a page's content, on glass.
+	Floats   bool
+	Disabled func() bool
+	Busy     func() bool
+	OnPress  func()
 }
 
 func (b Button) Render(cx *core.Scope) core.Node {
@@ -69,7 +71,11 @@ func (b Button) Render(cx *core.Scope) core.Node {
 				s.Background = colors.AccentFill()
 				s.Active = &core.Style{Background: colors.Now().AccentPressed}
 			default:
-				s.Background = colors.Raised()
+				if b.Floats {
+					s = s.Merge(GlassControl(cx, colors))
+				} else {
+					s.Background = colors.Raised()
+				}
 			}
 			if off() {
 				s.Opacity, s.Active = core.Alpha(.4), nil
@@ -200,6 +206,8 @@ type Field struct {
 	// Exact takes the text as typed, as an address or the name of a branch or a variable needs: nothing is corrected or capitalized. Mono text is exact as well.
 	Exact    bool
 	Keyboard core.KeyboardType
+	// glass has it float over the page, which Dock asks for.
+	glass bool
 }
 
 func (f Field) Render(cx *core.Scope) core.Node {
@@ -218,6 +226,13 @@ func (f Field) Render(cx *core.Scope) core.Node {
 	in := ui.Input{TestID: f.TestID, Value: f.Value, OnChange: f.OnChange, PlaceholderFunc: f.Placeholder, LabelFunc: label, Disabled: f.Disabled, Multiline: f.Multiline, KeyboardType: f.Keyboard, Style: style}
 	if f.Mono || f.Exact {
 		in.NoAutoCorrect, in.AutoCapitalize = true, core.AutoCapitalizeNone
+	}
+	if f.glass {
+		colors := ColorsOf(cx)
+		in.Style = in.Style.Merge(Rounded(Target / 2))
+		in.StyleFunc = func() core.Style {
+			return core.Style{Background: core.Transparent}.Merge(GlassStyle(cx, colors))
+		}
 	}
 	if f.OnSubmit != nil {
 		in.OnSubmit = func(string) { f.OnSubmit() }
@@ -239,9 +254,18 @@ func SendButton(cx *core.Scope, id string, label func() string, disabled func() 
 		Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(42), Height: core.Pt(42), CornerRadius: 21, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.AccentFill), Children: []core.Node{theme.Icon(lucide.ArrowUp, 21, colors.OnAccent)}}}}
 }
 
-// Dock holds a field at the page's foot.
+// Dock holds a field or a button at the page's foot (Foot). Floating it has no ground of its own, and its field is glass.
 func Dock(cx *core.Scope, children ...core.Node) core.Node {
 	colors := ColorsOf(cx)
+	if SystemBars(cx) {
+		for i, child := range children {
+			if f, ok := child.(Field); ok {
+				f.glass = true
+				children[i] = f
+			}
+		}
+		return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 8, Padding: core.Symmetric(8, Inset), FlexShrink: core.NoShrink}, Children: children}
+	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 8, Padding: core.Symmetric(8, Inset), Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 		return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}, Background: colors.Background()}
 	}, Children: children}

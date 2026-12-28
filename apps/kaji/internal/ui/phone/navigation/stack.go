@@ -34,6 +34,8 @@ type Stack struct {
 	phoneTab    *core.Signal[MobileTab]
 	phoneRoutes *core.Signal[[]PhoneRoute]
 	phoneDetail *core.Signal[PhoneRoute]
+	// SessionsFilter is what PhoneSessions shows. The page is built anew when a session of another computer was opened from it, and comes back with the same filter. OpenSessions starts with the first one.
+	SessionsFilter *core.Signal[state.SessionCategory]
 	// FindInThread asks the compact layout's conversation to open its search, once it is the page on top.
 	FindInThread *core.Signal[bool]
 }
@@ -59,6 +61,7 @@ func Mount(app *state.AppState) *Stack {
 		ListHidden:     core.NewPersisted(cx, "kaji.phoneListHidden", false, core.PersistOptions{}),
 		ListWidth:      core.NewPersisted(cx, "kaji.phoneListWidth", 0.0, core.PersistOptions{}),
 		phoneRoutes:    core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]),
+		SessionsFilter: core.NewSignal(cx, state.SessionCategories[0]),
 		FindInThread:   core.NewSignal(cx, false),
 		phoneDetail:    core.NewSignal(cx, PhoneRoute{}),
 	}
@@ -441,6 +444,12 @@ func (sh *Stack) LeaveHostPages() {
 	if i := slices.IndexFunc(routes, func(r PhoneRoute) bool { return r.ofHost() || r.ofWorkspace() }); i >= 0 {
 		sh.showRoutes(routes[:i])
 	}
+}
+
+// OpenSessions opens the list of every session, at those that go on.
+func (sh *Stack) OpenSessions() {
+	sh.SessionsFilter.Set(state.SessionCategories[0])
+	sh.OpenPhoneDetail(PhoneSessions, "")
 }
 
 // PhoneRoutes are the pages over the root tab, the lowest first (tracked).

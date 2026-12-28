@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -425,7 +426,7 @@ func (c *requestCard) permission() []core.Node {
 		if c.Place == InThread {
 			// The joiners of the shown text must not reach a shell, so the box copies the command itself.
 			menu := core.NewSignal(cx, false)
-			box = ui.ContextMenu{TestID: c.TestID + "-copy", Open: menu.Get, OnOpenChange: func(v bool, _ base.Reason) { menu.Set(v) }, Trigger: box, Children: []core.Node{
+			box = motion.ContextMenu{TestID: c.TestID + "-copy", Open: menu.Get, OnOpenChange: func(v bool, _ base.Reason) { menu.Set(v) }, Trigger: box, Children: []core.Node{
 				ui.MenuItem{Icon: lucide.Copy, TextFunc: func() string { return locales.ActionCopy(cx) }, OnSelect: func() { cx.SetClipboard(text) }},
 			}}
 		}
@@ -482,7 +483,7 @@ func (c *requestCard) always(cx *core.Scope, allow func(func() bool) func()) []c
 		sure := core.NewSignal(cx, false)
 		return core.Group{
 			Button{TestID: id, Kind: Plain, Text: text, Disabled: c.off, OnPress: c.guarded(func() { sure.Set(true) })},
-			ui.AlertDialog{TestID: id + "-confirm", Open: sure.Get, OnOpenChange: func(v bool, _ base.Reason) { sure.Set(v) }, TitleFunc: title, DescriptionFunc: scope, Actions: []ui.AlertAction{
+			motion.AlertDialog{TestID: id + "-confirm", Open: sure.Get, OnOpenChange: func(v bool, _ base.Reason) { sure.Set(v) }, TitleFunc: title, DescriptionFunc: scope, Actions: []ui.AlertAction{
 				{TestID: id + "-cancel", Role: core.AlertCancel, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.ActionCancel(cx) }},
 				{TestID: id + "-yes", Variant: ui.ButtonPrimary, TextFunc: func() string { return locales.PermissionAllowAlways(cx) }, OnPress: allow(answer)},
 			}},

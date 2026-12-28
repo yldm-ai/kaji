@@ -66,8 +66,8 @@ func remoteUnlockCard(cx *core.Scope, app *state.AppState, u state.RemoteUnlock)
 			TestID: "remote-unlock",
 			StyleFunc: func() core.Style {
 				c := remoteTheme(cx)
-				return core.Style{Width: core.Pct(100), MaxWidth: core.Pt(340), Gap: 10, Padding: core.All(18), CornerRadius: 16, Background: c.Capsule, BorderWidth: 1, BorderColor: c.CapsuleBorder,
-					Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.CapsuleShadow}}}
+				return motion.Floating(cx, false, core.Style{Width: core.Pct(100), MaxWidth: core.Pt(340), Gap: 10, Padding: core.All(18), CornerRadius: 16, Background: c.Capsule, BorderWidth: 1, BorderColor: c.CapsuleBorder,
+					Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.CapsuleShadow}}})
 			},
 			Children: children,
 		}},

@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
@@ -102,7 +103,7 @@ func (r ThreadRow) Render(cx *core.Scope) core.Node {
 	if len(r.Menu) == 0 {
 		return row
 	}
-	return ui.ContextMenu{Open: menu.Get, OnOpenChange: func(o bool, _ base.Reason) { menu.Set(o) }, Trigger: row, Children: r.Menu}
+	return motion.ContextMenu{Open: menu.Get, OnOpenChange: func(o bool, _ base.Reason) { menu.Set(o) }, Trigger: row, Children: r.Menu}
 }
 
 func (r ThreadRow) line(cx *core.Scope, hold func()) core.Node {
