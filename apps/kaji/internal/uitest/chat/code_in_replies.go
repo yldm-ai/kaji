@@ -44,6 +44,20 @@ func CodeInReplies(t *testing.T) {
 		app.WaitFor("id:picture-viewer >> id:picture-scale", 5*time.Second)
 		app.Settle()
 		app.Screenshot("code-in-replies/diagram")
+		app.Press("id:picture-save")
+		app.WaitFor("id:picture-save-svg", 3*time.Second)
+		app.Settle()
+		app.Screenshot("code-in-replies/diagram-save")
+		if fixture.Headless() {
+			app.Press("id:picture-save-svg")
+			app.WaitUntil(3*time.Second, func() bool { return len(app.Saves) > 0 })
+			if f := app.Saves[0]; f.Name != "Diagram.svg" || !strings.Contains(string(f.Data), "<svg") {
+				t.Errorf("saved %s with %d bytes", f.Name, len(f.Data))
+			}
+		} else {
+			app.Key("escape")
+			app.WaitForGone("id:picture-save-svg", 3*time.Second)
+		}
 		app.Key("escape")
 		app.WaitForGone("id:picture-viewer", 3*time.Second)
 
@@ -69,6 +83,17 @@ func CodeInReplies(t *testing.T) {
 		app.WaitFor("id:picture-viewer", 5*time.Second)
 		app.Settle()
 		app.Screenshot("code-in-replies/phone-diagram")
+		if fixture.Headless() {
+			app.Press("id:picture-share")
+			app.WaitFor("id:picture-share-svg", 3*time.Second)
+			app.Settle()
+			app.Screenshot("code-in-replies/phone-diagram-share")
+			app.Press("id:picture-share-svg")
+			app.WaitUntil(3*time.Second, func() bool { return len(app.Shares) > 0 })
+			if f := app.Shares[0].Files[0]; f.Name != "Diagram.svg" || f.MIME != "image/svg+xml" {
+				t.Errorf("shared %s as %s", f.Name, f.MIME)
+			}
+		}
 		app.Press("id:picture-close")
 		app.WaitForGone("id:picture-viewer", 3*time.Second)
 		// A window has a pointer and no fingers, so it lacks the line with the table's button.

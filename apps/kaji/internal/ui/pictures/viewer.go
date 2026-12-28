@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -18,6 +19,9 @@ import (
 
 // turnButton is the size of the buttons that change the picture.
 const turnButton core.Points = 40
+
+// touchTarget is the size of a button under a finger.
+const touchTarget core.Points = 44
 
 // Viewer covers the app with the pictures of app.PictureShow.
 func Viewer(cx *core.Scope, app *state.AppState) core.Node {
@@ -102,13 +106,16 @@ func (v *viewer) header(cx *core.Scope) []core.Node {
 		}},
 	}}
 	ready := func() bool { return v.content(v.at.Get()).Get().ready() }
-	// What draws itself is no file to save or share.
-	file := func(n core.Node) core.Node {
-		return core.Show{When: func() bool { return v.current().Draw == nil }, Then: func(*core.Scope) core.Node { return n }}
+	// What draws itself is a file to save or share once it was made one.
+	file := func(id string, icon func() *core.SVG, label func(*core.Scope) string, read func(done func()), take func(*core.Scope, core.SharedFile)) core.Node {
+		return core.Group{
+			core.Show{When: func() bool { return v.current().Draw == nil }, Then: func(cx *core.Scope) core.Node { return v.tool(cx, id, icon, label, ready, read) }},
+			core.Show{When: func() bool { return v.current().Export != nil }, Then: func(cx *core.Scope) core.Node { return v.formats(cx, id, icon, label, take) }},
+		}
 	}
 	closing := v.tool(cx, "picture-close", lucide.X, locales.ActionClose, func() bool { return true }, func(func()) { v.close() })
 	copying := v.tool(cx, "picture-copy", lucide.Copy, locales.ActionCopy, ready, func(done func()) { v.copy(cx, done) })
-	saving := v.tool(cx, "picture-save", lucide.Download, locales.ActionSave, ready, func(done func()) { v.save(cx, done) })
+	saving := file("picture-save", lucide.Download, locales.ActionSave, func(done func()) { v.save(cx, done) }, func(cx *core.Scope, f core.SharedFile) { v.keep(cx, f, func() {}) })
 	marking := core.Show{
 		When: func() bool { return cx.Env().CanRenderDrawings() && (v.current().Attachment != nil || v.markable()) },
 		Then: func(cx *core.Scope) core.Node {
@@ -124,10 +131,10 @@ func (v *viewer) header(cx *core.Scope) []core.Node {
 		},
 	}
 	if v.touch {
-		sharing := v.tool(cx, "picture-share", lucide.Share2, locales.PictureShare, ready, func(func()) { v.share(cx) })
-		return []core.Node{closing, words, marking, copying, file(saving), file(sharing)}
+		sharing := file("picture-share", lucide.Share2, locales.PictureShare, func(func()) { v.share(cx, v.shown()) }, v.share)
+		return []core.Node{closing, words, marking, copying, saving, sharing}
 	}
-	return []core.Node{words, marking, copying, file(saving), closing}
+	return []core.Node{words, marking, copying, saving, closing}
 }
 
 // markable reports whether a picture that no message carries can be drawn on: one of a reply, a tool or a file, once it is read, where a composer can take the marked copy (tracked).
@@ -160,6 +167,44 @@ func (v *viewer) tool(cx *core.Scope, id string, icon func() *core.SVG, label fu
 		return touchButton(cx, motion.IconButton{TestID: id, Icon: shown, LabelFunc: name, Disabled: disabled, OnPress: press})
 	}
 	return motion.IconButton{TestID: id, Icon: shown, LabelFunc: name, Disabled: disabled, OnPress: press}
+}
+
+// formats is a button of the bar that asks which kind of file to make of what is drawn, and hands that to take.
+func (v *viewer) formats(cx *core.Scope, id string, icon func() *core.SVG, label func(*core.Scope) string, take func(*core.Scope, core.SharedFile)) core.Node {
+	open := core.NewSignal(cx, false)
+	name := func() string { return label(cx) }
+	kind := func(text string, svg bool) core.Node {
+		return motion.MenuItem{TestID: id + "-" + strings.ToLower(text), Text: text, OnSelect: func() {
+			open.Set(false)
+			v.export(cx, svg, func(f core.SharedFile) { take(cx, f) })
+		}}
+	}
+	m := motion.Menu{TestID: id, Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) }, LabelFunc: name, Trigger: ui.Button{Icon: icon, LabelFunc: name, Variant: ui.ButtonGhost, Side: 28, IconSize: 16.8, Tint: ui.ColorsOf(cx).Text}, Children: []core.Node{
+		core.Show{When: cx.Env().CanRenderDrawings, Then: func(*core.Scope) core.Node { return kind("PNG", false) }},
+		kind("SVG", true),
+	}}
+	if v.touch {
+		m.Trigger = ui.Button{LabelFunc: name, Style: core.Style{Width: core.Pt(touchTarget), Height: core.Pt(touchTarget)}}
+		m.Face = motion.MenuFace{Style: core.Style{Width: core.Pt(touchTarget), Height: core.Pt(touchTarget), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(icon, 22, ui.ColorsOf(cx).Muted)}}
+	}
+	return m
+}
+
+// export makes a file of what is drawn on screen and gives it to take.
+func (v *viewer) export(cx *core.Scope, svg bool, take func(core.SharedFile)) {
+	p := v.pictures[v.at.GetUntracked()]
+	f := core.SharedFile{Name: p.Name + ".png", MIME: "image/png"}
+	if svg {
+		f = core.SharedFile{Name: p.Name + ".svg", MIME: "image/svg+xml"}
+	}
+	p.Export(cx, svg, func(data []byte, err error) {
+		if err != nil {
+			v.app.NotifyError(err.Error())
+			return
+		}
+		f.Data = data
+		take(f)
+	})
 }
 
 // desk shows one picture, with the buttons to its neighbors at its sides.
@@ -240,13 +285,19 @@ func (v *viewer) copy(cx *core.Scope, done func()) {
 	}
 }
 
-// save puts the picture among the photos of a phone, and elsewhere where the user chooses.
 func (v *viewer) save(cx *core.Scope, done func()) {
-	f := v.shown()
-	if len(f.Data) == 0 {
+	if v.pictures[v.at.GetUntracked()].Export != nil {
+		v.export(cx, !core.Untracked(cx, cx.Env().CanRenderDrawings), func(f core.SharedFile) { v.keep(cx, f, done) })
 		return
 	}
-	if os := cx.Env().OS(); os != core.OSIOS && os != core.OSAndroid {
+	if f := v.shown(); len(f.Data) > 0 {
+		v.keep(cx, f, done)
+	}
+}
+
+// keep puts a picture among the photos of a phone, and elsewhere where the user chooses. No photo library takes an SVG.
+func (v *viewer) keep(cx *core.Scope, f core.SharedFile, done func()) {
+	if os := cx.Env().OS(); os != core.OSIOS && os != core.OSAndroid || f.MIME == "image/svg+xml" {
 		v.app.SaveHere(f.Name, f.Data)
 		return
 	}
@@ -261,8 +312,7 @@ func (v *viewer) save(cx *core.Scope, done func()) {
 	})
 }
 
-func (v *viewer) share(cx *core.Scope) {
-	f := v.shown()
+func (v *viewer) share(cx *core.Scope, f core.SharedFile) {
 	if len(f.Data) == 0 {
 		return
 	}
