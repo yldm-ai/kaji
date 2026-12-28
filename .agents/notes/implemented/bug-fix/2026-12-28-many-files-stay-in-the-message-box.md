@@ -21,3 +21,4 @@ On the desktop, the chips of the files of a message lay side by side in one line
 
 ## Verification
 
+`TestManyAttachmentsKeepTheirPlace` puts thirty files into the message box at 280 and 900 points: it fails without the width and passes with it. It and `TestConversationReadsItsPicturesOnceTheHostIsBack` passed twenty times in a row. The composer of the phone and the tablet kept thirty files inside its window at 320, 390 and 1024 points.
