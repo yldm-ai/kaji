@@ -58,22 +58,28 @@ func scriptsConfigError(cx *core.Scope, app *state.AppState, shown func() bool) 
 // and Orca's per-workspace .env environment variable editor (automatically injected into terminals & scripts).
 func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	newEnvKey := core.NewSignal(cx, "")
-	newEnvVal := core.NewSignal(cx, "")
+	newEnvKey := func() state.KeptText { return app.Kept.Of("env-name") }
+	newEnvVal := func() state.KeptText { return app.Kept.Of("env-value") }
 	revealEnv := core.NewSignal(cx, false)
 	syncDotEnv := core.NewSignal(cx, true)
 
 	sortedEnv := core.NewMemoFunc(cx, func() []workspace.EnvEntry { return workspace.EnvEntries(app.WorkspaceEnv.Get()) }, nil)
 
 	addEnvVar := func() {
-		k := strings.TrimSpace(newEnvKey.GetUntracked())
+		name, value := core.Untracked(cx, newEnvKey), core.Untracked(cx, newEnvVal)
+		k := strings.TrimSpace(name.GetUntracked())
 		if k == "" || app.SelectedWorkspace() == nil {
 			return
 		}
-		v := newEnvVal.GetUntracked()
-		newEnvKey.Set("")
-		newEnvVal.Set("")
-		workspace.SetWorkspaceEnv(app, k, &v, syncDotEnv.GetUntracked())
+		v := value.GetUntracked()
+		name.Set("")
+		value.Set("")
+		workspace.SetWorkspaceEnv(app, k, &v, syncDotEnv.GetUntracked(), func() {
+			if name.GetUntracked() == "" && value.GetUntracked() == "" {
+				name.Set(k)
+				value.Set(v)
+			}
+		})
 	}
 
 	page := core.NewSignal(cx, "runbook")
@@ -398,7 +404,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 												Icon:      lucide.Trash,
 												Size:      22,
 												LabelFunc: func() string { return locales.ActionDelete(cx) },
-												OnPress:   func() { workspace.SetWorkspaceEnv(app, e.Key, nil, syncDotEnv.GetUntracked()) },
+												OnPress:   func() { workspace.SetWorkspaceEnv(app, e.Key, nil, syncDotEnv.GetUntracked(), nil) },
 											},
 										},
 									}
@@ -412,8 +418,8 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											motion.Input{
 												TestID:          "ws-env-key-input",
-												Value:           newEnvKey.Get,
-												OnChange:        newEnvKey.Set,
+												Value:           func() string { return newEnvKey().Get() },
+												OnChange:        func(text string) { core.Untracked(cx, newEnvKey).Set(text) },
 												PlaceholderFunc: func() string { return locales.WsEnvKeyPlaceholder(cx) },
 												LabelFunc:       func() string { return locales.WsEnvKeyPlaceholder(cx) },
 											},
@@ -424,8 +430,8 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											motion.Input{
 												TestID:          "ws-env-val-input",
-												Value:           newEnvVal.Get,
-												OnChange:        newEnvVal.Set,
+												Value:           func() string { return newEnvVal().Get() },
+												OnChange:        func(text string) { core.Untracked(cx, newEnvVal).Set(text) },
 												OnSubmit:        func(string) { addEnvVar() },
 												PlaceholderFunc: func() string { return locales.WsEnvValPlaceholder(cx) },
 												LabelFunc:       func() string { return locales.WsEnvValPlaceholder(cx) },

@@ -976,7 +976,8 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		Icon:     lucide.Plus,
 		Variant:  ui.ButtonPrimary,
 		OnPress: func() {
-			if showForm.GetUntracked() {
+			// It takes back the new schedule it opened, and nothing else that the form holds.
+			if showForm.GetUntracked() && form.editingID.GetUntracked() == "" && !saving.GetUntracked() {
 				showForm.Set(false)
 				return
 			}

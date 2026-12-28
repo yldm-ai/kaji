@@ -418,9 +418,6 @@ type AppState struct {
 	terminalRevision     uint64
 	waitingTerminalReads waitingTerminalReads
 
-	// sideChatOpening is what the field of the side chat that opens next starts with (TakeSideChatOpening).
-	sideChatOpening string
-
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
 	// TerminalDesk shows the selected workspace's terminals on the desktop, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
@@ -440,6 +437,8 @@ type AppState struct {
 	DiffIgnoreWhitespace *core.Signal[bool]
 	// DiffReview holds the diff pane's turn scope, collapsed and viewed files, and the Hide tests toggle.
 	DiffReview *DiffReviewState
+	// Kept holds the texts being written in the Git and Review panes.
+	Kept *KeptTexts
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
 	// Documents remembers the page each document was left at.
@@ -1016,6 +1015,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
 	s.Documents = newDocumentPlaces(cx, s)
+	s.Kept = newKeptTexts(cx, s)
 	s.Boards = newBoardsState(cx, s)
 	s.Bots = newBotsState(cx, s)
 	s.StudioCompany = newStudioCompanyState(cx, s)

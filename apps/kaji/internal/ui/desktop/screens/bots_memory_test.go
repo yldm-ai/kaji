@@ -65,6 +65,7 @@ func TestRefusedBotTextsComeBack(t *testing.T) {
 		{protocol.MsgBotMemoryTopicSetReq, "id:bot-topic-save-btn", state.BotTabMemory, []string{"id:bot-topic-slug", "id:bot-topic-content"}},
 		{protocol.MsgBotSkillSetReq, "id:bot-skill-save-btn", state.BotTabMemory, []string{"id:bot-skill-slug", "id:bot-skill-content"}},
 		{protocol.MsgBotAccessAddReq, "id:bot-access-add-btn", state.BotTabAccess, []string{"id:bot-access-principal", "id:bot-access-name"}},
+		{protocol.MsgBotItemUpsertReq, "id:bot-item-create-btn", state.BotTabItems, []string{"id:bot-item-new-title"}},
 		{protocol.MsgBotConnectorUpsertReq, "id:bot-connector-add-btn", state.BotTabAccess, []string{"id:bot-connector-target"}},
 	}
 	for _, c := range forms {
