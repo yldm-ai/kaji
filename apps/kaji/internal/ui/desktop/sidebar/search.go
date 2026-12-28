@@ -80,7 +80,7 @@ func searchScopes(cx *core.Scope, app *state.AppState, only *core.Signal[bool], 
 	global := func() string { return locales.SearchChatsTitle(cx) }
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Symmetric(4, 10), FlexShrink: core.NoShrink}, Children: []core.Node{
 		tab("all", false, func() string { return locales.SearchScopeAll(cx) }),
-		tab("sessions", true, func() string { return locales.NavSessions(cx) + "  " + strconv.Itoa(len(hits())) }),
+		tab("sessions", true, func() string { return locales.SettingsGroupSessions(cx) + "  " + strconv.Itoa(len(hits())) }),
 		core.View{Style: core.Style{FlexGrow: 1}},
 		ui.Tooltip{TextFunc: global, Trigger: motion.IconButton{TestID: "sidebar-search-chats", Icon: lucide.TextSearch, LabelFunc: global, Size: 28, IconSize: 16, OnPress: func() {
 			app.SearchChats(app.SidebarFilter.GetUntracked())

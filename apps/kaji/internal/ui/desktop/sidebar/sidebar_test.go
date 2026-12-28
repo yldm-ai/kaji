@@ -40,8 +40,17 @@ func TestDesktopSessionSearch(t *testing.T) {
 	app.Settle()
 	app.Type("id:sidebar-filter", "export")
 	app.Settle()
-	if app.Exists("id:sidebar-hit-se-0000-3") || !app.Exists("id:ws-row-ws-0000") {
-		t.Fatal("the preview should leave space for workspaces")
+	app.Screenshot("sidebar/preview")
+	if !app.Exists("id:sidebar-hit-se-0000-0") || !app.Exists("id:sidebar-hit-se-0000-2") || app.Exists("id:sidebar-hit-se-0000-3") {
+		t.Fatal("the preview should show the three newest matching conversations")
+	}
+	if !app.Exists("id:sidebar-section-inbox:working") || app.Exists("id:ws-row-ws-0000") {
+		t.Fatal("the matching working group should retain its collapsed state")
+	}
+	app.Press("id:sidebar-section-inbox:working")
+	app.Settle()
+	if !app.Exists("id:ws-row-ws-0000") {
+		t.Fatal("the workspace was missing after expanding the working group")
 	}
 	app.Press("id:sidebar-scope-sessions")
 	app.Settle()
