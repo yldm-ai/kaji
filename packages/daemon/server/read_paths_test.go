@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -324,5 +325,23 @@ func TestReadOnlyMCPClientStaysInRegisteredWorkspaces(t *testing.T) {
 	}
 	if got := status(protocol.MCPClientSupervised, rt.outside); strings.Contains(got, "permission denied") {
 		t.Fatalf("client that can write: %s", got)
+	}
+}
+
+// TestReadPathsWithBrokenText names a link by bytes that are no UTF-8. The handler, which decodes the request with encoding/json, reads the replacement character in their place, and so must the check.
+func TestReadPathsWithBrokenText(t *testing.T) {
+	ctx, rt := newReadTest(t)
+	symlink(t, filepath.Join(rt.outside, "nested"), filepath.Join(rt.repo, "\ufffd"))
+	viewer := &wsClient{}
+	viewer.setAuthLocked(true, readOnlyPermissions)
+	cwd, err := json.Marshal(rt.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"\ufffd", "\xff"} {
+		data := []byte(`{"cwd":` + string(cwd) + `,"path":"` + name + `/secret.txt"}`)
+		if err := rt.d.checkReadPaths(ctx, viewer, protocol.SessionMessage{Type: protocol.MsgFileReadReq, Data: data}); !errors.Is(err, errReadOutside) {
+			t.Errorf("path %q through a link to the outside: %v", name, err)
+		}
 	}
 }
