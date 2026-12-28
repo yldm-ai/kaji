@@ -5860,6 +5860,9 @@ const (
 	textPhoneApproved
 	textPhoneAccepted
 	textPhoneNextRequest
+	textPhoneListShow
+	textPhoneListHide
+	textPhoneListResize
 	textPhoneTeam
 	textPhHostsEmpty
 	textPhHostsEmptyDetail
@@ -10288,6 +10291,9 @@ var keyOfText = [numTexts]string{
 	"phoneApproved",
 	"phoneAccepted",
 	"phoneNextRequest",
+	"phoneListShow",
+	"phoneListHide",
+	"phoneListResize",
 	"phoneTeam",
 	"phHostsEmpty",
 	"phHostsEmptyDetail",
@@ -14714,6 +14720,9 @@ Always allowed
 Approved
 Accepted
 Next request
+Show the list
+Hide the list
+Change the width of the list
 Team
 No hosts yet
 Add a computer that runs Kaji to see its load and give it work.
@@ -19140,6 +19149,9 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 承認しました
 検収しました
 次のリクエスト
+一覧を表示
+一覧を隠す
+一覧の幅を変更
 チーム
 ホストはまだありません
 Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。
@@ -23566,6 +23578,9 @@ Dock 图标
 已批准
 已验收
 下一个请求
+显示列表
+隐藏列表
+调整列表宽度
 团队
 还没有主机
 添加一台运行 Kaji 的电脑，即可查看负载并分配工作。
@@ -92055,6 +92070,27 @@ func (msgs Messages) PhoneWaitingElsewhere(count int) string {
 		}
 	}
 }
+
+// PhoneListShow says "Show the list"
+// in the language the app shows under cx.
+func PhoneListShow(cx *core.Scope) string { return textFor(cx, textPhoneListShow) }
+
+// PhoneListShow is the package's PhoneListShow in the language of msgs.
+func (msgs Messages) PhoneListShow() string { return msgs.text(textPhoneListShow) }
+
+// PhoneListHide says "Hide the list"
+// in the language the app shows under cx.
+func PhoneListHide(cx *core.Scope) string { return textFor(cx, textPhoneListHide) }
+
+// PhoneListHide is the package's PhoneListHide in the language of msgs.
+func (msgs Messages) PhoneListHide() string { return msgs.text(textPhoneListHide) }
+
+// PhoneListResize says "Change the width of the list"
+// in the language the app shows under cx.
+func PhoneListResize(cx *core.Scope) string { return textFor(cx, textPhoneListResize) }
+
+// PhoneListResize is the package's PhoneListResize in the language of msgs.
+func (msgs Messages) PhoneListResize() string { return msgs.text(textPhoneListResize) }
 
 // PhoneTeam says "Team"
 // in the language the app shows under cx.

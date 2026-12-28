@@ -21,7 +21,7 @@ func hostsTab(cx *core.Scope, app *state.AppState) core.Node {
 	// A page over the tab hides it, and so does the compose page.
 	app.Nodes.Watch(cx, func() bool {
 		sh := app.Shell
-		return navigation.Of(sh).MobileTab() == navigation.MobileTabHosts && (len(navigation.Of(sh).PhoneRoutes()) == 0 || navigation.Of(sh).PhoneColumns.Get()) && !navigation.Of(sh).ComposeOpen.Get()
+		return navigation.Of(sh).MobileTab() == navigation.MobileTabHosts && navigation.Of(sh).TabsShown() && !navigation.Of(sh).ComposeOpen.Get()
 	})
 	nodes := core.NewMemoFunc(cx, func() []state.Node { return hostOrder(app.Nodes.List(), app.ActiveHostID.Get()) }, nil).Get
 	some := core.NewMemo(cx, func() bool { return len(nodes()) > 0 }).Get

@@ -9546,6 +9546,12 @@ phoneNextRequest:
   message: "下一个请求"
 phoneWaitingElsewhere:
   message: "另有 {count} 个对话等你"
+phoneListShow:
+  message: "显示列表"
+phoneListHide:
+  message: "隐藏列表"
+phoneListResize:
+  message: "调整列表宽度"
 phoneTeam:
   message: "团队"
 phHostsOnline:

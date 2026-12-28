@@ -9546,6 +9546,12 @@ phoneNextRequest:
   message: "次のリクエスト"
 phoneWaitingElsewhere:
   message: "ほかに{count}件の会話が待っています"
+phoneListShow:
+  message: "一覧を表示"
+phoneListHide:
+  message: "一覧を隠す"
+phoneListResize:
+  message: "一覧の幅を変更"
 phoneTeam:
   message: "チーム"
 phHostsOnline:
