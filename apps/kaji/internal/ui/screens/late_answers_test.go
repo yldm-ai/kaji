@@ -272,7 +272,7 @@ func TestPausedWorkflowSaysSoAndResumes(t *testing.T) {
 		return body
 	})
 	r.State.Workflows.Set(list)
-	r.WaitFor("text:1 steps · cron:0 3 * * * · Paused", 5*time.Second)
+	r.WaitFor("text:1 step · cron:0 3 * * * · Paused", 5*time.Second)
 	if r.Exists("id:wf-resume-hourly") {
 		t.Fatal("a workflow that is not paused can be resumed")
 	}

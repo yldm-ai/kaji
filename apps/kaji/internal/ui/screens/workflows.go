@@ -371,7 +371,7 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																	if len(w.States) > 0 {
 																		return fmt.Sprintf("%s · %s · %s", locales.WorkflowsStatesCount(cx, len(w.States)), trig, w.Description)
 																	}
-																	return fmt.Sprintf("%d steps · %s · %s", len(w.Steps), trig, w.Description)
+																	return fmt.Sprintf("%s · %s · %s", locales.PhThreadSteps(cx, len(w.Steps)), trig, w.Description)
 																},
 																Control: motion.Under{Node: core.View{
 																	Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
