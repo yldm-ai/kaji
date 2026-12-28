@@ -414,7 +414,11 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 	saving := core.NewSignal(cx, false)
 	submit := func() {
 		cl := app.Client()
-		if cl == nil || saving.GetUntracked() {
+		if saving.GetUntracked() {
+			return
+		}
+		if cl == nil {
+			app.NotifyError(locales.DaemonNotConnected(cx))
 			return
 		}
 		editingID := form.editingID.GetUntracked()
