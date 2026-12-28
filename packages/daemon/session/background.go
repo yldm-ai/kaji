@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -364,13 +365,37 @@ type sessionReporter struct {
 	provider  string
 }
 
+// red masks the secrets of the session's workspace, which may have changed since the reporter was made.
+func (r *sessionReporter) red() *secrets.Redactor {
+	la, ok := r.m.lookup(r.sessionID)
+	if !ok {
+		return nil
+	}
+	la.mu.Lock()
+	workspaceID := la.snap.WorkspaceID
+	la.mu.Unlock()
+	return r.m.redactorFor(workspaceID)
+}
+
 func (r *sessionReporter) OnBackgroundWork(items []providers.BackgroundWorkInput) {
+	if red := r.red(); red != nil {
+		items = slices.Clone(items)
+		for i := range items {
+			items[i].Description, items[i].Command = red.Redact(items[i].Description), red.Redact(items[i].Command)
+		}
+	}
 	if r.m.bg.apply(r.sessionID, items, time.Now().UTC()) {
 		r.m.publishBackgroundWork(r.sessionID)
 	}
 }
 
 func (r *sessionReporter) OnSubagent(ev providers.SubagentEvent) {
+	red := r.red()
+	ev.Title, ev.Description = red.Redact(ev.Title), red.Redact(ev.Description)
+	if ev.Item != nil {
+		item := maskItem(red, *ev.Item)
+		ev.Item = &item
+	}
 	r.m.applyProviderSubagent(r.sessionID, r.provider, ev)
 }
 
