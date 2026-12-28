@@ -686,66 +686,8 @@ func provenanceTextFrom(cx *core.Scope, w protocol.Workspace, idx sessionIndex) 
 	return locales.WorkspaceCreatedByUser(cx)
 }
 
-func timePtrEqual(a, b *time.Time) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return a.Equal(*b)
-}
-
-func checkoutStatusEqual(a, b *protocol.CheckoutStatus) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return a.Additions == b.Additions && a.Deletions == b.Deletions && a.Dirty == b.Dirty && a.Unmerged == b.Unmerged && a.BaseBranch == b.BaseBranch
-}
-
-func sidebarWorkspaceEqual(a, b protocol.Workspace) bool {
-	return a.ID == b.ID &&
-		a.ProjectID == b.ProjectID &&
-		a.ParentWorkspaceID == b.ParentWorkspaceID &&
-		a.Title == b.Title &&
-		a.Branch == b.Branch &&
-		a.Comment == b.Comment &&
-		a.Cwd == b.Cwd &&
-		a.Kind == b.Kind &&
-		a.Pinned == b.Pinned &&
-		a.Archived == b.Archived &&
-		a.Color == b.Color &&
-		a.CreatedBy == b.CreatedBy &&
-		a.CreatorSessionID == b.CreatorSessionID &&
-		a.ArenaGroupID == b.ArenaGroupID &&
-		a.UpdatedAt.Equal(b.UpdatedAt) &&
-		timePtrEqual(a.ArchivedAt, b.ArchivedAt) &&
-		timePtrEqual(a.SnoozedUntil, b.SnoozedUntil) &&
-		timePtrEqual(a.MutedUntil, b.MutedUntil) &&
-		checkoutStatusEqual(a.CheckoutStatus, b.CheckoutStatus) &&
-		slices.Equal(a.LabelIDs, b.LabelIDs)
-}
-
 func SidebarSectionsEqual(a, b []state.SidebarSection) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		sa, sb := &a[i], &b[i]
-		if sa.Kind != sb.Kind || sa.Key != sb.Key || sa.Name != sb.Name || sa.ProjectID != sb.ProjectID {
-			return false
-		}
-		if !slices.EqualFunc(sa.Workspaces, sb.Workspaces, sidebarWorkspaceEqual) {
-			return false
-		}
-		if !maps.Equal(sa.Depth, sb.Depth) || !maps.Equal(sa.Children, sb.Children) {
-			return false
-		}
-	}
-	return true
+	return slices.EqualFunc(a, b, EqualSidebarSection)
 }
 
 func kindFromSummary(w protocol.Workspace, st WsSessionSummary, now time.Time) state.AttentionKind {

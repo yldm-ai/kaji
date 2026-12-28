@@ -86,6 +86,7 @@ func runFakeClaudeSession() {
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	turn := 0
+	var hooks any
 	for sc.Scan() {
 		var msg map[string]any
 		if json.Unmarshal(sc.Bytes(), &msg) != nil {
@@ -94,6 +95,9 @@ func runFakeClaudeSession() {
 		switch msg["type"] {
 		case "control_request":
 			req, _ := msg["request"].(map[string]any)
+			if req["subtype"] == "initialize" {
+				hooks = req["hooks"]
+			}
 			emit(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": msg["request_id"]}})
 			if req["subtype"] == "interrupt" {
 				emit(map[string]any{"type": "result", "subtype": "error_during_execution"})
@@ -102,9 +106,27 @@ func runFakeClaudeSession() {
 				emit(map[string]any{"type": "system", "subtype": "task_notification", "task_id": req["task_id"], "status": "killed"})
 				emit(map[string]any{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{}})
 			}
+		case "control_response":
+			// The answer to a hook: the turn says it.
+			resp, _ := msg["response"].(map[string]any)
+			answer, _ := json.Marshal(resp["response"])
+			emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": string(answer)}}}})
+			emit(map[string]any{"type": "result", "subtype": "success"})
 		case "user":
 			turn++
 			emit(map[string]any{"type": "system", "subtype": "init"})
+			if m, _ := msg["message"].(map[string]any); m != nil {
+				if text, _ := m["content"].(string); strings.HasPrefix(text, "hook ") {
+					request := map[string]any{"subtype": "hook_callback"}
+					if hooks == nil {
+						emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "no hooks"}}}})
+						emit(map[string]any{"type": "result", "subtype": "success"})
+					} else if json.Unmarshal([]byte(strings.TrimPrefix(text, "hook ")), &request) == nil {
+						emit(map[string]any{"type": "control_request", "request_id": "hook-1", "request": request})
+					}
+					continue
+				}
+			}
 			if m, _ := msg["message"].(map[string]any); m["content"] == "hang" {
 				// Keep working until interrupted.
 				emit(map[string]any{"type": "assistant", "message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "working"}}}})

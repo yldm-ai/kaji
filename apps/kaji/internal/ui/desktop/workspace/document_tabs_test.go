@@ -97,3 +97,43 @@ func TestWorkbenchTabHoverMatchesRoundedPill(t *testing.T) {
 		t.Error("unselected tool tab frame did not receive hover background")
 	}
 }
+
+func TestWorkbenchSessionTabGeometry(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Workbench"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "a", WorkspaceID: "w", Title: "Review dependencies"},
+			{ID: "b", WorkspaceID: "w", Title: "Export"},
+			{ID: "c", WorkspaceID: "w", Title: "Release notes"},
+		})
+		s.SelectedWorkspaceID.Set("w")
+		s.SelectedSessionID.Set("a")
+		s.ActivePane.Set(state.PaneChat)
+		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, chat.NewConversationState(cx))
+		return documentTabs(cx, s, c)
+	}, nsgotest.Size(900, 90), nsgotest.Idiom(core.IdiomDesktop))
+	app.Settle()
+	frames := func() [3]core.Bounds {
+		return [3]core.Bounds{app.Find("id:session-tab-a").WindowFrame(), app.Find("id:session-tab-b").WindowFrame(), app.Find("id:session-tab-c").WindowFrame()}
+	}
+	before := frames()
+	app.Screenshot("tabs/first")
+	for _, id := range []string{"b", "c", "a"} {
+		app.Press("id:session-tab-" + id)
+		app.Post(func() {
+			if got := s.SelectedSessionID.GetUntracked(); got != id {
+				t.Errorf("selected %s, want %s", got, id)
+			}
+		})
+		app.Settle()
+		if id == "b" {
+			app.Screenshot("tabs/second")
+		}
+		if got := frames(); got != before {
+			t.Errorf("select %s moved visible tabs from %+v to %+v", id, before, got)
+		}
+	}
+}

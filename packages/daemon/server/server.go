@@ -557,6 +557,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetAgentIdleRelease(func() time.Duration { return cfgMgr.Config().AgentIdleRelease() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	am.SetLimitConfig(cfgMgr.Config)
+	am.SetToolHooks(d.toolHooks)
 	d.initPluginRuntime()
 	d.wireLiveUsage()
 	d.wireAutoReview()
@@ -1569,6 +1570,8 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ProjectImport:            true,
 			RepositorySkills:         true,
 			ModelFacts:               true,
+			ModelPictures:            true,
+			AgentWeb:                 true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			IssueCards:               true,
@@ -1602,6 +1605,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SwarmMessages:            true,
 			McpDirectory:             true,
 			PluginCatalog:            true,
+			ToolHooks:                true,
 			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
 			FleetEntry:               true,
@@ -2426,6 +2430,12 @@ func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) 
 		return d.files.ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
 	default:
 		data, err = d.files.ReadBytes(meta.Cwd, meta.Path)
+		if err == nil && meta.MaxSide > 0 && !providers.MovingPicture(data) {
+			// Smaller only saves time, so what cannot be scaled goes as it is.
+			if small, err := providers.ScalePicture(data, meta.MaxSide); err == nil {
+				data = small
+			}
+		}
 	}
 	return data, int64(len(data)), err
 }
@@ -3636,9 +3646,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps
+			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps, toolHooks := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps, c.ToolHooks
 			config.ApplyChanges(c, current, next)
-			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps
+			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps, c.ToolHooks = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps, toolHooks
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			d.applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)

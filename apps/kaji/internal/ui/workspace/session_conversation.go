@@ -670,9 +670,7 @@ func composerPicture(cx *core.Scope, app *state.AppState, cwd string, att protoc
 				LabelFunc: func() string { return att.Name },
 				Tooltip:   core.Text{Content: att.Name},
 				OnPress: func(core.PressEvent) {
-					whole := state.AttachedPicture(att, cwd)
-					whole.Data = data.GetUntracked()
-					app.OpenPictures([]state.Picture{whole}, 0)
+					app.OpenPictures([]state.Picture{state.AttachedPicture(att, cwd)}, 0)
 				},
 				Children: []core.Node{picture},
 			}

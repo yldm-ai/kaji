@@ -182,11 +182,13 @@ func claudeSessionKey(bin string, prefix []string, req TurnRequest, partial bool
 	// Process-level environment is fixed at spawn, so launch and per-agent env overrides are part of the fingerprint too (json.Marshal sorts map keys).
 	launchEnv, _ := json.Marshal(req.Launch.Env)
 	turnEnv, _ := json.Marshal(req.Env)
+	// Claude Code learns at its start whether it calls for hooks at all.
+	hooks, _ := json.Marshal(claudeHooks(req))
 	// --resume is excluded: reusableFor matches the live session id separately, and it changes after the first turn.
 	keyReq := req
 	keyReq.Resume = nil
 	args := strings.Join(claudeInteractiveArgs(prefix, keyReq, partial), "\x00")
-	return strings.Join([]string{bin, req.Cwd, args, string(mcp), string(launchEnv), string(turnEnv), strings.Join(req.Wrap, "\x00")}, "\x00")
+	return strings.Join([]string{bin, req.Cwd, args, string(mcp), string(launchEnv), string(turnEnv), strings.Join(req.Wrap, "\x00"), string(hooks)}, "\x00")
 }
 
 func claudeInteractiveArgs(prefix []string, req TurnRequest, partial bool) []string {
@@ -339,6 +341,10 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 		s.providerSessionID = req.Resume.ProviderSessionID
 	}
 	go s.readLoop(stdout)
+	if hooks := claudeHooks(req); hooks != nil {
+		// Claude Code reads this before the first prompt, which is written after it.
+		s.writeLine(map[string]any{"type": "control_request", "request_id": "kaji-hooks", "request": map[string]any{"subtype": "initialize", "hooks": hooks}})
+	}
 	return s, nil
 }
 
@@ -920,6 +926,16 @@ func (s *claudeSession) handleControlRequest(withdrawn context.Context, reqID st
 	creq, _ := ev["request"].(map[string]any)
 	switch subtype, _ := creq["subtype"].(string); subtype {
 	case "can_use_tool":
+	case "hook_callback":
+		in, _ := creq["input"].(map[string]any)
+		when, _ := creq["callback_id"].(string)
+		ctx, req, sink, end := s.asking(withdrawn)
+		defer end()
+		answer := claudeHookAnswer(ctx, req, sink, when, in)
+		if withdrawn.Err() == nil {
+			s.writeLine(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": reqID, "response": answer}})
+		}
+		return
 	case "elicitation":
 		// Kaji has no form for what an MCP server asks through Claude.
 		s.writeLine(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": reqID, "response": map[string]any{"action": "decline"}}})
@@ -930,18 +946,27 @@ func (s *claudeSession) handleControlRequest(withdrawn context.Context, reqID st
 	}
 	toolName, _ := creq["tool_name"].(string)
 	input, _ := creq["input"].(map[string]any)
+	ctx, req, _, end := s.asking(withdrawn)
+	defer end()
+	s.provider.handleClaudeControlTool(ctx, reqID, toolName, input, req, func(answer any) {
+		if withdrawn.Err() == nil {
+			s.writeLine(answer)
+		}
+	})
+}
+
+// asking returns the turn that a request of Claude's belongs to: its context, which ends with withdrawn as well, its request and its sink, nil between turns. end releases the context.
+func (s *claudeSession) asking(withdrawn context.Context) (ctx context.Context, req TurnRequest, sink EventSink, end func()) {
 	s.mu.Lock()
 	turn := s.turn
-	req := s.lastReq
+	req = s.lastReq
 	s.mu.Unlock()
-	ctx := withdrawn
+	ctx = withdrawn
 	if turn != nil {
-		ctx = turn.ctx
-		req = turn.req
+		ctx, req, sink = turn.ctx, turn.req, turn.sink
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	defer context.AfterFunc(withdrawn, cancel)()
+	stop := context.AfterFunc(withdrawn, cancel)
 	if turn == nil {
 		// A backgrounded subagent can ask for a tool after the parent turn ended; the prompt lives until the session closes.
 		go func() {
@@ -952,11 +977,10 @@ func (s *claudeSession) handleControlRequest(withdrawn context.Context, reqID st
 			}
 		}()
 	}
-	s.provider.handleClaudeControlTool(ctx, reqID, toolName, input, req, func(answer any) {
-		if withdrawn.Err() == nil {
-			s.writeLine(answer)
-		}
-	})
+	return ctx, req, sink, func() {
+		stop()
+		cancel()
+	}
 }
 
 // dispatch maps a main-thread frame to the turn's sink.

@@ -16,9 +16,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
-
-	"github.com/kovidgoyal/imaging"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -211,6 +210,14 @@ func (s PictureStore) Read(id string, maxSide int) ([]byte, error) {
 	if err != nil || maxSide <= 0 {
 		return data, err
 	}
+	return ScalePicture(data, maxSide)
+}
+
+// scaling lets one picture at a time be scaled: a conversation asks for all of its pictures at once, and a photo of a phone takes hundreds of megabytes while it is open.
+var scaling sync.Mutex
+
+// ScalePicture gives the picture data, made smaller when one of its sides is longer than maxSide. It fails for data that is no picture this package can open.
+func ScalePicture(data []byte, maxSide int) ([]byte, error) {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -218,11 +225,15 @@ func (s PictureStore) Read(id string, maxSide int) ([]byte, error) {
 	if max(cfg.Width, cfg.Height) <= maxSide {
 		return data, nil
 	}
-	img, err := imaging.Decode(bytes.NewReader(data), imaging.Backends(imaging.GO_IMAGE))
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > pictureMaxPixels/cfg.Height {
+		return nil, errors.New("the picture is too large to open")
+	}
+	scaling.Lock()
+	defer scaling.Unlock()
+	img, err := decodePicture(data, format, pictureOrientation(data), maxSide)
 	if err != nil {
 		return nil, err
 	}
-	img = orientAndFitImage(img, 1, maxSide, false)
 	var out bytes.Buffer
 	// Only JPEG has no see-through parts to keep.
 	if format == "jpeg" {
@@ -237,6 +248,20 @@ func (s PictureStore) Read(id string, maxSide int) ([]byte, error) {
 		return data, nil
 	}
 	return out.Bytes(), nil
+}
+
+// MovingPicture reports whether data is a picture that may have several frames, which scaling would stop: a GIF, or an animated WebP or PNG.
+func MovingPicture(data []byte) bool {
+	switch {
+	case bytes.HasPrefix(data, []byte("GIF8")):
+		return true
+	case len(data) > 20 && string(data[:4]) == "RIFF" && string(data[8:16]) == "WEBPVP8X":
+		return data[20]&0x02 != 0
+	case bytes.HasPrefix(data, []byte("\x89PNG")):
+		head, _, _ := bytes.Cut(data, []byte("IDAT"))
+		return bytes.Contains(head, []byte("acTL"))
+	}
+	return false
 }
 
 // CopyTo gives the pictures to another session, such as a fork. They share the bytes where the file system can.

@@ -369,14 +369,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 																	if b == nil {
 																		return ""
 																	}
-																	label := b.Provider
-																	if p := app.ProviderByID(b.Provider); p != nil && p.Label != "" {
-																		label = p.Label
-																	}
-																	if b.Model != "" {
-																		return label + " · " + b.Model
-																	}
-																	return label
+																	return screens.BotModel(app, *b)
 																},
 															}
 														},

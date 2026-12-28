@@ -44,15 +44,21 @@ func pluginDirectory(cx *core.Scope, app *state.AppState, installing func() stri
 		return entries.Get()
 	}
 	return core.Group{
-		settingItem(cx, app, "plugins.directory", motion.FormRow{
+		settingItem(cx, app, "plugins.directory", motion.Button{
 			TestID:    "plugin-directory",
-			TitleFunc: func() string { return locales.PluginsFind(cx) },
-			OnPress:   toggle,
-			Control: core.Show{
-				When: busy.Get,
-				Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 16, LineWidth: 2, Tint: colors.Muted} },
-				Else: func(cx *core.Scope) core.Node { return settingsArrow(cx, open.Get) },
-			},
+			LabelFunc: func() string { return locales.PluginsFind(cx) },
+			Expanded:  open.Get,
+			OnPress:   func(core.PressEvent) { toggle() },
+			Style:     core.Style{Direction: core.Column, AlignItems: core.AlignStretch, FocusVisible: ui.FocusRing(-2)},
+			// The row is no button itself: that would add an arrow of its own to this one.
+			Children: []core.Node{motion.FormRow{
+				TitleFunc: func() string { return locales.PluginsFind(cx) },
+				Control: core.Show{
+					When: busy.Get,
+					Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 16, LineWidth: 2, Tint: colors.Muted} },
+					Else: func(cx *core.Scope) core.Node { return settingsArrow(cx, open.Get) },
+				},
+			}},
 		}),
 		core.Each(shown, func(e protocol.PluginCatalogEntry) string { return e.ID },
 			func(cx *core.Scope, item func() protocol.PluginCatalogEntry, _ func() int) core.Node {

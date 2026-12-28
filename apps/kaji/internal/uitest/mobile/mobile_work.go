@@ -122,6 +122,19 @@ func MobileWork(t *testing.T) {
 	app.WaitFor("id:bot-group-composer", 5*time.Second)
 	app.Settle()
 	app.Screenshot("work/group")
+	// A bot made from the group's members joins them, and the page stays.
+	app.Press("id:bot-group-tab-settings")
+	app.Press("id:bot-group-new-bot-btn")
+	app.Press("id:new-bot-tab-scratch")
+	app.Type("id:new-bot-name", "Changelog")
+	app.Press("id:new-bot-create-submit")
+	app.WaitForGone("id:new-bot-dialog", 5*time.Second)
+	app.WaitUntil(8*time.Second, func() bool {
+		gs, err := cl.ListBotGroups(ctx)
+		return err == nil && len(gs) == 1 && len(gs[0].MemberBotIDs) == 3
+	})
+	app.Settle()
+	app.Screenshot("work/group-members")
 	app.Back()
 	app.WaitFor("id:team-groups-page", 3*time.Second)
 	app.Back()

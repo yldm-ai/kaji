@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,8 +25,10 @@ const (
 )
 
 type dingtalkSent struct {
-	Path     string
-	Text     string
+	Path string
+	Text string
+	// Title is that of a message with formatting.
+	Title    string
 	Users    []string
 	Chat     string
 	RobotKey string
@@ -85,9 +88,13 @@ func newFakeDingTalk(t *testing.T) *fakeDingTalk {
 			Text struct {
 				Content string `json:"content"`
 			} `json:"text"`
+			Markdown struct {
+				Title string `json:"title"`
+				Text  string `json:"text"`
+			} `json:"markdown"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
-		f.sent <- dingtalkSent{Path: r.URL.Path, Text: in.Text.Content}
+		f.sent <- dingtalkSent{Path: r.URL.Path, Text: in.Text.Content + in.Markdown.Text, Title: in.Markdown.Title}
 		reply(w, http.StatusOK, map[string]any{"errcode": 0, "errmsg": "ok"})
 	})
 	send := func(w http.ResponseWriter, r *http.Request) {
@@ -101,17 +108,19 @@ func newFakeDingTalk(t *testing.T) *fakeDingTalk {
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		var param struct {
 			Content string `json:"content"`
+			Title   string `json:"title"`
+			Text    string `json:"text"`
 			Photo   string `json:"photoURL"`
 			Media   string `json:"mediaId"`
 			Name    string `json:"fileName"`
 			Type    string `json:"fileType"`
 		}
 		_ = json.Unmarshal([]byte(in.MsgParam), &param)
-		if r.Header.Get("x-acs-dingtalk-access-token") != "t-test" || (in.MsgKey == "sampleText") != (param.Content != "") {
+		if r.Header.Get("x-acs-dingtalk-access-token") != "t-test" || (in.MsgKey == "sampleText") != (param.Content != "") || (in.MsgKey == "sampleMarkdown") != (param.Title != "" && param.Text != "") {
 			reply(w, http.StatusUnauthorized, map[string]any{"code": "InvalidAuthentication"})
 			return
 		}
-		f.sent <- dingtalkSent{Path: r.URL.Path, Text: param.Content, Users: in.Users, Chat: in.Chat, RobotKey: in.RobotCode, Media: strings.TrimSpace(strings.Join([]string{param.Photo + param.Media, param.Name, param.Type}, " "))}
+		f.sent <- dingtalkSent{Path: r.URL.Path, Text: param.Content + param.Text, Title: param.Title, Users: in.Users, Chat: in.Chat, RobotKey: in.RobotCode, Media: strings.TrimSpace(strings.Join([]string{param.Photo + param.Media, param.Name, param.Type}, " "))}
 		reply(w, http.StatusOK, map[string]any{"processQueryKey": "k"})
 	}
 	mux.HandleFunc("POST /v1.0/robot/oToMessages/batchSend", send)
@@ -241,6 +250,38 @@ func TestDingTalkConversation(t *testing.T) {
 	dt.write("manager7", "cid1==", "", "and later?", late)
 	if m := dt.answer(t); m.Path != "/v1.0/robot/oToMessages/batchSend" || len(m.Users) != 1 || m.Users[0] != "manager7" || m.Text != "answer" || m.RobotKey != dingtalkApp {
 		t.Errorf("late answer = %+v", m)
+	}
+}
+
+func TestDingTalkShowsFormatting(t *testing.T) {
+	dt := newFakeDingTalk(t)
+	answers := make(chan string, 4)
+	f, b, conn := dingtalkFixture(t, dt, func(string) string { return <-answers }, protocol.BotConnector{})
+	allowChat(t, f, b, protocol.BotConnectorDingTalk, "manager7")
+	answers <- "## All **good**\n\n- one\n- [two](https://example.com)\n\nfirst\nsecond"
+	dt.write("manager7", "cid1==", "", "how is it?", nil)
+	if m := dt.answer(t); m.Path != "/robot/sendBySession" || m.Title != "All good" || !strings.Contains(m.Text, "- one\n- [two](https://example.com)") || !strings.HasSuffix(m.Text, "first  \nsecond") {
+		t.Errorf("answer = %+v", m)
+	}
+	answers <- "**done**"
+	dt.write("manager7", "cid1==", "", "later", map[string]any{"sessionWebhookExpiredTime": time.Now().Add(-time.Hour).UnixMilli()})
+	if m := dt.answer(t); m.Path != "/v1.0/robot/oToMessages/batchSend" || m.Title != "done" || m.Text != "**done**" {
+		t.Errorf("late answer = %+v", m)
+	}
+	// DingTalk names no code for its Markdown.
+	answers <- "**Run**\n\n```\nls *\n```"
+	dt.write("manager7", "cid1==", "", "and the command?", nil)
+	if m := dt.answer(t); m.Title != "" || m.Text != "**Run**\n\n```\nls *\n```" {
+		t.Errorf("answer with code = %+v", m)
+	}
+
+	// What Kaji itself writes, such as a request for approval, is not formatted.
+	f.svc.chats.mu.Lock()
+	run := f.svc.chats.runs[conn.ID]
+	f.svc.chats.mu.Unlock()
+	f.svc.sendChat(run, conn.ID, chatapp.Address{Chat: "cid1=="}, "# rm -r build\n- *.go")
+	if m := dt.answer(t); m.Title != "" || m.Text != "# rm -r build\n- *.go" {
+		t.Errorf("a request for approval = %+v", m)
 	}
 }
 

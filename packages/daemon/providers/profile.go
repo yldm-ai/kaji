@@ -245,6 +245,9 @@ func withModelFacts(models []protocol.AgentModelDefinition, facts map[string]pro
 		if f.Price != nil {
 			models[i].Price = f.Price
 		}
+		if f.Pictures != nil {
+			models[i].Pictures = f.Pictures
+		}
 	}
 	return models
 }
@@ -344,6 +347,7 @@ func profileModelDefinition(m protocol.ProviderProfileModel, known *protocol.Age
 	if known != nil {
 		md.ContextWindowMaxTokens = known.ContextWindowMaxTokens
 		md.Price = known.Price
+		md.Pictures = known.Pictures
 		md.ThinkingOptions = known.ThinkingOptions
 		md.DefaultThinkingOptionID = known.DefaultThinkingOptionID
 		if md.Description == "" {
