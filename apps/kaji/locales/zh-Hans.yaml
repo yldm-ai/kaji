@@ -3019,6 +3019,10 @@ wsEnvKeyPlaceholder:
   message: 变量名
 wsEnvValPlaceholder:
   message: 变量值
+wsEnvUnused:
+  message: "未使用"
+wsEnvUnusedHint:
+  message: "这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。"
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
 mcpTitle:

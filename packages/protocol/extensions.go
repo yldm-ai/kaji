@@ -748,6 +748,8 @@ type WorkspaceEnvResponse struct {
 	DotEnvPath  string            `json:"dotEnvPath,omitempty"`
 	// DotEnvError says why Env lacks the variables of a .env file that is there but could not be read.
 	DotEnvError string `json:"dotEnvError,omitempty"`
+	// Unused names the variables of .env that terminals, scripts and other processes do not get, because they steer programs, such as PATH: the user sets those in Kaji, a repository cannot.
+	Unused []string `json:"unused,omitempty"`
 	// Secrets names the secrets in effect for the workspace, which processes get over Env; never their values.
 	Secrets []SecretInfo `json:"secrets,omitempty"`
 }
