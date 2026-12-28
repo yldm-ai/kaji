@@ -40,6 +40,10 @@ type chatChoice struct {
 
 // ask opens the first thing the session waits for, and closes the one that is settled.
 func (c *chat) ask() {
+	if c.lost {
+		c.prompt = nil // nothing can be answered now
+		return
+	}
 	var id string
 	for _, p := range c.session.PendingPermissions {
 		if !c.settled[p.ID] {

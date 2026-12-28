@@ -18,7 +18,7 @@ import (
 
 // chatHost records what the chat asks of the session's host.
 type chatHost struct {
-	sent        []string
+	sent, ids   []string
 	stopped     int
 	permissions []protocol.PermissionResponseRequest
 	answers     []protocol.QuestionAnswerRequest
@@ -26,7 +26,7 @@ type chatHost struct {
 }
 
 func (h *chatHost) SendMessage(_ context.Context, req protocol.SendSessionMessageRequest) (protocol.SessionSnapshot, error) {
-	h.sent = append(h.sent, req.Text)
+	h.sent, h.ids = append(h.sent, req.Text), append(h.ids, req.ClientMessageID)
 	return protocol.SessionSnapshot{}, h.err
 }
 
@@ -85,7 +85,7 @@ func (x *chatTest) run(cmd tea.Cmd) {
 	case nil:
 	case tea.QuitMsg:
 		x.left = true
-	case chatPrinted, chatDone:
+	case chatPrinted, chatDone, chatBack, chatStillGone, chatEnded:
 		x.send(msg)
 	default:
 		// Batches and sequences are lists of commands, and a printed line is a message with its text.

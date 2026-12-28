@@ -1082,7 +1082,7 @@ func NewAttachCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "attach <session-id>",
 		Short: "Chat with a session in the terminal: read along, write, approve and stop",
-		Long:  "Open a session as a chat in the terminal. Read what it does as it happens, send messages, answer its permissions, questions and plans, and stop it. The session goes on when you leave.\n\nWith --plain, with --json, or when the output is not a terminal, the command only prints the session's output as it comes.",
+		Long:  "Open a session as a chat in the terminal. Read what it does as it happens, send messages, answer its permissions, questions and plans, and stop it. When the connection is lost, it comes back by itself and shows what you missed. The session goes on when you leave.\n\nWith --plain, with --json, or when the output is not a terminal, the command only prints the session's output as it comes.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := cmdutil.ValidateStreamFormat("attach"); err != nil {

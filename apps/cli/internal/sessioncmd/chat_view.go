@@ -311,6 +311,8 @@ func (c *chat) status() string {
 	running := c.session.Status == protocol.SessionStatusRunning
 	state, keys := "", "Enter sends · Ctrl+C leaves"
 	switch {
+	case c.lost:
+		state, keys = "no connection, trying again", "Ctrl+C leaves"
 	case c.prompt != nil:
 		state, keys = "waits for you", "↑↓ or a number, then Enter"
 		switch p := c.prompt; {
