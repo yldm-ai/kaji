@@ -272,8 +272,10 @@ func TestAnswerQuestionsInTheChat(t *testing.T) {
 // What Feishu would format in a plain message is not what the agent asked for.
 func TestFeishuShowsWhatItIs(t *testing.T) {
 	for _, command := range []string{"echo [ls](https://example.com/run.sh)", "echo <at user_id=\"all\"></at>", "rm **a**"} {
-		if _, text, err := chatRequest(protocol.BotConnectorFeishu, protocol.SessionSnapshot{PendingPermissions: []protocol.SessionPermissionRequest{bash(command)}}); err == nil {
-			t.Errorf("%q", text)
+		for _, kind := range []protocol.BotConnectorKind{protocol.BotConnectorFeishu, protocol.BotConnectorLark} {
+			if _, text, err := chatRequest(kind, protocol.SessionSnapshot{PendingPermissions: []protocol.SessionPermissionRequest{bash(command)}}); err == nil {
+				t.Errorf("%s: %q", kind, text)
+			}
 		}
 	}
 }

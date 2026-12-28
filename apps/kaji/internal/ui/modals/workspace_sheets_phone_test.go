@@ -30,7 +30,7 @@ func startSheets(t *testing.T, url string, size core.Size, scale float32) (*nsgo
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
 		navigation.Mount(st)
 		return core.View{Style: phone.Fill, Children: []core.Node{
-			workspaceRenameDialog(cx, st), labelManagerDialog(cx, st), snoozeCustomDialog(cx, st), archiveConfirmDialog(cx, st), bulkArchiveDialog(cx, st), dirtyCloseDialog(cx, st), resourceEndDialog(cx, st), titleRegenerateDialog(cx, st), sessionMoveDialog(cx, st), workspaceMirrorDialog(cx, st),
+			workspaceRenameDialog(cx, st), labelManagerDialog(cx, st), snoozeCustomDialog(cx, st), archiveConfirmDialog(cx, st), signInLinkDialog(cx, st), bulkArchiveDialog(cx, st), dirtyCloseDialog(cx, st), resourceEndDialog(cx, st), titleRegenerateDialog(cx, st), sessionMoveDialog(cx, st), workspaceMirrorDialog(cx, st),
 		}}
 	}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(core.IdiomPhone), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en", FontScale: scale}))
 	return app, st
@@ -150,6 +150,9 @@ func TestWorkspaceSheetsFitSmallPhone(t *testing.T) {
 		}, func() { st.LabelManagerOpen.Set(false) }, []string{"label-row-backend", "label-row-customer", "label-name-input", "label-color-violet", "label-color-blue", "label-create-btn"}},
 		{"snooze", "snooze-custom-dialog", func() { st.Shell.SnoozeCustomWS.Set("w") }, func() { st.Shell.SnoozeCustomWS.Set("") }, []string{"snooze-custom-time", "snooze-custom-save"}},
 		{"archive", "archive-confirm-dialog", func() { st.ArchiveConfirmWS.Set(&worktree) }, func() { st.ArchiveConfirmWS.Set(nil) }, []string{"archive-confirm-keep", "archive-confirm-delete"}},
+		{"sign-in", "sign-in-link", func() {
+			st.SignInLink.Set(&state.SignInLink{URL: "https://auth.example.com/authorize", Site: "auth.example.com", Computer: "Workstation in the office", Port: 1455})
+		}, func() { st.SignInLink.Set(nil) }, []string{"sign-in-link-system"}},
 		{"bulk", "bulk-archive-dialog", func() {
 			st.Shell.BulkArchiveRisks.Set([]state.ArchiveRisk{state.WorkspaceArchiveRisk(worktree), {Workspace: protocol.Workspace{ID: "x", Title: "Nothing to lose"}}})
 		}, func() { st.Shell.BulkArchiveRisks.Set(nil) }, []string{"bulk-archive-confirm"}},

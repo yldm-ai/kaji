@@ -304,3 +304,43 @@ func TestBoardPermissions(t *testing.T) {
 		t.Error("start_board_card needs workspace.manage")
 	}
 }
+
+// A card whose board names no provider runs on the agent of its project, and on the daemon's default provider when the project has none.
+func TestBoardCardRunsOnTheAgentOfItsProject(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientID: "boards-agent"}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cl.Close() })
+	proj := boardTestRepo(t, ctx, cl)
+	if got, want := (boardOps{d}).DefaultAgent(proj.ID), (protocol.ProjectAgent{Provider: d.cfgMgr.Config().DefaultProvider}); got != want {
+		t.Fatalf("without an agent of its own the project runs %+v, want %+v", got, want)
+	}
+	proj.Agent = protocol.ProjectAgent{Provider: " demo ", Model: "kaji-careful"}
+	saved, err := cl.UpdateProject(ctx, proj)
+	if err != nil || saved.Agent != (protocol.ProjectAgent{Provider: "demo", Model: "kaji-careful"}) {
+		t.Fatalf("the project keeps the agent %+v: %v", saved.Agent, err)
+	}
+	boards, err := cl.ListBoards(ctx, proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, err := cl.UpsertBoardCard(ctx, protocol.BoardCard{BoardID: boards[0].ID, Title: "Summarize readme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: card.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := cl.GetSession(ctx, started.SessionID); err != nil || s.Provider != "demo" || s.Model != "kaji-careful" {
+		t.Fatalf("the card runs on %s %s: %v", s.Provider, s.Model, err)
+	}
+	proj.Agent = protocol.ProjectAgent{Model: "kaji-careful"}
+	if saved, err = cl.UpdateProject(ctx, proj); err != nil || saved.Agent != (protocol.ProjectAgent{}) {
+		t.Fatalf("a model without an agent is kept as %+v: %v", saved.Agent, err)
+	}
+}

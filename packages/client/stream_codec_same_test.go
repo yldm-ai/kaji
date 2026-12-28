@@ -69,7 +69,7 @@ func (d jsonDocs) value(t reflect.Type) string {
 			return d.pick("null", "True", "tru", `"true"`, "1", "truefalse")
 		}
 		return d.pick("true", "false")
-	case reflect.Int, reflect.Int64, reflect.Uint8:
+	case reflect.Int, reflect.Int64, reflect.Uint8, reflect.Float64:
 		return d.number()
 	}
 	if d.unusual() {
@@ -84,6 +84,16 @@ func (d jsonDocs) value(t reflect.Type) string {
 			all[i] = d.space() + d.value(t.Elem()) + d.space()
 		}
 		return "[" + strings.Join(all, ",") + "]"
+	case reflect.Map:
+		if t.Key().Kind() == reflect.String && t.Elem().Kind() == reflect.String {
+			n := d.IntN(3)
+			all := make([]string, n)
+			for i := range all {
+				all[i] = d.space() + d.str() + d.space() + ":" + d.space() + d.str() + d.space()
+			}
+			return "{" + strings.Join(all, ",") + "}"
+		}
+		return d.pick("{}", `{"a":1}`, "null")
 	case reflect.Struct:
 		return d.object(t)
 	default:
@@ -196,6 +206,9 @@ func TestFastReadersReadLikeEncodingJSON(t *testing.T) {
 	readsLikeJSON(t, parseFastFetchTimelineResponse)
 	readsLikeJSON(t, parseFastTerminalInfo)
 	readsLikeJSON(t, parseFastFileUpdate)
+	readsLikeJSON(t, parseFastCheckoutStatusEvent)
+	readsLikeJSON(t, parseFastWorkspace)
+	readsLikeJSON(t, parseFastSessionSnapshot)
 	type sessionDeleted struct {
 		SessionID string `json:"sessionId"`
 	}

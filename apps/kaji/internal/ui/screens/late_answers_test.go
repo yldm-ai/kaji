@@ -258,6 +258,44 @@ func TestGitHubAccountsOfTheHostBefore(t *testing.T) {
 	}
 }
 
+// TestPausedWorkflowSaysSoAndResumes shows a workflow that was paused with its project, which an edit leaves paused and the button starts again.
+func TestPausedWorkflowSaysSoAndResumes(t *testing.T) {
+	paused := protocol.WorkflowSpec{ID: "nightly", Name: "Nightly", Cwd: "/site", Trigger: "cron:0 3 * * *", YAMLSource: "name: Nightly", Steps: []protocol.WorkflowStep{{ID: "a", Kind: "shell"}}, Paused: true}
+	running := paused
+	running.ID, running.Name, running.Paused = "hourly", "Hourly", false
+	list := []protocol.WorkflowSpec{paused, running}
+	r := fakehost.Start(t, func(h *fakehost.Host) {
+		h.Always(protocol.MsgWorkflowListReq, list)
+		h.Always(protocol.MsgWorkflowSaveReq, paused)
+	}, func(cx *core.Scope, s *state.AppState) core.Node {
+		_, body := workflowsTab(cx, s)
+		return body
+	})
+	r.State.Workflows.Set(list)
+	r.WaitFor("text:1 step · cron:0 3 * * * · Paused", 5*time.Second)
+	if r.Exists("id:wf-resume-hourly") {
+		t.Fatal("a workflow that is not paused can be resumed")
+	}
+	saved := func(n int) (wf protocol.WorkflowSpec) {
+		t.Helper()
+		r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgWorkflowSaveReq)) == n })
+		if err := json.Unmarshal(r.Host.Got(protocol.MsgWorkflowSaveReq)[n-1], &wf); err != nil {
+			t.Fatal(err)
+		}
+		return wf
+	}
+	r.Press("role:button YAML Workflow Editor >> nth=0")
+	r.WaitFor("id:workflow-save-btn", 5*time.Second)
+	r.Press("id:workflow-save-btn")
+	if got := saved(1); got.ID != "nightly" || !got.Paused {
+		t.Fatalf("an edit started the workflow again: %+v", got)
+	}
+	r.Press("id:wf-resume-nightly")
+	if got := saved(2); got.ID != "nightly" || got.Paused || len(got.Steps) != 1 || got.Cwd != "/site" {
+		t.Fatalf("resumed: %+v", got)
+	}
+}
+
 // TestSavedFormLeavesTheNextOneOpen opens another schedule, workflow or plugin while the host still saves the first.
 func TestSavedFormLeavesTheNextOneOpen(t *testing.T) {
 	tab := func(page func(*core.Scope, *state.AppState) (core.Node, core.Node)) func(*core.Scope, *state.AppState) core.Node {

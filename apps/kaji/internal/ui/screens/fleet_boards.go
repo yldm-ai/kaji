@@ -334,11 +334,6 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							autoRun, autoRunPressed, autoRunFailed := PressedSwitch(cx, func() bool { return current().AutoRun.Enabled })
 							// A press on one board says nothing about the next one shown.
-							// On touch each stepper button is a 44-point square, which 96 points would clip the + of (https://github.com/nsgo-dev/nsgo/issues/3469).
-							concurrencyWidth := core.Pt(96)
-							if ui.Touch(cx) {
-								concurrencyWidth = core.Pt(130)
-							}
 							boardID := core.NewMemo(cx, func() string { return current().ID })
 							cx.Effect(func() {
 								boardID.Get()
@@ -401,7 +396,7 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 											Max:       protocol.MaxBoardAutoRunConcurrency,
 											Step:      1,
 											LabelFunc: func() string { return locales.BoardConcurrency(cx) },
-											Style:     core.Style{Width: concurrencyWidth},
+											Style:     core.Style{Width: core.Pt(96)},
 										}
 									}},
 									motion.IconButton{
@@ -622,7 +617,7 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 					motion.Input{TestID: "board-base-branch", Value: baseBranch.Get, OnChange: baseBranch.Set, LabelFunc: func() string { return locales.BoardBaseBranch(cx) }, PlaceholderFunc: func() string { return locales.BoardBaseBranch(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}},
 				},
 			},
-			boardSessionPickers(cx, app, "board", session, func() protocol.Board { return protocol.Board{} }),
+			boardSessionPickers(cx, app, "board", session, func() protocol.Board { return app.Boards.Inherited(protocol.Board{ProjectID: bd.ProjectID}) }),
 			core.Show{
 				When: app.Boards.HasPause,
 				Then: func(cx *core.Scope) core.Node {
@@ -729,7 +724,7 @@ func boardDeleteDialog(cx *core.Scope, app *state.AppState, bd protocol.Board, o
 // boardSession is what the cards of a board, or one card, start their sessions with while it is edited.
 type boardSession struct{ provider, model, mode, thinking *core.Signal[string] }
 
-// boardSessionPickers picks a provider and one of its models, modes and thinking levels; empty values fall back to the board's, or the daemon's default provider. inherited is the board whose provider and model empty ones stand for, empty itself for the defaults.
+// boardSessionPickers picks a provider and one of its models, modes and thinking levels; empty values fall back to the board's, the agent of its project, or the daemon's default provider. inherited is the board whose provider and model empty ones stand for.
 func boardSessionPickers(cx *core.Scope, app *state.AppState, idPrefix string, session boardSession, inherited func() protocol.Board) core.Node {
 	selected := func() protocol.ProviderSnapshotEntry {
 		return app.Boards.CardProvider(session.provider.Get(), inherited().Provider)
@@ -864,7 +859,7 @@ func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 		Children: []core.Node{
 			motion.Input{TestID: "board-card-title", Value: title.Get, OnChange: title.Set, PlaceholderFunc: func() string { return locales.BoardCardTitle(cx) }, LabelFunc: func() string { return locales.BoardCardTitle(cx) }},
 			motion.Input{TestID: "board-card-prompt", Value: prompt.Get, OnChange: prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.BoardCardPrompt(cx) }, LabelFunc: func() string { return locales.BoardCardPrompt(cx) }},
-			boardSessionPickers(cx, app, "board-card", session, func() protocol.Board { bd, _ := app.Boards.Current(); return bd }),
+			boardSessionPickers(cx, app, "board-card", session, func() protocol.Board { bd, _ := app.Boards.Current(); return app.Boards.Inherited(bd) }),
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4},
 				Children: []core.Node{

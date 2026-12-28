@@ -15,8 +15,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
+	"github.com/cenkalti/backoff/v5"
 	"github.com/charmbracelet/colorprofile"
-	"github.com/google/uuid"
 	"golang.org/x/term"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -46,25 +46,13 @@ func chatInTerminal() bool {
 	return !cmdutil.StructuredOutput() && os.Getenv("TERM") != "dumb" && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 }
 
-// runChat shows the session as a chat until the user leaves or the connection ends.
+// runChat shows the session as a chat until the user leaves. It comes back by itself when the connection is lost.
 func runChat(ctx context.Context, cl *client.Client, watch *sessionWatch, session protocol.SessionSnapshot, rows []protocol.TimelineRow) error {
-	p := tea.NewProgram(newChat(cl, session, rows), tea.WithContext(ctx))
-	done := make(chan struct{})
-	defer close(done)
-	go func() {
-		for {
-			select {
-			case <-done:
-				return
-			case <-watch.notify:
-				evs, discErr := watch.drain()
-				p.Send(chatEvents{events: evs, err: discErr})
-				if discErr != nil {
-					return
-				}
-			}
-		}
-	}()
+	dial, hangUp := chatDialer(ctx, session.ID, cl)
+	defer hangUp()
+	c := newChat(cl, session, rows)
+	c.watch, c.dial = watch, dial
+	p := tea.NewProgram(c, tea.WithContext(ctx))
 	end, err := p.Run()
 	if err != nil && !errors.Is(err, tea.ErrInterrupted) && ctx.Err() == nil {
 		return err
@@ -96,20 +84,30 @@ type (
 
 // chatRow is a row the session still works on.
 type chatRow struct {
-	seq  int64
-	item protocol.TimelineItem
-	text string
+	seq           int64
+	item          protocol.TimelineItem
+	text          string
+	renderedText  string
+	renderedOut   string
+	renderedWidth int
+	renderedDark  bool
+	hasRendered   bool
 }
 
 // chat is the model of the terminal chat. Finished rows are printed above it into the terminal's own scrollback; it draws only what still changes, the open question and the message box.
 type chat struct {
 	conn    chatConn
+	watch   *sessionWatch
+	dial    func(after int64) (chatLink, error) // connects again, with the rows after a sequence
+	retry   backoff.BackOff
+	lost    bool // no connection to the host now
 	session protocol.SessionSnapshot
 	history []protocol.TimelineRow
 
 	input   textarea.Model
 	live    []*chatRow
 	shown   map[int64]string // what a finished row looked like when it was printed
+	last    int64            // sequence of the newest row
 	lines   []string
 	busy    bool // lines are on their way to the terminal
 	prompt  *chatPrompt
@@ -121,6 +119,7 @@ type chat struct {
 	styles        chatStyles
 	markdown      *chatMarkdown
 
+	unsure   chatMessage // the last message that failed
 	notice   string
 	stopAt   time.Time // of the first Esc
 	ticking  bool
@@ -143,14 +142,14 @@ func newChat(conn chatConn, session protocol.SessionSnapshot, history []protocol
 	in.DynamicHeight, in.MinHeight, in.MaxHeight, in.MaxContentHeight = true, 1, 8, 100_000
 	in.CharLimit = 0
 	in.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("shift+enter", "alt+enter", "ctrl+j"))
-	c := &chat{conn: conn, session: session, history: history, input: in, shown: map[int64]string{}, settled: map[string]bool{}, dark: true, profile: colorprofile.TrueColor, now: time.Now}
+	c := &chat{conn: conn, session: session, history: history, input: in, shown: map[int64]string{}, settled: map[string]bool{}, dark: true, profile: colorprofile.TrueColor, now: time.Now, retry: newChatRetry()}
 	c.input.Focus()
 	c.restyle()
 	return c
 }
 
 func (c *chat) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return chatColorsLate{} }))
+	return tea.Batch(c.listen(), tea.RequestBackgroundColor, tea.Tick(200*time.Millisecond, func(time.Time) tea.Msg { return chatColorsLate{} }))
 }
 
 func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -170,9 +169,21 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case chatEvents:
 		c.take(msg.events)
 		if msg.err != nil {
-			c.err = msg.err
-			return c, c.leave()
+			cmd = c.lose(msg.err)
+			break
 		}
+		cmd = c.listen()
+	case chatStillGone:
+		c.notice = msg.err.Error()
+		cmd = tea.Tick(c.retry.NextBackOff(), func(time.Time) tea.Msg { return chatRetry{} })
+	case chatRetry:
+		cmd = c.reach()
+	case chatBack:
+		c.resume(msg.link)
+		cmd = c.listen()
+	case chatEnded:
+		c.err = msg.err
+		return c, c.leave()
 	case chatPrinted:
 		c.busy = false
 	case chatTick:
@@ -206,11 +217,14 @@ func (c *chat) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (c *chat) open() {
 	c.print(c.styles.title.Render(chatText(cmp.Or(c.session.Title, c.session.ID))) + "\n" + c.styles.dim.Render(chatText(c.session.Cwd)))
 	rows := c.history
-	c.history = nil
 	if n := len(rows) - chatHistoryRows; n > 0 {
 		rows = rows[n:]
 		c.print(c.styles.dim.Render("Earlier: kaji logs " + c.session.ID))
 	}
+	if len(c.history) > 0 {
+		c.last = c.history[len(c.history)-1].Sequence
+	}
+	c.history = nil
 	for i := range rows {
 		c.row(&rows[i], "")
 	}
@@ -280,6 +294,7 @@ func mergeChatRow(rows []protocol.TimelineRow, row protocol.TimelineRow) []proto
 
 // row shows a row: below while it changes, and in the scrollback once it is finished.
 func (c *chat) row(row *protocol.TimelineRow, delta string) {
+	c.last = max(c.last, row.Sequence)
 	i := slices.IndexFunc(c.live, func(r *chatRow) bool { return r.seq == row.Sequence })
 	if row.Retired {
 		if i >= 0 {
@@ -390,8 +405,12 @@ func (c *chat) press(k tea.KeyPressMsg) (quit, handled bool, cmd tea.Cmd) {
 			return true, true, nil
 		}
 		return false, false, nil
+	case "enter":
+		if c.lost {
+			return false, true, nil // the message stays in its box
+		}
 	case "esc":
-		if c.session.Status != protocol.SessionStatusRunning {
+		if c.lost || c.session.Status != protocol.SessionStatusRunning {
 			return false, true, nil
 		}
 		if c.stopAt.IsZero() || c.now().Sub(c.stopAt) > chatStopWindow {
@@ -421,11 +440,12 @@ func (c *chat) send() tea.Cmd {
 	}
 	c.input.Reset()
 	c.notice = ""
-	req := protocol.SendSessionMessageRequest{SessionID: c.session.ID, Text: text, ClientMessageID: uuid.NewString()}
+	req := protocol.SendSessionMessageRequest{SessionID: c.session.ID, Text: text, ClientMessageID: c.messageID(text)}
 	return c.do("Could not send the message", func(ctx context.Context) error {
 		_, err := c.conn.SendMessage(ctx, req)
 		return err
 	}, func() {
+		c.unsure = chatMessage{req.ClientMessageID, text}
 		if c.input.Value() == "" {
 			c.input.SetValue(text)
 		}

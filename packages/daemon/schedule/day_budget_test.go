@@ -45,7 +45,7 @@ func TestDueRunsWaitForTheBudgetOfTheDay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 	if snap, _ := f.sessions.Get(run.SessionID); snap.Labels[protocol.LabelAutomation] != "" {
 		t.Fatalf("a run of the user counts as an automation: %v", snap.Labels)
 	}
@@ -54,7 +54,7 @@ func TestDueRunsWaitForTheBudgetOfTheDay(t *testing.T) {
 	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.Deferred != nil })
 	limit.Store(9)
 	f.sessions.AutomationLimitChanged()
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 2 && s.Deferred == nil })
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 && s.Deferred == nil })
 	automatic := 0
 	for _, r := range f.runs(t, sc.ID) {
 		if snap, _ := f.sessions.Get(r.SessionID); snap.Labels[protocol.LabelAutomation] == protocol.AutomationBySchedule {

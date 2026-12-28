@@ -1235,6 +1235,10 @@ var credentialValue = regexp.MustCompile(`(?i)\b(?:bearer|basic|token)\s+[A-Za-z
 // mayContainCredential is an exact necessary-condition pre-filter for credentialValue:
 // every match contains a known prefix (bearer/basic/token + whitespace, gh[pousr]_, github_pat_, glpat-, xox[abposr]-, sk-, or AKIA).
 func mayContainCredential(v string) bool {
+	// The pattern also takes ſ for an s and the Kelvin sign for a k.
+	if strings.Contains(v, "\u017f") || strings.Contains(v, "\u212a") {
+		return true
+	}
 	n := len(v)
 	if n < 11 {
 		return false

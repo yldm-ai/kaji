@@ -26,7 +26,7 @@ On a machine that is only reached over SSH there was no way to work with a sessi
 - `kaji attach` in a terminal now takes the keyboard. Who only wants to watch uses `--plain` or `kaji logs --follow`.
 - The chat starts with the last 60 rows; `kaji logs` has all.
 - Starting a session, choosing its model and attaching files stay with `kaji run` and `kaji send`.
-- When the connection ends the chat ends with the error; it does not reconnect.
+- When the connection ends the chat comes back by itself, see [the note on that](2026-12-28-the-terminal-chat-comes-back.md); with `--plain` the command ends with the error.
 
 ## Verification
 

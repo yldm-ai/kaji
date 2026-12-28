@@ -113,6 +113,14 @@ func (v View) list(cx *core.Scope) core.Node {
 	})
 	cx.Cleanup(func() { sh.FreezeSidebar(state.FreezePointer|state.FreezeFocus|state.FreezeModifier, false) })
 
+	searching := func() bool { return app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) != "" }
+	sessionsOnly := core.NewSignal(cx, false)
+	hits := core.NewMemoFunc(cx, func() []sessionHit {
+		if !searching() {
+			return nil
+		}
+		return matchingSessions(app.SidebarFilter.Get(), sections.Get(), app.Sessions.Get())
+	}, slices.Equal)
 	list := core.View{
 		TestID: "left-sidebar",
 		Style: core.Style{
@@ -131,7 +139,10 @@ func (v View) list(cx *core.Scope) core.Node {
 			motion.QuietSky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss),
 			projectHint(cx, app),
 			filterRow(cx, app, filterShown),
-			workbenchGroups(cx, app),
+			core.Show{When: searching, Then: func(cx *core.Scope) core.Node {
+				cx.Cleanup(func() { sessionsOnly.Set(false) })
+				return searchScopes(cx, app, sessionsOnly, hits.Get)
+			}, Else: func(cx *core.Scope) core.Node { return workbenchGroups(cx, app) }},
 			// The label the list is filtered by, clearable wherever the filter came from (the list's options, a chip on a row or the workspace header).
 			shellkit.LabelFilterChip(cx, app),
 
@@ -140,52 +151,57 @@ func (v View) list(cx *core.Scope) core.Node {
 				TestID: "sidebar-scroll",
 				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
-					core.View{
-						TestID:    "sidebar-list",
-						Focusable: func() bool { return true },
-						LabelFunc: func() string { return locales.NavWorkspaces(cx) },
-						Style:     core.Style{Padding: core.Edges{Top: 2, Right: 8, Bottom: 12, Left: 8}, Gap: 2, CornerRadius: 8},
-						StyleFunc: func() core.Style {
-							// The row the keys act on shows the focus. A ring around the list is for one without rows, inside it, as the scrolling clips what lies outside.
-							if cursor.Get() != "" {
-								return core.Style{}
-							}
-							return core.Style{FocusVisible: ui.FocusRing(-2)}
-						},
-						OnMouseEnter: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, true) },
-						OnMouseLeave: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, false) },
-						OnFocusIn: func() {
-							listFocused.Set(true)
-							sh.FreezeSidebar(state.FreezeFocus, true)
-						},
-						OnFocusOut: func() {
-							listFocused.Set(false)
-							sh.FreezeSidebar(state.FreezeFocus, false)
-						},
-						Children: []core.Node{
-							core.Show{
-								When: listFocused.Get,
-								Then: func(cx *core.Scope) core.Node {
-									return shortcuts.ListBindings(app, state.ListSidebar, func(id string) { sh.RunSidebarKey(id) })
-								},
+					core.Show{When: searching, Then: func(cx *core.Scope) core.Node {
+						return sessionResults(cx, app, sessionsOnly.Get, hits.Get, v.OnDismiss)
+					}},
+					core.Show{When: func() bool { return !sessionsOnly.Get() }, Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							TestID:    "sidebar-list",
+							Focusable: func() bool { return true },
+							LabelFunc: func() string { return locales.NavWorkspaces(cx) },
+							Style:     core.Style{Padding: core.Edges{Top: 2, Right: 8, Bottom: 12, Left: 8}, Gap: 2, CornerRadius: 8},
+							StyleFunc: func() core.Style {
+								// The row the keys act on shows the focus. A ring around the list is for one without rows, inside it, as the scrolling clips what lies outside.
+								if cursor.Get() != "" {
+									return core.Style{}
+								}
+								return core.Style{FocusVisible: ui.FocusRing(-2)}
 							},
-							core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
-							botsSidebarSection(cx, app, v.OnDismiss),
-							core.Show{
-								When: isEmpty,
-								Then: func(cx *core.Scope) core.Node {
-									return core.Show{When: func() bool { return !app.Home.Starting() }, Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) }}
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, sidebar.EqualSidebarSection,
-										func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
-											return sidebarSection(cx, app, item, lv)
-										})
-								},
+							OnMouseEnter: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, true) },
+							OnMouseLeave: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, false) },
+							OnFocusIn: func() {
+								listFocused.Set(true)
+								sh.FreezeSidebar(state.FreezeFocus, true)
 							},
-							otherHostWorkspaces(cx, app, v.OnDismiss),
-						},
-					},
+							OnFocusOut: func() {
+								listFocused.Set(false)
+								sh.FreezeSidebar(state.FreezeFocus, false)
+							},
+							Children: []core.Node{
+								core.Show{
+									When: listFocused.Get,
+									Then: func(cx *core.Scope) core.Node {
+										return shortcuts.ListBindings(app, state.ListSidebar, func(id string) { sh.RunSidebarKey(id) })
+									},
+								},
+								core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
+								botsSidebarSection(cx, app, v.OnDismiss),
+								core.Show{
+									When: isEmpty,
+									Then: func(cx *core.Scope) core.Node {
+										return core.Show{When: func() bool { return !app.Home.Starting() }, Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) }}
+									},
+									Else: func(cx *core.Scope) core.Node {
+										return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, sidebar.EqualSidebarSection,
+											func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
+												return sidebarSection(cx, app, item, lv)
+											})
+									},
+								},
+								otherHostWorkspaces(cx, app, v.OnDismiss),
+							},
+						}
+					}},
 				},
 			},
 
@@ -475,7 +491,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace an empty circle.
 	summary := lv.idx.SummaryFor(cx, wsID)
 	title := core.NewMemo(cx, func() string {
-		if app.Workbench() {
+		if app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) == "" {
 			return desktopRowTitle(item(), summary().RowSessionTitle)
 		}
 		return item().Title

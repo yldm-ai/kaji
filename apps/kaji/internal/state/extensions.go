@@ -217,6 +217,7 @@ func (s *AppState) UsesProfile(p protocol.SessionProfile) bool {
 func (s *AppState) ApplyProfile(p protocol.SessionProfile) {
 	ag := s.SelectedSession()
 	if ag == nil {
+		s.draftChosen = true
 		s.SelectedProfileID.Set(p.ID)
 		if p.Provider != "" && p.Provider != s.ComposerProvider.GetUntracked() {
 			// The model and options chosen so far belong to the previous provider.

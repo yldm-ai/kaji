@@ -29,6 +29,7 @@ const (
 	dingtalkStore = "https://oapi.dingtalk.com"
 	// dingtalkLimit stays below the 20,000 bytes that DingTalk takes in one message, also for Chinese.
 	dingtalkLimit   = 5000
+	dingtalkTitle   = 60
 	dingtalkTimeout = 30 * time.Second
 	// dingtalkEarly is how long before its end a token or an answer address is no longer used.
 	dingtalkEarly = time.Minute
@@ -292,6 +293,31 @@ func (d *dingtalk) replyURL(chat string) string {
 
 func (d *dingtalk) Send(ctx context.Context, to Address, text string) error {
 	for _, part := range split(text, dingtalkLimit) {
+		if err := withRetry(ctx, func() error { return d.send(ctx, to, part) }, dingtalkAgain); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SendAnswer sends text with its Markdown. A part that DingTalk would not show whole goes as plain text.
+func (d *dingtalk) SendAnswer(ctx context.Context, to Address, text string) error {
+	for _, part := range splitMarkdown(text, dingtalkLimit) {
+		if md, ok := asMarkdown(part, dingtalkShows); ok {
+			body := map[string]string{"title": cmp.Or(firstWords(part, dingtalkTitle), "Kaji"), "text": md}
+			err := withRetry(ctx, func() error {
+				if address := d.replyURL(to.Chat); address != "" {
+					return d.call(ctx, address, "", map[string]any{"msgtype": "markdown", "markdown": body}, nil)
+				}
+				return d.sendAsRobot(ctx, to, "sampleMarkdown", body)
+			}, dingtalkAgain)
+			if err == nil {
+				continue
+			}
+			if later, _ := dingtalkAgain(err); later {
+				return err
+			}
+		}
 		if err := withRetry(ctx, func() error { return d.send(ctx, to, part) }, dingtalkAgain); err != nil {
 			return err
 		}

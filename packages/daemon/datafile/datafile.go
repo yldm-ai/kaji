@@ -51,7 +51,7 @@ var moved = append([]string{databaseName + "-wal", databaseName + "-shm", databa
 // hostSettings are the keys of config.yaml about one computer: how it is reached, what it may be used for, its folders and network, and where it reports to.
 var hostSettings = []string{
 	"listen_addr", "require_protected_security", "password_hash", "serve_web_ui", "web_ui", "hostnames", "addresses", "cors_allowed_origins",
-	"remote_desktop", "session_computer_use", "placement", "private_hosts", "proxy", "worktrees", "projects",
+	"remote_desktop", "session_computer_use", "placement", "private_hosts", "tailnet_entry", "proxy", "worktrees", "projects",
 	"event_webhook", "control_center", "pull_request_events", "rollout", "cloud", "cloud_pool",
 }
 

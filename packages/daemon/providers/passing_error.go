@@ -2,6 +2,8 @@
 
 package providers
 
+import "strings"
+
 // maxPassingErrorText bounds how much of an error is read, from its end: some agents fail with everything they wrote to stderr, and what ended the turn comes last.
 const maxPassingErrorText = 1000
 
@@ -235,7 +237,7 @@ func matchesPassingErrorText(s string) bool {
 
 // matchesRefusedErrorText matches the words of a refused account, sign-in or model.
 func matchesRefusedErrorText(s string) bool {
-	return matchesSignInErrorText(s) || matchesRefusedModelText(s)
+	return matchesSignInErrorText(s) || matchesRefusedModelText(s) || strings.Contains(s, everyAPIUsedUp) || strings.Contains(s, everyAPIRefused)
 }
 
 // matchesSignInErrorText matches the words of a missing or refused sign-in in a single zero-alloc pass.

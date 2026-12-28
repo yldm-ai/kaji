@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/yuin/goldmark/ast"
 )
 
 func TestTelegramBlocks(t *testing.T) {
@@ -52,6 +54,36 @@ func TestDiscordMarkdown(t *testing.T) {
 		if got := discordMarkdown(c.text); got != c.want {
 			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestAsMarkdown(t *testing.T) {
+	const nothing = ""
+	for _, c := range []struct{ name, text, feishu, dingtalk string }{
+		{"words", "a\nb", nothing, nothing},
+		{"lines", "**a**\nb\n\nc", "**a**  \nb\n\nc", "**a**  \nb\n\nc"},
+		{"list and quote", "- a\n  - *b*\n\n> c\n> d", "- a\n  - *b*\n\n> c  \n> d", "- a\n  - *b*\n\n> c  \n> d"},
+		{"code", "```go\na\nb\n```", "```go\na\nb\n```", nothing},
+		{"word of code", "run `ls -l`", "run `ls -l`", "run `ls -l`"},
+		{"word of code with a star", "run `ls *`", "run `ls *`", nothing},
+		{"table", "| a |\n|---|\n| b |", "| a |\n|---|\n| b |", nothing},
+		{"struck", "~~a~~", "~~a~~", nothing},
+		{"link", "[a](https://example.com)", "[a](https://example.com)", "[a](https://example.com)"},
+		{"link into an app", "**a** [b](dtmd://dingtalkclient/sendMessage?content=yes)", nothing, nothing},
+		{"picture", "**a** ![b](https://example.com/b.png)", nothing, nothing},
+		{"HTML", "**a** <font color=red>b</font>", nothing, nothing},
+		{"underlined heading", "a\n---\n\nb", nothing, nothing},
+	} {
+		got, _ := asMarkdown(c.text, func(ast.Node, []byte) bool { return true })
+		if got != c.feishu {
+			t.Errorf("%s for Feishu: %q, want %q", c.name, got, c.feishu)
+		}
+		if got, _ = asMarkdown(c.text, dingtalkShows); got != c.dingtalk {
+			t.Errorf("%s for DingTalk: %q, want %q", c.name, got, c.dingtalk)
+		}
+	}
+	if got := firstWords("\n# All **good**\n\nmore", 8); got != "All good" {
+		t.Errorf("first words = %q", got)
 	}
 }
 

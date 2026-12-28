@@ -26,6 +26,7 @@ var settingsTell = map[string]bool{
 	"settings-remote-desktop-switch":       true,
 	"settings-session-computer-use-switch": true,
 	"settings-live-approvals":              true,
+	"settings-notify-in-background":        true,
 }
 
 // settingsTells reports whether the second line of the row whose control is id stays: besides settingsTell, a skill's and a session's own option, whose names alone say little.

@@ -27,7 +27,7 @@ A device that is paired with one computer of a fleet can enter by any of them, w
 
 ## Consequences
 
-- Another entry needs a second computer that listens for other devices or whose own Tailscale node is signed in (`kaji daemon tailscale login`). If all others listen on themselves only, the fleet is out of reach of the phone while its computer is away.
+- Another entry needs a second computer that listens for other devices, whose own Tailscale node is signed in (`kaji daemon tailscale login`), or that [lets devices in at its Tailscale address](../bug-fix/2026-12-28-tailscale-works-off-wifi.md) (`tailnet_entry`). If all others listen on themselves only, the fleet is out of reach of the phone while its computer is away.
 - Every paired device learns the addresses of all computers of the fleet.
 - To revoke a device on one computer is to revoke it on all that are online, and on the others as soon as they are back.
 - A computer that the others cannot sign in to, and that cannot sign in to them, neither gives nor takes devices.

@@ -60,7 +60,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	if appicon.Supported && !r.Secondary {
 		cx.Effect(func() {
-			if err := appicon.Apply(app.DockIcon.Get()); err != nil {
+			if !desktop.CanSetAppIcon(cx) {
+				return
+			}
+			if err := desktop.SetAppIcon(cx, appicon.PNG(app.DockIcon.Get())); err != nil {
 				app.NotifyError(err.Error())
 			}
 		})

@@ -55,7 +55,7 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 		return "", nil, err
 	}
 	defer os.RemoveAll(src)
-	if err := extractGitArchive(ctx, repo, rev, src); err != nil {
+	if err := extractGitArchive(ctx, repo, rev, src, daemonArchiveExcludes...); err != nil {
 		return "", nil, err
 	}
 	if data, err := os.ReadFile(filepath.Join(src, "apps", "cli", "go.mod")); err != nil || !strings.HasPrefix(string(data), "module github.com/yldm-ai/kaji/apps/cli\n") {
@@ -75,8 +75,8 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 		return "", nil, err
 	}
 	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "CGO_ENABLED=0", "TMPDIR="+temp, "GOTMPDIR="+temp)
-	// The daemon must not need the private dependencies of the desktop app.
-	if _, err := runIn(ctx, src, env, "go", "work", "edit", "-dropuse=./apps/kaji"); err != nil {
+	// The daemon must not need the private or desktop-only dependencies of the desktop app.
+	if _, err := runIn(ctx, src, env, "go", "work", "edit", "-dropuse=./apps/kaji", "-dropuse=./apps/kaji/tools/kaji-stage"); err != nil {
 		return "", nil, err
 	}
 	ld := "-s -w -X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + version + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev
@@ -104,7 +104,7 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, o PlatformBuild)
 	}
 	if o.SignTool {
 		g.Go(func() error {
-			if err := build(env, "-o", Binary(out, SignTool), "github.com/nsgo-dev/nsgo/cmd/nsgo"); err != nil {
+			if err := build(env, "-ldflags", "-s -w", "-o", Binary(out, SignTool), "github.com/nsgo-dev/nsgo/cmd/nsgo"); err != nil {
 				return fmt.Errorf("build the signing tool: %w", err)
 			}
 			return nil

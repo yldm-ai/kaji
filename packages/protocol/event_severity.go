@@ -102,9 +102,9 @@ func (ev *HookEvent) Level() string {
 			return SeverityError
 		}
 		return SeverityWarning
-	case HookAuthExpired:
+	case HookAuthExpired, HookAuthQuotaUsed:
 		return SeverityError
-	case HookControlMoved, HookHostOffline, HookProviderLost, HookPRConflict, HookSwarmBudgetHit, HookPlacementQueued, HookCloudPaused, HookAuthExpiring:
+	case HookControlMoved, HookHostOffline, HookProviderLost, HookPRConflict, HookSwarmBudgetHit, HookPlacementQueued, HookCloudPaused, HookAuthExpiring, HookAuthQuotaLow:
 		return SeverityWarning
 	}
 	if ev.Failure() {

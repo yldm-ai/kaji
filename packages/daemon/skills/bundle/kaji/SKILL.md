@@ -100,7 +100,7 @@ kaji bot chats   # chats in Telegram, Discord and other services that the bots m
 kaji bot write <chat> "<message>" --file report.pdf   # only when the user asked for it
 kaji bot chat-set <chat> --project <project> --prompt "<instructions>"   # only when the user asked for it: outsiders then ask in that folder
 kaji deploy targets | plan <target> | status <target> | releases <target> | logs <target> --since 10m   # apply, rollback and destroy are for a person
-kaji workflow ls | apply <file.yaml> | run <id> | runs | cancel <run-id> | approve <run-id> --choice <id>
+kaji workflow ls | apply <file.yaml> | run <id> | runs | cancel <run-id> | approve <run-id> --choice <id> | resume <id>
 kaji skill status | install | uninstall
 ```
 

@@ -38,9 +38,14 @@ func (d *Daemon) webAppNote() string {
 	s := d.webAppStatus()
 	switch s.State {
 	case protocol.WebUIFetching:
-		return "<p>The web app is being downloaded. Load this page again in a moment.</p>"
-	case protocol.WebUIMissing, protocol.WebUIFailed:
+		return "<p>Kaji is looking for the web app of its release. Load this page again in a moment.</p>"
+	case protocol.WebUIMissing:
+		return fmt.Sprintf("<p>No web app here: %s.</p>", html.EscapeString(s.Error)) + webAppBuilds
+	case protocol.WebUIFailed:
 		return fmt.Sprintf("<p>The web app is not here yet, and Kaji keeps looking for it: %s.</p>", html.EscapeString(s.Error))
 	}
-	return "<p>The web app is off. <code>kaji daemon web-ui on</code> serves it at this address.</p>"
+	return "<p>This daemon serves no web app.</p>" + webAppBuilds
 }
+
+// webAppBuilds says where a web app comes from, since the official releases have none.
+const webAppBuilds = "<p><code>kaji daemon run --web-ui-dir FOLDER</code> serves a build of the web app at this address, and the Docker image has one built in.</p>"

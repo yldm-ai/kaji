@@ -150,6 +150,9 @@ func printNodeCredentials(list protocol.NodeCredentialList) {
 			limit, state, expires := "-", "active", "with the machine"
 			if c.LimitUSD > 0 {
 				limit = protocol.FormatUSD(c.LimitUSD) + " USD"
+				if c.LeftUSD != nil && c.Live() {
+					limit += ", " + protocol.FormatUSD(max(*c.LeftUSD, 0)) + " left"
+				}
 			}
 			if !c.ExpiresAt.IsZero() {
 				expires = day(c.ExpiresAt)
@@ -163,6 +166,12 @@ func printNodeCredentials(list protocol.NodeCredentialList) {
 				state = "replaced, ends when it expires"
 			case c.InstalledAt == nil:
 				state = "on its way"
+			case c.Quota == protocol.NodeQuotaUsed:
+				state = "quota used up, gets no new work"
+			case c.Quota == protocol.NodeQuotaNearlyUsed:
+				state = "quota nearly used up, gets no new work"
+			case c.Quota == protocol.NodeQuotaLow:
+				state = "active, quota low"
 			}
 			rows[i] = []string{cmp.Or(c.NodeName, c.Node), c.Kind, c.Name, cmdutil.OrDash(c.Scope), limit, day(c.IssuedAt), expires, state}
 		}

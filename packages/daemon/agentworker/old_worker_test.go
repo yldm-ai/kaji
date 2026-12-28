@@ -231,3 +231,52 @@ func TestWorkerThatDoesNotAnswerAStartIsEnded(t *testing.T) {
 		t.Fatal("the next turn must get a worker of its own")
 	}
 }
+
+// noticeSink keeps the notices of a turn.
+type noticeSink struct {
+	providers.EventSink
+	notices []string
+}
+
+func (s *noticeSink) OnNotice(_, text string) { s.notices = append(s.notices, text) }
+
+// A worker from before the owner's commands around tools drops them from a request. A turn that they guard must not run in it.
+func TestOldWorkerRunsNoTurnThatCommandsGuard(t *testing.T) {
+	for _, c := range []struct {
+		name, when string
+		knows      bool
+		refused    bool
+		notices    int
+	}{
+		{"before a tool", protocol.ToolHookBefore, false, true, 0},
+		{"after a tool", protocol.ToolHookAfter, false, false, 1},
+		{"a worker that knows them", protocol.ToolHookBefore, true, false, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			started := make(chan struct{}, 1)
+			host := fakeWorker(t, func(conn *stdiorpc.Conn, r *stdiorpc.Request) {
+				switch r.Method {
+				case "attach":
+					_ = r.Reply(obj{"wire": 3, "build": "old", "background": []obj{{"ID": "shell-1"}}, "toolHooks": c.knows}, nil)
+					return
+				case "turn.start":
+					started <- struct{}{}
+					_ = conn.Notify("events", []obj{{"seq": 1, "kind": "done", "turnId": "turn-1", "result": obj{"LastText": "ran"}}})
+				}
+				_ = r.Reply(obj{}, nil)
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			req := detachable("turn-1")
+			req.ToolHooks.Hooks = []protocol.ToolHook{{ID: "th-1", When: c.when, Command: "exit 2"}}
+			claude, sink := &inDaemon{}, &noticeSink{}
+			res, err := host.Wrap(claude, providers.Adapter{Kind: "claude"}).RunTurn(ctx, req, sink)
+			if (err != nil) != c.refused || len(started) == 1 == c.refused || claude.turns != 0 {
+				t.Fatalf("result %+v, %v, started in the worker %d, in the daemon %d", res, err, len(started), claude.turns)
+			}
+			if len(sink.notices) != c.notices {
+				t.Fatalf("notices = %q", sink.notices)
+			}
+		})
+	}
+}

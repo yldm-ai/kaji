@@ -165,6 +165,7 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 	return a.ID == b.ID &&
 		a.SessionID == b.SessionID &&
 		a.ToolName == b.ToolName &&
+		a.ToolKind == b.ToolKind &&
 		a.Whole == b.Whole &&
 		a.Title == b.Title &&
 		a.Description == b.Description &&
