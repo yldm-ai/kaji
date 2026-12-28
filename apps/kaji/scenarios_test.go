@@ -256,6 +256,7 @@ func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 func TestRemoteDesktopEncoderFails(t *testing.T)     { hosts.RemoteDesktopEncoderFails(t) }
 func TestRemoteDesktopShowsDevice(t *testing.T)      { hosts.RemoteDesktopShowsDevice(t) }
 func TestRemoteDesktopStartsSimulators(t *testing.T) { hosts.RemoteDesktopStartsSimulators(t) }
+func TestRemoteDesktopShowsWindows(t *testing.T)     { hosts.RemoteDesktopShowsWindows(t) }
 func TestRemoteDesktopSettingsSwitch(t *testing.T)   { hosts.RemoteDesktopSettingsSwitch(t) }
 func TestRemoteDesktopGrants(t *testing.T)           { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {

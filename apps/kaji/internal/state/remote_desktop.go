@@ -75,6 +75,8 @@ type RemoteDesktopState struct {
 	Still    *core.Signal[core.ImageSource]
 	// Simulators are the installed ones of the active host.
 	Simulators *SimulatorsState
+	// Windows are the ones open on the active host.
+	Windows *RemoteWindowsState
 	// Sessions are the clients controlling the active host now.
 	Sessions *core.Signal[[]protocol.RemoteDesktopSession]
 
@@ -176,6 +178,7 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		CanPrivate:    core.NewSignal(cx, false),
 	}
 	r.Simulators = newSimulatorsState(cx, r)
+	r.Windows = newRemoteWindowsState(cx, r)
 	r.stayOnWhileWatching(cx)
 	return r
 }

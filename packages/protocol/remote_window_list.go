@@ -16,8 +16,8 @@ type RemoteWindow struct {
 	App string `json:"app"`
 	// Title is empty for an app as a whole and for a window without one.
 	Title string `json:"title,omitempty"`
-	// DisplayID is the display its middle is on, 0 for the primary one or when it is on none.
-	DisplayID int `json:"displayId,omitempty"`
+	// DisplayID is the display its middle is on, nil when it is on none.
+	DisplayID *int `json:"displayId,omitempty"`
 	// Front is the window that gets the keyboard.
 	Front     bool `json:"front,omitempty"`
 	Minimized bool `json:"minimized,omitempty"`

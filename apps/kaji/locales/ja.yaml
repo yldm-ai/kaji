@@ -7609,6 +7609,12 @@ remoteSimulatorShutDown:
   message: "終了"
 remoteSimulatorForeign:
   message: "Kaji が起動したものではないため、ほかで使用中かもしれません。"
+remoteOpenWindows:
+  message: "開いているウィンドウ"
+remoteWindowsNone:
+  message: "開いているウィンドウはありません。"
+remoteWindowMinimized:
+  message: "最小化"
 remoteDeviceMenu:
   message: "デバイス"
 remoteDeviceShot:
@@ -10909,7 +10915,7 @@ overviewQueued:
 overviewShowAll:
   message: "{count, plural, other {ほか # 件}}"
 phUsageAllComputers:
-  message: "すべてのコンピュータ"
+  message: "すべてのコンピューター"
 phUsageUnread:
   message: "{computers}は応答がないため含まれていません。"
 phUsageSignedOut:

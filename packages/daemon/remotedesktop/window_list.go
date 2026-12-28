@@ -72,7 +72,7 @@ func (s *Service) Windows() ([]protocol.RemoteWindow, error) {
 		middle := w.Bounds.Min.Add(w.Bounds.Size().Div(2))
 		for _, d := range displays {
 			if !w.Bounds.Empty() && middle.In(image.Rect(d.X, d.Y, d.X+d.Width, d.Y+d.Height)) {
-				shown.DisplayID = d.ID
+				shown.DisplayID = &d.ID
 				break
 			}
 		}

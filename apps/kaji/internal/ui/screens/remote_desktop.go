@@ -164,6 +164,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
+					remoteWindows(cx, rd),
 					remoteSimulators(cx, rd),
 					remoteDevice(cx, rd),
 					core.Show{

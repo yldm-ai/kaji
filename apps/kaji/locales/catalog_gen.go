@@ -5011,6 +5011,9 @@ const (
 	textRemoteDesktopSimulators
 	textRemoteSimulatorShutDown
 	textRemoteSimulatorForeign
+	textRemoteOpenWindows
+	textRemoteWindowsNone
+	textRemoteWindowMinimized
 	textRemoteDeviceMenu
 	textRemoteDeviceShot
 	textRemoteDeviceHome
@@ -9593,6 +9596,9 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopSimulators",
 	"remoteSimulatorShutDown",
 	"remoteSimulatorForeign",
+	"remoteOpenWindows",
+	"remoteWindowsNone",
+	"remoteWindowMinimized",
 	"remoteDeviceMenu",
 	"remoteDeviceShot",
 	"remoteDeviceHome",
@@ -14173,6 +14179,9 @@ The computer's screen is visible again.
 Simulators
 Shut down
 Kaji didn't start this one, so something else may be using it.
+Open windows
+No window is open.
+minimized
 Device
 Save a screenshot
 Home
@@ -18753,6 +18762,9 @@ URL をコピー
 シミュレータ
 終了
 Kaji が起動したものではないため、ほかで使用中かもしれません。
+開いているウィンドウ
+開いているウィンドウはありません。
+最小化
 デバイス
 スクリーンショットを保存
 ホーム
@@ -20164,7 +20176,7 @@ CI チェックが失敗しました
 その他
 すべてのタスク
 概要に戻る
-すべてのコンピュータ
+すべてのコンピューター
 どのコンピューターでもサインインしていません
 `)
 
@@ -23333,6 +23345,9 @@ Webhook 地址
 模拟器
 关机
 它不是由 Kaji 启动的，可能正被其他程序使用。
+打开的窗口
+没有打开的窗口。
+已最小化
 设备
 保存截图
 主屏幕
@@ -83795,6 +83810,31 @@ func RemoteSimulatorForeign(cx *core.Scope) string { return textFor(cx, textRemo
 
 // RemoteSimulatorForeign is the package's RemoteSimulatorForeign in the language of msgs.
 func (msgs Messages) RemoteSimulatorForeign() string { return msgs.text(textRemoteSimulatorForeign) }
+
+// RemoteOpenWindows says "Open windows"
+// in the language the app shows under cx.
+//
+// Menu in the remote desktop view that brings a window of the computer to the front
+func RemoteOpenWindows(cx *core.Scope) string { return textFor(cx, textRemoteOpenWindows) }
+
+// RemoteOpenWindows is the package's RemoteOpenWindows in the language of msgs.
+func (msgs Messages) RemoteOpenWindows() string { return msgs.text(textRemoteOpenWindows) }
+
+// RemoteWindowsNone says "No window is open."
+// in the language the app shows under cx.
+func RemoteWindowsNone(cx *core.Scope) string { return textFor(cx, textRemoteWindowsNone) }
+
+// RemoteWindowsNone is the package's RemoteWindowsNone in the language of msgs.
+func (msgs Messages) RemoteWindowsNone() string { return msgs.text(textRemoteWindowsNone) }
+
+// RemoteWindowMinimized says "minimized"
+// in the language the app shows under cx.
+//
+// Behind the name of an app: this window of it is minimized
+func RemoteWindowMinimized(cx *core.Scope) string { return textFor(cx, textRemoteWindowMinimized) }
+
+// RemoteWindowMinimized is the package's RemoteWindowMinimized in the language of msgs.
+func (msgs Messages) RemoteWindowMinimized() string { return msgs.text(textRemoteWindowMinimized) }
 
 // RemoteDeviceMenu says "Device"
 // in the language the app shows under cx.
