@@ -2,7 +2,7 @@
 package officefloor
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -76,13 +76,14 @@ func (f Floor) Approvals() []bool {
 
 // Progress is how many stages are accepted, of how many.
 func (f Floor) Progress() string {
+	approvals := f.Approvals()
 	approved := 0
-	for _, ok := range f.Approvals() {
+	for _, ok := range approvals {
 		if ok {
 			approved++
 		}
 	}
-	return fmt.Sprintf("%d / %d", approved, len(f.Approvals()))
+	return strconv.Itoa(approved) + " / " + strconv.Itoa(len(approvals))
 }
 
 // Seat status values for Crew.SeatStatuses.
@@ -160,23 +161,57 @@ type ScreenReport struct {
 	Output                                      [4]string
 }
 
+func sanitizeExcerptLine(s string) string {
+	var hasCtrl bool
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b >= 0x80 {
+			return strings.Map(func(r rune) rune {
+				if r < 32 {
+					return ' '
+				}
+				return r
+			}, s)
+		}
+		if b < 32 {
+			hasCtrl = true
+		}
+	}
+	if !hasCtrl {
+		return s
+	}
+	var buf [50]byte
+	for i := 0; i < len(s); i++ {
+		if s[i] < 32 {
+			buf[i] = ' '
+		} else {
+			buf[i] = s[i]
+		}
+	}
+	return string(buf[:len(s)])
+}
+
 func TerminalExcerpt(output string) [4]string {
 	var lines [4]string
 	if len(output) > 2048 {
 		output = output[len(output)-2048:]
 	}
-	for line := range strings.SplitSeq(output, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		copy(lines[:], lines[1:])
-		lines[3] = strings.Map(func(r rune) rune {
-			if r < 32 {
-				return ' '
+	slot := 3
+	end := len(output)
+	for {
+		nl := strings.LastIndexByte(output[:end], '\n')
+		line := strings.TrimSpace(output[nl+1 : end])
+		if line != "" {
+			lines[slot] = sanitizeExcerptLine(line[:min(50, len(line))])
+			slot--
+			if slot < 0 {
+				break
 			}
-			return r
-		}, line[:min(50, len(line))])
+		}
+		if nl < 0 {
+			break
+		}
+		end = nl
 	}
 	return lines
 }

@@ -3,13 +3,13 @@ package workspace
 import (
 	"cmp"
 	"math"
-	"reflect"
 	"slices"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -19,7 +19,21 @@ func SwarmsMemo(cx *core.Scope, app *state.AppState, sessionID func() string) fu
 	return core.NewMemoFunc(cx, func() []protocol.SwarmInfo { return app.SwarmsOf(sessionID()) }, func(a, b []protocol.SwarmInfo) bool { return slices.EqualFunc(a, b, EqualSwarm) }).Get
 }
 
-func EqualSwarm(a, b protocol.SwarmInfo) bool { return reflect.DeepEqual(a, b) }
+func equalSwarmBudget(a, b protocol.SwarmBudget) bool {
+	return a.CostUSD == b.CostUSD &&
+		a.MaxCostUSD == b.MaxCostUSD &&
+		a.Minutes == b.Minutes &&
+		a.MaxMinutes == b.MaxMinutes &&
+		reviewdata.EqualPtr(a.Stop, b.Stop)
+}
+
+func EqualSwarm(a, b protocol.SwarmInfo) bool {
+	return a.ID == b.ID &&
+		a.CallerSessionID == b.CallerSessionID &&
+		a.MaxWorkers == b.MaxWorkers &&
+		equalSwarmBudget(a.Budget, b.Budget) &&
+		slices.EqualFunc(a.Tasks, b.Tasks, EqualSwarmTask)
+}
 
 // SwarmProgress says how many tasks of the swarms are done, of how many.
 func SwarmProgress(cx *core.Scope, swarms []protocol.SwarmInfo) string {
@@ -54,12 +68,23 @@ func SwarmCounts(cx *core.Scope, sw protocol.SwarmInfo) string {
 	return locales.SwarmCounts(cx, strconv.Itoa(countTasks(sw, protocol.SwarmStateRunning)), strconv.Itoa(countTasks(sw, protocol.SwarmStateWaiting)))
 }
 
+func swarmStateRank(s string) int {
+	switch s {
+	case protocol.SwarmStateRunning:
+		return 0
+	case protocol.SwarmStateWaiting:
+		return 1
+	case protocol.SwarmStateDone:
+		return 2
+	}
+	return 0
+}
+
 // SwarmTasks are the tasks of a swarm as a reader looks for them: at work, waiting in the order they get their turn, done.
 func SwarmTasks(sw protocol.SwarmInfo) []protocol.SwarmTaskState {
-	rank := map[string]int{protocol.SwarmStateRunning: 0, protocol.SwarmStateWaiting: 1, protocol.SwarmStateDone: 2}
 	out := slices.Clone(sw.Tasks)
 	slices.SortStableFunc(out, func(a, b protocol.SwarmTaskState) int {
-		c := cmp.Compare(rank[a.State], rank[b.State])
+		c := cmp.Compare(swarmStateRank(a.State), swarmStateRank(b.State))
 		if c == 0 && a.State == protocol.SwarmStateWaiting {
 			c = cmp.Compare(b.Priority, a.Priority)
 		}
@@ -68,7 +93,18 @@ func SwarmTasks(sw protocol.SwarmInfo) []protocol.SwarmTaskState {
 	return out
 }
 
-func EqualSwarmTask(a, b protocol.SwarmTaskState) bool { return reflect.DeepEqual(a, b) }
+func EqualSwarmTask(a, b protocol.SwarmTaskState) bool {
+	return a.TaskID == b.TaskID &&
+		a.Title == b.Title &&
+		a.SessionID == b.SessionID &&
+		a.Host == b.Host &&
+		a.Priority == b.Priority &&
+		a.State == b.State &&
+		a.Reason == b.Reason &&
+		a.Cause == b.Cause &&
+		a.Retries == b.Retries &&
+		equalTimePtr(a.NotBefore, b.NotBefore)
+}
 
 func SwarmTaskIcon(t protocol.SwarmTaskState) *core.SVG {
 	switch t.State {

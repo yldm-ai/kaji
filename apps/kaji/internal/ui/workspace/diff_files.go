@@ -459,6 +459,16 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	}
 	partitioned := core.NewMemoFunc(cx, func() partitionedFiles {
 		all := files()
+		hasGen := false
+		for i := range all {
+			if all[i].Generated {
+				hasGen = true
+				break
+			}
+		}
+		if !hasGen {
+			return partitionedFiles{authored: all}
+		}
 		p := partitionedFiles{authored: make([]protocol.CheckoutDiffFile, 0, len(all))}
 		for _, f := range all {
 			if f.Generated {
@@ -593,103 +603,183 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		}
 	}
 
-	type diffTreeFileStamp struct {
-		path      string
+	type diffTreeRowMeta struct {
+		name      string
+		dir       bool
 		status    string
 		additions int
 		deletions int
 		generated bool
 	}
-	type diffTreeIndex struct {
-		roots     []*state.DiffTreeNode
-		rootKeys  []any
-		byKey     map[string]*state.DiffTreeNode
-		childKeys map[string][]any
-		pathByKey map[string]string
-		rev       uint64
+	type diffTreeStructStamp struct {
+		path      string
+		generated bool
+	}
+	type diffTreeStructure struct {
+		rootKeys   []any
+		childKeys  map[string][]any
+		pathByKey  map[string]string
+		parentKeys map[string][]string
+		initMeta   map[string]diffTreeRowMeta
+		rev        uint64
 	}
 	var (
-		prevTreeStamps []diffTreeFileStamp
-		prevTreeIdx    diffTreeIndex
-		hasPrevTree    bool
+		prevStructStamps []diffTreeStructStamp
+		prevTreeStruct   diffTreeStructure
+		hasPrevTree      bool
 	)
-	treeIdx := core.NewMemoFunc(cx, func() diffTreeIndex {
+	// treeStruct rebuilds only when file paths or generated flags change, skipping BuildDiffTree on line-count or content edits.
+	treeStruct := core.NewMemoFunc(cx, func() diffTreeStructure {
 		fs := files()
-		if hasPrevTree && len(fs) == len(prevTreeStamps) {
+		if hasPrevTree && len(fs) == len(prevStructStamps) {
 			same := true
 			for i := range fs {
-				f := &fs[i]
-				st := &prevTreeStamps[i]
-				if f.Path != st.path || f.Status != st.status || f.Additions != st.additions || f.Deletions != st.deletions || f.Generated != st.generated {
+				if fs[i].Path != prevStructStamps[i].path || fs[i].Generated != prevStructStamps[i].generated {
 					same = false
 					break
 				}
 			}
 			if same {
-				return prevTreeIdx
+				return prevTreeStruct
 			}
 		}
-		if cap(prevTreeStamps) < len(fs) {
-			prevTreeStamps = make([]diffTreeFileStamp, len(fs))
+		if cap(prevStructStamps) < len(fs) {
+			prevStructStamps = make([]diffTreeStructStamp, len(fs))
 		} else {
-			prevTreeStamps = prevTreeStamps[:len(fs)]
+			prevStructStamps = prevStructStamps[:len(fs)]
 		}
 		for i := range fs {
-			f := &fs[i]
-			prevTreeStamps[i] = diffTreeFileStamp{path: f.Path, status: f.Status, additions: f.Additions, deletions: f.Deletions, generated: f.Generated}
+			prevStructStamps[i] = diffTreeStructStamp{path: fs[i].Path, generated: fs[i].Generated}
 		}
 		roots := state.BuildDiffTree(fs)
-		ix := diffTreeIndex{
-			roots:     roots,
-			rootKeys:  make([]any, len(roots)),
-			byKey:     make(map[string]*state.DiffTreeNode, len(fs)+len(roots)+4),
-			childKeys: make(map[string][]any, len(roots)+4),
-			pathByKey: make(map[string]string, len(fs)+len(roots)+4),
-			rev:       prevTreeIdx.rev + 1,
+		ix := diffTreeStructure{
+			rootKeys:   make([]any, len(roots)),
+			childKeys:  make(map[string][]any, len(roots)+4),
+			pathByKey:  make(map[string]string, len(fs)+len(roots)+4),
+			parentKeys: make(map[string][]string, len(fs)),
+			initMeta:   make(map[string]diffTreeRowMeta, len(fs)+len(roots)+4),
+			rev:        prevTreeStruct.rev + 1,
 		}
+		var ancestors []string
 		var walk func(ns []*state.DiffTreeNode, dst []any)
 		walk = func(ns []*state.DiffTreeNode, dst []any) {
 			for i, n := range ns {
 				dst[i] = n.Key
-				ix.byKey[n.Key] = n
 				ix.pathByKey[n.Key] = n.Path
-				if len(n.Children) > 0 {
-					ck := make([]any, len(n.Children))
-					walk(n.Children, ck)
-					ix.childKeys[n.Key] = ck
+				ix.initMeta[n.Key] = diffTreeRowMeta{
+					name:      n.Name,
+					dir:       n.Dir,
+					status:    n.Status,
+					additions: n.Additions,
+					deletions: n.Deletions,
+					generated: n.Generated,
+				}
+				if n.Dir {
+					ancestors = append(ancestors, n.Key)
+					if len(n.Children) > 0 {
+						ck := make([]any, len(n.Children))
+						walk(n.Children, ck)
+						ix.childKeys[n.Key] = ck
+					}
+					ancestors = ancestors[:len(ancestors)-1]
+				} else if len(ancestors) > 0 {
+					cp := make([]string, len(ancestors))
+					copy(cp, ancestors)
+					ix.parentKeys[n.Key] = cp
 				}
 			}
 		}
 		walk(roots, ix.rootKeys)
-		prevTreeIdx = ix
+		prevTreeStruct = ix
 		hasPrevTree = true
 		return ix
-	}, func(a, b diffTreeIndex) bool { return a.rev == b.rev })
-	type diffTreeStructure struct {
-		rootKeys  []any
-		childKeys map[string][]any
-		pathByKey map[string]string
+	}, func(a, b diffTreeStructure) bool { return a.rev == b.rev })
+
+	// treeMeta applies line-count/status deltas synchronously in the same commit
+	// without rebuilding BuildDiffTree or waking ui.Tree.Roots/Children/RowLabel.
+	type diffTreeStatStamp struct {
+		status    string
+		additions int
+		deletions int
+		key       string
+		inTree    bool
 	}
-	treeStruct := core.NewMemoFunc(cx, func() diffTreeStructure {
-		ix := treeIdx.Get()
-		return diffTreeStructure{rootKeys: ix.rootKeys, childKeys: ix.childKeys, pathByKey: ix.pathByKey}
-	}, func(a, b diffTreeStructure) bool {
-		if !slices.Equal(a.rootKeys, b.rootKeys) || len(a.childKeys) != len(b.childKeys) || len(a.pathByKey) != len(b.pathByKey) {
-			return false
+	type diffTreeMetaState struct {
+		byKey map[string]diffTreeRowMeta
+		rev   uint64
+	}
+	var (
+		appliedTreeRev uint64
+		prevStatStamps []diffTreeStatStamp
+		curMetaState   diffTreeMetaState
+	)
+	treeMeta := core.NewMemoFunc(cx, func() diffTreeMetaState {
+		fs := files()
+		ix := treeStruct.Get()
+		if ix.rev != appliedTreeRev {
+			appliedTreeRev = ix.rev
+			if cap(prevStatStamps) < len(fs) {
+				prevStatStamps = make([]diffTreeStatStamp, len(fs))
+			} else {
+				prevStatStamps = prevStatStamps[:len(fs)]
+			}
+			seen := make(map[string]struct{}, len(fs))
+			for i := range fs {
+				f := &fs[i]
+				p := strings.Trim(f.Path, "/")
+				inTree := false
+				key := ""
+				if p != "" {
+					if _, dup := seen[p]; !dup {
+						seen[p] = struct{}{}
+						inTree = true
+						key = "f:" + p
+					}
+				}
+				prevStatStamps[i] = diffTreeStatStamp{
+					status:    f.Status,
+					additions: f.Additions,
+					deletions: f.Deletions,
+					key:       key,
+					inTree:    inTree,
+				}
+			}
+			curMetaState = diffTreeMetaState{byKey: ix.initMeta, rev: curMetaState.rev + 1}
+			return curMetaState
 		}
-		for k, va := range a.childKeys {
-			vb, ok := b.childKeys[k]
-			if !ok || !slices.Equal(va, vb) {
-				return false
+		changed := false
+		for i := range fs {
+			st := &prevStatStamps[i]
+			if !st.inTree {
+				continue
+			}
+			f := &fs[i]
+			if f.Status == st.status && f.Additions == st.additions && f.Deletions == st.deletions {
+				continue
+			}
+			changed = true
+			dAdd := f.Additions - st.additions
+			dDel := f.Deletions - st.deletions
+			st.status, st.additions, st.deletions = f.Status, f.Additions, f.Deletions
+			if m, ok := curMetaState.byKey[st.key]; ok {
+				m.status, m.additions, m.deletions = f.Status, f.Additions, f.Deletions
+				curMetaState.byKey[st.key] = m
+			}
+			if dAdd != 0 || dDel != 0 {
+				for _, dirKey := range ix.parentKeys[st.key] {
+					if dm, ok := curMetaState.byKey[dirKey]; ok {
+						dm.additions += dAdd
+						dm.deletions += dDel
+						curMetaState.byKey[dirKey] = dm
+					}
+				}
 			}
 		}
-		for k, pa := range a.pathByKey {
-			if pb, ok := b.pathByKey[k]; !ok || pa != pb {
-				return false
-			}
+		if changed {
+			curMetaState.rev++
 		}
-		return true
-	})
+		return curMetaState
+	}, func(a, b diffTreeMetaState) bool { return a.rev == b.rev })
 	closedDirs := core.NewSignalFunc(cx, map[string]bool{}, nil)
 	motion.Reflow(cx, func() { closedDirs.Get() })
 	selection := ui.NewSelection(cx, false)
@@ -714,10 +804,6 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		}
 		cx.Untrack(func() { reveal(p) })
 	})
-	node := func(key any) *state.DiffTreeNode {
-		k, _ := key.(string)
-		return treeIdx.Get().byKey[k]
-	}
 
 	tree := ui.Tree{
 		TestID:      "diff-file-tree",
@@ -750,26 +836,9 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 			return treeStruct.Get().pathByKey[k]
 		},
 		Row: func(cx *core.Scope, item ui.TreeItem) core.Node {
-			type treeRowMeta struct {
-				name      string
-				dir       bool
-				status    string
-				additions int
-				deletions int
-				generated bool
-			}
-			cur := core.NewMemo(cx, func() treeRowMeta {
-				if n := node(item.Key()); n != nil {
-					return treeRowMeta{
-						name:      n.Name,
-						dir:       n.Dir,
-						status:    n.Status,
-						additions: n.Additions,
-						deletions: n.Deletions,
-						generated: n.Generated,
-					}
-				}
-				return treeRowMeta{}
+			cur := core.NewMemo(cx, func() diffTreeRowMeta {
+				k, _ := item.Key().(string)
+				return treeMeta.Get().byKey[k]
 			}).Get
 			return core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
