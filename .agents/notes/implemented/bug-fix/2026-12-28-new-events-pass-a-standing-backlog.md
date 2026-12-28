@@ -15,12 +15,14 @@ The hosts of the report were out of reach for this work, so it is not known whic
 ## Decision
 
 - **Important events that are over 30 minutes old (`protocol.StaleEventAge`) go after the important ones that are not**, in the sender and in the reader (`mostUrgent`). Within each group the severity decides. Nothing is left out or summed up: the old ones follow as soon as nothing new waits.
+- **In the reader, new events below `warning` take turns with the old important ones** (`Follower.choose`). They expire after 30 minutes and would do so behind a long backlog. The sender has a lane of its own for them.
 - **The reader chooses the next event when its output took the last** (`Follower.Await`, `Unread`). Linux tells the writer how much a pipe still holds. A pipe that nobody reads any more counts as empty, so that the write fails as before.
 - **`kaji control follow` goes on in the build of the daemon** of its home. It looks for one every minute, also between two events of a backlog, and replaces itself after it saved its cursor.
 
 ## Alternatives considered
 
 - **The newest first**: the simplest rule. A burst of new warnings would be told backwards, and the end of a wait before its beginning.
+- **All new events before all old ones**: one rule for both. The steady `debug` events of a busy fleet could then hold back an old error forever.
 - **Sum up old warnings**: the backlog would be gone at once. Important events are never to be lost to noise control.
 - **A smaller pipe (`F_SETPIPE_SZ`)**: no waiting. The least is a page, which is still several events, and it needs Linux as well.
 - **Replace the receiver too**: it would run the new build as well. Its unit names the file of a build, which is removed once nothing runs from it, and the receiver takes a millisecond.

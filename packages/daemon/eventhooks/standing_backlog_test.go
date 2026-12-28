@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -105,5 +106,64 @@ func TestSenderSendsNewEventsBeforeOldOnes(t *testing.T) {
 	}
 	if ids[1] != "new" {
 		t.Errorf("got %q", ids)
+	}
+}
+
+// A new event that is no warning takes turns with the old warnings, so neither waits for all of the other. What is too old for that is still counted.
+func TestNewEventsTakeTurnsWithOldWarnings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+	r := openReceiver(t, path, "")
+	f := openFollower(t, path)
+	now := time.Now().UTC()
+	put := func(ev protocol.HookEvent) {
+		t.Helper()
+		b, _ := json.Marshal(ev)
+		if code := post(r, string(b), nil); code != 200 {
+			t.Fatal(code)
+		}
+	}
+	old := now.Add(-25 * time.Hour)
+	for i := range 50 {
+		put(failure(fmt.Sprint("old", i), old.Add(time.Duration(i)*time.Minute)))
+	}
+	put(progress("expired", old))
+	for i := range 3 {
+		put(protocol.HookEvent{ID: fmt.Sprint("idle", i), Type: protocol.HookSessionIdle, Time: now, ServerID: "b"})
+	}
+	put(failure("new failure", now))
+	stop := errors.New("stop")
+	var got []string
+	emit := func(limit int) func(FollowedEvent) error {
+		return func(e FollowedEvent) error {
+			if len(got) == limit {
+				return stop
+			}
+			if e.Event.Backlog != nil {
+				e.Event.ID = fmt.Sprint("backlog of ", e.Event.Backlog.Count)
+			}
+			got = append(got, e.Event.ID)
+			return nil
+		}
+	}
+	// A restart in between neither repeats nor loses one.
+	if err := f.Poll(now, emit(4)); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := openFollower(t, path).Poll(now, emit(-1)); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"new failure", "old0", "idle0", "old1"}; !slices.Equal(got[:4], want) {
+		t.Errorf("got %q first, want %q", got[:4], want)
+	}
+	if i := slices.Index(got, "idle2"); i < 0 || i > 9 {
+		t.Errorf("the last new event came at %d", i)
+	}
+	seen := map[string]bool{}
+	for _, id := range got {
+		seen[id] = true
+	}
+	if len(got) != 55 || len(seen) != 55 || got[54] != "backlog of 1" {
+		t.Errorf("got %d events, %d different, the last %q", len(got), len(seen), got[len(got)-1])
 	}
 }

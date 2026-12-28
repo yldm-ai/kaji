@@ -442,7 +442,7 @@ kaji-cli control follow --file ~/events.jsonl                                   
 kaji-cli control follow --file ~/events.jsonl --cursor ~/manager.cursor --json    # the whole event; each reader has its own cursor
 ```
 
-It prints each event once. The cursor file remembers the last one, so a restart goes on after it; the first start begins with what arrives from then on. The most severe event comes first, also before older ones that are still to print. Events below `warning` that are over 30 minutes old when their turn comes become one `events.backlog`. Read its output without waiting for the work on an event to end: what is in the pipe already is not sorted again.
+It prints each event once. The cursor file remembers the last one, so a restart goes on after it; the first start begins with what arrives from then on. The most severe event comes first, also before older ones that are still to print. Warnings and worse that are over 30 minutes old come after newer ones, and take turns with new events below `warning`, so a backlog holds up nothing new. Events below `warning` that are over 30 minutes old when their turn comes become one `events.backlog`. Read its output without waiting for the work on an event to end: what is in the pipe already is not sorted again.
 
 To check it, run `kaji-cli control test --event pr.merged`: it prints the status that the receiver answered, and fails when the receiver did not take the sample.
 
