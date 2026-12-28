@@ -468,3 +468,28 @@ func TestControlCenterReportsGarbageCollection(t *testing.T) {
 		t.Fatalf("host = %+v", b.h.gc)
 	}
 }
+
+// Tests, and the daemons they start, run as the user, whose caches and temporary files are not theirs.
+func TestCollectionOfATestLeavesTheAccountAlone(t *testing.T) {
+	b := newGCBench(t)
+	b.free = 1 << 30
+	t.Setenv("GOCACHE", b.cache)
+	t.Setenv("GOLANGCI_LINT_CACHE", b.cache)
+	entry := b.cacheEntry(t, 1, 100, 1000)
+	temp := b.file(t, filepath.Join(b.tmp, "kaji-check-1", "log"), 100, 1000)
+	there := func(path string) bool { _, err := os.Stat(path); return err == nil }
+
+	b.d.opts.GCBuildCaches = nil
+	set := accountTemp
+	t.Cleanup(func() { accountTemp = set })
+	accountTemp = b.tmp
+	if rep, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerLowDisk, false); err != nil || !there(entry) || !there(temp) {
+		t.Fatalf("it removed %+v, %v", rep.Items, err)
+	}
+
+	// The same files go where the test says that they are its own.
+	accountTemp, b.d.opts.GCBuildCaches = set, []string{b.cache}
+	if rep, err := b.d.collectGarbage(b.ctx, protocol.GCTriggerLowDisk, false); err != nil || there(entry) || there(temp) {
+		t.Fatalf("it removed %+v, %v", rep.Items, err)
+	}
+}
