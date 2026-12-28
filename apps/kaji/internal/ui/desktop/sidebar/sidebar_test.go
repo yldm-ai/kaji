@@ -227,3 +227,158 @@ func TestWaitingWorkspaceKeepsItsName(t *testing.T) {
 		t.Errorf("the name takes %v while the workspace waits and %v while it works", waits, works)
 	}
 }
+
+func TestDesktopShortcutTitle(t *testing.T) {
+	_, rows, sessions := seedSidebarBenchData(2, 1)
+	rows[0].Title, rows[1].Title = "Harbor", "Beacon"
+	sections := []state.SidebarSection{{Workspaces: rows}}
+	list := shortcutSessions(sections, sessions)
+	if len(list) != 2 || list[0].caption() != "Harbor · Session 0" || list[1].caption() != "Beacon · Session 0" {
+		t.Fatalf("ambiguous session titles: %v", list)
+	}
+	sessions[1].Archived = true
+	if got := shortcutSessions(sections, sessions)[0].caption(); got != "Session 0" {
+		t.Errorf("unique title: %q", got)
+	}
+}
+
+func TestDesktopSessionShortcuts(t *testing.T) {
+	projects, rows, sessions := seedSidebarBenchData(2, 6)
+	for i := range sessions {
+		sessions[i].Title = fmt.Sprintf("Review %d", i)
+		sessions[i].Status = protocol.SessionStatusIdle
+		sessions[i].UpdatedAt = sessions[0].UpdatedAt.Add(-time.Duration(i) * time.Minute)
+	}
+	sessions[0].Archived = true
+	sessions[1].SideChatOf = sessions[2].ID
+	sessions[2].ParentSessionID = sessions[3].ID
+	sessions[6].Status = protocol.SessionStatusRunning
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects)
+		s.Workspaces.Set(rows)
+		s.Sessions.Set(sessions)
+		s.SelectedWorkspaceID.Set(rows[0].ID)
+		s.ActiveNav.Set(state.NavWorkspace)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(310, 830), nsgotest.Idiom(core.IdiomDesktop))
+	app.Settle()
+	quick := func(i int) string { return "id:sidebar-quick-" + sessions[i].ID }
+	if !app.Exists(quick(6)) || !app.Exists(quick(3)) || app.Exists(quick(7)) {
+		t.Fatal("expected running and three recent sessions")
+	}
+	for _, i := range []int{0, 1, 2} {
+		if app.Exists(quick(i)) {
+			t.Fatalf("unexpected session %d", i)
+		}
+	}
+	app.Press("id:sidebar-recent-more")
+	app.Settle()
+	if !app.Exists(quick(7)) {
+		t.Fatal("show more did not reveal an older session")
+	}
+	app.Press(quick(6))
+	app.Settle()
+	app.Post(func() {
+		if s.SelectedWorkspaceID.GetUntracked() != rows[1].ID || s.SelectedSessionID.GetUntracked() != sessions[6].ID {
+			t.Error("did not open the session in its own workspace")
+		}
+		s.SidebarFilter.Set("Review")
+	})
+	app.Settle()
+	if app.Exists(quick(6)) {
+		t.Fatal("shortcuts duplicate search results")
+	}
+	app.Post(func() { s.SidebarFilter.Set(""); s.ShowArchived.Set(true) })
+	app.Settle()
+	if app.Exists(quick(6)) {
+		t.Fatal("live shortcuts on archive page")
+	}
+}
+
+func TestDesktopSessionActions(t *testing.T) {
+	projects, rows, sessions := seedSidebarBenchData(2, 2)
+	sessions[0].Title = "Check the release"
+	sessions[1].Title = "Review the export"
+	sessions[2].Title = "Inspect the patch"
+	sessions[3].Title = "Approve the migration"
+	sessions[3].AttentionRequired = true
+	sessions[3].AttentionReason = string(protocol.AttentionPermission)
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects)
+		s.Workspaces.Set(rows)
+		s.Sessions.Set(sessions)
+		s.SelectedWorkspaceID.Set(rows[0].ID)
+		s.SelectedSessionID.Set(sessions[0].ID)
+		s.ActiveNav.Set(state.NavWorkspace)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(342, 840), nsgotest.Idiom(core.IdiomDesktop))
+	app.Settle()
+	app.Find("id:sidebar-attention")
+	app.Press("id:sidebar-quick-fold")
+	app.Settle()
+	if app.Exists("id:ws-row-ws-0000") || app.Exists("id:ws-row-ws-0001") {
+		t.Fatal("expected both projects to fold")
+	}
+	app.Press("id:sidebar-quick-fold")
+	app.Settle()
+	app.Find("id:ws-row-ws-0001")
+	const id = "se-0001-0"
+	app.Hover("id:sidebar-quick-" + id)
+	app.Settle()
+	app.Press("id:sidebar-actions-" + id)
+	app.Settle()
+	app.Press("id:sidebar-pin-" + id)
+	app.HoverOut()
+	app.Settle()
+	app.Find("id:sidebar-pinned")
+	app.Screenshot("sidebar/priority")
+	app.Press("id:sidebar-recent")
+	app.Settle()
+	app.Press("id:sidebar-toggle-conversations")
+	app.Settle()
+	if app.Exists("id:sidebar-pinned") || !app.Exists("id:ws-row-ws-0000") {
+		t.Fatal("folding conversations should leave the projects visible")
+	}
+	app.Screenshot("sidebar/projects")
+	app.Press("id:sidebar-toggle-conversations")
+	app.Settle()
+	if app.Exists("id:sidebar-quick-se-0000-1") {
+		t.Fatal("the recent group must stay folded")
+	}
+	app.Find("id:sidebar-quick-" + id)
+	app.RightClick("id:sidebar-quick-" + id)
+	app.Settle()
+	app.Press("id:sidebar-split-" + id)
+	app.Settle()
+	app.Post(func() {
+		if s.SplitSessionID.GetUntracked() != id || s.SelectedSessionID.GetUntracked() != sessions[0].ID {
+			t.Error("the other project's conversation must open beside the current one")
+		}
+	})
+	app.Settle()
+	app.Type("id:sidebar-filter", "Inspect")
+	app.Settle()
+	app.RightClick("id:sidebar-hit-" + id)
+	app.Settle()
+	app.Press("id:sidebar-pin-" + id)
+	app.Settle()
+	app.Press("id:sidebar-filter-clear")
+	app.Settle()
+	if app.Exists("id:sidebar-pinned") {
+		t.Error("the pin removed from search survived in the sidebar")
+	}
+	app.Press("id:sidebar-compose")
+	app.Settle()
+	app.Post(func() {
+		if s.SelectedSessionID.GetUntracked() != "" || s.SelectedWorkspaceID.GetUntracked() != rows[0].ID {
+			t.Error("new draft did not stay in its workspace")
+		}
+	})
+	app.Settle()
+}

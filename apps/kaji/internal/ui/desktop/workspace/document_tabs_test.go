@@ -122,6 +122,9 @@ func TestWorkbenchSessionTabGeometry(t *testing.T) {
 	}
 	before := frames()
 	app.Screenshot("tabs/first")
+	if !app.Exists("id:workbench-new-chat") {
+		t.Error("wide strip lost its direct draft action")
+	}
 	for _, id := range []string{"b", "c", "a"} {
 		app.Press("id:session-tab-" + id)
 		app.Post(func() {
@@ -136,6 +139,18 @@ func TestWorkbenchSessionTabGeometry(t *testing.T) {
 		if got := frames(); got != before {
 			t.Errorf("select %s moved visible tabs from %+v to %+v", id, before, got)
 		}
+	}
+	app.Press("id:workbench-new-chat")
+	app.Settle()
+	app.Post(func() {
+		if s.SelectedSessionID.GetUntracked() != "" {
+			t.Error("plus did not show the workspace draft")
+		}
+	})
+	app.Resize(250, 240)
+	app.Settle()
+	if app.Exists("id:workbench-new-chat") || !app.Exists("id:ws-new-tab") {
+		t.Error("compact tab strip should keep the combined menu")
 	}
 }
 

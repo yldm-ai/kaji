@@ -42,7 +42,7 @@ type PromptForm struct {
 // PromptsState holds the saved prompts the selected workspace can use, the field form, and the prompt editor.
 type PromptsState struct {
 	app *AppState
-	// List holds the resolved prompts of the selected workspace, sorted by name (one per name, see protocol.SavedPrompt.Shadows).
+	// List holds the resolved prompts of the selected workspace in the host's order (one per name, see protocol.SavedPrompt.Shadows).
 	List *core.Signal[[]protocol.SavedPrompt]
 	// RepoError describes repository prompt files that could not be read.
 	RepoError *core.Signal[string]
@@ -53,6 +53,8 @@ type PromptsState struct {
 	EditorNew *core.Signal[bool]
 	// PendingDelete is the daemon prompt waiting for the user to confirm its deletion or reset.
 	PendingDelete *core.Signal[*protocol.SavedPrompt]
+	// Ordering is set while a new order by hand is on its way to the host.
+	Ordering *core.Signal[bool]
 	// listGen drops list answers that an older request or another workspace's request sent.
 	listGen int
 }
@@ -66,6 +68,7 @@ func newPromptsState(cx *core.Scope, s *AppState) *PromptsState {
 		Editor:        core.NewSignalFunc(cx, (*protocol.SavedPrompt)(nil), nil),
 		EditorNew:     core.NewSignal(cx, false),
 		PendingDelete: core.NewSignalFunc(cx, (*protocol.SavedPrompt)(nil), nil),
+		Ordering:      core.NewSignal(cx, false),
 	}
 }
 
