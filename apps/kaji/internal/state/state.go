@@ -1258,8 +1258,19 @@ func (s *AppState) localDaemonURL(seq uint64) (string, error) {
 		}
 		return s.launchedURL, nil
 	}
+	if localdaemon.Supported() {
+		// Only a further window gets here, when the first one had no address to hand on. The usual port is no guess to make: a test that names no address would work on the daemon of whoever runs it.
+		if s.opts.FurtherWindow {
+			if url := localdaemon.Running(s.opts.LocalHomeDir); url != "" {
+				return url, nil
+			}
+		}
+		return "", errNoLocalDaemon
+	}
 	return nonEmptyString(sameOriginDaemonURL(), "ws://127.0.0.1:6767/ws"), nil
 }
+
+var errNoLocalDaemon = errors.New("no daemon is running on this computer")
 
 // dialing reports whether dial seq is still the last one asked for.
 func (s *AppState) dialing(seq uint64) bool {
