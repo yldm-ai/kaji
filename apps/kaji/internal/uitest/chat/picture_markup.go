@@ -188,18 +188,22 @@ func PictureMarkup(t *testing.T) {
 	if fixture.Headless() {
 		return
 	}
-	if c := color.RGBAModel.Convert(img.At(700, 420)); c != (color.RGBA{0x11, 0x18, 0x27, 0xff}) {
-		t.Fatalf("the picture shows %v where it is covered", c)
-	}
-	red := 0
+	red, covered := 0, 0
 	for y := range 700 {
 		for x := range 1200 {
 			if r, g, b, _ := img.At(x, y).RGBA(); r > 0xe000 && g < 0x6000 && b < 0x5000 {
 				red++
 			}
+			if color.RGBAModel.Convert(img.At(x, y)) == (color.RGBA{0x11, 0x18, 0x27, 0xff}) {
+				covered++
+			}
 		}
 	}
 	if red < 2000 {
 		t.Fatalf("the marked copy has %d red pixels, so the marks are missing", red)
+	}
+	// The cover takes a fifth of the picture's width and height.
+	if want := 1200 * 700 / 25; covered < want*9/10 || covered > want*11/10 {
+		t.Fatalf("%d pixels of the marked copy are covered, want about %d", covered, want)
 	}
 }
