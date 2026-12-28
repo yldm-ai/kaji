@@ -1,4 +1,4 @@
-// Package markup holds the marks a user draws over a picture before it is sent: boxes, arrows, pen strokes and numbered notes.
+// Package markup holds the marks a user draws over a picture before it is sent: boxes, arrows, pen strokes, numbered notes and covers.
 package markup
 
 import (
@@ -23,10 +23,12 @@ const (
 	Pen   Tool = "pen"
 	// Note numbers a place, or a region when dragged, that a text beside the picture speaks about.
 	Note Tool = "note"
+	// Cover hides what is under it.
+	Cover Tool = "cover"
 )
 
 // Tools are the tools in the order the toolbar shows them.
-var Tools = []Tool{Box, Arrow, Pen, Note}
+var Tools = []Tool{Box, Arrow, Pen, Note, Cover}
 
 // sharedCap tracks the committed length of a persistent copy-on-branch backing slice.
 // Linear appends claim the next slot via atomic CAS in O(1); any fork from an earlier

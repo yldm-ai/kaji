@@ -1776,6 +1776,8 @@ markupPen:
   message: 画笔
 markupNote:
   message: 编号备注
+markupCover:
+  message: 遮盖
 markupUndo:
   message: 撤销
 markupRedo:
@@ -7015,6 +7017,24 @@ menuView:
   message: 视图
 menuToggleFullScreen:
   message: 切换全屏
+menuWindow:
+  message: 窗口
+menuMinimize:
+  message: 最小化
+menuZoom:
+  message: 缩放
+menuBringAllToFront:
+  message: 前置全部窗口
+menuAbout:
+  message: "关于 {name}"
+menuServices:
+  message: 服务
+menuHide:
+  message: "隐藏 {name}"
+menuHideOthers:
+  message: 隐藏其他
+menuShowAll:
+  message: 全部显示
 botsGroupSettings:
   message: 群聊设置
 botsGroupRoutingLabel:

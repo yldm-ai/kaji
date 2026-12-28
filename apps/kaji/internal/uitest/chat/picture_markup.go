@@ -85,7 +85,7 @@ func FoundPictureMarkup(t *testing.T) {
 	}
 }
 
-// PictureMarkup draws on a picture waiting in the composer: a box, an arrow and a numbered note, one of them undone and redone. The marked copy takes the picture's place, the note's text joins the prompt and the original stays on the host.
+// PictureMarkup draws on a picture waiting in the composer: a box, an arrow, a numbered note and a cover, one of them undone and redone. The marked copy takes the picture's place, the note's text joins the prompt and the original stays on the host.
 func PictureMarkup(t *testing.T) {
 	// Headless, a stand in draws, as not every host has a windowless canvas player. A platform draws by itself.
 	app, d := fixture.StartTestApp(t, 1280, 900, nsgotest.DrawingRenderer(func(_ *core.Drawing, size core.Size, _ float64) (*image.RGBA, error) {
@@ -142,6 +142,8 @@ func PictureMarkup(t *testing.T) {
 	app.PressAt("id:markup-picture", at(.96, .5))
 	app.WaitFor("id:markup-note-text", 3*time.Second)
 	app.Type("id:markup-note-text", "Show the total right above the button")
+	app.Press("id:markup-cover")
+	app.Drag("id:markup-picture", at(.2, .2))
 	app.Settle()
 	app.Screenshot("picture-markup/after")
 
@@ -186,15 +188,22 @@ func PictureMarkup(t *testing.T) {
 	if fixture.Headless() {
 		return
 	}
-	red := 0
+	red, covered := 0, 0
 	for y := range 700 {
 		for x := range 1200 {
 			if r, g, b, _ := img.At(x, y).RGBA(); r > 0xe000 && g < 0x6000 && b < 0x5000 {
 				red++
 			}
+			if color.RGBAModel.Convert(img.At(x, y)) == (color.RGBA{0x11, 0x18, 0x27, 0xff}) {
+				covered++
+			}
 		}
 	}
 	if red < 2000 {
 		t.Fatalf("the marked copy has %d red pixels, so the marks are missing", red)
+	}
+	// The cover takes a fifth of the picture's width and height.
+	if want := 1200 * 700 / 25; covered < want*9/10 || covered > want*11/10 {
+		t.Fatalf("%d pixels of the marked copy are covered, want about %d", covered, want)
 	}
 }

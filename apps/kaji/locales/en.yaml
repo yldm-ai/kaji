@@ -1820,6 +1820,8 @@ markupPen:
   message: Pen
 markupNote:
   message: Numbered note
+markupCover:
+  message: Cover
 markupUndo:
   message: Undo
 markupRedo:
@@ -7209,6 +7211,24 @@ menuView:
   message: View
 menuToggleFullScreen:
   message: Toggle Full Screen
+menuWindow:
+  message: Window
+menuMinimize:
+  message: Minimize
+menuZoom:
+  message: Zoom
+menuBringAllToFront:
+  message: Bring All to Front
+menuAbout:
+  message: "About {name}"
+menuServices:
+  message: Services
+menuHide:
+  message: "Hide {name}"
+menuHideOthers:
+  message: Hide Others
+menuShowAll:
+  message: Show All
 botsGroupSettings:
   message: Group settings
 botsGroupRoutingLabel:
