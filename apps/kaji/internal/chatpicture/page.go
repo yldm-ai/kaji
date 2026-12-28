@@ -20,7 +20,7 @@ type Message struct {
 
 // Theme is the page's colors as CSS writes them.
 type Theme struct {
-	Background, Text, Muted, Bubble, Code, Line string
+	Background, Text, Muted, Bubble, BubbleText, Code, Line string
 }
 
 // markdown leaves out HTML and the addresses of scripts, which goldmark does unless told otherwise.
@@ -30,9 +30,9 @@ var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.CJK
 func Page(messages []Message, t Theme) string {
 	var b strings.Builder
 	b.WriteString(`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{--bg:`)
-	for i, v := range []string{t.Background, t.Text, t.Muted, t.Bubble, t.Code, t.Line} {
+	for i, v := range []string{t.Background, t.Text, t.Muted, t.Bubble, t.BubbleText, t.Code, t.Line} {
 		if i > 0 {
-			b.WriteString([]string{";--text:", ";--muted:", ";--bubble:", ";--code:", ";--line:"}[i-1])
+			b.WriteString([]string{";--text:", ";--muted:", ";--bubble:", ";--bubble-text:", ";--code:", ";--line:"}[i-1])
 		}
 		b.WriteString(v)
 	}
@@ -60,7 +60,7 @@ const style = `
 *{box-sizing:border-box}
 html{background:var(--bg)}
 body{margin:0;padding:24px;display:flex;flex-direction:column;gap:16px;color:var(--text);font:14px/1.6 system-ui,sans-serif;overflow-wrap:anywhere;-webkit-text-size-adjust:none}
-.user{align-self:flex-end;max-width:85%;padding:8px 14px;border-radius:14px;background:var(--bubble);white-space:pre-wrap}
+.user{align-self:flex-end;max-width:85%;padding:8px 14px;border-radius:14px;background:var(--bubble);color:var(--bubble-text);white-space:pre-wrap}
 .answer>:first-child{margin-top:0}
 .answer>:last-child{margin-bottom:0}
 p,ul,ol,pre,blockquote,table{margin:0 0 10px}

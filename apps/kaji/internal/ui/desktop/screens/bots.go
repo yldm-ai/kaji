@@ -768,21 +768,24 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																			r0 := item()
 																			switch r0.Item.Type {
 																			case protocol.TimelineUserMessage:
+																				ownLook := func() theme.MessageLook {
+																					// A faint tint of the accent, which the card's surface does not wash out in either theme.
+																					if cx.Dark() {
+																						return theme.MessageLookOf(cx, core.RGBA(0x0a84ff, 0.22))
+																					}
+																					return theme.MessageLookOf(cx, core.RGBA(0x007aff, 0.10))
+																				}
 																				// The owner's messages read as compact bubbles at the end of the row, apart from the bot's replies.
 																				return core.View{
 																					Style: core.Style{AlignSelf: core.AlignEnd, MaxWidth: core.Pct(80), Padding: core.Symmetric(8, 12), CornerRadius: 12},
 																					StyleFunc: func() core.Style {
-																						// A faint tint of the accent, which the card's surface does not wash out in either theme.
-																						if cx.Dark() {
-																							return core.Style{Background: core.RGBA(0x0a84ff, 0.22)}
-																						}
-																						return core.Style{Background: core.RGBA(0x007aff, 0.10)}
+																						return core.Style{Background: ownLook().Fill}
 																					},
 																					Children: []core.Node{
 																						core.Text{
 																							ContentFunc: func() string { return screens.StripBotInternalContext(item().Item.Text) },
 																							Style:       core.Style{FontSize: 13},
-																							StyleFunc:   theme.Colored(colors.Text),
+																							StyleFunc:   theme.Colored(func() core.Color { return ownLook().Text }),
 																							Selectable:  core.SelectableOn,
 																						},
 																					},
