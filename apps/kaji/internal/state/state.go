@@ -248,7 +248,9 @@ type AppState struct {
 	PairDialogOpen   *core.Signal[bool]
 	NewScheduleOpen  *core.Signal[bool]
 	ArchiveConfirmWS *core.Signal[*protocol.Workspace]
-	SettingsSection  *core.Signal[string]
+	// SignInLink is the pressed link the user is asked about before it opens; nil closes the question (OpenSignIn).
+	SignInLink      *core.Signal[*SignInLink]
+	SettingsSection *core.Signal[string]
 	// SettingsHighlight is the setting (SettingsIndex) OpenSetting brought into view, highlighted for a moment; "" for none.
 	SettingsHighlight *core.Signal[string]
 	// stopSettingHighlight stops the timer that ends the highlight.
@@ -774,6 +776,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		MCPClientDialogOpen:  core.NewSignal(cx, false),
 		NewScheduleOpen:      core.NewSignal(cx, false),
 		ArchiveConfirmWS:     core.NewSignal[*protocol.Workspace](cx, nil),
+		SignInLink:           core.NewSignal[*SignInLink](cx, nil),
 		SettingsSection:      core.NewSignal(cx, SettingsGeneral),
 		SettingsHighlight:    core.NewSignal(cx, ""),
 		SelectedProjID:       core.NewSignal(cx, ""),

@@ -5521,6 +5521,10 @@ linkOpenInKaji:
   message: "Kaji のブラウザーで開く"
 linkOpenInSystem:
   message: "システムのブラウザーで開く"
+signInReturns:
+  message: "このページは {computer} のポート {port} に戻ります。"
+signInPortTaken:
+  message: "このデバイスのポート {port} は使用中のため、ページから戻れません。"
 browserWindowHeld:
   message: "このページが {address} を開こうとしています"
 browserDownloaded:

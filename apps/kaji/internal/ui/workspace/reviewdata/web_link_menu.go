@@ -16,7 +16,13 @@ func WebLinkMenu(cx *core.Scope, app *state.AppState) func(string, []core.MenuIt
 			if err != nil || u.Scheme != "http" && u.Scheme != "https" || !cx.Env().HasWebView() || app.SelectedWorkspaceID.Get() == "" {
 				return items
 			}
-			own := core.MenuItem{Label: locales.LinkOpenInKaji(cx), OnSelect: func() { app.OpenInBrowserTab(href) }}
+			own := core.MenuItem{Label: locales.LinkOpenInKaji(cx), OnSelect: func() {
+				if app.ReturnsToComputer(href) {
+					app.OpenWebLink(href)
+					return
+				}
+				app.OpenInBrowserTab(href)
+			}}
 			system := core.MenuItem{Label: locales.LinkOpenInSystem(cx), OnSelect: func() { cx.OpenURL(href, nil) }}
 			open := []core.MenuItem{system, own}
 			if app.ServedElsewhere(href) {

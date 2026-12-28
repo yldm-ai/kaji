@@ -617,6 +617,8 @@ var Parameters = map[string][]string{
 	"PluginsChat":                       {"service"},
 	"PluginsHookPriority":               {"priority"},
 	"BrowserMiniOpen":                   {"page"},
+	"SignInReturns":                     {"port", "computer"},
+	"SignInPortTaken":                   {"port"},
 	"BrowserWindowHeld":                 {"address"},
 	"BrowserDownloaded":                 {"name"},
 	"BrowserDownloadFailed":             {"name", "error_"},
@@ -1404,6 +1406,8 @@ type Translation struct {
 	PluginsChat                       func(service string) string
 	PluginsHookPriority               func(priority string) string
 	BrowserMiniOpen                   func(page string) string
+	SignInReturns                     func(port string, computer string) string
+	SignInPortTaken                   func(port string) string
 	BrowserWindowHeld                 func(address string) string
 	BrowserDownloaded                 func(name string) string
 	BrowserDownloadFailed             func(name string, error_ string) string
@@ -24348,6 +24352,8 @@ func init() {
 		i18n.MessageSpec{Key: "pluginsChat", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pluginsHookPriority", Params: []i18n.Param{{Name: "priority", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserMiniOpen", Params: []i18n.Param{{Name: "page", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInReturns", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "computer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInPortTaken", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserWindowHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloaded", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
@@ -26045,6 +26051,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserMiniOpen != nil {
 		s.BrowserMiniOpen = t.BrowserMiniOpen
+	}
+	if t.SignInReturns != nil {
+		s.SignInReturns = t.SignInReturns
+	}
+	if t.SignInPortTaken != nil {
+		s.SignInPortTaken = t.SignInPortTaken
 	}
 	if t.BrowserWindowHeld != nil {
 		s.BrowserWindowHeld = t.BrowserWindowHeld
@@ -66707,6 +66719,100 @@ func LinkOpenInSystem(cx *core.Scope) string { return textFor(cx, textLinkOpenIn
 
 // LinkOpenInSystem is the package's LinkOpenInSystem in the language of msgs.
 func (msgs Messages) LinkOpenInSystem() string { return msgs.text(textLinkOpenInSystem) }
+
+// SignInReturns says "The page returns to port {port} on {computer}."
+// in the language the app shows under cx.
+//
+// Asked before a sign-in page opens that sends the browser back to a program on the connected computer. {computer} is its name.
+func SignInReturns(cx *core.Scope, port string, computer string) string {
+	return For(cx).SignInReturns(port, computer)
+}
+
+// SignInReturns is the package's SignInReturns in the language of msgs.
+func (msgs Messages) SignInReturns(port string, computer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SignInReturns(port, computer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "signInReturns", port, computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SignInReturns; f != nil {
+					return f(port, computer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "signInReturns", port, computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SignInReturns; f != nil {
+					return f(port, computer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The page returns to port " + msgs.arg(port) + " on " + msgs.arg(computer) + "."
+		case "ja":
+			return "このページは " + computer + " のポート " + port + " に戻ります。"
+		case "zh-Hans":
+			return "该页面会返回 " + computer + " 的端口 " + port + "。"
+		}
+	}
+}
+
+// SignInPortTaken says "Port {port} of this device is in use, so the page cannot return to it."
+// in the language the app shows under cx.
+func SignInPortTaken(cx *core.Scope, port string) string { return For(cx).SignInPortTaken(port) }
+
+// SignInPortTaken is the package's SignInPortTaken in the language of msgs.
+func (msgs Messages) SignInPortTaken(port string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SignInPortTaken(port))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "signInPortTaken", port); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SignInPortTaken; f != nil {
+					return f(port)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "signInPortTaken", port); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SignInPortTaken; f != nil {
+					return f(port)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Port " + msgs.arg(port) + " of this device is in use, so the page cannot return to it."
+		case "ja":
+			return "このデバイスのポート " + port + " は使用中のため、ページから戻れません。"
+		case "zh-Hans":
+			return "此设备的端口 " + port + " 已被占用，页面无法返回。"
+		}
+	}
+}
 
 // BrowserWindowHeld says "This page wants to open {address}"
 // in the language the app shows under cx.
