@@ -316,6 +316,31 @@ func TestControlNamesItsComputer(t *testing.T) {
 	}
 }
 
+// Beside a page the computer stands under the title, and its name takes the line instead of a rest of it.
+func TestControlNamesItsComputerInANarrowColumn(t *testing.T) {
+	const name = "MacBook Pro in the studio"
+	place := func(columns bool, width core.Points) (title, host core.Bounds, named core.Points) {
+		t.Helper()
+		r := startControl(t, nil, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(width, 800))
+		r.set(func() {
+			r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: name}})
+			navigation.Of(r.s.Shell).PhoneColumns.Set(columns)
+		})
+		return r.Find("id:control-room-surface >> role:header").WindowFrame(), r.Find("id:home-host").WindowFrame(), r.Find("id:home-host >> text:" + name).Bounds().Size.Width
+	}
+	_, _, whole := place(true, 800)
+	title, host, named := place(true, 320)
+	if named != whole {
+		t.Errorf("the name has %v of the %v it needs", named, whole)
+	}
+	if host.Origin.Y < title.Origin.Y+title.Size.Height-1 || host.Origin.X != title.Origin.X {
+		t.Errorf("the computer stands at %v, the title at %v", host, title)
+	}
+	if title, host, _ := place(false, 390); host.Origin.X < title.Origin.X+title.Size.Width {
+		t.Errorf("a phone's header has the computer at %v and the title at %v", host, title)
+	}
+}
+
 func TestControlCardThatArrivesLeavesRowsUntapped(t *testing.T) {
 	quiet := []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20)}
 	r := startControl(t, quiet)

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -154,6 +155,12 @@ func TestStudioWorkCLI(t *testing.T) {
 			t.Fatalf("kaji %v: %v", args, err)
 		}
 	}
+	// The daily rehearsal, which the reports are about, opens once an app has connected.
+	app := client.New(client.Options{URL: d.WSURL(), ClientType: protocol.ClientDesktop, ClientName: "App", Language: func() string { return "en" }}, client.EventHandlers{})
+	if err := app.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
 
 	// A fresh practice home writes its own daily limit in the background at startup.
 	var limits protocol.StudioLimits

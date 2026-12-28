@@ -1272,6 +1272,10 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			client.mu.Lock()
 			client.meta.clientInfo = env.ClientInfo
 			client.mu.Unlock()
+			switch client.clientType {
+			case protocol.ClientDesktop, protocol.ClientMobile, protocol.ClientBrowser:
+				d.bots.SetAppLanguage(env.ClientInfo.AppLanguage())
+			}
 			d.sendServerInfo(client, version)
 			d.notifyClientsChanged()
 		case protocol.EnvelopeTunnelHello:

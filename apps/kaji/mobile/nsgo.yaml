@@ -31,6 +31,8 @@ url_schemes: [kaji]
 
 apple:
   info:
+    # The owner's answer of 28 December 2026 for every build of this app, whose encryption is published standard algorithms. Cryptography of the app's own needs a new answer first.
+    ITSAppUsesNonExemptEncryption: false
     NSCameraUsageDescription: Scan the code your computer shows to pair with it.
     NSMicrophoneUsageDescription: Dictate messages and talk in your sessions.
     NSSpeechRecognitionUsageDescription: Turn what you say into text.
