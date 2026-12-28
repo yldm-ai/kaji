@@ -209,7 +209,27 @@ func ClassifySSHFailure(stderr string) (BootstrapErrorCode, bool) {
 
 // withoutKnownHostsNotices drops what ssh says about recording a new host's key, whether it could or not: it connects all the same, so none of it is why a connection failed.
 func withoutKnownHostsNotices(stderr string) string {
+	// Fast path: when no line is a known-hosts notice, trim without allocating a builder.
+	hasNotice := false
+	for rest := stderr; len(rest) > 0; {
+		var line string
+		if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+			line = rest[:nl]
+			rest = rest[nl+1:]
+		} else {
+			line = rest
+			rest = ""
+		}
+		if isKnownHostsNoticeLine(line) {
+			hasNotice = true
+			break
+		}
+	}
+	if !hasNotice {
+		return strings.TrimSpace(stderr)
+	}
 	var kept strings.Builder
+	kept.Grow(len(stderr))
 	for rest := stderr; len(rest) > 0; {
 		var line string
 		if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
@@ -235,20 +255,59 @@ type Platform struct {
 
 func (p Platform) String() string { return p.OS + "/" + p.Arch }
 
+func isASCIIWS(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'
+}
+
 // PlatformFromUname maps `uname -sm` output to a Platform kaji is built for (Orca ssh-remote-platform-detection.ts).
 func PlatformFromUname(uname string) (Platform, error) {
-	f := strings.Fields(uname)
-	if len(f) < 2 {
+	var first, last string
+	ascii := true
+	for i := 0; i < len(uname); i++ {
+		if uname[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		n := len(uname)
+		i := 0
+		for i < n && isASCIIWS(uname[i]) {
+			i++
+		}
+		start := i
+		for i < n && !isASCIIWS(uname[i]) {
+			i++
+		}
+		first = uname[start:i]
+		end := n
+		for end > i && isASCIIWS(uname[end-1]) {
+			end--
+		}
+		if end > i {
+			j := end
+			for j > i && !isASCIIWS(uname[j-1]) {
+				j--
+			}
+			last = uname[j:end]
+		}
+	} else {
+		f := strings.Fields(uname)
+		if len(f) >= 2 {
+			first, last = f[0], f[len(f)-1]
+		}
+	}
+	if first == "" || last == "" {
 		return Platform{}, &BootstrapError{Code: ErrUnsupportedPlatform, Detail: strings.TrimSpace(uname)}
 	}
 	var p Platform
-	switch f[0] {
+	switch first {
 	case "Linux":
 		p.OS = "linux"
 	case "Darwin":
 		p.OS = "darwin"
 	}
-	switch f[len(f)-1] {
+	switch last {
 	case "x86_64", "amd64":
 		p.Arch = "amd64"
 	case "aarch64", "arm64":
@@ -262,7 +321,35 @@ func PlatformFromUname(uname string) (Platform, error) {
 
 // ExpandInstallTemplate fills {version}, {os} and {arch} in a remote_install URL template.
 func ExpandInstallTemplate(tmpl, version string, p Platform) string {
-	return strings.NewReplacer("{version}", version, "{os}", p.OS, "{arch}", p.Arch).Replace(tmpl)
+	idx := strings.IndexByte(tmpl, '{')
+	if idx < 0 {
+		return tmpl
+	}
+	var b strings.Builder
+	b.Grow(len(tmpl) + len(version) + len(p.OS) + len(p.Arch))
+	pos := 0
+	for idx >= 0 {
+		at := pos + idx
+		b.WriteString(tmpl[pos:at])
+		rest := tmpl[at:]
+		switch {
+		case strings.HasPrefix(rest, "{version}"):
+			b.WriteString(version)
+			pos = at + len("{version}")
+		case strings.HasPrefix(rest, "{os}"):
+			b.WriteString(p.OS)
+			pos = at + len("{os}")
+		case strings.HasPrefix(rest, "{arch}"):
+			b.WriteString(p.Arch)
+			pos = at + len("{arch}")
+		default:
+			b.WriteByte('{')
+			pos = at + 1
+		}
+		idx = strings.IndexByte(tmpl[pos:], '{')
+	}
+	b.WriteString(tmpl[pos:])
+	return b.String()
 }
 
 // Probe markers delimit the sections of the probe output, so login banners and shell noise around them are ignored.

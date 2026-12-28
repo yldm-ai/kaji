@@ -246,14 +246,16 @@ type museTurn struct {
 	nativeID string
 	mode     string
 
-	mu       sync.Mutex
-	items    map[string]msp.Item
-	emitted  map[string]string
-	started  map[string]bool
-	asked    map[string]bool
-	lastText string
-	usage    protocol.SessionUsage
-	hasUsage bool
+	mu         sync.Mutex
+	items      map[string]msp.Item
+	emitted    map[string]string
+	streams    map[string]*museStreamState
+	lastTextID string
+	started    map[string]bool
+	asked      map[string]bool
+	lastText   string
+	usage      protocol.SessionUsage
+	hasUsage   bool
 	// base is the session's token count before this turn, unknown (nil) on a session Kaji resumes without having counted it; total is the latest one.
 	base, total *protocol.SessionUsage
 	// prompt is the input of this turn so far, cached included, and cached what of it came from the cache. Muse tells the cached part of each completion, but no sum of it.
@@ -386,7 +388,7 @@ func (p *MuseProvider) run(ctx context.Context, req TurnRequest, sink EventSink,
 	}
 
 	t.mu.Lock()
-	result.LastText = t.lastText
+	result.LastText = t.currentLastTextLocked()
 	t.settleUsageLocked(&result)
 	t.mu.Unlock()
 	return result, runErr
@@ -597,19 +599,336 @@ func (t *museTurn) wait(turnID string) error {
 	}
 }
 
+type museStreamState struct {
+	kind    string // "agentMessage" or "reasoning"
+	text    strings.Builder
+	summary []*strings.Builder
+	synced  bool
+}
+
+func (st *museStreamState) materialize() string {
+	if st.kind == "agentMessage" {
+		return st.text.String()
+	}
+	switch len(st.summary) {
+	case 0:
+		return ""
+	case 1:
+		return st.summary[0].String()
+	}
+	total := len(st.summary) - 1
+	for _, b := range st.summary {
+		total += b.Len()
+	}
+	var out strings.Builder
+	out.Grow(total)
+	for i, b := range st.summary {
+		if i > 0 {
+			out.WriteByte('\n')
+		}
+		out.WriteString(b.String())
+	}
+	return out.String()
+}
+
+func (t *museTurn) currentLastTextLocked() string {
+	if t.lastTextID != "" {
+		if st := t.streams[t.lastTextID]; st != nil && st.kind == "agentMessage" {
+			return st.text.String()
+		}
+	}
+	return t.lastText
+}
+
+func (t *museTurn) ensureStreamLocked(itemID string, prev msp.Item) *museStreamState {
+	if t.streams == nil {
+		t.streams = make(map[string]*museStreamState, 4)
+	}
+	if st := t.streams[itemID]; st != nil {
+		return st
+	}
+	st := &museStreamState{kind: prev.Kind}
+	if prev.Kind == "agentMessage" {
+		if prev.Text != "" {
+			writeBuilderString2x(&st.text, prev.Text)
+		}
+		st.synced = t.emitted[itemID] == prev.Text
+	} else {
+		st.summary = make([]*strings.Builder, len(prev.Summary))
+		for i, s := range prev.Summary {
+			var b strings.Builder
+			if s != "" {
+				writeBuilderString2x(&b, s)
+			}
+			st.summary[i] = &b
+		}
+		st.synced = t.emitted[itemID] == strings.Join(prev.Summary, "\n")
+	}
+	t.streams[itemID] = st
+	return st
+}
+
+func parseMuseSummaryIdx(s string) (int, bool) {
+	if len(s) == 0 || len(s) > 4 {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n, true
+}
+
+// fastExtractMuseSessionID extracts top-level "sessionId" from a notification JSON object without reflection.
+func fastExtractMuseSessionID(raw []byte) (string, bool) {
+	i := skipJSONWS(raw, 0)
+	if i >= len(raw) || raw[i] != '{' {
+		return "", false
+	}
+	i = skipJSONWS(raw, i+1)
+	for i < len(raw) && raw[i] != '}' {
+		kStart, kEnd, next, ok := scanSimpleJSONString(raw, i)
+		if !ok {
+			return "", false
+		}
+		i = skipJSONWS(raw, next)
+		if i >= len(raw) || raw[i] != ':' {
+			return "", false
+		}
+		i = skipJSONWS(raw, i+1)
+		if string(raw[kStart:kEnd]) == "sessionId" {
+			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
+				return "", true
+			}
+			v, _, vok := readFastJSONString(raw, i)
+			if !vok {
+				return "", false
+			}
+			return v, true
+		}
+		var sok bool
+		i, sok = skipJSONValue(raw, i, 0)
+		if !sok {
+			return "", false
+		}
+		i = skipJSONWS(raw, i)
+		if i < len(raw) && raw[i] == ',' {
+			i = skipJSONWS(raw, i+1)
+		} else if i >= len(raw) || raw[i] != '}' {
+			return "", false
+		}
+	}
+	return "", i < len(raw) && raw[i] == '}'
+}
+
+// fastParseMuseDelta parses an item/delta notification in a single zero-reflection pass.
+func fastParseMuseDelta(raw []byte) (sessionID, itemID, field, delta string, ok bool) {
+	i := skipJSONWS(raw, 0)
+	if i >= len(raw) || raw[i] != '{' {
+		return "", "", "", "", false
+	}
+	i = skipJSONWS(raw, i+1)
+	for i < len(raw) && raw[i] != '}' {
+		kStart, kEnd, next, kok := scanSimpleJSONString(raw, i)
+		if !kok {
+			return "", "", "", "", false
+		}
+		i = skipJSONWS(raw, next)
+		if i >= len(raw) || raw[i] != ':' {
+			return "", "", "", "", false
+		}
+		i = skipJSONWS(raw, i+1)
+		switch string(raw[kStart:kEnd]) {
+		case "sessionId":
+			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(raw, i)
+				if !vok {
+					return "", "", "", "", false
+				}
+				sessionID, i = v, vnext
+			}
+		case "itemId":
+			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(raw, i)
+				if !vok {
+					return "", "", "", "", false
+				}
+				itemID, i = v, vnext
+			}
+		case "field":
+			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(raw, i)
+				if !vok {
+					return "", "", "", "", false
+				}
+				field, i = v, vnext
+			}
+		case "delta":
+			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(raw, i)
+				if !vok {
+					return "", "", "", "", false
+				}
+				delta, i = v, vnext
+			}
+		default:
+			var sok bool
+			i, sok = skipJSONValue(raw, i, 0)
+			if !sok {
+				return "", "", "", "", false
+			}
+		}
+		i = skipJSONWS(raw, i)
+		if i < len(raw) && raw[i] == ',' {
+			i = skipJSONWS(raw, i+1)
+			if i >= len(raw) || raw[i] == '}' {
+				return "", "", "", "", false
+			}
+		} else if i >= len(raw) || raw[i] != '}' {
+			return "", "", "", "", false
+		}
+	}
+	if i >= len(raw) || raw[i] != '}' {
+		return "", "", "", "", false
+	}
+	return sessionID, itemID, field, delta, skipJSONWS(raw, i+1) == len(raw)
+}
+
 // consume folds notifications into sink events until the host exits.
 func (t *museTurn) consume() {
 	for n := range t.conn.Notifications() {
+		t.handleNotification(n)
+	}
+}
+
+func (t *museTurn) handleNotification(n msp.Notification) {
+	if n.Method == "item/delta" {
+		if sid, itemID, field, delta, ok := fastParseMuseDelta(n.Params); ok {
+			if sid != "" && sid != t.nativeID {
+				return
+			}
+			t.applyDelta(itemID, field, delta)
+			return
+		}
+	}
+	sid, ok := fastExtractMuseSessionID(n.Params)
+	if !ok {
 		var env struct {
 			SessionID string `json:"sessionId"`
 		}
 		_ = json.Unmarshal(n.Params, &env)
-		// Child sessions (subagents) stream their own views; their parent item carries the summary.
-		if env.SessionID != "" && env.SessionID != t.nativeID {
-			continue
-		}
-		t.notify(n)
+		sid = env.SessionID
 	}
+	// Child sessions (subagents) stream their own views; their parent item carries the summary.
+	if sid != "" && sid != t.nativeID {
+		return
+	}
+	t.notify(n)
+}
+
+func (t *museTurn) applyDelta(itemID, field, delta string) {
+	if field == "" {
+		field = "text"
+	}
+	t.mu.Lock()
+	prev, ok := t.items[itemID]
+	if !ok || prev.Status != "inProgress" {
+		t.mu.Unlock()
+		return
+	}
+	switch {
+	case prev.Kind == "agentMessage" && field == "text":
+		st := t.ensureStreamLocked(itemID, prev)
+		if delta != "" {
+			writeBuilderString2x(&st.text, delta)
+		}
+		t.lastTextID = itemID
+		if st.synced {
+			t.mu.Unlock()
+			if delta != "" {
+				t.sink.OnAssistantDelta(delta)
+			}
+			return
+		}
+		full := st.text.String()
+		t.mu.Unlock()
+		if d := t.textDelta(itemID, full); d != "" {
+			t.sink.OnAssistantDelta(d)
+		}
+		return
+	case prev.Kind == "reasoning" && strings.HasPrefix(field, "summary."):
+		idx, valid := parseMuseSummaryIdx(field[len("summary."):])
+		if !valid {
+			t.mu.Unlock()
+			return
+		}
+		st := t.ensureStreamLocked(itemID, prev)
+		prevLen := len(st.summary)
+		if idx == prevLen-1 && st.synced {
+			if delta != "" {
+				writeBuilderString2x(st.summary[idx], delta)
+			}
+			t.mu.Unlock()
+			if delta != "" {
+				t.sink.OnReasoningDelta(delta)
+			}
+			return
+		}
+		if idx >= prevLen {
+			for len(st.summary) <= idx {
+				st.summary = append(st.summary, &strings.Builder{})
+			}
+			if delta != "" {
+				writeBuilderString2x(st.summary[idx], delta)
+			}
+			if st.synced {
+				newlines := idx
+				if prevLen > 0 {
+					newlines = idx + 1 - prevLen
+				}
+				t.mu.Unlock()
+				if newlines == 0 {
+					if delta != "" {
+						t.sink.OnReasoningDelta(delta)
+					}
+				} else {
+					t.sink.OnReasoningDelta(strings.Repeat("\n", newlines) + delta)
+				}
+				return
+			}
+		} else {
+			if delta != "" {
+				writeBuilderString2x(st.summary[idx], delta)
+			}
+			st.synced = false
+		}
+		full := st.materialize()
+		t.mu.Unlock()
+		if d := t.textDelta(itemID, full); d != "" {
+			t.sink.OnReasoningDelta(d)
+		}
+		return
+	}
+	d := msp.Delta{ItemID: itemID, Field: field, Delta: delta}
+	if next, applied := d.Apply(prev); applied {
+		t.items[next.ItemID] = next
+		t.mu.Unlock()
+		t.emit(next, "")
+		return
+	}
+	t.mu.Unlock()
 }
 
 func (t *museTurn) notify(n msp.Notification) {
@@ -626,18 +945,7 @@ func (t *museTurn) notify(n msp.Notification) {
 		if json.Unmarshal(n.Params, &d) != nil {
 			return
 		}
-		t.mu.Lock()
-		prev, ok := t.items[d.ItemID]
-		t.mu.Unlock()
-		if !ok || prev.Status != "inProgress" {
-			return
-		}
-		if next, ok := d.Apply(prev); ok {
-			t.mu.Lock()
-			t.items[next.ItemID] = next
-			t.mu.Unlock()
-			t.emit(next, "")
-		}
+		t.applyDelta(d.ItemID, d.Field, d.Delta)
 	case "session/todoListChanged":
 		var todo msp.TodoList
 		if json.Unmarshal(n.Params, &todo) == nil {
@@ -765,15 +1073,19 @@ func (t *museTurn) emit(it msp.Item, patch string) {
 	case "userMessage":
 		return
 	case "agentMessage":
-		if d := t.textDelta(it.ItemID, it.Text); d != "" {
+		d := t.syncAndTextDelta(it.ItemID, it.Text)
+		if d != "" {
 			t.sink.OnAssistantDelta(d)
 		}
 		t.mu.Lock()
 		t.lastText = it.Text
+		if t.lastTextID == it.ItemID {
+			t.lastTextID = ""
+		}
 		t.mu.Unlock()
 		return
 	case "reasoning":
-		if d := t.textDelta(it.ItemID, strings.Join(it.Summary, "\n")); d != "" {
+		if d := t.syncAndTextDelta(it.ItemID, strings.Join(it.Summary, "\n")); d != "" {
 			t.sink.OnReasoningDelta(d)
 		}
 		return
@@ -851,6 +1163,24 @@ func (t *museTurn) emit(it msp.Item, patch string) {
 	if !first || status != protocol.ToolCallRunning {
 		t.sink.OnToolCallUpdate(callID, status, detail)
 	}
+}
+
+// syncAndTextDelta flushes any buffered streaming state for itemID into emitted before computing the delta.
+func (t *museTurn) syncAndTextDelta(itemID, text string) string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if st := t.streams[itemID]; st != nil {
+		if st.synced {
+			t.emitted[itemID] = st.materialize()
+		}
+		delete(t.streams, itemID)
+	}
+	prev := t.emitted[itemID]
+	if !strings.HasPrefix(text, prev) || len(text) == len(prev) {
+		return ""
+	}
+	t.emitted[itemID] = text
+	return text[len(prev):]
 }
 
 // textDelta returns what text adds to what was already emitted for the item; a rewrite that does not extend it sends nothing.
