@@ -433,7 +433,7 @@ func (c *client) resume(req providers.TurnRequest, drained func()) {
 // isOutputEntry reports whether e only forwards turn output to turn.sink without changing client state or sending an ack.
 func isOutputEntry(e *entry) bool {
 	switch e.Kind {
-	case kindReasoning, kindAssistant, kindToolStart, kindToolEnd, kindTodos, kindNotice, kindUsage, kindObserved, kindInfo, kindCompacting, kindCompaction:
+	case kindReasoning, kindAssistant, kindToolInput, kindToolStart, kindToolEnd, kindTodos, kindNotice, kindUsage, kindObserved, kindInfo, kindCompacting, kindCompaction:
 		return true
 	}
 	return false
@@ -665,6 +665,10 @@ func applyOutput(sink providers.EventSink, e *entry) {
 		sink.OnReasoningDelta(e.Text)
 	case kindAssistant:
 		sink.OnAssistantDelta(e.Text)
+	case kindToolInput:
+		if s, ok := sink.(providers.ToolInputSink); ok {
+			s.OnToolInput(e.callID(), e.tool(), e.detail(), e.Text)
+		}
 	case kindToolStart:
 		sink.OnToolCallStart(e.callID(), e.tool(), e.detail())
 	case kindToolEnd:

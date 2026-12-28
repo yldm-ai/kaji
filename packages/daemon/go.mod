@@ -49,7 +49,7 @@ require (
 	github.com/larksuite/oapi-sdk-go/v3 v3.15.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228025007-7e8f0f600677
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227203555-f8c30dd68065
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b
 	github.com/ollama/ollama v0.40.26
@@ -136,7 +136,7 @@ require (
 	github.com/benbjohnson/immutable v0.4.3 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/bradfitz/reco v0.0.0-20260929154613-b883fbd17e3f // indirect
-	github.com/buger/jsonparser v1.1.2 // indirect
+	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/clbanning/mxj/v2 v2.7.0 // indirect

@@ -199,6 +199,7 @@ func (p *repositoryPane) start(cx *core.Scope, ws protocol.Workspace) {
 	})
 }
 
+// sameCheckout reports whether the repository view would read the same from Git again. What a checkout says about its pull request, its forge or its changed files one by one is not shown there.
 func sameCheckout(a, b protocol.CheckoutStatus) bool {
 	return a.HeadSHA == b.HeadSHA && a.Branch == b.Branch && a.Upstream == b.Upstream && a.Ahead == b.Ahead && a.Behind == b.Behind && a.StagedCount == b.StagedCount && a.ModifiedCount == b.ModifiedCount && a.Untracked == b.Untracked && a.Additions == b.Additions && a.Deletions == b.Deletions && a.Operation == b.Operation && slices.Equal(a.ConflictFiles, b.ConflictFiles)
 }
