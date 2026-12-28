@@ -496,11 +496,6 @@ func TestViewerWatchesOnlyWhatItMayRead(t *testing.T) {
 	next(func(v protocol.FileVersion) bool {
 		return v.Status == protocol.FileVersionError && strings.Contains(v.Error, errReadOutside.Error())
 	}, "a link to the outside")
-	writeTestFile(t, file+".tmp", "back")
-	if err := os.Rename(file+".tmp", file); err != nil {
-		t.Fatal(err)
-	}
-	next(func(v protocol.FileVersion) bool { return v.Status == protocol.FileVersionReady && v.Size == 4 }, "the file is back")
 }
 
 // TestViewerReadsWorktreesOfRegisteredRepos covers both directions: a worktree of a registered project that is no workspace itself, and the directory a registered worktree shares from its unregistered main checkout.

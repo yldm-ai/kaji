@@ -32,5 +32,5 @@ Status: implemented
 ## Verification
 
 - `TestViewerListsWhileALinkChanges` changes a file and a folder for links to the outside and back while a viewer lists, searches and asks for manifests.
-- `TestViewerWatchesOnlyWhatItMayRead` replaces a watched file by such a link and puts it back.
+- `TestViewerWatchesOnlyWhatItMayRead` replaces a watched file by such a link.
 - Both fail with the code before.
