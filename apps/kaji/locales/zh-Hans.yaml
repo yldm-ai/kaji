@@ -2000,6 +2000,8 @@ explorerCopyPath:
   message: 复制相对路径
 explorerCopyFullPath:
   message: 复制绝对路径
+explorerExpandFolders:
+  message: 再展开一层文件夹
 explorerCollapseFolders:
   message: 折叠所有文件夹
 explorerRename:
@@ -5291,6 +5293,20 @@ hostSSHAdvanced:
   message: "高级"
 hostSSHPasswordRefused:
   message: "守护进程密码缺失或不正确"
+hostSSHNewKey:
+  message: "这台电脑还不认识 {host}。信任之前请核对它的密钥："
+hostSSHTrust:
+  message: "信任并连接"
+hostSSHSignIn:
+  message: "登录一次"
+hostSSHLoginPassword:
+  message: "SSH 密码"
+hostSSHSignInHelp:
+  message: "或者用 SSH 密码登录一次，把你的公钥装到主机上。密码不会保存。"
+hostSSHSignInNewKey:
+  message: "或者用 SSH 密码登录一次：会生成一个不带口令的 SSH 密钥并装到主机上。密码不会保存。"
+hostSSHSignInRefused:
+  message: "主机没有接受这个 SSH 密码"
 hostSSHInstallKey:
   message: "或者把你的公钥装到主机上："
 hostSSHNoPublicKey:

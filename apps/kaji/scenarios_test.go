@@ -167,6 +167,7 @@ func TestKajiMessageActions(t *testing.T)            { chat.MessageActions(t) }
 func TestKajiCalmTranscript(t *testing.T)            { chat.CalmTranscript(t) }
 func TestKajiFileReferences(t *testing.T)            { chat.FileReferences(t) }
 func TestKajiClaudeLiveReply(t *testing.T)           { chat.ClaudeLiveReply(t) }
+func TestKajiClaudeLiveFile(t *testing.T)            { chat.ClaudeLiveFile(t) }
 
 func TestKajiVoiceCall(t *testing.T)                  { chat.VoiceCall(t) }
 func TestKajiVoiceCallLight(t *testing.T)             { chat.VoiceCallLight(t) }

@@ -13,6 +13,15 @@ A card could run on another agent, model or mode than its board, but always thou
 - **It goes with the model.** Another agent or a model without the level clears it in the app; another agent clears it with `kaji board edit` and, for cards that follow the board, when the board changes its agent.
 - **The command line and the board tools of agents have it too**, as `--thinking` and `thinking`. The command line refuses a level the model does not have.
 
+## Alternatives considered
+
+- **Another board for the hard cards**: splits work that belongs together, and still gives no level to a card on another agent.
+- **Offer every level of every model**: the session would refuse or ignore a level its model does not have, long after the card was written.
+
+## Consequences
+
+- A card keeps its level when the board changes its own, as it keeps its model and its mode.
+
 ## Verification
 
 `TestBoardHelpers`, `TestDispatcherProviderChangeFitsTheCardsThatFollowTheBoard`, `TestBoardCardModeCeiling`, `TestCLIBoardProviderChangeDropsTheOldModel` and `TestKajiBoardSettings`, which picks a level in the card and reads it from the session the card starts.

@@ -12,6 +12,11 @@ Kaji sets its own menu bar, which replaces the one NSGo makes. It left out what 
 - **About opens the page About in Settings**, which has the version, the updates and what is new. The panel of macOS would show less.
 - **Other systems keep the menus they had.** Windows and Linux have no such items in an app's menu, and their window managers have the keys.
 
+## Alternatives considered
+
+- **Leave the menu bar to NSGo**: its own menus have the standard items, but not Kaji's commands and their keys.
+- **The same items on every system**: Windows and Linux do not have them in an app's menu, and a second Minimize beside the one of the window helps nobody.
+
 ## Consequences
 
 - ⌘M, ⌘H, ⌥⌘H and ⌃⌘F belong to the menu. A shortcut of Kaji a user puts on one of them is not reached on a Mac, as in every other app.
