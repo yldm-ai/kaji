@@ -5811,6 +5811,14 @@ windowPictureAllow:
   message: "允许"
 quickTask:
   message: "快速任务"
+quickTaskOpenInKaji:
+  message: "在 Kaji 中打开"
+quickTaskNew:
+  message: "新任务"
+quickTaskFollowUp:
+  message: "继续提问"
+quickTaskWaiting:
+  message: "智能体正在 Kaji 中等待你的回答或批准。"
 shortcutScopeSystem:
   message: "在任何应用中"
 shortcutSystemTaken:

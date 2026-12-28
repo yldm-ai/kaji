@@ -4130,6 +4130,10 @@ const (
 	textWindowPictureRefused
 	textWindowPictureAllow
 	textQuickTask
+	textQuickTaskOpenInKaji
+	textQuickTaskNew
+	textQuickTaskFollowUp
+	textQuickTaskWaiting
 	textShortcutScopeSystem
 	textShortcutListDown
 	textShortcutListUp
@@ -8450,6 +8454,10 @@ var keyOfText = [numTexts]string{
 	"windowPictureRefused",
 	"windowPictureAllow",
 	"quickTask",
+	"quickTaskOpenInKaji",
+	"quickTaskNew",
+	"quickTaskFollowUp",
+	"quickTaskWaiting",
 	"shortcutScopeSystem",
 	"shortcutListDown",
 	"shortcutListUp",
@@ -12768,6 +12776,10 @@ No window is in front to take a picture of
 Kaji may not see the windows of other apps yet. Allow it in System Settings, then open Kaji again.
 Allow
 Quick task
+Open in Kaji
+New task
+Ask one more question
+The agent needs your answer or approval in Kaji.
 In every app
 Next row
 Previous row
@@ -17086,6 +17098,10 @@ Kaji に共有
 Kaji はまだほかのアプリのウインドウを見られません。システム設定で許可してから、Kaji を開き直してください。
 許可
 クイックタスク
+Kajiで開く
+新しいタスク
+続けて質問する
+エージェントがKajiでの回答または承認を待っています。
 すべてのアプリ
 次の行
 前の行
@@ -21404,6 +21420,10 @@ Kaji 自带同名技能
 Kaji 还不能看到其他应用的窗口。请在系统设置中允许，然后重新打开 Kaji。
 允许
 快速任务
+在 Kaji 中打开
+新任务
+继续提问
+智能体正在 Kaji 中等待你的回答或批准。
 在任何应用中
 下一行
 上一行
@@ -68117,6 +68137,34 @@ func QuickTask(cx *core.Scope) string { return textFor(cx, textQuickTask) }
 
 // QuickTask is the package's QuickTask in the language of msgs.
 func (msgs Messages) QuickTask() string { return msgs.text(textQuickTask) }
+
+// QuickTaskOpenInKaji says "Open in Kaji"
+// in the language the app shows under cx.
+func QuickTaskOpenInKaji(cx *core.Scope) string { return textFor(cx, textQuickTaskOpenInKaji) }
+
+// QuickTaskOpenInKaji is the package's QuickTaskOpenInKaji in the language of msgs.
+func (msgs Messages) QuickTaskOpenInKaji() string { return msgs.text(textQuickTaskOpenInKaji) }
+
+// QuickTaskNew says "New task"
+// in the language the app shows under cx.
+func QuickTaskNew(cx *core.Scope) string { return textFor(cx, textQuickTaskNew) }
+
+// QuickTaskNew is the package's QuickTaskNew in the language of msgs.
+func (msgs Messages) QuickTaskNew() string { return msgs.text(textQuickTaskNew) }
+
+// QuickTaskFollowUp says "Ask one more question"
+// in the language the app shows under cx.
+func QuickTaskFollowUp(cx *core.Scope) string { return textFor(cx, textQuickTaskFollowUp) }
+
+// QuickTaskFollowUp is the package's QuickTaskFollowUp in the language of msgs.
+func (msgs Messages) QuickTaskFollowUp() string { return msgs.text(textQuickTaskFollowUp) }
+
+// QuickTaskWaiting says "The agent needs your answer or approval in Kaji."
+// in the language the app shows under cx.
+func QuickTaskWaiting(cx *core.Scope) string { return textFor(cx, textQuickTaskWaiting) }
+
+// QuickTaskWaiting is the package's QuickTaskWaiting in the language of msgs.
+func (msgs Messages) QuickTaskWaiting() string { return msgs.text(textQuickTaskWaiting) }
 
 // ShortcutScopeSystem says "In every app"
 // in the language the app shows under cx.
