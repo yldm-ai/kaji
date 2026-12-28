@@ -427,7 +427,7 @@ func ProjectTeamWork(cx *core.Scope, app *state.AppState, compose func(string, s
 				}}}
 			}))
 		}
-		return motion.FormSection{TitleFunc: func() string { return locales.FleetViewKanban(cx) }, Children: children}
+		return motion.FormSection{TitleFunc: func() string { return locales.WorkspaceTasks(cx) }, Children: children}
 	}}
 }
 
@@ -481,7 +481,7 @@ func BotGroupProfileSection(cx *core.Scope, app *state.AppState, editName, editD
 			},
 			core.Show{When: func() bool { return app.ServerInfo.Get().Features.ProjectTeams }, Then: func(cx *core.Scope) core.Node {
 				return motion.FormRow{
-					TitleFunc: func() string { return locales.ShellGroupByProject(cx) },
+					TitleFunc: func() string { return locales.HomeProject(cx) },
 					Control: motion.Select[string]{
 						TestID: "bot-group-project",
 						Value: func() string {
