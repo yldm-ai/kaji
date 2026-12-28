@@ -26,10 +26,10 @@ esac
 at="$(dirname "$0")"
 read -r prompt
 cat "$at/begin"
-sleep 0.4
-cat "$at/more"
-until [ -e "$at/finish" ]; do sleep 0.05; done
-cat "$at/end"
+for part in more login end; do
+	until [ -e "$at/go-$part" ]; do sleep 0.05; done
+	cat "$at/$part"
+done
 read -r next
 `
 
@@ -90,7 +90,8 @@ func ClaudeLiveFile(t *testing.T) {
 		return frame{"type": role, "session_id": "s1", "message": frame{"id": "m1", "role": role, "content": []frame{content}}}
 	}
 	first, rest, _ := strings.Cut(text(liveFile), "func main")
-	middle, _, _ := strings.Cut(rest, "func login")
+	middle, last, _ := strings.Cut(rest, "func login")
+	login, _, _ := strings.Cut(last, "http.Error")
 	for name, frames := range map[string][]frame{
 		"begin": {
 			{"type": "system", "subtype": "init", "session_id": "s1"},
@@ -98,7 +99,8 @@ func ClaudeLiveFile(t *testing.T) {
 			event(frame{"type": "content_block_start", "index": 0, "content_block": call(frame{})}),
 			piece(`{"file_path": ` + text(path) + `, "content": ` + first),
 		},
-		"more": {piece("func main" + middle)},
+		"more":  {piece("func main" + middle)},
+		"login": {piece("func login" + login)},
 		"end": {
 			message("assistant", call(frame{"file_path": path, "content": liveFile})),
 			message("user", frame{"type": "tool_result", "tool_use_id": "toolu_1", "content": "File created successfully"}),
@@ -134,6 +136,16 @@ func ClaudeLiveFile(t *testing.T) {
 	fixture.RevealRow(app, res.Workspace.ID)
 	app.Press("id:ws-row-" + res.Workspace.ID)
 	const conversation = "id:session-conversation >> "
+	// Claude Code writes the next part once the screens show the one before: what came before a screen opened reaches it with the next part only. The daemon reads the input every 200 ms.
+	next := func(part string) {
+		t.Helper()
+		time.Sleep(250 * time.Millisecond)
+		if err := os.WriteFile(filepath.Join(bin, "go-"+part), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.WaitFor(conversation+"id:tool-inspect-write", 10*time.Second)
+	next("more")
 	app.WaitFor(conversation+"id:tool-writing >> text:/StatusNoContent/", 10*time.Second)
 	if got := app.Find(conversation + "id:tool-writing-lines").Text; got != "+18" {
 		t.Fatalf("the row counts %q lines, want +18", got)
@@ -148,15 +160,15 @@ func ClaudeLiveFile(t *testing.T) {
 	fixture.PressMobileTab(phone, "tab-spaces")
 	fixture.RevealRow(phone, res.Workspace.ID)
 	phone.Press("id:ws-row-" + res.Workspace.ID)
-	phone.WaitFor("id:thread-working >> text:/}/", 10*time.Second)
+	phone.WaitFor("id:thread-working", 10*time.Second)
+	next("login")
+	phone.WaitFor("id:thread-working >> text:/^func login/", 10*time.Second)
 	phone.Press("id:thread-working")
 	phone.WaitFor("id:thread-steps-sheet >> id:thread-step-writing >> text:/StatusNoContent/", 10*time.Second)
 	phone.Settle()
 	phone.Screenshot("claude-live-file/02-phone")
 
-	if err := os.WriteFile(filepath.Join(bin, "finish"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	next("end")
 	app.WaitForGone(conversation+"id:tool-writing", 10*time.Second)
 	phone.WaitForGone("id:thread-step-writing", 10*time.Second)
 	page, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: res.Session.ID})
