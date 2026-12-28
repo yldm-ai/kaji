@@ -314,6 +314,19 @@ func TestCheckReusesUnchangedTestBinaries(t *testing.T) {
 	if entries, err := os.ReadDir(filepath.Join(s.Dir, "test-passed")); err != nil || len(entries) != 3 {
 		t.Errorf("test-passed entries = %d, %v, want 3", len(entries), err)
 	}
+	var testBinBytes int64
+	if err := filepath.Walk(filepath.Join(s.Dir, "test-bins"), func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			testBinBytes += info.Size()
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("test-bins size %d bytes", testBinBytes)
 	// Sixth check fails in c: c never gets a pass marker and still fails when checked again.
 	if err := s.Check(t.Context(), c6); err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("c6 first: %v", err)
