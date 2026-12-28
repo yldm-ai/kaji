@@ -20,7 +20,7 @@ func TimeSheet(cx *core.Scope, choice formdata.TimeChoice, day *core.Signal[base
 	colors := phone.ColorsOf(cx)
 	timeLabel := func() string { return locales.InboxSnoozeTime(cx) }
 	return phone.Sheet{TestID: choice.ID + "-dialog", Open: func() bool { return choice.Subject.Get() != "" }, OnClose: closeSheet, Title: choice.Title, Children: []core.Node{phone.Pad(10,
-		phoneCalendar(cx, choice.ID+"-calendar", day.Get, day.Set, disabled),
+		phoneCalendar(cx, choice.ID+"-calendar", day.Get, day.Set, 0, disabled),
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, MinHeight: core.Pt(phone.Target)}, Children: []core.Node{
 			phone.Label(timeLabel, phone.TypeLabel, colors.Text, 1),
 			base.TimeField{TestID: choice.ID + "-time", Label: timeLabel(), Value: clock.Get, OnChange: clock.Set,
@@ -38,8 +38,8 @@ func TimeSheet(cx *core.Scope, choice formdata.TimeChoice, day *core.Signal[base
 	)}}
 }
 
-// phoneCalendar is ui.Calendar with days a finger can hit, whose own have a fixed size. It offers this year and the next.
-func phoneCalendar(cx *core.Scope, id string, value func() base.DateValue, change func(base.DateValue), disabled func(time.Time) bool) core.Node {
+// phoneCalendar is ui.Calendar with days a finger can hit, whose own have a fixed size. It offers this year and the next, and past years before them.
+func phoneCalendar(cx *core.Scope, id string, value func() base.DateValue, change func(base.DateValue), past int, disabled func(time.Time) bool) core.Node {
 	colors := phone.ColorsOf(cx)
 	month := func(m int) string {
 		return calendar.CalendarMonthName(cx, time.Date(2023, time.Month(max(m, 1)), 1, 0, 0, 0, 0, time.UTC))
@@ -49,7 +49,7 @@ func phoneCalendar(cx *core.Scope, id string, value func() base.DateValue, chang
 	picked := func() *core.Style { return &core.Style{Background: colors.AccentFill(), Color: colors.OnAccent()} }
 	year := time.Now().Year()
 	return base.Calendar{TestID: id, Value: value, OnChange: change, CalendarConfig: base.CalendarConfig{
-		DisabledMatcher: disabled, YearRange: [2]int{year, year + 2},
+		DisabledMatcher: disabled, YearRange: [2]int{year - past, year + 2},
 		PreviousLabel: calendar.CalendarPrevious(cx), NextLabel: calendar.CalendarNext(cx),
 		HeaderStyle: core.Style{Margin: core.Symmetric(0, -8)},
 		BodyStyle:   core.Style{Height: core.Pt(weekdays + weeks*phone.Target)},

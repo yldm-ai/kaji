@@ -37,6 +37,7 @@ type Sheets struct {
 	PairDevice      func(cx *core.Scope, app *state.AppState, qr func() []byte, caption func() string, copyLink func()) core.Node
 	PromptDelete    func(cx *core.Scope, app *state.AppState, title, description, confirm func() string) core.Node
 	PromptEditor    func(cx *core.Scope, app *state.AppState, f PromptEditorForm) core.Node
+	PromptImport    func(cx *core.Scope, app *state.AppState, title, description func() string) core.Node
 	PromptForm      func(cx *core.Scope, app *state.AppState, f PromptForm) core.Node
 	ReplaceDraft    func(cx *core.Scope, app *state.AppState) core.Node
 	ResourceEnd     func(cx *core.Scope, app *state.AppState, title, text func() string) core.Node
@@ -108,7 +109,10 @@ type OnboardingForm struct {
 type PromptForm struct {
 	Values      func() map[string]string
 	Set         func(name, value string)
+	Attach      func(field protocol.PromptField, files []state.CardFile)
+	Detach      func(field protocol.PromptField, path string)
 	Missing     func() []string
+	Ready       func() bool
 	Submit      func()
 	SubmitLabel func() string
 }

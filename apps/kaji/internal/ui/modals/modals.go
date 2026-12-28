@@ -54,6 +54,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		promptFormDialog(cx, r.App),
 		promptEditorDialog(cx, r.App),
 		promptDeleteDialog(cx, r.App),
+		promptImportDialog(cx, r.App),
 		chatSearchDialog(cx, r.App),
 		contentSearchDialog(cx, r.App),
 		sessionFilesDialog(cx, r.App),

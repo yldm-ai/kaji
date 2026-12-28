@@ -29,7 +29,7 @@ const RepoPromptsDir = ".kaji/prompts"
 
 const (
 	// maxPromptFileBytes caps one prompt file read from a checkout.
-	maxPromptFileBytes = 64 * 1024
+	maxPromptFileBytes = protocol.PromptFileMaxBytes
 	// maxRepoPromptFiles caps how many prompt files a checkout contributes.
 	maxRepoPromptFiles = 200
 	// maxRepoCacheEntries bounds the stat-validated LoadRepo cache.

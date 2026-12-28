@@ -31,6 +31,7 @@ func New() *formdata.Sheets {
 		PromptDelete:    PromptDeleteSheet,
 		PromptEditor:    PromptEditorSheet,
 		PromptForm:      PromptFormSheet,
+		PromptImport:    PromptImportSheet,
 		ReplaceDraft:    ReplaceDraftSheet,
 		ResourceEnd:     ResourceEndSheet,
 		Rewind:          RewindSheet,
