@@ -514,16 +514,21 @@ func desktopToolRail(cx *core.Scope, app *state.AppState) core.Node {
 			return ui.ContextMenu{Trigger: button, Children: []core.Node{motion.MenuItem{TestID: "rail-unpin-" + string(k), TextFunc: func() string { return locales.ActionUnpin(cx) }, OnSelect: toggle}}}
 		}})
 	}
-	buttons = append(buttons, core.View{Style: core.Style{Width: core.Pt(20), Height: core.Pt(1), Margin: core.Symmetric(2, 0)}, StyleFunc: theme.Filled(colors.Line)}, ui.Popover{
-		TestID: "rail-tools", Placement: core.PlaceLeft, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+	// The anchor must stay put when a pin changes the number of buttons.
+	toolbox := ui.Popover{
+		TestID: "rail-tools", Placement: core.PlaceLeft, Align: core.AlignStart, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 		LabelFunc: func() string { return locales.SettingsTools(cx) }, Trigger: ui.Button{Icon: lucide.Wrench, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Side: 32, IconSize: 16, Tint: colors.Muted},
 		Style: core.Style{Width: core.Pt(222), Padding: core.All(7), Gap: 2},
 		Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Symmetric(5, 9)}, Children: []core.Node{theme.Textf(func() string { return locales.SettingsTools(cx) }, 12, ui.Semibold, colors.Muted)}},
 			core.Group(tools),
 		},
-	})
+	}
 	return core.View{TestID: "desktop-tool-rail", Style: core.Style{Width: core.Pt(42), MinHeight: core.Pt(0), FlexShrink: core.NoShrink, Padding: core.Edges{Top: 5}, AlignItems: core.AlignCenter, Gap: 5, Borders: core.Edges{Left: 1}}, StyleFunc: func() core.Style {
 		return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Left: colors.Line()}}
-	}, Children: buttons}
+	}, Children: []core.Node{
+		toolbox,
+		core.View{Style: core.Style{Width: core.Pt(20), Height: core.Pt(1), Margin: core.Symmetric(2, 0)}, StyleFunc: theme.Filled(colors.Line)},
+		core.Group(buttons),
+	}}
 }

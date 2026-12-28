@@ -238,9 +238,10 @@ func TestDesktopQuickControls(t *testing.T) {
 	pressPane("composer-branch", state.PaneDiff)
 	pressPane("rail-git", state.PaneGit)
 	pressPane("rail-git", "")
+	anchor := app.Find("id:rail-tools").WindowFrame()
 	app.Press("id:rail-tools")
+	app.WaitFor("id:rail-open-browser", 3*time.Second)
 	app.Settle()
-	app.Find("id:rail-open-browser")
 	app.Press("id:rail-pin-browser")
 	app.Settle()
 	if app.Exists("id:rail-browser") {
@@ -254,6 +255,9 @@ func TestDesktopQuickControls(t *testing.T) {
 	app.Press("id:rail-pin-scripts")
 	app.Settle()
 	app.Find("id:rail-scripts")
+	if moved := app.Find("id:rail-tools").WindowFrame(); moved.Origin != anchor.Origin {
+		t.Fatalf("toolbox moved from %+v to %+v", anchor, moved)
+	}
 	app.Screenshot("workbench/toolbox")
 	pressPane("rail-open-browser", state.PaneBrowser)
 	if app.Exists("id:rail-browser") {
