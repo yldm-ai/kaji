@@ -406,6 +406,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgPromptRunReq,
 		protocol.MsgPromptExportReq,
 		protocol.MsgPromptImportReq,
+		protocol.MsgPromptUsesReq,
+		protocol.MsgPromptUsesForgetReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleReviewRPC(ctx, c, sm)

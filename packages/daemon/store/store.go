@@ -1427,6 +1427,9 @@ func (s *Store) DeleteSession(id string) error {
 	if _, err := tx.Exec(`DELETE FROM settled_rules WHERE scope_id = ?`, id); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`DELETE FROM prompt_uses WHERE session_id = ?`, id); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
 		return err
 	}
