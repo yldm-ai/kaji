@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
@@ -71,10 +69,44 @@ const (
 	defaultNodeQuotaUSD = 50
 )
 
-var (
-	gitHubRepoName = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
-	nodeToolName   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,19}$`)
-)
+func isGitHubRepoChar(c byte) bool {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+}
+
+func isGitHubRepoName(s string) bool {
+	slash := strings.IndexByte(s, '/')
+	if slash <= 0 || slash >= len(s)-1 {
+		return false
+	}
+	for i := 0; i < slash; i++ {
+		if !isGitHubRepoChar(s[i]) {
+			return false
+		}
+	}
+	for i := slash + 1; i < len(s); i++ {
+		if !isGitHubRepoChar(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isNodeToolName(s string) bool {
+	if len(s) == 0 || len(s) > 20 {
+		return false
+	}
+	c0 := s[0]
+	if !((c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9')) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
 // Resolve checks the settings and fills in the defaults.
 func (c NodeCredentialsConfig) Resolve() (NodeCredentials, error) {
@@ -89,26 +121,42 @@ func (c NodeCredentialsConfig) Resolve() (NodeCredentials, error) {
 	if c.GitHub != "" && c.GitHub != CloudGitHubDeployKey && c.GitHub != CloudGitHubOff {
 		err = errors.Join(err, fmt.Errorf("node_credentials.github must be %s or %s", CloudGitHubDeployKey, CloudGitHubOff))
 	}
-	for _, repo := range c.Repos {
-		if !gitHubRepoName.MatchString(repo) {
-			err = errors.Join(err, fmt.Errorf("node_credentials.repos: %q is not a GitHub repository as owner/repo", repo))
-			continue
+	if len(c.Repos) > 0 {
+		out.Repos = make([]string, 0, len(c.Repos))
+		for _, repo := range c.Repos {
+			if !isGitHubRepoName(repo) {
+				err = errors.Join(err, fmt.Errorf("node_credentials.repos: %q is not a GitHub repository as owner/repo", repo))
+				continue
+			}
+			dup := false
+			for _, r := range out.Repos {
+				if strings.EqualFold(r, repo) {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				out.Repos = append(out.Repos, repo)
+			}
 		}
-		if !slices.ContainsFunc(out.Repos, func(r string) bool { return strings.EqualFold(r, repo) }) {
-			out.Repos = append(out.Repos, repo)
+		if len(out.Repos) == 0 {
+			out.Repos = nil
 		}
 	}
-	names, files := map[string]bool{}, map[string]bool{}
-	for _, t := range c.Tools {
-		switch {
-		case !nodeToolName.MatchString(t.Name) || names[t.Name]:
-			err = errors.Join(err, fmt.Errorf("node_credentials.tools: %q needs a name of its own in lower case letters, digits and -, up to 20", t.Name))
-		case strings.TrimSpace(t.Issue) == "" || strings.TrimSpace(t.Revoke) == "":
-			err = errors.Join(err, fmt.Errorf("node_credentials.tools: %s needs a command for issue and one for revoke", t.Name))
-		case !ValidNodeFile(t.File) || files[t.File]:
-			err = errors.Join(err, fmt.Errorf("node_credentials.tools: %s needs a file of its own below the home folder, such as .npmrc", t.Name))
+	if len(c.Tools) > 0 {
+		names := make(map[string]bool, len(c.Tools))
+		files := make(map[string]bool, len(c.Tools))
+		for _, t := range c.Tools {
+			switch {
+			case !isNodeToolName(t.Name) || names[t.Name]:
+				err = errors.Join(err, fmt.Errorf("node_credentials.tools: %q needs a name of its own in lower case letters, digits and -, up to 20", t.Name))
+			case strings.TrimSpace(t.Issue) == "" || strings.TrimSpace(t.Revoke) == "":
+				err = errors.Join(err, fmt.Errorf("node_credentials.tools: %s needs a command for issue and one for revoke", t.Name))
+			case !ValidNodeFile(t.File) || files[t.File]:
+				err = errors.Join(err, fmt.Errorf("node_credentials.tools: %s needs a file of its own below the home folder, such as .npmrc", t.Name))
+			}
+			names[t.Name], files[t.File] = true, true
 		}
-		names[t.Name], files[t.File] = true, true
 	}
 	return out, err
 }

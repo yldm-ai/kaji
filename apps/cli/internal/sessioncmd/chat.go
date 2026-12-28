@@ -84,9 +84,14 @@ type (
 
 // chatRow is a row the session still works on.
 type chatRow struct {
-	seq  int64
-	item protocol.TimelineItem
-	text string
+	seq           int64
+	item          protocol.TimelineItem
+	text          string
+	renderedText  string
+	renderedOut   string
+	renderedWidth int
+	renderedDark  bool
+	hasRendered   bool
 }
 
 // chat is the model of the terminal chat. Finished rows are printed above it into the terminal's own scrollback; it draws only what still changes, the open question and the message box.
