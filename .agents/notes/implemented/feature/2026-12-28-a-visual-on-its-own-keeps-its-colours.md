@@ -28,4 +28,4 @@ A visual styles itself with Kaji's colours, which come from the app's script. Co
 ## Verification
 
 - `TestAVisualOnItsOwnHasItsColours`, `TestAVisualInTheBrowserKeepsItsLimits`, `TestVisualsForTheBrowserDoNotPileUp`, and the scenario of visuals in the chat.
-- A page that tries fetch, beacon, WebSocket, a window, a frame, a form, storage, a local picture, the page around it, and to leave by address, refresh, link and parent, opened from a file in headless Chrome and in WebKit on macOS against a local server. In the frame no request arrived, with the page's own policy and without it. The same page without the frame reached the server in each of the ways to leave.
+- A page that tries fetch, beacon, WebSocket, a window, a frame, a form, storage, a local picture, the page around it, and to leave by address, refresh, link and parent, opened from a file in headless Chrome and in WebKit on macOS against a local server. In the frame no request arrived, with the page's own policy and without it. The same page without the frame reached the server in each of the ways to leave. Firefox was not tried.
