@@ -4,7 +4,6 @@ package git
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -73,12 +73,12 @@ func runGHTimeout(ctx context.Context, cwd string, timeout time.Duration, args .
 	defer cancel()
 	cmd := forgeCommand(tctx, "gh", args...)
 	cmd.Dir = cwd
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := runForgeCommand(tctx, cmd); err != nil {
+	stdout, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := stdout.Err(runForgeCommand(tctx, cmd)); err != nil {
 		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
+		if msg == "" || errors.Is(err, gitbin.ErrLongAnswer) {
 			msg = err.Error()
 		}
 		return stdout.Bytes(), fmt.Errorf("gh %s: %s", strings.Join(args[:min(2, len(args))], " "), msg)

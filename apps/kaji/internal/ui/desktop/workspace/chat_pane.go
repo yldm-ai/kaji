@@ -211,6 +211,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 							return shortcuts.ComposerBindings(app, func(id string) { workspace.RunComposerAction(app, id) })
 						},
 					},
+					workspace.AttachmentUndoKey(composerFocused.Get, app.ComposerUndo()),
 					large.Escape(composerFocused.Get),
 					large.ResizeHandle(cx, app, "composer-resize", editor),
 					chat.Composer{
@@ -249,7 +250,10 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 										if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
 											cwd = ws.Cwd
 										}
-										return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpComposerPicture(item()) }, func() { app.RemovePendingAttachment(item()) })
+										return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpComposerPicture(item()) }, func() {
+											app.RemovePendingAttachment(item())
+											editor.Focus()
+										})
 									}),
 								workspace.UploadChips(app, app.Chat.Uploads))
 							return core.View{Style: core.Style{Width: core.Pct(100), Gap: 4}, Children: []core.Node{chips, workspace.PicturesUnseen(cx, app, app.PendingAttachments.Get)}}

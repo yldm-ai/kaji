@@ -81,6 +81,8 @@ type ChatUXState struct {
 	pendingLink *core.Signal[*PromptLink]
 	// uploads are the files on their way into a draft, which its message waits for.
 	uploads *core.Signal[[]ComposerUpload]
+	// removed are the attachments the user took out of a draft, oldest first, which can come back (AttachmentUndo).
+	removed *core.Signal[[]removedAttachment]
 	// suppressedPaste is a large paste attached as a file, whose text the composer's next edit must not insert.
 	suppressedPaste string
 	// removedSessionRefs are sessions the user detached; their @session mention does not attach them again while it stays in the draft.
@@ -122,6 +124,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		SaveChoice:         core.NewSignal(cx, false),
 		pendingLink:        core.NewSignal[*PromptLink](cx, nil),
 		uploads:            core.NewSignalFunc(cx, []ComposerUpload(nil), nil),
+		removed:            core.NewSignalFunc(cx, []removedAttachment(nil), nil),
 	}
 	u.drafts = make(map[string]ComposerDraftEntry)
 	u.unsaved = make(map[string]bool)

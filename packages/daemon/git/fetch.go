@@ -3,7 +3,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"strings"
@@ -109,8 +108,8 @@ func fetchOnce(ctx context.Context, cwd string, env, args []string) error {
 	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stderr := &gitbin.Messages{}
+	cmd.Stderr = stderr
 	// ssh and git's HTTP helper outlive a killed git and hold its output open, which Run would otherwise wait for past the timeout.
 	cmd.WaitDelay = time.Second
 	err := cmd.Run()

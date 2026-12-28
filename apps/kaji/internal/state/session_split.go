@@ -329,6 +329,7 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 		return
 	}
 	attachments := append([]protocol.SessionAttachment(nil), s.SplitAttachments.GetUntracked()...)
+	s.SplitUndo().forget()
 	s.SplitDraft.Set("")
 	s.SplitAttachments.Set(nil)
 	if how == sendSteer && len(attachments) > 0 {
@@ -405,6 +406,7 @@ func (s *AppState) AttachSplitPasted(p core.PasteEvent) {
 
 // RemoveSplitAttachment detaches one attachment from the split composer.
 func (s *AppState) RemoveSplitAttachment(att protocol.SessionAttachment) {
+	s.SplitUndo().note(att)
 	key := AttachmentKey(att)
 	s.SplitAttachments.Set(slices.DeleteFunc(slices.Clone(s.SplitAttachments.GetUntracked()), func(a protocol.SessionAttachment) bool { return AttachmentKey(a) == key }))
 }

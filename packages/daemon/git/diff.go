@@ -820,9 +820,11 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 				patch, hasPatch = patches[f.Path]
 			}
 			if !hasPatch {
-				patch = s.readSingleFilePatch(ctx, cwd, f, spec, ignoreWhitespace)
+				var long bool
+				patch, long = s.readSingleFilePatch(ctx, cwd, f, spec, ignoreWhitespace)
+				f.TooLarge = f.TooLarge || long
 			}
-			if len(patch) > perFileDiffMaxBytes {
+			if f.TooLarge || len(patch) > perFileDiffMaxBytes {
 				f.TooLarge = true
 				if spec.newRef == diffRefWorktree && wtBytes[ci] != nil {
 					worktreeRaw[idx] = wtBytes[ci]
@@ -936,7 +938,8 @@ func refObjectSpec(ref, path string) string {
 	return ref + ":" + path
 }
 
-func (s *Service) readSingleFilePatch(ctx context.Context, cwd string, f *protocol.CheckoutDiffFile, spec diffSpec, ignoreWhitespace bool) string {
+// readSingleFilePatch returns the patch of f, and whether it is too long to read.
+func (s *Service) readSingleFilePatch(ctx context.Context, cwd string, f *protocol.CheckoutDiffFile, spec diffSpec, ignoreWhitespace bool) (string, bool) {
 	patchArgs := append([]string{"--no-optional-locks"}, spec.args...)
 	if ignoreWhitespace {
 		patchArgs = append(patchArgs, "-w")
@@ -946,8 +949,8 @@ func (s *Service) readSingleFilePatch(ctx context.Context, cwd string, f *protoc
 		patchArgs = append(patchArgs, rootPath(f.OldPath))
 	}
 	patchArgs = append(patchArgs, rootPath(f.Path))
-	patch, _ := runGit(ctx, cwd, patchArgs...)
-	return patch
+	patch, err := runGit(ctx, cwd, patchArgs...)
+	return patch, errors.Is(err, gitbin.ErrLongAnswer)
 }
 
 func (s *Service) readRefFile(ctx context.Context, cwd, ref, path string) string {

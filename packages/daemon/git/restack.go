@@ -30,9 +30,12 @@ var ErrRestackNoCommits = errors.New("the branch has no commits beyond its base 
 
 // PrepareRestack records the branch's head, its tree hash, the commit where it left base and its commit count, and saves the head under a new refs/kaji/restack/<unix-ts> ref so a rewrite can be undone. It refuses a detached head, the base branch itself, a worktree with uncommitted changes to tracked files and a branch with no commits beyond base. Untracked files do not block it: they are not in any commit and a reset leaves them alone.
 func (s *Service) PrepareRestack(ctx context.Context, cwd, base string, now time.Time) (protocol.Restack, error) {
-	st := s.LocalStatus(ctx, cwd, base)
+	st, err := s.localStatus(ctx, cwd, base)
 	if !st.IsGitRepo {
 		return protocol.Restack{}, errors.New("the workspace is not a git repository")
+	}
+	if err != nil {
+		return protocol.Restack{}, err
 	}
 	switch {
 	case st.Branch == "" || st.Branch == "(detached)":
@@ -43,7 +46,6 @@ func (s *Service) PrepareRestack(ctx context.Context, cwd, base string, now time
 		return protocol.Restack{}, ErrRestackDirty
 	}
 	r := protocol.Restack{Cwd: cwd, Branch: st.Branch, Base: st.BaseBranch}
-	var err error
 	if r.OldHead, err = revParse(ctx, cwd, "HEAD"); err != nil {
 		return protocol.Restack{}, err
 	}
@@ -131,7 +133,10 @@ func (s *Service) ResetRestack(ctx context.Context, r protocol.Restack) error {
 	if r.NewHead != "" && head != r.NewHead {
 		return fmt.Errorf("%s has new commits since the restack; reset it by hand to %s if you still want the old head", r.Branch, r.BackupRef)
 	}
-	if st := s.LocalStatus(ctx, r.Cwd, r.Base); st.StagedCount > 0 || st.ModifiedCount > 0 || len(st.ConflictFiles) > 0 {
+	// Without an answer nothing says that the reset is safe.
+	if st, err := s.localStatus(ctx, r.Cwd, r.Base); err != nil {
+		return err
+	} else if st.StagedCount > 0 || st.ModifiedCount > 0 || len(st.ConflictFiles) > 0 {
 		return ErrRestackResetDirty
 	}
 	root, err := s.RepoRoot(ctx, r.Cwd)

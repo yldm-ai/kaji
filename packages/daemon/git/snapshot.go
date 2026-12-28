@@ -30,10 +30,10 @@ func runGitInput(ctx context.Context, cwd string, env []string, input string, ar
 	cmd.Dir = cwd
 	cmd.Env = gitEnv(env...)
 	cmd.Stdin = strings.NewReader(input)
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
+	stdout, stderr := gitbin.NewAnswer(maxGitAnswer), &gitbin.Messages{}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := stdout.Err(cmd.Run()); err != nil {
 		return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
 	}
 	return stdout.String(), nil
