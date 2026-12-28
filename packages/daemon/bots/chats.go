@@ -397,7 +397,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 			Source:         string(conn.Kind) + ":" + outsideName(m.Chat),
 			AskedBy:        name,
 			UntrustedInput: true,
-		}, &outsideMessage{conversation: conversation, chat: home, topic: cmp.Or(chatTopic(m.Text), "(only files)"), ref: ref, service: service, files: files})
+		}, &outsideMessage{conversation: conversation, chat: home, topic: cmp.Or(chatTopic(m.Text), "(only files)"), ref: ref, service: service, files: files, group: m.Place != ""})
 		if err != nil {
 			slog.Warn("bots: a chat message could not be given to the bot", "connector", connID, "error", err)
 			done()
@@ -513,6 +513,8 @@ func (s *Service) forgetRefused(rule protocol.BotAccessRule) {
 type outsideMessage struct {
 	conversation, chat, topic, ref, service string
 	files                                   []protocol.SessionAttachment
+	// group is set when others than the person who wrote are in the chat.
+	group bool
 }
 
 // chatPart keeps an ID with a colon in one piece where IDs are joined with colons.
@@ -558,8 +560,12 @@ func (s *Service) chatSession(conversation string, fits func(protocol.SessionSna
 }
 
 func (s *Service) askSession(id, prompt string, outside *outsideMessage) (protocol.SessionSnapshot, error) {
+	labels := map[string]string{chatDueLabel: outside.ref}
+	if outside.group {
+		labels[groupChatLabel] = outside.chat
+	}
 	// Before the message, because its turn may end at once.
-	if _, err := s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: id, Labels: map[string]string{chatDueLabel: outside.ref}}); err != nil {
+	if _, err := s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: id, Labels: labels}); err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
 	s.chats.mu.Lock()

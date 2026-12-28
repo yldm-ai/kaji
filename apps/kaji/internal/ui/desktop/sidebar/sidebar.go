@@ -125,8 +125,22 @@ func (v View) list(cx *core.Scope) core.Node {
 		}
 		return matchingSessions(app.SidebarFilter.Get(), sections.Get(), app.Sessions.Get())
 	}, slices.Equal)
+	over := core.NewSignal(cx, false)
+	var dragEnter, dragLeave func()
+	var dropFiles func(uris []string)
+	// A web page gets the contents of a drop and not where it lies.
+	if cx.Env().OS() != core.OSWeb {
+		dragEnter, dragLeave = func() { over.Set(true) }, func() { over.Set(false) }
+		dropFiles = func(uris []string) {
+			over.Set(false)
+			app.OpenDropped(uris)
+		}
+	}
 	list := core.View{
-		TestID: "left-sidebar",
+		TestID:          "left-sidebar",
+		OnFileDragEnter: dragEnter,
+		OnFileDragLeave: dragLeave,
+		OnFileDrop:      dropFiles,
 		Style: core.Style{
 			FlexGrow: 1,
 			MinWidth: core.Pt(0),
@@ -140,6 +154,13 @@ func (v View) list(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
+			core.Show{When: over.Get, Then: func(*core.Scope) core.Node {
+				return core.View{
+					TestID:    "sidebar-drop",
+					Style:     core.Style{Position: core.Absolute, Top: core.Pt(6), Right: core.Pt(6), Bottom: core.Pt(6), Left: core.Pt(6), CornerRadius: 10, BorderWidth: 2, ZIndex: 30},
+					StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Accent()} },
+				}
+			}},
 			motion.QuietSky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss),
 			projectHint(cx, app),
 			filterRow(cx, app, filterShown),

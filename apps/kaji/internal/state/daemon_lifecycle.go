@@ -593,9 +593,7 @@ func (s *AppState) WatchPendingSessionLinks(cx *core.Scope) {
 	})
 }
 
-// --- Open project routing (Finder, Open With, `kaji open`, argv) ---
-
-// OpenProjectPath selects the workspace for dir, creating one when none matches. A file path opens its directory.
+// OpenProjectPath selects the workspace for dir, a folder of the active host, creating one when none matches.
 func (s *AppState) OpenProjectPath(dir string) {
 	go func() {
 		cl := s.WaitClient(15 * time.Second)

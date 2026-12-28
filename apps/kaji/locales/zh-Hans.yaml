@@ -186,6 +186,8 @@ repositoryOutsideWorkspace:
   message: "{path} 不在此工作区的文件夹内"
 repositoryNoWorkspace:
   message: "没有打开 {path} 的工作区"
+openPathElsewhere:
+  message: "{name} 在这台电脑上，而 Kaji 正显示 {host}"
 paneFiles:
   message: 文件
 paneNewTab:

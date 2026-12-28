@@ -1100,6 +1100,10 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	if strings.TrimSpace(req.Prompt) == "" {
 		return protocol.BotWorkerSpawnResponse{}, errors.New("worker prompt is required")
 	}
+	group, err := s.keepInGroup(&req, b)
+	if err != nil {
+		return protocol.BotWorkerSpawnResponse{}, err
+	}
 	// Making the worktree takes a while, in which the caller can be stopped.
 	operation := s.deps.Sessions.OperationOf(req.CallerSessionID)
 	req.ItemID = strings.TrimSpace(req.ItemID)
@@ -1175,6 +1179,11 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 		"kaji.bot_role":    "worker",
 		"kaji.bot_item_id": item.ID,
 	}
+	// The parent hears what the worker says, and acts on it. That of a group is the session of the chat, because the bot's own conversation may work anywhere.
+	parent := b.HomeSessionID
+	if group != "" {
+		labels[groupChatLabel], parent = group, req.CallerSessionID
+	}
 
 	ag, err := s.deps.Sessions.Create(protocol.CreateSessionRequest{
 		SessionID:   workerID,
@@ -1186,16 +1195,16 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 			Mode:            mapBotPermToSessionMode(b.PermissionMode),
 			Title:           title,
 			TitleSource:     protocol.TitleSourceUser,
-			ParentSessionID: b.HomeSessionID,
+			ParentSessionID: parent,
 			InjectKajiTools: true,
 			Labels:          labels,
 			// The bot hears of every worker, but one that the user started for it is not stopped with it.
 			StartedBy: cmp.Or(req.CallerSessionID, protocol.StartedByUser),
 		},
 		Prompt:          req.Prompt,
-		CallerSessionID: b.HomeSessionID,
+		CallerSessionID: parent,
 		Operation:       operation,
-		NotifyOnFinish:  b.HomeSessionID != "",
+		NotifyOnFinish:  parent != "",
 	})
 	if err != nil {
 		s.finishWorker(item.ID, b.ID, workerID, "Worker could not start", s.workerText(ws.ID, err.Error()))
