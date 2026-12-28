@@ -634,6 +634,18 @@ func (st *museStreamState) materialize() string {
 	return out.String()
 }
 
+// fill writes the streamed text into the item it belongs to.
+func (st *museStreamState) fill(it *msp.Item) {
+	if st.kind == "agentMessage" {
+		it.Text = st.text.String()
+		return
+	}
+	it.Summary = make([]string, len(st.summary))
+	for i, b := range st.summary {
+		it.Summary[i] = b.String()
+	}
+}
+
 func (t *museTurn) currentLastTextLocked() string {
 	if t.lastTextID != "" {
 		if st := t.streams[t.lastTextID]; st != nil && st.kind == "agentMessage" {
@@ -803,6 +815,10 @@ func (t *museTurn) applyDelta(itemID, field, delta string) {
 			t.sink.OnReasoningDelta(d)
 		}
 		return
+	}
+	if st := t.streams[ownedID]; st != nil {
+		// The item has only what it began with, and emit goes by the item.
+		st.fill(&prev)
 	}
 	d := msp.Delta{ItemID: ownedID, Field: strings.Clone(field), Delta: delta}
 	if next, applied := d.Apply(prev); applied {
