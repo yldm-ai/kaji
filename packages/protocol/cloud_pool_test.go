@@ -107,6 +107,32 @@ func TestCloudPoolPrefersGCPAmongConfiguredClouds(t *testing.T) {
 	}
 }
 
+// A list of machine types from before the pool looked at the configured clouds stays valid, while an account that is named needs a type.
+func TestCloudPoolLeavesOutProvidersWithoutAType(t *testing.T) {
+	both := map[string]CloudProviderConfig{"aws": {Region: "ap-northeast-1"}, "gcp": {Region: "asia-northeast1"}}
+	gcp := map[string]CloudProviderConfig{"gcp": both["gcp"]}
+	for _, tc := range []struct {
+		doc    string
+		clouds map[string]CloudProviderConfig
+		want   []string
+	}{
+		{"types: {t3.medium: 0.06}", both, []string{"aws"}},
+		{"types: {t3.medium: 0.06}", gcp, []string{"aws"}},
+		{"types: {e2-medium: 0.05}", both, []string{"gcp"}},
+		{"types: {e2-medium: 0.05, t3.medium: 0.06}", both, []string{"gcp", "aws"}},
+	} {
+		p, _, err := readCloudPool(t, tc.doc).Resolve(tc.clouds)
+		if err != nil || !slices.Equal(p.AccountRefs(), tc.want) {
+			t.Errorf("%s with %d clouds: accounts %v, %v; want %v", tc.doc, len(tc.clouds), p.AccountRefs(), err, tc.want)
+		}
+	}
+	for _, doc := range []string{"{provider: gcp, types: {t3.medium: 0.06}}", "{accounts: [gcp], types: {t3.medium: 0.06}}"} {
+		if err := readCloudPool(t, doc).Validate(gcp); err == nil || !strings.Contains(err.Error(), "no machine type of gcp") {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+}
+
 func TestCloudPoolRefusesWhatItCannotUse(t *testing.T) {
 	for doc, want := range map[string]string{
 		"github: token":                                   "deploy_key or off",
