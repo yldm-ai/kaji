@@ -69,8 +69,8 @@ func TestSideButtonsOfAMouseTurnThePagesOfASite(t *testing.T) {
 	click(core.MouseButtonForward)
 	var turned []nsgotest.WebCommandKind
 	for _, c := range s.Find(webView).WebCommands {
-		if c.Kind == nsgotest.WebGoBack || c.Kind == nsgotest.WebGoForward {
-			turned = append(turned, c.Kind)
+		if c.Command == nsgotest.WebGoBack || c.Command == nsgotest.WebGoForward {
+			turned = append(turned, c.Command)
 		}
 	}
 	if !slices.Equal(turned, []nsgotest.WebCommandKind{nsgotest.WebGoBack, nsgotest.WebGoForward}) || left != 0 {
