@@ -33,6 +33,9 @@ func (s *AppState) HasPane(k PaneKind) bool {
 
 func (s *AppState) HasLaunchSession() bool { return s.opts.LaunchSession != nil }
 
+// SafeStart reports whether the user started a phone safely, after starts that broke.
+func (s *AppState) SafeStart() bool { return s.opts.SafeStart }
+
 func (s *AppState) HasPendingDestination() bool {
 	return s.Lifecycle.pendingSessionLink.Get() != nil || s.Lifecycle.pressed.Get() != nil || len(s.Shares.Pending.Get()) > 0
 }

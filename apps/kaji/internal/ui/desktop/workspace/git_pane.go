@@ -114,7 +114,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			})
 		}
 		return out
-	}, nil)
+	}, equalCommitGraphCommits)
 
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	details := toolDetails.Use(cx)

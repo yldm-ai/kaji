@@ -1,16 +1,75 @@
 package orders
 
 import (
-	"fmt"
-	"reflect"
+	"maps"
+	"slices"
+	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+func equalStudioEmployeePtr(a, b *protocol.StudioEmployee) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Level == b.Level &&
+		a.Upper == b.Upper &&
+		a.Provider == b.Provider &&
+		a.Model == b.Model &&
+		a.ID == b.ID &&
+		a.Name == b.Name &&
+		a.Room == b.Room &&
+		a.Skill == b.Skill &&
+		a.Seat == b.Seat &&
+		a.Look == b.Look &&
+		a.OffDuty == b.OffDuty &&
+		companydata.EqualTime(a.HiredAt, b.HiredAt) &&
+		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
+}
+
+func equalControlEmployee(a, b companydata.ControlEmployee) bool {
+	return a.ID == b.ID &&
+		a.EmployeeID == b.EmployeeID &&
+		a.BotID == b.BotID &&
+		a.SessionID == b.SessionID &&
+		a.MissionID == b.MissionID &&
+		a.Name == b.Name &&
+		a.Role == b.Role &&
+		a.Level == b.Level &&
+		a.Room == b.Room &&
+		a.Seat == b.Seat &&
+		a.Status == b.Status &&
+		a.TaskLabel == b.TaskLabel &&
+		a.WaitReason == b.WaitReason &&
+		a.Standalone == b.Standalone &&
+		a.OffDuty == b.OffDuty &&
+		a.HasMission == b.HasMission &&
+		a.MissionPhase == b.MissionPhase &&
+		a.MissionStatus == b.MissionStatus &&
+		a.MissionCheck == b.MissionCheck &&
+		a.SpokenFor == b.SpokenFor &&
+		equalStudioEmployeePtr(a.StaffRecord, b.StaffRecord) &&
+		slices.EqualFunc(a.Permissions, b.Permissions, workspace.EqualPermissionRequest) &&
+		slices.EqualFunc(a.Questions, b.Questions, workspace.EqualQuestionRequest)
+}
+
+func equalControlEmployees(a, b []companydata.ControlEmployee) bool {
+	return slices.EqualFunc(a, b, equalControlEmployee)
+}
+
+func equalControlEmployeeMap(a, b map[string]companydata.ControlEmployee) bool {
+	return maps.EqualFunc(a, b, equalControlEmployee)
+}
 
 const PracticeProject = companydata.PracticeProject
 
@@ -37,14 +96,15 @@ func NewControlPhone(cx *core.Scope, deps companydata.ControlRoomDeps, project *
 			}
 			return ""
 		})
-	}, func(a, b []companydata.ControlEmployee) bool { return reflect.DeepEqual(a, b) }).Get
+	}, equalControlEmployees).Get
 	c.ByID = core.NewMemoFunc(cx, func() map[string]companydata.ControlEmployee {
-		out := map[string]companydata.ControlEmployee{}
-		for _, e := range c.Now() {
-			out[e.ID] = e
+		now := c.Now()
+		out := make(map[string]companydata.ControlEmployee, len(now))
+		for i := range now {
+			out[now[i].ID] = now[i]
 		}
 		return out
-	}, func(a, b map[string]companydata.ControlEmployee) bool { return false }).Get
+	}, equalControlEmployeeMap).Get
 
 	// An employee who left the roster closes their page.
 	staff := navigation.Of(c.app.Shell).StaffID
@@ -72,7 +132,7 @@ func (c *ControlPhone) department(e companydata.ControlEmployee) string {
 func (c *ControlPhone) Place(room string, level int) string {
 	name := c.Deps.RoomName(room, level)
 	if c.Deps.Floors() > 1 {
-		return fmt.Sprintf("%dF · %s", level+1, name)
+		return strconv.Itoa(level+1) + "F · " + name
 	}
 	return name
 }

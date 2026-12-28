@@ -396,7 +396,9 @@ type UsageSnapshot struct {
 	// ErrorCode names a known reason for Error, so a client can say it in the user's language.
 	ErrorCode string `json:"errorCode,omitempty"`
 	// CostUnknown says that nobody knows what some turns cost, which CostUSD leaves out.
-	CostUnknown bool      `json:"costUnknown,omitempty"`
+	CostUnknown bool `json:"costUnknown,omitempty"`
+	// AccountCost says that CostUSD is what the provider charged the whole account, which the other computers signed in to it report too.
+	AccountCost bool      `json:"accountCost,omitempty"`
 	FetchedAt   time.Time `json:"fetchedAt"`
 }
 

@@ -122,6 +122,8 @@ type Options struct {
 	Fleet *FleetOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
 	RemoteDesktopBackend remotedesktop.Backend
+	// RemoteDesktopRelockGrace shortens remotedesktop.Options.RelockGrace (tests).
+	RemoteDesktopRelockGrace time.Duration
 	// RemoteDesktopDevices replaces the attached phones and emulators (tests); with a RemoteDesktopBackend and without this there are none.
 	RemoteDesktopDevices remotedesktop.Devices
 	// RemoteSimulators replaces the installed simulators in the same way.
@@ -218,6 +220,7 @@ type Daemon struct {
 
 	metadataSvcOnce sync.Once
 	metadataSvc     *metadata.Service
+	topics          topicSorter
 
 	acpPathMu      sync.Mutex
 	acpPathEnv     string
@@ -696,6 +699,9 @@ func Start(opts Options) (*Daemon, error) {
 		OnTurnSettled: func(ev session.TurnSettled) {
 			d.boards.TurnSettled(ev)
 			d.settleShipTurn(ev)
+			if !ev.Failed && !ev.Canceled {
+				d.sortTopicsSoon()
+			}
 			if (ev.Failed || ev.Canceled) && !ev.Continues && ev.Session.Labels[protocol.LabelCanvas] != "" {
 				d.canvases.Drop(ev.Session.ID)
 			}
@@ -787,6 +793,9 @@ func Start(opts Options) (*Daemon, error) {
 	d.tailnetEntry = &tailnetEntry{d: d, sealed: d.handleNoiseWS}
 	// Connected hosts wake it, and cloud nodes write to its record.
 	d.nodeCreds = d.newNodeCredentials()
+	d.creationService().recoverCut(d.workspaceExists, func(ctx context.Context, journal *os.File) error {
+		return d.git.DiscardUnfinishedWorktree(ctx, journal, d.startedAt)
+	})
 	d.placements = newPlacementQueue(d)
 	d.startConnectedHosts()
 	// Placement asks it which hosts take work.
@@ -951,6 +960,7 @@ func (d *Daemon) Close() {
 		d.pages.close()
 	}
 	d.tailnetEntry.close()
+	d.topics.stop()
 	if d.webApp != nil {
 		d.webApp.Turn(false)
 	}
@@ -2315,10 +2325,14 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 		var ge *protocol.GoogleWorkError
 		var de *protocol.DeployError
 		var pe *protocol.SharedPageError
+		var ae *protocol.ProviderError
 		switch {
 		case errors.As(err, &pe):
 			code = pe.Code
 			errData = pe
+		case errors.As(err, &ae):
+			code = ae.Code
+			errData = ae
 		case errors.As(err, &ce):
 			errData = ce
 		case errors.As(err, &ke):
@@ -3883,6 +3897,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.resources.SetEnabled(saved.HostPressureWarnings)
 			d.remoteDesktopConfigChanged(saved)
 			d.webAppChanged(saved)
+			d.sortTopicsSoon()
 			go d.schedules.LimitsChanged()
 			go d.sessions.AutomationLimitChanged()
 		}
@@ -3921,6 +3936,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.resources.SetEnabled(cfg.HostPressureWarnings)
 			d.remoteDesktopConfigChanged(cfg)
 			d.webAppChanged(cfg)
+			d.sortTopicsSoon()
 			go d.schedules.LimitsChanged()
 			go d.sessions.AutomationLimitChanged()
 		}
@@ -4120,7 +4136,8 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	}
 	var untrusted *protocol.UntrustedWorkspaceSource
 	if len(repositories) > 0 {
-		wctx, release := d.creationService().untilStopped(ctx)
+		// A journal is for one worktree.
+		wctx, release := d.creationService().untilStopped(git.WithWorktreeJournal(ctx, nil))
 		absCwd, branch, err = d.createFolderWorktrees(wctx, proj.Path, repositories, req)
 		release()
 		if err != nil {

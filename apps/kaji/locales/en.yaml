@@ -4673,6 +4673,10 @@ metadataTitlesFollow:
   message: "Titles follow the conversation"
 metadataTitlesFollowHint:
   message: "Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay."
+metadataSortTopics:
+  message: "Sort workspaces by topic"
+metadataSortTopicsHint:
+  message: "For the sidebar grouped by topic. New workspaces are sorted after their first turn. What you sort yourself stays."
 sessionRecap:
   message: "Recap"
 sessionRecapAsk:
@@ -6655,6 +6659,34 @@ shellGroupByStatus:
   message: "Group by status"
 shellGroupByTime:
   message: "Group by time"
+shellGroupByTopic:
+  message: "Group by topic"
+topicTitle:
+  message: "Topic"
+topicOther:
+  message: "Other"
+topicNone:
+  message: "No topic"
+topicNew:
+  message: "New topic"
+topicRename:
+  message: "Rename topic"
+topicRemove:
+  message: "Remove topic"
+topicName:
+  message: "Name of the topic"
+topicAutomatic:
+  message: "Sort automatically"
+topicSortAgain:
+  message: "Sort again"
+topicSorting:
+  message: "Sorting by topic…"
+topicTurnOn:
+  message: "Sort by topic"
+topicOffer:
+  message: "{model} can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+topicOfferAnyModel:
+  message: "A small model of your agents can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
 shellGroupFiles:
   message: "Files"
 shellGroupNavigate:
@@ -7801,6 +7833,16 @@ remoteDeviceMenu:
   message: "Device"
 remoteDeviceShot:
   message: "Save a screenshot"
+remoteDeviceHome:
+  message: "Home"
+remoteDeviceBack:
+  message: "Back"
+remoteDeviceRecents:
+  message: "Recent apps"
+remoteDevicePower:
+  message: "Power"
+remoteDeviceShake:
+  message: "Shake"
 remoteDeviceTurn:
   message: "Turn left"
 remoteDeviceVolumeUp:
@@ -7916,6 +7958,10 @@ settingsRemoteDesktop:
   message: "Allow remote control"
 settingsRemoteDesktopDetail:
   message: "Paired devices with manage access can see this computer's screen and use its mouse and keyboard"
+settingsRemoteDesktopLocksAgain:
+  message: "Lock again after remote control"
+settingsRemoteDesktopLocksAgainDetail:
+  message: "If another device unlocked this computer, it is locked half a minute after that device has left"
 settingsSessionComputerUse:
   message: "Let sessions control this computer"
 settingsSessionComputerUseDetail:
@@ -9777,6 +9823,8 @@ shellAgentConnected:
   message: "Connected · Model replied"
 shellAgentFailed:
   message: "No response. Check sign-in, model access and the network, then retry."
+shellAgentLimit:
+  message: "{agent} has reached the usage limit of its account."
 shellAgentTimeout:
   message: "Request timed out. Check the network and retry."
 shellAgentUnexpected:
@@ -10107,6 +10155,8 @@ phControlDiscard:
 # Phone, the list of all sessions (phSessions*)
 phSessionsAll:
   message: "All sessions"
+phSessionsActive:
+  message: "Active"
 phSessionsNeedsInput:
   message: "Needs input"
 phSessionsDone:
@@ -10541,6 +10591,8 @@ agentAccountAdd:
   message: "Add"
 agentAccountFolder:
   message: "Folder"
+agentAccountFolderFailed:
+  message: "The folder for this account could not be made. Check the free space and your rights in the home folder."
 shellAgentNoBot:
   message: "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 forgeCliNotInstalled:
@@ -10853,6 +10905,17 @@ callHasMicrophone:
   message: "The voice call is using the microphone"
 phoneDemoStart:
   message: "Try it without a computer"
+phoneStartBroken:
+  message: "Kaji keeps closing while it starts"
+  description: "title of the page a phone shows instead of the app after two starts in a row that crashed"
+phoneStartSafeWhat:
+  message: "A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one."
+phoneStartSafely:
+  message: "Start safely"
+  description: "button"
+phoneStartNormally:
+  message: "Start normally"
+  description: "button"
 phoneDemo:
   message: "This is a demo"
 phoneDemoLeave:
@@ -11029,3 +11092,9 @@ overviewQueued:
   message: "{count, plural, one {Queued #} other {Queued #}}"
 overviewShowAll:
   message: "{count, plural, one {# more} other {# more}}"
+phUsageAllComputers:
+  message: "All computers"
+phUsageUnread:
+  message: "Without {computers}, not answering."
+phUsageSignedOut:
+  message: "Not signed in on any computer"

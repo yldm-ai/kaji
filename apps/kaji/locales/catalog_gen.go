@@ -730,6 +730,7 @@ var Parameters = map[string][]string{
 	"ShellArchiveSelected":              {"count"},
 	"ShellCloning":                      {"repo"},
 	"ShellCopied":                       {"text"},
+	"TopicOffer":                        {"model"},
 	"ShellLinesAdded":                   {"count"},
 	"ShellLinesDeleted":                 {"count"},
 	"HomeShowMore":                      {"count"},
@@ -833,6 +834,7 @@ var Parameters = map[string][]string{
 	"ShellOnboardHeadcount":             {"count"},
 	"SettingsStudioRepairRounds":        {"count"},
 	"AgentSignedOut":                    {"agent"},
+	"ShellAgentLimit":                   {"agent"},
 	"PhoneNextPerson":                   {"name"},
 	"PhoneMessage":                      {"name"},
 	"PhoneOffline":                      {"host"},
@@ -1001,6 +1003,7 @@ var Parameters = map[string][]string{
 	"OverviewRunningCount":              {"count"},
 	"OverviewQueued":                    {"count"},
 	"OverviewShowAll":                   {"count"},
+	"PhUsageUnread":                     {"computers"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -1565,6 +1568,7 @@ type Translation struct {
 	ShellArchiveSelected              func(count int) string
 	ShellCloning                      func(repo string) string
 	ShellCopied                       func(text string) string
+	TopicOffer                        func(model string) string
 	ShellLinesAdded                   func(count int) string
 	ShellLinesDeleted                 func(count int) string
 	HomeShowMore                      func(count int) string
@@ -1668,6 +1672,7 @@ type Translation struct {
 	ShellOnboardHeadcount             func(count int) string
 	SettingsStudioRepairRounds        func(count int) string
 	AgentSignedOut                    func(agent string) string
+	ShellAgentLimit                   func(agent string) string
 	PhoneNextPerson                   func(name string) string
 	PhoneMessage                      func(name string) string
 	PhoneOffline                      func(host string) string
@@ -1836,6 +1841,7 @@ type Translation struct {
 	OverviewRunningCount              func(count int) string
 	OverviewQueued                    func(count int) string
 	OverviewShowAll                   func(count int) string
+	PhUsageUnread                     func(computers string) string
 }
 
 var supplyMu sync.Mutex
@@ -3789,6 +3795,8 @@ const (
 	textMetadataSuggestRepliesHint
 	textMetadataTitlesFollow
 	textMetadataTitlesFollowHint
+	textMetadataSortTopics
+	textMetadataSortTopicsHint
 	textSessionRecap
 	textMetadataInstructions
 	textMetadataInstructionsHint
@@ -4523,6 +4531,19 @@ const (
 	textShellGroupByProject
 	textShellGroupByStatus
 	textShellGroupByTime
+	textShellGroupByTopic
+	textTopicTitle
+	textTopicOther
+	textTopicNone
+	textTopicNew
+	textTopicRename
+	textTopicRemove
+	textTopicName
+	textTopicAutomatic
+	textTopicSortAgain
+	textTopicSorting
+	textTopicTurnOn
+	textTopicOfferAnyModel
 	textShellGroupFiles
 	textShellGroupNavigate
 	textShellGroupPanes
@@ -4994,6 +5015,11 @@ const (
 	textRemoteSimulatorForeign
 	textRemoteDeviceMenu
 	textRemoteDeviceShot
+	textRemoteDeviceHome
+	textRemoteDeviceBack
+	textRemoteDeviceRecents
+	textRemoteDevicePower
+	textRemoteDeviceShake
 	textRemoteDeviceTurn
 	textRemoteDeviceVolumeUp
 	textRemoteDeviceVolumeDown
@@ -5040,6 +5066,8 @@ const (
 	textRemoteDesktopBeingControlled
 	textSettingsRemoteDesktop
 	textSettingsRemoteDesktopDetail
+	textSettingsRemoteDesktopLocksAgain
+	textSettingsRemoteDesktopLocksAgainDetail
 	textSettingsSessionComputerUse
 	textSettingsSessionComputerUseDetail
 	textSettingsComputerUseAsks
@@ -6075,6 +6103,7 @@ const (
 	textPhControlSun
 	textPhControlDiscard
 	textPhSessionsAll
+	textPhSessionsActive
 	textPhSessionsNeedsInput
 	textPhSessionsDone
 	textPhSessionsWaiting
@@ -6231,6 +6260,7 @@ const (
 	textAgentAccountHint
 	textAgentAccountAdd
 	textAgentAccountFolder
+	textAgentAccountFolderFailed
 	textShellAgentNoBot
 	textForgeSignInTerminal
 	textForgeAccountSignedIn
@@ -6337,6 +6367,10 @@ const (
 	textCallMicOn
 	textCallHasMicrophone
 	textPhoneDemoStart
+	textPhoneStartBroken
+	textPhoneStartSafeWhat
+	textPhoneStartSafely
+	textPhoneStartNormally
 	textPhoneDemo
 	textPhoneDemoLeave
 	textWritingHeading
@@ -6397,6 +6431,8 @@ const (
 	textOverviewOther
 	textOverviewAllTasks
 	textOverviewBack
+	textPhUsageAllComputers
+	textPhUsageSignedOut
 	numTexts
 )
 
@@ -8348,6 +8384,8 @@ var keyOfText = [numTexts]string{
 	"metadataSuggestRepliesHint",
 	"metadataTitlesFollow",
 	"metadataTitlesFollowHint",
+	"metadataSortTopics",
+	"metadataSortTopicsHint",
 	"sessionRecap",
 	"metadataInstructions",
 	"metadataInstructionsHint",
@@ -9082,6 +9120,19 @@ var keyOfText = [numTexts]string{
 	"shellGroupByProject",
 	"shellGroupByStatus",
 	"shellGroupByTime",
+	"shellGroupByTopic",
+	"topicTitle",
+	"topicOther",
+	"topicNone",
+	"topicNew",
+	"topicRename",
+	"topicRemove",
+	"topicName",
+	"topicAutomatic",
+	"topicSortAgain",
+	"topicSorting",
+	"topicTurnOn",
+	"topicOfferAnyModel",
 	"shellGroupFiles",
 	"shellGroupNavigate",
 	"shellGroupPanes",
@@ -9553,6 +9604,11 @@ var keyOfText = [numTexts]string{
 	"remoteSimulatorForeign",
 	"remoteDeviceMenu",
 	"remoteDeviceShot",
+	"remoteDeviceHome",
+	"remoteDeviceBack",
+	"remoteDeviceRecents",
+	"remoteDevicePower",
+	"remoteDeviceShake",
 	"remoteDeviceTurn",
 	"remoteDeviceVolumeUp",
 	"remoteDeviceVolumeDown",
@@ -9599,6 +9655,8 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopBeingControlled",
 	"settingsRemoteDesktop",
 	"settingsRemoteDesktopDetail",
+	"settingsRemoteDesktopLocksAgain",
+	"settingsRemoteDesktopLocksAgainDetail",
 	"settingsSessionComputerUse",
 	"settingsSessionComputerUseDetail",
 	"settingsComputerUseAsks",
@@ -10634,6 +10692,7 @@ var keyOfText = [numTexts]string{
 	"phControlSun",
 	"phControlDiscard",
 	"phSessionsAll",
+	"phSessionsActive",
 	"phSessionsNeedsInput",
 	"phSessionsDone",
 	"phSessionsWaiting",
@@ -10790,6 +10849,7 @@ var keyOfText = [numTexts]string{
 	"agentAccountHint",
 	"agentAccountAdd",
 	"agentAccountFolder",
+	"agentAccountFolderFailed",
 	"shellAgentNoBot",
 	"forgeSignInTerminal",
 	"forgeAccountSignedIn",
@@ -10896,6 +10956,10 @@ var keyOfText = [numTexts]string{
 	"callMicOn",
 	"callHasMicrophone",
 	"phoneDemoStart",
+	"phoneStartBroken",
+	"phoneStartSafeWhat",
+	"phoneStartSafely",
+	"phoneStartNormally",
 	"phoneDemo",
 	"phoneDemoLeave",
 	"writingHeading",
@@ -10956,6 +11020,8 @@ var keyOfText = [numTexts]string{
 	"overviewOther",
 	"overviewAllTasks",
 	"overviewBack",
+	"phUsageAllComputers",
+	"phUsageSignedOut",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -12905,6 +12971,8 @@ Suggest replies
 After each turn of the session on screen, up to three replies you may want to send. Each costs a small request; you pick and send them.
 Titles follow the conversation
 Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay.
+Sort workspaces by topic
+For the sidebar grouped by topic. New workspaces are sorted after their first turn. What you sort yourself stays.
 Recap
 Instructions
 Applied to all generated metadata on this host
@@ -13639,6 +13707,19 @@ Archived workspaces
 Group by project
 Group by status
 Group by time
+Group by topic
+Topic
+Other
+No topic
+New topic
+Rename topic
+Remove topic
+Name of the topic
+Sort automatically
+Sort again
+Sorting by topic…
+Sort by topic
+A small model of your agents can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays.
 Files
 Navigate
 Workspace panes
@@ -14110,6 +14191,11 @@ Shut down
 Kaji didn't start this one, so something else may be using it.
 Device
 Save a screenshot
+Home
+Back
+Recent apps
+Power
+Shake
 Turn left
 Volume up
 Volume down
@@ -14156,6 +14242,8 @@ Disconnect
 This computer is being controlled remotely
 Allow remote control
 Paired devices with manage access can see this computer's screen and use its mouse and keyboard
+Lock again after remote control
+If another device unlocked this computer, it is locked half a minute after that device has left
 Let sessions control this computer
 Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does
 Ask before a session uses an app
@@ -15191,6 +15279,7 @@ Sat
 Sun
 Discard this task?
 All sessions
+Active
 Needs input
 Done
 Waiting
@@ -15347,6 +15436,7 @@ Name
 It signs in on its own, with its own settings and conversations.
 Add
 Folder
+The folder for this account could not be made. Check the free space and your rights in the home folder.
 Set up the connection to your NSGo Bot in Provider settings, then refresh.
 Sign in in a terminal
 Signed in
@@ -15453,6 +15543,10 @@ Mute microphone
 Unmute microphone
 The voice call is using the microphone
 Try it without a computer
+Kaji keeps closing while it starts
+A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one.
+Start safely
+Start normally
 This is a demo
 Leave
 Heading
@@ -15513,6 +15607,8 @@ Machines
 Other
 All tasks
 Back to the overview
+All computers
+Not signed in on any computer
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -17462,6 +17558,8 @@ Kaji が使うモデルを選びます
 表示中のセッションのターンが終わるたびに、送りたくなりそうな返信を最大 3 つ示します。毎回小さなリクエストを使います。選んで送るのは自分です。
 タイトルを会話に合わせる
 4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません
+ワークスペースをトピックごとに整理
+サイドバーをトピックでグループ化したときに使います。新しいワークスペースは最初のターンの後に整理されます。自分で整理したものは変わりません
 要約
 指示
 このホストで生成されるすべてのメタデータに適用されます
@@ -18196,6 +18294,19 @@ Kaji が予期せず終了したため、このターンは完了していませ
 プロジェクトでグループ化
 状態でグループ化
 時間でグループ化
+トピックでグループ化
+トピック
+その他
+トピックなし
+新しいトピック
+トピック名を変更
+トピックを解除
+トピック名
+自動で整理
+整理し直す
+トピックごとに整理しています…
+トピックごとに整理
+お使いのエージェントの小型モデルがこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。
 ファイル
 移動
 ワークスペースのペイン
@@ -18667,6 +18778,11 @@ URL をコピー
 Kaji が起動したものではないため、ほかで使用中かもしれません。
 デバイス
 スクリーンショットを保存
+ホーム
+戻る
+最近使ったアプリ
+電源ボタン
+シェイク
 左に回転
 音量を上げる
 音量を下げる
@@ -18713,6 +18829,8 @@ Kaji が起動したものではないため、ほかで使用中かもしれま
 このコンピュータはリモート操作されています
 リモート操作を許可
 管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できます
+リモート操作の後に再びロック
+別のデバイスがこのコンピュータのロックを解除した場合、そのデバイスが離れて 30 秒後に再びロックします
 セッションにこのコンピュータの操作を許可
 セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます
 セッションがアプリを使う前に確認
@@ -19748,6 +19866,7 @@ https:// または http:// で始まるアドレスを入力してください
 日曜
 このタスクを破棄しますか？
 すべてのセッション
+アクティブ
 要対応
 完了
 待機中
@@ -19904,6 +20023,7 @@ URL、キー、モデルは別になります。
 別にサインインし、設定と会話も別になります。
 追加
 フォルダ
+このアカウントのフォルダを作成できませんでした。空き容量とホームフォルダの権限を確認してください。
 プロバイダー設定で NSGo Bot への接続を設定してから更新してください。
 ターミナルでサインイン
 サインイン済み
@@ -20010,6 +20130,10 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 マイクのミュートを解除
 音声通話がマイクを使用中です
 コンピューターなしで試す
+Kaji が起動中に繰り返し終了しています
+セーフスタートでは、コンピューターへの自動接続も会話の表示も行いません。何も削除されず、次回は通常どおり起動します。
+セーフスタート
+通常どおり起動
 これはデモです
 終了
 見出し
@@ -20070,6 +20194,8 @@ CI チェックが失敗しました
 その他
 すべてのタスク
 概要に戻る
+すべてのコンピュータ
+どのコンピューターでもサインインしていません
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -22019,6 +22145,8 @@ Kaji 会选择一个可用的快速模型
 屏幕上的会话每轮结束后，给出最多三条你可能想发的回复。每次消耗一个小请求；由你选择并发送。
 标题跟随对话
 每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变
+按主题整理工作区
+用于按主题分组的侧边栏。新工作区在第一轮之后整理，你自己整理的不会变
 概要
 指令
 应用于此主机上生成的所有元数据
@@ -22753,6 +22881,19 @@ token 上限
 按项目分组
 按状态分组
 按时间分组
+按主题分组
+主题
+其他
+无主题
+新建主题
+重命名主题
+移除主题
+主题名称
+自动整理
+重新整理
+正在按主题整理…
+按主题整理
+你的智能体里的一个小模型可以整理这个列表。它会读取每个工作区的标题、项目、分支和第一条消息。你自己整理的不会变。
 文件
 导航
 工作区面板
@@ -23224,6 +23365,11 @@ Webhook 地址
 它不是由 Kaji 启动的，可能正被其他程序使用。
 设备
 保存截图
+主屏幕
+返回
+最近使用的应用
+电源键
+摇一摇
 向左旋转
 调高音量
 调低音量
@@ -23270,6 +23416,8 @@ Webhook 地址
 正在被远程控制
 允许远程控制
 已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘
+远程控制结束后重新锁定
+如果这台电脑是由其他设备解锁的，该设备离开半分钟后会重新锁定
 允许会话操作这台电脑
 会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点
 会话使用应用前先询问
@@ -24305,6 +24453,7 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 周日
 丢弃这个任务？
 所有会话
+活跃
 需要输入
 已完成
 等待中
@@ -24461,6 +24610,7 @@ SearXNG 地址
 单独登录，设置和对话也各自分开。
 添加
 文件夹
+无法创建这个账号的文件夹。请检查剩余空间和主目录的权限。
 请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。
 在终端里登录
 已登录
@@ -24567,6 +24717,10 @@ CPU 上限
 取消麦克风静音
 语音通话正在使用麦克风
 不连接电脑，先试一试
+Kaji 多次在启动时退出
+安全启动不会自动连接电脑，也不会打开会话。不会删除任何内容，下次仍按正常方式启动。
+安全启动
+正常启动
 这是演示
 退出
 标题
@@ -24627,6 +24781,8 @@ CI 检查未通过
 其他
 全部任务
 返回总览
+全部电脑
+全部电脑上都未登录
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -25257,6 +25413,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellArchiveSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellCloning", Params: []i18n.Param{{Name: "repo", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellCopied", Params: []i18n.Param{{Name: "text", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "topicOffer", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellLinesAdded", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellLinesDeleted", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "homeShowMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -25360,6 +25517,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellOnboardHeadcount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsStudioRepairRounds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "agentSignedOut", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "shellAgentLimit", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneNextPerson", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneMessage", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneOffline", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -25528,6 +25686,7 @@ func init() {
 		i18n.MessageSpec{Key: "overviewRunningCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "overviewQueued", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "overviewShowAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "phUsageUnread", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -27229,6 +27388,9 @@ func Supply(lang string, t Translation) {
 	if t.ShellCopied != nil {
 		s.ShellCopied = t.ShellCopied
 	}
+	if t.TopicOffer != nil {
+		s.TopicOffer = t.TopicOffer
+	}
 	if t.ShellLinesAdded != nil {
 		s.ShellLinesAdded = t.ShellLinesAdded
 	}
@@ -27537,6 +27699,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.AgentSignedOut != nil {
 		s.AgentSignedOut = t.AgentSignedOut
+	}
+	if t.ShellAgentLimit != nil {
+		s.ShellAgentLimit = t.ShellAgentLimit
 	}
 	if t.PhoneNextPerson != nil {
 		s.PhoneNextPerson = t.PhoneNextPerson
@@ -28041,6 +28206,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.OverviewShowAll != nil {
 		s.OverviewShowAll = t.OverviewShowAll
+	}
+	if t.PhUsageUnread != nil {
+		s.PhUsageUnread = t.PhUsageUnread
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -59178,6 +59346,20 @@ func (msgs Messages) MetadataTitlesFollowHint() string {
 	return msgs.text(textMetadataTitlesFollowHint)
 }
 
+// MetadataSortTopics says "Sort workspaces by topic"
+// in the language the app shows under cx.
+func MetadataSortTopics(cx *core.Scope) string { return textFor(cx, textMetadataSortTopics) }
+
+// MetadataSortTopics is the package's MetadataSortTopics in the language of msgs.
+func (msgs Messages) MetadataSortTopics() string { return msgs.text(textMetadataSortTopics) }
+
+// MetadataSortTopicsHint says "For the sidebar grouped by topic. New workspaces are sorted after their first turn. What you sort yourself stays."
+// in the language the app shows under cx.
+func MetadataSortTopicsHint(cx *core.Scope) string { return textFor(cx, textMetadataSortTopicsHint) }
+
+// MetadataSortTopicsHint is the package's MetadataSortTopicsHint in the language of msgs.
+func (msgs Messages) MetadataSortTopicsHint() string { return msgs.text(textMetadataSortTopicsHint) }
+
 // SessionRecap says "Recap"
 // in the language the app shows under cx.
 func SessionRecap(cx *core.Scope) string { return textFor(cx, textSessionRecap) }
@@ -76122,6 +76304,142 @@ func ShellGroupByTime(cx *core.Scope) string { return textFor(cx, textShellGroup
 // ShellGroupByTime is the package's ShellGroupByTime in the language of msgs.
 func (msgs Messages) ShellGroupByTime() string { return msgs.text(textShellGroupByTime) }
 
+// ShellGroupByTopic says "Group by topic"
+// in the language the app shows under cx.
+func ShellGroupByTopic(cx *core.Scope) string { return textFor(cx, textShellGroupByTopic) }
+
+// ShellGroupByTopic is the package's ShellGroupByTopic in the language of msgs.
+func (msgs Messages) ShellGroupByTopic() string { return msgs.text(textShellGroupByTopic) }
+
+// TopicTitle says "Topic"
+// in the language the app shows under cx.
+func TopicTitle(cx *core.Scope) string { return textFor(cx, textTopicTitle) }
+
+// TopicTitle is the package's TopicTitle in the language of msgs.
+func (msgs Messages) TopicTitle() string { return msgs.text(textTopicTitle) }
+
+// TopicOther says "Other"
+// in the language the app shows under cx.
+func TopicOther(cx *core.Scope) string { return textFor(cx, textTopicOther) }
+
+// TopicOther is the package's TopicOther in the language of msgs.
+func (msgs Messages) TopicOther() string { return msgs.text(textTopicOther) }
+
+// TopicNone says "No topic"
+// in the language the app shows under cx.
+func TopicNone(cx *core.Scope) string { return textFor(cx, textTopicNone) }
+
+// TopicNone is the package's TopicNone in the language of msgs.
+func (msgs Messages) TopicNone() string { return msgs.text(textTopicNone) }
+
+// TopicNew says "New topic"
+// in the language the app shows under cx.
+func TopicNew(cx *core.Scope) string { return textFor(cx, textTopicNew) }
+
+// TopicNew is the package's TopicNew in the language of msgs.
+func (msgs Messages) TopicNew() string { return msgs.text(textTopicNew) }
+
+// TopicRename says "Rename topic"
+// in the language the app shows under cx.
+func TopicRename(cx *core.Scope) string { return textFor(cx, textTopicRename) }
+
+// TopicRename is the package's TopicRename in the language of msgs.
+func (msgs Messages) TopicRename() string { return msgs.text(textTopicRename) }
+
+// TopicRemove says "Remove topic"
+// in the language the app shows under cx.
+func TopicRemove(cx *core.Scope) string { return textFor(cx, textTopicRemove) }
+
+// TopicRemove is the package's TopicRemove in the language of msgs.
+func (msgs Messages) TopicRemove() string { return msgs.text(textTopicRemove) }
+
+// TopicName says "Name of the topic"
+// in the language the app shows under cx.
+func TopicName(cx *core.Scope) string { return textFor(cx, textTopicName) }
+
+// TopicName is the package's TopicName in the language of msgs.
+func (msgs Messages) TopicName() string { return msgs.text(textTopicName) }
+
+// TopicAutomatic says "Sort automatically"
+// in the language the app shows under cx.
+func TopicAutomatic(cx *core.Scope) string { return textFor(cx, textTopicAutomatic) }
+
+// TopicAutomatic is the package's TopicAutomatic in the language of msgs.
+func (msgs Messages) TopicAutomatic() string { return msgs.text(textTopicAutomatic) }
+
+// TopicSortAgain says "Sort again"
+// in the language the app shows under cx.
+func TopicSortAgain(cx *core.Scope) string { return textFor(cx, textTopicSortAgain) }
+
+// TopicSortAgain is the package's TopicSortAgain in the language of msgs.
+func (msgs Messages) TopicSortAgain() string { return msgs.text(textTopicSortAgain) }
+
+// TopicSorting says "Sorting by topic…"
+// in the language the app shows under cx.
+func TopicSorting(cx *core.Scope) string { return textFor(cx, textTopicSorting) }
+
+// TopicSorting is the package's TopicSorting in the language of msgs.
+func (msgs Messages) TopicSorting() string { return msgs.text(textTopicSorting) }
+
+// TopicTurnOn says "Sort by topic"
+// in the language the app shows under cx.
+func TopicTurnOn(cx *core.Scope) string { return textFor(cx, textTopicTurnOn) }
+
+// TopicTurnOn is the package's TopicTurnOn in the language of msgs.
+func (msgs Messages) TopicTurnOn() string { return msgs.text(textTopicTurnOn) }
+
+// TopicOffer says "{model} can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+// in the language the app shows under cx.
+func TopicOffer(cx *core.Scope, model string) string { return For(cx).TopicOffer(model) }
+
+// TopicOffer is the package's TopicOffer in the language of msgs.
+func (msgs Messages) TopicOffer(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TopicOffer(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "topicOffer", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TopicOffer; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "topicOffer", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TopicOffer; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(model) + " can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+		case "ja":
+			return model + " がこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。"
+		case "zh-Hans":
+			return model + " 可以整理这个列表。它会读取每个工作区的标题、项目、分支和第一条消息。你自己整理的不会变。"
+		}
+	}
+}
+
+// TopicOfferAnyModel says "A small model of your agents can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+// in the language the app shows under cx.
+func TopicOfferAnyModel(cx *core.Scope) string { return textFor(cx, textTopicOfferAnyModel) }
+
+// TopicOfferAnyModel is the package's TopicOfferAnyModel in the language of msgs.
+func (msgs Messages) TopicOfferAnyModel() string { return msgs.text(textTopicOfferAnyModel) }
+
 // ShellGroupFiles says "Files"
 // in the language the app shows under cx.
 func ShellGroupFiles(cx *core.Scope) string { return textFor(cx, textShellGroupFiles) }
@@ -83533,6 +83851,41 @@ func RemoteDeviceShot(cx *core.Scope) string { return textFor(cx, textRemoteDevi
 // RemoteDeviceShot is the package's RemoteDeviceShot in the language of msgs.
 func (msgs Messages) RemoteDeviceShot() string { return msgs.text(textRemoteDeviceShot) }
 
+// RemoteDeviceHome says "Home"
+// in the language the app shows under cx.
+func RemoteDeviceHome(cx *core.Scope) string { return textFor(cx, textRemoteDeviceHome) }
+
+// RemoteDeviceHome is the package's RemoteDeviceHome in the language of msgs.
+func (msgs Messages) RemoteDeviceHome() string { return msgs.text(textRemoteDeviceHome) }
+
+// RemoteDeviceBack says "Back"
+// in the language the app shows under cx.
+func RemoteDeviceBack(cx *core.Scope) string { return textFor(cx, textRemoteDeviceBack) }
+
+// RemoteDeviceBack is the package's RemoteDeviceBack in the language of msgs.
+func (msgs Messages) RemoteDeviceBack() string { return msgs.text(textRemoteDeviceBack) }
+
+// RemoteDeviceRecents says "Recent apps"
+// in the language the app shows under cx.
+func RemoteDeviceRecents(cx *core.Scope) string { return textFor(cx, textRemoteDeviceRecents) }
+
+// RemoteDeviceRecents is the package's RemoteDeviceRecents in the language of msgs.
+func (msgs Messages) RemoteDeviceRecents() string { return msgs.text(textRemoteDeviceRecents) }
+
+// RemoteDevicePower says "Power"
+// in the language the app shows under cx.
+func RemoteDevicePower(cx *core.Scope) string { return textFor(cx, textRemoteDevicePower) }
+
+// RemoteDevicePower is the package's RemoteDevicePower in the language of msgs.
+func (msgs Messages) RemoteDevicePower() string { return msgs.text(textRemoteDevicePower) }
+
+// RemoteDeviceShake says "Shake"
+// in the language the app shows under cx.
+func RemoteDeviceShake(cx *core.Scope) string { return textFor(cx, textRemoteDeviceShake) }
+
+// RemoteDeviceShake is the package's RemoteDeviceShake in the language of msgs.
+func (msgs Messages) RemoteDeviceShake() string { return msgs.text(textRemoteDeviceShake) }
+
 // RemoteDeviceTurn says "Turn left"
 // in the language the app shows under cx.
 func RemoteDeviceTurn(cx *core.Scope) string { return textFor(cx, textRemoteDeviceTurn) }
@@ -84297,6 +84650,28 @@ func SettingsRemoteDesktopDetail(cx *core.Scope) string {
 // SettingsRemoteDesktopDetail is the package's SettingsRemoteDesktopDetail in the language of msgs.
 func (msgs Messages) SettingsRemoteDesktopDetail() string {
 	return msgs.text(textSettingsRemoteDesktopDetail)
+}
+
+// SettingsRemoteDesktopLocksAgain says "Lock again after remote control"
+// in the language the app shows under cx.
+func SettingsRemoteDesktopLocksAgain(cx *core.Scope) string {
+	return textFor(cx, textSettingsRemoteDesktopLocksAgain)
+}
+
+// SettingsRemoteDesktopLocksAgain is the package's SettingsRemoteDesktopLocksAgain in the language of msgs.
+func (msgs Messages) SettingsRemoteDesktopLocksAgain() string {
+	return msgs.text(textSettingsRemoteDesktopLocksAgain)
+}
+
+// SettingsRemoteDesktopLocksAgainDetail says "If another device unlocked this computer, it is locked half a minute after that device has left"
+// in the language the app shows under cx.
+func SettingsRemoteDesktopLocksAgainDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsRemoteDesktopLocksAgainDetail)
+}
+
+// SettingsRemoteDesktopLocksAgainDetail is the package's SettingsRemoteDesktopLocksAgainDetail in the language of msgs.
+func (msgs Messages) SettingsRemoteDesktopLocksAgainDetail() string {
+	return msgs.text(textSettingsRemoteDesktopLocksAgainDetail)
 }
 
 // SettingsSessionComputerUse says "Let sessions control this computer"
@@ -92885,6 +93260,51 @@ func ShellAgentFailed(cx *core.Scope) string { return textFor(cx, textShellAgent
 // ShellAgentFailed is the package's ShellAgentFailed in the language of msgs.
 func (msgs Messages) ShellAgentFailed() string { return msgs.text(textShellAgentFailed) }
 
+// ShellAgentLimit says "{agent} has reached the usage limit of its account."
+// in the language the app shows under cx.
+func ShellAgentLimit(cx *core.Scope, agent string) string { return For(cx).ShellAgentLimit(agent) }
+
+// ShellAgentLimit is the package's ShellAgentLimit in the language of msgs.
+func (msgs Messages) ShellAgentLimit(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellAgentLimit(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "shellAgentLimit", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ShellAgentLimit; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "shellAgentLimit", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ShellAgentLimit; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agent) + " has reached the usage limit of its account."
+		case "ja":
+			return agent + " のアカウントは利用上限に達しています。"
+		case "zh-Hans":
+			return agent + " 的账号已达到用量上限。"
+		}
+	}
+}
+
 // ShellAgentTimeout says "Request timed out. Check the network and retry."
 // in the language the app shows under cx.
 func ShellAgentTimeout(cx *core.Scope) string { return textFor(cx, textShellAgentTimeout) }
@@ -95379,6 +95799,13 @@ func PhSessionsAll(cx *core.Scope) string { return textFor(cx, textPhSessionsAll
 
 // PhSessionsAll is the package's PhSessionsAll in the language of msgs.
 func (msgs Messages) PhSessionsAll() string { return msgs.text(textPhSessionsAll) }
+
+// PhSessionsActive says "Active"
+// in the language the app shows under cx.
+func PhSessionsActive(cx *core.Scope) string { return textFor(cx, textPhSessionsActive) }
+
+// PhSessionsActive is the package's PhSessionsActive in the language of msgs.
+func (msgs Messages) PhSessionsActive() string { return msgs.text(textPhSessionsActive) }
 
 // PhSessionsNeedsInput says "Needs input"
 // in the language the app shows under cx.
@@ -99357,6 +99784,17 @@ func AgentAccountFolder(cx *core.Scope) string { return textFor(cx, textAgentAcc
 // AgentAccountFolder is the package's AgentAccountFolder in the language of msgs.
 func (msgs Messages) AgentAccountFolder() string { return msgs.text(textAgentAccountFolder) }
 
+// AgentAccountFolderFailed says "The folder for this account could not be made. Check the free space and your rights in the home folder."
+// in the language the app shows under cx.
+func AgentAccountFolderFailed(cx *core.Scope) string {
+	return textFor(cx, textAgentAccountFolderFailed)
+}
+
+// AgentAccountFolderFailed is the package's AgentAccountFolderFailed in the language of msgs.
+func (msgs Messages) AgentAccountFolderFailed() string {
+	return msgs.text(textAgentAccountFolderFailed)
+}
+
 // ShellAgentNoBot says "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 // in the language the app shows under cx.
 func ShellAgentNoBot(cx *core.Scope) string { return textFor(cx, textShellAgentNoBot) }
@@ -102611,6 +103049,40 @@ func PhoneDemoStart(cx *core.Scope) string { return textFor(cx, textPhoneDemoSta
 // PhoneDemoStart is the package's PhoneDemoStart in the language of msgs.
 func (msgs Messages) PhoneDemoStart() string { return msgs.text(textPhoneDemoStart) }
 
+// PhoneStartBroken says "Kaji keeps closing while it starts"
+// in the language the app shows under cx.
+//
+// title of the page a phone shows instead of the app after two starts in a row that crashed
+func PhoneStartBroken(cx *core.Scope) string { return textFor(cx, textPhoneStartBroken) }
+
+// PhoneStartBroken is the package's PhoneStartBroken in the language of msgs.
+func (msgs Messages) PhoneStartBroken() string { return msgs.text(textPhoneStartBroken) }
+
+// PhoneStartSafeWhat says "A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one."
+// in the language the app shows under cx.
+func PhoneStartSafeWhat(cx *core.Scope) string { return textFor(cx, textPhoneStartSafeWhat) }
+
+// PhoneStartSafeWhat is the package's PhoneStartSafeWhat in the language of msgs.
+func (msgs Messages) PhoneStartSafeWhat() string { return msgs.text(textPhoneStartSafeWhat) }
+
+// PhoneStartSafely says "Start safely"
+// in the language the app shows under cx.
+//
+// button
+func PhoneStartSafely(cx *core.Scope) string { return textFor(cx, textPhoneStartSafely) }
+
+// PhoneStartSafely is the package's PhoneStartSafely in the language of msgs.
+func (msgs Messages) PhoneStartSafely() string { return msgs.text(textPhoneStartSafely) }
+
+// PhoneStartNormally says "Start normally"
+// in the language the app shows under cx.
+//
+// button
+func PhoneStartNormally(cx *core.Scope) string { return textFor(cx, textPhoneStartNormally) }
+
+// PhoneStartNormally is the package's PhoneStartNormally in the language of msgs.
+func (msgs Messages) PhoneStartNormally() string { return msgs.text(textPhoneStartNormally) }
+
 // PhoneDemo says "This is a demo"
 // in the language the app shows under cx.
 func PhoneDemo(cx *core.Scope) string { return textFor(cx, textPhoneDemo) }
@@ -104577,6 +105049,65 @@ func (msgs Messages) OverviewShowAll(count int) string {
 		}
 	}
 }
+
+// PhUsageAllComputers says "All computers"
+// in the language the app shows under cx.
+func PhUsageAllComputers(cx *core.Scope) string { return textFor(cx, textPhUsageAllComputers) }
+
+// PhUsageAllComputers is the package's PhUsageAllComputers in the language of msgs.
+func (msgs Messages) PhUsageAllComputers() string { return msgs.text(textPhUsageAllComputers) }
+
+// PhUsageUnread says "Without {computers}, not answering."
+// in the language the app shows under cx.
+func PhUsageUnread(cx *core.Scope, computers string) string { return For(cx).PhUsageUnread(computers) }
+
+// PhUsageUnread is the package's PhUsageUnread in the language of msgs.
+func (msgs Messages) PhUsageUnread(computers string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhUsageUnread(computers))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phUsageUnread", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhUsageUnread; f != nil {
+					return f(computers)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phUsageUnread", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhUsageUnread; f != nil {
+					return f(computers)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Without " + msgs.arg(computers) + ", not answering."
+		case "ja":
+			return computers + "は応答がないため含まれていません。"
+		case "zh-Hans":
+			return "不含没有响应的 " + computers + "。"
+		}
+	}
+}
+
+// PhUsageSignedOut says "Not signed in on any computer"
+// in the language the app shows under cx.
+func PhUsageSignedOut(cx *core.Scope) string { return textFor(cx, textPhUsageSignedOut) }
+
+// PhUsageSignedOut is the package's PhUsageSignedOut in the language of msgs.
+func (msgs Messages) PhUsageSignedOut() string { return msgs.text(textPhUsageSignedOut) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

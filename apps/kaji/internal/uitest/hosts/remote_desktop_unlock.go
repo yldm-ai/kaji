@@ -17,6 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -79,9 +80,24 @@ func RemoteDesktopUnlockCard(t *testing.T) {
 	}
 }
 
-// lockedHost is a videoHost that shows nothing until it is given the account.
+// lockScreen is a fakeHostScreen that can be locked, and counts how often the daemon does so.
+type lockScreen struct {
+	*fakeHostScreen
+	locked atomic.Bool
+	locks  atomic.Int32
+}
+
+func (s *lockScreen) Locked() bool { return s.locked.Load() }
+func (s *lockScreen) Lock() error {
+	s.locks.Add(1)
+	s.locked.Store(true)
+	return nil
+}
+
+// lockedHost is a videoHost that shows nothing until it is given the account, which unlocks screen.
 type lockedHost struct {
 	videoHost
+	screen *lockScreen
 	mu   sync.Mutex
 	ask  remote.AuthRequester
 	open bool
@@ -109,19 +125,22 @@ func (h *lockedHost) Next(ctx context.Context) (remote.Frame, error) {
 			return nil, errors.New("authentication canceled")
 		}
 		h.mu.Lock()
-		h.open = user == "mia" && password == "right"
+		if h.open = user == "mia" && password == "right"; h.open {
+			h.screen.locked.Store(false)
+		}
 		h.mu.Unlock()
 	}
 }
 
-// RemoteDesktopUnlock unlocks a computer through its video session, and gives up on one.
+// RemoteDesktopUnlock unlocks a computer through its video session, and gives up on one. The computer is locked again after the last of them.
 func RemoteDesktopUnlock(t *testing.T) {
 	needVideo(t)
-	screen := &fakeHostScreen{}
-	d := startVideoHost(t, screen, func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error {
-		cfg.Capturer = &lockedHost{videoHost: videoHost{screen}}
+	screen := &lockScreen{fakeHostScreen: &fakeHostScreen{}}
+	screen.locked.Store(true)
+	d := startVideoHost(t, screen.fakeHostScreen, func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error {
+		cfg.Capturer = &lockedHost{videoHost: videoHost{screen.fakeHostScreen}, screen: screen}
 		return remote.New(cfg).Serve(ctx, stream)
-	})
+	}, func(o *server.Options) { o.RemoteDesktopBackend, o.RemoteDesktopRelockGrace = screen, 2*time.Second })
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
@@ -153,6 +172,7 @@ func RemoteDesktopUnlock(t *testing.T) {
 	ui.WaitFor("id:remote-unlock-cancel", 20*time.Second)
 	ui.Press("id:remote-unlock-cancel")
 	ui.WaitFor("id:remote-desktop-notice >> text:The computer is still locked.", 10*time.Second)
+	ui.WaitUntil(20*time.Second, func() bool { return screen.locks.Load() == 1 })
 }
 
 // RemoteDesktopNoScreenSharing says what to turn on when a locked Mac cannot be unlocked from afar, before the session connected and after, and tries again when asked.
@@ -193,4 +213,25 @@ type unreachableLock struct{ videoHost }
 
 func (*unreachableLock) Next(context.Context) (remote.Frame, error) {
 	return nil, remote.ErrScreenSharingUnavailable
+}
+
+// RemoteDesktopLocksAgainSetting shows the switch on a computer that can be locked while remote control is on, and turns it off.
+func RemoteDesktopLocksAgainSetting(t *testing.T) {
+	ui, d, app := startAppOnScreen(t, core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}, 1280, 820, &lockScreen{fakeHostScreen: &fakeHostScreen{}})
+	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
+	ui.Post(func() { app.OpenSetting("general.remote-desktop") })
+	ui.WaitFor("id:settings-remote-desktop-switch", 5*time.Second)
+	const lock = "id:settings-remote-desktop-locks-again-switch"
+	if ui.Exists(lock) {
+		t.Fatal("the switch shows while remote control is off")
+	}
+	ui.Press("id:settings-remote-desktop-switch")
+	ui.WaitFor(lock, 5*time.Second)
+	ui.Advance(2 * time.Second)
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "remote-desktop-locks-again")
+	ui.Press(lock)
+	ui.WaitUntil(5*time.Second, func() bool { return d.Config().RemoteDesktopStaysUnlocked })
+	ui.Press(lock)
+	ui.WaitUntil(5*time.Second, func() bool { return !d.Config().RemoteDesktopStaysUnlocked })
 }

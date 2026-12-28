@@ -6,6 +6,9 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"unsafe"
+
+	"github.com/tidwall/gjson"
 )
 
 // claudePartialFlag makes Claude Code send a reply while the model writes it, as stream_event frames, ahead of the complete assistant frame of each block.
@@ -176,309 +179,101 @@ const (
 )
 
 // tryHandleFastStreamEvent parses high-frequency Claude `stream_event` frames
-// (`content_block_delta`, `content_block_start`, `message_start`) directly from JSON bytes
+// (`content_block_delta`, `content_block_start`, `message_start`) via gjson
 // without allocating intermediate maps, returning false for any non-matching or complex frame.
 func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
-	i := skipJSONWS(raw, 0)
-	if i >= len(raw) || raw[i] != '{' {
+	p := gjson.Parse(unsafe.String(unsafe.SliceData(raw), len(raw)))
+	if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
 		return false
 	}
-	i = skipJSONWS(raw, i+1)
-
 	var (
 		isStreamEvent bool
-		sidStart      int
-		sidEnd        int
-		sidAllocated  string
-		hasSID        bool
+		sid           string
 		hasParent     bool
+		ev            gjson.Result
+	)
+	p.ForEach(func(k, v gjson.Result) bool {
+		switch k.Str {
+		case "type":
+			if v.Str != "stream_event" {
+				return false
+			}
+			isStreamEvent = true
+		case "session_id":
+			if v.Type == gjson.String {
+				sid = v.Str
+			}
+		case "parent_tool_use_id":
+			if v.Type == gjson.String && v.Str != "" {
+				hasParent = true
+			}
+		case "event":
+			ev = v
+		}
+		return true
+	})
+	if !isStreamEvent || !ev.IsObject() {
+		return false
+	}
+	var (
 		eventKind     uint8
 		blockIndex    int
-		hasEvent      bool
 		msgID         string
 		blockKind     string
 		deltaText     string
 		deltaThinking string
 		deltaInput    string
 	)
-	for i < len(raw) && raw[i] != '}' {
-		kStart, kEnd, next, ok := scanSimpleJSONString(raw, i)
-		if !ok {
-			return false
-		}
-		i = skipJSONWS(raw, next)
-		if i >= len(raw) || raw[i] != ':' {
-			return false
-		}
-		i = skipJSONWS(raw, i+1)
-		switch string(raw[kStart:kEnd]) {
+	ev.ForEach(func(ek, eVal gjson.Result) bool {
+		switch ek.Str {
 		case "type":
-			vStart, vEnd, vnext, vok := scanSimpleJSONString(raw, i)
-			if !vok || string(raw[vStart:vEnd]) != "stream_event" {
+			switch eVal.Str {
+			case "content_block_delta":
+				eventKind = claudeEvBlockDelta
+			case "content_block_start":
+				eventKind = claudeEvBlockStart
+			case "message_start":
+				eventKind = claudeEvMessageStart
+			default:
 				return false
 			}
-			isStreamEvent = true
-			i = vnext
-		case "session_id":
-			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-				i += 4
-			} else if ss, se, vnext, vok := scanSimpleJSONString(raw, i); vok {
-				sidStart, sidEnd = ss, se
-				hasSID = se > ss
-				i = vnext
-			} else {
-				sid, vnext, vok := readFastJSONString(raw, i)
-				if !vok {
-					return false
-				}
-				sidAllocated = sid
-				hasSID = sid != ""
-				i = vnext
+		case "index":
+			if eVal.Type == gjson.Number {
+				blockIndex = int(eVal.Int())
 			}
-		case "parent_tool_use_id":
-			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-				i += 4
-			} else if ps, pe, vnext, vok := scanSimpleJSONString(raw, i); vok {
-				if pe > ps {
-					hasParent = true
-				}
-				i = vnext
-			} else {
-				pid, vnext, vok := readFastJSONString(raw, i)
-				if !vok {
-					return false
-				}
-				if pid != "" {
-					hasParent = true
-				}
-				i = vnext
+		case "delta":
+			if eVal.IsObject() {
+				eVal.ForEach(func(dk, dv gjson.Result) bool {
+					if dv.Type != gjson.String {
+						return true
+					}
+					switch dk.Str {
+					case "text":
+						deltaText = dv.Str
+					case "thinking":
+						deltaThinking = dv.Str
+					case "partial_json":
+						deltaInput = dv.Str
+					}
+					return true
+				})
 			}
-		case "event":
-			if hasEvent || i >= len(raw) || raw[i] != '{' {
-				return false
-			}
-			hasEvent = true
-			i = skipJSONWS(raw, i+1)
-			for i < len(raw) && raw[i] != '}' {
-				ekStart, ekEnd, enext, eok := scanSimpleJSONString(raw, i)
-				if !eok {
-					return false
-				}
-				i = skipJSONWS(raw, enext)
-				if i >= len(raw) || raw[i] != ':' {
-					return false
-				}
-				i = skipJSONWS(raw, i+1)
-				switch string(raw[ekStart:ekEnd]) {
-				case "type":
-					vStart, vEnd, vnext, vok := scanSimpleJSONString(raw, i)
-					if !vok {
-						return false
-					}
-					switch string(raw[vStart:vEnd]) {
-					case "content_block_delta":
-						eventKind = claudeEvBlockDelta
-					case "content_block_start":
-						eventKind = claudeEvBlockStart
-					case "message_start":
-						eventKind = claudeEvMessageStart
-					default:
-						return false
-					}
-					i = vnext
-				case "index":
-					v, vnext, vok := scanFastJSONNumber(raw, i)
-					if !vok {
-						return false
-					}
-					blockIndex = int(v)
-					i = vnext
-				case "delta":
-					if i >= len(raw) || raw[i] != '{' {
-						return false
-					}
-					i = skipJSONWS(raw, i+1)
-					for i < len(raw) && raw[i] != '}' {
-						dkStart, dkEnd, dnext, dok := scanSimpleJSONString(raw, i)
-						if !dok {
-							return false
-						}
-						i = skipJSONWS(raw, dnext)
-						if i >= len(raw) || raw[i] != ':' {
-							return false
-						}
-						i = skipJSONWS(raw, i+1)
-						switch string(raw[dkStart:dkEnd]) {
-						case "text":
-							t, tnext, tok := readFastJSONString(raw, i)
-							if !tok {
-								return false
-							}
-							deltaText = t
-							i = tnext
-						case "thinking":
-							t, tnext, tok := readFastJSONString(raw, i)
-							if !tok {
-								return false
-							}
-							deltaThinking = t
-							i = tnext
-						case "partial_json":
-							t, tnext, tok := readFastJSONString(raw, i)
-							if !tok {
-								return false
-							}
-							deltaInput = t
-							i = tnext
-						default:
-							var sok bool
-							i, sok = skipJSONValue(raw, i, 0)
-							if !sok {
-								return false
-							}
-						}
-						i = skipJSONWS(raw, i)
-						if i < len(raw) && raw[i] == ',' {
-							i = skipJSONWS(raw, i+1)
-							if i >= len(raw) || raw[i] == '}' {
-								return false
-							}
-						} else if i >= len(raw) || raw[i] != '}' {
-							return false
-						}
-					}
-					if i >= len(raw) || raw[i] != '}' {
-						return false
-					}
-					i++
-				case "content_block":
-					if i >= len(raw) || raw[i] != '{' {
-						return false
-					}
-					i = skipJSONWS(raw, i+1)
-					for i < len(raw) && raw[i] != '}' {
-						bkStart, bkEnd, bnext, bok := scanSimpleJSONString(raw, i)
-						if !bok {
-							return false
-						}
-						i = skipJSONWS(raw, bnext)
-						if i >= len(raw) || raw[i] != ':' {
-							return false
-						}
-						i = skipJSONWS(raw, i+1)
-						if string(raw[bkStart:bkEnd]) == "type" {
-							t, tnext, tok := readFastJSONString(raw, i)
-							if !tok {
-								return false
-							}
-							blockKind = t
-							i = tnext
-						} else {
-							var sok bool
-							i, sok = skipJSONValue(raw, i, 0)
-							if !sok {
-								return false
-							}
-						}
-						i = skipJSONWS(raw, i)
-						if i < len(raw) && raw[i] == ',' {
-							i = skipJSONWS(raw, i+1)
-							if i >= len(raw) || raw[i] == '}' {
-								return false
-							}
-						} else if i >= len(raw) || raw[i] != '}' {
-							return false
-						}
-					}
-					if i >= len(raw) || raw[i] != '}' {
-						return false
-					}
-					i++
-				case "message":
-					if i >= len(raw) || raw[i] != '{' {
-						return false
-					}
-					i = skipJSONWS(raw, i+1)
-					for i < len(raw) && raw[i] != '}' {
-						mkStart, mkEnd, mnext, mok := scanSimpleJSONString(raw, i)
-						if !mok {
-							return false
-						}
-						i = skipJSONWS(raw, mnext)
-						if i >= len(raw) || raw[i] != ':' {
-							return false
-						}
-						i = skipJSONWS(raw, i+1)
-						if string(raw[mkStart:mkEnd]) == "id" {
-							t, tnext, tok := readFastJSONString(raw, i)
-							if !tok {
-								return false
-							}
-							msgID = t
-							i = tnext
-						} else {
-							var sok bool
-							i, sok = skipJSONValue(raw, i, 0)
-							if !sok {
-								return false
-							}
-						}
-						i = skipJSONWS(raw, i)
-						if i < len(raw) && raw[i] == ',' {
-							i = skipJSONWS(raw, i+1)
-							if i >= len(raw) || raw[i] == '}' {
-								return false
-							}
-						} else if i >= len(raw) || raw[i] != '}' {
-							return false
-						}
-					}
-					if i >= len(raw) || raw[i] != '}' {
-						return false
-					}
-					i++
-				default:
-					var sok bool
-					i, sok = skipJSONValue(raw, i, 0)
-					if !sok {
-						return false
-					}
-				}
-				i = skipJSONWS(raw, i)
-				if i < len(raw) && raw[i] == ',' {
-					i = skipJSONWS(raw, i+1)
-					if i >= len(raw) || raw[i] == '}' {
-						return false
-					}
-				} else if i >= len(raw) || raw[i] != '}' {
-					return false
+		case "content_block":
+			if eVal.IsObject() {
+				if bt := eVal.Get("type"); bt.Type == gjson.String {
+					blockKind = bt.Str
 				}
 			}
-			if i >= len(raw) || raw[i] != '}' {
-				return false
-			}
-			i++
-		default:
-			var sok bool
-			i, sok = skipJSONValue(raw, i, 0)
-			if !sok {
-				return false
+		case "message":
+			if eVal.IsObject() {
+				if id := eVal.Get("id"); id.Type == gjson.String {
+					msgID = id.Str
+				}
 			}
 		}
-		i = skipJSONWS(raw, i)
-		if i < len(raw) && raw[i] == ',' {
-			i = skipJSONWS(raw, i+1)
-			if i >= len(raw) || raw[i] == '}' {
-				return false
-			}
-		} else if i >= len(raw) || raw[i] != '}' {
-			return false
-		}
-	}
-	if i >= len(raw) || raw[i] != '}' {
-		return false
-	}
-	if skipJSONWS(raw, i+1) != len(raw) || !isStreamEvent || !hasEvent || eventKind == claudeEvNone {
+		return true
+	})
+	if eventKind == claudeEvNone {
 		return false
 	}
 	if eventKind == claudeEvBlockStart && blockKind == "tool_use" {
@@ -486,21 +281,12 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 	}
 
 	s.spoke = true
-	if hasSID {
-		if sidAllocated != "" {
-			if s.lastSessionID != sidAllocated {
-				s.lastSessionID = sidAllocated
-				s.mu.Lock()
-				s.providerSessionID = sidAllocated
-				s.mu.Unlock()
-			}
-		} else if string(raw[sidStart:sidEnd]) != s.lastSessionID {
-			sid := string(raw[sidStart:sidEnd])
-			s.lastSessionID = sid
-			s.mu.Lock()
-			s.providerSessionID = sid
-			s.mu.Unlock()
-		}
+	if sid != "" && sid != s.lastSessionID {
+		owned := strings.Clone(sid)
+		s.lastSessionID = owned
+		s.mu.Lock()
+		s.providerSessionID = owned
+		s.mu.Unlock()
 	}
 	if hasParent {
 		return true
@@ -508,7 +294,7 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 	switch eventKind {
 	case claudeEvMessageStart:
 		s.live.dropTools(s.currentTurn())
-		s.live.start(msgID)
+		s.live.start(strings.Clone(msgID))
 	case claudeEvBlockStart:
 		if blockKind != "text" && blockKind != "thinking" {
 			return true
@@ -516,11 +302,11 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 		if turn := s.activeTurn(); turn == nil || turn.compacting {
 			return true
 		}
-		s.live.blocks = append(s.live.blocks, &claudeLiveBlock{index: blockIndex, kind: blockKind})
+		s.live.blocks = append(s.live.blocks, &claudeLiveBlock{index: blockIndex, kind: strings.Clone(blockKind)})
 	case claudeEvBlockDelta:
 		turn := s.currentTurn()
 		if deltaInput != "" {
-			s.live.addInput(turn, blockIndex, deltaInput)
+			s.live.addInput(turn, blockIndex, strings.Clone(deltaInput))
 			return true
 		}
 		b := s.live.block(blockIndex)
@@ -536,12 +322,13 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 		if text == "" {
 			return true
 		}
-		writeBuilderString2x(&b.text, text)
+		owned := strings.Clone(text)
+		writeBuilderString2x(&b.text, owned)
 		if b.kind == "thinking" {
-			turn.sink.OnReasoningDelta(text)
+			turn.sink.OnReasoningDelta(owned)
 			return true
 		}
-		turn.sink.OnAssistantDelta(s.live.separate(text))
+		turn.sink.OnAssistantDelta(s.live.separate(owned))
 	}
 	return true
 }

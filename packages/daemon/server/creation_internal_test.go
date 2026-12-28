@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -96,7 +97,7 @@ func newTestCreationService(t *testing.T) (*creationService, *store.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	return newCreationService(st), st
+	return newCreationService(st, t.TempDir(), slog.Default()), st
 }
 
 func TestCreationServicePhasesAndReplay(t *testing.T) {

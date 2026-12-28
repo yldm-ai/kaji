@@ -108,6 +108,9 @@ func execGit(ctx context.Context, cwd string, env []string, args ...string) (str
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.WaitDelay = gitGrace
+	if j := journalOf(ctx); j != nil {
+		cmd.ExtraFiles = []*os.File{j.file}
+	}
 	procgroup.StopSession(cmd)
 	err := cmd.Run()
 	// ErrWaitDelay is a git that succeeded, while a process its hook left in the background still holds the output.

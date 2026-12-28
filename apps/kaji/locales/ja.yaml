@@ -4549,6 +4549,10 @@ metadataTitlesFollow:
   message: "タイトルを会話に合わせる"
 metadataTitlesFollowHint:
   message: "4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません"
+metadataSortTopics:
+  message: "ワークスペースをトピックごとに整理"
+metadataSortTopicsHint:
+  message: "サイドバーをトピックでグループ化したときに使います。新しいワークスペースは最初のターンの後に整理されます。自分で整理したものは変わりません"
 sessionRecap:
   message: "要約"
 sessionRecapAsk:
@@ -6469,6 +6473,34 @@ shellGroupByStatus:
   message: "状態でグループ化"
 shellGroupByTime:
   message: "時間でグループ化"
+shellGroupByTopic:
+  message: "トピックでグループ化"
+topicTitle:
+  message: "トピック"
+topicOther:
+  message: "その他"
+topicNone:
+  message: "トピックなし"
+topicNew:
+  message: "新しいトピック"
+topicRename:
+  message: "トピック名を変更"
+topicRemove:
+  message: "トピックを解除"
+topicName:
+  message: "トピック名"
+topicAutomatic:
+  message: "自動で整理"
+topicSortAgain:
+  message: "整理し直す"
+topicSorting:
+  message: "トピックごとに整理しています…"
+topicTurnOn:
+  message: "トピックごとに整理"
+topicOffer:
+  message: "{model} がこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。"
+topicOfferAnyModel:
+  message: "お使いのエージェントの小型モデルがこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。"
 shellGroupFiles:
   message: "ファイル"
 shellGroupNavigate:
@@ -7581,6 +7613,16 @@ remoteDeviceMenu:
   message: "デバイス"
 remoteDeviceShot:
   message: "スクリーンショットを保存"
+remoteDeviceHome:
+  message: "ホーム"
+remoteDeviceBack:
+  message: "戻る"
+remoteDeviceRecents:
+  message: "最近使ったアプリ"
+remoteDevicePower:
+  message: "電源ボタン"
+remoteDeviceShake:
+  message: "シェイク"
 remoteDeviceTurn:
   message: "左に回転"
 remoteDeviceVolumeUp:
@@ -7689,6 +7731,10 @@ settingsRemoteDesktop:
   message: "リモート操作を許可"
 settingsRemoteDesktopDetail:
   message: "管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できます"
+settingsRemoteDesktopLocksAgain:
+  message: "リモート操作の後に再びロック"
+settingsRemoteDesktopLocksAgainDetail:
+  message: "別のデバイスがこのコンピュータのロックを解除した場合、そのデバイスが離れて 30 秒後に再びロックします"
 settingsSessionComputerUse:
   message: "セッションにこのコンピュータの操作を許可"
 settingsSessionComputerUseDetail:
@@ -9533,6 +9579,8 @@ shellAgentConnected:
   message: "接続成功・モデルから応答がありました"
 shellAgentFailed:
   message: "応答がありません。ログイン、モデルの権限、ネットワークを確認して再試行してください。"
+shellAgentLimit:
+  message: "{agent} のアカウントは利用上限に達しています。"
 shellAgentTimeout:
   message: "タイムアウトしました。ネットワークを確認して再試行してください。"
 shellAgentUnexpected:
@@ -9862,6 +9910,8 @@ phControlDiscard:
 # Phone, the list of all sessions (phSessions*)
 phSessionsAll:
   message: "すべてのセッション"
+phSessionsActive:
+  message: "アクティブ"
 phSessionsNeedsInput:
   message: "要対応"
 phSessionsDone:
@@ -10293,6 +10343,8 @@ agentAccountAdd:
   message: "追加"
 agentAccountFolder:
   message: "フォルダ"
+agentAccountFolderFailed:
+  message: "このアカウントのフォルダを作成できませんでした。空き容量とホームフォルダの権限を確認してください。"
 shellAgentNoBot:
   message: "プロバイダー設定で NSGo Bot への接続を設定してから更新してください。"
 forgeCliNotInstalled:
@@ -10688,6 +10740,14 @@ callHasMicrophone:
   message: "音声通話がマイクを使用中です"
 phoneDemoStart:
   message: "コンピューターなしで試す"
+phoneStartBroken:
+  message: "Kaji が起動中に繰り返し終了しています"
+phoneStartSafeWhat:
+  message: "セーフスタートでは、コンピューターへの自動接続も会話の表示も行いません。何も削除されず、次回は通常どおり起動します。"
+phoneStartSafely:
+  message: "セーフスタート"
+phoneStartNormally:
+  message: "通常どおり起動"
 phoneDemo:
   message: "これはデモです"
 phoneDemoLeave:
@@ -10864,3 +10924,9 @@ overviewQueued:
   message: "{count, plural, other {待機中 #}}"
 overviewShowAll:
   message: "{count, plural, other {ほか # 件}}"
+phUsageAllComputers:
+  message: "すべてのコンピュータ"
+phUsageUnread:
+  message: "{computers}は応答がないため含まれていません。"
+phUsageSignedOut:
+  message: "どのコンピューターでもサインインしていません"

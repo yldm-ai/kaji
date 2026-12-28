@@ -1,6 +1,8 @@
 package thread
 
 import (
+	"slices"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -41,7 +43,9 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return nil
 	}, nil).Get
-	steps := core.NewMemoFunc(cx, func() []chatview.Step { return chatview.Steps(rows()) }, nil).Get
+	steps := core.NewMemoFunc(cx, func() []chatview.Step { return chatview.Steps(rows()) }, func(a, b []chatview.Step) bool {
+		return slices.EqualFunc(a, b, reviewui.EqualStep)
+	}).Get
 	running := func() bool {
 		s := side().Status
 		return s == protocol.SessionStatusRunning || s == protocol.SessionStatusInitializing
@@ -91,6 +95,6 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 				}}
 			}},
 			switchRow(cx, "side-chat-allow-changes", reviewdata.Saying(cx, locales.SideChatAllowChanges), func() bool { return !side().ReadOnly }, func(on bool) { app.AllowSideChatChanges(shown.GetUntracked(), on) }),
-			phone.Composer{TestID: "side-chat-composer", SendID: "side-chat-send", Value: func() string { return app.SideChatText(shown.Get()) }, OnChange: func(text string) { app.SetSideChatText(shown.GetUntracked(), text) }, Placeholder: reviewdata.Saying(cx, locales.SideChatPlaceholder), SendLabel: reviewdata.Saying(cx, locales.SessionSend), Disabled: func() bool { return !phone.Online(app) }, OnSend: send},
+			phone.Composer{OnSheet: true, TestID: "side-chat-composer", SendID: "side-chat-send", Value: func() string { return app.SideChatText(shown.Get()) }, OnChange: func(text string) { app.SetSideChatText(shown.GetUntracked(), text) }, Placeholder: reviewdata.Saying(cx, locales.SideChatPlaceholder), SendLabel: reviewdata.Saying(cx, locales.SessionSend), Disabled: func() bool { return !phone.Online(app) }, OnSend: send},
 		}}
 }

@@ -26,7 +26,21 @@ import (
 // RootWithOptions builds the root of the phone's app, for its executable and for UI tests.
 func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
 	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
-	return Root{App: state.NewAppState(cx, opts)}
+	starts := state.NewStartGuard(cx)
+	begin := func(cx *core.Scope) core.Node {
+		starts.Begin(cx, opts.SafeStart)
+		return Root{App: state.NewAppState(cx, opts)}
+	}
+	if !starts.Broken() {
+		return begin(cx)
+	}
+	chosen := core.NewSignal(cx, false)
+	return core.Show{When: chosen.Get, Then: begin, Else: func(cx *core.Scope) core.Node {
+		return safeStart(cx, func(safe bool) {
+			opts.SafeStart = safe
+			chosen.Set(true)
+		})
+	}}
 }
 
 // Root is the phone's app, also on a tablet: its shell over the active host, the pairing page without one, and what opens over any page.
@@ -51,6 +65,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	// Start with the team unless WatchReturn restores an interrupted conversation.
 	stack.SelectMobileTab(navigation.MobileTabTeam)
 	motion.Flat.Provide(cx, func() bool { return true })
+	phone.ProvideOverlays(cx)
 	approot.FollowPreferences(cx, app, palette.PhoneTheme)
 
 	welcome(cx, app)
@@ -67,6 +82,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}
 		return approot.RunAction(cx, app, id)
 	}
+	phone.ProvideSheets(cx)
 	// A tablet keeps the dialogs, for which it has the room.
 	var sheets *formdata.Sheets
 	if core.Untracked(cx, cx.Env().Idiom) != core.IdiomTablet {

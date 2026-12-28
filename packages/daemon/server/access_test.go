@@ -571,11 +571,11 @@ func TestNarrowedGrantEndsWhatItStarted(t *testing.T) {
 			}
 		}
 		d.diffSubs.mu.Unlock()
-		d.eventHooks.mu.Lock()
+		d.eventHooks.logMu.Lock()
 		if _, ok := d.eventHooks.watchers[socket]; ok {
 			out = append(out, "events")
 		}
-		d.eventHooks.mu.Unlock()
+		d.eventHooks.logMu.Unlock()
 		slices.Sort(out)
 		return out
 	}

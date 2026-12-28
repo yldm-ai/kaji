@@ -15,10 +15,8 @@ func provenanceTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.W
 		return locales.WorkspaceCreatedByCLI(cx)
 	case protocol.ProvenanceMCPSession:
 		if w.CreatorSessionID != "" {
-			for _, a := range app.Sessions.Get() {
-				if a.ID == w.CreatorSessionID && a.Title != "" {
-					return locales.WorkspaceCreatedByNamedSession(cx, a.Title)
-				}
+			if a := app.Session(w.CreatorSessionID); a != nil && a.Title != "" {
+				return locales.WorkspaceCreatedByNamedSession(cx, a.Title)
 			}
 		}
 		return locales.WorkspaceCreatedBySession(cx)

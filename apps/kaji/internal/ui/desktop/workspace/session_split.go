@@ -50,9 +50,10 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 		if a == nil || a.WorkspaceID == app.SelectedWorkspaceID.Get() {
 			return ""
 		}
-		for _, w := range app.Workspaces.Get() {
-			if w.ID == a.WorkspaceID {
-				return w.Title
+		ws := app.Workspaces.Get()
+		for i := range ws {
+			if ws[i].ID == a.WorkspaceID {
+				return ws[i].Title
 			}
 		}
 		return ""

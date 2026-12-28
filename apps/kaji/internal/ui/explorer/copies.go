@@ -3,6 +3,7 @@ package explorer
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -174,17 +175,41 @@ func cutStrip(cx *core.Scope, cut *core.Signal[string], move func(rel, dir strin
 	}
 }
 
+func equalFileCopy(a, b state.FileCopy) bool {
+	return a.ID == b.ID &&
+		a.HostID == b.HostID &&
+		a.WorkspaceID == b.WorkspaceID &&
+		a.Dir == b.Dir &&
+		a.Name == b.Name &&
+		a.Done == b.Done &&
+		a.Files == b.Files &&
+		a.Sent == b.Sent &&
+		a.Bytes == b.Bytes &&
+		a.Ended == b.Ended &&
+		slices.Equal(a.Failed, b.Failed)
+}
+
+func equalFileCopies(a, b []state.FileCopy) bool {
+	return slices.EqualFunc(a, b, equalFileCopy)
+}
+
 // fileCopies shows what is on its way into the workspace on screen, and what did not arrive.
 func fileCopies(cx *core.Scope, app *state.AppState) core.Node {
 	here := core.NewMemoFunc(cx, func() []state.FileCopy {
+		all := app.FileCopies.Get()
+		if len(all) == 0 {
+			return nil
+		}
+		hostID := app.ActiveHostID.Get()
+		wsID := app.SelectedWorkspaceID.Get()
 		var out []state.FileCopy
-		for _, c := range app.FileCopies.Get() {
-			if c.HostID == app.ActiveHostID.Get() && c.WorkspaceID == app.SelectedWorkspaceID.Get() {
-				out = append(out, c)
+		for i := range all {
+			if all[i].HostID == hostID && all[i].WorkspaceID == wsID {
+				out = append(out, all[i])
 			}
 		}
 		return out
-	}, nil)
+	}, equalFileCopies)
 	return core.Each(here.Get, func(c state.FileCopy) string { return fmt.Sprint(c.ID, c.Ended) }, func(cx *core.Scope, c func() state.FileCopy, _ func() int) core.Node {
 		colors := ui.ColorsOf(cx)
 		card := core.View{

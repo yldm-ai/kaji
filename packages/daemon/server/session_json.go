@@ -282,7 +282,7 @@ var (
 		reflect.TypeOf(protocol.CICheck{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.ForgeInfo{}).NumField() == 6
 	checkoutStatusEventFastEncode = reflect.TypeOf(protocol.CheckoutStatusEvent{}).NumField() == 2 && checkoutStatusFastEncode
-	workspaceFastEncode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 43 &&
+	workspaceFastEncode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 45 &&
 		reflect.TypeOf(protocol.ArenaCheck{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.WorktreeRemovalError{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.UntrustedWorkspaceSource{}).NumField() == 4 &&
@@ -2557,6 +2557,14 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 	if w.Color != "" {
 		dst = append(dst, `,"color":`...)
 		dst = appendJSONString(dst, w.Color)
+	}
+	if w.Topic != "" {
+		dst = append(dst, `,"topic":`...)
+		dst = appendJSONString(dst, w.Topic)
+	}
+	if w.TopicSource != "" {
+		dst = append(dst, `,"topicSource":`...)
+		dst = appendJSONString(dst, string(w.TopicSource))
 	}
 	return append(dst, '}'), true
 }

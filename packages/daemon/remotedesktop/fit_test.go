@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -69,7 +70,7 @@ func TestStreamOfAFittedWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (protocol.RemoteDisplay{X: 20, Y: 10, Width: 40, Height: 80, Scale: 2, Primary: true}); resp.Display != want || resp.FrameWidth != 80 || resp.FrameHeight != 160 {
+	if want := (protocol.RemoteDisplay{X: 20, Y: 10, Width: 40, Height: 80, Scale: 2, Primary: true}); !reflect.DeepEqual(resp.Display, want) || resp.FrameWidth != 80 || resp.FrameHeight != 160 {
 		t.Fatalf("started %+v, want %+v at 80x160", resp, want)
 	}
 	if b.asked != image.Pt(390, 780) {

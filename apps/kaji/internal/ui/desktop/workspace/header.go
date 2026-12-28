@@ -255,21 +255,23 @@ func branchMenu(cx *core.Scope, app *state.AppState) core.Node {
 // headerStatusGlyph is the workspace's attention glyph, as its sidebar row shows it, named by its tooltip.
 func headerStatusGlyph(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	kind := func() state.AttentionKind {
+	kind := core.NewMemo(cx, func() state.AttentionKind {
 		if ws := app.SelectedWorkspace(); ws != nil {
 			return app.WorkspaceAttentionKind(*ws)
 		}
 		return state.AttentionIdle
-	}
-	label := func() string {
-		if ws := app.SelectedWorkspace(); ws != nil && kind() == state.AttentionWorking {
-			_, top, _ := state.WorkspaceAttention(*ws, app.Sessions.Get(), cx.Now())
-			if doing := theme.WorkingLabel(cx, app.Sessions.Get(), ws.ID, top); doing != "" {
+	}).Get
+	label := core.NewMemo(cx, func() string {
+		k := kind()
+		if ws := app.SelectedWorkspace(); ws != nil && k == state.AttentionWorking {
+			sessions := app.Sessions.Get()
+			_, top, _ := state.WorkspaceAttention(*ws, sessions, cx.Now())
+			if doing := theme.WorkingLabel(cx, sessions, ws.ID, top); doing != "" {
 				return doing
 			}
 		}
-		return theme.AttentionLabel(cx, kind())
-	}
+		return theme.AttentionLabel(cx, k)
+	}).Get
 	return ui.Tooltip{
 		TextFunc: label,
 		Trigger: core.Icon{

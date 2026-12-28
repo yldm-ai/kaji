@@ -2,6 +2,7 @@ package usageview
 
 import (
 	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,8 +52,9 @@ func HistoryTotal(cx *core.Scope, app *state.AppState) *core.Memo[protocol.Usage
 	return core.NewMemo(cx, func() protocol.UsageTotal {
 		var t protocol.UsageTotal
 		if v := h.View.Get(); v != nil {
-			for _, r := range v.History.Rows {
-				t.Add(r)
+			rows := v.History.Rows
+			for i := range rows {
+				addHistoryRow(&t, &rows[i])
 			}
 		}
 		return t
@@ -305,9 +307,21 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 	return bars
 }
 
+func equalHistoryBar(a, b historyBar) bool {
+	return a.dateKey == b.dateKey &&
+		a.UsageTotal == b.UsageTotal &&
+		a.Month == b.Month &&
+		a.Share == b.Share &&
+		(a.Start == b.Start || a.Start.Equal(b.Start))
+}
+
+func equalHistoryBars(a, b []historyBar) bool {
+	return slices.EqualFunc(a, b, equalHistoryBar)
+}
+
 func historyChart(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 	colors := ui.ColorsOf(cx)
-	bars := core.NewMemoFunc(cx, func() []historyBar { return historyBars(h.View.Get()) }, nil)
+	bars := core.NewMemoFunc(cx, func() []historyBar { return historyBars(h.View.Get()) }, equalHistoryBars)
 	top := func() string {
 		var n int64
 		for _, b := range bars.Get() {
@@ -496,7 +510,7 @@ func historyTotals(v *state.UsageHistoryView, by string) []protocol.UsageTotal {
 func HistoryRows(cx *core.Scope, h *state.UsageHistoryState) *core.Memo[[]protocol.UsageTotal] {
 	return core.NewMemoFunc(cx, func() []protocol.UsageTotal {
 		return historyTotals(h.View.Get(), h.By.Get())
-	}, nil)
+	}, slices.Equal[[]protocol.UsageTotal])
 }
 
 // HistoryRowName is what the row of key stands for. provider is empty for a project.

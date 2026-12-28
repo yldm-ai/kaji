@@ -143,15 +143,30 @@ func (v View) list(cx *core.Scope) core.Node {
 				return fresh
 			}
 			return holdShortcuts(fresh, held.Get())
-		}, slices.Equal)
+		}, equalShortcutSessions)
 		threads := core.NewMemoFunc(cx, func() map[string][]shortcutSession {
-			out := make(map[string][]shortcutSession)
-			for _, row := range recent.Get() {
+			all := recent.Get()
+			if len(all) == 0 {
+				return nil
+			}
+			counts := make(map[string]int, min(len(all), 64))
+			for i := range all {
+				counts[all[i].workspaceID]++
+			}
+			slab := make([]shortcutSession, len(all))
+			out := make(map[string][]shortcutSession, len(counts))
+			off := 0
+			for wsID, n := range counts {
+				out[wsID] = slab[off : off : off+n]
+				off += n
+			}
+			for i := range all {
+				row := all[i]
 				row.qualify = false
 				out[row.workspaceID] = append(out[row.workspaceID], row)
 			}
 			return out
-		}, nil)
+		}, equalShortcutThreads)
 		lv.recent = recent.Get
 		lv.threads = threads.Get
 	}
@@ -184,6 +199,7 @@ func (v View) list(cx *core.Scope) core.Node {
 			drop.outline(colors),
 			motion.QuietSky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss),
 			projectHint(cx, app),
+			topicOffer(cx, app),
 			filterRow(cx, app, filterShown),
 			core.Show{When: searching, Then: func(cx *core.Scope) core.Node {
 				cx.Cleanup(func() { sessionsOnly.Set(false) })
@@ -1060,6 +1076,9 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			},
 		}
 	}
+	if topic := item().Name; item().Kind == "topic" && topic != "" {
+		headerNode = ui.ContextMenu{Trigger: header, Children: sidebar.TopicActions(cx, app, topic)}
+	}
 	if app.Workbench() && nested && item().ProjectID != "" {
 		key := func() string { return app.ActiveHostID.Get() + "\x00" + item().ProjectID }
 		showThreads := func() bool { return slices.Contains(lv.projects.Get(), key()) }
@@ -1125,7 +1144,7 @@ func projectConversations(cx *core.Scope, app *state.AppState, item func() state
 			core.Show{When: func() bool { return len(all()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				colors := ui.ColorsOf(cx)
 				return core.View{Style: core.Style{Margin: core.Edges{Left: 16, Bottom: 4}, Padding: core.Edges{Left: 5}, Borders: core.Edges{Left: 1}}, StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}} }, Children: []core.Node{
-					core.Each(rows, func(r shortcutSession) string { return r.id }, func(cx *core.Scope, r func() shortcutSession, _ func() int) core.Node {
+					core.EachFunc(rows, func(r shortcutSession) string { return r.id }, equalShortcutSession, func(cx *core.Scope, r func() shortcutSession, _ func() int) core.Node {
 						return shortcutRow(cx, app, lv.pins, r, lv.idx.Now.Get, lv.onDismiss, "project-thread-", "project-actions-")
 					}),
 					core.Show{When: func() bool { return len(all()) > preview }, Then: func(cx *core.Scope) core.Node {
@@ -1226,7 +1245,9 @@ func projectCompose(cx *core.Scope, app *state.AppState, section func() state.Si
 	label := func() string { return locales.SessionNew(cx) + " · " + section().Name }
 	rows := func() []protocol.Workspace { return section().Workspaces }
 	start := func(wsID string) {
-		for _, w := range app.Workspaces.GetUntracked() {
+		ws := app.Workspaces.GetUntracked()
+		for i := range ws {
+			w := &ws[i]
 			if w.ID != wsID || w.ProjectID != section().ProjectID || w.Archived {
 				continue
 			}

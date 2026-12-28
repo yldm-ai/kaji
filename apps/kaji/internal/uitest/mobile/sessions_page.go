@@ -121,6 +121,9 @@ func MobileSessions(t *testing.T) {
 	app.WaitUntil(20*time.Second, func() bool { return app.Exists("id:control-sessions") && app.Enabled("id:compose-key") })
 	app.Press("id:control-sessions")
 	app.WaitFor("id:sessions-page", 5*time.Second)
+	// All four are done or put away, which the page does not show at first.
+	app.WaitFor("id:sessions-nothing", 5*time.Second)
+	app.Press("id:sessions-chips-all")
 	app.WaitUntil(30*time.Second, func() bool {
 		app.Advance(5 * time.Second)
 		return app.Exists("id:sessions-row-"+own) && app.Exists("id:sessions-row-"+put) && app.Exists("id:sessions-row-"+there) && app.Exists("id:sessions-row-"+beyond)
@@ -163,4 +166,14 @@ func MobileSessions(t *testing.T) {
 	app.Press("id:sessions-row-" + there)
 	fixture.WaitState(t, app, 20*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == there })
 	app.WaitFor("id:mobile-workspace-header", 10*time.Second)
+	fixture.ExpireToasts(app)
+
+	// The filter lasted while the user went to and fro. Opened anew, the page starts with what goes on.
+	app.Back()
+	app.WaitFor("id:sessions-row-"+own, 20*time.Second)
+	app.Back()
+	app.WaitFor("id:control-sessions", 5*time.Second)
+	app.Settle()
+	app.Press("id:control-sessions")
+	app.WaitFor("id:sessions-nothing", 5*time.Second)
 }
