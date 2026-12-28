@@ -19,6 +19,8 @@ type renderVisualInput struct {
 	Title  string `json:"title" jsonschema:"Short title shown above the visual"`
 	HTML   string `json:"html" jsonschema:"Self-contained HTML document. Inline CSS and scripts; scripts may load from https://cdn.jsdelivr.net or https://unpkg.com; the page cannot make network requests. Paths to pictures, sounds, videos and fonts in your workspace are taken into the page, in src, srcset, poster and in url() of CSS"`
 	Height int    `json:"height,omitempty" jsonschema:"Card height in points, 120 to 640 (default 320)"`
+	// Replaces is a visualId an earlier call returned.
+	Replaces string `json:"replaces,omitempty" jsonschema:"The visualId of a visual in this chat that this one corrects or updates. The new card takes its place at the end of the chat"`
 }
 
 type renderVisualResult struct {
@@ -35,7 +37,7 @@ func (s *Server) registerVisualTools(c *catalog) {
 	}
 	addTool(c, protocol.KajiToolGroupVisuals, &sdkmcp.Tool{
 		Name:        "render_visual",
-		Description: "Show a self-contained HTML visual (chart, table, diagram, comparison, mockup) in your chat above your reply. It renders sandboxed and should style itself with the CSS variables --kaji-bg, --kaji-surface, --kaji-text, --kaji-muted, --kaji-accent and --kaji-border, or [data-theme=dark] selectors, to follow the user's theme. An element with onclick=\"kaji.prompt('...')\" offers a follow-up: pressing it puts those words into the user's message box, for the user to send",
+		Description: "Show a self-contained HTML visual (chart, table, diagram, comparison, mockup) in your chat above your reply. It renders sandboxed and should style itself with the CSS variables --kaji-bg, --kaji-surface, --kaji-text, --kaji-muted, --kaji-accent and --kaji-border, or [data-theme=dark] selectors, to follow the user's theme. An element with onclick=\"kaji.prompt('...')\" offers a follow-up: pressing it puts those words into the user's message box, for the user to send. To correct a visual, pass its visualId as replaces, so that the wrong one leaves the chat",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in renderVisualInput) (*sdkmcp.CallToolResult, any, error) {
 		snap, ok := s.callerSnapshot(c)
 		if !ok {
@@ -60,6 +62,14 @@ func (s *Server) registerVisualTools(c *catalog) {
 				shut = append(shut, g.Dir)
 			}
 		}
+		var replaced []protocol.TimelineRow
+		if in.Replaces != "" {
+			old, err := s.sessions.ShownVisual(snap.ID, in.Replaces)
+			if err != nil {
+				return nil, nil, err
+			}
+			replaced = append(replaced, old)
+		}
 		page, err := buildVisualPage(in.HTML, ws.Cwd, snap.Cwd, shut...)
 		if err != nil {
 			return nil, nil, err
@@ -68,7 +78,7 @@ func (s *Server) registerVisualTools(c *catalog) {
 		if err := writeVisualPage(ws.Cwd, id, page.HTML); err != nil {
 			return nil, nil, err
 		}
-		if _, err := s.sessions.AppendVisualTimeline(snap.ID, id, title, in.Height); err != nil {
+		if _, err := s.sessions.AppendVisualTimeline(snap.ID, id, title, in.Height, replaced...); err != nil {
 			return nil, nil, err
 		}
 		return jsonTextResult(renderVisualResult{VisualID: id, Path: protocol.VisualPath(id), Bytes: len(page.HTML), Files: page.Files}), nil, nil
