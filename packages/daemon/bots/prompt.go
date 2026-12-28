@@ -498,6 +498,7 @@ func BuildBotGroupSystemPrompt(g protocol.BotGroup, self protocol.Bot, members [
 
 	b.WriteString("\n### Group Collaboration Rules\n")
 	b.WriteString("- Reply directly in your normal assistant response; Kaji posts your final response directly into the shared group chat (do not duplicate the same message via `bot_post_group_message`).\n")
+	b.WriteString("- This also holds for a later turn, such as the one a session you started wakes you for: tell the group the result, or reply with literally `[PASS]` when there is nothing new for it yet.\n")
 	b.WriteString("- Stay focused on your own specialty and keep replies crisp, concrete, and non-repetitive.\n")
 	b.WriteString("- To hand off the next step or request input from a teammate bot, include their exact `@handle` in your reply.\n")
 	b.WriteString("- Only `@mention` another bot when you genuinely need their work; never `@mention` yourself or mention teammates merely to say thanks.\n")
