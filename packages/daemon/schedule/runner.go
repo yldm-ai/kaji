@@ -857,7 +857,7 @@ func (r *Runner) Results() (protocol.ScheduleResults, error) {
 	return protocol.ScheduleResults{Runs: append([]protocol.ScheduleRun{}, runs...), Quiet: quiet}, nil
 }
 
-// RunOnce triggers an immediate manual run; it does not move the cadence or complete the schedule. A manual run is not deferred or queued: it fails at once when its session is busy or every run slot is taken.
+// RunOnce triggers an immediate manual run; it does not move the cadence, count toward MaxRuns or complete the schedule. A manual run is not deferred or queued: it fails at once when its session is busy or every run slot is taken.
 func (r *Runner) RunOnce(scheduleID string) (protocol.ScheduleRun, error) {
 	sc, ok, err := r.load(scheduleID)
 	if err != nil {
@@ -1615,7 +1615,7 @@ func (r *Runner) runNotified(runID string) bool {
 	return err == nil && ok && run.Notified
 }
 
-// finish persists the run outcome, which it returns, and advances schedule bookkeeping; scheduled runs may complete the schedule. A skipped run does not count toward MaxRuns.
+// finish persists the run outcome, which it returns, and advances schedule bookkeeping; scheduled runs may complete the schedule. A skipped run and one the user started by hand do not count toward MaxRuns.
 func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, summary, errText string, targetGone bool) protocol.ScheduleRun {
 	fin := r.now()
 	run.Status = status
@@ -1660,7 +1660,7 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 		delete(r.deferred, scheduleID)
 		r.deferredDirty = true
 	}
-	if status != protocol.ScheduleRunSkipped {
+	if status != protocol.ScheduleRunSkipped && !run.Manual {
 		sc.RunCount++
 	}
 	if !sc.Completed && (targetGone || run.Met || r.ranOnce(sc, run) || (!run.Manual && r.shouldComplete(sc))) {

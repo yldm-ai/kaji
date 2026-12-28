@@ -158,7 +158,7 @@ func TestHeartbeatYieldsToRecentUserInput(t *testing.T) {
 	if _, err := f.runner.RunOnce(sc.ID); err != nil {
 		t.Fatalf("manual run while the user is active: %v", err)
 	}
-	got = f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	got = f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 	if got.Deferred != nil {
 		t.Fatalf("a run that reached the session keeps the deferral: %+v", got.Deferred)
 	}
@@ -166,7 +166,7 @@ func TestHeartbeatYieldsToRecentUserInput(t *testing.T) {
 	// A minute later the conversation no longer holds the heartbeat back.
 	clk.Advance(userActiveWindow)
 	f.runner.fire(sc.ID)
-	got = f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 2 })
+	got = f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
 	if got.Deferred != nil {
 		t.Fatalf("deferred after the active window: %+v", got.Deferred)
 	}
