@@ -62,8 +62,10 @@ func TestBoardKeepsWhatTheHostRefused(t *testing.T) {
 	r.WaitFor("id:board-card-send-back-input-c1", 5*time.Second)
 	r.Type("id:board-card-send-back-input-c1", "Also on the phone")
 	r.Press("id:board-card-send-back-submit-c1")
-	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgBoardCardSendBackReq)) == 1 })
-	r.Settle()
+	// The host has the message before the app has its answer, and until then the button takes no press.
+	r.WaitUntil(5*time.Second, func() bool {
+		return len(r.Host.Got(protocol.MsgBoardCardSendBackReq)) == 1 && (!r.Exists("id:board-card-send-back-submit-c1") || !r.Find("id:board-card-send-back-submit-c1").Props.Disabled)
+	})
 	if !r.Exists("id:board-card-send-back-input-c1") {
 		t.Fatal("the message the host refused is gone")
 	}
