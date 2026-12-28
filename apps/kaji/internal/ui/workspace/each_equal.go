@@ -322,7 +322,7 @@ func EqualTerminalInfo(a, b protocol.TerminalInfo) bool {
 }
 
 func EqualOutboxEntry(a, b state.OutboxEntry) bool {
-	if a.ID != b.ID ||
+	if a.ID != b.ID || a.BotID != b.BotID ||
 		a.SessionID != b.SessionID ||
 		a.WorkspaceID != b.WorkspaceID ||
 		a.Text != b.Text ||

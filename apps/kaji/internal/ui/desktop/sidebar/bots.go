@@ -45,7 +45,7 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 						Children: []core.Node{
 							motion.Button{
 								TestID:    "sidebar-bots-toggle",
-								LabelFunc: func() string { return locales.BotsSectionTitle(cx) },
+								LabelFunc: func() string { return locales.PhoneTeam(cx) },
 								OnPress:   func(core.PressEvent) { collapsed.Update(func(v bool) bool { return !v }) },
 								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 								Children: []core.Node{
@@ -55,7 +55,7 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 										Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronDown, 12, colors.Faint) },
 									},
 									core.Text{
-										ContentFunc: func() string { return locales.BotsSectionTitle(cx) },
+										ContentFunc: func() string { return locales.PhoneTeam(cx) },
 										Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold},
 										StyleFunc:   theme.Colored(colors.Muted),
 									},

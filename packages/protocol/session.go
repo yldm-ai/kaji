@@ -161,12 +161,14 @@ type SessionMetric struct {
 
 // SessionConfig configures how a session is created or updated.
 type SessionConfig struct {
-	Rules          []AppliedRule `json:"rules,omitempty"`
-	Provider       string        `json:"provider"`
-	Model          string        `json:"model,omitempty"`
-	Mode           string        `json:"mode,omitempty"`
-	ThinkingOption string        `json:"thinkingOption,omitempty"`
-	Title          string        `json:"title,omitempty"`
+	// BotModelOverride selects a runtime for this conversation without changing the bot or elevating its permissions.
+	BotModelOverride bool          `json:"botModelOverride,omitempty"`
+	Rules            []AppliedRule `json:"rules,omitempty"`
+	Provider         string        `json:"provider"`
+	Model            string        `json:"model,omitempty"`
+	Mode             string        `json:"mode,omitempty"`
+	ThinkingOption   string        `json:"thinkingOption,omitempty"`
+	Title            string        `json:"title,omitempty"`
 	// TitleSource overrides who Title counts as set by; empty means TitleSourceUser when Title is set and TitleSourceAuto otherwise.
 	TitleSource     TitleSource                `json:"titleSource,omitempty"`
 	SystemPrompt    string                     `json:"systemPrompt,omitempty"`

@@ -53,7 +53,7 @@ func Mount(app *state.AppState) *Stack {
 		StaffID:        core.NewSignal(cx, ""),
 		ComposeTo:      core.NewSignal(cx, ComposeTarget{}),
 		ComposeDictate: core.NewSignal(cx, false),
-		phoneTab:       core.NewSignalFunc(cx, MobileTabControl, nil),
+		phoneTab:       core.NewSignalFunc(cx, MobileTabTeam, nil),
 		PhoneColumns:   core.NewSignal(cx, false),
 		ListHidden:     core.NewPersisted(cx, "kaji.phoneListHidden", false, core.PersistOptions{}),
 		ListWidth:      core.NewPersisted(cx, "kaji.phoneListWidth", 0.0, core.PersistOptions{}),
@@ -94,7 +94,7 @@ func (sh *Stack) Compose(dictate bool) {
 type MobileTab string
 
 const (
-	// MobileTabControl is the list of everything that works for the user, where a phone lands and back ends.
+	// MobileTabControl is the list of everything that works for the user, across all projects.
 	MobileTabControl MobileTab = "control"
 	// MobileTabSpaces is the workspace list: the sidebar, which the compact layout shows while SidebarOpen.
 	MobileTabSpaces MobileTab = "spaces"
@@ -188,7 +188,7 @@ func isMoreDestination(nav state.NavSection) bool {
 
 // ComposeTarget is who and what a new conversation starts with; an empty field leaves the choice to the page.
 type ComposeTarget struct {
-	Staff, Provider, Project string
+	BotID, Staff, Provider, Project string
 }
 
 // phonePlace is where the navigation signals say the compact layout is.
@@ -560,9 +560,9 @@ func (sh *Stack) LeaveOverlays() {
 	sh.phoneDetail.Set(PhoneRoute{})
 }
 
-// MobileBackTakes reports whether back has a tab to go to in the compact layout: the pages over a tab are the stack's to leave (PhonePopped), and in Control back is the system's.
+// MobileBackTakes reports whether back has a tab to go to in the compact layout: the pages over a tab are the stack's to leave (PhonePopped), and in Team back is the system's.
 func (sh *Stack) MobileBackTakes() bool {
-	return core.Untracked(sh.app.Scope, func() bool { return len(sh.phoneRoutes.Get()) == 0 && sh.phoneTab.Get() != MobileTabControl })
+	return core.Untracked(sh.app.Scope, func() bool { return len(sh.phoneRoutes.Get()) == 0 && sh.phoneTab.Get() != MobileTabTeam })
 }
 
 // PhonePartOpen reports whether the page on top shows a detail in its list's place, which back closes first (tracked).
@@ -579,8 +579,8 @@ func (sh *Stack) MobileBack() bool {
 			sh.app.Shell.DetailOpen.Set(false)
 		case len(routes) > 0:
 			sh.showRoutes(routes[:len(routes)-1])
-		case sh.phoneTab.Get() != MobileTabControl:
-			sh.SelectMobileTab(MobileTabControl)
+		case sh.phoneTab.Get() != MobileTabTeam:
+			sh.SelectMobileTab(MobileTabTeam)
 		default:
 			return false
 		}

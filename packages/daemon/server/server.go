@@ -1517,6 +1517,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
+			BotSessions:              true,
 			ChatBots:                 true,
 			ChatApps:                 true,
 			PluginChats:              true,
@@ -3024,6 +3025,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		written := req.Issue == nil || strings.TrimSpace(req.InitialPrompt) != ""
 		req = d.applyIssuePrompt(ctx, req)
 		req.CreatedBy, req.OpenRepos = workspaceCreator(client), written && client.permissions().mayStartWork()
+		if req.BotID != "" && (req.Placement != nil || strings.TrimSpace(req.IdempotencyKey) == "" || req.InitialSession == nil || req.ProjectID == "") {
+			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, errors.New("bot tasks require a local project, initial session and idempotency key"))
+			return
+		}
 		create := d.createWorkspaceHere
 		if req.Placement != nil {
 			create = d.placeWorkspace
@@ -3165,7 +3170,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.wakeOnUserInput(ag, err, req.Prompt)
 			return
 		}
-		ag, err := d.sessions.Create(req)
+		ag, err := d.createProjectSession(req)
 		d.sendSessionReply(client, protocol.MsgCreateSessionResp, sm.RequestID, ag, err)
 		d.tasks.createdBy(ag.ID, protocol.TaskDispatcher{Kind: string(workspaceCreator(client))})
 		d.wakeOnUserInput(ag, err, req.Prompt)

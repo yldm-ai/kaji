@@ -256,9 +256,9 @@ func tabBar(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	return phone.TabBar(cx,
 		phone.IconButton{TestID: "compose-key", Label: func() string { return locales.PhoneNewConversation(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { sh.OpenCompose(navigation.ComposeTarget{}) }},
+		tab("tab-team", lucide.UsersRound, locales.PhoneTeam, navigation.MobileTabTeam),
 		control,
 		tab("tab-spaces", lucide.FolderOpen, locales.NavSpaces, navigation.MobileTabSpaces),
 		hosts,
-		tab("tab-team", lucide.UsersRound, locales.PhoneTeam, navigation.MobileTabTeam),
 	)
 }

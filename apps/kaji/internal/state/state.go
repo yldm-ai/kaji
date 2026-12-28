@@ -1258,8 +1258,19 @@ func (s *AppState) localDaemonURL(seq uint64) (string, error) {
 		}
 		return s.launchedURL, nil
 	}
+	if localdaemon.Supported() {
+		// Only a further window gets here, when the first one had no address to hand on. The usual port is no guess to make: a test that names no address would work on the daemon of whoever runs it.
+		if s.opts.FurtherWindow {
+			if url := localdaemon.Running(s.opts.LocalHomeDir); url != "" {
+				return url, nil
+			}
+		}
+		return "", errNoLocalDaemon
+	}
 	return nonEmptyString(sameOriginDaemonURL(), "ws://127.0.0.1:6767/ws"), nil
 }
+
+var errNoLocalDaemon = errors.New("no daemon is running on this computer")
 
 // dialing reports whether dial seq is still the last one asked for.
 func (s *AppState) dialing(seq uint64) bool {
@@ -1359,7 +1370,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ConnHelp.Set("")
 				s.ConnError.Set("")
 				s.RefusedHostID.Set("")
-				s.Home.directoryReady = false
+				s.Home.directoryReady.Set(false)
 				s.Home.answered.Set(false)
 				s.swapHostLists(shown.ID)
 				s.StudioCompany.reset()
@@ -3185,6 +3196,9 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 // CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed; it reports whether to go there. When it says no, or the user went to another conversation meanwhile, a notice offers the workspace instead.
 func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func() bool) {
 	s.applyCreationRules(&req)
+	if req.BotID == "" && req.ProjectID != "" && req.Placement == nil && req.InitialSession != nil && req.InitialSession.Labels["kaji.bot_id"] == "" {
+		req.BotID = core.Untracked(s.Scope, s.Bots.sessionTarget)
+	}
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
 	}
@@ -3246,6 +3260,9 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 // CreateWorkspaceInBackground creates a new workspace and starts its session while the user stays where they are, as Home's dispatch bar does for a task sent with mod+shift+enter; a toast opens the session. A failure puts the prompt back on restore.
 func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceRequest, restore func(prompt string)) {
 	s.applyCreationRules(&req)
+	if req.BotID == "" && req.ProjectID != "" && req.Placement == nil && req.InitialSession != nil && req.InitialSession.Labels["kaji.bot_id"] == "" {
+		req.BotID = core.Untracked(s.Scope, s.Bots.sessionTarget)
+	}
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
 	}

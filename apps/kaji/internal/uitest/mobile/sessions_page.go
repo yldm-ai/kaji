@@ -49,7 +49,7 @@ func MobileWorkspaceHistory(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return mobileui.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
-	app.WaitFor("id:control-sessions", 10*time.Second)
+	app.WaitFor("id:team-surface", 10*time.Second)
 	fixture.PressMobileTab(app, "tab-spaces")
 	button := "id:ws-history-" + res.Workspace.ID
 	app.WaitFor(button, 10*time.Second)
@@ -116,6 +116,8 @@ func MobileSessions(t *testing.T) {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: entry.WSURL(), SkipFirstRun: true})
 		return mobileui.Root{App: st}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
+	app.WaitFor("id:team-surface", 10*time.Second)
+	fixture.PressMobileTab(app, "tab-control")
 	app.WaitUntil(20*time.Second, func() bool { return app.Exists("id:control-sessions") && app.Enabled("id:compose-key") })
 	app.Press("id:control-sessions")
 	app.WaitFor("id:sessions-page", 5*time.Second)
