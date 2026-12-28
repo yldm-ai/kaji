@@ -7015,6 +7015,24 @@ menuView:
   message: 表示
 menuToggleFullScreen:
   message: フルスクリーン切替
+menuWindow:
+  message: ウインドウ
+menuMinimize:
+  message: しまう
+menuZoom:
+  message: 拡大/縮小
+menuBringAllToFront:
+  message: すべてを手前に移動
+menuAbout:
+  message: "{name} について"
+menuServices:
+  message: サービス
+menuHide:
+  message: "{name} を非表示"
+menuHideOthers:
+  message: ほかを非表示
+menuShowAll:
+  message: すべてを表示
 botsGroupSettings:
   message: グループ設定
 botsGroupRoutingLabel:
