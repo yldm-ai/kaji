@@ -129,7 +129,8 @@ func splitSimpleCommand(command string, buf *[16]string) ([]string, bool) {
 				break
 			}
 			switch c {
-			case '|', '&', ';', '<', '>', '(', ')', '$', '`', '\\', '"', '\'', '\n', '\r', '#', '~', '*', '?', '[', '{', '}', '!':
+			case '|', '&', ';', '<', '>', '(', ')', '$', '`', '\\', '"', '\'', '\n', '\r', '#', '~', '*', '?', '[', '{', '}', '!', 0:
+				// The parser leaves out a NUL byte, as the shell does.
 				return nil, false
 			case '=':
 				hasEq = true
@@ -605,6 +606,10 @@ func stripWrappers(args []string) []string {
 		switch args[0] {
 		case "time", "command", "builtin":
 			args = args[1:]
+			// time -p and command -p still run the rest of the line.
+			for len(args) > 0 && (args[0] == "-p" || args[0] == "--") {
+				args = args[1:]
+			}
 		case "nice":
 			args = args[1:]
 			if len(args) > 1 && args[0] == "-n" {
