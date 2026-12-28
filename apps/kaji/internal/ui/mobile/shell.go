@@ -60,6 +60,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}})
 
+	mobilepages.NameComputers(cx, app)
 	tab := func(id navigation.MobileTab, content func(*core.Scope) core.Node) core.Node {
 		// A page keeps its scroll and input state while another tab shows.
 		active, seen := func() bool { return sh.MobileTab() == id }, false
@@ -136,7 +137,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 			}},
 			pages,
 		}},
-		mobilepages.PhoneCompose(cx, app, company), mobilepages.PhoneHosts(cx, app),
+		mobilepages.PhoneCompose(cx, app, company),
 	}}
 }
 

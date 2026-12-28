@@ -145,11 +145,12 @@ func printHostLoads(st protocol.PlacementStatus) {
 	}
 }
 
-// ownLabels writes the labels a host has besides the two that every host has.
+// ownLabels writes the labels a host has besides those that every host has.
 func ownLabels(labels map[string]string) string {
 	own := maps.Clone(labels)
 	delete(own, protocol.HostLabelOS)
 	delete(own, protocol.HostLabelArch)
+	delete(own, protocol.HostLabelHost)
 	return protocol.FormatHostLabels(own)
 }
 

@@ -4,6 +4,7 @@ package gitbin
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 
@@ -50,31 +51,35 @@ func (a *Answer) Err(err error) error {
 
 // Messages is what a command says to people, for exec.Cmd's Stderr. Of a long one it keeps the beginning and the end, and says how much is missing between them.
 type Messages struct {
+	// Kept is how many bytes it keeps of the beginning, and again of the end. 0 means messagesKept.
+	Kept int
+
 	head, tail []byte
 	cut        int
 }
 
-// messagesKept is how many bytes Messages keeps of the beginning, and again of the end.
 const messagesKept = 256 << 10
 
+func (m *Messages) kept() int { return cmp.Or(m.Kept, messagesKept) }
+
 func (m *Messages) Write(p []byte) (int, error) {
-	n := len(p)
-	k := min(n, messagesKept-len(m.head))
+	n, kept := len(p), m.kept()
+	k := min(n, kept-len(m.head))
 	m.head, p = append(m.head, p[:k]...), p[k:]
-	if over := len(p) - messagesKept; over > 0 {
+	if over := len(p) - kept; over > 0 {
 		m.cut += over
 		p = p[over:]
 	}
 	m.tail = append(m.tail, p...)
 	// The end moves forward in large steps, so that a command that writes line by line does not copy it each time.
-	if len(m.tail) > 2*messagesKept {
+	if len(m.tail) > 2*kept {
 		m.trim()
 	}
 	return n, nil
 }
 
 func (m *Messages) trim() {
-	if over := len(m.tail) - messagesKept; over > 0 {
+	if over := len(m.tail) - m.kept(); over > 0 {
 		m.cut += over
 		m.tail = append(m.tail[:0], m.tail[over:]...)
 	}

@@ -26,9 +26,12 @@ type LaunchOptions struct {
 	AppVersion    string
 	StartTimeout  time.Duration
 	Environment   func()
+	Quit          <-chan struct{}
 }
 
 func Launch(LaunchOptions) (*Handle, error) { return nil, errUnsupported }
+
+func LateDaemon(error, string, bool) (end func()) { return nil }
 
 type Handle struct{}
 

@@ -852,6 +852,7 @@ var Parameters = map[string][]string{
 	"PhoneAlwaysAllowCommandScope":      {"command"},
 	"PhoneWaitingElsewhere":             {"count"},
 	"PhHostsOnline":                     {"online", "total"},
+	"PhComputersOnline":                 {"count"},
 	"PhHostLinked":                      {"host"},
 	"PhNotifyPush":                      {"host"},
 	"PhNotifyPushRemove":                {"name"},
@@ -1685,6 +1686,7 @@ type Translation struct {
 	PhoneAlwaysAllowCommandScope      func(command string) string
 	PhoneWaitingElsewhere             func(count int) string
 	PhHostsOnline                     func(online string, total string) string
+	PhComputersOnline                 func(count string) string
 	PhHostLinked                      func(host string) string
 	PhNotifyPush                      func(host string) string
 	PhNotifyPushRemove                func(name string) string
@@ -2410,6 +2412,7 @@ const (
 	textSkillsNoMatch
 	textSkillsEmpty
 	textVoiceTitle
+	textVoiceServiceTitle
 	textVoiceSettingsSaved
 	textVoiceSubtitle
 	textVoiceRecognition
@@ -2593,6 +2596,7 @@ const (
 	textBrowserConsoleQuote
 	textBrowserConsoleSendErrors
 	textBrowserDevtoolsHint
+	textDirSyncSection
 	textDirSyncTitle
 	textDirSyncLocalPlaceholder
 	textDirSyncRemotePlaceholder
@@ -6009,6 +6013,8 @@ const (
 	textPhoneListHide
 	textPhoneListResize
 	textPhoneTeam
+	textPhWorkHost
+	textPhWorkHostOnlyHere
 	textPhHostsEmpty
 	textPhHostsEmptyDetail
 	textPhHostCurrent
@@ -6958,6 +6964,7 @@ var keyOfText = [numTexts]string{
 	"skillsNoMatch",
 	"skillsEmpty",
 	"voiceTitle",
+	"voiceServiceTitle",
 	"voiceSettingsSaved",
 	"voiceSubtitle",
 	"voiceRecognition",
@@ -7141,6 +7148,7 @@ var keyOfText = [numTexts]string{
 	"browserConsoleQuote",
 	"browserConsoleSendErrors",
 	"browserDevtoolsHint",
+	"dirSyncSection",
 	"dirSyncTitle",
 	"dirSyncLocalPlaceholder",
 	"dirSyncRemotePlaceholder",
@@ -10557,6 +10565,8 @@ var keyOfText = [numTexts]string{
 	"phoneListHide",
 	"phoneListResize",
 	"phoneTeam",
+	"phWorkHost",
+	"phWorkHostOnlyHere",
 	"phHostsEmpty",
 	"phHostsEmptyDetail",
 	"phHostCurrent",
@@ -11396,9 +11406,9 @@ New branch
 Delete
 Workflows
 Usage
-Profiles & Skills
+Profiles & skills
 Prompts
-Tunnels & Hub
+Tunnels & hub
 Session automation
 Browser & computer access
 All off
@@ -11431,7 +11441,7 @@ Verified
 Committed version
 Version
 Open-source licenses
-Software Updates
+Software updates
 Check for updates
 Usage & Quotas
 Real-time rate-limit windows, billing pools, and local daemon token/cost totals across enabled usage sources.
@@ -11489,13 +11499,13 @@ No workflow runs yet.
 Run
 Cancel
 Approval Required
-Session Profiles
+Session profiles
 Save reusable provider, model, mode, reasoning effort, and system prompt presets.
-New Profile
+New profile
 Profile name (e.g. Go Reviewer)
 System prompt instructions…
 Apply
-Discovered Skills
+Discovered skills
 SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
 Project
 Yours
@@ -11503,9 +11513,10 @@ Kaji
 Search skills
 No skill matches.
 No skills discovered for this workspace.
-Voice, Dictation & Two-Way Speech
+Dictation and replies
+Speech service
 Voice settings saved
-Dictate prompts and hear replies aloud.
+Send dictation at once and read replies aloud
 Speech recognition
 System default
 Server (Whisper)
@@ -11514,31 +11525,31 @@ Chinese and English. First use downloads the model and runtime.
 Preparing X-ASR…
 X-ASR is ready. Press the microphone to dictate.
 On-device recognition is unavailable on this platform.
-Two-way voice mode (auto-send dictation & speak replies)
+Voice mode
 Prefer microphone + server Whisper STT
 Speech to text
 Text to speech
 Test speech
-Stop Audio
-Network Tunnels
+Stop audio
+Network tunnels
 Expose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel.
-Start Tunnel
-Stop Tunnel
-Hub Connected Hosts & Directory Sync
+Start tunnel
+Stop tunnel
+Connected hosts
 Register remote Kaji daemons to monitor health/latency and sync directories.
-Add Host
-Probe All
-Host name (e.g. Mac Studio)
-Daemon URL (e.g. http://100.64.0.2:6767)
+Add host
+Check all
+Host name
+Host address
 No connected hosts registered yet.
-Push Notifications
+Push notifications
 Manage registered mobile Expo/webhook push devices and send test alerts.
-Send Test Push
+Send test push
 Kaji test
 Push notifications are working.
 Push device registered
 No push devices registered yet.
-Plugin Settings
+Plugin settings
 Custom binary path (optional)
 Global Chat Search
 Search chats, or narrow with provider:, file:, in:title, after:3d…
@@ -11687,7 +11698,8 @@ Added to your message
 Add to message
 Add errors to message
 Run JavaScript expressions against the active WebView or click Inspect DOM.
-Cross-Host Directory Sync
+Directory sync
+Directory sync between hosts
 /local/workspace
 /remote/workspace
 Remote host ID or name (blank = local)
@@ -11810,7 +11822,7 @@ Auto-compact off
 Auto-compact
 Default (off)
 Off
-System Diagnostics
+System diagnostics
 Copy diagnostics JSON
 Diagnostics report copied to clipboard
 Attach to chat
@@ -13334,7 +13346,7 @@ Delete profile
 Its tabs close, and its cookies and site data are deleted from this device. The other profiles stay as they are.
 Copy browser host name
 Session browser tools
-Let sessions open, read and control browser tabs through the browser_* MCP tools
+Let sessions open, read and control browser tabs
 Continue after usage limits reset
 When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
 Archive finished conversations
@@ -13363,7 +13375,7 @@ Installed
 In use
 State Machine Sample
 Note
-Orchestration Skills
+Skills that come with Kaji
 Not installed
 Up to date
 Update available
@@ -15103,6 +15115,8 @@ Show the list
 Hide the list
 Change the width of the list
 Team
+Runs on
+This project has no Git repository, so its sessions run on the computer it is on.
 No hosts yet
 Add a computer that runs Kaji to see its load and give it work.
 Current host
@@ -16049,9 +16063,10 @@ Kaji
 スキルを検索
 一致するスキルはありません。
 このワークスペースでスキルが見つかりませんでした。
-音声・ディクテーション・双方向会話
+音声入力と読み上げ
+音声サービス
 音声設定を保存しました
-音声で入力し、返信を読み上げます。
+音声入力をすぐ送信し、応答を読み上げます
 音声認識
 システム標準
 サーバー（Whisper）
@@ -16060,7 +16075,7 @@ Kaji
 X-ASR を準備中…
 X-ASR の準備ができました。マイクを押して音声入力を開始してください。
 この環境では端末内の音声認識は利用できません。
-双方向音声モード（自動送信と応答の読み上げ）
+音声モード
 マイク＋サーバー Whisper STT を優先
 文字起こし
 読み上げ
@@ -16070,12 +16085,12 @@ X-ASR の準備ができました。マイクを押して音声入力を開始�
 Cloudflare Tunnel または Tailscale Funnel でローカル Kaji デーモンを HTTPS 公開します。
 トンネル開始
 トンネル停止
-ハブ接続ホストとディレクトリ同期
+接続ホスト
 リモート Kaji デーモンを登録して状態・レイテンシ監視とディレクトリ同期を行います。
 ホスト追加
 すべて確認
-ホスト名（例 Mac Studio）
-デーモン URL（例 http://100.64.0.2:6767）
+ホスト名
+ホストのアドレス
 登録済みの接続ホストはありません。
 プッシュ通知
 登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。
@@ -16233,6 +16248,7 @@ DOM を検査
 メッセージに追加
 エラーをメッセージに追加
 アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。
+ディレクトリ同期
 ホスト間ディレクトリ同期
 /ローカルワークスペース
 /リモートワークスペース
@@ -17880,7 +17896,7 @@ Kaji のブラウザーで開く
 タブが閉じ、Cookie とサイトデータがこのデバイスから削除されます。他のプロファイルはそのままです。
 ブラウザーホスト名をコピー
 セッション用ブラウザーツール
-browser_* MCP ツールでセッションがブラウザーのタブを開き、読み取り、操作できるようにします
+セッションがブラウザーのタブを開き、読み取り、操作できるようにします
 使用量上限のリセット後に自動で再開
 Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
 終わった会話をアーカイブ
@@ -17909,7 +17925,7 @@ Claude Code や Codex のターンがアカウントの使用量上限で止ま�
 使用中
 ステートマシンのサンプル
 メモ
-オーケストレーションスキル
+Kaji 付属のスキル
 未インストール
 最新
 更新あり
@@ -19649,6 +19665,8 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 一覧を隠す
 一覧の幅を変更
 チーム
+実行するコンピュータ
+このプロジェクトはGitリポジトリではないため、置かれているコンピュータでのみ実行できます。
 ホストはまだありません
 Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。
 現在のホスト
@@ -20595,9 +20613,10 @@ Kaji
 搜索技能
 没有匹配的技能。
 当前工作区未发现技能。
-语音、听写与双工对话
+听写与朗读
+语音服务
 语音设置已保存
-听写提示词并朗读回复。
+听写后立即发送并朗读回复
 语音识别
 系统默认
 服务端（Whisper）
@@ -20606,7 +20625,7 @@ Kaji
 正在准备 X-ASR…
 X-ASR 已就绪，点击麦克风开始听写。
 当前平台不支持本机语音识别。
-双工语音模式（听写自动发送并朗读回复）
+语音模式
 优先使用麦克风 + 服务端 Whisper STT
 语音转文字
 文字转语音
@@ -20616,12 +20635,12 @@ X-ASR 已就绪，点击麦克风开始听写。
 通过 Cloudflare Tunnel 或 Tailscale Funnel 将本地 Kaji 守护进程暴露为 HTTPS。
 启动隧道
 停止隧道
-多机互联与目录同步
+已连接的主机
 注册远程 Kaji 守护进程，监控在线状态与延迟并同步工作目录。
 添加主机
-全部探测
-主机名称（如 Mac Studio）
-守护进程地址（如 http://100.64.0.2:6767）
+全部检查
+主机名称
+主机地址
 暂未注册远程主机。
 推送通知
 管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。
@@ -20779,6 +20798,7 @@ Kaji 没有麦克风或语音识别的权限。
 添加到消息
 将错误添加到消息
 在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。
+目录同步
 跨主机目录同步
 /本地工作区路径
 /目标工作区路径
@@ -22426,7 +22446,7 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 它的标签页会关闭，Cookie 和网站数据会从这台设备上删除。其他配置方案不受影响。
 复制浏览器主机名
 会话浏览器工具
-允许会话通过 browser_* MCP 工具打开、读取和操作浏览器标签页
+允许会话打开、读取和操作浏览器标签页
 用量上限重置后自动继续
 Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
 归档已完成的对话
@@ -22455,7 +22475,7 @@ Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置�
 使用中
 状态机示例
 备注
-编排技能
+Kaji 自带的技能
 未安装
 已是最新
 有可用更新
@@ -24195,6 +24215,8 @@ Dock 图标
 隐藏列表
 调整列表宽度
 团队
+在哪台运行
+此项目不是 Git 仓库，只能在它所在的电脑上运行。
 还没有主机
 添加一台运行 Kaji 的电脑，即可查看负载并分配工作。
 当前主机
@@ -25320,6 +25342,7 @@ func init() {
 		i18n.MessageSpec{Key: "phoneAlwaysAllowCommandScope", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneWaitingElsewhere", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phHostsOnline", Params: []i18n.Param{{Name: "online", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phComputersOnline", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phHostLinked", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phNotifyPush", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phNotifyPushRemove", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -27533,6 +27556,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhHostsOnline != nil {
 		s.PhHostsOnline = t.PhHostsOnline
+	}
+	if t.PhComputersOnline != nil {
+		s.PhComputersOnline = t.PhComputersOnline
 	}
 	if t.PhHostLinked != nil {
 		s.PhHostLinked = t.PhHostLinked
@@ -37697,7 +37723,7 @@ func NavUsage(cx *core.Scope) string { return textFor(cx, textNavUsage) }
 // NavUsage is the package's NavUsage in the language of msgs.
 func (msgs Messages) NavUsage() string { return msgs.text(textNavUsage) }
 
-// SettingsProfiles says "Profiles & Skills"
+// SettingsProfiles says "Profiles & skills"
 // in the language the app shows under cx.
 func SettingsProfiles(cx *core.Scope) string { return textFor(cx, textSettingsProfiles) }
 
@@ -37711,7 +37737,7 @@ func SettingsPrompts(cx *core.Scope) string { return textFor(cx, textSettingsPro
 // SettingsPrompts is the package's SettingsPrompts in the language of msgs.
 func (msgs Messages) SettingsPrompts() string { return msgs.text(textSettingsPrompts) }
 
-// SettingsTunnelsHub says "Tunnels & Hub"
+// SettingsTunnelsHub says "Tunnels & hub"
 // in the language the app shows under cx.
 func SettingsTunnelsHub(cx *core.Scope) string { return textFor(cx, textSettingsTunnelsHub) }
 
@@ -38044,7 +38070,7 @@ func SettingsLicenses(cx *core.Scope) string { return textFor(cx, textSettingsLi
 // SettingsLicenses is the package's SettingsLicenses in the language of msgs.
 func (msgs Messages) SettingsLicenses() string { return msgs.text(textSettingsLicenses) }
 
-// SettingsUpdatesTitle says "Software Updates"
+// SettingsUpdatesTitle says "Software updates"
 // in the language the app shows under cx.
 func SettingsUpdatesTitle(cx *core.Scope) string { return textFor(cx, textSettingsUpdatesTitle) }
 
@@ -38705,7 +38731,7 @@ func WorkflowsGateWaiting(cx *core.Scope) string { return textFor(cx, textWorkfl
 // WorkflowsGateWaiting is the package's WorkflowsGateWaiting in the language of msgs.
 func (msgs Messages) WorkflowsGateWaiting() string { return msgs.text(textWorkflowsGateWaiting) }
 
-// ProfilesTitle says "Session Profiles"
+// ProfilesTitle says "Session profiles"
 // in the language the app shows under cx.
 func ProfilesTitle(cx *core.Scope) string { return textFor(cx, textProfilesTitle) }
 
@@ -38719,7 +38745,7 @@ func ProfilesSubtitle(cx *core.Scope) string { return textFor(cx, textProfilesSu
 // ProfilesSubtitle is the package's ProfilesSubtitle in the language of msgs.
 func (msgs Messages) ProfilesSubtitle() string { return msgs.text(textProfilesSubtitle) }
 
-// ProfilesNewTitle says "New Profile"
+// ProfilesNewTitle says "New profile"
 // in the language the app shows under cx.
 func ProfilesNewTitle(cx *core.Scope) string { return textFor(cx, textProfilesNewTitle) }
 
@@ -38843,7 +38869,7 @@ func (msgs Messages) ProfileAppliedToSession(name string) string {
 	}
 }
 
-// SkillsTitle says "Discovered Skills"
+// SkillsTitle says "Discovered skills"
 // in the language the app shows under cx.
 func SkillsTitle(cx *core.Scope) string { return textFor(cx, textSkillsTitle) }
 
@@ -38989,12 +39015,19 @@ func SkillsEmpty(cx *core.Scope) string { return textFor(cx, textSkillsEmpty) }
 // SkillsEmpty is the package's SkillsEmpty in the language of msgs.
 func (msgs Messages) SkillsEmpty() string { return msgs.text(textSkillsEmpty) }
 
-// VoiceTitle says "Voice, Dictation & Two-Way Speech"
+// VoiceTitle says "Dictation and replies"
 // in the language the app shows under cx.
 func VoiceTitle(cx *core.Scope) string { return textFor(cx, textVoiceTitle) }
 
 // VoiceTitle is the package's VoiceTitle in the language of msgs.
 func (msgs Messages) VoiceTitle() string { return msgs.text(textVoiceTitle) }
+
+// VoiceServiceTitle says "Speech service"
+// in the language the app shows under cx.
+func VoiceServiceTitle(cx *core.Scope) string { return textFor(cx, textVoiceServiceTitle) }
+
+// VoiceServiceTitle is the package's VoiceServiceTitle in the language of msgs.
+func (msgs Messages) VoiceServiceTitle() string { return msgs.text(textVoiceServiceTitle) }
 
 // VoiceSettingsSaved says "Voice settings saved"
 // in the language the app shows under cx.
@@ -39003,7 +39036,7 @@ func VoiceSettingsSaved(cx *core.Scope) string { return textFor(cx, textVoiceSet
 // VoiceSettingsSaved is the package's VoiceSettingsSaved in the language of msgs.
 func (msgs Messages) VoiceSettingsSaved() string { return msgs.text(textVoiceSettingsSaved) }
 
-// VoiceSubtitle says "Dictate prompts and hear replies aloud."
+// VoiceSubtitle says "Send dictation at once and read replies aloud"
 // in the language the app shows under cx.
 func VoiceSubtitle(cx *core.Scope) string { return textFor(cx, textVoiceSubtitle) }
 
@@ -39066,7 +39099,7 @@ func VoiceLocalUnavailable(cx *core.Scope) string { return textFor(cx, textVoice
 // VoiceLocalUnavailable is the package's VoiceLocalUnavailable in the language of msgs.
 func (msgs Messages) VoiceLocalUnavailable() string { return msgs.text(textVoiceLocalUnavailable) }
 
-// VoiceModeToggle says "Two-way voice mode (auto-send dictation & speak replies)"
+// VoiceModeToggle says "Voice mode"
 // in the language the app shows under cx.
 func VoiceModeToggle(cx *core.Scope) string { return textFor(cx, textVoiceModeToggle) }
 
@@ -39101,14 +39134,14 @@ func VoiceTestTTS(cx *core.Scope) string { return textFor(cx, textVoiceTestTTS) 
 // VoiceTestTTS is the package's VoiceTestTTS in the language of msgs.
 func (msgs Messages) VoiceTestTTS() string { return msgs.text(textVoiceTestTTS) }
 
-// VoiceStopAudio says "Stop Audio"
+// VoiceStopAudio says "Stop audio"
 // in the language the app shows under cx.
 func VoiceStopAudio(cx *core.Scope) string { return textFor(cx, textVoiceStopAudio) }
 
 // VoiceStopAudio is the package's VoiceStopAudio in the language of msgs.
 func (msgs Messages) VoiceStopAudio() string { return msgs.text(textVoiceStopAudio) }
 
-// TunnelsTitle says "Network Tunnels"
+// TunnelsTitle says "Network tunnels"
 // in the language the app shows under cx.
 func TunnelsTitle(cx *core.Scope) string { return textFor(cx, textTunnelsTitle) }
 
@@ -39122,21 +39155,21 @@ func TunnelsSubtitle(cx *core.Scope) string { return textFor(cx, textTunnelsSubt
 // TunnelsSubtitle is the package's TunnelsSubtitle in the language of msgs.
 func (msgs Messages) TunnelsSubtitle() string { return msgs.text(textTunnelsSubtitle) }
 
-// TunnelsStart says "Start Tunnel"
+// TunnelsStart says "Start tunnel"
 // in the language the app shows under cx.
 func TunnelsStart(cx *core.Scope) string { return textFor(cx, textTunnelsStart) }
 
 // TunnelsStart is the package's TunnelsStart in the language of msgs.
 func (msgs Messages) TunnelsStart() string { return msgs.text(textTunnelsStart) }
 
-// TunnelsStop says "Stop Tunnel"
+// TunnelsStop says "Stop tunnel"
 // in the language the app shows under cx.
 func TunnelsStop(cx *core.Scope) string { return textFor(cx, textTunnelsStop) }
 
 // TunnelsStop is the package's TunnelsStop in the language of msgs.
 func (msgs Messages) TunnelsStop() string { return msgs.text(textTunnelsStop) }
 
-// HubTitle says "Hub Connected Hosts & Directory Sync"
+// HubTitle says "Connected hosts"
 // in the language the app shows under cx.
 func HubTitle(cx *core.Scope) string { return textFor(cx, textHubTitle) }
 
@@ -39150,28 +39183,28 @@ func HubSubtitle(cx *core.Scope) string { return textFor(cx, textHubSubtitle) }
 // HubSubtitle is the package's HubSubtitle in the language of msgs.
 func (msgs Messages) HubSubtitle() string { return msgs.text(textHubSubtitle) }
 
-// HubAddHost says "Add Host"
+// HubAddHost says "Add host"
 // in the language the app shows under cx.
 func HubAddHost(cx *core.Scope) string { return textFor(cx, textHubAddHost) }
 
 // HubAddHost is the package's HubAddHost in the language of msgs.
 func (msgs Messages) HubAddHost() string { return msgs.text(textHubAddHost) }
 
-// HubProbeAll says "Probe All"
+// HubProbeAll says "Check all"
 // in the language the app shows under cx.
 func HubProbeAll(cx *core.Scope) string { return textFor(cx, textHubProbeAll) }
 
 // HubProbeAll is the package's HubProbeAll in the language of msgs.
 func (msgs Messages) HubProbeAll() string { return msgs.text(textHubProbeAll) }
 
-// HubHostName says "Host name (e.g. Mac Studio)"
+// HubHostName says "Host name"
 // in the language the app shows under cx.
 func HubHostName(cx *core.Scope) string { return textFor(cx, textHubHostName) }
 
 // HubHostName is the package's HubHostName in the language of msgs.
 func (msgs Messages) HubHostName() string { return msgs.text(textHubHostName) }
 
-// HubHostURL says "Daemon URL (e.g. http://100.64.0.2:6767)"
+// HubHostURL says "Host address"
 // in the language the app shows under cx.
 func HubHostURL(cx *core.Scope) string { return textFor(cx, textHubHostURL) }
 
@@ -39185,7 +39218,7 @@ func HubHostsEmpty(cx *core.Scope) string { return textFor(cx, textHubHostsEmpty
 // HubHostsEmpty is the package's HubHostsEmpty in the language of msgs.
 func (msgs Messages) HubHostsEmpty() string { return msgs.text(textHubHostsEmpty) }
 
-// PushTitle says "Push Notifications"
+// PushTitle says "Push notifications"
 // in the language the app shows under cx.
 func PushTitle(cx *core.Scope) string { return textFor(cx, textPushTitle) }
 
@@ -39199,7 +39232,7 @@ func PushSubtitle(cx *core.Scope) string { return textFor(cx, textPushSubtitle) 
 // PushSubtitle is the package's PushSubtitle in the language of msgs.
 func (msgs Messages) PushSubtitle() string { return msgs.text(textPushSubtitle) }
 
-// PushSendTest says "Send Test Push"
+// PushSendTest says "Send test push"
 // in the language the app shows under cx.
 func PushSendTest(cx *core.Scope) string { return textFor(cx, textPushSendTest) }
 
@@ -39318,7 +39351,7 @@ func PushDevicesEmpty(cx *core.Scope) string { return textFor(cx, textPushDevice
 // PushDevicesEmpty is the package's PushDevicesEmpty in the language of msgs.
 func (msgs Messages) PushDevicesEmpty() string { return msgs.text(textPushDevicesEmpty) }
 
-// PluginsSettingsTitle says "Plugin Settings"
+// PluginsSettingsTitle says "Plugin settings"
 // in the language the app shows under cx.
 func PluginsSettingsTitle(cx *core.Scope) string { return textFor(cx, textPluginsSettingsTitle) }
 
@@ -41908,7 +41941,14 @@ func BrowserDevtoolsHint(cx *core.Scope) string { return textFor(cx, textBrowser
 // BrowserDevtoolsHint is the package's BrowserDevtoolsHint in the language of msgs.
 func (msgs Messages) BrowserDevtoolsHint() string { return msgs.text(textBrowserDevtoolsHint) }
 
-// DirSyncTitle says "Cross-Host Directory Sync"
+// DirSyncSection says "Directory sync"
+// in the language the app shows under cx.
+func DirSyncSection(cx *core.Scope) string { return textFor(cx, textDirSyncSection) }
+
+// DirSyncSection is the package's DirSyncSection in the language of msgs.
+func (msgs Messages) DirSyncSection() string { return msgs.text(textDirSyncSection) }
+
+// DirSyncTitle says "Directory sync between hosts"
 // in the language the app shows under cx.
 func DirSyncTitle(cx *core.Scope) string { return textFor(cx, textDirSyncTitle) }
 
@@ -44133,7 +44173,7 @@ func (msgs Messages) AutoCompactAt(percent string) string {
 	}
 }
 
-// DiagnosticsTitle says "System Diagnostics"
+// DiagnosticsTitle says "System diagnostics"
 // in the language the app shows under cx.
 func DiagnosticsTitle(cx *core.Scope) string { return textFor(cx, textDiagnosticsTitle) }
 
@@ -69485,7 +69525,7 @@ func SettingsBrowserTools(cx *core.Scope) string { return textFor(cx, textSettin
 // SettingsBrowserTools is the package's SettingsBrowserTools in the language of msgs.
 func (msgs Messages) SettingsBrowserTools() string { return msgs.text(textSettingsBrowserTools) }
 
-// SettingsBrowserToolsDetail says "Let sessions open, read and control browser tabs through the browser_* MCP tools"
+// SettingsBrowserToolsDetail says "Let sessions open, read and control browser tabs"
 // in the language the app shows under cx.
 func SettingsBrowserToolsDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsBrowserToolsDetail)
@@ -69880,7 +69920,7 @@ func WorkflowsGateNote(cx *core.Scope) string { return textFor(cx, textWorkflows
 // WorkflowsGateNote is the package's WorkflowsGateNote in the language of msgs.
 func (msgs Messages) WorkflowsGateNote() string { return msgs.text(textWorkflowsGateNote) }
 
-// SkillsBundleTitle says "Orchestration Skills"
+// SkillsBundleTitle says "Skills that come with Kaji"
 // in the language the app shows under cx.
 func SkillsBundleTitle(cx *core.Scope) string { return textFor(cx, textSkillsBundleTitle) }
 
@@ -94226,6 +94266,65 @@ func (msgs Messages) PhHostsOnline(online string, total string) string {
 		}
 	}
 }
+
+// PhComputersOnline says "{count} online"
+// in the language the app shows under cx.
+func PhComputersOnline(cx *core.Scope, count string) string { return For(cx).PhComputersOnline(count) }
+
+// PhComputersOnline is the package's PhComputersOnline in the language of msgs.
+func (msgs Messages) PhComputersOnline(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhComputersOnline(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phComputersOnline", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhComputersOnline; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phComputersOnline", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhComputersOnline; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " online"
+		case "ja":
+			return count + "台オンライン"
+		case "zh-Hans":
+			return count + " 台在线"
+		}
+	}
+}
+
+// PhWorkHost says "Runs on"
+// in the language the app shows under cx.
+func PhWorkHost(cx *core.Scope) string { return textFor(cx, textPhWorkHost) }
+
+// PhWorkHost is the package's PhWorkHost in the language of msgs.
+func (msgs Messages) PhWorkHost() string { return msgs.text(textPhWorkHost) }
+
+// PhWorkHostOnlyHere says "This project has no Git repository, so its sessions run on the computer it is on."
+// in the language the app shows under cx.
+func PhWorkHostOnlyHere(cx *core.Scope) string { return textFor(cx, textPhWorkHostOnlyHere) }
+
+// PhWorkHostOnlyHere is the package's PhWorkHostOnlyHere in the language of msgs.
+func (msgs Messages) PhWorkHostOnlyHere() string { return msgs.text(textPhWorkHostOnlyHere) }
 
 // PhHostsEmpty says "No hosts yet"
 // in the language the app shows under cx.

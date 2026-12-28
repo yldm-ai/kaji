@@ -222,7 +222,7 @@ func SettingsRegroupOpenTunnelsAndIntegrations(t *testing.T) {
 	// The palette's settings search finds them under their section, and Enter opens the row.
 	fixture.OpenPalette(app, ",cloudflare")
 	app.WaitFor("id:command-center-palette >> role:option >> text:cloudflared", 3*time.Second)
-	app.WaitFor("id:command-center-palette >> text:Connections › Tunnels & Hub >> nth=0", 3*time.Second)
+	app.WaitFor("id:command-center-palette >> text:Connections › Tunnels & hub >> nth=0", 3*time.Second)
 	fixture.ClosePalette(app)
 	fixture.OpenPalette(app, ",jira")
 	app.WaitFor("id:command-center-palette >> role:option >> text:Jira", 3*time.Second)

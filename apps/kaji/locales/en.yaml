@@ -1209,11 +1209,11 @@ navWorkflows:
 navUsage:
   message: Usage
 settingsProfiles:
-  message: Profiles & Skills
+  message: Profiles & skills
 settingsPrompts:
   message: Prompts
 settingsTunnelsHub:
-  message: Tunnels & Hub
+  message: Tunnels & hub
 settingsSessionAutomation:
   message: "Session automation"
 settingsComputerAccess:
@@ -1283,7 +1283,7 @@ settingsVersionDevelopment:
 settingsLicenses:
   message: Open-source licenses
 settingsUpdatesTitle:
-  message: Software Updates
+  message: Software updates
 settingsCheckUpdates:
   message: Check for updates
 settingsUpToDate:
@@ -1410,11 +1410,11 @@ workflowsCancel:
 workflowsGateWaiting:
   message: Approval Required
 profilesTitle:
-  message: Session Profiles
+  message: Session profiles
 profilesSubtitle:
   message: Save reusable provider, model, mode, reasoning effort, and system prompt presets.
 profilesNewTitle:
-  message: New Profile
+  message: New profile
 profilesNamePlaceholder:
   message: Profile name (e.g. Go Reviewer)
 profilesPromptPlaceholder:
@@ -1426,7 +1426,7 @@ profileApplied:
 profileAppliedToSession:
   message: "Applied the model and mode of profile {name}. Its instructions and MCP servers only reach new sessions."
 skillsTitle:
-  message: Discovered Skills
+  message: Discovered skills
 skillsSubtitle:
   message: SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
 skillsFromProject:
@@ -1446,11 +1446,13 @@ skillsStillWith:
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:
-  message: Voice, Dictation & Two-Way Speech
+  message: Dictation and replies
+voiceServiceTitle:
+  message: Speech service
 voiceSettingsSaved:
   message: Voice settings saved
 voiceSubtitle:
-  message: Dictate prompts and hear replies aloud.
+  message: Send dictation at once and read replies aloud
 voiceRecognition:
   message: Speech recognition
 voiceSystem:
@@ -1468,7 +1470,7 @@ voiceLocalReady:
 voiceLocalUnavailable:
   message: On-device recognition is unavailable on this platform.
 voiceModeToggle:
-  message: Two-way voice mode (auto-send dictation & speak replies)
+  message: Voice mode
 voiceServerSTTToggle:
   message: Prefer microphone + server Whisper STT
 voiceSpeechToText:
@@ -1478,35 +1480,35 @@ voiceTextToSpeech:
 voiceTestTTS:
   message: Test speech
 voiceStopAudio:
-  message: Stop Audio
+  message: Stop audio
 tunnelsTitle:
-  message: Network Tunnels
+  message: Network tunnels
 tunnelsSubtitle:
   message: Expose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel.
 tunnelsStart:
-  message: Start Tunnel
+  message: Start tunnel
 tunnelsStop:
-  message: Stop Tunnel
+  message: Stop tunnel
 hubTitle:
-  message: Hub Connected Hosts & Directory Sync
+  message: Connected hosts
 hubSubtitle:
   message: Register remote Kaji daemons to monitor health/latency and sync directories.
 hubAddHost:
-  message: Add Host
+  message: Add host
 hubProbeAll:
-  message: Probe All
+  message: Check all
 hubHostName:
-  message: Host name (e.g. Mac Studio)
+  message: Host name
 hubHostURL:
-  message: Daemon URL (e.g. http://100.64.0.2:6767)
+  message: Host address
 hubHostsEmpty:
   message: No connected hosts registered yet.
 pushTitle:
-  message: Push Notifications
+  message: Push notifications
 pushSubtitle:
   message: Manage registered mobile Expo/webhook push devices and send test alerts.
 pushSendTest:
-  message: Send Test Push
+  message: Send test push
 pushTestSent:
   message: "{count, plural, =0 {No devices received the test push} one {Test push sent to # device} other {Test push sent to # devices}}"
 pushTestTitle:
@@ -1518,7 +1520,7 @@ pushDeviceRegistered:
 pushDevicesEmpty:
   message: No push devices registered yet.
 pluginsSettingsTitle:
-  message: Plugin Settings
+  message: Plugin settings
 pluginsBinaryPath:
   message: Custom binary path (optional)
 searchChatsTitle:
@@ -1878,8 +1880,10 @@ browserConsoleSendErrors:
   message: "Add errors to message"
 browserDevtoolsHint:
   message: Run JavaScript expressions against the active WebView or click Inspect DOM.
+dirSyncSection:
+  message: Directory sync
 dirSyncTitle:
-  message: Cross-Host Directory Sync
+  message: Directory sync between hosts
 dirSyncLocalPlaceholder:
   message: /local/workspace
 dirSyncRemotePlaceholder:
@@ -2193,7 +2197,7 @@ autoCompactOff:
 autoCompactAt:
   message: "At {percent}%"
 diagnosticsTitle:
-  message: System Diagnostics
+  message: System diagnostics
 diagnosticsCopy:
   message: Copy diagnostics JSON
 diagnosticsCopied:
@@ -5899,7 +5903,7 @@ browserCopyHostName:
 settingsBrowserTools:
   message: Session browser tools
 settingsBrowserToolsDetail:
-  message: Let sessions open, read and control browser tabs through the browser_* MCP tools
+  message: Let sessions open, read and control browser tabs
 settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
@@ -5963,7 +5967,7 @@ workflowsStatesCount:
 workflowsGateNote:
   message: Note
 skillsBundleTitle:
-  message: Orchestration Skills
+  message: Skills that come with Kaji
 skillsBundleNotInstalled:
   message: Not installed
 skillsBundleUpToDate:
@@ -9953,6 +9957,12 @@ phoneTeam:
   message: "Team"
 phHostsOnline:
   message: "{online} of {total} online"
+phComputersOnline:
+  message: "{count} online"
+phWorkHost:
+  message: "Runs on"
+phWorkHostOnlyHere:
+  message: "This project has no Git repository, so its sessions run on the computer it is on."
 phHostsEmpty:
   message: "No hosts yet"
 phHostsEmptyDetail:

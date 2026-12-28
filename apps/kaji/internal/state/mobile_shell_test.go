@@ -27,9 +27,10 @@ func init() {
 	}
 }
 
+// newMobileTestState is a phone that shows Activity.
 func newMobileTestState(t *testing.T) *state.AppState {
 	s := state.NewMobileTestState(t)
-	navigation.Mount(s)
+	navigation.Mount(s).SelectMobileTab(navigation.MobileTabControl)
 	return s
 }
 
@@ -69,12 +70,13 @@ func back(t *testing.T, s *state.AppState) {
 }
 
 func TestPhoneBackReturnsToWhereAPageWasOpened(t *testing.T) {
-	s := newMobileTestState(t)
-	sh := navigation.Of(s.Shell)
-	wantPhone(t, s, "launch", navigation.MobileTabControl)
+	s := state.NewMobileTestState(t)
+	sh := navigation.Mount(s)
+	wantPhone(t, s, "launch", navigation.MobileTabTeam)
 	if sh.MobileBackTakes() || sh.MobileBack() {
-		t.Fatal("back in Control should be left to the system")
+		t.Fatal("back in Team should be left to the system")
 	}
+	sh.SelectMobileTab(navigation.MobileTabControl)
 
 	openWorkspace(s, "ws-1")
 	wantPhone(t, s, "a conversation", navigation.MobileTabControl, "thread")
@@ -107,10 +109,10 @@ func TestPhoneBackReturnsToWhereAPageWasOpened(t *testing.T) {
 		t.Fatal("back should open the list again")
 	}
 	if !sh.MobileBackTakes() {
-		t.Fatal("back on Spaces should go to Control")
+		t.Fatal("back on Spaces should go to Team")
 	}
 	back(t, s)
-	wantPhone(t, s, "back from Spaces", navigation.MobileTabControl)
+	wantPhone(t, s, "back from Spaces", navigation.MobileTabTeam)
 }
 
 func TestPhonePanesStackOverTheirConversation(t *testing.T) {
@@ -400,7 +402,7 @@ func TestPhoneHostPages(t *testing.T) {
 	back(t, s)
 	wantPhone(t, s, "back to Hosts", navigation.MobileTabHosts)
 	back(t, s)
-	wantPhone(t, s, "back from Hosts", navigation.MobileTabControl)
+	wantPhone(t, s, "back from Hosts", navigation.MobileTabTeam)
 
 	// From another tab the pages lie over that tab, and back leads to it.
 	for _, tab := range []navigation.MobileTab{navigation.MobileTabControl, navigation.MobileTabTeam, navigation.MobileTabSpaces} {
@@ -435,7 +437,7 @@ func TestPhoneNavigationBelongsToOneShell(t *testing.T) {
 	if navigation.Mount(s) != sh || !s.SinglePane.GetUntracked() || s.HasPane(state.PaneTerminal) {
 		t.Fatal("the shell lost its navigation or tool selection")
 	}
-	wantPhone(t, s, "remount", navigation.MobileTabControl, "settings")
+	wantPhone(t, s, "remount", navigation.MobileTabTeam, "settings")
 	if other.Shell.Pages != nil || other.SinglePane.GetUntracked() || !other.HasPane(state.PaneTerminal) {
 		t.Fatal("installing the shell affected another window")
 	}

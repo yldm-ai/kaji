@@ -71,8 +71,12 @@ func newShareTestState(t *testing.T, backend mapBackend, dir string) (*AppState,
 		Projects:   core.NewSignalFunc(cx, []protocol.Project(nil), nil),
 		Providers:  core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
 		tsync:      newTimelineSync(),
+
+		ServerInfo:   core.NewSignal(cx, protocol.ServerInfoPayload{}),
+		DaemonConfig: core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
 	}
 	s.ForgeComposer = newForgeComposerState(cx)
+	s.Bots = newBotsState(cx, s)
 	s.Chat = newChatUXState(cx, s)
 	addDictationTestState(s)
 	s.Outbox = newOutboxState(cx, s)

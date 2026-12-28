@@ -111,3 +111,20 @@ func TestHostPageOfRemovedHost(t *testing.T) {
 		t.Fatal("the page forgot the name of its computer")
 	}
 }
+
+// A paired computer shows its address beside one of the same name that the phone reaches through another computer.
+func TestAPairedHostIsToldApartFromALinkedOneOnItsCard(t *testing.T) {
+	app, s := startHostPage(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, hostsTab)
+	const address = "id:host-card-a >> text:/192.168.1.20:6767/"
+	if app.Exists(address) {
+		t.Error("the only computer called studio shows its address")
+	}
+	app.Post(func() {
+		s.HubHosts.Set([]protocol.ConnectedHost{{ID: "b", Name: "studio", ServerID: "server-b", Status: "online"}})
+	})
+	app.Settle()
+	app.Find("id:host-card-b")
+	if !app.Exists(address) {
+		t.Error("two computers called studio look the same")
+	}
+}

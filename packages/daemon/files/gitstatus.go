@@ -20,6 +20,9 @@ const (
 	gitStatusTimeout = 10 * time.Second
 )
 
+// gitStatusAnswer is how much of a status is read, about half a million changed files. A tree with more shows no marks. Tests lower it.
+var gitStatusAnswer = 64 << 20
+
 // gitStates holds the change marks of one workspace ("M", "A", "D", "R" or "?"), keyed by slash-separated path relative to the workspace root.
 type gitStates struct {
 	paths map[string]string
@@ -122,10 +125,9 @@ func readGitStates(absRoot string) gitStates {
 		cmd := gitbin.Command(ctx, args...)
 		cmd.Dir = absRoot
 		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
-		var stdout bytes.Buffer
-		stdout.Grow(4096)
-		cmd.Stdout = &stdout
-		err := cmd.Run()
+		stdout := gitbin.NewAnswer(gitStatusAnswer)
+		cmd.Stdout = stdout
+		err := stdout.Err(cmd.Run())
 		return stdout.Bytes(), err == nil
 	}
 
