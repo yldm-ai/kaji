@@ -160,7 +160,7 @@ func newJourney(cx *core.Scope, app *state.AppState) *journey {
 		}
 	})
 	j.guideWMemo = core.NewMemo(cx, j.computeGuideWidth)
-	j.hasGuideMemo = core.NewMemo(cx, func() bool { return j.guideWMemo.Get() > 0 })
+	j.hasGuideMemo = core.NewMemo(cx, j.computeHasGuide)
 	j.bannerHMemo = core.NewMemo(cx, j.computeBannerHeight)
 	return j
 }

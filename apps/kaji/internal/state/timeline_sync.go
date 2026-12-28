@@ -475,11 +475,11 @@ func (s *AppState) applyTimelinePage(sessionID string, resp protocol.FetchTimeli
 // noteLiveTimelineRow tracks coverage for a live row after it was applied, and schedules a catch-up when the row reveals a gap or an epoch this chat has not seen. Runs on the UI thread.
 func (s *AppState) noteLiveTimelineRow(row protocol.TimelineRow) {
 	rows := s.TimelineSignal(row.SessionID).GetUntracked()
-	s.noteLiveTimelineRowDelta(row, -1, rows)
+	s.noteLiveTimelineRowDelta(&row, -1, rows)
 }
 
 // noteLiveTimelineRowDelta updates coverage and unsettledFrom incrementally in O(1) on normal streaming updates instead of scanning the full timeline on every token.
-func (s *AppState) noteLiveTimelineRowDelta(row protocol.TimelineRow, idx int, rows []protocol.TimelineRow) {
+func (s *AppState) noteLiveTimelineRowDelta(row *protocol.TimelineRow, idx int, rows []protocol.TimelineRow) {
 	t := s.tsync
 	t.mu.Lock()
 	w := t.windows[row.SessionID]
@@ -503,7 +503,7 @@ func (s *AppState) noteLiveTimelineRowDelta(row protocol.TimelineRow, idx int, r
 		if w.unsettledFrom == row.Sequence {
 			w.unsettledFrom = firstUnsettledSeqFrom(rows, idx)
 		}
-	case timelineRowUnsettled(row):
+	case timelineRowUnsettledPtr(row):
 		if w.unsettledFrom == 0 || row.Sequence < w.unsettledFrom {
 			w.unsettledFrom = row.Sequence
 		}
@@ -525,7 +525,7 @@ func firstUnsettledSeqFrom(rows []protocol.TimelineRow, start int) int64 {
 		start = 0
 	}
 	for i := start; i < len(rows); i++ {
-		if timelineRowUnsettled(rows[i]) {
+		if timelineRowUnsettledPtr(&rows[i]) {
 			return rows[i].Sequence
 		}
 	}
@@ -934,9 +934,9 @@ func (w *timelineWindow) settledSeq() int64 {
 
 // firstUnsettledSeq returns the first row that may still change in place, or 0.
 func firstUnsettledSeq(rows []protocol.TimelineRow) int64 {
-	for _, r := range rows {
-		if timelineRowUnsettled(r) {
-			return r.Sequence
+	for i := range rows {
+		if timelineRowUnsettledPtr(&rows[i]) {
+			return rows[i].Sequence
 		}
 	}
 	return 0
@@ -944,26 +944,31 @@ func firstUnsettledSeq(rows []protocol.TimelineRow) int64 {
 
 // timelineRowUnsettled reports whether a row may still change in place: a streaming message or a running or waiting tool call.
 func timelineRowUnsettled(r protocol.TimelineRow) bool {
+	return timelineRowUnsettledPtr(&r)
+}
+
+func timelineRowUnsettledPtr(r *protocol.TimelineRow) bool {
 	return r.Item.Streaming || r.Item.ToolStatus == protocol.ToolCallRunning || r.Item.ToolStatus == protocol.ToolCallWaiting
 }
 
 // keepLiveTimelineRows completes a tail page with the held live rows of the same epoch: rows newer than the page end are appended, and a held row that settled after the page read it replaces the page's unsettled copy. Held rows older than the page are dropped, since the tail replaces the window.
 func keepLiveTimelineRows(page, held []protocol.TimelineRow, epoch int, end int64) []protocol.TimelineRow {
 	bySeq := make(map[int64]int, len(page))
-	for i, r := range page {
-		bySeq[r.Sequence] = i
+	for i := range page {
+		bySeq[page[i].Sequence] = i
 	}
 	rows := slices.Clone(page)
-	for _, r := range held {
+	for i := range held {
+		r := &held[i]
 		if r.Epoch != epoch {
 			continue
 		}
 		if r.Sequence > end {
-			rows = append(rows, r)
+			rows = append(rows, *r)
 			continue
 		}
-		if i, ok := bySeq[r.Sequence]; ok && timelineRowUnsettled(rows[i]) && !timelineRowUnsettled(r) {
-			rows[i] = r
+		if idx, ok := bySeq[r.Sequence]; ok && timelineRowUnsettledPtr(&rows[idx]) && !timelineRowUnsettledPtr(r) {
+			rows[idx] = *r
 		}
 	}
 	return rows

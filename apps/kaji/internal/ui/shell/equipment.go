@@ -148,6 +148,17 @@ func (j *journey) equipmentMenu(cx *core.Scope) core.Node {
 			Children: []core.Node{motion.Crest(section.icon, 32, selected), core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: core.FontWeightSemibold, Color: ivory()}}},
 		})
 	}
+	tallEnough := core.NewMemo(cx, func() bool { return cx.Env().Window().Height > 560 })
+	cardWidthTier := core.NewMemo(cx, func() int {
+		w := cx.Env().Window().Width
+		if w > 780 {
+			return 2
+		}
+		if w > 520 {
+			return 1
+		}
+		return 0
+	})
 	return motion.Dialog{Open: e.open.Get, OnOpenChange: func(open bool, _ base.Reason) { e.open.Set(open) }, TestID: "gear-inventory", Bare: true, LabelFunc: func() string { return locales.CampusEquip(cx) },
 		Style: core.Style{Width: core.Pct(94), MaxWidth: core.Pt(842), Height: core.Pct(88), MaxHeight: core.Pt(720), Background: ocean},
 		Children: []core.Node{core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.All(14), Gap: 10}, Children: []core.Node{
@@ -164,14 +175,14 @@ func (j *journey) equipmentMenu(cx *core.Scope) core.Node {
 				for _, item := range j.relics(e.page.Get()) {
 					equipped := func() bool { return slices.Contains(e.slots.Get(), item.id) }
 					cards = append(cards, core.View{Style: core.Style{Width: core.Pct(50), Padding: core.All(4)}, StyleFunc: func() core.Style {
-						w := cx.Env().Window().Width
-						if w > 780 {
+						switch cardWidthTier.Get() {
+						case 2:
 							return core.Style{Width: core.Pct(25)}
-						}
-						if w > 520 {
+						case 1:
 							return core.Style{Width: core.Pct(33.3)}
+						default:
+							return core.Style{}
 						}
-						return core.Style{}
 					}, Children: []core.Node{
 						core.View{Style: core.Style{Gap: 4, CornerRadius: 15, BorderWidth: 1, Background: core.RGBA(0x193451, .94)}, StyleFunc: func() core.Style {
 							if equipped() {
@@ -205,7 +216,7 @@ func (j *journey) equipmentMenu(cx *core.Scope) core.Node {
 				}
 				return core.Scroll{TestID: "gear-items", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap}, Children: cards}}}
 			}),
-			core.Show{When: func() bool { return cx.Env().Window().Height > 560 }, Then: func(cx *core.Scope) core.Node { return j.nextGuide(cx, "gear-quest") }},
+			core.Show{When: tallEnough.Get, Then: func(cx *core.Scope) core.Node { return j.nextGuide(cx, "gear-quest") }},
 		}}},
 	}
 }
@@ -213,9 +224,13 @@ func (j *journey) equipmentMenu(cx *core.Scope) core.Node {
 func equipmentArt(cx *core.Scope, item relic, page int, equipped func() bool) core.Node {
 	switch page {
 	case 0, 1:
+		largeArt := core.NewMemo(cx, func() bool {
+			w := cx.Env().Window()
+			return w.Width > 780 && w.Height > 780
+		})
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			size := core.Points(80)
-			if w := cx.Env().Window(); w.Width > 780 && w.Height > 780 {
+			if largeArt.Get() {
 				size = 112
 			}
 			return core.View{Style: core.Style{Width: core.Pct(100), AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x81efd3, .23), core.Transparent)}}, Children: []core.Node{motion.Miniature(item.id, size*1.2, size)}}
