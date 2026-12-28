@@ -80,6 +80,15 @@ func ReadCertificates(file string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// KeepCertificates writes the certificates in file to kept, and nothing else that is in it.
+func KeepCertificates(file, kept string) error {
+	own, err := ReadCertificates(file)
+	if err != nil {
+		return err
+	}
+	return writeFile(kept, own)
+}
+
 // Trust makes programs started from now on trust the certificates in file besides those of the system; an empty file brings back the environment the process started with. Many programs take a file only instead of the certificates of the system, so the system's go with them into bundle, which Trust writes. It reports whether anything changed.
 func Trust(file, bundle string) (bool, error) {
 	trustMu.Lock()

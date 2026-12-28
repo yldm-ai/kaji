@@ -3622,11 +3622,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err == nil {
 			pictureKey, err = takePictureKey(&next.Pictures)
 		}
-		if err == nil {
-			err = checkCertificates(&next.Proxy, current.Proxy)
-		}
 		if err == nil && next.Worktrees != current.Worktrees {
 			err = d.checkWorktrees(ctx, &next.Worktrees, current.Worktrees)
+		}
+		// Last, because it replaces the certificates that are in use.
+		if err == nil {
+			err = keepCertificates(d.cfgMgr.HomeDir(), &next.Proxy, current.Proxy)
 		}
 		if err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
