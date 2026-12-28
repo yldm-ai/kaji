@@ -54,7 +54,10 @@ func TestStateIsPlainWords(t *testing.T) {
 		Flat.Provide(cx, func() bool { return true })
 		return State{TestID: "state", Text: "Connected"}
 	}, nsgotest.Size(1000, 800), nsgotest.Idiom(core.IdiomDesktop))
-	if v := app.Find("id:state"); v.Text != "Connected" || v.Style.BorderWidth != 0 || v.Style.Background != 0 {
-		t.Errorf("%q with a rim of %v on %v", v.Text, v.Style.BorderWidth, v.Style.Background)
+	if v := app.Find("id:state"); v.Style.BorderWidth != 0 || v.Style.Background != 0 {
+		t.Errorf("a rim of %v on %v", v.Style.BorderWidth, v.Style.Background)
+	}
+	if !app.Exists("id:state >> text:Connected") {
+		t.Error("the state does not say Connected")
 	}
 }

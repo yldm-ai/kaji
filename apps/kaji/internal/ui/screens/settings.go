@@ -1171,7 +1171,7 @@ func providerStatusSlotWidth(cx *core.Scope) core.Points {
 	case "ja":
 		return 102
 	default:
-		return 92
+		return 100
 	}
 }
 

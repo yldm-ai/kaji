@@ -450,7 +450,9 @@ func (s State) Render(cx *core.Scope) core.Node {
 		}
 		return colors.Muted()
 	}
-	return core.Text{TestID: s.TestID, Content: s.Text, ContentFunc: s.TextFunc, Style: core.Style{FontSize: 13, LineHeight: 18}.Merge(s.Style), StyleFunc: theme.Colored(tint)}
+	return core.View{TestID: s.TestID, Style: s.Style, Children: []core.Node{
+		core.Text{Content: s.Text, ContentFunc: s.TextFunc, Style: core.Style{AlignSelf: core.AlignStretch, FontSize: 13, LineHeight: 18, TextAlign: s.Style.TextAlign}, StyleFunc: theme.Colored(tint)},
+	}}
 }
 
 type MenuItem ui.MenuItem
