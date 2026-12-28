@@ -196,6 +196,8 @@ repositoryOutsideWorkspace:
   message: "{path} is outside this workspace's folder"
 repositoryNoWorkspace:
   message: "No workspace is open for {path}"
+openPathElsewhere:
+  message: "{name} is on this computer, but Kaji shows {host}"
 paneFiles:
   message: Files
 paneNewTab:
@@ -1065,6 +1067,11 @@ settingsStartHidden:
   message: "Start without a window at login"
 settingsPrivacy:
   message: "Privacy"
+settingsKeepConversations:
+  message: "Keep conversations on this device"
+  description: "Switch of the phone and tablet app."
+settingsKeepConversationsDetail:
+  message: "You can read the last messages while a computer is offline. Turning this off deletes them."
 settingsCrashReports:
   message: "Send crash reports"
 settingsCrashReportsDetail:
@@ -1935,6 +1942,8 @@ visualSaveAs:
   message: "Save as…"
 visualUnavailable:
   message: "This visual is no longer available"
+visualNoBrowser:
+  message: "No program on this computer opens web pages"
 visualOpenLinkTitle:
   message: "Open link in your browser?"
 visualOpenLink:
@@ -4747,6 +4756,9 @@ editorOfflineCopy:
   message: "Offline copy from {time}"
 fileOfflineUnavailable:
   message: "{path} has no offline copy yet. Open it once while the host is connected."
+threadNotKept:
+  message: "This conversation is not on this device yet. Open it once while the computer is online."
+  description: "Shown in place of the messages of a conversation while its computer does not answer."
 explorerNewFolder:
   message: New folder
 explorerDuplicate:
@@ -5918,6 +5930,8 @@ sessionArchivedToast:
   message: "Archived {title}"
 sessionNothingToArchive:
   message: No session to archive
+handOrder:
+  message: "Reorder {name}"
 queueOrder:
   message: Reorder message
 queueFirst:
@@ -9730,6 +9744,8 @@ phonePairingLink:
   message: "Paste a pairing link"
 phoneComputers:
   message: "Computers"
+phoneOtherComputers:
+  message: "{count, plural, one {# other computer} other {# other computers}}"
 phoneAddComputer:
   message: "Add computer"
 phoneMoveTitle:

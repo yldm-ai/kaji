@@ -1620,6 +1620,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			FleetEntry:               true,
 			NodeCredentials:          !d.opts.StudioPractice,
 			ModelHeaders:             true,
+			HandOrder:                true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -3485,7 +3486,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Path string `json:"path"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		list, err := d.files.List(req.Cwd, req.Path)
+		list, err := d.files.Through(d.readableTo(ctx, client)).List(req.Cwd, req.Path)
 		d.sendSessionReply(client, protocol.MsgFileListResp, sm.RequestID, list, err)
 
 	case protocol.MsgFileReadReq:

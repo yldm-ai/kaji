@@ -110,6 +110,7 @@ func TestKajiAutomationAlerts(t *testing.T)              { automation.AlertsWher
 func TestKajiResultsOfSchedules(t *testing.T)            { automation.ResultsOfSchedules(t) }
 func TestKajiAlertsOfEveryComputer(t *testing.T)         { automation.AlertsOfEveryComputer(t) }
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
+func TestKajiHandOrder(t *testing.T)                     { automation.HandOrder(t) }
 func TestKajiSchedulePreRunSilentVisual(t *testing.T)    { automation.SchedulePreRunSilentVisual(t) }
 func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
 	automation.ScheduleRunnerReliabilityVisual(t)
@@ -306,6 +307,8 @@ func TestKajiMobileAppIconMenu(t *testing.T)              { mobile.MobileAppIcon
 func TestKajiMobileTwoColumns(t *testing.T)               { mobile.MobileTwoColumns(t) }
 func TestKajiMobileChangesMessages(t *testing.T)          { mobile.MobileChangesMessages(t) }
 func TestKajiMobileHostSwitch(t *testing.T)               { mobile.MobileHostSwitch(t) }
+func TestKajiMobileFleetFromHeader(t *testing.T)          { mobile.MobileFleetFromHeader(t) }
+func TestKajiMobileOfflineConversation(t *testing.T)      { mobile.MobileOfflineConversation(t) }
 
 func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }
 func TestKajiChildApprovalsInParent(t *testing.T) { navigation.ChildApprovalsInParent(t) }
@@ -445,6 +448,7 @@ func TestKajiExplorerTreeMarksAndMergedFolders(t *testing.T) {
 	workspaces.ExplorerTreeMarksAndMergedFolders(t)
 }
 func TestKajiExplorerDropFiles(t *testing.T)             { workspaces.ExplorerDropFiles(t) }
+func TestKajiOpenPaths(t *testing.T)                     { workspaces.OpenPaths(t) }
 func TestKajiExplorerMoveFiles(t *testing.T)             { workspaces.ExplorerMoveFiles(t) }
 func TestKajiProjectAgent(t *testing.T)                  { workspaces.ProjectAgent(t) }
 func TestKajiExplorerFolders(t *testing.T)               { workspaces.ExplorerFolders(t) }

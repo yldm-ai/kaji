@@ -22,6 +22,14 @@ func Inside(folder, name string) (File, error) {
 	return File{root: root, name: name}, err
 }
 
+// Folder holds open the folder that was found, so that everything in it is reached from there. It is nil for a File that is known by its path only.
+func (f File) Folder() (*os.Root, error) {
+	if f.root == nil {
+		return nil, nil
+	}
+	return f.root.OpenRoot(f.name)
+}
+
 func (f File) Stat() (os.FileInfo, error) {
 	if f.root == nil {
 		return os.Stat(f.name)

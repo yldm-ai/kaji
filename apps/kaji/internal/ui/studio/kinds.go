@@ -418,7 +418,7 @@ func (s sketch) tool(title string, layers [4]string, frame int) {
 	}
 }
 
-// movie reports whether a slot's texture is a 12 x 10 movie sheet, whose frames companyFrame draws one by one.
+// movie reports whether a slot's texture is a movieColumns x movieFrames/movieColumns movie sheet, whose frames companyFrame draws one by one.
 func movie(kind string) bool {
 	switch kind {
 	case "audio", "marketing", "lobby", "play", "wall4":
@@ -460,7 +460,7 @@ func softwareFrame(kind string, s sketch, frame int) {
 		s.header("APP   /   DASHBOARD")
 		s.rect(0, 38, 150, 394, scrPanel)
 		for i, item := range []string{"OVERVIEW", "USERS", "EVENTS", "RELEASES", "SETTINGS"} {
-			if i == frame/24%5 {
+			if i == frame*5/movieFrames%5 {
 				s.rect(0, 54+i*44, 150, 32, 0x304367)
 			}
 			s.label(16, 58+i*44, 2, scrMuted, item)
@@ -469,12 +469,12 @@ func softwareFrame(kind string, s sketch, frame int) {
 			x := 168 + i*198
 			s.rect(x, 52, 184, 90, scrSlate)
 			s.label(x+12, 60, 1, scrMuted, key)
-			value := []string{fmt.Sprintf("%d.%dk", 12+frame/40, frame%10), fmt.Sprint(840 + frame*3), fmt.Sprintf("0.%02d%%", 12-frame%7)}[i]
+			value := []string{fmt.Sprintf("%d.%dk", 12+frame*3/movieFrames, frame*2%10), fmt.Sprint(840 + frame*6), fmt.Sprintf("0.%02d%%", 12-frame%7)}[i]
 			s.label(x+12, 84, 3, []int{scrWhite, scrCyan, scrGreen}[i], value)
 		}
 		s.rect(168, 156, 580, 240, scrSlate)
 		s.bars(184, 172, 552, 208, 24, 1+frame*24/movieFrames, scrCyan, 3)
-		cx, cy := float32(200+frame*4%520), float32(330-frame*3%140)
+		cx, cy := float32(200+frame*8%520), float32(330-frame*6%140)
 		s.poly(scrWhite, [2]float32{cx, cy}, [2]float32{cx, cy + 26}, [2]float32{cx + 7, cy + 19}, [2]float32{cx + 18, cy + 19})
 	case "lineup":
 		s.header("DESIGN SYSTEM   /   COMPONENTS")
@@ -622,11 +622,13 @@ func agencyFrame(kind string, s sketch, frame int) {
 	switch kind {
 	case "play":
 		s.header("CLIENT   /   DECK")
-		n, p := frame/20, frame%20
+		const slideFrames = movieFrames / 6
+		const turnFrames = max(1, slideFrames/5)
+		n, p := frame/slideFrames, frame%slideFrames
 		w := 640
-		if p >= 16 {
+		if p >= slideFrames-turnFrames {
 			// The slide turns edge-on before the next one.
-			w = 640 * (20 - p) / 4
+			w = 640 * (slideFrames - p) / turnFrames
 		}
 		x := 64 + (640-w)/2
 		s.rect(x, 56, w, 340, scrPaper)
@@ -758,7 +760,7 @@ func contentFrame(kind string, s sketch, frame int) {
 		s.poly(scrWhite, [2]float32{20, 392}, [2]float32{20, 420}, [2]float32{44, 406})
 		s.rect(64, 402, 520, 6, scrSlate)
 		s.rect(64, 402, 520*frame/movieFrames, 6, scrRed)
-		t := 754 + frame*6
+		t := 754 + frame*720/movieFrames
 		s.label(604, 394, 2, scrWhite, fmt.Sprintf("%02d:%02d", t/60, t%60))
 	case "lineup":
 		s.header("WEEKLY   /   SCHEDULE")
@@ -820,7 +822,7 @@ func contentFrame(kind string, s sketch, frame int) {
 		s.label(44, 160, 9, scrGold, "EP 5")
 		s.label(40, 312, 3, scrWhite, "HARBOR LIGHTS")
 		s.label(592, 98, 2, scrCyan, "PREVIEW")
-		s.label(592, 177, 2, scrWhite, fmt.Sprintf("CTR %d.%d%%", 4+frame/40, frame%10))
+		s.label(592, 177, 2, scrWhite, fmt.Sprintf("CTR %d.%d%%", 4+frame*3/movieFrames, frame*2%10))
 	case "device":
 		s.backdrop(0, 0, 284, 432, .55)
 		s.rect(0, 0, 284, 40, scrNavy)
@@ -846,7 +848,7 @@ func contentFrame(kind string, s sketch, frame int) {
 		}
 	case "wall4", "lobby":
 		brandFilm(kind, s, frame, "ON AIR", "SEASON 2", func(x, y int) {
-			if frame/15%2 == 0 {
+			if frame*8/movieFrames%2 == 0 {
 				s.disc(float32(x+42), float32(y+42), 18, scrRed)
 			}
 			s.label(x+66, y+28, 2, scrWhite, "LIVE")

@@ -68,6 +68,9 @@ func (d *Daemon) newBotsService() *bots.Service {
 		OnBotChanged: func(ev protocol.BotChangedEvent) {
 			d.broadcastSessionEvent(protocol.MsgBotChangedEvent, ev)
 		},
+		OnBotsOrdered: func(ids []string) {
+			d.broadcastSessionEvent(protocol.MsgBotsOrderedEvent, protocol.BotsOrderedEvent{BotIDs: ids})
+		},
 		OnItemChanged: func(item protocol.BotItem) {
 			d.broadcastSessionEvent(protocol.MsgBotItemChangedEvent, item)
 		},
@@ -140,6 +143,12 @@ func (d *Daemon) handleBotsRPC(ctx context.Context, client *wsClient, sm protoco
 		}
 		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
 			out, err = rawJSONOKTrue, d.bots.DeleteBot(req.BotID, req.RemoveFiles)
+		}
+	case protocol.MsgBotOrderReq:
+		respType = protocol.MsgBotOrderResp
+		var req protocol.OrderRequest
+		if err = decodeOptionalJSON(sm.Data, &req); err == nil {
+			out, err = rawJSONOKTrue, d.bots.OrderBots(req.IDs)
 		}
 	case protocol.MsgBotSetPrimaryReq:
 		respType = protocol.MsgBotSetPrimaryResp

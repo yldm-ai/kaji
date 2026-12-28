@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -103,15 +104,46 @@ func (v visual) FollowLink() {
 	v.app.OpenWebLink(u)
 }
 
+// standalone is the page with the colours of Kaji's theme in it.
+func (v visual) standalone() string {
+	th := core.Untracked(v.cx, v.cx.Theme)
+	return standaloneVisual(v.Page.GetUntracked(), th.Light, th.Dark)
+}
+
 func (v visual) Copy() {
-	v.cx.SetClipboard(v.Page.GetUntracked())
+	v.cx.SetClipboard(v.standalone())
 	v.app.NotifyInfo(locales.VisualCopied(v.cx))
 }
 
 func (v visual) Save() {
-	v.cx.SaveFile(core.SaveOptions{Name: visualFileName(v.item.Title), MIME: "text/html", Data: []byte(v.Page.GetUntracked())}, func(_ bool, _ string, err error) {
+	v.cx.SaveFile(core.SaveOptions{Name: visualFileName(v.item.Title), MIME: "text/html", Data: []byte(v.standalone())}, func(_ bool, _ string, err error) {
 		if err != nil {
 			v.app.NotifyError(err.Error())
+		}
+	})
+}
+
+// opensInBrowser reports whether this device hands a page of its own to a browser (tracked).
+func (v visual) opensInBrowser() bool {
+	return v.cx.Env().Desktop() && v.cx.Env().OS() != core.OSWeb
+}
+
+// openInBrowser shows the page in the program of this computer for web pages, held to the limits of the card.
+func (v visual) openInBrowser() {
+	th := core.Untracked(v.cx, v.cx.Theme)
+	doc := browserVisual(v.item.Title, v.Page.GetUntracked(), th.Light, th.Dark)
+	failed := func(err error) { v.app.NotifyError(err.Error()) }
+	path, err := writeBrowserVisual(filepath.Join(v.cx.CacheDir(), "visuals"), v.item.Title, doc)
+	if err != nil {
+		failed(err)
+		return
+	}
+	v.cx.OpenFile(core.SharedFile{Path: path, MIME: "text/html"}, func(opened bool, err error) {
+		switch {
+		case err != nil:
+			failed(err)
+		case !opened:
+			v.app.NotifyError(locales.VisualNoBrowser(v.cx))
 		}
 	})
 }
@@ -161,6 +193,16 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 						Disabled:  v.notReady,
 						OnPress:   v.Save,
 					},
+					core.Show{When: v.opensInBrowser, Then: func(cx *core.Scope) core.Node {
+						return motion.IconButton{
+							TestID:    "visual-browser-" + item.VisualID,
+							Icon:      lucide.ExternalLink,
+							Size:      26,
+							LabelFunc: func() string { return locales.LinkOpenInSystem(cx) },
+							Disabled:  v.notReady,
+							OnPress:   v.openInBrowser,
+						}
+					}},
 					motion.IconButton{
 						TestID:    "visual-expand-" + item.VisualID,
 						Icon:      lucide.Maximize2,
@@ -278,7 +320,7 @@ func visualTimelineCard(cx *core.Scope, app *state.AppState, itemFn func() proto
 	}
 }
 
-// visualAccess holds a visual's page to its own document: it may not navigate anywhere at the top level or open windows, so links leave only through the link message and the user's confirmation. What the page loads is limited by the CSP the daemon put in it, which allows by kind of resource where core.WebView.Subresources allows by host alone (the daemon's visualCSP).
+// visualAccess holds a visual's page to its own document: it may not navigate anywhere at the top level or open windows, so links leave only through the link message and the user's confirmation. What the page loads is limited by the CSP the daemon put in it, which allows by kind of resource where core.WebView.Subresources allows by host alone (protocol.VisualCSP).
 type visualAccess struct{}
 
 func (visualAccess) Allows(core.AccessRequest) bool { return true }
@@ -306,21 +348,6 @@ func VisualWebView(cx *core.Scope, testID string, page func() string, style func
 	})
 }
 
-// visualThemeVars are the CSS variables a visual styles itself with, from the current Kaji theme, in a stable order.
-func visualThemeVars(cx *core.Scope) [][2]string {
-	colors := ui.ColorsOf(cx)
-	hex := func(c core.Color) string { return fmt.Sprintf("#%08x", uint32(c)) }
-	return [][2]string{
-		{"--kaji-bg", hex(colors.Background())},
-		{"--kaji-surface", hex(colors.Surface())},
-		{"--kaji-inset", hex(colors.Inset())},
-		{"--kaji-text", hex(colors.Text())},
-		{"--kaji-muted", hex(colors.Muted())},
-		{"--kaji-accent", hex(colors.Accent())},
-		{"--kaji-border", hex(colors.Line())},
-	}
-}
-
 // visualScript sets the root's data-theme, a viewport as wide as the view and a stylesheet of theme variables before the page's own markup, so the page's styles and its own viewport follow them and win over the defaults. Without a viewport a phone lays the page out for a desktop's width and shows it too small to read. The script also posts link presses to the app as visualMessage, as the page may not navigate or open windows itself, and gives the page kaji.prompt, which puts words into the message box when the user pressed something.
 const visualScript = `(function(){var theme=%s,css=%s;
 function apply(root){root.setAttribute('data-theme',theme);var s=document.createElement('style');s.textContent=css;root.insertBefore(s,root.firstChild);var v=document.createElement('meta');v.name='viewport';v.content='width=device-width, initial-scale=1';root.insertBefore(v,s);}
@@ -337,9 +364,7 @@ func visualPageScript(cx *core.Scope) func() string {
 		}
 		var css strings.Builder
 		css.WriteString(":root{color-scheme:" + theme + ";background:var(--kaji-surface);color:var(--kaji-text);")
-		for _, v := range visualThemeVars(cx) {
-			css.WriteString(v[0] + ":" + v[1] + ";")
-		}
+		css.WriteString(visualVars(cx.Palette()))
 		css.WriteString("}")
 		themeJSON, _ := json.Marshal(theme)
 		cssJSON, _ := json.Marshal(css.String())

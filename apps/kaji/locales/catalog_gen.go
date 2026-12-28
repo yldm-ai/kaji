@@ -189,6 +189,7 @@ var Parameters = map[string][]string{
 	"RepositorySessionDesc":             {"sessions"},
 	"RepositoryOutsideWorkspace":        {"path"},
 	"RepositoryNoWorkspace":             {"path"},
+	"OpenPathElsewhere":                 {"name", "host"},
 	"SessionForked":                     {"title"},
 	"TitleRegenerateConfirmTitle":       {"title"},
 	"SessionMoveHostOffline":            {"name"},
@@ -646,6 +647,7 @@ var Parameters = map[string][]string{
 	"SkillsRepoRemoveTitle":             {"name"},
 	"SessionDeleteTitle":                {"title"},
 	"SessionArchivedToast":              {"title"},
+	"HandOrder":                         {"name"},
 	"TrayOutboxCount":                   {"count"},
 	"OutboxAttachmentCount":             {"count"},
 	"OutboxSendFailed":                  {"error_"},
@@ -825,6 +827,7 @@ var Parameters = map[string][]string{
 	"PhoneOffline":                      {"host"},
 	"PhoneUnreached":                    {"host"},
 	"PhonePairNeeded":                   {"host"},
+	"PhoneOtherComputers":               {"count"},
 	"PhoneMoveTitle":                    {"name"},
 	"PhoneMoveTo":                       {"place"},
 	"PhoneLostMinutes":                  {"count"},
@@ -981,6 +984,7 @@ type Translation struct {
 	RepositorySessionDesc             func(sessions string) string
 	RepositoryOutsideWorkspace        func(path string) string
 	RepositoryNoWorkspace             func(path string) string
+	OpenPathElsewhere                 func(name string, host string) string
 	SessionForked                     func(title string) string
 	TitleRegenerateConfirmTitle       func(title string) string
 	SessionMoveHostOffline            func(name string) string
@@ -1438,6 +1442,7 @@ type Translation struct {
 	SkillsRepoRemoveTitle             func(name string) string
 	SessionDeleteTitle                func(title string) string
 	SessionArchivedToast              func(title string) string
+	HandOrder                         func(name string) string
 	TrayOutboxCount                   func(count int) string
 	OutboxAttachmentCount             func(count int) string
 	OutboxSendFailed                  func(error_ string) string
@@ -1617,6 +1622,7 @@ type Translation struct {
 	PhoneOffline                      func(host string) string
 	PhoneUnreached                    func(host string) string
 	PhonePairNeeded                   func(host string) string
+	PhoneOtherComputers               func(count int) string
 	PhoneMoveTitle                    func(name string) string
 	PhoneMoveTo                       func(place string) string
 	PhoneLostMinutes                  func(count int) string
@@ -2159,6 +2165,8 @@ const (
 	textSettingsShowInDockDetail
 	textSettingsStartHidden
 	textSettingsPrivacy
+	textSettingsKeepConversations
+	textSettingsKeepConversationsDetail
 	textSettingsCrashReports
 	textSettingsCrashReportsDetail
 	textTailnetSignIn
@@ -2534,6 +2542,7 @@ const (
 	textVisualCopied
 	textVisualSaveAs
 	textVisualUnavailable
+	textVisualNoBrowser
 	textVisualOpenLinkTitle
 	textVisualOpenLink
 	textWorkerTitle
@@ -3717,6 +3726,7 @@ const (
 	textArchiveUnreadable
 	textArchiveEmpty
 	textEditorWebPreviewUnavailable
+	textThreadNotKept
 	textExplorerNewFolder
 	textExplorerDuplicate
 	textExplorerToTrash
@@ -6593,6 +6603,8 @@ var keyOfText = [numTexts]string{
 	"settingsShowInDockDetail",
 	"settingsStartHidden",
 	"settingsPrivacy",
+	"settingsKeepConversations",
+	"settingsKeepConversationsDetail",
 	"settingsCrashReports",
 	"settingsCrashReportsDetail",
 	"tailnetSignIn",
@@ -6968,6 +6980,7 @@ var keyOfText = [numTexts]string{
 	"visualCopied",
 	"visualSaveAs",
 	"visualUnavailable",
+	"visualNoBrowser",
 	"visualOpenLinkTitle",
 	"visualOpenLink",
 	"workerTitle",
@@ -8151,6 +8164,7 @@ var keyOfText = [numTexts]string{
 	"archiveUnreadable",
 	"archiveEmpty",
 	"editorWebPreviewUnavailable",
+	"threadNotKept",
 	"explorerNewFolder",
 	"explorerDuplicate",
 	"explorerToTrash",
@@ -11025,6 +11039,8 @@ Show Kaji in the Dock
 Without it, Kaji is in the menu bar only, and not in the app switcher.
 Start without a window at login
 Privacy
+Keep conversations on this device
+You can read the last messages while a computer is offline. Turning this off deletes them.
 Send crash reports
 Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.
 Sign in to Tailscale
@@ -11400,6 +11416,7 @@ Copy HTML
 Visual HTML copied to clipboard
 Save as…
 This visual is no longer available
+No program on this computer opens web pages
 Open link in your browser?
 Open
 Worker
@@ -12583,6 +12600,7 @@ This archive holds too many files to list.
 This archive could not be read.
 This archive is empty.
 Web preview is not available on this device.
+This conversation is not on this device yet. Open it once while the computer is online.
 New folder
 Duplicate
 It goes to the trash.
@@ -15457,6 +15475,8 @@ Dock に Kaji を表示
 オフにすると、Kaji はメニューバーだけに表示され、アプリスイッチャーにも出ません。
 ログイン時はウインドウを開かずに起動
 プライバシー
+この端末に会話を保存
+コンピュータがオフラインの間も最近のメッセージを読めます。オフにすると削除されます。
 クラッシュレポートを送信
 アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。
 Tailscale にログイン
@@ -15832,6 +15852,7 @@ HTML をコピー
 ビジュアルの HTML をコピーしました
 名前を付けて保存…
 このビジュアルは利用できなくなりました
+このコンピューターにはWebページを開くプログラムがありません
 ブラウザーでリンクを開きますか？
 開く
 ワーカー
@@ -17015,6 +17036,7 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 このアーカイブを読み取れませんでした。
 このアーカイブは空です。
 このデバイスでは Web プレビューを利用できません。
+この会話はまだこの端末にありません。コンピュータがオンラインのときに一度開いてください。
 新規フォルダ
 複製
 ゴミ箱に移動します。
@@ -19889,6 +19911,8 @@ Kaji
 关闭后，Kaji 只在菜单栏显示，也不会出现在应用切换器中。
 登录时启动后不打开窗口
 隐私
+在此设备上保留对话
+电脑离线时仍可阅读最近的消息。关闭后会立即删除。
 发送崩溃报告
 报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。
 登录 Tailscale
@@ -20264,6 +20288,7 @@ Kaji 没有麦克风或语音识别的权限。
 已复制可视化内容的 HTML
 另存为…
 此可视化内容已不可用
+此电脑上没有可打开网页的程序
 在浏览器中打开链接？
 打开
 工作进程
@@ -21447,6 +21472,7 @@ Kaji 会选择一个可用的快速模型
 无法读取这个压缩包。
 这个压缩包是空的。
 此设备不支持网页预览。
+此设备上还没有这个对话。请在电脑在线时打开一次。
 新建文件夹
 创建副本
 会移到废纸篓。
@@ -24005,6 +24031,7 @@ func init() {
 		i18n.MessageSpec{Key: "repositorySessionDesc", Params: []i18n.Param{{Name: "sessions", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryOutsideWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryNoWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "openPathElsewhere", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionForked", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "titleRegenerateConfirmTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionMoveHostOffline", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -24462,6 +24489,7 @@ func init() {
 		i18n.MessageSpec{Key: "skillsRepoRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionDeleteTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionArchivedToast", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "handOrder", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trayOutboxCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxAttachmentCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxSendFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
@@ -24641,6 +24669,7 @@ func init() {
 		i18n.MessageSpec{Key: "phoneOffline", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneUnreached", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phonePairNeeded", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phoneOtherComputers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phoneMoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneMoveTo", Params: []i18n.Param{{Name: "place", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneLostMinutes", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24851,6 +24880,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RepositoryNoWorkspace != nil {
 		s.RepositoryNoWorkspace = t.RepositoryNoWorkspace
+	}
+	if t.OpenPathElsewhere != nil {
+		s.OpenPathElsewhere = t.OpenPathElsewhere
 	}
 	if t.SessionForked != nil {
 		s.SessionForked = t.SessionForked
@@ -26223,6 +26255,9 @@ func Supply(lang string, t Translation) {
 	if t.SessionArchivedToast != nil {
 		s.SessionArchivedToast = t.SessionArchivedToast
 	}
+	if t.HandOrder != nil {
+		s.HandOrder = t.HandOrder
+	}
 	if t.TrayOutboxCount != nil {
 		s.TrayOutboxCount = t.TrayOutboxCount
 	}
@@ -26759,6 +26794,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhonePairNeeded != nil {
 		s.PhonePairNeeded = t.PhonePairNeeded
+	}
+	if t.PhoneOtherComputers != nil {
+		s.PhoneOtherComputers = t.PhoneOtherComputers
 	}
 	if t.PhoneMoveTitle != nil {
 		s.PhoneMoveTitle = t.PhoneMoveTitle
@@ -28474,6 +28512,53 @@ func (msgs Messages) RepositoryNoWorkspace(path string) string {
 			return path + " を開いているワークスペースはありません"
 		case "zh-Hans":
 			return "没有打开 " + path + " 的工作区"
+		}
+	}
+}
+
+// OpenPathElsewhere says "{name} is on this computer, but Kaji shows {host}"
+// in the language the app shows under cx.
+func OpenPathElsewhere(cx *core.Scope, name string, host string) string {
+	return For(cx).OpenPathElsewhere(name, host)
+}
+
+// OpenPathElsewhere is the package's OpenPathElsewhere in the language of msgs.
+func (msgs Messages) OpenPathElsewhere(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OpenPathElsewhere(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "openPathElsewhere", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].OpenPathElsewhere; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "openPathElsewhere", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].OpenPathElsewhere; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is on this computer, but Kaji shows " + msgs.arg(host)
+		case "ja":
+			return name + " はこのコンピューターにありますが、Kaji は " + host + " を表示しています"
+		case "zh-Hans":
+			return name + " 在这台电脑上，而 Kaji 正显示 " + host
 		}
 	}
 }
@@ -35868,6 +35953,30 @@ func SettingsPrivacy(cx *core.Scope) string { return textFor(cx, textSettingsPri
 // SettingsPrivacy is the package's SettingsPrivacy in the language of msgs.
 func (msgs Messages) SettingsPrivacy() string { return msgs.text(textSettingsPrivacy) }
 
+// SettingsKeepConversations says "Keep conversations on this device"
+// in the language the app shows under cx.
+//
+// Switch of the phone and tablet app.
+func SettingsKeepConversations(cx *core.Scope) string {
+	return textFor(cx, textSettingsKeepConversations)
+}
+
+// SettingsKeepConversations is the package's SettingsKeepConversations in the language of msgs.
+func (msgs Messages) SettingsKeepConversations() string {
+	return msgs.text(textSettingsKeepConversations)
+}
+
+// SettingsKeepConversationsDetail says "You can read the last messages while a computer is offline. Turning this off deletes them."
+// in the language the app shows under cx.
+func SettingsKeepConversationsDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsKeepConversationsDetail)
+}
+
+// SettingsKeepConversationsDetail is the package's SettingsKeepConversationsDetail in the language of msgs.
+func (msgs Messages) SettingsKeepConversationsDetail() string {
+	return msgs.text(textSettingsKeepConversationsDetail)
+}
+
 // SettingsCrashReports says "Send crash reports"
 // in the language the app shows under cx.
 func SettingsCrashReports(cx *core.Scope) string { return textFor(cx, textSettingsCrashReports) }
@@ -41524,6 +41633,13 @@ func VisualUnavailable(cx *core.Scope) string { return textFor(cx, textVisualUna
 
 // VisualUnavailable is the package's VisualUnavailable in the language of msgs.
 func (msgs Messages) VisualUnavailable() string { return msgs.text(textVisualUnavailable) }
+
+// VisualNoBrowser says "No program on this computer opens web pages"
+// in the language the app shows under cx.
+func VisualNoBrowser(cx *core.Scope) string { return textFor(cx, textVisualNoBrowser) }
+
+// VisualNoBrowser is the package's VisualNoBrowser in the language of msgs.
+func (msgs Messages) VisualNoBrowser() string { return msgs.text(textVisualNoBrowser) }
 
 // VisualOpenLinkTitle says "Open link in your browser?"
 // in the language the app shows under cx.
@@ -59310,6 +59426,15 @@ func (msgs Messages) FileOfflineUnavailable(path string) string {
 	}
 }
 
+// ThreadNotKept says "This conversation is not on this device yet. Open it once while the computer is online."
+// in the language the app shows under cx.
+//
+// Shown in place of the messages of a conversation while its computer does not answer.
+func ThreadNotKept(cx *core.Scope) string { return textFor(cx, textThreadNotKept) }
+
+// ThreadNotKept is the package's ThreadNotKept in the language of msgs.
+func (msgs Messages) ThreadNotKept() string { return msgs.text(textThreadNotKept) }
+
 // ExplorerNewFolder says "New folder"
 // in the language the app shows under cx.
 func ExplorerNewFolder(cx *core.Scope) string { return textFor(cx, textExplorerNewFolder) }
@@ -68977,6 +69102,51 @@ func SessionNothingToArchive(cx *core.Scope) string { return textFor(cx, textSes
 
 // SessionNothingToArchive is the package's SessionNothingToArchive in the language of msgs.
 func (msgs Messages) SessionNothingToArchive() string { return msgs.text(textSessionNothingToArchive) }
+
+// HandOrder says "Reorder {name}"
+// in the language the app shows under cx.
+func HandOrder(cx *core.Scope, name string) string { return For(cx).HandOrder(name) }
+
+// HandOrder is the package's HandOrder in the language of msgs.
+func (msgs Messages) HandOrder(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HandOrder(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "handOrder", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].HandOrder; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "handOrder", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].HandOrder; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Reorder " + msgs.arg(name)
+		case "ja":
+			return "「" + name + "」を並べ替える"
+		case "zh-Hans":
+			return "调整“" + name + "”的顺序"
+		}
+	}
+}
 
 // QueueOrder says "Reorder message"
 // in the language the app shows under cx.
@@ -91483,6 +91653,60 @@ func PhoneComputers(cx *core.Scope) string { return textFor(cx, textPhoneCompute
 
 // PhoneComputers is the package's PhoneComputers in the language of msgs.
 func (msgs Messages) PhoneComputers() string { return msgs.text(textPhoneComputers) }
+
+// PhoneOtherComputers says "{count, plural, one {# other computer} other {# other computers}}"
+// in the language the app shows under cx.
+func PhoneOtherComputers(cx *core.Scope, count int) string { return For(cx).PhoneOtherComputers(count) }
+
+// PhoneOtherComputers is the package's PhoneOtherComputers in the language of msgs.
+func (msgs Messages) PhoneOtherComputers(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhoneOtherComputers(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phoneOtherComputers", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhoneOtherComputers; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phoneOtherComputers", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhoneOtherComputers; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" other computer")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" other computers")
+			}
+			return b.String()
+		case "ja":
+			return "ほかに" + i18n.FormatNumber("ja", float64(count)) + "台"
+		case "zh-Hans":
+			return "另有 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 台电脑"
+		}
+	}
+}
 
 // PhoneAddComputer says "Add computer"
 // in the language the app shows under cx.

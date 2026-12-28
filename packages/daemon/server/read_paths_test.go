@@ -4,12 +4,15 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -365,6 +368,134 @@ func TestViewerReadsWhileALinkChanges(t *testing.T) {
 			t.Logf("%s: %d good reads and %d refusals", what, good, refusals)
 		}
 	}
+}
+
+// TestViewerListsWhileALinkChanges is TestViewerReadsWhileALinkChanges for what goes through folders: a file and a folder give way to links to the outside and come back.
+func TestViewerListsWhileALinkChanges(t *testing.T) {
+	ctx, rt := newReadTest(t)
+	const inside = "inside-text"
+	file, folder := filepath.Join(rt.repo, "data.txt"), filepath.Join(rt.repo, "sub")
+	kept := folder + ".kept"
+	writeTestFile(t, file, inside)
+	writeTestFile(t, filepath.Join(folder, "own.txt"), inside)
+	secret := fmt.Sprintf("%x", sha256.Sum256([]byte(secretText)))
+	manifest := func(dir string) (bool, error) {
+		man, err := rt.viewer.DirSyncManifest(ctx, protocol.DirSyncManifestRequest{Dir: dir})
+		return slices.ContainsFunc(man.Files, func(f protocol.DirSyncFileMeta) bool {
+			return f.SHA256 == secret || strings.HasSuffix(f.RelPath, "secret.txt")
+		}), errors.Join(err, readErr(man.ReadError))
+	}
+	// Each tells whether it saw something of the outside.
+	lists := map[string]func() (bool, error){
+		"list": func() (bool, error) {
+			list, err := rt.viewer.ListFiles(ctx, rt.repo, "sub")
+			return slices.ContainsFunc(list, func(e protocol.FileEntry) bool { return e.Name == "secret.txt" }), err
+		},
+		"manifest":             func() (bool, error) { return manifest(rt.repo) },
+		"manifest of a folder": func() (bool, error) { return manifest(folder) },
+		"text search": func() (bool, error) {
+			res, err := rt.viewer.SearchFileContents(ctx, protocol.FileContentSearchRequest{Cwd: rt.repo, Query: "side"})
+			return slices.ContainsFunc(res.Matches, func(m protocol.FileContentMatch) bool { return strings.Contains(m.Text, secretText) }), err
+		},
+	}
+	for what, list := range lists {
+		if leaked, err := list(); err != nil || leaked {
+			t.Fatalf("%s with nothing changing: %t, %v", what, leaked, err)
+		}
+	}
+	stop := make(chan struct{})
+	var swapping sync.WaitGroup
+	swapping.Go(func() {
+		tmp := file + ".tmp"
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			err := errors.Join(
+				os.Symlink(filepath.Join(rt.outside, "secret.txt"), tmp), os.Rename(tmp, file),
+				os.Rename(folder, kept), os.Symlink(rt.outside, folder),
+				os.WriteFile(tmp, []byte(inside), 0o644), os.Rename(tmp, file),
+				os.Remove(folder), os.Rename(kept, folder),
+			)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			// The walk of a search is only used again while no folder changes.
+			time.Sleep(time.Millisecond)
+		}
+	})
+	defer swapping.Wait()
+	defer close(stop)
+	for what, list := range lists {
+		good, refusals := 0, 0
+		for end := time.Now().Add(3 * time.Second); time.Now().Before(end); {
+			switch leaked, err := list(); {
+			case leaked:
+				t.Errorf("%s gave something of the outside, after %d good answers and %d refusals", what, good, refusals)
+				end = time.Time{}
+			case err != nil:
+				refusals++
+			default:
+				good++
+			}
+		}
+		t.Logf("%s: %d good answers and %d refusals", what, good, refusals)
+	}
+}
+
+func readErr(text string) error {
+	if text == "" {
+		return nil
+	}
+	return errors.New(text)
+}
+
+// TestViewerWatchesOnlyWhatItMayRead replaces a watched file by a link to the outside.
+func TestViewerWatchesOnlyWhatItMayRead(t *testing.T) {
+	ctx, rt := newReadTest(t)
+	inv, err := rt.d.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetViewer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updates := make(chan protocol.FileVersion, 16)
+	viewer, err := dialAs(t, rt.d, inv.Offer.AuthToken, client.EventHandlers{OnFileUpdate: func(ev protocol.FileUpdatePayload) { updates <- ev.Version }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(rt.repo, "watched.txt")
+	writeTestFile(t, file, "one")
+	sub, err := viewer.SubscribeFile(ctx, rt.repo, "watched.txt")
+	if err != nil || sub.Initial.Size != 3 {
+		t.Fatalf("subscribe: %+v, %v", sub, err)
+	}
+	next := func(want func(protocol.FileVersion) bool, what string) {
+		t.Helper()
+		for {
+			select {
+			case v := <-updates:
+				if v.Size == int64(len(secretText)) {
+					t.Fatalf("an update tells about the file outside: %+v", v)
+				}
+				if want(v) {
+					return
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("no update after %s", what)
+			}
+		}
+	}
+	writeTestFile(t, file, "two and more")
+	next(func(v protocol.FileVersion) bool { return v.Size == 12 }, "a change")
+	symlink(t, filepath.Join(rt.outside, "secret.txt"), file+".tmp")
+	if err := os.Rename(file+".tmp", file); err != nil {
+		t.Fatal(err)
+	}
+	next(func(v protocol.FileVersion) bool {
+		return v.Status == protocol.FileVersionError && strings.Contains(v.Error, errReadOutside.Error())
+	}, "a link to the outside")
 }
 
 // TestViewerReadsWorktreesOfRegisteredRepos covers both directions: a worktree of a registered project that is no workspace itself, and the directory a registered worktree shares from its unregistered main checkout.

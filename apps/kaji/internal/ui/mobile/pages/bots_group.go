@@ -359,7 +359,7 @@ func botGroupPhoneSettings(cx *core.Scope, app *state.AppState, g screens.BotGro
 		core.View{Style: core.Style{Padding: core.Edges{Top: 4, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{screens.BotGroupProfileSection(cx, app, g.EditName, g.EditDesc, g.Members, g.Update)}},
 		phone.SectionHeader(cx, func() string { return locales.BotsGroupMembers(cx) }, nil),
 		core.View{Children: []core.Node{
-			core.EachFunc(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID }, screens.EqualBot, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+			core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, screens.EqualBot, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 				in := func() bool {
 					open := app.Bots.SelectedGroup()
 					return open != nil && slices.Contains(open.MemberBotIDs, item().ID)

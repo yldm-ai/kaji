@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,11 +26,14 @@ type fakeNode struct {
 	id      string
 	results []Result
 	calls   []string
+	// watched says for each call whether the node was to watch a build that it runs already.
+	watched []bool
 }
 
 func (n *fakeNode) ID() string   { return n.id }
 func (n *fakeNode) Name() string { return n.id }
-func (n *fakeNode) Roll(_ context.Context, b Build, retry bool) Result {
+func (n *fakeNode) Roll(_ context.Context, b Build, retry, watch bool) Result {
+	n.watched = append(n.watched, watch)
 	call := b.Commit
 	if retry {
 		call += " new"
@@ -111,7 +116,7 @@ type parallelNode struct {
 
 func (n *parallelNode) ID() string   { return n.id }
 func (n *parallelNode) Name() string { return n.id }
-func (n *parallelNode) Roll(ctx context.Context, b Build, _ bool) Result {
+func (n *parallelNode) Roll(ctx context.Context, b Build, _, _ bool) Result {
 	active := n.active.Add(1)
 	for {
 		max := n.max.Load()
@@ -134,7 +139,7 @@ type slowNode struct {
 	roll func()
 }
 
-func (n *slowNode) Roll(_ context.Context, b Build, _ bool) Result {
+func (n *slowNode) Roll(_ context.Context, b Build, _, _ bool) Result {
 	n.roll()
 	return Result{Outcome: Rolled, Version: b.Version}
 }
@@ -249,6 +254,116 @@ func TestFailedCanaryDoesNotReachBatch(t *testing.T) {
 	}
 	if ro.Phase != PhaseFailed || len(canary.calls) != 1 || len(other.calls) != 0 {
 		t.Fatalf("rollout %+v, canary calls %v, other calls %v", ro, canary.calls, other.calls)
+	}
+}
+
+// A node that is busy, takes no builds or runs something newer proves nothing, so the next one gets the build alone, and a build that is bad everywhere reaches no other.
+func TestOnlyAProvenBuildReachesAllNodes(t *testing.T) {
+	node := func(id string, results ...Result) *fakeNode { return &fakeNode{id: id, results: results} }
+	busy, off, newer := node("busy", Result{Outcome: Waiting}), node("off", Result{Outcome: Skipped}), node("newer", Result{Outcome: Current, Version: "v-c9"})
+	bad := node("bad", Result{Outcome: Failed, Detail: "crashed"})
+	others := []*fakeNode{rolled(), rolled()}
+	f := &fixture{head: "c1", nodes: []Node{busy, off, newer, bad, others[0], others[1]}}
+	dir := t.TempDir()
+	ro, err := f.runner(t, dir).Now(t.Context())
+	if err != nil || ro.Phase != PhaseFailed || !strings.Contains(ro.Error, "bad: crashed") || len(ro.Nodes) != 4 {
+		t.Fatalf("rollout %+v, %v", ro, err)
+	}
+	for _, n := range others {
+		if len(n.calls) != 0 {
+			t.Fatalf("a node got the bad build: %v", n.calls)
+		}
+	}
+
+	// Nobody can prove the build: it waits, and says so once.
+	f.nodes = []Node{busy, off, newer}
+	r := f.runner(t, dir)
+	var logged []string
+	r.Log = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+	if ro, err = r.Now(t.Context()); err != nil || ro.Phase != PhaseWaiting || ro.Trial != nil {
+		t.Fatalf("rollout %+v, %v", ro, err)
+	}
+	for range 2 {
+		if err := r.resume(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unproven := slices.DeleteFunc(logged, func(line string) bool { return !strings.Contains(line, "no computer has run v-c1") })
+	if len(unproven) != 1 {
+		t.Fatalf("logged %q", logged)
+	}
+}
+
+// interrupted is a node whose watch does not end before the service is stopped.
+type interrupted struct {
+	fakeNode
+	stop context.CancelFunc
+}
+
+func (n *interrupted) Roll(ctx context.Context, b Build, retry, watch bool) Result {
+	n.fakeNode.Roll(ctx, b, retry, watch)
+	n.stop()
+	return Result{Outcome: Failed, Detail: "context canceled"}
+}
+
+// A service that is stopped while it watches the first node goes on with it: that one is watched again and alone, although it runs the build already.
+func TestRestartGoesOnWatchingTheFirstNode(t *testing.T) {
+	dir := t.TempDir()
+	busy := &fakeNode{id: "busy", results: []Result{{Outcome: Waiting}, {Outcome: Rolled, Version: "v-c1"}}}
+	ctx, stop := context.WithCancel(t.Context())
+	first := &interrupted{fakeNode: fakeNode{id: "first", results: []Result{{}}}, stop: stop}
+	other := rolled()
+	other.id = "other"
+	f := &fixture{head: "c1", nodes: []Node{busy, first, other}}
+	if _, err := f.runner(t, dir).Now(ctx); err == nil {
+		t.Fatal("the service was not stopped")
+	}
+	if trial := state(t, dir).Rollout.Trial; trial == nil || *trial != (Trial{Node: "first", Version: "v-c1"}) {
+		t.Fatalf("trial %+v", trial)
+	}
+
+	// Now it turns out to be bad.
+	bad := &fakeNode{id: "first", results: []Result{{Outcome: Failed, Detail: "crashed"}}}
+	f.nodes = []Node{busy, bad, other}
+	resume := func() Rollout {
+		t.Helper()
+		r := f.runner(t, dir)
+		r.state = state(t, dir)
+		if err := r.resume(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return *state(t, dir).Rollout
+	}
+	saved, err := os.ReadFile(statePath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ro := resume(); ro.Phase != PhaseFailed || fmt.Sprint(bad.watched) != "[true]" || len(busy.calls) != 1 || len(other.calls) != 0 {
+		t.Fatalf("rollout %+v, first %v, busy %v, other %v", ro, bad.watched, busy.calls, other.calls)
+	}
+
+	// It is good, and nobody else is watched.
+	if err := os.WriteFile(statePath(dir), saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	good := &fakeNode{id: "first", results: []Result{{Outcome: Current, Version: "v-c1"}}}
+	f.nodes = []Node{busy, good, other}
+	if ro := resume(); ro.Phase != PhaseDone || ro.Trial == nil || !ro.Trial.Passed || fmt.Sprint(good.watched, other.watched) != "[true] [false]" {
+		t.Fatalf("rollout %+v, first %v, other %v", ro, good.watched, other.watched)
+	}
+	// The next look at the nodes watches none again.
+	if resume(); fmt.Sprint(good.watched) != "[true false]" {
+		t.Fatalf("first %v", good.watched)
+	}
+
+	// The state of a version that did not keep the trial proves nothing.
+	st := state(t, dir)
+	st.Rollout.Trial, st.Rollout.Phase = nil, PhaseRolling
+	if err := devrelease.WriteJSON(statePath(dir), st); err != nil {
+		t.Fatal(err)
+	}
+	if resume(); fmt.Sprint(good.watched) != "[true false false]" || fmt.Sprint(busy.watched[len(busy.watched)-1]) != "true" {
+		t.Fatalf("first %v, busy %v", good.watched, busy.watched)
 	}
 }
 
@@ -531,7 +646,7 @@ func TestNodesSkipHostsThatTakeNoBuild(t *testing.T) {
 		t.Fatalf("nodes %+v", nodes)
 	}
 	for _, n := range nodes[1:3] {
-		if r := n.Roll(t.Context(), Build{}, true); r.Outcome != Skipped || r.Detail == "" {
+		if r := n.Roll(t.Context(), Build{}, true, true); r.Outcome != Skipped || r.Detail == "" {
 			t.Errorf("%s: %+v", n.Name(), r)
 		}
 	}
@@ -570,4 +685,56 @@ func pause(d time.Duration) {
 	handoff.Unlock() //nolint:staticcheck // only the order counts
 	time.Sleep(d)
 	synctest.Wait()
+}
+
+// testBuild is a build of commit whose binaries are shell scripts.
+func testBuild(t *testing.T, commit string) Build {
+	t.Helper()
+	b := Build{Commit: commit, Version: "0.2.0.1-dev.1", Binaries: map[string]devrelease.PlatformBinary{}}
+	dir := t.TempDir()
+	for _, platform := range protocol.RolloutPlatforms {
+		path := filepath.Join(dir, fileName(platform))
+		content := "#!/bin/sh\necho \"" + commit[:12] + " " + platform + " $3\"\n"
+		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		sum, err := devrelease.Digest(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Binaries[platform] = devrelease.PlatformBinary{Path: path, SHA256: sum, Size: int64(len(content))}
+	}
+	return b
+}
+
+func commit(i int) string { return fmt.Sprintf("%012x%028x", 0xabc000+i, 0) }
+
+// fakeTarget fails as long as err is set.
+type fakeTarget struct {
+	err     error
+	uploads int
+}
+
+func (*fakeTarget) String() string { return "the shelf" }
+func (f *fakeTarget) Upload(context.Context, Build) error {
+	f.uploads++
+	return f.err
+}
+func (*fakeTarget) Link(context.Context, Build, string) (string, error) { return "", nil }
+func (*fakeTarget) Prune(context.Context, Build) error                  { return errors.New("no permission") }
+
+// promoter is a target that counts promotions, and fails the first times.
+type promoter struct {
+	fakeTarget
+	failures, calls int
+}
+
+func (p *promoter) Complete(_ context.Context, b Build) (Build, error) { return b, nil }
+
+func (p *promoter) Promote(context.Context, Build) error {
+	p.calls++
+	if p.calls <= p.failures {
+		return errors.New("offline")
+	}
+	return nil
 }

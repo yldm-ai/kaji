@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/handorder"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -87,7 +88,7 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 								Children: []core.Node{
 									core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, equalBot,
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
-											return botSidebarRow(cx, app, item, onDismiss)
+											return handorder.Bot(cx, app, "sidebar-bots", item, core.Style{}, func() core.Node { return botSidebarRow(cx, app, item, onDismiss) })
 										}),
 									core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, equalBotGroup,
 										func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {

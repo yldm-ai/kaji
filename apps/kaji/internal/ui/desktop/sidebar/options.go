@@ -219,6 +219,26 @@ func workbenchGroups(cx *core.Scope, app *state.AppState) core.Node {
 		tab(state.SidebarGroupProject, locales.BoardProject, locales.ShellGroupByProject),
 		tab(state.SidebarGroupStatus, locales.DaemonStatus, locales.ShellGroupByStatus),
 		tab(state.SidebarGroupTimeline, locales.InboxSnoozeTime, locales.ShellGroupByTime),
+		core.Show{When: func() bool { return app.Shell.GroupingNow() == state.SidebarGroupProject }, Then: func(cx *core.Scope) core.Node {
+			folded := app.Shell.ProjectsFolded
+			label := func() string {
+				if folded() {
+					return locales.SidebarExpandProjects(cx)
+				}
+				return locales.SidebarCollapseProjects(cx)
+			}
+			return motion.Button{TestID: "sidebar-quick-fold", LabelFunc: label, Tooltip: core.Text{ContentFunc: label},
+				OnPress:   func(core.PressEvent) { app.Shell.FoldProjects(!core.Untracked(cx, folded)) },
+				Style:     core.Style{Height: core.Pt(28), Width: core.Pt(26), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 7},
+				StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+				Children: []core.Node{core.Icon{SVGFunc: func() *core.SVG {
+					if folded() {
+						return lucide.ChevronsUpDown()
+					}
+					return lucide.ChevronsDownUp()
+				}, Style: core.Style{Width: core.Pt(15), Height: core.Pt(15)}, StyleFunc: theme.Colored(colors.Muted)}},
+			}
+		}},
 	}}
 }
 

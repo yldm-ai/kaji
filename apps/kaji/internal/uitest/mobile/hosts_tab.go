@@ -164,14 +164,17 @@ func MobileHostsTab(t *testing.T) {
 			app.WaitFor("id:tab-bar", 5*time.Second)
 			fixture.TabSelected(t, app, "tab-hosts")
 
-			// 4. The app cannot work on a linked computer, so its page only tells.
+			// 4. A linked computer is opened through the current one. It has no settings, as it is not paired.
 			app.Press(card(links.build))
 			app.WaitFor("id:host-page", 3*time.Second)
 			hostReads(app, "id:host-chart-")
-			for _, sel := range []string{"id:host-start", "id:host-switch", "id:host-settings"} {
+			for _, sel := range []string{"id:host-start", "id:host-settings"} {
 				if app.Exists(sel) {
 					t.Errorf("the page of a linked computer has %s", sel)
 				}
+			}
+			if !app.Exists("id:host-switch") {
+				t.Error("the page of a linked computer does not offer to go to it")
 			}
 			shot("linked")
 			app.Back()
@@ -223,4 +226,59 @@ func MobileHostSwitch(t *testing.T) {
 		app.Advance(time.Second)
 		return core.Untracked(st.Scope, func() bool { return st.ActiveHostID.Get() == "studio" && st.ConnStatus.Get() == "connected" })
 	})
+}
+
+// MobileFleetFromHeader opens the list of computers at the top of a phone that is paired with one computer, and goes to another one of its fleet and back.
+func MobileFleetFromHeader(t *testing.T) {
+	app, st, links := startHostsTab(t, 390, 844, state.BootOptions{}, nil)
+	connected := func(id string) {
+		t.Helper()
+		app.WaitUntil(20*time.Second, func() bool {
+			app.Advance(time.Second)
+			return core.Untracked(st.Scope, func() bool { return st.ActiveHostID.Get() == id && st.ConnStatus.Get() == "connected" })
+		})
+		app.Settle()
+	}
+	home := core.Untracked(st.Scope, st.ActiveHostID.Get)
+	connected(home)
+	app.WaitFor("id:home-host >> text:+2", 10*time.Second)
+	app.Screenshot("fleet-header/header")
+	app.Press("id:home-host")
+	for _, id := range []string{home, links.build, links.gone} {
+		app.WaitFor("id:home-host-"+id, 5*time.Second)
+	}
+	app.WaitFor("id:home-host-"+links.gone+" >> text:/Offline|Off since/", 5*time.Second)
+	app.Settle()
+	app.Screenshot("fleet-header/sheet")
+	app.Press("id:home-host-" + links.build)
+	connected(links.build)
+	fixture.PressMobileTab(app, "tab-hosts") // It has room for the name.
+	app.WaitFor("id:home-host >> text:Build Server", 5*time.Second)
+	app.Press("id:home-host")
+	app.WaitFor("id:home-host-"+home, 5*time.Second)
+	app.Settle()
+	app.Screenshot("fleet-header/elsewhere")
+	app.Press("id:home-host-" + home)
+	connected(home)
+
+	// The page of a linked computer goes there too.
+	fixture.PressMobileTab(app, "tab-hosts")
+	app.WaitFor("id:host-card-"+links.build, 5*time.Second)
+	app.ScrollIntoView("id:host-card-" + links.build)
+	app.Press("id:host-card-" + links.build)
+	app.WaitFor("id:host-switch", 5*time.Second)
+	app.Settle()
+	app.Press("id:host-switch")
+	connected(links.build)
+	app.Resize(320, 700)
+	app.Settle()
+	app.Back()
+	fixture.PressMobileTab(app, "tab-control")
+	// Computers at a loopback address are not shared in a fleet, so this one does not know the third.
+	app.WaitFor("id:home-host >> text:+1", 5*time.Second)
+	host, settings := app.Find("id:home-host").WindowFrame(), app.Find("id:open-settings").WindowFrame()
+	if host.Origin.X < 0 || host.Origin.X+host.Size.Width > settings.Origin.X {
+		t.Errorf("the computer at %+v runs into the settings at %+v", host, settings)
+	}
+	app.Screenshot("fleet-header/narrow")
 }

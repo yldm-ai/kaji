@@ -186,6 +186,8 @@ repositoryOutsideWorkspace:
   message: "{path} はこのワークスペースのフォルダーの外にあります"
 repositoryNoWorkspace:
   message: "{path} を開いているワークスペースはありません"
+openPathElsewhere:
+  message: "{name} はこのコンピューターにありますが、Kaji は {host} を表示しています"
 paneFiles:
   message: ファイル
 paneNewTab:
@@ -1024,6 +1026,10 @@ settingsStartHidden:
   message: "ログイン時はウインドウを開かずに起動"
 settingsPrivacy:
   message: "プライバシー"
+settingsKeepConversations:
+  message: "この端末に会話を保存"
+settingsKeepConversationsDetail:
+  message: "コンピュータがオフラインの間も最近のメッセージを読めます。オフにすると削除されます。"
 settingsCrashReports:
   message: "クラッシュレポートを送信"
 settingsCrashReportsDetail:
@@ -1890,6 +1896,8 @@ visualSaveAs:
   message: "名前を付けて保存…"
 visualUnavailable:
   message: "このビジュアルは利用できなくなりました"
+visualNoBrowser:
+  message: "このコンピューターにはWebページを開くプログラムがありません"
 visualOpenLinkTitle:
   message: "ブラウザーでリンクを開きますか？"
 visualOpenLink:
@@ -4607,6 +4615,8 @@ editorOfflineCopy:
   message: "オフラインコピー（{time} に取得）"
 fileOfflineUnavailable:
   message: "{path} のオフラインコピーはまだありません。ホストに接続中に一度開いてください。"
+threadNotKept:
+  message: "この会話はまだこの端末にありません。コンピュータがオンラインのときに一度開いてください。"
 explorerNewFolder:
   message: 新規フォルダ
 explorerDuplicate:
@@ -5757,6 +5767,8 @@ sessionArchivedToast:
   message: "{title} をアーカイブしました"
 sessionNothingToArchive:
   message: アーカイブするセッションがありません
+handOrder:
+  message: "「{name}」を並べ替える"
 queueOrder:
   message: メッセージを並べ替える
 queueFirst:
@@ -9495,6 +9507,8 @@ phonePairingLink:
   message: "ペアリングリンクを貼り付け"
 phoneComputers:
   message: "コンピューター"
+phoneOtherComputers:
+  message: "ほかに{count}台"
 phoneAddComputer:
   message: "コンピューターを追加"
 phoneMoveTitle:

@@ -626,6 +626,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 					log.Printf("session %s: read history of %s session %s: %v", saved.ID, providerID, req.ResumeFrom.ProviderSessionID, herr)
 				}
 				if herr == nil && len(histItems) > 0 {
+					histItems = maskHistory(m.redactorFor(req.WorkspaceID), histItems)
 					if rows, err := m.store.AppendTimelineRows(saved.ID, saved.Epoch, histItems); err == nil && len(rows) > 0 {
 						saved.LastSequence = rows[len(rows)-1].Sequence
 					} else if err != nil {
@@ -2685,6 +2686,8 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 		delete(s.writing, callID)
 		row.Item.Detail = writtenDetail(row.Item.Detail)
 	}
+	// Some agents give the command only after they named the call.
+	row.Item.ToolName = shortCallName(row.Item.ToolName, row.Item.Detail)
 	_ = s.mgr.store.UpdateTimelineRow(*row)
 	s.mgr.invalidateTimelineView(s.sessionID)
 	rowCopy := *row
@@ -2724,7 +2727,7 @@ func (s *managerSink) openCallLocked(callID, name string, detail *protocol.ToolC
 		ID:         callID,
 		TurnID:     s.turnID,
 		CallID:     callID,
-		ToolName:   name,
+		ToolName:   callName(s.red, name, detail),
 		ToolStatus: protocol.ToolCallRunning,
 		Detail:     detail,
 	})
@@ -2741,7 +2744,7 @@ func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.passOnTextLocked(true)
-	todos = s.redactTodos(todos)
+	todos = maskTodos(s.red, todos)
 	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:   protocol.TimelineTodo,
 		TurnID: s.turnID,

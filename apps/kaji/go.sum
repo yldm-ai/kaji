@@ -605,8 +605,8 @@ github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570 h1:C1Pqzd4Fuzy
 github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570/go.mod h1:AmZ9+QIi8p/QJGiPY7PJOuJ04cp4baBBgvced2eNm74=
 github.com/ollama/ollama v0.40.26 h1:XxGXt0Rw8/c4LFmNIEO1d1yA4UdFr+kF8Awzdo7/EGY=
 github.com/ollama/ollama v0.40.26/go.mod h1:jWxik3+YIH23PZ9IuRX5fkD7piILEV5CxEUhu4A9i2A=
-github.com/oneo-dev/nsgo-office v0.0.0-20261223170841-36982267eb94 h1:DL+2X1KOBrFWhziSRgYguMrYydJJJQS9mvjIefi9QBM=
-github.com/oneo-dev/nsgo-office v0.0.0-20261223170841-36982267eb94/go.mod h1:BsloB+yJqcyoA1hjjRdN1JvfFEyvLxniX+dNVfaCKa8=
+github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611 h1:61+Kiy/rJaWWSPLxwNuObhHvYXb1Au7/KVOevXhhc9s=
+github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611/go.mod h1:BsloB+yJqcyoA1hjjRdN1JvfFEyvLxniX+dNVfaCKa8=
 github.com/onsi/ginkgo/v2 v2.36.0 h1:l8YMuxq4X1Pm4ePlMPUJEtctUbTiy+nsmqhAXMGDulY=
 github.com/onsi/ginkgo/v2 v2.36.0/go.mod h1:kkLpw3y0uKVZHejGixkC77HvXTQt25F6RaUIKHQym4I=
 github.com/onsi/gomega v1.45.0 h1:xpeWdsohlUzRxFUutPre5uxBMq/Nf/P4WjkD652KCsc=
@@ -739,6 +739,10 @@ github.com/tailscale/xnet v0.0.0-20240729143630-8497ac4dab2e h1:zOGKqN5D5hHhiYUp
 github.com/tailscale/xnet v0.0.0-20240729143630-8497ac4dab2e/go.mod h1:orPd6JZXXRyuDusYilywte7k094d7dycXXU5YnWsrwg=
 github.com/tc-hib/winres v0.3.1 h1:CwRjEGrKdbi5CvZ4ID+iyVhgyfatxFoizjPhzez9Io4=
 github.com/tc-hib/winres v0.3.1/go.mod h1:C/JaNhH3KBvhNKVbvdlDWkbMDO9H4fKKDaN7/07SSuk=
+github.com/tdewolff/parse/v2 v2.25.0 h1:a5gjBNi5lNyrtUxM3Npxqm/BsFCtJ7LwPQJkmLUDFeE=
+github.com/tdewolff/parse/v2 v2.25.0/go.mod h1:OemXEPll2+Sn7pQ6xFxC9cEm1wDnNt1hC2q3jIh+OoI=
+github.com/tdewolff/test v1.0.12 h1:7F21DqIajswxuche0geHdrUZRCWE4oko4b7bcmkkrxk=
+github.com/tdewolff/test v1.0.12/go.mod h1:XPuWBzvdUzhCuxWO1ojpXsyzsA5bFoS3tO/Q3kFuTG8=
 github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.230 h1:g7FrWKxCb7Sbply52ngjqE63cF6RLL+6HQEw+4EXscQ=
 github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.230/go.mod h1:r5r4xbfxSaeR04b166HGsBa/R4U3SueirEUpXGuw+Q0=
 github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230 h1:fGQdSzQy7FD+Lb0OFeWUZlggPlSusbQerBqV+KnxGGA=

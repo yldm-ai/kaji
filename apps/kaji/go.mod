@@ -30,7 +30,7 @@ require (
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261227160142-ab7fe62cd272
 	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261227123852-b783e1b4c12d
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570
-	github.com/oneo-dev/nsgo-office v0.0.0-20261223170841-36982267eb94
+	github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/xuri/excelize/v2 v2.11.1
@@ -289,6 +289,7 @@ require (
 	github.com/tailscale/win v0.0.0-20260619195133-2d76c33a64c1 // indirect
 	github.com/tailscale/wireguard-go v0.0.0-20261204003109-5d2f71d36889 // indirect
 	github.com/tailscale/xnet v0.0.0-20240729143630-8497ac4dab2e // indirect
+	github.com/tdewolff/parse/v2 v2.25.0 // indirect
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.230 // indirect
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230 // indirect
 	github.com/tetratelabs/wazero v1.12.0 // indirect

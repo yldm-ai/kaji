@@ -283,22 +283,6 @@ func TestSignedIndexIsAccepted(t *testing.T) {
 	}
 }
 
-// promoter is a target that counts promotions, and fails the first times.
-type promoter struct {
-	fakeTarget
-	failures, calls int
-}
-
-func (p *promoter) Complete(_ context.Context, b Build) (Build, error) { return b, nil }
-
-func (p *promoter) Promote(context.Context, Build) error {
-	p.calls++
-	if p.calls <= p.failures {
-		return errors.New("offline")
-	}
-	return nil
-}
-
 func TestOnlyABuildThatWorksIsReleased(t *testing.T) {
 	works := func(o Outcome) Result { return Result{Outcome: o, Version: "v-c1"} }
 	for name, c := range map[string]struct {
@@ -429,7 +413,7 @@ type recorder struct{ has string }
 
 func (*recorder) ID() string   { return "n" }
 func (*recorder) Name() string { return "n" }
-func (n *recorder) Roll(_ context.Context, b Build, _ bool) Result {
+func (n *recorder) Roll(_ context.Context, b Build, _, _ bool) Result {
 	if n.has == b.Version {
 		return Result{Outcome: Current, Version: n.has}
 	}

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -170,7 +171,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	}
 	insets := core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}
 	if app.Workbench() {
-		insets = core.Edges{Right: 18, Bottom: 16, Left: 18}
+		insets = core.Edges{Right: 20, Bottom: 9, Left: 20}
 	}
 	return core.View{
 		Ref: dock,
@@ -268,6 +269,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 							return core.Group{large.Button(cx, "composer-large", editor), composerTrailing(cx, app)}
 						},
 					},
+					composerWorkspace(cx, app),
 				},
 			}),
 		},
@@ -364,7 +366,6 @@ func emptyChatState(cx *core.Scope, app *state.AppState, room func() core.Points
 	}
 }
 
-// composerAccessories are the composer's left controls: attach files, and the session configuration chip.
 // sessionStart stays in the transcript so a short pane can scroll to the last suggestion without moving the composer.
 func sessionStart(cx *core.Scope, app *state.AppState, room func() core.Points, suggestions core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -421,6 +422,9 @@ func sessionStart(cx *core.Scope, app *state.AppState, room func() core.Points, 
 			}},
 			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 8, MaxWidth: core.Pct(100)}, Children: []core.Node{
 				tool("session-start-files", lucide.FolderOpen, locales.PaneFiles, filesVisible, toggleFiles),
+				core.Show{When: func() bool { return app.Shell.ToolShown(state.PaneTool(state.PaneDiff)) }, Then: func(*core.Scope) core.Node {
+					return tool("session-start-review", lucide.GitCompare, locales.ExplorerChanges, func() bool { return app.PaneOpen(state.PaneDiff) }, func() { app.Shell.TogglePane(state.PaneDiff) })
+				}},
 				core.Show{When: func() bool {
 					return app.DockAvailable() && (app.Shell.ToolShown(state.ToolTerminalDock) || app.DockVisible())
 				}, Then: func(*core.Scope) core.Node {
@@ -430,6 +434,91 @@ func sessionStart(cx *core.Scope, app *state.AppState, room func() core.Points, 
 			suggestions,
 		},
 	}
+}
+
+// The workspace switcher sits outside the editor so switching the draft never sends it.
+func composerWorkspace(cx *core.Scope, app *state.AppState) core.Node {
+	if !app.Workbench() {
+		return core.Group{}
+	}
+	return core.Show{When: func() bool { return app.SelectedWorkspace() != nil }, Then: func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		open := core.NewSignal(cx, false)
+		current := func() string {
+			if w := app.SelectedWorkspace(); w != nil {
+				return workspaceName(*w)
+			}
+			return ""
+		}
+		choices := func() []protocol.Workspace {
+			if !open.Get() {
+				return nil
+			}
+			var list []protocol.Workspace
+			for _, w := range app.Workspaces.Get() {
+				if !w.Archived {
+					list = append(list, w)
+				}
+			}
+			return list
+		}
+		items := core.Each(choices, func(w protocol.Workspace) string { return w.ID }, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+			id := item().ID
+			return motion.MenuItem{TestID: "composer-workspace-" + id, TextFunc: func() string {
+				w := item()
+				title := workspaceName(w)
+				if w.Branch != "" && w.Branch != title {
+					return title + " · " + w.Branch
+				}
+				return title
+			}, Checked: func() bool { return app.SelectedWorkspaceID.Get() == id },
+				OnSelect: func() {
+					open.Set(false)
+					if app.SelectedWorkspaceID.GetUntracked() != id {
+						app.SelectWorkspace(id)
+					}
+				}}
+		})
+		branch := func() string {
+			if st := app.CheckoutStatus.Get(); st != nil && st.Branch != "" {
+				if st.Branch == current() {
+					return ""
+				}
+				return st.Branch
+			}
+			if w := app.SelectedWorkspace(); w != nil && w.Branch != current() {
+				return w.Branch
+			}
+			return ""
+		}
+		return core.View{TestID: "composer-context", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Height: core.Pt(28), Margin: core.Edges{Top: 3}, MinWidth: core.Pt(0)}, Children: []core.Node{
+			motion.Menu{
+				TestID: "composer-workspace", Placement: core.PlaceTop, MaxHeight: 320, Open: open.Get,
+				OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+				LabelFunc:    func() string { return locales.NavWorkspaces(cx) + " · " + current() },
+				Trigger:      ui.Button{Style: core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pct(100), FlexShrink: core.Shrink(1)}},
+				Face:         headerMenuFace(cx, "composer-workspace-face", lucide.FolderOpen, current, open.Get),
+				Children:     []core.Node{items},
+			},
+			core.Show{When: func() bool { return branch() != "" && app.Shell.ToolShown(state.PaneTool(state.PaneDiff)) }, Then: func(cx *core.Scope) core.Node {
+				return motion.Button{TestID: "composer-branch", LabelFunc: func() string { return locales.ComposerViewDiff(cx) + " · " + branch() }, Tooltip: core.Text{ContentFunc: func() string { return locales.ComposerViewDiff(cx) }}, Selected: func() bool { return app.PaneOpen(state.PaneDiff) },
+					OnPress:   func(core.PressEvent) { app.Shell.TogglePane(state.PaneDiff) },
+					Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 6), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), CornerRadius: 6},
+					StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+					Children:  []core.Node{theme.Icon(lucide.GitBranch, 13, colors.Muted), core.Text{ContentFunc: branch, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Muted)}}}
+			}},
+		}}
+	}}
+}
+
+func workspaceName(w protocol.Workspace) string {
+	if w.Title != "" {
+		return w.Title
+	}
+	if w.Branch != "" {
+		return w.Branch
+	}
+	return w.Cwd
 }
 
 func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {

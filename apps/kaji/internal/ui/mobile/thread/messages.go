@@ -797,7 +797,7 @@ func (t *phoneThread) empty(cx *core.Scope) core.Node {
 		return len(t.Timeline.Get()) == 0 && (v == nil || v.Status.Get() == state.TimelineSynced) && len(app.Control.Requests()) == 0
 	}
 	loading := core.Show{When: func() bool { return bare() && t.Unread() }, Then: func(cx *core.Scope) core.Node { return t.HistoryLoading(cx, t.colors.Faint) }}
-	return core.Group{loading, core.Show{When: func() bool { return bare() && !t.Unread() }, Then: func(cx *core.Scope) core.Node {
+	return core.Group{loading, t.notKept(cx, bare), core.Show{When: func() bool { return bare() && !t.Unread() }, Then: func(cx *core.Scope) core.Node {
 		button := func(id string, text func() string, press func()) core.Node {
 			return phone.Button{TestID: id, Text: text, Disabled: func() bool { return !phone.Online(app) }, OnPress: press}
 		}

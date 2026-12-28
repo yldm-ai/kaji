@@ -183,7 +183,7 @@ func (s *AppState) subscribeOpenFile(cl *client.Client, cwd, path string) {
 // loadTabData loads the bytes an image or Office tab shows, unless it has them.
 func (s *AppState) loadTabData(cl *client.Client, cwd string, t OpenFileTab) {
 	doc := t.Office()
-	if !doc && !isImagePath(t.Path) || t.Data != nil {
+	if !doc && !IsImagePath(t.Path) || t.Data != nil {
 		return
 	}
 	set := func(data []byte, problem string) {
@@ -288,7 +288,8 @@ func (s *AppState) SetOfficeEdits(path, edits string) {
 	s.updateOpenTab(path, func(t *OpenFileTab) { t.Content = edits })
 }
 
-func isImagePath(path string) bool {
+// IsImagePath reports whether path has the ending of a picture that Kaji shows.
+func IsImagePath(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico":
 		return true

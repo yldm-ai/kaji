@@ -44,6 +44,7 @@ type fastTemplate struct {
 
 type cachedTpl struct {
 	tpl  *raymond.Template
+	prog *ast.Program
 	fast *fastTemplate
 }
 
@@ -66,7 +67,8 @@ func simplePathName(n ast.Node) (string, bool) {
 		return "", false
 	}
 	name := p.Parts[0]
-	if name == "this" {
+	// A name in brackets, {{[name]}}, is raymond's to read.
+	if name == "this" || strings.HasPrefix(name, "[") {
 		return "", false
 	}
 	return name, true
@@ -149,11 +151,7 @@ func compileFastProgram(prog *ast.Program, ft *fastTemplate) bool {
 	return true
 }
 
-func compileFastTemplate(body string) *fastTemplate {
-	prog, err := parser.Parse(body)
-	if err != nil {
-		return nil
-	}
+func compileFastTemplate(prog *ast.Program) *fastTemplate {
 	ft := &fastTemplate{ops: make([]tplOp, 0, len(prog.Body)*2)}
 	if !compileFastProgram(prog, ft) {
 		return nil
@@ -161,12 +159,20 @@ func compileFastTemplate(body string) *fastTemplate {
 	return ft
 }
 
-func cachedTemplate(body string) (*cachedTpl, error) {
+func cachedTemplate(body string) (ct *cachedTpl, err error) {
+	defer asTemplateError(&err)
 	tplCacheMu.RLock()
 	ct, ok := tplCache[body]
 	tplCacheMu.RUnlock()
 	if ok {
 		return ct, nil
+	}
+	prog, err := parser.Parse(body)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkTemplate(prog, false); err != nil {
+		return nil, err
 	}
 	parsed, err := raymond.Parse(body)
 	if err != nil {
@@ -176,7 +182,8 @@ func cachedTemplate(body string) (*cachedTpl, error) {
 	parsed.RegisterHelper("log", func(string) string { return "" })
 	entry := &cachedTpl{
 		tpl:  parsed,
-		fast: compileFastTemplate(body),
+		prog: prog,
+		fast: compileFastTemplate(prog),
 	}
 	tplCacheMu.Lock()
 	if existing, ok := tplCache[body]; ok {
@@ -374,7 +381,14 @@ func Render(p protocol.SavedPrompt, values map[string]string, vars map[string]st
 		if ctErr != nil {
 			return "", fmt.Errorf("prompt %s: %w", p.Name, ctErr)
 		}
-		rendered, err := ct.tpl.Exec(ctx)
+		valueChars := 0
+		for k, v := range ctx {
+			valueChars += len(k) + len(raymond.Str(v))
+		}
+		if repeatedChars(ct.prog, 1, float64(len(ctx)), float64(valueChars)) > maxRepeatedChars {
+			return "", fmt.Errorf("prompt %s: %w", p.Name, errTemplateRepeats)
+		}
+		rendered, err := execTemplate(ct.tpl, ctx)
 		if err != nil {
 			return "", fmt.Errorf("prompt %s: %w", p.Name, err)
 		}
