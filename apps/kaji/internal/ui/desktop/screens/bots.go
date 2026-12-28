@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/handorder"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
@@ -119,34 +120,37 @@ func botsHubListScreen(cx *core.Scope, app *state.AppState) core.Node {
 											if app.Workbench() {
 												glow, plate, name = core.Style{CornerRadius: 10, Hover: &core.Style{Background: ui.Alpha(colors.Text(), .06)}}, core.Style{}, colors.Text
 											}
-											return motion.Button{
-												TestID:    "bots-hub-row-" + b0.Handle,
-												LabelFunc: func() string { return item().Name },
-												OnPress:   func(core.PressEvent) { app.Bots.SelectBot(item().ID) },
-												Style:     core.Style{AlignItems: core.AlignCenter, Width: core.Pt(250), MaxWidth: core.Pct(100), Gap: 6, Padding: core.Symmetric(10, 8)}.Merge(glow),
-												Children: []core.Node{
-													core.Dynamic(func(cx *core.Scope) core.Node {
-														w := core.Points(162)
-														if len(app.Bots.Bots.Get()) <= 3 {
-															w = 230
-														}
-														return motion.Miniature([]string{"party-maker", "party-pilot", "party-scout"}[crc32.ChecksumIEEE([]byte(b0.ID))%3], w, w*1.4)
-													}),
-													core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, CornerRadius: 25, Padding: core.Symmetric(7, 14)}.Merge(plate), Children: []core.Node{
-														core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(name)},
-														core.Show{When: func() bool { return item().NeedsYouCount > 0 }, Then: func(cx *core.Scope) core.Node {
-															return motion.Badge{TextFunc: func() string { return strconv.Itoa(item().NeedsYouCount) }, Variant: ui.BadgeAccent}
+											card := func() core.Node {
+												return motion.Button{
+													TestID:    "bots-hub-row-" + b0.Handle,
+													LabelFunc: func() string { return item().Name },
+													OnPress:   func(core.PressEvent) { app.Bots.SelectBot(item().ID) },
+													Style:     core.Style{AlignItems: core.AlignCenter, Width: core.Pt(250), MaxWidth: core.Pct(100), Gap: 6, Padding: core.Symmetric(10, 8)}.Merge(glow),
+													Children: []core.Node{
+														core.Dynamic(func(cx *core.Scope) core.Node {
+															w := core.Points(162)
+															if len(app.Bots.Bots.Get()) <= 3 {
+																w = 230
+															}
+															return motion.Miniature([]string{"party-maker", "party-pilot", "party-scout"}[crc32.ChecksumIEEE([]byte(b0.ID))%3], w, w*1.4)
+														}),
+														core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, CornerRadius: 25, Padding: core.Symmetric(7, 14)}.Merge(plate), Children: []core.Node{
+															core.Text{ContentFunc: func() string { return item().Name }, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 16, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(name)},
+															core.Show{When: func() bool { return item().NeedsYouCount > 0 }, Then: func(cx *core.Scope) core.Node {
+																return motion.Badge{TextFunc: func() string { return strconv.Itoa(item().NeedsYouCount) }, Variant: ui.BadgeAccent}
+															}},
 														}},
-													}},
-													core.Text{ContentFunc: func() string { return "@" + item().Handle }, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)},
-													core.Show{When: func() bool { return item().IsPrimary }, Then: func(cx *core.Scope) core.Node {
-														return motion.Badge{TestID: "bots-hub-primary-badge", TextFunc: func() string { return locales.BotsPrimaryBadge(cx) }, Variant: ui.BadgeAccent}
-													}},
-													core.Show{When: func() bool { return strings.TrimSpace(item().Purpose) != "" }, Then: func(cx *core.Scope) core.Node {
-														return core.Text{ContentFunc: func() string { return item().Purpose }, MaxLines: 2, Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Text)}
-													}},
-												},
+														core.Text{ContentFunc: func() string { return "@" + item().Handle }, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)},
+														core.Show{When: func() bool { return item().IsPrimary }, Then: func(cx *core.Scope) core.Node {
+															return motion.Badge{TestID: "bots-hub-primary-badge", TextFunc: func() string { return locales.BotsPrimaryBadge(cx) }, Variant: ui.BadgeAccent}
+														}},
+														core.Show{When: func() bool { return strings.TrimSpace(item().Purpose) != "" }, Then: func(cx *core.Scope) core.Node {
+															return core.Text{ContentFunc: func() string { return item().Purpose }, MaxLines: 2, Style: core.Style{FontSize: 13, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Text)}
+														}},
+													},
+												}
 											}
+											return handorder.Bot(cx, app, "bots-hub", item, core.Style{MaxWidth: core.Pct(100)}, card)
 										}),
 								}}
 						},
@@ -1216,7 +1220,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 	otherBots := core.NewMemoFunc(cx, func() []protocol.Bot {
 		curBotID := item().BotID
 		var out []protocol.Bot
-		for _, b := range app.Bots.Bots.Get() {
+		for _, b := range app.Bots.SortedBots() {
 			if b.ID != curBotID {
 				out = append(out, b)
 			}

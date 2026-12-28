@@ -81,9 +81,10 @@ func (a *nameArena) allocJoinSlash(prefix string, name []byte) string {
 	return unsafe.String(unsafe.SliceData(a.slab[start:]), n)
 }
 
+// openAtDirReadOnly opens the folder name in dirFD, but none behind a link that has taken its place.
 func openAtDirReadOnly(dirFD int, name string) (int, error) {
 	for {
-		fd, err := unix.Openat(dirFD, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		fd, err := unix.Openat(dirFD, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if err != unix.EINTR {
 			return fd, err
 		}
@@ -268,12 +269,23 @@ func fillDirEntriesWorker(wg *sync.WaitGroup, dirFD int, states gitStates, items
 // listDirEntries reads dir via unix.ReadDirent and stats entries relative to dirFD via fstatat/openat,
 // fanning out independent fstatat calls across workers on larger directories while avoiding os.ReadDir's
 // allocations and redundant sort.
-func listDirEntries(dir, dirRel string, states gitStates) ([]protocol.FileEntry, error) {
-	dirFD, err := openDirReadOnly(dir)
-	if err != nil {
-		return nil, &os.PathError{Op: "open", Path: dir, Err: err}
+func listDirEntries(held *os.Root, dir, dirRel string, states gitStates) ([]protocol.FileEntry, error) {
+	var dirFD int
+	if held != nil {
+		f, err := held.Open(".")
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		dirFD = int(f.Fd())
+	} else {
+		fd, err := openDirReadOnly(dir)
+		if err != nil {
+			return nil, &os.PathError{Op: "open", Path: dir, Err: err}
+		}
+		defer unix.Close(fd)
+		dirFD = fd
 	}
-	defer unix.Close(dirFD)
 
 	bp := listDirentBufPool.Get().(*[]byte)
 	buf := *bp
@@ -346,7 +358,15 @@ func readRegularFileForSearch(path string, buf []byte, maxSize int) (data []byte
 		return nil, buf, false
 	}
 	defer unix.Close(fd)
+	return readOpenForSearch(fd, buf, maxSize)
+}
 
+// readFileForSearch is readRegularFileForSearch for a file that is open already.
+func readFileForSearch(f *os.File, buf []byte, maxSize int) (data []byte, outBuf []byte, ok bool) {
+	return readOpenForSearch(int(f.Fd()), buf, maxSize)
+}
+
+func readOpenForSearch(fd int, buf []byte, maxSize int) (data []byte, outBuf []byte, ok bool) {
 	var st unix.Stat_t
 	if err := unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Size <= 0 || st.Size > int64(maxSize) {
 		return nil, buf, false

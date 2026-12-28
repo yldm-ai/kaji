@@ -36,6 +36,32 @@ func TestTurnDiffsListsCheckpointedTurnsNewestFirst(t *testing.T) {
 	}
 }
 
+// A page read after a reconnect and the first live row behind it can come before anything is worked out again.
+func TestTurnsOfAPageBeforeALiveRow(t *testing.T) {
+	var s *AppState
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		return core.View{}
+	}, nsgotest.Idiom(core.IdiomDesktop))
+	live := func(seq int64) {
+		s.applyStreamEvent(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: "se-1", Row: &protocol.TimelineRow{SessionID: "se-1", Epoch: 1, Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "on it"}}})
+	}
+	s.SelectedSessionID.Set("se-1")
+	first := promptRow(1, "turn-a", "first", "s1", "e1", nil)
+	s.TimelineSignal("se-1").Set([]protocol.TimelineRow{first})
+	live(2)
+	if turns := s.DiffReview.Turns.Get(); len(turns) != 1 {
+		t.Fatalf("turns = %+v, want the first", turns)
+	}
+	s.Scope.Batch(func() {
+		s.TimelineSignal("se-1").Set([]protocol.TimelineRow{first, promptRow(3, "turn-b", "second", "s3", "", nil)})
+		live(4)
+	})
+	if turns := s.DiffReview.Turns.Get(); len(turns) != 2 || turns[0].TurnID != "turn-b" {
+		t.Fatalf("turns = %+v, want the one of the page as well", turns)
+	}
+}
+
 func TestReconcileTurnSelection(t *testing.T) {
 	turns := []TurnDiff{{TurnID: "turn-b"}, {TurnID: "turn-a"}}
 	if got := ReconcileTurnSelection("turn-a", turns); got != "turn-a" {

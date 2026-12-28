@@ -133,6 +133,7 @@ func (m *Manager) importProviderHistory(ctx context.Context, la *liveSession, sn
 	if err != nil || len(items) == 0 {
 		return 0
 	}
+	items = maskHistory(m.redactorFor(snap.WorkspaceID), items)
 	added := 0
 	var lastSeq int64
 	if rows, err := m.store.AppendTimelineRows(snap.ID, snap.Epoch, items); err == nil {

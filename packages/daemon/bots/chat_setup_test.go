@@ -41,8 +41,8 @@ func TestChatOfAProject(t *testing.T) {
 	allowTelegram(t, f, b, "7")
 	allowTelegram(t, f, b, "8")
 	chatSays(t, tg, "hello", "answer")
-	if got := <-turns; got.Cwd != b.Dir {
-		t.Fatalf("the bot answers in %s", got.Cwd)
+	if got := <-turns; got.Cwd != b.Dir || !strings.Contains(got.SystemPrompt, "render_visual and make_picture show stays in Kaji") || !strings.Contains(got.SystemPrompt, "save it in outbox/") {
+		t.Fatalf("the bot answers in %s with %q", got.Cwd, got.SystemPrompt)
 	}
 	p, c := chatProject(t, f), oneChat(t, f, b)
 	c, err := f.svc.SetChat(protocol.BotChatSetRequest{Address: c.Address, ProjectID: p.ID, Prompt: " Answer in one sentence. "})
@@ -57,7 +57,7 @@ func TestChatOfAProject(t *testing.T) {
 		t.Errorf("file = %v", m)
 	}
 	got := <-turns
-	for _, want := range []string{"Answer in one sentence.", `"Shop"`, p.ID, chatProjectFiles + "/inbox/", "bot_spawn_worker"} {
+	for _, want := range []string{"Answer in one sentence.", `"Shop"`, p.ID, chatProjectFiles + "/inbox/", "save it in " + chatProjectFiles + "/outbox/", "bot_spawn_worker"} {
 		if !strings.Contains(got.SystemPrompt, want) {
 			t.Errorf("%q is missing in the instructions", want)
 		}

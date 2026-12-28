@@ -68,7 +68,7 @@ const killed = "signal: killed"
 const maxReport = 4000
 
 // testBinCacheLimit bounds the persistent compiled-test cache on the rollout host. A cache larger than this no longer pays back its disk use often enough to keep.
-const testBinCacheLimit int64 = 2 << 30
+var testBinCacheLimit int64 = 2 << 30
 
 // Check vets and tests the backend and the CLI of a fetched commit as the job "backend" of ci.yml does. The tests run in a clone, because some look at the history, and with an empty home, so that they cannot reach the Kaji, the sign-ins and the settings of the person who runs the rollout.
 //
@@ -141,7 +141,7 @@ var wholeTreeTestPkgs = map[string]bool{
 }
 
 // buildEnvKeys are the go env settings that affect the compiled bytes of a test program.
-var buildEnvKeys = []string{"GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOARM", "GOARM64", "GO386", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOEXPERIMENT"}
+var buildEnvKeys = []string{"GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOARM", "GOARM64", "GO386", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOEXPERIMENT", "GOFLAGS"}
 
 // runTests is Check without the shortcut, in a clone without the files untested.
 func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, untested []string, buildDone <-chan struct{}) error {
@@ -343,9 +343,9 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 
 	// again holds what failed once, to be repeated when nothing else of the check runs.
 	type repeat struct {
-		pkg, passKey string
-		first        error
-		run          func() error
+		pkg   string
+		first error
+		run   func() error
 	}
 	var (
 		mu              sync.Mutex
@@ -497,7 +497,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 				pkgRemaining[pkg]--
 				if err != nil {
 					pkgFailedShards[pkg]++
-					again = append(again, repeat{pkg: pkg, passKey: passKey, first: err, run: test})
+					again = append(again, repeat{pkg: pkg, first: err, run: test})
 				} else if pkgRemaining[pkg] == 0 && pkgFailedShards[pkg] == 0 && passKey != "" {
 					_ = saveTestPass(passDir, passKey)
 				}
@@ -508,11 +508,14 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	_ = tests.Wait()
 	ran := time.Now()
 	vet.Wait()
-	if allCompiled && len(activeKeys) > 0 {
-		pruneTestBins(cacheDir, activeKeys, testBinCacheLimit)
-	}
 	s.log("%s: %d test programs (%d compiled, %d cached, %d unchanged) were ready after %s and ended after %s, the longest part took %s for %s, and vet %s more", short(commit), len(ready)+skippedCount, compiledCount, cachedCount, skippedCount, compiled.Sub(began).Round(time.Second), ran.Sub(began).Round(time.Second), longest.Round(time.Second), slowest, time.Since(ran).Round(time.Second))
-	// A test that fails now and then must not keep a release from everybody until the next merge. One that fails twice in a row does.
+	// The programs that are repeated still have to be there.
+	defer func() {
+		if allCompiled && len(activeKeys) > 0 {
+			pruneTestBins(cacheDir, activeKeys, testBinCacheLimit)
+		}
+	}()
+	// A test that fails now and then must not keep a release from everybody until the next merge. One that fails twice in a row does. Its package is not remembered as passed, so the next commit runs it again.
 	for _, r := range again {
 		if ctx.Err() != nil {
 			break
@@ -527,10 +530,6 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 			return err
 		}
 		s.log("the tests of %s failed once and passed when they were repeated: %v", r.pkg, r.first)
-		pkgFailedShards[r.pkg]--
-		if pkgRemaining[r.pkg] == 0 && pkgFailedShards[r.pkg] == 0 && r.passKey != "" {
-			_ = saveTestPass(passDir, r.passKey)
-		}
 	}
 	if err := context.Cause(ctx); err != nil {
 		return err

@@ -42,6 +42,10 @@ Kaji does it in another way:
 - **Making a .pptx**, with a way to point at an element of a slide. Design makes slides as an HTML page, in the look the user picks, and shows them in the browser of the app, where an element can be pointed at. In a .pptx that exists the app shows the slides and edits their text. A new file for PowerPoint that is good to edit needs layouts and masters, and an agent can write one with a skill when somebody asks for it.
 - **Running inside another terminal multiplexer** and moving chats between the two. Sessions and terminals live in the daemon already and outlast the app.
 - **Switches for the way an agent edits files, picks its tools or keeps pictures.** They belong to the agent, which has its own settings.
+- **Rewriting the output of a command before the model of Kaji's own agent reads it**, to save tokens. The model would decide on a text the command did not print. A long output loses its middle, and the model is told where the whole one is.
+- **Half filled dialogs of the settings kept after their window closes.** Kaji's settings are a page of the main window, which stays open while the user fetches a key from a website.
+- **Ignoring a click on a row that just moved under the pointer.** The sidebar holds its layout while the pointer rests on it, so its rows do not move there.
+- **Folding every project with one click, a theme tried while one moves through the list, an update at a quiet hour.** Each is a small convenience with a key or a setting of its own. Sections fold one by one, and an update restarts the daemon only after its work has ended.
 
 ## Alternatives considered
 
@@ -55,4 +59,4 @@ Kaji does it in another way:
 
 ## Verification
 
-Six readers compared the two apps by their code on 2026-12-28, without running alma. The reasons were checked against Kaji's notes and code, not against the current terms of each service.
+Six readers compared the two apps by their code on 2026-12-28, without running alma. A seventh read alma's desktop app the same day for what no text names, by the headings and comments of its files and the code where something looked new. The reasons were checked against Kaji's notes and code, not against the current terms of each service.

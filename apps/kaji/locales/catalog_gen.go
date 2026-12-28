@@ -189,6 +189,7 @@ var Parameters = map[string][]string{
 	"RepositorySessionDesc":             {"sessions"},
 	"RepositoryOutsideWorkspace":        {"path"},
 	"RepositoryNoWorkspace":             {"path"},
+	"OpenPathElsewhere":                 {"name", "host"},
 	"SessionForked":                     {"title"},
 	"TitleRegenerateConfirmTitle":       {"title"},
 	"SessionMoveHostOffline":            {"name"},
@@ -645,6 +646,7 @@ var Parameters = map[string][]string{
 	"SkillsRepoRemoveTitle":             {"name"},
 	"SessionDeleteTitle":                {"title"},
 	"SessionArchivedToast":              {"title"},
+	"HandOrder":                         {"name"},
 	"TrayOutboxCount":                   {"count"},
 	"OutboxAttachmentCount":             {"count"},
 	"OutboxSendFailed":                  {"error_"},
@@ -980,6 +982,7 @@ type Translation struct {
 	RepositorySessionDesc             func(sessions string) string
 	RepositoryOutsideWorkspace        func(path string) string
 	RepositoryNoWorkspace             func(path string) string
+	OpenPathElsewhere                 func(name string, host string) string
 	SessionForked                     func(title string) string
 	TitleRegenerateConfirmTitle       func(title string) string
 	SessionMoveHostOffline            func(name string) string
@@ -1436,6 +1439,7 @@ type Translation struct {
 	SkillsRepoRemoveTitle             func(name string) string
 	SessionDeleteTitle                func(title string) string
 	SessionArchivedToast              func(title string) string
+	HandOrder                         func(name string) string
 	TrayOutboxCount                   func(count int) string
 	OutboxAttachmentCount             func(count int) string
 	OutboxSendFailed                  func(error_ string) string
@@ -2534,6 +2538,7 @@ const (
 	textVisualCopied
 	textVisualSaveAs
 	textVisualUnavailable
+	textVisualNoBrowser
 	textVisualOpenLinkTitle
 	textVisualOpenLink
 	textWorkerTitle
@@ -6968,6 +6973,7 @@ var keyOfText = [numTexts]string{
 	"visualCopied",
 	"visualSaveAs",
 	"visualUnavailable",
+	"visualNoBrowser",
 	"visualOpenLinkTitle",
 	"visualOpenLink",
 	"workerTitle",
@@ -11400,6 +11406,7 @@ Copy HTML
 Visual HTML copied to clipboard
 Save as…
 This visual is no longer available
+No program on this computer opens web pages
 Open link in your browser?
 Open
 Worker
@@ -15832,6 +15839,7 @@ HTML をコピー
 ビジュアルの HTML をコピーしました
 名前を付けて保存…
 このビジュアルは利用できなくなりました
+このコンピューターにはWebページを開くプログラムがありません
 ブラウザーでリンクを開きますか？
 開く
 ワーカー
@@ -20264,6 +20272,7 @@ Kaji 没有麦克风或语音识别的权限。
 已复制可视化内容的 HTML
 另存为…
 此可视化内容已不可用
+此电脑上没有可打开网页的程序
 在浏览器中打开链接？
 打开
 工作进程
@@ -24003,6 +24012,7 @@ func init() {
 		i18n.MessageSpec{Key: "repositorySessionDesc", Params: []i18n.Param{{Name: "sessions", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryOutsideWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryNoWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "openPathElsewhere", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionForked", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "titleRegenerateConfirmTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionMoveHostOffline", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -24459,6 +24469,7 @@ func init() {
 		i18n.MessageSpec{Key: "skillsRepoRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionDeleteTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionArchivedToast", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "handOrder", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trayOutboxCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxAttachmentCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxSendFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
@@ -24848,6 +24859,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RepositoryNoWorkspace != nil {
 		s.RepositoryNoWorkspace = t.RepositoryNoWorkspace
+	}
+	if t.OpenPathElsewhere != nil {
+		s.OpenPathElsewhere = t.OpenPathElsewhere
 	}
 	if t.SessionForked != nil {
 		s.SessionForked = t.SessionForked
@@ -26216,6 +26230,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SessionArchivedToast != nil {
 		s.SessionArchivedToast = t.SessionArchivedToast
+	}
+	if t.HandOrder != nil {
+		s.HandOrder = t.HandOrder
 	}
 	if t.TrayOutboxCount != nil {
 		s.TrayOutboxCount = t.TrayOutboxCount
@@ -28468,6 +28485,53 @@ func (msgs Messages) RepositoryNoWorkspace(path string) string {
 			return path + " を開いているワークスペースはありません"
 		case "zh-Hans":
 			return "没有打开 " + path + " 的工作区"
+		}
+	}
+}
+
+// OpenPathElsewhere says "{name} is on this computer, but Kaji shows {host}"
+// in the language the app shows under cx.
+func OpenPathElsewhere(cx *core.Scope, name string, host string) string {
+	return For(cx).OpenPathElsewhere(name, host)
+}
+
+// OpenPathElsewhere is the package's OpenPathElsewhere in the language of msgs.
+func (msgs Messages) OpenPathElsewhere(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OpenPathElsewhere(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "openPathElsewhere", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].OpenPathElsewhere; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "openPathElsewhere", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].OpenPathElsewhere; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is on this computer, but Kaji shows " + msgs.arg(host)
+		case "ja":
+			return name + " はこのコンピューターにありますが、Kaji は " + host + " を表示しています"
+		case "zh-Hans":
+			return name + " 在这台电脑上，而 Kaji 正显示 " + host
 		}
 	}
 }
@@ -41542,6 +41606,13 @@ func VisualUnavailable(cx *core.Scope) string { return textFor(cx, textVisualUna
 
 // VisualUnavailable is the package's VisualUnavailable in the language of msgs.
 func (msgs Messages) VisualUnavailable() string { return msgs.text(textVisualUnavailable) }
+
+// VisualNoBrowser says "No program on this computer opens web pages"
+// in the language the app shows under cx.
+func VisualNoBrowser(cx *core.Scope) string { return textFor(cx, textVisualNoBrowser) }
+
+// VisualNoBrowser is the package's VisualNoBrowser in the language of msgs.
+func (msgs Messages) VisualNoBrowser() string { return msgs.text(textVisualNoBrowser) }
 
 // VisualOpenLinkTitle says "Open link in your browser?"
 // in the language the app shows under cx.
@@ -68926,6 +68997,51 @@ func SessionNothingToArchive(cx *core.Scope) string { return textFor(cx, textSes
 
 // SessionNothingToArchive is the package's SessionNothingToArchive in the language of msgs.
 func (msgs Messages) SessionNothingToArchive() string { return msgs.text(textSessionNothingToArchive) }
+
+// HandOrder says "Reorder {name}"
+// in the language the app shows under cx.
+func HandOrder(cx *core.Scope, name string) string { return For(cx).HandOrder(name) }
+
+// HandOrder is the package's HandOrder in the language of msgs.
+func (msgs Messages) HandOrder(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HandOrder(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "handOrder", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].HandOrder; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "handOrder", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].HandOrder; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Reorder " + msgs.arg(name)
+		case "ja":
+			return "「" + name + "」を並べ替える"
+		case "zh-Hans":
+			return "调整“" + name + "”的顺序"
+		}
+	}
+}
 
 // QueueOrder says "Reorder message"
 // in the language the app shows under cx.
