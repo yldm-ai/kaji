@@ -558,6 +558,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetWorktreeLister(d.git.ListWorktrees)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetAgentIdleRelease(func() time.Duration { return cfgMgr.Config().AgentIdleRelease() })
+	am.SetDisabledSkills(func(cwd string) []string { return d.profiles.SkillNames(cwd, cfgMgr.Config().DisabledSkills) })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	am.SetLimitConfig(cfgMgr.Config)
 	am.SetToolHooks(d.toolHooks)
@@ -1388,7 +1389,7 @@ func (c *wsClient) closeSend() {
 }
 
 func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
-	c.enqueueFrame(outboundFrame{msgType: msgType, data: data})
+	c.enqueueFrame(outboundFrame{msgType: msgType, data: c.forReader(msgType, data)})
 }
 
 func (c *wsClient) enqueueFrame(frame outboundFrame) {
@@ -1519,6 +1520,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			BackupModels:             true,
 			QuickReplies:             true,
 			KajiToolSearch:           true,
+			DisabledSkills:           true,
 			AgentIdle:                true,
 			SendFailedChecks:         true,
 			DispatchAttachments:      true,
@@ -2420,32 +2422,35 @@ func (d *Daemon) broadcastStreamEvent(ev *protocol.SessionStreamEvent) {
 		return
 	}
 	outMask := outboundPermMask(protocol.MsgSessionStreamEvent)
-	var envBytes []byte
-	for _, c := range subs {
-		if !c.permissions().allowsMask(outMask) {
-			continue
-		}
-		if envBytes == nil {
-			var err error
-			envBytes, err = marshalStreamEventBytes(ev)
-			if err != nil {
-				return
+	var envBytes, readerBytes []byte
+	forReaders := false
+	for _, list := range [2][]*wsClient{subs, legacy} {
+		for _, c := range list {
+			if !c.permissions().allowsMask(outMask) {
+				continue
 			}
-		}
-		c.enqueue(websocket.MessageText, envBytes)
-	}
-	for _, c := range legacy {
-		if !c.permissions().allowsMask(outMask) {
-			continue
-		}
-		if envBytes == nil {
 			var err error
-			envBytes, err = marshalStreamEventBytes(ev)
-			if err != nil {
-				return
+			if c.onlyReads() {
+				if !forReaders {
+					forReaders = true
+					if seen := readerEvent(ev); seen != nil {
+						if readerBytes, err = marshalStreamEventBytes(seen); err != nil {
+							return
+						}
+					}
+				}
+				if readerBytes != nil {
+					c.enqueue(websocket.MessageText, readerBytes)
+				}
+				continue
 			}
+			if envBytes == nil {
+				if envBytes, err = marshalStreamEventBytes(ev); err != nil {
+					return
+				}
+			}
+			c.enqueue(websocket.MessageText, envBytes)
 		}
-		c.enqueue(websocket.MessageText, envBytes)
 	}
 }
 
@@ -2596,16 +2601,16 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 }
 
 // readTransfer reads the workspace file a client downloads, the version of it that meta.Blob names or the part that meta.Length asks for, and tells the size of the whole.
-func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) (data []byte, size int64, err error) {
+func (d *Daemon) readTransfer(ctx context.Context, client *wsClient, meta protocol.FileBeginMeta) (data []byte, size int64, err error) {
 	switch {
 	case meta.Picture != "":
 		data, err = d.sessions.Pictures(meta.SessionID).Read(meta.Picture, meta.MaxSide)
 	case meta.Blob != "":
 		data, err = d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
 	case meta.Length != 0:
-		return d.files.ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
+		return d.files.Through(d.readableTo(ctx, client)).ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
 	default:
-		data, err = d.files.ReadBytes(meta.Cwd, meta.Path)
+		data, err = d.files.Through(d.readableTo(ctx, client)).ReadBytes(meta.Cwd, meta.Path)
 		if err == nil && meta.MaxSide > 0 && !providers.MovingPicture(data) {
 			// Smaller only saves time, so what cannot be scaled goes as it is.
 			if small, err := providers.ScalePicture(data, meta.MaxSide); err == nil {
@@ -2810,7 +2815,7 @@ func (d *Daemon) sendFile(client *wsClient, streamID uint32, meta protocol.FileB
 	send := func(op protocol.FileTransferOpcode, payload []byte) {
 		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(op, streamID, payload))
 	}
-	data, size, err := d.readTransfer(context.Background(), meta)
+	data, size, err := d.readTransfer(context.Background(), client, meta)
 	if err != nil {
 		send(protocol.FileOpError, []byte(err.Error()))
 		return
@@ -3488,7 +3493,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Path string `json:"path"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		res, err := d.files.Read(req.Cwd, req.Path)
+		res, err := d.files.Through(d.readableTo(ctx, client)).Read(req.Cwd, req.Path)
 		d.sendSessionReply(client, protocol.MsgFileReadResp, sm.RequestID, res, err)
 
 	case protocol.MsgFileWriteReq:
@@ -3798,9 +3803,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, proxy, pictures, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies, addresses, computer_use_asks, kaji_tool_search or agent_idle_minutes sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, pictures, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies, addresses, computer_use_asks, kaji_tool_search, disabled_skills or agent_idle_minutes sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Pictures: current.Pictures, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Pictures: current.Pictures, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, DisabledSkills: slices.Clone(current.DisabledSkills), AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)

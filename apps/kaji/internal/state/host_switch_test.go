@@ -22,6 +22,12 @@ import (
 // startSavedPhone starts a phone that has saved hosts and used host last before.
 func startSavedPhone(t *testing.T, last string, hosts ...HostEntry) (*AppState, *nsgotest.App) {
 	t.Helper()
+	return startKeepingPhone(t, "", last, hosts...)
+}
+
+// startKeepingPhone is startSavedPhone for a phone that keeps the conversations in dir.
+func startKeepingPhone(t *testing.T, dir, last string, hosts ...HostEntry) (*AppState, *nsgotest.App) {
+	t.Helper()
 	stored := func(v any) string {
 		b, err := json.Marshal(map[string]any{"version": 0, "value": v})
 		if err != nil {
@@ -35,7 +41,7 @@ func startSavedPhone(t *testing.T, last string, hosts ...HostEntry) (*AppState, 
 	}
 	var s *AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true, ConversationsDir: dir})
 		MountTestPages(s)
 		return core.View{}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Secrets(map[string]string{}),

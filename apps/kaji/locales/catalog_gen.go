@@ -305,6 +305,7 @@ var Parameters = map[string][]string{
 	"ProfileApplied":                    {"name"},
 	"ProfileAppliedToSession":           {"name"},
 	"SkillsRead":                        {"name"},
+	"SkillsStillWith":                   {"agents"},
 	"PushTestSent":                      {"count"},
 	"SearchChatsUnasked":                {"computers"},
 	"SearchChatsWarnUnknownField":       {"token"},
@@ -1095,6 +1096,7 @@ type Translation struct {
 	ProfileApplied                    func(name string) string
 	ProfileAppliedToSession           func(name string) string
 	SkillsRead                        func(name string) string
+	SkillsStillWith                   func(agents string) string
 	PushTestSent                      func(count int) string
 	SearchChatsUnasked                func(computers string) string
 	SearchChatsWarnUnknownField       func(token string) string
@@ -2155,6 +2157,8 @@ const (
 	textSettingsShowInDockDetail
 	textSettingsStartHidden
 	textSettingsPrivacy
+	textSettingsKeepConversations
+	textSettingsKeepConversationsDetail
 	textSettingsCrashReports
 	textSettingsCrashReportsDetail
 	textTailnetSignIn
@@ -3710,6 +3714,7 @@ const (
 	textArchiveUnreadable
 	textArchiveEmpty
 	textEditorWebPreviewUnavailable
+	textThreadNotKept
 	textExplorerNewFolder
 	textExplorerDuplicate
 	textExplorerToTrash
@@ -5860,6 +5865,9 @@ const (
 	textPhoneApproved
 	textPhoneAccepted
 	textPhoneNextRequest
+	textPhoneListShow
+	textPhoneListHide
+	textPhoneListResize
 	textPhoneTeam
 	textPhHostsEmpty
 	textPhHostsEmptyDetail
@@ -6583,6 +6591,8 @@ var keyOfText = [numTexts]string{
 	"settingsShowInDockDetail",
 	"settingsStartHidden",
 	"settingsPrivacy",
+	"settingsKeepConversations",
+	"settingsKeepConversationsDetail",
 	"settingsCrashReports",
 	"settingsCrashReportsDetail",
 	"tailnetSignIn",
@@ -8138,6 +8148,7 @@ var keyOfText = [numTexts]string{
 	"archiveUnreadable",
 	"archiveEmpty",
 	"editorWebPreviewUnavailable",
+	"threadNotKept",
 	"explorerNewFolder",
 	"explorerDuplicate",
 	"explorerToTrash",
@@ -10288,6 +10299,9 @@ var keyOfText = [numTexts]string{
 	"phoneApproved",
 	"phoneAccepted",
 	"phoneNextRequest",
+	"phoneListShow",
+	"phoneListHide",
+	"phoneListResize",
 	"phoneTeam",
 	"phHostsEmpty",
 	"phHostsEmptyDetail",
@@ -11009,6 +11023,8 @@ Show Kaji in the Dock
 Without it, Kaji is in the menu bar only, and not in the app switcher.
 Start without a window at login
 Privacy
+Keep conversations on this device
+You can read the last messages while a computer is offline. Turning this off deletes them.
 Send crash reports
 Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.
 Sign in to Tailscale
@@ -12564,6 +12580,7 @@ This archive holds too many files to list.
 This archive could not be read.
 This archive is empty.
 Web preview is not available on this device.
+This conversation is not on this device yet. Open it once while the computer is online.
 New folder
 Duplicate
 It goes to the trash.
@@ -14714,6 +14731,9 @@ Always allowed
 Approved
 Accepted
 Next request
+Show the list
+Hide the list
+Change the width of the list
 Team
 No hosts yet
 Add a computer that runs Kaji to see its load and give it work.
@@ -15435,6 +15455,8 @@ Dock に Kaji を表示
 オフにすると、Kaji はメニューバーだけに表示され、アプリスイッチャーにも出ません。
 ログイン時はウインドウを開かずに起動
 プライバシー
+この端末に会話を保存
+コンピュータがオフラインの間も最近のメッセージを読めます。オフにすると削除されます。
 クラッシュレポートを送信
 アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。
 Tailscale にログイン
@@ -16990,6 +17012,7 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 このアーカイブを読み取れませんでした。
 このアーカイブは空です。
 このデバイスでは Web プレビューを利用できません。
+この会話はまだこの端末にありません。コンピュータがオンラインのときに一度開いてください。
 新規フォルダ
 複製
 ゴミ箱に移動します。
@@ -19140,6 +19163,9 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 承認しました
 検収しました
 次のリクエスト
+一覧を表示
+一覧を隠す
+一覧の幅を変更
 チーム
 ホストはまだありません
 Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。
@@ -19861,6 +19887,8 @@ Kaji
 关闭后，Kaji 只在菜单栏显示，也不会出现在应用切换器中。
 登录时启动后不打开窗口
 隐私
+在此设备上保留对话
+电脑离线时仍可阅读最近的消息。关闭后会立即删除。
 发送崩溃报告
 报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。
 登录 Tailscale
@@ -21416,6 +21444,7 @@ Kaji 会选择一个可用的快速模型
 无法读取这个压缩包。
 这个压缩包是空的。
 此设备不支持网页预览。
+此设备上还没有这个对话。请在电脑在线时打开一次。
 新建文件夹
 创建副本
 会移到废纸篓。
@@ -23566,6 +23595,9 @@ Dock 图标
 已批准
 已验收
 下一个请求
+显示列表
+隐藏列表
+调整列表宽度
 团队
 还没有主机
 添加一台运行 Kaji 的电脑，即可查看负载并分配工作。
@@ -24087,6 +24119,7 @@ func init() {
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileAppliedToSession", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRead", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "skillsStillWith", Params: []i18n.Param{{Name: "agents", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "searchChatsUnasked", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
@@ -25163,6 +25196,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SkillsRead != nil {
 		s.SkillsRead = t.SkillsRead
+	}
+	if t.SkillsStillWith != nil {
+		s.SkillsStillWith = t.SkillsStillWith
 	}
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
@@ -35826,6 +35862,30 @@ func SettingsPrivacy(cx *core.Scope) string { return textFor(cx, textSettingsPri
 // SettingsPrivacy is the package's SettingsPrivacy in the language of msgs.
 func (msgs Messages) SettingsPrivacy() string { return msgs.text(textSettingsPrivacy) }
 
+// SettingsKeepConversations says "Keep conversations on this device"
+// in the language the app shows under cx.
+//
+// Switch of the phone and tablet app.
+func SettingsKeepConversations(cx *core.Scope) string {
+	return textFor(cx, textSettingsKeepConversations)
+}
+
+// SettingsKeepConversations is the package's SettingsKeepConversations in the language of msgs.
+func (msgs Messages) SettingsKeepConversations() string {
+	return msgs.text(textSettingsKeepConversations)
+}
+
+// SettingsKeepConversationsDetail says "You can read the last messages while a computer is offline. Turning this off deletes them."
+// in the language the app shows under cx.
+func SettingsKeepConversationsDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsKeepConversationsDetail)
+}
+
+// SettingsKeepConversationsDetail is the package's SettingsKeepConversationsDetail in the language of msgs.
+func (msgs Messages) SettingsKeepConversationsDetail() string {
+	return msgs.text(textSettingsKeepConversationsDetail)
+}
+
 // SettingsCrashReports says "Send crash reports"
 // in the language the app shows under cx.
 func SettingsCrashReports(cx *core.Scope) string { return textFor(cx, textSettingsCrashReports) }
@@ -38004,6 +38064,51 @@ func (msgs Messages) SkillsRead(name string) string {
 			return name + " を読む"
 		case "zh-Hans":
 			return "阅读 " + name
+		}
+	}
+}
+
+// SkillsStillWith says "{agents} still finds it"
+// in the language the app shows under cx.
+func SkillsStillWith(cx *core.Scope, agents string) string { return For(cx).SkillsStillWith(agents) }
+
+// SkillsStillWith is the package's SkillsStillWith in the language of msgs.
+func (msgs Messages) SkillsStillWith(agents string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsStillWith(agents))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "skillsStillWith", agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SkillsStillWith; f != nil {
+					return f(agents)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "skillsStillWith", agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SkillsStillWith; f != nil {
+					return f(agents)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agents) + " still finds it"
+		case "ja":
+			return agents + " は引き続き参照します"
+		case "zh-Hans":
+			return agents + " 仍会读取"
 		}
 	}
 }
@@ -59144,6 +59249,15 @@ func (msgs Messages) FileOfflineUnavailable(path string) string {
 		}
 	}
 }
+
+// ThreadNotKept says "This conversation is not on this device yet. Open it once while the computer is online."
+// in the language the app shows under cx.
+//
+// Shown in place of the messages of a conversation while its computer does not answer.
+func ThreadNotKept(cx *core.Scope) string { return textFor(cx, textThreadNotKept) }
+
+// ThreadNotKept is the package's ThreadNotKept in the language of msgs.
+func (msgs Messages) ThreadNotKept() string { return msgs.text(textThreadNotKept) }
 
 // ExplorerNewFolder says "New folder"
 // in the language the app shows under cx.
@@ -92055,6 +92169,27 @@ func (msgs Messages) PhoneWaitingElsewhere(count int) string {
 		}
 	}
 }
+
+// PhoneListShow says "Show the list"
+// in the language the app shows under cx.
+func PhoneListShow(cx *core.Scope) string { return textFor(cx, textPhoneListShow) }
+
+// PhoneListShow is the package's PhoneListShow in the language of msgs.
+func (msgs Messages) PhoneListShow() string { return msgs.text(textPhoneListShow) }
+
+// PhoneListHide says "Hide the list"
+// in the language the app shows under cx.
+func PhoneListHide(cx *core.Scope) string { return textFor(cx, textPhoneListHide) }
+
+// PhoneListHide is the package's PhoneListHide in the language of msgs.
+func (msgs Messages) PhoneListHide() string { return msgs.text(textPhoneListHide) }
+
+// PhoneListResize says "Change the width of the list"
+// in the language the app shows under cx.
+func PhoneListResize(cx *core.Scope) string { return textFor(cx, textPhoneListResize) }
+
+// PhoneListResize is the package's PhoneListResize in the language of msgs.
+func (msgs Messages) PhoneListResize() string { return msgs.text(textPhoneListResize) }
 
 // PhoneTeam says "Team"
 // in the language the app shows under cx.

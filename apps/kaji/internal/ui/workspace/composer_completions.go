@@ -511,7 +511,7 @@ func ComposerTriggers(cx *core.Scope, app *state.AppState) []chat.Trigger {
 				Sessions:  app.SessionRefCandidates,
 				Commands:  app.Commands.GetUntracked(),
 				Prompts:   app.Prompts.Candidates,
-				Skills:    app.Skills.GetUntracked(),
+				Skills:    app.SkillsInUse(),
 			}
 			if trigger == triggerMention {
 				cwd := ""

@@ -245,6 +245,22 @@ func (s Source) build(ctx context.Context, commit, dir string) (Build, error) {
 // lostEntry matches what the go command says when an entry of its cache went away while it was in use, such as in a cleanup.
 var lostEntry = regexp.MustCompile(`[/\\][0-9a-f]{64}-[ad]: (no such file or directory|The system cannot find)`)
 
+// notInStd matches what the go command says of a package of the standard library that it does not find, with the directory where it should be.
+var notInStd = regexp.MustCompile(`(?m)package \S+ is not in std \((.+)\)\r?$`)
+
+// lostCache reports whether text, what a go command said, comes from a cache that was cleaned while it was in use. The go command also keeps an index of each package of the standard library there, and calls a package "not in std" when it cannot write that index. Such a package is still on disk, unlike one that a commit imports by a wrong name.
+func lostCache(text string) bool {
+	if lostEntry.MatchString(text) {
+		return true
+	}
+	for _, m := range notInStd.FindAllStringSubmatch(text, -1) {
+		if files, _ := filepath.Glob(filepath.Join(m[1], "*.go")); len(files) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // onceMore runs work, and again when it failed for something that says nothing about the commit, because nobody would try it again before the next merge. That is a command that the system killed, most likely because memory ran out, after which only one command runs at a time, and an entry that the cache of Go lost during the build.
 func (s Source) onceMore(ctx context.Context, commit string, work func(Source) error) error {
 	err := work(s)
@@ -254,7 +270,7 @@ func (s Source) onceMore(ctx context.Context, commit string, work func(Source) e
 	case strings.Contains(err.Error(), killed):
 		s.log("the system killed a command of %s, most likely for its memory; it starts once more with one command at a time: %v", short(commit), err)
 		s.memory = devrelease.SingleLane()
-	case lostEntry.MatchString(err.Error()):
+	case lostCache(err.Error()):
 		s.log("the Go cache lost an entry that %s needed; it starts once more: %v", short(commit), err)
 	default:
 		return err

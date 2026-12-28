@@ -314,7 +314,7 @@ func (d *Daemon) handleKilnRPC(ctx context.Context, client *wsClient, sm protoco
 			d.sendSessionReply(client, protocol.MsgKilnReadModelResp, sm.RequestID, nil, wrapKilnError(err))
 			return true
 		}
-		data, totalSize, eof, err := kiln.ReadModelChunk(req.Path, req.Offset, req.Limit)
+		data, totalSize, eof, err := d.readKilnModel(ctx, client, req)
 		if err != nil {
 			d.sendSessionReply(client, protocol.MsgKilnReadModelResp, sm.RequestID, nil, wrapKilnError(err))
 			return true

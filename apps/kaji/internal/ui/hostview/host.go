@@ -70,7 +70,10 @@ func StateOf(app *state.AppState, h state.HostEntry) State {
 		case "connecting":
 			return State{Connecting: true}
 		}
-		return State{Since: app.LostAt.Get()}
+		if since := app.LostAt.Get(); !since.IsZero() {
+			return State{Since: since}
+		}
+		return State{Since: app.PhoneCopy.ListAt()}
 	}
 	remote, ok := app.RemoteSessions.Get()[h.ID]
 	switch {
