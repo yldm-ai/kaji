@@ -16,7 +16,7 @@ var (
 		reflect.TypeOf(protocol.CICheck{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.ForgeInfo{}).NumField() == 6
 	checkoutStatusEventFastDecode = reflect.TypeOf(protocol.CheckoutStatusEvent{}).NumField() == 2 && checkoutStatusFastDecode
-	workspaceFastDecode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 43 && checkoutStatusFastDecode
+	workspaceFastDecode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 45 && checkoutStatusFastDecode
 	sessionSnapshotFastDecode     = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&

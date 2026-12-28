@@ -28,6 +28,13 @@ func TestAssignTopics(t *testing.T) {
 	}
 }
 
+func TestTopicNameKeepsItsOwnMarks(t *testing.T) {
+	got := assignTopics([]sortedTopic{{Name: "**C#**", Items: []int{1}}, {Name: "\".NET\"", Items: []int{2}}}, nil, 2, 2)
+	if want := []string{"C#", ".NET"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestTopicsAnswerAboutOtherWorkspacesIsRefused(t *testing.T) {
 	for _, n := range []int{0, -1, 4} {
 		if errs := validateTopics(3)(&topicsReply{Topics: []sortedTopic{{Name: "A", Items: []int{1, n}}}}); len(errs) == 0 {

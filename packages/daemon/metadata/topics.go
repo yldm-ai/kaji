@@ -145,8 +145,9 @@ func assignTopics(topics []sortedTopic, known []string, room, count int) []strin
 		if len(topic.Items) == 0 {
 			continue
 		}
-		name := strings.TrimRight(strings.Trim(protocol.CleanTopic(topic.Name), "\"'`“”‘’「」『』*#"), ".。")
-		if name = strings.TrimSpace(name); name == "" || utf8.RuneCountInString(name) > protocol.MaxTopicRunes {
+		// Marks and quotes around the name go, but not the front of ".NET" or the end of "C#".
+		name := strings.TrimRight(strings.TrimLeft(protocol.CleanTopic(topic.Name), "\"'`“”‘’「」『』*# "), "\"'`“”‘’「」『』*.。 ")
+		if name == "" || utf8.RuneCountInString(name) > protocol.MaxTopicRunes {
 			continue
 		}
 		if i := slices.IndexFunc(names, func(have string) bool { return strings.EqualFold(have, name) }); i >= 0 {
