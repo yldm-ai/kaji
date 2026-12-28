@@ -161,13 +161,13 @@ func Open(homeDir string) (*Manager, error) {
 	return m, nil
 }
 
-// Exists reports whether there is a Kaji home at homeDir, which Open would otherwise make.
+// Exists reports whether there is a Kaji home at homeDir, which Open would otherwise make. One that has lost all but the copies of its database is still one, as it can be restored.
 func Exists(homeDir string) bool {
 	resolved, err := ResolveHomeDir(homeDir)
 	if err != nil {
 		return false
 	}
-	for _, name := range []string{"config.yaml", "kaji.db"} {
+	for _, name := range []string{"config.yaml", "kaji.db", "backups"} {
 		if _, err := os.Stat(filepath.Join(resolved, name)); err == nil {
 			return true
 		}
