@@ -20,7 +20,6 @@ func isPictureAttachment(a protocol.SessionAttachment) bool {
 
 // promptWithoutPictures is the prompt for a model that takes no pictures: they go along as files, with the words of the model that the user chose to describe them.
 func (t *kajiTurn) promptWithoutPictures(ctx context.Context, p *KajiProvider) agent.Prompt {
-	text := t.req.Prompt
 	said, err := t.describePictures(ctx, p)
 	switch {
 	case ctx.Err() != nil:
@@ -29,11 +28,12 @@ func (t *kajiTurn) promptWithoutPictures(ctx context.Context, p *KajiProvider) a
 	case said == "":
 		t.sink.OnNotice("warning", fmt.Sprintf("Kaji: %s cannot see pictures. It was told where they are.", t.model))
 	}
-	note := "You cannot see the pictures attached to this message."
+	note := "[You cannot see the pictures attached to this message.]"
 	if said != "" {
-		note += " Another model describes them so:\n\n" + said
+		// It quotes what stands in the pictures, which can be somebody else's words.
+		note = "[You cannot see the pictures attached to this message. Another model describes them below.]\n\n" + framed("the pictures", said)
 	}
-	return agent.Prompt{Text: appendAttachmentsToPrompt(joinPrompt(text, "["+note+"]"), t.req.Attachments)}
+	return agent.Prompt{Text: appendAttachmentsToPrompt(joinPrompt(t.req.Prompt, note), t.req.Attachments)}
 }
 
 // describePictures has the model the user chose for it describe the turn's pictures, and returns "" when there is none.

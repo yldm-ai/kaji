@@ -11,7 +11,7 @@ Kaji's own agent claimed for every model that it takes pictures and sent them al
 - Whether a model takes pictures is known, not known, or said by the user (`AgentModelDefinition.Pictures`, `ModelFacts.Pictures`). The model lists of Anthropic, OpenRouter, Vercel and Mistral tell it, and so does Ollama. What the user says comes first.
 - A model of which nobody knows gets the pictures as before. One that is known not to take them gets none: it is told that there are pictures and where, and the conversation says so.
 - The composer warns before such a message is sent, and the settings and `kaji provider models` name the models.
-- The user can choose a model of the same service that describes pictures for the others. It is one short turn without commands before the real one, its cost counts for the turn, and its words are marked as another model's.
+- The user can choose a model of the same service that describes pictures for the others. Its words stand in the tags of untrusted text, as it quotes what is written in a picture. It is one short turn without commands before the real one, its cost counts for the turn, and its words are marked as another model's.
 
 ## Alternatives considered
 
