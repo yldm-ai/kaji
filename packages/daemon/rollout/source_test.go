@@ -323,6 +323,65 @@ func TestCheckReusesUnchangedTestBinaries(t *testing.T) {
 	}
 }
 
+// What passed is only remembered for a package when it passed at once, and with the build tags it was compiled with.
+func TestCheckRemembersOnlyWhatPassedAtOnce(t *testing.T) {
+	origin, run := newOrigin(t)
+	write := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(origin, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", name)
+		return run("rev-parse", "HEAD")
+	}
+	runs := filepath.Join(t.TempDir(), "runs")
+	write("go.work", "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n")
+	write("packages/daemon/go.mod", "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n")
+	write("packages/daemon/tagged/tagged_test.go", "//go:build special\n\npackage tagged\n\nimport \"testing\"\n\nfunc TestTagged(t *testing.T) { t.Fatal(\"it fails with the tag\") }\n")
+	write("packages/daemon/tagged/plain_test.go", "package tagged\n\nimport \"testing\"\n\nfunc TestPlain(t *testing.T) {}\n")
+	write("packages/daemon/other/other_test.go", "package other\n\nimport \"testing\"\n\nfunc TestOther(t *testing.T) {}\n")
+	// It fails in the first of each two runs.
+	first := write("packages/daemon/moody/moody_test.go", fmt.Sprintf("package moody\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMoody(t *testing.T) {\n\tran, _ := os.ReadFile(%q)\n\tif err := os.WriteFile(%q, append(ran, '.'), 0o600); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif len(ran) == 0 {\n\t\tt.Fatal(\"it is moody\")\n\t}\n}\n", runs, runs))
+	second := write("packages/daemon/other/more_test.go", "package other\n\nimport \"testing\"\n\nfunc TestMore(t *testing.T) {}\n")
+	third := write("packages/daemon/other/more_test.go", "package other\n\nimport \"testing\"\n\nfunc TestMore(t *testing.T) { _ = 1 }\n")
+
+	// The cache is over its limit after every check. A program that is repeated is still there.
+	limit := testBinCacheLimit
+	testBinCacheLimit = 1
+	t.Cleanup(func() { testBinCacheLimit = limit })
+	var logged string
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"), Log: func(format string, args ...any) { logged += fmt.Sprintf(format, args...) + "\n" }}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(t.Context(), first); err != nil || !strings.Contains(logged, "moody failed once") {
+		t.Fatalf("a test that fails once: %v, logged %q", err, logged)
+	}
+	if left, err := os.ReadDir(filepath.Join(s.Dir, "test-bins")); err != nil || len(left) != 0 {
+		t.Errorf("the cache was not trimmed: %v, %v", left, err)
+	}
+	for i, commit := range []string{second, third} {
+		logged = ""
+		if err := s.Check(t.Context(), commit); err != nil {
+			t.Fatal(err)
+		}
+		// Once it passed at the first try, it is unchanged.
+		if ran, err := os.ReadFile(runs); err != nil || len(ran) != 3 {
+			t.Errorf("commit %d after it: it ran %d times, %v, logged %q", i+1, len(ran), err, logged)
+		}
+	}
+
+	t.Setenv("GOFLAGS", "-tags=special")
+	if err := s.Check(t.Context(), second); err == nil || !strings.Contains(err.Error(), "it fails with the tag") {
+		t.Errorf("with a build tag that breaks an unchanged package: %v", err)
+	}
+}
+
 func TestCheckIncludesKajiStage(t *testing.T) {
 	if !tested("apps/kaji/tools/kaji-stage/main.go") {
 		t.Fatal("kaji-stage is not included in the check inputs")
