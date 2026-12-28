@@ -103,7 +103,7 @@ func followEvents(ctx context.Context, path, cursor string, asJSON bool, out, lo
 			lineBuf = fmt.Appendf(lineBuf, "  %-8s  ", strings.ToUpper(e.Event.Severity))
 			lineBuf = append(lineBuf, e.Event.Type...)
 			lineBuf = append(lineBuf, "  "...)
-			lineBuf = append(lineBuf, cmdutil.OneLine(e.Event.Summary, 1000)...)
+			lineBuf = append(lineBuf, cmdutil.PlainText(cmdutil.OneLine(e.Event.Summary, 1000))...)
 			lineBuf = append(lineBuf, '\n')
 			_, err := out.Write(lineBuf)
 			return err

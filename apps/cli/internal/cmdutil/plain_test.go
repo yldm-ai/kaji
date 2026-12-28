@@ -1,0 +1,74 @@
+//go:build !js
+
+package cmdutil
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"testing"
+)
+
+// hostile is what an agent could write to fill the clipboard, change the title, go back over what was printed and hide the rest. Its last sequence begins with a single character, without which "2J" is harmless text.
+const hostile = "ok\x1b]52;c;Y3VybA==\x07\x1b]0;root\x1b\\\x1b[2K\x1b[1A\rfine\u009b2J\x7f\n"
+
+func TestTextOfOthersDrivesNoTerminal(t *testing.T) {
+	if got := PlainText(hostile); got != "okfine2J\n" {
+		t.Errorf("text became %q", got)
+	}
+	if got := PlainText("a\tb\n字 é"); got != "a\tb\n字 é" {
+		t.Errorf("harmless text became %q", got)
+	}
+	var chunks string
+	for _, r := range hostile {
+		chunks += PlainChunk(string(r))
+	}
+	if strings.ContainsFunc(chunks, drives) || !strings.HasSuffix(chunks, "\n") {
+		t.Errorf("text in parts became %q", chunks)
+	}
+	if got := OneLine("rm \x1b]0;-rf ~\x07\r\nx", 40); got != "rm \x1b]0;-rf ~\x07 x" {
+		t.Errorf("one line hides a part: %q", got)
+	}
+	if got := colorsOnly("\x1b[1;31mred\x1b[0m\r\n" + hostile + "字\x1b[?25l"); got != "\x1b[1;31mred\x1b[0m\nokfine2J\n字" {
+		t.Errorf("output with colors became %q", got)
+	}
+}
+
+// TestTablesDriveNoTerminal keeps the caller's rows as they are.
+func TestTablesDriveNoTerminal(t *testing.T) {
+	rows := [][]string{{"1", "plain"}, {"2", hostile}}
+	var b strings.Builder
+	writeTable(&b, []string{"ID", "TITLE"}, rows)
+	if strings.ContainsFunc(b.String(), drives) || !strings.Contains(b.String(), "2   okfine") {
+		t.Errorf("the table is %q", b.String())
+	}
+	if rows[1][1] != hostile {
+		t.Error("the rows of the caller were changed")
+	}
+}
+
+// TestPrintedForPeople filters whatever a command prints, and gives the output back after it, also when printing ends early.
+func TestPrintedForPeople(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	before := os.Stdout
+	func() {
+		defer func() { _ = recover() }()
+		filtered(w, func() {
+			fmt.Print("\x1b[32mTitle: ", hostile, "last line")
+			panic("early")
+		})
+	}()
+	if os.Stdout != before {
+		t.Fatal("the output is not given back")
+	}
+	_ = w.Close()
+	got, err := io.ReadAll(r)
+	if err != nil || string(got) != "\x1b[32mTitle: okfine2J\nlast line\x1b[0m" {
+		t.Fatalf("printed %q %v", got, err)
+	}
+}
