@@ -287,7 +287,7 @@ var (
 		reflect.TypeOf(protocol.WorktreeRemovalError{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.UntrustedWorkspaceSource{}).NumField() == 4 &&
 		checkoutStatusFastEncode
-	projectFastEncode = reflect.TypeOf(protocol.Project{}).NumField() == 18 &&
+	projectFastEncode = reflect.TypeOf(protocol.Project{}).NumField() == 19 &&
 		reflect.TypeOf(protocol.ScriptConfig{}).NumField() == 9
 )
 
@@ -2542,7 +2542,7 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 }
 
 func appendProjectJSONFast(dst []byte, p *protocol.Project) ([]byte, bool) {
-	if !projectFastEncode || p.Cleanup != nil {
+	if !projectFastEncode || p.Cleanup != nil || p.Agent != (protocol.ProjectAgent{}) {
 		return dst, false
 	}
 	var ok bool

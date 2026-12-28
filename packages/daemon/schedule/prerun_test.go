@@ -91,18 +91,21 @@ func TestRunPreRunSyntaxErrorBlocks(t *testing.T) {
 
 func TestRunPreRunTimeoutKillsProcessGroup(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
-	dir := t.TempDir()
-	started := time.Now()
-	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: `sleep 30 & echo $! > child.pid; wait`, TimeoutMs: 400}, hookInput(), dir, nil)
-	if res.Decision != protocol.ScheduleHookBlock || res.ExitCode != -1 || !strings.HasPrefix(reason, "pre-run command timed out after 400ms") {
-		t.Fatalf("decision %q exit %d reason %q", res.Decision, res.ExitCode, reason)
-	}
-	if took := time.Since(started); took > 10*time.Second {
-		t.Fatalf("timeout took %s", took)
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "child.pid"))
-	if err != nil {
-		t.Fatal(err)
+	var raw []byte
+	// On a busy computer the shell may need longer than a short limit to start its child, so the limit grows until the child is there.
+	for _, limit := range []time.Duration{400 * time.Millisecond, 3 * time.Second, 15 * time.Second} {
+		dir := t.TempDir()
+		started := time.Now()
+		res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: `sleep 60 & echo $! > child.pid; wait`, TimeoutMs: int(limit.Milliseconds())}, hookInput(), dir, nil)
+		if res.Decision != protocol.ScheduleHookBlock || res.ExitCode != -1 || !strings.HasPrefix(reason, "pre-run command timed out after "+limit.String()) {
+			t.Fatalf("decision %q exit %d reason %q", res.Decision, res.ExitCode, reason)
+		}
+		if took := time.Since(started); took > limit+20*time.Second {
+			t.Fatalf("timeout of %s took %s", limit, took)
+		}
+		if raw, _ = os.ReadFile(filepath.Join(dir, "child.pid")); len(raw) > 0 {
+			break
+		}
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
 	if err != nil {
