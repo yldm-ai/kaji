@@ -9533,6 +9533,8 @@ shellAgentConnected:
   message: "接続成功・モデルから応答がありました"
 shellAgentFailed:
   message: "応答がありません。ログイン、モデルの権限、ネットワークを確認して再試行してください。"
+shellAgentLimit:
+  message: "{agent} のアカウントは利用上限に達しています。"
 shellAgentTimeout:
   message: "タイムアウトしました。ネットワークを確認して再試行してください。"
 shellAgentUnexpected:
@@ -10293,6 +10295,8 @@ agentAccountAdd:
   message: "追加"
 agentAccountFolder:
   message: "フォルダ"
+agentAccountFolderFailed:
+  message: "このアカウントのフォルダを作成できませんでした。空き容量とホームフォルダの権限を確認してください。"
 shellAgentNoBot:
   message: "プロバイダー設定で NSGo Bot への接続を設定してから更新してください。"
 forgeCliNotInstalled:

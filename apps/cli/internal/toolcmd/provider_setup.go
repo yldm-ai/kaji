@@ -268,6 +268,9 @@ var verifyReasons = map[string]string{
 	protocol.VerifyTimeout:     "it did not answer in time",
 	protocol.VerifyFailed:      "the check failed; it may be signed out or its service unreachable",
 	protocol.VerifyUnexpected:  "it answered something else than asked for",
+	protocol.VerifySignIn:      "it is not signed in, or its key was refused",
+	protocol.VerifyNoCredit:    "its account has no credit left",
+	protocol.VerifyLimit:       "its account reached its usage limit",
 }
 
 func newProviderVerifyCmd() *cobra.Command {

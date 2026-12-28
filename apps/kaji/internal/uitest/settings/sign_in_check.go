@@ -24,6 +24,7 @@ case "$1" in
 --version) echo "2.1.358 (Claude Code)";;
 auth)
   if [ -e "$KAJI_TEST_ACCOUNT/account" ]; then echo '{"loggedIn": true}'; exit 0; fi
+  if [ "$2" = login ]; then echo 'This account has been disabled.'; exit 1; fi
   echo '{"loggedIn": false}'; exit 1;;
 *) exit 1;;
 esac
@@ -49,6 +50,24 @@ func SignInCheck(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cl := fixture.DialTestDaemon(t, d)
+	// Claude Code is the only agent: another one that this computer has would take over new work, as Claude Code is not signed in.
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents, err := cl.ListProviders(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Providers = map[string]protocol.ProviderUserConf{}
+	for _, p := range agents {
+		if p.Provider != "claude" {
+			cfg.Providers[p.Provider] = protocol.ProviderUserConf{Disabled: true}
+		}
+	}
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
 	// A short neutral path keeps the machine's temp directory out of screenshots.
 	dir, err := os.MkdirTemp("/tmp", "sign-in-check-")
 	if err != nil {
@@ -85,6 +104,17 @@ func SignInCheck(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("sign-in-check/agent-details")
+
+	// A refused sign-in keeps the terminal, as only the agent's command says why.
+	app.Press("id:onboarding-agent-login")
+	app.WaitFor("id:provider-detail-dialog >> text:"+texts.ShellAgentNotSignedIn(), 10*time.Second)
+	if !app.Exists("id:onboarding-login-terminal") {
+		t.Error("the terminal of a refused sign-in is gone with its reason")
+	}
+	app.Settle()
+	app.Screenshot("sign-in-check/refused")
+	app.Press("id:onboarding-agent-close-login")
+	app.WaitForGone("id:onboarding-login-terminal", 3*time.Second)
 
 	if err := os.WriteFile(filepath.Join(account, "account"), nil, 0o600); err != nil {
 		t.Fatal(err)

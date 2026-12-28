@@ -9777,6 +9777,8 @@ shellAgentConnected:
   message: "Connected · Model replied"
 shellAgentFailed:
   message: "No response. Check sign-in, model access and the network, then retry."
+shellAgentLimit:
+  message: "{agent} has reached the usage limit of its account."
 shellAgentTimeout:
   message: "Request timed out. Check the network and retry."
 shellAgentUnexpected:
@@ -10541,6 +10543,8 @@ agentAccountAdd:
   message: "Add"
 agentAccountFolder:
   message: "Folder"
+agentAccountFolderFailed:
+  message: "The folder for this account could not be made. Check the free space and your rights in the home folder."
 shellAgentNoBot:
   message: "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 forgeCliNotInstalled:

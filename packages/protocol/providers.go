@@ -262,7 +262,33 @@ const (
 	VerifyTimeout     = "timeout"
 	VerifyFailed      = "failed"
 	VerifyUnexpected  = "unexpected"
+	// VerifySignIn is an agent that is not signed in or whose key was refused, VerifyNoCredit one whose account has no credit left, and VerifyLimit one whose account used up its quota for now.
+	VerifySignIn   = "sign_in"
+	VerifyNoCredit = "no_credit"
+	VerifyLimit    = "limit"
 )
+
+const (
+	providerErrPrefix = "provider_"
+	// ProviderErrSignIn is an agent that is not signed in or whose key was refused.
+	ProviderErrSignIn = providerErrPrefix + "sign_in"
+	// ProviderErrAccountFolder is a further account whose folder could not be made.
+	ProviderErrAccountFolder = providerErrPrefix + "account_folder"
+)
+
+// ProviderError says why a provider or an account of it was refused. Code names the reason and Message keeps the words of the agent or the system.
+type ProviderError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *ProviderError) Error() string { return e.Message }
+
+// IsProviderErrorCode reports whether code is one of a ProviderError.
+func IsProviderErrorCode(code string) bool { return strings.HasPrefix(code, providerErrPrefix) }
+
+// MaxProviderAccountName bounds the name of an account in characters, as every list of agents shows it.
+const MaxProviderAccountName = 40
 
 // ProviderTargetRequest addresses one provider. Force bypasses cached results (update checks). Cwd makes a refresh answer with the models and modes of a session in that directory.
 type ProviderTargetRequest struct {

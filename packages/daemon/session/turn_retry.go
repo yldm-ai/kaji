@@ -64,6 +64,21 @@ func (m *Manager) failureCode(la *liveSession, err error) string {
 	return ""
 }
 
+// RefusalReason names why the account behind an agent refused a request, in the words of protocol.ProviderVerification, "" for a failure of another kind.
+func RefusalReason(err error) string {
+	text := err.Error()
+	if isBillingDepletionText(text) {
+		return protocol.VerifyNoCredit
+	}
+	if _, limited := classifyUsageLimit(err, nil, time.Now()); limited && (isAccountLimitText(text) || !providers.IsPassingError(text)) {
+		return protocol.VerifyLimit
+	}
+	if providers.IsSignInError(err) {
+		return protocol.VerifySignIn
+	}
+	return ""
+}
+
 // failedTurnRow is the error row of a turn that failed with err on provider. The caller does not hold la.mu.
 func (m *Manager) failedTurnRow(la *liveSession, turnID string, err error, provider string) protocol.TimelineItem {
 	item := turnErrorItem(turnID, err)
