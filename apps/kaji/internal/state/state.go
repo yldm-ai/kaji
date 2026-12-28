@@ -2310,9 +2310,6 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 				return
 			}
 			s.DiffReview.Show(diffReq, resp)
-			if len(resp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
-				s.SelectedDiffPath.Set(resp.Files[0].Path)
-			}
 		}
 	})
 	readGit(func(ctx context.Context) func() {

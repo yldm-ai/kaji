@@ -3,6 +3,8 @@ package state
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -104,5 +106,32 @@ func TestPruneOldestKeepsNewest(t *testing.T) {
 		if v.At < 5 {
 			t.Fatalf("kept an old entry at %d", v.At)
 		}
+	}
+}
+
+// Whichever answer comes first, the live diff or the refresh, selects the first file, and later ones keep what the user selected.
+func TestTheFirstAnswerSelectsTheFirstFile(t *testing.T) {
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+		return core.View{}
+	})
+	files := []protocol.CheckoutDiffFile{{Path: "alpha.go"}, {Path: "beta.go"}}
+	show := func(files []protocol.CheckoutDiffFile) string {
+		app.Post(func() {
+			s.DiffReview.Show(protocol.CheckoutDiffRequest{Cwd: "/w"}, protocol.CheckoutDiffResponse{Files: files})
+		})
+		app.Settle()
+		return s.SelectedDiffPath.GetUntracked()
+	}
+	if got := show(nil); got != "" {
+		t.Errorf("without files %q is selected", got)
+	}
+	if got := show(files); got != "alpha.go" {
+		t.Errorf("the first answer selects %q", got)
+	}
+	app.Post(func() { s.SelectedDiffPath.Set("beta.go") })
+	if got := show(files); got != "beta.go" {
+		t.Errorf("an update selects %q", got)
 	}
 }

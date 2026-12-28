@@ -322,12 +322,15 @@ func (d *DiffReviewState) Request(req protocol.CheckoutDiffRequest) (protocol.Ch
 	return req, true
 }
 
-// Show puts the answer to req on screen.
+// Show puts the answer to req on screen, on its first file unless one is selected. The live diff and the refresh of the workspace both answer, in either order.
 func (d *DiffReviewState) Show(req protocol.CheckoutDiffRequest, resp protocol.CheckoutDiffResponse) {
 	d.of = req
 	d.Loading.Set(false)
 	d.app.DiffFiles.Set(resp.Files)
 	d.Error.Set(resp.Error)
+	if len(resp.Files) > 0 && d.app.SelectedDiffPath.GetUntracked() == "" {
+		d.app.SelectedDiffPath.Set(resp.Files[0].Path)
+	}
 }
 
 // Shows reports whether the answer to req is on screen.
