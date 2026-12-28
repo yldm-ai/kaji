@@ -99,7 +99,7 @@ func TestAnotherComputerJoinsTheHeldList(t *testing.T) {
 		a.AttentionReason = protocol.AttentionError
 		w2, a2 := listed("also", protocol.SessionStatusIdle)
 		s.setSavedRemoteHost(RemoteHost{ID: "far", Name: "Build box", ServerID: "far"}, []protocol.Workspace{w, w2}, []protocol.SessionSnapshot{a, a2})
-		if got, n := homeKeys(s), s.Home.PendingWhileFrozen(); !slices.Equal(got[len(got)-2:], []string{"here", "far:also"}) || len(got) != 3 || n != 0 {
+		if got, n := homeKeys(s), s.Home.PendingWhileFrozen(); len(got) != 3 || !slices.Equal(got[1:], []string{"here", "far:also"}) || n != 0 {
 			t.Errorf("the first list of a computer: rows %v, %d new", got, n)
 		}
 
