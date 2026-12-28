@@ -110,8 +110,10 @@ func TestQueuedMessageShowsItsPictures(t *testing.T) {
 		t.Error("nothing says that there are two more pictures")
 	}
 	app.Press("id:queue-row-few >> id:composer-attachment-picture >> nth=1")
+	var show *state.PictureShow
+	app.Post(func() { show = s.PictureShow.GetUntracked() })
 	app.Settle()
-	if show := s.PictureShow.GetUntracked(); show == nil || len(show.Pictures) != 2 || show.At != 1 || show.Pictures[1].Name != "tower.png" {
+	if show == nil || len(show.Pictures) != 2 || show.At != 1 || show.Pictures[1].Name != "tower.png" {
 		t.Fatalf("opened %+v", show)
 	}
 }

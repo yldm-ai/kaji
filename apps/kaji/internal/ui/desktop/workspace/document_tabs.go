@@ -441,7 +441,7 @@ func desktopToolRail(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	pinned := core.NewPersisted(cx, "kaji.desktop.rail", []state.PaneKind{state.PaneGit, state.PaneBrowser, state.PaneScripts}, core.PersistOptions{})
 	open := core.NewSignal(cx, false)
-	var buttons, choices, tools []core.Node
+	var buttons, tools []core.Node
 	for _, k := range []state.PaneKind{state.PaneGit, state.PaneEditor, state.PaneBrowser, state.PaneScripts, state.PaneDesign, state.PaneRepository, state.PaneDeploy} {
 		icon, label := shellkit.PaneMeta(cx, k)
 		if k == state.PaneGit {
@@ -461,7 +461,6 @@ func desktopToolRail(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		selected := func() bool { return slices.Contains(pinned.Get(), k) }
 		toggle := func() {
-			open.Set(false)
 			_ = pinned.Update(func(list []state.PaneKind) []state.PaneKind {
 				if i := slices.Index(list, k); i >= 0 {
 					return slices.Delete(slices.Clone(list), i, i+1)
@@ -470,15 +469,35 @@ func desktopToolRail(cx *core.Scope, app *state.AppState) core.Node {
 			})
 		}
 		tools = append(tools, core.Show{When: available, Then: func(cx *core.Scope) core.Node {
-			return motion.MenuItem{TestID: "rail-open-" + string(k), TextFunc: label, Icon: icon, OnSelect: func() {
-				open.Set(false)
-				if !core.Untracked(cx, func() bool { return app.PaneOpen(k) }) {
-					app.Shell.TogglePane(k)
+			ink := func() core.Color {
+				if app.PaneOpen(k) {
+					return colors.Accent()
 				}
+				return colors.Text()
+			}
+			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+				motion.Button{TestID: "rail-open-" + string(k), LabelFunc: label, OnPress: func(core.PressEvent) {
+					open.Set(false)
+					if !core.Untracked(cx, func() bool { return app.PaneOpen(k) }) {
+						app.Shell.TogglePane(k)
+					}
+				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 9, Padding: core.Symmetric(8, 9), CornerRadius: 6},
+					StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+					Children:  []core.Node{theme.Icon(icon, 16, ink), core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(ink)}}},
+				motion.IconButton{TestID: "rail-pin-" + string(k), Icon: lucide.Pin, Size: 28, IconSize: 14, Selected: selected,
+					LabelFunc: func() string {
+						if selected() {
+							return locales.ActionUnpin(cx) + " " + label()
+						}
+						return locales.ActionPin(cx) + " " + label()
+					},
+					Tint: func() core.Color {
+						if selected() {
+							return colors.Accent()
+						}
+						return colors.Muted()
+					}, OnPress: toggle},
 			}}
-		}})
-		choices = append(choices, core.Show{When: available, Then: func(cx *core.Scope) core.Node {
-			return motion.MenuItem{TestID: "rail-pin-" + string(k), TextFunc: label, Icon: icon, Checked: selected, OnSelect: toggle}
 		}})
 		buttons = append(buttons, core.Show{When: func() bool { return available() && selected() }, Then: func(cx *core.Scope) core.Node {
 			active := func() bool { return app.PaneOpen(k) }
@@ -495,12 +514,21 @@ func desktopToolRail(cx *core.Scope, app *state.AppState) core.Node {
 			return ui.ContextMenu{Trigger: button, Children: []core.Node{motion.MenuItem{TestID: "rail-unpin-" + string(k), TextFunc: func() string { return locales.ActionUnpin(cx) }, OnSelect: toggle}}}
 		}})
 	}
-	buttons = append(buttons, motion.Menu{
-		TestID: "rail-tools", Placement: core.PlaceLeft, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-		LabelFunc: func() string { return locales.SettingsTools(cx) }, Face: headerMenuFace(cx, "rail-options", lucide.Wrench, nil, open.Get),
-		Children: []core.Node{core.Group(tools), ui.MenuSeparator{}, motion.Submenu{TestID: "rail-pins", Icon: lucide.Pin, Text: locales.ShellPinned(cx), Back: locales.ShellBack(cx), Children: choices}},
-	})
+	// The anchor must stay put when a pin changes the number of buttons.
+	toolbox := ui.Popover{
+		TestID: "rail-tools", Placement: core.PlaceLeft, Align: core.AlignStart, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+		LabelFunc: func() string { return locales.SettingsTools(cx) }, Trigger: ui.Button{Icon: lucide.Wrench, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Side: 32, IconSize: 16, Tint: colors.Muted},
+		Style: core.Style{Width: core.Pt(222), Padding: core.All(7), Gap: 2},
+		Children: []core.Node{
+			core.View{Style: core.Style{Padding: core.Symmetric(5, 9)}, Children: []core.Node{theme.Textf(func() string { return locales.SettingsTools(cx) }, 12, ui.Semibold, colors.Muted)}},
+			core.Group(tools),
+		},
+	}
 	return core.View{TestID: "desktop-tool-rail", Style: core.Style{Width: core.Pt(42), MinHeight: core.Pt(0), FlexShrink: core.NoShrink, Padding: core.Edges{Top: 5}, AlignItems: core.AlignCenter, Gap: 5, Borders: core.Edges{Left: 1}}, StyleFunc: func() core.Style {
 		return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Left: colors.Line()}}
-	}, Children: buttons}
+	}, Children: []core.Node{
+		toolbox,
+		core.View{Style: core.Style{Width: core.Pt(20), Height: core.Pt(1), Margin: core.Symmetric(2, 0)}, StyleFunc: theme.Filled(colors.Line)},
+		core.Group(buttons),
+	}}
 }
