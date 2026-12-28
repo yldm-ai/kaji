@@ -134,6 +134,8 @@ export async function changePage(env: Env, uploader: string, id: string, change:
   const old = await openPage(env, id);
   if (old === null || old.uploader !== uploader) throw unavailable();
   const at = now();
+  const salt = typeof change.passcode === "string" ? randomName() : null;
+  const passHash = salt === null ? null : await hashPasscode(env.HASH_KEY!, change.passcode!, salt);
   if (change.content !== undefined) {
     const hash = await sha256(change.content.html);
     await refuseBlocked(env, hash);
@@ -146,6 +148,12 @@ export async function changePage(env: Env, uploader: string, id: string, change:
       if ((await openPage(env, id)) === null) throw unavailable();
       throw noSpace(env);
     }
+    // A new passcode is there before the content it protects; one that is taken away goes after the old content did.
+    if (salt !== null) {
+      await env.DB.prepare("UPDATE pages SET pass_salt = ?, pass_hash = ? WHERE id = ? AND state = 'live'")
+        .bind(salt, passHash, id)
+        .run();
+    }
     await writeContent(env, id, change.content);
   }
   const sets = ["updated_at = ?"];
@@ -155,9 +163,8 @@ export async function changePage(env: Env, uploader: string, id: string, change:
     values.push(at + change.days * DAY);
   }
   if (change.passcode !== undefined) {
-    const salt = change.passcode === null ? null : randomName();
     sets.push("pass_salt = ?", "pass_hash = ?");
-    values.push(salt, change.passcode === null ? null : await hashPasscode(env.HASH_KEY!, change.passcode, salt!));
+    values.push(salt, passHash);
   }
   const row = await env.DB.prepare(
     `UPDATE pages SET ${sets.join(", ")} WHERE id = ? AND state = 'live' RETURNING ${COLUMNS}`,
