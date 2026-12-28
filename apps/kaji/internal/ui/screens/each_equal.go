@@ -152,7 +152,8 @@ func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
 		companydata.EqualPtr(a.Source, b.Source) &&
 		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes) &&
 		a.Spoken == b.Spoken &&
-		a.SentFor == b.SentFor
+		a.SentFor == b.SentFor &&
+		a.Automation == b.Automation
 }
 
 func equalLaterMessage(a, b protocol.LaterMessage) bool {

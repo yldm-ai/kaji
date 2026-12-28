@@ -582,7 +582,7 @@ func (e *Engine) cronStart(workflowID, cwd string) {
 			return
 		}
 	}
-	if _, err := e.Run(workflowID, cwd, nil); err != nil {
+	if _, err := e.RunFor(protocol.AutomationByWorkflow, workflowID, cwd, nil); err != nil {
 		now := time.Now().UTC()
 		e.record(protocol.WorkflowRun{ID: "wfrun-" + uuid.NewString()[:8], WorkflowID: wf.ID, Name: wf.Name, Status: "failed", Cwd: cwd, Steps: []protocol.WorkflowStepRun{}, Error: err.Error(), StartedAt: now, FinishedAt: &now, Unseen: true})
 	}
@@ -620,6 +620,11 @@ func (e *Engine) record(run protocol.WorkflowRun) {
 
 // Run starts asynchronous execution of a saved workflow and immediately returns the initial WorkflowRun.
 func (e *Engine) Run(workflowID, cwd string, vars map[string]string) (protocol.WorkflowRun, error) {
+	return e.RunFor("", workflowID, cwd, vars)
+}
+
+// RunFor is Run for the automation that starts it, see protocol.LabelAutomation; empty for the user.
+func (e *Engine) RunFor(automation, workflowID, cwd string, vars map[string]string) (protocol.WorkflowRun, error) {
 	wf, ok, err := e.store.GetWorkflow(workflowID)
 	if err != nil {
 		return protocol.WorkflowRun{}, err
@@ -641,7 +646,7 @@ func (e *Engine) Run(workflowID, cwd string, vars map[string]string) (protocol.W
 		return protocol.WorkflowRun{}, err
 	}
 	if isMachine(wf) {
-		return e.startMachineRun(wf, cwd, mergedVars)
+		return e.startMachineRun(wf, cwd, mergedVars, automation)
 	}
 
 	steps := make([]protocol.WorkflowStepRun, len(wf.Steps))
@@ -661,6 +666,7 @@ func (e *Engine) Run(workflowID, cwd string, vars map[string]string) (protocol.W
 		Cwd:        cwd,
 		Variables:  mergedVars,
 		Steps:      steps,
+		Automation: automation,
 		StartedAt:  time.Now().UTC(),
 	}
 	if err := e.store.SaveWorkflowRun(run); err != nil {
@@ -821,6 +827,36 @@ func (e *Engine) waitRestartHold(ctx context.Context, runID string) bool {
 	}
 }
 
+// automationKey is the context key of the automation that a run of steps works for.
+type automationKey struct{}
+
+// waitDayBudget holds a run that nobody started by hand before a step that starts a session, while the budget of the day for automations is used up. It returns false when ctx ends first.
+func (e *Engine) waitDayBudget(ctx context.Context, run protocol.WorkflowRun, step protocol.WorkflowStep) bool {
+	if run.Automation == "" || !startsSession(step) || e.sessions.AutomationsStoppedUntil().IsZero() {
+		return ctx.Err() == nil
+	}
+	e.mu.Lock()
+	e.parked[run.ID] = true
+	e.parkedCount.Store(int32(len(e.parked)))
+	onParked := e.onParked
+	e.mu.Unlock()
+	if onParked != nil {
+		// A restart cuts nothing short here.
+		onParked()
+	}
+	err := e.sessions.AwaitAutomations(ctx, nil)
+	e.mu.Lock()
+	delete(e.parked, run.ID)
+	e.parkedCount.Store(int32(len(e.parked)))
+	e.mu.Unlock()
+	return err == nil
+}
+
+// startsSession reports whether a step, or one inside it, starts a session.
+func startsSession(step protocol.WorkflowStep) bool {
+	return step.Kind == "session" || slices.ContainsFunc(slices.Concat(step.Then, step.Else, step.Branches), startsSession)
+}
+
 // RecoverStepRuns takes up the linear runs the previous daemon left running: a run waiting for a session that goes on (see session.Manager.GoesOn) waits on, a run between two steps continues with the next one, and any other fails, since repeating a step that was cut short may not be safe. The owner calls it once, together with RecoverMachineRuns.
 func (e *Engine) RecoverStepRuns() {
 	if e.store == nil {
@@ -911,6 +947,7 @@ func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, r
 		e.mu.Unlock()
 	}()
 
+	ctx = context.WithValue(ctx, automationKey{}, run.Automation)
 	outputs := make(map[string]string)
 	exitCodes := make(map[string]int)
 	// Hydrate completed predecessor step outputs for checkpoint resumption.
@@ -931,7 +968,7 @@ func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, r
 		step := wf.Steps[i]
 		// A session the previous daemon started for this step goes on.
 		sessionID := run.Steps[i].SessionID
-		if sessionID == "" && !e.waitRestartHold(ctx, run.ID) && e.closing.Load() {
+		if sessionID == "" && !(e.waitDayBudget(ctx, run, step) && e.waitRestartHold(ctx, run.ID)) && e.closing.Load() {
 			// The next daemon continues with this step.
 			return
 		}
@@ -1146,6 +1183,7 @@ func (e *Engine) runStep(
 			if prov == "" {
 				prov = "demo"
 			}
+			automation, _ := ctx.Value(automationKey{}).(string)
 			ag, err := e.sessions.Create(protocol.CreateSessionRequest{
 				Cwd: cwd,
 				Config: protocol.SessionConfig{
@@ -1153,7 +1191,7 @@ func (e *Engine) runStep(
 					Model:    step.Model,
 					Mode:     step.Mode,
 					Title:    "Workflow · " + step.Name,
-					Labels:   map[string]string{LabelWorkflowState: step.ID},
+					Labels:   map[string]string{LabelWorkflowState: step.ID, protocol.LabelAutomation: automation},
 				},
 				Prompt: prompt,
 			})

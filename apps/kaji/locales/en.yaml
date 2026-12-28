@@ -483,6 +483,8 @@ turnLimitCostStopped:
   message: "Turn cost limit reached ({amount}) — turn stopped"
 turnLimitCostCap:
   message: "Cost cap reached: {amount}"
+turnLimitDay:
+  message: "Automations used up the budget of the day: {used} of {limit}"
 turnLimitSwarmCost:
   message: "Swarm cost limit reached: {used} of {limit}"
 turnLimitSwarmTime:
@@ -497,6 +499,10 @@ turnLimitBudgetCost:
   message: "Budget used up: {amount}"
 turnLimitHeldDetail:
   message: New messages wait in the queue until the limit is raised.
+turnLimitDayDetail:
+  message: "This goes on by itself at {time}. What you write starts right away."
+turnLimitDayRaise:
+  message: Change the budget
 turnLimitRaise:
   message: Raise limit
 turnLimitContinueOnce:
@@ -2870,6 +2876,8 @@ boardPause:
 boardPausedUntil:
   message: "paused until {time}"
   description: "Beside the auto-run switch while the board is in such hours; time is when they end."
+boardBudgetUntil:
+  message: "budget of the day used up, goes on at {time}"
 boardStopped:
   message: "stopped after two failures"
   description: "Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again."
@@ -3552,6 +3560,10 @@ notifyTitleAutomationFailed:
   message: "Automation failed"
 notifyTitleAutomationApproval:
   message: "Automation needs approval"
+notifyTitleAutomationBudget:
+  message: "Automations used up the budget of the day"
+notifyBodyAutomationBudget:
+  message: "They spent {spent} of {limit}. What is at work finishes, and everything else goes on tomorrow."
 notifyTitleSnoozeOver:
   message: Back from snooze
 notifySessionFinishedDetail:
@@ -4466,6 +4478,10 @@ settingsLimitsSessionCost:
   message: Cost cap per session
 settingsLimitsSessionCostDetail:
   message: Holds a session's next turn until you raise its cap
+settingsLimitsAutomationDay:
+  message: Budget per day for automations
+settingsLimitsAutomationDayDetail:
+  message: Shared by schedules, workflows, boards and bots. Once it is used up, nothing new starts by itself until the next day.
 settingsLimitsChildTurns:
   message: Subagent turn budget
 settingsLimitsChildDetail:
@@ -4903,10 +4919,20 @@ schedulesDeferredUserActive:
   message: "Session in a conversation, retry {time}"
 schedulesDeferredUsageLimit:
   message: "Usage limit reached, retry {time}"
+schedulesDeferredDayBudget:
+  message: "Budget of the day used up, runs at {time}"
 schedulesDeferredDaemonRestart:
   message: "Daemon restarting for an update, retry {time}"
 schedulesDeferredStopped:
   message: "Paused by the stop until you write to the session"
+automationSpendToday:
+  message: "{spent} spent today"
+automationSpendOf:
+  message: "{spent} of {limit} spent today"
+automationSpendStopped:
+  message: "The budget of the day is used up: {spent} of {limit}. Automations go on at {time}."
+automationSpendUnknown:
+  message: "{count, plural, one {# turn} other {# turns}} without a known cost: {providers}"
 scriptsHealthPending:
   message: "Starting"
 scriptsHealthHealthy:

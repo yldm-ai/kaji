@@ -209,9 +209,13 @@ func phoneTurnLimit(cx *core.Scope, app *state.AppState, id string) core.Node {
 		}
 	}
 	off := func() bool { return !phone.Online(app) }
+	higherLimit := phone.Button{TestID: "turn-limit-raise", Disabled: off, Text: reviewdata.Saying(cx, locales.TurnLimitRaise), OnPress: func() { raising.Set(true) }}
+	if lim.Kind == protocol.LimitDay {
+		higherLimit = phone.Button{TestID: "turn-limit-day", Text: reviewdata.Saying(cx, locales.TurnLimitDayRaise), OnPress: func() { app.OpenSetting("limits.automation-day") }}
+	}
 	return core.Group{
 		stopCard{TestID: "turn-limit-card", Icon: workspace.TurnLimitIcon(lim), Title: func() string { return workspace.TurnLimitText(cx, lim) }, Buttons: []phone.Button{
-			{TestID: "turn-limit-raise", Disabled: off, Text: reviewdata.Saying(cx, locales.TurnLimitRaise), OnPress: func() { raising.Set(true) }},
+			higherLimit,
 			{TestID: "turn-limit-continue", Kind: phone.Primary, Disabled: off, Text: reviewdata.Saying(cx, locales.TurnLimitContinueOnce), OnPress: func() {
 				if a := core.Untracked(cx, current); a != nil {
 					app.SetSessionLimits(protocol.SessionLimitsSetRequest{SessionID: a.ID, StopID: lim.StopID, ContinueOnce: true})

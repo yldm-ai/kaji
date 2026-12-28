@@ -554,6 +554,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 			TurnStallMinutes: next.TurnStallMinutes,
 			Spoken:           next.Spoken,
 			SentFor:          next.SentFor,
+			Automation:       next.Automation,
 		}, next.ClientMessageID, next.Source, true)
 		handedOver()
 	case goalNext:

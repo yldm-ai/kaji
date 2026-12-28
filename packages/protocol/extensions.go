@@ -458,6 +458,8 @@ type WorkflowRun struct {
 	Error       string             `json:"error,omitempty"`
 	StartedAt   time.Time          `json:"startedAt"`
 	FinishedAt  *time.Time         `json:"finishedAt,omitempty"`
+	// Automation is AutomationByWorkflow for a run that its trigger started, and empty for one of the user.
+	Automation string `json:"automation,omitempty"`
 	// Skips is how many starts of a cron trigger in a row a "skipped" run stands for.
 	Skips int `json:"skips,omitempty"`
 	// Unseen is set on a failed run until the user has seen it or a later run of the workflow succeeds.
