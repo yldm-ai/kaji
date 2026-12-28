@@ -6362,6 +6362,10 @@ const (
 	textCallMicOn
 	textCallHasMicrophone
 	textPhoneDemoStart
+	textPhoneStartBroken
+	textPhoneStartSafeWhat
+	textPhoneStartSafely
+	textPhoneStartNormally
 	textPhoneDemo
 	textPhoneDemoLeave
 	textWritingHeading
@@ -10940,6 +10944,10 @@ var keyOfText = [numTexts]string{
 	"callMicOn",
 	"callHasMicrophone",
 	"phoneDemoStart",
+	"phoneStartBroken",
+	"phoneStartSafeWhat",
+	"phoneStartSafely",
+	"phoneStartNormally",
 	"phoneDemo",
 	"phoneDemoLeave",
 	"writingHeading",
@@ -15516,6 +15524,10 @@ Mute microphone
 Unmute microphone
 The voice call is using the microphone
 Try it without a computer
+Kaji keeps closing while it starts
+A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one.
+Start safely
+Start normally
 This is a demo
 Leave
 Heading
@@ -20092,6 +20104,10 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 マイクのミュートを解除
 音声通話がマイクを使用中です
 コンピューターなしで試す
+Kaji が起動中に繰り返し終了しています
+セーフスタートでは、コンピューターへの自動接続も会話の表示も行いません。何も削除されず、次回は通常どおり起動します。
+セーフスタート
+通常どおり起動
 これはデモです
 終了
 見出し
@@ -24668,6 +24684,10 @@ CPU 上限
 取消麦克风静音
 语音通话正在使用麦克风
 不连接电脑，先试一试
+Kaji 多次在启动时退出
+安全启动不会自动连接电脑，也不会打开会话。不会删除任何内容，下次仍按正常方式启动。
+安全启动
+正常启动
 这是演示
 退出
 标题
@@ -102958,6 +102978,40 @@ func PhoneDemoStart(cx *core.Scope) string { return textFor(cx, textPhoneDemoSta
 
 // PhoneDemoStart is the package's PhoneDemoStart in the language of msgs.
 func (msgs Messages) PhoneDemoStart() string { return msgs.text(textPhoneDemoStart) }
+
+// PhoneStartBroken says "Kaji keeps closing while it starts"
+// in the language the app shows under cx.
+//
+// title of the page a phone shows instead of the app after two starts in a row that crashed
+func PhoneStartBroken(cx *core.Scope) string { return textFor(cx, textPhoneStartBroken) }
+
+// PhoneStartBroken is the package's PhoneStartBroken in the language of msgs.
+func (msgs Messages) PhoneStartBroken() string { return msgs.text(textPhoneStartBroken) }
+
+// PhoneStartSafeWhat says "A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one."
+// in the language the app shows under cx.
+func PhoneStartSafeWhat(cx *core.Scope) string { return textFor(cx, textPhoneStartSafeWhat) }
+
+// PhoneStartSafeWhat is the package's PhoneStartSafeWhat in the language of msgs.
+func (msgs Messages) PhoneStartSafeWhat() string { return msgs.text(textPhoneStartSafeWhat) }
+
+// PhoneStartSafely says "Start safely"
+// in the language the app shows under cx.
+//
+// button
+func PhoneStartSafely(cx *core.Scope) string { return textFor(cx, textPhoneStartSafely) }
+
+// PhoneStartSafely is the package's PhoneStartSafely in the language of msgs.
+func (msgs Messages) PhoneStartSafely() string { return msgs.text(textPhoneStartSafely) }
+
+// PhoneStartNormally says "Start normally"
+// in the language the app shows under cx.
+//
+// button
+func PhoneStartNormally(cx *core.Scope) string { return textFor(cx, textPhoneStartNormally) }
+
+// PhoneStartNormally is the package's PhoneStartNormally in the language of msgs.
+func (msgs Messages) PhoneStartNormally() string { return msgs.text(textPhoneStartNormally) }
 
 // PhoneDemo says "This is a demo"
 // in the language the app shows under cx.
