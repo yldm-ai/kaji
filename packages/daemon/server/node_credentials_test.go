@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/nodecreds"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -142,6 +143,18 @@ func TestNodeToolThatLeavesAProcessBehindSucceeds(t *testing.T) {
 	out, err := runNodeTool(t.Context(), "sleep 6 & echo issued", nil)
 	if err != nil || out != "issued\n" {
 		t.Fatalf("command = %q, %v", out, err)
+	}
+}
+
+// TestNodeToolThatPrintsWithoutEndIssuesNothing has a command print more than any credential is long. What it says is no part of the error, as it may hold one.
+func TestNodeToolThatPrintsWithoutEndIssuesNothing(t *testing.T) {
+	out, err := runNodeTool(t.Context(), "yes secret | head -c 3000000", nil)
+	if out != "" || !errors.Is(err, gitbin.ErrLongAnswer) || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("command = %d bytes, %v", len(out), err)
+	}
+	_, err = runNodeTool(t.Context(), "yes complaint | head -c 3000000 >&2; exit 3", nil)
+	if err == nil || len(err.Error()) > 400 || !strings.Contains(err.Error(), "complaint") {
+		t.Fatalf("a failed command says %v", err)
 	}
 }
 
