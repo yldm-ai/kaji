@@ -31,9 +31,13 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 	)
 	testResult := core.NewSignal(cx, testPending)
 
-	// The system permission, read when the section opens and asked for when the user turns something on or presses Allow.
+	// The system permission, asked for when the user turns something on or presses Allow. The system does not say when it changes, so it is read as the section opens and whenever the user comes back to the app, maybe from the system's settings.
 	permission := core.NewSignal(cx, core.NotificationsUnavailable)
-	cx.NotificationPermission(permission.Set)
+	cx.Effect(func() {
+		if cx.Env().Lifecycle() != core.LifecycleBackground {
+			cx.Untrack(func() { cx.NotificationPermission(permission.Set) })
+		}
+	})
 	requestPermission := func() {
 		if permission.GetUntracked() == core.NotificationsNotAsked {
 			cx.RequestNotificationPermission(permission.Set)

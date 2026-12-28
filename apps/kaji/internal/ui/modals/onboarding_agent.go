@@ -158,7 +158,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 		}},
 		core.Show{When: func() bool { p := current(); return p.IsKajiAgent() && p.Enabled && !ready() }, Then: func(cx *core.Scope) core.Node {
 			saving := core.NewSignal(cx, "")
-			return screens.KajiAgentServiceForm(cx, app, id, saving, message.Set)
+			return screens.KajiAgentServiceForm(cx, app, id, saving, func() func() bool { return func() bool { return true } }, message.Set)
 		}},
 		core.Show{When: ready, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
