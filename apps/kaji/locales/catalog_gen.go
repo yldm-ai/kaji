@@ -6299,6 +6299,7 @@ const (
 	textShortcutPartNext
 	textShortcutPartPrevious
 	textShortcutTerminalLeave
+	textShortcutCloseSplitOrTab
 	textShortcutBranches
 	textBrowserEditAddress
 	textBrowserReloadPage
@@ -10853,6 +10854,7 @@ var keyOfText = [numTexts]string{
 	"shortcutPartNext",
 	"shortcutPartPrevious",
 	"shortcutTerminalLeave",
+	"shortcutCloseSplitOrTab",
 	"shortcutBranches",
 	"browserEditAddress",
 	"browserReloadPage",
@@ -15405,6 +15407,7 @@ Write a message
 Go to the next part of the window
 Go to the previous part of the window
 Leave the terminal
+Close the split, or the tab without one
 Switch branch
 Edit Address
 Reload Page
@@ -19957,6 +19960,7 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 ウィンドウの次の領域へ移動
 ウィンドウの前の領域へ移動
 ターミナルから出る
+分割を閉じる（なければタブを閉じる）
 ブランチを切り替え
 アドレスを編集
 ページを再読み込み
@@ -24509,6 +24513,7 @@ CPU 上限
 转到窗口的下一个区域
 转到窗口的上一个区域
 离开终端
+关闭分屏，没有分屏时关闭标签页
 切换分支
 编辑地址
 重新加载页面
@@ -101277,6 +101282,13 @@ func ShortcutTerminalLeave(cx *core.Scope) string { return textFor(cx, textShort
 
 // ShortcutTerminalLeave is the package's ShortcutTerminalLeave in the language of msgs.
 func (msgs Messages) ShortcutTerminalLeave() string { return msgs.text(textShortcutTerminalLeave) }
+
+// ShortcutCloseSplitOrTab says "Close the split, or the tab without one"
+// in the language the app shows under cx.
+func ShortcutCloseSplitOrTab(cx *core.Scope) string { return textFor(cx, textShortcutCloseSplitOrTab) }
+
+// ShortcutCloseSplitOrTab is the package's ShortcutCloseSplitOrTab in the language of msgs.
+func (msgs Messages) ShortcutCloseSplitOrTab() string { return msgs.text(textShortcutCloseSplitOrTab) }
 
 // ShortcutBranches says "Switch branch"
 // in the language the app shows under cx.
