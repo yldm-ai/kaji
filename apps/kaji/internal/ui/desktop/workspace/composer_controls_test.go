@@ -128,20 +128,29 @@ func TestDesktopSessionStart(t *testing.T) {
 		t.Fatalf("new session folder is %q", got)
 	}
 	app.Press(files)
+	app.Post(func() {
+		if !s.ExplorerOpen.GetUntracked() || s.ExplorerTab.GetUntracked() != "files" {
+			t.Error("Files did not open the workspace file tree")
+		}
+	})
 	app.Settle()
-	if !s.ExplorerOpen.GetUntracked() || s.ExplorerTab.GetUntracked() != "files" {
-		t.Fatal("Files did not open the workspace file tree")
-	}
 	app.Press(files)
 	app.Press(terminal)
+	app.Post(func() {
+		if s.ExplorerOpen.GetUntracked() || s.Shell.TerminalDock.GetUntracked() != "harbor" {
+			t.Error("the tools did not follow the active workspace")
+		}
+	})
 	app.Settle()
-	if s.ExplorerOpen.GetUntracked() || s.Shell.TerminalDock.GetUntracked() != "harbor" {
-		t.Fatal("the tools did not follow the active workspace")
-	}
 	app.Press(terminal)
-	app.Post(func() { s.Shell.ToggleTool(state.ToolTerminalDock) })
+	app.Post(func() {
+		if s.Shell.TerminalDock.GetUntracked() != "" {
+			t.Error("second press left the terminal open")
+		}
+		s.Shell.ToggleTool(state.ToolTerminalDock)
+	})
 	app.Settle()
-	if app.Exists(terminal) || s.Shell.TerminalDock.GetUntracked() != "" {
+	if app.Exists(terminal) {
 		t.Fatal("a hidden terminal still appears on the new session page")
 	}
 	app.Post(func() { s.Shell.ToggleTool(state.ToolTerminalDock) })
