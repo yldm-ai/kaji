@@ -51,8 +51,8 @@ type liveSession struct {
 	dispatchAfterCancel bool
 	cancelTurn          context.CancelFunc
 	steerCh             chan string
-	permWaiters         map[string]chan protocol.PermissionResponseRequest
-	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
+	permWaiters         map[string]answerWaiter[protocol.PermissionResponseRequest]
+	questionWaiters     map[string]answerWaiter[protocol.QuestionAnswerRequest]
 	// askedBefore is when the requests were made that waited when the last daemon stopped, by ID. A turn that goes on asks them again.
 	askedBefore map[string]time.Time
 	finishChans []chan struct{}
@@ -299,8 +299,8 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		la := &liveSession{
 			snap:            a,
 			cutTurnID:       cutTurnID,
-			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
-			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
+			permWaiters:     make(map[string]answerWaiter[protocol.PermissionResponseRequest]),
+			questionWaiters: make(map[string]answerWaiter[protocol.QuestionAnswerRequest]),
 			askedBefore:     askedBefore,
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
@@ -596,8 +596,8 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		snap:            saved,
 		systemPrompt:    req.Config.SystemPrompt,
 		env:             copyStringMap(req.Config.Env),
-		permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
-		questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
+		permWaiters:     make(map[string]answerWaiter[protocol.PermissionResponseRequest]),
+		questionWaiters: make(map[string]answerWaiter[protocol.QuestionAnswerRequest]),
 		createEnv:       createEnv,
 	}
 	m.mu.Lock()
@@ -1425,6 +1425,15 @@ func (la *liveSession) askTime(id string) time.Time {
 	return time.Now().UTC()
 }
 
+// answerWaiter is the place of a turn that waits for the user.
+type answerWaiter[T any] struct {
+	ctx context.Context
+	ch  chan T
+}
+
+// open reports whether an answer still counts. A stopped turn takes none, also in the moment before it notices the stop and withdraws its request.
+func (w answerWaiter[T]) open() bool { return w.ch != nil && w.ctx.Err() == nil }
+
 func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *managerSink, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 	if req.ID == "" {
 		req.ID = "qst-" + uuid.NewString()[:8]
@@ -1438,17 +1447,17 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 		req.CreatedAt = la.askTime(req.ID)
 	}
 	la.mu.Lock()
-	if la.questionWaiters[req.ID] != nil {
+	if _, asked := la.questionWaiters[req.ID]; asked {
 		req.ID += "-" + uuid.NewString()[:8]
 	}
 	la.mu.Unlock()
 	row := sink.asked(req)
 	la.mu.Lock()
 	if la.questionWaiters == nil {
-		la.questionWaiters = make(map[string]chan protocol.QuestionAnswerRequest)
+		la.questionWaiters = make(map[string]answerWaiter[protocol.QuestionAnswerRequest])
 	}
 	ch := make(chan protocol.QuestionAnswerRequest, 1)
-	la.questionWaiters[req.ID] = ch
+	la.questionWaiters[req.ID] = answerWaiter[protocol.QuestionAnswerRequest]{ctx, ch}
 	hadPending := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
 	la.snap.PendingQuestions = append(la.snap.PendingQuestions, req)
 	la.snap.AttentionRequired = true
@@ -1514,10 +1523,10 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 		return fmt.Errorf("session %q not found", req.SessionID)
 	}
 	la.mu.Lock()
-	ch, ok := la.questionWaiters[req.QuestionID]
+	waits := la.questionWaiters[req.QuestionID]
 	cwd := la.snap.Cwd
 	la.mu.Unlock()
-	if !ok {
+	if !waits.open() {
 		return fmt.Errorf("question %q not pending", req.QuestionID)
 	}
 	req, err := foldQuestionAttachments(req, cwd)
@@ -1526,7 +1535,7 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 	}
 	// Only one answer counts. Somebody else may have given theirs meanwhile.
 	la.mu.Lock()
-	first := la.questionWaiters[req.QuestionID] == ch
+	first := la.questionWaiters[req.QuestionID].ch == waits.ch && waits.open()
 	if first {
 		delete(la.questionWaiters, req.QuestionID)
 	}
@@ -1546,7 +1555,7 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 		Timestamp: time.Now().UTC(),
 	})
 	select {
-	case ch <- req:
+	case waits.ch <- req:
 	default:
 	}
 	return nil
@@ -1628,11 +1637,11 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
-	if la.permWaiters[req.ID] != nil {
+	if _, asked := la.permWaiters[req.ID]; asked {
 		// Some agents number their requests by the call, which may ask twice at once. An answer has to find the request that was shown.
 		req.ID += "-" + uuid.NewString()[:8]
 	}
-	la.permWaiters[req.ID] = ch
+	la.permWaiters[req.ID] = answerWaiter[protocol.PermissionResponseRequest]{ctx, ch}
 	hadPending := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
 	la.snap.PendingPermissions = append(la.snap.PendingPermissions, req)
 	la.snap.AttentionRequired = true
@@ -1698,11 +1707,11 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 		return fmt.Errorf("session %q not found", req.SessionID)
 	}
 	la.mu.Lock()
-	ch, ok := la.permWaiters[req.PermissionID]
+	waits := la.permWaiters[req.PermissionID]
 	// Only the first answer counts, and whoever comes next hears it.
 	delete(la.permWaiters, req.PermissionID)
 	la.mu.Unlock()
-	if !ok {
+	if !waits.open() {
 		return fmt.Errorf("permission %q not pending", req.PermissionID)
 	}
 	m.clearPendingPermission(la, req.PermissionID, string(req.Decision))
@@ -1718,7 +1727,7 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 		Timestamp: time.Now().UTC(),
 	})
 	select {
-	case ch <- req:
+	case waits.ch <- req:
 	default:
 	}
 	if req.Interrupt && req.Decision == protocol.PermissionDeny {

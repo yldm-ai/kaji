@@ -192,6 +192,8 @@ func TestCutChildTellsItsParent(t *testing.T) {
 			waitsForSessions(t, old, lead.ID, child)
 
 			mgr := crash(t, st, sp, nil)
+			// The lead can answer before its subscription is gone. Its finish then waits for the next look.
+			mgr.orch.waitCheckInterval = 200 * time.Millisecond
 			signals := attentionSignals(t, mgr)
 			mgr.ResumeRecoveredSessions("")
 			waitFor(t, "the notice", func() bool { return toldInterrupted(t, mgr, lead.ID) == 1 })
