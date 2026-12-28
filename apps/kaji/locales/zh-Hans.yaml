@@ -950,6 +950,8 @@ settingsChatWidthFull:
   message: 占满
 terminalFont:
   message: "终端字体"
+interfaceFontSystem:
+  message: "系统字体"
 terminalFontSystem:
   message: "系统等宽字体"
 terminalFontSize:
