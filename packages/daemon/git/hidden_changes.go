@@ -77,11 +77,11 @@ func runGitStdin(ctx context.Context, cwd, stdin string, args ...string) (string
 	defer cancel()
 	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir, cmd.Env, cmd.Stdin = cwd, gitEnv(), strings.NewReader(stdin)
-	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	stdout, stderr := gitbin.NewAnswer(maxGitAnswer), &gitbin.Messages{}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.WaitDelay = gitGrace
 	procgroup.StopSession(cmd)
-	if err := cmd.Run(); err != nil {
+	if err := stdout.Err(cmd.Run()); err != nil {
 		return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
 	}
 	return stdout.String(), nil

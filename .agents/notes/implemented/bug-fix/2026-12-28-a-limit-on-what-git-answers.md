@@ -1,0 +1,29 @@
+# Agent Note: A limit on what git answers
+
+Status: implemented
+
+## Problem
+
+The daemon read what git and the command lines of forges print into memory without a limit, except for diffs. A folder with millions of untracked files, a hook that prints without end or a broken extension of gh could take all memory of the computer.
+
+Three callers also took a failed `git status` for a clean checkout: the base of a swarm, the start of a restack, and the undo of a restack, which resets the branch hard.
+
+## Decision
+
+- `gitbin.Answer` reads up to 256 MB of git's output and up to 64 MB of a forge's. A listing of a million files takes about 100 MB, and the lists of forges come in pages.
+- A longer answer is dropped as a whole and is an error, `gitbin.ErrLongAnswer`: "the answer is too long: more than 256 MB, which Kaji does not read". Half a list looks like a whole one, and what is missing may be the work that is not saved. The error replaces the exit code, because some commands say "nothing found" with one.
+- The command runs to its end all the same. It may be a commit or a merge with a talkative hook, which must not be stopped in the middle. The time limits of the commands stay as they were.
+- `gitbin.Messages` keeps the first and the last 256 KB of what a command says on its error stream, with words such as "4.5 MB left out here" between them. Messages are shown to people, and what matters stands at one of the ends.
+- The base of a swarm, a restack and its undo stop when git status fails.
+- Where only a text is made from the changes, such as a commit message, a sentence takes the place of a patch that is too long, and the list of files stays. A diff on screen shows the file as too large.
+
+## Alternatives considered
+
+- Cutting the output and saying so in a flag: every caller would have to look at it, and one that forgets deletes work.
+- Stopping the command at the limit: git leaves locks and half a merge behind.
+- A lower limit: `git status` in a large repository without a `.gitignore` answers with tens of megabytes, and it worked before.
+
+## Verification
+
+- `TestLongAnswerIsNotNothingFound` lowers the limit and proves that unsaved work, the removal of a worktree, a swarm and a restack stop with the error, and that the files are still there. `TestResetRestackNeedsAnAnswer` does so for the undo.
+- `TestLongPatchIsNamed`, `TestLongAnswerOfAForge` and the tests of `gitbin` cover the rest.
