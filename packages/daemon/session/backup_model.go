@@ -27,9 +27,10 @@ const backupPrompt = "The model that worked on this could not go on, and you tak
 type backupState struct {
 	// tried are the models that failed on it, the session's own first.
 	tried []protocol.BackupModel
-	// ownThinking and ownLimit belong to the session's own model; a limit is kept only when it has a reset to wait for.
+	// ownThinking, ownLimit and ownError belong to the session's own model.
 	ownThinking string
 	ownLimit    *protocol.SessionUsageLimit
+	ownError    string
 	// goingOn is set from the failure of one model until the turn of the next one ends.
 	goingOn bool
 	// output records that any of the models got something done.
@@ -43,7 +44,7 @@ type backupPlan struct {
 	to       protocol.BackupModel
 	thinking string
 	budget   int
-	// back returns to the session's own model, which waits for its usage limit to reset, because no backup could go on.
+	// back returns to the session's own model, because no backup could go on: that model waits for its usage limit to reset, or the last backup was refused.
 	back bool
 }
 
@@ -83,10 +84,6 @@ func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupP
 	if err == nil || !modelFailed(err) {
 		return nil
 	}
-	autoRotate := cfg.ProviderFallback && isRateLimitOrConnectionError(err)
-	if len(cfg.BackupModels) == 0 && !autoRotate {
-		return nil
-	}
 	la.mu.Lock()
 	snap, state := la.snap, la.backup
 	left := la.backupsLeftLocked(cfg)
@@ -95,6 +92,9 @@ func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupP
 	if blocked {
 		return nil
 	}
+	// A model that took over and is refused, because nobody signed in to its provider for example, says nothing about the ones after it. The refusal of the session's own model stays visible.
+	underWay := len(state.tried) > 0
+	autoRotate := cfg.ProviderFallback && (underWay || isRateLimitOrConnectionError(err))
 	candidates := left
 	if autoRotate {
 		ring := protocol.ProviderFallbackRotation(snap.Provider, "")
@@ -116,7 +116,7 @@ func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupP
 			return &backupPlan{to: b, thinking: thinking, budget: m.handoffBudgetTokens(b.Provider, b.Model)}
 		}
 	}
-	if state.ownLimit != nil {
+	if state.ownLimit.WaitingForReset() || underWay && !isRateLimitOrConnectionError(err) {
 		own := state.tried[0]
 		return &backupPlan{to: own, thinking: state.ownThinking, budget: m.handoffBudgetTokens(own.Provider, own.Model), back: true}
 	}
@@ -233,10 +233,7 @@ func (m *Manager) handOverLocked(la *liveSession, plan *backupPlan, in usageLimi
 		if !found {
 			return "", false
 		}
-		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption}
-		if lim := in.classifyLocked(la, turnID, cause, time.Now()); lim.WaitingForReset() {
-			b.ownLimit = lim
-		}
+		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption, ownLimit: in.classifyLocked(la, turnID, cause, time.Now()), ownError: m.redactorFor(la.snap.WorkspaceID).Redact(cause.Error())}
 	}
 	origin := currentModel(&la.snap)
 	if len(b.tried) > 0 {
@@ -261,15 +258,16 @@ func (m *Manager) handOverLocked(la *liveSession, plan *backupPlan, in usageLimi
 	return from, true
 }
 
-// goBackLocked returns the session to its own model, which goes on once its usage limit has reset. Caller holds la.mu.
+// goBackLocked returns the session to its own model and to the failure of that one. A usage limit that resets lets it go on by itself then. Caller holds la.mu.
 func (m *Manager) goBackLocked(la *liveSession, plan *backupPlan) (from string) {
-	lim := *la.backup.ownLimit
-	if la.backup.output || la.usage.output {
+	lim := la.backup.ownLimit
+	if lim != nil && (la.backup.output || la.usage.output) {
 		lim.Mode = protocol.UsageResumeContinue
 	}
 	from = m.moveToModelLocked(la, plan)
 	clearProviderFallbackLabelsLocked(la)
-	la.snap.UsageLimit = &lim
+	la.snap.UsageLimit = lim
+	la.snap.LastError = la.backup.ownError
 	la.backup = backupState{}
 	return from
 }

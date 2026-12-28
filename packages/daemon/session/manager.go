@@ -1957,7 +1957,8 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			errItem.ErrorCode = m.failureCode(la, turnErr)
 		}
 		if errItem.ErrorCode == protocol.ErrorCodeTurnSignIn || errItem.ErrorCode == protocol.ErrorCodeTurnNoCredit {
-			errItem.FromProvider = saved.Provider
+			// The session may have left the provider that failed and be back on its own.
+			errItem.FromProvider = cmp.Or(backupFrom, saved.Provider)
 		}
 		errItem.Text = red.Redact(errItem.Text)
 		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, errItem)
