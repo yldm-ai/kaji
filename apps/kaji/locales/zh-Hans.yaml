@@ -460,6 +460,8 @@ turnLimitCostStopped:
   message: "已达到单轮费用上限（{amount}），本轮已停止"
 turnLimitCostCap:
   message: "已达到费用上限：{amount}"
+turnLimitDay:
+  message: "自动化已用完今天的预算：{used} / {limit}"
 turnLimitSwarmCost:
   message: "已达到蜂群费用上限：{used} / {limit}"
 turnLimitSwarmTime:
@@ -474,6 +476,10 @@ turnLimitBudgetCost:
   message: "预算已用完：{amount}"
 turnLimitHeldDetail:
   message: 新消息会留在队列中，直到上限被调高。
+turnLimitDayDetail:
+  message: "{time} 自动继续。你发的消息会立即开始。"
+turnLimitDayRaise:
+  message: 调整预算
 turnLimitRaise:
   message: 调高上限
 turnLimitContinueOnce:
@@ -1004,6 +1010,10 @@ settingsLaunchAtLogin:
   message: "登录时启动"
 settingsLaunchAtLoginRefused:
   message: "系统没有允许。请在系统的登录项中打开本应用。"
+settingsShowInDock:
+  message: "在 Dock 中显示 Kaji"
+settingsShowInDockDetail:
+  message: "关闭后，Kaji 只在菜单栏显示，也不会出现在应用切换器中。"
 settingsStartHidden:
   message: "登录时启动后不打开窗口"
 settingsPrivacy:
@@ -1902,6 +1912,34 @@ contextOutputTokens:
   message: 输出 Token
 contextEstCost:
   message: 预估费用
+costNotKnown:
+  message: "未知"
+costAtLeast:
+  message: "{cost} 以上"
+costUnpriced:
+  message: "费用上限在这里不起作用：不知道 {model} 的费用。"
+costUnreported:
+  message: "费用上限在这里不起作用：{agent} 不报告费用。"
+costEnterPrice:
+  message: "填写价格"
+modelContext:
+  message: "上下文 {tokens}"
+modelPriceUnknown:
+  message: "价格未知"
+modelPriceFree:
+  message: "免费"
+modelPrice:
+  message: "每百万 token 输入 {input}，输出 {output}"
+modelFactsEdit:
+  message: "{model} 的价格和上下文"
+modelContextTokens:
+  message: "上下文（token）"
+modelPriceInput:
+  message: "输入，美元/百万"
+modelPriceOutput:
+  message: "输出，美元/百万"
+modelPriceCached:
+  message: "缓存输入，美元/百万"
 contextCompactNow:
   message: 立即压缩上下文
 compactionRunning:
@@ -2823,6 +2861,8 @@ boardPause:
   message: "不自动开始的时段"
 boardPausedUntil:
   message: "暂停至 {time}"
+boardBudgetUntil:
+  message: "今天的预算已用完，{time} 继续"
 boardStopped:
   message: "连续两张失败，已停止"
 boardDelete:
@@ -2979,6 +3019,10 @@ wsEnvKeyPlaceholder:
   message: 变量名
 wsEnvValPlaceholder:
   message: 变量值
+wsEnvUnused:
+  message: "未使用"
+wsEnvUnusedHint:
+  message: "这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。"
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
 mcpTitle:
@@ -3459,6 +3503,10 @@ notifyTitleAutomationFailed:
   message: "自动化失败了"
 notifyTitleAutomationApproval:
   message: "自动化在等你批准"
+notifyTitleAutomationBudget:
+  message: "自动化已用完今天的预算"
+notifyBodyAutomationBudget:
+  message: "已花费 {spent}，预算 {limit}。正在进行的会做完，其余的明天继续。"
 notifyTitleSnoozeOver:
   message: 稍后处理的时间到了
 notifySessionFinishedDetail:
@@ -3565,6 +3613,18 @@ settingsToolGroupBrowser:
   message: 浏览器
 settingsToolGroupVisuals:
   message: "可视化回复"
+settingsPictures:
+  message: "图片"
+settingsPicturesService:
+  message: "制作图片的服务"
+settingsPicturesServiceDetail:
+  message: "通过 OpenAI 的 Images API 为会话制作和编辑图片。描述文字和要编辑的图片会发送给它。"
+settingsPicturesModel:
+  message: "模型"
+settingsPicturesKey:
+  message: "密钥"
+settingsPicturesKeyKept:
+  message: "主机保存着一个密钥"
 settingsToolGroupVisualsDesc:
   message: "会话在对话中展示的图表、表格和示意图"
 composerSubagents:
@@ -3701,6 +3761,14 @@ swarmEnd:
   message: "结束蜂群"
 swarmEnding:
   message: "正在结束…"
+swarmEveryWorker:
+  message: "全部工作者"
+swarmMessageTo:
+  message: "消息发给谁"
+swarmMessage:
+  message: "给工作者发消息"
+swarmMessageYou:
+  message: "你"
 swarmEndTitle:
   message: "结束这个蜂群？"
 swarmEndMessage:
@@ -4345,6 +4413,10 @@ settingsLimitsSessionCost:
   message: 每个会话的费用上限
 settingsLimitsSessionCostDetail:
   message: 达到后暂停该会话的下一轮，直到你调高上限
+settingsLimitsAutomationDay:
+  message: 自动化每天的预算
+settingsLimitsAutomationDayDetail:
+  message: 定时任务、工作流、看板和机器人共用。用完后，到第二天之前不会再自动开始新的工作。
 settingsLimitsChildTurns:
   message: 子智能体轮数预算
 settingsLimitsChildDetail:
@@ -4779,10 +4851,20 @@ schedulesDeferredUserActive:
   message: "会话正在对话，{time} 重试"
 schedulesDeferredUsageLimit:
   message: "已达用量上限，{time} 重试"
+schedulesDeferredDayBudget:
+  message: "今天的预算已用完，{time} 运行"
 schedulesDeferredDaemonRestart:
   message: "守护进程正在为更新重启，{time} 重试"
 schedulesDeferredStopped:
   message: "已随停止暂停，给会话发消息后继续"
+automationSpendToday:
+  message: "今天已花费 {spent}"
+automationSpendOf:
+  message: "今天已花费 {spent}，预算 {limit}"
+automationSpendStopped:
+  message: "今天的预算已用完：{spent} / {limit}。自动化 {time} 继续。"
+automationSpendUnknown:
+  message: "{count} 轮的费用未知：{providers}"
 scriptsHealthPending:
   message: "启动中"
 scriptsHealthHealthy:
@@ -5281,6 +5363,8 @@ pluginsSourcePlaceholder:
   message: "目录、git:owner/repo、Git URL 或 npm:包名"
 pluginsSourceLabel:
   message: "插件来源"
+pluginsFind:
+  message: "查找插件"
 pluginsGlobalTitle:
   message: "运行已安装的插件"
 pluginsGlobalDetail:

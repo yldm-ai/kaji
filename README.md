@@ -13,7 +13,7 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 - **Review.** See what each turn changed, comment on lines, and commit. Create and merge pull requests on GitHub, GitLab, Gitea, Forgejo and Codeberg, and send a failed check to the agent. The Deploy tab shows every change before it makes it.
 - **Repeat and plan.** `/loop 10m Check the deploy` repeats a prompt in a session until a number of runs, a time or a condition. Schedules start work at set times, once, on a webhook or when a pull request changes. Workflows run steps from a YAML file and can wait for your approval.
 - **Boards.** Cards start their own sessions, as many at a time as you allow and not in the hours you exclude. A board can follow the issues of its repository or a GitHub project.
-- **Teams of agents.** Arena gives several agents the same task. A swarm splits one task among workers within a budget. Bots remember their work and can answer in Telegram, Discord, Feishu, Lark and DingTalk.
+- **Teams of agents.** Arena gives several agents the same task. A swarm splits one task among workers within a budget, who can write to each other and hear from you while they work. Bots remember their work and can answer in Telegram, Discord, Feishu, Lark and DingTalk.
 - **What sessions know.** Rules, skills from a repository and MCP servers are set once and reach every session they are meant for, whatever its agent.
 - **Accounts and quotas.** Claude Code and Codex can use several accounts side by side. Backup models go on with a turn when its own model stops.
 - **Other computers.** Connect them, let Kaji choose where work runs, move a session, control a desktop from afar, or run work on [cloud nodes](#cloud-nodes).

@@ -341,6 +341,8 @@ type SendSessionMessageRequest struct {
 	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
 	// Spoken marks what the user said in a voice call. The agent is told to answer for the ear; the timeline shows the words alone.
 	Spoken bool `json:"spoken,omitempty"`
+	// Automation says which automation sends the message by itself (AutomationBySchedule and so on), or AutomationByHand that the user asked for one that looks so. The daemon sets it, not a client.
+	Automation string `json:"-"`
 }
 
 type UpdateSessionRequest struct {
@@ -464,6 +466,8 @@ type WaitForFinishRequest struct {
 	TimeoutMs int    `json:"timeoutMs,omitempty"`
 	// QueuedMessageID is the message in the session's queue whose sender waits. Once it is withdrawn the wait ends with Withdrawn, because no turn will answer it.
 	QueuedMessageID string `json:"queuedMessageId,omitempty"`
+	// SwarmHeard is set by the host whose swarm the session works in: the wait ends early with the messages of the session to the swarm after the one with this ID.
+	SwarmHeard *int64 `json:"swarmHeard,omitempty"`
 }
 
 type WaitForFinishResponse struct {
@@ -474,6 +478,8 @@ type WaitForFinishResponse struct {
 	Canceled bool `json:"canceled,omitempty"`
 	// Withdrawn is set when the message named by QueuedMessageID was taken out of the queue without being run.
 	Withdrawn bool `json:"withdrawn,omitempty"`
+	// SwarmMessages answer SwarmHeard.
+	SwarmMessages []SwarmMessage `json:"swarmMessages,omitempty"`
 }
 
 type CheckoutDiffRequest struct {

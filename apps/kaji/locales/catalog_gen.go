@@ -242,11 +242,13 @@ var Parameters = map[string][]string{
 	"TurnLimitTimeStopped":              {"minutes"},
 	"TurnLimitCostStopped":              {"amount"},
 	"TurnLimitCostCap":                  {"amount"},
+	"TurnLimitDay":                      {"used", "limit"},
 	"TurnLimitSwarmCost":                {"used", "limit"},
 	"TurnLimitSwarmTime":                {"minutes"},
 	"TurnLimitBudgetTurns":              {"count"},
 	"TurnLimitBudgetTokens":             {"tokens"},
 	"TurnLimitBudgetCost":               {"amount"},
+	"TurnLimitDayDetail":                {"time_"},
 	"ComposerQueues":                    {"enter"},
 	"ComposerQueuesOrSteers":            {"enter", "steer"},
 	"ComposerSteers":                    {"steer"},
@@ -342,6 +344,12 @@ var Parameters = map[string][]string{
 	"WorkspaceRestoring":                {"title"},
 	"WorkspaceRestoredPartial":          {"title"},
 	"ContextWindowUsage":                {"percent"},
+	"CostAtLeast":                       {"cost"},
+	"CostUnpriced":                      {"model"},
+	"CostUnreported":                    {"agent"},
+	"ModelContext":                      {"tokens"},
+	"ModelPrice":                        {"input", "output"},
+	"ModelFactsEdit":                    {"model"},
 	"CompactionTokens":                  {"before", "after"},
 	"CompactionTokensLeft":              {"after"},
 	"ContextAutoCompactAt":              {"percent"},
@@ -378,6 +386,7 @@ var Parameters = map[string][]string{
 	"CleanupDeleteBranches":             {"count"},
 	"BoardCardOpenIssue":                {"ref"},
 	"BoardPausedUntil":                  {"time_"},
+	"BoardBudgetUntil":                  {"time_"},
 	"BoardDeleteTitle":                  {"name"},
 	"BoardDeleteCards":                  {"count"},
 	"BoardGithubProjectOpen":            {"project"},
@@ -410,6 +419,7 @@ var Parameters = map[string][]string{
 	"SidebarNewWhileFrozen":             {"count"},
 	"HomeNewWhileFrozen":                {"count"},
 	"MutedUntil":                        {"time_"},
+	"NotifyBodyAutomationBudget":        {"spent", "limit"},
 	"NotifyTargetNotFound":              {"host"},
 	"NotifyEveryMinutes":                {"count"},
 	"NotifyGathered":                    {"count"},
@@ -530,7 +540,12 @@ var Parameters = map[string][]string{
 	"SchedulesDeferredSessionRunning":   {"time_"},
 	"SchedulesDeferredUserActive":       {"time_"},
 	"SchedulesDeferredUsageLimit":       {"time_"},
+	"SchedulesDeferredDayBudget":        {"time_"},
 	"SchedulesDeferredDaemonRestart":    {"time_"},
+	"AutomationSpendToday":              {"spent"},
+	"AutomationSpendOf":                 {"spent", "limit"},
+	"AutomationSpendStopped":            {"spent", "limit", "time_"},
+	"AutomationSpendUnknown":            {"count", "providers"},
 	"SchedulesEveryInterval":            {"interval"},
 	"DaemonRunning":                     {"pid"},
 	"SettingsProxyWorks":                {"host", "ms"},
@@ -1009,11 +1024,13 @@ type Translation struct {
 	TurnLimitTimeStopped              func(minutes string) string
 	TurnLimitCostStopped              func(amount string) string
 	TurnLimitCostCap                  func(amount string) string
+	TurnLimitDay                      func(used string, limit string) string
 	TurnLimitSwarmCost                func(used string, limit string) string
 	TurnLimitSwarmTime                func(minutes string) string
 	TurnLimitBudgetTurns              func(count int) string
 	TurnLimitBudgetTokens             func(tokens string) string
 	TurnLimitBudgetCost               func(amount string) string
+	TurnLimitDayDetail                func(time_ string) string
 	ComposerQueues                    func(enter string) string
 	ComposerQueuesOrSteers            func(enter string, steer string) string
 	ComposerSteers                    func(steer string) string
@@ -1109,6 +1126,12 @@ type Translation struct {
 	WorkspaceRestoring                func(title string) string
 	WorkspaceRestoredPartial          func(title string) string
 	ContextWindowUsage                func(percent string) string
+	CostAtLeast                       func(cost string) string
+	CostUnpriced                      func(model string) string
+	CostUnreported                    func(agent string) string
+	ModelContext                      func(tokens string) string
+	ModelPrice                        func(input string, output string) string
+	ModelFactsEdit                    func(model string) string
 	CompactionTokens                  func(before string, after string) string
 	CompactionTokensLeft              func(after string) string
 	ContextAutoCompactAt              func(percent string) string
@@ -1145,6 +1168,7 @@ type Translation struct {
 	CleanupDeleteBranches             func(count int) string
 	BoardCardOpenIssue                func(ref string) string
 	BoardPausedUntil                  func(time_ string) string
+	BoardBudgetUntil                  func(time_ string) string
 	BoardDeleteTitle                  func(name string) string
 	BoardDeleteCards                  func(count int) string
 	BoardGithubProjectOpen            func(project string) string
@@ -1177,6 +1201,7 @@ type Translation struct {
 	SidebarNewWhileFrozen             func(count string) string
 	HomeNewWhileFrozen                func(count int) string
 	MutedUntil                        func(time_ string) string
+	NotifyBodyAutomationBudget        func(spent string, limit string) string
 	NotifyTargetNotFound              func(host string) string
 	NotifyEveryMinutes                func(count int) string
 	NotifyGathered                    func(count int) string
@@ -1297,7 +1322,12 @@ type Translation struct {
 	SchedulesDeferredSessionRunning   func(time_ string) string
 	SchedulesDeferredUserActive       func(time_ string) string
 	SchedulesDeferredUsageLimit       func(time_ string) string
+	SchedulesDeferredDayBudget        func(time_ string) string
 	SchedulesDeferredDaemonRestart    func(time_ string) string
+	AutomationSpendToday              func(spent string) string
+	AutomationSpendOf                 func(spent string, limit string) string
+	AutomationSpendStopped            func(spent string, limit string, time_ string) string
+	AutomationSpendUnknown            func(count int, providers string) string
 	SchedulesEveryInterval            func(interval string) string
 	DaemonRunning                     func(pid string) string
 	SettingsProxyWorks                func(host string, ms string) string
@@ -1873,6 +1903,7 @@ const (
 	textTurnFolderHeld
 	textTurnLimitSwarmDetail
 	textTurnLimitHeldDetail
+	textTurnLimitDayRaise
 	textTurnLimitRaise
 	textTurnLimitContinueOnce
 	textTurnLimitNewLimit
@@ -2101,6 +2132,8 @@ const (
 	textSettingsEnterToSendDetail
 	textSettingsLaunchAtLogin
 	textSettingsLaunchAtLoginRefused
+	textSettingsShowInDock
+	textSettingsShowInDockDetail
 	textSettingsStartHidden
 	textSettingsPrivacy
 	textSettingsCrashReports
@@ -2492,6 +2525,14 @@ const (
 	textContextCachedTokens
 	textContextOutputTokens
 	textContextEstCost
+	textCostNotKnown
+	textCostEnterPrice
+	textModelPriceUnknown
+	textModelPriceFree
+	textModelContextTokens
+	textModelPriceInput
+	textModelPriceOutput
+	textModelPriceCached
 	textContextCompactNow
 	textCompactionRunning
 	textCompactionDone
@@ -2984,6 +3025,8 @@ const (
 	textWsEnvAddVar
 	textWsEnvKeyPlaceholder
 	textWsEnvValPlaceholder
+	textWsEnvUnused
+	textWsEnvUnusedHint
 	textWsEnvSyncDisk
 	textMcpTitle
 	textMcpSubtitle
@@ -3202,6 +3245,7 @@ const (
 	textNotifyTitleSessionFinished
 	textNotifyTitleAutomationFailed
 	textNotifyTitleAutomationApproval
+	textNotifyTitleAutomationBudget
 	textNotifyTitleSnoozeOver
 	textNotifySessionFinishedDetail
 	textNotifyTitleTerminalNeedsInput
@@ -3250,6 +3294,12 @@ const (
 	textSettingsToolGroupComputer
 	textSettingsToolGroupBrowser
 	textSettingsToolGroupVisuals
+	textSettingsPictures
+	textSettingsPicturesService
+	textSettingsPicturesServiceDetail
+	textSettingsPicturesModel
+	textSettingsPicturesKey
+	textSettingsPicturesKeyKept
 	textSettingsToolGroupVisualsDesc
 	textComposerSubagentsFollow
 	textComposerModelDefault
@@ -3302,6 +3352,10 @@ const (
 	textSwarmWaitRetry
 	textSwarmEnd
 	textSwarmEnding
+	textSwarmEveryWorker
+	textSwarmMessageTo
+	textSwarmMessage
+	textSwarmMessageYou
 	textSwarmEndTitle
 	textSwarmEndMessage
 	textSubagentsArchiveFinished
@@ -3561,6 +3615,8 @@ const (
 	textSettingsLimitsCostDetail
 	textSettingsLimitsSessionCost
 	textSettingsLimitsSessionCostDetail
+	textSettingsLimitsAutomationDay
+	textSettingsLimitsAutomationDayDetail
 	textSettingsLimitsChildTurns
 	textSettingsLimitsChildDetail
 	textSettingsLimitsChildTokens
@@ -3927,6 +3983,7 @@ const (
 	textDevicesDisconnect
 	textPluginsSourcePlaceholder
 	textPluginsSourceLabel
+	textPluginsFind
 	textPluginsGlobalTitle
 	textPluginsGlobalDetail
 	textPluginsInstalledSection
@@ -6214,6 +6271,7 @@ var keyOfText = [numTexts]string{
 	"turnFolderHeld",
 	"turnLimitSwarmDetail",
 	"turnLimitHeldDetail",
+	"turnLimitDayRaise",
 	"turnLimitRaise",
 	"turnLimitContinueOnce",
 	"turnLimitNewLimit",
@@ -6442,6 +6500,8 @@ var keyOfText = [numTexts]string{
 	"settingsEnterToSendDetail",
 	"settingsLaunchAtLogin",
 	"settingsLaunchAtLoginRefused",
+	"settingsShowInDock",
+	"settingsShowInDockDetail",
 	"settingsStartHidden",
 	"settingsPrivacy",
 	"settingsCrashReports",
@@ -6833,6 +6893,14 @@ var keyOfText = [numTexts]string{
 	"contextCachedTokens",
 	"contextOutputTokens",
 	"contextEstCost",
+	"costNotKnown",
+	"costEnterPrice",
+	"modelPriceUnknown",
+	"modelPriceFree",
+	"modelContextTokens",
+	"modelPriceInput",
+	"modelPriceOutput",
+	"modelPriceCached",
 	"contextCompactNow",
 	"compactionRunning",
 	"compactionDone",
@@ -7325,6 +7393,8 @@ var keyOfText = [numTexts]string{
 	"wsEnvAddVar",
 	"wsEnvKeyPlaceholder",
 	"wsEnvValPlaceholder",
+	"wsEnvUnused",
+	"wsEnvUnusedHint",
 	"wsEnvSyncDisk",
 	"mcpTitle",
 	"mcpSubtitle",
@@ -7543,6 +7613,7 @@ var keyOfText = [numTexts]string{
 	"notifyTitleSessionFinished",
 	"notifyTitleAutomationFailed",
 	"notifyTitleAutomationApproval",
+	"notifyTitleAutomationBudget",
 	"notifyTitleSnoozeOver",
 	"notifySessionFinishedDetail",
 	"notifyTitleTerminalNeedsInput",
@@ -7591,6 +7662,12 @@ var keyOfText = [numTexts]string{
 	"settingsToolGroupComputer",
 	"settingsToolGroupBrowser",
 	"settingsToolGroupVisuals",
+	"settingsPictures",
+	"settingsPicturesService",
+	"settingsPicturesServiceDetail",
+	"settingsPicturesModel",
+	"settingsPicturesKey",
+	"settingsPicturesKeyKept",
 	"settingsToolGroupVisualsDesc",
 	"composerSubagentsFollow",
 	"composerModelDefault",
@@ -7643,6 +7720,10 @@ var keyOfText = [numTexts]string{
 	"swarmWaitRetry",
 	"swarmEnd",
 	"swarmEnding",
+	"swarmEveryWorker",
+	"swarmMessageTo",
+	"swarmMessage",
+	"swarmMessageYou",
 	"swarmEndTitle",
 	"swarmEndMessage",
 	"subagentsArchiveFinished",
@@ -7902,6 +7983,8 @@ var keyOfText = [numTexts]string{
 	"settingsLimitsCostDetail",
 	"settingsLimitsSessionCost",
 	"settingsLimitsSessionCostDetail",
+	"settingsLimitsAutomationDay",
+	"settingsLimitsAutomationDayDetail",
 	"settingsLimitsChildTurns",
 	"settingsLimitsChildDetail",
 	"settingsLimitsChildTokens",
@@ -8268,6 +8351,7 @@ var keyOfText = [numTexts]string{
 	"devicesDisconnect",
 	"pluginsSourcePlaceholder",
 	"pluginsSourceLabel",
+	"pluginsFind",
 	"pluginsGlobalTitle",
 	"pluginsGlobalDetail",
 	"pluginsInstalledSection",
@@ -10553,6 +10637,7 @@ The model could not be reached.
 The project folder does not open. If the computer asks whether Kaji may use it, answer there, then try again.
 The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits.
 New messages wait in the queue until the limit is raised.
+Change the budget
 Raise limit
 Continue once
 New limit
@@ -10781,6 +10866,8 @@ Press Enter to send
 Send messages on Return; use Shift+Return for a newline
 Start when you log in
 Your system keeps this off. Turn the app on in the system's login items.
+Show Kaji in the Dock
+Without it, Kaji is in the menu bar only, and not in the app switcher.
 Start without a window at login
 Privacy
 Send crash reports
@@ -11172,6 +11259,14 @@ Input tokens
 Cached input tokens
 Output tokens
 Estimated cost
+Not known
+Enter price
+price not known
+free
+Context (tokens)
+Input, $ per 1M
+Output, $ per 1M
+Cached input, $ per 1M
 Compact context
 Compacting context…
 Compacted
@@ -11664,6 +11759,8 @@ Automatically injected into this workspace's terminals and scripts.
 Add variable
 KEY_NAME
 value
+Not used
+A project may not set this in its .env file, because it steers programs. Add it below to use it.
 Sync .env file
 MCP servers
 Every session gets the tools of these servers, whatever its agent, from its next turn on. ${NAME} stands for the secret of that name.
@@ -11882,6 +11979,7 @@ Session needs attention
 Session finished
 Automation failed
 Automation needs approval
+Automations used up the budget of the day
 Back from snooze
 When a session completes a turn
 Terminal needs input
@@ -11930,6 +12028,12 @@ Pull requests
 Computer
 Browser
 Visual replies
+Pictures
+Service for pictures
+Makes and edits pictures for sessions through the OpenAI Images API. Descriptions and the pictures to edit go to it.
+Model
+Key
+The host keeps a key
 Charts, tables and diagrams sessions show in the chat
 Same as the main session
 Default
@@ -11982,6 +12086,10 @@ No computer can take it now
 Failed, goes on by itself soon
 End swarm
 Ending…
+All workers
+Who gets the message
+Message the workers
+You
 End this swarm?
 Waiting tasks are dropped and running workers are stopped. What they committed stays on their branches.
 Archive finished
@@ -12241,6 +12349,8 @@ Turn cost limit
 Stops a turn that costs more
 Cost cap per session
 Holds a session's next turn until you raise its cap
+Budget per day for automations
+Shared by schedules, workflows, boards and bots. Once it is used up, nothing new starts by itself until the next day.
 Subagent turn budget
 For sessions another session creates without a budget; they are warned at 80%
 Subagent token budget
@@ -12607,6 +12717,7 @@ This device
 Disconnect
 Directory, git:owner/repo, Git URL, or npm:package
 Plugin source
+Find plugins
 Run installed plugins
 Installed plugins are trusted, unsandboxed code that runs on the daemon host.
 Installed
@@ -14892,6 +15003,7 @@ git サブモジュールを含むリポジトリは移動できません。
 プロジェクトのフォルダーを開けませんでした。コンピューターに Kaji のアクセス許可を求める画面が出ていれば、そこで答えてからもう一度お試しください。
 スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。
 上限が引き上げられるまで、新しいメッセージはキューで待機します。
+予算を変更
 上限を引き上げる
 一度だけ続行
 新しい上限
@@ -15120,6 +15232,8 @@ Enter で送信
 Return で送信、Shift+Return で改行します
 ログイン時に起動
 システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。
+Dock に Kaji を表示
+オフにすると、Kaji はメニューバーだけに表示され、アプリスイッチャーにも出ません。
 ログイン時はウインドウを開かずに起動
 プライバシー
 クラッシュレポートを送信
@@ -15511,6 +15625,14 @@ HTML をコピー
 キャッシュ入力トークン
 出力トークン
 推定コスト
+不明
+料金を入力
+料金不明
+無料
+コンテキスト（トークン）
+入力（$ / 100 万）
+出力（$ / 100 万）
+キャッシュ入力（$ / 100 万）
 コンテキストを圧縮
 コンテキストを圧縮中…
 圧縮しました
@@ -16003,6 +16125,8 @@ CLI で作成されたものを隠す
 変数を追加
 KEY_NAME
 値
+未使用
+プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。
 .env ファイルに同期
 MCP サーバー
 エージェントの種類にかかわらず、すべてのセッションが次のターンからこれらのサーバーのツールを使えます。${NAME} は同じ名前のシークレットに置き換わります。
@@ -16221,6 +16345,7 @@ Kaji の通知は有効です
 セッションが完了
 自動化が失敗しました
 自動化が承認を待っています
+自動化が今日の予算を使い切りました
 スヌーズが終了
 セッションがターンを完了したとき
 ターミナルが入力を待機
@@ -16269,6 +16394,12 @@ Kaji が起動したセッションがサブエージェントを作成し、ワ
 コンピュータ操作
 ブラウザー
 ビジュアル返信
+画像
+画像を作るサービス
+OpenAI の Images API を通じて、セッションのために画像を作成・編集します。説明文と編集する画像がこのサービスに送られます。
+モデル
+キー
+ホストがキーを保管しています
 セッションがチャットに表示するグラフ・表・図
 メインセッションと同じ
 デフォルト
@@ -16321,6 +16452,10 @@ MCP サーバー（JSON）
 失敗しました。まもなく自動で再開します
 スウォームを終了
 終了しています…
+全ワーカー
+メッセージの宛先
+ワーカーにメッセージ
+あなた
 このスウォームを終了しますか？
 待機中のタスクは取り消され、実行中のワーカーは停止します。コミット済みの内容はそれぞれのブランチに残ります。
 完了分をアーカイブ
@@ -16580,6 +16715,8 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 超えたターンを停止します
 セッションごとの費用上限
 上限を引き上げるまで次のターンを保留します
+自動化の 1 日の予算
+スケジュール、ワークフロー、ボード、ボットで共有します。使い切ると、翌日まで新しい作業は自動では始まりません。
 サブエージェントのターン予算
 予算なしで他のセッションが作成したセッションに適用し、80% で警告します
 サブエージェントのトークン予算
@@ -16946,6 +17083,7 @@ Kaji のセットアップに失敗しました
 切断
 ディレクトリ、git:owner/repo、Git URL、または npm:パッケージ
 プラグインのソース
+プラグインを探す
 インストール済みプラグインを実行
 インストール済みプラグインは信頼済みでサンドボックス化されていないコードとして、デーモンのホスト上で実行されます。
 インストール済み
@@ -19231,6 +19369,7 @@ Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状
 项目文件夹打不开。如果电脑上正在询问是否允许 Kaji 访问，请先在电脑上回答，然后再试一次。
 蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。
 新消息会留在队列中，直到上限被调高。
+调整预算
 调高上限
 继续一次
 新上限
@@ -19459,6 +19598,8 @@ Kaji
 按回车发送消息，Shift+回车换行
 登录时启动
 系统没有允许。请在系统的登录项中打开本应用。
+在 Dock 中显示 Kaji
+关闭后，Kaji 只在菜单栏显示，也不会出现在应用切换器中。
 登录时启动后不打开窗口
 隐私
 发送崩溃报告
@@ -19850,6 +19991,14 @@ Kaji 没有麦克风或语音识别的权限。
 缓存命中 Token
 输出 Token
 预估费用
+未知
+填写价格
+价格未知
+免费
+上下文（token）
+输入，美元/百万
+输出，美元/百万
+缓存输入，美元/百万
 立即压缩上下文
 正在压缩上下文…
 已压缩
@@ -20342,6 +20491,8 @@ GitHub 项目
 添加变量
 变量名
 变量值
+未使用
+这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。
 同步写入 .env 文件
 MCP 服务器
 无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。${NAME} 会替换为同名密钥。
@@ -20560,6 +20711,7 @@ Kaji 通知已开启
 会话已完成
 自动化失败了
 自动化在等你批准
+自动化已用完今天的预算
 稍后处理的时间到了
 当会话完成一轮回复时
 终端等待输入
@@ -20608,6 +20760,12 @@ Pull Request
 电脑操作
 浏览器
 可视化回复
+图片
+制作图片的服务
+通过 OpenAI 的 Images API 为会话制作和编辑图片。描述文字和要编辑的图片会发送给它。
+模型
+密钥
+主机保存着一个密钥
 会话在对话中展示的图表、表格和示意图
 跟随主会话
 默认
@@ -20660,6 +20818,10 @@ Shell
 失败，稍后自动继续
 结束蜂群
 正在结束…
+全部工作者
+消息发给谁
+给工作者发消息
+你
 结束这个蜂群？
 等待中的任务会取消，运行中的工作者会停止。已提交的内容保留在各自的分支上。
 归档已完成
@@ -20919,6 +21081,8 @@ Kaji 会选择一个可用的快速模型
 超过后停止本轮
 每个会话的费用上限
 达到后暂停该会话的下一轮，直到你调高上限
+自动化每天的预算
+定时任务、工作流、看板和机器人共用。用完后，到第二天之前不会再自动开始新的工作。
 子智能体轮数预算
 用于其他会话创建且未指定预算的会话，用到 80% 时会提醒它
 子智能体 token 预算
@@ -21285,6 +21449,7 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 断开
 目录、git:owner/repo、Git URL 或 npm:包名
 插件来源
+查找插件
 运行已安装的插件
 已安装的插件是受信任且未沙箱化的代码，会在守护进程所在主机上运行。
 已安装
@@ -23543,11 +23708,13 @@ func init() {
 		i18n.MessageSpec{Key: "turnLimitTimeStopped", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitCostStopped", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitCostCap", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnLimitDay", Params: []i18n.Param{{Name: "used", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitSwarmCost", Params: []i18n.Param{{Name: "used", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitSwarmTime", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitBudgetTurns", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "turnLimitBudgetTokens", Params: []i18n.Param{{Name: "tokens", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitBudgetCost", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnLimitDayDetail", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerQueues", Params: []i18n.Param{{Name: "enter", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerQueuesOrSteers", Params: []i18n.Param{{Name: "enter", Kind: i18n.ParamString}, {Name: "steer", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerSteers", Params: []i18n.Param{{Name: "steer", Kind: i18n.ParamString}}},
@@ -23643,6 +23810,12 @@ func init() {
 		i18n.MessageSpec{Key: "workspaceRestoring", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceRestoredPartial", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contextWindowUsage", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "costAtLeast", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "costUnpriced", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "costUnreported", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "modelContext", Params: []i18n.Param{{Name: "tokens", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "modelPrice", Params: []i18n.Param{{Name: "input", Kind: i18n.ParamString}, {Name: "output", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "modelFactsEdit", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokens", Params: []i18n.Param{{Name: "before", Kind: i18n.ParamString}, {Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokensLeft", Params: []i18n.Param{{Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contextAutoCompactAt", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
@@ -23679,6 +23852,7 @@ func init() {
 		i18n.MessageSpec{Key: "cleanupDeleteBranches", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "boardCardOpenIssue", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardPausedUntil", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "boardBudgetUntil", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardDeleteCards", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "boardGithubProjectOpen", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
@@ -23711,6 +23885,7 @@ func init() {
 		i18n.MessageSpec{Key: "sidebarNewWhileFrozen", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "homeNewWhileFrozen", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mutedUntil", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "notifyBodyAutomationBudget", Params: []i18n.Param{{Name: "spent", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "notifyTargetNotFound", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "notifyEveryMinutes", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "notifyGathered", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23831,7 +24006,12 @@ func init() {
 		i18n.MessageSpec{Key: "schedulesDeferredSessionRunning", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesDeferredUserActive", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesDeferredUsageLimit", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesDeferredDayBudget", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesDeferredDaemonRestart", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "automationSpendToday", Params: []i18n.Param{{Name: "spent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "automationSpendOf", Params: []i18n.Param{{Name: "spent", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "automationSpendStopped", Params: []i18n.Param{{Name: "spent", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}, {Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "automationSpendUnknown", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "providers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesEveryInterval", Params: []i18n.Param{{Name: "interval", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonRunning", Params: []i18n.Param{{Name: "pid", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsProxyWorks", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "ms", Kind: i18n.ParamString}}},
@@ -24471,6 +24651,9 @@ func Supply(lang string, t Translation) {
 	if t.TurnLimitCostCap != nil {
 		s.TurnLimitCostCap = t.TurnLimitCostCap
 	}
+	if t.TurnLimitDay != nil {
+		s.TurnLimitDay = t.TurnLimitDay
+	}
 	if t.TurnLimitSwarmCost != nil {
 		s.TurnLimitSwarmCost = t.TurnLimitSwarmCost
 	}
@@ -24485,6 +24668,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TurnLimitBudgetCost != nil {
 		s.TurnLimitBudgetCost = t.TurnLimitBudgetCost
+	}
+	if t.TurnLimitDayDetail != nil {
+		s.TurnLimitDayDetail = t.TurnLimitDayDetail
 	}
 	if t.ComposerQueues != nil {
 		s.ComposerQueues = t.ComposerQueues
@@ -24771,6 +24957,24 @@ func Supply(lang string, t Translation) {
 	if t.ContextWindowUsage != nil {
 		s.ContextWindowUsage = t.ContextWindowUsage
 	}
+	if t.CostAtLeast != nil {
+		s.CostAtLeast = t.CostAtLeast
+	}
+	if t.CostUnpriced != nil {
+		s.CostUnpriced = t.CostUnpriced
+	}
+	if t.CostUnreported != nil {
+		s.CostUnreported = t.CostUnreported
+	}
+	if t.ModelContext != nil {
+		s.ModelContext = t.ModelContext
+	}
+	if t.ModelPrice != nil {
+		s.ModelPrice = t.ModelPrice
+	}
+	if t.ModelFactsEdit != nil {
+		s.ModelFactsEdit = t.ModelFactsEdit
+	}
 	if t.CompactionTokens != nil {
 		s.CompactionTokens = t.CompactionTokens
 	}
@@ -24879,6 +25083,9 @@ func Supply(lang string, t Translation) {
 	if t.BoardPausedUntil != nil {
 		s.BoardPausedUntil = t.BoardPausedUntil
 	}
+	if t.BoardBudgetUntil != nil {
+		s.BoardBudgetUntil = t.BoardBudgetUntil
+	}
 	if t.BoardDeleteTitle != nil {
 		s.BoardDeleteTitle = t.BoardDeleteTitle
 	}
@@ -24974,6 +25181,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.MutedUntil != nil {
 		s.MutedUntil = t.MutedUntil
+	}
+	if t.NotifyBodyAutomationBudget != nil {
+		s.NotifyBodyAutomationBudget = t.NotifyBodyAutomationBudget
 	}
 	if t.NotifyTargetNotFound != nil {
 		s.NotifyTargetNotFound = t.NotifyTargetNotFound
@@ -25335,8 +25545,23 @@ func Supply(lang string, t Translation) {
 	if t.SchedulesDeferredUsageLimit != nil {
 		s.SchedulesDeferredUsageLimit = t.SchedulesDeferredUsageLimit
 	}
+	if t.SchedulesDeferredDayBudget != nil {
+		s.SchedulesDeferredDayBudget = t.SchedulesDeferredDayBudget
+	}
 	if t.SchedulesDeferredDaemonRestart != nil {
 		s.SchedulesDeferredDaemonRestart = t.SchedulesDeferredDaemonRestart
+	}
+	if t.AutomationSpendToday != nil {
+		s.AutomationSpendToday = t.AutomationSpendToday
+	}
+	if t.AutomationSpendOf != nil {
+		s.AutomationSpendOf = t.AutomationSpendOf
+	}
+	if t.AutomationSpendStopped != nil {
+		s.AutomationSpendStopped = t.AutomationSpendStopped
+	}
+	if t.AutomationSpendUnknown != nil {
+		s.AutomationSpendUnknown = t.AutomationSpendUnknown
 	}
 	if t.SchedulesEveryInterval != nil {
 		s.SchedulesEveryInterval = t.SchedulesEveryInterval
@@ -31152,6 +31377,53 @@ func (msgs Messages) TurnLimitCostCap(amount string) string {
 	}
 }
 
+// TurnLimitDay says "Automations used up the budget of the day: {used} of {limit}"
+// in the language the app shows under cx.
+func TurnLimitDay(cx *core.Scope, used string, limit string) string {
+	return For(cx).TurnLimitDay(used, limit)
+}
+
+// TurnLimitDay is the package's TurnLimitDay in the language of msgs.
+func (msgs Messages) TurnLimitDay(used string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitDay(used, limit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnLimitDay", used, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnLimitDay; f != nil {
+					return f(used, limit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnLimitDay", used, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnLimitDay; f != nil {
+					return f(used, limit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Automations used up the budget of the day: " + msgs.arg(used) + " of " + msgs.arg(limit)
+		case "ja":
+			return "自動化が今日の予算を使い切りました：" + used + " / " + limit
+		case "zh-Hans":
+			return "自动化已用完今天的预算：" + used + " / " + limit
+		}
+	}
+}
+
 // TurnLimitSwarmCost says "Swarm cost limit reached: {used} of {limit}"
 // in the language the app shows under cx.
 func TurnLimitSwarmCost(cx *core.Scope, used string, limit string) string {
@@ -31425,6 +31697,60 @@ func TurnLimitHeldDetail(cx *core.Scope) string { return textFor(cx, textTurnLim
 
 // TurnLimitHeldDetail is the package's TurnLimitHeldDetail in the language of msgs.
 func (msgs Messages) TurnLimitHeldDetail() string { return msgs.text(textTurnLimitHeldDetail) }
+
+// TurnLimitDayDetail says "This goes on by itself at {time}. What you write starts right away."
+// in the language the app shows under cx.
+func TurnLimitDayDetail(cx *core.Scope, time_ string) string {
+	return For(cx).TurnLimitDayDetail(time_)
+}
+
+// TurnLimitDayDetail is the package's TurnLimitDayDetail in the language of msgs.
+func (msgs Messages) TurnLimitDayDetail(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitDayDetail(time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnLimitDayDetail", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnLimitDayDetail; f != nil {
+					return f(time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnLimitDayDetail", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnLimitDayDetail; f != nil {
+					return f(time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This goes on by itself at " + msgs.arg(time_) + ". What you write starts right away."
+		case "ja":
+			return time_ + " に自動で再開します。あなたが送るメッセージはすぐに始まります。"
+		case "zh-Hans":
+			return time_ + " 自动继续。你发的消息会立即开始。"
+		}
+	}
+}
+
+// TurnLimitDayRaise says "Change the budget"
+// in the language the app shows under cx.
+func TurnLimitDayRaise(cx *core.Scope) string { return textFor(cx, textTurnLimitDayRaise) }
+
+// TurnLimitDayRaise is the package's TurnLimitDayRaise in the language of msgs.
+func (msgs Messages) TurnLimitDayRaise() string { return msgs.text(textTurnLimitDayRaise) }
 
 // TurnLimitRaise says "Raise limit"
 // in the language the app shows under cx.
@@ -35097,6 +35423,24 @@ func SettingsLaunchAtLoginRefused(cx *core.Scope) string {
 // SettingsLaunchAtLoginRefused is the package's SettingsLaunchAtLoginRefused in the language of msgs.
 func (msgs Messages) SettingsLaunchAtLoginRefused() string {
 	return msgs.text(textSettingsLaunchAtLoginRefused)
+}
+
+// SettingsShowInDock says "Show Kaji in the Dock"
+// in the language the app shows under cx.
+func SettingsShowInDock(cx *core.Scope) string { return textFor(cx, textSettingsShowInDock) }
+
+// SettingsShowInDock is the package's SettingsShowInDock in the language of msgs.
+func (msgs Messages) SettingsShowInDock() string { return msgs.text(textSettingsShowInDock) }
+
+// SettingsShowInDockDetail says "Without it, Kaji is in the menu bar only, and not in the app switcher."
+// in the language the app shows under cx.
+func SettingsShowInDockDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsShowInDockDetail)
+}
+
+// SettingsShowInDockDetail is the package's SettingsShowInDockDetail in the language of msgs.
+func (msgs Messages) SettingsShowInDockDetail() string {
+	return msgs.text(textSettingsShowInDockDetail)
 }
 
 // SettingsStartHidden says "Start without a window at login"
@@ -40866,6 +41210,350 @@ func ContextEstCost(cx *core.Scope) string { return textFor(cx, textContextEstCo
 // ContextEstCost is the package's ContextEstCost in the language of msgs.
 func (msgs Messages) ContextEstCost() string { return msgs.text(textContextEstCost) }
 
+// CostNotKnown says "Not known"
+// in the language the app shows under cx.
+//
+// Stands in place of an amount of money that nobody could work out.
+func CostNotKnown(cx *core.Scope) string { return textFor(cx, textCostNotKnown) }
+
+// CostNotKnown is the package's CostNotKnown in the language of msgs.
+func (msgs Messages) CostNotKnown() string { return msgs.text(textCostNotKnown) }
+
+// CostAtLeast says "{cost} or more"
+// in the language the app shows under cx.
+//
+// An amount of money that leaves out some turns whose cost is not known, such as "$1.20 or more".
+func CostAtLeast(cx *core.Scope, cost string) string { return For(cx).CostAtLeast(cost) }
+
+// CostAtLeast is the package's CostAtLeast in the language of msgs.
+func (msgs Messages) CostAtLeast(cost string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CostAtLeast(cost))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "costAtLeast", cost); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CostAtLeast; f != nil {
+					return f(cost)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "costAtLeast", cost); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CostAtLeast; f != nil {
+					return f(cost)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(cost) + " or more"
+		case "ja":
+			return cost + " 以上"
+		case "zh-Hans":
+			return cost + " 以上"
+		}
+	}
+}
+
+// CostUnpriced says "The cost limits don't hold here: the cost of {model} is not known."
+// in the language the app shows under cx.
+//
+// Notice in a conversation that has a cost limit. Same as costUnreported, for a model whose price the user can enter.
+func CostUnpriced(cx *core.Scope, model string) string { return For(cx).CostUnpriced(model) }
+
+// CostUnpriced is the package's CostUnpriced in the language of msgs.
+func (msgs Messages) CostUnpriced(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CostUnpriced(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "costUnpriced", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CostUnpriced; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "costUnpriced", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CostUnpriced; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The cost limits don't hold here: the cost of " + msgs.arg(model) + " is not known."
+		case "ja":
+			return "コスト上限は効きません。" + model + " のコストが不明です。"
+		case "zh-Hans":
+			return "费用上限在这里不起作用：不知道 " + model + " 的费用。"
+		}
+	}
+}
+
+// CostUnreported says "The cost limits don't hold here: {agent} does not report what it costs."
+// in the language the app shows under cx.
+func CostUnreported(cx *core.Scope, agent string) string { return For(cx).CostUnreported(agent) }
+
+// CostUnreported is the package's CostUnreported in the language of msgs.
+func (msgs Messages) CostUnreported(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CostUnreported(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "costUnreported", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CostUnreported; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "costUnreported", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CostUnreported; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The cost limits don't hold here: " + msgs.arg(agent) + " does not report what it costs."
+		case "ja":
+			return "コスト上限は効きません。" + agent + " はコストを報告しません。"
+		case "zh-Hans":
+			return "费用上限在这里不起作用：" + agent + " 不报告费用。"
+		}
+	}
+}
+
+// CostEnterPrice says "Enter price"
+// in the language the app shows under cx.
+func CostEnterPrice(cx *core.Scope) string { return textFor(cx, textCostEnterPrice) }
+
+// CostEnterPrice is the package's CostEnterPrice in the language of msgs.
+func (msgs Messages) CostEnterPrice() string { return msgs.text(textCostEnterPrice) }
+
+// ModelContext says "{tokens} context"
+// in the language the app shows under cx.
+//
+// Part of the line below a model name in the settings, such as "128k context".
+func ModelContext(cx *core.Scope, tokens string) string { return For(cx).ModelContext(tokens) }
+
+// ModelContext is the package's ModelContext in the language of msgs.
+func (msgs Messages) ModelContext(tokens string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModelContext(tokens))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "modelContext", tokens); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ModelContext; f != nil {
+					return f(tokens)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "modelContext", tokens); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ModelContext; f != nil {
+					return f(tokens)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(tokens) + " context"
+		case "ja":
+			return "コンテキスト " + tokens
+		case "zh-Hans":
+			return "上下文 " + tokens
+		}
+	}
+}
+
+// ModelPriceUnknown says "price not known"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext.
+func ModelPriceUnknown(cx *core.Scope) string { return textFor(cx, textModelPriceUnknown) }
+
+// ModelPriceUnknown is the package's ModelPriceUnknown in the language of msgs.
+func (msgs Messages) ModelPriceUnknown() string { return msgs.text(textModelPriceUnknown) }
+
+// ModelPriceFree says "free"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext: the model costs nothing.
+func ModelPriceFree(cx *core.Scope) string { return textFor(cx, textModelPriceFree) }
+
+// ModelPriceFree is the package's ModelPriceFree in the language of msgs.
+func (msgs Messages) ModelPriceFree() string { return msgs.text(textModelPriceFree) }
+
+// ModelPrice says "{input} in, {output} out per 1M tokens"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext; both amounts include the currency sign.
+func ModelPrice(cx *core.Scope, input string, output string) string {
+	return For(cx).ModelPrice(input, output)
+}
+
+// ModelPrice is the package's ModelPrice in the language of msgs.
+func (msgs Messages) ModelPrice(input string, output string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModelPrice(input, output))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "modelPrice", input, output); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ModelPrice; f != nil {
+					return f(input, output)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "modelPrice", input, output); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ModelPrice; f != nil {
+					return f(input, output)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(input) + " in, " + msgs.arg(output) + " out per 1M tokens"
+		case "ja":
+			return "100 万トークンあたり入力 " + input + "、出力 " + output
+		case "zh-Hans":
+			return "每百万 token 输入 " + input + "，输出 " + output
+		}
+	}
+}
+
+// ModelFactsEdit says "Price and context of {model}"
+// in the language the app shows under cx.
+//
+// Accessibility name of the button that edits what is known of a model.
+func ModelFactsEdit(cx *core.Scope, model string) string { return For(cx).ModelFactsEdit(model) }
+
+// ModelFactsEdit is the package's ModelFactsEdit in the language of msgs.
+func (msgs Messages) ModelFactsEdit(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModelFactsEdit(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "modelFactsEdit", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ModelFactsEdit; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "modelFactsEdit", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ModelFactsEdit; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Price and context of " + msgs.arg(model)
+		case "ja":
+			return model + " の料金とコンテキスト"
+		case "zh-Hans":
+			return model + " 的价格和上下文"
+		}
+	}
+}
+
+// ModelContextTokens says "Context (tokens)"
+// in the language the app shows under cx.
+func ModelContextTokens(cx *core.Scope) string { return textFor(cx, textModelContextTokens) }
+
+// ModelContextTokens is the package's ModelContextTokens in the language of msgs.
+func (msgs Messages) ModelContextTokens() string { return msgs.text(textModelContextTokens) }
+
+// ModelPriceInput says "Input, $ per 1M"
+// in the language the app shows under cx.
+func ModelPriceInput(cx *core.Scope) string { return textFor(cx, textModelPriceInput) }
+
+// ModelPriceInput is the package's ModelPriceInput in the language of msgs.
+func (msgs Messages) ModelPriceInput() string { return msgs.text(textModelPriceInput) }
+
+// ModelPriceOutput says "Output, $ per 1M"
+// in the language the app shows under cx.
+func ModelPriceOutput(cx *core.Scope) string { return textFor(cx, textModelPriceOutput) }
+
+// ModelPriceOutput is the package's ModelPriceOutput in the language of msgs.
+func (msgs Messages) ModelPriceOutput() string { return msgs.text(textModelPriceOutput) }
+
+// ModelPriceCached says "Cached input, $ per 1M"
+// in the language the app shows under cx.
+func ModelPriceCached(cx *core.Scope) string { return textFor(cx, textModelPriceCached) }
+
+// ModelPriceCached is the package's ModelPriceCached in the language of msgs.
+func (msgs Messages) ModelPriceCached() string { return msgs.text(textModelPriceCached) }
+
 // ContextCompactNow says "Compact context"
 // in the language the app shows under cx.
 func ContextCompactNow(cx *core.Scope) string { return textFor(cx, textContextCompactNow) }
@@ -45871,6 +46559,51 @@ func (msgs Messages) BoardPausedUntil(time_ string) string {
 	}
 }
 
+// BoardBudgetUntil says "budget of the day used up, goes on at {time}"
+// in the language the app shows under cx.
+func BoardBudgetUntil(cx *core.Scope, time_ string) string { return For(cx).BoardBudgetUntil(time_) }
+
+// BoardBudgetUntil is the package's BoardBudgetUntil in the language of msgs.
+func (msgs Messages) BoardBudgetUntil(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BoardBudgetUntil(time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "boardBudgetUntil", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BoardBudgetUntil; f != nil {
+					return f(time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "boardBudgetUntil", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BoardBudgetUntil; f != nil {
+					return f(time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "budget of the day used up, goes on at " + msgs.arg(time_)
+		case "ja":
+			return "今日の予算を使い切りました。" + time_ + " に再開"
+		case "zh-Hans":
+			return "今天的预算已用完，" + time_ + " 继续"
+		}
+	}
+}
+
 // BoardStopped says "stopped after two failures"
 // in the language the app shows under cx.
 //
@@ -46939,6 +47672,20 @@ func WsEnvValPlaceholder(cx *core.Scope) string { return textFor(cx, textWsEnvVa
 
 // WsEnvValPlaceholder is the package's WsEnvValPlaceholder in the language of msgs.
 func (msgs Messages) WsEnvValPlaceholder() string { return msgs.text(textWsEnvValPlaceholder) }
+
+// WsEnvUnused says "Not used"
+// in the language the app shows under cx.
+func WsEnvUnused(cx *core.Scope) string { return textFor(cx, textWsEnvUnused) }
+
+// WsEnvUnused is the package's WsEnvUnused in the language of msgs.
+func (msgs Messages) WsEnvUnused() string { return msgs.text(textWsEnvUnused) }
+
+// WsEnvUnusedHint says "A project may not set this in its .env file, because it steers programs. Add it below to use it."
+// in the language the app shows under cx.
+func WsEnvUnusedHint(cx *core.Scope) string { return textFor(cx, textWsEnvUnusedHint) }
+
+// WsEnvUnusedHint is the package's WsEnvUnusedHint in the language of msgs.
+func (msgs Messages) WsEnvUnusedHint() string { return msgs.text(textWsEnvUnusedHint) }
 
 // WsEnvSyncDisk says "Sync .env file"
 // in the language the app shows under cx.
@@ -49638,6 +50385,64 @@ func (msgs Messages) NotifyTitleAutomationApproval() string {
 	return msgs.text(textNotifyTitleAutomationApproval)
 }
 
+// NotifyTitleAutomationBudget says "Automations used up the budget of the day"
+// in the language the app shows under cx.
+func NotifyTitleAutomationBudget(cx *core.Scope) string {
+	return textFor(cx, textNotifyTitleAutomationBudget)
+}
+
+// NotifyTitleAutomationBudget is the package's NotifyTitleAutomationBudget in the language of msgs.
+func (msgs Messages) NotifyTitleAutomationBudget() string {
+	return msgs.text(textNotifyTitleAutomationBudget)
+}
+
+// NotifyBodyAutomationBudget says "They spent {spent} of {limit}. What is at work finishes, and everything else goes on tomorrow."
+// in the language the app shows under cx.
+func NotifyBodyAutomationBudget(cx *core.Scope, spent string, limit string) string {
+	return For(cx).NotifyBodyAutomationBudget(spent, limit)
+}
+
+// NotifyBodyAutomationBudget is the package's NotifyBodyAutomationBudget in the language of msgs.
+func (msgs Messages) NotifyBodyAutomationBudget(spent string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NotifyBodyAutomationBudget(spent, limit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "notifyBodyAutomationBudget", spent, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].NotifyBodyAutomationBudget; f != nil {
+					return f(spent, limit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "notifyBodyAutomationBudget", spent, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].NotifyBodyAutomationBudget; f != nil {
+					return f(spent, limit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "They spent " + msgs.arg(spent) + " of " + msgs.arg(limit) + ". What is at work finishes, and everything else goes on tomorrow."
+		case "ja":
+			return limit + " のうち " + spent + " を使いました。作業中のものは最後まで進み、残りは明日再開します。"
+		case "zh-Hans":
+			return "已花费 " + spent + "，预算 " + limit + "。正在进行的会做完，其余的明天继续。"
+		}
+	}
+}
+
 // NotifyTitleSnoozeOver says "Back from snooze"
 // in the language the app shows under cx.
 func NotifyTitleSnoozeOver(cx *core.Scope) string { return textFor(cx, textNotifyTitleSnoozeOver) }
@@ -50349,6 +51154,52 @@ func SettingsToolGroupVisuals(cx *core.Scope) string {
 func (msgs Messages) SettingsToolGroupVisuals() string {
 	return msgs.text(textSettingsToolGroupVisuals)
 }
+
+// SettingsPictures says "Pictures"
+// in the language the app shows under cx.
+func SettingsPictures(cx *core.Scope) string { return textFor(cx, textSettingsPictures) }
+
+// SettingsPictures is the package's SettingsPictures in the language of msgs.
+func (msgs Messages) SettingsPictures() string { return msgs.text(textSettingsPictures) }
+
+// SettingsPicturesService says "Service for pictures"
+// in the language the app shows under cx.
+func SettingsPicturesService(cx *core.Scope) string { return textFor(cx, textSettingsPicturesService) }
+
+// SettingsPicturesService is the package's SettingsPicturesService in the language of msgs.
+func (msgs Messages) SettingsPicturesService() string { return msgs.text(textSettingsPicturesService) }
+
+// SettingsPicturesServiceDetail says "Makes and edits pictures for sessions through the OpenAI Images API. Descriptions and the pictures to edit go to it."
+// in the language the app shows under cx.
+func SettingsPicturesServiceDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsPicturesServiceDetail)
+}
+
+// SettingsPicturesServiceDetail is the package's SettingsPicturesServiceDetail in the language of msgs.
+func (msgs Messages) SettingsPicturesServiceDetail() string {
+	return msgs.text(textSettingsPicturesServiceDetail)
+}
+
+// SettingsPicturesModel says "Model"
+// in the language the app shows under cx.
+func SettingsPicturesModel(cx *core.Scope) string { return textFor(cx, textSettingsPicturesModel) }
+
+// SettingsPicturesModel is the package's SettingsPicturesModel in the language of msgs.
+func (msgs Messages) SettingsPicturesModel() string { return msgs.text(textSettingsPicturesModel) }
+
+// SettingsPicturesKey says "Key"
+// in the language the app shows under cx.
+func SettingsPicturesKey(cx *core.Scope) string { return textFor(cx, textSettingsPicturesKey) }
+
+// SettingsPicturesKey is the package's SettingsPicturesKey in the language of msgs.
+func (msgs Messages) SettingsPicturesKey() string { return msgs.text(textSettingsPicturesKey) }
+
+// SettingsPicturesKeyKept says "The host keeps a key"
+// in the language the app shows under cx.
+func SettingsPicturesKeyKept(cx *core.Scope) string { return textFor(cx, textSettingsPicturesKeyKept) }
+
+// SettingsPicturesKeyKept is the package's SettingsPicturesKeyKept in the language of msgs.
+func (msgs Messages) SettingsPicturesKeyKept() string { return msgs.text(textSettingsPicturesKeyKept) }
 
 // SettingsToolGroupVisualsDesc says "Charts, tables and diagrams sessions show in the chat"
 // in the language the app shows under cx.
@@ -51516,6 +52367,34 @@ func SwarmEnding(cx *core.Scope) string { return textFor(cx, textSwarmEnding) }
 
 // SwarmEnding is the package's SwarmEnding in the language of msgs.
 func (msgs Messages) SwarmEnding() string { return msgs.text(textSwarmEnding) }
+
+// SwarmEveryWorker says "All workers"
+// in the language the app shows under cx.
+func SwarmEveryWorker(cx *core.Scope) string { return textFor(cx, textSwarmEveryWorker) }
+
+// SwarmEveryWorker is the package's SwarmEveryWorker in the language of msgs.
+func (msgs Messages) SwarmEveryWorker() string { return msgs.text(textSwarmEveryWorker) }
+
+// SwarmMessageTo says "Who gets the message"
+// in the language the app shows under cx.
+func SwarmMessageTo(cx *core.Scope) string { return textFor(cx, textSwarmMessageTo) }
+
+// SwarmMessageTo is the package's SwarmMessageTo in the language of msgs.
+func (msgs Messages) SwarmMessageTo() string { return msgs.text(textSwarmMessageTo) }
+
+// SwarmMessage says "Message the workers"
+// in the language the app shows under cx.
+func SwarmMessage(cx *core.Scope) string { return textFor(cx, textSwarmMessage) }
+
+// SwarmMessage is the package's SwarmMessage in the language of msgs.
+func (msgs Messages) SwarmMessage() string { return msgs.text(textSwarmMessage) }
+
+// SwarmMessageYou says "You"
+// in the language the app shows under cx.
+func SwarmMessageYou(cx *core.Scope) string { return textFor(cx, textSwarmMessageYou) }
+
+// SwarmMessageYou is the package's SwarmMessageYou in the language of msgs.
+func (msgs Messages) SwarmMessageYou() string { return msgs.text(textSwarmMessageYou) }
 
 // SwarmEndTitle says "End this swarm?"
 // in the language the app shows under cx.
@@ -56531,6 +57410,28 @@ func (msgs Messages) SettingsLimitsSessionCostDetail() string {
 	return msgs.text(textSettingsLimitsSessionCostDetail)
 }
 
+// SettingsLimitsAutomationDay says "Budget per day for automations"
+// in the language the app shows under cx.
+func SettingsLimitsAutomationDay(cx *core.Scope) string {
+	return textFor(cx, textSettingsLimitsAutomationDay)
+}
+
+// SettingsLimitsAutomationDay is the package's SettingsLimitsAutomationDay in the language of msgs.
+func (msgs Messages) SettingsLimitsAutomationDay() string {
+	return msgs.text(textSettingsLimitsAutomationDay)
+}
+
+// SettingsLimitsAutomationDayDetail says "Shared by schedules, workflows, boards and bots. Once it is used up, nothing new starts by itself until the next day."
+// in the language the app shows under cx.
+func SettingsLimitsAutomationDayDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsLimitsAutomationDayDetail)
+}
+
+// SettingsLimitsAutomationDayDetail is the package's SettingsLimitsAutomationDayDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsAutomationDayDetail() string {
+	return msgs.text(textSettingsLimitsAutomationDayDetail)
+}
+
 // SettingsLimitsChildTurns says "Subagent turn budget"
 // in the language the app shows under cx.
 func SettingsLimitsChildTurns(cx *core.Scope) string {
@@ -59849,6 +60750,53 @@ func (msgs Messages) SchedulesDeferredUsageLimit(time_ string) string {
 	}
 }
 
+// SchedulesDeferredDayBudget says "Budget of the day used up, runs at {time}"
+// in the language the app shows under cx.
+func SchedulesDeferredDayBudget(cx *core.Scope, time_ string) string {
+	return For(cx).SchedulesDeferredDayBudget(time_)
+}
+
+// SchedulesDeferredDayBudget is the package's SchedulesDeferredDayBudget in the language of msgs.
+func (msgs Messages) SchedulesDeferredDayBudget(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesDeferredDayBudget(time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesDeferredDayBudget", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesDeferredDayBudget; f != nil {
+					return f(time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesDeferredDayBudget", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesDeferredDayBudget; f != nil {
+					return f(time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Budget of the day used up, runs at " + msgs.arg(time_)
+		case "ja":
+			return "今日の予算を使い切りました。" + time_ + " に実行"
+		case "zh-Hans":
+			return "今天的预算已用完，" + time_ + " 运行"
+		}
+	}
+}
+
 // SchedulesDeferredDaemonRestart says "Daemon restarting for an update, retry {time}"
 // in the language the app shows under cx.
 func SchedulesDeferredDaemonRestart(cx *core.Scope, time_ string) string {
@@ -59905,6 +60853,205 @@ func SchedulesDeferredStopped(cx *core.Scope) string {
 // SchedulesDeferredStopped is the package's SchedulesDeferredStopped in the language of msgs.
 func (msgs Messages) SchedulesDeferredStopped() string {
 	return msgs.text(textSchedulesDeferredStopped)
+}
+
+// AutomationSpendToday says "{spent} spent today"
+// in the language the app shows under cx.
+func AutomationSpendToday(cx *core.Scope, spent string) string {
+	return For(cx).AutomationSpendToday(spent)
+}
+
+// AutomationSpendToday is the package's AutomationSpendToday in the language of msgs.
+func (msgs Messages) AutomationSpendToday(spent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutomationSpendToday(spent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "automationSpendToday", spent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AutomationSpendToday; f != nil {
+					return f(spent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "automationSpendToday", spent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AutomationSpendToday; f != nil {
+					return f(spent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(spent) + " spent today"
+		case "ja":
+			return "今日の費用 " + spent
+		case "zh-Hans":
+			return "今天已花费 " + spent
+		}
+	}
+}
+
+// AutomationSpendOf says "{spent} of {limit} spent today"
+// in the language the app shows under cx.
+func AutomationSpendOf(cx *core.Scope, spent string, limit string) string {
+	return For(cx).AutomationSpendOf(spent, limit)
+}
+
+// AutomationSpendOf is the package's AutomationSpendOf in the language of msgs.
+func (msgs Messages) AutomationSpendOf(spent string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutomationSpendOf(spent, limit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "automationSpendOf", spent, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AutomationSpendOf; f != nil {
+					return f(spent, limit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "automationSpendOf", spent, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AutomationSpendOf; f != nil {
+					return f(spent, limit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(spent) + " of " + msgs.arg(limit) + " spent today"
+		case "ja":
+			return "今日の費用 " + spent + "（予算 " + limit + "）"
+		case "zh-Hans":
+			return "今天已花费 " + spent + "，预算 " + limit
+		}
+	}
+}
+
+// AutomationSpendStopped says "The budget of the day is used up: {spent} of {limit}. Automations go on at {time}."
+// in the language the app shows under cx.
+func AutomationSpendStopped(cx *core.Scope, spent string, limit string, time_ string) string {
+	return For(cx).AutomationSpendStopped(spent, limit, time_)
+}
+
+// AutomationSpendStopped is the package's AutomationSpendStopped in the language of msgs.
+func (msgs Messages) AutomationSpendStopped(spent string, limit string, time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutomationSpendStopped(spent, limit, time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "automationSpendStopped", spent, limit, time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AutomationSpendStopped; f != nil {
+					return f(spent, limit, time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "automationSpendStopped", spent, limit, time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AutomationSpendStopped; f != nil {
+					return f(spent, limit, time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The budget of the day is used up: " + msgs.arg(spent) + " of " + msgs.arg(limit) + ". Automations go on at " + msgs.arg(time_) + "."
+		case "ja":
+			return "今日の予算を使い切りました：" + spent + " / " + limit + "。自動化は " + time_ + " に再開します。"
+		case "zh-Hans":
+			return "今天的预算已用完：" + spent + " / " + limit + "。自动化 " + time_ + " 继续。"
+		}
+	}
+}
+
+// AutomationSpendUnknown says "{count, plural, one {# turn} other {# turns}} without a known cost: {providers}"
+// in the language the app shows under cx.
+func AutomationSpendUnknown(cx *core.Scope, count int, providers string) string {
+	return For(cx).AutomationSpendUnknown(count, providers)
+}
+
+// AutomationSpendUnknown is the package's AutomationSpendUnknown in the language of msgs.
+func (msgs Messages) AutomationSpendUnknown(count int, providers string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.AutomationSpendUnknown(count, providers))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "automationSpendUnknown", count, providers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].AutomationSpendUnknown; f != nil {
+					return f(count, providers)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "automationSpendUnknown", count, providers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].AutomationSpendUnknown; f != nil {
+					return f(count, providers)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turn")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" turns")
+			}
+			b.WriteString(" without a known cost: ")
+			b.WriteString(msgs.arg(providers))
+			return b.String()
+		case "ja":
+			return "費用が不明なターン " + i18n.FormatNumber("ja", float64(count)) + " 件：" + providers
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 轮的费用未知：" + providers
+		}
+	}
 }
 
 // ScriptsHealthPending says "Starting"
@@ -64441,6 +65588,13 @@ func PluginsSourceLabel(cx *core.Scope) string { return textFor(cx, textPluginsS
 
 // PluginsSourceLabel is the package's PluginsSourceLabel in the language of msgs.
 func (msgs Messages) PluginsSourceLabel() string { return msgs.text(textPluginsSourceLabel) }
+
+// PluginsFind says "Find plugins"
+// in the language the app shows under cx.
+func PluginsFind(cx *core.Scope) string { return textFor(cx, textPluginsFind) }
+
+// PluginsFind is the package's PluginsFind in the language of msgs.
+func (msgs Messages) PluginsFind() string { return msgs.text(textPluginsFind) }
 
 // PluginsGlobalTitle says "Run installed plugins"
 // in the language the app shows under cx.

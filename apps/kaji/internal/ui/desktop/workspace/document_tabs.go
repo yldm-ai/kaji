@@ -158,13 +158,12 @@ func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, acti
 		}
 	})
 	if app.Workbench() {
-		return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(tabStripHeight(app) - 1), Padding: core.Edges{Right: 3, Top: 2}, Borders: core.Edges{Bottom: 2}, FlexShrink: core.NoShrink},
+		return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(30), Padding: core.Edges{Right: 3}, CornerRadius: 8, FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style {
-				line := core.Transparent
 				if selected.Get() {
-					line = colors.Accent()
+					return core.Style{Background: ui.Alpha(colors.Text(), .065)}
 				}
-				return core.Style{BorderColors: core.EdgeColors{Bottom: line}}
+				return core.Style{}
 			}, Children: children}
 	}
 	return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(35), Padding: core.Edges{Right: 3, Top: 2}, Borders: core.Edges{Bottom: 2}, FlexShrink: core.NoShrink},
@@ -289,6 +288,12 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 						ContentFunc: func() string { return item().Title },
 						MaxLines:    1,
 						Style:       nameStyle,
+						StyleFunc: func() core.Style {
+							if app.Workbench() && active() {
+								return core.Style{FontWeight: ui.Semibold}
+							}
+							return core.Style{}
+						},
 					},
 					sessionMutedGlyph(cx, item),
 					core.Show{

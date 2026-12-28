@@ -24,23 +24,32 @@ CREATE TABLE IF NOT EXISTS usage_records (
 	input_tokens INTEGER NOT NULL,
 	cached_input_tokens INTEGER NOT NULL,
 	output_tokens INTEGER NOT NULL,
-	cost_usd REAL NOT NULL
+	cost_usd REAL NOT NULL,
+	cost_unknown INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_usage_records_ended ON usage_records(ended_at);
 `
 
 func (s *Store) migrateUsageRecords() error {
-	_, err := s.db.Exec(usageRecordsSchema)
+	if _, err := s.db.Exec(usageRecordsSchema); err != nil {
+		return err
+	}
+	var has int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('usage_records') WHERE name = 'cost_unknown'`).Scan(&has); err != nil || has > 0 {
+		return err
+	}
+	_, err := s.db.Exec(`ALTER TABLE usage_records ADD COLUMN cost_unknown INTEGER NOT NULL DEFAULT 0`)
 	return err
 }
 
-// UsageRecord is what one turn used. Usage.TotalCostUSD is not read, as it goes on over turns; CostUSD is the turn's own.
+// UsageRecord is what one turn used. Usage.TotalCostUSD is not read, as it goes on over turns; CostUSD is the turn's own, and CostUnknown says that it leaves out some of what the turn used, as nobody knows what that cost.
 type UsageRecord struct {
 	TurnID, SessionID, WorkspaceID string
 	Provider, Model                string
 	EndedAt                        time.Time
 	Usage                          protocol.SessionUsage
 	CostUSD                        float64
+	CostUnknown                    bool
 }
 
 func (s *Store) workspaceProjectIDAndName(workspaceID string) (projID, projName string) {
@@ -86,12 +95,12 @@ func (s *Store) SaveUsageRecord(r UsageRecord) error {
 		err error
 	)
 	if s.stmts != nil && s.stmts.insertUsageRecord != nil {
-		res, err = s.stmts.insertUsageRecord.Exec(r.TurnID, r.SessionID, projectID, projectName, r.Provider, r.Model, endedAt, r.Usage.InputTokens, r.Usage.CachedInputTokens, r.Usage.OutputTokens, r.CostUSD)
+		res, err = s.stmts.insertUsageRecord.Exec(r.TurnID, r.SessionID, projectID, projectName, r.Provider, r.Model, endedAt, r.Usage.InputTokens, r.Usage.CachedInputTokens, r.Usage.OutputTokens, r.CostUSD, r.CostUnknown)
 	} else {
 		res, err = s.db.Exec(`
-			INSERT INTO usage_records(turn_id, session_id, project_id, project, provider, model, ended_at, input_tokens, cached_input_tokens, output_tokens, cost_usd)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id) DO NOTHING
-		`, r.TurnID, r.SessionID, projectID, projectName, r.Provider, r.Model, endedAt, r.Usage.InputTokens, r.Usage.CachedInputTokens, r.Usage.OutputTokens, r.CostUSD)
+			INSERT INTO usage_records(turn_id, session_id, project_id, project, provider, model, ended_at, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id) DO NOTHING
+		`, r.TurnID, r.SessionID, projectID, projectName, r.Provider, r.Model, endedAt, r.Usage.InputTokens, r.Usage.CachedInputTokens, r.Usage.OutputTokens, r.CostUSD, r.CostUnknown)
 	}
 	if err != nil {
 		return err

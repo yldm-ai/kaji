@@ -483,6 +483,8 @@ turnLimitCostStopped:
   message: "Turn cost limit reached ({amount}) — turn stopped"
 turnLimitCostCap:
   message: "Cost cap reached: {amount}"
+turnLimitDay:
+  message: "Automations used up the budget of the day: {used} of {limit}"
 turnLimitSwarmCost:
   message: "Swarm cost limit reached: {used} of {limit}"
 turnLimitSwarmTime:
@@ -497,6 +499,10 @@ turnLimitBudgetCost:
   message: "Budget used up: {amount}"
 turnLimitHeldDetail:
   message: New messages wait in the queue until the limit is raised.
+turnLimitDayDetail:
+  message: "This goes on by itself at {time}. What you write starts right away."
+turnLimitDayRaise:
+  message: Change the budget
 turnLimitRaise:
   message: Raise limit
 turnLimitContinueOnce:
@@ -1045,6 +1051,10 @@ settingsLaunchAtLogin:
   message: "Start when you log in"
 settingsLaunchAtLoginRefused:
   message: "Your system keeps this off. Turn the app on in the system's login items."
+settingsShowInDock:
+  message: "Show Kaji in the Dock"
+settingsShowInDockDetail:
+  message: "Without it, Kaji is in the menu bar only, and not in the app switcher."
 settingsStartHidden:
   message: "Start without a window at login"
 settingsPrivacy:
@@ -1947,6 +1957,42 @@ contextOutputTokens:
   message: Output tokens
 contextEstCost:
   message: Estimated cost
+costNotKnown:
+  message: "Not known"
+  description: 'Stands in place of an amount of money that nobody could work out.'
+costAtLeast:
+  message: "{cost} or more"
+  description: 'An amount of money that leaves out some turns whose cost is not known, such as "$1.20 or more".'
+costUnpriced:
+  message: "The cost limits don't hold here: the cost of {model} is not known."
+  description: 'Notice in a conversation that has a cost limit. Same as costUnreported, for a model whose price the user can enter.'
+costUnreported:
+  message: "The cost limits don't hold here: {agent} does not report what it costs."
+costEnterPrice:
+  message: "Enter price"
+modelContext:
+  message: "{tokens} context"
+  description: 'Part of the line below a model name in the settings, such as "128k context".'
+modelPriceUnknown:
+  message: "price not known"
+  description: 'Part of the same line as modelContext.'
+modelPriceFree:
+  message: "free"
+  description: 'Part of the same line as modelContext: the model costs nothing.'
+modelPrice:
+  message: "{input} in, {output} out per 1M tokens"
+  description: 'Part of the same line as modelContext; both amounts include the currency sign.'
+modelFactsEdit:
+  message: "Price and context of {model}"
+  description: 'Accessibility name of the button that edits what is known of a model.'
+modelContextTokens:
+  message: "Context (tokens)"
+modelPriceInput:
+  message: "Input, $ per 1M"
+modelPriceOutput:
+  message: "Output, $ per 1M"
+modelPriceCached:
+  message: "Cached input, $ per 1M"
 contextCompactNow:
   message: Compact context
 compactionRunning:
@@ -2870,6 +2916,8 @@ boardPause:
 boardPausedUntil:
   message: "paused until {time}"
   description: "Beside the auto-run switch while the board is in such hours; time is when they end."
+boardBudgetUntil:
+  message: "budget of the day used up, goes on at {time}"
 boardStopped:
   message: "stopped after two failures"
   description: "Beside the auto-run switch once the last cards failed one after the other, until the user starts one or sets auto-run again."
@@ -3044,6 +3092,10 @@ wsEnvKeyPlaceholder:
   message: KEY_NAME
 wsEnvValPlaceholder:
   message: value
+wsEnvUnused:
+  message: "Not used"
+wsEnvUnusedHint:
+  message: "A project may not set this in its .env file, because it steers programs. Add it below to use it."
 wsEnvSyncDisk:
   message: Sync .env file
 mcpTitle:
@@ -3552,6 +3604,10 @@ notifyTitleAutomationFailed:
   message: "Automation failed"
 notifyTitleAutomationApproval:
   message: "Automation needs approval"
+notifyTitleAutomationBudget:
+  message: "Automations used up the budget of the day"
+notifyBodyAutomationBudget:
+  message: "They spent {spent} of {limit}. What is at work finishes, and everything else goes on tomorrow."
 notifyTitleSnoozeOver:
   message: Back from snooze
 notifySessionFinishedDetail:
@@ -3670,6 +3726,18 @@ settingsToolGroupBrowser:
   message: Browser
 settingsToolGroupVisuals:
   message: "Visual replies"
+settingsPictures:
+  message: "Pictures"
+settingsPicturesService:
+  message: "Service for pictures"
+settingsPicturesServiceDetail:
+  message: "Makes and edits pictures for sessions through the OpenAI Images API. Descriptions and the pictures to edit go to it."
+settingsPicturesModel:
+  message: "Model"
+settingsPicturesKey:
+  message: "Key"
+settingsPicturesKeyKept:
+  message: "The host keeps a key"
 settingsToolGroupVisualsDesc:
   message: "Charts, tables and diagrams sessions show in the chat"
 composerSubagents:
@@ -3811,6 +3879,14 @@ swarmEnd:
   message: "End swarm"
 swarmEnding:
   message: "Ending…"
+swarmEveryWorker:
+  message: "All workers"
+swarmMessageTo:
+  message: "Who gets the message"
+swarmMessage:
+  message: "Message the workers"
+swarmMessageYou:
+  message: "You"
 swarmEndTitle:
   message: "End this swarm?"
 swarmEndMessage:
@@ -4466,6 +4542,10 @@ settingsLimitsSessionCost:
   message: Cost cap per session
 settingsLimitsSessionCostDetail:
   message: Holds a session's next turn until you raise its cap
+settingsLimitsAutomationDay:
+  message: Budget per day for automations
+settingsLimitsAutomationDayDetail:
+  message: Shared by schedules, workflows, boards and bots. Once it is used up, nothing new starts by itself until the next day.
 settingsLimitsChildTurns:
   message: Subagent turn budget
 settingsLimitsChildDetail:
@@ -4903,10 +4983,20 @@ schedulesDeferredUserActive:
   message: "Session in a conversation, retry {time}"
 schedulesDeferredUsageLimit:
   message: "Usage limit reached, retry {time}"
+schedulesDeferredDayBudget:
+  message: "Budget of the day used up, runs at {time}"
 schedulesDeferredDaemonRestart:
   message: "Daemon restarting for an update, retry {time}"
 schedulesDeferredStopped:
   message: "Paused by the stop until you write to the session"
+automationSpendToday:
+  message: "{spent} spent today"
+automationSpendOf:
+  message: "{spent} of {limit} spent today"
+automationSpendStopped:
+  message: "The budget of the day is used up: {spent} of {limit}. Automations go on at {time}."
+automationSpendUnknown:
+  message: "{count, plural, one {# turn} other {# turns}} without a known cost: {providers}"
 scriptsHealthPending:
   message: "Starting"
 scriptsHealthHealthy:
@@ -5407,6 +5497,8 @@ pluginsSourcePlaceholder:
   message: "Directory, git:owner/repo, Git URL, or npm:package"
 pluginsSourceLabel:
   message: "Plugin source"
+pluginsFind:
+  message: "Find plugins"
 pluginsGlobalTitle:
   message: "Run installed plugins"
 pluginsGlobalDetail:

@@ -55,7 +55,8 @@ func EqualQueuedMessage(a, b protocol.QueuedMessage) bool {
 		reviewdata.EqualPtr(a.Source, b.Source) &&
 		reviewdata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes) &&
 		a.Spoken == b.Spoken &&
-		a.SentFor == b.SentFor
+		a.SentFor == b.SentFor &&
+		a.Automation == b.Automation
 }
 
 func EqualLaterMessage(a, b protocol.LaterMessage) bool {
@@ -198,6 +199,7 @@ func equalSessionLimitsPtr(a, b *protocol.SessionLimits) bool {
 		reviewdata.EqualPtr(a.MaxCostUSD, b.MaxCostUSD) &&
 		reviewdata.EqualPtr(a.Budget, b.Budget) &&
 		a.CostUsedUSD == b.CostUsedUSD &&
+		a.CostUnknown == b.CostUnknown &&
 		reviewdata.EqualPtr(a.Stop, b.Stop)
 }
 

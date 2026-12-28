@@ -131,6 +131,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.crash-reports", SettingsGeneral, locales.Messages.SettingsCrashReports, []string{"privacy", "sentry", "errors", "telemetry"}},
 
 	{"appearance.theme", SettingsAppearance, locales.Messages.SettingsTheme, []string{"dark", "light", "theme"}},
+	{"appearance.dock", SettingsAppearance, locales.Messages.SettingsShowInDock, []string{"dock", "menu bar", "tray", "hide", "icon", "app switcher"}},
 	{"appearance.plugin-theme", SettingsAppearance, locales.Messages.PluginsColorTheme, []string{"theme", "plugin"}},
 	{"appearance.interface-size", SettingsAppearance, locales.Messages.SettingsInterfaceSize, []string{"font", "zoom", "size"}},
 	{"appearance.code-size", SettingsAppearance, locales.Messages.SettingsCodeSize, []string{"font", "editor", "size"}},
@@ -174,6 +175,7 @@ var SettingsIndex = []SettingEntry{
 	{"voice.assistant", SettingsVoice, locales.Messages.VoiceAssistantToggle, []string{"voice", "assistant", "session"}},
 	{"voice.stt-endpoint", SettingsVoice, locales.Messages.VoiceSTTEndpoint, []string{"openai", "whisper", "transcription"}},
 	{"voice.tts-endpoint", SettingsVoice, locales.Messages.VoiceTTSEndpoint, []string{"openai", "speech"}},
+	{"voice.key", SettingsVoice, locales.Messages.KajiAgentServiceKey, []string{"openai", "whisper", "speech", "secret"}},
 	{"voice.name", SettingsVoice, locales.Messages.SettingsVoice, []string{"alloy", "nova", "tts"}},
 	{"voice.language", SettingsVoice, locales.Messages.VoiceLanguage, []string{"speech", "language"}},
 	{"voice.assistant-provider", SettingsVoice, locales.Messages.VoiceAssistantProvider, []string{"voice", "provider"}},
@@ -183,6 +185,7 @@ var SettingsIndex = []SettingEntry{
 	{"limits.turn-time", SettingsModels, locales.Messages.SettingsLimitsTurnTime, []string{"turn limit", "timeout", "minutes"}},
 	{"limits.turn-cost", SettingsModels, locales.Messages.SettingsLimitsTurnCost, []string{"turn limit", "cost", "budget"}},
 	{"limits.session-cost", SettingsModels, locales.Messages.SettingsLimitsSessionCost, []string{"cost", "cap", "budget"}},
+	{"limits.automation-day", SettingsModels, locales.Messages.SettingsLimitsAutomationDay, []string{"cost", "budget", "daily", "schedule", "bot", "board"}},
 	{"limits.subagent-turns", SettingsModels, locales.Messages.SettingsLimitsChildTurns, []string{"subagent", "budget", "turns"}},
 	{"limits.subagent-tokens", SettingsModels, locales.Messages.SettingsLimitsChildTokens, []string{"subagent", "budget", "tokens"}},
 	{"limits.subagent-cost", SettingsModels, locales.Messages.SettingsLimitsChildCost, []string{"subagent", "budget", "cost"}},
@@ -215,6 +218,7 @@ var SettingsIndex = []SettingEntry{
 	{"session-tools.group-" + protocol.KajiToolGroupBrowser, SettingsSessionTools, locales.Messages.SettingsToolGroupBrowser, []string{"mcp", "browser"}},
 	{"session-tools.group-" + protocol.KajiToolGroupComputer, SettingsSessionTools, locales.Messages.SettingsToolGroupComputer, []string{"mcp", "computer use", "screenshot", "mouse"}},
 	{"session-tools.group-" + protocol.KajiToolGroupVisuals, SettingsSessionTools, locales.Messages.SettingsToolGroupVisuals, []string{"mcp", "charts", "diagrams"}},
+	{"session-tools.pictures", SettingsSessionTools, locales.Messages.SettingsPicturesService, []string{"mcp", "pictures", "images", "image generation", "openai"}},
 
 	{"bots.enabled", SettingsBots, locales.Messages.BotsSettingsEnable, []string{"bots", "orca", "teammates"}},
 	{"bots.primary", SettingsBots, locales.Messages.BotsSettingsPrimaryBot, []string{"bots", "primary", "main", "chief", "orchestrator"}},
@@ -298,6 +302,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.diagnostics", SettingsDaemon, locales.Messages.DiagnosticsTitle, []string{"diagnostics", "debug"}},
 
 	{"plugins.install", SettingsPlugins, locales.Messages.SettingsPluginInstall, []string{"plugin", "npm", "git"}},
+	{"plugins.directory", SettingsPlugins, locales.Messages.PluginsFind, []string{"plugin", "directory", "catalog", "store", "marketplace"}},
 	{"plugins.enabled", SettingsPlugins, locales.Messages.PluginsGlobalTitle, []string{"plugin", "hooks"}},
 
 	{"about.version", SettingsAbout, locales.Messages.SettingsVersion, []string{"version", "build"}},
@@ -329,6 +334,8 @@ func (s *AppState) HasSetting(id string) bool {
 		return s.Cloudflare != nil
 	case "general.crash-reports":
 		return errtrack.Supported
+	case "appearance.dock":
+		return s.Scope.Env().Desktop() && s.Scope.Env().OS() == core.OSMacOS
 	case "notifications.finished-every":
 		return s.GathersFinished()
 	case "notifications.live-activity", "notifications.live-approvals":

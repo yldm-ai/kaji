@@ -37,7 +37,7 @@ A session is one managed conversation with a coding agent, with an ID such as `s
 - `find_sessions` `{ path, since?, until?, provider?, includeArchived?, limit? }` answers which sessions changed a file (exact path, directory or glob), newest first, with the turn to open.
 - `read_session` `{ sessionId, question, maxChars? }` answers a question from another session's conversation (archived, very long, or `serverId/sessionId` on a connected host) with cited timeline sequences and the findings a later message revised. `get_session_activity` `{ sessionId, query? }` returns raw entries, or the ones matching `query` with context.
 - `run_workflow` `{ workflow_id, cwd?, variables? }` starts a saved workflow run.
-- `browser_navigate`, `browser_evaluate`, `browser_click`, `browser_type` drive the Kaji in-app browser pane. `browser_read` returns a page as Markdown, and `browser_dialog` decides how its next confirm or prompt is answered.
+- `browser_navigate`, `browser_evaluate`, `browser_click`, `browser_type` drive the Kaji in-app browser pane. `browser_read` returns a page as Markdown, and `browser_dialog` decides how its next confirm or prompt is answered. `browser_export` saves a picture of the whole page into the session's folder; `browser_downloads` lists the files the page gave, and `browser_save_download` puts one there.
 - `render_visual` `{ title, html, height? }` shows a self-contained HTML visual in your chat above your reply.
 
 Keep the `sessionId` returned by `create_session`; every later call needs it.

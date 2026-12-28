@@ -371,6 +371,8 @@ type BotChatRequest struct {
 	UntrustedInput bool   `json:"untrustedInput,omitempty"`
 	// SentFor is SendSessionMessageRequest.SentFor of the prompt.
 	SentFor string `json:"-"`
+	// Automation is SendSessionMessageRequest.Automation of the prompt.
+	Automation string `json:"-"`
 }
 
 // BotChatResponse returns the session handling the bot chat turn.

@@ -423,7 +423,7 @@ func TestPrimaryBotRechecksBlockersOnlyAfterOwnerAcceptance(t *testing.T) {
 	}
 	check := func(after time.Duration, want int) []protocol.BotSuggestion {
 		t.Helper()
-		res, err := svc.runLookAround(context.Background(), b.ID, blocked.UpdatedAt.Add(after))
+		res, err := svc.runLookAround(context.Background(), b.ID, blocked.UpdatedAt.Add(after), "")
 		if err != nil || res.NewSuggestions != want {
 			t.Fatalf("check after %s: %+v, err=%v", after, res, err)
 		}

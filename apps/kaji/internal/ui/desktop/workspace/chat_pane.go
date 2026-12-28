@@ -160,17 +160,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	}
 	insets := core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}
 	if app.Workbench() {
-		insets = core.Edges{Top: 8, Right: 18, Bottom: 20, Left: 18}
-	}
-	height := large.Height(cx)
-	if app.Workbench() {
-		expanded := height
-		height = func() core.Points {
-			if cx.Env().Window().Height >= 780 && !app.DockVisible() {
-				return max(56, expanded())
-			}
-			return expanded()
-		}
+		insets = core.Edges{Right: 18, Bottom: 16, Left: 18}
 	}
 	return core.View{
 		Ref: dock,
@@ -211,6 +201,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						},
 					},
 					large.Escape(composerFocused.Get),
+					large.ResizeHandle(cx, app, "composer-resize", editor),
 					chat.Composer{
 						TestID:             "session-composer",
 						Ref:                editor,
@@ -220,7 +211,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						State:              conv,
 						Draft:              app.ComposerDraft.Get,
 						OnDraftChange:      large.Typed(app.UpdateComposerDraft),
-						EditorHeight:       height,
+						EditorHeight:       large.Height(cx),
 						ContinueLists:      true,
 						SubmitBehaviorFunc: large.ReturnKey(cx, app),
 						LabelFunc:          func() string { return locales.ComposerPlaceholder(cx) },

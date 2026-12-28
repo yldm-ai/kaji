@@ -284,6 +284,9 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		text := workspace.TurnRetryText(cx, app, first)
 		return core.View{TestID: "turn-retry-notice", Children: []core.Node{phoneNote(cx, lucide.RefreshCw, colors.Waiting, func() string { return withReason(text(), r.Error) })}}
 	}
+	if workspace.CostUnknown(first.Item) {
+		return core.View{TestID: "cost-unknown-notice", Children: []core.Node{phoneNote(cx, lucide.CircleDollarSign, colors.Waiting, func() string { return workspace.CostUnknownText(cx, app, first.Item) })}}
+	}
 	if s := first.Item.SubagentStop(); s != nil {
 		icon, color := workspace.RemoteStopIcon(*s), colors.Faint
 		if s.GoesOn() {
@@ -451,17 +454,14 @@ func phoneNote(cx *core.Scope, icon phone.Icon, tint func() core.Color, text fun
 
 // acting makes a message open its actions on a long press, and gives assistive technology the same ones by name.
 func (t *phoneThread) acting(cx *core.Scope, id string, style core.Style, row func() protocol.TimelineRow, children ...core.Node) core.Node {
+	var a11yCache a11yActionsCache
 	return core.View{TestID: id, Style: style, Children: children, DelayLongPress: 350 * time.Millisecond,
 		OnLongPress: func(core.PressEvent) {
 			cx.PlayHaptic(core.HapticLight)
 			t.menu.show(core.Untracked(cx, row))
 		},
 		AccessibilityActionsFunc: func() []core.AccessibilityAction {
-			var out []core.AccessibilityAction
-			for _, a := range t.actions(cx, row()) {
-				out = append(out, core.AccessibilityAction{Name: a.TestID, Label: a.Text()})
-			}
-			return out
+			return t.accessibilityActions(cx, row(), &a11yCache)
 		},
 		OnAccessibilityAction: func(name string) {
 			for _, a := range t.actions(cx, core.Untracked(cx, row)) {

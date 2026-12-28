@@ -44,6 +44,7 @@ func (t *phoneThread) swarmRows(cx *core.Scope) core.Node {
 					return workspace.SwarmTaskLabel(cx, task())
 				}}
 			}),
+			core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Left: 16, Right: 16, Top: 6, Bottom: 6}}, Children: []core.Node{workspace.SwarmTalk(cx, app, sw)}},
 			core.Show{When: app.CanEndSwarms, Then: func(cx *core.Scope) core.Node {
 				return phone.ActionRow{TestID: "swarm-end", Icon: lucide.Square, Danger: true, Disabled: stopping, Text: func() string {
 					if stopping() {

@@ -24,6 +24,13 @@ func (c *Client) ReloadPlugin(ctx context.Context, pluginID string) (protocol.Pl
 	return out, err
 }
 
+// PluginCatalog returns the plugin directory: the plugins that Kaji's repository lists.
+func (c *Client) PluginCatalog(ctx context.Context) (protocol.PluginCatalog, error) {
+	var out protocol.PluginCatalog
+	err := c.Call(ctx, protocol.MsgPluginCatalogReq, struct{}{}, &out)
+	return out, err
+}
+
 // InstallPluginSource installs a plugin from a directory, git:owner/repo[:subdir], a Git URL, or npm:package[@version].
 func (c *Client) InstallPluginSource(ctx context.Context, req protocol.PluginSourceInstallRequest) (protocol.PluginManifest, error) {
 	if _, ok := ctx.Deadline(); !ok {

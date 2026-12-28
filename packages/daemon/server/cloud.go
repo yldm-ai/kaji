@@ -109,6 +109,9 @@ func (h cloudHosts) Add(id, name, url string) error {
 func (h cloudHosts) Remove(id string) error {
 	err := h.d.hub.RemoveHost(id)
 	h.d.conn.links.Sync()
+	if errors.Is(err, protocol.ErrHostNotFound) {
+		return nil
+	}
 	return err
 }
 

@@ -22,6 +22,7 @@ Provider binaries, credentials, `PATH`, workspaces, and the daemon's files live 
 kaji daemon status --json   # server ID, listen URL, sessions, terminals
 kaji provider ls            # installed providers and their binaries
 kaji plugin ls              # installed plugins and whether they are enabled
+kaji plugin find            # the plugins to install by name
 kaji skill status           # bundled orchestration skills and their install state
 kaji skill added            # skills installed from repositories, with their commits
 kaji host ls                # connected remote hosts

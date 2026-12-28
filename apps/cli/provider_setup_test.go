@@ -170,6 +170,24 @@ func TestCLIAddsAnotherModelService(t *testing.T) {
 	if out := runCLICapture(t, d.Addr(), "provider", "models", "kaji-at-home", "--thinking"); !strings.Contains(out, "Hidden one") || !strings.Contains(out, "local") || !strings.Contains(out, "high") {
 		t.Errorf("the models are %q", out)
 	}
+	// models is what the command shows once the daemon read the service's list again, which it does not do by itself in this test.
+	models := func() string {
+		runCLICapture(t, d.Addr(), "provider", "refresh", "kaji-at-home")
+		return runCLICapture(t, d.Addr(), "-o", "table", "provider", "models", "kaji-at-home")
+	}
+	runCLICapture(t, d.Addr(), "provider", "set-model", "kaji-at-home", "local", "--context", "64000", "--input", "0.5", "--output", "2")
+	if out := models(); !strings.Contains(out, "64000") || !strings.Contains(out, "$0.5") || !strings.Contains(out, "$2") {
+		t.Errorf("the price is not among %q", out)
+	}
+	for _, args := range [][]string{{"kaji-at-home", "local"}, {"kaji-at-home", "local", "--input", "1"}, {"kaji-at-home", "local", "--input", "-1", "--output", "1"}, {"claude", "opus", "--input", "1", "--output", "1"}} {
+		if err := runCLIError(d.Addr(), append([]string{"provider", "set-model"}, args...)...); err == nil {
+			t.Errorf("set-model %v was accepted", args)
+		}
+	}
+	runCLICapture(t, d.Addr(), "provider", "set-model", "kaji-at-home", "local", "--reset")
+	if out := models(); !strings.Contains(out, "local") || strings.Contains(out, "64000") || strings.Contains(out, "$") {
+		t.Errorf("the forgotten price is still among %q", out)
+	}
 	runCLICapture(t, d.Addr(), "provider", "remove-model", "kaji-at-home", "hidden")
 	if out := runCLICapture(t, d.Addr(), "provider", "models", "kaji-at-home"); strings.Contains(out, "Hidden one") {
 		t.Errorf("the removed model is still there: %q", out)

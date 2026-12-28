@@ -505,7 +505,7 @@ func newCloudQuoteCmd() *cobra.Command {
 				}
 				cmdutil.PrintOutput(q, func() {
 					printCloudQuote(q)
-					fmt.Printf("\nAccept it with: kaji cloud approve %s %s\n", q.ID, approvalFlag(q.Price))
+					fmt.Printf("\nAccept it with: %s\n", cloudApproveCommand(q))
 				})
 				return nil
 			})
@@ -541,9 +541,24 @@ func parseCloudPrice(flag, s string) (float64, string, error) {
 	return v, currency, nil
 }
 
+func cloudApproveCommand(q protocol.CloudQuote) string {
+	return fmt.Sprintf("kaji cloud approve %s %s%s", q.ID, approvalFlag(q.Price), cmdutil.OnArg())
+}
+
+func cloudCreatedLine(id string) string {
+	return fmt.Sprintf("Creating cloud node %s. Follow it with `kaji cloud list%s`; it takes work once it is ready.", id, cmdutil.OnArg())
+}
+
+func cloudDestroyLine(node string, forget bool) string {
+	if forget {
+		return "Forgot " + node + "; check in your cloud account that its machine is gone"
+	}
+	return "Destroying " + node + "; it leaves `kaji cloud list" + cmdutil.OnArg() + "` once its machine is gone"
+}
+
 func printCloudNode(n protocol.CloudNode) {
 	cmdutil.PrintOutput(n, func() {
-		fmt.Printf("Creating cloud node %s. Follow it with `kaji cloud list`; it takes work once it is ready.\n", n.ID)
+		fmt.Println(cloudCreatedLine(n.ID))
 	})
 }
 
@@ -689,11 +704,7 @@ The command refuses while the node works or holds changes, commits or stashes th
 				if err := cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: args[0], Force: force, Forget: forget}); err != nil {
 					return err
 				}
-				sentence := "Destroying " + args[0] + "; it leaves `kaji cloud list` once its machine is gone"
-				if forget {
-					sentence = "Forgot " + args[0] + "; check in your cloud account that its machine is gone"
-				}
-				cmdutil.PrintDone("destroy", args[0], sentence)
+				cmdutil.PrintDone("destroy", args[0], cloudDestroyLine(args[0], forget))
 				return nil
 			})
 		},

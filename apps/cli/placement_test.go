@@ -34,8 +34,13 @@ func TestCLIRunOnTheLeastLoadedHost(t *testing.T) {
 	}
 	host := linkHost(t, d, remote, buildServer)
 
-	st := cliJSON[protocol.PlacementStatus](t, d.Addr(), "cluster", "load")
-	if len(st.Hosts) != 2 || st.Hosts[0].Reason != protocol.PlacementCPU || st.Hosts[1].ID != host.ID || !st.Hosts[1].Next {
+	// The list can be some seconds older than the link.
+	var st protocol.PlacementStatus
+	waitUntil(t, "the host to get the next work", func() bool {
+		st = cliJSON[protocol.PlacementStatus](t, d.Addr(), "cluster", "load")
+		return len(st.Hosts) == 2 && st.Hosts[1].Next
+	})
+	if st.Hosts[0].Reason != protocol.PlacementCPU || st.Hosts[1].ID != host.ID {
 		t.Fatalf("cluster load: %+v", st)
 	}
 	out, err := runCLI(t, "--host", d.Addr(), "cluster", "load")

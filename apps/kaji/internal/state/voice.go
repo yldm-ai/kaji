@@ -435,6 +435,46 @@ func (s *AppState) DeleteLocalSpeechModel(id string) {
 	s.localModelAction(id, func(ctx context.Context, cl *client.Client) error { return cl.DeleteLocalSpeechModel(ctx, id) })
 }
 
+// SetSpeechKey gives the active host the key of its speech service, or takes it away with an empty one, and then calls done. The app does not keep it.
+func (s *AppState) SetSpeechKey(key string, done func()) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		st, err := cl.SetSpeechKey(ctx, key)
+		s.Scope.Post(func() {
+			switch {
+			case err != nil:
+				s.NotifyError(err.Error())
+			case s.Client() == cl:
+				s.SpeechStatus.Set(st)
+				done()
+			}
+		})
+	}()
+}
+
+// LoadSpeechVoices calls show with the voices of the active host's speech service, none when it does not tell them. That is no error: the name of a voice can be typed.
+func (s *AppState) LoadSpeechVoices(show func([]protocol.SpeechVoice)) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		voices, _ := cl.SpeechVoices(ctx)
+		s.Scope.Post(func() {
+			if s.Client() == cl {
+				show(voices)
+			}
+		})
+	}()
+}
+
 func (s *AppState) localModelAction(id string, fn func(context.Context, *client.Client) error) {
 	cl := s.Client()
 	if cl == nil {

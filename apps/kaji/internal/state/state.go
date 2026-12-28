@@ -211,6 +211,8 @@ type AppState struct {
 	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
 	ShowWorkspaceTabs *core.Persisted[bool]
 	EnterToSend       *core.Persisted[bool]
+	// HideDock keeps Kaji out of the Dock and the app switcher of a Mac, where its icon in the menu bar then leads to it.
+	HideDock *core.Persisted[bool]
 	// StartHidden has a start at login open no window.
 	StartHidden     *core.Persisted[bool]
 	RemoteHostsPref *core.Persisted[string] // JSON-encoded remote HostEntry slice
@@ -531,6 +533,7 @@ type AppState struct {
 	ListeningPorts       *core.Signal[[]protocol.ListeningPort]
 	WorkspaceEnv         *core.Signal[map[string]string]
 	WorkspaceEnvPath     *core.Signal[string]
+	WorkspaceEnvUnused   *core.Signal[[]string]              // names in .env that no process gets
 	WorkspaceSecrets     *core.Signal[[]protocol.SecretInfo] // names of the secrets in effect, never values: locked rows in the env editor
 	ForgeIssues          *core.Signal[[]protocol.ForgeIssue]
 	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
@@ -745,6 +748,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
+		HideDock:             core.NewPersisted(cx, "kaji.hideDock", false, core.PersistOptions{}),
 		StartHidden:          core.NewPersisted(cx, "kaji.startHidden", false, core.PersistOptions{}),
 		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
 		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),
@@ -906,6 +910,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ListeningPorts:       core.NewSignalFunc(cx, []protocol.ListeningPort(nil), nil),
 		WorkspaceEnv:         core.NewSignalFunc(cx, map[string]string{}, nil),
 		WorkspaceEnvPath:     core.NewSignal(cx, ""),
+		WorkspaceEnvUnused:   core.NewSignalFunc[[]string](cx, nil, slices.Equal[[]string]),
 		WorkspaceSecrets:     core.NewSignalFunc(cx, []protocol.SecretInfo(nil), nil),
 		ForgeIssues:          core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		LinearIssues:         core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
@@ -2136,6 +2141,7 @@ func (s *AppState) swapWorkspaceSession(prev, next string) {
 	if len(s.WorkspaceEnv.GetUntracked()) > 0 {
 		s.WorkspaceEnv.Set(map[string]string{})
 	}
+	s.WorkspaceEnvUnused.Set(nil)
 	if len(s.WorkspaceSecrets.GetUntracked()) > 0 {
 		s.WorkspaceSecrets.Set(nil)
 	}
