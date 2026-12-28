@@ -590,10 +590,14 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 		}
 		now := workspace.EverySecond(cx)
 		lastLine := func() string {
-			if d := call().Item.Detail; d != nil {
-				return lastOf(d.Output)
+			d := call().Item.Detail
+			switch {
+			case d == nil:
+				return ""
+			case d.Writing != nil:
+				return lastOf(d.Writing.Tail)
 			}
-			return ""
+			return lastOf(d.Output)
 		}
 		return core.View{Style: core.Style{Gap: threadGap}, Children: []core.Node{t.answer(cx), base.Button{TestID: "thread-working", LabelFunc: said, OnPress: func(core.PressEvent) { open() },
 			Style:     core.Style{Padding: core.Symmetric(13, 14), Gap: 8}.Merge(phone.Rounded(phone.RadiusCard)),
