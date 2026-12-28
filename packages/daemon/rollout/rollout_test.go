@@ -186,12 +186,13 @@ func TestTheNextBuildRunsBesideARollout(t *testing.T) {
 	}
 }
 
-func TestRollOffersEveryNodeInOneBatch(t *testing.T) {
-	gate := make(chan struct{})
+func TestRollKeepsCanaryThenOffersRemainingNodes(t *testing.T) {
+	canaryGate, batchGate := make(chan struct{}), make(chan struct{})
 	var active, maximum atomic.Int32
 	nodes := make([]Node, 9)
-	for i := range nodes {
-		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: gate}
+	nodes[0] = &parallelNode{id: "0", active: &active, max: &maximum, gate: canaryGate}
+	for i := 1; i < len(nodes); i++ {
+		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: batchGate}
 	}
 	f := &fixture{head: "c1", nodes: nodes}
 	r := f.runner(t, t.TempDir())
@@ -204,25 +205,37 @@ func TestRollOffersEveryNodeInOneBatch(t *testing.T) {
 		finished <- ro
 	}()
 	deadline := time.After(time.Second)
-	for maximum.Load() < int32(len(nodes)) {
+	for maximum.Load() < 1 {
 		select {
 		case <-deadline:
-			t.Fatal("rollout did not offer every node in one batch")
+			t.Fatal("rollout did not offer the canary host first")
 		default:
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if got := active.Load(); got != int32(len(nodes)) {
-		t.Fatalf("active nodes = %d, hosts = %d", got, len(nodes))
+	if got := active.Load(); got != 1 {
+		t.Fatalf("active canary hosts = %d", got)
 	}
-	close(gate)
+	close(canaryGate)
+	for maximum.Load() < int32(len(nodes)-1) {
+		select {
+		case <-deadline:
+			t.Fatal("rollout did not offer the remaining hosts in one batch")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if got := active.Load(); got != int32(len(nodes)-1) {
+		t.Fatalf("active batch hosts = %d, hosts = %d", got, len(nodes)-1)
+	}
+	close(batchGate)
 	select {
 	case <-finished:
 	case <-time.After(time.Second):
 		t.Fatal("rollout did not finish")
 	}
-	if got := maximum.Load(); got != int32(len(nodes)) {
-		t.Fatalf("maximum active nodes = %d, hosts = %d", got, len(nodes))
+	if got := maximum.Load(); got != int32(len(nodes)-1) {
+		t.Fatalf("maximum active batch nodes = %d, hosts = %d", got, len(nodes)-1)
 	}
 }
 
@@ -294,7 +307,7 @@ func TestFailedNodeStopsTheRollout(t *testing.T) {
 			pause(time.Second)
 			f.head = "c1"
 			pause(time.Hour)
-			if ro := state(t, dir).Rollout; ro.Phase != PhaseFailed || !strings.Contains(ro.Error, "bad: crashed") || len(bad.calls) != 1 || len(last.calls) != 1 {
+			if ro := state(t, dir).Rollout; ro.Phase != PhaseFailed || !strings.Contains(ro.Error, "bad: crashed") || len(bad.calls) != 1 || len(last.calls) != 0 {
 				t.Fatalf("rollout %+v, calls %v %v", ro, bad.calls, last.calls)
 			}
 			// It is tried again only on request.
@@ -303,7 +316,7 @@ func TestFailedNodeStopsTheRollout(t *testing.T) {
 			}
 			pause(time.Minute)
 		})
-		if ro := state(t, dir).Rollout; ro.Phase != PhaseDone || bad.calls[1] != "c1 new" || last.calls[1] != "c1 new" {
+		if ro := state(t, dir).Rollout; ro.Phase != PhaseDone || bad.calls[1] != "c1 new" || len(last.calls) != 1 {
 			t.Fatalf("rollout %+v, calls %v %v", ro, bad.calls, last.calls)
 		}
 	})
