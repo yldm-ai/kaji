@@ -117,21 +117,29 @@ func AttentionSlot(t *testing.T) {
 	app.WaitFor("id:attention-slot >> id:question-form-card", 5*time.Second)
 	app.WaitFor("id:attention-header >> text:Pick the storage", 3*time.Second)
 
-	// 6. 2 answers the single-choice question, a approves the plan, and the emptied slot offers the other workspace.
+	// 6. 2 answers the single-choice question, a approves the plan, and the emptied slot offers the other workspace. A card that just took another's place takes no key at first.
+	app.Key("2")
+	app.Settle()
+	if !app.Exists("id:attention-slot >> id:question-form-card") {
+		t.Fatal("a key pressed as the question came answered it unread")
+	}
+	app.Advance(time.Second)
 	app.Key("2")
 	app.WaitFor("id:attention-slot >> id:plan-approval-card", 8*time.Second)
+	app.Advance(time.Second)
 	app.Key("a")
 	app.WaitFor("id:attention-next >> text:Next: Release checklist", 8*time.Second)
 	app.Settle()
 	app.Screenshot("attention-slot/after-next")
 
-	// 7. Enter, within the few seconds the offer lasts, opens it on its permission; Tab hands the keyboard to the composer, where text sent denies the permission with that reason.
+	// 7. Enter, within the few seconds the offer lasts, opens it on its permission; Tab hands the keyboard to the composer, where text begun with the permission in view denies it with that reason.
 	app.Key("enter")
 	app.WaitFor("id:attention-header >> text:Publish the release", 5*time.Second)
 	app.WaitFor("id:attention-slot >> id:permission-card", 3*time.Second)
 	app.WaitFor("id:attention-key-attention.approve", 3*time.Second)
 	app.Key("tab")
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:session-composer-input").Focused })
+	app.Advance(time.Second)
 	app.Type("id:session-composer", "Not before the changelog is merged")
 	app.Key("enter")
 	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, other.Session.ID).PendingPermissions) == 0 })
@@ -148,6 +156,7 @@ func AttentionSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:attention-slot >> id:permission-card", 8*time.Second)
+	app.Advance(time.Second)
 	app.Type("id:session-composer", "Not on a Friday")
 	app.Focus("id:session-composer-input")
 	app.Key("mod+enter")

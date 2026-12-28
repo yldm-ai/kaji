@@ -172,6 +172,13 @@ func TestEveryQuestionIsAnswered(t *testing.T) {
 	if n := len(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)); n != 0 {
 		t.Fatalf("%d answers went out before the second question was answered", n)
 	}
+	// The second half of a double click lands on the question that took the place of the first.
+	r.Press("id:studio-ctrl-qopt-1")
+	r.Settle()
+	if n := len(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)); n != 0 {
+		t.Fatal("a double click answered the second question as well")
+	}
+	r.Advance(state.CardGuard)
 	r.Press("id:studio-ctrl-qopt-4")
 	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)) == 1 })
 	var got protocol.QuestionAnswerRequest
@@ -217,6 +224,7 @@ func startAskedEmployee(t *testing.T, questions []protocol.SessionQuestionItem, 
 	emp := d.Roster()[i]
 	d.SelectEmployee(emp)
 	r.WaitFor("id:studio-ctrl-question-card", 5*time.Second)
+	r.Advance(state.CardGuard)
 	return r, d, emp
 }
 

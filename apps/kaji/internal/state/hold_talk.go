@@ -114,7 +114,7 @@ func (t *HoldTalk) finish() {
 	}
 }
 
-// AppendDictated puts words behind the draft of the composer on screen.
+// AppendDictated puts words behind the draft of the composer on screen. They began when the recording did.
 func (s *AppState) AppendDictated(words string) {
-	s.UpdateComposerDraft(joinDictated(s.ComposerDraft.GetUntracked(), words))
+	s.editDraft(joinDictated(s.ComposerDraft.GetUntracked(), words))
 }

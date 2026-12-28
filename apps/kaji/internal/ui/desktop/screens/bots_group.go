@@ -699,7 +699,8 @@ func botGroupChatTab(
 																		Children: []core.Node{
 																			core.EachFunc(func() []protocol.SessionPermissionRequest { return item().PendingPermissions },
 																				func(p protocol.SessionPermissionRequest) string { return p.ID }, screens.EqualPermissionRequest,
-																				func(cx *core.Scope, pItem func() protocol.SessionPermissionRequest, _ func() int) core.Node {
+																				func(cx *core.Scope, pItem func() protocol.SessionPermissionRequest, index func() int) core.Node {
+																					guarded := state.GuardCard(cx, func() string { return strconv.Itoa(index()) })
 																					p0 := pItem()
 																					return core.View{
 																						TestID: "bot-group-perm-" + p0.ID,
@@ -730,21 +731,21 @@ func botGroupChatTab(
 																										TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
 																										Variant:  ui.ButtonPrimary,
 																										Size:     ui.SizeSmall,
-																										OnPress:  func() { app.ResolvePermission(item().ID, pItem().ID, protocol.PermissionAllowOnce) },
+																										OnPress:  guarded(func() { app.ResolvePermission(item().ID, pItem().ID, protocol.PermissionAllowOnce) }),
 																									},
 																									motion.Action{
 																										TestID:   "bot-group-perm-always-" + p0.ID,
 																										TextFunc: func() string { return locales.PermissionAllowAlways(cx) },
 																										Variant:  ui.ButtonSecondary,
 																										Size:     ui.SizeSmall,
-																										OnPress:  func() { app.ResolvePermission(item().ID, pItem().ID, protocol.PermissionAllowAlways) },
+																										OnPress:  guarded(func() { app.ResolvePermission(item().ID, pItem().ID, protocol.PermissionAllowAlways) }),
 																									},
 																									motion.Action{
 																										TestID:   "bot-group-perm-deny-" + p0.ID,
 																										TextFunc: func() string { return locales.PermissionDeny(cx) },
 																										Variant:  ui.ButtonGhost,
 																										Size:     ui.SizeSmall,
-																										OnPress:  func() { app.DenyPermission(item().ID, pItem().ID, "") },
+																										OnPress:  guarded(func() { app.DenyPermission(item().ID, pItem().ID, "") }),
 																									},
 																								},
 																							},

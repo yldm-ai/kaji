@@ -4,6 +4,7 @@ package acceptance
 
 import (
 	"context"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +112,7 @@ func AcceptChatComposer(t *testing.T) {
 	app.WaitFor("id:perm-allow-always", 3*time.Second)
 	app.Settle()
 	app.Screenshot("accept-chat/05-permission-card")
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-deny")
 	app.WaitForGone("id:permission-card", 8*time.Second)
 	app.WaitFor("text:/Permission was denied/ >> nth=0", 8*time.Second)
@@ -119,6 +121,7 @@ func AcceptChatComposer(t *testing.T) {
 	// 4. Question: an option and a note answer it.
 	send("Ask me a question about storage")
 	app.WaitFor("id:question-form-card", 8*time.Second)
+	app.Advance(state.CardGuard)
 	app.Press("id:question-opt-sqlite-wal")
 	app.Settle()
 	app.Screenshot("accept-chat/06-question-card")
@@ -133,6 +136,7 @@ func AcceptChatComposer(t *testing.T) {
 	app.Type("id:plan-feedback-input", "Add a migration step")
 	app.Settle()
 	app.Screenshot("accept-chat/07-plan-card")
+	app.Advance(state.CardGuard)
 	app.Press("id:plan-revise-btn")
 	app.WaitForGone("id:plan-approval-card", 8*time.Second)
 	app.WaitFor("text:/Feedback noted: Add a migration step/ >> nth=0", 8*time.Second)
@@ -200,6 +204,7 @@ func AcceptChatComposer(t *testing.T) {
 	app.WaitFor("id:session-queue-drawer", 5*time.Second)
 	app.Settle()
 	app.Screenshot("accept-chat/11-queue-drawer")
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
 	app.WaitForGone("id:permission-card", 8*time.Second)
 	app.WaitFor("text:/Received prompt: Queued follow-up/ >> nth=0", 15*time.Second)

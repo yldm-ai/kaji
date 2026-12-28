@@ -153,6 +153,7 @@ func MobileWork(t *testing.T) {
 	app.Advance(time.Second)
 	app.Settle()
 	app.Screenshot("work/bot")
+	app.Advance(state.CardGuard)
 	app.Press("id:bot-home-perm-allow")
 	app.WaitUntil(10*time.Second, func() bool { app.Advance(200 * time.Millisecond); return !app.Exists("id:bot-home-perm-card") })
 	app.Press("id:bot-about")

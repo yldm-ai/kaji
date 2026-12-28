@@ -228,6 +228,7 @@ func StepGroupStaysOpen(t *testing.T) {
 	app.WaitForGone(spinner, 3*time.Second)
 	app.Settle()
 	app.Screenshot("step-group/04-waits-for-an-answer")
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
 	app.WaitFor(spinner, 8*time.Second)
 }

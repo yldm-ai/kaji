@@ -639,6 +639,8 @@ type AppState struct {
 
 	// Attention slot above the composer: the selected workspace's waits on the user, one card at a time
 	Slot *AttentionSlotState
+	// draftReasons are the views of the main message box that send its text as the reason to deny a request.
+	draftReasons []*RequestReason
 
 	// Home: the dispatch bar and the triage list of the workspaces that need the user
 	Home *HomeState
@@ -2945,6 +2947,7 @@ func (s *AppState) resolveLocalPermission(req protocol.PermissionResponseRequest
 				s.mu.Unlock()
 				if message != "" {
 					s.Chat.RestoreDraft(draft, message, nil)
+					s.resumeReason(draft, permID, message)
 				}
 				if s.ActiveHostID.GetUntracked() == host {
 					restore()
