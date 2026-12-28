@@ -1264,6 +1264,8 @@ usageHistoryTurns:
   message: "轮次"
 usageHistorySpend:
   message: "费用"
+usageHistorySpendUnknown:
+  message: "费用未知"
 usageHistoryModels:
   message: "模型"
 usageHistoryProjects:

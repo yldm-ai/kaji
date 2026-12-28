@@ -425,6 +425,7 @@ func TestKajiInterfaceSize(t *testing.T)             { settings.InterfaceSize(t)
 func TestKajiTextSizeKeys(t *testing.T)              { settings.TextSizeKeys(t) }
 func TestKajiInterfaceSizePhone(t *testing.T)        { settings.InterfaceSizePhone(t) }
 func TestKajiUsageHistory(t *testing.T)              { settings.UsageHistory(t) }
+func TestKajiUsageHistoryPhone(t *testing.T)         { settings.UsageHistoryPhone(t) }
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	settings.UsagePaceAndPinsVisualAcceptance(t)
 }
@@ -510,6 +511,7 @@ func TestKajiPictureService(t *testing.T)              { settings.PictureService
 func TestKajiProviderLogos(t *testing.T)               { settings.ProviderLogos(t) }
 func TestKajiProviderLogosDark(t *testing.T)           { settings.ProviderLogosDark(t) }
 func TestKajiAgentSetup(t *testing.T)                  { settings.KajiAgentSetup(t) }
+func TestKajiAgentPriceOnPhone(t *testing.T)           { settings.KajiAgentPriceOnPhone(t) }
 func TestKajiAgentKeyStaysWithItsService(t *testing.T) { settings.KajiAgentKeyStaysWithItsService(t) }
 func TestNSGoBotSetup(t *testing.T)                    { settings.NSGoBotSetup(t) }
 func TestAgentAccount(t *testing.T)                    { settings.AgentAccount(t) }

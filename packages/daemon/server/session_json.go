@@ -1513,6 +1513,9 @@ func appendUsageHistoryJSONFast(dst []byte, h *protocol.UsageHistory) ([]byte, b
 					return dst, false
 				}
 			}
+			if r.CostUnknown {
+				dst = append(dst, `,"costUnknown":true`...)
+			}
 			dst = append(dst, '}')
 		}
 		dst = append(dst, ']')
