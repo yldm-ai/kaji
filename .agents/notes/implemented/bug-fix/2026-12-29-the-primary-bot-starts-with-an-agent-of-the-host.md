@@ -18,6 +18,8 @@ The next save of any host setting then cleared the primary bot, because a client
 - A workspace opened without a session shows the agent its first session runs on, that of the bot or of the project, instead of the one of the session looked at before.
 - Saving the settings leaves the primary bot alone, which has a request of its own.
 - The phone's page sets Home up for a bot only when the recipient changes, so an agent picked for the task stays.
+- A daemon that closes waits for the bot it is making and makes none after that, so nothing is written once the store is closed.
+- The rows of new tasks compare the recipient of a task as well, so a change of the bot alone is drawn.
 
 Whether an agent is ready is read from the ordinary status of the provider. Nothing here looks at sign-in by itself.
 
