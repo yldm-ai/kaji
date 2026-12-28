@@ -78,9 +78,10 @@ func (g gcpCloud) Offer(ctx context.Context, s protocol.CloudNodeSpec) (Offer, e
 	if len(types) == 0 {
 		return Offer{}, fmt.Errorf("%s has no machine type %s", cmp.Or(s.Zone, s.Region), s.InstanceType)
 	}
-	s.Zone = slices.Min(slices.Collect(maps.Keys(types)))
+	zones := slices.Sorted(maps.Keys(types))
+	s.Zone = zones[0]
 	arch := ubuntuArch(types[s.Zone].Architecture)
-	return Offer{Spec: s, Arch: arch, Image: "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-" + arch, Price: g.price(ctx, s, types[s.Zone])}, nil
+	return Offer{Spec: s, Arch: arch, Image: "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-" + arch, Price: g.price(ctx, s, types[s.Zone]), Zones: strings.Join(zones[1:], " ")}, nil
 }
 
 // parseGCPMachineFamily matches ^([a-z]+[0-9]+[a-z]?)-(standard|highmem|highcpu)-[0-9]+$
@@ -212,7 +213,12 @@ func (g gcpCloud) wait(ctx context.Context, zone string, op *compute.Operation) 
 		}
 	}
 	if op.Error != nil && len(op.Error.Errors) > 0 {
-		return errors.New(cmp.Or(op.Error.Errors[0].Message, op.Error.Errors[0].Code))
+		first := op.Error.Errors[0]
+		err := errors.New(cmp.Or(first.Message, first.Code))
+		if strings.HasPrefix(first.Code, "ZONE_RESOURCE_POOL_EXHAUSTED") {
+			return noCapacityError{err}
+		}
+		return err
 	}
 	return nil
 }
