@@ -130,13 +130,19 @@ func (v View) list(cx *core.Scope) core.Node {
 		pins = core.NewPersisted(cx, "kaji.desktop.pinned-sessions", []sessionPin{}, core.PersistOptions{})
 		lv.pins = pins
 		lv.projects = core.NewPersisted(cx, "kaji.desktop.thread-projects", []string{}, core.PersistOptions{})
-		recent := core.NewMemoFunc(cx, func() []shortcutSession {
-			// Keep the targets still while the user walks the list. A new host or filter still invalidates the set of eligible workspaces.
-			app.ActiveHostID.Get()
-			if app.Shell.SidebarFrozen.Get() != nil {
-				return shortcutSessions(sections.Get(), app.Sessions.GetUntracked())
+		// held are the rows as they stood when the sidebar was frozen, or frozen anew for another host or filter.
+		held := core.NewMemoFunc(cx, func() []shortcutSession {
+			if app.Shell.SidebarFrozen.Get() == nil {
+				return nil
 			}
-			return shortcutSessions(sections.Get(), app.Sessions.Get())
+			return core.Untracked(cx, func() []shortcutSession { return shortcutSessions(sections.Get(), app.Sessions.Get()) })
+		}, slices.Equal)
+		recent := core.NewMemoFunc(cx, func() []shortcutSession {
+			fresh := shortcutSessions(sections.Get(), app.Sessions.Get())
+			if app.Shell.SidebarFrozen.Get() == nil {
+				return fresh
+			}
+			return holdShortcuts(fresh, held.Get())
 		}, slices.Equal)
 		threads := core.NewMemoFunc(cx, func() map[string][]shortcutSession {
 			out := make(map[string][]shortcutSession)
