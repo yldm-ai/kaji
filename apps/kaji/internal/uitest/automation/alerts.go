@@ -58,6 +58,7 @@ func AlertsWhereThePersonLooks(t *testing.T) {
 	desktop.Screenshot("home-automation-alerts")
 
 	phone := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
+	fixture.PressMobileTab(phone, "tab-control")
 	phone.WaitFor("id:control-alert-"+approval, 10*time.Second)
 	phone.WaitFor("id:control-alert-"+failure, 10*time.Second)
 	phone.Screenshot("control-automation-alerts")
@@ -122,6 +123,7 @@ func AlertsOfEveryComputer(t *testing.T) {
 
 	desktop := fixture.StartShellTestAppOn(t, laptop, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
 	phone := fixture.StartShellTestAppOn(t, laptop, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	fixture.PressMobileTab(phone, "tab-control")
 	for _, key := range []string{local, failed, approval, away} {
 		desktop.WaitFor("id:home-alert-"+key, 20*time.Second)
 		phone.WaitFor("id:control-alert-"+key, 20*time.Second)

@@ -354,6 +354,7 @@ type BotTemplate struct {
 
 // BotCreateRequest creates a new bot from scratch or from a template.
 type BotCreateRequest struct {
+	EnsurePrimary     bool                     `json:"ensurePrimary,omitempty"`
 	Name              string                   `json:"name"`
 	Handle            string                   `json:"handle,omitempty"`
 	Purpose           string                   `json:"purpose,omitempty"`
@@ -1228,3 +1229,6 @@ func FormatBotHowToAsk(kind BotConnectorKind, handle, target string) string {
 		return fmt.Sprintf("Ask @%s in chat", h)
 	}
 }
+
+// PrimaryBotTarget addresses the host's primary bot while its roster is still loading.
+const PrimaryBotTarget = ":primary"

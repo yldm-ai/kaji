@@ -19,6 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -27,6 +28,7 @@ import (
 const fakeDaemonEnv = "KAJI_LOCALDAEMON_FAKE_DAEMON"
 
 func TestMain(m *testing.M) {
+	daemontest.EndWithTests()
 	if os.Getenv(fakeDaemonEnv) == "1" && len(os.Args) > 3 && os.Args[1] == "daemon" && os.Args[2] == "run" {
 		runFakeDaemon()
 		return

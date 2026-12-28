@@ -45,6 +45,7 @@ func homeTestApp(t *testing.T, width, height core.Points, storage map[string]str
 	fixture.RunGitT(t, repo, "add", "-A")
 	fixture.RunGitT(t, repo, "commit", "-m", "initial")
 	cl := fixture.DialTestDaemon(t, d)
+	fixture.UseDemoProvider(t, cl)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	project, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo})
@@ -134,9 +135,9 @@ func HomeTriage(t *testing.T) {
 	}
 
 	// 2. mod+shift+enter dispatches the task in the project, stays on Home with an empty bar, and the task works.
-	app.Press("id:home-config")
-	app.Press("id:home-provider-demo")
-	app.WaitFor("id:home-config-face >> text:/Kaji Demo Agent/", 3*time.Second)
+	app.WaitFor("id:home-recipient-face >> text:Kaji", 8*time.Second)
+	app.Press("id:home-recipient")
+	app.Press("id:home-recipient-kaji")
 	app.Type("id:home-dispatch", "hello, hang forever")
 	app.Focus("id:home-dispatch-input")
 	app.Key("mod+shift+enter")
@@ -152,7 +153,7 @@ func HomeTriage(t *testing.T) {
 		t.Fatalf("dispatched workspaces: %v %+v", err, list)
 	}
 	hello := list[0]
-	if session := sessionOf(hello.ID); session.Provider != "demo" {
+	if session := sessionOf(hello.ID); session.Labels["kaji.bot_handle"] != "kaji" || session.Provider != "demo" {
 		t.Fatalf("the task started with %q, not the session picked in the bar", session.Provider)
 	}
 	app.Press("id:home-section-toggle-working")
@@ -250,6 +251,10 @@ func HomeTriage(t *testing.T) {
 
 // HomeLanding checks a launch whose saved destination is the Bots screen lands on Home, where a key bound to nav.bots now goes; and that without projects Home offers to add one or try the demo.
 func HomeLanding(t *testing.T) {
+	fresh, _, _ := startHomeTestApp(t, 1440, 900, map[string]string{"kaji.activeNav": `{"version":0,"value":""}`})
+	fresh.WaitFor("id:bots-hub-primary-badge", 10*time.Second)
+	fresh.Press("id:bots-hub-row-kaji")
+	fresh.WaitFor("id:bot-chat-input", 5*time.Second)
 	// 8. A saved Bots destination and a key bound to nav.bots carry over to Home.
 	app, _, _ := startHomeTestApp(t, 1440, 900, map[string]string{
 		"kaji.activeNav":         `{"version":0,"value":"bots"}`,
@@ -285,6 +290,7 @@ func HomeRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Control has it as a conversation that did not start, which can go on once the daemon has confirmed the project's identity.
+	fixture.PressMobileTab(app, "tab-control")
 	row := "control-task-" + r.Key
 	app.WaitFor("id:"+row, 8*time.Second)
 	app.WaitFor("id:control-task-retry-"+r.Key, 10*time.Second)
@@ -324,6 +330,7 @@ func HomeCompact(t *testing.T) {
 	fixture.PressMobileTab(app, "tab-spaces")
 	fixture.PressCompose(app)
 	app.WaitFor("id:home-dispatch-send", 3*time.Second)
+	app.WaitFor("id:compose-to >> text:Kaji", 8*time.Second)
 	app.Settle()
 	options, send := app.Find("id:compose-options").WindowFrame(), app.Find("id:home-dispatch-send").WindowFrame()
 	if options.Origin.Y+options.Size.Height > send.Origin.Y || options.Origin.X+options.Size.Width > 390 || send.Origin.X+send.Size.Width > 390 {

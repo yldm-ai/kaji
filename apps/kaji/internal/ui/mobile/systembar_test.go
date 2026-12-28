@@ -16,7 +16,7 @@ func TestSystemBarsOfThePhone(t *testing.T) {
 	app, s := startRoot(t, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, OSVersion: core.OSVersion{Major: 26}, HeaderHeight: 44, SafeArea: core.Edges{Top: 47, Bottom: 34}}))
 	app.WaitFor("id:tab-bar-system", 3*time.Second)
 	sh := navigation.Of(s.Shell)
-	for i, tab := range []navigation.MobileTab{navigation.MobileTabControl, navigation.MobileTabSpaces, navigation.MobileTabHosts, navigation.MobileTabTeam} {
+	for i, tab := range []navigation.MobileTab{navigation.MobileTabTeam, navigation.MobileTabControl, navigation.MobileTabSpaces, navigation.MobileTabHosts} {
 		app.SelectTab("id:tab-bar-system", i)
 		app.Settle()
 		var got navigation.MobileTab

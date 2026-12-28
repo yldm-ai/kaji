@@ -29,7 +29,7 @@ func startEscapeBackApp(t *testing.T, idiom core.Idiom, w, h core.Points) (*nsgo
 		return fixture.RootFor(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true}, idiom)
 	}, nsgotest.Size(w, h), nsgotest.Idiom(idiom), fixture.EnglishStorage(nil))
 	if idiom == core.IdiomPhone {
-		app.WaitFor("id:control-room-surface", 3*time.Second)
+		app.WaitFor("id:team-surface", 3*time.Second)
 	} else {
 		app.WaitFor("id:home-surface", 3*time.Second)
 	}
@@ -88,13 +88,13 @@ func BackGestureKeepsSessionRunningOnPhone(t *testing.T) {
 	app.WaitFor("id:spaces-surface", 3*time.Second)
 	fixture.SessionKeepsRunning(t, cl, sessionID, "back")
 
-	// Back again goes on to the control room, still without stopping the session; the workspace's Stop interrupts it.
+	// Back again goes on to Team, still without stopping the session; the workspace's Stop interrupts it.
 	app.Back()
-	app.WaitFor("id:control-room-surface", 3*time.Second)
-	if !app.Find(fixture.MobileTabSelector("tab-control")).Props.Selected {
-		t.Fatal("back from Spaces did not land on the control room")
+	app.WaitFor("id:team-surface", 3*time.Second)
+	if !app.Find(fixture.MobileTabSelector("tab-team")).Props.Selected {
+		t.Fatal("back from Spaces did not land on Team")
 	}
-	fixture.SessionKeepsRunning(t, cl, sessionID, "back to the control room")
+	fixture.SessionKeepsRunning(t, cl, sessionID, "back to Team")
 	fixture.PressMobileTab(app, "tab-spaces")
 	fixture.RevealRow(app, wsID)
 	app.Press("id:ws-row-" + wsID)
