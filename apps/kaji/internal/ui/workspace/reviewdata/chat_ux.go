@@ -88,10 +88,13 @@ func OpenLink(app *state.AppState, l chatview.Link) {
 	}
 }
 
-// HostImageData reads a picture of folder cwd from the host for done, which gets nil when that fails, and the picture once a later connection brings it.
+// hostPicturePixels is the longest side of a picture file read for a conversation, which shows it at most 240 points high. The viewer reads the file itself.
+const hostPicturePixels = 1600
+
+// HostImageData reads a picture of folder cwd from the host, no larger than a conversation shows it, for done, which gets nil when that fails, and the picture once a later connection brings it.
 func HostImageData(cx *core.Scope, app *state.AppState, cwd, rel string, done func([]byte)) {
 	FromHost(cx, app, 15*time.Second, func(ctx context.Context, cl *client.Client) ([]byte, error) {
-		return cl.DownloadFile(ctx, cwd, rel)
+		return cl.DownloadPicture(ctx, cwd, rel, hostPicturePixels)
 	}, func(b []byte, err error) {
 		if err != nil {
 			b = nil
