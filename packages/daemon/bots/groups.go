@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -112,7 +113,7 @@ func (s *Service) ensureGroupWorkspace(g protocol.BotGroup, members []protocol.B
 		}
 		fmt.Fprintf(&brief, "- %s (@%s)%s — %s\n", m.Name, m.Handle, leadTag, firstNonEmpty(strings.TrimSpace(m.Purpose), "Bot teammate"))
 	}
-	_ = os.WriteFile(filepath.Join(dir, "GROUP.md"), []byte(brief.String()), 0o644)
+	_ = config.WriteFileAtomic(filepath.Join(dir, groupMetaFileName), []byte(brief.String()), 0o644)
 	invalidateGroupMemoryCache(dir)
 	return dir
 }
@@ -445,7 +446,7 @@ func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapsho
 		dir:    statFingerprint(dir),
 		shared: statFingerprint(sharedPath),
 	}
-	shared, sharedErr := readIfExists(sharedPath)
+	shared, sharedErr := readIfExists(dir, groupMemoryFileName)
 	snap.SharedMemory = string(shared)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -465,19 +466,24 @@ func readGroupMemorySnapshot(g protocol.BotGroup) protocol.BotGroupMemorySnapsho
 			continue
 		}
 		entry.files = append(entry.files, fp)
-		content := ""
-		if fp.fileSize() <= 32*1024 {
-			if raw, rErr := os.ReadFile(full); rErr == nil {
-				content = string(raw)
+		file := protocol.BotGroupFile{Name: de.Name(), RelPath: de.Name(), SizeBytes: fp.fileSize(), UpdatedAt: fp.modTimeUTC()}
+		root, name, err := realpath.OpenIn(full, dir)
+		if link := (*realpath.LinkError)(nil); errors.As(err, &link) {
+			// It stays in the list, where it can be deleted, without saying anything about the file outside.
+			file.SizeBytes = 0
+			if info, err := de.Info(); err == nil {
+				file.UpdatedAt = info.ModTime().UTC()
 			}
 		}
-		files = append(files, protocol.BotGroupFile{
-			Name:      de.Name(),
-			RelPath:   de.Name(),
-			Content:   content,
-			SizeBytes: fp.fileSize(),
-			UpdatedAt: fp.modTimeUTC(),
-		})
+		if err == nil {
+			if file.SizeBytes <= 32*1024 {
+				if raw, err := root.ReadFile(name); err == nil {
+					file.Content = string(raw)
+				}
+			}
+			_ = root.Close()
+		}
+		files = append(files, file)
 	}
 	sort.Slice(files, func(i, j int) bool {
 		return files[i].UpdatedAt.After(files[j].UpdatedAt)
@@ -538,7 +544,7 @@ func (s *Service) SetGroupMemory(req protocol.BotGroupMemoryUpdateRequest) (prot
 	defer s.memoryMu.Unlock()
 	if strings.EqualFold(strings.TrimSpace(req.Mode), "append") {
 		trimmed := strings.TrimSpace(content)
-		existingRaw, err := readIfExists(path)
+		existingRaw, err := readIfExists(g.Dir, groupMemoryFileName)
 		if err != nil {
 			return protocol.BotGroupMemorySnapshot{}, err
 		}

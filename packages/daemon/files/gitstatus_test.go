@@ -247,3 +247,38 @@ func TestInvalidateGitStatusDuringARead(t *testing.T) {
 		}
 	}
 }
+
+// Git looks for the repository above the folder a link leads to, so what it ignores stays hidden there as well.
+func TestAWorkspaceThroughALinkIntoARepository(t *testing.T) {
+	repo := commitFiles(t, "apps/web/main.go", "apps/web/README.md")
+	writeFile(t, filepath.Join(repo, ".gitignore"), ".env\n")
+	writeFile(t, filepath.Join(repo, "apps", "web", ".env"), "TOKEN=1\n")
+	writeFile(t, filepath.Join(repo, "apps", "web", "README.md"), "changed\n")
+	root := filepath.Join(t.TempDir(), "web")
+	if err := os.Symlink(filepath.Join(repo, "apps", "web"), root); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+
+	ignored, err := GitIgnoredPaths(root)
+	if err != nil || !IsIgnored(ignored, ".env") {
+		t.Fatalf("ignored %v, error %v", ignored, err)
+	}
+	svc := NewService()
+	if got := marks(t, svc, root, ""); !strings.Contains(got, "README.md=M") {
+		t.Errorf("marks %s", got)
+	}
+	if res, err := svc.Search(root, ".env", 20); err != nil || len(res) != 0 {
+		t.Fatalf("search found %+v, error %v", res, err)
+	}
+	// The next search follows a change of the repository's .gitignore.
+	writeFile(t, filepath.Join(repo, "apps", "web", "notes.tmp"), "draft\n")
+	if res, err := NewService().Search(root, "notes.tmp", 20); err != nil || len(res) != 1 {
+		t.Fatalf("before the change: search found %+v, error %v", res, err)
+	}
+	svc = NewService()
+	_, _ = svc.Search(root, "notes.tmp", 20)
+	writeFile(t, filepath.Join(repo, ".gitignore"), "*.tmp\n")
+	if res, err := svc.Search(root, "notes.tmp", 20); err != nil || len(res) != 0 {
+		t.Fatalf("after the change: search found %+v, error %v", res, err)
+	}
+}

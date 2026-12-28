@@ -608,7 +608,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.schedules = sched
 	sched.SetTroubleListener(d.noteScheduleTrouble)
-	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
+	sched.SetWorkspaceOps(&scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
 	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
 	d.boards = d.newBoardDispatcher()
@@ -1569,6 +1569,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RemoteDeviceButtons:      true,
 			ProjectIcons:             true,
 			ProjectSetupSuggest:      true,
+			ProjectAgents:            true,
 			Kiln:                     true,
 			GoogleWork:               true,
 			ProjectImport:            true,
@@ -2939,6 +2940,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, nil, err)
 			return
 		}
+		p.Agent = p.Agent.Clean()
 		saved, ok, err := d.store.UpdateProject(p.ID, func(cur *protocol.Project) bool {
 			// The client sends the whole project from its own copy, which may be older than what the daemon found out or recorded itself. No client edits these fields.
 			p.Path, p.IsGitRepo, p.DefaultBranch, p.RemoteURL, p.AllowedSetupHashes, p.CreatedAt = cur.Path, cur.IsGitRepo, cur.DefaultBranch, cur.RemoteURL, cur.AllowedSetupHashes, cur.CreatedAt

@@ -22,8 +22,8 @@ func TestSessionCommandsHaveNoAgentNames(t *testing.T) {
 	found := 0
 	var walk func(*cobra.Command)
 	walk = func(cmd *cobra.Command) {
-		// An arena's --agent is a coding agent to enter (provider/model), not a session.
-		agentFlag := cmd.Flags().Lookup("agent") != nil && cmd.CommandPath() != "kaji arena launch"
+		// The --agent of an arena and of a project is a coding agent (provider/model), not a session.
+		agentFlag := cmd.Flags().Lookup("agent") != nil && cmd.CommandPath() != "kaji arena launch" && cmd.CommandPath() != "kaji project update"
 		if cmd.Name() == "agent" || cmd.HasAlias("agent") || agentFlag {
 			t.Errorf("%s still has an agent name", cmd.CommandPath())
 		}

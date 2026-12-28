@@ -636,6 +636,8 @@ func TestDirectoryTypedHasherCoversAllFields(t *testing.T) {
 			case reflect.Struct:
 				if fv.Type() == reflect.TypeOf(time.Time{}) {
 					fv.Set(reflect.ValueOf(time.Unix(12345, 0).UTC()))
+				} else if fv.Type() == reflect.TypeOf(protocol.ProjectAgent{}) {
+					fv.Set(reflect.ValueOf(protocol.ProjectAgent{Model: "changed"}))
 				}
 			default:
 				t.Fatalf("%s.%s: unhandled field kind %s", name, f.Name, fv.Kind())

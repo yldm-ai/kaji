@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -94,6 +95,13 @@ func overlayStyle(touch bool, group string) core.Style {
 // Text is v with what every view of Markdown has. What v sets itself stays.
 func Text(cx *core.Scope, app *state.AppState, v ui.TextView) ui.TextView {
 	colors := ui.ColorsOf(cx)
+	// Only a view that takes the presses knows which computer an address like localhost:5173 is of. In a file, code is an example as often as an address.
+	if v.OnLinkPress != nil && !v.Options.Frontmatter {
+		if text := v.MarkdownFunc; text != nil {
+			v.MarkdownFunc = func() string { return chatview.LinkCode(text()) }
+		}
+		v.Markdown = chatview.LinkCode(v.Markdown)
+	}
 	if v.Highlighter == nil {
 		v.Highlighter = highlight.New(cx)
 	}

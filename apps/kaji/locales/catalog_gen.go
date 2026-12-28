@@ -2082,6 +2082,8 @@ const (
 	textProjectsCleanupInherit
 	textProjectsCleanupOff
 	textProjectsCleanupCustom
+	textProjectsAgent
+	textProjectsAgentLast
 	textProjectsShipMode
 	textProjectsShipBranchPR
 	textProjectsShipTrunk
@@ -3323,6 +3325,9 @@ const (
 	textLiveApprovals
 	textLiveApprovalsDetail
 	textLiveApprovalsDetailUnlocked
+	textNotifyInBackground
+	textNotifyInBackgroundDetail
+	textNotifyInBackgroundDetailAndroid
 	textLiveWaitingApproval
 	textLiveWaitingAnswer
 	textLiveFinished
@@ -6505,6 +6510,8 @@ var keyOfText = [numTexts]string{
 	"projectsCleanupInherit",
 	"projectsCleanupOff",
 	"projectsCleanupCustom",
+	"projectsAgent",
+	"projectsAgentLast",
 	"projectsShipMode",
 	"projectsShipBranchPR",
 	"projectsShipTrunk",
@@ -7746,6 +7753,9 @@ var keyOfText = [numTexts]string{
 	"liveApprovals",
 	"liveApprovalsDetail",
 	"liveApprovalsDetailUnlocked",
+	"notifyInBackground",
+	"notifyInBackgroundDetail",
+	"notifyInBackgroundDetailAndroid",
 	"liveWaitingApproval",
 	"liveWaitingAnswer",
 	"liveFinished",
@@ -10926,6 +10936,8 @@ Workspace cleanup
 Use global rules
 Off
 Custom rules
+Agent for new sessions
+Same as last time
 Ship
 Branch and pull request
 Push to trunk
@@ -12167,6 +12179,9 @@ Shows running sessions by title on the Lock Screen
 Approve from the Lock Screen
 Shows short commands there, with Allow once and Deny
 Shows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runs
+Look now and then in the background
+iOS decides when, so a notification can come late. Nothing comes once iOS has closed Kaji.
+Android decides when, so a notification can come late. Nothing comes once Android has closed Kaji.
 Waiting for approval
 Waiting for an answer
 Finished
@@ -15347,6 +15362,8 @@ Worktree セットアップコマンド
 全体のルールを使用
 オフ
 カスタムルール
+新しいセッションのエージェント
+前回と同じ
 シップ方法
 ブランチとプルリクエスト
 トランクへ直接プッシュ
@@ -16588,6 +16605,9 @@ Kaji の通知は有効です
 ロック画面で承認
 短いコマンドを「今回のみ許可」と「拒否」付きで表示します
 短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります
+バックグラウンドで時々確認
+いつ確認するかは iOS が決めるため、通知は遅れることがあります。iOS が Kaji を終了した後は届きません。
+いつ確認するかは Android が決めるため、通知は遅れることがあります。Android が Kaji を終了した後は届きません。
 承認待ち
 回答待ち
 完了
@@ -19768,6 +19788,8 @@ Worktree 初始化命令
 使用全局规则
 关闭
 自定义规则
+新会话使用的智能体
+沿用上次的选择
 交付方式
 分支与 Pull Request
 直接推送到主干
@@ -21009,6 +21031,9 @@ Kaji 通知已开启
 在锁屏上批准
 显示较短的命令，并提供“仅允许一次”和“拒绝”
 显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效
+在后台不时查看
+由 iOS 决定何时查看，因此通知可能会迟到。iOS 关闭 Kaji 后不会再有通知。
+由 Android 决定何时查看，因此通知可能会迟到。Android 关闭 Kaji 后不会再有通知。
 等待批准
 等待回答
 已完成
@@ -35028,6 +35053,20 @@ func ProjectsCleanupCustom(cx *core.Scope) string { return textFor(cx, textProje
 
 // ProjectsCleanupCustom is the package's ProjectsCleanupCustom in the language of msgs.
 func (msgs Messages) ProjectsCleanupCustom() string { return msgs.text(textProjectsCleanupCustom) }
+
+// ProjectsAgent says "Agent for new sessions"
+// in the language the app shows under cx.
+func ProjectsAgent(cx *core.Scope) string { return textFor(cx, textProjectsAgent) }
+
+// ProjectsAgent is the package's ProjectsAgent in the language of msgs.
+func (msgs Messages) ProjectsAgent() string { return msgs.text(textProjectsAgent) }
+
+// ProjectsAgentLast says "Same as last time"
+// in the language the app shows under cx.
+func ProjectsAgentLast(cx *core.Scope) string { return textFor(cx, textProjectsAgentLast) }
+
+// ProjectsAgentLast is the package's ProjectsAgentLast in the language of msgs.
+func (msgs Messages) ProjectsAgentLast() string { return msgs.text(textProjectsAgentLast) }
 
 // ProjectsShipMode says "Ship"
 // in the language the app shows under cx.
@@ -51554,6 +51593,37 @@ func LiveApprovalsDetailUnlocked(cx *core.Scope) string {
 // LiveApprovalsDetailUnlocked is the package's LiveApprovalsDetailUnlocked in the language of msgs.
 func (msgs Messages) LiveApprovalsDetailUnlocked() string {
 	return msgs.text(textLiveApprovalsDetailUnlocked)
+}
+
+// NotifyInBackground says "Look now and then in the background"
+// in the language the app shows under cx.
+//
+// A switch: the phone app asks the computers from time to time whether something waits for the user, while it is not on screen.
+func NotifyInBackground(cx *core.Scope) string { return textFor(cx, textNotifyInBackground) }
+
+// NotifyInBackground is the package's NotifyInBackground in the language of msgs.
+func (msgs Messages) NotifyInBackground() string { return msgs.text(textNotifyInBackground) }
+
+// NotifyInBackgroundDetail says "iOS decides when, so a notification can come late. Nothing comes once iOS has closed Kaji."
+// in the language the app shows under cx.
+func NotifyInBackgroundDetail(cx *core.Scope) string {
+	return textFor(cx, textNotifyInBackgroundDetail)
+}
+
+// NotifyInBackgroundDetail is the package's NotifyInBackgroundDetail in the language of msgs.
+func (msgs Messages) NotifyInBackgroundDetail() string {
+	return msgs.text(textNotifyInBackgroundDetail)
+}
+
+// NotifyInBackgroundDetailAndroid says "Android decides when, so a notification can come late. Nothing comes once Android has closed Kaji."
+// in the language the app shows under cx.
+func NotifyInBackgroundDetailAndroid(cx *core.Scope) string {
+	return textFor(cx, textNotifyInBackgroundDetailAndroid)
+}
+
+// NotifyInBackgroundDetailAndroid is the package's NotifyInBackgroundDetailAndroid in the language of msgs.
+func (msgs Messages) NotifyInBackgroundDetailAndroid() string {
+	return msgs.text(textNotifyInBackgroundDetailAndroid)
 }
 
 // LiveWaitingApproval says "Waiting for approval"

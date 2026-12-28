@@ -873,13 +873,14 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		}
 		return out
 	}, nil)
-	// The new session follows the create-session preferences, and the worktree switch the project's last choice, until the user picks otherwise.
+	agent := core.NewMemo(cx, h.agent)
+	// The new session follows the agent of its project or else the create-session preferences, and the worktree switch the project's last choice, until the user picks otherwise.
 	cx.Effect(func() {
-		s.Providers.Get()
 		s.Chat.Preferences.Get()
+		own := agent.Get()
 		cx.Untrack(func() {
 			if !h.configChosen {
-				h.Config.Set(s.NewSessionConfig(s.DefaultNewSessionProvider()))
+				h.Config.Set(s.StartConfig(own))
 			}
 		})
 	})
@@ -1433,7 +1434,13 @@ func (h *HomeState) Project() *protocol.Project {
 // SetProject picks the project the dispatch bar starts tasks in.
 func (h *HomeState) SetProject(id string) {
 	h.interaction++
+	before := core.Untracked(h.app.Scope, h.agent)
 	h.project.Set(id)
+	// An agent picked beside one project is not the other's, when one of them has its own.
+	if own := core.Untracked(h.app.Scope, h.agent); own != before {
+		h.configChosen = false
+		h.Config.Set(h.app.StartConfig(own))
+	}
 	if id != "" {
 		h.carryUnassigned(false)
 		host := h.app.ActiveHostID.GetUntracked()
@@ -1448,6 +1455,9 @@ func (h *HomeState) SetProject(id string) {
 		h.Worktree.Set(h.app.ProjectWorktreePreference(p.Path))
 	}
 }
+
+// agent is the agent of its own that the picked project has (tracked).
+func (h *HomeState) agent() protocol.ProjectAgent { return h.app.projectAgent(h.Project()) }
 
 // PickProject picks the project at path once the host lists it, as onboarding does for the project it just added.
 func (h *HomeState) PickProject(path string) {
@@ -1493,8 +1503,8 @@ func (h *HomeState) SetDefaultProvider(id string) {
 		return
 	}
 	h.configChosen = false
-	h.app.Chat.remember(id, "", "", "")
-	h.Config.Set(h.app.NewSessionConfig(id))
+	h.app.Chat.remember(id, "", "", "", protocol.ProjectAgent{})
+	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
 }
 
 // SetDefaultModel also updates the saved choice when returning to the CLI default (an empty model).
@@ -1504,13 +1514,13 @@ func (h *HomeState) SetDefaultModel(model string) {
 		return
 	}
 	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Model: &model})
-	h.Config.Set(h.app.NewSessionConfig(id))
+	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
 }
 
 // SetProvider picks the new session's provider with the model and mode last used with it.
 func (h *HomeState) SetProvider(id string) {
 	h.configChosen = true
-	h.Config.Set(h.app.NewSessionConfig(id))
+	h.Config.Set(h.app.NewSessionConfig(id, core.Untracked(h.app.Scope, h.agent)))
 }
 
 // ConfigChosen reports whether the user picked the new session's settings, so that they no longer follow the host's defaults.
@@ -1520,7 +1530,7 @@ func (h *HomeState) ConfigChosen() bool { return h.configChosen }
 func (h *HomeState) SetModel(id string) {
 	h.configChosen = true
 	provider := h.Config.GetUntracked().Provider
-	if id == "" && provider != "" {
+	if id == "" && provider != "" && core.Untracked(h.app.Scope, h.agent).Provider == "" {
 		h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: provider, Model: &id})
 	}
 	thinking := h.app.Chat.Preferences.GetUntracked().ProviderPreferences[provider].ThinkingByModel[id]
@@ -1576,7 +1586,7 @@ func (h *HomeState) start(stay bool) (string, bool) {
 		return "", false
 	}
 	h.app.RememberProjectWorktree(r.Path, r.Worktree)
-	h.app.Chat.remember(r.Provider, r.Model, r.Mode, r.Thinking)
+	h.app.Chat.remember(r.Provider, r.Model, r.Mode, r.Thinking, h.app.agentOf(r.ProjectID))
 	h.launch(r, stay)
 	return r.Key, true
 }
