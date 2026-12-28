@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -182,8 +183,51 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 	return providers.TurnResult{LastText: text}, nil
 }
 
-// studioPatience is how long a company may take to get somewhere. It only ends a test that hangs: a stage starts dozens of processes, so its time depends on the computer and on what else runs there.
+// studioPatience is how long a company may go without getting any further. It only ends a test that hangs: a stage starts dozens of processes, so its time depends on the computer and on what else runs there.
 const studioPatience = 3 * time.Minute
+
+// waitCompany waits for cond for as long as the company gets any further.
+func waitCompany(t *testing.T, cl *client.Client, what string, cond func() bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	stopped := make(chan string, 1)
+	go func() { stopped <- companyStopped(ctx, cl) }()
+	for !cond() {
+		select {
+		case where := <-stopped:
+			t.Fatalf("no progress in %v, waiting for %s: %s", studioPatience, what, where)
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+// companyStopped returns where a company is once none of its stages changed for studioPatience, or "" when ctx ends first.
+func companyStopped(ctx context.Context, cl *client.Client) string {
+	last, since := "no stage seen", time.Now()
+	for time.Since(since) < studioPatience {
+		select {
+		case <-ctx.Done():
+			return ""
+		case <-time.After(200 * time.Millisecond):
+		}
+		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
+		if err != nil {
+			continue
+		}
+		var stages []string
+		for _, it := range list {
+			if m := it.Studio; m != nil {
+				stages = append(stages, fmt.Sprintf("%s stage %d %s %s", m.Cycle, m.Stage, it.Status, m.Phase))
+			}
+		}
+		slices.Sort(stages)
+		if now := strings.Join(stages, ", "); now != last {
+			last, since = now, time.Now()
+		}
+	}
+	return last
+}
 
 func TestStudioManagedCompany(t *testing.T) {
 	// Starting processes is what takes the time, and macOS gets slower at it the more daemons do it at once.
@@ -303,8 +347,14 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		t.Fatal(err)
 	}
 	if scenario == "delivery" {
-		ctx, cancel := context.WithTimeout(ctx, studioPatience)
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		go func() {
+			if where := companyStopped(ctx, cl); where != "" {
+				t.Logf("no progress in %v: %s", studioPatience, where)
+				cancel()
+			}
+		}()
 		out := t.TempDir()
 		var result DeliveryResult
 		if err := result.follow(ctx, cl, first.Studio.Cycle, project.ID, p.ID(), StudioDelivery{Output: out, Check: order.Check}, t.Logf); err != nil {
@@ -337,7 +387,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 		return
 	}
 	if scenario == "preapproved" {
-		waitFor(t, studioPatience, "pre-approved second round", func() bool {
+		waitCompany(t, cl, "pre-approved second round", func() bool {
 			list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 			if err != nil {
 				t.Fatal(err)
@@ -459,7 +509,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 	}
 	for _, gate := range gates {
 		var pending protocol.BotItem
-		waitFor(t, studioPatience, "managed stage", func() bool {
+		waitCompany(t, cl, "managed stage", func() bool {
 			list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 			if err != nil || len(list) != len(protocol.StudioCycle) {
 				t.Fatal(len(list), err)
@@ -541,7 +591,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 			if (a == nil) == (b == nil) {
 				t.Fatalf("double submission: %v %v", a, b)
 			}
-			waitFor(t, studioPatience, "second kickoff", func() bool {
+			waitCompany(t, cl, "second kickoff", func() bool {
 				list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 				if err != nil || len(list) != 2*len(protocol.StudioCycle) {
 					t.Fatal(err, len(list))
@@ -623,7 +673,7 @@ func testStudioManagedCompany(t *testing.T, scenario string) {
 func testStudioWatch(t *testing.T, ctx context.Context, cl *client.Client, d *Daemon, p *companyProvider, signals string) {
 	t.Helper()
 	var settled protocol.BotItem
-	waitFor(t, studioPatience, "held settlement", func() bool {
+	waitCompany(t, cl, "held settlement", func() bool {
 		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 		if err != nil {
 			t.Fatal(err)
@@ -652,7 +702,7 @@ func testStudioWatch(t *testing.T, ctx context.Context, cl *client.Client, d *Da
 	if _, err := d.store.SaveBotItem(cur); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, studioPatience, "watched round", func() bool {
+	waitCompany(t, cl, "watched round", func() bool {
 		list, err := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 		if err != nil {
 			t.Fatal(err)
