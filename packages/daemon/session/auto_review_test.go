@@ -149,6 +149,46 @@ func TestAutoModeBlockReturnsReasonToSession(t *testing.T) {
 	}
 }
 
+// A reviewer at rest decides nothing: each request waits for the user, however long nobody looks.
+func TestRequestsWaitForTheUserWhileTheReviewerRests(t *testing.T) {
+	mgr, perms := autoTestManager(t)
+	var calls atomic.Int32
+	mgr.SetAutoReviewer(autoreview.Resting(func(context.Context, autoreview.ModelRequest) (autoreview.ModelVerdict, error) {
+		if calls.Add(1) > 3 {
+			return autoreview.ModelVerdict{Decision: "allow"}, nil
+		}
+		return autoreview.ModelVerdict{}, context.DeadlineExceeded
+	}, func(autoreview.ModelRequest) string { return "" }))
+	ag := createAutoSession(t, mgr, "Publish the package")
+	for i := range 5 {
+		if i > 0 {
+			if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "Publish it again"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var p protocol.SessionPermissionRequest
+		select {
+		case p = <-perms:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("request %d did not reach the user", i+1)
+		}
+		if p.AutoReview == nil || p.AutoReview.Decision != protocol.AutoReviewAsk || p.AutoReview.Source != protocol.AutoReviewSourceUnavailable {
+			t.Fatalf("request %d carries the review %+v", i+1, p.AutoReview)
+		}
+		time.Sleep(50 * time.Millisecond)
+		if snap, _ := mgr.Get(ag.ID); len(snap.PendingPermissions) != 1 || snap.ActiveTurnID == "" {
+			t.Fatalf("request %d did not wait for an answer: %+v", i+1, snap.PendingPermissions)
+		}
+		if err := mgr.ResolvePermission(protocol.PermissionResponseRequest{SessionID: ag.ID, PermissionID: p.ID, Decision: protocol.PermissionDeny}); err != nil {
+			t.Fatal(err)
+		}
+		waitAutoTurn(t, mgr, ag.ID)
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("the reviewer was asked %d times, want 3", calls.Load())
+	}
+}
+
 func TestAutoModeReviewerFailureAsksWithOneNotice(t *testing.T) {
 	mgr, perms := autoTestManager(t)
 	mgr.SetAutoReviewer(func(context.Context, autoreview.ModelRequest) (autoreview.ModelVerdict, error) {

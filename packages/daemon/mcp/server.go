@@ -364,6 +364,15 @@ func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHand
 			return inner(ctx, req, in)
 		}
 	}
+	if c.caller != "" {
+		inner := h
+		h = func(ctx context.Context, req *sdkmcp.CallToolRequest, in In) (*sdkmcp.CallToolResult, any, error) {
+			if err := c.keepInGroup(t.Name, in); err != nil {
+				return nil, nil, err
+			}
+			return inner(ctx, req, in)
+		}
+	}
 	if c.caller != "" && !readOnlyMayCall(t.Name) {
 		inner := h
 		h = func(ctx context.Context, req *sdkmcp.CallToolRequest, in In) (*sdkmcp.CallToolResult, any, error) {

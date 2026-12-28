@@ -115,9 +115,27 @@ var hiddenEntries = map[string]bool{".git": true, "node_modules": true, ".nsgo":
 
 // List returns directory entries inside root/rel sorted directories-first, skipping heavy VCS/build dirs. A folder whose only entry is another folder comes as one entry with it, named "a/b" with the path of the innermost folder. The further folders of the workspace come last in the listing of its root.
 func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
+	return s.Through(realpath.Plain).List(root, rel)
+}
+
+// List is Service.List for what the Reader may read.
+func (r Reader) List(root, rel string) ([]protocol.FileEntry, error) {
+	s := r.svc
 	absRoot, dir, err := s.resolve(root, rel)
 	if err != nil {
 		return nil, err
+	}
+	found, err := r.place(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer found.Close()
+	folder, err := found.Folder()
+	if err != nil {
+		return nil, err
+	}
+	if folder != nil {
+		defer folder.Close()
 	}
 	var dirRel string
 	if dir != absRoot {
@@ -127,7 +145,7 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		}
 	}
 	states := s.gitStates(absRoot)
-	out, err := listDirEntries(dir, dirRel, states)
+	out, err := listDirEntries(folder, dir, dirRel, states)
 	if err != nil {
 		return nil, err
 	}
@@ -179,13 +197,8 @@ func compareLowerASCII(a, b string) int {
 	return 0
 }
 
-// onlyFolderDir returns the name of the single visible subdirectory inside full, or ("", false).
-func onlyFolderDir(full string) (string, bool) {
-	f, err := os.Open(full)
-	if err != nil {
-		return "", false
-	}
-	defer f.Close()
+// onlyFolderDir returns the name of the single visible subdirectory inside the open folder f, or ("", false).
+func onlyFolderDir(f *os.File) (string, bool) {
 	// Enough entries to meet a second one past every hidden one, however many the folder holds.
 	entries, _ := f.ReadDir(len(hiddenEntries) + 2)
 	var only os.DirEntry

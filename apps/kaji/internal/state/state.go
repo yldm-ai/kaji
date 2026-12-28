@@ -4001,6 +4001,10 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 				meta = &timelineStreamMeta{}
 				s.timelineMeta[ev.SessionID] = meta
 			}
+			// The rows came from somewhere else since the last live one, such as a page read after a reconnect: nothing worked out from the ones before holds any longer.
+			if replaced := sig.GetUntracked(); meta.slicePtr != sliceDataPtr(replaced) || meta.sliceLen != len(replaced) {
+				affectsCheckpoint, affectsPrompts, affectsTodos = true, true, true
+			}
 			meta.applySeq++
 			if affectsCheckpoint {
 				meta.checkpointSeq++

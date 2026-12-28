@@ -4,7 +4,9 @@ package providers
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1907,7 +1909,7 @@ func (p *ACPProvider) dispatchACPToolCall(
 ) {
 	callID := u.ToolCallID
 	if callID == "" {
-		callID = title
+		callID = acpCallID(title)
 	}
 
 	// An update only names what changed, so the row is made from everything known about the call.
@@ -1951,6 +1953,15 @@ func (p *ACPProvider) dispatchACPToolCall(
 	}
 }
 
+// acpCallID stands for the ID an agent left out. Clients see it, so it does not repeat the title, which can be a command with a secret in it.
+func acpCallID(title string) string {
+	if title == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(title))
+	return "call-" + hex.EncodeToString(sum[:8])
+}
+
 func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, lastText *strings.Builder, seenTools map[string]bool, toolCalls map[string]*ACPToolCall, mcpNames []string) {
 	var params struct {
 		Update map[string]any `json:"update"`
@@ -1984,7 +1995,7 @@ func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, lastT
 			detail.Output = out
 		}
 		if callID == "" {
-			callID = title
+			callID = acpCallID(title)
 		}
 		name := title
 		if p.vendor.toolCall != nil {
