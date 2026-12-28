@@ -1935,6 +1935,8 @@ visualSaveAs:
   message: "Save as…"
 visualUnavailable:
   message: "This visual is no longer available"
+visualNoBrowser:
+  message: "No program on this computer opens web pages"
 visualOpenLinkTitle:
   message: "Open link in your browser?"
 visualOpenLink:

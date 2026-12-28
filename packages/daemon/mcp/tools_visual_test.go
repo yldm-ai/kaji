@@ -49,7 +49,7 @@ func TestBuildVisualPageInjectsCSPAndStripsNavigation(t *testing.T) {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		got := string(page.HTML)
-		if !strings.HasPrefix(got, tc.before+visualCSPMeta) {
+		if !strings.HasPrefix(got, tc.before+protocol.VisualCSPMeta) {
 			t.Fatalf("%s: CSP not injected after %q:\n%s", tc.name, tc.before, got)
 		}
 		if strings.Count(got, "Content-Security-Policy") != 1 {
@@ -68,8 +68,8 @@ func TestBuildVisualPageInjectsCSPAndStripsNavigation(t *testing.T) {
 	if !strings.Contains(got, `<meta charset="utf-8">`) || !strings.Contains(got, `if (a < b) document.write("<base href=x>")`) {
 		t.Fatalf("unrelated markup or script text changed:\n%s", got)
 	}
-	if !strings.Contains(visualCSP, "connect-src 'none'") || !strings.Contains(visualCSP, "default-src 'none'") {
-		t.Fatalf("CSP lost its network lock: %s", visualCSP)
+	if !strings.Contains(protocol.VisualCSP, "connect-src 'none'") || !strings.Contains(protocol.VisualCSP, "default-src 'none'") {
+		t.Fatalf("CSP lost its network lock: %s", protocol.VisualCSP)
 	}
 
 	if _, err := buildVisualPage("   ", root, root); err == nil {
@@ -160,7 +160,7 @@ func TestRenderVisualTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(stored), visualCSPMeta) || !strings.Contains(string(stored), "data:image/png;base64,") {
+	if !strings.Contains(string(stored), protocol.VisualCSPMeta) || !strings.Contains(string(stored), "data:image/png;base64,") {
 		t.Fatalf("stored page: %s", stored)
 	}
 	if ignore, err := os.ReadFile(filepath.Join(dir, ".kaji", "visuals", ".gitignore")); err != nil || string(ignore) != "*\n" {

@@ -1890,6 +1890,8 @@ visualSaveAs:
   message: "另存为…"
 visualUnavailable:
   message: "此可视化内容已不可用"
+visualNoBrowser:
+  message: "此电脑上没有可打开网页的程序"
 visualOpenLinkTitle:
   message: "在浏览器中打开链接？"
 visualOpenLink:
