@@ -528,6 +528,63 @@ func TestProviderFallbackAllFailNoLoop(t *testing.T) {
 	})
 }
 
+// A provider that took over and is not signed in must not keep the session: the next one goes on, or the session is back on its own.
+func TestProviderFallbackPassesOverASignedOutProvider(t *testing.T) {
+	errSignedOut := errors.New("API Error: 401 Unauthorized: not logged in, run /login")
+	start := func(t *testing.T, own error, provs ...providers.Provider) (*Manager, protocol.SessionSnapshot) {
+		t.Helper()
+		codex := &backupProvider{id: "codex", modes: []string{"default"}, fail: map[string]error{"big": own}}
+		claude := &backupProvider{id: "claude", modes: []string{"default"}, fail: map[string]error{"": errSignedOut}}
+		mgr := newFallbackManager(t, true, append(provs, claude, codex)...)
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "codex", Model: "big", ThinkingOption: "high", Mode: "default"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendAndWait(t, mgr, ag.ID, "fix it")
+		if got := len(claude.requests()); own != errSignedOut && got != 1 {
+			t.Fatalf("the signed-out provider was asked %d times", got)
+		}
+		snap, _ := mgr.Get(ag.ID)
+		return mgr, snap
+	}
+
+	t.Run("the next provider goes on", func(t *testing.T) {
+		antigravity := &backupProvider{id: "antigravity", modes: []string{"default"}}
+		mgr, snap := start(t, errRateLimit429, antigravity)
+		if snap.Status != protocol.SessionStatusIdle || snap.Provider != "antigravity" || snap.Labels[protocol.LabelProviderFallbackFrom] != "codex" || len(handovers(t, mgr, snap.ID)) != 2 {
+			t.Fatalf("session = %s on %s, labels %v, handovers %q", snap.Status, snap.Provider, snap.Labels, handovers(t, mgr, snap.ID))
+		}
+		if reqs := antigravity.requests(); len(reqs) != 1 || !strings.HasSuffix(reqs[0].Prompt, "fix it") {
+			t.Fatalf("requests = %+v", reqs)
+		}
+	})
+
+	t.Run("nobody is left", func(t *testing.T) {
+		for _, own := range []error{errRateLimit429, errConnRefused} {
+			mgr, snap := start(t, own)
+			if snap.Status != protocol.SessionStatusError || snap.Provider != "codex" || snap.Model != "big" || snap.ThinkingOption != "high" || snap.LastError != own.Error() {
+				t.Fatalf("session = %s %q on %s %s %s", snap.Status, snap.LastError, snap.Provider, snap.Model, snap.ThinkingOption)
+			}
+			if snap.Labels[protocol.LabelProviderFallbackFrom] != "" || (snap.UsageLimit != nil) != (own == errRateLimit429) || len(snap.QueuedMessages) != 0 {
+				t.Fatalf("labels %v, limit %+v, queue %+v", snap.Labels, snap.UsageLimit, snap.QueuedMessages)
+			}
+			// The failure that is shown names the provider to sign in to.
+			rows := activeRows(t, mgr, snap.ID)
+			if last := rows[len(rows)-1].Item; last.ErrorCode != protocol.ErrorCodeTurnSignIn || last.FromProvider != "claude" {
+				t.Fatalf("last row = %+v", last)
+			}
+		}
+	})
+
+	t.Run("its own refusal stays", func(t *testing.T) {
+		antigravity := &backupProvider{id: "antigravity", modes: []string{"default"}}
+		_, snap := start(t, errSignedOut, antigravity)
+		if snap.Status != protocol.SessionStatusError || snap.Provider != "codex" || len(antigravity.requests()) != 0 {
+			t.Fatalf("session = %s on %s", snap.Status, snap.Provider)
+		}
+	})
+}
+
 func TestProviderFallbackEveryAPIRotation(t *testing.T) {
 	bareClaude := &backupProvider{id: "claude", modes: []string{"default"}}
 	eaCodex := &backupProvider{id: protocol.EveryAPICodexProviderID, modes: []string{"default"}, fail: map[string]error{"big": errRateLimit429}}
