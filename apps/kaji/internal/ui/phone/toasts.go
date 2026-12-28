@@ -16,7 +16,6 @@ func Toasts(app *state.AppState) core.Node {
 			// The toasts stand in the safe area already, and leave 16 points of their own.
 			inset = max(height-cx.Env().SafeArea().Bottom-8, 0)
 		}
-		// The system's back closes a toast before it leaves the page: https://github.com/nsgo-dev/nsgo/issues/5393
-		return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Inset: inset, Polite: true}
+		return ui.Toasts{Toaster: app.Toasts, Placement: ui.ToastBottomEnd, Inset: inset, Polite: true, NoCloseOnEscape: true}
 	})
 }
