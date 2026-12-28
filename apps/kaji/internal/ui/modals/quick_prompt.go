@@ -35,7 +35,7 @@ func QuickPrompt(cx *core.Scope, app *state.AppState, panel screens.QuickPanel) 
 		}
 	}
 	cx.OnKey("enter", run)
-	cx.OnKey("mod+enter", run)
+	cx.OnKeyWith("mod+enter", core.KeyOptions{When: core.KeyAlways}, run)
 	cx.Post(f.First.Focus)
 	return core.Group{
 		core.View{

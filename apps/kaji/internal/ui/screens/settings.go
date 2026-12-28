@@ -1623,11 +1623,11 @@ func shortcutRowNamed(cx *core.Scope, app *state.AppState, id string, title func
 							return true
 						}
 						if a, _ := state.ShortcutActionByID(id); !a.Scope.Allows(combo) {
-							if key := "mod+" + combo; a.Scope.Allows(key) {
-								app.NotifyError(locales.ShellShortcutNeedsModifier(cx, shortcuts.Display(cx, combo), shortcuts.Display(cx, key)))
-							} else {
-								key = "mod+alt+" + combo[strings.LastIndex(combo, "+")+1:]
+							if a.Scope == state.ScopeSystem {
+								key := "mod+alt+" + combo[strings.LastIndex(combo, "+")+1:]
 								app.NotifyError(locales.ShellShortcutNeedsTwoModifiers(cx, shortcuts.Display(cx, combo), shortcuts.Display(cx, key)))
+							} else {
+								app.NotifyError(locales.ShellShortcutNeedsModifier(cx, shortcuts.Display(cx, combo), shortcuts.Display(cx, "mod+"+combo)))
 							}
 							return true
 						}
