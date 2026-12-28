@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -429,11 +430,12 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 		l = *load
 	}
 	caps := l.Caps
-	_, detail := rules.Mismatch(caps.Labels, caps.Taints)
 	switch reason {
 	case PlacementLabels:
+		_, detail := rules.Mismatch(caps.Labels, caps.Taints)
 		return "lacks the label " + detail
 	case PlacementTaint:
+		_, detail := rules.Mismatch(caps.Labels, caps.Taints)
 		return "has the taint " + detail + ", which the work does not tolerate"
 	case PlacementOff:
 		return "takes no automatic work (placement.disabled)"
@@ -442,7 +444,11 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 	case PlacementDraining:
 		return "its daemon is being replaced"
 	case PlacementSessions:
-		return fmt.Sprintf("runs %d sessions, its cap", caps.MaxSessions)
+		var buf [48]byte
+		b := append(buf[:0], "runs "...)
+		b = strconv.AppendInt(b, int64(caps.MaxSessions), 10)
+		b = append(b, " sessions, its cap"...)
+		return string(b)
 	case PlacementCPU:
 		return overCap("CPU", l.CPUPercent, caps.MaxCPUPercent)
 	case PlacementMemory:
@@ -451,9 +457,14 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 		if l.DiskFree == nil {
 			return "too little disk space is free"
 		}
-		return fmt.Sprintf("%d GB of disk space is free, and %d GB must stay free", *l.DiskFree>>30, caps.MinFreeDiskGB)
+		var buf [80]byte
+		b := strconv.AppendUint(buf[:0], *l.DiskFree>>30, 10)
+		b = append(b, " GB of disk space is free, and "...)
+		b = strconv.AppendInt(b, int64(caps.MinFreeDiskGB), 10)
+		b = append(b, " GB must stay free"...)
+		return string(b)
 	case PlacementNoSlot:
-		return "has no free slot" + slotShortage(&l)
+		return appendSlotShortage("has no free slot", &l)
 	case PlacementOffline:
 		return "offline"
 	case PlacementOutdated:
@@ -474,40 +485,84 @@ func PlacementReasonText(reason string, load *HostLoad, rules HostRules) string 
 	return "did not answer"
 }
 
-// slotShortage names the readings that leave no room for one more session, "" without any.
-func slotShortage(l *HostLoad) string {
+// appendSlotShortage appends the readings that leave no room for one more session onto prefix.
+func appendSlotShortage(prefix string, l *HostLoad) string {
 	if l.LoadPerCore() > 1 {
-		return fmt.Sprintf(": its load average is %.0f on %d cores", *l.Load1, l.Cores)
+		var buf [96]byte
+		b := append(buf[:0], prefix...)
+		b = append(b, ": its load average is "...)
+		b = strconv.AppendFloat(b, *l.Load1, 'f', 0, 64)
+		b = append(b, " on "...)
+		b = strconv.AppendInt(b, int64(l.Cores), 10)
+		b = append(b, " cores"...)
+		return string(b)
 	}
-	var used []string
+	if l.CPUPercent == nil && l.MemoryPercent == nil && l.DiskFree == nil && l.Reserved <= 0 {
+		return prefix
+	}
+	var buf [256]byte
+	b := append(buf[:0], prefix...)
+	b = append(b, ": what is left below its caps is too little for one more session ("...)
+	first := true
 	if l.CPUPercent != nil {
-		used = append(used, fmt.Sprintf("CPU %.0f%% of %d%%", *l.CPUPercent, l.Caps.MaxCPUPercent))
+		b = append(b, "CPU "...)
+		b = strconv.AppendFloat(b, *l.CPUPercent, 'f', 0, 64)
+		b = append(b, "% of "...)
+		b = strconv.AppendInt(b, int64(l.Caps.MaxCPUPercent), 10)
+		b = append(b, '%')
+		first = false
 	}
 	if l.MemoryPercent != nil {
-		used = append(used, fmt.Sprintf("memory %.0f%% of %d%%", *l.MemoryPercent, l.Caps.MaxMemoryPercent))
+		if !first {
+			b = append(b, ", "...)
+		}
+		b = append(b, "memory "...)
+		b = strconv.AppendFloat(b, *l.MemoryPercent, 'f', 0, 64)
+		b = append(b, "% of "...)
+		b = strconv.AppendInt(b, int64(l.Caps.MaxMemoryPercent), 10)
+		b = append(b, '%')
+		first = false
 	}
 	if l.DiskFree != nil {
-		used = append(used, fmt.Sprintf("%d GB of disk space free, of which %d GB must stay free", *l.DiskFree>>30, l.Caps.MinFreeDiskGB))
+		if !first {
+			b = append(b, ", "...)
+		}
+		b = strconv.AppendUint(b, *l.DiskFree>>30, 10)
+		b = append(b, " GB of disk space free, of which "...)
+		b = strconv.AppendInt(b, int64(l.Caps.MinFreeDiskGB), 10)
+		b = append(b, " GB must stay free"...)
+		first = false
 	}
 	if l.Reserved > 0 {
-		used = append(used, fmt.Sprintf("%d about to start", l.Reserved))
+		if !first {
+			b = append(b, ", "...)
+		}
+		b = strconv.AppendInt(b, int64(l.Reserved), 10)
+		b = append(b, " about to start"...)
 	}
-	if len(used) == 0 {
-		return ""
-	}
-	return ": what is left below its caps is too little for one more session (" + strings.Join(used, ", ") + ")"
+	b = append(b, ')')
+	return string(b)
 }
 
 // overCap names a reading that reached its cap. The host stays closed until the reading is clearly below it, so it may be under the cap again.
 func overCap(what string, used *float64, limit int) string {
+	var buf [128]byte
+	b := append(buf[:0], what...)
 	if used == nil {
-		return fmt.Sprintf("%s reached its cap of %d%%", what, limit)
+		b = append(b, " reached its cap of "...)
+		b = strconv.AppendInt(b, int64(limit), 10)
+		b = append(b, '%')
+		return string(b)
 	}
-	words := fmt.Sprintf("%s is %.0f%% used and its cap is %d%%", what, *used, limit)
+	b = append(b, " is "...)
+	b = strconv.AppendFloat(b, *used, 'f', 0, 64)
+	b = append(b, "% used and its cap is "...)
+	b = strconv.AppendInt(b, int64(limit), 10)
+	b = append(b, '%')
 	if *used < float64(limit) {
-		words += ", which it reached a moment ago"
+		b = append(b, ", which it reached a moment ago"...)
 	}
-	return words
+	return string(b)
 }
 
 // PlacementCapacity adds up what the hosts can do: the sessions that run, those that can start now, and the caps, which only an idle fleet would reach.

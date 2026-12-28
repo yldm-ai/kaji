@@ -161,6 +161,12 @@ type CheckoutStatus struct {
 	Operation     GitOperation `json:"operation,omitempty"`
 }
 
+// CheckoutStatusEvent is the payload of MsgCheckoutStatusEvent.
+type CheckoutStatusEvent struct {
+	Cwd    string         `json:"cwd"`
+	Status CheckoutStatus `json:"status"`
+}
+
 // CheckoutDiffMode selects what a diff compares against.
 type CheckoutDiffMode string
 
