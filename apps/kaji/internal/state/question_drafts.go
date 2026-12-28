@@ -216,7 +216,7 @@ func (s *AppState) updateQuestionAnswer(q protocol.SessionQuestionRequest, edit 
 		a.Picked = maps.Clone(a.Picked)
 	}
 	edit(&a)
-	s.noteOpenAnswer(q)
+	s.noteOpenAnswer(q.ID)
 	s.QuestionAnswers.Update(func(m map[string]QuestionAnswer) map[string]QuestionAnswer {
 		next := maps.Clone(m)
 		if next == nil {
@@ -385,29 +385,13 @@ func (s *AppState) attachQuestionBytes(sessionID, questionID, key, name, mimeTyp
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
-	add := func(att protocol.SessionAttachment) {
-		s.QuestionDrafts.Update(func(m questionDraftMap) questionDraftMap {
-			next := copyQuestionDrafts(m)
-			if next[questionID] == nil {
-				next[questionID] = make(map[string][]protocol.SessionAttachment)
-			}
-			kept := make([]protocol.SessionAttachment, 0, len(next[questionID][key])+1)
-			for _, a := range next[questionID][key] {
-				if a.Path != att.Path {
-					kept = append(kept, a)
-				}
-			}
-			next[questionID][key] = append(kept, att)
-			return next
-		})
-	}
 	att := protocol.SessionAttachment{Type: "uploaded_file", Name: name, MimeType: mimeType, Path: protocol.AttachmentUploadPath(name)}
 	if strings.HasPrefix(mimeType, "image/") {
 		att.Type = "image"
 	}
 	if remote {
 		att.Data = base64.StdEncoding.EncodeToString(data)
-		add(att)
+		s.addQuestionAttachment(questionID, key, att)
 		return
 	}
 	go func() {
@@ -420,8 +404,27 @@ func (s *AppState) attachQuestionBytes(sessionID, questionID, key, name, mimeTyp
 		if att.Type == "image" && len(data) <= 512*1024 {
 			att.Data = base64.StdEncoding.EncodeToString(data)
 		}
-		s.Scope.Post(func() { add(att) })
+		s.Scope.Post(func() { s.addQuestionAttachment(questionID, key, att) })
 	}()
+}
+
+// addQuestionAttachment puts an uploaded file into the draft of one answer, in place of one of the same path.
+func (s *AppState) addQuestionAttachment(questionID, key string, att protocol.SessionAttachment) {
+	s.noteOpenAnswer(questionID)
+	s.QuestionDrafts.Update(func(m questionDraftMap) questionDraftMap {
+		next := copyQuestionDrafts(m)
+		if next[questionID] == nil {
+			next[questionID] = make(map[string][]protocol.SessionAttachment)
+		}
+		kept := make([]protocol.SessionAttachment, 0, len(next[questionID][key])+1)
+		for _, a := range next[questionID][key] {
+			if a.Path != att.Path {
+				kept = append(kept, a)
+			}
+		}
+		next[questionID][key] = append(kept, att)
+		return next
+	})
 }
 
 // copyQuestionDrafts copies the draft map down to the answer level, so an update never changes a map a reader still holds.
