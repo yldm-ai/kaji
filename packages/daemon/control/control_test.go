@@ -23,6 +23,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
@@ -30,6 +31,7 @@ const helperEnv = "KAJI_CONTROL_TEST_DAEMON"
 
 // TestMain lets the test binary stand in for `kaji daemon run --home <home>`.
 func TestMain(m *testing.M) {
+	daemontest.EndWithTests()
 	// The helper daemons inherit these, so they neither probe the coding agent CLIs installed on this machine for model catalogs nor pick one to name workspaces and sessions.
 	_ = os.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	_ = os.Setenv("KAJI_METADATA_GENERATION", "manual")
@@ -185,7 +187,8 @@ func TestStartEndsALateDaemon(t *testing.T) {
 		return n
 	}
 	for _, end := range []bool{false, true} {
-		if _, err := control.Start(control.StartOptions{Home: t.TempDir(), Binary: late, Timeout: 2 * time.Second, EndLate: end}); err == nil || !strings.Contains(err.Error(), "not ready within") {
+		_, err := control.Start(control.StartOptions{Home: t.TempDir(), Binary: late, Timeout: 2 * time.Second, EndLate: end})
+		if err == nil || !strings.Contains(err.Error(), "not ready within") {
 			t.Fatalf("start a daemon that never gets ready: %v", err)
 		}
 		p := pid()
@@ -195,8 +198,46 @@ func TestStartEndsALateDaemon(t *testing.T) {
 		if alive := control.ProcessAlive(p); alive == end {
 			t.Errorf("EndLate %v left the process alive: %v", end, alive)
 		}
+		var going *control.LateError
+		if errors.As(err, &going) == end {
+			t.Errorf("EndLate %v returned %#v", end, err)
+		}
+		if going != nil {
+			going.End()
+			going.End()
+			if going.PID != p || control.ProcessAlive(p) {
+				t.Errorf("the late daemon %d of %d still runs", going.PID, p)
+			}
+		}
 		_ = syscall.Kill(p, syscall.SIGKILL)
 		_ = os.Remove(filepath.Join(dir, "pid"))
+	}
+}
+
+func TestStartGivesUp(t *testing.T) {
+	dir := t.TempDir()
+	slow, started := filepath.Join(dir, "slow"), filepath.Join(dir, "pid")
+	if err := os.WriteFile(slow, []byte("#!/bin/sh\ntrap '' TERM\necho $$ > '"+started+"'\nwhile :; do sleep 1; done\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.Start(control.StartOptions{Home: t.TempDir(), Binary: slow, GiveUp: func() bool { return true }}); !errors.Is(err, control.ErrGivenUp) {
+		t.Fatalf("a start given up before it began: %v", err)
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Fatal("the program ran")
+	}
+	pid := 0
+	giveUp := func() bool {
+		data, _ := os.ReadFile(started)
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		return pid != 0
+	}
+	if _, err := control.Start(control.StartOptions{Home: t.TempDir(), Binary: slow, Timeout: 20 * time.Second, GiveUp: giveUp}); !errors.Is(err, control.ErrGivenUp) {
+		t.Fatalf("a start given up: %v", err)
+	}
+	if control.ProcessAlive(pid) {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Fatal("the program still runs, although it only ignores the request to end")
 	}
 }
 

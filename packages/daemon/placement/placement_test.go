@@ -638,3 +638,15 @@ func TestGaugeNeedsGitAndAnAgent(t *testing.T) {
 		}
 	}
 }
+
+// A user who chooses a host names it by its serverId. Only that host takes the work, whatever its taints say, and no label of its own can pass it off as another one.
+func TestWorkForOneHost(t *testing.T) {
+	cfg := protocol.PlacementConfig{Labels: map[string]string{protocol.HostLabelHost: "kaji-other", "gpu": "yes"}, Taints: []string{"dedicated=ci"}}
+	caps := NewHostGauge("kaji-studio").Load(idle(), cfg).Caps
+	if reason, detail := protocol.OnlyOn("kaji-studio").Mismatch(caps.Labels, caps.Taints); reason != "" {
+		t.Errorf("the chosen host is refused: %s, %s", reason, detail)
+	}
+	if reason, _ := protocol.OnlyOn("kaji-other").Mismatch(caps.Labels, caps.Taints); reason != protocol.PlacementLabels {
+		t.Errorf("another host takes the work: %q", reason)
+	}
+}

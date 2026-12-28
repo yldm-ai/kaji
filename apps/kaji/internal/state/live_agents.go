@@ -340,7 +340,7 @@ func (l *LiveState) syncHosts(now time.Time) {
 		h.id, h.hub, h.workspaces, h.sessions, h.fetched, h.edits = id, hub, workspaces, sessions, fetched, edits
 		l.setOnline(h, online, now)
 	}
-	if active != "" && server != "" && s.Home.directoryReady {
+	if active != "" && server != "" && s.Home.directoryReady.GetUntracked() {
 		note(server, active, false, connected, workspaces, sessions, time.Time{}, s.lastSessionUpsert.seq)
 	}
 	for _, h := range remotes {

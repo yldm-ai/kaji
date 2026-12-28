@@ -60,7 +60,7 @@ func onboardingAgents(cx *core.Scope, app *state.AppState, close func()) core.No
 						}
 						return formdata.ProviderStatusText(cx, item())
 					},
-					Checked:  func() bool { return ready(item()) && app.Home.Config.Get().Provider == p.Provider },
+					Checked:  func() bool { return ready(item()) && app.HostStart().Provider == p.Provider },
 					Disabled: func() bool { return !ready(item()) },
 					OnPress:  func() { app.Home.SetDefaultProvider(p.Provider) }},
 				phone.Hairline(cx, phone.LabelEdge),
@@ -105,7 +105,7 @@ func onboardingReview(cx *core.Scope, app *state.AppState, f formdata.Onboarding
 	}
 	return core.View{TestID: "onboarding-summary", Children: []core.Node{
 		phone.OrderFact(cx, "onboarding-summary-agent", func() string { return locales.ShellOnboardDefaultAgent(cx) }, func() string {
-			if p := app.ProviderByID(app.Home.Config.Get().Provider); p != nil && p.Enabled && p.Status == protocol.ProviderStatusReady {
+			if p := app.ProviderByID(app.HostStart().Provider); p != nil && p.Enabled && p.Status == protocol.ProviderStatusReady {
 				return formdata.ProviderTitle(*p)
 			}
 			return locales.ShellOnboardNoAgents(cx)

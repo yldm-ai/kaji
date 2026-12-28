@@ -21,7 +21,7 @@ const testNotificationID = "kaji:test-notification"
 
 // --- Retirement (Cindy's notification reconciliation) ---
 
-// retireNotifications compares the attention each notification may still show (live, by notification ID: the session's attention kind or the terminal's attention reason, "" for none) with the current sessions and terminals, and returns the IDs whose attention has gone or changed, read or answered on any client, with the next live map. A change of kind counts, as an answered permission whose session then finishes may never be seen without attention in between; a new notification of the new kind replaces the retired one. With reconcile, the first full list of sessions also retires every settled session's notification, so one an earlier run left behind goes once the app learns its session is settled; later new sessions never do, as one may notify in the same frame it first shows. Terminals are listed per workspace, so one missing from the list keeps its entry until it shows again.
+// retireNotifications compares the attention each notification may still show (live, by notification ID: the session's attention kind or the terminal's attention reason, "" for none) with the current sessions and terminals, and returns the IDs whose attention has gone or changed, read or answered on any client, with the next live map. A change of kind counts, as an answered permission whose session then finishes may never be seen without attention in between; a new notification of the new kind replaces the retired one. With reconcile, the first full list of sessions from their computer also retires every settled session's notification, so one an earlier run left behind goes once the app learns its session is settled; later new sessions never do, as one may notify in the same frame it first shows. Terminals are listed per workspace, so one missing from the list keeps its entry until it shows again.
 func retireNotifications(live map[string]string, sessions []protocol.SessionSnapshot, terminals []protocol.TerminalInfo, reconcile bool) ([]string, map[string]string) {
 	next := make(map[string]string, len(sessions)+len(terminals))
 	var retired []string
@@ -31,7 +31,7 @@ func retireNotifications(live map[string]string, sessions []protocol.SessionSnap
 		if a.AttentionRequired && !a.Archived {
 			kind = cmp.Or(protocol.AttentionKind(a.AttentionReason), a.AttentionReason)
 		}
-		if was, seen := live[id]; was != "" && was != kind || reconcile && !seen && kind == "" {
+		if was := live[id]; was != "" && was != kind || reconcile && kind == "" {
 			retired = append(retired, id)
 		}
 		next[id] = kind
@@ -82,6 +82,8 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 	var lastUpsertSeq uint64
 	cx.Effect(func() {
 		sessions, terminals := s.Sessions.Get(), s.Terminals.Get()
+		// A list the phone kept says nothing about what happened since, which a notification may be about.
+		kept := !s.PhoneCopy.ListAt().IsZero()
 		cx.Untrack(func() {
 			sPtr := sliceDataPtr(sessions)
 			delta := &s.lastSessionUpsert
@@ -101,7 +103,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 				}
 				return
 			}
-			reconcile := !reconciled && len(sessions) > 0
+			reconcile := !reconciled && !kept && len(sessions) > 0
 			reconciled = reconciled || reconcile
 			gen++
 			var retired []string
@@ -116,7 +118,7 @@ func (s *AppState) initNotificationRetirement(cx *core.Scope) {
 				if seen {
 					matched++
 				}
-				if (prev.kind != "" && prev.kind != kind) || (reconcile && !seen && kind == "") {
+				if (prev.kind != "" && prev.kind != kind) || (reconcile && kind == "") {
 					retired = append(retired, protocol.SessionNotificationID(a.ID))
 				}
 				liveSessions[a.ID] = liveEntry{kind: kind, gen: gen}

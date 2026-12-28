@@ -30,7 +30,7 @@ func NewOpenCodeProvider(conf protocol.ProviderUserConf) *OpenCodeProvider {
 		ACPProvider: NewACPProvider(ACPProviderSpec{
 			ID:             "opencode",
 			Label:          "OpenCode",
-			Description:    "OpenCode 2 coding agent (ACP)",
+			Description:    "OpenCode 2 coding agent",
 			Command:        "opencode",
 			Args:           []string{"acp"},
 			DocsURL:        "https://opencode.ai",

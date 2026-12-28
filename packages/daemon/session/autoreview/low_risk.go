@@ -72,6 +72,9 @@ var (
 		"repo":    set("view", "list"),
 		"label":   set("list"),
 	}
+	// gitHubOptions are the options of gitHubReads together.
+	gitHubOptions = options{alone: "cdfv", withValue: "AaBbeHijLlmOoqRSstu", long: names(
+		"app= archived assignee= attempt= author= base= branch= closed color= comments commit= compact created= draft event= exclude= exclude-drafts exclude-pre-releases exit-status fail-fast fork head= interval= job= jq= json= label= language= limit= log log-failed mention= milestone= name-only no-archived order= patch repo= required search= sort= source state= status= template= topic= user= verbose visibility= watch workflow=")}
 	// processLists are the options of ps without those that show the environment of a process, such as "e".
 	processLists = set("aux", "auxw", "auxww", "ax", "-e", "-A", "-f", "-ef", "-aux")
 	// testScripts are the package scripts that check a project.
@@ -126,6 +129,9 @@ func gitHubRead(args []string) bool {
 		return false
 	}
 	rest := args[2:]
+	if !gitHubOptions.parse(rest).known {
+		return false
+	}
 	for i, a := range rest {
 		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "-R") && !strings.HasPrefix(a, "--") && strings.Contains(a, "R") || readsEnviron(a) {
 			// -cR is -c and -R in one.

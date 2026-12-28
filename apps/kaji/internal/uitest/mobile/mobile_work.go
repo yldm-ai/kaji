@@ -25,6 +25,7 @@ func MobileWork(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	cl := fixture.DialTestDaemon(t, d)
+	fixture.UseDemoProvider(t, cl)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: t.TempDir(), Name: "harbor"}); err != nil {
@@ -62,7 +63,11 @@ func MobileWork(t *testing.T) {
 
 	// 1. The text stays while the recipient changes, and the practice folder takes an order without a check.
 	app := start(core.Size{Width: 390, Height: 844}, fixture.EnglishStorage(nil))
+	app.WaitFor("id:team-primary", 8*time.Second)
 	fixture.PressCompose(app)
+	app.WaitFor("id:compose-to-bot-"+bots[0], 5*time.Second)
+	app.Press("id:compose-to-bot-" + bots[0])
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:compose-to-bot-" + bots[0]).Props.Selected })
 	app.Type("id:home-dispatch-input", "Plan the calendar")
 	app.WaitFor("id:compose-to-staff-"+ken.ID, 5*time.Second)
 	app.Press("id:compose-to-staff-" + ken.ID)

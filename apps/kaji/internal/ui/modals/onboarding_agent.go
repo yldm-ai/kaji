@@ -35,13 +35,15 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 	success := core.NewSignal(cx, false)
 	clearResult := func() { message.Set(""); success.Set(false) }
 	// The initial inventory can still contain the built-in models while the daemon probes the CLI. Request the result once per ready transition, including after installation.
-	catalogRequested := false
+	catalogRequested, preferred := false, false
 	cx.Effect(func() {
 		if !ready() || !available() {
-			catalogRequested = false
+			catalogRequested, preferred = false, false
 			return
 		}
-		if app.Home.Config.GetUntracked().Provider != id {
+		if !preferred {
+			// Also when the host would start with it anyway: the primary bot may have been given another one before this one was ready.
+			preferred = true
 			app.Home.SetDefaultProvider(id)
 		}
 		if (id == "codex" || id == protocol.EveryAPICodexProviderID) && !catalogRequested {
@@ -103,7 +105,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 			})
 		})
 	}
-	model := func() string { return app.Home.Config.Get().Model }
+	model := func() string { return app.HostStart().Model }
 	verify := func() {
 		if disabled() || !ready() {
 			return

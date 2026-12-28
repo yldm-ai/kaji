@@ -458,7 +458,7 @@ func Start(opts Options) (*Daemon, error) {
 	d := &Daemon{
 		cfgMgr:           cfgMgr,
 		agentWorkers:     workers,
-		gauge:            placement.NewGauge(),
+		gauge:            placement.NewHostGauge(cfgMgr.ServerID()),
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),
@@ -1517,6 +1517,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
+			BotSessions:              true,
 			ChatBots:                 true,
 			ChatApps:                 true,
 			PluginChats:              true,
@@ -3025,6 +3026,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		written := req.Issue == nil || strings.TrimSpace(req.InitialPrompt) != ""
 		req = d.applyIssuePrompt(ctx, req)
 		req.CreatedBy, req.OpenRepos = workspaceCreator(client), written && client.permissions().mayStartWork()
+		if req.BotID != "" && (req.Placement != nil || strings.TrimSpace(req.IdempotencyKey) == "" || req.InitialSession == nil || req.ProjectID == "") {
+			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, errors.New("bot tasks require a local project, initial session and idempotency key"))
+			return
+		}
 		create := d.createWorkspaceHere
 		if req.Placement != nil {
 			create = d.placeWorkspace
@@ -3166,7 +3171,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.wakeOnUserInput(ag, err, req.Prompt)
 			return
 		}
-		ag, err := d.sessions.Create(req)
+		ag, err := d.createProjectSession(req)
 		d.sendSessionReply(client, protocol.MsgCreateSessionResp, sm.RequestID, ag, err)
 		d.tasks.createdBy(ag.ID, protocol.TaskDispatcher{Kind: string(workspaceCreator(client))})
 		d.wakeOnUserInput(ag, err, req.Prompt)
@@ -3284,6 +3289,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgProvidersListReq:
 		list := d.providers().Snapshots(ctx)
+		d.moveDefaultAgentBot(list)
 		d.sendSessionReply(client, protocol.MsgProvidersListResp, sm.RequestID, list, nil)
 
 	case protocol.MsgListCommandsReq:
@@ -3851,7 +3857,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
 			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks
+			// The primary bot has a request of its own, and the host may have made one since the client read the settings.
+			primary := c.Bots.PrimaryBotID
 			config.ApplyChanges(c, current, next)
+			c.Bots.PrimaryBotID = primary
 			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {

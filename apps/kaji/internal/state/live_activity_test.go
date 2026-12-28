@@ -429,7 +429,7 @@ func (l *liveTest) start(storage map[string]string, before, after func(cx *core.
 		return core.View{}
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Storage(storage), nsgotest.LiveActivities(true), nsgotest.Widgets(true))
 	l.app.WaitUntil(15*time.Second, func() bool {
-		return l.state.ConnStatus.GetUntracked() == "connected" && l.state.Home.directoryReady
+		return l.state.ConnStatus.GetUntracked() == "connected" && l.state.Home.directoryReady.GetUntracked()
 	})
 }
 

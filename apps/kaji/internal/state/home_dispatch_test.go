@@ -17,6 +17,36 @@ func dispatchHome(t *testing.T, disk mapBackend) *HomeState {
 	return s.Home
 }
 
+func TestSessionRecipientStaysWithReceipt(t *testing.T) {
+	h := dispatchHome(t, mapBackend{})
+	s := h.app
+	info := s.ServerInfo.GetUntracked()
+	info.Features.BotSessions = true
+	s.ServerInfo.Set(info)
+	s.Bots.Bots.Set([]protocol.Bot{{ID: "main", IsPrimary: true, Provider: "demo"}, {ID: "reviewer", Provider: "codex"}})
+	h.SetDraft("Review")
+	first, ok := h.takeDispatch()
+	if !ok || first.BotID != "main" || first.Provider != "demo" {
+		t.Fatalf("default = %+v", first)
+	}
+	if !h.RestoreDispatch(first.Key) {
+		t.Fatal("restore failed")
+	}
+	s.Bots.SessionRecipient.Set("reviewer")
+	next, ok := h.takeDispatch()
+	if !ok || next.Key == first.Key || next.BotID != "reviewer" || next.Provider != "codex" {
+		t.Fatalf("selection = %+v", next)
+	}
+	s.Bots.SessionRecipient.Set("")
+	if !h.RestoreDispatch(next.Key) {
+		t.Fatal("restore failed")
+	}
+	replayed, ok := h.takeDispatch()
+	if !ok || replayed.Key != next.Key || replayed.BotID != next.BotID {
+		t.Fatalf("replay = %+v", replayed)
+	}
+}
+
 func TestNewTaskWaitsForDirectory(t *testing.T) {
 	for _, action := range []string{"existing", "empty", "navigate", "switch"} {
 		t.Run(action, func(t *testing.T) {
@@ -25,7 +55,7 @@ func TestNewTaskWaitsForDirectory(t *testing.T) {
 			s.NewWorkspaceOpen = core.NewSignal(s.Scope, false)
 			s.Projects.Set(nil)
 			h.Show(true)
-			if s.NewWorkspaceOpen.GetUntracked() {
+			if h.DirectoryReady() || s.NewWorkspaceOpen.GetUntracked() {
 				t.Fatal("opened a dialog before the first directory arrived")
 			}
 			switch action {
@@ -37,7 +67,7 @@ func TestNewTaskWaitsForDirectory(t *testing.T) {
 				s.ActiveHostID.Set("remote")
 			}
 			h.directoryLoaded()
-			if s.NewWorkspaceOpen.GetUntracked() != (action == "empty") || h.FocusDispatch.GetUntracked() != (action == "existing") {
+			if !h.DirectoryReady() || s.NewWorkspaceOpen.GetUntracked() != (action == "empty") || h.FocusDispatch.GetUntracked() != (action == "existing") {
 				t.Fatal("new task did not respect the loaded directory or newer navigation")
 			}
 		})
@@ -277,5 +307,88 @@ func TestHomeKeepsAFileThatDidNotArrive(t *testing.T) {
 	s.Chat.CancelUpload(h.Uploads()[0].ID)
 	if r, ok := h.takeDispatch(); !ok || len(r.Attachments) != 1 {
 		t.Fatalf("after the file was removed: %v with %d files", ok, len(r.Attachments))
+	}
+}
+
+// A project's own agent goes before the primary bot's, and the bot still gets the task. A bot picked for the task brings its own.
+func TestProjectAgentGoesBeforeThePrimaryBots(t *testing.T) {
+	h := dispatchHome(t, mapBackend{})
+	s := h.app
+	info := s.ServerInfo.GetUntracked()
+	info.Features.BotSessions = true
+	s.ServerInfo.Set(info)
+	s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "claude", Enabled: true, Status: protocol.ProviderStatusReady}, {Provider: "codex", Enabled: true, Status: protocol.ProviderStatusReady}, {Provider: "gemini", Enabled: true, Status: protocol.ProviderStatusReady}})
+	s.Projects.Set([]protocol.Project{{ID: "a", Name: "Atlas", Path: "/a"}, {ID: "b", Name: "Books", Path: "/b", Agent: protocol.ProjectAgent{Provider: "codex", Model: "small"}}})
+	reviewer := protocol.Bot{ID: "reviewer", Provider: "gemini"}
+	s.Bots.Bots.Set([]protocol.Bot{{ID: "main", IsPrimary: true, Provider: "claude"}, reviewer})
+	want := func(project, bot, provider, model string, override bool) {
+		t.Helper()
+		h.SetProject(project)
+		if cfg := h.Config.GetUntracked(); cfg.Provider != provider || cfg.Model != model {
+			t.Errorf("project %s: Home shows %q %q, want %q %q", project, cfg.Provider, cfg.Model, provider, model)
+		}
+		h.SetDraft("Review")
+		r, ok := h.takeDispatch()
+		if !ok || r.BotID != bot || r.Provider != provider || r.Model != model || r.BotModelOverride != override {
+			t.Errorf("project %s: the task goes to %q on %q %q (override %v), want %q on %q %q (override %v)", project, r.BotID, r.Provider, r.Model, r.BotModelOverride, bot, provider, model, override)
+		}
+	}
+	want("a", "main", "claude", "", false)
+	want("b", "main", "codex", "small", true)
+	h.ChooseBot(reviewer)
+	want("b", "reviewer", "gemini", "", false)
+}
+
+func TestNewWorkspaceRunsOnTheAgentItNames(t *testing.T) {
+	s := dispatchHome(t, mapBackend{}).app
+	info := s.ServerInfo.GetUntracked()
+	info.Features.BotSessions = true
+	s.ServerInfo.Set(info)
+	s.Bots.Bots.Set([]protocol.Bot{{ID: "main", IsPrimary: true, Provider: "claude"}})
+	named := &protocol.SessionConfig{Provider: "codex"}
+	req := protocol.CreateWorkspaceRequest{ProjectID: "a", InitialSession: named}
+	s.giveToSessionBot(&req)
+	if req.BotID != "main" || !req.InitialSession.BotModelOverride || named.BotModelOverride {
+		t.Errorf("a named agent: %+v, %+v", req, *req.InitialSession)
+	}
+	req = protocol.CreateWorkspaceRequest{ProjectID: "a", InitialSession: &protocol.SessionConfig{}}
+	s.giveToSessionBot(&req)
+	if req.BotID != "main" || req.InitialSession.BotModelOverride {
+		t.Errorf("no agent named: %+v, %+v", req, *req.InitialSession)
+	}
+}
+
+// A computer the user chooses takes the next task, whatever the daemon would have chosen, and only that one.
+func TestHomeSendsATaskToAChosenComputer(t *testing.T) {
+	h := dispatchHome(t, mapBackend{})
+	s := h.app
+	s.HubHosts.Set([]protocol.ConnectedHost{{ID: "host-build", ServerID: "kaji-build"}})
+	s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "kaji-laptop", Features: protocol.ServerFeatures{Placement: true}})
+	s.Projects.Set([]protocol.Project{{ID: "a", Name: "Atlas", Path: "/a", IsGitRepo: true}})
+	h.SetProject("a")
+	h.SetDraft("Say hello")
+
+	h.SendTo("kaji-laptop")
+	if h.Placed() || h.Target() != "" {
+		t.Errorf("a task for this computer is passed on to %q", h.Target())
+	}
+	h.Count.Set(3)
+	h.SendTo("kaji-build")
+	if !h.Placed() || h.Target() != "kaji-build" || !h.Worktree.GetUntracked() || h.Count.GetUntracked() != 1 {
+		t.Errorf("the task is passed on %v to %q, with a worktree %v, %d times", h.Placed(), h.Target(), h.Worktree.GetUntracked(), h.Count.GetUntracked())
+	}
+	r, ok := h.takeDispatch()
+	if !ok || !r.Automatic || r.Target != "kaji-build" {
+		t.Fatalf("dispatch = %+v, %v", r, ok)
+	}
+	if h.Target() != "" || !h.Automatic.GetUntracked() {
+		t.Errorf("the choice stays for the next task: %q, automatic %v", h.Target(), h.Automatic.GetUntracked())
+	}
+	if !h.RestoreDispatch(r.Key) || h.Target() != "kaji-build" {
+		t.Errorf("the task was restored for %q", h.Target())
+	}
+	h.SetAutomatic(true)
+	if !h.Placed() || h.Target() != "" {
+		t.Errorf("an automatic task goes to %q", h.Target())
 	}
 }

@@ -45,6 +45,7 @@ func visualShareSheet(cx *core.Scope, f *reviewdata.ShareForm, shut func()) core
 				phone.Button{TestID: "visual-share-open", Kind: phone.Primary, Text: reviewdata.Saying(cx, locales.SharedPagesOpen), OnPress: func() { f.App.OpenWebLink(core.Untracked(cx, f.SharedAddress)) }},
 			)
 		}, Else: func(cx *core.Scope) core.Node {
+			lock := &core.Ref{}
 			return core.Group{
 				core.Show{When: func() bool { return len(f.Choices()) > 1 }, Then: func(cx *core.Scope) core.Node {
 					return core.View{TestID: "visual-share-update", Style: core.Style{Padding: core.Edges{Top: 8}}, Children: []core.Node{core.Each(f.Choices, func(id string) string { return id }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
@@ -58,9 +59,9 @@ func visualShareSheet(cx *core.Scope, f *reviewdata.ShareForm, shut func()) core
 					named(reviewdata.Saying(cx, locales.VisualShareExpires), core.Dynamic(func(cx *core.Scope) core.Node {
 						return phone.Segments(cx, "visual-share-days-", f.Times(), f.TimeLabel, strconv.Itoa, f.Days.Get, f.Days.Set)
 					})),
-					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
+					core.View{LabelFor: lock, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12}, Children: []core.Node{
 						core.View{Style: phone.Grow, Children: []core.Node{phone.Label(f.PasscodeLabel, phone.TypeLabel, colors.Text, 2)}},
-						phone.Switch{TestID: "visual-share-lock", Label: f.PasscodeLabel, Checked: f.Locked.Get, OnChange: f.Locked.Set},
+						phone.Switch{Ref: lock, TestID: "visual-share-lock", Label: f.PasscodeLabel, Checked: f.Locked.Get, OnChange: f.Locked.Set},
 					}},
 					core.Show{When: f.Locked.Get, Then: func(cx *core.Scope) core.Node {
 						return phone.OrderField{TestID: "visual-share-passcode", Label: f.PasscodeLabel, Value: f.Passcode.Get, OnChange: f.Passcode.Set, Mono: true}

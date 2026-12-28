@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"path/filepath"
@@ -711,8 +712,12 @@ type AppState struct {
 	// keepAwakePushes counts the daemon.keep_awake.changed pushes received, so a keep-awake reply read after a push, which carries the newer status, does not land over it.
 	keepAwakePushes uint64
 	// keepAwakeChoices counts the keep-awake modes chosen in the app, so only the latest choice's reply is applied. UI thread only.
-	keepAwakeChoices  uint64
-	closed            bool
+	keepAwakeChoices uint64
+	closed           bool
+	// starts is held for reading while this computer's daemon is started or replaced, and quit is closed when the app quits and its daemon is to end with it.
+	starts            sync.RWMutex
+	quit              chan struct{}
+	endLate           []func() // end the daemons whose start took too long and that the app has not taken over; guarded by mu
 	tsync             *timelineSync
 	sessionIdx        idIndex
 	wsIdx             idIndex
@@ -756,6 +761,7 @@ type AppState struct {
 func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s := &AppState{
 		Scope:                cx,
+		quit:                 make(chan struct{}),
 		Toasts:               ui.NewToaster(cx),
 		opts:                 opts,
 		DockIcon:             core.NewPersisted(cx, "kaji.dock-icon", "ice", core.PersistOptions{}),
@@ -1017,8 +1023,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		}, nil)
 	}
 	s.hostNameIndex = core.NewMemoFunc(cx, func() map[string]hostNameEntry {
-		return buildHostNameIndex(s.Hosts.Get())
-	}, nil)
+		return buildHostNameIndex(s.Computers())
+	}, maps.Equal)
 	s.remoteHostsMemo = core.NewMemoFunc(cx, func() remoteHostsSnapshot {
 		return buildRemoteHostsSnapshot(s.RemoteSessions.Get(), s.ServerInfo.Get().ServerID)
 	}, nil)
@@ -1227,6 +1233,12 @@ func (s *AppState) shutdown() {
 		_ = cl.Close()
 	}
 	s.shutdownHostExt()
+	if keep, _, _ := s.Lifecycle.prefs(); !keep {
+		s.endDaemonStarts()
+		if ld == nil {
+			s.endLateDaemons()
+		}
+	}
 	if ld != nil {
 		ld.Close()
 	}
@@ -1258,8 +1270,19 @@ func (s *AppState) localDaemonURL(seq uint64) (string, error) {
 		}
 		return s.launchedURL, nil
 	}
+	if localdaemon.Supported() {
+		// Only a further window gets here, when the first one had no address to hand on. The usual port is no guess to make: a test that names no address would work on the daemon of whoever runs it.
+		if s.opts.FurtherWindow {
+			if url := localdaemon.Running(s.opts.LocalHomeDir); url != "" {
+				return url, nil
+			}
+		}
+		return "", errNoLocalDaemon
+	}
 	return nonEmptyString(sameOriginDaemonURL(), "ws://127.0.0.1:6767/ws"), nil
 }
+
+var errNoLocalDaemon = errors.New("no daemon is running on this computer")
 
 // dialing reports whether dial seq is still the last one asked for.
 func (s *AppState) dialing(seq uint64) bool {
@@ -1359,7 +1382,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ConnHelp.Set("")
 				s.ConnError.Set("")
 				s.RefusedHostID.Set("")
-				s.Home.directoryReady = false
+				s.Home.directoryReady.Set(false)
 				s.Home.answered.Set(false)
 				s.swapHostLists(shown.ID)
 				s.StudioCompany.reset()
@@ -2161,7 +2184,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		}
 		s.showSession(foundSession)
 		if foundSession == "" && prevWS != wsID {
-			s.draftWithProjectAgent()
+			s.draftWithItsAgent()
 		}
 	})
 	if !hasWS {
@@ -3177,6 +3200,20 @@ func (s *AppState) StartDemoWorkspace(done func(error)) {
 	}()
 }
 
+// giveToSessionBot has the bot that gets new sessions take the first one of req, on the agent that req names.
+func (s *AppState) giveToSessionBot(req *protocol.CreateWorkspaceRequest) {
+	first := req.InitialSession
+	if req.BotID != "" || req.ProjectID == "" || req.Placement != nil || first == nil || first.Labels["kaji.bot_id"] != "" {
+		return
+	}
+	req.BotID = core.Untracked(s.Scope, s.Bots.sessionTarget)
+	if req.BotID != "" && first.Provider != "" {
+		cfg := *first
+		cfg.BotModelOverride = true
+		req.InitialSession = &cfg
+	}
+}
+
 // CreateWorkspace creates a new workspace (optionally worktree) and selects it. The request is keyed, so it is resent safely if the connection drops, and its milestones drive WorkspaceCreation.
 func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 	s.CreateWorkspaceInPane(req, "", nil)
@@ -3185,6 +3222,7 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 // CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed; it reports whether to go there. When it says no, or the user went to another conversation meanwhile, a notice offers the workspace instead.
 func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func() bool) {
 	s.applyCreationRules(&req)
+	s.giveToSessionBot(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
 	}
@@ -3246,6 +3284,7 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 // CreateWorkspaceInBackground creates a new workspace and starts its session while the user stays where they are, as Home's dispatch bar does for a task sent with mod+shift+enter; a toast opens the session. A failure puts the prompt back on restore.
 func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceRequest, restore func(prompt string)) {
 	s.applyCreationRules(&req)
+	s.giveToSessionBot(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
 	}

@@ -94,13 +94,6 @@ func (v View) list(cx *core.Scope) core.Node {
 		}
 		return ids
 	}, slices.Equal)
-	var beforeProjects, afterProjects core.Node
-	bots := botsSidebarSection(cx, app, v.OnDismiss)
-	if app.Workbench() {
-		afterProjects = bots
-	} else {
-		beforeProjects = bots
-	}
 	listFocused := core.NewSignal(cx, false)
 	filterShown := core.NewSignal(cx, app.Workbench())
 	cursor := core.NewMemo(cx, func() string {
@@ -137,13 +130,19 @@ func (v View) list(cx *core.Scope) core.Node {
 		pins = core.NewPersisted(cx, "kaji.desktop.pinned-sessions", []sessionPin{}, core.PersistOptions{})
 		lv.pins = pins
 		lv.projects = core.NewPersisted(cx, "kaji.desktop.thread-projects", []string{}, core.PersistOptions{})
-		recent := core.NewMemoFunc(cx, func() []shortcutSession {
-			// Keep the targets still while the user walks the list. A new host or filter still invalidates the set of eligible workspaces.
-			app.ActiveHostID.Get()
-			if app.Shell.SidebarFrozen.Get() != nil {
-				return shortcutSessions(sections.Get(), app.Sessions.GetUntracked())
+		// held are the rows as they stood when the sidebar was frozen, or frozen anew for another host or filter.
+		held := core.NewMemoFunc(cx, func() []shortcutSession {
+			if app.Shell.SidebarFrozen.Get() == nil {
+				return nil
 			}
-			return shortcutSessions(sections.Get(), app.Sessions.Get())
+			return core.Untracked(cx, func() []shortcutSession { return shortcutSessions(sections.Get(), app.Sessions.Get()) })
+		}, slices.Equal)
+		recent := core.NewMemoFunc(cx, func() []shortcutSession {
+			fresh := shortcutSessions(sections.Get(), app.Sessions.Get())
+			if app.Shell.SidebarFrozen.Get() == nil {
+				return fresh
+			}
+			return holdShortcuts(fresh, held.Get())
 		}, slices.Equal)
 		threads := core.NewMemoFunc(cx, func() map[string][]shortcutSession {
 			out := make(map[string][]shortcutSession)
@@ -233,9 +232,9 @@ func (v View) list(cx *core.Scope) core.Node {
 									},
 								},
 								core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
+								botsSidebarSection(cx, app, v.OnDismiss),
 								conversationHeading(cx, app),
 								sessionShortcuts(cx, app, pins, lv.recent, searching, idx.Now.Get, v.OnDismiss),
-								beforeProjects,
 								core.Show{
 									When: isEmpty,
 									Then: func(cx *core.Scope) core.Node {
@@ -249,7 +248,6 @@ func (v View) list(cx *core.Scope) core.Node {
 									},
 								},
 								otherHostWorkspaces(cx, app, v.OnDismiss),
-								afterProjects,
 							},
 						}
 					}},
@@ -434,6 +432,11 @@ func workbenchDestinations(cx *core.Scope, app *state.AppState, dismiss func()) 
 			return core.Style{Background: ui.Mix(theme.SidebarSurface(cx), colors.Text(), 0.045)}
 		},
 		Children: []core.Node{
+			core.Show{When: func() bool {
+				return app.Bots.Enabled() && (app.Shell.ToolShown(string(state.NavBotHub)) || app.ActiveNav.Get() == state.NavBotHub)
+			}, Then: func(cx *core.Scope) core.Node {
+				return navItem(cx, app, compact, "nav-team", lucide.UsersRound, func() string { return locales.PhoneTeam(cx) }, "", func() bool { return app.ActiveNav.Get() == state.NavBotHub }, func() { app.Bots.SelectBot(""); closeSidebar() })
+			}},
 			core.View{Children: []core.Node{
 				navItem(cx, app, compact, "nav-home", lucide.House, home, "", app.HomeShown, func() { app.Home.Show(false); closeSidebar() }),
 				core.Show{When: func() bool { return app.Home.WaitingCount() > 0 }, Then: func(cx *core.Scope) core.Node {

@@ -275,9 +275,10 @@ func closing(open *core.Signal[bool], r phone.ActionRow) phone.ActionRow {
 
 // switchRow is a line of a sheet that is on or off.
 func switchRow(cx *core.Scope, id string, text func() string, on func() bool, set func(bool)) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(3, phone.Inset)}, Children: []core.Node{
+	flips := &core.Ref{}
+	return core.View{LabelFor: flips, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(3, phone.Inset)}, Children: []core.Node{
 		phone.Label(text, phone.TypeLabel.Merge(phone.Grow), phone.ColorsOf(cx).Text, 2),
-		phone.Switch{TestID: id, Label: text, Checked: on, OnChange: set},
+		phone.Switch{Ref: flips, TestID: id, Label: text, Checked: on, OnChange: set},
 	}}
 }
 

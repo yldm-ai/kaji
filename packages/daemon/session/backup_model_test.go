@@ -25,7 +25,9 @@ type backupProvider struct {
 	defaultMode string
 	fail        map[string]error
 	say         map[string]string
-	calls       int
+	// signedOut is what the provider's program says about its account.
+	signedOut bool
+	calls     int
 
 	mu   sync.Mutex
 	reqs []providers.TurnRequest
@@ -43,6 +45,8 @@ func (p *backupProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntr
 	}
 	return entry
 }
+
+func (p *backupProvider) SignedOut(context.Context) bool { return p.signedOut }
 
 func (p *backupProvider) RunTurn(_ context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	p.mu.Lock()
@@ -497,8 +501,8 @@ func TestProviderFallbackAllFailNoLoop(t *testing.T) {
 		}
 		sendAndWait(t, mgr, ag.ID, "all fail")
 		snap, _ := mgr.Get(ag.ID)
-		if snap.Status != protocol.SessionStatusError || snap.Provider != "antigravity" {
-			t.Fatalf("session = %s on %s", snap.Status, snap.Provider)
+		if snap.Status != protocol.SessionStatusError || snap.Provider != "codex" || snap.Model != "big" || snap.LastError != errRateLimit429.Error() {
+			t.Fatalf("session = %s %q on %s %s", snap.Status, snap.LastError, snap.Provider, snap.Model)
 		}
 		// codex must not be tried a second time after antigravity fails.
 		if got := len(codex.requests()); got != 1+backupAfterRetries {
@@ -568,9 +572,8 @@ func TestProviderFallbackPassesOverASignedOutProvider(t *testing.T) {
 			if snap.Labels[protocol.LabelProviderFallbackFrom] != "" || (snap.UsageLimit != nil) != (own == errRateLimit429) || len(snap.QueuedMessages) != 0 {
 				t.Fatalf("labels %v, limit %+v, queue %+v", snap.Labels, snap.UsageLimit, snap.QueuedMessages)
 			}
-			// The failure that is shown names the provider to sign in to.
-			rows := activeRows(t, mgr, snap.ID)
-			if last := rows[len(rows)-1].Item; last.ErrorCode != protocol.ErrorCodeTurnSignIn || last.FromProvider != "claude" {
+			// The failure that is shown is the one of the session's own provider.
+			if last := lastRowOf(t, mgr, snap.ID); last.Type != protocol.TimelineError || last.Text != own.Error() || last.ErrorCode == protocol.ErrorCodeTurnSignIn {
 				t.Fatalf("last row = %+v", last)
 			}
 		}
@@ -583,6 +586,50 @@ func TestProviderFallbackPassesOverASignedOutProvider(t *testing.T) {
 			t.Fatalf("session = %s on %s", snap.Status, snap.Provider)
 		}
 	})
+}
+
+func TestProviderFallbackTakesOnlyAReadyProvider(t *testing.T) {
+	errNoCredit := errors.New("Credit balance is too low")
+	for _, c := range []struct {
+		name string
+		// Antigravity and then Codex are asked after Claude Code.
+		antigravity, codex *backupProvider
+		provider           string
+		asked              [2]int
+	}{
+		{"nobody is signed in to the others", &backupProvider{signedOut: true}, &backupProvider{signedOut: true}, "claude", [2]int{0, 0}},
+		{"the first one is signed out", &backupProvider{signedOut: true}, &backupProvider{}, "codex", [2]int{0, 1}},
+		{"the first one cannot tell and refuses", &backupProvider{fail: map[string]error{"": errRefused}}, &backupProvider{signedOut: true}, "claude", [2]int{1, 0}},
+		{"the first one ends at once", &backupProvider{fail: map[string]error{"": errors.New("exit status 1")}}, &backupProvider{signedOut: true}, "claude", [2]int{1, 0}},
+		{"both end at once", &backupProvider{fail: map[string]error{"": errors.New("exit status 1")}}, &backupProvider{fail: map[string]error{"": errConnRefused}}, "claude", [2]int{1, 1}},
+		{"the first one stops in the middle", &backupProvider{say: map[string]string{"": "I looked at it."}, fail: map[string]error{"": errors.New("exit status 1")}}, &backupProvider{signedOut: true}, "antigravity", [2]int{1, 0}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			claude := &backupProvider{id: "claude", modes: []string{"default"}, fail: map[string]error{"big": errNoCredit}}
+			antigravity, codex := c.antigravity, c.codex
+			antigravity.id, antigravity.modes = "antigravity", []string{"default"}
+			codex.id, codex.modes = "codex", []string{"default"}
+			mgr := newFallbackManager(t, true, claude, codex, antigravity)
+			ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "claude", Model: "big", ThinkingOption: "high", Mode: "default"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sendAndWait(t, mgr, ag.ID, "check the invoice")
+			snap, _ := mgr.Get(ag.ID)
+			if snap.Provider != c.provider || len(antigravity.requests()) != c.asked[0] || len(codex.requests()) != c.asked[1] {
+				t.Fatalf("session = %s on %s, asked %d and %d", snap.Status, snap.Provider, len(antigravity.requests()), len(codex.requests()))
+			}
+			if c.provider != "claude" {
+				return
+			}
+			if snap.Status != protocol.SessionStatusError || snap.LastError != errNoCredit.Error() || snap.Model != "big" || snap.ThinkingOption != "high" || snap.Labels[protocol.LabelProviderFallbackFrom] != "" {
+				t.Fatalf("session = %s %q on %s %s, labels %v", snap.Status, snap.LastError, snap.Model, snap.ThinkingOption, snap.Labels)
+			}
+			if last := lastRowOf(t, mgr, ag.ID); last.ErrorCode != protocol.ErrorCodeTurnNoCredit || last.FromProvider != "claude" || last.Text != errNoCredit.Error() || last.TurnID == "" {
+				t.Fatalf("last row = %+v", last)
+			}
+		})
+	}
 }
 
 func TestProviderFallbackEveryAPIRotation(t *testing.T) {

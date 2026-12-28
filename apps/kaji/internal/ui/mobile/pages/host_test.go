@@ -350,3 +350,38 @@ func TestComposeLinesUpWhoArrivesLate(t *testing.T) {
 	r.s.Providers.Set([]protocol.ProviderSnapshotEntry{phoneHostProviders[1], phoneHostProviders[0]})
 	want("with another provider", "session-codex", "staff-ken", "session-claude", "everyone")
 }
+
+// TestComposeKeepsThePickedAgent opens the page for the primary bot, picks another agent for the task and comes back to the page, as a task taken back from Home does.
+func TestComposeKeepsThePickedAgent(t *testing.T) {
+	sessions, ready := phoneCompany()
+	r := startPhoneHost(t, sessions, func(h *phoneHost) {
+		ready(h)
+		h.always(protocol.MsgBotListReq, map[string]any{"bots": []protocol.Bot{{ID: "main", Name: "Kaji", IsPrimary: true, Provider: "claude"}, {ID: "luna", Name: "Luna", Provider: "codex"}}})
+	}, PhoneCompose)
+	info := r.s.ServerInfo.GetUntracked()
+	info.Features.BotSessions = true
+	r.s.ServerInfo.Set(info)
+	r.WaitUntil(5*time.Second, func() bool { return len(r.s.Bots.Bots.GetUntracked()) == 2 })
+	want := func(what, bot, provider string, chosen bool) {
+		t.Helper()
+		r.Settle()
+		if b := r.s.Bots.SessionBot(); b == nil || b.ID != bot {
+			t.Fatalf("%s: %+v gets the task, want %s", what, b, bot)
+		}
+		if got := r.s.Home.Config.Get().Provider; got != provider || r.s.Home.ConfigChosen() != chosen {
+			t.Fatalf("%s: %s would start (picked: %v), want %s (%v)", what, got, r.s.Home.ConfigChosen(), provider, chosen)
+		}
+	}
+	shell := navigation.Of(r.s.Shell)
+	shell.OpenCompose(navigation.ComposeTarget{})
+	want("as it opens", "main", "claude", false)
+	r.s.Home.SetProvider("codex")
+	want("after the options named another", "main", "codex", true)
+	shell.ComposeOpen.Set(false)
+	r.Settle()
+	r.s.Home.FocusDispatch.Set(true)
+	want("back on the page", "main", "codex", true)
+	r.s.Home.SetProvider("claude")
+	r.Press("id:compose-to-bot-luna")
+	want("after a tap on another bot", "luna", "codex", false)
+}

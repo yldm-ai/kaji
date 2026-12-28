@@ -31,6 +31,8 @@ type backupState struct {
 	ownThinking string
 	ownLimit    *protocol.SessionUsageLimit
 	ownError    string
+	// ownRow is the error row of that model's failure, which the conversation shows when no other model could go on.
+	ownRow protocol.TimelineItem
 	// goingOn is set from the failure of one model until the turn of the next one ends.
 	goingOn bool
 	// output records that any of the models got something done.
@@ -44,8 +46,10 @@ type backupPlan struct {
 	to       protocol.BackupModel
 	thinking string
 	budget   int
-	// back returns to the session's own model, because no backup could go on: that model waits for its usage limit to reset, or the last backup was refused.
+	// back returns to the session's own model, because no backup could go on: that model waits for its usage limit to reset, or the last backup was refused or failed before it did anything.
 	back bool
+	// row is the error row of the failure of the session's own model.
+	row protocol.TimelineItem
 }
 
 func currentModel(s *protocol.SessionSnapshot) protocol.BackupModel {
@@ -81,19 +85,27 @@ func (m *Manager) providerExtends(provider string) string {
 // planBackup picks the model that goes on with turn turnID after it failed with err, or returns nil. It reads the provider catalogs, so it runs before the session is locked.
 func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupPlan {
 	cfg := m.limitConfig()
-	if err == nil || !modelFailed(err) {
+	if err == nil {
 		return nil
 	}
 	la.mu.Lock()
-	snap, state := la.snap, la.backup
+	snap, state, output := la.snap, la.backup, la.usage.output
 	left := la.backupsLeftLocked(cfg)
 	blocked := la.rewinding || la.deleted || snap.Archived || snap.ActiveTurnID != turnID || la.stalledTurnID == turnID || snap.Labels[providerSwitchFromLabel] != ""
 	la.mu.Unlock()
 	if blocked {
 		return nil
 	}
-	// A model that took over and is refused, because nobody signed in to its provider for example, says nothing about the ones after it. The refusal of the session's own model stays visible.
+	// A model that took over and is refused or fails before it did anything, because nobody signed in to its provider for example, says nothing about the ones after it. The refusal of the session's own model stays visible.
 	underWay := len(state.tried) > 0
+	neverBegan := underWay && !output && providerFailed(err)
+	if !neverBegan && !modelFailed(err) {
+		return nil
+	}
+	row := state.ownRow
+	if !underWay {
+		row = m.failedTurnRow(la, turnID, err, snap.Provider)
+	}
 	autoRotate := cfg.ProviderFallback && (underWay || isRateLimitOrConnectionError(err))
 	candidates := left
 	if autoRotate {
@@ -112,15 +124,28 @@ func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupP
 		}
 	}
 	for _, b := range candidates {
-		if thinking, ok := m.canTakeOver(b, snap); ok {
-			return &backupPlan{to: b, thinking: thinking, budget: m.handoffBudgetTokens(b.Provider, b.Model)}
+		if thinking, ok := m.canTakeOver(b, snap); ok && (b.Provider == snap.Provider || !m.signedOut(b.Provider)) {
+			return &backupPlan{to: b, thinking: thinking, budget: m.handoffBudgetTokens(b.Provider, b.Model), row: row}
 		}
 	}
-	if state.ownLimit.WaitingForReset() || underWay && !isRateLimitOrConnectionError(err) {
+	if state.ownLimit.WaitingForReset() || neverBegan || underWay && !isRateLimitOrConnectionError(err) {
 		own := state.tried[0]
-		return &backupPlan{to: own, thinking: state.ownThinking, budget: m.handoffBudgetTokens(own.Provider, own.Model), back: true}
+		return &backupPlan{to: own, thinking: state.ownThinking, budget: m.handoffBudgetTokens(own.Provider, own.Model), back: true, row: row}
 	}
 	return nil
+}
+
+// signInCheckLimit bounds how long the program of another provider may take to say whether somebody is signed in. Without an answer in time the provider is tried.
+const signInCheckLimit = 10 * time.Second
+
+func (m *Manager) signedOut(provider string) bool {
+	prov, ok := m.getRegistry().Get(provider)
+	if !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), signInCheckLimit)
+	defer cancel()
+	return providers.SignedOut(ctx, prov)
 }
 
 // canTakeOver reports whether b can run a turn of snap now, and the thinking option it runs with. Another provider is passed over when it cannot keep the session's permission mode, since what it does instead could allow more than the user chose, and so is an NSGo Bot, whose work is on a computer of its own.
@@ -175,6 +200,11 @@ func isRateLimitOrConnectionError(err error) bool {
 		return true
 	}
 	return providers.IsPassingError(text) || providers.IsConnectionRefusedError(text)
+}
+
+// providerFailed reports whether err comes from the provider at all, not from a stop, a limit of the session or its own conversation.
+func providerFailed(err error) bool {
+	return !errors.Is(err, context.Canceled) && !errors.Is(err, providers.ErrTurnDetached) && !isContextWindowExceeded(err) && !lostSession(err) && turnErrorItem("", err).ErrorCode == ""
 }
 
 // modelFailed reports whether another model may succeed where this one ended with err.
@@ -233,7 +263,7 @@ func (m *Manager) handOverLocked(la *liveSession, plan *backupPlan, in usageLimi
 		if !found {
 			return "", false
 		}
-		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption, ownLimit: in.classifyLocked(la, turnID, cause, time.Now()), ownError: m.redactorFor(la.snap.WorkspaceID).Redact(cause.Error())}
+		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption, ownLimit: in.classifyLocked(la, turnID, cause, time.Now()), ownError: m.redactorFor(la.snap.WorkspaceID).Redact(cause.Error()), ownRow: plan.row}
 	}
 	origin := currentModel(&la.snap)
 	if len(b.tried) > 0 {

@@ -60,6 +60,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}})
 
+	mobilepages.NameComputers(cx, app)
 	tab := func(id navigation.MobileTab, content func(*core.Scope) core.Node) core.Node {
 		// A page keeps its scroll and input state while another tab shows.
 		active, seen := func() bool { return sh.MobileTab() == id }, false
@@ -136,7 +137,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 			}},
 			pages,
 		}},
-		mobilepages.PhoneCompose(cx, app, company), mobilepages.PhoneHosts(cx, app), mobilepages.PhoneCall(cx, app),
+		mobilepages.PhoneCompose(cx, app, company), mobilepages.PhoneCall(cx, app),
 	}}
 }
 
@@ -256,9 +257,9 @@ func tabBar(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	return phone.TabBar(cx,
 		phone.IconButton{TestID: "compose-key", Label: func() string { return locales.PhoneNewConversation(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { sh.OpenCompose(navigation.ComposeTarget{}) }},
+		tab("tab-team", lucide.UsersRound, locales.PhoneTeam, navigation.MobileTabTeam),
 		control,
 		tab("tab-spaces", lucide.FolderOpen, locales.NavSpaces, navigation.MobileTabSpaces),
 		hosts,
-		tab("tab-team", lucide.UsersRound, locales.PhoneTeam, navigation.MobileTabTeam),
 	)
 }

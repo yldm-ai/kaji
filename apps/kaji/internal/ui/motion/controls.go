@@ -95,7 +95,32 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 	}, Else: r.row}
 }
 
+// row is a row whose words name the switch it ends with and flip it when they are pressed.
 func (r FormRow) row(cx *core.Scope) core.Node {
+	on, ok := r.Control.(Switch)
+	if !ok || r.OnPress != nil {
+		return r.face(cx)
+	}
+	if on.Ref == nil {
+		on.Ref = &core.Ref{}
+	}
+	if on.Label == "" && on.LabelFunc == nil {
+		on.Label, on.LabelFunc = r.Title, r.TitleFunc
+	}
+	r.Control = on
+	node := r.face(cx)
+	if row, ok := node.(ui.FormRow); ok {
+		node = row.Render(cx)
+	}
+	// What stands below the words is not the switch's.
+	if v, ok := node.(core.View); ok && r.Below == nil {
+		v.LabelFor = on.Ref
+		return v
+	}
+	return node
+}
+
+func (r FormRow) face(cx *core.Scope) core.Node {
 	if look := Look.Use(cx); look != nil && look.Row != nil {
 		return look.Row(cx, r)
 	}
@@ -116,10 +141,13 @@ func (r FormRow) row(cx *core.Scope) core.Node {
 		}
 		if field, ok := r.Control.(resizable); ok {
 			_, under := field.(Under)
-			if r.Below == nil && (under || r.Detail != "" || r.DetailFunc != nil) {
-				r.Below, r.Control = core.View{Style: core.Style{Margin: core.Edges{Top: 8, Bottom: 4}}, Children: []core.Node{field.across()}}, nil
-			} else {
+			switch {
+			case r.Below != nil || !under && r.Detail == "" && r.DetailFunc == nil:
 				r.Control = field.within(plainLimit(cx))
+			case under || r.OnPress != nil:
+				r.Below, r.Control = core.View{Style: core.Style{Margin: core.Edges{Top: 8, Bottom: 4}}, Children: []core.Node{field.across()}}, nil
+			default:
+				return plainBeside(cx, r, field)
 			}
 		}
 		return ui.FormRow(r)
@@ -399,6 +427,32 @@ func (b Badge) Render(cx *core.Scope) core.Node {
 	}
 	b.Style = core.Style{CornerRadius: 6, Gradients: []core.Gradient{core.LinearGradient(125, core.RGBA(0xe9c27f, .19), core.Transparent)}}.Merge(b.Style)
 	return ui.Badge(b)
+}
+
+// State is what a row says about its thing, such as "Connected". In the compact layout it is plain words, as a capsule beside buttons and switches reads as one more of them.
+type State ui.Badge
+
+func (s State) Render(cx *core.Scope) core.Node {
+	if !plain(cx) {
+		return Badge(s)
+	}
+	colors := ui.ColorsOf(cx)
+	tint := func() core.Color {
+		v := s.Variant
+		if s.VariantFunc != nil {
+			v = s.VariantFunc()
+		}
+		switch v {
+		case ui.BadgeWarn:
+			return colors.Warn()
+		case ui.BadgeDanger:
+			return colors.Danger()
+		}
+		return colors.Muted()
+	}
+	return core.View{TestID: s.TestID, Style: s.Style, Children: []core.Node{
+		core.Text{Content: s.Text, ContentFunc: s.TextFunc, Style: core.Style{AlignSelf: core.AlignStretch, FontSize: 13, LineHeight: 18, TextAlign: s.Style.TextAlign}, StyleFunc: theme.Colored(tint)},
+	}}
 }
 
 type MenuItem ui.MenuItem

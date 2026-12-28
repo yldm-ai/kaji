@@ -135,10 +135,15 @@ func TestAPhoneOpensTheFleetThroughOneComputer(t *testing.T) {
 	})
 	app.WaitUntil(30*time.Second, func() bool { return phone.SelectedSessionID.GetUntracked() == sessions[others[0]] })
 	app.WaitUntil(30*time.Second, whole)
-	app.Post(func() {
+	// Only a phone that has read the linked computers can refuse one, and it reads them again now and then.
+	app.WaitUntil(30*time.Second, func() bool {
+		if phone.ConnStatus.GetUntracked() != "connected" || phone.HubHosts.GetUntracked() == nil {
+			return false
+		}
 		if e, _ := shown(others[1]); list.Open(SessionEntry{ServerID: "kaji-unknown", ID: e.ID}) {
 			t.Error("a computer that nobody leads to is opened")
 		}
+		return true
 	})
 	app.Settle()
 }

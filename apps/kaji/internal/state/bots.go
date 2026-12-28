@@ -37,7 +37,9 @@ const (
 // work items, Look Around suggestions, Soul/Memory files, connectors, Who Can Ask rules,
 // and modal/import state.
 type BotsState struct {
-	StudioItems *core.Signal[[]protocol.BotItem]
+	SessionRecipient *core.Signal[string]
+	teamHost         string
+	StudioItems      *core.Signal[[]protocol.BotItem]
 
 	app *AppState
 
@@ -80,6 +82,9 @@ type BotsState struct {
 	// refreshSeq and detailsSeq number the Refresh and LoadBotDetails loads, so a slow older load never lands over a newer one: its lists were read before the change that started the newer load, such as a deleted item, and would bring that back.
 	refreshSeq atomic.Uint64
 	detailsSeq atomic.Uint64
+	// order is the last order by hand that was made here or announced by the host, and orderAt its number among writes, for a Refresh that started before. Only touched on the graph goroutine.
+	order   []string
+	orderAt uint64
 	// writes numbers the changes applied from the daemon's answers and pushes. A bot or group load notes the number when it starts and, when it lands, reapplies the item changes that came after (itemLog) and leaves the memory alone if the same bot's memory was saved after (memoryAt), so a slow load does not drop a new item, bring back a deleted one, or undo a save.
 	writes atomic.Uint64
 	// itemLog, memoryAt and memoryBot are only touched on the graph goroutine.
@@ -200,6 +205,7 @@ func (b *BotsState) memoryShown(botID string) bool {
 
 func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 	return &BotsState{
+		SessionRecipient:     core.NewSignal(cx, ""),
 		StudioItems:          core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
 		app:                  app,
 		groupClears:          map[string]uint64{},
@@ -236,6 +242,40 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 // Enabled reports whether Orca Bots are enabled on the active daemon (tracked).
 func (b *BotsState) Enabled() bool {
 	return b.app.DaemonConfig.Get().Bots.EffectiveEnabled()
+}
+
+// BotSessions is negotiated with the host so an older daemon cannot drop the recipient of a task.
+func (b *BotsState) BotSessions() bool {
+	return b.app.ServerInfo.Get().Features.BotSessions && b.Enabled()
+}
+
+// SessionBot is the next conversation's recipient. A choice never changes the team's primary bot.
+func (b *BotsState) SessionBot() *protocol.Bot {
+	if !b.BotSessions() {
+		return nil
+	}
+	if id := b.SessionRecipient.Get(); id != "" {
+		for _, bot := range b.Bots.Get() {
+			if bot.ID == id {
+				return &bot
+			}
+		}
+		return nil
+	}
+	return b.PrimaryBot()
+}
+
+func (b *BotsState) sessionTarget() string {
+	if !b.BotSessions() {
+		return ""
+	}
+	if id := b.SessionRecipient.Get(); id != "" {
+		return id
+	}
+	if bot := b.PrimaryBot(); bot != nil {
+		return bot.ID
+	}
+	return protocol.PrimaryBotTarget
 }
 
 // PrimaryBot returns the global primary (chief-of-staff) bot, or nil (tracked).
@@ -550,19 +590,39 @@ func (b *BotsState) Refresh() {
 	if cl == nil {
 		return
 	}
-	seq := b.refreshSeq.Add(1)
+	host := b.app.ActiveHostID.GetUntracked()
+	ensure := core.Untracked(b.app.Scope, b.BotSessions) && b.teamHost != "host:"+host
+	if ensure {
+		b.SessionRecipient.Set("")
+	}
+	seq, since := b.refreshSeq.Add(1), b.writes.Load()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		botsList, bErr := cl.ListBots(ctx)
+		var initErr error
+		if ensure && bErr == nil && !slices.ContainsFunc(botsList, func(bot protocol.Bot) bool { return bot.IsPrimary }) {
+			if _, initErr = cl.CreateBot(ctx, protocol.BotCreateRequest{EnsurePrimary: true}); initErr == nil {
+				botsList, bErr = cl.ListBots(ctx)
+			}
+		}
 		groupsList, gErr := cl.ListBotGroups(ctx)
 		tpls, tErr := cl.ListBotTemplates(ctx)
 		b.app.Scope.Post(func() {
-			if b.refreshSeq.Load() != seq {
+			if b.refreshSeq.Load() != seq || b.app.Client() != cl {
 				return
 			}
 			b.app.Scope.Batch(func() {
+				if initErr != nil {
+					b.app.NotifyError(initErr.Error())
+				}
 				if bErr == nil {
+					if b.orderAt > since {
+						placeBots(botsList, b.order)
+					}
+					if ensure && initErr == nil {
+						b.teamHost = "host:" + host
+					}
 					b.Bots.Set(botsList)
 				}
 				if gErr == nil {

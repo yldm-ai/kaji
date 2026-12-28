@@ -237,6 +237,7 @@ type CreateProjectRequest struct {
 }
 
 type CreateWorkspaceRequest struct {
+	BotID     string `json:"botId,omitempty"`
 	ProjectID string `json:"projectId,omitempty"`
 	Cwd       string `json:"cwd,omitempty"`
 	Title     string `json:"title,omitempty"`
@@ -287,6 +288,7 @@ type CreateWorkspaceResponse struct {
 }
 
 type CreateSessionRequest struct {
+	BotID          string                    `json:"botId,omitempty"`
 	WorkspaceID    string                    `json:"workspaceId,omitempty"`
 	Cwd            string                    `json:"cwd,omitempty"`
 	Config         SessionConfig             `json:"config"`

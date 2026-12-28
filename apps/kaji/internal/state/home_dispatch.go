@@ -18,16 +18,20 @@ import (
 
 // Only persist explicit composer selections. Provider credentials and environment overrides never belong in a draft.
 type HomeDispatch struct {
+	BotModelOverride                                          bool
+	BotID                                                     string
 	Rules                                                     []protocol.AppliedRule
 	Attachments                                               []protocol.SessionAttachment
 	Key, HostID, HostName, ProjectID, ProjectName, Path, Text string
 	Provider, Model, Mode, Thinking                           string
 	Worktree                                                  bool
 	Automatic                                                 bool
-	Count                                                     int
-	BaseWorkspaceID, BaseBranch, BaseTitle                    string
-	Revision                                                  int
-	Stage                                                     protocol.CreationStage
+	// Target is the serverId of the computer the user chose for an Automatic task, "" when the daemon chooses.
+	Target                                 string
+	Count                                  int
+	BaseWorkspaceID, BaseBranch, BaseTitle string
+	Revision                               int
+	Stage                                  protocol.CreationStage
 	// Failed is set once the daemon says that the creation failed in Stage and left nothing behind. A dispatch whose answer was lost has an Error without it: it may have started.
 	Failed   bool
 	Error    string
@@ -125,7 +129,9 @@ func (h *HomeState) SetDraft(text string) {
 	}
 }
 
-func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
+func (h *HomeState) takeDispatch() (HomeDispatch, bool) { return h.takeDispatchFor("") }
+
+func (h *HomeState) takeDispatchFor(explicit string) (HomeDispatch, bool) {
 	s := h.app
 	p := core.Untracked(s.Scope, h.Project)
 	if p == nil {
@@ -139,7 +145,20 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 		return HomeDispatch{}, false
 	}
 	cfg := h.Config.GetUntracked()
-	r := HomeDispatch{Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Automatic: core.Untracked(s.Scope, h.Placed), Stage: protocol.CreationStageWorkspace}
+	var botID string
+	chosen := h.ConfigChosen()
+	if explicit != "" || h.Count.GetUntracked() <= 1 && !core.Untracked(s.Scope, h.Away) {
+		botID = core.Untracked(s.Scope, s.Bots.sessionTarget)
+		bot := core.Untracked(s.Scope, s.Bots.SessionBot)
+		chosen = chosen || projectAgentFirst(bot, core.Untracked(s.Scope, h.agent))
+		if bot != nil && !chosen {
+			cfg.Provider, cfg.Model, cfg.ThinkingOption = bot.Provider, bot.Model, ""
+		}
+	}
+	r := HomeDispatch{BotModelOverride: botID != "" && chosen, BotID: botID, Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Automatic: core.Untracked(s.Scope, h.Placed), Target: core.Untracked(s.Scope, h.Target), Stage: protocol.CreationStageWorkspace}
+	if explicit != "" {
+		r.BotID, r.Count, r.Automatic = explicit, 1, false
+	}
 	if p.IsGitRepo && (r.Worktree || r.Count > 1) {
 		r.BaseBranch = cmp.Or(b.Branches[key], p.DefaultBranch)
 	}
@@ -165,13 +184,14 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 	delete(b.Drafts, key)
 	b.Records = append(b.Records, r)
 	h.interaction++
+	h.target.Set("") // The choice was for this task.
 	return r, h.save(b)
 }
 
 func (prev HomeDispatch) matchesDraft(r HomeDispatch, selectedBranch string) bool {
 	// Receipts from before the branch picker left the base to the daemon.
 	sameBranch := prev.BaseBranch == r.BaseBranch || (prev.BaseBranch == "" && selectedBranch == "")
-	return sameBranch && prev.Count == r.Count && prev.Worktree == r.Worktree && prev.Automatic == r.Automatic &&
+	return prev.BotModelOverride == r.BotModelOverride && prev.BotID == r.BotID && sameBranch && prev.Count == r.Count && prev.Worktree == r.Worktree && prev.Automatic == r.Automatic && prev.Target == r.Target &&
 		prev.Provider == r.Provider && prev.Model == r.Model && prev.Mode == r.Mode && prev.Thinking == r.Thinking &&
 		strings.TrimSpace(prev.Text) == strings.TrimSpace(r.Text) && slices.Equal(prev.Attachments, r.Attachments)
 }
@@ -229,10 +249,12 @@ func (h *HomeState) RestoreDispatch(key string) bool {
 		return false
 	}
 	h.SetProject(r.ProjectID)
-	h.configChosen = true
+	h.configChosen = r.BotID == "" || r.BotModelOverride
+	h.app.Bots.SessionRecipient.Set(r.BotID)
 	h.Config.Set(r.config())
 	h.Count.Set(r.Count)
 	h.SetWorktree(r.Worktree)
+	h.target.Set(r.Target)
 	h.FocusDispatch.Set(true)
 	return true
 }
@@ -311,7 +333,7 @@ func (h *HomeState) DispatchInPlace(key string) bool {
 	}
 	r := &b.Records[i]
 	r.Key = newIdempotencyKey(protocol.CreationKindWorkspace)
-	r.Worktree, r.Automatic, r.Failed = false, false, false
+	r.Worktree, r.Automatic, r.Target, r.Failed = false, false, "", false
 	r.BaseBranch, r.Error, r.Revision = "", "", 0
 	if !h.save(b) {
 		return false
@@ -352,7 +374,7 @@ func (h *HomeState) progress(snap protocol.CreationSnapshot) {
 }
 
 func (r HomeDispatch) config() protocol.SessionConfig {
-	return protocol.SessionConfig{Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking}
+	return protocol.SessionConfig{BotModelOverride: r.BotModelOverride, Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking}
 }
 
 func (r HomeDispatch) arena() protocol.ArenaLaunchRequest {
@@ -380,6 +402,9 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 		}
 		err := s.callOnHost(r.HostID, timeout, func(ctx context.Context, cl *client.Client) error {
 			var err error
+			if r.BotID != "" && !cl.ServerInfo().Features.BotSessions {
+				return incompatible
+			}
 			if len(r.Attachments) > 0 && !cl.ServerInfo().Features.DispatchAttachments {
 				return incompatible
 			}
@@ -394,8 +419,11 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 				var placement *protocol.PlacementRequest
 				if r.Automatic {
 					placement = &protocol.PlacementRequest{}
+					if r.Target != "" {
+						placement.HostRules = protocol.OnlyOn(r.Target)
+					}
 				}
-				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Placement: placement, InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, BaseBranch: r.BaseBranch, InitialSession: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
+				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{BotID: r.BotID, Placement: placement, InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, BaseBranch: r.BaseBranch, InitialSession: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
 			}
 			return err
 		})

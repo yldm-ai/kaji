@@ -39,7 +39,7 @@ func (n Near[T, K]) Render(*core.Scope) core.Node {
 		list.Separator = func(cx *core.Scope) core.Node {
 			margin := core.Edges{Left: plainRowPad}
 			if plain(cx) {
-				margin.Right = plainRowPad - plainPagePad
+				margin.Right = plainRowPad
 			}
 			return core.View{Style: core.Style{Height: core.Pt(1), Margin: margin}, StyleFunc: theme.Filled(ui.ColorsOf(cx).Line)}
 		}

@@ -18,7 +18,7 @@ type openAnswer struct {
 // watchOpenAnswers returns what was written for a question that its session no longer asks to the message box of that session (returnAnswer).
 func (s *AppState) watchOpenAnswers(cx *core.Scope) {
 	cx.Effect(func() {
-		if len(s.QuestionAnswers.Get()) == 0 {
+		if len(s.QuestionAnswers.Get()) == 0 && len(s.QuestionDrafts.Get()) == 0 {
 			return
 		}
 		s.ActiveHostID.Get()
@@ -27,24 +27,25 @@ func (s *AppState) watchOpenAnswers(cx *core.Scope) {
 	})
 }
 
-// noteOpenAnswer remembers question q while the user answers it, when a session of the active host asks it. A question on another host keeps its answer, as that host's sessions come and go with the connection.
-func (s *AppState) noteOpenAnswer(q protocol.SessionQuestionRequest) {
-	if _, ok := s.openAnswers[q.ID]; ok {
+// noteOpenAnswer remembers question questionID while the user answers it, in words or with files, when a session of the active host asks it. A question on another host keeps its answer, as that host's sessions come and go with the connection.
+func (s *AppState) noteOpenAnswer(questionID string) {
+	if _, ok := s.openAnswers[questionID]; ok {
 		return
 	}
 	for _, a := range s.Sessions.GetUntracked() {
-		if asks(a, q.ID) {
+		if i := asked(a, questionID); i >= 0 {
 			if s.openAnswers == nil {
 				s.openAnswers = map[string]openAnswer{}
 			}
-			s.openAnswers[q.ID] = openAnswer{host: s.ActiveHostID.GetUntracked(), sessionID: a.ID, question: q}
+			s.openAnswers[questionID] = openAnswer{host: s.ActiveHostID.GetUntracked(), sessionID: a.ID, question: a.PendingQuestions[i]}
 			return
 		}
 	}
 }
 
-func asks(a protocol.SessionSnapshot, questionID string) bool {
-	return slices.ContainsFunc(a.PendingQuestions, func(q protocol.SessionQuestionRequest) bool { return q.ID == questionID })
+// asked is the place of question questionID among those a waits for, -1 when it does not ask it.
+func asked(a protocol.SessionSnapshot, questionID string) int {
+	return slices.IndexFunc(a.PendingQuestions, func(q protocol.SessionQuestionRequest) bool { return q.ID == questionID })
 }
 
 // returnAnswers returns every answer whose question is gone. A session that is not listed, as while another host shows, says nothing about its questions.
@@ -54,7 +55,7 @@ func (s *AppState) returnAnswers() {
 			continue
 		}
 		i := slices.IndexFunc(s.Sessions.GetUntracked(), func(a protocol.SessionSnapshot) bool { return a.ID == o.sessionID })
-		if i < 0 || asks(s.Sessions.GetUntracked()[i], id) {
+		if i < 0 || asked(s.Sessions.GetUntracked()[i], id) >= 0 {
 			continue
 		}
 		delete(s.openAnswers, id)

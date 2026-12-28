@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"testing"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
@@ -14,7 +16,16 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func buildCaches(ctx context.Context) []string { return gc.BuildCaches(ctx) }
+// accountTemp is the temporary directory of this user, which a test can replace by one of its own.
+var accountTemp = os.TempDir()
+
+// buildCaches returns the build caches of this user, none in a test and in the daemons that it starts: a daemon that a test left behind once removed entries that builds on the same computer were using.
+func buildCaches(ctx context.Context) []string {
+	if testing.Testing() {
+		return nil
+	}
+	return gc.BuildCaches(ctx)
+}
 
 // collectFiles removes unused daemon versions and old temporary files.
 func collectFiles(ctx context.Context, home string, cfg protocol.GCConfig, dryRun bool) ([]protocol.GCItem, error) {
@@ -27,7 +38,7 @@ func collectFiles(ctx context.Context, home string, cfg protocol.GCConfig, dryRu
 		}
 		items = append(items, protocol.GCItem{Kind: kind, Path: v.Dir, Bytes: v.Bytes})
 	}
-	if cfg.TempHours == 0 {
+	if cfg.TempHours == 0 || testing.Testing() && os.TempDir() == accountTemp {
 		return items, err
 	}
 	inUse := func(dir string) ([]fs.FileInfo, error) { return devrelease.RunningIn(ctx, dir) }
