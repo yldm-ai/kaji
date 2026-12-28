@@ -51,7 +51,12 @@ func TerminalQuotes(t *testing.T) {
 	}
 	fixture.ShowDocument(app, "terminal")
 	app.WaitFor("id:terminal-active", 10*time.Second)
-	sayInTerminal(t, app, cl, list[0].ID, "3 failed, 41 passed")
+	term := sayInTerminal(t, app, cl, list[0].ID, "3 failed, 41 passed")
+	// A quote carries the terminal's title, which the shell sets at a moment of its own; a name given to the terminal stays.
+	if _, err := cl.RenameTerminal(context.Background(), term, "Unit tests"); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:terminal-tab-"+term+" >> text:Unit tests", 5*time.Second)
 	app.Press("id:terminal-active-screen")
 	app.Settle()
 	if app.Exists("id:btn-terminal-quote") {
