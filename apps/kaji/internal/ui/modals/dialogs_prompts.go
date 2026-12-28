@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/base"
@@ -14,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 
@@ -45,8 +47,17 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return f.MissingFields(values.Get())
 	}
+	attach := func(field protocol.PromptField, files []state.CardFile) {
+		app.Prompts.AttachFiles(field, files, func(path string) {
+			setValue(field.Name, strings.Join(append(protocol.PromptFieldPaths(values.GetUntracked()[field.Name]), path), "\n"))
+		})
+	}
+	detach := func(field protocol.PromptField, path string) {
+		setValue(field.Name, strings.Join(slices.DeleteFunc(protocol.PromptFieldPaths(values.GetUntracked()[field.Name]), func(p string) bool { return p == path }), "\n"))
+	}
+	ready := func() bool { return len(missing()) == 0 && len(app.Prompts.Sending.Get()) == 0 }
 	submit := func() {
-		if len(core.Untracked(cx, missing)) > 0 {
+		if !core.Untracked(cx, ready) {
 			return
 		}
 		app.Prompts.Submit(values.GetUntracked())
@@ -58,7 +69,7 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return locales.SavedPromptInsert(cx)
 	}
 	if s := sheetViews.Use(cx); s != nil {
-		return s.PromptForm(cx, app, formdata.PromptForm{Values: values.Get, Set: setValue, Missing: missing, Submit: submit, SubmitLabel: submitLabel})
+		return s.PromptForm(cx, app, formdata.PromptForm{Values: values.Get, Set: setValue, Attach: attach, Detach: detach, Missing: missing, Ready: ready, Submit: submit, SubmitLabel: submitLabel})
 	}
 	return motion.Dialog{
 		TestID:    "prompt-form-dialog",
@@ -90,7 +101,17 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				rows := make([]core.Node, 0, len(f.Prompt.Fields))
 				for _, field := range f.Prompt.Fields {
-					rows = append(rows, promptFieldControl(cx, field, func() string { return values.Get()[field.Name] }, func(v string) { setValue(field.Name, v) }))
+					value := func() string { return values.Get()[field.Name] }
+					if field.TakesFiles() {
+						rows = append(rows, promptFilesControl(cx, app, field, value, attach, detach))
+						continue
+					}
+					rows = append(rows, promptFieldControl(cx, field, value, func(v string) { setValue(field.Name, v) }, func(ev core.PasteEvent) {
+						files := state.PastedCardFiles(ev)
+						if to, ok := f.PasteField(values.GetUntracked(), files); ok && len(files) > 0 {
+							attach(to, files)
+						}
+					}))
 				}
 				return core.View{Style: core.Style{Gap: 12}, Children: rows}
 			}),
@@ -107,15 +128,101 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 				TextFunc: submitLabel,
 				Variant:  ui.ButtonPrimary,
 				Size:     ui.SizeSmall,
-				Disabled: func() bool { return len(missing()) > 0 },
+				Disabled: func() bool { return !ready() },
 				OnPress:  submit,
 			},
 		},
 	}
 }
 
-// promptFieldControl is the input for one prompt field, by its type.
-func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() string, set func(string)) core.Node {
+// promptFilesControl is the input for a field that takes files or pictures, which are picked, dropped on it or, for a picture, pasted.
+func promptFilesControl(cx *core.Scope, app *state.AppState, f protocol.PromptField, value func() string, attach func(protocol.PromptField, []state.CardFile), detach func(protocol.PromptField, string)) core.Node {
+	colors := ui.ColorsOf(cx)
+	testID := "prompt-form-field-" + f.Name
+	picture := f.Type == protocol.PromptFieldImage
+	add, icon, options := locales.SavedPromptAddFiles, lucide.Paperclip, core.PickFilesOptions{Multiple: true}
+	if picture {
+		add, icon, options.Types = locales.SavedPromptAddPictures, lucide.Image, []string{"image/*"}
+	}
+	label := f.DisplayLabel()
+	if f.Required {
+		label += " *"
+	}
+	dropping := core.NewSignal(cx, false)
+	cwd := ""
+	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
+		cwd = ws.Cwd
+	}
+	return formdata.ModalField(cx, func() string { return label }, "", core.View{
+		TestID:          testID + "-files",
+		OnFileDragEnter: func() { dropping.Set(true) },
+		OnFileDragLeave: func() { dropping.Set(false) },
+		OnFileDrop: func(uris []string) {
+			dropping.Set(false)
+			attach(f, state.CardFilesAt(uris))
+		},
+		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(6), CornerRadius: 8, BorderWidth: 1},
+		StyleFunc: func() core.Style {
+			if dropping.Get() {
+				return core.Style{BorderColor: colors.Accent(), Background: colors.Raised()}
+			}
+			return core.Style{BorderColor: colors.Border()}
+		},
+		Children: []core.Node{
+			core.Each(func() []string { return protocol.PromptFieldPaths(value()) }, func(path string) string { return path }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+				path := core.Untracked(cx, item)
+				return workspace.ComposerAttachmentChip(cx, app, cwd, app.Prompts.FieldFile(path), nil, func() { detach(f, path) })
+			}),
+			core.Show{When: func() bool { return slices.Contains(app.Prompts.Sending.Get(), f.Name) }, Then: func(cx *core.Scope) core.Node {
+				return ui.Spinner{Size: 14, LineWidth: 2, Tint: colors.Muted}
+			}},
+			motion.Action{
+				TestID:   testID,
+				TextFunc: func() string { return add(cx) },
+				Icon:     icon,
+				Variant:  ui.ButtonGhost,
+				Size:     ui.SizeSmall,
+				OnPress: func() {
+					options.Title = add(cx)
+					cx.PickFiles(options, func(files []core.File, err error) {
+						if err != nil {
+							app.NotifyError(err.Error())
+							return
+						}
+						var picked []state.CardFile
+						for _, file := range files {
+							picked = append(picked, state.CardFile{Path: file.Path})
+						}
+						attach(f, picked)
+					})
+				},
+			},
+			core.Show{When: func() bool { return picture }, Then: func(cx *core.Scope) core.Node {
+				return motion.IconButton{
+					TestID:    testID + "-paste",
+					Icon:      lucide.ClipboardPaste,
+					Size:      26,
+					LabelFunc: func() string { return locales.MenuPaste(cx) },
+					OnPress: func() {
+						cx.ReadClipboardImage(func(img core.ClipboardImage, ok bool, err error) {
+							switch {
+							case err != nil:
+								app.NotifyError(err.Error())
+							case !ok:
+								app.NotifyError(locales.SavedPromptNoPicture(cx))
+							default:
+								attach(f, []state.CardFile{{Name: "pasted.png", MIME: "image/png", Data: img.PNG}})
+							}
+						})
+					},
+				}
+			}},
+		},
+	})
+}
+
+// promptFieldControl is the input for one prompt field, by its type. Files pasted into a text go to paste.
+func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() string, set func(string), paste func(core.PasteEvent)) core.Node {
 	label := f.DisplayLabel()
 	if f.Required {
 		label += " *"
@@ -135,15 +242,25 @@ func promptFieldControl(cx *core.Scope, f protocol.PromptField, value func() str
 	case protocol.PromptFieldSelect:
 		control = motion.Select[string]{TestID: testID, Value: value, OnChange: set, Options: formdata.PromptFieldChoices(f), Label: f.DisplayLabel()}
 	case protocol.PromptFieldMultiline:
-		control = motion.Input{TestID: testID, Value: value, OnChange: set, Multiline: true, Label: f.DisplayLabel(), Style: core.Style{MinHeight: core.Pt(84)}}
+		control = motion.Input{TestID: testID, Value: value, OnChange: set, OnPaste: paste, Multiline: true, Label: f.DisplayLabel(), Style: core.Style{MinHeight: core.Pt(84)}}
 	case protocol.PromptFieldNumber:
 		control = motion.Input{TestID: testID, Value: value, OnChange: set, KeyboardType: core.KeyboardDecimal, Label: f.DisplayLabel(), Invalid: func() bool {
 			v := strings.TrimSpace(value())
 			_, err := strconv.ParseFloat(v, 64)
 			return v != "" && err != nil
 		}}
+	case protocol.PromptFieldDate:
+		control = ui.DatePicker{
+			TestID:    testID,
+			Value:     func() base.DateValue { return formdata.PromptDate(value()) },
+			OnChange:  func(day base.DateValue) { set(formdata.PromptDay(day)) },
+			Presets:   []base.DatePreset{{Label: locales.ChatDayToday(cx), Value: formdata.PromptDate(time.Now().Format(time.DateOnly))}},
+			Cleanable: !f.Required,
+			Label:     f.DisplayLabel(),
+			Style:     core.Style{Width: core.Pct(100)},
+		}
 	default:
-		control = motion.Input{TestID: testID, Value: value, OnChange: set, Label: f.DisplayLabel()}
+		control = motion.Input{TestID: testID, Value: value, OnChange: set, OnPaste: paste, Label: f.DisplayLabel()}
 	}
 	return formdata.ModalField(cx, func() string { return label }, "", control)
 }
@@ -257,6 +374,9 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 			protocol.PromptFieldSelect:    locales.SavedPromptTypeSelect(cx),
 			protocol.PromptFieldBool:      locales.SavedPromptTypeBool(cx),
 			protocol.PromptFieldNumber:    locales.SavedPromptTypeNumber(cx),
+			protocol.PromptFieldDate:      locales.SavedPromptTypeDate(cx),
+			protocol.PromptFieldFile:      locales.SavedPromptTypeFile(cx),
+			protocol.PromptFieldImage:     locales.SavedPromptTypeImage(cx),
 		}
 		out := make([]ui.Option[protocol.PromptFieldType], 0, len(protocol.PromptFieldTypes))
 		for _, t := range protocol.PromptFieldTypes {
@@ -449,9 +569,11 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 											}},
 											core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 												formdata.ModalField(cx, func() string { return locales.SavedPromptFieldType(cx) }, "", motion.Select[protocol.PromptFieldType]{
-													TestID:      "prompt-editor-field-type-" + strconv.Itoa(index()),
-													Value:       func() protocol.PromptFieldType { return field().EffectiveType() },
-													OnChange:    func(v protocol.PromptFieldType) { updateRow(key, func(f *protocol.PromptField) { f.Type = v }) },
+													TestID: "prompt-editor-field-type-" + strconv.Itoa(index()),
+													Value:  func() protocol.PromptFieldType { return field().EffectiveType() },
+													OnChange: func(v protocol.PromptFieldType) {
+														updateRow(key, func(f *protocol.PromptField) { formdata.SetPromptFieldType(f, v) })
+													},
 													OptionsFunc: fieldTypeOptions,
 													Style:       core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)},
 												}),
@@ -476,12 +598,9 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{Direction: core.Row, Gap: 12, AlignItems: core.AlignCenter},
 										Children: []core.Node{
-											core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
-												formdata.ModalField(cx, func() string { return locales.SavedPromptFieldDefault(cx) }, "", motion.Input{
-													Value:    func() string { return field().Default },
-													OnChange: func(v string) { updateRow(key, func(f *protocol.PromptField) { f.Default = v }) },
-												}),
-											}},
+											core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{promptDefaultControl(cx, field, index, func(v string) {
+												updateRow(key, func(f *protocol.PromptField) { f.Default = v })
+											})}},
 											motion.Checkbox{
 												Checked:  func() bool { return field().Required },
 												OnChange: func(v bool) { updateRow(key, func(f *protocol.PromptField) { f.Required = v }) },
@@ -574,6 +693,66 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Size:     ui.SizeSmall,
 				Disabled: func() bool { return saving.Get() || invalid() != "" },
 				OnPress:  save,
+			},
+		},
+	}
+}
+
+// promptDefaultControl edits what a field starts with. A date field starts with no day or with today, and files are always picked.
+func promptDefaultControl(cx *core.Scope, field func() protocol.PromptField, index func() int, set func(string)) core.Node {
+	label := func() string { return locales.SavedPromptFieldDefault(cx) }
+	value := func() string { return field().Default }
+	return core.Show{When: func() bool { f := field(); return !f.TakesFiles() }, Then: func(cx *core.Scope) core.Node {
+		return core.Show{When: func() bool { return field().Type == protocol.PromptFieldDate }, Then: func(cx *core.Scope) core.Node {
+			return formdata.ModalField(cx, label, "", motion.Select[string]{
+				TestID:      "prompt-editor-field-default-" + strconv.Itoa(core.Untracked(cx, index)),
+				Value:       value,
+				OnChange:    set,
+				OptionsFunc: func() []ui.Option[string] { return formdata.PromptDateDefaults(cx, field()) },
+				LabelFunc:   label,
+			})
+		}, Else: func(cx *core.Scope) core.Node {
+			return formdata.ModalField(cx, label, "", motion.Input{Value: value, OnChange: set})
+		}}
+	}}
+}
+
+// promptImportDialog asks before imported prompts take the place of those the host has.
+func promptImportDialog(cx *core.Scope, app *state.AppState) core.Node {
+	pending := app.Prompts.Replacing
+	names := func() []string {
+		if in := pending.Get(); in != nil {
+			return in.Conflicts
+		}
+		return nil
+	}
+	title := func() string { return locales.SavedPromptReplaceTitle(cx, len(names())) }
+	description := func() string { return locales.SavedPromptReplaceDetail(cx, strings.Join(names(), ", ")) }
+	if s := sheetViews.Use(cx); s != nil {
+		return s.PromptImport(cx, app, title, description)
+	}
+	return motion.AlertDialog{
+		TestID:          "prompt-import-dialog",
+		Open:            func() bool { return pending.Get() != nil },
+		TitleFunc:       title,
+		DescriptionFunc: description,
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				pending.Set(nil)
+			}
+		},
+		Actions: []ui.AlertAction{
+			{
+				TextFunc: func() string { return locales.ActionCancel(cx) },
+				Role:     core.AlertCancel,
+				Variant:  ui.ButtonGhost,
+				OnPress:  func() { pending.Set(nil) },
+			},
+			{
+				TestID:   "prompt-import-confirm",
+				TextFunc: func() string { return locales.SavedPromptReplace(cx) },
+				Role:     core.AlertDestructive,
+				OnPress:  app.Prompts.ConfirmReplace,
 			},
 		},
 	}

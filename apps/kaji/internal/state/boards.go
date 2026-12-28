@@ -730,14 +730,27 @@ func (b *BoardsState) AttachFiles(files []CardFile, done func(att protocol.Sessi
 	projectID := core.Untracked(b.app.Scope, b.CurrentProjectID)
 	projects, host := b.app.Projects.GetUntracked(), b.app.ActiveHostID.GetUntracked()
 	i := slices.IndexFunc(projects, func(p protocol.Project) bool { return p.ID == projectID })
+	if i < 0 {
+		for range files {
+			done(protocol.SessionAttachment{}, false)
+		}
+		return
+	}
+	b.app.readFiles(files, func(name, mimeType string) (func([]byte) error, func([]byte) protocol.SessionAttachment) {
+		return b.app.projectUpload(host, projects[i], name, mimeType)
+	}, done)
+}
+
+// readFiles sends files where to says, which returns what copies the bytes of one and the attachment that refers to its copy. done runs on the graph goroutine for each one in the order of files, with false when it could not be copied.
+func (s *AppState) readFiles(files []CardFile, to func(name, mimeType string) (send func([]byte) error, attachment func([]byte) protocol.SessionAttachment), done func(att protocol.SessionAttachment, ok bool)) {
 	var copies []func()
 	for _, f := range files {
-		if i < 0 || f.Path == "" && len(f.Data) == 0 || f.Path != "" && !b.app.checkUploadSize(f.Path) {
+		if f.Path == "" && len(f.Data) == 0 || f.Path != "" && !s.checkUploadSize(f.Path) {
 			done(protocol.SessionAttachment{}, false)
 			continue
 		}
 		name := cmp.Or(f.Name, filepath.Base(f.Path))
-		send, attachment := b.app.projectUpload(host, projects[i], name, cmp.Or(f.MIME, mime.TypeByExtension(filepath.Ext(name)), "application/octet-stream"))
+		send, attachment := to(name, cmp.Or(f.MIME, mime.TypeByExtension(filepath.Ext(name)), "application/octet-stream"))
 		copies = append(copies, func() {
 			data, err := f.Data, error(nil)
 			if f.Path != "" {
@@ -746,9 +759,9 @@ func (b *BoardsState) AttachFiles(files []CardFile, done func(att protocol.Sessi
 			if err == nil {
 				err = send(data)
 			}
-			b.app.Scope.Post(func() {
+			s.Scope.Post(func() {
 				if err != nil {
-					b.app.NotifyError(err.Error())
+					s.NotifyError(err.Error())
 					done(protocol.SessionAttachment{}, false)
 					return
 				}

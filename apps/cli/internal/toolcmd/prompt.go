@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -21,8 +23,8 @@ import (
 
 // NewPromptCmd manages saved prompts: named, reusable prompt templates the composer, sessions and this command share.
 func NewPromptCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "prompt", Aliases: []string{"prompts"}, Short: "List, show, run and edit saved prompts"}
-	cmd.AddCommand(newPromptListCmd(), newPromptShowCmd(), newPromptRunCmd(), newPromptEditCmd(), newPromptMoveCmd(), newPromptResetCmd())
+	cmd := &cobra.Command{Use: "prompt", Aliases: []string{"prompts"}, Short: "List, show, run, edit, export and import saved prompts"}
+	cmd.AddCommand(newPromptListCmd(), newPromptShowCmd(), newPromptRunCmd(), newPromptEditCmd(), newPromptMoveCmd(), newPromptResetCmd(), newPromptExportCmd(), newPromptImportCmd())
 	return cmd
 }
 
@@ -144,7 +146,7 @@ func newPromptShowCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&workspaceID, "workspace", "", "Resolve the name in this workspace, so its repository prompts win")
-	f.StringArrayVar(&fieldPairs, "field", nil, "Field value as key=value, repeatable (with --render)")
+	f.StringArrayVar(&fieldPairs, "field", nil, "Field value as key=value, repeatable (with --render); for a file or picture field a path in the workspace")
 	f.BoolVar(&render, "render", false, "Print the rendered text instead of the template")
 	return cmd
 }
@@ -169,7 +171,10 @@ func newPromptRunCmd() *cobra.Command {
 				return errors.New("--new needs --workspace")
 			}
 			req := protocol.PromptRunRequest{Name: args[0], SessionID: sessionID, WorkspaceID: workspaceID, NewSession: newSession, Fields: fields, ActiveTurnBehavior: behavior}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout+time.Duration(len(fieldPairs))*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				if err := sendFieldFiles(ctx, cl, &req, fieldPairs); err != nil {
+					return err
+				}
 				res, err := cl.RunPrompt(ctx, req)
 				if err != nil {
 					return err
@@ -189,7 +194,7 @@ func newPromptRunCmd() *cobra.Command {
 	cmdutil.SessionFlag(cmd, &sessionID, "Session to send the prompt to")
 	f.StringVar(&workspaceID, "workspace", "", "Workspace to start the new session in (with --new)")
 	f.BoolVar(&newSession, "new", false, "Start a new session with the prompt's provider, model and mode")
-	f.StringArrayVar(&fieldPairs, "field", nil, "Field value as key=value, repeatable")
+	f.StringArrayVar(&fieldPairs, "field", nil, "Field value as key=value, repeatable; for a file or picture field a file on this computer, once for each file")
 	f.StringVar(&behavior, "behavior", "", "For a running session: queue (default), steer or interrupt")
 	return cmd
 }
@@ -331,6 +336,163 @@ func parseFieldPairs(pairs []string) (map[string]string, error) {
 		out[strings.TrimSpace(k)] = v
 	}
 	return out, nil
+}
+
+// sendFieldFiles copies the files of this computer that pairs names for req's file and picture fields to where the prompt runs, and puts their paths there into the fields.
+func sendFieldFiles(ctx context.Context, cl *client.Client, req *protocol.PromptRunRequest, pairs []string) error {
+	if len(pairs) == 0 {
+		return nil
+	}
+	workspaceID, dir := req.WorkspaceID, ""
+	if req.SessionID != "" {
+		s, err := cmdutil.ResolveSession(ctx, cl, req.SessionID)
+		if err != nil {
+			return err
+		}
+		workspaceID, dir = s.WorkspaceID, s.Cwd
+	}
+	p, err := findPrompt(ctx, cl, workspaceID, req.Name)
+	if err != nil {
+		return err
+	}
+	for _, f := range p.Fields {
+		if !f.TakesFiles() {
+			continue
+		}
+		var paths []string
+		for _, kv := range pairs {
+			if k, v, _ := strings.Cut(kv, "="); strings.TrimSpace(k) == f.Name && v != "" {
+				paths = append(paths, v)
+			}
+		}
+		files, err := cmdutil.ReadFiles("--field "+f.Name, paths, f.Type == protocol.PromptFieldImage)
+		if err != nil {
+			return err
+		}
+		if len(files) == 0 {
+			continue
+		}
+		if dir == "" {
+			ws, err := cmdutil.FindWorkspace(ctx, cl, workspaceID)
+			if err != nil {
+				return err
+			}
+			dir = ws.Cwd
+		}
+		sent, err := cmdutil.Upload(ctx, cl, dir, files)
+		if err != nil {
+			return err
+		}
+		paths = paths[:0]
+		for _, a := range sent {
+			paths = append(paths, a.Path)
+		}
+		req.Fields[f.Name] = strings.Join(paths, "\n")
+	}
+	return nil
+}
+
+func newPromptExportCmd() *cobra.Command {
+	var workspaceID, dir string
+	var force bool
+	cmd := &cobra.Command{
+		Use:   "export [name...]",
+		Short: "Write saved prompts as Markdown files, by default all of this host's own; the files also work in a repository's .kaji/prompts",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				names := slices.Clone(args)
+				if len(names) == 0 {
+					resp, err := cl.ListPrompts(ctx, "")
+					if err != nil {
+						return err
+					}
+					for _, p := range resp.Prompts {
+						if p.Scope == protocol.PromptScopeDaemon {
+							names = append(names, p.Name)
+						}
+					}
+					if len(names) == 0 {
+						return errors.New("this host has no prompts of its own; name a built-in one to export it")
+					}
+				}
+				// All of them are here before the first one is written.
+				var files []protocol.PromptFile
+				for _, name := range names {
+					f, err := cl.ExportPrompt(ctx, name, workspaceID)
+					if err != nil {
+						return err
+					}
+					files = append(files, f)
+				}
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					return err
+				}
+				var paths []string
+				for _, f := range files {
+					path := filepath.Join(dir, filepath.Base(f.Name))
+					if _, err := os.Lstat(path); err == nil && !force {
+						return fmt.Errorf("nothing was written: %s exists, and --force replaces it", path)
+					}
+					paths = append(paths, path)
+				}
+				for i, f := range files {
+					if err := os.WriteFile(paths[i], []byte(f.Content), 0o644); err != nil {
+						return err
+					}
+				}
+				cmdutil.PrintOutput(paths, func() { fmt.Println(strings.Join(paths, "\n")) })
+				return nil
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&workspaceID, "workspace", "", "Resolve the names in this workspace, so its repository prompts win")
+	f.StringVar(&dir, "dir", ".", "Directory the files go into")
+	f.BoolVar(&force, "force", false, "Replace files that exist")
+	return cmd
+}
+
+func newPromptImportCmd() *cobra.Command {
+	var replace bool
+	cmd := &cobra.Command{
+		Use:   "import <file...>",
+		Short: "Add prompt files to this host's saved prompts, all of them or none; the name of a file is the prompt's",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var files []protocol.PromptFile
+			for _, path := range args {
+				st, err := os.Stat(path)
+				if err != nil {
+					return err
+				}
+				if st.Size() > protocol.PromptFileMaxBytes {
+					return fmt.Errorf("%s is larger than the %s of a prompt file", path, protocol.FormatBytes(protocol.PromptFileMaxBytes))
+				}
+				b, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				files = append(files, protocol.PromptFile{Name: filepath.Base(path), Content: string(b)})
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				resp, err := cl.ImportPrompts(ctx, files, replace)
+				if err != nil {
+					return err
+				}
+				if len(resp.Conflicts) > 0 {
+					return fmt.Errorf("nothing was imported: this host has %s already; --replace takes the files instead", strings.Join(resp.Conflicts, ", "))
+				}
+				cmdutil.PrintOutput(resp.Prompts, func() {
+					for _, p := range resp.Prompts {
+						fmt.Printf("Saved %s\n", p.Name)
+					}
+				})
+				return nil
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&replace, "replace", false, "Take the place of prompts of the same name")
+	return cmd
 }
 
 func describePromptScope(p protocol.SavedPrompt) string {

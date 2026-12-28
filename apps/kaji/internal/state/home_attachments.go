@@ -122,20 +122,24 @@ func (h *HomeState) upload(name, mimeType string, data []byte, local string) {
 // projectUpload copies a file to the uploads of project p on the computer host, for work that has no working directory yet: send copies what the file holds, and attachment refers to the copy.
 func (s *AppState) projectUpload(host string, p protocol.Project, name, mimeType string) (send func([]byte) error, attachment func([]byte) protocol.SessionAttachment) {
 	// Keep the original name for display, but never overwrite another draft's bytes.
-	rel := protocol.AttachmentUploadPath(uuid.NewString() + "-" + filepath.Base(name))
+	return s.uploadTo(host, p.ID, p.Path, protocol.AttachmentUploadPath(uuid.NewString()+"-"+filepath.Base(name)), name, mimeType)
+}
+
+// uploadTo copies a file to rel in the directory dir of a project on the computer host, as projectUpload does.
+func (s *AppState) uploadTo(host, projectID, dir, rel, name, mimeType string) (send func([]byte) error, attachment func([]byte) protocol.SessionAttachment) {
 	limit := locales.ComposerAttachmentTooLarge(s.Scope, name, formatMegabytes(FileUploadMaxBytes))
-	call := s.callFor(host, p.ID)
+	call := s.callFor(host, projectID)
 	send = func(data []byte) error {
 		if len(data) > FileUploadMaxBytes {
 			return errors.New(limit)
 		}
 		return call(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-			return cl.UploadFile(ctx, p.Path, rel, mimeType, data)
+			return cl.UploadFile(ctx, dir, rel, mimeType, data)
 		})
 	}
 	return send, func(data []byte) protocol.SessionAttachment {
 		// A worktree or arena lane has a different working directory. Reference the host's project upload by its full path.
-		att := attachmentFor(name, mimeType, JoinHostPath(p.Path, rel), data)
+		att := attachmentFor(name, mimeType, JoinHostPath(dir, rel), data)
 		att.Data = ""
 		return att
 	}

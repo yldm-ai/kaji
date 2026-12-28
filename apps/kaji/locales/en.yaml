@@ -6300,6 +6300,38 @@ savedPromptResetTitle:
   message: "Reset {name} to the default?"
 savedPromptResetDescription:
   message: Your edits to this built-in prompt are discarded.
+savedPromptTypeDate:
+  message: "Date"
+savedPromptTypeFile:
+  message: "File"
+savedPromptTypeImage:
+  message: "Picture"
+savedPromptAddFiles:
+  message: "Add files"
+savedPromptAddPictures:
+  message: "Add pictures"
+savedPromptNotPicture:
+  message: "{name} is not a picture"
+savedPromptNoPicture:
+  message: There is no picture in the clipboard
+savedPromptDefaultNone:
+  message: "None"
+savedPromptExport:
+  message: "Save as file"
+savedPromptImport:
+  message: "Import"
+savedPromptImported:
+  message: "{count, plural, one {Imported # prompt} other {Imported # prompts}}"
+savedPromptImportFailed:
+  message: "Nothing was imported: {error}"
+savedPromptFileTooLarge:
+  message: "{name} is larger than the {limit} of a prompt file"
+savedPromptReplaceTitle:
+  message: "{count, plural, one {Replace # prompt?} other {Replace # prompts?}}"
+savedPromptReplaceDetail:
+  message: "This host already has {names}. The files take their place."
+savedPromptReplace:
+  message: "Replace"
 promptLinkHiddenStripped:
   message: "{count, plural, one {Removed # hidden character from the linked prompt} other {Removed # hidden characters from the linked prompt}}"
 promptLinkTooLong:

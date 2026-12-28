@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// handlePromptsRPC serves the saved prompt library: list the prompts a workspace can use, edit the daemon's own, and render or run one. Edits push MsgPromptsChangedEvent so every client lists the library again.
+// handlePromptsRPC serves the saved prompt library: list the prompts a workspace can use, edit the daemon's own, render or run one, and export and import them as files. Edits push MsgPromptsChangedEvent so every client lists the library again.
 func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgPromptListReq:
@@ -70,6 +70,25 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		resp, err := d.prompts.Run(ctx, req, prompts.RunOptions{})
 		d.sendSessionReply(client, protocol.MsgPromptRunResp, sm.RequestID, resp, err)
 		d.wakeOnUserInput(resp.Session, err, resp.Text)
+	case protocol.MsgPromptExportReq:
+		var req protocol.PromptExportRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgPromptExportResp, sm.RequestID, nil, err)
+			return true
+		}
+		file, err := d.prompts.Export(req)
+		d.sendSessionReply(client, protocol.MsgPromptExportResp, sm.RequestID, file, err)
+	case protocol.MsgPromptImportReq:
+		var req protocol.PromptImportRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgPromptImportResp, sm.RequestID, nil, err)
+			return true
+		}
+		resp, err := d.prompts.Import(req)
+		d.sendSessionReply(client, protocol.MsgPromptImportResp, sm.RequestID, resp, err)
+		if len(resp.Prompts) > 0 {
+			d.broadcastSessionEvent(protocol.MsgPromptsChangedEvent, struct{}{})
+		}
 	default:
 		return false
 	}
