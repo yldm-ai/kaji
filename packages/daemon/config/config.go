@@ -161,6 +161,20 @@ func Open(homeDir string) (*Manager, error) {
 	return m, nil
 }
 
+// Exists reports whether there is a Kaji home at homeDir, which Open would otherwise make.
+func Exists(homeDir string) bool {
+	resolved, err := ResolveHomeDir(homeDir)
+	if err != nil {
+		return false
+	}
+	for _, name := range []string{"config.yaml", "kaji.db"} {
+		if _, err := os.Stat(filepath.Join(resolved, name)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // OpenRecords gives access to the PID record and the log of a home without its settings, so a daemon can be found and stopped even when this version cannot read its config.
 func OpenRecords(homeDir string) (*Manager, error) {
 	resolved, err := ResolveHomeDir(homeDir)

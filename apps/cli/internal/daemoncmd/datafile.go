@@ -29,7 +29,7 @@ func newDaemonExportCmd() *cobra.Command {
 		Long:  "Write the projects, sessions, conversations, schedules, bots, settings and saved keys to one file. It is always encrypted with a password you choose, because it holds your keys: without the password nobody can open it, and it cannot be recovered. The daemon may be running.\n\nWhat belongs to this computer is not in it: the daemon's identity and password, paired devices, connected computers, plugins and the files of your projects. Skills are not in it either; they are in folders other agents use too.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			mgr, err := OpenLocalConfig("daemon export")
+			mgr, err := OpenExistingConfig("daemon export")
 			if err != nil {
 				return err
 			}
