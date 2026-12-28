@@ -1437,7 +1437,7 @@ func botGroupSettingsTab(
 								TextFunc: func() string { return locales.BotsNewBot(cx) },
 								Variant:  ui.ButtonSecondary,
 								Size:     ui.SizeSmall,
-								OnPress:  func() { app.Bots.OpenNewBot("templates") },
+								OnPress:  func() { app.Bots.OpenNewGroupBot(app.Bots.SelectedGroupID.GetUntracked()) },
 							},
 						},
 					},
@@ -1453,9 +1453,9 @@ func botGroupSettingsTab(
 									}
 									return motion.Button{
 										TestID:    "bot-group-toggle-member-" + b0.Handle,
-										LabelFunc: func() string { return "@" + item().Handle },
+										LabelFunc: func() string { return "@" + item().Handle + ", " + screens.BotModel(app, item()) },
 										OnPress:   func(core.PressEvent) { toggleGroupMember(item().ID) },
-										Style:     core.Style{Padding: core.Symmetric(6, 12), CornerRadius: 10, BorderWidth: 1},
+										Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 12), CornerRadius: 10, BorderWidth: 1},
 										StyleFunc: func() core.Style {
 											if inGroup() {
 												return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent(), Color: colors.Text()}
@@ -1471,6 +1471,11 @@ func botGroupSettingsTab(
 													return "+ " + item().Name + " (@" + item().Handle + ")"
 												},
 												Style: core.Style{FontSize: 12.5},
+											},
+											core.Text{
+												ContentFunc: func() string { return screens.BotModel(app, item()) },
+												Style:       core.Style{FontSize: 11},
+												StyleFunc:   theme.Colored(colors.Faint),
 											},
 										},
 									}

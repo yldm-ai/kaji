@@ -806,7 +806,9 @@ type ProviderUserConf struct {
 	// HasSecret tells a client, which never gets Env, that one of ProviderSecretEnvs is saved. The daemon ignores it in what it is sent.
 	HasSecret bool `json:"hasSecret,omitempty" yaml:"-"`
 	// HeaderNames are the names of the headers in KajiAgentHeadersEnv, for the same reason.
-	HeaderNames      []string               `json:"headerNames,omitempty" yaml:"-"`
+	HeaderNames []string `json:"headerNames,omitempty" yaml:"-"`
+	// HasSearchKey tells it that KajiAgentSearchKeyEnv is saved.
+	HasSearchKey     bool                   `json:"hasSearchKey,omitempty" yaml:"-"`
 	Models           []ProviderProfileModel `json:"models,omitempty" yaml:"models,omitempty"`                      // replaces discovered models
 	AdditionalModels []ProviderProfileModel `json:"additionalModels,omitempty" yaml:"additional_models,omitempty"` // merged into discovered models by id
 	// ModelFacts are what the user says of models, by their IDs.

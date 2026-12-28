@@ -143,6 +143,7 @@ func TestKajiAgentWorker(t *testing.T)             { chat.AgentWorker(t) }
 func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
 func TestKajiUnreadHistoryIsNotEmpty(t *testing.T) { chat.UnreadHistoryIsNotEmpty(t) }
 func TestKajiTimelineHistoryWindow(t *testing.T)   { chat.TimelineHistoryWindow(t) }
+func TestKajiConversationPicture(t *testing.T)     { chat.ConversationPicture(t) }
 func TestKajiFindInOlderTurns(t *testing.T)        { chat.FindInOlderTurns(t) }
 func TestKajiOpenAnOldSearchMatch(t *testing.T)    { chat.OpenAnOldSearchMatch(t) }
 func TestKajiRewindShowsFiles(t *testing.T)        { chat.RewindShowsFiles(t) }

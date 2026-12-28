@@ -2502,6 +2502,12 @@ func (c *Client) DownloadFile(ctx context.Context, cwd, relPath string) ([]byte,
 	return data, err
 }
 
+// DownloadPicture downloads the picture cwd/relPath to show it. One with a side longer than maxSide comes smaller, except from a host that does not do this yet.
+func (c *Client) DownloadPicture(ctx context.Context, cwd, relPath string, maxSide int) ([]byte, error) {
+	data, _, err := c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, MaxSide: maxSide})
+	return data, err
+}
+
 // DownloadFileRange reads up to length bytes of cwd/relPath from offset on, at most protocol.MaxFileDownloadBytes, and returns the size of the whole file with them. The host has to advertise ServerFeatures.FileRanges.
 func (c *Client) DownloadFileRange(ctx context.Context, cwd, relPath string, offset, length int64) (data []byte, size int64, err error) {
 	return c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Offset: offset, Length: length})

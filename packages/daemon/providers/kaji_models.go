@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,8 @@ type kajiListed struct {
 	window int64
 	// price is nil when the list does not say.
 	price *builtin.ModelPricing
+	// pictures says whether the model takes pictures, nil when the list does not say.
+	pictures *bool
 }
 
 // kajiLists are the model lists this process got, by service.
@@ -207,12 +210,52 @@ func (m *kajiListed) describe(entry json.RawMessage) {
 		} `json:"metadata"` // DeepInfra
 	}
 	_ = json.Unmarshal(entry, &d)
+	m.pictures = kajiListedPictures(entry)
 	m.window = max(0, cmp.Or(d.MaxInputTokens, d.ContextLength, d.ContextWindow, d.MaxContextLength, d.MaxModelLen, d.Metadata.ContextLength))
 	pricing := d.Pricing
 	if len(pricing) == 0 {
 		pricing = d.Metadata.Pricing
 	}
 	m.price = kajiListedPrice(pricing)
+}
+
+// kajiListedPictures reads whether a model in a service's list takes pictures, nil when it does not tell.
+func kajiListedPictures(entry json.RawMessage) *bool {
+	var anthropic struct {
+		Capabilities struct {
+			ImageInput struct {
+				Supported *bool `json:"supported"`
+			} `json:"image_input"`
+		} `json:"capabilities"`
+	}
+	var mistral struct {
+		Capabilities struct {
+			Vision *bool `json:"vision"`
+		} `json:"capabilities"`
+	}
+	var openRouter struct {
+		Architecture struct {
+			Input []string `json:"input_modalities"`
+		} `json:"architecture"`
+	}
+	var vercel struct {
+		Modalities struct {
+			Input []string `json:"input"`
+		} `json:"modalities"`
+	}
+	// Each reads its own words, so that another service's meaning of one of them spoils no other.
+	for _, words := range []any{&anthropic, &mistral, &openRouter, &vercel} {
+		_ = json.Unmarshal(entry, words)
+	}
+	if told := cmp.Or(anthropic.Capabilities.ImageInput.Supported, mistral.Capabilities.Vision); told != nil {
+		return told
+	}
+	for _, kinds := range [][]string{openRouter.Architecture.Input, vercel.Modalities.Input} {
+		if len(kinds) > 0 {
+			return new(slices.Contains(kinds, "image"))
+		}
+	}
+	return nil
 }
 
 // kajiListedPrice reads the prices of a model in a service's list, nil when they do not tell what its tokens cost.
@@ -300,6 +343,7 @@ func (s kajiService) models(ctx context.Context) ([]protocol.AgentModelDefinitio
 		if m.price != nil {
 			def.Price = kajiModelPrice(*m.price)
 		}
+		def.Pictures = m.pictures
 		out = append(out, def)
 	}
 	return out, nil
@@ -309,8 +353,8 @@ func kajiModelPrice(p builtin.ModelPricing) *protocol.ModelPrice {
 	return &protocol.ModelPrice{Input: p.Input, Output: p.Output, CachedInput: p.CachedRead, CacheWrite: p.CacheWrite}
 }
 
-// knownModel completes config with the context and the price of its model: what the user entered comes first, then what the service tells. What stays empty the agent looks up in its own catalog.
-func (p *KajiProvider) knownModel(ctx context.Context, svc kajiService, config *builtin.ModelConfig, free bool) {
+// knownModel completes config with the context and the price of its model, and with whether it takes pictures, when the turn has some: what the user entered comes first, then what the service tells. A price that stays empty the agent looks up in its own catalog, and a model of which nobody knows gets the pictures.
+func (p *KajiProvider) knownModel(ctx context.Context, svc kajiService, config *builtin.ModelConfig, ollama ollamaModel, hasPictures bool) {
 	own := p.conf.ModelFacts[config.Model]
 	if n := int64(own.ContextWindow); n > 0 && (config.ContextWindow == 0 || n < config.ContextWindow) {
 		config.ContextWindow = n
@@ -318,11 +362,13 @@ func (p *KajiProvider) knownModel(ctx context.Context, svc kajiService, config *
 	if e := own.Price; e != nil {
 		config.Pricing = &builtin.ModelPricing{Input: e.Input, Output: e.Output, CachedRead: cmp.Or(e.CachedInput, e.Input), CacheWrite: cmp.Or(e.CacheWrite, e.Input)}
 	}
-	if config.Pricing == nil && free {
+	if config.Pricing == nil && ollama.free {
 		config.Pricing = &builtin.ModelPricing{}
 	}
-	// The list of Ollama tells neither.
-	if config.Pricing != nil && config.ContextWindow > 0 || config.Provider == "ollama" {
+	pictures := cmp.Or(own.Pictures, ollama.pictures)
+	defer func() { config.Images = pictures == nil || *pictures }()
+	// The list of Ollama tells none of it.
+	if config.Pricing != nil && config.ContextWindow > 0 && (pictures != nil || !hasPictures) || ollama.is {
 		return
 	}
 	if spec, ok := builtin.LookupModelSpec("", config.Model); ok && svc.baseURL == "" && spec.ContextWindow > 0 && spec.Pricing != (builtin.ModelPricing{}) {
@@ -336,4 +382,5 @@ func (p *KajiProvider) knownModel(ctx context.Context, svc kajiService, config *
 	if config.Pricing == nil {
 		config.Pricing = listed.price
 	}
+	pictures = cmp.Or(pictures, listed.pictures)
 }

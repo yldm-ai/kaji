@@ -596,6 +596,8 @@ type AppState struct {
 	ContentSearch *ContentSearchState
 	// SessionFiles is the list of files a session wrote or edited.
 	SessionFiles *SessionFilesState
+	// ChatPicture makes a picture of messages of a conversation.
+	ChatPicture *ChatPictureState
 	// Rewind says what going back to a message would do to the files.
 	Rewind *RewindPreviewState
 
@@ -1090,6 +1092,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.SessionFiles = newSessionFilesState(cx, s)
+	s.ChatPicture = newChatPictureState(cx, s)
 	s.Rewind = newRewindPreviewState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
