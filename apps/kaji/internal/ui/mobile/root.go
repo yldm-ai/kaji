@@ -65,6 +65,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	// Start with the team unless WatchReturn restores an interrupted conversation.
 	stack.SelectMobileTab(navigation.MobileTabTeam)
 	motion.Flat.Provide(cx, func() bool { return true })
+	phone.ProvideOverlays(cx)
 	approot.FollowPreferences(cx, app, palette.PhoneTheme)
 
 	welcome(cx, app)

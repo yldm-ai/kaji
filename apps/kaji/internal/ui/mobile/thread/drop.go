@@ -19,7 +19,7 @@ func (t *phoneThread) dropTarget(cx *core.Scope, page core.View) core.Node {
 	}
 	page.Children = append(page.Children, core.Show{When: over.Get, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "thread-drop", PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Right: core.Pt(8), Bottom: core.Pt(8), Left: core.Pt(8), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10, BorderWidth: 2}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: func() core.Style {
-			return core.Style{Background: t.colors.Surface(), BorderColor: t.colors.AccentFill()}
+			return phone.SheetStyle(cx, t.colors).Merge(core.Style{BorderColor: t.colors.AccentFill()})
 		}, Children: []core.Node{
 			theme.Icon(lucide.Paperclip, 28, t.colors.Text),
 			phone.Label(func() string { return locales.ChatDropFilesTitle(cx) }, phone.TypeButton, t.colors.Text, 0),

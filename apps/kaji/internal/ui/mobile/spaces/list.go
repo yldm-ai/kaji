@@ -437,6 +437,15 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 		cx.AfterFunc(800*time.Millisecond, func() { refreshing.Set(false) })
 	}
 	page = hand.Scrolls(page)
+	if phone.SystemBars(cx) {
+		if page.Ref == nil {
+			page.Ref = &core.Ref{}
+		}
+		return core.Group{
+			phoneLabelFilter(cx, app),
+			phone.Foot(cx, page.Ref, func(*core.Scope) core.Node { return page }, core.Show{When: choosing, Then: func(cx *core.Scope) core.Node { return phoneSelection(cx, app, order.Get, endSelection) }}),
+		}
+	}
 	return core.Group{
 		phoneLabelFilter(cx, app),
 		page,
@@ -453,7 +462,7 @@ func phoneSection(cx *core.Scope, app *state.AppState, item func() state.Sidebar
 	return core.Show{When: func() bool { return len(item().Workspaces) > 0 }, Then: func(cx *core.Scope) core.Node {
 		header := phoneHead(cx, app, item, collapsed)
 		if item().Kind == "project" && item().ProjectID != "" && !app.ShowArchived.GetUntracked() {
-			header = ui.ContextMenu{Trigger: header, Children: []core.Node{motion.MenuItem{
+			header = motion.ContextMenu{Trigger: header, Children: []core.Node{motion.MenuItem{
 				TextFunc: func() string { return locales.ShellArchiveProject(cx) }, Icon: lucide.FolderArchive,
 				OnSelect: func() { sh.ArchiveProjectWorkspaces(item().ProjectID) },
 			}}}
@@ -705,7 +714,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		},
 	}
 	bucket := core.NewMemo(cx, func() string { return summary().Bucket }).Get
-	return ui.ContextMenu{
+	return motion.ContextMenu{
 		Open: menuOpen.Get, OnOpenChange: func(o bool, _ base.Reason) { menuOpen.Set(o) },
 		Trigger:  phoneSwipe(cx, app, item, l.swipes, choosing, body),
 		Children: sidebar.RowMenu(cx, app, item, bucket, summary, l.idx),
@@ -950,7 +959,7 @@ func phoneHostRows(cx *core.Scope, app *state.AppState, host func() state.HostGr
 			key := item().HostID + "-" + item().Workspace.ID
 			canMirror := func() bool { return app.Mirror.CanMirror(item().ServerID) }
 			menuOpen := core.NewSignal(cx, false)
-			return core.Group{ui.ContextMenu{
+			return core.Group{motion.ContextMenu{
 				Open: func() bool { return menuOpen.Get() && canMirror() }, OnOpenChange: func(o bool, _ base.Reason) { menuOpen.Set(o) },
 				Trigger: base.Button{
 					TestID:      "host-ws-row-" + key,
@@ -1019,9 +1028,17 @@ func phoneSelection(cx *core.Scope, app *state.AppState, order func() []string, 
 	button := func(id string, icon phone.Icon, label func() string, disabled func() bool, press func()) core.Node {
 		return phone.IconButton{TestID: id, Icon: icon, Label: label, Disabled: disabled, OnPress: press}
 	}
-	return core.View{TestID: "sidebar-selection-bar", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(52), Padding: core.Edges{Left: phone.Inset, Right: 4}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
-		return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
-	}, Children: []core.Node{
+	bar := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(52), Padding: core.Edges{Left: phone.Inset, Right: 4}, FlexShrink: core.NoShrink}
+	look := func() core.Style { return phone.GlassStyle(cx, colors) }
+	if phone.SystemBars(cx) {
+		bar = bar.Merge(core.Style{Margin: core.Edges{Left: phone.DeckInset, Right: phone.DeckInset, Bottom: 8}}).Merge(phone.Rounded(26))
+	} else {
+		bar.PaddingEnv, bar.Borders = core.EnvEdges{Bottom: core.EnvSafeArea}, core.Edges{Top: 1}
+		look = func() core.Style {
+			return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
+		}
+	}
+	return core.View{TestID: "sidebar-selection-bar", Style: bar, StyleFunc: look, Children: []core.Node{
 		phone.Label(func() string { return locales.ShellSelectedCount(cx, len(sh.SelectedWorkspaceIDs.Get())) }, phone.TypeButton.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
 		button("btn-selection-all", lucide.CheckCheck, func() string { return locales.ShellSelectAll(cx) }, nil, func() { sh.SelectAllWorkspaces(core.Untracked(cx, order)) }),
 		sidebar.SelectionMenu(cx, app, core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Ellipsis, 22, colors.Muted)}}),

@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -67,7 +68,7 @@ func (t *phoneThread) restack(cx *core.Scope, row func() protocol.TimelineRow) c
 				}},
 			}}
 		}},
-		ui.AlertDialog{TestID: "restack-reset-dialog", Open: confirm.Get, OnOpenChange: func(v bool, _ base.Reason) { confirm.Set(v) }, TitleFunc: reviewdata.Saying(cx, locales.GitRestackResetTitle), DescriptionFunc: card.ResetDescription, Actions: []ui.AlertAction{
+		motion.AlertDialog{TestID: "restack-reset-dialog", Open: confirm.Get, OnOpenChange: func(v bool, _ base.Reason) { confirm.Set(v) }, TitleFunc: reviewdata.Saying(cx, locales.GitRestackResetTitle), DescriptionFunc: card.ResetDescription, Actions: []ui.AlertAction{
 			{TestID: "restack-reset-cancel", Role: core.AlertCancel, Variant: ui.ButtonOutline, TextFunc: reviewdata.Saying(cx, locales.ActionCancel)},
 			{TestID: "restack-reset-confirm", Role: core.AlertDestructive, TextFunc: reviewdata.Saying(cx, locales.GitRestackReset), OnPress: func() { card.Resolve(protocol.RestackActionReset) }},
 		}},
