@@ -90,7 +90,7 @@ func TestUndoBringsARemovedAttachmentBack(t *testing.T) {
 	})
 	app.Settle()
 	const chip = "id:session-attachments >> text:notes.txt"
-	app.Press("id:session-attachments >> role:button Remove attachment")
+	app.Press("id:session-attachments >> label:Remove attachment")
 	app.Settle()
 	if app.Exists(chip) {
 		t.Fatal("the attachment is still there")
