@@ -736,6 +736,8 @@ type HomeState struct {
 	worktreeChosen bool
 	// Automatic lets the daemon choose the host of a task with its own worktree (Placed).
 	Automatic *core.Persisted[bool]
+	// target is the serverId of the host the user chose for the next task (SendTo), "" for none.
+	target *core.Signal[string]
 	// Count is how many sessions a dispatched task starts: more than one launches an arena of that many lanes.
 	Count *core.Signal[int]
 	// Config is the new session's provider, model and mode; it follows the create-session preferences until the user picks.
@@ -799,6 +801,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		pendingProject: core.NewSignal(cx, ""),
 		Worktree:       core.NewSignal(cx, false),
 		Automatic:      core.NewPersisted(cx, "kaji.home.automatic-host", true, core.PersistOptions{}),
+		target:         core.NewSignal(cx, ""),
 		Count:          core.NewSignal(cx, 1),
 		Config:         core.NewSignalFunc(cx, protocol.SessionConfig{}, nil),
 		selected:       core.NewSignal(cx, ""),
@@ -946,7 +949,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		s.Chat.Preferences.Get()
 		own := agent.Get()
 		bot := s.Bots.SessionBot()
-		single := h.Count.Get() == 1 && !h.Placed()
+		single := h.Count.Get() == 1 && !h.Away()
 		cx.Untrack(func() {
 			if !h.configChosen {
 				if bot != nil && single && !projectAgentFirst(bot, own) {
@@ -1575,13 +1578,40 @@ func (h *HomeState) CanPlace() bool {
 	return p != nil && p.IsGitRepo && slices.ContainsFunc(h.app.HubHosts.Get(), func(c protocol.ConnectedHost) bool { return !c.Disabled })
 }
 
-// Placed reports whether the daemon chooses the host of the next task (tracked). A task that works in the project folder itself, or as an arena beside others, stays on the active host.
+// Placed reports whether the active daemon passes the next task on, to the host it chooses or the one the user chose (Target) (tracked). A task that works in the project folder itself, or as an arena beside others, stays on the active host.
 func (h *HomeState) Placed() bool {
-	return h.CanPlace() && h.Automatic.Get() && h.Worktree.Get() && h.Count.Get() == 1
+	if !h.CanPlace() || !h.Worktree.Get() || h.Count.Get() != 1 {
+		return false
+	}
+	if server := h.target.Get(); server != "" {
+		return server != h.app.ServerInfo.Get().ServerID
+	}
+	return h.Automatic.Get()
+}
+
+// Away reports whether the next task runs on another host than the active one, or may, where the bots of this one cannot follow it (tracked).
+func (h *HomeState) Away() bool { return h.Placed() }
+
+// Target is the serverId of the host that the next task is passed on to because the user chose it, "" while the daemon chooses or the task stays on the active host (tracked).
+func (h *HomeState) Target() string {
+	if h.Placed() {
+		return h.target.Get()
+	}
+	return ""
+}
+
+// SendTo starts the next task on the host with this serverId. The app stays where it is: the active host passes the task on, as it does to one that it chooses itself. Another host needs the task to have its own worktree.
+func (h *HomeState) SendTo(server string) {
+	h.target.Set(server)
+	if server != h.app.ServerInfo.GetUntracked().ServerID {
+		h.SetWorktree(true)
+		h.Count.Set(1)
+	}
 }
 
 // SetAutomatic turns the choice by the daemon on or off. Turning it on gives the task its own worktree, without which it could not leave this host.
 func (h *HomeState) SetAutomatic(on bool) {
+	h.target.Set("")
 	if err := h.Automatic.Set(on); err != nil {
 		h.app.NotifyError(err.Error())
 		return

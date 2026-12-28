@@ -28,6 +28,8 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 		return protocol.ProviderSnapshotEntry{Provider: id}
 	}
 	ready := func() bool { p := current(); return p.Enabled && p.Status == protocol.ProviderStatusReady }
+	// An agent without an account is there and only wants a sign-in.
+	signedOut := func() bool { p := current(); return p.Enabled && p.SignedOut }
 	available := func() bool {
 		return cl != nil && app.Client() == cl && app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage)
 	}
@@ -160,7 +162,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 				app.SaveProviderConf(id, func(conf *protocol.ProviderUserConf) { conf.Disabled = false })
 			}}
 		}},
-		core.Show{When: func() bool { return current().Enabled && !ready() && current().InstallCommand != "" }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return current().Enabled && !ready() && !signedOut() && current().InstallCommand != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
 				theme.Textf(func() string { return current().InstallCommand }, 13, ui.Regular, colors.Text),
 				motion.Action{TestID: "onboarding-agent-install", Icon: lucide.Download, TextFunc: func() string { return locales.CliInstall(cx) }, Variant: ui.ButtonPrimary, Disabled: disabled, Busy: busy.Get, OnPress: func() { reload(true) }},
@@ -170,7 +172,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 			saving := core.NewSignal(cx, "")
 			return screens.KajiAgentServiceForm(cx, app, id, saving, func() func() bool { return func() bool { return true } }, message.Set)
 		}},
-		core.Show{When: ready, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return ready() || signedOut() }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 				screens.AgentLogin(cx, app, current(), busy.Set, disabled, clearResult, refresh),
 				core.View{Style: row, Children: []core.Node{
@@ -192,7 +194,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 					motion.Action{TestID: "onboarding-agent-refresh-models", TextFunc: func() string { return locales.ProviderRefresh(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: disabled, OnPress: refresh},
 				}},
 				theme.Textf(func() string { return locales.ShellAgentVerifyCost(cx) }, 12, ui.Regular, colors.Muted),
-				motion.Action{TestID: "onboarding-agent-verify", TextFunc: func() string { return locales.ShellAgentVerify(cx) }, Variant: ui.ButtonSecondary, Disabled: disabled, OnPress: verify},
+				motion.Action{TestID: "onboarding-agent-verify", TextFunc: func() string { return locales.ShellAgentVerify(cx) }, Variant: ui.ButtonSecondary, Disabled: func() bool { return disabled() || !ready() }, OnPress: verify},
 			}}
 		}},
 		core.Show{When: busy.Get, Then: func(cx *core.Scope) core.Node {

@@ -36,9 +36,11 @@ func ScriptsConfig(t *testing.T) {
 	app.Settle()
 	app.Screenshot("scripts-config/desktop-error")
 
-	// The corrected file has as many lines, so only Reload tells the pane about it.
+	// The corrected file has as many lines, so only Reload tells the pane about it, unless the pane reads the file again by itself first.
 	write("scripts:\n  - id: web\n    command: npm run dev\n    servicePort: 5173\n")
-	app.Press("id:scripts-reload")
+	if app.Exists("id:scripts-reload") {
+		app.Press("id:scripts-reload")
+	}
 	app.WaitForGone("id:scripts-config-error", 8*time.Second)
 	app.WaitFor("id:script-run-web", 3*time.Second)
 

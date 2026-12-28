@@ -24,9 +24,8 @@ func PermissionRules(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}).Set("en")
 		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	fixture.OpenJournal(app)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	cl := fixture.DialTestDaemon(t, d)

@@ -116,7 +116,10 @@ func hostAction(cx *core.Scope, app *state.AppState, node func() state.Node) cor
 	}
 	return core.Show{When: current, Then: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return phone.Online(app) }, Then: func(cx *core.Scope) core.Node {
-			return button(phone.Button{TestID: "host-start", Kind: phone.Primary, Icon: lucide.SquarePen, Text: func() string { return locales.PhHostStart(cx) }, OnPress: func() { navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{}) }})
+			return button(phone.Button{TestID: "host-start", Kind: phone.Primary, Icon: lucide.SquarePen, Text: func() string { return locales.PhHostStart(cx) }, OnPress: func() {
+				app.Home.SendTo(core.Untracked(cx, node).ServerID)
+				navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{})
+			}})
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: app.ActiveHostNeedsPairing, Then: func(cx *core.Scope) core.Node {
 				return button(phone.Button{TestID: "host-pair", Kind: phone.Primary, Icon: lucide.Link, Text: func() string { return locales.PhonePairAgain(cx) }, OnPress: app.OpenAddHost})
@@ -125,14 +128,20 @@ func hostAction(cx *core.Scope, app *state.AppState, node func() state.Node) cor
 			}}
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
+		// Work can start on every computer from here. The projects of another one are only listed once the app is connected to it.
 		return core.Show{When: known, Then: func(cx *core.Scope) core.Node {
-			return button(phone.Button{TestID: "host-switch", Kind: phone.Primary, Icon: lucide.ArrowLeftRight, Text: func() string { return locales.PhHostSwitch(cx) }, OnPress: func() {
+			return core.Group{core.Show{When: func() bool { return hostOnline(node()) && app.Home.CanPlace() }, Then: func(cx *core.Scope) core.Node {
+				return button(phone.Button{TestID: "host-start", Kind: phone.Primary, Icon: lucide.SquarePen, Text: func() string { return locales.PhHostStart(cx) }, OnPress: func() {
+					app.Home.SendTo(node().ServerID)
+					navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{Provider: core.Untracked(cx, app.Home.Config.Get).Provider})
+				}})
+			}}, button(phone.Button{TestID: "host-switch", Kind: phone.Plain, Icon: lucide.ArrowLeftRight, Text: func() string { return locales.PhHostSwitch(cx) }, OnPress: func() {
 				cx.Untrack(func() {
 					if h, ok := computer(app, node().ID); ok {
 						hostview.Connect(app, h)
 					}
 				})
-			}})
+			}})}
 		}}
 	}}
 }

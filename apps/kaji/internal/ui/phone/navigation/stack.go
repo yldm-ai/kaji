@@ -14,8 +14,7 @@ type Stack struct {
 	MoreOpen *core.Signal[bool]
 	// StudioOrder is the mission whose page shows while the orders do, or "" for their list.
 	StudioOrder *core.Signal[string]
-	// HostsOpen shows the compact layout's list of computers, and ComposeOpen the page of the tab bar's compose key, which starts with what ComposeTo names.
-	HostsOpen   *core.Signal[bool]
+	// ComposeOpen shows the page of the tab bar's compose key, which starts with what ComposeTo names.
 	ComposeOpen *core.Signal[bool]
 	ComposeTo   *core.Signal[ComposeTarget]
 	// ComposerHeight keeps notices above the visible conversation input.
@@ -47,7 +46,6 @@ func Mount(app *state.AppState) *Stack {
 		app:            app,
 		MoreOpen:       core.NewSignal(cx, false),
 		StudioOrder:    core.NewSignal(cx, ""),
-		HostsOpen:      core.NewSignal(cx, false),
 		ComposerHeight: core.NewSignal(cx, core.Points(0)),
 		ComposeOpen:    core.NewSignal(cx, false),
 		StaffID:        core.NewSignal(cx, ""),

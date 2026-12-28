@@ -578,6 +578,8 @@ attentionDenyPlaceholder:
   message: 输入理由并发送 = 拒绝并附上理由
 permissionAutoReviewUnavailable:
   message: "自动审查未能运行，此操作需要你确认。"
+permissionAutoReviewUnknownCommand:
+  message: "Kaji 无法确定此命令及其选项是否无害，自动审查也未能运行，需要你确认。"
 permissionAutoReviewCredential:
   message: "自动审查从不批准访问凭据或密钥文件。"
 permissionAutoReviewSystemPath:
@@ -9513,6 +9515,8 @@ agentSetUp:
   message: "设置智能体"
 agentSignedOut:
   message: "{agent} 尚未登录。"
+providerSignedOut:
+  message: "未登录"
 shellAgentNotSignedIn:
   message: "未能确认登录状态。请重新登录或测试连接。"
 shellAgentLoginDone:
@@ -9714,6 +9718,12 @@ phoneTeam:
   message: "团队"
 phHostsOnline:
   message: "{online}/{total} 在线"
+phComputersOnline:
+  message: "{count} 台在线"
+phWorkHost:
+  message: "在哪台运行"
+phWorkHostOnlyHere:
+  message: "此项目不是 Git 仓库，只能在它所在的电脑上运行。"
 phHostsEmpty:
   message: "还没有主机"
 phHostsEmptyDetail:
@@ -10487,6 +10497,8 @@ shortcutPartPrevious:
   message: 转到窗口的上一个区域
 shortcutTerminalLeave:
   message: 离开终端
+shortcutCloseSplitOrTab:
+  message: "关闭分屏，没有分屏时关闭标签页"
 shortcutBranches:
   message: 切换分支
 browserEditAddress:

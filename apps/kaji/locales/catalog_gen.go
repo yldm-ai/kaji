@@ -853,6 +853,7 @@ var Parameters = map[string][]string{
 	"PhoneAlwaysAllowCommandScope":      {"command"},
 	"PhoneWaitingElsewhere":             {"count"},
 	"PhHostsOnline":                     {"online", "total"},
+	"PhComputersOnline":                 {"count"},
 	"PhHostLinked":                      {"host"},
 	"PhNotifyPush":                      {"host"},
 	"PhNotifyPushRemove":                {"name"},
@@ -1687,6 +1688,7 @@ type Translation struct {
 	PhoneAlwaysAllowCommandScope      func(command string) string
 	PhoneWaitingElsewhere             func(count int) string
 	PhHostsOnline                     func(online string, total string) string
+	PhComputersOnline                 func(count string) string
 	PhHostLinked                      func(host string) string
 	PhNotifyPush                      func(host string) string
 	PhNotifyPushRemove                func(name string) string
@@ -2046,6 +2048,7 @@ const (
 	textAttentionOpenNext
 	textAttentionDenyPlaceholder
 	textPermissionAutoReviewUnavailable
+	textPermissionAutoReviewUnknownCommand
 	textPermissionAutoReviewCredential
 	textPermissionAutoReviewSystemPath
 	textPermissionAutoReviewPrivilege
@@ -5933,6 +5936,7 @@ const (
 	textShellAgentCheckLogin
 	textShellAgentSignedIn
 	textAgentSetUp
+	textProviderSignedOut
 	textShellAgentNotSignedIn
 	textShellAgentLoginDone
 	textShellAgentLoginHost
@@ -6013,6 +6017,8 @@ const (
 	textPhoneListHide
 	textPhoneListResize
 	textPhoneTeam
+	textPhWorkHost
+	textPhWorkHostOnlyHere
 	textPhHostsEmpty
 	textPhHostsEmptyDetail
 	textPhHostCurrent
@@ -6296,6 +6302,7 @@ const (
 	textShortcutPartNext
 	textShortcutPartPrevious
 	textShortcutTerminalLeave
+	textShortcutCloseSplitOrTab
 	textShortcutBranches
 	textBrowserEditAddress
 	textBrowserReloadPage
@@ -6597,6 +6604,7 @@ var keyOfText = [numTexts]string{
 	"attentionOpenNext",
 	"attentionDenyPlaceholder",
 	"permissionAutoReviewUnavailable",
+	"permissionAutoReviewUnknownCommand",
 	"permissionAutoReviewCredential",
 	"permissionAutoReviewSystemPath",
 	"permissionAutoReviewPrivilege",
@@ -10484,6 +10492,7 @@ var keyOfText = [numTexts]string{
 	"shellAgentCheckLogin",
 	"shellAgentSignedIn",
 	"agentSetUp",
+	"providerSignedOut",
 	"shellAgentNotSignedIn",
 	"shellAgentLoginDone",
 	"shellAgentLoginHost",
@@ -10564,6 +10573,8 @@ var keyOfText = [numTexts]string{
 	"phoneListHide",
 	"phoneListResize",
 	"phoneTeam",
+	"phWorkHost",
+	"phWorkHostOnlyHere",
 	"phHostsEmpty",
 	"phHostsEmptyDetail",
 	"phHostCurrent",
@@ -10847,6 +10858,7 @@ var keyOfText = [numTexts]string{
 	"shortcutPartNext",
 	"shortcutPartPrevious",
 	"shortcutTerminalLeave",
+	"shortcutCloseSplitOrTab",
 	"shortcutBranches",
 	"browserEditAddress",
 	"browserReloadPage",
@@ -11146,6 +11158,7 @@ Back to the composer
 Open
 Type a reason and send to deny
 Auto review could not run, so this action needs your confirmation.
+Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation.
 Auto review never approves access to credential or key files.
 Auto review never approves writes to system directories.
 Auto review never approves commands run with elevated privileges.
@@ -15033,6 +15046,7 @@ Sign in
 Check sign-in
 Signed in
 Set up an agent
+Not signed in
 Sign-in could not be confirmed. Sign in again or test the connection.
 Sign-in command completed. Test the connection to check model access.
 Run on the agent host
@@ -15113,6 +15127,8 @@ Show the list
 Hide the list
 Change the width of the list
 Team
+Runs on
+This project has no Git repository, so its sessions run on the computer it is on.
 No hosts yet
 Add a computer that runs Kaji to see its load and give it work.
 Current host
@@ -15396,6 +15412,7 @@ Write a message
 Go to the next part of the window
 Go to the previous part of the window
 Leave the terminal
+Close the split, or the tab without one
 Switch branch
 Edit Address
 Reload Page
@@ -15695,6 +15712,7 @@ git サブモジュールを含むリポジトリは移動できません。
 開く
 理由を入力して送信すると拒否します
 自動レビューを実行できなかったため、この操作には確認が必要です。
+このコマンドとオプションが無害かどうかを Kaji は判断できず、自動レビューも実行できませんでした。確認が必要です。
 自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。
 自動レビューはシステムディレクトリへの書き込みを承認しません。
 自動レビューは昇格した権限で実行するコマンドを承認しません。
@@ -19582,6 +19600,7 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 ログイン状態を確認
 ログイン済み
 エージェントを設定
+未ログイン
 ログインを確認できません。再ログインするか接続をテストしてください。
 ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。
 エージェントのホストで実行
@@ -19662,6 +19681,8 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 一覧を隠す
 一覧の幅を変更
 チーム
+実行するコンピュータ
+このプロジェクトはGitリポジトリではないため、置かれているコンピュータでのみ実行できます。
 ホストはまだありません
 Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。
 現在のホスト
@@ -19945,6 +19966,7 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 ウィンドウの次の領域へ移動
 ウィンドウの前の領域へ移動
 ターミナルから出る
+分割を閉じる（なければタブを閉じる）
 ブランチを切り替え
 アドレスを編集
 ページを再読み込み
@@ -20244,6 +20266,7 @@ tokens
 打开
 输入理由并发送 = 拒绝并附上理由
 自动审查未能运行，此操作需要你确认。
+Kaji 无法确定此命令及其选项是否无害，自动审查也未能运行，需要你确认。
 自动审查从不批准访问凭据或密钥文件。
 自动审查从不批准写入系统目录。
 自动审查从不批准以提升权限运行的命令。
@@ -24131,6 +24154,7 @@ Dock 图标
 检查登录状态
 已登录
 设置智能体
+未登录
 未能确认登录状态。请重新登录或测试连接。
 登录命令已完成。请测试连接以确认模型权限。
 请在智能体所在的主机上执行
@@ -24211,6 +24235,8 @@ Dock 图标
 隐藏列表
 调整列表宽度
 团队
+在哪台运行
+此项目不是 Git 仓库，只能在它所在的电脑上运行。
 还没有主机
 添加一台运行 Kaji 的电脑，即可查看负载并分配工作。
 当前主机
@@ -24494,6 +24520,7 @@ CPU 上限
 转到窗口的下一个区域
 转到窗口的上一个区域
 离开终端
+关闭分屏，没有分屏时关闭标签页
 切换分支
 编辑地址
 重新加载页面
@@ -25338,6 +25365,7 @@ func init() {
 		i18n.MessageSpec{Key: "phoneAlwaysAllowCommandScope", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneWaitingElsewhere", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phHostsOnline", Params: []i18n.Param{{Name: "online", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phComputersOnline", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phHostLinked", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phNotifyPush", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phNotifyPushRemove", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -27554,6 +27582,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhHostsOnline != nil {
 		s.PhHostsOnline = t.PhHostsOnline
+	}
+	if t.PhComputersOnline != nil {
+		s.PhComputersOnline = t.PhComputersOnline
 	}
 	if t.PhHostLinked != nil {
 		s.PhHostLinked = t.PhHostLinked
@@ -33787,6 +33818,17 @@ func PermissionAutoReviewUnavailable(cx *core.Scope) string {
 // PermissionAutoReviewUnavailable is the package's PermissionAutoReviewUnavailable in the language of msgs.
 func (msgs Messages) PermissionAutoReviewUnavailable() string {
 	return msgs.text(textPermissionAutoReviewUnavailable)
+}
+
+// PermissionAutoReviewUnknownCommand says "Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation."
+// in the language the app shows under cx.
+func PermissionAutoReviewUnknownCommand(cx *core.Scope) string {
+	return textFor(cx, textPermissionAutoReviewUnknownCommand)
+}
+
+// PermissionAutoReviewUnknownCommand is the package's PermissionAutoReviewUnknownCommand in the language of msgs.
+func (msgs Messages) PermissionAutoReviewUnknownCommand() string {
+	return msgs.text(textPermissionAutoReviewUnknownCommand)
 }
 
 // PermissionAutoReviewCredential says "Auto review never approves access to credential or key files."
@@ -92765,6 +92807,13 @@ func (msgs Messages) AgentSignedOut(agent string) string {
 	}
 }
 
+// ProviderSignedOut says "Not signed in"
+// in the language the app shows under cx.
+func ProviderSignedOut(cx *core.Scope) string { return textFor(cx, textProviderSignedOut) }
+
+// ProviderSignedOut is the package's ProviderSignedOut in the language of msgs.
+func (msgs Messages) ProviderSignedOut() string { return msgs.text(textProviderSignedOut) }
+
 // ShellAgentNotSignedIn says "Sign-in could not be confirmed. Sign in again or test the connection."
 // in the language the app shows under cx.
 func ShellAgentNotSignedIn(cx *core.Scope) string { return textFor(cx, textShellAgentNotSignedIn) }
@@ -94306,6 +94355,65 @@ func (msgs Messages) PhHostsOnline(online string, total string) string {
 		}
 	}
 }
+
+// PhComputersOnline says "{count} online"
+// in the language the app shows under cx.
+func PhComputersOnline(cx *core.Scope, count string) string { return For(cx).PhComputersOnline(count) }
+
+// PhComputersOnline is the package's PhComputersOnline in the language of msgs.
+func (msgs Messages) PhComputersOnline(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhComputersOnline(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phComputersOnline", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhComputersOnline; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phComputersOnline", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhComputersOnline; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " online"
+		case "ja":
+			return count + "台オンライン"
+		case "zh-Hans":
+			return count + " 台在线"
+		}
+	}
+}
+
+// PhWorkHost says "Runs on"
+// in the language the app shows under cx.
+func PhWorkHost(cx *core.Scope) string { return textFor(cx, textPhWorkHost) }
+
+// PhWorkHost is the package's PhWorkHost in the language of msgs.
+func (msgs Messages) PhWorkHost() string { return msgs.text(textPhWorkHost) }
+
+// PhWorkHostOnlyHere says "This project has no Git repository, so its sessions run on the computer it is on."
+// in the language the app shows under cx.
+func PhWorkHostOnlyHere(cx *core.Scope) string { return textFor(cx, textPhWorkHostOnlyHere) }
+
+// PhWorkHostOnlyHere is the package's PhWorkHostOnlyHere in the language of msgs.
+func (msgs Messages) PhWorkHostOnlyHere() string { return msgs.text(textPhWorkHostOnlyHere) }
 
 // PhHostsEmpty says "No hosts yet"
 // in the language the app shows under cx.
@@ -101241,6 +101349,13 @@ func ShortcutTerminalLeave(cx *core.Scope) string { return textFor(cx, textShort
 
 // ShortcutTerminalLeave is the package's ShortcutTerminalLeave in the language of msgs.
 func (msgs Messages) ShortcutTerminalLeave() string { return msgs.text(textShortcutTerminalLeave) }
+
+// ShortcutCloseSplitOrTab says "Close the split, or the tab without one"
+// in the language the app shows under cx.
+func ShortcutCloseSplitOrTab(cx *core.Scope) string { return textFor(cx, textShortcutCloseSplitOrTab) }
+
+// ShortcutCloseSplitOrTab is the package's ShortcutCloseSplitOrTab in the language of msgs.
+func (msgs Messages) ShortcutCloseSplitOrTab() string { return msgs.text(textShortcutCloseSplitOrTab) }
 
 // ShortcutBranches says "Switch branch"
 // in the language the app shows under cx.

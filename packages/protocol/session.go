@@ -101,6 +101,8 @@ type ProviderSnapshotEntry struct {
 	DefaultModeID   string                 `json:"defaultModeId,omitempty"`
 	ShownModels     []string               `json:"shownModels,omitempty"`
 	Extends         string                 `json:"extends,omitempty"`
+	// SignedOut says that the agent is installed and has no account to work with, which leaves it unavailable. A daemon older than the field calls such an agent ready.
+	SignedOut bool `json:"signedOut,omitempty"`
 	// AccountDir is the folder of a profile that signs in to an account of its own, as the configuration writes it.
 	AccountDir   string               `json:"accountDir,omitempty"`
 	Controls     []AgentOptionControl `json:"controls,omitempty"`

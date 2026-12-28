@@ -610,6 +610,8 @@ attentionDenyPlaceholder:
   message: Type a reason and send to deny
 permissionAutoReviewUnavailable:
   message: "Auto review could not run, so this action needs your confirmation."
+permissionAutoReviewUnknownCommand:
+  message: "Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation."
 permissionAutoReviewCredential:
   message: "Auto review never approves access to credential or key files."
 permissionAutoReviewSystemPath:
@@ -9757,6 +9759,8 @@ agentSetUp:
 agentSignedOut:
   message: "{agent} is not signed in."
   description: The agent's own command said so. A button to sign in follows.
+providerSignedOut:
+  message: "Not signed in"
 shellAgentNotSignedIn:
   message: "Sign-in could not be confirmed. Sign in again or test the connection."
 shellAgentLoginDone:
@@ -9959,6 +9963,12 @@ phoneTeam:
   message: "Team"
 phHostsOnline:
   message: "{online} of {total} online"
+phComputersOnline:
+  message: "{count} online"
+phWorkHost:
+  message: "Runs on"
+phWorkHostOnlyHere:
+  message: "This project has no Git repository, so its sessions run on the computer it is on."
 phHostsEmpty:
   message: "No hosts yet"
 phHostsEmptyDetail:
@@ -10735,6 +10745,8 @@ shortcutPartPrevious:
   message: Go to the previous part of the window
 shortcutTerminalLeave:
   message: Leave the terminal
+shortcutCloseSplitOrTab:
+  message: "Close the split, or the tab without one"
 shortcutBranches:
   message: Switch branch
 browserEditAddress:

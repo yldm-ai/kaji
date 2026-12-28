@@ -507,6 +507,9 @@ func (s *Service) DefaultAgentBot() *protocol.Bot {
 
 // FollowDefaultAgent has the primary bot run on provider with model, unless somebody has chosen for it.
 func (s *Service) FollowDefaultAgent(provider, model string) error {
+	// The bot may be in the making with the agent from before this choice.
+	s.primaryMu.Lock()
+	defer s.primaryMu.Unlock()
 	b := s.DefaultAgentBot()
 	if b == nil || provider == "" || b.Provider == provider && b.Model == model {
 		return nil

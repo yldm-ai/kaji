@@ -62,6 +62,10 @@ func SignInCheck(t *testing.T) {
 	if _, err := cl.UpdateSessionPreferences(ctx, protocol.SessionPreferenceChange{Provider: "claude"}); err != nil {
 		t.Fatal(err)
 	}
+	// The daemon says so too, which keeps the agent from being chosen for anything new.
+	if p, err := cl.RefreshProvider(ctx, "claude"); err != nil || !p.SignedOut || p.Status != protocol.ProviderStatusUnavailable {
+		t.Fatalf("the daemon says %s, signed out %v (%v)", p.Status, p.SignedOut, err)
+	}
 	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
 	app.WaitUntil(20*time.Second, func() bool {
 		app.Advance(time.Second)
@@ -77,6 +81,9 @@ func SignInCheck(t *testing.T) {
 	app.Press("id:agent-signed-out-login")
 	app.WaitFor("id:provider-detail-dialog >> id:onboarding-agent-login", 10*time.Second)
 	app.WaitFor("id:provider-detail-dialog >> text:"+texts.AgentSignedOut("Claude Code"), 10*time.Second)
+	if app.Exists("id:onboarding-agent-install") {
+		t.Error("an installed agent is offered for installation")
+	}
 	app.Settle()
 	app.Screenshot("sign-in-check/agent-details")
 
@@ -96,6 +103,8 @@ func SignInCheck(t *testing.T) {
 	}
 	app.Press("id:onboarding-agent-auth-status")
 	app.WaitFor("id:provider-detail-dialog >> text:"+texts.ShellAgentSignedIn(), 10*time.Second)
+	// The agent is ready again at once, without waiting for the daemon's next look.
+	app.WaitFor("id:provider-status-claude >> text:"+texts.SettingsProviderAvailable(), 10*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:provider-detail-dialog", 3*time.Second)
 	app.Key("mod+8")
@@ -103,12 +112,12 @@ func SignInCheck(t *testing.T) {
 	if app.Exists("id:agent-signed-out") {
 		t.Error("Home still says that the agent is not signed in")
 	}
-	// Home asked once and the details twice, by themselves and by the button, and none of it was a prompt.
+	// Home asked once, the details twice, by themselves and by the button, and the daemon before and after it. None of it was a prompt.
 	asked, err := os.ReadFile(filepath.Join(account, "asked"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(string(asked), "auth status\n"); n != 3 {
+	if n := strings.Count(string(asked), "auth status\n"); n != 5 {
 		t.Errorf("the agent was asked %d times:\n%s", n, asked)
 	}
 }

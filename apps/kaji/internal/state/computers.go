@@ -28,6 +28,20 @@ func (s *AppState) unsavedHosts() []HostEntry {
 	return out
 }
 
+// OnlineComputers counts the computers of the fleet that answer (tracked).
+func (s *AppState) OnlineComputers() int {
+	n := 0
+	if s.ConnStatus.Get() == "connected" {
+		n++
+	}
+	for _, h := range s.RemoteHosts() {
+		if h.Status != RemoteOffline {
+			n++
+		}
+	}
+	return n
+}
+
 // LinkedBy is the name of the computer Through whose link leads to n (tracked).
 func (s *AppState) LinkedBy(n Node) string {
 	for _, h := range append(slices.Clone(s.Hosts.Get()), s.unsavedHosts()...) {
