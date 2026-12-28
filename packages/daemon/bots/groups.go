@@ -40,6 +40,7 @@ type groupTurnTracker struct {
 	itemID         string
 	hop            int
 	runGen         uint64
+	automation     string // what the turn counts as in the budget of the day, empty for an answer to the user
 	allowPass      bool
 	postedViaMCP   bool
 	continues      bool   // its own turn ended and more work follows for it
@@ -1149,6 +1150,9 @@ func (s *Service) dispatchGroupMemberTurn(
 	tracker := newGroupTurnTracker(mb.ID, trigger, hop, runGen)
 	tracker.prompt = turnPrompt
 	tracker.allowPass = allowPass
+	if trigger.SenderType == "bot" {
+		tracker.automation = protocol.AutomationByBot
+	}
 
 	// Reuse the bot's dedicated group-scoped session if compatible and unarchived.
 	if existingID := g.MemberSessions[mb.ID]; existingID != "" {
@@ -1248,6 +1252,7 @@ func (s *Service) sendGroupTurn(sessionID string, tr *groupTurnTracker) (protoco
 		Text:               tr.prompt,
 		ActiveTurnBehavior: "queue",
 		ClientMessageID:    tr.triggerMsgID,
+		Automation:         tr.automation,
 	})
 	if err != nil {
 		s.groupMu.Lock()

@@ -279,6 +279,7 @@ func (s *AppState) finishTranscript(draft *dictationDraft, text string, err erro
 			s.NotifyError(err.Error())
 		}
 		s.finishUtteranceUI()
+		draft.end(err)
 		return
 	}
 	s.deliverTranscript(draft, text)
@@ -289,12 +290,14 @@ func (s *AppState) deliverTranscript(draft *dictationDraft, text string) {
 	text = strings.TrimSpace(text)
 	if text == "" || !draft.live() {
 		s.finishUtteranceUI()
+		draft.end(nil)
 		return
 	}
 	s.VoiceLiveTranscript.Set("")
 	if !draft.voice || !s.VoiceModeEnabled.GetUntracked() {
 		draft.write(text)
 		s.finishUtteranceUI()
+		draft.end(nil)
 		return
 	}
 	s.Speech.Phase.Set(VoicePhaseWaiting)

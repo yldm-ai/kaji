@@ -734,7 +734,9 @@ func (s *Server) registerSessionTools(c *catalog) {
 		if s.deps.Workflows == nil {
 			return nil, nil, errors.New("workflows engine unavailable")
 		}
-		run, err := s.deps.Workflows.Run(in.WorkflowID, in.Cwd, in.Variables)
+		// What an automation starts works for it.
+		caller, _ := s.sessions.Get(c.caller)
+		run, err := s.deps.Workflows.RunFor(caller.Labels[protocol.LabelAutomation], in.WorkflowID, in.Cwd, in.Variables)
 		if err != nil {
 			return nil, nil, err
 		}

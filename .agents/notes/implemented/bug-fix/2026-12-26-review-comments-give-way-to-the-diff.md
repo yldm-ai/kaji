@@ -9,7 +9,7 @@ In a pane too narrow for the comments beside the diff, they stood under it and a
 ## Decision
 
 - **Without comments the part under the diff is its header line.** It already says "0 comments" and holds the filters, so the empty list and the disabled buttons are left out.
-- **With comments, a pane that would leave the diff less than 200 points folds them to that line**, and the count becomes the button that unfolds and folds them. In a higher pane they stay open as before. What the user chose holds until the app closes.
+- **With comments, a pane that would leave the diff less than 200 points beside them, which take at least 160, folds them to that line**, and the count becomes the button that unfolds and folds them. In a higher pane they stay open as before. What the user chose holds until the app closes.
 - **What asks for the comments opens them**: the pull request's "unresolved threads" line and each filter.
 - **The buttons that send stay while there is something to send**, also folded, so a written note is sent without unfolding first.
 

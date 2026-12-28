@@ -236,12 +236,19 @@ func TestDialReasonIsWhatTheSystemSaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Close()
-	err = client.New(client.Options{URL: "ws://" + l.Addr().String() + "/ws"}, client.EventHandlers{}).Connect(t.Context())
+	defer l.Close()
+	// The near end of a connection holds a port on which nobody listens, and no other program can take it.
+	held, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	addr := held.LocalAddr().String()
+	err = client.New(client.Options{URL: "ws://" + addr + "/ws"}, client.EventHandlers{}).Connect(t.Context())
 	if err == nil {
 		t.Fatal("nobody listens there")
 	}
-	if got := dialReason(err); !strings.HasPrefix(got, "dial tcp "+l.Addr().String()+": ") {
+	if got := dialReason(err); !strings.HasPrefix(got, "dial tcp "+addr+": ") {
 		t.Fatalf("reason = %q, from %q", got, err)
 	}
 	if got := dialReason(fmt.Errorf("dial ws://10.0.0.2:6767/ws: %w", &anytls.UnreachableError{Reason: "no route to host"})); got != "the AnyTLS server could not reach the computer: no route to host" {

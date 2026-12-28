@@ -152,7 +152,8 @@ func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
 		companydata.EqualPtr(a.Source, b.Source) &&
 		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes) &&
 		a.Spoken == b.Spoken &&
-		a.SentFor == b.SentFor
+		a.SentFor == b.SentFor &&
+		a.Automation == b.Automation
 }
 
 func equalLaterMessage(a, b protocol.LaterMessage) bool {
@@ -163,6 +164,7 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 	return a.ID == b.ID &&
 		a.SessionID == b.SessionID &&
 		a.ToolName == b.ToolName &&
+		a.Whole == b.Whole &&
 		a.Title == b.Title &&
 		a.Description == b.Description &&
 		a.Command == b.Command &&
@@ -191,6 +193,7 @@ func equalQuestionRequest(a, b protocol.SessionQuestionRequest) bool {
 		a.Kind == b.Kind &&
 		a.Title == b.Title &&
 		a.PlanText == b.PlanText &&
+		a.Open == b.Open &&
 		slices.EqualFunc(a.Questions, b.Questions, equalQuestionItem) &&
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		a.Resolved == b.Resolved

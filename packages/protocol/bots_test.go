@@ -122,10 +122,13 @@ func TestGroupMentionNamesOneMember(t *testing.T) {
 		{Handle: "mingming", Name: "小明明"},
 		// A damaged record can lack the handle.
 		{Name: "Blank"},
+		{Name: "Rev Extra"},
 	}
 	for text, want := range map[string][]string{
 		"@Reviewer please look":         {"reviewer"},
 		"@Rev please look":              {"rev"},
+		"@Rev Extra please look":        {"rev"},
+		"@Blank please look":            nil,
 		"@reverse is no member":         nil,
 		"@Scout Two, go":                {"second-scout"},
 		"@Scout go":                     {"scout"},

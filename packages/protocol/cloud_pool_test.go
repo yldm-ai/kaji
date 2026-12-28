@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,10 +23,10 @@ func TestCloudPoolDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Enabled || p.Provider != "aws" || p.Region != "ap-northeast-1" || p.DailyCapUSD != 30 || p.DailyAlertUSD != 20 || p.HourlyCapUSD != 3 || p.IdleDestroy != 30*time.Minute {
+	if p.Enabled || len(p.Accounts) != 1 || p.Accounts[0] != (CloudPoolAccount{Provider: "aws", Region: "ap-northeast-1", DefaultType: DefaultAWSInstanceType, DailyCapUSD: 30}) || p.DailyAlertUSD != 20 || p.HourlyCapUSD != 3 || p.IdleDestroy != 30*time.Minute {
 		t.Fatalf("defaults = %+v", p)
 	}
-	if len(p.Types) != 7 || p.Types["c7i.2xlarge"] != 0.4494 || p.DefaultType != DefaultAWSInstanceType {
+	if len(p.Types) != 7 || p.Types["c7i.2xlarge"] != 0.4494 {
 		t.Fatalf("types = %v", p.Types)
 	}
 	for _, s := range settings {
@@ -40,7 +41,7 @@ func TestCloudPoolOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Enabled || p.DailyCapUSD != 12.5 || p.DailyAlertUSD != 0 || p.HourlyCapUSD != 3 || p.IdleDestroy != time.Hour || len(p.Types) != 2 || p.DefaultType != "m7i.large" {
+	if !p.Enabled || p.Accounts[0].DailyCapUSD != 12.5 || p.DailyAlertUSD != 0 || p.HourlyCapUSD != 3 || p.IdleDestroy != time.Hour || len(p.Types) != 2 || p.Accounts[0].DefaultType != "m7i.large" {
 		t.Fatalf("pool = %+v", p)
 	}
 	got := map[string]CloudPoolSetting{}
@@ -48,13 +49,14 @@ func TestCloudPoolOverrides(t *testing.T) {
 		got[s.Path] = s
 	}
 	for key, want := range map[string][2]string{
-		"cloud.aws.daily_budget_usd": {"12.5", SettingConfig},
-		"cloud.aws.instance_type":    {"m7i.large", SettingConfig},
-		"cloud.aws.region":           {"ap-northeast-1", SettingDefault},
-		"cloud_pool.daily_alert_usd": {"0", SettingConfig}, // a zero is a choice, not a missing value
-		"cloud_pool.hourly_cap_usd":  {"3", SettingDefault},
-		"cloud_pool.types":           {"{t3.small: 0.03, m7i.large: 0.13}", SettingConfig},
-		"cloud_pool.idle_destroy":    {"1h", SettingConfig},
+		"cloud.aws.daily_budget_usd":   {"12.5", SettingConfig},
+		"cloud.aws.instance_type":      {"m7i.large", SettingConfig},
+		"cloud.aws.region":             {"ap-northeast-1", SettingDefault},
+		"cloud_pool.daily_alert_usd":   {"0", SettingConfig}, // a zero is a choice, not a missing value
+		"cloud_pool.disk_gb_month_usd": {"0.096", SettingDefault},
+		"cloud_pool.hourly_cap_usd":    {"3", SettingDefault},
+		"cloud_pool.types":             {"{t3.small: 0.03, m7i.large: 0.13}", SettingConfig},
+		"cloud_pool.idle_destroy":      {"1h", SettingConfig},
 	} {
 		if got[key].Value != want[0] || got[key].Source != want[1] {
 			t.Errorf("%s = %+v, want %v", key, got[key], want)
@@ -65,8 +67,8 @@ func TestCloudPoolOverrides(t *testing.T) {
 // TestCloudPoolTypesDecide: a usual machine type outside the pool's list does not stop the pool.
 func TestCloudPoolTypesDecide(t *testing.T) {
 	p, _, err := readCloudPool(t, "types: {t3.small: 0.03, m7i.large: 0.13}\n").Resolve(nil)
-	if err != nil || p.DefaultType != "t3.small" {
-		t.Fatalf("default type = %q, %v", p.DefaultType, err)
+	if err != nil || p.Accounts[0].DefaultType != "t3.small" {
+		t.Fatalf("accounts = %+v, %v", p.Accounts, err)
 	}
 }
 
@@ -75,27 +77,58 @@ func TestCloudPoolHonorsAWSAllowedTypesForDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.DefaultType != "t3.small" {
-		t.Fatalf("default type = %q, want t3.small", p.DefaultType)
+	if p.Accounts[0].DefaultType != "t3.small" {
+		t.Fatalf("default type = %q, want t3.small", p.Accounts[0].DefaultType)
 	}
 }
 
 func TestCloudPoolRefusesWhatItCannotUse(t *testing.T) {
 	for doc, want := range map[string]string{
-		"github: token":                      "deploy_key or off",
-		"github_app: {id: 7}":                "both id",
-		"github_app: {id: -1, key_file: /k}": "both id",
-		"projects: ['']":                     "projects",
-		"hourly_cap_usd: .nan":               "hourly_cap_usd",
-		"types: {t3.small: 0}":               "price per hour",
-		"idle_destroy: 1m":                   "idle_destroy",
-		"idle_destroy: soon":                 "idle_destroy",
-		"sessions_per_node: 0":               "sessions_per_node",
-		"disk_gb: 5":                         "disk_gb",
-		"provider: gcp":                      "aws only",
+		"github: token":                                   "deploy_key or off",
+		"github_app: {id: 7}":                             "both id",
+		"github_app: {id: -1, key_file: /k}":              "both id",
+		"projects: ['']":                                  "projects",
+		"hourly_cap_usd: .nan":                            "hourly_cap_usd",
+		"types: {t3.small: 0}":                            "price per hour",
+		"idle_destroy: 1m":                                "idle_destroy",
+		"idle_destroy: soon":                              "idle_destroy",
+		"sessions_per_node: 0":                            "sessions_per_node",
+		"disk_gb: 5":                                      "disk_gb",
+		"provider: azure":                                 "aws and gcp only",
+		"accounts: [gcp/work]":                            "cloud.gcp.accounts.work.daily_budget_usd",
+		"accounts: [aws, aws]":                            "listed twice",
+		"accounts: [gcp/]":                                "invalid cloud account name",
+		"{accounts: [aws, gcp], types: {t3.small: 0.03}}": "no machine type of gcp",
 	} {
-		if err := readCloudPool(t, doc).Validate(); err == nil || !strings.Contains(err.Error(), want) {
+		if err := readCloudPool(t, doc).Validate(nil); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v, want %q", doc, err, want)
+		}
+	}
+}
+
+// TestCloudPoolAccounts: each account brings its region, budget and usual type, and the types and prices of its provider.
+func TestCloudPoolAccounts(t *testing.T) {
+	clouds := map[string]CloudProviderConfig{"gcp": {InstanceType: "e2-medium", Accounts: map[string]CloudProviderConfig{"work": {Region: "us-central1", DailyBudgetUSD: new(5.0)}}}}
+	p, settings, err := readCloudPool(t, "accounts: [gcp/work, aws]\n").Resolve(clouds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []CloudPoolAccount{
+		{Provider: "gcp", Account: "work", Region: "us-central1", DefaultType: "e2-medium", DailyCapUSD: 5},
+		{Provider: "aws", Region: DefaultAWSRegion, DefaultType: DefaultAWSInstanceType, DailyCapUSD: DefaultCloudDailyBudgetUSD},
+	}
+	if !slices.Equal(p.Accounts, want) || len(p.Types) != 13 || p.DiskGBMonthUSD["gcp"] == p.DiskGBMonthUSD["aws"] {
+		t.Fatalf("pool = %+v", p)
+	}
+	if !slices.Contains(settings, CloudPoolSetting{Path: "cloud.gcp.accounts.work.daily_budget_usd", Value: "5", Source: SettingConfig}) {
+		t.Errorf("settings = %+v", settings)
+	}
+	if !slices.Contains(settings, CloudPoolSetting{Path: "cloud_pool.disk_gb_month_usd", Value: "0.096 at aws, 0.13 at gcp", Source: SettingDefault}) {
+		t.Errorf("settings = %+v", settings)
+	}
+	for name := range p.Types {
+		if got, dot := CloudTypeProvider(name), strings.Contains(name, "."); (got == "aws") != dot {
+			t.Errorf("%s belongs to %s", name, got)
 		}
 	}
 }

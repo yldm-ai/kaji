@@ -3,6 +3,8 @@
 package session
 
 import (
+	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -49,5 +51,30 @@ func TestOneAnswerCounts(t *testing.T) {
 		if got := <-out; len(taken) != 1 || taken[0] != got {
 			t.Fatalf("the agent got %s, and these were told that theirs counts: %v", got, taken)
 		}
+	}
+}
+
+// A question that ran out of time is over for everybody: no window shows it any more, and an answer that comes late is refused.
+func TestAQuestionEndsWithItsTime(t *testing.T) {
+	m, _ := newTestManager(t)
+	ag, err := m.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	la, err := m.liveSession(ag.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	q := protocol.SessionQuestionRequest{ID: "q", Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Which one?", OptionsOnly: true, Options: []protocol.SessionQuestionOption{{Label: "Allow"}, {Label: "Deny"}}}}}
+	if ans, err := m.requestQuestion(ctx, la, &managerSink{mgr: m, la: la, sessionID: ag.ID, turnID: "t1"}, q); !errors.Is(err, context.DeadlineExceeded) || ans.Approved {
+		t.Fatalf("answer = %+v, %v", ans, err)
+	}
+	if snap, _ := m.Get(ag.ID); len(snap.PendingQuestions) != 0 || snap.AttentionRequired {
+		t.Errorf("still asks %+v", snap.PendingQuestions)
+	}
+	if m.ResolveQuestion(protocol.QuestionAnswerRequest{SessionID: ag.ID, QuestionID: "q", Approved: true, Answers: map[string]string{"Which one?": "Allow"}}) == nil {
+		t.Error("a late answer counts")
 	}
 }

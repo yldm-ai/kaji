@@ -1274,7 +1274,7 @@ func newBotAccessCmd() *cobra.Command {
 	}
 	addCmd.Flags().StringVar(&source, "source", "slack", "Connector source: slack, github, linear, google, webhook, mcp, telegram, discord (for the last two a user ID or @name), plugin (<plugin ID>:<chat ID>)")
 	addCmd.Flags().StringVar(&displayName, "name", "", "Display name for attribution")
-	addCmd.Flags().BoolVar(&mayDecide, "can-approve", false, "Let this person answer approvals and questions of the bot in its chat, each one once. Needs the user ID, not a name")
+	addCmd.Flags().BoolVar(&mayDecide, "can-approve", false, "Let this person answer approvals and questions of the bot in its chat, each one once. Needs the user ID, not a name. Feishu, Lark and DingTalk do not mark forwarded messages, so an answer that this person forwards counts as their own")
 
 	removeCmd := &cobra.Command{
 		Use:     "remove <rule-id>",

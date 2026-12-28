@@ -65,8 +65,8 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, sessionID string) core.N
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap, Margin: core.Edges{Top: 2}},
 				Children: []core.Node{
 					core.Show{
-						// The limit of a swarm is a setting of the daemon, and raising it brings no stopped swarm back.
-						When: func() bool { return !lim.OfSwarm() },
+						// The limit of a swarm and the budget of the day are settings of the daemon, and raising the first brings no stopped swarm back.
+						When: func() bool { return !lim.OfSwarm() && lim.Kind != protocol.LimitDay },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.Action{
 								TestID:   "turn-limit-raise",
@@ -74,6 +74,18 @@ func turnLimitCard(cx *core.Scope, app *state.AppState, sessionID string) core.N
 								Variant:  ui.ButtonSecondary,
 								Size:     ui.SizeSmall,
 								OnPress:  func() { value.Set(workspace.SuggestedLimit(lim)); raising.Set(true) },
+							}
+						},
+						Else: func(cx *core.Scope) core.Node {
+							if lim.Kind != protocol.LimitDay {
+								return core.Group{}
+							}
+							return motion.Action{
+								TestID:   "turn-limit-day",
+								TextFunc: func() string { return locales.TurnLimitDayRaise(cx) },
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								OnPress:  func() { app.OpenSetting("limits.automation-day") },
 							}
 						},
 					},

@@ -18,6 +18,7 @@ var (
 	limitMinuteChoices      = []int{0, 15, 30, 60, 120, 240}
 	limitTurnCostChoices    = []float64{0, 1, 2, 5, 10, 20}
 	limitSessionCostChoices = []float64{0, 5, 10, 20, 50, 100}
+	limitDayCostChoices     = []float64{0, 5, 10, 20, 50, 100, 200}
 	limitBudgetTurnChoices  = []int{0, 5, 10, 20, 50, 100}
 	limitBudgetTokenChoices = []int{0, 100_000, 500_000, 1_000_000, 5_000_000}
 	limitBudgetCostChoices  = []float64{0, 1, 2, 5, 10, 20}
@@ -27,7 +28,7 @@ var (
 	limitSwarmMinuteChoices = []int{15, 30, 60, protocol.DefaultSwarmMaxMinutes, 240, 480, protocol.MaxSwarmMaxMinutes}
 )
 
-// settingsLimits edits the daemon's guard rails for unattended sessions (Alma's run limits): the wall-time and cost limit of every turn, the lifetime cost cap of every session, the budget sessions give the sessions they create, and the size and budget of swarms. Sessions can override all but those of swarms with `kaji session limits`.
+// settingsLimits edits the daemon's guard rails for unattended sessions (Alma's run limits): the wall-time and cost limit of every turn, the lifetime cost cap of every session, the budget of the day for automations, the budget sessions give the sessions they create, and the size and budget of swarms. Sessions can override all but those of swarms and of the day with `kaji session limits`.
 func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 	cfg := func() protocol.DaemonConfig { return app.DaemonConfig.Get() }
 	set := app.SetLimitSettings
@@ -83,6 +84,19 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 						return limitOptions(limitSessionCostChoices, cfg().SessionMaxCostUSD, usd)
 					},
 					OnChange: func(v float64) { set(func(c *protocol.DaemonConfig) { c.SessionMaxCostUSD = v }) },
+				},
+			}),
+			settingItem(cx, app, "limits.automation-day", motion.FormRow{
+				TitleFunc:  func() string { return locales.SettingsLimitsAutomationDay(cx) },
+				DetailFunc: func() string { return locales.SettingsLimitsAutomationDayDetail(cx) },
+				Control: motion.Select[float64]{
+					TestID:    "settings-limits-automation-day",
+					LabelFunc: func() string { return locales.SettingsLimitsAutomationDay(cx) },
+					Value:     func() float64 { return cfg().AutomationDailyMaxCostUSD },
+					OptionsFunc: func() []ui.Option[float64] {
+						return limitOptions(limitDayCostChoices, cfg().AutomationDailyMaxCostUSD, usd)
+					},
+					OnChange: func(v float64) { set(func(c *protocol.DaemonConfig) { c.AutomationDailyMaxCostUSD = v }) },
 				},
 			}),
 			settingItem(cx, app, "limits.subagent-turns", motion.FormRow{

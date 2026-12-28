@@ -16,6 +16,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
@@ -66,8 +67,8 @@ type controlView struct {
 	Deck    []state.ControlRequest
 	Front   string
 	Stacked bool
-	// Pressure is how many lines the notice has that the host runs short of something, 0 without one. It stands between what needs an answer and what works.
-	Pressure int
+	// Pressure is whether the host runs short of something, which a line says between what needs an answer and what works.
+	Pressure bool
 	// Alerts are the schedules and workflows that failed or wait for an approval.
 	Alerts []state.AutomationAlert
 	// Tasks are the new conversations whose workspace is still being made, or could not be.
@@ -162,9 +163,7 @@ func (c *controlPage) wanted() controlView {
 	if filter == state.ControlAll || v.Stacked {
 		v.Deck = ctl.Deck.Get()
 		v.Alerts = c.app.AutomationAlerts()
-		if p := c.app.Resources.Notice(); p != nil {
-			v.Pressure = 1 + len(p.Heaviest)
-		}
+		v.Pressure = hostview.PressureShown(c.app)
 	}
 	v.Tasks = c.tasks(filter)
 	busy := ctl.Waiting()+counts[state.ControlFailed]+counts[controlQueued] > 0 || counts[state.ControlAll]-counts[state.ControlArchived] > controlQuiet
@@ -557,7 +556,7 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return len(c.view().Near) > 0 }, Then: c.strip},
 		core.EachFunc(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, screens.EqualControlRequest, c.card),
 		core.Each(func() []state.AutomationAlert { return c.view().Alerts }, state.AutomationAlert.Key, c.alert),
-		core.Show{When: func() bool { return c.view().Pressure > 0 }, Then: func(cx *core.Scope) core.Node { return PhonePressure(cx, app) }},
+		core.Show{When: func() bool { return c.view().Pressure }, Then: func(cx *core.Scope) core.Node { return PhonePressureLine(cx, app) }},
 		core.EachFunc(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, companydata.EqualHomeDispatch, c.taskRow),
 		core.View{TestID: "control-threads", Children: []core.Node{
 			motion.Near[state.ControlRow, string]{Items: func() []state.ControlRow { return c.view().Rows }, Key: func(r state.ControlRow) string { return r.Key }, Equal: screens.EqualControlRow, Height: 72, Row: c.thread},

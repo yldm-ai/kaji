@@ -9,7 +9,8 @@ import (
 
 // FormLook draws the controls of a page's forms another way. The phone's settings pages provide one with Look; everything else draws them as it always did. A nil part keeps the control's own look.
 type FormLook struct {
-	Swatch     func(appearance, variant string) []core.Node
+	// Theme is the look of the page's app with a dark scheme, for the pictures of the theme picker, which stands in two columns then.
+	Theme      func(dark string) *core.Theme
 	Section    func(cx *core.Scope, s FormSection) core.Node
 	Row        func(cx *core.Scope, r FormRow) core.Node
 	Switch     func(cx *core.Scope, s Switch) core.Node

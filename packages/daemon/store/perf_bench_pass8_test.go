@@ -51,7 +51,7 @@ func sampleSessionWithProgressAndLimits(now time.Time) protocol.SessionSnapshot 
 			MaxCostUSD:     &maxCost,
 			Budget:         &protocol.ChildBudget{Turns: 10, Tokens: 100000, CostUSD: 5.0, TurnsUsed: 2, TokensUsed: 15000, CostUsedUSD: 0.75},
 			CostUsedUSD:    1.25,
-			Stop:           &protocol.TurnLimit{StopID: "stop-1", Kind: protocol.LimitTurnCost, Measure: protocol.LimitMeasureUSD, Limit: 2.5, Used: 2.6, TurnID: "turn-41"},
+			Stop:           &protocol.TurnLimit{StopID: "stop-1", Kind: protocol.LimitTurnCost, Measure: protocol.LimitMeasureUSD, Limit: 2.5, Used: 2.6, TurnID: "turn-41", Until: now.Add(time.Hour)},
 		},
 		Finish: &protocol.SessionFinish{
 			At:           now,

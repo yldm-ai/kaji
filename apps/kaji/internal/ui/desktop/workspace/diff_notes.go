@@ -54,7 +54,8 @@ func (r reviewCommentsRoom) lists() bool {
 	case state.ReviewCommentsFolded:
 		return false
 	}
-	return r.height()*(1-reviewCommentsShare) >= reviewDiffMinHeight
+	h := r.height()
+	return h-max(h*reviewCommentsShare, reviewCommentsMinHeight) >= reviewDiffMinHeight
 }
 
 // sends reports whether the buttons that send the comments show: with the list, and folded while there is something to send or their menu is open.

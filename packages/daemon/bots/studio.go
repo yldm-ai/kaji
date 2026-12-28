@@ -657,6 +657,17 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.SessionAttac
 	if !ok || before.Archived {
 		return "", errors.New("employee unavailable")
 	}
+	automation := ""
+	if sm := r.item.Studio; sm.ManagerID != "" && !sm.OwnerReview {
+		// The manager leads this assignment without the owner, so it waits for the budget of the day, before the time of the turn begins.
+		automation = protocol.AutomationByBot
+		if err := m.AwaitAutomations(r.ctx, r.s.stopCh); err != nil {
+			return "", err
+		}
+		if err := r.available(); err != nil {
+			return "", err
+		}
+	}
 	finished := make(chan session.TurnSettled, 1)
 	signal := func(ev session.TurnSettled) {
 		select {
@@ -697,7 +708,7 @@ func (r *studioRun) turn(id, prompt string, attachments ...protocol.SessionAttac
 	if err := r.s.reserveStudioTurn(started, room, before.Provider); err != nil {
 		return "", err
 	}
-	if _, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: prompt, Attachments: attachments}); err != nil {
+	if _, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: prompt, Attachments: attachments, Automation: automation}); err != nil {
 		return "", err
 	}
 	// charge records the turn, whose end is ev, in the ledger and in the assignment, so that it counts towards their limits.

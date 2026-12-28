@@ -24,6 +24,7 @@ func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 			Children: []core.Node{
 				screenTabs(cx, "automations-tabs", tabs, app.AutomationsTab, actions),
+				automationSpend(cx, app),
 				body,
 			},
 		}
