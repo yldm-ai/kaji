@@ -70,7 +70,7 @@ func (a *windowApp) fromTray(item string) {
 	a.ChoosePopup(item)
 }
 
-// WithoutWindow covers Kaji without its window: on macOS, and elsewhere while a tray icon shows, closing the window only hides it, and the Dock, the tray, a menu item, a link and a notification bring it back; the system-wide keys and new sessions go on meanwhile, and quitting asks in the window as it does otherwise; without a tray icon closing it ends the app as before, and a window that lost its tray icon comes back; the same holds on a Mac whose user hid Kaji in the Dock; and a start at login opens no window for a user who chose that.
+// WithoutWindow covers Kaji without its window: on macOS, and elsewhere while a tray icon shows, closing the window only hides it, and the Dock, the tray, a menu item, a link and a notification bring it back, also from behind other windows; the system-wide keys and new sessions go on meanwhile, and quitting asks in the window as it does otherwise; without a tray icon closing it ends the app as before, and a window that lost its tray icon comes back; the same holds on a Mac whose user hid Kaji in the Dock; and a start at login opens no window for a user who chose that.
 func WithoutWindow(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("only the test's own window server closes the main window")
@@ -156,6 +156,14 @@ func WithoutWindow(t *testing.T) {
 			a.fromTray("Settings")
 			a.expect(t, "Settings", true, 0)
 			a.WaitFor("id:screen-settings", 3*time.Second)
+
+			// Behind another window it still counts as visible, and the tray brings it to the front all the same.
+			before := len(a.Window)
+			a.fromTray("Settings")
+			a.expect(t, "Settings while other windows cover Kaji", true, 0)
+			if !slices.ContainsFunc(a.Window[before:], func(r nsgotest.WindowRequest) bool { return r.Action == nsgotest.WindowOrderFront }) {
+				t.Fatalf("Settings from the tray asked the window for %+v, want it in front", a.Window[before:])
+			}
 
 			// The panel with the tray icons restarts, then stays away.
 			a.hide(t)
