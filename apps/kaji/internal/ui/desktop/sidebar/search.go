@@ -151,8 +151,10 @@ func sessionResults(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]
 
 type shortcutSession struct {
 	id, title, workspace, workspaceID, bucket string
-	updated                                   time.Time
-	qualify                                   bool
+	// place is the state whose group holds the row, which is the one it had when the sidebar was frozen.
+	place   string
+	updated time.Time
+	qualify bool
 }
 
 func (s shortcutSession) caption() string {
@@ -185,7 +187,8 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 		if title == "" {
 			continue
 		}
-		row := shortcutSession{id: s.ID, title: title, workspace: name, workspaceID: s.WorkspaceID, bucket: protocol.SessionStateBucket(*s), updated: s.UpdatedAt}
+		bucket := protocol.SessionStateBucket(*s)
+		row := shortcutSession{id: s.ID, title: title, workspace: name, workspaceID: s.WorkspaceID, bucket: bucket, place: bucket, updated: s.UpdatedAt}
 		if index, ok := first[title]; !ok {
 			first[title] = len(rows)
 		} else if rows[index].qualify || rows[index].workspace != name {
@@ -196,6 +199,22 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 	}
 	slices.SortStableFunc(rows, func(a, b shortcutSession) int { return b.updated.Compare(a.updated) })
 	return rows
+}
+
+// holdShortcuts gives the rows of fresh the order and the groups they have in held, as state.FreezeLayout does for workspaces: they show their fresh data, those that are gone leave, and new ones wait.
+func holdShortcuts(fresh, held []shortcutSession) []shortcutSession {
+	byID := make(map[string]shortcutSession, len(fresh))
+	for _, s := range fresh {
+		byID[s.id] = s
+	}
+	out := make([]shortcutSession, 0, len(held))
+	for _, was := range held {
+		if s, ok := byID[was.id]; ok {
+			s.place = was.place
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]sessionPin], rows func() []shortcutSession, searching func() bool, now func() time.Time, dismiss func()) core.Node {
@@ -223,7 +242,7 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 				var out []shortcutSession
 				ids := pinned.Get()
 				for _, s := range rows() {
-					if shortcutGroup(s.bucket, ids[s.id]) == key {
+					if shortcutGroup(s.place, ids[s.id]) == key {
 						out = append(out, s)
 					}
 				}

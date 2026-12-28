@@ -64,6 +64,18 @@ func (m *Manager) failureCode(la *liveSession, err error) string {
 	return ""
 }
 
+// failedTurnRow is the error row of a turn that failed with err on provider. The caller does not hold la.mu.
+func (m *Manager) failedTurnRow(la *liveSession, turnID string, err error, provider string) protocol.TimelineItem {
+	item := turnErrorItem(turnID, err)
+	if item.ErrorCode == "" {
+		item.ErrorCode = m.failureCode(la, err)
+	}
+	if item.ErrorCode == protocol.ErrorCodeTurnSignIn || item.ErrorCode == protocol.ErrorCodeTurnNoCredit {
+		item.FromProvider = provider
+	}
+	return item
+}
+
 // runProviderTurn runs a turn on prov and tries it again after passing failures. The result covers all tries.
 func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov providers.Provider, req providers.TurnRequest, sink *managerSink) (providers.TurnResult, error) {
 	retries := m.limitConfig().TurnRetries

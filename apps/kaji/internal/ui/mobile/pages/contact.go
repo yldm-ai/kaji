@@ -650,9 +650,10 @@ func (c workContact) modeSheet(cx *core.Scope, open *core.Signal[bool]) core.Nod
 	return phone.Sheet{TestID: "contact-mode-sheet", Open: open.Get, OnClose: shut, Title: func() string { return locales.PhWorkPermissions(cx) }, Children: []core.Node{
 		core.Show{When: func() bool { return session().SideChatOf != "" }, Then: func(cx *core.Scope) core.Node {
 			allow := func() string { return locales.SideChatAllowChanges(cx) }
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(3, phone.Inset)}, Children: []core.Node{
+			on := &core.Ref{}
+			return core.View{LabelFor: on, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(3, phone.Inset)}, Children: []core.Node{
 				phone.Label(allow, phone.TypeLabel.Merge(phone.Grow), phone.ColorsOf(cx).Text, 2),
-				phone.Switch{TestID: "side-chat-allow-changes", Label: allow, Checked: func() bool { return !session().ReadOnly }, OnChange: func(on bool) { app.AllowSideChatChanges(core.Untracked(cx, session).ID, on) }},
+				phone.Switch{Ref: on, TestID: "side-chat-allow-changes", Label: allow, Checked: func() bool { return !session().ReadOnly }, OnChange: func(on bool) { app.AllowSideChatChanges(core.Untracked(cx, session).ID, on) }},
 			}}
 		}},
 		core.Each(func() []protocol.SessionMode { return modesOf(app, session()) }, func(m protocol.SessionMode) string { return m.ID }, func(cx *core.Scope, m func() protocol.SessionMode, i func() int) core.Node {

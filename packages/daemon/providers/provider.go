@@ -224,7 +224,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 		return NewACPProvider(ACPProviderSpec{
 			ID:             "cursor",
 			Label:          "Cursor Agent",
-			Description:    "Cursor CLI coding agent via Agent Client Protocol",
+			Description:    "Cursor CLI coding agent",
 			Command:        "cursor-agent",
 			Args:           []string{"acp"},
 			DocsURL:        "https://cursor.com",
@@ -239,7 +239,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 		return NewACPProvider(ACPProviderSpec{
 			ID:             "kimi",
 			Label:          "Kimi CLI",
-			Description:    "Moonshot Kimi coding agent via Agent Client Protocol",
+			Description:    "Moonshot Kimi coding agent",
 			Command:        "kimi",
 			Args:           []string{"acp"},
 			DocsURL:        "https://github.com/MoonshotAI/kimi-cli",
@@ -253,7 +253,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 		p := NewPiRPCProvider(PiRPCProviderSpec{
 			ID:             "pi",
 			Label:          "Pi",
-			Description:    "Local Pi JSONL-RPC coding agent",
+			Description:    "Pi CLI coding agent",
 			Command:        "pi",
 			Args:           []string{"--mode", "rpc"},
 			DocsURL:        "https://pi.dev",
@@ -269,7 +269,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 		p := NewPiRPCProvider(PiRPCProviderSpec{
 			ID:             "omp",
 			Label:          "Oh My Pi (OMP)",
-			Description:    "OMP JSONL-RPC coding agent harness with subagents",
+			Description:    "OMP coding agent with subagents",
 			Command:        "omp",
 			Args:           []string{"--mode", "rpc"},
 			DocsURL:        "https://github.com/can1357/oh-my-pi",
@@ -287,7 +287,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 		return NewACPProvider(ACPProviderSpec{
 			ID:             "gemini",
 			Label:          "Gemini CLI",
-			Description:    "Google Gemini CLI coding agent via Agent Client Protocol",
+			Description:    "Google Gemini CLI coding agent",
 			Command:        "gemini",
 			Args:           []string{"--acp"},
 			DocsURL:        "https://github.com/google-gemini/gemini-cli",

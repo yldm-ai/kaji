@@ -3288,6 +3288,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgProvidersListReq:
 		list := d.providers().Snapshots(ctx)
+		d.moveDefaultAgentBot(list)
 		d.sendSessionReply(client, protocol.MsgProvidersListResp, sm.RequestID, list, nil)
 
 	case protocol.MsgListCommandsReq:
@@ -3855,7 +3856,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
 			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks
+			// The primary bot has a request of its own, and the host may have made one since the client read the settings.
+			primary := c.Bots.PrimaryBotID
 			config.ApplyChanges(c, current, next)
+			c.Bots.PrimaryBotID = primary
 			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {

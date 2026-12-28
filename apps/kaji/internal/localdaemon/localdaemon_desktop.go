@@ -5,6 +5,7 @@ package localdaemon
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -52,6 +53,8 @@ type LaunchOptions struct {
 	StartTimeout time.Duration
 	// Environment readies the process environment that a daemon started from here inherits, nil for the one there is. It can take seconds, so it runs only right before one is started, never to attach to one that runs.
 	Environment func()
+	// Quit is closed when the app quits and its daemon is to end with it. A daemon that is still starting then is ended, and none is started any more.
+	Quit <-chan struct{}
 }
 
 // Launch connects the app to its local daemon. It attaches to this computer's daemon when one runs, wherever the service that runs it keeps its home, so that the app shows the sessions the CLI and other computers see; an app variant with a home of its own, such as Kaji Studio, does too unless the user chose otherwise. Without one it adopts one already serving the home, else starts the active kaji-cli detached. An app-managed daemon of another version is adopted too, not stopped, since it may be running sessions: the handle reports a PendingUpdate and Replace swaps it once it is idle. A daemon known to be newer stays without one, so that two versions of the app on one home do not keep swapping it and old code does not open new data, unless the user picked the older build. Returns ErrNoDaemonBinary if no kaji-cli executable exists.
@@ -109,10 +112,14 @@ func launch(opts LaunchOptions) (*Handle, error) {
 	if bin := ActiveCLI(opts.Home); bin == "" {
 		return nil, ErrNoDaemonBinary
 	} else {
-		h, err := startManagedWithBin(opts.Home, bin, opts.Listen, opts.StartTimeout)
+		giveUp := func() bool { return closed(opts.Quit) }
+		h, err := startManagedWithBin(opts.Home, bin, opts.Listen, opts.StartTimeout, giveUp)
 		if err != nil && opts.Listen == "" && isAddrInUseErr(err) {
 			// Fall back to an ephemeral port when 6767 is taken by another service.
-			h, err = startManagedWithBin(opts.Home, bin, "127.0.0.1:0", opts.StartTimeout)
+			h, err = startManagedWithBin(opts.Home, bin, "127.0.0.1:0", opts.StartTimeout, giveUp)
+		}
+		if h != nil {
+			h.quit = opts.Quit
 		}
 		return h, err
 	}
@@ -132,7 +139,7 @@ func attach(opts LaunchOptions) *Handle {
 		if !inst.DesktopManaged || opts.ConnectOnly {
 			return &Handle{mode: ModeExternal, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID}
 		}
-		h := &Handle{mode: ModeManaged, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID, startTimeout: opts.StartTimeout, environment: opts.Environment}
+		h := &Handle{mode: ModeManaged, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID, startTimeout: opts.StartTimeout, environment: opts.Environment, quit: opts.Quit}
 		active := ActiveCLI(opts.Home)
 		targetVer := opts.AppVersion
 		if selVer, selBin, ok := devrelease.SelectedDaemon(opts.Home); ok && sameExecutable(active, selBin) && selVer != "" {
@@ -195,6 +202,31 @@ func userPicked(home, active, running string) bool {
 	return sel.Current.ID != "" || sel.Previous.ID != "" && sameExecutable(running, devrelease.Binary(builds.Release(sel.Previous.ID), "kaji-cli"))
 }
 
+// LateDaemon returns what ends the daemon that err, of a Launch or a replacement, says is still starting, or nil when it names none. That daemon has no Handle, so an app that quits before it took it over has no other way to stop it. The other product may have taken it over, which then keeps it.
+func LateDaemon(err error, home string, studio bool) (end func()) {
+	var late *control.LateError
+	if !errors.As(err, &late) {
+		return nil
+	}
+	return func() {
+		_, other := clientLocks(studio)
+		dir, err := config.ResolveHomeDir(home)
+		if err != nil || (&clients{other: filepath.Join(dir, other)}).otherActive() {
+			return
+		}
+		late.End()
+	}
+}
+
+func closed(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}
+
 func isAddrInUseErr(err error) bool {
 	if err == nil {
 		return false
@@ -221,6 +253,8 @@ type Handle struct {
 	startTimeout time.Duration
 	// environment is LaunchOptions.Environment, for the daemon that replaces this one.
 	environment func()
+	// quit is LaunchOptions.Quit, for the same.
+	quit <-chan struct{}
 }
 
 // StartManaged launches the active kaji CLI as a detached daemon for homeDir, or adopts a healthy one already serving it.
@@ -229,16 +263,16 @@ func StartManaged(homeDir, listenAddr string, timeout time.Duration) (*Handle, e
 	if bin == "" {
 		return nil, ErrNoDaemonBinary
 	}
-	return startManagedWithBin(homeDir, bin, listenAddr, timeout)
+	return startManagedWithBin(homeDir, bin, listenAddr, timeout, nil)
 }
 
-func startManagedWithBin(homeDir, bin, listenAddr string, timeout time.Duration) (*Handle, error) {
+func startManagedWithBin(homeDir, bin, listenAddr string, timeout time.Duration, giveUp func() bool) (*Handle, error) {
 	var args []string
 	if listenAddr != "" {
 		args = append(args, "--listen", listenAddr)
 	}
 	args = append(args, "--desktop-managed")
-	res, err := control.Start(control.StartOptions{Home: homeDir, Binary: bin, Args: args, Timeout: timeout})
+	res, err := control.Start(control.StartOptions{Home: homeDir, Binary: bin, Args: args, Timeout: timeout, GiveUp: giveUp})
 	if err != nil {
 		return nil, err
 	}

@@ -275,19 +275,24 @@ func filePart(file string) (protocol.SessionMovePart, error) {
 	return protocol.SessionMovePart{Name: filepath.Base(file), Size: n, SHA256: hex.EncodeToString(h.Sum(nil))}, nil
 }
 
-// writeUntrackedTar writes the untracked entries of top to file: regular files with their mode, and symlinks with their target.
+// writeUntrackedTar writes the untracked entries of top to file: regular files with their mode, and symlinks with their target. It holds top open, so an entry that gave way to a link since it was listed is not read outside.
 func writeUntrackedTar(file, top string, entries []untrackedEntry) (protocol.SessionMovePart, error) {
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return protocol.SessionMovePart{}, err
 	}
 	defer f.Close()
+	root, err := os.OpenRoot(top)
+	if err != nil {
+		return protocol.SessionMovePart{}, err
+	}
+	defer root.Close()
 	tw := tar.NewWriter(f)
 	for _, e := range entries {
-		full := filepath.Join(top, filepath.FromSlash(e.path))
+		name := filepath.FromSlash(e.path)
 		hdr := &tar.Header{Name: e.path, Mode: int64(e.info.Mode().Perm()), ModTime: e.info.ModTime()}
 		if e.info.Mode()&fs.ModeSymlink != 0 {
-			target, err := os.Readlink(full)
+			target, err := root.Readlink(name)
 			if err != nil {
 				return protocol.SessionMovePart{}, err
 			}
@@ -301,7 +306,7 @@ func writeUntrackedTar(file, top string, entries []untrackedEntry) (protocol.Ses
 		if err := tw.WriteHeader(hdr); err != nil {
 			return protocol.SessionMovePart{}, err
 		}
-		src, err := os.Open(full)
+		src, err := root.Open(name)
 		if err != nil {
 			return protocol.SessionMovePart{}, err
 		}

@@ -176,7 +176,9 @@ func (s *AppState) runDaemonUpdate(force bool) {
 	u.Current.Set(up)
 	lifetime := u.lifetime
 	go func() {
-		replace := ld.Replace
+		replace := func() (localdaemon.ReplaceResult, error) {
+			return s.replaceDaemon(ld.Replace)
+		}
 		if up.release != nil {
 			ctx, cancel := context.WithTimeout(lifetime, 5*time.Minute)
 			run, err := s.stageBackend(ctx, ld, up)

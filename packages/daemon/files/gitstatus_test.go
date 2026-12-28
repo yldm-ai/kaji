@@ -282,3 +282,18 @@ func TestAWorkspaceThroughALinkIntoARepository(t *testing.T) {
 		t.Fatalf("after the change: search found %+v, error %v", res, err)
 	}
 }
+
+func TestLongStatusShowsNoMarks(t *testing.T) {
+	repo := commitFiles(t, "a.txt", "b.txt")
+	writeFile(t, filepath.Join(repo, "a.txt"), "changed\n")
+	writeFile(t, filepath.Join(repo, "b.txt"), "changed\n")
+	if got := marks(t, NewService(), repo, ""); got != "a.txt=M | b.txt=M" {
+		t.Fatalf("the tree shows %q", got)
+	}
+	defer func(was int) { gitStatusAnswer = was }(gitStatusAnswer)
+	gitStatusAnswer = len(" M a.txt\x00")
+	// Half a list would mark a.txt alone, as if b.txt had no change.
+	if got := marks(t, NewService(), repo, ""); got != "a.txt= | b.txt=" {
+		t.Errorf("with a status that is too long the tree shows %q", got)
+	}
+}

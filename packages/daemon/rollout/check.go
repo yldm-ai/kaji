@@ -3,7 +3,6 @@
 package rollout
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -25,6 +24,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -66,6 +67,34 @@ const killed = "signal: killed"
 
 // maxReport limits what of a failed check is kept in the state and shown.
 const maxReport = 4000
+
+const (
+	// checkAnswer is how much the go command and a test program may answer to a question. Half a list of packages would leave the others untested, so a longer one fails the check.
+	checkAnswer = 256 << 20
+	// checkMessages is how much is kept of the beginning, and again of the end, of each output of a program that the check runs. A test that prints in a loop ends only with its time.
+	checkMessages = 4 << 20
+)
+
+// runKept runs cmd and keeps what it prints within limits. answer takes the whole standard output; it is nil for a program whose output only tells why it failed.
+func runKept(cmd *exec.Cmd, answer *gitbin.Answer) error {
+	stdout, stderr := &gitbin.Messages{Kept: checkMessages}, &gitbin.Messages{Kept: checkMessages}
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	if answer != nil {
+		cmd.Stdout = io.MultiWriter(answer, stdout)
+	}
+	if err := cmd.Run(); err != nil {
+		out := stdout.String() + stderr.String()
+		text := report(out)
+		if strings.Contains(out, killed) && !strings.Contains(text, killed) {
+			text += "\n" + killed
+		}
+		return fmt.Errorf("%w: %s", err, text)
+	}
+	if answer != nil {
+		return answer.Err(nil)
+	}
+	return nil
+}
 
 // testBinCacheLimit bounds the persistent compiled-test cache on the rollout host. A cache larger than this no longer pays back its disk use often enough to keep.
 var testBinCacheLimit int64 = 2 << 30
@@ -149,7 +178,15 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer func(dir string) {
+		// A compiler that was stopped a moment ago may still write its last file.
+		for range 50 {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}(dir)
 	// Go sees the physical directory, also when the work directory is behind a symlink.
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return err
@@ -214,42 +251,37 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		})
 		testEnv = append(testEnv, fmt.Sprintf("GOMAXPROCS=%d", max(2, procs/2)))
 	}
-	outputWithEnv := func(runEnv []string, dir, name string, args ...string) (string, error) {
+	runIn := func(runEnv []string, dir string, answer *gitbin.Answer, name string, args ...string) error {
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Dir, cmd.Env = dir, runEnv
+		// The go command starts compilers, which must not outlive a check that ended early.
+		procgroup.KillOnCancel(cmd)
 		// What a test left running must not hold the rollout up. The go command waits as long.
 		cmd.WaitDelay = time.Minute
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); err != nil {
-			out := stdout.String() + stderr.String()
-			text := report(out)
-			if strings.Contains(out, killed) && !strings.Contains(text, killed) {
-				text += "\n" + killed
-			}
-			return stdout.String(), fmt.Errorf("%w: %s", err, text)
-		}
-		return stdout.String(), nil
+		return runKept(cmd, answer)
 	}
-	output := func(dir, name string, args ...string) (string, error) {
-		return outputWithEnv(env, dir, name, args...)
-	}
-	run := func(args ...string) (string, error) {
-		out, err := output(src, "go", args...)
-		if err != nil {
-			err = fmt.Errorf("go %s: %w", args[0], err)
+	run := func(args ...string) error {
+		if err := runIn(env, src, nil, "go", args...); err != nil {
+			return fmt.Errorf("go %s: %w", args[0], err)
 		}
-		return out, err
+		return nil
+	}
+	list := func(args ...string) (string, error) {
+		answer := gitbin.NewAnswer(checkAnswer)
+		if err := runIn(env, src, answer, "go", append([]string{"list"}, args...)...); err != nil {
+			return "", fmt.Errorf("go list: %w", err)
+		}
+		return answer.String(), nil
 	}
 
 	// The desktop app needs private modules, but kaji-stage remains in this workspace because this check is the release gate for it.
-	if _, err := run("work", "edit", "-dropuse=./apps/kaji"); err != nil {
+	if err := run("work", "edit", "-dropuse=./apps/kaji"); err != nil {
 		return err
 	}
-	if _, err := run("mod", "edit", "-tool=github.com/nsgo-dev/nsgo/cmd/nsgo", "packages/daemon/go.mod"); err != nil {
+	if err := run("mod", "edit", "-tool=github.com/nsgo-dev/nsgo/cmd/nsgo", "packages/daemon/go.mod"); err != nil {
 		return err
 	}
-	modOut, err := run("list", "-m", "-f", "{{.Path}}\t{{.Dir}}")
+	modOut, err := list("-m", "-f", "{{.Path}}\t{{.Dir}}")
 	if err != nil {
 		return err
 	}
@@ -264,11 +296,11 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		modDirs = append(modDirs, modDir)
 	}
 	const listFormat = "{{.ImportPath}}\t{{.Dir}}\t{{.Standard}}\t{{if .Module}}{{.Module.Path}}@{{.Module.Version}}{{end}}\t{{or .TestGoFiles .XTestGoFiles | len}}\t{{join .Deps \"\x1f\"}}\t{{join .EmbedFiles \"\x1f\"}}\t{{join .TestEmbedFiles \"\x1f\"}}\t{{join .XTestEmbedFiles \"\x1f\"}}"
-	list, err := run(append([]string{"list", "-test", "-deps", "-f", listFormat}, packages...)...)
+	listed, err := list(append([]string{"-test", "-deps", "-f", listFormat}, packages...)...)
 	if err != nil {
 		return err
 	}
-	pkgInfos, err := parseListInfos(list)
+	pkgInfos, err := parseListInfos(listed)
 	if err != nil {
 		return err
 	}
@@ -377,7 +409,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 				return
 			}
 			defer giveBack()
-			if _, err := run(append([]string{"vet", fmt.Sprintf("-p=%d", lanes), "-trimpath"}, packages...)...); err != nil {
+			if err := run(append([]string{"vet", fmt.Sprintf("-p=%d", lanes), "-trimpath"}, packages...)...); err != nil {
 				fail(err)
 			}
 		})
@@ -419,7 +451,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 				return err
 			}
 			// Omit DWARF and symbol tables (-s -w) so linking is fast and lean; .gopclntab stays intact for stack traces.
-			_, runErr := run("test", "-p=1", "-trimpath", "-ldflags=-s -w", "-c", "-o", folder+string(filepath.Separator), group[0].pkg)
+			runErr := run("test", "-p=1", "-trimpath", "-ldflags=-s -w", "-c", "-o", folder+string(filepath.Separator), group[0].pkg)
 			giveBack()
 			if runErr != nil {
 				return runErr
@@ -460,12 +492,12 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		}
 		parts := []string{"-test.run=."}
 		if n := split[p.pkg]; n > 1 {
-			names, err := outputWithEnv(testEnv, p.dir, p.path, "-test.list=.")
-			if err != nil {
+			names := gitbin.NewAnswer(checkAnswer)
+			if err := runIn(testEnv, p.dir, names, p.path, "-test.list=."); err != nil {
 				fail(fmt.Errorf("list the tests of %s: %w", p.pkg, err))
 				break
 			}
-			parts = divide(testNames(names), n)
+			parts = divide(testNames(names.String()), n)
 		}
 		mu.Lock()
 		pkgRemaining[p.pkg] = len(parts)
@@ -476,7 +508,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 			}
 			pkg, dir, bin, passKey, flag := p.pkg, p.dir, p.path, p.passKey, only
 			test := func() error {
-				if _, err := outputWithEnv(testEnv, dir, bin, "-test.paniconexit0", "-test.timeout=15m", flag); err != nil {
+				if err := runIn(testEnv, dir, nil, bin, "-test.paniconexit0", "-test.timeout=15m", flag); err != nil {
 					return fmt.Errorf("go test %s: %w", pkg, err)
 				}
 				return nil

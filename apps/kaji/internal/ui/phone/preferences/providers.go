@@ -28,7 +28,7 @@ func ProviderPhoneRow(cx *core.Scope, item func() protocol.ProviderSnapshotEntry
 		OnPress:      open,
 		Control: core.View{TestID: "provider-row-" + id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 			core.Show{When: func() bool { return item().UpdateAvailable }, Then: func(cx *core.Scope) core.Node {
-				return motion.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+				return motion.State{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
 			}},
 			core.Show{When: func() bool { return !item().Enabled }, Then: func(cx *core.Scope) core.Node {
 				return status("provider-disabled-"+id, func() string { return locales.ProviderDisabledBadge(cx) })

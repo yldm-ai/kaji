@@ -108,7 +108,7 @@ func ProjectAgent(t *testing.T) {
 
 	// 3. So does a workspace of the project without a session, while the session of the other one keeps its agent.
 	app.Press("id:ws-row-" + ws.Workspace.ID)
-	fixture.WaitForConfig(app, "^Codex · GPT-6-Luna", 5*time.Second)
+	fixture.WaitForConfig(app, "^Kaji · Codex · GPT-6-Luna", 5*time.Second)
 	app.Press("id:ws-row-" + session.WorkspaceID)
 	fixture.WaitForConfig(app, "Kaji Demo Agent", 5*time.Second)
 }

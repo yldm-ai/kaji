@@ -42,7 +42,7 @@ func pluginStatusBadge(cx *core.Scope, item func() protocol.PluginManifest) core
 	return core.Show{
 		When: func() bool { return item().Status != "" },
 		Then: func(cx *core.Scope) core.Node {
-			return motion.Badge{
+			return motion.State{
 				TextFunc: func() string {
 					switch item().Status {
 					case protocol.PluginStatusRunning:
