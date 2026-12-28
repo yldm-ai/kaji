@@ -181,7 +181,7 @@ func NewForgeCmd() *cobra.Command {
 				if err := forgeReady(ctx, cl, dir); err != nil {
 					return err
 				}
-				if err := cl.MergeChangeRequest(ctx, dir, n, method); err != nil {
+				if err := cl.MergeChangeRequest(ctx, dir, n, method, ""); err != nil {
 					return err
 				}
 				cmdutil.PrintDone("merged", "", fmt.Sprintf("Merged #%d", n))

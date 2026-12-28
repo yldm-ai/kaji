@@ -36,7 +36,7 @@ func TestDesktopSessionSearch(t *testing.T) {
 		s.Shell.SidebarGrouping.Set(state.SidebarGroupStatus)
 		s.SelectedWorkspaceID.Set(rows[1].ID)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Type("id:sidebar-filter", "export")
 	app.Settle()
@@ -134,7 +134,7 @@ func TestWorkspaceRowByMouse(t *testing.T) {
 		s.SelectedWorkspaceID.Set(rows[1].ID)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	at := "id:ws-row-" + rows[0].ID
 	app.Press(at)
@@ -187,7 +187,7 @@ func TestDesktopWorkspaceList(t *testing.T) {
 		s.SelectedWorkspaceID.Set(rows[0].ID)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Screenshot("sidebar/titles")
 	nav := app.Find("id:nav-home").WindowFrame()
@@ -255,7 +255,7 @@ func TestWaitingWorkspaceKeepsItsName(t *testing.T) {
 		s.Shell.SidebarShowBranch.Set(true)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(248, 780), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, Locale: "en"}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, nsgotest.Size(248, 780), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, Locale: "en"}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Screenshot("sidebar/waiting")
 	if says := app.Find("id:ws-activity-ws-0001").Text; says != "Waiting for 30 sessions" {
@@ -307,7 +307,7 @@ func TestDesktopSessionShortcuts(t *testing.T) {
 		s.SelectedWorkspaceID.Set(rows[0].ID)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(310, 830), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(310, 830), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	quick := func(i int) string { return "id:sidebar-quick-" + sessions[i].ID }
 	if !app.Exists(quick(6)) || !app.Exists(quick(3)) || app.Exists(quick(7)) {
@@ -366,7 +366,7 @@ func TestDesktopSessionActions(t *testing.T) {
 		s.SelectedSessionID.Set(sessions[0].ID)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(342, 840), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(342, 840), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Find("id:sidebar-attention")
 	app.Press("id:sidebar-quick-fold")
@@ -457,7 +457,7 @@ func TestDesktopChooseProjectDraft(t *testing.T) {
 		st.SelectedSessionID.Set(sessions[2].ID)
 		st.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: st}}}
-	}, nsgotest.Size(360, 820), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(360, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Press("id:project-sessions-proj-00")
 	app.Settle()
@@ -497,4 +497,43 @@ func TestDesktopChooseProjectDraft(t *testing.T) {
 		}
 	})
 	app.Settle()
+}
+
+func TestDesktopCheckoutIdentity(t *testing.T) {
+	projects, rows, _ := seedSidebarBenchData(4, 0)
+	projects[0].Name = "Release tools"
+	for i := range rows {
+		rows[i].ProjectID = projects[0].ID
+		rows[i].Title, rows[i].Branch = "docs/reports", "docs/reports"
+		rows[i].Cwd = []string{"/demo/docs", "/demo/reports", "/demo/docs", "/demo/release"}[i]
+		rows[i].CheckoutStatus = nil
+	}
+	rows[3].Title = "Prepare release"
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Hosts.Set([]state.HostEntry{{ID: "local", Name: "Local"}, {ID: "build", Name: "Builder"}})
+		s.Projects.Set(projects[:1])
+		s.Workspaces.Set(rows)
+		s.SelectedWorkspaceID.Set(rows[0].ID)
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.Shell.SidebarShowBranch.Set(false)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(316, 620), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
+	app.Settle()
+	app.Screenshot("sidebar/identity")
+	if app.Exists("id:ws-owner-ws-0000") || app.Exists("id:ws-identity-ws-0003") {
+		t.Error("the active host belongs in the footer and a unique title needs no qualifier")
+	}
+	for i, want := range []string{"#0000", "reports", "#0002"} {
+		if app.Find(fmt.Sprintf("id:ws-identity-ws-%04d", i)).Text != want {
+			t.Errorf("duplicate checkout %d missing %q", i, want)
+		}
+	}
+	app.Post(func() { s.Workspaces.Set(rows[:1]) })
+	app.Settle()
+	if app.Exists("id:ws-identity-ws-0000") {
+		t.Error("stale qualifier after removing duplicates")
+	}
 }

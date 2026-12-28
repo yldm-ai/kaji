@@ -55,7 +55,11 @@ func equalPullRequestPtr(a, b *protocol.PullRequestInfo) bool {
 		(a.MergedAt == b.MergedAt || a.MergedAt != nil && b.MergedAt != nil && EqualTime(*a.MergedAt, *b.MergedAt)) &&
 		a.HeadSHA == b.HeadSHA &&
 		a.Forge == b.Forge &&
-		a.ProjectPath == b.ProjectPath
+		a.ProjectPath == b.ProjectPath &&
+		a.ReviewDecision == b.ReviewDecision &&
+		a.Additions == b.Additions &&
+		a.Deletions == b.Deletions &&
+		a.ChangedFiles == b.ChangedFiles
 }
 
 func equalForgeInfoPtr(a, b *protocol.ForgeInfo) bool {

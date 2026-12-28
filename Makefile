@@ -1,4 +1,4 @@
-.PHONY: dev dev-web dev-phone build-phone build-phone-store test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
+.PHONY: dev dev-web dev-phone build-phone build-phone-store test test-app check build cli changelog verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy pages-check pages-test
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -102,3 +102,9 @@ site-test:
 site-deploy:
 	pnpm --dir apps/site build
 	wrangler deploy --config apps/site/wrangler.jsonc
+
+pages-check:
+	pnpm --dir apps/pages run check
+
+pages-test:
+	pnpm --dir apps/pages test

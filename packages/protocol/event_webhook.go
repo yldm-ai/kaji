@@ -145,7 +145,7 @@ func (k SessionKept) Text() string {
 }
 
 // DefaultArchiveFinishedAfter applies while archive_finished_after is empty.
-const DefaultArchiveFinishedAfter = 24 * time.Hour
+const DefaultArchiveFinishedAfter time.Duration = 0
 
 // ArchiveFinishedDelay is how long a session stays finished before the daemon archives it, 0 for never.
 func (c DaemonConfig) ArchiveFinishedDelay() (time.Duration, error) {

@@ -8,7 +8,7 @@ A session between two turns was "idle", whether its work was done, its goal was 
 
 ## Decision
 
-`protocol.SessionHookState` is the one place that names a session's state, for the CLI, `/status`, `/control`, the webhooks and the digest. The daemon archives a session that has been finished for `archive_finished_after` (24h by default, `off` for never).
+`protocol.SessionHookState` is the one place that names a session's state, for the CLI, `/status`, `/control`, the webhooks and the digest. The daemon archives a finished session only when `archive_finished_after` names a duration. An unset value, `off` or `0` leaves finished conversations in place.
 
 - **There is no idle state.** `done` means that nothing is left to do. `waiting_input` means that the session goes on only when somebody says so: no message yet, a goal that is paused, blocked or at its budget, a limit it stopped at, a turn that was cut off, a queue that does not start, or a proposed move or project rule. `needs_input` stays for open questions and permissions. A session with a message for later is `waiting`. The event type `session.idle` keeps its name, as webhooks subscribe to it, and is sent for `done` only.
 - **`SessionStateFinished` decides what counts as active.** `done`, `closed` and `archived` sessions are left out of the active counts.
@@ -44,7 +44,7 @@ Board cards need no exception: a card keeps its column, and sending it back mess
 
 - In a plain checkout that has uncommitted changes, or stands on somebody's unmerged branch, every finished session is held, also one that changed nothing. Kaji does not know whose changes they are.
 - A reason can be 15 minutes old, the time between two passes. The first pass is 10 minutes after the daemon started.
-- On the first run after an update, sessions that finished more than a day ago are archived together.
+- Turning on a delay also applies it to earlier finishes. Turning it off leaves existing archives intact.
 - A pull request that was merged counts only once the daemon has read its state or the base was fetched, as for cleanup.
 - Consumers of `state` that compare with `idle` must use `done`. The raw `status` field in JSON, the MCP tools and `status:idle` in the search keep their meaning, which is that no turn runs.
 

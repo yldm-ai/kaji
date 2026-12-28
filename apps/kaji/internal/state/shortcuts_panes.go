@@ -96,6 +96,9 @@ func (s *AppState) OpenWorkspacePane(id string, k PaneKind) {
 // showPane returns the action that opens the workspace view on pane k.
 func showPane(k PaneKind) func(app *AppState) bool {
 	return func(app *AppState) bool {
+		if k != PaneChat {
+			app.leaveConversation()
+		}
 		app.OpenPane(k)
 		return true
 	}

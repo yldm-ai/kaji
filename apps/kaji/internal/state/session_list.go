@@ -290,8 +290,14 @@ func (l *SessionList) Refresh(done func()) {
 	for _, h := range s.HubHosts.GetUntracked() {
 		fleet[h.ServerID] = h.ServerID != "" && s.ServerInfo.GetUntracked().Features.FleetEntry
 	}
-	for _, h := range core.Untracked(l.cx, s.RemoteHosts) {
-		if fleet[h.ServerID] {
+	hosts := core.Untracked(l.cx, s.RemoteHosts)
+	// The computer that the active one is reached through answers for those that only it is linked to.
+	entries := map[string]bool{}
+	for _, h := range hosts {
+		entries[h.Through] = h.Through != ""
+	}
+	for _, h := range hosts {
+		if h.Through != "" || fleet[h.ServerID] && !entries[h.ID] {
 			l.forget(h.ID)
 		} else if h.Status != RemoteOffline {
 			ask(h.ID, func(ctx context.Context, out *protocol.ControlSessionsResponse) error {

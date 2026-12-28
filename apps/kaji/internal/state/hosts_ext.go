@@ -125,7 +125,7 @@ func (s *AppState) OtherHosts(query string) []HostGroup {
 }
 
 // MultiHost reports whether the app knows another host besides the active one (tracked).
-func (s *AppState) MultiHost() bool { return len(s.Hosts.Get()) > 1 || len(s.HubHosts.Get()) > 0 }
+func (s *AppState) MultiHost() bool { return len(s.Hosts.Get()) > 1 || len(s.linkedHosts()) > 0 }
 
 // HostWorkspaceAttention is the attention kind of another host's workspace, as WorkspaceAttentionKind is of the active host's, and whether that host is out of reach, which leaves the kind at what it last was (tracked).
 func (s *AppState) HostWorkspaceAttention(hw HostWorkspace) (kind AttentionKind, offline bool) {
@@ -384,7 +384,7 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &hosts) == nil {
 			s.Scope.Post(func() {
 				s.hubHostPushes++
-				s.HubHosts.Set(hosts)
+				s.HubHosts.Set(knownHosts(hosts))
 				if s.ActiveHostID.GetUntracked() == localHostID {
 					s.Mirror.Hosts.Set(hosts)
 				}
@@ -398,6 +398,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		})
 	case protocol.MsgTunnelExposureChanged:
 		s.RefreshTunnelsAndHub()
+	case protocol.MsgSharedPagesChangedEvent:
+		s.Scope.Post(s.SharedPages.Refresh)
 	case protocol.MsgStudioProfileEvent:
 		s.StudioCompany.handleEvent(sm.Data)
 	case protocol.MsgKeepAwakeChanged:
@@ -503,6 +505,7 @@ func (s *AppState) swapHostLists(id string) {
 	s.Bots.StudioItems.Set(nil)
 	// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 	s.HubHosts.Set(nil)
+	s.entryLinks.Set(nil)
 	// With the server ID of the host the app leaves, that one would not count among the other hosts.
 	s.ServerInfo.Set(protocol.ServerInfoPayload{})
 	s.tsync.switchHost(active, id)
@@ -647,6 +650,12 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 					pushed(func() { s.removeRemoteSession(host.ID, id) })
 				},
 				OnEvent: func(sm protocol.SessionMessage) {
+					if sm.Type == protocol.MsgHubHostsChanged {
+						var hosts []protocol.ConnectedHost
+						if json.Unmarshal(sm.Data, &hosts) == nil {
+							post(func() { s.setEntryLinks(host.ID, hosts) })
+						}
+					}
 					// Mirrors live on the local daemon, which is a background host while another one is active.
 					if host.ID == localHostID {
 						s.Scope.Post(func() { s.Mirror.handleLocalEvent(sm) })

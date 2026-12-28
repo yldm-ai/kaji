@@ -308,7 +308,7 @@ func HasNoWorld(t *testing.T) {
 		t.Errorf("Kaji Studio shows in the sidebar: %t, want %t on this system", !offered, offered)
 	}
 	world := []string{"id:campus-journal", "id:campus-desk", "id:campus-ribbon", "id:campus-explore", "id:atelier-belt", "id:journal-guide-art", "id:sky-compass", "id:studio-surface", "id:observatory-telescope", "id:relay-chart", "id:settings-constellation"}
-	for _, nav := range []state.NavSection{state.NavHome, state.NavProjects, state.NavFleet, state.NavBotHub, state.NavAutomations, state.NavSettings, state.NavStudio} {
+	for _, nav := range []state.NavSection{state.NavHome, state.NavPulls, state.NavProjects, state.NavFleet, state.NavBotHub, state.NavAutomations, state.NavSettings, state.NavStudio} {
 		switch nav {
 		case state.NavProjects, state.NavFleet, state.NavAutomations:
 			app.Press("id:workbench-navigation >> id:nav-" + string(nav))

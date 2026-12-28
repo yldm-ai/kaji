@@ -359,6 +359,7 @@
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device; leaving it asks first when something there is not saved.
 - An idle cloud machine is no longer kept, and paid for, because of loose files and tool settings in its home folder.
 - A cloud computer whose order took minutes to go through is found and used, or destroyed if it failed, instead of being left running.
+- New cloud machines and SSH hosts can be set up while the version that `kaji rollout` just brought to this computer is not published yet, instead of failing with "not a published release".
 
 ### Control center
 

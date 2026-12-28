@@ -53,6 +53,8 @@ const (
 	// NavBotHub shows the Orca Bots workspace or Bot Group screen.
 	NavBotHub   NavSection = "bot_hub"
 	NavProjects NavSection = "projects"
+	// NavPulls lists the open change requests of every project (PullsState). Only Kaji Desktop has it.
+	NavPulls NavSection = "pull_requests"
 	// NavAutomations holds the schedules and the workflows, on the tab AutomationsTab names.
 	NavAutomations NavSection = "automations"
 	// NavSessions, NavSchedules, NavWorkflows, NavUsage and NavPlugins are former destinations, kept as aliases a saved destination is read through (MigrateActiveNav).
@@ -317,6 +319,8 @@ type AppState struct {
 	hubHostPushes int
 	// hubRefreshes counts the calls of refreshTunnelsAndHub, and hubRefreshed is the latest of them whose lists were applied.
 	hubRefreshes, hubRefreshed uint64
+	// entryLinks are the computers that the one the active host is reached through is linked to, nil while the app is connected directly (linkedHosts).
+	entryLinks *core.Signal[[]protocol.ConnectedHost]
 
 	providerPushes int
 
@@ -451,6 +455,8 @@ type AppState struct {
 	Kept *KeptTexts
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// SharedPages holds the visuals the active host shares as public pages.
+	SharedPages *SharedPagesState
 	// Documents remembers the page each document was left at.
 	Documents *DocumentPlaces
 	// Boards holds the Kanban boards that dispatch cards to their own workspaces and sessions.
@@ -464,6 +470,8 @@ type AppState struct {
 	StudioCompany *StudioCompanyState
 	// Reviews holds the review session runs of the workspaces opened.
 	Reviews *ReviewsState
+	// Pulls holds the Pull Requests page.
+	Pulls *PullsState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
 	Prompts *PromptsState
 	// Improver has a draft written anew by the metadata model (see prompt_improve.go).
@@ -878,6 +886,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		WorkflowRuns:         core.NewSignalFunc(cx, []protocol.WorkflowRun(nil), nil),
 		Tunnels:              core.NewSignalFunc(cx, []protocol.TunnelStatus(nil), nil),
 		HubHosts:             core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
+		entryLinks:           core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
 		PushDevices:          core.NewSignalFunc(cx, []protocol.PushDevice(nil), nil),
 		SpeechStatus:         core.NewSignalFunc(cx, protocol.SpeechStatus{}, nil),
 		VoiceModeEnabled:     core.NewSignal(cx, false),
@@ -1035,6 +1044,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.PhoneCopy = newPhoneCopyState(cx, s, opts.ConversationsDir)
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.SharedPages = newSharedPagesState(cx, s)
 	s.Documents = newDocumentPlaces(cx, s)
 	s.Kept = newKeptTexts(cx, s)
 	s.Boards = newBoardsState(cx, s)
@@ -1044,6 +1054,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Titles = newTitlesState(cx, s)
 	s.StudioApp = newStudioAppState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
+	s.Pulls = newPullsState(cx, s)
 	s.ScheduleResults = newScheduleResults(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.Improver = newPromptImprover(cx, s)
@@ -1907,6 +1918,7 @@ func (s *AppState) refreshAll(done func()) {
 		s.Scope.Post(s.Prompts.Refresh)
 		s.Scope.Post(s.LoadRules)
 		s.Scope.Post(s.Bots.Refresh)
+		s.Scope.Post(s.SharedPages.Refresh)
 	}()
 }
 
@@ -3574,6 +3586,7 @@ func (s *AppState) clearHostChoices() {
 	s.ScheduleResults.clear()
 	s.Tunnels.Set(nil)
 	s.PushDevices.Set(nil)
+	s.SharedPages.List.Set(protocol.SharedPageList{})
 	s.SpeechStatus.Set(protocol.SpeechStatus{})
 	s.Profiles.Set(nil)
 	s.Skills.Set(nil)

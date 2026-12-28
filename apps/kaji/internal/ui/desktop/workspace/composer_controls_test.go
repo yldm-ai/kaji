@@ -481,3 +481,121 @@ func TestWritingSelection(t *testing.T) {
 		})
 	}
 }
+
+// A workspace with only archived conversations still has history to read.
+func TestDesktopArchivedHistory(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		motion.Flat.Provide(cx, s.Workbench)
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Harbor", Cwd: "/projects/harbor", Branch: "release"}, {ID: "other", Title: "Marina", Cwd: "/projects/marina"}})
+		s.SelectedWorkspaceID.Set("w")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneChat)
+		s.ComposerProvider.Set("claude")
+		now := cx.Now()
+		s.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "review", WorkspaceID: "w", Archived: true, Title: "Review the release checklist", LastUserText: "Check the release notes", UpdatedAt: now.Add(-time.Hour)},
+			{ID: "layout", WorkspaceID: "w", Archived: true, LastUserText: "Compare the two layouts", UpdatedAt: now.Add(-2 * time.Hour)},
+			{ID: "other", WorkspaceID: "other", Archived: true, Title: "Report", UpdatedAt: now},
+		})
+		s.TimelineView("review").Loaded.Set(true)
+		conv := chat.NewConversationState(cx)
+		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
+		return dragdrop.Area{Children: []core.Node{documentTabs(cx, s, c), chatPane(cx, s, c), ComposerDock(cx, s, conv, func() bool { return true }, func() bool { return false }, nil)}}
+	}, nsgotest.Size(800, 760), nsgotest.Idiom(core.IdiomDesktop))
+	app.Settle()
+	app.Screenshot("history/start")
+	app.Find("id:resume-review")
+	app.Find("id:resume-layout")
+	if app.Exists("id:resume-other") || app.Exists("id:resume-split-review") {
+		t.Fatal("history offered another workspace or a split for an archive")
+	}
+	app.Press("id:resume-review")
+	app.Settle()
+	app.Find("id:session-archived-callout")
+	app.Find("id:session-tab-review")
+	app.Press("id:workbench-new-chat")
+	app.Settle()
+	app.Find("id:resume-review")
+	if app.Exists("id:session-tab-review") {
+		t.Fatal("an archived session stayed in the active tabs")
+	}
+}
+
+func TestDesktopSessionStartStaysPut(t *testing.T) {
+	opts := []nsgotest.Option{nsgotest.Size(800, 760), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`})}
+	// Native windows run their own display clock. The headless animator can also inspect the frames before it settles.
+	if nsgotest.Target() == "" {
+		opts = append(opts, nsgotest.ManualFrames())
+	}
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		motion.Flat.Provide(cx, s.Workbench)
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Harbor", Cwd: "/projects/harbor", Branch: "release"}, {ID: "other", Title: "Marina", Cwd: "/projects/marina", Branch: "release"}})
+		s.SelectedWorkspaceID.Set("w")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneChat)
+		s.ComposerProvider.Set("claude")
+		s.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "plan", WorkspaceID: "w", Provider: "claude", Title: "Plan the next release"},
+			{ID: "audit", WorkspaceID: "w", Provider: "demo", Title: "Audit"},
+			{ID: "notes", WorkspaceID: "w", Provider: "claude", Title: "Release notes"},
+			{ID: "build", WorkspaceID: "w", Provider: "claude", Title: "Build"},
+		})
+		for _, id := range []string{"plan", "audit"} {
+			s.TimelineView(id).Loaded.Set(true)
+		}
+		conv := chat.NewConversationState(cx)
+		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
+		return dragdrop.Area{Children: []core.Node{documentTabs(cx, s, c), splitDropTarget(cx, s, s.ActivePane.Get, chatPane(cx, s, c)), ComposerDock(cx, s, conv, func() bool { return true }, func() bool { return false }, nil)}}
+	}, opts...)
+	app.Settle()
+	app.Find("id:resume-more")
+	app.Screenshot("anchor/draft")
+	frames := func() [3]core.Bounds {
+		return [3]core.Bounds{app.Find("id:session-start-mark").WindowFrame(), app.Find("id:session-start-folder").WindowFrame(), app.Find("id:session-start-files").WindowFrame()}
+	}
+	first := frames()
+	check := func(name string) {
+		t.Helper()
+		app.Settle()
+		// WindowFrame alone misses the transform applied to the entire pane during a switch.
+		for _, step := range []time.Duration{0, 16 * time.Millisecond, 48 * time.Millisecond, 160 * time.Millisecond} {
+			app.Advance(step)
+			style := app.Animated("id:primary-pane-host")
+			if style.Transform.TranslateY != 0 || style.Opacity != 1 {
+				t.Errorf("%s animated the conversation: y=%.2f opacity=%.3f", name, style.Transform.TranslateY, style.Opacity)
+			}
+		}
+		got := frames()
+		if got != first {
+			t.Errorf("%s moved the start panel from %+v to %+v", name, first, got)
+		}
+	}
+	app.Press("id:resume-more")
+	check("expand history")
+	for _, id := range []string{"plan", "audit", "plan"} {
+		app.Press("id:session-tab-" + id)
+		app.Post(func() {
+			if s.SelectedSessionID.GetUntracked() != id {
+				t.Errorf("did not switch to %s", id)
+			}
+		})
+		check(id)
+		if id == "audit" {
+			app.Screenshot("anchor/examples")
+		}
+	}
+	app.Press("id:workbench-new-chat")
+	check("new chat")
+	app.Find("id:resume-more")
+	app.Post(func() { s.SelectWorkspace("other") })
+	check("switch workspace")
+	if got := app.Find("id:session-start-folder").Text; got != "/projects/marina" {
+		t.Fatalf("workspace switch showed %q", got)
+	}
+}

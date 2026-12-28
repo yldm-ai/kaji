@@ -129,6 +129,16 @@ func (s *AppState) leaveTerminal() bool {
 	return true
 }
 
+// leaveConversation takes the keyboard from the conversation as a key opens a pane beside it, so that pane's keys work at once: with the keyboard still in the composer, Review's mod+enter would send the message being written instead of the notes.
+func (s *AppState) leaveConversation() {
+	if !s.workbench || !s.Shell.Parts.Main.HoldsFocus() {
+		return
+	}
+	if f := core.FocusedRef(s.Scope); f != nil {
+		f.Blur()
+	}
+}
+
 // PaneOpen reports whether pane k shows in the selected workspace, wherever the client puts it (tracked).
 func (s *AppState) PaneOpen(k PaneKind) bool {
 	return s.ActivePane.Get() == k || s.workbench && (s.SplitPane.Get() == k || k == PaneTerminal && s.DockVisible())

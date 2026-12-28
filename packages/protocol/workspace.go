@@ -302,6 +302,12 @@ type PullRequestInfo struct {
 	Forge string `json:"forge,omitempty"`
 	// ProjectPath is the owner/name (or GitLab group/subgroup/name) path that owns the change request number.
 	ProjectPath string `json:"projectPath,omitempty"`
+	// ReviewDecision is the forge's verdict over all reviews: "approved", "changes_requested" or "review_required"; empty where no review is asked for and from forges and daemons that do not say.
+	ReviewDecision string `json:"reviewDecision,omitempty"`
+	// Additions, Deletions and ChangedFiles are the size of the change, all 0 from forges and daemons that do not say.
+	Additions    int `json:"additions,omitempty"`
+	Deletions    int `json:"deletions,omitempty"`
+	ChangedFiles int `json:"changedFiles,omitempty"`
 }
 
 // FileEntry describes a file or directory inside a workspace.
@@ -656,7 +662,7 @@ type DaemonConfig struct {
 	MergedCleanupVersion int `json:"-" yaml:"merged_cleanup_version,omitempty"`
 	// WorkspaceCleanup holds the other daemon-wide workspace cleanup rules, run daily and on demand.
 	WorkspaceCleanup WorkspaceCleanupConfig `json:"workspaceCleanup" yaml:"workspace_cleanup,omitempty"`
-	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty means DefaultArchiveFinishedAfter and off or 0 never. Read it through ArchiveFinishedDelay.
+	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty, off and 0 disable automatic archiving. Read it through ArchiveFinishedDelay.
 	ArchiveFinishedAfter string `json:"archiveFinishedAfter" yaml:"archive_finished_after,omitempty"`
 	// Hostnames extends the DNS-rebinding Host allowlist beyond the defaults (localhost, *.localhost, IP literals). A leading dot matches a domain and its subdomains; "*" allows any host.
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`

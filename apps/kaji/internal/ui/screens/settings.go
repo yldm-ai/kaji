@@ -54,6 +54,7 @@ var SettingsSectionViews = map[string]settingsSectionView{
 	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorktrees},
 	state.SettingsIntegrations:  {lucide.Layers, locales.SettingsIntegrations, settingsIntegrations},
 	state.SettingsSecrets:       {lucide.KeyRound, locales.SecretsTitle, settingsSecrets},
+	state.SettingsSharedPages:   {lucide.Share2, locales.SharedPagesTitle, settingsSharedPages},
 	state.SettingsHosts:         {lucide.Server, locales.SettingsHosts, settingsHosts},
 	state.SettingsDevices:       {lucide.MonitorSmartphone, locales.SettingsDevices, connectedDevicesSection},
 	state.SettingsAccess:        {lucide.ShieldCheck, locales.SettingsAccess, settingsAccess},
