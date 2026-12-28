@@ -202,7 +202,7 @@ func TestExtractFileLinkTokensEquivalence(t *testing.T) {
 		{"plain text without ticks", nil},
 		{"unclosed `foo.go", nil},
 		{"Updated `apps/kaji/internal/ui/workspace/chat_pane.go:120` and `apps/kaji/internal/state/state.go:45:12`.", []string{"apps/kaji/internal/ui/workspace/chat_pane.go:120", "apps/kaji/internal/state/state.go:45:12"}},
-		{"duplicate `a.go` and `a.go` and `http.go` and `b.ts:10`", []string{"a.go", "b.ts:10"}},
+		{"duplicate `a.go` and `a.go` and `http.go` and `b.ts:10`", []string{"a.go", "http.go", "b.ts:10"}},
 		{"odd ticks `not a path `real/file.py:9` end", []string{"real/file.py:9"}},
 		{"bad ext `foo.exe` and trailing colon `foo.go:` and good `x/y.yaml`", []string{"x/y.yaml"}},
 	}

@@ -186,6 +186,8 @@ repositoryOutsideWorkspace:
   message: "{path} 不在此工作区的文件夹内"
 repositoryNoWorkspace:
   message: "没有打开 {path} 的工作区"
+openPathElsewhere:
+  message: "{name} 在这台电脑上，而 Kaji 正显示 {host}"
 paneFiles:
   message: 文件
 paneNewTab:
@@ -1898,6 +1900,8 @@ visualSaveAs:
   message: "另存为…"
 visualUnavailable:
   message: "此可视化内容已不可用"
+visualNoBrowser:
+  message: "此电脑上没有可打开网页的程序"
 visualOpenLinkTitle:
   message: "在浏览器中打开链接？"
 visualOpenLink:
@@ -5759,6 +5763,8 @@ sessionArchivedToast:
   message: "已归档 {title}"
 sessionNothingToArchive:
   message: 没有可归档的会话
+handOrder:
+  message: "调整“{name}”的顺序"
 queueOrder:
   message: 调整消息顺序
 queueFirst:

@@ -199,7 +199,7 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 		rows = append(rows, action("message-details", lucide.Info, locales.PhThreadDetails, func() { t.details.show(row) }))
 	}
 	for i, link := range workspace.ExtractFileLinkTokens(item.Text) {
-		rows = append(rows, phone.ActionRow{TestID: "message-file-" + strconv.Itoa(i), Icon: lucide.FileCode, Text: func() string { return link }, CutStart: true, Push: true, OnPress: func() { app.OpenFileLink(link) }})
+		rows = append(rows, phone.ActionRow{TestID: "message-file-" + strconv.Itoa(i), Icon: workspace.FileLinkIcon(link), Text: func() string { return link }, CutStart: true, Push: true, OnPress: func() { app.OpenFileLink(link) }})
 	}
 	return rows
 }

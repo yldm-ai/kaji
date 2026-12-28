@@ -27,6 +27,7 @@ func NewBotCmd() *cobra.Command {
 	}
 	cmd.AddCommand(
 		newBotLsCmd(),
+		newBotMoveCmd(),
 		newBotTemplatesCmd(),
 		newBotCreateCmd(),
 		newBotPrimaryCmd(),
@@ -64,6 +65,7 @@ func newBotLsCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				protocol.SortBots(list)
 				cmdutil.PrintOutput(list, func() {
 					rows := make([][]string, len(list))
 					for i, b := range list {
@@ -86,6 +88,46 @@ func newBotLsCmd() *cobra.Command {
 						}
 					}
 					cmdutil.PrintTable([]string{"BOT ID", "HANDLE", "NAME", "PROVIDER", "PERM", "STATE", "NEEDS YOU", "OPEN"}, rows)
+				})
+				return nil
+			})
+		},
+	}
+}
+
+func newBotMoveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "move <bot-id-or-handle> <first|last|number>",
+		Short: "Give a bot another place in every list",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				if err := cmdutil.RequireHandOrder(cl); err != nil {
+					return err
+				}
+				bot, err := cl.GetBot(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				list, err := cl.ListBots(ctx)
+				if err != nil {
+					return err
+				}
+				protocol.SortBots(list)
+				ids, names := make([]string, len(list)), make(map[string]string, len(list))
+				for i, b := range list {
+					ids[i], names[b.ID] = b.ID, b.Name
+				}
+				if ids, err = cmdutil.ToPlace(ids, bot.ID, args[1]); err != nil {
+					return err
+				}
+				if err := cl.OrderBots(ctx, ids); err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(ids, func() {
+					for _, id := range ids {
+						fmt.Println(names[id])
+					}
 				})
 				return nil
 			})

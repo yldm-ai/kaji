@@ -47,6 +47,7 @@ func HeaderRun(t *testing.T) {
 	app.WaitFor("id:ws-run-open", 20*time.Second)
 	app.Press("id:ws-run-menu")
 	app.WaitFor("id:ws-run-test >> text:Run tests", wait)
+	app.WaitFor("id:ws-run-test >> text:sleep 60", wait)
 	app.WaitFor("id:ws-run-web >> text:Stop dev server", wait)
 	app.Settle()
 	app.Screenshot("header-run/02-running")
