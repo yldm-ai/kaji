@@ -22,3 +22,8 @@ A server at home, a router or a development server over HTTPS often signs its ce
 
 - `TestARefusedCertificateShowsItsHostAndFingerprint` and `TestAPageWithACertificateNobodyTrustsAsks`.
 - NSGo's `TestWebViewTrustsOneCertificate` loads real pages over TLS on the desktops.
+
+## Consequences
+
+- Somebody who presses the button without comparing the fingerprint trusts whoever answers. The fingerprint and the host are on screen for that, and the trust ends with the tab.
+- Android still shows only that the page did not load.
