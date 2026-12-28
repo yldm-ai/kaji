@@ -578,6 +578,8 @@ attentionDenyPlaceholder:
   message: 输入理由并发送 = 拒绝并附上理由
 permissionAutoReviewUnavailable:
   message: "自动审查未能运行，此操作需要你确认。"
+permissionAutoReviewUnknownCommand:
+  message: "Kaji 无法确定此命令及其选项是否无害，自动审查也未能运行，需要你确认。"
 permissionAutoReviewCredential:
   message: "自动审查从不批准访问凭据或密钥文件。"
 permissionAutoReviewSystemPath:

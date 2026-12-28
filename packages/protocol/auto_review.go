@@ -33,6 +33,8 @@ const (
 	AutoReviewCodeCredentialPath = "credential_path"
 	AutoReviewCodeSystemPath     = "system_path"
 	AutoReviewCodePrivilege      = "privilege_escalation"
+	// AutoReviewCodeUnknownCommand comes from AutoReviewSourceUnavailable: the static policy does not know a shell command to be harmless, and no model could judge it.
+	AutoReviewCodeUnknownCommand = "unknown_command"
 )
 
 // AutoReview records one auto mode or plugin decision: on a TimelineAutoReview row, and on the permission request an auto mode ask decision turns into.

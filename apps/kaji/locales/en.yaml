@@ -610,6 +610,8 @@ attentionDenyPlaceholder:
   message: Type a reason and send to deny
 permissionAutoReviewUnavailable:
   message: "Auto review could not run, so this action needs your confirmation."
+permissionAutoReviewUnknownCommand:
+  message: "Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation."
 permissionAutoReviewCredential:
   message: "Auto review never approves access to credential or key files."
 permissionAutoReviewSystemPath:
