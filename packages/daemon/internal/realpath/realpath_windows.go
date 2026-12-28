@@ -1,4 +1,4 @@
-package autoreview
+package realpath
 
 import (
 	"os"
@@ -8,8 +8,8 @@ import (
 // maxLinks bounds the links to missing targets that are followed for one path.
 const maxLinks = 255
 
-// followLinks resolves the longest existing part of the clean path p, which also brings short and differently cased names into one form, and follows a link whose target does not exist yet by itself.
-func followLinks(p string) string {
+// Follow resolves the longest existing part of the clean path p, which also brings short and differently cased names into one form, and follows a link whose target does not exist yet by itself. Links in a circle lead nowhere, which is "".
+func Follow(p string) string {
 	links := 0
 	rest, cur := "", p
 	for {

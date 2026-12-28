@@ -1,6 +1,6 @@
-//go:build !windows && !js
+//go:build !windows
 
-package autoreview
+package realpath
 
 import (
 	"os"
@@ -11,8 +11,8 @@ import (
 // maxLinks bounds the links followed for one path, like the limit of filepath.EvalSymlinks.
 const maxLinks = 255
 
-// followLinks walks the clean path p from the root, one name after the other, as the system does when it opens p.
-func followLinks(p string) string {
+// Follow walks the clean path p from the root, one name after the other, as the system does when it opens p. What does not exist yet keeps its name, also behind a link, so the result is where a write would create it. Links in a circle lead nowhere, which is "".
+func Follow(p string) string {
 	if !filepath.IsAbs(p) {
 		return p
 	}
