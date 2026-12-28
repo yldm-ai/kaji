@@ -187,7 +187,10 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[sc
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 										Children: []core.Node{
 											core.Show{
-												When: func() bool { return len(page.Active.Get()) > 0 },
+												When: func() bool {
+													g := app.Bots.SelectedGroup()
+													return g != nil && app.Bots.GroupCanStop(g.ID)
+												},
 												Then: func(cx *core.Scope) core.Node {
 													return motion.Action{
 														TestID:   "bot-group-stop-btn",
