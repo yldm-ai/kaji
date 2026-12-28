@@ -75,8 +75,8 @@ func ResultsOfSchedules(t *testing.T) {
 		app.WaitFor(row(answered)+" >> text:Morning issues", wait)
 		app.WaitFor(row(answered)+" >> text:/Analysis for/", wait)
 		app.WaitFor(row(failed)+" >> text:Failed", wait)
-		app.WaitFor("id:screen-results >> text:Today", wait)
-		app.WaitFor("id:screen-results >> text:Needs you", wait)
+		app.WaitFor("id:screen-results >> text:Today >> nth=0", wait)
+		app.WaitFor("id:screen-results >> text:Needs you >> nth=0", wait)
 		app.WaitFor(row(asks)+" >> text:Waiting", wait)
 		app.WaitFor("text:1 more run in the last 7 days had nothing to report", wait)
 	}
