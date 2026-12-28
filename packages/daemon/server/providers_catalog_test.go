@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -179,6 +180,17 @@ func TestAddProviderAccount(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, ".kaji-at-home")); err == nil {
 		t.Error("a model service got a folder")
+	}
+	// An account whose folder cannot be made says so with a code, and does not stay among the providers.
+	if err := os.WriteFile(filepath.Join(home, ".claude-held"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var refused *protocol.ProviderError
+	if _, err := cl.AddProviderAccount(ctx, "claude", "Held"); !errors.As(err, &refused) || refused.Code != protocol.ProviderErrAccountFolder || refused.Message == "" {
+		t.Errorf("an account without a folder: %#v", err)
+	}
+	if cfg, err := cl.GetDaemonConfig(ctx); err != nil || cfg.Providers["claude-held"].Extends != "" || cfg.Providers["claude-work"].Extends != "claude" {
+		t.Errorf("providers after it: %+v, %v", cfg.Providers, err)
 	}
 	list, err := cl.ListProviders(ctx)
 	if err != nil {

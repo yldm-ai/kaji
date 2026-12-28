@@ -1,0 +1,201 @@
+package state
+
+import (
+	"cmp"
+	"context"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// topicSortTimeout is how long the app waits for the host to sort its workspaces, which goes on without it.
+const topicSortTimeout = 10 * time.Minute
+
+// TopicEdit is the topic whose name is being typed: a new one for the workspace WorkspaceID, or a new name for Topic.
+type TopicEdit struct {
+	WorkspaceID string
+	Topic       string
+}
+
+// TopicsState groups the workspaces of a host by topic. The host's metadata model sorts them once the user switched that on, and what the user sorts stays.
+type TopicsState struct {
+	app *AppState
+	// Edit is what the name dialog is for; it is open while it is set.
+	Edit *core.Signal[*TopicEdit]
+	// sorting is the host that sorts its workspaces at the user's request, "" for none.
+	sorting *core.Signal[string]
+}
+
+func newTopicsState(cx *core.Scope, app *AppState) *TopicsState {
+	return &TopicsState{app: app, Edit: core.NewSignal(cx, (*TopicEdit)(nil)), sorting: core.NewSignal(cx, "")}
+}
+
+// On reports whether the host sorts its workspaces by itself. Reactive.
+func (t *TopicsState) On() bool { return t.app.DaemonConfig.Get().MetadataGeneration.SortTopics }
+
+// Sorting reports whether the host is sorting its workspaces at the user's request. Reactive.
+func (t *TopicsState) Sorting() bool {
+	host := t.sorting.Get()
+	return host != "" && host == t.app.ActiveHostID.Get()
+}
+
+// MaySwitch reports whether this device may switch the host's sorting on and off. Reactive.
+func (t *TopicsState) MaySwitch() bool {
+	return t.app.ConnStatus.Get() == "connected" && t.app.ConfigKnown() && t.app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage)
+}
+
+// OfferShown reports whether the list grouped by topic says that a model can sort it, or that it does so now. Reactive.
+func (t *TopicsState) OfferShown() bool {
+	return t.app.Shell.GroupingNow() == SidebarGroupTopic && (t.Sorting() || !t.On() && t.MaySwitch())
+}
+
+// ModelName is the model the user chose for short texts, "" while Kaji picks one. Reactive.
+func (t *TopicsState) ModelName() string {
+	list := t.app.DaemonConfig.Get().MetadataGeneration.Providers
+	if len(list) == 0 {
+		return ""
+	}
+	first := list[0]
+	for _, p := range t.app.Providers.Get() {
+		if p.Provider != first.Provider {
+			continue
+		}
+		for _, m := range p.Models {
+			if m.ID == first.Model && m.Label != "" {
+				return m.Label
+			}
+		}
+		if first.Model == "" && p.Label != "" {
+			return p.Label
+		}
+	}
+	if first.Model != "" {
+		return first.Model
+	}
+	return first.Provider
+}
+
+// Names are the topics of the host's workspaces, in the order of the list. Reactive.
+func (t *TopicsState) Names() []string { return topicNames(t.app.Workspaces.Get()) }
+
+func topicNames(workspaces []protocol.Workspace) []string {
+	var names []string
+	for i := range workspaces {
+		if name := workspaces[i].Topic; name != "" && !workspaces[i].Archived && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.SortFunc(names, compareTopics)
+	return names
+}
+
+func compareTopics(a, b string) int {
+	return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
+}
+
+// SetOn switches the host's sorting on or off, and has it sort what is there once it is on.
+func (t *TopicsState) SetOn(cx *core.Scope, on bool) {
+	t.app.UpdateDaemonConfigLabeled(locales.MetadataSaveError(cx), func(cfg *protocol.DaemonConfig) { cfg.MetadataGeneration.SortTopics = on }, func(protocol.DaemonConfig) {
+		if on {
+			t.Sort(false)
+		}
+	})
+}
+
+// Sort has the host sort the workspaces without a topic, and with anew all but those the user sorted.
+func (t *TopicsState) Sort(anew bool) {
+	cl, host := t.app.Client(), t.app.ActiveHostID.GetUntracked()
+	if cl == nil || t.sorting.GetUntracked() == host {
+		return
+	}
+	t.sorting.Set(host)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), topicSortTimeout)
+		defer cancel()
+		err := cl.SortTopics(ctx, anew)
+		t.app.Scope.Post(func() {
+			if t.sorting.GetUntracked() == host {
+				t.sorting.Set("")
+			}
+			if err != nil {
+				t.app.NotifyError(err.Error())
+			}
+		})
+	}()
+}
+
+// Move gives a workspace a topic, "" for none.
+func (t *TopicsState) Move(workspaceID, topic string) {
+	cl := t.app.Client()
+	if cl == nil || workspaceID == "" {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		ws, err := cl.SetWorkspaceTopic(ctx, workspaceID, topic)
+		t.app.Scope.Post(func() {
+			if err != nil {
+				t.app.NotifyError(err.Error())
+				return
+			}
+			t.app.upsertWorkspace(ws)
+		})
+	}()
+}
+
+// Rename gives the workspaces of a topic another one, or none when to is empty.
+func (t *TopicsState) Rename(topic, to string) {
+	cl := t.app.Client()
+	if cl == nil || topic == "" || topic == to {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := cl.RenameTopic(ctx, topic, to)
+		t.app.Scope.Post(func() {
+			if err != nil {
+				t.app.NotifyError(err.Error())
+			}
+		})
+	}()
+}
+
+// SaveEdit takes the name typed into the dialog and closes it.
+func (t *TopicsState) SaveEdit(name string) {
+	edit := t.Edit.GetUntracked()
+	if name = protocol.CleanTopic(name); edit == nil || name == "" {
+		return
+	}
+	t.Edit.Set(nil)
+	if edit.WorkspaceID != "" {
+		t.Move(edit.WorkspaceID, name)
+		return
+	}
+	t.Rename(edit.Topic, name)
+}
+
+// BuildWorkspaceTopicSections groups workspaces by their topic, in the order of the names, which stays while workspaces come and go. The ones without a topic are last. Each group keeps the order the workspaces are in.
+func BuildWorkspaceTopicSections(workspaces []protocol.Workspace) []SidebarSection {
+	of := map[string][]protocol.Workspace{}
+	for _, w := range workspaces {
+		of[w.Topic] = append(of[w.Topic], w)
+	}
+	names := slices.SortedFunc(maps.Keys(of), func(a, b string) int {
+		if a == "" || b == "" {
+			return cmp.Compare(len(b), len(a))
+		}
+		return compareTopics(a, b)
+	})
+	sections := make([]SidebarSection, 0, len(names))
+	for _, name := range names {
+		sections = append(sections, SidebarSection{Kind: "topic", Key: "topic:" + name, Name: name, Workspaces: of[name]})
+	}
+	return sections
+}

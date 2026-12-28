@@ -206,6 +206,7 @@ var SettingsIndex = []SettingEntry{
 	{"metadata.model", SettingsModels, locales.Messages.MetadataModel, []string{"metadata", "model"}},
 	{"metadata.recaps", SettingsModels, locales.Messages.MetadataRecaps, []string{"recap", "summary", "idle"}},
 	{"metadata.suggest-replies", SettingsModels, locales.Messages.MetadataSuggestReplies, []string{"suggestions", "quick replies", "next step", "composer"}},
+	{"metadata.sort-topics", SettingsModels, locales.Messages.MetadataSortTopics, []string{"topic", "group", "category", "sidebar", "workspace"}},
 	{"metadata.titles-follow", SettingsModels, locales.Messages.MetadataTitlesFollow, []string{"title", "name", "rename", "session"}},
 	{"metadata.instructions", SettingsModels, locales.Messages.MetadataInstructions, []string{"metadata", "commit messages", "conventions"}},
 

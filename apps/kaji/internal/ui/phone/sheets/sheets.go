@@ -43,6 +43,7 @@ func New() *formdata.Sheets {
 		Storage:         StorageSheet,
 		Time:            TimeSheet,
 		TitleRegenerate: TitleRegenerateSheet,
+		TopicName:       TopicNameSheet,
 		Translation:     TranslationSheet,
 		WorkspaceMirror: WorkspaceMirrorSheet,
 		WorkspaceRename: WorkspaceRenameSheet,

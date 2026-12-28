@@ -645,7 +645,7 @@ func keepWorkspace(w protocol.Workspace) protocol.Workspace {
 		ID: w.ID, ProjectID: w.ProjectID, Title: w.Title, TitleSource: w.TitleSource, Cwd: w.Cwd, Kind: w.Kind, Branch: w.Branch, BaseBranch: w.BaseBranch,
 		Pinned: w.Pinned, BoardStatus: w.BoardStatus, Sequence: w.Sequence, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 		SnoozedUntil: w.SnoozedUntil, DoneMark: w.DoneMark, Comment: w.Comment, CommentUpdatedAt: w.CommentUpdatedAt, ParentWorkspaceID: w.ParentWorkspaceID,
-		Muted: w.Muted, MutedUntil: w.MutedUntil, Color: w.Color,
+		Muted: w.Muted, MutedUntil: w.MutedUntil, Color: w.Color, Topic: w.Topic, TopicSource: w.TopicSource,
 	}
 }
 

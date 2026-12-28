@@ -10,7 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -60,11 +63,19 @@ type creationInput struct {
 type creationRun struct {
 	done   chan struct{}
 	result protocol.CreationSnapshot
+	// settles is set when the run only decides what became of a creation that the last daemon was stopped in. err is why it could not.
+	settles bool
+	err     error
 }
 
 // creationService makes workspace/session creation idempotent across socket drops and daemon restarts (port of Paseo server/creation CreationService). Receipts live in SQLite and record each milestone with a revision.
 type creationService struct {
 	store *store.Store
+	// journals is the folder with a file for each workspace being made, which tells the next daemon what is left of it. It is empty where a daemon cannot know whether the git of the last one is still at work.
+	journals string
+	// grace is how long close waits for the creations it cut short to clean up.
+	grace time.Duration
+	log   *slog.Logger
 
 	// stopped ends when the daemon stops, and with it the worktrees being created.
 	stopped context.Context
@@ -78,10 +89,13 @@ type creationService struct {
 	nextObs   uint64
 }
 
-func newCreationService(st *store.Store) *creationService {
+func newCreationService(st *store.Store, journals string, log *slog.Logger) *creationService {
 	stopped, stop := context.WithCancel(context.Background())
 	return &creationService{
 		store:     st,
+		journals:  journals,
+		grace:     creationStopGrace,
+		log:       log,
 		stopped:   stopped,
 		stop:      stop,
 		active:    make(map[string]*creationRun),
@@ -111,23 +125,31 @@ func (c *creationService) create(ctx context.Context, in creationInput, observer
 		defer c.observe(identity, observer)()
 	}
 
-	c.mu.Lock()
 	fp := digestJSON(in.request)
-	rec, ok, err := c.store.GetCreationReceipt(identity)
-	if err != nil {
-		c.mu.Unlock()
-		return protocol.CreationSnapshot{}, err
-	}
-	if ok && rec.Fingerprint != fp {
-		c.mu.Unlock()
-		return protocol.CreationSnapshot{}, creationKeyConflictError{in.kind}
-	}
-	if run := c.active[identity]; run != nil {
+	var rec store.CreationReceipt
+	var ok bool
+	for {
+		c.mu.Lock()
+		var err error
+		if rec, ok, err = c.store.GetCreationReceipt(identity); err != nil {
+			c.mu.Unlock()
+			return protocol.CreationSnapshot{}, err
+		}
+		if ok && rec.Fingerprint != fp {
+			c.mu.Unlock()
+			return protocol.CreationSnapshot{}, creationKeyConflictError{in.kind}
+		}
+		run := c.active[identity]
+		if run == nil {
+			break
+		}
 		c.mu.Unlock()
 		notify(observer, rec.Snapshot)
 		select {
 		case <-run.done:
-			return run.result, nil
+			if !run.settles || run.err != nil {
+				return run.result, run.err
+			}
 		case <-ctx.Done():
 			return protocol.CreationSnapshot{}, ctx.Err()
 		}
@@ -197,13 +219,13 @@ func (c *creationService) create(ctx context.Context, in creationInput, observer
 // creationStopGrace is how long a daemon that stops waits for the creations it cut short to clean up. The app kills a daemon that has not stopped after eight seconds.
 const creationStopGrace = 4 * time.Second
 
-// close stops the worktrees being created, which git would go on with after the daemon is gone, and waits until their receipts say that they may run again: the client resends its request to the next daemon.
+// close stops the worktrees being created, which git would go on with after the daemon is gone, and waits a while until their receipts say that they may run again: the client resends its request to the next daemon, which goes on with what is not cleaned up by then.
 func (c *creationService) close() {
 	c.stop()
 	c.mu.Lock()
 	runs := slices.Collect(maps.Values(c.active))
 	c.mu.Unlock()
-	timeout := time.After(creationStopGrace)
+	timeout := time.After(c.grace)
 	for _, run := range runs {
 		select {
 		case <-run.done:
@@ -250,14 +272,19 @@ func (c *creationService) subscribe(kind protocol.CreationKind, key string, obse
 
 // settleInterrupted marks a receipt whose stage was cut off by a daemon stop as failed. The outcome is unknown when the stage may have left a resource behind; a prompt stage is always resumable because its message receipt dedupes the send.
 func (c *creationService) settleInterrupted(identity string, rec *store.CreationReceipt, workspaceExists, sessionExists func(string) bool) error {
-	stage := rec.InFlight
 	unknown := false
-	switch stage {
+	switch rec.InFlight {
 	case protocol.CreationStageWorkspace:
 		unknown = true
 	case protocol.CreationStageSession:
 		unknown = rec.Snapshot.SessionID != "" && sessionExists(rec.Snapshot.SessionID)
 	}
+	return c.settle(identity, rec, unknown)
+}
+
+// settle marks a receipt that was cut off as failed, and as one that may run again unless the outcome is unknown.
+func (c *creationService) settle(identity string, rec *store.CreationReceipt, unknown bool) error {
+	stage := rec.InFlight
 	if !unknown {
 		rec.InFlight = ""
 	}
@@ -296,12 +323,15 @@ func (c *creationService) run(ctx context.Context, identity string, rec *store.C
 	if !unknown {
 		rec.InFlight = ""
 	}
-	_ = c.publish(identity, rec, func(s *protocol.CreationSnapshot) {
+	saveErr := c.publish(identity, rec, func(s *protocol.CreationSnapshot) {
 		s.Phase = protocol.CreationFailed
 		s.Error = err.Error()
 		s.FailedStage = stage
 		s.OutcomeUnknown = unknown
 	})
+	if saveErr == nil && stage == protocol.CreationStageWorkspace {
+		c.dropJournal(identity)
+	}
 	return rec.Snapshot
 }
 
@@ -310,7 +340,7 @@ func (c *creationService) runStages(ctx context.Context, identity string, rec *s
 		if err := c.enter(identity, rec, protocol.CreationStageWorkspace); err != nil {
 			return err
 		}
-		ws, err := in.provision(ctx, rec.Snapshot.WorkspaceID)
+		ws, err := c.provision(ctx, identity, rec.Snapshot.WorkspaceID, in)
 		if err != nil {
 			return err
 		}
@@ -322,6 +352,7 @@ func (c *creationService) runStages(ctx context.Context, identity string, rec *s
 		}); err != nil {
 			return err
 		}
+		c.dropJournal(identity)
 	}
 	if in.hasSession && rec.Snapshot.Session == nil {
 		if err := c.enter(identity, rec, protocol.CreationStageSession); err != nil {
@@ -436,7 +467,14 @@ func initialCreationSnapshot(in creationInput) protocol.CreationSnapshot {
 // --- Daemon wiring ---
 
 func (d *Daemon) creationService() *creationService {
-	d.creationOnce.Do(func() { d.creation = newCreationService(d.store) })
+	d.creationOnce.Do(func() {
+		journals := filepath.Join(d.cfgMgr.HomeDir(), "creations")
+		if runtime.GOOS == "windows" {
+			// A process there does not get the lock on a file along with the file.
+			journals = ""
+		}
+		d.creation = newCreationService(d.store, journals, d.logger())
+	})
 	return d.creation
 }
 

@@ -32,14 +32,7 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 // RefreshUsage reads what the open tab shows again.
 func RefreshUsage(app *state.AppState) {
-	switch app.Resources.UsageTab.GetUntracked() {
-	case state.UsageTabResources:
-		app.Resources.RefreshSnapshot()
-	case state.UsageTabHistory:
-		app.Resources.History.Refresh()
-	default:
-		app.RefreshUsage(true)
-	}
+	app.Resources.RefreshTab(true)
 }
 
 func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node {

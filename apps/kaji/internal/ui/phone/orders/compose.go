@@ -698,16 +698,28 @@ func (w *WorkCompose) Page(cx *core.Scope) core.Node {
 			roomy(phone.Strip{TestID: "compose-to", Small: true, Items: func() []phone.StripItem { return w.strip(cx) }, Selected: func(id string) bool { return w.To.Get().Key == id }, OnPress: func(id string) { w.pick(cx, id) }},
 				phone.Hairline(cx, 0)),
 			workText(cx, w),
-			roomy(phoneAttachments(cx, w.App.Home, w.App.Chat), core.Show{When: func() bool { return w.To.Get().Provider != "" && w.App.Home.HasUnassigned() }, Then: func(cx *core.Scope) core.Node {
+			w.foot(cx, roomy(phoneAttachments(cx, w.App.Home, w.App.Chat), core.Show{When: func() bool { return w.To.Get().Provider != "" && w.App.Home.HasUnassigned() }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{AlignItems: core.AlignStart, Padding: core.Edges{Left: 8}}, Children: []core.Node{phone.TextAction(cx, "home-carry", func() string { return locales.ComposerRestorePrompt(cx) }, w.App.Home.CarryUnassigned)}}
 			}},
 				core.Show{When: func() bool { return w.To.Get().Order() && w.Form.Blocked() != "" }, Then: func(cx *core.Scope) core.Node {
 					return base.Button{TestID: "compose-blocked", LabelFunc: w.Form.Blocked, OnPress: func(core.PressEvent) { w.Options.Set(true) }, Style: core.Style{MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, phone.Inset), FlexShrink: core.NoShrink}, Children: []core.Node{phone.Label(w.Form.Blocked, phone.TypeBody, colors.Waiting, 2)}}
 				}},
 				w.chips(cx)),
-			w.tools(cx, tight),
+				w.tools(cx, tight)),
 		}},
 	}}
+}
+
+// foot holds what stands under the text, and keeps the notices above it.
+func (w *WorkCompose) foot(cx *core.Scope, kids ...core.Node) core.Node {
+	covered, height := navigation.Of(w.App.Shell).ComposeFoot, core.NewSignal(cx, core.Points(0))
+	cx.Effect(func() {
+		if h := height.Get(); h > 0 {
+			covered.Set(h + max(cx.Env().KeyboardHeight(), cx.Env().SafeArea().Bottom))
+		}
+	})
+	cx.Cleanup(func() { covered.Set(0) })
+	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) }, Children: kids}
 }
 
 // pick chooses the recipient with key and goes on with the text.

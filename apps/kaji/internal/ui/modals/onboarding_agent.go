@@ -1,6 +1,7 @@
 package modals
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -108,6 +109,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 		})
 	}
 	model := func() string { return app.HostStart().Model }
+	name := func() string { p := current(); return cmp.Or(p.Label, p.Provider) }
 	verify := func() {
 		if disabled() || !ready() {
 			return
@@ -134,6 +136,12 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 					message.Set(locales.ShellAgentTimeout(cx))
 				case result.Reason == protocol.VerifyModel:
 					message.Set(locales.ShellAgentModelMissing(cx))
+				case result.Reason == protocol.VerifySignIn:
+					message.Set(locales.TurnSignIn(cx, name()))
+				case result.Reason == protocol.VerifyNoCredit:
+					message.Set(locales.TurnNoCredit(cx, name()))
+				case result.Reason == protocol.VerifyLimit:
+					message.Set(locales.ShellAgentLimit(cx, name()))
 				case result.Reason == protocol.VerifyUnexpected:
 					message.Set(locales.ShellAgentUnexpected(cx))
 				default:

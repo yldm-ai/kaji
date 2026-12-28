@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/sidebar"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -57,6 +58,22 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 			group(state.SidebarGroupStatus, "sidebar-group-status", func() string { return locales.ShellGroupByStatus(cx) }),
 			group(state.SidebarGroupProject, "sidebar-group-project", func() string { return locales.ShellGroupByProject(cx) }),
 			group(state.SidebarGroupTimeline, "sidebar-group-timeline", func() string { return locales.ShellGroupByTime(cx) }),
+			group(state.SidebarGroupTopic, "sidebar-group-topic", func() string { return locales.ShellGroupByTopic(cx) }),
+			core.Show{When: func() bool { return sh.GroupingNow() == state.SidebarGroupTopic }, Then: func(cx *core.Scope) core.Node {
+				return core.Group{
+					ui.MenuSeparator{},
+					core.Show{When: app.Topics.MaySwitch, Then: func(cx *core.Scope) core.Node {
+						return toggle("sidebar-topics-automatic", func() string { return locales.TopicAutomatic(cx) }, app.Topics.On, func() { app.Topics.SetOn(cx, !core.Untracked(cx, app.Topics.On)) })
+					}},
+					motion.MenuItem{
+						TestID:   "sidebar-topics-again",
+						TextFunc: func() string { return locales.TopicSortAgain(cx) },
+						Icon:     lucide.Sparkles,
+						Disabled: func() bool { return !app.Topics.On() || app.Topics.Sorting() },
+						OnSelect: func() { app.Topics.Sort(true) },
+					},
+				}
+			}},
 			ui.MenuSeparator{},
 			toggle("sidebar-show-filter", func() string { return locales.SidebarShowFilter(cx) }, func() bool { return filterShown.Get() || app.SidebarFilter.Get() != "" }, func() {
 				if filterShown.GetUntracked() || app.SidebarFilter.GetUntracked() != "" {
@@ -222,7 +239,8 @@ func workbenchGroups(cx *core.Scope, app *state.AppState) core.Node {
 		core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2, Padding: core.Symmetric(2, 2), CornerRadius: 8}, StyleFunc: func() core.Style { return core.Style{Background: ui.Alpha(colors.Text(), 0.05)} }, Children: []core.Node{
 			tab(state.SidebarGroupProject, locales.BoardProject, locales.ShellGroupByProject),
 			tab(state.SidebarGroupStatus, locales.DaemonStatus, locales.ShellGroupByStatus),
-			tab(state.SidebarGroupTimeline, locales.InboxSnoozeTime, locales.ShellGroupByTime)}},
+			tab(state.SidebarGroupTimeline, locales.InboxSnoozeTime, locales.ShellGroupByTime),
+			tab(state.SidebarGroupTopic, locales.TopicTitle, locales.ShellGroupByTopic)}},
 		core.Show{When: func() bool { return app.Shell.GroupingNow() == state.SidebarGroupProject }, Then: func(cx *core.Scope) core.Node {
 			folded := app.Shell.ProjectsFolded
 			label := func() string {
@@ -283,4 +301,29 @@ func projectHint(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		},
 	}
+}
+
+// topicOffer says over the list grouped by topic that a model can sort it and what it reads, with the button that switches that on, and then that it is at it.
+func topicOffer(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.Show{When: app.Topics.OfferShown, Then: func(cx *core.Scope) core.Node {
+		return core.View{
+			TestID:    "sidebar-topic-offer",
+			Style:     core.Style{Gap: 8, Margin: core.Edges{Right: 10, Bottom: 6, Left: 10}, Padding: core.Symmetric(8, 10), CornerRadius: 8, BorderWidth: 1, FlexShrink: core.NoShrink},
+			StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
+			Children: []core.Node{
+				core.Text{ContentFunc: func() string { return sidebar.TopicOfferText(cx, app) }, Style: core.Style{FontSize: 12, LineHeight: 17}, StyleFunc: theme.Colored(colors.Muted)},
+				core.Show{When: func() bool { return !app.Topics.On() }, Then: func(cx *core.Scope) core.Node {
+					return motion.Action{
+						TestID:   "sidebar-topic-turn-on",
+						TextFunc: func() string { return locales.TopicTurnOn(cx) },
+						Icon:     lucide.Sparkles,
+						Variant:  ui.ButtonSecondary,
+						Size:     ui.SizeSmall,
+						OnPress:  func() { app.Topics.SetOn(cx, true) },
+					}
+				}},
+			},
+		}
+	}}
 }

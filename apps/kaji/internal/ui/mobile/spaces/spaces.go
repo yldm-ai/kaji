@@ -51,7 +51,16 @@ func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], 
 					group(state.SidebarGroupProject, "sidebar-group-project", lucide.FolderGit2, func() string { return locales.ShellGroupByProject(cx) }),
 					group(state.SidebarGroupStatus, "sidebar-group-status", lucide.ListChecks, func() string { return locales.ShellGroupByStatus(cx) }),
 					group(state.SidebarGroupTimeline, "sidebar-group-timeline", lucide.CalendarDays, func() string { return locales.ShellGroupByTime(cx) }),
+					group(state.SidebarGroupTopic, "sidebar-group-topic", lucide.Shapes, func() string { return locales.ShellGroupByTopic(cx) }),
 				)
+			}},
+			core.Show{When: func() bool { return !app.ShowArchived.Get() && sh.GroupingNow() == state.SidebarGroupTopic }, Then: func(cx *core.Scope) core.Node {
+				return core.Group{
+					core.Show{When: app.Topics.MaySwitch, Then: func(cx *core.Scope) core.Node {
+						return phoneSwitches(cx, toggle("sidebar-topics-automatic", func() string { return locales.TopicAutomatic(cx) }, app.Topics.On, func() { app.Topics.SetOn(cx, !core.Untracked(cx, app.Topics.On)) }))
+					}},
+					phone.Card(cx, "", phone.ActionRow{TestID: "sidebar-topics-again", Icon: lucide.Sparkles, Text: func() string { return locales.TopicSortAgain(cx) }, Disabled: func() bool { return !app.Topics.On() || app.Topics.Sorting() || !phone.Online(app) }, OnPress: func() { closed(); app.Topics.Sort(true) }}),
+				}
 			}},
 			core.View{Children: []core.Node{
 				phone.CardTitle(cx, func() string { return locales.LabelsTitle(cx) }),

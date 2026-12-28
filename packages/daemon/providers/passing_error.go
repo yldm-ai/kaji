@@ -24,7 +24,7 @@ func IsPassingError(text string) bool {
 func IsRefusedError(text string) bool {
 	text = text[max(len(text)-maxPassingErrorText, 0):]
 	if code := lastErrorStatus(text); code != 0 {
-		return code >= 401 && code <= 404
+		return code >= 401 && code <= 404 || code == 400 && matchesRefusedKeyText(text)
 	}
 	return matchesRefusedErrorText(text)
 }
@@ -303,6 +303,16 @@ func matchesRefusedErrorText(s string) bool {
 	return matchesSignInErrorText(s) || matchesRefusedModelText(s) || strings.Contains(s, everyAPIUsedUp) || strings.Contains(s, everyAPIRefused)
 }
 
+// matchesRefusedKeyText matches what Google's models say about a wrong key, which they answer with the status of a malformed request.
+func matchesRefusedKeyText(s string) bool {
+	for i := range len(s) {
+		if errLower(s[i]) == 'a' && (hasFoldPrefixAt(s, i, "api key not valid") || hasFoldPrefixAt(s, i, "api_key_invalid")) {
+			return true
+		}
+	}
+	return false
+}
+
 // matchesSignInErrorText matches the words of a missing or refused sign-in in a single zero-alloc pass.
 func matchesSignInErrorText(s string) bool {
 	n := len(s)
@@ -323,7 +333,7 @@ func matchesSignInErrorText(s string) bool {
 						return true
 					}
 				}
-			} else if hasFoldPrefixAt(s, i, "incorrect api key") {
+			} else if hasFoldPrefixAt(s, i, "incorrect api key") || hasFoldPrefixAt(s, i, "is not signed in") {
 				return true
 			}
 		case 'n':
@@ -356,10 +366,12 @@ func matchesSignInErrorText(s string) bool {
 			if hasFoldPrefixAt(s, i, "authentication") {
 				j := i + len("authentication")
 				if j < n && (s[j] == '_' || s[j] == ' ') {
-					if hasFoldPrefixAt(s, j+1, "error") || hasFoldPrefixAt(s, j+1, "failed") {
+					if hasFoldPrefixAt(s, j+1, "error") || hasFoldPrefixAt(s, j+1, "failed") || hasFoldPrefixAt(s, j+1, "required") {
 						return true
 					}
 				}
+			} else if hasFoldPrefixAt(s, i, "api key not valid") {
+				return true
 			}
 		case 'u':
 			if hasFoldWordAt(s, i, "unauthorized") {

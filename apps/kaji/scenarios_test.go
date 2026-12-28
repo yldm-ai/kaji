@@ -56,6 +56,7 @@ func TestKajiImprovePrompt(t *testing.T)                  { sessions.ImproveProm
 func TestKajiSessionRecap(t *testing.T)                   { sessions.SessionRecap(t) }
 func TestKajiReplyTranslation(t *testing.T)               { sessions.ReplyTranslation(t) }
 func TestKajiSuggestedReplies(t *testing.T)               { sessions.SuggestedReplies(t) }
+func TestKajiTopics(t *testing.T)                         { sessions.Topics(t) }
 func TestKajiSessionProfile(t *testing.T)                 { sessions.SessionProfile(t) }
 func TestKajiGoalModeChip(t *testing.T)                   { sessions.GoalModeChip(t) }
 func TestKajiKanbanDispatchVisualAcceptance(t *testing.T) { sessions.KanbanDispatchVisualAcceptance(t) }
@@ -236,6 +237,7 @@ func TestKajiNodesClusterPhone(t *testing.T)             { hosts.NodesClusterPho
 func TestKajiAutomaticPlacement(t *testing.T)            { hosts.AutomaticPlacement(t) }
 func TestKajiPhoneWorksInAProjectElsewhere(t *testing.T) { hosts.PhoneWorksInAProjectElsewhere(t) }
 func TestKajiPhoneSendsToAChosenComputer(t *testing.T)   { hosts.PhoneSendsToAChosenComputer(t) }
+func TestKajiPhoneUsageOfEveryComputer(t *testing.T)     { hosts.PhoneUsageOfEveryComputer(t) }
 func TestKajiHostResourcesVisualAcceptance(t *testing.T) { hosts.HostResourcesVisualAcceptance(t) }
 func TestKajiKeepSessionsAliveVisualAcceptance(t *testing.T) {
 	hosts.KeepSessionsAliveVisualAcceptance(t)
