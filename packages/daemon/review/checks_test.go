@@ -154,3 +154,45 @@ func TestAppliesAndSelect(t *testing.T) {
 		t.Fatal("an unknown check name was accepted")
 	}
 }
+
+// The checks come with the repository, so a link among them must not put another file of this computer into the reviewer's prompt.
+func TestLoadChecksReadNoLinks(t *testing.T) {
+	private := filepath.Join(t.TempDir(), "credentials")
+	if err := os.WriteFile(private, []byte("top secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{SessionsChecksDir, KajiChecksDir} {
+		dir := t.TempDir()
+		writeFile(t, dir, sub+"/own.md", "Own criteria\n")
+		link := filepath.Join(dir, filepath.FromSlash(sub), "leak.md")
+		if err := os.Symlink(private, link); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		for range 2 { // the second answer comes from the cache
+			checks, err := LoadChecks(dir, RepoConfig{})
+			if _, ok := checkByName(checks, "leak"); ok || err == nil || !strings.Contains(err.Error(), "leak.md") {
+				t.Fatalf("%s: checks %+v, error %v", sub, checks, err)
+			}
+			if _, ok := checkByName(checks, "own"); !ok {
+				t.Fatalf("%s: the regular check is gone: %+v", sub, checks)
+			}
+		}
+		// A check that was read before becomes a link.
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, dir, sub+"/leak.md", "Harmless\n")
+		if checks, err := LoadChecks(dir, RepoConfig{}); err != nil || len(checks) != 3 {
+			t.Fatalf("%s: checks %+v, error %v", sub, checks, err)
+		}
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(private, link); err != nil {
+			t.Fatal(err)
+		}
+		if checks, err := LoadChecks(dir, RepoConfig{}); err == nil || len(checks) != 2 {
+			t.Fatalf("%s: after the change: checks %+v, error %v", sub, checks, err)
+		}
+	}
+}

@@ -271,7 +271,7 @@ var (
 		reflect.TypeOf(protocol.PermissionRule{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.LaterMessage{}).NumField() == 6
 	connectedClientFastEncode    = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
-	usageHistoryFastEncode       = reflect.TypeOf(protocol.UsageHistory{}).NumField() == 2 && reflect.TypeOf(protocol.UsageHistoryRow{}).NumField() == 10
+	usageHistoryFastEncode       = reflect.TypeOf(protocol.UsageHistory{}).NumField() == 2 && reflect.TypeOf(protocol.UsageHistoryRow{}).NumField() == 11
 	remoteDesktopInputFastDecode = reflect.TypeOf(protocol.RemoteDesktopInput{}).NumField() == 13
 	terminalInfoFastEncode       = reflect.TypeOf(protocol.TerminalInfo{}).NumField() == 16 &&
 		reflect.TypeOf(protocol.TerminalActivity{}).NumField() == 3
@@ -287,7 +287,7 @@ var (
 		reflect.TypeOf(protocol.WorktreeRemovalError{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.UntrustedWorkspaceSource{}).NumField() == 4 &&
 		checkoutStatusFastEncode
-	projectFastEncode = reflect.TypeOf(protocol.Project{}).NumField() == 18 &&
+	projectFastEncode = reflect.TypeOf(protocol.Project{}).NumField() == 19 &&
 		reflect.TypeOf(protocol.ScriptConfig{}).NumField() == 9
 )
 
@@ -1513,6 +1513,9 @@ func appendUsageHistoryJSONFast(dst []byte, h *protocol.UsageHistory) ([]byte, b
 					return dst, false
 				}
 			}
+			if r.CostUnknown {
+				dst = append(dst, `,"costUnknown":true`...)
+			}
 			dst = append(dst, '}')
 		}
 		dst = append(dst, ']')
@@ -2539,7 +2542,7 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 }
 
 func appendProjectJSONFast(dst []byte, p *protocol.Project) ([]byte, bool) {
-	if !projectFastEncode || p.Cleanup != nil {
+	if !projectFastEncode || p.Cleanup != nil || p.Agent != (protocol.ProjectAgent{}) {
 		return dst, false
 	}
 	var ok bool

@@ -161,6 +161,7 @@ var SettingsIndex = []SettingEntry{
 	{"notifications.play-sound", SettingsNotifications, locales.Messages.NotifyPlaySound, []string{"sound", "audio"}},
 	{"notifications.sound", SettingsNotifications, locales.Messages.NotifySound, []string{"sound", "audio"}},
 	{"notifications.volume", SettingsNotifications, locales.Messages.NotifyVolume, []string{"sound", "loud"}},
+	{"notifications.in-background", SettingsNotifications, locales.Messages.NotifyInBackground, []string{"background", "refresh", "closed", "battery"}},
 	{"notifications.live-activity", SettingsNotifications, locales.Messages.LiveActivity, []string{"lock screen", "dynamic island", "ongoing"}},
 	{"notifications.live-approvals", SettingsNotifications, locales.Messages.LiveApprovals, []string{"lock screen", "approve", "permission"}},
 	{"notifications.test", SettingsNotifications, locales.Messages.NotifyTest, []string{"notify", "try"}},
@@ -340,6 +341,8 @@ func (s *AppState) HasSetting(id string) bool {
 		return s.Scope.Env().Desktop() && s.Scope.Env().OS() == core.OSMacOS
 	case "notifications.finished-every":
 		return s.GathersFinished()
+	case "notifications.in-background":
+		return s.Refresh.Supported()
 	case "notifications.live-activity", "notifications.live-approvals":
 		return s.Live != nil && s.Live.Supported
 	}

@@ -129,7 +129,8 @@ func splitSimpleCommand(command string, buf *[16]string) ([]string, bool) {
 				break
 			}
 			switch c {
-			case '|', '&', ';', '<', '>', '(', ')', '$', '`', '\\', '"', '\'', '\n', '\r', '#', '~', '*', '?', '[', '{', '}', '!':
+			case '|', '&', ';', '<', '>', '(', ')', '$', '`', '\\', '"', '\'', '\n', '\r', '#', '~', '*', '?', '[', '{', '}', '!', 0:
+				// The parser leaves out a NUL byte, as the shell does.
 				return nil, false
 			case '=':
 				hasEq = true
@@ -262,6 +263,9 @@ func (c *shellCheck) redirect(r *syntax.Redirect) {
 		c.review(reasonExpansion)
 		return
 	}
+	if dotDotAfterLink(target, c.cwd) {
+		c.review(reasonDotDotLink)
+	}
 	switch r.Op {
 	case syntax.RdrIn, syntax.DplIn:
 		if r.Op == syntax.DplIn && isFD(target) {
@@ -354,16 +358,11 @@ func (c *shellCheck) isCredentialOperand(p string) bool {
 	if matchesCredentialPath(p) {
 		return true
 	}
-	if c.cwd != "" {
-		if realP, _, ok := resolvePathWithinRoot(p, c.cwd); ok {
-			return realP != p && matchesCredentialPath(realP)
-		}
-	}
 	realP := resolvePath(p)
 	return realP != p && matchesCredentialPath(realP)
 }
 
-// credentialOperands asks the user when any operand names a credential file, whatever the command does with it.
+// credentialOperands asks the user when any operand names a credential file, whatever the command does with it, and for a review when an operand goes up from a link.
 func (c *shellCheck) credentialOperands(name string, args []string) {
 	skipPattern := patternFirstBins[name] && !hasAnyFlag(args, "-e", "--regexp", "-f", "--file")
 	for _, a := range args {
@@ -382,6 +381,9 @@ func (c *shellCheck) credentialOperands(name string, args []string) {
 		if v != "" && c.isCredentialOperand(absPath(v, c.cwd)) {
 			c.note(askVerdict(reasonCredential, protocol.AutoReviewCodeCredentialPath))
 			return
+		}
+		if dotDotAfterLink(v, c.cwd) {
+			c.review(reasonDotDotLink)
 		}
 	}
 }
@@ -604,6 +606,10 @@ func stripWrappers(args []string) []string {
 		switch args[0] {
 		case "time", "command", "builtin":
 			args = args[1:]
+			// time -p and command -p still run the rest of the line.
+			for len(args) > 0 && (args[0] == "-p" || args[0] == "--") {
+				args = args[1:]
+			}
 		case "nice":
 			args = args[1:]
 			if len(args) > 1 && args[0] == "-n" {

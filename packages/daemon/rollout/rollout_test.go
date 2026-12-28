@@ -186,20 +186,14 @@ func TestTheNextBuildRunsBesideARollout(t *testing.T) {
 	}
 }
 
-func TestRollUsesBoundedParallelism(t *testing.T) {
-	gate := make(chan struct{})
+func TestRollKeepsCanaryThenOffersRemainingNodes(t *testing.T) {
+	canaryGate, batchGate := make(chan struct{}), make(chan struct{})
 	var active, maximum atomic.Int32
 	nodes := make([]Node, 9)
-	for i := range nodes {
-		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: gate}
+	nodes[0] = &parallelNode{id: "0", active: &active, max: &maximum, gate: canaryGate}
+	for i := 1; i < len(nodes); i++ {
+		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: batchGate}
 	}
-	// The first node gets the build before any other.
-	nodes[0] = &slowNode{roll: func() {
-		time.Sleep(20 * time.Millisecond)
-		if n := maximum.Load(); n != 0 {
-			t.Errorf("%d nodes rolled beside the first one", n)
-		}
-	}}
 	f := &fixture{head: "c1", nodes: nodes}
 	r := f.runner(t, t.TempDir())
 	finished := make(chan Rollout, 1)
@@ -211,25 +205,50 @@ func TestRollUsesBoundedParallelism(t *testing.T) {
 		finished <- ro
 	}()
 	deadline := time.After(time.Second)
-	for maximum.Load() < rolloutParallelism {
+	for maximum.Load() < 1 {
 		select {
 		case <-deadline:
-			t.Fatal("rollout did not start the concurrency cap")
+			t.Fatal("rollout did not offer the canary host first")
 		default:
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if got := active.Load(); got > rolloutParallelism {
-		t.Fatalf("active nodes = %d, cap = %d", got, rolloutParallelism)
+	if got := active.Load(); got != 1 {
+		t.Fatalf("active canary hosts = %d", got)
 	}
-	close(gate)
+	close(canaryGate)
+	for maximum.Load() < int32(len(nodes)-1) {
+		select {
+		case <-deadline:
+			t.Fatal("rollout did not offer the remaining hosts in one batch")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if got := active.Load(); got != int32(len(nodes)-1) {
+		t.Fatalf("active batch hosts = %d, hosts = %d", got, len(nodes)-1)
+	}
+	close(batchGate)
 	select {
 	case <-finished:
 	case <-time.After(time.Second):
 		t.Fatal("rollout did not finish")
 	}
-	if got := maximum.Load(); got != rolloutParallelism {
-		t.Fatalf("maximum active nodes = %d, cap = %d", got, rolloutParallelism)
+	if got := maximum.Load(); got != int32(len(nodes)-1) {
+		t.Fatalf("maximum active batch nodes = %d, hosts = %d", got, len(nodes)-1)
+	}
+}
+
+func TestFailedCanaryDoesNotReachBatch(t *testing.T) {
+	canary := &fakeNode{id: "canary", results: []Result{{Outcome: Failed, Detail: "crashed"}}}
+	other := &fakeNode{id: "other", results: []Result{{Outcome: Rolled, Version: "new"}}}
+	f := &fixture{head: "c1", nodes: []Node{canary, other}}
+	ro, err := f.runner(t, t.TempDir()).Now(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ro.Phase != PhaseFailed || len(canary.calls) != 1 || len(other.calls) != 0 {
+		t.Fatalf("rollout %+v, canary calls %v, other calls %v", ro, canary.calls, other.calls)
 	}
 }
 
@@ -270,6 +289,99 @@ func TestWatchDoesNotWaitForeverWhileMergesKeepComing(t *testing.T) {
 		if len(f.builds) != 1 || f.builtAt[0] < 10*time.Minute || f.builtAt[0] > 11*time.Minute {
 			t.Fatalf("built %v at %v", f.builds, f.builtAt)
 		}
+	})
+}
+
+func TestWatchDefaultsRollOutImmediatelyUnderContinuousMerges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		f := &fixture{head: "c0", nodes: []Node{rolled()}, start: time.Now()}
+		r := f.runner(t, dir)
+		r.Poll, r.Quiet, r.Limit = DefaultPoll, DefaultQuiet, DefaultLimit
+		var logs []string
+		r.Log = func(format string, args ...any) {
+			logs = append(logs, fmt.Sprintf(format, args...))
+		}
+		watchWith(t, r, func() {
+			pause(time.Second)
+			for i := range 10 {
+				f.head = fmt.Sprintf("m%d", i)
+				pause(45 * time.Second)
+			}
+		})
+		if len(f.builds) < 2 {
+			t.Fatalf("expected immediate rollouts under continuous merges, built %v at %v", f.builds, f.builtAt)
+		}
+		if f.builtAt[0] > DefaultPoll+time.Second {
+			t.Fatalf("first merge waited %v before building (poll=%v)", f.builtAt[0], DefaultPoll)
+		}
+		for _, line := range logs {
+			if strings.Contains(line, "waiting for more") {
+				t.Fatalf("unexpected waiting log with default immediate rollout: %q", line)
+			}
+		}
+	})
+}
+
+func TestWatchDoesNotDoubleWaitForPreparedBuildOrResetCapAfterRoll(t *testing.T) {
+	t.Run("prepared build rolls out without a second quiet wait", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			dir := t.TempDir()
+			f := &fixture{head: "c0", start: time.Now()}
+			r := f.runner(t, dir)
+			r.Check = 24 * time.Hour
+			var rolled []string
+			var rolledAt []time.Duration
+			f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() {
+				rolled = append(rolled, state(t, dir).Rollout.Commit)
+				rolledAt = append(rolledAt, time.Since(f.start))
+				pause(5 * time.Minute)
+			}}}
+			watchWith(t, r, func() {
+				pause(time.Second)
+				f.head = "c1"
+				pause(2*time.Minute + 30*time.Second)
+				f.head = "c2"
+				// c1 started rolling around 2m10s and finishes at 7m10s. c2 is built during c1's roll and should start rolling right after 7m10s without waiting another 2m quiet period.
+				pause(6 * time.Minute)
+			})
+			if fmt.Sprint(rolled) != "[c1 c2]" {
+				t.Fatalf("rolled %v at %v", rolled, rolledAt)
+			}
+			if gap := rolledAt[1] - rolledAt[0]; gap > 5*time.Minute+30*time.Second {
+				t.Fatalf("prepared build waited extra debounce: c1 at %v, c2 at %v (gap %v)", rolledAt[0], rolledAt[1], gap)
+			}
+		})
+	})
+
+	t.Run("continuous merges during roll keep their original max-wait clock", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			dir := t.TempDir()
+			f := &fixture{head: "c0", start: time.Now()}
+			f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() { pause(3 * time.Minute) }}}
+			r := f.runner(t, dir)
+			r.Quiet = 2 * time.Minute
+			r.Limit = 4 * time.Minute
+			r.Check = 24 * time.Hour
+			watchWith(t, r, func() {
+				pause(time.Second)
+				f.head = "c1"
+				// Wait for c1 to start rolling (~2m10s).
+				pause(2*time.Minute + 20*time.Second)
+				// Keep merging every minute during c1's 3m roll and after it finishes;
+				// the first post-c1 merge arrives at ~2m21s, so with Limit=4m the second build must start by ~6m30s, not ~9m10s.
+				for i := range 5 {
+					f.head = fmt.Sprintf("m%d", i)
+					pause(time.Minute)
+				}
+			})
+			if len(f.builds) < 2 {
+				t.Fatalf("expected second build within max-wait cap, built %v at %v", f.builds, f.builtAt)
+			}
+			if f.builtAt[1] > 7*time.Minute {
+				t.Fatalf("max-wait cap reset after roll finished: built %v at %v", f.builds, f.builtAt)
+			}
+		})
 	})
 }
 

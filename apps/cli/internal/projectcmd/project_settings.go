@@ -37,6 +37,11 @@ func printProjectSettings(p protocol.Project) {
 		fmt.Printf("default branch:  %s\n", cmdutil.OrDash(p.DefaultBranch))
 		fmt.Printf("worktree setup:  %s\n", cmdutil.OrDash(p.WorktreeSetup))
 		fmt.Printf("shared paths:    %s\n", cmdutil.OrDash(shared))
+		agent := p.Agent.Provider
+		if p.Agent.Model != "" {
+			agent += "/" + p.Agent.Model
+		}
+		fmt.Printf("agent:           %s\n", cmdutil.OrDash(agent))
 		fmt.Printf("ship:            %s\n", cmdutil.FirstNonEmpty(ship, string(protocol.ShipBranchPR)))
 		fmt.Printf("cleanup:         %s\n", cleanup)
 		fmt.Printf("color:           %s\n", cmdutil.OrDash(p.IconColor))
@@ -103,7 +108,7 @@ func newProjectSetupCmd() *cobra.Command {
 }
 
 func newProjectUpdateCmd() *cobra.Command {
-	var setup, shipMode, shipPrompt, color, cleanup string
+	var setup, shipMode, shipPrompt, color, cleanup, agent string
 	var shared []string
 	cmd := &cobra.Command{
 		Use:   "update <project-id>",
@@ -157,7 +162,7 @@ func newProjectUpdateCmd() *cobra.Command {
 				}
 				edits = append(edits, func(p *protocol.Project) { p.Cleanup = override })
 			}
-			if len(edits) == 0 {
+			if len(edits) == 0 && !f.Changed("agent") {
 				return errors.New("pass at least one setting to change")
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -167,6 +172,16 @@ func newProjectUpdateCmd() *cobra.Command {
 				}
 				for _, edit := range edits {
 					edit(&p)
+				}
+				if f.Changed("agent") {
+					if !cl.ServerInfo().Features.ProjectAgents {
+						return errors.New("this daemon is too old to keep an agent for each project")
+					}
+					provider, model := cmdutil.SplitProviderModel(strings.TrimSpace(agent))
+					if err := cmdutil.CheckProviderAndModel(ctx, cl, provider, model, p.Path); err != nil {
+						return err
+					}
+					p.Agent = protocol.ProjectAgent{Provider: provider, Model: model}
 				}
 				saved, err := cl.UpdateProject(ctx, p)
 				if err != nil {
@@ -194,6 +209,7 @@ func newProjectUpdateCmd() *cobra.Command {
 	f.StringArrayVar(&shared, "shared-path", nil, "Git-ignored folder, relative to the main checkout, to link from it into new worktrees, replacing the current list (repeatable)")
 	f.StringVar(&shipMode, "ship-mode", "", "How Ship delivers when kaji.yaml does not say: branch_pr, trunk or custom")
 	f.StringVar(&shipPrompt, "ship-prompt", "", "Saved prompt a custom ship mode runs")
+	f.StringVar(&agent, "agent", "", "What new sessions of the project start with, as provider or provider/model (e.g. claude/opus, codex); without one, what was used last")
 	f.StringVar(&color, "color", "", "Color of the project: "+strings.Join(protocol.ColorTokens, ", "))
 	f.StringVar(&cleanup, "cleanup", "", "Workspace cleanup: inherit the daemon's rules, or off for this project")
 	return cmd

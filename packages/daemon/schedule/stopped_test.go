@@ -50,7 +50,7 @@ func TestHeartbeatWaitsForAStoppedSession(t *testing.T) {
 	if _, err := f.runner.RunOnce(sc.ID); err != nil {
 		t.Fatalf("the run the user asks for: %v", err)
 	}
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 2 })
+	f.waitRuns(t, sc.ID, 2)
 }
 
 func TestTimeLimitLeavesTheUsersSubagents(t *testing.T) {
@@ -84,7 +84,7 @@ func TestTimeLimitLeavesTheUsersSubagents(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	its := begin()
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 	if got := f.runs(t, sc.ID)[0]; got.Status != protocol.ScheduleRunFailed {
 		t.Fatalf("run = %+v", got)
 	}

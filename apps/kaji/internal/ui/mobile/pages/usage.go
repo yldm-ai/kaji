@@ -27,56 +27,67 @@ func PhoneUsage(cx *core.Scope, app *state.AppState) core.Node {
 			phone.PageHeader(cx, func() string { return locales.NavUsage(cx) }, phone.Back(cx, app),
 				phone.IconButton{TestID: "usage-refresh-btn", Icon: lucide.RefreshCw, Label: func() string { return locales.UsageRefresh(cx) }, OnPress: func() { screens.RefreshUsage(app) }}),
 			phone.Column("screen-usage", core.View{Style: core.Style{Padding: core.Edges{Top: 4, Bottom: 16}}, Children: []core.Node{
-				core.View{TestID: "usage-tabs", Style: core.Style{Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Bottom: 12}}, Children: []core.Node{phone.Segments(cx, "usage-tab-", []string{state.UsageTabQuotas, state.UsageTabResources}, func(v string) string {
-					if v == state.UsageTabResources {
+				core.View{TestID: "usage-tabs", Style: core.Style{Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Bottom: 12}}, Children: []core.Node{phone.Segments(cx, "usage-tab-", []string{state.UsageTabQuotas, state.UsageTabHistory, state.UsageTabResources}, func(v string) string {
+					switch v {
+					case state.UsageTabHistory:
+						return locales.UsageTabHistory(cx)
+					case state.UsageTabResources:
 						return locales.UsageTabResources(cx)
 					}
 					return locales.UsageTabQuotas(cx)
 				}, func(v string) string { return v }, tab.Get, func(v string) { tab.Set(v) })}},
-				core.Show{When: func() bool { return tab.Get() == state.UsageTabResources }, Then: func(cx *core.Scope) core.Node { return settingsResources(cx, app) }, Else: func(cx *core.Scope) core.Node { return settingsQuotas(cx, app) }},
+				core.Show{When: func() bool { return tab.Get() == state.UsageTabResources }, Then: func(cx *core.Scope) core.Node { return settingsResources(cx, app) }, Else: func(cx *core.Scope) core.Node {
+					return core.Show{When: func() bool { return tab.Get() == state.UsageTabHistory }, Then: func(cx *core.Scope) core.Node { return settingsHistory(cx, app) }, Else: func(cx *core.Scope) core.Node { return settingsQuotas(cx, app) }}
+				}},
 			}}),
 		}}
 	})
 }
 
+// usageTotals is a card of figures beside each other, each made by usageTotal.
+func usageTotals(cx *core.Scope, id string, figures ...core.Node) core.Node {
+	return core.View{TestID: id, Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12, Margin: core.Symmetric(0, phone.Inset), Padding: core.Symmetric(14, phone.Inset)}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(phone.ColorsOf(cx).Surface), Children: figures}
+}
+
+func usageTotal(cx *core.Scope, label func() string, of func() string) core.Node {
+	colors := phone.ColorsOf(cx)
+	return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(88), Gap: 1}, Children: []core.Node{
+		phone.Label(of, phone.TypeName.Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Text, 1),
+		phone.Label(label, phone.TypeMeta, colors.Faint, 2),
+	}}
+}
+
 // settingsQuotas are the totals of everything recorded, then a card for each provider with its quota windows.
 func settingsQuotas(cx *core.Scope, app *state.AppState) core.Node {
-	colors := phone.ColorsOf(cx)
-	total := func(label func() string, of func() string) core.Node {
-		return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(88), Gap: 1}, Children: []core.Node{
-			phone.Label(of, phone.TypeName.Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Text, 1),
-			phone.Label(label, phone.TypeMeta, colors.Faint, 2),
-		}}
-	}
 	lang := func() string { return i18n.Language(cx) }
 	app.KeepUsageFresh(cx, usageview.MinuteClock(cx))
 	return core.Show{When: func() bool { return len(app.UsageSnapshots.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 		return phone.EmptyList(cx, lucide.Gauge, func() string { return locales.UsageNoSources(cx) }, phone.Button{TestID: "usage-refresh", Text: func() string { return locales.UsageRefresh(cx) }, OnPress: func() { app.RefreshUsage(true) }})
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
-			core.View{TestID: "usage-totals", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12, Margin: core.Symmetric(0, phone.Inset), Padding: core.Symmetric(14, phone.Inset)}.Merge(phone.Rounded(phone.RadiusCard)), StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
-				total(func() string { return locales.UsageTotalSessions(cx) }, func() string {
+			usageTotals(cx, "usage-totals",
+				usageTotal(cx, func() string { return locales.UsageTotalSessions(cx) }, func() string {
 					n := 0
 					for _, s := range app.UsageSnapshots.Get() {
 						n += s.Sessions
 					}
 					return i18n.FormatInteger(lang(), float64(n))
 				}),
-				total(func() string { return locales.UsageTotalTokens(cx) }, func() string {
+				usageTotal(cx, func() string { return locales.UsageTotalTokens(cx) }, func() string {
 					var n int64
 					for _, s := range app.UsageSnapshots.Get() {
 						n += s.InputTokens + s.OutputToken
 					}
 					return i18n.FormatInteger(lang(), float64(n))
 				}),
-				total(func() string { return locales.UsageRecordedSpend(cx) }, func() string {
+				usageTotal(cx, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
 					var n float64
 					for _, s := range app.UsageSnapshots.Get() {
 						n += s.CostUSD
 					}
 					return fmt.Sprintf("$%.2f", n)
 				}),
-			}},
+			),
 			core.Each(app.UsageSnapshots.Get, func(u protocol.UsageSnapshot) string { return u.Provider }, func(cx *core.Scope, item func() protocol.UsageSnapshot, _ func() int) core.Node {
 				return settingsQuota(cx, app, item)
 			}),

@@ -10,13 +10,17 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// AutomationsScreen holds what runs without the user: the Schedules tab (with its triggers) and the Workflows tab, each with its actions at the end of the tab row.
+// AutomationsScreen holds what runs without the user: the Schedules tab (with its triggers), the Workflows tab, each with its actions at the end of the tab row, and what came of the schedules' runs.
 func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 	tabs := func() []ui.Option[string] {
-		return []ui.Option[string]{
+		options := []ui.Option[string]{
 			{Value: state.AutomationsSchedules, Icon: lucide.CalendarClock, Label: locales.NavSchedules(cx), TestID: "automations-tab-schedules"},
 			{Value: state.AutomationsWorkflows, Icon: lucide.Workflow, Label: locales.NavWorkflows(cx), TestID: "automations-tab-workflows"},
 		}
+		if app.ScheduleResults.Available() {
+			options = append(options, ui.Option[string]{Value: state.AutomationsResults, Icon: lucide.Inbox, Label: locales.NavScheduleResults(cx), TestID: "automations-tab-results"})
+		}
+		return options
 	}
 	layout := func(cx *core.Scope, tab func(*core.Scope, *state.AppState) (core.Node, core.Node)) core.Node {
 		actions, body := tab(cx, app)
@@ -39,7 +43,15 @@ func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			core.Show{
 				When: func() bool { return app.AutomationsTab.Get() == state.AutomationsWorkflows },
 				Then: func(cx *core.Scope) core.Node { return layout(cx, workflowsTab) },
-				Else: func(cx *core.Scope) core.Node { return layout(cx, schedulesTab) },
+				Else: func(cx *core.Scope) core.Node {
+					return core.Show{
+						When: func() bool {
+							return app.AutomationsTab.Get() == state.AutomationsResults && app.ScheduleResults.Available()
+						},
+						Then: func(cx *core.Scope) core.Node { return layout(cx, scheduleResultsTab) },
+						Else: func(cx *core.Scope) core.Node { return layout(cx, schedulesTab) },
+					}
+				},
 			},
 		},
 	}
