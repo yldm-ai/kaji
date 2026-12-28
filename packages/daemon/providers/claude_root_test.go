@@ -4,6 +4,8 @@ package providers
 
 import (
 	"context"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -51,5 +53,40 @@ func TestClaudeRootRefusalSaysWhatToDo(t *testing.T) {
 func TestClaudeExitErrorKeepsOtherMessages(t *testing.T) {
 	if got := claudeExitError("root cause: boom").Error(); got != "claude exited with error: root cause: boom" {
 		t.Fatalf("unrelated error changed: %q", got)
+	}
+}
+
+func TestClaudeDeprecatedAdvisorDefaultVersionHandling(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		version string
+		want    bool
+	}{
+		{name: "before minimum", version: "2.1.352", want: false},
+		{name: "minimum", version: "2.1.353", want: true},
+		{name: "newer", version: "2.2.0", want: true},
+		{name: "prerelease minimum", version: "2.1.353-beta.1", want: false},
+		{name: "unreadable", version: "development", want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(claudeDeprecatedAdvisorEnv, "")
+			bin := filepath.Join(t.TempDir(), "claude")
+			if err := writeProgram(bin, "#!/bin/sh\necho 'Claude Code "+tc.version+"'\n"); err != nil {
+				t.Fatal(err)
+			}
+			// An unset ambient value is the defaulting case; explicit profile and turn envs are applied afterward by the caller.
+			_ = os.Unsetenv(claudeDeprecatedAdvisorEnv)
+			cmd := exec.Command("true")
+			applyClaudeDeprecatedAdvisorDefault(t.Context(), cmd, bin, nil)
+			got := false
+			for _, value := range cmd.Env {
+				if value == claudeDeprecatedAdvisorEnv+"=1" {
+					got = true
+				}
+			}
+			if got != tc.want {
+				t.Fatalf("default env present = %v, want %v; env=%v", got, tc.want, cmd.Env)
+			}
+		})
 	}
 }
