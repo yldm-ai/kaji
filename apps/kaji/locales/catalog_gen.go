@@ -719,6 +719,7 @@ var Parameters = map[string][]string{
 	"ShellUseProfile":                   {"name"},
 	"SessionIdCopy":                     {"id"},
 	"BotsLookAroundDone":                {"new_", "open"},
+	"BotsMayDecideForwarded":            {"service"},
 	"BotsChatOpen":                      {"service"},
 	"BotsChatHint":                      {"name", "service"},
 	"BotsChatConnecting":                {"service"},
@@ -758,6 +759,7 @@ var Parameters = map[string][]string{
 	"EventChecksFailed":                 {"name"},
 	"EventChecksGivenUp":                {"name"},
 	"ChatTurnTook":                      {"time_"},
+	"ChatPagesRead":                     {"count"},
 	"ChatTurnTokens":                    {"read", "written"},
 	"ChatTurnCost":                      {"cost"},
 	"ExplorerEntryActions":              {"name"},
@@ -1482,6 +1484,7 @@ type Translation struct {
 	ShellUseProfile                   func(name string) string
 	SessionIdCopy                     func(id string) string
 	BotsLookAroundDone                func(new_ string, open string) string
+	BotsMayDecideForwarded            func(service string) string
 	BotsChatOpen                      func(service string) string
 	BotsChatHint                      func(name string, service string) string
 	BotsChatConnecting                func(service string) string
@@ -1521,6 +1524,7 @@ type Translation struct {
 	EventChecksFailed                 func(name string) string
 	EventChecksGivenUp                func(name string) string
 	ChatTurnTook                      func(time_ string) string
+	ChatPagesRead                     func(count int) string
 	ChatTurnTokens                    func(read string, written string) string
 	ChatTurnCost                      func(cost string) string
 	ExplorerEntryActions              func(name string) string
@@ -4378,6 +4382,9 @@ const (
 	textSessionIdCopied
 	textComposerSessionRefArchived
 	textComposerSuggestMentions
+	textComposerMentionAnswer
+	textComposerMentionOwn
+	textSearchChatsMention
 	textComposerSuggestCommands
 	textComposerSuggestSkills
 	textComposerSuggestForge
@@ -8711,6 +8718,9 @@ var keyOfText = [numTexts]string{
 	"sessionIdCopied",
 	"composerSessionRefArchived",
 	"composerSuggestMentions",
+	"composerMentionAnswer",
+	"composerMentionOwn",
+	"searchChatsMention",
 	"composerSuggestCommands",
 	"composerSuggestSkills",
 	"composerSuggestForge",
@@ -13042,6 +13052,9 @@ Copy session link
 Session ID copied
 Archived
 Mentions
+Answer in this conversation
+Your message in this conversation
+Add this message to yours
 Commands and prompts
 Skills
 Issues and pull requests
@@ -17373,6 +17386,9 @@ Ghostty
 セッションIDをコピーしました
 アーカイブ済み
 メンション
+この会話の回答
+この会話のあなたのメッセージ
+このメッセージを入力欄に追加
 コマンドとプロンプト
 スキル
 Issue とプルリクエスト
@@ -21704,6 +21720,9 @@ Ghostty
 已复制会话 ID
 已归档
 提及
+本对话中的回答
+本对话中你的消息
+把这条消息加到输入框
 命令和提示词
 技能
 Issue 和 Pull Request
@@ -23972,6 +23991,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionIdCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsMayDecideForwarded", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatConnecting", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
@@ -24011,6 +24031,7 @@ func init() {
 		i18n.MessageSpec{Key: "eventChecksFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventChecksGivenUp", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatTurnTook", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatPagesRead", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "chatTurnTokens", Params: []i18n.Param{{Name: "read", Kind: i18n.ParamString}, {Name: "written", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatTurnCost", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -25850,6 +25871,9 @@ func Supply(lang string, t Translation) {
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
 	}
+	if t.BotsMayDecideForwarded != nil {
+		s.BotsMayDecideForwarded = t.BotsMayDecideForwarded
+	}
 	if t.BotsChatOpen != nil {
 		s.BotsChatOpen = t.BotsChatOpen
 	}
@@ -25966,6 +25990,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ChatTurnTook != nil {
 		s.ChatTurnTook = t.ChatTurnTook
+	}
+	if t.ChatPagesRead != nil {
+		s.ChatPagesRead = t.ChatPagesRead
 	}
 	if t.ChatTurnTokens != nil {
 		s.ChatTurnTokens = t.ChatTurnTokens
@@ -74052,6 +74079,27 @@ func ComposerSuggestMentions(cx *core.Scope) string { return textFor(cx, textCom
 // ComposerSuggestMentions is the package's ComposerSuggestMentions in the language of msgs.
 func (msgs Messages) ComposerSuggestMentions() string { return msgs.text(textComposerSuggestMentions) }
 
+// ComposerMentionAnswer says "Answer in this conversation"
+// in the language the app shows under cx.
+func ComposerMentionAnswer(cx *core.Scope) string { return textFor(cx, textComposerMentionAnswer) }
+
+// ComposerMentionAnswer is the package's ComposerMentionAnswer in the language of msgs.
+func (msgs Messages) ComposerMentionAnswer() string { return msgs.text(textComposerMentionAnswer) }
+
+// ComposerMentionOwn says "Your message in this conversation"
+// in the language the app shows under cx.
+func ComposerMentionOwn(cx *core.Scope) string { return textFor(cx, textComposerMentionOwn) }
+
+// ComposerMentionOwn is the package's ComposerMentionOwn in the language of msgs.
+func (msgs Messages) ComposerMentionOwn() string { return msgs.text(textComposerMentionOwn) }
+
+// SearchChatsMention says "Add this message to yours"
+// in the language the app shows under cx.
+func SearchChatsMention(cx *core.Scope) string { return textFor(cx, textSearchChatsMention) }
+
+// SearchChatsMention is the package's SearchChatsMention in the language of msgs.
+func (msgs Messages) SearchChatsMention() string { return msgs.text(textSearchChatsMention) }
+
 // ComposerSuggestCommands says "Commands and prompts"
 // in the language the app shows under cx.
 func ComposerSuggestCommands(cx *core.Scope) string { return textFor(cx, textComposerSuggestCommands) }
@@ -74535,6 +74583,55 @@ func BotsMayDecide(cx *core.Scope) string { return textFor(cx, textBotsMayDecide
 
 // BotsMayDecide is the package's BotsMayDecide in the language of msgs.
 func (msgs Messages) BotsMayDecide() string { return msgs.text(textBotsMayDecide) }
+
+// BotsMayDecideForwarded says "{service} does not mark forwarded messages, so an answer that this person forwards counts as their own."
+// in the language the app shows under cx.
+//
+// Below the switch that lets a person approve in chats. {service} is Feishu, Lark or DingTalk.
+func BotsMayDecideForwarded(cx *core.Scope, service string) string {
+	return For(cx).BotsMayDecideForwarded(service)
+}
+
+// BotsMayDecideForwarded is the package's BotsMayDecideForwarded in the language of msgs.
+func (msgs Messages) BotsMayDecideForwarded(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsMayDecideForwarded(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsMayDecideForwarded", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsMayDecideForwarded; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsMayDecideForwarded", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsMayDecideForwarded; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(service) + " does not mark forwarded messages, so an answer that this person forwards counts as their own."
+		case "ja":
+			return service + "は転送されたメッセージを区別しないため、この人が転送した回答も本人の回答として扱われます。"
+		case "zh-Hans":
+			return service + "不会标明转发的消息，因此此人转发的回答也会视为本人的回答。"
+		}
+	}
+}
 
 // BotsKeepOnlyMe says "Keep only me"
 // in the language the app shows under cx.
@@ -77885,6 +77982,75 @@ func (msgs Messages) ChatTurnTook(time_ string) string {
 			return "時間: " + time_
 		case "zh-Hans":
 			return "用时：" + time_
+		}
+	}
+}
+
+// ChatPagesRead says "{count, plural, one {Read # page} other {Read # pages}}"
+// in the language the app shows under cx.
+func ChatPagesRead(cx *core.Scope, count int) string { return For(cx).ChatPagesRead(count) }
+
+// ChatPagesRead is the package's ChatPagesRead in the language of msgs.
+func (msgs Messages) ChatPagesRead(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatPagesRead(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatPagesRead", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatPagesRead; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatPagesRead", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatPagesRead; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Read ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" page")
+			default:
+				b.WriteString("Read ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" pages")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString("ページを閲覧")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("阅读了 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个网页")
+			}
+			return b.String()
 		}
 	}
 }

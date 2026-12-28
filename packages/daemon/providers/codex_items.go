@@ -220,6 +220,15 @@ func codexToolItem(item map[string]any) (name string, status protocol.ToolCallSt
 	case "websearch", "web_search":
 		name = "web_search"
 		detail = &protocol.ToolCallDetail{Type: protocol.ToolDetailSearch, Query: firstString(item, "query")}
+		// Codex reports the pages it opens from its results as searches too.
+		if action, _ := item["action"].(map[string]any); action != nil {
+			switch strings.ToLower(firstString(action, "type")) {
+			case "openpage", "open_page", "findinpage", "find_in_page":
+				if page := firstString(action, "url"); page != "" {
+					detail = &protocol.ToolCallDetail{Type: protocol.ToolDetailFetch, URL: page, Query: firstString(action, "pattern")}
+				}
+			}
+		}
 	default:
 		return "", "", nil, false
 	}

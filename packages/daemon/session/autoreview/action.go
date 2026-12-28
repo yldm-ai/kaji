@@ -30,6 +30,8 @@ type Action struct {
 	Paths []string
 	// Command is the shell source of a KindShell action.
 	Command string
+	// Input is what a KindNetwork or KindOther tool is called with.
+	Input map[string]any
 	// Cwd is where the action runs: the harness's own cwd when it reports an absolute one, otherwise the agent's.
 	Cwd string
 }
@@ -108,8 +110,11 @@ func FromRequest(req protocol.SessionPermissionRequest, cwd string) Action {
 	default:
 		a.Kind = KindOther
 	}
-	if a.Kind == KindShell {
+	switch a.Kind {
+	case KindShell:
 		a.Command = command
+	case KindNetwork, KindOther:
+		a.Input = input
 	}
 	return a
 }

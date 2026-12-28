@@ -6629,6 +6629,12 @@ composerSessionRefArchived:
 
 composerSuggestMentions:
   message: Mentions
+composerMentionAnswer:
+  message: "Answer in this conversation"
+composerMentionOwn:
+  message: "Your message in this conversation"
+searchChatsMention:
+  message: "Add this message to yours"
 
 composerSuggestCommands:
   message: Commands and prompts
@@ -6761,6 +6767,9 @@ botsChatPrompt:
 botsMayDecide:
   message: Can approve in chats
   description: "Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat."
+botsMayDecideForwarded:
+  message: "{service} does not mark forwarded messages, so an answer that this person forwards counts as their own."
+  description: "Below the switch that lets a person approve in chats. {service} is Feishu, Lark or DingTalk."
 botsKeepOnlyMe:
   message: Keep only me
 botsGroupMembers:
@@ -7242,6 +7251,8 @@ eventShowMessage:
   message: "Show message"
 chatTurnTook:
   message: "Time: {time}"
+chatPagesRead:
+  message: "{count, plural, one {Read # page} other {Read # pages}}"
 chatTurnTokens:
   message: "Tokens: {read} in, {written} out"
 chatTurnCost:

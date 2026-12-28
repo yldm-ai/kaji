@@ -6449,6 +6449,12 @@ composerSessionRefArchived:
 
 composerSuggestMentions:
   message: 提及
+composerMentionAnswer:
+  message: "本对话中的回答"
+composerMentionOwn:
+  message: "本对话中你的消息"
+searchChatsMention:
+  message: "把这条消息加到输入框"
 
 composerSuggestCommands:
   message: 命令和提示词
@@ -6578,6 +6584,8 @@ botsChatPrompt:
   message: 此聊天的指令
 botsMayDecide:
   message: 可在聊天中批准
+botsMayDecideForwarded:
+  message: "{service}不会标明转发的消息，因此此人转发的回答也会视为本人的回答。"
 botsKeepOnlyMe:
   message: 仅限本人
 botsGroupMembers:
@@ -7057,6 +7065,8 @@ eventShowMessage:
   message: "显示消息"
 chatTurnTook:
   message: "用时：{time}"
+chatPagesRead:
+  message: "{count, plural, other {阅读了 # 个网页}}"
 chatTurnTokens:
   message: "Token：输入 {read}，输出 {written}"
 chatTurnCost:

@@ -6449,6 +6449,12 @@ composerSessionRefArchived:
 
 composerSuggestMentions:
   message: メンション
+composerMentionAnswer:
+  message: "この会話の回答"
+composerMentionOwn:
+  message: "この会話のあなたのメッセージ"
+searchChatsMention:
+  message: "このメッセージを入力欄に追加"
 
 composerSuggestCommands:
   message: コマンドとプロンプト
@@ -6578,6 +6584,8 @@ botsChatPrompt:
   message: このチャットへの指示
 botsMayDecide:
   message: チャットで承認できる
+botsMayDecideForwarded:
+  message: "{service}は転送されたメッセージを区別しないため、この人が転送した回答も本人の回答として扱われます。"
 botsKeepOnlyMe:
   message: 自分のみに制限
 botsGroupMembers:
@@ -7057,6 +7065,8 @@ eventShowMessage:
   message: "メッセージを表示"
 chatTurnTook:
   message: "時間: {time}"
+chatPagesRead:
+  message: "{count, plural, other {#ページを閲覧}}"
 chatTurnTokens:
   message: "トークン: 入力 {read}、出力 {written}"
 chatTurnCost:

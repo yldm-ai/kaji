@@ -148,10 +148,11 @@ func TestOnlyKajiDecides(t *testing.T) {
 		}
 	}
 	for name, q := range map[string]protocol.SessionQuestionRequest{
-		"a plan":         {Kind: "plan", PlanText: "Do it"},
-		"a password":     {Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Password?", Secret: true}}},
-		"a false choice": {Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Which?", Options: []protocol.SessionQuestionOption{{Label: "Keep\n2: Keep both"}, {Label: "Delete"}}}}},
-		"hidden later":   {Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Go on?"}, {Question: "And\u3164 delete?"}}},
+		"a plan":            {Kind: "plan", PlanText: "Do it"},
+		"a password":        {Kind: "question", Open: true, Questions: []protocol.SessionQuestionItem{{Question: "Password?", Secret: true}}},
+		"a false choice":    {Kind: "question", Open: true, Questions: []protocol.SessionQuestionItem{{Question: "Which?", Options: []protocol.SessionQuestionOption{{Label: "Keep\n2: Keep both"}, {Label: "Delete"}}}}},
+		"hidden later":      {Kind: "question", Open: true, Questions: []protocol.SessionQuestionItem{{Question: "Go on?"}, {Question: "And\u3164 delete?"}}},
+		"a choice of leave": {Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "rm -r build?", Options: []protocol.SessionQuestionOption{{Label: "Allow"}, {Label: "Deny"}}}}},
 	} {
 		if _, text, err := chatRequest(protocol.BotConnectorTelegram, protocol.SessionSnapshot{PendingQuestions: []protocol.SessionQuestionRequest{q}}); err == nil {
 			t.Errorf("%s: %q", name, text)
@@ -238,7 +239,7 @@ func TestARequestEndsWithItsTurn(t *testing.T) {
 func TestAnswerQuestionsInTheChat(t *testing.T) {
 	tg := newFakeTelegram(t)
 	f, _ := deciderBot(t, tg, func(ctx context.Context, ask providers.TurnRequest) string {
-		r, err := ask.AskQuestion(ctx, protocol.SessionQuestionRequest{Kind: "question", Questions: []protocol.SessionQuestionItem{
+		r, err := ask.AskQuestion(ctx, protocol.SessionQuestionRequest{Kind: "question", Open: true, Questions: []protocol.SessionQuestionItem{
 			{Question: "Which one?", OptionsOnly: true, Options: []protocol.SessionQuestionOption{{Label: "Red"}, {Label: "Blue", Description: "as the sea"}}},
 			{Header: "Extras", Question: "What else?", MultiSelect: true, Options: []protocol.SessionQuestionOption{{Label: "Bell"}, {Label: "Lamp"}, {Label: "Lock"}}},
 			{Question: "Any wish?"},
@@ -279,7 +280,7 @@ func TestFeishuShowsWhatItIs(t *testing.T) {
 
 // The formatting of a question is shown and not followed: a spoiler or a link could hide a part of it.
 func TestQuestionsAreShownAsWritten(t *testing.T) {
-	q := protocol.SessionQuestionRequest{ID: "q", Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Go on ||and delete all||?", Options: []protocol.SessionQuestionOption{{Label: "[No](https://example.com)"}}}}}
+	q := protocol.SessionQuestionRequest{ID: "q", Kind: "question", Open: true, Questions: []protocol.SessionQuestionItem{{Question: "Go on ||and delete all||?", Options: []protocol.SessionQuestionOption{{Label: "[No](https://example.com)"}}}}}
 	_, text, err := chatRequest(protocol.BotConnectorDiscord, protocol.SessionSnapshot{PendingQuestions: []protocol.SessionQuestionRequest{q}})
 	if err != nil || !strings.Contains(text, "```\nGo on ||and delete all||?\n\n1: [No](https://example.com)\n```") {
 		t.Errorf("question = %q, %v", text, err)
@@ -337,7 +338,7 @@ func TestTheTurnOfTheOwnerIsNotDecidedInTheChat(t *testing.T) {
 func TestLaterQuestionsHideSecrets(t *testing.T) {
 	tg := newFakeTelegram(t)
 	f, _ := deciderBot(t, tg, func(ctx context.Context, ask providers.TurnRequest) string {
-		if _, err := ask.AskQuestion(ctx, protocol.SessionQuestionRequest{Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Use s3cret now?"}, {Question: "Use s3cret later?"}}}); err != nil {
+		if _, err := ask.AskQuestion(ctx, protocol.SessionQuestionRequest{Kind: "question", Open: true, Questions: []protocol.SessionQuestionItem{{Question: "Use s3cret now?"}, {Question: "Use s3cret later?"}}}); err != nil {
 			return ""
 		}
 		return "Done."

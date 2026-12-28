@@ -541,7 +541,10 @@ func sentAttachment(cx *core.Scope, app *state.AppState, sessionID string, att p
 // reply is what the session says: text on the page, without a bubble, a name or a portrait.
 func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
 	translation := workspace.TranslationOf(t.App, t.SessionID, row, readableReply)
-	return t.quotable(cx, row, t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, reviewui.PhoneText(cx, t.App, translation.Text, core.Untracked(cx, row).Item.Streaming, false, nil), translationLine(translation, cx)))
+	return core.Group{
+		t.quotable(cx, row, t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, reviewui.PhoneText(cx, t.App, translation.Text, core.Untracked(cx, row).Item.Streaming, false, nil), translationLine(translation, cx))),
+		t.pagesRead(cx, row),
+	}
 }
 
 // failure is why a turn broke off. The last one offers a way on.
