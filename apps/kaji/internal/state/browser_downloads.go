@@ -27,6 +27,8 @@ type BrowserDownload struct {
 	Path  string
 	Bytes int64
 	State core.WebDownloadState
+	// SessionID is the session that worked in the tab when its page gave the file. The app keeps such a file for the session to take.
+	SessionID string
 }
 
 // downloadsFolder is the user's folder for downloads, "" on a device without one that apps can reach.
@@ -73,13 +75,15 @@ func (b *BrowserState) letsDownload(id string) bool {
 	return false
 }
 
-// DownloadPath is where a download of tab id goes: the user's downloads folder, under a name no file there has, or a folder of its own with the app where there is none. It is "", which refuses the download, when the tab gave many files already or the folder cannot be used.
+// DownloadPath is where a download of tab id goes: the user's downloads folder, under a name no file there has, or a folder of its own with the app where there is none. A file that comes while a session works in the tab stays with the app for the session to take. It is "", which refuses the download, when the tab gave many files already or the folder cannot be used.
 func (b *BrowserState) DownloadPath(id string, req core.WebDownloadRequest) string {
 	if !b.letsDownload(id) {
 		return ""
 	}
-	dir := b.downloadsFolder()
-	if dir == "" {
+	dir, session := b.downloadsFolder(), b.sessionIn(id)
+	if session != "" {
+		dir = filepath.Join(b.sessionDownloads(), uuid.NewString())
+	} else if dir == "" {
 		dir = filepath.Join(b.ownDownloads(), uuid.NewString())
 	}
 	name := downloadName(req.SuggestedFilename, runtime.GOOS == "windows")
@@ -98,6 +102,9 @@ func (b *BrowserState) DownloadPath(id string, req core.WebDownloadRequest) stri
 	path := filepath.Join(dir, name)
 	for n := 2; taken(path); n++ {
 		path = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", stem, n, ext))
+	}
+	if session != "" {
+		b.forSession[path] = session
 	}
 	return path
 }
@@ -152,13 +159,14 @@ var windowsDevice = regexp.MustCompile(`(?i)^(con|prn|aux|nul|conin\$|conout\$|(
 
 // NoteDownload records how far a download of tab id got, and says when it ended.
 func (b *BrowserState) NoteDownload(id string, d core.WebDownload) {
-	next := BrowserDownload{ID: d.ID, TabID: id, Name: filepath.Base(d.Path), Path: d.Path, Bytes: d.Bytes, State: d.State}
+	next := BrowserDownload{ID: d.ID, TabID: id, Name: filepath.Base(d.Path), Path: d.Path, Bytes: d.Bytes, State: d.State, SessionID: b.forSession[d.Path]}
 	if d.Path == "" {
 		next.Name = downloadName(d.Filename, false)
 	}
 	b.Downloads.Update(func(list []BrowserDownload) []BrowserDownload {
 		list = slices.Clone(list)
 		if i := slices.IndexFunc(list, func(o BrowserDownload) bool { return o.TabID == id && o.ID == d.ID }); i >= 0 {
+			next.SessionID = list[i].SessionID
 			list[i] = next
 			return list
 		}
@@ -210,7 +218,8 @@ func (b *BrowserState) ForgetDownload(d BrowserDownload) {
 	b.Downloads.Update(func(list []BrowserDownload) []BrowserDownload {
 		return slices.DeleteFunc(slices.Clone(list), func(o BrowserDownload) bool { return o.TabID == d.TabID && o.ID == d.ID })
 	})
-	if dir := filepath.Dir(d.Path); filepath.Dir(dir) == b.ownDownloads() {
+	delete(b.forSession, d.Path)
+	if dir := filepath.Dir(d.Path); filepath.Dir(dir) == b.ownDownloads() || filepath.Dir(dir) == b.sessionDownloads() {
 		go func() { _ = os.RemoveAll(dir) }()
 	}
 }

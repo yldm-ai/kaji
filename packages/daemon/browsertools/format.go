@@ -266,6 +266,35 @@ func summarizeSuccess(r *protocol.BrowserAutomationResult) string {
 			answer = "accepted"
 		}
 		return "The next confirm or prompt of this page will be " + answer + ". Now run the action that opens it."
+	case protocol.BrowserCmdDownloads:
+		var b strings.Builder
+		if len(r.Downloads) == 0 {
+			b.WriteString("This tab gave no files to this session. Start a download with browser_click, then call browser_downloads again.")
+		} else {
+			b.WriteString("Files this tab gave. Call browser_save_download with the downloadId of a finished one to put it into the session's folder.")
+		}
+		for _, d := range r.Downloads {
+			b.WriteString("\n- downloadId=")
+			b.WriteString(d.DownloadID)
+			b.WriteString(" ")
+			b.WriteString(d.State)
+			b.WriteString(" name=")
+			writeJSONString(&b, d.Name)
+			b.WriteString(" bytes=")
+			writeInt(&b, int(d.Bytes))
+		}
+		if r.Truncated {
+			b.WriteString("\nThe page wants to give more files. Kaji asked the user whether it may.")
+		}
+		return b.String()
+	case protocol.BrowserResultExport:
+		out := "Saved a picture of the page as " + strings.Join(r.FilePaths, ", ") + " (" + strconv.Itoa(r.Width) + "x" + strconv.Itoa(r.Height) + ")."
+		if r.Truncated {
+			out += " The page is too long for one picture, so its end is missing."
+		}
+		return out
+	case protocol.BrowserResultSaveDownload:
+		return "Saved the download as " + strings.Join(r.FilePaths, ", ") + " (" + strconv.FormatInt(r.FileBytes, 10) + " bytes)."
 	case protocol.BrowserCmdWait:
 		return "Browser wait matched " + r.Matched + "."
 	}

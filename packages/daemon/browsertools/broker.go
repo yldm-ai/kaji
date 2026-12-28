@@ -77,6 +77,10 @@ func commandBit(cmd string) uint32 {
 		return 1 << 22
 	case protocol.BrowserCmdDialog:
 		return 1 << 23
+	case protocol.BrowserCmdDownloads:
+		return 1 << 24
+	case protocol.BrowserCmdTakeDownload:
+		return 1 << 25
 	default:
 		return 0
 	}
@@ -562,7 +566,8 @@ func (b *Broker) drop(reqID string) bool {
 // onlyReads reports whether a command leaves the page and the tabs as they are, so that running it twice does no harm. Every other command, also one this build does not know, may act on the page.
 func onlyReads(command string) bool {
 	switch command {
-	case protocol.BrowserCmdListTabs, protocol.BrowserCmdSnapshot, protocol.BrowserCmdWait, protocol.BrowserCmdScreenshot, protocol.BrowserCmdLogs, protocol.BrowserCmdRead:
+	case protocol.BrowserCmdListTabs, protocol.BrowserCmdSnapshot, protocol.BrowserCmdWait, protocol.BrowserCmdScreenshot, protocol.BrowserCmdLogs, protocol.BrowserCmdRead,
+		protocol.BrowserCmdDownloads, protocol.BrowserCmdTakeDownload:
 		return true
 	}
 	return false

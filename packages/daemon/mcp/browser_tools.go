@@ -151,6 +151,22 @@ type browserDialogInput struct {
 	Text      string `json:"text,omitempty" jsonschema:"Text to enter into a prompt; its default text when omitted"`
 }
 
+type browserExportInput struct {
+	BrowserID string `json:"browserId" jsonschema:"Tab ID from browser_new_tab or browser_list_tabs"`
+	Path      string `json:"path" jsonschema:"New .png file inside the session's folder, relative to it or absolute; missing folders are made"`
+}
+
+type browserDownloadsInput struct {
+	BrowserID string `json:"browserId" jsonschema:"Tab ID from browser_new_tab or browser_list_tabs"`
+	TimeoutMs int    `json:"timeoutMs,omitempty" jsonschema:"How long to wait for a download to start and for running ones to end, in milliseconds (default 5000, max 30000)"`
+}
+
+type browserSaveDownloadInput struct {
+	BrowserID  string `json:"browserId" jsonschema:"Tab ID from browser_new_tab or browser_list_tabs"`
+	DownloadID string `json:"downloadId" jsonschema:"ID of a finished download from browser_downloads"`
+	Path       string `json:"path" jsonschema:"New file inside the session's folder, relative to it or absolute; missing folders are made. Choose the name yourself: the page chose the download's own name"`
+}
+
 const browserIDHint = " Use browserId from browser_new_tab or browser_list_tabs."
 const browserRefHint = " Refs come from the latest browser_snapshot of the same tab and expire when the page changes."
 
@@ -251,6 +267,45 @@ func registerBrowserTools(c *catalog, am *session.Manager, bt BrowserTools) {
 			// Full-page captures scroll and stitch several frames on the host.
 			ex.Timeout = 30 * time.Second
 			return nil
+		})
+	})
+
+	// saved answers a call that writes a file into the caller's folder.
+	saved := func(ctx context.Context, req *sdkmcp.CallToolRequest, cmd protocol.BrowserAutomationCommand, save func(browsertools.Execute, browsertools.ExecuteInput) protocol.BrowserAutomationResponse) (*sdkmcp.CallToolResult, any, error) {
+		cc := caller(req)
+		cc.BrowserID = cmd.BrowserID
+		if bt == nil || !bt.Enabled() {
+			return browserToolResult(protocol.BrowserFailure("", protocol.BrowserErrDisabled, "Browser tools are disabled.", false), cc), nil, nil
+		}
+		in := browsertools.ExecuteInput{Command: cmd, SessionID: cc.SessionID, Cwd: cc.Cwd, WorkspaceID: cc.WorkspaceID}
+		return browserToolResult(save(func(in browsertools.ExecuteInput) protocol.BrowserAutomationResponse { return bt.Execute(ctx, in) }, in), cc), nil, nil
+	}
+
+	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
+		Name:        "browser_export",
+		Description: "Save a picture of a tab's whole page as a PNG file in the session's folder. It never replaces a file. To look at the page yourself, use browser_screenshot." + browserIDHint,
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserExportInput) (*sdkmcp.CallToolResult, any, error) {
+		return saved(ctx, req, protocol.BrowserAutomationCommand{BrowserID: in.BrowserID}, func(run browsertools.Execute, ex browsertools.ExecuteInput) protocol.BrowserAutomationResponse {
+			return browsertools.ExportPage(run, ex, in.Path)
+		})
+	})
+
+	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
+		Name:        "browser_downloads",
+		Description: "List the files a tab's page gave while this session worked in it, waiting for running downloads to end. Start a download with browser_click, then call this. The files are gone when Kaji quits, and the list goes with its tab, so save what you need with browser_save_download." + browserIDHint,
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserDownloadsInput) (*sdkmcp.CallToolResult, any, error) {
+		return run(ctx, req, protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdDownloads, BrowserID: in.BrowserID, TimeoutMs: in.TimeoutMs}, func(_ browserCallerContext, ex *browsertools.ExecuteInput) *protocol.BrowserAutomationResponse {
+			ex.Timeout = protocol.BrowserWaitMaxTimeoutMs*time.Millisecond + 5*time.Second
+			return nil
+		})
+	})
+
+	addTool(c, protocol.KajiToolGroupBrowser, &sdkmcp.Tool{
+		Name:        "browser_save_download",
+		Description: "Save a finished download of a tab as a file in the session's folder. It never replaces a file." + browserIDHint,
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in browserSaveDownloadInput) (*sdkmcp.CallToolResult, any, error) {
+		return saved(ctx, req, protocol.BrowserAutomationCommand{BrowserID: in.BrowserID, DownloadID: in.DownloadID}, func(run browsertools.Execute, ex browsertools.ExecuteInput) protocol.BrowserAutomationResponse {
+			return browsertools.SaveDownload(run, ex, in.Path)
 		})
 	})
 
