@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -29,16 +30,24 @@ func (s *Store) SaveProfile(p protocol.SessionProfile) (protocol.SessionProfile,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p.UpdatedAt = time.Now().UTC()
-	b, err := json.Marshal(p)
+	pb, raw, err := encodePooledJSON(&p)
 	if err != nil {
 		return p, err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO session_profiles(id, data, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, p.ID, string(b), p.UpdatedAt.UnixNano())
+	defer putPooledJSON(pb)
+	if s.stmts != nil && s.stmts.upsertProfile != nil {
+		_, err = s.stmts.upsertProfile.Exec(p.ID, bytesToString(raw), p.UpdatedAt.UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO session_profiles(id, data, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+		`, p.ID, bytesToString(raw), p.UpdatedAt.UnixNano())
+	}
 	if err == nil {
 		s.profileChanges.Add(1)
+		if s.cache != nil {
+			s.cache.invalidateProfiles()
+		}
 	}
 	return p, err
 }
@@ -47,31 +56,82 @@ func (s *Store) SaveProfile(p protocol.SessionProfile) (protocol.SessionProfile,
 func (s *Store) ProfileChanges() uint64 { return s.profileChanges.Load() }
 
 func (s *Store) ListProfiles() ([]protocol.SessionProfile, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM session_profiles ORDER BY updated_at DESC`)
+	var gen uint64
+	if s.cache != nil {
+		if entries, ok, g := s.cache.getProfiles(); ok {
+			if len(entries) == 0 {
+				return nil, nil
+			}
+			out := make([]protocol.SessionProfile, len(entries))
+			for i := range entries {
+				if entries[i].hasRaw {
+					_ = json.Unmarshal(entries[i].raw, &out[i])
+				} else {
+					out[i] = cloneSessionProfile(entries[i].p)
+				}
+			}
+			return out, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listProfiles != nil {
+		rows, err = s.stmts.listProfiles.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM session_profiles ORDER BY updated_at DESC`)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []protocol.SessionProfile
+	var (
+		out     []protocol.SessionProfile
+		entries []cachedProfile
+		raw     sql.RawBytes
+	)
 	for rows.Next() {
-		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var p protocol.SessionProfile
-		if json.Unmarshal([]byte(raw), &p) == nil {
+		if json.Unmarshal(raw, &p) == nil {
 			out = append(out, p)
+			if s.cache != nil {
+				if len(p.ProviderOptions) > 0 {
+					entries = append(entries, cachedProfile{raw: slices.Clone(raw), hasRaw: true})
+				} else {
+					entries = append(entries, cachedProfile{p: cloneSessionProfile(p)})
+				}
+			}
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setProfiles(gen, entries)
+	}
+	return out, nil
 }
 
 func (s *Store) DeleteProfile(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM session_profiles WHERE id = ?`, id)
+	var err error
+	if s.stmts != nil && s.stmts.deleteProfile != nil {
+		_, err = s.stmts.deleteProfile.Exec(id)
+	} else {
+		_, err = s.db.Exec(`DELETE FROM session_profiles WHERE id = ?`, id)
+	}
 	if err == nil {
 		s.profileChanges.Add(1)
+		if s.cache != nil {
+			s.cache.invalidateProfiles()
+		}
 	}
 	return err
 }
@@ -79,35 +139,72 @@ func (s *Store) DeleteProfile(id string) error {
 // --- Plugin Settings ---
 
 func (s *Store) GetPluginSettings(pluginID string) (map[string]any, error) {
-	var raw string
-	err := s.roDB().QueryRow(`SELECT data FROM plugin_settings WHERE plugin_id = ?`, pluginID).Scan(&raw)
+	var gen uint64
+	if s.cache != nil {
+		if raw, ok, g := s.cache.getPluginSettingsRaw(pluginID); ok {
+			if len(raw) == 0 {
+				return map[string]any{}, nil
+			}
+			var m map[string]any
+			if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+				return map[string]any{}, nil
+			}
+			return m, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if s.stmts != nil && s.stmts.getPluginSettings != nil {
+		err = s.stmts.getPluginSettings.QueryRow(pluginID).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM plugin_settings WHERE plugin_id = ?`, pluginID).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
+		if s.cache != nil {
+			s.cache.cachePluginSettingsRaw(gen, pluginID, nil)
+		}
 		return map[string]any{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	if s.cache != nil {
+		s.cache.cachePluginSettingsRaw(gen, pluginID, raw)
+	}
 	var m map[string]any
-	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
 		return map[string]any{}, nil
 	}
 	return m, nil
 }
 
 func (s *Store) SavePluginSettings(pluginID string, values map[string]any) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if values == nil {
 		values = map[string]any{}
 	}
-	b, err := json.Marshal(values)
+	pb, raw, err := encodePooledJSON(values)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO plugin_settings(plugin_id, data, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(plugin_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, pluginID, string(b), time.Now().UTC().UnixNano())
+	defer putPooledJSON(pb)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC().UnixNano()
+	if s.stmts != nil && s.stmts.upsertPluginSettings != nil {
+		_, err = s.stmts.upsertPluginSettings.Exec(pluginID, bytesToString(raw), now)
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO plugin_settings(plugin_id, data, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(plugin_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+		`, pluginID, bytesToString(raw), now)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.setPluginSettingsRaw(pluginID, raw)
+	}
 	return err
 }
 

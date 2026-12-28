@@ -38,10 +38,23 @@ const (
 	ShortSecretValueLen = 8
 )
 
-var secretNamePattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
-
 // ValidSecretName reports whether name is an environment variable name a secret may take: upper-case letters, digits and underscores, not starting with a digit.
-func ValidSecretName(name string) bool { return secretNamePattern.MatchString(name) }
+func ValidSecretName(name string) bool {
+	if len(name) == 0 {
+		return false
+	}
+	c0 := name[0]
+	if !((c0 >= 'A' && c0 <= 'Z') || c0 == '_') {
+		return false
+	}
+	for i := 1; i < len(name); i++ {
+		c := name[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+			return false
+		}
+	}
+	return true
+}
 
 // RedactedMarker is what a secret's value turns into in timelines, notifications and tool results.
 func RedactedMarker(name string) string { return "[REDACTED:" + name + "]" }
