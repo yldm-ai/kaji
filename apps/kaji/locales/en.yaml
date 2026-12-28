@@ -1142,7 +1142,7 @@ confirmDeleteTitle:
 confirmDeleteDesc:
   message: This action cannot be undone.
 welcomeTitle:
-  message: Welcome to Kaji
+  message: "Welcome to {name}"
 welcomeSubtitle:
   message: One native workspace for Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, and ACP coding agents.
 welcomeGetStarted:
