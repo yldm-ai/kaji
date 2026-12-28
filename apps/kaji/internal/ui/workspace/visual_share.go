@@ -61,6 +61,7 @@ func VisualShareDialog(cx *core.Scope, f *reviewdata.ShareForm, shut func()) cor
 				}},
 			}}
 		}, Else: func(cx *core.Scope) core.Node {
+			lock := &core.Ref{}
 			return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 				core.Show{When: func() bool { return len(f.Choices()) > 1 }, Then: func(cx *core.Scope) core.Node {
 					label := func() string { return locales.SharedPagesAddress(cx) }
@@ -80,9 +81,9 @@ func VisualShareDialog(cx *core.Scope, f *reviewdata.ShareForm, shut func()) cor
 					}
 					return out
 				}}),
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
+				core.View{LabelFor: lock, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
 					theme.Textf(f.PasscodeLabel, 13, ui.Regular, colors.Text),
-					motion.Switch{TestID: "visual-share-lock", Checked: f.Locked.Get, OnChange: f.Locked.Set, LabelFunc: f.PasscodeLabel},
+					motion.Switch{Ref: lock, TestID: "visual-share-lock", Checked: f.Locked.Get, OnChange: f.Locked.Set, LabelFunc: f.PasscodeLabel},
 				}},
 				core.Show{When: f.Locked.Get, Then: func(cx *core.Scope) core.Node {
 					return motion.Input{TestID: "visual-share-passcode", Value: f.Passcode.Get, OnChange: f.Passcode.Set, LabelFunc: f.PasscodeLabel, NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, Style: core.Style{FontFamily: ui.Mono}}

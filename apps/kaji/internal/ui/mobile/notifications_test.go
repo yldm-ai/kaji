@@ -93,6 +93,10 @@ func TestNotifyState(t *testing.T) {
 	if state.NotificationEventKinds[0].Get(s.NotificationPreferences().Events) == before {
 		t.Fatal("the switch does not change its event")
 	}
+	app.Press("text:" + state.NotificationEventKinds[0].Title(s.Scope))
+	if state.NotificationEventKinds[0].Get(s.NotificationPreferences().Events) != before {
+		t.Fatal("the words of an event do not flip its switch")
+	}
 
 	// 4. The user takes the permission back in the system settings, and comes back.
 	app.NotificationPermission = core.NotificationsDenied

@@ -1271,11 +1271,14 @@ func keymapComparison(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		})
 	}
+	keep := &core.Ref{}
 	children = append(children, core.View{
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
+		LabelFor: keep,
+		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 0)},
 		Children: []core.Node{
 			label(func() string { return locales.ShellKeepLegacyKeys(cx) }),
 			motion.Switch{
+				Ref:       keep,
 				TestID:    "whats-new-keep-legacy",
 				LabelFunc: func() string { return locales.ShellKeepLegacyKeys(cx) },
 				Checked:   sh.LegacyKeysKept,
