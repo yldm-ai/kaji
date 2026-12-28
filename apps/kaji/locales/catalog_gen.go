@@ -189,6 +189,7 @@ var Parameters = map[string][]string{
 	"RepositorySessionDesc":             {"sessions"},
 	"RepositoryOutsideWorkspace":        {"path"},
 	"RepositoryNoWorkspace":             {"path"},
+	"OpenPathElsewhere":                 {"name", "host"},
 	"SessionForked":                     {"title"},
 	"TitleRegenerateConfirmTitle":       {"title"},
 	"SessionMoveHostOffline":            {"name"},
@@ -981,6 +982,7 @@ type Translation struct {
 	RepositorySessionDesc             func(sessions string) string
 	RepositoryOutsideWorkspace        func(path string) string
 	RepositoryNoWorkspace             func(path string) string
+	OpenPathElsewhere                 func(name string, host string) string
 	SessionForked                     func(title string) string
 	TitleRegenerateConfirmTitle       func(title string) string
 	SessionMoveHostOffline            func(name string) string
@@ -24010,6 +24012,7 @@ func init() {
 		i18n.MessageSpec{Key: "repositorySessionDesc", Params: []i18n.Param{{Name: "sessions", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryOutsideWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryNoWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "openPathElsewhere", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionForked", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "titleRegenerateConfirmTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionMoveHostOffline", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -24856,6 +24859,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RepositoryNoWorkspace != nil {
 		s.RepositoryNoWorkspace = t.RepositoryNoWorkspace
+	}
+	if t.OpenPathElsewhere != nil {
+		s.OpenPathElsewhere = t.OpenPathElsewhere
 	}
 	if t.SessionForked != nil {
 		s.SessionForked = t.SessionForked
@@ -28479,6 +28485,53 @@ func (msgs Messages) RepositoryNoWorkspace(path string) string {
 			return path + " を開いているワークスペースはありません"
 		case "zh-Hans":
 			return "没有打开 " + path + " 的工作区"
+		}
+	}
+}
+
+// OpenPathElsewhere says "{name} is on this computer, but Kaji shows {host}"
+// in the language the app shows under cx.
+func OpenPathElsewhere(cx *core.Scope, name string, host string) string {
+	return For(cx).OpenPathElsewhere(name, host)
+}
+
+// OpenPathElsewhere is the package's OpenPathElsewhere in the language of msgs.
+func (msgs Messages) OpenPathElsewhere(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OpenPathElsewhere(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "openPathElsewhere", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].OpenPathElsewhere; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "openPathElsewhere", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].OpenPathElsewhere; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is on this computer, but Kaji shows " + msgs.arg(host)
+		case "ja":
+			return name + " はこのコンピューターにありますが、Kaji は " + host + " を表示しています"
+		case "zh-Hans":
+			return name + " 在这台电脑上，而 Kaji 正显示 " + host
 		}
 	}
 }
