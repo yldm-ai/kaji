@@ -170,6 +170,12 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		if eventType == protocol.HookAuthExpiring || eventType == protocol.HookAuthIssued {
 			ev.Auth.ExpiresAt = new(now.Add(72 * time.Hour))
 		}
+		if eventType == protocol.HookAuthQuotaLow || eventType == protocol.HookAuthQuotaUsed {
+			ev.Auth = &protocol.HookAuth{Kind: protocol.AuthNode, ID: "sample", Name: "the EveryAPI token of a sample node", LimitUSD: 50, LeftUSD: new(0.0)}
+			if eventType == protocol.HookAuthQuotaLow {
+				ev.Auth.LeftUSD = new(12.5)
+			}
+		}
 	case "rollout":
 		ev.Rollout = sampleRollout(eventType, now)
 	case "release":

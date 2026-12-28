@@ -211,7 +211,7 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 		ws = saved
 		o.d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
 	}
-	cfg := protocol.BoardCardSessionConfig(b, c, o.DefaultProvider())
+	cfg := protocol.BoardCardSessionConfig(b, c, o.DefaultAgent(b.ProjectID))
 	if auto {
 		cfg.Labels = map[string]string{protocol.LabelAutomation: protocol.AutomationByBoard}
 	}
@@ -365,7 +365,12 @@ func (o boardOps) MirrorWorkspaceStatus(workspaceID, cardID string, status proto
 	}
 }
 
-func (o boardOps) DefaultProvider() string { return o.d.cfgMgr.Config().DefaultProvider }
+func (o boardOps) DefaultAgent(projectID string) protocol.ProjectAgent {
+	if p, ok, err := o.d.store.GetProject(projectID); err == nil && ok && p.Agent.Provider != "" {
+		return p.Agent
+	}
+	return protocol.ProjectAgent{Provider: o.d.cfgMgr.Config().DefaultProvider}
+}
 
 func (o boardOps) ProviderModes(providerID string) []protocol.SessionMode {
 	p, ok := o.d.providers().Get(providerID)

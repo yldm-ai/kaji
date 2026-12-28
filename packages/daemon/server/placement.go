@@ -72,7 +72,7 @@ func (s placementSource) Hosts() []placement.Host {
 	}
 	for _, h := range hosts {
 		// The same daemon may be saved under several addresses; the one that is connected counts.
-		if !s.d.cloud.Placeable(h.ID) || h.Disabled || h.ServerID != "" && (seen[h.ServerID] || online[h.ServerID] && h.Status != "online") {
+		if !s.d.cloud.Placeable(h.ID) || !s.d.nodeCreds.TakesWork(h) || h.Disabled || h.ServerID != "" && (seen[h.ServerID] || online[h.ServerID] && h.Status != "online") {
 			continue
 		}
 		seen[h.ServerID] = true

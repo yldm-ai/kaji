@@ -12,7 +12,7 @@ A cloud node came with an EveryAPI token and deploy keys, while a computer added
 - **State decides, not events.** Each minute, and after a change of the hosts, the manager compares hosts, settings and record, then issues what is missing and revokes what has no owner. A restart, a failed call or a removal on another computer therefore needs no case of its own.
 - **The record comes first.** A row in `node_credentials` is saved before the credential exists and kept after it ends, without its value. When creating fails and cannot be undone, the row stays until revoking works.
 - **EveryAPI:** a token per node with a quota, 50 USD unless set, for 30 days. It lasts 37 days, so sessions that started with it can end after the next one arrived. It has no address limit, unlike that of a cloud node, since the address of a home computer changes.
-- **A node cannot get around its quota.** Whoever says that it lost its token has the old one revoked, and gets at most three in 30 days.
+- **A node cannot get around its quota.** One that lost its token gets the same one back, with what that has left, and none once it is [used up](../bug-fix/2026-12-28-a-used-up-quota-is-not-an-expired-sign-in.md). Only when the account no longer has the token does the node get another, at most three in 30 days.
 - **GitHub:** a deploy key per node and repository. Repositories are those in `node_credentials.repos`, projects that both the node and the issuer have, and the one that work or `kaji project sync` brings there. A node naming a repository is not enough. GitHub ends no deploy key by itself, so the manager revokes those of a node that was away for 37 days.
 - **Other tools** are pairs of commands in `node_credentials.tools`, one that prints a credential and one that revokes it. They also serve cloud nodes.
 - **What the user set up stays.** A node where somebody signed in to EveryAPI, to GitHub with `gh` or in Kaji, or set `core.sshCommand`, gets nothing of that kind. Git settings are in a file of Kaji's, which `~/.gitconfig` only includes, and the SSH wrapper changes nothing for other addresses.
@@ -27,7 +27,7 @@ A cloud node came with an EveryAPI token and deploy keys, while a computer added
 - **Copy the issuer's sign-ins to each node**: nothing to create. One stolen computer opens both accounts, and removing it ends nothing.
 - **Hand the token out for each session instead of keeping it on the node**: less lies on the disk. Sessions of a node would stop whenever the issuer is off, and an agent can read its own environment anyway.
 - **Issue on the daemon where the host was added**: no issuer to choose. Every computer would need the accounts, which is what this avoids.
-- **Give a lost token back instead of a new one**: no limit on repeats needed. The issuer would have to store the secrets of all nodes.
+- **Store the tokens on the issuer to give a lost one back**: the issuer would hold the secrets of all nodes. The account shows the key of a token, so it is read there when needed.
 
 ## Consequences
 

@@ -4,6 +4,7 @@ package rollout
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -29,28 +30,32 @@ import (
 
 // split names the packages whose tests take longest in a row, nearly all of it waiting, and into how many parts that run at the same time their tests are divided. They start first. A package that is not here, or was renamed, is tested in one part after them.
 var split = map[string]int{
-	"github.com/yldm-ai/kaji/apps/cli":                    6,
-	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd": 1, // each part would build its daemons again
-	"github.com/yldm-ai/kaji/packages/daemon/agentworker": 1,
+	"github.com/yldm-ai/kaji/apps/cli":                    8,
+	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd": 6,
+	"github.com/yldm-ai/kaji/packages/client":             2,
+	"github.com/yldm-ai/kaji/packages/daemon/agentworker": 3,
 	"github.com/yldm-ai/kaji/packages/daemon/cluster":     2,
+	"github.com/yldm-ai/kaji/packages/daemon/datafile":    1,
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease":  1,
-	"github.com/yldm-ai/kaji/packages/daemon/git":         3,
-	"github.com/yldm-ai/kaji/packages/daemon/mcp":         1,
-	"github.com/yldm-ai/kaji/packages/daemon/providers":   2,
-	"github.com/yldm-ai/kaji/packages/daemon/schedule":    1,
+	"github.com/yldm-ai/kaji/packages/daemon/git":         6,
+	"github.com/yldm-ai/kaji/packages/daemon/mcp":         2,
+	"github.com/yldm-ai/kaji/packages/daemon/plugins":     2,
+	"github.com/yldm-ai/kaji/packages/daemon/providers":   3,
+	"github.com/yldm-ai/kaji/packages/daemon/rollout":     3,
+	"github.com/yldm-ai/kaji/packages/daemon/schedule":    3,
 	"github.com/yldm-ai/kaji/packages/daemon/scripts":     1,
-	"github.com/yldm-ai/kaji/packages/daemon/server":      8,
-	"github.com/yldm-ai/kaji/packages/daemon/session":     3,
+	"github.com/yldm-ai/kaji/packages/daemon/server":      14,
+	"github.com/yldm-ai/kaji/packages/daemon/session":     4,
 }
 
 // What the commands of a check are expected to take from the budget they share with the builds.
 const (
-	// testLinkMemory is for linking a test program. The largest ones take more, but seldom at the same time.
-	testLinkMemory = 1 << 30
+	// testLinkMemory is for linking a test program with CGO_ENABLED=0 and without DWARF.
+	testLinkMemory = 1 << 29
 	// testMemory is for running one, with the daemons it starts.
 	testMemory = 1 << 28
 	// vetMemory is for each package that vet looks at.
-	vetMemory = 1 << 29
+	vetMemory = 1 << 28
 )
 
 // maxTemp is how long the path of the temporary directory of the tests may be. They put sockets below it, whose whole path may have 104 bytes on a Mac and 108 on Linux. The one a Mac gives its users has 48.
@@ -62,10 +67,23 @@ const killed = "signal: killed"
 // maxReport limits what of a failed check is kept in the state and shown.
 const maxReport = 4000
 
+// testBinCacheLimit bounds the persistent compiled-test cache on the rollout host. A cache larger than this no longer pays back its disk use often enough to keep.
+const testBinCacheLimit int64 = 2 << 30
+
 // Check vets and tests the backend and the CLI of a fetched commit as the job "backend" of ci.yml does. The tests run in a clone, because some look at the history, and with an empty home, so that they cannot reach the Kaji, the sign-ins and the settings of the person who runs the rollout.
 //
-// A commit whose files are those of the last one that passed, apart from the ones that tested leaves out, passes without another run; about half of the merges change the desktop app only. For all others every test runs, because Go's cache of test results does not notice a change of the files outside of a module that some tests read. What was compiled is reused, for which -trimpath keeps the directory of the clone out of the key.
+// A commit whose files are those of the last one that passed, apart from the ones that tested leaves out, passes without another run; about half of the merges change the desktop app only. For all others, go vet runs on every package and each package whose own code, transitive dependencies, package data files, or repo-level shared files changed compiles and runs in full; unchanged packages whose content-addressed pass key already succeeded are skipped. What was compiled is reused, for which -trimpath keeps the directory of the clone out of the key.
 func (s Source) Check(ctx context.Context, commit string) error {
+	return s.check(ctx, commit, closedChan)
+}
+
+var closedChan = func() <-chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}()
+
+func (s Source) check(ctx context.Context, commit string, buildDone <-chan struct{}) error {
 	tree, err := git(ctx, s.repo(), "-c", "core.quotePath=false", "ls-tree", "-r", commit)
 	if err != nil {
 		return err
@@ -89,7 +107,7 @@ func (s Source) Check(ctx context.Context, commit string) error {
 		s.log("%s changes nothing that the tests of the backend and the CLI reach, and they passed before", short(commit))
 		return nil
 	}
-	if err := s.runTests(ctx, commit, untested); err != nil {
+	if err := s.runTests(ctx, commit, tree, key, untested, buildDone); err != nil {
 		return err
 	}
 	return os.WriteFile(passed, []byte(key), 0o600)
@@ -108,8 +126,25 @@ func tested(name string) bool {
 	return strings.Contains(name, "/") || !strings.HasSuffix(name, ".md")
 }
 
+// sparseTested matches tested so git checkout skips writing untested trees (the desktop app, docs, site and notes) only to delete them.
+const sparseTested = "/*\n!/*.md\n!/.agents/\n!/.claude/\n!/apps/kaji/\n/apps/kaji/nsgo.yaml\n/apps/kaji/tools/\n!/apps/site/\n!/docs/\n"
+
+// testBinVersion tags the key of cached test programs so changing flags or key inputs invalidates old entries.
+const testBinVersion = "testbin-v1\x00-trimpath\x00-ldflags=-s -w\x00CGO_ENABLED=0\x00"
+
+// testPassVersion tags the key of per-package test pass markers so changing invalidation inputs re-runs affected packages.
+const testPassVersion = "testpass-v1\x00"
+
+// wholeTreeTestPkgs names packages whose tests inspect the entire git HEAD or compile other workspace packages without importing them (e.g. devrelease.PackDaemon compiles ./apps/cli). Their pass key includes the full tested tree hash so they always re-run when any tested file changes.
+var wholeTreeTestPkgs = map[string]bool{
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease": true,
+}
+
+// buildEnvKeys are the go env settings that affect the compiled bytes of a test program.
+var buildEnvKeys = []string{"GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOARM", "GOARM64", "GO386", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOEXPERIMENT"}
+
 // runTests is Check without the shortcut, in a clone without the files untested.
-func (s Source) runTests(ctx context.Context, commit string, untested []string) error {
+func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, untested []string, buildDone <-chan struct{}) error {
 	dir, err := os.MkdirTemp(s.Dir, ".check-")
 	if err != nil {
 		return err
@@ -133,33 +168,55 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 	if _, err := git(ctx, s.Dir, "clone", "--quiet", "--shared", "--no-checkout", s.repo(), src); err != nil {
 		return err
 	}
+	if _, err := git(ctx, src, "config", "core.sparseCheckout", "true"); err != nil {
+		return err
+	}
+	if err := errors.Join(os.MkdirAll(filepath.Join(src, ".git", "info"), 0o700), os.WriteFile(filepath.Join(src, ".git", "info", "sparse-checkout"), []byte(sparseTested), 0o600)); err != nil {
+		return err
+	}
 	if _, err := git(ctx, src, "checkout", "--quiet", "--detach", commit); err != nil {
 		return err
 	}
 	for _, name := range untested {
-		if err := os.Remove(filepath.Join(src, name)); err != nil {
+		if err := os.Remove(filepath.Join(src, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
 	}
 
-	out, err := exec.CommandContext(ctx, "go", "env", "-json", "GOCACHE", "GOENV", "GOMODCACHE", "GOPATH").Output()
+	envArgs := append([]string{"env", "-json", "GOCACHE", "GOENV", "GOMODCACHE", "GOPATH"}, buildEnvKeys...)
+	out, err := exec.CommandContext(ctx, "go", envArgs...).Output()
 	if err != nil {
 		return fmt.Errorf("go env: %w", err)
 	}
-	var cache map[string]string
-	if err := json.Unmarshal(out, &cache); err != nil {
+	var goEnv map[string]string
+	if err := json.Unmarshal(out, &goEnv); err != nil {
 		return fmt.Errorf("go env: %w", err)
 	}
 	env := slices.DeleteFunc(os.Environ(), func(v string) bool {
-		return strings.HasPrefix(v, "KAJI_") || strings.HasPrefix(v, "XDG_") || strings.HasPrefix(v, "GIT_")
+		return strings.HasPrefix(v, "KAJI_") || strings.HasPrefix(v, "XDG_") || strings.HasPrefix(v, "GIT_") || strings.HasPrefix(v, "CGO_ENABLED=")
 	})
-	for name, value := range cache {
-		env = append(env, name+"="+value)
+	for _, name := range []string{"GOCACHE", "GOENV", "GOMODCACHE", "GOPATH"} {
+		if value, ok := goEnv[name]; ok {
+			env = append(env, name+"="+value)
+		}
 	}
-	env = append(env, "HOME="+home, "TMPDIR="+temp, "GOTMPDIR="+files, "GOWORK="+filepath.Join(src, "go.work"))
-	output := func(dir, name string, args ...string) (string, error) {
+	// Match BuildPlatforms (CGO_ENABLED=0) so compiled packages share GOCACHE and test binaries use the fast internal linker.
+	env = append(env, "CGO_ENABLED=0", "HOME="+home, "TMPDIR="+temp, "GOTMPDIR="+files, "GOWORK="+filepath.Join(src, "go.work"))
+	procs, memory := runtime.GOMAXPROCS(0), s.memory
+	if memory == nil {
+		memory = devrelease.SharedBudget
+	}
+	// Bound per-shard GOMAXPROCS when running many test binaries concurrently so runnable threads do not thrash the host CPUs.
+	testEnv := env
+	if procs >= 4 {
+		testEnv = slices.DeleteFunc(slices.Clone(env), func(v string) bool {
+			return strings.HasPrefix(v, "GOMAXPROCS=")
+		})
+		testEnv = append(testEnv, fmt.Sprintf("GOMAXPROCS=%d", max(2, procs/2)))
+	}
+	outputWithEnv := func(runEnv []string, dir, name string, args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, name, args...)
-		cmd.Dir, cmd.Env = dir, env
+		cmd.Dir, cmd.Env = dir, runEnv
 		// What a test left running must not hold the rollout up. The go command waits as long.
 		cmd.WaitDelay = time.Minute
 		var stdout, stderr bytes.Buffer
@@ -174,6 +231,9 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 		}
 		return stdout.String(), nil
 	}
+	output := func(dir, name string, args ...string) (string, error) {
+		return outputWithEnv(env, dir, name, args...)
+	}
 	run := func(args ...string) (string, error) {
 		out, err := output(src, "go", args...)
 		if err != nil {
@@ -182,63 +242,118 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 		return out, err
 	}
 
-	// The desktop app needs private modules. Its go.mod declares the tool that a test of the daemon signs with.
+	// The desktop app needs private modules, but kaji-stage remains in this workspace because this check is the release gate for it.
 	if _, err := run("work", "edit", "-dropuse=./apps/kaji"); err != nil {
 		return err
 	}
 	if _, err := run("mod", "edit", "-tool=github.com/nsgo-dev/nsgo/cmd/nsgo", "packages/daemon/go.mod"); err != nil {
 		return err
 	}
-	modules, err := run("list", "-m", "-f", "{{.Path}}/...")
+	modOut, err := run("list", "-m", "-f", "{{.Path}}\t{{.Dir}}")
 	if err != nil {
 		return err
 	}
-	packages := strings.Fields(modules)
-	list, err := run(append([]string{"list", "-f", "{{.ImportPath}}\t{{.Dir}}\t{{or .TestGoFiles .XTestGoFiles | len}}"}, packages...)...)
-	if err != nil {
-		return err
-	}
-	// The programs are compiled in groups, and those of a group run while the next one is compiled. The first has the packages that take longest. The go command names a program after the last element of its package, so a group has each name once.
-	type program struct{ pkg, dir, path string }
-	var groups [][]program
-	named := map[string]bool{}
-	for line := range strings.Lines(list) {
-		f := strings.Split(strings.TrimSpace(line), "\t")
-		if len(f) != 3 {
-			return fmt.Errorf("go list: unexpected line %q", line)
-		}
-		if f[2] == "0" {
+	var packages, modPaths, modDirs []string
+	for line := range strings.Lines(modOut) {
+		modPath, modDir, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if !ok || modPath == "" {
 			continue
 		}
-		i := 1
-		if split[f[0]] > 0 {
-			i = 0
+		packages = append(packages, modPath+"/...")
+		modPaths = append(modPaths, modPath)
+		modDirs = append(modDirs, modDir)
+	}
+	const listFormat = "{{.ImportPath}}\t{{.Dir}}\t{{.Standard}}\t{{if .Module}}{{.Module.Path}}@{{.Module.Version}}{{end}}\t{{or .TestGoFiles .XTestGoFiles | len}}\t{{join .Deps \"\x1f\"}}\t{{join .EmbedFiles \"\x1f\"}}\t{{join .TestEmbedFiles \"\x1f\"}}\t{{join .XTestEmbedFiles \"\x1f\"}}"
+	list, err := run(append([]string{"list", "-test", "-deps", "-f", listFormat}, packages...)...)
+	if err != nil {
+		return err
+	}
+	pkgInfos, err := parseListInfos(list)
+	if err != nil {
+		return err
+	}
+	baseHash, err := testBinBaseHash(goEnv, src, modDirs)
+	if err != nil {
+		return err
+	}
+	blobByPath, dirFiles := indexTree(tree)
+	pkgDirs := map[string]bool{}
+	for _, info := range pkgInfos {
+		if !info.standard {
+			if relDir, inside := relInside(src, info.dir); inside {
+				pkgDirs[relDir] = true
+			}
 		}
+	}
+	sharedHash, pkgDataFiles := classifyTreeFiles(blobByPath, pkgDirs)
+	modCache := goEnv["GOMODCACHE"]
+	if real, err := filepath.EvalSymlinks(modCache); err == nil {
+		modCache = real
+	}
+	cacheDir := filepath.Join(s.Dir, "test-bins")
+	passDir := filepath.Join(s.Dir, "test-passed")
+	testExt := ".test"
+	if runtime.GOOS == "windows" {
+		testExt = ".test.exe"
+	}
+
+	// Unchanged packages whose passKey already passed are skipped (go vet still checks every package); affected packages reuse cached test binaries when only data/shared files changed, or compile in groups so each basename appears once per go test -c call.
+	type program struct {
+		pkg, dir, path, key, passKey string
+	}
+	var ready []program
+	var groups [][]program
+	activeKeys := map[string]bool{}
+	activePassKeys := map[string]bool{}
+	cachedCount, skippedCount := 0, 0
+	for _, info := range pkgInfos {
+		if !info.hasTests || strings.Contains(info.importPath, " [") || strings.HasSuffix(info.importPath, ".test") {
+			continue
+		}
+		if _, inside := relInside(src, info.dir); !inside || !inModules(info.importPath, modPaths) {
+			continue
+		}
+		key := testBinaryKey(baseHash, info.importPath, pkgInfos, src, modCache, blobByPath, dirFiles)
+		if key != "" {
+			activeKeys[key+testExt] = true
+		}
+		passKey := testPassKey(info.importPath, key, sharedHash, treeKey, pkgInfos, src, blobByPath, pkgDataFiles)
+		if passKey != "" {
+			activePassKeys[passKey] = true
+			if st, err := os.Stat(filepath.Join(passDir, passKey)); err == nil && st.Mode().IsRegular() {
+				skippedCount++
+				continue
+			}
+		}
+		if key != "" {
+			cachedPath := filepath.Join(cacheDir, key+testExt)
+			if st, err := os.Stat(cachedPath); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
+				_ = os.Chtimes(cachedPath, time.Now(), time.Now())
+				ready = append(ready, program{pkg: info.importPath, dir: info.dir, path: cachedPath, key: key, passKey: passKey})
+				cachedCount++
+				continue
+			}
+		}
+		// Give each package its own compile job. The shared Go cache prevents duplicate dependency work while independent links can use separate memory lanes.
+		i := len(groups)
 		folder := func() string { return filepath.Join(dir, "bin", strconv.Itoa(i)) }
-		file := path.Base(f[0]) + ".test"
-		for named[filepath.Join(folder(), file)] {
-			i++
-		}
-		named[filepath.Join(folder(), file)] = true
-		for len(groups) <= i {
-			groups = append(groups, nil)
-		}
-		groups[i] = append(groups[i], program{f[0], f[1], filepath.Join(folder(), file)})
+		file := path.Base(info.importPath) + testExt
+		groups = append(groups, []program{{pkg: info.importPath, dir: info.dir, path: filepath.Join(folder(), file), key: key, passKey: passKey}})
 	}
 
 	// again holds what failed once, to be repeated when nothing else of the check runs.
 	type repeat struct {
-		pkg   string
-		first error
-		run   func() error
+		pkg, passKey string
+		first        error
+		run          func() error
 	}
 	var (
-		mu    sync.Mutex
-		again []repeat
-		vet   sync.WaitGroup
-		tests errgroup.Group
-		// starting waits until every program of the compiled groups was given to tests.
-		starting sync.WaitGroup
+		mu              sync.Mutex
+		again           []repeat
+		pkgRemaining    = map[string]int{}
+		pkgFailedShards = map[string]int{}
+		vet             sync.WaitGroup
+		tests           errgroup.Group
 		// The part that took longest is where the next minute is to be found.
 		longest time.Duration
 		slowest string
@@ -246,27 +361,123 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 	// A failure that is not repeated ends the rest, and is the one to tell about.
 	ctx, fail := context.WithCancelCause(ctx)
 	defer fail(nil)
-	// start runs the tests of a program. They mostly wait, so more of them run at the same time than there are processors.
-	procs, memory := runtime.GOMAXPROCS(0), s.memory
-	if memory == nil {
-		memory = devrelease.SharedBudget
+	compileLanes := func() int {
+		select {
+		case <-buildDone:
+			return max(1, procs)
+		default:
+			// The builds for the platforms, beside this, get the other half of the processors.
+			return max(1, procs/2)
+		}
 	}
-	// They get no more than half of the memory, or else the last programs could not be compiled before the first ones ended.
-	tests.SetLimit(max(1, memory.Lanes(ctx, 4*procs, testMemory)/2))
-	start := func(p program) error {
+	startVet := sync.OnceFunc(func() {
+		vet.Go(func() {
+			lanes, giveBack, err := memory.Take(ctx, compileLanes(), vetMemory)
+			if err != nil {
+				return
+			}
+			defer giveBack()
+			if _, err := run(append([]string{"vet", fmt.Sprintf("-p=%d", lanes), "-trimpath"}, packages...)...); err != nil {
+				fail(err)
+			}
+		})
+	})
+
+	// When test programs need compiling, wait for BuildPlatforms to finish populating GOCACHE so both commands do not compile the same changed packages twice in parallel and go test -c can use all lanes.
+	if len(groups) > 0 {
+		select {
+		case <-buildDone:
+		case <-ctx.Done():
+			fail(context.Cause(ctx))
+		}
+	}
+
+	// Vet and test compilation are independent checks. Start vet now so it overlaps the test links instead of waiting behind them.
+	if ctx.Err() == nil {
+		startVet()
+	}
+
+	// Compile uncached test programs concurrently. Each package has its own output directory and takes one memory lane; the shared Go cache keeps dependency compilation from being repeated.
+	began, compiledCount := time.Now(), 0
+	allCompiled := ctx.Err() == nil
+	compileLimit := max(1, min(len(groups), memory.Lanes(ctx, procs, testLinkMemory)))
+	compiledGroups := make([][]program, len(groups))
+	var compiling errgroup.Group
+	compiling.SetLimit(compileLimit)
+	for i, group := range groups {
+		i, group := i, group
+		compiling.Go(func() error {
+			if ctx.Err() != nil {
+				return context.Cause(ctx)
+			}
+			folder := filepath.Dir(group[0].path)
+			if err := os.MkdirAll(folder, 0o700); err != nil {
+				return err
+			}
+			_, giveBack, err := memory.Take(ctx, 1, testLinkMemory)
+			if err != nil {
+				return err
+			}
+			// Omit DWARF and symbol tables (-s -w) so linking is fast and lean; .gopclntab stays intact for stack traces.
+			_, runErr := run("test", "-p=1", "-trimpath", "-ldflags=-s -w", "-c", "-o", folder+string(filepath.Separator), group[0].pkg)
+			giveBack()
+			if runErr != nil {
+				return runErr
+			}
+			compiledGroups[i] = group
+			return nil
+		})
+	}
+	if err := compiling.Wait(); err != nil {
+		allCompiled = false
+		fail(err)
+	} else {
+		for _, group := range compiledGroups {
+			for _, p := range group {
+				if p.key != "" {
+					if cachedPath, err := saveTestBin(cacheDir, p.key+testExt, p.path); err == nil {
+						p.path = cachedPath
+					}
+				}
+				ready = append(ready, p)
+			}
+			compiledCount += len(group)
+		}
+	}
+	compiled := time.Now()
+
+	// Launch the heaviest split packages first (longest-processing-time-first) so the critical path starts immediately.
+	slices.SortFunc(ready, func(a, b program) int {
+		if c := cmp.Compare(split[b.pkg], split[a.pkg]); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.pkg, b.pkg)
+	})
+	tests.SetLimit(max(1, memory.Lanes(ctx, 2*procs, testMemory)))
+	for _, p := range ready {
+		if ctx.Err() != nil {
+			break
+		}
 		parts := []string{"-test.run=."}
 		if n := split[p.pkg]; n > 1 {
-			names, err := output(p.dir, p.path, "-test.list=.")
+			names, err := outputWithEnv(testEnv, p.dir, p.path, "-test.list=.")
 			if err != nil {
-				return fmt.Errorf("list the tests of %s: %w", p.pkg, err)
+				fail(fmt.Errorf("list the tests of %s: %w", p.pkg, err))
+				break
 			}
 			parts = divide(testNames(names), n)
 		}
+		mu.Lock()
+		pkgRemaining[p.pkg] = len(parts)
+		mu.Unlock()
 		for _, only := range parts {
-			// As the go command starts it.
+			if ctx.Err() != nil {
+				break
+			}
+			pkg, dir, bin, passKey, flag := p.pkg, p.dir, p.path, p.passKey, only
 			test := func() error {
-				if _, err := output(p.dir, p.path, "-test.paniconexit0", "-test.timeout=15m", only); err != nil {
-					return fmt.Errorf("go test %s: %w", p.pkg, err)
+				if _, err := outputWithEnv(testEnv, dir, bin, "-test.paniconexit0", "-test.timeout=15m", flag); err != nil {
+					return fmt.Errorf("go test %s: %w", pkg, err)
 				}
 				return nil
 			}
@@ -281,75 +492,26 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 				mu.Lock()
 				defer mu.Unlock()
 				if d := time.Since(began); d > longest {
-					longest, slowest = d, p.pkg
+					longest, slowest = d, pkg
 				}
+				pkgRemaining[pkg]--
 				if err != nil {
-					again = append(again, repeat{p.pkg, err, test})
+					pkgFailedShards[pkg]++
+					again = append(again, repeat{pkg: pkg, passKey: passKey, first: err, run: test})
+				} else if pkgRemaining[pkg] == 0 && pkgFailedShards[pkg] == 0 && passKey != "" {
+					_ = saveTestPass(passDir, passKey)
 				}
 				return nil
 			})
 		}
-		return nil
 	}
-	startVet := sync.OnceFunc(func() {
-		vet.Go(func() {
-			lanes, giveBack, err := memory.Take(ctx, procs/4, vetMemory)
-			if err != nil {
-				return
-			}
-			defer giveBack()
-			if _, err := run(append([]string{"vet", fmt.Sprintf("-p=%d", lanes), "-trimpath"}, packages...)...); err != nil {
-				fail(err)
-			}
-		})
-	})
-	began, count := time.Now(), 0
-	for i, group := range groups {
-		if len(group) == 0 {
-			continue
-		}
-		folder := filepath.Dir(group[0].path)
-		if err := os.MkdirAll(folder, 0o700); err != nil {
-			fail(err)
-			break
-		}
-		// The builds for the platforms, beside this, get the other half of the processors.
-		lanes, giveBack, err := memory.Take(ctx, procs/2, testLinkMemory)
-		if err != nil {
-			break
-		}
-		args := []string{"test", fmt.Sprintf("-p=%d", lanes), "-trimpath", "-c", "-o", folder + string(filepath.Separator)}
-		for _, p := range group {
-			args = append(args, p.pkg)
-		}
-		_, err = run(args...)
-		giveBack()
-		if err != nil {
-			fail(err)
-			break
-		}
-		if i == len(groups)-1 {
-			// Most of its work is done by now.
-			startVet()
-		}
-		count += len(group)
-		// Waiting for a free place must not hold up the next group.
-		starting.Go(func() {
-			for _, p := range group {
-				if err := start(p); err != nil {
-					fail(err)
-					return
-				}
-			}
-		})
-	}
-	startVet() // also when there is no test
-	compiled := time.Now()
-	starting.Wait()
 	_ = tests.Wait()
 	ran := time.Now()
 	vet.Wait()
-	s.log("%s: the last of %d test programs was compiled after %s and ended after %s, the longest part took %s for %s, and vet %s more", short(commit), count, compiled.Sub(began).Round(time.Second), ran.Sub(began).Round(time.Second), longest.Round(time.Second), slowest, time.Since(ran).Round(time.Second))
+	if allCompiled && len(activeKeys) > 0 {
+		pruneTestBins(cacheDir, activeKeys, testBinCacheLimit)
+	}
+	s.log("%s: %d test programs (%d compiled, %d cached, %d unchanged) were ready after %s and ended after %s, the longest part took %s for %s, and vet %s more", short(commit), len(ready)+skippedCount, compiledCount, cachedCount, skippedCount, compiled.Sub(began).Round(time.Second), ran.Sub(began).Round(time.Second), longest.Round(time.Second), slowest, time.Since(ran).Round(time.Second))
 	// A test that fails now and then must not keep a release from everybody until the next merge. One that fails twice in a row does.
 	for _, r := range again {
 		if ctx.Err() != nil {
@@ -365,8 +527,349 @@ func (s Source) runTests(ctx context.Context, commit string, untested []string) 
 			return err
 		}
 		s.log("the tests of %s failed once and passed when they were repeated: %v", r.pkg, r.first)
+		pkgFailedShards[r.pkg]--
+		if pkgRemaining[r.pkg] == 0 && pkgFailedShards[r.pkg] == 0 && r.passKey != "" {
+			_ = saveTestPass(passDir, r.passKey)
+		}
 	}
-	return context.Cause(ctx)
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	if allCompiled && len(activePassKeys) > 0 {
+		pruneTestBins(passDir, activePassKeys, testBinCacheLimit)
+	}
+	return nil
+}
+
+type listPkgInfo struct {
+	importPath      string
+	dir             string
+	standard        bool
+	module          string
+	hasTests        bool
+	deps            []string
+	embedFiles      []string
+	testEmbedFiles  []string
+	xTestEmbedFiles []string
+}
+
+func parseListInfos(out string) (map[string]listPkgInfo, error) {
+	infos := map[string]listPkgInfo{}
+	splitList := func(s string) []string {
+		if s == "" {
+			return nil
+		}
+		return strings.Split(s, "\x1f")
+	}
+	for line := range strings.Lines(out) {
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		if len(f) != 9 {
+			return nil, fmt.Errorf("go list: unexpected line %q", line)
+		}
+		infos[f[0]] = listPkgInfo{
+			importPath:      f[0],
+			dir:             f[1],
+			standard:        f[2] == "true",
+			module:          f[3],
+			hasTests:        f[4] != "0",
+			deps:            splitList(f[5]),
+			embedFiles:      splitList(f[6]),
+			testEmbedFiles:  splitList(f[7]),
+			xTestEmbedFiles: splitList(f[8]),
+		}
+	}
+	return infos, nil
+}
+
+func testBinBaseHash(goEnv map[string]string, src string, modDirs []string) ([]byte, error) {
+	sum := sha256.New()
+	_, _ = io.WriteString(sum, testBinVersion)
+	for _, k := range buildEnvKeys {
+		_, _ = fmt.Fprintf(sum, "env:%s=%s\x00", k, goEnv[k])
+	}
+	metaFiles := []string{filepath.Join(src, "go.work"), filepath.Join(src, "go.work.sum")}
+	for _, dir := range modDirs {
+		metaFiles = append(metaFiles, filepath.Join(dir, "go.mod"), filepath.Join(dir, "go.sum"))
+	}
+	slices.Sort(metaFiles)
+	metaFiles = slices.Compact(metaFiles)
+	for _, file := range metaFiles {
+		data, err := os.ReadFile(file)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		rel, _ := filepath.Rel(src, file)
+		_, _ = fmt.Fprintf(sum, "meta:%s:%d\x00", filepath.ToSlash(rel), len(data))
+		sum.Write(data)
+	}
+	return sum.Sum(nil), nil
+}
+
+func indexTree(tree string) (blobByPath map[string]string, dirFiles map[string][]string) {
+	blobByPath = map[string]string{}
+	dirFiles = map[string][]string{}
+	for line := range strings.Lines(tree) {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		_, name, ok := strings.Cut(trimmed, "\t")
+		if !ok || !tested(name) {
+			continue
+		}
+		blobByPath[name] = trimmed
+		dir := path.Dir(name)
+		dirFiles[dir] = append(dirFiles[dir], name)
+	}
+	for dir := range dirFiles {
+		slices.Sort(dirFiles[dir])
+	}
+	return blobByPath, dirFiles
+}
+
+func relInside(root, target string) (string, bool) {
+	if root == "" || target == "" {
+		return "", false
+	}
+	rel, err := filepath.Rel(root, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", false
+	}
+	return filepath.ToSlash(rel), true
+}
+
+func inModules(importPath string, modPaths []string) bool {
+	for _, m := range modPaths {
+		if importPath == m || strings.HasPrefix(importPath, m+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// testBinaryKey returns a content-addressed key for pkg's compiled test binary, or "" if any dependency cannot be hashed safely.
+func testBinaryKey(baseHash []byte, pkg string, infos map[string]listPkgInfo, src, modCache string, blobByPath map[string]string, dirFiles map[string][]string) string {
+	mainInfo, ok := infos[pkg+".test"]
+	if !ok {
+		return ""
+	}
+	sum := sha256.New()
+	sum.Write(baseHash)
+	_, _ = fmt.Fprintf(sum, "pkg:%s\x00", pkg)
+	deps := slices.Clone(mainInfo.deps)
+	slices.Sort(deps)
+	for _, depPath := range deps {
+		dep, ok := infos[depPath]
+		if !ok {
+			return ""
+		}
+		_, _ = fmt.Fprintf(sum, "dep:%s|%s|%t\x00", dep.importPath, dep.module, dep.standard)
+		if dep.standard {
+			continue
+		}
+		if relDir, inside := relInside(src, dep.dir); inside {
+			_, _ = fmt.Fprintf(sum, "dir:%s\x00", relDir)
+			for _, f := range dirFiles[relDir] {
+				_, _ = io.WriteString(sum, blobByPath[f])
+				_, _ = io.WriteString(sum, "\n")
+			}
+			for _, embeds := range [][]string{dep.embedFiles, dep.testEmbedFiles, dep.xTestEmbedFiles} {
+				if len(embeds) == 0 {
+					continue
+				}
+				sorted := slices.Clone(embeds)
+				slices.Sort(sorted)
+				for _, rel := range sorted {
+					full := path.Join(relDir, filepath.ToSlash(rel))
+					if line, ok := blobByPath[full]; ok {
+						_, _ = fmt.Fprintf(sum, "embed:%s\x00", line)
+						continue
+					}
+					data, err := os.ReadFile(filepath.Join(dep.dir, filepath.FromSlash(rel)))
+					if err != nil {
+						return ""
+					}
+					h := sha256.Sum256(data)
+					_, _ = fmt.Fprintf(sum, "embed:%s:%x\x00", full, h)
+				}
+			}
+			continue
+		}
+		if _, inMod := relInside(modCache, dep.dir); inMod {
+			continue
+		}
+		return ""
+	}
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
+// classifyTreeFiles partitions non-package files into repo-level shared files (which can affect any test reading outside its package, such as .github/scripts/* or apps/kaji/nsgo.yaml) and per-package data subtrees (such as testdata/** inside a package directory).
+func classifyTreeFiles(blobByPath map[string]string, pkgDirs map[string]bool) (sharedHash []byte, pkgDataFiles map[string][]string) {
+	pkgDataFiles = map[string][]string{}
+	var shared []string
+	for name := range blobByPath {
+		dir := path.Dir(name)
+		if pkgDirs[dir] {
+			continue
+		}
+		owner := ""
+		for cur := dir; cur != "." && cur != "/"; cur = path.Dir(cur) {
+			if pkgDirs[cur] {
+				owner = cur
+				break
+			}
+		}
+		if owner != "" {
+			pkgDataFiles[owner] = append(pkgDataFiles[owner], name)
+		} else {
+			shared = append(shared, name)
+		}
+	}
+	slices.Sort(shared)
+	sum := sha256.New()
+	for _, f := range shared {
+		_, _ = io.WriteString(sum, blobByPath[f])
+		_, _ = io.WriteString(sum, "\n")
+	}
+	for dir := range pkgDataFiles {
+		slices.Sort(pkgDataFiles[dir])
+	}
+	return sum.Sum(nil), pkgDataFiles
+}
+
+// testPassKey returns a content-addressed key covering every input that can affect pkg's test outcome: its compiled binary key, all non-package data subtrees under pkg and its local dependencies, all repo-level shared files, and (for wholeTreeTestPkgs) the full tested tree hash.
+func testPassKey(pkg, binKey string, sharedHash []byte, treeKey string, infos map[string]listPkgInfo, src string, blobByPath map[string]string, pkgDataFiles map[string][]string) string {
+	if binKey == "" {
+		return ""
+	}
+	mainInfo, ok := infos[pkg+".test"]
+	if !ok {
+		return ""
+	}
+	sum := sha256.New()
+	_, _ = io.WriteString(sum, testPassVersion)
+	_, _ = fmt.Fprintf(sum, "bin:%s\x00", binKey)
+	sum.Write(sharedHash)
+	deps := slices.Clone(mainInfo.deps)
+	slices.Sort(deps)
+	for _, depPath := range deps {
+		dep, ok := infos[depPath]
+		if !ok || dep.standard {
+			continue
+		}
+		if relDir, inside := relInside(src, dep.dir); inside {
+			for _, f := range pkgDataFiles[relDir] {
+				_, _ = io.WriteString(sum, blobByPath[f])
+				_, _ = io.WriteString(sum, "\n")
+			}
+		}
+	}
+	if wholeTreeTestPkgs[pkg] {
+		_, _ = fmt.Fprintf(sum, "tree:%s\x00", treeKey)
+	}
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
+func saveTestPass(passDir, key string) error {
+	if err := os.MkdirAll(passDir, 0o700); err != nil {
+		return err
+	}
+	dst := filepath.Join(passDir, key)
+	if st, err := os.Stat(dst); err == nil && st.Mode().IsRegular() {
+		return nil
+	}
+	tmp, err := os.CreateTemp(passDir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
+func saveTestBin(cacheDir, name, compiledPath string) (string, error) {
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		return "", err
+	}
+	dst := filepath.Join(cacheDir, name)
+	if st, err := os.Stat(dst); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
+		return dst, nil
+	}
+	tmp, err := os.CreateTemp(cacheDir, ".tmp-*")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	_ = os.Remove(tmpPath)
+	if err := os.Link(compiledPath, tmpPath); err != nil {
+		if err := copyFile(tmpPath, compiledPath, cacheDir); err != nil {
+			_ = os.Remove(tmpPath)
+			return "", err
+		}
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	return dst, nil
+}
+
+func pruneTestBins(cacheDir string, keep map[string]bool, limit int64) {
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil {
+		return
+	}
+	type cached struct {
+		name    string
+		size    int64
+		modTime time.Time
+	}
+	var cachedFiles []cached
+	var total int64
+	for _, e := range entries {
+		if !keep[e.Name()] {
+			_ = os.Remove(filepath.Join(cacheDir, e.Name()))
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		cachedFiles = append(cachedFiles, cached{name: e.Name(), size: info.Size(), modTime: info.ModTime()})
+		total += info.Size()
+	}
+	if total <= limit {
+		return
+	}
+	slices.SortFunc(cachedFiles, func(a, b cached) int {
+		if c := a.modTime.Compare(b.modTime); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.name, b.name)
+	})
+	for _, e := range cachedFiles {
+		if total <= limit {
+			break
+		}
+		if err := os.Remove(filepath.Join(cacheDir, e.name)); err == nil {
+			total -= e.size
+		}
+	}
 }
 
 // makeTemp makes the directory for temporary files in dir, the one of the check, where they lie on the disk and go with the check. The temporary directory of the system can be in memory. temp is the same directory by a path that is short enough for the sockets of the tests: a link in linkDir when dir is too long. The caller removes that.
@@ -391,7 +894,7 @@ const linkDir, linkPrefix = "/tmp", "kaji-check-"
 // Sweep removes what a rollout that was killed left in its directory dir, which can be gigabytes. The caller holds Lock.
 func Sweep(dir string) error {
 	var left []string
-	for _, pattern := range []string{".check-*", "builds/*/.source-*", "builds/*/.temp-*", "builds/*/release/.source-*", "builds/*/release/.temp-*"} {
+	for _, pattern := range []string{".check-*", "test-bins/.tmp-*", "test-passed/.tmp-*", "builds/*/.source-*", "builds/*/.temp-*", "builds/*/release/.source-*", "builds/*/release/.temp-*"} {
 		found, _ := fs.Glob(os.DirFS(dir), pattern)
 		for _, name := range found {
 			left = append(left, filepath.Join(dir, name))

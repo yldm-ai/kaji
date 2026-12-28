@@ -255,8 +255,10 @@ type Daemon struct {
 	attnDispatch sync.WaitGroup
 
 	lifecycle worktreeLifecycle
-	// replaceProvidersMu orders the changes of the provider registry (replaceProviders, syncPluginProviders).
+	// replaceProvidersMu orders the changes of the provider registry (replaceProviders, syncPluginProviders, closeProviders).
 	replaceProvidersMu sync.Mutex
+	providersClosed    bool
+	retiredProviders   []*providers.Registry
 	// worktreeOwnersMu guards the record of worktree manager plugins (recordWorktreeOwner).
 	worktreeOwnersMu sync.Mutex
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
@@ -300,6 +302,7 @@ type Daemon struct {
 	localCredential string
 	fleet           fleetState
 	pages           *controlPagesServer
+	tailnetEntry    *tailnetEntry
 	webApp          *webapp.App // nil when the daemon was given its web build
 	// accessMu serializes principal-bound admission with grant updates and revocation.
 	accessMu sync.Mutex
@@ -605,7 +608,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.schedules = sched
 	sched.SetTroubleListener(d.noteScheduleTrouble)
-	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
+	sched.SetWorkspaceOps(&scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
 	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
 	d.boards = d.newBoardDispatcher()
@@ -651,9 +654,9 @@ func Start(opts Options) (*Daemon, error) {
 		ReadDir:        func(ctx context.Context, dir string) error { return d.checkReadable(ctx, dir) },
 	})
 	if w, werr := newWorkspaceWatcher(d.git, func(cwd string, status protocol.CheckoutStatus) {
-		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{
-			"cwd":    cwd,
-			"status": status,
+		d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, protocol.CheckoutStatusEvent{
+			Cwd:    cwd,
+			Status: status,
 		})
 		d.maybeAutoArchiveMergedPR(cwd, status)
 	}); werr == nil {
@@ -775,6 +778,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/ws", d.handleWS)
 	mux.HandleFunc(protocol.SealedPath, d.handleSealedWS)
 	d.pages = newControlPagesServer(d)
+	d.tailnetEntry = &tailnetEntry{d: d, sealed: d.handleNoiseWS}
 	// Connected hosts wake it, and cloud nodes write to its record.
 	d.nodeCreds = d.newNodeCredentials()
 	d.placements = newPlacementQueue(d)
@@ -844,6 +848,7 @@ func Start(opts Options) (*Daemon, error) {
 		_ = d.httpServer.Serve(ln)
 	}()
 	d.pages.start()
+	d.tailnetEntry.start()
 	d.webAppChanged(cfgMgr.Config())
 	d.startPluginRuntime()
 	d.schedules.ResumeRuns()
@@ -939,6 +944,7 @@ func (d *Daemon) Close() {
 	if d.pages != nil {
 		d.pages.close()
 	}
+	d.tailnetEntry.close()
 	if d.webApp != nil {
 		d.webApp.Turn(false)
 	}
@@ -957,9 +963,7 @@ func (d *Daemon) Close() {
 		d.agentWorkers.Detach()
 	}
 	// After running turns were marked for resume: stopping the providers kills their helper processes (Claude sessions), which ends those turns.
-	if d.providers() != nil {
-		d.providers().Close()
-	}
+	d.closeProviders()
 	d.stopMirrors()
 	if d.placements != nil {
 		d.placements.interrupt()
@@ -1565,6 +1569,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RemoteDeviceButtons:      true,
 			ProjectIcons:             true,
 			ProjectSetupSuggest:      true,
+			ProjectAgents:            true,
 			Kiln:                     true,
 			GoogleWork:               true,
 			ProjectImport:            true,
@@ -1604,6 +1609,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SwarmEnd:                 true,
 			SwarmMessages:            true,
 			McpDirectory:             true,
+			ScheduleResults:          true,
 			PluginCatalog:            true,
 			ToolHooks:                true,
 			Addresses:                true,
@@ -1953,6 +1959,110 @@ func marshalSessionEvent(eventType string, data any) ([]byte, error) {
 			}
 			pe.scratch = buf[:0]
 		}
+	case protocol.Workspace:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendWorkspaceJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.Workspace:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendWorkspaceJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.Project:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendProjectJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.Project:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendProjectJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.CheckoutStatusEvent:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendCheckoutStatusEventJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.CheckoutStatusEvent:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendCheckoutStatusEventJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.CheckoutStatus:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendCheckoutStatusJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.CheckoutStatus:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendCheckoutStatusJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
 	}
 	pe.buf.WriteString(`{"type":"session","payload":{"type":`)
 	if err := pe.writeString(eventType); err != nil {
@@ -2051,6 +2161,72 @@ func marshalSessionReply(respType, reqID, errText, code string, hasData bool, da
 		if x != nil {
 			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
 			if next, ok := appendSessionSnapshotJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.Workspace:
+		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+		if next, ok := appendWorkspaceJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.Workspace:
+		if x != nil {
+			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+			if next, ok := appendWorkspaceJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.Project:
+		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+		if next, ok := appendProjectJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.Project:
+		if x != nil {
+			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+			if next, ok := appendProjectJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.CheckoutStatus:
+		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+		if next, ok := appendCheckoutStatusJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.CheckoutStatus:
+		if x != nil {
+			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+			if next, ok := appendCheckoutStatusJSONFast(buf, x); ok {
 				next = append(next, `}}`...)
 				pe.scratch = next
 				out := cloneSliceExact(next)
@@ -2764,6 +2940,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgProjectUpdateResp, sm.RequestID, nil, err)
 			return
 		}
+		p.Agent = p.Agent.Clean()
 		saved, ok, err := d.store.UpdateProject(p.ID, func(cur *protocol.Project) bool {
 			// The client sends the whole project from its own copy, which may be older than what the daemon found out or recorded itself. No client edits these fields.
 			p.Path, p.IsGitRepo, p.DefaultBranch, p.RemoteURL, p.AllowedSetupHashes, p.CreatedAt = cur.Path, cur.IsGitRepo, cur.DefaultBranch, cur.RemoteURL, cur.AllowedSetupHashes, cur.CreatedAt
@@ -2784,12 +2961,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
-		schedules, err := d.projectSchedules(req.ProjectID)
+		automations, err := d.projectAutomations(req.ProjectID)
 		if err == nil {
 			err = d.store.DeleteProject(req.ProjectID)
 		}
 		if err == nil {
-			err = d.pauseSchedules(schedules)
+			err = d.pauseAutomations(automations)
 			for _, srv := range servers {
 				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
 			}
@@ -3546,6 +3723,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		runs, err := d.schedules.Logs(req.ScheduleID, req.Limit)
 		d.sendSessionReply(client, protocol.MsgScheduleLogsResp, sm.RequestID, runs, err)
 
+	case protocol.MsgScheduleResultsReq:
+		results, err := d.schedules.Results()
+		d.sendSessionReply(client, protocol.MsgScheduleResultsResp, sm.RequestID, results, err)
+
 	case protocol.MsgScheduleRuntimeReq:
 		d.sendSessionReply(client, protocol.MsgScheduleRuntimeResp, sm.RequestID, d.schedules.Runtime(), nil)
 
@@ -3646,9 +3827,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps, toolHooks := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps, c.ToolHooks
+			passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks
 			config.ApplyChanges(c, current, next)
-			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.AutoApprove, c.ComputerUseApps, c.ToolHooks = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, approve, apps, toolHooks
+			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.NodeCredentials, c.PrivateHosts, c.TailnetEntry, c.AutoApprove, c.ComputerUseApps, c.ToolHooks = passHash, gc, webhook, center, pulls, rollout, clouds, pool, creds, private, entry, approve, apps, toolHooks
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			d.applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)

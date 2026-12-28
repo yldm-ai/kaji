@@ -36,7 +36,7 @@ func TestWebAppIsOffUntilAsked(t *testing.T) {
 		}
 		return string(b)
 	}
-	if got := page(); !strings.Contains(got, "kaji daemon web-ui on") || d.webAppStatus().State != "" {
+	if got := page(); !strings.Contains(got, "--web-ui-dir") || d.webAppStatus().State != "" {
 		t.Fatalf("status %+v, page %s", d.webAppStatus(), got)
 	}
 	f, err := os.OpenFile(filepath.Join(home, "config.yaml"), os.O_APPEND|os.O_WRONLY, 0)
@@ -59,7 +59,7 @@ func TestWebAppIsOffUntilAsked(t *testing.T) {
 		}
 	}
 	// Tests are a development build, which has no release to fetch from.
-	if got := page(); !strings.Contains(got, "development build") {
+	if got := page(); !strings.Contains(got, "development build") || !strings.Contains(got, "--web-ui-dir") {
 		t.Fatalf("page %s", got)
 	}
 	cfg.KeepAwake = protocol.KeepAwakeOff

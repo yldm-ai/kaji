@@ -3,6 +3,7 @@
 package chatapp
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 
@@ -34,7 +35,13 @@ func splitMarkdown(text string, limit int) []string {
 	open := ""
 	for i, part := range parts {
 		again := open
-		for line := range strings.Lines(part) {
+		for rest := part; len(rest) > 0; {
+			var line string
+			if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+				line, rest = rest[:nl], rest[nl+1:]
+			} else {
+				line, rest = rest, ""
+			}
 			line = strings.TrimSpace(line)
 			switch {
 			case !strings.HasPrefix(line, fence):
@@ -47,15 +54,77 @@ func splitMarkdown(text string, limit int) []string {
 				}
 			}
 		}
-		if again != "" {
-			part = again + "\n" + part
+		if again != "" || open != "" {
+			var b strings.Builder
+			n := len(part)
+			if again != "" {
+				n += len(again) + 1
+			}
+			if open != "" {
+				n += 1 + len(fence)
+			}
+			b.Grow(n)
+			if again != "" {
+				b.WriteString(again)
+				b.WriteByte('\n')
+			}
+			b.WriteString(part)
+			if open != "" {
+				b.WriteByte('\n')
+				b.WriteString(fence)
+			}
+			parts[i] = b.String()
 		}
-		if open != "" {
-			part += "\n" + fence
-		}
-		parts[i] = part
 	}
 	return parts
+}
+
+// hasPossibleMarkdown is a conservative zero-alloc pre-filter: it returns false only when
+// CommonMark + GFM Table/Strikethrough/TaskList cannot produce any formatted AST node.
+func hasPossibleMarkdown(s string) bool {
+	i := 0
+	n := len(s)
+	for i < n {
+		// Check line-start constructs (indented code, headings, lists, blockquotes, thematic breaks).
+		spaces := 0
+		for i < n && s[i] == ' ' {
+			spaces++
+			i++
+		}
+		if spaces >= 4 {
+			return true
+		}
+		if i < n && s[i] != '\n' {
+			c := s[i]
+			switch c {
+			case '#', '>', '-', '+', '*', '=', '_', '`', '~', '\t', '[', ']', '<', '|':
+				return true
+			}
+			if c >= '0' && c <= '9' {
+				j := i + 1
+				for j < n && s[j] >= '0' && s[j] <= '9' && j-i < 9 {
+					j++
+				}
+				if j < n && (s[j] == '.' || s[j] == ')') {
+					if j+1 >= n || s[j+1] == ' ' || s[j+1] == '\t' || s[j+1] == '\n' || s[j+1] == '\r' {
+						return true
+					}
+				}
+			}
+			// Scan the rest of the line for inline triggers.
+			for i < n && s[i] != '\n' {
+				switch s[i] {
+				case '*', '_', '`', '~', '[', ']', '<', '|', '\t':
+					return true
+				}
+				i++
+			}
+		}
+		if i < n && s[i] == '\n' {
+			i++
+		}
+	}
+	return false
 }
 
 // formatted reports whether text has anything that looks different once its Markdown is shown.
@@ -74,6 +143,9 @@ func formatted(doc ast.Node) bool {
 
 // telegramBlocks is text in the format of Telegram, or nil when it has none. Pictures and links that Telegram does not open stay words, so an answer neither makes Telegram load a picture nor calls a person.
 func telegramBlocks(answer string) []models.InputRichBlock {
+	if !hasPossibleMarkdown(answer) {
+		return nil
+	}
 	src := []byte(answer)
 	doc := markdown.Parse(text.NewReader(src))
 	if !formatted(doc) {
@@ -83,7 +155,7 @@ func telegramBlocks(answer string) []models.InputRichBlock {
 }
 
 func richBlocks(parent ast.Node, src []byte) []models.InputRichBlock {
-	var out []models.InputRichBlock
+	out := make([]models.InputRichBlock, 0, parent.ChildCount())
 	add := func(b models.InputRichBlock) { out = append(out, b) }
 	paragraph := func(t models.RichText) {
 		if len(t.Array) > 0 {
@@ -129,7 +201,7 @@ func richBlocks(parent ast.Node, src []byte) []models.InputRichBlock {
 }
 
 func richItems(list *ast.List, src []byte) []models.InputRichBlockListItem {
-	var items []models.InputRichBlockListItem
+	items := make([]models.InputRichBlockListItem, 0, list.ChildCount())
 	for n := list.FirstChild(); n != nil; n = n.NextSibling() {
 		item := models.InputRichBlockListItem{Blocks: richBlocks(n, src)}
 		if list.IsOrdered() {
@@ -146,11 +218,13 @@ func richItems(list *ast.List, src []byte) []models.InputRichBlockListItem {
 }
 
 func richCells(table *east.Table, src []byte) [][]models.RichBlockTableCell {
-	var rows [][]models.RichBlockTableCell
+	rows := make([][]models.RichBlockTableCell, 0, table.ChildCount())
+	colCount := len(table.Alignments)
 	for row := table.FirstChild(); row != nil; row = row.NextSibling() {
-		var cells []models.RichBlockTableCell
+		cells := make([]models.RichBlockTableCell, 0, colCount)
+		isHeader := row.Kind() == east.KindTableHeader
 		for n := row.FirstChild(); n != nil; n = n.NextSibling() {
-			cell := models.RichBlockTableCell{IsHeader: row.Kind() == east.KindTableHeader, Align: "left", Valign: "top"}
+			cell := models.RichBlockTableCell{IsHeader: isHeader, Align: "left", Valign: "top"}
 			if a := table.Alignments[len(cells)]; a == east.AlignRight || a == east.AlignCenter {
 				cell.Align = a.String()
 			}
@@ -169,89 +243,118 @@ func richCells(table *east.Table, src []byte) [][]models.RichBlockTableCell {
 // richText is what stands in n, with an empty Array when there is nothing.
 func richText(parent ast.Node, src []byte) models.RichText {
 	var out []models.RichText
-	plain := func(s string) {
-		if s == "" {
-			return
+	var plainBuf strings.Builder
+	flushPlain := func() {
+		if plainBuf.Len() > 0 {
+			out = append(out, models.RichText{PlainText: plainBuf.String()})
+			plainBuf.Reset()
 		}
-		if i := len(out) - 1; i >= 0 && out[i].Type == "" && out[i].Array == nil {
-			out[i].PlainText += s
-			return
-		}
-		out = append(out, models.RichText{PlainText: s})
 	}
 	for n := parent.FirstChild(); n != nil; n = n.NextSibling() {
 		switch n := n.(type) {
 		case *ast.CodeSpan:
+			flushPlain()
 			out = append(out, models.RichText{Type: models.RichTextTypeCode, RichTextCode: &models.RichTextCode{Text: models.RichText{PlainText: plainText(n, src)}}})
 		case *ast.Emphasis:
+			flushPlain()
 			if n.Level == 2 {
 				out = append(out, models.RichText{Type: models.RichTextTypeBold, RichTextBold: &models.RichTextBold{Text: richText(n, src)}})
 			} else {
 				out = append(out, models.RichText{Type: models.RichTextTypeItalic, RichTextItalic: &models.RichTextItalic{Text: richText(n, src)}})
 			}
 		case *east.Strikethrough:
+			flushPlain()
 			out = append(out, models.RichText{Type: models.RichTextTypeStrikethrough, RichTextStrikethrough: &models.RichTextStrikethrough{Text: richText(n, src)}})
 		case *ast.Link:
-			if t := richText(n, src); len(t.Array) > 0 && webLink(n.Destination) {
-				out = append(out, models.RichText{Type: models.RichTextTypeURL, RichTextURL: &models.RichTextURL{Text: t, URL: string(n.Destination)}})
-				continue
+			if webLink(n.Destination) {
+				if t := richText(n, src); len(t.Array) > 0 {
+					flushPlain()
+					out = append(out, models.RichText{Type: models.RichTextTypeURL, RichTextURL: &models.RichTextURL{Text: t, URL: string(n.Destination)}})
+					continue
+				}
 			}
-			plain(plainNode(n, src))
+			writePlainNode(&plainBuf, n, src)
 		default:
-			plain(plainNode(n, src))
+			writePlainNode(&plainBuf, n, src)
 		}
 	}
+	flushPlain()
 	return models.RichText{Array: out}
 }
 
 func webLink(to []byte) bool {
-	s := strings.ToLower(string(to))
-	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
+	if len(to) < 7 {
+		return false
+	}
+	if (to[0] != 'h' && to[0] != 'H') ||
+		(to[1] != 't' && to[1] != 'T') ||
+		(to[2] != 't' && to[2] != 'T') ||
+		(to[3] != 'p' && to[3] != 'P') {
+		return false
+	}
+	if to[4] == ':' && to[5] == '/' && to[6] == '/' {
+		return true
+	}
+	return len(to) >= 8 && (to[4] == 's' || to[4] == 'S') && to[5] == ':' && to[6] == '/' && to[7] == '/'
 }
 
 // plainText is what stands in n without its formatting. An address that the words do not show follows them.
 func plainText(parent ast.Node, src []byte) string {
 	var b strings.Builder
-	for n := parent.FirstChild(); n != nil; n = n.NextSibling() {
-		b.WriteString(plainNode(n, src))
-	}
+	writePlainText(&b, parent, src)
 	return b.String()
 }
 
-func plainNode(n ast.Node, src []byte) string {
-	address := func(to []byte) string {
-		words := plainText(n, src)
-		if words == "" || words == string(to) {
-			return string(to)
-		}
-		return words + " (" + string(to) + ")"
+func writePlainText(b *strings.Builder, parent ast.Node, src []byte) {
+	for n := parent.FirstChild(); n != nil; n = n.NextSibling() {
+		writePlainNode(b, n, src)
 	}
+}
+
+func writePlainAddress(b *strings.Builder, n ast.Node, to, src []byte) {
+	words := plainText(n, src)
+	if words == "" || (len(words) == len(to) && words == string(to)) {
+		b.Write(to)
+		return
+	}
+	b.WriteString(words)
+	b.WriteString(" (")
+	b.Write(to)
+	b.WriteByte(')')
+}
+
+func writePlainNode(b *strings.Builder, n ast.Node, src []byte) {
 	switch n := n.(type) {
 	case *ast.Text:
 		s := n.Value(src)
-		if !n.IsRaw() {
+		if !n.IsRaw() && (bytes.IndexByte(s, '\\') >= 0 || bytes.IndexByte(s, '&') >= 0) {
 			s = util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(s)))
 		}
+		b.Write(s)
 		if n.SoftLineBreak() || n.HardLineBreak() {
-			return string(s) + "\n"
+			b.WriteByte('\n')
 		}
-		return string(s)
 	case *ast.String:
-		return string(n.Value)
+		b.Write(n.Value)
 	case *ast.CodeSpan:
-		return strings.ReplaceAll(plainText(n, src), "\n", " ")
+		raw := plainText(n, src)
+		if strings.IndexByte(raw, '\n') >= 0 {
+			b.WriteString(strings.ReplaceAll(raw, "\n", " "))
+		} else {
+			b.WriteString(raw)
+		}
 	case *ast.RawHTML:
-		return string(n.Segments.Value(src))
+		b.Write(n.Segments.Value(src))
 	case *ast.AutoLink:
-		return string(n.Label(src))
+		b.Write(n.Label(src))
 	case *ast.Link:
-		return address(n.Destination)
+		writePlainAddress(b, n, n.Destination, src)
 	case *ast.Image:
-		return address(n.Destination)
+		writePlainAddress(b, n, n.Destination, src)
 	case *east.TaskCheckBox:
-		return ""
+	default:
+		writePlainText(b, n, src)
 	}
-	return plainText(n, src)
 }
 
 // asMarkdown is text for a service that takes Markdown, with each line on a line of its own, and false when text has no formatting or something that the service would not show as it is meant. Pictures, HTML and links that are no web address are never sent as formatting: they would let an answer load a picture, call a person or put words into the mouth of whoever presses them.
@@ -323,6 +426,9 @@ func firstWords(answer string, limit int) string {
 
 // discordMarkdown is answer in the Markdown that Discord shows: it has no tables, which become text in columns, and only three levels of headings.
 func discordMarkdown(answer string) string {
+	if !strings.Contains(answer, "####") && strings.IndexByte(answer, '|') < 0 {
+		return answer
+	}
 	src := []byte(answer)
 	doc := markdown.Parse(text.NewReader(src))
 	var b strings.Builder
@@ -332,8 +438,12 @@ func discordMarkdown(answer string) string {
 		case *ast.Heading:
 			// The words of a heading of the other kind, underlined with = or -, have no # before them.
 			start := n.Pos()
-			if marks := strings.Repeat("#", n.Level); n.Level > 3 && start >= last && strings.HasPrefix(answer[start:], marks) {
-				b.WriteString(answer[last:start] + "###")
+			if n.Level > 3 && start >= last && hasNHashes(answer[start:], n.Level) {
+				if b.Cap() == 0 {
+					b.Grow(len(answer))
+				}
+				b.WriteString(answer[last:start])
+				b.WriteString("###")
 				last = start + n.Level
 			}
 		case *east.Table:
@@ -347,12 +457,34 @@ func discordMarkdown(answer string) string {
 			if start < last || strings.Contains(columns, fence) {
 				continue
 			}
-			b.WriteString(answer[last:start] + fence + "\n" + columns + fence)
+			if b.Cap() == 0 {
+				b.Grow(len(answer) + len(columns) + 8)
+			}
+			b.WriteString(answer[last:start])
+			b.WriteString(fence)
+			b.WriteByte('\n')
+			b.WriteString(columns)
+			b.WriteString(fence)
 			last = end
 		}
 	}
+	if last == 0 {
+		return answer
+	}
 	b.WriteString(answer[last:])
 	return b.String()
+}
+
+func hasNHashes(s string, n int) bool {
+	if len(s) < n {
+		return false
+	}
+	for i := 0; i < n; i++ {
+		if s[i] != '#' {
+			return false
+		}
+	}
+	return true
 }
 
 func lineStart(s string, i int) int { return strings.LastIndexByte(s[:i], '\n') + 1 }
@@ -366,37 +498,85 @@ func lineEnd(s string, i int) int {
 
 // textColumns is a table in letters of one width, with a line below its header.
 func textColumns(table *east.Table, src []byte) string {
-	var rows [][]string
-	width := make([]int, len(table.Alignments))
+	cols := len(table.Alignments)
+	rowCount := table.ChildCount()
+	rows := make([][]string, 0, rowCount)
+	widths := make([][]int, 0, rowCount)
+	colWidth := make([]int, cols)
 	for row := table.FirstChild(); row != nil; row = row.NextSibling() {
-		var cells []string
+		cells := make([]string, 0, cols)
+		cw := make([]int, 0, cols)
 		for n := row.FirstChild(); n != nil; n = n.NextSibling() {
 			cell := plainText(n, src)
-			width[len(cells)] = max(width[len(cells)], runewidth.StringWidth(cell))
+			w := runewidth.StringWidth(cell)
+			idx := len(cells)
+			if idx < len(colWidth) && w > colWidth[idx] {
+				colWidth[idx] = w
+			}
 			cells = append(cells, cell)
+			cw = append(cw, w)
 		}
 		rows = append(rows, cells)
+		widths = append(widths, cw)
+	}
+	lineEst := 0
+	for _, w := range colWidth {
+		lineEst += w + 2
 	}
 	var b strings.Builder
-	line := func(cells []string) {
-		var out []string
+	b.Grow((rowCount + 1) * (lineEst + 1))
+	lineBuf := make([]byte, 0, lineEst+16)
+	appendSpaces := func(dst []byte, n int) []byte {
+		for range n {
+			dst = append(dst, ' ')
+		}
+		return dst
+	}
+	writeRow := func(cells []string, cw []int) {
+		lineBuf = lineBuf[:0]
 		for i, cell := range cells {
+			if i > 0 {
+				lineBuf = append(lineBuf, ' ', ' ')
+			}
+			pad := colWidth[i] - cw[i]
 			if table.Alignments[i] == east.AlignRight {
-				out = append(out, runewidth.FillLeft(cell, width[i]))
+				if pad > 0 {
+					lineBuf = appendSpaces(lineBuf, pad)
+				}
+				lineBuf = append(lineBuf, cell...)
 			} else {
-				out = append(out, runewidth.FillRight(cell, width[i]))
+				lineBuf = append(lineBuf, cell...)
+				if pad > 0 {
+					lineBuf = appendSpaces(lineBuf, pad)
+				}
 			}
 		}
-		b.WriteString(strings.TrimRight(strings.Join(out, "  "), " ") + "\n")
+		end := len(lineBuf)
+		for end > 0 && lineBuf[end-1] == ' ' {
+			end--
+		}
+		b.Write(lineBuf[:end])
+		b.WriteByte('\n')
 	}
-	line(rows[0])
-	rule := make([]string, len(width))
-	for i, w := range width {
-		rule[i] = strings.Repeat("-", w)
+	writeRow(rows[0], widths[0])
+	// Separator rule row below header.
+	lineBuf = lineBuf[:0]
+	for i, w := range colWidth {
+		if i > 0 {
+			lineBuf = append(lineBuf, ' ', ' ')
+		}
+		for range w {
+			lineBuf = append(lineBuf, '-')
+		}
 	}
-	line(rule)
-	for _, cells := range rows[1:] {
-		line(cells)
+	end := len(lineBuf)
+	for end > 0 && lineBuf[end-1] == ' ' {
+		end--
+	}
+	b.Write(lineBuf[:end])
+	b.WriteByte('\n')
+	for i := 1; i < len(rows); i++ {
+		writeRow(rows[i], widths[i])
 	}
 	return b.String()
 }

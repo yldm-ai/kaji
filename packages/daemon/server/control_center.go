@@ -220,6 +220,7 @@ func (c *controlCenter) start() {
 				return
 			case now := <-t.C:
 				c.d.pages.sync()
+				c.d.tailnetEntry.sync()
 				c.tick(now)
 				c.saveState()
 			}

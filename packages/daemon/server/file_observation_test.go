@@ -516,3 +516,15 @@ func TestWatcherLeavesOutAnIgnoredFolderWithMarksApart(t *testing.T) {
 		}
 	}
 }
+
+// TestFileRequestWhileClosing lets a request arrive after Close released the files and before the daemon is gone.
+func TestFileRequestWhileClosing(t *testing.T) {
+	ctx, rt := newReadTest(t)
+	rt.d.files.Close()
+	if _, err := rt.owner.SubscribeFile(ctx, rt.repo, "main.txt"); err == nil {
+		t.Fatal("a closing daemon observes a file")
+	}
+	if _, err := rt.owner.ReadFile(ctx, rt.repo, "main.txt"); err != nil {
+		t.Fatalf("after the refused request: %v", err)
+	}
+}

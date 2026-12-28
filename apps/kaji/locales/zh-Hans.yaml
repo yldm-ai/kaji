@@ -868,6 +868,10 @@ projectsCleanupOff:
   message: 关闭
 projectsCleanupCustom:
   message: 自定义规则
+projectsAgent:
+  message: 新会话使用的智能体
+projectsAgentLast:
+  message: 沿用上次的选择
 projectsShipMode:
   message: 交付方式
 projectsShipBranchPR:
@@ -1264,6 +1268,8 @@ usageHistoryTurns:
   message: "轮次"
 usageHistorySpend:
   message: "费用"
+usageHistorySpendUnknown:
+  message: "费用未知"
 usageHistoryModels:
   message: "模型"
 usageHistoryProjects:
@@ -3637,6 +3643,12 @@ liveApprovalsDetail:
   message: "显示较短的命令，并提供“仅允许一次”和“拒绝”"
 liveApprovalsDetailUnlocked:
   message: "显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效"
+notifyInBackground:
+  message: "在后台不时查看"
+notifyInBackgroundDetail:
+  message: "由 iOS 决定何时查看，因此通知可能会迟到。iOS 关闭 Kaji 后不会再有通知。"
+notifyInBackgroundDetailAndroid:
+  message: "由 Android 决定何时查看，因此通知可能会迟到。Android 关闭 Kaji 后不会再有通知。"
 liveWaitingApproval:
   message: "等待批准"
 liveWaitingAnswer:
@@ -4901,6 +4913,14 @@ schedulesRunQuiet:
   message: "静默"
 schedulesRunAlerted:
   message: "已提醒"
+navScheduleResults:
+  message: "结果"
+schedulesResultsEmpty:
+  message: "最近 7 天没有运行过定时任务。"
+schedulesResultsQuiet:
+  message: "{count, plural, other {最近 7 天另有 # 次运行没有需要报告的内容}}"
+schedulesRunWaiting:
+  message: "等待中"
 schedulesRunInterrupted:
   message: "已中断"
 schedulesRunsProgress:
@@ -5521,6 +5541,10 @@ linkOpenInKaji:
   message: "在 Kaji 浏览器中打开"
 linkOpenInSystem:
   message: "在系统浏览器中打开"
+signInReturns:
+  message: "该页面会返回 {computer} 的端口 {port}。"
+signInPortTaken:
+  message: "此设备的端口 {port} 已被占用，页面无法返回。"
 browserWindowHeld:
   message: "此网页想要打开 {address}"
 browserDownloaded:
@@ -9522,6 +9546,12 @@ phoneNextRequest:
   message: "下一个请求"
 phoneWaitingElsewhere:
   message: "另有 {count} 个对话等你"
+phoneListShow:
+  message: "显示列表"
+phoneListHide:
+  message: "隐藏列表"
+phoneListResize:
+  message: "调整列表宽度"
 phoneTeam:
   message: "团队"
 phHostsOnline:

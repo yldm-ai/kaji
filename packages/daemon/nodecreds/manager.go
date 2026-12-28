@@ -66,6 +66,12 @@ type Options struct {
 	Store      Store
 	Tokens     Tokens
 	DeployKeys cloud.DeployKeys
+	// Quotas watches what the tokens have left; it may be nil.
+	Quotas Quotas
+	// RestoreCloud gives a cloud node the key of its token again; it may be nil.
+	RestoreCloud func(ctx context.Context, node string) error
+	// OnQuota hears that a token has less left than the last state it was in; it may be nil.
+	OnQuota func(c protocol.NodeCredential)
 	// RunTool runs a command of a configured tool and returns what it prints.
 	RunTool  func(ctx context.Context, command string, env []string) (string, error)
 	Hosts    Hosts
@@ -101,6 +107,10 @@ type Manager struct {
 	closed bool
 	nodes  map[string]*nodeState
 	last   protocol.NodeCredentials
+	// looking is whether the quotas are being read and nextQuota when they are read again. off has the nodes with too little left for new work, and told which nodes know whether theirs is used up.
+	looking   bool
+	nextQuota time.Time
+	off, told map[string]bool
 }
 
 type nodeState struct {
@@ -112,7 +122,7 @@ type nodeState struct {
 
 func NewManager(o Options) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Manager{o: o, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), nodes: map[string]*nodeState{}}
+	return &Manager{o: o, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), nodes: map[string]*nodeState{}, told: map[string]bool{}}
 }
 
 func (m *Manager) Start() { m.wg.Go(m.run) }
@@ -187,6 +197,8 @@ func (m *Manager) round() {
 	}
 	s := m.o.Settings()
 	m.sweep(hosts, s)
+	// Also while nothing is issued: cloud nodes have tokens either way.
+	m.watchQuotas(hosts)
 	m.mu.Lock()
 	if !reflect.DeepEqual(m.last, s) {
 		m.last = s
@@ -585,7 +597,19 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 		fresh = append(fresh, c)
 	}
 	if !isCloud && s.QuotaUSD > 0 && !have.OwnEveryAPI && !current(have.HasEveryAPI, protocol.NodeCredentialEveryAPI, "", s.QuotaUSD) {
-		if m.o.Tokens == nil {
+		var restore *cloud.Token
+		var lostErr error
+		if m.o.Quotas != nil && !have.HasEveryAPI && current(true, protocol.NodeCredentialEveryAPI, "", s.QuotaUSD) {
+			i := slices.IndexFunc(list, func(c protocol.NodeCredential) bool {
+				return c.Kind == protocol.NodeCredentialEveryAPI && !c.Replaced && c.InstalledAt != nil && c.LimitUSD == s.QuotaUSD
+			})
+			restore, lostErr = m.lost(ctx, list[i])
+		}
+		if lostErr != nil {
+			lacks("EveryAPI", lostErr)
+		} else if restore != nil {
+			install.EveryAPI, secrets = &protocol.NodeEveryAPIKey{Gateway: restore.Gateway, Key: restore.Key}, append(secrets, restore.Key)
+		} else if m.o.Tokens == nil {
 			lacks("EveryAPI", errors.New("this daemon has no account"))
 		} else {
 			c := base
@@ -667,7 +691,7 @@ func (m *Manager) provide(ctx context.Context, n *nodeState, h protocol.Connecte
 			}
 		}
 	}
-	if len(fresh) == 0 {
+	if len(fresh) == 0 && install.EveryAPI == nil {
 		return errors.Join(append(problems, err)...)
 	}
 	if e := call(protocol.MsgNodeCredentialsInstallReq, install, nil); e != nil {

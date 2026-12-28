@@ -91,7 +91,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 			return p
 		}
 		l := phone.ProvideLevels(cx, true)
-		phone.ProvideFirst(cx, core.NewMemo(cx, func() bool {
+		phone.ProvideFirst(cx, sh, core.NewMemo(cx, func() bool {
 			over := sh.PhoneRoutes()
 			return columns() && len(over) > 0 && over[0].Same(r)
 		}).Get)
@@ -115,9 +115,21 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 		core.View{Style: phone.Fill.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
 			core.Show{When: columns, Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "phone-tabs-column", Style: core.Style{FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}}, StyleFunc: func() core.Style {
-					return core.Style{Width: core.Pt(tabsWidth(cx.Env().Window().Width)), BorderColors: core.EdgeColors{Right: colors.Line()}}
-				}, Children: []core.Node{root(cx)}}
+				window := func() core.Points { return cx.Env().Window().Width }
+				wanted := core.NewSignal(cx, core.Points(sh.ListWidth.GetUntracked()))
+				width := func() core.Points { return tabsWidth(window(), wanted.Get()) }
+				return core.Group{
+					// Put away, the tabs keep their place and what is typed in them.
+					core.View{TestID: "phone-tabs-column", Style: core.Style{FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}}, StyleFunc: func() core.Style {
+						if !sh.TabsShown() {
+							return core.Style{Display: core.DisplayNone}
+						}
+						return core.Style{Width: core.Pt(width()), BorderColors: core.EdgeColors{Right: colors.Line()}}
+					}, Children: []core.Node{root(cx)}},
+					core.Show{When: sh.TabsShown, Then: func(cx *core.Scope) core.Node {
+						return tabsHandle(cx, window, width, wanted.Set, func() { _ = sh.ListWidth.Set(float64(wanted.GetUntracked())) })
+					}},
+				}
 			}},
 			pages,
 		}},
@@ -136,8 +148,49 @@ func twoColumns(env *core.Env) bool {
 	return (idiom == core.IdiomPhone || idiom == core.IdiomTablet) && w.Width >= columnsWidth && w.Height >= columnsHeight
 }
 
-// tabsWidth is how much of a window the tabs take beside a page: what a phone gives them, and less than half.
-func tabsWidth(window core.Points) core.Points { return min(max(window*.38, 320), 390) }
+// How narrow and how wide the tabs can be made, and what they always leave for the page beside them.
+const (
+	tabsNarrowest core.Points = 280
+	tabsWidest    core.Points = 480
+	pageNarrowest core.Points = 340
+)
+
+// tabsWidth is how much of a window the tabs take beside a page: what the user wants as far as both stay usable, and at 0 what a phone gives them, less than half.
+func tabsWidth(window, wanted core.Points) core.Points {
+	if wanted <= 0 {
+		return min(max(window*.38, 320), 390)
+	}
+	return max(tabsNarrowest, min(wanted, tabsWidest, window-pageNarrowest))
+}
+
+// tabsHandle stands on the line between the tabs and the page and makes the tabs wider or narrower. A double tap gives them their own width again.
+func tabsHandle(cx *core.Scope, window, width func() core.Points, set func(core.Points), keep func()) core.Node {
+	colors := phone.ColorsOf(cx)
+	var start core.Points
+	moved := false
+	// The width follows the finger from what shows, also when the window holds back what was wanted. A tap is a drag that stays where it began and changes nothing.
+	move := func(offset core.Points) {
+		if moved = moved || offset != 0; moved {
+			set(tabsWidth(core.Untracked(cx, window), max(1, start+offset)))
+		}
+	}
+	return base.ResizeHandle{
+		TestID: "phone-tabs-resize", Axis: base.Horizontal, Thickness: 12, LabelFunc: func() string { return locales.PhoneListResize(cx) },
+		OnDragStart: func() { start, moved = core.Untracked(cx, width), false }, OnDragMove: move,
+		OnDragEnd:     func(offset core.Points) { move(offset); keep() },
+		OnDoublePress: func() { set(0); keep() },
+		Value: func() core.AccessibilityValue {
+			return core.AccessibilityValue{Min: float32(tabsNarrowest), Max: float32(min(tabsWidest, window()-pageNarrowest)), Now: float32(width())}
+		},
+		ThumbStyle: core.Style{Width: core.Pt(4), Height: core.Pt(36), CornerRadius: 2},
+		ThumbStyleOf: func(s base.ResizeHandleState) core.Style {
+			if s == base.HandleIdle {
+				return core.Style{Background: colors.Faint()}
+			}
+			return core.Style{Background: colors.Text()}
+		},
+	}
+}
 
 // noPage stands beside the tabs until a page is opened.
 func noPage(cx *core.Scope) core.Node {

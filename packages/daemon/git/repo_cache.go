@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -152,6 +153,17 @@ func hasGitEnvOverrides() bool {
 // hasAncestorDotGit reports whether absCwd or any ancestor directory has a ".git" entry,
 // and whether any path segment itself is ".git".
 func hasAncestorDotGit(absCwd string) (found bool, insideDotGit bool) {
+	if found, insideDotGit = dotGitAbove(absCwd); found {
+		return found, insideDotGit
+	}
+	// Git goes up from where the folder really is, which a link may name from outside its repository.
+	if real, err := filepath.EvalSymlinks(absCwd); err == nil && real != filepath.Clean(absCwd) {
+		return dotGitAbove(real)
+	}
+	return false, false
+}
+
+func dotGitAbove(absCwd string) (found bool, insideDotGit bool) {
 	dir := filepath.Clean(absCwd)
 	for {
 		if filepath.Base(dir) == ".git" {
@@ -318,9 +330,15 @@ func readDirectCurrentBranch(layout repoLayout) (branch string, ok bool) {
 // maxDirectPackedRefsBytes caps reading packed-refs directly in Go; larger files fall back to git.
 const maxDirectPackedRefsBytes = 2 << 20
 
+// isSharedRef reports whether ref is a plain name of a ref that all worktrees of a repository share, and so a file below the common directory. Git keeps the others beside the worktree's HEAD, and takes no name that leads out of refs.
+func isSharedRef(ref string) bool {
+	return strings.HasPrefix(ref, "refs/") && path.Clean(ref) == ref &&
+		!strings.HasPrefix(ref, "refs/worktree/") && !strings.HasPrefix(ref, "refs/bisect/") && !strings.HasPrefix(ref, "refs/rewritten/")
+}
+
 // readDirectRefExists checks whether ref (e.g. "refs/heads/main") resolves to an object in the files backend.
 func readDirectRefExists(layout repoLayout, ref string) (exists bool, ok bool) {
-	if !isFilesRefBackend(layout) || !strings.HasPrefix(ref, "refs/") {
+	if !isFilesRefBackend(layout) || !isSharedRef(ref) {
 		return false, false
 	}
 	loose := filepath.Join(layout.commonDir, filepath.FromSlash(ref))
@@ -569,7 +587,7 @@ func readLooseRefFileCached(loosePath string) (cachedLooseRefEntry, bool, bool) 
 }
 
 func readDirectRefOIDAtPath(layout repoLayout, curRef, prejoinedPath string) (string, bool) {
-	if !strings.HasPrefix(curRef, "refs/") {
+	if !isSharedRef(curRef) {
 		return "", false
 	}
 	cur := curRef
@@ -581,7 +599,7 @@ func readDirectRefOIDAtPath(layout repoLayout, curRef, prejoinedPath string) (st
 		if entry, readOK, notExist := readLooseRefFileCached(loose); readOK {
 			if entry.isSym {
 				cur = entry.symRef
-				if !strings.HasPrefix(cur, "refs/") {
+				if !isSharedRef(cur) {
 					return "", false
 				}
 				continue
