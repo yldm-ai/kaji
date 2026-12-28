@@ -49,7 +49,7 @@ func TestBuildVisualPageInjectsCSPAndStripsNavigation(t *testing.T) {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		got := string(page.HTML)
-		if !strings.HasPrefix(got, tc.before+protocol.VisualCSPMeta) {
+		if !strings.HasPrefix(got, tc.before+visualCSPMeta) {
 			t.Fatalf("%s: CSP not injected after %q:\n%s", tc.name, tc.before, got)
 		}
 		if strings.Count(got, "Content-Security-Policy") != 1 {
@@ -160,7 +160,7 @@ func TestRenderVisualTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(stored), protocol.VisualCSPMeta) || !strings.Contains(string(stored), "data:image/png;base64,") {
+	if !strings.Contains(string(stored), visualCSPMeta) || !strings.Contains(string(stored), "data:image/png;base64,") {
 		t.Fatalf("stored page: %s", stored)
 	}
 	if ignore, err := os.ReadFile(filepath.Join(dir, ".kaji", "visuals", ".gitignore")); err != nil || string(ignore) != "*\n" {
