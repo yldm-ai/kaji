@@ -1,6 +1,12 @@
 package protocol
 
-import "time"
+import (
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
 
 // The history of saved prompts: what each one was filled in with and where it went, so that it can be used again with the same values.
 const (
@@ -44,4 +50,41 @@ type PromptUsesResponse struct {
 type PromptUsesForgetRequest struct {
 	Name string `json:"name"`
 	ID   string `json:"id,omitempty"`
+}
+
+// promptUploadMark is what the app and the command line put before the name of an uploaded file, so that files of one name do not replace each other.
+var promptUploadMark = regexp.MustCompile(`^([0-9a-f]{8}|[0-9a-f]{12})-(.)`)
+
+// PromptFileName is the name of the file at a path of a file or picture field: its own, and that of an upload as it was before it was sent.
+func PromptFileName(at string) string {
+	dir, name := path.Split(strings.ReplaceAll(at, "\\", "/"))
+	if strings.HasSuffix("/"+dir, "/"+AttachmentUploadDir+"/") {
+		name = promptUploadMark.ReplaceAllString(name, "$2")
+	}
+	return name
+}
+
+// Summary is what p was filled in with, on one line, "" for nothing.
+func (u PromptUse) Summary(p SavedPrompt) string {
+	var out []string
+	for _, f := range p.Fields {
+		v := strings.TrimSpace(u.Fields[f.Name])
+		switch {
+		case v == "":
+		case f.EffectiveType() == PromptFieldBool:
+			if on, _ := strconv.ParseBool(v); on {
+				out = append(out, f.DisplayLabel())
+			}
+		case f.TakesFiles():
+			for _, at := range PromptFieldPaths(v) {
+				out = append(out, PromptFileName(at))
+			}
+		default:
+			out = append(out, strings.Join(strings.Fields(v), " "))
+		}
+	}
+	if len(out) == 0 && u.Selection != "" {
+		out = append(out, strings.Join(strings.Fields(u.Selection), " "))
+	}
+	return strings.Join(out, " · ")
 }
