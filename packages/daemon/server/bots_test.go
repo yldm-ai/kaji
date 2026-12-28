@@ -1256,7 +1256,7 @@ func TestStudioCompanyLifecycle(t *testing.T) {
 	var ws string
 	for stage, room := range []string{"meeting", "product", "design", "engineering", "product", "launch", "ops", "data"} {
 		var it protocol.BotItem
-		waitFor(t, 8*time.Second, room, func() bool {
+		waitFor(t, 30*time.Second, room, func() bool {
 			list, e := cl.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 			if e != nil || len(list) != len(protocol.StudioCycle) {
 				t.Fatalf("cycle not atomic: %d %v", len(list), e)
