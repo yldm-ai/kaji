@@ -48,7 +48,7 @@ type createScheduleInput struct {
 	Until           string `json:"until,omitempty" jsonschema:"Complete the schedule once a run's session finds this condition to hold (e.g. 'the release is live')"`
 	TimeLimit       string `json:"timeLimit,omitempty" jsonschema:"Stop a run that takes longer than this (e.g. 45m); no limit by default"`
 	Paused          bool   `json:"paused,omitempty" jsonschema:"Create the schedule paused"`
-	RunNow          bool   `json:"runNow,omitempty" jsonschema:"Fire one run immediately"`
+	RunNow          bool   `json:"runNow,omitempty" jsonschema:"Fire one run immediately; it does not count toward maxRuns"`
 	PreRun          string `json:"preRun,omitempty" jsonschema:"Shell command run in the working directory before each run, with the run context as JSON on stdin: exit 0 starts the session, exit 2 skips the run, anything else fails it"`
 	PreRunTimeout   string `json:"preRunTimeout,omitempty" jsonschema:"Kill the pre-run command and fail the run after this long (e.g. 2m); no timeout by default"`
 	Silent          *bool  `json:"silent,omitempty" jsonschema:"Successful runs do not notify; the run's session calls schedule_notify when the user must look. Defaults to true when preRun is set"`
