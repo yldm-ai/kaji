@@ -350,3 +350,277 @@ func TestBackupModelGoesOnBeforeACompaction(t *testing.T) {
 		t.Fatalf("session = %s %q, queue %q, %d requests", snap.Status, snap.LastError, queuedTexts(snap), len(reqs))
 	}
 }
+
+type statusBackupProvider struct {
+	*backupProvider
+	status  protocol.ProviderStatus
+	extends string
+}
+
+func (p *statusBackupProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	e := p.backupProvider.Snapshot(ctx)
+	if p.status != "" {
+		e.Status = p.status
+	}
+	e.Extends = p.extends
+	return e
+}
+
+func newFallbackManager(t *testing.T, autoFallback bool, provs ...providers.Provider) *Manager {
+	t.Helper()
+	mgr, _ := newRewindTestManager(t, provs...)
+	mgr.retryWait = func(int) time.Duration { return time.Millisecond }
+	mgr.SetLimitConfig(func() protocol.DaemonConfig {
+		return protocol.DaemonConfig{TurnRetries: 5, ProviderFallback: autoFallback}
+	})
+	return mgr
+}
+
+var (
+	errRateLimit429  = errors.New("exceeded retry limit, last status: 429 Too Many Requests")
+	errCannotConnect = errors.New("cannot connect to model")
+	errConnRefused   = errors.New("API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)")
+)
+
+func TestProviderFallbackRotationCodexClaudeAntigravity(t *testing.T) {
+	codex := &backupProvider{id: "codex", modes: []string{"default"}, fail: map[string]error{"big": errRateLimit429}}
+	claude := &backupProvider{id: "claude", modes: []string{"default"}, fail: map[string]error{"": errCannotConnect}}
+	antigravity := &backupProvider{id: "antigravity", modes: []string{"default"}}
+	mgr := newFallbackManager(t, true, codex, claude, antigravity)
+
+	worktree := t.TempDir()
+	ag, err := mgr.Create(protocol.CreateSessionRequest{
+		Cwd: worktree,
+		Config: protocol.SessionConfig{
+			Provider: "codex",
+			Model:    "big",
+			Mode:     "default",
+			Title:    "Rotation",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sendAndWait(t, mgr, ag.ID, "implement feature")
+
+	snap, _ := mgr.Get(ag.ID)
+	if snap.ID != ag.ID || snap.Cwd != worktree {
+		t.Fatalf("session identity/worktree changed: id=%q cwd=%q", snap.ID, snap.Cwd)
+	}
+	if snap.Status != protocol.SessionStatusIdle || snap.LastError != "" || snap.Provider != "antigravity" {
+		t.Fatalf("session = %s %q on %s", snap.Status, snap.LastError, snap.Provider)
+	}
+	// Each failing provider retried backupAfterRetries times before handing over.
+	if got := len(codex.requests()); got != 1+backupAfterRetries {
+		t.Fatalf("codex attempts = %d, want %d", got, 1+backupAfterRetries)
+	}
+	if got := len(claude.requests()); got != 1+backupAfterRetries {
+		t.Fatalf("claude attempts = %d, want %d", got, 1+backupAfterRetries)
+	}
+	agReqs := antigravity.requests()
+	if len(agReqs) != 1 || !strings.Contains(agReqs[0].Prompt, "[User] implement feature") {
+		t.Fatalf("antigravity requests = %+v", agReqs)
+	}
+	if got := handovers(t, mgr, ag.ID); !slices.Equal(got, []string{
+		"codex big > claude : " + errRateLimit429.Error(),
+		"claude  > antigravity : " + errCannotConnect.Error(),
+	}) {
+		t.Fatalf("handovers = %q", got)
+	}
+	if snap.Labels[protocol.LabelProviderFallbackFrom] != "codex" ||
+		snap.Labels[protocol.LabelProviderFallbackModel] != "big" ||
+		snap.Labels[protocol.LabelProviderFallbackError] != errCannotConnect.Error() {
+		t.Fatalf("fallback labels = %+v", snap.Labels)
+	}
+
+	// Manually switching provider clears the fallback notice labels.
+	updated, err := mgr.Update(protocol.UpdateSessionRequest{SessionID: ag.ID, Provider: "codex", Model: "big"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Labels[protocol.LabelProviderFallbackFrom] != "" ||
+		updated.Labels[protocol.LabelProviderFallbackModel] != "" ||
+		updated.Labels[protocol.LabelProviderFallbackError] != "" {
+		t.Fatalf("fallback labels not cleared after manual switch: %+v", updated.Labels)
+	}
+}
+
+func TestProviderFallbackCyclicWrapAndSkipUnavailable(t *testing.T) {
+	t.Run("claude -> antigravity -> codex", func(t *testing.T) {
+		codex := &backupProvider{id: "codex", modes: []string{"default"}}
+		claude := &backupProvider{id: "claude", modes: []string{"default"}, fail: map[string]error{"big": errRateLimit429}}
+		antigravity := &backupProvider{id: "antigravity", modes: []string{"default"}, fail: map[string]error{"": errRateLimit429}}
+		mgr := newFallbackManager(t, true, codex, claude, antigravity)
+
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "claude", Model: "big", Mode: "default"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendAndWait(t, mgr, ag.ID, "wrap around")
+		snap, _ := mgr.Get(ag.ID)
+		if snap.Status != protocol.SessionStatusIdle || snap.Provider != "codex" {
+			t.Fatalf("session = %s on %s, err=%q", snap.Status, snap.Provider, snap.LastError)
+		}
+		if snap.Labels[protocol.LabelProviderFallbackFrom] != "claude" {
+			t.Fatalf("fallback from = %q, want claude", snap.Labels[protocol.LabelProviderFallbackFrom])
+		}
+	})
+
+	t.Run("antigravity skips unavailable codex and uses claude", func(t *testing.T) {
+		codex := &statusBackupProvider{backupProvider: &backupProvider{id: "codex", modes: []string{"default"}}, status: protocol.ProviderStatusUnavailable}
+		claude := &backupProvider{id: "claude", modes: []string{"default"}}
+		antigravity := &backupProvider{id: "antigravity", modes: []string{"default"}, fail: map[string]error{"big": errRateLimit429}}
+		mgr := newFallbackManager(t, true, codex, claude, antigravity)
+
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "antigravity", Model: "big", Mode: "default"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendAndWait(t, mgr, ag.ID, "skip unavailable")
+		snap, _ := mgr.Get(ag.ID)
+		if snap.Status != protocol.SessionStatusIdle || snap.Provider != "claude" || len(codex.requests()) != 0 {
+			t.Fatalf("session = %s on %s, codex calls=%d", snap.Status, snap.Provider, len(codex.requests()))
+		}
+	})
+}
+
+func TestProviderFallbackAllFailNoLoop(t *testing.T) {
+	t.Run("stops cleanly without looping back to codex", func(t *testing.T) {
+		codex := &backupProvider{id: "codex", modes: []string{"default"}, fail: map[string]error{"big": errRateLimit429, "": errRateLimit429}}
+		claude := &backupProvider{id: "claude", modes: []string{"default"}, fail: map[string]error{"": errRateLimit429}}
+		antigravity := &backupProvider{id: "antigravity", modes: []string{"default"}, fail: map[string]error{"": errCannotConnect}}
+		mgr := newFallbackManager(t, true, codex, claude, antigravity)
+
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "codex", Model: "big", Mode: "default"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendAndWait(t, mgr, ag.ID, "all fail")
+		snap, _ := mgr.Get(ag.ID)
+		if snap.Status != protocol.SessionStatusError || snap.Provider != "antigravity" {
+			t.Fatalf("session = %s on %s", snap.Status, snap.Provider)
+		}
+		// codex must not be tried a second time after antigravity fails.
+		if got := len(codex.requests()); got != 1+backupAfterRetries {
+			t.Fatalf("codex attempts = %d, want %d (must not loop)", got, 1+backupAfterRetries)
+		}
+	})
+
+	t.Run("returns to original provider with usage reset and clears fallback labels", func(t *testing.T) {
+		reset := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+		codex := &backupProvider{id: "codex", modes: []string{"default"}, fail: map[string]error{"big": &providers.UsageLimitError{Message: "Rate limit reached", ResetAt: reset}}}
+		claude := &backupProvider{id: "claude", modes: []string{"default"}, fail: map[string]error{"": errRateLimit429}}
+		antigravity := &backupProvider{id: "antigravity", modes: []string{"default"}, fail: map[string]error{"": errCannotConnect}}
+		mgr := newFallbackManager(t, true, codex, claude, antigravity)
+
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "codex", Model: "big", Mode: "default"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendAndWait(t, mgr, ag.ID, "wait for reset")
+		snap, _ := mgr.Get(ag.ID)
+		if snap.Status != protocol.SessionStatusError || snap.Provider != "codex" || !snap.UsageLimit.WaitingForReset() {
+			t.Fatalf("session = %s on %s limit=%+v", snap.Status, snap.Provider, snap.UsageLimit)
+		}
+		if snap.Labels[protocol.LabelProviderFallbackFrom] != "" {
+			t.Fatalf("fallback labels should be cleared when returning to original provider: %+v", snap.Labels)
+		}
+	})
+}
+
+func TestProviderFallbackEveryAPIRotation(t *testing.T) {
+	bareClaude := &backupProvider{id: "claude", modes: []string{"default"}}
+	eaCodex := &backupProvider{id: protocol.EveryAPICodexProviderID, modes: []string{"default"}, fail: map[string]error{"big": errRateLimit429}}
+	eaClaude := &backupProvider{id: protocol.EveryAPIClaudeProviderID, modes: []string{"default"}}
+	mgr := newFallbackManager(t, true, bareClaude, eaCodex, eaClaude)
+
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: protocol.EveryAPICodexProviderID, Model: "big", Mode: "default"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sendAndWait(t, mgr, ag.ID, "everyapi rotate")
+	snap, _ := mgr.Get(ag.ID)
+	if snap.Status != protocol.SessionStatusIdle || snap.Provider != protocol.EveryAPIClaudeProviderID || len(bareClaude.requests()) != 0 {
+		t.Fatalf("session = %s on %s, bareClaude=%d", snap.Status, snap.Provider, len(bareClaude.requests()))
+	}
+}
+
+func TestProviderFallbackDisabledAndErrorBoundaries(t *testing.T) {
+	t.Run("disabled config does not auto-rotate", func(t *testing.T) {
+		codex := &backupProvider{id: "codex", modes: []string{"default"}, fail: map[string]error{"big": errRateLimit429}}
+		claude := &backupProvider{id: "claude", modes: []string{"default"}}
+		mgr := newFallbackManager(t, false, codex, claude)
+
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "codex", Model: "big", Mode: "default"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendAndWait(t, mgr, ag.ID, "stay put")
+		snap, _ := mgr.Get(ag.ID)
+		if snap.Status != protocol.SessionStatusError || snap.Provider != "codex" || len(claude.requests()) != 0 {
+			t.Fatalf("session = %s on %s, claude=%d", snap.Status, snap.Provider, len(claude.requests()))
+		}
+	})
+
+	t.Run("401 refused login does not auto-rotate", func(t *testing.T) {
+		codex := &backupProvider{id: "codex", modes: []string{"default"}, fail: map[string]error{"big": errRefused}}
+		claude := &backupProvider{id: "claude", modes: []string{"default"}}
+		mgr := newFallbackManager(t, true, codex, claude)
+
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "codex", Model: "big", Mode: "default"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendAndWait(t, mgr, ag.ID, "needs sign in")
+		snap, _ := mgr.Get(ag.ID)
+		if snap.Status != protocol.SessionStatusError || snap.Provider != "codex" || len(claude.requests()) != 0 {
+			t.Fatalf("session = %s on %s, claude=%d", snap.Status, snap.Provider, len(claude.requests()))
+		}
+	})
+
+	t.Run("connection refused rotates immediately without retrying same provider", func(t *testing.T) {
+		codex := &backupProvider{id: "codex", modes: []string{"default"}, fail: map[string]error{"big": errConnRefused}}
+		claude := &backupProvider{id: "claude", modes: []string{"default"}}
+		mgr := newFallbackManager(t, true, codex, claude)
+
+		ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "codex", Model: "big", Mode: "default"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendAndWait(t, mgr, ag.ID, "endpoint refused")
+		snap, _ := mgr.Get(ag.ID)
+		if snap.Status != protocol.SessionStatusIdle || snap.Provider != "claude" {
+			t.Fatalf("session = %s on %s", snap.Status, snap.Provider)
+		}
+		if got := len(codex.requests()); got != 1 {
+			t.Fatalf("codex attempts = %d, want 1", got)
+		}
+	})
+}
+
+func TestProviderFallbackKeepsACPModeAliases(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode string
+	}{
+		{"plan maps to read-only", protocol.SessionModePlan},
+		{"full-access maps to yolo", protocol.SessionModeFullAccess},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			codex := &backupProvider{id: "codex", modes: []string{"default", "plan", "full-access"}, fail: map[string]error{"big": errCannotConnect}}
+			claude := &statusBackupProvider{backupProvider: &backupProvider{id: "claude", modes: []string{"default"}}, status: protocol.ProviderStatusUnavailable}
+			antigravity := &backupProvider{id: "antigravity", modes: []string{"code", "read-only", "yolo"}}
+			mgr := newFallbackManager(t, true, codex, claude, antigravity)
+
+			ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "codex", Model: "big", Mode: tc.mode}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sendAndWait(t, mgr, ag.ID, "keep mode")
+			snap, _ := mgr.Get(ag.ID)
+			if snap.Status != protocol.SessionStatusIdle || snap.Provider != "antigravity" || snap.Mode != tc.mode {
+				t.Fatalf("session = %s on %s mode=%q", snap.Status, snap.Provider, snap.Mode)
+			}
+		})
+	}
+}

@@ -261,6 +261,8 @@ type ServerFeatures struct {
 	NodeCredentials bool `json:"nodeCredentials,omitempty"`
 	// ModelHeaders means Kaji's own agent sends the headers in KajiAgentHeadersEnv, and a KeptHeaderValue in them keeps the saved value.
 	ModelHeaders bool `json:"modelHeaders,omitempty"`
+	// ProviderFallback advertises DaemonConfig.ProviderFallback automatic provider rotation.
+	ProviderFallback bool `json:"providerFallback,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

@@ -111,6 +111,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 						return core.Group{t.newLine(cx, func() string { return item().Key }), t.entry(cx, item)}
 					}),
 					t.empty(cx),
+					t.providerFallback(cx),
 					t.recap(cx),
 					t.asks(cx),
 					t.delivery(cx),
@@ -382,6 +383,42 @@ func withReason(text, reason string) string {
 		text += "\n" + reason
 	}
 	return text
+}
+
+// providerFallback shows that the session automatically fell back to another provider after an error, and lets the user switch back or dismiss.
+func (t *phoneThread) providerFallback(cx *core.Scope) core.Node {
+	info := core.NewMemo(cx, func() state.ProviderFallbackInfo {
+		return t.App.SessionProviderFallbackByID(t.SessionID())
+	}).Get
+	return core.Show{When: func() bool { return info().FromProvider != "" }, Then: func(cx *core.Scope) core.Node {
+		text := func() string {
+			cur := info()
+			banner := locales.ProviderFallbackBanner(cx, t.App.ModelTitle(cur.FromProvider, cur.FromModel), t.App.ModelTitle(cur.ToProvider, cur.ToModel))
+			return withReason(banner, cur.Error)
+		}
+		return core.View{
+			TestID: "provider-fallback-callout",
+			Style:  core.Style{Gap: 8},
+			Children: []core.Node{
+				phoneNote(cx, lucide.ArrowRightLeft, t.colors.Waiting, text),
+				core.View{
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: 27}},
+					Children: []core.Node{
+						phone.Button{
+							TestID:  "provider-fallback-restore",
+							Text:    func() string { return locales.ProviderFallbackSwitchBack(cx) },
+							OnPress: func() { t.App.RestoreProviderFallback(core.Untracked(cx, info)) },
+						},
+						phone.Button{
+							TestID:  "provider-fallback-dismiss",
+							Text:    func() string { return locales.ReviewDismiss(cx) },
+							OnPress: func() { t.App.DismissProviderFallback(core.Untracked(cx, info).SessionID) },
+						},
+					},
+				},
+			},
+		}
+	}}
 }
 
 // recap says what the session was for and where it stands, for a user who comes back to it. It goes with the next turn.

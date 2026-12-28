@@ -4461,6 +4461,14 @@ backupModelsHint:
   message: "模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。"
 backupModelsAdd:
   message: "添加模型"
+providerFallbackTitle:
+  message: "自动提供商回退"
+providerFallbackDetail:
+  message: "当一轮对话触发速率限制 (429) 或重试后仍无法连接模型时，在 Codex、Claude Code 和 Antigravity 之间自动切换，并带着聊天记录继续。"
+providerFallbackBanner:
+  message: "因提供商错误，已从 {from} 切换至 {to}。"
+providerFallbackSwitchBack:
+  message: "切回原提供商"
 remoteStopWaiting:
   message: "「{name}」仍在 {host} 上运行，连上那台电脑后会立即停止。"
 remoteStopStopped:

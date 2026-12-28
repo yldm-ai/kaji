@@ -706,6 +706,8 @@ type DaemonConfig struct {
 	TurnRetries int `json:"turnRetries" yaml:"turn_retries"`
 	// BackupModels go on, in this order, with a turn whose own model fails for good, such as with a used-up quota, a refused login or a service that stays down. None by default: a model of another provider gets the conversation's history.
 	BackupModels []BackupModel `json:"backupModels" yaml:"backup_models,omitempty"`
+	// ProviderFallback automatically rotates across Codex, Claude Code and Antigravity (and their EveryAPI equivalents) when a turn hits a rate limit (429) or cannot connect to the model after retries; on by default.
+	ProviderFallback bool `json:"providerFallback" yaml:"provider_fallback"`
 	// QuickReplies are the short replies the apps offer to put into the message box; none means the built-in ones in the language of the app.
 	QuickReplies []string `json:"quickReplies" yaml:"quick_replies,omitempty"`
 	// TurnMaxMinutes stops a running turn after this many minutes (0 disables, at most MaxTurnMaxMinutes); time spent waiting for the user or with the machine asleep does not count. Sessions can override it (SessionLimits).

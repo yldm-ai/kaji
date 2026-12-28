@@ -2171,6 +2171,7 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 		la.snap.UsageLimit = nil
 		la.backup = backupState{}
 		la.usage.settle(false)
+		clearProviderFallbackLabelsLocked(la)
 	}
 	if req.Mode != "" {
 		if req.Mode != la.snap.Mode {

@@ -4585,6 +4585,17 @@ backupModelsHint:
   message: "When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history."
 backupModelsAdd:
   message: "Add a model"
+providerFallbackTitle:
+  message: "Automatic provider fallback"
+  description: Settings switch to rotate across Codex, Claude Code and Antigravity when a turn hits a rate limit (429) or cannot connect after retries.
+providerFallbackDetail:
+  message: "When a turn hits a rate limit (429) or cannot connect to the model after retries, switch across Codex, Claude Code and Antigravity and keep going with the chat history."
+providerFallbackBanner:
+  message: "Switched from {from} to {to} after a provider error."
+  description: Callout shown on a session after automatic provider fallback switched it from {from} to {to}.
+providerFallbackSwitchBack:
+  message: "Switch back"
+  description: Button on the provider fallback callout that switches the session back to its original provider.
 remoteStopWaiting:
   message: "{name} is still running on {host}. It will be stopped as soon as that computer can be reached."
   description: "Conversation notice after the user stopped a session whose subagent {name} runs on another computer, {host}, that does not answer."
