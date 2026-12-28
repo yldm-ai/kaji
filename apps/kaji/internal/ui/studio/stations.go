@@ -24,6 +24,45 @@ func island(r roomLayout) bool {
 	return false
 }
 
+// pruneIslandProps strips room children that equipRoomWith would unconditionally hide for this floor's
+// island layout (such as prop_round_table.glb on upper floors and bench monitors replaced by islands),
+// preventing scenemodel.Build from loading, subdividing, and uploading unused textures and meshes.
+func pruneIslandProps(doc *sceneformat.SceneDoc, plan *officeLayout) {
+	islandRooms := make(map[string]roomLayout, len(plan.Rooms))
+	for _, r := range plan.Rooms {
+		if island(r) && (r.Kind == "meeting" || r.Kind == "desk") {
+			islandRooms["room_"+r.ID] = r
+		}
+	}
+	if len(islandRooms) == 0 {
+		return
+	}
+	for li := range doc.Layers {
+		layer := &doc.Layers[li]
+		if layer.Name != "office" {
+			continue
+		}
+		for oi := range layer.Objects {
+			room := &layer.Objects[oi]
+			r, ok := islandRooms[room.ID]
+			if !ok || len(room.Children) == 0 {
+				continue
+			}
+			kept := room.Children[:0]
+			for _, child := range room.Children {
+				if r.Kind == "meeting" && child.Model == "models/prop_round_table.glb" {
+					continue
+				}
+				if r.Kind == "desk" && strings.HasPrefix(child.ID, "prop_") && absf(child.PosZ+.3) < .55 {
+					continue
+				}
+				kept = append(kept, child)
+			}
+			room.Children = kept
+		}
+	}
+}
+
 // Keep the lobby light and rear wall, replacing only the authored reception props. A game studio shows two of its heroes on the pedestals; another company type shows its own props (atriumExhibits).
 func installAtriumExhibits(doc *sceneformat.SceneDoc, company string) {
 	for _, layer := range doc.Layers {

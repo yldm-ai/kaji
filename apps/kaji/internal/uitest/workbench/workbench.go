@@ -100,8 +100,16 @@ func Workbench(t *testing.T) {
 		t.Fatalf("navigation %+v does not sit beside the list %+v", rail, list)
 	}
 	if app.Exists("id:right-tool-stripe") {
-		t.Fatal("the separate tool rail takes space from the conversation")
+		t.Fatal("the explorer already has its own file and port controls")
 	}
+	app.Find("id:desktop-tool-rail >> id:rail-browser")
+	app.Find("id:composer-workspace")
+	session := fixture.ReadState(app, st.SelectedSessionID.GetUntracked)
+	app.Press("id:workbench-new-chat")
+	app.WaitFor("id:session-start-mark", 5*time.Second)
+	app.Press("id:sidebar-quick-" + session)
+	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.SelectedSessionID.GetUntracked() == session })
+	app.WaitForGone("id:session-start-mark", 5*time.Second)
 	app.Press("id:right-explorer >> id:explorer-tab-ports")
 	app.WaitFor("id:explorer-ports-panel", 5*time.Second)
 	app.Press("id:right-explorer >> id:explorer-tab-files")
@@ -438,6 +446,9 @@ func NarrowWindow(t *testing.T) {
 	app.Resize(desktop.WindowLimits.MinWidth, 700)
 	app.Settle()
 	app.Screenshot("workbench/12-narrow")
+	if app.Exists("id:desktop-tool-rail") || !app.Exists("id:ws-new-tab") {
+		t.Error("the narrow window needs the tool menu without the rail")
+	}
 	search, header, review := app.Find("id:workbench-command").WindowFrame(), app.Find("id:ws-header").WindowFrame(), app.Find("id:workbench-review").WindowFrame()
 	if search.Origin.X+search.Size.Width > header.Origin.X+1 || header.Origin.X+header.Size.Width > review.Origin.X+1 || header.Size.Width < 360 {
 		t.Fatalf("workspace header %+v between search %+v and review %+v", header, search, review)

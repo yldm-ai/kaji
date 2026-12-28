@@ -25,6 +25,11 @@ func (c *Client) DeletePrompt(ctx context.Context, name string) error {
 	return c.Call(ctx, protocol.MsgPromptDeleteReq, protocol.PromptDeleteRequest{Name: name}, nil)
 }
 
+// OrderPrompts gives saved prompts their order by hand, first to last.
+func (c *Client) OrderPrompts(ctx context.Context, names []string) error {
+	return c.Call(ctx, protocol.MsgPromptOrderReq, protocol.OrderRequest{IDs: names}, nil)
+}
+
 // RenderPrompt renders a saved prompt for a workspace without sending it.
 func (c *Client) RenderPrompt(ctx context.Context, req protocol.PromptRenderRequest) (protocol.PromptRenderResponse, error) {
 	var out protocol.PromptRenderResponse

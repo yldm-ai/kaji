@@ -16,7 +16,9 @@ import (
 	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scene3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
+	"github.com/nsgo-dev/nsgo/gpu"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/city"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/officefloor"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -449,6 +451,7 @@ func profilePrepareSteps(t *testing.T, label string, office bool, cap staffCapac
 	}
 	if office {
 		furnishLounge(doc, company)
+		pruneIslandProps(doc, plan)
 		if err := cap.expand(doc); err != nil {
 			t.Fatal(err)
 		}
@@ -483,6 +486,7 @@ func profilePrepareSteps(t *testing.T, label string, office bool, cap staffCapac
 
 	var tFinish, tRefine, tFittings, tLOD, tPromenade time.Duration
 	if office {
+		dedupeRigidPropMeshes(built)
 		sources := furnitureSources(built)
 		tf0 := time.Now()
 		b, err := newFittings(company)
@@ -670,11 +674,93 @@ func TestStudioMemoryAndLoadOptimizations(t *testing.T) {
 	if heroTris > 1_200_000 {
 		t.Errorf("office cast hero triangles = %d, want <= 1,200,000", heroTris)
 	}
-	if displayGPUBytes > 150<<20 {
-		t.Errorf("office display texture GPU bytes = %.1f MB, want <= 150 MB", float64(displayGPUBytes)/(1<<20))
+	if displayGPUBytes > 85<<20 {
+		t.Errorf("office display texture GPU bytes = %.1f MB, want <= 85 MB", float64(displayGPUBytes)/(1<<20))
 	}
 	if monitorScreens > 10 && len(monitorMeshIDs) >= monitorScreens/2 {
 		t.Errorf("monitor screens did not share UV-remapped meshes: %d unique MeshIDs for %d screens", len(monitorMeshIDs), monitorScreens)
+	}
+
+	// Verify Round 2 invariants:
+	// (a) No duplicate content-hash textures remain on 1F or 2F.
+	// (b) No rigid geometry with identical Positions slice pointer is uploaded under multiple MeshIDs.
+	// (c) Office drops campus petal models while keeping empty petal anchor nodes.
+	// (d) Beanbag props (jade/rose/gold) share one near MeshID and one far MeshID.
+	// (e) Upper floors (2F) prune permanently-hidden prop_round_table.glb.
+	if office1F.Models["petal0"] != nil {
+		t.Errorf("office 1F loaded unused campus petal0 model")
+	}
+	if office1F.Objects["petal0"] == nil {
+		t.Errorf("office 1F dropped petal0 anchor node")
+	}
+	beanbagNearIDs := map[uint32]bool{}
+	type posUVKey struct {
+		posPtr uintptr
+		uvPtr  uintptr
+	}
+	posUVToMeshIDs := map[posUVKey]map[uint32]bool{}
+	posPtrToMeshIDs := map[uintptr]map[uint32]bool{}
+	hashOwners := map[[32]byte]string{}
+	for _, d := range office1F.Drawables {
+		for i := range d.Parts {
+			p := &d.Parts[i]
+			if len(p.Mesh.Positions) > 0 {
+				ptr := uintptr(unsafe.Pointer(&p.Mesh.Positions[0]))
+				if posPtrToMeshIDs[ptr] == nil {
+					posPtrToMeshIDs[ptr] = map[uint32]bool{}
+				}
+				posPtrToMeshIDs[ptr][p.MeshID] = true
+				var uvPtr uintptr
+				if len(p.Mesh.UVs) > 0 {
+					uvPtr = uintptr(unsafe.Pointer(&p.Mesh.UVs[0]))
+				}
+				k := posUVKey{posPtr: ptr, uvPtr: uvPtr}
+				if posUVToMeshIDs[k] == nil {
+					posUVToMeshIDs[k] = map[uint32]bool{}
+				}
+				posUVToMeshIDs[k][p.MeshID] = true
+			}
+			if strings.HasPrefix(d.Node.Name, "beanbag_") && d.Node.Enabled {
+				beanbagNearIDs[p.MeshID] = true
+			}
+			if tx := p.Material.BaseColorTexture; tx != nil {
+				if rgba, ok := tx.Image.(*image.RGBA); ok && len(rgba.Pix) > 0 {
+					h := sha256.Sum256(rgba.Pix)
+					if prev, ok := hashOwners[h]; ok && prev != tx.Name {
+						t.Errorf("office 1F duplicate RGBA texture content between %q and %q", prev, tx.Name)
+					}
+					hashOwners[h] = tx.Name
+				}
+			}
+		}
+	}
+	for _, ids := range posUVToMeshIDs {
+		if len(ids) > 1 {
+			t.Errorf("office 1F has %d MeshIDs sharing one (Positions, UVs) geometry", len(ids))
+			break
+		}
+	}
+	dupPosPtr := 0
+	for _, ids := range posPtrToMeshIDs {
+		if len(ids) > 1 {
+			dupPosPtr += len(ids) - 1
+		}
+	}
+	// Only intentional UV-remapped variants (left/right lift doors, screens, synthesized floor UVs)
+	// may share a Positions slice pointer with another MeshID (down from 13 before dedup).
+	if dupPosPtr > 8 {
+		t.Errorf("office 1F has %d extra MeshIDs sharing a Positions slice pointer, want <= 8", dupPosPtr)
+	}
+	if len(beanbagNearIDs) != 1 {
+		t.Errorf("office 1F beanbags use %d distinct near MeshIDs, want 1", len(beanbagNearIDs))
+	}
+
+	office2F, err := prepareLevel(true, staffCapacity{}, building(1, true), protocol.StudioKindGame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if office2F.Models["prop_meeting_0"] != nil || office2F.Objects["prop_meeting_0"] != nil {
+		t.Errorf("office 2F should prune permanently-hidden prop_meeting_0 (prop_round_table.glb)")
 	}
 
 	// 3. separateDisplays drops unused studio-milestones / studio-review template pixel buffers,
@@ -708,3 +794,82 @@ func TestStudioMemoryAndLoadOptimizations(t *testing.T) {
 	}
 }
 
+// TestStudioStreamingPrewarmAndFeedSync verifies that incremental upload + PipelinePrewarmer + DropUploadedData
+// works end-to-end with shared canonical display textures (studio-design/launch, studio-wall0/lounge) and
+// live-only placeholders (studio-milestones, studio-review) across idle -> active -> idle report transitions.
+func TestStudioStreamingPrewarmAndFeedSync(t *testing.T) {
+	if testing.Short() {
+		t.Skip("software GPU integration")
+	}
+	cases := []struct {
+		name    string
+		plan    *officeLayout
+		company string
+	}{
+		{"1F-game", building(0, false), protocol.StudioKindGame},
+		{"2F-game", building(1, true), protocol.StudioKindGame},
+		{"2F-software", building(1, true), protocol.StudioKindSoftware},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			scene, err := prepareLevel(true, staffCapacity{}, tc.plan, tc.company)
+			if err != nil {
+				t.Fatal(err)
+			}
+			manifest := deriveStageManifest(scene, true, 1)
+			if manifest == nil || len(manifest.Variants) == 0 {
+				t.Fatalf("empty derived pipeline manifest")
+			}
+			sr := gpu.NewSoftwareRenderer(64, 64, gpu.FormatDepth24Plus)
+			t.Cleanup(sr.Close)
+			w := &world{office: true, singleSample: true, room: "lobby", level: tc.plan.level, upper: tc.plan.level > 0, hires: tc.plan.hires}
+			if err := w.setupWithManifest(nil, sr.Device(), scene, manifest); err != nil {
+				t.Fatalf("setupWithManifest: %v", err)
+			}
+			t.Cleanup(func() {
+				if w.renderer != nil {
+					_ = w.renderer.Close()
+				}
+				if w.settled != nil {
+					w.settled()
+				}
+			})
+			ready := false
+			deadline := time.Now().Add(30 * time.Second)
+			for time.Now().Before(deadline) {
+				ok, err := w.receive()
+				if err != nil {
+					t.Fatalf("receive: %v", err)
+				}
+				if ok {
+					ready = true
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
+			if !ready {
+				t.Fatalf("receive did not finish within 30s")
+			}
+			if w.uploads != nil || w.prewarmer != nil {
+				t.Fatalf("expected uploads and prewarmer to clear after receive finished")
+			}
+			// Exercise idle -> active job -> idle transitions after DropUploadedData has run on base drawables.
+			idle := Floor{Office: true, Room: "launch", Level: tc.plan.level, Upper: tc.plan.level > 0, Kind: tc.company, FirstPerson: true}
+			if err := w.syncReports(idle); err != nil {
+				t.Fatalf("syncReports idle: %v", err)
+			}
+			crews := [12]Crew{
+				{Room: "launch", Phase: "building", Workload: Workload{Tasks: 4, Integrated: 2, Running: 1}, Report: ScreenReport{Number: 12, Tasks: 4, Integrated: 2, Running: 1, Revision: "deadbeef", Files: 3, Added: 10, Removed: 2, Check: "PASS"}},
+				{Room: "engineering", Phase: "building", Workload: Workload{Tasks: 2, Integrated: 1, Running: 1}, Report: ScreenReport{Number: 13, Tasks: 2, Integrated: 1, Running: 1, Source: "TERMINAL", Output: officefloor.TerminalExcerpt("ok\nbuild green")}},
+			}
+			active := idle
+			active.Crews = &crews
+			if err := w.syncReports(active); err != nil {
+				t.Fatalf("syncReports active: %v", err)
+			}
+			if err := w.syncReports(idle); err != nil {
+				t.Fatalf("syncReports return to idle: %v", err)
+			}
+		})
+	}
+}

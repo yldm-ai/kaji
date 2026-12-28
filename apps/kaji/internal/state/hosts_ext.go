@@ -433,6 +433,11 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &run) == nil {
 			s.Scope.Post(func() { s.Reviews.apply(run) })
 		}
+	case protocol.MsgBotsOrderedEvent:
+		var ev protocol.BotsOrderedEvent
+		if json.Unmarshal(sm.Data, &ev) == nil {
+			s.Scope.Post(func() { s.Bots.ApplyOrder(ev.BotIDs) })
+		}
 	case protocol.MsgPromptsChangedEvent:
 		s.Scope.Post(s.Prompts.Refresh)
 	case protocol.MsgRulesChangedEvent:
@@ -653,6 +658,12 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			err = cl.Connect(cctx)
 			cancel()
 			s.upgradeHost(host, cl, err)
+			if err == nil {
+				access := cl.ServerInfo().Access
+				post(func() { s.PhoneCopy.admitted(host.ID, access) })
+			} else if pairingRefused(host, err) {
+				post(func() { s.PhoneCopy.forget(host.ID) })
+			}
 		}
 		if err == nil {
 			lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -669,6 +680,7 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				post(func() {
 					s.setHostWorkspaces(host.ID, host, list)
 					s.setSavedRemoteHost(remote, list, sessions)
+					s.PhoneCopy.land(host.ID)
 					listed = true
 					for _, fn := range early {
 						fn()
