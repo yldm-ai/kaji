@@ -5915,6 +5915,8 @@ sessionArchivedToast:
   message: "Archived {title}"
 sessionNothingToArchive:
   message: No session to archive
+handOrder:
+  message: "Reorder {name}"
 queueOrder:
   message: Reorder message
 queueFirst:

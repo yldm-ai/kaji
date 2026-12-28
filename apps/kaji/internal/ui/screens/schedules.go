@@ -573,7 +573,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 						TestID: "sched-bot",
 						OptionsFunc: func() []ui.Option[string] {
 							var out []ui.Option[string]
-							for _, b := range app.Bots.Bots.Get() {
+							for _, b := range app.Bots.SortedBots() {
 								out = append(out, ui.Option[string]{Value: b.ID, Label: b.Name})
 							}
 							return out

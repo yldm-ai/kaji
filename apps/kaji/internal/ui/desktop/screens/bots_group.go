@@ -1444,7 +1444,7 @@ func botGroupSettingsTab(
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID }, screens.EqualBot,
+							core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, screens.EqualBot,
 								func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 									b0 := item()
 									inGroup := func() bool {

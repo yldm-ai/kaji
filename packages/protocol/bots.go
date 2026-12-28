@@ -287,6 +287,8 @@ type Bot struct {
 	ActiveWorkers      int                      `json:"activeWorkers,omitempty"`
 	CreatedAt          time.Time                `json:"createdAt"`
 	UpdatedAt          time.Time                `json:"updatedAt"`
+	// Order is the bot's place by hand, from 1 on. It is zero without one (see SortBots).
+	Order int `json:"order,omitempty"`
 }
 
 // BotTemplateSchedule describes a schedule shipped paused with a bot template.
