@@ -61,7 +61,14 @@ func (r *RequestReason) followDraft(cx *core.Scope) *RequestReason {
 
 // NewDraftReason is NewRequestReason for the main message box.
 func (s *AppState) NewDraftReason(cx *core.Scope, request func() (SlotCard, bool)) *RequestReason {
-	return s.NewRequestReason(cx, request).followDraft(cx)
+	r := s.NewRequestReason(cx, request).followDraft(cx)
+	// Once the box is empty again, what the app itself puts there next, such as a message taken back, is no reason.
+	cx.Effect(func() {
+		if strings.TrimSpace(s.ComposerDraft.Get()) == "" {
+			r.about.Set("")
+		}
+	})
+	return r
 }
 
 // beginDraft says that the user begins to write or speak a message, unless the main message box already has text.

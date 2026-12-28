@@ -95,6 +95,15 @@ func TestTextWrittenAtARequestDeniesIt(t *testing.T) {
 	x.s.UpdateComposerDraft("use make clean")
 	x.press()
 	x.went(t, "the text was written at the request", 1, 1)
+
+	// They thought better of it, and the box got a text that is not about the request.
+	x.waits("p3")
+	x.Advance(2 * time.Second)
+	x.s.UpdateComposerDraft("no")
+	x.s.UpdateComposerDraft("")
+	x.s.ComposerDraft.Set("a message taken back from the queue")
+	x.press()
+	x.went(t, "the app put the text there", 2, 1)
 }
 
 // What the user says is held against the request on show when they began to speak.
