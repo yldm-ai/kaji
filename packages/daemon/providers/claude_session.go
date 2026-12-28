@@ -291,6 +291,7 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 	}
 	cmd.WaitDelay = harnessExitGrace
 	cmd.Dir = req.Cwd
+	applyClaudeDeprecatedAdvisorDefault(pctx, cmd, bin, prefix)
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
 	applyLaunch(cmd, req)

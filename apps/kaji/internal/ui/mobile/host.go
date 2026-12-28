@@ -107,10 +107,10 @@ func hostStatus(cx *core.Scope, app *state.AppState, node func() state.Node) cor
 	)
 }
 
-// hostAction is what moves work forward on this computer: a session on the current one, which is dialed again first when it does not answer, or going to another one. The app cannot work on one that is only linked.
+// hostAction is what moves work forward on this computer: a session on the current one, which is dialed again first when it does not answer, or going to another one. One that is only linked opens through the current one.
 func hostAction(cx *core.Scope, app *state.AppState, node func() state.Node) core.Node {
 	current := func() bool { return node().ID == app.ActiveHostID.Get() }
-	saved := func() bool { _, ok := savedHost(app, node().ID); return ok }
+	known := func() bool { _, ok := computer(app, node().ID); return ok }
 	button := func(b phone.Button) core.Node {
 		return core.View{Style: core.Style{Margin: core.Edges{Top: 14}}, Children: []core.Node{b}}
 	}
@@ -125,10 +125,10 @@ func hostAction(cx *core.Scope, app *state.AppState, node func() state.Node) cor
 			}}
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
-		return core.Show{When: saved, Then: func(cx *core.Scope) core.Node {
+		return core.Show{When: known, Then: func(cx *core.Scope) core.Node {
 			return button(phone.Button{TestID: "host-switch", Kind: phone.Primary, Icon: lucide.ArrowLeftRight, Text: func() string { return locales.PhHostSwitch(cx) }, OnPress: func() {
 				cx.Untrack(func() {
-					if h, ok := savedHost(app, node().ID); ok {
+					if h, ok := computer(app, node().ID); ok {
 						hostview.Connect(app, h)
 					}
 				})

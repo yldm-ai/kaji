@@ -159,6 +159,7 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 		r = prev
 		r.Text, r.Failed = text, false
 	}
+	h.Undo().forget()
 	delete(b.Restored, key)
 	delete(b.Attachments, key)
 	delete(b.Drafts, key)

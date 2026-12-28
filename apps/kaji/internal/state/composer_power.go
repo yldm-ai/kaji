@@ -244,6 +244,7 @@ func (s *AppState) SelectedSessionSteers() bool {
 
 // dispatchComposer sends the composer's prompt as how says.
 func (s *AppState) dispatchComposer(text string, attachments []protocol.SessionAttachment, how sendMode) {
+	s.ComposerUndo().forget()
 	switch how {
 	case sendAndNew:
 		s.dispatchPrompt(text, attachments, true, sendForeground)
