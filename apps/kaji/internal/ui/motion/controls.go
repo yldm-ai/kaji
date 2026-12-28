@@ -95,7 +95,32 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 	}, Else: r.row}
 }
 
+// row is a row whose words name the switch it ends with and flip it when they are pressed.
 func (r FormRow) row(cx *core.Scope) core.Node {
+	on, ok := r.Control.(Switch)
+	if !ok || r.OnPress != nil {
+		return r.face(cx)
+	}
+	if on.Ref == nil {
+		on.Ref = &core.Ref{}
+	}
+	if on.Label == "" && on.LabelFunc == nil {
+		on.Label, on.LabelFunc = r.Title, r.TitleFunc
+	}
+	r.Control = on
+	node := r.face(cx)
+	if row, ok := node.(ui.FormRow); ok {
+		node = row.Render(cx)
+	}
+	// What stands below the words is not the switch's.
+	if v, ok := node.(core.View); ok && r.Below == nil {
+		v.LabelFor = on.Ref
+		return v
+	}
+	return node
+}
+
+func (r FormRow) face(cx *core.Scope) core.Node {
 	if look := Look.Use(cx); look != nil && look.Row != nil {
 		return look.Row(cx, r)
 	}
