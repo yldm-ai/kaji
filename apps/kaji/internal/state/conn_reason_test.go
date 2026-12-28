@@ -186,7 +186,9 @@ func TestRefusedHostIsDialedAgainOnlyForTheUser(t *testing.T) {
 		app.SetEnvironment(core.Environment{})
 		app.WaitUntil(10*time.Second, func() bool { return seq() == was+uint64(i)+1 })
 		// The screen still shows the end of the dial before for a moment after the new one has its number.
-		app.WaitUntil(10*time.Second, func() bool { return phone.shownDial == seq() && phone.connStopped && phone.ConnStatus.GetUntracked() == "error" })
+		app.WaitUntil(10*time.Second, func() bool {
+			return phone.shownDial == seq() && phone.connStopped && phone.ConnStatus.GetUntracked() == "error"
+		})
 	}
 }
 
