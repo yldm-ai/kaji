@@ -2536,6 +2536,7 @@ const (
 	textVisualCopied
 	textVisualSaveAs
 	textVisualUnavailable
+	textVisualNoBrowser
 	textVisualOpenLinkTitle
 	textVisualOpenLink
 	textWorkerTitle
@@ -6970,6 +6971,7 @@ var keyOfText = [numTexts]string{
 	"visualCopied",
 	"visualSaveAs",
 	"visualUnavailable",
+	"visualNoBrowser",
 	"visualOpenLinkTitle",
 	"visualOpenLink",
 	"workerTitle",
@@ -11402,6 +11404,7 @@ Copy HTML
 Visual HTML copied to clipboard
 Save as…
 This visual is no longer available
+No program on this computer opens web pages
 Open link in your browser?
 Open
 Worker
@@ -15834,6 +15837,7 @@ HTML をコピー
 ビジュアルの HTML をコピーしました
 名前を付けて保存…
 このビジュアルは利用できなくなりました
+このコンピューターにはWebページを開くプログラムがありません
 ブラウザーでリンクを開きますか？
 開く
 ワーカー
@@ -20266,6 +20270,7 @@ Kaji 没有麦克风或语音识别的权限。
 已复制可视化内容的 HTML
 另存为…
 此可视化内容已不可用
+此电脑上没有可打开网页的程序
 在浏览器中打开链接？
 打开
 工作进程
@@ -41548,6 +41553,13 @@ func VisualUnavailable(cx *core.Scope) string { return textFor(cx, textVisualUna
 
 // VisualUnavailable is the package's VisualUnavailable in the language of msgs.
 func (msgs Messages) VisualUnavailable() string { return msgs.text(textVisualUnavailable) }
+
+// VisualNoBrowser says "No program on this computer opens web pages"
+// in the language the app shows under cx.
+func VisualNoBrowser(cx *core.Scope) string { return textFor(cx, textVisualNoBrowser) }
+
+// VisualNoBrowser is the package's VisualNoBrowser in the language of msgs.
+func (msgs Messages) VisualNoBrowser() string { return msgs.text(textVisualNoBrowser) }
 
 // VisualOpenLinkTitle says "Open link in your browser?"
 // in the language the app shows under cx.

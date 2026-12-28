@@ -68,8 +68,8 @@ func TestBuildVisualPageInjectsCSPAndStripsNavigation(t *testing.T) {
 	if !strings.Contains(got, `<meta charset="utf-8">`) || !strings.Contains(got, `if (a < b) document.write("<base href=x>")`) {
 		t.Fatalf("unrelated markup or script text changed:\n%s", got)
 	}
-	if !strings.Contains(visualCSP, "connect-src 'none'") || !strings.Contains(visualCSP, "default-src 'none'") {
-		t.Fatalf("CSP lost its network lock: %s", visualCSP)
+	if !strings.Contains(protocol.VisualCSP, "connect-src 'none'") || !strings.Contains(protocol.VisualCSP, "default-src 'none'") {
+		t.Fatalf("CSP lost its network lock: %s", protocol.VisualCSP)
 	}
 
 	if _, err := buildVisualPage("   ", root, root); err == nil {
