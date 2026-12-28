@@ -553,6 +553,7 @@ func (s *AppState) RememberComposerSelection() {
 	if s.SelectedSessionID.GetUntracked() != "" {
 		return
 	}
+	s.draftChosen = true
 	s.Chat.remember(s.ComposerProvider.GetUntracked(), s.ComposerModel.GetUntracked(), s.ComposerMode.GetUntracked(), s.ComposerThinking.GetUntracked(), s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked()))
 }
 
@@ -827,6 +828,7 @@ func (s *AppState) ReplaceSessionWithDraft(sessionID string) {
 		return
 	}
 	s.SelectedSessionID.Set("")
+	s.draftChosen = true
 	s.ArchiveSession(sessionID)
 	s.ComposerProvider.Set(ag.Provider)
 	if ag.Model != "" {
@@ -846,6 +848,7 @@ func (s *AppState) ReplaceSessionWithDraft(sessionID string) {
 // composeLike sets the composer up as session a is, also where a leaves the choice to its provider. What the composer last held can be another session's.
 func (s *AppState) composeLike(a protocol.SessionSnapshot) {
 	profile := s.knownProfile(a.ProfileID)
+	s.draftChosen = true
 	s.Scope.Batch(func() {
 		s.ComposerProvider.Set(a.Provider)
 		s.ComposerModel.Set(a.Model)

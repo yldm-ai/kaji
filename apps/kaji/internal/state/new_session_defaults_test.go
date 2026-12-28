@@ -242,3 +242,55 @@ func TestProjectAgent(t *testing.T) {
 		t.Fatalf("a session of the shop changed the model last used with codex: %+v", got)
 	}
 }
+
+// What the composer holds of the session it showed before is no choice for a new session, and what the user picks for the new one stays when the host sends news.
+func TestProjectAgentKeepsWhatWasChosen(t *testing.T) {
+	s := newComposerTestState(mapBackend{})
+	modes := []protocol.SessionMode{{ID: "default"}, {ID: "plan"}, {ID: "full-access"}}
+	entry := func(id string) protocol.ProviderSnapshotEntry {
+		return protocol.ProviderSnapshotEntry{Provider: id, Enabled: true, Status: protocol.ProviderStatusReady, DefaultModeID: "default", Modes: modes, Models: []protocol.AgentModelDefinition{{ID: id + "-1"}, {ID: id + "-2"}}}
+	}
+	providers := []protocol.ProviderSnapshotEntry{entry("claude"), entry("codex")}
+	s.Providers.Set(providers)
+	s.Projects.Set([]protocol.Project{{ID: "p", Path: "/src/shop", Agent: protocol.ProjectAgent{Provider: "codex"}}})
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", ProjectID: "p"}, {ID: "ws-2", ProjectID: "p"}})
+	news := func() {
+		s.Chat.receivePreferences(nil, s.Chat.Preferences.GetUntracked())
+		s.setProviders(providers, s.providerReads)
+	}
+	is := func(when, provider, model, mode string) {
+		t.Helper()
+		if p, m, d := s.ComposerProvider.GetUntracked(), s.ComposerModel.GetUntracked(), s.ComposerMode.GetUntracked(); p != provider || m != model || d != mode {
+			t.Errorf("%s: the composer is set up for %s %s in %s, want %s %s in %s", when, p, m, d, provider, model, mode)
+		}
+	}
+	for _, shown := range []string{"claude", "codex"} {
+		s.SelectedWorkspaceID.Set("ws-1")
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "ws-1", Provider: shown, Mode: "full-access"}})
+		s.showSession("a")
+		s.StartNewSessionDraft()
+		is("a new session after one of "+shown+" with full access", "codex", "codex-1", "default")
+		s.showSession("a")
+		// As SelectWorkspace does for one without a session.
+		s.SelectedWorkspaceID.Set("ws-2")
+		s.showSession("")
+		s.draftWithProjectAgent()
+		is("a workspace without a session after one of "+shown+" with full access", "codex", "codex-1", "default")
+	}
+	news()
+	is("news before anything was picked", "codex", "codex-1", "default")
+	s.SelectComposerModel("codex-2")
+	news()
+	is("news after another model was picked", "codex", "codex-2", "default")
+	s.SelectComposerProvider("claude")
+	news()
+	is("news after another agent was picked", "claude", "claude-1", "default")
+	s.StartNewSessionDraft()
+	is("the next new session", "codex", "codex-1", "default")
+
+	// The host says which agents it has only after the workspace is open.
+	s.Providers.Set(nil)
+	s.ComposerProvider.Set("demo")
+	s.setProviders(providers, s.providerReads)
+	is("the list of agents came late", "codex", "codex-1", "default")
+}

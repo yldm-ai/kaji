@@ -50,14 +50,26 @@ func (s *AppState) StartConfig(own protocol.ProjectAgent) protocol.SessionConfig
 	return s.NewSessionConfig(cmp.Or(own.Provider, s.DefaultNewSessionProvider()), own)
 }
 
-// draftWithProjectAgent sets the new session's draft of the selected workspace up with the agent of its project, and reports whether the project has one of its own.
+// draftWithProjectAgent sets the new session's draft of the selected workspace up with the agent of its project, and reports whether the project has one of its own. The mode is the one last used with that agent, else its default: the composer may still hold the mode of the session it showed before, which nobody chose for this one.
 func (s *AppState) draftWithProjectAgent() bool {
 	own := s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked())
 	p := s.ProviderByID(own.Provider)
 	if p == nil {
 		return false
 	}
-	s.SelectedProfileID.Set("")
-	s.composeWith(*p, own.Model)
+	s.draftChosen = false
+	s.Scope.Batch(func() {
+		s.SelectedProfileID.Set("")
+		s.ComposerMode.Set("")
+		s.composeWith(*p, own.Model)
+	})
 	return true
+}
+
+// followProjectAgent is draftWithProjectAgent for news from the host, which leaves a draft alone that the user has begun to write or has picked something for.
+func (s *AppState) followProjectAgent() bool {
+	if s.SelectedSessionID.GetUntracked() != "" || s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked()).Provider == "" {
+		return false
+	}
+	return s.draftChosen || s.ComposerDraft.GetUntracked() != "" || s.draftWithProjectAgent()
 }

@@ -94,7 +94,7 @@ func (u *ChatUXState) receivePreferences(cl *client.Client, prefs ComposerPrefer
 	}
 	u.Preferences.Set(shown)
 	s := u.app
-	if s.SelectedSessionID.GetUntracked() == "" && s.ComposerDraft.GetUntracked() == "" && len(u.pending) == 0 && !s.draftWithProjectAgent() {
+	if s.SelectedSessionID.GetUntracked() == "" && s.ComposerDraft.GetUntracked() == "" && len(u.pending) == 0 && !s.followProjectAgent() {
 		id := s.DefaultNewSessionProvider()
 		if id != s.ComposerProvider.GetUntracked() {
 			s.SelectedProfileID.Set("")

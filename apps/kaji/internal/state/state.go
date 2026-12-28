@@ -346,6 +346,8 @@ type AppState struct {
 	ComposerOptions    *core.Signal[map[string]any] // provider option controls (Claude Fast, Codex Speed/Plan, ...)
 	PendingAttachments *core.Signal[[]protocol.SessionAttachment]
 	VoiceRecording     *core.Signal[bool]
+	// draftChosen is set once the user has picked something for the new session's draft, which news from the host then leave alone (followProjectAgent).
+	draftChosen bool
 	// Chat holds per-session composer drafts, create-session preferences and chat display settings.
 	Chat         *ChatUXState
 	designs      map[designKey]*DesignDraft
@@ -2204,6 +2206,7 @@ func (s *AppState) showSession(sessionID string) {
 		return
 	}
 	s.SelectedProfileID.Set("")
+	s.draftChosen = false
 	list := s.Sessions.GetUntracked()
 	idx := s.sessionIdx.findSession(list, sessionID)
 	if idx < 0 {
@@ -3504,6 +3507,7 @@ func (s *AppState) clearScheduleRuns(id string) {
 func (s *AppState) clearHostChoices() {
 	s.Home.configChosen = false
 	s.Home.worktreeChosen = false
+	s.draftChosen = false
 	s.Chat.resetPreferences()
 	s.Projects.Set(nil)
 	s.Providers.Set(nil)

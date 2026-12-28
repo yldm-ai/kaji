@@ -533,6 +533,7 @@ func (s *AppState) setProviders(list []protocol.ProviderSnapshotEntry, since uin
 	if id := s.ComposerProvider.GetUntracked(); unchosen && s.Chat.Preferences.GetUntracked().ProviderPreferences[id].Mode == "" {
 		s.ComposerMode.Set(s.defaultModeOf(id))
 	}
+	s.followProjectAgent()
 }
 
 // upsertProvider replaces one provider snapshot in the list.
