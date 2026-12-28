@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -208,11 +209,11 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 	}
 
 	// A file that is there and cannot be read is not empty: what a caller adds to the memory would replace it.
-	soul, err := readIfExists(soulPath)
+	soul, err := readIfExists(dir, soulFileName)
 	if err != nil {
 		return protocol.BotMemorySnapshot{}, err
 	}
-	memory, err := readIfExists(memPath)
+	memory, err := readIfExists(dir, memoryFileName)
 	if err != nil {
 		return protocol.BotMemorySnapshot{}, err
 	}
@@ -223,7 +224,7 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 		snap.LastMemoryAt = &t
 	}
 	if entry.diff.exists {
-		if b, err := os.ReadFile(diffPath); err == nil {
+		if b, err := realpath.ReadIn(dir, memoryDiffFileName); err == nil {
 			snap.LastMemoryDiff = string(b)
 		}
 	}
@@ -237,7 +238,7 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 				}
 				full := filepath.Join(memDirPath, e.Name())
 				fp := statFingerprint(full)
-				data, err := os.ReadFile(full)
+				data, err := realpath.ReadIn(dir, filepath.Join("memory", e.Name()))
 				if err != nil {
 					continue
 				}
@@ -271,7 +272,7 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 				if !fp.exists {
 					continue
 				}
-				data, err := os.ReadFile(skillPath)
+				data, err := realpath.ReadIn(dir, filepath.Join("skills", e.Name(), "SKILL.md"))
 				if err != nil {
 					continue
 				}
@@ -299,9 +300,11 @@ func ReadMemorySnapshot(botID, dir string) (protocol.BotMemorySnapshot, error) {
 	return cloneMemorySnapshot(snap, botID), nil
 }
 
-// readIfExists returns what the file at path holds, and nothing for a file that does not exist.
-func readIfExists(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
+// readIfExists returns what the file name in dir holds, and nothing for a file that does not exist. The bots of a folder can write in it, so a link there that leads out of it is an error.
+//
+// Note: see .agents/notes/implemented/bug-fix/2026-12-28-links-out-of-bot-folders.md.
+func readIfExists(dir, name string) ([]byte, error) {
+	data, err := realpath.ReadIn(dir, name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -324,7 +327,7 @@ func WriteMemory(dir, content string, saveBackup bool) (string, error) {
 		return "", err
 	}
 	memPath := filepath.Join(dir, memoryFileName)
-	old, err := readIfExists(memPath)
+	old, err := readIfExists(dir, memoryFileName)
 	if err != nil {
 		return "", err
 	}
@@ -398,7 +401,7 @@ func appendNote(memory, note string, day time.Time) string {
 // UndoMemory restores MEMORY.prev.md back to MEMORY.md and clears the backup slot.
 func UndoMemory(dir string) error {
 	prevPath := filepath.Join(dir, memoryPrevFileName)
-	data, err := os.ReadFile(prevPath)
+	data, err := realpath.ReadIn(dir, memoryPrevFileName)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return errors.New("no previous MEMORY.md snapshot available to undo")
@@ -420,19 +423,22 @@ func WriteMemoryTopic(dir, rawSlug, content string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	memDir := filepath.Join(dir, "memory")
-	if err := os.MkdirAll(memDir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	target := filepath.Join(memDir, slug+".md")
+	folder, err := realpath.MakeIn(dir, "memory", 0o700)
+	if err != nil {
+		return "", err
+	}
+	defer folder.Close()
 	if strings.TrimSpace(content) == "" {
-		if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := folder.Remove(slug + ".md"); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
 		invalidateMemorySnapshotCache(dir)
 		return slug, nil
 	}
-	err = config.WriteFileAtomic(target, []byte(content), 0o600)
+	err = realpath.ReplaceFile(folder, slug+".md", []byte(content), 0o600)
 	invalidateMemorySnapshotCache(dir)
 	return slug, err
 }
@@ -443,18 +449,27 @@ func WriteSkill(dir, rawSlug, content string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	skillDir := filepath.Join(dir, "skills", slug)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
 	if strings.TrimSpace(content) == "" {
-		if err := os.RemoveAll(skillDir); err != nil {
+		skills, err := realpath.MakeIn(dir, "skills", 0o700)
+		if err != nil {
+			return "", err
+		}
+		defer skills.Close()
+		if err := skills.RemoveAll(slug); err != nil {
 			return "", err
 		}
 		invalidateMemorySnapshotCache(dir)
 		return slug, nil
 	}
-	if err := os.MkdirAll(skillDir, 0o700); err != nil {
+	folder, err := realpath.MakeIn(dir, filepath.Join("skills", slug), 0o700)
+	if err != nil {
 		return "", err
 	}
-	err = config.WriteFileAtomic(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o600)
+	defer folder.Close()
+	err = realpath.ReplaceFile(folder, "SKILL.md", []byte(content), 0o600)
 	invalidateMemorySnapshotCache(dir)
 	return slug, err
 }

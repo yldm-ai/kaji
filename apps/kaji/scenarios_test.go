@@ -429,6 +429,8 @@ func TestKajiTextSizeKeys(t *testing.T)              { settings.TextSizeKeys(t) 
 func TestKajiInterfaceSizePhone(t *testing.T)        { settings.InterfaceSizePhone(t) }
 func TestKajiUsageHistory(t *testing.T)              { settings.UsageHistory(t) }
 func TestKajiUsageHistoryPhone(t *testing.T)         { settings.UsageHistoryPhone(t) }
+func TestKajiUsageCostNotKnown(t *testing.T)         { settings.UsageCostNotKnown(t) }
+func TestKajiUsageCostNotKnownPhone(t *testing.T)    { settings.UsageCostNotKnownPhone(t) }
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	settings.UsagePaceAndPinsVisualAcceptance(t)
 }

@@ -42,7 +42,7 @@ func resolveACPPath(cwd, requested string, extra ...string) (string, error) {
 	return target, nil
 }
 
-// openACPFile opens the folder of the workspace that holds the file an agent names, once the links on the way are followed, and gives the file's name in it. A link may lead from one of the folders into another. The folder is held open and every name below it is opened from there, so a link that takes the place of a folder in the meantime leads nowhere.
+// openACPFile opens the folder of the workspace that holds the file an agent names, once the links on the way are followed, and gives the file's name in it.
 //
 // Note: see .agents/notes/implemented/bug-fix/2026-12-28-agent-files-stay-in-the-workspace.md.
 func openACPFile(cwd, requested string, extra ...string) (*os.Root, string, error) {
@@ -53,47 +53,9 @@ func openACPFile(cwd, requested string, extra ...string) (*os.Root, string, erro
 	if _, err := os.Stat(cwd); err != nil {
 		return nil, "", err
 	}
-	folders := append([]string{cwd}, extra...)
-	dir, name := folderOf(realpath.Follow(target), folders)
-	if dir == "" {
-		return nil, "", leadsOut(requested, target, folders)
+	root, name, err := realpath.OpenIn(target, append([]string{cwd}, extra...)...)
+	if link := (*realpath.LinkError)(nil); errors.As(err, &link) {
+		return nil, "", fmt.Errorf("path %q escapes the workspace: %w", requested, err)
 	}
-	root, err := os.OpenRoot(dir)
 	return root, name, err
-}
-
-// folderOf is the innermost of folders that holds the resolved path real, and the name of real in it. Folders are compared as the system knows them, since their names can differ in case or by a link. It is "" for a path that lies in none of them.
-func folderOf(real string, folders []string) (dir, name string) {
-	infos := make([]os.FileInfo, 0, len(folders))
-	for _, folder := range folders {
-		if info, err := os.Stat(folder); err == nil {
-			infos = append(infos, info)
-		}
-	}
-	for dir, name = real, "."; dir != ""; {
-		if info, err := os.Stat(dir); err == nil && slices.ContainsFunc(infos, func(folder os.FileInfo) bool { return os.SameFile(folder, info) }) {
-			return dir, name
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir, name = parent, filepath.Join(filepath.Base(dir), name)
-	}
-	return "", ""
-}
-
-// leadsOut names the first link on the way to target that leaves the folders.
-func leadsOut(requested, target string, folders []string) error {
-	link := target
-	for at := target; ; at = filepath.Dir(at) {
-		if dir, _ := folderOf(realpath.Follow(at), folders); dir != "" || at == filepath.Dir(at) {
-			break
-		}
-		link = at
-	}
-	if realpath.Follow(link) == "" {
-		return fmt.Errorf("path %q leads nowhere: the link %q leads in a circle", requested, link)
-	}
-	return fmt.Errorf("path %q escapes the workspace: the link %q leads out of it", requested, link)
 }

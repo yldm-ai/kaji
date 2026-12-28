@@ -61,7 +61,7 @@ func PairLimitedDevice(t *testing.T, app *nsgotest.App, d *server.Daemon, name s
 	owner := DialTestDaemon(t, d)
 	var device protocol.AccessPrincipal
 	app.WaitUntil(10*time.Second, func() bool {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		devices, err := owner.ListPrincipals(ctx)
 		if err != nil {

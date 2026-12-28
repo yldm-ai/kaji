@@ -86,16 +86,20 @@ func SchedulesAndScriptsVisual(t *testing.T) {
 	app.Screenshot("schedules-list")
 
 	// Edit the heartbeat's interval in place. Its row is found by ID: the list's order follows the daemon's last write to each schedule, and the nightly one can be written after the heartbeat.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	// "Session check-in" above also matches the form's name field, so neither the daemon nor the list may have it yet.
 	cl, heartbeat := fixture.DialTestDaemon(t, d), ""
-	app.WaitUntil(5*time.Second, func() bool {
+	// Each request has its own time, which the steps in the app between them do not use up.
+	schedules := func() []protocol.Schedule {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
 		scheds, err := cl.ListSchedules(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, sc := range scheds {
+		return scheds
+	}
+	app.WaitUntil(5*time.Second, func() bool {
+		for _, sc := range schedules() {
 			if sc.Name == "Session check-in" {
 				heartbeat = sc.ID
 			}
@@ -125,10 +129,7 @@ func SchedulesAndScriptsVisual(t *testing.T) {
 	app.Press("id:sched-create-submit")
 	var once protocol.Schedule
 	app.WaitUntil(5*time.Second, func() bool {
-		scheds, err := fixture.DialTestDaemon(t, d).ListSchedules(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
+		scheds := schedules()
 		i := slices.IndexFunc(scheds, func(sc protocol.Schedule) bool { return sc.Name == "Release check" })
 		if i >= 0 {
 			once = scheds[i]

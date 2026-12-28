@@ -608,7 +608,7 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	d.schedules = sched
 	sched.SetTroubleListener(d.noteScheduleTrouble)
-	sched.SetWorkspaceOps(scheduleWorkspaceOps{d: d})
+	sched.SetWorkspaceOps(&scheduleWorkspaceOps{d: d})
 	sched.SetNotifyAvailable(d.scheduleNotifyAvailable)
 	sched.SetLimits(func() protocol.SchedulesConfig { return cfgMgr.Config().Schedules })
 	d.boards = d.newBoardDispatcher()

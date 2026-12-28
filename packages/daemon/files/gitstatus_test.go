@@ -255,7 +255,9 @@ func TestAWorkspaceThroughALinkIntoARepository(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "apps", "web", ".env"), "TOKEN=1\n")
 	writeFile(t, filepath.Join(repo, "apps", "web", "README.md"), "changed\n")
 	root := filepath.Join(t.TempDir(), "web")
-	linkTo(t, filepath.Join(repo, "apps", "web"), root)
+	if err := os.Symlink(filepath.Join(repo, "apps", "web"), root); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
 
 	ignored, err := GitIgnoredPaths(root)
 	if err != nil || !IsIgnored(ignored, ".env") {
