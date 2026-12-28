@@ -3,7 +3,6 @@
 package server
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -54,23 +53,17 @@ func TestPromptHistory(t *testing.T) {
 	if _, err := rt.viewer.RenderPrompt(ctx, render); err != nil {
 		t.Fatal(err)
 	}
-	render.Fields = who(strings.Repeat("x", protocol.PromptBodyMaxChars-20))
-	render.Selection = strings.Repeat("y", protocol.PromptUseMaxBytes)
-	if _, err := cl.RenderPrompt(ctx, render); err != nil {
-		t.Fatal(err)
-	}
 	if uses := history("greet"); len(uses) != 1 || uses[0].Fields["who"] != "Ada" || uses[0].SessionID != ada.Session.ID || uses[0].SessionTitle != ada.Session.Title || uses[0].WorkspaceID != wsID {
 		t.Fatalf("history = %+v", uses)
 	}
 	if uses := history("plain"); len(uses) != 0 {
 		t.Fatalf("history of a prompt without fields = %+v", uses)
 	}
-	render.Fields, render.Selection = who("Bob"), "about this"
 	if _, err := cl.RenderPrompt(ctx, render); err != nil {
 		t.Fatal(err)
 	}
 	uses := history("greet")
-	if len(uses) != 2 || uses[0].Fields["who"] != "Bob" || uses[0].Selection != "about this" || uses[0].SessionID != "" {
+	if len(uses) != 2 || uses[0].Fields["who"] != "Bob" || uses[0].SessionID != "" {
 		t.Fatalf("history = %+v", uses)
 	}
 

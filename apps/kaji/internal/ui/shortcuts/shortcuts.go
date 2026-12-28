@@ -12,6 +12,9 @@ import (
 
 // Label names action id in the app's language.
 func Label(cx *core.Scope, id string) string {
+	if name := state.PromptOfKey(id); name != "" {
+		return "/" + name
+	}
 	switch id {
 	case "command-center.toggle":
 		return locales.CommandCenter(cx)

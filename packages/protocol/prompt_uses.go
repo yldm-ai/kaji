@@ -19,7 +19,7 @@ const (
 const (
 	// PromptUsesKept is how many uses of one prompt the daemon keeps; the oldest goes first.
 	PromptUsesKept = 50
-	// PromptUseMaxBytes is the most text of its values and selection a use is kept with. A longer one is not kept, as it could not be repeated.
+	// PromptUseMaxBytes is the most text of its values a use is kept with. A longer one is not kept, as it could not be repeated.
 	PromptUseMaxBytes = 64 << 10
 )
 
@@ -33,7 +33,6 @@ type PromptUse struct {
 	SessionTitle string            `json:"sessionTitle,omitempty"`
 	WorkspaceID  string            `json:"workspaceId,omitempty"`
 	Fields       map[string]string `json:"fields,omitempty"`
-	Selection    string            `json:"selection,omitempty"`
 }
 
 // PromptUsesRequest asks for the kept uses of a prompt, the newest first.
@@ -82,9 +81,6 @@ func (u PromptUse) Summary(p SavedPrompt) string {
 		default:
 			out = append(out, strings.Join(strings.Fields(v), " "))
 		}
-	}
-	if len(out) == 0 && u.Selection != "" {
-		out = append(out, strings.Join(strings.Fields(u.Selection), " "))
 	}
 	return strings.Join(out, " · ")
 }

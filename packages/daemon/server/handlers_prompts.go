@@ -63,7 +63,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		resp, err := d.prompts.Render(ctx, req)
 		// Who can only read gets the text, but does not write into the history that everybody on this host has.
 		if err == nil && req.Keep && client.permissions().allowsInbound(protocol.MsgPromptRunReq) {
-			d.keepPromptUse(protocol.PromptUse{Prompt: req.Name, SessionID: req.SessionID, WorkspaceID: req.WorkspaceID, Fields: req.Fields, Selection: req.Selection})
+			d.keepPromptUse(protocol.PromptUse{Prompt: req.Name, SessionID: req.SessionID, WorkspaceID: req.WorkspaceID, Fields: req.Fields})
 		}
 		d.sendSessionReply(client, protocol.MsgPromptRenderResp, sm.RequestID, resp, err)
 	case protocol.MsgPromptRunReq:
@@ -74,7 +74,7 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		resp, err := d.prompts.Run(ctx, req, prompts.RunOptions{})
 		if err == nil {
-			d.keepPromptUse(protocol.PromptUse{Prompt: req.Name, SessionID: resp.Session.ID, WorkspaceID: resp.Session.WorkspaceID, Fields: req.Fields, Selection: req.Selection})
+			d.keepPromptUse(protocol.PromptUse{Prompt: req.Name, SessionID: resp.Session.ID, WorkspaceID: resp.Session.WorkspaceID, Fields: req.Fields})
 		}
 		d.sendSessionReply(client, protocol.MsgPromptRunResp, sm.RequestID, resp, err)
 		d.wakeOnUserInput(resp.Session, err, resp.Text)

@@ -1565,6 +1565,12 @@ func settingsShortcuts(cx *core.Scope, app *state.AppState) core.Node {
 		if len(rows) == 0 {
 			continue
 		}
+		if scope == state.ScopeSystem {
+			rows = append(rows, core.Each(sh.PromptKeyIDs, func(id string) string { return id }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+				id := core.Untracked(cx, item)
+				return PromptKeyRow(cx, app, id, func() string { return app.Prompts.KeyTitle(id) })
+			}))
+		}
 		sectionsOut = append(sectionsOut, motion.FormSection{
 			TestID:    "shortcut-scope-" + scope.String(),
 			TitleFunc: func() string { return shortcuts.ScopeLabel(cx, scope) },
@@ -1574,7 +1580,16 @@ func settingsShortcuts(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{TestID: "settings-shortcuts", Style: core.Style{Gap: 16}, Children: sectionsOut}
 }
 
+// PromptKeyRow is the row of the key that opens a saved prompt from any app, which has none until the user records one. id is the prompt's state.PromptKeyID.
+func PromptKeyRow(cx *core.Scope, app *state.AppState, id string, title func() string) core.Node {
+	return shortcutRowNamed(cx, app, id, title, ui.ColorsOf(cx))
+}
+
 func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Colors) core.Node {
+	return shortcutRowNamed(cx, app, id, func() string { return shortcuts.Label(cx, id) }, colors)
+}
+
+func shortcutRowNamed(cx *core.Scope, app *state.AppState, id string, title func() string, colors ui.Colors) core.Node {
 	sh := app.Shell
 	recording := func() bool { return sh.ShortcutCapture.Get() == id }
 	recorder := &core.Ref{}
@@ -1586,7 +1601,7 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 		}}
 	}
 	return motion.FormRow{
-		TitleFunc: func() string { return shortcuts.Label(cx, id) },
+		TitleFunc: title,
 		Below:     below,
 		Control: core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
@@ -1608,7 +1623,12 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 							return true
 						}
 						if a, _ := state.ShortcutActionByID(id); !a.Scope.Allows(combo) {
-							app.NotifyError(locales.ShellShortcutNeedsModifier(cx, shortcuts.Display(cx, combo), shortcuts.Display(cx, "mod+"+combo)))
+							if key := "mod+" + combo; a.Scope.Allows(key) {
+								app.NotifyError(locales.ShellShortcutNeedsModifier(cx, shortcuts.Display(cx, combo), shortcuts.Display(cx, key)))
+							} else {
+								key = "mod+alt+" + combo[strings.LastIndex(combo, "+")+1:]
+								app.NotifyError(locales.ShellShortcutNeedsTwoModifiers(cx, shortcuts.Display(cx, combo), shortcuts.Display(cx, key)))
+							}
 							return true
 						}
 						if other := sh.ShortcutConflict(id, combo); other != "" {

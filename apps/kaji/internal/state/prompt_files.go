@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -24,12 +25,13 @@ type PromptImport struct {
 	Conflicts []string
 }
 
-// AttachFiles copies files to the selected workspace for a field of the open form. added runs on the graph goroutine with the path the field has for each one that arrived, while the form is still open.
-func (p *PromptsState) AttachFiles(field protocol.PromptField, files []CardFile, added func(path string)) {
-	form, ws := p.Form.GetUntracked(), p.app.SelectedWorkspace()
+// AttachFiles copies files to the workspace wsID for a field of the form that open returns. added runs on the graph goroutine with the path the field has for each one that arrived, while that form is still open.
+func (p *PromptsState) AttachFiles(open func() *PromptForm, wsID string, field protocol.PromptField, files []CardFile, added func(path string)) {
+	form := core.Untracked(p.app.Scope, open)
 	if form == nil {
 		return
 	}
+	ws := p.app.workspaceByID(wsID)
 	if ws == nil {
 		p.app.NotifyError(locales.SavedPromptNeedsWorkspace(p.app.Scope))
 		return
@@ -57,11 +59,19 @@ func (p *PromptsState) AttachFiles(field protocol.PromptField, files []CardFile,
 			i := slices.Index(names, field.Name)
 			return slices.Delete(slices.Clone(names), i, i+1)
 		})
-		if ok && p.Form.GetUntracked() == form {
+		if ok && core.Untracked(p.app.Scope, open) == form {
 			p.sent[att.Path] = att
 			added(att.Path)
 		}
 	})
+}
+
+// WorkspaceDir is the directory of the workspace id, "" for none.
+func (p *PromptsState) WorkspaceDir(id string) string {
+	if ws := p.app.workspaceByID(id); ws != nil {
+		return ws.Cwd
+	}
+	return ""
 }
 
 // PasteField is the field that takes pasted files: for pictures the first picture field that is empty, or else any that takes them.
@@ -91,7 +101,7 @@ func (p *PromptsState) FieldFile(at string) protocol.SessionAttachment {
 	if att, ok := p.sent[at]; ok {
 		return att
 	}
-	att := protocol.SessionAttachment{Type: "uploaded_file", Name: path.Base(filepath.ToSlash(at)), Path: at}
+	att := protocol.SessionAttachment{Type: "uploaded_file", Name: protocol.PromptFileName(at), Path: at}
 	if namesPicture(att.Name, "") {
 		att.Type = "image"
 	}

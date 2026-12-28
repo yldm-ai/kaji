@@ -6167,6 +6167,20 @@ savedPromptReplaceDetail:
   message: "このホストには {names} がすでにあります。ファイルの内容に置き換わります。"
 savedPromptReplace:
   message: "置き換える"
+savedPromptWorkspace:
+  message: "ワークスペース"
+savedPromptUsed:
+  message: "以前の入力"
+savedPromptUsedBack:
+  message: "戻る"
+savedPromptUsedOpen:
+  message: "セッションを開く"
+savedPromptUsedForget:
+  message: "履歴から削除"
+savedPromptKey:
+  message: "すべてのアプリで使うキー"
+savedPromptKeyDetail:
+  message: "前面のアプリの上にこのプロンプトを開き、そこに回答を表示します。"
 promptLinkHiddenStripped:
   message: "{count, plural, other {リンクのプロンプトから不可視文字を # 個削除しました}}"
 promptLinkTooLong:
@@ -6747,6 +6761,8 @@ shellShortcutTaken:
   message: "{key} は「{action}」で使用中です"
 shellShortcutNeedsModifier:
   message: "{key} にはここで修飾キーが必要です（例: {example}）"
+shellShortcutNeedsTwoModifiers:
+  message: "{key} は前面のアプリのキーです。ここでは修飾キーを2つ使ってください（例: {example}）"
 shellShowMore:
   message: "さらに表示"
 shellSkip:

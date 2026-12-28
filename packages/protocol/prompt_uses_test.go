@@ -19,11 +19,8 @@ func TestPromptFileName(t *testing.T) {
 
 func TestPromptUseSummary(t *testing.T) {
 	p := SavedPrompt{Fields: []PromptField{{Name: "who"}, {Name: "fast", Label: "In a hurry", Type: PromptFieldBool}, {Name: "slow", Type: PromptFieldBool}, {Name: "shots", Type: PromptFieldImage}, {Name: "empty"}}}
-	use := PromptUse{Fields: map[string]string{"who": " Ada\nand Bob ", "fast": "true", "slow": "false", "shots": ".kaji/uploads/12345678-a.png\nb.png", "gone": "x"}, Selection: "text"}
+	use := PromptUse{Fields: map[string]string{"who": " Ada\nand Bob ", "fast": "true", "slow": "false", "shots": ".kaji/uploads/12345678-a.png\nb.png", "gone": "x"}}
 	if got, want := use.Summary(p), "Ada and Bob · In a hurry · a.png · b.png"; got != want {
 		t.Errorf("summary = %q, want %q", got, want)
-	}
-	if got := (PromptUse{Selection: "some\ntext"}).Summary(p); got != "some text" {
-		t.Errorf("summary of a selection = %q", got)
 	}
 }

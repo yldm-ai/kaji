@@ -6,7 +6,7 @@ import "github.com/yldm-ai/kaji/packages/protocol"
 
 // KeepUse adds u to the history of its prompt. A prompt that was not filled in has nothing to repeat, and one with more text than protocol.PromptUseMaxBytes is not kept either.
 func (l *Library) KeepUse(u protocol.PromptUse) error {
-	size := len(u.Selection)
+	size := 0
 	for name, value := range u.Fields {
 		size += len(name) + len(value)
 	}
