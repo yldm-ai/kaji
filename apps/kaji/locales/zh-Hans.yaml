@@ -9499,6 +9499,8 @@ phonePairingLink:
   message: "粘贴配对链接"
 phoneComputers:
   message: "电脑"
+phoneOtherComputers:
+  message: "另有 {count} 台电脑"
 phoneAddComputer:
   message: "添加电脑"
 phoneMoveTitle:

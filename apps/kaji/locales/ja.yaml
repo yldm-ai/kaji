@@ -9499,6 +9499,8 @@ phonePairingLink:
   message: "ペアリングリンクを貼り付け"
 phoneComputers:
   message: "コンピューター"
+phoneOtherComputers:
+  message: "ほかに{count}台"
 phoneAddComputer:
   message: "コンピューターを追加"
 phoneMoveTitle:

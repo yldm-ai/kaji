@@ -14,7 +14,7 @@ type Stack struct {
 	MoreOpen *core.Signal[bool]
 	// StudioOrder is the mission whose page shows while the orders do, or "" for their list.
 	StudioOrder *core.Signal[string]
-	// HostsOpen shows the compact layout's list of paired computers, and ComposeOpen the page of the tab bar's compose key, which starts with what ComposeTo names.
+	// HostsOpen shows the compact layout's list of computers, and ComposeOpen the page of the tab bar's compose key, which starts with what ComposeTo names.
 	HostsOpen   *core.Signal[bool]
 	ComposeOpen *core.Signal[bool]
 	ComposeTo   *core.Signal[ComposeTarget]
