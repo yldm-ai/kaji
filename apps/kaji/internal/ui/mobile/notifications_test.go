@@ -93,7 +93,7 @@ func TestNotifyState(t *testing.T) {
 	if state.NotificationEventKinds[0].Get(s.NotificationPreferences().Events) == before {
 		t.Fatal("the switch does not change its event")
 	}
-	app.Press("text:" + state.NotificationEventKinds[0].Title(s.Scope))
+	app.Press("text:" + core.Untracked(s.Scope, func() string { return state.NotificationEventKinds[0].Title(s.Scope) }))
 	if state.NotificationEventKinds[0].Get(s.NotificationPreferences().Events) != before {
 		t.Fatal("the words of an event do not flip its switch")
 	}

@@ -21,7 +21,7 @@ func TestSettingWordsFlipTheirSwitch(t *testing.T) {
 		return core.View{Children: []core.Node{
 			motion.FormRow{Title: "Send with Enter", Detail: "Shift starts a new line", Control: motion.Switch{TestID: "send", Checked: on.Get, OnChange: on.Set}},
 			motion.FormRow{Title: "Managed", Control: motion.Switch{TestID: "managed", Checked: locked.Get, OnChange: locked.Set, Disabled: func() bool { return true }}},
-			motion.FormRow{Title: "Clear the cache", Control: motion.Button{Label: "Clear", OnPress: func() { pressed++ }}},
+			motion.FormRow{Title: "Clear the cache", Control: motion.Button{Label: "Clear", OnPress: func(core.PressEvent) { pressed++ }}},
 			motion.FormRow{Title: "With more", Below: core.View{Children: []core.Node{core.Text{Content: "More words"}}}, Control: motion.Switch{TestID: "more", Checked: below.Get, OnChange: below.Set}},
 		}}
 	}, nsgotest.Size(1000, 800), nsgotest.Idiom(core.IdiomDesktop))
