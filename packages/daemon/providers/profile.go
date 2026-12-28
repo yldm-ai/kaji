@@ -470,6 +470,7 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	req.Options = MergeProviderOptions(p.conf.Options, req.Options)
 	res, err := p.turns.RunTurn(ctx, req, sink)
 	err = p.explainCodexLaunch(err, cmp.Or(req.LaunchEnv["PATH"], req.Env["PATH"], p.launch.Env["PATH"]))
+	err = p.explainEveryAPIRefusal(err)
 	if res.Persistence != nil {
 		res.Persistence.Provider = p.id
 	}

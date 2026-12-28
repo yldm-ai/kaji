@@ -126,6 +126,7 @@ kaji host credentials disable                              # revokes everything
 ```
 
 - **EveryAPI:** each host gets a token that spends at most the quota in 30 days and is then replaced. It can use models and cannot manage your account. The `everyapi` CLI and Claude Code are installed on a host that lacks them, unless `node_credentials.install_agents` is false.
+- **When a quota runs out:** the computer that issued the tokens, also those of [cloud nodes](#cloud-nodes), looks every 5 minutes at what each has left, and every minute once one is low. At a quarter it sends `auth.quota_low`. From a tenth on, new sessions go to other hosts. At zero it sends `auth.quota_used`, and sessions on that host fail with "EveryAPI quota used up". Kaji never raises a quota and never replaces a used-up token before its 30 days are over. Raise it in your EveryAPI account, and the host gets its key back and takes work again.
 - **GitHub:** each host gets a deploy key per repository, for those named with `--repo` and for the projects it shares with this computer. The private key is made on the host and never leaves it. Hosts can clone and push but not open pull requests. Your `gh` account needs the right to administer the repositories.
 - **Anything else:** `node_credentials.tools` in `config.yaml` names a command that issues a credential, one that revokes it, and the file it goes to on the host. The commands get `KAJI_CREDENTIAL_NAME`, `KAJI_NODE_NAME` and `KAJI_EXPIRES_AT`:
 
@@ -387,8 +388,8 @@ Each event has a `severity`, as a log does, which is also in the header `X-Webho
 | `severity` | Events |
 | --- | --- |
 | `critical` | a host is severely short of disk space |
-| `error` | something failed (`session.failed`, `rollout.failed`, `pr.checks_failed` and the like, `daemon.config_error`, `session.prompt_cut`), a question had no answer for too long (`session.stuck` with `no_answer`), a host is severely short of CPU or memory, a sign-in ended (`auth.expired`), a cloud budget is used up |
-| `warning` | a session asks (`session.question`, `session.permission_requested`), stopped or shows no progress, a turn failed that is tried again, a host is short of something, offline or lost an agent, `pr.conflict`, `swarm.budget_hit`, `placement.queued`, `cloud.paused`, `cloud.budget`, `auth.expiring`, `control.moved` |
+| `error` | something failed (`session.failed`, `rollout.failed`, `pr.checks_failed` and the like, `daemon.config_error`, `session.prompt_cut`), a question had no answer for too long (`session.stuck` with `no_answer`), a host is severely short of CPU or memory, a sign-in ended (`auth.expired`), a node's EveryAPI quota (`auth.quota_used`) or a cloud budget is used up |
+| `warning` | a session asks (`session.question`, `session.permission_requested`), stopped or shows no progress, a turn failed that is tried again, a host is short of something, offline or lost an agent, `pr.conflict`, `swarm.budget_hit`, `placement.queued`, `cloud.paused`, `cloud.budget`, `auth.expiring`, `auth.quota_low`, `control.moved` |
 | `info` | something happened that needs nobody, such as `session.idle`, `session.phase`, `session.resolved`, `pr.merged` or `rollout.done` |
 | `debug` | how work goes in detail: `session.progress`, `session.started`, `session.finished` and most of `session.state` |
 
@@ -541,6 +542,7 @@ Only a question about pushing, opening a pull request or going on with the next 
 | `daemon.config_error`, `daemon.config_fixed` | `config.yaml` has an error, or no longer has it |
 | `auth.issued`, `auth.revoked` | a device, an MCP client or a link to the control pages was given access, or a connected host or cloud node its EveryAPI token, a deploy key or the credential of a tool (`auth.kind` is `node`); or it was taken back. The credential itself is never in an event |
 | `auth.expiring`, `auth.expired` | the sign-in to GitHub or the access of a paired device ends within three days, or ended. For a sign-in to GitHub without a known end, GitHub refusing it is the first sign |
+| `auth.quota_low`, `auth.quota_used` | the EveryAPI token of a connected host or cloud node has a quarter of its quota left, then a tenth, from which on it gets no new sessions; or nothing is left. `auth.leftUsd` and `auth.limitUsd` say how much |
 
 Error messages in them are shortened, and secrets of known formats are taken out. None has credentials.
 

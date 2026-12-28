@@ -695,6 +695,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgNodeCredentialsListReq,
 		protocol.MsgNodeCredentialsPrepareReq,
 		protocol.MsgNodeCredentialsInstallReq,
+		protocol.MsgNodeCredentialsQuotaReq,
 		protocol.MsgNodeCredentialsClearReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
