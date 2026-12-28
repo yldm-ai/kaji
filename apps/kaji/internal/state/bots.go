@@ -80,6 +80,9 @@ type BotsState struct {
 	// refreshSeq and detailsSeq number the Refresh and LoadBotDetails loads, so a slow older load never lands over a newer one: its lists were read before the change that started the newer load, such as a deleted item, and would bring that back.
 	refreshSeq atomic.Uint64
 	detailsSeq atomic.Uint64
+	// order is the last order by hand that was made here or announced by the host, and orderAt its number among writes, for a Refresh that started before. Only touched on the graph goroutine.
+	order   []string
+	orderAt uint64
 	// writes numbers the changes applied from the daemon's answers and pushes. A bot or group load notes the number when it starts and, when it lands, reapplies the item changes that came after (itemLog) and leaves the memory alone if the same bot's memory was saved after (memoryAt), so a slow load does not drop a new item, bring back a deleted one, or undo a save.
 	writes atomic.Uint64
 	// itemLog, memoryAt and memoryBot are only touched on the graph goroutine.
@@ -550,7 +553,7 @@ func (b *BotsState) Refresh() {
 	if cl == nil {
 		return
 	}
-	seq := b.refreshSeq.Add(1)
+	seq, since := b.refreshSeq.Add(1), b.writes.Load()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -563,6 +566,9 @@ func (b *BotsState) Refresh() {
 			}
 			b.app.Scope.Batch(func() {
 				if bErr == nil {
+					if b.orderAt > since {
+						placeBots(botsList, b.order)
+					}
 					b.Bots.Set(botsList)
 				}
 				if gErr == nil {

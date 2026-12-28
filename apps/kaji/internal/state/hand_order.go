@@ -57,13 +57,19 @@ func (b *BotsState) Move(id, to string) {
 	b.app.saveOrder(b.Ordering, func(ctx context.Context, cl *client.Client) error { return cl.OrderBots(ctx, next) }, b.Refresh)
 }
 
-// ApplyOrder shows the bots in the order of ids, those without a place after them.
+// ApplyOrder shows the bots in the order of ids, those without a place after them. A list asked for before has the old order, which gives way to this one (Refresh).
 func (b *BotsState) ApplyOrder(ids []string) {
+	b.order, b.orderAt = ids, b.writes.Add(1)
 	list := slices.Clone(b.Bots.GetUntracked())
+	placeBots(list, ids)
+	b.Bots.Set(list)
+}
+
+// placeBots gives each bot of list its place in ids.
+func placeBots(list []protocol.Bot, ids []string) {
 	for i := range list {
 		list[i].Order = slices.Index(ids, list[i].ID) + 1
 	}
-	b.Bots.Set(list)
 }
 
 // Names are the names of the listed prompts (tracked).

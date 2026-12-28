@@ -109,6 +109,17 @@ func TestAnAnswerComesBackWhenItsQuestionGoes(t *testing.T) {
 		t.Fatalf("the message box holds %q", box())
 	}
 	clear()
+
+	// So do files alone.
+	asks(q)
+	s.addQuestionAttachment(q.ID, "Name", protocol.SessionAttachment{Type: "uploaded_file", Name: "names.txt", Path: "names.txt"})
+	app.Settle()
+	asks()
+	if atts := s.PendingAttachments.GetUntracked(); box() != "" || len(atts) != 1 || atts[0].Name != "names.txt" {
+		t.Fatalf("the message box holds %q with %+v", box(), atts)
+	}
+	clear()
+
 	asks(q)
 	s.PickQuestionOption(q, 0, "SQLite")
 	s.SetQuestionAnswer(q, 2, "hunter2")

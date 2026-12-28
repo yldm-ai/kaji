@@ -8,6 +8,9 @@ The filters of the phone's Control tab came from what needs the user: "Needs you
 
 ## Decision
 
+- **Activity opens on Now.** Waiting and unsent work precede failures, unread results and running work. Three recent read results keep a conversation reachable just after opening it. All and search retain older work and archived sessions. Now is a selection across statuses and has no count.
+- **Workspaces keeps the checkout as its identity.** The clock opens a session list scoped to that workspace on the active computer. A local brief request includes archived sessions. Only the global session list queries linked computers. Reading a local archived session missing from the live directory fetches it by ID and keeps it archived.
+
 - **Every row has one status of the [task ledger](../architecture/2026-12-26-task-ledger.md)** (`ControlRow.Status`): running, needs input, done, failed or archived. Where the row's `AttentionKind` says something, the status follows it, so that the badge and the status never differ. A row that is settled and read has the status `protocol.TaskStatusOf(protocol.SessionHookState(...))` of the session it shows.
 - **The numbers of the five filters by status add up to that of "All".** `ControlState.Counts` counts the rows, the archive and the new conversations whose workspace is still being made. The five always show, with 0 too, and one with 0 cannot be chosen.
 - **A filter that is no status has no number.** "To send" has rows that a status counts already, and "Snoozed" has rows that are not in "All". A number beside the others would not add up.
@@ -19,6 +22,8 @@ The filters of the phone's Control tab came from what needs the user: "Needs you
 A row still is a conversation, as a workspace, an order or a bot is, and shows the session that is most urgent in it. Each archived session has a row of its own. [All sessions](2026-12-27-a-phone-lists-every-session.md) has a row for every session. Its categories come from `protocol.SessionHookState` too, and in the same way, so a session has the same status on both pages.
 
 ## Alternatives considered
+
+- **Open on All.** Old read results and archives can fill the first screen and turn Activity into another project directory. Removing those rows from All would break the status totals and the route back to old results.
 
 - **Leave the statuses to All sessions**: Control stays as it is. It is the first page of the phone, and its numbers would go on to leave out what is done and read.
 - **Hide the filters without rows, as before**: takes less room. Whoever sees no "Failed" does not know whether nothing failed or the page does not say so.
@@ -38,5 +43,7 @@ A row still is a conversation, as a workspace, an order or a bot is, and shows t
 - What `ControlState.Counts` returns is shared by all readers and must not be changed. `controlPage.counts` changes a copy.
 
 ## Verification
+
+The phone tests cover the order and size of Now, queued work, matching workspace IDs on different computers and opening an archived session before the live directory has seen it. The history test opens the file browser from that same workspace.
 
 `TestControlCountsAddUp` in `apps/kaji/internal/state` has a row of every kind and compares each number with the rows under its filter. `control_archive_test.go` there covers hosts, moved tasks and hosts that do not answer. `TestControlRowsSayTheirStatus` and `TestControlCountsStayWhileTheHostIsAway` in `apps/kaji/internal/ui/mobile/pages` read the filters and the rows on the page.

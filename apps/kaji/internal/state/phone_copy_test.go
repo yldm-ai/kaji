@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +208,93 @@ func TestPhoneForgetsWhatItKept(t *testing.T) {
 		})
 		gone(t, dir, s, app)
 	})
+}
+
+// A phone that starts with the switch off deletes what an earlier run may have left behind.
+func TestPhoneStartsWithoutKeeping(t *testing.T) {
+	addr, _, _ := deafHost(t, "127.0.0.1:0")
+	dir := t.TempDir()
+	left := filepath.Join(dir, "far", "list.json")
+	if err := os.MkdirAll(filepath.Dir(left), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(left, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, app := startKeepingPhoneWith(t, dir, "far", []HostEntry{{ID: "far", Name: "Studio", URL: "ws://" + addr + "/ws"}}, map[string]any{"kaji.keepConversations": false})
+	app.WaitUntil(10*time.Second, func() bool { return len(keptFiles(t, dir)) == 0 })
+
+	// The computers may change while the files are still being deleted, which goes on beside the interface.
+	k := s.PhoneCopy
+	k.mu.Lock()
+	app.Post(func() { k.start(s.Scope) })
+	k.mu.Unlock()
+	for i := range 50 {
+		app.Post(func() { s.Hosts.Set([]HostEntry{{ID: "far", Name: strconv.Itoa(i)}}) })
+	}
+	app.WaitUntil(10*time.Second, func() bool { return k.epoch("far") == 2 })
+}
+
+// What the phone kept of a conversation says nothing about a notification that came after: that one stays until its computer tells that the conversation waits for nothing.
+func TestNotificationsOutliveTheCopy(t *testing.T) {
+	d, owner := startPairingDaemon(t)
+	_, ag := startTalk(t, owner)
+	told(t, owner, ag, "Rename the parser")
+	address := strings.TrimSuffix(strings.TrimPrefix(d.WSURL(), "ws://"), "/ws")
+	far := startSwitchedHost(t)
+	far.target.Store(&address)
+	host, dir := HostEntry{ID: "far", Name: "Studio", URL: "ws://" + far.addr + "/ws"}, t.TempDir()
+	first, app := readOnce(t, dir, host, ag, "Rename the parser")
+	if _, err := owner.ClearSessionAttention(t.Context(), ag); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitUntil(10*time.Second, func() bool { return !first.Sessions.GetUntracked()[0].AttentionRequired })
+	app.Post(first.PhoneCopy.write)
+	app.WaitUntil(10*time.Second, func() bool {
+		l, ok := first.PhoneCopy.readList("far")
+		return ok && len(l.Sessions) == 1 && !l.Sessions[0].AttentionRequired
+	})
+
+	far.target.Store(nil)
+	id := protocol.SessionNotificationID(ag)
+	s, app := startKeepingPhoneWith(t, dir, "far", []HostEntry{host}, nil, func(a *nsgotest.App) {
+		a.NotificationPermission = core.NotificationsGranted
+		a.Notifications = []core.Notification{{ID: id, Title: "Rename the parser"}}
+	})
+	app.WaitUntil(20*time.Second, func() bool {
+		return s.ConnStatus.GetUntracked() == "error" || s.ConnStatus.GetUntracked() == "disconnected"
+	})
+	if len(s.Sessions.GetUntracked()) != 1 {
+		t.Fatalf("%d conversations show", len(s.Sessions.GetUntracked()))
+	}
+	if !slices.Contains(noticeIDs(app.Notifications), id) {
+		t.Fatal("the copy withdrew a notification that came after it")
+	}
+	far.target.Store(&address)
+	go s.ConnectHost(host)
+	app.WaitUntil(20*time.Second, func() bool { return !slices.Contains(noticeIDs(app.Notifications), id) })
+}
+
+// A conversation taken out of the archive is kept again, though nothing was said in it since.
+func TestAnUnarchivedConversationIsKeptAgain(t *testing.T) {
+	d, owner := startPairingDaemon(t)
+	_, ag := startTalk(t, owner)
+	told(t, owner, ag, "Rename the parser")
+	dir := t.TempDir()
+	s, app := readOnce(t, dir, HostEntry{ID: "far", Name: "Studio", URL: d.WSURL()}, ag, "Rename the parser")
+	for _, archived := range []bool{true, false} {
+		if _, err := owner.ArchiveSession(t.Context(), ag, archived); err != nil {
+			t.Fatal(err)
+		}
+		app.WaitUntil(10*time.Second, func() bool {
+			return slices.ContainsFunc(s.Sessions.GetUntracked(), func(a protocol.SessionSnapshot) bool { return a.ID == ag && !a.Archived }) != archived
+		})
+		app.Post(s.PhoneCopy.write)
+		app.WaitUntil(10*time.Second, func() bool {
+			_, kept := s.PhoneCopy.readChat("far", ag)
+			return kept != archived
+		})
+	}
 }
 
 // Of a conversation the phone keeps the finished messages alone, without what goes with them and without keys.

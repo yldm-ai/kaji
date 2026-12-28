@@ -34,7 +34,7 @@ import (
 const controlQueued state.ControlFilter = "queued"
 
 const (
-	// controlQuiet is how many rows a page has at most to leave out the filters and give each row more lines.
+	// controlQuiet is the maximum row count for longer previews.
 	controlQuiet = 8
 	// controlTurn is how long after a page came or went choosing the tab still belongs to that, and does not scroll.
 	controlTurn = 300 * time.Millisecond
@@ -51,7 +51,7 @@ func NewPhoneStudio(cx *core.Scope, app *state.AppState) *orderui.PhoneStudio {
 	return s
 }
 
-// PhoneControl is the Control tab: what waits for a decision as cards, and everything that works for the user as conversations under them.
+// PhoneControl is the Activity tab, with decisions above the cross-computer feed.
 func PhoneControl(cx *core.Scope, app *state.AppState, _ *orderui.PhoneStudio) core.Node {
 	return phone.TabPage(cx, func(cx *core.Scope) core.Node { return newControlPage(cx, app).render(cx) })
 }
@@ -87,7 +87,7 @@ type controlAsk struct {
 	Query     string
 }
 
-// controlPage is the mounted Control tab.
+// controlPage is the mounted Activity tab.
 type controlPage struct {
 	cx     *core.Scope
 	app    *state.AppState
@@ -156,37 +156,72 @@ func (c *controlPage) wanted() controlView {
 		v.Rows = c.queued()
 	} else {
 		v.Rows = ctl.Threads()
-		if filter == state.ControlAll || filter == state.ControlArchived {
+		if filter == state.ControlNow {
+			v.Rows = c.activity(v.Rows)
+		} else if filter == state.ControlAll || filter == state.ControlArchived {
 			v.Rows, v.More = c.cutArchive(append(v.Rows, ctl.Archive.Get()...))
 		}
 	}
-	if filter == state.ControlAll || v.Stacked {
+	if filter == state.ControlNow || filter == state.ControlAll || v.Stacked {
 		v.Deck = ctl.Deck.Get()
 		v.Alerts = c.app.AutomationAlerts()
 		v.Pressure = hostview.PressureShown(c.app)
 	}
 	v.Tasks = c.tasks(filter)
-	busy := ctl.Waiting()+counts[state.ControlFailed]+counts[controlQueued] > 0 || counts[state.ControlAll]-counts[state.ControlArchived] > controlQuiet
-	v.Dense = busy || filter != state.ControlAll || counts[state.ControlSnoozed] > 0
+	busy := ctl.Waiting()+counts[state.ControlFailed]+counts[controlQueued] > 0 || len(v.Rows)+len(v.Tasks) > controlQuiet
+	v.Dense = busy || filter != state.ControlNow || counts[state.ControlSnoozed] > 0
 	if counts[state.ControlAll] > 0 || v.Dense {
-		v.Chips = append([]state.ControlFilter{state.ControlAll}, state.ControlStatuses...)
+		v.Chips = append([]state.ControlFilter{state.ControlNow}, state.ControlStatuses...)
+		v.Chips = append(v.Chips, state.ControlAll)
 		for _, f := range []state.ControlFilter{controlQueued, state.ControlSnoozed} {
 			if f == filter || counts[f] > 0 {
 				v.Chips = append(v.Chips, f)
 			}
 		}
 	}
-	if !busy && filter == state.ControlAll && len(v.Deck) == 0 && len(v.Alerts) == 0 && !v.Away {
+	if !busy && filter == state.ControlNow && counts[state.ControlArchived] == 0 && len(v.Rows)+len(v.Tasks)+len(v.Deck)+len(v.Alerts) == 0 && !v.Away {
 		v.Near = c.near()
 	}
 	return v
+}
+
+// activity keeps urgent work above progress, then shows the three latest read results. Rank indices so moving a row never copies its entire session during sorting.
+func (c *controlPage) activity(rows []state.ControlRow) []state.ControlRow {
+	const recent = 3
+	var waiting, failed, unread, running, read []int
+	for i := range rows {
+		r := &rows[i]
+		switch {
+		case r.Status == protocol.TaskNeedsInput || c.unsent(*r) != "":
+			waiting = append(waiting, i)
+		case r.Status == protocol.TaskFailed:
+			failed = append(failed, i)
+		case r.Kind == state.AttentionReady:
+			unread = append(unread, i)
+		case r.Status == protocol.TaskRunning:
+			running = append(running, i)
+		case r.Status == protocol.TaskDone:
+			at, _ := slices.BinarySearchFunc(read, i, func(a, b int) int { return rows[b].At.Compare(rows[a].At) })
+			if at < recent {
+				read = slices.Insert(read, at, i)
+				read = read[:min(recent, len(read))]
+			}
+		}
+	}
+	out := make([]state.ControlRow, 0, len(waiting)+len(failed)+len(unread)+len(running)+len(read))
+	for _, group := range [][]int{waiting, failed, unread, running, read} {
+		for _, i := range group {
+			out = append(out, rows[i])
+		}
+	}
+	return out
 }
 
 // tasks are the new conversations without a workspace under filter f.
 func (c *controlPage) tasks(f state.ControlFilter) []state.HomeDispatch {
 	h := c.app.Home
 	return slices.DeleteFunc(slices.Clone(h.Dispatches()), func(d state.HomeDispatch) bool {
-		return f != state.ControlAll && f != state.ControlStatus(h.DispatchStatus(d))
+		return f != state.ControlNow && f != state.ControlAll && f != state.ControlStatus(h.DispatchStatus(d))
 	})
 }
 
@@ -515,7 +550,7 @@ func (c *controlPage) bell(cx *core.Scope) core.Node {
 
 func (c *controlPage) chips(cx *core.Scope) core.Node {
 	names := map[state.ControlFilter]func(*core.Scope) string{
-		controlQueued: locales.PhControlQueued, state.ControlAll: locales.PhControlAll, state.ControlWaiting: locales.PhControlWaiting, state.ControlRunning: locales.PhControlRunning,
+		state.ControlNow: locales.PhControlNow, controlQueued: locales.PhControlQueued, state.ControlAll: locales.PhControlAll, state.ControlWaiting: locales.PhControlWaiting, state.ControlRunning: locales.PhControlRunning,
 		state.ControlDone: locales.PhControlFinished, state.ControlFailed: locales.PhControlFailed, state.ControlArchived: locales.PhSpaceArchived, state.ControlSnoozed: locales.PhControlSnoozed,
 	}
 	return phone.Chips(cx, "control-chips", func() []phone.Chip {
@@ -524,7 +559,7 @@ func (c *controlPage) chips(cx *core.Scope) core.Node {
 		for _, f := range c.view().Chips {
 			chip := phone.Chip{ID: cmp.Or(string(f), "all"), Text: names[f](cx)}
 			// What is to be sent is counted by its status too, and what is snoozed is not in the list. Beside the others a number of theirs would not add up.
-			if f != controlQueued && f != state.ControlSnoozed {
+			if f != state.ControlNow && f != controlQueued && f != state.ControlSnoozed {
 				chip.Count, chip.Counted, chip.Waits = counts[f], true, f == state.ControlWaiting
 			}
 			out = append(out, chip)
@@ -604,8 +639,14 @@ func (c *controlPage) empty(cx *core.Scope) core.Node {
 	app := c.app
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		switch {
-		case c.searching.Get() || c.filter() != state.ControlAll:
+		case c.searching.Get() || c.filter() != state.ControlNow:
 			return core.View{TestID: "control-nothing", Style: core.Style{Padding: core.Symmetric(28, phone.Inset), AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return locales.PhControlNothing(cx) }, phone.TypeBody, c.colors.Muted, 0)}}
+		case app.Control.Counts()[state.ControlArchived] > 0:
+			return core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.Symmetric(28, phone.Inset)}, Children: []core.Node{
+				phone.TextAction(cx, "control-open-archive", func() string {
+					return locales.PhSpaceArchived(cx) + " · " + strconv.Itoa(app.Control.Counts()[state.ControlArchived])
+				}, func() { app.Control.Filter.Set(state.ControlArchived) }),
+			}}
 		case !phone.Online(app):
 			return phone.Unreached(cx, app)
 		case len(app.Projects.Get()) == 0 && len(app.Providers.Get()) > 0:

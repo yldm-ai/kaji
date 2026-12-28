@@ -22,7 +22,7 @@ The sidebar listed the workspaces of all other computers in one list under "Othe
 
 - `kaji.sidebarCollapsed` holds `host:<id>` for a computer the user folded and `host-open:<id>` for one they opened, as the default depends on how many there are.
 - Drafts and open files are kept per computer, as with every switch: text typed for the computer the user leaves is there again on the way back.
-- Computers linked only through the active daemon are not listed, as before: the app has no saved entry to switch to.
+- The desktop sidebar does not list computers linked only through the active daemon. The phone does since [Spaces lists the whole fleet](../bug-fix/2026-12-29-spaces-on-the-phone-lists-the-whole-fleet.md).
 
 ## Verification
 
