@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -127,15 +128,15 @@ func runForgeCLIInput(ctx context.Context, cwd, bin string, stdin []byte, args .
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := runForgeCommand(ctx, cmd); err != nil {
+	stdout, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := stdout.Err(runForgeCommand(ctx, cmd)); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())
 		}
-		if msg == "" {
+		if msg == "" || errors.Is(err, gitbin.ErrLongAnswer) {
 			msg = err.Error()
 		}
 		return stdout.String(), fmt.Errorf("%s %s: %s", bin, redactForgeArgs(args), msg)

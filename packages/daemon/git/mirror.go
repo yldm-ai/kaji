@@ -3,7 +3,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -85,9 +84,9 @@ func streamGit(ctx context.Context, cwd string, w io.Writer, args ...string) err
 	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = gitEnv()
-	var stderr bytes.Buffer
+	stderr := &gitbin.Messages{}
 	cmd.Stdout = w
-	cmd.Stderr = &stderr
+	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
 		return &gitCmdError{args: args, stderr: stderr.String(), err: err}
 	}
