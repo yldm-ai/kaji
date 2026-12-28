@@ -19,5 +19,4 @@
     "MAX_PAGE_BYTES": 4194304,
     "MAX_DAYS": 90,
   },
-  "secrets": { "required": ["OPERATOR_KEY", "HASH_KEY"] },
 }
