@@ -41,6 +41,7 @@ type phoneFiles struct {
 	// tools is the open file's menu, and outlined shows the outline of the document in it.
 	tools, outlined *core.Signal[bool]
 	outline         *workspace.DocumentOutline
+	picks           filePicks
 	// places are where the lists of the folders were left, that of the files found under foundPlace.
 	places map[string]core.Point
 }
@@ -53,7 +54,7 @@ func phoneFilesPage(cx *core.Scope, app *state.AppState) core.Node {
 	text := func() *core.Signal[string] { return core.NewSignal(cx, "") }
 	f := &phoneFiles{app: app, colors: phone.ColorsOf(cx), listing: flag(app.OpenFilePath.GetUntracked() == ""), listed: flag(false), dir: text(),
 		entries: core.NewSignalFunc(cx, map[string][]protocol.FileEntry{}, nil), searching: flag(false), query: text(), found: core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil), answered: text(),
-		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), tools: flag(false), outlined: flag(false), outline: workspace.NewDocumentOutline(cx, app), places: map[string]core.Point{}}
+		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), tools: flag(false), outlined: flag(false), outline: workspace.NewDocumentOutline(cx, app), picks: newFilePicks(cx), places: map[string]core.Point{}}
 	f.outline.Separate = cx.Env().Idiom() == core.IdiomPhone
 	f.follow(cx)
 	workspace.QuoteBar.Provide(cx, func(selected func() bool, quote func()) core.Node {
@@ -69,6 +70,7 @@ func phoneFilesPage(cx *core.Scope, app *state.AppState) core.Node {
 	phone.InPage(cx, func() bool { return f.listing.Get() && !f.listed.Get() && open() }, func() { f.listing.Set(false) })
 	phone.InPage(cx, func() bool { return list() && f.dir.Get() != "" && (f.listed.Get() || !open()) }, func() { f.enter(f.above(f.dir.GetUntracked())) })
 	phone.InPage(cx, f.searching.Get, f.endSearch)
+	phone.InPage(cx, f.picks.on.Get, f.picks.end)
 	return core.View{TestID: "pane-editor", Style: phone.Fill, Children: []core.Node{
 		core.Show{When: list, Then: f.folder, Else: f.file},
 		f.sheets(cx),
@@ -90,21 +92,37 @@ func (f *phoneFiles) follow(cx *core.Scope) {
 		app.SelectedWorkspaceID.Get()
 		cx.Untrack(func() {
 			f.dir.Set("")
+			f.picks.end()
 			clear(f.places)
 			f.entries.Set(map[string][]protocol.FileEntry{})
 			f.endSearch()
 		})
 	})
 	// The workspace's list changes with every refresh of the checkout, so the folder stays live while a session works.
+	// told says that the user knows the folder at cannot be read: one that was deleted fails again with every refresh, until it can be read or another is opened.
+	at, told := "", false
 	cx.Effect(func() {
 		app.WorkspaceFiles.Get()
 		dir := f.dir.Get()
+		if folder := app.SelectedWorkspaceID.GetUntracked() + ":" + dir; folder != at {
+			at, told = folder, false
+		}
+		folder := at
 		if !f.listing.Get() && app.OpenFilePath.Get() != "" || !phone.Online(app) {
 			return
 		}
 		f.call(cx, func(ctx context.Context, cl *client.Client, cwd string) (func(), error) {
 			list, err := cl.ListFiles(ctx, cwd, dir)
-			return func() { f.put(dir, list) }, err
+			return func() {
+				if err == nil {
+					f.put(dir, list)
+				} else if folder == at && !told {
+					app.NotifyError(err.Error())
+				}
+				if folder == at {
+					told = err != nil
+				}
+			}, nil
 		})
 	})
 	cx.Effect(func() {
@@ -200,6 +218,10 @@ func (f *phoneFiles) open(e protocol.FileEntry) {
 		f.enter(e.Path)
 		return
 	}
+	if f.picks.on.GetUntracked() {
+		f.picks.toggle(e)
+		return
+	}
 	f.listed.Set(true)
 	f.app.OpenFile(e.Path)
 	if f.app.OpenFilePath.GetUntracked() == e.Path {
@@ -239,6 +261,9 @@ func (f *phoneFiles) folder(cx *core.Scope) core.Node {
 			return toolDetail(app)()
 		}, Lined: true, Back: phone.Back(cx, app), Trailing: core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.NoShrink}, Children: []core.Node{
 			phone.IconButton{TestID: "explorer-filter", Icon: lucide.Search, Label: reviewdata.Saying(cx, locales.ExplorerFilterFiles), OnPress: func() { f.searching.Set(true) }},
+			phone.IconButton{TestID: "explorer-select", Icon: lucide.CircleCheck, Label: reviewdata.Saying(cx, locales.ShellSelect), Disabled: func() bool {
+				return f.picks.on.Get() || !slices.ContainsFunc(list(), func(e protocol.FileEntry) bool { return !e.IsDir })
+			}, OnPress: func() { f.picks.start() }},
 		}}},
 		phone.OfflineBar(cx, app),
 		core.Show{When: f.searching.Get, Then: func(cx *core.Scope) core.Node {
@@ -274,6 +299,7 @@ func (f *phoneFiles) folder(cx *core.Scope) core.Node {
 			}
 			return files
 		}),
+		core.Show{When: f.picks.on.Get, Then: f.pickBar},
 	}}
 }
 
@@ -292,9 +318,9 @@ func (f *phoneFiles) row(cx *core.Scope, e func() protocol.FileEntry) core.Node 
 		return parentFolder(e().Path)
 	}
 	return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 4}}, Children: []core.Node{
-		base.Button{TestID: "explorer-entry-" + first.Name, LabelFunc: func() string { return phone.Spoken(e().Name, where(), gitStateLabel(cx, e().GitState)) }, OnPress: func(core.PressEvent) { f.open(core.Untracked(cx, e)) }, OnLongPress: func(core.PressEvent) { f.about(core.Untracked(cx, e)) },
+		base.Button{TestID: "explorer-entry-" + first.Name, LabelFunc: func() string { return phone.Spoken(e().Name, where(), gitStateLabel(cx, e().GitState)) }, OnPress: func(core.PressEvent) { f.open(core.Untracked(cx, e)) }, Selected: func() bool { return f.picks.has(e().Path) }, OnLongPress: func(core.PressEvent) { f.about(core.Untracked(cx, e)) },
 			Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(48), Padding: core.Edges{Left: phone.Inset, Top: 5, Bottom: 5}}), StyleFunc: phone.Pressed(cx), Children: []core.Node{
-				theme.Icon(icon, 21, colors.Muted),
+				core.Show{When: func() bool { return f.picks.on.Get() && !first.IsDir }, Then: func(cx *core.Scope) core.Node { return f.picks.mark(cx, first.Path) }, Else: func(*core.Scope) core.Node { return theme.Icon(icon, 21, colors.Muted) }},
 				core.View{Style: phone.Grow, Children: []core.Node{
 					phone.Label(func() string { return e().Name }, phone.TypeLabel, colors.Text, 1),
 					core.Show{When: func() bool { return where() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(where, phone.TypeMeta, colors.Faint, 1) }},
@@ -335,14 +361,20 @@ func (f *phoneFiles) about(e protocol.FileEntry) {
 	f.menu.Set(true)
 }
 
-// attach puts a file in the next message.
-func (f *phoneFiles) attach(cx *core.Scope, e protocol.FileEntry) {
-	app, full := f.app, e.Path
-	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
-		full = state.FullPath(*ws, e.Path)
-	}
+// attach puts files in the next message.
+func (f *phoneFiles) attach(cx *core.Scope, files ...protocol.FileEntry) {
+	app := f.app
+	ws := core.Untracked(cx, app.SelectedWorkspace)
 	app.PendingAttachments.Update(func(prev []protocol.SessionAttachment) []protocol.SessionAttachment {
-		return append(slices.Clone(prev), protocol.SessionAttachment{Type: "file", Name: path.Base(e.Path), Path: full})
+		next := slices.Clone(prev)
+		for _, e := range files {
+			full := e.Path
+			if ws != nil {
+				full = state.FullPath(*ws, e.Path)
+			}
+			next = append(next, protocol.SessionAttachment{Type: "file", Name: path.Base(e.Path), Path: full})
+		}
+		return next
 	})
 	app.ActivePane.Set(state.PaneChat)
 }
@@ -358,6 +390,8 @@ func (f *phoneFiles) entryRows(cx *core.Scope) core.Node {
 			return phone.Actions(cx,
 				row("explorer-attach", lucide.Paperclip, locales.ExplorerAttachChat, offline, func(e protocol.FileEntry) { f.attach(cx, e) }),
 				row("explorer-save", lucide.Download, locales.ExplorerSaveToDevice, offline, f.app.SaveFileHere),
+				row("explorer-share", lucide.Share, locales.ExplorerShare, offline, func(e protocol.FileEntry) { f.app.ShareFiles([]protocol.FileEntry{e}) }),
+				row("explorer-pick", lucide.CircleCheck, locales.ShellSelect, nil, func(e protocol.FileEntry) { f.picks.start(e) }),
 			)
 		}},
 		phone.Actions(cx, row("explorer-copy-path", lucide.Copy, locales.ExplorerCopyPath, nil, func(e protocol.FileEntry) { cx.SetClipboard(e.Path); cx.PlayHaptic(core.HapticLight) })),

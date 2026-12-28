@@ -66,6 +66,26 @@ func (w *sessionWatch) handlers() client.EventHandlers {
 	}
 }
 
+// watchEach passes the events of one connection on to each of watches, for sessions that are waited for at the same time.
+func watchEach(watches []*sessionWatch) client.EventHandlers {
+	each := make([]client.EventHandlers, len(watches))
+	for i, w := range watches {
+		each[i] = w.handlers()
+	}
+	return client.EventHandlers{
+		OnSessionUpdate: func(s protocol.SessionSnapshot) {
+			for _, h := range each {
+				h.OnSessionUpdate(s)
+			}
+		},
+		OnDisconnect: func(err error) {
+			for _, h := range each {
+				h.OnDisconnect(err)
+			}
+		},
+	}
+}
+
 // drain returns queued events and the disconnect error, if any.
 func (w *sessionWatch) drain() ([]watchEvent, error) {
 	w.mu.Lock()

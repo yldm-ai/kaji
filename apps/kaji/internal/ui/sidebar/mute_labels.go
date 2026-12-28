@@ -13,6 +13,6 @@ import (
 func rowMuteMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
 	id := core.Untracked(cx, item).ID
 	return shellkit.MuteMenu(cx, "ws-menu-mute-"+id,
-		func() bool { return item().IsMuted(time.Now()) },
+		shellkit.WorkspaceMuted(cx, item),
 		func(muted bool, until *time.Time) { app.SetWorkspaceMute(id, muted, until) })
 }

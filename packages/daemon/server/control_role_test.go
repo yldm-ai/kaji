@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -295,6 +296,54 @@ func TestThereIsOneControlComputer(t *testing.T) {
 	follow(d[1], d[2], d[3])
 	d[0].start(t)
 	follow(d[1], d[0], d[2], d[3])
+}
+
+// The receiver of the former control computer hears once that the control moved and where to, also when that computer was away meanwhile. Otherwise its readers wait for events that never come.
+func TestTheFormerControlComputerTellsItsReceiver(t *testing.T) {
+	for _, away := range []bool{false, true} {
+		t.Run(fmt.Sprint("away=", away), func(t *testing.T) {
+			t.Parallel()
+			recv := newReceiverBench(t)
+			d := startFleet(t, 2)
+			if _, err := d[0].cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
+				// A list of events does not leave it out.
+				c.ControlCenter = protocol.ControlCenterConfig{Enabled: true, WebhookURL: recv.url, Events: []string{protocol.HookSessionQuestion}}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			d[0].add(t, "b", d[1])
+			wantMesh(t, d...)
+			d[0].control.tick(time.Now())
+			waitFor(t, 20*time.Second, "the role", func() bool { return d[0].control.on() && !d[1].isControl() })
+			if away {
+				d[0].Close()
+			}
+			if _, err := d[1].cl.ControlPromote(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if away {
+				d[0].start(t)
+			}
+			moved := recv.waitType(protocol.HookControlMoved)
+			if moved.Control == nil || moved.Control.ServerID != d[1].ServerID() || moved.ServerID != d[0].ServerID() || moved.Severity != protocol.SeverityWarning {
+				t.Errorf("event %+v, control %+v", moved, moved.Control)
+			}
+			if !strings.HasPrefix(moved.Summary, "The control moved to "+moved.Control.Name+". ") {
+				t.Errorf("summary %q", moved.Summary)
+			}
+			// Later changes of the hosts say it no second time.
+			d[0].control.hostsChanged()
+			d[0].control.tick(time.Now())
+			waitFor(t, 5*time.Second, "the events to be delivered", func() bool { return d[0].control.sender.Delivery().Waiting == 0 })
+			n := 0
+			for _, body := range recv.bodies() {
+				n += strings.Count(body, `"type":"control.moved"`)
+			}
+			if n != 1 {
+				t.Errorf("told %d times", n)
+			}
+		})
+	}
 }
 
 // Promoting a computer turns its control center on. That is no second choice, which would take the role back from one that was promoted right after it.

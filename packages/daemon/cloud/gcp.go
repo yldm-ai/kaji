@@ -200,9 +200,14 @@ func (g gcpCloud) Create(ctx context.Context, r Request) error {
 	if err != nil {
 		return err
 	}
-	// A zone without capacity accepts the request and fails the operation.
+	return g.wait(ctx, r.Spec.Zone, op)
+}
+
+// wait returns once an operation is done, with its error: a zone without capacity accepts the request and fails the operation.
+func (g gcpCloud) wait(ctx context.Context, zone string, op *compute.Operation) error {
 	for op.Status != "DONE" {
-		if op, err = g.compute.ZoneOperations.Wait(g.project, r.Spec.Zone, op.Name).Context(ctx).Do(); err != nil {
+		var err error
+		if op, err = g.compute.ZoneOperations.Wait(g.project, zone, op.Name).Context(ctx).Do(); err != nil {
 			return err
 		}
 	}
@@ -275,7 +280,11 @@ func (g gcpCloud) Find(ctx context.Context, r Request) (*Machine, error) {
 	if i.Labels[nodeTag] != r.NodeID {
 		return nil, nil
 	}
-	m := &Machine{}
+	// TERMINATED is what Google calls a machine that is stopped and keeps its disk.
+	m := &Machine{Stopped: i.Status == "PENDING_STOP" || i.Status == "STOPPING" || i.Status == "TERMINATED"}
+	if m.Stopped {
+		return m, nil // it gives up its address
+	}
 	for _, n := range i.NetworkInterfaces {
 		for _, a := range n.AccessConfigs {
 			m.Address = cmp.Or(m.Address, a.NatIP)
@@ -294,4 +303,26 @@ func (g gcpCloud) Destroy(ctx context.Context, r Request) error {
 		return nil
 	}
 	return err
+}
+
+// Stop asks for the stop and does not wait for it, which can take minutes.
+func (g gcpCloud) Stop(ctx context.Context, r Request) error {
+	m, err := g.Find(ctx, r)
+	if err != nil || m == nil || m.Stopped {
+		return err
+	}
+	_, err = g.compute.Instances.Stop(g.project, r.Spec.Zone, r.resourceName()).Context(ctx).Do()
+	return err
+}
+
+func (g gcpCloud) Start(ctx context.Context, r Request) error {
+	m, err := g.Find(ctx, r)
+	if err != nil || m == nil || !m.Stopped {
+		return err
+	}
+	op, err := g.compute.Instances.Start(g.project, r.Spec.Zone, r.resourceName()).Context(ctx).Do()
+	if err != nil {
+		return err
+	}
+	return g.wait(ctx, r.Spec.Zone, op)
 }

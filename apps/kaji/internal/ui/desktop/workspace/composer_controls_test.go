@@ -9,7 +9,9 @@ import (
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -94,5 +96,82 @@ func TestComposerSaysWhatReturnDoes(t *testing.T) {
 		if got := app.Find("id:composer-config-face >> text:/^Harbor/").Text; got != tc.want {
 			t.Errorf("model %s, thinking %q: the chip says %q, want %q", tc.model, tc.thinking, got, tc.want)
 		}
+	}
+}
+
+// TestDesktopSessionStart exercises the same conversation column and dock at two widths.
+func TestDesktopSessionStart(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Workspaces.Set([]protocol.Workspace{{ID: "harbor", Title: "Harbor", Cwd: "/projects/harbor"}})
+		s.SelectedWorkspaceID.Set("harbor")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneChat)
+		s.ComposerProvider.Set("claude")
+		s.ExplorerOpen.Set(false)
+		s.ExplorerTab.Set("ports")
+		conv := chat.NewConversationState(cx)
+		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
+		return dragdrop.Area{Children: []core.Node{
+			documentTabs(cx, s, c),
+			chatPane(cx, s, c),
+			ComposerDock(cx, s, conv, func() bool { return true }, func() bool { return false }, nil),
+		}}
+	}, nsgotest.Size(760, 720), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:session-composer-input", 5*time.Second)
+	app.Settle()
+	app.Screenshot("session-start/01-workspace")
+	const files, terminal = "id:session-start-files", "id:session-start-terminal"
+	if got := app.Find("id:session-start-folder").Text; got != "/projects/harbor" {
+		t.Fatalf("new session folder is %q", got)
+	}
+	app.Press(files)
+	app.Post(func() {
+		if !s.ExplorerOpen.GetUntracked() || s.ExplorerTab.GetUntracked() != "files" {
+			t.Error("Files did not open the workspace file tree")
+		}
+	})
+	app.Settle()
+	app.Press(files)
+	app.Press(terminal)
+	app.Post(func() {
+		if s.ExplorerOpen.GetUntracked() || s.Shell.TerminalDock.GetUntracked() != "harbor" {
+			t.Error("the tools did not follow the active workspace")
+		}
+	})
+	app.Settle()
+	app.Press(terminal)
+	app.Post(func() {
+		if s.Shell.TerminalDock.GetUntracked() != "" {
+			t.Error("second press left the terminal open")
+		}
+		s.Shell.ToggleTool(state.ToolTerminalDock)
+	})
+	app.Settle()
+	if app.Exists(terminal) {
+		t.Fatal("a hidden terminal still appears on the new session page")
+	}
+	app.Post(func() { s.Shell.ToggleTool(state.ToolTerminalDock) })
+	app.Post(func() { s.ComposerProvider.Set("demo") })
+	app.Settle()
+	app.Screenshot("session-start/02-demo")
+	app.Resize(330, 620)
+	app.Settle()
+	app.Screenshot("session-start/03-narrow")
+	box := app.Find("id:session-composer-input").WindowFrame()
+	for _, id := range []string{files, terminal, "id:session-start-folder"} {
+		r := app.Find(id).WindowFrame()
+		if r.Origin.X < 0 || r.Origin.X+r.Size.Width > 330 || r.Origin.Y+r.Size.Height > box.Origin.Y {
+			t.Fatalf("%s is outside the narrow conversation: %+v", id, r)
+		}
+	}
+	app.Find("text:Inspect project structure")
+	app.Type("id:session-composer-input", "Keep my draft")
+	app.Press(files)
+	app.Settle()
+	if got := app.Find("id:session-composer-input").Text; got != "Keep my draft" {
+		t.Fatalf("opening files left draft %q", got)
 	}
 }

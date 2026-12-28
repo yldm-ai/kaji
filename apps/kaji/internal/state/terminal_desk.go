@@ -239,7 +239,7 @@ func terminalSettings(cx *core.Scope, s *AppState) workspace.Settings {
 			Exited: locales.TerminalExited(cx), Restart: locales.TerminalRestart(cx), ConnectionLost: locales.TerminalConnectionLost(cx), Reconnecting: locales.TimelineReconnecting(cx), Reconnect: locales.PhoneReconnect(cx),
 		},
 	}
-	s.TerminalLook.Get().apply(&st)
+	s.TerminalLook.Get().inScheme(s).apply(&st)
 	return st
 }
 

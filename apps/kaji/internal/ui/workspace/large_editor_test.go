@@ -17,6 +17,7 @@ func TestLargeEditor(t *testing.T) {
 	var stopped int
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s := state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
+		s.UseWorkbench()
 		draft, about = core.NewSignal(cx, ""), core.NewSignal(cx, "a")
 		focused := core.NewSignal(cx, false)
 		ref := &core.Ref{}
@@ -24,6 +25,7 @@ func TestLargeEditor(t *testing.T) {
 		cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, func() { stopped++ })
 		return core.View{Children: []core.Node{
 			large.Escape(focused.Get),
+			large.ResizeHandle(cx, s, "box-resize", ref),
 			chat.Composer{
 				TestID: "box", Ref: ref, Draft: draft.Get, OnDraftChange: large.Typed(draft.Set),
 				EditorHeight: large.Height(cx), SubmitBehaviorFunc: large.ReturnKey(cx, s),
@@ -44,6 +46,24 @@ func TestLargeEditor(t *testing.T) {
 		}
 	}
 	is("at first", false)
+	const grip = "id:box-resize"
+	app.Pan(grip, core.Point{Y: -16}, core.Point{Y: -80})
+	app.Settle()
+	if h := app.Find(editor).Bounds().Size.Height; h != small+80 {
+		t.Fatalf("drag from %v by 80 gave %v", small, h)
+	}
+	app.Press(button)
+	is("expanded after drag", true)
+	app.Key("escape")
+	app.Settle()
+	if h := app.Find(editor).Bounds().Size.Height; h != small+80 {
+		t.Fatalf("Escape lost the manual height: %v", h)
+	}
+	app.DoublePress(grip)
+	app.Settle()
+	if h := app.Find(editor).Bounds().Size.Height; h != small {
+		t.Fatalf("double press left height %v, want %v", h, small)
+	}
 
 	app.Press(button)
 	is("opened", true)
@@ -74,10 +94,14 @@ func TestLargeEditor(t *testing.T) {
 	app.Post(func() { draft.Set("") })
 	is("once the message is sent", false)
 
+	app.Pan(grip, core.Point{Y: -60})
 	app.Press(button)
 	is("opened again", true)
 	app.Post(func() { about.Set("b") })
 	is("for another session", false)
+	if h := app.Find(editor).Bounds().Size.Height; h != small {
+		t.Fatalf("the next session inherited height %v, want %v", h, small)
+	}
 }
 
 // A large box leaves what stands beside its editor in view in a column that is much lower than the window, also when more comes to stand there.

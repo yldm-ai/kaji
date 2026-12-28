@@ -56,7 +56,7 @@ func TestSplitReadsFilesOfItsOwnWorkspace(t *testing.T) {
 	})
 	s.WaitFor("id:reply-file-src/main.go", 3*time.Second)
 	s.Press("id:reply-file-src/main.go")
-	s.afterAnswers(t)
+	s.WaitUntil(3*time.Second, func() bool { return s.state.OpenFilePath.GetUntracked() != "" })
 	if at := s.state.OpenFilePath.GetUntracked(); at != "/other/src/main.go" {
 		t.Errorf("the reply's file opens %q", at)
 	}

@@ -36,8 +36,8 @@ const autoRunFailures = 2
 type Ops interface {
 	// ProjectExists reports whether a project is registered.
 	ProjectExists(projectID string) bool
-	// StartWorkspace creates the card's worktree workspace in the board's project, with card.WorkspaceID as its ID and card.Title as its title, and its session with card.SessionID as its ID, which runs the card's prompt and attachments with the card's (else the board's) provider settings.
-	StartWorkspace(ctx context.Context, board protocol.Board, card protocol.BoardCard) error
+	// StartWorkspace creates the card's worktree workspace in the board's project, with card.WorkspaceID as its ID and card.Title as its title, and its session with card.SessionID as its ID, which runs the card's prompt and attachments with the card's (else the board's) provider settings. auto says that auto-run starts it.
+	StartWorkspace(ctx context.Context, board protocol.Board, card protocol.BoardCard, auto bool) error
 	// IssuePrompt is what a session is asked about an issue in the board's project.
 	IssuePrompt(ctx context.Context, board protocol.Board, issue protocol.ForgeIssue) string
 	// Session returns a session's snapshot.
@@ -58,6 +58,8 @@ type Ops interface {
 	ProviderModes(providerID string) []protocol.SessionMode
 	// ScheduleCapReached reports that the schedule runner holds every global run slot, which pauses auto-run.
 	ScheduleCapReached() bool
+	// AutomationsStoppedUntil is when automations go on after the budget of the day was used up, zero while they may start work.
+	AutomationsStoppedUntil() time.Time
 	// ParseProject reads what names a GitHub project: its page, owner/number, or the number of one of the owner of the board's repository.
 	ParseProject(ctx context.Context, board protocol.Board, ref string) (protocol.BoardProject, error)
 	// ReadProject reads a GitHub project with its items.
@@ -106,9 +108,10 @@ type Dispatcher struct {
 	starting map[string]bool
 }
 
-// autoRunWait is why the auto-run of a board starts nothing: its pause hours, or cards that failed.
+// autoRunWait is why the auto-run of a board starts nothing: its pause hours, the used-up budget of the day, or cards that failed.
 type autoRunWait struct {
 	pauseEnd time.Time
+	budget   time.Time
 	stopped  bool
 }
 
@@ -262,10 +265,10 @@ func (d *Dispatcher) fitCards(old, now protocol.Board) ([]protocol.BoardCard, er
 		if len(modes) > 0 && protocol.ResolveSessionMode(modes, mode) == "" {
 			mode = ""
 		}
-		if c.Model == "" && mode == c.ModeID {
+		if c.Model == "" && c.ThinkingOptionID == "" && mode == c.ModeID {
 			continue
 		}
-		c.Model, c.ModeID = "", mode
+		c.Model, c.ThinkingOptionID, c.ModeID = "", "", mode
 		saved, err := d.saveBoardCardLocked(c)
 		if err != nil {
 			return nil, err
@@ -296,9 +299,12 @@ func (d *Dispatcher) DeleteBoard(boardID string) error {
 // timed is a board as clients get it, with why its auto-run starts nothing now.
 func (d *Dispatcher) timed(b protocol.Board) protocol.Board {
 	wait := d.autoRunWait(b)
-	b.AutoRun.PausedUntil, b.AutoRun.Stopped = nil, wait.stopped
+	b.AutoRun.PausedUntil, b.AutoRun.BudgetUntil, b.AutoRun.Stopped = nil, nil, wait.stopped
 	if !wait.pauseEnd.IsZero() {
 		b.AutoRun.PausedUntil = &wait.pauseEnd
+	}
+	if !wait.budget.IsZero() {
+		b.AutoRun.BudgetUntil = &wait.budget
 	}
 	return b
 }
@@ -307,7 +313,7 @@ func (d *Dispatcher) autoRunWait(b protocol.Board) autoRunWait {
 	if !b.AutoRun.Enabled {
 		return autoRunWait{}
 	}
-	wait := autoRunWait{pauseEnd: d.pauseEnd(b)}
+	wait := autoRunWait{pauseEnd: d.pauseEnd(b), budget: d.ops.AutomationsStoppedUntil()}
 	if cards, err := d.store.ListBoardCards(b.ID); err == nil {
 		wait.stopped = FailedInARow(cards, b.AutoRun.Since)
 	}
@@ -533,7 +539,7 @@ func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.
 		}
 		saved, err = d.saveBoardCardLocked(protocol.BoardCard{
 			ID: newCardID(), BoardID: c.BoardID, Title: c.Title, Prompt: c.Prompt, Attachments: c.Attachments,
-			Status: protocol.BoardTodo, Order: order, Provider: c.Provider, Model: c.Model, ModeID: c.ModeID, Issue: c.Issue,
+			Status: protocol.BoardTodo, Order: order, Provider: c.Provider, Model: c.Model, ModeID: c.ModeID, ThinkingOptionID: c.ThinkingOptionID, Issue: c.Issue,
 		})
 		if err != nil {
 			d.mu.Unlock()
@@ -546,7 +552,7 @@ func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.
 			return protocol.BoardCard{}, err
 		}
 		cur.Title, cur.Prompt, cur.Attachments = c.Title, c.Prompt, c.Attachments
-		cur.Provider, cur.Model, cur.ModeID = c.Provider, c.Model, c.ModeID
+		cur.Provider, cur.Model, cur.ModeID, cur.ThinkingOptionID = c.Provider, c.Model, c.ModeID, c.ThinkingOptionID
 		if saved, err = d.saveBoardCardLocked(cur); err != nil {
 			d.mu.Unlock()
 			return protocol.BoardCard{}, err
@@ -699,7 +705,7 @@ func (d *Dispatcher) StartCard(ctx context.Context, req protocol.BoardCardStartR
 		if req.Mode != "" {
 			run.ModeID = req.Mode
 		}
-		runErr = d.ops.StartWorkspace(ctx, b, run)
+		runErr = d.ops.StartWorkspace(ctx, b, run, req.Auto)
 	case req.Send:
 		runErr = d.ops.SendMessage(linked.ID, protocol.BoardCardRunPrompt(started), started.Attachments)
 	}
@@ -859,7 +865,7 @@ func (d *Dispatcher) TurnSettled(ev session.TurnSettled) {
 
 // --- Auto-run ---
 
-// autoRun starts the top To do cards of every auto-run board while it has fewer than its concurrency in progress and the schedule runner has run slots left, outside of the board's pause hours. Cards whose last start failed wait for the user to start them again, and when autoRunFailures cards failed one after the other, so do the others.
+// autoRun starts the top To do cards of every auto-run board while it has fewer than its concurrency in progress and the schedule runner has run slots left, outside of the board's pause hours, and while the budget of the day for automations lasts. Cards whose last start failed wait for the user to start them again, and when autoRunFailures cards failed one after the other, so do the others.
 func (d *Dispatcher) autoRun() {
 	boards, err := d.store.ListBoards("")
 	if err != nil {
@@ -879,7 +885,7 @@ func (d *Dispatcher) autoRun() {
 				return
 			default:
 			}
-			if d.ops.ScheduleCapReached() {
+			if d.ops.ScheduleCapReached() || !d.ops.AutomationsStoppedUntil().IsZero() {
 				return
 			}
 			next, ok := d.nextAutoRunCard(b.ID)
@@ -889,7 +895,7 @@ func (d *Dispatcher) autoRun() {
 			}
 			tried[next.ID] = true
 			ctx, cancel := context.WithTimeout(context.Background(), protocol.WorktreeTimeout)
-			_, _ = d.StartCard(ctx, protocol.BoardCardStartRequest{CardID: next.ID})
+			_, _ = d.StartCard(ctx, protocol.BoardCardStartRequest{CardID: next.ID, Auto: true})
 			cancel()
 		}
 	}
@@ -899,7 +905,7 @@ func (d *Dispatcher) autoRun() {
 func (d *Dispatcher) tellWaits(boards []protocol.Board) {
 	for _, b := range boards {
 		wait := d.autoRunWait(b)
-		if told := d.told[b.ID]; told.stopped == wait.stopped && told.pauseEnd.Equal(wait.pauseEnd) {
+		if told := d.told[b.ID]; told.stopped == wait.stopped && told.pauseEnd.Equal(wait.pauseEnd) && told.budget.Equal(wait.budget) {
 			continue
 		}
 		if wait == (autoRunWait{}) {

@@ -708,8 +708,11 @@ func HomeSectionCollapsed(key string, toggled []string) bool {
 type HomeState struct {
 	app *AppState
 
-	dispatches     *core.Persisted[dispatchBook]
-	running        *core.Signal[map[string]bool]
+	dispatches *core.Persisted[dispatchBook]
+	running    *core.Signal[map[string]bool]
+	// quick is the task whose answer the quick task panel shows; QuickShown is whether that panel is on screen.
+	quick          *core.Signal[QuickAnswer]
+	QuickShown     *core.Signal[bool]
 	interaction    uint64
 	directoryReady bool
 	// answered is set once the active host answered, or refused, the first reading of its lists: until then empty lists say nothing about it.
@@ -775,6 +778,8 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		app:            s,
 		dispatches:     core.NewPersisted(cx, "kaji.home.dispatch", dispatchBook{}, core.PersistOptions{}),
 		running:        core.NewSignalFunc(cx, map[string]bool{}, nil),
+		quick:          core.NewSignal(cx, QuickAnswer{}),
+		QuickShown:     core.NewSignal(cx, false),
 		answered:       core.NewSignal(cx, false),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
@@ -1482,8 +1487,16 @@ func (h *HomeState) Dispatch(stay bool) bool {
 	return true
 }
 
-// DispatchQuick starts the dispatch bar's task as Dispatch does and leaves the window and its focus alone. It returns the key of the task's record, which stays in Dispatches when the task could not start.
-func (h *HomeState) DispatchQuick() (string, bool) { return h.start(true) }
+// DispatchQuick starts the dispatch bar's task as Dispatch does and leaves the window and its focus alone. It returns the key of the task's record, which stays in Dispatches when the task could not start. One session's answer goes to the quick task panel (QuickAnswer).
+func (h *HomeState) DispatchQuick() (string, bool) {
+	key, ok := h.start(true)
+	if ok {
+		if b, i := h.lookup(key); i >= 0 && b.Records[i].Count <= 1 {
+			h.quick.Set(QuickAnswer{Key: key, HostID: b.Records[i].HostID, Text: b.Records[i].Text})
+		}
+	}
+	return key, ok
+}
 
 // start takes the task from the dispatch bar and launches it.
 func (h *HomeState) start(stay bool) (string, bool) {

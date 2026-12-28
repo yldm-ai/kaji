@@ -88,7 +88,7 @@ type Runner struct {
 	// prTriggers polls the change requests of schedules with a PR trigger; nil until SetPRTriggers.
 	prTriggers PRTriggers
 	// botChat routes bot-owned schedules (sc.BotID != "") through the bot service so SOUL.md, MEMORY.md, and bot MCP tools apply.
-	botChat func(ctx context.Context, botID, prompt, source, sentFor string) (string, error)
+	botChat func(ctx context.Context, botID, prompt, source, sentFor, automation string) (string, error)
 	// chats takes the answers of schedules with DeliverTo.
 	chats atomic.Pointer[Chats]
 	// restartHold defers due runs and refuses manual ones while the daemon settles for a restart.
@@ -216,7 +216,7 @@ func (r *Runner) SetNotifyAvailable(fn func(providerID, sessionID string) bool) 
 
 // SetBotChat installs the callback that dispatches bot-owned schedules (sc.BotID != "")
 // through the bot's home session so its SOUL.md, MEMORY.md, and bot MCP tools apply.
-func (r *Runner) SetBotChat(fn func(ctx context.Context, botID, prompt, source, sentFor string) (string, error)) {
+func (r *Runner) SetBotChat(fn func(ctx context.Context, botID, prompt, source, sentFor, automation string) (string, error)) {
 	r.mu.Lock()
 	r.botChat = fn
 	r.mu.Unlock()
@@ -1203,6 +1203,10 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 		r.deferRun(sc.ID, protocol.ScheduleDeferDaemonRestart)
 		return protocol.ScheduleRun{}, nil
 	}
+	if !manual && !r.sessions.AutomationsStoppedUntil().IsZero() {
+		r.deferRun(sc.ID, protocol.ScheduleDeferDayBudget)
+		return protocol.ScheduleRun{}, nil
+	}
 	if reason := r.busyReason(sc, manual); reason != "" {
 		if manual {
 			return protocol.ScheduleRun{}, errBusy{sessionID: sc.TargetSessionID, reason: reason}
@@ -1285,7 +1289,7 @@ func (r *Runner) dispatch(sc protocol.Schedule, run protocol.ScheduleRun, ops Wo
 		if run.Manual {
 			r.sessions.LiftStop(bot.HomeSessionID)
 		}
-		sessionID, err = botChat(r.ctx, sc.BotID, runPrompt(sc, run), "schedule:"+sc.ID, protocol.ScheduleRunSource(run.ID))
+		sessionID, err = botChat(r.ctx, sc.BotID, runPrompt(sc, run), "schedule:"+sc.ID, protocol.ScheduleRunSource(run.ID), automationOf(run))
 		if errors.Is(err, session.ErrStopped) {
 			err = errBusy{sessionID: bot.HomeSessionID, reason: protocol.ScheduleDeferStopped}
 		}
@@ -1425,6 +1429,23 @@ func runLabels(sc protocol.Schedule, runID string) map[string]string {
 	return labels
 }
 
+// newRunLabels are the labels of the session that a run gets of its own.
+func newRunLabels(sc protocol.Schedule, run protocol.ScheduleRun) map[string]string {
+	labels := runLabels(sc, run.ID)
+	if !run.Manual {
+		labels[protocol.LabelAutomation] = protocol.AutomationBySchedule
+	}
+	return labels
+}
+
+// automationOf says whether a run started by itself or because the user asked for it.
+func automationOf(run protocol.ScheduleRun) string {
+	if run.Manual {
+		return protocol.AutomationByHand
+	}
+	return protocol.AutomationBySchedule
+}
+
 func (r *Runner) promptTargetSession(sc protocol.Schedule, run protocol.ScheduleRun) (string, error) {
 	runID := run.ID
 	snap, ok := r.sessions.Get(sc.TargetSessionID)
@@ -1455,7 +1476,7 @@ func (r *Runner) promptTargetSession(sc protocol.Schedule, run protocol.Schedule
 		return "", err
 	}
 	body := buildFireBody(sc, run)
-	ag, err := r.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: snap.ID, Text: body, TurnStallMinutes: r.stallOverride(), SentFor: protocol.ScheduleRunSource(runID)})
+	ag, err := r.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: snap.ID, Text: body, TurnStallMinutes: r.stallOverride(), SentFor: protocol.ScheduleRunSource(runID), Automation: automationOf(run)})
 	if err == nil {
 		if queuedID := queuedPrompt(ag, body); queuedID != "" {
 			// The session started a turn between the busy check and the send. A run never waits in a session's queue, where it would hold its slot doing nothing, so the prompt is withdrawn and the run deferred.
@@ -1505,7 +1526,7 @@ func (r *Runner) launchNewSession(sc protocol.Schedule, run *protocol.ScheduleRu
 			ThinkingOption: sc.ThinkingOption,
 			ProfileID:      sc.ProfileID,
 			Title:          title,
-			Labels:         runLabels(sc, run.ID),
+			Labels:         newRunLabels(sc, *run),
 			StartedBy:      protocol.ScheduleRunSource(run.ID),
 		},
 		Prompt:           runPrompt(sc, *run),

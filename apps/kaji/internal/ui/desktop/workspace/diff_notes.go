@@ -54,7 +54,8 @@ func (r reviewCommentsRoom) lists() bool {
 	case state.ReviewCommentsFolded:
 		return false
 	}
-	return r.height()*(1-reviewCommentsShare) >= reviewDiffMinHeight
+	h := r.height()
+	return h-max(h*reviewCommentsShare, reviewCommentsMinHeight) >= reviewDiffMinHeight
 }
 
 // sends reports whether the buttons that send the comments show: with the list, and folded while there is something to send or their menu is open.
@@ -76,12 +77,11 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, room reviewComment
 	notes := app.ReviewNotes
 	confirmClear := core.NewSignal(cx, false)
 	postingPRReview := core.NewSignal(cx, false)
+	// replyThread is the thread the user just chose to reply to.
 	replyThread := core.NewSignal(cx, "")
-	replyText := core.NewSignal(cx, "")
-	// A reply being written belongs to the checkout it was started in.
 	cx.Effect(func() {
 		app.CheckoutID()
-		cx.Untrack(func() { replyThread.Set(""); replyText.Set("") })
+		replyThread.Set("")
 	})
 	filterButton := func(f state.ReviewCommentFilter, text string) core.Node {
 		return motion.ToggleButton{
@@ -202,7 +202,7 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, room reviewComment
 						Children: []core.Node{
 							core.EachFunc(notes.Listed, func(c state.ReviewComment) string { return c.ID() }, workspace.EqualReviewComment,
 								func(cx *core.Scope, item func() state.ReviewComment, _ func() int) core.Node {
-									return reviewCommentRow(cx, app, item, reveal, replyThread, replyText)
+									return reviewCommentRow(cx, app, item, reveal, replyThread)
 								}),
 						},
 					}
@@ -349,13 +349,15 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, room reviewComment
 }
 
 // reviewCommentRow is one comment of the column: its kind's mark (● a Kaji note, ◆ a pull request thread), its place, which opens the file, who wrote it and its state, its text, a thread's replies, and its actions.
-func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.ReviewComment, reveal func(path string), replyThread, replyText *core.Signal[string]) core.Node {
+func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.ReviewComment, reveal func(path string), replyThread *core.Signal[string]) core.Node {
 	colors := ui.ColorsOf(cx)
 	notes := app.ReviewNotes
 	first := core.Untracked(cx, item)
 	id := first.ID()
 	isThread := first.Thread != nil
 	busy := func() bool { return isThread && notes.ThreadPending(id) }
+	// A thread's reply stays open while something is written in it, whatever else is on screen meanwhile.
+	reply := func() state.KeptText { return app.Kept.Of("thread-reply:" + id) }
 	action := func(testID string, text func() string, icon func() *core.SVG, press func()) motion.Action {
 		return motion.Action{TestID: testID, TextFunc: text, Icon: icon, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: busy, OnPress: press}
 	}
@@ -488,12 +490,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 		return core.View{
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Wrap: core.Wrap},
 			Children: []core.Node{
-				action("btn-pr-thread-reply-"+id, func() string { return locales.GitPRThreadReply(cx) }, lucide.Reply, func() {
-					if replyThread.GetUntracked() != id {
-						replyText.Set("")
-					}
-					replyThread.Set(id)
-				}),
+				action("btn-pr-thread-reply-"+id, func() string { return locales.GitPRThreadReply(cx) }, lucide.Reply, func() { replyThread.Set(id) }),
 				core.Show{
 					When: func() bool { return item().Resolved() },
 					Then: func(cx *core.Scope) core.Node {
@@ -510,14 +507,19 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 	}
 
 	replyComposer := func(cx *core.Scope) core.Node {
+		leave := func() {
+			if replyThread.GetUntracked() == id {
+				replyThread.Set("")
+			}
+			core.Untracked(cx, reply).Set("")
+		}
 		send := func() {
-			text := replyText.GetUntracked()
-			replyThread.Set("")
-			replyText.Set("")
+			field := core.Untracked(cx, reply)
+			text := field.GetUntracked()
+			leave()
 			notes.ReplyToThread(id, text, func(ok bool) {
-				if !ok {
-					replyThread.Set(id)
-					replyText.Set(text)
+				if !ok && field.GetUntracked() == "" {
+					field.Set(text)
 				}
 			})
 		}
@@ -525,11 +527,15 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 			Style: core.Style{Gap: 6},
 			Children: []core.Node{
 				motion.Input{
-					TestID:          "pr-thread-reply-input-" + id,
-					Value:           replyText.Get,
-					OnChange:        replyText.Set,
+					TestID: "pr-thread-reply-input-" + id,
+					Value:  func() string { return reply().Get() },
+					OnChange: func(text string) {
+						// Taking the last letter away does not close the field.
+						replyThread.Set(id)
+						core.Untracked(cx, reply).Set(text)
+					},
 					Multiline:       true,
-					AutoFocus:       true,
+					AutoFocus:       replyThread.GetUntracked() == id,
 					PlaceholderFunc: func() string { return locales.GitPRThreadReplyPlaceholder(cx) },
 					Label:           locales.GitPRThreadReply(cx),
 					Style:           core.Style{MinHeight: core.Pt(56)},
@@ -541,10 +547,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 							TextFunc: func() string { return locales.ActionCancel(cx) },
 							Variant:  ui.ButtonGhost,
 							Size:     ui.SizeSmall,
-							OnPress: func() {
-								replyThread.Set("")
-								replyText.Set("")
-							},
+							OnPress:  leave,
 						},
 						motion.Action{
 							TestID:   "btn-pr-thread-send-" + id,
@@ -552,7 +555,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 							Icon:     lucide.Send,
 							Variant:  ui.ButtonPrimary,
 							Size:     ui.SizeSmall,
-							Disabled: func() bool { return strings.TrimSpace(replyText.Get()) == "" },
+							Disabled: func() bool { return strings.TrimSpace(reply().Get()) == "" },
 							OnPress:  send,
 						},
 					},
@@ -578,7 +581,7 @@ func reviewCommentRow(cx *core.Scope, app *state.AppState, item func() state.Rev
 	children = append(children, body)
 	if isThread {
 		children = append(children, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{replies}}, motion.Reveal{
-			When: func() bool { return replyThread.Get() == id },
+			When: func() bool { return replyThread.Get() == id || reply().Get() != "" },
 			Then: replyComposer,
 			Else: threadActions,
 		})

@@ -371,6 +371,8 @@ type BotChatRequest struct {
 	UntrustedInput bool   `json:"untrustedInput,omitempty"`
 	// SentFor is SendSessionMessageRequest.SentFor of the prompt.
 	SentFor string `json:"-"`
+	// Automation is SendSessionMessageRequest.Automation of the prompt.
+	Automation string `json:"-"`
 }
 
 // BotChatResponse returns the session handling the bot chat turn.
@@ -1095,9 +1097,10 @@ func MatchGroupMemberMentions(text string, members []Bot) []string {
 	byHandle := make(map[string]string, len(members))
 	names := make([]string, len(members))
 	for i, m := range members {
-		if m.Handle != "" {
-			byHandle[strings.ToLower(m.Handle)] = m.Handle
+		if strings.TrimSpace(m.Handle) == "" {
+			continue
 		}
+		byHandle[strings.ToLower(m.Handle)] = m.Handle
 		names[i] = strings.ToLower(strings.TrimSpace(m.Name))
 	}
 	var handles, named []string

@@ -1,0 +1,28 @@
+# The directory of plugins: what Settings > Plugins > Find plugins and `kaji plugin find` show. Daemons read this file from the main branch, so an entry is there for everybody as soon as it is merged; the copy in a build is only for a daemon that does not reach GitHub.
+#
+# To list a plugin, open a pull request that adds an entry:
+#
+#   id           its folder name and the name it is installed by, the same as in its manifest
+#   name         what people read
+#   description  one sentence
+#   author       who writes it
+#   source       git:owner/repo[:folder]; the repository must be public
+#   ref          the full commit that was reviewed, for every repository but this one
+#
+# Whoever installs a plugin runs that commit and no later one, so a new release needs a pull request with its commit.
+plugins:
+  - id: release-notes
+    name: Release notes
+    description: Drafts release notes from the commits since the last tag.
+    author: Kaji
+    source: git:yldm-ai/kaji:plugins/release-notes
+  - id: split-commits
+    name: Split commits
+    description: Sorts uncommitted changes into commits that each do one thing.
+    author: Kaji
+    source: git:yldm-ai/kaji:plugins/split-commits
+  - id: standup
+    name: Standup
+    description: Sums up what you did in this repository since the last working day.
+    author: Kaji
+    source: git:yldm-ai/kaji:plugins/standup

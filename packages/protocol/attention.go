@@ -319,15 +319,17 @@ const (
 // AutomationAttentionEvent tells clients that a schedule or a workflow, which may have no session to show it, failed or waits for an approval.
 type AutomationAttentionEvent struct {
 	ServerID string `json:"serverId,omitempty"`
-	Kind     string `json:"kind"` // AutomationSchedule | AutomationWorkflow
-	ID       string `json:"id"`
+	Kind     string `json:"kind"` // AutomationSchedule | AutomationWorkflow | AutomationBudget
+	ID       string `json:"id"`   // of the schedule or workflow, or the day of the budget
 	RunID    string `json:"runId,omitempty"`
-	Reason   string `json:"reason"` // AttentionError | AttentionPermission
+	Reason   string `json:"reason"` // AttentionError | AttentionPermission | AttentionBudget
 	Name     string `json:"name"`
 	// Title and Body are the texts of a push notification.
 	Title        string `json:"title"`
 	Body         string `json:"body"`
 	ShouldNotify bool   `json:"shouldNotify"`
+	// Spend is what was spent, for AutomationBudget.
+	Spend *AutomationSpend `json:"spend,omitempty"`
 }
 
 // AutomationSeenRequest says that the user has seen how the runs of a schedule or a workflow ended; one of the two is set.

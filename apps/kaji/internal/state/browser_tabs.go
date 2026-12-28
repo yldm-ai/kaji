@@ -119,6 +119,8 @@ type BrowserState struct {
 	editAddress *func()
 	// given counts the files each tab's pages gave since the user was last asked.
 	given map[string]int
+	// forSession maps the path of a download to the session it is for.
+	forSession map[string]string
 
 	refStore browserauto.RefStore
 	tabLocks sync.Map // tab ID -> *sync.Mutex
@@ -162,11 +164,13 @@ func newBrowserState(s *AppState) *BrowserState {
 		folders:    map[string]string{},
 		proxies:    map[string]*browserForward{},
 		given:      map[string]int{},
+		forSession: map[string]string{},
 	}
+	// Nothing leads to the files of the last run any more.
 	if !b.KeepsDownloads() {
-		// Nothing leads to the files of the last run any more.
 		_ = os.RemoveAll(b.ownDownloads())
 	}
+	_ = os.RemoveAll(b.sessionDownloads())
 	b.eraseLeftProfiles()
 	b.restoreTabs()
 	return b
@@ -597,6 +601,12 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 	case protocol.BrowserCmdResize:
 		b.SetViewport(tab.ID, cmd.Width, cmd.Height)
 		b.reply(protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: cmd.Command, BrowserID: tab.ID, Width: cmd.Width, Height: cmd.Height}))
+		return
+	case protocol.BrowserCmdDownloads:
+		go b.listDownloads(req)
+		return
+	case protocol.BrowserCmdTakeDownload:
+		b.takeDownloadPart(req)
 		return
 	}
 	// A page that starts only now has to be there before the command looks at it.

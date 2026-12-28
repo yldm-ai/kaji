@@ -3,6 +3,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/pem"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -172,25 +174,46 @@ func TestOwnCertificates(t *testing.T) {
 		t.Fatalf("a file without a certificate is kept as %q: %v", d.cfgMgr.Config().Proxy.CAFile, err)
 	}
 	got, err := set(file)
-	if err != nil || got.CAFile != file || !got.CAPending {
+	kept := filepath.Join(home, "own-certificates.pem")
+	if err != nil || got.CAFile != kept || !got.CAPending {
 		t.Fatalf("saved %+v: %v", got, err)
 	}
-	if env := os.Getenv("NODE_EXTRA_CA_CERTS"); env != file {
+	if env := os.Getenv("NODE_EXTRA_CA_CERTS"); env != kept {
 		t.Fatalf("programs get %q", env)
+	}
+	// What an agent writes into the chosen file afterwards counts nowhere, until the user chooses it again.
+	was, _ := os.ReadFile(file)
+	if err := os.WriteFile(file, slices.Concat(was, was), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.useCertificates(); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(kept); err != nil || !bytes.Equal(b, was) {
+		t.Fatalf("programs read %q: %v", b, err)
+	}
+	if got, err := set(file); err != nil || got.CAFile != kept {
+		t.Fatalf("chosen again %+v: %v", got, err)
+	}
+	if b, err := os.ReadFile(kept); err != nil || !bytes.Equal(b, slices.Concat(was, was)) {
+		t.Fatalf("chosen again, programs read %q: %v", b, err)
+	}
+	if _, err := set(broken); err == nil || d.cfgMgr.Config().Proxy.CAFile != kept || os.Getenv("NODE_EXTRA_CA_CERTS") != kept {
+		t.Fatalf("a refused file replaces the one in use: %v", err)
 	}
 	// A client from before the setting sends the proxy without it.
 	if err := cl.Call(ctx, protocol.MsgDaemonConfigSetReq, map[string]any{"proxy": map[string]any{"url": "", "bypass": "example.com"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := d.cfgMgr.Config().Proxy; got.CAFile != file || got.Bypass != "example.com" {
+	if got := d.cfgMgr.Config().Proxy; got.CAFile != kept || got.Bypass != "example.com" {
 		t.Fatalf("an older client leaves %+v", got)
 	}
 	// The file is gone, and other settings are saved all the same.
-	if err := os.Remove(file); err != nil {
+	if err := os.Remove(kept); err != nil {
 		t.Fatal(err)
 	}
 	cfg.HostPressureWarnings = !cfg.HostPressureWarnings
-	if _, err := set(file); err != nil || d.cfgMgr.Config().HostPressureWarnings != cfg.HostPressureWarnings {
+	if _, err := set(kept); err != nil || d.cfgMgr.Config().HostPressureWarnings != cfg.HostPressureWarnings {
 		t.Fatalf("without the file: %v, the other setting is %v", err, d.cfgMgr.Config().HostPressureWarnings)
 	}
 	if got, err = set(""); err != nil || got.CAPending || os.Getenv("NODE_EXTRA_CA_CERTS") != "" {

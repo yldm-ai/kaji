@@ -10,13 +10,15 @@ The message box grows with its text to ten lines. A long task description, with 
 
 - **A button beside Send opens the box to most of the window** (`LargeEditor`), in a session, in the split and on Home. It is the same editor, so the draft, the attachments, the suggestions and what an input method composes stay as they are.
 - **Return starts a line in the large box**, also where it sends otherwise. The key that sends stays the one the user has.
-- **Escape makes it small again**, before the box's other keys and after an open list of suggestions.
-- **Sending makes it small**, so that the answer has its room. The draft tells: one that goes away without the user's typing was sent, whichever key or menu did it. A user who deletes the text to start over keeps the large box.
+- **Dragging the grip sets a minimum height** in each Kaji Desktop conversation. Each pane keeps its own height for the current session. Double-clicking the grip restores automatic sizing. A longer draft can still grow with its text.
+- **Escape leaves the expanded page** and restores the previous height, before the box's other keys and after an open list of suggestions.
+- **Sending leaves the expanded page**, so that the answer has its room. The draft tells: one that goes away without the user's typing was sent, whichever key or menu did it. A user who deletes the text to start over keeps the large box.
 - **Another session starts with the small box.**
 
 ## Alternatives considered
 
 - **A dialog with an editor of its own**: it would need every suggestion, attachment and shortcut of the box a second time, and cut off a composition on the way there.
+- **Treat a drag as opening the page**. That would change what Return does while the user is adjusting the layout.
 - **Remember that it was open**: it covers the conversation, which is what one opens a session for.
 
 ## Consequences
@@ -26,4 +28,4 @@ The message box grows with its text to ten lines. A long task description, with 
 
 ## Verification
 
-`TestLargeEditor` opens and closes the box in each of these ways. `TestKajiLargeComposer` writes and sends a long message in a session and on Home.
+`TestLargeEditor` opens and closes the box in each of these ways. `TestKajiDesktopWorkbench` checks the drag and double-click in the main conversation. `TestKajiDesktopSplitComposer` checks that the panes resize independently and leave room for the terminal. `TestKajiLargeComposer` writes and sends a long message in a session and on Home.

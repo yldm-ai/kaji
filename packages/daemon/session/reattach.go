@@ -40,7 +40,7 @@ func (m *Manager) leaveCutTurn(la *liveSession, sink *managerSink, res providers
 	la.mu.Unlock()
 	sink.leave()
 	la.mu.Lock()
-	m.recordUsageLocked(la, turnID, &res)
+	m.recordUsageLocked(la, turnID, &res, false)
 	if res.Persistence != nil {
 		la.snap.Persistence = res.Persistence
 	}

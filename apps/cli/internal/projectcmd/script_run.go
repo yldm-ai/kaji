@@ -235,7 +235,7 @@ func followScript(workspaceID, cwd, scriptID string) error {
 				fmt.Println(string(b))
 			}
 		} else {
-			fmt.Print(out.Output)
+			fmt.Print(cmdutil.ProgramOutput(out.Output))
 		}
 		if !out.Status.Running {
 			if out.Status.ExitCode != nil {

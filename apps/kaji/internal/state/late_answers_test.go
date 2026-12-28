@@ -26,7 +26,7 @@ func TestAnswersAboutTheWorkspaceLeftAreNotTheNextOnes(t *testing.T) {
 	d.reply(protocol.MsgWorkspaceEnvSetReq, protocol.WorkspaceEnvResponse{Env: map[string]string{"TOKEN": "of a"}, DotEnvPath: "/a/.env"})
 	s.SelectWorkspace("a")
 	value := "of a"
-	answerAfter(app, d, protocol.MsgWorkspaceEnvSetReq, func() { s.SaveWorkspaceEnv(protocol.Workspace{ID: "a", Cwd: "/a"}, "TOKEN", &value, false) }, func() { s.SelectWorkspace("b") })
+	answerAfter(app, d, protocol.MsgWorkspaceEnvSetReq, func() { s.SaveWorkspaceEnv(protocol.Workspace{ID: "a", Cwd: "/a"}, "TOKEN", &value, false, nil) }, func() { s.SelectWorkspace("b") })
 	if env, path := s.WorkspaceEnv.GetUntracked(), s.WorkspaceEnvPath.GetUntracked(); len(env) != 0 || path != "" {
 		t.Errorf("b shows the variables %v of %q", env, path)
 	}
@@ -61,7 +61,8 @@ func TestDesignPickKeepsTheComposersAttachments(t *testing.T) {
 	app.Settle()
 	s.PendingAttachments.Set([]protocol.SessionAttachment{{Type: "file", Name: "notes.md", Path: "notes.md"}})
 	app.Settle()
-	if !s.SendDesignPickToSession(BrowserElementPick{Selector: "#save", Tag: "button", ScreenshotData: "aGk="}, "make it larger") {
+	s.NoteBrowserPick(s.AddBrowserPick(BrowserElementPick{Selector: "#save", Tag: "button", ScreenshotData: "aGk="}), "make it larger")
+	if !s.SendBrowserPicks() {
 		t.Fatal("nothing went out")
 	}
 	app.WaitUntil(5*time.Second, func() bool { return len(d.promptsTo("session-a")) == 1 })

@@ -3,6 +3,7 @@ package usageview
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -494,12 +495,48 @@ func groupPinned(windows []state.PinnedUsageWindow) []pinnedGroup {
 	return groups
 }
 
+func equalUsageSnapshot(a, b protocol.UsageSnapshot) bool {
+	return a.Provider == b.Provider &&
+		a.Label == b.Label &&
+		a.Status == b.Status &&
+		a.Plan == b.Plan &&
+		a.UsedPercent == b.UsedPercent &&
+		a.CostUSD == b.CostUSD &&
+		a.InputTokens == b.InputTokens &&
+		a.OutputToken == b.OutputToken &&
+		a.Sessions == b.Sessions &&
+		a.ResetAt == b.ResetAt &&
+		a.Error == b.Error &&
+		a.ErrorCode == b.ErrorCode &&
+		(a.FetchedAt == b.FetchedAt || a.FetchedAt.Equal(b.FetchedAt)) &&
+		slices.Equal(a.Metrics, b.Metrics)
+}
+
+func equalPinnedWindow(a, b state.PinnedUsageWindow) bool {
+	return a.Key == b.Key &&
+		a.Provider == b.Provider &&
+		a.ProviderLabel == b.ProviderLabel &&
+		a.Label == b.Label &&
+		a.ShortLabel == b.ShortLabel &&
+		a.Metric == b.Metric &&
+		equalUsageSnapshot(a.Snapshot, b.Snapshot)
+}
+
+func equalPinnedGroup(a, b pinnedGroup) bool {
+	return a.provider == b.provider &&
+		a.label == b.label &&
+		equalUsageSnapshot(a.snapshot, b.snapshot) &&
+		slices.EqualFunc(a.windows, b.windows, equalPinnedWindow)
+}
+
 // SidebarSummary is the sidebar's usage bar: Usage, then each pinned window with data, one line per provider marked by its brand mark: short label, expanding meter and percent, with when it was read in a tooltip. Pressing it opens Usage.
 func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := MinuteClock(cx)
 	app.KeepUsageFresh(cx, now)
-	groups := core.NewMemoFunc(cx, func() []pinnedGroup { return groupPinned(app.PinnedUsage()) }, nil)
+	groups := core.NewMemoFunc(cx, func() []pinnedGroup { return groupPinned(app.PinnedUsage()) }, func(a, b []pinnedGroup) bool {
+		return slices.EqualFunc(a, b, equalPinnedGroup)
+	})
 	hasGroups := func() bool { return len(groups.Get()) > 0 }
 	return motion.Button{
 		TestID: "sidebar-usage-summary",
@@ -590,7 +627,7 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 					return core.View{
 						Style: core.Style{Gap: 5, MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							core.Each(groups.Get, func(g pinnedGroup) string { return g.provider },
+							core.EachFunc(groups.Get, func(g pinnedGroup) string { return g.provider }, equalPinnedGroup,
 								func(cx *core.Scope, g func() pinnedGroup, _ func() int) core.Node {
 									return ui.Tooltip{TestID: "sidebar-usage-tip-" + g().provider, TextFunc: func() string { return ReadNote(cx, g().snapshot, now.Get()) }, Style: core.Style{MinWidth: core.Pt(0)}, Trigger: core.View{
 										TestID:    "sidebar-usage-group-" + g().provider,
@@ -601,7 +638,7 @@ func SidebarSummary(cx *core.Scope, app *state.AppState, open func()) core.Node 
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 												Children: []core.Node{
-													core.Each(func() []state.PinnedUsageWindow { return g().windows }, func(w state.PinnedUsageWindow) string { return w.Key },
+													core.EachFunc(func() []state.PinnedUsageWindow { return g().windows }, func(w state.PinnedUsageWindow) string { return w.Key }, equalPinnedWindow,
 														func(cx *core.Scope, w func() state.PinnedUsageWindow, _ func() int) core.Node {
 															return pinnedWindowChip(cx, colors, now, w)
 														}),

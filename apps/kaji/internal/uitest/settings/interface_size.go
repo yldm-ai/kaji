@@ -139,6 +139,9 @@ func InterfaceSizePhone(t *testing.T) {
 		app.WaitFor("id:settings-page-appearance", 3*time.Second)
 		app.Settle()
 	}
+	// The terminal profiles below come from the host. Its notice is part of the layout until they are read.
+	app.WaitFor("id:settings-terminal-profiles", 10*time.Second)
+	app.WaitForGone("id:settings-host-notice", 10*time.Second)
 	app.ScrollIntoView("id:settings-interface-size")
 	app.Settle()
 	system, layout := label().TextStyle.Font.Size, app.Dump()

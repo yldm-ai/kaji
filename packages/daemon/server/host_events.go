@@ -59,7 +59,7 @@ type hostEvents struct {
 type hostEventState struct {
 	// Providers has whether each agent was ready.
 	Providers map[string]bool `json:"providers,omitempty"`
-	// Budgets has the UTC day and the step that was last reported of a cloud provider.
+	// Budgets has the UTC day and the step that was last reported of a cloud account, by protocol.CloudAccountRef.
 	Budgets     map[string]reportedBudget `json:"budgets,omitempty"`
 	ConfigError string                    `json:"configError,omitempty"`
 	// Auth has the event type that was last sent for each access.
@@ -281,10 +281,10 @@ func (f *hostEvents) checkBudgets(now time.Time) {
 			}
 		}
 		f.mu.Lock()
-		last := f.state.Budgets[c.Provider]
+		last := f.state.Budgets[c.Ref()]
 		news := c.Percent > 0 && (last.Day != today || c.Percent > last.Percent)
 		if news {
-			f.state.Budgets[c.Provider] = reportedBudget{Day: today, Percent: c.Percent}
+			f.state.Budgets[c.Ref()] = reportedBudget{Day: today, Percent: c.Percent}
 			f.dirty = true
 		}
 		f.mu.Unlock()
