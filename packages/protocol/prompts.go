@@ -136,6 +136,11 @@ func (p SavedPrompt) DisplayTitle() string {
 // ShadowsBuiltin reports whether this prompt hides the built-in prompt of the same name.
 func (p SavedPrompt) ShadowsBuiltin() bool { return slices.Contains(p.Shadows, PromptScopeBuiltin) }
 
+var promptSelectionRe = regexp.MustCompile(`\{\{[^{}]*\b` + PromptVarSelection + `\b[^{}]*\}\}`)
+
+// UsesSelection reports whether the prompt says where a selected text goes, so that it can be offered on one.
+func (p SavedPrompt) UsesSelection() bool { return promptSelectionRe.MatchString(p.Body) }
+
 // Editable reports whether the daemon's library can change this prompt: a daemon prompt, or a built-in one, which an edit copies into the library. Repository prompts are changed in their files.
 func (p SavedPrompt) Editable() bool { return p.Scope != PromptScopeRepo }
 

@@ -43,6 +43,15 @@ const (
 	BrowserCmdCloseTab   = "close_tab"
 	BrowserCmdRead       = "read"
 	BrowserCmdDialog     = "dialog"
+	// BrowserCmdDownloads lists the files a tab gave to the session, BrowserCmdTakeDownload hands one over in parts.
+	BrowserCmdDownloads    = "downloads"
+	BrowserCmdTakeDownload = "take_download"
+)
+
+// Results the daemon makes itself out of what a host answered: a file written into the session's folder.
+const (
+	BrowserResultExport       = "export"
+	BrowserResultSaveDownload = "save_download"
 )
 
 // BrowserAutomationCommandNames lists every command a browser host may support, Paseo's first and in its order.
@@ -52,6 +61,7 @@ var BrowserAutomationCommandNames = []string{
 	BrowserCmdForward, BrowserCmdReload, BrowserCmdScreenshot, BrowserCmdUpload, BrowserCmdSelect,
 	BrowserCmdHover, BrowserCmdDrag, BrowserCmdLogs, BrowserCmdEvaluate, BrowserCmdScroll,
 	BrowserCmdResize, BrowserCmdCloseTab, BrowserCmdRead, BrowserCmdDialog,
+	BrowserCmdDownloads, BrowserCmdTakeDownload,
 }
 
 // Browser automation error codes.
@@ -81,6 +91,10 @@ const (
 	BrowserScreenshotMaxBytes = 8 << 20
 	// BrowserReadMaxChars is how much Markdown of a page one browser_read returns.
 	BrowserReadMaxChars = 40_000
+	// BrowserDownloadPartBytes is how much of a file one take_download answers; its base64 must stay under the daemon's 16 MB websocket read limit.
+	BrowserDownloadPartBytes = 4 << 20
+	// BrowserDownloadMaxBytes is the largest file browser_save_download takes.
+	BrowserDownloadMaxBytes = 512 << 20
 )
 
 // BrowserHostRegistration is sent by a UI client that can host browser tabs.
@@ -138,6 +152,7 @@ type BrowserAutomationCommand struct {
 	Whole       bool                `json:"whole,omitempty"`
 	Offset      int                 `json:"offset,omitempty"`
 	Accept      bool                `json:"accept,omitempty"`
+	DownloadID  string              `json:"downloadId,omitempty"`
 }
 
 // BrowserAutomationRequest is pushed from the daemon to the browser host that should run Command.
@@ -160,6 +175,21 @@ type BrowserTabInfo struct {
 	CanGoBack    bool               `json:"canGoBack,omitempty"`
 	CanGoForward bool               `json:"canGoForward,omitempty"`
 	BrowserHost  *BrowserHostTarget `json:"browserHost,omitempty"`
+}
+
+// How far a download is.
+const (
+	BrowserDownloadRunning  = "running"
+	BrowserDownloadFinished = "finished"
+	BrowserDownloadFailed   = "failed"
+)
+
+// BrowserDownloadInfo is a file a tab's page gave to the session that works in it.
+type BrowserDownloadInfo struct {
+	DownloadID string `json:"downloadId"`
+	Name       string `json:"name"`
+	Bytes      int64  `json:"bytes"`
+	State      string `json:"state"`
 }
 
 // BrowserSnapshotStats summarizes an ARIA snapshot.
@@ -222,6 +252,10 @@ type BrowserAutomationResult struct {
 	Length   int    `json:"length,omitempty"`
 	Next     int    `json:"next,omitempty"`
 	Accept   bool   `json:"accept,omitempty"`
+
+	Downloads []BrowserDownloadInfo `json:"downloads,omitempty"`
+	// FileBytes is the size of a whole file of which DataBase64 holds the part from byte Offset on.
+	FileBytes int64 `json:"fileBytes,omitempty"`
 
 	Ref       string   `json:"ref,omitempty"`
 	SourceRef string   `json:"sourceRef,omitempty"`
@@ -395,6 +429,17 @@ func ValidateBrowserCommand(cmd *BrowserAutomationCommand) error {
 		}
 		if cmd.TimeoutMs < 0 || cmd.TimeoutMs > BrowserWaitMaxTimeoutMs {
 			return fmt.Errorf("timeoutMs must be between 1 and %d", BrowserWaitMaxTimeoutMs)
+		}
+	case BrowserCmdDownloads:
+		if cmd.TimeoutMs < 0 || cmd.TimeoutMs > BrowserWaitMaxTimeoutMs {
+			return fmt.Errorf("timeoutMs must be between 1 and %d", BrowserWaitMaxTimeoutMs)
+		}
+	case BrowserCmdTakeDownload:
+		if cmd.DownloadID == "" {
+			return errors.New("downloadId must be an id returned by browser_downloads")
+		}
+		if cmd.Offset < 0 {
+			return errors.New("offset must not be negative")
 		}
 	case BrowserCmdUpload:
 		if err := needRef(cmd.Ref, "ref"); err != nil {

@@ -3,6 +3,7 @@ package desktop
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
@@ -166,7 +167,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			screens.RemoteControlDot(cx, app)
 		}
 		pet.Run(cx, app, reveal)
-		screens.QuickTask(cx, app)
+		screens.QuickTask(cx, app, func(show func()) { showing(show)() })
 		screens.WindowPicture(cx, app)
 		tray := desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: core.App().Name,
@@ -214,8 +215,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			},
 		})
 		keepWithoutWindow(cx, app, window, tray)
+		followDock(cx, app, window)
 		// The menu is rebuilt when a shortcut is rebound, so its key equivalents (which take the key before the window's bindings) follow the user's overrides.
 		key := app.Shell.ShortcutCombo
+		mac := cx.Env().OS() == core.OSMacOS
 		cx.Effect(func() {
 			var panes []desktop.MenuItem
 			for _, k := range shellkit.WorkspacePanes {
@@ -228,10 +231,25 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					OnSelect: showing(func() { app.OpenPane(k) }),
 				})
 			}
-			desktop.SetApplicationMenu(cx, []desktop.MenuItem{
+			// A Mac expects these in every app's menus, and only the menus give it their keys.
+			var about, hide []desktop.MenuItem
+			fullScreen := ""
+			if mac {
+				about = []desktop.MenuItem{{Label: locales.MenuAbout(cx, core.App().Name), Role: core.MenuAbout, OnSelect: showing(func() { app.OpenSetting("about.version") })}, {Separator: true}}
+				hide = []desktop.MenuItem{
+					{Label: locales.MenuServices(cx), Role: core.MenuServices},
+					{Separator: true},
+					{Label: locales.MenuHide(cx, core.App().Name), Role: core.MenuHide},
+					{Label: locales.MenuHideOthers(cx), Role: core.MenuHideOthers},
+					{Label: locales.MenuShowAll(cx), Role: core.MenuShowAll},
+					{Separator: true},
+				}
+				fullScreen = "ctrl+meta+f"
+			}
+			menus := []desktop.MenuItem{
 				{
 					Label: core.App().Name,
-					Items: []desktop.MenuItem{
+					Items: slices.Concat(about, []desktop.MenuItem{
 						{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
 						{Label: locales.ShellWhatsNew(cx), OnSelect: func() {
 							bringBack(window)
@@ -239,8 +257,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						}},
 						{Label: locales.NavSettings(cx), Shortcut: key("settings.open"), OnSelect: showing(func() { app.ActiveNav.Set(state.NavSettings) })},
 						{Separator: true},
-						{Label: locales.TrayQuit(cx, core.App().Name), Role: core.MenuQuit, Shortcut: "mod+q"},
-					},
+					}, hide, []desktop.MenuItem{{Label: locales.TrayQuit(cx, core.App().Name), Role: core.MenuQuit, Shortcut: "mod+q"}}),
 				},
 				{
 					Label: locales.MenuFile(cx),
@@ -289,7 +306,12 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
 						{Label: locales.ShellCycleTheme(cx), OnSelect: func() { app.Shell.CycleTheme() }},
 						{Separator: true},
-						{Label: locales.MenuToggleFullScreen(cx), Disabled: !window.Visible(), OnSelect: func() { desktop.ToggleFullScreen(cx) }},
+						// Without their keys, which a macOS menu would take from a focused terminal, where they change the terminal's own size.
+						{Label: locales.ShellTextLarger(cx), OnSelect: func() { app.StepTextSize(1) }},
+						{Label: locales.ShellTextSmaller(cx), OnSelect: func() { app.StepTextSize(-1) }},
+						{Label: locales.ShellTextDefault(cx), OnSelect: func() { app.ResetTextSize() }},
+						{Separator: true},
+						{Label: locales.MenuToggleFullScreen(cx), Shortcut: fullScreen, Disabled: !window.Visible(), OnSelect: func() { desktop.ToggleFullScreen(cx) }},
 					},
 				},
 				{
@@ -307,15 +329,23 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						}},
 					},
 				},
-				{
-					Label: locales.MenuHelp(cx),
-					Role:  core.MenuHelpMenu,
-					Items: []desktop.MenuItem{
-						{Label: locales.ShortcutsModalTitle(cx), Shortcut: key("shortcuts.dialog.toggle"), OnSelect: showing(func() { app.ShortcutsDialogOpen.Set(true) })},
-						{Label: locales.ReportProblem(cx), OnSelect: app.ReportProblem},
-					},
+			}
+			if mac {
+				menus = append(menus, desktop.MenuItem{Label: locales.MenuWindow(cx), Role: core.MenuWindowMenu, Items: []desktop.MenuItem{
+					{Label: locales.MenuMinimize(cx), Role: core.MenuMinimize},
+					{Label: locales.MenuZoom(cx), Role: core.MenuZoom},
+					{Separator: true},
+					{Label: locales.MenuBringAllToFront(cx), Role: core.MenuBringAllToFront},
+				}})
+			}
+			desktop.SetApplicationMenu(cx, append(menus, desktop.MenuItem{
+				Label: locales.MenuHelp(cx),
+				Role:  core.MenuHelpMenu,
+				Items: []desktop.MenuItem{
+					{Label: locales.ShortcutsModalTitle(cx), Shortcut: key("shortcuts.dialog.toggle"), OnSelect: showing(func() { app.ShortcutsDialogOpen.Set(true) })},
+					{Label: locales.ReportProblem(cx), OnSelect: app.ReportProblem},
 				},
-			})
+			}))
 		})
 	}
 

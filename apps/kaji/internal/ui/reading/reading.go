@@ -3,6 +3,7 @@ package reading
 
 import (
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/firede/limu"
@@ -35,14 +36,58 @@ const (
 	copiedFor = 1600 * time.Millisecond
 )
 
+var (
+	overlayShown   = &core.Style{Opacity: core.Alpha(1)}
+	overlayTouch   = core.Style{Position: core.Absolute, Top: core.Pt(4), Right: core.Pt(4), Padding: core.All(core.Zero), Direction: core.Row, Gap: 4, ZIndex: 1}
+	overlayCode    = core.Style{Position: core.Absolute, Top: core.Pt(4), Right: core.Pt(4), Padding: core.All(core.Zero), Direction: core.Row, Gap: 4, ZIndex: 1, Opacity: core.Alpha(0), GroupStyle: &core.GroupStyle{Name: codeGroup, Hover: overlayShown, FocusWithin: overlayShown}}
+	overlayTable   = core.Style{Position: core.Absolute, Top: core.Pt(4), Right: core.Pt(4), Padding: core.All(core.Zero), Direction: core.Row, Gap: 4, ZIndex: 1, Opacity: core.Alpha(0), GroupStyle: &core.GroupStyle{Name: tableGroup, Hover: overlayShown, FocusWithin: overlayShown}}
+	overlayDiagram = core.Style{Position: core.Absolute, Top: core.Pt(4), Right: core.Pt(4), Padding: core.All(core.Zero), Direction: core.Row, Gap: 4, ZIndex: 1, Opacity: core.Alpha(0), GroupStyle: &core.GroupStyle{Name: diagramGroup, Hover: overlayShown, FocusWithin: overlayShown}}
+
+	formulaPlugin = sync.OnceValue(formula.Plugin)
+)
+
+// mermaidValidCache caches limu.Parse validity for Mermaid blocks so repeated renders, streaming updates, and tab switches skip redundant parsing.
+var mermaidValidCache = struct {
+	sync.Mutex
+	m map[string]bool
+}{m: map[string]bool{}}
+
+const maxMermaidValidCache = 256
+
+func mermaidValid(source string) bool {
+	mermaidValidCache.Lock()
+	ok, hit := mermaidValidCache.m[source]
+	mermaidValidCache.Unlock()
+	if hit {
+		return ok
+	}
+	_, err := limu.Parse(source, limudiagram.Options{})
+	valid := err == nil
+	mermaidValidCache.Lock()
+	if len(mermaidValidCache.m) >= maxMermaidValidCache {
+		clear(mermaidValidCache.m)
+	}
+	mermaidValidCache.m[source] = valid
+	mermaidValidCache.Unlock()
+	return valid
+}
+
 // overlayStyle positions an action bar over a block and reveals it on hover or focus on pointer devices.
 func overlayStyle(touch bool, group string) core.Style {
-	s := core.Style{Position: core.Absolute, Top: core.Pt(4), Right: core.Pt(4), Padding: core.All(core.Zero), Direction: core.Row, Gap: 4, ZIndex: 1}
-	if !touch {
-		s.Opacity = core.Alpha(0)
-		shown := &core.Style{Opacity: core.Alpha(1)}
-		s.GroupStyle = &core.GroupStyle{Name: group, Hover: shown, FocusWithin: shown}
+	if touch {
+		return overlayTouch
 	}
+	switch group {
+	case codeGroup:
+		return overlayCode
+	case tableGroup:
+		return overlayTable
+	case diagramGroup:
+		return overlayDiagram
+	}
+	s := overlayTouch
+	s.Opacity = core.Alpha(0)
+	s.GroupStyle = &core.GroupStyle{Name: group, Hover: overlayShown, FocusWithin: overlayShown}
 	return s
 }
 
@@ -113,11 +158,11 @@ func Plugins(cx *core.Scope, app *state.AppState) []textview.Plugin {
 func plugins(cx *core.Scope, app *state.AppState, selectable bool) []textview.Plugin {
 	colors := ui.ColorsOf(cx)
 	touch := ui.Touch(cx)
-	return []textview.Plugin{formula.Plugin(), {
+	return []textview.Plugin{formulaPlugin(), {
 		CodeLanguage:      "mermaid",
 		SelectableDrawing: selectable,
 		RenderCode: func(cx *core.Scope, code textview.CodeBlock) core.Node {
-			if _, err := limu.Parse(code.Code, limudiagram.Options{}); err != nil {
+			if !mermaidValid(code.Code) {
 				return source(cx, app, code.Code, selectable)
 			}
 			draw := func(cx *core.Scope) core.Node {
@@ -173,15 +218,24 @@ func source(cx *core.Scope, app *state.AppState, text string, selectable bool) c
 
 // Diagram is a Mermaid diagram in the colors of the app. One that cannot be laid out shows its source.
 func Diagram(colors ui.Colors, source string) diagram.View {
+	var (
+		lastPalette ui.Palette
+		lastTheme   *diagram.Theme
+	)
 	return diagram.View{Source: source, FontSize: 14, ErrorStyle: core.Style{FontFamily: core.FontMonospace}, ThemeFunc: func() *diagram.Theme {
 		c := colors.Now()
-		return &diagram.Theme{
+		if lastTheme != nil && c == lastPalette {
+			return lastTheme
+		}
+		lastPalette = c
+		lastTheme = &diagram.Theme{
 			Background: c.Inset, Text: c.Text, Muted: c.Muted, Line: c.Muted,
 			Surface: c.Surface, SurfaceAlt: c.Raised, Border: c.Border,
 			Accent: c.Accent, Critical: c.Danger,
 			Series: [8]core.Color{c.Accent, c.Up, c.Warn, c.Danger, c.Info, c.Muted, c.AccentFill, c.Down},
 			Radius: float32(ui.RadiusControl), StrokeWidth: 1,
 		}
+		return lastTheme
 	}}
 }
 
@@ -192,7 +246,7 @@ func openTable(cx *core.Scope, app *state.AppState, v ui.TextView, table textvie
 		Name: locales.PictureTable(cx),
 		Draw: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{MaxWidth: core.Pt(tableWidth)}, Children: []core.Node{ui.TextView{
-				Document: doc, Plugins: []textview.Plugin{formula.Plugin()}, OnLinkPress: v.OnLinkPress,
+				Document: doc, Plugins: []textview.Plugin{formulaPlugin()}, OnLinkPress: v.OnLinkPress,
 				StyleOf: func(p textview.Part) core.Style {
 					if p == textview.PartCode {
 						return core.Style{FontFamily: app.CodeFamily()}

@@ -38,3 +38,29 @@ func TestMarkedPictureReplacesTheOriginal(t *testing.T) {
 		t.Fatalf("draft %q", got)
 	}
 }
+
+func TestMarkedFoundPictureJoinsTheMessage(t *testing.T) {
+	s := newComposerTestState(mapBackend{})
+	s.Markup = core.NewSignal[*PictureMarkup](s.Scope, nil)
+	s.MarkUpFoundPicture("plan.png", "image/png", []byte("png"))
+	if s.Markup.GetUntracked() != nil {
+		t.Fatal("a picture is marked where no composer can take it")
+	}
+	s.Workspaces.Set([]protocol.Workspace{{ID: "w", Cwd: "/w"}})
+	s.SelectedWorkspaceID.Set("w")
+	s.ActivePane = core.NewSignal(s.Scope, PaneChat)
+	s.ComposerDraft.Set("Look")
+	s.MarkUpFoundPicture("plan.png", "image/png", []byte("png"))
+	m := s.Markup.GetUntracked()
+	if m == nil {
+		t.Fatal("not opened")
+	}
+	marked := protocol.SessionAttachment{Type: "image", Name: "plan-marked.png", MimeType: "image/png"}
+	m.put(marked, "plan-marked.png:\n1. Too dark")
+	if got := s.PendingAttachments.GetUntracked(); len(got) != 1 || got[0] != marked {
+		t.Fatalf("attachments %+v", got)
+	}
+	if got, want := s.ComposerDraft.GetUntracked(), "Look\n\nplan-marked.png:\n1. Too dark"; got != want {
+		t.Fatalf("draft %q, want %q", got, want)
+	}
+}

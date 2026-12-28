@@ -11,7 +11,7 @@ import (
 // HookEventsBacklog stands for the events that were not delivered within StaleEventAge. It is sent with any choice of events and has no switch.
 const HookEventsBacklog = "events.backlog"
 
-// StaleEventAge is how old an event may be and still be delivered by itself. An older one is news to nobody and is only counted, unless it reports a failure.
+// StaleEventAge is how old an event may be and still be delivered by itself. An older one is news to nobody and is only counted, unless it is a warning or worse, or tells the end of one.
 const StaleEventAge = 30 * time.Minute
 
 // HookBacklog counts the events that were left out because they were too old.
@@ -84,9 +84,20 @@ func (ev *HookEvent) Failure() bool {
 	return false
 }
 
+// Asks reports whether ev says that a session waits for somebody, or no longer does. Such an event does not wait behind the others.
+func (ev *HookEvent) Asks() bool {
+	switch ev.Type {
+	case HookSessionQuestion, HookSessionPermission, HookSessionStuck, HookSessionResolved:
+		return true
+	case HookSessionState:
+		return ev.State == HookStateNeedsInput
+	}
+	return false
+}
+
 // Stale reports whether ev is too old at now to be delivered by itself.
 func (ev *HookEvent) Stale(now time.Time) bool {
-	return !ev.Time.IsZero() && now.Sub(ev.Time) > StaleEventAge && ev.Type != HookEventsBacklog && !ev.Failure()
+	return !ev.Time.IsZero() && now.Sub(ev.Time) > StaleEventAge && ev.Type != HookEventsBacklog && !ev.Important()
 }
 
 // EventLatency sums up how long events took from when they happened until the receiver had them, for the last ones delivered.

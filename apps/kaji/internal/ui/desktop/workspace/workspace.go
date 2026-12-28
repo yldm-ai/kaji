@@ -456,7 +456,7 @@ func welcomeHero(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Children: []core.Node{
 					theme.KajiMark{Size: 52, TestID: "welcome-brand-mark"},
-					theme.Textf(func() string { return locales.WelcomeTitle(cx) }, 22, ui.Medium, colors.Text),
+					theme.Textf(func() string { return locales.WelcomeTitle(cx, core.App().Name) }, 22, ui.Medium, colors.Text),
 					core.View{
 						Style: core.Style{MaxWidth: core.Pt(460)},
 						Children: []core.Node{

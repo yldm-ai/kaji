@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -56,14 +55,19 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 	selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 	reviewing := core.NewSignal(cx, false)
 	spokenKey := func() string { return state.SpokenKey(sessionID(), itemFn().Item.ID) }
-	beingRead := core.NewMemo(cx, func() bool { return app.ReadingAloud.Get() == spokenKey() }).Get
+	beingRead := core.NewMemo(cx, func() bool {
+		reading := app.ReadingAloud.Get()
+		return reading != "" && reading == spokenKey()
+	}).Get
+	canTranslate := core.NewMemo(cx, translation.Offered).Get
+	canRewind := core.NewMemo(cx, func() bool { return sessionID() == app.SelectedSessionID.Get() }).Get
 	read := func() { app.ToggleReadAloud(core.Untracked(cx, spokenKey), replyText.GetUntracked()) }
 	actions := []replyAction{
 		{id: "copy", icon: lucide.Copy, label: locales.SessionCopyMessage, run: func() {
 			cx.SetClipboard(replyText.GetUntracked())
 			app.NotifyInfo(locales.ChatCopiedResponse(cx))
 		}},
-		{id: "translate", icon: lucide.Languages, label: translation.Label, shown: translation.Offered, run: func() { translation.Toggle(cx) }},
+		{id: "translate", icon: lucide.Languages, label: translation.Label, shown: canTranslate, run: func() { translation.Toggle(cx) }},
 		{id: "rule", icon: lucide.BookOpen, label: locales.TaskRuleReview, run: func() { reviewing.Set(true) }},
 		{id: "read", icon: lucide.Volume2, label: locales.ChatReadAloud, shown: func() bool { return !beingRead() }, run: read},
 		{id: "read-stop", icon: lucide.Square, label: locales.ChatReadAloudStop, shown: beingRead, run: read},
@@ -73,7 +77,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 			}
 		}},
 		// The rewind dialog acts on the session in the main view, so the split's rows leave it out.
-		{id: "rewind", icon: lucide.RotateCcw, label: locales.ChatRewindToHere, shown: func() bool { return sessionID() == app.SelectedSessionID.Get() }, run: func() {
+		{id: "rewind", icon: lucide.RotateCcw, label: locales.ChatRewindToHere, shown: canRewind, run: func() {
 			r := itemFn()
 			app.RewindTargetRow.Set(&r)
 		}},
@@ -114,7 +118,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						Extensions:   []textview.Extension{reviewdata.RedactedExtension},
 						RenderCustom: reviewdata.RedactedChip,
 					}),
-					quoteSelectionButton(cx, selection, func(text string) {
+					quoteSelectionButton(cx, app, selection, func(text string) {
 						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
 					}, app.AskAboutInSideChat),
 				},
@@ -147,6 +151,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 					}
 				},
 			},
+			turnPages(cx, app, NewTurnPages(cx, app, sessionID, itemFn)),
 			core.Show{
 				When: func() bool { return lastMemo() || metrics.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
@@ -274,8 +279,8 @@ func turnMetricsDetail(cx *core.Scope, it protocol.TimelineItem) string {
 		if u.InputTokens > 0 || u.OutputTokens > 0 {
 			lines = append(lines, locales.ChatTurnTokens(cx, number(int64(u.InputTokens)), number(int64(u.OutputTokens))))
 		}
-		if u.TotalCostUSD > 0 {
-			lines = append(lines, locales.ChatTurnCost(cx, fmt.Sprintf("$%.4f", u.TotalCostUSD)))
+		if cost := TurnCost(cx, *u); cost != "" {
+			lines = append(lines, locales.ChatTurnCost(cx, cost))
 		}
 	}
 	return strings.Join(lines, "\n")

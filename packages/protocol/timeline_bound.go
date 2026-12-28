@@ -428,6 +428,7 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addScalar(17, u.CachedInputTokens != 0)
 		m.addScalar(12, u.OutputTokens != 0)
 		m.addScalar(12, u.TotalCostUSD != 0)
+		m.addScalar(11, u.CostUnknown)
 		m.addScalar(22, u.ContextWindowMaxTokens != 0)
 		m.addScalar(23, u.ContextWindowUsed != 0)
 	}

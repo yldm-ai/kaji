@@ -84,7 +84,7 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 		protocol.MsgTunnelStatusReq, protocol.MsgTunnelProvidersReq, protocol.MsgTunnelExposuresReq, protocol.MsgHubHostsReq,
 		// The host that these pass a request on to checks its paths.
 		protocol.MsgHubRouteOpenReq, protocol.MsgHubRouteFrame, protocol.MsgHubRouteCloseReq, protocol.MsgHubRouteCallReq,
-		protocol.MsgPushRegisterReq, protocol.MsgPushUnregisterReq, protocol.MsgPushListReq, protocol.MsgPushTestReq, protocol.MsgSpeechStatusReq, protocol.MsgSpeechLocalModelsListReq,
+		protocol.MsgPushRegisterReq, protocol.MsgPushUnregisterReq, protocol.MsgPushListReq, protocol.MsgPushTestReq, protocol.MsgSpeechStatusReq, protocol.MsgSpeechVoicesReq, protocol.MsgSpeechLocalModelsListReq,
 		protocol.MsgKilnStatusReq, protocol.MsgGoogleWorkStatusReq, protocol.MsgGoogleWorkRecentReq, protocol.MsgGoogleWorkMailReviewReq,
 		protocol.MsgUnsubscribeReq, protocol.MsgSessionEventsSetSubscriptionReq, protocol.MsgClientHeartbeat,
 	},

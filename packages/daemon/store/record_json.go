@@ -23,11 +23,11 @@ var (
 		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionTestResults{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
-		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
-		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
-		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.RuleProposal{}).NumField() == 4 &&
@@ -1568,6 +1568,10 @@ func appendSessionLimitsJSONFast(dst []byte, l *protocol.SessionLimits) ([]byte,
 			return dst, false
 		}
 	}
+	if l.CostUnknown {
+		comma()
+		dst = append(dst, `"costUnknown":true`...)
+	}
 	if l.Stop != nil {
 		comma()
 		st := l.Stop
@@ -1592,6 +1596,12 @@ func appendSessionLimitsJSONFast(dst []byte, l *protocol.SessionLimits) ([]byte,
 		if st.TurnID != "" {
 			dst = append(dst, `,"turnId":`...)
 			dst = appendJSONString(dst, st.TurnID)
+		}
+		if !st.Until.IsZero() {
+			dst = append(dst, `,"until":`...)
+			if dst, ok = appendJSONTime(dst, st.Until); !ok {
+				return dst, false
+			}
 		}
 		dst = append(dst, '}')
 	}
@@ -2115,6 +2125,15 @@ func parseSessionLimitsFast(s string, i int, l *protocol.SessionLimits) (int, bo
 				l.CostUsedUSD = v
 			}
 			i = n
+		case "costUnknown":
+			v, isNull, n, ok := parseJSONBoolValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				l.CostUnknown = v
+			}
+			i = n
 		case "stop":
 			if i+4 <= len(s) && s[i:i+4] == "null" {
 				l.Stop = nil
@@ -2327,6 +2346,15 @@ func parseTurnLimitFast(s string, i int, st *protocol.TurnLimit) (int, bool) {
 			}
 			if !isNull {
 				st.TurnID = v
+			}
+			i = n
+		case "until":
+			v, isNull, n, ok := parseJSONTimeValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				st.Until = v
 			}
 			i = n
 		default:

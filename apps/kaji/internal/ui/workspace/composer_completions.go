@@ -23,6 +23,7 @@ const (
 	completionSkills   = 12
 	completionForge    = 12
 	completionAgents   = 8
+	completionProjects = 5
 	// completionSlashKaji caps each of the forge items and board cards "/" lists after the commands; "#" lists all the forge's items.
 	completionSlashKaji = 5
 )
@@ -34,6 +35,8 @@ const (
 	completionFile completionKind = iota
 	completionSubagent
 	completionSession
+	completionProject
+	completionMessage
 	completionCommand
 	completionPrompt
 	completionSkill
@@ -47,6 +50,8 @@ type completion struct {
 	File     protocol.FileEntry
 	Subagent protocol.SubagentDefinition
 	Session  state.SessionRefCandidate
+	Project  protocol.Project
+	Message  state.MessageMention
 	Command  protocol.SlashCommand
 	Prompt   protocol.SavedPrompt
 	Skill    protocol.AgentSkill
@@ -54,11 +59,13 @@ type completion struct {
 	Card     protocol.BoardCard
 }
 
-// completionSources is what the composer completes from. Prompts and Sessions match the query themselves, as the state does for its other pickers.
+// completionSources is what the composer completes from. Prompts, Sessions and Messages match the query themselves, as the state does for its other pickers.
 type completionSources struct {
 	Files     []protocol.FileEntry
 	Subagents []protocol.SubagentDefinition
 	Sessions  func(query string) []state.SessionRefCandidate
+	Projects  []protocol.Project
+	Messages  func(query string) []state.MessageMention
 	Commands  []protocol.SlashCommand
 	Prompts   func(query string) []protocol.SavedPrompt
 	Skills    []protocol.AgentSkill
@@ -66,7 +73,7 @@ type completionSources struct {
 	Cards     []protocol.BoardCard
 }
 
-// Each trigger lists one family of rows: "@" files, the provider's subagents and sessions, "/" slash commands and saved prompts, then the forge's items to attach and the board cards to run, "$" skills, "#" the forge's issues and change requests.
+// Each trigger lists one family of rows: "@" files, the provider's subagents, sessions, projects and messages of the conversation, "/" slash commands and saved prompts, then the forge's items to attach and the board cards to run, "$" skills, "#" the forge's issues and change requests.
 const (
 	triggerMention = "@"
 	triggerSlash   = "/"
@@ -221,7 +228,24 @@ func (fq foldQuery) match(name string) match {
 }
 
 func (fq foldQuery) startsAt(s string, i int) bool {
-	return len(s)-i >= len(fq.q) && strings.EqualFold(s[i:i+len(fq.q)], fq.q)
+	n := len(fq.q)
+	if len(s)-i < n {
+		return false
+	}
+	sub := s[i : i+n]
+	if fq.ascii {
+		for j := 0; j < n; j++ {
+			b := sub[j]
+			if b >= 0x80 {
+				return strings.EqualFold(sub, fq.q)
+			}
+			if AsciiLowerByte(b) != fq.q[j] {
+				return false
+			}
+		}
+		return true
+	}
+	return strings.EqualFold(sub, fq.q)
 }
 
 // startsWord reports whether a word inside s starts with the query: after a sign or a space, or at the capital letter of a camelCase name.
@@ -249,8 +273,51 @@ func (fq foldQuery) matchFile(f *protocol.FileEntry) match {
 	return max(m, matchElsewhere)
 }
 
-// best is up to limit of list, those that grade finds the best first and otherwise in the order of list.
-func best[T any](list []T, limit int, grade func(*T) match) []T {
+// appendBest appends up to limit wrapped items from list, best matches first and otherwise in list order, using stack-allocated buckets for typical composer limits.
+func appendBest[T, U any](out []U, list []T, limit int, grade func(*T) match, wrap func(T) U) []U {
+	if limit <= 0 || len(list) == 0 {
+		return out
+	}
+	const stackLimit = 16
+	if limit <= stackLimit {
+		var found [matchExact + 1][stackLimit]int
+		var counts [matchExact + 1]int
+		for i := range list {
+			m := grade(&list[i])
+			if m == matchNone || counts[m] == limit {
+				continue
+			}
+			found[m][counts[m]] = i
+			counts[m]++
+			if m == matchExact && counts[m] == limit {
+				break
+			}
+		}
+		takeTotal := 0
+		for m := matchExact; m > matchNone; m-- {
+			takeTotal += min(counts[m], limit-takeTotal)
+			if takeTotal == limit {
+				break
+			}
+		}
+		if takeTotal == 0 {
+			return out
+		}
+		if cap(out)-len(out) < takeTotal {
+			grown := make([]U, len(out), len(out)+takeTotal)
+			copy(grown, out)
+			out = grown
+		}
+		added := 0
+		for m := matchExact; m > matchNone && added < takeTotal; m-- {
+			n := min(counts[m], takeTotal-added)
+			for _, idx := range found[m][:n] {
+				out = append(out, wrap(list[idx]))
+			}
+			added += n
+		}
+		return out
+	}
 	var found [matchExact + 1][]int
 	for i := range list {
 		m := grade(&list[i])
@@ -262,13 +329,19 @@ func best[T any](list []T, limit int, grade func(*T) match) []T {
 			break
 		}
 	}
-	var out []T
-	for m := matchExact; m > matchNone; m-- {
-		for _, i := range found[m][:min(len(found[m]), limit-len(out))] {
-			out = append(out, list[i])
+	added := 0
+	for m := matchExact; m > matchNone && added < limit; m-- {
+		for _, idx := range found[m][:min(len(found[m]), limit-added)] {
+			out = append(out, wrap(list[idx]))
+			added++
 		}
 	}
 	return out
+}
+
+// best is up to limit of list, those that grade finds the best first and otherwise in the order of list.
+func best[T any](list []T, limit int, grade func(*T) match) []T {
+	return appendBest(nil, list, limit, grade, func(v T) T { return v })
 }
 
 // completions lists the rows the trigger offers for the query typed after it, of each kind the best matches first.
@@ -278,12 +351,12 @@ func completions(trigger, query string, src completionSources) []completion {
 	var out []completion
 	switch trigger {
 	case triggerMention:
-		for _, f := range best(src.Files, completionFiles, fq.matchFile) {
-			out = append(out, completion{Kind: completionFile, File: f})
-		}
-		for _, a := range best(src.Subagents, completionAgents, func(a *protocol.SubagentDefinition) match { return fq.match(a.Name) }) {
-			out = append(out, completion{Kind: completionSubagent, Subagent: a})
-		}
+		out = appendBest(out, src.Files, completionFiles, fq.matchFile, func(f protocol.FileEntry) completion {
+			return completion{Kind: completionFile, File: f}
+		})
+		out = appendBest(out, src.Subagents, completionAgents, func(a *protocol.SubagentDefinition) match { return fq.match(a.Name) }, func(a protocol.SubagentDefinition) completion {
+			return completion{Kind: completionSubagent, Subagent: a}
+		})
 		if src.Sessions != nil {
 			for i, a := range src.Sessions(query) {
 				if i == sessionRefSuggestions {
@@ -292,58 +365,70 @@ func completions(trigger, query string, src completionSources) []completion {
 				out = append(out, completion{Kind: completionSession, Session: a})
 			}
 		}
+		for _, p := range best(src.Projects, completionProjects, func(p *protocol.Project) match { return fq.match(p.Name) }) {
+			out = append(out, completion{Kind: completionProject, Project: p})
+		}
+		if src.Messages != nil {
+			for _, m := range src.Messages(query) {
+				out = append(out, completion{Kind: completionMessage, Message: m})
+			}
+		}
 	case triggerSlash:
 		// A provider can list a command the daemon lists too; the first one stands.
-		seen, listed := map[string]bool{}, map[string]bool{}
-		for _, cmd := range best(src.Commands, completionCommands, func(cmd *protocol.SlashCommand) match {
+		var seen, listed map[string]bool
+		if len(src.Commands) > 0 {
+			seen = make(map[string]bool, len(src.Commands))
+			listed = make(map[string]bool, min(len(src.Commands), completionCommands))
+		}
+		out = appendBest(out, src.Commands, completionCommands, func(cmd *protocol.SlashCommand) match {
 			name := strings.TrimPrefix(cmd.Name, "/")
 			if seen[name] {
 				return matchNone
 			}
 			seen[name] = true
 			return fq.match(name)
-		}) {
+		}, func(cmd protocol.SlashCommand) completion {
 			listed[strings.TrimPrefix(cmd.Name, "/")] = true
-			out = append(out, completion{Kind: completionCommand, Command: cmd})
-		}
+			return completion{Kind: completionCommand, Command: cmd}
+		})
 		// A built-in saved prompt named like a listed command (the review prompt behind /review) would show a second row of the same name, so the command stands for it; the user's own prompts stay listed, as their row inserts the prompt where the command would run instead.
 		if src.Prompts != nil {
-			for _, sp := range best(src.Prompts(query), completionPrompts, func(sp *protocol.SavedPrompt) match {
+			out = appendBest(out, src.Prompts(query), completionPrompts, func(sp *protocol.SavedPrompt) match {
 				if listed[sp.Name] && (sp.Scope == protocol.PromptScopeBuiltin || sp.ShadowsBuiltin()) {
 					return matchNone
 				}
 				return max(fq.match(sp.Name), matchElsewhere)
-			}) {
-				out = append(out, completion{Kind: completionPrompt, Prompt: sp})
-			}
+			}, func(sp protocol.SavedPrompt) completion {
+				return completion{Kind: completionPrompt, Prompt: sp}
+			})
 		}
 		// "/issue" and "/board" lead to the forge's items and the board cards, as words find their titles.
-		for _, it := range best(src.Forge, completionSlashKaji, func(it *protocol.ForgeItem) match {
+		out = appendBest(out, src.Forge, completionSlashKaji, func(it *protocol.ForgeItem) match {
 			m := fq.matchForgeItem(it)
 			if strings.HasPrefix("issue", q) {
 				m = max(m, matchElsewhere)
 			}
 			return m
-		}) {
-			out = append(out, completion{Kind: completionForgeItem, Forge: it})
-		}
-		for _, c := range best(src.Cards, completionSlashKaji, func(c *protocol.BoardCard) match {
+		}, func(it protocol.ForgeItem) completion {
+			return completion{Kind: completionForgeItem, Forge: it}
+		})
+		out = appendBest(out, src.Cards, completionSlashKaji, func(c *protocol.BoardCard) match {
 			m := fq.match(c.Title)
 			if strings.HasPrefix("board", q) {
 				m = max(m, matchElsewhere)
 			}
 			return m
-		}) {
-			out = append(out, completion{Kind: completionBoardCard, Card: c})
-		}
+		}, func(c protocol.BoardCard) completion {
+			return completion{Kind: completionBoardCard, Card: c}
+		})
 	case triggerSkill:
-		for _, sk := range best(src.Skills, completionSkills, func(sk *protocol.AgentSkill) match { return fq.match(sk.Name) }) {
-			out = append(out, completion{Kind: completionSkill, Skill: sk})
-		}
+		out = appendBest(out, src.Skills, completionSkills, func(sk *protocol.AgentSkill) match { return fq.match(sk.Name) }, func(sk protocol.AgentSkill) completion {
+			return completion{Kind: completionSkill, Skill: sk}
+		})
 	case triggerForge:
-		for _, it := range best(src.Forge, completionForge, fq.matchForgeItem) {
-			out = append(out, completion{Kind: completionForgeItem, Forge: it})
-		}
+		out = appendBest(out, src.Forge, completionForge, fq.matchForgeItem, func(it protocol.ForgeItem) completion {
+			return completion{Kind: completionForgeItem, Forge: it}
+		})
 	}
 	return out
 }
@@ -351,12 +436,16 @@ func completions(trigger, query string, src completionSources) []completion {
 // matchForgeItem grades an issue or change request by its number, where the query is one, and by the words of its title.
 func (fq foldQuery) matchForgeItem(it *protocol.ForgeItem) match {
 	m := fq.match(it.Title)
-	switch number := strconv.Itoa(it.Number); {
-	case fq.q == "":
-	case number == fq.q:
-		m = matchExact
-	case strings.HasPrefix(number, fq.q):
-		m = max(m, matchPrefix)
+	if fq.q == "" || fq.q[0] < '0' || fq.q[0] > '9' {
+		return m
+	}
+	var buf [20]byte
+	num := strconv.AppendInt(buf[:0], int64(it.Number), 10)
+	if len(num) == len(fq.q) && string(num) == fq.q {
+		return matchExact
+	}
+	if len(num) >= len(fq.q) && string(num[:len(fq.q)]) == fq.q {
+		return max(m, matchPrefix)
 	}
 	return m
 }
@@ -369,7 +458,7 @@ func forgeItemMatches(it protocol.ForgeItem, q string) bool {
 // slashCommandText is a command as the composer sends it: the daemon lists its own commands without the slash, providers with it.
 func slashCommandText(name string) string { return "/" + strings.TrimPrefix(name, "/") }
 
-// suggestion is the row a completion shows, and the text that replaces the trigger and the query when it is chosen; a forge row inserts nothing, as choosing it attaches the item, nor does a board card's, which puts the card's prompt in the draft (see composerTriggers).
+// suggestion is the row a completion shows, and the text that replaces the trigger and the query when it is chosen; a forge, project or message row inserts nothing, as choosing it attaches the item, nor does a board card's, which puts the card's prompt in the draft (see ComposerTriggers).
 func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	switch c.Kind {
 	case completionFile:
@@ -382,6 +471,14 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "subagent:" + c.Subagent.Name, Label: "@" + c.Subagent.Name, Detail: c.Subagent.Description, Insert: c.Subagent.Mention + " "}, Icon: lucide.Bot}
 	case completionSession:
 		return sessionRefSuggestion(cx, c.Session)
+	case completionProject:
+		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "project:" + c.Project.ID, Label: "@" + c.Project.Name, Detail: c.Project.Path}, Icon: lucide.FolderGit2}
+	case completionMessage:
+		detail := locales.ComposerMentionAnswer(cx)
+		if c.Message.Own {
+			detail = locales.ComposerMentionOwn(cx)
+		}
+		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "message:" + c.Message.ItemID, Label: c.Message.Excerpt, Detail: detail}, Icon: lucide.MessageSquareQuote}
 	case completionCommand:
 		name := slashCommandText(c.Command.Name)
 		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "cmd:" + name, Label: name, Detail: c.Command.Description, Insert: name + " "}, Icon: lucide.Terminal}
@@ -402,8 +499,8 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	return chat.Suggestion{}
 }
 
-// ComposerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while a session is on screen, one of which runs in its chat.
-func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) []chat.Suggestion, []chat.Trigger) {
+// ComposerTriggers are the composer's lists after "@", "/", "$" and "#". Choosing a project or a message after "@" attaches it. "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while a session is on screen, one of which runs in its chat.
+func ComposerTriggers(cx *core.Scope, app *state.AppState) []chat.Trigger {
 	// shown is what each trigger last listed, so that an accepted row's index finds its item.
 	shown := map[string][]completion{}
 	files := newFileMentions(app)
@@ -422,6 +519,7 @@ func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 					cwd = ws.Cwd
 				}
 				src.Files = files.list(cwd, query, app.WorkspaceFiles.GetUntracked())
+				src.Projects, src.Messages = app.ProjectMentions(), app.MessageMentions
 			}
 			if (trigger == triggerForge || trigger == triggerSlash) && app.CurrentForge() != nil {
 				src.Forge = app.ForgeComposer.Items.Get()
@@ -438,7 +536,7 @@ func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 			return out
 		}
 	}
-	// accept attaches a forge item, or runs a board card once the composer has taken its query out of the draft that the card's prompt joins, and inserts any other row.
+	// accept attaches a forge item, a project or a message, or runs a board card once the composer has taken its query out of the draft that the card's prompt joins, and inserts any other row.
 	accept := func(trigger string) func(row chat.Suggestion, i int) string {
 		return func(row chat.Suggestion, i int) string {
 			list := shown[trigger]
@@ -449,6 +547,12 @@ func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 			case completionForgeItem:
 				app.AttachForgeItem(c.Forge)
 				return ""
+			case completionProject:
+				app.MentionProject(c.Project)
+				return ""
+			case completionMessage:
+				app.MentionMessage(c.Message)
+				return ""
 			case completionBoardCard:
 				app.Scope.Post(func() { app.Boards.RunInChat(c.Card) })
 				return ""
@@ -456,7 +560,8 @@ func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 			return row.Text()
 		}
 	}
-	return rows(triggerMention), []chat.Trigger{
+	return []chat.Trigger{
+		{Text: triggerMention, Label: locales.ComposerSuggestMentions(cx), Suggest: rows(triggerMention), OnAccept: accept(triggerMention)},
 		{Text: triggerSlash, Label: locales.ComposerSuggestCommands(cx), Suggest: rows(triggerSlash), OnAccept: accept(triggerSlash)},
 		{Text: triggerSkill, Label: locales.ComposerSuggestSkills(cx), Suggest: rows(triggerSkill)},
 		{Text: triggerForge, Label: locales.ComposerSuggestForge(cx), Suggest: rows(triggerForge), OnAccept: accept(triggerForge)},

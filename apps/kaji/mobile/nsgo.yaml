@@ -31,6 +31,8 @@ url_schemes: [kaji]
 
 apple:
   info:
+    # The owner's answer of 28 December 2026 for every build of this app, whose encryption is published standard algorithms. Cryptography of the app's own needs a new answer first.
+    ITSAppUsesNonExemptEncryption: false
     NSCameraUsageDescription: Scan the code your computer shows to pair with it.
     NSMicrophoneUsageDescription: Dictate messages and talk in your sessions.
     NSSpeechRecognitionUsageDescription: Turn what you say into text.
@@ -42,13 +44,13 @@ apple:
   # Links, text, screenshots and files shared from other apps open the share sheet (../internal/ui/modals/share_target.go).
   share_types: [public.plain-text, public.url, public.image, public.movie, public.data]
 
-# The iPhone and Android Home Screen widget and the Live Activity (../internal/state/live_*.go). An iOS device build needs the app group group.ai.yldm.kaji and a profile for ai.yldm.kaji.widgets.
+# The iPhone and Android Home Screen widget, the iPhone Lock Screen's (circular, rectangular, inline) and the Live Activity (../internal/state/live_*.go). An iOS device build needs the app group group.ai.yldm.kaji and a profile for ai.yldm.kaji.widgets.
 widgets:
   - kind: sessions
     platforms: [ios, android]
     name: widgetSessionsName
     description: widgetSessionsDescription
-    families: [small, medium]
+    families: [small, medium, circular, rectangular, inline]
 
 live_activities:
   enabled: true

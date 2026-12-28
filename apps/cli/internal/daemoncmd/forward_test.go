@@ -139,6 +139,23 @@ func TestCommandsRunInTheDaemonsBuild(t *testing.T) {
 	}
 }
 
+// A command that runs for days learns of the build that the running daemon updated itself to, and of none while no daemon runs.
+func TestNewerDaemonBuildNeedsARunningDaemon(t *testing.T) {
+	version, channel := server.Version, server.Channel
+	t.Cleanup(func() { server.Version, server.Channel = version, channel })
+	server.Version, server.Channel = "0.2.0.128", server.ChannelRelease
+	home := t.TempDir()
+	args := []string{"control", "follow", "--file", "x", "--home", home}
+	target := selectBuild(t, home, "0.2.0.164", backendrelease.Repository)
+	if got := NewerDaemonBuild(args); got != "" {
+		t.Errorf("without a daemon: %q", got)
+	}
+	runningDaemon(t, home, target.SHA256)
+	if got := NewerDaemonBuild(args); got != target.Binary {
+		t.Errorf("binary = %q, want %q", got, target.Binary)
+	}
+}
+
 func TestForwardedCommandLines(t *testing.T) {
 	for _, tt := range []struct {
 		args []string

@@ -8,7 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
+	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/proxyenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -18,7 +21,7 @@ const proxySecret = "proxy.url"
 
 // takeProxyPassword leaves cfg with the address as it may be written to config.yaml and shown, and returns the full one when it had a password.
 func takeProxyPassword(cfg *protocol.ProxyConfig) (*url.URL, error) {
-	cfg.PasswordSet = false
+	cfg.PasswordSet, cfg.CAPending = false, false
 	u, err := cfg.Parse()
 	if err != nil {
 		return nil, err
@@ -69,6 +72,34 @@ func (d *Daemon) useProxy(given *url.URL) error {
 	return nil
 }
 
+// keepCertificates copies the certificates of a file that the user chose into the daemon's home and sets the copy, or refuses a file that programs could not use. Programs read the file whenever they start, and an agent may be able to write the chosen one, such as one in a project. A file that was set before may be gone by now, which must not keep other settings from being saved.
+func keepCertificates(home string, next *protocol.ProxyConfig, current protocol.ProxyConfig) error {
+	next.CAFile = expandHome(strings.TrimSpace(next.CAFile))
+	if next.CAFile == "" || next.CAFile == current.CAFile {
+		return nil
+	}
+	kept := filepath.Join(home, "own-certificates.pem")
+	if err := proxyenv.KeepCertificates(next.CAFile, kept); err != nil {
+		return err
+	}
+	next.CAFile = kept
+	return nil
+}
+
+// trustCertificates lets the programs started from now on trust the certificates of the settings.
+func trustCertificates(cfgMgr *config.Manager) (bool, error) {
+	return proxyenv.Trust(expandHome(cfgMgr.Config().Proxy.CAFile), filepath.Join(cfgMgr.HomeDir(), "trusted-certificates.pem"))
+}
+
+// useCertificates puts the certificates of the settings to use, in a session that waits with its next turn.
+func (d *Daemon) useCertificates() error {
+	changed, err := trustCertificates(d.cfgMgr)
+	if changed && d.agentWorkers != nil {
+		d.agentWorkers.Outdate()
+	}
+	return err
+}
+
 // keptProxy is the configured proxy, with the password kept for exactly this address. One kept for another address is dropped.
 func (d *Daemon) keptProxy(cfg protocol.ProxyConfig) (*url.URL, error) {
 	u, err := cfg.Parse()
@@ -96,10 +127,13 @@ func (d *Daemon) clientConfig(cfg protocol.DaemonConfig) protocol.DaemonConfig {
 	if failed := d.terminalHooksError.Load(); failed != nil {
 		cfg.TerminalAgentHooksError = *failed
 	}
+	cfg.Proxy.CAPending = proxyenv.TrustPending()
 	if u, err := cfg.Proxy.Parse(); err == nil && u != nil {
 		cfg.Proxy.URL = protocol.WithoutPassword(u).String()
 		_, cfg.Proxy.PasswordSet, _ = d.secrets.GetInternal(proxySecret)
 	}
+	key, _ := d.pictureKey(cfg.Pictures)
+	cfg.Pictures.Key, cfg.Pictures.KeySet = "", key != ""
 	return cfg
 }
 

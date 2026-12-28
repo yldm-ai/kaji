@@ -19,6 +19,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// deliveryTimeout is how long a delivery with a scripted provider may take. Its twenty turns take 20 to 45 seconds on a busy computer, and took over 90 on one that ran all tests of a release.
+const deliveryTimeout = 4 * time.Minute
+
 func TestStudioDeliveryAuthorization(t *testing.T) {
 	o := StudioDelivery{Brief: "Local page", Objective: "Review", Criteria: "Valid page", Check: "test -s index.html", Output: filepath.Join(t.TempDir(), "output"), MaxTurns: 40, ApproveLocal: true}
 	if err := o.validate(); err != nil {
@@ -153,7 +156,7 @@ func TestStudioUnlimitedDesignDelivery(t *testing.T) {
 		DesignCheck: "test -f fixed && test ! -e game && echo verified-design-assets",
 		Check:       "test -f fixed && test -f art && test -f game && test -f tests",
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), deliveryTimeout)
 	defer cancel()
 	result, err := runDelivery(ctx, o, provider, t.Logf)
 	if err != nil {
@@ -200,7 +203,7 @@ func TestStudioQualityDelivery(t *testing.T) {
 		QualityCheck: fmt.Sprintf(`where=archive; if test -e .git; then where=checkout; fi
 test -f game && test -f tests && cp '%s'/*.png "$KAJI_REVIEW_DIR/" && echo '{"playtest":"score advanced in '"$where"'","frames":["ready.png","pickup.png"]}' > "$KAJI_REVIEW_DIR/report.json"`, dir),
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), deliveryTimeout)
 	defer cancel()
 	result, err := runDelivery(ctx, o, provider, t.Logf)
 	if err != nil {
@@ -229,7 +232,7 @@ func TestStudioQualityMissingEvidence(t *testing.T) {
 		Check: "test -f art && test -f game && test -f tests", QualityCheck: "true",
 		Review: func(context.Context, protocol.BotItem) error { t.Fatal("offered manual bypass"); return nil },
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), deliveryTimeout)
 	defer cancel()
 	for i := 1; i <= 2; i++ {
 		result, err := runDelivery(ctx, o, provider, t.Logf)
@@ -303,7 +306,7 @@ func TestStudioDeliveryReview(t *testing.T) {
 }
 
 func TestStudioDeliveryRecovery(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), deliveryTimeout)
 	defer cancel()
 	provider := &companyProvider{peers: make(chan struct{}, 1)}
 	dir := filepath.Join(t.TempDir(), "delivery")

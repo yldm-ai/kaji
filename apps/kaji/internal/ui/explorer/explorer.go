@@ -3,9 +3,9 @@ package explorer
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -547,6 +547,30 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 		app.DropFiles(lastDir(dirs), uris, added(dirs))
 	}}
+	// Shared O(1) selectors keep file selection, menu, cut, drag-over, and reveal updates from waking every row in large trees.
+	isSelected := core.NewSelector(cx, app.OpenFilePath.Get)
+	isMenuOpen := core.NewSelector(cx, openMenuPath.Get)
+	isCut := core.NewSelector(cx, cut.Get)
+	isDropTarget := core.NewSelector(cx, func() string {
+		over := drop.over.Get()
+		if !over.on {
+			return ""
+		}
+		return over.dir
+	})
+	revealRowPath := core.NewMemo(cx, func() string {
+		target := revealTarget.Get()
+		if target == "" {
+			return ""
+		}
+		for _, r := range rows.Get() {
+			if r.Entry != nil && rowHasDir(*r.Entry, target) {
+				return r.Entry.Path
+			}
+		}
+		return ""
+	})
+	isRevealed := core.NewSelector(cx, revealRowPath.Get)
 
 	rootStyle := core.Style{
 		Width:      core.Pt(256),
@@ -842,7 +866,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 										core.Show{
 											When: func() bool { return strings.TrimSpace(filterQuery.Get()) == "" },
 											Then: func(cx *core.Scope) core.Node {
-												return core.Each(rows.Get, treeRow.key,
+												return core.EachFunc(rows.Get, treeRow.key, equalTreeRow,
 													func(cx *core.Scope, item func() treeRow, _ func() int) core.Node {
 														if item().Entry == nil {
 															return unreadRow(cx, item, func(dir string) {
@@ -859,6 +883,11 @@ func (v View) Render(cx *core.Scope) core.Node {
 															open:         func(e protocol.FileEntry) bool { return rowOpen(e, expanded.Get()) },
 															openMenuPath: openMenuPath,
 															revealTarget: revealTarget,
+															isSelected:   isSelected,
+															isMenuOpen:   isMenuOpen,
+															isCut:        isCut,
+															isDropTarget: isDropTarget,
+															isRevealed:   isRevealed,
 															scrollRef:    scrollRef,
 															contentRef:   contentRef,
 															gitColor:     gitBadgeColor,
@@ -954,7 +983,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 											core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(2, 4)},
 												Children: []core.Node{
-													theme.Textf(func() string { return fmt.Sprintf("%s (%d)", locales.ExplorerPorts(cx), len(app.ListeningPorts.Get())) }, 11.5, ui.Medium, colors.Muted),
+													theme.Textf(func() string {
+														return locales.ExplorerPorts(cx) + " (" + strconv.Itoa(len(app.ListeningPorts.Get())) + ")"
+													}, 11.5, ui.Medium, colors.Muted),
 													motion.IconButton{
 														TestID:    "btn-explorer-ports-refresh",
 														Icon:      lucide.RefreshCw,
@@ -973,11 +1004,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 													}
 												},
 												Else: func(cx *core.Scope) core.Node {
-													return core.Each(app.ListeningPorts.Get, func(p protocol.ListeningPort) string { return fmt.Sprintf("%d:%d", p.Port, p.PID) },
+													return core.Each(app.ListeningPorts.Get, func(p protocol.ListeningPort) string { return strconv.Itoa(p.Port) + ":" + strconv.Itoa(p.PID) },
 														func(cx *core.Scope, item func() protocol.ListeningPort, _ func() int) core.Node {
 															p := item()
+															portStr := strconv.Itoa(p.Port)
 															return core.View{
-																TestID: fmt.Sprintf("explorer-port-%d", p.Port),
+																TestID: "explorer-port-" + portStr,
 																Style: core.Style{
 																	Padding:      core.Symmetric(7, 8),
 																	CornerRadius: 8,
@@ -999,7 +1031,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																						StyleFunc: func() core.Style { return core.Style{Background: theme.DotSuccess(cx.Dark())} },
 																					},
 																					core.Text{
-																						Content:   fmt.Sprintf(":%d", p.Port),
+																						Content:   ":" + portStr,
 																						Style:     core.Style{FontFamily: ui.Mono, FontSize: 12, FontWeight: core.FontWeightSemibold},
 																						StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 																					},
@@ -1015,7 +1047,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																				Style: core.Style{Direction: core.Row, Gap: 3, FlexShrink: core.NoShrink},
 																				Children: []core.Node{
 																					motion.Action{
-																						TestID:   fmt.Sprintf("btn-port-preview-%d", p.Port),
+																						TestID:   "btn-port-preview-" + portStr,
 																						TextFunc: func() string { return locales.ExplorerPortsPreview(cx) },
 																						Variant:  ui.ButtonSecondary,
 																						Size:     ui.SizeSmall,
@@ -1163,6 +1195,26 @@ func (r treeRow) key() rowKey {
 		return rowKey{path: r.Dir, depth: r.Depth}
 	}
 	return rowKey{r.Entry.Path, r.Entry.Name, r.Depth, r.Entry.IsDir, r.Entry.Extra}
+}
+
+func equalTreeRow(a, b treeRow) bool {
+	if a.Depth != b.Depth || a.Dir != b.Dir || a.Failed != b.Failed {
+		return false
+	}
+	if a.Entry == b.Entry {
+		return true
+	}
+	if a.Entry == nil || b.Entry == nil {
+		return false
+	}
+	ae, be := a.Entry, b.Entry
+	return ae.Name == be.Name &&
+		ae.Path == be.Path &&
+		ae.IsDir == be.IsDir &&
+		ae.Extra == be.Extra &&
+		ae.Size == be.Size &&
+		ae.GitState == be.GitState &&
+		(ae.ModTime == be.ModTime || ae.ModTime.Equal(be.ModTime))
 }
 
 // rowDirs lists the folders a row stands for, outermost first. The daemon merges a folder whose only entry is another folder into one row, named "a/b", and all of them expand and collapse together so the tree keeps its shape when one gets a second entry.
@@ -1317,6 +1369,11 @@ type rowDeps struct {
 	open         func(protocol.FileEntry) bool
 	openMenuPath *core.Signal[string]
 	revealTarget *core.Signal[string]
+	isSelected   func(string) bool
+	isMenuOpen   func(string) bool
+	isCut        func(string) bool
+	isDropTarget func(string) bool
+	isRevealed   func(string) bool
 	scrollRef    *core.Ref
 	contentRef   *core.Ref
 	gitColor     func(string) core.Color
@@ -1345,7 +1402,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 
 	// Scroll a revealed row into view once it is laid out.
 	cx.Effect(func() {
-		if target := d.revealTarget.Get(); target == "" || !rowHasDir(e, target) {
+		if !d.isRevealed(e.Path) {
 			return
 		}
 		cx.Untrack(func() {
@@ -1375,12 +1432,27 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 	if strings.Contains(e.Name, "/") {
 		ellipsize = core.EllipsizeHead
 	}
-	isOpen := core.NewMemo(cx, func() bool { return d.open(e) }).Get
-	isSelected := core.NewMemo(cx, func() bool { return !e.IsDir && app.OpenFilePath.Get() == e.Path }).Get
-	menuOpen := core.NewMemo(cx, func() bool { return d.openMenuPath.Get() == e.Path }).Get
-	takes := core.NewMemo(cx, func() bool { over := d.drop.over.Get(); return e.IsDir && over.on && over.dir == e.Path }).Get
+	var isOpen func() bool
+	if e.IsDir {
+		isOpen = core.NewMemo(cx, func() bool { return d.open(e) }).Get
+	} else {
+		isOpen = func() bool { return false }
+	}
+	var isSelected func() bool
+	if e.IsDir {
+		isSelected = func() bool { return false }
+	} else {
+		isSelected = func() bool { return d.isSelected(e.Path) }
+	}
+	menuOpen := func() bool { return d.isMenuOpen(e.Path) }
+	var takes func() bool
+	if e.IsDir {
+		takes = func() bool { return d.isDropTarget(e.Path) }
+	} else {
+		takes = func() bool { return false }
+	}
 	dragEnter, dragLeave, dropFiles := d.drop.into(e.Path, dropDirs(e)...)
-	isCut := core.NewMemo(cx, func() bool { return d.cut.Get() == e.Path }).Get
+	isCut := func() bool { return d.isCut(e.Path) }
 	var dragOut core.DesktopViewProps
 	if !e.Extra {
 		dragOut = app.DragOut(func() string { return e.Path })
@@ -1715,7 +1787,7 @@ func changesLink(cx *core.Scope, app *state.AppState, onNavigate func()) core.No
 				TestID: "explorer-changes-link",
 				LabelFunc: func() string {
 					if a, d := counts(); a+d > 0 {
-						return fmt.Sprintf("%s +%d −%d", locales.ExplorerChanges(cx), a, d)
+						return locales.ExplorerChanges(cx) + " +" + strconv.Itoa(a) + " −" + strconv.Itoa(d)
 					}
 					return locales.ExplorerChanges(cx)
 				},
@@ -1736,7 +1808,7 @@ func changesLink(cx *core.Scope, app *state.AppState, onNavigate func()) core.No
 					core.Text{
 						ContentFunc: func() string {
 							if a, d := counts(); a+d > 0 {
-								return fmt.Sprintf("+%d", a)
+								return "+" + strconv.Itoa(a)
 							}
 							return ""
 						},
@@ -1746,7 +1818,7 @@ func changesLink(cx *core.Scope, app *state.AppState, onNavigate func()) core.No
 					core.Text{
 						ContentFunc: func() string {
 							if a, d := counts(); a+d > 0 {
-								return fmt.Sprintf("−%d", d)
+								return "−" + strconv.Itoa(d)
 							}
 							return ""
 						},

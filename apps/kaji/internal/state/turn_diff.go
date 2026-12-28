@@ -173,6 +173,8 @@ type DiffReviewState struct {
 	Loading *core.Signal[bool]
 	// of is the request DiffFiles answers.
 	of protocol.CheckoutDiffRequest
+	// seen is the selected file that was on screen last.
+	seen string
 	// HideTests leaves test files out of the tree and the stacked diffs.
 	HideTests *core.Persisted[bool]
 	// WrapLines wraps the long lines of the desktop's diffs and file editor instead of scrolling them sideways.
@@ -322,12 +324,27 @@ func (d *DiffReviewState) Request(req protocol.CheckoutDiffRequest) (protocol.Ch
 	return req, true
 }
 
-// Show puts the answer to req on screen.
+// Show puts the answer to req on screen, on its first file unless one is selected. The live diff and the refresh of the workspace both answer, in either order. A selected file that was on screen and has no changes in the answer gives way to the first one.
 func (d *DiffReviewState) Show(req protocol.CheckoutDiffRequest, resp protocol.CheckoutDiffResponse) {
+	d.markSeen()
 	d.of = req
 	d.Loading.Set(false)
 	d.app.DiffFiles.Set(resp.Files)
 	d.Error.Set(resp.Error)
+	if selected := d.app.SelectedDiffPath.GetUntracked(); len(resp.Files) > 0 && (selected == "" || selected == d.seen && !listsFile(resp.Files, selected)) {
+		d.app.SelectedDiffPath.Set(resp.Files[0].Path)
+	}
+}
+
+// markSeen remembers that the selected file is on screen, before other files take its place. One that was selected to open it is not there yet, and waits for its diff.
+func (d *DiffReviewState) markSeen() {
+	if selected := d.app.SelectedDiffPath.GetUntracked(); listsFile(d.app.DiffFiles.GetUntracked(), selected) {
+		d.seen = selected
+	}
+}
+
+func listsFile(files []protocol.CheckoutDiffFile, path string) bool {
+	return slices.ContainsFunc(files, func(f protocol.CheckoutDiffFile) bool { return f.Path == path })
 }
 
 // Shows reports whether the answer to req is on screen.
@@ -341,6 +358,7 @@ func (d *DiffReviewState) ReadFailed(req protocol.CheckoutDiffRequest, err error
 	if d.Shows(req) {
 		return
 	}
+	d.markSeen()
 	d.of = protocol.CheckoutDiffRequest{}
 	d.app.DiffFiles.Set(nil)
 	d.Error.Set(&protocol.CheckoutError{Code: protocol.CheckoutErrUnknown, Message: locales.DiffReadFailed(d.app.Scope, d.app.failureReason(err))})
@@ -356,6 +374,7 @@ func (d *DiffReviewState) Retry() {
 
 // clear forgets the diff shown, which another one is about to replace.
 func (d *DiffReviewState) clear() {
+	d.markSeen()
 	d.of = protocol.CheckoutDiffRequest{}
 	if len(d.app.DiffFiles.GetUntracked()) > 0 {
 		d.app.DiffFiles.Set(nil)

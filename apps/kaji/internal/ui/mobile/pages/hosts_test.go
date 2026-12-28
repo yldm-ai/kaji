@@ -224,7 +224,7 @@ func TestPhoneSearchInJapanese(t *testing.T) {
 func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
 	// These rows wait for a connected computer, or for a choice or data that brings them up.
 	waits := func(id string) bool {
-		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "general.archive-finished", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.storage", "skills.repository", "worktrees.folder", "worktrees.branch-prefix", "worktrees.base", "worktrees.push", "prompts.quick-replies", "metadata.suggest-replies", "hosts.addresses", "general.computer-use-asks"}, id)
+		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "general.archive-finished", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.certificates", "daemon.storage", "skills.repository", "worktrees.folder", "worktrees.branch-prefix", "worktrees.base", "worktrees.push", "prompts.quick-replies", "metadata.suggest-replies", "hosts.addresses", "general.computer-use-asks"}, id)
 	}
 	more, _ := startHosts(t, nil, MoreScreen)
 	finds := searchSettings(more)
@@ -306,16 +306,18 @@ func TestPhoneThemesFillTwoColumns(t *testing.T) {
 	app, s := startSettings(t, state.SettingsAppearance)
 	_ = s.AppearancePref.Set("dark")
 	app.Settle()
-	picker := app.Find("id:theme-picker").WindowFrame()
-	cards := app.Query("id:theme-picker >> role:button")
-	if len(cards) < 4 || picker.Size.Width < 250 {
-		t.Fatalf("%d cards in %v points", len(cards), picker.Size.Width)
-	}
-	for i, c := range cards {
-		f := c.WindowFrame()
-		at := picker.Origin.X + core.Points(i%2)*(picker.Size.Width+8)/2
-		if want := (picker.Size.Width - 8) / 2; f.Size.Width < want-1 || f.Size.Width > want+1 || f.Origin.X < at-1 || f.Origin.X > at+1 {
-			t.Errorf("%s is %v wide at %v, want %v at %v", c.Props.TestID, f.Size.Width, f.Origin.X, want, at)
+	for _, group := range []string{"theme-modes", "theme-schemes-light", "theme-schemes-dark"} {
+		picker := app.Find("id:" + group).WindowFrame()
+		cards := app.Query("id:" + group + " >> role:button")
+		if len(cards) < 3 || picker.Size.Width < 250 {
+			t.Fatalf("%s: %d cards in %v points", group, len(cards), picker.Size.Width)
+		}
+		for i, c := range cards {
+			f := c.WindowFrame()
+			at := picker.Origin.X + core.Points(i%2)*(picker.Size.Width+8)/2
+			if want := (picker.Size.Width - 8) / 2; f.Size.Width < want-1 || f.Size.Width > want+1 || f.Origin.X < at-1 || f.Origin.X > at+1 {
+				t.Errorf("%s is %v wide at %v, want %v at %v", c.Props.TestID, f.Size.Width, f.Origin.X, want, at)
+			}
 		}
 	}
 	chosen, plain := app.Find("id:theme-choice-dark").Style, app.Find("id:theme-choice-light").Style

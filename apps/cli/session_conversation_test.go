@@ -836,6 +836,49 @@ func TestCLIRunIsRefusedBeforeItCreatesAnything(t *testing.T) {
 	}
 }
 
+// TestCLIRunTakesTheStandardInput pipes a file into run and send, as git diff | kaji run "Review this" - does.
+func TestCLIRunTakesTheStandardInput(t *testing.T) {
+	f := newConversationFixture(t)
+	pipe := func(text string) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "in")
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := os.Stdin
+		os.Stdin = in
+		t.Cleanup(func() { os.Stdin = old; in.Close() })
+	}
+	// sent is the whole message; a prompt's preview has only its beginning.
+	sent := func(id string) string {
+		t.Helper()
+		tl, err := f.cl.FetchTimeline(f.ctx, protocol.FetchTimelineRequest{SessionID: id, Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range tl.Rows {
+			if row.Item.Type == protocol.TimelineUserMessage {
+				return row.Item.Text
+			}
+		}
+		return ""
+	}
+	pipe("+ a new line")
+	id := f.run("--cwd", t.TempDir(), "Review this", "-")
+	if got := sent(id); got != "Review this\n\n+ a new line" {
+		t.Fatalf("run sent %q", got)
+	}
+	pipe("the whole message")
+	id = f.run("--cwd", t.TempDir(), "--prompt-file", "-")
+	if got := sent(id); got != "the whole message" {
+		t.Fatalf("run --prompt-file - sent %q", got)
+	}
+}
+
 func TestCLIRunDirectoryAndKey(t *testing.T) {
 	f := newConversationFixture(t)
 	dir := t.TempDir()

@@ -92,6 +92,10 @@ func (m *Manager) promoteQueued(sessionID, callerID, messageID string) (protocol
 	limitCfg := m.limitConfig()
 	la.mu.Lock()
 	if la.cancelTurn == nil {
+		if stop := la.snap.Limits; callerID == "" && stop != nil && stop.Stop != nil && stop.Stop.Kind == protocol.LimitDay {
+			// Whoever sends it now does not wait for the next day.
+			la.limits.waive = protocol.LimitDay
+		}
 		if la.limitHoldLocked(limitCfg) != nil {
 			// The message keeps its place in the queue; it runs once the limit is raised or continued past.
 			la.mu.Unlock()
@@ -144,6 +148,7 @@ func (m *Manager) promoteQueued(sessionID, callerID, messageID string) (protocol
 		TurnStallMinutes: sent.TurnStallMinutes,
 		Spoken:           sent.Spoken,
 		SentFor:          sent.SentFor,
+		Automation:       sent.Automation,
 	}, sent.ClientMessageID, sent.Source, true)
 }
 

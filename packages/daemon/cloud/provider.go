@@ -81,35 +81,34 @@ var gcpAllowedTypes = []string{"e2-small", "e2-medium", "e2-standard-2", "e2-sta
 
 type catalogEntry struct {
 	protocol.CloudProvider
-	credKey string
-	open    func(credentials map[string]string, hc *http.Client) (Provider, error)
+	open func(credentials map[string]string, hc *http.Client) (Provider, error)
 	// images is whether the image build in images/ makes images there, so that nodes start from one by default.
 	images bool
 }
 
 var catalog = []catalogEntry{
-	{credKey: "cloud.credentials.aws", open: newAWS, images: true, CloudProvider: protocol.CloudProvider{ID: "aws", Name: "AWS", Region: protocol.DefaultAWSRegion, InstanceType: protocol.DefaultAWSInstanceType, Fields: []protocol.CloudCredentialField{
+	{open: newAWS, images: true, CloudProvider: protocol.CloudProvider{ID: "aws", Name: "AWS", Region: protocol.DefaultAWSRegion, InstanceType: protocol.DefaultAWSInstanceType, Fields: []protocol.CloudCredentialField{
 		{Name: "accessKeyId", Label: "Access key ID", Env: "AWS_ACCESS_KEY_ID"},
 		{Name: "secretAccessKey", Label: "Secret access key", Env: "AWS_SECRET_ACCESS_KEY"},
 	}}},
-	{credKey: "cloud.credentials.gcp", open: newGCP, images: true, CloudProvider: protocol.CloudProvider{ID: "gcp", Name: "Google Cloud", Region: "asia-northeast1", InstanceType: "e2-standard-2", AllowedTypes: gcpAllowedTypes, Fields: []protocol.CloudCredentialField{
+	{open: newGCP, images: true, CloudProvider: protocol.CloudProvider{ID: "gcp", Name: "Google Cloud", Region: protocol.DefaultGCPRegion, InstanceType: protocol.DefaultGCPInstanceType, AllowedTypes: gcpAllowedTypes, Fields: []protocol.CloudCredentialField{
 		{Name: "serviceAccount", Label: "Service account key (JSON)", Env: "GOOGLE_CREDENTIALS"},
 	}}},
-	{credKey: "cloud.credentials.azure", open: newAzure, CloudProvider: protocol.CloudProvider{ID: "azure", Name: "Azure", Region: "eastus", InstanceType: "Standard_D2s_v5", Fields: []protocol.CloudCredentialField{
+	{open: newAzure, CloudProvider: protocol.CloudProvider{ID: "azure", Name: "Azure", Region: "eastus", InstanceType: "Standard_D2s_v5", Fields: []protocol.CloudCredentialField{
 		{Name: "tenantId", Label: "Tenant ID", Env: "AZURE_TENANT_ID"},
 		{Name: "clientId", Label: "Client ID", Env: "AZURE_CLIENT_ID"},
 		{Name: "clientSecret", Label: "Client secret", Env: "AZURE_CLIENT_SECRET"},
 		{Name: "subscriptionId", Label: "Subscription ID", Env: "AZURE_SUBSCRIPTION_ID"},
 	}}},
-	{credKey: "cloud.credentials.aliyun", open: newAliyun, CloudProvider: protocol.CloudProvider{ID: "aliyun", Name: "Alibaba Cloud", Region: "cn-hangzhou", InstanceType: "ecs.g7.large", Requires: []string{"subnet", "securityGroup"}, Fields: []protocol.CloudCredentialField{
+	{open: newAliyun, CloudProvider: protocol.CloudProvider{ID: "aliyun", Name: "Alibaba Cloud", Region: "cn-hangzhou", InstanceType: "ecs.g7.large", Requires: []string{"subnet", "securityGroup"}, Fields: []protocol.CloudCredentialField{
 		{Name: "accessKeyId", Label: "AccessKey ID", Env: "ALIBABA_CLOUD_ACCESS_KEY_ID"},
 		{Name: "accessKeySecret", Label: "AccessKey secret", Env: "ALIBABA_CLOUD_ACCESS_KEY_SECRET"},
 	}}},
-	{credKey: "cloud.credentials.tencent", open: newTencent, CloudProvider: protocol.CloudProvider{ID: "tencent", Name: "Tencent Cloud", Region: "ap-guangzhou", InstanceType: "S5.MEDIUM8", Requires: []string{"securityGroup"}, Fields: []protocol.CloudCredentialField{
+	{open: newTencent, CloudProvider: protocol.CloudProvider{ID: "tencent", Name: "Tencent Cloud", Region: "ap-guangzhou", InstanceType: "S5.MEDIUM8", Requires: []string{"securityGroup"}, Fields: []protocol.CloudCredentialField{
 		{Name: "secretId", Label: "SecretId", Env: "TENCENTCLOUD_SECRET_ID"},
 		{Name: "secretKey", Label: "SecretKey", Env: "TENCENTCLOUD_SECRET_KEY"},
 	}}},
-	{credKey: "cloud.credentials.volcengine", open: newVolcengine, CloudProvider: protocol.CloudProvider{ID: "volcengine", Name: "Volcengine", Region: "cn-beijing", InstanceType: "ecs.g3i.large", Requires: []string{"subnet", "securityGroup"}, Fields: []protocol.CloudCredentialField{
+	{open: newVolcengine, CloudProvider: protocol.CloudProvider{ID: "volcengine", Name: "Volcengine", Region: "cn-beijing", InstanceType: "ecs.g3i.large", Requires: []string{"subnet", "securityGroup"}, Fields: []protocol.CloudCredentialField{
 		{Name: "accessKeyId", Label: "Access key ID", Env: "VOLCENGINE_ACCESS_KEY"},
 		{Name: "secretAccessKey", Label: "Secret access key", Env: "VOLCENGINE_SECRET_KEY"},
 	}}},
@@ -120,13 +119,6 @@ var (
 		m := make(map[string]catalogEntry, len(catalog))
 		for _, e := range catalog {
 			m[e.ID] = e
-		}
-		return m
-	}()
-	catalogIdxByID = func() map[string]int {
-		m := make(map[string]int, len(catalog))
-		for i, e := range catalog {
-			m[e.ID] = i
 		}
 		return m
 	}()
