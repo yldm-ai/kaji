@@ -98,6 +98,39 @@ func TestAgentsOwnCompactionReachesTheTurn(t *testing.T) {
 	}
 }
 
+// inputSink passes on the text a call is going to write.
+type inputSink struct {
+	providers.EventSink
+	written chan string
+}
+
+func (s inputSink) OnToolInput(callID, name string, detail *protocol.ToolCallDetail, text string) {
+	s.written <- callID + " " + name + " " + detail.FilePath + " " + text
+}
+
+func TestFileBeingWrittenReachesTheTurn(t *testing.T) {
+	host := fakeWorker(t, func(conn *stdiorpc.Conn, r *stdiorpc.Request) {
+		if r.Method != "attach" {
+			_ = r.Reply(obj{}, nil)
+			return
+		}
+		_ = r.Reply(obj{"wire": 3, "build": "b", "turns": []obj{{"id": "turn-1"}}}, nil)
+		_ = conn.Notify("events", []obj{{"seq": 1, "kind": "toolInput", "turnId": "turn-1", "callId": "call-1", "tool": "Write", "detail": obj{"type": "write", "filePath": "main.go"}, "text": "package main"}})
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sink := inputSink{written: make(chan string, 1)}
+	go func() { _, _ = host.ResumeTurn(ctx, providers.TurnRequest{SessionID: "a", TurnID: "turn-1"}, sink) }()
+	select {
+	case got := <-sink.written:
+		if want := "call-1 Write main.go package main"; got != want {
+			t.Fatalf("the turn was told %q, want %q", got, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the turn never heard of the file")
+	}
+}
+
 func TestMessagesTheWorkerDidNotTakeComeBackWithTheTurn(t *testing.T) {
 	for name, result := range map[string]obj{
 		"current worker": {"LastText": "ok", "Undelivered": []string{"held back"}},
