@@ -73,6 +73,7 @@ func TestAnAnswerComesBackWhenItsQuestionGoes(t *testing.T) {
 	// What the session got does not come back, also when the question goes before the host confirms the answer.
 	asks(q)
 	write()
+	d.reply(protocol.MsgSessionQuestionAnswerReq, struct{}{})
 	release := d.hold(protocol.MsgSessionQuestionAnswerReq)
 	s.SubmitQuestion(q)
 	app.WaitUntil(5*time.Second, func() bool { return d.times(protocol.MsgSessionQuestionAnswerReq) == 1 })
