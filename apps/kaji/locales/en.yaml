@@ -995,6 +995,8 @@ settingsChatWidthFull:
   message: Full width
 terminalFont:
   message: "Terminal font"
+interfaceFontSystem:
+  message: "System font"
 terminalFontSystem:
   message: "System monospaced"
 terminalFontSize:

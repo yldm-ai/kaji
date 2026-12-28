@@ -954,6 +954,8 @@ settingsChatWidthFull:
   message: 全幅
 terminalFont:
   message: "ターミナルのフォント"
+interfaceFontSystem:
+  message: "システムフォント"
 terminalFontSystem:
   message: "システムの等幅フォント"
 terminalFontSize:
