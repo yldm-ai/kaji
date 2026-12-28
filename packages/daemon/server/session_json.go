@@ -271,7 +271,7 @@ var (
 		reflect.TypeOf(protocol.PermissionRule{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.LaterMessage{}).NumField() == 6
 	connectedClientFastEncode    = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
-	usageHistoryFastEncode       = reflect.TypeOf(protocol.UsageHistory{}).NumField() == 2 && reflect.TypeOf(protocol.UsageHistoryRow{}).NumField() == 10
+	usageHistoryFastEncode       = reflect.TypeOf(protocol.UsageHistory{}).NumField() == 2 && reflect.TypeOf(protocol.UsageHistoryRow{}).NumField() == 11
 	remoteDesktopInputFastDecode = reflect.TypeOf(protocol.RemoteDesktopInput{}).NumField() == 13
 	terminalInfoFastEncode       = reflect.TypeOf(protocol.TerminalInfo{}).NumField() == 16 &&
 		reflect.TypeOf(protocol.TerminalActivity{}).NumField() == 3
