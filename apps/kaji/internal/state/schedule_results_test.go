@@ -46,3 +46,24 @@ func TestScheduleRunsThatWaitComeFirst(t *testing.T) {
 		t.Errorf("sections:\n%swant:\n%s", got, want)
 	}
 }
+
+func TestScheduleRunOpensInItsWorkspace(t *testing.T) {
+	sessions := []protocol.SessionSnapshot{{ID: "s1", WorkspaceID: "w1"}, {ID: "s2"}}
+	schedules := []protocol.Schedule{{ID: "here", WorkspaceID: "w1"}, {ID: "folder"}}
+	for _, c := range []struct {
+		name string
+		run  protocol.ScheduleRun
+		want bool
+	}{
+		{"never began", protocol.ScheduleRun{ScheduleID: "here"}, false},
+		{"in a workspace", protocol.ScheduleRun{ScheduleID: "folder", SessionID: "s1"}, true},
+		{"in a folder", protocol.ScheduleRun{ScheduleID: "here", SessionID: "s2"}, false},
+		{"archived", protocol.ScheduleRun{ScheduleID: "here", SessionID: "s3"}, true},
+		{"archived with a workspace of its own", protocol.ScheduleRun{ScheduleID: "folder", SessionID: "s3", WorkspaceID: "w2"}, true},
+		{"archived in a folder", protocol.ScheduleRun{ScheduleID: "folder", SessionID: "s3"}, false},
+	} {
+		if got := scheduleRunOpens(c.run, sessions, schedules); got != c.want {
+			t.Errorf("%s: opens %v", c.name, got)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -125,6 +126,22 @@ func scheduleResultSections(days []ScheduleResultDay, sessions []protocol.Sessio
 		out = append([]ScheduleResultDay{waiting}, out...)
 	}
 	return out
+}
+
+// Opens reports whether the conversation of run can be shown (tracked). The app shows one in its workspace, which a run has not when its schedule only names a folder.
+func (r *ScheduleResultsState) Opens(run protocol.ScheduleRun) bool {
+	return scheduleRunOpens(run, r.app.Sessions.Get(), r.app.Schedules.Get())
+}
+
+func scheduleRunOpens(run protocol.ScheduleRun, sessions []protocol.SessionSnapshot, schedules []protocol.Schedule) bool {
+	if run.SessionID == "" {
+		return false
+	}
+	if i := slices.IndexFunc(sessions, func(a protocol.SessionSnapshot) bool { return a.ID == run.SessionID }); i >= 0 {
+		return sessions[i].WorkspaceID != ""
+	}
+	// The list has no archived conversation.
+	return run.WorkspaceID != "" || slices.ContainsFunc(schedules, func(sc protocol.Schedule) bool { return sc.ID == run.ScheduleID && sc.WorkspaceID != "" })
 }
 
 // Open shows the conversation of run, which may be archived by now.

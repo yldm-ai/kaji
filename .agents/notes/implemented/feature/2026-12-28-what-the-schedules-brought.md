@@ -26,6 +26,7 @@ The daemon sends the beginning of each answer, not all of it. The page asks when
 - With an older daemon the page is not there.
 - Runs that are older than a week, or beyond the newest hundred, are found under their schedule.
 - The page shows the schedules of the computer the app is connected to, as the other two do.
+- A schedule that names only a folder, as `kaji schedule` can make one, runs outside a workspace, and the app has no page for its conversation. Such a row shows its result and opens nothing.
 
 ## Verification
 

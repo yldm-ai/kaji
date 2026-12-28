@@ -118,10 +118,13 @@ func scheduleResultDay(cx *core.Scope, app *state.AppState, day func() state.Sch
 						return ui.BadgeWarn
 					}}
 				}
-				if run().SessionID != "" {
-					row.OnPress = func() { app.ScheduleResults.Open(core.Untracked(cx, run)) }
+				pressed := row
+				pressed.OnPress = func() { app.ScheduleResults.Open(core.Untracked(cx, run)) }
+				return core.Show{
+					When: func() bool { return app.ScheduleResults.Opens(run()) },
+					Then: func(*core.Scope) core.Node { return pressed },
+					Else: func(*core.Scope) core.Node { return row },
 				}
-				return row
 			},
 		}},
 	}

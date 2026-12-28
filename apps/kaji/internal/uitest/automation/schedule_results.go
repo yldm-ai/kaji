@@ -30,9 +30,13 @@ func ResultsOfSchedules(t *testing.T) {
 	if err := os.Mkdir(gone, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	place, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Notes"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	create := func(name, prompt, cwd, preRun string) protocol.Schedule {
 		t.Helper()
-		sc := protocol.Schedule{Name: name, Prompt: prompt, Provider: "demo", Cwd: cwd, EveryMs: (6 * time.Hour).Milliseconds()}
+		sc := protocol.Schedule{Name: name, Prompt: prompt, Provider: "demo", Cwd: cwd, WorkspaceID: place.Workspace.ID, EveryMs: (6 * time.Hour).Milliseconds()}
 		if preRun != "" {
 			sc.PreRun = &protocol.ScheduleHook{Command: preRun}
 		}
