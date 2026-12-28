@@ -100,7 +100,10 @@ func (la *liveSession) limitHoldLocked(cfg protocol.DaemonConfig) *protocol.Turn
 
 // holdTurnLocked records that the session's next turn waits for a raised limit, unless that stop is already recorded. It returns the new stop, which gets a timeline card and the budget attention, or nil. Caller holds la.mu and saves the snapshot.
 func holdTurnLocked(la *liveSession, held *protocol.TurnLimit, turnID string) *protocol.TurnLimit {
-	next := *la.snap.Limits
+	next := protocol.SessionLimits{}
+	if la.snap.Limits != nil {
+		next = *la.snap.Limits
+	}
 	if next.Stop.Holds() && next.Stop.Kind == held.Kind && next.Stop.Measure == held.Measure {
 		return nil
 	}
@@ -112,11 +115,13 @@ func holdTurnLocked(la *liveSession, held *protocol.TurnLimit, turnID string) *p
 	return &stop
 }
 
-// markHeldAttention marks a session whose next turn waits for a raised limit unread with the budget reason.
-func markHeldAttention(snap *protocol.SessionSnapshot, now time.Time) {
-	snap.AttentionRequired = true
-	snap.AttentionReason = protocol.AttentionBudget
-	snap.AttentionTimestamp = &now
+// markHeldAttention marks a session whose next turn waits for a raised limit unread with the budget reason. The budget of the day has one notice for all of them.
+func markHeldAttention(snap *protocol.SessionSnapshot, stop *protocol.TurnLimit, now time.Time) {
+	if stop.Kind != protocol.LimitDay {
+		snap.AttentionRequired = true
+		snap.AttentionReason = protocol.AttentionBudget
+		snap.AttentionTimestamp = &now
+	}
 	// What it waited for can no longer start its next turn.
 	snap.WaitingOn = nil
 }
@@ -295,7 +300,9 @@ func (m *Manager) noteTurnUsage(la *liveSession, turnID string, u protocol.Sessi
 	}
 	la.limits.lastCost = u.TotalCostUSD
 	la.usage.spend.cost += delta
+	automation := la.snap.Labels[protocol.LabelAutomation]
 	la.mu.Unlock()
+	m.noteAutomationCost(automation, delta)
 
 	m.limits.mu.Lock()
 	r := m.limits.runs[sessionID]
@@ -454,7 +461,7 @@ func (m *Manager) SetLimits(req protocol.SessionLimitsSetRequest, callerSessionI
 		resume = true
 	case stop.Holds():
 		// Raising the limit from anywhere lets the queued work run.
-		if next.Held(cfg) == nil {
+		if next.Held(cfg) == nil && stop.Kind != protocol.LimitDay {
 			next.Stop = nil
 			resume = true
 		}
@@ -550,7 +557,7 @@ func (m *Manager) resumeAfterLimit(sessionID, callerID string, continueTurn bool
 		return err
 	}
 	if continueTurn {
-		_, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: limitContinuePrompt, SentFor: protocol.SentForDaemon})
+		_, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: limitContinuePrompt, TurnStallMinutes: snap.TurnStallMinutes, SentFor: protocol.SentForDaemon})
 		return err
 	}
 	m.continueGoal(sessionID)

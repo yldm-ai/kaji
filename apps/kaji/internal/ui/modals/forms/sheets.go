@@ -27,7 +27,7 @@ type Sheets struct {
 	DirtyClose      func(cx *core.Scope, app *state.AppState) core.Node
 	Goal            func(cx *core.Scope, form GoalForm) core.Node
 	ImportSession   func(cx *core.Scope, app *state.AppState) core.Node
-	LabelManager    func(cx *core.Scope, app *state.AppState, name, color *core.Signal[string], create func()) core.Node
+	LabelManager    func(cx *core.Scope, app *state.AppState, name, color *core.Signal[string], saving func() bool, create func()) core.Node
 	Loop            func(cx *core.Scope, form LoopForm) core.Node
 	ModelBrowser    func(cx *core.Scope, app *state.AppState) core.Node
 	NewBot          func(cx *core.Scope, app *state.AppState, f NewBotForm) core.Node
@@ -41,12 +41,14 @@ type Sheets struct {
 	ReplaceDraft    func(cx *core.Scope, app *state.AppState) core.Node
 	ResourceEnd     func(cx *core.Scope, app *state.AppState, title, text func() string) core.Node
 	Rewind          func(cx *core.Scope, app *state.AppState, mode *core.Signal[string]) core.Node
+	SaveChat        func(cx *core.Scope, app *state.AppState) core.Node
 	SessionFiles    func(cx *core.Scope, app *state.AppState) core.Node
 	SessionMove     func(cx *core.Scope, app *state.AppState, move func() *protocol.SessionMoveSnapshot, hostName func() string) core.Node
 	ShareTarget     func(cx *core.Scope, app *state.AppState, f ShareForm) core.Node
 	Storage         func(cx *core.Scope, app *state.AppState) core.Node
 	Time            func(cx *core.Scope, choice TimeChoice, day *core.Signal[base.DateValue], clock *core.Signal[base.TimeOfDay], disabled func(time.Time) bool, valid func() bool, closeSheet, save func()) core.Node
 	TitleRegenerate func(cx *core.Scope, app *state.AppState, question func() string) core.Node
+	Translation     func(cx *core.Scope, app *state.AppState) core.Node
 	WorkspaceMirror func(cx *core.Scope, app *state.AppState, source func() state.MirrorSource) core.Node
 	WorkspaceRename func(cx *core.Scope, app *state.AppState, name, status *core.Signal[string], save func()) core.Node
 }

@@ -43,6 +43,8 @@ type recordingSink struct {
 	usage     *protocol.SessionUsage
 	observed  []usage.Observation
 	compacted []protocol.CompactionDetail
+	// compacting counts the compactions that began.
+	compacting int
 }
 
 func newRecordingSink() *recordingSink {
@@ -83,6 +85,12 @@ func (s *recordingSink) OnNotice(severity, text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.notices = append(s.notices, severity+":"+text)
+}
+
+func (s *recordingSink) OnCompactionStart() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.compacting++
 }
 
 func (s *recordingSink) OnCompaction(d protocol.CompactionDetail) {
@@ -338,10 +346,16 @@ func runFakePiRPCServer() {
 			_ = enc.Encode(map[string]any{
 				"type": "tool_execution_end", "toolCallId": "pi-tc-1", "toolName": "bash", "result": "hi", "isError": false,
 			})
-			_ = enc.Encode(map[string]any{
-				"type": "extension_ui_request", "id": "ui-1", "method": "confirm", "title": "Bash", "message": "Run echo hi?",
-			})
+			ask := map[string]any{"type": "extension_ui_request", "id": "ui-1", "method": "confirm", "title": "Bash", "message": "Run echo hi?"}
+			if text, _ := req["message"].(string); strings.Contains(text, "let me choose") {
+				ask = map[string]any{"type": "extension_ui_request", "id": "ui-2", "method": "select", "title": "Run echo hi?", "options": []string{"Always", "Once"}, "timeout": 200}
+			}
+			_ = enc.Encode(ask)
 		case "extension_ui_response":
+			reply := "pi-reply-ok"
+			if req["id"] == "ui-2" {
+				reply = fmt.Sprintf("picked %v, cancelled %v", req["value"], req["cancelled"])
+			}
 			// The window is almost full, so Pi compacts by itself, at the first try in vain.
 			for _, end := range []map[string]any{{"errorMessage": "overloaded"}, {"result": map[string]any{"summary": "summary", "tokensBefore": 182000}}} {
 				_ = enc.Encode(map[string]any{"type": "compaction_start", "reason": "threshold"})
@@ -350,7 +364,7 @@ func runFakePiRPCServer() {
 			}
 			_ = enc.Encode(map[string]any{
 				"type":                  "message_update",
-				"assistantMessageEvent": map[string]any{"type": "text_delta", "delta": "pi-reply-ok"},
+				"assistantMessageEvent": map[string]any{"type": "text_delta", "delta": reply},
 			})
 			_ = enc.Encode(map[string]any{"type": "agent_end", "willRetry": false})
 		case "get_session_stats":
@@ -658,8 +672,8 @@ func TestPiRPCProviderRoundTrip(t *testing.T) {
 	if !askedPerm {
 		t.Fatal("expected Pi extension_ui_request permission callback")
 	}
-	if want := (protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 182000}); len(sink.compacted) != 1 || sink.compacted[0] != want {
-		t.Fatalf("compactions = %+v, want %+v alone", sink.compacted, want)
+	if want := []protocol.CompactionDetail{{Trigger: protocol.CompactionAuto, Error: "overloaded"}, {Trigger: protocol.CompactionAuto, BeforeTokens: 182000, Kept: "summary"}}; sink.compacting != 2 || !slices.Equal(sink.compacted, want) || len(sink.notices) != 0 {
+		t.Fatalf("%d compactions began and ended as %+v, want %+v without the notices %q", sink.compacting, sink.compacted, want, sink.notices)
 	}
 	if sink.assistant != "pi-reply-ok" {
 		t.Fatalf("unexpected Pi reply: %q", sink.assistant)

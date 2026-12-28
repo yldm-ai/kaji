@@ -219,8 +219,15 @@ func (s *AppState) LoadPicture(ctx context.Context, p Picture) ([]byte, error) {
 	if cl == nil {
 		return nil, errNotConnected
 	}
-	// A task started from Home names its files by their full path.
-	return cl.DownloadFile(ctx, p.Cwd, strings.TrimPrefix(p.Path, p.Cwd))
+	return cl.DownloadFile(ctx, p.Cwd, PathInFolder(p.Cwd, p.Path))
+}
+
+// PathInFolder is p as every host names a file of the folder cwd. A task started from Home names its files by their full path, which a file of another folder keeps, such as a further one of the workspace.
+func PathInFolder(cwd, p string) string {
+	if rest, ok := strings.CutPrefix(p, strings.TrimRight(cwd, `/\`)); ok && strings.HasPrefix(strings.ReplaceAll(rest, `\`, "/"), "/") {
+		return strings.TrimLeft(rest, `/\`)
+	}
+	return p
 }
 
 func readPictureURL(ctx context.Context, address string) ([]byte, error) {

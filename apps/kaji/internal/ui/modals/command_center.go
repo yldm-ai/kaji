@@ -387,8 +387,16 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			sh.ToggleFocusMode()
 		case id == "action:cycle-theme":
 			sh.CycleTheme()
+		case id == "action:text-larger":
+			app.StepTextSize(1)
+		case id == "action:text-smaller":
+			app.StepTextSize(-1)
+		case id == "action:text-default":
+			app.ResetTextSize()
 		case id == "action:whats-new":
 			sh.ChangelogOpen.Set(true)
+		case id == "action:report-problem":
+			app.ReportProblem()
 		case id == "action:onboarding":
 			sh.OnboardingStep.Set(state.OnboardingAppearance)
 			sh.OnboardingOpen.Set(true)
@@ -889,6 +897,7 @@ var (
 	kwSearchContent   = []string{"grep", "find in files"}
 	kwConnectMCP      = []string{"mcp", "claude code", "codex", "outside agent"}
 	kwWhatsNew        = []string{"changelog", "release notes"}
+	kwReportProblem   = []string{"bug", "issue", "feedback", "github", "support"}
 	kwOnboarding      = []string{"onboarding", "setup"}
 	kwSplitSideBySide = []string{"split", "side by side"}
 	kwVoiceDictate    = []string{"voice", "dictation", "microphone"}
@@ -1101,7 +1110,11 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "action:toggle-explorer", Label: locales.ExplorerToggle(cx), Group: actions, Icon: lucide.PanelRight()},
 		base.CommandItem{ID: "action:focus-mode", Label: locales.ShellFocusMode(cx), Group: actions, Icon: lucide.Maximize(), Checked: sh.FocusMode.Get()},
 		base.CommandItem{ID: "action:cycle-theme", Label: locales.ShellCycleTheme(cx), Group: actions, Icon: lucide.Palette()},
+		base.CommandItem{ID: "action:text-larger", Label: locales.ShellTextLarger(cx), Keywords: []string{"zoom in", "font size"}, Group: actions, Icon: lucide.AArrowUp()},
+		base.CommandItem{ID: "action:text-smaller", Label: locales.ShellTextSmaller(cx), Keywords: []string{"zoom out", "font size"}, Group: actions, Icon: lucide.AArrowDown()},
+		base.CommandItem{ID: "action:text-default", Label: locales.ShellTextDefault(cx), Keywords: []string{"zoom", "font size", "reset"}, Group: actions, Icon: lucide.ALargeSmall()},
 		base.CommandItem{ID: "action:whats-new", Label: locales.ShellWhatsNew(cx), Keywords: kwWhatsNew, Group: actions, Icon: lucide.Gift()},
+		base.CommandItem{ID: "action:report-problem", Label: locales.ReportProblem(cx), Keywords: kwReportProblem, Group: actions, Icon: lucide.Bug()},
 		base.CommandItem{ID: "action:onboarding", Label: locales.ShellOnboardWelcome(cx, core.App().Name), Keywords: kwOnboarding, Group: actions, Icon: lucide.Compass()},
 	)
 	if app.SelectedWorkspaceID.Get() != "" {
@@ -1995,7 +2008,11 @@ var commandShortcuts = map[string]string{
 	"action:toggle-explorer": "sidebar.toggle.right",
 	"action:focus-mode":      "view.toggle.focus",
 	"action:cycle-theme":     "theme.cycle",
+	"action:text-larger":     state.ActionTextLarger,
+	"action:text-smaller":    state.ActionTextSmaller,
+	"action:text-default":    state.ActionTextDefault,
 	"action:session-split":   "session.split.toggle",
+	"action:voice-dictate":   state.ActionDictate,
 	"action:split-pane":      "split.review",
 	"nav:settings":           "settings.open",
 	"pane:chat":              "pane.chat",
@@ -2012,6 +2029,10 @@ var commandShortcuts = map[string]string{
 	"tab:next":               "workspace.tab.next",
 	"tab:archive":            "workspace.archive",
 	"composer:stash":         "composer.stash",
+	"nav:usage":              state.ActionUsage,
+	"session-side-chat":      state.ActionSideChat,
+
+	"session-regenerate-title": state.ActionNewTitle,
 }
 
 // focusedOffers reports whether action a of a focused scope gets a palette row (tracked): the attention slot's actions that apply to its card on show, and Home's list actions that apply to its selected row; the Review pane's actions have rows of their own verbs.

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/heldfolder"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -106,7 +107,7 @@ func (m *Manager) queueOverflowCompactionLocked(la *liveSession, in compactionIn
 			Attachments:      attachments,
 			CreatedAt:        time.Now().UTC(),
 			Source:           &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindCompactRetry, SessionID: la.snap.ID},
-			TurnStallMinutes: la.promptStallMinutes,
+			TurnStallMinutes: la.snap.TurnStallMinutes,
 			Spoken:           la.promptSpoken,
 		}
 	}
@@ -292,11 +293,31 @@ func (m *Manager) noteCompactionRow(la *liveSession, row protocol.TimelineRow) p
 	return snap
 }
 
-// OnCompaction implements providers.CompactionSink: a compaction the agent did by itself shows in its turn.
-func (s *managerSink) OnCompaction(d protocol.CompactionDetail) {
+// OnCompactionStart implements providers.CompactionSink: a compaction the agent began by itself shows in its turn, and the row stays open until it ends.
+func (s *managerSink) OnCompactionStart() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.passOnTextLocked(true)
+	s.cancelCompactionLocked()
+	row, err := s.addRowLocked(protocol.TimelineItem{Type: protocol.TimelineCompaction, ID: "cmp-" + uuid.NewString()[:8], TurnID: s.turnID, Streaming: true, Compaction: &protocol.CompactionDetail{Trigger: protocol.CompactionAuto}})
+	if err != nil {
+		return
+	}
+	s.compacting = &row
+	s.updateLastSeq(row.Sequence)
+	s.showCompactionLocked(row, false)
+}
+
+// OnCompaction implements providers.CompactionSink: it ends the row of the compaction the agent began, or records one that the agent only tells of now.
+func (s *managerSink) OnCompaction(d protocol.CompactionDetail) {
+	d.Kept, d.Error = s.red.Redact(d.Kept), s.red.Redact(d.Error)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.passOnTextLocked(true)
+	if s.compacting != nil {
+		s.endCompactionLocked(d)
+		return
+	}
 	row, err := s.addRowLocked(protocol.TimelineItem{Type: protocol.TimelineCompaction, ID: "cmp-" + uuid.NewString()[:8], TurnID: s.turnID, Compaction: &d})
 	if err != nil {
 		return
@@ -304,16 +325,45 @@ func (s *managerSink) OnCompaction(d protocol.CompactionDetail) {
 	s.la.mu.Lock()
 	// A turn that is taken up after a restart reports again what it did before.
 	fresh := row.Sequence > s.la.snap.LastSequence
-	if fresh {
-		s.la.snap.LastSequence = row.Sequence
-		s.la.snap.CompactionCount++
+	s.la.mu.Unlock()
+	s.updateLastSeq(row.Sequence)
+	s.showCompactionLocked(row, fresh)
+}
+
+// endCompactionLocked ends the row of the compaction in progress. A turn that is taken up after a restart can find it ended already.
+func (s *managerSink) endCompactionLocked(d protocol.CompactionDetail) {
+	row := *s.compacting
+	s.compacting = nil
+	if !row.Item.Streaming {
+		return
 	}
+	d.DurationMs = max(time.Since(row.Timestamp).Milliseconds(), 1)
+	row.Item.Streaming, row.Item.Compaction = false, &d
+	if err := s.mgr.store.UpdateTimelineRow(row); err != nil {
+		return
+	}
+	s.mgr.invalidateTimelineView(s.sessionID)
+	s.showCompactionLocked(row, true)
+}
+
+// cancelCompactionLocked ends a compaction whose end the agent never told, as when its turn was stopped.
+func (s *managerSink) cancelCompactionLocked() {
+	if s.compacting != nil {
+		s.endCompactionLocked(protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Canceled: true})
+	}
+}
+
+// showCompactionLocked sends the row of a compaction to the clients. ended says that the compaction just ended, which counts when it shortened the context.
+func (s *managerSink) showCompactionLocked(row protocol.TimelineRow, ended bool) {
+	s.mgr.broadcastStream(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: s.sessionID, TurnID: s.turnID, Row: &row, Timestamp: time.Now().UTC()})
+	if d := row.Item.Compaction; !ended || d.Error != "" || d.Canceled {
+		return
+	}
+	s.la.mu.Lock()
+	s.la.snap.CompactionCount++
 	snap := s.la.snap
 	s.la.mu.Unlock()
-	s.mgr.broadcastStream(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, SessionID: s.sessionID, TurnID: s.turnID, Row: &row, Timestamp: row.Timestamp})
-	if fresh {
-		s.mgr.broadcastUpdate(snap)
-	}
+	s.mgr.broadcastUpdate(snap)
 }
 
 // executeCompaction asks the session's provider to compact its session and settles the compaction.
@@ -324,6 +374,10 @@ func (m *Manager) executeCompaction(ctx context.Context, la *liveSession, turnID
 	sessionEnv := la.env
 	la.mu.Unlock()
 	startedAt := time.Now()
+	if err := heldfolder.Check(ctx, snap.Cwd, folderPatience); err != nil {
+		m.finishCompaction(la, turnID, row, startedAt, nil, err)
+		return
+	}
 
 	prov, ok := m.getRegistry().Get(snap.Provider)
 	if !ok {
@@ -389,7 +443,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 			if c.BeforeTokens > 0 {
 				detail.BeforeTokens = c.BeforeTokens
 			}
-			detail.AfterTokens = c.AfterTokens
+			detail.AfterTokens, detail.Kept = c.AfterTokens, m.redactorFor(la.snap.WorkspaceID).Redact(c.Kept)
 		}
 		usage = res.Usage
 	}
@@ -500,6 +554,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 			TurnStallMinutes: next.TurnStallMinutes,
 			Spoken:           next.Spoken,
 			SentFor:          next.SentFor,
+			Automation:       next.Automation,
 		}, next.ClientMessageID, next.Source, true)
 		handedOver()
 	case goalNext:

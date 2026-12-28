@@ -3,7 +3,9 @@
 package pages
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,18 +71,22 @@ func (r *controlRig) set(change func()) {
 
 // order is the rows of the list from the top.
 func (r *controlRig) order() []string {
-	var out []string
+	at := map[string]core.Points{}
 	var walk func(v *nsgotest.View)
 	walk = func(v *nsgotest.View) {
-		if id, ok := strings.CutPrefix(v.Props.TestID, "control-row-workspace:"); ok && !slices.Contains(out, id) {
-			out = append(out, id)
+		// The list keeps the views of rows it does not show, without a size.
+		if id, ok := strings.CutPrefix(v.Props.TestID, "control-row-workspace:"); ok {
+			if f := v.WindowFrame(); f.Size.Height > 0 && f.Origin.Y < 844 {
+				at[id] = f.Origin.Y
+			}
+			return
 		}
 		for _, c := range v.Children {
 			walk(c)
 		}
 	}
 	walk(r.Find("id:control-threads"))
-	return out
+	return slices.SortedFunc(maps.Keys(at), func(a, b string) int { return cmp.Compare(at[a], at[b]) })
 }
 
 func (r *controlRig) wantOrder(what string, want ...string) {
@@ -211,8 +217,8 @@ func TestControlHoldsItsOrderWhileRead(t *testing.T) {
 		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i))
 	}
 	r := startControl(t, sessions)
-	before := r.order()
 	r.ScrollTo("id:control-list", core.Point{Y: 300})
+	before := r.order()
 	news := slices.Clone(sessions)
 	news[15] = controlTalk("p", 0, controlDone(protocol.AttentionFinished))
 	r.set(func() { r.put(news) })
@@ -310,6 +316,31 @@ func TestControlNamesItsComputer(t *testing.T) {
 	}
 }
 
+// Beside a page the computer stands under the title, and its name takes the line instead of a rest of it.
+func TestControlNamesItsComputerInANarrowColumn(t *testing.T) {
+	const name = "MacBook Pro in the studio"
+	place := func(columns bool, width core.Points) (title, host core.Bounds, named core.Points) {
+		t.Helper()
+		r := startControl(t, nil, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(width, 800))
+		r.set(func() {
+			r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: name}})
+			navigation.Of(r.s.Shell).PhoneColumns.Set(columns)
+		})
+		return r.Find("id:control-room-surface >> role:header").WindowFrame(), r.Find("id:home-host").WindowFrame(), r.Find("id:home-host >> text:" + name).Bounds().Size.Width
+	}
+	_, _, whole := place(true, 800)
+	title, host, named := place(true, 320)
+	if named != whole {
+		t.Errorf("the name has %v of the %v it needs", named, whole)
+	}
+	if host.Origin.Y < title.Origin.Y+title.Size.Height-1 || host.Origin.X != title.Origin.X {
+		t.Errorf("the computer stands at %v, the title at %v", host, title)
+	}
+	if title, host, _ := place(false, 390); host.Origin.X < title.Origin.X+title.Size.Width {
+		t.Errorf("a phone's header has the computer at %v and the title at %v", host, title)
+	}
+}
+
 func TestControlCardThatArrivesLeavesRowsUntapped(t *testing.T) {
 	quiet := []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20)}
 	r := startControl(t, quiet)
@@ -374,17 +405,16 @@ func TestControlRowsSayTheirStatus(t *testing.T) {
 			}
 		}
 	}
-	rows := func() int { return len(r.Query("id:control-threads >> text:Archived")) }
-	if got := rows(); got != controlArchived {
-		t.Fatalf("%d archived sessions show, want %d", got, controlArchived)
+	if got := r.Find("id:control-archive-more").Props.Label; !strings.HasSuffix(got, " 5") {
+		t.Fatalf("the list offers %q, want all but %d archived sessions", got, controlArchived)
 	}
 	r.Press("id:control-chips-archived")
 	r.Settle()
 	r.wantOrder("under Archived no other")
 	r.Press("id:control-archive-more")
 	r.Settle()
-	if got := rows(); got != controlArchived+5 || r.Exists("id:control-archive-more") {
-		t.Fatalf("%d archived sessions show after Show more", got)
+	if r.Exists("id:control-archive-more") {
+		t.Fatal("archived sessions are left out after Show more")
 	}
 	r.Press("id:control-row-archived:session-old-01")
 	r.wantOpened("an archived session", "old-01")
@@ -580,6 +610,9 @@ func TestControlMovedAndFront(t *testing.T) {
 	}
 	if got := controlMoved(controlView{Rows: rows("a")}, controlView{Rows: rows("a"), Deck: deck("x"), Front: "x"}); !slices.Equal(got, []string{"a"}) {
 		t.Errorf("a card above moves every row, got %v", got)
+	}
+	if got := controlMoved(controlView{Rows: rows("a")}, controlView{Rows: rows("a"), Alerts: []state.AutomationAlert{{}}}); !slices.Equal(got, []string{"a"}) {
+		t.Errorf("an alert above moves every row, got %v", got)
 	}
 	last := controlView{Deck: deck("x", "y", "z"), Front: "y"}
 	for _, c := range []struct {

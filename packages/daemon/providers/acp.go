@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/bits"
 	"os"
 	"path/filepath"
@@ -2275,6 +2276,15 @@ func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string
 			req.ToolName, req.Input = "mcp__"+server+"__"+tool, args
 		}
 	}
+	allowed, _ := chooseACPPermissionOption(params.Options, protocol.PermissionAllowOnce)
+	// Only a command in the agent's shell is known here. The inputs of other calls differ from agent to agent, and some hold less than the call does.
+	req.Whole = req.ToolName == acpShellTool && wholeCall(acpShellTool, req.Input) && len(acpEditParts(call.Content)) == 0 &&
+		slices.ContainsFunc(params.Options, func(o acpPermissionOption) bool {
+			return o.OptionID == allowed && (o.Kind == "allow_once" || o.OptionID == "allow_once")
+		}) && slices.ContainsFunc(slices.Collect(maps.Values(req.Input)), func(v any) bool {
+		said, ok := v.(string)
+		return ok && strings.TrimSpace(said) == req.Command
+	})
 	return req, params.Options
 }
 

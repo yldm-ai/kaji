@@ -331,6 +331,108 @@ func TestPoolMakesANodeForWaitingWork(t *testing.T) {
 	}
 }
 
+// TestQueuedWorkStartsOnANewNodeWithoutItsClient rebuilds 2026-12-27: the client gave up while the node was still being set up, and the work was gone when the node was ready.
+func TestQueuedWorkStartsOnANewNodeWithoutItsClient(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	grow := placementGrowAfter
+	placementGrowAfter = 100 * time.Millisecond
+	t.Cleanup(func() { placementGrowAfter = grow })
+	here, there, _ := newPlacedHosts(t, ctx, 4)
+	here.cpu.Store(100)
+	home := t.TempDir()
+	config := "cloud_pool:\n  enabled: true\n  types: {t3.large: 0.1}\n  providers: []\n  github: \"off\"\n"
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setUp := make(chan struct{})
+	finish := sync.OnceFunc(func() { close(setUp) })
+	provider := &fakeCloudProvider{}
+	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", MachineLoad: here.load, Cloud: &CloudOptions{
+		Open:        func(string, map[string]string) (cloud.Provider, error) { return provider, nil },
+		Installable: func(string) error { return nil },
+		Install: func(ctx context.Context, _ sshtunnel.Target, _ func(string)) error {
+			select {
+			case <-setUp:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
+		Run:     func(context.Context, sshtunnel.Target, string) (string, error) { return "", nil },
+		HostURL: func(string) string { return there.WSURL() },
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	t.Cleanup(finish)
+	owner := &placedHost{Daemon: d, repo: here.repo}
+	owner.cl = dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if owner.project, err = owner.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: here.repo}); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.cl.CloudLogin(ctx, protocol.CloudLoginRequest{Provider: "aws", Credentials: map[string]string{"accessKeyId": "AKIA", "secretAccessKey": "s3cret"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var log placementLog
+	caller := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, log.handlers())
+	req := owner.request(waitsForever)
+	req.IdempotencyKey, req.Subscribe = "run-1", true
+	gone := make(chan error, 1)
+	go func() {
+		_, err := caller.CreateWorkspace(ctx, req)
+		gone <- err
+	}()
+	waitFor(t, 20*time.Second, "the node to be on its way", func() bool { return log.has("Queued until a new cloud node is ready (") })
+	_ = caller.Close()
+	if err := <-gone; err == nil {
+		t.Fatal("the client got an answer before the node was ready")
+	}
+	res, err := owner.cl.ListTasks(ctx, protocol.TaskListRequest{})
+	if err != nil || len(res.Tasks) != 1 || res.Tasks[0].Status != protocol.TaskQueued || res.Tasks[0].Prompt != waitsForever {
+		t.Fatalf("tasks while the work waits: %+v, %v", res.Tasks, err)
+	}
+	id := res.Tasks[0].ID
+	if !log.has(id) {
+		t.Errorf("the client was not told the task: %q", log.said)
+	}
+	if l := d.tasks.summary(time.Now()); l == nil || len(l.Tasks) != 1 || l.Tasks[0].ID != id || l.Counts[protocol.TaskQueued] != 1 {
+		t.Errorf("the digest has %+v", l)
+	}
+
+	finish()
+	r := waitTask(t, d, id, "the session on the new node", func(r protocol.TaskRecord) bool { return r.SessionID != "" })
+	if r.ContinuedOn != there.ServerID() && r.ServerID != there.ServerID() {
+		t.Errorf("the task went to %+v", r)
+	}
+	if _, ok := there.sessions.Get(r.SessionID); !ok {
+		t.Errorf("the node has no session %s", r.SessionID)
+	}
+	waitFor(t, 10*time.Second, "the queue to be empty", func() bool {
+		list, err := d.store.ListQueuedPlacements()
+		return err == nil && len(list) == 0
+	})
+
+	st, err := owner.cl.CloudStatus(ctx)
+	if err != nil || len(st.Nodes) != 1 {
+		t.Fatalf("nodes = %+v, %v", st.Nodes, err)
+	}
+	// The wait for room begins again with each node that comes up, but not with one that was there.
+	var seen map[string]bool
+	with := protocol.PlacementStatus{Hosts: []protocol.PlacementHost{{Name: "here"}, {ID: st.Nodes[0].HostID}}}
+	if d.newNode(&seen, protocol.PlacementStatus{Hosts: with.Hosts[:1]}) || !d.newNode(&seen, with) || d.newNode(&seen, with) {
+		t.Error("a node that came up counts other than once")
+	}
+	if seen = nil; d.newNode(&seen, with) {
+		t.Error("a node that was there from the start counts as new")
+	}
+	if err := owner.cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: st.Nodes[0].ID, Force: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A name that two projects share does not choose the image of a cloud node, whose machine would come with the tools of the wrong one.
 func TestCloudProjectByName(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())

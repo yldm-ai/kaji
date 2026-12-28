@@ -90,7 +90,10 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 				core.Show{When: func() bool { return !host().IsLocal }, Then: func(cx *core.Scope) core.Node {
 					return prefsui.SettingsLine{Title: func() string { return locales.ProjectsName(cx) }, Below: []core.Node{ui.Input{TestID: "settings-host-name", Value: name.Get, OnChange: func(v string) { name.Set(v); app.RenameHost(id, v) }, LabelFunc: func() string { return locales.ProjectsName(cx) }, Style: core.Style{Width: core.Pct(100), MinHeight: core.Pt(phone.Target), FontSize: 16}.Merge(phone.Rounded(phone.RadiusButton))}}}
 				}},
-				core.Show{When: func() bool { return host().SSHTarget != "" || host().URL != "" }, Then: func(cx *core.Scope) core.Node {
+				core.Show{When: func() bool {
+					// The demo runs in this app, at no address.
+					return host().Transport != state.HostTransportDemo && (host().SSHTarget != "" || host().URL != "")
+				}, Then: func(cx *core.Scope) core.Node {
 					return prefsui.SettingsLine{Title: func() string { return locales.PhSettingsAddress(cx) }, Detail: func() string { return cmp.Or(host().SSHTarget, host().Address()) }}
 				}},
 				core.Show{When: func() bool { return machine() != "" }, Then: func(cx *core.Scope) core.Node {

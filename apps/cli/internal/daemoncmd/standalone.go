@@ -27,13 +27,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/daemon/selfupdate"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/daemon/service"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 // RunDaemon runs a standalone daemon, which replaces itself by other versions, until SIGINT/SIGTERM or a shutdown RPC.
-func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler) error {
+func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler, fetchWebApp bool) error {
 	inherited, replaced, err := selfupdate.Inherit()
 	if err != nil {
 		slog.Warn("take over from the previous daemon", "err", err)
@@ -64,7 +65,7 @@ func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler) erro
 			return err
 		}
 	}
-	r := &standalone{home: home, exe: exe, serviceManaged: serviceManaged, webHandler: webHandler, inherited: inherited,
+	r := &standalone{home: home, exe: exe, serviceManaged: serviceManaged, webHandler: webHandler, fetchWebApp: fetchWebApp, inherited: inherited,
 		intents: make(chan server.LifecycleIntent, 1), closed: make(chan error, 1), ready: make(chan struct{})}
 	started := func() {}
 	if replaced {
@@ -86,11 +87,19 @@ func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler) erro
 		}
 		return err
 	}
+	if serviceManaged {
+		if err := service.RaisePriority(home); err != nil {
+			slog.Warn("give the installed service normal priority", "err", err)
+		}
+	}
 	return r.run(d)
 }
 
 // healthTimeout is how long a daemon that took over has to answer the first request.
 const healthTimeout = 10 * time.Second
+
+// trialLife is how long a trial (see devrelease.TrialEnv) runs when whoever started it is gone.
+var trialLife = 10 * time.Minute
 
 // takeoverStartTimeout is how long a daemon that took over has to start. Its rehearsal already did the same work with a copy of the database.
 var takeoverStartTimeout = 3 * time.Minute
@@ -153,6 +162,7 @@ type standalone struct {
 	home, exe      string
 	serviceManaged bool
 	webHandler     http.Handler
+	fetchWebApp    bool
 	inherited      selfupdate.Handover
 	intents        chan server.LifecycleIntent
 	// closed delivers why the process ends after its daemon closed for a replacement that did not come.
@@ -175,6 +185,7 @@ func (r *standalone) start() (*server.Daemon, error) {
 		ServiceManaged: r.serviceManaged,
 		WorkerBinary:   r.exe,
 		WebUIHandler:   r.webHandler,
+		WebUI:          r.fetchWebApp,
 		Listener:       ln,
 		Scripts:        r.inherited.Scripts,
 		Versions:       r.versions,
@@ -213,7 +224,12 @@ func (r *standalone) run(d *server.Daemon) error {
 	if err := r.replacer.Begin(work); err != nil {
 		slog.Warn("record the version that runs", "err", err)
 	}
-	if server.BuildChannel() == server.ChannelRelease {
+	trial := os.Getenv(devrelease.TrialEnv) == "1"
+	var trialOver <-chan time.Time
+	if trial {
+		trialOver = time.After(trialLife)
+	}
+	if server.BuildChannel() == server.ChannelRelease && !trial {
 		r.updater = newUpdater(r.home, r.replacer, d.AutoUpdateChanged)
 		go r.updater.Run(work)
 	}
@@ -223,7 +239,9 @@ func (r *standalone) run(d *server.Daemon) error {
 		fmt.Printf("Web UI: http://%s/\n", d.Addr())
 	}
 	followDaemon(r.home, r.exe, r.serviceManaged)
-	d.StartGC(work)
+	if !trial {
+		d.StartGC(work)
+	}
 
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
@@ -238,6 +256,11 @@ func (r *standalone) run(d *server.Daemon) error {
 		fmt.Println("\nShutting down Kaji daemon...")
 		stopWork()
 		settle()
+		d.Close()
+		return nil
+	case <-trialOver:
+		slog.Warn("nobody ended this trial")
+		stopWork()
 		d.Close()
 		return nil
 	case err := <-r.closed:

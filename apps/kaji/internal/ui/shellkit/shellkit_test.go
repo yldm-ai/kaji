@@ -23,16 +23,53 @@ func TestDesktopThemePickerKeepsItsSwatches(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s := &state.AppState{
 			AppearancePref: core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
-			Shell:          &state.ShellUIState{ThemeVariant: core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{})},
+			Shell: &state.ShellUIState{
+				ThemeVariant: core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
+				LightVariant: core.NewPersisted(cx, "kaji.lightVariant", "", core.PersistOptions{}),
+			},
 		}
 		return ThemePicker(cx, s)
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomDesktop))
 	app.Settle()
 	for _, id := range []string{"theme-choice-light", "theme-choice-dark", "theme-choice-system"} {
-		if w := app.Find("id:" + id).WindowFrame().Size.Width; w < 87 || w > 89 {
-			t.Errorf("%s spans %v points in the desktop picker, want 88", id, w)
+		if w := app.Find("id:" + id).WindowFrame().Size.Width; w < 131 || w > 133 {
+			t.Errorf("%s spans %v points in the desktop picker, want 132", id, w)
 		}
 	}
+}
+
+// Light and dark have a scheme each. Picking one shows it, except to who follows the system, whose appearance it leaves alone.
+func TestLightAndDarkHaveASchemeEach(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = &state.AppState{
+			AppearancePref: core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
+			Shell: &state.ShellUIState{
+				ThemeVariant: core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
+				LightVariant: core.NewPersisted(cx, "kaji.lightVariant", "", core.PersistOptions{}),
+			},
+		}
+		return core.Scroll{Children: []core.Node{ThemePicker(cx, s)}}
+	}, nsgotest.Size(700, 900), nsgotest.Idiom(core.IdiomDesktop))
+	pick := func(id, appearance, light, dark string) {
+		t.Helper()
+		app.Press("id:" + id)
+		app.Settle()
+		var got [3]string
+		app.Post(func() {
+			got = [3]string{s.AppearancePref.GetUntracked(), s.Shell.LightVariant.GetUntracked(), s.Shell.ThemeVariant.GetUntracked()}
+		})
+		app.Settle()
+		if want := [3]string{appearance, light, dark}; got != want {
+			t.Errorf("after %s the app shows %q, want %q", id, got, want)
+		}
+	}
+	pick("theme-choice-dark-nord", "dark", "", "nord")
+	pick("theme-choice-light-solarized-light", "light", "solarized-light", "nord")
+	pick("theme-choice-dark-midnight", "dark", "solarized-light", "midnight")
+	pick("theme-choice-system", "system", "solarized-light", "midnight")
+	pick("theme-choice-light-default", "system", "", "midnight")
+	pick("theme-choice-dark", "dark", "", "midnight")
 }
 
 // goroutine names the goroutine it runs on.
@@ -44,6 +81,8 @@ func goroutine() string {
 // TestTheRepositorySearchReadsTheStateOnTheAppsGoroutine covers a search that asked whether it is on from its timer, which development builds answer with a panic.
 func TestTheRepositorySearchReadsTheStateOnTheAppsGoroutine(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	// The daemon asks the agents it finds for their version and models, and one that still answers when the test ends writes into the home that is being deleted.
+	t.Setenv("PATH", "/usr/bin:/bin")
 	t.Setenv("GH_CONFIG_DIR", t.TempDir())
 	t.Setenv("GH_TOKEN", "")
 	t.Setenv("GITHUB_TOKEN", "")
@@ -64,7 +103,7 @@ func TestTheRepositorySearchReadsTheStateOnTheAppsGoroutine(t *testing.T) {
 		owner = goroutine()
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		query = core.NewSignal(cx, "")
-		repos = SearchGitHubRepos(cx, st, query.Get, func() bool {
+		repos, _ = SearchGitHubRepos(cx, st, query.Get, func() bool {
 			mu.Lock()
 			defer mu.Unlock()
 			readBy[goroutine()] = true

@@ -67,6 +67,7 @@ func TestPictureThatCannotBeReadSaysSo(t *testing.T) {
 	s, host := startLive(t, func(cx *core.Scope, app *state.AppState) core.Node {
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{toolPane(cx, app, state.PaneEditor)}}
 	})
+	host.files["empty.png"] = nil
 	for i, name := range []string{"plan.png", "empty.png"} {
 		host.answer(protocol.MsgFileReadReq, protocol.FileReadResponse{Path: name, Binary: true, Kind: protocol.FileKindImage})
 		s.state.OpenFile(name)

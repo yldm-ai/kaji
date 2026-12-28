@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -389,6 +390,43 @@ func WorkspaceShellVisual(t *testing.T) {
 	app.PressWith("id:ws-row-"+created.Workspace.ID, core.Modifiers{Shift: true})
 	app.Settle()
 	app.Screenshot("workspace-shell/after-sidebar-selection")
+
+	// Its menu pins and labels all selected workspaces at once.
+	menuCtx, cancelMenu := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancelMenu()
+	label, err := cl.SaveLabel(menuCtx, protocol.WorkspaceLabel{Name: "release", Color: "emerald"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Press("id:btn-selection-more")
+	app.WaitFor("id:selection-label-"+label.ID, 5*time.Second)
+	app.Press("id:selection-label-" + label.ID)
+	allSelected := func(have func(protocol.Workspace) bool) func() bool {
+		return func() bool {
+			list, err := cl.ListWorkspaces(menuCtx, false)
+			if err != nil {
+				return false
+			}
+			n := 0
+			for _, w := range list {
+				if (w.ID == demo.ID || w.ID == created.Workspace.ID) && have(w) {
+					n++
+				}
+			}
+			return n == 2
+		}
+	}
+	app.WaitUntil(5*time.Second, allSelected(func(w protocol.Workspace) bool { return slices.Contains(w.LabelIDs, label.ID) }))
+	app.Settle()
+	app.Screenshot("workspace-shell/after-sidebar-selection-menu")
+	app.Press("id:selection-pin")
+	app.WaitUntil(5*time.Second, allSelected(func(w protocol.Workspace) bool { return w.Pinned }))
+	app.WaitForGone("id:selection-pin", 3*time.Second)
+	app.Press("id:btn-selection-more")
+	app.WaitFor("id:selection-pin >> text:Unpin", 5*time.Second)
+	app.Press("id:selection-pin")
+	app.WaitUntil(5*time.Second, allSelected(func(w protocol.Workspace) bool { return !w.Pinned }))
+	app.WaitForGone("id:selection-pin", 3*time.Second)
 	app.Press("id:btn-selection-clear")
 	app.WaitForGone("id:sidebar-selection-bar", 3*time.Second)
 
@@ -568,7 +606,7 @@ func ArchiveUndoKeepsWorktree(t *testing.T) {
 
 // ConfirmedArchiveUndo archives an open worktree with uncommitted work through its confirmation: it goes on to the workspace that needs the user, and Undo brings the workspace back with its checkout.
 func ConfirmedArchiveUndo(t *testing.T) {
-	app, d := fixture.StartTestApp(t, 1280, 820)
+	app, d := fixture.StartTestApp(t, 1280, 820, fixture.ByStatus())
 	app.WaitFor("id:home-surface", 5*time.Second)
 	repo := seedLifecycleRepo(t)
 	cl := dialTestClient(t, d)
@@ -606,7 +644,7 @@ func ConfirmedArchiveUndo(t *testing.T) {
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 	app.WaitUntil(10*time.Second, func() bool { st := current().CheckoutStatus; return st != nil && st.Dirty })
 	// The app asks by what it knows, which the row shows.
-	app.WaitFor(row+" >> text:/^\\+[1-9]/", 10*time.Second)
+	app.WaitFor("id:ws-line-counts-"+ws.ID+" >> text:/^\\+[1-9]/", 10*time.Second)
 	app.Screenshot("confirmed-archive-00-changes")
 
 	app.RightClick(row)

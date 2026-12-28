@@ -26,7 +26,7 @@ func settingsTerminal(cx *core.Scope, app *state.AppState) core.Node {
 				OnChange:   func(v string) { app.UpdateTerminalLook(func(l *state.TerminalLook) { set(l, v) }) },
 				OptionsFunc: func() []ui.Option[string] {
 					opts := make([]ui.Option[string], 0, len(names)+1)
-					opts = append(opts, ui.Option[string]{Label: locales.TerminalThemeKaji(cx)})
+					opts = append(opts, ui.Option[string]{Label: locales.TerminalThemeApp(cx)})
 					for _, n := range names {
 						opts = append(opts, ui.Option[string]{Value: n, Label: n})
 					}

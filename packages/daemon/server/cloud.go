@@ -43,9 +43,7 @@ func (d *Daemon) startCloud() error {
 		OnChange:     func() { d.broadcastSessionEvent(protocol.MsgCloudNodesChanged, struct{}{}) },
 		OnEvent:      d.hostEvents.cloudEvent,
 		OnCredential: d.hostEvents.nodeCredential,
-		OnAlert: func(b protocol.CloudBudget) {
-			d.hostEvents.budgetEvent(protocol.HookCloud{Provider: d.cloudPool().Provider, Budget: &b})
-		},
+		OnAlert:      d.hostEvents.budgetEvent,
 	}
 	if t := d.opts.Cloud; t != nil {
 		// Without tokens and keys of its own a test gets none: the real ones would be created in the account of whoever runs it.

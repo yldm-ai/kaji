@@ -23,6 +23,7 @@ const (
 	completionSkills   = 12
 	completionForge    = 12
 	completionAgents   = 8
+	completionProjects = 5
 	// completionSlashKaji caps each of the forge items and board cards "/" lists after the commands; "#" lists all the forge's items.
 	completionSlashKaji = 5
 )
@@ -34,6 +35,8 @@ const (
 	completionFile completionKind = iota
 	completionSubagent
 	completionSession
+	completionProject
+	completionMessage
 	completionCommand
 	completionPrompt
 	completionSkill
@@ -47,6 +50,8 @@ type completion struct {
 	File     protocol.FileEntry
 	Subagent protocol.SubagentDefinition
 	Session  state.SessionRefCandidate
+	Project  protocol.Project
+	Message  state.MessageMention
 	Command  protocol.SlashCommand
 	Prompt   protocol.SavedPrompt
 	Skill    protocol.AgentSkill
@@ -54,11 +59,13 @@ type completion struct {
 	Card     protocol.BoardCard
 }
 
-// completionSources is what the composer completes from. Prompts and Sessions match the query themselves, as the state does for its other pickers.
+// completionSources is what the composer completes from. Prompts, Sessions and Messages match the query themselves, as the state does for its other pickers.
 type completionSources struct {
 	Files     []protocol.FileEntry
 	Subagents []protocol.SubagentDefinition
 	Sessions  func(query string) []state.SessionRefCandidate
+	Projects  []protocol.Project
+	Messages  func(query string) []state.MessageMention
 	Commands  []protocol.SlashCommand
 	Prompts   func(query string) []protocol.SavedPrompt
 	Skills    []protocol.AgentSkill
@@ -66,7 +73,7 @@ type completionSources struct {
 	Cards     []protocol.BoardCard
 }
 
-// Each trigger lists one family of rows: "@" files, the provider's subagents and sessions, "/" slash commands and saved prompts, then the forge's items to attach and the board cards to run, "$" skills, "#" the forge's issues and change requests.
+// Each trigger lists one family of rows: "@" files, the provider's subagents, sessions, projects and messages of the conversation, "/" slash commands and saved prompts, then the forge's items to attach and the board cards to run, "$" skills, "#" the forge's issues and change requests.
 const (
 	triggerMention = "@"
 	triggerSlash   = "/"
@@ -292,6 +299,14 @@ func completions(trigger, query string, src completionSources) []completion {
 				out = append(out, completion{Kind: completionSession, Session: a})
 			}
 		}
+		for _, p := range best(src.Projects, completionProjects, func(p *protocol.Project) match { return fq.match(p.Name) }) {
+			out = append(out, completion{Kind: completionProject, Project: p})
+		}
+		if src.Messages != nil {
+			for _, m := range src.Messages(query) {
+				out = append(out, completion{Kind: completionMessage, Message: m})
+			}
+		}
 	case triggerSlash:
 		// A provider can list a command the daemon lists too; the first one stands.
 		seen, listed := map[string]bool{}, map[string]bool{}
@@ -369,7 +384,7 @@ func forgeItemMatches(it protocol.ForgeItem, q string) bool {
 // slashCommandText is a command as the composer sends it: the daemon lists its own commands without the slash, providers with it.
 func slashCommandText(name string) string { return "/" + strings.TrimPrefix(name, "/") }
 
-// suggestion is the row a completion shows, and the text that replaces the trigger and the query when it is chosen; a forge row inserts nothing, as choosing it attaches the item, nor does a board card's, which puts the card's prompt in the draft (see composerTriggers).
+// suggestion is the row a completion shows, and the text that replaces the trigger and the query when it is chosen; a forge, project or message row inserts nothing, as choosing it attaches the item, nor does a board card's, which puts the card's prompt in the draft (see ComposerTriggers).
 func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	switch c.Kind {
 	case completionFile:
@@ -382,6 +397,14 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "subagent:" + c.Subagent.Name, Label: "@" + c.Subagent.Name, Detail: c.Subagent.Description, Insert: c.Subagent.Mention + " "}, Icon: lucide.Bot}
 	case completionSession:
 		return sessionRefSuggestion(cx, c.Session)
+	case completionProject:
+		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "project:" + c.Project.ID, Label: "@" + c.Project.Name, Detail: c.Project.Path}, Icon: lucide.FolderGit2}
+	case completionMessage:
+		detail := locales.ComposerMentionAnswer(cx)
+		if c.Message.Own {
+			detail = locales.ComposerMentionOwn(cx)
+		}
+		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "message:" + c.Message.ItemID, Label: c.Message.Excerpt, Detail: detail}, Icon: lucide.MessageSquareQuote}
 	case completionCommand:
 		name := slashCommandText(c.Command.Name)
 		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "cmd:" + name, Label: name, Detail: c.Command.Description, Insert: name + " "}, Icon: lucide.Terminal}
@@ -402,8 +425,8 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	return chat.Suggestion{}
 }
 
-// ComposerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while a session is on screen, one of which runs in its chat.
-func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) []chat.Suggestion, []chat.Trigger) {
+// ComposerTriggers are the composer's lists after "@", "/", "$" and "#". Choosing a project or a message after "@" attaches it. "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while a session is on screen, one of which runs in its chat.
+func ComposerTriggers(cx *core.Scope, app *state.AppState) []chat.Trigger {
 	// shown is what each trigger last listed, so that an accepted row's index finds its item.
 	shown := map[string][]completion{}
 	files := newFileMentions(app)
@@ -422,6 +445,7 @@ func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 					cwd = ws.Cwd
 				}
 				src.Files = files.list(cwd, query, app.WorkspaceFiles.GetUntracked())
+				src.Projects, src.Messages = app.ProjectMentions(), app.MessageMentions
 			}
 			if (trigger == triggerForge || trigger == triggerSlash) && app.CurrentForge() != nil {
 				src.Forge = app.ForgeComposer.Items.Get()
@@ -438,7 +462,7 @@ func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 			return out
 		}
 	}
-	// accept attaches a forge item, or runs a board card once the composer has taken its query out of the draft that the card's prompt joins, and inserts any other row.
+	// accept attaches a forge item, a project or a message, or runs a board card once the composer has taken its query out of the draft that the card's prompt joins, and inserts any other row.
 	accept := func(trigger string) func(row chat.Suggestion, i int) string {
 		return func(row chat.Suggestion, i int) string {
 			list := shown[trigger]
@@ -449,6 +473,12 @@ func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 			case completionForgeItem:
 				app.AttachForgeItem(c.Forge)
 				return ""
+			case completionProject:
+				app.MentionProject(c.Project)
+				return ""
+			case completionMessage:
+				app.MentionMessage(c.Message)
+				return ""
 			case completionBoardCard:
 				app.Scope.Post(func() { app.Boards.RunInChat(c.Card) })
 				return ""
@@ -456,7 +486,8 @@ func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 			return row.Text()
 		}
 	}
-	return rows(triggerMention), []chat.Trigger{
+	return []chat.Trigger{
+		{Text: triggerMention, Label: locales.ComposerSuggestMentions(cx), Suggest: rows(triggerMention), OnAccept: accept(triggerMention)},
 		{Text: triggerSlash, Label: locales.ComposerSuggestCommands(cx), Suggest: rows(triggerSlash), OnAccept: accept(triggerSlash)},
 		{Text: triggerSkill, Label: locales.ComposerSuggestSkills(cx), Suggest: rows(triggerSkill)},
 		{Text: triggerForge, Label: locales.ComposerSuggestForge(cx), Suggest: rows(triggerForge), OnAccept: accept(triggerForge)},

@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -241,6 +242,113 @@ func TestAgentsOwnCompactionIsRecordedOnce(t *testing.T) {
 			t.Fatalf("%d rows and %d compactions after the second one", len(p.stored()), again.CompactionCount)
 		}
 	})
+}
+
+// A compaction the agent begins has one row, which stays open until it ends, however it ends.
+func TestAgentsOwnCompactionEndsItsRow(t *testing.T) {
+	compacted := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, BeforeTokens: 99500, AfterTokens: 1343, Kept: "The callers are renamed."}
+	failed := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Error: "overloaded"}
+	canceled := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Canceled: true}
+	for name, tc := range map[string]struct {
+		end   func(s *managerSink)
+		want  protocol.CompactionDetail
+		count int
+	}{
+		"compacted":            {func(s *managerSink) { s.OnCompaction(compacted) }, compacted, 1},
+		"failed":               {func(s *managerSink) { s.OnCompaction(failed) }, failed, 0},
+		"stopped by the agent": {func(s *managerSink) { s.OnCompaction(canceled) }, canceled, 0},
+		"the turn ended":       {func(s *managerSink) { s.finalize(1, "m", nil) }, canceled, 0},
+	} {
+		for _, restarted := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, restarted %v", name, restarted), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					p := newStreamProbe(t)
+					sink := p.sink
+					rows := func() []protocol.TimelineRow {
+						t.Helper()
+						rows, err := p.mgr.store.TurnRows(sink.sessionID, "turn-1")
+						if err != nil {
+							t.Fatal(err)
+						}
+						return rows
+					}
+					sink.OnCompactionStart()
+					if got := rows(); len(got) != 1 || got[0].Item.Type != protocol.TimelineCompaction || !got[0].Item.Streaming {
+						t.Fatalf("the compaction in progress shows as %+v", got)
+					}
+					if restarted {
+						sink.leave()
+						snap, _ := p.mgr.Get(sink.sessionID)
+						sink = p.mgr.newSink(p.sink.la, snap, "turn-1")
+						sink.resume(rows())
+						sink.OnCompactionStart()
+					}
+					time.Sleep(4 * time.Second)
+					tc.end(sink)
+					want := tc.want
+					want.DurationMs = 4000
+					got := rows()
+					if len(got) != 1 || got[0].Item.Streaming || *got[0].Item.Compaction != want {
+						t.Fatalf("the ended compaction shows as %+v, want %+v", got, want)
+					}
+					if last := p.events[len(p.events)-1]; last.Row == nil || last.Row.Item.Streaming || *last.Row.Item.Compaction != want {
+						t.Fatalf("clients saw %+v last", last)
+					}
+					if snap, _ := p.mgr.Get(sink.sessionID); snap.CompactionCount != tc.count {
+						t.Fatalf("%d compactions, want %d", snap.CompactionCount, tc.count)
+					}
+					if !restarted {
+						return
+					}
+					// The next daemon hears all of it again.
+					snap, _ := p.mgr.Get(sink.sessionID)
+					again := p.mgr.newSink(p.sink.la, snap, "turn-1")
+					again.resume(got)
+					again.OnCompactionStart()
+					tc.end(again)
+					if snap, _ := p.mgr.Get(sink.sessionID); len(rows()) != 1 || *rows()[0].Item.Compaction != want || snap.CompactionCount != tc.count {
+						t.Fatalf("%d rows and %d compactions when it was told again", len(rows()), snap.CompactionCount)
+					}
+				})
+			})
+		}
+	}
+}
+
+// What an agent wrote down for itself can quote a secret, like any other text of it.
+func TestSecretInACompactionsSummaryStaysMasked(t *testing.T) {
+	const value = "tok-1234567890"
+	want := "use " + protocol.RedactedMarker("API_TOKEN") + " now"
+	kept := protocol.CompactionDetail{Trigger: protocol.CompactionAuto, Kept: "use " + value + " now"}
+	for name, end := range map[string]func(p *streamProbe){
+		"told at the end": func(p *streamProbe) { p.sink.OnCompaction(kept) },
+		"told when begun": func(p *streamProbe) { p.sink.OnCompactionStart(); p.sink.OnCompaction(kept) },
+		"asked for by you": func(p *streamProbe) {
+			p.sink.OnCompactionStart()
+			p.sink.la.mu.Lock()
+			p.sink.la.snap.ActiveTurnID = "turn-1"
+			p.sink.la.mu.Unlock()
+			p.mgr.finishCompaction(p.sink.la, "turn-1", *p.sink.compacting, time.Now(), &providers.TurnResult{Compaction: &kept}, nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p := newStreamProbe(t)
+				p.mgr.SetSecretSource(briefSecrets{"API_TOKEN": value})
+				p.sink.red = p.mgr.redactorFor("")
+				end(p)
+				rows, err := p.mgr.store.TurnRows(p.sink.sessionID, "turn-1")
+				if err != nil || len(rows) != 1 || rows[0].Item.Compaction.Kept != want {
+					t.Fatalf("saved %+v, %v, want the summary %q", rows, err, want)
+				}
+				for _, ev := range p.events {
+					if ev.Row != nil && ev.Row.Item.Compaction != nil && strings.Contains(ev.Row.Item.Compaction.Kept, value) {
+						t.Fatalf("sent %+v", ev.Row.Item.Compaction)
+					}
+				}
+			})
+		})
+	}
 }
 
 func TestSecretSplitAcrossPiecesStaysMasked(t *testing.T) {

@@ -88,6 +88,8 @@ type worker struct {
 	harness    []providers.HarnessProcess
 	// turnEnded is when the last turn ended.
 	turnEnded time.Time
+	// mode is the session mode that the daemon's latest turn began in.
+	mode string
 }
 
 type workerTurn struct {
@@ -325,7 +327,7 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 		}
 		w.appendLocked(entry{Kind: kindReplayed})
 		state := attachState{Wire: wireVersion, Build: w.opts.Build, PID: os.Getpid(), Background: w.background, Harness: w.harness}
-		state.IdleSince = w.turnEnded
+		state.IdleSince, state.Mode = w.turnEnded, w.mode
 		for _, id := range w.order {
 			t := w.turns[id]
 			if !t.done {
@@ -527,6 +529,7 @@ func (w *worker) start(p startParams) error {
 	w.running.Add(1)
 	w.turns[id] = turn
 	w.order = append(w.order, id)
+	w.mode = p.Request.Mode
 	w.mu.Unlock()
 
 	req := p.Request.request()
@@ -799,6 +802,7 @@ func (s *logSink) OnUsage(u protocol.SessionUsage) {
 func (s *logSink) OnUsageObserved(obs usage.Observation) {
 	s.add(entry{Kind: kindObserved, extra: &entryExtra{Observed: &obs}})
 }
+func (s *logSink) OnCompactionStart() { s.add(entry{Kind: kindCompacting}) }
 func (s *logSink) OnCompaction(d protocol.CompactionDetail) {
 	s.add(entry{Kind: kindCompaction, extra: &entryExtra{Compaction: &d}})
 }

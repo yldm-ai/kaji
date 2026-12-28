@@ -21,6 +21,11 @@ func EqualTimePtr(a, b *time.Time) bool {
 	return companydata.EqualTime(*a, *b)
 }
 
+// equalDeepPtr compares what is seldom there and holds lists or times of its own.
+func equalDeepPtr[T any](a, b *T) bool {
+	return a == b || a != nil && b != nil && reflect.DeepEqual(a, b)
+}
+
 func equalAnyMap(a, b map[string]any) bool {
 	if len(a) != len(b) {
 		return false
@@ -132,7 +137,10 @@ func EqualBoardCard(a, b protocol.BoardCard) bool {
 		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt) &&
 		EqualTimePtr(a.StartedAt, b.StartedAt) &&
 		EqualTimePtr(a.FinishedAt, b.FinishedAt) &&
-		companydata.EqualPtr(a.Issue, b.Issue)
+		companydata.EqualPtr(a.Issue, b.Issue) &&
+		companydata.EqualPtr(a.Item, b.Item) &&
+		a.ByHand == b.ByHand &&
+		a.OpeningIssue == b.OpeningIssue
 }
 
 func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
@@ -144,7 +152,8 @@ func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
 		companydata.EqualPtr(a.Source, b.Source) &&
 		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes) &&
 		a.Spoken == b.Spoken &&
-		a.SentFor == b.SentFor
+		a.SentFor == b.SentFor &&
+		a.Automation == b.Automation
 }
 
 func equalLaterMessage(a, b protocol.LaterMessage) bool {
@@ -155,6 +164,7 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 	return a.ID == b.ID &&
 		a.SessionID == b.SessionID &&
 		a.ToolName == b.ToolName &&
+		a.Whole == b.Whole &&
 		a.Title == b.Title &&
 		a.Description == b.Description &&
 		a.Command == b.Command &&
@@ -183,6 +193,7 @@ func equalQuestionRequest(a, b protocol.SessionQuestionRequest) bool {
 		a.Kind == b.Kind &&
 		a.Title == b.Title &&
 		a.PlanText == b.PlanText &&
+		a.Open == b.Open &&
 		slices.EqualFunc(a.Questions, b.Questions, equalQuestionItem) &&
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		a.Resolved == b.Resolved
@@ -360,7 +371,12 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		EqualTimePtr(a.MutedUntil, b.MutedUntil) &&
 		a.ProfileID == b.ProfileID &&
 		a.ProfileName == b.ProfileName &&
-		slices.Equal(a.Rules, b.Rules)
+		slices.Equal(a.Rules, b.Rules) &&
+		equalDeepPtr(a.Progress, b.Progress) &&
+		slices.Equal(a.FilesBeforeRewind, b.FilesBeforeRewind) &&
+		a.WorkFolder == b.WorkFolder &&
+		equalDeepPtr(a.Finish, b.Finish) &&
+		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
 }
 
 func EqualSlotCard(a, b state.SlotCard) bool {
@@ -517,6 +533,7 @@ func EqualBotAccessRule(a, b protocol.BotAccessRule) bool {
 		a.Source == b.Source &&
 		a.Principal == b.Principal &&
 		a.DisplayName == b.DisplayName &&
+		a.MayDecide == b.MayDecide &&
 		companydata.EqualTime(a.AddedAt, b.AddedAt)
 }
 
@@ -549,6 +566,7 @@ func EqualControlRow(a, b state.ControlRow) bool {
 	return a.Key == b.Key &&
 		a.Owner == b.Owner &&
 		a.HostID == b.HostID &&
+		a.HostName == b.HostName &&
 		a.Offline == b.Offline &&
 		EqualWorkspace(a.Workspace, b.Workspace) &&
 		EqualSessionSnapshot(a.Session, b.Session) &&
@@ -556,6 +574,7 @@ func EqualControlRow(a, b state.ControlRow) bool {
 		EqualBot(a.Bot, b.Bot) &&
 		equalStudioEmployee(a.Staff, b.Staff) &&
 		a.Kind == b.Kind &&
+		a.Status == b.Status &&
 		slices.EqualFunc(a.Requests, b.Requests, EqualControlRequest) &&
 		companydata.EqualTime(a.At, b.At) &&
 		a.Queued == b.Queued
@@ -644,6 +663,7 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		companydata.EqualPtr(a.Retry, b.Retry) &&
 		companydata.EqualPtr(a.RemoteStop, b.RemoteStop) &&
 		companydata.EqualPtr(a.RemoteRuns, b.RemoteRuns) &&
+		companydata.EqualPtr(a.ChatAnswer, b.ChatAnswer) &&
 		a.Severity == b.Severity &&
 		a.FromProvider == b.FromProvider &&
 		a.ToProvider == b.ToProvider &&
@@ -663,7 +683,10 @@ func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 		companydata.EqualPtr(a.AutoReview, b.AutoReview) &&
 		companydata.EqualPtr(a.Compaction, b.Compaction) &&
 		companydata.EqualPtr(a.Cancel, b.Cancel) &&
-		equalRestackPtr(a.Restack, b.Restack)
+		equalRestackPtr(a.Restack, b.Restack) &&
+		companydata.EqualPtr(a.Handover, b.Handover) &&
+		a.Interrupted == b.Interrupted &&
+		equalDeepPtr(a.Asked, b.Asked)
 }
 
 func EqualTimelineRow(a, b protocol.TimelineRow) bool {

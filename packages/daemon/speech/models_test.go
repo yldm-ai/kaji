@@ -307,11 +307,40 @@ func TestWhisperCLIStreamingNeedsBinary(t *testing.T) {
 	if plan.Streaming() {
 		t.Fatal("whisper-cli without a binary must not advertise streaming")
 	}
-	if _, err := (&Service{}).transcribeAudio(context.Background(), plan, []byte("RIFF"), "audio/wav"); err == nil || !strings.Contains(err.Error(), "not installed") {
+	if _, err := (&Service{}).transcribeAudio(context.Background(), plan, []byte("RIFF"), "audio/wav", 0); err == nil || !strings.Contains(err.Error(), "not installed") {
 		t.Fatalf("err = %v", err)
 	}
 	plan.Binary = "/usr/local/bin/whisper-cli"
 	if !plan.Streaming() {
 		t.Fatal("whisper-cli with a binary should stream")
+	}
+}
+
+func TestADownloadRemovesWhatAnEarlierOneLeft(t *testing.T) {
+	payload := []byte(strings.Repeat("ggml", 4096))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	lib := newModelLibrary(dir, testCatalog(srv.URL, payload), srv.Client())
+	defer lib.Close()
+	downloads := filepath.Join(dir, ".downloads")
+	if err := os.MkdirAll(downloads, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ggml-test.en.bin.123.tmp", "ggml-other.bin.7.tmp"} {
+		if err := os.WriteFile(filepath.Join(downloads, name), payload[:100], 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done, err := lib.Download("whisper-test-en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, done)
+	left, err := os.ReadDir(downloads)
+	if err != nil || len(left) != 1 || left[0].Name() != "ggml-other.bin.7.tmp" {
+		t.Errorf("the folder of downloads has %v, %v", left, err)
 	}
 }

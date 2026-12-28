@@ -137,7 +137,7 @@ func TestWorkStaysWhereTheAskingComputerCanFollow(t *testing.T) {
 	}
 }
 
-// While no host has room, the work waits at the control computer, but only as long as somebody waits for it.
+// While no host has room, a workspace waits at the control computer, but only as long as somebody waits for it. Only a run, which has a session, belongs to the daemon.
 func TestWaitingWorkEndsWithWhoAskedForIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
@@ -154,7 +154,7 @@ func TestWaitingWorkEndsWithWhoAskedForIt(t *testing.T) {
 	}
 	ask := func(ctx context.Context, key string) chan error {
 		req, done := a.request("Hello"), make(chan error, 1)
-		req.IdempotencyKey = key
+		req.IdempotencyKey, req.InitialSession = key, nil
 		go func() { _, err := a.placeWorkspace(ctx, nil, req); done <- err }()
 		waitFor(t, 20*time.Second, key+" to wait", func() bool { return waiting() == 1 })
 		return done
@@ -184,6 +184,42 @@ func TestWaitingWorkEndsWithWhoAskedForIt(t *testing.T) {
 	}
 	if count != 1 {
 		t.Errorf("%d workspaces were made, want the one that somebody waited for", count)
+	}
+}
+
+// Work that a worker was asked for, and that waits at the control computer, outlives its client and the daemon of the worker.
+func TestQueuedWorkOfAWorkerOutlivesItsClient(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, b := newControlledHosts(t, ctx)
+	for _, h := range []*placedHost{control, a, b} {
+		h.cpu.Store(95)
+	}
+	control.conn.placer.Refresh(ctx)
+	var log placementLog
+	caller := dialTestClient(t, ctx, client.Options{URL: a.WSURL(), ClientType: protocol.ClientCLI}, log.handlers())
+	req := a.request("Hello")
+	req.Subscribe = true
+	gone := make(chan error, 1)
+	go func() {
+		_, err := caller.CreateWorkspace(ctx, req)
+		gone <- err
+	}()
+	waitFor(t, 20*time.Second, "the work to wait", func() bool { return log.has("Queued for up to") })
+	_ = caller.Close()
+	<-gone
+	records, err := a.store.OwnTaskRecords(a.ServerID())
+	if err != nil || len(records) != 1 || records[0].Status != protocol.TaskQueued || !log.has(records[0].ID) {
+		t.Fatalf("records %+v, %v; said %q", records, err, log.said)
+	}
+	a.Close()
+	a.restart(t)
+	b.cpu.Store(5)
+	waitTask(t, a.Daemon, records[0].ID, "the session on the host with room", func(r protocol.TaskRecord) bool {
+		return r.SessionID != "" && (r.ContinuedOn == b.ServerID() || r.ServerID == b.ServerID())
+	})
+	if list, _ := b.store.ListWorkspaces(true); len(list) != 1 {
+		t.Errorf("the host has %d workspaces, want one", len(list))
 	}
 }
 
@@ -261,6 +297,26 @@ func TestThereIsOneControlComputer(t *testing.T) {
 	follow(d[1], d[0], d[2], d[3])
 }
 
+// Promoting a computer turns its control center on. That is no second choice, which would take the role back from one that was promoted right after it.
+func TestAPromotedComputerLeavesTheRoleToTheNext(t *testing.T) {
+	d := startFleet(t, 2)
+	d[0].add(t, "b", d[1])
+	wantMesh(t, d...)
+	waitFor(t, 10*time.Second, "the role", func() bool { return d[0].isControl() && !d[1].isControl() })
+	for _, promoted := range []*fleetDaemon{d[1], d[0]} {
+		if _, err := promoted.cl.ControlPromote(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, 20*time.Second, "both to follow", func() bool {
+			return d[0].conn.fleet.Control() == promoted.ServerID() && d[1].conn.fleet.Control() == promoted.ServerID()
+		})
+	}
+	d[1].control.tick(time.Now())
+	if d[1].isControl() || !d[0].isControl() {
+		t.Error("the computer that was promoted first took the role back")
+	}
+}
+
 // A link that another daemon opened gets this daemon's own answer, so that two daemons that disagree about the role do not ask each other.
 func TestALinkIsNotPassedOn(t *testing.T) {
 	d := startFleet(t, 2)
@@ -275,5 +331,58 @@ func TestALinkIsNotPassedOn(t *testing.T) {
 	var fleet protocol.FleetStatus
 	if err := link.Call(t.Context(), protocol.MsgFleetStatusReq, nil, &fleet); err != nil || len(fleet.Nodes) != 1 {
 		t.Errorf("a link was answered with %+v, %v", fleet, err)
+	}
+}
+
+// A standby takes over once most of the fleet has lost the control computer, and not while another computer still reaches it.
+func TestAStandbyTakesOver(t *testing.T) {
+	defer func(after, tick time.Duration) { failoverAfter, failoverTick = after, tick }(failoverAfter, failoverTick)
+	failoverAfter, failoverTick = 500*time.Millisecond, 100*time.Millisecond
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	control, a, b := newControlledHosts(t, ctx)
+	yes, worker := true, protocol.HostRoleWorker
+	if _, err := b.cl.ChangePlacement(ctx, protocol.PlacementChange{Standby: &yes}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.cl.ChangePlacement(ctx, protocol.PlacementChange{Role: &worker}); err == nil {
+		t.Error("a standby became a worker")
+	}
+	if _, err := a.cl.ChangePlacement(ctx, protocol.PlacementChange{Role: &worker}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.cl.ControlPromote(ctx); err == nil || !strings.Contains(err.Error(), "role worker") {
+		t.Errorf("a worker was promoted: %v", err)
+	}
+	if err := b.controlGone(ctx, control.ServerID()); err == nil || !strings.Contains(err.Error(), "still reaches it") {
+		t.Errorf("the others say of a control computer that answers: %v", err)
+	}
+	time.Sleep(3 * failoverAfter)
+	if b.isControl() {
+		t.Fatal("the standby took over from a control computer that answers")
+	}
+
+	control.Close()
+	waitFor(t, 60*time.Second, "the standby to take over", func() bool {
+		_, _, err := a.controlLink()
+		return b.isControl() && b.control.on() && err == nil && a.conn.fleet.Control() == b.ServerID()
+	})
+	a.cpu.Store(5)
+	b.cpu.Store(70)
+	b.conn.placer.Refresh(ctx)
+	if resp, err := b.cl.CreateWorkspace(ctx, b.request("Hello")); err != nil || resp.Host == nil || resp.Host.ServerID != a.ServerID() {
+		t.Errorf("the new control computer placed on %+v, %v", resp.Host, err)
+	}
+}
+
+// Without a majority nobody takes over: the two computers may only have lost each other.
+func TestAStandbyOfTwoWaitsForAPerson(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	control, b, _ := newPlacedHosts(t, ctx, 4)
+	waitFor(t, 20*time.Second, "the role", func() bool { return control.isControl() && !b.isControl() })
+	control.Close()
+	if err := b.controlGone(ctx, control.ServerID()); err == nil || !strings.Contains(err.Error(), "only 1 of 2") {
+		t.Errorf("a fleet of two agreed: %v", err)
 	}
 }

@@ -206,7 +206,7 @@ func (s *AppState) AddMcpServer(srv protocol.SharedMcpServer, d McpDraft, setup 
 	if _, _, err := mcpSetupConfig(d, prev, setup, values, mcpSecretNames(srv.Name, nil)); err != nil {
 		return err
 	}
-	cl := s.Client()
+	cl := s.askedClient()
 	if cl == nil {
 		return nil
 	}

@@ -154,7 +154,7 @@ func (p fakeProvider) Destroy(_ context.Context, r Request) error {
 	return nil
 }
 
-func (w *world) SetCloudRate(node, provider string, at time.Time, hourly float64) error {
+func (w *world) SetCloudRate(node, account string, at time.Time, hourly float64) error {
 	defer w.lock()()
 	if w.ledgerErr != nil {
 		return w.ledgerErr
@@ -168,7 +168,7 @@ func (w *world) SetCloudRate(node, provider string, at time.Time, hourly float64
 		}
 	}
 	if hourly > 0 {
-		w.rates = append(w.rates, store.CloudSpend{NodeID: node, Provider: provider, Start: at, HourlyUSD: hourly})
+		w.rates = append(w.rates, store.CloudSpend{NodeID: node, Account: account, Start: at, HourlyUSD: hourly})
 	}
 	return nil
 }
@@ -378,7 +378,7 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 			}
 			return "", w.runErr
 		},
-		OnAlert: func(protocol.CloudBudget) {
+		OnAlert: func(protocol.HookCloud) {
 			defer w.lock()()
 			w.alerts++
 		},

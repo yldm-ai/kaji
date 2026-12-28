@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ReadableColors shows, in light, default dark and every dark variant, what draws text on the accent or in a status color: a bot's count, the new bot dialog with its filter and buttons, and a workspace that waits for a permission. The phone's list is shown in light and in two variants.
+// ReadableColors shows, in light, default dark and every scheme, what draws text on the accent or in a status color: a bot's count, the new bot dialog with its filter and buttons, and a workspace that waits for a permission. The phone's list is shown in light and in three schemes.
 func ReadableColors(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -44,26 +44,31 @@ func ReadableColors(t *testing.T) {
 		t.Fatalf("create workspace: %v", err)
 	}
 
-	start := func(t *testing.T, appearance, variant string, opts ...nsgotest.Option) *nsgotest.App {
+	start := func(t *testing.T, idiom core.Idiom, appearance, light, dark string, size nsgotest.Option) *nsgotest.App {
 		t.Helper()
 		return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-			return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-		}, append(opts, fixture.EnglishStorage(map[string]string{
+			return fixture.RootFor(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true}, idiom)
+		}, size, nsgotest.Idiom(idiom), fixture.EnglishStorage(map[string]string{
 			"kaji.appearance":   `{"version":0,"value":"` + appearance + `"}`,
-			"kaji.themeVariant": `{"version":0,"value":"` + variant + `"}`,
-		}))...)
+			"kaji.themeVariant": `{"version":0,"value":"` + dark + `"}`,
+			"kaji.lightVariant": `{"version":0,"value":"` + light + `"}`,
+		}))
 	}
-	type look struct{ name, appearance, variant string }
-	looks := []look{{"light", "light", ""}, {"dark", "dark", ""}}
-	for _, v := range theme.DarkVariants {
-		looks = append(looks, look{v.Name, "dark", v.Name})
+	type look struct{ name, appearance, light, dark string }
+	looks := []look{{"light", "light", "", ""}, {"dark", "dark", "", ""}}
+	for _, dark := range theme.DarkNames() {
+		looks = append(looks, look{dark, "dark", "", dark})
+	}
+	for _, light := range theme.SchemeChoices(false) {
+		looks = append(looks, look{light.Name, "light", light.Name, ""})
 	}
 	for _, l := range looks {
 		t.Run(l.name, func(t *testing.T) {
-			app := start(t, l.appearance, l.variant, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop))
-			palette, dark := theme.CampusTheme(l.variant).Light, l.appearance == "dark"
+			app := start(t, core.IdiomDesktop, l.appearance, l.light, l.dark, nsgotest.Size(1280, 860))
+			shown, dark := theme.WithLight(theme.DesktopTheme(l.dark), l.light), l.appearance == "dark"
+			palette := shown.Light
 			if dark {
-				palette = theme.CampusTheme(l.variant).Dark
+				palette = shown.Dark
 			}
 			count := "id:sidebar-bot-needs-you-" + bot.Handle + " >> text:1"
 			app.WaitFor(count, 10*time.Second)
@@ -82,9 +87,9 @@ func ReadableColors(t *testing.T) {
 			app.Screenshot("readable-colors/" + l.name + "-dialog")
 		})
 	}
-	for _, l := range []look{{"light", "light", ""}, {"midnight", "dark", "midnight"}, {"claude", "dark", "claude"}} {
+	for _, l := range []look{{"light", "light", "", ""}, {"midnight", "dark", "", "midnight"}, {"claude", "dark", "", "claude"}, {"gruvbox-light", "light", "gruvbox-light", ""}} {
 		t.Run("phone-"+l.name, func(t *testing.T) {
-			app := start(t, l.appearance, l.variant, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+			app := start(t, core.IdiomPhone, l.appearance, l.light, l.dark, nsgotest.Size(390, 844))
 			app.WaitFor("id:tabbar", 10*time.Second)
 			fixture.PressMobileTab(app, "tab-spaces")
 			app.WaitFor("id:ws-row-"+waiting.Workspace.ID, 10*time.Second)

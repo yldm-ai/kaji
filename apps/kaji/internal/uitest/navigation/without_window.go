@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -41,7 +40,7 @@ func startWindowApp(t *testing.T, env core.Environment, storage map[string]strin
 		root.SetMainView(func(cx *core.Scope) core.Node {
 			a.window = desktop.CurrentWindow(cx)
 			a.st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-			return shell.Root{App: a.st}
+			return fixture.RootOf(cx, a.st)
 		})
 	}, nsgotest.Size(1280, 820), nsgotest.Environment(env), fixture.EnglishStorage(storage))
 	a.NotificationAnswer = core.NotificationsGranted
@@ -71,7 +70,7 @@ func (a *windowApp) fromTray(item string) {
 	a.ChoosePopup(item)
 }
 
-// WithoutWindow covers Kaji without its window: on macOS, and elsewhere while a tray icon shows, closing the window only hides it, and the Dock, the tray, a menu item, a link and a notification bring it back; the system-wide keys and new sessions go on meanwhile, and quitting asks in the window as it does otherwise; without a tray icon closing it ends the app as before, and a window that lost its tray icon comes back; and a start at login opens no window for a user who chose that.
+// WithoutWindow covers Kaji without its window: on macOS, and elsewhere while a tray icon shows, closing the window only hides it, and the Dock, the tray, a menu item, a link and a notification bring it back; the system-wide keys and new sessions go on meanwhile, and quitting asks in the window as it does otherwise; without a tray icon closing it ends the app as before, and a window that lost its tray icon comes back; the same holds on a Mac whose user hid Kaji in the Dock; and a start at login opens no window for a user who chose that.
 func WithoutWindow(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("only the test's own window server closes the main window")
@@ -122,6 +121,29 @@ func WithoutWindow(t *testing.T) {
 		a.WaitFor("id:quit-guard", 3*time.Second)
 		a.RequestQuit(false)
 		a.expect(t, "the second request to quit", true, 1)
+	})
+	t.Run("macOS without the Dock", func(t *testing.T) {
+		a := startWindowApp(t, core.Environment{OS: core.OSMacOS}, nil)
+		a.WaitFor("id:home-surface", 5*time.Second)
+		const toggle = "id:settings-show-in-dock"
+		a.Post(func() { a.st.OpenSetting("appearance.dock") })
+		a.WaitFor("id:settings-page-appearance >> "+toggle, 3*time.Second)
+		if !a.Find(toggle).Props.Checked {
+			t.Fatal("Kaji is out of the Dock before the user asked for it")
+		}
+		a.Press(toggle)
+		a.WaitUntil(3*time.Second, func() bool { return a.st.HideDock.GetUntracked() })
+		a.expect(t, "leaving the Dock", true, 0)
+		a.Screenshot("settings/show-in-dock")
+		// The icon in the menu bar is the way back now, and without it closing the window ends the app.
+		a.hide(t)
+		a.fromTray("Show " + core.App().Name)
+		a.expect(t, "Show", true, 0)
+		a.SetTrayVisible("index:0", false)
+		a.Settle()
+		if !a.CloseWindow() || a.Quits != 1 {
+			t.Fatalf("closing the window with no icon anywhere: closed %t, %d quits, want the end of the app", a.window.Closed(), a.Quits)
+		}
 	})
 	for name, os := range map[string]core.OS{"Windows": core.OSWindows, "Linux": core.OSLinux} {
 		t.Run(name, func(t *testing.T) {

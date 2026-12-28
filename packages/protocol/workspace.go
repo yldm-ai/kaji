@@ -622,6 +622,8 @@ type DaemonConfig struct {
 	Speech           SpeechConfig                `json:"speech,omitempty" yaml:"speech,omitempty"`
 	ServeWebUI       bool                        `json:"serveWebUi" yaml:"serve_web_ui"`
 	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
+	// WebUI is about the web app a daemon serves at its own address. ServeWebUI, which is on by default, has never had an effect.
+	WebUI WebUIConfig `json:"-" yaml:"web_ui,omitempty"`
 	// AutoArchiveMerge is the workspace cleanup merged rule, kept under its original key; read the rule set through WorkspaceCleanupRules.
 	AutoArchiveMerge bool `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
 	// MergedCleanupVersion is 1 once the merged rule was switched on for a config from before it was the default (MigrateMergedCleanup). The daemon owns it.
@@ -686,6 +688,8 @@ type DaemonConfig struct {
 	TurnMaxCostUSD float64 `json:"turnMaxCostUsd,omitempty" yaml:"turn_max_cost_usd,omitempty"`
 	// SessionMaxCostUSD holds a session's next turn once its lifetime reported cost reaches this many USD (0 disables), until the user raises its cap.
 	SessionMaxCostUSD float64 `json:"sessionMaxCostUsd,omitempty" yaml:"session_max_cost_usd,omitempty"`
+	// AutomationDailyMaxCostUSD is what schedules, boards and bots may spend together on one day of the host in what they start by themselves (0 disables). Turns at work when it is reached go on to their end, and nothing else of an automation starts before the next day. Turns whose cost is not known count only as such (AutomationSpend.Unpriced).
+	AutomationDailyMaxCostUSD float64 `json:"automationDailyMaxCostUsd,omitempty" yaml:"automation_daily_max_cost_usd,omitempty"`
 	// ChildSessionDefaultBudget is the budget of a session another session creates without giving one (all zero: none).
 	ChildSessionDefaultBudget ChildBudget `json:"childSessionDefaultBudget" yaml:"child_session_default_budget,omitempty"`
 	// ChildSessionModel is what a session runs that another session creates without naming a provider or a model; without a provider it runs what its creator runs.

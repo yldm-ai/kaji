@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -40,6 +41,8 @@ type StartOptions struct {
 	Env []string
 	// Timeout bounds the wait for readiness; zero means DefaultStartTimeout.
 	Timeout time.Duration
+	// EndLate ends a daemon that is not ready within Timeout, for a caller that has no use for one that comes up later. Otherwise it goes on starting.
+	EndLate bool
 }
 
 // StartResult reports what Start did.
@@ -198,6 +201,10 @@ func Start(opts StartOptions) (StartResult, error) {
 		}
 		timer.Reset(delay)
 	}
+	if opts.EndLate {
+		_ = cmd.Process.Kill()
+		<-exited
+	}
 	return StartResult{}, fmt.Errorf("daemon (pid %d) was not ready within %s; see %s", pid, timeout, logPath)
 }
 
@@ -300,6 +307,9 @@ var healthClient = &http.Client{
 		IdleConnTimeout:     30 * time.Second,
 	},
 }
+
+// portRetry is how long a health check waits before it asks again for a port to connect from.
+const portRetry = 250 * time.Millisecond
 
 // Healthy reports whether a Kaji daemon answers /health on addr.
 func Healthy(addr string) bool { return probeHealth(addr, "", 400*time.Millisecond) }
@@ -450,6 +460,14 @@ func probeHealth(addr, serverID string, timeout time.Duration) bool {
 		}
 	}
 	resp, err := healthClient.Do(req)
+	for errors.Is(err, syscall.EADDRNOTAVAIL) && ctx.Err() == nil {
+		// Something on this computer opened so many connections that it has no port left for one more. That says nothing about the daemon.
+		select {
+		case <-ctx.Done():
+		case <-time.After(portRetry):
+			resp, err = healthClient.Do(req)
+		}
+	}
 	if err != nil {
 		return false
 	}

@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/heldfolder"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/singleflight"
@@ -88,10 +89,16 @@ var (
 	worktreeRemoveTimeout = 10 * time.Minute
 	// gitGrace is how long git has to stop after it was asked to, and how long a process a hook left running may hold on to git's output.
 	gitGrace = 5 * time.Second
+	// folderPatience is how long git waits for a folder that does not open before it is not started there.
+	folderPatience = 5 * time.Second
 )
 
 // execGit runs git once. The end of ctx asks git and what it started to stop, so git removes its locks, and kills what is still there after gitGrace.
 func execGit(ctx context.Context, cwd string, env []string, args ...string) (string, *gitCmdError) {
+	// Git would wait for the folder too, and what waits in there may not even be killed.
+	if err := heldfolder.Check(ctx, cwd, folderPatience); err != nil {
+		return "", &gitCmdError{args: args, err: err}
+	}
 	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
@@ -1575,16 +1582,17 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	if draft {
 		args = append(args, "--draft")
 	}
-	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd := forgeCommand(ctx, "gh", args...)
 	cmd.Dir = cwd
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("gh pr create: %s", strings.TrimSpace(string(out)))
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := runForgeCommand(ctx, cmd); err != nil {
+		return nil, fmt.Errorf("gh pr create: %s", strings.TrimSpace(out.String()))
 	}
 	if pr, err := s.lookupGitHubPR(ctx, cwd); err == nil && pr != nil {
 		return pr, nil
 	}
-	m := githubPRURL.FindStringSubmatch(string(out))
+	m := githubPRURL.FindStringSubmatch(out.String())
 	if m == nil {
 		return nil, errors.New("gh reported a created pull request but returned no URL")
 	}
@@ -1634,15 +1642,16 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 	limit = pageLimit(limit, 30, 100)
 	tctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(tctx, "gh", "issue", "list",
+	cmd := forgeCommand(tctx, "gh", "issue", "list",
 		"--state", state,
 		"--limit", strconv.Itoa(limit),
 		"--json", "number,title,body,state,url,author,labels,updatedAt",
 	)
 	cmd.Dir = cwd
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("gh issue list: %s", strings.TrimSpace(string(out)))
+	var out, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if err := runForgeCommand(tctx, cmd); err != nil {
+		return nil, fmt.Errorf("gh issue list: %s", cmp.Or(strings.TrimSpace(stderr.String()), err.Error()))
 	}
 	var raw []struct {
 		Number    int       `json:"number"`
@@ -1658,7 +1667,7 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 			Name string `json:"name"`
 		} `json:"labels"`
 	}
-	if err := json.Unmarshal(out, &raw); err != nil {
+	if err := json.Unmarshal(out.Bytes(), &raw); err != nil {
 		return nil, err
 	}
 	res := make([]protocol.ForgeIssue, 0, len(raw))

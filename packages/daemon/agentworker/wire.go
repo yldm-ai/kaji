@@ -54,6 +54,7 @@ const (
 	kindObserved
 	kindInfo
 	kindCommands
+	kindCompacting
 	kindCompaction
 	kindDone
 	// Prompts; they stay in the log until they are answered. An ask without a turn belongs to work that outlived its turn.
@@ -80,6 +81,7 @@ var entryKindNames = [...]string{
 	kindObserved:   "usageObserved",
 	kindInfo:       "sessionInfo",
 	kindCommands:   "commands",
+	kindCompacting: "compacting",
 	kindCompaction: "compaction",
 	kindDone:       "done",
 	kindPermission: "permission",
@@ -122,6 +124,8 @@ func parseEntryKind(s string) entryKind {
 		return kindInfo
 	case "commands":
 		return kindCommands
+	case "compacting":
+		return kindCompacting
 	case "compaction":
 		return kindCompaction
 	case "done":
@@ -1037,6 +1041,8 @@ type attachState struct {
 	Harness    []providers.HarnessProcess      `json:"harness,omitempty"`
 	// IdleSince is when the last turn ended; zero while one runs, before the first one and from workers that do not say.
 	IdleSince time.Time `json:"idleSince,omitzero"`
+	// Mode is the session mode that the latest turn of a daemon began in; empty from workers that do not say.
+	Mode string `json:"mode,omitempty"`
 }
 
 type turnState struct {

@@ -486,7 +486,7 @@ func testRemoteDesktopHostNotice(t *testing.T, env core.Environment) {
 }
 
 func RemoteDesktopFromPhone(t *testing.T) {
-	ui, d, app, screen := startRemoteDesktopApp(t, core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}, 390, 844)
+	ui, d, app, screen := startRemoteDesktopApp(t, core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Speech: true}, 390, 844)
 	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -671,6 +671,37 @@ func RemoteDesktopFromPhone(t *testing.T) {
 	screen.waitInput(t, ui, "key f5")
 	ui.Press("id:remote-desktop-key-pagedown")
 	screen.waitInput(t, ui, "key pagedown")
+	ui.Press("id:remote-desktop-fn")
+	ui.WaitFor("id:remote-desktop-shortcut-close-window", 3*time.Second)
+	closing, closed := "key f4", "key f4 "+protocol.RemoteModAlt
+	if mod == protocol.RemoteModMeta {
+		closing, closed = "key w", "key w "+mod
+	}
+	ui.ScrollIntoView("id:remote-desktop-shortcut-close-window")
+	ui.Press("id:remote-desktop-shortcut-close-window")
+	if in := screen.waitInput(t, ui, closing); in != closed {
+		t.Fatalf("closing the window reached the host as %q, want %q", in, closed)
+	}
+
+	// What is said is typed once the user is done, and not at all when they drop it.
+	speak := func(words, end string) {
+		t.Helper()
+		ui.Press("id:remote-desktop-speak")
+		ui.WaitFor("id:remote-desktop-heard", 3*time.Second)
+		ui.HearSpeech(words, false)
+		ui.WaitFor("id:remote-desktop-heard >> text:"+words, 3*time.Second)
+		if end == "id:remote-desktop-speak" {
+			shotBothThemes(t, ui, app, ui, "remote-desktop-phone-speak")
+		}
+		ui.Press(end)
+		ui.WaitForGone("id:remote-desktop-heard", 3*time.Second)
+	}
+	screen.reset()
+	speak("never mind", "id:remote-desktop-speak-cancel")
+	speak("open the terminal", "id:remote-desktop-speak")
+	if in := screen.waitInput(t, ui, "type"); in != "type open the terminal" {
+		t.Fatalf("what was said reached the host as %q", in)
+	}
 }
 
 // RemoteDesktopFitsAWindow shows the host's window in front in the phone's shape and gives it back.

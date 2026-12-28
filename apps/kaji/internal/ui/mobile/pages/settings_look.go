@@ -41,6 +41,7 @@ var settingsQuiet = map[string]bool{
 // settingsOpens are the buttons that open something, whose whole row does it on a phone.
 var settingsOpens = map[string]bool{
 	"settings-whats-new":        true,
+	"settings-report-problem":   true,
 	"settings-onboarding":       true,
 	"settings-licenses":         true,
 	"settings-daemon-logs":      true,
@@ -51,7 +52,7 @@ var settingsOpens = map[string]bool{
 // settingsLook draws the forms of the settings pages as the phone's own: cards of rows with the kit's switch, and a page of check marks behind a choice.
 func settingsLook(app *state.AppState) *motion.FormLook {
 	return &motion.FormLook{
-		Swatch:     palette.Swatch,
+		Theme:      palette.PhoneTheme,
 		Section:    settingsFormSection,
 		Row:        func(cx *core.Scope, r motion.FormRow) core.Node { return settingsFormRow(cx, app, r) },
 		Switch:     settingsFormSwitch,

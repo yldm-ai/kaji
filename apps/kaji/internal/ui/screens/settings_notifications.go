@@ -150,7 +150,11 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 										return
 									}
 									cx.PickFiles(core.PickFilesOptions{Title: locales.NotifySound(cx), Types: []string{"audio/*", ".mp3", ".wav", ".m4a", ".aac"}}, func(files []core.File, err error) {
-										if err == nil && len(files) == 1 && files[0].Path != "" {
+										if err != nil {
+											app.NotifyError(err.Error())
+											return
+										}
+										if len(files) == 1 && files[0].Path != "" {
 											update(func(p *protocol.NotificationPreferences) { p.Sound = files[0].Path })
 										}
 									})
@@ -280,7 +284,34 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		motion.FormSection{
 			TitleFunc: func() string { return locales.NotifyEvents(cx) },
-			Children: append(events,
+			Children: append(events, core.Show{When: app.GathersFinished, Then: func(cx *core.Scope) core.Node {
+				return settingItem(cx, app, "notifications.finished-every", motion.FormRow{
+					TitleFunc:  func() string { return locales.NotifyFinishedEvery(cx) },
+					DetailFunc: func() string { return locales.NotifyFinishedEveryDetail(cx) },
+					Control: motion.Select[int]{
+						TestID:    "settings-notify-finished-every",
+						LabelFunc: func() string { return locales.NotifyFinishedEvery(cx) },
+						Disabled:  func() bool { return disabled() || !prefs().Events.SessionFinished && !prefs().Events.TerminalFinished },
+						OptionsFunc: func() []ui.Option[int] {
+							var out []ui.Option[int]
+							for _, minutes := range state.FinishedNoticeEvery {
+								out = append(out, ui.Option[int]{Value: minutes, LabelFunc: func() string {
+									switch minutes {
+									case 0:
+										return locales.NotifyAtOnce(cx)
+									case 60:
+										return locales.NotifyHourly(cx)
+									}
+									return locales.NotifyEveryMinutes(cx, minutes)
+								}})
+							}
+							return out
+						},
+						Value:    app.NotifyFinishedEvery.Get,
+						OnChange: func(v int) { _ = app.NotifyFinishedEvery.Set(v) },
+					},
+				})
+			}},
 				settingItem(cx, app, "notifications.muted-urgent", motion.FormRow{
 					TitleFunc:  func() string { return locales.NotifyMutedUrgent(cx) },
 					DetailFunc: func() string { return locales.NotifyMutedUrgentDetail(cx) },

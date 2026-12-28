@@ -23,4 +23,11 @@ func TestUsageHistoryDays(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+	months := UsageHistoryMonths(time.Date(2026, 3, 30, 8, 0, 0, 0, zone))
+	if first, last := months[0].Format(time.DateTime), months[len(months)-1].Format(time.DateTime); first != "2016-04-01 00:00:00" || last != "2026-03-01 00:00:00" {
+		t.Fatalf("months from %s to %s", first, last)
+	}
+	if err := (UsageHistoryRequest{Starts: months}).Validate(); err != nil {
+		t.Fatal(err)
+	}
 }

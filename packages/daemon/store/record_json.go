@@ -16,7 +16,7 @@ import (
 // protocol.SessionSnapshot, the fast codec automatically falls back to encoding/json.
 var (
 	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 42
-	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 60 &&
+	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionKept{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
@@ -25,7 +25,7 @@ var (
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
-		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
@@ -1327,6 +1327,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		}
 		dst = append(dst, '}')
 	}
+	if a.TurnStallMinutes != nil {
+		dst = append(dst, `,"turnStallMinutes":`...)
+		dst = strconv.AppendInt(dst, int64(*a.TurnStallMinutes), 10)
+	}
 	return append(dst, '}'), true
 }
 
@@ -1588,6 +1592,12 @@ func appendSessionLimitsJSONFast(dst []byte, l *protocol.SessionLimits) ([]byte,
 		if st.TurnID != "" {
 			dst = append(dst, `,"turnId":`...)
 			dst = appendJSONString(dst, st.TurnID)
+		}
+		if !st.Until.IsZero() {
+			dst = append(dst, `,"until":`...)
+			if dst, ok = appendJSONTime(dst, st.Until); !ok {
+				return dst, false
+			}
 		}
 		dst = append(dst, '}')
 	}
@@ -2323,6 +2333,15 @@ func parseTurnLimitFast(s string, i int, st *protocol.TurnLimit) (int, bool) {
 			}
 			if !isNull {
 				st.TurnID = v
+			}
+			i = n
+		case "until":
+			v, isNull, n, ok := parseJSONTimeValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				st.Until = v
 			}
 			i = n
 		default:
@@ -3680,6 +3699,21 @@ func parseSessionSnapshotFast(s string, dst *protocol.SessionSnapshot) bool {
 				dst.Finish = f
 				i = n
 			}
+		case "turnStallMinutes":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return false
+			}
+			if isNull {
+				dst.TurnStallMinutes = nil
+			} else {
+				iv := int(v)
+				if int64(iv) != v {
+					return false
+				}
+				dst.TurnStallMinutes = &iv
+			}
+			i = n
 		default:
 			return false
 		}

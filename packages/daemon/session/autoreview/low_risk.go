@@ -72,6 +72,8 @@ var (
 		"repo":    set("view", "list"),
 		"label":   set("list"),
 	}
+	// processLists are the options of ps without those that show the environment of a process, such as "e".
+	processLists = set("aux", "auxw", "auxww", "ax", "-e", "-A", "-f", "-ef", "-aux")
 	// testScripts are the package scripts that check a project.
 	testScripts = set("test", "lint", "typecheck", "check")
 )
@@ -104,6 +106,8 @@ func (c *shellCheck) looks(name string, args []string) bool {
 	switch name {
 	case "sleep", "uptime", "nproc":
 		return true
+	case "ps":
+		return !slices.ContainsFunc(args, func(a string) bool { return !processLists[a] })
 	case "sed":
 		return len(args) > 1 && args[0] == "-n" && sedPrints.MatchString(args[1]) && !slices.ContainsFunc(args[2:], func(a string) bool { return strings.HasPrefix(a, "-") })
 	case "gh":

@@ -44,6 +44,7 @@ func settingsAutoReview(cx *core.Scope, app *state.AppState) core.Node {
 					TestID:      "settings-auto-review-model",
 					LabelFunc:   func() string { return locales.AutoReviewModel(cx) },
 					Value:       selected,
+					Searchable:  true,
 					OptionsFunc: options,
 					OnChange: func(v string) {
 						if strings.TrimSpace(v) == "" {

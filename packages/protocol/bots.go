@@ -112,6 +112,8 @@ const (
 	MsgBotChatListResp           = "bot.chat.list.response"
 	MsgBotChatSendReq            = "bot.chat.send.request"
 	MsgBotChatSendResp           = "bot.chat.send.response"
+	MsgBotChatSetReq             = "bot.chat.set.request"
+	MsgBotChatSetResp            = "bot.chat.set.response"
 
 	MsgBotImportScanReq   = "bot.import.scan.request"
 	MsgBotImportScanResp  = "bot.import.scan.response"
@@ -369,6 +371,8 @@ type BotChatRequest struct {
 	UntrustedInput bool   `json:"untrustedInput,omitempty"`
 	// SentFor is SendSessionMessageRequest.SentFor of the prompt.
 	SentFor string `json:"-"`
+	// Automation is SendSessionMessageRequest.Automation of the prompt.
+	Automation string `json:"-"`
 }
 
 // BotChatResponse returns the session handling the bot chat turn.
@@ -759,7 +763,9 @@ type BotAccessRule struct {
 	Source      BotConnectorKind `json:"source"`
 	Principal   string           `json:"principal"`
 	DisplayName string           `json:"displayName,omitempty"`
-	AddedAt     time.Time        `json:"addedAt"`
+	// MayDecide lets the person answer in the chat what a session of the bot asks its owner. It counts only when NamesPerson.
+	MayDecide bool      `json:"mayDecide,omitempty"`
+	AddedAt   time.Time `json:"addedAt"`
 }
 
 // BotConnector binds an external channel, forge, Google service, webhook, or MCP server to a bot.
@@ -822,6 +828,19 @@ type BotChat struct {
 	Group bool   `json:"group,omitempty"`
 	// Problem says why nothing can be sent there now: one of the BotConnectorProblem values.
 	Problem string `json:"problem,omitempty"`
+	// ProjectID is the project in whose folder the bot answers there, and Prompt what the owner tells it for this chat only.
+	ProjectID string `json:"projectId,omitempty"`
+	Prompt    string `json:"prompt,omitempty"`
+}
+
+// MaxBotChatPrompt is how many characters BotChat.Prompt may have.
+const MaxBotChatPrompt = 8000
+
+// BotChatSetRequest replaces what the owner set for a chat. The daemon answers with the BotChat. It needs a daemon with ServerFeatures.BotChatSettings.
+type BotChatSetRequest struct {
+	Address   string `json:"address"`
+	ProjectID string `json:"projectId,omitempty"`
+	Prompt    string `json:"prompt,omitempty"`
 }
 
 // MaxBotChatFileBytes is how much all files of a BotChatSendRequest may hold together.
@@ -1078,9 +1097,10 @@ func MatchGroupMemberMentions(text string, members []Bot) []string {
 	byHandle := make(map[string]string, len(members))
 	names := make([]string, len(members))
 	for i, m := range members {
-		if m.Handle != "" {
-			byHandle[strings.ToLower(m.Handle)] = m.Handle
+		if strings.TrimSpace(m.Handle) == "" {
+			continue
 		}
+		byHandle[strings.ToLower(m.Handle)] = m.Handle
 		names[i] = strings.ToLower(strings.TrimSpace(m.Name))
 	}
 	var handles, named []string

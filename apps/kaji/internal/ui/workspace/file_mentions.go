@@ -77,10 +77,7 @@ func (m *fileMentions) ask() {
 	m.asking = true
 	m.search(q, func(files []protocol.FileEntry, ok bool) {
 		m.asking = false
-		if !ok {
-			return
-		}
-		if m.want.Cwd == q.Cwd {
+		if ok && m.want.Cwd == q.Cwd {
 			m.cwd, m.found = q.Cwd, files
 		}
 		if m.want != q {
