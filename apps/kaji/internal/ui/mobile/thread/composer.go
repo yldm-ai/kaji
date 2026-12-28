@@ -206,6 +206,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			core.Show{When: c.focused.Get, Then: func(cx *core.Scope) core.Node {
 				return shortcuts.ComposerBindings(app, func(id string) { workspace.RunComposerAction(app, id) })
 			}},
+			workspace.AttachmentUndoKey(c.focused.Get, app.ComposerUndo()),
 			improvementLine(workspace.PromptImprovement{App: app, Pane: state.ChatPaneMain}, cx),
 			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), BorderCurve: core.BorderCurveContinuous}, StyleFunc: func() core.Style {
 				if open() {

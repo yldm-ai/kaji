@@ -65,6 +65,7 @@ func (h *HomeState) addAttachment(key string, att protocol.SessionAttachment) {
 }
 
 func (h *HomeState) RemoveAttachment(att protocol.SessionAttachment) {
+	h.Undo().note(att)
 	key := homeKey(h.app.ActiveHostID.Get(), h.Project())
 	b := h.dispatches.GetUntracked().copy()
 	b.Attachments[key] = slices.DeleteFunc(slices.Clone(b.Attachments[key]), func(a protocol.SessionAttachment) bool { return a == att })

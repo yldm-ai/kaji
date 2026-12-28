@@ -183,6 +183,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return shortcuts.ComposerBindings(app, func(id string) { runSplitComposerAction(app, id) })
 								},
 							},
+							workspace.AttachmentUndoKey(composerFocused.Get, app.SplitUndo()),
 							large.Escape(composerFocused.Get),
 							large.ResizeHandle(cx, app, "session-split-resize", editor),
 							chat.Composer{
@@ -217,7 +218,10 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 												if a := core.Untracked(cx, app.SplitSession); a != nil {
 													cwd = a.Cwd
 												}
-												return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpSplitPicture(item()) }, func() { app.RemoveSplitAttachment(item()) })
+												return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpSplitPicture(item()) }, func() {
+													app.RemoveSplitAttachment(item())
+													editor.Focus()
+												})
 											}),
 										workspace.UploadChips(app, uploads))
 								},

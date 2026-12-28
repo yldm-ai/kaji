@@ -4,6 +4,7 @@ package sessions
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,6 +96,24 @@ func KanbanDispatchVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:board-card-form", 3*time.Second)
 	app.Type("id:board-card-title", "Add a health check endpoint")
 	app.Type("id:board-card-prompt", "Add a /healthz endpoint that reports the build version")
+	// A picture can be pasted into the form and a file dropped on it. One larger than the message box takes stays out.
+	app.Paste("id:board-card-prompt", core.PasteEvent{Files: []core.PastedFile{{Name: "design.png", MIME: "image/png", Data: []byte("\x89PNG\r\n\x1a\n")}}})
+	app.WaitFor("id:board-card-form >> text:design.png", 5*time.Second)
+	files := t.TempDir()
+	notes, large := filepath.Join(files, "notes.md"), filepath.Join(files, "large.mov")
+	for name, size := range map[string]int64{notes: 12, large: state.FileUploadMaxBytes + 1} {
+		if err := os.WriteFile(name, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(name, size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.DropFiles("id:board-card-form", (&url.URL{Scheme: "file", Path: large}).String(), (&url.URL{Scheme: "file", Path: notes}).String())
+	app.WaitFor("id:board-card-form >> text:notes.md", 5*time.Second)
+	if app.Exists("id:board-card-form >> text:large.mov") {
+		t.Error("the form took a file larger than the message box takes")
+	}
 	app.Press("id:board-card-save")
 	var card protocol.BoardCard
 	app.WaitUntil(5*time.Second, func() bool {
@@ -102,6 +121,14 @@ func KanbanDispatchVisualAcceptance(t *testing.T) {
 		card, ok = cardNamed("Add a health check endpoint")
 		return ok
 	})
+	if len(card.Attachments) != 2 || card.Attachments[0].Name != "design.png" || card.Attachments[0].Type != "image" || card.Attachments[1].Name != "notes.md" {
+		t.Errorf("the card holds the files %+v", card.Attachments)
+	}
+	for _, att := range card.Attachments {
+		if _, err := os.Stat(att.Path); err != nil {
+			t.Error(err)
+		}
+	}
 	app.WaitFor("id:kanban-col-todo >> id:board-card-"+card.ID, 5*time.Second)
 	app.WaitForGone("id:board-card-form", 3*time.Second)
 	if _, err := cl.UpsertBoardCard(ctx, protocol.BoardCard{BoardID: board.ID, Title: "Document the config flags", Prompt: "Document every config flag in the README"}); err != nil {
