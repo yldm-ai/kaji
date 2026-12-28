@@ -21,25 +21,27 @@ import (
 
 // recordingOps is the daemon side of the dispatcher reduced to what these tests watch: the workspaces it starts, the messages it sends and the schedule cap.
 type recordingOps struct {
-	mu        sync.Mutex
-	started   []string
-	sent      []string
-	archived  []string
-	failStart error
-	capFull   bool
-	limits    []time.Duration // how long each StartWorkspace was given
-	sessions  map[string]protocol.SessionSnapshot
-	replies   map[string]string
-	st        *store.Store
-	project   fakeProject
-	changes   []protocol.BoardChanged
-	repo      fakeRepo
-	removed   bool // the project of the boards is no longer in Kaji
+	mu          sync.Mutex
+	started     []string
+	sent        []string
+	archived    []string
+	failStart   error
+	capFull     bool
+	auto        []string // the cards of started that auto-run started
+	budgetUntil time.Time
+	limits      []time.Duration // how long each StartWorkspace was given
+	sessions    map[string]protocol.SessionSnapshot
+	replies     map[string]string
+	st          *store.Store
+	project     fakeProject
+	changes     []protocol.BoardChanged
+	repo        fakeRepo
+	removed     bool // the project of the boards is no longer in Kaji
 }
 
 func (o *recordingOps) ProjectExists(string) bool { return !o.removed }
 
-func (o *recordingOps) StartWorkspace(ctx context.Context, _ protocol.Board, c protocol.BoardCard) error {
+func (o *recordingOps) StartWorkspace(ctx context.Context, _ protocol.Board, c protocol.BoardCard, auto bool) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if until, ok := ctx.Deadline(); ok {
@@ -49,6 +51,9 @@ func (o *recordingOps) StartWorkspace(ctx context.Context, _ protocol.Board, c p
 		return o.failStart
 	}
 	o.started = append(o.started, c.ID)
+	if auto {
+		o.auto = append(o.auto, c.ID)
+	}
 	o.sessions[c.SessionID] = protocol.SessionSnapshot{ID: c.SessionID, WorkspaceID: c.WorkspaceID, Status: protocol.SessionStatusRunning}
 	_, err := o.st.SaveWorkspace(protocol.Workspace{ID: c.WorkspaceID, Title: c.Title, BoardCardID: c.ID})
 	return err
@@ -101,6 +106,12 @@ func (o *recordingOps) DefaultProvider() string { return "claude" }
 
 func (o *recordingOps) ProviderModes(string) []protocol.SessionMode {
 	return []protocol.SessionMode{{ID: "default"}, {ID: "full-access"}}
+}
+
+func (o *recordingOps) AutomationsStoppedUntil() time.Time {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.budgetUntil
 }
 
 func (o *recordingOps) ScheduleCapReached() bool {

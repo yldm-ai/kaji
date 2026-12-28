@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -279,8 +280,27 @@ func (s *AppState) SendSideChatPrompt(id string) {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
+	s.sendBeside(cl, id, text, files, s.takeQuestionDraft(sideChatDraftKey(id)))
+}
+
+// SendQuickFollowUp sends text as the next message to session id of the quick task panel, whose field is its own. restore gets the text back when it does not arrive.
+func (s *AppState) SendQuickFollowUp(id, text string, restore func(string)) {
+	text = strings.TrimSpace(text)
+	if id == "" || text == "" {
+		return
+	}
+	cl := s.Client()
+	if cl == nil {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		restore(text)
+		return
+	}
+	s.sendBeside(cl, id, text, nil, func() { restore(text) })
+}
+
+// sendBeside sends a message to session id, which shows beside the main conversation. restore runs when it does not arrive.
+func (s *AppState) sendBeside(cl *client.Client, id, text string, files []protocol.SessionAttachment, restore func()) {
 	req := protocol.SendSessionMessageRequest{SessionID: id, Text: text, Attachments: files, ClientMessageID: newClientMessageID()}
-	restore := s.takeQuestionDraft(sideChatDraftKey(id))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()

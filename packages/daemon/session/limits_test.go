@@ -260,8 +260,11 @@ func TestCostLimitsSkipProviderWithoutCost(t *testing.T) {
 		waitTurnFinished(t, mgr, ag.ID)
 	}
 	snap, _ := mgr.Get(ag.ID)
-	if snap.Status != protocol.SessionStatusIdle || snap.Limits != nil || len(snap.QueuedMessages) != 0 {
+	if snap.Status != protocol.SessionStatusIdle || snap.Limits == nil || !snap.Limits.CostUnknown || snap.Limits.Stop != nil || len(snap.QueuedMessages) != 0 {
 		t.Fatalf("status = %s, limits = %+v, queued = %d", snap.Status, snap.Limits, len(snap.QueuedMessages))
+	}
+	if told := costUnknownRows(t, mgr, ag.ID); len(told) != 1 || told[0] != protocol.ErrorCodeCostUnreported+" " {
+		t.Fatalf("the user was told %q, want once that the limits do not hold", told)
 	}
 }
 

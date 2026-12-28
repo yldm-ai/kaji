@@ -112,10 +112,11 @@ func VisibleDiffFiles(cx *core.Scope, app *state.AppState, loads *GeneratedLoads
 		generated bool
 	}
 	var (
-		prevOrder  []string
-		prevStamps []orderStamp
-		prevPerm   []int
-		hasPrev    bool
+		prevOrder    []string
+		prevStamps   []orderStamp
+		prevPerm     []int
+		prevIdentity bool
+		hasPrev      bool
 	)
 	return core.NewMemoFunc(cx, func() []protocol.CheckoutDiffFile {
 		files := loads.substitute(app, app.DiffFiles.Get())
@@ -145,6 +146,9 @@ func VisibleDiffFiles(cx *core.Scope, app *state.AppState, loads *GeneratedLoads
 				}
 			}
 			if same {
+				if prevIdentity {
+					return files
+				}
 				out := make([]protocol.CheckoutDiffFile, len(prevPerm))
 				for i, idx := range prevPerm {
 					out[i] = files[idx]
@@ -163,7 +167,19 @@ func VisibleDiffFiles(cx *core.Scope, app *state.AppState, loads *GeneratedLoads
 			prevStamps[i] = orderStamp{path: files[i].Path, generated: files[i].Generated}
 		}
 		prevPerm = perm
+		prevIdentity = len(perm) == len(files)
+		if prevIdentity {
+			for i, idx := range perm {
+				if idx != i {
+					prevIdentity = false
+					break
+				}
+			}
+		}
 		hasPrev = true
+		if prevIdentity {
+			return files
+		}
 		out := make([]protocol.CheckoutDiffFile, len(perm))
 		for i, idx := range perm {
 			out[i] = files[idx]

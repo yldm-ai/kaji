@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -67,6 +69,7 @@ type runOptions struct {
 	prNumber                                    int
 	env, labels, options                        []string
 	attach                                      cmdutil.AttachFlags
+	promptFile                                  string
 	waitTimeout, outputSchema                   string
 	idempotencyKey                              string
 	placement                                   placementFlags
@@ -77,16 +80,20 @@ func NewRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [prompt]",
 		Short: "Create a session with a task and wait for it to finish",
-		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has room for it, see kaji cluster load. A host without the project clones it first. --node-selector and --toleration narrow down or widen the hosts it chooses from by their labels and taints. The prompt may be left out when --image or --file gives the session something to look at.",
+		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has room for it, see kaji cluster load. A host without the project clones it first. --node-selector and --toleration narrow down or widen the hosts it chooses from by their labels and taints. The prompt may be left out when --image or --file gives the session something to look at." + stdinPromptHelp,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			prompt := strings.TrimSpace(strings.Join(args, " "))
 			files, err := o.attach.Read()
 			if err != nil {
 				return err
 			}
-			if prompt == "" && (len(args) > 0 || len(files) == 0) {
+			if o.promptFile == "" && strings.TrimSpace(strings.Join(args, " ")) == "" && (len(args) > 0 || len(files) == 0) {
 				return errors.New("a prompt is required")
 			}
+			prompt, err := readPromptInput(cmd.InOrStdin(), args, "", o.promptFile, len(files) > 0)
+			if err != nil {
+				return err
+			}
+			prompt = strings.TrimSpace(prompt)
 			// The hidden legacy --wait flag still works: --wait=false behaves like --no-wait.
 			wait := !o.noWait && o.legacyWait
 			var schema *structured.Schema
@@ -448,6 +455,7 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.branch, "branch", "", "Existing branch (checkout-branch)")
 	f.IntVar(&o.prNumber, "pr-number", 0, "Pull request number (checkout-pr)")
 	o.attach.Bind(f)
+	f.StringVar(&o.promptFile, "prompt-file", "", promptFileHelp)
 	f.StringArrayVar(&o.env, "env", nil, "Environment variable KEY=VALUE for the session process (repeatable)")
 	f.StringArrayVar(&o.labels, "label", nil, "Label key=value (repeatable)")
 	o.placement.bind(f)
@@ -726,8 +734,26 @@ func finishWait(r WaitResult) error {
 	return failure
 }
 
-// readPromptInput reads the message from the one place that gives it. With attachments there may be none.
-func readPromptInput(args []string, promptFlag, promptFile string, attached bool) (string, error) {
+// stdinArg as the last argument of a message stands for the standard input.
+const stdinArg = "-"
+
+// stdinPromptLimit bounds what is read into a message from the standard input. More belongs in a file, which the session can read in parts.
+const stdinPromptLimit = 1 << 20
+
+const (
+	stdinPromptHelp = " A - as the last argument adds the standard input to the message."
+	promptFileHelp  = "Read the message from a UTF-8 text file, or - for the standard input"
+)
+
+// readPromptInput reads the message from the one place that gives it, with what in holds behind it when the arguments end with a -. With attachments there may be none.
+func readPromptInput(in io.Reader, args []string, promptFlag, promptFile string, attached bool) (string, error) {
+	piped := len(args) > 0 && args[len(args)-1] == stdinArg
+	if piped {
+		args = args[:len(args)-1]
+		if promptFile == stdinArg {
+			return "", errors.New("the standard input can be read only once: use either - or --prompt-file -")
+		}
+	}
 	sources := 0
 	var text string
 	if len(args) > 0 {
@@ -740,22 +766,52 @@ func readPromptInput(args []string, promptFlag, promptFile string, attached bool
 	}
 	if promptFile != "" {
 		sources++
-		b, err := os.ReadFile(promptFile)
-		if err != nil {
-			return "", fmt.Errorf("read --prompt-file: %w", err)
+		var err error
+		if promptFile == stdinArg {
+			text, err = readStdinPrompt(in)
+		} else if b, readErr := os.ReadFile(promptFile); readErr != nil {
+			err = fmt.Errorf("read --prompt-file: %w", readErr)
+		} else {
+			text = string(b)
 		}
-		text = string(b)
+		if err != nil {
+			return "", err
+		}
 	}
-	if sources == 0 && attached {
-		return "", nil
+	if sources > 1 || sources == 0 && !piped && !attached {
+		return "", errors.New("provide exactly one of a prompt argument, --prompt or --prompt-file, or - for the standard input")
 	}
-	if sources != 1 {
-		return "", errors.New("provide exactly one of a prompt argument, --prompt or --prompt-file")
-	}
-	if strings.TrimSpace(text) == "" {
+	if sources > 0 && strings.TrimSpace(text) == "" {
 		return "", errors.New("the message is empty")
 	}
+	if piped {
+		input, err := readStdinPrompt(in)
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(input) == "" {
+			return "", errors.New("the standard input is empty")
+		}
+		if text == "" {
+			return input, nil
+		}
+		return text + "\n\n" + input, nil
+	}
 	return text, nil
+}
+
+func readStdinPrompt(in io.Reader) (string, error) {
+	b, err := io.ReadAll(io.LimitReader(in, stdinPromptLimit+1))
+	if err != nil {
+		return "", fmt.Errorf("read the standard input: %w", err)
+	}
+	if len(b) > stdinPromptLimit {
+		return "", errors.New("the standard input is larger than 1 MB: save it to a file and pass that with --file")
+	}
+	if !utf8.Valid(b) {
+		return "", errors.New("the standard input is not UTF-8 text")
+	}
+	return string(b), nil
 }
 
 func NewSendCmd() *cobra.Command {
@@ -765,14 +821,14 @@ func NewSendCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "send <session-id> [message]",
 		Short: "Send a follow-up prompt to a session and wait for it to finish",
-		Long:  "Send a follow-up prompt to a session, wait for it to finish and print the answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout, and when the message was withdrawn from the session's queue. The message may be left out when --image or --file gives the session something to look at.",
+		Long:  "Send a follow-up prompt to a session, wait for it to finish and print the answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout, and when the message was withdrawn from the session's queue. The message may be left out when --image or --file gives the session something to look at." + stdinPromptHelp,
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			files, err := attach.Read()
 			if err != nil {
 				return err
 			}
-			text, err := readPromptInput(args[1:], promptFlag, promptFile, len(files) > 0)
+			text, err := readPromptInput(cmd.InOrStdin(), args[1:], promptFlag, promptFile, len(files) > 0)
 			if err != nil {
 				return err
 			}
@@ -837,7 +893,7 @@ func NewSendCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&promptFlag, "prompt", "", "Message text")
-	cmd.Flags().StringVar(&promptFile, "prompt-file", "", "Read the message from a UTF-8 text file")
+	cmd.Flags().StringVar(&promptFile, "prompt-file", "", promptFileHelp)
 	attach.Bind(cmd.Flags())
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return immediately without waiting for completion")
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")

@@ -57,6 +57,7 @@ func swarmCard(cx *core.Scope, app *state.AppState, sw func() protocol.SwarmInfo
 				}),
 			}},
 		}},
+		workspace.SwarmTalk(cx, app, sw),
 	}}
 }
 

@@ -116,7 +116,7 @@ func TestScheduleOfABot(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked := make(chan string, 2)
-	f.runner.SetBotChat(func(_ context.Context, botID, prompt, _, _ string) (string, error) {
+	f.runner.SetBotChat(func(_ context.Context, botID, prompt, _, _, _ string) (string, error) {
 		asked <- botID + ": " + prompt
 		return f.idleSession(t).ID, nil
 	})
@@ -152,7 +152,7 @@ func TestABotKeepsItsChatAfterARun(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := f.idleSession(t)
-	f.runner.SetBotChat(func(context.Context, string, string, string, string) (string, error) { return home.ID, nil })
+	f.runner.SetBotChat(func(context.Context, string, string, string, string, string) (string, error) { return home.ID, nil })
 	sc, err := f.runner.Create(protocol.Schedule{Name: "news", Prompt: "Read the news", Cron: "0 9 * * *", BotID: bot.ID, Cwd: bot.Dir, ArchiveOnFinish: true})
 	if err != nil {
 		t.Fatal(err)

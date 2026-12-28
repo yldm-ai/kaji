@@ -342,10 +342,10 @@ func TestControlCenterReportsTheLifeOfASession(t *testing.T) {
 	}
 	b.state("a", protocol.HookStateRunning, nil)
 	asks(protocol.HookSessionState, need("q", protocol.NeedDecision))
-	b.want("a question", "session.question a")
+	b.want("a question", "session.resolved a", "session.question a")
 	b.state("a", protocol.HookStateArchived, nil)
 	b.state("a", protocol.HookStateArchived, nil)
-	b.want("gone", "session.archived a")
+	b.want("gone", "session.archived a", "session.resolved a")
 	b.host(protocol.HookEvent{Type: protocol.HookSessionCreated, Session: sessionRef("b")})
 	b.want("what the center derives itself")
 }
@@ -385,7 +385,7 @@ func TestControlCenterReportsTheLifeOfASessionMeanwhile(t *testing.T) {
 	back(in("a", protocol.HookStateNeedsInput, "testing", ask("q")))
 	b.want("another permission", "session.permission_requested a")
 	back(in("a", protocol.HookStateDone, "testing"))
-	b.want("done", "session.idle a")
+	b.want("done", "session.idle a", "session.resolved a")
 	back()
 	b.want("gone", "session.archived a")
 }

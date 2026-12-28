@@ -115,7 +115,11 @@ func printLimits(a protocol.SessionSnapshot) {
 			minutes = strconv.Itoa(*l.TurnMaxMinutes) + " min"
 		}
 	}
-	fmt.Printf("%s\n  turn time limit: %s\n  turn cost limit: %s\n  total cost cap:  %s (used $%.2f)\n", a.ID, minutes, usd(l.TurnMaxCostUSD), usd(l.MaxCostUSD), l.CostUsedUSD)
+	used := fmt.Sprintf("used $%.2f", l.CostUsedUSD)
+	if l.CostUnknown {
+		used += " and turns whose cost is not known"
+	}
+	fmt.Printf("%s\n  turn time limit: %s\n  turn cost limit: %s\n  total cost cap:  %s (%s)\n", a.ID, minutes, usd(l.TurnMaxCostUSD), usd(l.MaxCostUSD), used)
 	if b := l.Budget; b != nil {
 		fmt.Printf("  budget:          %d/%d turns, %d/%d tokens, $%.2f/$%.2f\n", b.TurnsUsed, b.Turns, b.TokensUsed, b.Tokens, b.CostUsedUSD, b.CostUSD)
 	}

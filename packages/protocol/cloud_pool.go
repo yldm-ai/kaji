@@ -12,20 +12,25 @@ import (
 	"time"
 )
 
-// CloudPoolConfig lets the daemon create and destroy cloud nodes by itself, within a list of machine types and a budget that the user approves once. The region, the usual machine type and the daily budget are those of its provider in DaemonConfig.Cloud. A setting that is left out takes its default, so config.yaml holds only what differs. All amounts are US dollars.
+// CloudPoolProviders are the providers that the pool works with. It has to be able to stop their machines and to know what their disks and addresses cost.
+var CloudPoolProviders = []string{"aws", "gcp"}
+
+// CloudPoolConfig lets the daemon create and destroy cloud nodes by itself, within a list of machine types and the budgets of some accounts, which the user approves once. The region, the usual machine type and the daily budget are those of each account in DaemonConfig.Cloud. A setting that is left out takes its default, so config.yaml holds only what differs. All amounts are US dollars.
 type CloudPoolConfig struct {
 	// Enabled is the approval of the types and the budget. Without it every node needs an approval of its own.
-	Enabled  bool   `yaml:"enabled,omitempty"`
-	Provider string `yaml:"provider,omitempty"`
-	// Types are the machine types that may be created, with their price per hour. A list here replaces the default one.
+	Enabled bool `yaml:"enabled,omitempty"`
+	// Accounts are the accounts that nodes are created in, such as aws and gcp/work (see CloudAccountRef). Each new node goes to the one with the most budget left. Without a list it is the default account of Provider, or of AWS.
+	Accounts []string `yaml:"accounts,omitempty"`
+	Provider string   `yaml:"provider,omitempty"`
+	// Types are the machine types that may be created, with the highest price per hour that is accepted. A list here replaces the default one, for all providers.
 	Types  map[string]float64 `yaml:"types,omitempty"`
 	DiskGB *int               `yaml:"disk_gb,omitempty"`
-	// DiskGBMonthUSD and AddressHourUSD are what a node costs on top of its type: its disk, per GB and month, and its public address, per hour.
+	// DiskGBMonthUSD and AddressHourUSD are what a node costs on top of its type: its disk, per GB and month, and its public address, per hour. Each provider has a default of its own; a value here is for all of them.
 	DiskGBMonthUSD *float64 `yaml:"disk_gb_month_usd,omitempty"`
 	AddressHourUSD *float64 `yaml:"address_hour_usd,omitempty"`
-	// DailyAlertUSD is reported once a day when it is passed; 0 reports nothing.
+	// DailyAlertUSD is reported once a day for each account that passes it; 0 reports nothing.
 	DailyAlertUSD *float64 `yaml:"daily_alert_usd,omitempty"`
-	// HourlyCapUSD bounds what the running nodes cost together per hour.
+	// HourlyCapUSD bounds what the running nodes of all accounts cost together per hour.
 	HourlyCapUSD *float64 `yaml:"hourly_cap_usd,omitempty"`
 	// IdleDestroy is how long a node may be without work, such as 30m.
 	IdleDestroy string `yaml:"idle_destroy,omitempty"`
@@ -55,18 +60,27 @@ const (
 	CloudGitHubOff       = "off"
 )
 
+// CloudPoolAccount is an account of the pool with the settings that its configuration gives it.
+type CloudPoolAccount struct {
+	Provider, Account string
+	Region            string
+	DefaultType       string
+	DailyCapUSD       float64
+}
+
+// Ref names the account; see CloudAccountRef.
+func (a CloudPoolAccount) Ref() string { return CloudAccountRef(a.Provider, a.Account) }
+
 // CloudPool holds the settings in force.
 type CloudPool struct {
-	Enabled  bool
-	Provider string
-	// Region, DefaultType and DailyCapUSD come from the provider's configuration.
-	Region          string
-	Types           map[string]float64
-	DefaultType     string
-	DiskGB          int
-	DiskGBMonthUSD  float64
-	AddressHourUSD  float64
-	DailyCapUSD     float64
+	Enabled bool
+	// Accounts has at least one entry.
+	Accounts []CloudPoolAccount
+	Types    map[string]float64
+	DiskGB   int
+	// DiskGBMonthUSD and AddressHourUSD are by provider, for those of CloudPoolProviders.
+	DiskGBMonthUSD  map[string]float64
+	AddressHourUSD  map[string]float64
 	DailyAlertUSD   float64
 	HourlyCapUSD    float64
 	IdleDestroy     time.Duration
@@ -91,15 +105,33 @@ type CloudPoolSetting struct {
 	Source string `json:"source"`
 }
 
-// defaultCloudPool is AWS Tokyo with its on-demand prices for Linux of December 2026.
+// cloudPoolDefaults are what the pool knows about a provider: its default region in Tokyo, with the on-demand prices for Linux there of December 2026.
+var cloudPoolDefaults = map[string]struct {
+	region, machineType string
+	types               map[string]float64
+	disk, address       float64
+}{
+	"aws": {DefaultAWSRegion, DefaultAWSInstanceType, map[string]float64{
+		"t3.small": 0.0272, "t3.medium": 0.0544, "t3.large": 0.1088, "t3.xlarge": 0.2176,
+		"c7i.large": 0.11235, "c7i.xlarge": 0.2247, "c7i.2xlarge": 0.4494,
+	}, 0.096, 0.005},
+	"gcp": {DefaultGCPRegion, DefaultGCPInstanceType, map[string]float64{
+		"e2-small": 0.0215, "e2-medium": 0.043, "e2-standard-2": 0.086, "e2-standard-4": 0.172,
+		"n2-standard-2": 0.1246, "n2-standard-4": 0.2492,
+	}, 0.13, 0.005},
+}
+
+// CloudTypeProvider tells which provider of the pool a machine type belongs to: all types of AWS have a dot in their name, such as t3.large, and those of Google Cloud dashes only, such as e2-medium.
+func CloudTypeProvider(machineType string) string {
+	if strings.Contains(machineType, "-") && !strings.Contains(machineType, ".") {
+		return "gcp"
+	}
+	return "aws"
+}
+
 func defaultCloudPool() CloudPool {
 	return CloudPool{
-		Provider: "aws", Region: DefaultAWSRegion, DefaultType: DefaultAWSInstanceType,
-		Types: map[string]float64{
-			"t3.small": 0.0272, "t3.medium": 0.0544, "t3.large": 0.1088, "t3.xlarge": 0.2176,
-			"c7i.large": 0.11235, "c7i.xlarge": 0.2247, "c7i.2xlarge": 0.4494,
-		},
-		DiskGB: 40, DiskGBMonthUSD: 0.096, AddressHourUSD: 0.005,
+		Types: map[string]float64{}, DiskGB: 40, DiskGBMonthUSD: map[string]float64{}, AddressHourUSD: map[string]float64{},
 		DailyAlertUSD: 20, HourlyCapUSD: 3,
 		IdleDestroy: 30 * time.Minute, SessionsPerNode: 2,
 		Providers: []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID},
@@ -110,8 +142,28 @@ func defaultCloudPool() CloudPool {
 // hoursPerMonth is what providers divide a monthly price by.
 const hoursPerMonth = 730
 
-// DiskHourly is what a disk costs per hour, whether its machine runs or not.
-func (p CloudPool) DiskHourly(gb int) float64 { return float64(gb) * p.DiskGBMonthUSD / hoursPerMonth }
+// DiskHourly is what a disk costs per hour, whether its machine runs or not. It is 0 at a provider whose price is not known.
+func (p CloudPool) DiskHourly(provider string, gb int) float64 {
+	return float64(gb) * p.DiskGBMonthUSD[provider] / hoursPerMonth
+}
+
+// Account returns the account of the pool that a spec names.
+func (p CloudPool) Account(ref string) (CloudPoolAccount, bool) {
+	i := slices.IndexFunc(p.Accounts, func(a CloudPoolAccount) bool { return a.Ref() == ref })
+	if i < 0 {
+		return CloudPoolAccount{}, false
+	}
+	return p.Accounts[i], true
+}
+
+// AccountRefs names the accounts of the pool.
+func (p CloudPool) AccountRefs() []string {
+	out := make([]string, len(p.Accounts))
+	for i, a := range p.Accounts {
+		out[i] = a.Ref()
+	}
+	return out
+}
 
 // Resolve fills in the defaults and tells where each setting comes from. clouds is DaemonConfig.Cloud.
 func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPool, []CloudPoolSetting, error) {
@@ -132,20 +184,31 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		*into = cmp.Or(set, *into)
 		add(key, set != "", *into)
 	}
-	text("provider", c.Provider, &p.Provider)
-	if p.Provider != "aws" {
-		err = errors.New("cloud_pool.provider: the pool works with aws only; create nodes elsewhere with `kaji cloud create`")
+	refs, refsKey := c.Accounts, "cloud_pool.accounts"
+	if len(refs) == 0 {
+		refs, refsKey = []string{cmp.Or(c.Provider, "aws")}, "cloud_pool.provider"
 	}
-	cloud := clouds[p.Provider]
-	p.Region, p.DefaultType, p.DailyCapUSD = cmp.Or(cloud.Region, p.Region), cmp.Or(cloud.InstanceType, p.DefaultType), cloud.DailyBudget()
-	if cloud.InstanceType == "" && len(cloud.AllowedTypes) > 0 && !slices.Contains(cloud.AllowedTypes, CloudAnyType) && !slices.Contains(cloud.AllowedTypes, p.DefaultType) {
-		// Keep the larger compile default when the provider allows it, but honor
-		// an allow-list that intentionally excludes it.
-		for _, name := range slices.Sorted(slices.Values(cloud.AllowedTypes)) {
-			if _, ok := p.Types[name]; ok {
-				p.DefaultType = name
-				break
-			}
+	add("accounts", len(c.Accounts) > 0 || c.Provider != "", strings.Join(refs, ", "))
+	seen := map[string]bool{}
+	for _, ref := range refs {
+		provider, account, refErr := SplitCloudAccount(ref)
+		_, known := CloudAccountConfig(clouds, provider, account)
+		switch {
+		case !slices.Contains(CloudPoolProviders, provider):
+			refErr = fmt.Errorf("the pool works with %s only, not with %q; create nodes elsewhere with `kaji cloud create`", strings.Join(CloudPoolProviders, " and "), ref)
+		case refErr == nil && !known:
+			refErr = UnknownCloudAccount(provider, account)
+		case refErr == nil && seen[ref]:
+			refErr = fmt.Errorf("%q is listed twice", ref)
+		}
+		if refErr != nil {
+			err = errors.Join(err, fmt.Errorf("%s: %w", refsKey, refErr))
+			continue
+		}
+		seen[ref] = true
+		p.Accounts = append(p.Accounts, CloudPoolAccount{Provider: provider, Account: account})
+		if len(c.Types) == 0 {
+			maps.Copy(p.Types, cloudPoolDefaults[provider].types)
 		}
 	}
 	if len(c.Types) > 0 {
@@ -163,12 +226,31 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		}
 	}
 	add("types", len(c.Types) > 0, "{"+strings.Join(prices, ", ")+"}")
-	if _, ok := p.Types[p.DefaultType]; !ok {
-		p.DefaultType = names[0] // the cheapest that the pool may create
+	for i := range p.Accounts {
+		a := &p.Accounts[i]
+		cloud, _ := CloudAccountConfig(clouds, a.Provider, a.Account)
+		defaults := cloudPoolDefaults[a.Provider]
+		a.Region, a.DefaultType, a.DailyCapUSD = cmp.Or(cloud.Region, defaults.region), cmp.Or(cloud.InstanceType, defaults.machineType), cloud.DailyBudget()
+		if cloud.InstanceType == "" && len(cloud.AllowedTypes) > 0 && !slices.Contains(cloud.AllowedTypes, CloudAnyType) && !slices.Contains(cloud.AllowedTypes, a.DefaultType) {
+			// The cheapest that the account allows.
+			if i := slices.IndexFunc(names, func(name string) bool { return slices.Contains(cloud.AllowedTypes, name) }); i >= 0 {
+				a.DefaultType = names[i]
+			}
+		}
+		if _, ok := p.Types[a.DefaultType]; !ok {
+			// The cheapest that the pool may create there.
+			cheapest := slices.IndexFunc(names, func(name string) bool { return CloudTypeProvider(name) == a.Provider })
+			if cheapest < 0 {
+				err = errors.Join(err, fmt.Errorf("cloud_pool.types has no machine type of %s, which %s needs", a.Provider, a.Ref()))
+				continue
+			}
+			a.DefaultType = names[cheapest]
+		}
+		path := CloudConfigPath(a.Provider, a.Account)
+		from(path+".region", cloud.Region != "", a.Region)
+		from(path+".instance_type", cloud.InstanceType == a.DefaultType, a.DefaultType)
+		from(path+".daily_budget_usd", cloud.DailyBudgetUSD != nil, FormatUSD(a.DailyCapUSD))
 	}
-	from("cloud."+p.Provider+".region", cloud.Region != "", p.Region)
-	from("cloud."+p.Provider+".instance_type", cloud.InstanceType == p.DefaultType, p.DefaultType)
-	from("cloud."+p.Provider+".daily_budget_usd", cloud.DailyBudgetUSD != nil, FormatUSD(p.DailyCapUSD))
 	count := func(key string, set *int, into *int, least int) {
 		if set != nil {
 			*into = *set
@@ -188,8 +270,31 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 		}
 	}
 	count("disk_gb", c.DiskGB, &p.DiskGB, 20)
-	amount("disk_gb_month_usd", c.DiskGBMonthUSD, &p.DiskGBMonthUSD)
-	amount("address_hour_usd", c.AddressHourUSD, &p.AddressHourUSD)
+	// Also of providers outside the pool, whose nodes count against their budgets all the same.
+	perProvider := func(key string, set *float64, into map[string]float64, of func(provider string) float64) {
+		if set != nil {
+			var v float64
+			amount(key, set, &v)
+			for _, provider := range CloudPoolProviders {
+				into[provider] = v
+			}
+			return
+		}
+		var values []string
+		for _, provider := range CloudPoolProviders {
+			into[provider] = of(provider)
+			if slices.ContainsFunc(p.Accounts, func(a CloudPoolAccount) bool { return a.Provider == provider }) {
+				values = append(values, FormatUSD(into[provider])+" at "+provider)
+			}
+		}
+		value := strings.Join(values, ", ")
+		if len(values) == 1 {
+			value, _, _ = strings.Cut(value, " ")
+		}
+		add(key, false, value)
+	}
+	perProvider("disk_gb_month_usd", c.DiskGBMonthUSD, p.DiskGBMonthUSD, func(provider string) float64 { return cloudPoolDefaults[provider].disk })
+	perProvider("address_hour_usd", c.AddressHourUSD, p.AddressHourUSD, func(provider string) float64 { return cloudPoolDefaults[provider].address })
 	amount("daily_alert_usd", c.DailyAlertUSD, &p.DailyAlertUSD)
 	amount("hourly_cap_usd", c.HourlyCapUSD, &p.HourlyCapUSD)
 	idle := cmp.Or(c.IdleDestroy, "30m")
@@ -231,9 +336,9 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	return p, settings, err
 }
 
-// Validate rejects settings the pool cannot run with.
-func (c CloudPoolConfig) Validate() error {
-	_, _, err := c.Resolve(nil)
+// Validate rejects settings the pool cannot run with. clouds is DaemonConfig.Cloud.
+func (c CloudPoolConfig) Validate(clouds map[string]CloudProviderConfig) error {
+	_, _, err := c.Resolve(clouds)
 	return err
 }
 
@@ -242,12 +347,14 @@ func FormatUSD(v float64) string {
 	return strconv.FormatFloat(math.Round(v*1e6)/1e6, 'f', -1, 64)
 }
 
-// CloudPoolStatus tells whether the daemon creates nodes by itself. What they cost is in the budget of their provider.
+// CloudPoolStatus tells whether the daemon creates nodes by itself. What they cost is in the budgets of their accounts.
 type CloudPoolStatus struct {
-	Enabled       bool    `json:"enabled"`
-	Provider      string  `json:"provider"`
-	DailyAlertUSD float64 `json:"dailyAlertUsd"`
-	HourlyCapUSD  float64 `json:"hourlyCapUsd"`
+	Enabled bool `json:"enabled"`
+	// Accounts names the accounts that nodes are created in; see CloudAccountRef. A daemon that predates named accounts sends none. Provider is the provider of the first, for older clients.
+	Accounts      []string `json:"accounts"`
+	Provider      string   `json:"provider"`
+	DailyAlertUSD float64  `json:"dailyAlertUsd"`
+	HourlyCapUSD  float64  `json:"hourlyCapUsd"`
 	// Blocked is why no node would be created for waiting work now, and what to do about it.
 	Blocked  string             `json:"blocked,omitempty"`
 	Settings []CloudPoolSetting `json:"settings"`

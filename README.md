@@ -13,7 +13,7 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 - **Review.** See what each turn changed, comment on lines, and commit. Create and merge pull requests on GitHub, GitLab, Gitea, Forgejo and Codeberg, and send a failed check to the agent. The Deploy tab shows every change before it makes it.
 - **Repeat and plan.** `/loop 10m Check the deploy` repeats a prompt in a session until a number of runs, a time or a condition. Schedules start work at set times, once, on a webhook or when a pull request changes. Workflows run steps from a YAML file and can wait for your approval.
 - **Boards.** Cards start their own sessions, as many at a time as you allow and not in the hours you exclude. A board can follow the issues of its repository or a GitHub project.
-- **Teams of agents.** Arena gives several agents the same task. A swarm splits one task among workers within a budget. Bots remember their work and can answer in Telegram, Discord, Feishu, Lark and DingTalk.
+- **Teams of agents.** Arena gives several agents the same task. A swarm splits one task among workers within a budget, who can write to each other and hear from you while they work. Bots remember their work and can answer in Telegram, Discord, Feishu, Lark and DingTalk.
 - **What sessions know.** Rules, skills from a repository and MCP servers are set once and reach every session they are meant for, whatever its agent.
 - **Accounts and quotas.** Claude Code and Codex can use several accounts side by side. Backup models go on with a turn when its own model stops.
 - **Other computers.** Connect them, let Kaji choose where work runs, move a session, control a desktop from afar, or run work on [cloud nodes](#cloud-nodes).
@@ -150,8 +150,8 @@ kaji cloud list                            # the budget, and what each node is d
 kaji cloud destroy <node>
 ```
 
-- Every provider has its own daily budget, 30 USD per UTC day by default (`cloud.<provider>.daily_budget_usd`), and `kaji cloud list` shows each one. A node you approve yourself has to fit into it for whole days. The budget counts list prices; traffic, what agents use at EveryAPI, and nodes without a price in USD are not in it. Disks and addresses count at AWS only.
-- With the pool enabled, the daemon creates nodes by itself from what the budget has left, up to `cloud_pool.hourly_cap_usd` (3) per hour, and shares them between sessions. When the budget is used up it destroys idle nodes, and stops the others until the next day. `kaji cloud pool` shows every setting with its source, and `kaji daemon config set cloud.aws.daily_budget_usd 10` changes one. The pool works with AWS.
+- Every [account](#several-cloud-accounts) has its own daily budget, 30 USD per UTC day by default (`daily_budget_usd`), and `kaji cloud list` shows what each one spends. A node you approve yourself has to fit into it for whole days. The budget counts list prices; traffic, what agents use at EveryAPI, and nodes without a price in USD are not in it. Disks and addresses count at AWS and Google Cloud only.
+- With the pool enabled, the daemon creates nodes by itself from what the budget has left, up to `cloud_pool.hourly_cap_usd` (3) per hour in all accounts together, and shares them between sessions. When the budget is used up it destroys idle nodes, and stops the others until the next day. `kaji cloud pool` shows every setting with its source, and `kaji daemon config set cloud.aws.daily_budget_usd 10` changes one. The pool works with AWS, which it uses by default, and Google Cloud.
 - `kaji cloud create --repo owner/repo` creates a node now, `--exclusive` one that automatic placement keeps off, for heavy or untrusted work. If the pool does not cover it, the command shows its hourly price and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Volcengine does not tell its price.
 - Google Cloud needs the Compute Engine and Cloud Billing APIs enabled in the project. Without the second one, prices are unknown.
 - At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, gh, git and the tools of the project's language; see [images](#cloud-node-images). `--repo` clones a repository there, and `--setup`, or `cloud_pool.setup_file` for every node, runs your shell script on the node before it takes work.
@@ -182,6 +182,26 @@ kaji daemon config set cloud.gcp.allowed_types '[e2-medium, n2-standard-8]'  # "
 kaji daemon config set cloud.gcp.image go                                    # for nodes whose project names no image
 kaji daemon config set cloud.gcp.everyapi_quota_usd 20                       # what the EveryAPI token of a node may spend
 ```
+
+#### Several cloud accounts
+
+A provider can have any number of named accounts beside its default one, each with its own credentials, region and daily budget. Commands call them `<provider>/<account>`:
+
+```sh
+kaji daemon config set cloud.gcp.accounts.work.daily_budget_usd 20      # adds the account
+kaji daemon config set cloud.gcp.accounts.work.region europe-west4
+kaji cloud login gcp/work < work-key.json
+kaji cloud create gcp/work --repo owner/repo
+kaji daemon config set cloud_pool.accounts '[gcp/work, gcp/private, aws]'
+kaji cloud pool                                                         # the accounts, types and budgets the pool uses
+```
+
+- A name has lower case letters, digits and dashes. An account takes every setting that it leaves out from its provider. Its daily budget is its own: without `daily_budget_usd` it is that of the provider, but at most 30 USD.
+- The pool creates each new node in the account of `cloud_pool.accounts` that has the most of today's budget left, and goes on with the next one when an account has no budget, credentials or machine. An account that you add to the list while the pool is on is used at once.
+- `cloud_pool.types` replaces the machine types of all providers, so it needs at least one for each provider in the list.
+- Budgets limit spending per day. Kaji does not know how much credit an account has left.
+- Images made with `build.sh` belong to one account. In another one a node starts from plain Ubuntu and installs the tools, unless `images` of that account names an image that it may read.
+- Before you remove an account from `config.yaml`, destroy its nodes and run `kaji cloud logout gcp/work`. Without its settings an account has a budget of 0.
 
 #### Cloud node images
 
@@ -362,7 +382,19 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 
 Each event has an `id`, its `type` and `time`, the `summary` that says it in one plain sentence, and what it is about in fields of its own. `session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
 
-Events arrive one at a time and in order. While the receiver cannot be reached they wait, also over a restart of the daemon, and are tried at least every 15 seconds or so. What is over 30 minutes old by then is not sent any more: one `events.backlog` stands for all of it, with `backlog.count`, the number of each type in `backlog.types`, and `backlog.from` and `backlog.to`. Failures (`session.failed`, `pr.checks_failed`, `rollout.failed` and the like, `daemon.config_error` and `session.prompt_cut`) are still sent themselves, for up to a day. An event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts all events of a webhook and `hostSequence` those about one `serverId`. Both go on over a restart of the daemon, for as long as `stream` stays the same; a new `stream` starts at 1. A gap means that events were left out for their age or lost, or could have been because the daemon was killed: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
+Each event has a `severity`, as a log does, which is also in the header `X-Webhook-Severity`:
+
+| `severity` | Events |
+| --- | --- |
+| `critical` | a host is severely short of disk space |
+| `error` | something failed (`session.failed`, `rollout.failed`, `pr.checks_failed` and the like, `daemon.config_error`, `session.prompt_cut`), a question had no answer for too long (`session.stuck` with `no_answer`), a host is severely short of CPU or memory, a sign-in ended (`auth.expired`), a cloud budget is used up |
+| `warning` | a session asks (`session.question`, `session.permission_requested`), stopped or shows no progress, a turn failed that is tried again, a host is short of something, offline or lost an agent, `pr.conflict`, `swarm.budget_hit`, `placement.queued`, `cloud.paused`, `cloud.budget`, `auth.expiring` |
+| `info` | something happened that needs nobody, such as `session.idle`, `session.phase`, `session.resolved`, `pr.merged` or `rollout.done` |
+| `debug` | how work goes in detail: `session.progress`, `session.started`, `session.finished` and most of `session.state` |
+
+Of the events that wait, the most severe is sent first, and the oldest of those. What a session asks (`session.question`, `session.permission_requested`, `session.stuck`, `session.state` with the state `needs_input`, and `session.resolved`, which ends it), other events from `warning` on with those that end them, and the rest are sent side by side and never wait for each other. Each of the three has a `stream` of its own, so compare `time` to tell which of two events is newer: `session.idle` can arrive before the `session.finished` of its turn. Beginning and end of the same thing keep their order, such as `host.offline` and `host.online` of a host, unless the receiver did not take the first at once. While the receiver cannot be reached events wait, also over a restart of the daemon, and are tried at least every 15 seconds or so.
+
+Events from `warning` on, and those that end what one of them told (`session.resolved`, `host.online`, `host.pressure`, `host.provider_ready`, `daemon.config_fixed`, `pr.conflict_resolved` and `pr.checks_passed`), are never summed up or left out: they are sent themselves for up to a day, also when the receiver refuses them, which it then gets again after waits of up to 5 minutes. Of the rest, what is over 30 minutes old by then is not sent any more, nor what is waiting when there are more than 1024: one `events.backlog` stands for all of it, with `backlog.count`, the number of each type in `backlog.types`, and `backlog.from` and `backlog.to`. Any other event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. An event that the receiver takes without an answer lets the others go first and is tried again after them, with new numbers and the same `id`; one that may be summed up is given up once the receiver took others after five of its attempts. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts all events of a webhook and `hostSequence` those about one `serverId`. Both go on over a restart of the daemon, for as long as `stream` stays the same; a new `stream` starts at 1. A gap means that events were lost, could have been because the daemon was killed, or that one was tried again with new numbers: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
 
 ### Control center
 
@@ -401,16 +433,16 @@ kaji-cli control receive --file events.jsonl                                    
 journalctl --user -u kaji-control-receiver                                        # what it left out, and gaps
 ```
 
-It answers only once the event is on disk. After a restart it goes on with what the file has: a repeated event is left out by its `id`, and an old one by its `hostSequence`. Events that happened while it was away arrive when it is back, without the older ones. `--secret-file` names a file with `control_center.secret`, which an address that other computers reach needs. A service of a user runs before the login only after `loginctl enable-linger`.
+It answers only once the event is on disk. After a restart it goes on with what the file has: a repeated event is left out by its `id`, and an old one by its `hostSequence`. Events that happened while it was away arrive when it is back, the most severe first, and the older ones below `warning` as one summary. The file has them in the order in which they arrived; `kaji-cli control follow` sorts. `--secret-file` names a file with `control_center.secret`, which an address that other computers reach needs. A service of a user runs before the login only after `loginctl enable-linger`.
 
 To act on the events, read the file with `kaji-cli control follow` rather than `tail -f`, which prints old lines again when it starts:
 
 ```bash
-kaji-cli control follow --file ~/events.jsonl                                     # a line for each event, with how long it took to get here
+kaji-cli control follow --file ~/events.jsonl                                     # a line for each event, with its severity and how long it took to get here
 kaji-cli control follow --file ~/events.jsonl --cursor ~/manager.cursor --json    # the whole event; each reader has its own cursor
 ```
 
-It prints each event once. The cursor file remembers the last one, so a restart goes on after it; the first start begins with what arrives from then on. Events that are over 30 minutes old when it reads them become one `events.backlog`, except failures.
+It prints each event once. The cursor file remembers the last one, so a restart goes on after it; the first start begins with what arrives from then on. The most severe event comes first, also before older ones that are still to print. Events below `warning` that are over 30 minutes old when their turn comes become one `events.backlog`. Read its output without waiting for the work on an event to end: what is in the pipe already is not sorted again.
 
 To check it, run `kaji-cli control test --event pr.merged`: it prints the status that the receiver answered, and fails when the receiver did not take the sample.
 
@@ -426,8 +458,9 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `session.permission_requested` | a session asks for a permission that the [policy](#requests-that-wait-for-you) does not give. `needs` has the exact request and the commands that allow or deny it |
 | `session.auto_answered` | a session asked only whether to push, to open a pull request or to go on, and the [standing policy](#routine-questions) told it to; `needs` has what it asked and `answer` what it was told |
 | `session.prompt_cut` | a restart of the daemon, such as after a crash, cut the prompt off that a session worked on, and nothing goes on with it by itself; `cut.queued` counts the prompts that wait behind it. A message to the session makes it go on. Turns that the daemon takes up again by itself send nothing |
-| `session.question` | a session waits for an answer (`state` is `needs_input`), or for a permission if the event above is not sent, [reports](#progress-of-sessions) that it needs something, or came to a stop, for example at a limit (`waiting_input`; in the first 15 seconds after its daemon started only once those are over). `needs` has each thing it waits for with its `ageSeconds`, the form or plan in `request`, and how to answer in `commands` |
-| `session.stuck` | a session gets nowhere; `stuck.reason` is `no_answer` (it has waited for the same answer for `needs_input_after`), `no_progress` (it works, but no progress was seen for `no_progress_after`) or `stopped` (it ended its turn that long ago in the middle of a phase it had reported). Sent once each time, whatever `control_center.events` lists |
+| `session.question` | a session waits for an answer (`state` is `needs_input`), or for a permission if the event above is not sent, [reports](#progress-of-sessions) that it needs something, asks for something more while it waits, or came to a stop, for example at a limit (`waiting_input`; in the first 15 seconds after its daemon started only once those are over). `needs` has each thing it waits for with its `ageSeconds`, the form or plan in `request`, and how to answer in `commands` |
+| `session.resolved` | a session no longer waits for what `session.question`, `session.permission_requested` or `session.stuck` told, because it was answered, went on by itself or was archived. `needs` has what it asked during the wait, `needsInputSince` when the wait began and `state` what the session does now. Sent once each time, whatever `control_center.events` lists |
+| `session.stuck` | a session gets nowhere; `stuck.reason` is `no_answer` (it has waited for the same answer, or since it came to a stop, for `needs_input_after`), `no_progress` (it works, but no progress was seen for `no_progress_after`) or `stopped` (it ended its turn that long ago in the middle of a phase it had reported). Sent once each time, whatever `control_center.events` lists |
 | `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
 | `host.pressure` | a host is severely short of CPU or memory, and later when that has been over for 5 minutes. With `pressure_after` it has to last that long first, and with `pressure_level: warning` a lesser shortage is sent once it has lasted 5 minutes. A disk that runs low (under 5 GB free, `warning`) is sent at once, and again when it gets `severe` (under 1 GB); `host.diskUse` then has the build caches, workspaces and the Kaji home that take the most space on it, the largest first |
 | `host.gc` | [garbage collection](#disk-space) freed disk space on a host |
@@ -502,7 +535,7 @@ Only a question about pushing, opening a pull request or going on with the next 
 | `cloud.paused` | the budget of the day is used up, so a node of the pool that has unfinished work is stopped. `cloud.ready` follows when it goes on |
 | `cloud.step_failed` | a step of setting up a node failed: `cloud.step`, `cloud.error`, and `cloud.fatal` when the node is destroyed because of it |
 | `cloud.destroy_failed` | a machine could not be destroyed three times in a row, and goes on costing money |
-| `cloud.budget` | the nodes of a provider used 50, 80 or 100 % (`cloud.percent`) of its budget of the day, or cost more than `cloud_pool.daily_alert_usd` (20); each once a day. `budget` has the numbers |
+| `cloud.budget` | the nodes of an account (`cloud.provider`, and `cloud.account` for a named one) used 50, 80 or 100 % (`cloud.percent`) of its budget of the day, or cost more than `cloud_pool.daily_alert_usd` (20); each once a day. `budget` has the numbers |
 | `daemon.update_started`, `daemon.update_failed` | a daemon downloads its next version, or cannot get it. `rollout.host_rolled` and `rollout.host_failed` say how the installation went |
 | `daemon.config_error`, `daemon.config_fixed` | `config.yaml` has an error, or no longer has it |
 | `auth.issued`, `auth.revoked` | a device, an MCP client or a link to the control pages was given access, or a connected host or cloud node its EveryAPI token, a deploy key or the credential of a tool (`auth.kind` is `node`); or it was taken back. The credential itself is never in an event |

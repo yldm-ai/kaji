@@ -279,7 +279,7 @@ func (d *Daemon) dispatchWebhook(ep store.WebhookEndpoint, ev protocol.ScheduleR
 		if preview {
 			return protocol.WebhookResultQueued, nil
 		}
-		if _, err := d.workflows.Run(wf.ID, "", schedule.WorkflowTriggerVariables(ev)); err != nil {
+		if _, err := d.workflows.RunFor(protocol.AutomationByWorkflow, wf.ID, "", schedule.WorkflowTriggerVariables(ev)); err != nil {
 			return "", err
 		}
 		return protocol.WebhookResultQueued, nil
