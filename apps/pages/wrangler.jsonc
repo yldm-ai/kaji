@@ -1,0 +1,23 @@
+{
+  "name": "kaji-pages",
+  "main": "./src/index.ts",
+  "compatibility_date": "2026-12-06",
+  "send_metrics": false,
+  "workers_dev": true,
+  "preview_urls": false,
+  // Logs hold the address of every page that is opened, and with it the way to the page.
+  "observability": { "enabled": false },
+  "triggers": { "crons": ["17 * * * *"] },
+  // Wrangler creates both at the first deploy.
+  "d1_databases": [{ "binding": "DB", "database_name": "kaji-pages", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "CONTENT", "bucket_name": "kaji-pages" }],
+  "vars": {
+    // For each key: pages at a time, bytes of them all, and uploads in an hour.
+    "MAX_PAGES": 100,
+    "MAX_BYTES": 104857600,
+    "UPLOADS_PER_HOUR": 60,
+    "MAX_PAGE_BYTES": 4194304,
+    "MAX_DAYS": 90,
+  },
+  "secrets": { "required": ["OPERATOR_KEY", "HASH_KEY"] },
+}
