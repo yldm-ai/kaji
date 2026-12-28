@@ -3201,8 +3201,6 @@ secretsNamePlaceholder:
   message: SECRET_NAME
 secretsValuePlaceholder:
   message: 値
-secretsShowValue:
-  message: 入力中に値を表示
 secretsNameHint:
   message: 英大文字、数字、アンダースコアのみ
 secretsTooShort:
@@ -5393,10 +5391,10 @@ hostDaemonPort:
   message: "デーモンポート"
 hostDaemonPassword:
   message: "デーモンパスワード"
-hostShowPassword:
-  message: "パスワードを表示"
-hostHidePassword:
-  message: "パスワードを隠す"
+fieldShowText:
+  message: "入力内容を表示"
+fieldHideText:
+  message: "入力内容を隠す"
 hostSSHConfigHost:
   message: "SSH 設定のホスト"
 hostSSHAdvanced:
