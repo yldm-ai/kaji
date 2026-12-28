@@ -317,13 +317,19 @@ func (d *Daemon) providers() *providers.Registry { return d.registry.Load() }
 func (d *Daemon) syncPluginProviders() {
 	d.replaceProvidersMu.Lock()
 	defer d.replaceProvidersMu.Unlock()
+	if d.providersClosed {
+		return
+	}
 	d.plugins.SyncProviders(d.providers(), d.cfgMgr.Config())
 }
 
-// replaceProviders rebuilds the provider registry from the current config and retires the previous one: its background probes stop, and its helper processes stop once the turns still running on them finish. Requests that change the config run beside each other, so the config is read here: the registry that is made last has every change.
+// replaceProviders rebuilds the provider registry from the current config and retires the previous one: its background probes stop, and its helper processes and in-flight quota questions stay alive until they finish or the daemon closes. Requests that change the config run beside each other, so the config is read here: the registry that is made last has every change.
 func (d *Daemon) replaceProviders() {
 	d.replaceProvidersMu.Lock()
 	defer d.replaceProvidersMu.Unlock()
+	if d.providersClosed {
+		return
+	}
 	cfg := d.cfgMgr.Config()
 	old := d.providers()
 	reg := d.opts.providerRegistry(cfg, d.cfgMgr.HomeDir(), d.agentWorkers)
@@ -333,8 +339,32 @@ func (d *Daemon) replaceProviders() {
 	d.sessions.SetProviders(reg)
 	if old != nil {
 		old.Retire()
+		d.retiredProviders = append(d.retiredProviders, old)
 	}
 	d.broadcastSessionEvent(protocol.MsgProviderSettingsChanged, struct{}{})
+}
+
+// closeProviders closes the current provider registry together with every registry that replaceProviders retired while the daemon ran, so no in-flight quota question or helper process outlives the daemon.
+func (d *Daemon) closeProviders() {
+	d.replaceProvidersMu.Lock()
+	d.providersClosed = true
+	cur := d.providers()
+	retired := d.retiredProviders
+	d.retiredProviders = nil
+	d.replaceProvidersMu.Unlock()
+
+	var wg sync.WaitGroup
+	closeOne := func(r *providers.Registry) {
+		if r == nil {
+			return
+		}
+		wg.Go(r.Close)
+	}
+	closeOne(cur)
+	for _, r := range retired {
+		closeOne(r)
+	}
+	wg.Wait()
 }
 
 // providerAtWork reports whether a session is working with the provider's program, which an update would replace under it.

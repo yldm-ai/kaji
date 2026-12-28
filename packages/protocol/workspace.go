@@ -161,6 +161,12 @@ type CheckoutStatus struct {
 	Operation     GitOperation `json:"operation,omitempty"`
 }
 
+// CheckoutStatusEvent is the payload of MsgCheckoutStatusEvent.
+type CheckoutStatusEvent struct {
+	Cwd    string         `json:"cwd"`
+	Status CheckoutStatus `json:"status"`
+}
+
 // CheckoutDiffMode selects what a diff compares against.
 type CheckoutDiffMode string
 
@@ -441,10 +447,11 @@ type Schedule struct {
 	// Isolation controls where new-session runs execute: "" reuses WorkspaceID/Cwd, "local" or "worktree" create a workspace per run.
 	Isolation string `json:"isolation,omitempty"`
 	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends.
-	ArchiveOnFinish bool       `json:"archiveOnFinish,omitempty"`
-	MaxRuns         int        `json:"maxRuns,omitempty"`
-	ExpiresAt       *time.Time `json:"expiresAt,omitempty"`
-	RunCount        int        `json:"runCount,omitempty"`
+	ArchiveOnFinish bool `json:"archiveOnFinish,omitempty"`
+	// MaxRuns completes the schedule once RunCount reaches it; 0 is no limit. A run the user starts by hand does not count.
+	MaxRuns   int        `json:"maxRuns,omitempty"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	RunCount  int        `json:"runCount,omitempty"`
 	// Until is a condition in the user's words: every run's session checks it, and the schedule completes after the run that reports it holds. It needs a daemon with ServerFeatures.Loops.
 	Until string `json:"until,omitempty"`
 	// Completed is terminal: set when MaxRuns or ExpiresAt is reached, Until holds or the target session is gone.
@@ -738,6 +745,8 @@ type DaemonConfig struct {
 	GC GCConfig `json:"-" yaml:"gc"`
 	// AutoApprove is on or off, and empty means on: sessions that were given their work (SessionDispatched) do not wait for an answer before they read, fetch or run the project's tests. It is only set in config.yaml, so that no client can loosen it.
 	AutoApprove string `json:"-" yaml:"auto_approve,omitempty"`
+	// ToolHooks are commands that run before and after the tools of every session. They are no part of what clients read or set with the configuration: only an owner sees and changes them, with the tool_hooks messages.
+	ToolHooks []ToolHook `json:"-" yaml:"tool_hooks,omitempty"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
 	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
 	// ControlCenter makes the daemon report on its connected hosts too. It is only set in config.yaml, for the same reason.
@@ -754,6 +763,8 @@ type DaemonConfig struct {
 	Cloud map[string]CloudProviderConfig `json:"-" yaml:"cloud,omitempty"`
 	// PrivateHosts keeps the connected hosts of this daemon to itself: it neither tells other daemons about them nor learns theirs. It is only set in config.yaml, so that no connected daemon can change it by saving the settings it sees.
 	PrivateHosts bool `json:"-" yaml:"private_hosts,omitempty"`
+	// TailnetEntry lets paired devices in at the Tailscale address of this computer although the daemon listens on the loopback interface only. As it opens a port, it is only set in config.yaml.
+	TailnetEntry bool `json:"-" yaml:"tailnet_entry,omitempty"`
 }
 
 // ChildSessionModel is a provider with one of its models and thinking levels, each its own default when empty.

@@ -227,6 +227,7 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 						CachedInputTokens: 5678,
 						OutputTokens:      910,
 						CostUSD:           0.123456,
+						CostUnknown:       true,
 					},
 				},
 			},

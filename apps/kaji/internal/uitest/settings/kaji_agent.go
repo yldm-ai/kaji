@@ -280,6 +280,63 @@ func KajiAgentSetup(t *testing.T) {
 	app.WaitFor("id:provider-detail-dialog >> id:provider-model-facts-studio-small", 5*time.Second)
 }
 
+// KajiAgentPriceOnPhone: the note about a cost that is not known leads to the prices on a phone too, and one entered there is saved.
+func KajiAgentPriceOnPhone(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	t.Setenv("HOME", t.TempDir())
+	srv := kajiAgentService(t, nil)
+	d := fixture.StartTestDaemon(t)
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Providers == nil {
+		cfg.Providers = map[string]protocol.ProviderUserConf{}
+	}
+	conf := cfg.Providers[protocol.KajiAgentProviderID]
+	conf.Env = map[string]string{protocol.KajiAgentAPIKeyEnv: kajiAgentTestKey}
+	conf.Options = map[string]any{protocol.KajiAgentOptionBaseURL: srv.URL + "/v1"}
+	cfg.Providers[protocol.KajiAgentProviderID] = conf
+	cfg.TurnMaxCostUSD = 5
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.RefreshProvider(ctx, protocol.KajiAgentProviderID); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Notes", InitialSession: &protocol.SessionConfig{Provider: protocol.KajiAgentProviderID, Model: "studio-small", Mode: "full-access", Title: "Notes"}, InitialPrompt: "Write the notes file"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true, InitialAppearance: "light"})
+	fixture.PressMobileTab(app, "tab-spaces")
+	fixture.RevealRow(app, ws.Workspace.ID)
+	app.Press("id:ws-row-" + ws.Workspace.ID)
+	app.WaitFor("id:cost-unknown-notice >> text:The cost limits don't hold here: the cost of studio-small is not known.", 15*time.Second)
+	app.WaitFor("text:The notes file is in place.", 15*time.Second)
+	app.Settle()
+	app.Screenshot("kaji-agent/phone-cost-unknown")
+	app.Press("id:cost-enter-price")
+	app.WaitFor("id:provider-model-facts-studio-small", 5*time.Second)
+	app.ScrollIntoView("id:provider-model-facts-studio-small")
+	app.Press("id:provider-model-facts-studio-small")
+	app.WaitFor("id:model-facts-save", 3*time.Second)
+	app.ScrollIntoView("id:model-facts-input")
+	app.Type("id:model-facts-input", "0.5")
+	app.Type("id:model-facts-output", "2")
+	app.ScrollIntoView("id:model-facts-save")
+	app.Settle()
+	app.Screenshot("kaji-agent/phone-price")
+	app.Press("id:model-facts-save")
+	app.WaitUntil(10*time.Second, func() bool {
+		p := d.Config().Providers[protocol.KajiAgentProviderID].ModelFacts["studio-small"].Price
+		return p != nil && p.Input == .5 && p.Output == 2
+	})
+}
+
 // KajiAgentKeyStaysWithItsService: pointing the session at another service without a new key drops the saved one.
 func KajiAgentKeyStaysWithItsService(t *testing.T) {
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")

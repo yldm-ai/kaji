@@ -241,7 +241,7 @@ func TestDevelopmentBuildSaysSo(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := a.Status(); got.State != protocol.WebUIMissing || !strings.Contains(got.Error, "--web-ui-dir") {
+	if got := a.Status(); got.State != protocol.WebUIMissing || !strings.Contains(got.Error, "development build") {
 		t.Fatalf("status %+v", got)
 	}
 }

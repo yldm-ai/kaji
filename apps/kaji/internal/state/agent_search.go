@@ -373,6 +373,19 @@ func (m *SearchMatcher) Matches4(a, b, c, d string) bool {
 }
 
 // matchesWorkspaceIndexed searches a workspace's fields, project name, and its pre-indexed live sessions.
+func (st *searchMatchState) feedSession(a *protocol.SessionSnapshot) bool {
+	return st.feed(a.Title) || st.feed(a.Provider) || st.feed(a.Model) || st.feed(a.ProfileName) || st.feed(a.LastUserText) || st.feed(a.LastAssistantText)
+}
+
+// MatchesSession requires every term to occur in the same conversation.
+func (m *SearchMatcher) MatchesSession(a *protocol.SessionSnapshot) bool {
+	if m.Empty() {
+		return true
+	}
+	st := m.newState()
+	return st.feedSession(a)
+}
+
 func (m *SearchMatcher) matchesWorkspaceIndexed(w *protocol.Workspace, projectName string, sessions []protocol.SessionSnapshot, wsSpan map[string]idxSpan, nextIdx []int) bool {
 	if m.Empty() {
 		return true
@@ -390,7 +403,7 @@ func (m *SearchMatcher) matchesWorkspaceIndexed(w *protocol.Workspace, projectNa
 		if a.Archived {
 			continue
 		}
-		if st.feed(a.Title) || st.feed(a.Provider) || st.feed(a.Model) || st.feed(a.ProfileName) || st.feed(a.LastUserText) || st.feed(a.LastAssistantText) {
+		if st.feedSession(a) {
 			return true
 		}
 	}
@@ -431,7 +444,7 @@ func WorkspaceSearchMatches(query string, workspace protocol.Workspace, projectN
 		if a.WorkspaceID != workspace.ID || a.Archived {
 			continue
 		}
-		if st.feed(a.Title) || st.feed(a.Provider) || st.feed(a.Model) || st.feed(a.ProfileName) || st.feed(a.LastUserText) || st.feed(a.LastAssistantText) {
+		if st.feedSession(a) {
 			return true
 		}
 	}

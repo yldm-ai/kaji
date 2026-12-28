@@ -271,12 +271,24 @@ var (
 		reflect.TypeOf(protocol.PermissionRule{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.LaterMessage{}).NumField() == 6
 	connectedClientFastEncode    = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
-	usageHistoryFastEncode       = reflect.TypeOf(protocol.UsageHistory{}).NumField() == 2 && reflect.TypeOf(protocol.UsageHistoryRow{}).NumField() == 10
+	usageHistoryFastEncode       = reflect.TypeOf(protocol.UsageHistory{}).NumField() == 2 && reflect.TypeOf(protocol.UsageHistoryRow{}).NumField() == 11
 	remoteDesktopInputFastDecode = reflect.TypeOf(protocol.RemoteDesktopInput{}).NumField() == 13
 	terminalInfoFastEncode       = reflect.TypeOf(protocol.TerminalInfo{}).NumField() == 16 &&
 		reflect.TypeOf(protocol.TerminalActivity{}).NumField() == 3
 	fileUpdatePayloadFastEncode = reflect.TypeOf(protocol.FileUpdatePayload{}).NumField() == 2 &&
 		reflect.TypeOf(protocol.FileVersion{}).NumField() == 9
+	checkoutStatusFastEncode = reflect.TypeOf(protocol.CheckoutStatus{}).NumField() == 24 &&
+		reflect.TypeOf(protocol.PullRequestInfo{}).NumField() == 18 &&
+		reflect.TypeOf(protocol.CICheck{}).NumField() == 5 &&
+		reflect.TypeOf(protocol.ForgeInfo{}).NumField() == 6
+	checkoutStatusEventFastEncode = reflect.TypeOf(protocol.CheckoutStatusEvent{}).NumField() == 2 && checkoutStatusFastEncode
+	workspaceFastEncode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 42 &&
+		reflect.TypeOf(protocol.ArenaCheck{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.WorktreeRemovalError{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.UntrustedWorkspaceSource{}).NumField() == 4 &&
+		checkoutStatusFastEncode
+	projectFastEncode = reflect.TypeOf(protocol.Project{}).NumField() == 18 &&
+		reflect.TypeOf(protocol.ScriptConfig{}).NumField() == 9
 )
 
 func appendSessionUsageJSONFast(dst []byte, u *protocol.SessionUsage) ([]byte, bool) {
@@ -1501,6 +1513,9 @@ func appendUsageHistoryJSONFast(dst []byte, h *protocol.UsageHistory) ([]byte, b
 					return dst, false
 				}
 			}
+			if r.CostUnknown {
+				dst = append(dst, `,"costUnknown":true`...)
+			}
 			dst = append(dst, '}')
 		}
 		dst = append(dst, ']')
@@ -2053,6 +2068,582 @@ func decodeClientHeartbeatFast(b []byte, dst *protocol.ClientHeartbeat) bool {
 		}
 		return false
 	}
+}
+
+func appendForgeInfoJSONFast(dst []byte, f *protocol.ForgeInfo) []byte {
+	dst = append(dst, `{"id":`...)
+	dst = appendJSONString(dst, f.ID)
+	dst = append(dst, `,"host":`...)
+	dst = appendJSONString(dst, f.Host)
+	dst = append(dst, `,"repoPath":`...)
+	dst = appendJSONString(dst, f.RepoPath)
+	if f.WebURL != "" {
+		dst = append(dst, `,"webUrl":`...)
+		dst = appendJSONString(dst, f.WebURL)
+	}
+	if f.CLIInstalled {
+		dst = append(dst, `,"cliInstalled":true`...)
+	} else {
+		dst = append(dst, `,"cliInstalled":false`...)
+	}
+	if f.SignedIn != nil {
+		if *f.SignedIn {
+			dst = append(dst, `,"signedIn":true`...)
+		} else {
+			dst = append(dst, `,"signedIn":false`...)
+		}
+	}
+	return append(dst, '}')
+}
+
+func appendPullRequestInfoJSONFast(dst []byte, pr *protocol.PullRequestInfo) ([]byte, bool) {
+	var ok bool
+	dst = append(dst, `{"number":`...)
+	dst = strconv.AppendInt(dst, int64(pr.Number), 10)
+	dst = append(dst, `,"title":`...)
+	dst = appendJSONString(dst, pr.Title)
+	if pr.Body != "" {
+		dst = append(dst, `,"body":`...)
+		dst = appendJSONString(dst, pr.Body)
+	}
+	dst = append(dst, `,"state":`...)
+	dst = appendJSONString(dst, pr.State)
+	dst = append(dst, `,"url":`...)
+	dst = appendJSONString(dst, pr.URL)
+	if pr.Author != "" {
+		dst = append(dst, `,"author":`...)
+		dst = appendJSONString(dst, pr.Author)
+	}
+	if pr.HeadBranch != "" {
+		dst = append(dst, `,"headBranch":`...)
+		dst = appendJSONString(dst, pr.HeadBranch)
+	}
+	if pr.BaseBranch != "" {
+		dst = append(dst, `,"baseBranch":`...)
+		dst = appendJSONString(dst, pr.BaseBranch)
+	}
+	if pr.Draft {
+		dst = append(dst, `,"draft":true`...)
+	}
+	if pr.Mergeable != nil {
+		if *pr.Mergeable {
+			dst = append(dst, `,"mergeable":true`...)
+		} else {
+			dst = append(dst, `,"mergeable":false`...)
+		}
+	}
+	if pr.MergeStateStatus != "" {
+		dst = append(dst, `,"mergeStateStatus":`...)
+		dst = appendJSONString(dst, pr.MergeStateStatus)
+	}
+	if pr.AutoMerge {
+		dst = append(dst, `,"autoMerge":true`...)
+	}
+	if len(pr.Checks) > 0 {
+		dst = append(dst, `,"checks":[`...)
+		for i := range pr.Checks {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			c := &pr.Checks[i]
+			dst = append(dst, `{"name":`...)
+			dst = appendJSONString(dst, c.Name)
+			dst = append(dst, `,"status":`...)
+			dst = appendJSONString(dst, c.Status)
+			dst = append(dst, `,"conclusion":`...)
+			dst = appendJSONString(dst, c.Conclusion)
+			if c.URL != "" {
+				dst = append(dst, `,"url":`...)
+				dst = appendJSONString(dst, c.URL)
+			}
+			if len(c.Traits) > 0 {
+				dst = append(dst, `,"traits":`...)
+				dst = appendJSONStringSlice(dst, c.Traits)
+			}
+			dst = append(dst, '}')
+		}
+		dst = append(dst, ']')
+	}
+	dst = append(dst, `,"updatedAt":`...)
+	if dst, ok = appendJSONTime(dst, pr.UpdatedAt); !ok {
+		return dst, false
+	}
+	if pr.MergedAt != nil {
+		dst = append(dst, `,"mergedAt":`...)
+		if dst, ok = appendJSONTime(dst, *pr.MergedAt); !ok {
+			return dst, false
+		}
+	}
+	if pr.HeadSHA != "" {
+		dst = append(dst, `,"headSha":`...)
+		dst = appendJSONString(dst, pr.HeadSHA)
+	}
+	if pr.Forge != "" {
+		dst = append(dst, `,"forge":`...)
+		dst = appendJSONString(dst, pr.Forge)
+	}
+	if pr.ProjectPath != "" {
+		dst = append(dst, `,"projectPath":`...)
+		dst = appendJSONString(dst, pr.ProjectPath)
+	}
+	return append(dst, '}'), true
+}
+
+func appendCheckoutStatusJSONFast(dst []byte, st *protocol.CheckoutStatus) ([]byte, bool) {
+	if !checkoutStatusFastEncode {
+		return dst, false
+	}
+	var ok bool
+	dst = append(dst, `{"cwd":`...)
+	dst = appendJSONString(dst, st.Cwd)
+	if st.IsGitRepo {
+		dst = append(dst, `,"isGitRepo":true`...)
+	} else {
+		dst = append(dst, `,"isGitRepo":false`...)
+	}
+	if st.GitMissing {
+		dst = append(dst, `,"gitMissing":true`...)
+	}
+	if st.Dir != "" {
+		dst = append(dst, `,"dir":`...)
+		dst = appendJSONString(dst, st.Dir)
+	}
+	if st.Branch != "" {
+		dst = append(dst, `,"branch":`...)
+		dst = appendJSONString(dst, st.Branch)
+	}
+	if st.BaseBranch != "" {
+		dst = append(dst, `,"baseBranch":`...)
+		dst = appendJSONString(dst, st.BaseBranch)
+	}
+	if st.Upstream != "" {
+		dst = append(dst, `,"upstream":`...)
+		dst = appendJSONString(dst, st.Upstream)
+	}
+	if st.Ahead != 0 {
+		dst = append(dst, `,"ahead":`...)
+		dst = strconv.AppendInt(dst, int64(st.Ahead), 10)
+	}
+	if st.Behind != 0 {
+		dst = append(dst, `,"behind":`...)
+		dst = strconv.AppendInt(dst, int64(st.Behind), 10)
+	}
+	if st.Dirty {
+		dst = append(dst, `,"dirty":true`...)
+	} else {
+		dst = append(dst, `,"dirty":false`...)
+	}
+	if st.StagedCount != 0 {
+		dst = append(dst, `,"stagedCount":`...)
+		dst = strconv.AppendInt(dst, int64(st.StagedCount), 10)
+	}
+	if st.ModifiedCount != 0 {
+		dst = append(dst, `,"modifiedCount":`...)
+		dst = strconv.AppendInt(dst, int64(st.ModifiedCount), 10)
+	}
+	if st.Untracked != 0 {
+		dst = append(dst, `,"untrackedCount":`...)
+		dst = strconv.AppendInt(dst, int64(st.Untracked), 10)
+	}
+	if st.ChangedFiles != 0 {
+		dst = append(dst, `,"changedFiles":`...)
+		dst = strconv.AppendInt(dst, int64(st.ChangedFiles), 10)
+	}
+	if st.Additions != 0 {
+		dst = append(dst, `,"additions":`...)
+		dst = strconv.AppendInt(dst, int64(st.Additions), 10)
+	}
+	if st.Deletions != 0 {
+		dst = append(dst, `,"deletions":`...)
+		dst = strconv.AppendInt(dst, int64(st.Deletions), 10)
+	}
+	if st.PullRequest != nil {
+		dst = append(dst, `,"pullRequest":`...)
+		if dst, ok = appendPullRequestInfoJSONFast(dst, st.PullRequest); !ok {
+			return dst, false
+		}
+	}
+	dst = append(dst, `,"updatedAt":`...)
+	if dst, ok = appendJSONTime(dst, st.UpdatedAt); !ok {
+		return dst, false
+	}
+	if st.HeadSHA != "" {
+		dst = append(dst, `,"headSha":`...)
+		dst = appendJSONString(dst, st.HeadSHA)
+	}
+	if st.HasOrigin {
+		dst = append(dst, `,"hasOrigin":true`...)
+	}
+	if st.Unmerged != 0 {
+		dst = append(dst, `,"unmerged":`...)
+		dst = strconv.AppendInt(dst, int64(st.Unmerged), 10)
+	}
+	if st.Forge != nil {
+		dst = append(dst, `,"forge":`...)
+		dst = appendForgeInfoJSONFast(dst, st.Forge)
+	}
+	if len(st.ConflictFiles) > 0 {
+		dst = append(dst, `,"conflictFiles":`...)
+		dst = appendJSONStringSlice(dst, st.ConflictFiles)
+	}
+	if st.Operation != "" {
+		dst = append(dst, `,"operation":`...)
+		dst = appendJSONString(dst, string(st.Operation))
+	}
+	return append(dst, '}'), true
+}
+
+func appendCheckoutStatusEventJSONFast(dst []byte, ev *protocol.CheckoutStatusEvent) ([]byte, bool) {
+	if !checkoutStatusEventFastEncode {
+		return dst, false
+	}
+	var ok bool
+	dst = append(dst, `{"cwd":`...)
+	dst = appendJSONString(dst, ev.Cwd)
+	dst = append(dst, `,"status":`...)
+	if dst, ok = appendCheckoutStatusJSONFast(dst, &ev.Status); !ok {
+		return dst, false
+	}
+	return append(dst, '}'), true
+}
+
+func appendArenaCheckJSONFast(dst []byte, c *protocol.ArenaCheck) ([]byte, bool) {
+	var ok bool
+	dst = append(dst, `{"command":`...)
+	dst = appendJSONString(dst, c.Command)
+	if c.Status != "" {
+		dst = append(dst, `,"status":`...)
+		dst = appendJSONString(dst, c.Status)
+	}
+	if c.ExitCode != 0 {
+		dst = append(dst, `,"exitCode":`...)
+		dst = strconv.AppendInt(dst, int64(c.ExitCode), 10)
+	}
+	if c.Output != "" {
+		dst = append(dst, `,"output":`...)
+		dst = appendJSONString(dst, c.Output)
+	}
+	if c.DurationMs != 0 {
+		dst = append(dst, `,"durationMs":`...)
+		dst = strconv.AppendInt(dst, c.DurationMs, 10)
+	}
+	if c.FinishedAt != nil {
+		dst = append(dst, `,"finishedAt":`...)
+		if dst, ok = appendJSONTime(dst, *c.FinishedAt); !ok {
+			return dst, false
+		}
+	}
+	return append(dst, '}'), true
+}
+
+func appendWorktreeRemovalErrorJSONFast(dst []byte, e *protocol.WorktreeRemovalError) ([]byte, bool) {
+	var ok bool
+	dst = append(dst, `{"message":`...)
+	dst = appendJSONString(dst, e.Message)
+	if e.Partial {
+		dst = append(dst, `,"partial":true`...)
+	}
+	if e.Force {
+		dst = append(dst, `,"force":true`...)
+	}
+	dst = append(dst, `,"at":`...)
+	if dst, ok = appendJSONTime(dst, e.At); !ok {
+		return dst, false
+	}
+	return append(dst, '}'), true
+}
+
+func appendUntrustedSourceJSONFast(dst []byte, u *protocol.UntrustedWorkspaceSource) []byte {
+	dst = append(dst, `{"kind":`...)
+	dst = appendJSONString(dst, u.Kind)
+	dst = append(dst, `,"forge":`...)
+	dst = appendJSONString(dst, u.Forge)
+	dst = append(dst, `,"number":`...)
+	dst = strconv.AppendInt(dst, int64(u.Number), 10)
+	dst = append(dst, `,"headRepository":`...)
+	dst = appendJSONString(dst, u.HeadRepository)
+	return append(dst, '}')
+}
+
+func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
+	if !workspaceFastEncode {
+		return dst, false
+	}
+	var ok bool
+	dst = append(dst, `{"id":`...)
+	dst = appendJSONString(dst, w.ID)
+	if w.ProjectID != "" {
+		dst = append(dst, `,"projectId":`...)
+		dst = appendJSONString(dst, w.ProjectID)
+	}
+	dst = append(dst, `,"title":`...)
+	dst = appendJSONString(dst, w.Title)
+	if w.TitleSource != "" {
+		dst = append(dst, `,"titleSource":`...)
+		dst = appendJSONString(dst, string(w.TitleSource))
+	}
+	dst = append(dst, `,"cwd":`...)
+	dst = appendJSONString(dst, w.Cwd)
+	dst = append(dst, `,"kind":`...)
+	dst = appendJSONString(dst, string(w.Kind))
+	if w.Branch != "" {
+		dst = append(dst, `,"branch":`...)
+		dst = appendJSONString(dst, w.Branch)
+	}
+	if w.BaseBranch != "" {
+		dst = append(dst, `,"baseBranch":`...)
+		dst = appendJSONString(dst, w.BaseBranch)
+	}
+	if w.Pinned {
+		dst = append(dst, `,"pinned":true`...)
+	}
+	if w.Archived {
+		dst = append(dst, `,"archived":true`...)
+	}
+	if len(w.LabelIDs) > 0 {
+		dst = append(dst, `,"labelIds":`...)
+		dst = appendJSONStringSlice(dst, w.LabelIDs)
+	}
+	if w.BoardStatus != "" {
+		dst = append(dst, `,"boardStatus":`...)
+		dst = appendJSONString(dst, string(w.BoardStatus))
+	}
+	if len(w.Env) > 0 {
+		dst = append(dst, `,"env":`...)
+		dst = appendJSONStringMap(dst, w.Env)
+	}
+	if w.ArenaGroupID != "" {
+		dst = append(dst, `,"arenaGroupId":`...)
+		dst = appendJSONString(dst, w.ArenaGroupID)
+	}
+	if w.ArenaPrompt != "" {
+		dst = append(dst, `,"arenaPrompt":`...)
+		dst = appendJSONString(dst, w.ArenaPrompt)
+	}
+	if w.CheckoutStatus != nil {
+		dst = append(dst, `,"checkoutStatus":`...)
+		if dst, ok = appendCheckoutStatusJSONFast(dst, w.CheckoutStatus); !ok {
+			return dst, false
+		}
+	}
+	if len(w.ActiveSessionIDs) > 0 {
+		dst = append(dst, `,"activeSessionIds":`...)
+		dst = appendJSONStringSlice(dst, w.ActiveSessionIDs)
+	}
+	dst = append(dst, `,"sequence":`...)
+	dst = strconv.AppendInt(dst, w.Sequence, 10)
+	dst = append(dst, `,"createdAt":`...)
+	if dst, ok = appendJSONTime(dst, w.CreatedAt); !ok {
+		return dst, false
+	}
+	dst = append(dst, `,"updatedAt":`...)
+	if dst, ok = appendJSONTime(dst, w.UpdatedAt); !ok {
+		return dst, false
+	}
+	if w.ArchivedAt != nil {
+		dst = append(dst, `,"archivedAt":`...)
+		if dst, ok = appendJSONTime(dst, *w.ArchivedAt); !ok {
+			return dst, false
+		}
+	}
+	if w.OriginalWorkDir != "" {
+		dst = append(dst, `,"originalWorkDir":`...)
+		dst = appendJSONString(dst, w.OriginalWorkDir)
+	}
+	if len(w.RepositoryWorktrees) > 0 {
+		dst = append(dst, `,"repositoryWorktrees":`...)
+		dst = appendJSONStringSlice(dst, w.RepositoryWorktrees)
+	}
+	if len(w.ExtraDirs) > 0 {
+		dst = append(dst, `,"extraDirs":`...)
+		dst = appendJSONStringSlice(dst, w.ExtraDirs)
+	}
+	if w.ArenaStart != "" {
+		dst = append(dst, `,"arenaStart":`...)
+		dst = appendJSONString(dst, w.ArenaStart)
+	}
+	if w.ArenaCheck != nil {
+		dst = append(dst, `,"arenaCheck":`...)
+		if dst, ok = appendArenaCheckJSONFast(dst, w.ArenaCheck); !ok {
+			return dst, false
+		}
+	}
+	if len(w.ArchivedSessionIDs) > 0 {
+		dst = append(dst, `,"archivedSessionIds":`...)
+		dst = appendJSONStringSlice(dst, w.ArchivedSessionIDs)
+	}
+	if w.WorktreeRemovalError != nil {
+		dst = append(dst, `,"worktreeRemovalError":`...)
+		if dst, ok = appendWorktreeRemovalErrorJSONFast(dst, w.WorktreeRemovalError); !ok {
+			return dst, false
+		}
+	}
+	if w.WorktreePort != 0 {
+		dst = append(dst, `,"worktreePort":`...)
+		dst = strconv.AppendInt(dst, int64(w.WorktreePort), 10)
+	}
+	if w.SetupBlocked {
+		dst = append(dst, `,"setupBlocked":true`...)
+	}
+	if w.AutoArchivedPRURL != "" {
+		dst = append(dst, `,"autoArchivedPrUrl":`...)
+		dst = appendJSONString(dst, w.AutoArchivedPRURL)
+	}
+	if w.UntrustedSource != nil {
+		dst = append(dst, `,"untrustedSource":`...)
+		dst = appendUntrustedSourceJSONFast(dst, w.UntrustedSource)
+	}
+	if w.SnoozedUntil != nil {
+		dst = append(dst, `,"snoozedUntil":`...)
+		if dst, ok = appendJSONTime(dst, *w.SnoozedUntil); !ok {
+			return dst, false
+		}
+	}
+	if w.Comment != "" {
+		dst = append(dst, `,"comment":`...)
+		dst = appendJSONString(dst, w.Comment)
+	}
+	if w.CommentUpdatedAt != nil {
+		dst = append(dst, `,"commentUpdatedAt":`...)
+		if dst, ok = appendJSONTime(dst, *w.CommentUpdatedAt); !ok {
+			return dst, false
+		}
+	}
+	if w.ParentWorkspaceID != "" {
+		dst = append(dst, `,"parentWorkspaceId":`...)
+		dst = appendJSONString(dst, w.ParentWorkspaceID)
+	}
+	if w.CreatedBy != "" {
+		dst = append(dst, `,"createdBy":`...)
+		dst = appendJSONString(dst, string(w.CreatedBy))
+	}
+	if w.CreatorSessionID != "" {
+		dst = append(dst, `,"creatorSessionId":`...)
+		dst = appendJSONString(dst, w.CreatorSessionID)
+	}
+	if w.BoardCardID != "" {
+		dst = append(dst, `,"boardCardId":`...)
+		dst = appendJSONString(dst, w.BoardCardID)
+	}
+	if w.Muted {
+		dst = append(dst, `,"muted":true`...)
+	}
+	if w.MutedUntil != nil {
+		dst = append(dst, `,"mutedUntil":`...)
+		if dst, ok = appendJSONTime(dst, *w.MutedUntil); !ok {
+			return dst, false
+		}
+	}
+	if w.Color != "" {
+		dst = append(dst, `,"color":`...)
+		dst = appendJSONString(dst, w.Color)
+	}
+	return append(dst, '}'), true
+}
+
+func appendProjectJSONFast(dst []byte, p *protocol.Project) ([]byte, bool) {
+	if !projectFastEncode || p.Cleanup != nil {
+		return dst, false
+	}
+	var ok bool
+	dst = append(dst, `{"id":`...)
+	dst = appendJSONString(dst, p.ID)
+	dst = append(dst, `,"name":`...)
+	dst = appendJSONString(dst, p.Name)
+	dst = append(dst, `,"path":`...)
+	dst = appendJSONString(dst, p.Path)
+	if p.IsGitRepo {
+		dst = append(dst, `,"isGitRepo":true`...)
+	} else {
+		dst = append(dst, `,"isGitRepo":false`...)
+	}
+	if p.DefaultBranch != "" {
+		dst = append(dst, `,"defaultBranch":`...)
+		dst = appendJSONString(dst, p.DefaultBranch)
+	}
+	if p.RemoteURL != "" {
+		dst = append(dst, `,"remoteUrl":`...)
+		dst = appendJSONString(dst, p.RemoteURL)
+	}
+	if p.IconColor != "" {
+		dst = append(dst, `,"iconColor":`...)
+		dst = appendJSONString(dst, p.IconColor)
+	}
+	if p.CustomIcon != "" {
+		dst = append(dst, `,"customIcon":`...)
+		dst = appendJSONString(dst, p.CustomIcon)
+	}
+	if p.WorktreeSetup != "" {
+		dst = append(dst, `,"worktreeSetup":`...)
+		dst = appendJSONString(dst, p.WorktreeSetup)
+	}
+	if len(p.Scripts) > 0 {
+		dst = append(dst, `,"scripts":[`...)
+		for i := range p.Scripts {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			sc := &p.Scripts[i]
+			dst = append(dst, `{"id":`...)
+			dst = appendJSONString(dst, sc.ID)
+			dst = append(dst, `,"name":`...)
+			dst = appendJSONString(dst, sc.Name)
+			dst = append(dst, `,"command":`...)
+			dst = appendJSONString(dst, sc.Command)
+			if sc.Cwd != "" {
+				dst = append(dst, `,"cwd":`...)
+				dst = appendJSONString(dst, sc.Cwd)
+			}
+			if len(sc.Env) > 0 {
+				dst = append(dst, `,"env":`...)
+				dst = appendJSONStringMap(dst, sc.Env)
+			}
+			if sc.AutoStart {
+				dst = append(dst, `,"autoStart":true`...)
+			}
+			if sc.HealthURL != "" {
+				dst = append(dst, `,"healthUrl":`...)
+				dst = appendJSONString(dst, sc.HealthURL)
+			}
+			if sc.ServicePort != 0 {
+				dst = append(dst, `,"servicePort":`...)
+				dst = strconv.AppendInt(dst, int64(sc.ServicePort), 10)
+			}
+			if sc.Type != "" {
+				dst = append(dst, `,"type":`...)
+				dst = appendJSONString(dst, sc.Type)
+			}
+			dst = append(dst, '}')
+		}
+		dst = append(dst, ']')
+	}
+	dst = append(dst, `,"sequence":`...)
+	dst = strconv.AppendInt(dst, p.Sequence, 10)
+	dst = append(dst, `,"createdAt":`...)
+	if dst, ok = appendJSONTime(dst, p.CreatedAt); !ok {
+		return dst, false
+	}
+	dst = append(dst, `,"updatedAt":`...)
+	if dst, ok = appendJSONTime(dst, p.UpdatedAt); !ok {
+		return dst, false
+	}
+	if len(p.AllowedSetupHashes) > 0 {
+		dst = append(dst, `,"allowedSetupHashes":`...)
+		dst = appendJSONStringSlice(dst, p.AllowedSetupHashes)
+	}
+	if len(p.SharedPaths) > 0 {
+		dst = append(dst, `,"sharedPaths":`...)
+		dst = appendJSONStringSlice(dst, p.SharedPaths)
+	}
+	if p.ShipMode != "" {
+		dst = append(dst, `,"shipMode":`...)
+		dst = appendJSONString(dst, string(p.ShipMode))
+	}
+	if p.ShipPrompt != "" {
+		dst = append(dst, `,"shipPrompt":`...)
+		dst = appendJSONString(dst, p.ShipPrompt)
+	}
+	return append(dst, '}'), true
 }
 
 // --- Reusable per-connection write watchdog for the WebSocket write pump ---

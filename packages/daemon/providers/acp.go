@@ -21,6 +21,8 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/daemon/toolaction"
+	"github.com/yldm-ai/kaji/packages/daemon/toolhooks"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -2267,6 +2269,10 @@ func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string
 	call := mergeACPToolCall(params.ToolCall, prev)
 	call.MCPServers = mcpNames
 	req := protocol.SessionPermissionRequest{ToolName: call.Title, Description: call.Title, Input: inputMap(call.Input)}
+	switch call.Kind {
+	case "edit", "delete", "move":
+		req.ToolKind = "edit"
+	}
 	if cmd := p.acpShellCommand(call, prev); cmd != "" {
 		req.ToolName, req.Command = acpShellTool, cmd
 	}
@@ -2316,6 +2322,10 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Reque
 		} else {
 			decision = protocol.PermissionDeny
 		}
+	} else if res := req.runToolHooks(ctx, sink, protocol.ToolHookBefore, toolhooks.Call{Provider: p.ID(), Tool: ask.ToolName, Input: ask.Input, Command: ask.Command, Kind: toolaction.Kind(ask.ToolKind)}); res.Blocked {
+		// With full access nobody is asked, so the caller cannot run the commands.
+		decision = protocol.PermissionDeny
+		sink.OnNotice("info", ToolRefusal(res))
 	}
 	outcome := map[string]any{"outcome": "cancelled"}
 	if id, ok := chooseACPPermissionOption(options, decision); ok {
