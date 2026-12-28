@@ -42,7 +42,9 @@ type TurnRequest struct {
 	// Options are the agent's provider options (feature toggles and provider-specific keys), already deep-merged over the provider profile defaults.
 	Options map[string]any
 	// Launch carries a provider profile's command and environment overrides.
-	Launch     LaunchOverride
+	Launch LaunchOverride
+	// ToolHooks run around the tools of the turn, see ToolHookRunner.
+	ToolHooks  ToolHooks
 	Background BackgroundReporter // optional agent-scoped reporter for background work and provider subagents
 	// Detachable marks a turn whose caller can take it up again after a daemon restart, so it may run in a worker process. Such a caller calls TurnResult.Settle once the outcome is stored.
 	Detachable bool

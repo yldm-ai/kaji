@@ -9,13 +9,11 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -32,11 +30,29 @@ const (
 	chatBlankSpaces = 40
 )
 
-// plainName is the name of a tool that a chat shows. Some agents write a sentence there.
-var plainName = regexp.MustCompile(`^[A-Za-z0-9_ .-]{1,64}$`)
+// isPlainToolName matches ^[A-Za-z0-9_ .-]{1,64}$ without regex overhead.
+func isPlainToolName(s string) bool {
+	if len(s) == 0 || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == ' ' || c == '.' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
-// feishuFormat matches what Feishu shows formatted in a plain message: a link with other words, a person, and bold, slanted or struck letters.
+// feishuFormat matches what Feishu and Lark show formatted in a plain message: a link with other words, a person, and bold, slanted or struck letters.
 var feishuFormat = regexp.MustCompile(`\]\(|</?(at|a|b|i|u|s)\b|\*\*`)
+
+func hasFeishuFormat(text string) bool {
+	if strings.Contains(text, "](") || strings.Contains(text, "**") {
+		return true
+	}
+	return strings.IndexByte(text, '<') >= 0 && feishuFormat.MatchString(text)
+}
 
 var errNotInChat = errors.New("this request cannot be answered in a chat")
 
@@ -144,11 +160,34 @@ func waitsFor(a protocol.SessionSnapshot, request string) bool {
 		slices.ContainsFunc(a.PendingQuestions, func(q protocol.SessionQuestionRequest) bool { return q.ID == request })
 }
 
+func questionItemsEqual(a, b []protocol.SessionQuestionItem) bool {
+	if len(a) != len(b) || (a == nil) != (b == nil) {
+		return false
+	}
+	for i := range a {
+		if a[i].Header != b[i].Header ||
+			a[i].Question != b[i].Question ||
+			a[i].MultiSelect != b[i].MultiSelect ||
+			a[i].OptionsOnly != b[i].OptionsOnly ||
+			a[i].Secret != b[i].Secret ||
+			len(a[i].Options) != len(b[i].Options) ||
+			(a[i].Options == nil) != (b[i].Options == nil) {
+			return false
+		}
+		for j := range a[i].Options {
+			if a[i].Options[j] != b[i].Options[j] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // stillWaits reports whether the session waits for exactly what the chat was asked about. An agent can use the ID of a request again.
 func (k *chatAsk) stillWaits(kind protocol.BotConnectorKind, a protocol.SessionSnapshot) bool {
 	if k.question != nil {
 		return slices.ContainsFunc(a.PendingQuestions, func(q protocol.SessionQuestionRequest) bool {
-			return q.ID == k.request && reflect.DeepEqual(q.Questions, k.question.Questions)
+			return q.ID == k.request && questionItemsEqual(q.Questions, k.question.Questions)
 		})
 	}
 	return slices.ContainsFunc(a.PendingPermissions, func(p protocol.SessionPermissionRequest) bool {
@@ -208,50 +247,77 @@ func chatRequest(kind protocol.BotConnectorKind, a protocol.SessionSnapshot) (*c
 // permissionText is all that a permission would allow. It fails for what a chat cannot show whole or could show as something else.
 func permissionText(kind protocol.BotConnectorKind, p protocol.SessionPermissionRequest) (string, error) {
 	// What no provider vouches for is not understood here, and nobody should approve it without Kaji.
-	if !p.Whole || !plainName.MatchString(p.ToolName) {
+	if !p.Whole || !isPlainToolName(p.ToolName) {
 		return "", errNotInChat
 	}
-	rest := maps.Clone(p.Input)
-	var parts []string
+	var lead string
+	var rest map[string]any
 	if p.Command != "" {
-		parts = append(parts, p.Command)
-		if text, ok := rest["command"].(string); ok && text == p.Command {
-			delete(rest, "command")
+		lead = p.Command
+		if len(p.Input) > 0 {
+			for k, v := range p.Input {
+				if k == "description" {
+					continue
+				}
+				if k == "command" {
+					if text, ok := v.(string); ok && text == p.Command {
+						continue
+					}
+				}
+				if rest == nil {
+					rest = make(map[string]any, len(p.Input))
+				}
+				rest[k] = v
+			}
 		}
-		// The agent only says there what the command is for.
-		delete(rest, "description")
-	} else if p.FilePath != "" {
-		shown := false
-		for _, v := range rest {
-			text, ok := v.(string)
-			shown = shown || ok && text == p.FilePath
+	} else {
+		if len(p.Input) > 0 {
+			rest = maps.Clone(p.Input)
 		}
-		if !shown {
-			parts = append(parts, p.FilePath)
+		if p.FilePath != "" {
+			shown := false
+			for _, v := range rest {
+				if text, ok := v.(string); ok && text == p.FilePath {
+					shown = true
+					break
+				}
+			}
+			if !shown {
+				lead = p.FilePath
+			}
 		}
 	}
+	text := lead
 	if len(rest) > 0 {
 		raw, err := yaml.Marshal(rest)
 		if err != nil {
 			return "", err
 		}
-		parts = append(parts, strings.TrimSpace(string(raw)))
+		yamlText := strings.TrimSpace(string(raw))
+		if text != "" {
+			text = text + "\n\n" + yamlText
+		} else {
+			text = yamlText
+		}
 	}
-	text := strings.Join(parts, "\n\n")
-	if text == "" || utf8.RuneCountInString(text) > chatRequestLimit || !showable(kind, text) || strings.ContainsFunc(text, twin) {
+	if text == "" || !showablePermission(kind, text) {
 		return "", errNotInChat
 	}
 	return text, nil
 }
 
-// showable reports whether a chat shows text whole and as it is. It knows the letters and signs that people see as what they are. All others are left to Kaji, and so are a word that mixes alphabets, a gap that pushes the rest out of sight, and what the service takes for formatting.
-func showable(kind protocol.BotConnectorKind, text string) bool {
-	if strings.Contains(text, "```") || kind == protocol.BotConnectorFeishu && feishuFormat.MatchString(text) {
+// showablePermission combines rune count limit, showable check, and twin-free check in a single pass.
+func showablePermission(kind protocol.BotConnectorKind, text string) bool {
+	if strings.Contains(text, "```") || kind == protocol.BotConnectorFeishu && hasFeishuFormat(text) {
 		return false
 	}
 	var last rune
-	blank, spaces := 0, 0
+	runes, blank, spaces := 0, 0, 0
 	for _, r := range text {
+		runes++
+		if runes > chatRequestLimit {
+			return false
+		}
 		switch {
 		case r == '\n':
 			blank, spaces = blank+1, 0
@@ -259,7 +325,14 @@ func showable(kind protocol.BotConnectorKind, text string) bool {
 			spaces++
 		case r == '\t':
 			spaces += 8
-		case plain(r), r == '\ufe0f' && isPicture(last):
+		case r < 0x80:
+			if r <= ' ' || r >= 0x7f {
+				return false
+			}
+			blank, spaces = 0, 0
+		case twin(r):
+			return false
+		case plainNonASCII(r), r == '\ufe0f' && isPicture(last):
 			blank, spaces = 0, 0
 		default:
 			return false
@@ -269,25 +342,96 @@ func showable(kind protocol.BotConnectorKind, text string) bool {
 		}
 		last = r
 	}
-	return !slices.ContainsFunc(strings.Fields(text), func(word string) bool {
-		return strings.ContainsFunc(word, twin) && strings.ContainsFunc(word, func(r rune) bool { return unicode.Is(unicode.Latin, r) })
-	})
+	return true
+}
+
+// showable reports whether a chat shows text whole and as it is. It knows the letters and signs that people see as what they are. All others are left to Kaji, and so are a word that mixes alphabets, a gap that pushes the rest out of sight, and what the service takes for formatting.
+func showable(kind protocol.BotConnectorKind, text string) bool {
+	if strings.Contains(text, "```") || (kind == protocol.BotConnectorFeishu || kind == protocol.BotConnectorLark) && hasFeishuFormat(text) {
+		return false
+	}
+	var last rune
+	blank, spaces := 0, 0
+	wordHasTwin, wordHasLatin := false, false
+	for _, r := range text {
+		switch {
+		case r == '\n':
+			blank, spaces = blank+1, 0
+			wordHasTwin, wordHasLatin = false, false
+		case r == ' ':
+			spaces++
+			wordHasTwin, wordHasLatin = false, false
+		case r == '\t':
+			spaces += 8
+			wordHasTwin, wordHasLatin = false, false
+		case r < 0x80:
+			if r <= ' ' || r >= 0x7f {
+				return false
+			}
+			blank, spaces = 0, 0
+			if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
+				if wordHasTwin {
+					return false
+				}
+				wordHasLatin = true
+			}
+		case twin(r):
+			if !unicode.IsLetter(r) || wordHasLatin {
+				return false
+			}
+			blank, spaces = 0, 0
+			wordHasTwin = true
+		case plainNonASCII(r):
+			if unicode.Is(unicode.Latin, r) {
+				if wordHasTwin {
+					return false
+				}
+				wordHasLatin = true
+			}
+			blank, spaces = 0, 0
+		case r == '\ufe0f' && isPicture(last):
+			blank, spaces = 0, 0
+		default:
+			return false
+		}
+		if blank > chatBlankLines || spaces >= chatBlankSpaces {
+			return false
+		}
+		last = r
+	}
+	return true
 }
 
 // plain reports whether r is a letter or sign that everybody sees as what it is.
 func plain(r rune) bool {
-	switch {
-	case r < 0x80:
+	if r < 0x80 {
 		return r > ' ' && r < 0x7f
+	}
+	if twin(r) {
+		return unicode.IsLetter(r)
+	}
+	return plainNonASCII(r)
+}
+
+func plainNonASCII(r rune) bool {
+	switch {
 	case unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r):
 		return false
 	case unicode.Is(unicode.Latin, r):
 		// Four letters of African languages look like lines and an exclamation mark.
 		return unicode.IsLetter(r) && (r < 0x1c0 || r > 0x1c3 && r < 0x250 || r >= 0x1e00 && r < 0x1f00)
-	case unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul), twin(r):
+	case unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul):
 		return unicode.IsLetter(r)
+	case isPicture(r):
+		return true
 	}
-	return isPicture(r) || strings.ContainsRune("ー、。・「」『』（）【】！？：；，～…–—‘’“”«»·•°€£¥§×÷±", r)
+	switch r {
+	case 'ー', '、', '。', '・', '「', '」', '『', '』', '（', '）', '【', '】',
+		'！', '？', '：', '；', '，', '～', '…', '–', '—', '‘', '’', '“', '”',
+		'«', '»', '·', '•', '°', '€', '£', '¥', '§', '×', '÷', '±':
+		return true
+	}
+	return false
 }
 
 // isPicture reports whether r is one of the signs and pictures that a selector can color.

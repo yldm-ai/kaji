@@ -79,6 +79,8 @@ type NodeOptions struct {
 	Control func() string
 	// Changed is called when agents may work now that did not before.
 	Changed func()
+	// QuotaUsed hears how much this computer's token could spend when that is used up, and 0 when it is not; it may be nil.
+	QuotaUsed func(limitUSD float64)
 	// Install runs the installer of a program unless it is there.
 	Install func(ctx context.Context, program, command string) error
 }
@@ -95,6 +97,8 @@ type held struct {
 	EveryAPI string            `json:"everyapi,omitempty"`
 	Repos    []string          `json:"repos,omitempty"`
 	Files    map[string]string `json:"files,omitempty"`
+	// QuotaUsedUSD is what the token could spend, once that is used up.
+	QuotaUsedUSD float64 `json:"quotaUsedUsd,omitempty"`
 	// Writing has the hash of a file, or of the key at everyAPIEntry, that is about to be written. After a stop it tells that the file is Kaji's.
 	Writing map[string]string `json:"writing,omitempty"`
 }
@@ -107,8 +111,11 @@ func NewNode(o NodeOptions) *Node {
 		o.Install = installProgram
 	}
 	n := &Node{o: o}
-	if h, err := n.load(); err == nil && h.EveryAPI != "" {
-		n.maskKey(h)
+	if h, err := n.load(); err == nil {
+		if h.EveryAPI != "" {
+			n.maskKey(h)
+		}
+		n.quotaChanged(h)
 	}
 	return n
 }
@@ -212,6 +219,10 @@ func (n *Node) everyAPI(h held) (key string, own bool, err error) {
 	}
 	if json.Unmarshal(b, &file) != nil {
 		return "", true, nil
+	}
+	if file.AccessToken == "" && file.RelayKey == "" && h.EveryAPI != "" {
+		// The CLI deleted Kaji's key, because the gateway refused it.
+		return "", false, nil
 	}
 	return file.RelayKey, file.AccessToken != "" || h.EveryAPI == "" || hash(file.RelayKey) != h.EveryAPI, nil
 }
@@ -393,9 +404,11 @@ func (n *Node) Install(ctx context.Context, req protocol.NodeInstallRequest) err
 		if n.o.Mask != nil {
 			n.o.Mask("EVERYAPI_NODE_KEY", k.Key)
 		}
+		h.QuotaUsedUSD = 0
 		if err := n.write(&h, everyAPIEntry, hash(k.Key), n.o.EveryAPIFile, b); err != nil {
 			return err
 		}
+		n.quotaChanged(h)
 	}
 	for _, f := range req.Files {
 		if !protocol.ValidNodeFile(f.Path) {

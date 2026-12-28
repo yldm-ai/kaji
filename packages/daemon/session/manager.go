@@ -163,7 +163,9 @@ type Manager struct {
 	// handoffBudget reads the configured chat-history handoff budget (see provider_switch.go). It is atomic because it is read while session locks are held.
 	handoffBudget atomic.Pointer[func() int]
 	// agentIdle reads how long a quiet agent process stays (DaemonConfig.AgentIdleRelease).
-	agentIdle      atomic.Pointer[func() time.Duration]
+	agentIdle atomic.Pointer[func() time.Duration]
+	// toolHooks reads the owner's commands around tools (see tool_hooks.go).
+	toolHooks      atomic.Pointer[func() providers.ToolHooks]
 	disabledSkills atomic.Pointer[func(cwd string) []string]
 	// stall aborts running turns that stop making progress (see stall.go).
 	stall turnStallWatch
@@ -1391,6 +1393,7 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		req.AskPermissionResponse = func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 			return protocol.PermissionResponseRequest{Decision: protocol.PermissionDeny, Message: denyMsg}, nil
 		}
+		m.withToolHooks(&req, snap.Provider, sink)
 		return req
 	}
 	req.AskPermission = func(pctx context.Context, permReq protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
@@ -1403,6 +1406,7 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 	req.AskQuestion = func(qctx context.Context, qReq protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 		return m.requestQuestion(qctx, la, sink, qReq)
 	}
+	m.withToolHooks(&req, snap.Provider, sink)
 	return req
 }
 
@@ -2567,6 +2571,8 @@ type managerSink struct {
 	toolUseMarked atomic.Bool
 	// tryOutput and tryProgress record that the current try of the turn produced anything, and that it finished a tool call (see turn_retry.go).
 	tryOutput, tryProgress atomic.Bool
+	// hooks runs the owner's commands around tools for an agent that does not (see tool_hooks.go).
+	hooks *turnHooks
 }
 
 func (s *managerSink) updateLastSeq(seq int64) {
@@ -2681,6 +2687,9 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	})
 	s.noteCallLocked(row.Item)
 	s.mgr.followFolder(s.la, row.Item)
+	if finished && s.hooks != nil {
+		s.hooks.after(row.Item)
+	}
 }
 
 // openCallLocked returns the row of call callID, which it opens unless the model wrote the call into one already. What the turn wrote before the call is passed on first.

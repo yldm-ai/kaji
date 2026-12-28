@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 )
 
@@ -311,22 +310,111 @@ func BrowserSuccess(requestID string, result BrowserAutomationResult) BrowserAut
 	return BrowserAutomationResponse{RequestID: requestID, OK: true, Result: &result}
 }
 
-var (
-	browserIDPattern  = regexp.MustCompile(`(?i)^(?:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|\d{13,}-[0-9a-f]+)$`)
-	browserRefPattern = regexp.MustCompile(`^@e\d+$`)
-	nonHTTPScheme     = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://`)
-)
+func isASCIIHexByte(b byte) bool {
+	return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
 
-var (
-	browserButtons   = map[string]bool{"left": true, "right": true, "middle": true}
-	browserModifiers = map[string]bool{"Alt": true, "Control": true, "Meta": true, "Shift": true}
-)
+func isBrowserCommandKnown(cmd string) bool {
+	switch cmd {
+	case BrowserCmdListTabs, BrowserCmdNewTab, BrowserCmdCloseTab,
+		BrowserCmdNavigate, BrowserCmdBack, BrowserCmdForward, BrowserCmdReload,
+		BrowserCmdSnapshot, BrowserCmdRead, BrowserCmdScreenshot,
+		BrowserCmdClick, BrowserCmdFill, BrowserCmdType, BrowserCmdKeypress,
+		BrowserCmdSelect, BrowserCmdHover, BrowserCmdScroll, BrowserCmdDrag,
+		BrowserCmdWait, BrowserCmdEvaluate, BrowserCmdLogs, BrowserCmdResize,
+		BrowserCmdUpload, BrowserCmdDialog:
+		return true
+	}
+	return false
+}
 
 // IsBrowserID reports whether id is a tab ID as browser_new_tab and browser_list_tabs return them.
-func IsBrowserID(id string) bool { return browserIDPattern.MatchString(id) }
+func IsBrowserID(id string) bool {
+	// Branch 1: UUIDv4 (8-4-4-4-12 hex with version 4 and RFC 4122 variant).
+	if len(id) == 36 && id[8] == '-' && id[13] == '-' && id[18] == '-' && id[23] == '-' && id[14] == '4' {
+		v := id[19]
+		if v == '8' || v == '9' || v == 'a' || v == 'b' || v == 'A' || v == 'B' {
+			ok := true
+			for i := 0; i < 36; i++ {
+				if i == 8 || i == 13 || i == 18 || i == 23 {
+					continue
+				}
+				if !isASCIIHexByte(id[i]) {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				return true
+			}
+		}
+	}
+	// Branch 2: ^\d{13,}-[0-9a-fA-F]+$
+	dash := strings.IndexByte(id, '-')
+	if dash < 13 || dash >= len(id)-1 {
+		return false
+	}
+	for i := 0; i < dash; i++ {
+		if id[i] < '0' || id[i] > '9' {
+			return false
+		}
+	}
+	for i := dash + 1; i < len(id); i++ {
+		if !isASCIIHexByte(id[i]) {
+			return false
+		}
+	}
+	return true
+}
 
 // IsBrowserRef reports whether ref is a snapshot element ref such as @e3.
-func IsBrowserRef(ref string) bool { return browserRefPattern.MatchString(ref) }
+func IsBrowserRef(ref string) bool {
+	if len(ref) < 3 || ref[0] != '@' || ref[1] != 'e' {
+		return false
+	}
+	for i := 2; i < len(ref); i++ {
+		if ref[i] < '0' || ref[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func hasHTTPPrefixFold(s string) bool {
+	if len(s) >= 7 &&
+		(s[0] == 'h' || s[0] == 'H') &&
+		(s[1] == 't' || s[1] == 'T') &&
+		(s[2] == 't' || s[2] == 'T') &&
+		(s[3] == 'p' || s[3] == 'P') {
+		if s[4] == ':' && s[5] == '/' && s[6] == '/' {
+			return true
+		}
+		if len(s) >= 8 && (s[4] == 's' || s[4] == 'S') && s[5] == ':' && s[6] == '/' && s[7] == '/' {
+			return true
+		}
+	}
+	return false
+}
+
+func hasNonHTTPSchemePrefix(s string) bool {
+	if len(s) < 4 {
+		return false
+	}
+	c0 := s[0]
+	if !((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z')) {
+		return false
+	}
+	for i := 1; i+2 < len(s); i++ {
+		c := s[i]
+		if c == ':' {
+			return s[i+1] == '/' && s[i+2] == '/'
+		}
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '.' || c == '-') {
+			return false
+		}
+	}
+	return false
+}
 
 // NormalizeBrowserHTTPURL accepts an http(s) URL, or a scheme-less host URL which it treats as http, and returns "" for anything else.
 func NormalizeBrowserHTTPURL(raw string) string {
@@ -334,9 +422,14 @@ func NormalizeBrowserHTTPURL(raw string) string {
 	if v == "" {
 		return ""
 	}
-	lower := strings.ToLower(v)
-	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
-		if strings.ContainsAny(v, " \t\r\n") || nonHTTPScheme.MatchString(v) {
+	if !hasHTTPPrefixFold(v) {
+		for i := 0; i < len(v); i++ {
+			switch v[i] {
+			case ' ', '\t', '\r', '\n':
+				return ""
+			}
+		}
+		if hasNonHTTPSchemePrefix(v) {
 			return ""
 		}
 		v = "http://" + v
@@ -350,30 +443,11 @@ func NormalizeBrowserHTTPURL(raw string) string {
 
 // ValidateBrowserCommand applies Paseo's per-command schema rules and fills defaults (button, maxEntries).
 func ValidateBrowserCommand(cmd *BrowserAutomationCommand) error {
-	known := false
-	for _, n := range BrowserAutomationCommandNames {
-		if n == cmd.Command {
-			known = true
-			break
-		}
-	}
-	if !known {
+	if !isBrowserCommandKnown(cmd.Command) {
 		return fmt.Errorf("unknown browser command %q", cmd.Command)
 	}
 	if cmd.Command != BrowserCmdListTabs && cmd.Command != BrowserCmdNewTab && !IsBrowserID(cmd.BrowserID) {
 		return errors.New("browserId must be a real id returned by browser_new_tab or browser_list_tabs")
-	}
-	needRef := func(ref, field string) error {
-		if !IsBrowserRef(ref) {
-			return fmt.Errorf("%s must be an element ref like @e1 from browser_snapshot", field)
-		}
-		return nil
-	}
-	optRef := func(ref string) error {
-		if ref == "" {
-			return nil
-		}
-		return needRef(ref, "ref")
 	}
 	switch cmd.Command {
 	case BrowserCmdNewTab:
@@ -391,34 +465,38 @@ func ValidateBrowserCommand(cmd *BrowserAutomationCommand) error {
 		}
 		cmd.URL = n
 	case BrowserCmdClick:
-		if err := needRef(cmd.Ref, "ref"); err != nil {
-			return err
+		if !IsBrowserRef(cmd.Ref) {
+			return errors.New("ref must be an element ref like @e1 from browser_snapshot")
 		}
 		if cmd.Button == "" {
 			cmd.Button = "left"
 		}
-		if !browserButtons[cmd.Button] {
+		switch cmd.Button {
+		case "left", "right", "middle":
+		default:
 			return fmt.Errorf("button must be left, right or middle, not %q", cmd.Button)
 		}
 		for _, m := range cmd.Modifiers {
-			if !browserModifiers[m] {
+			switch m {
+			case "Alt", "Control", "Meta", "Shift":
+			default:
 				return fmt.Errorf("modifier must be Alt, Control, Meta or Shift, not %q", m)
 			}
 		}
 	case BrowserCmdFill, BrowserCmdSelect, BrowserCmdHover:
-		if err := needRef(cmd.Ref, "ref"); err != nil {
-			return err
+		if !IsBrowserRef(cmd.Ref) {
+			return errors.New("ref must be an element ref like @e1 from browser_snapshot")
 		}
 	case BrowserCmdType, BrowserCmdEvaluate, BrowserCmdScroll:
-		if err := optRef(cmd.Ref); err != nil {
-			return err
+		if cmd.Ref != "" && !IsBrowserRef(cmd.Ref) {
+			return errors.New("ref must be an element ref like @e1 from browser_snapshot")
 		}
 		if cmd.Command == BrowserCmdEvaluate && strings.TrimSpace(cmd.Function) == "" {
 			return errors.New("function must not be empty")
 		}
 	case BrowserCmdKeypress:
-		if err := optRef(cmd.Ref); err != nil {
-			return err
+		if cmd.Ref != "" && !IsBrowserRef(cmd.Ref) {
+			return errors.New("ref must be an element ref like @e1 from browser_snapshot")
 		}
 		if cmd.Key == "" {
 			return errors.New("key must not be empty")
@@ -442,18 +520,18 @@ func ValidateBrowserCommand(cmd *BrowserAutomationCommand) error {
 			return errors.New("offset must not be negative")
 		}
 	case BrowserCmdUpload:
-		if err := needRef(cmd.Ref, "ref"); err != nil {
-			return err
+		if !IsBrowserRef(cmd.Ref) {
+			return errors.New("ref must be an element ref like @e1 from browser_snapshot")
 		}
 		if len(cmd.FilePaths) == 0 {
 			return errors.New("filePaths must list at least one file")
 		}
 	case BrowserCmdDrag:
-		if err := needRef(cmd.SourceRef, "sourceRef"); err != nil {
-			return err
+		if !IsBrowserRef(cmd.SourceRef) {
+			return errors.New("sourceRef must be an element ref like @e1 from browser_snapshot")
 		}
-		if err := needRef(cmd.TargetRef, "targetRef"); err != nil {
-			return err
+		if !IsBrowserRef(cmd.TargetRef) {
+			return errors.New("targetRef must be an element ref like @e1 from browser_snapshot")
 		}
 	case BrowserCmdLogs:
 		if cmd.MaxEntries == 0 {
@@ -463,8 +541,8 @@ func ValidateBrowserCommand(cmd *BrowserAutomationCommand) error {
 			return fmt.Errorf("maxEntries must be between 1 and %d", BrowserLogsMaxEntries)
 		}
 	case BrowserCmdRead:
-		if err := optRef(cmd.Ref); err != nil {
-			return err
+		if cmd.Ref != "" && !IsBrowserRef(cmd.Ref) {
+			return errors.New("ref must be an element ref like @e1 from browser_snapshot")
 		}
 		if cmd.Offset < 0 {
 			return errors.New("offset must not be negative")

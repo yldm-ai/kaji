@@ -32,6 +32,7 @@ func TestSavingSettingsKeepsWhatClientsDoNotSee(t *testing.T) {
 		c.PrivateHosts = true
 		c.WebUI.Enabled = true
 		c.ComputerUseApps = []protocol.ComputerApp{{ID: "com.example.notes", Name: "Notes"}}
+		c.ToolHooks = []protocol.ToolHook{{ID: "hook-1", When: protocol.ToolHookAfter, Command: "gofmt -w ."}}
 	})
 	if err != nil {
 		t.Fatal(err)

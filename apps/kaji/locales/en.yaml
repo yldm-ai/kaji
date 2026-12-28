@@ -3131,6 +3131,48 @@ wsEnvUnusedHint:
   message: "A project may not set this in its .env file, because it steers programs. Add it below to use it."
 wsEnvSyncDisk:
   message: Sync .env file
+hooksTitle:
+  message: "Hooks"
+hooksFooter:
+  message: "These commands run on this computer as its owner, around the tools of every session. They get the call as JSON on standard input, and the file in KAJI_FILE. A project cannot add any."
+hooksAgents:
+  message: "Claude Code, Codex and the Kaji agent run them for every tool. Other agents run them before a tool only when they ask for permission."
+hooksOwnerOnly:
+  message: "Only the owner of this computer can see and change its hooks"
+hooksOldHost:
+  message: "Update Kaji on this computer to use hooks"
+hooksEmpty:
+  message: "No hooks"
+hooksAdd:
+  message: "Add hook"
+hooksEdit:
+  message: "Edit hook"
+hooksWhen:
+  message: "When"
+hooksBefore:
+  message: "Before a tool"
+hooksAfter:
+  message: "After a tool"
+hooksTools:
+  message: "Tools"
+hooksEveryTool:
+  message: "Every tool"
+hooksCommands:
+  message: "Shell commands"
+hooksEdits:
+  message: "File changes"
+hooksNamed:
+  message: "Tools by name"
+hooksTime:
+  message: "Time limit"
+hooksSeconds:
+  message: "{count, plural, one {# second} other {# seconds}}"
+hooksCommand:
+  message: "Command"
+hooksBeforeHint:
+  message: "Exit code 2 stops the tool, and the agent reads what the command wrote to standard error as the reason."
+hooksAfterHint:
+  message: "With exit code 2 the agent reads what the command wrote to standard error."
 mcpTitle:
   message: "MCP servers"
 mcpSubtitle:
