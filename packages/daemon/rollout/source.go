@@ -323,8 +323,31 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 // spacePoll is how often a build that waits for free space looks again.
 const spacePoll = 30 * time.Second
 
-// waitForSpace waits until the disk has room for a build and its check, which use a few gigabytes for a while. That it is full says nothing about the commit. A disk that cannot be asked holds nothing up.
-func (s Source) waitForSpace(ctx context.Context, commit string) error {
+// noRoomError says that the disk has too little free space for a build. cause is set when a wait for it ended.
+type noRoomError struct {
+	min   int64
+	cause error
+}
+
+func (e noRoomError) Error() string {
+	return fmt.Sprintf("the disk has less than %.1f GB free, which a build needs", float64(e.min)/1e9)
+}
+
+func (e noRoomError) Unwrap() error { return e.cause }
+
+// Room returns an error while the disk has too little free space to build commit. A build that exists already needs none.
+func (s Source) Room(ctx context.Context, commit string) error {
+	if _, ok := s.space(); ok {
+		return nil
+	}
+	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
+		return nil
+	}
+	return noRoomError{min: s.MinFree}
+}
+
+// space returns the free bytes of the disk, and whether they are enough for a build and its check, which use a few gigabytes for a while. A disk that cannot be asked holds nothing up.
+func (s Source) space() (left int64, ok bool) {
 	free := s.free
 	if free == nil {
 		free = func(dir string) (int64, error) {
@@ -332,9 +355,15 @@ func (s Source) waitForSpace(ctx context.Context, commit string) error {
 			return int64(free), err
 		}
 	}
+	left, err := free(s.Dir)
+	return left, err != nil || left >= s.MinFree
+}
+
+// waitForSpace waits until the disk has room. That it is full says nothing about the commit.
+func (s Source) waitForSpace(ctx context.Context, commit string) error {
 	for waited := false; ; waited = true {
-		left, err := free(s.Dir)
-		if err != nil || left >= s.MinFree {
+		left, ok := s.space()
+		if ok {
 			if waited {
 				s.log("the disk has room for %s again", short(commit))
 			}
@@ -345,7 +374,7 @@ func (s Source) waitForSpace(ctx context.Context, commit string) error {
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return noRoomError{min: s.MinFree, cause: ctx.Err()}
 		case <-time.After(spacePoll):
 		}
 	}

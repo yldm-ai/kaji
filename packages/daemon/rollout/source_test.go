@@ -426,7 +426,8 @@ func TestBuildWaitsForFreeSpace(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 		defer cancel()
-		if _, err := s.Build(ctx, "new"); !errors.Is(err, context.DeadlineExceeded) {
+		// The end of the wait names the disk, since the publisher shows this as why a release is late.
+		if _, err := s.Build(ctx, "new"); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "12.0 GB free") || strings.Contains(err.Error(), "deadline") {
 			t.Fatalf("a build without room: %v", err)
 		}
 	})
