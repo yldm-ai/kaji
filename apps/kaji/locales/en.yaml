@@ -6876,6 +6876,13 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: Copy session link
 
+workspaceCopyBranch:
+  message: Copy branch name
+
+workspaceCopyChangeRequest:
+  message: "Copy {ref}"
+  description: "Menu item that copies the number of the workspace's pull or merge request; ref is its name, such as PR #91 or MR !9."
+
 sessionIdCopied:
   message: Session ID copied
 

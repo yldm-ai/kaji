@@ -304,6 +304,12 @@ func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func
 		})
 	}
 	noSession := func() bool { return app.SelectedSession() == nil }
+	selected := func() protocol.Workspace {
+		if ws := app.SelectedWorkspace(); ws != nil {
+			return *ws
+		}
+		return protocol.Workspace{}
+	}
 	return []core.Node{
 		boardStatusSubmenu(cx, app, closeThen),
 		core.Show{
@@ -366,6 +372,7 @@ func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func
 			Disabled: noSession,
 			OnSelect: withSession(app.CopySessionLink),
 		},
+		shellkit.CheckoutCopyItems(cx, app, selected, func(action string) string { return "ws-more-" + action }, closeThen),
 		motion.MenuItem{
 			TestID:   "ws-more-import-session",
 			TextFunc: func() string { return locales.ImportSessionTitle(cx) },

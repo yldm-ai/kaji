@@ -745,6 +745,7 @@ var Parameters = map[string][]string{
 	"ShellUnpushedCommits":              {"count"},
 	"ShellLocalFilesAtRisk":             {"count", "paths"},
 	"ShellUseProfile":                   {"name"},
+	"WorkspaceCopyChangeRequest":        {"ref"},
 	"SessionIdCopy":                     {"id"},
 	"BotsLookAroundDone":                {"new_", "open"},
 	"BotsHeld":                          {"source"},
@@ -1543,6 +1544,7 @@ type Translation struct {
 	ShellUnpushedCommits              func(count int) string
 	ShellLocalFilesAtRisk             func(count int, paths string) string
 	ShellUseProfile                   func(name string) string
+	WorkspaceCopyChangeRequest        func(ref string) string
 	SessionIdCopy                     func(id string) string
 	BotsLookAroundDone                func(new_ string, open string) string
 	BotsHeld                          func(source string) string
@@ -4535,6 +4537,7 @@ const (
 	textShellKeepLegacyKeys
 	textComposerSessionLinkCopied
 	textComposerCopySessionLink
+	textWorkspaceCopyBranch
 	textSessionIdCopied
 	textComposerSessionRefArchived
 	textComposerSuggestMentions
@@ -8993,6 +8996,7 @@ var keyOfText = [numTexts]string{
 	"shellKeepLegacyKeys",
 	"composerSessionLinkCopied",
 	"composerCopySessionLink",
+	"workspaceCopyBranch",
 	"sessionIdCopied",
 	"composerSessionRefArchived",
 	"composerSuggestMentions",
@@ -13449,6 +13453,7 @@ Home (was Bots)
 Keep previous shortcuts
 Session link copied
 Copy session link
+Copy branch name
 Session ID copied
 Archived
 Mentions
@@ -17905,6 +17910,7 @@ Ghostty
 以前のショートカットを使う
 セッションのリンクをコピーしました
 セッションのリンクをコピー
+ブランチ名をコピー
 セッションIDをコピーしました
 アーカイブ済み
 メンション
@@ -22361,6 +22367,7 @@ Ghostty
 保留旧快捷键
 已复制会话链接
 复制会话链接
+复制分支名
 已复制会话 ID
 已归档
 提及
@@ -24693,6 +24700,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellUnpushedCommits", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellLocalFilesAtRisk", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "paths", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "workspaceCopyChangeRequest", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionIdCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsHeld", Params: []i18n.Param{{Name: "source", Kind: i18n.ParamString}}},
@@ -26657,6 +26665,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ShellUseProfile != nil {
 		s.ShellUseProfile = t.ShellUseProfile
+	}
+	if t.WorkspaceCopyChangeRequest != nil {
+		s.WorkspaceCopyChangeRequest = t.WorkspaceCopyChangeRequest
 	}
 	if t.SessionIdCopy != nil {
 		s.SessionIdCopy = t.SessionIdCopy
@@ -76923,6 +76934,62 @@ func ComposerCopySessionLink(cx *core.Scope) string { return textFor(cx, textCom
 
 // ComposerCopySessionLink is the package's ComposerCopySessionLink in the language of msgs.
 func (msgs Messages) ComposerCopySessionLink() string { return msgs.text(textComposerCopySessionLink) }
+
+// WorkspaceCopyBranch says "Copy branch name"
+// in the language the app shows under cx.
+func WorkspaceCopyBranch(cx *core.Scope) string { return textFor(cx, textWorkspaceCopyBranch) }
+
+// WorkspaceCopyBranch is the package's WorkspaceCopyBranch in the language of msgs.
+func (msgs Messages) WorkspaceCopyBranch() string { return msgs.text(textWorkspaceCopyBranch) }
+
+// WorkspaceCopyChangeRequest says "Copy {ref}"
+// in the language the app shows under cx.
+//
+// Menu item that copies the number of the workspace's pull or merge request; ref is its name, such as PR #91 or MR !9.
+func WorkspaceCopyChangeRequest(cx *core.Scope, ref string) string {
+	return For(cx).WorkspaceCopyChangeRequest(ref)
+}
+
+// WorkspaceCopyChangeRequest is the package's WorkspaceCopyChangeRequest in the language of msgs.
+func (msgs Messages) WorkspaceCopyChangeRequest(ref string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceCopyChangeRequest(ref))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "workspaceCopyChangeRequest", ref); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].WorkspaceCopyChangeRequest; f != nil {
+					return f(ref)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "workspaceCopyChangeRequest", ref); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].WorkspaceCopyChangeRequest; f != nil {
+					return f(ref)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Copy " + msgs.arg(ref)
+		case "ja":
+			return ref + " をコピー"
+		case "zh-Hans":
+			return "复制 " + ref
+		}
+	}
+}
 
 // SessionIdCopied says "Session ID copied"
 // in the language the app shows under cx.

@@ -3,8 +3,11 @@
 package chat
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -71,6 +74,17 @@ func FileReferences(t *testing.T) {
 	}
 
 	back()
+	// A picture of a file has the file's menu, not the one of the reply around it. The first match is the text's view around the picture.
+	app.WaitFor("id:assistant-message >> role:image >> nth=1", 5*time.Second)
+	app.RightClick("id:assistant-message >> role:image >> nth=1")
+	app.WaitFor("id:reference-copy-reference", 3*time.Second)
+	if app.Exists("id:reply-menu-fork") {
+		t.Error("the menu of a picture opens the reply's too")
+	}
+	app.Press("id:reference-copy-reference")
+	if app.Clipboard != "map.png" {
+		t.Errorf("the picture's reference copied is %q", app.Clipboard)
+	}
 	app.RightClick("id:assistant-message >> text:the notes")
 	labels := popupLabels(app)
 	if want := []string{"Open in editor", "Copy file path", "Copy as reference"}; !slices.Equal(labels, want) {
@@ -124,7 +138,14 @@ func referringConversation(t *testing.T, cl *client.Client) (workspace, dir stri
 			t.Fatal(err)
 		}
 	}
-	prompt := "The ferry leaves late in `pkg/ferry.go:120-122`, as [the route](route.md#L60) says and [the notes](" + root + "/notes.md) do not. The times are in `表/ferries.csv`"
+	var chart bytes.Buffer
+	if err := png.Encode(&chart, image.NewGray(image.Rect(0, 0, 320, 180))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "map.png"), chart.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prompt := "The ferry leaves late in `pkg/ferry.go:120-122`, as [the route](route.md#L60) says and [the notes](" + root + "/notes.md) do not. The times are in `表/ferries.csv`\n\n![The harbor](map.png)\n\nThat is the harbor."
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Ferry times", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Ferry times"}, InitialPrompt: prompt})
 	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)

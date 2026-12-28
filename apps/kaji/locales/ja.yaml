@@ -6674,6 +6674,12 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: セッションのリンクをコピー
 
+workspaceCopyBranch:
+  message: ブランチ名をコピー
+
+workspaceCopyChangeRequest:
+  message: "{ref} をコピー"
+
 sessionIdCopied:
   message: セッションIDをコピーしました
 
