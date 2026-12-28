@@ -7833,6 +7833,16 @@ remoteDeviceMenu:
   message: "Device"
 remoteDeviceShot:
   message: "Save a screenshot"
+remoteDeviceHome:
+  message: "Home"
+remoteDeviceBack:
+  message: "Back"
+remoteDeviceRecents:
+  message: "Recent apps"
+remoteDevicePower:
+  message: "Power"
+remoteDeviceShake:
+  message: "Shake"
 remoteDeviceTurn:
   message: "Turn left"
 remoteDeviceVolumeUp:

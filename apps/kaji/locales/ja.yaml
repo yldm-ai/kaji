@@ -7613,6 +7613,16 @@ remoteDeviceMenu:
   message: "デバイス"
 remoteDeviceShot:
   message: "スクリーンショットを保存"
+remoteDeviceHome:
+  message: "ホーム"
+remoteDeviceBack:
+  message: "戻る"
+remoteDeviceRecents:
+  message: "最近使ったアプリ"
+remoteDevicePower:
+  message: "電源ボタン"
+remoteDeviceShake:
+  message: "シェイク"
 remoteDeviceTurn:
   message: "左に回転"
 remoteDeviceVolumeUp:

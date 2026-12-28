@@ -5013,6 +5013,11 @@ const (
 	textRemoteSimulatorForeign
 	textRemoteDeviceMenu
 	textRemoteDeviceShot
+	textRemoteDeviceHome
+	textRemoteDeviceBack
+	textRemoteDeviceRecents
+	textRemoteDevicePower
+	textRemoteDeviceShake
 	textRemoteDeviceTurn
 	textRemoteDeviceVolumeUp
 	textRemoteDeviceVolumeDown
@@ -9586,6 +9591,11 @@ var keyOfText = [numTexts]string{
 	"remoteSimulatorForeign",
 	"remoteDeviceMenu",
 	"remoteDeviceShot",
+	"remoteDeviceHome",
+	"remoteDeviceBack",
+	"remoteDeviceRecents",
+	"remoteDevicePower",
+	"remoteDeviceShake",
 	"remoteDeviceTurn",
 	"remoteDeviceVolumeUp",
 	"remoteDeviceVolumeDown",
@@ -14157,6 +14167,11 @@ Shut down
 Kaji didn't start this one, so something else may be using it.
 Device
 Save a screenshot
+Home
+Back
+Recent apps
+Power
+Shake
 Turn left
 Volume up
 Volume down
@@ -18728,6 +18743,11 @@ URL をコピー
 Kaji が起動したものではないため、ほかで使用中かもしれません。
 デバイス
 スクリーンショットを保存
+ホーム
+戻る
+最近使ったアプリ
+電源ボタン
+シェイク
 左に回転
 音量を上げる
 音量を下げる
@@ -23299,6 +23319,11 @@ Webhook 地址
 它不是由 Kaji 启动的，可能正被其他程序使用。
 设备
 保存截图
+主屏幕
+返回
+最近使用的应用
+电源键
+摇一摇
 向左旋转
 调高音量
 调低音量
@@ -83764,6 +83789,41 @@ func RemoteDeviceShot(cx *core.Scope) string { return textFor(cx, textRemoteDevi
 
 // RemoteDeviceShot is the package's RemoteDeviceShot in the language of msgs.
 func (msgs Messages) RemoteDeviceShot() string { return msgs.text(textRemoteDeviceShot) }
+
+// RemoteDeviceHome says "Home"
+// in the language the app shows under cx.
+func RemoteDeviceHome(cx *core.Scope) string { return textFor(cx, textRemoteDeviceHome) }
+
+// RemoteDeviceHome is the package's RemoteDeviceHome in the language of msgs.
+func (msgs Messages) RemoteDeviceHome() string { return msgs.text(textRemoteDeviceHome) }
+
+// RemoteDeviceBack says "Back"
+// in the language the app shows under cx.
+func RemoteDeviceBack(cx *core.Scope) string { return textFor(cx, textRemoteDeviceBack) }
+
+// RemoteDeviceBack is the package's RemoteDeviceBack in the language of msgs.
+func (msgs Messages) RemoteDeviceBack() string { return msgs.text(textRemoteDeviceBack) }
+
+// RemoteDeviceRecents says "Recent apps"
+// in the language the app shows under cx.
+func RemoteDeviceRecents(cx *core.Scope) string { return textFor(cx, textRemoteDeviceRecents) }
+
+// RemoteDeviceRecents is the package's RemoteDeviceRecents in the language of msgs.
+func (msgs Messages) RemoteDeviceRecents() string { return msgs.text(textRemoteDeviceRecents) }
+
+// RemoteDevicePower says "Power"
+// in the language the app shows under cx.
+func RemoteDevicePower(cx *core.Scope) string { return textFor(cx, textRemoteDevicePower) }
+
+// RemoteDevicePower is the package's RemoteDevicePower in the language of msgs.
+func (msgs Messages) RemoteDevicePower() string { return msgs.text(textRemoteDevicePower) }
+
+// RemoteDeviceShake says "Shake"
+// in the language the app shows under cx.
+func RemoteDeviceShake(cx *core.Scope) string { return textFor(cx, textRemoteDeviceShake) }
+
+// RemoteDeviceShake is the package's RemoteDeviceShake in the language of msgs.
+func (msgs Messages) RemoteDeviceShake() string { return msgs.text(textRemoteDeviceShake) }
 
 // RemoteDeviceTurn says "Turn left"
 // in the language the app shows under cx.

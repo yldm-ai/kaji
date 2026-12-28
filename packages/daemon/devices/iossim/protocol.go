@@ -32,7 +32,9 @@ const (
 	// OpTouch puts the finger at X, Y, moves it there or lifts it there.
 	OpTouch = "touch"
 	OpHome  = "home"
-	OpKey   = "key"
+	// OpLock presses the side button, which turns the screen off or on.
+	OpLock = "lock"
+	OpKey  = "key"
 	// OpConsumer presses and releases Usage of the USB HID consumer page.
 	OpConsumer = "consumer"
 	// OpRotate turns the device to Orientation.
