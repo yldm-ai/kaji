@@ -286,6 +286,24 @@ func TestDesktopShortcutTitle(t *testing.T) {
 	}
 }
 
+// Every conversation of a title that is in several workspaces says in which one it is, also one listed before the title came up in another.
+func TestDesktopShortcutTitleInSeveralWorkspaces(t *testing.T) {
+	_, rows, _ := seedSidebarBenchData(2, 1)
+	rows[0].Title, rows[1].Title = "Harbor", "Beacon"
+	var sessions []protocol.SessionSnapshot
+	for i, ws := range []string{rows[0].ID, rows[0].ID, rows[1].ID} {
+		sessions = append(sessions, protocol.SessionSnapshot{ID: fmt.Sprint(i), WorkspaceID: ws, Title: "Fix the tests"})
+	}
+	sessions = append(sessions, protocol.SessionSnapshot{ID: "3", WorkspaceID: rows[0].ID, Title: "Release"}, protocol.SessionSnapshot{ID: "4", WorkspaceID: rows[0].ID, Title: "Release"})
+	var got []string
+	for _, s := range shortcutSessions([]state.SidebarSection{{Workspaces: rows}}, sessions) {
+		got = append(got, s.caption())
+	}
+	if want := []string{"Harbor · Fix the tests", "Harbor · Fix the tests", "Beacon · Fix the tests", "Release", "Release"}; !slices.Equal(got, want) {
+		t.Errorf("captions %q, want %q", got, want)
+	}
+}
+
 func TestDesktopSessionShortcuts(t *testing.T) {
 	projects, rows, sessions := seedSidebarBenchData(2, 6)
 	for i := range sessions {
