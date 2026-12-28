@@ -46,12 +46,19 @@ func TestKajiSendsPicturesOnlyToModelsThatTakeThem(t *testing.T) {
 			fmt.Fprint(w, `{"data":[{"id":"blind","architecture":{"input_modalities":["text"]}},{"id":"seeing","architecture":{"input_modalities":["text","image"]}},{"id":"unheard"}]}`)
 			return
 		}
+		// Kaji first asks whether the service is Ollama.
+		if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+			http.NotFound(w, r)
+			return
+		}
 		var req struct {
 			Model    string          `json:"model"`
 			Messages json.RawMessage `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		asked = append(asked, fmt.Sprintf("%s pictures=%t", req.Model, strings.Contains(string(req.Messages), "image_url")))
+		// The system prompt names image_url too, so only a part of that type is a picture.
+		pictures := strings.Contains(string(req.Messages), `"type":"image_url"`)
+		asked = append(asked, fmt.Sprintf("%s pictures=%t", req.Model, pictures))
 		answer := "done"
 		if strings.Contains(string(req.Messages), "for a coding agent that cannot see them") {
 			answer = "1. A red button"
