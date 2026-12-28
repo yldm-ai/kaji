@@ -231,7 +231,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 					core.Show{When: idle, Then: c.mic},
 				}},
 				core.Show{When: func() bool {
-					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && !c.carries()
+					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && !c.carries() && !app.Chat.SendBlocked(app.SelectedSessionID.Get())
 				}, Then: func(cx *core.Scope) core.Node { return c.quickReplies(cx) }},
 				core.Show{When: func() bool { return idle() && app.SelectedSessionRunning() }, Then: func(cx *core.Scope) core.Node { return c.stop(cx, true) }},
 				core.Show{When: open, Then: func(cx *core.Scope) core.Node {
