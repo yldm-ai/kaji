@@ -1136,6 +1136,7 @@ func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/sessions</code></p><p><a href="%s">Status of all daemons</a></p>%s</body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL(), protocol.FleetPath, d.webAppNote())
 }
 

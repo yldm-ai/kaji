@@ -89,3 +89,15 @@ func TestHandlerServesWebBuild(t *testing.T) {
 		t.Fatal("a build without index.html must not validate")
 	}
 }
+
+// TestNoOtherSiteFramesTheApp: a site that shows the app in a frame could lead the user's clicks in it.
+func TestNoOtherSiteFramesTheApp(t *testing.T) {
+	h := Handler(fstest.MapFS{"index.html": {Data: []byte("<head></head>")}})
+	for _, path := range []string{"/", "/index.html", "/sessions/1"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK || w.Header().Get("Content-Security-Policy") != "frame-ancestors 'self'" || w.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
+			t.Errorf("%s: %d %v", path, w.Code, w.Header())
+		}
+	}
+}

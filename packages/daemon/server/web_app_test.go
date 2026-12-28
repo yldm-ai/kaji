@@ -27,6 +27,9 @@ func TestWebAppIsOffUntilAsked(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
+		if got := resp.Header.Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+			t.Errorf("another site can frame the page: %q", got)
+		}
 		b, err := io.ReadAll(resp.Body)
 		if err != nil {
 			t.Fatal(err)

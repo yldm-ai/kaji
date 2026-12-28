@@ -113,6 +113,11 @@ func TestDesignModeGivesThePagesBack(t *testing.T) {
 	check("turned on", true, false)
 	app.Post(func() { s.Browser.Activate("w", second) })
 	check("the second tab is chosen", false, true)
+	app.PostMessage("id:browser-webview-"+first, `{"type":"kaji-design-pick","tag":"a","selector":"#hidden"}`)
+	app.Settle()
+	if got := s.BrowserSelectedPicks.GetUntracked(); len(got) != 0 {
+		t.Errorf("a page behind the shown one picked %+v", got)
+	}
 	app.Press("id:btn-browser-design-mode")
 	check("turned off", false, false)
 
