@@ -135,3 +135,125 @@ func BenchmarkSidebarRowStates300(b *testing.B) {
 		app.Settle()
 	}
 }
+
+// BenchmarkShortcutSessions300WS900 measures building workbench shortcut sessions across 300 workspaces / 900 sessions.
+func BenchmarkShortcutSessions300WS900(b *testing.B) {
+	projects, workspaces, sessions := seedSidebarBenchData(300, 3)
+	sections := make([]state.SidebarSection, len(projects))
+	for i, p := range projects {
+		sections[i] = state.SidebarSection{Kind: "project", Key: "project:" + p.ID, Name: p.Name, ProjectID: p.ID}
+	}
+	for i := range workspaces {
+		slot := i % len(projects)
+		sections[slot].Workspaces = append(sections[slot].Workspaces, workspaces[i])
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink []shortcutSession
+	for range b.N {
+		sink = shortcutSessions(sections, sessions)
+	}
+	if len(sink) == 0 {
+		b.Fatal("expected shortcut sessions")
+	}
+}
+
+// BenchmarkMatchingSessions300WS900 measures sidebar session search across 300 workspaces / 900 sessions.
+func BenchmarkMatchingSessions300WS900(b *testing.B) {
+	projects, workspaces, sessions := seedSidebarBenchData(300, 3)
+	for i := range sessions {
+		sessions[i].LastUserText = fmt.Sprintf("Investigate latency spike in worker %d", i)
+		sessions[i].LastAssistantText = fmt.Sprintf("Found bottleneck in handler %d and verified fix.", i)
+	}
+	sections := make([]state.SidebarSection, len(projects))
+	for i, p := range projects {
+		sections[i] = state.SidebarSection{Kind: "project", Key: "project:" + p.ID, Name: p.Name, ProjectID: p.ID}
+	}
+	for i := range workspaces {
+		slot := i % len(projects)
+		sections[slot].Workspaces = append(sections[slot].Workspaces, workspaces[i])
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink []sessionHit
+	for range b.N {
+		sink = matchingSessions("bottleneck", sections, sessions)
+	}
+	if len(sink) == 0 {
+		b.Fatal("expected session hits")
+	}
+}
+
+// BenchmarkSidebarWorkbenchSessionsUpdate300 measures reactive update cost of a mounted Workbench sidebar with 300 workspaces / 900 sessions when a session updates.
+func BenchmarkSidebarWorkbenchSessionsUpdate300(b *testing.B) {
+	projects, workspaces, sessions := seedSidebarBenchData(300, 3)
+	var s *state.AppState
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects)
+		s.Workspaces.Set(workspaces)
+		s.Sessions.Set(sessions)
+		s.SelectedWorkspaceID.Set(workspaces[0].ID)
+		s.ActiveNav.Set(state.NavWorkspace)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(320, 900), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		next := make([]protocol.SessionSnapshot, len(sessions))
+		copy(next, sessions)
+		next[0].LastSequence = int64(100 + i)
+		next[0].UpdatedAt = next[0].UpdatedAt.Add(time.Second)
+		app.Post(func() { s.Sessions.Set(next) })
+		app.Settle()
+	}
+}
+
+func TestPass12ShortcutSessionsAndGroupsParity(t *testing.T) {
+	t0 := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	sections := []state.SidebarSection{
+		{
+			Key: "project:p1", Kind: "project",
+			Workspaces: []protocol.Workspace{
+				{ID: "ws-1", Title: "Alpha"},
+				{ID: "ws-2", Title: "Beta"},
+			},
+		},
+	}
+	sessions := []protocol.SessionSnapshot{
+		{ID: "s-old", WorkspaceID: "ws-1", Title: "Shared", Status: protocol.SessionStatusIdle, UpdatedAt: t0.Add(-5 * time.Minute)},
+		{ID: "s-dup", WorkspaceID: "ws-2", Title: "Shared", Status: protocol.SessionStatusRunning, UpdatedAt: t0.Add(-1 * time.Minute)},
+		{ID: "s-arch", WorkspaceID: "ws-1", Title: "Archived", Archived: true, UpdatedAt: t0},
+		{ID: "s-side", WorkspaceID: "ws-1", Title: "Side", SideChatOf: "s-old", UpdatedAt: t0},
+		{ID: "s-sub", WorkspaceID: "ws-1", Title: "Sub", ParentSessionID: "s-old", UpdatedAt: t0},
+		{ID: "s-fail", WorkspaceID: "ws-1", Title: "Broken", Status: protocol.SessionStatusError, AttentionRequired: true, AttentionReason: protocol.AttentionError, UpdatedAt: t0.Add(-2 * time.Minute)},
+		{ID: "s-hidden", WorkspaceID: "ws-999", Title: "Hidden", UpdatedAt: t0},
+	}
+	got := shortcutSessions(sections, sessions)
+	if len(got) != 3 {
+		t.Fatalf("len(shortcutSessions) = %d, want 3: %+v", len(got), got)
+	}
+	if got[0].id != "s-dup" || !got[0].qualify || got[1].id != "s-fail" || got[1].qualify || got[2].id != "s-old" || !got[2].qualify {
+		t.Fatalf("unexpected shortcutSessions order/qualify: %+v", got)
+	}
+	groups := groupShortcutSessions(got, map[string]bool{"s-old": true, "s-fail": true})
+	// Failed session stays in attention even when pinned.
+	if len(groups[shortcutGroupAttention]) != 1 || groups[shortcutGroupAttention][0].id != "s-fail" {
+		t.Fatalf("attention group = %+v", groups[shortcutGroupAttention])
+	}
+	if len(groups[shortcutGroupPinned]) != 1 || groups[shortcutGroupPinned][0].id != "s-old" {
+		t.Fatalf("pinned group = %+v", groups[shortcutGroupPinned])
+	}
+	if len(groups[shortcutGroupRunning]) != 1 || groups[shortcutGroupRunning][0].id != "s-dup" {
+		t.Fatalf("running group = %+v", groups[shortcutGroupRunning])
+	}
+	if len(groups[shortcutGroupRecent]) != 0 {
+		t.Fatalf("recent group = %+v", groups[shortcutGroupRecent])
+	}
+	if !equalShortcutGroups(groups, groupShortcutSessions(got, map[string]bool{"s-old": true, "s-fail": true})) {
+		t.Fatal("expected equalShortcutGroups to return true")
+	}
+}

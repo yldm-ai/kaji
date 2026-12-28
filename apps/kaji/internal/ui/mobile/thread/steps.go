@@ -41,12 +41,13 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 		return chatview.PhoneEntry{}
 	}, equalPhoneEntry).Get
 	searching, query := core.NewSignal(cx, false), core.NewSignal(cx, "")
+	equalSteps := func(a, b []chatview.Step) bool { return slices.EqualFunc(a, b, reviewui.EqualStep) }
 	allSteps := core.NewMemoFunc(cx, func() []chatview.Step {
 		if !t.stepsOpen.Get() {
 			return nil
 		}
 		return entry().StepList()
-	}, nil).Get
+	}, equalSteps).Get
 	steps := core.NewMemoFunc(cx, func() []chatview.Step {
 		all := allSteps()
 		if len(all) == 0 {
@@ -73,7 +74,7 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 			}
 		}
 		return out
-	}, nil).Get
+	}, equalSteps).Get
 	count := func() string { return locales.PhThreadSteps(cx, len(allSteps())) }
 	field := &core.Ref{}
 	// The rows stay while the sheet slides out, so its height does not change under it.
@@ -167,9 +168,10 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 	}
 	return core.Show{When: func() bool { return len(step().Rows) > 1 }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "thread-output", Style: phone.Fill, Children: []core.Node{header(cx, nil), phone.Column("thread-output-files", core.Dynamic(func(cx *core.Scope) core.Node {
-			var rows []core.Node
-			for _, r := range step().Rows {
-				file := r.Item.Detail.FilePath
+			s := step()
+			rows := make([]core.Node, 0, len(s.Rows))
+			for i := range s.Rows {
+				file := s.Rows[i].Item.Detail.FilePath
 				rows = append(rows, phone.ActionRow{TestID: "thread-output-file", Icon: lucide.FileText, Text: func() string { return file }, Push: true, OnPress: func() { app.OpenFileLink(file) }})
 			}
 			return phone.Actions(cx, rows...)
@@ -216,7 +218,7 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 					return phone.Pad(0, core.View{Style: core.Style{Padding: core.Symmetric(14, 0)}, Children: kids})
 				}
 				shown := func() string { return reviewdata.BesidesEdit(row().Item.Detail) }
-				chunks := core.NewMemoFunc(cx, func() []string { return chunksOf(shown(), reviewui.OutputChunk) }, nil).Get
+				chunks := core.NewMemoFunc(cx, func() []string { return chunksOf(shown(), reviewui.OutputChunk) }, slices.Equal[[]string]).Get
 				return core.Group{core.Show{When: func() bool { _, _, ok := reviewdata.ToolEdit(row().Item.Detail); return ok }, Then: func(cx *core.Scope) core.Node { return stepDiff(cx, row) }}, core.View{Selectable: true, Style: core.Style{Padding: core.Symmetric(12, phone.Inset), FlexShrink: core.NoShrink}, Children: []core.Node{
 					core.Each(func() []int {
 						n := make([]int, len(chunks()))
