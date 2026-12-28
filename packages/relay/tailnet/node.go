@@ -40,6 +40,7 @@ type Node struct {
 	handler   http.Handler
 	prefs     preferences
 	server    *tsnet.Server
+	route     *routeWatch
 	cancel    context.CancelFunc
 	closed    bool
 	initErr   error
@@ -226,8 +227,13 @@ func (n *Node) startLocked() error {
 		control = ipn.DefaultControlURL
 	}
 	s := &tsnet.Server{Dir: dir, Hostname: n.name, ControlURL: control, UserLogf: logger.Discard, Logf: logger.Discard}
+	route := newRouteWatch()
+	route.check() // The first sockets need it already.
 	if err := s.Start(); err != nil {
 		return fmt.Errorf("start Tailscale: %w", err)
+	}
+	if route != nil {
+		route.follow(s.Sys().NetMon.Get())
 	}
 	if n.handler != nil {
 		ln, err := s.Listen("tcp", ":6767")
@@ -240,7 +246,7 @@ func (n *Node) startLocked() error {
 		srv := &http.Server{Handler: n.handler, ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 		go srv.Serve(ln)
 	}
-	n.server = s
+	n.server, n.route = s, route
 	return nil
 }
 
@@ -251,7 +257,7 @@ func (n *Node) stopLocked() {
 	}
 	if n.server != nil {
 		_ = n.server.Close()
-		n.server = nil
+		n.server, n.route = nil, nil
 	}
 }
 
@@ -433,11 +439,13 @@ func (n *Node) Dial(ctx context.Context, network, address string) (net.Conn, err
 		return nil, errors.New("invalid Kaji Tailscale destination")
 	}
 	n.mu.Lock()
-	s := n.server
+	s, route := n.server, n.route
 	n.mu.Unlock()
 	if s == nil {
 		return nil, errors.New("sign in to Tailscale on this device")
 	}
+	// The network may have changed before its route was there, which no later event tells.
+	route.check()
 	// tsnet can use an OS dialer for destinations outside its peer map. A CGNAT address alone does not prove membership.
 	lc, err := s.LocalClient()
 	if err != nil {
