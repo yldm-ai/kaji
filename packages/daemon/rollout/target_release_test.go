@@ -429,7 +429,7 @@ type recorder struct{ has string }
 
 func (*recorder) ID() string   { return "n" }
 func (*recorder) Name() string { return "n" }
-func (n *recorder) Roll(_ context.Context, b Build, _ bool) Result {
+func (n *recorder) Roll(_ context.Context, b Build, _, _ bool) Result {
 	if n.has == b.Version {
 		return Result{Outcome: Current, Version: n.has}
 	}
