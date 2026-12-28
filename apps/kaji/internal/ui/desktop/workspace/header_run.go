@@ -88,7 +88,7 @@ func headerRun(cx *core.Scope, app *state.AppState) core.Node {
 						}
 						var command core.Node
 						if !st.Running {
-							command = core.Text{Content: st.Command, MaxLines: 1, Style: core.Style{FontFamily: ui.Mono, FontSize: 11, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
+							command = core.Text{ContentFunc: func() string { return item().Command }, MaxLines: 1, Style: core.Style{FontFamily: ui.Mono, FontSize: 11, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
 						}
 						return motion.MenuItem{TestID: "ws-run-" + st.ScriptID, TextFunc: func() string { return text(cx, st.Name) }, Icon: icon, Trailing: command, OnSelect: func() {
 							open.Set(false)
