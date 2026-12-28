@@ -4,7 +4,7 @@ import type { Texts } from "./texts";
 // The two public CDNs that a visual may take scripts from (protocol.VisualCSP).
 const CDNS = "https://cdn.jsdelivr.net https://unpkg.com";
 
-// A shared page is somebody else's. Its document and the frame it stands in have origins of their own, and under this policy it has no address to which it could send what a visitor types: pictures come only from the page itself, which is where it is narrower than the policy of the card in Kaji.
+// A shared page is somebody else's. Its document and the frame it stands in have origins of their own, and under this policy it can load nothing but styles, fonts and scripts of the two CDNs: pictures come only from the page itself, which is where it is narrower than the policy of the card in Kaji. No policy stops WebRTC, which browsers leave open to every page with scripts, so the line below the page warns against typing a password.
 const CONTENT_POLICY = [
   "sandbox allow-scripts",
   "default-src 'none'",
@@ -14,7 +14,6 @@ const CONTENT_POLICY = [
   "media-src data:",
   `script-src 'unsafe-inline' ${CDNS}`,
   "connect-src 'none'",
-  "webrtc 'block'",
   "form-action 'none'",
   "base-uri 'none'",
   "frame-ancestors 'none'",

@@ -1,6 +1,6 @@
 const en = {
   lang: "en",
-  madeBy: "Made by a Kaji user",
+  madeBy: "Made by a Kaji user. Never enter a password here.",
   report: "Report",
   passcode: "Passcode",
   open: "Open",
@@ -28,7 +28,7 @@ export type Texts = Widen<typeof en>;
 
 const ja: Texts = {
   lang: "ja",
-  madeBy: "Kaji のユーザーが作成",
+  madeBy: "Kaji のユーザーが作成したページです。パスワードは入力しないでください。",
   report: "報告",
   passcode: "パスコード",
   open: "開く",
@@ -52,7 +52,7 @@ const ja: Texts = {
 
 const zhHans: Texts = {
   lang: "zh-Hans",
-  madeBy: "由 Kaji 用户制作",
+  madeBy: "由 Kaji 用户制作，请勿在此输入密码。",
   report: "举报",
   passcode: "访问码",
   open: "打开",
