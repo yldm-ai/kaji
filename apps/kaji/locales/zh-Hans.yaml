@@ -1403,11 +1403,13 @@ skillsStillWith:
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
-  message: 语音、听写与双工对话
+  message: 听写与朗读
+voiceServiceTitle:
+  message: 语音服务
 voiceSettingsSaved:
   message: 语音设置已保存
 voiceSubtitle:
-  message: 听写提示词并朗读回复。
+  message: 听写后立即发送并朗读回复
 voiceRecognition:
   message: 语音识别
 voiceSystem:
@@ -1425,7 +1427,7 @@ voiceLocalReady:
 voiceLocalUnavailable:
   message: 当前平台不支持本机语音识别。
 voiceModeToggle:
-  message: 双工语音模式（听写自动发送并朗读回复）
+  message: 语音模式
 voiceServerSTTToggle:
   message: 优先使用麦克风 + 服务端 Whisper STT
 voiceSpeechToText:
@@ -1445,17 +1447,17 @@ tunnelsStart:
 tunnelsStop:
   message: 停止隧道
 hubTitle:
-  message: 多机互联与目录同步
+  message: 已连接的主机
 hubSubtitle:
   message: 注册远程 Kaji 守护进程，监控在线状态与延迟并同步工作目录。
 hubAddHost:
   message: 添加主机
 hubProbeAll:
-  message: 全部探测
+  message: 全部检查
 hubHostName:
-  message: 主机名称（如 Mac Studio）
+  message: 主机名称
 hubHostURL:
-  message: 守护进程地址（如 http://100.64.0.2:6767）
+  message: 主机地址
 hubHostsEmpty:
   message: 暂未注册远程主机。
 pushTitle:
@@ -5736,7 +5738,7 @@ browserCopyHostName:
 settingsBrowserTools:
   message: 会话浏览器工具
 settingsBrowserToolsDetail:
-  message: 允许会话通过 browser_* MCP 工具打开、读取和操作浏览器标签页
+  message: 允许会话打开、读取和操作浏览器标签页
 settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
@@ -5800,7 +5802,7 @@ workflowsStatesCount:
 workflowsGateNote:
   message: 备注
 skillsBundleTitle:
-  message: 编排技能
+  message: Kaji 自带的技能
 skillsBundleNotInstalled:
   message: 未安装
 skillsBundleUpToDate:

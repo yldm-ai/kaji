@@ -1403,11 +1403,13 @@ skillsStillWith:
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:
-  message: 音声・ディクテーション・双方向会話
+  message: 音声入力と読み上げ
+voiceServiceTitle:
+  message: 音声サービス
 voiceSettingsSaved:
   message: 音声設定を保存しました
 voiceSubtitle:
-  message: 音声で入力し、返信を読み上げます。
+  message: 音声入力をすぐ送信し、応答を読み上げます
 voiceRecognition:
   message: 音声認識
 voiceSystem:
@@ -1425,7 +1427,7 @@ voiceLocalReady:
 voiceLocalUnavailable:
   message: この環境では端末内の音声認識は利用できません。
 voiceModeToggle:
-  message: 双方向音声モード（自動送信と応答の読み上げ）
+  message: 音声モード
 voiceServerSTTToggle:
   message: マイク＋サーバー Whisper STT を優先
 voiceSpeechToText:
@@ -1445,7 +1447,7 @@ tunnelsStart:
 tunnelsStop:
   message: トンネル停止
 hubTitle:
-  message: ハブ接続ホストとディレクトリ同期
+  message: 接続ホスト
 hubSubtitle:
   message: リモート Kaji デーモンを登録して状態・レイテンシ監視とディレクトリ同期を行います。
 hubAddHost:
@@ -1453,9 +1455,9 @@ hubAddHost:
 hubProbeAll:
   message: すべて確認
 hubHostName:
-  message: ホスト名（例 Mac Studio）
+  message: ホスト名
 hubHostURL:
-  message: デーモン URL（例 http://100.64.0.2:6767）
+  message: ホストのアドレス
 hubHostsEmpty:
   message: 登録済みの接続ホストはありません。
 pushTitle:
@@ -5736,7 +5738,7 @@ browserCopyHostName:
 settingsBrowserTools:
   message: セッション用ブラウザーツール
 settingsBrowserToolsDetail:
-  message: browser_* MCP ツールでセッションがブラウザーのタブを開き、読み取り、操作できるようにします
+  message: セッションがブラウザーのタブを開き、読み取り、操作できるようにします
 settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
@@ -5800,7 +5802,7 @@ workflowsStatesCount:
 workflowsGateNote:
   message: メモ
 skillsBundleTitle:
-  message: オーケストレーションスキル
+  message: Kaji 付属のスキル
 skillsBundleNotInstalled:
   message: 未インストール
 skillsBundleUpToDate:

@@ -180,7 +180,7 @@ func TestRefusedRemovalsSaySo(t *testing.T) {
 		page              func(*core.Scope, *state.AppState) core.Node
 	}{
 		{"profile", protocol.MsgProfileDeleteReq, "label:Delete", settingsProfilesAndSkills},
-		{"tunnel", protocol.MsgTunnelStopReq, "text:Stop Tunnel", settingsTunnelsAndHub},
+		{"tunnel", protocol.MsgTunnelStopReq, "text:Stop tunnel", settingsTunnelsAndHub},
 		{"host", protocol.MsgHubRemoveReq, "label:Delete", settingsTunnelsAndHub},
 		{"device", protocol.MsgPushUnregisterReq, "label:Delete", settingsTunnelsAndHub},
 		{"run", protocol.MsgWorkflowCancelReq, "text:Cancel", func(cx *core.Scope, s *state.AppState) core.Node {

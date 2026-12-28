@@ -128,6 +128,11 @@ func settingsCardRow(node core.Node) (core.Node, core.Points) {
 	case prefsui.SettingsLine:
 		return n, n.Edge()
 	case motion.Button:
+		if len(n.Children) == 1 {
+			if _, ok := n.Children[0].(motion.FormRow); ok {
+				return n, phone.Inset
+			}
+		}
 		n.Style.Padding.Left, n.Style.Padding.Right, n.Style.CornerRadius = phone.Inset, phone.Inset, 0
 		return n, phone.Inset
 	case dragdrop.Target:
@@ -254,7 +259,7 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		}
 	case core.View:
 		// Several controls have no room beside a text, but a row that opens something only marks how things stand there.
-		if len(c.Children) > 1 && r.OnPress == nil {
+		if len(c.Children) > 1 && r.OnPress == nil && !settingsIconAndSwitch(c) {
 			if r.Value != nil {
 				row.Value, detail = nil, settingsJoined(r.Value, detail)
 			}
@@ -281,7 +286,7 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 	}
 	if sw, ok := control.(motion.Switch); ok && strings.HasPrefix(sw.TestID, "skills-bundle-toggle-") {
 		row.DetailLines = 2
-	} else if _, ok := control.(motion.Badge); ok {
+	} else if _, ok := control.(motion.State); ok {
 		row.DetailLines = 2
 	}
 	row.Detail = detail
@@ -294,6 +299,16 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		return core.View{TestID: wrap, Children: []core.Node{row}}
 	}
 	return row
+}
+
+// settingsIconAndSwitch reports two controls a phone has room for beside a text: what opens a thing's settings and its switch.
+func settingsIconAndSwitch(v core.View) bool {
+	if len(v.Children) != 2 {
+		return false
+	}
+	_, icon := v.Children[0].(motion.IconButton)
+	_, on := v.Children[1].(motion.Switch)
+	return icon && on
 }
 
 // settingsJoined is a row's value and its second line as one.

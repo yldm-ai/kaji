@@ -22,25 +22,20 @@ import (
 )
 
 func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
-	colors := ui.ColorsOf(cx)
 	tasks := motion.FormSection{
 		TitleFunc: func() string { return locales.IntegrationsTaskTitle(cx) },
 		Children: []core.Node{
-			settingItem(cx, app, "integrations.github-issues", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
-				theme.Textf(func() string { return "GitHub Issues" }, 14, ui.Semibold, colors.Text),
-				theme.Textf(func() string { return locales.IntegrationsGithubDetail(cx) }, 12.5, ui.Regular, colors.Muted),
-				settingsGitHubAccounts(cx, app),
-			}}),
-			settingItem(cx, app, "integrations.linear", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
-				theme.Textf(func() string { return "Linear" }, 14, ui.Semibold, colors.Text),
-				theme.Textf(func() string { return locales.IntegrationsLinearDetail(cx) }, 12.5, ui.Regular, colors.Muted),
-				motion.Action{TestID: "settings-linear-refresh", TextFunc: func() string { return locales.IntegrationsLinearRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
-			}}),
-			settingItem(cx, app, "integrations.jira", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
-				theme.Textf(func() string { return "Jira" }, 14, ui.Semibold, colors.Text),
-				theme.Textf(func() string { return locales.IntegrationsJiraDetail(cx) }, 12.5, ui.Regular, colors.Muted),
-				motion.Action{TestID: "settings-jira-refresh", TextFunc: func() string { return locales.IntegrationsJiraRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
-			}}),
+			settingItem(cx, app, "integrations.github-issues", settingsGitHubAccounts(cx, app)),
+			settingItem(cx, app, "integrations.linear", motion.FormRow{
+				Title:      "Linear",
+				DetailFunc: func() string { return locales.IntegrationsLinearDetail(cx) },
+				Control:    motion.Action{TestID: "settings-linear-refresh", TextFunc: func() string { return locales.IntegrationsLinearRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshLinearIssues},
+			}),
+			settingItem(cx, app, "integrations.jira", motion.FormRow{
+				Title:      "Jira",
+				DetailFunc: func() string { return locales.IntegrationsJiraDetail(cx) },
+				Control:    motion.Action{TestID: "settings-jira-refresh", TextFunc: func() string { return locales.IntegrationsJiraRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: app.RefreshJiraIssues},
+			}),
 		},
 	}
 	if app.Cloudflare == nil {
@@ -49,7 +44,7 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{tasks, settingsCloudflare(cx, app)}
 }
 
-// settingsGitHubAccounts lists the GitHub hosts the active host's gh is signed in to, and the command that signs in to the others.
+// settingsGitHubAccounts is the row of GitHub Issues with the GitHub hosts the active host's gh is signed in to, and the command that signs in to the others.
 func settingsGitHubAccounts(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	accounts := core.NewSignal[*protocol.ForgeAccounts](cx, nil)
@@ -78,7 +73,7 @@ func settingsGitHubAccounts(cx *core.Scope, app *state.AppState) core.Node {
 	line := func(text func() string, color func() core.Color) core.Node {
 		return theme.Textf(text, 12.5, ui.Regular, color)
 	}
-	return core.Group{
+	below := core.View{Style: core.Style{Gap: 4, Margin: core.Edges{Top: 4}}, Children: []core.Node{
 		core.Show{When: func() bool { return failure.Get() != "" }, Then: func(cx *core.Scope) core.Node { return line(failure.Get, colors.Danger) }},
 		core.Show{When: func() bool { a := accounts.Get(); return a != nil && !a.CLIInstalled }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "settings-github-missing", Children: []core.Node{line(func() string { return locales.ForgeCliNotInstalled(cx, def.CLI) }, colors.Text)}}
@@ -110,7 +105,12 @@ func settingsGitHubAccounts(cx *core.Scope, app *state.AppState) core.Node {
 				}},
 			}}
 		}),
-		motion.Action{TestID: "settings-github-refresh", TextFunc: func() string { return locales.ExplorerRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: load},
+	}}
+	return motion.FormRow{
+		Title:      "GitHub Issues",
+		DetailFunc: func() string { return locales.IntegrationsGithubDetail(cx) },
+		Below:      below,
+		Control:    motion.Action{TestID: "settings-github-refresh", TextFunc: func() string { return locales.ExplorerRefresh(cx) }, Icon: lucide.RefreshCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: load},
 	}
 }
 
@@ -691,10 +691,12 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 						return speechSiteSummary(cx, app.SpeechStatus.Get())
 					},
 				},
-				motion.FormRow{
-					TitleFunc: func() string { return locales.VoiceTextToSpeech(cx) },
-					Value:     func() string { return speechEngineName(cx, app.SpeechStatus.Get().TTSProvider) },
-				},
+				core.Show{When: func() bool { return app.SpeechStatus.Get().TTSProvider != "" }, Then: func(cx *core.Scope) core.Node {
+					return motion.FormRow{
+						TitleFunc: func() string { return locales.VoiceTextToSpeech(cx) },
+						Value:     func() string { return speechEngineName(cx, app.SpeechStatus.Get().TTSProvider) },
+					}
+				}},
 				motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceTestTTS(cx) },
 					Control: core.View{
@@ -719,7 +721,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 		hostSettings(cx, app, motion.FormSection{
-			Title: "OpenAI / Whisper",
+			TitleFunc: func() string { return locales.VoiceServiceTitle(cx) },
 			Children: []core.Node{
 				settingItem(cx, app, "voice.stt-endpoint", motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceSTTEndpoint(cx) },
@@ -894,7 +896,7 @@ func localSpeechModelsSection(cx *core.Scope, app *state.AppState) core.Node {
 									When: func() bool { return item().Status == "installed" },
 									Then: func(cx *core.Scope) core.Node {
 										return core.Group{
-											motion.Badge{TextFunc: func() string {
+											motion.State{TextFunc: func() string {
 												if item().InUse {
 													return locales.VoiceModelInUse(cx)
 												}
@@ -913,7 +915,7 @@ func localSpeechModelsSection(cx *core.Scope, app *state.AppState) core.Node {
 										return core.Show{
 											When: func() bool { return item().Status == "downloading" },
 											Then: func(cx *core.Scope) core.Node {
-												return motion.Badge{TextFunc: func() string {
+												return motion.State{TextFunc: func() string {
 													m := item()
 													pct := 0
 													if m.TotalBytes > 0 {
@@ -1108,11 +1110,11 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children: []core.Node{motion.Input{
-							TestID:          "hub-host-name-input",
-							Value:           hostName.Get,
-							OnChange:        hostName.Set,
-							PlaceholderFunc: func() string { return locales.HubHostName(cx) },
-							LabelFunc:       func() string { return locales.HubHostName(cx) },
+							TestID:      "hub-host-name-input",
+							Value:       hostName.Get,
+							OnChange:    hostName.Set,
+							Placeholder: "Mac Studio",
+							LabelFunc:   func() string { return locales.HubHostName(cx) },
 						}},
 					},
 				}),
@@ -1121,11 +1123,11 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
 						Children: []core.Node{motion.Input{
-							TestID:          "hub-host-url-input",
-							Value:           hostURL.Get,
-							OnChange:        hostURL.Set,
-							PlaceholderFunc: func() string { return locales.HubHostURL(cx) },
-							LabelFunc:       func() string { return locales.HubHostURL(cx) },
+							TestID:      "hub-host-url-input",
+							Value:       hostURL.Get,
+							OnChange:    hostURL.Set,
+							Placeholder: "http://100.64.0.2:6767",
+							LabelFunc:   func() string { return locales.HubHostURL(cx) },
 						}},
 					},
 				},
@@ -1176,7 +1178,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 											Control: core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 												Children: []core.Node{
-													motion.Badge{TextFunc: func() string { return item().Status }},
+													motion.State{TextFunc: func() string { return item().Status }},
 													motion.IconButton{
 														Icon:      lucide.Trash,
 														Size:      24,

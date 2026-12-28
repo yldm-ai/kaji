@@ -141,7 +141,7 @@ func settingsDiscoveredSkills(cx *core.Scope, app *state.AppState) core.Node {
 										return theme.Textf(below, 11.5, ui.Regular, colors.Muted)
 									}},
 									Control: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-										motion.Badge{TextFunc: func() string { return skillSource(cx, item().Source) }},
+										motion.State{TextFunc: func() string { return skillSource(cx, item().Source) }},
 										core.Show{When: func() bool { return skillText(item().Content) != "" }, Then: func(cx *core.Scope) core.Node {
 											return motion.IconButton{TestID: "skill-read-" + core.Untracked(cx, item).ID, Icon: lucide.BookOpen, Size: 24, LabelFunc: func() string { return locales.SkillsRead(cx, item().Name) }, OnPress: func() {
 												now := core.Untracked(cx, item)
@@ -357,7 +357,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "settings-bundled-skills",
 				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Padding: core.Symmetric(10, 12), Gap: 8},
 				Children: []core.Node{
-					motion.Badge{TextFunc: stateText, VariantFunc: stateVariant},
+					motion.State{TextFunc: stateText, VariantFunc: stateVariant},
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 6},
 						Children: []core.Node{
