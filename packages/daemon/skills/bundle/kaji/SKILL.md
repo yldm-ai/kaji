@@ -108,7 +108,7 @@ kaji skill status | install | uninstall
 
 ## Run commands
 
-The scripts of a workspace are the run commands the user starts from the Scripts pane. Declare them in `kaji.yaml` at the root of the workspace and keep them right: update the file when you add, rename or remove a command, move a server to another port, or find an entry that no longer works. Leave the file's other sections alone.
+The scripts of a workspace are the run commands the user starts from the Scripts pane. Declare them in `kaji.yaml` at the root of the workspace and keep them right: update the file when you add, rename or remove a command, move a server to another port, or find an entry that no longer works. Leave the file's other sections alone. Without a script in it, Kaji offers what the project declares: the scripts of `package.json`, the targets of the Makefile, and the usual commands of cargo and go. The first script you add replaces those.
 
 ```yaml
 scripts:

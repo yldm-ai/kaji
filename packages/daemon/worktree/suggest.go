@@ -61,20 +61,28 @@ func SuggestSetup(dir string, shared []string) (string, error) {
 	return strings.Join(commands, " && "), nil
 }
 
-// nodeInstall is the install command of the package manager a package.json is used with: that of its lockfile, or the one it names, or npm.
+// nodeInstall is the install command of the package manager a package.json is used with.
 func nodeInstall(dir string, files map[string]bool) string {
-	switch {
-	case !files["package.json"]:
+	if !files["package.json"] {
 		return ""
-	case files["bun.lock"], files["bun.lockb"]:
-		return "bun install --frozen-lockfile"
-	case files["pnpm-lock.yaml"]:
-		return "pnpm install --frozen-lockfile"
-	case files["yarn.lock"]:
-		// The switch that keeps to the lockfile differs between Yarn 1 and later ones.
-		return "yarn install"
-	case files["package-lock.json"], files["npm-shrinkwrap.json"]:
+	}
+	switch manager := PackageManager(dir); {
+	case manager == "bun" && (files["bun.lock"] || files["bun.lockb"]), manager == "pnpm" && files["pnpm-lock.yaml"]:
+		return manager + " install --frozen-lockfile"
+	case manager == "npm" && (files["package-lock.json"] || files["npm-shrinkwrap.json"]):
 		return "npm ci"
+	default:
+		// The switch that keeps to the lockfile differs between Yarn 1 and later ones.
+		return manager + " install"
+	}
+}
+
+// PackageManager is the one that the package.json in dir is used with, one of bun, pnpm, yarn and npm: that of its lockfile, or the one it names, or npm.
+func PackageManager(dir string) string {
+	for _, lock := range NodeLockfiles {
+		if info, err := os.Stat(filepath.Join(dir, lock.File)); err == nil && !info.IsDir() {
+			return lock.Manager
+		}
 	}
 	var manifest struct {
 		PackageManager string `json:"packageManager"`
@@ -87,9 +95,14 @@ func nodeInstall(dir string, files map[string]bool) string {
 	}
 	manager, _, _ := strings.Cut(manifest.PackageManager, "@")
 	if slices.Contains([]string{"bun", "pnpm", "yarn"}, manager) {
-		return manager + " install"
+		return manager
 	}
-	return "npm install"
+	return "npm"
+}
+
+// NodeLockfiles are the lockfiles that tell a package manager, the deciding one first.
+var NodeLockfiles = []struct{ File, Manager string }{
+	{"bun.lock", "bun"}, {"bun.lockb", "bun"}, {"pnpm-lock.yaml", "pnpm"}, {"yarn.lock", "yarn"}, {"package-lock.json", "npm"}, {"npm-shrinkwrap.json", "npm"},
 }
 
 // pythonInstall installs into the project's own environment, never into the Python of the system.
