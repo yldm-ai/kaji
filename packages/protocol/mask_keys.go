@@ -67,7 +67,7 @@ func randomPart(s string) bool {
 // keyBegins and privateKeyBegins find a key that the end of a text cuts, before MaskKeys knows it by its shape.
 var (
 	keyBegins        = regexp.MustCompile(`(?:^|[.:])((?:sk-|[sr]k_(?:live|test)_|xox[abeoprs]-|gh[opsur]_|github_pat_|glpat-|lin_api_|AKIA|ASIA|AIza|npm_|hf_|[0-9]{8,10}:AA|eyJ)[A-Za-z0-9_.-]*)$`)
-	privateKeyBegins = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*(?:-{0,4}|PRIVATE KEY-----[A-Za-z0-9+/=\s]*(?:-{0,5}|-----END [A-Z0-9 ]*-{0,4}))$`)
+	privateKeyBegins = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*(?:-{0,4}|PRIVATE KEY-----[A-Za-z0-9+/=\s]*(?:-{0,5}|-----(?:E|EN|END|END [A-Z0-9 ]*-{0,4})))$`)
 )
 
 // MaskGrowingText is MaskKeys for a text that is still being written. A word at its end that may become a key, and a private key without its last line, are left out until the rest is there.
