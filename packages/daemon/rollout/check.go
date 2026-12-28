@@ -25,6 +25,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -177,7 +178,15 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer func(dir string) {
+		// A compiler that was stopped a moment ago may still write its last file.
+		for range 50 {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}(dir)
 	// Go sees the physical directory, also when the work directory is behind a symlink.
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return err
@@ -245,6 +254,8 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	runIn := func(runEnv []string, dir string, answer *gitbin.Answer, name string, args ...string) error {
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Dir, cmd.Env = dir, runEnv
+		// The go command starts compilers, which must not outlive a check that ended early.
+		procgroup.KillOnCancel(cmd)
 		// What a test left running must not hold the rollout up. The go command waits as long.
 		cmd.WaitDelay = time.Minute
 		return runKept(cmd, answer)

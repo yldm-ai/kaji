@@ -17,6 +17,7 @@ Three callers also took a failed `git status` for a clean checkout: the base of 
 - The base of a swarm, a restack and its undo stop when git status fails.
 - The marks of the file tree read at most 64 MB, about half a million changed files. With more the tree shows no marks, as it does when git status fails, because the marks are an extra of the tree and it asks every few seconds.
 - The check of a commit before a rollout keeps the first and the last 4 MB of each output of the programs it runs. Only their time was limited, so a test that prints in a loop filled the memory of the computer that rolls out for up to 15 minutes. A list of packages or tests is read whole up to 256 MB, and a longer one fails the check, since the rest would go untested.
+- The same check ends the compilers together with the go command that started them. Only the go command was stopped when a check ended early, so a compiler could go on writing and the folder of the check stayed behind (seen in 2 of 6 runs of `TestCheckRunsTheTestsOfACommit` on a busy computer).
 - Where only a text is made from the changes, such as a commit message, a sentence takes the place of a patch that is too long, and the list of files stays. A diff on screen shows the file as too large.
 
 ## Alternatives considered
