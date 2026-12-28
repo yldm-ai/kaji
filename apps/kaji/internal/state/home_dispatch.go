@@ -163,7 +163,10 @@ func (h *HomeState) takeDispatchFor(explicit string) (HomeDispatch, bool) {
 		r.BaseBranch = cmp.Or(b.Branches[key], p.DefaultBranch)
 	}
 	if r.Count > 1 {
-		all := s.Workspaces.GetUntracked()
+		var all []protocol.Workspace
+		if other, _ := SplitRemoteHostKey(p.ID); other == "" {
+			all = s.Workspaces.GetUntracked()
+		}
 		r.BaseWorkspaceID = projectBaseWorkspace(all, p.Path)
 		for _, w := range all {
 			if w.ID == r.BaseWorkspaceID {
@@ -392,6 +395,8 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 	h.running.Set(active)
 	generation := h.interaction
 	incompatible := errors.New(locales.DaemonUpdateIncompatible(s.Scope))
+	call := s.callFor(r.HostID, r.ProjectID)
+	other, project := SplitRemoteHostKey(r.ProjectID)
 	go func() {
 		var one protocol.CreateWorkspaceResponse
 		var arena protocol.ArenaLaunchResponse
@@ -400,7 +405,7 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 		if r.Automatic {
 			timeout = max(timeout, protocol.PlacedWorktreeTimeout)
 		}
-		err := s.callOnHost(r.HostID, timeout, func(ctx context.Context, cl *client.Client) error {
+		err := call(timeout, func(ctx context.Context, cl *client.Client) error {
 			var err error
 			if r.BotID != "" && !cl.ServerInfo().Features.BotSessions {
 				return incompatible
@@ -423,7 +428,7 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 						placement.HostRules = protocol.OnlyOn(r.Target)
 					}
 				}
-				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{BotID: r.BotID, Placement: placement, InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: r.ProjectID, Cwd: r.Path, CreateWorktree: r.Worktree, BaseBranch: r.BaseBranch, InitialSession: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
+				one, err = cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{BotID: r.BotID, Placement: placement, InitialAttachments: r.Attachments, IdempotencyKey: r.Key, Subscribe: true, ProjectID: project, Cwd: r.Path, CreateWorktree: r.Worktree, BaseBranch: r.BaseBranch, InitialSession: &cfg, InitialPrompt: strings.TrimSpace(r.Text)})
 			}
 			return err
 		})
@@ -452,6 +457,13 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 			}
 			h.save(b)
 			if s.ActiveHostID.GetUntracked() != r.HostID {
+				return
+			}
+			if other != "" {
+				if len(arena.Lanes) > 0 {
+					one.Workspace.ID = arena.Lanes[0].Workspace.ID
+				}
+				s.notifyPlaced(protocol.PlacedHost{ID: other, Name: s.RemoteHostName(other)}, one.Workspace.ID)
 				return
 			}
 			if one.Host != nil {

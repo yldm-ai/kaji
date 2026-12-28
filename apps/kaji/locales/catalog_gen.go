@@ -6018,11 +6018,11 @@ const (
 	textPhoneListResize
 	textPhoneTeam
 	textPhWorkHost
+	textPhOtherComputers
 	textPhWorkHostOnlyHere
 	textPhHostsEmpty
 	textPhHostsEmptyDetail
 	textPhHostCurrent
-	textPhHostSwitch
 	textPhHostStart
 	textPhHostLastMinute
 	textPhHostTasks
@@ -10574,11 +10574,11 @@ var keyOfText = [numTexts]string{
 	"phoneListResize",
 	"phoneTeam",
 	"phWorkHost",
+	"phOtherComputers",
 	"phWorkHostOnlyHere",
 	"phHostsEmpty",
 	"phHostsEmptyDetail",
 	"phHostCurrent",
-	"phHostSwitch",
 	"phHostStart",
 	"phHostLastMinute",
 	"phHostTasks",
@@ -15128,11 +15128,11 @@ Hide the list
 Change the width of the list
 Team
 Runs on
+On other computers
 This project has no Git repository, so its sessions run on the computer it is on.
 No hosts yet
 Add a computer that runs Kaji to see its load and give it work.
 Current host
-Switch to this host
 Start a session here
 Last minute
 Automatic tasks
@@ -19682,11 +19682,11 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 一覧の幅を変更
 チーム
 実行するコンピュータ
+ほかのコンピュータ
 このプロジェクトはGitリポジトリではないため、置かれているコンピュータでのみ実行できます。
 ホストはまだありません
 Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。
 現在のホスト
-このホストに切り替える
 ここでセッションを開始
 直近 1 分
 自動タスク
@@ -24236,11 +24236,11 @@ Dock 图标
 调整列表宽度
 团队
 在哪台运行
+在其他电脑上
 此项目不是 Git 仓库，只能在它所在的电脑上运行。
 还没有主机
 添加一台运行 Kaji 的电脑，即可查看负载并分配工作。
 当前主机
-切换到此主机
 在此开始会话
 最近 1 分钟
 自动任务
@@ -94408,6 +94408,13 @@ func PhWorkHost(cx *core.Scope) string { return textFor(cx, textPhWorkHost) }
 // PhWorkHost is the package's PhWorkHost in the language of msgs.
 func (msgs Messages) PhWorkHost() string { return msgs.text(textPhWorkHost) }
 
+// PhOtherComputers says "On other computers"
+// in the language the app shows under cx.
+func PhOtherComputers(cx *core.Scope) string { return textFor(cx, textPhOtherComputers) }
+
+// PhOtherComputers is the package's PhOtherComputers in the language of msgs.
+func (msgs Messages) PhOtherComputers() string { return msgs.text(textPhOtherComputers) }
+
 // PhWorkHostOnlyHere says "This project has no Git repository, so its sessions run on the computer it is on."
 // in the language the app shows under cx.
 func PhWorkHostOnlyHere(cx *core.Scope) string { return textFor(cx, textPhWorkHostOnlyHere) }
@@ -94435,13 +94442,6 @@ func PhHostCurrent(cx *core.Scope) string { return textFor(cx, textPhHostCurrent
 
 // PhHostCurrent is the package's PhHostCurrent in the language of msgs.
 func (msgs Messages) PhHostCurrent() string { return msgs.text(textPhHostCurrent) }
-
-// PhHostSwitch says "Switch to this host"
-// in the language the app shows under cx.
-func PhHostSwitch(cx *core.Scope) string { return textFor(cx, textPhHostSwitch) }
-
-// PhHostSwitch is the package's PhHostSwitch in the language of msgs.
-func (msgs Messages) PhHostSwitch() string { return msgs.text(textPhHostSwitch) }
 
 // PhHostStart says "Start a session here"
 // in the language the app shows under cx.

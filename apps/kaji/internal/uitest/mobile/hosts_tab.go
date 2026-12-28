@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	mobileui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
@@ -136,7 +137,7 @@ func MobileHostsTab(t *testing.T) {
 				app.Settle()
 			}
 			fits(t, app, tc.width, "id:host-start", "id:host-settings", "id:btn-mobile-back")
-			for _, sel := range []string{"id:host-switch", "id:host-reconnect", "id:host-gone"} {
+			for _, sel := range []string{"id:host-reconnect", "id:host-gone"} {
 				if app.Exists(sel) {
 					t.Errorf("the page of the current computer has %s", sel)
 				}
@@ -164,17 +165,15 @@ func MobileHostsTab(t *testing.T) {
 			app.WaitFor("id:tab-bar", 5*time.Second)
 			fixture.TabSelected(t, app, "tab-hosts")
 
-			// 4. A linked computer is opened through the current one. It has no settings, as it is not paired.
+			// 4. Work starts on a linked computer too. It has no settings, as it is not paired.
 			app.Press(card(links.build))
 			app.WaitFor("id:host-page", 3*time.Second)
 			hostReads(app, "id:host-chart-")
-			for _, sel := range []string{"id:host-start", "id:host-settings"} {
-				if app.Exists(sel) {
-					t.Errorf("the page of a linked computer has %s", sel)
-				}
+			if app.Exists("id:host-settings") {
+				t.Error("the page of a linked computer has settings")
 			}
-			if !app.Exists("id:host-switch") {
-				t.Error("the page of a linked computer does not offer to go to it")
+			if !app.Exists("id:host-start") {
+				t.Error("the page of a linked computer does not start work on it")
 			}
 			shot("linked")
 			app.Back()
@@ -189,7 +188,7 @@ func MobileHostsTab(t *testing.T) {
 	}
 }
 
-// MobileHostSwitch leaves the current computer for another paired one from its page, and tells of one that is removed while its page shows.
+// MobileHostSwitch starts work on another paired computer from its page, which goes there as it has no project yet, and tells of one that is removed while its page shows.
 func MobileHostSwitch(t *testing.T) {
 	app, st, _ := startHostsTab(t, 390, 844, state.BootOptions{}, nil)
 	studio, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
@@ -198,7 +197,10 @@ func MobileHostSwitch(t *testing.T) {
 	}
 	t.Cleanup(func() { studio.Close() })
 	pair := func(hosts ...state.HostEntry) {
-		app.Post(func() { st.Hosts.Set(append(append([]state.HostEntry(nil), st.Hosts.GetUntracked()...), hosts...)) })
+		app.Post(func() {
+			st.Hosts.Set(append(append([]state.HostEntry(nil), st.Hosts.GetUntracked()...), hosts...))
+			st.SyncBackgroundHosts()
+		})
 		app.Settle()
 	}
 	pair(state.HostEntry{ID: "studio", Name: "Studio", URL: studio.WSURL()}, state.HostEntry{ID: "attic", Name: "Attic", URL: "ws://127.0.0.1:1/ws"})
@@ -206,7 +208,7 @@ func MobileHostSwitch(t *testing.T) {
 	app.WaitFor("id:host-card-attic", 5*time.Second)
 	app.ScrollIntoView("id:host-card-attic")
 	app.Press("id:host-card-attic")
-	app.WaitFor("id:host-switch", 5*time.Second)
+	app.WaitFor("id:host-settings", 5*time.Second)
 	app.Settle()
 	app.Screenshot("hosts-tab/other")
 	app.Post(func() {
@@ -220,15 +222,15 @@ func MobileHostSwitch(t *testing.T) {
 
 	app.ScrollIntoView("id:host-card-studio")
 	app.Press("id:host-card-studio")
-	app.WaitFor("id:host-switch", 5*time.Second)
-	app.Press("id:host-switch")
+	app.WaitUntil(20*time.Second, func() bool { app.Advance(time.Second); return app.Exists("id:host-start") })
+	app.Press("id:host-start")
 	app.WaitUntil(20*time.Second, func() bool {
 		app.Advance(time.Second)
 		return fixture.ReadState(app, func() bool { return st.ActiveHostID.Get() == "studio" && st.ConnStatus.Get() == "connected" })
 	})
 }
 
-// MobileFleetFromHeader looks at the fleet of a phone that is paired with one computer, chooses another one for the next session, which leaves the app where it is, and goes to that one from its page.
+// MobileFleetFromHeader looks at the fleet of a phone that is paired with one computer from the top of its first page, there and while the app shows another computer.
 func MobileFleetFromHeader(t *testing.T) {
 	app, st, links := startHostsTab(t, 390, 844, state.BootOptions{}, nil)
 	connected := func(id string) {
@@ -248,15 +250,17 @@ func MobileFleetFromHeader(t *testing.T) {
 	app.WaitFor("id:host-card-"+links.build, 5*time.Second)
 	app.Settle()
 
-	app.ScrollIntoView("id:host-card-" + links.build)
-	app.Press("id:host-card-" + links.build)
-	app.WaitFor("id:host-switch", 5*time.Second)
-	app.Settle()
-	app.Press("id:host-switch")
+	// Work on it brings the app there.
+	app.Post(func() {
+		for _, h := range st.Computers() {
+			if h.ID == links.build {
+				hostview.Connect(st, h)
+			}
+		}
+	})
 	connected(links.build)
 	app.Resize(320, 700)
 	app.Settle()
-	app.Back()
 	fixture.PressMobileTab(app, "tab-control")
 	// Computers at a loopback address are not shared in a fleet, but the paired one leads to them all.
 	app.WaitFor("id:home-host >> text:2", 5*time.Second)

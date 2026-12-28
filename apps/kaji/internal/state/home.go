@@ -1496,13 +1496,17 @@ func (h *HomeState) Offers(id string) bool {
 // Project returns the current or last saved selection on this host, falling
 // back to the most recently active project and then the first project.
 func (h *HomeState) Project() *protocol.Project {
-	projects := h.app.Projects.Get()
-	if len(projects) == 0 {
-		return nil
-	}
 	id := h.project.Get()
 	if id == "" {
 		id = h.dispatches.Get().Selected[h.app.ActiveHostID.Get()]
+	}
+	if _, p, ok := h.app.elsewhere(id); ok {
+		p.ID = id
+		return &p
+	}
+	projects := h.app.Projects.Get()
+	if len(projects) == 0 {
+		return nil
 	}
 	if id != "" {
 		for i := range projects {
@@ -1575,6 +1579,9 @@ func (h *HomeState) CanPlace() bool {
 		return false
 	}
 	p := h.Project()
+	if _, away := h.Elsewhere(); away {
+		return false
+	}
 	return p != nil && p.IsGitRepo && slices.ContainsFunc(h.app.HubHosts.Get(), func(c protocol.ConnectedHost) bool { return !c.Disabled })
 }
 
@@ -1590,7 +1597,10 @@ func (h *HomeState) Placed() bool {
 }
 
 // Away reports whether the next task runs on another host than the active one, or may, where the bots of this one cannot follow it (tracked).
-func (h *HomeState) Away() bool { return h.Placed() }
+func (h *HomeState) Away() bool {
+	_, elsewhere := h.Elsewhere()
+	return elsewhere || h.Placed()
+}
 
 // Target is the serverId of the host that the next task is passed on to because the user chose it, "" while the daemon chooses or the task stays on the active host (tracked).
 func (h *HomeState) Target() string {
@@ -1600,8 +1610,22 @@ func (h *HomeState) Target() string {
 	return ""
 }
 
-// SendTo starts the next task on the host with this serverId. The app stays where it is: the active host passes the task on, as it does to one that it chooses itself. Another host needs the task to have its own worktree.
+// SendTo starts the next task on the host with this serverId. The app stays where it is: the active host passes the task on, as it does to one that it chooses itself, which needs the task to have its own worktree. A task that it cannot pass on goes to a project of that host (ProjectOn).
 func (h *HomeState) SendTo(server string) {
+	var placed bool
+	var project string
+	h.app.Scope.Untrack(func() {
+		if placed = h.PlacedOn(server); !placed {
+			project = h.ProjectOn(server, h.Project())
+		}
+	})
+	if !placed {
+		h.target.Set("")
+		if project != "" {
+			h.MoveTo(project)
+		}
+		return
+	}
 	h.target.Set(server)
 	if server != h.app.ServerInfo.GetUntracked().ServerID {
 		h.SetWorktree(true)

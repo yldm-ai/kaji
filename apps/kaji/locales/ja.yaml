@@ -9722,6 +9722,8 @@ phComputersOnline:
   message: "{count}台オンライン"
 phWorkHost:
   message: "実行するコンピュータ"
+phOtherComputers:
+  message: "ほかのコンピュータ"
 phWorkHostOnlyHere:
   message: "このプロジェクトはGitリポジトリではないため、置かれているコンピュータでのみ実行できます。"
 phHostsEmpty:
@@ -9730,8 +9732,6 @@ phHostsEmptyDetail:
   message: "Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。"
 phHostCurrent:
   message: "現在のホスト"
-phHostSwitch:
-  message: "このホストに切り替える"
 phHostStart:
   message: "ここでセッションを開始"
 phHostLastMinute:

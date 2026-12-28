@@ -95,7 +95,7 @@ func TestOnboardingAgentPreferences(t *testing.T) {
 // "Default" on Home leaves the model to the agent, for the sessions after it too, and a model takes its own thinking level along.
 func TestHomeGoesBackToTheDefaultModel(t *testing.T) {
 	s := newComposerTestState(mapBackend{})
-	h := &HomeState{app: s, Config: core.NewSignalFunc(s.Scope, protocol.SessionConfig{}, nil)}
+	h := &HomeState{app: s, project: core.NewSignal(s.Scope, "p-shop"), Config: core.NewSignalFunc(s.Scope, protocol.SessionConfig{}, nil)}
 	s.Chat.remember("codex", "small", "plan", "low", protocol.ProjectAgent{})
 	s.Chat.remember("codex", "large", "plan", "high", protocol.ProjectAgent{})
 	h.SetProvider("codex")
