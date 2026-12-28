@@ -18,6 +18,7 @@ type typedAtARequest struct {
 
 func startTypedAtARequest(t *testing.T) *typedAtARequest {
 	app, s, d := startSurfaceApp(t)
+	s.ConnStatus.Set("connected") // no answer goes out before
 	s.SelectedWorkspaceID.Set("a")
 	s.SelectedSessionID.Set("session-a")
 	app.Settle()
@@ -92,6 +93,8 @@ func TestTextWrittenAtARequestDeniesIt(t *testing.T) {
 	if got := x.s.ComposerDraft.GetUntracked(); got != "" {
 		t.Fatalf("the message box still holds %q", got)
 	}
+	x.waits("p2")
+	x.Advance(2 * time.Second)
 	x.s.UpdateComposerDraft("use make clean")
 	x.press()
 	x.went(t, "the text was written at the request", 1, 1)
@@ -116,6 +119,8 @@ func TestAHeldTalkDoesNotDenyARequestThatCameMeanwhile(t *testing.T) {
 	x.press()
 	x.went(t, "the request came while they spoke", 1, 0)
 
+	x.waits("p1")
+	x.Advance(5 * time.Second)
 	x.s.newDictationDraft()
 	x.Advance(5 * time.Second)
 	x.s.AppendDictated("use make clean")

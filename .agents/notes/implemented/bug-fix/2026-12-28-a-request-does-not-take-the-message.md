@@ -8,7 +8,7 @@ While a permission waits, sending the composer's text denies it with the text as
 
 ## Decision
 
-`state.RequestReason` says for one message box whether its text is about the request on show. The text is a reason only when the user began it in an empty box while that very request had been on show for a second. Anything else is a message: it is sent or queued as always, and the request stays unanswered. The rule is decided when the text begins, not when it is sent, because that is when the user knows what they are writing. The composer, the reply box of Home and the phone's composer each have one; dictated and spoken text counts from the moment the user starts to speak.
+`state.RequestReason` says for one message box whether its text is about the request on show. The text is a reason only when the user began it in an empty box while that very request had been on show for a second. Anything else is a message: it is sent or queued as always, and the request stays unanswered. The rule is decided when the text begins, not when it is sent, because that is when the user knows what they are writing. A reason the host did not take returns to the box and stays the reason for its request. The composer, the reply box of Home and the phone's composer each have one; dictated and spoken text counts from the moment the user starts to speak.
 
 A card that came by itself takes no key for half a second. A key that arrives in that time is swallowed and starts the time again, so that a key held down answers nothing. A card the user goes to with the stepper, the palette or a press takes keys at once. Home's list does the same for the card that follows an answered one.
 

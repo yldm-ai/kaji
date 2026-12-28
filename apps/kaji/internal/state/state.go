@@ -2940,6 +2940,7 @@ func (s *AppState) resolveLocalPermission(req protocol.PermissionResponseRequest
 				s.mu.Unlock()
 				if message != "" {
 					s.Chat.RestoreDraft(draft, message, nil)
+					s.resumeReason(draft, permID, message)
 				}
 				if s.ActiveHostID.GetUntracked() == host {
 					restore()

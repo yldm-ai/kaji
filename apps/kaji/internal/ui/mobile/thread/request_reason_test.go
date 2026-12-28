@@ -18,6 +18,7 @@ func TestPhoneMessageDoesNotDenyARequest(t *testing.T) {
 	s.Type("id:session-composer-input", "fix the te")
 	session.Sequence++
 	session.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "p", SessionID: "a", ToolName: "Bash", Command: "rm -rf build", CreatedAt: time.Now()}}
+	host.answer(protocol.MsgSendSessionMsgReq, session)
 	s.state.Sessions.Set([]protocol.SessionSnapshot{session})
 	s.Settle()
 	s.Advance(5 * time.Second)

@@ -76,3 +76,13 @@ func (s *AppState) beginDraft() {
 		r.Begin()
 	}
 }
+
+// resumeReason has text, which the host did not take as the reason to deny permission id, go on to be that once it is back in the main message box, alone and for the draft with key.
+func (s *AppState) resumeReason(draft, id, text string) {
+	if s.Chat.ActiveDraftKey() != draft || strings.TrimSpace(s.ComposerDraft.GetUntracked()) != text {
+		return
+	}
+	for _, r := range s.draftReasons {
+		r.about.Set("permission:" + id)
+	}
+}
