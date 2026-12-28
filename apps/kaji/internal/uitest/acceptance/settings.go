@@ -119,12 +119,10 @@ func AcceptSettings(t *testing.T) {
 
 	// Appearance.
 	section(state.SettingsAppearance)
-	app.Press("id:settings-theme-select")
-	app.Press("id:settings-theme-select-2")
+	app.Press("id:theme-choice-dark")
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.AppearancePref.GetUntracked() == "dark" })
 	shot("03-appearance-dark")
-	app.Press("id:settings-theme-select")
-	app.Press("id:settings-theme-select-1")
+	app.Press("id:theme-choice-light")
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.AppearancePref.GetUntracked() == "light" })
 	tabs := fixture.ReadState(app, st.ShowWorkspaceTabs.GetUntracked)
 	app.Press("id:settings-show-workspace-tabs")

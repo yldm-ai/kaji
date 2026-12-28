@@ -132,7 +132,6 @@ var SettingsIndex = []SettingEntry{
 	{"updates.channel", SettingsGeneral, locales.Messages.UpdateChannel, []string{"update", "beta", "stable"}},
 	{"general.crash-reports", SettingsGeneral, locales.Messages.SettingsCrashReports, []string{"privacy", "sentry", "errors", "telemetry"}},
 
-	{"appearance.theme", SettingsAppearance, locales.Messages.SettingsTheme, []string{"dark", "light", "theme"}},
 	{"appearance.dock", SettingsAppearance, locales.Messages.SettingsShowInDock, []string{"dock", "menu bar", "tray", "hide", "icon", "app switcher"}},
 	{"appearance.plugin-theme", SettingsAppearance, locales.Messages.PluginsColorTheme, []string{"theme", "plugin"}},
 	{"appearance.interface-size", SettingsAppearance, locales.Messages.SettingsInterfaceSize, []string{"font", "zoom", "size"}},
@@ -143,7 +142,7 @@ var SettingsIndex = []SettingEntry{
 	{"appearance.desktop-pet", SettingsAppearance, locales.Messages.PetTitle, []string{"companion", "character", "mascot", "floating"}},
 	{"appearance.tools", SettingsAppearance, locales.Messages.SettingsTools, []string{"hide", "show", "sidebar", "tool bar", "menu", "buttons"}},
 	{"appearance.workspace-tabs", SettingsAppearance, locales.Messages.SettingsShowWorkspaceTabs, []string{"tab row", "workspace"}},
-	{"appearance.color-theme", SettingsAppearance, locales.Messages.ShellThemes, []string{"color", "palette", "theme"}},
+	{"appearance.color-theme", SettingsAppearance, locales.Messages.ShellThemes, []string{"dark", "light", "system", "appearance", "color", "palette", "scheme", "theme", "catppuccin", "dracula", "gruvbox", "nord", "solarized", "tokyo night"}},
 	{"terminal.font", SettingsAppearance, locales.Messages.TerminalFont, []string{"terminal", "font", "family"}},
 	{"terminal.font-size", SettingsAppearance, locales.Messages.TerminalFontSize, []string{"terminal", "font", "size"}},
 	{"terminal.dark-theme", SettingsAppearance, locales.Messages.TerminalDarkTheme, []string{"terminal", "color", "ghostty", "theme"}},
