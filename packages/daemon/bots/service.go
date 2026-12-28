@@ -63,6 +63,8 @@ type Deps struct {
 	Transcribe func(ctx context.Context, audio []byte, mimeType string) (string, error)
 	// Models are the models of a provider.
 	Models func(ctx context.Context, provider string) []protocol.AgentModelDefinition
+	// StartAgent is the agent the host starts new work with, with the model saved for it. Both are empty while none is ready.
+	StartAgent func() (provider, model string)
 	// PluginChats connects the chat service of a plugin, whose name it returns too. problem is one of the protocol.BotConnectorProblemPlugin values when there is none, and err means that nobody knows.
 	PluginChats func(pluginID string) (app chatapp.App, name, problem string, err error)
 	// ChatServer replaces the address of the chat services, for tests.
@@ -174,6 +176,9 @@ func (s *Service) Close() {
 	unsub := s.unsubSessions
 	s.unsubSessions = nil
 	s.mu.Unlock()
+	// A client may have asked for the primary bot a moment ago. Its folder and the settings are written before the host is gone, and no other is begun.
+	s.primaryMu.Lock()
+	s.primaryMu.Unlock()
 	if unsub != nil {
 		unsub()
 	}
@@ -456,13 +461,25 @@ func (s *Service) ensurePrimary() (protocol.Bot, error) {
 	if !s.botsEnabled() {
 		return protocol.Bot{}, errors.New("bots are disabled")
 	}
+	select {
+	case <-s.stopCh:
+		return protocol.Bot{}, errors.New("the host is closing")
+	default:
+	}
 	if id := s.primaryBotID(); id != "" {
 		return s.GetBot(id)
 	}
 	if s.pendingPrimary == "" {
 		off := false
-		b, err := s.createBot(protocol.BotCreateRequest{Name: "Kaji", PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off})
+		req := protocol.BotCreateRequest{Name: "Kaji", PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off}
+		if s.deps.StartAgent != nil {
+			req.Provider, req.Model = s.deps.StartAgent()
+		}
+		b, err := s.createBot(req)
 		if err != nil {
+			return protocol.Bot{}, err
+		}
+		if b, err = s.updateBot(b.ID, func(b *protocol.Bot) { b.DefaultAgent = true }); err != nil {
 			return protocol.Bot{}, err
 		}
 		s.pendingPrimary = b.ID
@@ -472,6 +489,38 @@ func (s *Service) ensurePrimary() (protocol.Bot, error) {
 		return protocol.Bot{}, err
 	}
 	return *b, nil
+}
+
+// DefaultAgentBot is the primary bot while it follows the agent the host starts with, else nil.
+func (s *Service) DefaultAgentBot() *protocol.Bot {
+	id := s.primaryBotID()
+	if id == "" || !s.botsEnabled() {
+		return nil
+	}
+	if b, err := s.GetBot(id); err == nil && b.DefaultAgent {
+		return &b
+	}
+	return nil
+}
+
+// FollowDefaultAgent has the primary bot run on provider with model, unless somebody has chosen for it.
+func (s *Service) FollowDefaultAgent(provider, model string) error {
+	b := s.DefaultAgentBot()
+	if b == nil || provider == "" || b.Provider == provider && b.Model == model {
+		return nil
+	}
+	followed := false
+	saved, err := s.updateBot(b.ID, func(b *protocol.Bot) {
+		// It may have been edited since.
+		if followed = b.DefaultAgent; followed {
+			b.Provider, b.Model = provider, model
+		}
+	})
+	if err != nil || !followed {
+		return err
+	}
+	s.emitBot(&saved, saved.ID, false)
+	return nil
 }
 
 // ProjectSession keeps a separate transcript in the project checkout. A project task must never replace the bot's private home conversation.
@@ -687,6 +736,7 @@ func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error)
 		return protocol.Bot{}, err
 	}
 	saved, err := s.updateBot(current.ID, func(b *protocol.Bot) {
+		provider, model := b.Provider, b.Model
 		if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 			b.Name = strings.TrimSpace(*req.Name)
 		}
@@ -709,6 +759,9 @@ func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error)
 		}
 		if req.Model != nil {
 			b.Model = strings.TrimSpace(*req.Model)
+		}
+		if b.Provider != provider || b.Model != model {
+			b.DefaultAgent = false
 		}
 		if req.PermissionMode != nil && *req.PermissionMode != "" {
 			b.PermissionMode = *req.PermissionMode

@@ -144,13 +144,16 @@ func (h *HomeState) takeDispatchFor(explicit string) (HomeDispatch, bool) {
 	}
 	cfg := h.Config.GetUntracked()
 	var botID string
+	chosen := h.ConfigChosen()
 	if explicit != "" || h.Count.GetUntracked() <= 1 && !core.Untracked(s.Scope, h.Placed) {
 		botID = core.Untracked(s.Scope, s.Bots.sessionTarget)
-		if bot := core.Untracked(s.Scope, s.Bots.SessionBot); bot != nil && !h.ConfigChosen() {
+		bot := core.Untracked(s.Scope, s.Bots.SessionBot)
+		chosen = chosen || projectAgentFirst(bot, core.Untracked(s.Scope, h.agent))
+		if bot != nil && !chosen {
 			cfg.Provider, cfg.Model, cfg.ThinkingOption = bot.Provider, bot.Model, ""
 		}
 	}
-	r := HomeDispatch{BotModelOverride: botID != "" && h.ConfigChosen(), BotID: botID, Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Automatic: core.Untracked(s.Scope, h.Placed), Stage: protocol.CreationStageWorkspace}
+	r := HomeDispatch{BotModelOverride: botID != "" && chosen, BotID: botID, Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Automatic: core.Untracked(s.Scope, h.Placed), Stage: protocol.CreationStageWorkspace}
 	if explicit != "" {
 		r.BotID, r.Count, r.Automatic = explicit, 1, false
 	}

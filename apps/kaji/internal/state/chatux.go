@@ -613,7 +613,8 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 	var botID string
 	if sessionID == "" {
 		botID = core.Untracked(s.Scope, s.Bots.sessionTarget)
-		config.BotModelOverride = botID != "" && s.draftChosen && how != sendToNew
+		ofProject := projectAgentFirst(core.Untracked(s.Scope, s.Bots.SessionBot), s.workspaceAgent(wsID))
+		config.BotModelOverride = botID != "" && (s.draftChosen || ofProject) && how != sendToNew
 		messageID = newIdempotencyKey(protocol.CreationKindSession)
 		config.Rules = s.taskRules(s.projectForTask(wsID, ""))
 		config.ProfileID = s.SelectedProfileID.GetUntracked()
@@ -896,19 +897,11 @@ func (s *AppState) knownProfile(id string) string {
 	return ""
 }
 
-// StartNewSessionDraft opens the selected workspace's new-session draft with the agent of its project, else with the create-session preferences.
+// StartNewSessionDraft opens the selected workspace's new-session draft with the agent of its project or of the bot that gets it, else with the create-session preferences.
 func (s *AppState) StartNewSessionDraft() {
 	s.SelectedSessionID.Set("")
 	s.SelectedProfileID.Set("")
-	if b := core.Untracked(s.Scope, s.Bots.SessionBot); b != nil {
-		if p := s.ProviderByID(b.Provider); p != nil {
-			s.draftChosen = false
-			s.ComposerMode.Set("")
-			s.composeWith(*p, b.Model)
-			return
-		}
-	}
-	if s.draftWithProjectAgent() {
+	if s.draftWithItsAgent() {
 		return
 	}
 	if p := s.Chat.Preferences.GetUntracked(); p.Provider != "" {

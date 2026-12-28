@@ -433,7 +433,8 @@ func (w *WorkCompose) Choose(cx *core.Scope, t WorkTo) {
 			w.App.Home.SetProject(project)
 		}
 		if t.BotID != "" {
-			if from.BotID != t.BotID || w.App.Bots.SessionRecipient.Get() != t.BotID {
+			// The agent picked for the task stays while the same bot gets it.
+			if b := w.App.Bots.SessionBot(); b == nil || b.ID != t.BotID {
 				w.App.Home.ChooseBot(w.bot(t.BotID))
 			}
 		} else if t.Provider != "" && t.Provider != w.App.Home.Config.Get().Provider {

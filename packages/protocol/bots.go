@@ -300,6 +300,8 @@ type Bot struct {
 	Order int `json:"order,omitempty"`
 	// Held is what the bot takes up only in its own folder, until the owner chooses a project for it or has seen it. It is an AutomationAlert.
 	Held BotHeldWork `json:"held,omitzero"`
+	// DefaultAgent marks the bot the host made by itself while nobody has chosen Provider and Model for it. They follow what the host starts new work with.
+	DefaultAgent bool `json:"defaultAgent,omitempty"`
 }
 
 // BotHeldWork is a connector or a group for which no project is chosen.
