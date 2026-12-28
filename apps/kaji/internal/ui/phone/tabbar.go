@@ -128,10 +128,14 @@ func composeKey(cx *core.Scope, compose IconButton, place core.Style) core.Node 
 			if off() {
 				s.Background, s.Active = colors.Raised(), nil
 			}
-			if SystemBars(cx) && !cx.Env().IncreaseContrast() {
+			switch {
+			case cx.Env().IncreaseContrast():
+				return s
+			case SystemBars(cx):
 				s.GlassEffect, s.GlassInteractive = core.GlassRegular, !off()
+				return s
 			}
-			return s
+			return colors.GlassSurface(tabBarHeight/2, !off()).Merge(s)
 		},
 		Children: []core.Node{theme.Icon(lucide.SquarePen, 23, func() core.Color {
 			if off() {

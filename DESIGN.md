@@ -38,7 +38,7 @@ The app follows its Appearance setting. Read colours through `phone.ColorsOf(cx)
 | command | #1C1917 | #F4F0EA | CommandFill | command box in a card |
 | chip | #2E2A26 | #FFFFFF | ChipFill | selected filter |
 | tab | #3B3631 | #EAE4DB | TabFill | selected tab |
-| bar | #2E2A26 78% | #FFFFFF 78% | BarFill | the tint of glass where the system has no Liquid Glass |
+| bar | #2E2A26 72% | #FFFFFF 72% | BarFill | the tint of glass where the system has no Liquid Glass |
 | sheet | #221F1C 86% | #FFFFFF 86% | SheetFill | the tint of a sheet's glass |
 | hairline | #2C2824 | #E6E0D6 | Line | separators |
 | hairlineStrong | #4A443D | #CBC1B3 | Border | field and bar border, grabber |
@@ -114,7 +114,7 @@ What floats over a page is on glass: the bars, the keys in them, the composer, t
 
 - `phone.GlassStyle` is the material, `phone.Glass` a capsule of it around the keys of a header, `phone.SheetStyle` a sheet's. A page never sets a glass effect or a blur itself.
 - **From iOS 26** it is Liquid Glass and the bars are the system's (`phone.SystemBars`): the headers put their parts into the navigation bar, and the tabs are a `UITabBar`. The system brings the rim, the shadow and the way content blurs under a bar.
-- **Before iOS 26, on Android and in the browser** the same parts are drawn: a blur of 20 under the bar's tint, with a hairline.
+- **Before iOS 26, on Android and in the browser** the same parts are drawn: a blur of 18 under the bar's tint, with an edge of the text's colour at 16% (`Colors.GlassSurface`).
 - **Increase Contrast** gets the opaque surface with a border. Reduce Transparency is the system's to answer.
 - A list right under a header goes through `phone.UnderBar`, so that it scrolls on under the system's bar. Where filters or the offline bar stand between, it starts below them.
 

@@ -123,6 +123,21 @@ func (c Colors) ChipFill() core.Color { return c.role(palette.PhoneChip, c.Raise
 func (c Colors) TabFill() core.Color  { return c.role(palette.PhoneTab, c.Raised) }
 func (c Colors) BarFill() core.Color  { return c.role(palette.PhoneBar, c.Surface) }
 
+// GlassSurface gives floating phone controls the system Liquid Glass treatment,
+// with a backdrop blur for platforms that do not provide native glass.
+func (c Colors) GlassSurface(radius core.Points, interactive bool) core.Style {
+	return core.Style{
+		CornerRadius:     radius,
+		BorderCurve:      core.BorderCurveContinuous,
+		Background:       c.BarFill(),
+		BorderWidth:      1,
+		BorderColor:      c.Text().Faded(.16),
+		BackdropFilters:  []core.Filter{core.Blur(18)},
+		GlassEffect:      core.GlassRegular,
+		GlassInteractive: interactive,
+	}
+}
+
 // SheetFill is the color in a sheet's glass.
 func (c Colors) SheetFill() core.Color { return c.role(palette.PhoneSheet, c.Surface) }
 

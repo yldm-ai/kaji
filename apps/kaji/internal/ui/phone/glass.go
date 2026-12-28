@@ -6,8 +6,8 @@ import (
 
 // The phone's controls and bars float on glass over what the page shows: Liquid Glass from iOS 26, and a blur under a tint before it and elsewhere. What a page lists stays on opaque surfaces, so glass never lies on glass.
 
-// glassBackdrop is what stands in for Liquid Glass where the system has none.
-var glassBackdrop = []core.Filter{core.Blur(20)}
+// glassBackdrop is what stands in for a sheet's Liquid Glass where the system has none, as in Colors.GlassSurface.
+var glassBackdrop = []core.Filter{core.Blur(18)}
 
 // SystemBars reports whether the system draws the page's bars in Liquid Glass, a navigation bar and a tab bar of its own, which it does from iOS 26. Older ones draw flat bars, over which the app keeps its own.
 func SystemBars(cx *core.Scope) bool {
@@ -27,7 +27,7 @@ func GlassStyle(cx *core.Scope, colors Colors) core.Style {
 		// The system's glass brings its own rim. The border keeps its place, so that nothing moves between the two.
 		return core.Style{GlassEffect: core.GlassRegular, BorderWidth: 1, BorderColor: core.Transparent}
 	}
-	return core.Style{Background: colors.BarFill(), BackdropFilters: glassBackdrop, GlassEffect: core.GlassRegular, BorderWidth: 1, BorderColor: colors.Line()}
+	return colors.GlassSurface(0, false)
 }
 
 // SheetStyle is the material of a sheet: glass with enough of the surface's color in it that long text reads well on it.

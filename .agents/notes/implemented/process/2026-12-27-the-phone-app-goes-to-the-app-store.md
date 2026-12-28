@@ -15,14 +15,14 @@ Kaji for iPhone and iPad had no listing, no answers to the App Store's questions
 - **France** is left out of the territories until its encryption declaration is filed.
 - **No updates in the app.** The App Store brings them, so Settings has that section on the desktop only.
 - **Language.** An iPad starts in the language of the system, as a phone does.
-- **Version.** Apple allows three numbers in a version. The phone has one of its own in `mobile/nsgo.yaml`, raised by hand for a big release, and the number of commits as the build number. A small release raises only the build number, as [on the desktop](2026-12-27-versions-rise-by-themselves.md). `.github/scripts/phone-version.sh` gives both and refuses a build that TestFlight has, `make build-phone-store` builds with them, and the app shows "0.2.3 (1936)".
+- **Version.** Apple allows three numbers in a version. The phone has one of its own in `mobile/nsgo.yaml`, raised by hand for a big release, and the number of commits as the build number. A small release raises only the build number, as [on the desktop](2026-12-27-versions-rise-by-themselves.md). `.github/scripts/phone-version.sh` gives both and refuses a build that is taken, `make build-phone-store` builds with them, and the app shows "0.2.3 (1950)".
 - **The daemon's release.** The app must never compare its own version with a computer's. The build tells it the desktop release it goes with (`localdaemon.BundledVersion`), which it needs to say that a computer is behind and to set one up over SSH.
 
 ## Alternatives considered
 
 - Texts kept in App Store Connect only: nobody sees there who changed what, and three languages drift apart.
 - The answer given by hand for each build: every upload waited for it.
-- The version and the build number of the desktop's release, so that 0.2.2.104 is 0.2.2 (104): it says which release a build belongs to. TestFlight already has 0.2.2 (1903), above every number of that kind, and a feature would raise the version nearly every day.
+- The version and the build number of the desktop's release, so that 0.2.2.104 is 0.2.2 (104): it says which release a build belongs to. TestFlight already has builds up to 1936, above every number of that kind, and a feature would raise the version nearly every day.
 
 ## Consequences
 
