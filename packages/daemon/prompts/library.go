@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aymerick/raymond/parser"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -254,6 +255,11 @@ func (l *Library) Save(p protocol.SavedPrompt) (protocol.SavedPrompt, error) {
 	p.Name = strings.TrimSpace(p.Name)
 	if err := p.Validate(); err != nil {
 		return protocol.SavedPrompt{}, err
+	}
+	if prog, err := parser.Parse(p.Body); err == nil {
+		if err := checkTemplate(prog, false); err != nil {
+			return protocol.SavedPrompt{}, err
+		}
 	}
 	saved, err := l.store.SaveSavedPrompt(p)
 	if err != nil {
