@@ -27,7 +27,7 @@ A group in Telegram or Discord stays in the project of its chat (see 2026-12-28-
 ## Consequences
 
 - **A bot that took up Linear, Slack or webhook events in other projects, or GitHub events of a repository without exactly one project, no longer does so until the owner chooses a project for the connector.** The alert and the release note say it.
-- `BotConnector.projectId`, `prompt` and `defaultProjectId`, `Bot.held` and the alert kind `bot` are new. The default is named beside the connector only when the connector is made for one repository on github.com. An app from before shows the alert of another computer with the name of the source alone. The app shows the settings only when the daemon has `botConnectorProject`.
+- `BotConnector.projectId`, `prompt` and `defaultProjectId`, `Bot.held` and the alert kind `bot` are new. The default is named beside the connector only when the connector is made for one repository on github.com.
 - As with groups this is no sandbox: a bot with full access has a shell that reaches further.
 
 ## Verification

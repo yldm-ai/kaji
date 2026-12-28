@@ -1591,7 +1591,6 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScheduleProfile:          true,
 			BotChats:                 true,
 			BotChatSettings:          true,
-			BotConnectorProject:      true,
 			SpeechKey:                true,
 			SessionBrief:             true,
 			StoredRules:              true,

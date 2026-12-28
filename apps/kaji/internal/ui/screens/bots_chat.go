@@ -237,7 +237,7 @@ func ChatConnectorState(cx *core.Scope, app *state.AppState, item func() protoco
 func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.BotConnector, field core.Style, button func(id string, text func() string, press func()) core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	chats := func() []protocol.BotChat {
-		if c := item(); c.Kind.Inbound() && app.Bots.HasConnectorProject() {
+		if c := item(); c.Kind.Inbound() {
 			return []protocol.BotChat{{Address: c.ID, BotID: c.BotID, Kind: c.Kind, Name: cmp.Or(c.ChannelOrRepo, ConnectorName(c.Kind)), Group: true, ProjectID: c.ProjectID, Prompt: c.Prompt}}
 		}
 		if !app.Bots.HasChatSettings() || !item().Kind.ChatService() {

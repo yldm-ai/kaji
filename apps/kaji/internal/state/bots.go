@@ -519,11 +519,6 @@ func (b *BotsState) LoadChats() {
 // HasChatSettings reports whether a chat can have a project and instructions (tracked).
 func (b *BotsState) HasChatSettings() bool { return b.app.ServerInfo.Get().Features.BotChatSettings }
 
-// HasConnectorProject reports whether an inbound connector can have a project and instructions (tracked).
-func (b *BotsState) HasConnectorProject() bool {
-	return b.app.ServerInfo.Get().Features.BotConnectorProject
-}
-
 // SetChat saves the project and the instructions of a chat or of an inbound connector.
 func (b *BotsState) SetChat(req protocol.BotChatSetRequest, failed func()) {
 	cl := b.app.Client()

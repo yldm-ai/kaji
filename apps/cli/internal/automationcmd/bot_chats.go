@@ -128,11 +128,8 @@ func newBotChatSetCmd() *cobra.Command {
 	return c
 }
 
-// inboundConnectors are the connectors that have the settings of a chat, as chats. An older daemon has none.
+// inboundConnectors are the connectors that have the settings of a chat, as chats.
 func inboundConnectors(ctx context.Context, cl *client.Client) ([]protocol.BotChat, error) {
-	if !cl.ServerInfo().Features.BotConnectorProject {
-		return nil, nil
-	}
 	bots, err := cl.ListBots(ctx)
 	if err != nil {
 		return nil, err

@@ -868,7 +868,7 @@ const MaxBotChatPrompt = 8000
 
 // BotChatSetRequest replaces what the owner set for a chat. The daemon answers with the BotChat. It needs a daemon with ServerFeatures.BotChatSettings.
 type BotChatSetRequest struct {
-	// Address is that of a chat, or with ServerFeatures.BotConnectorProject the ID of an inbound connector, for which ProjectID may be BotOwnFolder.
+	// Address is that of a chat, or the ID of an inbound connector, for which ProjectID may be BotOwnFolder.
 	Address   string `json:"address"`
 	ProjectID string `json:"projectId,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
