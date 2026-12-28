@@ -142,6 +142,7 @@ type ShellUIState struct {
 	// HiddenTools lists what the user took out of the tool bar and the menus (Tool*).
 	HiddenTools *core.Persisted[[]string]
 	completions *core.Persisted[map[string]string]
+	doneWrites  []doneWrite // the marks on their way to the host, oldest first (UI goroutine)
 	// removalsTold is when each worktree the user was told about failed to be deleted, by host and workspace (noteWorktreeRemoval).
 	removalsTold *core.Persisted[map[string]string]
 

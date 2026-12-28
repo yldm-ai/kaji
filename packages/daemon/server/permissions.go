@@ -389,6 +389,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkspaceClearAttentionReq:  reqWorkspaceWrite,
 	protocol.MsgWorkspaceMarkUnreadReq:      reqWorkspaceWrite,
 	protocol.MsgWorkspaceSnoozeReq:          reqWorkspaceWrite,
+	protocol.MsgWorkspaceDoneSetReq:         reqWorkspaceWrite,
 	protocol.MsgWorkspaceStatusSetReq:       reqWorkspaceWrite,
 	protocol.MsgWorkspaceMuteSetReq:         reqWorkspaceWrite,
 	protocol.MsgWorkspaceColorSetReq:        reqWorkspaceWrite,

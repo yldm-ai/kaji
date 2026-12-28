@@ -94,6 +94,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgClearSessionAttentionReq,
 		protocol.MsgWorkspaceClearAttentionReq,
 		protocol.MsgWorkspaceSnoozeReq,
+		protocol.MsgWorkspaceDoneSetReq,
 		protocol.MsgWorkspaceMarkUnreadReq,
 	)
 

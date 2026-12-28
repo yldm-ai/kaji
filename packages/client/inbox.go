@@ -12,3 +12,10 @@ func (c *Client) SetWorkspaceSnooze(ctx context.Context, req protocol.WorkspaceS
 	err := c.Call(ctx, protocol.MsgWorkspaceSnoozeReq, req, &out)
 	return out, err
 }
+
+// SetWorkspaceDone marks a workspace as done at a stamp of its sessions, or as not done without one, and returns the saved workspace.
+func (c *Client) SetWorkspaceDone(ctx context.Context, req protocol.WorkspaceDoneRequest) (protocol.Workspace, error) {
+	var out protocol.Workspace
+	err := c.Call(ctx, protocol.MsgWorkspaceDoneSetReq, req, &out)
+	return out, err
+}

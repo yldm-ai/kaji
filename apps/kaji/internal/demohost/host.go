@@ -435,6 +435,16 @@ func (h *Host) answer(kind string, data json.RawMessage) (any, error) {
 			}
 		}
 		return out, nil
+	case protocol.MsgWorkspaceDoneSetReq:
+		var in protocol.WorkspaceDoneRequest
+		read(&in)
+		for i := range h.workspaces {
+			if w := &h.workspaces[i]; w.ID == in.WorkspaceID {
+				w.DoneMark, w.Sequence = in.Stamp, h.next()
+				h.push(protocol.MsgWorkspaceUpdateEvent, *w)
+				return *w, nil
+			}
+		}
 	case protocol.MsgSendSessionMsgReq:
 		var in protocol.SendSessionMessageRequest
 		read(&in)

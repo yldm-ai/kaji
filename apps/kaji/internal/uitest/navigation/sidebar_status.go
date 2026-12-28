@@ -171,8 +171,9 @@ func sidebarStatus(t *testing.T, studio bool) {
 	if workspace(target).Archived {
 		t.Fatal("keyboard completion archived the workspace")
 	}
+	app.WaitUntil(5*time.Second, func() bool { return workspace(target).DoneMark != "" })
 	app.Key("mod+z")
-	app.WaitUntil(5*time.Second, func() bool { return !completed() })
+	app.WaitUntil(5*time.Second, func() bool { return !completed() && workspace(target).DoneMark == "" })
 
 	// 6. Grouping by project from ⋯ regroups the list, and grouping by status brings the groups back.
 	fixture.SidebarOption(app, "sidebar-group-project")
