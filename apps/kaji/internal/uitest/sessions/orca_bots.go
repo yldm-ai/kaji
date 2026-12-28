@@ -1016,14 +1016,16 @@ func BotGroupChatVisual(t *testing.T) {
 	app.Press("id:bot-group-send-btn")
 
 	// Wait for BOTH bots' auto-captured replies to persist AND render in the UI!
-	groups, err := cl.ListBotGroups(ctx)
+	chatCtx, cancelChat := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancelChat()
+	groups, err := cl.ListBotGroups(chatCtx)
 	if err != nil || len(groups) == 0 {
 		t.Fatalf("ListBotGroups: %+v %v", groups, err)
 	}
 	grpID := groups[0].ID
 	var botMsgIDs []string
 	fixture.Poll(15*time.Second, func() bool {
-		msgs, _ := cl.ListBotGroupMessages(ctx, grpID, 20)
+		msgs, _ := cl.ListBotGroupMessages(chatCtx, grpID, 20)
 		botMsgIDs = botMsgIDs[:0]
 		for _, m := range msgs {
 			if m.SenderType == "bot" {
@@ -1058,7 +1060,34 @@ func BotGroupChatVisual(t *testing.T) {
 	app.Screenshot("bot-group-chat/04a-group-memory-files")
 
 	// 5. Inspect Group Work Items tab (seed a group Needs You item to verify badge & decision card).
-	if _, err := cl.UpsertBotItem(ctx, protocol.BotItem{
+	workCtx, cancelWork := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancelWork()
+	project, err := cl.CreateProject(workCtx, protocol.CreateProjectRequest{Name: "Atlas", Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Press("id:bot-group-edit-members-btn")
+	app.WaitFor("id:bot-group-project", 10*time.Second)
+	app.Press("id:bot-group-project")
+	app.WaitFor("text:Atlas", 5*time.Second)
+	app.Press("text:Atlas")
+	var team protocol.BotGroup
+	fixture.Poll(8*time.Second, func() bool {
+		list, err := cl.ListBotGroups(workCtx)
+		if err != nil || len(list) != 1 {
+			return false
+		}
+		team = list[0]
+		return team.ProjectKey() == project.ID
+	})
+	if team.ProjectKey() != project.ID || team.ProjectLead() == "" {
+		t.Fatal("the project has no team lead")
+	}
+	task, err := cl.CreateWorkspace(workCtx, protocol.CreateWorkspaceRequest{BotID: protocol.PrimaryBotTarget, ProjectID: project.ID, Cwd: project.Path, Title: "检查发布清单", TitleSource: protocol.TitleSourceUser, IdempotencyKey: "project-team-checklist-001", InitialSession: &protocol.SessionConfig{}, InitialPrompt: "检查发布清单"})
+	if err != nil || task.Session == nil || task.Session.Labels["kaji.bot_id"] != team.ProjectLead() {
+		t.Fatalf("the team did not get the task: %v", err)
+	}
+	if _, err := cl.UpsertBotItem(workCtx, protocol.BotItem{
 		BotID:            groups[0].MemberBotIDs[0],
 		GroupID:          grpID,
 		Title:            "确认是否开启灰度放量",
@@ -1071,8 +1100,23 @@ func BotGroupChatVisual(t *testing.T) {
 	app.Press("id:bot-group-tab-work")
 	app.WaitFor("id:bot-group-work-tab", 5*time.Second)
 	app.WaitFor("id:bot-group-work-tab >> text:确认是否开启灰度放量", 5*time.Second)
+	app.WaitFor("id:project-team-new", 5*time.Second)
+	app.WaitFor("id:project-task-"+task.Workspace.ID, 10*time.Second)
+	app.WaitFor("id:project-accept-"+task.Workspace.ID, 15*time.Second)
 	app.Settle()
 	app.Screenshot("bot-group-chat/04b-group-work-items")
+	app.Press("id:project-accept-" + task.Workspace.ID)
+	app.WaitForGone("id:project-accept-"+task.Workspace.ID, 5*time.Second)
+	reviewCtx, cancelReview := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancelReview()
+	if !fixture.Poll(8*time.Second, func() bool {
+		list, err := cl.ListWorkspaces(reviewCtx, false)
+		return err == nil && slices.ContainsFunc(list, func(w protocol.Workspace) bool {
+			return w.ID == task.Workspace.ID && w.BoardStatus == protocol.BoardDone
+		})
+	}) {
+		t.Fatal("the host did not record workspace acceptance")
+	}
 
 	// 6. Open Group Settings tab -> capture screenshot with native FormSection & Read-only archive switch.
 	app.Press("id:bot-group-edit-members-btn")

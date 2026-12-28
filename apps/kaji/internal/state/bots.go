@@ -38,6 +38,7 @@ const (
 // and modal/import state.
 type BotsState struct {
 	SessionRecipient *core.Signal[string]
+	recipientProject *core.Signal[string]
 	teamHost         string
 	StudioItems      *core.Signal[[]protocol.BotItem]
 
@@ -252,6 +253,7 @@ func (b *BotsState) memoryShown(botID string) bool {
 func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 	return &BotsState{
 		SessionRecipient:     core.NewSignal(cx, ""),
+		recipientProject:     core.NewSignal(cx, ""),
 		StudioItems:          core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
 		app:                  app,
 		groupClears:          map[string]uint64{},
@@ -295,33 +297,102 @@ func (b *BotsState) BotSessions() bool {
 	return b.app.ServerInfo.Get().Features.BotSessions && b.Enabled()
 }
 
-// SessionBot is the next conversation's recipient. A choice never changes the team's primary bot.
-func (b *BotsState) SessionBot() *protocol.Bot {
-	if !b.BotSessions() {
+func (b *BotsState) ProjectTeam(id string) *protocol.BotGroup {
+	if id == "" || !b.app.ServerInfo.Get().Features.ProjectTeams {
 		return nil
 	}
-	if id := b.SessionRecipient.Get(); id != "" {
-		for _, bot := range b.Bots.Get() {
-			if bot.ID == id {
-				return &bot
-			}
+	for _, g := range b.Groups.Get() {
+		if g.ProjectKey() == id {
+			return &g
 		}
-		return nil
 	}
-	return b.PrimaryBot()
+	return nil
 }
 
-func (b *BotsState) sessionTarget() string {
+func (b *BotsState) HomeProjectID() string {
+	if p := b.app.Home.Project(); p != nil {
+		return p.ID
+	}
+	return ""
+}
+
+func (b *BotsState) WorkspaceProjectID() string {
+	if w := b.app.SelectedWorkspace(); w != nil {
+		return w.ProjectID
+	}
+	return ""
+}
+
+func (b *BotsState) ChooseRecipient(projectID, id string) {
+	b.app.Scope.Batch(func() {
+		b.recipientProject.Set(projectID)
+		b.SessionRecipient.Set(id)
+	})
+}
+
+func (b *BotsState) ProjectBots(projectID string) []protocol.Bot {
+	team := b.ProjectTeam(projectID)
+	if team == nil {
+		return b.SortedBots()
+	}
+	var list []protocol.Bot
+	for _, bot := range b.SortedBots() {
+		if slices.Contains(team.MemberBotIDs, bot.ID) {
+			list = append(list, bot)
+		}
+	}
+	if idx := slices.IndexFunc(list, func(bot protocol.Bot) bool { return bot.ID == team.ProjectLead() }); idx > 0 {
+		lead := list[idx]
+		copy(list[1:idx+1], list[:idx])
+		list[0] = lead
+	}
+	return list
+}
+
+// A selection in one project must not change who handles the next project's work.
+func (b *BotsState) sessionTarget(projectID string) string {
 	if !b.BotSessions() {
 		return ""
 	}
-	if id := b.SessionRecipient.Get(); id != "" {
+	id := b.SessionRecipient.Get()
+	if scope := b.recipientProject.Get(); scope != projectID {
+		id = ""
+	}
+	if team := b.ProjectTeam(projectID); team != nil {
+		if id != "" && slices.Contains(team.MemberBotIDs, id) {
+			return id
+		}
+		if lead := team.ProjectLead(); lead != "" {
+			return lead
+		}
+		return protocol.PrimaryBotTarget
+	}
+	if id != "" {
 		return id
 	}
 	if bot := b.PrimaryBot(); bot != nil {
 		return bot.ID
 	}
 	return protocol.PrimaryBotTarget
+}
+
+func (b *BotsState) ProjectBot(projectID string) *protocol.Bot {
+	id := b.sessionTarget(projectID)
+	if id != "" {
+		for _, bot := range b.Bots.Get() {
+			if bot.ID == id {
+				return &bot
+			}
+		}
+	}
+	return nil
+}
+
+func (b *BotsState) SessionBot() *protocol.Bot {
+	if !b.BotSessions() {
+		return nil
+	}
+	return b.ProjectBot(b.HomeProjectID())
 }
 
 // PrimaryBot returns the global primary (chief-of-staff) bot, or nil (tracked).
@@ -646,7 +717,7 @@ func (b *BotsState) Refresh() {
 	host := b.app.ActiveHostID.GetUntracked()
 	ensure := core.Untracked(b.app.Scope, b.BotSessions) && b.teamHost != "host:"+host
 	if ensure {
-		b.SessionRecipient.Set("")
+		b.ChooseRecipient("", "")
 	}
 	seq, since := b.refreshSeq.Add(1), b.writes.Load()
 	go func() {

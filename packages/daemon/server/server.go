@@ -1527,6 +1527,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
+			ProjectTeams:             true,
 			BotSessions:              true,
 			ChatBots:                 true,
 			ChatApps:                 true,

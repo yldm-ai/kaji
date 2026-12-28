@@ -978,6 +978,9 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	cx.Effect(func() {
 		p := h.Project()
 		s.Chat.Preferences.Get()
+		if p != nil && s.Bots.BotSessions() {
+			s.Bots.ProjectTeam(p.ID)
+		}
 		cx.Untrack(func() {
 			if !h.worktreeChosen && p != nil {
 				h.Worktree.Set(s.ProjectWorktreePreference(p.Path))
@@ -1669,7 +1672,7 @@ func (h *HomeState) SetDefaultModel(model string) {
 
 // ChooseBot starts from the bot settings, keeping any later runtime choice local to this task.
 func (h *HomeState) ChooseBot(b protocol.Bot) {
-	h.app.Bots.SessionRecipient.Set(b.ID)
+	h.app.Bots.ChooseRecipient(core.Untracked(h.app.Scope, h.app.Bots.HomeProjectID), b.ID)
 	h.configChosen = false
 	if own := core.Untracked(h.app.Scope, h.agent); projectAgentFirst(&b, own) {
 		h.Config.Set(h.app.StartConfig(own))

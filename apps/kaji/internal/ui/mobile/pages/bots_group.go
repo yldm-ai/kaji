@@ -13,6 +13,7 @@ import (
 	threadui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/thread"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
 	prefsui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
@@ -314,8 +315,10 @@ func botGroupPhoneDock(cx *core.Scope, app *state.AppState, g screens.BotGroupPa
 func botGroupPhoneWork(cx *core.Scope, app *state.AppState) core.Node {
 	sheet := newBotItemSheet(cx)
 	return core.Group{
-		core.Show{When: func() bool { return len(app.Bots.GroupItems.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return phone.Column("bot-group-work-tab", botItemSections(cx, app, app.Bots.GroupItems.Get, "bot-group-item-", sheet))
+		core.Show{When: func() bool { return len(app.Bots.GroupItems.Get()) > 0 || screens.HasTeamProject(app) }, Then: func(cx *core.Scope) core.Node {
+			return phone.Column("bot-group-work-tab", screens.ProjectTeamWork(cx, app, func(project, lead string) {
+				navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{Project: project, BotID: lead})
+			}), botItemSections(cx, app, app.Bots.GroupItems.Get, "bot-group-item-", sheet))
 		}, Else: func(cx *core.Scope) core.Node {
 			return phone.Empty(cx, "bot-group-work-tab", lucide.ListTodo, func() string { return locales.BotsGroupWorkEmpty(cx) }, nil)
 		}},
