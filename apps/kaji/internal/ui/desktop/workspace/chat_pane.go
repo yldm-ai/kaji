@@ -200,6 +200,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 				OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 				Children: []core.Node{
 					queueRecovery(cx, app, app.SelectedSessionID.Get),
+					messageHeld(cx, app, app.SelectedSessionID.Get),
 					messageEditing(cx, app, app.SelectedSessionID.Get),
 					chatRecipient(cx, app, app.SelectedSessionID.Get, "main"),
 					workspace.PromptImprovement{App: app, Pane: state.ChatPaneMain}.Line(cx),
@@ -231,7 +232,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						SendLabelFunc:      func() string { return locales.SessionSend(cx) },
 						StopLabelFunc:      func() string { return locales.SessionStop(cx) },
 						Running:            isRunning,
-						SendDisabled:       func() bool { return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0 },
+						SendDisabled:       func() bool { return app.SelectedSessionMoved() || app.Chat.SendBlocked(app.SelectedSessionID.Get()) },
 						OnSend: func() {
 							if draft := app.ComposerDraft.GetUntracked(); !app.Slot.DenyWithReason(draft) {
 								app.SendPrompt(draft)

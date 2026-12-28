@@ -39,34 +39,122 @@ func TestSendWaitsForThePhotoBeingUploaded(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, d, q := newPromptTestState(t)
 			s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/work"}})
-			toasts := countToasts(s)
 			attach(s)
 			if up := s.Chat.Uploads(); len(up) != 1 || up[0].Name != "photo.png" {
 				t.Fatalf("on its way: %+v", up)
 			}
 			s.ComposerDraft.Set("fix this layout")
 			s.SendPrompt("fix this layout")
+			if m, ok := s.Chat.HeldInSession("se-1"); !ok || m.Line() != "fix this layout" || m.Files != 1 {
+				t.Fatalf("the message that waits: %+v, %v", m, ok)
+			}
+			if got := s.ComposerDraft.GetUntracked(); got != "" || len(s.Chat.Uploads()) != 0 {
+				t.Fatalf("the composer still holds %q", got)
+			}
+			// Another message does not overtake it, and pressing Send again does not send it twice.
+			toasts := countToasts(s)
+			s.ComposerDraft.Set("and the footer")
+			s.SendPrompt("and the footer")
 			s.SendRawPrompt("Continue")
 			d.sentNothing(t)
-			if got := s.ComposerDraft.GetUntracked(); got != "fix this layout" {
-				t.Fatalf("the draft became %q", got)
-			}
-			if toasts() != 2 {
-				t.Fatal("nothing says what the message waits for")
+			if toasts() != 2 || s.ComposerDraft.GetUntracked() != "and the footer" {
+				t.Fatal("nothing says what the next message waits for")
 			}
 
+			// It goes to where it was written, whatever is on screen by then.
+			s.SelectedSessionID.Set("se-2")
 			d.upload(t, "")
-			q.drainUntil(t, "the photo", func() bool { return len(s.PendingAttachments.GetUntracked()) == 1 })
-			if n := len(s.Chat.Uploads()); n != 0 {
-				t.Fatalf("%d uploads are left", n)
-			}
-			s.SendPrompt("fix this layout")
 			var req protocol.SendSessionMessageRequest
+			q.drainUntil(t, "the message", func() bool { _, waits := s.Chat.held.GetUntracked()[s.Chat.SessionDraftKey("se-1")]; return !waits })
 			d.next(t, &req)
-			if req.Text != "fix this layout" || len(req.Attachments) != 1 || req.Attachments[0].Name != "photo.png" {
+			if req.SessionID != "se-1" || req.Text != "fix this layout" || len(req.Attachments) != 1 || req.Attachments[0].Name != "photo.png" {
 				t.Fatalf("sent %+v", req)
 			}
+			d.sentNothing(t)
+			if len(s.PendingAttachments.GetUntracked()) != 0 || s.ComposerDraft.GetUntracked() != "" {
+				t.Fatal("the other session's composer got the photo")
+			}
+			s.SelectedSessionID.Set("se-1")
+			if got := s.ComposerDraft.GetUntracked(); got != "and the footer" {
+				t.Fatalf("what was written meanwhile became %q", got)
+			}
 		})
+	}
+}
+
+// A message comes back when one of its files fails or the user takes it back, and is not sent then.
+func TestAMessageThatWaitsForItsFilesComesBack(t *testing.T) {
+	text := func(s *AppState) string { return s.ComposerDraft.GetUntracked() }
+	start := func(t *testing.T) (*AppState, *promptDaemon, *postQueue, func(string), func(string)) {
+		s, d, q := newPromptTestState(t)
+		s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/work"}})
+		a, b := d.attachHeld(t, s, "a.txt"), d.attachHeld(t, s, "b.txt")
+		s.ComposerDraft.Set("read these")
+		s.SendPrompt("read these")
+		s.ComposerDraft.Set("then stop")
+		return s, d, q, a, b
+	}
+	t.Run("a file fails", func(t *testing.T) {
+		s, d, q, a, b := start(t)
+		a("")
+		q.drainUntil(t, "the first file", func() bool { m, _ := s.Chat.HeldInSession("se-1"); return m.Files == 1 && len(m.Attachments) == 1 })
+		b("disk full")
+		q.drainUntil(t, "the message", func() bool { return text(s) != "then stop" })
+		if up := s.Chat.Uploads(); text(s) != "read these\n\nthen stop" || len(s.PendingAttachments.GetUntracked()) != 1 || len(up) != 1 || up[0].Error == "" {
+			t.Fatalf("the composer holds %q, %+v and %+v", text(s), s.PendingAttachments.GetUntracked(), up)
+		}
+		d.sentNothing(t)
+		// Send waits for the file to be sent again or removed.
+		if !s.Chat.SendBlocked("se-1") {
+			t.Fatal("the message can go without its file")
+		}
+		s.Chat.CancelUpload(s.Chat.Uploads()[0].ID)
+		s.SendPrompt(text(s))
+		var req protocol.SendSessionMessageRequest
+		d.next(t, &req)
+		if len(req.Attachments) != 1 || req.Attachments[0].Name != "a.txt" {
+			t.Fatalf("sent %+v", req)
+		}
+	})
+	t.Run("taken back", func(t *testing.T) {
+		s, d, q, a, b := start(t)
+		b("")
+		s.Chat.TakeBackHeldInSession("se-1")
+		if text(s) != "read these\n\nthen stop" || len(s.Chat.Uploads()) != 2 {
+			t.Fatalf("the composer holds %q with %+v", text(s), s.Chat.Uploads())
+		}
+		a("")
+		q.drainUntil(t, "the files", func() bool { return len(s.PendingAttachments.GetUntracked()) == 2 })
+		d.sentNothing(t)
+	})
+	t.Run("the app ends", func(t *testing.T) {
+		s, _, q, _, _ := start(t)
+		q.drainUntil(t, "the drafts to be stored", func() bool { return len(s.Chat.store.GetUntracked()) == 2 })
+		s.Chat = newChatUXState(s.Scope, s)
+		if got := s.Chat.Draft(s.Chat.SessionDraftKey("se-1")).Text; got != "read these\n\nthen stop" {
+			t.Fatalf("the composer holds %q", got)
+		}
+	})
+}
+
+// A new conversation starts as the composer was set up when its message was written, once its file is there.
+func TestAFirstMessageWaitsForItsFile(t *testing.T) {
+	s, d, q := newPromptTestState(t)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/work"}})
+	s.SelectedWorkspaceID.Set("ws-1")
+	s.SelectedSessionID.Set("")
+	s.ComposerProvider.Set("claude")
+	s.ComposerModel.Set("opus")
+	s.AttachBytes("photo.png", "image/png", []byte("png"))
+	s.SendPrompt("fix this layout")
+	s.ComposerModel.Set("haiku")
+	s.SelectedSessionID.Set("se-2")
+	d.sentNothing(t)
+	d.upload(t, "")
+	q.drainUntil(t, "the message", func() bool { return len(s.Chat.held.GetUntracked()) == 0 })
+	var req protocol.CreateSessionRequest
+	if sm := d.next(t, &req); sm.Type != protocol.MsgCreateSessionReq || req.WorkspaceID != "ws-1" || req.Config.Model != "opus" || req.Prompt != "fix this layout" || len(req.Attachments) != 1 {
+		t.Fatalf("asked %s for %+v", sm.Type, req)
 	}
 }
 
@@ -104,8 +192,16 @@ func TestSplitSendWaitsForItsUpload(t *testing.T) {
 	}
 	s.SendSplitPrompt("read this")
 	d.sentNothing(t)
+	if _, ok := s.Chat.HeldInSession("se-2"); !ok {
+		t.Fatal("the message does not wait for its file")
+	}
 	d.upload(t, "")
-	q.drainUntil(t, "the file", func() bool { return len(s.SplitAttachments.GetUntracked()) == 1 })
+	q.drainUntil(t, "the file", func() bool { return len(s.Chat.held.GetUntracked()) == 0 })
+	var req protocol.SendSessionMessageRequest
+	d.next(t, &req)
+	if req.SessionID != "se-2" || req.Text != "read this" || len(req.Attachments) != 1 {
+		t.Fatalf("sent %+v", req)
+	}
 }
 
 func TestAFailedUploadHoldsTheMessageUntilItIsSentAgainOrRemoved(t *testing.T) {

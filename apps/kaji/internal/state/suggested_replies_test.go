@@ -188,7 +188,7 @@ func TestSuggestedRepliesHiddenWhileUploading(t *testing.T) {
 	on := protocol.DaemonConfig{MetadataGeneration: protocol.MetadataGenerationConfig{SuggestReplies: true}}
 	sess := protocol.SessionSnapshot{ID: "se-1", Provider: "claude", Status: protocol.SessionStatusIdle, LastSequence: 3}
 	h := newSuggestedRepliesHarness(t, on, sess)
-	h.s.Chat = &ChatUXState{app: h.s, uploads: core.NewSignalFunc(h.s.Scope, []ComposerUpload(nil), nil)}
+	h.s.Chat = &ChatUXState{app: h.s, uploads: core.NewSignalFunc(h.s.Scope, []ComposerUpload(nil), nil), held: core.NewSignalFunc(h.s.Scope, map[string]HeldMessage(nil), nil)}
 
 	req := h.daemon.nextSuggest(t)
 	h.daemon.replySuggest(req, []string{"Ship it"}, "")

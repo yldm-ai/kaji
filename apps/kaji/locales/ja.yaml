@@ -5837,6 +5837,12 @@ composerAttachmentTooLarge:
   message: "{name} は {limit} を超えています"
 composerAttachmentUploading:
   message: 添付をアップロード中です。完了してからもう一度送信してください
+composerHeld:
+  message: "{count, plural, other {ファイル # 件が届きしだい送信します}}"
+composerHeldBack:
+  message: "取り消す"
+composerHeldFirst:
+  message: "前のメッセージがまだファイルの到着を待っています。"
 composerAttachmentMissing:
   message: "{name} は添付されていません。再試行するか、削除してください。"
 composerAttachmentRetry:
