@@ -359,7 +359,7 @@ func (s *AppState) refreshTunnelsAndHub() {
 		return
 	}
 	skillsCwd := s.selectedWorkspaceCwdUntracked()
-	hostPushes := s.hubHostPushes
+	hostPushes, linkPushes := s.hubHostPushes, s.entryLinkPushes
 	s.hubRefreshes++
 	refresh := s.hubRefreshes
 	via := s.activeVia()
@@ -391,7 +391,7 @@ func (s *AppState) refreshTunnelsAndHub() {
 				s.Tunnels.Set(tuns)
 			}
 			// Before HubHosts, with which the app counts as knowing every computer it can reach.
-			if linksErr == nil {
+			if linksErr == nil && linkPushes == s.entryLinkPushes {
 				s.setEntryLinks(via, links)
 			}
 			if hostsErr == nil && hostPushes == s.hubHostPushes {
