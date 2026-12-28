@@ -83,6 +83,8 @@ func useGitHub(t *testing.T) (data string, repos []string) {
 	clash := pr("nsh", 8631, "android: Let the Android development host take test --attach steps", "android-attach", "b"+readyHead[1:], 40*time.Minute, fields{"reviewDecision": "APPROVED", "mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"})
 	changes := pr("nsh", 8559, "text: Keep headless line height tight when lineHeight < 1.2em", "tight-lines", "c"+readyHead[1:], 55*time.Minute, fields{"reviewDecision": "CHANGES_REQUESTED", "mergeStateStatus": "BLOCKED"})
 	old := pr("gpui-kit", 5259, "carousel: Add spring configuration option to CarouselContent", "carousel-spring", "d"+readyHead[1:], 11*24*time.Hour, fields{"reviewDecision": "REVIEW_REQUIRED", "mergeStateStatus": "BLOCKED"})
+	// The list of open ones does not have this one.
+	pr("nsh", 8100, "terminal: Keep the cursor in place while a pane resizes", "cursor-in-place", "e"+readyHead[1:], 3*24*time.Hour, fields{"state": "MERGED", "mergedAt": time.Now().Add(-3 * 24 * time.Hour).UTC().Format(time.RFC3339), "reviewDecision": "APPROVED"})
 	write("nsh.json", []fields{ready, clash, changes})
 	write("nsh-merged.json", []fields{clash, changes})
 	write("gpui-kit.json", []fields{old})
@@ -182,6 +184,38 @@ func PullRequests(t *testing.T) {
 	only("a search", "nsh-8559")
 	app.Press("id:pulls-search-toggle")
 	only("all", "nsh-8625", "nsh-8631", "nsh-8559", "gpui-kit-5259")
+
+	// The search opens one that the list does not have by its number, and knows an address.
+	search := func(query string) {
+		t.Helper()
+		app.Press("id:pulls-search-toggle")
+		app.Type("id:pulls-search", query)
+		app.Settle()
+	}
+	search("#8100")
+	app.Find("id:pulls-open-gpui-kit-8100")
+	app.Screenshot("pull-requests/06-number")
+	app.Press("id:pulls-open-nsh-8100")
+	app.WaitFor("id:pull-merged-nsh-8100", 10*time.Second)
+	if app.Exists("id:pulls-open-nsh-8100") {
+		t.Error("still offers to open the one that is open")
+	}
+	app.WaitUntil(5*time.Second, func() bool { return strings.HasPrefix(text("pull-detail-title"), "terminal: Keep") })
+	expect("pull-block", "This pull request is no longer open")
+	expect("pulls-summary", "1 conflict · 1 stale · 4 in total")
+	app.Settle()
+	app.Screenshot("pull-requests/07-opened")
+	app.Press("id:pulls-search-toggle")
+	search("https://github.com/acme/gpui-kit/pull/5259")
+	only("an address", "gpui-kit-5259")
+	app.Press("id:pulls-search-toggle")
+	search("https://github.com/acme/elsewhere/pull/3")
+	app.Find("id:pulls-elsewhere")
+	app.Press("id:pulls-search-toggle")
+	app.Press("id:pull-nsh-8625")
+	app.WaitForGone("id:pull-block", 5*time.Second)
+	app.WaitFor("text:"+"/3 files/", 5*time.Second)
+	app.WaitForGone("id:pull-detail-loading", 5*time.Second)
 
 	// The description and the checks open on demand.
 	before := app.Find("id:pull-detail-body").WindowFrame().Size.Height

@@ -977,6 +977,7 @@ var Parameters = map[string][]string{
 	"PullsConflictCount":                {"count"},
 	"PullsStaleCount":                   {"count"},
 	"PullsTotalCount":                   {"count"},
+	"PullsOpenNumber":                   {"number", "repository"},
 	"PullsReadFailed":                   {"project"},
 	"PullsReviewRounds":                 {"count", "forge"},
 	"PullsFiles":                        {"count"},
@@ -1811,6 +1812,7 @@ type Translation struct {
 	PullsConflictCount                func(count int) string
 	PullsStaleCount                   func(count int) string
 	PullsTotalCount                   func(count int) string
+	PullsOpenNumber                   func(number string, repository string) string
 	PullsReadFailed                   func(project string) string
 	PullsReviewRounds                 func(count int, forge string) string
 	PullsFiles                        func(count int) string
@@ -6355,6 +6357,10 @@ const (
 	textPullsRefresh
 	textPullsSearch
 	textPullsLoading
+	textPullsSearchHint
+	textPullsElsewhere
+	textPullsStateMerged
+	textPullsStateClosed
 	textPullsEmpty
 	textPullsEmptyDetail
 	textPullsNoMatch
@@ -10910,6 +10916,10 @@ var keyOfText = [numTexts]string{
 	"pullsRefresh",
 	"pullsSearch",
 	"pullsLoading",
+	"pullsSearchHint",
+	"pullsElsewhere",
+	"pullsStateMerged",
+	"pullsStateClosed",
 	"pullsEmpty",
 	"pullsEmptyDetail",
 	"pullsNoMatch",
@@ -15463,11 +15473,15 @@ Stale
 Read pull requests again
 Search pull requests
 Reading pull requests…
+Title, #number or address
+No project on this computer has this repository
+Merged
+Closed
 No open pull requests
 Open pull requests of the projects on this computer show here.
 No pull request matches these filters
 Not connected to this computer
-Only the newest 30 pull requests of each repository are listed.
+Only the newest 30 pull requests of each repository are listed. The search opens any other by its number or address.
 Choose a pull request to read it
 Draft
 Review required
@@ -20016,11 +20030,15 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 プルリクエストを再読み込み
 プルリクエストを検索
 プルリクエストを読み込み中…
+タイトル、#番号、またはアドレス
+このリポジトリのプロジェクトはこのコンピューターにありません
+マージ済み
+クローズ済み
 オープンなプルリクエストはありません
 このコンピューターのプロジェクトのオープンなプルリクエストがここに表示されます。
 条件に合うプルリクエストはありません
 このコンピューターに接続していません
-リポジトリごとに最新の 30 件だけを表示しています。
+リポジトリごとに最新の 30 件だけを表示しています。ほかは検索に番号かアドレスを入力すると開けます。
 プルリクエストを選ぶと内容が表示されます
 ドラフト
 レビュー待ち
@@ -24569,11 +24587,15 @@ Pull Requests
 重新读取 Pull Requests
 搜索 Pull Requests
 正在读取 Pull Requests…
+标题、#编号或网址
+这台电脑上没有该仓库的项目
+已合并
+已关闭
 没有打开的 Pull Request
 这台机器上各项目打开的 Pull Request 会显示在这里。
 没有符合筛选条件的 Pull Request
 未连接到这台机器
-每个仓库只列出最新的 30 个 Pull Request。
+每个仓库只列出最新的 30 个 Pull Request。在搜索中输入编号或网址即可打开其他的。
 选择一个 Pull Request 查看内容
 草稿
 待评审
@@ -25482,6 +25504,7 @@ func init() {
 		i18n.MessageSpec{Key: "pullsConflictCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "pullsStaleCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "pullsTotalCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "pullsOpenNumber", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}, {Name: "repository", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsReadFailed", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsReviewRounds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "forge", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -27946,6 +27969,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PullsTotalCount != nil {
 		s.PullsTotalCount = t.PullsTotalCount
+	}
+	if t.PullsOpenNumber != nil {
+		s.PullsOpenNumber = t.PullsOpenNumber
 	}
 	if t.PullsReadFailed != nil {
 		s.PullsReadFailed = t.PullsReadFailed
@@ -102994,6 +103020,81 @@ func PullsLoading(cx *core.Scope) string { return textFor(cx, textPullsLoading) 
 // PullsLoading is the package's PullsLoading in the language of msgs.
 func (msgs Messages) PullsLoading() string { return msgs.text(textPullsLoading) }
 
+// PullsSearchHint says "Title, #number or address"
+// in the language the app shows under cx.
+func PullsSearchHint(cx *core.Scope) string { return textFor(cx, textPullsSearchHint) }
+
+// PullsSearchHint is the package's PullsSearchHint in the language of msgs.
+func (msgs Messages) PullsSearchHint() string { return msgs.text(textPullsSearchHint) }
+
+// PullsOpenNumber says "Open #{number} in {repository}"
+// in the language the app shows under cx.
+func PullsOpenNumber(cx *core.Scope, number string, repository string) string {
+	return For(cx).PullsOpenNumber(number, repository)
+}
+
+// PullsOpenNumber is the package's PullsOpenNumber in the language of msgs.
+func (msgs Messages) PullsOpenNumber(number string, repository string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsOpenNumber(number, repository))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsOpenNumber", number, repository); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsOpenNumber; f != nil {
+					return f(number, repository)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsOpenNumber", number, repository); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsOpenNumber; f != nil {
+					return f(number, repository)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Open #" + msgs.arg(number) + " in " + msgs.arg(repository)
+		case "ja":
+			return repository + " の #" + number + " を開く"
+		case "zh-Hans":
+			return "打开 " + repository + " 的 #" + number
+		}
+	}
+}
+
+// PullsElsewhere says "No project on this computer has this repository"
+// in the language the app shows under cx.
+func PullsElsewhere(cx *core.Scope) string { return textFor(cx, textPullsElsewhere) }
+
+// PullsElsewhere is the package's PullsElsewhere in the language of msgs.
+func (msgs Messages) PullsElsewhere() string { return msgs.text(textPullsElsewhere) }
+
+// PullsStateMerged says "Merged"
+// in the language the app shows under cx.
+func PullsStateMerged(cx *core.Scope) string { return textFor(cx, textPullsStateMerged) }
+
+// PullsStateMerged is the package's PullsStateMerged in the language of msgs.
+func (msgs Messages) PullsStateMerged() string { return msgs.text(textPullsStateMerged) }
+
+// PullsStateClosed says "Closed"
+// in the language the app shows under cx.
+func PullsStateClosed(cx *core.Scope) string { return textFor(cx, textPullsStateClosed) }
+
+// PullsStateClosed is the package's PullsStateClosed in the language of msgs.
+func (msgs Messages) PullsStateClosed() string { return msgs.text(textPullsStateClosed) }
+
 // PullsEmpty says "No open pull requests"
 // in the language the app shows under cx.
 func PullsEmpty(cx *core.Scope) string { return textFor(cx, textPullsEmpty) }
@@ -103067,7 +103168,7 @@ func (msgs Messages) PullsReadFailed(project string) string {
 	}
 }
 
-// PullsCapped says "Only the newest 30 pull requests of each repository are listed."
+// PullsCapped says "Only the newest 30 pull requests of each repository are listed. The search opens any other by its number or address."
 // in the language the app shows under cx.
 func PullsCapped(cx *core.Scope) string { return textFor(cx, textPullsCapped) }
 
