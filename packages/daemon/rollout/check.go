@@ -67,6 +67,9 @@ const killed = "signal: killed"
 // maxReport limits what of a failed check is kept in the state and shown.
 const maxReport = 4000
 
+// testBinCacheLimit bounds the persistent compiled-test cache on the rollout host. A cache larger than this no longer pays back its disk use often enough to keep.
+const testBinCacheLimit int64 = 2 << 30
+
 // Check vets and tests the backend and the CLI of a fetched commit as the job "backend" of ci.yml does. The tests run in a clone, because some look at the history, and with an empty home, so that they cannot reach the Kaji, the sign-ins and the settings of the person who runs the rollout.
 //
 // A commit whose files are those of the last one that passed, apart from the ones that tested leaves out, passes without another run; about half of the merges change the desktop app only. For all others, go vet runs on every package and each package whose own code, transitive dependencies, package data files, or repo-level shared files changed compiles and runs in full; unchanged packages whose content-addressed pass key already succeeded are skipped. What was compiled is reused, for which -trimpath keeps the directory of the clone out of the key.
@@ -325,6 +328,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		if key != "" {
 			cachedPath := filepath.Join(cacheDir, key+testExt)
 			if st, err := os.Stat(cachedPath); err == nil && st.Mode().IsRegular() && st.Size() > 0 {
+				_ = os.Chtimes(cachedPath, time.Now(), time.Now())
 				ready = append(ready, program{pkg: info.importPath, dir: info.dir, path: cachedPath, key: key, passKey: passKey})
 				cachedCount++
 				continue
@@ -505,7 +509,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 	ran := time.Now()
 	vet.Wait()
 	if allCompiled && len(activeKeys) > 0 {
-		pruneTestBins(cacheDir, activeKeys)
+		pruneTestBins(cacheDir, activeKeys, testBinCacheLimit)
 	}
 	s.log("%s: %d test programs (%d compiled, %d cached, %d unchanged) were ready after %s and ended after %s, the longest part took %s for %s, and vet %s more", short(commit), len(ready)+skippedCount, compiledCount, cachedCount, skippedCount, compiled.Sub(began).Round(time.Second), ran.Sub(began).Round(time.Second), longest.Round(time.Second), slowest, time.Since(ran).Round(time.Second))
 	// A test that fails now and then must not keep a release from everybody until the next merge. One that fails twice in a row does.
@@ -532,7 +536,7 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		return err
 	}
 	if allCompiled && len(activePassKeys) > 0 {
-		pruneTestBins(passDir, activePassKeys)
+		pruneTestBins(passDir, activePassKeys, testBinCacheLimit)
 	}
 	return nil
 }
@@ -825,14 +829,45 @@ func saveTestBin(cacheDir, name, compiledPath string) (string, error) {
 	return dst, nil
 }
 
-func pruneTestBins(cacheDir string, keep map[string]bool) {
+func pruneTestBins(cacheDir string, keep map[string]bool, limit int64) {
 	entries, err := os.ReadDir(cacheDir)
 	if err != nil {
 		return
 	}
+	type cached struct {
+		name    string
+		size    int64
+		modTime time.Time
+	}
+	var cachedFiles []cached
+	var total int64
 	for _, e := range entries {
 		if !keep[e.Name()] {
 			_ = os.Remove(filepath.Join(cacheDir, e.Name()))
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		cachedFiles = append(cachedFiles, cached{name: e.Name(), size: info.Size(), modTime: info.ModTime()})
+		total += info.Size()
+	}
+	if total <= limit {
+		return
+	}
+	slices.SortFunc(cachedFiles, func(a, b cached) int {
+		if c := a.modTime.Compare(b.modTime); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.name, b.name)
+	})
+	for _, e := range cachedFiles {
+		if total <= limit {
+			break
+		}
+		if err := os.Remove(filepath.Join(cacheDir, e.name)); err == nil {
+			total -= e.size
 		}
 	}
 }

@@ -293,6 +293,9 @@ func ancestorIgnoreStamps(absRoot string) []walkFileStamp {
 		})
 	}
 	dir := filepath.Clean(absRoot)
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real // as Git does
+	}
 	for {
 		gitPath := filepath.Join(dir, ".git")
 		gitMeta := fastStat(gitPath)
@@ -1002,6 +1005,15 @@ func hasAncestorDotGit(absRoot string) bool {
 	if os.Getenv("GIT_DIR") != "" || os.Getenv("GIT_WORK_TREE") != "" {
 		return true
 	}
+	if dotGitAbove(absRoot) {
+		return true
+	}
+	// Git goes up from where the folder really is, which a link may name from outside its repository.
+	real, err := filepath.EvalSymlinks(absRoot)
+	return err == nil && real != filepath.Clean(absRoot) && dotGitAbove(real)
+}
+
+func dotGitAbove(absRoot string) bool {
 	dir := filepath.Clean(absRoot)
 	for {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {

@@ -1,7 +1,6 @@
 package pages
 
 import (
-	"fmt"
 	"math"
 	"strings"
 
@@ -81,11 +80,7 @@ func settingsQuotas(cx *core.Scope, app *state.AppState) core.Node {
 					return i18n.FormatInteger(lang(), float64(n))
 				}),
 				usageTotal(cx, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
-					var n float64
-					for _, s := range app.UsageSnapshots.Get() {
-						n += s.CostUSD
-					}
-					return fmt.Sprintf("$%.2f", n)
+					return usageview.ShortCost(cx, usageview.SnapshotCost(app.UsageSnapshots.Get()...))
 				}),
 			),
 			core.Each(app.UsageSnapshots.Get, func(u protocol.UsageSnapshot) string { return u.Provider }, func(cx *core.Scope, item func() protocol.UsageSnapshot, _ func() int) core.Node {
@@ -117,7 +112,7 @@ func settingsQuota(cx *core.Scope, app *state.AppState, item func() protocol.Usa
 		case u.Error != "" || u.ErrorCode != "":
 			return ""
 		case u.CostUSD > 0:
-			return fmt.Sprintf("$%.2f", u.CostUSD)
+			return usageview.ShortCost(cx, usageview.SnapshotCost(u))
 		case u.Plan != "":
 			return usageview.PlanLabel(cx, u.Plan)
 		case u.Status != "ok":
@@ -128,7 +123,7 @@ func settingsQuota(cx *core.Scope, app *state.AppState, item func() protocol.Usa
 	extra := func() string {
 		var out []string
 		for _, m := range screens.UsageChipMetrics(item()) {
-			out = append(out, usageview.FormatMetricValue(m))
+			out = append(out, usageview.MetricValue(cx, m))
 		}
 		return strings.Join(out, "\n")
 	}

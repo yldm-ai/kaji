@@ -332,6 +332,31 @@ func TestCheckIncludesKajiStage(t *testing.T) {
 	}
 }
 
+func TestTestBinCacheIsBounded(t *testing.T) {
+	dir := t.TempDir()
+	for name, size := range map[string]int{"old": 7, "new": 6, "keep": 5} {
+		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruneTestBins(dir, map[string]bool{"old": true, "new": true, "keep": true}, 10)
+	var total int64
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += info.Size()
+	}
+	if total > 10 {
+		t.Fatalf("test-bins cache is %d bytes, want at most 10", total)
+	}
+}
+
 // A check that ran out of memory is no verdict about the commit. Here the test program is killed, and killed again when it is repeated alone.
 func TestKilledCheckRunsOnceMore(t *testing.T) {
 	origin, run := newOrigin(t)
@@ -388,6 +413,13 @@ func TestKilledCheckRunsOnceMore(t *testing.T) {
 // Something may clean the Go cache while a release is compiled.
 func TestLostCacheEntryRunsOnceMore(t *testing.T) {
 	lost := errors.New("check the commit: go test: exit status 1: # example\nmain.go:7:2: could not import fmt (open /cache/08/" + strings.Repeat("08", 32) + "-d: no such file or directory)")
+	std := t.TempDir()
+	if err := errors.Join(os.Mkdir(filepath.Join(std, "bytes"), 0o700), os.WriteFile(filepath.Join(std, "bytes", "bytes.go"), []byte("package bytes\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	notInStd := func(name string) error {
+		return fmt.Errorf("check the commit: go vet: exit status 1: main.go:3:2: package %s is not in std (%s)\nmain.go:4:2: another line", name, filepath.Join(std, name))
+	}
 	var logged []string
 	s := Source{Log: func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }}
 	for _, c := range []struct {
@@ -397,6 +429,8 @@ func TestLostCacheEntryRunsOnceMore(t *testing.T) {
 	}{
 		{"lost once", []error{lost, nil}, 2},
 		{"lost every time", []error{lost, lost}, 2},
+		{"the index of the standard library is lost", []error{notInStd("bytes"), nil}, 2},
+		{"the commit imports a package that does not exist", []error{notInStd("bites")}, 1},
 		{"a file of the commit is missing", []error{errors.New("open testdata/a.json: no such file or directory")}, 1},
 	} {
 		logged = nil

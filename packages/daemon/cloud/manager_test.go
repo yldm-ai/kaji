@@ -35,6 +35,9 @@ type world struct {
 	destroys   int
 	userData   string
 	createErr  error
+	zones      string   // what an offer says when the zone was left open: the first one is the choice
+	full       []string // zones without a machine
+	asked      []string // the zones machines were requested in
 	destroyErr error
 	failure    string // reported by the provider
 	createTime time.Duration
@@ -108,7 +111,11 @@ func (p fakeProvider) Offer(_ context.Context, s protocol.CloudNodeSpec) (Offer,
 	if s.InstanceType == "mystery" {
 		price = protocol.CloudPrice{Note: "unknown"}
 	}
-	return Offer{Spec: s, Arch: amd64, Image: "ubuntu", Price: price}, nil
+	zones := ""
+	if s.Zone == "" {
+		s.Zone, zones, _ = strings.Cut(p.w.zones, " ")
+	}
+	return Offer{Spec: s, Arch: amd64, Image: "ubuntu", Price: price, Zones: zones}, nil
 }
 
 func (p fakeProvider) Create(ctx context.Context, r Request) error {
@@ -117,6 +124,10 @@ func (p fakeProvider) Create(ctx context.Context, r Request) error {
 	}
 	defer p.w.lock()()
 	p.w.creates++
+	p.w.asked = append(p.w.asked, r.Spec.Zone)
+	if slices.Contains(p.w.full, r.Spec.Zone) {
+		return noCapacityError{errors.New(r.Spec.Zone + " is full")}
+	}
 	if p.w.createErr != nil {
 		return p.w.createErr
 	}
@@ -670,6 +681,41 @@ func TestNodeEvents(t *testing.T) {
 				got := events()
 				if strings.Count(got, "step_failed(") != 1 || !strings.Contains(got, c.want) || strings.Contains(got, "ready") {
 					t.Errorf("events = %s", got)
+				}
+			})
+		})
+	}
+}
+
+// TestFullZoneLeadsToTheNext: the first zone of a region can have no machines for days while the others do.
+func TestFullZoneLeadsToTheNext(t *testing.T) {
+	for name, c := range map[string]struct {
+		zone, err string
+		full      []string
+		asked     string
+	}{
+		"next":   {full: []string{"r-a"}, asked: "r-a r-b"},
+		"last":   {full: []string{"r-a", "r-b"}, asked: "r-a r-b r-c"},
+		"none":   {full: []string{"r-a", "r-b", "r-c"}, asked: "r-a r-b r-c", err: "r-c is full"},
+		"chosen": {zone: "r-a", full: []string{"r-a"}, asked: "r-a", err: "r-a is full"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world, m *Manager) {
+				w.set(func() { w.zones, w.full = "r-a r-b r-c", c.full })
+				order(t, m, protocol.CloudNodeSpec{Zone: c.zone}, "")
+				pass(time.Minute)
+				if got := strings.Join(w.asked, " "); got != c.asked {
+					t.Fatalf("asked in %s, want %s", got, c.asked)
+				}
+				if c.err != "" {
+					pass(time.Hour) // until its destruction is certain
+					if n := onlyNode(t, m, protocol.CloudNodeFailed); !strings.Contains(n.Error, c.err) {
+						t.Fatalf("error = %q, want %q in it", n.Error, c.err)
+					}
+					return
+				}
+				if n := onlyNode(t, m, protocol.CloudNodeReady); n.Spec.Zone != w.asked[len(w.asked)-1] {
+					t.Fatalf("the node is said to be in %s", n.Spec.Zone)
 				}
 			})
 		})

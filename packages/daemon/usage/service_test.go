@@ -5,12 +5,16 @@ package usage
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func TestUsageCollectorsRealHTTPParsing(t *testing.T) {
@@ -183,5 +187,49 @@ func TestOpenCodeUsageReadsItsOwnKey(t *testing.T) {
 				t.Fatalf("sent %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestRecordedCostSaysWhenSomeIsNotKnown(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for i, s := range []protocol.SessionSnapshot{
+		{Provider: "claude", Usage: &protocol.SessionUsage{TotalCostUSD: 1.5}},
+		{Provider: "kaji", Usage: &protocol.SessionUsage{TotalCostUSD: .5}},
+		// An earlier turn had no price, the last one did.
+		{Provider: "kaji", Usage: &protocol.SessionUsage{TotalCostUSD: .25}, Limits: &protocol.SessionLimits{CostUnknown: true}},
+		{Provider: "cursor", Usage: &protocol.SessionUsage{CostUnknown: true}},
+	} {
+		s.ID, s.Cwd, s.Status = fmt.Sprint("s", i), t.TempDir(), protocol.SessionStatusIdle
+		if _, err := st.SaveSession(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agg := NewService(st).aggregateLocalAgentUsage()
+	for provider, want := range map[string]localAgg{"claude": {cost: 1.5, sessions: 1}, "kaji": {cost: .75, sessions: 2, costUnknown: true}, "cursor": {sessions: 1, costUnknown: true}} {
+		if agg[provider] != want {
+			t.Errorf("%s: %+v, want %+v", provider, agg[provider], want)
+		}
+		if snap := baseSnap(provider, provider, want); snap.CostUSD != want.cost || snap.CostUnknown != want.costUnknown {
+			t.Errorf("%s: snapshot %+v", provider, snap.UsageSnapshot)
+		}
+		if m := localMetrics(want); m[len(m)-1].CostUnknown != want.costUnknown {
+			t.Errorf("%s: figures %+v", provider, m)
+		}
+	}
+
+	// A provider that tells its own spend knows all of it.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"planUsage":{"totalSpend":1250,"limit":2000,"totalPercentUsed":62.5}}`))
+	}))
+	defer srv.Close()
+	t.Setenv("CURSOR_ACCESS_TOKEN", "demo")
+	svc := NewService(nil)
+	svc.endpoints.Cursor = srv.URL
+	if snap := svc.probeCursor(t.Context(), agg["cursor"], true); snap.CostUSD != 12.5 || snap.CostUnknown {
+		t.Errorf("Cursor's own spend: %+v", snap.UsageSnapshot)
 	}
 }

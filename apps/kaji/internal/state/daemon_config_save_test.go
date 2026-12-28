@@ -22,6 +22,12 @@ type configSaveReq struct {
 	cfg protocol.DaemonConfig
 }
 
+// suggestRepliesReq is one metadata.suggest_replies request the fake daemon received; the test answers it.
+type suggestRepliesReq struct {
+	id        string
+	sessionID string
+}
+
 // fakeConfigDaemon is a relay.Transport that answers the client's hello and hands each daemon config save to the test, which replies when and how it chooses.
 type fakeConfigDaemon struct {
 	toClient chan []byte
@@ -32,11 +38,13 @@ type fakeConfigDaemon struct {
 	keepAwakeSets chan configSaveReq
 	// asks are the request IDs of the ACP presets the client added and the primary bots it chose.
 	asks chan string
-	done chan struct{}
+	// suggests are the suggested replies the client asked for; the test answers them with replySuggest.
+	suggests chan suggestRepliesReq
+	done     chan struct{}
 }
 
 func newFakeConfigDaemon() *fakeConfigDaemon {
-	return &fakeConfigDaemon{toClient: make(chan []byte, 16), saves: make(chan configSaveReq, 16), reads: make(chan string, 16), keepAwakeSets: make(chan configSaveReq, 16), asks: make(chan string, 16), done: make(chan struct{})}
+	return &fakeConfigDaemon{toClient: make(chan []byte, 16), saves: make(chan configSaveReq, 16), reads: make(chan string, 16), keepAwakeSets: make(chan configSaveReq, 16), asks: make(chan string, 16), suggests: make(chan suggestRepliesReq, 16), done: make(chan struct{})}
 }
 
 func (d *fakeConfigDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
@@ -66,6 +74,11 @@ func (d *fakeConfigDaemon) Write(_ context.Context, _ websocket.MessageType, dat
 		}
 		if sm.Type == protocol.MsgACPCatalogAddReq || sm.Type == protocol.MsgBotSetPrimaryReq {
 			d.asks <- sm.RequestID
+		}
+		if sm.Type == protocol.MsgMetadataSuggestRepliesReq {
+			var req protocol.MetadataSuggestRepliesRequest
+			_ = json.Unmarshal(sm.Data, &req)
+			d.suggests <- suggestRepliesReq{id: sm.RequestID, sessionID: req.SessionID}
 		}
 		if sm.Type == protocol.MsgDaemonConfigSetReq {
 			var cfg protocol.DaemonConfig
@@ -120,6 +133,38 @@ func (d *fakeConfigDaemon) replyRead(t *testing.T, cfg protocol.DaemonConfig) {
 	sm.Data, _ = json.Marshal(cfg)
 	payload, _ := json.Marshal(sm)
 	d.send(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
+}
+
+// replySuggest answers a suggested-reply request with replies or an RPC error.
+func (d *fakeConfigDaemon) replySuggest(req suggestRepliesReq, replies []string, err string) {
+	sm := protocol.SessionMessage{Type: protocol.MsgMetadataSuggestRepliesResp, RequestID: req.id}
+	if err != "" {
+		sm.Type, sm.Error = protocol.MsgRPCError, err
+	} else {
+		sm.Data, _ = json.Marshal(protocol.MetadataSuggestRepliesResponse{Replies: replies})
+	}
+	payload, _ := json.Marshal(sm)
+	d.send(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
+}
+
+func (d *fakeConfigDaemon) nextSuggest(t *testing.T) suggestRepliesReq {
+	t.Helper()
+	select {
+	case req := <-d.suggests:
+		return req
+	case <-time.After(5 * time.Second):
+		t.Fatal("no suggested-replies request arrived")
+		return suggestRepliesReq{}
+	}
+}
+
+func (d *fakeConfigDaemon) noSuggest(t *testing.T) {
+	t.Helper()
+	select {
+	case req := <-d.suggests:
+		t.Fatalf("unexpected suggested-replies request for session %q", req.sessionID)
+	case <-time.After(100 * time.Millisecond):
+	}
 }
 
 // nextSave waits for the next save the client sends.

@@ -360,6 +360,17 @@ func TestObserverNotifiesOnChange(t *testing.T) {
 	}
 }
 
+func TestClosedServiceObservesNothing(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "a.md"), "x\n")
+	svc := NewService()
+	svc.Close()
+	svc.Close()
+	if _, _, err := svc.Observer().Subscribe(root, "a.md", func(protocol.FileVersion) {}); err == nil {
+		t.Fatal("a closed service observes a file")
+	}
+}
+
 func TestObserverPollsWhenDirectoryMissing(t *testing.T) {
 	root := t.TempDir()
 	svc := NewService()

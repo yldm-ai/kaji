@@ -56,7 +56,7 @@ func chatPictureBody(cx *core.Scope, app *state.AppState) core.Node {
 					app.NotifyError(err.Error())
 					return
 				}
-				then(png)
+				then(chatpicture.Trim(png))
 			})
 		}
 	}
