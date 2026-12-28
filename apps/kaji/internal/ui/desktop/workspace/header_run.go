@@ -18,6 +18,7 @@ import (
 // headerRun runs and stops the workspace's scripts: a button for the one that runs the project (state.MainScript), one that opens a service in the browser once it answers, and a menu of all scripts. A workspace without scripts has none of them.
 func headerRun(cx *core.Scope, app *state.AppState) core.Node {
 	open := core.NewSignal(cx, false)
+	colors := ui.ColorsOf(cx)
 	scripts := app.ScriptRuns.Get
 	name := func() string { st, _ := app.MainScript(); return st.Name }
 	running := func() bool { st, _ := app.MainScript(); return st.Running }
@@ -37,11 +38,16 @@ func headerRun(cx *core.Scope, app *state.AppState) core.Node {
 	button := func(id string, icon func() *core.SVG, label, tooltip func() string, press func()) core.Node {
 		return motion.IconButton{TestID: id, Icon: icon, Size: 28, LabelFunc: label, Tooltip: tooltip, OnPress: press}
 	}
-	withKey := func() string {
+	// The tooltip shows the command a press runs: the name may come from the project, and says little then.
+	tip := func() string {
+		text := label()
 		if key := shortcuts.Display(cx, app.Shell.ShortcutCombo("script.main.toggle")); key != "" {
-			return locales.ShortcutTooltip(cx, label(), key)
+			text = locales.ShortcutTooltip(cx, text, key)
 		}
-		return label()
+		if st, _ := app.MainScript(); !st.Running {
+			text += "\n" + st.Command
+		}
+		return text
 	}
 	toggle := func() {
 		cx.Untrack(func() {
@@ -55,8 +61,8 @@ func headerRun(cx *core.Scope, app *state.AppState) core.Node {
 		return core.View{TestID: "ws-run-controls", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{
 			core.Show{When: has, Then: func(cx *core.Scope) core.Node {
 				return core.Show{When: running,
-					Then: func(cx *core.Scope) core.Node { return button("ws-run", lucide.Square, label, withKey, toggle) },
-					Else: func(cx *core.Scope) core.Node { return button("ws-run", lucide.Play, label, withKey, toggle) },
+					Then: func(cx *core.Scope) core.Node { return button("ws-run", lucide.Square, label, tip, toggle) },
+					Else: func(cx *core.Scope) core.Node { return button("ws-run", lucide.Play, label, tip, toggle) },
 				}
 			}},
 			core.Show{When: func() bool { return port() > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -80,7 +86,11 @@ func headerRun(cx *core.Scope, app *state.AppState) core.Node {
 						if st.Running {
 							text, icon = locales.ScriptsStopNamed, lucide.Square
 						}
-						return motion.MenuItem{TestID: "ws-run-" + st.ScriptID, TextFunc: func() string { return text(cx, st.Name) }, Icon: icon, OnSelect: func() {
+						var command core.Node
+						if !st.Running {
+							command = core.Text{Content: st.Command, MaxLines: 1, Style: core.Style{FontFamily: ui.Mono, FontSize: 11, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }}
+						}
+						return motion.MenuItem{TestID: "ws-run-" + st.ScriptID, TextFunc: func() string { return text(cx, st.Name) }, Icon: icon, Trailing: command, OnSelect: func() {
 							open.Set(false)
 							app.ToggleScript(core.Untracked(cx, item))
 						}}
