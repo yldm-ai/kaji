@@ -22,6 +22,12 @@ Status: implemented
 - A plain "done" flag that the daemon takes away when a session goes on: every place that starts work would have to know about it, and a mark set on a phone that has not heard of new work yet would hide that work.
 - The time of marking instead of a sum: clocks of devices differ, and a session is saved later than its last turn for other reasons.
 
+## Consequences
+
+- The fields of `DonePosition` are part of what is saved. Changing one takes every mark away.
+- When a workspace is taken back on one device while another holds an old mark that it has not handed over yet, that mark comes back once.
+- Each change of any workspace now looks through the marks again, as each change of a session did before.
+
 ## Verification
 
 `TestHostKeepsTheDoneMark`, `TestRefusedDoneMarkGoesAway`, `TestReaderCannotMarkDone` and `TestOldDoneMarksAreCarriedOver` in the app, `TestDoneMarkReachesEveryDevice` in the daemon, `TestDoneStampStaysTheSame` in the protocol. The scenario of the sidebar's status list looks at the mark in the daemon after "e" and after Undo.
