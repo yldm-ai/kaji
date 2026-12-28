@@ -1633,6 +1633,10 @@ questionAttach:
   message: "Attach files"
 questionRemoveAttachment:
   message: "Remove {name}"
+questionAnswerReturned:
+  message: "The question is gone. What you wrote for it is back in the message box."
+questionAnswerStashed:
+  message: "The question is gone. What you wrote for it is in your stashed prompts."
 questionAttachmentLimit:
   message: "An answer takes at most {count} files"
 planApproveBtn:
