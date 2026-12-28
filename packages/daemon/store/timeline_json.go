@@ -18,7 +18,7 @@ import (
 )
 
 var timelineItemCodecFast = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 42 &&
-	reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 15 &&
+	reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 16 &&
 	reflect.TypeOf(protocol.TurnRepeat{}).NumField() == 2 &&
 	reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
 	reflect.TypeOf(protocol.ModelHandover{}).NumField() == 3 &&

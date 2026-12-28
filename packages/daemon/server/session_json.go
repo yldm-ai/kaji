@@ -243,7 +243,7 @@ func appendJSONStringMap(dst []byte, m map[string]string) []byte {
 // Field-count guards ensure that adding fields to protocol structs safely falls back to encoding/json.
 var (
 	timelineItemFastEncode = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 42 &&
-		reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 15 &&
+		reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 16 &&
 		reflect.TypeOf(protocol.TurnRepeat{}).NumField() == 2 &&
 		reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.ModelHandover{}).NumField() == 3 &&
