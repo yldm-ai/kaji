@@ -242,6 +242,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgPushListReq,
 		protocol.MsgPushTestReq,
 		protocol.MsgSpeechStatusReq,
+		protocol.MsgSpeechVoicesReq,
+		protocol.MsgSpeechKeySetReq,
 		protocol.MsgSpeechTranscribeReq,
 		protocol.MsgSpeechSynthesizeReq,
 		protocol.MsgBrowserResultReq,

@@ -503,6 +503,9 @@ func Start(opts Options) (*Daemon, error) {
 	if err := d.useProxy(nil); err != nil {
 		d.logger().Warn("the proxy is not in use", "err", err)
 	}
+	if err := d.useSpeechKey(); err != nil {
+		d.logger().Warn("the key of the speech service is not in use", "err", err)
+	}
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.git.WorktreeRoot, d.git.BranchPrefix, d.git.Base = d.worktreeRoot, d.branchPrefix, d.baseBranch
 	d.imports = d.newProjectImports()
@@ -1565,6 +1568,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScheduleProfile:          true,
 			BotChats:                 true,
 			BotChatSettings:          true,
+			SpeechKey:                true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,
