@@ -30,6 +30,13 @@ const (
 	PhaseFailed    = "failed" // the remaining nodes keep their version until the next commit
 )
 
+// Default watch intervals. DefaultQuiet is zero so merges roll out immediately; when a caller sets a quiet period, DefaultLimit caps how long continuous merges can defer a rollout.
+const (
+	DefaultPoll  = 30 * time.Second
+	DefaultQuiet = time.Duration(0)
+	DefaultLimit = 2 * time.Minute
+)
+
 // State is what a watch knows. It is kept in state.json so that a restart goes on where the last one stopped.
 type State struct {
 	// Head is the newest commit seen on the branch.
@@ -116,15 +123,21 @@ type Runner struct {
 	// ahead are the nodes that the pass over all nodes did not get to yet.
 	ahead   []Node
 	offered string
-	// watching is set in a watch, which builds the next version while the nodes get this one. prepared is how that build went.
-	watching bool
-	prepared *preparedBuild
+	// watching is set in a watch, which builds the next version while the nodes get this one. prepared is how that build went, and seenPending keeps what buildNext saw so the wait cap does not reset when roll finishes.
+	watching    bool
+	prepared    *preparedBuild
+	seenPending *Pending
 }
 
 type preparedBuild struct {
 	commit string
 	build  Build
 	err    error
+}
+
+type preparedNext struct {
+	build   *preparedBuild
+	pending *Pending
 }
 
 func statePath(dir string) string   { return filepath.Join(dir, "state.json") }
@@ -244,9 +257,15 @@ func (r *Runner) step(ctx context.Context) error {
 func (r *Runner) observe(head string) error {
 	now := time.Now()
 	requested := os.Remove(requestPath(r.Dir)) == nil
+	seen := r.seenPending
+	r.seenPending = nil
 	switch {
 	case requested:
-		r.state.Pending = &Pending{Commit: head, Since: now.Add(-r.Limit), Changed: now}
+		since := now
+		if r.Limit > 0 {
+			since = now.Add(-r.Limit)
+		}
+		r.state.Pending = &Pending{Commit: head, Since: since, Changed: now}
 		r.uploadAt = time.Time{}
 	case r.state.Head == head:
 		return nil
@@ -256,11 +275,31 @@ func (r *Runner) observe(head string) error {
 		// The branch was set back to what runs already.
 		r.state.Pending = nil
 	case r.state.Pending == nil:
-		r.state.Pending = &Pending{Commit: head, Since: now, Changed: now}
-		r.Log("%s was merged; waiting for more", short(head))
+		p := &Pending{Commit: head, Since: now, Changed: now}
+		if r.prepared != nil && r.prepared.commit == head {
+			// Already debounced and built during the last rollout; do not wait a second time.
+			if r.Limit > 0 {
+				p.Since = now.Add(-r.Limit)
+			}
+		} else if seen != nil {
+			p.Since = seen.Since
+			if seen.Commit == head {
+				p.Changed = seen.Changed
+			}
+		}
+		r.state.Pending = p
+		if p.due(now, r.Quiet, r.Limit) {
+			r.Log("%s was merged", short(head))
+		} else {
+			r.Log("%s was merged; waiting for more", short(head))
+		}
 	default:
 		r.state.Pending.Commit, r.state.Pending.Changed = head, now
-		r.Log("%s was merged too; waiting for more", short(head))
+		if r.state.Pending.due(now, r.Quiet, r.Limit) {
+			r.Log("%s was merged too", short(head))
+		} else {
+			r.Log("%s was merged too; waiting for more", short(head))
+		}
 	}
 	r.state.Head = head
 	return r.save()
@@ -497,52 +536,53 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 	return r.save()
 }
 
-// prepareNext builds what is merged while the nodes get current, once merges pause. The caller calls the function it returns when the nodes have their build: that waits for a build that is under way, as the next rollout needs it in the same directory, and keeps how it went in r.prepared.
+// prepareNext builds what is merged while the nodes get current, once due. The caller calls the function it returns when the nodes have their build: that waits for a build that is under way, as the next rollout needs it in the same directory, and keeps how it went in r.prepared alongside any pending merge timing seen while rolling.
 func (r *Runner) prepareNext(ctx context.Context, current string) func() {
 	watch, stop := context.WithCancel(ctx)
-	done := make(chan *preparedBuild, 1)
+	done := make(chan preparedNext, 1)
 	go func() { done <- r.buildNext(ctx, watch, current) }()
 	return func() {
 		stop()
-		if p := <-done; p != nil {
-			r.prepared = p
+		res := <-done
+		if res.build != nil {
+			r.prepared = res.build
 		}
+		r.seenPending = res.pending
 	}
 }
 
-// buildNext waits until merges pause and builds the newest commit. It returns nil when there was none before watch ended. It runs beside a rollout and leaves the state of r alone.
-func (r *Runner) buildNext(ctx, watch context.Context, current string) *preparedBuild {
+// buildNext waits until merges are due and builds the newest commit. It runs beside a rollout and leaves the state of r alone, returning any finished build and any pending commit timing it observed before watch ended.
+func (r *Runner) buildNext(ctx, watch context.Context, current string) preparedNext {
 	tick := time.NewTicker(r.Poll)
 	defer tick.Stop()
 	var next *Pending
 	for {
+		if watch.Err() != nil {
+			return preparedNext{pending: next}
+		}
+		if head, err := r.Head(watch); err == nil && head != current {
+			now := time.Now()
+			switch {
+			case next == nil:
+				next = &Pending{Commit: head, Since: now, Changed: now}
+			case next.Commit != head:
+				next.Commit, next.Changed = head, now
+			}
+			if next.due(now, r.Quiet, r.Limit) {
+				if err := r.Fetch(watch); err == nil {
+					build, err := r.Build(ctx, head)
+					if ctx.Err() != nil {
+						return preparedNext{}
+					}
+					return preparedNext{build: &preparedBuild{commit: head, build: build, err: err}, pending: next}
+				}
+			}
+		}
 		select {
 		case <-watch.Done():
-			return nil
+			return preparedNext{pending: next}
 		case <-tick.C:
 		}
-		head, err := r.Head(watch)
-		if err != nil || head == current {
-			continue
-		}
-		now := time.Now()
-		switch {
-		case next == nil:
-			next = &Pending{Commit: head, Since: now, Changed: now}
-		case next.Commit != head:
-			next.Commit, next.Changed = head, now
-		}
-		if !next.due(now, r.Quiet, r.Limit) {
-			continue
-		}
-		if err := r.Fetch(watch); err != nil {
-			continue
-		}
-		build, err := r.Build(ctx, head)
-		if ctx.Err() != nil {
-			return nil
-		}
-		return &preparedBuild{commit: head, build: build, err: err}
 	}
 }
 
