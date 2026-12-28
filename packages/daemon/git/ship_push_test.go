@@ -161,6 +161,45 @@ func TestForcePushOfRenamedPullRequestBranch(t *testing.T) {
 	}
 }
 
+// Whatever push.default says, a force push replaces the branch of the same name and no other: not the base that an older Kaji let the branch track, and not the other branches of the checkout.
+func TestForcePushStaysOnItsOwnBranch(t *testing.T) {
+	for _, pushDefault := range []string{"", "simple", "current", "upstream", "matching", "nothing"} {
+		t.Run("push.default="+pushDefault, func(t *testing.T) {
+			r := newTestRepo(t)
+			withOrigin(r)
+			if pushDefault != "" {
+				r.git("config", "push.default", pushDefault)
+			}
+			remote := func(branch string) string {
+				sha, _, _ := strings.Cut(r.git("ls-remote", "origin", "refs/heads/"+branch), "\t")
+				return sha
+			}
+			r.git("checkout", "-q", "-b", "feat/other")
+			r.git("commit", "-q", "--allow-empty", "-m", "other")
+			r.git("push", "-q", "-u", "origin", "feat/other")
+			r.git("commit", "-q", "--allow-empty", "--amend", "-m", "other, reworded")
+			r.git("checkout", "-q", "-b", "feat/x", "main")
+			r.git("commit", "-q", "--allow-empty", "-m", "feature")
+			r.git("push", "-q", "-u", "origin", "feat/x")
+			r.git("branch", "-q", "--set-upstream-to", "origin/main")
+			r.git("commit", "-q", "--allow-empty", "--amend", "-m", "feature, reworded")
+			main, other := remote("main"), remote("feat/other")
+			if err := r.svc.ForcePush(r.ctx, r.dir); err != nil {
+				t.Fatalf("force push: %v", err)
+			}
+			if got := remote("feat/x"); got != r.git("rev-parse", "HEAD") {
+				t.Errorf("remote feat/x = %q", got)
+			}
+			if remote("main") != main || remote("feat/other") != other {
+				t.Error("the force push moved another branch")
+			}
+			if got := r.git("rev-parse", "--abbrev-ref", "@{upstream}"); got != "origin/feat/x" {
+				t.Errorf("feat/x tracks %q", got)
+			}
+		})
+	}
+}
+
 func TestForcePushWithOldGit(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake git is a shell script")
