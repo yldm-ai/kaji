@@ -784,6 +784,9 @@ func (s *logSink) add(e entry) {
 
 func (s *logSink) OnReasoningDelta(text string) { s.add(entry{Kind: kindReasoning, Text: text}) }
 func (s *logSink) OnAssistantDelta(text string) { s.add(entry{Kind: kindAssistant, Text: text}) }
+func (s *logSink) OnToolInput(callID, name string, detail *protocol.ToolCallDetail, text string) {
+	s.add(entry{Kind: kindToolInput, Text: text, extra: &entryExtra{CallID: callID, Tool: name, Detail: detail}})
+}
 func (s *logSink) OnToolCallStart(callID, name string, detail *protocol.ToolCallDetail) {
 	s.add(entry{Kind: kindToolStart, extra: &entryExtra{CallID: callID, Tool: name, Detail: detail}})
 }

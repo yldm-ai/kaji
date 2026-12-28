@@ -28,7 +28,6 @@ func WindowPicture(cx *core.Scope, app *state.AppState) {
 		}
 	}
 	take := func(front int) {
-		taking = true
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), windowPictureTimeout)
 			defer cancel()
@@ -48,6 +47,7 @@ func WindowPicture(cx *core.Scope, app *state.AppState) {
 		}()
 	}
 	refused := func() {
+		taking = false
 		show()
 		app.Toasts.Show(ui.ToastContent{
 			Type: ui.ToastError, Title: locales.WindowPictureRefused(cx), Action: locales.WindowPictureAllow(cx),
@@ -60,6 +60,8 @@ func WindowPicture(cx *core.Scope, app *state.AppState) {
 		if taking {
 			return
 		}
+		// The system's questions take their time too, and the key may be pressed again meanwhile.
+		taking = true
 		// Read before anything of Kaji shows, which would then be in front.
 		front := desktop.FrontmostApp(cx).PID
 		cx.PermissionStatus(core.PermissionScreenRecording, func(s core.PermissionStatus) {

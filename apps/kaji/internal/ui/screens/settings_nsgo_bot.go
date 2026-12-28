@@ -16,7 +16,7 @@ import (
 const nsgoBotConnectCommand = "~/.nsgo-bot/current/nsgo-bot-server connect"
 
 // nsgoBotForm sets where an NSGo Bot is and the access code to it. The saved code never comes back from the daemon, so its field starts empty. It stays when the address changes, because the daemon gives it only to the bot whose certificate it names.
-func nsgoBotForm(cx *core.Scope, app *state.AppState, id string, saving *core.Signal[string], failed func(string)) core.Node {
+func nsgoBotForm(cx *core.Scope, app *state.AppState, id string, saving *core.Signal[string], opened func() (still func() bool), failed func(string)) core.Node {
 	saved := func() string {
 		value, _ := app.DaemonConfig.Get().Providers[id].Options[protocol.NSGoBotOptionAddress].(string)
 		return strings.TrimSpace(value)
@@ -35,6 +35,7 @@ func nsgoBotForm(cx *core.Scope, app *state.AppState, id string, saving *core.Si
 		return saved()
 	}
 	save := func() {
+		still := opened()
 		nextAddress, nextCode := strings.TrimSpace(core.Untracked(cx, address)), strings.TrimSpace(code.GetUntracked())
 		failed("")
 		app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) {
@@ -55,8 +56,13 @@ func nsgoBotForm(cx *core.Scope, app *state.AppState, id string, saving *core.Si
 		}, func(protocol.DaemonConfig) {
 			edit.Set(nil)
 			code.Set("")
-			saving.Set("refresh")
+			if still() {
+				saving.Set("refresh")
+			}
 			app.RefreshProviderCatalog(id, func(err error) {
+				if !still() {
+					return
+				}
 				saving.Set("")
 				if err != nil {
 					failed(err.Error())

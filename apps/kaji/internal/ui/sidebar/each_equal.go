@@ -62,6 +62,7 @@ func equalPullRequestPtr(a, b *protocol.PullRequestInfo) bool {
 		a.AutoMerge == b.AutoMerge &&
 		slices.EqualFunc(a.Checks, b.Checks, equalCICheck) &&
 		EqualTime(a.UpdatedAt, b.UpdatedAt) &&
+		EqualTimePtr(a.MergedAt, b.MergedAt) &&
 		a.HeadSHA == b.HeadSHA &&
 		a.Forge == b.Forge &&
 		a.ProjectPath == b.ProjectPath

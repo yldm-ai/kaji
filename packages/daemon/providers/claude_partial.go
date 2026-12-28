@@ -35,6 +35,8 @@ type claudeLiveMessage struct {
 	id string
 	// blocks are the text and thinking blocks whose complete frame has not come, oldest first.
 	blocks []*claudeLiveBlock
+	// tools are the calls whose input the model still writes.
+	tools []*claudeLiveTool
 	// cutOff is set when text that is already shown broke off, as when Claude Code asks the model again.
 	cutOff bool
 }
@@ -56,22 +58,33 @@ func (s *claudeSession) handlePartial(ev map[string]any) {
 	case "message_start":
 		msg, _ := event["message"].(map[string]any)
 		id, _ := msg["id"].(string)
+		s.live.dropTools(s.currentTurn())
 		s.live.start(id)
 	case "content_block_start":
 		block, _ := event["content_block"].(map[string]any)
 		kind, _ := block["type"].(string)
-		if kind != "text" && kind != "thinking" {
+		if kind != "text" && kind != "thinking" && kind != "tool_use" {
 			return
 		}
 		// Without a turn to show it, the block is left to its complete frame.
 		if turn := s.activeTurn(); turn == nil || turn.compacting {
 			return
 		}
+		if kind == "tool_use" {
+			callID, _ := block["id"].(string)
+			name, _ := block["name"].(string)
+			s.live.startTool(int(index), callID, name)
+			return
+		}
 		s.live.blocks = append(s.live.blocks, &claudeLiveBlock{index: int(index), kind: kind})
 	case "content_block_delta":
 		delta, _ := event["delta"].(map[string]any)
-		b := s.live.block(int(index))
 		turn := s.currentTurn()
+		if piece, _ := delta["partial_json"].(string); piece != "" {
+			s.live.addInput(turn, int(index), piece)
+			return
+		}
+		b := s.live.block(int(index))
 		if b == nil || turn == nil {
 			return
 		}
@@ -186,6 +199,7 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 		blockKind     string
 		deltaText     string
 		deltaThinking string
+		deltaInput    string
 	)
 	for i < len(raw) && raw[i] != '}' {
 		kStart, kEnd, next, ok := scanSimpleJSONString(raw, i)
@@ -308,6 +322,13 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 								return false
 							}
 							deltaThinking = t
+							i = tnext
+						case "partial_json":
+							t, tnext, tok := readFastJSONString(raw, i)
+							if !tok {
+								return false
+							}
+							deltaInput = t
 							i = tnext
 						default:
 							var sok bool
@@ -460,6 +481,9 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 	if skipJSONWS(raw, i+1) != len(raw) || !isStreamEvent || !hasEvent || eventKind == claudeEvNone {
 		return false
 	}
+	if eventKind == claudeEvBlockStart && blockKind == "tool_use" {
+		return false // the call's id and name are in the block
+	}
 
 	s.spoke = true
 	if hasSID {
@@ -483,6 +507,7 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 	}
 	switch eventKind {
 	case claudeEvMessageStart:
+		s.live.dropTools(s.currentTurn())
 		s.live.start(msgID)
 	case claudeEvBlockStart:
 		if blockKind != "text" && blockKind != "thinking" {
@@ -493,8 +518,12 @@ func (s *claudeSession) tryHandleFastStreamEvent(raw []byte) bool {
 		}
 		s.live.blocks = append(s.live.blocks, &claudeLiveBlock{index: blockIndex, kind: blockKind})
 	case claudeEvBlockDelta:
-		b := s.live.block(blockIndex)
 		turn := s.currentTurn()
+		if deltaInput != "" {
+			s.live.addInput(turn, blockIndex, deltaInput)
+			return true
+		}
+		b := s.live.block(blockIndex)
 		if b == nil || turn == nil {
 			return true
 		}
