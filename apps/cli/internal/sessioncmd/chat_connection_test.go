@@ -17,13 +17,13 @@ import (
 )
 
 func TestChatComesBackAfterALostConnection(t *testing.T) {
-	running := protocol.SessionSnapshot{ID: "s1", Title: "T", Model: "m", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p1", Title: "Run rm?"}}}
+	running := protocol.SessionSnapshot{ID: "s1", Title: "T", Model: "m", Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p1", ToolName: "Bash", Command: "rm old"}}}
 	x := startChat(t, running, chatText1(1, protocol.TimelineUserMessage, "one", false))
 	x.stream(chatText1(2, protocol.TimelineAssistantMessage, "first", false), "")
 	x.stream(chatText1(3, protocol.TimelineAssistantMessage, "half", true), "half")
 	taken := chatText1(4, protocol.TimelineReasoning, "a thought", true)
 	x.stream(taken, "a thought")
-	x.wants("the view", x.view(), "Run rm?")
+	x.wants("the view", x.view(), "rm old")
 
 	asked, tries := int64(0), 0
 	again := &chatHost{}
@@ -39,7 +39,7 @@ func TestChatComesBackAfterALostConnection(t *testing.T) {
 	}
 	x.send(chatEvents{err: errors.New("gone")})
 	x.wants("the view without a connection", x.view(), "no connection", "no route to host")
-	if strings.Contains(x.view(), "Run rm?") {
+	if strings.Contains(x.view(), "rm old") {
 		t.Errorf("a question can be answered without a connection:\n%s", x.view())
 	}
 	x.write("go on")
