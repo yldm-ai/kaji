@@ -98,7 +98,11 @@ func (c *phoneComposer) holds() bool {
 }
 
 func (c *phoneComposer) open() bool {
-	return c.focused.Get() || c.filled() || c.t.App.Chat.EditingMessage(c.t.App.SelectedSessionID.Get())
+	app := c.t.App
+	session := app.SelectedSessionID.Get()
+	// A message that waits for its files has its line on the open card, as at rest nothing is behind it but the transcript.
+	_, held := app.Chat.HeldInSession(session)
+	return held || c.focused.Get() || c.filled() || app.Chat.EditingMessage(session)
 }
 
 // steers reports whether Send goes into the running turn (tracked). A message with attachments waits for its end, as a steer carries text alone.
