@@ -765,7 +765,7 @@ func (w *workspaceWatcher) refresh(root string) {
 }
 
 var checkoutStatusFastEqual = reflect.TypeOf(protocol.CheckoutStatus{}).NumField() == 24 &&
-	reflect.TypeOf(protocol.PullRequestInfo{}).NumField() == 18 &&
+	reflect.TypeOf(protocol.PullRequestInfo{}).NumField() == 22 &&
 	reflect.TypeOf(protocol.CICheck{}).NumField() == 5 &&
 	reflect.TypeOf(protocol.ForgeInfo{}).NumField() == 6
 
@@ -831,6 +831,10 @@ func pullRequestEqualIgnoreTime(a, b *protocol.PullRequestInfo) bool {
 		a.HeadSHA == b.HeadSHA &&
 		a.Forge == b.Forge &&
 		a.ProjectPath == b.ProjectPath &&
+		a.ReviewDecision == b.ReviewDecision &&
+		a.Additions == b.Additions &&
+		a.Deletions == b.Deletions &&
+		a.ChangedFiles == b.ChangedFiles &&
 		ciChecksEqual(a.Checks, b.Checks)
 }
 

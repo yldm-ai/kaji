@@ -10592,3 +10592,145 @@ writingLink:
   message: "リンク"
 sidebarFewer:
   message: "表示を減らす"
+pullsTitle:
+  message: "プルリクエスト"
+pullsMergeableCount:
+  message: "{count, plural, other {マージ可能 # 件}}"
+pullsConflictCount:
+  message: "{count, plural, other {コンフリクト # 件}}"
+pullsStaleCount:
+  message: "{count, plural, other {停滞 # 件}}"
+pullsTotalCount:
+  message: "{count, plural, other {全 # 件}}"
+pullsFilterAll:
+  message: "すべて"
+pullsFilterMergeable:
+  message: "マージ可"
+pullsFilterConflict:
+  message: "コンフリクト"
+pullsFilterStale:
+  message: "停滞"
+pullsRefresh:
+  message: "プルリクエストを再読み込み"
+pullsSearch:
+  message: "プルリクエストを検索"
+pullsLoading:
+  message: "プルリクエストを読み込み中…"
+pullsEmpty:
+  message: "オープンなプルリクエストはありません"
+pullsEmptyDetail:
+  message: "このコンピューターのプロジェクトのオープンなプルリクエストがここに表示されます。"
+pullsNoMatch:
+  message: "条件に合うプルリクエストはありません"
+pullsNotConnected:
+  message: "このコンピューターに接続していません"
+pullsReadFailed:
+  message: "{project} を読み込めませんでした"
+pullsCapped:
+  message: "リポジトリごとに最新の 30 件だけを表示しています。"
+pullsChoose:
+  message: "プルリクエストを選ぶと内容が表示されます"
+pullsDraft:
+  message: "ドラフト"
+pullsReviewRequired:
+  message: "レビュー待ち"
+pullsNoReview:
+  message: "まだレビューされていません"
+pullsReviewRounds:
+  message: "{count, plural, other {{forge} レビュー · # 回目}}"
+pullsShowDescription:
+  message: "説明をすべて表示"
+pullsHideDescription:
+  message: "折りたたむ"
+pullsNoDescription:
+  message: "説明はありません"
+pullsFiles:
+  message: "{count, plural, other {# ファイル}}"
+pullsSessionWaits:
+  message: "このセッションはあなたの判断を待っています"
+pullsChecksNone:
+  message: "CI チェックはありません"
+pullsChecksPassed:
+  message: "{count, plural, other {CI 成功 · # 件のチェック}}"
+pullsChecksRunning:
+  message: "CI 実行中 · {done}/{total} 成功"
+pullsChecksFailed:
+  message: "CI 失敗 · {failed}/{total} 失敗"
+pullsExpand:
+  message: "展開"
+pullsCollapse:
+  message: "折りたたむ"
+pullsRequestChanges:
+  message: "変更を要求…"
+pullsReviewAgain:
+  message: "再レビュー"
+pullsMore:
+  message: "その他…"
+pullsOpenOn:
+  message: "{forge} で開く"
+pullsCopyLink:
+  message: "リンクをコピー"
+pullsLinkCopied:
+  message: "リンクをコピーしました"
+pullsBlockClosed:
+  message: "このプルリクエストはもうオープンではありません"
+pullsBlockDraft:
+  message: "まだドラフトです"
+pullsBlockConflict:
+  message: "{base} とコンフリクトしています"
+pullsBlockChanges:
+  message: "変更が要求されています"
+pullsBlockReview:
+  message: "承認レビューが必要です"
+pullsBlockChecks:
+  message: "CI チェックが失敗しました"
+pullsBlockBehind:
+  message: "{base} より遅れています。先にブランチを更新してください"
+pullsBlockForge:
+  message: "{forge} がまだマージを許可していません"
+pullsBlockUnknown:
+  message: "{forge} がマージできるか確認中です"
+pullsMergeTitle:
+  message: "{ref} をマージしますか？"
+pullsMergeText:
+  message: "「{title}」を {base} に取り込みます（{method}）。"
+pullsMergePending:
+  message: "{count, plural, other {# 件の CI チェックがまだ終わっていません。}}"
+pullsMerged:
+  message: "#{number} をマージしました"
+pullsRequestTitle:
+  message: "{ref} に変更を要求"
+pullsRequestHint:
+  message: "何を変更する必要がありますか？"
+pullsRequestSend:
+  message: "変更を要求"
+pullsRequestDetail:
+  message: "レビューはあなたのアカウントで {forge} に投稿されます。"
+pullsApproveTitle:
+  message: "{ref} を承認しますか？"
+pullsReviewStarted:
+  message: "レビューを開始しました"
+pullsReviewTask:
+  message: "プルリクエスト #{number}「{title}」をレビューしてください: {url}\n正しさ、リグレッション、不足しているテストを確認し、見つけたことを報告してください。マージはしないでください。"
+overviewMainChat:
+  message: "メインチャット"
+overviewToDecide:
+  message: "{count, plural, other {判断待ち # 件}}"
+overviewDecisions:
+  message: "あなたの判断待ち"
+overviewRunning:
+  message: "実行中"
+overviewMachines:
+  message: "マシン"
+overviewRunningCount:
+  message: "{count, plural, other {# 件実行中}}"
+overviewOther:
+  message: "その他"
+overviewAllTasks:
+  message: "すべてのタスク"
+overviewBack:
+  message: "概要に戻る"
+overviewQueued:
+  message: "{count, plural, other {待機中 #}}"
+overviewShowAll:
+  message: "{count, plural, other {ほか # 件}}"

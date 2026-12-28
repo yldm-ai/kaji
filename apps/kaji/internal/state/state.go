@@ -53,6 +53,8 @@ const (
 	// NavBotHub shows the Orca Bots workspace or Bot Group screen.
 	NavBotHub   NavSection = "bot_hub"
 	NavProjects NavSection = "projects"
+	// NavPulls lists the open change requests of every project (PullsState). Only Kaji Desktop has it.
+	NavPulls NavSection = "pull_requests"
 	// NavAutomations holds the schedules and the workflows, on the tab AutomationsTab names.
 	NavAutomations NavSection = "automations"
 	// NavSessions, NavSchedules, NavWorkflows, NavUsage and NavPlugins are former destinations, kept as aliases a saved destination is read through (MigrateActiveNav).
@@ -466,6 +468,8 @@ type AppState struct {
 	StudioCompany *StudioCompanyState
 	// Reviews holds the review session runs of the workspaces opened.
 	Reviews *ReviewsState
+	// Pulls holds the Pull Requests page.
+	Pulls *PullsState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
 	Prompts *PromptsState
 	// Improver has a draft written anew by the metadata model (see prompt_improve.go).
@@ -1047,6 +1051,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Titles = newTitlesState(cx, s)
 	s.StudioApp = newStudioAppState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
+	s.Pulls = newPullsState(cx, s)
 	s.ScheduleResults = newScheduleResults(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.Improver = newPromptImprover(cx, s)

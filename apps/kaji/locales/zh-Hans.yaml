@@ -10507,3 +10507,145 @@ writingLink:
   message: "链接"
 sidebarFewer:
   message: "收起"
+pullsTitle:
+  message: "Pull Requests"
+pullsMergeableCount:
+  message: "{count, plural, other {# 个可合并}}"
+pullsConflictCount:
+  message: "{count, plural, other {# 个冲突}}"
+pullsStaleCount:
+  message: "{count, plural, other {# 个滞留}}"
+pullsTotalCount:
+  message: "{count, plural, other {共 # 个}}"
+pullsFilterAll:
+  message: "全部"
+pullsFilterMergeable:
+  message: "可合并"
+pullsFilterConflict:
+  message: "冲突"
+pullsFilterStale:
+  message: "滞留"
+pullsRefresh:
+  message: "重新读取 Pull Requests"
+pullsSearch:
+  message: "搜索 Pull Requests"
+pullsLoading:
+  message: "正在读取 Pull Requests…"
+pullsEmpty:
+  message: "没有打开的 Pull Request"
+pullsEmptyDetail:
+  message: "这台机器上各项目打开的 Pull Request 会显示在这里。"
+pullsNoMatch:
+  message: "没有符合筛选条件的 Pull Request"
+pullsNotConnected:
+  message: "未连接到这台机器"
+pullsReadFailed:
+  message: "无法读取 {project}"
+pullsCapped:
+  message: "每个仓库只列出最新的 30 个 Pull Request。"
+pullsChoose:
+  message: "选择一个 Pull Request 查看内容"
+pullsDraft:
+  message: "草稿"
+pullsReviewRequired:
+  message: "待评审"
+pullsNoReview:
+  message: "尚未评审"
+pullsReviewRounds:
+  message: "{count, plural, other {{forge} 评审 · 第 # 轮}}"
+pullsShowDescription:
+  message: "展开完整描述"
+pullsHideDescription:
+  message: "收起描述"
+pullsNoDescription:
+  message: "没有描述"
+pullsFiles:
+  message: "{count, plural, other {# 个文件}}"
+pullsSessionWaits:
+  message: "该会话正在等你决定"
+pullsChecksNone:
+  message: "没有 CI 检查"
+pullsChecksPassed:
+  message: "{count, plural, other {CI 已通过 · # 项检查}}"
+pullsChecksRunning:
+  message: "CI 运行中 · {done}/{total} 已通过"
+pullsChecksFailed:
+  message: "CI 失败 · {failed}/{total} 未通过"
+pullsExpand:
+  message: "展开"
+pullsCollapse:
+  message: "收起"
+pullsRequestChanges:
+  message: "改为打回…"
+pullsReviewAgain:
+  message: "重新审查"
+pullsMore:
+  message: "更多…"
+pullsOpenOn:
+  message: "在 {forge} 中打开"
+pullsCopyLink:
+  message: "复制链接"
+pullsLinkCopied:
+  message: "链接已复制"
+pullsBlockClosed:
+  message: "这个 Pull Request 已不再打开"
+pullsBlockDraft:
+  message: "还是草稿"
+pullsBlockConflict:
+  message: "与 {base} 有冲突"
+pullsBlockChanges:
+  message: "评审要求修改"
+pullsBlockReview:
+  message: "需要评审批准"
+pullsBlockChecks:
+  message: "CI 检查未通过"
+pullsBlockBehind:
+  message: "落后于 {base}，请先更新分支"
+pullsBlockForge:
+  message: "{forge} 暂不允许合并"
+pullsBlockUnknown:
+  message: "{forge} 仍在计算能否合并"
+pullsMergeTitle:
+  message: "合并 {ref}？"
+pullsMergeText:
+  message: "“{title}” 将合入 {base}（{method}）。"
+pullsMergePending:
+  message: "{count, plural, other {还有 # 项 CI 检查未完成。}}"
+pullsMerged:
+  message: "#{number} 已合并"
+pullsRequestTitle:
+  message: "打回 {ref}"
+pullsRequestHint:
+  message: "需要修改什么？"
+pullsRequestSend:
+  message: "提交打回意见"
+pullsRequestDetail:
+  message: "评审会以你的账号发布到 {forge}。"
+pullsApproveTitle:
+  message: "批准 {ref}？"
+pullsReviewStarted:
+  message: "已开始审查"
+pullsReviewTask:
+  message: "审查 Pull Request #{number}“{title}”：{url}\n检查正确性、回归和缺失的测试，并报告发现的问题。不要合并。"
+overviewMainChat:
+  message: "主会话"
+overviewToDecide:
+  message: "{count, plural, other {# 待决定}}"
+overviewDecisions:
+  message: "待你决定"
+overviewRunning:
+  message: "进行中"
+overviewMachines:
+  message: "机器"
+overviewRunningCount:
+  message: "{count, plural, other {# 运行中}}"
+overviewOther:
+  message: "其他"
+overviewAllTasks:
+  message: "全部任务"
+overviewBack:
+  message: "返回总览"
+overviewQueued:
+  message: "{count, plural, other {排队 #}}"
+overviewShowAll:
+  message: "{count, plural, other {还有 # 个}}"

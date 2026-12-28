@@ -47,9 +47,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 	if !v.App.Workbench() {
 		return v.list(cx)
 	}
-	return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
-		workbenchDestinations(cx, v.App, v.OnDismiss),
-		core.Show{When: v.App.DesktopTasksShown, Then: v.list},
+	// The overview names every place, so the rail is there only beside the list, and alone while the sidebar is folded.
+	return core.Show{When: func() bool { return v.App.DesktopTasksShown() && !tasksListed(v.App) }, Then: v.overview, Else: func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+			workbenchDestinations(cx, v.App, v.OnDismiss),
+			core.Show{When: v.App.DesktopTasksShown, Then: v.list},
+		}}
 	}}
 }
 
@@ -159,23 +162,13 @@ func (v View) list(cx *core.Scope) core.Node {
 		}
 		return matchingSessions(app.SidebarFilter.Get(), sections.Get(), app.Sessions.Get())
 	}, slices.Equal)
-	over := core.NewSignal(cx, false)
-	var dragEnter, dragLeave func()
-	var dropFiles func(uris []string)
-	// A web page gets the contents of a drop and not where it lies.
-	if cx.Env().OS() != core.OSWeb {
-		dragEnter, dragLeave = func() { over.Set(true) }, func() { over.Set(false) }
-		dropFiles = func(uris []string) {
-			over.Set(false)
-			app.OpenDropped(uris)
-		}
-	}
+	drop := newDropTarget(cx, app)
 	list := core.View{
 		TestID:          "left-sidebar",
 		Ref:             &sh.Parts.Sidebar.View,
-		OnFileDragEnter: dragEnter,
-		OnFileDragLeave: dragLeave,
-		OnFileDrop:      dropFiles,
+		OnFileDragEnter: drop.enter,
+		OnFileDragLeave: drop.leave,
+		OnFileDrop:      drop.files,
 		Style: core.Style{
 			FlexGrow: 1,
 			MinWidth: core.Pt(0),
@@ -189,13 +182,7 @@ func (v View) list(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			core.Show{When: over.Get, Then: func(*core.Scope) core.Node {
-				return core.View{
-					TestID:    "sidebar-drop",
-					Style:     core.Style{Position: core.Absolute, Top: core.Pt(6), Right: core.Pt(6), Bottom: core.Pt(6), Left: core.Pt(6), CornerRadius: 10, BorderWidth: 2, ZIndex: 30},
-					StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Accent()} },
-				}
-			}},
+			drop.outline(colors),
 			motion.QuietSky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss),
 			projectHint(cx, app),
 			filterRow(cx, app, filterShown),
@@ -396,6 +383,7 @@ func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 	return core.View{TestID: "sidebar-header",
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Top: 10, Right: 8, Bottom: 6, Left: 10}, FlexShrink: core.NoShrink},
 		Children: []core.Node{
+			motion.IconButton{TestID: "sidebar-overview-open", Icon: lucide.ArrowLeft, Size: 26, IconSize: 15, LabelFunc: func() string { return locales.OverviewBack(cx) }, OnPress: func() { listTasks(app, false) }},
 			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Margin: core.Edges{Right: 4}}, Children: []core.Node{
 				core.Show{When: func() bool { return filterShown.Get() || app.SidebarFilter.Get() != "" }, Then: func(cx *core.Scope) core.Node { return filterField(cx, app) }, Else: func(cx *core.Scope) core.Node {
 					return core.Text{ContentFunc: func() string { return locales.NavWorkspaces(cx) }, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)}
@@ -452,6 +440,7 @@ func workbenchDestinations(cx *core.Scope, app *state.AppState, dismiss func()) 
 					return core.Text{TestID: "nav-home-count", ContentFunc: func() string { return strconv.Itoa(app.Home.WaitingCount()) }, Style: core.Style{Position: core.Absolute, Right: core.Pt(-4), Top: core.Pt(-4), FontWeight: ui.Semibold, FontSize: 10, Padding: core.Symmetric(1, 4), CornerRadius: 7}, StyleFunc: func() core.Style { return core.Style{Color: colors.OnAccent(), Background: colors.Accent()} }}
 				}},
 			}},
+			row("nav-pulls", lucide.GitPullRequest, locales.PullsTitle, "", state.NavPulls),
 			row("nav-projects", lucide.FolderGit2, locales.NavProjects, "", state.NavProjects),
 			row("nav-fleet", lucide.LayoutGrid, locales.NavFleet, "nav.fleet", state.NavFleet),
 			row("nav-automations", lucide.Timer, locales.NavAutomations, "", state.NavAutomations),
