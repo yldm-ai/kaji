@@ -317,6 +317,8 @@ type AppState struct {
 	hubHostPushes int
 	// hubRefreshes counts the calls of refreshTunnelsAndHub, and hubRefreshed is the latest of them whose lists were applied.
 	hubRefreshes, hubRefreshed uint64
+	// entryLinks are the computers that the one the active host is reached through is linked to, nil while the app is connected directly (linkedHosts).
+	entryLinks *core.Signal[[]protocol.ConnectedHost]
 
 	providerPushes int
 
@@ -878,6 +880,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		WorkflowRuns:         core.NewSignalFunc(cx, []protocol.WorkflowRun(nil), nil),
 		Tunnels:              core.NewSignalFunc(cx, []protocol.TunnelStatus(nil), nil),
 		HubHosts:             core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
+		entryLinks:           core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
 		PushDevices:          core.NewSignalFunc(cx, []protocol.PushDevice(nil), nil),
 		SpeechStatus:         core.NewSignalFunc(cx, protocol.SpeechStatus{}, nil),
 		VoiceModeEnabled:     core.NewSignal(cx, false),

@@ -175,6 +175,9 @@ func (n *NodesState) setSending(id string, on bool) {
 
 // canManage reports whether the app may change the daemons of a node. A linked daemon is reached with the active one's credential, which only those who manage the active one may use.
 func (n *NodesState) canManage(node Node, active string) bool {
+	if node.Through != "" {
+		return n.canManageRemote(node.Through)
+	}
 	if !node.Hub && node.ID != active {
 		return n.canManageRemote(node.ID)
 	}

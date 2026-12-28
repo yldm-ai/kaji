@@ -112,6 +112,8 @@ func hostWords(cx *core.Scope, app *state.AppState, node func() state.Node) func
 // hostPlace says that n is the current host, through which one it is linked, or how it is reached.
 func hostPlace(cx *core.Scope, app *state.AppState, n state.Node) string {
 	switch {
+	case n.Through != "":
+		return locales.PhHostLinked(cx, app.LinkedBy(n))
 	case n.Hub:
 		return locales.PhHostLinked(cx, phone.HostName(app))
 	case n.ID == app.ActiveHostID.Get():

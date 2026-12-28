@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -61,7 +62,9 @@ type RemoteHost struct {
 	// ServerID is the host daemon's serverId, which tells the same host reached both ways apart.
 	ServerID string
 	// Hub marks a host reached through the active daemon's host link: polled, and acted on through RouteCall. Otherwise the app holds a background session of its own to it, which streams session updates.
-	Hub        bool
+	Hub bool
+	// Through is set for a Hub that only the computer the active one is reached through is linked to: that computer's ID, whose link leads there.
+	Through    string
 	Status     RemoteHostStatus
 	Workspaces []protocol.Workspace
 	Sessions   []protocol.SessionSnapshot
@@ -187,7 +190,7 @@ func buildRemoteHostsSnapshot(hosts map[string]RemoteHost, self string) remoteHo
 }
 
 // syncHubHosts folds the active daemon's connected hosts into hosts: one entry per enabled host that is not the active daemon, renamed and marked offline as the daemon reports its link; entries of hosts it no longer lists leave. due are the hosts to list now: linked ones never listed, or listed while their link was down.
-func syncHubHosts(hosts map[string]RemoteHost, hubs []protocol.ConnectedHost, self string) (next map[string]RemoteHost, due []string) {
+func syncHubHosts(hosts map[string]RemoteHost, hubs []linkedHost, self string) (next map[string]RemoteHost, due []string) {
 	next = make(map[string]RemoteHost, len(hosts)+len(hubs))
 	for id, h := range hosts {
 		if !h.Hub {
@@ -204,7 +207,7 @@ func syncHubHosts(hosts map[string]RemoteHost, hubs []protocol.ConnectedHost, se
 		}
 		online := c.Status == "online"
 		wasOffline := known && h.Status == RemoteOffline
-		h.ID, h.Name, h.ServerID, h.Hub = c.ID, nonEmptyString(c.Name, c.ID), c.ServerID, true
+		h.ID, h.Name, h.ServerID, h.Hub, h.Through = c.ID, nonEmptyString(c.Name, c.ID), c.ServerID, true, c.through
 		switch {
 		case !online:
 			h.Status = RemoteOffline
@@ -249,7 +252,7 @@ func (s *AppState) initRemoteSessions(cx *core.Scope) {
 	s.remoteSessions.answers = map[string][]*remoteAnswer{}
 	s.remoteSessions.alerts = map[string]*remoteAlertsPoll{}
 	cx.Effect(func() {
-		hubs := s.HubHosts.Get()
+		hubs := s.linkedHosts()
 		self := s.ServerInfo.Get().ServerID
 		cx.Untrack(func() {
 			next, due := syncHubHosts(s.RemoteSessions.Get(), hubs, self)
@@ -262,7 +265,7 @@ func (s *AppState) initRemoteSessions(cx *core.Scope) {
 	var tick func()
 	tick = func() {
 		now := cx.Now()
-		hubs := s.HubHosts.GetUntracked()
+		hubs := core.Untracked(cx, s.linkedHosts)
 		remotes := s.RemoteSessions.GetUntracked()
 		if len(hubs) > 0 && len(remotes) > 0 {
 			linked := make(map[string]bool, len(hubs))
@@ -330,9 +333,9 @@ func (s *AppState) updateRemoteHost(id string, edit func(h *RemoteHost)) {
 	s.RemoteSessions.Set(next)
 }
 
-// pollRemoteHost lists a connected host's workspaces and sessions through the active daemon, unless a list of it is already running. A failure marks that host offline and leaves the others alone.
+// pollRemoteHost lists a connected host's workspaces and sessions through the daemon that is linked to it, unless a list of it is already running. A failure marks that host offline and leaves the others alone.
 func (s *AppState) pollRemoteHost(id string) {
-	cl := s.Client()
+	cl := s.linkClient(s.RemoteSessions.GetUntracked()[id])
 	if cl == nil || s.remoteSessions.inFlight[id] {
 		return
 	}
@@ -504,10 +507,10 @@ func (s *AppState) remoteHostOf(sessionID string) (RemoteHost, bool) {
 	return s.RemoteSessions.GetUntracked()[id], true
 }
 
-// callRemoteHost sends one request to remote host h and decodes the reply into out: through the active daemon's link (RouteCall) for a connected host, else through the app's background session to it.
+// callRemoteHost sends one request to remote host h and decodes the reply into out: through the link of a daemon (RouteCall) for a connected host, else through the app's background session to it.
 func (s *AppState) callRemoteHost(ctx context.Context, h RemoteHost, msgType string, req, out any) error {
 	if h.Hub {
-		cl := s.Client()
+		cl := s.linkClient(h)
 		if cl == nil {
 			return errNotConnected
 		}
@@ -568,17 +571,18 @@ func (s *AppState) OpenRemoteAttention(hostID, wsID string) {
 // openOnRemoteHost switches the active host to remote host hostID and runs open on its workspace wsID once the host lists it.
 func (s *AppState) openOnRemoteHost(hostID, wsID string, open func(wsID string)) {
 	h, ok := s.RemoteSessions.GetUntracked()[hostID]
-	if !ok {
-		return
+	var entry HostEntry
+	if ok {
+		entry, ok = s.remoteHostEntry(h)
 	}
-	entry, ok := s.remoteHostEntry(h)
 	if !ok {
+		s.NotifyInfo(locales.NotifyTargetNotFound(s.Scope, nonEmptyString(h.Name, hostID)))
 		return
 	}
 	s.openOnHost(entry, wsID, open)
 }
 
-// remoteHostEntry is the host entry the app connects with to switch to remote host h: the saved host's, or one that the entry of the app passes it on to.
+// remoteHostEntry is the host entry the app connects with to switch to remote host h: the saved host's, that of the unsaved computer the app entered by, or one that the entry of the app passes it on to.
 func (s *AppState) remoteHostEntry(h RemoteHost) (HostEntry, bool) {
 	if !h.Hub {
 		for _, e := range s.Hosts.GetUntracked() {
@@ -586,11 +590,11 @@ func (s *AppState) remoteHostEntry(h RemoteHost) (HostEntry, bool) {
 				return e, true
 			}
 		}
-		return HostEntry{}, false
+		return s.entries.host, h.ID != "" && s.entries.host.ID == h.ID
 	}
-	for _, c := range s.HubHosts.GetUntracked() {
+	for _, c := range core.Untracked(s.Scope, s.linkedHosts) {
 		if c.ID == h.ID {
-			return s.hubHostEntry(c), true
+			return s.hubHostEntry(c.ConnectedHost), true
 		}
 	}
 	return HostEntry{}, false
