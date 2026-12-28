@@ -441,6 +441,8 @@ type AppState struct {
 	Kept *KeptTexts
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// Documents remembers the page each document was left at.
+	Documents *DocumentPlaces
 	// Boards holds the Kanban boards that dispatch cards to their own workspaces and sessions.
 	Boards *BoardsState
 	// canvasView is the canvas on show, nil without one.
@@ -1012,6 +1014,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ViewedFiles = newFileCacheState(cx, s, opts.CacheViewedFiles || mobile.IsAvailable(cx))
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.Documents = newDocumentPlaces(cx, s)
 	s.Kept = newKeptTexts(cx, s)
 	s.Boards = newBoardsState(cx, s)
 	s.Bots = newBotsState(cx, s)
