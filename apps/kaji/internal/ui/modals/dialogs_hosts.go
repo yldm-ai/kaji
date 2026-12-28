@@ -137,64 +137,29 @@ func anyTLSHostFields(cx *core.Scope, f formdata.AnyTLSForm, errVal *core.Signal
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
 			formdata.ModalFieldErr(cx, server, errVal.Get, input("add-host-anytls-server", "home.example.com:8443", server, f.Server)),
-			formdata.ModalField(cx, password, "", maskedInput(cx, "add-host-anytls-password", password, f.Password, nil)),
+			formdata.ModalField(cx, password, "", maskedInput("add-host-anytls-password", password, f.Password, nil)),
 			formdata.ModalField(cx, fingerprint, "", input("add-host-anytls-fingerprint", "SHA-256", fingerprint, f.Fingerprint)),
 			formdata.ModalField(cx, daemon, "", input("add-host-anytls-daemon", "192.168.1.10:6767", daemon, f.Daemon)),
-			formdata.ModalField(cx, credential, "", maskedInput(cx, "add-host-anytls-credential", credential, f.Credential, nil)),
+			formdata.ModalField(cx, credential, "", maskedInput("add-host-anytls-credential", credential, f.Credential, nil)),
 		},
 	}
 }
 
 // daemonPasswordInput is the optional remote daemon password (Paseo add-remote-ssh-host-modal.tsx).
 func daemonPasswordInput(cx *core.Scope, password *core.Signal[string], disabled func() bool) core.Node {
-	return maskedInput(cx, "add-host-ssh-daemon-password", func() string { return locales.HostDaemonPassword(cx) }, password, disabled)
+	return maskedInput("add-host-ssh-daemon-password", func() string { return locales.HostDaemonPassword(cx) }, password, disabled)
 }
 
-// maskedInput is a secret, masked unless the user reveals it to check what they typed.
-func maskedInput(cx *core.Scope, id string, label func() string, password *core.Signal[string], disabled func() bool) core.Node {
-	visible := core.NewSignal(cx, false)
-	field := func(masked bool) core.Node {
-		return motion.Input{
-			TestID:        id,
-			Value:         password.Get,
-			OnChange:      password.Set,
-			Disabled:      disabled,
-			Masked:        masked,
-			NoAutoCorrect: true,
-			LabelFunc:     label,
-		}
-	}
-	return core.View{
-		Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter},
-		Children: []core.Node{
-			core.View{
-				Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)},
-				Children: []core.Node{
-					core.Show{
-						When: visible.Get,
-						Then: func(cx *core.Scope) core.Node { return field(false) },
-						Else: func(cx *core.Scope) core.Node { return field(true) },
-					},
-				},
-			},
-			motion.IconButton{
-				TestID: "add-host-ssh-daemon-password-toggle",
-				Icon: func() *core.SVG {
-					if visible.Get() {
-						return lucide.EyeOff()
-					}
-					return lucide.Eye()
-				},
-				Size: 28,
-				LabelFunc: func() string {
-					if visible.Get() {
-						return locales.HostHidePassword(cx)
-					}
-					return locales.HostShowPassword(cx)
-				},
-				OnPress: func() { visible.Set(!visible.GetUntracked()) },
-			},
-		},
+// maskedInput is a secret of a computer.
+func maskedInput(id string, label func() string, password *core.Signal[string], disabled func() bool) core.Node {
+	return motion.Input{
+		TestID:        id,
+		Value:         password.Get,
+		OnChange:      password.Set,
+		Disabled:      disabled,
+		Masked:        true,
+		NoAutoCorrect: true,
+		LabelFunc:     label,
 	}
 }
 
