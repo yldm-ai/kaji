@@ -46,6 +46,9 @@ func (a *credentialAccounts) IssueFor(_ context.Context, name, _ string, _ float
 	return cloud.Token{Key: "sk-everyapi-" + name, Gateway: "https://gateway.example"}, a.set(name, "token")
 }
 func (a *credentialAccounts) Revoke(_ context.Context, name string) error { return a.set(name, "") }
+
+func (a *credentialAccounts) Administers(context.Context, string) (bool, error) { return true, nil }
+
 func (a *credentialAccounts) AddKey(_ context.Context, repo, title, key string) error {
 	return a.set(repo+" "+title, key)
 }

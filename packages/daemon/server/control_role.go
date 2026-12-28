@@ -174,7 +174,7 @@ func (d *Daemon) placeByControl(ctx context.Context, c *wsClient, req protocol.C
 	if err != nil {
 		return resp, errControlAway
 	}
-	ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Want: job.want, Hosts: d.knownHosts(), Pushed: job.pushed()}
+	ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Want: job.want, Hosts: d.knownHosts(), Pushed: job.pushed(), OpenRepos: req.OpenRepos}
 	ask.Workspace.IdempotencyKey = job.key
 	if job.key == "" {
 		ask.Workspace.IdempotencyKey = newPlacementKey()
@@ -282,6 +282,7 @@ func (a *placeAsks) giveUp(key string) {
 // placeFor chooses a host for the work of another daemon and starts it there, or tells that daemon to start it itself.
 func (d *Daemon) placeFor(ctx context.Context, c *wsClient, ask protocol.PlacementPlaceRequest) (res protocol.PlacementPlaceResponse, err error) {
 	req := ask.Workspace
+	req.OpenRepos = ask.OpenRepos && c.permissions().mayStartWork()
 	key, err := protocol.NormalizeIdempotencyKey(req.IdempotencyKey)
 	switch {
 	case err != nil:
