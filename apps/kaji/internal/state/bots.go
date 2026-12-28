@@ -569,6 +569,13 @@ func (b *BotsState) GroupActiveSessions(groupID string) []protocol.SessionSnapsh
 	return out
 }
 
+// GroupCanStop reports whether a bot of the group is at work, or waits for what it started or for a usage limit to reset (tracked).
+func (b *BotsState) GroupCanStop(groupID string) bool {
+	return groupID != "" && slices.ContainsFunc(b.app.Sessions.Get(), func(ag protocol.SessionSnapshot) bool {
+		return !ag.Archived && ag.Labels["kaji.bot_role"] == "group" && ag.Labels["kaji.bot_group_id"] == groupID && protocol.SessionActivity(ag) != protocol.ActivityIdle
+	})
+}
+
 // IsGroupBotActive reports whether botID currently has a running or permission-waiting turn in groupID (tracked).
 func (b *BotsState) IsGroupBotActive(groupID, botID string) bool {
 	if groupID == "" || botID == "" {

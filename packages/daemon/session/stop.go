@@ -379,6 +379,14 @@ func (m *Manager) goesOnLocked(la *liveSession, turnID string) bool {
 	return la.spokenAfterTurnID == turnID && !m.stops.has(la.snap.ID)
 }
 
+// MayStart refuses what a tool call of a stopped session would set going, since its last calls can still be on their way. An empty sessionID is the user.
+func (m *Manager) MayStart(sessionID string) error {
+	if m.stops.has(sessionID) {
+		return errSenderStopped
+	}
+	return nil
+}
+
 // Stopped reports whether the session was stopped and nobody has spoken to it since.
 func (m *Manager) Stopped(sessionID string) bool { return m.stops.has(sessionID) }
 

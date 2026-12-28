@@ -26,4 +26,4 @@ Status: implemented
 
 ## Verification
 
-- `TestGroupHearsWhatAHelperOfItsBotBrought`, `TestStoppedGroupHearsNothingOfAHelper`, `TestGroupTurnWithoutTextDoesNotRepeatTheLastReply` and `TestSilentPartsStayOutOfTheGroup` in `packages/daemon/bots`.
+- `TestGroupHearsWhatAHelperOfItsBotBrought`, `TestStoppingAGroupStopsAHelper`, `TestGroupTurnWithoutTextDoesNotRepeatTheLastReply` and `TestSilentPartsStayOutOfTheGroup` in `packages/daemon/bots`.
