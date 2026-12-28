@@ -23,6 +23,7 @@ A release of `kaji rollout` ([2026-12-26-releases-from-a-local-build](2026-12-26
 - **Long packages in parts**: the tests of the packages in `split` are divided between several processes. The last part is told what to leave out instead of what to run, so a test that nobody listed still runs. A package that is renamed runs in one part.
 - **Limits**: the check and the platform builds each get half of `GOMAXPROCS`, and all their commands share one budget of memory ([2026-12-27-a-rollout-stays-within-its-memory](../bug-fix/2026-12-27-a-rollout-stays-within-its-memory.md)), because linking the CLI takes 2.4 GB and the computer runs other work. The tests, which mostly wait, get up to twice `GOMAXPROCS` processes.
 - **Failures**: a part with a failed test is repeated once when nothing else of the check runs, and only a second failure stops the release, as before.
+- **A Go cache that is cleaned meanwhile**: the build and the check start once more (`Source.onceMore`). The go command names the entry that is gone, or it says `package bytes is not in std`, because it keeps an index of the standard library in the cache and takes a failure to write it for a missing package. `lostCache` counts the second message only when the directory it names has Go files, so a commit that imports a package that does not exist fails at once.
 - **Times in the log**: the watch logs how long the platforms and the check took, and which package had the longest part.
 
 ## Alternatives considered
