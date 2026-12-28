@@ -150,7 +150,10 @@ func SessionAsksForAnApp(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	ag := startWork(t, fixture.DialTestDaemon(t, d), "Release helper", "Say hello").Session
+	cl := fixture.DialTestDaemon(t, d)
+	ag := startWork(t, cl, "Release helper", "Say hello").Session
+	// The end of a turn takes back what it asked, so the demo's short turn has to be over before the question.
+	fixture.WaitSessionIdle(t, ctx, cl, ag.ID)
 	session, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "session", Version: "1"}, nil).Connect(ctx, &sdkmcp.StreamableClientTransport{Endpoint: "http://" + d.Addr() + "/mcp/sessions", HTTPClient: &http.Client{Transport: sessionHeader{id: ag.ID}}}, nil)
 	if err != nil {
 		t.Fatal(err)

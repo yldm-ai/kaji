@@ -138,9 +138,7 @@ func WorkspaceCleanupVisual(t *testing.T) {
 	// Pin English so the selectors and screenshots do not depend on the host locale.
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(1360, 860), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
-		"kaji.language": `{"version":0,"value":"en"}`,
-	}))
+	}, nsgotest.Size(1360, 860), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	fixture.OpenJournal(app)
 	// Wait for the first refresh, which lists the workspaces on Home, before going to Fleet.
 	app.WaitFor("id:home-surface >> id:home-list", 30*time.Second)

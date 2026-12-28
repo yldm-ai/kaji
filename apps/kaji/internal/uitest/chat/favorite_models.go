@@ -54,8 +54,8 @@ func FavoriteModels(t *testing.T) {
 	app.Settle()
 	app.Screenshot("favorite-models/after-menu")
 	app.Press("id:composer-favorite-gpt-6-luna")
-	fixture.WaitForConfig(app, "^Codex · GPT-6-Luna", 3*time.Second)
-	app.WaitFor("id:composer-config-face >> text:/^GPT-6-Luna/", 3*time.Second)
+	fixture.WaitForConfig(app, "^Kaji · Codex · GPT-6-Luna", 3*time.Second)
+	app.WaitFor("id:composer-config-face >> text:/^Kaji · GPT-6-Luna/", 3*time.Second)
 
 	app.Press("id:nav-home")
 	app.WaitFor("id:home-config", 5*time.Second)

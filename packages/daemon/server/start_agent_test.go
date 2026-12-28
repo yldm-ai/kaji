@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -28,16 +29,20 @@ func (p *placedAgent) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
 	return protocol.ProviderSnapshotEntry{Provider: p.id, Label: p.id, Status: status, Enabled: true}
 }
 
-// startAgentHost starts a host whose only agents are Claude Code, which is the one it starts with, and Codex and Gemini, as far as there names them.
+// startAgentHost starts a host with the agents that there names. Every other one is missing, whatever this computer has: the daemon adds the folders of package managers to an empty PATH.
 func startAgentHost(t *testing.T, there ...string) (*client.Client, map[string]*placedAgent) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	agents := map[string]*placedAgent{}
 	opts := Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"}
-	for _, id := range []string{"claude", "codex", "gemini"} {
-		agents[id] = &placedAgent{id: id}
-		opts.Providers = append(opts.Providers, agents[id])
+	builtin := providers.NewRegistry(protocol.DaemonConfig{})
+	defer builtin.Close()
+	for _, p := range builtin.Snapshots(t.Context()) {
+		if p.Provider != "demo" {
+			agents[p.Provider] = &placedAgent{id: p.Provider}
+			opts.Providers = append(opts.Providers, agents[p.Provider])
+		}
 	}
 	for _, id := range there {
 		agents[id].there.Store(true)
