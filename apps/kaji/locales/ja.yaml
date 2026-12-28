@@ -3745,6 +3745,14 @@ swarmEnd:
   message: "スウォームを終了"
 swarmEnding:
   message: "終了しています…"
+swarmEveryWorker:
+  message: "全ワーカー"
+swarmMessageTo:
+  message: "メッセージの宛先"
+swarmMessage:
+  message: "ワーカーにメッセージ"
+swarmMessageYou:
+  message: "あなた"
 swarmEndTitle:
   message: "このスウォームを終了しますか？"
 swarmEndMessage:

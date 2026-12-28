@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -62,6 +63,30 @@ func (s *AppState) FollowSwarms(cx *core.Scope) {
 		cx.AfterFunc(swarmRefresh, tick)
 	}
 	tick()
+}
+
+// TellSwarm gives a worker of a swarm, or all of them, a message of the user and calls sent once it is on its way.
+func (s *AppState) TellSwarm(swarmID, to, text string, sent func()) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		res, err := cl.TellSwarm(ctx, swarmID, []string{to}, text)
+		s.Scope.Post(func() {
+			s.refreshSwarms()
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			if len(res.Missed) > 0 {
+				s.NotifyError(strings.Join(res.Missed, "\n"))
+			}
+			sent()
+		})
+	}()
 }
 
 // EndSwarm ends a swarm: its waiting tasks are dropped and its workers stopped, which its budget then says until it is over.

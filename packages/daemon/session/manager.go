@@ -152,6 +152,7 @@ type Manager struct {
 	receipts     *messageReceipts
 	stops        stoppedSessions
 	elsewhere    elsewhere
+	relay        swarmRelay
 	orch         *orchestration
 	profiles     *profiles.Manager
 	pictureDir   string

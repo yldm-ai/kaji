@@ -22,6 +22,9 @@ const (
 	// MsgSwarmEndReq ends a swarm as a whole: what waits is dropped and its workers are stopped.
 	MsgSwarmEndReq  = "swarm.end.request"
 	MsgSwarmEndResp = "swarm.end.response"
+	// MsgSwarmMessageReq gives the workers of a swarm a message of the user.
+	MsgSwarmMessageReq  = "swarm.message.request"
+	MsgSwarmMessageResp = "swarm.message.response"
 	// MsgSwarmsChangedEvent tells clients to read the status again.
 	MsgSwarmsChangedEvent = "swarms.changed"
 )
@@ -166,6 +169,7 @@ const (
 	SwarmTaskFailed    SwarmEventKind = "failed"
 	SwarmTaskCanceled  SwarmEventKind = "canceled"
 	SwarmTaskStopped   SwarmEventKind = "stopped" // its swarm used up its budget or was ended by the user
+	SwarmTaskMessage   SwarmEventKind = "message" // somebody in the swarm, or the user, told others something
 )
 
 // SwarmEvent is one entry of the swarm log.
@@ -201,6 +205,38 @@ type SwarmEventsResponse struct {
 // SwarmEndRequest names the swarm to end.
 type SwarmEndRequest struct {
 	SwarmID string `json:"swarmId"`
+}
+
+// Names in a SwarmMessage beside the titles of tasks.
+const (
+	SwarmLead = "lead"
+	SwarmUser = "user"
+	// SwarmAll means every worker but the sender.
+	SwarmAll = "all"
+)
+
+// SwarmMessage is what one member of a swarm, or the user, told others.
+type SwarmMessage struct {
+	ID int64     `json:"id"`
+	At time.Time `json:"at"`
+	// From is SwarmLead, SwarmUser or the title of the sender's task, and To the same of those who got it.
+	From string   `json:"from,omitempty"`
+	To   []string `json:"to"`
+	Text string   `json:"text"`
+}
+
+// SwarmMessageRequest tells workers of a swarm something in the name of the user. To has titles or IDs of tasks, SwarmLead or SwarmAll; empty means SwarmAll.
+type SwarmMessageRequest struct {
+	SwarmID string   `json:"swarmId"`
+	To      []string `json:"to,omitempty"`
+	Text    string   `json:"text"`
+}
+
+// SwarmMessageResponse says who got it: Told have it, Later get it when they begin, and Missed names the others with the reason.
+type SwarmMessageResponse struct {
+	Told   []string `json:"told,omitempty"`
+	Later  []string `json:"later,omitempty"`
+	Missed []string `json:"missed,omitempty"`
 }
 
 // SwarmTaskState is a task of a swarm at work.
@@ -242,6 +278,8 @@ type SwarmInfo struct {
 	MaxWorkers      int              `json:"maxWorkers,omitempty"`
 	Tasks           []SwarmTaskState `json:"tasks"`
 	Budget          SwarmBudget      `json:"budget"`
+	// Messages are the last ones sent in the swarm, oldest first.
+	Messages []SwarmMessage `json:"messages,omitempty"`
 }
 
 // SwarmBudget is what a swarm used of what it may use.

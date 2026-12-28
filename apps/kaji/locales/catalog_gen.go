@@ -3344,6 +3344,10 @@ const (
 	textSwarmWaitRetry
 	textSwarmEnd
 	textSwarmEnding
+	textSwarmEveryWorker
+	textSwarmMessageTo
+	textSwarmMessage
+	textSwarmMessageYou
 	textSwarmEndTitle
 	textSwarmEndMessage
 	textSubagentsArchiveFinished
@@ -7700,6 +7704,10 @@ var keyOfText = [numTexts]string{
 	"swarmWaitRetry",
 	"swarmEnd",
 	"swarmEnding",
+	"swarmEveryWorker",
+	"swarmMessageTo",
+	"swarmMessage",
+	"swarmMessageYou",
 	"swarmEndTitle",
 	"swarmEndMessage",
 	"subagentsArchiveFinished",
@@ -12054,6 +12062,10 @@ No computer can take it now
 Failed, goes on by itself soon
 End swarm
 Ending…
+All workers
+Who gets the message
+Message the workers
+You
 End this swarm?
 Waiting tasks are dropped and running workers are stopped. What they committed stays on their branches.
 Archive finished
@@ -16408,6 +16420,10 @@ MCP サーバー（JSON）
 失敗しました。まもなく自動で再開します
 スウォームを終了
 終了しています…
+全ワーカー
+メッセージの宛先
+ワーカーにメッセージ
+あなた
 このスウォームを終了しますか？
 待機中のタスクは取り消され、実行中のワーカーは停止します。コミット済みの内容はそれぞれのブランチに残ります。
 完了分をアーカイブ
@@ -20762,6 +20778,10 @@ Shell
 失败，稍后自动继续
 结束蜂群
 正在结束…
+全部工作者
+消息发给谁
+给工作者发消息
+你
 结束这个蜂群？
 等待中的任务会取消，运行中的工作者会停止。已提交的内容保留在各自的分支上。
 归档已完成
@@ -52247,6 +52267,34 @@ func SwarmEnding(cx *core.Scope) string { return textFor(cx, textSwarmEnding) }
 
 // SwarmEnding is the package's SwarmEnding in the language of msgs.
 func (msgs Messages) SwarmEnding() string { return msgs.text(textSwarmEnding) }
+
+// SwarmEveryWorker says "All workers"
+// in the language the app shows under cx.
+func SwarmEveryWorker(cx *core.Scope) string { return textFor(cx, textSwarmEveryWorker) }
+
+// SwarmEveryWorker is the package's SwarmEveryWorker in the language of msgs.
+func (msgs Messages) SwarmEveryWorker() string { return msgs.text(textSwarmEveryWorker) }
+
+// SwarmMessageTo says "Who gets the message"
+// in the language the app shows under cx.
+func SwarmMessageTo(cx *core.Scope) string { return textFor(cx, textSwarmMessageTo) }
+
+// SwarmMessageTo is the package's SwarmMessageTo in the language of msgs.
+func (msgs Messages) SwarmMessageTo() string { return msgs.text(textSwarmMessageTo) }
+
+// SwarmMessage says "Message the workers"
+// in the language the app shows under cx.
+func SwarmMessage(cx *core.Scope) string { return textFor(cx, textSwarmMessage) }
+
+// SwarmMessage is the package's SwarmMessage in the language of msgs.
+func (msgs Messages) SwarmMessage() string { return msgs.text(textSwarmMessage) }
+
+// SwarmMessageYou says "You"
+// in the language the app shows under cx.
+func SwarmMessageYou(cx *core.Scope) string { return textFor(cx, textSwarmMessageYou) }
+
+// SwarmMessageYou is the package's SwarmMessageYou in the language of msgs.
+func (msgs Messages) SwarmMessageYou() string { return msgs.text(textSwarmMessageYou) }
 
 // SwarmEndTitle says "End this swarm?"
 // in the language the app shows under cx.

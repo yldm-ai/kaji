@@ -461,7 +461,7 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		}
 		var res protocol.WaitForFinishResponse
 		ctx, cancel := context.WithTimeout(context.Background(), remoteWait+10*time.Second)
-		err := m.remoteSessions().Call(ctx, r.ServerID, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: r.SessionID, TimeoutMs: int(remoteWait / time.Millisecond)}, &res)
+		err := m.remoteSessions().Call(ctx, r.ServerID, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: r.SessionID, TimeoutMs: int(remoteWait / time.Millisecond), SwarmHeard: &before.SwarmHeard}, &res)
 		cancel()
 		if sub, ok = m.stillFollowed(sub); !ok {
 			return
@@ -490,6 +490,9 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		reached = time.Now()
 		child = res.Session
 		child.ID, child.Title = sub.ChildSessionID, cmp.Or(child.Title, r.Title)
+		if len(res.SwarmMessages) > 0 {
+			m.relayFromWorker(sub, res.SwarmMessages, res.TimedOut)
+		}
 		if usd, unknown := remoteCost(child); usd > sub.CostUSD || unknown && !sub.CostUnknown {
 			m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
 				ok := s.ChildSessionID == sub.ChildSessionID

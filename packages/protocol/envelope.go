@@ -231,6 +231,8 @@ type ServerFeatures struct {
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 	// SwarmEnd advertises swarm.end.request and swarms.changed.
 	SwarmEnd bool `json:"swarmEnd,omitempty"`
+	// SwarmMessages advertises swarm.message.request.
+	SwarmMessages bool `json:"swarmMessages,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
 	// PluginCatalog advertises plugin.catalog.request.
