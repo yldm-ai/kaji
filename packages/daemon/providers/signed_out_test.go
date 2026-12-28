@@ -43,7 +43,7 @@ esac
 		{name: "Claude Code with an account", provider: "claude", program: fmt.Sprintf(claude, "2.1.358", `echo '{"loggedIn": true}'`), asked: true},
 		{name: "Claude Code without a clear answer", provider: "claude", program: fmt.Sprintf(claude, "2.1.358", `echo 'Not logged in'; exit 1`), asked: true},
 		{name: "Claude Code that would take it for a prompt", provider: "claude", program: fmt.Sprintf(claude, "2.1.40", `echo '{"loggedIn": false}'; exit 1`)},
-		{name: "an agent that cannot tell", provider: "antigravity", program: "#!/bin/sh\nexit 1\n"},
+		{name: "an agent that cannot tell", provider: "opencode", program: "#!/bin/sh\nexit 1\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			bin := filepath.Join(t.TempDir(), "agent")
