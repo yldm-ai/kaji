@@ -3,16 +3,21 @@ set -euo pipefail
 script=$(cd "$(dirname "$0")" && pwd)/carry-desktop.sh
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-mkdir "$dir/bin" "$dir/latest"
-export GITHUB_REPOSITORY=yldm-ai/kaji LATEST="$dir/latest" PATH="$dir/bin:$PATH"
+mkdir -p "$dir/bin" "$dir/tags/v0.1.1.20"
+export GITHUB_REPOSITORY=yldm-ai/kaji LATEST="$dir/tags/v0.1.1.20" TAGS="$dir/tags" BUILT=0.1.1.20 PATH="$dir/bin:$PATH"
 
-# Stands in for "gh api", with the latest release in $LATEST.
+# Stands in for "gh api", with the releases in $TAGS and the versions of those that built their app in $BUILT. $LATEST is the folder of the newest one at first.
 cat > "$dir/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$1 $2" == 'api repos/yldm-ai/kaji/releases/latest' ]]
+[[ "$1" == api ]]
+case "$2 $3" in
+  '--paginate repos/yldm-ai/kaji/releases?per_page=100') printf '%s\n' $BUILT; exit ;;
+  'repos/yldm-ai/kaji/releases/tags/'*) from=$TAGS/${2##*/} ;;
+  *) exit 1 ;;
+esac
 sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
-for file in "$LATEST"/*; do echo "${file##*/} file://${SOURCE:-$LATEST}/${file##*/} $(sha256 "$file")"; done
+for file in "$from"/*; do echo "${file##*/} file://${SOURCE:-$from}/${file##*/} $(sha256 "$file")"; done
 GH
 chmod +x "$dir/bin/gh"
 
@@ -66,6 +71,18 @@ expect 'nothing built' '' $'macOS 0.1.1.20\nLinux 0.1.1.20' "${mac[@]}" "${linux
 for file in kaji-web-0.1.1.20.zip kaji-web.yaml; do echo old > "$LATEST/$file"; done
 expect 'nothing built, a web app before' '' $'macOS 0.1.1.20\nLinux 0.1.1.20' "${mac[@]}" "${linux[@]}" "${lists[@]}"
 rm "$LATEST"/kaji-web*
+# The newest app is taken, by number and not by text. When its release is withdrawn, the one before it is.
+newer=()
+for file in "${mac[@]}" "${linux[@]}"; do newer+=("${file/0.1.1.20/0.1.1.100}"); done
+mkdir "$TAGS/v0.1.1.100"
+for file in "${newer[@]}" "${lists[@]}" kaji-backend.yaml kaji-cli-linux-amd64; do echo new > "$TAGS/v0.1.1.100/$file"; done
+list "$TAGS/v0.1.1.100" "${packages[@]/0.1.1.20/0.1.1.100}"
+BUILT='0.1.1.20 0.1.1.100 0.1.1.3' expect 'a newer app' '' $'macOS 0.1.1.100\nLinux 0.1.1.100' "${newer[@]}" "${lists[@]}"
+[[ "$(cat "$dir/releases/install.sh")" == new ]]
+BUILT='0.1.1.20 0.1.1.3' expect 'the newer one withdrawn' '' $'macOS 0.1.1.20\nLinux 0.1.1.20' "${mac[@]}" "${linux[@]}" "${lists[@]}"
+rm "$TAGS/v0.1.1.100/install.sh"
+BUILT=0.1.1.100 refuse 'a newer app without install.sh' '' "$dir/lacking" 'v0.1.1.100 has no install.sh'
+BUILT='' refuse 'no app at all' '' "$dir/none" 'No release built the desktop app'
 for targets in macos_arm64 linux_x64,linux_arm64 windows_x64; do refuse "built $targets" "$targets" "$dir/some" 'are not the desktop targets'; done
 
 # The apps would find an update they cannot download, on whichever way the file is missing.
@@ -123,7 +140,7 @@ done
 
 rm "$LATEST/install.sh"
 if "$script" '' "$dir/incomplete" >/dev/null 2>&1; then
-  echo 'a latest release without install.sh was accepted' >&2
+  echo 'a release without install.sh was accepted' >&2
   exit 1
 fi
 echo ok
