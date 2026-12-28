@@ -175,6 +175,7 @@ type AppState struct {
 	Toasts              *ui.Toaster
 	opts                BootOptions
 	workbench           bool // Workbench
+	closedSessionTabs   *core.Signal[map[sessionTabKey]bool]
 	Tailnet             *tailnet.Node
 	entries             fleetEntriesState
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
@@ -2098,6 +2099,15 @@ func (s *AppState) SelectWorkspace(wsID string) {
 				}
 			}
 		}
+		if s.Workbench() && s.closedSessionTabs.GetUntracked()[s.tabKey(foundSession)] {
+			foundSession = ""
+			for _, a := range s.Sessions.GetUntracked() {
+				if a.WorkspaceID == wsID && !a.Archived && a.SideChatOf == "" && !s.closedSessionTabs.GetUntracked()[s.tabKey(a.ID)] {
+					foundSession = a.ID
+					break
+				}
+			}
+		}
 		s.showSession(foundSession)
 	})
 	if !hasWS {
@@ -2196,6 +2206,9 @@ func (s *AppState) SelectSession(sessionID string) {
 
 // showSession selects a session and gives the composer its settings.
 func (s *AppState) showSession(sessionID string) {
+	if s.Workbench() {
+		s.reopenSessionTab(sessionID)
+	}
 	s.SelectedSessionID.Set(sessionID)
 	if sessionID == "" {
 		return
