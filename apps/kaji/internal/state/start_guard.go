@@ -26,16 +26,18 @@ type brokenStarts struct {
 type StartGuard struct {
 	kept   *core.Persisted[brokenStarts]
 	broken int
+	// version is the app's as it was read at the beginning, so that one start keeps one version.
+	version string
 }
 
 // NewStartGuard reads how the starts before this one went. It is made before anything else of the app, so that nothing that breaks a start comes before it.
 func NewStartGuard(cx *core.Scope) *StartGuard {
-	g := &StartGuard{}
+	g := &StartGuard{version: AppVersion()}
 	if idiom := core.Untracked(cx, cx.Env().Idiom); idiom != core.IdiomPhone && idiom != core.IdiomTablet {
 		return g
 	}
 	g.kept = core.NewPersisted(cx, brokenStartsKey, brokenStarts{}, core.PersistOptions{})
-	if was := g.kept.GetUntracked(); was.Version == AppVersion() {
+	if was := g.kept.GetUntracked(); was.Version == g.version {
 		g.broken = was.Count
 	}
 	return g
@@ -49,7 +51,7 @@ func (g *StartGuard) Begin(cx *core.Scope, safe bool) {
 	if g.kept == nil {
 		return
 	}
-	keep := func(n int) { _ = g.kept.Set(brokenStarts{Count: n, Version: AppVersion()}) }
+	keep := func(n int) { _ = g.kept.Set(brokenStarts{Count: n, Version: g.version}) }
 	cx.Untrack(func() { keep(g.broken + 1) })
 	shown, over := false, false
 	settle := func() {
