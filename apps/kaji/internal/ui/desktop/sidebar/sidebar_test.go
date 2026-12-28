@@ -4,6 +4,7 @@ package sidebar
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,6 +17,107 @@ import (
 )
 
 func TestMain(m *testing.M) { nsgotest.Main(m) }
+
+func TestDesktopSessionSearch(t *testing.T) {
+	projects, rows, sessions := seedSidebarBenchData(2, 5)
+	rows[0].Title = "Workbench"
+	for i, title := range []string{"Export a report", "Review the export", "Export options", "Fix a timeout", "Export a draft"} {
+		sessions[i].Title = title
+	}
+	sessions[3].LastUserText = "Check export performance"
+	sessions[4].Archived = true
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects)
+		s.Workspaces.Set(rows)
+		s.Sessions.Set(sessions)
+		s.Shell.SidebarGrouping.Set(state.SidebarGroupStatus)
+		s.SelectedWorkspaceID.Set(rows[1].ID)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+	app.Type("id:sidebar-filter", "export")
+	app.Settle()
+	app.Screenshot("sidebar/preview")
+	if !app.Exists("id:sidebar-hit-se-0000-0") || !app.Exists("id:sidebar-hit-se-0000-2") || app.Exists("id:sidebar-hit-se-0000-3") {
+		t.Fatal("the preview should show the three newest matching conversations")
+	}
+	if !app.Exists("id:sidebar-section-inbox:working") || app.Exists("id:ws-row-ws-0000") {
+		t.Fatal("the matching working group should retain its collapsed state")
+	}
+	app.Press("id:sidebar-section-inbox:working")
+	app.Settle()
+	if !app.Exists("id:ws-row-ws-0000") {
+		t.Fatal("the workspace was missing after expanding the working group")
+	}
+	app.Press("id:sidebar-scope-sessions")
+	app.Settle()
+	app.Screenshot("sidebar/sessions")
+	if !app.Exists("id:sidebar-hit-se-0000-3 >> text:Check export performance") {
+		t.Error("a message match should show why this session was found")
+	}
+	if app.Exists("id:ws-row-ws-0000") || !app.Exists("id:sidebar-hit-se-0000-3") || app.Exists("id:sidebar-hit-se-0000-4") {
+		t.Fatal("expected all matching live sessions and no workspaces")
+	}
+	app.Press("id:sidebar-hit-se-0000-3")
+	app.Settle()
+	app.Post(func() {
+		if s.SelectedWorkspaceID.GetUntracked() != rows[0].ID || s.SelectedSessionID.GetUntracked() != sessions[3].ID || s.ActivePane.GetUntracked() != state.PaneChat {
+			t.Error("the matching conversation did not open")
+		}
+		if s.ChatSearchQuery.GetUntracked() != "" || s.ChatSearchOpen.GetUntracked() {
+			t.Error("typing must not start global search")
+		}
+	})
+	app.Settle()
+	app.Press("id:sidebar-scope-all")
+	app.Settle()
+	if !app.Exists("id:ws-row-ws-0000") || app.Exists("id:ws-row-ws-0001") {
+		t.Fatal("switching scopes lost the filter")
+	}
+	app.Press("id:sidebar-scope-sessions")
+	app.Settle()
+	app.Press("id:sidebar-filter-clear")
+	app.Settle()
+	if app.Exists("id:sidebar-scope-sessions") || !app.Exists("id:workbench-group-status") || !app.Exists("id:ws-row-ws-0001") {
+		t.Fatal("clearing search did not restore the status groups")
+	}
+	app.Type("id:sidebar-filter", "export")
+	app.Settle()
+	if !app.Exists("id:ws-row-ws-0000") {
+		t.Fatal("a new search should start in All")
+	}
+	app.Post(func() {
+		more := slices.Clone(sessions)
+		for i := 0; i < 50; i++ {
+			more = append(more, protocol.SessionSnapshot{ID: fmt.Sprintf("old-%02d", i), WorkspaceID: rows[0].ID, Title: "Export queue"})
+		}
+		s.Sessions.Set(more)
+	})
+	app.Settle()
+	app.Press("id:sidebar-scope-sessions")
+	app.Settle()
+	if !app.Exists("id:sidebar-more-sessions") || app.Exists("id:sidebar-hit-old-49") {
+		t.Fatal("a broad query should mount only the first page")
+	}
+	app.Scroll("id:sidebar-scroll", 4000)
+	app.Settle()
+	app.Press("id:sidebar-more-sessions")
+	app.Settle()
+	if app.Exists("id:sidebar-more-sessions") || !app.Exists("id:sidebar-hit-old-49") {
+		t.Fatal("show more did not reveal the remaining sessions")
+	}
+	app.Press("id:sidebar-search-chats")
+	app.Settle()
+	app.Post(func() {
+		if s.ChatSearchQuery.GetUntracked() != "export" || !s.ChatSearchOpen.GetUntracked() {
+			t.Error("global search did not receive the sidebar query")
+		}
+	})
+	app.Settle()
+}
 
 func TestDesktopWorkspaceList(t *testing.T) {
 	projects, rows, sessions := seedSidebarBenchData(32, 1)
@@ -72,6 +174,9 @@ func TestDesktopWorkspaceList(t *testing.T) {
 		t.Fatal("search by session title did not isolate its workspace")
 	}
 	app.Screenshot("sidebar/filtered")
+	if !app.Exists("id:sidebar-hit-se-0005-0") || app.Exists("id:sidebar-hit-se-0000-0") {
+		t.Fatal("expected the matching session in the combined results")
+	}
 	app.Key("escape")
 	app.Settle()
 	if !app.Exists("id:ws-row-ws-0000") || app.Exists("id:sidebar-filter-clear") {

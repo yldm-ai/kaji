@@ -353,9 +353,9 @@ func botGroupPhoneSettings(cx *core.Scope, app *state.AppState, g screens.BotGro
 					open := app.Bots.SelectedGroup()
 					return open != nil && slices.Contains(open.MemberBotIDs, item().ID)
 				}
-				return core.Group{phone.ActionRow{TestID: "bot-group-toggle-member-" + item().Handle, Leading: orderui.BotAvatar(app, item, phone.AvatarQueue, nil), Text: func() string { return item().Name }, Checked: in, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { g.ToggleMember(item().ID) }}, phone.Hairline(cx, 50)}
+				return core.Group{phone.ActionRow{TestID: "bot-group-toggle-member-" + item().Handle, Leading: orderui.BotAvatar(app, item, phone.AvatarQueue, nil), Text: func() string { return item().Name }, Value: func() string { return screens.BotModel(app, item()) }, Checked: in, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { g.ToggleMember(item().ID) }}, phone.Hairline(cx, 50)}
 			}),
-			phone.ActionRow{TestID: "bot-group-new-bot-btn", Icon: lucide.Plus, Text: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { app.Bots.OpenNewBot("templates") }},
+			phone.ActionRow{TestID: "bot-group-new-bot-btn", Icon: lucide.Plus, Text: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { app.Bots.OpenNewGroupBot(app.Bots.SelectedGroupID.GetUntracked()) }},
 		}},
 	)
 }

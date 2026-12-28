@@ -63,6 +63,7 @@ type BotsState struct {
 
 	NewBotOpen           *core.Signal[bool]
 	NewBotTab            *core.Signal[string] // "scratch" | "templates" | "import"
+	newBotGroup          string               // the group a bot of the New Bot dialog joins (OpenNewGroupBot)
 	NewBotGroupOpen      *core.Signal[bool]
 	ImportPlan           *core.Signal[*protocol.BotImportPlan]
 	RotatedWebhookSecret *core.Signal[string]
@@ -312,12 +313,42 @@ func (b *BotsState) OpenNewBot(tab string) {
 	if tab == "" {
 		tab = "templates"
 	}
+	b.newBotGroup = ""
 	b.NewBotTab.Set(tab)
 	b.ImportPlan.Set(nil)
 	b.NewBotOpen.Set(true)
 	if len(b.Templates.GetUntracked()) == 0 {
 		b.Refresh()
 	}
+}
+
+// OpenNewGroupBot opens the New Bot dialog for a bot that joins the group groupID once it is there.
+func (b *BotsState) OpenNewGroupBot(groupID string) {
+	b.OpenNewBot("templates")
+	b.newBotGroup = groupID
+}
+
+// joinsGroup is the group that a bot made now joins: the one the New Bot dialog is open for, if any.
+func (b *BotsState) joinsGroup() string {
+	if !b.NewBotOpen.GetUntracked() {
+		return ""
+	}
+	return b.newBotGroup
+}
+
+// showNewBot closes the New Bot dialog and opens bot. A bot that joins the group groupID is added to it instead, and the group stays open.
+func (b *BotsState) showNewBot(bot protocol.Bot, groupID string) {
+	b.ApplyBotChanged(protocol.BotChangedEvent{BotID: bot.ID, Bot: &bot})
+	b.NewBotOpen.Set(false)
+	groups := b.Groups.GetUntracked()
+	i := slices.IndexFunc(groups, func(g protocol.BotGroup) bool { return g.ID == groupID })
+	if i < 0 {
+		b.SelectBot(bot.ID)
+		return
+	}
+	g := groups[i]
+	g.MemberBotIDs = append(slices.Clone(g.MemberBotIDs), bot.ID)
+	b.UpdateGroup(g)
 }
 
 // SelectBot navigates to a bot's workspace screen and loads its items, suggestions, memory, access rules, connectors, and home timeline.
@@ -794,12 +825,13 @@ func (b *BotsState) ApplySuggestionChanged(sug protocol.BotSuggestion) {
 	b.Suggestions.Set(list)
 }
 
-// CreateBot creates a new bot (from scratch or template) and opens it.
+// CreateBot creates a new bot (from scratch or template) and shows it (showNewBot).
 func (b *BotsState) CreateBot(req protocol.BotCreateRequest, onDone func(protocol.Bot)) {
 	cl := b.app.Client()
 	if cl == nil {
 		return
 	}
+	group := b.joinsGroup()
 	b.Busy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -811,9 +843,7 @@ func (b *BotsState) CreateBot(req protocol.BotCreateRequest, onDone func(protoco
 				b.app.NotifyError(err.Error())
 				return
 			}
-			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: created.ID, Bot: &created})
-			b.NewBotOpen.Set(false)
-			b.SelectBot(created.ID)
+			b.showNewBot(created, group)
 			if onDone != nil {
 				onDone(created)
 			}
@@ -1742,12 +1772,13 @@ func (b *BotsState) ScanImport(dir, reply string) {
 	}()
 }
 
-// ApplyImport imports a scanned bot with all schedules paused and selects it.
+// ApplyImport imports a scanned bot with all schedules paused and shows it (showNewBot).
 func (b *BotsState) ApplyImport(req protocol.BotImportApplyRequest) {
 	cl := b.app.Client()
 	if cl == nil {
 		return
 	}
+	group := b.joinsGroup()
 	b.Busy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -1759,10 +1790,8 @@ func (b *BotsState) ApplyImport(req protocol.BotImportApplyRequest) {
 				b.app.NotifyError(err.Error())
 				return
 			}
-			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
 			b.ImportPlan.Set(nil)
-			b.NewBotOpen.Set(false)
-			b.SelectBot(res.Bot.ID)
+			b.showNewBot(res.Bot, group)
 		})
 	}()
 }

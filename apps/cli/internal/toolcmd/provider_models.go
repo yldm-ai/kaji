@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -59,26 +60,33 @@ func newProviderRemoveModelCmd() *cobra.Command {
 func newProviderSetModelCmd() *cobra.Command {
 	var facts protocol.ModelFacts
 	var price protocol.ModelPrice
-	var reset bool
+	var reset, describes bool
+	var pictures string
 	cmd := &cobra.Command{
 		Use:   "set-model <provider> <model>",
-		Short: "Say what a model of Kaji's own agent costs and how much it holds",
-		Long:  "Say what a model of Kaji's own agent costs and how much context it holds, for a model whose service does not tell. The cost limits of a session hold only for a model whose price is known. Prices are in USD for a million tokens; 0 for both input and output is a free model.",
+		Short: "Say what a model of Kaji's own agent costs, how much it holds and whether it sees pictures",
+		Long:  "Say what a model of Kaji's own agent costs and how much context it holds, for a model whose service does not tell. The cost limits of a session hold only for a model whose price is known. Prices are in USD for a million tokens; 0 for both input and output is a free model.\n\nA model that cannot see pictures only learns where they are, unless another model of the service describes them: --describe-pictures chooses it.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			model, given := strings.TrimSpace(args[1]), cmd.Flags().Changed
 			if model == "" {
 				return errors.New("the model cannot be empty")
 			}
-			if !reset && !given("context") && !given("input") && !given("output") && !given("cached") {
-				return errors.New("give --context, --input and --output, or --reset")
+			if !reset && !given("context") && !given("input") && !given("output") && !given("cached") && !given("pictures") && !given("describe-pictures") {
+				return errors.New("give --context, --input and --output, --pictures, --describe-pictures or --reset")
+			}
+			if given("pictures") && !slices.Contains([]string{"yes", "no", "auto"}, pictures) {
+				return fmt.Errorf("unknown --pictures %q (use yes, no or auto)", pictures)
 			}
 			if given("input") != given("output") || given("cached") && !given("input") {
 				return errors.New("a price needs both --input and --output")
 			}
-			return editProviderModels(args[0], func(p protocol.ProviderSnapshotEntry, conf *protocol.ProviderUserConf) error {
+			return editProvider(args[0], func(info protocol.ServerInfoPayload, p protocol.ProviderSnapshotEntry, conf *protocol.ProviderUserConf) error {
 				if !p.IsKajiAgent() {
-					return fmt.Errorf("%s works out its costs itself", p.Provider)
+					return fmt.Errorf("%s knows its models itself", p.Provider)
+				}
+				if (given("pictures") || given("describe-pictures")) && !info.Features.ModelPictures {
+					return errors.New("this daemon is too old for --pictures and --describe-pictures: update it first")
 				}
 				next := conf.ModelFacts[model]
 				if reset {
@@ -90,6 +98,24 @@ func newProviderSetModelCmd() *cobra.Command {
 				if given("input") {
 					next.Price = &price
 				}
+				if given("pictures") {
+					next.Pictures = nil
+					if pictures != "auto" {
+						takes := pictures == "yes"
+						next.Pictures = &takes
+					}
+				}
+				if given("describe-pictures") {
+					conf.Options = maps.Clone(conf.Options)
+					if conf.Options == nil {
+						conf.Options = make(map[string]any)
+					}
+					if describes {
+						conf.Options[protocol.KajiAgentOptionPictureModel] = model
+					} else if conf.Options[protocol.KajiAgentOptionPictureModel] == model {
+						delete(conf.Options, protocol.KajiAgentOptionPictureModel)
+					}
+				}
 				conf.SetModelFacts(model, next)
 				return conf.ValidateModelFacts()
 			}, func(provider string) { cmdutil.PrintDone("set", model, "Set "+model+" of "+provider) })
@@ -99,24 +125,36 @@ func newProviderSetModelCmd() *cobra.Command {
 	cmd.Flags().Float64Var(&price.Input, "input", 0, "USD for a million input tokens")
 	cmd.Flags().Float64Var(&price.Output, "output", 0, "USD for a million output tokens")
 	cmd.Flags().Float64Var(&price.CachedInput, "cached", 0, "USD for a million input tokens read from the cache (default: as --input)")
+	cmd.Flags().StringVar(&pictures, "pictures", "", "Whether the model sees pictures: yes, no, or auto to leave it to the service")
+	cmd.Flags().BoolVar(&describes, "describe-pictures", false, "Have this model describe pictures for the models of the service that cannot see them (--describe-pictures=false to stop it)")
 	cmd.Flags().BoolVar(&reset, "reset", false, "Forget what was said of the model before")
 	return cmd
 }
 
-// modelFactColumns are the context and the prices of a model, with a dash for what is not known.
+// modelFactColumns are the context and the prices of a model and whether it sees pictures, with a dash for what is not known.
 func modelFactColumns(m protocol.AgentModelDefinition) []string {
-	out := []string{"-", "-", "-"}
+	out := []string{"-", "-", "-", "-"}
 	if m.ContextWindowMaxTokens > 0 {
 		out[0] = strconv.Itoa(m.ContextWindowMaxTokens)
 	}
 	if m.Price != nil {
 		out[1], out[2] = "$"+strconv.FormatFloat(m.Price.Input, 'f', -1, 64), "$"+strconv.FormatFloat(m.Price.Output, 'f', -1, 64)
 	}
+	if m.Pictures != nil {
+		out[3] = map[bool]string{true: "yes", false: "no"}[*m.Pictures]
+	}
 	return out
 }
 
 // editProviderModels changes the settings of a provider with edit, and calls done with its ID once they are saved.
 func editProviderModels(id string, edit func(protocol.ProviderSnapshotEntry, *protocol.ProviderUserConf) error, done func(string)) error {
+	return editProvider(id, func(_ protocol.ServerInfoPayload, p protocol.ProviderSnapshotEntry, conf *protocol.ProviderUserConf) error {
+		return edit(p, conf)
+	}, done)
+}
+
+// editProvider is editProviderModels for an edit that depends on what the daemon can do.
+func editProvider(id string, edit func(protocol.ServerInfoPayload, protocol.ProviderSnapshotEntry, *protocol.ProviderUserConf) error, done func(string)) error {
 	return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 		p, err := cmdutil.FindProvider(ctx, cl, id)
 		if err != nil {
@@ -127,7 +165,7 @@ func editProviderModels(id string, edit func(protocol.ProviderSnapshotEntry, *pr
 			return err
 		}
 		conf := cfg.Providers[p.Provider]
-		if err := edit(p, &conf); err != nil {
+		if err := edit(cl.ServerInfo(), p, &conf); err != nil {
 			return err
 		}
 		if cfg.Providers = maps.Clone(cfg.Providers); cfg.Providers == nil {

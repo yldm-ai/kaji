@@ -19,11 +19,10 @@ const ReviewTimeout = 10 * time.Second
 
 // Bounds on what the reviewer sees, so a huge command or chat message cannot blow up the review prompt.
 const (
-	maxIntentMessages    = 3
-	maxIntentChars       = 2000
-	maxActionChars       = 32000
-	maxReasonChars       = 300
-	maxDisplayTargetRune = 160
+	maxIntentMessages = 3
+	maxIntentChars    = 2000
+	maxActionChars    = 32000
+	maxReasonChars    = 300
 )
 
 // ModelVerdict is the JSON the reviewer model returns.
@@ -179,10 +178,6 @@ func Prompt(a Action, v Verdict, roots []string, intent []string) string {
 		string(data),
 		"</review_input>",
 	}, "\n")
-}
-
-func displayTarget(s string) string {
-	return clipRunes(strings.Join(strings.Fields(s), " "), maxDisplayTargetRune)
 }
 
 func clipRunes(s string, n int) string {

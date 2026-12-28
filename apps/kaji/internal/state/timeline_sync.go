@@ -699,9 +699,11 @@ const (
 	ConversationWhole
 	// ConversationJSON is every entry of the timeline as the daemon keeps it, as `kaji session export --json` prints it.
 	ConversationJSON
+	// ConversationPicture is a picture of the messages chosen in ChatPicture, on the devices that can make one.
+	ConversationPicture
 )
 
-// ConversationFiles are the choices in the order the app offers them.
+// ConversationFiles are the choices of every device in the order the app offers them.
 var ConversationFiles = []ConversationFile{ConversationMessages, ConversationWhole, ConversationJSON}
 
 // SaveActiveConversation asks what the file of the selected session's conversation is to hold.
@@ -716,6 +718,10 @@ func (s *AppState) SaveActiveConversation() {
 // SaveConversation saves the selected session's whole conversation at a place the user chooses.
 func (s *AppState) SaveConversation(kind ConversationFile) {
 	s.Chat.SaveChoice.Set(false)
+	if kind == ConversationPicture {
+		s.ChatPicture.Open()
+		return
+	}
 	ag := s.SelectedSession()
 	if ag == nil {
 		s.NotifyError(locales.ChatNothingToExport(s.Scope))
@@ -769,8 +775,11 @@ func conversationFileName(title string, kind ConversationFile) string {
 	if name = strings.Trim(name, ". "); name == "" {
 		name = "conversation"
 	}
-	if kind == ConversationJSON {
+	switch kind {
+	case ConversationJSON:
 		return name + ".json"
+	case ConversationPicture:
+		return name + ".png"
 	}
 	return name + ".md"
 }

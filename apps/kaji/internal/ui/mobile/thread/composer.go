@@ -214,7 +214,11 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 4}
 			}, Children: []core.Node{
 				core.Show{When: func() bool { return app.Chat.EditingMessage(app.SelectedSessionID.Get()) }, Then: c.editing},
-				core.Show{When: c.carries, Then: c.attachments},
+				core.Show{When: c.carries, Then: func(cx *core.Scope) core.Node {
+					return core.View{Children: []core.Node{c.attachments(cx),
+						core.View{Style: core.Style{Padding: core.Symmetric(0, 12)}, Children: []core.Node{workspace.PicturesUnseen(cx, c.t.App, c.t.App.PendingAttachments.Get)}},
+					}}
+				}},
 				core.Show{When: idle, Then: plus},
 				core.View{StyleFunc: func() core.Style {
 					if open() {

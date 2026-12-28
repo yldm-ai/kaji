@@ -1,6 +1,6 @@
 //go:build !js
 
-package autoreview
+package toolaction
 
 import (
 	"testing"

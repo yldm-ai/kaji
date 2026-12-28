@@ -991,6 +991,8 @@ settingsChatWidthFull:
   message: Full width
 terminalFont:
   message: "Terminal font"
+interfaceFontSystem:
+  message: "System font"
 terminalFontSystem:
   message: "System monospaced"
 terminalFontSize:
@@ -1904,6 +1906,14 @@ chatSaveWhole:
   message: With thinking and tools
 chatSaveJSON:
   message: Everything as JSON
+chatSavePicture:
+  message: Picture…
+chatPicture:
+  message: Conversation as a picture
+chatPictureAll:
+  message: All messages
+chatPictureCopied:
+  message: Picture copied
 chatExportedToast:
   message: Conversation Markdown copied to clipboard
 visualExpand:
@@ -1995,6 +2005,23 @@ modelPriceOutput:
   message: "Output, $ per 1M"
 modelPriceCached:
   message: "Cached input, $ per 1M"
+modelPictures:
+  message: "Pictures"
+modelPicturesListed:
+  message: "As the service says"
+modelPicturesSeen:
+  message: "Can see them"
+modelPicturesNot:
+  message: "Can't see them"
+modelNoPictures:
+  message: "no pictures"
+  description: 'Part of the same line as modelContext: the model cannot look at pictures.'
+kajiAgentPictureModel:
+  message: "Model that describes them for models that can't see them"
+  description: 'Below the title "Pictures".'
+picturesUnseen:
+  message: "{model} can't see pictures. It only learns where they are."
+  description: 'Warning below the pictures attached to a message, before it is sent.'
 contextCompactNow:
   message: Compact context
 compactionRunning:
@@ -3102,6 +3129,48 @@ wsEnvUnusedHint:
   message: "A project may not set this in its .env file, because it steers programs. Add it below to use it."
 wsEnvSyncDisk:
   message: Sync .env file
+hooksTitle:
+  message: "Hooks"
+hooksFooter:
+  message: "These commands run on this computer as its owner, around the tools of every session. They get the call as JSON on standard input, and the file in KAJI_FILE. A project cannot add any."
+hooksAgents:
+  message: "Claude Code, Codex and the Kaji agent run them for every tool. Other agents run them before a tool only when they ask for permission."
+hooksOwnerOnly:
+  message: "Only the owner of this computer can see and change its hooks"
+hooksOldHost:
+  message: "Update Kaji on this computer to use hooks"
+hooksEmpty:
+  message: "No hooks"
+hooksAdd:
+  message: "Add hook"
+hooksEdit:
+  message: "Edit hook"
+hooksWhen:
+  message: "When"
+hooksBefore:
+  message: "Before a tool"
+hooksAfter:
+  message: "After a tool"
+hooksTools:
+  message: "Tools"
+hooksEveryTool:
+  message: "Every tool"
+hooksCommands:
+  message: "Shell commands"
+hooksEdits:
+  message: "File changes"
+hooksNamed:
+  message: "Tools by name"
+hooksTime:
+  message: "Time limit"
+hooksSeconds:
+  message: "{count, plural, one {# second} other {# seconds}}"
+hooksCommand:
+  message: "Command"
+hooksBeforeHint:
+  message: "Exit code 2 stops the tool, and the agent reads what the command wrote to standard error as the reason."
+hooksAfterHint:
+  message: "With exit code 2 the agent reads what the command wrote to standard error."
 mcpTitle:
   message: "MCP servers"
 mcpSubtitle:
@@ -10235,6 +10304,16 @@ nsgoBotAccessKept:
   message: "Leave empty to keep the saved code"
 agentAccount:
   message: "Account"
+kajiAgentWeb:
+  message: "Web"
+kajiAgentWebSearch:
+  message: "Search service"
+kajiAgentWebSearchNone:
+  message: "None"
+kajiAgentWebSearchUrl:
+  message: "SearXNG address"
+kajiAgentWebLocal:
+  message: "Read pages on the host and its local network"
 kajiAgentServiceAnother:
   message: "Add another model service"
 kajiAgentServiceAnotherHint:

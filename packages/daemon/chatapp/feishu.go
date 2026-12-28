@@ -23,6 +23,7 @@ import (
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
+	"github.com/yuin/goldmark/ast"
 )
 
 const (
@@ -340,8 +341,32 @@ var feishuTag = regexp.MustCompile(`(?i)<(/?at\b)`)
 
 func (f *feishu) Send(ctx context.Context, to Address, text string) error {
 	for i, part := range split(feishuTag.ReplaceAllString(text, "<\u200b$1"), feishuLimit) {
-		// Only a reply stays in a topic. Elsewhere the first part says what it answers.
-		if err := f.sendContent(ctx, to, larkim.MsgTypeText, map[string]string{"text": part}, i == 0 || to.Thread != ""); err != nil {
+		if err := f.sendText(ctx, to, part, i == 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sendText sends one plain message. Only a reply stays in a topic. Elsewhere the first part says what it answers.
+func (f *feishu) sendText(ctx context.Context, to Address, text string, first bool) error {
+	return f.sendContent(ctx, to, larkim.MsgTypeText, map[string]string{"text": text}, first || to.Thread != "")
+}
+
+// SendAnswer sends text with its Markdown, which Feishu shows in a message of the kind "post". A part without any, or with something Feishu does not show, goes as plain text.
+func (f *feishu) SendAnswer(ctx context.Context, to Address, text string) error {
+	for i, part := range splitMarkdown(feishuTag.ReplaceAllString(text, "<\u200b$1"), feishuLimit) {
+		if md, ok := asMarkdown(part, func(ast.Node, []byte) bool { return true }); ok {
+			body := map[string]any{"zh_cn": map[string]any{"content": [][]map[string]string{{{"tag": "md", "text": md}}}}}
+			err := f.sendContent(ctx, to, larkim.MsgTypePost, body, i == 0 || to.Thread != "")
+			if err == nil {
+				continue
+			}
+			if later, _ := feishuAgain(err); later {
+				return err
+			}
+		}
+		if err := f.sendText(ctx, to, part, i == 0); err != nil {
 			return err
 		}
 	}
@@ -349,7 +374,7 @@ func (f *feishu) Send(ctx context.Context, to Address, text string) error {
 }
 
 // sendContent sends one message, as an answer to the one in to when asReply is set and that one still exists.
-func (f *feishu) sendContent(ctx context.Context, to Address, kind string, body map[string]string, asReply bool) error {
+func (f *feishu) sendContent(ctx context.Context, to Address, kind string, body any, asReply bool) error {
 	asReply = asReply && to.Message != ""
 	content, err := json.Marshal(body)
 	if err != nil {

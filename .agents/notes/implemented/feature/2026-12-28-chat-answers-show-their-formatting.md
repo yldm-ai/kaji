@@ -26,7 +26,7 @@ Agents write Markdown. Telegram showed it as it was written, with `##`, `**` and
 - `github.com/mattn/go-runewidth` v0.0.31 (MIT), which other dependencies already brought along, is used directly.
 - Rich messages came to the Bot API in 2026. What an older Telegram app shows for such an answer was not tried, and Telegram does not tell a bot which app reads it.
 - A table inside a list or a quote stays as it was written in Discord.
-- This replaces "Answers are plain text" in the note about Telegram and Discord for these two services. Feishu, Lark, DingTalk and plugins still get plain text.
+- This replaces "Answers are plain text" in the note about Telegram and Discord for these two services. Feishu, Lark and DingTalk followed in [a note of their own](2026-12-28-chat-answers-show-their-formatting-in-feishu-and-dingtalk.md); plugins still get plain text.
 
 ## Verification
 

@@ -24,6 +24,7 @@ A manager agent behind the [control center](2026-12-26-control-center.md) heard 
 | disk low and what fills it, sustained severe pressure | `host.pressure` with `diskUse`, already held back until it lasts |
 | what a cloud node cost | `cloud.destroyed`, `cloud.paused` and `cloud.destroy_failed` with `costUsd` |
 | credential issued, revoked | `auth.issued`, `auth.revoked`, beside `auth.expiring`. The managers of cloud nodes and of connected hosts report both once the service has answered, not when they write their record, which comes first |
+| EveryAPI quota of a node low, used up | `auth.quota_low`, `auth.quota_used`, once for each step down; see [the quota watch](../bug-fix/2026-12-28-a-used-up-quota-is-not-an-expired-sign-in.md) |
 
 **The host reports what only it can see, and the center derives the rest.** `session.created`, `session.phase` and `session.archived` follow from the state that the center keeps, so it makes them itself. That works for hosts with an older Kaji, and for what changed while the link was down. It ignores these types from a link, or they would come twice.
 

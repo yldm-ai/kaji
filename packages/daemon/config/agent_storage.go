@@ -295,6 +295,7 @@ func providerConfEqual(a, b protocol.ProviderUserConf) bool {
 		a.Label != b.Label ||
 		a.Description != b.Description ||
 		a.HasSecret != b.HasSecret ||
+		a.HasSearchKey != b.HasSearchKey ||
 		a.Order != b.Order ||
 		len(a.Options) != len(b.Options) ||
 		(a.Options == nil) != (b.Options == nil) ||

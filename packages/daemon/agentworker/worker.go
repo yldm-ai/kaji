@@ -326,7 +326,7 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 			w.deleteLogLocked(func(e entry) bool { return e.Kind == kindReplayed })
 		}
 		w.appendLocked(entry{Kind: kindReplayed})
-		state := attachState{Wire: wireVersion, Build: w.opts.Build, PID: os.Getpid(), Background: w.background, Harness: w.harness}
+		state := attachState{Wire: wireVersion, Build: w.opts.Build, PID: os.Getpid(), Background: w.background, Harness: w.harness, ToolHooks: true}
 		state.IdleSince, state.Mode = w.turnEnded, w.mode
 		for _, id := range w.order {
 			t := w.turns[id]

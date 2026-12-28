@@ -31,6 +31,9 @@ type studioSubscription struct {
 	log       func(string, ...any)
 }
 
+// RunsToolHooks implements providers.ToolHookRunner.
+func (p *studioSubscription) RunsToolHooks() bool { return providers.RunsToolHooks(p.Provider) }
+
 func (p *studioSubscription) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	if req.Mode == "full-access" || len(req.Wrap) > 0 {
 		return providers.TurnResult{}, errors.New("unexpected unrestricted or wrapped turn")

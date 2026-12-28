@@ -241,7 +241,11 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 					selection.Set(core.TextSelection{})
 				})
 				if edits {
-					quote = quoteSelectionButton(cx, app, selection, func(text string) { app.QuoteOpenFile(text, 0) }, nil)
+					// Another document starts without the text kept from the one before.
+					quote = core.Dynamic(func(cx *core.Scope) core.Node {
+						app.OpenFilePath.Get()
+						return quoteSelectionButton(cx, app, selection, func(text string) { app.QuoteOpenFile(text, 0) }, nil)
+					})
 				} else {
 					text := func() string { s := selection.Get(); return cmp.Or(s.Markdown, s.Text) }
 					bar = drawBar(func() bool { return strings.TrimSpace(text()) != "" }, func() {
