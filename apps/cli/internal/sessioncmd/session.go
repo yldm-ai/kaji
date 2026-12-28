@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -984,10 +985,10 @@ func hasQueuedMessage(a protocol.SessionSnapshot, id string) bool {
 func NewWaitCmd() *cobra.Command {
 	var timeoutFlag string
 	cmd := &cobra.Command{
-		Use:   "wait <session-id>",
-		Short: "Wait for a session to finish",
-		Long:  "Wait for a session to finish and print its answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
-		Args:  cobra.ExactArgs(1),
+		Use:   "wait <session-id>...",
+		Short: "Wait for one or more sessions to finish",
+		Long:  "Wait for a session to finish and print its answer. With several sessions, wait for all of them at the same time and print the answers in the order given, as a list with -o json. The exit code is not zero when a turn failed, was stopped or did not finish within --timeout.",
+		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			timeout, err := cmdutil.ParseDurationFlag("--timeout", timeoutFlag)
 			if err != nil {
@@ -995,30 +996,93 @@ func NewWaitCmd() *cobra.Command {
 			}
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
-			watch := newSessionWatch()
+			watches := make([]*sessionWatch, len(args))
+			for i := range watches {
+				watches[i] = newSessionWatch()
+			}
 			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
 			defer dcancel()
-			cl, err := cmdutil.DialClient(dctx, watch.handlers())
+			cl, err := cmdutil.DialClient(dctx, watchEach(watches))
 			if err != nil {
 				return err
 			}
 			defer cl.Close()
-			ag, err := cmdutil.ResolveSession(dctx, cl, args[0])
+			sessions, err := resolveSessions(dctx, cl, args)
 			if err != nil {
 				return err
 			}
-			if status := blockedOn(ag); status != "" {
-				return finishWait(describeWait(waitOutcome{Status: status, Session: ag}, ag.ID, timeout))
-			}
-			out, err := waitForSession(ctx, cl, watch, ag.ID, "", timeout, nil)
+			results, err := waitForSessions(ctx, cl, watches, sessions, timeout)
 			if err != nil {
 				return err
 			}
-			return finishWait(describeWait(out, ag.ID, timeout))
+			if len(args) == 1 {
+				return finishWait(results[0])
+			}
+			return finishWaits(results)
 		},
 	}
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "", "Maximum wait time (e.g. 30s, 5m, or seconds). Default: no limit")
 	return cmd
+}
+
+// resolveSessions finds the sessions args name, each once.
+func resolveSessions(ctx context.Context, cl *client.Client, args []string) ([]protocol.SessionSnapshot, error) {
+	var out []protocol.SessionSnapshot
+	for _, arg := range args {
+		a, err := cmdutil.ResolveSession(ctx, cl, arg)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(out, func(have protocol.SessionSnapshot) bool { return have.ID == a.ID }) {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// waitForSessions waits for all sessions at the same time, each with a watch of its own, and says how each wait ended. One whose wait breaks off, as when the connection is lost, ends the others.
+func waitForSessions(ctx context.Context, cl *client.Client, watches []*sessionWatch, sessions []protocol.SessionSnapshot, timeout time.Duration) ([]WaitResult, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	results := make([]WaitResult, len(sessions))
+	var wg sync.WaitGroup
+	for i, a := range sessions {
+		wg.Go(func() {
+			out := waitOutcome{Status: blockedOn(a), Session: a}
+			if out.Status == "" {
+				var err error
+				if out, err = waitForSession(ctx, cl, watches[i], a.ID, "", timeout, nil); err != nil {
+					cancel(err)
+					return
+				}
+			}
+			results[i] = describeWait(out, a.ID, timeout)
+		})
+	}
+	wg.Wait()
+	return results, context.Cause(ctx)
+}
+
+// finishWaits prints how the waits for several sessions ended and returns the error the command ends with.
+func finishWaits(results []WaitResult) error {
+	failed := 0
+	for _, r := range results {
+		if r.failure() != nil {
+			failed++
+		}
+	}
+	cmdutil.PrintOutput(results, func() {
+		for i, r := range results {
+			if i > 0 {
+				fmt.Println()
+			}
+			fmt.Printf("%s [%s]\n%s\n", r.SessionID, r.Status, r.Message)
+		}
+	})
+	if failed > 0 {
+		return fmt.Errorf("%d of %d sessions did not end with an answer", failed, len(results))
+	}
+	return nil
 }
 
 // --- logs / attach ---
@@ -1529,9 +1593,9 @@ func NewDeleteSessionCmd() *cobra.Command {
 func NewArchiveSessionCmd() *cobra.Command {
 	var force, unarchive bool
 	cmd := &cobra.Command{
-		Use:   "archive <session-id>",
-		Short: "Archive a session (soft-delete)",
-		Args:  cobra.ExactArgs(1),
+		Use:   "archive <session-id>...",
+		Short: "Archive one or more sessions (soft-delete)",
+		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), cmdutil.RequestTimeout)
 			defer cancel()
@@ -1540,34 +1604,58 @@ func NewArchiveSessionCmd() *cobra.Command {
 				return err
 			}
 			defer cl.Close()
-			a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+			sessions, err := resolveSessions(ctx, cl, args)
 			if err != nil {
 				return err
 			}
-			if !unarchive && a.Status == protocol.SessionStatusRunning {
-				if !force {
-					return fmt.Errorf("session %s is running; use --force to interrupt it and archive", a.ID)
-				}
-				if err := cl.AbortSession(ctx, a.ID); err != nil {
-					return err
-				}
-			}
-			saved, err := cl.ArchiveSession(ctx, a.ID, !unarchive)
-			if err != nil {
-				return err
+			running := func(a protocol.SessionSnapshot) bool { return !unarchive && a.Status == protocol.SessionStatusRunning }
+			if i := slices.IndexFunc(sessions, running); i >= 0 && !force {
+				return fmt.Errorf("session %s is running; use --force to interrupt it and archive", sessions[i].ID)
 			}
 			status := "archived"
 			if unarchive {
 				status = "unarchived"
 			}
-			cmdutil.PrintOutput(map[string]any{"sessionId": saved.ID, "status": status}, func() {
-				fmt.Printf("%s %s\n", strings.ToUpper(status[:1])+status[1:], saved.ID)
+			archive := func(a protocol.SessionSnapshot) error {
+				if running(a) {
+					if err := cl.AbortSession(ctx, a.ID); err != nil {
+						return err
+					}
+				}
+				_, err := cl.ArchiveSession(ctx, a.ID, !unarchive)
+				return err
+			}
+			type archived struct {
+				SessionID string `json:"sessionId"`
+				Status    string `json:"status"`
+			}
+			var results []archived
+			for i, a := range sessions {
+				if err = archive(a); err != nil {
+					if len(args) > 1 {
+						err = cmdutil.StoppedAt("archive "+a.ID, err, len(sessions)-i-1)
+					}
+					break
+				}
+				results = append(results, archived{SessionID: a.ID, Status: status})
+			}
+			if len(results) == 0 {
+				return err
+			}
+			var data any = results
+			if len(args) == 1 {
+				data = results[0]
+			}
+			cmdutil.PrintOutput(data, func() {
+				for _, r := range results {
+					fmt.Printf("%s %s\n", strings.ToUpper(status[:1])+status[1:], r.SessionID)
+				}
 			})
-			return nil
+			return err
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "Interrupt a running session before archiving")
-	cmd.Flags().BoolVar(&unarchive, "undo", false, "Unarchive the session instead")
+	cmd.Flags().BoolVar(&unarchive, "undo", false, "Unarchive the sessions instead")
 	return cmd
 }
 

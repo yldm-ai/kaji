@@ -21,11 +21,11 @@ func EnvEntries(env map[string]string) []EnvEntry {
 	return out
 }
 
-// SetWorkspaceEnv gives the selected workspace's variable key a value, or removes it when value is nil. sync writes them to the .env file instead of keeping them in Kaji.
-func SetWorkspaceEnv(app *state.AppState, key string, value *string, sync bool) {
+// SetWorkspaceEnv gives the selected workspace's variable key a value, or removes it when value is nil. sync writes them to the .env file instead of keeping them in Kaji. failed, when set, runs if that did not work.
+func SetWorkspaceEnv(app *state.AppState, key string, value *string, sync bool, failed func()) {
 	ws := app.SelectedWorkspace()
 	if ws == nil || key == "" {
 		return
 	}
-	app.SaveWorkspaceEnv(*ws, key, value, sync)
+	app.SaveWorkspaceEnv(*ws, key, value, sync, failed)
 }

@@ -327,6 +327,53 @@ func TestSavedFormLeavesTheNextOneOpen(t *testing.T) {
 	}
 }
 
+// TestNewOpensWhileAnotherIsSaved presses New in the moment in which the host still saves an edited schedule or workflow, and once more to take the new one back.
+func TestNewOpensWhileAnotherIsSaved(t *testing.T) {
+	for _, c := range []struct {
+		name, kind, edit, submit, open string
+		page                           func(*core.Scope, *state.AppState) (core.Node, core.Node)
+	}{
+		{"schedule", protocol.MsgScheduleUpdateReq, "id:schedule-edit-other", "id:sched-create-submit", "id:schedules-new-btn", schedulesTab},
+		{"workflow", protocol.MsgWorkflowSaveReq, "role:button YAML Workflow Editor", "id:workflow-save-btn", "id:workflow-new-btn", workflowsTab},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			answer := make(chan struct{})
+			r := fakehost.Start(t, func(h *fakehost.Host) {
+				h.Always(protocol.MsgScheduleListReq, []protocol.Schedule{{ID: "other", Name: "Other", Prompt: "Look around", Cron: "0 9 * * *"}})
+				h.Always(protocol.MsgWorkflowListReq, []protocol.WorkflowSpec{{ID: "other", Name: "Other", YAMLSource: "name: Other\n"}})
+				h.Answer(c.kind, func(json.RawMessage) (any, string) {
+					<-answer
+					return map[string]any{"id": "other", "name": "Morning"}, ""
+				})
+			}, func(cx *core.Scope, s *state.AppState) core.Node {
+				actions, body := c.page(cx, s)
+				return core.Group{actions, body}
+			})
+			r.WaitFor(c.edit, 5*time.Second)
+			r.Press(c.edit)
+			r.WaitFor(c.submit, 5*time.Second)
+			r.Press(c.submit)
+			r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(c.kind)) == 1 })
+			r.Press(c.open)
+			r.Settle()
+			if !r.Exists(c.submit) {
+				t.Error("New closed the form instead of opening a new one")
+			}
+			lists := len(r.Host.Got(protocol.MsgScheduleListReq)) + len(r.Host.Got(protocol.MsgWorkflowListReq))
+			close(answer)
+			r.WaitUntil(5*time.Second, func() bool {
+				return len(r.Host.Got(protocol.MsgScheduleListReq))+len(r.Host.Got(protocol.MsgWorkflowListReq)) > lists
+			})
+			r.Settle()
+			if !r.Exists(c.submit) {
+				t.Fatal("the answer closed the form that was opened since")
+			}
+			r.Press(c.open)
+			r.WaitForGone(c.submit, 5*time.Second)
+		})
+	}
+}
+
 // TestSkillRowFollowsItsSkill changes what a skill is for while the settings list it.
 func TestSkillRowFollowsItsSkill(t *testing.T) {
 	r := fakehost.Start(t, nil, settingsProfilesAndSkills)

@@ -2057,6 +2057,8 @@ explorerCopyPath:
   message: Copy relative path
 explorerCopyFullPath:
   message: Copy absolute path
+explorerExpandFolders:
+  message: Expand folders by one level
 explorerCollapseFolders:
   message: Collapse all folders
 explorerRename:
@@ -5429,6 +5431,23 @@ hostSSHAdvanced:
   message: "Advanced"
 hostSSHPasswordRefused:
   message: "The daemon password is missing or wrong"
+hostSSHNewKey:
+  message: "This computer does not know {host} yet. Compare its key before you trust it:"
+  description: "Above the type and the fingerprint of the SSH host key of a new host. {host} is its name, or name and address."
+hostSSHTrust:
+  message: "Trust and connect"
+hostSSHSignIn:
+  message: "Sign in once"
+  description: "Button beside the field hostSSHLoginPassword."
+hostSSHLoginPassword:
+  message: "SSH password"
+  description: "The password of the user's account on the host, not the daemon password."
+hostSSHSignInHelp:
+  message: "Or sign in once with the SSH password. That installs your public key on the host. The password is not saved."
+hostSSHSignInNewKey:
+  message: "Or sign in once with the SSH password. That creates an SSH key without a passphrase and installs it on the host. The password is not saved."
+hostSSHSignInRefused:
+  message: "The SSH password was not accepted"
 hostSSHInstallKey:
   message: "Or install your public key on the host:"
 hostSSHNoPublicKey:

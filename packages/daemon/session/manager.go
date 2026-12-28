@@ -2536,6 +2536,8 @@ type managerSink struct {
 	timerDue    time.Time
 	over        bool
 	tools       map[string]*protocol.TimelineRow
+	// writing holds the calls the model still writes (see tool_input.go).
+	writing map[string]*writtenCall
 	// compacting is the row of the compaction the agent began by itself and has not ended (see compaction.go).
 	compacting *protocol.TimelineRow
 	// doing is what each running tool call does, and lingerTimer clears the activity a while after the last one (see live_activity.go).
@@ -2606,29 +2608,15 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	s.markToolUse()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.flushSecretBuffersLocked()
-	// Assistant row is immediately persisted below with Streaming=false; skip redundant intermediate save.
-	s.passOnTextWithSaveLocked(true, true, s.assistantText.row == nil)
 	detail = s.red.RedactDetail(detail)
-	// Reset assistant row so prose after a tool call begins a fresh message block.
-	if row := s.assistantText.row; row != nil {
-		s.assistantText.syncRowText()
-		row.Item.Streaming = false
-		_ = s.mgr.store.UpdateTimelineRow(*row)
-		s.mgr.invalidateTimelineView(s.sessionID)
-		s.assistantText = streamedText{}
-	}
-	row, err := s.addRowLocked(protocol.TimelineItem{
-		Type:       protocol.TimelineToolCall,
-		ID:         callID,
-		TurnID:     s.turnID,
-		CallID:     callID,
-		ToolName:   name,
-		ToolStatus: protocol.ToolCallRunning,
-		Detail:     detail,
-	})
+	row, err := s.openCallLocked(callID, name, detail)
 	if err != nil {
 		return
+	}
+	if row.Item.Detail != nil && row.Item.Detail.Writing != nil {
+		row.Item.Detail = detail
+		_ = s.mgr.store.UpdateTimelineRow(row)
+		s.mgr.invalidateTimelineView(s.sessionID)
 	}
 	s.tools[callID] = &row
 	s.repeat.started(callID, detail, time.Now())
@@ -2670,6 +2658,10 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 			row.Item.Detail = detail
 		}
 	}
+	if !unfinishedTool(status) {
+		delete(s.writing, callID)
+		row.Item.Detail = writtenDetail(row.Item.Detail)
+	}
 	_ = s.mgr.store.UpdateTimelineRow(*row)
 	s.mgr.invalidateTimelineView(s.sessionID)
 	rowCopy := *row
@@ -2682,6 +2674,34 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	})
 	s.noteCallLocked(row.Item)
 	s.mgr.followFolder(s.la, row.Item)
+}
+
+// openCallLocked returns the row of call callID, which it opens unless the model wrote the call into one already. What the turn wrote before the call is passed on first.
+func (s *managerSink) openCallLocked(callID, name string, detail *protocol.ToolCallDetail) (protocol.TimelineRow, error) {
+	if s.writing[callID] != nil {
+		delete(s.writing, callID)
+		return *s.tools[callID], nil
+	}
+	s.flushSecretBuffersLocked()
+	// Assistant row is immediately persisted below with Streaming=false; skip redundant intermediate save.
+	s.passOnTextWithSaveLocked(true, true, s.assistantText.row == nil)
+	// Reset assistant row so prose after a tool call begins a fresh message block.
+	if row := s.assistantText.row; row != nil {
+		s.assistantText.syncRowText()
+		row.Item.Streaming = false
+		_ = s.mgr.store.UpdateTimelineRow(*row)
+		s.mgr.invalidateTimelineView(s.sessionID)
+		s.assistantText = streamedText{}
+	}
+	return s.addRowLocked(protocol.TimelineItem{
+		Type:       protocol.TimelineToolCall,
+		ID:         callID,
+		TurnID:     s.turnID,
+		CallID:     callID,
+		ToolName:   name,
+		ToolStatus: protocol.ToolCallRunning,
+		Detail:     detail,
+	})
 }
 
 // turnCut reports whether the sink's turn was stopped or failed, after which a provider can still pass on what its harness sent late.

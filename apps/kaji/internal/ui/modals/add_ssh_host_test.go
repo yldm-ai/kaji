@@ -3,6 +3,7 @@
 package modals
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +54,26 @@ func TestAddSSHHostDialogShowsHowItWent(t *testing.T) {
 	if got := app.Clipboard; got != "ssh-copy-id -i ~/.ssh/id_ed25519.pub build-box" {
 		t.Fatalf("copied %q", got)
 	}
+	shows("Or sign in once with the SSH password. That installs your public key on the host. The password is not saved.")
+	join(state.SSHJoin{ErrCode: string(sshtunnel.ErrAuthFailed), SignInRefused: true, KeyMissing: true})
+	shows("The SSH password was not accepted")
+	shows("Or sign in once with the SSH password. That creates an SSH key without a passphrase and installs it on the host. The password is not saved.")
+	app.Type("id:add-host-ssh-password", "correct horse")
+	app.Key("enter")
+	if got := app.Find("id:add-host-ssh-password").Text; strings.Contains(got, "correct") {
+		t.Fatalf("the password stays in its field: %q", got)
+	}
+	join(state.SSHJoin{HostKey: sshtunnel.HostKey{Host: "build-box (10.0.0.5)", Type: "ED25519", Fingerprint: "SHA256:abc"}})
+	shows("This computer does not know build-box (10.0.0.5) yet. Compare its key before you trust it:")
+	shows("ED25519 SHA256:abc")
+	if app.Exists("id:add-host-ssh-reason") {
+		t.Fatal("a question shows as a failure")
+	}
+	app.Key("enter")
+	if j := st.SSHSetup.Join.GetUntracked(); !j.AsksHostKey() {
+		t.Fatalf("enter answers the question about the key: %+v", j)
+	}
+	app.WaitFor("id:add-host-ssh-trust", 3*time.Second)
 	join(state.SSHJoin{PasswordRefused: true, Err: "unauthorized"})
 	shows("The daemon password is missing or wrong")
 	app.WaitFor("id:add-host-ssh-daemon-password", 3*time.Second)

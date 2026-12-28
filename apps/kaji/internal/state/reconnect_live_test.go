@@ -25,11 +25,15 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/daemon/terminal"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 const stateTestHelperEnv = "STATE_RECONNECT_TEST_HELPER"
 
 func TestMain(m *testing.M) {
+	if sshtunnel.AnswerSSH() {
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "_pty-worker" {
 		os.Exit(runStateTestPTYWorker(os.Args[2:]))
 	}

@@ -4,13 +4,13 @@ Status: implemented
 
 ## Problem
 
-A manager got control events about 25 hours late, although [questions pass the backlog](2026-12-27-questions-pass-the-backlog.md) was released. Measured with 0.2.1.189 between two daemons on one computer, an event is with the receiver after 1 to 12 ms and at the output of `kaji control follow` within 250 ms. The same build is a day late once a day of warnings waits:
+A manager was reported to get control events about 25 hours late, although [questions pass the backlog](2026-12-27-questions-pass-the-backlog.md) was released. Measured with 0.2.1.189 between two daemons on one computer, an event is with the receiver after 1 to 12 ms and at the output of `kaji control follow` within 250 ms. The same build is a day late once a day of warnings waits:
 
 - Warnings and errors never expire, and of the same [severity](../feature/2026-12-27-events-have-a-severity.md) the oldest went first. A reader that takes as long for an event as it takes until the next one happens stays behind by the same time forever. A new question also came after every old error.
 - `kaji control follow` wrote ahead into its pipe, which holds 64 KB, or about a hundred events. What it chose first came after all of these.
 - An update replaces the daemon only. A `kaji control follow` that runs for days keeps the rules of the build it was started with.
 
-The hosts of the report were out of reach for this work, so it is not known which of these they met.
+This does not explain the report. On its hosts, 3041 events had taken 0.02 s to the receiver in the middle and 1693 s at most, and no `kaji control follow` was found running. Most likely, which is not proven, somebody read the file of a receiver that the control had moved away from: see [one control computer](../architecture/2026-12-27-one-control-computer.md). This note is about a lag that the reproduction shows and that a slow reader would meet.
 
 ## Decision
 

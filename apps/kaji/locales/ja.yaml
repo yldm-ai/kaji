@@ -2004,6 +2004,8 @@ explorerCopyPath:
   message: 相対パスをコピー
 explorerCopyFullPath:
   message: 絶対パスをコピー
+explorerExpandFolders:
+  message: フォルダを 1 階層開く
 explorerCollapseFolders:
   message: すべてのフォルダを折りたたむ
 explorerRename:
@@ -5295,6 +5297,20 @@ hostSSHAdvanced:
   message: "詳細設定"
 hostSSHPasswordRefused:
   message: "デーモンのパスワードがないか、間違っています"
+hostSSHNewKey:
+  message: "{host} はこのコンピューターにとって初めてのホストです。信頼する前に鍵を確認してください:"
+hostSSHTrust:
+  message: "信頼して接続"
+hostSSHSignIn:
+  message: "一度だけサインイン"
+hostSSHLoginPassword:
+  message: "SSH パスワード"
+hostSSHSignInHelp:
+  message: "または、SSH パスワードで一度だけサインインします。公開鍵がホストに登録され、パスワードは保存されません。"
+hostSSHSignInNewKey:
+  message: "または、SSH パスワードで一度だけサインインします。パスフレーズなしの SSH 鍵が作成されてホストに登録され、パスワードは保存されません。"
+hostSSHSignInRefused:
+  message: "SSH パスワードが受け付けられませんでした"
 hostSSHInstallKey:
   message: "または、公開鍵をホストに登録します:"
 hostSSHNoPublicKey:
