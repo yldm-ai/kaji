@@ -537,7 +537,7 @@ func (m *DictationManager) clearPendingLocked(st *dictationStream) {
 }
 
 func (m *DictationManager) commitLocked(st *dictationStream) {
-	wav := encodeWAV16(st.pending, dictationSampleRate)
+	wav := EncodeWAV16(st.pending, dictationSampleRate)
 	m.clearPendingLocked(st)
 	seg := &dictationSegment{}
 	st.segments = append(st.segments, seg)
@@ -753,7 +753,7 @@ func (m *DictationManager) persistDebugLocked(st *dictationStream) string {
 	}
 	name := fmt.Sprintf("%s-%s.wav", time.Now().UTC().Format("20060102T150405"), sanitizeFileComponent(st.id))
 	path := filepath.Join(m.debugDir, name)
-	if err := os.WriteFile(path, encodeWAV16(st.debugAudio, dictationSampleRate), 0o600); err != nil {
+	if err := os.WriteFile(path, EncodeWAV16(st.debugAudio, dictationSampleRate), 0o600); err != nil {
 		return ""
 	}
 	st.debugRecording = path
