@@ -2409,6 +2409,8 @@ const (
 	textAskedNone
 	textPhoneDeclined
 	textQuestionAttach
+	textQuestionAnswerReturned
+	textQuestionAnswerStashed
 	textPlanApproveBtn
 	textPlanReviseBtn
 	textPlanFeedbackPlaceholder
@@ -6843,6 +6845,8 @@ var keyOfText = [numTexts]string{
 	"askedNone",
 	"phoneDeclined",
 	"questionAttach",
+	"questionAnswerReturned",
+	"questionAnswerStashed",
 	"planApproveBtn",
 	"planReviseBtn",
 	"planFeedbackPlaceholder",
@@ -11275,6 +11279,8 @@ Answered, not kept here
 None of the options
 Declined
 Attach files
+The question is gone. What you wrote for it is back in the message box.
+The question is gone. What you wrote for it is in your stashed prompts.
 Approve Plan & Execute
 Request Changes
 Feedback or requested changes…
@@ -15707,6 +15713,8 @@ PR を更新
 どの選択肢も選びませんでした
 回答しませんでした
 ファイルを添付
+質問はなくなりました。書いた回答はメッセージ欄に戻しました。
+質問はなくなりました。書いた回答は「退避したプロンプト」にあります。
 計画を承認して実行
 修正を依頼
 フィードバックや修正内容…
@@ -20139,6 +20147,8 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 未选任何选项
 未作回答
 添加附件
+这个问题已经不在了。你写的回答已放回消息框。
+这个问题已经不在了。你写的回答在「暂存的提示词」里。
 批准计划并执行
 提出修改意见
 输入修改意见…
@@ -39264,6 +39274,20 @@ func (msgs Messages) QuestionRemoveAttachment(name string) string {
 		}
 	}
 }
+
+// QuestionAnswerReturned says "The question is gone. What you wrote for it is back in the message box."
+// in the language the app shows under cx.
+func QuestionAnswerReturned(cx *core.Scope) string { return textFor(cx, textQuestionAnswerReturned) }
+
+// QuestionAnswerReturned is the package's QuestionAnswerReturned in the language of msgs.
+func (msgs Messages) QuestionAnswerReturned() string { return msgs.text(textQuestionAnswerReturned) }
+
+// QuestionAnswerStashed says "The question is gone. What you wrote for it is in your stashed prompts."
+// in the language the app shows under cx.
+func QuestionAnswerStashed(cx *core.Scope) string { return textFor(cx, textQuestionAnswerStashed) }
+
+// QuestionAnswerStashed is the package's QuestionAnswerStashed in the language of msgs.
+func (msgs Messages) QuestionAnswerStashed() string { return msgs.text(textQuestionAnswerStashed) }
 
 // QuestionAttachmentLimit says "An answer takes at most {count} files"
 // in the language the app shows under cx.

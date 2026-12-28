@@ -216,6 +216,7 @@ func (s *AppState) updateQuestionAnswer(q protocol.SessionQuestionRequest, edit 
 		a.Picked = maps.Clone(a.Picked)
 	}
 	edit(&a)
+	s.noteOpenAnswer(q)
 	s.QuestionAnswers.Update(func(m map[string]QuestionAnswer) map[string]QuestionAnswer {
 		next := maps.Clone(m)
 		if next == nil {

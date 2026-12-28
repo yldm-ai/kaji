@@ -569,6 +569,8 @@ type AppState struct {
 	QuestionDrafts *core.Signal[questionDraftMap]
 	// QuestionAnswers holds each pending question's answer as the user builds it (see question_drafts.go).
 	QuestionAnswers *core.Signal[map[string]QuestionAnswer]
+	// openAnswers are the questions being answered, by question ID (see question_return.go).
+	openAnswers map[string]openAnswer
 
 	// Worktree lifecycle: latest setup snapshot and recovery state per workspace ID.
 	WorkspaceSetups   *core.Signal[map[string]protocol.WorkspaceSetupSnapshot]
@@ -1134,6 +1136,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	}
 	s.Refresh = newBackgroundRefreshState(cx, s)
 	s.watchDictation(cx)
+	s.watchOpenAnswers(cx)
 	// Before the first dial below: the language goes with the greeting.
 	s.language.Store(new(i18n.Language(cx)))
 	cx.Effect(func() { s.language.Store(new(i18n.Language(cx))) })

@@ -1588,6 +1588,10 @@ questionAttach:
   message: "添加附件"
 questionRemoveAttachment:
   message: "移除 {name}"
+questionAnswerReturned:
+  message: "这个问题已经不在了。你写的回答已放回消息框。"
+questionAnswerStashed:
+  message: "这个问题已经不在了。你写的回答在「暂存的提示词」里。"
 questionAttachmentLimit:
   message: "每个回答最多附加 {count} 个文件"
 planApproveBtn:
