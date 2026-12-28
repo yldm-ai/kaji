@@ -7645,6 +7645,16 @@ remoteDeviceMenu:
   message: "デバイス"
 remoteDeviceShot:
   message: "スクリーンショットを保存"
+remoteDeviceHome:
+  message: "ホーム"
+remoteDeviceBack:
+  message: "戻る"
+remoteDeviceRecents:
+  message: "最近使ったアプリ"
+remoteDevicePower:
+  message: "電源ボタン"
+remoteDeviceShake:
+  message: "シェイク"
 remoteDeviceTurn:
   message: "左に回転"
 remoteDeviceVolumeUp:
@@ -10756,6 +10766,14 @@ callHasMicrophone:
   message: "音声通話がマイクを使用中です"
 phoneDemoStart:
   message: "コンピューターなしで試す"
+phoneStartBroken:
+  message: "Kaji が起動中に繰り返し終了しています"
+phoneStartSafeWhat:
+  message: "セーフスタートでは、コンピューターへの自動接続も会話の表示も行いません。何も削除されず、次回は通常どおり起動します。"
+phoneStartSafely:
+  message: "セーフスタート"
+phoneStartNormally:
+  message: "通常どおり起動"
 phoneDemo:
   message: "これはデモです"
 phoneDemoLeave:

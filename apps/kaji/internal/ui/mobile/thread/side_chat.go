@@ -1,6 +1,8 @@
 package thread
 
 import (
+	"slices"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -41,7 +43,9 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return nil
 	}, nil).Get
-	steps := core.NewMemoFunc(cx, func() []chatview.Step { return chatview.Steps(rows()) }, nil).Get
+	steps := core.NewMemoFunc(cx, func() []chatview.Step { return chatview.Steps(rows()) }, func(a, b []chatview.Step) bool {
+		return slices.EqualFunc(a, b, reviewui.EqualStep)
+	}).Get
 	running := func() bool {
 		s := side().Status
 		return s == protocol.SessionStatusRunning || s == protocol.SessionStatusInitializing

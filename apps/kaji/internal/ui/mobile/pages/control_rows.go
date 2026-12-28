@@ -5,7 +5,6 @@ import (
 	"maps"
 	"net/url"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +21,7 @@ import (
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -267,17 +267,148 @@ func (r controlRowState) lastPrompt() string {
 	return ""
 }
 
-// unsent is the oldest message of the user's to row that has not left the phone.
-func (c *controlPage) unsent(row state.ControlRow) string {
-	for _, e := range c.app.Outbox.EntriesOf(cmp.Or(row.HostID, c.app.ActiveHostID.Get())) {
+type outboxHit struct {
+	order   int
+	summary string
+}
+
+type hostUnsentIndex struct {
+	bySession   map[string]outboxHit
+	byWorkspace map[string]outboxHit
+}
+
+func (h *hostUnsentIndex) lookup(sessionID, workspaceID string) string {
+	if h == nil {
+		return ""
+	}
+	var sHit, wHit outboxHit
+	var hasS, hasW bool
+	if sessionID != "" {
+		sHit, hasS = h.bySession[sessionID]
+	}
+	if workspaceID != "" {
+		wHit, hasW = h.byWorkspace[workspaceID]
+	}
+	switch {
+	case hasS && hasW:
+		if sHit.order <= wHit.order {
+			return sHit.summary
+		}
+		return wHit.summary
+	case hasS:
+		return sHit.summary
+	case hasW:
+		return wHit.summary
+	}
+	return ""
+}
+
+// unsentScanner caches per-host outbox indexes for a single scan over Control.Rows,
+// avoiding O(rows * entries * sessions) linear scans and staying zero-allocation when the outbox is empty.
+type unsentScanner struct {
+	app           *state.AppState
+	activeHost    string
+	activeChecked bool
+	activeIdx     *hostUnsentIndex
+	remoteIdx     map[string]*hostUnsentIndex
+}
+
+func (c *controlPage) buildUnsentScanner() unsentScanner {
+	return unsentScanner{
+		app:        c.app,
+		activeHost: c.app.ActiveHostID.Get(),
+	}
+}
+
+func buildHostUnsentIndex(app *state.AppState, rowHostID string, entries []state.OutboxEntry) *hostUnsentIndex {
+	if len(entries) == 0 {
+		return nil
+	}
+	idx := &hostUnsentIndex{}
+	var sessWS map[string]string
+	for order := range entries {
+		e := &entries[order]
 		ws := e.WorkspaceID
 		if e.SessionID != "" {
-			sessions := c.app.HostSessions(row.HostID)
-			if i := slices.IndexFunc(sessions, func(a protocol.SessionSnapshot) bool { return a.ID == e.SessionID }); i >= 0 {
-				ws = sessions[i].WorkspaceID
+			if sessWS == nil {
+				sessions := app.HostSessions(rowHostID)
+				sessWS = make(map[string]string, len(sessions))
+				for i := range sessions {
+					sessWS[sessions[i].ID] = sessions[i].WorkspaceID
+				}
+			}
+			if mapped, ok := sessWS[e.SessionID]; ok {
+				ws = mapped
+			}
+			if idx.bySession == nil {
+				idx.bySession = make(map[string]outboxHit, len(entries))
+			}
+			if _, exists := idx.bySession[e.SessionID]; !exists {
+				idx.bySession[e.SessionID] = outboxHit{order: order, summary: e.Summary()}
 			}
 		}
-		if e.SessionID != "" && e.SessionID == row.Session.ID || ws != "" && ws == row.Workspace.ID {
+		if ws != "" {
+			if idx.byWorkspace == nil {
+				idx.byWorkspace = make(map[string]outboxHit, len(entries))
+			}
+			if _, exists := idx.byWorkspace[ws]; !exists {
+				idx.byWorkspace[ws] = outboxHit{order: order, summary: e.Summary()}
+			}
+		}
+	}
+	return idx
+}
+
+func (u *unsentScanner) lookup(row *state.ControlRow) string {
+	if row.HostID == "" {
+		if !u.activeChecked {
+			u.activeChecked = true
+			if entries := u.app.Outbox.EntriesOf(u.activeHost); len(entries) > 0 {
+				u.activeIdx = buildHostUnsentIndex(u.app, "", entries)
+			}
+		}
+		return u.activeIdx.lookup(row.Session.ID, row.Workspace.ID)
+	}
+	idx, seen := u.remoteIdx[row.HostID]
+	if !seen {
+		if u.remoteIdx == nil {
+			u.remoteIdx = make(map[string]*hostUnsentIndex, 4)
+		}
+		if entries := u.app.Outbox.EntriesOf(row.HostID); len(entries) > 0 {
+			idx = buildHostUnsentIndex(u.app, row.HostID, entries)
+		}
+		u.remoteIdx[row.HostID] = idx
+	}
+	return idx.lookup(row.Session.ID, row.Workspace.ID)
+}
+
+// unsent is the oldest message of the user's to row that has not left the phone.
+func (c *controlPage) unsent(row state.ControlRow) string {
+	entries := c.app.Outbox.EntriesOf(cmp.Or(row.HostID, c.app.ActiveHostID.Get()))
+	if len(entries) == 0 {
+		return ""
+	}
+	var sessions []protocol.SessionSnapshot
+	var loadedSessions bool
+	for i := range entries {
+		e := &entries[i]
+		ws := e.WorkspaceID
+		if e.SessionID != "" {
+			if e.SessionID == row.Session.ID {
+				return e.Summary()
+			}
+			if !loadedSessions {
+				sessions = c.app.HostSessions(row.HostID)
+				loadedSessions = true
+			}
+			for j := range sessions {
+				if sessions[j].ID == e.SessionID {
+					ws = sessions[j].WorkspaceID
+					break
+				}
+			}
+		}
+		if ws != "" && ws == row.Workspace.ID {
 			return e.Summary()
 		}
 	}
@@ -443,27 +574,60 @@ func controlWhen(cx *core.Scope, at, now time.Time) string {
 		return ""
 	}
 	at, now = at.In(time.Local), now.In(time.Local)
-	day := func(t time.Time) time.Time { y, m, d := t.Date(); return time.Date(y, m, d, 12, 0, 0, 0, time.UTC) }
-	switch days := int(day(now).Sub(day(at)).Hours() / 24); {
+	ay, am, ad := at.Date()
+	ny, nm, nd := now.Date()
+	atDay := time.Date(ay, am, ad, 12, 0, 0, 0, time.UTC)
+	nowDay := time.Date(ny, nm, nd, 12, 0, 0, 0, time.UTC)
+	switch days := int(nowDay.Sub(atDay) / (24 * time.Hour)); {
 	case days <= 0:
-		return strconv.Itoa(at.Hour()) + at.Format(":04")
+		h, m, _ := at.Clock()
+		var buf [5]byte
+		b := strconv.AppendInt(buf[:0], int64(h), 10)
+		b = append(b, ':')
+		if m < 10 {
+			b = append(b, '0')
+		}
+		b = strconv.AppendInt(b, int64(m), 10)
+		return string(b)
 	case days == 1:
 		return locales.PhControlYesterday(cx)
 	case days < 7:
 		return [...]func(*core.Scope) string{locales.PhControlSun, locales.PhControlMon, locales.PhControlTue, locales.PhControlWed, locales.PhControlThu, locales.PhControlFri, locales.PhControlSat}[at.Weekday()](cx)
 	}
-	return locales.PhControlDate(cx, strconv.Itoa(int(at.Month())), strconv.Itoa(at.Day()))
+	return locales.PhControlDate(cx, strconv.Itoa(int(am)), strconv.Itoa(ad))
 }
 
 // matches are the rows that answer the search, in the order of the list.
 func (c *controlPage) matches() []state.ControlRow {
-	query := strings.ToLower(strings.TrimSpace(c.query.Get()))
+	query := strings.TrimSpace(c.query.Get())
+	active := c.app.Control.Rows.Get()
+	archived := c.app.Control.Archive.Get()
+	if query == "" {
+		out := make([]state.ControlRow, 0, len(active)+len(archived))
+		out = append(out, active...)
+		out = append(out, archived...)
+		return out
+	}
+	fq := workspace.NewFoldQuery(query)
+	matchRow := func(r *state.ControlRow) bool {
+		return fq.Matches(phone.RowName(*r)) ||
+			fq.Matches(phone.RowWork(*r)) ||
+			fq.Matches(r.Session.Title) ||
+			fq.Matches(r.Session.ID) ||
+			fq.Matches(phone.RowPlace(c.app, *r)) ||
+			fq.Matches(phone.RowHost(c.cx, c.app, *r)) ||
+			fq.Matches(r.Session.LastUserText) ||
+			fq.Matches(r.Session.LastAssistantText)
+	}
 	var out []state.ControlRow
-	for _, r := range slices.Concat(c.app.Control.Rows.Get(), c.app.Control.Archive.Get()) {
-		if query == "" || slices.ContainsFunc([]string{phone.RowName(r), phone.RowWork(r), phone.RowPlace(c.app, r), r.Session.Title, r.Session.ID, phone.RowHost(c.cx, c.app, r), r.Session.LastUserText, r.Session.LastAssistantText}, func(s string) bool {
-			return strings.Contains(strings.ToLower(s), query)
-		}) {
-			out = append(out, r)
+	for i := range active {
+		if matchRow(&active[i]) {
+			out = append(out, active[i])
+		}
+	}
+	for i := range archived {
+		if matchRow(&archived[i]) {
+			out = append(out, archived[i])
 		}
 	}
 	return out
@@ -473,10 +637,12 @@ func (c *controlPage) matches() []state.ControlRow {
 func (c *controlPage) followTurns() {
 	c.cx.Effect(func() {
 		var ids []string
-		for _, r := range c.view().Rows {
+		rows := c.view().Rows
+		for i := range rows {
 			if len(ids) == controlFollowed {
 				break
 			}
+			r := &rows[i]
 			if r.HostID == "" && r.Session.ID != "" && (r.Kind == state.AttentionWorking || r.Kind == state.AttentionFailed) {
 				ids = append(ids, r.Session.ID)
 			}

@@ -584,7 +584,7 @@ func (s *AppState) SyncBackgroundHosts() {
 	active := s.ActiveHostID.GetUntracked()
 	want := make(map[string]HostEntry)
 	for _, h := range s.Hosts.GetUntracked() {
-		if h.ID != active && h.listedInBackground() {
+		if h.ID != active && h.listedInBackground() && !s.opts.SafeStart {
 			want[h.ID] = h
 		}
 	}

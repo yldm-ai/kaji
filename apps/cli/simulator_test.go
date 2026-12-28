@@ -27,7 +27,7 @@ type fakeSimulators struct {
 }
 
 func (f *fakeSimulators) Displays() []protocol.RemoteDisplay {
-	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: 30, Height: 60, Scale: 1, Name: "iPad"}}
+	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: 30, Height: 60, Scale: 1, Name: "iPad", Buttons: []string{protocol.RemoteDeviceHome, protocol.RemoteDeviceTurn}}}
 }
 func (f *fakeSimulators) Screen(int) remotedesktop.DeviceScreen { return f }
 func (*fakeSimulators) Capture() (*image.RGBA, error) {
@@ -110,6 +110,9 @@ func TestSimulatorCommands(t *testing.T) {
 	}
 	if _, err := run("press", "iPad", "eject"); err == nil || !strings.Contains(err.Error(), "volume-up") {
 		t.Fatalf("press of no button: %v", err)
+	}
+	if _, err := run("press", "iPad", "back"); err == nil || !strings.Contains(err.Error(), "it has home, turn") {
+		t.Fatalf("press of a button of another kind: %v", err)
 	}
 	if _, err := run("press", "ios:P", "turn"); err == nil || !strings.Contains(err.Error(), "start") {
 		t.Fatalf("press on one that is off: %v", err)

@@ -5035,6 +5035,11 @@ const (
 	textRemoteSimulatorForeign
 	textRemoteDeviceMenu
 	textRemoteDeviceShot
+	textRemoteDeviceHome
+	textRemoteDeviceBack
+	textRemoteDeviceRecents
+	textRemoteDevicePower
+	textRemoteDeviceShake
 	textRemoteDeviceTurn
 	textRemoteDeviceVolumeUp
 	textRemoteDeviceVolumeDown
@@ -6379,6 +6384,10 @@ const (
 	textCallMicOn
 	textCallHasMicrophone
 	textPhoneDemoStart
+	textPhoneStartBroken
+	textPhoneStartSafeWhat
+	textPhoneStartSafely
+	textPhoneStartNormally
 	textPhoneDemo
 	textPhoneDemoLeave
 	textWritingHeading
@@ -9618,6 +9627,11 @@ var keyOfText = [numTexts]string{
 	"remoteSimulatorForeign",
 	"remoteDeviceMenu",
 	"remoteDeviceShot",
+	"remoteDeviceHome",
+	"remoteDeviceBack",
+	"remoteDeviceRecents",
+	"remoteDevicePower",
+	"remoteDeviceShake",
 	"remoteDeviceTurn",
 	"remoteDeviceVolumeUp",
 	"remoteDeviceVolumeDown",
@@ -10962,6 +10976,10 @@ var keyOfText = [numTexts]string{
 	"callMicOn",
 	"callHasMicrophone",
 	"phoneDemoStart",
+	"phoneStartBroken",
+	"phoneStartSafeWhat",
+	"phoneStartSafely",
+	"phoneStartNormally",
 	"phoneDemo",
 	"phoneDemoLeave",
 	"writingHeading",
@@ -14199,6 +14217,11 @@ Shut down
 Kaji didn't start this one, so something else may be using it.
 Device
 Save a screenshot
+Home
+Back
+Recent apps
+Power
+Shake
 Turn left
 Volume up
 Volume down
@@ -15543,6 +15566,10 @@ Mute microphone
 Unmute microphone
 The voice call is using the microphone
 Try it without a computer
+Kaji keeps closing while it starts
+A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one.
+Start safely
+Start normally
 This is a demo
 Leave
 Heading
@@ -18780,6 +18807,11 @@ URL をコピー
 Kaji が起動したものではないため、ほかで使用中かもしれません。
 デバイス
 スクリーンショットを保存
+ホーム
+戻る
+最近使ったアプリ
+電源ボタン
+シェイク
 左に回転
 音量を上げる
 音量を下げる
@@ -20124,6 +20156,10 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 マイクのミュートを解除
 音声通話がマイクを使用中です
 コンピューターなしで試す
+Kaji が起動中に繰り返し終了しています
+セーフスタートでは、コンピューターへの自動接続も会話の表示も行いません。何も削除されず、次回は通常どおり起動します。
+セーフスタート
+通常どおり起動
 これはデモです
 終了
 見出し
@@ -23361,6 +23397,11 @@ Webhook 地址
 它不是由 Kaji 启动的，可能正被其他程序使用。
 设备
 保存截图
+主屏幕
+返回
+最近使用的应用
+电源键
+摇一摇
 向左旋转
 调高音量
 调低音量
@@ -24705,6 +24746,10 @@ CPU 上限
 取消麦克风静音
 语音通话正在使用麦克风
 不连接电脑，先试一试
+Kaji 多次在启动时退出
+安全启动不会自动连接电脑，也不会打开会话。不会删除任何内容，下次仍按正常方式启动。
+安全启动
+正常启动
 这是演示
 退出
 标题
@@ -84249,6 +84294,41 @@ func RemoteDeviceShot(cx *core.Scope) string { return textFor(cx, textRemoteDevi
 // RemoteDeviceShot is the package's RemoteDeviceShot in the language of msgs.
 func (msgs Messages) RemoteDeviceShot() string { return msgs.text(textRemoteDeviceShot) }
 
+// RemoteDeviceHome says "Home"
+// in the language the app shows under cx.
+func RemoteDeviceHome(cx *core.Scope) string { return textFor(cx, textRemoteDeviceHome) }
+
+// RemoteDeviceHome is the package's RemoteDeviceHome in the language of msgs.
+func (msgs Messages) RemoteDeviceHome() string { return msgs.text(textRemoteDeviceHome) }
+
+// RemoteDeviceBack says "Back"
+// in the language the app shows under cx.
+func RemoteDeviceBack(cx *core.Scope) string { return textFor(cx, textRemoteDeviceBack) }
+
+// RemoteDeviceBack is the package's RemoteDeviceBack in the language of msgs.
+func (msgs Messages) RemoteDeviceBack() string { return msgs.text(textRemoteDeviceBack) }
+
+// RemoteDeviceRecents says "Recent apps"
+// in the language the app shows under cx.
+func RemoteDeviceRecents(cx *core.Scope) string { return textFor(cx, textRemoteDeviceRecents) }
+
+// RemoteDeviceRecents is the package's RemoteDeviceRecents in the language of msgs.
+func (msgs Messages) RemoteDeviceRecents() string { return msgs.text(textRemoteDeviceRecents) }
+
+// RemoteDevicePower says "Power"
+// in the language the app shows under cx.
+func RemoteDevicePower(cx *core.Scope) string { return textFor(cx, textRemoteDevicePower) }
+
+// RemoteDevicePower is the package's RemoteDevicePower in the language of msgs.
+func (msgs Messages) RemoteDevicePower() string { return msgs.text(textRemoteDevicePower) }
+
+// RemoteDeviceShake says "Shake"
+// in the language the app shows under cx.
+func RemoteDeviceShake(cx *core.Scope) string { return textFor(cx, textRemoteDeviceShake) }
+
+// RemoteDeviceShake is the package's RemoteDeviceShake in the language of msgs.
+func (msgs Messages) RemoteDeviceShake() string { return msgs.text(textRemoteDeviceShake) }
+
 // RemoteDeviceTurn says "Turn left"
 // in the language the app shows under cx.
 func RemoteDeviceTurn(cx *core.Scope) string { return textFor(cx, textRemoteDeviceTurn) }
@@ -103382,6 +103462,40 @@ func PhoneDemoStart(cx *core.Scope) string { return textFor(cx, textPhoneDemoSta
 
 // PhoneDemoStart is the package's PhoneDemoStart in the language of msgs.
 func (msgs Messages) PhoneDemoStart() string { return msgs.text(textPhoneDemoStart) }
+
+// PhoneStartBroken says "Kaji keeps closing while it starts"
+// in the language the app shows under cx.
+//
+// title of the page a phone shows instead of the app after two starts in a row that crashed
+func PhoneStartBroken(cx *core.Scope) string { return textFor(cx, textPhoneStartBroken) }
+
+// PhoneStartBroken is the package's PhoneStartBroken in the language of msgs.
+func (msgs Messages) PhoneStartBroken() string { return msgs.text(textPhoneStartBroken) }
+
+// PhoneStartSafeWhat says "A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one."
+// in the language the app shows under cx.
+func PhoneStartSafeWhat(cx *core.Scope) string { return textFor(cx, textPhoneStartSafeWhat) }
+
+// PhoneStartSafeWhat is the package's PhoneStartSafeWhat in the language of msgs.
+func (msgs Messages) PhoneStartSafeWhat() string { return msgs.text(textPhoneStartSafeWhat) }
+
+// PhoneStartSafely says "Start safely"
+// in the language the app shows under cx.
+//
+// button
+func PhoneStartSafely(cx *core.Scope) string { return textFor(cx, textPhoneStartSafely) }
+
+// PhoneStartSafely is the package's PhoneStartSafely in the language of msgs.
+func (msgs Messages) PhoneStartSafely() string { return msgs.text(textPhoneStartSafely) }
+
+// PhoneStartNormally says "Start normally"
+// in the language the app shows under cx.
+//
+// button
+func PhoneStartNormally(cx *core.Scope) string { return textFor(cx, textPhoneStartNormally) }
+
+// PhoneStartNormally is the package's PhoneStartNormally in the language of msgs.
+func (msgs Messages) PhoneStartNormally() string { return msgs.text(textPhoneStartNormally) }
 
 // PhoneDemo says "This is a demo"
 // in the language the app shows under cx.

@@ -73,7 +73,7 @@ func TestRemoteSimulatorsOverTheSocket(t *testing.T) {
 type oneDevice struct{ pressed []string }
 
 func (*oneDevice) Displays() []protocol.RemoteDisplay {
-	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: 30, Height: 60, Scale: 1, Name: "Phone"}}
+	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: 30, Height: 60, Scale: 1, Name: "Phone", Buttons: []string{protocol.RemoteDeviceTurn}}}
 }
 func (d *oneDevice) Screen(int) remotedesktop.DeviceScreen { return d }
 func (*oneDevice) Capture() (*image.RGBA, error) {

@@ -286,3 +286,44 @@ func TestPass10AccessibilityActionsParity(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkPhoneChangesUnrelatedFileUpdate120 measures phoneChanges reactive updates when a non-selected diff file changes among 120 files.
+func BenchmarkPhoneChangesUnrelatedFileUpdate120(b *testing.B) {
+	files := make([]protocol.CheckoutDiffFile, 120)
+	body := strings.Repeat("func example() { return }\n", 40)
+	for i := range files {
+		files[i] = protocol.CheckoutDiffFile{
+			Path:       fmt.Sprintf("pkg/mod_%02d/file_%03d.go", i%15, i),
+			Status:     "modified",
+			Additions:  4,
+			Deletions:  2,
+			OldContent: body,
+			NewContent: body + "// changed\n",
+		}
+	}
+	var s *state.AppState
+	var pc *phoneChanges
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		navigation.Mount(s)
+		s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Main", Cwd: "/repo"}})
+		s.SelectedWorkspaceID.Set("ws-1")
+		s.DiffFiles.Set(files)
+		s.SelectedDiffPath.Set(files[0].Path)
+		pc = newPhoneChanges(cx, s)
+		return pc.render(cx)
+	}, nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		next := make([]protocol.CheckoutDiffFile, len(files))
+		copy(next, files)
+		next[119].Additions = 4 + (i % 10)
+		next[119].NewContent = fmt.Sprintf("%s// rev %d\n", body, i)
+		app.Post(func() { s.DiffFiles.Set(next) })
+		app.Settle()
+	}
+	_ = pc
+}

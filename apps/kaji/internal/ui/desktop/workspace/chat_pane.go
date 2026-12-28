@@ -502,10 +502,11 @@ func composerWorkspace(cx *core.Scope, app *state.AppState) core.Node {
 			if !open.Get() {
 				return nil
 			}
-			var list []protocol.Workspace
-			for _, w := range app.Workspaces.Get() {
-				if !w.Archived {
-					list = append(list, w)
+			ws := app.Workspaces.Get()
+			list := make([]protocol.Workspace, 0, len(ws))
+			for i := range ws {
+				if !ws[i].Archived {
+					list = append(list, ws[i])
 				}
 			}
 			return list
@@ -698,19 +699,21 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 			return nil
 		}
 		var list []recent
-		add := func(s protocol.SessionSnapshot) {
+		add := func(s *protocol.SessionSnapshot) {
 			if s.WorkspaceID != ws || s.SideChatOf != "" || s.ParentSessionID != "" {
 				return
 			}
-			list = append(list, recent{s.ID, tabTitle(s), protocol.SessionStateBucket(s), s.UpdatedAt, s.Archived})
+			list = append(list, recent{s.ID, tabTitle(*s), protocol.SessionStateBucket(*s), s.UpdatedAt, s.Archived})
 		}
-		for _, s := range app.Sessions.Get() {
-			add(s)
+		sessions := app.Sessions.Get()
+		for i := range sessions {
+			add(&sessions[i])
 		}
 		// A refresh retains its last value while loading. Never show another host's result or duplicate a newly restored session.
 		if app.ConnStatus.Get() == "connected" && history.State() == core.ResourceReady {
 			saved, _ := history.Get()
-			for _, s := range saved {
+			for i := range saved {
+				s := &saved[i]
 				if s.Archived && app.Session(s.ID) == nil {
 					add(s)
 				}
