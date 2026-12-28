@@ -66,7 +66,7 @@ func TestTabletPutsTheListAway(t *testing.T) {
 	shown(true, "the key without a page")
 	app.Post(func() { s.UsageOpen.Set(true) })
 	app.WaitFor("id:usage-modal", 3*time.Second)
-	if label := app.Find("id:phone-list-toggle").Label; label != "Hide the list" {
+	if label := app.Find("id:phone-list-toggle").Props.Label; label != "Hide the list" {
 		t.Fatalf("the key says %q", label)
 	}
 	app.Press("id:phone-list-toggle")
@@ -74,7 +74,7 @@ func TestTabletPutsTheListAway(t *testing.T) {
 	if x := app.Find("id:usage-modal").WindowFrame().Origin.X; x != 0 {
 		t.Fatalf("the page starts at %v beside a list that is away", x)
 	}
-	if label := app.Find("id:phone-list-toggle").Label; label != "Show the list" {
+	if label := app.Find("id:phone-list-toggle").Props.Label; label != "Show the list" {
 		t.Fatalf("the key says %q", label)
 	}
 	app.Key("mod+b")
