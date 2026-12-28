@@ -109,6 +109,7 @@ func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) { automation.PluginRunt
 func TestKajiAutomationAlerts(t *testing.T)              { automation.AlertsWhereThePersonLooks(t) }
 func TestKajiAlertsOfEveryComputer(t *testing.T)         { automation.AlertsOfEveryComputer(t) }
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
+func TestKajiHandOrder(t *testing.T)                     { automation.HandOrder(t) }
 func TestKajiSchedulePreRunSilentVisual(t *testing.T)    { automation.SchedulePreRunSilentVisual(t) }
 func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
 	automation.ScheduleRunnerReliabilityVisual(t)

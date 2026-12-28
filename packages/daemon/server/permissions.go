@@ -265,6 +265,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgPromptRunReq:    reqWriteOrHub,
 	protocol.MsgPromptUpsertReq: reqDaemonManage,
 	protocol.MsgPromptDeleteReq: reqDaemonManage,
+	protocol.MsgPromptOrderReq:  reqDaemonManage,
 	// Ship and Restack send a prompt to the workspace's session, as a message does, and settling a restack resets the workspace's own branch to the head it had before, so all three need workspace.write.
 	protocol.MsgWorkspaceShipReq:           reqWorkspaceWrite,
 	protocol.MsgWorkspaceRestackReq:        reqWorkspaceWrite,
@@ -559,6 +560,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBotUpdateReq:             reqWorkspaceWrite,
 	protocol.MsgBotDeleteReq:             reqWorkspaceManage,
 	protocol.MsgBotSetPrimaryReq:         reqWorkspaceWrite,
+	protocol.MsgBotOrderReq:              reqWorkspaceWrite,
 	protocol.MsgBotTemplatesReq:          reqWorkspaceRead,
 	protocol.MsgBotChatReq:               reqWorkspaceWrite,
 	protocol.MsgStudioPackageReq:         reqWorkspaceManage,
@@ -677,6 +679,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgReviewNotesEvent:              reqWorkspaceRead,
 	protocol.MsgBoardChangedEvent:             reqWorkspaceRead,
 	protocol.MsgBotChangedEvent:               reqWorkspaceRead,
+	protocol.MsgBotsOrderedEvent:              reqWorkspaceRead,
 	protocol.MsgBotItemChangedEvent:           reqWorkspaceRead,
 	protocol.MsgBotGroupChangedEvent:          reqWorkspaceRead,
 	protocol.MsgBotGroupMessageEvent:          reqWorkspaceRead,

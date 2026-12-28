@@ -433,6 +433,11 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &run) == nil {
 			s.Scope.Post(func() { s.Reviews.apply(run) })
 		}
+	case protocol.MsgBotsOrderedEvent:
+		var ev protocol.BotsOrderedEvent
+		if json.Unmarshal(sm.Data, &ev) == nil {
+			s.Scope.Post(func() { s.Bots.ApplyOrder(ev.BotIDs) })
+		}
 	case protocol.MsgPromptsChangedEvent:
 		s.Scope.Post(s.Prompts.Refresh)
 	case protocol.MsgRulesChangedEvent:

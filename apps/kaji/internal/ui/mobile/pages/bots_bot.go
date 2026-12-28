@@ -584,7 +584,7 @@ func botItemDetail(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 	}
 	others := core.NewMemoFunc(cx, func() []protocol.Bot {
 		var out []protocol.Bot
-		for _, b := range app.Bots.Bots.Get() {
+		for _, b := range app.Bots.SortedBots() {
 			if b.ID != item().BotID {
 				out = append(out, b)
 			}

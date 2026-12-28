@@ -52,12 +52,10 @@ func queueMove(sessionID string, rows []protocol.QueuedMessage, source, target s
 	for i, q := range rows {
 		ids[i] = q.ID
 	}
-	from, to := slices.Index(ids, source), slices.Index(ids, target)
-	if from < 0 || to < 0 || from == to {
+	next, ok := protocol.MoveInOrder(ids, source, target)
+	if !ok {
 		return protocol.QueueReorderRequest{}, false
 	}
-	next := slices.Delete(slices.Clone(ids), from, from+1)
-	next = slices.Insert(next, to, source)
 	return protocol.QueueReorderRequest{SessionID: sessionID, ExpectedIDs: ids, MessageIDs: next}, true
 }
 
