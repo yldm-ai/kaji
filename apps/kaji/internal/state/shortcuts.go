@@ -22,6 +22,8 @@ type ShortcutAction struct {
 	Live func(app *AppState) bool
 	// InText binds the key in a text input too, though it is one of the keys that move the caret there: the composer has the focus most of the time.
 	InText bool
+	// KeyOnly leaves it out of the command center, which has the keyboard focus that the action moves.
+	KeyOnly bool
 	// Run performs the action and reports whether it applied. An action without one is performed by the shell's dispatcher (internal/ui/frame/actions.go), so an area registers its new actions with their handlers in its own shortcuts_<area>.go.
 	Run func(app *AppState) bool
 }

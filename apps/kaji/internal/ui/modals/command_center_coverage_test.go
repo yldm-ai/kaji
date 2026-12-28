@@ -135,6 +135,9 @@ func TestEveryShortcutActionHasAPaletteRow(t *testing.T) {
 	_, app, rows := paletteRows(t)
 	items, cx := rows()
 	for _, a := range state.ShortcutActions {
+		if a.KeyOnly {
+			continue
+		}
 		if a.Scope == state.ScopeSlot || a.Scope == state.ScopeList {
 			// The attention slot's rows show while their card does (TestAttentionSlotPaletteRows), Home's list rows while Home shows a row they apply to (TestHomeListPaletteRows).
 			continue

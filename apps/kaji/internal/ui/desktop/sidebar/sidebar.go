@@ -138,6 +138,7 @@ func (v View) list(cx *core.Scope) core.Node {
 	}
 	list := core.View{
 		TestID:          "left-sidebar",
+		Ref:             &sh.Parts.Sidebar.View,
 		OnFileDragEnter: dragEnter,
 		OnFileDragLeave: dragLeave,
 		OnFileDrop:      dropFiles,
@@ -182,6 +183,7 @@ func (v View) list(cx *core.Scope) core.Node {
 					core.Show{When: func() bool { return !sessionsOnly.Get() }, Then: func(cx *core.Scope) core.Node {
 						return core.View{
 							TestID:    "sidebar-list",
+							Ref:       &sh.Parts.SidebarList,
 							Focusable: func() bool { return true },
 							LabelFunc: func() string { return locales.NavWorkspaces(cx) },
 							Style:     core.Style{Padding: core.Edges{Top: 2, Right: 8, Bottom: 12, Left: 8}, Gap: 2, CornerRadius: 8},
@@ -341,7 +343,7 @@ func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 				expanded := func() bool { return !app.Shell.SectionCollapsed("sessions:all") }
 				return motion.Button{TestID: "sidebar-toggle-conversations", LabelFunc: label, Expanded: expanded,
 					OnPress:   func(core.PressEvent) { app.Shell.ToggleSection("sessions:all") },
-					Style:     core.Style{Direction: core.Row, Height: core.Pt(30), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 6},
+					Style:     core.Style{Direction: core.Row, Height: core.Pt(30), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 6, Padding: core.Symmetric(0, 6), Margin: core.Edges{Left: -6}},
 					StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 					Children: []core.Node{
 						core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},

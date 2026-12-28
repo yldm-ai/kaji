@@ -183,6 +183,8 @@ type ShellUIState struct {
 	// StepPrompt is raised to go to another prompt of a conversation (chat.prompt.previous and .next); the conversation goes there and clears it.
 	StepPrompt *core.Signal[PromptStep]
 
+	// Parts are the parts of the desktop window that F6 moves between.
+	Parts WindowParts
 	// Pages is supplied by a shell with its own navigation stack.
 	Pages PageNavigation
 	// DetailOpen shows the selected item in a list and detail view.

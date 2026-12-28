@@ -2067,7 +2067,7 @@ func withShortcutsRange(cx *core.Scope, app *state.AppState, items []base.Comman
 	}
 	kbIcon := lucide.Keyboard()
 	for i, a := range state.ShortcutActions {
-		if coveredCommandShortcuts[a.ID] || (a.Scope.Focused() && !focusedOffers(app, a)) {
+		if a.KeyOnly || coveredCommandShortcuts[a.ID] || (a.Scope.Focused() && !focusedOffers(app, a)) {
 			continue
 		}
 		// A slot key works only while the slot has the focus, which the palette takes, so the slot's rows show no key.
