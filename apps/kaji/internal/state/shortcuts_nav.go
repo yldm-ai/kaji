@@ -21,6 +21,9 @@ var navShortcuts = append([]ShortcutAction{
 	{ID: "workspace.done_next", Default: "mod+e", Group: ShortcutGroupWorkspace, Scope: ScopeNotEditing, Run: func(app *AppState) bool {
 		return app.Shell.DoneAndNext()
 	}},
+	{ID: "workspace.read_all", Group: ShortcutGroupWorkspace, Live: func(app *AppState) bool { return len(app.Shell.Unread()) > 0 }, Run: func(app *AppState) bool {
+		return app.Shell.MarkAllRead()
+	}},
 	{ID: "workspace.archive.undo", Default: "mod+z", Group: ShortcutGroupWorkspace, Scope: ScopeNotEditing, Run: func(app *AppState) bool {
 		return app.Shell.UndoLast()
 	}},

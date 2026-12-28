@@ -46,29 +46,38 @@ func (sh *ShellUIState) ToggleSelectionPin() {
 
 // SelectionUnread are the selected workspaces with a finish or an error the user has not read (tracked).
 func (sh *ShellUIState) SelectionUnread() []string {
-	return sh.selectionWith(func(a protocol.SessionSnapshot) bool {
-		return a.AttentionRequired && protocol.AttentionKind(a.AttentionReason) != protocol.AttentionPermission
-	})
+	return sh.app.workspacesWith(sh.selectedWorkspaces(), unreadSession)
+}
+
+// Unread are the active host's workspaces with a finish or an error the user has not read, also those that the sidebar leaves out. Snoozed ones come back to be read later (tracked).
+func (sh *ShellUIState) Unread() []string {
+	now := time.Now()
+	list := slices.DeleteFunc(slices.Clone(sh.app.Workspaces.Get()), func(w protocol.Workspace) bool { return w.IsSnoozed(now) })
+	return sh.app.workspacesWith(list, unreadSession)
+}
+
+func unreadSession(a protocol.SessionSnapshot) bool {
+	return a.AttentionRequired && protocol.AttentionKind(a.AttentionReason) != protocol.AttentionPermission
 }
 
 // SelectionRead are the selected workspaces whose latest turn can be marked as unread again, as MarkWorkspaceUnread does (tracked).
 func (sh *ShellUIState) SelectionRead() []string {
 	unread := sh.SelectionUnread()
-	return slices.DeleteFunc(sh.selectionWith(func(a protocol.SessionSnapshot) bool {
+	return slices.DeleteFunc(sh.app.workspacesWith(sh.selectedWorkspaces(), func(a protocol.SessionSnapshot) bool {
 		return !a.AttentionRequired && a.ParentSessionID == "" && (a.Status == protocol.SessionStatusIdle || a.Status == protocol.SessionStatusClosed || a.Status == protocol.SessionStatusError)
 	}), func(id string) bool { return slices.Contains(unread, id) })
 }
 
-// selectionWith are the selected workspaces with a session that waits for no answer and that match takes (tracked).
-func (sh *ShellUIState) selectionWith(match func(protocol.SessionSnapshot) bool) []string {
+// workspacesWith are those of list with a session that waits for no answer and that match takes (tracked).
+func (s *AppState) workspacesWith(list []protocol.Workspace, match func(protocol.SessionSnapshot) bool) []string {
 	has := map[string]bool{}
-	for _, a := range sh.app.Sessions.Get() {
+	for _, a := range s.Sessions.Get() {
 		if !a.Archived && len(a.PendingPermissions) == 0 && len(a.PendingQuestions) == 0 && match(a) {
 			has[a.WorkspaceID] = true
 		}
 	}
 	var ids []string
-	for _, w := range sh.selectedWorkspaces() {
+	for _, w := range list {
 		if !w.Archived && has[w.ID] {
 			ids = append(ids, w.ID)
 		}
@@ -78,11 +87,21 @@ func (sh *ShellUIState) selectionWith(match func(protocol.SessionSnapshot) bool)
 
 // MarkSelectionRead clears the unread finishes and errors of the selected workspaces.
 func (sh *ShellUIState) MarkSelectionRead() {
-	sh.app.Scope.Untrack(func() {
-		sh.app.forWorkspaces(sh.SelectionUnread(), func(ctx context.Context, cl *client.Client, id string) error {
-			_, err := cl.ClearWorkspaceAttention(ctx, id)
-			return err
-		})
+	sh.app.Scope.Untrack(func() { sh.app.markRead(sh.SelectionUnread()) })
+}
+
+// MarkAllRead marks every unread workspace of the active host as read and reports whether there was one. What waits for an answer goes on waiting.
+func (sh *ShellUIState) MarkAllRead() bool {
+	var ids []string
+	sh.app.Scope.Untrack(func() { ids = sh.Unread() })
+	sh.app.markRead(ids)
+	return len(ids) > 0
+}
+
+func (s *AppState) markRead(ids []string) {
+	s.forWorkspaces(ids, func(ctx context.Context, cl *client.Client, id string) error {
+		_, err := cl.ClearWorkspaceAttention(ctx, id)
+		return err
 	})
 }
 

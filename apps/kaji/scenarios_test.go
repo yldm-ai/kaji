@@ -523,6 +523,7 @@ func TestKajiPhoneSwarm(t *testing.T)                    { sessions.PhoneSwarm(t
 
 func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
+func TestKajiMarkAllRead(t *testing.T) { navigation.MarkAllRead(t) }
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 
 func TestKajiTypingGoesToTheComposer(t *testing.T)    { chat.TypingGoesToTheComposer(t) }

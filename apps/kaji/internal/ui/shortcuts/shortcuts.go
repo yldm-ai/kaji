@@ -57,6 +57,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellNextTab(cx)
 	case "workspace.archive":
 		return locales.ShellArchiveWorkspace(cx)
+	case "workspace.read_all":
+		return locales.WorkspaceMarkAllRead(cx)
 	case "workspace.archive.undo":
 		return locales.ShellUndoArchive(cx)
 	case "workspace.pin":

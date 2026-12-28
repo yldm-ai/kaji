@@ -106,6 +106,9 @@ func phoneArrange(cx *core.Scope, app *state.AppState, open *core.Signal[bool], 
 							return locales.SidebarCollapseProjects(cx)
 						}, OnPress: func() { closed(); sh.FoldProjects(!core.Untracked(cx, sh.ProjectsFolded)) }})
 					}},
+					core.Show{When: func() bool { return len(sh.Unread()) > 0 }, Then: func(cx *core.Scope) core.Node {
+						return phone.Card(cx, "", phone.ActionRow{TestID: "spaces-read-all", Icon: lucide.CheckCheck, Text: func() string { return locales.WorkspaceMarkAllRead(cx) }, OnPress: func() { closed(); sh.MarkAllRead() }})
+					}},
 					phone.Card(cx, "", phone.ActionRow{TestID: "spaces-select", Icon: lucide.CircleCheck, Text: func() string { return locales.PhSpaceSelect(cx) }, Disabled: func() bool {
 						return !slices.ContainsFunc(app.Workspaces.Get(), func(w protocol.Workspace) bool { return !w.Archived })
 					}, OnPress: func() { closed(); choose() }}),
