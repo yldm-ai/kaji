@@ -1,12 +1,16 @@
 package studio
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
 	"github.com/nsgo-dev/nsgo-game/pkg/render3d"
@@ -395,6 +399,135 @@ func fitStorey(scene *scenemodel.Built, layout *officeLayout, company string) er
 		}
 	}
 	return nil
+}
+
+// dedupeRigidPropMeshes merges byte-identical rigid geometries loaded from distinct prop GLBs
+// (such as prop_beanbag_jade/rose/gold and prop_monitor_dual/prop_monitor_dual_bare) onto one
+// shared MeshID so subdivision, far-LOD generation, and GPU vertex/index buffers are built once
+// while preserving each part's independent MaterialID.
+func dedupeRigidPropMeshes(scene *scenemodel.Built) {
+	type meshEntry struct {
+		meshID    uint32
+		mesh      render3d.Mesh
+		colors    []math3d.Vec4
+		hasNormal bool
+	}
+	vec3Bytes := func(s []math3d.Vec3) []byte {
+		if len(s) == 0 {
+			return nil
+		}
+		return unsafe.Slice((*byte)(unsafe.Pointer(&s[0])), len(s)*int(unsafe.Sizeof(s[0])))
+	}
+	vec2Bytes := func(s []math3d.Vec2) []byte {
+		if len(s) == 0 {
+			return nil
+		}
+		return unsafe.Slice((*byte)(unsafe.Pointer(&s[0])), len(s)*int(unsafe.Sizeof(s[0])))
+	}
+	vec4Bytes := func(s []math3d.Vec4) []byte {
+		if len(s) == 0 {
+			return nil
+		}
+		return unsafe.Slice((*byte)(unsafe.Pointer(&s[0])), len(s)*int(unsafe.Sizeof(s[0])))
+	}
+	u32Bytes := func(s []uint32) []byte {
+		if len(s) == 0 {
+			return nil
+		}
+		return unsafe.Slice((*byte)(unsafe.Pointer(&s[0])), len(s)*4)
+	}
+	sameMesh := func(a, b render3d.Mesh, ca, cb []math3d.Vec4, na, nb bool) bool {
+		return na == nb &&
+			len(a.Positions) == len(b.Positions) &&
+			len(a.Normals) == len(b.Normals) &&
+			len(a.UVs) == len(b.UVs) &&
+			len(a.UV2s) == len(b.UV2s) &&
+			len(a.Tangents) == len(b.Tangents) &&
+			len(a.Indices) == len(b.Indices) &&
+			len(ca) == len(cb) &&
+			bytes.Equal(vec3Bytes(a.Positions), vec3Bytes(b.Positions)) &&
+			bytes.Equal(vec3Bytes(a.Normals), vec3Bytes(b.Normals)) &&
+			bytes.Equal(vec2Bytes(a.UVs), vec2Bytes(b.UVs)) &&
+			bytes.Equal(vec2Bytes(a.UV2s), vec2Bytes(b.UV2s)) &&
+			bytes.Equal(vec4Bytes(a.Tangents), vec4Bytes(b.Tangents)) &&
+			bytes.Equal(u32Bytes(a.Indices), u32Bytes(b.Indices)) &&
+			bytes.Equal(vec4Bytes(ca), vec4Bytes(cb))
+	}
+	hashMesh := func(m render3d.Mesh, colors []math3d.Vec4, hasNormal bool) [32]byte {
+		h := sha256.New()
+		var hdr [8]uint64
+		hdr[0] = uint64(len(m.Positions))
+		hdr[1] = uint64(len(m.Normals))
+		hdr[2] = uint64(len(m.UVs))
+		hdr[3] = uint64(len(m.UV2s))
+		hdr[4] = uint64(len(m.Tangents))
+		hdr[5] = uint64(len(m.Indices))
+		hdr[6] = uint64(len(colors))
+		if hasNormal {
+			hdr[7] = 1
+		}
+		var buf [64]byte
+		for i, v := range hdr {
+			binary.LittleEndian.PutUint64(buf[i*8:], v)
+		}
+		h.Write(buf[:])
+		h.Write(vec3Bytes(m.Positions))
+		h.Write(vec3Bytes(m.Normals))
+		h.Write(vec2Bytes(m.UVs))
+		h.Write(vec2Bytes(m.UV2s))
+		h.Write(vec4Bytes(m.Tangents))
+		h.Write(u32Bytes(m.Indices))
+		h.Write(vec4Bytes(colors))
+		var sum [32]byte
+		h.Sum(sum[:0])
+		return sum
+	}
+
+	byHash := make(map[[32]byte][]meshEntry, 64)
+	resolved := make(map[uint32]meshEntry, 64)
+	for _, d := range scene.Drawables {
+		if d.Skin != nil || !strings.HasPrefix(d.Object, "prop_") {
+			continue
+		}
+		for i := range d.Parts {
+			p := &d.Parts[i]
+			if len(p.Mesh.Positions) == 0 {
+				continue
+			}
+			hasNormal := p.Material.NormalTexture != nil
+			if canonical, ok := resolved[p.MeshID]; ok {
+				if canonical.meshID != p.MeshID && canonical.hasNormal == hasNormal {
+					p.MeshID = canonical.meshID
+					p.Mesh = canonical.mesh
+					if len(canonical.colors) > 0 {
+						p.VertexColors = canonical.colors
+					}
+				}
+				continue
+			}
+			sum := hashMesh(p.Mesh, p.VertexColors, hasNormal)
+			var matched *meshEntry
+			for j := range byHash[sum] {
+				cand := &byHash[sum][j]
+				if sameMesh(cand.mesh, p.Mesh, cand.colors, p.VertexColors, cand.hasNormal, hasNormal) {
+					matched = cand
+					break
+				}
+			}
+			if matched != nil {
+				resolved[p.MeshID] = *matched
+				p.MeshID = matched.meshID
+				p.Mesh = matched.mesh
+				if len(matched.colors) > 0 {
+					p.VertexColors = matched.colors
+				}
+			} else {
+				entry := meshEntry{meshID: p.MeshID, mesh: p.Mesh, colors: p.VertexColors, hasNormal: hasNormal}
+				byHash[sum] = append(byHash[sum], entry)
+				resolved[p.MeshID] = entry
+			}
+		}
+	}
 }
 
 // skinnedSubdivKey is a mesh that several parts share.
