@@ -481,3 +481,45 @@ func TestWritingSelection(t *testing.T) {
 		})
 	}
 }
+
+// A workspace with only archived conversations still has history to read.
+func TestDesktopArchivedHistory(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		motion.Flat.Provide(cx, s.Workbench)
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Harbor", Cwd: "/projects/harbor", Branch: "release"}, {ID: "other", Title: "Marina", Cwd: "/projects/marina"}})
+		s.SelectedWorkspaceID.Set("w")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneChat)
+		s.ComposerProvider.Set("claude")
+		now := cx.Now()
+		s.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "review", WorkspaceID: "w", Archived: true, Title: "Review the release checklist", LastUserText: "Check the release notes", UpdatedAt: now.Add(-time.Hour)},
+			{ID: "layout", WorkspaceID: "w", Archived: true, LastUserText: "Compare the two layouts", UpdatedAt: now.Add(-2 * time.Hour)},
+			{ID: "other", WorkspaceID: "other", Archived: true, Title: "Report", UpdatedAt: now},
+		})
+		s.TimelineView("review").Loaded.Set(true)
+		conv := chat.NewConversationState(cx)
+		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
+		return dragdrop.Area{Children: []core.Node{documentTabs(cx, s, c), chatPane(cx, s, c), ComposerDock(cx, s, conv, func() bool { return true }, func() bool { return false }, nil)}}
+	}, nsgotest.Size(800, 760), nsgotest.Idiom(core.IdiomDesktop))
+	app.Settle()
+	app.Screenshot("history/start")
+	app.Find("id:resume-review")
+	app.Find("id:resume-layout")
+	if app.Exists("id:resume-other") || app.Exists("id:resume-split-review") {
+		t.Fatal("history offered another workspace or a split for an archive")
+	}
+	app.Press("id:resume-review")
+	app.Settle()
+	app.Find("id:session-archived-callout")
+	app.Find("id:session-tab-review")
+	app.Press("id:workbench-new-chat")
+	app.Settle()
+	app.Find("id:resume-review")
+	if app.Exists("id:session-tab-review") {
+		t.Fatal("an archived session stayed in the active tabs")
+	}
+}

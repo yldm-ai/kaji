@@ -145,6 +145,7 @@ func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }
 func TestKajiAgentWorker(t *testing.T)             { chat.AgentWorker(t) }
 func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
 func TestKajiUnreadHistoryIsNotEmpty(t *testing.T) { chat.UnreadHistoryIsNotEmpty(t) }
+func TestKajiDraftHistory(t *testing.T)            { chat.WorkspaceArchivedHistory(t) }
 func TestKajiTimelineHistoryWindow(t *testing.T)   { chat.TimelineHistoryWindow(t) }
 func TestKajiConversationPicture(t *testing.T)     { chat.ConversationPicture(t) }
 func TestKajiFindInOlderTurns(t *testing.T)        { chat.FindInOlderTurns(t) }

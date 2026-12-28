@@ -312,7 +312,8 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 				}
 			}
 			// Side chats open beside their parent and are listed under it, not as tabs.
-			if a.WorkspaceID == wsID && !a.Archived && a.SideChatOf == "" {
+			// Keep an opened archive addressable until the reader leaves it.
+			if a.WorkspaceID == wsID && (!a.Archived || (app.Workbench() && a.ID == selected)) && a.SideChatOf == "" {
 				if app.SessionTabClosed(a.ID) {
 					out.closed = append(out.closed, a)
 				} else {

@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-Finished conversations are archived by themselves after a day. After the five seconds of Undo there was no way back to one in the app: the search left them out unless the query said `archived:any`, one that was opened showed neither that it is archived nor a way to restore it, and the time after which they are archived could only be set in `config.yaml`.
+The former one-day default could leave a workspace with only archived conversations. After the five seconds of Undo there was no way back to one in the app: the search left them out unless the query said `archived:any`, one that was opened showed neither that it is archived nor a way to restore it, and the time after which they are archived could only be set in `config.yaml`.
 
 ## Decision
 
@@ -12,7 +12,8 @@ Finished conversations are archived by themselves after a day. After the five se
 - The command center has "Archived conversations", which opens the search with `archived:true`.
 - An archived conversation opens as it was, with a bar over it that says so and restores it. Reading one does not restore it. A message sent in it does.
 - `mergeSessionSnapshot` keeps the archived conversation on screen, because no list of sessions has it.
-- Settings > General > Session automation sets `archive_finished_after`: off, 1, 3, 7 or 30 days, or what `config.yaml` says. Daemons that archive by themselves say so with the feature `archiveFinished`.
+- Desktop lists archived conversations in the current workspace's recent history. It requests them for the draft on that host because the live directory omits archived conversations after a restart. Only the opened archive gets a tab, and leaving it keeps it archived.
+- Settings > General > Session automation sets `archive_finished_after`: off by default, 1, 3, 7 or 30 days, or what `config.yaml` says. Daemons that archive by themselves say so with the feature `archiveFinished`.
 
 ## Alternatives considered
 
