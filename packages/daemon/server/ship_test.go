@@ -174,6 +174,19 @@ func TestShipAndRestackDaemonFlows(t *testing.T) {
 		a, ok := d.sessions.Get(ag.ID)
 		return ok && a.Status == protocol.SessionStatusIdle && a.Labels[protocol.LabelShip] == ""
 	})
+	// A ship prompt of the user's own that does not ask for the test command is sent without it.
+	if _, err := d.prompts.Save(protocol.SavedPrompt{Name: "land", Body: "Land {{branch}}."}); err != nil {
+		t.Fatal(err)
+	}
+	write("kaji.yaml", "ship:\n  mode: trunk\n  test_command: make check\n  prompt: land\n")
+	own, err := cl.ShipWorkspace(ctx, protocol.WorkspaceShipRequest{WorkspaceID: wsID})
+	if err != nil || own.Text != "Land feat/greeting." {
+		t.Fatalf("ship with an own prompt = %+v, %v", own, err)
+	}
+	waitShip(t, "the turn of the own prompt", func() bool {
+		a, ok := d.sessions.Get(ag.ID)
+		return ok && a.Status == protocol.SessionStatusIdle && a.Labels[protocol.LabelShip] == ""
+	})
 	if err := os.Remove(filepath.Join(repo, "kaji.yaml")); err != nil {
 		t.Fatal(err)
 	}
