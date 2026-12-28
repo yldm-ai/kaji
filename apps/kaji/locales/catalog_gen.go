@@ -2046,6 +2046,7 @@ const (
 	textAttentionOpenNext
 	textAttentionDenyPlaceholder
 	textPermissionAutoReviewUnavailable
+	textPermissionAutoReviewUnknownCommand
 	textPermissionAutoReviewCredential
 	textPermissionAutoReviewSystemPath
 	textPermissionAutoReviewPrivilege
@@ -6598,6 +6599,7 @@ var keyOfText = [numTexts]string{
 	"attentionOpenNext",
 	"attentionDenyPlaceholder",
 	"permissionAutoReviewUnavailable",
+	"permissionAutoReviewUnknownCommand",
 	"permissionAutoReviewCredential",
 	"permissionAutoReviewSystemPath",
 	"permissionAutoReviewPrivilege",
@@ -11148,6 +11150,7 @@ Back to the composer
 Open
 Type a reason and send to deny
 Auto review could not run, so this action needs your confirmation.
+Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation.
 Auto review never approves access to credential or key files.
 Auto review never approves writes to system directories.
 Auto review never approves commands run with elevated privileges.
@@ -15698,6 +15701,7 @@ git サブモジュールを含むリポジトリは移動できません。
 開く
 理由を入力して送信すると拒否します
 自動レビューを実行できなかったため、この操作には確認が必要です。
+このコマンドとオプションが無害かどうかを Kaji は判断できず、自動レビューも実行できませんでした。確認が必要です。
 自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。
 自動レビューはシステムディレクトリへの書き込みを承認しません。
 自動レビューは昇格した権限で実行するコマンドを承認しません。
@@ -20248,6 +20252,7 @@ tokens
 打开
 输入理由并发送 = 拒绝并附上理由
 自动审查未能运行，此操作需要你确认。
+Kaji 无法确定此命令及其选项是否无害，自动审查也未能运行，需要你确认。
 自动审查从不批准访问凭据或密钥文件。
 自动审查从不批准写入系统目录。
 自动审查从不批准以提升权限运行的命令。
@@ -33792,6 +33797,17 @@ func PermissionAutoReviewUnavailable(cx *core.Scope) string {
 // PermissionAutoReviewUnavailable is the package's PermissionAutoReviewUnavailable in the language of msgs.
 func (msgs Messages) PermissionAutoReviewUnavailable() string {
 	return msgs.text(textPermissionAutoReviewUnavailable)
+}
+
+// PermissionAutoReviewUnknownCommand says "Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation."
+// in the language the app shows under cx.
+func PermissionAutoReviewUnknownCommand(cx *core.Scope) string {
+	return textFor(cx, textPermissionAutoReviewUnknownCommand)
+}
+
+// PermissionAutoReviewUnknownCommand is the package's PermissionAutoReviewUnknownCommand in the language of msgs.
+func (msgs Messages) PermissionAutoReviewUnknownCommand() string {
+	return msgs.text(textPermissionAutoReviewUnknownCommand)
 }
 
 // PermissionAutoReviewCredential says "Auto review never approves access to credential or key files."
