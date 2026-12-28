@@ -140,7 +140,7 @@ func NewBotGroupSheet(cx *core.Scope, app *state.AppState, f formdata.NewBotGrou
 		core.Show{When: func() bool { return len(bots.Bots.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
 			return sheetPart(phone.Label(func() string { return locales.BotsNoBotsYet(cx) }, phone.TypeBody, colors.Muted, 0))
 		}},
-		core.Each(bots.Bots.Get, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
+		core.Each(bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, b func() protocol.Bot, _ func() int) core.Node {
 			bot := core.Untracked(cx, b)
 			face := phone.FaceAvatar{Size: phone.AvatarQueue, Face: func() string { return portraits.BotFace(app, b()) }}
 			return core.Group{

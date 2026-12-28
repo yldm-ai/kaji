@@ -337,6 +337,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgBotUpdateReq,
 		protocol.MsgBotDeleteReq,
 		protocol.MsgBotSetPrimaryReq,
+		protocol.MsgBotOrderReq,
 		protocol.MsgBotTemplatesReq,
 		protocol.MsgBotChatReq,
 		protocol.MsgStudioPackageReq,
@@ -399,6 +400,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgPromptListReq,
 		protocol.MsgPromptUpsertReq,
 		protocol.MsgPromptDeleteReq,
+		protocol.MsgPromptOrderReq,
 		protocol.MsgPromptRenderReq,
 		protocol.MsgPromptRunReq,
 	)

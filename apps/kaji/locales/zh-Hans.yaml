@@ -5755,6 +5755,8 @@ sessionArchivedToast:
   message: "已归档 {title}"
 sessionNothingToArchive:
   message: 没有可归档的会话
+handOrder:
+  message: "调整“{name}”的顺序"
 queueOrder:
   message: 调整消息顺序
 queueFirst:

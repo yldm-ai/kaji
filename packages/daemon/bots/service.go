@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,7 +49,9 @@ type Deps struct {
 	OpenChangeRequest func(ctx context.Context, cwd, title, body string) (string, error)
 	CreateSchedule    func(sc protocol.Schedule) (protocol.Schedule, error)
 	OnBotChanged      func(ev protocol.BotChangedEvent)
-	OnItemChanged     func(item protocol.BotItem)
+	// OnBotsOrdered announces a new order by hand, first to last.
+	OnBotsOrdered func(ids []string)
+	OnItemChanged func(item protocol.BotItem)
 	// OnStudioProfile announces a saved company profile to every client.
 	OnStudioProfile func(protocol.StudioProfile)
 	OnGroupChanged  func(ev protocol.BotGroupChangedEvent)
@@ -298,6 +301,10 @@ func (s *Service) enrichBot(b *protocol.Bot) {
 	}
 	pid := s.primaryBotID()
 	b.IsPrimary = pid != "" && b.ID == pid
+	b.Order = 0
+	if order, err := s.deps.Store.BotOrder(); err == nil {
+		b.Order = slices.Index(order, b.ID) + 1
+	}
 }
 
 func (s *Service) emitBot(bot *protocol.Bot, id string, deleted bool) {
@@ -348,6 +355,22 @@ func (s *Service) SetPrimaryBot(idOrHandle string) (*protocol.Bot, error) {
 	return target, nil
 }
 
+// OrderBots keeps ids, a list of bots first to last, as the order the user gave by hand. Bots that are gone are left out.
+func (s *Service) OrderBots(ids []string) error {
+	bots, err := s.deps.Store.ListBots()
+	if err != nil {
+		return err
+	}
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+		return !slices.ContainsFunc(bots, func(b protocol.Bot) bool { return b.ID == id })
+	})
+	order, err := s.deps.Store.OrderBots(ids)
+	if err == nil && s.deps.OnBotsOrdered != nil {
+		s.deps.OnBotsOrdered(order)
+	}
+	return err
+}
+
 // Templates returns all 24 built-in Orca bot templates.
 func (s *Service) Templates() []protocol.BotTemplate {
 	return BuiltinTemplates()
@@ -371,9 +394,14 @@ func (s *Service) ListBots() ([]protocol.Bot, error) {
 			list[i].ActiveWorkers = workersByBot[list[i].ID]
 		}
 	}
+	order, err := s.deps.Store.BotOrder()
+	if err != nil {
+		return nil, err
+	}
 	pid := s.primaryBotID()
 	for i := range list {
 		list[i].IsPrimary = pid != "" && list[i].ID == pid
+		list[i].Order = slices.Index(order, list[i].ID) + 1
 	}
 	return list, nil
 }

@@ -322,6 +322,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 								},
 							},
 						}),
+						core.Show{When: func() bool {
+							return app.Workbench() && details() && !app.Shell.FocusMode.Get() && cx.Env().Window().Width >= 1100
+						}, Then: func(cx *core.Scope) core.Node { return desktopToolRail(cx, app) }},
 						core.Show{When: func() bool { return !app.Workbench() && (details() || app.ExplorerOpen.Get()) }, Then: func(cx *core.Scope) core.Node { return explorer.ToolStripe(cx, app) }},
 					}},
 

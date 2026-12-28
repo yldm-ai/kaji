@@ -22,7 +22,7 @@ import (
 // NewPromptCmd manages saved prompts: named, reusable prompt templates the composer, sessions and this command share.
 func NewPromptCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "prompt", Aliases: []string{"prompts"}, Short: "List, show, run and edit saved prompts"}
-	cmd.AddCommand(newPromptListCmd(), newPromptShowCmd(), newPromptRunCmd(), newPromptEditCmd(), newPromptResetCmd())
+	cmd.AddCommand(newPromptListCmd(), newPromptShowCmd(), newPromptRunCmd(), newPromptEditCmd(), newPromptMoveCmd(), newPromptResetCmd())
 	return cmd
 }
 
@@ -49,6 +49,40 @@ func newPromptListCmd() *cobra.Command {
 						fmt.Fprintln(os.Stderr, "Some repository prompts were skipped:", resp.RepoError)
 					}
 				})
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringVar(&workspaceID, "workspace", "", "Include this workspace's repository prompts")
+	return cmd
+}
+
+func newPromptMoveCmd() *cobra.Command {
+	var workspaceID string
+	cmd := &cobra.Command{
+		Use:   "move <name> <first|last|number>",
+		Short: "Give a saved prompt another place in every list",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				if err := cmdutil.RequireHandOrder(cl); err != nil {
+					return err
+				}
+				resp, err := cl.ListPrompts(ctx, workspaceID)
+				if err != nil {
+					return err
+				}
+				names := make([]string, len(resp.Prompts))
+				for i, p := range resp.Prompts {
+					names[i] = p.Name
+				}
+				if names, err = cmdutil.ToPlace(names, args[0], args[1]); err != nil {
+					return err
+				}
+				if err := cl.OrderPrompts(ctx, names); err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(names, func() { fmt.Println(strings.Join(names, "\n")) })
 				return nil
 			})
 		},

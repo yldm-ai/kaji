@@ -186,7 +186,23 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	}
 	refs, refsKey := c.Accounts, "cloud_pool.accounts"
 	if len(refs) == 0 {
-		refs, refsKey = []string{cmp.Or(c.Provider, "aws")}, "cloud_pool.provider"
+		provider := c.Provider
+		if provider == "" {
+			// Implicit pool accounts come from the configured clouds. Keep GCP
+			// first so a configuration with both providers prefers it. With no
+			// cloud configuration at all, retain the historical AWS default.
+			for _, candidate := range []string{"gcp", "aws"} {
+				if _, configured := clouds[candidate]; configured {
+					refs = append(refs, candidate)
+				}
+			}
+			if len(refs) == 0 {
+				refs = []string{"aws"}
+			}
+		} else {
+			refs = []string{provider}
+		}
+		refsKey = "cloud_pool.provider"
 	}
 	add("accounts", len(c.Accounts) > 0 || c.Provider != "", strings.Join(refs, ", "))
 	seen := map[string]bool{}
