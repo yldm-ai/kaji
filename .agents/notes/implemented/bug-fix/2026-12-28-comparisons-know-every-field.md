@@ -1,0 +1,28 @@
+# Agent Note: Comparisons know every field
+
+Status: implemented
+
+## Problem
+
+Lists and memos skip what compares equal, and since #1298 a hundred hand-written functions say what is equal. A field that such a function does not name changes without the screen. A message to the workers of a swarm left its field and did not appear until a task or the budget changed, and neither did the note that a cost is not known. The sidebar and the board compared a workspace by a selection of its fields, which had gone wrong once already for commits that are not merged.
+
+Some functions had a test that changes each field in turn. It covered two packages and did not look at fields a package keeps to itself.
+
+## Decision
+
+- `fieldcheck.EveryField` runs for every comparison of two structs in the app, one `TestEqualityLooksAtEveryField` in each package. It also changes unexported fields. A field left out on purpose is named in the test, and the test fails when such an exception is no longer needed.
+- `EqualSwarm` compares the messages and whether the cost is known, `EqualFileEntry` whether a folder is a further one, and the pull request of the sidebar when it was merged.
+- The sidebar's sections and the board use the full comparison of a workspace instead of selections of their own.
+
+## Alternatives considered
+
+- **`reflect.DeepEqual` everywhere**: it cannot forget a field, but it is slower and reads two empty lists, one nil, as different. #1298 exists because these comparisons run for every row on every update.
+- **Generate the functions from the types**: a generator for a hundred functions with a few exceptions is more to keep than one test.
+
+## Consequences
+
+A new field of a compared type fails the tests until its function knows it. Comparisons by key alone stay as they are where the item cannot change under its key: messages of the browser console, requests in the deck of the phone. The sidebar is told of more changes than before, and each row still redraws only when its own workspace changed.
+
+## Verification
+
+`TestEqualityLooksAtEveryField` in all packages, `TestSameCheckoutLooksAtWhatTheRepositoryShows` and the scenario `TestKajiSwarmPanel`, which failed under load before.
