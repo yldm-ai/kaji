@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -230,7 +231,7 @@ func SidebarFooterNarrow(t *testing.T) {
 		return core.View{
 			Style: core.Style{Width: core.Pt(200), Height: core.Pct(100)},
 			// A sidebar with OnDismiss is the compact screens' sheet, whose rows are not dragged to a split.
-			Children: []core.Node{sidebar.View{App: st, OnDismiss: func() {}}},
+			Children: []core.Node{dragdrop.Area{Children: []core.Node{sidebar.View{App: st, OnDismiss: func() {}}}}},
 		}
 	}, nsgotest.Size(200, 640), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), fixture.EnglishStorage(nil))
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)

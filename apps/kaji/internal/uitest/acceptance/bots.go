@@ -77,19 +77,20 @@ func AcceptBots(t *testing.T) {
 		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 
-	// ---- Empty hub ----
+	// ---- Hub with the host's own bot alone ----
 	app.WaitFor("id:sidebar-bots-section", 10*time.Second)
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 	app.Type("id:command-center-palette >> role:textbox", "Bots")
 	app.Key("enter")
 	app.WaitFor("id:screen-bots", 5*time.Second)
-	app.WaitFor("id:bots-empty-state", 5*time.Second)
+	app.WaitFor("id:bots-hub-list >> id:bots-hub-primary-badge", 5*time.Second)
 	app.Settle()
-	app.Screenshot("accept-bots/01-empty-hub")
+	app.Screenshot("accept-bots/01-first-hub")
 
-	app.Press("id:bots-empty-import-btn")
+	app.Press("id:bots-header-new-btn")
 	app.WaitFor("id:new-bot-dialog", 5*time.Second)
+	app.Press("id:new-bot-tab-import")
 	app.WaitFor("id:bot-import-dir", 5*time.Second)
 	app.Key("Escape")
 	app.WaitForGone("id:new-bot-dialog", 5*time.Second)

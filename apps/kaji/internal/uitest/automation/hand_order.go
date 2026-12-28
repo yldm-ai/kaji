@@ -28,7 +28,8 @@ func HandOrder(t *testing.T) {
 	defer cancel()
 	ids, handles := map[string]string{}, map[string]string{}
 	for _, name := range []string{"Ada", "Bea", "Cid"} {
-		b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: name, Handle: name, Provider: "demo"})
+		// Ada is the primary bot, so that the host makes none of its own.
+		b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: name, Handle: name, Provider: "demo", IsPrimary: name == "Ada"})
 		if err != nil {
 			t.Fatal(err)
 		}
