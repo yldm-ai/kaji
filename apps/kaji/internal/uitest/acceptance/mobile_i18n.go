@@ -19,8 +19,8 @@ import (
 var (
 	englishPhrase = regexp.MustCompile(`\b[A-Za-z][a-z]+ [a-z]{2,}\b`)
 	cjk           = regexp.MustCompile(`[\p{Han}\p{Hiragana}\p{Katakana}]`)
-	// seededContent is what the test and the demo agent wrote, which no locale translates: the prompt, the bot's purpose, the session's reply, which a control room row shows after its project, and the checkout's text.
-	seededContent = regexp.MustCompile(`^(?:\S+\x{2060}\x{FFFC})?(Draft the release notes|Reproduces incoming bugs|Localised everywhere\.|Analysis for |Received prompt: |Workspace root: |// Ready for follow-up)`)
+	// seededContent is what the test and the demo agent wrote, which no locale translates: the prompt, the bot's purpose, the session's reply, which a control room row shows after its project, the session's title, which the sidebar's list of recent sessions shows after its workspace, and the checkout's text.
+	seededContent = regexp.MustCompile(`^(?:\S+(?:\x{2060}\x{FFFC}| · ))?(Draft the release notes|Reproduces incoming bugs|Localised everywhere\.|Analysis for |Received prompt: |Workspace root: |// Ready for follow-up)`)
 )
 
 // signInCommand is what a user types to sign in to GitHub, which Settings shows as it is while that tool is not signed in, as in a scenario's own home.

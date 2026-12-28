@@ -24,6 +24,10 @@ func ComposerPowerTools(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
+	sessions, err := fixture.DialTestDaemon(t, d).ListSessions(context.Background(), "", false)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("sessions = %+v, %v; want the demo agent", sessions, err)
+	}
 	composerText := func() string { return app.Find("id:session-composer-input").Text }
 	waitComposer := func(want string) {
 		t.Helper()
@@ -95,7 +99,7 @@ func ComposerPowerTools(t *testing.T) {
 	app.WaitForGone("id:composer-background-start", 3*time.Second)
 
 	// 4. @session: a suggestion references another session by identity.
-	app.Press("text:Inspect the demo")
+	app.Press("id:sidebar-quick-" + sessions[0].ID)
 	app.WaitFor("id:chat-more", 3*time.Second)
 	app.Type("id:session-composer", "Compare with @Background")
 	app.WaitFor("text:@Background task: list the TODO comments", 3*time.Second)
@@ -304,7 +308,7 @@ func ComposerPromptLinks(t *testing.T) {
 	app.Clear("id:session-composer")
 
 	// A sent message's menu copies a prompt link for it.
-	app.Press("text:Inspect the demo")
+	app.Press("id:sidebar-quick-" + sessions[0].ID)
 	app.WaitFor("id:chat-more", 3*time.Second)
 	app.RightClick("id:user-message >> nth=0 >> text:/Inspect the demo workspace/")
 	app.Press("id:message-copy-prompt-link")

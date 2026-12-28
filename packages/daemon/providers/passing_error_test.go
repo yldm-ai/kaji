@@ -18,6 +18,14 @@ func TestIsPassingError(t *testing.T) {
 		"stream disconnected before completion: error sending request":                                                                                                                true,
 		"exceeded retry limit, last status: 429 Too Many Requests. Try again later. If this keeps happening, check your provider's rate limits.":                                      true,
 		`Post "https://api.example.com/v1/messages": dial tcp: lookup api.example.com: no such host`:                                                                                  true,
+		"cannot connect to model":                                                                                                                                                     true,
+		"Claude Code could not reach the model":                                                                                                                                       true,
+		"failed to connect to upstream model endpoint":                                                                                                                                true,
+		"unable to connect to api.anthropic.com":                                                                                                                                      true,
+		"model service could not be reached":                                                                                                                                          true,
+		"RESOURCE_EXHAUSTED: quota exceeded for model":                                                                                                                                true,
+		"ResourceExhausted: too many requests":                                                                                                                                        true,
+		"error: too_many_requests":                                                                                                                                                    true,
 
 		"API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)":             false,
 		"Failed to authenticate. API Error: 401 Service unavailable":                                        false,
@@ -51,6 +59,22 @@ func TestIsRefusedError(t *testing.T) {
 	} {
 		if got := IsRefusedError(text); got != want {
 			t.Errorf("IsRefusedError(%.90q) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+func TestIsConnectionRefusedError(t *testing.T) {
+	for text, want := range map[string]bool{
+		"API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)": true,
+		"dial tcp 127.0.0.1:47311: connect: connection refused":                                 true,
+		"upstream failed with ECONNREFUSED":                                                     true,
+		"API Error: 401 Connection refused":                                                     false,
+		"XECONNREFUSED":                                                                         false,
+		"API Error: 529 Overloaded":                                                             false,
+		"":                                                                                      false,
+	} {
+		if got := IsConnectionRefusedError(text); got != want {
+			t.Errorf("IsConnectionRefusedError(%.90q) = %v, want %v", text, got, want)
 		}
 	}
 }

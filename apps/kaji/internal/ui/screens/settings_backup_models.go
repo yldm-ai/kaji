@@ -23,7 +23,10 @@ func settingsBackupModels(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return app.DaemonConfig.Get().BackupModels
 	}, slices.Equal).Get
-	return core.Show{When: func() bool { return app.ServerInfo.Get().Features.BackupModels }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool {
+		f := app.ServerInfo.Get().Features
+		return f.BackupModels || f.ProviderFallback
+	}, Then: func(cx *core.Scope) core.Node {
 		allOptions := core.NewMemoFunc(cx, func() []ui.Option[string] {
 			provs := app.Providers.Get()
 			total := 0
@@ -92,26 +95,41 @@ func settingsBackupModels(cx *core.Scope, app *state.AppState) core.Node {
 			TitleFunc:  func() string { return locales.BackupModelsTitle(cx) },
 			FooterFunc: func() string { return locales.BackupModelsHint(cx) },
 			Children: []core.Node{
-				core.Each(list, protocol.BackupModel.String, func(cx *core.Scope, item func() protocol.BackupModel, index func() int) core.Node {
-					return backupModelRow(cx, app, item, index, list)
-				}),
-				settingItem(cx, app, "backup-models.add", motion.FormRow{
-					TitleFunc: func() string { return locales.BackupModelsAdd(cx) },
-					Control: motion.Select[string]{
-						TestID:          "settings-backup-models-add",
-						LabelFunc:       func() string { return locales.BackupModelsAdd(cx) },
-						PlaceholderFunc: func() string { return locales.MetadataModelPlaceholder(cx) },
-						Value:           func() string { return "" },
-						Searchable:      true,
-						Disabled:        func() bool { return len(list()) >= protocol.MaxBackupModels },
-						OptionsFunc:     availableOptions.Get,
-						OnChange: func(v string) {
-							if b := backupModelOf(v); b.Provider != "" {
-								app.SetBackupModels(append(slices.Clone(app.DaemonConfig.GetUntracked().BackupModels), b))
-							}
+				core.Show{When: func() bool { return app.ServerInfo.Get().Features.ProviderFallback }, Then: func(cx *core.Scope) core.Node {
+					return settingItem(cx, app, "backup-models.provider-fallback", motion.FormRow{
+						TitleFunc:  func() string { return locales.ProviderFallbackTitle(cx) },
+						DetailFunc: func() string { return locales.ProviderFallbackDetail(cx) },
+						Control: motion.Switch{
+							TestID:   "settings-provider-fallback-switch",
+							Checked:  func() bool { return app.ConfigKnown() && app.DaemonConfig.Get().ProviderFallback },
+							OnChange: app.SetProviderFallback,
 						},
-					},
-				}),
+					})
+				}},
+				core.Show{When: func() bool { return app.ServerInfo.Get().Features.BackupModels }, Then: func(cx *core.Scope) core.Node {
+					return core.Group{
+						core.Each(list, protocol.BackupModel.String, func(cx *core.Scope, item func() protocol.BackupModel, index func() int) core.Node {
+							return backupModelRow(cx, app, item, index, list)
+						}),
+						settingItem(cx, app, "backup-models.add", motion.FormRow{
+							TitleFunc: func() string { return locales.BackupModelsAdd(cx) },
+							Control: motion.Select[string]{
+								TestID:          "settings-backup-models-add",
+								LabelFunc:       func() string { return locales.BackupModelsAdd(cx) },
+								PlaceholderFunc: func() string { return locales.MetadataModelPlaceholder(cx) },
+								Value:           func() string { return "" },
+								Searchable:      true,
+								Disabled:        func() bool { return len(list()) >= protocol.MaxBackupModels },
+								OptionsFunc:     availableOptions.Get,
+								OnChange: func(v string) {
+									if b := backupModelOf(v); b.Provider != "" {
+										app.SetBackupModels(append(slices.Clone(app.DaemonConfig.GetUntracked().BackupModels), b))
+									}
+								},
+							},
+						}),
+					}
+				}},
 			},
 		}
 	}}
