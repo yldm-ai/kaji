@@ -112,6 +112,8 @@ func TestTabletListIsDraggedWiderAndNarrower(t *testing.T) {
 	app, s := startRoot(t, nsgotest.Size(1024, 768), nsgotest.Idiom(core.IdiomTablet))
 	app.Post(func() { s.UsageOpen.Set(true) })
 	app.WaitFor("id:usage-modal", 3*time.Second)
+	// The page slides in.
+	app.Advance(time.Second)
 	width := func() core.Points {
 		t.Helper()
 		app.Settle()
