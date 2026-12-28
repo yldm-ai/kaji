@@ -175,7 +175,7 @@ func RowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 						}
 						return locales.InboxMarkDone(cx)
 					},
-					Disabled: func() bool { return !sh.IsCompleted(item().ID) && !sh.CanComplete(item().ID) },
+					Disabled: func() bool { return !sh.CanToggleDone(item().ID) },
 					Icon:     lucide.Check,
 					OnSelect: func() {
 						if sh.IsCompleted(item().ID) {

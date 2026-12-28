@@ -16,7 +16,7 @@ var (
 		reflect.TypeOf(protocol.CICheck{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.ForgeInfo{}).NumField() == 6
 	checkoutStatusEventFastDecode = reflect.TypeOf(protocol.CheckoutStatusEvent{}).NumField() == 2 && checkoutStatusFastDecode
-	workspaceFastDecode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 42 && checkoutStatusFastDecode
+	workspaceFastDecode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 43 && checkoutStatusFastDecode
 	sessionSnapshotFastDecode     = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
@@ -1042,6 +1042,12 @@ func parseFastWorkspace(data []byte, out *protocol.Workspace) bool {
 				return false
 			}
 			w.SnoozedUntil, i = t, n
+		case "doneMark":
+			val, n, ok := scanFastJSONString(data, i)
+			if !ok {
+				return false
+			}
+			w.DoneMark, i = arena.copyJSON(val), n
 		case "comment":
 			val, n, ok := scanFastJSONString(data, i)
 			if !ok {

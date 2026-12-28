@@ -1861,6 +1861,7 @@ func (s *AppState) refreshAll(done func()) {
 				s.Shell.hostLoaded()
 				if agErr == nil && wsErr == nil {
 					s.listedFrom = cl
+					s.Shell.carryDoneMarks()
 				}
 			}
 			switch {
