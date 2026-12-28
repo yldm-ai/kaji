@@ -224,7 +224,7 @@ func TestPhoneSearchInJapanese(t *testing.T) {
 func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
 	// These rows wait for a connected computer, or for a choice or data that brings them up.
 	waits := func(id string) bool {
-		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "general.archive-finished", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.certificates", "daemon.storage", "skills.repository", "worktrees.folder", "worktrees.branch-prefix", "worktrees.base", "worktrees.push", "prompts.quick-replies", "metadata.suggest-replies", "hosts.addresses", "general.computer-use-asks"}, id)
+		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "general.archive-finished", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.certificates", "voice.key", "session-tools.pictures", "plugins.directory", "daemon.storage", "skills.repository", "worktrees.folder", "worktrees.branch-prefix", "worktrees.base", "worktrees.push", "prompts.quick-replies", "metadata.suggest-replies", "hosts.addresses", "general.computer-use-asks"}, id)
 	}
 	more, _ := startHosts(t, nil, MoreScreen)
 	finds := searchSettings(more)
