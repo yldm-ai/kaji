@@ -65,7 +65,7 @@ func (s *AppState) HostStart() protocol.SessionConfig {
 // draftWithItsAgent sets the new session's draft of the selected workspace up with the agent it runs on unless the user picks another, that of the bot who gets it or of the project, and reports whether there is one.
 func (s *AppState) draftWithItsAgent() bool {
 	own := s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked())
-	if b := core.Untracked(s.Scope, s.Bots.SessionBot); b != nil && !projectAgentFirst(b, own) {
+	if b := core.Untracked(s.Scope, func() *protocol.Bot { return s.Bots.ProjectBot(s.Bots.WorkspaceProjectID()) }); b != nil && !projectAgentFirst(b, own) {
 		if p := s.ProviderByID(b.Provider); p != nil {
 			s.draftChosen = false
 			s.ComposerMode.Set("")

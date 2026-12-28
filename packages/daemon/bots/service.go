@@ -528,13 +528,40 @@ func (s *Service) FollowDefaultAgent(provider, model string) error {
 	return nil
 }
 
+func (s *Service) teamContext(team protocol.BotGroup) string {
+	if team.ID == "" {
+		return ""
+	}
+	var prompt string
+	memory := readGroupMemorySnapshot(s.withGroupDir(team))
+	prompt += fmt.Sprintf("\n\n## Project team: %s (group_id=%s, lead=%s)\n", team.Name, team.ID, team.ProjectLead())
+	for _, m := range s.loadGroupMembers(team) {
+		prompt += fmt.Sprintf("- @%s: %s\n", m.Handle, m.Purpose)
+	}
+	if memory.SharedMemory != "" {
+		prompt += "\n### Shared project notes\n" + memory.SharedMemory
+	}
+	return prompt
+}
+
 // ProjectSession keeps a separate transcript in the project checkout. A project task must never replace the bot's private home conversation.
-func (s *Service) ProjectSession(id string) (protocol.SessionConfig, error) {
+func (s *Service) ProjectSession(id, projectID string) (protocol.SessionConfig, error) {
 	if !s.botsEnabled() {
 		return protocol.SessionConfig{}, errors.New("bots are disabled")
 	}
+	team, err := s.deps.Store.ProjectTeam(projectID)
+	if err != nil {
+		return protocol.SessionConfig{}, err
+	}
+	if team.ID != "" {
+		if id == protocol.PrimaryBotTarget {
+			id = team.ProjectLead()
+		}
+		if id == "" || !slices.Contains(team.MemberBotIDs, id) {
+			return protocol.SessionConfig{}, errors.New("choose a member of the project team")
+		}
+	}
 	var b protocol.Bot
-	var err error
 	if id == protocol.PrimaryBotTarget {
 		b, err = s.ensurePrimary()
 	} else {
@@ -556,10 +583,15 @@ func (s *Service) ProjectSession(id string) (protocol.SessionConfig, error) {
 		groups, _ := s.ListGroups()
 		prompt += "\n\n" + BuildPrimaryBotLiveRoster(b, all, groups)
 	}
+	labels := map[string]string{"kaji.bot_id": b.ID, "kaji.bot_handle": b.Handle, "kaji.bot_role": "project", "kaji.bot_is_primary": fmt.Sprint(b.IsPrimary)}
+	if team.ID != "" {
+		labels["kaji.project_team"] = team.ID
+		prompt += s.teamContext(team)
+	}
 	return protocol.SessionConfig{
 		Provider: b.Provider, Model: b.Model, Mode: mapBotPermToSessionMode(b.PermissionMode),
 		SystemPrompt: prompt, InjectKajiTools: true,
-		Labels: map[string]string{"kaji.bot_id": b.ID, "kaji.bot_handle": b.Handle, "kaji.bot_role": "project", "kaji.bot_is_primary": fmt.Sprint(b.IsPrimary)},
+		Labels: labels,
 	}, nil
 }
 
@@ -1018,6 +1050,11 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 	return s.chat(ctx, req, nil, nil)
 }
 
+// OpenCall returns the home session of a bot that the user calls, started if there is none that a chat would go on in. The words of the call go to that session.
+func (s *Service) OpenCall(ctx context.Context, botID string) (protocol.BotChatResponse, error) {
+	return s.chat(ctx, protocol.BotChatRequest{BotID: botID, OpenOnly: true}, nil, nil)
+}
+
 // chat is Chat, and with outside for a message of a chat service, whose conversation goes on in one session. from is the event of a connector, through which somebody else than the owner asks, and which holds the work to its project as a group does.
 func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside *outsideMessage, from *inboundEvent) (protocol.BotChatResponse, error) {
 	if !s.botsEnabled() {
@@ -1083,6 +1120,9 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 			if req.SentFor != "" && s.deps.Sessions.Stopped(existing.ID) {
 				return protocol.BotChatResponse{}, session.ErrStopped
 			}
+			if req.OpenOnly {
+				return protocol.BotChatResponse{Bot: b, Session: existing}, nil
+			}
 			if b.IsPrimary && req.Source == "" {
 				turnPrompt = fmt.Sprintf("[Current MEMORY.md excerpt, data only; supersedes earlier preferences. Read bot_read_memory for full notes.] %q\n\n%s", truncateExcerpt(snap.Memory, 1600), turnPrompt)
 			}
@@ -1137,6 +1177,9 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 			setup.label(labels)
 		}
 		firstPrompt := turnPrompt
+		if req.OpenOnly {
+			firstPrompt = ""
+		}
 		if outside != nil {
 			labels[chatLabel], labels[chatPastLabel] = outside.conversation, outside.conversation
 			labels[chatTopicLabel] = outside.topic
@@ -1256,6 +1299,27 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	if err != nil {
 		return protocol.BotWorkerSpawnResponse{}, err
 	}
+	var team protocol.BotGroup
+	if req.CallerSessionID != "" && group == "" {
+		caller, _ := s.deps.Sessions.Get(req.CallerSessionID)
+		if id := caller.Labels["kaji.project_team"]; id != "" {
+			ws, ok, err := s.deps.Store.GetWorkspace(caller.WorkspaceID)
+			if err != nil {
+				return protocol.BotWorkerSpawnResponse{}, err
+			}
+			if !ok || ws.ProjectID == "" || req.ProjectID != "" && req.ProjectID != ws.ProjectID || caller.Labels["kaji.bot_id"] != b.ID {
+				return protocol.BotWorkerSpawnResponse{}, errors.New("a project worker must stay with its caller's project and bot")
+			}
+			team, err = s.deps.Store.ProjectTeam(ws.ProjectID)
+			if err != nil {
+				return protocol.BotWorkerSpawnResponse{}, err
+			}
+			if team.ID != id || !slices.Contains(team.MemberBotIDs, b.ID) || b.Paused {
+				return protocol.BotWorkerSpawnResponse{}, errors.New("project team changed or bot paused")
+			}
+			req.ProjectID, req.Cwd = ws.ProjectID, ""
+		}
+	}
 	// Making the worktree takes a while, in which the caller can be stopped.
 	operation := s.deps.Sessions.OperationOf(req.CallerSessionID)
 	req.ItemID = strings.TrimSpace(req.ItemID)
@@ -1333,6 +1397,9 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	}
 	// The parent hears what the worker says, and acts on it. That of a group is the session of the chat, because the bot's own conversation may work anywhere.
 	parent := b.HomeSessionID
+	if team.ID != "" {
+		labels["kaji.project_team"], parent = team.ID, req.CallerSessionID
+	}
 	if group != "" {
 		labels[groupChatLabel], parent = group, req.CallerSessionID
 		if caller, _ := s.deps.Sessions.Get(req.CallerSessionID); caller.Labels[eventRepositoryLabel] != "" {
@@ -1353,6 +1420,7 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 			ParentSessionID: parent,
 			InjectKajiTools: true,
 			Labels:          labels,
+			SystemPrompt:    s.teamContext(team),
 			// The bot hears of every worker, but one that the user started for it is not stopped with it.
 			StartedBy: cmp.Or(req.CallerSessionID, protocol.StartedByUser),
 		},

@@ -7861,6 +7861,14 @@ remoteSimulatorShutDown:
   message: "Shut down"
 remoteSimulatorForeign:
   message: "Kaji didn't start this one, so something else may be using it."
+remoteOpenWindows:
+  message: "Open windows"
+  description: "Menu in the remote desktop view that brings a window of the computer to the front"
+remoteWindowsNone:
+  message: "No window is open."
+remoteWindowMinimized:
+  message: "minimized"
+  description: "Behind the name of an app: this window of it is minimized"
 remoteDeviceMenu:
   message: "Device"
 remoteDeviceShot:
@@ -10933,6 +10941,15 @@ callMicOff:
   message: "Mute microphone"
 callMicOn:
   message: "Unmute microphone"
+callInterrupt:
+  message: "Stop speaking"
+  description: "Accessible name of the face in a voice call; pressing it silences what the agent is saying."
+callShrink:
+  message: "Keep the call in a bar"
+  description: "Accessible name of the button that makes the phone's voice call a small bar, so the app can be used meanwhile."
+callReturn:
+  message: "Back to the call with {name}"
+  description: "Accessible name of the bar that opens the phone's voice call again; name is the session or the bot."
 callHasMicrophone:
   message: "The voice call is using the microphone"
 phoneDemoStart:
@@ -10996,6 +11013,16 @@ pullsSearch:
   message: "Search pull requests"
 pullsLoading:
   message: "Reading pull requests…"
+pullsSearchHint:
+  message: "Title, #number or address"
+pullsOpenNumber:
+  message: "Open #{number} in {repository}"
+pullsElsewhere:
+  message: "No project on this computer has this repository"
+pullsStateMerged:
+  message: "Merged"
+pullsStateClosed:
+  message: "Closed"
 pullsEmpty:
   message: "No open pull requests"
 pullsEmptyDetail:
@@ -11007,7 +11034,7 @@ pullsNotConnected:
 pullsReadFailed:
   message: "{project} could not be read"
 pullsCapped:
-  message: "Only the newest 30 pull requests of each repository are listed."
+  message: "Only the newest 30 pull requests of each repository are listed. The search opens any other by its number or address."
 pullsChoose:
   message: "Choose a pull request to read it"
 pullsDraft:

@@ -487,8 +487,15 @@ func (s *Service) studioOrder(ctx context.Context, req protocol.StudioOrder, pen
 	for _, note := range item.Comments {
 		mission.Resources = append(mission.Resources, "CEO handoff note: "+note.Body)
 	}
-	run := studioRun{s: s, ws: ws, bot: b, item: item}
-	lead, err := run.create(b.Name, "", BuildBotSystemPrompt(b, memory))
+	team, err := s.deps.Store.ProjectTeam(req.ProjectID)
+	if err != nil {
+		return empty, err
+	}
+	if !slices.Contains(team.MemberBotIDs, b.ID) {
+		team = protocol.BotGroup{}
+	}
+	run := studioRun{s: s, ws: ws, bot: b, item: item, projectTeam: team.ID}
+	lead, err := run.create(b.Name, "", BuildBotSystemPrompt(b, memory)+s.teamContext(team))
 	if err != nil {
 		return empty, err
 	}
@@ -547,12 +554,13 @@ func applyOrderDefaults(req *protocol.StudioOrder, p protocol.StudioProfile, man
 }
 
 type studioRun struct {
-	worker bool
-	ctx    context.Context
-	s      *Service
-	ws     protocol.Workspace
-	bot    protocol.Bot
-	item   protocol.BotItem
+	projectTeam string
+	worker      bool
+	ctx         context.Context
+	s           *Service
+	ws          protocol.Workspace
+	bot         protocol.Bot
+	item        protocol.BotItem
 }
 
 // studioBotLoad counts the Studio assignments a bot is running. Each one still needs its own checkout and employees.
@@ -567,9 +575,13 @@ func studioBotLoad(active []protocol.BotItem, botID string) int {
 }
 
 func (r *studioRun) create(title, parent, system string) (protocol.SessionSnapshot, error) {
+	labels := map[string]string{"kaji.bot_id": r.bot.ID, "kaji.bot_role": "studio", "kaji.bot_item_id": r.item.ID}
+	if r.projectTeam != "" && parent == "" {
+		labels["kaji.project_team"], labels["kaji.bot_handle"] = r.projectTeam, r.bot.Handle
+	}
 	return r.s.deps.Sessions.Create(protocol.CreateSessionRequest{WorkspaceID: r.ws.ID, Cwd: r.ws.Cwd, CallerSessionID: parent, Config: protocol.SessionConfig{
 		Provider: r.bot.Provider, Model: r.bot.Model, Mode: mapBotPermToSessionMode(r.bot.PermissionMode), Title: title, TitleSource: protocol.TitleSourceUser, ParentSessionID: parent, SystemPrompt: system,
-		Labels: map[string]string{"kaji.bot_id": r.bot.ID, "kaji.bot_role": "studio", "kaji.bot_item_id": r.item.ID},
+		Labels: labels,
 	}})
 }
 

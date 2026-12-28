@@ -12,6 +12,10 @@ Team comes first on both devices. A host that advertises BotSessions accepts an 
 
 A conversation without a project uses the bot's own chat. For a project the client saves the bot ID with the dispatch or queued first message. The daemon reads the bot's settings and memory after checking the creation receipt. A new session carries the bot's identity and tools into the checkout, leaving its home thread alone. Later messages address the session they came from.
 
+A project can name one existing group as its team. Its lead takes new requests unless the sender chooses a member. The host resolves the team again at dispatch, checks membership and adds the group memory to the session. Board assignments and delegated work keep the same project boundary. A project without a team keeps the computer's primary bot.
+
+The group shows one task per workspace. Only sessions tagged with that group count. An idle delivery awaiting review can be accepted there. A card, a Studio run or delegated work keeps its existing review process.
+
 ## Alternatives considered
 
 - Reusing the home session for every task would put unrelated checkouts in one transcript.
@@ -22,6 +26,10 @@ A conversation without a project uses the bot's own chat. For a project the clie
 
 Bot identity belongs to the connected computer. Automatic placement on another computer and parallel model comparisons keep their own dispatch paths. A host without the capability keeps its provider picker. A request that already names a bot fails on an incompatible host.
 
+Changing the group does not rewrite a conversation. Memory belongs to the group and follows it when the owner links it to another project.
+
 ## Verification
 
 TestPhoneBotSessions covers simultaneous joins, an owner change, a project and a second conversation in it. TestProjectSessionUsesBotContext checks instructions, tools and paused bots. TestSessionRecipientStaysWithReceipt checks recovery after changing recipients. MobileNewTask and HomeTriage check the bot identity on the host after sending from each layout.
+
+TestProjectTeamBoundary checks project ownership and member access. TestProjectTeamBoardAndWorker follows a board assignment into delegated work. TestProjectTeamDispatch and TestProjectTeamPhone cover recipient changes. TestProjectTeamTasks checks which deliveries can be accepted. BotGroupChatVisual links a project and accepts a delivery from the group.

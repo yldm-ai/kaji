@@ -177,6 +177,8 @@ func TestKajiClaudeLiveReply(t *testing.T)           { chat.ClaudeLiveReply(t) }
 func TestKajiClaudeLiveFile(t *testing.T)            { chat.ClaudeLiveFile(t) }
 
 func TestKajiVoiceCall(t *testing.T)                  { chat.VoiceCall(t) }
+func TestKajiBotCall(t *testing.T)                    { chat.BotCall(t) }
+func TestKajiPhoneBotCall(t *testing.T)               { chat.PhoneBotCall(t) }
 func TestKajiVoiceCallLight(t *testing.T)             { chat.VoiceCallLight(t) }
 func TestKajiVoiceCallSignedOut(t *testing.T)         { chat.VoiceCallSignedOut(t) }
 func TestKajiVoiceCallWithoutMicrophone(t *testing.T) { chat.VoiceCallWithoutMicrophone(t) }
@@ -257,6 +259,7 @@ func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 func TestRemoteDesktopEncoderFails(t *testing.T)     { hosts.RemoteDesktopEncoderFails(t) }
 func TestRemoteDesktopShowsDevice(t *testing.T)      { hosts.RemoteDesktopShowsDevice(t) }
 func TestRemoteDesktopStartsSimulators(t *testing.T) { hosts.RemoteDesktopStartsSimulators(t) }
+func TestRemoteDesktopShowsWindows(t *testing.T)     { hosts.RemoteDesktopShowsWindows(t) }
 func TestRemoteDesktopSettingsSwitch(t *testing.T)   { hosts.RemoteDesktopSettingsSwitch(t) }
 func TestRemoteDesktopGrants(t *testing.T)           { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
