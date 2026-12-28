@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"runtime"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -74,6 +76,21 @@ func BrowserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks Brows
 		}
 	}
 	return core.View{
+		// The side buttons of a mouse turn the pages of the site, not those of the app around it.
+		OnAuxClick: func(e core.AuxClickEvent) {
+			if e.Button != core.MouseButtonBack && e.Button != core.MouseButtonForward {
+				return
+			}
+			e.StopPropagation()
+			if runtime.GOOS == "windows" {
+				return // WebView2 has gone there by itself.
+			}
+			if e.Button == core.MouseButtonBack {
+				ref.GoBack()
+			} else {
+				ref.GoForward()
+			}
+		},
 		Style: core.Style{
 			Position: core.Absolute,
 			Top:      core.Pt(0),
