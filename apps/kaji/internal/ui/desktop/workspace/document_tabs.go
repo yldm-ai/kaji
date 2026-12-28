@@ -209,12 +209,14 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState, compact func() bool, v
 	}}
 	if app.Workbench() {
 		items = append(items, core.Show{When: func() bool { return open.Get() && len(visible()) > 1 }, Then: func(cx *core.Scope) core.Node {
-			return motion.Submenu{TestID: "tab-list", Icon: lucide.List, Text: locales.NavSessions(cx), Back: locales.ShellBack(cx), Children: []core.Node{
+			return core.Group{
+				ui.MenuSeparator{},
 				core.EachFunc(visible, func(s protocol.SessionSnapshot) string { return s.ID }, workspace.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
 					id := item().ID
 					return motion.MenuItem{TestID: "tab-list-" + id, TextFunc: func() string { return tabTitle(item()) }, Checked: func() bool { return app.SelectedSessionID.Get() == id }, OnSelect: func() { open.Set(false); app.SelectSession(id); app.OpenPane(state.PaneChat) }}
 				}),
-			}}
+				ui.MenuSeparator{},
+			}
 		}})
 	}
 	items = append(items, core.Show{When: func() bool { return app.ActivePane.Get() != state.PaneChat }, Then: func(cx *core.Scope) core.Node {

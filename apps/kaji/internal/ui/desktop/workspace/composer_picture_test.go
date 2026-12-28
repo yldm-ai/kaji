@@ -46,7 +46,7 @@ func TestComposerShowsPicturesAsThumbnails(t *testing.T) {
 				return core.View{TestID: att.Name, Children: []core.Node{workspace.ComposerAttachmentChip(cx, s, "/work", att, func() { opened = att.Name }, func() { s.RemovePendingAttachment(att) })}}
 			}),
 		}}
-	}, nsgotest.Size(900, 100))
+	}, nsgotest.Size(900, 100), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
 	app.Post(func() { s.PendingAttachments.Set([]protocol.SessionAttachment{harbor, notes, tower, gone}) })
 	app.Settle()
 	for name, want := range map[string]bool{"harbor.png": true, "tower.png": true, "notes.txt": false, "gone.png": false} {
@@ -57,7 +57,10 @@ func TestComposerShowsPicturesAsThumbnails(t *testing.T) {
 
 	app.Press("id:harbor.png >> label:Remove attachment")
 	app.Settle()
-	if left := s.PendingAttachments.GetUntracked(); len(left) != 3 || left[1] != tower {
+	var left []protocol.SessionAttachment
+	app.Post(func() { left = s.PendingAttachments.GetUntracked() })
+	app.Settle()
+	if len(left) != 3 || left[1] != tower {
 		t.Fatalf("left %+v", left)
 	}
 	if opened != "" {
@@ -124,7 +127,7 @@ func TestComposerWarnsOfUnseenPictures(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		return workspace.PicturesUnseen(cx, s, s.PendingAttachments.Get)
-	}, nsgotest.Size(500, 60))
+	}, nsgotest.Size(500, 60), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
 	app.Post(func() {
 		s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: protocol.KajiAgentProviderID, Enabled: true, Status: protocol.ProviderStatusReady, Models: []protocol.AgentModelDefinition{
 			{ID: "blind", Label: "Blind", Pictures: &no}, {ID: "seeing", Label: "Seeing", Pictures: &yes}, {ID: "unheard", Label: "Unheard"},

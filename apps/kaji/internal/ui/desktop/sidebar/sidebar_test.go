@@ -211,7 +211,7 @@ func TestWaitingWorkspaceKeepsItsName(t *testing.T) {
 		s.Shell.SidebarShowBranch.Set(true)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, nsgotest.Size(248, 780), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, Locale: "en"}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Settle()
 	app.Screenshot("sidebar/waiting")
 	if says := app.Find("id:ws-activity-ws-0001").Text; says != "Waiting for 30 sessions" {

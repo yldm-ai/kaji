@@ -352,10 +352,14 @@ func TestDesktopWritingAndResume(t *testing.T) {
 	if got := app.Find(input).Text; got != "**Ship the release**" {
 		t.Fatalf("formatted draft %q", got)
 	}
+	frame := app.Find("id:writing-tools").WindowFrame()
 	app.Press("id:writing-preview")
 	app.Settle()
 	app.Find("id:writing-rendered")
 	app.Screenshot("writing/preview")
+	if got := app.Find("id:writing-tools").WindowFrame(); got != frame {
+		t.Fatalf("preview moved toolbar from %v to %v", frame, got)
+	}
 	app.Press("id:writing-source")
 	app.Settle()
 	if got := app.Find(input).Text; got != "**Ship the release**" {

@@ -105,40 +105,49 @@ func writingDesk(cx *core.Scope, app *state.AppState, large *workspace.LargeEdit
 		}
 		return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 2}, Children: controls}
 	}
-	toggle := func(cx *core.Scope) core.Node {
+	// Keep both rows in layout, including wrapped actions and attachment chips, so the conversation stays put in preview.
+	sourceStyle := func() core.Style {
 		if preview.Get() {
-			cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, source)
-			return motion.Action{TestID: "writing-source", TextFunc: func() string { return locales.EditorViewSource(cx) }, Icon: lucide.Code, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: source}
+			return core.Style{Visibility: core.VisibilityHidden}
 		}
-		return motion.Action{TestID: "writing-preview", TextFunc: func() string { return locales.EditorViewPreview(cx) }, Icon: lucide.Eye, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { editor.Blur(); preview.Set(true) }}
+		return core.Style{}
 	}
+	fill := core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}
 	return core.Group{
 		core.Show{When: large.Expanded, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "writing-tools", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(3, 4)}, Children: []core.Node{
-				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
-					core.Show{When: preview.Get, Then: func(cx *core.Scope) core.Node {
-						return theme.Textf(func() string { return locales.EditorViewPreview(cx) }, 13, ui.Medium, colors.Muted)
-					}, Else: tools},
+			row := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(3, 4)}
+			return core.View{TestID: "writing-tools", Children: []core.Node{
+				core.View{Style: row, StyleFunc: sourceStyle, Children: []core.Node{
+					core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{tools(cx)}},
+					motion.Action{TestID: "writing-preview", TextFunc: func() string { return locales.EditorViewPreview(cx) }, Icon: lucide.Eye, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { editor.Blur(); preview.Set(true) }},
 				}},
-				core.Dynamic(toggle),
-			}}
-		}},
-		core.Show{When: preview.Get, Then: func(cx *core.Scope) core.Node {
-			return core.Scroll{TestID: "writing-rendered", Style: core.Style{CornerRadius: 12, BorderWidth: 1}, StyleFunc: func() core.Style {
-				return core.Style{Height: core.Pt(composer.EditorHeight() + 50), Background: colors.Surface(), BorderColor: colors.Line()}
-			}, Children: []core.Node{
-				core.View{Style: core.Style{Padding: core.All(16)}, Children: []core.Node{
-					core.Dynamic(func(cx *core.Scope) core.Node {
-						return ui.TextView{Markdown: app.ComposerDraft.Get(), Selectable: true}
-					}),
+				core.Show{When: preview.Get, Then: func(cx *core.Scope) core.Node {
+					cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, source)
+					header := fill
+					header.Direction, header.AlignItems, header.Padding = row.Direction, row.AlignItems, row.Padding
+					header.JustifyContent = core.JustifySpaceBetween
+					return core.View{Style: header, Children: []core.Node{
+						theme.Textf(func() string { return locales.EditorViewPreview(cx) }, 13, ui.Medium, colors.Muted),
+						motion.Action{TestID: "writing-source", TextFunc: func() string { return locales.EditorViewSource(cx) }, Icon: lucide.Code, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: source},
+					}}
 				}},
 			}}
 		}},
-		core.View{StyleFunc: func() core.Style {
-			if preview.Get() {
-				return core.Style{Display: core.DisplayNone}
-			}
-			return core.Style{}
-		}, Children: []core.Node{composer}},
+		core.View{Children: []core.Node{
+			core.View{TestID: "writing-input", StyleFunc: sourceStyle, Children: []core.Node{composer}},
+			core.Show{When: preview.Get, Then: func(cx *core.Scope) core.Node {
+				box := fill
+				box.CornerRadius, box.BorderWidth = 12, 1
+				return core.Scroll{TestID: "writing-rendered", Style: box, StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface(), BorderColor: colors.Line()}
+				}, Children: []core.Node{
+					core.View{Style: core.Style{Padding: core.All(16)}, Children: []core.Node{
+						core.Dynamic(func(cx *core.Scope) core.Node {
+							return ui.TextView{Markdown: app.ComposerDraft.Get(), Selectable: true}
+						}),
+					}},
+				}}
+			}},
+		}},
 	}
 }
