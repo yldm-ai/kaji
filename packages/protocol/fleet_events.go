@@ -35,7 +35,7 @@ const (
 	HookCloudDestroyed     = "cloud.destroyed"      // the machine is gone and costs nothing more
 	HookCloudDestroyFailed = "cloud.destroy_failed" // the machine could not be destroyed and goes on costing money
 	HookCloudPaused        = "cloud.paused"         // the machine is stopped until the budget allows it to go on
-	HookCloudBudget        = "cloud.budget"         // the nodes of a provider used up a part of its budget of the day, or cost more than cloud_pool.daily_alert_usd
+	HookCloudBudget        = "cloud.budget"         // the nodes of an account used up a part of its budget of the day, or cost more than cloud_pool.daily_alert_usd
 
 	HookDaemonUpdateStarted = "daemon.update_started" // the daemon downloads a newer version of itself; rollout.host_rolled or rollout.host_failed says how it ends
 	HookDaemonUpdateFailed  = "daemon.update_failed"  // the newer version could not be downloaded or checked
@@ -58,7 +58,7 @@ var FleetEventTypes = []string{
 	HookAuthIssued, HookAuthRevoked, HookAuthExpiring, HookAuthExpired,
 }
 
-// CloudBudgetSteps are the parts of a provider's daily budget, in percent, that cloud.budget is sent for, once a day each.
+// CloudBudgetSteps are the parts of an account's daily budget, in percent, that cloud.budget is sent for, once a day each.
 var CloudBudgetSteps = []int{50, 80, 100}
 
 // HookSwarm is the task or the swarm of an event.
@@ -104,9 +104,11 @@ type HookProvider struct {
 	Error string `json:"error,omitempty"`
 }
 
-// HookCloud is a cloud node, or on cloud.budget a provider of them.
+// HookCloud is a cloud node, or on cloud.budget an account that has them.
 type HookCloud struct {
-	Provider     string `json:"provider"`
+	Provider string `json:"provider"`
+	// Account is the named account at the provider; it is left out for the default one.
+	Account      string `json:"account,omitempty"`
 	NodeID       string `json:"nodeId,omitempty"`
 	Name         string `json:"name,omitempty"`
 	Region       string `json:"region,omitempty"`
@@ -124,7 +126,7 @@ type HookCloud struct {
 	Missing string `json:"missing,omitempty"`
 	// Pool says that the daemon ordered the node by itself, within the budget of the cloud pool.
 	Pool bool `json:"pool,omitempty"`
-	// Budget is the provider's, and Percent the step of CloudBudgetSteps that was crossed. Without it, cloud_pool.daily_alert_usd was.
+	// Budget is the account's, and Percent the step of CloudBudgetSteps that was crossed. Without it, cloud_pool.daily_alert_usd was.
 	Budget  *CloudBudget `json:"budget,omitempty"`
 	Percent int          `json:"percent,omitempty"`
 }
@@ -164,7 +166,7 @@ const (
 type HostDetails struct {
 	// Providers are the agents that are switched on.
 	Providers []HookProvider `json:"providers"`
-	// CloudNodes are the nodes that this daemon created, and CloudBudgets those of the providers that have or had nodes today.
+	// CloudNodes are the nodes that this daemon created, and CloudBudgets those of the accounts that have or had nodes today.
 	CloudNodes   []CloudNode `json:"cloudNodes,omitempty"`
 	CloudBudgets []HookCloud `json:"cloudBudgets,omitempty"`
 	// Queue is the new work that waits for a host, the oldest first.
@@ -568,8 +570,11 @@ func (p *HookPlacement) describe(eventType string) string {
 	return what + " got no host." + because(p.Error)
 }
 
+// Ref names the account; see CloudAccountRef.
+func (c *HookCloud) Ref() string { return CloudAccountRef(c.Provider, c.Account) }
+
 func (c *HookCloud) describe(eventType string) string {
-	node := fmt.Sprintf("The cloud node %s at %s", cmp.Or(c.Name, c.NodeID), c.Provider)
+	node := fmt.Sprintf("The cloud node %s at %s", cmp.Or(c.Name, c.NodeID), c.Ref())
 	switch eventType {
 	case HookCloudApproved:
 		how := "was approved"
@@ -605,12 +610,12 @@ func (c *HookCloud) describe(eventType string) string {
 		return node + " could not be destroyed and may go on costing money." + c.cost() + because(c.Error)
 	}
 	if c.Budget == nil {
-		return "The cloud nodes at " + c.Provider + " used a part of their budget."
+		return "The cloud nodes at " + c.Ref() + " used a part of their budget."
 	}
 	if c.Percent == 0 {
-		return fmt.Sprintf("The cloud nodes at %s cost more than the daily alert allows: %.2f of %.2f USD today.", c.Provider, c.Budget.SpentUSD, c.Budget.DailyUSD)
+		return fmt.Sprintf("The cloud nodes at %s cost more than the daily alert allows: %.2f of %.2f USD today.", c.Ref(), c.Budget.SpentUSD, c.Budget.DailyUSD)
 	}
-	return fmt.Sprintf("The cloud nodes at %s have used %d%% of the budget of today: %.2f of %.2f USD.", c.Provider, c.Percent, c.Budget.SpentUSD, c.Budget.DailyUSD)
+	return fmt.Sprintf("The cloud nodes at %s have used %d%% of the budget of today: %.2f of %.2f USD.", c.Ref(), c.Percent, c.Budget.SpentUSD, c.Budget.DailyUSD)
 }
 
 func (c *HookCloud) cost() string {
