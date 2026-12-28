@@ -120,8 +120,26 @@ func ComposerPowerTools(t *testing.T) {
 	app.WaitFor("id:assistant-message", 5*time.Second)
 	app.SelectTextRange("id:assistant-message >> nth=0", "text:/Analysis for/", 0, "text:/Analysis for/", 12)
 	app.WaitFor("id:quote-selection", 3*time.Second)
-	app.Press("id:quote-selection")
+	pressAsAMouse := func(id string) {
+		t.Helper()
+		// A target reports the clearing itself, so only headless needs it told: a press outside the selected text clears the selection before the button hears it.
+		app.Hover("id:" + id)
+		app.SelectText("id:assistant-message >> nth=0", core.Bounds{})
+		app.Settle()
+		app.Press("id:" + id)
+	}
+	pressAsAMouse("quote-selection")
 	app.WaitFor("id:composer-context-attachment-response_quote", 3*time.Second)
+	app.WaitForGone("id:quote-selection", 3*time.Second)
+
+	// The buttons stay for the pointer only: once it is elsewhere, a cleared selection takes them away.
+	app.SelectTextRange("id:assistant-message >> nth=0", "text:/Analysis for/", 0, "text:/Analysis for/", 12)
+	app.Hover("id:quote-selection")
+	app.SelectText("id:assistant-message >> nth=0", core.Bounds{})
+	app.Settle()
+	app.WaitFor("id:quote-selection", 3*time.Second)
+	app.HoverOut()
+	app.WaitForGone("id:quote-selection", 3*time.Second)
 
 	// A saved prompt that is about a selection takes the selected words to the composer.
 	app.Clear("id:session-composer")
@@ -130,7 +148,7 @@ func ComposerPowerTools(t *testing.T) {
 	}
 	app.SelectTextRange("id:assistant-message >> nth=0", "text:/Analysis for/", 0, "text:/Analysis for/", 12)
 	app.WaitFor("id:selection-prompts", 3*time.Second)
-	app.Press("id:selection-prompts")
+	pressAsAMouse("selection-prompts")
 	app.WaitFor("id:selection-prompt-plain-words", 5*time.Second)
 	app.Settle()
 	app.Screenshot("composer-power/07-selection-prompts")

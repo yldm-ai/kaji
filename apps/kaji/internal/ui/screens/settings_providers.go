@@ -56,13 +56,16 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 		failure.Set(err)
 		success.Set("")
 	}
-	// opening counts the providers the dialog showed. begin returns whether it still shows the one an action began for, as a late answer says nothing about the next.
+	// opening counts the providers the dialog showed. opened and begin return whether it still shows the one an action began for, as a late answer says nothing about the next.
 	opening := 0
+	opened := func() (still func() bool) {
+		began := opening
+		return func() bool { return opening == began }
+	}
 	begin := func(action string) (still func() bool) {
 		busy.Set(action)
 		report("")
-		began := opening
-		return func() bool { return opening == began }
+		return opened()
 	}
 	reset := func() {
 		opening++
@@ -254,14 +257,22 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 					// Adding a service leads from one form to the next, so each has its own.
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						if id := kajiAgentID.Get(); id != "" {
-							return KajiAgentServiceForm(cx, app, id, busy, report)
+							form := KajiAgentServiceForm(cx, app, id, busy, opened, report)
+							forms := core.Group{form}
+							if app.ServerInfo.Get().Features.ModelPictures {
+								forms = append(forms, pictureModelForm(cx, app, id))
+							}
+							if app.ServerInfo.Get().Features.AgentWeb {
+								forms = append(forms, agentWebForm(cx, app, id))
+							}
+							return forms
 						}
 						return core.Group{}
 					}),
 					core.Show{
 						When: isNSGoBot,
 						Then: func(cx *core.Scope) core.Node {
-							return nsgoBotForm(cx, app, providerID.GetUntracked(), busy, report)
+							return nsgoBotForm(cx, app, providerID.GetUntracked(), busy, opened, report)
 						},
 					},
 					// Adding an account leads from one sign-in to the next. A sign-in under way goes on when the list of agents changes.
@@ -271,14 +282,14 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							return core.Group{}
 						}
 						return core.Untracked(cx, func() core.Node {
-							return agentAccount(cx, app, *app.ProviderByID(id), busy, func(action string) { begin(action) }, report)
+							return agentAccount(cx, app, *app.ProviderByID(id), busy, opened, func(action string) { begin(action) }, report)
 						})
 					}),
 					core.Show{
 						When: func() bool { p := entry(); return p != nil && protocol.ProviderTakesAnother(p.Provider) },
 						Then: func(cx *core.Scope) core.Node {
 							id := providerID.GetUntracked()
-							return agentAccountForm(cx, app, id, busy, report, func(provider string) {
+							return agentAccountForm(cx, app, id, busy, opened, report, func(provider string) {
 								if providerID.GetUntracked() != id {
 									return
 								}

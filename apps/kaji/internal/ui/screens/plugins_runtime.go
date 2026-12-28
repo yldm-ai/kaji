@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -96,6 +97,7 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 	edited := map[string]bool{}
 	// loaded is whether values holds what the host has saved. Saving replaces all of it, so it waits for that.
 	loaded := core.NewSignal(cx, false)
+	unread := core.NewSignal(cx, false)
 	set := func(key string, v any) {
 		edited[key] = true
 		values.Update(func(m map[string]any) map[string]any {
@@ -107,13 +109,20 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 			return next
 		})
 	}
-	if cl := app.Client(); cl != nil {
+	load := func() {
+		cl := app.Client()
+		if cl == nil {
+			unread.Set(true)
+			return
+		}
+		unread.Set(false)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
 			vals, err := cl.GetPluginSettings(ctx, pluginID)
 			app.Scope.Post(func() {
 				if err != nil {
+					unread.Set(true)
 					app.NotifyError(err.Error())
 					return
 				}
@@ -128,6 +137,7 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 			})
 		}()
 	}
+	load()
 	valueOf := func(f protocol.PluginSettingField) any {
 		if v, ok := values.Get()[f.Key]; ok {
 			return v
@@ -147,11 +157,20 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 			if f.Type != "number" {
 				continue
 			}
-			if s, ok := out[f.Key].(string); ok {
-				if n, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil {
-					out[f.Key] = n
-				}
+			s, ok := out[f.Key].(string)
+			if !ok {
+				continue
 			}
+			if s = strings.TrimSpace(s); s == "" {
+				delete(out, f.Key)
+				continue
+			}
+			n, err := strconv.ParseFloat(s, 64)
+			if err != nil {
+				app.NotifyError(fmt.Sprintf("%s: %q", cmp.Or(f.Label, f.Key), s))
+				return
+			}
+			out[f.Key] = n
 		}
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -219,6 +238,9 @@ func pluginSettingsForm(cx *core.Scope, app *state.AppState, pluginID string, on
 	rows = append(rows, core.View{
 		Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8, Padding: core.All(12)},
 		Children: []core.Node{
+			core.Show{When: unread.Get, Then: func(cx *core.Scope) core.Node {
+				return motion.Action{TestID: "plugin-settings-retry", TextFunc: func() string { return locales.CleanupRetry(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: load}
+			}},
 			motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: onClose},
 			motion.Action{TestID: "plugin-settings-save-btn", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, Disabled: func() bool { return !loaded.Get() }, OnPress: save},
 		},
@@ -314,12 +336,15 @@ func pluginPanel(cx *core.Scope, app *state.AppState, pluginID string, panel pro
 	colors := ui.ColorsOf(cx)
 	view := core.NewSignal(cx, (*protocol.PluginView)(nil))
 	errMsg := core.NewSignal(cx, "")
-	var load func()
-	load = func() {
+	// asked counts the reads of the panel, so that a slow one does not replace what a later one showed.
+	asked := 0
+	load := func() {
 		cl := app.Client()
 		if cl == nil {
 			return
 		}
+		asked++
+		read := asked
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
@@ -329,6 +354,9 @@ func pluginPanel(cx *core.Scope, app *state.AppState, pluginID string, panel pro
 				err = decodeInto(res, &v)
 			}
 			app.Scope.Post(func() {
+				if read != asked {
+					return
+				}
 				if err != nil {
 					errMsg.Set(err.Error())
 					return
@@ -380,6 +408,9 @@ func decodeInto(in map[string]any, out any) error {
 	}
 	return json.Unmarshal(b, out)
 }
+
+// pluginRevision is an installed plugin at one of its revisions.
+type pluginRevision struct{ id, revision string }
 
 // pluginDetail is a plugin's detail section: panels, buttons, updates for managed sources, and the output tail.
 func pluginDetail(cx *core.Scope, app *state.AppState, pluginID string) core.Node {

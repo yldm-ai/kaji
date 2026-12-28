@@ -441,6 +441,8 @@ type AppState struct {
 	Kept *KeptTexts
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// Documents remembers the page each document was left at.
+	Documents *DocumentPlaces
 	// Boards holds the Kanban boards that dispatch cards to their own workspaces and sessions.
 	Boards *BoardsState
 	// canvasView is the canvas on show, nil without one.
@@ -594,6 +596,8 @@ type AppState struct {
 	ContentSearch *ContentSearchState
 	// SessionFiles is the list of files a session wrote or edited.
 	SessionFiles *SessionFilesState
+	// ChatPicture makes a picture of messages of a conversation.
+	ChatPicture *ChatPictureState
 	// Rewind says what going back to a message would do to the files.
 	Rewind *RewindPreviewState
 
@@ -1012,6 +1016,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ViewedFiles = newFileCacheState(cx, s, opts.CacheViewedFiles || mobile.IsAvailable(cx))
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.Documents = newDocumentPlaces(cx, s)
 	s.Kept = newKeptTexts(cx, s)
 	s.Boards = newBoardsState(cx, s)
 	s.Bots = newBotsState(cx, s)
@@ -1087,6 +1092,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.SessionFiles = newSessionFilesState(cx, s)
+	s.ChatPicture = newChatPictureState(cx, s)
 	s.Rewind = newRewindPreviewState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)

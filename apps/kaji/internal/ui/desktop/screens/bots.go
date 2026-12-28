@@ -235,6 +235,7 @@ func botsEmptyScreen(cx *core.Scope, app *state.AppState) core.Node {
 
 func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *core.Signal[string]) core.Node {
 	colors := ui.ColorsOf(cx)
+	memory := newBotMemoryEdits(cx, app)
 
 	tabBtn := func(tab state.BotTab, labelFn func() string, badgeFn func() int) core.Node {
 		active := func() bool { return app.Bots.ActiveTab.Get() == tab }
@@ -368,14 +369,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 																	if b == nil {
 																		return ""
 																	}
-																	label := b.Provider
-																	if p := app.ProviderByID(b.Provider); p != nil && p.Label != "" {
-																		label = p.Label
-																	}
-																	if b.Model != "" {
-																		return label + " · " + b.Model
-																	}
-																	return label
+																	return screens.BotModel(app, *b)
 																},
 															}
 														},
@@ -494,7 +488,7 @@ func botWorkspaceScreen(cx *core.Scope, app *state.AppState, confirmDeleteID *co
 							},
 							core.Show{
 								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabMemory },
-								Then: func(cx *core.Scope) core.Node { return botMemoryTab(cx, app) },
+								Then: func(cx *core.Scope) core.Node { return botMemoryTab(cx, app, memory) },
 							},
 							core.Show{
 								When: func() bool { return app.Bots.ActiveTab.Get() == state.BotTabAccess },
@@ -1412,14 +1406,23 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 	}
 }
 
-func botMemoryTab(cx *core.Scope, app *state.AppState) core.Node {
+// botMemoryEdits is what is written on a bot's memory tab and not saved yet, which waits there while another tab shows.
+type botMemoryEdits struct {
+	soul, memory, topicSlug, topicBody, skillSlug, skillBody *core.Signal[string]
+}
+
+func newBotMemoryEdits(cx *core.Scope, app *state.AppState) botMemoryEdits {
+	text := func() *core.Signal[string] { return core.NewSignal(cx, "") }
+	e := botMemoryEdits{topicSlug: text(), topicBody: text(), skillSlug: text(), skillBody: text()}
+	e.soul, e.memory = screens.BotMemoryDrafts(cx, func() *protocol.BotMemorySnapshot { return app.Bots.MemoryOf(app.Bots.SelectedBotID.Get()) })
+	return e
+}
+
+func botMemoryTab(cx *core.Scope, app *state.AppState, edits botMemoryEdits) core.Node {
 	colors := ui.ColorsOf(cx)
 	saved := func() *protocol.BotMemorySnapshot { return app.Bots.MemoryOf(app.Bots.SelectedBotID.Get()) }
-	soulDraft, memDraft := screens.BotMemoryDrafts(cx, saved)
-	topicSlug := core.NewSignal(cx, "")
-	topicBody := core.NewSignal(cx, "")
-	skillSlug := core.NewSignal(cx, "")
-	skillBody := core.NewSignal(cx, "")
+	soulDraft, memDraft := edits.soul, edits.memory
+	topicSlug, topicBody, skillSlug, skillBody := edits.topicSlug, edits.topicBody, edits.skillSlug, edits.skillBody
 
 	return core.View{
 		TestID: "bot-memory-tab",

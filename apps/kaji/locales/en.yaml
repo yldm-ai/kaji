@@ -991,6 +991,8 @@ settingsChatWidthFull:
   message: Full width
 terminalFont:
   message: "Terminal font"
+interfaceFontSystem:
+  message: "System font"
 terminalFontSystem:
   message: "System monospaced"
 terminalFontSize:
@@ -1904,6 +1906,14 @@ chatSaveWhole:
   message: With thinking and tools
 chatSaveJSON:
   message: Everything as JSON
+chatSavePicture:
+  message: Picture…
+chatPicture:
+  message: Conversation as a picture
+chatPictureAll:
+  message: All messages
+chatPictureCopied:
+  message: Picture copied
 chatExportedToast:
   message: Conversation Markdown copied to clipboard
 visualExpand:
@@ -1995,6 +2005,23 @@ modelPriceOutput:
   message: "Output, $ per 1M"
 modelPriceCached:
   message: "Cached input, $ per 1M"
+modelPictures:
+  message: "Pictures"
+modelPicturesListed:
+  message: "As the service says"
+modelPicturesSeen:
+  message: "Can see them"
+modelPicturesNot:
+  message: "Can't see them"
+modelNoPictures:
+  message: "no pictures"
+  description: 'Part of the same line as modelContext: the model cannot look at pictures.'
+kajiAgentPictureModel:
+  message: "Model that describes them for models that can't see them"
+  description: 'Below the title "Pictures".'
+picturesUnseen:
+  message: "{model} can't see pictures. It only learns where they are."
+  description: 'Warning below the pictures attached to a message, before it is sent.'
 contextCompactNow:
   message: Compact context
 compactionRunning:
@@ -2053,6 +2080,8 @@ explorerCopyPath:
   message: Copy relative path
 explorerCopyFullPath:
   message: Copy absolute path
+explorerExpandFolders:
+  message: Expand folders by one level
 explorerCollapseFolders:
   message: Collapse all folders
 explorerRename:
@@ -5425,6 +5454,23 @@ hostSSHAdvanced:
   message: "Advanced"
 hostSSHPasswordRefused:
   message: "The daemon password is missing or wrong"
+hostSSHNewKey:
+  message: "This computer does not know {host} yet. Compare its key before you trust it:"
+  description: "Above the type and the fingerprint of the SSH host key of a new host. {host} is its name, or name and address."
+hostSSHTrust:
+  message: "Trust and connect"
+hostSSHSignIn:
+  message: "Sign in once"
+  description: "Button beside the field hostSSHLoginPassword."
+hostSSHLoginPassword:
+  message: "SSH password"
+  description: "The password of the user's account on the host, not the daemon password."
+hostSSHSignInHelp:
+  message: "Or sign in once with the SSH password. That installs your public key on the host. The password is not saved."
+hostSSHSignInNewKey:
+  message: "Or sign in once with the SSH password. That creates an SSH key without a passphrase and installs it on the host. The password is not saved."
+hostSSHSignInRefused:
+  message: "The SSH password was not accepted"
 hostSSHInstallKey:
   message: "Or install your public key on the host:"
 hostSSHNoPublicKey:
@@ -10216,6 +10262,16 @@ nsgoBotAccessKept:
   message: "Leave empty to keep the saved code"
 agentAccount:
   message: "Account"
+kajiAgentWeb:
+  message: "Web"
+kajiAgentWebSearch:
+  message: "Search service"
+kajiAgentWebSearchNone:
+  message: "None"
+kajiAgentWebSearchUrl:
+  message: "SearXNG address"
+kajiAgentWebLocal:
+  message: "Read pages on the host and its local network"
 kajiAgentServiceAnother:
   message: "Add another model service"
 kajiAgentServiceAnotherHint:

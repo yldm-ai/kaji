@@ -927,8 +927,13 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		view.OnTouch = func(e core.TouchEvent) {
 			before, still := fingers.two(), fingers.mode == remoteTwoStill
 			fingers.handle(e)
-			if onPad() {
+			// A hold ends on the pad it began on, also when the way of touching was changed meanwhile.
+			if onPad() || onePad.mode == padCarry {
 				onePad.handle(e, fingers.two())
+			} else {
+				onePad.leave(padUp)
+			}
+			if onPad() {
 				if still && fingers.mode != remoteTwoStill && e.Phase == core.TouchEnd {
 					atPointer(nil, protocol.RemoteDesktopInput{Kind: protocol.RemoteInputClick, Button: protocol.RemoteButtonRight, Clicks: 1})
 				}
@@ -947,7 +952,7 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 			}
 			start := core.Point{X: e.Position.X - e.Translation.X, Y: e.Position.Y - e.Translation.Y}
 			switch {
-			case rd.Touch.GetUntracked() == state.RemoteTouchDrag:
+			case holding || rd.Touch.GetUntracked() == state.RemoteTouchDrag:
 				switch e.Phase {
 				case core.GestureBegan:
 					holding = true

@@ -65,6 +65,7 @@ func (t *phoneThread) accessibilityActions(cx *core.Scope, row protocol.Timeline
 		out := []core.AccessibilityAction{
 			{Name: "message-copy", Label: locales.ActionCopy(cx)},
 			{Name: "message-select", Label: locales.PhThreadSelectText(cx)},
+			{Name: "message-share", Label: locales.PictureShare(cx)},
 			{Name: "message-edit", Label: locales.MessageEdit(cx)},
 			{Name: "message-resend", Label: locales.MessageResend(cx)},
 			{Name: "message-copy-prompt-link", Label: locales.ComposerCopyPromptLink(cx)},
@@ -96,10 +97,11 @@ func (t *phoneThread) accessibilityActions(cx *core.Scope, row protocol.Timeline
 		return cache.out
 	}
 
-	out := make([]core.AccessibilityAction, 0, 10+len(fileLinks))
+	out := make([]core.AccessibilityAction, 0, 11+len(fileLinks))
 	out = append(out,
 		core.AccessibilityAction{Name: "message-copy", Label: locales.ActionCopy(cx)},
 		core.AccessibilityAction{Name: "message-select", Label: locales.PhThreadSelectText(cx)},
+		core.AccessibilityAction{Name: "message-share", Label: locales.PictureShare(cx)},
 	)
 	if !item.Streaming {
 		out = append(out,

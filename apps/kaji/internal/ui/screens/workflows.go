@@ -231,8 +231,13 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				Variant:  ui.ButtonPrimary,
 				Size:     ui.SizeSmall,
 				OnPress: func() {
+					// It takes back the new workflow it opened, and nothing else that the editor holds.
+					if showEditor.GetUntracked() && editingID.GetUntracked() == "" && !saving.GetUntracked() {
+						showEditor.Set(false)
+						return
+					}
 					openDraft(starterWorkflowYAML, "")
-					showEditor.Update(func(v bool) bool { return !v })
+					showEditor.Set(true)
 				},
 			},
 		},
@@ -362,11 +367,10 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																			Icon:      lucide.Pencil,
 																			Size:      26,
 																			LabelFunc: func() string { return locales.WorkflowsEditorTitle(cx) },
+																			// A workflow saved without YAML (e.g. steps over MCP) has no source to edit, and the editor would hold what was opened in it before.
+																			Disabled: func() bool { return item().YAMLSource == "" },
 																			OnPress: func() {
-																				// A workflow saved without YAML (e.g. steps over MCP) has no source to edit; binding its id would overwrite it with the unrelated draft.
-																				if item().YAMLSource != "" {
-																					openDraft(item().YAMLSource, item().ID)
-																				}
+																				openDraft(item().YAMLSource, item().ID)
 																				showEditor.Set(true)
 																			},
 																		},

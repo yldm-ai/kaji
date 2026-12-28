@@ -993,6 +993,7 @@ func (s *claudeSession) dispatch(turn *claudeTurn, typ string, ev map[string]any
 				s.mu.Unlock()
 			}
 			s.live.cutOff = false // what follows a tool call is a new row
+			s.live.finishTool(id)
 			turn.sink.OnToolCallStart(id, name, detail)
 		case typ == "user" && btype == "tool_result":
 			callID, _ := block["tool_use_id"].(string)

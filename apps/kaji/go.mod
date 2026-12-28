@@ -19,16 +19,16 @@ require (
 	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261227091132-92011e41aa5b // carries nsgo-dev/nsgo#6534, which studioapp needs on macOS and NSGo's main does not have yet
-	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261227074329-3865bde18295
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228025007-7e8f0f600677
+	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261228010849-b6f7cf3e8637
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261227115249-1909e5eeaedc
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261226231511-d73002638a6d
-	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261227090954-095140850168
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261228022348-ca692fe0261e
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228014932-765b918da546
+	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261228015529-22a91ab59604
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261227024219-bdf8ad7761e4
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226192416-a2262feb0f79
-	github.com/nsgo-dev/nsgo-rich v0.0.0-20261226231718-74c263ca9ec5
-	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226180838-33da44e9e9bc
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261228004450-99eaf5199e05
+	github.com/nsgo-dev/nsgo-rich v0.0.0-20261227160142-ab7fe62cd272
+	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261227123852-b783e1b4c12d
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570
 	github.com/oneo-dev/nsgo-office v0.0.0-20261223170841-36982267eb94
 	github.com/sergeymakinen/go-ico v1.0.0
@@ -42,6 +42,7 @@ require (
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
+	github.com/yuin/goldmark v1.8.7
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/image v0.49.0
 	golang.org/x/mod v0.44.0
@@ -55,6 +56,8 @@ require (
 	cloud.google.com/go/auth v0.24.7 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
 	cloud.google.com/go/compute/metadata v0.10.0 // indirect
+	code.dny.dev/ssrf v0.3.0 // indirect
+	codeberg.org/readeck/go-readability/v2 v2.1.3 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0 // indirect
@@ -89,6 +92,7 @@ require (
 	github.com/alibabacloud-go/tea-utils/v2 v2.0.10 // indirect
 	github.com/aliyun/credentials-go v1.4.15 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
+	github.com/andybalholm/cascadia v1.3.5 // indirect
 	github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be // indirect
 	github.com/at-wat/ebml-go v0.19.5 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.51.2 // indirect
@@ -163,6 +167,7 @@ require (
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-openapi/jsonpointer v1.0.2 // indirect
 	github.com/go-openapi/jsonreference v1.0.2 // indirect
+	github.com/go-shiori/dom v0.0.0-20230515143342-73569d674e1c // indirect
 	github.com/go-telegram/bot v1.32.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/go-typeset/bidi v0.3.1 // indirect
@@ -171,6 +176,7 @@ require (
 	github.com/go4org/plan9netshell v0.0.0-20250324183649-788daa080737 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
+	github.com/gogs/chardet v0.0.0-20211120154057-b7413eaefb8f // indirect
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/btree v1.1.3 // indirect
@@ -194,6 +200,7 @@ require (
 	github.com/huin/goupnp v1.3.1 // indirect
 	github.com/icza/bitio v1.1.0 // indirect
 	github.com/insomniacslk/dhcp v0.0.0-20260901064844-234b97448fae // indirect
+	github.com/itlightning/dateparse v0.2.1 // indirect
 	github.com/jellydator/ttlcache/v3 v3.4.1 // indirect
 	github.com/jezek/xgb v1.3.1 // indirect
 	github.com/jezek/xgbutil v0.0.0-20260124183602-9fd151d6a51a // indirect
@@ -234,7 +241,7 @@ require (
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 // indirect
-	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227203555-f8c30dd68065 // indirect
+	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba // indirect
 	github.com/ollama/ollama v0.40.26 // indirect
 	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1 // indirect
 	github.com/openai/openai-go/v3 v3.91.0 // indirect
@@ -287,10 +294,10 @@ require (
 	github.com/tetratelabs/wazero v1.12.0 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
 	github.com/thlib/go-timezone-local v0.1.0 // indirect
-	github.com/tidwall/gjson v1.19.0 // indirect
-	github.com/tidwall/match v1.1.1 // indirect
-	github.com/tidwall/pretty v1.2.1 // indirect
-	github.com/tidwall/sjson v1.2.5 // indirect
+	github.com/tidwall/gjson v1.21.3 // indirect
+	github.com/tidwall/match v1.2.0 // indirect
+	github.com/tidwall/pretty v1.3.1 // indirect
+	github.com/tidwall/sjson v1.2.12 // indirect
 	github.com/tiendc/go-deepcopy v1.7.2 // indirect
 	github.com/tjfoc/gmsm v1.4.1 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
@@ -310,7 +317,6 @@ require (
 	github.com/xhit/go-str2duration/v2 v2.2.0 // indirect
 	github.com/xuri/efp v0.0.3-0.20260924042702-217b81952dec // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
-	github.com/yuin/goldmark v1.8.7 // indirect
 	github.com/yuin/gopher-lua v1.1.1 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect

@@ -505,6 +505,20 @@ func AcceptBots(t *testing.T) {
 	app.WaitFor("id:bot-group-members-panel", 5*time.Second)
 	app.Settle()
 	app.Screenshot("accept-bots/13c-group-settings")
+
+	// A bot made here joins the group, which stays open.
+	app.Press("id:bot-group-new-bot-btn")
+	app.Press("id:new-bot-tab-scratch")
+	app.Type("id:new-bot-name", "Changelog")
+	app.Press("id:new-bot-create-submit")
+	app.WaitForGone("id:new-bot-dialog", 5*time.Second)
+	acceptBotsWait(t, app, "the new bot is in the group", func(ctx context.Context) bool {
+		gs, err := cl.ListBotGroups(ctx)
+		return err == nil && len(gs) == 1 && len(gs[0].MemberBotIDs) == 3
+	})
+	app.WaitFor("id:bot-group-members-panel >> text:/✓ Changelog/", 5*time.Second)
+	app.Settle()
+	app.Screenshot("accept-bots/13e-group-new-member")
 	app.Press("id:bot-group-tab-chat")
 	app.WaitFor("id:bot-group-composer", 5*time.Second)
 

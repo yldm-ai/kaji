@@ -77,7 +77,8 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 		a.Decision == b.Decision &&
 		slices.Equal(a.AlwaysRules, b.AlwaysRules) &&
 		reviewdata.EqualPtr(a.App, b.App) &&
-		reviewdata.EqualPtr(a.AutoReview, b.AutoReview)
+		reviewdata.EqualPtr(a.AutoReview, b.AutoReview) &&
+		a.Whole == b.Whole
 }
 
 func equalQuestionItem(a, b protocol.SessionQuestionItem) bool {
@@ -97,7 +98,8 @@ func EqualQuestionRequest(a, b protocol.SessionQuestionRequest) bool {
 		a.PlanText == b.PlanText &&
 		slices.EqualFunc(a.Questions, b.Questions, equalQuestionItem) &&
 		reviewdata.EqualTime(a.CreatedAt, b.CreatedAt) &&
-		a.Resolved == b.Resolved
+		a.Resolved == b.Resolved &&
+		a.Open == b.Open
 }
 
 func equalPersistencePtr(a, b *protocol.SessionPersistenceHandle) bool {
@@ -273,7 +275,12 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		equalTimePtr(a.MutedUntil, b.MutedUntil) &&
 		a.ProfileID == b.ProfileID &&
 		a.ProfileName == b.ProfileName &&
-		slices.Equal(a.Rules, b.Rules)
+		slices.Equal(a.Rules, b.Rules) &&
+		reflect.DeepEqual(a.Progress, b.Progress) &&
+		slices.Equal(a.FilesBeforeRewind, b.FilesBeforeRewind) &&
+		a.WorkFolder == b.WorkFolder &&
+		reflect.DeepEqual(a.Finish, b.Finish) &&
+		reviewdata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
 }
 
 func EqualOpenFileTab(a, b state.OpenFileTab) bool {
@@ -352,6 +359,7 @@ func EqualScriptStatus(a, b protocol.ScriptStatus) bool {
 func EqualFileEntry(a, b protocol.FileEntry) bool {
 	return a.Name == b.Name &&
 		a.Path == b.Path &&
+		a.Extra == b.Extra &&
 		a.IsDir == b.IsDir &&
 		a.Size == b.Size &&
 		a.GitState == b.GitState &&

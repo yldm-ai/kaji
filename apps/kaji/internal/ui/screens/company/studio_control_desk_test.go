@@ -242,3 +242,21 @@ func TestFailedScanKeepsWhatWasFound(t *testing.T) {
 		t.Errorf("%d notes are left after a scan that failed", n)
 	}
 }
+
+// TestSeveralChoicesAreSentTogether answers a question that takes more than one of its options, and takes one back.
+func TestSeveralChoicesAreSentTogether(t *testing.T) {
+	r, _, _ := startAskedEmployee(t, []protocol.SessionQuestionItem{{Header: "Days", Question: "Which days?", MultiSelect: true, Options: options("Mon", "Tue", "Wed")}}, false)
+	for _, i := range []string{"0", "1", "2", "1"} {
+		r.Press("id:studio-ctrl-qopt-" + i)
+		r.Settle()
+		if n := len(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)); n != 0 {
+			t.Fatal("the first choice was sent alone")
+		}
+	}
+	r.Press("id:studio-ctrl-qopt-send")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)) == 1 })
+	var got protocol.QuestionAnswerRequest
+	if err := json.Unmarshal(r.Host.Got(protocol.MsgSessionQuestionAnswerReq)[0], &got); err != nil || got.Answers["Days"] != "Mon, Wed" {
+		t.Errorf("sent %+v, %v", got, err)
+	}
+}

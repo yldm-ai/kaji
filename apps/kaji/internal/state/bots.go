@@ -63,6 +63,7 @@ type BotsState struct {
 
 	NewBotOpen           *core.Signal[bool]
 	NewBotTab            *core.Signal[string] // "scratch" | "templates" | "import"
+	newBotGroup          string               // the group a bot of the New Bot dialog joins (OpenNewGroupBot)
 	NewBotGroupOpen      *core.Signal[bool]
 	ImportPlan           *core.Signal[*protocol.BotImportPlan]
 	RotatedWebhookSecret *core.Signal[string]
@@ -83,6 +84,10 @@ type BotsState struct {
 	itemLog   []botItemWrite
 	memoryAt  uint64
 	memoryBot string
+	// groupLog holds the last group messages, groupClears when each group was cleared and groupMemoryAt when its shared memory was saved, for group loads that started before. Only touched on the graph goroutine.
+	groupLog      []botGroupMessageWrite
+	groupClears   map[string]uint64
+	groupMemoryAt map[string]uint64
 	// detailsBot is the bot the items, suggestions, memory, rules and connectors were last loaded for.
 	detailsBot string
 }
@@ -115,6 +120,48 @@ func (b *BotsState) itemsAfter(list []protocol.BotItem, since uint64, keep func(
 		}
 	}
 	return list
+}
+
+// botGroupMessageWrite is one group message that arrived after a load may have started.
+type botGroupMessageWrite struct {
+	at  uint64
+	msg protocol.BotGroupMessage
+}
+
+// noteGroupMessage records a message for loads that started before it.
+func (b *BotsState) noteGroupMessage(msg protocol.BotGroupMessage) {
+	b.groupLog = append(b.groupLog, botGroupMessageWrite{at: b.writes.Add(1), msg: msg})
+	if len(b.groupLog) > 256 {
+		b.groupLog = append([]botGroupMessageWrite(nil), b.groupLog[len(b.groupLog)-128:]...)
+	}
+}
+
+// noteGroupClear records that groupID was cleared, for loads that read its messages before.
+func (b *BotsState) noteGroupClear(groupID string) {
+	b.groupClears[groupID] = b.writes.Add(1)
+	b.groupLog = slices.DeleteFunc(b.groupLog, func(w botGroupMessageWrite) bool { return w.msg.GroupID == groupID })
+}
+
+// groupMessagesAfter applies to the messages loaded of groupID what happened after since: a clear, and the messages that arrived.
+func (b *BotsState) groupMessagesAfter(list []protocol.BotGroupMessage, groupID string, since uint64) []protocol.BotGroupMessage {
+	if b.groupClears[groupID] > since {
+		list = nil
+	}
+	for _, w := range b.groupLog {
+		if w.at > since && w.msg.GroupID == groupID && !slices.ContainsFunc(list, func(m protocol.BotGroupMessage) bool { return m.ID == w.msg.ID }) {
+			list = append(list, w.msg)
+		}
+	}
+	return list
+}
+
+// showGroupMemory shows what groupID's shared memory holds after a save, unless the user went to another group meanwhile.
+func (b *BotsState) showGroupMemory(groupID string, snap protocol.BotGroupMemorySnapshot) {
+	if b.SelectedGroupID.GetUntracked() != groupID {
+		return
+	}
+	b.groupMemoryAt[groupID] = b.writes.Add(1)
+	b.GroupMemory.Set(&snap)
 }
 
 // noteMemory records that botID's memory snapshot was set from a save.
@@ -153,6 +200,8 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 	return &BotsState{
 		StudioItems:          core.NewSignalFunc(cx, []protocol.BotItem(nil), nil),
 		app:                  app,
+		groupClears:          map[string]uint64{},
+		groupMemoryAt:        map[string]uint64{},
 		Bots:                 core.NewSignalFunc(cx, []protocol.Bot(nil), nil),
 		Groups:               core.NewSignalFunc(cx, []protocol.BotGroup(nil), nil),
 		Templates:            core.NewSignalFunc(cx, []protocol.BotTemplate(nil), nil),
@@ -264,12 +313,42 @@ func (b *BotsState) OpenNewBot(tab string) {
 	if tab == "" {
 		tab = "templates"
 	}
+	b.newBotGroup = ""
 	b.NewBotTab.Set(tab)
 	b.ImportPlan.Set(nil)
 	b.NewBotOpen.Set(true)
 	if len(b.Templates.GetUntracked()) == 0 {
 		b.Refresh()
 	}
+}
+
+// OpenNewGroupBot opens the New Bot dialog for a bot that joins the group groupID once it is there.
+func (b *BotsState) OpenNewGroupBot(groupID string) {
+	b.OpenNewBot("templates")
+	b.newBotGroup = groupID
+}
+
+// joinsGroup is the group that a bot made now joins: the one the New Bot dialog is open for, if any.
+func (b *BotsState) joinsGroup() string {
+	if !b.NewBotOpen.GetUntracked() {
+		return ""
+	}
+	return b.newBotGroup
+}
+
+// showNewBot closes the New Bot dialog and opens bot. A bot that joins the group groupID is added to it instead, and the group stays open.
+func (b *BotsState) showNewBot(bot protocol.Bot, groupID string) {
+	b.ApplyBotChanged(protocol.BotChangedEvent{BotID: bot.ID, Bot: &bot})
+	b.NewBotOpen.Set(false)
+	groups := b.Groups.GetUntracked()
+	i := slices.IndexFunc(groups, func(g protocol.BotGroup) bool { return g.ID == groupID })
+	if i < 0 {
+		b.SelectBot(bot.ID)
+		return
+	}
+	g := groups[i]
+	g.MemberBotIDs = append(slices.Clone(g.MemberBotIDs), bot.ID)
+	b.UpdateGroup(g)
 }
 
 // SelectBot navigates to a bot's workspace screen and loads its items, suggestions, memory, access rules, connectors, and home timeline.
@@ -336,6 +415,13 @@ func (b *BotsState) SelectGroup(groupID string) {
 	if snap := b.GroupMemory.GetUntracked(); snap != nil && snap.GroupID != groupID {
 		b.GroupMemory.Set(nil)
 	}
+	// The page shows what these hold, so the ones of the group before go at once and not when this group's arrive.
+	if of := b.GroupMessages.GetUntracked(); len(of) > 0 && of[0].GroupID != groupID {
+		b.GroupMessages.Set(nil)
+	}
+	if of := b.GroupItems.GetUntracked(); len(of) > 0 && of[0].GroupID != groupID {
+		b.GroupItems.Set(nil)
+	}
 	b.SelectedBotID.Set("")
 	b.SelectedGroupID.Set(groupID)
 	if changed {
@@ -375,14 +461,16 @@ func (b *BotsState) LoadGroupDetails(groupID string) {
 				return
 			}
 			if msgErr == nil {
-				b.GroupMessages.Set(msgs)
+				b.GroupMessages.Set(b.groupMessagesAfter(msgs, groupID, since))
 			}
 			if itemErr == nil {
 				b.GroupItems.Set(b.itemsAfter(items, since, func(it protocol.BotItem) bool { return it.GroupID == groupID }))
 			}
 			if memErr == nil {
-				cp := mem
-				b.GroupMemory.Set(&cp)
+				if b.groupMemoryAt[groupID] <= since {
+					cp := mem
+					b.GroupMemory.Set(&cp)
+				}
 			} else if snap := b.GroupMemory.GetUntracked(); snap == nil || snap.GroupID != groupID {
 				b.app.NotifyError(memErr.Error())
 			}
@@ -557,13 +645,14 @@ func (b *BotsState) LoadGroupMessages(groupID string) {
 	if cl == nil || groupID == "" {
 		return
 	}
+	since := b.writes.Load()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		msgs, err := cl.ListBotGroupMessages(ctx, groupID, 100)
 		b.app.Scope.Post(func() {
 			if err == nil && b.SelectedGroupID.GetUntracked() == groupID {
-				b.GroupMessages.Set(msgs)
+				b.GroupMessages.Set(b.groupMessagesAfter(msgs, groupID, since))
 			}
 		})
 	}()
@@ -656,6 +745,9 @@ func (b *BotsState) ApplyItemChanged(item protocol.BotItem) {
 
 // ApplyGroupChanged handles real-time bot.group.changed broadcast events.
 func (b *BotsState) ApplyGroupChanged(ev protocol.BotGroupChangedEvent) {
+	if ev.Cleared {
+		b.noteGroupClear(ev.GroupID)
+	}
 	cur := append([]protocol.BotGroup(nil), b.Groups.GetUntracked()...)
 	if ev.Deleted {
 		cur = slices.DeleteFunc(cur, func(x protocol.BotGroup) bool { return x.ID == ev.GroupID })
@@ -694,6 +786,7 @@ func (b *BotsState) ApplyGroupChanged(ev protocol.BotGroupChangedEvent) {
 
 // ApplyGroupMessage handles real-time bot.group.message broadcast events.
 func (b *BotsState) ApplyGroupMessage(msg protocol.BotGroupMessage) {
+	b.noteGroupMessage(msg)
 	if b.SelectedGroupID.GetUntracked() != msg.GroupID {
 		return
 	}
@@ -732,12 +825,13 @@ func (b *BotsState) ApplySuggestionChanged(sug protocol.BotSuggestion) {
 	b.Suggestions.Set(list)
 }
 
-// CreateBot creates a new bot (from scratch or template) and opens it.
+// CreateBot creates a new bot (from scratch or template) and shows it (showNewBot).
 func (b *BotsState) CreateBot(req protocol.BotCreateRequest, onDone func(protocol.Bot)) {
 	cl := b.app.Client()
 	if cl == nil {
 		return
 	}
+	group := b.joinsGroup()
 	b.Busy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -749,9 +843,7 @@ func (b *BotsState) CreateBot(req protocol.BotCreateRequest, onDone func(protoco
 				b.app.NotifyError(err.Error())
 				return
 			}
-			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: created.ID, Bot: &created})
-			b.NewBotOpen.Set(false)
-			b.SelectBot(created.ID)
+			b.showNewBot(created, group)
 			if onDone != nil {
 				onDone(created)
 			}
@@ -1299,10 +1391,7 @@ func (b *BotsState) SaveGroupMemory(groupID, content string) {
 				b.app.NotifyError(err.Error())
 				return
 			}
-			if b.SelectedGroupID.GetUntracked() == groupID {
-				cp := snap
-				b.GroupMemory.Set(&cp)
-			}
+			b.showGroupMemory(groupID, snap)
 		})
 	}()
 }
@@ -1330,10 +1419,7 @@ func (b *BotsState) WriteGroupFile(groupID, name, content string, failed func())
 				b.refused(err.Error(), failed)
 				return
 			}
-			if b.SelectedGroupID.GetUntracked() == groupID {
-				cp := snap
-				b.GroupMemory.Set(&cp)
-			}
+			b.showGroupMemory(groupID, snap)
 		})
 	}()
 }
@@ -1356,10 +1442,7 @@ func (b *BotsState) DeleteGroupFile(groupID, name string) {
 				b.app.NotifyError(err.Error())
 				return
 			}
-			if b.SelectedGroupID.GetUntracked() == groupID {
-				cp := snap
-				b.GroupMemory.Set(&cp)
-			}
+			b.showGroupMemory(groupID, snap)
 		})
 	}()
 }
@@ -1689,12 +1772,13 @@ func (b *BotsState) ScanImport(dir, reply string) {
 	}()
 }
 
-// ApplyImport imports a scanned bot with all schedules paused and selects it.
+// ApplyImport imports a scanned bot with all schedules paused and shows it (showNewBot).
 func (b *BotsState) ApplyImport(req protocol.BotImportApplyRequest) {
 	cl := b.app.Client()
 	if cl == nil {
 		return
 	}
+	group := b.joinsGroup()
 	b.Busy.Set(true)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -1706,10 +1790,8 @@ func (b *BotsState) ApplyImport(req protocol.BotImportApplyRequest) {
 				b.app.NotifyError(err.Error())
 				return
 			}
-			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
 			b.ImportPlan.Set(nil)
-			b.NewBotOpen.Set(false)
-			b.SelectBot(res.Bot.ID)
+			b.showNewBot(res.Bot, group)
 		})
 	}()
 }

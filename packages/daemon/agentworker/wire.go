@@ -46,6 +46,7 @@ const (
 	kindBegin // the harness started a turn on its own; waits for an answer
 	kindReasoning
 	kindAssistant
+	kindToolInput
 	kindToolStart
 	kindToolEnd
 	kindTodos
@@ -73,6 +74,7 @@ var entryKindNames = [...]string{
 	kindBegin:      "begin",
 	kindReasoning:  "reasoning",
 	kindAssistant:  "assistant",
+	kindToolInput:  "toolInput",
 	kindToolStart:  "toolStart",
 	kindToolEnd:    "toolUpdate",
 	kindTodos:      "todos",
@@ -108,6 +110,8 @@ func parseEntryKind(s string) entryKind {
 		return kindReasoning
 	case "assistant":
 		return kindAssistant
+	case "toolInput":
+		return kindToolInput
 	case "toolStart":
 		return kindToolStart
 	case "toolUpdate":

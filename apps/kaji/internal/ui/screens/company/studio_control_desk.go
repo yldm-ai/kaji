@@ -3,6 +3,7 @@ package company
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,8 @@ type questionReplies struct {
 	questionID string
 	given      int
 	answers    map[string]string
+	// picked are the options chosen so far of a question that takes several.
+	picked []string
 }
 
 // ControlDesk is the Central Control Room without its layout: the roster, the orders it sends and the parts of an employee's card. The desktop draws it over the 3D office (studioControlRoomOverlay) and the phone as a page (studioControlRoomPhone).
@@ -338,20 +341,23 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 	if replies.questionID != q.ID {
 		replies = questionReplies{questionID: q.ID, answers: map[string]string{}}
 	}
-	last := true
+	last, several := true, false
 	if len(q.Questions) > 0 {
 		at := min(replies.given, len(q.Questions)-1)
 		last = at == len(q.Questions)-1
 		qBody = q.Questions[at].Question
 		qKey = NonEmptyStr(q.Questions[at].Header, q.Questions[at].Question)
 		opts = q.Questions[at].Options
+		several = q.Questions[at].MultiSelect
 	}
 	answer := func(text, feedback string) {
 		answers := maps.Clone(replies.answers)
-		answers[qKey] = text
+		if text != "" {
+			answers[qKey] = text
+		}
 		if !last {
 			d.replyText.Set("")
-			d.replies.Set(questionReplies{q.ID, replies.given + 1, answers})
+			d.replies.Set(questionReplies{questionID: q.ID, given: replies.given + 1, answers: answers})
 			return
 		}
 		d.Deps.App.AnswerQuestion(protocol.QuestionAnswerRequest{SessionID: emp.SessionID, QuestionID: q.ID, Approved: true, Answers: answers, Feedback: feedback})
@@ -380,13 +386,35 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 		var optNodes []core.Node
 		for oi, o := range opts {
 			opt := o
-			optNodes = append(optNodes, motion.Button{
+			button := motion.Button{
 				TestID:    fmt.Sprintf("studio-ctrl-qopt-%d", oi),
 				LabelFunc: func() string { return opt.Label },
 				OnPress:   func(core.PressEvent) { answer(opt.Label, "") },
 				Style:     core.Style{Padding: core.Symmetric(5, 10), MinHeight: core.Pt(26), JustifyContent: core.JustifyCenter, CornerRadius: 9, Background: core.RGBA(0x77e6cc, .18)},
 				Children:  []core.Node{theme.Text(opt.Label, 11.5, ui.Semibold, CtrlTeal)},
-			})
+			}
+			if several {
+				at := slices.Index(replies.picked, opt.Label)
+				button.Selected = func() bool { return at >= 0 }
+				button.OnPress = func(core.PressEvent) {
+					next := replies
+					if at >= 0 {
+						next.picked = slices.Delete(slices.Clone(replies.picked), at, at+1)
+					} else {
+						next.picked = append(slices.Clone(replies.picked), opt.Label)
+					}
+					d.replies.Set(next)
+				}
+				if at >= 0 {
+					button.Style.Background = CtrlTeal()
+					button.Children = []core.Node{theme.Text(opt.Label, 11.5, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })}
+				}
+			}
+			optNodes = append(optNodes, button)
+		}
+		if several {
+			// None of the options is an answer too, as in the chat.
+			optNodes = append(optNodes, motion.Button{TestID: "studio-ctrl-qopt-send", LabelFunc: func() string { return locales.StudioControlReply(cx) }, OnPress: func(core.PressEvent) { answer(strings.Join(replies.picked, ", "), "") }, Style: core.Style{Padding: core.Symmetric(5, 10), MinHeight: core.Pt(26), JustifyContent: core.JustifyCenter, CornerRadius: 9, Background: CtrlGold()}, Children: []core.Node{theme.Textf(func() string { return locales.StudioControlReply(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })}})
 		}
 		qKids = append(qKids, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5}, Children: optNodes})
 	} else {

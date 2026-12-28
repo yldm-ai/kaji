@@ -950,6 +950,8 @@ settingsChatWidthFull:
   message: 占满
 terminalFont:
   message: "终端字体"
+interfaceFontSystem:
+  message: "系统字体"
 terminalFontSystem:
   message: "系统等宽字体"
 terminalFontSize:
@@ -1860,6 +1862,14 @@ chatSaveWhole:
   message: 包含思考和工具内容
 chatSaveJSON:
   message: 全部内容（JSON）
+chatSavePicture:
+  message: 图片…
+chatPicture:
+  message: 对话图片
+chatPictureAll:
+  message: 全部消息
+chatPictureCopied:
+  message: 图片已复制
 chatExportedToast:
   message: 已复制对话 Markdown 到剪贴板
 visualExpand:
@@ -1942,6 +1952,20 @@ modelPriceOutput:
   message: "输出，美元/百万"
 modelPriceCached:
   message: "缓存输入，美元/百万"
+modelPictures:
+  message: "图片"
+modelPicturesListed:
+  message: "以服务提供的信息为准"
+modelPicturesSeen:
+  message: "能看图"
+modelPicturesNot:
+  message: "看不了图"
+modelNoPictures:
+  message: "看不了图片"
+kajiAgentPictureModel:
+  message: "替看不了图片的模型描述图片的模型"
+picturesUnseen:
+  message: "{model} 看不了图片，只会得到图片的位置。"
 contextCompactNow:
   message: 立即压缩上下文
 compactionRunning:
@@ -2000,6 +2024,8 @@ explorerCopyPath:
   message: 复制相对路径
 explorerCopyFullPath:
   message: 复制绝对路径
+explorerExpandFolders:
+  message: 再展开一层文件夹
 explorerCollapseFolders:
   message: 折叠所有文件夹
 explorerRename:
@@ -5291,6 +5317,20 @@ hostSSHAdvanced:
   message: "高级"
 hostSSHPasswordRefused:
   message: "守护进程密码缺失或不正确"
+hostSSHNewKey:
+  message: "这台电脑还不认识 {host}。信任之前请核对它的密钥："
+hostSSHTrust:
+  message: "信任并连接"
+hostSSHSignIn:
+  message: "登录一次"
+hostSSHLoginPassword:
+  message: "SSH 密码"
+hostSSHSignInHelp:
+  message: "或者用 SSH 密码登录一次，把你的公钥装到主机上。密码不会保存。"
+hostSSHSignInNewKey:
+  message: "或者用 SSH 密码登录一次：会生成一个不带口令的 SSH 密钥并装到主机上。密码不会保存。"
+hostSSHSignInRefused:
+  message: "主机没有接受这个 SSH 密码"
 hostSSHInstallKey:
   message: "或者把你的公钥装到主机上："
 hostSSHNoPublicKey:
@@ -9989,6 +10029,16 @@ nsgoBotAccessKept:
   message: "留空则沿用已保存的访问码"
 agentAccount:
   message: "账号"
+kajiAgentWeb:
+  message: "网页"
+kajiAgentWebSearch:
+  message: "搜索服务"
+kajiAgentWebSearchNone:
+  message: "无"
+kajiAgentWebSearchUrl:
+  message: "SearXNG 地址"
+kajiAgentWebLocal:
+  message: "读取主机及其局域网上的页面"
 kajiAgentServiceAnother:
   message: "再添加一个模型服务"
 kajiAgentServiceAnotherHint:

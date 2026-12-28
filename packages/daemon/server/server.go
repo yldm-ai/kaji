@@ -1569,6 +1569,8 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ProjectImport:            true,
 			RepositorySkills:         true,
 			ModelFacts:               true,
+			ModelPictures:            true,
+			AgentWeb:                 true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			IssueCards:               true,
@@ -2426,6 +2428,12 @@ func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) 
 		return d.files.ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
 	default:
 		data, err = d.files.ReadBytes(meta.Cwd, meta.Path)
+		if err == nil && meta.MaxSide > 0 && !providers.MovingPicture(data) {
+			// Smaller only saves time, so what cannot be scaled goes as it is.
+			if small, err := providers.ScalePicture(data, meta.MaxSide); err == nil {
+				data = small
+			}
+		}
 	}
 	return data, int64(len(data)), err
 }

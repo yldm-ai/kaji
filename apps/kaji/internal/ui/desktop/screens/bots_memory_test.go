@@ -209,3 +209,38 @@ func TestUnreadMemorySaysWhy(t *testing.T) {
 		})
 	}
 }
+
+// TestMemoryTextsWaitWhileAnotherTabShows writes in every field of a bot's memory, looks at its access rules and comes back.
+func TestMemoryTextsWaitWhileAnotherTabShows(t *testing.T) {
+	r, _ := startBotPages(t)
+	r.State.Bots.SelectBot("luna")
+	r.State.Bots.ActiveTab.Set(state.BotTabMemory)
+	const soul = "id:bot-soul-editor"
+	r.WaitUntil(5*time.Second, func() bool { return r.Exists(soul) && r.Find(soul).Text == "I am luna" })
+	written := map[string]string{soul: "I am luna, and brief", "id:bot-memory-editor": "Ship on Fridays", "id:bot-topic-slug": "travel", "id:bot-topic-content": "Take the night train", "id:bot-skill-slug": "packing", "id:bot-skill-content": "Roll the shirts"}
+	for id, text := range written {
+		r.Type(id, text)
+	}
+	r.Settle()
+	was := map[string]string{}
+	for id := range written {
+		was[id] = r.Find(id).Text
+	}
+	r.State.Bots.ActiveTab.Set(state.BotTabAccess)
+	r.Settle()
+	r.State.Bots.ActiveTab.Set(state.BotTabMemory)
+	r.WaitFor(soul, 5*time.Second)
+	r.Settle()
+	for id, want := range was {
+		if got := r.Find(id).Text; got != want || got == "" {
+			t.Errorf("%s holds %q, want %q", id, got, want)
+		}
+	}
+	r.State.Bots.SelectBot("otto")
+	r.WaitUntil(5*time.Second, func() bool { return r.Exists(soul) && r.Find(soul).Text == "I am otto" })
+	for id := range written {
+		if got := r.Find(id).Text; id != soul && got != "" {
+			t.Errorf("another bot's %s holds %q", id, got)
+		}
+	}
+}
