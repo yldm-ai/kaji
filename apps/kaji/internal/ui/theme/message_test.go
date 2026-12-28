@@ -37,6 +37,9 @@ func TestThemeSetsTheUsersBubble(t *testing.T) {
 		if got := Contrast(text, fill); got < readable {
 			t.Errorf("%s: the text %#x has a contrast of %.2f", id, text, got)
 		}
+		if id == "dark-fill" && text != core.RGB(0xffffff) {
+			t.Errorf("%s: the theme's dark text became %#x, not white", id, text)
+		}
 		if (text == said) != c.kept {
 			t.Errorf("%s: the text %#x became %#x", id, said, text)
 		}

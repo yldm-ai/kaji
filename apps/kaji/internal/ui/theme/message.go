@@ -21,7 +21,7 @@ func MessageLookOf(cx *core.Scope, fill core.Color) MessageLook {
 	return MessageLook{Fill: fill, Text: p.Text}
 }
 
-// settleMessage makes the bubble that p names opaque, and moves its text toward black or white until it is readable there. A text without a bubble is left out.
+// settleMessage makes the bubble that p names opaque, and its text readable there: one that the theme names moves toward black or white as far as it has to, and the theme's own text gives way to black or white. A text without a bubble is left out.
 func settleMessage(p *core.Palette) {
 	fill, ok := p.Colors[MessageRole]
 	if !ok {
@@ -29,16 +29,21 @@ func settleMessage(p *core.Palette) {
 		return
 	}
 	fill = Over(fill, p.Background)
-	text, ok := p.Colors[MessageTextRole]
-	if !ok {
-		text = p.Text
-	}
 	end := core.RGB(0xffffff)
 	if black := core.RGB(0); Contrast(black, fill) > Contrast(end, fill) {
 		end = black
 	}
+	text, ok := p.Colors[MessageTextRole]
+	switch {
+	case ok:
+		text = legible(Over(text, fill), end, readable, fill)
+	case Contrast(p.Text, fill) >= readable:
+		text = p.Text
+	default:
+		text = end
+	}
 	p.SetColor(MessageRole, fill)
-	p.SetColor(MessageTextRole, legible(Over(text, fill), end, readable, fill))
+	p.SetColor(MessageTextRole, text)
 }
 
 // insideMessage is t for what stands in a bubble, such as the buttons of the files a message carries; nil when t does not set the bubble.
