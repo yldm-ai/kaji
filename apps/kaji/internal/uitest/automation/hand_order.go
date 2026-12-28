@@ -42,7 +42,7 @@ func HandOrder(t *testing.T) {
 		t.Helper()
 		app.WaitUntil(8*time.Second, func() bool {
 			for i, row := range rows {
-				if !app.Exists(row) || i > 0 && app.Find(rows[i-1]).Frame.Origin.Y >= app.Find(row).Frame.Origin.Y {
+				if !app.Exists(row) || i > 0 && app.Find(rows[i-1]).WindowFrame().Origin.Y >= app.Find(row).WindowFrame().Origin.Y {
 					return false
 				}
 			}
