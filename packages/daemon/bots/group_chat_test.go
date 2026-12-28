@@ -234,3 +234,148 @@ func TestConnectorHasAProject(t *testing.T) {
 		t.Errorf("a connector counts as a chat to write to: %+v, %v", list, err)
 	}
 }
+
+// TestRepositoryChoosesTheProject delivers GitHub events whose repository one project has, several have, and none has.
+func TestRepositoryChoosesTheProject(t *testing.T) {
+	f := newGroupFixture(t, func(context.Context, string) string { return "ok" })
+	_, bots := f.group(t, "Ann")
+	b := bots[0]
+	add := func(id, remote string) protocol.Project {
+		t.Helper()
+		p, err := f.svc.deps.Store.SaveProject(protocol.Project{ID: id, Name: id, Path: t.TempDir(), RemoteURL: remote})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	site := add("pr-site", "git@github.com:Acme/Site.git")
+	company := add("pr-company", "https://git.example.com/acme/tools.git")
+	add("pr-twin-1", "https://github.com/acme/twin")
+	add("pr-twin-2", "git@github.com:acme/twin.git")
+	// The same name elsewhere is another repository.
+	add("pr-elsewhere", "https://gitlab.com/acme/docs.git")
+	connect := func(kind protocol.BotConnectorKind, repo string) protocol.BotConnector {
+		t.Helper()
+		conn, err := f.svc.UpsertConnector(protocol.BotConnector{BotID: b.ID, Kind: kind, Enabled: true, SigningSecret: "test-key", ChannelOrRepo: repo, DefaultProjectID: "pr-elsewhere"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+	n := 0
+	deliver := func(conn protocol.BotConnector, repo, page string) protocol.SessionSnapshot {
+		t.Helper()
+		n++
+		body := fmt.Appendf(nil, `{"action":"opened","repository":{"full_name":%q,"html_url":%q},"issue":{"number":%d,"title":"see https://github.com/acme/site"}}`, repo, page, n)
+		mac := hmac.New(sha256.New, []byte("test-key"))
+		mac.Write(body)
+		header := http.Header{}
+		header.Set("X-Kaji-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		res, err := f.svc.HandleConnectorDelivery(t.Context(), b.ID, conn.ID, header, body)
+		if err != nil || res.Chat == nil {
+			t.Fatalf("delivery = %+v, %v", res, err)
+		}
+		a, _ := f.svc.deps.Sessions.Get(res.Chat.Session.ID)
+		return a
+	}
+	held := func() protocol.BotHeldEvents {
+		t.Helper()
+		got, err := f.svc.GetBot(b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Held
+	}
+
+	one, all := connect(protocol.BotConnectorGitHub, "acme/site"), connect(protocol.BotConnectorGitHub, "")
+	if one.DefaultProjectID != site.ID || all.DefaultProjectID != "" {
+		t.Errorf("defaults = %q and %q", one.DefaultProjectID, all.DefaultProjectID)
+	}
+	if twin := connect(protocol.BotConnectorGitHub, "acme/twin"); twin.DefaultProjectID != "" {
+		t.Errorf("a repository of two projects has the default %q", twin.DefaultProjectID)
+	}
+	if slack := connect(protocol.BotConnectorSlack, "acme/site"); slack.DefaultProjectID != "" {
+		t.Errorf("a Slack channel has the default %q", slack.DefaultProjectID)
+	}
+
+	a := deliver(one, "acme/site", "https://github.com/acme/site")
+	if a.Cwd != site.Path {
+		t.Errorf("the event is answered in %s", a.Cwd)
+	}
+	var made []protocol.CreateWorkspaceRequest
+	f.svc.deps.CreateWorkspace = func(_ context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+		made = append(made, req)
+		return protocol.CreateWorkspaceResponse{Workspace: protocol.Workspace{ID: "ws-new", Cwd: t.TempDir(), Kind: protocol.WorkspaceKindWorktree}}, nil
+	}
+	spawn := func(caller, project string) (protocol.BotWorkerSpawnResponse, error) {
+		return f.svc.SpawnWorker(t.Context(), protocol.BotWorkerSpawnRequest{BotID: b.ID, ProjectID: project, Prompt: "Fix it", CallerSessionID: caller})
+	}
+	worker, err := spawn(a.ID, "")
+	if err != nil || len(made) != 1 || made[0].ProjectID != site.ID {
+		t.Fatalf("a worker of the default: %v, workspaces %+v", err, made)
+	}
+	if _, err := spawn(a.ID, company.ID); err == nil {
+		t.Error("a worker went to another project")
+	}
+	// What a worker starts belongs to the same repository.
+	if _, err := spawn(worker.Session.ID, ""); err != nil || len(made) != 2 || made[1].ProjectID != site.ID {
+		t.Errorf("a worker of the worker: %v, workspaces %+v", err, made)
+	}
+	if a := deliver(all, "acme/tools", "https://git.example.com/acme/tools"); a.Cwd != company.Path {
+		t.Errorf("the event of a GitHub of a company is answered in %s", a.Cwd)
+	}
+	if h := held(); h != (protocol.BotHeldEvents{}) {
+		t.Errorf("events with a project are held: %+v", h)
+	}
+
+	// Two projects, or one of the same name elsewhere, are no answer. The owner hears of it once.
+	for _, repo := range []string{"acme/twin", "acme/docs", "acme/tools"} {
+		if a := deliver(all, repo, ""); a.Cwd != b.Dir {
+			t.Errorf("an event of %s is answered in %s", repo, a.Cwd)
+		}
+		if h := held(); h.ConnectorID != all.ID || h.Source != "GitHub acme/twin" || h.At.IsZero() {
+			t.Fatalf("held = %+v", h)
+		}
+	}
+	if err := f.svc.SettleHeld(b.ID, one.ID); err != nil || held().ConnectorID != all.ID {
+		t.Errorf("another connector settled it: %v", err)
+	}
+	if err := f.svc.SettleHeld(b.ID, all.ID); err != nil || held().ConnectorID != "" {
+		t.Errorf("the owner has seen it: %v, %+v", err, held())
+	}
+	if deliver(all, "acme/twin", ""); held().ConnectorID != "" {
+		t.Error("the owner hears of it twice")
+	}
+
+	// The choice of the owner goes before the repository, also that of the bot's own folder.
+	for _, project := range []protocol.Project{company, {ID: protocol.BotOwnFolder, Path: b.Dir}} {
+		if _, err := f.svc.SetChat(protocol.BotChatSetRequest{Address: one.ID, ProjectID: project.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if a := deliver(one, "acme/site", "https://github.com/acme/site"); a.Cwd != project.Path || held().ConnectorID != "" {
+			t.Errorf("with %s the event is answered in %s, held %+v", project.ID, a.Cwd, held())
+		}
+	}
+	if _, err := spawn(a.ID, site.ID); err == nil {
+		t.Error("a session from before the choice goes on in the project")
+	}
+
+	// A chosen project ends the notice, and when it is gone the owner hears of it again.
+	hook := connect(protocol.BotConnectorWebhook, "")
+	deliver(hook, "", "")
+	if h := held(); h.ConnectorID != hook.ID || h.Source != "Webhook" {
+		t.Fatalf("held = %+v", h)
+	}
+	if _, err := f.svc.SetChat(protocol.BotChatSetRequest{Address: hook.ID, ProjectID: company.ID}); err != nil || held().ConnectorID != "" {
+		t.Fatalf("the choice did not end the notice: %v", err)
+	}
+	if err := f.svc.deps.Store.DeleteProject(company.ID); err != nil {
+		t.Fatal(err)
+	}
+	if a := deliver(hook, "", ""); a.Cwd != b.Dir || held().ConnectorID != hook.ID {
+		t.Errorf("without its project the event is answered in %s, held %+v", a.Cwd, held())
+	}
+	if err := f.svc.DeleteConnector(hook.ID); err != nil || held().ConnectorID != "" {
+		t.Errorf("the notice outlives its connector: %v", err)
+	}
+}

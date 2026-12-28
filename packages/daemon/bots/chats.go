@@ -377,7 +377,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 				done()
 				return
 			}
-			setup, err := s.chatSetup(home, b)
+			setup, err := s.chatSetup(home, "", b)
 			if err != nil {
 				done()
 				return
@@ -397,7 +397,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 			Source:         string(conn.Kind) + ":" + outsideName(m.Chat),
 			AskedBy:        name,
 			UntrustedInput: true,
-		}, &outsideMessage{conversation: conversation, chat: home, topic: cmp.Or(chatTopic(m.Text), "(only files)"), ref: ref, service: service, files: files, group: m.Place != ""}, "")
+		}, &outsideMessage{conversation: conversation, chat: home, topic: cmp.Or(chatTopic(m.Text), "(only files)"), ref: ref, service: service, files: files, group: m.Place != ""}, nil)
 		if err != nil {
 			slog.Warn("bots: a chat message could not be given to the bot", "connector", connID, "error", err)
 			done()

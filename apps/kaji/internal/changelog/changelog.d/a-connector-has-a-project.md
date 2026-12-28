@@ -1,3 +1,3 @@
 ### Bots and automation
 
-- A Slack, GitHub, Linear or webhook connector can have a project and instructions of its own. The bot now works on what comes in there only in that project, or in its own folder until you choose one.
+- A Slack, GitHub, Linear or webhook connector can have a project and instructions of its own, and the bot works on what comes in there only in that project. GitHub events go to the project that has their repository until you choose another one. When no project fits, the bot stays in its own folder and Home tells you once where to choose one.

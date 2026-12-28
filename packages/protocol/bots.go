@@ -298,7 +298,20 @@ type Bot struct {
 	UpdatedAt          time.Time                `json:"updatedAt"`
 	// Order is the bot's place by hand, from 1 on. It is zero without one (see SortBots).
 	Order int `json:"order,omitempty"`
+	// Held are events that the bot takes up only in its own folder, until the owner chooses a project for their connector or has seen it. It is an AutomationAlert.
+	Held BotHeldEvents `json:"held,omitzero"`
 }
+
+// BotHeldEvents are the events of one connector for which no project is chosen.
+type BotHeldEvents struct {
+	ConnectorID string `json:"connectorId"`
+	// Source names the service and the place there, as in "GitHub acme/site".
+	Source string    `json:"source"`
+	At     time.Time `json:"at"`
+}
+
+// BotOwnFolder is the ProjectID of an inbound connector whose events the owner keeps in the bot's own folder.
+const BotOwnFolder = "own-folder"
 
 // BotTemplateSchedule describes a schedule shipped paused with a bot template.
 type BotTemplateSchedule struct {
@@ -806,6 +819,8 @@ type BotConnector struct {
 	// ProjectID and Prompt are what BotChat has under these names, for everything that comes in through a connector whose kind is Inbound. They are set with BotChatSetRequest and the connector's ID as the address, and ignored on upsert.
 	ProjectID string `json:"projectId,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
+	// DefaultProjectID is the project that counts while ProjectID is empty: the only one of the host with the repository of a GitHub connector. A connector without a repository has none here, and each event is taken up in the project of its own.
+	DefaultProjectID string `json:"defaultProjectId,omitempty"`
 }
 
 const (
@@ -852,7 +867,7 @@ const MaxBotChatPrompt = 8000
 
 // BotChatSetRequest replaces what the owner set for a chat. The daemon answers with the BotChat. It needs a daemon with ServerFeatures.BotChatSettings.
 type BotChatSetRequest struct {
-	// Address is that of a chat, or with ServerFeatures.BotConnectorProject the ID of an inbound connector.
+	// Address is that of a chat, or with ServerFeatures.BotConnectorProject the ID of an inbound connector, for which ProjectID may be BotOwnFolder.
 	Address   string `json:"address"`
 	ProjectID string `json:"projectId,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`

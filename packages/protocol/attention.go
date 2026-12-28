@@ -314,6 +314,8 @@ type TerminalAttentionEvent struct {
 const (
 	AutomationSchedule = "schedule"
 	AutomationWorkflow = "workflow"
+	// AutomationEvents are the events of a connector of a bot. It has alerts only.
+	AutomationEvents = "events"
 )
 
 // AutomationAttentionEvent tells clients that a schedule or a workflow, which may have no session to show it, failed or waits for an approval.
@@ -332,28 +334,38 @@ type AutomationAttentionEvent struct {
 	Spend *AutomationSpend `json:"spend,omitempty"`
 }
 
-// AutomationSeenRequest says that the user has seen how the runs of a schedule or a workflow ended; one of the two is set.
+// AutomationSeenRequest says that the user has seen how the runs of a schedule or a workflow ended, or the events that a bot holds; one of the three is set.
 type AutomationSeenRequest struct {
 	ScheduleID string `json:"scheduleId,omitempty"`
 	WorkflowID string `json:"workflowId,omitempty"`
+	// BotID goes with the ConnectorID of its Bot.Held.
+	BotID       string `json:"botId,omitempty"`
+	ConnectorID string `json:"connectorId,omitempty"`
 }
 
-// AutomationAlert is a schedule or a workflow that failed while nobody looked, or that waits for an approval. No session of a workspace shows it.
+// AutomationAlert is a schedule or a workflow that failed while nobody looked, or that waits for an approval, or a bot whose events have no project. No session of a workspace shows it.
 type AutomationAlert struct {
-	// Automation is AutomationSchedule or AutomationWorkflow, and ID its ID.
+	// Automation is AutomationSchedule, AutomationWorkflow or AutomationEvents, and ID that of the schedule, the workflow or the bot.
 	Automation string `json:"automation"`
 	ID         string `json:"id"`
-	RunID      string `json:"runId,omitempty"`
-	Name       string `json:"name"`
-	Reason     string `json:"reason"` // AttentionError | AttentionPermission
-	// Text is what is asked, or the error.
+	// RunID is the connector of AutomationEvents.
+	RunID  string `json:"runId,omitempty"`
+	Name   string `json:"name"`
+	Reason string `json:"reason"` // AttentionError | AttentionPermission
+	// Text is what is asked, the error, or the source of the events.
 	Text string    `json:"text,omitempty"`
 	At   time.Time `json:"at"`
 }
 
-// AutomationAlerts are what the schedules and the runs of the workflows need the user for: what waits first, then the failures, the newest first. A workflow that failed several times is one alert.
-func AutomationAlerts(schedules []Schedule, runs []WorkflowRun) []AutomationAlert {
+// AutomationAlerts are what the schedules, the runs of the workflows and the events of the bots need the user for: what waits first, then the others, the newest first. A workflow that failed several times is one alert.
+func AutomationAlerts(schedules []Schedule, runs []WorkflowRun, bots []Bot) []AutomationAlert {
 	var out []AutomationAlert
+	for i := range bots {
+		b := &bots[i]
+		if h := b.Held; h.ConnectorID != "" {
+			out = append(out, AutomationAlert{Automation: AutomationEvents, ID: b.ID, RunID: h.ConnectorID, Name: cmp.Or(b.Name, b.Handle, b.ID), Reason: AttentionError, Text: h.Source, At: h.At})
+		}
+	}
 	for i := range schedules {
 		sc := &schedules[i]
 		if t := sc.Trouble; t != nil {

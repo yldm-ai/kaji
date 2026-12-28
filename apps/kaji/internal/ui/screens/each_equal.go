@@ -420,6 +420,9 @@ func EqualBot(a, b protocol.Bot) bool {
 		a.OpenSuggestions == b.OpenSuggestions &&
 		a.ActiveWorkers == b.ActiveWorkers &&
 		a.Order == b.Order &&
+		a.Held.ConnectorID == b.Held.ConnectorID &&
+		a.Held.Source == b.Held.Source &&
+		companydata.EqualTime(a.Held.At, b.Held.At) &&
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
@@ -531,6 +534,7 @@ func EqualBotConnector(a, b protocol.BotConnector) bool {
 		a.OpenURL == b.OpenURL &&
 		a.ProjectID == b.ProjectID &&
 		a.Prompt == b.Prompt &&
+		a.DefaultProjectID == b.DefaultProjectID &&
 		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
 

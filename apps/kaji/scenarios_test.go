@@ -105,6 +105,7 @@ func TestKajiSkillsFromRepository(t *testing.T) {
 }
 
 func TestKajiPluginChats(t *testing.T)                   { acceptance.PluginChats(t) }
+func TestKajiConnectorProject(t *testing.T)              { acceptance.ConnectorProject(t) }
 func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) { automation.PluginRuntimeVisualAcceptance(t) }
 func TestKajiAutomationAlerts(t *testing.T)              { automation.AlertsWhereThePersonLooks(t) }
 func TestKajiResultsOfSchedules(t *testing.T)            { automation.ResultsOfSchedules(t) }

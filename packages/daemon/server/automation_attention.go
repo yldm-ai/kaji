@@ -73,7 +73,7 @@ func (d *Daemon) noteBudgetReached() {
 	})
 }
 
-// automationAlerts are the schedules and workflows that need the user.
+// automationAlerts are the schedules, workflows and bots that need the user.
 func (d *Daemon) automationAlerts() ([]protocol.AutomationAlert, error) {
 	schedules, err := d.store.ListSchedules()
 	if err != nil {
@@ -87,18 +87,24 @@ func (d *Daemon) automationAlerts() ([]protocol.AutomationAlert, error) {
 	if err != nil {
 		return nil, err
 	}
-	return protocol.AutomationAlerts(schedules, append(open, unseen...)), nil
+	bots, err := d.store.ListBots()
+	if err != nil {
+		return nil, err
+	}
+	return protocol.AutomationAlerts(schedules, append(open, unseen...), bots), nil
 }
 
-// markAutomationSeen ends what a schedule or a workflow has to tell about its last runs.
+// markAutomationSeen ends what a schedule or a workflow has to tell about its last runs, or a bot about its events.
 func (d *Daemon) markAutomationSeen(req protocol.AutomationSeenRequest) error {
 	switch {
 	case req.ScheduleID != "":
 		return d.schedules.MarkSeen(req.ScheduleID)
 	case req.WorkflowID != "":
 		return d.workflows.MarkSeen(req.WorkflowID)
+	case req.BotID != "" && req.ConnectorID != "":
+		return d.bots.SettleHeld(req.BotID, req.ConnectorID)
 	}
-	return errors.New("a schedule or a workflow is required")
+	return errors.New("a schedule, a workflow or a bot with its connector is required")
 }
 
 // dispatchAutomationAttention sends ev to the clients, one of which shows it, or as a push notification when nobody is at one.

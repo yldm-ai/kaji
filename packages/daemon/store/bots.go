@@ -1221,6 +1221,8 @@ type BotChatSettings struct {
 	// ProjectID and Prompt are those of protocol.BotChat.
 	ProjectID string `json:"projectId,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
+	// ProjectAsked is set once the owner was told that no project is chosen for a connector.
+	ProjectAsked bool `json:"projectAsked,omitempty"`
 }
 
 func (s *Store) getBotChatLocked(address string) (BotChat, bool, error) {

@@ -48,7 +48,7 @@ func (s *Service) keepInGroup(req *protocol.BotWorkerSpawnRequest, b protocol.Bo
 	if caller.Labels["kaji.bot_id"] != b.ID {
 		return "", errors.New("the bot of a group can start workers only for itself")
 	}
-	set, err := s.chatSetup(group, b)
+	set, err := s.chatSetup(group, caller.Labels[eventRepositoryLabel], b)
 	if err != nil {
 		return "", err
 	}

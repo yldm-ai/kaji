@@ -248,6 +248,7 @@ func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.Bo
 	return core.EachFunc(chats, func(c protocol.BotChat) string { return c.Address }, func(a, b protocol.BotChat) bool { return a == b },
 		func(cx *core.Scope, chat func() protocol.BotChat, _ func() int) core.Node {
 			id := chat().Address
+			inbound := chat().Kind.Inbound()
 			open, project, prompt := core.NewSignal(cx, false), core.NewSignal(cx, ""), core.NewSignal(cx, "")
 			projectName := func(id string) string {
 				list := app.Projects.Get()
@@ -265,7 +266,11 @@ func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.Bo
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: func() string {
-									if p := projectName(chat().ProjectID); p != "" {
+									p := projectName(chat().ProjectID)
+									if inbound && p == "" {
+										p = connectorProject(cx, chat(), projectName(item().DefaultProjectID))
+									}
+									if p != "" {
 										return chat().Name + " · " + p
 									}
 									return chat().Name
@@ -292,7 +297,7 @@ func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.Bo
 						When: open.Get,
 						Then: func(cx *core.Scope) core.Node {
 							label := func() string {
-								if chat().Kind.Inbound() {
+								if inbound {
 									return locales.BotsConnectorPrompt(cx)
 								}
 								return locales.BotsChatPrompt(cx)
@@ -305,6 +310,12 @@ func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.Bo
 										Value: project.Get, OnChange: project.Set, OnClear: func() { project.Set("") }, Searchable: true, Style: field,
 										OptionsFunc: func() []ui.Option[string] {
 											var out []ui.Option[string]
+											if chat().Kind == protocol.BotConnectorGitHub {
+												out = append(out, ui.Option[string]{Value: "", Label: repositoryProject(cx, projectName(item().DefaultProjectID))})
+											}
+											if inbound {
+												out = append(out, ui.Option[string]{Value: protocol.BotOwnFolder, Label: locales.BotsConnectorOwnFolder(cx)})
+											}
 											for _, p := range app.Projects.Get() {
 												out = append(out, ui.Option[string]{Value: p.ID, Label: p.Name})
 											}
@@ -328,6 +339,25 @@ func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.Bo
 				},
 			}
 		})
+}
+
+// repositoryProject is the choice that leaves the project to the repository of an event. byDefault is the name of the project that has the connector's repository, if there is one.
+func repositoryProject(cx *core.Scope, byDefault string) string {
+	if byDefault == "" {
+		return locales.BotsConnectorByRepository(cx)
+	}
+	return locales.BotsConnectorByRepositoryNamed(cx, byDefault)
+}
+
+// connectorProject says where the events of a connector without a chosen project are taken up.
+func connectorProject(cx *core.Scope, chat protocol.BotChat, byDefault string) string {
+	switch {
+	case chat.ProjectID == protocol.BotOwnFolder:
+		return locales.BotsConnectorOwnFolder(cx)
+	case chat.Kind == protocol.BotConnectorGitHub:
+		return repositoryProject(cx, byDefault)
+	}
+	return locales.BotsConnectorNoProject(cx)
 }
 
 // hidesForwarding reports whether the messages that a service hands on do not say that somebody else wrote them first.

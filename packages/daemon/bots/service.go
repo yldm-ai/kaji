@@ -880,11 +880,11 @@ func (s *Service) UndoMemory(idOrHandle string) (protocol.BotMemorySnapshot, err
 
 // Chat sends a prompt to a bot, reusing its home session or starting a fresh chat with Soul + Memory injected.
 func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protocol.BotChatResponse, error) {
-	return s.chat(ctx, req, nil, "")
+	return s.chat(ctx, req, nil, nil)
 }
 
-// chat is Chat, and with outside for a message of a chat service, whose conversation goes on in one session. from is the connector through which somebody else than the owner asks, which holds the work to its project as a group does.
-func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside *outsideMessage, from string) (protocol.BotChatResponse, error) {
+// chat is Chat, and with outside for a message of a chat service, whose conversation goes on in one session. from is the event of a connector, through which somebody else than the owner asks, and which holds the work to its project as a group does.
+func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside *outsideMessage, from *inboundEvent) (protocol.BotChatResponse, error) {
 	if !s.botsEnabled() {
 		return protocol.BotChatResponse{}, errors.New("bots are currently disabled in Settings -> Bots")
 	}
@@ -906,12 +906,12 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 	sysPrompt := BuildBotSystemPrompt(b, snap)
 	setup := chatSetup{dir: b.Dir}
 	if outside != nil {
-		if setup, err = s.chatSetup(outside.chat, b); err != nil {
+		if setup, err = s.chatSetup(outside.chat, "", b); err != nil {
 			return protocol.BotChatResponse{}, err
 		}
 		sysPrompt += "\n\n" + chatFilesPrompt(outside.service, setup.folder()) + setup.instructions()
-	} else if from != "" {
-		if setup, err = s.chatSetup(from, b); err != nil {
+	} else if from != nil {
+		if setup, err = s.chatSetup(from.connector, from.repository, b); err != nil {
 			return protocol.BotChatResponse{}, err
 		}
 		sysPrompt += setup.instructions()
@@ -995,8 +995,11 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		if automation != protocol.AutomationByHand {
 			labels[protocol.LabelAutomation] = automation
 		}
-		if from != "" {
-			labels[groupChatLabel] = from
+		if from != nil {
+			labels[groupChatLabel] = from.connector
+			if from.repository != "" {
+				labels[eventRepositoryLabel] = from.repository
+			}
 			setup.label(labels)
 		}
 		firstPrompt := turnPrompt
@@ -1026,6 +1029,12 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 			return protocol.BotChatResponse{}, createErr
 		}
 		ag = created
+		if from != nil && setup.open {
+			// The event is taken up all the same, so its sender hears of no fault.
+			if err := s.askForProject(b.ID, from); err != nil {
+				slog.Warn("bots: the owner could not be asked for the project of a connector", "connector", from.connector, "error", err)
+			}
+		}
 		if outside != nil {
 			sent, err := s.askSession(created.ID, turnPrompt, outside)
 			return protocol.BotChatResponse{Bot: b, Session: sent}, err
@@ -1192,6 +1201,9 @@ func (s *Service) SpawnWorker(ctx context.Context, req protocol.BotWorkerSpawnRe
 	parent := b.HomeSessionID
 	if group != "" {
 		labels[groupChatLabel], parent = group, req.CallerSessionID
+		if caller, _ := s.deps.Sessions.Get(req.CallerSessionID); caller.Labels[eventRepositoryLabel] != "" {
+			labels[eventRepositoryLabel] = caller.Labels[eventRepositoryLabel]
+		}
 	}
 
 	ag, err := s.deps.Sessions.Create(protocol.CreateSessionRequest{
@@ -2150,7 +2162,7 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 	conn.BotID = b.ID
 	conn.Problem, conn.Refused, conn.OpenURL = "", nil, ""
 	// Whoever may edit a connector may not let outsiders into a project.
-	conn.ProjectID, conn.Prompt = "", ""
+	conn.ProjectID, conn.Prompt, conn.DefaultProjectID = "", "", ""
 	if conn.ID == "" {
 		conn.ID = "conn-" + uuid.NewString()[:8]
 	}
@@ -2242,8 +2254,15 @@ func (s *Service) RotateConnectorKey(connectorID string) (protocol.BotConnectorR
 }
 
 func (s *Service) DeleteConnector(id string) error {
-	err := s.deps.Store.DeleteBotConnector(id)
+	conn, _, found, err := s.deps.Store.GetBotConnector(id)
+	if err != nil {
+		return err
+	}
+	err = s.deps.Store.DeleteBotConnector(id)
 	s.syncChats()
+	if err == nil && found && conn.Kind.Inbound() {
+		err = s.SettleHeld(conn.BotID, id)
+	}
 	return err
 }
 
@@ -2275,7 +2294,7 @@ func (s *Service) HandleWebhook(ctx context.Context, botID, connectorID, signatu
 		Prompt:         string(body),
 		Source:         "webhook:" + connectorID,
 		UntrustedInput: true,
-	}, nil, connectorID)
+	}, nil, &inboundEvent{connector: connectorID, source: "Webhook"})
 }
 
 // --- Safe Import from Another Bot App / Folder ---

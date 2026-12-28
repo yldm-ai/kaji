@@ -7027,6 +7027,21 @@ botsChatPrompt:
 botsConnectorPrompt:
   message: Instructions for what comes in here
   description: "Placeholder of the field with what the owner tells the bot for everything that one connector (Slack, GitHub, Linear, webhook) sends to it."
+botsEventsHeld:
+  message: "The bot takes up what {source} sends only in its own folder. Choose a project to let it work there."
+  description: "What Home says below a bot's name when events of a connector are held back. {source} is a service and a place there, such as GitHub acme/site."
+botsConnectorByRepository:
+  message: "Project of the repository"
+  description: "Choice in the list of projects of a GitHub connector: each event belongs to the project that has its repository."
+botsConnectorByRepositoryNamed:
+  message: "{project} (project of the repository)"
+  description: "As botsConnectorByRepository, when the project is known. {project} is its name."
+botsConnectorOwnFolder:
+  message: "The bot's own folder"
+  description: "Choice in the list of projects of a connector: the bot works in its own folder and in no project."
+botsConnectorNoProject:
+  message: "no project chosen"
+  description: "Behind the name of a connector for which the owner has chosen no project yet."
 botsMayDecide:
   message: Can approve in chats
   description: "Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat."
