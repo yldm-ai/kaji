@@ -2015,6 +2015,14 @@ explorerSaveToComputer:
   message: Save to this computer…
 explorerSaveToDevice:
   message: Save to this device…
+explorerShare:
+  message: "Share…"
+explorerShareSelected:
+  message: "{count, plural, one {Share # file} other {Share # files}}"
+explorerShareDownloading:
+  message: "{count, plural, one {Fetching # file…} other {Fetching # files…}}"
+explorerShareFailed:
+  message: "Could not share {name}: {error}"
 explorerSaveDownloading:
   message: "Downloading {name}…"
 explorerSaveFailed:
@@ -3562,6 +3570,21 @@ notifyMutedUrgent:
   message: "Prompts from muted workspaces"
 notifyMutedUrgentDetail:
   message: "Permission requests and questions still notify when a workspace or session is muted"
+notifyFinishedEvery:
+  message: "Gather what finished"
+  description: "A setting: how often notifications about finished sessions and terminals come."
+notifyFinishedEveryDetail:
+  message: "Finished sessions and terminals come together in one notification. What needs you still comes at once."
+notifyAtOnce:
+  message: "At once"
+  description: "A choice of the setting notifyFinishedEvery."
+notifyEveryMinutes:
+  message: "{count, plural, one {Every # minute} other {Every # minutes}}"
+notifyHourly:
+  message: "Every hour"
+notifyGathered:
+  message: "{count, plural, one {# finished} other {# finished}}"
+  description: "The title of one notification about several finished sessions and terminals."
 notifyPermission:
   message: System permission
 notifyPermissionGranted:
@@ -5234,6 +5257,18 @@ diagnosticsCopyDaemon:
   message: "Copy daemon report"
 diagnosticsDaemonCopied:
   message: "Daemon report copied"
+phConnLog:
+  message: "Connection log"
+  description: "Heading over what this device's own connection went through."
+phConnLogMinutes:
+  message: "{count, plural, one {Last # minute} other {Last # minutes}}"
+phConnLogHour:
+  message: "Last hour"
+phConnLogAll:
+  message: "All"
+  description: "All entries of the connection log."
+phConnLogShare:
+  message: "Share log"
 cliToolTitle:
   message: "Command-line tool"
 cliInstalledAt:
@@ -7397,6 +7432,24 @@ remoteDesktopSwitchApp:
   message: "Switch app"
 remoteDesktopSearch:
   message: "Search"
+remoteDesktopWindows:
+  message: "Show all windows"
+  description: "A key of the remote desktop: Mission Control on a Mac, Task View on Windows."
+remoteDesktopScreenshot:
+  message: "Take a screenshot"
+  description: "A key of the remote desktop that takes a picture on the other computer."
+remoteDesktopCloseWindow:
+  message: "Close the window"
+  description: "A key of the remote desktop."
+remoteDesktopLock:
+  message: "Lock the computer"
+  description: "A key of the remote desktop."
+remoteDesktopSpeak:
+  message: "Speak"
+  description: "A button of the remote desktop: what is said is typed on the other computer."
+remoteDesktopSpeakEnd:
+  message: "Type what was said"
+  description: "The same button while it listens."
 remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:
@@ -9680,6 +9733,9 @@ phThreadUsed:
   message: "{count, plural, one {used # tool} other {used # tools}}"
 phThreadAllowed:
   message: "{count, plural, one {# action} other {# actions}} approved automatically"
+phThreadNew:
+  message: "{count, plural, one {# new} other {# new}}"
+  description: "A button in a conversation: how many messages arrived out of sight."
 phThreadSteps:
   message: "{count, plural, one {# step} other {# steps}}"
 phThreadEarlier:
@@ -9722,6 +9778,14 @@ phThreadPhoto:
   message: "Photo"
 phThreadCamera:
   message: "Camera"
+phThreadVideo:
+  message: "Video"
+  description: "Adds a video from the photo library to a message."
+phThreadVoice:
+  message: "Voice conversation"
+phThreadTalkEdit:
+  message: "Edit"
+  description: "A button while the microphone is held: the words go into the message box to be edited."
 phThreadFile:
   message: "File"
 phThreadProjectFile:

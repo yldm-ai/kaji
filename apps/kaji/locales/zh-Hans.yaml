@@ -1970,6 +1970,14 @@ explorerSaveToComputer:
   message: 存到这台电脑…
 explorerSaveToDevice:
   message: 存到此设备…
+explorerShare:
+  message: "分享…"
+explorerShareSelected:
+  message: "{count, plural, other {分享 # 个文件}}"
+explorerShareDownloading:
+  message: "{count, plural, other {正在获取 # 个文件…}}"
+explorerShareFailed:
+  message: "无法分享 {name}：{error}"
 explorerSaveDownloading:
   message: "正在下载 {name}…"
 explorerSaveFailed:
@@ -3469,6 +3477,18 @@ notifyMutedUrgent:
   message: "静音工作区的请求"
 notifyMutedUrgentDetail:
   message: "工作区或会话静音时，权限请求和提问仍会通知"
+notifyFinishedEvery:
+  message: "汇总完成通知"
+notifyFinishedEveryDetail:
+  message: "已完成的会话和终端合并成一条通知。需要你处理的仍会立即通知。"
+notifyAtOnce:
+  message: "不汇总"
+notifyEveryMinutes:
+  message: "{count, plural, other {每 # 分钟}}"
+notifyHourly:
+  message: "每小时"
+notifyGathered:
+  message: "{count, plural, other {# 项已完成}}"
 notifyPermission:
   message: 系统权限
 notifyPermissionGranted:
@@ -5113,6 +5133,16 @@ diagnosticsCopyDaemon:
   message: "复制守护进程报告"
 diagnosticsDaemonCopied:
   message: "守护进程报告已复制"
+phConnLog:
+  message: "连接日志"
+phConnLogMinutes:
+  message: "{count, plural, other {最近 # 分钟}}"
+phConnLogHour:
+  message: "最近 1 小时"
+phConnLogAll:
+  message: "全部"
+phConnLogShare:
+  message: "分享日志"
 cliToolTitle:
   message: "命令行工具"
 cliInstalledAt:
@@ -7211,6 +7241,18 @@ remoteDesktopSwitchApp:
   message: "切换应用"
 remoteDesktopSearch:
   message: "搜索"
+remoteDesktopWindows:
+  message: "显示所有窗口"
+remoteDesktopScreenshot:
+  message: "截屏"
+remoteDesktopCloseWindow:
+  message: "关闭窗口"
+remoteDesktopLock:
+  message: "锁定电脑"
+remoteDesktopSpeak:
+  message: "语音输入"
+remoteDesktopSpeakEnd:
+  message: "输入所说的内容"
 remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
@@ -9475,6 +9517,8 @@ phThreadUsed:
   message: "用了 {count} 次工具"
 phThreadAllowed:
   message: "自动批准了 {count} 个操作"
+phThreadNew:
+  message: "{count} 条新消息"
 phThreadSteps:
   message: "{count} 步"
 phThreadEarlier:
@@ -9517,6 +9561,12 @@ phThreadPhoto:
   message: "照片"
 phThreadCamera:
   message: "拍照"
+phThreadVideo:
+  message: "视频"
+phThreadVoice:
+  message: "语音对话"
+phThreadTalkEdit:
+  message: "编辑"
 phThreadFile:
   message: "文件"
 phThreadProjectFile:

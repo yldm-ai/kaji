@@ -108,7 +108,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 							Key:     e.Key,
 						}
 					}, equalPhoneEntry, func(cx *core.Scope, item func() chatview.PhoneEntry, _ func() int) core.Node {
-						return t.entry(cx, item)
+						return core.Group{t.newLine(cx, func() string { return item().Key }), t.entry(cx, item)}
 					}),
 					t.empty(cx),
 					t.recap(cx),
@@ -120,6 +120,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 			}},
 		},
 		t.syncStatus(cx),
+		t.toNew(cx, content.Get),
 		core.Show{When: t.requestAway, Then: func(cx *core.Scope) core.Node {
 			return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(phone.DeckInset), Right: core.Pt(phone.DeckInset), Bottom: core.Pt(8)}, Children: []core.Node{
 				base.Button{TestID: "thread-waits", LabelFunc: func() string { return t.waitsText(cx) }, OnPress: func(core.PressEvent) { t.showRequest() },

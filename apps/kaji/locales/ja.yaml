@@ -1970,6 +1970,14 @@ explorerSaveToComputer:
   message: このコンピュータに保存…
 explorerSaveToDevice:
   message: このデバイスに保存…
+explorerShare:
+  message: "共有…"
+explorerShareSelected:
+  message: "{count, plural, other {# 件を共有}}"
+explorerShareDownloading:
+  message: "{count, plural, other {# 件のファイルを取得中…}}"
+explorerShareFailed:
+  message: "{name} を共有できませんでした: {error}"
 explorerSaveDownloading:
   message: "{name} をダウンロードしています…"
 explorerSaveFailed:
@@ -3469,6 +3477,18 @@ notifyMutedUrgent:
   message: "ミュート中のワークスペースからの確認"
 notifyMutedUrgentDetail:
   message: "ワークスペースやセッションをミュートしても、権限の確認と質問は通知します"
+notifyFinishedEvery:
+  message: "完了の通知をまとめる"
+notifyFinishedEveryDetail:
+  message: "完了したセッションとターミナルを 1 件の通知にまとめます。対応が必要なものは、これまでどおりすぐに届きます。"
+notifyAtOnce:
+  message: "まとめない"
+notifyEveryMinutes:
+  message: "{count, plural, other {# 分ごと}}"
+notifyHourly:
+  message: "1 時間ごと"
+notifyGathered:
+  message: "{count, plural, other {# 件が完了しました}}"
 notifyPermission:
   message: システムの許可
 notifyPermissionGranted:
@@ -5113,6 +5133,16 @@ diagnosticsCopyDaemon:
   message: "デーモンレポートをコピー"
 diagnosticsDaemonCopied:
   message: "デーモンレポートをコピーしました"
+phConnLog:
+  message: "接続ログ"
+phConnLogMinutes:
+  message: "{count, plural, other {直近 # 分}}"
+phConnLogHour:
+  message: "直近 1 時間"
+phConnLogAll:
+  message: "すべて"
+phConnLogShare:
+  message: "ログを共有"
 cliToolTitle:
   message: "コマンドラインツール"
 cliInstalledAt:
@@ -7211,6 +7241,18 @@ remoteDesktopSwitchApp:
   message: "アプリを切り替える"
 remoteDesktopSearch:
   message: "検索"
+remoteDesktopWindows:
+  message: "すべてのウインドウを表示"
+remoteDesktopScreenshot:
+  message: "スクリーンショットを撮る"
+remoteDesktopCloseWindow:
+  message: "ウインドウを閉じる"
+remoteDesktopLock:
+  message: "コンピュータをロック"
+remoteDesktopSpeak:
+  message: "音声で入力"
+remoteDesktopSpeakEnd:
+  message: "話した内容を入力"
 remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:
@@ -9475,6 +9517,8 @@ phThreadUsed:
   message: "ツールを{count}回使用"
 phThreadAllowed:
   message: "{count}件の操作を自動で承認"
+phThreadNew:
+  message: "新着{count}件"
 phThreadSteps:
   message: "{count}ステップ"
 phThreadEarlier:
@@ -9517,6 +9561,12 @@ phThreadPhoto:
   message: "写真"
 phThreadCamera:
   message: "カメラ"
+phThreadVideo:
+  message: "動画"
+phThreadVoice:
+  message: "音声会話"
+phThreadTalkEdit:
+  message: "編集"
 phThreadFile:
   message: "ファイル"
 phThreadProjectFile:

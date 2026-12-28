@@ -347,6 +347,9 @@ var Parameters = map[string][]string{
 	"ContextCompactions":                {"count"},
 	"AutoCompactDefaultAt":              {"percent"},
 	"AutoCompactAt":                     {"percent"},
+	"ExplorerShareSelected":             {"count"},
+	"ExplorerShareDownloading":          {"count"},
+	"ExplorerShareFailed":               {"name", "error_"},
 	"ExplorerSaveDownloading":           {"name"},
 	"ExplorerSaveFailed":                {"name", "error_"},
 	"ExplorerSaveTooLarge":              {"name", "size", "limit"},
@@ -407,6 +410,8 @@ var Parameters = map[string][]string{
 	"HomeNewWhileFrozen":                {"count"},
 	"MutedUntil":                        {"time_"},
 	"NotifyTargetNotFound":              {"host"},
+	"NotifyEveryMinutes":                {"count"},
+	"NotifyGathered":                    {"count"},
 	"LiveMore":                          {"count"},
 	"LiveAsOf":                          {"time_"},
 	"ComposerSubagents":                 {"model"},
@@ -578,6 +583,7 @@ var Parameters = map[string][]string{
 	"StorageAtLeast":                    {"size"},
 	"StorageTidy":                       {"size"},
 	"StorageTidied":                     {"size"},
+	"PhConnLogMinutes":                  {"count"},
 	"CliInstalledAt":                    {"path"},
 	"CliShellUpdated":                   {"file"},
 	"HostSetupReady":                    {"version"},
@@ -827,6 +833,7 @@ var Parameters = map[string][]string{
 	"PhThreadSearched":                  {"count"},
 	"PhThreadUsed":                      {"count"},
 	"PhThreadAllowed":                   {"count"},
+	"PhThreadNew":                       {"count"},
 	"PhThreadSteps":                     {"count"},
 	"PhThreadEarlier":                   {"count"},
 	"PhThreadAllFiles":                  {"count"},
@@ -1106,6 +1113,9 @@ type Translation struct {
 	ContextCompactions                func(count int) string
 	AutoCompactDefaultAt              func(percent string) string
 	AutoCompactAt                     func(percent string) string
+	ExplorerShareSelected             func(count int) string
+	ExplorerShareDownloading          func(count int) string
+	ExplorerShareFailed               func(name string, error_ string) string
 	ExplorerSaveDownloading           func(name string) string
 	ExplorerSaveFailed                func(name string, error_ string) string
 	ExplorerSaveTooLarge              func(name string, size string, limit string) string
@@ -1166,6 +1176,8 @@ type Translation struct {
 	HomeNewWhileFrozen                func(count int) string
 	MutedUntil                        func(time_ string) string
 	NotifyTargetNotFound              func(host string) string
+	NotifyEveryMinutes                func(count int) string
+	NotifyGathered                    func(count int) string
 	LiveMore                          func(count string) string
 	LiveAsOf                          func(time_ string) string
 	ComposerSubagents                 func(model string) string
@@ -1337,6 +1349,7 @@ type Translation struct {
 	StorageAtLeast                    func(size string) string
 	StorageTidy                       func(size string) string
 	StorageTidied                     func(size string) string
+	PhConnLogMinutes                  func(count int) string
 	CliInstalledAt                    func(path string) string
 	CliShellUpdated                   func(file string) string
 	HostSetupReady                    func(version string) string
@@ -1586,6 +1599,7 @@ type Translation struct {
 	PhThreadSearched                  func(count int) string
 	PhThreadUsed                      func(count int) string
 	PhThreadAllowed                   func(count int) string
+	PhThreadNew                       func(count int) string
 	PhThreadSteps                     func(count int) string
 	PhThreadEarlier                   func(count int) string
 	PhThreadAllFiles                  func(count int) string
@@ -2505,6 +2519,7 @@ const (
 	textExplorerRevealFinder
 	textExplorerSaveToComputer
 	textExplorerSaveToDevice
+	textExplorerShare
 	textChatDropFilesTitle
 	textChatDropFilesHint
 	textStudioAppOffer
@@ -3194,6 +3209,10 @@ const (
 	textNotifyTerminalFinishedDetail
 	textNotifyMutedUrgent
 	textNotifyMutedUrgentDetail
+	textNotifyFinishedEvery
+	textNotifyFinishedEveryDetail
+	textNotifyAtOnce
+	textNotifyHourly
 	textNotifyPermission
 	textNotifyPermissionGranted
 	textNotifyPermissionDenied
@@ -3845,6 +3864,10 @@ const (
 	textDiagnosticsOpen
 	textDiagnosticsCopyDaemon
 	textDiagnosticsDaemonCopied
+	textPhConnLog
+	textPhConnLogHour
+	textPhConnLogAll
+	textPhConnLogShare
 	textCliToolTitle
 	textCliNotInstalled
 	textCliUnavailable
@@ -4703,6 +4726,12 @@ const (
 	textRemoteDesktopSelectAll
 	textRemoteDesktopSwitchApp
 	textRemoteDesktopSearch
+	textRemoteDesktopWindows
+	textRemoteDesktopScreenshot
+	textRemoteDesktopCloseWindow
+	textRemoteDesktopLock
+	textRemoteDesktopSpeak
+	textRemoteDesktopSpeakEnd
 	textRemoteDesktopDismiss
 	textRemoteDesktopConnecting
 	textRemoteDesktopReconnecting
@@ -5784,6 +5813,9 @@ const (
 	textPhThreadRewindAsk
 	textPhThreadPhoto
 	textPhThreadCamera
+	textPhThreadVideo
+	textPhThreadVoice
+	textPhThreadTalkEdit
 	textPhThreadFile
 	textPhThreadProjectFile
 	textPhThreadCommand
@@ -6829,6 +6861,7 @@ var keyOfText = [numTexts]string{
 	"explorerRevealFinder",
 	"explorerSaveToComputer",
 	"explorerSaveToDevice",
+	"explorerShare",
 	"chatDropFilesTitle",
 	"chatDropFilesHint",
 	"studioAppOffer",
@@ -7518,6 +7551,10 @@ var keyOfText = [numTexts]string{
 	"notifyTerminalFinishedDetail",
 	"notifyMutedUrgent",
 	"notifyMutedUrgentDetail",
+	"notifyFinishedEvery",
+	"notifyFinishedEveryDetail",
+	"notifyAtOnce",
+	"notifyHourly",
 	"notifyPermission",
 	"notifyPermissionGranted",
 	"notifyPermissionDenied",
@@ -8169,6 +8206,10 @@ var keyOfText = [numTexts]string{
 	"diagnosticsOpen",
 	"diagnosticsCopyDaemon",
 	"diagnosticsDaemonCopied",
+	"phConnLog",
+	"phConnLogHour",
+	"phConnLogAll",
+	"phConnLogShare",
 	"cliToolTitle",
 	"cliNotInstalled",
 	"cliUnavailable",
@@ -9027,6 +9068,12 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopSelectAll",
 	"remoteDesktopSwitchApp",
 	"remoteDesktopSearch",
+	"remoteDesktopWindows",
+	"remoteDesktopScreenshot",
+	"remoteDesktopCloseWindow",
+	"remoteDesktopLock",
+	"remoteDesktopSpeak",
+	"remoteDesktopSpeakEnd",
 	"remoteDesktopDismiss",
 	"remoteDesktopConnecting",
 	"remoteDesktopReconnecting",
@@ -10108,6 +10155,9 @@ var keyOfText = [numTexts]string{
 	"phThreadRewindAsk",
 	"phThreadPhoto",
 	"phThreadCamera",
+	"phThreadVideo",
+	"phThreadVoice",
+	"phThreadTalkEdit",
 	"phThreadFile",
 	"phThreadProjectFile",
 	"phThreadCommand",
@@ -11151,6 +11201,7 @@ Rename…
 Reveal in file manager
 Save to this computer…
 Save to this device…
+Share…
 Drop files to attach
 Images and source files will be uploaded to the active session
 The 3D world is an app of its own now, Kaji Studio.
@@ -11840,6 +11891,10 @@ Terminal finished
 When an agent in a terminal finishes
 Prompts from muted workspaces
 Permission requests and questions still notify when a workspace or session is muted
+Gather what finished
+Finished sessions and terminals come together in one notification. What needs you still comes at once.
+At once
+Every hour
 System permission
 Allowed
 Denied in system settings
@@ -12491,6 +12546,10 @@ Logs copied
 Open
 Copy daemon report
 Daemon report copied
+Connection log
+Last hour
+All
+Share log
 Command-line tool
 Not installed
 Not included in this build
@@ -13349,6 +13408,12 @@ Paste
 Select all
 Switch app
 Search
+Show all windows
+Take a screenshot
+Close the window
+Lock the computer
+Speak
+Type what was said
 Dismiss
 Connecting…
 Reconnecting…
@@ -14430,6 +14495,9 @@ Go back to here
 Go back to this message?
 Photo
 Camera
+Video
+Voice conversation
+Edit
 File
 Project file
 Command
@@ -15473,6 +15541,7 @@ HTML をコピー
 ファイルマネージャーで表示
 このコンピュータに保存…
 このデバイスに保存…
+共有…
 ファイルをドロップして添付
 画像やソースファイルがアクティブなセッションに添付されます
 3D の世界は、独立したアプリ Kaji Studio になりました。
@@ -16162,6 +16231,10 @@ Kaji の通知は有効です
 ターミナル内のエージェントが完了したとき
 ミュート中のワークスペースからの確認
 ワークスペースやセッションをミュートしても、権限の確認と質問は通知します
+完了の通知をまとめる
+完了したセッションとターミナルを 1 件の通知にまとめます。対応が必要なものは、これまでどおりすぐに届きます。
+まとめない
+1 時間ごと
 システムの許可
 許可済み
 システム設定で拒否されています
@@ -16813,6 +16886,10 @@ launchd または systemd がログイン時にデーモンを起動し、クラ
 開く
 デーモンレポートをコピー
 デーモンレポートをコピーしました
+接続ログ
+直近 1 時間
+すべて
+ログを共有
 コマンドラインツール
 未インストール
 このビルドには含まれていません
@@ -17671,6 +17748,12 @@ Kaji が起動したものではないため、ほかで使用中かもしれま
 すべて選択
 アプリを切り替える
 検索
+すべてのウインドウを表示
+スクリーンショットを撮る
+ウインドウを閉じる
+コンピュータをロック
+音声で入力
+話した内容を入力
 閉じる
 接続中…
 再接続中…
@@ -18752,6 +18835,9 @@ https:// または http:// で始まるアドレスを入力してください
 このメッセージまで戻しますか？
 写真
 カメラ
+動画
+音声会話
+編集
 ファイル
 プロジェクトのファイル
 コマンド
@@ -19795,6 +19881,7 @@ Kaji 没有麦克风或语音识别的权限。
 在访达 / 文件管理器中显示
 存到这台电脑…
 存到此设备…
+分享…
 松开即可附加文件
 图片与源码文件将自动上传并附加到当前会话
 3D 世界现在是一个独立的应用：Kaji Studio。
@@ -20484,6 +20571,10 @@ Kaji 通知已开启
 当终端中的智能体完成时
 静音工作区的请求
 工作区或会话静音时，权限请求和提问仍会通知
+汇总完成通知
+已完成的会话和终端合并成一条通知。需要你处理的仍会立即通知。
+不汇总
+每小时
 系统权限
 已允许
 已在系统设置中拒绝
@@ -21135,6 +21226,10 @@ Kaji 主目录
 打开
 复制守护进程报告
 守护进程报告已复制
+连接日志
+最近 1 小时
+全部
+分享日志
 命令行工具
 未安装
 此版本未包含
@@ -21993,6 +22088,12 @@ Webhook 地址
 全选
 切换应用
 搜索
+显示所有窗口
+截屏
+关闭窗口
+锁定电脑
+语音输入
+输入所说的内容
 关闭提示
 正在连接…
 正在重新连接…
@@ -23074,6 +23175,9 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 回到这条消息？
 照片
 拍照
+视频
+语音对话
+编辑
 文件
 项目文件
 命令
@@ -23547,6 +23651,9 @@ func init() {
 		i18n.MessageSpec{Key: "contextCompactions", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "autoCompactDefaultAt", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "autoCompactAt", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerShareSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "explorerShareDownloading", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "explorerShareFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerSaveDownloading", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerSaveFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerSaveTooLarge", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
@@ -23607,6 +23714,8 @@ func init() {
 		i18n.MessageSpec{Key: "homeNewWhileFrozen", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mutedUntil", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "notifyTargetNotFound", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "notifyEveryMinutes", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "notifyGathered", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "liveMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "liveAsOf", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerSubagents", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
@@ -23778,6 +23887,7 @@ func init() {
 		i18n.MessageSpec{Key: "storageAtLeast", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "storageTidy", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "storageTidied", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phConnLogMinutes", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "cliInstalledAt", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cliShellUpdated", Params: []i18n.Param{{Name: "file", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSetupReady", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
@@ -24027,6 +24137,7 @@ func init() {
 		i18n.MessageSpec{Key: "phThreadSearched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadUsed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadAllowed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "phThreadNew", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadSteps", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadEarlier", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phThreadAllFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24677,6 +24788,15 @@ func Supply(lang string, t Translation) {
 	if t.AutoCompactAt != nil {
 		s.AutoCompactAt = t.AutoCompactAt
 	}
+	if t.ExplorerShareSelected != nil {
+		s.ExplorerShareSelected = t.ExplorerShareSelected
+	}
+	if t.ExplorerShareDownloading != nil {
+		s.ExplorerShareDownloading = t.ExplorerShareDownloading
+	}
+	if t.ExplorerShareFailed != nil {
+		s.ExplorerShareFailed = t.ExplorerShareFailed
+	}
 	if t.ExplorerSaveDownloading != nil {
 		s.ExplorerSaveDownloading = t.ExplorerSaveDownloading
 	}
@@ -24856,6 +24976,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.NotifyTargetNotFound != nil {
 		s.NotifyTargetNotFound = t.NotifyTargetNotFound
+	}
+	if t.NotifyEveryMinutes != nil {
+		s.NotifyEveryMinutes = t.NotifyEveryMinutes
+	}
+	if t.NotifyGathered != nil {
+		s.NotifyGathered = t.NotifyGathered
 	}
 	if t.LiveMore != nil {
 		s.LiveMore = t.LiveMore
@@ -25369,6 +25495,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.StorageTidied != nil {
 		s.StorageTidied = t.StorageTidied
+	}
+	if t.PhConnLogMinutes != nil {
+		s.PhConnLogMinutes = t.PhConnLogMinutes
 	}
 	if t.CliInstalledAt != nil {
 		s.CliInstalledAt = t.CliInstalledAt
@@ -26116,6 +26245,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhThreadAllowed != nil {
 		s.PhThreadAllowed = t.PhThreadAllowed
+	}
+	if t.PhThreadNew != nil {
+		s.PhThreadNew = t.PhThreadNew
 	}
 	if t.PhThreadSteps != nil {
 		s.PhThreadSteps = t.PhThreadSteps
@@ -41197,6 +41329,202 @@ func ExplorerSaveToDevice(cx *core.Scope) string { return textFor(cx, textExplor
 // ExplorerSaveToDevice is the package's ExplorerSaveToDevice in the language of msgs.
 func (msgs Messages) ExplorerSaveToDevice() string { return msgs.text(textExplorerSaveToDevice) }
 
+// ExplorerShare says "Share…"
+// in the language the app shows under cx.
+func ExplorerShare(cx *core.Scope) string { return textFor(cx, textExplorerShare) }
+
+// ExplorerShare is the package's ExplorerShare in the language of msgs.
+func (msgs Messages) ExplorerShare() string { return msgs.text(textExplorerShare) }
+
+// ExplorerShareSelected says "{count, plural, one {Share # file} other {Share # files}}"
+// in the language the app shows under cx.
+func ExplorerShareSelected(cx *core.Scope, count int) string {
+	return For(cx).ExplorerShareSelected(count)
+}
+
+// ExplorerShareSelected is the package's ExplorerShareSelected in the language of msgs.
+func (msgs Messages) ExplorerShareSelected(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerShareSelected(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerShareSelected", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerShareSelected; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerShareSelected", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerShareSelected; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Share ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file")
+			default:
+				b.WriteString("Share ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件を共有")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("分享 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ExplorerShareDownloading says "{count, plural, one {Fetching # file…} other {Fetching # files…}}"
+// in the language the app shows under cx.
+func ExplorerShareDownloading(cx *core.Scope, count int) string {
+	return For(cx).ExplorerShareDownloading(count)
+}
+
+// ExplorerShareDownloading is the package's ExplorerShareDownloading in the language of msgs.
+func (msgs Messages) ExplorerShareDownloading(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerShareDownloading(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerShareDownloading", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerShareDownloading; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerShareDownloading", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerShareDownloading; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Fetching ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file…")
+			default:
+				b.WriteString("Fetching ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files…")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のファイルを取得中…")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("正在获取 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件…")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ExplorerShareFailed says "Could not share {name}: {error}"
+// in the language the app shows under cx.
+func ExplorerShareFailed(cx *core.Scope, name string, error_ string) string {
+	return For(cx).ExplorerShareFailed(name, error_)
+}
+
+// ExplorerShareFailed is the package's ExplorerShareFailed in the language of msgs.
+func (msgs Messages) ExplorerShareFailed(name string, error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerShareFailed(name, error_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerShareFailed", name, error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerShareFailed; f != nil {
+					return f(name, error_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerShareFailed", name, error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerShareFailed; f != nil {
+					return f(name, error_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Could not share " + msgs.arg(name) + ": " + msgs.arg(error_)
+		case "ja":
+			return name + " を共有できませんでした: " + error_
+		case "zh-Hans":
+			return "无法分享 " + name + "：" + error_
+		}
+	}
+}
+
 // ExplorerSaveDownloading says "Downloading {name}…"
 // in the language the app shows under cx.
 func ExplorerSaveDownloading(cx *core.Scope, name string) string {
@@ -49393,6 +49721,179 @@ func NotifyMutedUrgentDetail(cx *core.Scope) string { return textFor(cx, textNot
 
 // NotifyMutedUrgentDetail is the package's NotifyMutedUrgentDetail in the language of msgs.
 func (msgs Messages) NotifyMutedUrgentDetail() string { return msgs.text(textNotifyMutedUrgentDetail) }
+
+// NotifyFinishedEvery says "Gather what finished"
+// in the language the app shows under cx.
+//
+// A setting: how often notifications about finished sessions and terminals come.
+func NotifyFinishedEvery(cx *core.Scope) string { return textFor(cx, textNotifyFinishedEvery) }
+
+// NotifyFinishedEvery is the package's NotifyFinishedEvery in the language of msgs.
+func (msgs Messages) NotifyFinishedEvery() string { return msgs.text(textNotifyFinishedEvery) }
+
+// NotifyFinishedEveryDetail says "Finished sessions and terminals come together in one notification. What needs you still comes at once."
+// in the language the app shows under cx.
+func NotifyFinishedEveryDetail(cx *core.Scope) string {
+	return textFor(cx, textNotifyFinishedEveryDetail)
+}
+
+// NotifyFinishedEveryDetail is the package's NotifyFinishedEveryDetail in the language of msgs.
+func (msgs Messages) NotifyFinishedEveryDetail() string {
+	return msgs.text(textNotifyFinishedEveryDetail)
+}
+
+// NotifyAtOnce says "At once"
+// in the language the app shows under cx.
+//
+// A choice of the setting notifyFinishedEvery.
+func NotifyAtOnce(cx *core.Scope) string { return textFor(cx, textNotifyAtOnce) }
+
+// NotifyAtOnce is the package's NotifyAtOnce in the language of msgs.
+func (msgs Messages) NotifyAtOnce() string { return msgs.text(textNotifyAtOnce) }
+
+// NotifyEveryMinutes says "{count, plural, one {Every # minute} other {Every # minutes}}"
+// in the language the app shows under cx.
+func NotifyEveryMinutes(cx *core.Scope, count int) string { return For(cx).NotifyEveryMinutes(count) }
+
+// NotifyEveryMinutes is the package's NotifyEveryMinutes in the language of msgs.
+func (msgs Messages) NotifyEveryMinutes(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NotifyEveryMinutes(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "notifyEveryMinutes", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].NotifyEveryMinutes; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "notifyEveryMinutes", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].NotifyEveryMinutes; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Every ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" minute")
+			default:
+				b.WriteString("Every ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" minutes")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 分ごと")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("每 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 分钟")
+			}
+			return b.String()
+		}
+	}
+}
+
+// NotifyHourly says "Every hour"
+// in the language the app shows under cx.
+func NotifyHourly(cx *core.Scope) string { return textFor(cx, textNotifyHourly) }
+
+// NotifyHourly is the package's NotifyHourly in the language of msgs.
+func (msgs Messages) NotifyHourly() string { return msgs.text(textNotifyHourly) }
+
+// NotifyGathered says "{count, plural, one {# finished} other {# finished}}"
+// in the language the app shows under cx.
+//
+// The title of one notification about several finished sessions and terminals.
+func NotifyGathered(cx *core.Scope, count int) string { return For(cx).NotifyGathered(count) }
+
+// NotifyGathered is the package's NotifyGathered in the language of msgs.
+func (msgs Messages) NotifyGathered(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.NotifyGathered(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "notifyGathered", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].NotifyGathered; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "notifyGathered", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].NotifyGathered; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" finished")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" finished")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件が完了しました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 项已完成")
+			}
+			return b.String()
+		}
+	}
+}
 
 // NotifyPermission says "System permission"
 // in the language the app shows under cx.
@@ -62880,6 +63381,108 @@ func DiagnosticsDaemonCopied(cx *core.Scope) string { return textFor(cx, textDia
 
 // DiagnosticsDaemonCopied is the package's DiagnosticsDaemonCopied in the language of msgs.
 func (msgs Messages) DiagnosticsDaemonCopied() string { return msgs.text(textDiagnosticsDaemonCopied) }
+
+// PhConnLog says "Connection log"
+// in the language the app shows under cx.
+//
+// Heading over what this device's own connection went through.
+func PhConnLog(cx *core.Scope) string { return textFor(cx, textPhConnLog) }
+
+// PhConnLog is the package's PhConnLog in the language of msgs.
+func (msgs Messages) PhConnLog() string { return msgs.text(textPhConnLog) }
+
+// PhConnLogMinutes says "{count, plural, one {Last # minute} other {Last # minutes}}"
+// in the language the app shows under cx.
+func PhConnLogMinutes(cx *core.Scope, count int) string { return For(cx).PhConnLogMinutes(count) }
+
+// PhConnLogMinutes is the package's PhConnLogMinutes in the language of msgs.
+func (msgs Messages) PhConnLogMinutes(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhConnLogMinutes(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phConnLogMinutes", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhConnLogMinutes; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phConnLogMinutes", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhConnLogMinutes; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Last ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" minute")
+			default:
+				b.WriteString("Last ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" minutes")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("直近 ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 分")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("最近 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 分钟")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PhConnLogHour says "Last hour"
+// in the language the app shows under cx.
+func PhConnLogHour(cx *core.Scope) string { return textFor(cx, textPhConnLogHour) }
+
+// PhConnLogHour is the package's PhConnLogHour in the language of msgs.
+func (msgs Messages) PhConnLogHour() string { return msgs.text(textPhConnLogHour) }
+
+// PhConnLogAll says "All"
+// in the language the app shows under cx.
+//
+// All entries of the connection log.
+func PhConnLogAll(cx *core.Scope) string { return textFor(cx, textPhConnLogAll) }
+
+// PhConnLogAll is the package's PhConnLogAll in the language of msgs.
+func (msgs Messages) PhConnLogAll() string { return msgs.text(textPhConnLogAll) }
+
+// PhConnLogShare says "Share log"
+// in the language the app shows under cx.
+func PhConnLogShare(cx *core.Scope) string { return textFor(cx, textPhConnLogShare) }
+
+// PhConnLogShare is the package's PhConnLogShare in the language of msgs.
+func (msgs Messages) PhConnLogShare() string { return msgs.text(textPhConnLogShare) }
 
 // CliToolTitle says "Command-line tool"
 // in the language the app shows under cx.
@@ -78523,6 +79126,64 @@ func RemoteDesktopSearch(cx *core.Scope) string { return textFor(cx, textRemoteD
 // RemoteDesktopSearch is the package's RemoteDesktopSearch in the language of msgs.
 func (msgs Messages) RemoteDesktopSearch() string { return msgs.text(textRemoteDesktopSearch) }
 
+// RemoteDesktopWindows says "Show all windows"
+// in the language the app shows under cx.
+//
+// A key of the remote desktop: Mission Control on a Mac, Task View on Windows.
+func RemoteDesktopWindows(cx *core.Scope) string { return textFor(cx, textRemoteDesktopWindows) }
+
+// RemoteDesktopWindows is the package's RemoteDesktopWindows in the language of msgs.
+func (msgs Messages) RemoteDesktopWindows() string { return msgs.text(textRemoteDesktopWindows) }
+
+// RemoteDesktopScreenshot says "Take a screenshot"
+// in the language the app shows under cx.
+//
+// A key of the remote desktop that takes a picture on the other computer.
+func RemoteDesktopScreenshot(cx *core.Scope) string { return textFor(cx, textRemoteDesktopScreenshot) }
+
+// RemoteDesktopScreenshot is the package's RemoteDesktopScreenshot in the language of msgs.
+func (msgs Messages) RemoteDesktopScreenshot() string { return msgs.text(textRemoteDesktopScreenshot) }
+
+// RemoteDesktopCloseWindow says "Close the window"
+// in the language the app shows under cx.
+//
+// A key of the remote desktop.
+func RemoteDesktopCloseWindow(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopCloseWindow)
+}
+
+// RemoteDesktopCloseWindow is the package's RemoteDesktopCloseWindow in the language of msgs.
+func (msgs Messages) RemoteDesktopCloseWindow() string {
+	return msgs.text(textRemoteDesktopCloseWindow)
+}
+
+// RemoteDesktopLock says "Lock the computer"
+// in the language the app shows under cx.
+//
+// A key of the remote desktop.
+func RemoteDesktopLock(cx *core.Scope) string { return textFor(cx, textRemoteDesktopLock) }
+
+// RemoteDesktopLock is the package's RemoteDesktopLock in the language of msgs.
+func (msgs Messages) RemoteDesktopLock() string { return msgs.text(textRemoteDesktopLock) }
+
+// RemoteDesktopSpeak says "Speak"
+// in the language the app shows under cx.
+//
+// A button of the remote desktop: what is said is typed on the other computer.
+func RemoteDesktopSpeak(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSpeak) }
+
+// RemoteDesktopSpeak is the package's RemoteDesktopSpeak in the language of msgs.
+func (msgs Messages) RemoteDesktopSpeak() string { return msgs.text(textRemoteDesktopSpeak) }
+
+// RemoteDesktopSpeakEnd says "Type what was said"
+// in the language the app shows under cx.
+//
+// The same button while it listens.
+func RemoteDesktopSpeakEnd(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSpeakEnd) }
+
+// RemoteDesktopSpeakEnd is the package's RemoteDesktopSpeakEnd in the language of msgs.
+func (msgs Messages) RemoteDesktopSpeakEnd() string { return msgs.text(textRemoteDesktopSpeakEnd) }
+
 // RemoteDesktopDismiss says "Dismiss"
 // in the language the app shows under cx.
 func RemoteDesktopDismiss(cx *core.Scope) string { return textFor(cx, textRemoteDesktopDismiss) }
@@ -90573,6 +91234,62 @@ func (msgs Messages) PhThreadAllowed(count int) string {
 	}
 }
 
+// PhThreadNew says "{count, plural, one {# new} other {# new}}"
+// in the language the app shows under cx.
+//
+// A button in a conversation: how many messages arrived out of sight.
+func PhThreadNew(cx *core.Scope, count int) string { return For(cx).PhThreadNew(count) }
+
+// PhThreadNew is the package's PhThreadNew in the language of msgs.
+func (msgs Messages) PhThreadNew(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhThreadNew(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phThreadNew", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhThreadNew; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phThreadNew", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhThreadNew; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" new")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" new")
+			}
+			return b.String()
+		case "ja":
+			return "新着" + i18n.FormatNumber("ja", float64(count)) + "件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 条新消息"
+		}
+	}
+}
+
 // PhThreadSteps says "{count, plural, one {# step} other {# steps}}"
 // in the language the app shows under cx.
 func PhThreadSteps(cx *core.Scope, count int) string { return For(cx).PhThreadSteps(count) }
@@ -90987,6 +91704,31 @@ func PhThreadCamera(cx *core.Scope) string { return textFor(cx, textPhThreadCame
 
 // PhThreadCamera is the package's PhThreadCamera in the language of msgs.
 func (msgs Messages) PhThreadCamera() string { return msgs.text(textPhThreadCamera) }
+
+// PhThreadVideo says "Video"
+// in the language the app shows under cx.
+//
+// Adds a video from the photo library to a message.
+func PhThreadVideo(cx *core.Scope) string { return textFor(cx, textPhThreadVideo) }
+
+// PhThreadVideo is the package's PhThreadVideo in the language of msgs.
+func (msgs Messages) PhThreadVideo() string { return msgs.text(textPhThreadVideo) }
+
+// PhThreadVoice says "Voice conversation"
+// in the language the app shows under cx.
+func PhThreadVoice(cx *core.Scope) string { return textFor(cx, textPhThreadVoice) }
+
+// PhThreadVoice is the package's PhThreadVoice in the language of msgs.
+func (msgs Messages) PhThreadVoice() string { return msgs.text(textPhThreadVoice) }
+
+// PhThreadTalkEdit says "Edit"
+// in the language the app shows under cx.
+//
+// A button while the microphone is held: the words go into the message box to be edited.
+func PhThreadTalkEdit(cx *core.Scope) string { return textFor(cx, textPhThreadTalkEdit) }
+
+// PhThreadTalkEdit is the package's PhThreadTalkEdit in the language of msgs.
+func (msgs Messages) PhThreadTalkEdit() string { return msgs.text(textPhThreadTalkEdit) }
 
 // PhThreadFile says "File"
 // in the language the app shows under cx.
