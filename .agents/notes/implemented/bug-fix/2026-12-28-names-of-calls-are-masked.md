@@ -18,6 +18,12 @@ A title can also be a script of 100 KB. It was stored, sent and drawn twice, as 
 - The name in a request for approval is not cut. "Always allow" compares it, and two long commands must not count as one because they begin alike.
 - A call without an ID got its title as the ID. It now gets a sum of it.
 
+## Alternatives considered
+
+- Masking in each reader, such as the notices, the chats and the exports: there are many, and a new one would forget it. What is saved would keep the secret.
+- Cutting first and masking then, which is cheaper for a very long title: half a secret at the edge would stay readable.
+- Leaving out a name that repeats the command: older apps and the chats of bots show the name alone.
+
 ## Consequences
 
 - Conversations from before keep what was saved then. A secret that an agent wrote into a command should be replaced by a new one.
