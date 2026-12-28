@@ -5,6 +5,7 @@ package bots
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -376,7 +377,11 @@ func TestOnlyOwnWordsDecide(t *testing.T) {
 			t.Fatalf("answer to %v = %v", how, m)
 		}
 	}
-	chatSays(t, tg, "/deny "+code, "Refused.")
+	tg.write(7, 7, "/deny "+code)
+	// The reply of the turn that goes on can come first.
+	if texts := []string{tg.answer(t)["text"], tg.answer(t)["text"]}; !slices.Contains(texts, "Refused.") || !slices.Contains(texts, "deny") {
+		t.Errorf("answers = %q", texts)
+	}
 }
 
 // Agents number requests by the call, and a call can ask again. The code of the first request never counts for the second.

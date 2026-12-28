@@ -11,7 +11,7 @@ import (
 func DispatchCompletions(cx *core.Scope, app *state.AppState) (func(query string) []chat.Suggestion, []chat.Trigger) {
 	rows := func(trigger string) func(query string) []chat.Suggestion {
 		return func(query string) []chat.Suggestion {
-			src := completionSources{Sessions: app.SessionRefCandidates, Skills: app.Skills.GetUntracked()}
+			src := completionSources{Sessions: app.SessionRefCandidates, Skills: app.SkillsInUse()}
 			var out []chat.Suggestion
 			for _, c := range completions(trigger, query, src) {
 				out = append(out, c.suggestion(cx))

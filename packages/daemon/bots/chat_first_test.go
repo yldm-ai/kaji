@@ -48,6 +48,12 @@ func TestBotWritesFirstOnlyWhereItMay(t *testing.T) {
 	if m := tg.answer(t); m["method"] != "sendDocument" || m["file"] != "report.pdf" {
 		t.Errorf("file = %v", m)
 	}
+	if err := send(c.Address, "", protocol.BotChatFile{Name: "notes.txt", Data: []byte("token=ghp_" + strings.Repeat("a1B2", 9))}); err != nil {
+		t.Fatal(err)
+	}
+	if m := tg.answer(t); m["file"] != "notes.txt" || !strings.HasPrefix(m["data"], "token=") || strings.Contains(m["data"], "ghp_") {
+		t.Errorf("file with a key = %v", m)
+	}
 	for name, err := range map[string]error{
 		"a stranger":           send(conn.ID+":8", "hello"),
 		"another connector":    send("conn-none:7", "hello"),
