@@ -97,9 +97,10 @@ func HandOrder(t *testing.T) {
 	phone.WaitFor("id:team-bots-first", 3*time.Second)
 	phone.Settle()
 	phone.Screenshot("hand-order/02-phone-menu")
+	// First among the ones the page lists, which the primary bot is not.
 	phone.Press("id:team-bots-first")
 	inOrder(phone, hub("Ada"), hub("Cid"), hub("Bea"))
-	hostBots("Ada", "Kaji", "Cid", "Bea")
+	hostBots("Kaji", "Ada", "Cid", "Bea")
 	inOrder(app, side("Ada"), side("Cid"), side("Bea"))
 
 	// Saved prompts in the settings, first with the keyboard's way.

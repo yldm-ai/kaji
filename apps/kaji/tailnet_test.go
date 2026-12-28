@@ -73,8 +73,8 @@ func TestPhoneQRPairing(t *testing.T) {
 	app.Press("id:campus-scan-host")
 	// A scanned code needs nothing more: the computer is added and dialed, and the sheet closes once it answers.
 	app.WaitForGone("id:add-host-dialog", 10*time.Second)
-	fixture.PressMobileTab(app, "tab-control")
-	app.WaitFor("id:control-room-surface >> text:"+state.ReadableHostName(inv.Offer.Hostname, inv.Offer.DirectURL), 10*time.Second)
+	fixture.PressMobileTab(app, "tab-hosts")
+	app.WaitFor("id:hosts-surface >> text:"+state.ReadableHostName(inv.Offer.Hostname, inv.Offer.DirectURL), 10*time.Second)
 	if app.Exists("id:tailnet-device-login") {
 		t.Fatal("local QR invitation asked for a tailnet login")
 	}
