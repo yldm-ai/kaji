@@ -120,11 +120,17 @@ func documentTab(cx *core.Scope, app *state.AppState, room func() core.Points, k
 	label := documentLabel(cx, app, k)
 	icon, _ := shellkit.PaneMeta(cx, k)
 	active := func() bool { return app.PaneOpen(k) }
+	bodyStyle := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(3, 6), Gap: 4}
+	if app.Workbench() {
+		bodyStyle.Height = core.Pt(30)
+		bodyStyle.CornerRadius = 8
+		bodyStyle.Hover = &core.Style{}
+	}
 	body := motion.Button{
 		TestID: "tab-" + string(k), Selected: active, LabelFunc: label,
 		Tooltip: theme.Textf(shortcuts.Tooltip(cx, app, "pane."+string(k)), 12, ui.Regular, colors.Text),
 		OnPress: func(core.PressEvent) { app.OpenPane(k) },
-		Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(3, 6), Gap: 4},
+		Style:   bodyStyle,
 		StyleFunc: func() core.Style {
 			if active() {
 				return core.Style{Color: colors.Text()}
@@ -158,12 +164,12 @@ func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, acti
 		}
 	})
 	if app.Workbench() {
-		return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(30), Padding: core.Edges{Right: 3}, CornerRadius: 8, FlexShrink: core.NoShrink},
+		return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(30), Padding: core.Edges{Right: 3}, CornerRadius: 8, FlexShrink: core.NoShrink, Transition: motion.Feedback},
 			StyleFunc: func() core.Style {
 				if selected.Get() {
 					return core.Style{Background: ui.Alpha(colors.Text(), .065)}
 				}
-				return core.Style{}
+				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
 			}, Children: children}
 	}
 	return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(35), Padding: core.Edges{Right: 3, Top: 2}, Borders: core.Edges{Bottom: 2}, FlexShrink: core.NoShrink},
@@ -262,16 +268,22 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 				nameStyle.FontWeight = ui.Medium
 				nameStyle.MaxWidth = core.Pt(250)
 			}
+			pillStyle := core.Style{
+				Direction:  core.Row,
+				AlignItems: core.AlignCenter,
+				Gap:        6,
+				Padding:    core.Symmetric(4, 10),
+			}
+			if app.Workbench() {
+				pillStyle.Height = core.Pt(30)
+				pillStyle.CornerRadius = 8
+				pillStyle.Hover = &core.Style{}
+			}
 			pill := motion.Button{Selected: active,
 				TestID:    "session-tab-" + item().ID,
 				LabelFunc: func() string { return item().Title },
 				OnPress:   func(core.PressEvent) { app.SelectSession(item().ID); app.OpenPane(state.PaneChat) },
-				Style: core.Style{
-					Direction:  core.Row,
-					AlignItems: core.AlignCenter,
-					Gap:        6,
-					Padding:    core.Symmetric(4, 10),
-				},
+				Style:     pillStyle,
 				StyleFunc: func() core.Style {
 					color := colors.Muted()
 					if active() {
