@@ -21,6 +21,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/daemon/terminal"
@@ -31,6 +32,7 @@ import (
 const stateTestHelperEnv = "STATE_RECONNECT_TEST_HELPER"
 
 func TestMain(m *testing.M) {
+	daemontest.EndWithTests()
 	if sshtunnel.AnswerSSH() {
 		return
 	}
