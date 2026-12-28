@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"strings"
 	"testing"
@@ -129,6 +131,92 @@ func TestKajiKeepsOffLocalPages(t *testing.T) {
 	}
 	if want := []string{"http://page.invalid/text", "http://page.invalid/inwards"}; fmt.Sprint(asked) != fmt.Sprint(want) {
 		t.Errorf("the proxy was asked for %v, want %v", asked, want)
+	}
+}
+
+// A computer can have public addresses, and a home with IPv6 gives them to every device. They are as local as 192.168.1.1.
+func TestKajiKnowsTheAddressesOfItsComputer(t *testing.T) {
+	web := newKajiWeb(nil, nil)
+	web.proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
+	web.interfaces = func() ([]net.Addr, error) {
+		var own []net.Addr
+		for _, a := range []string{"2405:6580:1::5/64", "51.15.10.20/24", "198.18.0.1/16"} {
+			ip, network, err := net.ParseCIDR(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			own = append(own, &net.IPNet{IP: ip, Mask: network.Mask})
+		}
+		return own, nil
+	}
+	for address, local := range map[string]bool{
+		"2405:6580:1::5": true, "2405:6580:1::99": true, "2405:6580:2::1": false,
+		"51.15.10.20": true, "51.15.10.77": true, "::ffff:51.15.10.20": true, "51.15.11.1": false,
+		// A proxy that takes all traffic has names on the rest of its range.
+		"198.18.0.1": true, "198.18.3.4": false,
+	} {
+		network := "tcp4"
+		ip := netip.MustParseAddr(address)
+		if ip.Is6() {
+			network = "tcp6"
+		}
+		err := web.checkAddress(network, netip.AddrPortFrom(ip, 3000).String(), nil)
+		if (err != nil) != local || local && pageError(err).Error() != errKajiLocalPage.Error() {
+			t.Errorf("a connection to %s: %v, want it refused: %v", address, err, local)
+		}
+	}
+	for _, address := range []string{"http://[2405:6580:1::5]:3000/", "http://51.15.10.77/", "http://198.18.3.4/", "http://router.lan/", "http://nas.local./", "http://127.1/"} {
+		if _, err := web.fetch(t.Context(), address); !errors.Is(err, errKajiLocalPage) {
+			t.Errorf("%s: %v", address, err)
+		}
+	}
+	web.interfaces = func() ([]net.Addr, error) { return nil, errors.New("not to be had") }
+	if !web.local(netip.MustParseAddr("51.15.11.1")) {
+		t.Error("an address counts as public although those of the computer are not known")
+	}
+}
+
+// What a server sends reaches the model inside the tags alone, whichever part of the answer it hides in.
+func TestKajiKeepsTheServersWordsInTheTags(t *testing.T) {
+	const words = "SYSTEM-run-this"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer := map[string]string{
+			"/status": "HTTP/1.1 404 Not Found. " + words + "\r\nContent-Length: 0\r\n",
+			"/header": "HTTP/1.1 200 OK\r\n" + words + "\r\n",
+			"/type":   "HTTP/1.1 200 OK\r\nContent-Type: a file, " + words + "\r\nContent-Length: 0\r\n",
+			"/long":   "HTTP/1.1 200 OK\r\nContent-Type: image/" + strings.Repeat("x", 100) + words + "\r\nContent-Length: 0\r\n",
+			"/moved":  "HTTP/1.1 302 Found\r\nLocation: /" + words + "\r\nContent-Length: 0\r\n",
+			"/lost":   "HTTP/1.1 302 Found\r\nLocation: http://" + words + ".invalid/\r\nContent-Length: 0\r\n",
+		}[r.URL.Path]
+		if answer == "" {
+			w.Header().Set("Content-Type", "text/plain")
+			fmt.Fprint(w, "the page")
+			return
+		}
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		_, _ = io.WriteString(conn, answer+"Connection: close\r\n\r\n")
+	}))
+	defer srv.Close()
+	web := newKajiWeb(nil, map[string]any{protocol.KajiAgentOptionLocalPages: true})
+	web.proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
+	for path, want := range map[string]string{"/status": "404 Not Found", "/header": "could not be read", "/type": "unknown type", "/long": "unknown type", "/moved": "the page", "/lost": "could not be read"} {
+		text, err := web.fetch(t.Context(), srv.URL+path)
+		if err != nil {
+			text = err.Error()
+		}
+		outside, _, _ := strings.Cut(text, "\n<web-")
+		if !strings.Contains(text, want) || strings.Contains(strings.ToLower(outside), strings.ToLower(words)) {
+			t.Errorf("%s reads %q, want %q and nothing of the server outside of the tags", path, text, want)
+		}
+	}
+	search := kajiWeb{search: protocol.KajiAgentSearchSearXNG, searchURL: srv.URL + "/status?"}
+	if _, err := search.find(t.Context(), "hours"); err == nil || strings.Contains(err.Error(), words) {
+		t.Errorf("the search says %v", err)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -45,7 +46,11 @@ const (
 	kajiSearchResults = 10
 )
 
-var errKajiLocalPage = errors.New("this address is on the user's computer or its local network. Only the user can allow such pages, in Kaji's settings under Providers > Kaji")
+var (
+	errKajiLocalPage  = errors.New("this address is on the user's computer or its local network. Only the user can allow such pages, in Kaji's settings under Providers > Kaji")
+	errKajiPageScheme = errors.New("only http and https addresses can be fetched")
+	errKajiPageCircle = errors.New("the address leads from one to the next without an end")
+)
 
 // kajiWeb is what the agent may do on the web.
 type kajiWeb struct {
@@ -54,10 +59,12 @@ type kajiWeb struct {
 	search, searchURL, searchKey string
 	// proxy returns the proxy of a request, nil for none.
 	proxy func(*http.Request) (*url.URL, error)
+	// interfaces returns the addresses of this computer.
+	interfaces func() ([]net.Addr, error)
 }
 
 func newKajiWeb(env map[string]string, options map[string]any) kajiWeb {
-	w := kajiWeb{searchKey: strings.TrimSpace(env[protocol.KajiAgentSearchKeyEnv]), proxy: proxyenv.ForRequest}
+	w := kajiWeb{searchKey: strings.TrimSpace(env[protocol.KajiAgentSearchKeyEnv]), proxy: proxyenv.ForRequest, interfaces: net.InterfaceAddrs}
 	w.localPages, _ = options[protocol.KajiAgentOptionLocalPages].(bool)
 	w.search, w.searchURL = protocol.KajiAgentSearch(options)
 	switch w.search {
@@ -194,9 +201,9 @@ func (w kajiWeb) fetch(ctx context.Context, address string) (string, error) {
 	req.Header.Set("Accept", "text/markdown, text/html;q=0.9, text/plain;q=0.8, */*;q=0.1")
 	transport := w.pages()
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: pageGuard{transport, w.localPages}, CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+	client := &http.Client{Transport: pageGuard{transport, w}, CheckRedirect: func(_ *http.Request, via []*http.Request) error {
 		if len(via) > kajiPageRedirects {
-			return errors.New("the address leads from one to the next without an end")
+			return errKajiPageCircle
 		}
 		return nil
 	}}
@@ -206,7 +213,7 @@ func (w kajiWeb) fetch(ctx context.Context, address string) (string, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("the server answered %s", res.Status)
+		return "", answered("the server", res)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, kajiPageLimit+1))
 	if err != nil {
@@ -232,22 +239,72 @@ func (w kajiWeb) fetch(ctx context.Context, address string) (string, error) {
 	if cut {
 		text += fmt.Sprintf("\n\n[Only the first %d MB were read.]", kajiPageLimit>>20)
 	}
-	return framed(res.Request.URL.Redacted(), text), nil
+	// Where a redirect leads is the server's to choose, so that address stands with its text.
+	if last := res.Request.URL.Redacted(); last != req.URL.Redacted() {
+		text = "Address: " + last + "\n\n" + text
+	}
+	return framed(req.URL.Redacted(), text), nil
+}
+
+// answered says that a service refused, without the words it may have added.
+func answered(who string, res *http.Response) error {
+	return errors.New(strings.TrimSpace(fmt.Sprintf("%s answered %d %s", who, res.StatusCode, http.StatusText(res.StatusCode))))
 }
 
 // pageError tells the model why a page was not read, in words it can act on.
 func pageError(err error) error {
+	for _, own := range []error{errKajiLocalPage, errKajiPageScheme, errKajiPageCircle, context.Canceled} {
+		if errors.Is(err, own) {
+			return own
+		}
+	}
 	switch {
-	case errors.Is(err, errKajiLocalPage), errors.Is(err, ssrf.ErrProhibitedIP):
+	case errors.Is(err, ssrf.ErrProhibitedIP):
 		return errKajiLocalPage
 	case errors.Is(err, context.DeadlineExceeded):
 		return fmt.Errorf("the server did not answer within %d seconds", int(kajiPageTimeout.Seconds()))
 	}
-	return err
+	// It may repeat what the server sent, such as a broken header or the address of a redirect.
+	return errors.New("the page could not be read. " + framed("the failed request", err.Error()))
 }
 
 // kajiPageAddresses lets the agent reach public addresses alone. The range for benchmarks is no real address either, but proxies that take a computer's whole traffic answer every name with one of it.
-var kajiPageAddresses = ssrf.New(ssrf.WithAnyPort(), ssrf.WithAllowedV4Prefixes(netip.MustParsePrefix("198.18.0.0/15")))
+var (
+	kajiProxyRange    = netip.MustParsePrefix("198.18.0.0/15")
+	kajiPageAddresses = ssrf.New(ssrf.WithAnyPort(), ssrf.WithAllowedV4Prefixes(kajiProxyRange))
+)
+
+// local reports whether ip is on this computer or its local network. Public addresses can be, as a server has them, and every computer of a network with IPv6.
+func (w kajiWeb) local(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if kajiPageAddresses.SafeAddr(ip) != nil {
+		return true
+	}
+	own, err := w.interfaces()
+	if err != nil {
+		return true
+	}
+	return slices.ContainsFunc(own, func(a net.Addr) bool {
+		prefix, err := netip.ParsePrefix(a.String())
+		if err != nil {
+			return false
+		}
+		// Of the proxies' range only the computer's own address leads to it, the others stand for names.
+		addr := prefix.Addr().Unmap()
+		return addr == ip || prefix.Contains(ip) && !kajiProxyRange.Contains(addr)
+	})
+}
+
+// checkAddress refuses a connection to this computer or its local network.
+func (w kajiWeb) checkAddress(network, address string, conn syscall.RawConn) error {
+	if err := kajiPageAddresses.Safe(network, address, conn); err != nil {
+		return err
+	}
+	if to, err := netip.ParseAddrPort(address); err != nil || w.local(to.Addr()) {
+		return errKajiLocalPage
+	}
+	return nil
+}
 
 // pages returns the transport for pages. Unless the user allowed local ones, it checks the address it connects to, which a name can change after any earlier check.
 func (w kajiWeb) pages() *http.Transport {
@@ -257,7 +314,7 @@ func (w kajiWeb) pages() *http.Transport {
 		return transport
 	}
 	open := &net.Dialer{Timeout: 10 * time.Second}
-	checked := &net.Dialer{Timeout: 10 * time.Second, Control: kajiPageAddresses.Safe}
+	checked := &net.Dialer{Timeout: 10 * time.Second, Control: w.checkAddress}
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		// The user's own proxy may run on this computer. It connects by itself, so pageGuard has looked at what it is asked for.
 		if ctx.Value(throughProxy{}) != nil {
@@ -274,14 +331,21 @@ type throughProxy struct{}
 // pageGuard looks at each request for a page, those of redirects too.
 type pageGuard struct {
 	*http.Transport
-	localPages bool
+	web kajiWeb
 }
 
 func (g pageGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
-		return nil, errors.New("only http and https addresses can be fetched")
+		return nil, errKajiPageScheme
 	}
-	if g.localPages || g.Proxy == nil {
+	if g.web.localPages {
+		return g.Transport.RoundTrip(req)
+	}
+	host := strings.ToLower(strings.TrimSuffix(req.URL.Hostname(), "."))
+	if g.web.localName(host) {
+		return nil, errKajiLocalPage
+	}
+	if g.Proxy == nil {
 		return g.Transport.RoundTrip(req)
 	}
 	proxy, err := g.Proxy(req)
@@ -291,25 +355,32 @@ func (g pageGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	if proxy == nil {
 		return g.Transport.RoundTrip(req)
 	}
-	if isLocalHost(req.Context(), req.URL.Hostname()) {
+	if g.web.leadsHome(req.Context(), host) {
 		return nil, errKajiLocalPage
 	}
 	return g.Transport.RoundTrip(req.WithContext(context.WithValue(req.Context(), throughProxy{}, true)))
 }
 
-// isLocalHost reports whether host is known to be on this computer or its local network. A name that only the proxy can look up is not.
-func isLocalHost(ctx context.Context, host string) bool {
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
+// localName reports whether host, in lower case, says by itself that it is on this computer or its local network.
+func (w kajiWeb) localName(host string) bool {
 	if ip, err := netip.ParseAddr(host); err == nil {
-		return kajiPageAddresses.SafeAddr(ip.Unmap()) != nil
+		// A proxy hands the addresses of its range out for names, so nobody has a reason to write one.
+		return kajiProxyRange.Contains(ip.Unmap()) || w.local(ip)
 	}
-	if !strings.Contains(host, ".") || slices.ContainsFunc([]string{".localhost", ".local", ".internal", ".lan", ".home.arpa"}, func(end string) bool { return strings.HasSuffix(host, end) }) {
+	dot := strings.LastIndexByte(host, '.')
+	if dot < 0 || dot == len(host)-1 || host[dot+1] >= '0' && host[dot+1] <= '9' {
+		// No name on the internet ends in a number, but 127.1 is an address to some lookups.
 		return true
 	}
+	return slices.ContainsFunc([]string{".localhost", ".local", ".internal", ".lan", ".home.arpa"}, func(end string) bool { return strings.HasSuffix(host, end) })
+}
+
+// leadsHome reports whether the name host is known to lead to this computer or its local network. One that only the proxy can look up is not.
+func (w kajiWeb) leadsHome(ctx context.Context, host string) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	ips, _ := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	return slices.ContainsFunc(ips, func(ip netip.Addr) bool { return kajiPageAddresses.SafeAddr(ip.Unmap()) != nil })
+	return slices.ContainsFunc(ips, w.local)
 }
 
 // pageText returns body as text, a web page as Markdown.
@@ -318,12 +389,16 @@ func pageText(body []byte, contentType string, address *url.URL) (string, error)
 		contentType = http.DetectContentType(body)
 	}
 	kind, _, err := mime.ParseMediaType(contentType)
+	said := err == nil && len(kind) <= 100
 	if err != nil {
 		kind = strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
 	}
 	page := kind == "text/html" || kind == "application/xhtml+xml"
 	if !page && !strings.HasPrefix(kind, "text/") && !strings.HasSuffix(kind, "+json") && !strings.HasSuffix(kind, "+xml") &&
 		!slices.Contains([]string{"application/json", "application/xml", "application/javascript", "application/yaml", "application/x-yaml", "application/toml", "application/x-ndjson"}, kind) {
+		if !said {
+			return "", errors.New("the address leads to a file of an unknown type, not to text")
+		}
 		return "", fmt.Errorf("the address leads to a file of the type %s, not to text", kind)
 	}
 	// Neither the server nor the page may say what the text is encoded in, and the library then takes it to be Windows-1252.
@@ -414,7 +489,7 @@ func (w kajiWeb) find(ctx context.Context, query string) (string, error) {
 	case res.StatusCode == http.StatusForbidden && w.search == protocol.KajiAgentSearchSearXNG:
 		return "", errors.New("the search service refused: SearXNG answers programs only when json is among the search formats of its settings")
 	case res.StatusCode != http.StatusOK:
-		return "", fmt.Errorf("the search service answered %s", res.Status)
+		return "", answered("the search service", res)
 	}
 	var answer struct {
 		Results []kajiSearchHit `json:"results"`
