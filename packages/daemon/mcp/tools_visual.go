@@ -17,7 +17,7 @@ import (
 
 type renderVisualInput struct {
 	Title  string `json:"title" jsonschema:"Short title shown above the visual"`
-	HTML   string `json:"html" jsonschema:"Self-contained HTML document. Inline CSS and scripts; scripts may load from https://cdn.jsdelivr.net or https://unpkg.com; the page cannot make network requests. <img> paths to files in your workspace are inlined"`
+	HTML   string `json:"html" jsonschema:"Self-contained HTML document. Inline CSS and scripts; scripts may load from https://cdn.jsdelivr.net or https://unpkg.com; the page cannot make network requests. Paths to pictures, sounds, videos and fonts in your workspace are taken into the page, in src, srcset, poster and in url() of CSS"`
 	Height int    `json:"height,omitempty" jsonschema:"Card height in points, 120 to 640 (default 320)"`
 }
 
@@ -25,7 +25,7 @@ type renderVisualResult struct {
 	VisualID string `json:"visualId"`
 	Path     string `json:"path"`
 	Bytes    int    `json:"bytes"`
-	Images   int    `json:"images,omitempty"`
+	Files    int    `json:"files,omitempty"`
 }
 
 // registerVisualTools adds render_visual, which publishes a session-authored HTML visual into the calling session's chat.
@@ -49,7 +49,18 @@ func (s *Server) registerVisualTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		page, err := buildVisualPage(in.HTML, ws.Cwd, snap.Cwd)
+		// What a group shares came from its chat and stays there.
+		groups, err := s.st.ListBotGroups()
+		if err != nil {
+			return nil, nil, err
+		}
+		var shut []string
+		for _, g := range groups {
+			if g.Dir != "" {
+				shut = append(shut, g.Dir)
+			}
+		}
+		page, err := buildVisualPage(in.HTML, ws.Cwd, snap.Cwd, shut...)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -60,7 +71,7 @@ func (s *Server) registerVisualTools(c *catalog) {
 		if _, err := s.sessions.AppendVisualTimeline(snap.ID, id, title, in.Height); err != nil {
 			return nil, nil, err
 		}
-		return jsonTextResult(renderVisualResult{VisualID: id, Path: protocol.VisualPath(id), Bytes: len(page.HTML), Images: page.Images}), nil, nil
+		return jsonTextResult(renderVisualResult{VisualID: id, Path: protocol.VisualPath(id), Bytes: len(page.HTML), Files: page.Files}), nil, nil
 	})
 }
 

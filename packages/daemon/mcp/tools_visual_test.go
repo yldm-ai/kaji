@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -90,8 +91,8 @@ func TestBuildVisualPageInlinesWorkspaceImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(page.HTML)
-	if page.Images != 3 {
-		t.Fatalf("inlined %d images, want 3:\n%s", page.Images, got)
+	if page.Files != 3 {
+		t.Fatalf("inlined %d images, want 3:\n%s", page.Files, got)
 	}
 	png := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngHeader)
 	if strings.Count(got, png) != 2 || !strings.Contains(got, "data:image/svg+xml;base64,") {
@@ -99,6 +100,82 @@ func TestBuildVisualPageInlinesWorkspaceImages(t *testing.T) {
 	}
 	if !strings.Contains(got, `src="https://example.com/a.png"`) || !strings.Contains(got, `src="data:image/png;base64,AAAA"`) {
 		t.Fatalf("remote or data images rewritten:\n%s", got)
+	}
+}
+
+// What a page refers to in the workspace would stay empty in a conversation, which has no such address.
+func TestVisualTakesInWhatItShows(t *testing.T) {
+	root := t.TempDir()
+	cwd := filepath.Join(root, "sub")
+	files := map[string][]byte{
+		"sub/chart.png": pngHeader, "sub/a,b.png": pngHeader, "sub/bell.mp3": []byte("\xff\xfbsound"),
+		"sub/clip.webm": []byte("\x1a\x45\xdf\xa3clip"), "fonts/Text.woff2": []byte("wOF2font"),
+	}
+	for name, data := range files {
+		writeFile(t, filepath.Join(root, filepath.FromSlash(name)), data)
+	}
+	uri := func(kind, name string) string {
+		return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(files[name])
+	}
+	png := uri("image/png", "sub/chart.png")
+	font := `src:url("` + uri("font/woff2", "fonts/Text.woff2") + `") format("woff2")`
+	for src, want := range map[string]string{
+		`<style>@font-face{font-family:T;src:url(../fonts/Text.woff2) format("woff2")}a::before{content:"url(x.png)"}</style>`: `<style>@font-face{font-family:T;` + font + `}a::before{content:"url(x.png)"}</style>`,
+		`<style>p{background:URL( 'chart.png' ) no-repeat,url(https://x.example/b.png)}/* url(gone.png) */</style>`:            `<style>p{background:url("` + png + `") no-repeat,url(https://x.example/b.png)}/* url(gone.png) */</style>`,
+		`<div style="background:url(chart.png)">`:                                               `<div style="background:url(&#34;` + png + `&#34;)">`,
+		`<img srcset="chart.png, a%2Cb.png 2x,https://x.example/c.png 3x" src="chart.png">`:     `<img srcset="` + png + `, ` + png + ` 2x, https://x.example/c.png 3x" src="` + png + `">`,
+		`<video poster="chart.png" src="clip.webm"></video>`:                                    `<video poster="` + png + `" src="` + uri("video/webm", "sub/clip.webm") + `"></video>`,
+		`<audio><source src="bell.mp3"></audio>`:                                                `<audio><source src="` + uri("audio/mpeg", "sub/bell.mp3") + `"></audio>`,
+		`<svg><image href="chart.png"/><rect fill="url(#g)" style="fill:url(#g)"/></svg>`:       `<svg><image href="` + png + `"/><rect fill="url(#g)" style="fill:url(#g)"/></svg>`,
+		`<style>p{background:url(`:                                                              `<style>p{background:url(`,
+		`<script>x="url(gone.png)"</script><a href="gone.html">y</a><link rel=icon href=i.png>`: `<script>x="url(gone.png)"</script><a href="gone.html">y</a><link rel=icon href=i.png>`,
+	} {
+		page, err := buildVisualPage(src, root, cwd)
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if got := strings.TrimPrefix(string(page.HTML), visualCSPMeta); got != want {
+			t.Errorf("%s became\n%s\nwant\n%s", src, got, want)
+		}
+	}
+}
+
+// A file that does not come along is named with the reason, whatever refers to it.
+func TestVisualSaysWhichFileItRefuses(t *testing.T) {
+	parent := t.TempDir()
+	root, group := filepath.Join(parent, "ws"), filepath.Join(parent, "ws", "group")
+	writeFile(t, filepath.Join(parent, "secret.png"), pngHeader)
+	writeFile(t, filepath.Join(group, "shared.png"), pngHeader)
+	writeFile(t, filepath.Join(root, "notes.txt"), []byte("plain text"))
+	writeFile(t, filepath.Join(root, "ok.png"), pngHeader)
+	for link, to := range map[string]string{"out.png": filepath.Join(parent, "secret.png"), "in.png": filepath.Join(group, "shared.png")} {
+		if err := os.Symlink(to, filepath.Join(root, link)); err != nil {
+			t.Skip(err)
+		}
+	}
+	refs := []string{`<style>p{background:url(%s)}</style>`, `<p style="background:url('%s')">`, `<img srcset="ok.png 1x, %s 2x">`, `<video poster="%s">`, `<audio src="%s">`, `<svg><image xlink:href="%s"/></svg>`}
+	for file, why := range map[string]string{
+		"../secret.png": "outside the workspace", "out.png": "outside the workspace", "group/shared.png": "group of bots", "in.png": "group of bots",
+		"notes.txt": "cannot be shown", "gone.png": "no such file", "group": "",
+	} {
+		for _, ref := range refs {
+			_, err := buildVisualPage(strings.ReplaceAll(ref, "%s", file), root, root, group)
+			if err == nil || !strings.Contains(err.Error(), file) || !strings.Contains(err.Error(), why) {
+				t.Errorf("%s in %s: %v", file, ref, err)
+			}
+		}
+	}
+	for src, why := range map[string]string{
+		`<script src="chart.js"></script>`: "<script>", `<link rel="stylesheet" href="page.css">`: "<style>", `<style>@import "page.css";</style>`: "<style>",
+		`<iframe src="part.html"></iframe>`: "into the page", `<style>p{background:url("a\20 b.png")}</style>`: "backslash",
+	} {
+		if _, err := buildVisualPage(src, root, root); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %v", src, err)
+		}
+	}
+	if _, err := buildVisualPage(`<script src="https://cdn.jsdelivr.net/npm/d3"></script><style>@import url(https://x.example/a.css);</style>`, root, root); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -123,10 +200,10 @@ func TestBuildVisualPageRejectsEscapesAndLimits(t *testing.T) {
 		}
 	}
 
-	if _, err := buildVisualPage(strings.Repeat(`<img src="ok.png">`, visualMaxImages+1), root, root); err == nil || !strings.Contains(err.Error(), "at most") {
+	if _, err := buildVisualPage(strings.Repeat(`<img src="ok.png">`, visualMaxFiles+1), root, root); err == nil || !strings.Contains(err.Error(), "at most") {
 		t.Fatalf("image count cap not enforced: %v", err)
 	}
-	writeFile(t, filepath.Join(root, "big.png"), append(append([]byte(nil), pngHeader...), bytes.Repeat([]byte{0}, visualMaxImageBytes)...))
+	writeFile(t, filepath.Join(root, "big.png"), append(append([]byte(nil), pngHeader...), bytes.Repeat([]byte{0}, visualMaxFileBytes)...))
 	if _, err := buildVisualPage(`<img src="big.png">`, root, root); err == nil {
 		t.Fatal("image byte cap not enforced")
 	}
@@ -153,7 +230,7 @@ func TestRenderVisualTool(t *testing.T) {
 
 	var out renderVisualResult
 	call(t, cs, "render_visual", map[string]any{"title": "Latency", "html": `<html><head></head><body><img src="chart.png"></body></html>`, "height": 2000}, &out)
-	if out.VisualID == "" || out.Path != protocol.VisualPath(out.VisualID) || out.Images != 1 {
+	if out.VisualID == "" || out.Path != protocol.VisualPath(out.VisualID) || out.Files != 1 {
 		t.Fatalf("result: %+v", out)
 	}
 	stored, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(out.Path)))
@@ -204,5 +281,30 @@ func TestRenderVisualTool(t *testing.T) {
 	}
 	if slices.Contains(srv.ToolNames(lead.ID), "render_visual") {
 		t.Fatal("render_visual offered with the visuals group disabled")
+	}
+}
+
+// What a group of bots shares came from its chat, and no visual shows it elsewhere.
+func TestVisualToolKeepsGroupFilesOut(t *testing.T) {
+	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
+	dir := t.TempDir()
+	if _, err := srv.st.SaveWorkspace(protocol.Workspace{ID: "ws-vis", Cwd: dir, Title: "Visuals"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.st.SaveBotGroup(protocol.BotGroup{ID: "g1", Name: "Team", Dir: filepath.Join(dir, "team")}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "team", "shared.png"), pngHeader)
+	lead, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-vis", Cwd: dir, Config: protocol.SessionConfig{Provider: "demo", Title: "Lead"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := connect(t, srv, lead.ID)
+	res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "render_visual", Arguments: map[string]any{"title": "Team", "html": `<p style="background:url(team/shared.png)">x</p>`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, _ := json.Marshal(res.Content); !res.IsError || !strings.Contains(string(text), "group of bots") {
+		t.Fatalf("answer: %s", text)
 	}
 }

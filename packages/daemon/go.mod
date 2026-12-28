@@ -64,6 +64,7 @@ require (
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/sourcegraph/jsonrpc2 v0.2.5
+	github.com/tdewolff/parse/v2 v2.25.0
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/common v1.3.230
 	github.com/tencentcloud/tencentcloud-sdk-go/tencentcloud/cvm v1.3.230
 	github.com/thlib/go-timezone-local v0.1.0
