@@ -7029,6 +7029,8 @@ eventShowMessage:
   message: "メッセージを表示"
 chatTurnTook:
   message: "時間: {time}"
+chatPagesRead:
+  message: "{count, plural, other {#ページを閲覧}}"
 chatTurnTokens:
   message: "トークン: 入力 {read}、出力 {written}"
 chatTurnCost:

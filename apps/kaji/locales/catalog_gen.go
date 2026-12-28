@@ -753,6 +753,7 @@ var Parameters = map[string][]string{
 	"EventChecksFailed":                 {"name"},
 	"EventChecksGivenUp":                {"name"},
 	"ChatTurnTook":                      {"time_"},
+	"ChatPagesRead":                     {"count"},
 	"ChatTurnTokens":                    {"read", "written"},
 	"ChatTurnCost":                      {"cost"},
 	"ExplorerEntryActions":              {"name"},
@@ -1510,6 +1511,7 @@ type Translation struct {
 	EventChecksFailed                 func(name string) string
 	EventChecksGivenUp                func(name string) string
 	ChatTurnTook                      func(time_ string) string
+	ChatPagesRead                     func(count int) string
 	ChatTurnTokens                    func(read string, written string) string
 	ChatTurnCost                      func(cost string) string
 	ExplorerEntryActions              func(name string) string
@@ -23904,6 +23906,7 @@ func init() {
 		i18n.MessageSpec{Key: "eventChecksFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventChecksGivenUp", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatTurnTook", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatPagesRead", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "chatTurnTokens", Params: []i18n.Param{{Name: "read", Kind: i18n.ParamString}, {Name: "written", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatTurnCost", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -25843,6 +25846,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ChatTurnTook != nil {
 		s.ChatTurnTook = t.ChatTurnTook
+	}
+	if t.ChatPagesRead != nil {
+		s.ChatPagesRead = t.ChatPagesRead
 	}
 	if t.ChatTurnTokens != nil {
 		s.ChatTurnTokens = t.ChatTurnTokens
@@ -77337,6 +77343,75 @@ func (msgs Messages) ChatTurnTook(time_ string) string {
 			return "時間: " + time_
 		case "zh-Hans":
 			return "用时：" + time_
+		}
+	}
+}
+
+// ChatPagesRead says "{count, plural, one {Read # page} other {Read # pages}}"
+// in the language the app shows under cx.
+func ChatPagesRead(cx *core.Scope, count int) string { return For(cx).ChatPagesRead(count) }
+
+// ChatPagesRead is the package's ChatPagesRead in the language of msgs.
+func (msgs Messages) ChatPagesRead(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatPagesRead(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatPagesRead", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatPagesRead; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatPagesRead", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatPagesRead; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Read ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" page")
+			default:
+				b.WriteString("Read ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" pages")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString("ページを閲覧")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("阅读了 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个网页")
+			}
+			return b.String()
 		}
 	}
 }
