@@ -72,7 +72,7 @@ func (t *phoneThread) back(cx *core.Scope) core.Node {
 		}
 		return ""
 	}
-	return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Right: core.Pt(phone.DeckInset), Bottom: core.Pt(8), AlignItems: core.AlignEnd, Gap: 8}, Children: []core.Node{
+	return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Right: core.Pt(phone.DeckInset), AlignItems: core.AlignEnd, Gap: 8}, StyleFunc: t.overComposer, Children: []core.Node{
 		core.Show{When: func() bool { return len(t.own()) > 1 }, Then: func(cx *core.Scope) core.Node {
 			return t.floating(cx, "thread-own-open", lucide.ListTree, func() string { return locales.PhThreadYourMessages(cx) }, nil, func() { t.owned.Set(true) })
 		}},

@@ -596,7 +596,7 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		app.RefreshAllThen(done)
 		app.Control.LoadArchive()
 	}
-	return page
+	return phone.UnderBar(cx, page, phone.Barred(app), c.searching.Get, func() bool { return len(c.view().Chips) > 0 })
 }
 
 // empty stands in for a list with nothing in it.

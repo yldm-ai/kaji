@@ -43,7 +43,7 @@ func DiagnosticsSheet(cx *core.Scope, app *state.AppState) core.Node {
 				fact(locales.DaemonServerId, func() string { return app.ServerInfo.Get().ServerID }),
 				fact(locales.DaemonVersionLabel, func() string { return app.ServerInfo.Get().Version }),
 				fact(locales.SettingsVersion, func() string {
-					return strings.TrimSpace(core.App().Version + " " + runtime.GOOS + "/" + runtime.GOARCH)
+					return strings.TrimSpace(state.AppVersion() + " " + runtime.GOOS + "/" + runtime.GOARCH)
 				}),
 				fact(locales.SettingsProviders, func() string { ready, all := formdata.ReadyProviders(app); return fmt.Sprintf("%d / %d", ready, all) }),
 				fact(locales.NavWorkspaces, func() string { return strconv.Itoa(len(app.Workspaces.Get())) }),

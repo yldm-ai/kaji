@@ -25,7 +25,7 @@ func PhoneUsage(cx *core.Scope, app *state.AppState) core.Node {
 		return core.View{TestID: "usage-modal", Style: phone.Fill, Children: []core.Node{
 			phone.PageHeader(cx, func() string { return locales.NavUsage(cx) }, phone.Back(cx, app),
 				phone.IconButton{TestID: "usage-refresh-btn", Icon: lucide.RefreshCw, Label: func() string { return locales.UsageRefresh(cx) }, OnPress: func() { screens.RefreshUsage(app) }}),
-			phone.Column("screen-usage", core.View{Style: core.Style{Padding: core.Edges{Top: 4, Bottom: 16}}, Children: []core.Node{
+			phone.UnderBar(cx, phone.Column("screen-usage", core.View{Style: core.Style{Padding: core.Edges{Top: 4, Bottom: 16}}, Children: []core.Node{
 				core.View{TestID: "usage-tabs", Style: core.Style{Padding: core.Edges{Left: phone.Inset, Right: phone.Inset, Bottom: 12}}, Children: []core.Node{phone.Segments(cx, "usage-tab-", []string{state.UsageTabQuotas, state.UsageTabHistory, state.UsageTabResources}, func(v string) string {
 					switch v {
 					case state.UsageTabHistory:
@@ -38,7 +38,7 @@ func PhoneUsage(cx *core.Scope, app *state.AppState) core.Node {
 				core.Show{When: func() bool { return tab.Get() == state.UsageTabResources }, Then: func(cx *core.Scope) core.Node { return settingsResources(cx, app) }, Else: func(cx *core.Scope) core.Node {
 					return core.Show{When: func() bool { return tab.Get() == state.UsageTabHistory }, Then: func(cx *core.Scope) core.Node { return settingsHistory(cx, app) }, Else: func(cx *core.Scope) core.Node { return settingsQuotas(cx, app) }}
 				}},
-			}}),
+			}})),
 		}}
 	})
 }

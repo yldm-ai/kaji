@@ -71,7 +71,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 	removing := core.NewSignal(cx, false)
 	return core.View{TestID: "settings-host", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, title, back, nil),
-		phone.Column("settings-host-list", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2, Bottom: 16}}, Children: []core.Node{
+		phone.UnderBar(cx, phone.Column("settings-host-list", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2, Bottom: 16}}, Children: []core.Node{
 			settingsCard(cx,
 				prefsui.SettingsLine{Icon: lucide.Monitor, Title: how, Detail: why, End: core.Show{When: connecting, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }}},
 				core.Show{When: func() bool { return !needsPairing() && !(current() && (connecting() || online())) }, Then: func(cx *core.Scope) core.Node {
@@ -106,7 +106,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 			core.Show{When: func() bool { return !host().IsLocal }, Then: func(cx *core.Scope) core.Node {
 				return settingsCard(cx, prefsui.SettingsLine{TestID: "settings-host-remove", Icon: lucide.Trash, Danger: true, Title: func() string { return locales.PhSettingsRemove(cx) }, OnPress: func() { removing.Set(true) }})
 			}},
-		}}),
+		}})),
 		phone.Sheet{TestID: "settings-host-remove-sheet", Open: removing.Get, OnClose: func() { removing.Set(false) }, Title: title, Children: []core.Node{
 			core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 4, Left: phone.Inset, Right: phone.Inset, Bottom: 16}}, Children: []core.Node{
 				phone.DangerAction(cx, "settings-host-remove-confirm", func() string { return locales.PhSettingsRemove(cx) }, nil, func() {

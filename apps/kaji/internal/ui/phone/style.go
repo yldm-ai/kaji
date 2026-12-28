@@ -27,7 +27,7 @@ const (
 	RadiusButton core.Points = 12
 	RadiusCard   core.Points = 16
 	RadiusDeck   core.Points = 18
-	RadiusSheet  core.Points = 22
+	RadiusSheet  core.Points = 34
 
 	// The sizes of an avatar.
 	AvatarQueue  core.Points = 28
@@ -137,6 +137,9 @@ func (c Colors) GlassSurface(radius core.Points, interactive bool) core.Style {
 		GlassInteractive: interactive,
 	}
 }
+
+// SheetFill is the color in a sheet's glass.
+func (c Colors) SheetFill() core.Color { return c.role(palette.PhoneSheet, c.Surface) }
 
 // Mine is the user's own bubble and OnMine its text.
 func (c Colors) Mine() core.Color   { return c.role(palette.PhoneMine, c.AccentFill) }

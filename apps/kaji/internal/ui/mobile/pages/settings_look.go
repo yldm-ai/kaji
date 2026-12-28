@@ -451,7 +451,8 @@ func settingsChoiceScreen(cx *core.Scope, app *state.AppState, id string) core.N
 		return out
 	}, nil)
 	kids := []core.Node{phone.PageHeader(cx, c.Label, back, nil)}
-	if c.Searchable || len(core.Untracked(cx, c.Options)) > 12 {
+	finds := c.Searchable || len(core.Untracked(cx, c.Options)) > 12
+	if finds {
 		kids = append(kids, settingsSearchField(cx, id+"-search", query.Get, query.Set, false))
 	}
 	list := []core.Node{core.View{Style: core.Style{Height: core.Pt(8)}}}
@@ -484,7 +485,7 @@ func settingsChoiceScreen(cx *core.Scope, app *state.AppState, id string) core.N
 			}}
 		})))
 	}))
-	return core.View{TestID: "settings-choice", Style: phone.Fill, Children: append(kids, phone.Column("settings-choice-list", list...))}
+	return core.View{TestID: "settings-choice", Style: phone.Fill, Children: append(kids, phone.UnderBar(cx, phone.Column("settings-choice-list", list...), func() bool { return finds }))}
 }
 
 // settingsMatches reports whether every word of query is in text.

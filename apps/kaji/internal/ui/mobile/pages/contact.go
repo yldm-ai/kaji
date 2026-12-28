@@ -180,7 +180,7 @@ func (c workContact) page(cx *core.Scope) core.Node {
 	})
 	return core.View{TestID: id, Style: phone.Fill, Children: []core.Node{
 		phone.PushHeader{Back: phone.Back(cx, app), Trailing: core.Show{When: func() bool { return c.row().Workspace.ID != "" || c.bot().ID != "" }, Then: c.menu}},
-		phone.Column("phone-contact-body",
+		phone.UnderBar(cx, phone.Column("phone-contact-body",
 			core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.Edges{Left: 2 * phone.Inset, Right: 2 * phone.Inset}}, Children: []core.Node{
 				portrait,
 				core.Text{TestID: "contact-name", Role: core.RoleHeader, ContentFunc: c.name, MaxLines: 3, Style: phone.TypePerson.Merge(core.Style{FontSize: 24, LineHeight: 30, FontWeight: ui.Bold, TextAlign: core.TextAlignCenter, Margin: core.Edges{Top: 12}}), StyleFunc: theme.Colored(colors.Text)},
@@ -195,7 +195,7 @@ func (c workContact) page(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { w := c.row().Workspace; return w.ID != "" && !w.Archived }, Then: func(cx *core.Scope) core.Node { return gap(c.organize(cx)) }},
 			c.earlier(cx),
 			core.View{Style: core.Style{Height: core.Pt(16)}},
-		),
+		)),
 		core.Show{When: func() bool { return c.emp().StaffRecord != nil }, Then: func(cx *core.Scope) core.Node { return c.desk.MoveSheet(cx, c.emp, moving) }},
 		c.modelSheet(cx, model), c.modeSheet(cx, mode),
 	}}
