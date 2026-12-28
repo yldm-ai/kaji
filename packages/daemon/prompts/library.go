@@ -316,11 +316,36 @@ func (l *Library) render(ctx context.Context, ws *protocol.Workspace, cwd, name 
 	if err != nil {
 		return protocol.PromptRenderResponse{}, err
 	}
+	if err := checkFieldNames(p, fields); err != nil {
+		return protocol.PromptRenderResponse{}, err
+	}
 	text, err := Render(p, fields, l.Variables(ctx, ws, cwd, p.Body, selection))
 	if err != nil {
 		return protocol.PromptRenderResponse{}, err
 	}
 	return protocol.PromptRenderResponse{Text: text, Settings: p.PromptRunSettings, Scope: p.Scope}, nil
+}
+
+// checkFieldNames refuses a value for a field that p does not declare. Render would leave it out without a word, and the agent would get a prompt with a gap.
+func checkFieldNames(p protocol.SavedPrompt, values map[string]string) error {
+	var unknown []string
+	for name := range values {
+		if !slices.ContainsFunc(p.Fields, func(f protocol.PromptField) bool { return f.Name == name }) {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	slices.Sort(unknown)
+	if len(p.Fields) == 0 {
+		return fmt.Errorf("prompt %s has no fields, but got %s", p.Name, strings.Join(unknown, ", "))
+	}
+	declared := make([]string, 0, len(p.Fields))
+	for _, f := range p.Fields {
+		declared = append(declared, f.Name)
+	}
+	return fmt.Errorf("prompt %s has no field %s; its fields are %s", p.Name, strings.Join(unknown, ", "), strings.Join(declared, ", "))
 }
 
 // Variables computes the built-in variables body uses for a checkout at cwd of ws (nil outside a workspace). Git state is read only for variables the body mentions, and the pull request URL, which asks the forge, only when body uses {{pr_url}}.
@@ -452,6 +477,9 @@ func (l *Library) runNewSession(ctx context.Context, req protocol.PromptRunReque
 	}
 	p, err := l.Resolve(ws, req.Name)
 	if err != nil {
+		return protocol.PromptRunResponse{}, err
+	}
+	if err := checkFieldNames(p, req.Fields); err != nil {
 		return protocol.PromptRunResponse{}, err
 	}
 	text, err := Render(p, req.Fields, l.Variables(ctx, ws, ws.Cwd, p.Body, req.Selection))

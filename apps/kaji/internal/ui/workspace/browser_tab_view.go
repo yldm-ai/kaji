@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"runtime"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -40,11 +42,13 @@ func BrowserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks Brows
 		cx.Cleanup(func() { br.EndDownloads(id) })
 		profile := core.Untracked(cx, tab).Profile
 		return core.WebView{
-			TestID:                          "browser-webview-" + id,
-			DataStore:                       profile,
-			Proxy:                           br.WebProxy(profile),
-			Ref:                             ref,
-			Mobile:                          mobile,
+			TestID:    "browser-webview-" + id,
+			DataStore: profile,
+			Proxy:     br.WebProxy(profile),
+			Ref:       ref,
+			Mobile:    mobile,
+			// On a phone the swipe from the edge leaves the browser.
+			BackForwardGestures:             !core.Untracked(cx, app.SinglePane.Get),
 			MessageOrigins:                  []string{"*"},
 			OnMessage:                       hooks.OnMessage,
 			InjectedJavaScriptBeforeContent: browserauto.RuntimeScript,
@@ -74,6 +78,21 @@ func BrowserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks Brows
 		}
 	}
 	return core.View{
+		// The side buttons of a mouse turn the pages of the site, not those of the app around it.
+		OnAuxClick: func(e core.AuxClickEvent) {
+			if e.Button != core.MouseButtonBack && e.Button != core.MouseButtonForward {
+				return
+			}
+			e.StopPropagation()
+			if runtime.GOOS == "windows" {
+				return // WebView2 has gone there by itself.
+			}
+			if e.Button == core.MouseButtonBack {
+				ref.GoBack()
+			} else {
+				ref.GoForward()
+			}
+		},
 		Style: core.Style{
 			Position: core.Absolute,
 			Top:      core.Pt(0),

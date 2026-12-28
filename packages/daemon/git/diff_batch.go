@@ -482,7 +482,8 @@ func splitUnifiedPatchesForFiles(out string, files []protocol.CheckoutDiffFile) 
 					oldP, newP = lhs, rhs
 				}
 				if wantOld, ok := expectedOld[newP]; ok && wantOld == oldP {
-					patches[newP] = sec
+					// As in splitUnifiedPatches, a file that became a link, or the other way round, has two patches.
+					patches[newP] += sec
 				}
 			}
 		}

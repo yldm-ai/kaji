@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -86,7 +87,14 @@ func (d *Daemon) shipWorkspace(ctx context.Context, req protocol.WorkspaceShipRe
 	}
 	fields := make(map[string]string, len(req.Fields)+1)
 	if policy.TestCommand != "" {
-		fields[protocol.ShipTestCommandField] = policy.TestCommand
+		prompt, err := d.prompts.Resolve(&ws, policy.Prompt)
+		if err != nil {
+			return protocol.WorkspaceShipResponse{}, err
+		}
+		// A ship prompt of the user's own need not ask for the test command.
+		if slices.ContainsFunc(prompt.Fields, func(f protocol.PromptField) bool { return f.Name == protocol.ShipTestCommandField }) {
+			fields[protocol.ShipTestCommandField] = policy.TestCommand
+		}
 	}
 	for k, v := range req.Fields {
 		fields[k] = v

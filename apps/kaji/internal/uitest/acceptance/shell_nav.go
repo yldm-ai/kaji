@@ -552,6 +552,23 @@ func DesktopNavigation(t *testing.T) {
 	app.WaitFor("id:screen-fleet", 3*time.Second)
 	app.Key("mod+alt+left")
 	app.WaitFor("id:design-brief", 3*time.Second)
+	// The side buttons of a mouse do the same, and nothing while a dialog is over the window.
+	side := func(selector string, button core.MouseButton) {
+		app.MouseDown(selector, button)
+		app.MouseUp(selector, button)
+	}
+	side("id:destination-host", core.MouseButtonForward)
+	app.WaitFor("id:screen-fleet", 3*time.Second)
+	side("id:destination-host", core.MouseButtonBack)
+	app.WaitFor("id:design-brief", 3*time.Second)
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	side("id:command-center-palette", core.MouseButtonForward)
+	app.Key("escape")
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
+	if app.Exists("id:screen-fleet") {
+		t.Fatal("a side button over a dialog left the page behind it")
+	}
 	app.Press("id:workbench-command")
 	app.WaitFor("id:scope-sessions", 3*time.Second)
 	app.Press("id:scope-sessions")

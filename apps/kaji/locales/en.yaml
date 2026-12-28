@@ -3279,8 +3279,6 @@ secretsNamePlaceholder:
   message: SECRET_NAME
 secretsValuePlaceholder:
   message: Value
-secretsShowValue:
-  message: Show value while typing
 secretsNameHint:
   message: Upper-case letters, digits and underscores
 secretsTooShort:
@@ -5537,10 +5535,10 @@ hostDaemonPort:
   message: "Daemon port"
 hostDaemonPassword:
   message: "Daemon password"
-hostShowPassword:
-  message: "Show password"
-hostHidePassword:
-  message: "Hide password"
+fieldShowText:
+  message: "Show text"
+fieldHideText:
+  message: "Hide text"
 hostSSHConfigHost:
   message: "SSH config host"
 hostSSHAdvanced:
@@ -7031,6 +7029,24 @@ botsChatEdit:
 botsChatPrompt:
   message: Instructions for this chat
   description: "Placeholder of the field with what the owner tells the bot for one chat only."
+botsConnectorPrompt:
+  message: Instructions for what comes in here
+  description: "Placeholder of the field with what the owner tells the bot for everything that one connector (Slack, GitHub, Linear, webhook) sends to it."
+botsHeld:
+  message: "No project is chosen for {source}, so the bot works on what comes from there only in its own folder."
+  description: "What Home says below a bot's name when it was asked for work from a connector or a group that has no project. {source} is a service and a place there, such as GitHub acme/site or Telegram Family."
+botsConnectorByRepository:
+  message: "Project of the repository"
+  description: "Choice in the list of projects of a GitHub connector: each event belongs to the project that has its repository."
+botsConnectorByRepositoryNamed:
+  message: "{project} (project of the repository)"
+  description: "As botsConnectorByRepository, when the project is known. {project} is its name."
+botsConnectorOwnFolder:
+  message: "The bot's own folder"
+  description: "Choice in the list of projects of a connector: the bot works in its own folder and in no project."
+botsConnectorNoProject:
+  message: "no project chosen"
+  description: "Behind the name of a connector for which the owner has chosen no project yet."
 botsMayDecide:
   message: Can approve in chats
   description: "Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat."
@@ -10601,6 +10617,12 @@ officeEditText:
   message: "Edit text"
 shortcutFocusComposer:
   message: Write a message
+shortcutPartNext:
+  message: Go to the next part of the window
+shortcutPartPrevious:
+  message: Go to the previous part of the window
+shortcutTerminalLeave:
+  message: Leave the terminal
 shortcutBranches:
   message: Switch branch
 browserEditAddress:
@@ -10715,3 +10737,23 @@ phoneDemo:
   message: "This is a demo"
 phoneDemoLeave:
   message: "Leave"
+writingHeading:
+  message: "Heading"
+writingBold:
+  message: "Bold"
+writingItalic:
+  message: "Italic"
+writingList:
+  message: "Bulleted list"
+writingOrdered:
+  message: "Numbered list"
+writingTask:
+  message: "Checklist"
+writingCode:
+  message: "Inline code"
+writingBlock:
+  message: "Code block"
+writingLink:
+  message: "Link"
+sidebarFewer:
+  message: "Show fewer"

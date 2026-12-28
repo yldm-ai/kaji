@@ -3201,8 +3201,6 @@ secretsNamePlaceholder:
   message: SECRET_NAME
 secretsValuePlaceholder:
   message: 値
-secretsShowValue:
-  message: 入力中に値を表示
 secretsNameHint:
   message: 英大文字、数字、アンダースコアのみ
 secretsTooShort:
@@ -5393,10 +5391,10 @@ hostDaemonPort:
   message: "デーモンポート"
 hostDaemonPassword:
   message: "デーモンパスワード"
-hostShowPassword:
-  message: "パスワードを表示"
-hostHidePassword:
-  message: "パスワードを隠す"
+fieldShowText:
+  message: "入力内容を表示"
+fieldHideText:
+  message: "入力内容を隠す"
 hostSSHConfigHost:
   message: "SSH 設定のホスト"
 hostSSHAdvanced:
@@ -6826,6 +6824,18 @@ botsChatEdit:
   message: 編集
 botsChatPrompt:
   message: このチャットへの指示
+botsConnectorPrompt:
+  message: ここから届くものへの指示
+botsHeld:
+  message: "{source} のプロジェクトが選ばれていないため、ボットはそこから届いた作業を自分のフォルダーの中だけで行います。"
+botsConnectorByRepository:
+  message: "リポジトリのプロジェクト"
+botsConnectorByRepositoryNamed:
+  message: "{project}（リポジトリのプロジェクト）"
+botsConnectorOwnFolder:
+  message: "ボット自身のフォルダー"
+botsConnectorNoProject:
+  message: "プロジェクト未選択"
 botsMayDecide:
   message: チャットで承認できる
 botsMayDecideForwarded:
@@ -10359,6 +10369,12 @@ officeEditText:
   message: "テキストを編集"
 shortcutFocusComposer:
   message: メッセージを書く
+shortcutPartNext:
+  message: ウィンドウの次の領域へ移動
+shortcutPartPrevious:
+  message: ウィンドウの前の領域へ移動
+shortcutTerminalLeave:
+  message: ターミナルから出る
 shortcutBranches:
   message: ブランチを切り替え
 browserEditAddress:
@@ -10556,3 +10572,23 @@ phoneDemo:
   message: "これはデモです"
 phoneDemoLeave:
   message: "終了"
+writingHeading:
+  message: "見出し"
+writingBold:
+  message: "太字"
+writingItalic:
+  message: "斜体"
+writingList:
+  message: "箇条書き"
+writingOrdered:
+  message: "番号付きリスト"
+writingTask:
+  message: "チェックリスト"
+writingCode:
+  message: "インラインコード"
+writingBlock:
+  message: "コードブロック"
+writingLink:
+  message: "リンク"
+sidebarFewer:
+  message: "表示を減らす"

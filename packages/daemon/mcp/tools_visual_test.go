@@ -44,6 +44,11 @@ func TestBuildVisualPageInjectsCSPAndStripsNavigation(t *testing.T) {
 		{"comment and whitespace", "<!-- c -->\n<html>\n<head>", "<!-- c -->\n<html>\n<head>"},
 		{"script before head", `<html><script>fetch("https://evil.example")</script><head></head>`, `<html>`},
 		{"content before head", `<img src="https://x.example/a.png" onerror="fetch('https://evil.example')"><head></head>`, ``},
+		{"control character in the head's name", "<head\x01><title>t</title>", ``},
+		{"vertical tab in the head's name", "<!DOCTYPE html><html><head\v>x", `<!DOCTYPE html><html>`},
+		{"zero byte in the head's name", "<html><head\x00>x", `<html>`},
+		{"control character in the root's name", "<html\x1f><head>x", ``},
+		{"form feed after the name", "<html\f><head\f>x", "<html\f><head\f>"},
 		{"text before doctype", `x<!DOCTYPE html><head></head>`, ``},
 	}
 	for _, tc := range cases {

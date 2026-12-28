@@ -293,10 +293,13 @@ func (f *Follower) settle() {
 
 // choose returns what to hand on next and which of waiting that is.
 func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
+	stale := func(ev *protocol.HookEvent) bool {
+		return ev.Stale(now) || ev.Backlog != nil && !ev.Time.IsZero() && now.Sub(ev.Time) > protocol.StaleEventAge
+	}
 	var old []int
 	next := mostUrgent(len(f.waiting), now, func(i int) *protocol.HookEvent {
 		w := &f.waiting[i]
-		if !w.done && w.ev.Event.Stale(now) {
+		if !w.done && stale(&w.ev.Event) {
 			old = append(old, i)
 		} else if !w.done {
 			return &w.ev.Event
@@ -310,7 +313,7 @@ func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
 		// Old important events never expire. The ones below them do, and would do so behind a long backlog.
 		if turn := mostUrgent(len(f.waiting), now, func(i int) *protocol.HookEvent {
 			w := &f.waiting[i]
-			if w.done || w.ev.Event.Important() || w.ev.Event.Stale(now) {
+			if w.done || w.ev.Event.Important() || stale(&w.ev.Event) {
 				return nil
 			}
 			return &w.ev.Event

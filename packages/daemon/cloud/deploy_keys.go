@@ -15,6 +15,8 @@ import (
 
 // DeployKeys gives a node access to single GitHub repositories, with keys that end with the node. The account behind them never leaves this computer.
 type DeployKeys interface {
+	// Administers reports whether a repository is there and the account may give keys to it.
+	Administers(ctx context.Context, repo string) (bool, error)
 	// AddKey lets a public key read and write one repository, named owner/repo.
 	AddKey(ctx context.Context, repo, title, publicKey string) error
 	// RemoveKey removes the keys called title from a repository; it succeeds when there is none.
@@ -48,6 +50,14 @@ func (g GitHub) gh(ctx context.Context, args ...string) (string, error) {
 		return "", errors.New("the gh CLI is not installed on this computer")
 	}
 	return out, err
+}
+
+func (g GitHub) Administers(ctx context.Context, repo string) (bool, error) {
+	out, err := g.gh(ctx, "repos/"+repo, "--jq", ".permissions.admin")
+	if err != nil && strings.Contains(err.Error(), "HTTP 404") {
+		return false, nil
+	}
+	return strings.TrimSpace(out) == "true", err
 }
 
 func (g GitHub) AddKey(ctx context.Context, repo, title, publicKey string) error {

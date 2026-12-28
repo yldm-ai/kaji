@@ -379,7 +379,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Main screen content, under the notice that this computer is being controlled from another device.
 			core.View{
 				TestID: "destination-host",
-				Style:  core.Style{Animated: destinationMotion, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
+				// The side buttons of a mouse, here rather than on the whole window: a dialog over it keeps its place.
+				OnAuxClick: func(e core.AuxClickEvent) {
+					switch e.Button {
+					case core.MouseButtonBack:
+						dispatchAction("nav.back")
+					case core.MouseButtonForward:
+						dispatchAction("nav.forward")
+					}
+				},
+				Style: core.Style{Animated: destinationMotion, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				StyleFunc: func() core.Style {
 					if top := desktop.TitleBar(cx).Top; top > 0 && len(app.RemoteDesktop.ControlledBy()) > 0 {
 						bar := core.RGB(0x102039)

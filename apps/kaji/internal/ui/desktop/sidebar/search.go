@@ -260,7 +260,12 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 								return shortcutRow(cx, app, pins, item, now, dismiss)
 							}),
 							core.Show{When: func() bool { return len(items.Get()) > limit.Get() }, Then: func(cx *core.Scope) core.Node {
-								return motion.Button{TestID: "sidebar-" + key + "-more", LabelFunc: func() string { return locales.ShellShowMore(cx) }, OnPress: func(core.PressEvent) { limit.Set(limit.GetUntracked() + 8) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(4, 20), Gap: 5}, Children: []core.Node{theme.Icon(lucide.Plus, 11, colors.Muted), theme.Textf(func() string { return locales.ShellShowMore(cx) }, 12, ui.Regular, colors.Muted)}}
+								label := func() string { return locales.HomeShowMore(cx, min(8, max(0, len(items.Get())-limit.Get()))) }
+								return motion.Button{TestID: "sidebar-" + key + "-more", LabelFunc: label, OnPress: func(core.PressEvent) { limit.Set(limit.GetUntracked() + 8) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(4, 20), Gap: 5}, Children: []core.Node{theme.Icon(lucide.Plus, 11, colors.Muted), theme.Textf(label, 12, ui.Regular, colors.Muted)}}
+							}},
+							core.Show{When: func() bool { return limit.Get() > 3 && len(items.Get()) > 3 }, Then: func(cx *core.Scope) core.Node {
+								label := func() string { return locales.SidebarFewer(cx) }
+								return motion.Button{TestID: "sidebar-" + key + "-less", LabelFunc: label, OnPress: func(core.PressEvent) { limit.Set(3) }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(4, 20), Gap: 5}, Children: []core.Node{theme.Icon(lucide.ChevronUp, 11, colors.Muted), theme.Textf(label, 12, ui.Regular, colors.Muted)}}
 							}},
 						}
 					}},

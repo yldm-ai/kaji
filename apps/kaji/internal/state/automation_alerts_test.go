@@ -27,4 +27,13 @@ func TestMergeAutomationAlerts(t *testing.T) {
 	if want := []string{"build:workflow:release:run", "attic:workflow:nightly", "workflow:nightly", "build:workflow:nightly"}; !slices.Equal(keys, want) {
 		t.Fatalf("alerts = %v, want %v", keys, want)
 	}
+	// Only an approval has to be answered.
+	for i, want := range []bool{false, true} {
+		if got[i].CanDismiss() != want {
+			t.Errorf("%s can be dismissed: %v", keys[i], !want)
+		}
+	}
+	if a := automationAlertOn("", false, protocol.AutomationAlert{Automation: protocol.AutomationBot, Reason: protocol.AttentionError}); a.Kind != AttentionQuestion || !a.CanDismiss() {
+		t.Errorf("a bot without a project = %+v", a)
+	}
 }

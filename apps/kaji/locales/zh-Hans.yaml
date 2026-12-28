@@ -3201,8 +3201,6 @@ secretsNamePlaceholder:
   message: SECRET_NAME
 secretsValuePlaceholder:
   message: 值
-secretsShowValue:
-  message: 输入时显示值
 secretsNameHint:
   message: 仅限大写字母、数字和下划线
 secretsTooShort:
@@ -5393,10 +5391,10 @@ hostDaemonPort:
   message: "守护进程端口"
 hostDaemonPassword:
   message: "守护进程密码"
-hostShowPassword:
-  message: "显示密码"
-hostHidePassword:
-  message: "隐藏密码"
+fieldShowText:
+  message: "显示内容"
+fieldHideText:
+  message: "隐藏内容"
 hostSSHConfigHost:
   message: "SSH 配置主机"
 hostSSHAdvanced:
@@ -6826,6 +6824,18 @@ botsChatEdit:
   message: 编辑
 botsChatPrompt:
   message: 此聊天的指令
+botsConnectorPrompt:
+  message: 对由此传入内容的指令
+botsHeld:
+  message: "尚未为 {source} 选择项目，因此机器人只在自己的文件夹中处理从那里传来的工作。"
+botsConnectorByRepository:
+  message: "仓库所属的项目"
+botsConnectorByRepositoryNamed:
+  message: "{project}（仓库所属的项目）"
+botsConnectorOwnFolder:
+  message: "机器人自己的文件夹"
+botsConnectorNoProject:
+  message: "未选择项目"
 botsMayDecide:
   message: 可在聊天中批准
 botsMayDecideForwarded:
@@ -10359,6 +10369,12 @@ officeEditText:
   message: "编辑文本"
 shortcutFocusComposer:
   message: 写消息
+shortcutPartNext:
+  message: 转到窗口的下一个区域
+shortcutPartPrevious:
+  message: 转到窗口的上一个区域
+shortcutTerminalLeave:
+  message: 离开终端
 shortcutBranches:
   message: 切换分支
 browserEditAddress:
@@ -10471,3 +10487,23 @@ phoneDemo:
   message: "这是演示"
 phoneDemoLeave:
   message: "退出"
+writingHeading:
+  message: "标题"
+writingBold:
+  message: "加粗"
+writingItalic:
+  message: "斜体"
+writingList:
+  message: "无序列表"
+writingOrdered:
+  message: "有序列表"
+writingTask:
+  message: "待办清单"
+writingCode:
+  message: "行内代码"
+writingBlock:
+  message: "代码块"
+writingLink:
+  message: "链接"
+sidebarFewer:
+  message: "收起"

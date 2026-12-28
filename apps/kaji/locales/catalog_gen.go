@@ -748,6 +748,8 @@ var Parameters = map[string][]string{
 	"WorkspaceCopyChangeRequest":        {"ref"},
 	"SessionIdCopy":                     {"id"},
 	"BotsLookAroundDone":                {"new_", "open"},
+	"BotsHeld":                          {"source"},
+	"BotsConnectorByRepositoryNamed":    {"project"},
 	"BotsMayDecideForwarded":            {"service"},
 	"BotsChatOpen":                      {"service"},
 	"BotsChatHint":                      {"name", "service"},
@@ -1545,6 +1547,8 @@ type Translation struct {
 	WorkspaceCopyChangeRequest        func(ref string) string
 	SessionIdCopy                     func(id string) string
 	BotsLookAroundDone                func(new_ string, open string) string
+	BotsHeld                          func(source string) string
+	BotsConnectorByRepositoryNamed    func(project string) string
 	BotsMayDecideForwarded            func(service string) string
 	BotsChatOpen                      func(service string) string
 	BotsChatHint                      func(name string, service string) string
@@ -3137,7 +3141,6 @@ const (
 	textSecretsReplace
 	textSecretsNamePlaceholder
 	textSecretsValuePlaceholder
-	textSecretsShowValue
 	textSecretsNameHint
 	textSecretsShortWarning
 	textSecretsScopeDaemon
@@ -4031,8 +4034,8 @@ const (
 	textHostSSHPort
 	textHostDaemonPort
 	textHostDaemonPassword
-	textHostShowPassword
-	textHostHidePassword
+	textFieldShowText
+	textFieldHideText
 	textHostSSHConfigHost
 	textHostSSHAdvanced
 	textHostSSHPasswordRefused
@@ -4601,6 +4604,10 @@ const (
 	textBotsWhoCanAskAdd
 	textBotsChatEdit
 	textBotsChatPrompt
+	textBotsConnectorPrompt
+	textBotsConnectorByRepository
+	textBotsConnectorOwnFolder
+	textBotsConnectorNoProject
 	textBotsMayDecide
 	textBotsKeepOnlyMe
 	textBotsGroupMembers
@@ -6168,6 +6175,9 @@ const (
 	textOfficeCellPlaceholder
 	textOfficeEditText
 	textShortcutFocusComposer
+	textShortcutPartNext
+	textShortcutPartPrevious
+	textShortcutTerminalLeave
 	textShortcutBranches
 	textBrowserEditAddress
 	textBrowserReloadPage
@@ -6205,6 +6215,16 @@ const (
 	textPhoneDemoStart
 	textPhoneDemo
 	textPhoneDemoLeave
+	textWritingHeading
+	textWritingBold
+	textWritingItalic
+	textWritingList
+	textWritingOrdered
+	textWritingTask
+	textWritingCode
+	textWritingBlock
+	textWritingLink
+	textSidebarFewer
 	numTexts
 )
 
@@ -7580,7 +7600,6 @@ var keyOfText = [numTexts]string{
 	"secretsReplace",
 	"secretsNamePlaceholder",
 	"secretsValuePlaceholder",
-	"secretsShowValue",
 	"secretsNameHint",
 	"secretsShortWarning",
 	"secretsScopeDaemon",
@@ -8474,8 +8493,8 @@ var keyOfText = [numTexts]string{
 	"hostSSHPort",
 	"hostDaemonPort",
 	"hostDaemonPassword",
-	"hostShowPassword",
-	"hostHidePassword",
+	"fieldShowText",
+	"fieldHideText",
 	"hostSSHConfigHost",
 	"hostSSHAdvanced",
 	"hostSSHPasswordRefused",
@@ -9044,6 +9063,10 @@ var keyOfText = [numTexts]string{
 	"botsWhoCanAskAdd",
 	"botsChatEdit",
 	"botsChatPrompt",
+	"botsConnectorPrompt",
+	"botsConnectorByRepository",
+	"botsConnectorOwnFolder",
+	"botsConnectorNoProject",
 	"botsMayDecide",
 	"botsKeepOnlyMe",
 	"botsGroupMembers",
@@ -10611,6 +10634,9 @@ var keyOfText = [numTexts]string{
 	"officeCellPlaceholder",
 	"officeEditText",
 	"shortcutFocusComposer",
+	"shortcutPartNext",
+	"shortcutPartPrevious",
+	"shortcutTerminalLeave",
 	"shortcutBranches",
 	"browserEditAddress",
 	"browserReloadPage",
@@ -10648,6 +10674,16 @@ var keyOfText = [numTexts]string{
 	"phoneDemoStart",
 	"phoneDemo",
 	"phoneDemoLeave",
+	"writingHeading",
+	"writingBold",
+	"writingItalic",
+	"writingList",
+	"writingOrdered",
+	"writingTask",
+	"writingCode",
+	"writingBlock",
+	"writingLink",
+	"sidebarFewer",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -12021,7 +12057,6 @@ Add secret
 Replace
 SECRET_NAME
 Value
-Show value while typing
 Upper-case letters, digits and underscores
 Short values are masked wherever they appear, including normal words.
 All workspaces
@@ -12915,8 +12950,8 @@ SSH host
 SSH port
 Daemon port
 Daemon password
-Show password
-Hide password
+Show text
+Hide text
 SSH config host
 Advanced
 The daemon password is missing or wrong
@@ -13485,6 +13520,10 @@ Only you can ask this bot.
 Allow requester
 Edit
 Instructions for this chat
+Instructions for what comes in here
+Project of the repository
+The bot's own folder
+no project chosen
 Can approve in chats
 Keep only me
 Members
@@ -15052,6 +15091,9 @@ Sheets
 Value or =formula
 Edit text
 Write a message
+Go to the next part of the window
+Go to the previous part of the window
+Leave the terminal
 Switch branch
 Edit Address
 Reload Page
@@ -15089,6 +15131,16 @@ The voice call is using the microphone
 Try it without a computer
 This is a demo
 Leave
+Heading
+Bold
+Italic
+Bulleted list
+Numbered list
+Checklist
+Inline code
+Code block
+Link
+Show fewer
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -16462,7 +16514,6 @@ registry.modelcontextprotocol.io を検索します。誰でも公開できる�
 置き換え
 SECRET_NAME
 値
-入力中に値を表示
 英大文字、数字、アンダースコアのみ
 短い値は、通常の単語を含め、現れるすべての場所でマスクされます。
 すべてのワークスペース
@@ -17356,8 +17407,8 @@ SSH ホスト
 SSH ポート
 デーモンポート
 デーモンパスワード
-パスワードを表示
-パスワードを隠す
+入力内容を表示
+入力内容を隠す
 SSH 設定のホスト
 詳細設定
 デーモンのパスワードがないか、間違っています
@@ -17926,6 +17977,10 @@ Soul (SOUL.md)
 許可を追加
 編集
 このチャットへの指示
+ここから届くものへの指示
+リポジトリのプロジェクト
+ボット自身のフォルダー
+プロジェクト未選択
 チャットで承認できる
 自分のみに制限
 メンバー
@@ -19493,6 +19548,9 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 値または =数式
 テキストを編集
 メッセージを書く
+ウィンドウの次の領域へ移動
+ウィンドウの前の領域へ移動
+ターミナルから出る
 ブランチを切り替え
 アドレスを編集
 ページを再読み込み
@@ -19530,6 +19588,16 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 コンピューターなしで試す
 これはデモです
 終了
+見出し
+太字
+斜体
+箇条書き
+番号付きリスト
+チェックリスト
+インラインコード
+コードブロック
+リンク
+表示を減らす
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -20903,7 +20971,6 @@ MCP 服务器
 替换
 SECRET_NAME
 值
-输入时显示值
 仅限大写字母、数字和下划线
 过短的值会在任何出现之处被遮盖，包括普通单词。
 所有工作区
@@ -21797,8 +21864,8 @@ SSH 主机
 SSH 端口
 守护进程端口
 守护进程密码
-显示密码
-隐藏密码
+显示内容
+隐藏内容
 SSH 配置主机
 高级
 守护进程密码缺失或不正确
@@ -22367,6 +22434,10 @@ Issue 和 Pull Request
 允许访问
 编辑
 此聊天的指令
+对由此传入内容的指令
+仓库所属的项目
+机器人自己的文件夹
+未选择项目
 可在聊天中批准
 仅限本人
 成员
@@ -23934,6 +24005,9 @@ CPU 上限
 值或 =公式
 编辑文本
 写消息
+转到窗口的下一个区域
+转到窗口的上一个区域
+离开终端
 切换分支
 编辑地址
 重新加载页面
@@ -23971,6 +24045,16 @@ CPU 上限
 不连接电脑，先试一试
 这是演示
 退出
+标题
+加粗
+斜体
+无序列表
+有序列表
+待办清单
+行内代码
+代码块
+链接
+收起
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -24619,6 +24703,8 @@ func init() {
 		i18n.MessageSpec{Key: "workspaceCopyChangeRequest", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionIdCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsHeld", Params: []i18n.Param{{Name: "source", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsConnectorByRepositoryNamed", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsMayDecideForwarded", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}}},
@@ -26588,6 +26674,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
+	}
+	if t.BotsHeld != nil {
+		s.BotsHeld = t.BotsHeld
+	}
+	if t.BotsConnectorByRepositoryNamed != nil {
+		s.BotsConnectorByRepositoryNamed = t.BotsConnectorByRepositoryNamed
 	}
 	if t.BotsMayDecideForwarded != nil {
 		s.BotsMayDecideForwarded = t.BotsMayDecideForwarded
@@ -49175,13 +49267,6 @@ func SecretsValuePlaceholder(cx *core.Scope) string { return textFor(cx, textSec
 // SecretsValuePlaceholder is the package's SecretsValuePlaceholder in the language of msgs.
 func (msgs Messages) SecretsValuePlaceholder() string { return msgs.text(textSecretsValuePlaceholder) }
 
-// SecretsShowValue says "Show value while typing"
-// in the language the app shows under cx.
-func SecretsShowValue(cx *core.Scope) string { return textFor(cx, textSecretsShowValue) }
-
-// SecretsShowValue is the package's SecretsShowValue in the language of msgs.
-func (msgs Messages) SecretsShowValue() string { return msgs.text(textSecretsShowValue) }
-
 // SecretsNameHint says "Upper-case letters, digits and underscores"
 // in the language the app shows under cx.
 func SecretsNameHint(cx *core.Scope) string { return textFor(cx, textSecretsNameHint) }
@@ -66121,19 +66206,19 @@ func HostDaemonPassword(cx *core.Scope) string { return textFor(cx, textHostDaem
 // HostDaemonPassword is the package's HostDaemonPassword in the language of msgs.
 func (msgs Messages) HostDaemonPassword() string { return msgs.text(textHostDaemonPassword) }
 
-// HostShowPassword says "Show password"
+// FieldShowText says "Show text"
 // in the language the app shows under cx.
-func HostShowPassword(cx *core.Scope) string { return textFor(cx, textHostShowPassword) }
+func FieldShowText(cx *core.Scope) string { return textFor(cx, textFieldShowText) }
 
-// HostShowPassword is the package's HostShowPassword in the language of msgs.
-func (msgs Messages) HostShowPassword() string { return msgs.text(textHostShowPassword) }
+// FieldShowText is the package's FieldShowText in the language of msgs.
+func (msgs Messages) FieldShowText() string { return msgs.text(textFieldShowText) }
 
-// HostHidePassword says "Hide password"
+// FieldHideText says "Hide text"
 // in the language the app shows under cx.
-func HostHidePassword(cx *core.Scope) string { return textFor(cx, textHostHidePassword) }
+func FieldHideText(cx *core.Scope) string { return textFor(cx, textFieldHideText) }
 
-// HostHidePassword is the package's HostHidePassword in the language of msgs.
-func (msgs Messages) HostHidePassword() string { return msgs.text(textHostHidePassword) }
+// FieldHideText is the package's FieldHideText in the language of msgs.
+func (msgs Messages) FieldHideText() string { return msgs.text(textFieldHideText) }
 
 // HostSSHConfigHost says "SSH config host"
 // in the language the app shows under cx.
@@ -77471,6 +77556,142 @@ func BotsChatPrompt(cx *core.Scope) string { return textFor(cx, textBotsChatProm
 
 // BotsChatPrompt is the package's BotsChatPrompt in the language of msgs.
 func (msgs Messages) BotsChatPrompt() string { return msgs.text(textBotsChatPrompt) }
+
+// BotsConnectorPrompt says "Instructions for what comes in here"
+// in the language the app shows under cx.
+//
+// Placeholder of the field with what the owner tells the bot for everything that one connector (Slack, GitHub, Linear, webhook) sends to it.
+func BotsConnectorPrompt(cx *core.Scope) string { return textFor(cx, textBotsConnectorPrompt) }
+
+// BotsConnectorPrompt is the package's BotsConnectorPrompt in the language of msgs.
+func (msgs Messages) BotsConnectorPrompt() string { return msgs.text(textBotsConnectorPrompt) }
+
+// BotsHeld says "No project is chosen for {source}, so the bot works on what comes from there only in its own folder."
+// in the language the app shows under cx.
+//
+// What Home says below a bot's name when it was asked for work from a connector or a group that has no project. {source} is a service and a place there, such as GitHub acme/site or Telegram Family.
+func BotsHeld(cx *core.Scope, source string) string { return For(cx).BotsHeld(source) }
+
+// BotsHeld is the package's BotsHeld in the language of msgs.
+func (msgs Messages) BotsHeld(source string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsHeld(source))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsHeld", source); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsHeld; f != nil {
+					return f(source)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsHeld", source); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsHeld; f != nil {
+					return f(source)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "No project is chosen for " + msgs.arg(source) + ", so the bot works on what comes from there only in its own folder."
+		case "ja":
+			return source + " のプロジェクトが選ばれていないため、ボットはそこから届いた作業を自分のフォルダーの中だけで行います。"
+		case "zh-Hans":
+			return "尚未为 " + source + " 选择项目，因此机器人只在自己的文件夹中处理从那里传来的工作。"
+		}
+	}
+}
+
+// BotsConnectorByRepository says "Project of the repository"
+// in the language the app shows under cx.
+//
+// Choice in the list of projects of a GitHub connector: each event belongs to the project that has its repository.
+func BotsConnectorByRepository(cx *core.Scope) string {
+	return textFor(cx, textBotsConnectorByRepository)
+}
+
+// BotsConnectorByRepository is the package's BotsConnectorByRepository in the language of msgs.
+func (msgs Messages) BotsConnectorByRepository() string {
+	return msgs.text(textBotsConnectorByRepository)
+}
+
+// BotsConnectorByRepositoryNamed says "{project} (project of the repository)"
+// in the language the app shows under cx.
+//
+// As botsConnectorByRepository, when the project is known. {project} is its name.
+func BotsConnectorByRepositoryNamed(cx *core.Scope, project string) string {
+	return For(cx).BotsConnectorByRepositoryNamed(project)
+}
+
+// BotsConnectorByRepositoryNamed is the package's BotsConnectorByRepositoryNamed in the language of msgs.
+func (msgs Messages) BotsConnectorByRepositoryNamed(project string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsConnectorByRepositoryNamed(project))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsConnectorByRepositoryNamed", project); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsConnectorByRepositoryNamed; f != nil {
+					return f(project)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsConnectorByRepositoryNamed", project); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsConnectorByRepositoryNamed; f != nil {
+					return f(project)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(project) + " (project of the repository)"
+		case "ja":
+			return project + "（リポジトリのプロジェクト）"
+		case "zh-Hans":
+			return project + "（仓库所属的项目）"
+		}
+	}
+}
+
+// BotsConnectorOwnFolder says "The bot's own folder"
+// in the language the app shows under cx.
+//
+// Choice in the list of projects of a connector: the bot works in its own folder and in no project.
+func BotsConnectorOwnFolder(cx *core.Scope) string { return textFor(cx, textBotsConnectorOwnFolder) }
+
+// BotsConnectorOwnFolder is the package's BotsConnectorOwnFolder in the language of msgs.
+func (msgs Messages) BotsConnectorOwnFolder() string { return msgs.text(textBotsConnectorOwnFolder) }
+
+// BotsConnectorNoProject says "no project chosen"
+// in the language the app shows under cx.
+//
+// Behind the name of a connector for which the owner has chosen no project yet.
+func BotsConnectorNoProject(cx *core.Scope) string { return textFor(cx, textBotsConnectorNoProject) }
+
+// BotsConnectorNoProject is the package's BotsConnectorNoProject in the language of msgs.
+func (msgs Messages) BotsConnectorNoProject() string { return msgs.text(textBotsConnectorNoProject) }
 
 // BotsMayDecide says "Can approve in chats"
 // in the language the app shows under cx.
@@ -99604,6 +99825,27 @@ func ShortcutFocusComposer(cx *core.Scope) string { return textFor(cx, textShort
 // ShortcutFocusComposer is the package's ShortcutFocusComposer in the language of msgs.
 func (msgs Messages) ShortcutFocusComposer() string { return msgs.text(textShortcutFocusComposer) }
 
+// ShortcutPartNext says "Go to the next part of the window"
+// in the language the app shows under cx.
+func ShortcutPartNext(cx *core.Scope) string { return textFor(cx, textShortcutPartNext) }
+
+// ShortcutPartNext is the package's ShortcutPartNext in the language of msgs.
+func (msgs Messages) ShortcutPartNext() string { return msgs.text(textShortcutPartNext) }
+
+// ShortcutPartPrevious says "Go to the previous part of the window"
+// in the language the app shows under cx.
+func ShortcutPartPrevious(cx *core.Scope) string { return textFor(cx, textShortcutPartPrevious) }
+
+// ShortcutPartPrevious is the package's ShortcutPartPrevious in the language of msgs.
+func (msgs Messages) ShortcutPartPrevious() string { return msgs.text(textShortcutPartPrevious) }
+
+// ShortcutTerminalLeave says "Leave the terminal"
+// in the language the app shows under cx.
+func ShortcutTerminalLeave(cx *core.Scope) string { return textFor(cx, textShortcutTerminalLeave) }
+
+// ShortcutTerminalLeave is the package's ShortcutTerminalLeave in the language of msgs.
+func (msgs Messages) ShortcutTerminalLeave() string { return msgs.text(textShortcutTerminalLeave) }
+
 // ShortcutBranches says "Switch branch"
 // in the language the app shows under cx.
 func ShortcutBranches(cx *core.Scope) string { return textFor(cx, textShortcutBranches) }
@@ -100912,6 +101154,76 @@ func PhoneDemoLeave(cx *core.Scope) string { return textFor(cx, textPhoneDemoLea
 
 // PhoneDemoLeave is the package's PhoneDemoLeave in the language of msgs.
 func (msgs Messages) PhoneDemoLeave() string { return msgs.text(textPhoneDemoLeave) }
+
+// WritingHeading says "Heading"
+// in the language the app shows under cx.
+func WritingHeading(cx *core.Scope) string { return textFor(cx, textWritingHeading) }
+
+// WritingHeading is the package's WritingHeading in the language of msgs.
+func (msgs Messages) WritingHeading() string { return msgs.text(textWritingHeading) }
+
+// WritingBold says "Bold"
+// in the language the app shows under cx.
+func WritingBold(cx *core.Scope) string { return textFor(cx, textWritingBold) }
+
+// WritingBold is the package's WritingBold in the language of msgs.
+func (msgs Messages) WritingBold() string { return msgs.text(textWritingBold) }
+
+// WritingItalic says "Italic"
+// in the language the app shows under cx.
+func WritingItalic(cx *core.Scope) string { return textFor(cx, textWritingItalic) }
+
+// WritingItalic is the package's WritingItalic in the language of msgs.
+func (msgs Messages) WritingItalic() string { return msgs.text(textWritingItalic) }
+
+// WritingList says "Bulleted list"
+// in the language the app shows under cx.
+func WritingList(cx *core.Scope) string { return textFor(cx, textWritingList) }
+
+// WritingList is the package's WritingList in the language of msgs.
+func (msgs Messages) WritingList() string { return msgs.text(textWritingList) }
+
+// WritingOrdered says "Numbered list"
+// in the language the app shows under cx.
+func WritingOrdered(cx *core.Scope) string { return textFor(cx, textWritingOrdered) }
+
+// WritingOrdered is the package's WritingOrdered in the language of msgs.
+func (msgs Messages) WritingOrdered() string { return msgs.text(textWritingOrdered) }
+
+// WritingTask says "Checklist"
+// in the language the app shows under cx.
+func WritingTask(cx *core.Scope) string { return textFor(cx, textWritingTask) }
+
+// WritingTask is the package's WritingTask in the language of msgs.
+func (msgs Messages) WritingTask() string { return msgs.text(textWritingTask) }
+
+// WritingCode says "Inline code"
+// in the language the app shows under cx.
+func WritingCode(cx *core.Scope) string { return textFor(cx, textWritingCode) }
+
+// WritingCode is the package's WritingCode in the language of msgs.
+func (msgs Messages) WritingCode() string { return msgs.text(textWritingCode) }
+
+// WritingBlock says "Code block"
+// in the language the app shows under cx.
+func WritingBlock(cx *core.Scope) string { return textFor(cx, textWritingBlock) }
+
+// WritingBlock is the package's WritingBlock in the language of msgs.
+func (msgs Messages) WritingBlock() string { return msgs.text(textWritingBlock) }
+
+// WritingLink says "Link"
+// in the language the app shows under cx.
+func WritingLink(cx *core.Scope) string { return textFor(cx, textWritingLink) }
+
+// WritingLink is the package's WritingLink in the language of msgs.
+func (msgs Messages) WritingLink() string { return msgs.text(textWritingLink) }
+
+// SidebarFewer says "Show fewer"
+// in the language the app shows under cx.
+func SidebarFewer(cx *core.Scope) string { return textFor(cx, textSidebarFewer) }
+
+// SidebarFewer is the package's SidebarFewer in the language of msgs.
+func (msgs Messages) SidebarFewer() string { return msgs.text(textSidebarFewer) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

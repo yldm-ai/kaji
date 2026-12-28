@@ -28,8 +28,8 @@ var groupChatTools = map[string]bool{
 }
 
 var (
-	errGroupTool   = errors.New("this work was asked for in a group, which may not use this tool: it reaches beyond the project of the chat")
-	errGroupTarget = errors.New("this work was asked for in a group, so this tool works only with the bot itself, its own workspace and its own folder")
+	errGroupTool   = errors.New("this work was asked for in a group or came through a connector, which may not use this tool: it reaches beyond the project set there")
+	errGroupTarget = errors.New("this work was asked for in a group or came through a connector, so this tool works only with the bot itself, its own workspace and its own folder")
 )
 
 // keepInGroup refuses a call with which a session that works for a group would reach beyond what the owner set for the chat.
