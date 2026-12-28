@@ -160,6 +160,10 @@ type Registry struct {
 	// ctx bounds background catalog probes; Close cancels it when the registry is replaced or the daemon stops.
 	ctx    context.Context
 	cancel context.CancelFunc
+	// asking bounds the questions for a quota, which go on when the registry is replaced; Close cancels it and waits for asks. mu keeps a question from starting after that.
+	asking   context.Context
+	stopAsks context.CancelFunc
+	asks     sync.WaitGroup
 
 	snapCacheMu sync.RWMutex
 	snapCache   *registrySnapCache
@@ -341,6 +345,7 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host Sessio
 		versionCache: make(map[string]string),
 	}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
+	r.asking, r.stopAsks = context.WithCancel(context.Background())
 	r.shimDir, r.shimErr = everyAPIShims(home)
 	for _, kind := range builtinKinds {
 		conf := cfg.Providers[kind]
@@ -438,7 +443,7 @@ type helperStopper interface {
 // registryProbeStopTimeout bounds how long Close waits for canceled catalog probes to stop their processes.
 const registryProbeStopTimeout = 5 * time.Second
 
-// Close shuts the registry down with the daemon: it cancels background catalog probes, waits for them to stop their processes, and kills every helper process its providers keep, so none outlives the daemon.
+// Close shuts the registry down with the daemon: it cancels background catalog probes and questions for a quota, waits for them to stop their processes, and kills every helper process its providers keep, so none outlives the daemon.
 func (r *Registry) Close() {
 	r.shutdown(true)
 }
@@ -459,6 +464,17 @@ func (r *Registry) shutdown(force bool) {
 	}
 	r.mu.RUnlock()
 	var refreshes []chan struct{}
+	if force && r.stopAsks != nil {
+		r.mu.Lock()
+		r.stopAsks()
+		r.mu.Unlock()
+		answered := make(chan struct{})
+		go func() {
+			r.asks.Wait()
+			close(answered)
+		}()
+		refreshes = append(refreshes, answered)
+	}
 	for _, p := range provs {
 		if pp, ok := p.(*profileProvider); ok {
 			if done := pp.pendingRefresh(); done != nil {

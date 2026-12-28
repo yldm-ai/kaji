@@ -253,6 +253,50 @@ func TestCodexTellsItsOwnUsage(t *testing.T) {
 	}
 }
 
+// A daemon that stops takes along the Codex it started to ask for the quota.
+func TestCloseEndsTheQuestionForAQuota(t *testing.T) {
+	dir := t.TempDir()
+	asked := filepath.Join(dir, "asked")
+	bin := filepath.Join(dir, "codex")
+	// It answers nothing, not even when its input is closed.
+	if err := writeProgram(bin, fmt.Sprintf("#!/bin/sh\ntouch %q\nexec sleep 60\n", asked)); err != nil {
+		t.Fatal(err)
+	}
+	reg := NewRegistry(protocol.DaemonConfig{Providers: map[string]protocol.ProviderUserConf{"codex": {BinaryPath: bin}}})
+	done := make(chan error, 1)
+	go func() {
+		_, err := reg.CodexUsage(context.Background(), "codex")
+		done <- err
+	}()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(asked); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Codex was not started")
+		}
+	}
+	// Replacing the registry leaves the question alone.
+	reg.Retire()
+	select {
+	case err := <-done:
+		t.Fatalf("the question ended with the retired registry: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	reg.Close()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a canceled question has no answer")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the question outlived Close")
+	}
+	if _, err := reg.CodexUsage(context.Background(), "codex"); !errors.Is(err, context.Canceled) {
+		t.Errorf("a question after Close: %v", err)
+	}
+}
+
 func TestCodexCatalogAndProviderOptions(t *testing.T) {
 	bin := writeHelperWrapper(t, "codex-catalog")
 	cx := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin})
