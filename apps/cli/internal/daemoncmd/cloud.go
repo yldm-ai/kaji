@@ -608,7 +608,7 @@ func newCloudCreateCmd() *cobra.Command {
 
 Without a provider the node goes to the account of the pool that has the most of today's budget left. A node that the approved pool covers is created without a question. For any other the command shows the price and asks. Without a terminal, --max-hourly accepts any price up to a limit.
 
-At aws and gcp a node has Claude Code, Codex and Antigravity, signed in through EveryAPI with a token of its own, and the tools of the project's language; use --image to choose. Elsewhere it is plain Ubuntu unless you name an image. Placement gives it work only when it has what the work needs: --repo clones a repository, --setup runs a script of yours.`,
+At aws and gcp a node has Claude Code, Codex, Antigravity and Pi, signed in through EveryAPI with a token of its own, and the tools of the project's language; use --image to choose. Elsewhere it is plain Ubuntu unless you name an image. Placement gives it work only when it has what the work needs: --repo clones a repository, --setup runs a script of yours.`,
 		Example: "  kaji cloud create --repo git@github.com:acme/app.git\n  kaji cloud create --exclusive --type c7i.xlarge --image go\n  kaji cloud create gcp --type e2-standard-4 --idle 1h --max-hourly \"0.20 USD\"",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

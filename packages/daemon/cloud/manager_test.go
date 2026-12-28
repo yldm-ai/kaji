@@ -277,7 +277,7 @@ func (w *world) Call(_ context.Context, id, msgType string, req, out any) error 
 		*out.(*[]protocol.Project) = list
 	case protocol.MsgProvidersListReq:
 		var list []protocol.ProviderSnapshotEntry
-		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID} {
+		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID} {
 			p := protocol.ProviderSnapshotEntry{Provider: id, Enabled: true, Status: protocol.ProviderStatusReady}
 			if why := w.unready[id]; why != "" {
 				p.Status, p.Error = protocol.ProviderStatusUnavailable, why

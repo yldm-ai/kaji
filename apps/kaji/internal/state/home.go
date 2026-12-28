@@ -351,6 +351,10 @@ func WaitSummary(cx *core.Scope, r RankedWorkspace, sessions []protocol.SessionS
 
 // HomeView lays out Home's sections from the ranking they were placed from (HomeSections), with the active host's sessions and the remote hosts' entries: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a section shows its first HomeSectionRows workspaces until its HomeMoreKey is in expanded; a row in expanded shows its sub-rows.
 func HomeView(sections []SidebarSection, ranking []RankedWorkspace, sessions []protocol.SessionSnapshot, remote map[string]RemoteHost, expanded []string) []HomeSectionView {
+	return homeViewWithLocalTree(sections, ranking, sessions, nil, remote, expanded)
+}
+
+func homeViewWithLocalTree(sections []SidebarSection, ranking []RankedWorkspace, sessions []protocol.SessionSnapshot, localTree *sessionTreeIndex, remote map[string]RemoteHost, expanded []string) []HomeSectionView {
 	sc := homeViewScratchPool.Get().(*homeViewScratch)
 	defer func() {
 		clear(sc.rankedIdx)
@@ -388,6 +392,9 @@ func HomeView(sections []SidebarSection, ranking []RankedWorkspace, sessions []p
 	var remoteIdx map[string]*sessionTreeIndex
 	indexFor := func(hostID string) *sessionTreeIndex {
 		if hostID == "" {
+			if localTree != nil {
+				return localTree
+			}
 			if !sc.hasLocal {
 				sc.localTree.reset(sessions)
 				sc.hasLocal = true
@@ -822,9 +829,49 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 			}
 		})
 	})
-	var starts map[string]workStart
+	var (
+		starts        map[string]workStart
+		workInit      bool
+		workSessPtr   sliceID
+		workSessLen   int
+		workUpsertSeq uint64
+		workRemotePtr sliceID
+		workRemoteLen int
+	)
 	h.workStarts = core.NewMemoFunc(cx, func() map[string]workStart {
-		starts = workStarts(starts, s.Sessions.Get(), s.RemoteHosts())
+		sessions := s.Sessions.Get()
+		remote := s.RemoteHosts()
+		sPtr := sliceDataPtr(sessions)
+		rPtr := sliceDataPtr(remote)
+		delta := &s.lastSessionUpsert
+		if workInit &&
+			delta.seq == workUpsertSeq+1 &&
+			delta.workUnchanged &&
+			sPtr == workSessPtr && len(sessions) == workSessLen &&
+			sPtr == delta.listPtr && len(sessions) == delta.listLen &&
+			rPtr == workRemotePtr && len(remote) == workRemoteLen {
+			workUpsertSeq = delta.seq
+			return starts
+		}
+		scratch := workStartsScratchPool.Get().(map[string]workStart)
+		fillWorkStarts(scratch, starts, sessions, remote, nil)
+		if workInit && maps.Equal(scratch, starts) {
+			clear(scratch)
+			workStartsScratchPool.Put(scratch)
+			workSessPtr, workSessLen = sPtr, len(sessions)
+			workRemotePtr, workRemoteLen = rPtr, len(remote)
+			workUpsertSeq = delta.seq
+			return starts
+		}
+		next := make(map[string]workStart, len(scratch))
+		maps.Copy(next, scratch)
+		clear(scratch)
+		workStartsScratchPool.Put(scratch)
+		starts = next
+		workInit = true
+		workSessPtr, workSessLen = sPtr, len(sessions)
+		workRemotePtr, workRemoteLen = rPtr, len(remote)
+		workUpsertSeq = delta.seq
 		return starts
 	}, maps.Equal[map[string]workStart])
 	h.ranking = core.NewMemoFunc(cx, func() []RankedWorkspace {
@@ -845,7 +892,12 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	}, nil)
 	h.Sections = core.NewMemoFunc(cx, func() []HomeSectionView {
 		sections, expanded := h.laidOut(h.sections())
-		view := HomeView(sections, h.shown.Get(), s.Sessions.Get(), s.RemoteSessions.Get(), expanded)
+		sessions := s.Sessions.Get()
+		var localTree *sessionTreeIndex
+		if s.sessionTree != nil {
+			localTree = s.sessionTree.Get()
+		}
+		view := homeViewWithLocalTree(sections, h.shown.Get(), sessions, localTree, s.RemoteSessions.Get(), expanded)
 		host := s.ActiveHostID.Get()
 		for _, sec := range view {
 			for i := range sec.Rows {
@@ -853,7 +905,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 			}
 		}
 		return view
-	}, nil)
+	}, EqualHomeSectionViews)
 	// Rows the user asks for with another host or host filter are not new either.
 	cx.Effect(func() {
 		s.ActiveHostID.Get()
@@ -870,9 +922,17 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		}
 	})
 	h.Rows = core.NewMemoFunc(cx, func() []HomeRow {
-		var out []HomeRow
-		for _, sec := range h.Sections.Get() {
-			out = append(out, sec.Rows...)
+		secs := h.Sections.Get()
+		total := 0
+		for i := range secs {
+			total += len(secs[i].Rows)
+		}
+		if total == 0 {
+			return nil
+		}
+		out := make([]HomeRow, 0, total)
+		for i := range secs {
+			out = append(out, secs[i].Rows...)
 		}
 		return out
 	}, nil)
@@ -1172,9 +1232,9 @@ func (h *HomeState) Selected() (HomeRow, bool) {
 		return HomeRow{}, false
 	}
 	key := h.selected.Get()
-	for _, r := range rows {
-		if r.Key == key {
-			return r, true
+	for i := range rows {
+		if rows[i].Key == key {
+			return rows[i], true
 		}
 	}
 	return rows[min(h.selIndex, len(rows)-1)], true

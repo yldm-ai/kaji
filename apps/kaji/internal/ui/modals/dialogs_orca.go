@@ -18,9 +18,12 @@ import (
 )
 
 func responsiveDialogStyle(cx *core.Scope, desktopWidth, maxWidth core.Length) func() core.Style {
-	return func() core.Style {
+	compact := core.NewMemo(cx, func() bool {
 		w := cx.Env().Window().Width
-		if w > 0 && w < theme.CompactBreakpoint {
+		return w > 0 && w < theme.CompactBreakpoint
+	})
+	return func() core.Style {
+		if compact.Get() {
 			return core.Style{Width: core.Pct(100), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}
 		}
 		return core.Style{Width: desktopWidth, MaxWidth: maxWidth}
@@ -28,9 +31,12 @@ func responsiveDialogStyle(cx *core.Scope, desktopWidth, maxWidth core.Length) f
 }
 
 func responsiveBodyStyle(cx *core.Scope, gap core.Points, desktopMin, desktopMax core.Length) func() core.Style {
-	return func() core.Style {
+	compact := core.NewMemo(cx, func() bool {
 		w := cx.Env().Window().Width
-		if w > 0 && w < theme.CompactBreakpoint {
+		return w > 0 && w < theme.CompactBreakpoint
+	})
+	return func() core.Style {
+		if compact.Get() {
 			return core.Style{Gap: gap, Width: core.Pct(100), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}
 		}
 		st := core.Style{Gap: gap, Width: core.Pct(100), MinWidth: core.Pt(0)}
@@ -38,6 +44,24 @@ func responsiveBodyStyle(cx *core.Scope, gap core.Points, desktopMin, desktopMax
 			st.MaxWidth = desktopMax
 		}
 		return st
+	}
+}
+
+func clampedDesktopDialogStyle(cx *core.Scope, open func() bool, maxWidth core.Points) func() core.Style {
+	width := core.NewMemo(cx, func() core.Points {
+		if open != nil && !open() {
+			return 0
+		}
+		if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
+			return min(maxWidth, w-40)
+		}
+		return 0
+	})
+	return func() core.Style {
+		if w := width.Get(); w > 0 {
+			return core.Style{Width: core.Pt(w)}
+		}
+		return core.Style{}
 	}
 }
 

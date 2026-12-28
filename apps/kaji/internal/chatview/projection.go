@@ -873,7 +873,17 @@ func hasNonSpace(s string) bool {
 
 // Prompts returns the user messages of a timeline, oldest first, for the outline rail.
 func Prompts(rows []protocol.TimelineRow) []protocol.TimelineRow {
-	var out []protocol.TimelineRow
+	count := 0
+	for i := range rows {
+		r := &rows[i]
+		if r.Item.Type == protocol.TimelineUserMessage && hasNonSpace(r.Item.Text) {
+			count++
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	out := make([]protocol.TimelineRow, 0, count)
 	for i := range rows {
 		r := &rows[i]
 		if r.Item.Type == protocol.TimelineUserMessage && hasNonSpace(r.Item.Text) {

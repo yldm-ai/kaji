@@ -208,6 +208,11 @@ for agent in claude codex antigravity; do
     failed=1
   fi
 done
+# A node from an older image has no Pi, and its other agents work without it.
+if command -v pi >/dev/null && ! problem=$(timeout 60 everyapi use pi -- --version 2>&1 </dev/null); then
+  echo "pi: $problem"
+  failed=1
+fi
 exit "$failed"
 `, nil
 }
