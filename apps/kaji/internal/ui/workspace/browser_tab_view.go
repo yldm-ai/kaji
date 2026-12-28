@@ -42,11 +42,13 @@ func BrowserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks Brows
 		cx.Cleanup(func() { br.EndDownloads(id) })
 		profile := core.Untracked(cx, tab).Profile
 		return core.WebView{
-			TestID:                          "browser-webview-" + id,
-			DataStore:                       profile,
-			Proxy:                           br.WebProxy(profile),
-			Ref:                             ref,
-			Mobile:                          mobile,
+			TestID:    "browser-webview-" + id,
+			DataStore: profile,
+			Proxy:     br.WebProxy(profile),
+			Ref:       ref,
+			Mobile:    mobile,
+			// On a phone the swipe from the edge leaves the browser.
+			BackForwardGestures:             !core.Untracked(cx, app.SinglePane.Get),
 			MessageOrigins:                  []string{"*"},
 			OnMessage:                       hooks.OnMessage,
 			InjectedJavaScriptBeforeContent: browserauto.RuntimeScript,
