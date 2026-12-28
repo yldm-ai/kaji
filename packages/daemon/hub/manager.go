@@ -2096,22 +2096,23 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 	if hasWebhook {
 		hookPref, hookSuff, hookTmplOK = buildPushBodyTemplate(false, msg)
 	}
-	sendOne := func(d delivery, bodyBuf []byte, rdr *bytes.Reader, hdr http.Header) ([]byte, bool) {
+	// Every push has a body of its own: a receiver that answers early is still being sent the last one when the next begins.
+	sendOne := func(d delivery, hdr http.Header) bool {
 		var body []byte
 		if d.isExpo && expoTmplOK {
-			body = append(bodyBuf[:0], expoPref...)
+			body = append(make([]byte, 0, len(expoPref)+len(d.token)+2+len(expoSuff)), expoPref...)
 			var err error
 			body, err = marshalPushToken(body, d.token)
 			if err != nil {
-				return bodyBuf, false
+				return false
 			}
 			body = append(body, expoSuff...)
 		} else if !d.isExpo && hookTmplOK {
-			body = append(bodyBuf[:0], hookPref...)
+			body = append(make([]byte, 0, len(hookPref)+len(d.token)+2+len(hookSuff)), hookPref...)
 			var err error
 			body, err = marshalPushToken(body, d.token)
 			if err != nil {
-				return bodyBuf, false
+				return false
 			}
 			body = append(body, hookSuff...)
 		} else {
@@ -2124,10 +2125,10 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 			var err error
 			body, err = json.Marshal(payload)
 			if err != nil {
-				return bodyBuf, false
+				return false
 			}
 		}
-		rdr.Reset(body)
+		// Without GetBody a push over a connection that the server has just closed is lost instead of sent again.
 		req := (&http.Request{
 			Method:        http.MethodPost,
 			URL:           d.parsed,
@@ -2135,13 +2136,14 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 			ProtoMajor:    1,
 			ProtoMinor:    1,
 			Header:        hdr,
-			Body:          io.NopCloser(rdr),
+			Body:          io.NopCloser(bytes.NewReader(body)),
+			GetBody:       func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(body)), nil },
 			ContentLength: int64(len(body)),
 			Host:          d.parsed.Host,
 		}).WithContext(ctx)
 		resp, err := m.httpCli.Do(req)
 		if err != nil {
-			return body, false
+			return false
 		}
 		sent := resp.StatusCode >= 200 && resp.StatusCode < 300
 		if sent && d.isExpo {
@@ -2149,12 +2151,10 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 		}
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
-		return body, sent
+		return sent
 	}
 	if len(deliveries) == 1 {
-		var rdr bytes.Reader
-		hdr := http.Header{"Content-Type": jsonContentTypeVal}
-		if _, ok := sendOne(deliveries[0], nil, &rdr, hdr); ok {
+		if sendOne(deliveries[0], http.Header{"Content-Type": jsonContentTypeVal}) {
 			return 1, nil
 		}
 		return 0, nil
@@ -2167,17 +2167,13 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 		wg      sync.WaitGroup
 	)
 	runWorker := func() {
-		var rdr bytes.Reader
 		hdr := http.Header{"Content-Type": jsonContentTypeVal}
-		bodyBuf := make([]byte, 0, 256)
 		for {
 			idx := int(nextIdx.Add(1) - 1)
 			if idx >= len(deliveries) {
 				return
 			}
-			var ok bool
-			bodyBuf, ok = sendOne(deliveries[idx], bodyBuf, &rdr, hdr)
-			if ok {
+			if sendOne(deliveries[idx], hdr) {
 				sent.Add(1)
 			}
 		}
