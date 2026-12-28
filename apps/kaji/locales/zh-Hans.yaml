@@ -6822,8 +6822,8 @@ botsChatPrompt:
   message: 此聊天的指令
 botsConnectorPrompt:
   message: 对由此传入内容的指令
-botsEventsHeld:
-  message: "对于 {source} 传来的内容，机器人只在自己的文件夹中处理。选择一个项目，让它在那里工作。"
+botsHeld:
+  message: "尚未为 {source} 选择项目，因此机器人只在自己的文件夹中处理从那里传来的工作。"
 botsConnectorByRepository:
   message: "仓库所属的项目"
 botsConnectorByRepositoryNamed:

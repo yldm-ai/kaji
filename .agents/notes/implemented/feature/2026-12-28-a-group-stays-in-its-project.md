@@ -24,6 +24,7 @@ The owner can give a chat a project (see 2026-12-28-a-chat-for-a-project), but t
 ## Consequences
 
 - **This is no sandbox.** It limits Kaji's own tools. A bot with full access has a shell without questions, and that shell reaches every file of the user and the `kaji` command, whatever the chat is set to. With automatic access a review decides instead of the owner. For a group that must not get further, the bot has to ask before it acts.
+- When a worker is refused because no project is chosen for the group, the owner gets one alert about it (see 2026-12-28-a-connector-has-a-project.md).
 - In a group a bot no longer says what other sessions do, and it cannot message other bots there.
 - What the bot writes in its memory and items in a group is read by its other sessions, as before. It reaches them as notes and starts no turn by itself.
 - The setting that approves requests of low risk by itself does not count for chats: `SessionDispatched` leaves out every session with a bot role, which the workers have too.

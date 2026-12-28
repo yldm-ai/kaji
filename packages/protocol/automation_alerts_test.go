@@ -18,7 +18,7 @@ func TestAutomationAlerts(t *testing.T) {
 		{ID: "wfrun-1", WorkflowID: "old", Name: "Old", Status: "failed", StartedAt: at(0), FinishedAt: ended(0)},
 	}, []Bot{
 		{ID: "bot-1", Name: "Idle"},
-		{ID: "bot-2", Name: "Helper", Held: BotHeldEvents{ConnectorID: "conn-1", Source: "GitHub acme/site", At: at(4)}},
+		{ID: "bot-2", Name: "Helper", Held: BotHeldWork{Address: "conn-1", Source: "GitHub acme/site", At: at(4)}},
 	})
 	want := []struct {
 		id, run, name, text string

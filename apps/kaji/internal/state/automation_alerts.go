@@ -15,7 +15,7 @@ import (
 // AutomationAlert is an alert of the active host or of a remote one.
 type AutomationAlert struct {
 	protocol.AutomationAlert
-	// Kind is AttentionPermission, AttentionFailed, or AttentionQuestion for the events of a bot.
+	// Kind is AttentionPermission, AttentionFailed, or AttentionQuestion for a bot without a project.
 	Kind AttentionKind
 	// HostID is the remote host the alert comes from, "" for the active host, and Offline says that the app does not reach that host.
 	HostID  string
@@ -26,7 +26,7 @@ func automationAlertOn(hostID string, offline bool, a protocol.AutomationAlert) 
 	kind := AttentionFailed
 	if a.Reason == protocol.AttentionPermission {
 		kind = AttentionPermission
-	} else if a.Automation == protocol.AutomationEvents {
+	} else if a.Automation == protocol.AutomationBot {
 		kind = AttentionQuestion
 	}
 	return AutomationAlert{AutomationAlert: a, Kind: kind, HostID: hostID, Offline: offline}
@@ -37,8 +37,8 @@ func (a AutomationAlert) CanDismiss() bool { return a.Kind != AttentionPermissio
 
 // Detail is what the alert says below its name.
 func (a AutomationAlert) Detail(cx *core.Scope) string {
-	if a.Automation == protocol.AutomationEvents {
-		return locales.BotsEventsHeld(cx, a.Text)
+	if a.Automation == protocol.AutomationBot {
+		return locales.BotsHeld(cx, a.Text)
 	}
 	return a.Text
 }
@@ -92,9 +92,9 @@ func (s *AppState) ScopedAutomationAlerts() []AutomationAlert {
 	return mergeAutomationAlerts(local, hosts)
 }
 
-// OpenAutomationAlert shows the automation a is about, on the host it belongs to, which ends the alert of a failure. Of the events of a bot it shows where to choose their project, which ends theirs.
+// OpenAutomationAlert shows the automation a is about, on the host it belongs to, which ends the alert of a failure. For a bot without a project it shows where to choose one, which ends that alert.
 func (s *AppState) OpenAutomationAlert(a AutomationAlert) {
-	if a.HostID == "" && a.Automation == protocol.AutomationEvents {
+	if a.HostID == "" && a.Automation == protocol.AutomationBot {
 		s.Bots.ActiveTab.Set(BotTabAccess)
 		s.Bots.SelectBot(a.ID)
 		return
@@ -139,8 +139,8 @@ func (s *AppState) DismissAutomationAlert(a AutomationAlert) {
 	switch a.Automation {
 	case protocol.AutomationSchedule:
 		req = protocol.AutomationSeenRequest{ScheduleID: a.ID}
-	case protocol.AutomationEvents:
-		req = protocol.AutomationSeenRequest{BotID: a.ID, ConnectorID: a.RunID}
+	case protocol.AutomationBot:
+		req = protocol.AutomationSeenRequest{BotID: a.ID, Address: a.RunID}
 	}
 	send := func(ctx context.Context) error {
 		cl := s.Client()

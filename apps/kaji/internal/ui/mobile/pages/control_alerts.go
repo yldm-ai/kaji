@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// alert is a schedule or a workflow that failed or waits for an approval, or a bot whose events have no project.
+// alert is a schedule or a workflow that failed or waits for an approval, or a bot without a project for what it is asked.
 func (c *controlPage) alert(cx *core.Scope, alert func() state.AutomationAlert, _ func() int) core.Node {
 	app := c.app
 	key, kind := alert().Key(), alert().Kind

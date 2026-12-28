@@ -6822,8 +6822,8 @@ botsChatPrompt:
   message: このチャットへの指示
 botsConnectorPrompt:
   message: ここから届くものへの指示
-botsEventsHeld:
-  message: "{source} から届くものには、ボットは自分のフォルダーの中だけで対応します。作業させるプロジェクトを選んでください。"
+botsHeld:
+  message: "{source} のプロジェクトが選ばれていないため、ボットはそこから届いた作業を自分のフォルダーの中だけで行います。"
 botsConnectorByRepository:
   message: "リポジトリのプロジェクト"
 botsConnectorByRepositoryNamed:

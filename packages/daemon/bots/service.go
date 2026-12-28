@@ -1031,7 +1031,7 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		ag = created
 		if from != nil && setup.open {
 			// The event is taken up all the same, so its sender hears of no fault.
-			if err := s.askForProject(b.ID, from); err != nil {
+			if err := s.askForProject(b.ID, from.connector, from.source); err != nil {
 				slog.Warn("bots: the owner could not be asked for the project of a connector", "connector", from.connector, "error", err)
 			}
 		}
@@ -2260,7 +2260,7 @@ func (s *Service) DeleteConnector(id string) error {
 	}
 	err = s.deps.Store.DeleteBotConnector(id)
 	s.syncChats()
-	if err == nil && found && conn.Kind.Inbound() {
+	if err == nil && found {
 		err = s.SettleHeld(conn.BotID, id)
 	}
 	return err

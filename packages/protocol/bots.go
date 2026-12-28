@@ -298,14 +298,15 @@ type Bot struct {
 	UpdatedAt          time.Time                `json:"updatedAt"`
 	// Order is the bot's place by hand, from 1 on. It is zero without one (see SortBots).
 	Order int `json:"order,omitempty"`
-	// Held are events that the bot takes up only in its own folder, until the owner chooses a project for their connector or has seen it. It is an AutomationAlert.
-	Held BotHeldEvents `json:"held,omitzero"`
+	// Held is what the bot takes up only in its own folder, until the owner chooses a project for it or has seen it. It is an AutomationAlert.
+	Held BotHeldWork `json:"held,omitzero"`
 }
 
-// BotHeldEvents are the events of one connector for which no project is chosen.
-type BotHeldEvents struct {
-	ConnectorID string `json:"connectorId"`
-	// Source names the service and the place there, as in "GitHub acme/site".
+// BotHeldWork is a connector or a group for which no project is chosen.
+type BotHeldWork struct {
+	// Address is that of BotChatSetRequest.
+	Address string `json:"address"`
+	// Source names the service and the place there, as in "GitHub acme/site" or "Telegram Family".
 	Source string    `json:"source"`
 	At     time.Time `json:"at"`
 }

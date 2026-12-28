@@ -127,7 +127,7 @@ func TestTopicOfAProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	for address, want := range map[string]string{conn.ID + ":7": p.Path, conn.ID + ":7:3": p.Path, conn.ID + ":8:3": b.Dir} {
-		if set, err := f.svc.chatSetup(address, b); err != nil || set.dir != want {
+		if set, err := f.svc.chatSetup(address, "", b); err != nil || set.dir != want {
 			t.Errorf("%s answers in %s, %v", address, set.dir, err)
 		}
 	}

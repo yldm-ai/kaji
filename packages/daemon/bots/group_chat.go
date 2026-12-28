@@ -3,7 +3,9 @@
 package bots
 
 import (
+	"cmp"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"strings"
 
@@ -54,8 +56,31 @@ func (s *Service) keepInGroup(req *protocol.BotWorkerSpawnRequest, b protocol.Bo
 	}
 	project, cwd := strings.TrimSpace(req.ProjectID), strings.TrimSpace(req.Cwd)
 	if project != "" && project != set.project.ID || cwd != "" && !InFolder(cwd, set.dir) {
+		if set.open {
+			if err := s.askForGroup(b.ID, group); err != nil {
+				slog.Warn("bots: the owner could not be asked for the project of a group", "chat", group, "error", err)
+			}
+		}
 		return "", errOutsideGroup
 	}
 	req.ProjectID, req.Cwd = set.project.ID, ""
 	return group, nil
+}
+
+// askForGroup tells the owner that somebody in a group asked for work in a project and none is chosen for it. The events of a connector are told of when they come in.
+func (s *Service) askForGroup(botID, address string) error {
+	connID, _, _ := strings.Cut(address, ":")
+	conn, _, ok, err := s.deps.Store.GetBotConnector(connID)
+	if err != nil || !ok || conn.Kind.Inbound() {
+		return err
+	}
+	c, _, err := s.deps.Store.GetBotChat(address)
+	if err != nil {
+		return err
+	}
+	service := connectorService(conn.Kind)
+	if conn.Kind == protocol.BotConnectorPlugin {
+		service = cmp.Or(conn.AccountLabel, service)
+	}
+	return s.askForProject(botID, address, strings.TrimSpace(service+" "+c.Place))
 }

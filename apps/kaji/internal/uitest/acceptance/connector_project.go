@@ -84,7 +84,7 @@ func ConnectorProject(t *testing.T) {
 	desktop.WaitFor("id:sidebar-bot-"+b.Handle, 10*time.Second)
 	desktop.Press("id:nav-home")
 	desktop.WaitFor("id:home-surface", 5*time.Second)
-	key := protocol.AutomationEvents + ":" + b.ID
+	key := protocol.AutomationBot + ":" + b.ID
 	if desktop.Exists("id:home-alert-" + key) {
 		t.Fatal("an event of a repository with a project is held")
 	}

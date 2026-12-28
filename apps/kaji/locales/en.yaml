@@ -7027,9 +7027,9 @@ botsChatPrompt:
 botsConnectorPrompt:
   message: Instructions for what comes in here
   description: "Placeholder of the field with what the owner tells the bot for everything that one connector (Slack, GitHub, Linear, webhook) sends to it."
-botsEventsHeld:
-  message: "The bot takes up what {source} sends only in its own folder. Choose a project to let it work there."
-  description: "What Home says below a bot's name when events of a connector are held back. {source} is a service and a place there, such as GitHub acme/site."
+botsHeld:
+  message: "No project is chosen for {source}, so the bot works on what comes from there only in its own folder."
+  description: "What Home says below a bot's name when it was asked for work from a connector or a group that has no project. {source} is a service and a place there, such as GitHub acme/site or Telegram Family."
 botsConnectorByRepository:
   message: "Project of the repository"
   description: "Choice in the list of projects of a GitHub connector: each event belongs to the project that has its repository."

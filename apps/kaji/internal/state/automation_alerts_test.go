@@ -33,7 +33,7 @@ func TestMergeAutomationAlerts(t *testing.T) {
 			t.Errorf("%s can be dismissed: %v", keys[i], !want)
 		}
 	}
-	if a := automationAlertOn("", false, protocol.AutomationAlert{Automation: protocol.AutomationEvents, Reason: protocol.AttentionError}); a.Kind != AttentionQuestion || !a.CanDismiss() {
-		t.Errorf("events without a project = %+v", a)
+	if a := automationAlertOn("", false, protocol.AutomationAlert{Automation: protocol.AutomationBot, Reason: protocol.AttentionError}); a.Kind != AttentionQuestion || !a.CanDismiss() {
+		t.Errorf("a bot without a project = %+v", a)
 	}
 }

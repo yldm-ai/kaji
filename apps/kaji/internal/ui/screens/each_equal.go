@@ -420,7 +420,7 @@ func EqualBot(a, b protocol.Bot) bool {
 		a.OpenSuggestions == b.OpenSuggestions &&
 		a.ActiveWorkers == b.ActiveWorkers &&
 		a.Order == b.Order &&
-		a.Held.ConnectorID == b.Held.ConnectorID &&
+		a.Held.Address == b.Held.Address &&
 		a.Held.Source == b.Held.Source &&
 		companydata.EqualTime(a.Held.At, b.Held.At) &&
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&

@@ -94,17 +94,17 @@ func (d *Daemon) automationAlerts() ([]protocol.AutomationAlert, error) {
 	return protocol.AutomationAlerts(schedules, append(open, unseen...), bots), nil
 }
 
-// markAutomationSeen ends what a schedule or a workflow has to tell about its last runs, or a bot about its events.
+// markAutomationSeen ends what a schedule or a workflow has to tell about its last runs, or a bot about what it holds.
 func (d *Daemon) markAutomationSeen(req protocol.AutomationSeenRequest) error {
 	switch {
 	case req.ScheduleID != "":
 		return d.schedules.MarkSeen(req.ScheduleID)
 	case req.WorkflowID != "":
 		return d.workflows.MarkSeen(req.WorkflowID)
-	case req.BotID != "" && req.ConnectorID != "":
-		return d.bots.SettleHeld(req.BotID, req.ConnectorID)
+	case req.BotID != "" && req.Address != "":
+		return d.bots.SettleHeld(req.BotID, req.Address)
 	}
-	return errors.New("a schedule, a workflow or a bot with its connector is required")
+	return errors.New("a schedule, a workflow or a bot with an address is required")
 }
 
 // dispatchAutomationAttention sends ev to the clients, one of which shows it, or as a push notification when nobody is at one.

@@ -136,6 +136,73 @@ func TestGroupStaysInItsProject(t *testing.T) {
 }
 
 // TestGroupWithoutAName keeps a group whose name is missing from counting as a private chat.
+// TestGroupAsksForAProject refuses a project in a group and in its topics, which the owner hears of once, and not when a project is set or a person is alone with the bot.
+func TestGroupAsksForAProject(t *testing.T) {
+	tg := newFakeTelegram(t)
+	f, b, conn := telegramBot(t, tg, func(string) string { return "answer" }, protocol.BotConnector{})
+	allowTelegram(t, f, b, "7")
+	f.svc.deps.CreateWorkspace = func(context.Context, protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+		return protocol.CreateWorkspaceResponse{Workspace: protocol.Workspace{ID: "ws-new", Cwd: t.TempDir(), Kind: protocol.WorkspaceKindWorktree}}, nil
+	}
+	shop := chatProject(t, f)
+	secret, err := f.svc.deps.Store.SaveProject(protocol.Project{ID: "pr-secret", Name: "Secret", Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := func() protocol.BotHeldWork {
+		t.Helper()
+		got, err := f.svc.GetBot(b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Held
+	}
+	spawn := func(a protocol.SessionSnapshot, project string, refused bool) {
+		t.Helper()
+		if _, err := f.svc.SpawnWorker(t.Context(), protocol.BotWorkerSpawnRequest{BotID: b.ID, ProjectID: project, Prompt: "Fix it", CallerSessionID: a.ID}); (err != nil) != refused {
+			t.Errorf("a worker for %q: %v", project, err)
+		}
+	}
+	group := map[string]any{"title": "Family"}
+
+	alone := groupSession(t, tg, f, 7, nil)
+	spawn(alone, secret.ID, false)
+	a := groupSession(t, tg, f, -1, group)
+	spawn(a, "", false)
+	if h := held(); h != (protocol.BotHeldWork{}) {
+		t.Errorf("held without a refusal: %+v", h)
+	}
+	spawn(a, secret.ID, true)
+	if h := held(); h.Address != chatAddress(conn.ID, chatapp.Address{Chat: "-1"}) || h.Source != "Telegram Family" || h.At.IsZero() {
+		t.Fatalf("held = %+v", h)
+	}
+	if err := f.svc.SettleHeld(b.ID, held().Address); err != nil || held().Address != "" {
+		t.Fatalf("the owner has seen it: %v, %+v", err, held())
+	}
+	spawn(a, secret.ID, true)
+	if held().Address != "" {
+		t.Error("the owner hears of it twice")
+	}
+
+	// Another group is told of on its own, and a project for it ends that.
+	other := groupSession(t, tg, f, -2, map[string]any{"title": "Work"})
+	spawn(other, secret.ID, true)
+	if h := held(); h.Source != "Telegram Work" {
+		t.Fatalf("held = %+v", h)
+	}
+	if _, err := f.svc.SetChat(protocol.BotChatSetRequest{Address: chatAddress(conn.ID, chatapp.Address{Chat: "-2"}), ProjectID: shop.ID}); err != nil || held().Address != "" {
+		t.Fatalf("the choice did not end the notice: %v", err)
+	}
+	other = groupSession(t, tg, f, -2, map[string]any{"title": "Work"})
+	spawn(other, secret.ID, true)
+	if held().Address != "" {
+		t.Error("the owner hears of a group whose project is chosen")
+	}
+	if _, err := f.svc.SetChat(protocol.BotChatSetRequest{Address: chatAddress(conn.ID, chatapp.Address{Chat: "-2"}), ProjectID: protocol.BotOwnFolder}); err == nil {
+		t.Error("a chat took the choice that only connectors have")
+	}
+}
+
 func TestGroupWithoutAName(t *testing.T) {
 	tg := newFakeTelegram(t)
 	f, b, conn := telegramBot(t, tg, func(string) string { return "answer" }, protocol.BotConnector{})
@@ -278,7 +345,7 @@ func TestRepositoryChoosesTheProject(t *testing.T) {
 		a, _ := f.svc.deps.Sessions.Get(res.Chat.Session.ID)
 		return a
 	}
-	held := func() protocol.BotHeldEvents {
+	held := func() protocol.BotHeldWork {
 		t.Helper()
 		got, err := f.svc.GetBot(b.ID)
 		if err != nil {
@@ -324,7 +391,7 @@ func TestRepositoryChoosesTheProject(t *testing.T) {
 	if a := deliver(all, "acme/tools", "https://git.example.com/acme/tools"); a.Cwd != company.Path {
 		t.Errorf("the event of a GitHub of a company is answered in %s", a.Cwd)
 	}
-	if h := held(); h != (protocol.BotHeldEvents{}) {
+	if h := held(); h != (protocol.BotHeldWork{}) {
 		t.Errorf("events with a project are held: %+v", h)
 	}
 
@@ -333,17 +400,17 @@ func TestRepositoryChoosesTheProject(t *testing.T) {
 		if a := deliver(all, repo, ""); a.Cwd != b.Dir {
 			t.Errorf("an event of %s is answered in %s", repo, a.Cwd)
 		}
-		if h := held(); h.ConnectorID != all.ID || h.Source != "GitHub acme/twin" || h.At.IsZero() {
+		if h := held(); h.Address != all.ID || h.Source != "GitHub acme/twin" || h.At.IsZero() {
 			t.Fatalf("held = %+v", h)
 		}
 	}
-	if err := f.svc.SettleHeld(b.ID, one.ID); err != nil || held().ConnectorID != all.ID {
+	if err := f.svc.SettleHeld(b.ID, one.ID); err != nil || held().Address != all.ID {
 		t.Errorf("another connector settled it: %v", err)
 	}
-	if err := f.svc.SettleHeld(b.ID, all.ID); err != nil || held().ConnectorID != "" {
+	if err := f.svc.SettleHeld(b.ID, all.ID); err != nil || held().Address != "" {
 		t.Errorf("the owner has seen it: %v, %+v", err, held())
 	}
-	if deliver(all, "acme/twin", ""); held().ConnectorID != "" {
+	if deliver(all, "acme/twin", ""); held().Address != "" {
 		t.Error("the owner hears of it twice")
 	}
 
@@ -352,7 +419,7 @@ func TestRepositoryChoosesTheProject(t *testing.T) {
 		if _, err := f.svc.SetChat(protocol.BotChatSetRequest{Address: one.ID, ProjectID: project.ID}); err != nil {
 			t.Fatal(err)
 		}
-		if a := deliver(one, "acme/site", "https://github.com/acme/site"); a.Cwd != project.Path || held().ConnectorID != "" {
+		if a := deliver(one, "acme/site", "https://github.com/acme/site"); a.Cwd != project.Path || held().Address != "" {
 			t.Errorf("with %s the event is answered in %s, held %+v", project.ID, a.Cwd, held())
 		}
 	}
@@ -363,19 +430,19 @@ func TestRepositoryChoosesTheProject(t *testing.T) {
 	// A chosen project ends the notice, and when it is gone the owner hears of it again.
 	hook := connect(protocol.BotConnectorWebhook, "")
 	deliver(hook, "", "")
-	if h := held(); h.ConnectorID != hook.ID || h.Source != "Webhook" {
+	if h := held(); h.Address != hook.ID || h.Source != "Webhook" {
 		t.Fatalf("held = %+v", h)
 	}
-	if _, err := f.svc.SetChat(protocol.BotChatSetRequest{Address: hook.ID, ProjectID: company.ID}); err != nil || held().ConnectorID != "" {
+	if _, err := f.svc.SetChat(protocol.BotChatSetRequest{Address: hook.ID, ProjectID: company.ID}); err != nil || held().Address != "" {
 		t.Fatalf("the choice did not end the notice: %v", err)
 	}
 	if err := f.svc.deps.Store.DeleteProject(company.ID); err != nil {
 		t.Fatal(err)
 	}
-	if a := deliver(hook, "", ""); a.Cwd != b.Dir || held().ConnectorID != hook.ID {
+	if a := deliver(hook, "", ""); a.Cwd != b.Dir || held().Address != hook.ID {
 		t.Errorf("without its project the event is answered in %s, held %+v", a.Cwd, held())
 	}
-	if err := f.svc.DeleteConnector(hook.ID); err != nil || held().ConnectorID != "" {
+	if err := f.svc.DeleteConnector(hook.ID); err != nil || held().Address != "" {
 		t.Errorf("the notice outlives its connector: %v", err)
 	}
 }

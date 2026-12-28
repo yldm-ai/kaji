@@ -55,8 +55,8 @@ func (s *Service) chatSetup(address, repository string, b protocol.Bot) (chatSet
 	if err != nil {
 		return set, err
 	}
-	if parts := strings.Split(address, ":"); c.ProjectID == "" && c.Prompt == "" && len(parts) == 3 {
-		if c, _, err = s.deps.Store.GetBotChat(parts[0] + ":" + parts[1]); err != nil {
+	if group := groupOf(address); c.ProjectID == "" && c.Prompt == "" && group != address {
+		if c, _, err = s.deps.Store.GetBotChat(group); err != nil {
 			return set, err
 		}
 	}
@@ -107,36 +107,53 @@ func (s *Service) projectOf(repository string) (protocol.Project, error) {
 	return found, nil
 }
 
-// askForProject tells the owner once that the events of a connector stay in the bot's own folder because no project is chosen. A bot tells of one connector at a time, and of the next one with its next event.
-func (s *Service) askForProject(botID string, from *inboundEvent) error {
-	c, known, err := s.deps.Store.GetBotChat(from.connector)
-	if err != nil || c.ProjectAsked {
+// askForProject tells the owner once that the bot stays in its own folder for a connector or a group because no project is chosen. address is that of the settings, and source names it. A bot tells of one at a time, and of the next one when something comes from there again.
+func (s *Service) askForProject(botID, address, source string) error {
+	connID, _, _ := strings.Cut(address, ":")
+	chats, err := s.deps.Store.ListBotChats(connID, -1)
+	if err != nil {
 		return err
 	}
+	known := false
+	for _, c := range chats {
+		known = known || c.Address == address
+		// The topics of a group are asked for together.
+		if c.ProjectAsked && groupOf(c.Address) == groupOf(address) {
+			return nil
+		}
+	}
 	if !known {
-		if err := s.deps.Store.SaveBotChat(store.BotChat{Address: from.connector, ConnectorID: from.connector, At: time.Now()}); err != nil {
+		if err := s.deps.Store.SaveBotChat(store.BotChat{Address: address, ConnectorID: connID, At: time.Now()}); err != nil {
 			return err
 		}
 	}
 	asks := false
 	b, err := s.updateBot(botID, func(b *protocol.Bot) {
-		if asks = b.Held.ConnectorID == ""; asks {
-			b.Held = protocol.BotHeldEvents{ConnectorID: from.connector, Source: from.source, At: time.Now().UTC()}
+		if asks = b.Held.Address == ""; asks {
+			b.Held = protocol.BotHeldWork{Address: address, Source: source, At: time.Now().UTC()}
 		}
 	})
 	if err != nil || !asks {
 		return err
 	}
 	s.emitBot(&b, b.ID, false)
-	return s.deps.Store.UpdateBotChat(from.connector, func(set *store.BotChatSettings) { set.ProjectAsked = true })
+	return s.deps.Store.UpdateBotChat(address, func(set *store.BotChatSettings) { set.ProjectAsked = true })
 }
 
-// SettleHeld ends what askForProject told of a connector.
-func (s *Service) SettleHeld(botID, connectorID string) error {
+// groupOf is the address of a chat without its topic.
+func groupOf(address string) string {
+	if parts := strings.Split(address, ":"); len(parts) == 3 {
+		return parts[0] + ":" + parts[1]
+	}
+	return address
+}
+
+// SettleHeld ends what askForProject told of address, of a topic in this chat, or of a chat of this connector.
+func (s *Service) SettleHeld(botID, address string) error {
 	settled := false
 	b, err := s.updateBot(botID, func(b *protocol.Bot) {
-		if settled = b.Held.ConnectorID != "" && b.Held.ConnectorID == connectorID; settled {
-			b.Held = protocol.BotHeldEvents{}
+		if settled = address != "" && (b.Held.Address == address || strings.HasPrefix(b.Held.Address, address+":")); settled {
+			b.Held = protocol.BotHeldWork{}
 		}
 	})
 	if err == nil && settled {
@@ -297,7 +314,7 @@ func (s *Service) SetChat(req protocol.BotChatSetRequest) (protocol.BotChat, err
 		return protocol.BotChat{}, cmp.Or(err, errChatGone)
 	}
 	if req.ProjectID != "" {
-		if err := s.SettleHeld(conn.BotID, conn.ID); err != nil {
+		if err := s.SettleHeld(conn.BotID, c.Address); err != nil {
 			return protocol.BotChat{}, err
 		}
 	}

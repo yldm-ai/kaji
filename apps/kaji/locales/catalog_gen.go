@@ -747,7 +747,7 @@ var Parameters = map[string][]string{
 	"ShellUseProfile":                   {"name"},
 	"SessionIdCopy":                     {"id"},
 	"BotsLookAroundDone":                {"new_", "open"},
-	"BotsEventsHeld":                    {"source"},
+	"BotsHeld":                          {"source"},
 	"BotsConnectorByRepositoryNamed":    {"project"},
 	"BotsMayDecideForwarded":            {"service"},
 	"BotsChatOpen":                      {"service"},
@@ -1545,7 +1545,7 @@ type Translation struct {
 	ShellUseProfile                   func(name string) string
 	SessionIdCopy                     func(id string) string
 	BotsLookAroundDone                func(new_ string, open string) string
-	BotsEventsHeld                    func(source string) string
+	BotsHeld                          func(source string) string
 	BotsConnectorByRepositoryNamed    func(project string) string
 	BotsMayDecideForwarded            func(service string) string
 	BotsChatOpen                      func(service string) string
@@ -24650,7 +24650,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionIdCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "botsEventsHeld", Params: []i18n.Param{{Name: "source", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsHeld", Params: []i18n.Param{{Name: "source", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsConnectorByRepositoryNamed", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsMayDecideForwarded", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
@@ -26619,8 +26619,8 @@ func Supply(lang string, t Translation) {
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
 	}
-	if t.BotsEventsHeld != nil {
-		s.BotsEventsHeld = t.BotsEventsHeld
+	if t.BotsHeld != nil {
+		s.BotsHeld = t.BotsHeld
 	}
 	if t.BotsConnectorByRepositoryNamed != nil {
 		s.BotsConnectorByRepositoryNamed = t.BotsConnectorByRepositoryNamed
@@ -77461,49 +77461,49 @@ func BotsConnectorPrompt(cx *core.Scope) string { return textFor(cx, textBotsCon
 // BotsConnectorPrompt is the package's BotsConnectorPrompt in the language of msgs.
 func (msgs Messages) BotsConnectorPrompt() string { return msgs.text(textBotsConnectorPrompt) }
 
-// BotsEventsHeld says "The bot takes up what {source} sends only in its own folder. Choose a project to let it work there."
+// BotsHeld says "No project is chosen for {source}, so the bot works on what comes from there only in its own folder."
 // in the language the app shows under cx.
 //
-// What Home says below a bot's name when events of a connector are held back. {source} is a service and a place there, such as GitHub acme/site.
-func BotsEventsHeld(cx *core.Scope, source string) string { return For(cx).BotsEventsHeld(source) }
+// What Home says below a bot's name when it was asked for work from a connector or a group that has no project. {source} is a service and a place there, such as GitHub acme/site or Telegram Family.
+func BotsHeld(cx *core.Scope, source string) string { return For(cx).BotsHeld(source) }
 
-// BotsEventsHeld is the package's BotsEventsHeld in the language of msgs.
-func (msgs Messages) BotsEventsHeld(source string) string {
+// BotsHeld is the package's BotsHeld in the language of msgs.
+func (msgs Messages) BotsHeld(source string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsEventsHeld(source))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsHeld(source))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsEventsHeld", source); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsHeld", source); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[lang].BotsEventsHeld; f != nil {
+				if f := (*s)[lang].BotsHeld; f != nil {
 					return f(source)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsEventsHeld", source); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsHeld", source); ok {
 					return t
 				}
 			}
 			if s != nil {
-				if f := (*s)[Source].BotsEventsHeld; f != nil {
+				if f := (*s)[Source].BotsHeld; f != nil {
 					return f(source)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return "The bot takes up what " + msgs.arg(source) + " sends only in its own folder. Choose a project to let it work there."
+			return "No project is chosen for " + msgs.arg(source) + ", so the bot works on what comes from there only in its own folder."
 		case "ja":
-			return source + " から届くものには、ボットは自分のフォルダーの中だけで対応します。作業させるプロジェクトを選んでください。"
+			return source + " のプロジェクトが選ばれていないため、ボットはそこから届いた作業を自分のフォルダーの中だけで行います。"
 		case "zh-Hans":
-			return "对于 " + source + " 传来的内容，机器人只在自己的文件夹中处理。选择一个项目，让它在那里工作。"
+			return "尚未为 " + source + " 选择项目，因此机器人只在自己的文件夹中处理从那里传来的工作。"
 		}
 	}
 }
