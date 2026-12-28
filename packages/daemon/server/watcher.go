@@ -955,7 +955,7 @@ func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
 	if baseOf != nil {
 		base = baseOf(root)
 	}
-	return w.git.ReadStatus(ctx, root, base)
+	return w.git.WatchStatus(ctx, ctx, root, base)
 }
 
 func isCleanAbsUnixPath(p string) bool {
