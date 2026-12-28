@@ -126,7 +126,8 @@ func ProjectLauncher(t *testing.T) {
 	for _, pane := range []string{"terminal", "diff", "scripts"} {
 		app.Press("id:home-tool-" + pane)
 		app.WaitFor("id:pane-"+pane, 6*time.Second)
-		app.Key("mod+8")
+		// Control+8 would be the terminal's where mod is Control.
+		app.Press("id:nav-home")
 		app.WaitFor("id:home-surface", 5*time.Second)
 	}
 	list, err := cl.ListWorkspaces(ctx, true)
