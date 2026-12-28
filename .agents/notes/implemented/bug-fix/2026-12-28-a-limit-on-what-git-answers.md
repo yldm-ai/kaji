@@ -23,6 +23,12 @@ Three callers also took a failed `git status` for a clean checkout: the base of 
 - Stopping the command at the limit: git leaves locks and half a merge behind.
 - A lower limit: `git status` in a large repository without a `.gitignore` answers with tens of megabytes, and it worked before.
 
+## Consequences
+
+- In a repository whose list of changes passes 256 MB, a worktree is not removed and a restack does not start until the user has cleaned up there.
+- A command whose answer is too long still runs to its end, so it takes its time. Stopping it could leave a lock behind.
+- What starts git on its own, such as the marks of the file tree, studio deliveries and rollouts, has no limit yet.
+
 ## Verification
 
 - `TestLongAnswerIsNotNothingFound` lowers the limit and proves that unsaved work, the removal of a worktree, a swarm and a restack stop with the error, and that the files are still there. `TestResetRestackNeedsAnAnswer` does so for the undo.

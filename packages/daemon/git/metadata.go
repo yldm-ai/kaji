@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 )
 
 // DiffStat summarizes one changed file for metadata generation prompts.
