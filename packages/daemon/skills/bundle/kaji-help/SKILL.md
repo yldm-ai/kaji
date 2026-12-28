@@ -31,6 +31,7 @@ kaji cloud pool             # settings of the machines Kaji creates by itself; o
 kaji control status         # hosts, sessions that wait for an answer, registered tasks, swarms, waiting work and cloud nodes, on a daemon that is a control center
 kaji tasks list             # every task given out on any connected host; --status, --host, --since, --json
 kaji tasks show <id>        # one task: who gave it out, branch, pull request, acceptance, failure, history
+kaji tasks archive <id>     # put away a task that ended without a session, such as one that no host had room for
 kaji control link           # makes a sign-in link for the control and status pages on a phone; needs control_center.listen
 kaji usage                  # provider usage snapshots
 kaji gc --dry-run           # what garbage collection would remove from the disk, and which worktrees stay and why

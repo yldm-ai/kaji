@@ -760,7 +760,7 @@ func (l *taskLedger) findRolloutsIn(build, version, repository string) {
 			}
 		}
 		if len(carried) > 0 {
-			l.update(r.ID, func(r *protocol.TaskRecord, now time.Time) {
+			l.update(r.ID, func(r *protocol.TaskRecord, now time.Time) error {
 				for i := range r.PullRequests {
 					p := &r.PullRequests[i]
 					if v := carried[p.URL]; v != "" && p.Rollout == nil {
@@ -768,6 +768,7 @@ func (l *taskLedger) findRolloutsIn(build, version, repository string) {
 						r.AddEvent(protocol.TaskEvent{At: now, Type: protocol.TaskEventRolledOut, Detail: v})
 					}
 				}
+				return nil
 			})
 		}
 	}
@@ -794,7 +795,7 @@ func (l *taskLedger) checkoutOf(r protocol.TaskRecord) string {
 }
 
 // update changes one of the daemon's own records.
-func (l *taskLedger) update(id string, fn func(r *protocol.TaskRecord, now time.Time)) (protocol.TaskRecord, error) {
+func (l *taskLedger) update(id string, fn func(r *protocol.TaskRecord, now time.Time) error) (protocol.TaskRecord, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	r, ok, err := l.d.store.TaskRecord(l.serverID, id)
@@ -805,7 +806,9 @@ func (l *taskLedger) update(id string, fn func(r *protocol.TaskRecord, now time.
 		return r, errTaskNotFound(id)
 	}
 	now := time.Now().UTC()
-	fn(&r, now)
+	if err := fn(&r, now); err != nil {
+		return r, err
+	}
 	r.UpdatedAt = now
 	return r, l.save(r)
 }
