@@ -10333,6 +10333,8 @@ shortcutPartNext:
   message: ウィンドウの次の領域へ移動
 shortcutPartPrevious:
   message: ウィンドウの前の領域へ移動
+shortcutTerminalLeave:
+  message: ターミナルから出る
 shortcutBranches:
   message: ブランチを切り替え
 browserEditAddress:

@@ -10571,6 +10571,8 @@ shortcutPartNext:
   message: Go to the next part of the window
 shortcutPartPrevious:
   message: Go to the previous part of the window
+shortcutTerminalLeave:
+  message: Leave the terminal
 shortcutBranches:
   message: Switch branch
 browserEditAddress:

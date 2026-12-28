@@ -10333,6 +10333,8 @@ shortcutPartNext:
   message: 转到窗口的下一个区域
 shortcutPartPrevious:
   message: 转到窗口的上一个区域
+shortcutTerminalLeave:
+  message: 离开终端
 shortcutBranches:
   message: 切换分支
 browserEditAddress:

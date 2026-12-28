@@ -3,6 +3,7 @@
 package acceptance
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -10,9 +11,9 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
-// WindowPartsByKey walks the parts of the window with F6 and back with Shift+F6: the sidebar, the conversation, the review beside it, the files and the terminals, past the ones that do not show, and back to where the keyboard was in each.
+// WindowPartsByKey walks the parts of the window with F6 and back with Shift+F6: the sidebar, the conversation, the review beside it, the files and the terminals, past the ones that do not show, and back to where the keyboard was in each. In a terminal both keys go to its program, and another one leads out.
 func WindowPartsByKey(t *testing.T) {
-	app, _, get := startShellNavApp(t, 1500, 900)
+	app, d, get := startShellNavApp(t, 1500, 900)
 	st := get()
 	app.WaitFor("id:welcome-start-demo", 5*time.Second)
 	app.Press("id:welcome-start-demo")
@@ -60,9 +61,28 @@ func WindowPartsByKey(t *testing.T) {
 	at(&parts.Beside, "f6")
 	at(&parts.Files, "f6")
 	at(&parts.Terminals, "f6")
-	at(&parts.Sidebar, "f6")
+	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.FocusedTerminalID.GetUntracked() == st.ActiveTerminalID.GetUntracked() })
+	cl, terminal := fixture.DialTestDaemon(t, d), fixture.ReadState(app, st.ActiveTerminalID.GetUntracked)
+	shows := func(text string) func() bool {
+		return func() bool {
+			out, err := cl.CaptureTerminal(t.Context(), terminal)
+			return err == nil && strings.Contains(out, text)
+		}
+	}
+	// cat shows the keys that a program gets, F6 as ESC [17~ and Shift+F6 as ESC [17;2~.
+	if err := cl.SendTerminalInput(t.Context(), terminal, "clear; echo re''ady; cat -v\r"); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitUntil(10*time.Second, shows("ready"))
+	at(&parts.Terminals, "f6")
 	at(&parts.Terminals, "shift+f6")
-	at(&parts.Files, "shift+f6")
+	app.WaitUntil(5*time.Second, shows("^[[17~^[[17;2~"))
+	at(&parts.Files, "mod+shift+f6")
+	at(&parts.Beside, "shift+f6")
+	at(&parts.Page, "shift+f6")
+	at(&parts.Sidebar, "shift+f6")
+	at(&parts.Terminals, "shift+f6")
+	at(&parts.Files, "mod+shift+f6")
 	at(&parts.Beside, "shift+f6")
 	at(&parts.Page, "shift+f6")
 	at(&parts.Sidebar, "shift+f6")

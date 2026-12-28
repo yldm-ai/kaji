@@ -6,8 +6,9 @@ import "strconv"
 var navShortcuts = append([]ShortcutAction{
 	{ID: "nav.back", Live: func(app *AppState) bool { return app.Shell.CanGoBack.Get() && !app.SinglePane.Get() }, Default: "mod+alt+left", Group: ShortcutGroupGeneral, Run: func(app *AppState) bool { return app.Shell.Navigate(-1) }},
 	{ID: "nav.forward", Live: func(app *AppState) bool { return app.Shell.CanGoForward.Get() && !app.SinglePane.Get() }, Default: "mod+alt+right", Group: ShortcutGroupGeneral, Run: func(app *AppState) bool { return app.Shell.Navigate(1) }},
-	{ID: "part.next", Default: "f6", Group: ShortcutGroupGeneral, KeyOnly: true, Live: func(app *AppState) bool { return !app.SinglePane.Get() }, Run: func(app *AppState) bool { return app.Shell.FocusPart(1) }},
-	{ID: "part.previous", Default: "shift+f6", Group: ShortcutGroupGeneral, KeyOnly: true, Live: func(app *AppState) bool { return !app.SinglePane.Get() }, Run: func(app *AppState) bool { return app.Shell.FocusPart(-1) }},
+	{ID: "part.next", Default: "f6", Group: ShortcutGroupGeneral, KeyOnly: true, Live: partKeys, Run: func(app *AppState) bool { return app.Shell.FocusPart(1) }},
+	{ID: "part.previous", Default: "shift+f6", Group: ShortcutGroupGeneral, KeyOnly: true, Live: partKeys, Run: func(app *AppState) bool { return app.Shell.FocusPart(-1) }},
+	{ID: "terminal.leave", Default: "mod+shift+f6", Group: ShortcutGroupGeneral, KeyOnly: true, Live: func(app *AppState) bool { return !app.SinglePane.Get() && app.FocusedTerminalID.Get() != "" }, Run: func(app *AppState) bool { return app.Shell.FocusPart(-1) }},
 	{ID: "terminal.dock", Live: func(app *AppState) bool { return app.DockAvailable() }, Default: "alt+f12", Group: ShortcutGroupPanes, Run: func(app *AppState) bool { return app.Shell.ToggleTerminalDock() }},
 	{ID: "workspace.new", Default: "mod+n", Group: ShortcutGroupWorkspace, Run: func(app *AppState) bool {
 		app.Home.Show(true)
@@ -24,6 +25,9 @@ var navShortcuts = append([]ShortcutAction{
 		return app.Shell.UndoLast()
 	}},
 }, jumpShortcuts()...)
+
+// partKeys reports whether F6 and Shift+F6 are Kaji's (tracked). While a terminal has the keyboard they go to its program, as mc and htop use them, and terminal.leave leads out.
+func partKeys(app *AppState) bool { return !app.SinglePane.Get() && app.FocusedTerminalID.Get() == "" }
 
 // jumpShortcuts open the sidebar's rows 1 to JumpSlots by their place (ShellUIState.JumpToWorkspace) with mod and the row's number, except row 8, as nav.home has mod+8.
 func jumpShortcuts() []ShortcutAction {

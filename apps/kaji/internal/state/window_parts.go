@@ -2,7 +2,7 @@ package state
 
 import "github.com/nsgo-dev/nsgo/core"
 
-// WindowPart is a part of the desktop window between which F6 moves the keyboard focus. The shell gives it its view.
+// WindowPart is a part of the desktop window between which F6 moves the keyboard focus, except out of a terminal, whose program gets the key (terminal.leave). The shell gives it its view.
 type WindowPart struct {
 	View core.Ref
 	last *core.Ref
