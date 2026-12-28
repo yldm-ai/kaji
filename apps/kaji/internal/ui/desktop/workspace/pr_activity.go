@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"cmp"
 	"fmt"
 	"strconv"
 	"strings"
@@ -19,9 +20,10 @@ import (
 func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.PullRequestInfo) core.Node {
 	colors := ui.ColorsOf(cx)
 	notes := app.ReviewNotes
-	reviewOpen := core.NewSignal(cx, false)
-	reviewBody := core.NewSignal(cx, "")
-	reviewEvent := core.NewSignal(cx, protocol.PRReviewComment)
+	reviewBody := func() state.KeptText { return app.Kept.Of(fmt.Sprintf("pr-review:%d", pr().Number)) }
+	reviewVerdict := func() state.KeptText { return app.Kept.Of(fmt.Sprintf("pr-review-event:%d", pr().Number)) }
+	reviewEvent := func() string { return cmp.Or(reviewVerdict().Get(), protocol.PRReviewComment) }
+	reviewOpen := core.NewSignal(cx, core.Untracked(cx, reviewBody).GetUntracked() != "")
 	submittingReview := core.NewSignal(cx, false)
 
 	// entries are the timeline's reviews and comments; the threads live in the comment column.
@@ -41,7 +43,12 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 		return out
 	}, nil)
 	submitReview := func() {
-		req := protocol.ForgePRReviewRequest{Number: pr().Number, Event: reviewEvent.GetUntracked(), Body: reviewBody.GetUntracked()}
+		var body, verdict state.KeptText
+		var req protocol.ForgePRReviewRequest
+		cx.Untrack(func() {
+			body, verdict = reviewBody(), reviewVerdict()
+			req = protocol.ForgePRReviewRequest{Number: pr().Number, Event: reviewEvent(), Body: body.Get()}
+		})
 		submittingReview.Set(true)
 		app.SubmitPRReview(req, func(err error) {
 			submittingReview.Set(false)
@@ -49,8 +56,8 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 				return
 			}
 			reviewOpen.Set(false)
-			reviewBody.Set("")
-			reviewEvent.Set(protocol.PRReviewComment)
+			body.Set("")
+			verdict.Set("")
 			app.NotifyInfo(locales.GitPRReviewSubmitted(cx))
 			notes.ReloadPR()
 		})
@@ -175,8 +182,8 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 			Children: []core.Node{
 				motion.Input{
 					TestID:          "pr-review-body",
-					Value:           reviewBody.Get,
-					OnChange:        reviewBody.Set,
+					Value:           func() string { return reviewBody().Get() },
+					OnChange:        func(text string) { core.Untracked(cx, reviewBody).Set(text) },
 					Multiline:       true,
 					PlaceholderFunc: func() string { return locales.GitPRReviewBodyPlaceholder(cx) },
 					Label:           locales.GitPRReview(cx),
@@ -188,8 +195,8 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 						motion.Select[string]{
 							TestID:   "pr-review-event",
 							Style:    core.Style{Width: core.Pt(150), Height: core.Pt(28), FontSize: 12},
-							Value:    reviewEvent.Get,
-							OnChange: reviewEvent.Set,
+							Value:    reviewEvent,
+							OnChange: func(event string) { core.Untracked(cx, reviewVerdict).Set(event) },
 							Label:    locales.GitPRReview(cx),
 							Options: []ui.Option[string]{
 								{Value: protocol.PRReviewComment, Label: locales.GitPRReviewEventComment(cx)},
@@ -205,7 +212,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 							Busy:     submittingReview.Get,
 							Disabled: func() bool {
 								// Approving needs no summary; a comment or change request does (inline comments go through the Review pane).
-								return reviewEvent.Get() != protocol.PRReviewApprove && strings.TrimSpace(reviewBody.Get()) == ""
+								return reviewEvent() != protocol.PRReviewApprove && strings.TrimSpace(reviewBody().Get()) == ""
 							},
 							OnPress: submitReview,
 						},
