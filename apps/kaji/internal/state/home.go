@@ -949,7 +949,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		single := h.Count.Get() == 1 && !h.Placed()
 		cx.Untrack(func() {
 			if !h.configChosen {
-				if bot != nil && single {
+				if bot != nil && single && !projectAgentFirst(bot, own) {
 					h.Config.Set(protocol.SessionConfig{Provider: bot.Provider, Model: bot.Model})
 				} else {
 					h.Config.Set(s.StartConfig(own))
@@ -1599,17 +1599,17 @@ func (h *HomeState) SetDefaultProvider(id string) {
 		return
 	}
 	h.configChosen = false
-	h.app.Chat.remember(id, "", "", "", protocol.ProjectAgent{})
+	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Default: true})
 	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
 }
 
 // SetDefaultModel also updates the saved choice when returning to the CLI default (an empty model).
 func (h *HomeState) SetDefaultModel(model string) {
-	id := h.Config.GetUntracked().Provider
+	id := h.app.DefaultNewSessionProvider()
 	if id == "" {
 		return
 	}
-	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Model: &model})
+	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Model: &model, Default: true})
 	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
 }
 
@@ -1617,6 +1617,10 @@ func (h *HomeState) SetDefaultModel(model string) {
 func (h *HomeState) ChooseBot(b protocol.Bot) {
 	h.app.Bots.SessionRecipient.Set(b.ID)
 	h.configChosen = false
+	if own := core.Untracked(h.app.Scope, h.agent); projectAgentFirst(&b, own) {
+		h.Config.Set(h.app.StartConfig(own))
+		return
+	}
 	h.Config.Set(protocol.SessionConfig{Provider: b.Provider, Model: b.Model})
 }
 

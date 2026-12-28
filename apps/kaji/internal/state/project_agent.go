@@ -45,9 +45,35 @@ func (s *AppState) workspaceAgent(id string) protocol.ProjectAgent {
 	return protocol.ProjectAgent{}
 }
 
+// projectAgentFirst reports whether own, the agent of its own that a project has, goes before the agent of bot, who gets the new session. A bot picked in place of the primary one brings its own.
+func projectAgentFirst(bot *protocol.Bot, own protocol.ProjectAgent) bool {
+	return own.Provider != "" && (bot == nil || bot.IsPrimary)
+}
+
 // StartConfig is what a new session starts with where the user picks nothing: the project's own agent, else the host's (see DefaultNewSessionProvider).
 func (s *AppState) StartConfig(own protocol.ProjectAgent) protocol.SessionConfig {
 	return s.NewSessionConfig(cmp.Or(own.Provider, s.DefaultNewSessionProvider()), own)
+}
+
+// HostStart is StartConfig for a project without an agent of its own: what the guide sets up (tracked).
+func (s *AppState) HostStart() protocol.SessionConfig {
+	s.Chat.Preferences.Get()
+	s.Providers.Get()
+	return s.StartConfig(protocol.ProjectAgent{})
+}
+
+// draftWithItsAgent sets the new session's draft of the selected workspace up with the agent it runs on unless the user picks another, that of the bot who gets it or of the project, and reports whether there is one.
+func (s *AppState) draftWithItsAgent() bool {
+	own := s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked())
+	if b := core.Untracked(s.Scope, s.Bots.SessionBot); b != nil && !projectAgentFirst(b, own) {
+		if p := s.ProviderByID(b.Provider); p != nil {
+			s.draftChosen = false
+			s.ComposerMode.Set("")
+			s.composeWith(*p, b.Model)
+			return true
+		}
+	}
+	return s.draftWithProjectAgent()
 }
 
 // draftWithProjectAgent sets the new session's draft of the selected workspace up with the agent of its project, and reports whether the project has one of its own. The mode is the one last used with that agent, else its default: the composer may still hold the mode of the session it showed before, which nobody chose for this one.
