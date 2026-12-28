@@ -212,41 +212,30 @@ func TestDesktopQuickControls(t *testing.T) {
 			t.Error("effort was not applied")
 		}
 	})
+	app.Settle()
 	app.Screenshot("workbench/controls")
 	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en", Dark: true})
 	app.Settle()
 	app.Screenshot("workbench/dark")
 	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"})
 	app.Settle()
-	app.Press("id:session-start-review")
-	app.Post(func() {
-		if s.SplitPane.GetUntracked() != state.PaneDiff {
-			t.Error("review did not open")
-		}
-	})
-	app.Press("id:session-start-review")
-	app.Settle()
-	app.Press("id:composer-branch")
-	app.Settle()
-	app.Post(func() {
-		if s.SplitPane.GetUntracked() != state.PaneDiff {
-			t.Error("branch did not open changes")
-		}
-	})
-	app.Press("id:rail-git")
-	app.Settle()
-	app.Post(func() {
-		if s.SplitPane.GetUntracked() != state.PaneGit {
-			t.Error("git did not open beside chat")
-		}
-	})
-	app.Press("id:rail-git")
-	app.Settle()
-	app.Post(func() {
-		if s.SplitPane.GetUntracked() != "" {
-			t.Error("git did not close")
-		}
-	})
+	// Drain the graph read before a second press can toggle the pane again.
+	pressPane := func(id string, want state.PaneKind) {
+		t.Helper()
+		app.Press("id:" + id)
+		app.Settle()
+		app.Post(func() {
+			if got := s.SplitPane.GetUntracked(); got != want {
+				t.Errorf("%s opened %q, want %q", id, got, want)
+			}
+		})
+		app.Settle()
+	}
+	pressPane("session-start-review", state.PaneDiff)
+	pressPane("session-start-review", "")
+	pressPane("composer-branch", state.PaneDiff)
+	pressPane("rail-git", state.PaneGit)
+	pressPane("rail-git", "")
 	app.Press("id:rail-tools")
 	app.Settle()
 	app.Press("id:rail-pin-browser")
@@ -265,6 +254,7 @@ func TestDesktopQuickControls(t *testing.T) {
 			t.Error("workspace did not switch")
 		}
 	})
+	app.Settle()
 	app.Press("id:composer-workspace")
 	app.Settle()
 	app.Press("id:composer-workspace-one")
@@ -274,6 +264,7 @@ func TestDesktopQuickControls(t *testing.T) {
 			t.Error("workspace picker lost the draft")
 		}
 	})
+	app.Settle()
 	app.Resize(340, 620)
 	app.Settle()
 	if app.Exists("id:composer-effort") || !app.Exists("id:composer-config") {
