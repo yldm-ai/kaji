@@ -261,6 +261,7 @@ func (w *WorkCompose) Sheets(cx *core.Scope) core.Node {
 			picked: w.project, practice: func() bool { return w.To.Get().Order() }, choose: func(id string) { cx.Untrack(func() { w.setProject(id) }) }, done: shut(w.Projects), leave: w.Close,
 		}),
 		phoneBranchPicker(cx, w.App, w.Branches, shut(w.Branches)),
+		phoneHostPicker(cx, w.App, w.Hosts, shut(w.Hosts)),
 		phone.Sheet{TestID: "compose-check-sheet", Open: w.Checking.Get, OnClose: shut(w.Checking), Title: func() string { return locales.StudioCheck(cx) }, Children: []core.Node{
 			phone.Pad(0, phone.Field{TestID: "studio-check", Mono: true, Value: w.Form.Check.Get, OnChange: w.Form.Check.Set, OnSubmit: shut(w.Checking), Placeholder: func() string { return locales.StudioCheckHint(cx) }}),
 			core.Each(w.checks, func(c string) string { return c }, func(cx *core.Scope, c func() string, i func() int) core.Node {
@@ -276,7 +277,7 @@ func (w *WorkCompose) Sheets(cx *core.Scope) core.Node {
 	}
 }
 
-// sessionOptions are what a session's task may set besides its project and branch: the computer, the model and its mode and how many work on it side by side.
+// sessionOptions are what a session's task may set besides its project, branch and computer: the model and its mode and how many work on it side by side.
 func (w *WorkCompose) sessionOptions(cx *core.Scope) core.Node {
 	app, h, colors := w.App, w.App.Home, phone.ColorsOf(cx)
 	line := func(icon phone.Icon, label func(*core.Scope) string, value core.Node) core.Node {
@@ -286,13 +287,13 @@ func (w *WorkCompose) sessionOptions(cx *core.Scope) core.Node {
 	}
 	return core.View{Style: core.Style{Padding: core.Edges{Bottom: 8}}, Children: []core.Node{
 		phone.Actions(cx,
-			line(lucide.Bot, locales.HomeSessionConfig, companydata.HomeConfigPicker(cx, app, func(_ func() *core.SVG, session, model func() string) core.Node {
-				return phone.PickerFace(cx, nil, func() string { return cmp.Or(model(), session()) }, core.Style{MaxWidth: core.Pt(190)})
-			})),
-			line(lucide.Copy, locales.PhWorkCopies, companydata.HomeCountPicker(cx, app, phone.PickerFace(cx, nil, func() string { return strconv.Itoa(h.Count.Get()) }, core.Style{}))),
-			phone.ActionRow{TestID: "home-dispatch-host", Icon: lucide.Monitor, Text: func() string { return locales.HomeHost(cx) }, Value: func() string { return phone.HostName(app) }, Push: true, OnPress: func() {
-				w.Close()
-				navigation.Of(app.Shell).HostsOpen.Set(true)
+			core.Show{When: func() bool { return w.To.Get().BotID == "" || h.Project() != nil }, Then: func(cx *core.Scope) core.Node {
+				return line(lucide.Bot, locales.HomeSessionConfig, companydata.HomeConfigPicker(cx, app, func(_ func() *core.SVG, session, model func() string) core.Node {
+					return phone.PickerFace(cx, nil, func() string { return cmp.Or(model(), session()) }, core.Style{MaxWidth: core.Pt(190)})
+				}))
+			}},
+			core.Show{When: func() bool { return w.To.Get().BotID == "" }, Then: func(cx *core.Scope) core.Node {
+				return line(lucide.Copy, locales.PhWorkCopies, companydata.HomeCountPicker(cx, app, phone.PickerFace(cx, nil, func() string { return strconv.Itoa(h.Count.Get()) }, core.Style{})))
 			}},
 		),
 		phoneDispatchRecords(cx, h),

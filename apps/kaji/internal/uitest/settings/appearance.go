@@ -34,9 +34,7 @@ func DarkModeVisualAcceptance(t *testing.T) {
 			InitialAppearance: "dark",
 			SkipFirstRun:      true,
 		})
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
-		"kaji.language": `{"version":0,"value":"en"}`,
-	}))
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	fixture.OpenJournal(app)
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)

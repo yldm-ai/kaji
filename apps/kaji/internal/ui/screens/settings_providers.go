@@ -330,7 +330,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 									}
 									busy.Set("")
 									if err != nil {
-										report(err.Error())
+										report(refusedText(cx, app, id, err))
 									}
 								})
 							}),
@@ -400,7 +400,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 									return s
 								}
 								if p := entry(); p != nil {
-									return p.CatalogError
+									return catalogRefusal(cx, *p)
 								}
 								return ""
 							}, 12, ui.Regular, colors.Danger)

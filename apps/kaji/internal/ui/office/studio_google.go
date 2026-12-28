@@ -484,9 +484,10 @@ func googleWorkspace(cx *core.Scope, app *state.AppState, back func()) core.Node
 		if email == "" {
 			add(button("back", locales.BrowserBack(cx), lucide.ArrowLeft, back))
 			toggle := func(id, text, hint string, v *core.Signal[bool]) core.Node {
-				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Background: core.RGBA(0x43678f, .21), CornerRadius: 12, Padding: core.All(12)}, Children: []core.Node{
+				on := &core.Ref{}
+				return core.View{LabelFor: on, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Background: core.RGBA(0x43678f, .21), CornerRadius: 12, Padding: core.All(12)}, Children: []core.Node{
 					core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 5}, Children: []core.Node{heading(text), label(hint)}},
-					motion.Switch{TestID: "google-" + id, Checked: v.Get, OnChange: v.Set, LabelFunc: func() string { return text }},
+					motion.Switch{Ref: on, TestID: "google-" + id, Checked: v.Get, OnChange: v.Set, LabelFunc: func() string { return text }},
 				}}
 			}
 			add(toggle("files", locales.GoogleWorkFiles(cx), locales.GoogleWorkFileScope(cx), files), toggle("events", "Calendar · Meet", locales.GoogleWorkEventScope(cx), events), toggle("mail", "Gmail", locales.GoogleWorkMailScope(cx), mail))

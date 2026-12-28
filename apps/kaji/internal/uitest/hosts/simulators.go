@@ -39,7 +39,7 @@ func (f *fakeSimulatorHost) Displays() []protocol.RemoteDisplay {
 	var out []protocol.RemoteDisplay
 	for _, sim := range f.list {
 		if sim.State == protocol.RemoteSimulatorOn {
-			out = append(out, protocol.RemoteDisplay{ID: sim.DisplayID, Width: 540, Height: 1170, Scale: 1, Name: sim.Name})
+			out = append(out, protocol.RemoteDisplay{ID: sim.DisplayID, Width: 540, Height: 1170, Scale: 1, Name: sim.Name, Buttons: []string{protocol.RemoteDeviceHome, protocol.RemoteDevicePower, protocol.RemoteDeviceVolumeUp, protocol.RemoteDeviceVolumeDown, protocol.RemoteDeviceTurn, protocol.RemoteDeviceShake}})
 		}
 	}
 	return out
@@ -149,8 +149,13 @@ func RemoteDesktopStartsSimulators(t *testing.T) {
 	ui.WaitFor("id:remote-device-turn", 5*time.Second)
 	ui.Settle()
 	ui.Screenshot("simulators/device")
-	ui.Press("id:remote-device-turn")
-	ui.WaitUntil(5*time.Second, func() bool { return sims.screen.got("press turn") })
+	if ui.Exists("id:remote-device-back") || ui.Exists("id:remote-device-recents") {
+		t.Fatal("offers Android's buttons on an iPhone")
+	}
+	for _, button := range []string{protocol.RemoteDeviceTurn, protocol.RemoteDeviceShake} {
+		ui.Press("id:remote-device-" + button)
+		ui.WaitUntil(5*time.Second, func() bool { return sims.screen.got("press " + button) })
+	}
 	if fixture.Headless() {
 		saved := filepath.Join(t.TempDir(), "phone.png")
 		ui.SaveFile = func(nsgotest.FileSave) string { return saved }

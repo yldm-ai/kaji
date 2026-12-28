@@ -108,6 +108,9 @@ func execGit(ctx context.Context, cwd string, env []string, args ...string) (str
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.WaitDelay = gitGrace
+	if j := journalOf(ctx); j != nil {
+		cmd.ExtraFiles = []*os.File{j.file}
+	}
 	procgroup.StopSession(cmd)
 	err := cmd.Run()
 	// ErrWaitDelay is a git that succeeded, while a process its hook left in the background still holds the output.
@@ -680,17 +683,22 @@ func (s *Service) Diff(ctx context.Context, cwd string, mode protocol.CheckoutDi
 	return resp.Files, err
 }
 
-// readWorkingFile reads a working tree file the way Git stores it: the content of a symbolic link is the path it points at, never the file behind it, which may lie outside the repository.
-func readWorkingFile(absPath string) ([]byte, error) {
-	info, err := os.Lstat(absPath)
+// readWorkingFile reads the working tree file rel of the checkout at top the way Git stores it: the content of a symbolic link is the path it points at, never the file behind it, which may lie outside the repository. The checkout is held open, so a link that takes the place of the file, or of a folder on the way, after Git listed it leads nowhere outside either.
+func readWorkingFile(top, rel string) ([]byte, error) {
+	root, err := os.OpenRoot(top)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Lstat(rel)
 	if err != nil {
 		return nil, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Readlink(absPath)
+		target, err := root.Readlink(rel)
 		return []byte(filepath.ToSlash(target)), err
 	}
-	return os.ReadFile(absPath)
+	return root.ReadFile(rel)
 }
 
 // ownFile reports whether path, in the checkout at root, is in the daemon's own home, which the checkout then holds. Closing any file of the process drops the locks SQLite has on it, so after reading kaji.db the next other process to close it, such as the CLI, deletes the write-ahead log still in use, and with it what was saved. A checkout inside the home, such as a bot's, is not affected.
@@ -717,11 +725,10 @@ func (s *Service) ownFile(root, path string) bool {
 
 // readUntracked is readWorkingFile for the untracked file rel of the checkout at root, except that it leaves the daemon's own files alone.
 func (s *Service) readUntracked(root, rel string) ([]byte, error) {
-	path := filepath.Join(root, rel)
-	if s.ownFile(root, path) {
+	if s.ownFile(root, filepath.Join(root, rel)) {
 		return nil, errOwnFile
 	}
-	return readWorkingFile(path)
+	return readWorkingFile(root, rel)
 }
 
 var errOwnFile = errors.New("the file belongs to Kaji itself")
@@ -761,8 +768,8 @@ func exceptPaths(names []string) []string {
 // ignorePattern escapes a path for a gitignore pattern.
 var ignorePattern = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, " ", `\ `)
 
-func readWorktreeFile(absPath string) string {
-	b, err := readWorkingFile(absPath)
+func readWorktreeFile(top, rel string) string {
+	b, err := readWorkingFile(top, rel)
 	if err != nil {
 		return ""
 	}

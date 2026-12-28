@@ -1,0 +1,32 @@
+# Agent Note: Spaces on the phone lists the whole fleet
+
+Status: implemented
+
+## Problem
+
+Four sessions were running, two on a Mac Studio and two on a cloud node, and the Spaces page of a phone showed the two of the Mac Studio. The phone had only the Mac Studio saved and was connected to a laptop of the same fleet. That laptop named all computers and answered for the sessions of each, so nothing was missing on the way.
+
+The page listed the workspaces of the current computer and `OtherHosts`, which are the saved ones. A computer that the app reaches only through the link of another one was left out. That was decided when [each computer got a group](../feature/2026-12-26-sidebar-group-per-computer.md), because the app had no entry to switch to. Since [every computer opens the fleet](../architecture/2026-12-27-every-computer-opens-the-fleet.md) it has one.
+
+## Decision
+
+- The phone's page lists `FleetHosts`: `OtherHosts` and the linked computers, each once by `serverId`. The count on "All" includes them.
+- A press on a workspace there, and the + beside the name, go to the linked computer through the one that leads to it, as Control does.
+- With more than two other computers, a group starts open where a session works, waits for the user or has news, and folded elsewhere. What the user folded or opened stays so.
+
+## Alternatives considered
+
+- **Extend `OtherHosts`**: one list for both layouts. It would add a group for each computer to the desktop sidebar as well, which nobody asked for and which has the fleet elsewhere.
+- **Fold all groups of a large fleet, as the desktop does**: the shortest list. The running sessions would be as hidden as before, behind the names of eight computers.
+- **Save every computer of the fleet on the phone**: `OtherHosts` would find them. The phone has no address and no credential of its own for them.
+
+## Consequences
+
+- A group opens by itself when work starts there, and folds once the work is done and read, unless the user chose.
+- The ID of a linked computer comes from the daemon that lists it, so a fold that the user chose counts for the way they entered by.
+- The lists of linked computers are read every 12 seconds, as those in Control are.
+
+## Verification
+
+- `TestFleetHostsListsLinkedComputersOnce`: a computer that is saved and linked, one that is only linked, one without workspaces and one that is away.
+- `TestKajiLinkedHostsPhone` and `TestKajiLinkedHostNewSessionPhone` use real daemons: the groups, the count, folding, opening a workspace and starting a session on a linked computer. Both fail with the former list.

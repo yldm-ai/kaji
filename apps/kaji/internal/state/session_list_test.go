@@ -20,17 +20,30 @@ func TestSessionCategoriesAddUp(t *testing.T) {
 		e := SessionEntry{ID: s, State: s}
 		list = append(list, e)
 		for _, chip := range SessionCategories {
-			if got := e.In(chip); got != (chip == c || chip == SessionsAll) {
+			if got := e.In(chip); got != (chip == c || chip == SessionsAll || chip == SessionsActive && (c == SessionsRunning || c == SessionsNeedsInput)) {
 				t.Errorf("%s under %s = %v", s, chip, got)
 			}
 		}
 	}
 	counts, sum := CountSessions(list), 0
-	for _, c := range SessionCategories[1:] {
+	for _, c := range SessionGroups {
 		sum += counts[c]
 	}
-	if counts[SessionsAll] != len(want) || sum != len(want) || counts[SessionsRunning] != 4 {
+	if counts[SessionsAll] != len(want) || sum != len(want) || counts[SessionsRunning] != 4 || counts[SessionsActive] != 6 {
 		t.Fatalf("counts = %v", counts)
+	}
+}
+
+func TestMergeSessionsInOneWorkspace(t *testing.T) {
+	got := mergeSessions([]sessionSource{{serverID: "home", workspace: "docs", reports: []protocol.ControlSessionReport{
+		{ServerID: "home", SessionID: "archived", WorkspaceID: "docs", State: protocol.HookStateArchived},
+		{ServerID: "other", SessionID: "foreign", WorkspaceID: "docs"},
+		{HostID: "linked", SessionID: "linked", WorkspaceID: "docs"},
+		{ServerID: "home", SessionID: "unrelated", WorkspaceID: "code"},
+		{ServerID: "home", SessionID: "unknown"},
+	}}})
+	if len(got) != 1 || got[0].ID != "archived" || !got[0].In(SessionsArchived) {
+		t.Fatalf("workspace reports: %+v", got)
 	}
 }
 

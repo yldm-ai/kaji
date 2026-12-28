@@ -80,7 +80,11 @@ func equalPullRequestPtr(a, b *protocol.PullRequestInfo) bool {
 		EqualTimePtr(a.MergedAt, b.MergedAt) &&
 		a.HeadSHA == b.HeadSHA &&
 		a.Forge == b.Forge &&
-		a.ProjectPath == b.ProjectPath
+		a.ProjectPath == b.ProjectPath &&
+		a.ReviewDecision == b.ReviewDecision &&
+		a.Additions == b.Additions &&
+		a.Deletions == b.Deletions &&
+		a.ChangedFiles == b.ChangedFiles
 }
 
 func equalForgeInfoPtr(a, b *protocol.ForgeInfo) bool {
@@ -187,7 +191,9 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		a.BoardCardID == b.BoardCardID &&
 		a.Muted == b.Muted &&
 		EqualTimePtr(a.MutedUntil, b.MutedUntil) &&
-		a.Color == b.Color
+		a.Color == b.Color &&
+		a.Topic == b.Topic &&
+		a.TopicSource == b.TopicSource
 }
 
 func equalQueuedMessage(a, b protocol.QueuedMessage) bool {

@@ -99,15 +99,32 @@ func TestHostPageOfRemovedHost(t *testing.T) {
 	})
 	app.Post(func() { navigation.Of(s.Shell).OpenPhoneDetail(navigation.PhoneHost, "a") })
 	app.Settle()
-	if !app.Exists("id:host-switch") || !app.Exists("id:host-settings") {
-		t.Fatal("the page of another paired computer does not offer to go to it")
+	if !app.Exists("id:host-settings") {
+		t.Fatal("the page of another paired computer does not lead to its settings")
 	}
 	app.Post(func() { s.Hosts.Set(nil) })
 	app.Settle()
-	if !app.Exists("id:host-gone") || app.Exists("id:host-switch") || app.Exists("id:host-settings") {
+	if !app.Exists("id:host-gone") || app.Exists("id:host-start") || app.Exists("id:host-settings") {
 		t.Fatal("the page does not say that its computer is gone")
 	}
 	if !app.Exists("id:host-page >> text:studio") {
 		t.Fatal("the page forgot the name of its computer")
+	}
+}
+
+// A paired computer shows its address beside one of the same name that the phone reaches through another computer.
+func TestAPairedHostIsToldApartFromALinkedOneOnItsCard(t *testing.T) {
+	app, s := startHostPage(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, hostsTab)
+	const address = "id:host-card-a >> text:/192.168.1.20:6767/"
+	if app.Exists(address) {
+		t.Error("the only computer called studio shows its address")
+	}
+	app.Post(func() {
+		s.HubHosts.Set([]protocol.ConnectedHost{{ID: "b", Name: "studio", ServerID: "server-b", Status: "online"}})
+	})
+	app.Settle()
+	app.Find("id:host-card-b")
+	if !app.Exists(address) {
+		t.Error("two computers called studio look the same")
 	}
 }

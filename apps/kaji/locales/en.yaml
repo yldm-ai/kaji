@@ -610,6 +610,8 @@ attentionDenyPlaceholder:
   message: Type a reason and send to deny
 permissionAutoReviewUnavailable:
   message: "Auto review could not run, so this action needs your confirmation."
+permissionAutoReviewUnknownCommand:
+  message: "Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation."
 permissionAutoReviewCredential:
   message: "Auto review never approves access to credential or key files."
 permissionAutoReviewSystemPath:
@@ -1209,11 +1211,11 @@ navWorkflows:
 navUsage:
   message: Usage
 settingsProfiles:
-  message: Profiles & Skills
+  message: Profiles & skills
 settingsPrompts:
   message: Prompts
 settingsTunnelsHub:
-  message: Tunnels & Hub
+  message: Tunnels & hub
 settingsSessionAutomation:
   message: "Session automation"
 settingsComputerAccess:
@@ -1283,7 +1285,7 @@ settingsVersionDevelopment:
 settingsLicenses:
   message: Open-source licenses
 settingsUpdatesTitle:
-  message: Software Updates
+  message: Software updates
 settingsCheckUpdates:
   message: Check for updates
 settingsUpToDate:
@@ -1410,11 +1412,11 @@ workflowsCancel:
 workflowsGateWaiting:
   message: Approval Required
 profilesTitle:
-  message: Session Profiles
+  message: Session profiles
 profilesSubtitle:
   message: Save reusable provider, model, mode, reasoning effort, and system prompt presets.
 profilesNewTitle:
-  message: New Profile
+  message: New profile
 profilesNamePlaceholder:
   message: Profile name (e.g. Go Reviewer)
 profilesPromptPlaceholder:
@@ -1426,7 +1428,7 @@ profileApplied:
 profileAppliedToSession:
   message: "Applied the model and mode of profile {name}. Its instructions and MCP servers only reach new sessions."
 skillsTitle:
-  message: Discovered Skills
+  message: Discovered skills
 skillsSubtitle:
   message: SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
 skillsFromProject:
@@ -1446,11 +1448,13 @@ skillsStillWith:
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:
-  message: Voice, Dictation & Two-Way Speech
+  message: Dictation and replies
+voiceServiceTitle:
+  message: Speech service
 voiceSettingsSaved:
   message: Voice settings saved
 voiceSubtitle:
-  message: Dictate prompts and hear replies aloud.
+  message: Send dictation at once and read replies aloud
 voiceRecognition:
   message: Speech recognition
 voiceSystem:
@@ -1468,7 +1472,7 @@ voiceLocalReady:
 voiceLocalUnavailable:
   message: On-device recognition is unavailable on this platform.
 voiceModeToggle:
-  message: Two-way voice mode (auto-send dictation & speak replies)
+  message: Voice mode
 voiceServerSTTToggle:
   message: Prefer microphone + server Whisper STT
 voiceSpeechToText:
@@ -1478,35 +1482,35 @@ voiceTextToSpeech:
 voiceTestTTS:
   message: Test speech
 voiceStopAudio:
-  message: Stop Audio
+  message: Stop audio
 tunnelsTitle:
-  message: Network Tunnels
+  message: Network tunnels
 tunnelsSubtitle:
   message: Expose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel.
 tunnelsStart:
-  message: Start Tunnel
+  message: Start tunnel
 tunnelsStop:
-  message: Stop Tunnel
+  message: Stop tunnel
 hubTitle:
-  message: Hub Connected Hosts & Directory Sync
+  message: Connected hosts
 hubSubtitle:
   message: Register remote Kaji daemons to monitor health/latency and sync directories.
 hubAddHost:
-  message: Add Host
+  message: Add host
 hubProbeAll:
-  message: Probe All
+  message: Check all
 hubHostName:
-  message: Host name (e.g. Mac Studio)
+  message: Host name
 hubHostURL:
-  message: Daemon URL (e.g. http://100.64.0.2:6767)
+  message: Host address
 hubHostsEmpty:
   message: No connected hosts registered yet.
 pushTitle:
-  message: Push Notifications
+  message: Push notifications
 pushSubtitle:
   message: Manage registered mobile Expo/webhook push devices and send test alerts.
 pushSendTest:
-  message: Send Test Push
+  message: Send test push
 pushTestSent:
   message: "{count, plural, =0 {No devices received the test push} one {Test push sent to # device} other {Test push sent to # devices}}"
 pushTestTitle:
@@ -1518,7 +1522,7 @@ pushDeviceRegistered:
 pushDevicesEmpty:
   message: No push devices registered yet.
 pluginsSettingsTitle:
-  message: Plugin Settings
+  message: Plugin settings
 pluginsBinaryPath:
   message: Custom binary path (optional)
 searchChatsTitle:
@@ -1878,8 +1882,10 @@ browserConsoleSendErrors:
   message: "Add errors to message"
 browserDevtoolsHint:
   message: Run JavaScript expressions against the active WebView or click Inspect DOM.
+dirSyncSection:
+  message: Directory sync
 dirSyncTitle:
-  message: Cross-Host Directory Sync
+  message: Directory sync between hosts
 dirSyncLocalPlaceholder:
   message: /local/workspace
 dirSyncRemotePlaceholder:
@@ -1948,6 +1954,108 @@ visualUnavailable:
   message: "This visual is no longer available"
 visualNoBrowser:
   message: "No program on this computer opens web pages"
+sharedPagesTitle:
+  message: "Shared pages"
+sharedPagesServer:
+  message: "Server"
+sharedPagesNoServer:
+  message: "No server"
+sharedPagesSetServer:
+  message: "Set up a server"
+sharedPagesAddress:
+  message: "Address"
+sharedPagesKey:
+  message: "Key"
+sharedPagesKeyKept:
+  message: "Key (unchanged)"
+sharedPagesFooter:
+  message: "Visuals you share become public pages on this server. Whoever runs it gives you its address and a key."
+sharedPagesForgetTitle:
+  message: "Pages are still shared on this server"
+sharedPagesForgetDetail:
+  message: "They stay public until they expire, and you can no longer stop them from here."
+sharedPagesForget:
+  message: "Leave them public"
+sharedPagesEmpty:
+  message: "Nothing is shared"
+sharedPagesElsewhere:
+  message: "Shared from another computer"
+sharedPagesViews:
+  message: "{count, plural, one {# view} other {# views}}"
+sharedPagesUntil:
+  message: "Until {date}"
+sharedPagesTakenDown:
+  message: "Taken down by whoever runs the server"
+sharedPagesPasscode:
+  message: "Passcode"
+sharedPagesOpen:
+  message: "Open page"
+sharedPagesCopy:
+  message: "Copy address"
+sharedPagesCopied:
+  message: "Address copied"
+sharedPagesStop:
+  message: "Stop sharing"
+sharedPagesStopTitle:
+  message: "Stop sharing “{title}”?"
+sharedPagesStopDetail:
+  message: "The page is deleted from the server, and its address never works again."
+sharedPagesStopLater:
+  message: "Nobody can open the page any more. The server deletes its content within the hour."
+sharedPagesDays:
+  message: "{count, plural, one {In # day} other {In # days}}"
+sharedPagesUnreachable:
+  message: "The server for shared pages does not answer."
+sharedPagesNotAServer:
+  message: "There is no server for shared pages at this address."
+sharedPagesUnauthorized:
+  message: "The server does not accept the key."
+sharedPagesNotFound:
+  message: "This page is not shared any more."
+sharedPagesTooMany:
+  message: "You share as many pages as the server allows. Stop sharing one first."
+sharedPagesNoSpace:
+  message: "Your shared pages take all the space the server gives you. Stop sharing one first."
+sharedPagesTooLarge:
+  message: "The visual is too large for the server."
+sharedPagesTooOften:
+  message: "You shared too often in the last hour. Try again later."
+sharedPagesBlocked:
+  message: "Whoever runs the server does not allow this content."
+sharedPagesChanged:
+  message: "The visual has changed since you opened it. Close this and look at it again."
+sharedPagesInUse:
+  message: "Pages are still shared on the server."
+visualShare:
+  message: "Share as a page"
+visualSharePublic:
+  message: "Anyone with the address can open the page."
+visualShareTitle:
+  message: "Title"
+visualShareNewAddress:
+  message: "New address"
+visualShareUpdates:
+  message: "Replace “{title}”"
+visualShareExpires:
+  message: "Expires"
+visualShareNewPasscode:
+  message: "New passcode"
+visualShareShort:
+  message: "A passcode needs at least {count} letters."
+visualShareSecrets:
+  message: "It looks like it holds a secret: {names}"
+visualShareSecret:
+  message: "It looks like it holds a secret."
+visualShareHome:
+  message: "It names your home folder, and with it your account."
+visualShareWebPictures:
+  message: "Its pictures from the web will be missing."
+visualSharePress:
+  message: "Make public"
+visualSharePressAnyway:
+  message: "Make public anyway"
+visualShareDone:
+  message: "The page is public"
 visualOpenLinkTitle:
   message: "Open link in your browser?"
 visualOpenLink:
@@ -2091,7 +2199,7 @@ autoCompactOff:
 autoCompactAt:
   message: "At {percent}%"
 diagnosticsTitle:
-  message: System Diagnostics
+  message: System diagnostics
 diagnosticsCopy:
   message: Copy diagnostics JSON
 diagnosticsCopied:
@@ -2719,7 +2827,7 @@ navHome:
 navMore:
   message: "More"
 navSpaces:
-  message: "Spaces"
+  message: "Workspaces"
   description: The phone tab bar tab that lists the workspaces.
 fleetTitle:
   message: Session Fleet & Kanban
@@ -4565,6 +4673,10 @@ metadataTitlesFollow:
   message: "Titles follow the conversation"
 metadataTitlesFollowHint:
   message: "Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay."
+metadataSortTopics:
+  message: "Sort workspaces by topic"
+metadataSortTopicsHint:
+  message: "For the sidebar grouped by topic. New workspaces are sorted after their first turn. What you sort yourself stays."
 sessionRecap:
   message: "Recap"
 sessionRecapAsk:
@@ -5797,7 +5909,7 @@ browserCopyHostName:
 settingsBrowserTools:
   message: Session browser tools
 settingsBrowserToolsDetail:
-  message: Let sessions open, read and control browser tabs through the browser_* MCP tools
+  message: Let sessions open, read and control browser tabs
 settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
@@ -5861,7 +5973,7 @@ workflowsStatesCount:
 workflowsGateNote:
   message: Note
 skillsBundleTitle:
-  message: Orchestration Skills
+  message: Skills that come with Kaji
 skillsBundleNotInstalled:
   message: Not installed
 skillsBundleUpToDate:
@@ -6547,6 +6659,34 @@ shellGroupByStatus:
   message: "Group by status"
 shellGroupByTime:
   message: "Group by time"
+shellGroupByTopic:
+  message: "Group by topic"
+topicTitle:
+  message: "Topic"
+topicOther:
+  message: "Other"
+topicNone:
+  message: "No topic"
+topicNew:
+  message: "New topic"
+topicRename:
+  message: "Rename topic"
+topicRemove:
+  message: "Remove topic"
+topicName:
+  message: "Name of the topic"
+topicAutomatic:
+  message: "Sort automatically"
+topicSortAgain:
+  message: "Sort again"
+topicSorting:
+  message: "Sorting by topic…"
+topicTurnOn:
+  message: "Sort by topic"
+topicOffer:
+  message: "{model} can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+topicOfferAnyModel:
+  message: "A small model of your agents can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
 shellGroupFiles:
   message: "Files"
 shellGroupNavigate:
@@ -7693,6 +7833,16 @@ remoteDeviceMenu:
   message: "Device"
 remoteDeviceShot:
   message: "Save a screenshot"
+remoteDeviceHome:
+  message: "Home"
+remoteDeviceBack:
+  message: "Back"
+remoteDeviceRecents:
+  message: "Recent apps"
+remoteDevicePower:
+  message: "Power"
+remoteDeviceShake:
+  message: "Shake"
 remoteDeviceTurn:
   message: "Turn left"
 remoteDeviceVolumeUp:
@@ -7808,6 +7958,10 @@ settingsRemoteDesktop:
   message: "Allow remote control"
 settingsRemoteDesktopDetail:
   message: "Paired devices with manage access can see this computer's screen and use its mouse and keyboard"
+settingsRemoteDesktopLocksAgain:
+  message: "Lock again after remote control"
+settingsRemoteDesktopLocksAgainDetail:
+  message: "If another device unlocked this computer, it is locked half a minute after that device has left"
 settingsSessionComputerUse:
   message: "Let sessions control this computer"
 settingsSessionComputerUseDetail:
@@ -9577,7 +9731,7 @@ studioControlRoom:
   message: "Control Room"
   description: "3D Central Control Room mode in Studio."
 tabControl:
-  message: "Control"
+  message: "Activity"
 studioControlOverview:
   message: "Overview"
 studioControlAllFloors:
@@ -9651,6 +9805,8 @@ agentSetUp:
 agentSignedOut:
   message: "{agent} is not signed in."
   description: The agent's own command said so. A button to sign in follows.
+providerSignedOut:
+  message: "Not signed in"
 shellAgentNotSignedIn:
   message: "Sign-in could not be confirmed. Sign in again or test the connection."
 shellAgentLoginDone:
@@ -9667,6 +9823,8 @@ shellAgentConnected:
   message: "Connected · Model replied"
 shellAgentFailed:
   message: "No response. Check sign-in, model access and the network, then retry."
+shellAgentLimit:
+  message: "{agent} has reached the usage limit of its account."
 shellAgentTimeout:
   message: "Request timed out. Check the network and retry."
 shellAgentUnexpected:
@@ -9851,14 +10009,20 @@ phoneTeam:
   message: "Team"
 phHostsOnline:
   message: "{online} of {total} online"
+phComputersOnline:
+  message: "{count} online"
+phWorkHost:
+  message: "Runs on"
+phOtherComputers:
+  message: "On other computers"
+phWorkHostOnlyHere:
+  message: "This project has no Git repository, so its sessions run on the computer it is on."
 phHostsEmpty:
   message: "No hosts yet"
 phHostsEmptyDetail:
   message: "Add a computer that runs Kaji to see its load and give it work."
 phHostCurrent:
   message: "Current host"
-phHostSwitch:
-  message: "Switch to this host"
 phHostStart:
   message: "Start a session here"
 phHostLastMinute:
@@ -9922,6 +10086,8 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "New conversation"
 # Phone, the Control list and its deck (phControl*)
+phControlNow:
+  message: "Now"
 phControlAll:
   message: "All"
 phControlWaiting:
@@ -9989,6 +10155,8 @@ phControlDiscard:
 # Phone, the list of all sessions (phSessions*)
 phSessionsAll:
   message: "All sessions"
+phSessionsActive:
+  message: "Active"
 phSessionsNeedsInput:
   message: "Needs input"
 phSessionsDone:
@@ -10423,6 +10591,8 @@ agentAccountAdd:
   message: "Add"
 agentAccountFolder:
   message: "Folder"
+agentAccountFolderFailed:
+  message: "The folder for this account could not be made. Check the free space and your rights in the home folder."
 shellAgentNoBot:
   message: "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 forgeCliNotInstalled:
@@ -10623,6 +10793,8 @@ shortcutPartPrevious:
   message: Go to the previous part of the window
 shortcutTerminalLeave:
   message: Leave the terminal
+shortcutCloseSplitOrTab:
+  message: "Close the split, or the tab without one"
 shortcutBranches:
   message: Switch branch
 browserEditAddress:
@@ -10733,6 +10905,17 @@ callHasMicrophone:
   message: "The voice call is using the microphone"
 phoneDemoStart:
   message: "Try it without a computer"
+phoneStartBroken:
+  message: "Kaji keeps closing while it starts"
+  description: "title of the page a phone shows instead of the app after two starts in a row that crashed"
+phoneStartSafeWhat:
+  message: "A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one."
+phoneStartSafely:
+  message: "Start safely"
+  description: "button"
+phoneStartNormally:
+  message: "Start normally"
+  description: "button"
 phoneDemo:
   message: "This is a demo"
 phoneDemoLeave:
@@ -10757,3 +10940,161 @@ writingLink:
   message: "Link"
 sidebarFewer:
   message: "Show fewer"
+pullsTitle:
+  message: "Pull Requests"
+pullsMergeableCount:
+  message: "{count, plural, one {# ready to merge} other {# ready to merge}}"
+pullsConflictCount:
+  message: "{count, plural, one {# conflict} other {# conflicts}}"
+pullsStaleCount:
+  message: "{count, plural, one {# stale} other {# stale}}"
+pullsTotalCount:
+  message: "{count, plural, one {# in total} other {# in total}}"
+pullsFilterAll:
+  message: "All"
+pullsFilterMergeable:
+  message: "Mergeable"
+pullsFilterConflict:
+  message: "Conflict"
+pullsFilterStale:
+  message: "Stale"
+pullsRefresh:
+  message: "Read pull requests again"
+pullsSearch:
+  message: "Search pull requests"
+pullsLoading:
+  message: "Reading pull requests…"
+pullsSearchHint:
+  message: "Title, #number or address"
+pullsOpenNumber:
+  message: "Open #{number} in {repository}"
+pullsElsewhere:
+  message: "No project on this computer has this repository"
+pullsStateMerged:
+  message: "Merged"
+pullsStateClosed:
+  message: "Closed"
+pullsEmpty:
+  message: "No open pull requests"
+pullsEmptyDetail:
+  message: "Open pull requests of the projects on this computer show here."
+pullsNoMatch:
+  message: "No pull request matches these filters"
+pullsNotConnected:
+  message: "Not connected to this computer"
+pullsReadFailed:
+  message: "{project} could not be read"
+pullsCapped:
+  message: "Only the newest 30 pull requests of each repository are listed. The search opens any other by its number or address."
+pullsChoose:
+  message: "Choose a pull request to read it"
+pullsDraft:
+  message: "Draft"
+pullsReviewRequired:
+  message: "Review required"
+pullsNoReview:
+  message: "Not reviewed yet"
+pullsReviewRounds:
+  message: "{count, plural, one {{forge} review · round #} other {{forge} review · round #}}"
+pullsShowDescription:
+  message: "Show the whole description"
+pullsHideDescription:
+  message: "Show less"
+pullsNoDescription:
+  message: "No description"
+pullsFiles:
+  message: "{count, plural, one {# file} other {# files}}"
+pullsSessionWaits:
+  message: "This session waits for your decision"
+pullsChecksNone:
+  message: "No CI checks"
+pullsChecksPassed:
+  message: "{count, plural, one {CI passed · # check} other {CI passed · # checks}}"
+pullsChecksRunning:
+  message: "CI running · {done}/{total} passed"
+pullsChecksFailed:
+  message: "CI failed · {failed}/{total} failed"
+pullsExpand:
+  message: "Expand"
+pullsCollapse:
+  message: "Collapse"
+pullsRequestChanges:
+  message: "Request changes…"
+pullsReviewAgain:
+  message: "Review again"
+pullsMore:
+  message: "More…"
+pullsOpenOn:
+  message: "Open on {forge}"
+pullsCopyLink:
+  message: "Copy link"
+pullsLinkCopied:
+  message: "Link copied"
+pullsBlockClosed:
+  message: "This pull request is no longer open"
+pullsBlockDraft:
+  message: "Still a draft"
+pullsBlockConflict:
+  message: "Conflicts with {base}"
+pullsBlockChanges:
+  message: "Changes were requested"
+pullsBlockReview:
+  message: "Needs an approving review"
+pullsBlockChecks:
+  message: "CI checks failed"
+pullsBlockBehind:
+  message: "Behind {base}: update the branch first"
+pullsBlockForge:
+  message: "{forge} does not allow the merge yet"
+pullsBlockUnknown:
+  message: "{forge} still works out whether it merges"
+pullsMergeTitle:
+  message: "Merge {ref}?"
+pullsMergeText:
+  message: "“{title}” goes into {base} ({method})."
+pullsMergePending:
+  message: "{count, plural, one {# CI check has not finished.} other {# CI checks have not finished.}}"
+pullsMerged:
+  message: "#{number} is merged"
+pullsRequestTitle:
+  message: "Request changes on {ref}"
+pullsRequestHint:
+  message: "What has to change?"
+pullsRequestSend:
+  message: "Request changes"
+pullsRequestDetail:
+  message: "The review is posted on {forge} under your account."
+pullsApproveTitle:
+  message: "Approve {ref}?"
+pullsReviewStarted:
+  message: "The review has started"
+pullsReviewTask:
+  message: "Review pull request #{number} “{title}”: {url}\nCheck correctness, regressions and missing tests, and report what you find. Do not merge it."
+overviewMainChat:
+  message: "Main chat"
+overviewToDecide:
+  message: "{count, plural, one {# to decide} other {# to decide}}"
+overviewDecisions:
+  message: "Decisions for you"
+overviewRunning:
+  message: "Running"
+overviewMachines:
+  message: "Machines"
+overviewRunningCount:
+  message: "{count, plural, one {# running} other {# running}}"
+overviewOther:
+  message: "Other"
+overviewAllTasks:
+  message: "All tasks"
+overviewBack:
+  message: "Back to the overview"
+overviewQueued:
+  message: "{count, plural, one {Queued #} other {Queued #}}"
+overviewShowAll:
+  message: "{count, plural, one {# more} other {# more}}"
+phUsageAllComputers:
+  message: "All computers"
+phUsageUnread:
+  message: "Without {computers}, not answering."
+phUsageSignedOut:
+  message: "Not signed in on any computer"

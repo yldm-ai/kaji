@@ -1,23 +1,23 @@
 # Agent Note: A visual as a public page
 
-Status: proposed
+Status: implemented
 
 ## Problem
 
 A visual can be copied, saved or opened in the browser of the same computer. To show it to somebody else, the user has to send a file, which many chats and phones do not open. A page with an address is what people expect. It is also the first thing in Kaji that puts content on a server for anybody to read, so it needs a server, somebody who answers for it, and limits on what leaves the computer.
 
-## Proposal
+## Decision
 
 ### Who does what
 
 - **Only a person shares.** The press says that the page becomes public and shows what goes out: the title, the size, what will be missing and what looks like a secret. The daemon first prepares the page and names it by its hash; publishing takes that hash, so what was shown is what leaves. There is no tool for agents and bots. `kaji pages share` refuses to work inside a Kaji session, as `kaji deploy apply` does. A session has a shell of the same user, so this keeps an agent from doing it in passing, and is no wall against one that sets out to get around it.
 - **The daemon talks to the server**, and keeps its address, the key (sealed like the other secrets, never given to a client) and the list of what is shared. The desktop app, the phone and the command ask the daemon, so all show one list for each computer.
 - **Only the visual leaves.** The upload holds the page, its title, the number of days and the passcode. It has no session, project, path, host or account name. The title is the visual's own and can be changed before sharing.
-- **Secrets**: the page and the title go through the daemon's redactor for saved secrets and through `protocol.MaskKeys`. If either finds something, the app names the kind and asks for a second press; it does not mask silently, as a masked page could be wrong without anybody seeing it.
+- **Secrets**: the page and the title go through the daemon's redactor for saved secrets and through `protocol.MaskKeys`. If either finds something, the app names the kind, and its button says that the page becomes public anyway; it does not mask silently, as a masked page could be wrong without anybody seeing it.
 
 ### The server
 
-`apps/pages` is a Cloudflare Worker with a D1 database and an R2 bucket. Its address is a setting of the daemon. Without one, the apps show no way to share.
+`apps/pages` is a Cloudflare Worker with a D1 database and an R2 bucket. Its address is a setting of the daemon. Without one, the apps show no way to share: Settings > Shared pages has only the form for the server, and a visual has no button.
 
 - **Who may upload: whoever got a key from the operator.** The operator makes a key for a person and can withdraw it, which also deletes that person's pages. Each key has limits on pages, bytes and uploads per hour, and a page has a largest size. The server stores only the hash of a key.
 - **Addresses** have 128 random bits. Every answer has `noindex`. A page lives for 7 days unless the user picks 1, 30 or 90, and the server accepts no page without an end.
@@ -28,9 +28,12 @@ A visual can be copied, saved or opened in the browser of the same computer. To 
 - **What is stored about visitors**: a number of views. The address of a visitor is only a keyed hash in the counters for limits, which are gone within hours.
 - **Where it runs**: on a host name that serves nothing else and gets no cookies of Kaji's other sites.
 
-### Order
+### In the apps
 
-The server with its tests; the daemon and the command; the desktop app; the phone. Nothing is created at Cloudflare before the owner has seen the address, the resources, the cost and the duties of an operator.
+- A visual has a Share button on the desktop, and one in its open page on a phone. The dialog and the sheet share one model (`reviewdata.ShareForm`), which sends the hash of the page the app shows. If the daemon has another page by then, nothing is shared.
+- A page of the same chat can be replaced at its address, and keeps its time and passcode unless the user changes them. A visual that is public already offers this first.
+- The passcode is made up by the app and shown once more next to the address, because nobody can read it later.
+- Settings > Shared pages lists what the computer shares, with views, expiry and a way to stop. Pages that another computer shares with the same key have no title there, as the server never sends one.
 
 ## Alternatives considered
 
@@ -43,16 +46,10 @@ The server with its tests; the daemon and the command; the desktop app; the phon
 - **Publishing through `kaji deploy`**: it needs a platform account and a project, and has no expiry, passcode or list.
 - **Pictures from any https address, as in the card**: a page could then send what a visitor types to anybody, inside an address of a picture.
 
-## Acceptance criteria
+## Consequences
 
-- The server's tests run against `workerd` with the bundle that would be deployed, and cover: rights of keys, limits, ids, expiry, passcodes, headers, deletion in R2 and D1, reports and takedown.
-- A hostile page in a real browser gets no request out, reads nothing of the document around it and leads nowhere else.
-- Without a server in the settings, no app shows an action to share.
-- An upload in the daemon's tests holds nothing but the fields named above.
-
-## Risks
-
-- The operator is responsible for what others publish: reports have to be read, and hosting law applies to them.
+- Nothing is deployed with this. Sharing appears once a server's address and key are in the settings, so somebody has to run one (`apps/pages/README.md`).
+- The operator is responsible for what others publish: reports have to be read, and hosting law applies to them. Nothing tells the operator of a new report yet.
 - An address that is passed on opens the page for anybody. The passcode only helps as long as it does not travel with the address.
 - D1 can restore a database to an earlier time for up to 30 days. That holds the hashes, sizes and times of deleted pages, never their content or title.
 - Reloading a page with a passcode asks for it again.

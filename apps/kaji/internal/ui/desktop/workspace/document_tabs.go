@@ -292,16 +292,31 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 		// Only fold chats reachable in the current navigator. Independent sessions and the active child's tab keep their menus and shortcuts.
 		family := app.Shell.TaskFamily.Get()
 		selected := app.SelectedSessionID.Get()
-		folded := make(map[string]bool)
-		for _, group := range [][]state.TaskEntry{family.Working, family.Completed} {
-			for _, entry := range group {
+		var folded map[string]bool
+		if n := len(family.Working) + len(family.Completed); n > 0 {
+			folded = make(map[string]bool, n)
+			for i := range family.Working {
+				entry := &family.Working[i]
+				if entry.TranscriptID == "" && entry.SessionID != selected {
+					folded[entry.SessionID] = true
+				}
+			}
+			for i := range family.Completed {
+				entry := &family.Completed[i]
 				if entry.TranscriptID == "" && entry.SessionID != selected {
 					folded[entry.SessionID] = true
 				}
 			}
 		}
 		var out strip
-		for _, a := range app.Sessions.Get() {
+		sessions := app.Sessions.Get()
+		for i := range sessions {
+			a := &sessions[i]
+			// Side chats open beside their parent and are listed under it, not as tabs.
+			// Keep an opened archive addressable until the reader leaves it.
+			if a.WorkspaceID != wsID || (a.Archived && !(app.Workbench() && a.ID == selected)) || a.SideChatOf != "" {
+				continue
+			}
 			if folded[a.ID] {
 				continue
 			}
@@ -311,30 +326,37 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 					continue
 				}
 			}
-			// Side chats open beside their parent and are listed under it, not as tabs.
-			if a.WorkspaceID == wsID && !a.Archived && a.SideChatOf == "" {
-				if app.SessionTabClosed(a.ID) {
-					out.closed = append(out.closed, a)
-				} else {
-					out.visible = append(out.visible, a)
-				}
+			if app.SessionTabClosed(a.ID) {
+				out.closed = append(out.closed, *a)
+			} else {
+				out.visible = append(out.visible, *a)
 			}
 		}
 		return out
-	}, nil)
+	}, func(a, b strip) bool {
+		return slices.EqualFunc(a.visible, b.visible, workspace.EqualSessionSnapshot) &&
+			slices.EqualFunc(a.closed, b.closed, workspace.EqualSessionSnapshot)
+	})
 
 	visible := func() []protocol.SessionSnapshot { return workspaceSessions.Get().visible }
-	closeTabs := func(id, side string) {
-		list := workspaceSessions.GetUntracked().visible
+	isSelectedSession := core.NewSelector(cx, app.SelectedSessionID.Get)
+	idsOf := func(list []protocol.SessionSnapshot) []string {
 		ids := make([]string, len(list))
 		for i, s := range list {
 			ids[i] = s.ID
 		}
-		app.CloseSessionTabs(ids, id, side)
+		return ids
+	}
+	if app.Workbench() {
+		cx.Effect(func() { app.SetSessionTabs(idsOf(visible())) })
+	}
+	closeTabs := func(id, side string) {
+		app.CloseSessionTabs(idsOf(workspaceSessions.GetUntracked().visible), id, side)
 	}
 	tabs := core.EachFunc(visible, func(a protocol.SessionSnapshot) string { return a.ID }, workspace.EqualSessionSnapshot,
 		func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
-			selected := func() bool { return app.SelectedSessionID.Get() == item().ID }
+			id := core.Untracked(cx, item).ID
+			selected := func() bool { return isSelectedSession(id) }
 			dotCol := func() core.Color {
 				return theme.StateBucketDot(protocol.SessionStateBucket(item()), cx.Dark(), ui.ColorsOf(cx).Faint())
 			}

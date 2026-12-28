@@ -33,7 +33,7 @@ func (s *AppState) watchForGit(cx *core.Scope) {
 			return
 		}
 		p := s.Home.Project()
-		if p == nil || p.IsGitRepo {
+		if _, away := s.Home.Elsewhere(); p == nil || p.IsGitRepo || away {
 			s.Home.GitMissing.Set(false)
 			return
 		}

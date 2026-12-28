@@ -21,6 +21,7 @@ const (
 	SidebarGroupStatus   = "status"
 	SidebarGroupProject  = "project"
 	SidebarGroupTimeline = "timeline"
+	SidebarGroupTopic    = "topic"
 )
 
 // Add-project dialog tabs (Paseo add-project-flow).
@@ -111,6 +112,8 @@ type ShellUIState struct {
 	SidebarGrouping *core.Persisted[string]
 	// SidebarNested nests a project's workspaces under their parents while the sidebar groups by project.
 	SidebarNested *core.Persisted[bool]
+	// SidebarTasks has Kaji Desktop's sidebar list every task, with the places in a rail beside them, in place of the overview.
+	SidebarTasks *core.Persisted[bool]
 	// SidebarShowBranch and SidebarShowSource add a row's branch and where it came from under its title.
 	SidebarShowBranch *core.Persisted[bool]
 	SidebarShowSource *core.Persisted[bool]
@@ -252,6 +255,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		app:                       app,
 		SidebarGrouping:           core.NewPersisted(cx, "kaji.sidebarGrouping", "", core.PersistOptions{}),
 		SidebarNested:             core.NewPersisted(cx, "kaji.sidebarNested", true, core.PersistOptions{}),
+		SidebarTasks:              core.NewPersisted(cx, "kaji.desktop.sidebarTasks", false, core.PersistOptions{}),
 		SidebarShowBranch:         core.NewPersisted(cx, "kaji.sidebarShowBranch", true, core.PersistOptions{}),
 		SidebarShowSource:         core.NewPersisted(cx, "kaji.sidebarShowSource", false, core.PersistOptions{}),
 		LastEditor:                core.NewPersisted(cx, "kaji.lastEditor", "", core.PersistOptions{}),

@@ -135,7 +135,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 				base.Button{TestID: "thread-waits", LabelFunc: func() string { return t.waitsText(cx) }, OnPress: func(core.PressEvent) { t.showRequest() },
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(8, 14)}.Merge(phone.Rounded(phone.RadiusCard)),
 					StyleFunc: func() core.Style {
-						return phone.Pressed(cx)().Merge(phone.GlassStyle(cx, colors))
+						return phone.Pressed(cx)().Merge(phone.GlassControl(cx, colors))
 					}, Children: []core.Node{
 						theme.Icon(lucide.Hand, 18, colors.Text), phone.Label(func() string { return t.waitsText(cx) }, phone.TypeButton.Merge(phone.Grow), colors.Text, 1), theme.Icon(lucide.ArrowDown, 18, colors.Muted),
 					}},

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/daemon/rollout"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
@@ -124,9 +124,14 @@ func (d *Daemon) cloudBootstrap(t sshtunnel.Target) sshtunnel.BootstrapOptions {
 	remote := d.cfgMgr.Config().RemoteInstall
 	opts := sshtunnel.BootstrapOptions{
 		Target: t, Version: Version, URLTemplate: remote.URLTemplate, ChecksumURLTemplate: remote.ChecksumURLTemplate,
-		Release: backendrelease.ForHost(d.cfgMgr.HomeDir(), Version), Service: true,
+		Release: rollout.ForHost(d.cfgMgr.HomeDir(), Version), Service: true,
 	}
-	if exe := cmp.Or(d.opts.WorkerBinary, resolvePTYWorkerBinary()); exe != "" {
+	exe := cmp.Or(d.opts.WorkerBinary, resolvePTYWorkerBinary())
+	if own, err := os.Executable(); exe == "" && err == nil && strings.TrimSuffix(filepath.Base(own), ".exe") == "kaji-cli" {
+		// A build that a rollout or an update installed has this name.
+		exe = own
+	}
+	if exe != "" {
 		opts.Local, _ = sshtunnel.LocalCLI(exe, Version)
 	}
 	return opts

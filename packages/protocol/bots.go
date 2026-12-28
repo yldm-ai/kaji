@@ -300,6 +300,8 @@ type Bot struct {
 	Order int `json:"order,omitempty"`
 	// Held is what the bot takes up only in its own folder, until the owner chooses a project for it or has seen it. It is an AutomationAlert.
 	Held BotHeldWork `json:"held,omitzero"`
+	// DefaultAgent marks the bot the host made by itself while nobody has chosen Provider and Model for it. They follow what the host starts new work with.
+	DefaultAgent bool `json:"defaultAgent,omitempty"`
 }
 
 // BotHeldWork is a connector or a group for which no project is chosen.
@@ -354,6 +356,7 @@ type BotTemplate struct {
 
 // BotCreateRequest creates a new bot from scratch or from a template.
 type BotCreateRequest struct {
+	EnsurePrimary     bool                     `json:"ensurePrimary,omitempty"`
 	Name              string                   `json:"name"`
 	Handle            string                   `json:"handle,omitempty"`
 	Purpose           string                   `json:"purpose,omitempty"`
@@ -751,6 +754,8 @@ type BotGroupSendRequest struct {
 	Hop        int    `json:"hop,omitempty"`
 	// Kickoff lets a bot-initiated group creation kickoff obey @all and routingMode without waking the sender itself.
 	Kickoff bool `json:"kickoff,omitempty"`
+	// CallerSessionID is the session whose tool posts the message; empty when the user does.
+	CallerSessionID string `json:"callerSessionId,omitempty"`
 }
 
 // BotGroupSendResponse returns the posted message and the member bots woken by routing or @mentions.
@@ -1228,3 +1233,6 @@ func FormatBotHowToAsk(kind BotConnectorKind, handle, target string) string {
 		return fmt.Sprintf("Ask @%s in chat", h)
 	}
 }
+
+// PrimaryBotTarget addresses the host's primary bot while its roster is still loading.
+const PrimaryBotTarget = ":primary"

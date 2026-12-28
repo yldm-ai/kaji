@@ -342,6 +342,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ArenaLauncherOpen.Set(true)
 		case id == "action:open-fleet":
 			app.ActiveNav.Set(state.NavFleet)
+		case id == "nav:pulls":
+			app.ActiveNav.Set(state.NavPulls)
 		case id == "action:new-bot":
 			app.Bots.OpenNewBot("templates")
 		case id == "nav:bots":
@@ -1146,6 +1148,7 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "group:status", Label: locales.ShellGroupByStatus(cx), Group: sidebarGroup, Icon: lucide.Activity(), Checked: mode == state.SidebarGroupStatus},
 		base.CommandItem{ID: "group:project", Label: locales.ShellGroupByProject(cx), Group: sidebarGroup, Icon: lucide.FolderGit2(), Checked: mode == state.SidebarGroupProject},
 		base.CommandItem{ID: "group:timeline", Label: locales.ShellGroupByTime(cx), Group: sidebarGroup, Icon: lucide.CalendarDays(), Checked: mode == state.SidebarGroupTimeline},
+		base.CommandItem{ID: "group:topic", Label: locales.ShellGroupByTopic(cx), Group: sidebarGroup, Icon: lucide.Shapes(), Checked: mode == state.SidebarGroupTopic},
 		base.CommandItem{ID: "sidebar:active-first", Label: locales.SidebarActiveFirst(cx), Group: sidebarGroup, Icon: lucide.Zap(), Checked: app.SidebarActiveFirst.Get()},
 		base.CommandItem{ID: "sidebar:archived", Label: locales.SidebarArchived(cx), Group: sidebarGroup, Icon: lucide.Archive(), Checked: app.ShowArchived.Get()},
 	)
@@ -1156,6 +1159,9 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: navGroup, Icon: lucide.FolderGit2()},
 		base.CommandItem{ID: "nav:bots", Label: locales.BotsSectionTitle(cx), Keywords: kwNavBots, Group: navGroup, Icon: lucide.Bot()},
 	)
+	if app.Workbench() {
+		out = append(out, base.CommandItem{ID: "nav:pulls", Label: locales.PullsTitle(cx), Group: navGroup, Icon: lucide.GitPullRequest()})
+	}
 	if app.OffersStudio() {
 		out = append(out, base.CommandItem{ID: "nav:studio", Label: locales.NavStudio(cx), Group: navGroup, Icon: lucide.Gamepad2()})
 	}

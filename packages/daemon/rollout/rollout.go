@@ -117,6 +117,8 @@ type Runner struct {
 	Head  func(ctx context.Context) (string, error)
 	Fetch func(ctx context.Context) error
 	Build func(ctx context.Context, commit string) (Build, error)
+	// Room returns why the build of a commit has to wait, and may be nil. A watch goes on with everything else meanwhile.
+	Room  func(ctx context.Context, commit string) error
 	Nodes func(ctx context.Context) ([]Node, error)
 	// Target gets each build before the first node does. A Promoter gets it after it worked on the nodes, beside the next rollouts. It is nil when builds only go to the nodes, over SSH.
 	Target Target
@@ -144,6 +146,8 @@ type Runner struct {
 	watching    bool
 	prepared    *preparedBuild
 	seenPending *Pending
+	// waits is set while the pending commit waits for room.
+	waits bool
 }
 
 type preparedBuild struct {
@@ -258,16 +262,49 @@ func (r *Runner) step(ctx context.Context) error {
 		err = fmt.Errorf("look at the branch: %w", err)
 	}
 	if p := r.state.Pending; p != nil {
-		if p.due(time.Now(), r.Quiet, r.Limit) && !time.Now().Before(r.uploadAt) {
-			err = errors.Join(err, r.start(ctx))
+		if !p.due(time.Now(), r.Quiet, r.Limit) || time.Now().Before(r.uploadAt) {
+			return err
 		}
-		// Nodes that still wait for the last build skip it.
+		if r.hasRoom(ctx, p.Commit) {
+			// Nodes that still wait for the last build skip it.
+			return errors.Join(err, r.start(ctx))
+		}
+		// That can take long, so the nodes get the last build meanwhile. One that was not finished is not for them.
+		if ro := r.state.Rollout; ro == nil || ro.Phase == PhaseBuilding || ro.Phase == PhaseUploading {
+			return err
+		}
+	}
+	ro := r.state.Rollout
+	if ro == nil || ro.Phase == PhaseFailed || time.Now().Before(r.next) {
 		return err
 	}
-	if ro := r.state.Rollout; ro != nil && ro.Phase != PhaseFailed && !time.Now().Before(r.next) {
-		return errors.Join(err, r.resume(ctx))
+	// Its build can be gone. With a pending commit, that one is what the log tells about.
+	if r.state.Pending == nil && !r.hasRoom(ctx, ro.Commit) || r.state.Pending != nil && r.room(ctx, ro.Commit) != nil {
+		return err
 	}
-	return err
+	return errors.Join(err, r.resume(ctx))
+}
+
+// hasRoom reports whether the pending commit can be built now, and says once that it waits and once that it goes on.
+func (r *Runner) hasRoom(ctx context.Context, commit string) bool {
+	var err error
+	if r.prepared == nil || r.prepared.commit != commit {
+		err = r.room(ctx, commit)
+	}
+	if err != nil && !r.waits {
+		r.Log("%s waits: %v", short(commit), err)
+	} else if err == nil && r.waits {
+		r.Log("the disk has room for %s again", short(commit))
+	}
+	r.waits = err != nil
+	return !r.waits
+}
+
+func (r *Runner) room(ctx context.Context, commit string) error {
+	if r.Room == nil {
+		return nil
+	}
+	return r.Room(ctx, commit)
 }
 
 // observe notes the newest commit of the branch and a request to roll it out now.
@@ -610,7 +647,7 @@ func (r *Runner) buildNext(ctx, watch context.Context, current string) preparedN
 			case next.Commit != head:
 				next.Commit, next.Changed = head, now
 			}
-			if next.due(now, r.Quiet, r.Limit) {
+			if next.due(now, r.Quiet, r.Limit) && r.room(watch, head) == nil {
 				if err := r.Fetch(watch); err == nil {
 					build, err := r.Build(ctx, head)
 					if ctx.Err() != nil {

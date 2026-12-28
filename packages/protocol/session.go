@@ -101,10 +101,14 @@ type ProviderSnapshotEntry struct {
 	DefaultModeID   string                 `json:"defaultModeId,omitempty"`
 	ShownModels     []string               `json:"shownModels,omitempty"`
 	Extends         string                 `json:"extends,omitempty"`
+	// SignedOut says that the agent is installed and has no account to work with, which leaves it unavailable. A daemon older than the field calls such an agent ready.
+	SignedOut bool `json:"signedOut,omitempty"`
 	// AccountDir is the folder of a profile that signs in to an account of its own, as the configuration writes it.
 	AccountDir   string               `json:"accountDir,omitempty"`
 	Controls     []AgentOptionControl `json:"controls,omitempty"`
 	CatalogError string               `json:"catalogError,omitempty"`
+	// CatalogErrorCode names the kind of CatalogError that has a way out a client can offer (see ProviderErrSignIn), "" for any other.
+	CatalogErrorCode string `json:"catalogErrorCode,omitempty"`
 	// ModelsComplete says that a session runs none but the listed models. Without it, as from an older daemon, a model that is not listed may still run.
 	ModelsComplete bool `json:"modelsComplete,omitempty"`
 	// CatalogPending says that the provider has not reported its own models and modes yet, so the listed ones only stand in for them.
@@ -161,12 +165,14 @@ type SessionMetric struct {
 
 // SessionConfig configures how a session is created or updated.
 type SessionConfig struct {
-	Rules          []AppliedRule `json:"rules,omitempty"`
-	Provider       string        `json:"provider"`
-	Model          string        `json:"model,omitempty"`
-	Mode           string        `json:"mode,omitempty"`
-	ThinkingOption string        `json:"thinkingOption,omitempty"`
-	Title          string        `json:"title,omitempty"`
+	// BotModelOverride selects a runtime for this conversation without changing the bot or elevating its permissions.
+	BotModelOverride bool          `json:"botModelOverride,omitempty"`
+	Rules            []AppliedRule `json:"rules,omitempty"`
+	Provider         string        `json:"provider"`
+	Model            string        `json:"model,omitempty"`
+	Mode             string        `json:"mode,omitempty"`
+	ThinkingOption   string        `json:"thinkingOption,omitempty"`
+	Title            string        `json:"title,omitempty"`
 	// TitleSource overrides who Title counts as set by; empty means TitleSourceUser when Title is set and TitleSourceAuto otherwise.
 	TitleSource     TitleSource                `json:"titleSource,omitempty"`
 	SystemPrompt    string                     `json:"systemPrompt,omitempty"`

@@ -17,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/rollout"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
@@ -68,7 +69,7 @@ func (f *sshTargetFlags) target(raw string) (sshtunnel.Target, error) {
 	return t.Normalize()
 }
 
-// runSSHBootstrap installs, updates and starts kaji on an SSH host, streaming this CLI when the host has the same platform and otherwise using config.yaml's remote_install templates or the official release. A newer kaji on the host stays unless downgrade is set.
+// runSSHBootstrap installs, updates and starts kaji on an SSH host, streaming this CLI when the host has the same platform and otherwise using config.yaml's remote_install templates, the build of a rollout on this computer or the official release. A newer kaji on the host stays unless downgrade is set.
 func runSSHBootstrap(t sshtunnel.Target, asService, force, downgrade bool) error {
 	if err := cmdutil.ValidateStreamFormat("installing kaji on a host"); err != nil {
 		return err
@@ -78,7 +79,7 @@ func runSSHBootstrap(t sshtunnel.Target, asService, force, downgrade bool) error
 		return err
 	}
 	ri := mgr.Config().RemoteInstall
-	opts := sshtunnel.BootstrapOptions{Target: t, Version: server.Version, URLTemplate: ri.URLTemplate, ChecksumURLTemplate: ri.ChecksumURLTemplate, Release: backendrelease.ForHost(cmdutil.FlagHome, server.Version), Service: asService, Force: force}
+	opts := sshtunnel.BootstrapOptions{Target: t, Version: server.Version, URLTemplate: ri.URLTemplate, ChecksumURLTemplate: ri.ChecksumURLTemplate, Release: rollout.ForHost(cmdutil.FlagHome, server.Version), Service: asService, Force: force}
 	if !downgrade {
 		opts.Downgrade = backendrelease.Downgrade
 	}

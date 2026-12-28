@@ -16,7 +16,7 @@ func TestSystemBarsOfThePhone(t *testing.T) {
 	app, s := startRoot(t, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, OSVersion: core.OSVersion{Major: 26}, HeaderHeight: 44, SafeArea: core.Edges{Top: 47, Bottom: 34}}))
 	app.WaitFor("id:tab-bar-system", 3*time.Second)
 	sh := navigation.Of(s.Shell)
-	for i, tab := range []navigation.MobileTab{navigation.MobileTabControl, navigation.MobileTabSpaces, navigation.MobileTabHosts, navigation.MobileTabTeam} {
+	for i, tab := range []navigation.MobileTab{navigation.MobileTabTeam, navigation.MobileTabControl, navigation.MobileTabSpaces, navigation.MobileTabHosts} {
 		app.SelectTab("id:tab-bar-system", i)
 		app.Settle()
 		var got navigation.MobileTab
@@ -34,4 +34,39 @@ func TestSystemBarsOfThePhone(t *testing.T) {
 	app.Back()
 	app.WaitForGone("id:more-list", 3*time.Second)
 	app.Find("id:tab-bar-system")
+}
+
+// The controls over a remote screen and the app's toasts, which the desktop has too, are the phone's glass.
+func TestSharedOverlaysOfThePhoneAreGlass(t *testing.T) {
+	app, s := startRoot(t, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, OSVersion: core.OSVersion{Major: 26}, HeaderHeight: 44, SafeArea: core.Edges{Top: 47, Bottom: 34}}))
+	glass := func(selector string) bool {
+		found := false
+		var within func(v *nsgotest.View)
+		within = func(v *nsgotest.View) {
+			found = found || v.Style.Glass != core.GlassNone
+			for _, c := range v.Children {
+				within(c)
+			}
+		}
+		v := app.WaitFor(selector, 3*time.Second)
+		within(v)
+		for p := v.Parent; p != nil; p = p.Parent {
+			found = found || p.Style.Glass != core.GlassNone
+		}
+		return found
+	}
+	app.Post(func() { s.NotifyInfo("Copied") })
+	if !glass("text:Copied") {
+		t.Error("a toast is not glass")
+	}
+	// The options are there once the host offers one.
+	app.Post(func() {
+		s.RemoteDesktop.CanClip.Set(true)
+		s.RemoteDesktop.Open.Set(true)
+	})
+	for _, id := range []string{"id:remote-desktop-options", "id:remote-desktop-scroll"} {
+		if !glass(id) {
+			t.Errorf("%s is not glass", id)
+		}
+	}
 }

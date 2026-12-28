@@ -54,6 +54,7 @@ var SettingsSectionViews = map[string]settingsSectionView{
 	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorktrees},
 	state.SettingsIntegrations:  {lucide.Layers, locales.SettingsIntegrations, settingsIntegrations},
 	state.SettingsSecrets:       {lucide.KeyRound, locales.SecretsTitle, settingsSecrets},
+	state.SettingsSharedPages:   {lucide.Share2, locales.SharedPagesTitle, settingsSharedPages},
 	state.SettingsHosts:         {lucide.Server, locales.SettingsHosts, settingsHosts},
 	state.SettingsDevices:       {lucide.MonitorSmartphone, locales.SettingsDevices, connectedDevicesSection},
 	state.SettingsAccess:        {lucide.ShieldCheck, locales.SettingsAccess, settingsAccess},
@@ -689,7 +690,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					}),
 				settingsOptions(cx, app, "settings-control", lucide.ShieldCheck, locales.SettingsComputerAccess,
-					[]string{"general.browser-tools", "general.remote-desktop", "general.session-computer-use", "general.computer-use-asks"},
+					[]string{"general.browser-tools", "general.remote-desktop", "general.remote-desktop-locks-again", "general.session-computer-use", "general.computer-use-asks"},
 					func(cfg protocol.DaemonConfig) []bool {
 						return []bool{cfg.BrowserTools, cfg.RemoteDesktop, cfg.SessionComputerUse, cfg.ComputerUseAsks}
 					},
@@ -1020,7 +1021,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return app.ActiveHostID.Get() == h.ID },
 										Then: func(cx *core.Scope) core.Node {
-											return motion.Badge{TextFunc: func() string {
+											return motion.State{TextFunc: func() string {
 												switch app.ConnStatus.Get() {
 												case "connected":
 													return locales.HostConnected(cx)
@@ -1170,7 +1171,7 @@ func providerStatusSlotWidth(cx *core.Scope) core.Points {
 	case "ja":
 		return 102
 	default:
-		return 92
+		return 100
 	}
 }
 
@@ -1311,6 +1312,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 									AlignSelf:      core.AlignStretch,
 									AlignItems:     core.AlignCenter,
 									JustifyContent: core.JustifyCenter,
+									TextAlign:      core.TextAlignRight,
 								}
 								detail := func() string {
 									p := item()
@@ -1325,7 +1327,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 								updateBadge := core.Show{
 									When: func() bool { return item().UpdateAvailable },
 									Then: func(cx *core.Scope) core.Node {
-										return motion.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+										return motion.State{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
 									},
 								}
 								installBtn := core.Show{
@@ -1378,14 +1380,14 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 										core.Show{
 											When: func() bool { return !item().Enabled },
 											Then: func(cx *core.Scope) core.Node {
-												return motion.Badge{
+												return motion.State{
 													TestID:   "provider-disabled-" + item().Provider,
 													TextFunc: func() string { return locales.ProviderDisabledBadge(cx) },
 													Style:    statusBadgeStyle,
 												}
 											},
 											Else: func(cx *core.Scope) core.Node {
-												return motion.Badge{
+												return motion.State{
 													TestID: "provider-status-" + p.Provider,
 													TextFunc: func() string {
 														return settingsdata.ProviderStatusBadge(cx, item())

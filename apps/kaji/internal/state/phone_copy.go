@@ -111,7 +111,10 @@ func (k *PhoneCopyState) Supported() bool { return k != nil && k.dir != "" }
 // On reports whether the user lets the phone keep conversations (tracked).
 func (k *PhoneCopyState) On() bool { return k.Supported() && k.on.Get() }
 
-func (k *PhoneCopyState) enabled() bool { return k.Supported() && k.on.GetUntracked() }
+// enabled reports whether anything is read or written now. After a safe start the files stay as they are.
+func (k *PhoneCopyState) enabled() bool {
+	return k.Supported() && k.on.GetUntracked() && !k.app.opts.SafeStart
+}
 
 // SetOn turns keeping on or off. Off deletes everything at once, also from the screen.
 func (k *PhoneCopyState) SetOn(on bool) error {
@@ -122,7 +125,7 @@ func (k *PhoneCopyState) SetOn(on bool) error {
 		k.plan()
 		return nil
 	}
-	err := k.wipe()
+	err := k.wipe(k.app.Hosts.GetUntracked())
 	clear(k.saved)
 	for host := range k.lists.GetUntracked() {
 		k.unshow(host)
@@ -151,12 +154,12 @@ func (k *PhoneCopyState) ChatAt(sessionID string) time.Time {
 
 // start shows what the app kept, once the computers are known, and keeps what they send from then on.
 func (k *PhoneCopyState) start(cx *core.Scope) {
-	if !k.Supported() {
+	if !k.Supported() || k.app.opts.SafeStart {
 		return
 	}
 	hosts := k.app.Hosts.GetUntracked()
 	if !k.enabled() {
-		go func() { _ = k.wipe() }()
+		go func() { _ = k.wipe(hosts) }()
 	} else {
 		active := k.app.ActiveHostID.GetUntracked()
 		if l, ok := k.readList(active); ok {
@@ -200,31 +203,34 @@ func (k *PhoneCopyState) showList(l copiedList) {
 	if !ok || !k.enabled() || k.landed[l.Host] || len(l.Workspaces) == 0 {
 		return
 	}
-	switch {
-	case l.Host != s.ActiveHostID.GetUntracked():
-		if _, known := s.RemoteSessions.GetUntracked()[l.Host]; known || !saved.listedInBackground() {
+	// In one step, so that nothing takes the copy for a list its computer sent.
+	s.Scope.Batch(func() {
+		switch {
+		case l.Host != s.ActiveHostID.GetUntracked():
+			if _, known := s.RemoteSessions.GetUntracked()[l.Host]; known || !saved.listedInBackground() {
+				return
+			}
+			s.setHostWorkspaces(l.Host, saved, l.Workspaces)
+			hosts := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
+			if hosts == nil {
+				hosts = map[string]RemoteHost{}
+			}
+			hosts[l.Host] = RemoteHost{ID: saved.ID, Name: cmp.Or(saved.Name, saved.ID), Color: saved.Color, ServerID: saved.ServerID, Status: RemoteOffline, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
+			s.RemoteSessions.Set(hosts)
+		case len(s.Workspaces.GetUntracked()) > 0 || len(s.Sessions.GetUntracked()) > 0:
 			return
+		default:
+			s.Projects.Set(l.Projects)
+			s.Workspaces.Set(l.Workspaces)
+			s.Sessions.Set(l.Sessions)
 		}
-		s.setHostWorkspaces(l.Host, saved, l.Workspaces)
-		hosts := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
-		if hosts == nil {
-			hosts = map[string]RemoteHost{}
+		lists := maps.Clone(k.lists.GetUntracked())
+		if lists == nil {
+			lists = map[string]time.Time{}
 		}
-		hosts[l.Host] = RemoteHost{ID: saved.ID, Name: cmp.Or(saved.Name, saved.ID), Color: saved.Color, ServerID: saved.ServerID, Status: RemoteOffline, Workspaces: l.Workspaces, Sessions: l.Sessions, Lost: l.At}
-		s.RemoteSessions.Set(hosts)
-	case len(s.Workspaces.GetUntracked()) > 0 || len(s.Sessions.GetUntracked()) > 0:
-		return
-	default:
-		s.Projects.Set(l.Projects)
-		s.Workspaces.Set(l.Workspaces)
-		s.Sessions.Set(l.Sessions)
-	}
-	lists := maps.Clone(k.lists.GetUntracked())
-	if lists == nil {
-		lists = map[string]time.Time{}
-	}
-	lists[l.Host] = l.At
-	k.lists.Set(lists)
+		lists[l.Host] = l.At
+		k.lists.Set(lists)
+	})
 }
 
 // land records that the lists on screen of host are its own.
@@ -389,7 +395,7 @@ func (k *PhoneCopyState) write() {
 		if _, ok := s.savedHost(host); !ok || host == demohost.ID || !k.landed[host] {
 			return
 		}
-		w := copiedWrite{list: copiedList{Version: copiedVersion, Host: host, At: now}}
+		w, listed := copiedWrite{list: copiedList{Version: copiedVersion, Host: host, At: now}}, make(map[string]bool, len(sessions))
 		for _, p := range projects {
 			w.list.Projects = append(w.list.Projects, keepProject(p))
 		}
@@ -403,12 +409,17 @@ func (k *PhoneCopyState) write() {
 				continue
 			}
 			w.list.Sessions = append(w.list.Sessions, keepSession(&sessions[i]))
+			listed[sessions[i].ID] = true
 			if !chats {
 				continue
 			}
 			if c, ok := k.changedChat(host, sessions[i].ID, now); ok {
 				w.chats = append(w.chats, c)
 			}
+		}
+		if chats {
+			// store deletes the messages of a conversation that is not listed, so they are written anew once it is listed again, as when its archive is undone.
+			maps.DeleteFunc(k.saved, func(id string, _ chatMark) bool { return !listed[id] })
 		}
 		w.epoch = k.epoch(host)
 		out = append(out, w)
@@ -569,12 +580,12 @@ func (k *PhoneCopyState) trim() {
 	}
 }
 
-// wipe deletes everything kept.
-func (k *PhoneCopyState) wipe() error {
+// wipe deletes everything kept. hosts are the computers the app knows, which it does not ask for itself as it also runs off the UI goroutine.
+func (k *PhoneCopyState) wipe(hosts []HostEntry) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	entries, _ := os.ReadDir(k.dir)
-	for _, h := range k.app.Hosts.GetUntracked() {
+	for _, h := range hosts {
 		k.epochs[h.ID]++
 	}
 	if len(entries) == 0 {
@@ -637,7 +648,7 @@ func keepWorkspace(w protocol.Workspace) protocol.Workspace {
 		ID: w.ID, ProjectID: w.ProjectID, Title: w.Title, TitleSource: w.TitleSource, Cwd: w.Cwd, Kind: w.Kind, Branch: w.Branch, BaseBranch: w.BaseBranch,
 		Pinned: w.Pinned, BoardStatus: w.BoardStatus, Sequence: w.Sequence, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 		SnoozedUntil: w.SnoozedUntil, DoneMark: w.DoneMark, Comment: w.Comment, CommentUpdatedAt: w.CommentUpdatedAt, ParentWorkspaceID: w.ParentWorkspaceID,
-		Muted: w.Muted, MutedUntil: w.MutedUntil, Color: w.Color,
+		Muted: w.Muted, MutedUntil: w.MutedUntil, Color: w.Color, Topic: w.Topic, TopicSource: w.TopicSource,
 	}
 }
 

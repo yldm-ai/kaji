@@ -17,7 +17,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -70,7 +72,7 @@ func (c *CodexProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 	return protocol.ProviderSnapshotEntry{
 		Provider:       "codex",
 		Label:          "Codex",
-		Description:    "OpenAI Codex CLI coding agent (app-server JSON-RPC + exec fallback)",
+		Description:    "OpenAI Codex CLI coding agent",
 		DocsURL:        "https://github.com/openai/codex",
 		InstallCommand: "npm install -g @openai/codex",
 		Source:         "builtin",
@@ -419,24 +421,17 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 
 	handleNotification := func(msg *stdiorpc.Request) {
 		// The threads of sub-agents report here too. They are not this turn, which goes on when they end; only their tokens and the files they ask to change count.
-		var own bool
-		if tb, ok := codexNoteThreadBytes(msg.Params); ok {
-			resMu.Lock()
-			own = len(tb) == 0 || threadID == "" || string(tb) == threadID
-			resMu.Unlock()
-		} else {
-			thread := codexNoteThread(msg.Params)
-			resMu.Lock()
-			own = thread == "" || threadID == "" || thread == threadID
-			resMu.Unlock()
-		}
+		r := gjson.Get(unsafe.String(unsafe.SliceData(msg.Params), len(msg.Params)), "threadId")
+		resMu.Lock()
+		own := r.Type != gjson.String || r.Str == "" || threadID == "" || r.Str == threadID
+		resMu.Unlock()
 		if !own && msg.Method != "thread/tokenUsage/updated" && msg.Method != "item/started" {
 			return
 		}
-		// Fast zero-reflection path for high-frequency token streaming deltas.
+		// Fast gjson path for high-frequency token streaming deltas.
 		switch msg.Method {
 		case "item/agentMessage/delta":
-			if delta, ok := fastExtractCodexDelta(msg.Params); ok {
+			if delta, ok := extractCodexDelta(msg.Params); ok {
 				if delta != "" {
 					streamed = true
 					sink.OnAssistantDelta(delta)
@@ -447,7 +442,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				return
 			}
 		case "item/reasoning/summaryTextDelta":
-			if delta, ok := fastExtractCodexDelta(msg.Params); ok {
+			if delta, ok := extractCodexDelta(msg.Params); ok {
 				if delta != "" {
 					sink.OnReasoningDelta(delta)
 				}
@@ -903,84 +898,31 @@ func codexDeveloperInstructions(ctx context.Context, call func(context.Context, 
 	return strings.TrimSpace(resp.Config.DeveloperInstructions + "\n\n" + req.SystemPrompt)
 }
 
-// fastExtractCodexDelta extracts the "delta" (preferred) or "text" string field from a
-// Codex app-server delta notification JSON object without reflection or map allocations.
-func fastExtractCodexDelta(raw []byte) (string, bool) {
-	i := skipJSONWS(raw, 0)
-	if i >= len(raw) || raw[i] != '{' {
+// extractCodexDelta extracts the "delta" (preferred) or "text" string field from a
+// Codex app-server delta notification JSON object via gjson without map allocations.
+func extractCodexDelta(raw []byte) (string, bool) {
+	p := gjson.Parse(unsafe.String(unsafe.SliceData(raw), len(raw)))
+	if !p.IsObject() || len(p.Raw) < 2 || p.Raw[len(p.Raw)-1] != '}' {
 		return "", false
 	}
-	i = skipJSONWS(raw, i+1)
 	var deltaVal, textVal string
-	var hasDelta, hasText bool
-	for i < len(raw) && raw[i] != '}' {
-		kStart, kEnd, next, ok := scanSimpleJSONString(raw, i)
-		if !ok {
-			return "", false
+	p.ForEach(func(k, v gjson.Result) bool {
+		if v.Type != gjson.String {
+			return true
 		}
-		i = skipJSONWS(raw, next)
-		if i >= len(raw) || raw[i] != ':' {
-			return "", false
-		}
-		i = skipJSONWS(raw, i+1)
-		switch string(raw[kStart:kEnd]) {
+		switch k.Str {
 		case "delta":
-			if i < len(raw) && raw[i] == '"' {
-				s, vnext, vok := readFastJSONString(raw, i)
-				if !vok {
-					return "", false
-				}
-				deltaVal = s
-				hasDelta = true
-				i = vnext
-			} else {
-				var sok bool
-				i, sok = skipJSONValue(raw, i, 0)
-				if !sok {
-					return "", false
-				}
-			}
+			deltaVal = v.Str
 		case "text":
-			if i < len(raw) && raw[i] == '"' {
-				s, vnext, vok := readFastJSONString(raw, i)
-				if !vok {
-					return "", false
-				}
-				textVal = s
-				hasText = true
-				i = vnext
-			} else {
-				var sok bool
-				i, sok = skipJSONValue(raw, i, 0)
-				if !sok {
-					return "", false
-				}
-			}
-		default:
-			var sok bool
-			i, sok = skipJSONValue(raw, i, 0)
-			if !sok {
-				return "", false
-			}
+			textVal = v.Str
 		}
-		i = skipJSONWS(raw, i)
-		if i < len(raw) && raw[i] == ',' {
-			i = skipJSONWS(raw, i+1)
-			if i >= len(raw) || raw[i] == '}' {
-				return "", false
-			}
-		} else if i >= len(raw) || raw[i] != '}' {
-			return "", false
-		}
+		return true
+	})
+	if deltaVal != "" {
+		return strings.Clone(deltaVal), true
 	}
-	if i >= len(raw) || raw[i] != '}' || skipJSONWS(raw, i+1) != len(raw) {
-		return "", false
-	}
-	if hasDelta && deltaVal != "" {
-		return deltaVal, true
-	}
-	if hasText {
-		return textVal, true
+	if textVal != "" {
+		return strings.Clone(textVal), true
 	}
 	return "", true
 }

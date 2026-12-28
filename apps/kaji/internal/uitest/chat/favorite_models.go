@@ -17,7 +17,7 @@ func FavoriteModels(t *testing.T) {
 	fixture.InstallFakeCodex(t)
 	app, _, _ := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
 	fixture.NewSessionDraft(app)
-	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.WaitFor("id:session-start", 5*time.Second)
 
 	app.Key("mod+shift+m")
 	app.WaitFor("id:composer-model", 3*time.Second)
@@ -54,8 +54,8 @@ func FavoriteModels(t *testing.T) {
 	app.Settle()
 	app.Screenshot("favorite-models/after-menu")
 	app.Press("id:composer-favorite-gpt-6-luna")
-	fixture.WaitForConfig(app, "^Codex · GPT-6-Luna", 3*time.Second)
-	app.WaitFor("id:composer-config-face >> text:/^GPT-6-Luna/", 3*time.Second)
+	fixture.WaitForConfig(app, "^Kaji · Codex · GPT-6-Luna", 3*time.Second)
+	app.WaitFor("id:composer-config-face >> text:/^Kaji · GPT-6-Luna/", 3*time.Second)
 
 	app.Press("id:nav-home")
 	app.WaitFor("id:home-config", 5*time.Second)

@@ -18,8 +18,12 @@ import (
 func headerAutomations(cx *core.Scope, app *state.AppState) core.Node {
 	open := core.NewSignal(cx, false)
 	schedules := core.NewMemoFunc(cx, func() []protocol.Schedule {
-		return state.WorkspaceSchedules(app.Schedules.Get(), app.Sessions.Get(), app.SelectedWorkspaceID.Get())
-	}, nil)
+		all := app.Schedules.Get()
+		if len(all) == 0 {
+			return nil
+		}
+		return state.WorkspaceSchedules(all, app.Sessions.Get(), app.SelectedWorkspaceID.Get())
+	}, equalSchedules)
 	count := func() string { return strconv.Itoa(len(schedules.Get())) }
 	return core.Show{
 		When: func() bool { return len(schedules.Get()) > 0 },
@@ -40,7 +44,7 @@ func headerAutomations(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Style: core.Style{Padding: core.All(6), Gap: 2, MinWidth: core.Pt(300)},
 				Children: []core.Node{
-					core.Each(schedules.Get, func(sc protocol.Schedule) string { return sc.ID },
+					core.EachFunc(schedules.Get, func(sc protocol.Schedule) string { return sc.ID }, equalSchedule,
 						func(cx *core.Scope, item func() protocol.Schedule, _ func() int) core.Node {
 							return headerAutomationRow(cx, app, item)
 						}),

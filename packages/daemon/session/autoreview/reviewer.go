@@ -104,6 +104,9 @@ func Reviewed(ctx context.Context, gen Generator, req Request, a Action, v Verdi
 		Review:       protocol.AutoReview{Decision: protocol.AutoReviewAsk, Source: protocol.AutoReviewSourceUnavailable, ToolName: a.Tool, Target: a.Target()},
 		PolicyReason: v.Reason,
 	}
+	if a.Kind == KindShell {
+		d.Review.Reason = protocol.AutoReviewCodeUnknownCommand
+	}
 	// A model must not allow a command or an input whose end it did not get to see.
 	called, err := json.Marshal(a.Input)
 	if gen == nil || utf8.RuneCountInString(a.Command) > maxActionChars || err != nil || utf8.RuneCount(called) > maxActionChars {

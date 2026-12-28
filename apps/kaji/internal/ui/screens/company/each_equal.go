@@ -55,7 +55,11 @@ func equalPullRequestPtr(a, b *protocol.PullRequestInfo) bool {
 		(a.MergedAt == b.MergedAt || a.MergedAt != nil && b.MergedAt != nil && EqualTime(*a.MergedAt, *b.MergedAt)) &&
 		a.HeadSHA == b.HeadSHA &&
 		a.Forge == b.Forge &&
-		a.ProjectPath == b.ProjectPath
+		a.ProjectPath == b.ProjectPath &&
+		a.ReviewDecision == b.ReviewDecision &&
+		a.Additions == b.Additions &&
+		a.Deletions == b.Deletions &&
+		a.ChangedFiles == b.ChangedFiles
 }
 
 func equalForgeInfoPtr(a, b *protocol.ForgeInfo) bool {
@@ -107,7 +111,9 @@ func EqualCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 }
 
 func EqualHomeDispatch(a, b state.HomeDispatch) bool {
-	return slices.Equal(a.Rules, b.Rules) &&
+	return a.BotModelOverride == b.BotModelOverride &&
+		a.BotID == b.BotID &&
+		slices.Equal(a.Rules, b.Rules) &&
 		slices.Equal(a.Attachments, b.Attachments) &&
 		a.Key == b.Key &&
 		a.HostID == b.HostID &&
@@ -123,6 +129,7 @@ func EqualHomeDispatch(a, b state.HomeDispatch) bool {
 		a.Worktree == b.Worktree &&
 		a.Failed == b.Failed &&
 		a.Automatic == b.Automatic &&
+		a.Target == b.Target &&
 		a.Count == b.Count &&
 		a.BaseWorkspaceID == b.BaseWorkspaceID &&
 		a.BaseBranch == b.BaseBranch &&
@@ -173,6 +180,7 @@ func EqualHomeProject(a, b state.HomeProject) bool {
 		a.Draft == b.Draft &&
 		a.Branch == b.Branch &&
 		a.Owner == b.Owner &&
+		a.Host == b.Host &&
 		EqualTime(a.Latest, b.Latest) &&
 		EqualCheckoutStatusPtr(a.Checkout, b.Checkout)
 }

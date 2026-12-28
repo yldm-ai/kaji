@@ -1,6 +1,6 @@
 # Kaji pages
 
-A small server for visuals that people share from Kaji as a public page: a Cloudflare Worker with a D1 database and an R2 bucket. Why it works as it does is in [the note about it](../../.agents/notes/proposed/architecture/2026-12-29-a-visual-as-a-public-page.md).
+A small server for visuals that people share from Kaji as a public page: a Cloudflare Worker with a D1 database and an R2 bucket. Why it works as it does is in [the note about it](../../.agents/notes/implemented/architecture/2026-12-29-a-visual-as-a-public-page.md).
 
 Whoever runs it answers for what is published on it. Give keys only to people you know, read the reports, and take down what must not be there.
 

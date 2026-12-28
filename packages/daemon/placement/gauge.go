@@ -55,6 +55,8 @@ type gaugeReservation struct {
 // Gauge turns readings into the load of this machine and keeps the reservations of work that is about to start.
 type Gauge struct {
 	now func() time.Time
+	// server is the serverId of the daemon, the value of HostLabelHost.
+	server string
 
 	mu           sync.Mutex
 	cpu          float64
@@ -82,6 +84,13 @@ type Gauge struct {
 
 func NewGauge() *Gauge {
 	return &Gauge{now: time.Now}
+}
+
+// NewHostGauge returns the gauge of the daemon with this serverId, by which work can be sent to it.
+func NewHostGauge(serverID string) *Gauge {
+	g := NewGauge()
+	g.server = serverID
+	return g
 }
 
 func (g *Gauge) nextReservationIDLocked() string {
@@ -227,6 +236,9 @@ func (g *Gauge) hostLabelsLocked(cfg protocol.PlacementConfig) (map[string]strin
 		g.configured = maps.Clone(cfg.Labels)
 		g.labels = map[string]string{protocol.HostLabelOS: runtime.GOOS, protocol.HostLabelArch: runtime.GOARCH}
 		maps.Copy(g.labels, cfg.Labels)
+		if g.server != "" {
+			g.labels[protocol.HostLabelHost] = g.server
+		}
 	}
 	if (len(g.taints) != 0 || len(cfg.Taints) != 0) && !slices.Equal(g.taints, cfg.Taints) {
 		g.taints = slices.Clone(cfg.Taints)

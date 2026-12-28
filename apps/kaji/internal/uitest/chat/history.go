@@ -62,6 +62,41 @@ func seedLongConversation(t *testing.T, d *server.Daemon, turns int) protocol.Cr
 	return res
 }
 
+// Open a workspace whose only conversation was archived before the app connected.
+func WorkspaceArchivedHistory(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	res := seedLongConversation(t, d, 1)
+	cl := fixture.DialTestDaemon(t, d)
+	id := res.Session.ID
+	if _, err := cl.ArchiveSession(t.Context(), id, true); err != nil {
+		t.Fatal(err)
+	}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
+	fixture.RevealRow(app, res.Workspace.ID)
+	app.Press("id:ws-row-" + res.Workspace.ID)
+	row := "id:resume-" + id
+	app.WaitFor(row, 8*time.Second)
+	app.Press(row)
+	app.WaitFor("id:session-archived-callout", 5*time.Second)
+	app.WaitFor("id:session-tab-"+id, 5*time.Second)
+	app.WaitFor("id:session-conversation >> text:Follow-up 01 >> nth=0", 8*time.Second)
+	if a, err := cl.GetSession(t.Context(), id); err != nil || !a.Archived {
+		t.Fatalf("reading history changed the archive: archived=%v, err=%v", a.Archived, err)
+	}
+	app.Press("id:workbench-new-chat")
+	app.WaitFor(row, 8*time.Second)
+	app.Settle()
+	if n := len(app.Query(row)); n != 1 {
+		t.Fatalf("the archive appears %d times after returning to the draft", n)
+	}
+}
+
 // transcriptKeepsItsPlace grows the message box under a transcript that is at its end, whose last line must stay in view, and under one scrolled up, which must not move.
 func transcriptKeepsItsPlace(t *testing.T, app *nsgotest.App) {
 	t.Helper()

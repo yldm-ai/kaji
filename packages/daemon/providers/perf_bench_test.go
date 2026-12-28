@@ -319,63 +319,36 @@ func TestACPTerminalLimitCompactionUTF8(t *testing.T) {
 	}
 }
 
-func TestFastExtractACPTextChunkParity(t *testing.T) {
-	cases := []struct {
-		raw      string
-		wantOK   bool
-		wantKind uint8
-		wantText string
-	}{
-		{
-			raw:      `{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hello world"}}}`,
-			wantOK:   true,
-			wantKind: acpChunkMessage,
-			wantText: "hello world",
-		},
-		{
-			raw:      `{"sessionId":"s-1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"line1\nline2\t\"quoted\"\\slash\/"}}}`,
-			wantOK:   true,
-			wantKind: acpChunkThought,
-			wantText: "line1\nline2\t\"quoted\"\\slash/",
-		},
-		{
-			raw:    `{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"unicode \u0041"}}}`,
-			wantOK: false, // \uXXXX safely falls back to encoding/json
-		},
-		{
-			raw:    `{"update":{"sessionUpdate":"tool_call","toolCallId":"c1","content":[{"type":"text","text":"x"}]}}`,
-			wantOK: false,
-		},
-		{
-			raw:    `{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"unterminated`,
-			wantOK: false,
-		},
+func TestACPSessionNotificationParity(t *testing.T) {
+	p := NewACPProvider(ACPProviderSpec{ID: "antigravity", Label: "Antigravity"}, protocol.ProviderUserConf{})
+	var (
+		sink      recordSink
+		lastText  strings.Builder
+		seenTools = make(map[string]bool)
+		toolCalls = make(map[string]*ACPToolCall)
+		stateMu   sync.Mutex
+		state     acpSessionState
+		usage     protocol.SessionUsage
+	)
+	frames := []json.RawMessage{
+		json.RawMessage(`{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hello world"}}}`),
+		json.RawMessage(`{"sessionId":"s-1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"line1\nline2\t\"quoted\"\\slash\/"}}}`),
+		json.RawMessage(`{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":" unicode \u0041"}}}`),
+		json.RawMessage(`{"update":{"sessionUpdate":"usage_update","used":42000,"size":200000}}`),
+		json.RawMessage(`{"sessionId":"s-1","update":{"sessionUpdate":"usage_update","size":128000.5,"used":1024.25}}`),
+		json.RawMessage(`{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"unterminated`),
 	}
-	for _, tc := range cases {
-		kind, text, ok := fastExtractACPTextChunk([]byte(tc.raw))
-		if ok != tc.wantOK || kind != tc.wantKind || text != tc.wantText {
-			t.Fatalf("raw=%s got (kind=%d, text=%q, ok=%v), want (%d, %q, %v)", tc.raw, kind, text, ok, tc.wantKind, tc.wantText, tc.wantOK)
-		}
+	for _, f := range frames {
+		p.handleACPSessionNotification(f, &sink, &lastText, seenTools, toolCalls, nil, "", &stateMu, &state, &usage, false, nil)
 	}
-}
-
-func TestFastExtractACPUsageUpdateParity(t *testing.T) {
-	cases := []struct {
-		raw      string
-		wantOK   bool
-		wantUsed float64
-		wantSize float64
-	}{
-		{raw: `{"update":{"sessionUpdate":"usage_update","used":42000,"size":200000}}`, wantOK: true, wantUsed: 42000, wantSize: 200000},
-		{raw: `{"sessionId":"s-1","update":{"sessionUpdate":"usage_update","size":128000.5,"used":1024.25}}`, wantOK: true, wantUsed: 1024.25, wantSize: 128000.5},
-		{raw: `{"update":{"sessionUpdate":"agent_message_chunk","used":1,"size":2}}`, wantOK: false},
-		{raw: `{"update":{"sessionUpdate":"usage_update","used":100}}`, wantOK: false},
+	if got := sink.text.String(); got != "hello world unicode A" {
+		t.Fatalf("text = %q, want %q", got, "hello world unicode A")
 	}
-	for _, tc := range cases {
-		used, size, ok := fastExtractACPUsageUpdate([]byte(tc.raw))
-		if ok != tc.wantOK || used != tc.wantUsed || size != tc.wantSize {
-			t.Fatalf("raw=%s got (%v,%v,%v) want (%v,%v,%v)", tc.raw, used, size, ok, tc.wantUsed, tc.wantSize, tc.wantOK)
-		}
+	if got := sink.reasoning.String(); got != "line1\nline2\t\"quoted\"\\slash/" {
+		t.Fatalf("reasoning = %q", got)
+	}
+	if usage.ContextWindowUsed != 1024 || usage.ContextWindowMaxTokens != 128000 {
+		t.Fatalf("usage = %+v", usage)
 	}
 }
 
@@ -447,9 +420,9 @@ func BenchmarkCodexDeltaNotification(b *testing.B) {
 	for range b.N {
 		var total int
 		for i := 0; i < 2000; i++ {
-			d, ok := fastExtractCodexDelta(payload)
+			d, ok := extractCodexDelta(payload)
 			if !ok {
-				b.Fatal("expected fast extract")
+				b.Fatal("expected extract")
 			}
 			total += len(d)
 		}
@@ -466,7 +439,7 @@ func BenchmarkPiRPCMessageUpdate(b *testing.B) {
 	for range b.N {
 		var total int
 		for i := 0; i < 2000; i++ {
-			kind, delta, ok := fastParsePiRPCFrame(frame)
+			kind, delta, ok := parsePiRPCFrame(frame)
 			if !ok || kind != piFrameTextDelta {
 				b.Fatalf("kind=%d ok=%v", kind, ok)
 			}
@@ -546,7 +519,7 @@ func TestClaudeFastStreamEventParity(t *testing.T) {
 	}
 }
 
-func TestFastExtractCodexDeltaParity(t *testing.T) {
+func TestExtractCodexDeltaParity(t *testing.T) {
 	cases := []struct {
 		raw    string
 		want   string
@@ -557,17 +530,18 @@ func TestFastExtractCodexDeltaParity(t *testing.T) {
 		{raw: `{"delta":"preferred","text":"ignored"}`, want: "preferred", wantOK: true},
 		{raw: `{"delta":"","text":"non-empty text"}`, want: "non-empty text", wantOK: true},
 		{raw: `{"nested":{"a":[1,true,null]},"delta":"ok"}`, want: "ok", wantOK: true},
-		{raw: `{"delta":"unicode \u0041"}`, wantOK: false},
+		{raw: `{"delta":"unicode \u0041"}`, want: "unicode A", wantOK: true},
+		{raw: `not json`, wantOK: false},
 	}
 	for _, tc := range cases {
-		got, ok := fastExtractCodexDelta([]byte(tc.raw))
+		got, ok := extractCodexDelta([]byte(tc.raw))
 		if ok != tc.wantOK || (ok && got != tc.want) {
 			t.Fatalf("raw=%s got (%q,%v) want (%q,%v)", tc.raw, got, ok, tc.want, tc.wantOK)
 		}
 	}
 }
 
-func TestFastParsePiRPCFrameParity(t *testing.T) {
+func TestParsePiRPCFrameParity(t *testing.T) {
 	cases := []struct {
 		raw       string
 		wantKind  uint8
@@ -581,7 +555,7 @@ func TestFastParsePiRPCFrameParity(t *testing.T) {
 		{raw: `{"type":"tool_execution_start","toolCallId":"c1"}`, wantKind: piFrameUnknown, wantOK: false},
 	}
 	for _, tc := range cases {
-		kind, delta, ok := fastParsePiRPCFrame([]byte(tc.raw))
+		kind, delta, ok := parsePiRPCFrame([]byte(tc.raw))
 		if ok != tc.wantOK || kind != tc.wantKind || delta != tc.wantDelta {
 			t.Fatalf("raw=%s got (%d,%q,%v) want (%d,%q,%v)", tc.raw, kind, delta, ok, tc.wantKind, tc.wantDelta, tc.wantOK)
 		}
@@ -604,44 +578,6 @@ func TestACPHistoryReplayParity(t *testing.T) {
 	}
 	if items[0].Text != "hello" || items[1].Text != "think more" || items[2].Detail.Output != "ok" || items[3].Text != "done" {
 		t.Fatalf("unexpected items: %+v", items)
-	}
-}
-
-func TestSkipJSONValueIterativeParity(t *testing.T) {
-	validCases := []string{
-		`null`,
-		`true`,
-		`false`,
-		`0`,
-		`-123.45e+6`,
-		`"hello \"world\" \\ / \n\t"`,
-		`{}`,
-		`[]`,
-		`{"a":1,"b":[true,false,null,{"c":"d","e":[1,2,3]}]}`,
-		`[[[[[[[[1]]]]]]]]`,
-	}
-	for _, tc := range validCases {
-		next, ok := skipJSONValue([]byte(tc), 0, 0)
-		if !ok || next != len(tc) {
-			t.Fatalf("valid %s: got next=%d ok=%v", tc, next, ok)
-		}
-	}
-	invalidCases := []string{
-		``,
-		`{"a":1,}`,
-		`[1,2,]`,
-		`{"a" 1}`,
-		`{1:2}`,
-		`"unterminated`,
-		`tru`,
-		`1.`,
-		`1e`,
-		`[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]`, // depth > 16
-	}
-	for _, tc := range invalidCases {
-		if next, ok := skipJSONValue([]byte(tc), 0, 0); ok && next == len(tc) {
-			t.Fatalf("invalid %s unexpectedly accepted", tc)
-		}
 	}
 }
 

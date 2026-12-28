@@ -42,7 +42,7 @@ func SessionProfile(t *testing.T) {
 		app.WaitFor(reviewer, 3*time.Second)
 	}
 	fixture.NewSessionDraft(app)
-	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.WaitFor("id:session-start", 5*time.Second)
 	openMenu()
 	app.WaitFor("id:composer-profile-none", 3*time.Second)
 	app.Settle()

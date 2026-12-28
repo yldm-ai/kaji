@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -40,7 +41,7 @@ func sidebarStatus(t *testing.T, studio bool) {
 		return protocol.Workspace{}
 	}
 
-	// 1. In Kaji Studio the command key lives inside the search box with the list options, in Kaji Desktop the search is in the title bar and the list has a filter of its own. Its title folds the recent sessions, and only New workspace sits beside it.
+	// 1. In Kaji Studio the command key lives inside the search box with the list options, in Kaji Desktop the search is in the title bar and the list has a filter of its own. Its title folds the recent sessions, and only New workspace, and in Kaji Desktop the way back to the overview, sit beside it.
 	search, commands := "id:workbench-command", "id:workbench-command"
 	if studio {
 		search, commands = "id:sidebar-search", "id:sidebar-commands"
@@ -57,7 +58,7 @@ func sidebarStatus(t *testing.T, studio bool) {
 		}
 	}
 	for _, b := range app.Query("id:sidebar-header >> role:button") {
-		if !slices.Contains([]string{"Search", "Command Center", "Sessions", "Group and filter", "New workspace"}, b.Props.Label) {
+		if !slices.Contains([]string{"Search", "Command Center", "Sessions", "Group and filter", "New workspace", "Back to the overview"}, b.Props.Label) {
 			t.Fatalf("the sidebar header has a button %q", b.Props.Label)
 		}
 	}
@@ -230,7 +231,7 @@ func SidebarFooterNarrow(t *testing.T) {
 		return core.View{
 			Style: core.Style{Width: core.Pt(200), Height: core.Pct(100)},
 			// A sidebar with OnDismiss is the compact screens' sheet, whose rows are not dragged to a split.
-			Children: []core.Node{sidebar.View{App: st, OnDismiss: func() {}}},
+			Children: []core.Node{dragdrop.Area{Children: []core.Node{sidebar.View{App: st, OnDismiss: func() {}}}}},
 		}
 	}, nsgotest.Size(200, 640), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), fixture.EnglishStorage(nil))
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)

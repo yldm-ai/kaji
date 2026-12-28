@@ -36,7 +36,7 @@ func TestDesktopSessionSearch(t *testing.T) {
 		s.Shell.SidebarGrouping.Set(state.SidebarGroupStatus)
 		s.SelectedWorkspaceID.Set(rows[1].ID)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Type("id:sidebar-filter", "export")
 	app.Settle()
@@ -134,7 +134,7 @@ func TestWorkspaceRowByMouse(t *testing.T) {
 		s.SelectedWorkspaceID.Set(rows[1].ID)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	at := "id:ws-row-" + rows[0].ID
 	app.Press(at)
@@ -187,7 +187,7 @@ func TestDesktopWorkspaceList(t *testing.T) {
 		s.SelectedWorkspaceID.Set(rows[0].ID)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Screenshot("sidebar/titles")
 	nav := app.Find("id:nav-home").WindowFrame()
@@ -255,7 +255,7 @@ func TestWaitingWorkspaceKeepsItsName(t *testing.T) {
 		s.Shell.SidebarShowBranch.Set(true)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(248, 780), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, Locale: "en"}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, nsgotest.Size(248, 780), nsgotest.Environment(core.Environment{Idiom: core.IdiomDesktop, Locale: "en"}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Screenshot("sidebar/waiting")
 	if says := app.Find("id:ws-activity-ws-0001").Text; says != "Waiting for 30 sessions" {
@@ -307,7 +307,7 @@ func TestDesktopSessionShortcuts(t *testing.T) {
 		s.SelectedWorkspaceID.Set(rows[0].ID)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(310, 830), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(310, 830), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	quick := func(i int) string { return "id:sidebar-quick-" + sessions[i].ID }
 	if !app.Exists(quick(6)) || !app.Exists(quick(3)) || app.Exists(quick(7)) {
@@ -366,7 +366,7 @@ func TestDesktopSessionActions(t *testing.T) {
 		s.SelectedSessionID.Set(sessions[0].ID)
 		s.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(342, 840), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(342, 840), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Find("id:sidebar-attention")
 	app.Press("id:sidebar-quick-fold")
@@ -457,7 +457,7 @@ func TestDesktopChooseProjectDraft(t *testing.T) {
 		st.SelectedSessionID.Set(sessions[2].ID)
 		st.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: st}}}
-	}, nsgotest.Size(360, 820), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(360, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Press("id:project-sessions-proj-00")
 	app.Settle()
@@ -520,7 +520,7 @@ func TestDesktopCheckoutIdentity(t *testing.T) {
 		s.ActiveNav.Set(state.NavWorkspace)
 		s.Shell.SidebarShowBranch.Set(false)
 		return dragdrop.Area{Children: []core.Node{View{App: s}}}
-	}, nsgotest.Size(316, 620), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	}, nsgotest.Size(316, 620), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
 	app.Settle()
 	app.Screenshot("sidebar/identity")
 	if app.Exists("id:ws-owner-ws-0000") || app.Exists("id:ws-identity-ws-0003") {
@@ -535,5 +535,85 @@ func TestDesktopCheckoutIdentity(t *testing.T) {
 	app.Settle()
 	if app.Exists("id:ws-identity-ws-0000") {
 		t.Error("stale qualifier after removing duplicates")
+	}
+}
+
+// While the pointer rests on the list its conversations stay where they are, but they say what is true now, and one that is archived leaves instead of staying as a row that does nothing. The rows under a project do the same as the ones at the top.
+func TestConversationsHoldStillAndStayTrue(t *testing.T) {
+	t.Run("top", func(t *testing.T) { conversationsHoldStill(t, "sidebar-quick-") })
+	t.Run("project", func(t *testing.T) { conversationsHoldStill(t, "project-thread-") })
+}
+
+func conversationsHoldStill(t *testing.T, row string) {
+	projects, rows, sessions := seedSidebarBenchData(2, 3)
+	rows[1].ProjectID = rows[0].ProjectID
+	sessions = sessions[:3]
+	for i, title := range []string{"First", "Second", "Third"} {
+		sessions[i].Title = title
+		sessions[i].Status = protocol.SessionStatusIdle
+		sessions[i].UpdatedAt = sessions[0].UpdatedAt.Add(-time.Duration(i) * time.Minute)
+	}
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects)
+		s.Workspaces.Set(rows)
+		s.Sessions.Set(sessions)
+		s.SelectedWorkspaceID.Set(rows[0].ID)
+		s.ActiveNav.Set(state.NavWorkspace)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(310, 830), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}))
+	app.Settle()
+	if row == "project-thread-" {
+		app.Press("id:project-sessions-proj-00")
+		app.Settle()
+	}
+	conversation := func(i int) string { return "id:" + row + sessions[i].ID }
+	top := func(i int) any { return app.Find(conversation(i)).WindowFrame().Origin.Y }
+	app.Hover(conversation(1))
+	app.Settle()
+	second, third := top(1), top(2)
+	app.Post(func() {
+		if s.Shell.SidebarFrozen.GetUntracked() == nil {
+			t.Error("the pointer does not hold the list")
+		}
+		list := slices.Clone(sessions)
+		list[2].Title = "Third, renamed"
+		list[2].Status = protocol.SessionStatusRunning
+		list[2].UpdatedAt = list[0].UpdatedAt.Add(time.Hour)
+		s.Sessions.Set(list)
+	})
+	app.Settle()
+	if top(1) != second || top(2) != third {
+		t.Errorf("the rows moved under the pointer: %v and %v, not %v and %v", top(1), top(2), second, third)
+	}
+	if !app.Exists(conversation(2) + " >> text:Third, renamed") {
+		t.Error("a renamed conversation keeps its old name while the pointer is on the list")
+	}
+	// A change of a workspace builds the list anew. The new name takes as many lines as the old one, as a row of another height moves the ones below it.
+	app.Post(func() {
+		spaces := slices.Clone(rows)
+		spaces[0].Title = "Workspace 0000 release branch"
+		s.Workspaces.Set(spaces)
+	})
+	app.Settle()
+	if top(1) != second || top(2) != third {
+		t.Errorf("a change of the workspace moved the rows under the pointer: %v and %v, not %v and %v", top(1), top(2), second, third)
+	}
+	app.Post(func() {
+		list := slices.Clone(s.Sessions.GetUntracked())
+		list[0].Archived = true
+		s.Sessions.Set(list)
+	})
+	app.Settle()
+	app.Screenshot("sidebar/held-" + row + "rows")
+	if app.Exists(conversation(0)) {
+		t.Error("an archived conversation stays as a row that does nothing")
+	}
+	if row == "sidebar-quick-" {
+		app.HoverOut()
+		app.Settle()
+		app.Find("id:sidebar-running")
 	}
 }

@@ -63,6 +63,8 @@ type Deps struct {
 	Transcribe func(ctx context.Context, audio []byte, mimeType string) (string, error)
 	// Models are the models of a provider.
 	Models func(ctx context.Context, provider string) []protocol.AgentModelDefinition
+	// StartAgent is the agent the host starts new work with, with the model saved for it. Both are empty while none is ready.
+	StartAgent func() (provider, model string)
 	// PluginChats connects the chat service of a plugin, whose name it returns too. problem is one of the protocol.BotConnectorProblemPlugin values when there is none, and err means that nobody knows.
 	PluginChats func(pluginID string) (app chatapp.App, name, problem string, err error)
 	// ChatServer replaces the address of the chat services, for tests.
@@ -73,17 +75,19 @@ type Deps struct {
 // multi-bot groups, read-only Look Around suggestions, nightly memory upkeep, access control,
 // connectors, and safe bot import.
 type Service struct {
-	deps          Deps
-	studio        sync.WaitGroup
-	reportWake    chan struct{}
-	practiceStart chan func(error)
-	appLanguage   atomic.Pointer[string] // of the app that connected last, nil until one did
-	lastReport    string                 // Owned by the background scheduler.
-	studioMu      sync.Mutex
-	suggestionMu  sync.Mutex
-	accountMu     sync.Mutex
-	queueWake     chan struct{}
-	studioCancels map[string]context.CancelFunc
+	deps           Deps
+	studio         sync.WaitGroup
+	reportWake     chan struct{}
+	practiceStart  chan func(error)
+	appLanguage    atomic.Pointer[string] // of the app that connected last, nil until one did
+	lastReport     string                 // Owned by the background scheduler.
+	primaryMu      sync.Mutex
+	pendingPrimary string
+	studioMu       sync.Mutex
+	suggestionMu   sync.Mutex
+	accountMu      sync.Mutex
+	queueWake      chan struct{}
+	studioCancels  map[string]context.CancelFunc
 
 	mu              sync.Mutex
 	stopCh          chan struct{}
@@ -95,6 +99,7 @@ type Service struct {
 	groupMu       sync.Mutex
 	groupTurns    map[string][]*groupTurnTracker // sessionID -> group turns that have not ended, in the order they were sent
 	groupRunGen   map[string]uint64              // groupID -> generation incremented on Stop/Clear/Delete
+	groupStopped  map[string]time.Time           // groupID -> when that was last
 	groupWakes    map[string]*sync.Mutex         // groupID -> held while its bots are woken, so two messages do not start two sessions for one bot
 	unsubSessions func()
 
@@ -113,6 +118,7 @@ func NewService(deps Deps) *Service {
 		doneCh:        make(chan struct{}),
 		groupTurns:    make(map[string][]*groupTurnTracker),
 		groupRunGen:   make(map[string]uint64),
+		groupStopped:  make(map[string]time.Time),
 		groupWakes:    make(map[string]*sync.Mutex),
 		chats: chats{
 			runs: make(map[string]*chatRun), problems: make(map[string]string),
@@ -172,6 +178,9 @@ func (s *Service) Close() {
 	unsub := s.unsubSessions
 	s.unsubSessions = nil
 	s.mu.Unlock()
+	// A client may have asked for the primary bot a moment ago. Its folder and the settings are written before the host is gone, and no other is begun.
+	s.primaryMu.Lock()
+	s.primaryMu.Unlock()
 	if unsub != nil {
 		unsub()
 	}
@@ -320,6 +329,12 @@ func (s *Service) emitBot(bot *protocol.Bot, id string, deleted bool) {
 
 // SetPrimaryBot designates one bot as the global Main / Chief-of-Staff bot, or clears it when idOrHandle is empty.
 func (s *Service) SetPrimaryBot(idOrHandle string) (*protocol.Bot, error) {
+	s.primaryMu.Lock()
+	defer s.primaryMu.Unlock()
+	return s.setPrimaryBot(idOrHandle)
+}
+
+func (s *Service) setPrimaryBot(idOrHandle string) (*protocol.Bot, error) {
 	prevID := s.primaryBotID()
 	var target *protocol.Bot
 	newID := ""
@@ -342,6 +357,7 @@ func (s *Service) SetPrimaryBot(idOrHandle string) (*protocol.Bot, error) {
 		s.mu.Unlock()
 	}
 
+	s.pendingPrimary = ""
 	if prevID != "" && prevID != newID {
 		if oldBot, err := s.GetBot(prevID); err == nil {
 			oldBot.IsPrimary = false
@@ -434,6 +450,120 @@ func (s *Service) updateBot(id string, change func(*protocol.Bot)) (protocol.Bot
 
 // CreateBot creates a persistent bot folder (SOUL.md, MEMORY.md, skills/) and optional paused template schedules.
 func (s *Service) CreateBot(req protocol.BotCreateRequest) (protocol.Bot, error) {
+	if req.EnsurePrimary {
+		return s.ensurePrimary()
+	}
+	return s.createBot(req)
+}
+
+// Two phones can join before either has seen the other's roster. Never promote an arbitrary team member or turn on background work.
+func (s *Service) ensurePrimary() (protocol.Bot, error) {
+	s.primaryMu.Lock()
+	defer s.primaryMu.Unlock()
+	if !s.botsEnabled() {
+		return protocol.Bot{}, errors.New("bots are disabled")
+	}
+	select {
+	case <-s.stopCh:
+		return protocol.Bot{}, errors.New("the host is closing")
+	default:
+	}
+	if id := s.primaryBotID(); id != "" {
+		return s.GetBot(id)
+	}
+	if s.pendingPrimary == "" {
+		off := false
+		req := protocol.BotCreateRequest{Name: "Kaji", PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off}
+		if s.deps.StartAgent != nil {
+			req.Provider, req.Model = s.deps.StartAgent()
+		}
+		b, err := s.createBot(req)
+		if err != nil {
+			return protocol.Bot{}, err
+		}
+		if b, err = s.updateBot(b.ID, func(b *protocol.Bot) { b.DefaultAgent = true }); err != nil {
+			return protocol.Bot{}, err
+		}
+		s.pendingPrimary = b.ID
+	}
+	b, err := s.setPrimaryBot(s.pendingPrimary)
+	if err != nil {
+		return protocol.Bot{}, err
+	}
+	return *b, nil
+}
+
+// DefaultAgentBot is the primary bot while it follows the agent the host starts with, else nil.
+func (s *Service) DefaultAgentBot() *protocol.Bot {
+	id := s.primaryBotID()
+	if id == "" || !s.botsEnabled() {
+		return nil
+	}
+	if b, err := s.GetBot(id); err == nil && b.DefaultAgent {
+		return &b
+	}
+	return nil
+}
+
+// FollowDefaultAgent has the primary bot run on provider with model, unless somebody has chosen for it.
+func (s *Service) FollowDefaultAgent(provider, model string) error {
+	// The bot may be in the making with the agent from before this choice.
+	s.primaryMu.Lock()
+	defer s.primaryMu.Unlock()
+	b := s.DefaultAgentBot()
+	if b == nil || provider == "" || b.Provider == provider && b.Model == model {
+		return nil
+	}
+	followed := false
+	saved, err := s.updateBot(b.ID, func(b *protocol.Bot) {
+		// It may have been edited since.
+		if followed = b.DefaultAgent; followed {
+			b.Provider, b.Model = provider, model
+		}
+	})
+	if err != nil || !followed {
+		return err
+	}
+	s.emitBot(&saved, saved.ID, false)
+	return nil
+}
+
+// ProjectSession keeps a separate transcript in the project checkout. A project task must never replace the bot's private home conversation.
+func (s *Service) ProjectSession(id string) (protocol.SessionConfig, error) {
+	if !s.botsEnabled() {
+		return protocol.SessionConfig{}, errors.New("bots are disabled")
+	}
+	var b protocol.Bot
+	var err error
+	if id == protocol.PrimaryBotTarget {
+		b, err = s.ensurePrimary()
+	} else {
+		b, err = s.GetBot(id)
+	}
+	if err != nil {
+		return protocol.SessionConfig{}, err
+	}
+	if b.Paused {
+		return protocol.SessionConfig{}, fmt.Errorf("bot @%s is paused", b.Handle)
+	}
+	snap, err := ReadMemorySnapshot(b.ID, b.Dir)
+	if err != nil {
+		return protocol.SessionConfig{}, err
+	}
+	prompt := BuildBotSystemPrompt(b, snap)
+	if b.IsPrimary {
+		all, _ := s.ListBots()
+		groups, _ := s.ListGroups()
+		prompt += "\n\n" + BuildPrimaryBotLiveRoster(b, all, groups)
+	}
+	return protocol.SessionConfig{
+		Provider: b.Provider, Model: b.Model, Mode: mapBotPermToSessionMode(b.PermissionMode),
+		SystemPrompt: prompt, InjectKajiTools: true,
+		Labels: map[string]string{"kaji.bot_id": b.ID, "kaji.bot_handle": b.Handle, "kaji.bot_role": "project", "kaji.bot_is_primary": fmt.Sprint(b.IsPrimary)},
+	}, nil
+}
+
+func (s *Service) createBot(req protocol.BotCreateRequest) (protocol.Bot, error) {
 	var tmpl *protocol.BotTemplate
 	if strings.TrimSpace(req.TemplateID) != "" {
 		found, ok := FindTemplate(req.TemplateID)
@@ -611,6 +741,7 @@ func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error)
 		return protocol.Bot{}, err
 	}
 	saved, err := s.updateBot(current.ID, func(b *protocol.Bot) {
+		provider, model := b.Provider, b.Model
 		if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 			b.Name = strings.TrimSpace(*req.Name)
 		}
@@ -633,6 +764,9 @@ func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error)
 		}
 		if req.Model != nil {
 			b.Model = strings.TrimSpace(*req.Model)
+		}
+		if b.Provider != provider || b.Model != model {
+			b.DefaultAgent = false
 		}
 		if req.PermissionMode != nil && *req.PermissionMode != "" {
 			b.PermissionMode = *req.PermissionMode

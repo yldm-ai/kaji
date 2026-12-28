@@ -30,6 +30,7 @@ type OutboxFile struct {
 
 // OutboxEntry is a message waiting for its host to connect (Alma's outbox per computer): a message to SessionID, or with SessionID empty the first prompt of a new session in WorkspaceID. ID is the message's ClientMessageID, or the new session's IdempotencyKey, made when the message was written; every resend reuses it, so a send the daemon already took before an uncertain failure is not delivered twice.
 type OutboxEntry struct {
+	BotID       string                       `json:"botId,omitempty"`
 	ID          string                       `json:"id"`
 	SessionID   string                       `json:"sessionId,omitempty"`
 	WorkspaceID string                       `json:"workspaceId,omitempty"`
@@ -316,6 +317,7 @@ func sendOutboxEntry(cl *client.Client, e OutboxEntry, limit time.Duration) (pro
 		})
 	}
 	req := protocol.CreateSessionRequest{
+		BotID:          e.BotID,
 		WorkspaceID:    e.WorkspaceID,
 		Prompt:         e.Text,
 		Attachments:    e.Attachments,
@@ -329,6 +331,9 @@ func sendOutboxEntry(cl *client.Client, e OutboxEntry, limit time.Duration) (pro
 
 // createSession creates a session with its first prompt. Daemons drop the attachments of a creation without text, so attachments alone follow as the session's first message. Repeating it under the same key creates and sends nothing twice.
 func createSession(ctx context.Context, cl *client.Client, req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
+	if req.BotID != "" && !cl.ServerInfo().Features.BotSessions {
+		return protocol.SessionSnapshot{}, errors.New("host does not support bot sessions")
+	}
 	attachments := req.Attachments
 	if req.Prompt != "" || len(attachments) == 0 {
 		return cl.CreateSession(ctx, req)

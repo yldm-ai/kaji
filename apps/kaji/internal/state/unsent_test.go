@@ -132,7 +132,7 @@ func TestAnswerThatWasNotTakenKeepsItsDraft(t *testing.T) {
 			s.remoteSessions.inFlight, s.remoteSessions.tried = map[string]bool{}, map[string]time.Time{}
 			s.QuestionAnswers = core.NewSignalFunc(s.Scope, map[string]QuestionAnswer(nil), nil)
 			s.QuestionDrafts = core.NewSignalFunc(s.Scope, questionDraftMap(nil), nil)
-			studio := map[string]RemoteHost{"studio": {ID: "studio", Hub: true, Status: RemoteOnline, Sessions: []protocol.SessionSnapshot{ag}}}
+			studio := map[string]RemoteHost{"studio": {ID: "studio", Hub: true, Status: RemoteOnline, Sessions: []protocol.SessionSnapshot{ag}, ProjectsFetched: time.Now()}}
 			// fail sends the answer, has it refused after meanwhile, and lists the host with the question again.
 			fail := func(meanwhile func()) {
 				t.Helper()

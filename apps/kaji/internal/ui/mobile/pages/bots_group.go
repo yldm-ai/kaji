@@ -60,17 +60,20 @@ func botGroupPhoneChat(cx *core.Scope, app *state.AppState, g screens.BotGroupPa
 		}},
 	)
 	list = follow.list(list)
+	foot := core.Show{When: func() bool { return botGroupReadOnly(app) }, Then: func(cx *core.Scope) core.Node { return botGroupPhoneArchive(cx, app, g) }, Else: func(cx *core.Scope) core.Node { return botGroupPhoneDock(cx, app, g) }}
 	return core.Group{
 		botGroupPhoneMembers(cx, app, g),
-		core.Show{When: func() bool { return len(app.Bots.GroupMessages.Get())+len(g.Active.Get()) > 0 }, Then: func(cx *core.Scope) core.Node { return list }, Else: func(cx *core.Scope) core.Node {
-			return phone.Empty(cx, "bot-group-messages", lucide.Users, func() string {
-				if open := app.Bots.SelectedGroup(); open != nil {
-					return open.Name
-				}
-				return ""
-			}, func() string { return locales.BotsGroupEmpty(cx) })
-		}},
-		core.Show{When: func() bool { return botGroupReadOnly(app) }, Then: func(cx *core.Scope) core.Node { return botGroupPhoneArchive(cx, app, g) }, Else: func(cx *core.Scope) core.Node { return botGroupPhoneDock(cx, app, g) }},
+		phone.Foot(cx, &follow.end, func(cx *core.Scope) core.Node {
+			follow.covered(cx)
+			return core.Show{When: func() bool { return len(app.Bots.GroupMessages.Get())+len(g.Active.Get()) > 0 }, Then: func(cx *core.Scope) core.Node { return list }, Else: func(cx *core.Scope) core.Node {
+				return phone.Empty(cx, "bot-group-messages", lucide.Users, func() string {
+					if open := app.Bots.SelectedGroup(); open != nil {
+						return open.Name
+					}
+					return ""
+				}, func() string { return locales.BotsGroupEmpty(cx) })
+			}}
+		}, foot),
 	}
 }
 
@@ -231,9 +234,9 @@ func botGroupPhoneTurn(cx *core.Scope, app *state.AppState, item func() protocol
 // botGroupPhoneArchive stands in for the field of a read-only group, whose members still answer alone.
 func botGroupPhoneArchive(cx *core.Scope, app *state.AppState, g screens.BotGroupPage) core.Node {
 	colors := phone.ColorsOf(cx)
-	return core.View{TestID: "bot-group-readonly-banner", Style: core.Style{Gap: 8, Padding: core.Symmetric(10, phone.Inset), Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+	return core.View{TestID: "bot-group-readonly-banner", Style: core.Style{Gap: 8, Padding: core.Symmetric(10, phone.Inset), Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: phone.FootPanel(cx, func() core.Style {
 		return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
-	}, Children: []core.Node{
+	}), Children: []core.Node{
 		phone.Label(func() string { return locales.BotsGroupReadOnlyBanner(cx) }, phone.TypeBody, colors.Muted, 0),
 		phone.Buttons(core.EachFunc(g.Members.Get, func(b protocol.Bot) string { return b.ID }, screens.EqualBot, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 			return phone.Button{TestID: "bot-group-archive-continue-" + item().Handle, Text: func() string { return item().Name }, LabelFunc: func() string { return locales.BotsGroupContinueDirect(cx) + ", " + item().Name }, Grow: true, OnPress: func() {
@@ -263,9 +266,9 @@ func botGroupPhoneDock(cx *core.Scope, app *state.AppState, g screens.BotGroupPa
 	}
 	return core.Group{
 		core.Show{When: func() bool { return len(mentions.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return core.Scroll{Behavior: phone.Typing, TestID: "bot-group-mention-popup", Style: core.Style{MaxHeight: core.Pt(196), FlexShrink: core.NoShrink, Borders: core.Edges{Top: 1}}, StyleFunc: func() core.Style {
+			return core.Scroll{Behavior: phone.Typing, TestID: "bot-group-mention-popup", Style: core.Style{MaxHeight: core.Pt(196), FlexShrink: core.NoShrink, Borders: core.Edges{Top: 1}}, StyleFunc: phone.FootPanel(cx, func() core.Style {
 				return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
-			}, Children: []core.Node{core.View{Children: []core.Node{core.Each(mentions.Get, func(m screens.GroupMentionChoice) string { return m.Key }, func(cx *core.Scope, item func() screens.GroupMentionChoice, _ func() int) core.Node {
+			}), Children: []core.Node{core.View{Children: []core.Node{core.Each(mentions.Get, func(m screens.GroupMentionChoice) string { return m.Key }, func(cx *core.Scope, item func() screens.GroupMentionChoice, _ func() int) core.Node {
 				var face core.Node
 				if !item().IsAll {
 					face = orderui.BotAvatar(app, func() protocol.Bot { return botNamed(app, item().Key) }, phone.AvatarQueue, nil)
@@ -290,9 +293,9 @@ func botGroupPhoneDock(cx *core.Scope, app *state.AppState, g screens.BotGroupPa
 			})}}}}
 		}},
 		core.Show{When: func() bool { return g.ReplyTo.Get() != nil }, Then: func(cx *core.Scope) core.Node {
-			return core.View{TestID: "bot-group-reply-banner", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: phone.Inset, Right: 4}, Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+			return core.View{TestID: "bot-group-reply-banner", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: phone.Inset, Right: 4}, Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink}, StyleFunc: phone.FootPanel(cx, func() core.Style {
 				return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}}
-			}, Children: []core.Node{
+			}), Children: []core.Node{
 				theme.Icon(lucide.Reply, 18, colors.Muted),
 				phone.Label(func() string {
 					to := g.ReplyTo.Get()

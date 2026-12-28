@@ -188,7 +188,7 @@ func TestControlHoldsItsOrderUnderAFinger(t *testing.T) {
 func TestControlHoldsItsOrderJustAfterAScroll(t *testing.T) {
 	var sessions []protocol.SessionSnapshot
 	for i := range 20 {
-		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i))
+		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i, controlWorks))
 	}
 	r := startControl(t, sessions)
 	before := r.order()
@@ -222,7 +222,7 @@ func TestControlRowThatMovedTakesNoTap(t *testing.T) {
 func TestControlHoldsItsOrderWhileRead(t *testing.T) {
 	var sessions []protocol.SessionSnapshot
 	for i := range 20 {
-		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i))
+		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i, controlWorks))
 	}
 	r := startControl(t, sessions)
 	r.ScrollTo("id:control-list", core.Point{Y: 300})
@@ -306,46 +306,47 @@ func TestControlTitleStaysWhole(t *testing.T) {
 	}
 }
 
-// The page says which computer it shows on phones from 390 points on, however many actions stand beside it. The chevron does not cost a wider phone the letters a narrower one shows.
-func TestControlNamesItsComputer(t *testing.T) {
-	for _, width := range []core.Points{390, 402, 430} {
+// The header counts the computers that answer on the widest phones, however many actions stand beside it, and leads to the list of them. Where the title leaves less room, the number stands alone.
+func TestControlCountsTheComputers(t *testing.T) {
+	for _, width := range []core.Points{320, 390, 402, 430} {
 		r := startControl(t, nil, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(width, 800))
-		r.set(func() { r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: "Host computer"}}) })
-		if !r.Exists("id:home-host >> text:Host computer") {
-			t.Errorf("%v wide: the header does not name the computer", width)
-			continue
+		r.set(func() {
+			r.s.RemoteSessions.Set(map[string]state.RemoteHost{
+				"studio": {ID: "studio", Name: "Studio", ServerID: "kaji-studio", Hub: true},
+				"attic":  {ID: "attic", Name: "Attic", ServerID: "kaji-attic", Hub: true, Status: state.RemoteOffline},
+			})
+		})
+		want := "2 online"
+		if width < 430 {
+			want = "2"
 		}
-		if f := r.Find("id:home-host >> text:Host computer").Bounds(); f.Size.Width < 44 {
-			t.Errorf("%v wide: the name has only %v", width, f.Size.Width)
+		if !r.Exists("id:home-host >> text:" + want) {
+			t.Errorf("%v wide: the header does not say %q", width, want)
 		}
 		if f := r.Find("id:open-settings").WindowFrame(); f.Origin.X+f.Size.Width > width {
 			t.Errorf("%v wide: the header leaves the screen", width)
 		}
+		r.Press("id:home-host")
+		if tab := core.Untracked(r.s.Scope, navigation.Of(r.s.Shell).MobileTab); tab != navigation.MobileTabHosts {
+			t.Errorf("%v wide: the header leads to %s", width, tab)
+		}
 	}
 }
 
-// Beside a page the computer stands under the title, and its name takes the line instead of a rest of it.
-func TestControlNamesItsComputerInANarrowColumn(t *testing.T) {
-	const name = "MacBook Pro in the studio"
-	place := func(columns bool, width core.Points) (title, host core.Bounds, named core.Points) {
+// Beside a page the number stands under the title.
+func TestControlCountsTheComputersInANarrowColumn(t *testing.T) {
+	place := func(columns bool, width core.Points) (title, host core.Bounds) {
 		t.Helper()
 		r := startControl(t, nil, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(width, 800))
-		r.set(func() {
-			r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: name}})
-			navigation.Of(r.s.Shell).PhoneColumns.Set(columns)
-		})
-		return r.Find("id:control-room-surface >> role:header").WindowFrame(), r.Find("id:home-host").WindowFrame(), r.Find("id:home-host >> text:" + name).Bounds().Size.Width
+		r.set(func() { navigation.Of(r.s.Shell).PhoneColumns.Set(columns) })
+		return r.Find("id:control-room-surface >> role:header").WindowFrame(), r.Find("id:home-host").WindowFrame()
 	}
-	_, _, whole := place(true, 800)
-	title, host, named := place(true, 320)
-	if named != whole {
-		t.Errorf("the name has %v of the %v it needs", named, whole)
-	}
+	title, host := place(true, 320)
 	if host.Origin.Y < title.Origin.Y+title.Size.Height-1 || host.Origin.X != title.Origin.X {
-		t.Errorf("the computer stands at %v, the title at %v", host, title)
+		t.Errorf("the computers stand at %v, the title at %v", host, title)
 	}
-	if title, host, _ := place(false, 390); host.Origin.X < title.Origin.X+title.Size.Width {
-		t.Errorf("a phone's header has the computer at %v and the title at %v", host, title)
+	if title, host := place(false, 390); host.Origin.X < title.Origin.X+title.Size.Width {
+		t.Errorf("a phone's header has the computers at %v and the title at %v", host, title)
 	}
 }
 
@@ -362,6 +363,35 @@ func TestControlCardThatArrivesLeavesRowsUntapped(t *testing.T) {
 	r.Advance(state.CardGuard)
 	r.Press("id:control-row-workspace:a")
 	r.wantOpened("a moment later", "a")
+}
+
+func TestActivityKeepsNewResultsAheadOfReadHistory(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{
+		controlTalk("a", 1), controlTalk("b", 2), controlTalk("c", 3), controlTalk("d", 4),
+		controlTalk("work", 30, controlWorks), controlTalk("new", 40, controlDone(protocol.AttentionFinished)),
+		controlTalk("failed", 50, controlDone(protocol.AttentionError)),
+		controlTalk("old", 60, func(a *protocol.SessionSnapshot) { a.Archived = true }),
+	})
+	r.wantOrder("activity", "failed", "new", "work", "a", "b", "c")
+	if r.Exists("id:control-row-archived:session-old") {
+		t.Fatal("the activity feed includes the archive")
+	}
+	r.set(func() {
+		r.s.Outbox.Enqueue(r.s.ActiveHostID.Get(), state.OutboxEntry{ID: "m1", SessionID: "session-d", WorkspaceID: "d", Text: "Retry"})
+	})
+	if !slices.Contains(r.order(), "d") {
+		t.Fatal("a pending message was hidden with old results")
+	}
+	r.Press("id:control-chips-all")
+	r.Settle()
+	r.Find("id:control-row-archived:session-old")
+}
+
+func TestActivityWithOnlyArchivedResults(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("past", 8, func(a *protocol.SessionSnapshot) { a.Archived = true })})
+	r.Press("id:control-open-archive")
+	r.Settle()
+	r.Find("id:control-row-archived:session-past")
 }
 
 func TestControlQuietAndBusy(t *testing.T) {
@@ -401,6 +431,8 @@ func TestControlRowsSayTheirStatus(t *testing.T) {
 		r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: "Studio"}})
 		r.s.RemoteSessions.Set(map[string]state.RemoteHost{"mini": {ID: "mini", Name: "Mini", Workspaces: []protocol.Workspace{{ID: "m", Title: "Talk m"}}, Sessions: []protocol.SessionSnapshot{controlTalk("m", 50, controlWorks)}}})
 	})
+	r.Press("id:control-chips-all")
+	r.Settle()
 	r.wantCounts("at first", map[string]string{"all": "40", "running": "2", "waiting": "1", "done": "1", "failed": "1", "archived": "35"})
 	for row, want := range map[string][]string{
 		"workspace:a": {"Done", "Studio", "session-a"}, "workspace:b": {"Running", "Studio", "session-b"}, "workspace:c": {"Failed", "Studio", "session-c"},
@@ -489,7 +521,7 @@ func TestControlShowsWhatWaitsForAnotherHost(t *testing.T) {
 func TestControlTabAgainScrollsToTheTop(t *testing.T) {
 	var sessions []protocol.SessionSnapshot
 	for i := range 20 {
-		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i))
+		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i, controlWorks))
 	}
 	r := startControl(t, sessions)
 	r.Advance(time.Second)

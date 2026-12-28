@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"path/filepath"
@@ -53,6 +54,8 @@ const (
 	// NavBotHub shows the Orca Bots workspace or Bot Group screen.
 	NavBotHub   NavSection = "bot_hub"
 	NavProjects NavSection = "projects"
+	// NavPulls lists the open change requests of every project (PullsState). Only Kaji Desktop has it.
+	NavPulls NavSection = "pull_requests"
 	// NavAutomations holds the schedules and the workflows, on the tab AutomationsTab names.
 	NavAutomations NavSection = "automations"
 	// NavSessions, NavSchedules, NavWorkflows, NavUsage and NavPlugins are former destinations, kept as aliases a saved destination is read through (MigrateActiveNav).
@@ -156,6 +159,7 @@ type BootOptions struct {
 	LocalListenAddr   string
 	SeedDemo          bool
 	InitialAppearance string           // optional override: "light" | "dark"
+	SafeStart         bool             // a phone connects to no computer by itself and leaves what it keeps on the device alone, after starts that broke (StartGuard)
 	SkipFirstRun      bool             // never open onboarding or the what's-new sheet (tests and secondary windows)
 	Tailnet           *tailnet.Node    // a secondary window shares the first window's node: two nodes cannot run on one saved identity
 	CacheViewedFiles  bool             // keep viewed files for offline reading on a desktop build too; phones always do
@@ -177,8 +181,11 @@ type AppState struct {
 	opts                BootOptions
 	workbench           bool // Workbench
 	closedSessionTabs   *core.Signal[map[sessionTabKey]bool]
+	sessionTabs         *core.Signal[[]string] // SetSessionTabs
+	tabCloses           *core.Memo[bool]       // CanCloseShown, without a split
 	Tailnet             *tailnet.Node
 	entries             fleetEntriesState
+	resumeTailnet       func()                  // starts the Tailscale node the user signed in, once
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
@@ -453,6 +460,8 @@ type AppState struct {
 	Kept *KeptTexts
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// SharedPages holds the visuals the active host shares as public pages.
+	SharedPages *SharedPagesState
 	// Documents remembers the page each document was left at.
 	Documents *DocumentPlaces
 	// Boards holds the Kanban boards that dispatch cards to their own workspaces and sessions.
@@ -466,6 +475,8 @@ type AppState struct {
 	StudioCompany *StudioCompanyState
 	// Reviews holds the review session runs of the workspaces opened.
 	Reviews *ReviewsState
+	// Pulls holds the Pull Requests page.
+	Pulls *PullsState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
 	Prompts *PromptsState
 	// Improver has a draft written anew by the metadata model (see prompt_improve.go).
@@ -665,6 +676,8 @@ type AppState struct {
 	Translations *TranslationsState
 	// SuggestedReplies are what the user may want to say next (see suggested_replies.go).
 	SuggestedReplies *SuggestedRepliesState
+	// Topics groups the workspaces by what they are about (see topics.go).
+	Topics *TopicsState
 
 	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
 	hostAhead *core.Signal[time.Duration]
@@ -705,8 +718,12 @@ type AppState struct {
 	// keepAwakePushes counts the daemon.keep_awake.changed pushes received, so a keep-awake reply read after a push, which carries the newer status, does not land over it.
 	keepAwakePushes uint64
 	// keepAwakeChoices counts the keep-awake modes chosen in the app, so only the latest choice's reply is applied. UI thread only.
-	keepAwakeChoices  uint64
-	closed            bool
+	keepAwakeChoices uint64
+	closed           bool
+	// starts is held for reading while this computer's daemon is started or replaced, and quit is closed when the app quits and its daemon is to end with it.
+	starts            sync.RWMutex
+	quit              chan struct{}
+	endLate           []func() // end the daemons whose start took too long and that the app has not taken over; guarded by mu
 	tsync             *timelineSync
 	sessionIdx        idIndex
 	wsIdx             idIndex
@@ -750,6 +767,7 @@ type AppState struct {
 func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s := &AppState{
 		Scope:                cx,
+		quit:                 make(chan struct{}),
 		Toasts:               ui.NewToaster(cx),
 		opts:                 opts,
 		DockIcon:             core.NewPersisted(cx, "kaji.dock-icon", "ice", core.PersistOptions{}),
@@ -1011,8 +1029,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		}, nil)
 	}
 	s.hostNameIndex = core.NewMemoFunc(cx, func() map[string]hostNameEntry {
-		return buildHostNameIndex(s.Hosts.Get())
-	}, nil)
+		return buildHostNameIndex(s.Computers())
+	}, maps.Equal)
 	s.remoteHostsMemo = core.NewMemoFunc(cx, func() remoteHostsSnapshot {
 		return buildRemoteHostsSnapshot(s.RemoteSessions.Get(), s.ServerInfo.Get().ServerID)
 	}, nil)
@@ -1038,6 +1056,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.PhoneCopy = newPhoneCopyState(cx, s, opts.ConversationsDir)
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.SharedPages = newSharedPagesState(cx, s)
 	s.Documents = newDocumentPlaces(cx, s)
 	s.Kept = newKeptTexts(cx, s)
 	s.Boards = newBoardsState(cx, s)
@@ -1045,8 +1064,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.StudioCompany = newStudioCompanyState(cx, s)
 	s.Compaction = newCompactionState(cx)
 	s.Titles = newTitlesState(cx, s)
+	s.Topics = newTopicsState(cx, s)
 	s.StudioApp = newStudioAppState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
+	s.Pulls = newPullsState(cx, s)
 	s.ScheduleResults = newScheduleResults(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.Improver = newPromptImprover(cx, s)
@@ -1095,12 +1116,17 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			_ = s.lastHost.Set(id)
 		}
 	}
-	if opts.Tailnet == nil {
-		go func() {
-			if err := s.Tailnet.Resume(); err != nil && dir != "" {
-				cx.Post(func() { s.NotifyError(err.Error()) })
-			}
-		}()
+	s.resumeTailnet = sync.OnceFunc(func() {
+		if opts.Tailnet == nil {
+			go func() {
+				if err := s.Tailnet.Resume(); err != nil && dir != "" {
+					s.Scope.Post(func() { s.NotifyError(err.Error()) })
+				}
+			}()
+		}
+	})
+	if !opts.SafeStart {
+		s.resumeTailnet()
 	}
 	s.initAttention(cx)
 	s.watchLost(cx)
@@ -1162,7 +1188,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			s.ActiveHostID.Set("")
 			s.ConnStatus.Set("disconnected")
 			for _, h := range hosts[1:] {
-				if h.ID == s.lastHost.GetUntracked() && h.canReconnect() {
+				if h.ID == s.lastHost.GetUntracked() && h.canReconnect() && !opts.SafeStart {
 					// Set here, not when the dial starts, so the list of computers does not flash first.
 					s.ActiveHostID.Set(h.ID)
 					s.ConnStatus.Set("connecting")
@@ -1219,6 +1245,12 @@ func (s *AppState) shutdown() {
 		_ = cl.Close()
 	}
 	s.shutdownHostExt()
+	if keep, _, _ := s.Lifecycle.prefs(); !keep {
+		s.endDaemonStarts()
+		if ld == nil {
+			s.endLateDaemons()
+		}
+	}
 	if ld != nil {
 		ld.Close()
 	}
@@ -1250,8 +1282,19 @@ func (s *AppState) localDaemonURL(seq uint64) (string, error) {
 		}
 		return s.launchedURL, nil
 	}
+	if localdaemon.Supported() {
+		// Only a further window gets here, when the first one had no address to hand on. The usual port is no guess to make: a test that names no address would work on the daemon of whoever runs it.
+		if s.opts.FurtherWindow {
+			if url := localdaemon.Running(s.opts.LocalHomeDir); url != "" {
+				return url, nil
+			}
+		}
+		return "", errNoLocalDaemon
+	}
 	return nonEmptyString(sameOriginDaemonURL(), "ws://127.0.0.1:6767/ws"), nil
 }
+
+var errNoLocalDaemon = errors.New("no daemon is running on this computer")
 
 // dialing reports whether dial seq is still the last one asked for.
 func (s *AppState) dialing(seq uint64) bool {
@@ -1301,6 +1344,8 @@ func (s *AppState) WaitClient(timeout time.Duration) *client.Client {
 
 // ConnectHost connects to the given daemon host (over the embedded Tailscale node with Noise NK encryption when it was paired that way) and hydrates initial state, automatically reconnecting with jittered exponential backoff on drop.
 func (s *AppState) ConnectHost(host HostEntry) {
+	// After a safe start the first computer the user picks brings the network up.
+	s.resumeTailnet()
 	s.connectHostAttempt(host, 0)
 }
 
@@ -1351,7 +1396,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ConnHelp.Set("")
 				s.ConnError.Set("")
 				s.RefusedHostID.Set("")
-				s.Home.directoryReady = false
+				s.Home.directoryReady.Set(false)
 				s.Home.answered.Set(false)
 				s.swapHostLists(shown.ID)
 				s.StudioCompany.reset()
@@ -1910,6 +1955,7 @@ func (s *AppState) refreshAll(done func()) {
 		s.Scope.Post(s.Prompts.Refresh)
 		s.Scope.Post(s.LoadRules)
 		s.Scope.Post(s.Bots.Refresh)
+		s.Scope.Post(s.SharedPages.Refresh)
 	}()
 }
 
@@ -2021,6 +2067,9 @@ func (s *AppState) SelectedSessionArchived() bool {
 func (s *AppState) ProjectName(id string) string {
 	if id == "" {
 		return ""
+	}
+	if _, p, ok := s.elsewhere(id); ok {
+		return p.Name
 	}
 	if s.projectNames != nil {
 		return s.projectNames.Get()[id]
@@ -2152,7 +2201,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		}
 		s.showSession(foundSession)
 		if foundSession == "" && prevWS != wsID {
-			s.draftWithProjectAgent()
+			s.draftWithItsAgent()
 		}
 	})
 	if !hasWS {
@@ -3168,6 +3217,20 @@ func (s *AppState) StartDemoWorkspace(done func(error)) {
 	}()
 }
 
+// giveToSessionBot has the bot that gets new sessions take the first one of req, on the agent that req names.
+func (s *AppState) giveToSessionBot(req *protocol.CreateWorkspaceRequest) {
+	first := req.InitialSession
+	if req.BotID != "" || req.ProjectID == "" || req.Placement != nil || first == nil || first.Labels["kaji.bot_id"] != "" {
+		return
+	}
+	req.BotID = core.Untracked(s.Scope, s.Bots.sessionTarget)
+	if req.BotID != "" && first.Provider != "" {
+		cfg := *first
+		cfg.BotModelOverride = true
+		req.InitialSession = &cfg
+	}
+}
+
 // CreateWorkspace creates a new workspace (optionally worktree) and selects it. The request is keyed, so it is resent safely if the connection drops, and its milestones drive WorkspaceCreation.
 func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 	s.CreateWorkspaceInPane(req, "", nil)
@@ -3176,6 +3239,7 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 // CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed; it reports whether to go there. When it says no, or the user went to another conversation meanwhile, a notice offers the workspace instead.
 func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func() bool) {
 	s.applyCreationRules(&req)
+	s.giveToSessionBot(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
 	}
@@ -3237,6 +3301,7 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 // CreateWorkspaceInBackground creates a new workspace and starts its session while the user stays where they are, as Home's dispatch bar does for a task sent with mod+shift+enter; a toast opens the session. A failure puts the prompt back on restore.
 func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceRequest, restore func(prompt string)) {
 	s.applyCreationRules(&req)
+	s.giveToSessionBot(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
 	}
@@ -3577,6 +3642,7 @@ func (s *AppState) clearHostChoices() {
 	s.ScheduleResults.clear()
 	s.Tunnels.Set(nil)
 	s.PushDevices.Set(nil)
+	s.SharedPages.List.Set(protocol.SharedPageList{})
 	s.SpeechStatus.Set(protocol.SpeechStatus{})
 	s.Profiles.Set(nil)
 	s.Skills.Set(nil)

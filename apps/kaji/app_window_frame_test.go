@@ -88,11 +88,11 @@ func TestKajiDiscardLegacyZoomedBounds(t *testing.T) {
 func TestKajiDefaultLanguage(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820,
 		nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "ja"}),
-		nsgotest.Storage(map[string]string{"kaji.campus.startInTools": `{"version":0,"value":true}`}))
+		nsgotest.Storage(map[string]string{"kaji.activeNav": `{"version":0,"value":"home"}`, "kaji.campus.startInTools": `{"version":0,"value":true}`}))
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.Settle()
 	app.Screenshot("window/default-language")
-	app.WaitFor("id:workbench-navigation >> label:ホーム", 3*time.Second)
+	app.WaitFor("id:sidebar-overview >> label:メインチャット", 3*time.Second)
 }
 
 func TestKajiSavedLanguage(t *testing.T) {

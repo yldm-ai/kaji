@@ -26,7 +26,8 @@ type leftConversation struct {
 // WatchReturn leads the compact layout of a phone or tablet back to the conversation it showed when the system ended the app in the background, as phones do for want of memory. An app that ended in front starts on its first page, so that a page which breaks it is not opened again. Whatever else brought the app up, and whatever the user does first, wins.
 func (sh *Stack) WatchReturn(cx *core.Scope) {
 	s := sh.app
-	if idiom := cx.Env().Idiom(); idiom != core.IdiomPhone && idiom != core.IdiomTablet {
+	// A safe start leaves the kept conversation for the next one.
+	if idiom := cx.Env().Idiom(); idiom != core.IdiomPhone && idiom != core.IdiomTablet || s.SafeStart() {
 		return
 	}
 	place := core.NewPersisted(cx, leftConversationKey, leftConversation{}, core.PersistOptions{})

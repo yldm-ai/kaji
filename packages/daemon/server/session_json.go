@@ -278,11 +278,11 @@ var (
 	fileUpdatePayloadFastEncode = reflect.TypeOf(protocol.FileUpdatePayload{}).NumField() == 2 &&
 		reflect.TypeOf(protocol.FileVersion{}).NumField() == 9
 	checkoutStatusFastEncode = reflect.TypeOf(protocol.CheckoutStatus{}).NumField() == 24 &&
-		reflect.TypeOf(protocol.PullRequestInfo{}).NumField() == 18 &&
+		reflect.TypeOf(protocol.PullRequestInfo{}).NumField() == 22 &&
 		reflect.TypeOf(protocol.CICheck{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.ForgeInfo{}).NumField() == 6
 	checkoutStatusEventFastEncode = reflect.TypeOf(protocol.CheckoutStatusEvent{}).NumField() == 2 && checkoutStatusFastEncode
-	workspaceFastEncode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 43 &&
+	workspaceFastEncode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 45 &&
 		reflect.TypeOf(protocol.ArenaCheck{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.WorktreeRemovalError{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.UntrustedWorkspaceSource{}).NumField() == 4 &&
@@ -2186,6 +2186,22 @@ func appendPullRequestInfoJSONFast(dst []byte, pr *protocol.PullRequestInfo) ([]
 		dst = append(dst, `,"projectPath":`...)
 		dst = appendJSONString(dst, pr.ProjectPath)
 	}
+	if pr.ReviewDecision != "" {
+		dst = append(dst, `,"reviewDecision":`...)
+		dst = appendJSONString(dst, pr.ReviewDecision)
+	}
+	if pr.Additions != 0 {
+		dst = append(dst, `,"additions":`...)
+		dst = strconv.AppendInt(dst, int64(pr.Additions), 10)
+	}
+	if pr.Deletions != 0 {
+		dst = append(dst, `,"deletions":`...)
+		dst = strconv.AppendInt(dst, int64(pr.Deletions), 10)
+	}
+	if pr.ChangedFiles != 0 {
+		dst = append(dst, `,"changedFiles":`...)
+		dst = strconv.AppendInt(dst, int64(pr.ChangedFiles), 10)
+	}
 	return append(dst, '}'), true
 }
 
@@ -2541,6 +2557,14 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 	if w.Color != "" {
 		dst = append(dst, `,"color":`...)
 		dst = appendJSONString(dst, w.Color)
+	}
+	if w.Topic != "" {
+		dst = append(dst, `,"topic":`...)
+		dst = appendJSONString(dst, w.Topic)
+	}
+	if w.TopicSource != "" {
+		dst = append(dst, `,"topicSource":`...)
+		dst = appendJSONString(dst, string(w.TopicSource))
 	}
 	return append(dst, '}'), true
 }

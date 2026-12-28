@@ -60,7 +60,7 @@ type PlacementConfig struct {
 	SessionCores    float64 `json:"sessionCores" yaml:"session_cores,omitempty"`
 	SessionMemoryGB float64 `json:"sessionMemoryGb" yaml:"session_memory_gb,omitempty"`
 	SessionDiskGB   float64 `json:"sessionDiskGb" yaml:"session_disk_gb,omitempty"`
-	// Labels describe the machine to work that needs a certain kind, such as gpu=yes. They come on top of HostLabelOS and HostLabelArch and win over them.
+	// Labels describe the machine to work that needs a certain kind, such as gpu=yes. They come on top of HostLabelOS and HostLabelArch and win over them, but not over HostLabelHost.
 	// Labels and Taints are sent when they are empty too: a config that leaves them out comes from a client that does not know them and must not clear them.
 	Labels map[string]string `json:"labels" yaml:"labels,omitempty"`
 	// Taints, each key or key=value, keep off all placed work that does not tolerate them. Work a user starts here by choosing the host ignores them.

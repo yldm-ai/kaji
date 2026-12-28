@@ -4,9 +4,14 @@ package pages
 
 import (
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // BenchmarkPhoneControlFrozen500 measures controlView.frozen and controlFront on 500 control rows & 100 deck items.
@@ -58,5 +63,192 @@ func TestPhoneControlFrozenAndFront(t *testing.T) {
 	}
 	if got := controlFront(v, []state.ControlRequest{{Key: "d3"}, {Key: "d1"}}, ""); got != "d3" {
 		t.Fatalf("controlFront = %q, want d3", got)
+	}
+}
+
+func seedControlPageBench(b *testing.B, nActive int) (*core.Scope, *state.AppState, *controlPage, []protocol.SessionSnapshot) {
+	b.Helper()
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	b.Cleanup(cx.Dispose)
+	s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	navigation.Mount(s)
+	s.ConnStatus.Set("connected")
+	projects := make([]protocol.Project, 10)
+	for i := range projects {
+		projects[i] = protocol.Project{ID: fmt.Sprintf("proj-%02d", i), Name: fmt.Sprintf("Project %02d", i)}
+	}
+	now := time.Now()
+	workspaces := make([]protocol.Workspace, nActive)
+	sessions := make([]protocol.SessionSnapshot, nActive)
+	longAssistant := strings.Repeat("Investigated the streaming render path and verified that layout stays stable across turns. ", 6)
+	for i := range nActive {
+		wsID := fmt.Sprintf("ws-%04d", i)
+		workspaces[i] = protocol.Workspace{
+			ID:        wsID,
+			ProjectID: projects[i%len(projects)].ID,
+			Title:     fmt.Sprintf("Task %04d optimize pipeline", i),
+			Branch:    fmt.Sprintf("perf/task-%04d", i),
+			UpdatedAt: now.Add(-time.Duration(i) * time.Minute),
+		}
+		st := protocol.SessionStatusIdle
+		if i%10 == 0 {
+			st = protocol.SessionStatusRunning
+		}
+		sessions[i] = protocol.SessionSnapshot{
+			ID:                fmt.Sprintf("se-%04d", i),
+			WorkspaceID:       wsID,
+			Title:             fmt.Sprintf("Session %04d", i),
+			Provider:          "claude",
+			Status:            st,
+			LastUserText:      fmt.Sprintf("Please profile workload %04d and fix allocations", i),
+			LastAssistantText: longAssistant,
+			UpdatedAt:         now.Add(-time.Duration(i) * time.Minute),
+		}
+	}
+	s.Projects.Set(projects)
+	s.Workspaces.Set(workspaces)
+	s.Sessions.Set(sessions)
+	cp := newControlPage(cx, s)
+	_ = cp.view()
+	return cx, s, cp, sessions
+}
+
+// BenchmarkPhoneControlBuild500Rows measures controlPage.build() / wanted() over 500 active rows.
+func BenchmarkPhoneControlBuild500Rows(b *testing.B) {
+	_, _, cp, _ := seedControlPageBench(b, 500)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		v := cp.build()
+		if len(v.Rows) == 0 {
+			b.Fatal("expected rows")
+		}
+	}
+}
+
+// BenchmarkPhoneControlSearch500Rows measures controlPage.matches() searching across 500 active rows.
+func BenchmarkPhoneControlSearch500Rows(b *testing.B) {
+	_, _, cp, _ := seedControlPageBench(b, 500)
+	cp.query.Set("workload 0499")
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		hits := cp.matches()
+		if len(hits) != 1 {
+			b.Fatalf("got %d hits, want 1", len(hits))
+		}
+	}
+}
+
+// BenchmarkPhoneControlWhen measures controlWhen timestamp formatting across today, yesterday, weekday, and older dates.
+func BenchmarkPhoneControlWhen(b *testing.B) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	b.Cleanup(cx.Dispose)
+	now := time.Date(2026, 12, 28, 15, 30, 0, 0, time.Local)
+	times := []time.Time{
+		now.Add(-20 * time.Minute),
+		now.Add(-24 * time.Hour),
+		now.Add(-3 * 24 * time.Hour),
+		now.Add(-20 * 24 * time.Hour),
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink string
+	for range b.N {
+		for _, at := range times {
+			sink = controlWhen(cx, at, now)
+		}
+	}
+	if sink == "" {
+		b.Fatal("empty")
+	}
+}
+
+func TestPass12ControlParity(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	t.Cleanup(cx.Dispose)
+
+	// 1. controlWhen parity across hours, midnight, yesterday, weekday, older dates.
+	now := time.Date(2026, 12, 28, 15, 30, 0, 0, time.Local)
+	for _, at := range []time.Time{
+		{},
+		time.Date(2026, 12, 28, 0, 5, 0, 0, time.Local),
+		time.Date(2026, 12, 28, 9, 9, 0, 0, time.Local),
+		time.Date(2026, 12, 28, 15, 30, 0, 0, time.Local),
+		time.Date(2026, 12, 28, 23, 59, 0, 0, time.Local),
+		now.Add(-24 * time.Hour),
+		now.Add(-3 * 24 * time.Hour),
+		now.Add(-20 * 24 * time.Hour),
+	} {
+		got := controlWhen(cx, at, now)
+		if at.IsZero() {
+			if got != "" {
+				t.Errorf("controlWhen(zero) = %q, want empty", got)
+			}
+			continue
+		}
+		if at.Year() == now.Year() && at.YearDay() == now.YearDay() {
+			want := fmt.Sprintf("%d:%02d", at.Hour(), at.Minute())
+			if got != want {
+				t.Errorf("controlWhen(%v) = %q, want %q", at, got, want)
+			}
+		} else if got == "" {
+			t.Errorf("controlWhen(%v) returned empty", at)
+		}
+	}
+
+	// 2. cutArchivePair parity.
+	rows := []state.ControlRow{
+		{Key: "a1", Status: protocol.TaskDone},
+		{Key: "a2", Status: protocol.TaskArchived},
+	}
+	arch := []state.ControlRow{
+		{Key: "r1", Status: protocol.TaskArchived},
+		{Key: "r2", Status: protocol.TaskArchived},
+		{Key: "r3", Status: protocol.TaskArchived},
+	}
+	gotRows, gotMore := cutArchivePair(rows, arch, 2)
+	if len(gotRows) != 3 || gotMore != 2 || gotRows[0].Key != "a1" || gotRows[1].Key != "a2" || gotRows[2].Key != "r1" {
+		t.Fatalf("cutArchivePair = (%+v, %d)", gotRows, gotMore)
+	}
+
+	// 3. unsentScanner oldest-entry priority parity across session & workspace targets.
+	app := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	navigation.Mount(app)
+	app.Sessions.Set([]protocol.SessionSnapshot{
+		{ID: "se-1", WorkspaceID: "ws-1"},
+		{ID: "se-2", WorkspaceID: "ws-2"},
+	})
+	entries := []state.OutboxEntry{
+		{ID: "o1", WorkspaceID: "ws-1", Text: "first workspace msg"},
+		{ID: "o2", SessionID: "se-1", Text: "later session msg"},
+		{ID: "o3", SessionID: "se-2", Text: "session two msg"},
+	}
+	idx := buildHostUnsentIndex(app, "", entries)
+	if got := idx.lookup("se-1", "ws-1"); got != "first workspace msg" {
+		t.Errorf("unsent lookup(se-1, ws-1) = %q, want oldest entry %q", got, "first workspace msg")
+	}
+	if got := idx.lookup("", "ws-2"); got != "session two msg" {
+		t.Errorf("unsent lookup('', ws-2) = %q, want %q", got, "session two msg")
+	}
+	if got := idx.lookup("se-3", "ws-3"); got != "" {
+		t.Errorf("unsent lookup(se-3, ws-3) = %q, want empty", got)
+	}
+
+	// 4. aboveKeysEqual parity.
+	v1 := controlView{
+		Deck:   []state.ControlRequest{{Key: "d1"}},
+		Front:  "d1",
+		Alerts: []state.AutomationAlert{{AutomationAlert: protocol.AutomationAlert{ID: "al1"}}},
+		Tasks:  []state.HomeDispatch{{Key: "t1"}},
+	}
+	v2 := v1
+	if !aboveKeysEqual(v1, v2) {
+		t.Fatal("expected aboveKeysEqual(v1, v2) == true")
+	}
+	v3 := v1
+	v3.Tasks = []state.HomeDispatch{{Key: "t2"}}
+	if aboveKeysEqual(v1, v3) {
+		t.Fatal("expected aboveKeysEqual(v1, v3) == false")
 	}
 }

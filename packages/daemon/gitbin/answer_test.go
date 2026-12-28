@@ -57,6 +57,16 @@ func TestMessagesKeepBeginningAndEnd(t *testing.T) {
 	}
 }
 
+func TestMessagesKeepAsMuchAsTold(t *testing.T) {
+	m := &Messages{Kept: 5}
+	for range 100 {
+		_, _ = io.WriteString(m, "0123456789")
+	}
+	if got := m.String(); got != "01234\n[990 B left out here]\n56789" {
+		t.Errorf("it keeps %q", got)
+	}
+}
+
 // exec.Cmd takes one writer for both streams.
 func TestCommandFinishesPastTheLimit(t *testing.T) {
 	a := NewAnswer(10)

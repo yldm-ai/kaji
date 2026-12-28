@@ -176,6 +176,10 @@ func (s *Service) SessionDisplays(a Controller) ([]protocol.RemoteDisplay, error
 		_, err := s.admit(0)
 		return nil, err
 	}
+	// A session has no tool for the buttons.
+	for i := range ds {
+		ds[i].Buttons = nil
+	}
 	return ds, nil
 }
 

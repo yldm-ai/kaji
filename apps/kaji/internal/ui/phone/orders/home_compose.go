@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -125,7 +126,14 @@ func phoneProjectPicker(cx *core.Scope, app *state.AppState, open *core.Signal[b
 		if !open.Get() {
 			return nil
 		}
-		return h.ProjectGroups(query.Get())
+		groups := h.ProjectGroups(query.Get())
+		// An order runs on this computer only.
+		if !w.practice() {
+			if more := h.ProjectsElsewhere(query.Get()); len(more) > 0 {
+				groups = append(groups, state.HomeProjectGroup{Key: state.ProjectsElsewhereKey, Items: more})
+			}
+		}
+		return groups
 	}, nil)
 	colors := phone.ColorsOf(cx)
 	title := func() string { return locales.ProjectsTitle(cx) }
@@ -203,6 +211,9 @@ func phoneProjectRow(cx *core.Scope, app *state.AppState, item func() state.Home
 	selected := func() bool { return picked() == id }
 	detail := func() string {
 		out := []string{companydata.ProjectPlace(item().Project.Path)}
+		if host := item().Host; host != "" {
+			out = []string{host}
+		}
 		if b := item().Branch; b != "" {
 			out = append(out, b)
 		}
@@ -228,6 +239,9 @@ func phoneProjectRow(cx *core.Scope, app *state.AppState, item func() state.Home
 				core.Show{When: selected, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, colors.AccentText) }},
 			}},
 		core.Dynamic(func(cx *core.Scope) core.Node {
+			if item().Host != "" {
+				return nil
+			}
 			icon, verb := lucide.Pin, locales.ActionPin(cx)
 			if item().Pinned {
 				icon, verb = lucide.PinOff, locales.ActionUnpin(cx)
@@ -285,9 +299,77 @@ func phoneBranchPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 	}
 	return phone.Sheet{TestID: "home-branch-picker", Open: open.Get, OnClose: dismiss, Title: func() string { return locales.PhWorkBranch(cx) }, Children: []core.Node{
 		phone.OrderSwitch{TestID: "home-worktree", Icon: lucide.GitBranchPlus, Text: func() string { return locales.PhoneNewBranch(cx) }, On: own, OnChange: h.SetWorktree, Disabled: func() bool { return h.Count.Get() > 1 }},
-		core.Show{When: func() bool { return own() && h.CanPlace() }, Then: func(cx *core.Scope) core.Node {
-			return phone.OrderSwitch{TestID: "home-automatic", Icon: lucide.Route, Text: func() string { return locales.HomeAutomaticComputer(cx) }, On: h.Placed, OnChange: h.SetAutomatic, Disabled: func() bool { return h.Count.Get() > 1 }}
-		}},
 		core.Show{When: own, Then: bases},
+	}}
+}
+
+// workHost names where the next task runs: the computer the user chose, the one whose project it is, or that the daemon chooses.
+func workHost(cx *core.Scope, app *state.AppState) string {
+	h := app.Home
+	if on, away := h.Elsewhere(); away {
+		return on.Name
+	}
+	if !h.Placed() {
+		return phone.HostName(app)
+	}
+	if server := h.Target(); server != "" {
+		for _, n := range app.Nodes.List() {
+			if n.ServerID == server {
+				return n.Name
+			}
+		}
+		return server
+	}
+	return locales.HomeAutomatic(cx)
+}
+
+// phoneHostPicker chooses where the next task runs, among all computers of the fleet. The app stays connected where it is.
+func phoneHostPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bool], done func()) core.Node {
+	h := app.Home
+	app.Nodes.Watch(cx, open.Get)
+	here := func(n state.Node) bool { return n.ID == app.ActiveHostID.Get() }
+	return phone.Sheet{TestID: "compose-host-sheet", Open: open.Get, OnClose: done, Title: func() string { return locales.PhWorkHost(cx) }, Children: []core.Node{
+		core.Show{When: h.CanPlace, Then: func(cx *core.Scope) core.Node {
+			return core.Group{
+				phone.ActionRow{TestID: "compose-host-automatic", Icon: lucide.Route, Text: func() string { return locales.HomeAutomaticComputer(cx) }, Checked: func() bool { return h.Placed() && h.Target() == "" }, OnPress: func() { h.SetAutomatic(true); done() }},
+				phone.Hairline(cx, 50),
+			}
+		}, Else: func(cx *core.Scope) core.Node {
+			return core.Show{When: func() bool { p := h.Project(); return p != nil && !p.IsGitRepo }, Then: func(cx *core.Scope) core.Node {
+				return phone.Pad(phone.Inset, phone.Label(func() string { return locales.PhWorkHostOnlyHere(cx) }, phone.TypeMeta, phone.ColorsOf(cx).Muted, 0))
+			}}
+		}},
+		core.Each(app.Nodes.List, func(n state.Node) string { return n.ID }, func(cx *core.Scope, item func() state.Node, _ func() int) core.Node {
+			away := func() bool { return item().Phase == state.NodeOffline || item().Phase == state.NodeFailed }
+			// A computer that takes no placed work still runs what is started on it directly.
+			closed := func() bool {
+				n := item()
+				if here(n) || !h.PlacedOn(n.ServerID) {
+					return !h.CanSendTo(n.ServerID)
+				}
+				return n.Placement != nil && protocol.PlacementClosed(n.Placement.Reason)
+			}
+			return phone.ActionRow{TestID: "compose-host-" + item().ID, Icon: lucide.Server, Text: func() string { return item().Name }, Value: func() string {
+				switch p := item().Placement; {
+				case away():
+					return hostview.PhaseWords(cx, item().Phase)
+				case p != nil && p.Reason != "":
+					return hostview.PlacementWords(cx, *p)
+				}
+				// Work that cannot be passed on goes to a project of that computer.
+				if n := item(); !h.PlacedOn(n.ServerID) {
+					return app.ProjectName(h.ProjectOn(n.ServerID, h.Project()))
+				}
+				return ""
+			}, Checked: func() bool {
+				if on, away := h.Elsewhere(); away {
+					return on.ServerID == item().ServerID
+				}
+				if here(item()) && !h.Placed() {
+					return true
+				}
+				return h.Target() != "" && h.Target() == item().ServerID
+			}, Disabled: func() bool { return away() || closed() }, OnPress: func() { h.SendTo(item().ServerID); done() }}
+		}),
 	}}
 }

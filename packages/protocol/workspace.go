@@ -141,6 +141,9 @@ type Workspace struct {
 	MutedUntil *time.Time `json:"mutedUntil,omitempty"`
 	// Color tints the workspace's sidebar row and header with a palette token (ColorTokens); empty falls back to the project's IconColor.
 	Color string `json:"color,omitempty"`
+	// Topic is what the workspace is about, empty for none. TopicSource says who sorted it (see WorkspaceTopicSetRequest): the user, whose choice stays, or the metadata model; it is empty while nobody did.
+	Topic       string      `json:"topic,omitempty"`
+	TopicSource TitleSource `json:"topicSource,omitempty"`
 }
 
 // OwnsWorktree reports whether Kaji made the folder of the workspace for it, as a worktree or as a folder of worktrees, so that it can go when the workspace is archived.
@@ -302,6 +305,12 @@ type PullRequestInfo struct {
 	Forge string `json:"forge,omitempty"`
 	// ProjectPath is the owner/name (or GitLab group/subgroup/name) path that owns the change request number.
 	ProjectPath string `json:"projectPath,omitempty"`
+	// ReviewDecision is the forge's verdict over all reviews: "approved", "changes_requested" or "review_required"; empty where no review is asked for and from forges and daemons that do not say.
+	ReviewDecision string `json:"reviewDecision,omitempty"`
+	// Additions, Deletions and ChangedFiles are the size of the change, all 0 from forges and daemons that do not say.
+	Additions    int `json:"additions,omitempty"`
+	Deletions    int `json:"deletions,omitempty"`
+	ChangedFiles int `json:"changedFiles,omitempty"`
 }
 
 // FileEntry describes a file or directory inside a workspace.
@@ -656,7 +665,7 @@ type DaemonConfig struct {
 	MergedCleanupVersion int `json:"-" yaml:"merged_cleanup_version,omitempty"`
 	// WorkspaceCleanup holds the other daemon-wide workspace cleanup rules, run daily and on demand.
 	WorkspaceCleanup WorkspaceCleanupConfig `json:"workspaceCleanup" yaml:"workspace_cleanup,omitempty"`
-	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty means DefaultArchiveFinishedAfter and off or 0 never. Read it through ArchiveFinishedDelay.
+	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty, off and 0 disable automatic archiving. Read it through ArchiveFinishedDelay.
 	ArchiveFinishedAfter string `json:"archiveFinishedAfter" yaml:"archive_finished_after,omitempty"`
 	// Hostnames extends the DNS-rebinding Host allowlist beyond the defaults (localhost, *.localhost, IP literals). A leading dot matches a domain and its subdomains; "*" allows any host.
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
@@ -690,6 +699,8 @@ type DaemonConfig struct {
 	BrowserTools bool `json:"browserTools" yaml:"browser_tools"`
 	// RemoteDesktop lets paired clients with daemon.manage see this machine's screen and drive its pointer and keyboard; off by default.
 	RemoteDesktop bool `json:"remoteDesktop" yaml:"remote_desktop"`
+	// RemoteDesktopStaysUnlocked leaves a computer unlocked that a remote desktop client unlocked and left, as for sessions that go on using its screen. Off by default, when it is locked again.
+	RemoteDesktopStaysUnlocked bool `json:"remoteDesktopStaysUnlocked" yaml:"remote_desktop_stays_unlocked,omitempty"`
 	// SessionComputerUse lets sessions on this daemon see the screen and drive the pointer and keyboard through the computer_* MCP tools; off by default, independent of RemoteDesktop.
 	SessionComputerUse bool `json:"sessionComputerUse" yaml:"session_computer_use"`
 	// ComputerUseAsks has a session ask the user before it acts in an app that is not in ComputerUseApps. It still sees the whole screen. Off by default.

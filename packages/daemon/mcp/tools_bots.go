@@ -477,6 +477,8 @@ func (s *Server) registerBotTools(c *catalog) {
 			Content:    in.Content,
 			ItemID:     strings.TrimSpace(in.ItemID),
 			ReplyToID:  strings.TrimSpace(in.ReplyToID),
+
+			CallerSessionID: c.caller,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -583,6 +585,8 @@ func (s *Server) registerBotTools(c *catalog) {
 				SenderID:   callerID,
 				Content:    initMsg,
 				Kickoff:    true,
+
+				CallerSessionID: c.caller,
 			})
 			if sendErr != nil {
 				out["kickoffError"] = sendErr.Error()

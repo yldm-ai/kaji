@@ -17,6 +17,36 @@ func (s *AppState) UseWorkbench() {
 	}
 	s.workbench = true
 	s.closedSessionTabs = core.NewSignalFunc(s.Scope, map[sessionTabKey]bool{}, maps.Equal)
+	s.sessionTabs = core.NewSignalFunc(s.Scope, []string(nil), slices.Equal)
+	// The key bindings follow this one, not each change of the session or its tabs.
+	s.tabCloses = core.NewMemo(s.Scope, s.shownTabCloses)
+}
+
+// SetSessionTabs tells which session tabs Kaji Desktop shows, in the order of the strip, which excludes archived sessions, folded helpers and side chats.
+func (s *AppState) SetSessionTabs(ids []string) { s.sessionTabs.Set(ids) }
+
+// shownTabCloses reports whether the conversation that shows has a tab beside others (tracked).
+func (s *AppState) shownTabCloses() bool {
+	if s.SinglePane.Get() || s.ActiveNav.Get() != NavWorkspace || s.ActivePane.Get() != PaneChat {
+		return false
+	}
+	tabs := s.sessionTabs.Get()
+	return len(tabs) > 1 && slices.Contains(tabs, s.SelectedSessionID.Get())
+}
+
+// CanCloseShown reports whether CloseShown has something to close (tracked).
+func (s *AppState) CanCloseShown() bool { return s.SplitOpen() || s.workbench && s.tabCloses.Get() }
+
+// CloseShown closes the split, or without one the tab of the conversation that shows, and reports whether it closed something.
+func (s *AppState) CloseShown() bool {
+	if core.Untracked(s.Scope, s.SplitOpen) {
+		return s.CloseSplit()
+	}
+	if !s.workbench || !s.tabCloses.GetUntracked() {
+		return false
+	}
+	s.CloseSessionTabs(s.sessionTabs.GetUntracked(), s.SelectedSessionID.GetUntracked(), "")
+	return true
 }
 
 type sessionTabKey struct{ host, workspace, session string }
@@ -127,6 +157,16 @@ func (s *AppState) leaveTerminal() bool {
 		f.Blur()
 	}
 	return true
+}
+
+// leaveConversation takes the keyboard from the conversation as a key opens a pane beside it, so that pane's keys work at once: with the keyboard still in the composer, Review's mod+enter would send the message being written instead of the notes.
+func (s *AppState) leaveConversation() {
+	if !s.workbench || !s.Shell.Parts.Main.HoldsFocus() {
+		return
+	}
+	if f := core.FocusedRef(s.Scope); f != nil {
+		f.Blur()
+	}
 }
 
 // PaneOpen reports whether pane k shows in the selected workspace, wherever the client puts it (tracked).

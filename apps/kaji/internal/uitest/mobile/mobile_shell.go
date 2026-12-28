@@ -41,6 +41,7 @@ func startMobileShellApp(t *testing.T, extra ...nsgotest.Option) (*nsgotest.App,
 	fixture.RunGitT(t, repo, "add", "-A")
 	fixture.RunGitT(t, repo, "commit", "-m", "initial")
 	cl := fixture.DialTestDaemon(t, d)
+	fixture.UseDemoProvider(t, cl)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: repo}); err != nil {
@@ -68,7 +69,14 @@ func MobileShell(t *testing.T) {
 	}
 	pending := func(sessionID string) int { return len(fixture.SessionAttention(t, cl, sessionID).PendingPermissions) }
 
-	// 1. The app lands on Control with the tab bar.
+	// 1. The team comes first. Activity still owns the waiting deck.
+	app.WaitFor("id:team-primary", 8*time.Second)
+	fixture.TabSelected(t, app, "tab-team")
+	app.Press("id:team-primary")
+	app.WaitFor("id:bot-chat-input", 5*time.Second)
+	app.Back()
+	app.WaitFor("id:team-primary", 5*time.Second)
+	fixture.PressMobileTab(app, "tab-control")
 	app.WaitFor("id:control-room-surface", 5*time.Second)
 	app.WaitFor("id:tabbar", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-control")
@@ -142,6 +150,26 @@ func MobileShell(t *testing.T) {
 
 // MobileNewTask covers starting work on the phone: the compose key opens the workspace composer over Spaces, a dispatched task opens its workspace over the tab bar, and back returns to Spaces.
 func MobileNewTask(t *testing.T) {
+	t.Run("without a project", func(t *testing.T) {
+		d := fixture.StartTestDaemon(t)
+		cl := fixture.DialTestDaemon(t, d)
+		fixture.UseDemoProvider(t, cl)
+		app := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
+		app.WaitFor("id:team-primary", 10*time.Second)
+		fixture.PressCompose(app)
+		app.WaitFor("id:compose-to >> text:Kaji", 8*time.Second)
+		app.Type("id:home-dispatch-input", "Plan a release")
+		app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:home-dispatch-send") })
+		app.Press("id:home-dispatch-send")
+		app.WaitFor("id:bot-chat-input", 8*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		app.WaitUntil(10*time.Second, func() bool {
+			bots, err := cl.ListBots(ctx)
+			return err == nil && len(bots) == 1 && bots[0].IsPrimary && bots[0].HomeSessionID != ""
+		})
+	})
+
 	app, cl, _ := startMobileShellApp(t)
 	app.WaitFor("id:tabbar", 5*time.Second)
 	fixture.PressMobileTab(app, "tab-spaces")
@@ -152,9 +180,8 @@ func MobileNewTask(t *testing.T) {
 	if app.Exists("id:new-workspace-dialog") {
 		t.Fatal("an existing project must open the task composer without a workspace dialog")
 	}
-	// The page can open before the daemon's provider list arrives, so wait for the demo provider among the recipients.
-	app.WaitFor("id:compose-to-session-demo", 5*time.Second)
-	app.Press("id:compose-to-session-demo")
+	// Send without touching the recipient. The daemon must see the primary bot.
+	app.WaitFor("id:compose-to >> text:Kaji", 8*time.Second)
 	app.Type("id:home-dispatch-input", "Summarize the open work")
 	app.WaitUntil(20*time.Second, func() bool { return app.Enabled("id:home-dispatch-send") })
 	app.Press("id:home-dispatch-send")
@@ -172,13 +199,20 @@ func MobileNewTask(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatalf("dispatched workspaces: %v %+v", err, list)
 	}
+	bots, err := cl.ListBots(ctx)
+	sessions, se := cl.ListSessions(ctx, list[0].ID, false)
+	if err != nil || se != nil || len(bots) != 1 || !bots[0].IsPrimary || len(sessions) != 1 || sessions[0].Labels["kaji.bot_id"] != bots[0].ID {
+		t.Fatal("new conversation did not reach the primary bot")
+	}
 }
 
-// MobileControlRoom runs the phone's landing page: the deck asks one thing at a time and goes on to the next, an answer reaches the session and shows its outcome, a row opens its conversation, a swipe stops work, the filters and the search leave what they name, and choosing the tab again scrolls to the top.
+// MobileControlRoom runs the phone's activity page: the deck asks one thing at a time and goes on to the next, an answer reaches the session and shows its outcome, a row opens its conversation, a swipe stops work, the filters and the search leave what they name, and choosing the tab again scrolls to the top.
 func MobileControlRoom(t *testing.T) {
 	app, host, repo := startMobileShellApp(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
+	app.WaitFor("id:team-surface", 6*time.Second)
+	fixture.PressMobileTab(app, "tab-control")
 	app.WaitFor("id:control-room-surface", 6*time.Second)
 	fixture.TabSelected(t, app, "tab-control")
 	for _, id := range []string{"campus-floor", "campus-gpu", "studio-gpu", "studio-floor", "field-radio", "radio-city", "radio-beach"} {
@@ -187,7 +221,7 @@ func MobileControlRoom(t *testing.T) {
 		}
 	}
 	// Nothing waits: whom to write to stands where the filters will.
-	app.WaitFor("id:control-strip-provider-demo", 8*time.Second)
+	app.WaitFor("id:control-strip >> text:Kaji", 8*time.Second)
 	if app.Exists("id:control-chips") {
 		t.Fatal("a quiet page needs no filters")
 	}
@@ -226,7 +260,7 @@ func MobileControlRoom(t *testing.T) {
 		app.Resize(size.Width, size.Height)
 		app.Settle()
 		app.Screenshot("control/needs-you-" + strconv.Itoa(int(size.Width)))
-		for _, id := range []string{"home-host", "control-search", "open-settings", "control-chips-all", "control-chips-waiting", "request-deny", "request-allow", "control-deck-next"} {
+		for _, id := range []string{"home-host", "control-search", "open-settings", "control-chips-now", "control-chips-waiting", "request-deny", "request-allow", "control-deck-next"} {
 			f := app.Find(page + id).WindowFrame()
 			if f.Size.Width < 44 || f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > size.Width+1 {
 				t.Fatalf("%s is clipped or too small for a finger at %v: %v", id, size, f)
@@ -491,10 +525,10 @@ func CampusPairing(t *testing.T) {
 	app.WaitForGone("id:add-host-error", 3*time.Second)
 	app.Type("id:add-host-name", "Host computer")
 	app.Press("id:add-host-submit")
-	app.WaitFor("id:control-room-surface >> text:Host computer", 6*time.Second)
-	fixture.TabSelected(t, app, "tab-control")
+	app.WaitFor("id:team-surface >> text:Host computer", 6*time.Second)
+	fixture.TabSelected(t, app, "tab-team")
 	if app.Exists("id:campus-floor") || app.Exists("id:campus-pair") {
-		t.Fatal("pairing did not open the host's control room")
+		t.Fatal("pairing did not open the host's team")
 	}
 	fixture.PressMobileTab(app, "tab-spaces")
 	app.WaitFor("id:ws-row-"+ws.Workspace.ID, 8*time.Second)

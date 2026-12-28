@@ -60,6 +60,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}})
 
+	mobilepages.NameComputers(cx, app)
 	tab := func(id navigation.MobileTab, content func(*core.Scope) core.Node) core.Node {
 		// A page keeps its scroll and input state while another tab shows.
 		active, seen := func() bool { return sh.MobileTab() == id }, false
@@ -136,7 +137,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 			}},
 			pages,
 		}},
-		mobilepages.PhoneCompose(cx, app, company), mobilepages.PhoneHosts(cx, app),
+		mobilepages.PhoneCompose(cx, app, company),
 	}}
 }
 
@@ -232,7 +233,7 @@ func page(cx *core.Scope, app *state.AppState, company *orderui.PhoneStudio, r n
 	case navigation.PhoneNotifications:
 		return notificationsPage(cx, app)
 	case navigation.PhoneSessions:
-		return mobilepages.PhoneSessions(cx, app)
+		return mobilepages.PhoneSessions(cx, app, r.ID)
 	case navigation.PhoneSettingsDetail:
 		return mobilepages.PhoneSettingsDetail(cx, app, r.ID)
 	}
@@ -245,7 +246,7 @@ func tabBar(cx *core.Scope, app *state.AppState) core.Node {
 	tab := func(id string, icon phone.Icon, text func(*core.Scope) string, of navigation.MobileTab) phone.Tab {
 		return phone.Tab{TestID: id, Icon: icon, Text: func() string { return text(cx) }, Selected: func() bool { return sh.MobileTab() == of }, OnPress: func() { sh.SelectMobileTab(of) }}
 	}
-	control := tab("tab-control", lucide.MessagesSquare, locales.TabControl, navigation.MobileTabControl)
+	control := tab("tab-control", lucide.Activity, locales.TabControl, navigation.MobileTabControl)
 	control.Waits = app.Control.Waiting
 	hosts := tab("tab-hosts", lucide.Server, locales.SettingsHosts, navigation.MobileTabHosts)
 	hosts.Waits = func() int {
@@ -256,9 +257,9 @@ func tabBar(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	return phone.TabBar(cx,
 		phone.IconButton{TestID: "compose-key", Label: func() string { return locales.PhoneNewConversation(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { sh.OpenCompose(navigation.ComposeTarget{}) }},
-		control,
-		tab("tab-spaces", lucide.Layers, locales.NavSpaces, navigation.MobileTabSpaces),
-		hosts,
 		tab("tab-team", lucide.UsersRound, locales.PhoneTeam, navigation.MobileTabTeam),
+		control,
+		tab("tab-spaces", lucide.FolderOpen, locales.NavSpaces, navigation.MobileTabSpaces),
+		hosts,
 	)
 }

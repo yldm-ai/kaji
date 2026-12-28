@@ -12,12 +12,13 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // assertNewSessionDraft checks the composer is on a new-session draft set to provider and mode.
 func assertNewSessionDraft(t *testing.T, app *nsgotest.App, provider, mode string) {
 	t.Helper()
-	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.WaitFor("id:session-start", 5*time.Second)
 	fixture.WaitForConfig(app, provider, 3*time.Second)
 	fixture.WaitForConfig(app, mode, 3*time.Second)
 	if app.Exists("id:chat-more") {
@@ -31,7 +32,17 @@ func NewSessionUnify(t *testing.T) {
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	fixture.InstallFakeCodex(t)
 	// Headless, the app sets its application menu only on a desktop OS, so the Session menu can be chosen.
-	app := fixture.StartShellTestApp(t, state.BootOptions{SkipFirstRun: true}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
+	d := fixture.StartTestDaemon(t)
+	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Environment(core.Environment{OS: core.OSMacOS}))
+	// The primary bot, who gets every new session, runs on Codex, whatever else this computer has.
+	cl, codex := fixture.DialTestDaemon(t, d), "codex"
+	bot, err := cl.CreateBot(t.Context(), protocol.BotCreateRequest{EnsurePrimary: true})
+	if err == nil {
+		_, err = cl.UpdateBot(t.Context(), protocol.BotUpdateRequest{BotID: bot.ID, Provider: &codex})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
@@ -40,7 +51,7 @@ func NewSessionUnify(t *testing.T) {
 
 	// 1. A new session in the workspace switches to Codex in Plan mode and sends once.
 	fixture.NewSessionDraft(app)
-	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.WaitFor("id:session-start", 5*time.Second)
 	app.Press("id:composer-config")
 	app.WaitFor("id:composer-provider-codex", 5*time.Second)
 	app.Press("id:composer-provider-codex")
@@ -68,7 +79,7 @@ func NewSessionUnify(t *testing.T) {
 	app.Key("mod+1")
 	app.WaitFor("id:workspace-surface", 5*time.Second)
 
-	// 3. The shortcut and the Session menu open the same new-session draft, with the create-session preferences rather than the session on screen's settings.
+	// 3. The shortcut and the Session menu open the same new-session draft, on the primary bot's agent in the mode last used with it rather than with the settings of the session on screen.
 	app.Press("text:Inspect the demo >> nth=0")
 	fixture.WaitForConfig(app, "Kaji Demo Agent", 5*time.Second)
 	app.Key("mod+o")

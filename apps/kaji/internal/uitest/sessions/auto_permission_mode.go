@@ -25,9 +25,8 @@ func AutoPermissionMode(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}).Set("en")
 		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	fixture.OpenJournal(app)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	cl := fixture.DialTestDaemon(t, d)
@@ -90,7 +89,7 @@ func AutoPermissionMode(t *testing.T) {
 	}
 	app.WaitFor("id:permission-card", 8*time.Second)
 	app.WaitFor("id:permission-card >> text:npm publish --access public", 3*time.Second)
-	app.WaitFor("id:perm-auto-review-note >> text:Auto review could not run, so this action needs your confirmation.", 3*time.Second)
+	app.WaitFor("id:perm-auto-review-note >> text:Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation.", 3*time.Second)
 	app.WaitFor("id:auto-review-unavailable", 3*time.Second)
 	app.Settle()
 	app.Screenshot("auto-permission-mode/review-unavailable-card")

@@ -38,21 +38,44 @@ func (s *Store) SaveReviewNote(n protocol.ReviewNote) (protocol.ReviewNote, erro
 	n.UpdatedAt = now
 	// Outdated is computed on each fetch, never stored.
 	n.Outdated = false
-	b, err := json.Marshal(n)
+	pb, raw, err := encodePooledJSON(&n)
 	if err != nil {
 		return n, err
 	}
-	_, err = s.db.Exec(`
-		INSERT INTO review_notes(id, workspace_id, data, created_at) VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, data=excluded.data
-	`, n.ID, n.WorkspaceID, string(b), n.CreatedAt.UnixNano())
+	defer putPooledJSON(pb)
+	if s.stmts != nil && s.stmts.upsertReviewNote != nil {
+		_, err = s.stmts.upsertReviewNote.Exec(n.ID, n.WorkspaceID, bytesToString(raw), n.CreatedAt.UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO review_notes(id, workspace_id, data, created_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, data=excluded.data
+		`, n.ID, n.WorkspaceID, bytesToString(raw), n.CreatedAt.UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.setReviewNote(n)
+	}
 	return n, err
 }
 
 // GetReviewNote returns one note by ID.
 func (s *Store) GetReviewNote(id string) (protocol.ReviewNote, bool, error) {
-	var raw string
-	err := s.roDB().QueryRow(`SELECT data FROM review_notes WHERE id = ?`, id).Scan(&raw)
+	var gen uint64
+	if s.cache != nil {
+		if n, ok, g := s.cache.getReviewNote(id); ok {
+			return n, true, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if s.stmts != nil && s.stmts.getReviewNote != nil {
+		err = s.stmts.getReviewNote.QueryRow(id).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM review_notes WHERE id = ?`, id).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.ReviewNote{}, false, nil
 	}
@@ -60,43 +83,80 @@ func (s *Store) GetReviewNote(id string) (protocol.ReviewNote, bool, error) {
 		return protocol.ReviewNote{}, false, err
 	}
 	var n protocol.ReviewNote
-	return n, true, json.Unmarshal([]byte(raw), &n)
+	if err := json.Unmarshal(raw, &n); err != nil {
+		return n, true, err
+	}
+	if s.cache != nil {
+		s.cache.cacheReviewNoteRead(gen, n)
+	}
+	return n, true, nil
 }
 
 // ListReviewNotes returns a workspace's notes in the order they were written.
 func (s *Store) ListReviewNotes(workspaceID string) ([]protocol.ReviewNote, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM review_notes WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC`, workspaceID)
+	var gen uint64
+	if s.cache != nil {
+		if list, ok, g := s.cache.getReviewNotesByWS(workspaceID); ok {
+			return list, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listReviewNotes != nil {
+		rows, err = s.stmts.listReviewNotes.Query(workspaceID)
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM review_notes WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC`, workspaceID)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []protocol.ReviewNote
+	var raw sql.RawBytes
 	for rows.Next() {
-		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var n protocol.ReviewNote
-		if err := json.Unmarshal([]byte(raw), &n); err != nil {
+		if err := json.Unmarshal(raw, &n); err != nil {
 			return nil, err
 		}
 		out = append(out, n)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setReviewNotesByWS(workspaceID, gen, out)
+	}
+	return out, nil
 }
 
 // DeleteReviewNotes deletes a workspace's notes with ids, or all of them when ids is empty.
 func (s *Store) DeleteReviewNotes(workspaceID string, ids []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	var err error
 	if len(ids) == 0 {
-		_, err := s.db.Exec(`DELETE FROM review_notes WHERE workspace_id = ?`, workspaceID)
-		return err
+		if s.stmts != nil && s.stmts.deleteReviewNotesWS != nil {
+			_, err = s.stmts.deleteReviewNotesWS.Exec(workspaceID)
+		} else {
+			_, err = s.db.Exec(`DELETE FROM review_notes WHERE workspace_id = ?`, workspaceID)
+		}
+	} else {
+		args := make([]any, 0, len(ids)+1)
+		args = append(args, workspaceID)
+		for _, id := range ids {
+			args = append(args, id)
+		}
+		_, err = s.db.Exec(`DELETE FROM review_notes WHERE workspace_id = ? AND id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
 	}
-	args := []any{workspaceID}
-	for _, id := range ids {
-		args = append(args, id)
+	if err == nil && s.cache != nil {
+		s.cache.deleteReviewNotes(workspaceID, ids)
 	}
-	_, err := s.db.Exec(`DELETE FROM review_notes WHERE workspace_id = ? AND id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
 	return err
 }

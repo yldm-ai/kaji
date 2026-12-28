@@ -856,8 +856,11 @@ func StudioGame(t *testing.T) {
 	}
 	visit("lounge")
 	app.WaitFor("id:studio-lounge", 4*time.Second)
-	if app.Exists("id:studio-lounge >> text:/Resting/") {
-		t.Fatal("an employee at their desk cannot also be resting")
+	// The host's primary bot rests here, as it has no work.
+	for _, employee := range staff {
+		if app.Exists("id:studio-lounge-" + employee.ID) {
+			t.Fatalf("%s is at their desk and cannot also be resting", employee.Name)
+		}
 	}
 	if app.Exists("id:studio-brief") || app.Exists("id:studio-assign") {
 		t.Fatal("the lounge takes no assignments")
@@ -876,7 +879,7 @@ func StudioGame(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	list, err := cl.ListBots(ctx)
-	if err != nil || len(list) != 1 {
+	if err != nil || len(list) == 0 {
 		t.Fatal("no employee", err)
 	}
 	app.Press("id:studio-bot-" + list[0].ID)
@@ -1272,7 +1275,7 @@ func CampusLandscape(t *testing.T) {
 	fixture.InStudio(t)
 	app, _ := fixture.StartTestApp(t, 844, 390, nsgotest.Idiom(core.IdiomPhone))
 	app.WaitFor("id:tabbar", 6*time.Second)
-	app.WaitFor("id:control-room-surface", 5*time.Second)
+	app.WaitFor("id:team-surface", 5*time.Second)
 	if app.Exists("id:campus-gpu") || app.Exists("id:studio-gpu") {
 		t.Fatal("a compact window mounted the game")
 	}

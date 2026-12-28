@@ -1,0 +1,92 @@
+//go:build !js
+
+package providers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"golang.org/x/mod/semver"
+)
+
+// SignedOut reports whether prov says that nobody is signed in to it. It asks the program on this computer and sends nothing to a model. False also covers a provider that cannot tell and one that gives no clear answer.
+func SignedOut(ctx context.Context, prov Provider) bool {
+	p, ok := prov.(interface{ SignedOut(context.Context) bool })
+	return ok && p.SignedOut(ctx)
+}
+
+// SignedOut asks the base provider with this profile's command and environment, which can hold a key of their own. EveryAPI's profiles say it in their snapshot already.
+func (p *profileProvider) SignedOut(ctx context.Context) bool {
+	base, ok := p.base.(interface {
+		signedOut(context.Context, LaunchOverride) bool
+	})
+	return ok && p.everyAPIToolStr == "" && base.signedOut(ctx, p.launch)
+}
+
+// signedOut asks a short-lived `codex app-server`, which also knows whether the configured model provider needs an account of OpenAI at all.
+func (c *CodexProvider) signedOut(ctx context.Context, launch LaunchOverride) bool {
+	bin, prefix, ok := launch.resolve(c.conf.BinaryPath, "codex")
+	env := launch.environ(probeEnv)
+	// With a key, or an address or a model provider of its own, a session has access that Codex does not count as an account, see codexThreadConfig.
+	if !ok || c.conf.Options["model_provider"] != nil || slices.ContainsFunc(env, func(kv string) bool {
+		name, value, _ := strings.Cut(kv, "=")
+		return strings.TrimSpace(value) != "" && (name == "OPENAI_API_KEY" || name == "CODEX_API_KEY" || name == "OPENAI_BASE_URL")
+	}) {
+		return false
+	}
+	rpc, err := startStdioRPC(ctx, bin, append(prefix, "app-server"), probeDir(), env, nil)
+	if err != nil {
+		return false
+	}
+	defer rpc.Close()
+	if _, err := rpc.Call(ctx, "initialize", map[string]any{"clientInfo": map[string]any{"name": "kaji", "version": "0.1.0"}}); err != nil {
+		return false
+	}
+	rpc.Notify("initialized", nil)
+	raw, err := rpc.Call(ctx, "account/read", map[string]any{"refreshToken": false})
+	if err != nil {
+		return false
+	}
+	var answer struct {
+		Account            json.RawMessage `json:"account"`
+		RequiresOpenAIAuth bool            `json:"requiresOpenaiAuth"`
+	}
+	return json.Unmarshal(raw, &answer) == nil && answer.RequiresOpenAIAuth && (len(answer.Account) == 0 || string(answer.Account) == "null")
+}
+
+// claudeAuthSince is the first Claude Code with `auth status`; an older one takes the words for a prompt and sends them to the model.
+const claudeAuthSince = "v2.1.41"
+
+var releaseVersion = regexp.MustCompile(`\d+\.\d+\.\d+`)
+
+func (c *ClaudeProvider) signedOut(ctx context.Context, launch LaunchOverride) bool {
+	bin, prefix, ok := launch.resolve(c.conf.BinaryPath, "claude")
+	if !ok {
+		return false
+	}
+	run := func(args ...string) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, bin, append(prefix[:len(prefix):len(prefix)], args...)...)
+		cmd.Dir = probeDir()
+		cmd.Env = launch.environ(map[string]string{"DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+		// A child that keeps the output open must not hold the answer back.
+		cmd.WaitDelay = 100 * time.Millisecond
+		return cmd.Output()
+	}
+	out, err := run("--version")
+	if version := "v" + releaseVersion.FindString(string(out)); err != nil || !semver.IsValid(version) || semver.Compare(version, claudeAuthSince) < 0 {
+		return false
+	}
+	// It ends with 1 when nobody is signed in, and says so in its answer.
+	out, _ = run("auth", "status")
+	var answer struct {
+		LoggedIn *bool `json:"loggedIn"`
+	}
+	start := bytes.IndexByte(out, '{')
+	return start >= 0 && json.NewDecoder(bytes.NewReader(out[start:])).Decode(&answer) == nil && answer.LoggedIn != nil && !*answer.LoggedIn
+}

@@ -41,7 +41,12 @@ func ShareTargetSheet(cx *core.Scope, app *state.AppState, f formdata.ShareForm)
 				return core.Group{
 					sheetPick{TestID: "share-workspace", Icon: lucide.Folder, Text: func() string { return locales.ShareWorkspace(cx) }, Options: func() []ui.Option[string] { return formdata.ShareWorkspaces(app) }, Value: f.EffectiveWorkspace, OnChange: f.Workspace.Set},
 					phone.Hairline(cx, phone.LabelEdge),
-					sheetPick{TestID: "share-provider", Icon: lucide.Bot, Text: func() string { return locales.ComposerProvider(cx) }, Options: func() []ui.Option[string] { return formdata.ShareProviders(app) }, Value: func() string { return formdata.ShareProvider(app, f.Provider) }, OnChange: f.Provider.Set},
+					sheetPick{TestID: "share-provider", Icon: lucide.Bot, Text: func() string {
+						if app.Bots.BotSessions() {
+							return locales.BotsSectionTitle(cx)
+						}
+						return locales.ComposerProvider(cx)
+					}, Options: func() []ui.Option[string] { return formdata.ShareProviders(app) }, Value: func() string { return formdata.ShareProvider(app, f.Provider) }, OnChange: f.Provider.Set},
 				}
 			}, Else: func(cx *core.Scope) core.Node { return shareSessions(cx, app, f.Query, f.Session) }}
 		}},

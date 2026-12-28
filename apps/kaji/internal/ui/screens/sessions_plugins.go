@@ -162,8 +162,9 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 	toggleSwitch := func(cx *core.Scope, item func() protocol.PluginManifest) core.Node {
 		checked, pressed, failed := PressedSwitch(cx, func() bool { return item().Enabled })
 		return motion.Switch{
-			TestID:  "plugin-toggle-" + item().ID,
-			Checked: checked,
+			TestID:    "plugin-toggle-" + item().ID,
+			LabelFunc: func() string { return item().Name },
+			Checked:   checked,
 			OnChange: func(on bool) {
 				cl := app.Client()
 				if cl == nil {
@@ -199,22 +200,14 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 								controls := []core.Node{}
 								if isInstalled {
 									controls = append(controls, pluginRowControls(cx, app, item, func(id string) bool { return detailPluginID.Get() == id }, openDetail, openPluginSettings)...)
-								} else {
-									controls = append(controls,
-										motion.Badge{TextFunc: func() string { return item().Metadata["kind"] }},
-										core.Show{
-											When: func() bool { return item().Metadata["hasSettings"] == "true" },
-											Then: func(cx *core.Scope) core.Node {
-												return motion.IconButton{
-													TestID:    "plugin-settings-" + item().ID,
-													Icon:      lucide.Settings,
-													Size:      26,
-													LabelFunc: func() string { return locales.PluginsSettingsTitle(cx) },
-													OnPress:   func() { openPluginSettings(item().ID) },
-												}
-											},
-										},
-									)
+								} else if item().Metadata["hasSettings"] == "true" {
+									controls = append(controls, motion.IconButton{
+										TestID:    "plugin-settings-" + item().ID,
+										Icon:      lucide.Settings,
+										Size:      26,
+										LabelFunc: func() string { return locales.PluginsSettingsTitle(cx) },
+										OnPress:   func() { openPluginSettings(item().ID) },
+									})
 								}
 								controls = append(controls, toggleSwitch(cx, item))
 								if isInstalled {
@@ -247,6 +240,10 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 										},
 									})
 								}
+								control := controls[0]
+								if len(controls) > 1 {
+									control = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: controls}
+								}
 								return motion.FormRow{
 									TitleFunc: func() string { return item().Name + " v" + item().Version },
 									DetailFunc: func() string {
@@ -256,10 +253,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 										}
 										return p.Description
 									},
-									Control: core.View{
-										Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-										Children: controls,
-									},
+									Control: control,
 								}
 							}),
 					},

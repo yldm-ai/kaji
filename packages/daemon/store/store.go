@@ -141,11 +141,16 @@ func OpenSecrets(homeDir string) (*Store, error) {
 }
 
 func openDatabase(homeDir string) (*Store, error) {
-	dsn := ":memory:"
+	dsn, writeDSN := ":memory:", ":memory:"
 	if homeDir != "" && homeDir != ":memory:" {
 		dsn = filepath.Join(homeDir, "kaji.db")
+		if abs, err := filepath.Abs(dsn); err == nil {
+			dsn = abs
+		}
+		// Every transaction here writes. One that takes the lock only at its first write fails at once, whatever busy_timeout says, when another connection wrote after its first read. OpenSecrets is such a connection, in the daemon and in the CLI.
+		writeDSN = databaseURL(dsn, "_txlock=immediate")
 	}
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", writeDSN)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
@@ -159,20 +164,7 @@ func openDatabase(homeDir string) (*Store, error) {
 	}
 	readDB := db
 	if dsn != ":memory:" {
-		absPath, absErr := filepath.Abs(dsn)
-		if absErr == nil {
-			dsn = absPath
-		}
-		roPath := filepath.ToSlash(dsn)
-		if !strings.HasPrefix(roPath, "/") {
-			roPath = "/" + roPath
-		}
-		roURL := url.URL{
-			Scheme:   "file",
-			Path:     roPath,
-			RawQuery: "_pragma=busy_timeout(5000)&_pragma=query_only(ON)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-32768)&_pragma=mmap_size(268435456)",
-		}
-		rdb, err := sql.Open("sqlite", roURL.String())
+		rdb, err := sql.Open("sqlite", databaseURL(dsn, "_pragma=busy_timeout(5000)&_pragma=query_only(ON)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-32768)&_pragma=mmap_size(268435456)"))
 		if err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("open sqlite reader pool: %w", err)
@@ -193,6 +185,16 @@ func openDatabase(homeDir string) (*Store, error) {
 		openStores.Store(s, dsn)
 	}
 	return s, nil
+}
+
+// databaseURL names the database at the absolute path to the driver, with its options in query.
+func databaseURL(path, query string) string {
+	path = filepath.ToSlash(path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: query}
+	return u.String()
 }
 
 func (s *Store) canUseDirectWriteTx() bool {
@@ -743,6 +745,18 @@ func (s *Store) SetWorkspaceDoneMark(id, mark string) (w protocol.Workspace, ok 
 	return saved, err == nil, err
 }
 
+// SetWorkspaceTopic changes the topic of the workspace with id when change says so. As with the done mark, the time of its last change stays.
+func (s *Store) SetWorkspaceTopic(id string, change func(*protocol.Workspace) bool) (w protocol.Workspace, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok, err = s.getWorkspace(id, s.db)
+	if err != nil || !ok || !change(&w) {
+		return w, false, err
+	}
+	saved, err := s.saveWorkspaceAt(w, w.UpdatedAt)
+	return saved, err == nil, err
+}
+
 func (s *Store) saveWorkspace(w protocol.Workspace) (protocol.Workspace, error) {
 	return s.saveWorkspaceAt(w, time.Now().UTC())
 }
@@ -1021,16 +1035,40 @@ func (s *Store) SaveLabel(l protocol.WorkspaceLabel) (protocol.WorkspaceLabel, e
 	defer s.mu.Unlock()
 	s.labelSeq++
 	l.Sequence = s.labelSeq
-	_, err := s.db.Exec(`
-		INSERT INTO workspace_labels(id, name, color, seq)
-		VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color, seq=excluded.seq
-	`, l.ID, l.Name, l.Color, l.Sequence)
+	var err error
+	if s.stmts != nil && s.stmts.upsertLabel != nil {
+		_, err = s.stmts.upsertLabel.Exec(l.ID, l.Name, l.Color, l.Sequence)
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO workspace_labels(id, name, color, seq)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color, seq=excluded.seq
+		`, l.ID, l.Name, l.Color, l.Sequence)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateLabels()
+	}
 	return l, err
 }
 
 func (s *Store) ListLabels() ([]protocol.WorkspaceLabel, error) {
-	rows, err := s.roDB().Query(`SELECT id, name, color, seq FROM workspace_labels ORDER BY name ASC`)
+	var gen uint64
+	if s.cache != nil {
+		if list, ok, g := s.cache.getLabels(); ok {
+			return list, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listLabels != nil {
+		rows, err = s.stmts.listLabels.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT id, name, color, seq FROM workspace_labels ORDER BY name ASC`)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1043,7 +1081,13 @@ func (s *Store) ListLabels() ([]protocol.WorkspaceLabel, error) {
 		}
 		out = append(out, l)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setLabels(gen, out)
+	}
+	return out, nil
 }
 
 func (s *Store) DeleteLabel(id string) error {
@@ -1110,6 +1154,7 @@ func (s *Store) DeleteLabel(id string) error {
 		return err
 	}
 	if s.cache != nil {
+		s.cache.invalidateLabels()
 		for _, u := range changedWS {
 			s.cache.setWorkspace(u.w)
 		}

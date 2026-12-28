@@ -48,7 +48,7 @@ func NewRolloutCmd() *cobra.Command {
 		c.Flags().StringVar(&f.repo, "repo", ".", "A Kaji checkout, whose remote \"origin\" is followed, or the URL of a repository")
 		c.Flags().StringVar(&f.branch, "branch", "main", "The branch to follow")
 		c.Flags().StringVar(&f.target, "target", "", "How the build gets to the hosts: ssh, r2, github to publish it as the next release of Kaji, or release to require that it is signed (default: rollout.target in config.yaml, or ssh)")
-		c.Flags().StringSliceVar(&f.platforms, "platforms", nil, "What to build for the hosts, such as linux/amd64,darwin/arm64 (default: rollout.platforms in config.yaml, or the platforms this computer and the hosts have)")
+		c.Flags().StringSliceVar(&f.platforms, "platforms", nil, "What to build for the hosts, such as linux/amd64,darwin/arm64 (default: rollout.platforms in config.yaml, or the platforms this computer and the hosts have, and Linux while the cloud pool is on)")
 		c.Flags().DurationVar(&f.soak, "soak", 30*time.Second, "How long a new daemon has to stay healthy before the next host gets it")
 		c.Flags().Int64Var(&f.minFree, "min-free", rollout.DefaultMinFree, "How many GB the disk needs before a build and its tests start; below that they wait (0 never waits)")
 		c.Flags().BoolVar(&f.replacePinned, "replace-pinned", false, "Also replace a build that was selected with `kaji daemon swap`")
@@ -177,7 +177,7 @@ func rolloutDir(dir string) (string, error) {
 		return filepath.Abs(dir)
 	}
 	home, err := config.ResolveHomeDir(cmdutil.FlagHome)
-	return filepath.Join(home, "rollouts"), err
+	return rollout.DirIn(home), err
 }
 
 // withRunner runs fn with a runner for the flags, as the only one in its directory, until SIGINT or SIGTERM.
@@ -202,7 +202,10 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	if err != nil {
 		return err
 	}
-	cfg := mgr.Config().Rollout
+	all := mgr.Config()
+	cfg := all.Rollout
+	// Loading the config checked them already.
+	pool, _, _ := all.CloudPool.Resolve(all.Cloud)
 	if f.target != "" {
 		cfg.Target = f.target
 	}
@@ -254,7 +257,11 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 			log("building for all platforms, because the hosts could not be listed: %v", err)
 			return protocol.RolloutPlatforms
 		}
-		return rollout.Fleet{Dir: dir, Log: log}.Platforms(ctx, hosts)
+		platforms := rollout.Fleet{Dir: dir, Log: log}.Platforms(ctx, hosts)
+		if pool.Enabled {
+			platforms = rollout.WithCloud(platforms)
+		}
+		return platforms
 	}
 	if release, ok := target.(*rollout.Release); ok {
 		release.Bind(&src)
@@ -272,6 +279,7 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 		Head:       src.Head,
 		Fetch:      src.Fetch,
 		Build:      src.Build,
+		Room:       src.Room,
 		Target:     target,
 		Changes:    src.Changes,
 		Repository: src.Repository(),

@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -110,11 +111,94 @@ func HostGroupsPhone(t *testing.T) {
 	app.Settle()
 	app.Screenshot("host-groups/phone")
 
+	active := fixture.ReadState(app, st.ActiveHostID.GetUntracked)
 	app.Press("id:sidebar-host-toggle-build")
 	app.WaitForGone("id:host-ws-row-build-"+ids[0], 3*time.Second)
 	app.Press("id:sidebar-host-new-build")
 	app.WaitFor("id:compose", 15*time.Second)
-	if host := fixture.ReadState(app, st.ActiveHostID.GetUntracked); host != "build" {
+	// The page sends to that computer, and the app stays with the one it is connected to.
+	app.WaitFor("id:compose-host >> text:Build Server", 15*time.Second)
+	if host := fixture.ReadState(app, st.ActiveHostID.GetUntracked); host != active {
+		t.Fatalf("the app went from %q to %q", active, host)
+	}
+}
+
+// LinkedHostsPhone has a phone that is paired with one computer list on its Spaces page also the workspaces of those that only this computer is linked to, count them, and open them. With many computers, one where a session works is open and the others show their name.
+func LinkedHostsPhone(t *testing.T) {
+	local := fixture.StartTestDaemon(t)
+	owner := fixture.DialTestDaemon(t, local)
+	create := func(d *server.Daemon, title string, works bool) string {
+		req := protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: title}
+		if works {
+			req.InitialSession, req.InitialPrompt = &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default"}, "Run shell verification with permission"
+		}
+		res, err := fixture.DialTestDaemon(t, d).CreateWorkspace(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Workspace.ID
+	}
+	create(local, "Fix the login", false)
+	links, workspaces := map[string]string{}, map[string]string{}
+	for _, name := range []string{"Node", "Attic", "Studio"} {
+		d := fixture.StartTestDaemon(t)
+		workspaces[name] = create(d, "Work on "+name, name == "Node")
+		h, err := owner.AddHubHost(t.Context(), protocol.ConnectedHost{Name: name, URL: d.WSURL()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		links[name] = h.ID
+	}
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: local.WSURL(), SkipFirstRun: true})
+		return fixture.RootOf(cx, st)
+	}, fixture.EnglishStorage(nil), nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	row := func(name string) string { return "id:host-ws-row-" + links[name] + "-" + workspaces[name] }
+	fixture.PressMobileTab(app, "tab-spaces")
+	for name := range links {
+		app.WaitFor("id:sidebar-host-"+links[name], 15*time.Second)
+	}
+	app.WaitFor(row("Node"), 15*time.Second)
+	app.WaitFor("id:spaces-view-all >> text:4", 5*time.Second)
+	if app.Exists(row("Attic")) || app.Exists(row("Studio")) {
+		t.Error("a computer where nothing goes on is open among many")
+	}
+	app.Settle()
+	app.Screenshot("host-groups/phone-linked")
+
+	app.Press("id:sidebar-host-toggle-" + links["Node"])
+	app.WaitForGone(row("Node"), 3*time.Second)
+	app.Press("id:sidebar-host-toggle-" + links["Studio"])
+	app.WaitFor(row("Studio"), 3*time.Second)
+	app.Settle()
+	app.Press(row("Studio"))
+	app.WaitUntil(20*time.Second, func() bool {
+		return fixture.ReadState(app, st.ActiveHostID.GetUntracked) == links["Studio"] && fixture.ReadState(app, st.SelectedWorkspaceID.GetUntracked) == workspaces["Studio"]
+	})
+	if saved := fixture.ReadState(app, st.Hosts.GetUntracked); slices.ContainsFunc(saved, func(h state.HostEntry) bool { return h.ID == links["Studio"] }) {
+		t.Error("the linked computer was saved")
+	}
+}
+
+// LinkedHostNewSessionPhone starts a session on a computer that the phone reaches only through the one it is paired with.
+func LinkedHostNewSessionPhone(t *testing.T) {
+	local, node := fixture.StartTestDaemon(t), fixture.StartTestDaemon(t)
+	link, err := fixture.DialTestDaemon(t, local).AddHubHost(t.Context(), protocol.ConnectedHost{Name: "Node", URL: node.WSURL()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: local.WSURL(), SkipFirstRun: true})
+		return fixture.RootOf(cx, st)
+	}, fixture.EnglishStorage(nil), nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	fixture.PressMobileTab(app, "tab-spaces")
+	app.WaitFor("id:sidebar-host-new-"+link.ID, 15*time.Second)
+	app.Settle()
+	app.Press("id:sidebar-host-new-" + link.ID)
+	app.WaitFor("id:compose", 15*time.Second)
+	if host := fixture.ReadState(app, st.ActiveHostID.GetUntracked); host != link.ID {
 		t.Fatalf("the session starts on %q", host)
 	}
 }

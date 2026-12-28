@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -24,24 +25,54 @@ type sessionHit struct {
 	updated                       time.Time
 }
 
+type shortcutSortKey struct {
+	idx  int
+	sec  int64
+	nsec int32
+}
+
+type shortcutSessionsScratch struct {
+	names map[string]string
+	first map[string]int
+	rows  []shortcutSession
+	keys  []shortcutSortKey
+}
+
+var shortcutSessionsPool = sync.Pool{
+	New: func() any {
+		return &shortcutSessionsScratch{
+			names: make(map[string]string, 128),
+			first: make(map[string]int, 256),
+		}
+	},
+}
+
 // Start from the filtered sections so a session cannot reveal a workspace hidden by a label or source filter.
 func matchingSessions(query string, sections []state.SidebarSection, sessions []protocol.SessionSnapshot) []sessionHit {
 	matcher := state.NewSearchMatcher(query)
 	if matcher.Empty() {
 		return nil
 	}
-	workspaces := make(map[string]string)
-	for _, section := range sections {
-		for _, w := range section.Workspaces {
-			workspaces[w.ID] = w.Title
+	totalWS := 0
+	for i := range sections {
+		totalWS += len(sections[i].Workspaces)
+	}
+	workspaces := make(map[string]string, totalWS)
+	for i := range sections {
+		ws := sections[i].Workspaces
+		for j := range ws {
+			workspaces[ws[j].ID] = ws[j].Title
 		}
 	}
 	terms := state.SearchTerms(query)
 	var hits []sessionHit
 	for i := range sessions {
 		s := &sessions[i]
+		if s.Archived {
+			continue
+		}
 		workspace, visible := workspaces[s.WorkspaceID]
-		if !visible || s.Archived || !matcher.MatchesSession(s) {
+		if !visible || !matcher.MatchesSession(s) {
 			continue
 		}
 		title := strings.TrimSpace(s.Title)
@@ -50,16 +81,17 @@ func matchingSessions(query string, sections []state.SidebarSection, sessions []
 		}
 		hit := sessionHit{id: s.ID, title: title, workspace: workspace, updated: s.UpdatedAt}
 		if !matcher.Matches(title) {
-			for _, text := range []string{s.LastUserText, s.LastAssistantText} {
-				if matcher.Matches(text) {
-					hit.excerpt = protocol.SearchSnippet(text, terms, 56)
-					break
-				}
+			if matcher.Matches(s.LastUserText) {
+				hit.excerpt = protocol.SearchSnippet(s.LastUserText, terms, 56)
+			} else if matcher.Matches(s.LastAssistantText) {
+				hit.excerpt = protocol.SearchSnippet(s.LastAssistantText, terms, 56)
 			}
 		}
 		hits = append(hits, hit)
 	}
-	slices.SortStableFunc(hits, func(a, b sessionHit) int { return b.updated.Compare(a.updated) })
+	if len(hits) > 1 {
+		slices.SortStableFunc(hits, func(a, b sessionHit) int { return b.updated.Compare(a.updated) })
+	}
 	return hits
 }
 
@@ -151,8 +183,10 @@ func sessionResults(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]
 
 type shortcutSession struct {
 	id, title, workspace, workspaceID, bucket string
-	updated                                   time.Time
-	qualify                                   bool
+	// place is the state whose group holds the row, which is the one it had when the sidebar was frozen.
+	place   string
+	updated time.Time
+	qualify bool
 }
 
 func (s shortcutSession) caption() string {
@@ -164,18 +198,39 @@ func (s shortcutSession) caption() string {
 
 // Derive both groups from the visible workspaces so project, label and source filters also apply to shortcuts.
 func shortcutSessions(sections []state.SidebarSection, sessions []protocol.SessionSnapshot) []shortcutSession {
-	names := make(map[string]string)
-	for _, sec := range sections {
-		for _, w := range sec.Workspaces {
-			names[w.ID] = w.Title
+	if len(sections) == 0 || len(sessions) == 0 {
+		return nil
+	}
+	sc := shortcutSessionsPool.Get().(*shortcutSessionsScratch)
+	defer func() {
+		clear(sc.names)
+		clear(sc.first)
+		clear(sc.rows)
+		sc.rows = sc.rows[:0]
+		sc.keys = sc.keys[:0]
+		shortcutSessionsPool.Put(sc)
+	}()
+
+	names := sc.names
+	for i := range sections {
+		ws := sections[i].Workspaces
+		for j := range ws {
+			names[ws[j].ID] = ws[j].Title
 		}
 	}
-	var rows []shortcutSession
-	first := make(map[string]int)
+	if len(names) == 0 {
+		return nil
+	}
+	first := sc.first
+	rows := sc.rows[:0]
+	keys := sc.keys[:0]
 	for i := range sessions {
 		s := &sessions[i]
+		if s.Archived || s.SideChatOf != "" || s.ParentSessionID != "" {
+			continue
+		}
 		name, ok := names[s.WorkspaceID]
-		if !ok || s.Archived || s.SideChatOf != "" || s.ParentSessionID != "" {
+		if !ok {
 			continue
 		}
 		title := strings.TrimSpace(s.Title)
@@ -185,17 +240,108 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 		if title == "" {
 			continue
 		}
-		row := shortcutSession{id: s.ID, title: title, workspace: name, workspaceID: s.WorkspaceID, bucket: protocol.SessionStateBucket(*s), updated: s.UpdatedAt}
-		if index, ok := first[title]; !ok {
-			first[title] = len(rows)
-		} else if rows[index].qualify || rows[index].workspace != name {
-			rows[index].qualify = true
+		idx := len(rows)
+		bucket := protocol.SessionStateBucket(*s)
+		row := shortcutSession{id: s.ID, title: title, workspace: name, workspaceID: s.WorkspaceID, bucket: bucket, place: bucket, updated: s.UpdatedAt}
+		if prev, seen := first[title]; !seen {
+			first[title] = idx
+		} else if rows[prev].qualify || rows[prev].workspace != name {
+			rows[prev].qualify = true
 			row.qualify = true
 		}
 		rows = append(rows, row)
+		t := s.UpdatedAt
+		keys = append(keys, shortcutSortKey{idx: idx, sec: t.Unix(), nsec: int32(t.Nanosecond())})
 	}
-	slices.SortStableFunc(rows, func(a, b shortcutSession) int { return b.updated.Compare(a.updated) })
-	return rows
+	sc.rows = rows
+	sc.keys = keys
+	if len(rows) == 0 {
+		return nil
+	}
+	// Sort compact 16-byte timestamp keys instead of swapping 112-byte shortcutSession structs.
+	if len(keys) > 1 {
+		slices.SortStableFunc(keys, func(a, b shortcutSortKey) int {
+			if a.sec != b.sec {
+				if b.sec < a.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if b.nsec < a.nsec {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
+	}
+	out := make([]shortcutSession, len(keys))
+	for i, k := range keys {
+		out[i] = rows[k.idx]
+	}
+	return out
+}
+
+const (
+	shortcutGroupAttention = iota
+	shortcutGroupPinned
+	shortcutGroupRunning
+	shortcutGroupRecent
+	shortcutGroupCount
+)
+
+func shortcutGroupSlot(bucket string, pinned bool) int {
+	switch {
+	case bucket == protocol.BucketNeedsInput || bucket == protocol.BucketFailed:
+		return shortcutGroupAttention
+	case pinned:
+		return shortcutGroupPinned
+	case bucket == protocol.BucketRunning:
+		return shortcutGroupRunning
+	default:
+		return shortcutGroupRecent
+	}
+}
+
+func groupShortcutSessions(all []shortcutSession, pinned map[string]bool) [shortcutGroupCount][]shortcutSession {
+	var out [shortcutGroupCount][]shortcutSession
+	if len(all) == 0 {
+		return out
+	}
+	var counts [shortcutGroupCount]int
+	for i := range all {
+		counts[shortcutGroupSlot(all[i].place, pinned[all[i].id])]++
+	}
+	slab := make([]shortcutSession, len(all))
+	off := 0
+	for slot, n := range counts {
+		if n > 0 {
+			out[slot] = slab[off : off : off+n]
+			off += n
+		}
+	}
+	for i := range all {
+		slot := shortcutGroupSlot(all[i].place, pinned[all[i].id])
+		out[slot] = append(out[slot], all[i])
+	}
+	return out
+}
+
+// holdShortcuts gives the rows of fresh the order and the groups they have in held, as state.FreezeLayout does for workspaces: they show their fresh data, those that are gone leave, and new ones wait.
+func holdShortcuts(fresh, held []shortcutSession) []shortcutSession {
+	byID := make(map[string]shortcutSession, len(fresh))
+	for _, s := range fresh {
+		byID[s.id] = s
+	}
+	out := make([]shortcutSession, 0, len(held))
+	for _, was := range held {
+		if s, ok := byID[was.id]; ok {
+			s.place = was.place
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]sessionPin], rows func() []shortcutSession, searching func() bool, now func() time.Time, dismiss func()) core.Node {
@@ -208,27 +354,28 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 		colors := ui.ColorsOf(cx)
 		pinned := core.NewMemoFunc(cx, func() map[string]bool {
 			host := app.ActiveHostID.Get()
-			ids := make(map[string]bool)
-			for _, pin := range pins.Get() {
+			list := pins.Get()
+			if len(list) == 0 {
+				return nil
+			}
+			ids := make(map[string]bool, len(list))
+			for _, pin := range list {
 				if pin.Host == host {
 					ids[pin.Session] = true
 				}
 			}
 			return ids
 		}, maps.Equal)
-		group := func(key string, title func(*core.Scope) string, icon func() *core.SVG) core.Node {
+		// Partition shortcut sessions across all four buckets in a single pass with one flat backing slab.
+		grouped := core.NewMemoFunc(cx, func() [shortcutGroupCount][]shortcutSession {
+			return groupShortcutSessions(rows(), pinned.Get())
+		}, equalShortcutGroups)
+		group := func(slot int, key string, title func(*core.Scope) string, icon func() *core.SVG) core.Node {
 			collapsed := func() bool { return app.Shell.SectionCollapsed("sessions:" + key) }
 			limit := core.NewSignal(cx, 3)
 			items := core.NewMemoFunc(cx, func() []shortcutSession {
-				var out []shortcutSession
-				ids := pinned.Get()
-				for _, s := range rows() {
-					if shortcutGroup(s.bucket, ids[s.id]) == key {
-						out = append(out, s)
-					}
-				}
-				return out
-			}, slices.Equal)
+				return grouped.Get()[slot]
+			}, equalShortcutSessions)
 			label := func() string { return title(cx) }
 			return core.Show{When: func() bool { return len(items.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Top: 5, Bottom: 5}}, Children: []core.Node{
@@ -248,7 +395,7 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 						}},
 					core.Show{When: func() bool { return !collapsed() }, Then: func(cx *core.Scope) core.Node {
 						return core.Group{
-							core.Each(func() []shortcutSession { list := items.Get(); return list[:min(limit.Get(), len(list))] }, func(row shortcutSession) string { return row.id }, func(cx *core.Scope, item func() shortcutSession, _ func() int) core.Node {
+							core.EachFunc(func() []shortcutSession { list := items.Get(); return list[:min(limit.Get(), len(list))] }, func(row shortcutSession) string { return row.id }, equalShortcutSession, func(cx *core.Scope, item func() shortcutSession, _ func() int) core.Node {
 								return shortcutRow(cx, app, pins, item, now, dismiss, "sidebar-quick-", "sidebar-actions-")
 							}),
 							core.Show{When: func() bool { return len(items.Get()) > limit.Get() }, Then: func(cx *core.Scope) core.Node {
@@ -265,30 +412,16 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 			}}
 		}
 		return core.Group{
-			group("attention", locales.SessionStatusAttention, lucide.Inbox),
-			group("pinned", locales.ShellPinned, lucide.Pin),
-			group("running", locales.SessionStatusRunning, lucide.Activity),
-			group("recent", locales.PaletteRecent, lucide.Clock3),
+			group(shortcutGroupAttention, "attention", locales.SessionStatusAttention, lucide.Inbox),
+			group(shortcutGroupPinned, "pinned", locales.ShellPinned, lucide.Pin),
+			group(shortcutGroupRunning, "running", locales.SessionStatusRunning, lucide.Activity),
+			group(shortcutGroupRecent, "recent", locales.PaletteRecent, lucide.Clock3),
 		}
 	}}
 }
 
 // A host can reuse another host's session IDs. Keep pins local to this desktop and that host.
 type sessionPin struct{ Host, Session string }
-
-// A request for input must surface even when a conversation is pinned.
-func shortcutGroup(bucket string, pinned bool) string {
-	switch {
-	case bucket == protocol.BucketNeedsInput || bucket == protocol.BucketFailed:
-		return "attention"
-	case pinned:
-		return "pinned"
-	case bucket == protocol.BucketRunning:
-		return "running"
-	default:
-		return "recent"
-	}
-}
 
 func sessionActions(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]sessionPin], id string) []core.Node {
 	pin := func() sessionPin { return sessionPin{app.ActiveHostID.Get(), id} }

@@ -24,6 +24,8 @@ const (
 	MsgRemoteDesktopVideoResp = "remote_desktop.video.response"
 	// MsgRemoteDesktopInput is fire-and-forget: inputs are applied in the order they arrive, and a failure comes back in the next frame's InputError.
 	MsgRemoteDesktopInput = "remote_desktop.input"
+	// MsgRemoteDesktopUnlockAnswered is fire-and-forget: the client gave the locked computer the account it asked for in a video session, which the daemon does not see. Once the computer is unlocked, the daemon locks it again after the last viewer.
+	MsgRemoteDesktopUnlockAnswered = "remote_desktop.unlock_answered"
 	// MsgRemoteDesktopSessionsEvent tells every client who is controlling the machine now, so the host's own app can show it.
 	MsgRemoteDesktopSessionsEvent = "remote_desktop.sessions"
 )
@@ -78,6 +80,8 @@ type RemoteDisplay struct {
 	Primary bool    `json:"primary,omitempty"`
 	// Name is what a device is called; the machine's own displays have none.
 	Name string `json:"name,omitempty"`
+	// Buttons are the buttons the device has, such as RemoteDeviceHome.
+	Buttons []string `json:"buttons,omitempty"`
 }
 
 // FirstDeviceDisplayID is the least RemoteDisplay.ID of a device: a phone, tablet or emulator attached to the machine, which is shown and operated as a display of its own. X and Y are 0 and the size is in the device's pixels.
@@ -111,6 +115,8 @@ type RemoteDesktopStatus struct {
 	Sessions         []RemoteDesktopSession `json:"sessions,omitempty"`
 	// KnowsApps is set where the daemon can tell which app a session would act in, which DaemonConfig.ComputerUseAsks needs.
 	KnowsApps bool `json:"knowsApps,omitempty"`
+	// CanLockAgain is set where the daemon can lock the computer, which DaemonConfig.RemoteDesktopStaysUnlocked keeps it from.
+	CanLockAgain bool `json:"canLockAgain,omitempty"`
 	// Apps are DaemonConfig.ComputerUseApps.
 	Apps []ComputerApp `json:"apps,omitempty"`
 }

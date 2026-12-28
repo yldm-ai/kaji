@@ -197,3 +197,35 @@ func BenchmarkExplorerSelectSwitch300(b *testing.B) {
 		app.Settle()
 	}
 }
+
+// BenchmarkExplorerNoopListingRefresh300 measures reactive update cost when connection flips or workspace files refresh with unchanged rows across 300 files.
+func BenchmarkExplorerNoopListingRefresh300(b *testing.B) {
+	files := make([]protocol.FileEntry, 300)
+	for i := range files {
+		files[i] = protocol.FileEntry{
+			Name: fmt.Sprintf("file_%03d.go", i),
+			Path: fmt.Sprintf("file_%03d.go", i),
+		}
+	}
+	var s *state.AppState
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Main", Cwd: "/repo"}})
+		s.SelectedWorkspaceID.Set("ws-1")
+		s.WorkspaceFiles.Set(files)
+		s.ConnStatus.Set("connected")
+		return View{App: s, FullWidth: true}
+	}, nsgotest.Size(300, 900), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		st := "connected"
+		if i%2 == 1 {
+			st = "disconnected"
+		}
+		app.Post(func() { s.ConnStatus.Set(st) })
+		app.Settle()
+	}
+}

@@ -46,7 +46,11 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 			query.Set("")
 			sessionID.Set(app.SelectedSessionID.GetUntracked())
 			workspaceID.Set(app.SelectedWorkspaceID.GetUntracked())
-			provider.Set(app.Chat.Preferences.Get().Provider)
+			if app.Bots.BotSessions() {
+				provider.Set("")
+			} else {
+				provider.Set(app.Chat.Preferences.Get().Provider)
+			}
 			if hosts := sh.HostsByRecent(); len(hosts) > 0 && hosts[0].ID != app.ActiveHostID.GetUntracked() && hosts[0].ID == sh.LastHost.Get() {
 				sh.SelectHost(hosts[0].ID)
 			}
@@ -108,7 +112,14 @@ func shareTargetDialog(cx *core.Scope, app *state.AppState) core.Node {
 		t := state.ShareTarget{HostID: app.ActiveHostID.GetUntracked()}
 		if target.GetUntracked() == formdata.ShareTargetNew {
 			t.WorkspaceID = core.Untracked(cx, effectiveWorkspace)
-			t.Provider = provider.GetUntracked()
+			if core.Untracked(cx, app.Bots.BotSessions) {
+				t.BotID = core.Untracked(cx, func() string { return formdata.ShareProvider(app, provider) })
+				if t.BotID == "" {
+					t.BotID = protocol.PrimaryBotTarget
+				}
+			} else {
+				t.Provider = provider.GetUntracked()
+			}
 		} else {
 			t.SessionID = sessionID.GetUntracked()
 		}
@@ -265,7 +276,12 @@ func shareNewSessionFields(cx *core.Scope, app *state.AppState, workspaceID *cor
 					OnChange:    workspaceID.Set,
 					OptionsFunc: func() []ui.Option[string] { return formdata.ShareWorkspaces(app) },
 				}),
-			formdata.ModalField(cx, func() string { return locales.ComposerProvider(cx) }, "",
+			formdata.ModalField(cx, func() string {
+				if app.Bots.BotSessions() {
+					return locales.BotsSectionTitle(cx)
+				}
+				return locales.ComposerProvider(cx)
+			}, "",
 				motion.Select[string]{
 					TestID:      "share-provider",
 					Value:       func() string { return formdata.ShareProvider(app, provider) },

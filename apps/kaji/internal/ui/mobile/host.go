@@ -107,7 +107,7 @@ func hostStatus(cx *core.Scope, app *state.AppState, node func() state.Node) cor
 	)
 }
 
-// hostAction is what moves work forward on this computer: a session on the current one, which is dialed again first when it does not answer, or going to another one. One that is only linked opens through the current one.
+// hostAction is what moves work forward on this computer: a session on it. The current one is dialed again first when it does not answer. The app stays connected where it is.
 func hostAction(cx *core.Scope, app *state.AppState, node func() state.Node) core.Node {
 	current := func() bool { return node().ID == app.ActiveHostID.Get() }
 	known := func() bool { _, ok := computer(app, node().ID); return ok }
@@ -116,7 +116,10 @@ func hostAction(cx *core.Scope, app *state.AppState, node func() state.Node) cor
 	}
 	return core.Show{When: current, Then: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return phone.Online(app) }, Then: func(cx *core.Scope) core.Node {
-			return button(phone.Button{TestID: "host-start", Kind: phone.Primary, Icon: lucide.SquarePen, Text: func() string { return locales.PhHostStart(cx) }, OnPress: func() { navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{}) }})
+			return button(phone.Button{TestID: "host-start", Kind: phone.Primary, Icon: lucide.SquarePen, Text: func() string { return locales.PhHostStart(cx) }, OnPress: func() {
+				app.Home.SendTo(core.Untracked(cx, node).ServerID)
+				navigation.Of(app.Shell).OpenCompose(navigation.ComposeTarget{})
+			}})
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: app.ActiveHostNeedsPairing, Then: func(cx *core.Scope) core.Node {
 				return button(phone.Button{TestID: "host-pair", Kind: phone.Primary, Icon: lucide.Link, Text: func() string { return locales.PhonePairAgain(cx) }, OnPress: app.OpenAddHost})
@@ -125,13 +128,9 @@ func hostAction(cx *core.Scope, app *state.AppState, node func() state.Node) cor
 			}}
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
-		return core.Show{When: known, Then: func(cx *core.Scope) core.Node {
-			return button(phone.Button{TestID: "host-switch", Kind: phone.Primary, Icon: lucide.ArrowLeftRight, Text: func() string { return locales.PhHostSwitch(cx) }, OnPress: func() {
-				cx.Untrack(func() {
-					if h, ok := computer(app, node().ID); ok {
-						hostview.Connect(app, h)
-					}
-				})
+		return core.Show{When: func() bool { return known() && hostOnline(node()) }, Then: func(cx *core.Scope) core.Node {
+			return button(phone.Button{TestID: "host-start", Kind: phone.Primary, Icon: lucide.SquarePen, Text: func() string { return locales.PhHostStart(cx) }, OnPress: func() {
+				app.StartWorkOn(core.Untracked(cx, node).ID)
 			}})
 		}}
 	}}

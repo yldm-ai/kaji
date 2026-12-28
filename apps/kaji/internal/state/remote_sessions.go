@@ -68,6 +68,9 @@ type RemoteHost struct {
 	Status     RemoteHostStatus
 	Workspaces []protocol.Workspace
 	Sessions   []protocol.SessionSnapshot
+	// Projects are its projects, listed less often than the rest (projectsDue). ProjectsFetched is when that was.
+	Projects        []protocol.Project
+	ProjectsFetched time.Time
 	// Alerts are its schedules and workflows that need the user, read on their own (pollRemoteAlerts).
 	Alerts []protocol.AutomationAlert
 	// Fetched is when the last list arrived.
@@ -335,12 +338,14 @@ func (s *AppState) updateRemoteHost(id string, edit func(h *RemoteHost)) {
 
 // pollRemoteHost lists a connected host's workspaces and sessions through the daemon that is linked to it, unless a list of it is already running. A failure marks that host offline and leaves the others alone.
 func (s *AppState) pollRemoteHost(id string) {
-	cl := s.linkClient(s.RemoteSessions.GetUntracked()[id])
+	host := s.RemoteSessions.GetUntracked()[id]
+	cl := s.linkClient(host)
 	if cl == nil || s.remoteSessions.inFlight[id] {
 		return
 	}
+	asked := s.Scope.Now()
 	s.remoteSessions.inFlight[id] = true
-	s.remoteSessions.tried[id] = s.Scope.Now()
+	s.remoteSessions.tried[id] = asked
 	known := slices.Clone(s.remoteSessions.answers[id])
 	known = slices.DeleteFunc(known, func(a *remoteAnswer) bool { return !a.through })
 	go func() {
@@ -348,10 +353,13 @@ func (s *AppState) pollRemoteHost(id string) {
 		defer cancel()
 		var workspaces []protocol.Workspace
 		var sessions []protocol.SessionSnapshot
+		var projects []protocol.Project
 		err := cl.RouteCall(ctx, id, protocol.MsgFetchWorkspacesReq, map[string]bool{"includeArchived": false}, &workspaces)
 		if err == nil {
 			err = cl.RouteCall(ctx, id, protocol.MsgFetchSessionsReq, map[string]any{"includeArchived": false}, &sessions)
 		}
+		// The lists above are good without the projects, which the next poll asks for again.
+		listed := err == nil && host.projectsDue(workspaces, asked) && cl.RouteCall(ctx, id, protocol.MsgProjectListReq, nil, &projects) == nil
 		s.Scope.Post(func() {
 			delete(s.remoteSessions.inFlight, id)
 			answers := s.remoteSessions.answers[id]
@@ -375,6 +383,9 @@ func (s *AppState) pollRemoteHost(id string) {
 				}
 				h.Workspaces, h.Sessions, h.Fetched = workspaces, sessions, now
 				h.Status = remoteHostStatus(true, false, now, now)
+				if listed {
+					h.Projects, h.ProjectsFetched = projects, now
+				}
 			})
 			if err == nil && (was.Fetched.IsZero() || was.Status != RemoteOnline) {
 				s.Home.hostLoaded(id)
@@ -396,7 +407,7 @@ func (s *AppState) setSavedRemoteHost(h RemoteHost, workspaces []protocol.Worksp
 	h.Status, h.Fetched = RemoteOnline, s.Scope.Now()
 	h.Workspaces, h.Sessions = workspaces, sessions
 	next := cloneRemoteHosts(s.RemoteSessions.GetUntracked())
-	h.Alerts = next[h.ID].Alerts
+	h.Alerts, h.Projects, h.ProjectsFetched = next[h.ID].Alerts, next[h.ID].Projects, next[h.ID].ProjectsFetched
 	next[h.ID] = h
 	s.RemoteSessions.Set(next)
 	s.Home.hostLoaded(h.ID)

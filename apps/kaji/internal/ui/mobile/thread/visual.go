@@ -5,6 +5,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -17,7 +18,7 @@ import (
 func (t *phoneThread) visual(cx *core.Scope, row protocol.TimelineRow) core.Node {
 	item := row.Item
 	colors, v := t.colors, workspace.NewVisual(cx, t.App, row)
-	expanded := core.NewSignal(cx, false)
+	expanded, sharing := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	posted := func(data string) {
 		if v.Posted(data) {
 			expanded.Set(false)
@@ -45,13 +46,23 @@ func (t *phoneThread) visual(cx *core.Scope, row protocol.TimelineRow) core.Node
 		}},
 		phone.Sheet{TestID: "visual-expanded-" + id, Open: expanded.Get, OnClose: func() { expanded.Set(false) }, Title: title, Fill: true,
 			Trailing: core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.NoShrink}, Children: []core.Node{
+				core.Show{When: v.CanShare, Then: func(cx *core.Scope) core.Node {
+					return phone.IconButton{TestID: "visual-share-" + id, Icon: lucide.Share2, Size: 20, Label: reviewdata.Saying(cx, locales.VisualShare), OnPress: func() {
+						// One sheet at a time.
+						expanded.Set(false)
+						sharing.Set(true)
+					}}
+				}},
 				phone.IconButton{TestID: "visual-copy-" + id, Icon: lucide.Copy, Size: 20, Label: reviewdata.Saying(cx, locales.VisualCopyHtml), OnPress: v.Copy},
 				phone.IconButton{TestID: "visual-save-" + id, Icon: lucide.Download, Size: 20, Label: reviewdata.Saying(cx, locales.VisualSaveAs), OnPress: v.Save},
 			}},
 			Children: []core.Node{core.Show{When: v.Shows, Then: func(cx *core.Scope) core.Node {
 				return workspace.VisualWebView(cx, "visual-expanded-webview-"+id, v.Page.Get, func() core.Style { return phone.Fill }, posted)
 			}}}},
-		ui.AlertDialog{TestID: "visual-link-dialog-" + id, Open: func() bool { return v.Link.Get() != "" }, TitleFunc: reviewdata.Saying(cx, locales.VisualOpenLinkTitle), DescriptionFunc: v.Link.Get, OnOpenChange: func(open bool, _ base.Reason) {
+		core.Show{When: sharing.Get, Then: func(cx *core.Scope) core.Node {
+			return visualShareSheet(cx, v.ShareForm(cx), func() { sharing.Set(false) })
+		}},
+		motion.AlertDialog{TestID: "visual-link-dialog-" + id, Open: func() bool { return v.Link.Get() != "" }, TitleFunc: reviewdata.Saying(cx, locales.VisualOpenLinkTitle), DescriptionFunc: v.Link.Get, OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
 				v.Link.Set("")
 			}

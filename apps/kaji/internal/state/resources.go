@@ -56,12 +56,16 @@ type ResourcesState struct {
 
 	UsageTab *core.Signal[string]
 	// History is the Usage screen's History tab.
-	History     *UsageHistoryState
+	History *UsageHistoryState
+	// Fleet is which computers the usage page is about.
+	Fleet       *UsageFleet
 	Snapshot    *core.Signal[*protocol.ResourcesSnapshot]
 	SnapshotErr *core.Signal[string]
 	Sort        *core.Signal[string]
 	// EndTarget is the process tree the End confirmation asks about; nil when closed.
 	EndTarget *core.Signal[*protocol.ResourceUsage]
+	// endHost is the computer EndTarget runs on, as UsageFleet.Host names it.
+	endHost string
 
 	Machines *core.Signal[map[string]HostMachine]
 }
@@ -73,6 +77,7 @@ func newResourcesState(cx *core.Scope, app *AppState) *ResourcesState {
 		Dismissal:   core.NewPersisted(cx, "kaji.hostPressureDismissal", PressureDismissal{}, core.PersistOptions{}),
 		UsageTab:    core.NewSignal(cx, UsageTabQuotas),
 		History:     newUsageHistoryState(cx, app),
+		Fleet:       newUsageFleet(cx, app),
 		Snapshot:    core.NewSignal(cx, (*protocol.ResourcesSnapshot)(nil)),
 		SnapshotErr: core.NewSignal(cx, ""),
 		Sort:        core.NewSignal(cx, ResourceSortMemory),
@@ -145,18 +150,26 @@ func (r *ResourcesState) loadPressure(cl *client.Client) {
 	}()
 }
 
-// RefreshSnapshot loads the active host's resource snapshot for the Resources tab.
+// RefreshSnapshot loads what runs on the computer that the usage page is about for the Resources tab, or how busy each is when it is about all of them.
 func (r *ResourcesState) RefreshSnapshot() {
-	cl := r.app.Client()
-	if cl == nil {
+	host := core.Untracked(r.app.Scope, r.Fleet.Shown)
+	if host == UsageAllHosts {
+		r.Fleet.refreshMachines()
 		return
 	}
+	sources, _ := r.app.usageSources(host)
+	if len(sources) == 0 {
+		return
+	}
+	cl := r.app.Client()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		snap, err := cl.ResourcesSnapshot(ctx)
+		var snap protocol.ResourcesSnapshot
+		err := sources[0].call(15*time.Second, func(ctx context.Context, cl *client.Client) (err error) {
+			snap, err = cl.ResourcesSnapshot(ctx)
+			return err
+		})
 		r.app.Scope.Post(func() {
-			if r.app.Client() != cl {
+			if r.app.Client() != cl || r.Fleet.Shown() != host {
 				return
 			}
 			if err != nil {
@@ -165,13 +178,21 @@ func (r *ResourcesState) RefreshSnapshot() {
 			}
 			r.SnapshotErr.Set("")
 			r.Snapshot.Set(&snap)
-			r.Pressure.Set(snap.Pressure)
+			if host == "" {
+				r.Pressure.Set(snap.Pressure)
+			}
 		})
 	}()
 }
 
-// ConfirmEnd asks before ending a process tree.
+// ConfirmEnd asks before ending a process tree of the active computer.
 func (r *ResourcesState) ConfirmEnd(u protocol.ResourceUsage) {
+	r.ConfirmEndOn("", u)
+}
+
+// ConfirmEndOn asks before ending a process tree of host, which UsageFleet.Host describes.
+func (r *ResourcesState) ConfirmEndOn(host string, u protocol.ResourceUsage) {
+	r.endHost = host
 	r.EndTarget.Set(&u)
 }
 
@@ -179,14 +200,12 @@ func (r *ResourcesState) ConfirmEnd(u protocol.ResourceUsage) {
 func (r *ResourcesState) End() {
 	u := r.EndTarget.GetUntracked()
 	r.EndTarget.Set(nil)
-	cl := r.app.Client()
-	if u == nil || cl == nil {
+	sources, _ := r.app.usageSources(r.endHost)
+	if u == nil || len(sources) == 0 {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		err := cl.EndResource(ctx, *u)
+		err := sources[0].call(15*time.Second, func(ctx context.Context, cl *client.Client) error { return cl.EndResource(ctx, *u) })
 		r.app.Scope.Post(func() {
 			if err != nil {
 				r.app.NotifyError(err.Error())

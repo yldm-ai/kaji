@@ -367,6 +367,7 @@ func AllScreensVisualAcceptance(t *testing.T) {
 			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.activeNav":  `{"version":0,"value":"home"}`,
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))

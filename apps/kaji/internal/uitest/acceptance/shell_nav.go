@@ -98,6 +98,8 @@ func AcceptShellNavigation(t *testing.T) {
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == otherID && !st.HomeShown() })
 	app.Key("mod+8")
 	app.WaitFor("id:home-surface", 3*time.Second)
+	// Sooner, the press would be the second one of a double click, which asks for a name.
+	app.Advance(time.Second)
 	app.Press("id:ws-row-" + otherID)
 	app.WaitFor("id:workspace-surface", 3*time.Second)
 

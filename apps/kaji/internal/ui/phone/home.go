@@ -28,6 +28,7 @@ func Halves(cx *core.Scope, children ...core.Node) core.Node {
 
 // Switch is on or off, in the size the compact layout draws on every platform.
 type Switch struct {
+	Ref      *core.Ref
 	TestID   string
 	Label    func() string
 	Checked  func() bool
@@ -41,7 +42,7 @@ func (s Switch) Render(cx *core.Scope) core.Node {
 	if ui.ReduceMotion(cx) {
 		move = core.Transition{}
 	}
-	return base.Switch{TestID: s.TestID, LabelFunc: s.Label, Checked: s.Checked, Disabled: s.Disabled, OnChange: s.OnChange,
+	return base.Switch{Ref: s.Ref, TestID: s.TestID, LabelFunc: s.Label, Checked: s.Checked, Disabled: s.Disabled, OnChange: s.OnChange,
 		Style: core.Style{Padding: core.Symmetric(8, 4), Margin: core.Symmetric(-8, -4)},
 		TrackStyleFunc: func() core.Style {
 			return track(colors, s.Checked()).Merge(core.Style{Transition: move})

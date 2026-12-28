@@ -135,7 +135,7 @@ func MobileSpaces(t *testing.T) {
 	for _, width := range []core.Points{320, 390} {
 		app.Resize(width, 844)
 		app.Settle()
-		for _, sel := range []string{"id:sidebar-search", "id:sidebar-options", "id:open-settings", "id:compose-key", "id:spaces-view-all", "id:sidebar-section-project:kaji", "id:spaces-new-kaji", row("fix"), row("search-ui"), "id:ws-tree-toggle-search", "id:ws-label-pages-backend", "id:ws-label-pages-customer"} {
+		for _, sel := range []string{"id:sidebar-search", "id:sidebar-options", "id:open-settings", "id:compose-key", "id:spaces-view-all", "id:sidebar-section-project:kaji", "id:spaces-new-kaji", row("fix"), "id:ws-history-fix", row("search-ui"), "id:ws-tree-toggle-search", "id:ws-label-pages-backend", "id:ws-label-pages-customer"} {
 			if f := app.Find(sel).WindowFrame(); f.Size.Width < 44 || f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > width+.5 {
 				t.Fatalf("%s is clipped or too small at %v: %v", sel, width, f)
 			}
@@ -200,6 +200,9 @@ func MobileSpaces(t *testing.T) {
 			t.Errorf("%s says it is chosen: %v", id, !chosen)
 		}
 	}
+	// The menu loads the seeded project's actions from the empty test daemon. Its error toast covers the selection bar on a native window.
+	fixture.ExpireToasts(app)
+	app.Settle()
 	app.Screenshot("spaces/selecting")
 	app.Press("id:btn-selection-more")
 	app.WaitFor("id:selection-label-backend", 3*time.Second)

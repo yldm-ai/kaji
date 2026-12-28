@@ -205,8 +205,8 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 
 // unwatch ends what watch began.
 func (h *eventHooks) unwatch(client *wsClient) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	h.logMu.Lock()
+	defer h.logMu.Unlock()
 	delete(h.watchers, client)
 }
 

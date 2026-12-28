@@ -33,6 +33,7 @@ type ShareDraft struct {
 
 // ShareTarget is where the share sheet sends a share: SessionID's chat, or with SessionID empty a new session of Provider in WorkspaceID, on host HostID.
 type ShareTarget struct {
+	BotID       string
 	HostID      string
 	SessionID   string
 	WorkspaceID string
@@ -230,6 +231,7 @@ func (sh *ShareInState) Send(id string, target ShareTarget, text string, keep []
 	} else {
 		cfg := app.Chat.newSessionConfig(target.Provider)
 		entry.ID = newIdempotencyKey(protocol.CreationKindSession)
+		entry.BotID = target.BotID
 		entry.WorkspaceID, entry.Config = target.WorkspaceID, &cfg
 	}
 	_ = sh.LastHost.Set(target.HostID)

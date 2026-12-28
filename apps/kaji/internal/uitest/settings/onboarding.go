@@ -185,14 +185,14 @@ func FirstRunAgent(t *testing.T) {
 	app.WaitFor("id:onboarding-project", 5*time.Second)
 	app.Press("id:onboarding-next")
 	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/GPT-6-Luna/", 5*time.Second)
-	// Read through a second connected client, then push its model selection into the open first-task form.
+	// Read through a second connected client, then push the model set up on it into the open first-task form.
 	other := fixture.DialTestDaemon(t, d)
 	app.WaitUntil(5*time.Second, func() bool {
 		prefs, err := other.SessionPreferences(t.Context())
 		return err == nil && prefs.Provider == "codex" && prefs.ProviderPreferences["codex"].Model == "gpt-6-luna"
 	})
 	model := "gpt-6.3-astra"
-	if _, err := other.UpdateSessionPreferences(t.Context(), protocol.SessionPreferenceChange{Provider: "codex", Model: &model}); err != nil {
+	if _, err := other.UpdateSessionPreferences(t.Context(), protocol.SessionPreferenceChange{Provider: "codex", Model: &model, Default: true}); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:onboarding-summary >> id:home-config-face >> text:/GPT-6.3-Astra/", 5*time.Second)
@@ -362,8 +362,8 @@ func FirstRunOnPhone(t *testing.T) {
 			}
 			d := fixture.StartTestDaemon(t)
 			app := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{}, nsgotest.Locale("ja"), nsgotest.Storage(storage))
-			app.WaitFor("id:tab-control >> text:管制室", 10*time.Second)
-			app.WaitFor("id:control-room-surface", 5*time.Second)
+			app.WaitFor("id:tab-team >> text:チーム", 10*time.Second)
+			app.WaitFor("id:team-surface", 5*time.Second)
 			app.Settle()
 			for _, over := range []string{"id:onboarding-dialog", "id:changelog-dialog"} {
 				if app.Exists(over) {

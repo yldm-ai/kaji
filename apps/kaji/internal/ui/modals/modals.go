@@ -69,6 +69,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		importSessionDialog(cx, r.App),
 		realtimeVoiceOverlay(cx, r.App),
 		workspaceRenameDialog(cx, r.App),
+		topicNameDialog(cx, r.App),
 		snoozeCustomDialog(cx, r.App),
 		sendLaterDialog(cx, r.App),
 		loopDialog(cx, r.App),

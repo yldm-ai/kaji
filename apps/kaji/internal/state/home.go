@@ -59,7 +59,7 @@ func MigrateActiveNav(raw string) (NavSection, func(*AppState)) {
 	switch nav := NavSection(raw); nav {
 	case NavHome, NavBots:
 		return NavHome, nil
-	case NavWorkspace, NavStudio, NavFleet, NavBotHub, NavProjects, NavAutomations, NavSettings:
+	case NavWorkspace, NavStudio, NavFleet, NavBotHub, NavProjects, NavPulls, NavAutomations, NavSettings:
 		return nav, nil
 	case NavPlugins:
 		return NavSettings, func(s *AppState) { s.SettingsSection.Set(SettingsPlugins) }
@@ -88,6 +88,9 @@ func LandingNav(saved string) (NavSection, func(*AppState)) {
 func (opts BootOptions) landing(saved string) (NavSection, func(*AppState)) {
 	if opts.LaunchStudio && opts.LaunchSession == nil {
 		return NavStudio, nil
+	}
+	if saved == "" && opts.LaunchSession == nil {
+		return NavBotHub, nil
 	}
 	return LandingNav(saved)
 }
@@ -721,7 +724,7 @@ type HomeState struct {
 	quick          *core.Signal[QuickAnswer]
 	QuickShown     *core.Signal[bool]
 	interaction    uint64
-	directoryReady bool
+	directoryReady *core.Signal[bool]
 	// answered is set once the active host answered, or refused, the first reading of its lists: until then empty lists say nothing about it.
 	answered           *core.Signal[bool]
 	pendingNewTaskHost string
@@ -733,6 +736,8 @@ type HomeState struct {
 	worktreeChosen bool
 	// Automatic lets the daemon choose the host of a task with its own worktree (Placed).
 	Automatic *core.Persisted[bool]
+	// target is the serverId of the host the user chose for the next task (SendTo), "" for none.
+	target *core.Signal[string]
 	// Count is how many sessions a dispatched task starts: more than one launches an arena of that many lanes.
 	Count *core.Signal[int]
 	// Config is the new session's provider, model and mode; it follows the create-session preferences until the user picks.
@@ -791,10 +796,12 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		quick:          core.NewSignal(cx, QuickAnswer{}),
 		QuickShown:     core.NewSignal(cx, false),
 		answered:       core.NewSignal(cx, false),
+		directoryReady: core.NewSignal(cx, false),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
 		Worktree:       core.NewSignal(cx, false),
 		Automatic:      core.NewPersisted(cx, "kaji.home.automatic-host", true, core.PersistOptions{}),
+		target:         core.NewSignal(cx, ""),
 		Count:          core.NewSignal(cx, 1),
 		Config:         core.NewSignalFunc(cx, protocol.SessionConfig{}, nil),
 		selected:       core.NewSignal(cx, ""),
@@ -941,9 +948,15 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	cx.Effect(func() {
 		s.Chat.Preferences.Get()
 		own := agent.Get()
+		bot := s.Bots.SessionBot()
+		single := h.Count.Get() == 1 && !h.Away()
 		cx.Untrack(func() {
 			if !h.configChosen {
-				h.Config.Set(s.StartConfig(own))
+				if bot != nil && single && !projectAgentFirst(bot, own) {
+					h.Config.Set(protocol.SessionConfig{Provider: bot.Provider, Model: bot.Model})
+				} else {
+					h.Config.Set(s.StartConfig(own))
+				}
 			}
 		})
 	})
@@ -982,7 +995,7 @@ func (h *HomeState) Show(dispatch bool) {
 		return
 	}
 	if len(h.app.Projects.GetUntracked()) == 0 && len(h.app.Workspaces.GetUntracked()) == 0 {
-		if !h.directoryReady {
+		if !h.directoryReady.GetUntracked() {
 			h.pendingNewTaskHost = h.app.ActiveHostID.GetUntracked()
 			return
 		}
@@ -1001,9 +1014,12 @@ func (h *HomeState) Starting() bool {
 	return false
 }
 
+// DirectoryReady distinguishes a confirmed empty directory from a host still loading its projects (tracked).
+func (h *HomeState) DirectoryReady() bool { return h.directoryReady.Get() }
+
 // An empty startup cache says nothing about the connected host. Resolve the request once both lists arrive.
 func (h *HomeState) directoryLoaded() {
-	h.directoryReady = true
+	h.directoryReady.Set(true)
 	host := h.pendingNewTaskHost
 	h.pendingNewTaskHost = ""
 	if host != "" && host == h.app.ActiveHostID.GetUntracked() && h.app.HomeShown() && !h.app.NewWorkspaceOpen.GetUntracked() {
@@ -1480,13 +1496,17 @@ func (h *HomeState) Offers(id string) bool {
 // Project returns the current or last saved selection on this host, falling
 // back to the most recently active project and then the first project.
 func (h *HomeState) Project() *protocol.Project {
-	projects := h.app.Projects.Get()
-	if len(projects) == 0 {
-		return nil
-	}
 	id := h.project.Get()
 	if id == "" {
 		id = h.dispatches.Get().Selected[h.app.ActiveHostID.Get()]
+	}
+	if _, p, ok := h.app.elsewhere(id); ok {
+		p.ID = id
+		return &p
+	}
+	projects := h.app.Projects.Get()
+	if len(projects) == 0 {
+		return nil
 	}
 	if id != "" {
 		for i := range projects {
@@ -1559,16 +1579,63 @@ func (h *HomeState) CanPlace() bool {
 		return false
 	}
 	p := h.Project()
+	if _, away := h.Elsewhere(); away {
+		return false
+	}
 	return p != nil && p.IsGitRepo && slices.ContainsFunc(h.app.HubHosts.Get(), func(c protocol.ConnectedHost) bool { return !c.Disabled })
 }
 
-// Placed reports whether the daemon chooses the host of the next task (tracked). A task that works in the project folder itself, or as an arena beside others, stays on the active host.
+// Placed reports whether the active daemon passes the next task on, to the host it chooses or the one the user chose (Target) (tracked). A task that works in the project folder itself, or as an arena beside others, stays on the active host.
 func (h *HomeState) Placed() bool {
-	return h.CanPlace() && h.Automatic.Get() && h.Worktree.Get() && h.Count.Get() == 1
+	if !h.CanPlace() || !h.Worktree.Get() || h.Count.Get() != 1 {
+		return false
+	}
+	if server := h.target.Get(); server != "" {
+		return server != h.app.ServerInfo.Get().ServerID
+	}
+	return h.Automatic.Get()
+}
+
+// Away reports whether the next task runs on another host than the active one, or may, where the bots of this one cannot follow it (tracked).
+func (h *HomeState) Away() bool {
+	_, elsewhere := h.Elsewhere()
+	return elsewhere || h.Placed()
+}
+
+// Target is the serverId of the host that the next task is passed on to because the user chose it, "" while the daemon chooses or the task stays on the active host (tracked).
+func (h *HomeState) Target() string {
+	if h.Placed() {
+		return h.target.Get()
+	}
+	return ""
+}
+
+// SendTo starts the next task on the host with this serverId. The app stays where it is: the active host passes the task on, as it does to one that it chooses itself, which needs the task to have its own worktree. A task that it cannot pass on goes to a project of that host (ProjectOn).
+func (h *HomeState) SendTo(server string) {
+	var placed bool
+	var project string
+	h.app.Scope.Untrack(func() {
+		if placed = h.PlacedOn(server); !placed {
+			project = h.ProjectOn(server, h.Project())
+		}
+	})
+	if !placed {
+		h.target.Set("")
+		if project != "" {
+			h.MoveTo(project)
+		}
+		return
+	}
+	h.target.Set(server)
+	if server != h.app.ServerInfo.GetUntracked().ServerID {
+		h.SetWorktree(true)
+		h.Count.Set(1)
+	}
 }
 
 // SetAutomatic turns the choice by the daemon on or off. Turning it on gives the task its own worktree, without which it could not leave this host.
 func (h *HomeState) SetAutomatic(on bool) {
+	h.target.Set("")
 	if err := h.Automatic.Set(on); err != nil {
 		h.app.NotifyError(err.Error())
 		return
@@ -1586,18 +1653,29 @@ func (h *HomeState) SetDefaultProvider(id string) {
 		return
 	}
 	h.configChosen = false
-	h.app.Chat.remember(id, "", "", "", protocol.ProjectAgent{})
+	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Default: true})
 	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
 }
 
 // SetDefaultModel also updates the saved choice when returning to the CLI default (an empty model).
 func (h *HomeState) SetDefaultModel(model string) {
-	id := h.Config.GetUntracked().Provider
+	id := h.app.DefaultNewSessionProvider()
 	if id == "" {
 		return
 	}
-	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Model: &model})
+	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Model: &model, Default: true})
 	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
+}
+
+// ChooseBot starts from the bot settings, keeping any later runtime choice local to this task.
+func (h *HomeState) ChooseBot(b protocol.Bot) {
+	h.app.Bots.SessionRecipient.Set(b.ID)
+	h.configChosen = false
+	if own := core.Untracked(h.app.Scope, h.agent); projectAgentFirst(&b, own) {
+		h.Config.Set(h.app.StartConfig(own))
+		return
+	}
+	h.Config.Set(protocol.SessionConfig{Provider: b.Provider, Model: b.Model})
 }
 
 // SetProvider picks the new session's provider with the model and mode last used with it.
@@ -1642,7 +1720,7 @@ func (h *HomeState) SetMode(id string) {
 
 // Dispatch starts the dispatch bar's task in a new workspace of the picked project, with its own worktree when the switch is on, or in Count arena lanes. Unless stay, it opens the workspace (Fleet's lanes for an arena); with stay the user stays on Home with an empty bar, ready for the next task. It reports whether it started one.
 func (h *HomeState) Dispatch(stay bool) bool {
-	if _, ok := h.start(stay); !ok {
+	if _, ok := h.start(stay, ""); !ok {
 		return false
 	}
 	if stay {
@@ -1653,7 +1731,7 @@ func (h *HomeState) Dispatch(stay bool) bool {
 
 // DispatchQuick starts the dispatch bar's task as Dispatch does and leaves the window and its focus alone. It returns the key of the task's record, which stays in Dispatches when the task could not start. One session's answer goes to the quick task panel (QuickAnswer).
 func (h *HomeState) DispatchQuick() (string, bool) {
-	key, ok := h.start(true)
+	key, ok := h.start(true, "")
 	if ok {
 		if b, i := h.lookup(key); i >= 0 && b.Records[i].Count <= 1 {
 			h.quick.Set(QuickAnswer{Key: key, HostID: b.Records[i].HostID, Text: b.Records[i].Text})
@@ -1662,9 +1740,15 @@ func (h *HomeState) DispatchQuick() (string, bool) {
 	return key, ok
 }
 
+// DispatchBot pins this conversation to its bot's host without changing the user's placement preferences.
+func (h *HomeState) DispatchBot(id string) bool {
+	_, ok := h.start(false, id)
+	return ok
+}
+
 // start takes the task from the dispatch bar and launches it.
-func (h *HomeState) start(stay bool) (string, bool) {
-	r, ok := h.takeDispatch()
+func (h *HomeState) start(stay bool, botID string) (string, bool) {
+	r, ok := h.takeDispatchFor(botID)
 	if !ok {
 		return "", false
 	}

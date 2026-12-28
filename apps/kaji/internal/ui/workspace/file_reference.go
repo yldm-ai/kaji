@@ -8,7 +8,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
@@ -108,8 +107,8 @@ func editorReaches(app *state.AppState, ed state.ExternalEditor) bool {
 }
 
 // referenceMenu gives trigger, which stands for the file link names, the menu of referenceActions.
-func referenceMenu(app *state.AppState, link func() chatview.Link, trigger core.Node) ui.ContextMenu {
-	return ui.ContextMenu{Trigger: trigger, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+func referenceMenu(app *state.AppState, link func() chatview.Link, trigger core.Node) motion.ContextMenu {
+	return motion.ContextMenu{Trigger: trigger, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 		return core.Group(referenceItems(cx, referenceActions(cx, app, link)))
 	})}}
 }
@@ -126,9 +125,9 @@ func replyPicture(cx *core.Scope, app *state.AppState, sessionID func() string, 
 }
 
 // changedFileMenu gives trigger, which stands for a file of a diff, the menu of referenceActions. there reports whether the workspace still has the file (tracked). Without it only its name can be copied.
-func changedFileMenu(app *state.AppState, file func() string, there func() bool, trigger core.Node) ui.ContextMenu {
+func changedFileMenu(app *state.AppState, file func() string, there func() bool, trigger core.Node) motion.ContextMenu {
 	link := func() chatview.Link { return chatview.Link{Kind: chatview.LinkFile, Path: app.WorkspacePath(file())} }
-	return ui.ContextMenu{Trigger: trigger, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+	return motion.ContextMenu{Trigger: trigger, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 		actions := referenceActions(cx, app, link)
 		for i, a := range actions {
 			if !a.named {

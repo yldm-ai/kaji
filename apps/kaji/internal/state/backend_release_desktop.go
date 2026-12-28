@@ -122,7 +122,7 @@ func (s *AppState) stageBackend(ctx context.Context, ld *localdaemon.Handle, up 
 		if err != nil {
 			return localdaemon.ReplaceResult{}, err
 		}
-		res, err := ld.ReplaceWith(bin, version)
+		res, err := s.replaceDaemon(func() (localdaemon.ReplaceResult, error) { return ld.ReplaceWith(bin, version) })
 		if err != nil || res.RolledBack {
 			return res, errors.Join(err, devrelease.SaveDaemonSelection(home, previous))
 		}

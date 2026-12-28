@@ -74,6 +74,7 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 		})
 	}).Get
 	list := phone.KeepOffset(cx, phone.Column("team-list",
+		core.Show{When: func() bool { return !searching.Get() && app.Bots.PrimaryBot() != nil }, Then: t.primary},
 		core.Show{When: func() bool { return !searching.Get() }, Then: t.tiles},
 		core.EachFunc(rooms, func(r teamRoom) string { return r.Key }, equalTeamRoom, func(cx *core.Scope, room func() teamRoom, _ func() int) core.Node {
 			return core.View{Children: []core.Node{
@@ -83,7 +84,7 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 				}),
 			}}
 		}),
-		core.Show{When: func() bool { return len(rooms()) == 0 }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return len(rooms()) == 0 && (searching.Get() || app.Bots.PrimaryBot() == nil) }, Then: func(cx *core.Scope) core.Node {
 			return core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
 				return phone.Pad(0, phone.Label(func() string { return locales.CommandNoResults(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
 			}, Else: func(cx *core.Scope) core.Node { return t.nobody(cx) }}
@@ -102,6 +103,30 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 		}},
 		phone.UnderBar(cx, list, phone.Barred(app), searching.Get),
 	}}
+}
+
+func (t workTeam) primary(cx *core.Scope) core.Node {
+	app := t.app
+	bot := func() protocol.Bot {
+		if b := app.Bots.PrimaryBot(); b != nil {
+			return *b
+		}
+		return protocol.Bot{}
+	}
+	label := func() string {
+		if bot().Paused {
+			return locales.BotsPausedBadge(cx)
+		}
+		return locales.BotsSettingsPrimaryBot(cx)
+	}
+	return orderui.WorkRow{
+		TestID: "team-primary",
+		Avatar: phone.FaceAvatar{Size: phone.AvatarTeam, Face: func() string { return portraits.BotFace(app, bot()) }},
+		Name:   func() string { return bot().Name }, Detail: label,
+		Label:   func() string { return bot().Name + ", " + label() },
+		End:     theme.IconOf(lucide.MessageCircleMore, 20, phone.ColorsOf(cx).Muted),
+		OnPress: func() { cx.Untrack(func() { app.Bots.ActiveTab.Set(state.BotTabHome); app.Bots.SelectBot(bot().ID) }) },
+	}
 }
 
 // nobody stands in for a company without anyone in it, or one the app has not read.
@@ -208,9 +233,10 @@ func (t workTeam) rooms(cx *core.Scope, query string) []teamRoom {
 		level int
 		room  string
 	}
+	primary := t.app.Bots.PrimaryBot()
 	in := map[place][]string{}
 	for _, e := range t.desk.Now() {
-		if e.Standalone {
+		if e.Standalone || query == "" && primary != nil && e.StaffRecord == nil && e.BotID == primary.ID {
 			continue
 		}
 		p := orderui.TeamPlace(e)
@@ -397,9 +423,9 @@ func PhoneTeamDetail(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio
 	case teamGroups:
 		return phone.ListPage(cx, t.groups)
 	case teamOperations:
-		return phone.PushPage(cx, func(cx *core.Scope) core.Node { return s.Orders.Operations(cx, phone.Back(cx, app)) })
+		return phone.ListPage(cx, func(cx *core.Scope) core.Node { return s.Orders.Operations(cx, phone.Back(cx, app)) })
 	}
-	return phone.PushPage(cx, t.hire)
+	return phone.ListPage(cx, t.hire)
 }
 
 // groups are the chats several bots share.
@@ -504,21 +530,22 @@ func (t workTeam) hire(cx *core.Scope) core.Node {
 	}
 	return core.View{TestID: "team-hire-page", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.PhWorkHire(cx) }, back, nil),
-		phone.Column("team-hire-form",
-			core.Scroll{Behavior: phone.Typing, Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Gap: 4, Padding: core.Symmetric(8, phone.Inset-5)}, Children: faces}}},
-			phone.Pad(14, field("studio-name", locales.StudioPersonName, name), field("studio-skill", locales.StudioSkill, skill)),
-			core.View{Style: core.Style{Height: core.Pt(18)}},
-			phone.Card(cx, "", phone.ActionRow{TestID: "team-hire-room", Icon: lucide.Building, Text: func() string { return locales.PhWorkDepartment(cx) }, Value: func() string { return t.desk.Place(room.Get(), level.Get()) }, Push: true, OnPress: func() { choosing.Set(true) }}),
-			core.View{Style: core.Style{Height: core.Pt(18)}},
-			phone.Pad(14, field("studio-worker-provider", locales.StudioWorkerProvider, provider), field("studio-worker-model", locales.StudioWorkerModel, model)),
-		),
-		phone.Dock(cx, phone.Button{TestID: "studio-save-employee", Kind: phone.Primary, Grow: true, Text: func() string { return locales.PhWorkHire(cx) }, Busy: d.Game.Busy.Get, Disabled: off, OnPress: func() {
+		phone.Foot(cx, nil, func(cx *core.Scope) core.Node {
+			return phone.Column("team-hire-form",
+				core.Scroll{Behavior: phone.Typing, Horizontal: true, HideIndicator: true, Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{core.View{Style: core.Style{Direction: core.Row, Gap: 4, Padding: core.Symmetric(8, phone.Inset-5)}, Children: faces}}},
+				phone.Pad(14, field("studio-name", locales.StudioPersonName, name), field("studio-skill", locales.StudioSkill, skill)),
+				core.View{Style: core.Style{Height: core.Pt(18)}},
+				phone.Card(cx, "", phone.ActionRow{TestID: "team-hire-room", Icon: lucide.Building, Text: func() string { return locales.PhWorkDepartment(cx) }, Value: func() string { return t.desk.Place(room.Get(), level.Get()) }, Push: true, OnPress: func() { choosing.Set(true) }}),
+				core.View{Style: core.Style{Height: core.Pt(18)}},
+				phone.Pad(14, field("studio-worker-provider", locales.StudioWorkerProvider, provider), field("studio-worker-model", locales.StudioWorkerModel, model)),
+			)
+		}, phone.Dock(cx, phone.Button{TestID: "studio-save-employee", Kind: phone.Primary, Grow: true, Text: func() string { return locales.PhWorkHire(cx) }, Busy: d.Game.Busy.Get, Disabled: off, OnPress: func() {
 			at := level.GetUntracked()
 			d.Game.Employ(protocol.StudioEmployee{Level: at, Upper: at > 0, Room: room.GetUntracked(), Look: look.GetUntracked(), Name: strings.TrimSpace(name.GetUntracked()), Skill: strings.TrimSpace(skill.GetUntracked()), Provider: strings.TrimSpace(provider.GetUntracked()), Model: strings.TrimSpace(model.GetUntracked())}, func(protocol.StudioEmployee) {
 				cx.PlayHaptic(core.HapticSuccess)
 				back()
 			})
-		}}),
+		}})),
 		t.desk.RoomSheet(cx, "team-hire-rooms", choosing, func() string { return locales.PhWorkDepartment(cx) }, level, room, nil),
 	}}
 }

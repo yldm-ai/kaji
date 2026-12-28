@@ -61,9 +61,9 @@ func ComposerSlim(t *testing.T) {
 	fixture.ExpireToasts(app)
 	app.WaitForGone("id:toast-1", 3*time.Second)
 
-	// 3. The composer keeps attach, the session configuration chip, the thinking effort, the microphone, the button for a large message box and Send with its ▾; the context ring is the header's alone.
+	// 3. The composer keeps attach, the keys for a file and a command, the session configuration chip, the thinking effort, the microphone, the button for a large message box and Send with its ▾; the context ring is the header's alone.
 	app.Type("id:session-composer", "Add an offline queue to the share sheet")
-	if got, want := buttons("id:session-composer"), map[string]int{"btn-attach-file": 1, "composer-config": 1, "composer-effort": 1, "composer-large": 1, "composer-mic": 1, "composer-send-options": 1, "": 1}; !maps.Equal(got, want) {
+	if got, want := buttons("id:session-composer"), map[string]int{"btn-attach-file": 1, "composer-mention": 1, "composer-command": 1, "composer-config": 1, "composer-effort": 1, "composer-large": 1, "composer-mic": 1, "composer-send-options": 1, "": 1}; !maps.Equal(got, want) {
 		t.Fatalf("composer buttons %v, want %v and Send", got, want)
 	}
 	if app.Exists("id:session-composer >> id:context-meter") {
@@ -93,22 +93,22 @@ func ComposerSlim(t *testing.T) {
 
 	// 5. mod+shift+m opens the session configuration on a new session's draft; choosing another model updates the chip.
 	fixture.NewSessionDraft(app)
-	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.WaitFor("id:session-start", 5*time.Second)
 	app.Key("mod+shift+m")
 	app.WaitFor("id:composer-provider-codex", 3*time.Second)
 	app.Settle()
 	app.Screenshot("composer/after-config-popover")
 	app.Press("id:composer-provider-codex")
-	fixture.WaitForConfig(app, `^Codex · GPT-6\.3-Astra`, 3*time.Second)
-	app.WaitFor("id:composer-config-face >> text:/^GPT-6\\.3-Astra/", 3*time.Second)
+	fixture.WaitForConfig(app, `^Kaji · Codex · GPT-6\.3-Astra`, 3*time.Second)
+	app.WaitFor("id:composer-config-face >> text:/^Kaji · GPT-6\\.3-Astra/", 3*time.Second)
 	app.Key("mod+shift+m")
 	app.Press("id:composer-model")
 	app.WaitFor("id:composer-model-gpt-6-luna", 3*time.Second)
 	app.Settle()
 	app.Screenshot("composer/after-config-model")
 	app.Press("id:composer-model-gpt-6-luna")
-	fixture.WaitForConfig(app, "^Codex · GPT-6-Luna", 3*time.Second)
-	app.WaitFor("id:composer-config-face >> text:/^GPT-6-Luna/", 3*time.Second)
+	fixture.WaitForConfig(app, "^Kaji · Codex · GPT-6-Luna", 3*time.Second)
+	app.WaitFor("id:composer-config-face >> text:/^Kaji · GPT-6-Luna/", 3*time.Second)
 	app.Key("mod+shift+m")
 	app.WaitFor("id:composer-model >> text:Model: GPT-6-Luna", 3*time.Second)
 	app.Key("escape")

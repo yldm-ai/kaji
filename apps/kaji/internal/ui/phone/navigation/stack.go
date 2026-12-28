@@ -14,12 +14,13 @@ type Stack struct {
 	MoreOpen *core.Signal[bool]
 	// StudioOrder is the mission whose page shows while the orders do, or "" for their list.
 	StudioOrder *core.Signal[string]
-	// HostsOpen shows the compact layout's list of computers, and ComposeOpen the page of the tab bar's compose key, which starts with what ComposeTo names.
-	HostsOpen   *core.Signal[bool]
+	// ComposeOpen shows the page of the tab bar's compose key, which starts with what ComposeTo names.
 	ComposeOpen *core.Signal[bool]
 	ComposeTo   *core.Signal[ComposeTarget]
 	// ComposerHeight keeps notices above the visible conversation input.
 	ComposerHeight *core.Signal[core.Points]
+	// ComposeFoot does the same on the page of a new conversation, which lies over the others.
+	ComposeFoot *core.Signal[core.Points]
 	// ComposeDictate has that page start listening once it is known who the text goes to.
 	ComposeDictate *core.Signal[bool]
 	// StaffID is the contact whose page shows under NavStudio in the compact layout (OpenContact), "" for none.
@@ -33,6 +34,8 @@ type Stack struct {
 	phoneTab    *core.Signal[MobileTab]
 	phoneRoutes *core.Signal[[]PhoneRoute]
 	phoneDetail *core.Signal[PhoneRoute]
+	// SessionsFilter is what PhoneSessions shows. The page is built anew when a session of another computer was opened from it, and comes back with the same filter. OpenSessions starts with the first one.
+	SessionsFilter *core.Signal[state.SessionCategory]
 	// FindInThread asks the compact layout's conversation to open its search, once it is the page on top.
 	FindInThread *core.Signal[bool]
 }
@@ -47,17 +50,18 @@ func Mount(app *state.AppState) *Stack {
 		app:            app,
 		MoreOpen:       core.NewSignal(cx, false),
 		StudioOrder:    core.NewSignal(cx, ""),
-		HostsOpen:      core.NewSignal(cx, false),
 		ComposerHeight: core.NewSignal(cx, core.Points(0)),
+		ComposeFoot:    core.NewSignal(cx, core.Points(0)),
 		ComposeOpen:    core.NewSignal(cx, false),
 		StaffID:        core.NewSignal(cx, ""),
 		ComposeTo:      core.NewSignal(cx, ComposeTarget{}),
 		ComposeDictate: core.NewSignal(cx, false),
-		phoneTab:       core.NewSignalFunc(cx, MobileTabControl, nil),
+		phoneTab:       core.NewSignalFunc(cx, MobileTabTeam, nil),
 		PhoneColumns:   core.NewSignal(cx, false),
 		ListHidden:     core.NewPersisted(cx, "kaji.phoneListHidden", false, core.PersistOptions{}),
 		ListWidth:      core.NewPersisted(cx, "kaji.phoneListWidth", 0.0, core.PersistOptions{}),
 		phoneRoutes:    core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]),
+		SessionsFilter: core.NewSignal(cx, state.SessionCategories[0]),
 		FindInThread:   core.NewSignal(cx, false),
 		phoneDetail:    core.NewSignal(cx, PhoneRoute{}),
 	}
@@ -94,7 +98,7 @@ func (sh *Stack) Compose(dictate bool) {
 type MobileTab string
 
 const (
-	// MobileTabControl is the list of everything that works for the user, where a phone lands and back ends.
+	// MobileTabControl is the list of everything that works for the user, across all projects.
 	MobileTabControl MobileTab = "control"
 	// MobileTabSpaces is the workspace list: the sidebar, which the compact layout shows while SidebarOpen.
 	MobileTabSpaces MobileTab = "spaces"
@@ -125,7 +129,7 @@ const (
 	PhoneSettingsPage PhonePage = "settings-page"
 	PhoneSection      PhonePage = "section"
 	PhoneUsage        PhonePage = "usage"
-	// PhoneHost is the load of the state.Node with ID, and PhoneNotifications what tells the user that a session waits. PhoneSessions is every session of every computer. OpenPhoneDetail pushes them.
+	// PhoneHost is the load of the state.Node with ID, and PhoneNotifications what tells the user that a session waits. PhoneSessions is the history of workspace ID on this host, or all computers when ID is empty. OpenPhoneDetail pushes them.
 	PhoneHost          PhonePage = "host"
 	PhoneNotifications PhonePage = "notifications"
 	PhoneSessions      PhonePage = "sessions"
@@ -171,6 +175,8 @@ func (r PhoneRoute) ofWorkspace() bool {
 // ofHost reports whether r shows something of the active host, which another host does not have.
 func (r PhoneRoute) ofHost() bool {
 	switch r.Page {
+	case PhoneSessions:
+		return r.ID != ""
 	case PhoneContact, PhoneOrders, PhoneOrder, PhoneBot, PhoneGroup, PhoneTeamDetail:
 		return true
 	}
@@ -186,7 +192,7 @@ func isMoreDestination(nav state.NavSection) bool {
 
 // ComposeTarget is who and what a new conversation starts with; an empty field leaves the choice to the page.
 type ComposeTarget struct {
-	Staff, Provider, Project string
+	BotID, Staff, Provider, Project string
 }
 
 // phonePlace is where the navigation signals say the compact layout is.
@@ -440,6 +446,12 @@ func (sh *Stack) LeaveHostPages() {
 	}
 }
 
+// OpenSessions opens the list of every session, at those that go on.
+func (sh *Stack) OpenSessions() {
+	sh.SessionsFilter.Set(state.SessionCategories[0])
+	sh.OpenPhoneDetail(PhoneSessions, "")
+}
+
 // PhoneRoutes are the pages over the root tab, the lowest first (tracked).
 func (sh *Stack) PhoneRoutes() []PhoneRoute { return sh.phoneRoutes.Get() }
 
@@ -558,9 +570,9 @@ func (sh *Stack) LeaveOverlays() {
 	sh.phoneDetail.Set(PhoneRoute{})
 }
 
-// MobileBackTakes reports whether back has a tab to go to in the compact layout: the pages over a tab are the stack's to leave (PhonePopped), and in Control back is the system's.
+// MobileBackTakes reports whether back has a tab to go to in the compact layout: the pages over a tab are the stack's to leave (PhonePopped), and in Team back is the system's.
 func (sh *Stack) MobileBackTakes() bool {
-	return core.Untracked(sh.app.Scope, func() bool { return len(sh.phoneRoutes.Get()) == 0 && sh.phoneTab.Get() != MobileTabControl })
+	return core.Untracked(sh.app.Scope, func() bool { return len(sh.phoneRoutes.Get()) == 0 && sh.phoneTab.Get() != MobileTabTeam })
 }
 
 // PhonePartOpen reports whether the page on top shows a detail in its list's place, which back closes first (tracked).
@@ -577,8 +589,8 @@ func (sh *Stack) MobileBack() bool {
 			sh.app.Shell.DetailOpen.Set(false)
 		case len(routes) > 0:
 			sh.showRoutes(routes[:len(routes)-1])
-		case sh.phoneTab.Get() != MobileTabControl:
-			sh.SelectMobileTab(MobileTabControl)
+		case sh.phoneTab.Get() != MobileTabTeam:
+			sh.SelectMobileTab(MobileTabTeam)
 		default:
 			return false
 		}

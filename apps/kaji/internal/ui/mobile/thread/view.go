@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
@@ -529,7 +530,7 @@ func phoneParentNotice(cx *core.Scope, app *state.AppState) core.Node {
 
 // phoneConfirm asks before run.
 func phoneConfirm(cx *core.Scope, id string, open *core.Signal[bool], title, action func(*core.Scope) string, run func()) core.Node {
-	return ui.AlertDialog{TestID: id + "-dialog", Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, TitleFunc: func() string { return title(cx) }, Actions: []ui.AlertAction{
+	return motion.AlertDialog{TestID: id + "-dialog", Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, TitleFunc: func() string { return title(cx) }, Actions: []ui.AlertAction{
 		{TestID: id + "-cancel", Role: core.AlertCancel, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.ActionCancel(cx) }},
 		{TestID: id + "-confirm", Variant: ui.ButtonPrimary, TextFunc: func() string { return action(cx) }, OnPress: run},
 	}}

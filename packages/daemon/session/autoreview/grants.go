@@ -208,13 +208,16 @@ func (c *shellCheck) name(name string, args []string) {
 	rest := args[words:]
 	switch {
 	case name == "git" && riskyGit(args[0], rest),
-		name == "pytest" && hasAnyFlag(rest, pytestUnsafeFlags...),
+		name == "git" && gitOptions[args[0]] != nil && !gitOptions[args[0]].parse(rest).known,
+		name == "gofmt" && !gofmtOptions.parse(rest).known,
 		name == "swift" && hasAnyFlag(rest, swiftUnsafeFlags...):
 		c.review(reasonUnsafeOption)
 		return
 	}
 	if words > 0 {
 		c.options(name, args[0], rest)
+	} else if name == "pytest" {
+		c.options(name, "", rest)
 	}
 	var label string
 	switch words {
@@ -272,7 +275,7 @@ func (c *shellCheck) leavesWorkspace(arg string) bool {
 	if strings.HasPrefix(arg, "-") {
 		_, v, ok := strings.Cut(arg, "=")
 		if !ok {
-			return false
+			v = joinedPath(arg)
 		}
 		arg = v
 	}
@@ -280,6 +283,16 @@ func (c *shellCheck) leavesWorkspace(arg string) bool {
 		return false
 	}
 	return !insideResolvedRoots(resolvePath(absPath(arg, c.cwd)), c.roots)
+}
+
+// joinedPath returns the path that follows a short option in the same word, as in -c../x, when it can lead out of a folder.
+func joinedPath(option string) string {
+	for i := 2; i < len(option) && option[1] != '-'; i++ {
+		if option[i] == '~' || option[i] == '/' && i == 2 || strings.HasPrefix(option[i:], "../") {
+			return option[i:]
+		}
+	}
+	return ""
 }
 
 // swiftUnsafeFlags hand options to the compiler or linker, which can load plugins, or lift the sandbox of the package's own plugins.

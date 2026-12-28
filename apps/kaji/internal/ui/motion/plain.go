@@ -10,10 +10,7 @@ import (
 // plainRowPad is what ui.FormRow keeps free at its sides.
 const plainRowPad core.Points = 12
 
-// plainPagePad is a phone page's side padding.
-const plainPagePad core.Points = 16
-
-// plainSection is a FormSection of the compact layout: a small header over full width rows, without a card. The rows reach over the page's side padding by their own, so their text lines up with everything else on the page and their hairlines run to its edge.
+// plainSection is a FormSection of the compact layout: a small header over full width rows, without a card. The rows reach over the page's side padding by their own, so their text and the ends of their controls and hairlines line up with everything else on the page.
 func plainSection(cx *core.Scope, s FormSection) core.Node {
 	colors := ui.ColorsOf(cx)
 	text := func(fixed string, of func() string, style core.Style, tint func() core.Color, role core.Role) core.Node {
@@ -35,11 +32,11 @@ func plainSection(cx *core.Scope, s FormSection) core.Node {
 	}}
 }
 
-// plainDivided is a section's child with a hairline under each row it renders, which the section's last row hides. ui.FormSection's own hairlines stop short of the page's edge and double where a Reveal shows nothing.
+// plainDivided is a section's child with a hairline under each row it renders, which the section's last row hides. ui.FormSection's own hairlines double where a Reveal shows nothing.
 func plainDivided(colors ui.Colors, node core.Node) core.Node {
 	return Divided(node, func(row core.Node) core.Node {
 		row, inset := plainRow(row)
-		return core.Group{row, core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset, Right: plainRowPad - plainPagePad}}, StyleFunc: theme.Filled(colors.Line)}}
+		return core.Group{row, core.View{Class: "last:hidden", Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Left: inset, Right: plainRowPad}}, StyleFunc: theme.Filled(colors.Line)}}
 	})
 }
 
@@ -73,12 +70,29 @@ func plainLimit(cx *core.Scope) core.Points {
 	return core.Untracked(cx, func() core.Points { return cx.Env().Window().Width }) * .44
 }
 
+// plainBeside is a row with a detail and a field: the field stands at the end of the row, where every other control does, and under the text once the row is too narrow for both.
+func plainBeside(cx *core.Scope, r FormRow, field resizable) core.Node {
+	r.Control = core.View{Class: "@max-[480px]:w-full!", Style: core.Style{Width: field.width()}, Children: []core.Node{field.across()}}
+	row := ui.FormRow(r).Render(cx).(core.View)
+	row.Class = "@max-[480px]:flex-col! @max-[480px]:items-stretch! @max-[480px]:gap-2! @max-[480px]:pb-2.5!"
+	return core.View{Class: "@container", Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{row}}
+}
+
 // resizable is a field whose width a compact row decides, as rows on a phone have no room for the 200 points a Select takes by itself.
 type resizable interface {
+	// width is the field's own in a row with room for it.
+	width() core.Length
 	// across fills its container.
 	across() core.Node
 	// within is at most limit wide.
 	within(limit core.Points) core.Node
+}
+
+func (s Select[T]) width() core.Length {
+	if s.Style.Width == (core.Length{}) {
+		return core.Pt(200)
+	}
+	return s.Style.Width
 }
 
 func (s Select[T]) across() core.Node {
@@ -87,9 +101,7 @@ func (s Select[T]) across() core.Node {
 }
 
 func (s Select[T]) within(limit core.Points) core.Node {
-	if s.Style.Width == (core.Length{}) {
-		s.Style.Width = core.Pt(200)
-	}
+	s.Style.Width = s.width()
 	s.Style.MaxWidth = core.Pt(limit)
 	return s
 }
@@ -106,6 +118,8 @@ func (u Under) Render(*core.Scope) core.Node {
 	}
 	return core.View{Style: core.Style{Width: core.Pt(u.Width)}, Children: []core.Node{u.Node}}
 }
+
+func (u Under) width() core.Length { return core.Pt(u.Width) }
 
 func (u Under) across() core.Node {
 	return core.View{Style: core.Style{Width: core.Pct(100)}, Children: []core.Node{u.Node}}

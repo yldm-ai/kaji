@@ -502,10 +502,11 @@ func composerWorkspace(cx *core.Scope, app *state.AppState) core.Node {
 			if !open.Get() {
 				return nil
 			}
-			var list []protocol.Workspace
-			for _, w := range app.Workspaces.Get() {
-				if !w.Archived {
-					list = append(list, w)
+			ws := app.Workspaces.Get()
+			list := make([]protocol.Workspace, 0, len(ws))
+			for i := range ws {
+				if !ws[i].Archived {
+					list = append(list, ws[i])
 				}
 			}
 			return list
@@ -688,26 +689,35 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 	type recent struct {
 		id, title, bucket string
 		updated           time.Time
+		archived          bool
 	}
 	colors := ui.ColorsOf(cx)
+	history := workspaceHistory(cx, app)
 	rows := core.NewMemoFunc(cx, func() []recent {
 		ws := app.SelectedWorkspaceID.Get()
 		if ws == "" || app.SelectedSessionID.Get() != "" {
 			return nil
 		}
 		var list []recent
-		for _, s := range app.Sessions.Get() {
-			if s.WorkspaceID != ws || s.Archived || s.SideChatOf != "" || s.ParentSessionID != "" {
-				continue
+		add := func(s *protocol.SessionSnapshot) {
+			if s.WorkspaceID != ws || s.SideChatOf != "" || s.ParentSessionID != "" {
+				return
 			}
-			title := strings.TrimSpace(s.Title)
-			if title == "" {
-				title = protocol.DeriveSessionTitle(s.LastUserText)
+			list = append(list, recent{s.ID, tabTitle(*s), protocol.SessionStateBucket(*s), s.UpdatedAt, s.Archived})
+		}
+		sessions := app.Sessions.Get()
+		for i := range sessions {
+			add(&sessions[i])
+		}
+		// A refresh retains its last value while loading. Never show another host's result or duplicate a newly restored session.
+		if app.ConnStatus.Get() == "connected" && history.State() == core.ResourceReady {
+			saved, _ := history.Get()
+			for i := range saved {
+				s := &saved[i]
+				if s.Archived && app.Session(s.ID) == nil {
+					add(s)
+				}
 			}
-			if title == "" {
-				continue
-			}
-			list = append(list, recent{s.ID, title, protocol.SessionStateBucket(s), s.UpdatedAt})
 		}
 		slices.SortStableFunc(list, func(a, b recent) int { return b.updated.Compare(a.updated) })
 		return list
@@ -721,11 +731,15 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return all[:min(3, len(all))]
 	}
-	return core.Show{When: func() bool { return len(rows.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+	failed := func() bool { return app.SelectedSessionID.Get() == "" && history.State() == core.ResourceErrored }
+	return core.Show{When: func() bool { return len(rows.Get()) > 0 || failed() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "resume-list", Style: core.Style{Width: core.Pct(100), Gap: 3, Padding: core.Edges{Top: 10}, Borders: core.Edges{Top: 1}}, StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} }, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(2, 10)}, Children: []core.Node{
 				theme.Icon(lucide.Clock3, 13, colors.Muted), theme.Textf(func() string { return locales.PaletteRecent(cx) }, 12, ui.Medium, colors.Muted),
 				core.View{Style: core.Style{FlexGrow: 1}},
+				core.Show{When: failed, Then: func(cx *core.Scope) core.Node {
+					return motion.Action{TestID: "resume-retry", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.SearchChatsArchived(cx) + " · " + locales.TimelineSyncRetry(cx) }, OnPress: history.Refetch}
+				}},
 				core.Show{When: func() bool { return len(rows.Get()) > 3 }, Then: func(cx *core.Scope) core.Node {
 					return motion.Action{TestID: "resume-more", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string {
 						if opened() {
@@ -745,7 +759,13 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 				id := item().id
 				title := func() string { return item().title }
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
-					motion.Button{TestID: "resume-" + id, LabelFunc: title, Tooltip: core.Text{ContentFunc: title}, OnPress: func(core.PressEvent) { app.OpenSession(id) },
+					motion.Button{TestID: "resume-" + id, LabelFunc: title, Tooltip: core.Text{ContentFunc: title}, OnPress: func(core.PressEvent) {
+						if item().archived {
+							app.OpenChatMatch(state.ChatMatch{ChatSearchMatch: protocol.ChatSearchMatch{SessionID: id, WorkspaceID: app.SelectedWorkspaceID.GetUntracked(), Archived: true}})
+							return
+						}
+						app.OpenSession(id)
+					},
 						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(7, 10), CornerRadius: 7, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 						Children: []core.Node{
@@ -753,6 +773,9 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 								return core.Style{Background: theme.StateBucketDot(item().bucket, cx.Dark(), colors.Faint())}
 							}},
 							core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+							core.Show{When: func() bool { return item().archived }, Then: func(cx *core.Scope) core.Node {
+								return theme.Textf(func() string { return locales.SidebarArchived(cx) }, 11, ui.Regular, colors.Muted)
+							}},
 							theme.Textf(func() string {
 								when := item().updated
 								if when.IsZero() {
@@ -765,7 +788,7 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 								return shellkit.ShortDuration(max(age, 0))
 							}, 11, ui.Regular, colors.Muted),
 						}},
-					core.Show{When: func() bool { return !app.SinglePane.Get() && app.CanOpenSessionSplit(id) }, Then: func(cx *core.Scope) core.Node {
+					core.Show{When: func() bool { return !item().archived && !app.SinglePane.Get() && app.CanOpenSessionSplit(id) }, Then: func(cx *core.Scope) core.Node {
 						return motion.IconButton{TestID: "resume-split-" + id, Icon: lucide.Columns2, Size: 26, IconSize: 14, LabelFunc: func() string { return locales.SessionSplitOpen(cx) + " · " + title() }, OnPress: func() { app.OpenSessionSplit(id) }}
 					}},
 				}}

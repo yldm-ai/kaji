@@ -46,6 +46,11 @@ func (f *fakeXcode) run(_ context.Context, stdin, name string, args ...string) (
 	case line == "pbcopy U1":
 		f.pasted = stdin
 		return nil, nil
+	case strings.HasPrefix(line, "notify_post U1 "):
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.ops = append(f.ops, "post "+args[2])
+		return nil, nil
 	}
 	return nil, fmt.Errorf("unexpected %s %v", name, args)
 }
@@ -203,8 +208,12 @@ func TestSimulatorInput(t *testing.T) {
 func TestSimulatorButtons(t *testing.T) {
 	f := &fakeXcode{}
 	at := attachSims(f)
-	screen := at.Screen(at.Displays()[0].ID)
-	for _, button := range []string{protocol.RemoteDeviceVolumeUp, protocol.RemoteDeviceVolumeDown, protocol.RemoteDeviceTurn, protocol.RemoteDeviceTurn} {
+	shown := at.Displays()[0]
+	screen := at.Screen(shown.ID)
+	if want := []string{"home", "power", "volume-up", "volume-down", "turn", "shake"}; !slices.Equal(shown.Buttons, want) {
+		t.Errorf("buttons %q, want %q", shown.Buttons, want)
+	}
+	for _, button := range append(slices.Clone(shown.Buttons), protocol.RemoteDeviceTurn) {
 		if err := screen.Press(button); err != nil {
 			t.Fatalf("%s: %v", button, err)
 		}
@@ -212,7 +221,7 @@ func TestSimulatorButtons(t *testing.T) {
 	if err := screen.Press("eject"); err == nil {
 		t.Error("pressed a button that is not there")
 	}
-	if got, want := f.took(), []string{"button 0xe9", "button 0xea", "turn 3", "turn 2"}; !slices.Equal(got, want) {
+	if got, want := f.took(), []string{"home", "lock", "button 0xe9", "button 0xea", "turn 3", "post com.apple.UIKit.SimulatorShake", "turn 2"}; !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
 }

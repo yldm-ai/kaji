@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +12,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -30,7 +32,7 @@ func NewOpenCodeProvider(conf protocol.ProviderUserConf) *OpenCodeProvider {
 		ACPProvider: NewACPProvider(ACPProviderSpec{
 			ID:             "opencode",
 			Label:          "OpenCode",
-			Description:    "OpenCode 2 coding agent (ACP)",
+			Description:    "OpenCode 2 coding agent",
 			Command:        "opencode",
 			Args:           []string{"acp"},
 			DocsURL:        "https://opencode.ai",
@@ -293,13 +295,10 @@ type acpHistory struct {
 	lastType  protocol.TimelineItemType
 	lastMsgID string
 	lastBuf   strings.Builder
-	scratch   []byte
 	tools     map[string]int
 	// calls holds what the updates of each tool call said so far.
 	calls map[string]*ACPToolCall
 }
-
-var sysInstructionsPrefixBytes = []byte("<system-instructions>")
 
 func (h *acpHistory) flush() {
 	if h.lastType != "" && h.lastBuf.Len() > 0 && len(h.items) > 0 {
@@ -313,161 +312,6 @@ func (h *acpHistory) finish() []protocol.TimelineItem {
 	return h.items
 }
 
-// fastExtractACPHistoryChunk parses replayed text/thought/user message chunks without reflection,
-// returning zero-copy byte slices into raw (or *scratch when escaped) so replayed chunks avoid
-// per-chunk string allocations.
-func fastExtractACPHistoryChunk(raw []byte, scratch *[]byte) (typ protocol.TimelineItemType, midBytes []byte, midAllocated string, textBytes []byte, ok bool) {
-	i := skipJSONWS(raw, 0)
-	if i >= len(raw) || raw[i] != '{' {
-		return "", nil, "", nil, false
-	}
-	i = skipJSONWS(raw, i+1)
-	var seenUpd, hasText bool
-	for i < len(raw) && raw[i] != '}' {
-		kStart, kEnd, next, kok := scanSimpleJSONString(raw, i)
-		if !kok {
-			return "", nil, "", nil, false
-		}
-		i = skipJSONWS(raw, next)
-		if i >= len(raw) || raw[i] != ':' {
-			return "", nil, "", nil, false
-		}
-		i = skipJSONWS(raw, i+1)
-		if string(raw[kStart:kEnd]) == "update" {
-			if seenUpd || i >= len(raw) || raw[i] != '{' {
-				return "", nil, "", nil, false
-			}
-			seenUpd = true
-			i = skipJSONWS(raw, i+1)
-			for i < len(raw) && raw[i] != '}' {
-				ukStart, ukEnd, unext, uok := scanSimpleJSONString(raw, i)
-				if !uok {
-					return "", nil, "", nil, false
-				}
-				i = skipJSONWS(raw, unext)
-				if i >= len(raw) || raw[i] != ':' {
-					return "", nil, "", nil, false
-				}
-				i = skipJSONWS(raw, i+1)
-				switch string(raw[ukStart:ukEnd]) {
-				case "sessionUpdate":
-					vStart, vEnd, vnext, vok := scanSimpleJSONString(raw, i)
-					if !vok {
-						return "", nil, "", nil, false
-					}
-					switch string(raw[vStart:vEnd]) {
-					case "user_message_chunk":
-						typ = protocol.TimelineUserMessage
-					case "agent_message_chunk":
-						typ = protocol.TimelineAssistantMessage
-					case "agent_thought_chunk":
-						typ = protocol.TimelineReasoning
-					default:
-						return "", nil, "", nil, false
-					}
-					i = vnext
-				case "messageId":
-					if ms, me, vnext, vok := scanSimpleJSONString(raw, i); vok {
-						midBytes = raw[ms:me]
-						midAllocated = ""
-						i = vnext
-					} else {
-						s, vnext, vok := readFastJSONString(raw, i)
-						if !vok {
-							return "", nil, "", nil, false
-						}
-						midBytes = nil
-						midAllocated = s
-						i = vnext
-					}
-				case "content":
-					if i >= len(raw) || raw[i] != '{' {
-						return "", nil, "", nil, false
-					}
-					i = skipJSONWS(raw, i+1)
-					for i < len(raw) && raw[i] != '}' {
-						ckStart, ckEnd, cnext, cok := scanSimpleJSONString(raw, i)
-						if !cok {
-							return "", nil, "", nil, false
-						}
-						i = skipJSONWS(raw, cnext)
-						if i >= len(raw) || raw[i] != ':' {
-							return "", nil, "", nil, false
-						}
-						i = skipJSONWS(raw, i+1)
-						if string(raw[ckStart:ckEnd]) == "text" {
-							tb, tnext, tok := readFastJSONBytes(raw, i, scratch)
-							if !tok {
-								return "", nil, "", nil, false
-							}
-							textBytes = tb
-							hasText = true
-							i = tnext
-						} else {
-							var sok bool
-							i, sok = skipJSONValue(raw, i, 0)
-							if !sok {
-								return "", nil, "", nil, false
-							}
-						}
-						i = skipJSONWS(raw, i)
-						if i < len(raw) && raw[i] == ',' {
-							i = skipJSONWS(raw, i+1)
-							if i >= len(raw) || raw[i] == '}' {
-								return "", nil, "", nil, false
-							}
-						} else if i >= len(raw) || raw[i] != '}' {
-							return "", nil, "", nil, false
-						}
-					}
-					if i >= len(raw) || raw[i] != '}' {
-						return "", nil, "", nil, false
-					}
-					i++
-				default:
-					var sok bool
-					i, sok = skipJSONValue(raw, i, 0)
-					if !sok {
-						return "", nil, "", nil, false
-					}
-				}
-				i = skipJSONWS(raw, i)
-				if i < len(raw) && raw[i] == ',' {
-					i = skipJSONWS(raw, i+1)
-					if i >= len(raw) || raw[i] == '}' {
-						return "", nil, "", nil, false
-					}
-				} else if i >= len(raw) || raw[i] != '}' {
-					return "", nil, "", nil, false
-				}
-			}
-			if i >= len(raw) || raw[i] != '}' {
-				return "", nil, "", nil, false
-			}
-			i++
-		} else {
-			var sok bool
-			i, sok = skipJSONValue(raw, i, 0)
-			if !sok {
-				return "", nil, "", nil, false
-			}
-		}
-		i = skipJSONWS(raw, i)
-		if i < len(raw) && raw[i] == ',' {
-			i = skipJSONWS(raw, i+1)
-			if i >= len(raw) || raw[i] == '}' {
-				return "", nil, "", nil, false
-			}
-		} else if i >= len(raw) || raw[i] != '}' {
-			return "", nil, "", nil, false
-		}
-	}
-	if i >= len(raw) || raw[i] != '}' || skipJSONWS(raw, i+1) != len(raw) || typ == "" || !hasText {
-		return "", nil, "", nil, false
-	}
-	return typ, midBytes, midAllocated, textBytes, true
-}
-
 func (h *acpHistory) appendChunk(typ protocol.TimelineItemType, msgID, text string) {
 	// Kaji's own instructions went out as a separate block of the prompt.
 	if text == "" || (typ == protocol.TimelineUserMessage && strings.HasPrefix(text, "<system-instructions>")) {
@@ -479,64 +323,53 @@ func (h *acpHistory) appendChunk(typ protocol.TimelineItemType, msgID, text stri
 	}
 	h.flush()
 	h.lastType = typ
-	h.lastMsgID = msgID
+	h.lastMsgID = strings.Clone(msgID)
 	writeBuilderString2x(&h.lastBuf, text)
 	h.items = append(h.items, protocol.TimelineItem{Type: typ})
 }
 
 func (h *acpHistory) add(raw json.RawMessage) {
-	if typ, midBytes, midAlloc, textBytes, ok := fastExtractACPHistoryChunk(raw, &h.scratch); ok {
-		if len(textBytes) == 0 || (typ == protocol.TimelineUserMessage && bytes.HasPrefix(textBytes, sysInstructionsPrefixBytes)) {
-			return
-		}
-		if midBytes != nil {
-			if h.lastType == typ && string(midBytes) == h.lastMsgID {
-				writeBuilderBytes2x(&h.lastBuf, textBytes)
-				return
+	upd := gjson.Get(unsafe.String(unsafe.SliceData(raw), len(raw)), "update")
+	if !upd.IsObject() {
+		return
+	}
+	var sessionUpdate, msgID, text string
+	upd.ForEach(func(k, v gjson.Result) bool {
+		switch k.Str {
+		case "sessionUpdate":
+			sessionUpdate = v.Str
+		case "messageId":
+			if v.Type == gjson.String {
+				msgID = v.Str
 			}
-			midAlloc = string(midBytes)
-		} else if h.lastType == typ && midAlloc == h.lastMsgID {
-			writeBuilderBytes2x(&h.lastBuf, textBytes)
-			return
+		case "content":
+			if v.IsObject() {
+				if t := v.Get("text"); t.Type == gjson.String {
+					text = t.Str
+				}
+			}
 		}
-		h.flush()
-		h.lastType = typ
-		h.lastMsgID = midAlloc
-		writeBuilderBytes2x(&h.lastBuf, textBytes)
-		h.items = append(h.items, protocol.TimelineItem{Type: typ})
-		return
-	}
-	var p struct {
-		Update struct {
-			acpNotificationUpdate
-			MessageID string `json:"messageId"`
-		} `json:"update"`
-	}
-	if json.Unmarshal(raw, &p) != nil {
-		return
-	}
-	u := &p.Update
+		return true
+	})
+
 	var typ protocol.TimelineItemType
-	isChunk := true
-	switch u.SessionUpdate {
+	switch sessionUpdate {
 	case "user_message_chunk":
 		typ = protocol.TimelineUserMessage
 	case "agent_message_chunk":
 		typ = protocol.TimelineAssistantMessage
 	case "agent_thought_chunk":
 		typ = protocol.TimelineReasoning
-	default:
-		isChunk = false
 	}
-	if isChunk {
-		var content struct {
-			Text string `json:"text"`
-		}
-		_ = json.Unmarshal(u.Content, &content)
-		h.appendChunk(typ, u.MessageID, content.Text)
+	if typ != "" {
+		h.appendChunk(typ, msgID, text)
 		return
 	}
-	if u.SessionUpdate != "tool_call" && u.SessionUpdate != "tool_call_update" || u.ToolCallID == "" {
+	if sessionUpdate != "tool_call" && sessionUpdate != "tool_call_update" {
+		return
+	}
+	var u acpNotificationUpdate
+	if jsonv2.Unmarshal(unsafe.Slice(unsafe.StringData(upd.Raw), len(upd.Raw)), &u, jsonv2Compat) != nil || u.ToolCallID == "" {
 		return
 	}
 	title := ""
@@ -560,7 +393,7 @@ func (h *acpHistory) add(raw json.RawMessage) {
 		call = &ACPToolCall{}
 		h.calls[u.ToolCallID] = call
 	}
-	call.merge(&u.acpNotificationUpdate, title, decodeACPJSONValue(u.RawInput), len(u.RawInput) > 0, decodeACPJSONValue(u.RawOutput), len(u.RawOutput) > 0)
+	call.merge(&u, title, decodeACPJSONValue(u.RawInput), len(u.RawInput) > 0, decodeACPJSONValue(u.RawOutput), len(u.RawOutput) > 0)
 	it := &h.items[i]
 	it.Detail = acpToolDetail(*call)
 	if u.Status == "failed" {

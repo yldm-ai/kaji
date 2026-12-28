@@ -14,7 +14,7 @@ func TestBrowserTabsComeBackAfterARestart(t *testing.T) {
 	storage := map[string]string{}
 	launch := func(t *testing.T, opts BootOptions) (*AppState, *nsgotest.App) {
 		var s *AppState
-		opts.SkipFirstRun = true
+		opts.SkipFirstRun, opts.LocalHomeDir = true, t.TempDir()
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			s = NewAppState(cx, opts)
 			return core.Group{}

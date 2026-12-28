@@ -41,9 +41,9 @@ func (c *Client) SetChangeRequestAutoMerge(ctx context.Context, req protocol.For
 	return c.Call(ctx, protocol.MsgForgeAutoMergeReq, req, nil)
 }
 
-// MergeChangeRequest merges a change request with method ("merge", "squash", or "rebase").
-func (c *Client) MergeChangeRequest(ctx context.Context, cwd string, number int, method string) error {
-	return c.Call(ctx, protocol.MsgCheckoutPRMergeReq, map[string]any{"cwd": cwd, "number": number, "method": method}, nil)
+// MergeChangeRequest merges a change request with method ("merge", "squash", or "rebase"). A head commit makes the daemon refuse when the change request has moved on from it; "" merges whatever is there.
+func (c *Client) MergeChangeRequest(ctx context.Context, cwd string, number int, method, head string) error {
+	return c.Call(ctx, protocol.MsgCheckoutPRMergeReq, map[string]any{"cwd": cwd, "number": number, "method": method, "expectedHeadSha": head}, nil)
 }
 
 // ReplyToPRThread posts a reply to a review thread of a change request.
