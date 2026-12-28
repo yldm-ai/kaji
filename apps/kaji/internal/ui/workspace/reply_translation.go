@@ -29,6 +29,23 @@ func TranslationOf(app *state.AppState, sessionID func() string, row func() prot
 	}}
 }
 
+// TranslationOfThought is what the model thought in row, on a page of its own. key tells it from the replies of the session.
+func TranslationOfThought(app *state.AppState, sessionID, key string, row func() protocol.TimelineRow) ReplyTranslation {
+	return ReplyTranslation{app: app, session: func() string { return sessionID }, item: func() string { return state.ThoughtItem(key) }, writing: func() bool { return row().Item.Streaming }, source: func() string { return row().Item.Text }}
+}
+
+// TranslateWhenRead translates r once it is written, when Settings asks for that, as its reader has it open.
+func (r ReplyTranslation) TranslateWhenRead(cx *core.Scope) {
+	cx.Effect(func() {
+		if !r.app.TranslateReplies.Get() || !r.Offered() {
+			return
+		}
+		r.app.Translations.Language()
+		session, item, source := r.session(), r.item(), r.source()
+		cx.Untrack(func() { r.app.Translations.Arrived(session, item, source) })
+	})
+}
+
 // TranslateArrivals translates the reply that ends a turn of conversation c, when Settings asks for that. Only the newest one counts, so opening an old conversation does not translate all of it. readable is what the view makes of a reply's text, nil for nothing.
 func TranslateArrivals(cx *core.Scope, c *SessionConversation, readable func(string) string) {
 	cx.Effect(func() {

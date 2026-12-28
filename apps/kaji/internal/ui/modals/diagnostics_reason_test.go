@@ -43,6 +43,11 @@ func TestDiagnosticsSayWhyTheComputerIsAway(t *testing.T) {
 		if idiom != core.IdiomPhone {
 			continue
 		}
+		app.Press("id:btn-report-problem")
+		app.WaitUntil(3*time.Second, func() bool { return len(app.OpenedURLs) == 1 })
+		if got := app.OpenedURLs[0]; !strings.HasPrefix(got, state.ProblemPage+"?body=") || strings.Contains(got, "127.0.0.1") {
+			t.Errorf("reports on %q", got)
+		}
 		// The phone also has what its connection went through, to share as a file.
 		app.WaitFor("id:conn-log >> text:failed: dial tcp "+addr, 3*time.Second)
 		app.Press("id:conn-log-0")

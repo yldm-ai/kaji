@@ -3025,6 +3025,8 @@ const (
 	textWsEnvAddVar
 	textWsEnvKeyPlaceholder
 	textWsEnvValPlaceholder
+	textWsEnvUnused
+	textWsEnvUnusedHint
 	textWsEnvSyncDisk
 	textMcpTitle
 	textMcpSubtitle
@@ -7391,6 +7393,8 @@ var keyOfText = [numTexts]string{
 	"wsEnvAddVar",
 	"wsEnvKeyPlaceholder",
 	"wsEnvValPlaceholder",
+	"wsEnvUnused",
+	"wsEnvUnusedHint",
 	"wsEnvSyncDisk",
 	"mcpTitle",
 	"mcpSubtitle",
@@ -10857,7 +10861,7 @@ All
 Other addresses for pairing
 Workspace tabs
 Translate replies
-The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model.
+The reply that ends a turn shows translated, the original one press away, and so does a thought you open on the phone. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
 Start when you log in
@@ -11755,6 +11759,8 @@ Automatically injected into this workspace's terminals and scripts.
 Add variable
 KEY_NAME
 value
+Not used
+A project may not set this in its .env file, because it steers programs. Add it below to use it.
 Sync .env file
 MCP servers
 Every session gets the tools of these servers, whatever its agent, from its next turn on. ${NAME} stands for the secret of that name.
@@ -15221,7 +15227,7 @@ Kaji
 ペアリング用のほかのアドレス
 ワークスペースのタブ
 返信を翻訳
-ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
+ターンを締めくくる返信と、スマートフォンで開いた思考を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
 ログイン時に起動
@@ -16119,6 +16125,8 @@ CLI で作成されたものを隠す
 変数を追加
 KEY_NAME
 値
+未使用
+プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。
 .env ファイルに同期
 MCP サーバー
 エージェントの種類にかかわらず、すべてのセッションが次のターンからこれらのサーバーのツールを使えます。${NAME} は同じ名前のシークレットに置き換わります。
@@ -19585,7 +19593,7 @@ Kaji
 配对用的其他地址
 工作区标签行
 翻译回复
-每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
+每轮结束时的回复，以及在手机上打开的思考内容，显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
 登录时启动
@@ -20483,6 +20491,8 @@ GitHub 项目
 添加变量
 变量名
 变量值
+未使用
+这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。
 同步写入 .env 文件
 MCP 服务器
 无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。${NAME} 会替换为同名密钥。
@@ -35321,7 +35331,7 @@ func (msgs Messages) SettingsTranslateReplies() string {
 	return msgs.text(textSettingsTranslateReplies)
 }
 
-// SettingsTranslateRepliesDetail says "The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model."
+// SettingsTranslateRepliesDetail says "The reply that ends a turn shows translated, the original one press away, and so does a thought you open on the phone. Each translation uses the metadata model."
 // in the language the app shows under cx.
 func SettingsTranslateRepliesDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsTranslateRepliesDetail)
@@ -47662,6 +47672,20 @@ func WsEnvValPlaceholder(cx *core.Scope) string { return textFor(cx, textWsEnvVa
 
 // WsEnvValPlaceholder is the package's WsEnvValPlaceholder in the language of msgs.
 func (msgs Messages) WsEnvValPlaceholder() string { return msgs.text(textWsEnvValPlaceholder) }
+
+// WsEnvUnused says "Not used"
+// in the language the app shows under cx.
+func WsEnvUnused(cx *core.Scope) string { return textFor(cx, textWsEnvUnused) }
+
+// WsEnvUnused is the package's WsEnvUnused in the language of msgs.
+func (msgs Messages) WsEnvUnused() string { return msgs.text(textWsEnvUnused) }
+
+// WsEnvUnusedHint says "A project may not set this in its .env file, because it steers programs. Add it below to use it."
+// in the language the app shows under cx.
+func WsEnvUnusedHint(cx *core.Scope) string { return textFor(cx, textWsEnvUnusedHint) }
+
+// WsEnvUnusedHint is the package's WsEnvUnusedHint in the language of msgs.
+func (msgs Messages) WsEnvUnusedHint() string { return msgs.text(textWsEnvUnusedHint) }
 
 // WsEnvSyncDisk says "Sync .env file"
 // in the language the app shows under cx.

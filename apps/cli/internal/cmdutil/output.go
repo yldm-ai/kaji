@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -143,6 +144,10 @@ func writeOutput(w io.Writer, v any, human func()) {
 			}
 			return
 		}
+	}
+	if f, ok := w.(*os.File); ok {
+		forTerminal(f, human)
+		return
 	}
 	human()
 }
@@ -1053,10 +1058,33 @@ slow:
 }
 
 func writeTable(w io.Writer, headers []string, rows [][]string) {
+	rows = plainRows(rows)
 	if writeTableFast(w, headers, rows) {
 		return
 	}
 	writeTableTabwriter(w, headers, rows)
+}
+
+// plainRows is rows with PlainText in every cell. It copies only what changes.
+func plainRows(rows [][]string) [][]string {
+	copied := false
+	for i, r := range rows {
+		own := false
+		for j, c := range r {
+			plain := PlainText(c)
+			if plain == c {
+				continue
+			}
+			if !copied {
+				rows, copied = slices.Clone(rows), true
+			}
+			if !own {
+				rows[i], own = slices.Clone(r), true
+			}
+			rows[i][j] = plain
+		}
+	}
+	return rows
 }
 
 func writeTableFast(w io.Writer, headers []string, rows [][]string) bool {

@@ -78,7 +78,17 @@ func formatTimelineItem(item protocol.TimelineItem) string {
 	return string(out)
 }
 
+// appendTimelineItem adds item as a person reads it, without what could drive the terminal: agents, tools and pages wrote it.
 func appendTimelineItem(dst []byte, item *protocol.TimelineItem) []byte {
+	start := len(dst)
+	dst = appendTimelineText(dst, item)
+	if text := string(dst[start:]); cmdutil.PlainText(text) != text {
+		dst = append(dst[:start], cmdutil.PlainText(text)...)
+	}
+	return dst
+}
+
+func appendTimelineText(dst []byte, item *protocol.TimelineItem) []byte {
 	text := strings.TrimSpace(item.Text)
 	switch item.Type {
 	case protocol.TimelineUserMessage:
@@ -928,14 +938,15 @@ func (t *timelineWriter) handle(ev protocol.SessionStreamEvent) {
 	case protocol.StreamTurnFailed:
 		t.closeChain()
 		if t.includeEvents && !t.jsonLines {
-			fmt.Fprintf(t.w, "[Turn Failed] %s\n", ev.Error)
+			fmt.Fprintf(t.w, "[Turn Failed] %s\n", cmdutil.PlainText(ev.Error))
 		}
 	case protocol.StreamPermissionRequested:
 		if t.includeEvents && ev.Permission != nil && !t.jsonLines {
 			t.closeChain()
-			fmt.Fprintf(t.w, "[Permission Required] %s (%s)\n", ev.Permission.ToolName, ev.Permission.ID)
+			fmt.Fprintf(t.w, "[Permission Required] %s (%s)\n", cmdutil.PlainText(ev.Permission.ToolName), ev.Permission.ID)
 			if d := cmdutil.FirstNonEmpty(ev.Permission.Description, ev.Permission.Command, ev.Permission.FilePath); d != "" {
-				fmt.Fprintf(t.w, "  %s\n", cmdutil.OneLine(d, 200))
+				// Only the control characters go: what a sequence would hide is part of what is asked for.
+				fmt.Fprintf(t.w, "  %s\n", cmdutil.PlainChunk(cmdutil.OneLine(d, 200)))
 			}
 		}
 	case protocol.StreamPermissionResolved:
@@ -980,7 +991,7 @@ func (t *timelineWriter) handleRow(row *protocol.TimelineRow, delta string) {
 			t.emitItemJSONText(item, delta)
 			return
 		}
-		_, _ = io.WriteString(t.w, delta)
+		_, _ = io.WriteString(t.w, cmdutil.PlainChunk(delta))
 		return
 	}
 	if isText && t.isStreamed(row.Sequence) {

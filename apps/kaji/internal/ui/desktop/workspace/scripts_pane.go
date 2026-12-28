@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -390,6 +391,9 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 													},
 												},
 											},
+											core.Show{When: func() bool { return slices.Contains(app.WorkspaceEnvUnused.Get(), e.Key) }, Then: func(cx *core.Scope) core.Node {
+												return ui.Tooltip{TextFunc: func() string { return locales.WsEnvUnusedHint(cx) }, Trigger: motion.Badge{TextFunc: func() string { return locales.WsEnvUnused(cx) }, TestID: "ws-env-unused-" + e.Key}}
+											}},
 											motion.IconButton{
 												Icon:      lucide.Trash,
 												Size:      22,

@@ -198,7 +198,7 @@ func warnTaskHosts(w io.Writer, hosts []protocol.TaskHost) {
 		case !h.Online:
 			offline = append(offline, h.Name)
 		case h.Error != "":
-			fmt.Fprintf(w, "Records of %s may be missing or out of date: %s\n", h.Name, cmdutil.OneLine(h.Error, 200))
+			fmt.Fprintf(w, "Records of %s may be missing or out of date: %s\n", h.Name, cmdutil.PlainText(cmdutil.OneLine(h.Error, 200)))
 		}
 	}
 	if n := len(offline); n > named {

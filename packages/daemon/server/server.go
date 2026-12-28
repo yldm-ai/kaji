@@ -1136,6 +1136,7 @@ func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/sessions</code></p><p><a href="%s">Status of all daemons</a></p>%s</body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL(), protocol.FleetPath, d.webAppNote())
 }
 
@@ -3621,11 +3622,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err == nil {
 			pictureKey, err = takePictureKey(&next.Pictures)
 		}
-		if err == nil {
-			err = checkCertificates(&next.Proxy, current.Proxy)
-		}
 		if err == nil && next.Worktrees != current.Worktrees {
 			err = d.checkWorktrees(ctx, &next.Worktrees, current.Worktrees)
+		}
+		// Last, because it replaces the certificates that are in use.
+		if err == nil {
+			err = keepCertificates(d.cfgMgr.HomeDir(), &next.Proxy, current.Proxy)
 		}
 		if err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
