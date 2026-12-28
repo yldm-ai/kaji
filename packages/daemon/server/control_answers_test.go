@@ -190,7 +190,7 @@ func TestReportedRoutineNeedIsAnswered(t *testing.T) {
 		t.Fatalf("a decision: %+v", ev)
 	}
 	report(protocol.NeedApproval, "Approval to push the branch and open a pull request")
-	if ev := nextControlEvent(t, events, "the answer", about(id)); ev.Type != protocol.HookSessionAnswered {
+	if ev := nextControlEvent(t, events, "the answer", func(ev protocol.HookEvent) bool { return about(id)(ev) && ev.Type != protocol.HookSessionResolved }); ev.Type != protocol.HookSessionAnswered {
 		t.Fatalf("an approval: %+v", ev)
 	}
 }

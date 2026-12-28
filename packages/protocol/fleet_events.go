@@ -393,6 +393,16 @@ func (ev *HookEvent) describeSession() string {
 			return who + " stopped and goes on only when somebody says so."
 		}
 		return who + " waits for an answer." + needs
+	case HookSessionResolved:
+		out := who + " no longer waits for an answer"
+		if ev.NeedsInputSince != nil {
+			out += ", after " + PlainAge(ev.Time.Sub(*ev.NeedsInputSince))
+		}
+		out += "; it is " + strings.ToLower(cmp.Or(plainStates[ev.State], ev.State)) + "."
+		for _, n := range ev.Needs {
+			out += fmt.Sprintf(" It asked: %q.", oneLine(n.Text, maxEventError))
+		}
+		return out
 	case HookSessionStuck:
 		out := who + " is stuck."
 		if ev.Stuck != nil {
