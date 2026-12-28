@@ -617,6 +617,7 @@ var Parameters = map[string][]string{
 	"BrowserWindowHeld":                 {"address"},
 	"BrowserDownloaded":                 {"name"},
 	"BrowserDownloadFailed":             {"name", "error_"},
+	"BrowserTrustCertificate":           {"host"},
 	"BrowserDownloadsHeld":              {"address"},
 	"BrowserProfileOf":                  {"name"},
 	"BrowserProfileThrough":             {"name"},
@@ -1399,6 +1400,7 @@ type Translation struct {
 	BrowserWindowHeld                 func(address string) string
 	BrowserDownloaded                 func(name string) string
 	BrowserDownloadFailed             func(name string, error_ string) string
+	BrowserTrustCertificate           func(host string) string
 	BrowserDownloadsHeld              func(address string) string
 	BrowserProfileOf                  func(name string) string
 	BrowserProfileThrough             func(name string) string
@@ -24043,6 +24045,7 @@ func init() {
 		i18n.MessageSpec{Key: "browserWindowHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloaded", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserTrustCertificate", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadsHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileOf", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserProfileThrough", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -25735,6 +25738,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserDownloadFailed != nil {
 		s.BrowserDownloadFailed = t.BrowserDownloadFailed
+	}
+	if t.BrowserTrustCertificate != nil {
+		s.BrowserTrustCertificate = t.BrowserTrustCertificate
 	}
 	if t.BrowserDownloadsHeld != nil {
 		s.BrowserDownloadsHeld = t.BrowserDownloadsHeld
@@ -66034,6 +66040,53 @@ func BrowserDownloadPageClosed(cx *core.Scope) string {
 // BrowserDownloadPageClosed is the package's BrowserDownloadPageClosed in the language of msgs.
 func (msgs Messages) BrowserDownloadPageClosed() string {
 	return msgs.text(textBrowserDownloadPageClosed)
+}
+
+// BrowserTrustCertificate says "Trust {host} in this tab"
+// in the language the app shows under cx.
+func BrowserTrustCertificate(cx *core.Scope, host string) string {
+	return For(cx).BrowserTrustCertificate(host)
+}
+
+// BrowserTrustCertificate is the package's BrowserTrustCertificate in the language of msgs.
+func (msgs Messages) BrowserTrustCertificate(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserTrustCertificate(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserTrustCertificate", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserTrustCertificate; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserTrustCertificate", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserTrustCertificate; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Trust " + msgs.arg(host) + " in this tab"
+		case "ja":
+			return "このタブで " + host + " を信頼"
+		case "zh-Hans":
+			return "在此标签页中信任 " + host
+		}
+	}
 }
 
 // BrowserLoadFailed says "This page could not be loaded"

@@ -123,6 +123,18 @@ func browserFailure(cx *core.Scope, app *state.AppState, tab func() state.Browse
 			line(func() string { return locales.BrowserLoadFailed(cx) }, 15, ui.Semibold, colors.Text, 0),
 			line(func() string { return tab().URL }, 12.5, ui.Regular, colors.Muted, 2),
 			line(func() string { return tab().Failed }, 12.5, ui.Regular, colors.Muted, 4),
+			core.Show{When: func() bool { return tab().Certificate != nil }, Then: func(cx *core.Scope) core.Node {
+				c := func() state.BrowserCertificate {
+					if c := tab().Certificate; c != nil {
+						return *c
+					}
+					return state.BrowserCertificate{}
+				}
+				return core.View{TestID: "browser-certificate", Style: core.Style{AlignItems: core.AlignCenter, Gap: 10, MaxWidth: core.Pct(100)}, Children: []core.Node{
+					core.Text{ContentFunc: func() string { return "SHA-256 " + c().Fingerprint }, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono, TextAlign: core.TextAlignCenter, MaxWidth: core.Pt(400)}, StyleFunc: theme.Colored(colors.Muted)},
+					motion.Action{TestID: "browser-certificate-trust", Icon: lucide.ShieldAlert, Variant: ui.ButtonOutline, Size: ui.SizeSmall, TextFunc: func() string { return locales.BrowserTrustCertificate(cx, c().Host) }, OnPress: func() { app.Browser.TrustCertificate(core.Untracked(cx, tab).ID) }},
+				}}
+			}},
 			motion.Action{TestID: "browser-failure-retry", Icon: lucide.RotateCw, Variant: ui.ButtonOutline, Size: ui.SizeSmall, TextFunc: func() string { return locales.MediaRetry(cx) }, OnPress: func() { app.Browser.Reload(core.Untracked(cx, tab).ID) }},
 		},
 	}

@@ -3,11 +3,13 @@
 package thread
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	desktopworkspace "github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -101,6 +103,38 @@ func TestAPageThatCannotBeLoadedSaysWhy(t *testing.T) {
 	do(func(b *state.BrowserState) { b.NoteLoad(id, core.WebNavigation{URL: page, Title: "Orders"}) })
 	if len(s.QueryMounted(notice)) != 0 {
 		t.Fatal("the notice stays over the page that loaded")
+	}
+}
+
+// TestAPageWithACertificateNobodyTrustsAsks shows the fingerprint of a certificate and hands exactly that one to the web view when the user trusts it.
+func TestAPageWithACertificateNobodyTrustsAsks(t *testing.T) {
+	const page = "https://nas.local:8443/files"
+	var id string
+	s, _ := startLive(t, nil, func(cx *core.Scope, app *state.AppState) core.Node {
+		id = app.Browser.OpenTab("w1", page, true, false).ID
+		return workspace.BrowserTabLayer(cx, app, id, workspace.BrowserTabLayerHooks{Visible: func() bool { return true }, OnMessage: func(string) {}, OnLoad: func() {}})
+	})
+	s.WaitUntil(3*time.Second, func() bool { return len(s.QueryMounted("id:browser-webview-"+id)) == 1 })
+	fails := func(certificate []byte) {
+		s.Post(func() {
+			s.state.Browser.NoteFailure(id, &core.WebError{URL: page, Message: "The certificate is not trusted.", Certificate: certificate})
+		})
+		s.Settle()
+	}
+	fails(nil)
+	if len(s.QueryMounted("id:browser-certificate")) != 0 {
+		t.Fatal("a page that failed for another reason asks about a certificate")
+	}
+	fails([]byte("abc"))
+	s.Find("id:browser-certificate >> text:/^SHA-256 BA:78:16/")
+	s.Press("id:browser-certificate-trust")
+	s.Settle()
+	if len(s.QueryMounted("id:browser-failure")) != 0 {
+		t.Fatal("the notice stays while the page is loaded")
+	}
+	commands := s.FindMounted("id:browser-webview-" + id).WebCommands
+	if !slices.ContainsFunc(commands, func(c nsgotest.WebCommand) bool { return c.Command == nsgotest.WebTrustCertificate }) {
+		t.Fatalf("the web view heard %v", commands)
 	}
 }
 
