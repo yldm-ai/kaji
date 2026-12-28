@@ -12,7 +12,7 @@ A key or password that is typed or pasted into a masked field cannot be checked.
 
 - The eye changes `MaskedFunc` of the same field, so its text and focus stay.
 - A field that becomes empty is masked again. The next key is not shown by the eye that was pressed for the last one.
-- A field that is saved as the focus leaves it (`OnBlur`, the key of the picture service) has no eye. On Linux and phones the press on the eye takes the focus, so the key would be saved and the field emptied instead of shown.
+- A field that is saved as the focus leaves it (`OnBlur`, the key of the picture service) has no eye. On Linux a press takes the focus off a field, so the key would be saved and the field emptied instead of shown.
 
 ## Alternatives considered
 
