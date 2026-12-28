@@ -16,6 +16,10 @@ The selection also stayed on a file whose changes were gone, for example after a
 
 - **Let the scenario wait until a file is selected**: the refresh does not select one after the pane has changed its scope, so the scenario could wait for ever, and the user would still see J do two different things.
 
+## Consequences
+
+- After a change of the scope the pane marks the first file when the one read before has no changes there. Going back to the earlier scope does not bring the earlier file back.
+
 ## Verification
 
 - `TestTheFirstAnswerSelectsTheFirstFile` in `apps/kaji/internal/state/turn_diff_test.go`, `TestKajiReviewCommentColumn`.

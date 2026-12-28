@@ -15,6 +15,10 @@ Where Kaji has no Codex sign-in that works, it starts a short-lived `codex app-s
 - **Keep the real Codex out of that scenario**: hides that the daemon leaves a process behind.
 - **Cancel with the context of the catalog probes**: `Retire` cancels it too.
 
+## Consequences
+
+- A daemon that is asked to stop while Codex answers slowly can take up to five seconds longer.
+
 ## Verification
 
 - `TestCloseEndsTheQuestionForAQuota` in `packages/daemon/providers/catalog_test.go`.

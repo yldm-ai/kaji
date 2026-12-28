@@ -12,6 +12,11 @@ A screenshot often shows more than it is about: a key, a customer's name, an add
 - **One solid color over whole pixels.** Blurred or pixelated text can be read again, and the colors at the edge of a pixel that is covered in part can give away what is under it.
 - **The marked copy is a new file**, made from the drawn picture, so nothing of the covered part is in it.
 
+## Alternatives considered
+
+- **Blur or pixelate the part**: text under it can be worked out again, above all when its font and size are known.
+- **Remove the original from the uploads**: every other mark keeps it, and a user who covered too much could not start again.
+
 ## Consequences
 
 - The original stays in the uploads of the project, as with every other mark. It is not part of the message, but an agent that may read the project's files can open it.
