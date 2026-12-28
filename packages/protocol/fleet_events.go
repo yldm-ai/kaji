@@ -232,6 +232,12 @@ func (ev *HookEvent) describe() string {
 	switch {
 	case ev.Type == HookControlTest:
 		return "This is a test of the control center's webhook."
+	case ev.Type == HookControlMoved:
+		to := "another computer"
+		if ev.Control != nil && ev.Control.Name != "" {
+			to = ev.Control.Name
+		}
+		return fmt.Sprintf("The control moved to %s. %s was the control computer and sends no more events of the fleet here: read them where the webhook of %s sends them.", to, host, to)
 	case ev.Backlog != nil:
 		return ev.Backlog.describe()
 	case ev.Digest != nil:
