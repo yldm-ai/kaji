@@ -265,6 +265,8 @@ type SessionPermissionRequest struct {
 	CreatedAt   time.Time      `json:"createdAt"`
 	Resolved    bool           `json:"resolved,omitempty"`
 	Decision    string         `json:"decision,omitempty"`
+	// ToolKind is "edit" for a tool that changes files and whose name does not say so.
+	ToolKind string `json:"toolKind,omitempty"`
 	// AutoReview is set when auto mode handed the request to the user, with the reviewer's reason or its unavailability.
 	AutoReview *AutoReview `json:"autoReview,omitempty"`
 	// AlwaysRules are what an allow_always answer with PermissionScopeCommand adds to the session's PermissionRules.

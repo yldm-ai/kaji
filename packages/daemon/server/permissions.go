@@ -521,6 +521,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgNodeCredentialsListReq:          reqDaemonRead,
 	protocol.MsgNodeCredentialsPrepareReq:       reqDaemonManage,
 	protocol.MsgNodeCredentialsInstallReq:       reqDaemonManage,
+	protocol.MsgNodeCredentialsQuotaReq:         reqDaemonManage,
 	protocol.MsgNodeCredentialsClearReq:         reqDaemonManage,
 	protocol.MsgHostReserveReq:                  reqWorkspaceManage,
 	protocol.MsgControlWatchReq:                 reqWorkspaceRead,
@@ -550,6 +551,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAccessInvitesListReq:            reqAccessManage,
 	protocol.MsgAccessInviteCreateReq:           reqAccessManage,
 	protocol.MsgAccessInviteRevokeReq:           reqAccessManage,
+	protocol.MsgToolHooksListReq:                reqAccessManage,
+	protocol.MsgToolHooksSaveReq:                reqAccessManage,
+	protocol.MsgToolHooksDeleteReq:              reqAccessManage,
 	protocol.MsgAccessMCPClientCreateReq:        reqAccessManage,
 
 	// Orca Bots

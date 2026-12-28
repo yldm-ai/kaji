@@ -3053,6 +3053,48 @@ wsEnvUnusedHint:
   message: "プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。"
 wsEnvSyncDisk:
   message: .env ファイルに同期
+hooksTitle:
+  message: "フック"
+hooksFooter:
+  message: "これらのコマンドはこのコンピュータの所有者として、すべてのセッションのツールの前後に実行されます。呼び出しの内容は標準入力に JSON で、ファイルは KAJI_FILE で渡されます。プロジェクトが追加することはできません。"
+hooksAgents:
+  message: "Claude Code、Codex、Kaji エージェントではすべてのツールで実行されます。ほかのエージェントでは、許可を求めたときだけツールの前に実行されます。"
+hooksOwnerOnly:
+  message: "フックを表示・変更できるのは、このコンピュータの所有者だけです"
+hooksOldHost:
+  message: "フックを使うには、このコンピュータの Kaji を更新してください"
+hooksEmpty:
+  message: "フックはありません"
+hooksAdd:
+  message: "フックを追加"
+hooksEdit:
+  message: "フックを編集"
+hooksWhen:
+  message: "タイミング"
+hooksBefore:
+  message: "ツールの前"
+hooksAfter:
+  message: "ツールの後"
+hooksTools:
+  message: "ツール"
+hooksEveryTool:
+  message: "すべてのツール"
+hooksCommands:
+  message: "シェルコマンド"
+hooksEdits:
+  message: "ファイルの変更"
+hooksNamed:
+  message: "名前で指定"
+hooksTime:
+  message: "制限時間"
+hooksSeconds:
+  message: "{count, plural, other {# 秒}}"
+hooksCommand:
+  message: "コマンド"
+hooksBeforeHint:
+  message: "終了コード 2 でツールを止め、標準エラーに書かれた内容を理由としてエージェントに伝えます。"
+hooksAfterHint:
+  message: "終了コード 2 のとき、標準エラーに書かれた内容をエージェントが読みます。"
 mcpTitle:
   message: "MCP サーバー"
 mcpSubtitle:

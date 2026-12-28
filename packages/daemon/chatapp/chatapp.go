@@ -70,6 +70,19 @@ type App interface {
 	Typing(ctx context.Context, to Address) error
 }
 
+// answerer is a service that shows formatting only in messages of another kind. Its Send leaves text as it is, which is what a request for approval needs: nobody may approve something that the service drew differently.
+type answerer interface {
+	SendAnswer(ctx context.Context, to Address, text string) error
+}
+
+// SendAnswer writes what an agent answered, with its formatting as far as the service shows it.
+func SendAnswer(ctx context.Context, app App, to Address, text string) error {
+	if a, ok := app.(answerer); ok {
+		return a.SendAnswer(ctx, to, text)
+	}
+	return app.Send(ctx, to, text)
+}
+
 // withRetry does a call again while again says that it can work later, after the wait again names or a growing one.
 func withRetry(ctx context.Context, call func() error, again func(error) (bool, time.Duration)) error {
 	wait := retryFirst

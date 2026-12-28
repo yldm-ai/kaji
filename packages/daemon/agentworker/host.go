@@ -570,6 +570,11 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 			log.Printf("session %s: %v; running the turn in the daemon", req.SessionID, err)
 			return providers.TurnResult{}, false, nil
 		}
+		if !c.state.ToolHooks {
+			if err := req.ToolHooks.Missing(sink, "this agent still runs from before an update of Kaji, which its background work keeps up; it changes over once that work has ended"); err != nil {
+				return providers.TurnResult{}, true, err
+			}
+		}
 		keeper, _ := p.Provider.(providers.CommandsKeeper)
 		c.keepCommands(keeper)
 		turn := c.register(ctx, req, sink)
@@ -616,6 +621,9 @@ func (p *hosted) StopBackgroundWork(ctx context.Context, sessionID, itemID strin
 	}
 	return errors.New("background work is no longer available")
 }
+
+// RunsToolHooks implements providers.ToolHookRunner.
+func (p *hosted) RunsToolHooks() bool { return providers.RunsToolHooks(p.Provider) }
 
 // SupportsLaunchWrap implements providers.LaunchWrapper.
 func (p *hosted) SupportsLaunchWrap() bool { return providers.SupportsLaunchWrap(p.Provider) }

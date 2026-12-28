@@ -132,6 +132,10 @@ func (w *world) Call(ctx context.Context, _, msgType string, req, out any) error
 		var in protocol.NodeInstallRequest
 		_ = json.Unmarshal(b, &in)
 		return w.node.Install(ctx, in)
+	case protocol.MsgNodeCredentialsQuotaReq:
+		var in protocol.NodeQuotaRequest
+		_ = json.Unmarshal(b, &in)
+		return w.node.Quota(in)
 	}
 	var in protocol.NodeClearRequest
 	_ = json.Unmarshal(b, &in)
@@ -179,6 +183,7 @@ func (w *world) round() {
 	for _, n := range w.m.nodes {
 		n.next = time.Time{}
 	}
+	w.m.nextQuota = time.Time{}
 	w.m.mu.Unlock()
 	w.m.round()
 	w.m.wg.Wait()

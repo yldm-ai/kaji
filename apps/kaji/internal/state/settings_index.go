@@ -36,6 +36,7 @@ const (
 	SettingsPrompts       = "prompts"
 	SettingsSessionTools  = "session-tools"
 	SettingsMcp           = "mcp"
+	SettingsHooks         = "hooks"
 	SettingsBots          = "bots"
 	SettingsStudio        = "studio"
 	SettingsWorktrees     = "worktrees"
@@ -69,6 +70,7 @@ var SettingsSections = []SettingsSectionDef{
 	{SettingsPrompts, SettingsGroupSessions},
 	{SettingsSessionTools, SettingsGroupSessions},
 	{SettingsMcp, SettingsGroupSessions},
+	{SettingsHooks, SettingsGroupSessions},
 	{SettingsBots, SettingsGroupSessions},
 	{SettingsStudio, SettingsGroupSessions},
 	{SettingsWorktrees, SettingsGroupCode},

@@ -35,7 +35,7 @@ const (
 // plainName is the name of a tool that a chat shows. Some agents write a sentence there.
 var plainName = regexp.MustCompile(`^[A-Za-z0-9_ .-]{1,64}$`)
 
-// feishuFormat matches what Feishu shows formatted in a plain message: a link with other words, a person, and bold, slanted or struck letters.
+// feishuFormat matches what Feishu and Lark show formatted in a plain message: a link with other words, a person, and bold, slanted or struck letters.
 var feishuFormat = regexp.MustCompile(`\]\(|</?(at|a|b|i|u|s)\b|\*\*`)
 
 var errNotInChat = errors.New("this request cannot be answered in a chat")
@@ -246,7 +246,7 @@ func permissionText(kind protocol.BotConnectorKind, p protocol.SessionPermission
 
 // showable reports whether a chat shows text whole and as it is. It knows the letters and signs that people see as what they are. All others are left to Kaji, and so are a word that mixes alphabets, a gap that pushes the rest out of sight, and what the service takes for formatting.
 func showable(kind protocol.BotConnectorKind, text string) bool {
-	if strings.Contains(text, "```") || kind == protocol.BotConnectorFeishu && feishuFormat.MatchString(text) {
+	if strings.Contains(text, "```") || (kind == protocol.BotConnectorFeishu || kind == protocol.BotConnectorLark) && feishuFormat.MatchString(text) {
 		return false
 	}
 	var last rune

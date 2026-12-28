@@ -20,6 +20,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-agio/agent"
 	"github.com/nsgo-dev/nsgo-agio/agent/builtin"
+	"github.com/yldm-ai/kaji/packages/daemon/toolhooks"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -256,7 +257,7 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	turn := &kajiTurn{req: req, model: model, sink: sink, stop: cancel, tools: make(map[string]*protocol.ToolCallDetail), settled: make(chan bool, 1)}
+	turn := &kajiTurn{req: req, model: model, sink: sink, stop: cancel, tools: make(map[string]*protocol.ToolCallDetail), calls: make(map[string]toolhooks.Call), settled: make(chan bool, 1)}
 
 	// Variables the user or Kaji set for this agent reach its commands; secrets the daemon happened to inherit do not.
 	given := make(map[string]string)
@@ -315,6 +316,13 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	}
 	defer sess.Close(kajiAbortTimeout)
 	turn.window = int(info.ContextWindow)
+	turn.ran = func(call toolhooks.Call) {
+		res := req.runToolHooks(ctx, sink, protocol.ToolHookAfter, call)
+		if steerer, ok := sess.(agent.Steerer); ok && res.Message != "" {
+			// The model reads it together with the result of the tool, which waits until this returns.
+			_ = steerer.Steer(ctx, agent.Prompt{Text: toolhooks.AfterText(call.Tool, res.Message)})
+		}
+	}
 	if req.Resume != nil {
 		turn.heard = req.Resume.Metadata[refusedKey] == "off"
 	}
@@ -356,10 +364,13 @@ type kajiTurn struct {
 	settled chan bool // whether the run was aborted
 	// undelivered are the messages sent during the turn that the agent did not get.
 	undelivered []string
+	// ran runs the owner's commands for a tool that has run.
+	ran func(toolhooks.Call)
 
 	mu       sync.Mutex
 	tools    map[string]*protocol.ToolCallDetail
-	segment  string // the text segment being written
+	calls    map[string]toolhooks.Call // the calls that were allowed and have not ended
+	segment  string                    // the text segment being written
 	text     strings.Builder
 	lastText string
 	failure  string
@@ -464,6 +475,14 @@ func (t *kajiTurn) event(ev agent.Event) {
 			status = protocol.ToolCallFailed
 		}
 		t.sink.OnToolCallUpdate(ev.Segment, status, t.output(ev.Segment, ev.Text))
+		t.mu.Lock()
+		call, allowed := t.calls[ev.Segment]
+		delete(t.calls, ev.Segment)
+		t.mu.Unlock()
+		if allowed {
+			call.Output, call.Failed = ev.Text, ev.Failed
+			t.ran(call)
+		}
 	case agent.Usage:
 		t.mu.Lock()
 		t.usage.InputTokens += int(ev.Input - ev.Cached)
@@ -509,7 +528,7 @@ func (t *kajiTurn) output(id, text string) *protocol.ToolCallDetail {
 }
 
 // approve shows what a call will do and, unless the agent has full access, asks whether it may. Without anyone to ask, nothing runs.
-func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) error {
+func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) (err error) {
 	var input map[string]any
 	if err := json.Unmarshal(call.Input, &input); err != nil {
 		return fmt.Errorf("the input is not a JSON object: %w", err)
@@ -527,6 +546,20 @@ func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) error {
 	t.sink.OnToolCallUpdate(call.ID, protocol.ToolCallRunning, t.keep(call.ID, detail))
 	if slices.Contains(t.req.Launch.DisallowedTools, tool) {
 		return errors.New("this tool is turned off in Kaji's settings")
+	}
+	hooked := toolhooks.Call{Provider: protocol.KajiAgentProviderID, CallID: call.ID, Tool: tool, Input: input}
+	defer func() {
+		if err == nil {
+			t.mu.Lock()
+			t.calls[call.ID] = hooked
+			t.mu.Unlock()
+		}
+	}()
+	if res := t.req.runToolHooks(ctx, t.sink, protocol.ToolHookBefore, hooked); res.Blocked {
+		return errors.New(ToolRefusal(res))
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if t.req.Mode == "full-access" && !t.req.ReadOnly {
 		return nil
