@@ -188,11 +188,13 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	if len(refs) == 0 {
 		provider := c.Provider
 		if provider == "" {
-			// Implicit pool accounts come from the configured clouds. Keep GCP
-			// first so a configuration with both providers prefers it. With no
-			// cloud configuration at all, retain the historical AWS default.
+			// Implicit pool accounts come from the configured clouds. Keep GCP first so a configuration with both providers prefers it. A provider without a machine in cloud_pool.types is left out instead of refused, because nobody named it for the pool. When none remains, retain the historical AWS default.
 			for _, candidate := range []string{"gcp", "aws"} {
-				if _, configured := clouds[candidate]; configured {
+				_, usable := clouds[candidate]
+				if usable && len(c.Types) > 0 {
+					usable = slices.ContainsFunc(slices.Collect(maps.Keys(c.Types)), func(name string) bool { return CloudTypeProvider(name) == candidate })
+				}
+				if usable {
 					refs = append(refs, candidate)
 				}
 			}
