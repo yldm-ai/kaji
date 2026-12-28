@@ -1902,6 +1902,108 @@ visualUnavailable:
   message: "此可视化内容已不可用"
 visualNoBrowser:
   message: "此电脑上没有可打开网页的程序"
+sharedPagesTitle:
+  message: "共享网页"
+sharedPagesServer:
+  message: "服务器"
+sharedPagesNoServer:
+  message: "没有服务器"
+sharedPagesSetServer:
+  message: "设置服务器"
+sharedPagesAddress:
+  message: "地址"
+sharedPagesKey:
+  message: "密钥"
+sharedPagesKeyKept:
+  message: "密钥（不变）"
+sharedPagesFooter:
+  message: "你共享的可视化内容会成为此服务器上的公开网页。地址和密钥由服务器的运营者提供。"
+sharedPagesForgetTitle:
+  message: "此服务器上还有共享中的网页"
+sharedPagesForgetDetail:
+  message: "它们在到期前仍然公开，并且无法再从这里停止。"
+sharedPagesForget:
+  message: "让它们保持公开"
+sharedPagesEmpty:
+  message: "没有共享的网页"
+sharedPagesElsewhere:
+  message: "从另一台电脑共享"
+sharedPagesViews:
+  message: "浏览 {count} 次"
+sharedPagesUntil:
+  message: "{date} 到期"
+sharedPagesTakenDown:
+  message: "已被服务器的运营者下架"
+sharedPagesPasscode:
+  message: "访问码"
+sharedPagesOpen:
+  message: "打开网页"
+sharedPagesCopy:
+  message: "复制地址"
+sharedPagesCopied:
+  message: "已复制地址"
+sharedPagesStop:
+  message: "停止共享"
+sharedPagesStopTitle:
+  message: "停止共享“{title}”？"
+sharedPagesStopDetail:
+  message: "网页会从服务器上删除，此地址将永久失效。"
+sharedPagesStopLater:
+  message: "已经没有人能打开此网页。服务器会在一小时内删除其内容。"
+sharedPagesDays:
+  message: "{count} 天后"
+sharedPagesUnreachable:
+  message: "共享网页的服务器没有响应。"
+sharedPagesNotAServer:
+  message: "此地址上没有共享网页的服务器。"
+sharedPagesUnauthorized:
+  message: "服务器不接受此密钥。"
+sharedPagesNotFound:
+  message: "此网页已不再共享。"
+sharedPagesTooMany:
+  message: "共享的网页已达到服务器允许的数量。请先停止共享其中一个。"
+sharedPagesNoSpace:
+  message: "共享的网页已用完服务器给你的空间。请先停止共享其中一个。"
+sharedPagesTooLarge:
+  message: "此可视化内容超过了服务器允许的大小。"
+sharedPagesTooOften:
+  message: "过去一小时内共享次数过多。请稍后再试。"
+sharedPagesBlocked:
+  message: "服务器的运营者不允许此内容。"
+sharedPagesChanged:
+  message: "打开之后此可视化内容已更改。请关闭并重新查看。"
+sharedPagesInUse:
+  message: "服务器上还有共享中的网页。"
+visualShare:
+  message: "共享为网页"
+visualSharePublic:
+  message: "任何知道地址的人都可以打开此网页。"
+visualShareTitle:
+  message: "标题"
+visualShareNewAddress:
+  message: "新地址"
+visualShareUpdates:
+  message: "替换“{title}”"
+visualShareExpires:
+  message: "到期时间"
+visualShareNewPasscode:
+  message: "新访问码"
+visualShareShort:
+  message: "访问码至少需要 {count} 个字符。"
+visualShareSecrets:
+  message: "其中可能含有机密信息：{names}"
+visualShareSecret:
+  message: "其中可能含有机密信息。"
+visualShareHome:
+  message: "其中含有你的个人文件夹路径，会暴露账户名。"
+visualShareWebPictures:
+  message: "其中来自网络的图片不会显示。"
+visualSharePress:
+  message: "公开"
+visualSharePressAnyway:
+  message: "仍要公开"
+visualShareDone:
+  message: "网页已公开"
 visualOpenLinkTitle:
   message: "在浏览器中打开链接？"
 visualOpenLink:

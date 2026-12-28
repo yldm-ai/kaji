@@ -42,6 +42,7 @@ const (
 	SettingsWorktrees     = "worktrees"
 	SettingsIntegrations  = "integrations"
 	SettingsSecrets       = "secrets"
+	SettingsSharedPages   = "shared-pages"
 	SettingsHosts         = "hosts"
 	SettingsDevices       = "devices"
 	SettingsAccess        = "access"
@@ -76,6 +77,7 @@ var SettingsSections = []SettingsSectionDef{
 	{SettingsWorktrees, SettingsGroupCode},
 	{SettingsIntegrations, SettingsGroupCode},
 	{SettingsSecrets, SettingsGroupCode},
+	{SettingsSharedPages, SettingsGroupCode},
 	{SettingsHosts, SettingsGroupConnections},
 	{SettingsDevices, SettingsGroupConnections},
 	{SettingsAccess, SettingsGroupConnections},

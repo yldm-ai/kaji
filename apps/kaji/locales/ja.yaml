@@ -1902,6 +1902,108 @@ visualUnavailable:
   message: "このビジュアルは利用できなくなりました"
 visualNoBrowser:
   message: "このコンピューターにはWebページを開くプログラムがありません"
+sharedPagesTitle:
+  message: "共有ページ"
+sharedPagesServer:
+  message: "サーバー"
+sharedPagesNoServer:
+  message: "サーバーなし"
+sharedPagesSetServer:
+  message: "サーバーを設定"
+sharedPagesAddress:
+  message: "アドレス"
+sharedPagesKey:
+  message: "キー"
+sharedPagesKeyKept:
+  message: "キー（変更なし）"
+sharedPagesFooter:
+  message: "共有したビジュアルは、このサーバー上の公開ページになります。アドレスとキーはサーバーの運営者から受け取ります。"
+sharedPagesForgetTitle:
+  message: "このサーバーにはまだ共有中のページがあります"
+sharedPagesForgetDetail:
+  message: "有効期限まで公開されたままになり、ここからは停止できなくなります。"
+sharedPagesForget:
+  message: "公開したままにする"
+sharedPagesEmpty:
+  message: "共有中のページはありません"
+sharedPagesElsewhere:
+  message: "別のコンピューターから共有"
+sharedPagesViews:
+  message: "表示 {count} 回"
+sharedPagesUntil:
+  message: "{date} まで"
+sharedPagesTakenDown:
+  message: "サーバーの運営者が削除しました"
+sharedPagesPasscode:
+  message: "パスコード"
+sharedPagesOpen:
+  message: "ページを開く"
+sharedPagesCopy:
+  message: "アドレスをコピー"
+sharedPagesCopied:
+  message: "アドレスをコピーしました"
+sharedPagesStop:
+  message: "共有を停止"
+sharedPagesStopTitle:
+  message: "「{title}」の共有を停止しますか？"
+sharedPagesStopDetail:
+  message: "ページはサーバーから削除され、このアドレスは二度と使えなくなります。"
+sharedPagesStopLater:
+  message: "ページはもう開けません。内容は 1 時間以内にサーバーから削除されます。"
+sharedPagesDays:
+  message: "{count} 日後"
+sharedPagesUnreachable:
+  message: "共有ページのサーバーが応答しません。"
+sharedPagesNotAServer:
+  message: "このアドレスには共有ページのサーバーがありません。"
+sharedPagesUnauthorized:
+  message: "サーバーがこのキーを受け付けません。"
+sharedPagesNotFound:
+  message: "このページはもう共有されていません。"
+sharedPagesTooMany:
+  message: "共有できるページ数の上限に達しています。先にどれかの共有を停止してください。"
+sharedPagesNoSpace:
+  message: "サーバーで使える容量がいっぱいです。先にどれかの共有を停止してください。"
+sharedPagesTooLarge:
+  message: "ビジュアルがサーバーの上限より大きすぎます。"
+sharedPagesTooOften:
+  message: "この 1 時間の共有回数が多すぎます。しばらくしてからお試しください。"
+sharedPagesBlocked:
+  message: "サーバーの運営者がこの内容を許可していません。"
+sharedPagesChanged:
+  message: "開いた後にビジュアルが変更されました。閉じてもう一度確認してください。"
+sharedPagesInUse:
+  message: "サーバーにまだ共有中のページがあります。"
+visualShare:
+  message: "ページとして共有"
+visualSharePublic:
+  message: "アドレスを知っている人は誰でもこのページを開けます。"
+visualShareTitle:
+  message: "タイトル"
+visualShareNewAddress:
+  message: "新しいアドレス"
+visualShareUpdates:
+  message: "「{title}」を置き換える"
+visualShareExpires:
+  message: "有効期限"
+visualShareNewPasscode:
+  message: "新しいパスコード"
+visualShareShort:
+  message: "パスコードは {count} 文字以上にしてください。"
+visualShareSecrets:
+  message: "秘密情報が含まれている可能性があります：{names}"
+visualShareSecret:
+  message: "秘密情報が含まれている可能性があります。"
+visualShareHome:
+  message: "ホームフォルダーの場所が含まれ、アカウント名がわかります。"
+visualShareWebPictures:
+  message: "Web 上の画像は表示されません。"
+visualSharePress:
+  message: "公開する"
+visualSharePressAnyway:
+  message: "それでも公開する"
+visualShareDone:
+  message: "ページを公開しました"
 visualOpenLinkTitle:
   message: "ブラウザーでリンクを開きますか？"
 visualOpenLink:

@@ -237,6 +237,58 @@ func TestPhoneVisual(t *testing.T) {
 	}
 }
 
+// TestPhoneSharesAVisual makes a visual public from its open page.
+func TestPhoneSharesAVisual(t *testing.T) {
+	const page = "<p>Test time by package</p>"
+	for _, lang := range []string{"en", "ja", "zh-Hans"} {
+		t.Run(lang, func(t *testing.T) {
+			h := newRecordingHost(t)
+			h.answer(protocol.MsgFileReadReq, protocol.FileReadResponse{Content: page})
+			h.answer(protocol.MsgSharedPageListReq, protocol.SharedPageList{Server: "https://pages.example.com", MaxDays: 90, Pages: []protocol.SharedPage{{ID: "old", Title: "Test time in May", SessionID: "a", VisualID: "v0", ExpiresAt: time.Now().AddDate(0, 0, 3)}}})
+			h.answer(protocol.MsgSharedPagePrepareReq, protocol.SharedPagePrepared{Title: "Test time by package", Hash: protocol.VisualHash(page), Home: true, WebPictures: true})
+			h.answer(protocol.MsgSharedPageShareReq, protocol.SharedPage{ID: "new", Address: "https://pages.example.com/p/new"})
+			s := startPhoneOn(t, h.url, core.Environment{Locale: lang, HasWebView: true}, core.Size{Width: 390, Height: 844}, nil, PhoneView)
+			s.WaitUntil(10*time.Second, func() bool { return s.state.Client() != nil })
+			// What the app loads on connecting replaces what a test puts in its place.
+			s.WaitUntil(10*time.Second, func() bool {
+				s.Post(func() {
+					s.state.ServerInfo.Update(func(info protocol.ServerInfoPayload) protocol.ServerInfoPayload {
+						info.Access = &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceWrite}}
+						return info
+					})
+					s.state.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Tests", Cwd: "/work"}})
+					s.state.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Cwd: "/work", Title: "Tests", Provider: "claude", Status: protocol.SessionStatusIdle}})
+					s.state.OpenSession("a")
+					s.state.TimelineSignal("a").Set([]protocol.TimelineRow{{SessionID: "a", Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineVisual, VisualID: "v1", Title: "Test time by package", VisualHeight: 240, TurnID: "t"}}})
+				})
+				s.Settle()
+				return s.Exists("id:visual-webview-v1") && s.state.SharedPages.List.GetUntracked().Server != ""
+			})
+			s.Press("id:visual-expand-v1")
+			s.WaitFor("id:visual-share-v1", 3*time.Second)
+			s.Press("id:visual-share-v1")
+			s.WaitFor("id:visual-share-warning", 5*time.Second)
+			s.Press("id:visual-share-update-old")
+			s.Press("id:visual-share-lock")
+			s.WaitFor("id:visual-share-passcode", 3*time.Second)
+			s.Settle()
+			fitsPhone(t, s, 390)
+			if h.count(protocol.MsgSharedPageShareReq) != 0 {
+				t.Fatal("something was shared before the press")
+			}
+			s.Press("id:visual-share-press")
+			s.WaitFor("id:visual-share-address-copy", 5*time.Second)
+			var req protocol.SharedPageShareRequest
+			h.last(t, protocol.MsgSharedPageShareReq, &req)
+			if req.Update != "old" || req.Days != 0 || len(req.Passcode) < protocol.MinSharedPagePasscode || !req.AllowSensitive {
+				t.Errorf("sent %+v", req)
+			}
+			s.Settle()
+			fitsPhone(t, s, 390)
+		})
+	}
+}
+
 // TestPhoneUnreadHistoryIsNotEmpty checks that a conversation offers a first message only once its history is known to be empty.
 func TestPhoneUnreadHistoryIsNotEmpty(t *testing.T) {
 	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, nil, PhoneView)
