@@ -46,7 +46,7 @@ func TestComposerShowsPicturesAsThumbnails(t *testing.T) {
 				return core.View{TestID: att.Name, Children: []core.Node{workspace.ComposerAttachmentChip(cx, s, "/work", att, func() { opened = att.Name }, func() { s.RemovePendingAttachment(att) })}}
 			}),
 		}}
-	}, nsgotest.Size(900, 100), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	}, nsgotest.Size(900, 100), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en", CanRenderDrawings: true}))
 	app.Post(func() { s.PendingAttachments.Set([]protocol.SessionAttachment{harbor, notes, tower, gone}) })
 	app.Settle()
 	for name, want := range map[string]bool{"harbor.png": true, "tower.png": true, "notes.txt": false, "gone.png": false} {
