@@ -12,13 +12,17 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// agentAccountForm adds a further account of the agent id, or a further model service of Kaji's own agent, which becomes a provider of its own; added gets that provider.
-func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core.Signal[string], failed, added func(string)) core.Node {
+// agentAccountForm adds a further account of the agent id, or a further model service of Kaji's own agent, which becomes a provider of its own; added gets that provider. opened returns whether the dialog still shows what it showed then, as a late answer says nothing about the next provider.
+func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core.Signal[string], opened func() (still func() bool), failed, added func(string)) core.Node {
 	name := core.NewSignal(cx, "")
 	add := func() {
+		still := opened()
 		busy.Set("account")
 		failed("")
 		app.AddProviderAccount(id, strings.TrimSpace(name.GetUntracked()), func(provider string, err error) {
+			if !still() {
+				return
+			}
 			busy.Set("")
 			if err != nil {
 				failed(err.Error())
@@ -66,11 +70,15 @@ func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core
 }
 
 // agentAccount signs in to the provider p, and shows where the account is when p has one of its own.
-func agentAccount(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshotEntry, busy *core.Signal[string], begin func(string), failed func(string)) core.Node {
+func agentAccount(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshotEntry, busy *core.Signal[string], opened func() (still func() bool), begin func(string), failed func(string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	refresh := func() {
+		still := opened()
 		busy.Set("refresh")
 		app.RefreshProviderCatalog(p.Provider, func(err error) {
+			if !still() {
+				return
+			}
 			busy.Set("")
 			if err != nil {
 				failed(err.Error())

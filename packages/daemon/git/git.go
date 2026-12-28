@@ -1512,9 +1512,15 @@ func (s *Service) ChosenBase(ctx context.Context, repo string) string {
 	return base
 }
 
-// CheckBranchName refuses a name git does not take for a branch.
+// CheckBranchName refuses a name git does not take for a branch. It is about no repository, and check-ref-format --branch reads the one around the folder the daemon was started in and fails for every name when that one is damaged or gone. What only --branch refuses is refused here.
 func (s *Service) CheckBranchName(ctx context.Context, name string) error {
-	return validateBranchName(ctx, "", name)
+	if name == "HEAD" || strings.HasPrefix(name, "-") {
+		return fmt.Errorf("invalid branch name %q", name)
+	}
+	if _, err := runGit(ctx, "", "check-ref-format", "refs/heads/"+name); err != nil {
+		return fmt.Errorf("invalid branch name %q", name)
+	}
+	return nil
 }
 
 // lookupGitHubPR reads the pull request of the branch checked out at cwd, and returns nil without an error when gh says that there is none.
