@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,21 +48,33 @@ type ollamaTurn struct {
 	thinking *model.Thinking
 }
 
-// ollamaFor returns how a turn with the named model talks to service s, nil when it talks to it like to any other. is reports whether that is Ollama, free whether the model runs on a computer instead of at ollama.com, so that its tokens cost nothing, and window is the model's context where it is known.
-func ollamaFor(ctx context.Context, s kajiService, name string) (turn *ollamaTurn, window int64, is, free bool, err error) {
+// ollamaModel is what is known of a model whose service may be Ollama.
+type ollamaModel struct {
+	// turn is how a turn talks to the service, nil when it talks to it like to any other.
+	turn *ollamaTurn
+	// is reports whether the service is Ollama, free whether the model runs on a computer instead of at ollama.com, so that its tokens cost nothing.
+	is, free bool
+	// window is the model's context, 0 when it is not known.
+	window int64
+	// pictures says whether the model takes pictures, nil when that is not known.
+	pictures *bool
+}
+
+// ollamaFor returns what service s, if it is Ollama, says of the named model.
+func ollamaFor(ctx context.Context, s kajiService, name string) (m ollamaModel, err error) {
 	root, isV1 := strings.CutSuffix(s.baseURL, "/v1")
 	if s.api != builtin.APIChat || !isV1 {
-		return nil, 0, false, false, nil
+		return m, nil
 	}
 	base, err := url.Parse(root)
 	if err != nil {
-		return nil, 0, false, false, nil
+		return m, nil
 	}
 	ollamaOthers.Lock()
 	other := time.Since(ollamaOthers.at[root]) < ollamaOtherFor
 	ollamaOthers.Unlock()
 	if other {
-		return nil, 0, false, false, nil
+		return m, nil
 	}
 	next := ollamaAuth{key: s.apiKey, headers: s.headers, next: http.DefaultTransport}
 	client := api.NewClient(base, &http.Client{Transport: next, CheckRedirect: kajiModelListClient.CheckRedirect})
@@ -75,24 +88,30 @@ func ollamaFor(ctx context.Context, s kajiService, name string) (turn *ollamaTur
 			ollamaOthers.at[root] = time.Now()
 			ollamaOthers.Unlock()
 		}
-		return nil, 0, false, false, ctx.Err()
+		return m, ctx.Err()
 	}
-	// ollama.com answers like an Ollama of one's own.
-	free = base.Hostname() != "ollama.com"
+	m.is = true
 	show, err := client.Show(ctx, &api.ShowRequest{Model: name})
 	if err != nil || show.RemoteHost != "" {
 		// The turn itself says what is wrong with the model, and one that runs at ollama.com has a size of its own.
-		return nil, 0, true, false, ctx.Err()
+		return m, ctx.Err()
+	}
+	// ollama.com answers like an Ollama of one's own.
+	m.free = base.Hostname() != "ollama.com"
+	if len(show.Capabilities) > 0 {
+		m.pictures = new(slices.Contains(show.Capabilities, model.CapabilityVision))
 	}
 	// The owner's choice, in the model or for all of Ollama, holds for every address.
 	if chosen := ollamaChosenContext(show); chosen > 0 {
-		return nil, int64(chosen), true, free, nil
+		m.window = int64(chosen)
+		return m, nil
 	}
 	size, err := ollamaLoad(ctx, client, name, ollamaMaxContext(show))
 	if err != nil || size == 0 {
-		return nil, 0, true, free, ctx.Err()
+		return m, ctx.Err()
 	}
-	return &ollamaTurn{api: client, next: next, context: size, thinking: show.Thinking}, int64(size), true, free, nil
+	m.turn, m.window = &ollamaTurn{api: client, next: next, context: size, thinking: show.Thinking}, int64(size)
+	return m, nil
 }
 
 // ollamaChosenContext is the context the owner of a model set for it, 0 for none.

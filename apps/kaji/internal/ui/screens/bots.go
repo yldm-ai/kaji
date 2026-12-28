@@ -17,6 +17,18 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// BotModel names what b answers with: its coding agent, and the model when the bot does not use the agent's own choice (tracked).
+func BotModel(app *state.AppState, b protocol.Bot) string {
+	name := b.Provider
+	if p := app.ProviderByID(b.Provider); p != nil && p.Label != "" {
+		name = p.Label
+	}
+	if name == "" || b.Model == "" {
+		return cmp.Or(name, b.Model)
+	}
+	return name + " · " + b.Model
+}
+
 func LocalizedConnectorHint(cx *core.Scope, c protocol.BotConnector, handle string) string {
 	if c.Kind == protocol.BotConnectorPlugin {
 		return locales.BotsPluginHint(cx, cmp.Or(c.AccountLabel, c.AppID))

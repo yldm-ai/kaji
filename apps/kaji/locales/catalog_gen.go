@@ -351,6 +351,7 @@ var Parameters = map[string][]string{
 	"ModelContext":                      {"tokens"},
 	"ModelPrice":                        {"input", "output"},
 	"ModelFactsEdit":                    {"model"},
+	"PicturesUnseen":                    {"model"},
 	"CompactionTokens":                  {"before", "after"},
 	"CompactionTokensLeft":              {"after"},
 	"ContextAutoCompactAt":              {"percent"},
@@ -1137,6 +1138,7 @@ type Translation struct {
 	ModelContext                      func(tokens string) string
 	ModelPrice                        func(input string, output string) string
 	ModelFactsEdit                    func(model string) string
+	PicturesUnseen                    func(model string) string
 	CompactionTokens                  func(before string, after string) string
 	CompactionTokensLeft              func(after string) string
 	ContextAutoCompactAt              func(percent string) string
@@ -2114,6 +2116,7 @@ const (
 	textSettingsChatWidthWide
 	textSettingsChatWidthFull
 	textTerminalFont
+	textInterfaceFontSystem
 	textTerminalFontSystem
 	textTerminalFontSize
 	textTerminalFontSizeCode
@@ -2508,6 +2511,10 @@ const (
 	textChatSaveMessages
 	textChatSaveWhole
 	textChatSaveJSON
+	textChatSavePicture
+	textChatPicture
+	textChatPictureAll
+	textChatPictureCopied
 	textChatExportedToast
 	textVisualExpand
 	textVisualCopyHtml
@@ -2542,6 +2549,12 @@ const (
 	textModelPriceInput
 	textModelPriceOutput
 	textModelPriceCached
+	textModelPictures
+	textModelPicturesListed
+	textModelPicturesSeen
+	textModelPicturesNot
+	textModelNoPictures
+	textKajiAgentPictureModel
 	textContextCompactNow
 	textCompactionRunning
 	textCompactionDone
@@ -6012,6 +6025,11 @@ const (
 	textNsgoBotAccess
 	textNsgoBotAccessKept
 	textAgentAccount
+	textKajiAgentWeb
+	textKajiAgentWebSearch
+	textKajiAgentWebSearchNone
+	textKajiAgentWebSearchUrl
+	textKajiAgentWebLocal
 	textKajiAgentServiceAnother
 	textKajiAgentServiceAnotherHint
 	textAgentAccountAnother
@@ -6497,6 +6515,7 @@ var keyOfText = [numTexts]string{
 	"settingsChatWidthWide",
 	"settingsChatWidthFull",
 	"terminalFont",
+	"interfaceFontSystem",
 	"terminalFontSystem",
 	"terminalFontSize",
 	"terminalFontSizeCode",
@@ -6891,6 +6910,10 @@ var keyOfText = [numTexts]string{
 	"chatSaveMessages",
 	"chatSaveWhole",
 	"chatSaveJSON",
+	"chatSavePicture",
+	"chatPicture",
+	"chatPictureAll",
+	"chatPictureCopied",
 	"chatExportedToast",
 	"visualExpand",
 	"visualCopyHtml",
@@ -6925,6 +6948,12 @@ var keyOfText = [numTexts]string{
 	"modelPriceInput",
 	"modelPriceOutput",
 	"modelPriceCached",
+	"modelPictures",
+	"modelPicturesListed",
+	"modelPicturesSeen",
+	"modelPicturesNot",
+	"modelNoPictures",
+	"kajiAgentPictureModel",
 	"contextCompactNow",
 	"compactionRunning",
 	"compactionDone",
@@ -10395,6 +10424,11 @@ var keyOfText = [numTexts]string{
 	"nsgoBotAccess",
 	"nsgoBotAccessKept",
 	"agentAccount",
+	"kajiAgentWeb",
+	"kajiAgentWebSearch",
+	"kajiAgentWebSearchNone",
+	"kajiAgentWebSearchUrl",
+	"kajiAgentWebLocal",
 	"kajiAgentServiceAnother",
 	"kajiAgentServiceAnotherHint",
 	"agentAccountAnother",
@@ -10878,6 +10912,7 @@ Standard
 Wide
 Full width
 Terminal font
+System font
 System monospaced
 Terminal font size
 Same as code size
@@ -11272,6 +11307,10 @@ Save conversation
 Messages
 With thinking and tools
 Everything as JSON
+Picture…
+Conversation as a picture
+All messages
+Picture copied
 Conversation Markdown copied to clipboard
 Expand
 Copy HTML
@@ -11306,6 +11345,12 @@ Context (tokens)
 Input, $ per 1M
 Output, $ per 1M
 Cached input, $ per 1M
+Pictures
+As the service says
+Can see them
+Can't see them
+no pictures
+Model that describes them for models that can't see them
 Compact context
 Compacting context…
 Compacted
@@ -14776,6 +14821,11 @@ Address
 Access code
 Leave empty to keep the saved code
 Account
+Web
+Search service
+None
+SearXNG address
+Read pages on the host and its local network
 Add another model service
 It has its own URL, key and models.
 Add another account
@@ -15259,6 +15309,7 @@ Cron 式
 広い
 全幅
 ターミナルのフォント
+システムフォント
 システムの等幅フォント
 ターミナルの文字サイズ
 コードサイズと同じ
@@ -15653,6 +15704,10 @@ DOM を検査
 メッセージ
 思考とツールも含める
 すべてを JSON で
+画像…
+会話の画像
+すべてのメッセージ
+画像をコピーしました
 会話の Markdown をクリップボードにコピーしました
 拡大
 HTML をコピー
@@ -15687,6 +15742,12 @@ HTML をコピー
 入力（$ / 100 万）
 出力（$ / 100 万）
 キャッシュ入力（$ / 100 万）
+画像
+サービスの情報に従う
+見られる
+見られない
+画像は不可
+見られないモデルの代わりに説明するモデル
 コンテキストを圧縮
 コンテキストを圧縮中…
 圧縮しました
@@ -19157,6 +19218,11 @@ API キー
 アクセスコード
 空欄なら保存済みのコードを使います
 アカウント
+ウェブ
+検索サービス
+なし
+SearXNG のアドレス
+ホストとそのローカルネットワークのページを読む
 別のモデルサービスを追加
 URL、キー、モデルは別になります。
 別のアカウントを追加
@@ -19640,6 +19706,7 @@ Cron 表达式
 较宽
 占满
 终端字体
+系统字体
 系统等宽字体
 终端字号
 与代码字号相同
@@ -20034,6 +20101,10 @@ Kaji 没有麦克风或语音识别的权限。
 仅消息
 包含思考和工具内容
 全部内容（JSON）
+图片…
+对话图片
+全部消息
+图片已复制
 已复制对话 Markdown 到剪贴板
 展开
 复制 HTML
@@ -20068,6 +20139,12 @@ Kaji 没有麦克风或语音识别的权限。
 输入，美元/百万
 输出，美元/百万
 缓存输入，美元/百万
+图片
+以服务提供的信息为准
+能看图
+看不了图
+看不了图片
+替看不了图片的模型描述图片的模型
 立即压缩上下文
 正在压缩上下文…
 已压缩
@@ -23538,6 +23615,11 @@ API key
 访问码
 留空则沿用已保存的访问码
 账号
+网页
+搜索服务
+无
+SearXNG 地址
+读取主机及其局域网上的页面
 再添加一个模型服务
 网址、密钥和模型各自分开。
 再添加一个账号
@@ -23900,6 +23982,7 @@ func init() {
 		i18n.MessageSpec{Key: "modelContext", Params: []i18n.Param{{Name: "tokens", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "modelPrice", Params: []i18n.Param{{Name: "input", Kind: i18n.ParamString}, {Name: "output", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "modelFactsEdit", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "picturesUnseen", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokens", Params: []i18n.Param{{Name: "before", Kind: i18n.ParamString}, {Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokensLeft", Params: []i18n.Param{{Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contextAutoCompactAt", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
@@ -25064,6 +25147,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ModelFactsEdit != nil {
 		s.ModelFactsEdit = t.ModelFactsEdit
+	}
+	if t.PicturesUnseen != nil {
+		s.PicturesUnseen = t.PicturesUnseen
 	}
 	if t.CompactionTokens != nil {
 		s.CompactionTokens = t.CompactionTokens
@@ -35136,6 +35222,13 @@ func TerminalFont(cx *core.Scope) string { return textFor(cx, textTerminalFont) 
 // TerminalFont is the package's TerminalFont in the language of msgs.
 func (msgs Messages) TerminalFont() string { return msgs.text(textTerminalFont) }
 
+// InterfaceFontSystem says "System font"
+// in the language the app shows under cx.
+func InterfaceFontSystem(cx *core.Scope) string { return textFor(cx, textInterfaceFontSystem) }
+
+// InterfaceFontSystem is the package's InterfaceFontSystem in the language of msgs.
+func (msgs Messages) InterfaceFontSystem() string { return msgs.text(textInterfaceFontSystem) }
+
 // TerminalFontSystem says "System monospaced"
 // in the language the app shows under cx.
 func TerminalFontSystem(cx *core.Scope) string { return textFor(cx, textTerminalFontSystem) }
@@ -41130,6 +41223,34 @@ func ChatSaveJSON(cx *core.Scope) string { return textFor(cx, textChatSaveJSON) 
 // ChatSaveJSON is the package's ChatSaveJSON in the language of msgs.
 func (msgs Messages) ChatSaveJSON() string { return msgs.text(textChatSaveJSON) }
 
+// ChatSavePicture says "Picture…"
+// in the language the app shows under cx.
+func ChatSavePicture(cx *core.Scope) string { return textFor(cx, textChatSavePicture) }
+
+// ChatSavePicture is the package's ChatSavePicture in the language of msgs.
+func (msgs Messages) ChatSavePicture() string { return msgs.text(textChatSavePicture) }
+
+// ChatPicture says "Conversation as a picture"
+// in the language the app shows under cx.
+func ChatPicture(cx *core.Scope) string { return textFor(cx, textChatPicture) }
+
+// ChatPicture is the package's ChatPicture in the language of msgs.
+func (msgs Messages) ChatPicture() string { return msgs.text(textChatPicture) }
+
+// ChatPictureAll says "All messages"
+// in the language the app shows under cx.
+func ChatPictureAll(cx *core.Scope) string { return textFor(cx, textChatPictureAll) }
+
+// ChatPictureAll is the package's ChatPictureAll in the language of msgs.
+func (msgs Messages) ChatPictureAll() string { return msgs.text(textChatPictureAll) }
+
+// ChatPictureCopied says "Picture copied"
+// in the language the app shows under cx.
+func ChatPictureCopied(cx *core.Scope) string { return textFor(cx, textChatPictureCopied) }
+
+// ChatPictureCopied is the package's ChatPictureCopied in the language of msgs.
+func (msgs Messages) ChatPictureCopied() string { return msgs.text(textChatPictureCopied) }
+
 // ChatExportedToast says "Conversation Markdown copied to clipboard"
 // in the language the app shows under cx.
 func ChatExportedToast(cx *core.Scope) string { return textFor(cx, textChatExportedToast) }
@@ -41704,6 +41825,99 @@ func ModelPriceCached(cx *core.Scope) string { return textFor(cx, textModelPrice
 
 // ModelPriceCached is the package's ModelPriceCached in the language of msgs.
 func (msgs Messages) ModelPriceCached() string { return msgs.text(textModelPriceCached) }
+
+// ModelPictures says "Pictures"
+// in the language the app shows under cx.
+func ModelPictures(cx *core.Scope) string { return textFor(cx, textModelPictures) }
+
+// ModelPictures is the package's ModelPictures in the language of msgs.
+func (msgs Messages) ModelPictures() string { return msgs.text(textModelPictures) }
+
+// ModelPicturesListed says "As the service says"
+// in the language the app shows under cx.
+func ModelPicturesListed(cx *core.Scope) string { return textFor(cx, textModelPicturesListed) }
+
+// ModelPicturesListed is the package's ModelPicturesListed in the language of msgs.
+func (msgs Messages) ModelPicturesListed() string { return msgs.text(textModelPicturesListed) }
+
+// ModelPicturesSeen says "Can see them"
+// in the language the app shows under cx.
+func ModelPicturesSeen(cx *core.Scope) string { return textFor(cx, textModelPicturesSeen) }
+
+// ModelPicturesSeen is the package's ModelPicturesSeen in the language of msgs.
+func (msgs Messages) ModelPicturesSeen() string { return msgs.text(textModelPicturesSeen) }
+
+// ModelPicturesNot says "Can't see them"
+// in the language the app shows under cx.
+func ModelPicturesNot(cx *core.Scope) string { return textFor(cx, textModelPicturesNot) }
+
+// ModelPicturesNot is the package's ModelPicturesNot in the language of msgs.
+func (msgs Messages) ModelPicturesNot() string { return msgs.text(textModelPicturesNot) }
+
+// ModelNoPictures says "no pictures"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext: the model cannot look at pictures.
+func ModelNoPictures(cx *core.Scope) string { return textFor(cx, textModelNoPictures) }
+
+// ModelNoPictures is the package's ModelNoPictures in the language of msgs.
+func (msgs Messages) ModelNoPictures() string { return msgs.text(textModelNoPictures) }
+
+// KajiAgentPictureModel says "Model that describes them for models that can't see them"
+// in the language the app shows under cx.
+//
+// Below the title "Pictures".
+func KajiAgentPictureModel(cx *core.Scope) string { return textFor(cx, textKajiAgentPictureModel) }
+
+// KajiAgentPictureModel is the package's KajiAgentPictureModel in the language of msgs.
+func (msgs Messages) KajiAgentPictureModel() string { return msgs.text(textKajiAgentPictureModel) }
+
+// PicturesUnseen says "{model} can't see pictures. It only learns where they are."
+// in the language the app shows under cx.
+//
+// Warning below the pictures attached to a message, before it is sent.
+func PicturesUnseen(cx *core.Scope, model string) string { return For(cx).PicturesUnseen(model) }
+
+// PicturesUnseen is the package's PicturesUnseen in the language of msgs.
+func (msgs Messages) PicturesUnseen(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PicturesUnseen(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "picturesUnseen", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PicturesUnseen; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "picturesUnseen", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PicturesUnseen; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(model) + " can't see pictures. It only learns where they are."
+		case "ja":
+			return model + " は画像を見られません。保存場所だけが伝わります。"
+		case "zh-Hans":
+			return model + " 看不了图片，只会得到图片的位置。"
+		}
+	}
+}
 
 // ContextCompactNow says "Compact context"
 // in the language the app shows under cx.
@@ -96205,6 +96419,41 @@ func AgentAccount(cx *core.Scope) string { return textFor(cx, textAgentAccount) 
 
 // AgentAccount is the package's AgentAccount in the language of msgs.
 func (msgs Messages) AgentAccount() string { return msgs.text(textAgentAccount) }
+
+// KajiAgentWeb says "Web"
+// in the language the app shows under cx.
+func KajiAgentWeb(cx *core.Scope) string { return textFor(cx, textKajiAgentWeb) }
+
+// KajiAgentWeb is the package's KajiAgentWeb in the language of msgs.
+func (msgs Messages) KajiAgentWeb() string { return msgs.text(textKajiAgentWeb) }
+
+// KajiAgentWebSearch says "Search service"
+// in the language the app shows under cx.
+func KajiAgentWebSearch(cx *core.Scope) string { return textFor(cx, textKajiAgentWebSearch) }
+
+// KajiAgentWebSearch is the package's KajiAgentWebSearch in the language of msgs.
+func (msgs Messages) KajiAgentWebSearch() string { return msgs.text(textKajiAgentWebSearch) }
+
+// KajiAgentWebSearchNone says "None"
+// in the language the app shows under cx.
+func KajiAgentWebSearchNone(cx *core.Scope) string { return textFor(cx, textKajiAgentWebSearchNone) }
+
+// KajiAgentWebSearchNone is the package's KajiAgentWebSearchNone in the language of msgs.
+func (msgs Messages) KajiAgentWebSearchNone() string { return msgs.text(textKajiAgentWebSearchNone) }
+
+// KajiAgentWebSearchUrl says "SearXNG address"
+// in the language the app shows under cx.
+func KajiAgentWebSearchUrl(cx *core.Scope) string { return textFor(cx, textKajiAgentWebSearchUrl) }
+
+// KajiAgentWebSearchUrl is the package's KajiAgentWebSearchUrl in the language of msgs.
+func (msgs Messages) KajiAgentWebSearchUrl() string { return msgs.text(textKajiAgentWebSearchUrl) }
+
+// KajiAgentWebLocal says "Read pages on the host and its local network"
+// in the language the app shows under cx.
+func KajiAgentWebLocal(cx *core.Scope) string { return textFor(cx, textKajiAgentWebLocal) }
+
+// KajiAgentWebLocal is the package's KajiAgentWebLocal in the language of msgs.
+func (msgs Messages) KajiAgentWebLocal() string { return msgs.text(textKajiAgentWebLocal) }
 
 // KajiAgentServiceAnother says "Add another model service"
 // in the language the app shows under cx.

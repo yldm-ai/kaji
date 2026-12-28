@@ -55,8 +55,21 @@ func sentQuoteChip(cx *core.Scope, att protocol.SessionAttachment) core.Node {
 
 // quoteSelectionButton floats a Quote button over the text selected in rendered Markdown, an assistant response or a document; quote cites the selection in the composer (T3 Code AssistantSelectionToolbar). With ask, a second button asks about the selection in a side chat. The arrow behind them translates it and lists the saved prompts that are about a selected text.
 func quoteSelectionButton(cx *core.Scope, app *state.AppState, selection *core.Signal[core.TextSelection], quote, ask func(text string)) core.Node {
+	// A press outside the selected text clears the selection before the button under the pointer hears it, so the buttons keep the last one while the pointer is over them.
+	kept := core.NewSignalFunc(cx, core.TextSelection{}, nil)
+	over := false
+	cx.Effect(func() {
+		if sel := selection.Get(); isTextSelected(sel) || !over {
+			kept.Set(sel)
+		}
+	})
+	end := func() {
+		over = false
+		kept.Set(core.TextSelection{})
+		selection.Set(core.TextSelection{})
+	}
 	selected := func() string {
-		sel := selection.Get()
+		sel := kept.Get()
 		if strings.TrimSpace(sel.Markdown) != "" {
 			return sel.Markdown
 		}
@@ -68,11 +81,11 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, selection *core.S
 		if held := menu.Get(); held.Bounds.Size.Height > 0 {
 			return held
 		}
-		return selection.Get()
+		return kept.Get()
 	}
 	return core.Show{
 		When: func() bool {
-			return menu.Get().Bounds.Size.Height > 0 || strings.TrimSpace(selected()) != "" && selection.Get().Bounds.Size.Height > 0
+			return menu.Get().Bounds.Size.Height > 0 || isTextSelected(kept.Get())
 		},
 		Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
@@ -86,7 +99,7 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, selection *core.S
 					Size:     ui.SizeSmall,
 					OnPress: func() {
 						text := core.Untracked(cx, selected)
-						selection.Set(core.TextSelection{})
+						end()
 						use(text)
 					},
 				}
@@ -95,10 +108,15 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, selection *core.S
 			if ask != nil {
 				buttons = append(buttons, button("ask-selection", locales.SideChatAsk, lucide.MessageSquarePlus, ask))
 			}
-			buttons = append(buttons, selectionPrompts(cx, app, selection, menu))
+			buttons = append(buttons, selectionPrompts(cx, app, kept, menu, end))
 			return core.View{
 				// The buttons' own fill lets the text under them through.
-				Style: core.Style{Direction: core.Row, Gap: 4, Position: core.Absolute, ZIndex: 10, CornerRadius: ui.RadiusControl},
+				Style:        core.Style{Direction: core.Row, Gap: 4, Position: core.Absolute, ZIndex: 10, CornerRadius: ui.RadiusControl},
+				OnMouseEnter: func(core.MouseEvent) { over = true },
+				OnMouseLeave: func(core.MouseEvent) {
+					over = false
+					kept.Set(selection.GetUntracked())
+				},
 				StyleFunc: func() core.Style {
 					b := at().Bounds
 					// Above the selection, or below it when it starts at the top of the text.
@@ -114,12 +132,17 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, selection *core.S
 	}
 }
 
-// selectionPrompts lists the saved prompts that are about a selected text. The picked one goes into the composer with the text in its place, so the user can add to it before sending. menu holds the selection while the list is open.
-func selectionPrompts(cx *core.Scope, app *state.AppState, selection, menu *core.Signal[core.TextSelection]) core.Node {
+// isTextSelected reports whether sel has words, and a place to float the buttons at.
+func isTextSelected(sel core.TextSelection) bool {
+	return sel.Bounds.Size.Height > 0 && strings.TrimSpace(sel.Markdown+sel.Text) != ""
+}
+
+// selectionPrompts lists the saved prompts that are about a selected text. The picked one goes into the composer with the text in its place, so the user can add to it before sending. menu holds the selection while the list is open, and end lets go of it.
+func selectionPrompts(cx *core.Scope, app *state.AppState, selection, menu *core.Signal[core.TextSelection], end func()) core.Node {
 	var held core.TextSelection
 	done := func() {
 		menu.Set(core.TextSelection{})
-		selection.Set(core.TextSelection{})
+		end()
 	}
 	label := func() string { return locales.NavMore(cx) }
 	return motion.Menu{

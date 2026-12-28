@@ -91,10 +91,6 @@ func PhoneGroup(cx *core.Scope, app *state.AppState, id string) core.Node {
 
 // botAbout is a bot's session and model, and how it stands in the company when that is out of the ordinary.
 func botAbout(cx *core.Scope, app *state.AppState, b protocol.Bot) string {
-	session := b.Provider
-	if p := app.ProviderByID(b.Provider); p != nil && p.Label != "" {
-		session = p.Label
-	}
 	var parts []string
 	if b.Paused {
 		parts = append(parts, locales.BotsPausedBadge(cx))
@@ -102,10 +98,8 @@ func botAbout(cx *core.Scope, app *state.AppState, b protocol.Bot) string {
 	if b.IsPrimary {
 		parts = append(parts, locales.BotsPrimaryBadge(cx))
 	}
-	for _, s := range []string{session, b.Model} {
-		if s != "" {
-			parts = append(parts, s)
-		}
+	if model := screens.BotModel(app, b); model != "" {
+		parts = append(parts, model)
 	}
 	return strings.Join(parts, " · ")
 }

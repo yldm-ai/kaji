@@ -3,6 +3,7 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -260,24 +261,25 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	// Variables the user or Kaji set for this agent reach its commands; secrets the daemon happened to inherit do not.
 	given := make(map[string]string)
 	for k, v := range req.Launch.Env {
-		if k != protocol.KajiAgentAPIKeyEnv && k != protocol.KajiAgentHeadersEnv {
+		if k != protocol.KajiAgentAPIKeyEnv && k != protocol.KajiAgentHeadersEnv && k != protocol.KajiAgentSearchKeyEnv {
 			given[k] = expandHome(v)
 		}
 	}
 	maps.Copy(given, req.Env)
 	maps.Copy(given, req.LaunchEnv)
 	config := svc.model(model)
-	ollama, window, isOllama, isFree, err := ollamaFor(ctx, svc, model)
+	ollama, err := ollamaFor(ctx, svc, model)
 	if err != nil {
 		return TurnResult{}, err
 	}
-	if isOllama {
+	if ollama.is {
 		// It is told how much to think in one way for all models, and not in the way of the service that made the model.
 		config.Provider = "ollama"
 	}
 	// Known, the agent sums the conversation up before it is full.
-	config.ContextWindow = window
-	p.knownModel(ctx, svc, &config, isFree)
+	config.ContextWindow = ollama.window
+	pictures := slices.ContainsFunc(req.Attachments, isPictureAttachment)
+	p.knownModel(ctx, svc, &config, ollama, pictures)
 	driver := &builtin.Driver{
 		Models:         func() []builtin.ModelConfig { return []builtin.ModelConfig{config} },
 		SessionsDir:    dir,
@@ -286,16 +288,18 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		// Kaji alone offers dozens of tools, whose descriptions would fill a small model's context.
 		MCPDiscovery: "lazy",
 		ApproveTool:  turn.approve,
+		// What the user set, not what a session was started with: another agent can start one.
+		Tools: turn.hostTools(newKajiWeb(req.Launch.Env, p.conf.Options)),
 	}
-	if ollama != nil {
-		driver.Client = &http.Client{Transport: ollama}
+	if ollama.turn != nil {
+		driver.Client = &http.Client{Transport: ollama.turn}
 	}
 	var skills []string
 	moreSkills := ""
 	// A turn that only names a branch has no work a skill could cover.
 	if req.Background != nil || req.Resume != nil {
 		home, _ := os.UserHomeDir()
-		skills, moreSkills = kajiSkills(req.Cwd, home, window, req.DisabledSkills)
+		skills, moreSkills = kajiSkills(req.Cwd, home, ollama.window, req.DisabledSkills)
 	}
 	sess, info, err := driver.Start(agent.StartOptions{
 		Dir:          req.Cwd,
@@ -315,7 +319,12 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		turn.heard = req.Resume.Metadata[refusedKey] == "off"
 	}
 
-	prompt := kajiPrompt(req.Cwd, req.Prompt, req.Attachments)
+	var prompt agent.Prompt
+	if pictures && !config.Images {
+		prompt = turn.promptWithoutPictures(ctx, p)
+	} else {
+		prompt = kajiPrompt(req.Cwd, req.Prompt, req.Attachments)
+	}
 	for {
 		if err := sess.Prompt(ctx, prompt); err != nil {
 			return turn.result(info.Cursor), err
@@ -507,9 +516,13 @@ func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) error {
 	}
 	tool := kajiToolName(call.Tool)
 	detail := &protocol.ToolCallDetail{Type: protocol.ToolDetailUnknown, RawInput: input, Description: call.Tool}
-	if call.Tool == "bash" {
+	switch call.Tool {
+	case "bash":
 		detail = normalizeToolDetail(call.Tool, input)
 		detail.Cwd = t.req.Cwd
+	case kajiFetchTool, kajiSearchTool:
+		detail = normalizeToolDetail(tool, input)
+		detail.Description = cmp.Or(detail.URL, detail.Query)
 	}
 	t.sink.OnToolCallUpdate(call.ID, protocol.ToolCallRunning, t.keep(call.ID, detail))
 	if slices.Contains(t.req.Launch.DisallowedTools, tool) {
@@ -591,8 +604,15 @@ func kajiToolName(tool string) string {
 	if server, name, ok := strings.Cut(tool, "/"); ok {
 		return "mcp__" + server + "__" + name
 	}
-	if tool == "bash" {
+	switch tool {
+	case "bash":
 		return "Bash"
+	case kajiFetchTool:
+		return "WebFetch"
+	case kajiSearchTool:
+		return "WebSearch"
+	case kajiAskTool:
+		return "AskUserQuestion"
 	}
 	return tool
 }

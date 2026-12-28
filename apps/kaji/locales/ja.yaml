@@ -950,6 +950,8 @@ settingsChatWidthFull:
   message: 全幅
 terminalFont:
   message: "ターミナルのフォント"
+interfaceFontSystem:
+  message: "システムフォント"
 terminalFontSystem:
   message: "システムの等幅フォント"
 terminalFontSize:
@@ -1862,6 +1864,14 @@ chatSaveWhole:
   message: 思考とツールも含める
 chatSaveJSON:
   message: すべてを JSON で
+chatSavePicture:
+  message: 画像…
+chatPicture:
+  message: 会話の画像
+chatPictureAll:
+  message: すべてのメッセージ
+chatPictureCopied:
+  message: 画像をコピーしました
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:
@@ -1944,6 +1954,20 @@ modelPriceOutput:
   message: "出力（$ / 100 万）"
 modelPriceCached:
   message: "キャッシュ入力（$ / 100 万）"
+modelPictures:
+  message: "画像"
+modelPicturesListed:
+  message: "サービスの情報に従う"
+modelPicturesSeen:
+  message: "見られる"
+modelPicturesNot:
+  message: "見られない"
+modelNoPictures:
+  message: "画像は不可"
+kajiAgentPictureModel:
+  message: "見られないモデルの代わりに説明するモデル"
+picturesUnseen:
+  message: "{model} は画像を見られません。保存場所だけが伝わります。"
 contextCompactNow:
   message: コンテキストを圧縮
 compactionRunning:
@@ -10007,6 +10031,16 @@ nsgoBotAccessKept:
   message: "空欄なら保存済みのコードを使います"
 agentAccount:
   message: "アカウント"
+kajiAgentWeb:
+  message: "ウェブ"
+kajiAgentWebSearch:
+  message: "検索サービス"
+kajiAgentWebSearchNone:
+  message: "なし"
+kajiAgentWebSearchUrl:
+  message: "SearXNG のアドレス"
+kajiAgentWebLocal:
+  message: "ホストとそのローカルネットワークのページを読む"
 kajiAgentServiceAnother:
   message: "別のモデルサービスを追加"
 kajiAgentServiceAnotherHint:
