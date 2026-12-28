@@ -31,7 +31,7 @@ func TestRunWaitsForUsageLimitReset(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	time.Sleep(300 * time.Millisecond)
-	if got, _ := f.runner.Get(sc.ID); got.RunCount != 0 {
+	if got, _ := f.runner.Get(sc.ID); got.LastStatus != "" {
 		t.Fatalf("a run waiting for the reset must not settle: %+v", got)
 	}
 	if _, err := f.runner.RunOnce(sc.ID); err == nil {
@@ -42,7 +42,7 @@ func TestRunWaitsForUsageLimitReset(t *testing.T) {
 	if _, err := f.sessions.SetUsageLimit(protocol.SessionUsageLimitSetRequest{SessionID: ag.ID, AutoResume: &off}); err != nil {
 		t.Fatal(err)
 	}
-	got := f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	got := f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 	if got.LastStatus != protocol.ScheduleRunFailed {
 		t.Fatalf("a canceled continuation fails the run, got %+v", got)
 	}

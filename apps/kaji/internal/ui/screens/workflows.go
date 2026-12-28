@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -129,16 +130,17 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 		if ws := app.SelectedWorkspace(); ws != nil {
 			cwd = ws.Cwd
 		}
-		id, saved := editingID.GetUntracked(), draft
+		id, saved, paused := editingID.GetUntracked(), draft, false
 		// A workflow that is there keeps its folder, which its schedule runs in, whatever workspace is selected as it is edited.
-		if i := slices.IndexFunc(app.Workflows.GetUntracked(), func(w protocol.WorkflowSpec) bool { return id != "" && w.ID == id && w.Cwd != "" }); i >= 0 {
-			cwd = app.Workflows.GetUntracked()[i].Cwd
+		if i := slices.IndexFunc(app.Workflows.GetUntracked(), func(w protocol.WorkflowSpec) bool { return id != "" && w.ID == id }); i >= 0 {
+			wf := app.Workflows.GetUntracked()[i]
+			cwd, paused = cmp.Or(wf.Cwd, cwd), wf.Paused
 		}
 		saving.Set(true)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			wf, err := cl.SaveWorkflow(ctx, protocol.WorkflowSpec{ID: id, YAMLSource: src, Cwd: cwd})
+			wf, err := cl.SaveWorkflow(ctx, protocol.WorkflowSpec{ID: id, YAMLSource: src, Cwd: cwd, Paused: paused})
 			app.Scope.Post(func() {
 				saving.Set(false)
 				if err != nil {
@@ -150,6 +152,22 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 				app.NotifyInfo(wf.Name)
 			})
+			app.RefreshWorkflows()
+		}()
+	}
+
+	resumeWorkflow := func(wf protocol.WorkflowSpec) {
+		cl := app.Client()
+		if cl == nil {
+			return
+		}
+		wf.Paused = false
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if _, err := cl.SaveWorkflow(ctx, wf); err != nil {
+				app.Scope.Post(func() { app.NotifyError(err.Error()) })
+			}
 			app.RefreshWorkflows()
 		}()
 	}
@@ -347,6 +365,9 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																	if trig == "" {
 																		trig = "manual"
 																	}
+																	if w.Paused {
+																		trig += " · " + locales.SchedulesStatusPaused(cx)
+																	}
 																	if len(w.States) > 0 {
 																		return fmt.Sprintf("%s · %s · %s", locales.WorkflowsStatesCount(cx, len(w.States)), trig, w.Description)
 																	}
@@ -355,6 +376,18 @@ func workflowsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																Control: motion.Under{Node: core.View{
 																	Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 																	Children: []core.Node{
+																		core.Show{
+																			When: func() bool { return item().Paused },
+																			Then: func(cx *core.Scope) core.Node {
+																				return motion.Action{
+																					TestID:   "wf-resume-" + wf.ID,
+																					TextFunc: func() string { return locales.SchedulesResume(cx) },
+																					Variant:  ui.ButtonSecondary,
+																					Size:     ui.SizeSmall,
+																					OnPress:  func() { resumeWorkflow(item()) },
+																				}
+																			},
+																		},
 																		motion.Action{
 																			TestID:   "wf-run-" + wf.ID,
 																			TextFunc: func() string { return locales.WorkflowsRunNow(cx) },

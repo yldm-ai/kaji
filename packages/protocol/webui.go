@@ -10,7 +10,7 @@ type WebUIConfig struct {
 const (
 	WebUIReady    = "ready"
 	WebUIFetching = "fetching"
-	// WebUIMissing means that no release has a web app that fits the daemon yet.
+	// WebUIMissing means that the daemon's release has no web app that fits it.
 	WebUIMissing = "missing"
 	WebUIFailed  = "failed"
 )

@@ -30,7 +30,7 @@ func TestRunActivityReportsStartAndSettle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 	mu.Lock()
 	defer mu.Unlock()
 	want := []string{run.ID + " started", run.ID + " settled"}

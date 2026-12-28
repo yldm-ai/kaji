@@ -158,12 +158,20 @@ func int64Digits(v int64) int {
 	return n
 }
 
-func appendCost(dst []byte, costUSD float64) []byte {
+// appendCost writes a cost, with a plus sign when it leaves out turns whose cost is not known.
+func appendCost(dst []byte, costUSD float64, unknown bool) []byte {
 	if costUSD <= 0 {
+		if unknown {
+			return append(dst, "unknown"...)
+		}
 		return append(dst, '-')
 	}
 	dst = append(dst, '$')
-	return strconv.AppendFloat(dst, costUSD, 'f', 2, 64)
+	dst = strconv.AppendFloat(dst, costUSD, 'f', 2, 64)
+	if unknown {
+		dst = append(dst, '+')
+	}
+	return dst
 }
 
 func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, since *time.Time) {
@@ -192,6 +200,7 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 		total.CachedInputTokens += g.CachedInputTokens
 		total.OutputTokens += g.OutputTokens
 		total.CostUSD += g.CostUSD
+		total.CostUnknown = total.CostUnknown || g.CostUnknown
 		if l := cmdutil.Columns(g.Key); l > widths[0] {
 			widths[0] = l
 		}
@@ -207,10 +216,8 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 		if l := int64Digits(g.OutputTokens); l > widths[4] {
 			widths[4] = l
 		}
-		if g.CostUSD > 0 {
-			if l := len(appendCost(costScratch[:0], g.CostUSD)); l > widths[5] {
-				widths[5] = l
-			}
+		if l := len(appendCost(costScratch[:0], g.CostUSD, g.CostUnknown)); l > widths[5] {
+			widths[5] = l
 		}
 	}
 	if l := int64Digits(int64(total.Turns)); l > widths[1] {
@@ -225,10 +232,8 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 	if l := int64Digits(total.OutputTokens); l > widths[4] {
 		widths[4] = l
 	}
-	if total.CostUSD > 0 {
-		if l := len(appendCost(costScratch[:0], total.CostUSD)); l > widths[5] {
-			widths[5] = l
-		}
+	if l := len(appendCost(costScratch[:0], total.CostUSD, total.CostUnknown)); l > widths[5] {
+		widths[5] = l
 	}
 	for i := range widths {
 		widths[i] += 2 // tabwriter padding = 2
@@ -264,7 +269,7 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 		writeCellInt(2, g.InputTokens)
 		writeCellInt(3, g.CachedInputTokens)
 		writeCellInt(4, g.OutputTokens)
-		c := appendCost(costScratch[:0], g.CostUSD)
+		c := appendCost(costScratch[:0], g.CostUSD, g.CostUnknown)
 		buf = appendUsageSpaces(buf, widths[5]-len(c))
 		buf = append(buf, c...)
 		buf = append(buf, '\n')
@@ -276,6 +281,9 @@ func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, sin
 	buf = append(buf, "Recorded since "...)
 	buf = append(buf, formatLocalDateOnly(*since)...)
 	buf = append(buf, ".\n"...)
+	if total.CostUnknown {
+		buf = append(buf, "A cost with + or unknown leaves out turns whose cost is not known.\n"...)
+	}
 	_, _ = w.Write(buf)
 	if cap(buf) <= 64*1024 {
 		*bp = buf[:0]

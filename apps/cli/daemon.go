@@ -49,7 +49,7 @@ func newDaemonCmd() *cobra.Command {
 	_ = runCmd.Flags().MarkHidden("desktop-managed")
 	runCmd.Flags().BoolVar(&serviceManaged, "service-managed", false, "Mark the daemon as run by launchd or systemd (`kaji daemon service install`)")
 	_ = runCmd.Flags().MarkHidden("service-managed")
-	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the web app, downloaded from the release if this kaji has none built in, at the daemon's HTTP origin ($KAJI_WEB_UI_ENABLED)")
+	runCmd.Flags().BoolVar(&webUI, "web-ui", false, "Serve the web app at the daemon's HTTP origin: the one built in, as in the Docker image, or that of the release, if it has one ($KAJI_WEB_UI_ENABLED)")
 	runCmd.Flags().StringVar(&webUIDir, "web-ui-dir", "", "Serve the web UI from this `nsgo build -target web` directory ($KAJI_WEB_UI_DIR)")
 
 	var anyTLSLink string
