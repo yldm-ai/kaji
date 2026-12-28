@@ -428,7 +428,13 @@ func (s *Store) DeleteConnectedHost(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	res, err := s.db.Exec(`DELETE FROM connected_hosts WHERE id = ?`, id)
-	return deleted(res, err, "connected host", id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return fmt.Errorf("connected host %q %w", id, protocol.ErrHostNotFound)
 }
 
 // --- Push Devices ---

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -123,6 +124,38 @@ func TestCloudBudgetLines(t *testing.T) {
 		if got := poolLine(p); !strings.Contains(got, want) {
 			t.Errorf("pool: %s, want %q", got, want)
 		}
+	}
+}
+
+func TestCloudFollowUpCommandsIncludeOn(t *testing.T) {
+	prev := cmdutil.FlagOn
+	t.Cleanup(func() { cmdutil.FlagOn = prev })
+
+	q := protocol.CloudQuote{ID: "abc123", Price: protocol.CloudPrice{Known: true, Hourly: 0.0544, Currency: "USD"}}
+
+	cmdutil.FlagOn = ""
+	if got := cloudApproveCommand(q); got != `kaji cloud approve abc123 --price "0.0544 USD"` {
+		t.Errorf("approve without --on: %q", got)
+	}
+	if got := cloudCreatedLine("abc123"); !strings.Contains(got, "`kaji cloud list`") {
+		t.Errorf("created without --on: %q", got)
+	}
+	if got := cloudDestroyLine("abc123", false); !strings.Contains(got, "`kaji cloud list`") {
+		t.Errorf("destroy without --on: %q", got)
+	}
+
+	cmdutil.FlagOn = "mac-studio"
+	if got := cloudApproveCommand(q); got != `kaji cloud approve abc123 --price "0.0544 USD" --on mac-studio` {
+		t.Errorf("approve with --on: %q", got)
+	}
+	if got := cloudCreatedLine("abc123"); !strings.Contains(got, "`kaji cloud list --on mac-studio`") {
+		t.Errorf("created with --on: %q", got)
+	}
+	if got := cloudDestroyLine("abc123", false); !strings.Contains(got, "`kaji cloud list --on mac-studio`") {
+		t.Errorf("destroy with --on: %q", got)
+	}
+	if got := cloudDestroyLine("abc123", true); strings.Contains(got, "--on") {
+		t.Errorf("forget should not mention --on: %q", got)
 	}
 }
 
