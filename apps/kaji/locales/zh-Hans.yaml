@@ -10603,6 +10603,14 @@ callHasMicrophone:
   message: "语音通话正在使用麦克风"
 phoneDemoStart:
   message: "不连接电脑，先试一试"
+phoneStartBroken:
+  message: "Kaji 多次在启动时退出"
+phoneStartSafeWhat:
+  message: "安全启动不会自动连接电脑，也不会打开会话。不会删除任何内容，下次仍按正常方式启动。"
+phoneStartSafely:
+  message: "安全启动"
+phoneStartNormally:
+  message: "正常启动"
 phoneDemo:
   message: "这是演示"
 phoneDemoLeave:

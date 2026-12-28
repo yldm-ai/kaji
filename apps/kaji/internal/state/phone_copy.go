@@ -111,7 +111,10 @@ func (k *PhoneCopyState) Supported() bool { return k != nil && k.dir != "" }
 // On reports whether the user lets the phone keep conversations (tracked).
 func (k *PhoneCopyState) On() bool { return k.Supported() && k.on.Get() }
 
-func (k *PhoneCopyState) enabled() bool { return k.Supported() && k.on.GetUntracked() }
+// enabled reports whether anything is read or written now. After a safe start the files stay as they are.
+func (k *PhoneCopyState) enabled() bool {
+	return k.Supported() && k.on.GetUntracked() && !k.app.opts.SafeStart
+}
 
 // SetOn turns keeping on or off. Off deletes everything at once, also from the screen.
 func (k *PhoneCopyState) SetOn(on bool) error {
@@ -151,7 +154,7 @@ func (k *PhoneCopyState) ChatAt(sessionID string) time.Time {
 
 // start shows what the app kept, once the computers are known, and keeps what they send from then on.
 func (k *PhoneCopyState) start(cx *core.Scope) {
-	if !k.Supported() {
+	if !k.Supported() || k.app.opts.SafeStart {
 		return
 	}
 	hosts := k.app.Hosts.GetUntracked()

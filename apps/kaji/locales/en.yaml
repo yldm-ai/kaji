@@ -10853,6 +10853,17 @@ callHasMicrophone:
   message: "The voice call is using the microphone"
 phoneDemoStart:
   message: "Try it without a computer"
+phoneStartBroken:
+  message: "Kaji keeps closing while it starts"
+  description: "title of the page a phone shows instead of the app after two starts in a row that crashed"
+phoneStartSafeWhat:
+  message: "A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one."
+phoneStartSafely:
+  message: "Start safely"
+  description: "button"
+phoneStartNormally:
+  message: "Start normally"
+  description: "button"
 phoneDemo:
   message: "This is a demo"
 phoneDemoLeave:
