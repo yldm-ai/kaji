@@ -141,11 +141,16 @@ func OpenSecrets(homeDir string) (*Store, error) {
 }
 
 func openDatabase(homeDir string) (*Store, error) {
-	dsn := ":memory:"
+	dsn, writeDSN := ":memory:", ":memory:"
 	if homeDir != "" && homeDir != ":memory:" {
 		dsn = filepath.Join(homeDir, "kaji.db")
+		if abs, err := filepath.Abs(dsn); err == nil {
+			dsn = abs
+		}
+		// Every transaction here writes. One that takes the lock only at its first write fails at once, whatever busy_timeout says, when another connection wrote after its first read. OpenSecrets is such a connection, in the daemon and in the CLI.
+		writeDSN = databaseURL(dsn, "_txlock=immediate")
 	}
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", writeDSN)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
@@ -159,20 +164,7 @@ func openDatabase(homeDir string) (*Store, error) {
 	}
 	readDB := db
 	if dsn != ":memory:" {
-		absPath, absErr := filepath.Abs(dsn)
-		if absErr == nil {
-			dsn = absPath
-		}
-		roPath := filepath.ToSlash(dsn)
-		if !strings.HasPrefix(roPath, "/") {
-			roPath = "/" + roPath
-		}
-		roURL := url.URL{
-			Scheme:   "file",
-			Path:     roPath,
-			RawQuery: "_pragma=busy_timeout(5000)&_pragma=query_only(ON)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-32768)&_pragma=mmap_size(268435456)",
-		}
-		rdb, err := sql.Open("sqlite", roURL.String())
+		rdb, err := sql.Open("sqlite", databaseURL(dsn, "_pragma=busy_timeout(5000)&_pragma=query_only(ON)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-32768)&_pragma=mmap_size(268435456)"))
 		if err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("open sqlite reader pool: %w", err)
@@ -193,6 +185,16 @@ func openDatabase(homeDir string) (*Store, error) {
 		openStores.Store(s, dsn)
 	}
 	return s, nil
+}
+
+// databaseURL names the database at the absolute path to the driver, with its options in query.
+func databaseURL(path, query string) string {
+	path = filepath.ToSlash(path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: query}
+	return u.String()
 }
 
 func (s *Store) canUseDirectWriteTx() bool {
