@@ -240,15 +240,20 @@ func TestDesktopQuickControls(t *testing.T) {
 	pressPane("rail-git", "")
 	app.Press("id:rail-tools")
 	app.Settle()
-	app.Press("id:rail-pins")
-	app.Settle()
+	app.Find("id:rail-open-browser")
 	app.Press("id:rail-pin-browser")
 	app.Settle()
 	if app.Exists("id:rail-browser") {
 		t.Error("browser remained pinned")
 	}
-	app.Press("id:rail-tools")
+	app.Press("id:rail-pin-scripts")
 	app.Settle()
+	if app.Exists("id:rail-scripts") {
+		t.Error("multi-pin kept scripts")
+	}
+	app.Press("id:rail-pin-scripts")
+	app.Settle()
+	app.Find("id:rail-scripts")
 	app.Screenshot("workbench/toolbox")
 	pressPane("rail-open-browser", state.PaneBrowser)
 	if app.Exists("id:rail-browser") {
@@ -281,6 +286,15 @@ func TestDesktopQuickControls(t *testing.T) {
 	if app.Exists("id:composer-effort") || !app.Exists("id:composer-config") {
 		t.Error("narrow composer must keep its full configuration menu")
 	}
+	app.Press("id:composer-insert")
+	app.Settle()
+	app.Find("id:btn-attach-file")
+	app.Find("id:composer-command")
+	app.Press("id:composer-mention")
+	app.Settle()
+	if got := app.Find("id:session-composer-input").Text; got != "keep this draft @" {
+		t.Fatalf("narrow mention left %q", got)
+	}
 }
 
 func TestDesktopWritingAndResume(t *testing.T) {
@@ -294,10 +308,13 @@ func TestDesktopWritingAndResume(t *testing.T) {
 		s.ActiveNav.Set(state.NavWorkspace)
 		s.ActivePane.Set(state.PaneChat)
 		s.ComposerProvider.Set("claude")
+		now := cx.Now()
 		s.Sessions.Set([]protocol.SessionSnapshot{
-			{ID: "plan", WorkspaceID: "harbor", Title: "Plan the release", UpdatedAt: time.Unix(100, 0)},
-			{ID: "audit", WorkspaceID: "harbor", LastUserText: "Check the export", UpdatedAt: time.Unix(200, 0)},
+			{ID: "plan", WorkspaceID: "harbor", Title: "Plan the release", UpdatedAt: now.Add(-18 * time.Minute)},
+			{ID: "audit", WorkspaceID: "harbor", LastUserText: "Check the export", UpdatedAt: now.Add(-3 * time.Minute)},
 			{ID: "child", WorkspaceID: "harbor", ParentSessionID: "plan", Title: "Child"},
+			{ID: "lint", WorkspaceID: "harbor", Title: "Check formatting", UpdatedAt: now.Add(-42 * time.Minute)},
+			{ID: "report", WorkspaceID: "harbor", Title: "Prepare report", UpdatedAt: now.Add(-120 * time.Minute)},
 			{ID: "old", WorkspaceID: "harbor", Archived: true, Title: "Old"},
 			{ID: "other", WorkspaceID: "other", Title: "Other"},
 		})
@@ -383,6 +400,17 @@ func TestDesktopWritingAndResume(t *testing.T) {
 	}
 	if app.Find("id:resume-audit").WindowFrame().Origin.Y >= app.Find("id:resume-plan").WindowFrame().Origin.Y {
 		t.Fatal("recent sessions must be newest first")
+	}
+	if app.Exists("id:resume-report") {
+		t.Fatal("history not collapsed")
+	}
+	app.Press("id:resume-more")
+	app.Settle()
+	app.Find("id:resume-report")
+	app.Press("id:resume-more")
+	app.Settle()
+	if app.Exists("id:resume-report") {
+		t.Fatal("history did not collapse")
 	}
 	app.Press("id:resume-plan")
 	app.Settle()

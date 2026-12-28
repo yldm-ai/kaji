@@ -29,6 +29,10 @@ type View struct {
 
 // listView is what the rows of one sidebar share: the rows in the order shown, the row the list's keys act on while the list has the keyboard focus, and whether mod is held, which shows each row's jump number.
 type listView struct {
+	pins      *core.Persisted[[]sessionPin]
+	projects  *core.Persisted[[]string]
+	recent    func() []shortcutSession
+	threads   func() map[string][]shortcutSession
 	order     func() []string
 	cursor    func() string
 	modHeld   func() bool
@@ -118,6 +122,26 @@ func (v View) list(cx *core.Scope) core.Node {
 	var pins *core.Persisted[[]sessionPin]
 	if app.Workbench() {
 		pins = core.NewPersisted(cx, "kaji.desktop.pinned-sessions", []sessionPin{}, core.PersistOptions{})
+		lv.pins = pins
+		lv.projects = core.NewPersisted(cx, "kaji.desktop.thread-projects", []string{}, core.PersistOptions{})
+		recent := core.NewMemoFunc(cx, func() []shortcutSession {
+			// Keep the targets still while the user walks the list. A new host or filter still invalidates the set of eligible workspaces.
+			app.ActiveHostID.Get()
+			if app.Shell.SidebarFrozen.Get() != nil {
+				return shortcutSessions(sections.Get(), app.Sessions.GetUntracked())
+			}
+			return shortcutSessions(sections.Get(), app.Sessions.Get())
+		}, slices.Equal)
+		threads := core.NewMemoFunc(cx, func() map[string][]shortcutSession {
+			out := make(map[string][]shortcutSession)
+			for _, row := range recent.Get() {
+				row.qualify = false
+				out[row.workspaceID] = append(out[row.workspaceID], row)
+			}
+			return out
+		}, nil)
+		lv.recent = recent.Get
+		lv.threads = threads.Get
 	}
 	hits := core.NewMemoFunc(cx, func() []sessionHit {
 		if !searching() {
@@ -212,7 +236,7 @@ func (v View) list(cx *core.Scope) core.Node {
 									},
 								},
 								core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
-								sessionShortcuts(cx, app, pins, sections.Get, searching, idx.Now.Get, v.OnDismiss),
+								sessionShortcuts(cx, app, pins, lv.recent, searching, idx.Now.Get, v.OnDismiss),
 								botsSidebarSection(cx, app, v.OnDismiss),
 								core.Show{
 									When: isEmpty,
@@ -961,8 +985,33 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		}
 	}
 	if app.Workbench() && nested && item().ProjectID != "" {
+		key := func() string { return app.ActiveHostID.Get() + "\x00" + item().ProjectID }
+		showThreads := func() bool { return slices.Contains(lv.projects.Get(), key()) }
+		workspaces := list
+		list = core.Show{When: func() bool {
+			return showThreads() && !app.ShowArchived.Get() && strings.TrimSpace(app.SidebarFilter.Get()) == ""
+		}, Then: func(cx *core.Scope) core.Node {
+			return projectConversations(cx, app, item, lv)
+		}, Else: func(*core.Scope) core.Node { return workspaces }}
 		headerNode = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
 			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{headerNode}},
+			core.Show{When: func() bool { return !app.ShowArchived.Get() && strings.TrimSpace(app.SidebarFilter.Get()) == "" }, Then: func(cx *core.Scope) core.Node {
+				return motion.IconButton{TestID: "project-sessions-" + item().ProjectID, Icon: lucide.MessageSquare, Size: 25, IconSize: 14, LabelFunc: func() string { return locales.NavSessions(cx) }, Selected: showThreads, OnPress: func() {
+					if core.Untracked(cx, collapsed) {
+						sh.ToggleSection(item().Key)
+						if core.Untracked(cx, showThreads) {
+							return
+						}
+					}
+					id := core.Untracked(cx, key)
+					_ = lv.projects.Update(func(list []string) []string {
+						if i := slices.Index(list, id); i >= 0 {
+							return slices.Delete(slices.Clone(list), i, i+1)
+						}
+						return append(slices.Clone(list), id)
+					})
+				}}
+			}},
 			projectCompose(cx, app, item, lv.onDismiss),
 		}}
 	}
@@ -975,6 +1024,46 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		},
 	}
 	return group
+}
+
+// The sidebar shares one index between expanded projects. Keep the workspace rows and their keyboard order even for empty checkouts.
+func projectConversations(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, lv listView) core.Node {
+	return core.EachFunc(func() []protocol.Workspace { return item().Workspaces }, func(w protocol.Workspace) string { return w.ID }, sidebar.EqualWorkspace, func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
+		id := w().ID
+		all := func() []shortcutSession { return lv.threads()[id] }
+		expanded := core.NewSignal(cx, false)
+		const preview = 5
+		rows := func() []shortcutSession {
+			list := all()
+			if expanded.Get() {
+				return list
+			}
+			return list[:min(len(list), preview)]
+		}
+		nest := func() sidebar.TreeSlot {
+			sec := item()
+			return sidebar.TreeSlot{Depth: sec.Depth[id], Children: sec.Children[id], Nested: len(sec.Children) > 0}
+		}
+		return core.Group{
+			workspaceRow(cx, app, w, lv, nest),
+			core.Show{When: func() bool { return len(all()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				colors := ui.ColorsOf(cx)
+				return core.View{Style: core.Style{Margin: core.Edges{Left: 16, Bottom: 4}, Padding: core.Edges{Left: 5}, Borders: core.Edges{Left: 1}}, StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}} }, Children: []core.Node{
+					core.Each(rows, func(r shortcutSession) string { return r.id }, func(cx *core.Scope, r func() shortcutSession, _ func() int) core.Node {
+						return shortcutRow(cx, app, lv.pins, r, lv.idx.Now.Get, lv.onDismiss, "project-thread-", "project-actions-")
+					}),
+					core.Show{When: func() bool { return len(all()) > preview }, Then: func(cx *core.Scope) core.Node {
+						return motion.Action{TestID: "project-more-" + id, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string {
+							if expanded.Get() {
+								return locales.StudioLess(cx)
+							}
+							return locales.HomeShowMore(cx, len(all())-preview)
+						}, OnPress: func() { expanded.Update(func(v bool) bool { return !v }) }}
+					}},
+				}}
+			}},
+		}
+	})
 }
 
 // selectionBar is shown while workspaces are selected: count, select all, archive the selection, leave select mode.

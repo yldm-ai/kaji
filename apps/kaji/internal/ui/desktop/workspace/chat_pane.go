@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -418,34 +419,60 @@ func sessionStart(cx *core.Scope, app *state.AppState, room func() core.Points, 
 			Children: []core.Node{theme.Icon(icon, 15, ink), theme.Textf(name, 13, ui.Medium, ink)},
 		}
 	}
+	title := func() string {
+		if ws := app.SelectedWorkspace(); ws != nil && ws.Title != "" {
+			return ws.Title
+		}
+		return locales.SessionNoMessages(cx)
+	}
+	branch := func() string {
+		if ws := app.SelectedWorkspace(); ws != nil && ws.Branch != ws.Title {
+			return ws.Branch
+		}
+		return ""
+	}
 	return core.View{
 		TestID:    "session-start",
 		Style:     core.Style{Padding: core.Symmetric(14, 4), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 14, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style { return core.Style{MinHeight: core.Pt(max(0, room()-72))} },
 		Children: []core.Node{
-			theme.KajiMark{Size: 38, TestID: "session-start-mark"},
-			core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 6, MaxWidth: core.Pct(100)}, Children: []core.Node{
-				core.Text{ContentFunc: func() string { return locales.SessionNoMessages(cx) }, Style: core.Style{FontSize: 19, FontWeight: ui.Semibold, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Text)},
-				core.Text{ContentFunc: func() string { return locales.SessionNoMessagesHint(cx) }, Style: core.Style{FontSize: 13, LineHeight: 19, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Muted)},
-			}},
-			core.Show{When: func() bool { return folder() != "" }, Then: func(*core.Scope) core.Node {
-				return core.Text{TestID: "session-start-folder", ContentFunc: folder, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{MaxWidth: core.Pct(100), FontSize: 12, FontFamily: ui.Mono, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Muted)}
-			}},
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 8, MaxWidth: core.Pct(100)}, Children: []core.Node{
-				tool("session-start-files", lucide.FolderOpen, locales.PaneFiles, filesVisible, toggleFiles),
-				core.Show{When: func() bool { return app.Shell.ToolShown(state.PaneTool(state.PaneDiff)) }, Then: func(*core.Scope) core.Node {
-					return tool("session-start-review", lucide.GitCompare, locales.ExplorerChanges, func() bool { return app.PaneOpen(state.PaneDiff) }, func() { app.Shell.TogglePane(state.PaneDiff) })
+			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(476), Gap: 14}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
+					theme.KajiMark{Size: 30, TestID: "session-start-mark"},
+					core.Text{ContentFunc: title, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 21, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+					core.Show{When: func() bool { return branch() != "" }, Then: func(*core.Scope) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row, Gap: 4, Padding: core.Symmetric(4, 7), CornerRadius: 6, MaxWidth: core.Pct(42), AlignItems: core.AlignCenter}, StyleFunc: theme.Filled(colors.Field), Children: []core.Node{
+							theme.Icon(lucide.GitBranch, 13, colors.Muted),
+							core.Text{ContentFunc: branch, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 12, FontFamily: ui.Mono, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Muted)},
+						}}
+					}},
 				}},
-				core.Show{When: func() bool {
-					return app.DockAvailable() && (app.Shell.ToolShown(state.ToolTerminalDock) || app.DockVisible())
-				}, Then: func(*core.Scope) core.Node {
-					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
-						tool("session-start-terminal", lucide.Terminal, locales.PaneTerminal, app.DockVisible, func() { app.Shell.ToggleTerminalDock() }),
-						profilePicker(cx, app, "start-", app.CreateDockTerminal),
-					}}
+				core.Show{When: func() bool { return folder() != "" }, Then: func(*core.Scope) core.Node {
+					return motion.Button{TestID: "session-start-copy", LabelFunc: func() string { return locales.ExplorerCopyPath(cx) }, Tooltip: core.Text{ContentFunc: folder}, OnPress: func(core.PressEvent) { cx.SetClipboard(folder()) },
+						Style:     core.Style{Direction: core.Row, Gap: 7, AlignItems: core.AlignCenter, AlignSelf: core.AlignStart, MaxWidth: core.Pct(100), Padding: core.Symmetric(3, 1), CornerRadius: 4},
+						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+						Children: []core.Node{
+							core.Text{TestID: "session-start-folder", ContentFunc: folder, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), FontSize: 12, FontFamily: ui.Mono}, StyleFunc: theme.Colored(colors.Muted)},
+							theme.Icon(lucide.Copy, 13, colors.Muted),
+						}}
 				}},
+				core.Text{ContentFunc: func() string { return locales.SessionNoMessagesHint(cx) }, Style: core.Style{FontSize: 13, LineHeight: 19}, StyleFunc: theme.Colored(colors.Muted)},
+				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 7, MaxWidth: core.Pct(100)}, Children: []core.Node{
+					tool("session-start-files", lucide.FolderOpen, locales.PaneFiles, filesVisible, toggleFiles),
+					core.Show{When: func() bool { return app.Shell.ToolShown(state.PaneTool(state.PaneDiff)) }, Then: func(*core.Scope) core.Node {
+						return tool("session-start-review", lucide.GitCompare, locales.ExplorerChanges, func() bool { return app.PaneOpen(state.PaneDiff) }, func() { app.Shell.TogglePane(state.PaneDiff) })
+					}},
+					core.Show{When: func() bool {
+						return app.DockAvailable() && (app.Shell.ToolShown(state.ToolTerminalDock) || app.DockVisible())
+					}, Then: func(*core.Scope) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
+							tool("session-start-terminal", lucide.Terminal, locales.PaneTerminal, app.DockVisible, func() { app.Shell.ToggleTerminalDock() }),
+							profilePicker(cx, app, "start-", app.CreateDockTerminal),
+						}}
+					}},
+				}},
+				recentConversations(cx, app),
 			}},
-			recentConversations(cx, app),
 			suggestions,
 		},
 	}
@@ -545,31 +572,38 @@ func composerAccessories(cx *core.Scope, app *state.AppState, editor *core.Ref) 
 		editor.InsertText(trigger)
 	}
 
+	attach := func() {
+		cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.ComposerAttach(cx)}, func(files []core.File, err error) {
+			if err != nil {
+				app.NotifyError(err.Error())
+				return
+			}
+			for _, f := range files {
+				if f.Path != "" {
+					app.AttachLocalFile(f.Path)
+				}
+			}
+		})
+	}
 	room := core.NewSignal(cx, core.Points(0))
 	return core.View{
 		OnLayout: func(b core.Bounds) { room.Set(b.Size.Width) },
 		Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			// Attach files and images (uploaded as binary file transfers).
-			motion.IconButton{
-				TestID:    "btn-attach-file",
-				Icon:      lucide.Paperclip,
-				Size:      26,
-				LabelFunc: func() string { return locales.ComposerAttach(cx) },
-				OnPress: func() {
-					cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.ComposerAttach(cx)}, func(files []core.File, err error) {
-						if err != nil {
-							app.NotifyError(err.Error())
-							return
-						}
-						for _, f := range files {
-							if f.Path != "" {
-								app.AttachLocalFile(f.Path)
-							}
-						}
-					})
-				},
-			},
+			core.Show{When: func() bool { return app.Workbench() && room.Get() < 420 }, Then: func(cx *core.Scope) core.Node {
+				open := core.NewSignal(cx, false)
+				action := func(f func()) func() { return func() { open.Set(false); f() } }
+				return motion.Menu{TestID: "composer-insert", LabelFunc: func() string { return locales.NavMore(cx) }, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, Placement: core.PlaceTop,
+					Face: motion.MenuFace{Style: core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Plus, 17, ui.ColorsOf(cx).Text)}},
+					Children: []core.Node{
+						motion.MenuItem{TestID: "btn-attach-file", Icon: lucide.Paperclip, TextFunc: func() string { return locales.ComposerAttach(cx) }, OnSelect: action(attach)},
+						motion.MenuItem{TestID: "composer-mention", Icon: lucide.AtSign, TextFunc: func() string { return locales.ComposerSuggestMentions(cx) }, OnSelect: action(func() { insert("@") })},
+						motion.MenuItem{TestID: "composer-command", Icon: lucide.Slash, TextFunc: func() string { return locales.ComposerCommands(cx) }, OnSelect: action(func() { insert("/") })},
+					},
+				}
+			}, Else: func(*core.Scope) core.Node {
+				return motion.IconButton{TestID: "btn-attach-file", Icon: lucide.Paperclip, Size: 26, LabelFunc: func() string { return locales.ComposerAttach(cx) }, OnPress: attach}
+			}},
 			core.Show{When: func() bool { return app.Workbench() && room.Get() >= 420 }, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
 					motion.IconButton{TestID: "composer-mention", Icon: lucide.AtSign, Size: 26, IconSize: 15, LabelFunc: func() string { return locales.ComposerSuggestMentions(cx) }, OnPress: func() { insert("@") }},
@@ -670,14 +704,38 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 			list = append(list, recent{s.ID, title, protocol.SessionStateBucket(s), s.UpdatedAt})
 		}
 		slices.SortStableFunc(list, func(a, b recent) int { return b.updated.Compare(a.updated) })
-		return list[:min(3, len(list))]
+		return list
 	}, slices.Equal)
+	expanded := core.NewSignal(cx, "")
+	opened := func() bool { return expanded.Get() != "" && expanded.Get() == app.SelectedWorkspaceID.Get() }
+	visible := func() []recent {
+		all := rows.Get()
+		if opened() {
+			return all
+		}
+		return all[:min(3, len(all))]
+	}
 	return core.Show{When: func() bool { return len(rows.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-		return core.View{TestID: "resume-list", Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(380), Gap: 4, Padding: core.Edges{Top: 8}}, Children: []core.Node{
+		return core.View{TestID: "resume-list", Style: core.Style{Width: core.Pct(100), Gap: 3, Padding: core.Edges{Top: 10}, Borders: core.Edges{Top: 1}}, StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} }, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(2, 10)}, Children: []core.Node{
 				theme.Icon(lucide.Clock3, 13, colors.Muted), theme.Textf(func() string { return locales.PaletteRecent(cx) }, 12, ui.Medium, colors.Muted),
+				core.View{Style: core.Style{FlexGrow: 1}},
+				core.Show{When: func() bool { return len(rows.Get()) > 3 }, Then: func(cx *core.Scope) core.Node {
+					return motion.Action{TestID: "resume-more", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string {
+						if opened() {
+							return locales.StudioLess(cx)
+						}
+						return locales.HomeShowMore(cx, len(rows.Get())-3)
+					}, OnPress: func() {
+						if core.Untracked(cx, opened) {
+							expanded.Set("")
+						} else {
+							expanded.Set(app.SelectedWorkspaceID.GetUntracked())
+						}
+					}}
+				}},
 			}},
-			core.Each(rows.Get, func(r recent) string { return r.id }, func(cx *core.Scope, item func() recent, _ func() int) core.Node {
+			core.Each(visible, func(r recent) string { return r.id }, func(cx *core.Scope, item func() recent, _ func() int) core.Node {
 				id := item().id
 				title := func() string { return item().title }
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
@@ -689,7 +747,17 @@ func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
 								return core.Style{Background: theme.StateBucketDot(item().bucket, cx.Dark(), colors.Faint())}
 							}},
 							core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
-							theme.Icon(lucide.ArrowUpRight, 14, colors.Muted),
+							theme.Textf(func() string {
+								when := item().updated
+								if when.IsZero() {
+									return ""
+								}
+								age := cx.Now().Sub(when)
+								if age > 7*24*time.Hour {
+									return when.Local().Format("2006-01-02")
+								}
+								return shellkit.ShortDuration(max(age, 0))
+							}, 11, ui.Regular, colors.Muted),
 						}},
 					core.Show{When: func() bool { return !app.SinglePane.Get() && app.CanOpenSessionSplit(id) }, Then: func(cx *core.Scope) core.Node {
 						return motion.IconButton{TestID: "resume-split-" + id, Icon: lucide.Columns2, Size: 26, IconSize: 14, LabelFunc: func() string { return locales.SessionSplitOpen(cx) + " · " + title() }, OnPress: func() { app.OpenSessionSplit(id) }}

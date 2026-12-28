@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -8,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop/sidebar"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 func standalone(cx *core.Scope, app *state.AppState) Surface {
@@ -57,11 +59,23 @@ func workbench(cx *core.Scope, app *state.AppState, visible func() bool) core.No
 	sidebarShown := core.NewMemo(cx, func() bool {
 		return !app.Shell.FocusMode.Get() && app.ActiveNav.Get() != state.NavSettings
 	})
+	width := core.NewPersisted(cx, "kaji.desktop.sidebar-width", core.Points(0), core.PersistOptions{})
+	drag := core.NewSignal(cx, core.Points(0))
+	limit := func(n core.Points) core.Points {
+		window := cx.Env().Window().Width
+		return max(sidebarWidth, min(n, 440, window*.34, window-(WindowLimits.MinWidth-sidebarWidth)))
+	}
 	listWidth := func() core.Points {
 		if !app.DesktopTasksShown() {
 			return sidebar.NavigationWidth
 		}
-		return min(316, max(sidebarWidth, cx.Env().Window().Width*0.22))
+		if n := drag.Get(); n != 0 {
+			return limit(n)
+		}
+		if n := width.Get(); n != 0 {
+			return limit(n)
+		}
+		return limit(min(316, cx.Env().Window().Width*.22))
 	}
 	sheet := explorerSheet(cx, app, func() core.Points {
 		if sidebarShown.Get() {
@@ -78,7 +92,27 @@ func workbench(cx *core.Scope, app *state.AppState, visible func() bool) core.No
 		titleBar(cx, app),
 		core.View{Style: stretch.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
 			core.Show{When: sidebarShown.Get, Then: func(cx *core.Scope) core.Node {
-				return core.View{StyleFunc: func() core.Style { return core.Style{Width: core.Pt(listWidth()), FlexShrink: core.NoShrink} }, Children: []core.Node{sidebar.View{App: app}}}
+				return core.View{StyleFunc: func() core.Style { return core.Style{Width: core.Pt(listWidth()), FlexShrink: core.NoShrink} }, Children: []core.Node{
+					sidebar.View{App: app},
+					core.Show{When: app.DesktopTasksShown, Then: func(cx *core.Scope) core.Node {
+						var start core.Points
+						colors := ui.ColorsOf(cx)
+						return base.ResizeHandle{
+							TestID: "workbench-resize", Axis: base.Horizontal, Edge: base.HandleTrailing, Thickness: 7,
+							LabelFunc:     func() string { return locales.WorkspaceResizePanes(cx) },
+							OnDragStart:   func() { start = core.Untracked(cx, listWidth) },
+							OnDragMove:    func(dx core.Points) { drag.Set(limit(start + dx)) },
+							OnDragEnd:     func(dx core.Points) { _ = width.Set(limit(start + dx)); drag.Set(0) },
+							OnDoublePress: func() { _ = width.Set(0) },
+							StyleOf: func(mode base.ResizeHandleState) core.Style {
+								if mode != base.HandleIdle {
+									return core.Style{Background: colors.Accent()}
+								}
+								return core.Style{}
+							},
+						}
+					}},
+				}}
 			}},
 			pages(cx, app, "workbench-page", sheet, visible, nil),
 		}},

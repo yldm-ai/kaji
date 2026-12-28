@@ -103,6 +103,25 @@ func Workbench(t *testing.T) {
 		t.Fatal("the explorer already has its own file and port controls")
 	}
 	app.Find("id:desktop-tool-rail >> id:rail-browser")
+	const edge = "id:workbench-resize"
+	app.Pan(edge, core.Point{X: 18}, core.Point{X: 46})
+	app.Settle()
+	if got := app.Find("id:sidebar-scroll").WindowFrame().Size.Width; got <= list.Size.Width {
+		t.Fatalf("sidebar stayed at %v after dragging from %v", got, list.Size.Width)
+	}
+	app.Press("id:workbench-focus")
+	app.WaitForGone("id:sidebar-scroll", 3*time.Second)
+	app.Press("id:workbench-focus")
+	app.WaitFor(edge, 3*time.Second)
+	app.Settle()
+	if got := app.Find("id:sidebar-scroll").WindowFrame().Size.Width; got <= list.Size.Width {
+		t.Fatal("focus lost the sidebar width")
+	}
+	app.DoublePress(edge)
+	app.Settle()
+	if got := app.Find("id:sidebar-scroll").WindowFrame().Size.Width; got != list.Size.Width {
+		t.Fatalf("reset sidebar width %v, want %v", got, list.Size.Width)
+	}
 	app.Find("id:composer-workspace")
 	session := fixture.ReadState(app, st.SelectedSessionID.GetUntracked)
 	app.Press("id:workbench-new-chat")

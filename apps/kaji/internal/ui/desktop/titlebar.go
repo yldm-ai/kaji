@@ -78,6 +78,7 @@ func titleBar(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{Style: side.Merge(core.Style{JustifyContent: core.JustifyEnd}), StyleFunc: balance, Children: []core.Node{
 				core.Show{When: inWorkspace, Then: func(cx *core.Scope) core.Node {
 					return core.Group{
+						unlessHidden(state.ToolFocusMode, app.Shell.FocusMode.Get, toggle("workbench-focus", lucide.Maximize, locales.ShellFocusMode, "view.toggle.focus", app.Shell.FocusMode.Get, app.Shell.ToggleFocusMode)),
 						unlessHidden(state.PaneTool(state.PaneDiff), reviewOpen, toggle("workbench-review", lucide.GitCompare, locales.PaneSplitReview, "split.review", reviewOpen, func() { app.Shell.TogglePane(state.PaneDiff) })),
 						unlessHidden(state.ToolTerminalDock, app.DockVisible, toggle("workbench-terminal", lucide.PanelBottom, locales.TerminalToolWindow, "terminal.dock", app.DockVisible, func() { app.Shell.ToggleTerminalDock() })),
 						toggle("workbench-files", lucide.PanelRight, locales.ExplorerToggle, "sidebar.toggle.right", app.ExplorerOpen.Get, func() { app.ExplorerOpen.Update(func(open bool) bool { return !open }) }),
