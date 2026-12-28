@@ -261,18 +261,23 @@ func lastLines(s string, n int) string {
 	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
+// promptLine is a title or a choice of a prompt on one line, so that no line break draws a choice that is not there.
+func promptLine(s string) string {
+	return cmdutil.Visible(cmdutil.OneLine(s, len(s)))
+}
+
 func (c *chat) promptView() string {
 	p := c.prompt
 	if p == nil {
 		return ""
 	}
 	var b strings.Builder
-	title := chatText(p.title)
+	title := promptLine(p.title)
 	if p.question != nil && len(p.question.Questions) > 1 {
 		title = fmt.Sprintf("%d/%d  %s", p.item+1, len(p.question.Questions), title)
 	}
 	b.WriteString(c.styles.title.Render(ansi.Wrap(title, c.textWidth(), "")))
-	if body := strings.TrimSpace(chatText(p.body)); body != "" {
+	if body := strings.TrimSpace(cmdutil.Visible(strings.ReplaceAll(p.body, "\t", " "))); body != "" {
 		// What is allowed must be readable to its end, so a long command says that it goes on.
 		lines := strings.Split(ansi.Wrap(body, c.textWidth()-2, ""), "\n")
 		if room := max(3, c.height-len(p.choices)-8); len(lines) > room {
@@ -293,7 +298,7 @@ func (c *chat) promptView() string {
 			}
 			label += box
 		}
-		label += chatText(o.label)
+		label += promptLine(o.label)
 		if i == p.cursor {
 			label = c.styles.accent.Render(label)
 		}

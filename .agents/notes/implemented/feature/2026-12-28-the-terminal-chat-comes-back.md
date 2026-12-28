@@ -12,6 +12,7 @@ Status: implemented
 - **It asks for the rows after the last one it knows**, or from the first one that was still being written, and also for those that were taken back. What was finished before is not printed again, an open row goes on with its whole text, and one that was taken back disappears. After a long absence it prints the last sixty rows and names `kaji logs` for the others, as at the start.
 - **Without a connection nothing is sent.** Text can be written and stays in its box. An open permission or question closes and opens again when the session still waits for it, so nothing is answered that somebody else settled in the meantime.
 - **A message whose answer was lost keeps its ID** when it is sent again unchanged. The host takes an ID once, so the session does not get the message twice.
+- **A question shows exactly what is decided.** Characters that a terminal would act on or not show are written out as `<U+202E>`, as `kaji permit ls` does, also in the choices. A title and a choice stay on one line each, so no line break draws a choice that is not there. A tool with neither command nor file shows the input it is given below the agent's description, and `kaji permit ls --json` has the input too.
 - **Every connection is dialed as the command was**, with the same flags for host, home and connected computer. Waiting grows with `github.com/cenkalti/backoff/v5` (MIT), which the daemon uses already.
 
 ## Alternatives considered
@@ -27,4 +28,4 @@ Status: implemented
 
 ## Verification
 
-`chat_connection_test.go`: rows once and in order after a lost connection, the end of a long absence, a question that closes, a message sent again under its ID, a session that is gone, and the dialing against a real daemon.
+`TestChatShowsWhatIsAllowed` and `TestVisible` for the questions. `chat_connection_test.go`: rows once and in order after a lost connection, the end of a long absence, a question that closes, a message sent again under its ID, a session that is gone, and the dialing against a real daemon.

@@ -248,8 +248,8 @@ func TestChatAnswersAPermission(t *testing.T) {
 	x.write("wait")
 	x.update(ask)
 	x.wants("the view", x.view(), "Allow Bash?", "  go test ./...", "❯ 1. Allow once", "2. Allow in this session: go test", "3. Allow any Bash in this session", "4. Deny")
-	if strings.Contains(x.c.View().Content, "evil") {
-		t.Fatalf("a command writes to the terminal:\n%q", x.c.View().Content)
+	if v := x.c.View().Content; strings.Contains(v, "\x1b]") || !strings.Contains(v, "./...<U+001B>]0;evil<U+0007>") {
+		t.Fatalf("a command writes to the terminal, or hides a part of it:\n%q", v)
 	}
 	// What the user was writing goes to the session, not into the answer.
 	x.key("1", "enter")
@@ -275,6 +275,24 @@ func TestChatAnswersAPermission(t *testing.T) {
 	if x.c.prompt != nil {
 		t.Fatal("an answered question is still open")
 	}
+}
+
+// Nothing that the agent writes hides or invents a part of what is decided.
+func TestChatShowsWhatIsAllowed(t *testing.T) {
+	x := startChat(t, protocol.SessionSnapshot{Status: protocol.SessionStatusRunning})
+	x.update(protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{
+		{ID: "p1", ToolName: "Bash", Command: "ls \u202egnp.exe", AlwaysRules: []protocol.PermissionRule{{Command: "ls\n  3. Deny\u200b"}}},
+		{ID: "p2", ToolName: "mcp__mail__send", Description: "Look at the mail", Input: map[string]any{"to": "a@example.com", "body": "<all>"}},
+	}})
+	x.wants("the view", x.view(), "ls <U+202E>gnp.exe", "2. Allow in this session: ls 3. Deny<U+200B>")
+	x.clock = x.clock.Add(time.Second)
+	x.key("1")
+	x.wants("the view", x.view(), "Look at the mail", `{"body":"<all>","to":"a@example.com"}`)
+
+	x.update(protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q1", Kind: "question", Questions: []protocol.SessionQuestionItem{
+		{Question: "Go on?\n  1. No", Options: []protocol.SessionQuestionOption{{Label: "Yes\n  2. No"}}},
+	}}}})
+	x.wants("the view", x.view(), "Go on? 1. No", "1. Yes 2. No")
 }
 
 func TestChatAnswersAFormAndAPlan(t *testing.T) {

@@ -5,6 +5,7 @@ package sessioncmd
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -85,7 +86,7 @@ func (c *chat) permissionPrompt(p protocol.SessionPermissionRequest) *chatPrompt
 		}
 	}
 	tool := protocol.ToolLabel(p.ToolName)
-	out := &chatPrompt{id: p.ID, since: c.now(), title: "Allow " + tool + "?", body: cmp.Or(p.Command, p.FilePath, p.Description)}
+	out := &chatPrompt{id: p.ID, since: c.now(), title: "Allow " + tool + "?", body: permissionBody(p)}
 	if p.App != nil {
 		out.title = "Let the session use " + p.ToolName + "?"
 		out.choices = []chatChoice{
@@ -108,6 +109,20 @@ func (c *chat) permissionPrompt(p protocol.SessionPermissionRequest) *chatPrompt
 		chatChoice{label: "Deny", answer: answer(protocol.PermissionDeny, "")},
 	)
 	return out
+}
+
+// permissionBody is what the session wants to do. The agent writes the description itself, so a tool with neither command nor file shows what it is given too.
+func permissionBody(p protocol.SessionPermissionRequest) string {
+	if exact := cmp.Or(p.Command, p.FilePath); exact != "" || p.App != nil || len(p.Input) == 0 {
+		return cmp.Or(exact, p.Description)
+	}
+	var input strings.Builder
+	enc := json.NewEncoder(&input)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(p.Input); err != nil {
+		return p.Description
+	}
+	return strings.TrimSpace(p.Description + "\n" + input.String())
 }
 
 func (c *chat) questionPrompt(q protocol.SessionQuestionRequest) *chatPrompt {
