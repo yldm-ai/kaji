@@ -5,6 +5,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-game/pkg/scenemodel"
 	"github.com/nsgo-dev/nsgo/gpu"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestScreensFollowRoomLight checks that the screens drawn over a room's monitors go dark and light with the room when no report on them changes.
@@ -53,5 +54,40 @@ func TestScreensFollowRoomLight(t *testing.T) {
 	}
 	if again := brightness(crews("")); again != empty {
 		t.Errorf("the screens stay at %.2f after everybody left, want %.2f", again, empty)
+	}
+}
+
+// TestLaunchScreensShowTheirRoomsReport checks that a game studio's launch screens outside the launch room follow the room's job, although they share their picture with the design monitors, which keep it.
+func TestLaunchScreensShowTheirRoomsReport(t *testing.T) {
+	screens := func(level int) map[string]bool {
+		scene, err := prepareLevel(true, staffCapacity{}, building(level, true), protocol.StudioKindGame)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := officeWorld("lobby")
+		w.built, w.level, w.upper = scene, level, true
+		s := w.officeNodes()
+		s.separateDisplays(scene)
+		live := map[string]bool{}
+		for room, feed := range s.feeds {
+			for _, d := range feed.templates {
+				if d.Parts[0].Material.BaseColorTexture.Name == "studio-design" {
+					live[room] = true
+				}
+			}
+		}
+		return live
+	}
+	publishing := screens(4)
+	for _, room := range []string{"lobby", "meeting", "security"} {
+		if !publishing[room] {
+			t.Errorf("the launch screen in %s of the publishing floor never shows the room's report", room)
+		}
+	}
+	if publishing["design"] {
+		t.Error("the design monitors of the publishing floor lost their picture to a report")
+	}
+	if creative := screens(3); creative["security"] || creative["support"] || creative["design"] {
+		t.Errorf("the design screens of the creative floor show reports: %v", creative)
 	}
 }

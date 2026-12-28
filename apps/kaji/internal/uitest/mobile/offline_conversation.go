@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -97,6 +98,15 @@ func MobileOfflineConversation(t *testing.T) {
 	const bar = "id:phone-offline >> text:Offline copy from"
 	app.WaitFor(bar, 10*time.Second)
 	app.Screenshot("offline-conversation/list")
+	app.Post(func() { navigation.Of(st.Shell).HostsOpen.Set(true) })
+	app.WaitFor("id:home-host-studio", 5*time.Second)
+	app.Settle()
+	app.Screenshot("offline-conversation/computers")
+	if !app.Exists("id:home-host-studio >> text:/^Offline · /") {
+		t.Error("the list of computers does not say since when the computer is offline")
+	}
+	app.Post(func() { navigation.Of(st.Shell).HostsOpen.Set(false) })
+	app.WaitForGone("id:hosts-sheet", 5*time.Second)
 	open(app, st, read)
 	app.WaitFor("id:user-message >> text:Rename the parser", 10*time.Second)
 	app.WaitFor(bar, 3*time.Second)
