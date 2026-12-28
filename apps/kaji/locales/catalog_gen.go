@@ -6147,6 +6147,8 @@ const (
 	textOfficeCellPlaceholder
 	textOfficeEditText
 	textShortcutFocusComposer
+	textShortcutPartNext
+	textShortcutPartPrevious
 	textShortcutBranches
 	textBrowserEditAddress
 	textBrowserReloadPage
@@ -10581,6 +10583,8 @@ var keyOfText = [numTexts]string{
 	"officeCellPlaceholder",
 	"officeEditText",
 	"shortcutFocusComposer",
+	"shortcutPartNext",
+	"shortcutPartPrevious",
 	"shortcutBranches",
 	"browserEditAddress",
 	"browserReloadPage",
@@ -15013,6 +15017,8 @@ Sheets
 Value or =formula
 Edit text
 Write a message
+Go to the next part of the window
+Go to the previous part of the window
 Switch branch
 Edit Address
 Reload Page
@@ -19445,6 +19451,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 値または =数式
 テキストを編集
 メッセージを書く
+ウィンドウの次の領域へ移動
+ウィンドウの前の領域へ移動
 ブランチを切り替え
 アドレスを編集
 ページを再読み込み
@@ -23877,6 +23885,8 @@ CPU 上限
 值或 =公式
 编辑文本
 写消息
+转到窗口的下一个区域
+转到窗口的上一个区域
 切换分支
 编辑地址
 重新加载页面
@@ -99140,6 +99150,20 @@ func ShortcutFocusComposer(cx *core.Scope) string { return textFor(cx, textShort
 
 // ShortcutFocusComposer is the package's ShortcutFocusComposer in the language of msgs.
 func (msgs Messages) ShortcutFocusComposer() string { return msgs.text(textShortcutFocusComposer) }
+
+// ShortcutPartNext says "Go to the next part of the window"
+// in the language the app shows under cx.
+func ShortcutPartNext(cx *core.Scope) string { return textFor(cx, textShortcutPartNext) }
+
+// ShortcutPartNext is the package's ShortcutPartNext in the language of msgs.
+func (msgs Messages) ShortcutPartNext() string { return msgs.text(textShortcutPartNext) }
+
+// ShortcutPartPrevious says "Go to the previous part of the window"
+// in the language the app shows under cx.
+func ShortcutPartPrevious(cx *core.Scope) string { return textFor(cx, textShortcutPartPrevious) }
+
+// ShortcutPartPrevious is the package's ShortcutPartPrevious in the language of msgs.
+func (msgs Messages) ShortcutPartPrevious() string { return msgs.text(textShortcutPartPrevious) }
 
 // ShortcutBranches says "Switch branch"
 // in the language the app shows under cx.

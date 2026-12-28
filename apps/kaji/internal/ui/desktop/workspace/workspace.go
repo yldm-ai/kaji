@@ -268,13 +268,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 											MinSize: 220,
 											Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 											Children: []core.Node{
-												core.Show{When: details, Then: func(cx *core.Scope) core.Node { return documentTabs(cx, app, conversation) }},
-												splitDropTarget(cx, app, app.ActivePane.Get, paneSwitch(app, app.ActivePane.Get, true, renderPane)),
-												// The attention slot, the tray and the composer stay under whichever pane shows.
-												ComposerDock(cx, app, conv, func() bool {
-													return app.ActivePane.Get() == state.PaneChat || details() || v.Message == nil || v.Message()
-												},
-													func() bool { return true }, rowHeight.Get),
+												windowPart(&app.Shell.Parts.Main,
+													core.Show{When: details, Then: func(cx *core.Scope) core.Node { return documentTabs(cx, app, conversation) }},
+													splitDropTarget(cx, app, app.ActivePane.Get, paneSwitch(app, app.ActivePane.Get, true, renderPane)),
+													// The attention slot, the tray and the composer stay under whichever pane shows.
+													ComposerDock(cx, app, conv, func() bool {
+														return app.ActivePane.Get() == state.PaneChat || details() || v.Message == nil || v.Message()
+													},
+														func() bool { return true }, rowHeight.Get)),
 											},
 										},
 										{
@@ -296,7 +297,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												app.SideChatID.Get()
 											})},
 											Children: []core.Node{
-												besideTabs(cx, app), paneSwitch(app, app.SplitPane.Get, false, renderPane),
+												windowPart(&app.Shell.Parts.Beside.View, besideTabs(cx, app), paneSwitch(app, app.SplitPane.Get, false, renderPane)),
 											},
 										},
 										{
@@ -307,7 +308,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 											Visible: func() bool { return !explorerSheet() && app.ExplorerOpen.Get() },
 											Style:   core.Style{MinHeight: core.Pt(0)},
 											Children: []core.Node{
-												explorer.View{App: app, FullWidth: true, WithStripe: !app.Workbench()},
+												windowPart(&app.Shell.Parts.Files.View, explorer.View{App: app, FullWidth: true, WithStripe: !app.Workbench()}),
 											},
 										},
 									},
@@ -326,6 +327,11 @@ func (v View) Render(cx *core.Scope) core.Node {
 			return welcomeHero(cx, app)
 		},
 	}
+}
+
+// windowPart holds a part of the window that F6 reaches (state.WindowParts).
+func windowPart(view *core.Ref, children ...core.Node) core.Node {
+	return core.View{Ref: view, Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: children}
 }
 
 // filesSheet is the Explorer over a window without room for its panel.

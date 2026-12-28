@@ -10327,6 +10327,10 @@ officeEditText:
   message: "テキストを編集"
 shortcutFocusComposer:
   message: メッセージを書く
+shortcutPartNext:
+  message: ウィンドウの次の領域へ移動
+shortcutPartPrevious:
+  message: ウィンドウの前の領域へ移動
 shortcutBranches:
   message: ブランチを切り替え
 browserEditAddress:

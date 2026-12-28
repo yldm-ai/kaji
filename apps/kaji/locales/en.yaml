@@ -10565,6 +10565,10 @@ officeEditText:
   message: "Edit text"
 shortcutFocusComposer:
   message: Write a message
+shortcutPartNext:
+  message: Go to the next part of the window
+shortcutPartPrevious:
+  message: Go to the previous part of the window
 shortcutBranches:
   message: Switch branch
 browserEditAddress:

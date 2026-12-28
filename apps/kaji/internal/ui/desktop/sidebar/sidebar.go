@@ -123,6 +123,7 @@ func (v View) list(cx *core.Scope) core.Node {
 	}, slices.Equal)
 	list := core.View{
 		TestID: "left-sidebar",
+		Ref:    &sh.Parts.Sidebar.View,
 		Style: core.Style{
 			FlexGrow: 1,
 			MinWidth: core.Pt(0),
@@ -157,6 +158,7 @@ func (v View) list(cx *core.Scope) core.Node {
 					core.Show{When: func() bool { return !sessionsOnly.Get() }, Then: func(cx *core.Scope) core.Node {
 						return core.View{
 							TestID:    "sidebar-list",
+							Ref:       &sh.Parts.SidebarList,
 							Focusable: func() bool { return true },
 							LabelFunc: func() string { return locales.NavWorkspaces(cx) },
 							Style:     core.Style{Padding: core.Edges{Top: 2, Right: 8, Bottom: 12, Left: 8}, Gap: 2, CornerRadius: 8},

@@ -6,6 +6,8 @@ import "strconv"
 var navShortcuts = append([]ShortcutAction{
 	{ID: "nav.back", Live: func(app *AppState) bool { return app.Shell.CanGoBack.Get() && !app.SinglePane.Get() }, Default: "mod+alt+left", Group: ShortcutGroupGeneral, Run: func(app *AppState) bool { return app.Shell.Navigate(-1) }},
 	{ID: "nav.forward", Live: func(app *AppState) bool { return app.Shell.CanGoForward.Get() && !app.SinglePane.Get() }, Default: "mod+alt+right", Group: ShortcutGroupGeneral, Run: func(app *AppState) bool { return app.Shell.Navigate(1) }},
+	{ID: "part.next", Default: "f6", Group: ShortcutGroupGeneral, KeyOnly: true, Live: func(app *AppState) bool { return !app.SinglePane.Get() }, Run: func(app *AppState) bool { return app.Shell.FocusPart(1) }},
+	{ID: "part.previous", Default: "shift+f6", Group: ShortcutGroupGeneral, KeyOnly: true, Live: func(app *AppState) bool { return !app.SinglePane.Get() }, Run: func(app *AppState) bool { return app.Shell.FocusPart(-1) }},
 	{ID: "terminal.dock", Live: func(app *AppState) bool { return app.DockAvailable() }, Default: "alt+f12", Group: ShortcutGroupPanes, Run: func(app *AppState) bool { return app.Shell.ToggleTerminalDock() }},
 	{ID: "workspace.new", Default: "mod+n", Group: ShortcutGroupWorkspace, Run: func(app *AppState) bool {
 		app.Home.Show(true)
