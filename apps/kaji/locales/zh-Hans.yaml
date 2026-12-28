@@ -10483,3 +10483,23 @@ phoneDemo:
   message: "这是演示"
 phoneDemoLeave:
   message: "退出"
+writingHeading:
+  message: "标题"
+writingBold:
+  message: "加粗"
+writingItalic:
+  message: "斜体"
+writingList:
+  message: "无序列表"
+writingOrdered:
+  message: "有序列表"
+writingTask:
+  message: "待办清单"
+writingCode:
+  message: "行内代码"
+writingBlock:
+  message: "代码块"
+writingLink:
+  message: "链接"
+sidebarFewer:
+  message: "收起"

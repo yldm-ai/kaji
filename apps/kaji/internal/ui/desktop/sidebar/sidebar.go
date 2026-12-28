@@ -960,6 +960,12 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			},
 		}
 	}
+	if app.Workbench() && nested && item().ProjectID != "" {
+		headerNode = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{headerNode}},
+			projectCompose(cx, app, item, lv.onDismiss),
+		}}
+	}
 	group := core.View{
 		TestID: "sidebar-group-" + item().Key,
 		Style:  core.Style{Gap: 2},
@@ -1047,4 +1053,64 @@ func splitDragPreview(cx *core.Scope, title string) core.Node {
 			core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 12.5, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		},
 	}
+}
+
+// A project may contain several checkouts. Ask for the destination before switching away from the current draft.
+func projectCompose(cx *core.Scope, app *state.AppState, section func() state.SidebarSection, dismiss func()) core.Node {
+	id := "project-compose-" + section().ProjectID
+	label := func() string { return locales.SessionNew(cx) + " · " + section().Name }
+	rows := func() []protocol.Workspace { return section().Workspaces }
+	start := func(wsID string) {
+		for _, w := range app.Workspaces.GetUntracked() {
+			if w.ID != wsID || w.ProjectID != section().ProjectID || w.Archived {
+				continue
+			}
+			app.Scope.Batch(func() {
+				app.SelectWorkspace(wsID)
+				app.StartNewSessionDraft()
+				app.OpenPane(state.PaneChat)
+				app.Shell.FocusComposer.Set(true)
+			})
+			if dismiss != nil {
+				dismiss()
+			}
+			return
+		}
+	}
+	return core.Show{When: func() bool { return !app.ShowArchived.Get() && len(rows()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.Show{When: func() bool { return len(rows()) == 1 }, Then: func(cx *core.Scope) core.Node {
+			return motion.IconButton{TestID: id, LabelFunc: label, Icon: lucide.Plus, Size: 24, IconSize: 15, OnPress: func() {
+				if list := core.Untracked(cx, rows); len(list) == 1 {
+					start(list[0].ID)
+				}
+			}}
+		}, Else: func(cx *core.Scope) core.Node {
+			open := core.NewSignal(cx, false)
+			colors := ui.ColorsOf(cx)
+			return motion.Menu{TestID: id, Align: core.AlignEnd, LabelFunc: label, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, MaxHeight: 320,
+				Face: motion.MenuFace{Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Plus, 15, colors.Muted)}},
+				Children: []core.Node{core.Each(func() []protocol.Workspace {
+					if !open.Get() {
+						return nil
+					}
+					return rows()
+				}, func(w protocol.Workspace) string { return w.ID }, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+					wsID := item().ID
+					return motion.MenuItem{TestID: "project-draft-" + wsID, Icon: lucide.GitBranch, Checked: func() bool { return app.SelectedWorkspaceID.Get() == wsID }, TextFunc: func() string {
+						w := item()
+						if w.Branch != "" && !w.UserTitled() {
+							return w.Branch
+						}
+						name := w.Title
+						if name == "" {
+							name = w.Cwd
+						}
+						if w.Branch != "" && name != w.Branch {
+							return name + " · " + w.Branch
+						}
+						return name
+					}, OnSelect: func() { open.Set(false); start(wsID) }}
+				})}}
+		}}
+	}}
 }

@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -47,7 +48,7 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *workspace.SessionConve
 		}
 		gap = core.Group{}
 	}
-	sessions, restore := sessionTabs(cx, app, room.Get, tabWidth.Get)
+	sessions, restore, visible := sessionTabs(cx, app, room.Get, tabWidth.Get)
 	tabs := []core.Node{
 		sessions,
 		// An active session already owns a tab. Keep the draft reachable when no session is selected.
@@ -67,7 +68,7 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *workspace.SessionConve
 		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 		Children: []core.Node{
 			scroll,
-			newDocumentMenu(cx, app, compact.Get),
+			newDocumentMenu(cx, app, compact.Get, visible),
 			restore,
 			gap,
 			canvasButton(cx, app),
@@ -190,12 +191,34 @@ func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, acti
 		}, Children: children}
 }
 
-func newDocumentMenu(cx *core.Scope, app *state.AppState, compact func() bool) core.Node {
+func tabTitle(s protocol.SessionSnapshot) string {
+	if title := strings.TrimSpace(s.Title); title != "" {
+		return title
+	}
+	if title := protocol.DeriveSessionTitle(s.LastUserText); title != "" {
+		return title
+	}
+	return s.ID
+}
+
+func newDocumentMenu(cx *core.Scope, app *state.AppState, compact func() bool, visible func() []protocol.SessionSnapshot) core.Node {
 	open := core.NewSignal(cx, false)
 	items := []core.Node{motion.MenuItem{
 		TestID: "btn-new-session", TextFunc: func() string { return locales.SessionNew(cx) }, Icon: lucide.MessageSquare,
 		OnSelect: func() { open.Set(false); app.StartNewSessionDraft(); app.OpenPane(state.PaneChat) },
 	}}
+	if app.Workbench() {
+		items = append(items, core.Show{When: func() bool { return open.Get() && len(visible()) > 1 }, Then: func(cx *core.Scope) core.Node {
+			return core.Group{
+				ui.MenuSeparator{},
+				core.EachFunc(visible, func(s protocol.SessionSnapshot) string { return s.ID }, workspace.EqualSessionSnapshot, func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
+					id := item().ID
+					return motion.MenuItem{TestID: "tab-list-" + id, TextFunc: func() string { return tabTitle(item()) }, Checked: func() bool { return app.SelectedSessionID.Get() == id }, OnSelect: func() { open.Set(false); app.SelectSession(id); app.OpenPane(state.PaneChat) }}
+				}),
+				ui.MenuSeparator{},
+			}
+		}})
+	}
 	items = append(items, core.Show{When: func() bool { return app.ActivePane.Get() != state.PaneChat }, Then: func(cx *core.Scope) core.Node {
 		return motion.MenuItem{TestID: "ws-more-pane-chat", TextFunc: func() string { return locales.PaneChat(cx) }, Icon: lucide.MessageSquare, Shortcut: app.Shell.ShortcutCombo("pane.chat"), OnSelect: func() { open.Set(false); app.OpenPane(state.PaneChat) }}
 	}})
@@ -231,7 +254,7 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState, compact func() bool) c
 		if app.Workbench() {
 			align = core.AlignEnd
 		}
-		return motion.Menu{TestID: "ws-new-tab", Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+		return motion.Menu{TestID: "ws-new-tab", MaxHeight: 360, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 			LabelFunc: func() string { return locales.PaneNewTab(cx) }, Align: align, Face: headerMenuFace(cx, "ws-new-tab-icon", icon, nil, open.Get), Children: items}
 	}
 	if !app.Workbench() {
@@ -246,7 +269,7 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState, compact func() bool) c
 
 }
 
-func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core.Points) (core.Node, core.Node) {
+func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core.Points) (core.Node, core.Node, func() []protocol.SessionSnapshot) {
 	colors := ui.ColorsOf(cx)
 	type strip struct{ visible, closed []protocol.SessionSnapshot }
 	workspaceSessions := core.NewMemoFunc(cx, func() strip {
@@ -323,7 +346,7 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 			}
 			pill := motion.Button{Selected: active,
 				TestID:    "session-tab-" + item().ID,
-				LabelFunc: func() string { return item().Title },
+				LabelFunc: func() string { return tabTitle(item()) },
 				OnPress:   func(core.PressEvent) { app.SelectSession(item().ID); app.OpenPane(state.PaneChat) },
 				Style:     pillStyle,
 				StyleFunc: func() core.Style {
@@ -343,7 +366,7 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 						StyleFunc: func() core.Style { return core.Style{Background: dotCol()} },
 					},
 					core.Text{
-						ContentFunc: func() string { return item().Title },
+						ContentFunc: func() string { return tabTitle(item()) },
 						MaxLines:    1,
 						Style:       nameStyle,
 					},
@@ -388,13 +411,13 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 					}
 					return colors.Faint()
 				},
-				LabelFunc: func() string { return locales.ShellCloseTab(cx) + " " + item().Title }, OnPress: closeTab}
+				LabelFunc: func() string { return locales.ShellCloseTab(cx) + " " + tabTitle(item()) }, OnPress: closeTab}
 			return tabFrame(cx, app, room, active, context, dismiss)
 		})
 	if !app.Workbench() {
-		return tabs, core.Group{}
+		return tabs, core.Group{}, visible
 	}
-	return tabs, restoreSessionMenu(cx, app, func() []protocol.SessionSnapshot { return workspaceSessions.Get().closed })
+	return tabs, restoreSessionMenu(cx, app, func() []protocol.SessionSnapshot { return workspaceSessions.Get().closed }), visible
 }
 
 func restoreSessionMenu(cx *core.Scope, app *state.AppState, closed func() []protocol.SessionSnapshot) core.Node {
@@ -402,7 +425,7 @@ func restoreSessionMenu(cx *core.Scope, app *state.AppState, closed func() []pro
 		open := core.NewSignal(cx, false)
 		items := core.EachFunc(closed, func(a protocol.SessionSnapshot) string { return a.ID }, workspace.EqualSessionSnapshot,
 			func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {
-				return motion.MenuItem{TestID: "session-tab-restore-" + item().ID, TextFunc: func() string { return item().Title }, OnSelect: func() {
+				return motion.MenuItem{TestID: "session-tab-restore-" + item().ID, TextFunc: func() string { return tabTitle(item()) }, OnSelect: func() {
 					open.Set(false)
 					app.SelectSession(item().ID)
 					app.OpenPane(state.PaneChat)

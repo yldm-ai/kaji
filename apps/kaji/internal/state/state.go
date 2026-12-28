@@ -3645,6 +3645,15 @@ func (s *AppState) CreateAndAttachTerminal() {
 
 // CreateAndAttachTerminalWithProfile spawns a terminal from a terminal profile ("" for the default shell) and shows it. Its title follows the shell until renamed.
 func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
+	s.createTerminal(profileID, false)
+}
+
+// CreateDockTerminal opens the dock after the chosen shell exists so the empty desk does not also start a default shell.
+func (s *AppState) CreateDockTerminal(profileID string) {
+	s.createTerminal(profileID, true)
+}
+
+func (s *AppState) createTerminal(profileID string, revealDock bool) {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if cl == nil || ws == nil {
@@ -3678,6 +3687,9 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			default:
 				// The desk gives it a tab.
 				s.activateTerminal(info)
+				if revealDock && s.SelectedWorkspaceID.GetUntracked() == ws.ID && core.Untracked(s.Scope, s.DockAvailable) && !core.Untracked(s.Scope, s.DockVisible) {
+					s.Shell.ToggleTerminalDock()
+				}
 			}
 		})
 	}()

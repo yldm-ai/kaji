@@ -1,6 +1,10 @@
 package workspace
 
 import (
+	"slices"
+	"strings"
+	"time"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -140,7 +144,9 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		}
 	})
 	cx.Cleanup(app.EndDictation)
-	large := workspace.NewLargeEditor(cx, app.ComposerDraft.Get, app.SelectedSessionID.Get)
+	large := workspace.NewLargeEditor(cx, app.ComposerDraft.Get, func() string {
+		return app.ActiveHostID.Get() + "\x00" + app.SelectedWorkspaceID.Get() + "\x00" + app.SelectedSessionID.Get()
+	})
 	large.In(room)
 	triggers := workspace.ComposerTriggers(cx, app)
 	// "#" lists the forge's items, which a list asks for once per query, so they load when the composer takes the focus over a checkout with a forge, again once they are a minute old, rather than on each keystroke.
@@ -215,7 +221,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 					workspace.AttachmentUndoKey(composerFocused.Get, app.ComposerUndo()),
 					large.Escape(composerFocused.Get),
 					large.ResizeHandle(cx, app, "composer-resize", editor),
-					chat.Composer{
+					writingDesk(cx, app, large, editor, chat.Composer{
 						TestID:             "session-composer",
 						Ref:                editor,
 						OnFocus:            func() { composerFocused.Set(true) },
@@ -268,12 +274,12 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						},
 						Triggers: triggers,
 						Accessory: func(cx *core.Scope) core.Node {
-							return composerAccessories(cx, app)
+							return composerAccessories(cx, app, editor)
 						},
 						Trailing: func(cx *core.Scope) core.Node {
 							return core.Group{large.Button(cx, "composer-large", editor), composerTrailing(cx, app)}
 						},
-					},
+					}),
 					composerWorkspace(cx, app),
 				},
 			}),
@@ -433,9 +439,13 @@ func sessionStart(cx *core.Scope, app *state.AppState, room func() core.Points, 
 				core.Show{When: func() bool {
 					return app.DockAvailable() && (app.Shell.ToolShown(state.ToolTerminalDock) || app.DockVisible())
 				}, Then: func(*core.Scope) core.Node {
-					return tool("session-start-terminal", lucide.Terminal, locales.PaneTerminal, app.DockVisible, func() { app.Shell.ToggleTerminalDock() })
+					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
+						tool("session-start-terminal", lucide.Terminal, locales.PaneTerminal, app.DockVisible, func() { app.Shell.ToggleTerminalDock() }),
+						profilePicker(cx, app, "start-", app.CreateDockTerminal),
+					}}
 				}},
 			}},
+			recentConversations(cx, app),
 			suggestions,
 		},
 	}
@@ -526,7 +536,15 @@ func workspaceName(w protocol.Workspace) string {
 	return w.Cwd
 }
 
-func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
+func composerAccessories(cx *core.Scope, app *state.AppState, editor *core.Ref) core.Node {
+	insert := func(trigger string) {
+		editor.Focus()
+		if draft := app.ComposerDraft.GetUntracked(); draft != "" && !strings.HasSuffix(draft, " ") && !strings.HasSuffix(draft, "\n") {
+			trigger = " " + trigger
+		}
+		editor.InsertText(trigger)
+	}
+
 	room := core.NewSignal(cx, core.Points(0))
 	return core.View{
 		OnLayout: func(b core.Bounds) { room.Set(b.Size.Width) },
@@ -552,7 +570,18 @@ func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			workspace.ComposerConfigMenu(cx, app, room.Get, nil),
+			core.Show{When: func() bool { return app.Workbench() && room.Get() >= 420 }, Then: func(cx *core.Scope) core.Node {
+				return core.Group{
+					motion.IconButton{TestID: "composer-mention", Icon: lucide.AtSign, Size: 26, IconSize: 15, LabelFunc: func() string { return locales.ComposerSuggestMentions(cx) }, OnPress: func() { insert("@") }},
+					motion.IconButton{TestID: "composer-command", Icon: lucide.Slash, Size: 26, IconSize: 15, LabelFunc: func() string { return locales.ComposerCommands(cx) }, OnPress: func() { insert("/") }},
+				}
+			}},
+			workspace.ComposerConfigMenu(cx, app, func() core.Points {
+				if app.Workbench() && room.Get() >= 420 {
+					return room.Get() - 56
+				}
+				return room.Get()
+			}, nil),
 		},
 	}
 }
@@ -612,4 +641,61 @@ func composerTrailing(cx *core.Scope, app *state.AppState) core.Node {
 			composerSendMenu(cx, app),
 		},
 	}
+}
+
+// Keep the entry point in the transcript so a list of old conversations never moves the input.
+func recentConversations(cx *core.Scope, app *state.AppState) core.Node {
+	type recent struct {
+		id, title, bucket string
+		updated           time.Time
+	}
+	colors := ui.ColorsOf(cx)
+	rows := core.NewMemoFunc(cx, func() []recent {
+		ws := app.SelectedWorkspaceID.Get()
+		if ws == "" || app.SelectedSessionID.Get() != "" {
+			return nil
+		}
+		var list []recent
+		for _, s := range app.Sessions.Get() {
+			if s.WorkspaceID != ws || s.Archived || s.SideChatOf != "" || s.ParentSessionID != "" {
+				continue
+			}
+			title := strings.TrimSpace(s.Title)
+			if title == "" {
+				title = protocol.DeriveSessionTitle(s.LastUserText)
+			}
+			if title == "" {
+				continue
+			}
+			list = append(list, recent{s.ID, title, protocol.SessionStateBucket(s), s.UpdatedAt})
+		}
+		slices.SortStableFunc(list, func(a, b recent) int { return b.updated.Compare(a.updated) })
+		return list[:min(3, len(list))]
+	}, slices.Equal)
+	return core.Show{When: func() bool { return len(rows.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "resume-list", Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(380), Gap: 4, Padding: core.Edges{Top: 8}}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(2, 10)}, Children: []core.Node{
+				theme.Icon(lucide.Clock3, 13, colors.Muted), theme.Textf(func() string { return locales.PaletteRecent(cx) }, 12, ui.Medium, colors.Muted),
+			}},
+			core.Each(rows.Get, func(r recent) string { return r.id }, func(cx *core.Scope, item func() recent, _ func() int) core.Node {
+				id := item().id
+				title := func() string { return item().title }
+				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
+					motion.Button{TestID: "resume-" + id, LabelFunc: title, Tooltip: core.Text{ContentFunc: title}, OnPress: func(core.PressEvent) { app.OpenSession(id) },
+						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(7, 10), CornerRadius: 7, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+						Children: []core.Node{
+							core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3}, StyleFunc: func() core.Style {
+								return core.Style{Background: theme.StateBucketDot(item().bucket, cx.Dark(), colors.Faint())}
+							}},
+							core.Text{ContentFunc: title, MaxLines: 1, Style: core.Style{FontSize: 13, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+							theme.Icon(lucide.ArrowUpRight, 14, colors.Muted),
+						}},
+					core.Show{When: func() bool { return !app.SinglePane.Get() && app.CanOpenSessionSplit(id) }, Then: func(cx *core.Scope) core.Node {
+						return motion.IconButton{TestID: "resume-split-" + id, Icon: lucide.Columns2, Size: 26, IconSize: 14, LabelFunc: func() string { return locales.SessionSplitOpen(cx) + " · " + title() }, OnPress: func() { app.OpenSessionSplit(id) }}
+					}},
+				}}
+			}),
+		}}
+	}}
 }
