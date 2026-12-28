@@ -85,18 +85,64 @@ type BotsState struct {
 	// order is the last order by hand that was made here or announced by the host, and orderAt its number among writes, for a Refresh that started before. Only touched on the graph goroutine.
 	order   []string
 	orderAt uint64
-	// writes numbers the changes applied from the daemon's answers and pushes. A bot or group load notes the number when it starts and, when it lands, reapplies the item changes that came after (itemLog) and leaves the memory alone if the same bot's memory was saved after (memoryAt), so a slow load does not drop a new item, bring back a deleted one, or undo a save.
+	// writes numbers the changes applied from the daemon's answers and pushes. A bot or group load notes the number when it starts and, when it lands, reapplies the changes of items and bots that came after (itemLog, botLog) and leaves the memory alone if the same bot's memory was saved after (memoryAt), so a slow load does not drop a new item, bring back a deleted one, or undo a save.
 	writes atomic.Uint64
 	// itemLog, memoryAt and memoryBot are only touched on the graph goroutine.
 	itemLog   []botItemWrite
 	memoryAt  uint64
 	memoryBot string
+	// botLog holds the last changes of bots, for a Refresh that listed them before. Only touched on the graph goroutine.
+	botLog []botWrite
 	// groupLog holds the last group messages, groupClears when each group was cleared and groupMemoryAt when its shared memory was saved, for group loads that started before. Only touched on the graph goroutine.
 	groupLog      []botGroupMessageWrite
 	groupClears   map[string]uint64
 	groupMemoryAt map[string]uint64
 	// detailsBot is the bot the items, suggestions, memory, rules and connectors were last loaded for.
 	detailsBot string
+}
+
+// botWrite is one change of a bot applied after a Refresh may have listed them.
+type botWrite struct {
+	at uint64
+	ev protocol.BotChangedEvent
+}
+
+// noteBot records a change of a bot for a Refresh that started before it.
+func (b *BotsState) noteBot(ev protocol.BotChangedEvent) {
+	b.botLog = append(b.botLog, botWrite{at: b.writes.Add(1), ev: ev})
+	if len(b.botLog) > 256 {
+		b.botLog = append([]botWrite(nil), b.botLog[len(b.botLog)-128:]...)
+	}
+}
+
+// botsAfter applies to a loaded list the changes of bots made after since.
+func (b *BotsState) botsAfter(list []protocol.Bot, since uint64) []protocol.Bot {
+	for _, w := range b.botLog {
+		if w.at > since {
+			list = withBotChanged(list, w.ev)
+		}
+	}
+	return list
+}
+
+// withBotChanged is list after ev, which removes a bot, replaces the one it holds, or adds it.
+func withBotChanged(list []protocol.Bot, ev protocol.BotChangedEvent) []protocol.Bot {
+	list = slices.Clone(list)
+	if ev.Deleted {
+		return slices.DeleteFunc(list, func(x protocol.Bot) bool { return x.ID == ev.BotID })
+	}
+	if ev.Bot.IsPrimary {
+		for i := range list {
+			if list[i].ID != ev.Bot.ID {
+				list[i].IsPrimary = false
+			}
+		}
+	}
+	if i := slices.IndexFunc(list, func(x protocol.Bot) bool { return x.ID == ev.Bot.ID }); i >= 0 {
+		list[i] = *ev.Bot
+		return list
+	}
+	return append(list, *ev.Bot)
 }
 
 // botItemWrite is one item change applied after a load may have started.
@@ -617,6 +663,7 @@ func (b *BotsState) Refresh() {
 					b.app.NotifyError(initErr.Error())
 				}
 				if bErr == nil {
+					botsList = b.botsAfter(botsList, since)
 					if b.orderAt > since {
 						placeBots(botsList, b.order)
 					}
@@ -711,40 +758,22 @@ func (b *BotsState) LoadGroupMessages(groupID string) {
 
 // ApplyBotChanged handles real-time bot.changed broadcast events.
 func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
-	list := append([]protocol.Bot(nil), b.Bots.GetUntracked()...)
+	if !ev.Deleted && ev.Bot == nil {
+		return
+	}
+	b.noteBot(ev)
+	list := withBotChanged(b.Bots.GetUntracked(), ev)
 	if ev.Deleted {
-		list = slices.DeleteFunc(list, func(x protocol.Bot) bool { return x.ID == ev.BotID })
 		b.Bots.Set(list)
 		if b.SelectedBotID.GetUntracked() == ev.BotID {
 			b.SelectedBotID.Set("")
 		}
 		return
 	}
-	if ev.Bot == nil {
-		return
-	}
 	if b.SelectedBotID.GetUntracked() == ev.BotID && b.HasChatServices() {
 		// What a chat connector reports, as who was refused, comes with this event.
 		b.loadConnectors(ev.BotID)
 		b.LoadChats()
-	}
-	if ev.Bot.IsPrimary {
-		for i := range list {
-			if list[i].ID != ev.Bot.ID && list[i].IsPrimary {
-				list[i].IsPrimary = false
-			}
-		}
-	}
-	replaced := false
-	for i := range list {
-		if list[i].ID == ev.Bot.ID {
-			list[i] = *ev.Bot
-			replaced = true
-			break
-		}
-	}
-	if !replaced {
-		list = append(list, *ev.Bot)
 	}
 	b.Bots.Set(list)
 }
