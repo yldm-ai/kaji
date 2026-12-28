@@ -5933,6 +5933,7 @@ const (
 	textShellAgentCheckLogin
 	textShellAgentSignedIn
 	textAgentSetUp
+	textProviderSignedOut
 	textShellAgentNotSignedIn
 	textShellAgentLoginDone
 	textShellAgentLoginHost
@@ -10485,6 +10486,7 @@ var keyOfText = [numTexts]string{
 	"shellAgentCheckLogin",
 	"shellAgentSignedIn",
 	"agentSetUp",
+	"providerSignedOut",
 	"shellAgentNotSignedIn",
 	"shellAgentLoginDone",
 	"shellAgentLoginHost",
@@ -15035,6 +15037,7 @@ Sign in
 Check sign-in
 Signed in
 Set up an agent
+Not signed in
 Sign-in could not be confirmed. Sign in again or test the connection.
 Sign-in command completed. Test the connection to check model access.
 Run on the agent host
@@ -19585,6 +19588,7 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 ログイン状態を確認
 ログイン済み
 エージェントを設定
+未ログイン
 ログインを確認できません。再ログインするか接続をテストしてください。
 ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。
 エージェントのホストで実行
@@ -24135,6 +24139,7 @@ Dock 图标
 检查登录状态
 已登录
 设置智能体
+未登录
 未能确认登录状态。请重新登录或测试连接。
 登录命令已完成。请测试连接以确认模型权限。
 请在智能体所在的主机上执行
@@ -92769,6 +92774,13 @@ func (msgs Messages) AgentSignedOut(agent string) string {
 		}
 	}
 }
+
+// ProviderSignedOut says "Not signed in"
+// in the language the app shows under cx.
+func ProviderSignedOut(cx *core.Scope) string { return textFor(cx, textProviderSignedOut) }
+
+// ProviderSignedOut is the package's ProviderSignedOut in the language of msgs.
+func (msgs Messages) ProviderSignedOut() string { return msgs.text(textProviderSignedOut) }
 
 // ShellAgentNotSignedIn says "Sign-in could not be confirmed. Sign in again or test the connection."
 // in the language the app shows under cx.

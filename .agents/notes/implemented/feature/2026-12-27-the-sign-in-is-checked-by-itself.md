@@ -18,7 +18,7 @@ An agent that is installed counts as ready. A new user whose Claude Code was not
 ## Alternatives considered
 
 - The connection test by itself: it sends a prompt, which can cost money.
-- A check in the daemon, for all hosts: signing in happens in a terminal on this computer, so a remote host would only get a message without a way out. The error of the first task names the agent there.
+- A check in the daemon, for all hosts: signing in happens in a terminal on this computer, so a remote host would only get a message without a way out. The error of the first task names the agent there. Added later, as an agent that cannot work there was still chosen for bots and placed sessions: see [the note](../bug-fix/2026-12-29-an-agent-without-an-account-is-not-ready.md).
 
 ## Consequences
 

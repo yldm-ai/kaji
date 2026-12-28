@@ -9757,6 +9757,8 @@ agentSetUp:
 agentSignedOut:
   message: "{agent} is not signed in."
   description: The agent's own command said so. A button to sign in follows.
+providerSignedOut:
+  message: "Not signed in"
 shellAgentNotSignedIn:
   message: "Sign-in could not be confirmed. Sign in again or test the connection."
 shellAgentLoginDone:

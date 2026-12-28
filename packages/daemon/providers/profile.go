@@ -41,12 +41,14 @@ type profileProvider struct {
 	everyAPIExtends string
 
 	// ctx is the owning registry's lifetime; probes stop when it is canceled.
-	ctx         context.Context
-	mu          sync.Mutex
-	catalog     *ProviderCatalog
-	catalogAt   time.Time
-	catalogErr  string
-	refreshing  bool
+	ctx        context.Context
+	mu         sync.Mutex
+	catalog    *ProviderCatalog
+	catalogAt  time.Time
+	catalogErr string
+	refreshing bool
+	// signedOut is what the agent's own program said about its account when the catalog was read.
+	signedOut   bool
 	refreshDone chan struct{}
 	// remapSrc is the list of base that remappedModels was made from. Keeping it keeps its memory from being given to another list, which would pass for the same one.
 	remapSrc       []protocol.AgentModelDefinition
@@ -165,6 +167,12 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 	} else {
 		_, snap.CatalogPending = p.base.(CatalogProvider)
 		snap.CatalogError = errText
+	}
+
+	if snap.Enabled && snap.Status == protocol.ProviderStatusReady && p.isSignedOut() {
+		snap.Status = protocol.ProviderStatusUnavailable
+		snap.SignedOut = true
+		snap.Error = p.base.(interface{ signInError() error }).signInError().Error()
 	}
 
 	hasOverrides := len(p.conf.Models) > 0 || len(p.conf.AdditionalModels) > 0
@@ -383,7 +391,7 @@ func (p *profileProvider) cachedCatalog(canRefresh bool) (*ProviderCatalog, stri
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	stale := p.catalog == nil || time.Since(p.catalogAt) > catalogTTL
+	stale := p.catalog == nil || time.Since(p.catalogAt) > catalogTTL || p.signedOut && time.Since(p.catalogAt) > signedOutTTL
 	if stale && canRefresh && autoRefreshEnabled() && !p.refreshing && (p.catalogErr == "" || time.Since(p.catalogAt) > catalogTTL) {
 		p.startRefreshLocked()
 	}
@@ -413,8 +421,10 @@ func (p *profileProvider) startRefreshLocked() chan struct{} {
 		ctx, cancel := context.WithTimeout(parent, catalogRefreshTimeout)
 		defer cancel()
 		cat, err := cp.FetchCatalog(ctx, p.launch)
+		signedOut := p.askSignedOut(ctx)
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		p.signedOut = signedOut
 		p.refreshing = false
 		p.catalogAt = time.Now()
 		catalogCacheGen.Add(1)
@@ -426,6 +436,12 @@ func (p *profileProvider) startRefreshLocked() chan struct{} {
 		p.catalog = &cat
 	}()
 	return done
+}
+
+func (p *profileProvider) isSignedOut() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.signedOut
 }
 
 // pendingRefresh returns the running catalog probe's completion channel, or nil when none runs.

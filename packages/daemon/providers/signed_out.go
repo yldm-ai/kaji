@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,11 +32,15 @@ func (p *profileProvider) SignedOut(ctx context.Context) bool {
 // signedOut asks a short-lived `codex app-server`, which also knows whether the configured model provider needs an account of OpenAI at all.
 func (c *CodexProvider) signedOut(ctx context.Context, launch LaunchOverride) bool {
 	bin, prefix, ok := launch.resolve(c.conf.BinaryPath, "codex")
-	// With an address of its own the threads run on a model provider that codexThreadConfig names, which this question does not know.
-	if !ok || strings.TrimSpace(launch.Env["OPENAI_BASE_URL"]) != "" {
+	env := launch.environ(probeEnv)
+	// With a key, or an address or a model provider of its own, a session has access that Codex does not count as an account, see codexThreadConfig.
+	if !ok || c.conf.Options["model_provider"] != nil || slices.ContainsFunc(env, func(kv string) bool {
+		name, value, _ := strings.Cut(kv, "=")
+		return strings.TrimSpace(value) != "" && (name == "OPENAI_API_KEY" || name == "CODEX_API_KEY" || name == "OPENAI_BASE_URL")
+	}) {
 		return false
 	}
-	rpc, err := startStdioRPC(ctx, bin, append(prefix, "app-server"), probeDir(), launch.environ(probeEnv), nil)
+	rpc, err := startStdioRPC(ctx, bin, append(prefix, "app-server"), probeDir(), env, nil)
 	if err != nil {
 		return false
 	}
