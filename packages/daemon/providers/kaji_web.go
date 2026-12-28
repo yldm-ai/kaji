@@ -49,6 +49,8 @@ const (
 
 var (
 	errKajiLocalPage  = errors.New("this address is on the user's computer or its local network. Only the user can allow such pages, in Kaji's settings under Providers > Kaji")
+	errKajiLedInside  = errors.New("the page leads to the user's computer or its local network, where no page of the internet may lead")
+	errKajiLinkLocal  = errors.New("addresses such as this one are never fetched, as a cloud machine hands out its credentials there")
 	errKajiPageScheme = errors.New("only http and https addresses can be fetched")
 	errKajiPageName   = errors.New("the address holds a name that cannot exist")
 	errKajiPageCircle = errors.New("the address leads from one to the next without an end")
@@ -203,7 +205,9 @@ func (w kajiWeb) fetch(ctx context.Context, address string) (string, error) {
 	req.Header.Set("Accept", "text/markdown, text/html;q=0.9, text/plain;q=0.8, */*;q=0.1")
 	transport := w.pages()
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: pageGuard{transport, w}, CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+	client := &http.Client{Transport: &pageGuard{transport, w}, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+		// It would tell the next server the whole address before, with what stands behind the question mark.
+		next.Header.Del("Referer")
 		if len(via) > kajiPageRedirects {
 			return errKajiPageCircle
 		}
@@ -211,7 +215,10 @@ func (w kajiWeb) fetch(ctx context.Context, address string) (string, error) {
 	}}
 	res, err := client.Do(req)
 	if err != nil {
-		return "", pageError(err)
+		if err = pageError(err); w.localPages && err == errKajiLocalPage {
+			err = errKajiLedInside
+		}
+		return "", err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
@@ -255,7 +262,7 @@ func answered(who string, res *http.Response) error {
 
 // pageError tells the model why a page was not read, in words it can act on.
 func pageError(err error) error {
-	for _, own := range []error{errKajiLocalPage, errKajiPageScheme, errKajiPageName, errKajiPageCircle, context.Canceled} {
+	for _, own := range []error{errKajiLocalPage, errKajiLinkLocal, errKajiPageScheme, errKajiPageName, errKajiPageCircle, context.Canceled} {
 		if errors.Is(err, own) {
 			return own
 		}
@@ -297,6 +304,23 @@ func (w kajiWeb) local(ip netip.Addr) bool {
 	})
 }
 
+// kajiAWSServices are the addresses at which a machine of AWS finds its credentials over IPv6.
+var kajiAWSServices = netip.MustParsePrefix("fd00:ec2::/32")
+
+// linkLocal reports whether ip is one of the addresses at which a cloud machine finds its credentials. No page stands there, whatever the user allowed.
+func linkLocal(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsLinkLocalUnicast() || kajiAWSServices.Contains(ip)
+}
+
+// checkLinkLocal refuses a connection to a link-local address.
+func checkLinkLocal(_, address string, _ syscall.RawConn) error {
+	if to, err := netip.ParseAddrPort(address); err != nil || linkLocal(to.Addr()) {
+		return errKajiLinkLocal
+	}
+	return nil
+}
+
 // checkAddress refuses a connection to this computer or its local network.
 func (w kajiWeb) checkAddress(network, address string, conn syscall.RawConn) error {
 	if err := kajiPageAddresses.Safe(network, address, conn); err != nil {
@@ -308,40 +332,44 @@ func (w kajiWeb) checkAddress(network, address string, conn syscall.RawConn) err
 	return nil
 }
 
-// pages returns the transport for pages. Unless the user allowed local ones, it checks the address it connects to, which a name can change after any earlier check.
+// pages returns the transport for pages. It checks the address it connects to, which a name can change after any earlier check.
 func (w kajiWeb) pages() *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = w.proxy
-	if w.localPages {
-		return transport
-	}
-	open := &net.Dialer{Timeout: 10 * time.Second}
-	checked := &net.Dialer{Timeout: 10 * time.Second, Control: w.checkAddress}
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		// The user's own proxy may run on this computer. It connects by itself, so pageGuard has looked at what it is asked for.
-		if ctx.Value(throughProxy{}) != nil {
-			return open.DialContext(ctx, network, address)
+		dialer := &net.Dialer{Timeout: 10 * time.Second, Control: w.checkAddress}
+		switch ctx.Value(pageRoute(0)) {
+		case routeLocal:
+			dialer.Control = checkLinkLocal
+		case routeProxy:
+			// The user's own proxy may run on this computer. It connects by itself, so pageGuard has looked at what it is asked for.
+			dialer.Control = nil
 		}
-		return checked.DialContext(ctx, network, address)
+		return dialer.DialContext(ctx, network, address)
 	}
 	return transport
 }
 
-// throughProxy marks the context of a request that goes to the user's proxy.
-type throughProxy struct{}
+// pageRoute is the way a request for a page takes, kept in its context. Without one it may reach public addresses alone.
+type pageRoute int
 
-// pageGuard looks at each request for a page, those of redirects too.
+const (
+	// routeLocal is the way to a local page that the user allowed.
+	routeLocal pageRoute = iota + 1
+	// routeProxy is the way to the user's proxy.
+	routeProxy
+)
+
+// pageGuard looks at each request for one page, those of redirects too.
 type pageGuard struct {
 	*http.Transport
+	// web no longer allows local pages once a request went to the internet.
 	web kajiWeb
 }
 
-func (g pageGuard) RoundTrip(req *http.Request) (*http.Response, error) {
+func (g *pageGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
 		return nil, errKajiPageScheme
-	}
-	if g.web.localPages {
-		return g.Transport.RoundTrip(req)
 	}
 	host := req.URL.Hostname()
 	if strings.ContainsFunc(host, func(r rune) bool { return r >= utf8.RuneSelf }) {
@@ -352,23 +380,43 @@ func (g pageGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
-	if g.web.localName(host) {
+	local := g.web.localName(host)
+	if local && !g.web.localPages {
 		return nil, errKajiLocalPage
 	}
-	if g.Proxy == nil {
-		return g.Transport.RoundTrip(req)
+	var route pageRoute
+	if g.Proxy != nil {
+		proxy, err := g.Proxy(req)
+		if err != nil {
+			return nil, err
+		}
+		if proxy != nil {
+			route = routeProxy
+		}
 	}
-	proxy, err := g.Proxy(req)
-	if err != nil {
-		return nil, err
+	var ips []netip.Addr
+	if route == routeProxy || g.web.localPages {
+		// A name that only the proxy can look up has none.
+		ips = lookUp(req.Context(), host)
 	}
-	if proxy == nil {
-		return g.Transport.RoundTrip(req)
+	if g.web.localPages {
+		if slices.ContainsFunc(ips, linkLocal) {
+			return nil, errKajiLinkLocal
+		}
+		public := func(ip netip.Addr) bool { return !g.web.local(ip) }
+		if !local && (len(ips) == 0 || slices.ContainsFunc(ips, public)) {
+			g.web.localPages = false
+		} else if route == 0 {
+			route = routeLocal
+		}
 	}
-	if g.web.leadsHome(req.Context(), host) {
+	if route == routeProxy && !g.web.localPages && slices.ContainsFunc(ips, g.web.local) {
 		return nil, errKajiLocalPage
 	}
-	return g.Transport.RoundTrip(req.WithContext(context.WithValue(req.Context(), throughProxy{}, true)))
+	if route != 0 {
+		req = req.WithContext(context.WithValue(req.Context(), pageRoute(0), route))
+	}
+	return g.Transport.RoundTrip(req)
 }
 
 // localName reports whether host, in lower case, says by itself that it is on this computer or its local network.
@@ -385,12 +433,12 @@ func (w kajiWeb) localName(host string) bool {
 	return slices.ContainsFunc([]string{".localhost", ".localdomain", ".local", ".internal", ".intranet", ".corp", ".home", ".lan", ".home.arpa"}, func(end string) bool { return strings.HasSuffix(host, end) })
 }
 
-// leadsHome reports whether the name host is known to lead to this computer or its local network. One that only the proxy can look up is not.
-func (w kajiWeb) leadsHome(ctx context.Context, host string) bool {
+// lookUp returns the addresses of host, none when they cannot be found.
+func lookUp(ctx context.Context, host string) []netip.Addr {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	ips, _ := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	return slices.ContainsFunc(ips, w.local)
+	return ips
 }
 
 // pageText returns body as text, a web page as Markdown.

@@ -134,6 +134,58 @@ func TestKajiKeepsOffLocalPages(t *testing.T) {
 	}
 }
 
+// Where the user allowed local pages, only an address of the agent's own leads to one, and none to the credentials of a cloud machine.
+func TestKajiLeavesLocalPagesToTheirAddress(t *testing.T) {
+	srv := pageServer(t)
+	var referers []string
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		referers = append(referers, r.Referer())
+		if to := r.URL.Query().Get("to"); to != "" {
+			http.Redirect(w, r, to, http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "from afar")
+	}))
+	defer proxy.Close()
+	direct := newKajiWeb(nil, map[string]any{protocol.KajiAgentOptionLocalPages: true})
+	direct.proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
+	through := direct
+	through.proxy = func(*http.Request) (*url.URL, error) { return url.Parse(proxy.URL) }
+
+	if text, err := direct.fetch(t.Context(), srv.URL+"/moved"); err != nil || !strings.Contains(text, "# Hours") {
+		t.Errorf("a local page that leads to another: %v, %q", err, text)
+	}
+	for _, address := range []string{"http://192.168.1.1/", "http://page.invalid/?to=http://other.invalid/", "http://192.168.1.1/?to=http://page.invalid/"} {
+		if text, err := through.fetch(t.Context(), address); err != nil || !strings.Contains(text, "from afar") {
+			t.Errorf("%s: %v, %q", address, err, text)
+		}
+	}
+	if got := strings.Join(referers, ""); len(referers) != 5 || got != "" {
+		t.Errorf("a redirect told the address before: %q", referers)
+	}
+	for _, address := range []string{srv.URL + "/page", "http://192.168.1.1/", "http://router.lan/", "http://169.254.169.254/"} {
+		for _, first := range []string{"http://page.invalid/?to=", "http://192.168.1.1/?to=http://page.invalid/?to="} {
+			if _, err := through.fetch(t.Context(), first+address); !errors.Is(err, errKajiLedInside) {
+				t.Errorf("%s%s: %v", first, address, err)
+			}
+		}
+	}
+	for _, address := range []string{"http://169.254.169.254/latest/meta-data", "http://[::ffff:169.254.169.254]/", "https://１６９.254.169.２５４/", "http://[fe80::1]/", "http://[fd00:ec2::254]/"} {
+		for name, web := range map[string]kajiWeb{"direct": direct, "through a proxy": through} {
+			if _, err := web.fetch(t.Context(), address); !errors.Is(err, errKajiLinkLocal) {
+				t.Errorf("%s, %s: %v", address, name, err)
+			}
+		}
+	}
+	// The address of a name can change between the lookup and the connection.
+	for address, refused := range map[string]bool{"169.254.169.254:80": true, "[fe80::1%lo0]:80": true, "[fd00:ec2::254]:80": true, "192.168.1.1:80": false, "[fd00::1]:80": false} {
+		if err := checkLinkLocal("tcp", address, nil); (err != nil) != refused {
+			t.Errorf("a connection to %s: %v, want it refused: %v", address, err, refused)
+		}
+	}
+}
+
 // A computer can have public addresses, and a home with IPv6 gives them to every device. They are as local as 192.168.1.1.
 func TestKajiKnowsTheAddressesOfItsComputer(t *testing.T) {
 	web := newKajiWeb(nil, nil)
