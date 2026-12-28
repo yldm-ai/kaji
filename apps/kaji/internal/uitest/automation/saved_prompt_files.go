@@ -122,9 +122,16 @@ func SavedPromptFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.ClipboardImage = raw
-	app.Press("id:prompt-form-field-shots-paste")
-	app.WaitFor("id:prompt-form-dialog >> text:pasted.png", 5*time.Second)
+	second := "pasted.png"
+	if fixture.Headless() {
+		app.ClipboardImage = raw
+		app.Press("id:prompt-form-field-shots-paste")
+	} else { // The clipboard of a real computer is not for a test to change.
+		second = "after.png"
+		app.PickFiles = func(nsgotest.FilePick) []core.File { return []core.File{{Name: second, Path: after}} }
+		app.Press("id:prompt-form-field-shots")
+	}
+	app.WaitFor("id:prompt-form-dialog >> text:"+second, 5*time.Second)
 	today := time.Now().Format(time.DateOnly)
 	app.WaitFor("id:prompt-form-field-day >> text:"+today, 3*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:prompt-form-submit") })
@@ -134,7 +141,7 @@ func SavedPromptFiles(t *testing.T) {
 	app.WaitForGone("id:prompt-form-dialog", 3*time.Second)
 	composer := func() string { return app.Find("id:session-composer-input").Text }
 	app.WaitUntil(5*time.Second, func() bool { return strings.HasPrefix(composer(), "Compare ") })
-	if got := composer(); !strings.HasSuffix(got, " with the design of "+today+".") || !strings.Contains(got, "-before.png, ") || !strings.Contains(got, "-pasted.png") {
+	if got := composer(); !strings.HasSuffix(got, " with the design of "+today+".") || !strings.Contains(got, "-before.png, ") || !strings.Contains(got, "-"+second) {
 		t.Fatalf("composer = %q", got)
 	}
 	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:composer-picture")) == 2 })
