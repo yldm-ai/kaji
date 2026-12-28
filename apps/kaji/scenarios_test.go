@@ -258,6 +258,7 @@ func TestRemoteDesktopUnlockCard(t *testing.T)             { hosts.RemoteDesktop
 func TestRemoteDesktopUnlock(t *testing.T)                 { hosts.RemoteDesktopUnlock(t) }
 func TestRemoteDesktopNoScreenSharing(t *testing.T)        { hosts.RemoteDesktopNoScreenSharing(t) }
 func TestRemoteDesktopVideoFromPhone(t *testing.T)         { hosts.RemoteDesktopVideoFromPhone(t) }
+func TestRemoteDesktopKeepsThePhoneOn(t *testing.T)        { hosts.RemoteDesktopKeepsThePhoneOn(t) }
 func TestRemoteDesktopPhoneClipboard(t *testing.T)         { hosts.RemoteDesktopPhoneClipboard(t) }
 func TestRemoteDesktopVideoResumes(t *testing.T)           { hosts.RemoteDesktopResumes(t, true) }
 func TestRemoteDesktopFramesResume(t *testing.T)           { hosts.RemoteDesktopResumes(t, false) }
