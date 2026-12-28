@@ -71,13 +71,13 @@ func back(t *testing.T, s *state.AppState) {
 func TestPhoneBackReturnsToWhereAPageWasOpened(t *testing.T) {
 	s := newMobileTestState(t)
 	sh := navigation.Of(s.Shell)
-	wantPhone(t, s, "launch", navigation.MobileTabTeam)
+	wantPhone(t, s, "launch", navigation.MobileTabControl)
 	if sh.MobileBackTakes() || sh.MobileBack() {
-		t.Fatal("back in Team should be left to the system")
+		t.Fatal("back in Control should be left to the system")
 	}
 
 	openWorkspace(s, "ws-1")
-	wantPhone(t, s, "a conversation", navigation.MobileTabTeam, "thread")
+	wantPhone(t, s, "a conversation", navigation.MobileTabControl, "thread")
 	if !core.Untracked(s.Scope, sh.MobileWorkspaceShown) {
 		t.Fatal("the workspace should fill the screen")
 	}
@@ -85,7 +85,7 @@ func TestPhoneBackReturnsToWhereAPageWasOpened(t *testing.T) {
 		t.Fatal("a page over the tab is the stack's to leave, not the root handler's")
 	}
 	back(t, s)
-	wantPhone(t, s, "back from the conversation", navigation.MobileTabTeam)
+	wantPhone(t, s, "back from the conversation", navigation.MobileTabControl)
 	if s.ActiveNav.GetUntracked() != state.NavStudio {
 		t.Fatalf("nav = %q, want the control room's, so nothing takes the conversation for open", s.ActiveNav.GetUntracked())
 	}
@@ -107,10 +107,10 @@ func TestPhoneBackReturnsToWhereAPageWasOpened(t *testing.T) {
 		t.Fatal("back should open the list again")
 	}
 	if !sh.MobileBackTakes() {
-		t.Fatal("back on Spaces should go to Team")
+		t.Fatal("back on Spaces should go to Control")
 	}
 	back(t, s)
-	wantPhone(t, s, "back from Spaces", navigation.MobileTabTeam)
+	wantPhone(t, s, "back from Spaces", navigation.MobileTabControl)
 }
 
 func TestPhonePanesStackOverTheirConversation(t *testing.T) {
@@ -118,25 +118,25 @@ func TestPhonePanesStackOverTheirConversation(t *testing.T) {
 	openWorkspace(s, "ws-1")
 	s.ActivePane.Set(state.PaneDiff)
 	s.ActivePane.Set(state.PaneGit)
-	wantPhone(t, s, "two tools", navigation.MobileTabTeam, "thread", "pane/diff", "pane/git")
+	wantPhone(t, s, "two tools", navigation.MobileTabControl, "thread", "pane/diff", "pane/git")
 	back(t, s)
-	wantPhone(t, s, "back from the commits", navigation.MobileTabTeam, "thread", "pane/diff")
+	wantPhone(t, s, "back from the commits", navigation.MobileTabControl, "thread", "pane/diff")
 	if s.ActivePane.GetUntracked() != state.PaneDiff {
 		t.Fatalf("pane = %q, want the diff", s.ActivePane.GetUntracked())
 	}
 	// A side chat opens in the conversation, which is there already.
 	s.ActivePane.Set(state.PaneSideChat)
-	wantPhone(t, s, "a side chat", navigation.MobileTabTeam, "thread")
+	wantPhone(t, s, "a side chat", navigation.MobileTabControl, "thread")
 
 	// Another workspace takes the place of the one that shows.
 	s.ActivePane.Set(state.PaneEditor)
 	openWorkspace(s, "ws-2")
-	wantPhone(t, s, "the next conversation", navigation.MobileTabTeam, "thread")
+	wantPhone(t, s, "the next conversation", navigation.MobileTabControl, "thread")
 
 	// A workspace that is archived takes its pages along.
 	s.ActivePane.Set(state.PaneEditor)
 	s.SelectedWorkspaceID.Set("")
-	wantPhone(t, s, "the workspace is gone", navigation.MobileTabTeam)
+	wantPhone(t, s, "the workspace is gone", navigation.MobileTabControl)
 }
 
 // TestPhoneShowsTheConversationForADesktopTool opens the tools a phone has no page for, as a terminal's notification and a layout kept from the desktop do.
@@ -148,13 +148,13 @@ func TestPhoneShowsTheConversationForADesktopTool(t *testing.T) {
 		}
 		openWorkspace(s, "ws-1")
 		s.ActivePane.Set(k)
-		wantPhone(t, s, string(k), navigation.MobileTabTeam, "thread")
+		wantPhone(t, s, string(k), navigation.MobileTabControl, "thread")
 	}
 	if s.TerminalVisibleForTest("ws-1", "term") {
 		t.Error("the conversation counts as looking at the terminal, whose notice would not show")
 	}
 	s.ActivePane.Set(state.PaneEditor)
-	wantPhone(t, s, "the files", navigation.MobileTabTeam, "thread", "pane/editor")
+	wantPhone(t, s, "the files", navigation.MobileTabControl, "thread", "pane/editor")
 	s.SinglePane.Set(false)
 	if !s.HasPane(state.PaneTerminal) {
 		t.Error("the desktop has no terminal")
@@ -195,33 +195,33 @@ func TestPhoneSettingsPages(t *testing.T) {
 	sh := navigation.Of(s.Shell)
 	openWorkspace(s, "ws-1")
 	sh.OpenSettings()
-	wantPhone(t, s, "settings over a conversation", navigation.MobileTabTeam, "thread", "settings")
+	wantPhone(t, s, "settings over a conversation", navigation.MobileTabControl, "thread", "settings")
 	sh.OpenMoreDestination(state.NavProjects)
-	wantPhone(t, s, "projects", navigation.MobileTabTeam, "thread", "settings", "section/projects")
+	wantPhone(t, s, "projects", navigation.MobileTabControl, "thread", "settings", "section/projects")
 
 	// A project's details open in the list's place, and are still there after a conversation opened from them.
 	s.Shell.DetailOpen.Set(true)
 	openWorkspace(s, "ws-2")
-	wantPhone(t, s, "back to the conversation that is there", navigation.MobileTabTeam, "thread")
+	wantPhone(t, s, "back to the conversation that is there", navigation.MobileTabControl, "thread")
 	back(t, s)
 
 	sh.OpenSettings()
 	sh.OpenMoreDestination(state.NavProjects)
 	s.Shell.DetailOpen.Set(true)
 	openWorkspace(s, "ws-3")
-	wantPhone(t, s, "a conversation from a project", navigation.MobileTabTeam, "settings", "section/projects", "thread")
+	wantPhone(t, s, "a conversation from a project", navigation.MobileTabControl, "settings", "section/projects", "thread")
 	back(t, s)
-	wantPhone(t, s, "the project", navigation.MobileTabTeam, "settings", "section/projects")
+	wantPhone(t, s, "the project", navigation.MobileTabControl, "settings", "section/projects")
 	if !core.Untracked(s.Scope, sh.PhonePartOpen) {
 		t.Fatal("the project's details should still be open")
 	}
 	back(t, s)
-	wantPhone(t, s, "the projects", navigation.MobileTabTeam, "settings", "section/projects")
+	wantPhone(t, s, "the projects", navigation.MobileTabControl, "settings", "section/projects")
 	if core.Untracked(s.Scope, sh.PhonePartOpen) {
 		t.Fatal("back should close the details first")
 	}
 	back(t, s)
-	wantPhone(t, s, "the settings list", navigation.MobileTabTeam, "settings")
+	wantPhone(t, s, "the settings list", navigation.MobileTabControl, "settings")
 
 	// A link to a setting opens its page alone.
 	sh.SelectMobileTab(navigation.MobileTabSpaces)
@@ -242,13 +242,13 @@ func TestPhoneOverlaysGiveWayToAPage(t *testing.T) {
 	sh := navigation.Of(s.Shell)
 	sh.OpenSettings()
 	s.UsageOpen.Set(true)
-	wantPhone(t, s, "usage", navigation.MobileTabTeam, "settings", "usage")
+	wantPhone(t, s, "usage", navigation.MobileTabControl, "settings", "usage")
 	openWorkspace(s, "ws-1")
-	wantPhone(t, s, "a session from usage", navigation.MobileTabTeam, "settings", "usage", "thread")
+	wantPhone(t, s, "a session from usage", navigation.MobileTabControl, "settings", "usage", "thread")
 	back(t, s)
-	wantPhone(t, s, "back to usage", navigation.MobileTabTeam, "settings", "usage")
+	wantPhone(t, s, "back to usage", navigation.MobileTabControl, "settings", "usage")
 	back(t, s)
-	wantPhone(t, s, "back to settings", navigation.MobileTabTeam, "settings")
+	wantPhone(t, s, "back to settings", navigation.MobileTabControl, "settings")
 	if s.UsageOpen.GetUntracked() || !sh.MoreOpen.GetUntracked() {
 		t.Fatal("the signals should say what shows")
 	}
@@ -257,12 +257,12 @@ func TestPhoneOverlaysGiveWayToAPage(t *testing.T) {
 	openWorkspace(s, "ws-1")
 	sh.OpenPhoneDetail(navigation.PhoneThreadDetail, "steps/1")
 	sh.OpenPhoneDetail(navigation.PhoneThreadDetail, "output/2")
-	wantPhone(t, s, "details", navigation.MobileTabTeam, "thread", "thread-detail/steps/1", "thread-detail/output/2")
+	wantPhone(t, s, "details", navigation.MobileTabControl, "thread", "thread-detail/steps/1", "thread-detail/output/2")
 	back(t, s)
-	wantPhone(t, s, "back to the steps", navigation.MobileTabTeam, "thread", "thread-detail/steps/1")
+	wantPhone(t, s, "back to the steps", navigation.MobileTabControl, "thread", "thread-detail/steps/1")
 	// A notification for the conversation under them shows it.
 	sh.LeaveOverlays()
-	wantPhone(t, s, "the conversation itself", navigation.MobileTabTeam, "thread")
+	wantPhone(t, s, "the conversation itself", navigation.MobileTabControl, "thread")
 }
 
 func TestPhonePagesOverSpaces(t *testing.T) {
@@ -342,13 +342,13 @@ func TestPhonePoppedByTheSystem(t *testing.T) {
 	openWorkspace(s, "ws-1")
 	s.ActivePane.Set(state.PaneDiff)
 	navigation.Of(s.Shell).PhonePopped(navigation.PhoneRoute{Page: navigation.PhonePane, ID: string(state.PaneDiff)})
-	wantPhone(t, s, "an edge swipe", navigation.MobileTabTeam, "thread")
+	wantPhone(t, s, "an edge swipe", navigation.MobileTabControl, "thread")
 	if s.ActivePane.GetUntracked() != state.PaneChat {
 		t.Fatal("the pane should be closed")
 	}
 	// A page reported twice is gone the first time.
 	navigation.Of(s.Shell).PhonePopped(navigation.PhoneRoute{Page: navigation.PhonePane, ID: string(state.PaneDiff)})
-	wantPhone(t, s, "the same swipe again", navigation.MobileTabTeam, "thread")
+	wantPhone(t, s, "the same swipe again", navigation.MobileTabControl, "thread")
 }
 
 func TestPhonePagesOfAnotherHost(t *testing.T) {
@@ -356,11 +356,11 @@ func TestPhonePagesOfAnotherHost(t *testing.T) {
 	sh := navigation.Of(s.Shell)
 	sh.OpenSettings()
 	s.ActiveHostID.Set("studio")
-	wantPhone(t, s, "settings stay while the computer changes", navigation.MobileTabTeam, "settings")
+	wantPhone(t, s, "settings stay while the computer changes", navigation.MobileTabControl, "settings")
 	back(t, s)
 	sh.OpenContact("ken")
 	s.ActiveHostID.Set("local")
-	wantPhone(t, s, "an employee is one computer's", navigation.MobileTabTeam)
+	wantPhone(t, s, "an employee is one computer's", navigation.MobileTabControl)
 }
 
 func TestPhoneOriginLeavesTheWideSidebar(t *testing.T) {
@@ -372,7 +372,7 @@ func TestPhoneOriginLeavesTheWideSidebar(t *testing.T) {
 	if !s.SidebarOpen.GetUntracked() {
 		t.Fatal("a wide window's sidebar should stay beside a destination")
 	}
-	wantPhone(t, s, "a wide window has no pages", navigation.MobileTabTeam)
+	wantPhone(t, s, "a wide window has no pages", navigation.MobileTabControl)
 }
 
 // A computer's page belongs to no host, so nothing about the active one closes it.
@@ -400,7 +400,7 @@ func TestPhoneHostPages(t *testing.T) {
 	back(t, s)
 	wantPhone(t, s, "back to Hosts", navigation.MobileTabHosts)
 	back(t, s)
-	wantPhone(t, s, "back from Hosts", navigation.MobileTabTeam)
+	wantPhone(t, s, "back from Hosts", navigation.MobileTabControl)
 
 	// From another tab the pages lie over that tab, and back leads to it.
 	for _, tab := range []navigation.MobileTab{navigation.MobileTabControl, navigation.MobileTabTeam, navigation.MobileTabSpaces} {
@@ -435,7 +435,7 @@ func TestPhoneNavigationBelongsToOneShell(t *testing.T) {
 	if navigation.Mount(s) != sh || !s.SinglePane.GetUntracked() || s.HasPane(state.PaneTerminal) {
 		t.Fatal("the shell lost its navigation or tool selection")
 	}
-	wantPhone(t, s, "remount", navigation.MobileTabTeam, "settings")
+	wantPhone(t, s, "remount", navigation.MobileTabControl, "settings")
 	if other.Shell.Pages != nil || other.SinglePane.GetUntracked() || !other.HasPane(state.PaneTerminal) {
 		t.Fatal("installing the shell affected another window")
 	}
