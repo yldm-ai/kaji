@@ -83,6 +83,15 @@ func savedHost(app *state.AppState, id string) (state.HostEntry, bool) {
 	return state.HostEntry{}, false
 }
 
+// computer is the computer with id as the app connects to it, paired or linked (tracked).
+func computer(app *state.AppState, id string) (state.HostEntry, bool) {
+	all := app.Computers()
+	if i := slices.IndexFunc(all, func(h state.HostEntry) bool { return h.ID == id }); i >= 0 {
+		return all[i], true
+	}
+	return state.HostEntry{}, false
+}
+
 // hostWords returns what the computer of n does, or since when it does not answer.
 func hostWords(cx *core.Scope, app *state.AppState, node func() state.Node) func() string {
 	now := usageview.MinuteClock(cx)

@@ -82,6 +82,31 @@ func TestCloudPoolHonorsAWSAllowedTypesForDefault(t *testing.T) {
 	}
 }
 
+func TestCloudPoolUsesConfiguredGCPWhenAWSIsNotConfigured(t *testing.T) {
+	p, _, err := CloudPoolConfig{}.Resolve(map[string]CloudProviderConfig{
+		"gcp": {DailyBudgetUSD: new(500.0)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Accounts) != 1 || p.Accounts[0].Provider != "gcp" || p.Accounts[0].DailyCapUSD != 500 {
+		t.Fatalf("accounts = %+v, want the configured GCP account", p.Accounts)
+	}
+}
+
+func TestCloudPoolPrefersGCPAmongConfiguredClouds(t *testing.T) {
+	p, _, err := CloudPoolConfig{}.Resolve(map[string]CloudProviderConfig{
+		"aws": {DailyBudgetUSD: new(30.0)},
+		"gcp": {DailyBudgetUSD: new(500.0)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Accounts) != 2 || p.Accounts[0].Provider != "gcp" || p.Accounts[1].Provider != "aws" {
+		t.Fatalf("accounts = %+v, want GCP before AWS", p.Accounts)
+	}
+}
+
 func TestCloudPoolRefusesWhatItCannotUse(t *testing.T) {
 	for doc, want := range map[string]string{
 		"github: token":                                   "deploy_key or off",

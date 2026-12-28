@@ -226,7 +226,7 @@ func (c *FileCacheState) Offline(hostID, cwd, path string) (protocol.FileReadRes
 	res := v.Read
 	res.Content = string(data)
 	var img []byte
-	if isImagePath(path) || office.KindOf(path) != "" {
+	if IsImagePath(path) || office.KindOf(path) != "" {
 		if iv, idata, ok := c.lookup(viewedImage, hostID, cwd, path); ok {
 			img = idata
 			if iv.FetchedAt.Before(v.FetchedAt) {
