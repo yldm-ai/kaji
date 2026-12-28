@@ -16,6 +16,9 @@ import (
 
 // --- Notification mute (Alma tab mute, Amp thread mute) ---
 
+// muteCheck is how long a timed mute goes at most without a look at the clock.
+const muteCheck = time.Minute
+
 // MuteMenu is the mute entry of a workspace row's or a session tab's menu: Unmute while muted, else a submenu of mute lengths headed by what mute does, which is what sets it apart from snooze. Each choice's end is taken when it is chosen.
 func MuteMenu(cx *core.Scope, testID string, muted func() bool, set func(muted bool, until *time.Time)) core.Node {
 	return core.Show{
@@ -72,6 +75,38 @@ func MutedGlyph(cx *core.Scope, testID string, until func() *time.Time) core.Nod
 		Style:   core.Style{FlexShrink: core.NoShrink},
 		Trigger: theme.Icon(lucide.BellOff, 11, colors.Faint),
 	}
+}
+
+// StillMuted reports whether a workspace or session is muted now (tracked). The host takes a mute that has ended back only when something happens there, so the end is waited for here.
+func StillMuted(cx *core.Scope, mute func() (muted bool, until *time.Time)) func() bool {
+	ended := core.NewSignal(cx, 0)
+	cx.Effect(func() {
+		ended.Get()
+		muted, until := mute()
+		if !muted || until == nil {
+			return
+		}
+		if left := time.Until(*until); left > 0 {
+			// A device that slept may be late by as long, so a long mute is looked at in between.
+			stop := cx.AfterFunc(min(left+time.Millisecond, muteCheck), func() { ended.Set(ended.GetUntracked() + 1) })
+			cx.Cleanup(func() { stop() })
+		}
+	})
+	return core.NewMemo(cx, func() bool {
+		ended.Get()
+		muted, until := mute()
+		return muted && (until == nil || time.Now().Before(*until))
+	}).Get
+}
+
+// WorkspaceMuted is StillMuted for a workspace.
+func WorkspaceMuted(cx *core.Scope, item func() protocol.Workspace) func() bool {
+	return StillMuted(cx, func() (bool, *time.Time) { w := item(); return w.Muted, w.MutedUntil })
+}
+
+// SessionMuted is StillMuted for a session.
+func SessionMuted(cx *core.Scope, item func() protocol.SessionSnapshot) func() bool {
+	return StillMuted(cx, func() (bool, *time.Time) { a := item(); return a.Muted, a.MutedUntil })
 }
 
 // MuteEndLabel names a mute's end as the snooze menu names a wake time: a clock time today, "Tomorrow 09:00", or a date and time.
