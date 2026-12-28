@@ -1388,7 +1388,7 @@ func (c *wsClient) closeSend() {
 }
 
 func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
-	c.enqueueFrame(outboundFrame{msgType: msgType, data: data})
+	c.enqueueFrame(outboundFrame{msgType: msgType, data: c.forReader(msgType, data)})
 }
 
 func (c *wsClient) enqueueFrame(frame outboundFrame) {
@@ -2420,32 +2420,35 @@ func (d *Daemon) broadcastStreamEvent(ev *protocol.SessionStreamEvent) {
 		return
 	}
 	outMask := outboundPermMask(protocol.MsgSessionStreamEvent)
-	var envBytes []byte
-	for _, c := range subs {
-		if !c.permissions().allowsMask(outMask) {
-			continue
-		}
-		if envBytes == nil {
-			var err error
-			envBytes, err = marshalStreamEventBytes(ev)
-			if err != nil {
-				return
+	var envBytes, readerBytes []byte
+	forReaders := false
+	for _, list := range [2][]*wsClient{subs, legacy} {
+		for _, c := range list {
+			if !c.permissions().allowsMask(outMask) {
+				continue
 			}
-		}
-		c.enqueue(websocket.MessageText, envBytes)
-	}
-	for _, c := range legacy {
-		if !c.permissions().allowsMask(outMask) {
-			continue
-		}
-		if envBytes == nil {
 			var err error
-			envBytes, err = marshalStreamEventBytes(ev)
-			if err != nil {
-				return
+			if c.onlyReads() {
+				if !forReaders {
+					forReaders = true
+					if seen := readerEvent(ev); seen != nil {
+						if readerBytes, err = marshalStreamEventBytes(seen); err != nil {
+							return
+						}
+					}
+				}
+				if readerBytes != nil {
+					c.enqueue(websocket.MessageText, readerBytes)
+				}
+				continue
 			}
+			if envBytes == nil {
+				if envBytes, err = marshalStreamEventBytes(ev); err != nil {
+					return
+				}
+			}
+			c.enqueue(websocket.MessageText, envBytes)
 		}
-		c.enqueue(websocket.MessageText, envBytes)
 	}
 }
 
