@@ -132,6 +132,8 @@ func setField(v reflect.Value, path []int, changed bool) {
 		m := reflect.MakeMap(v.Type())
 		m.SetMapIndex(reflect.Zero(v.Type().Key()), reflect.Zero(v.Type().Elem()))
 		v.Set(m)
+	case reflect.Array:
+		setField(v.Index(0), nil, true)
 	case reflect.Interface:
 		v.Set(reflect.ValueOf("x"))
 	case reflect.Func:
