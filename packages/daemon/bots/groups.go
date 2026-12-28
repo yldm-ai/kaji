@@ -1377,7 +1377,7 @@ func (s *Service) laterGroupTurnLocked(sessionID, groupID, botID string, rows []
 	if err != nil {
 		return nil
 	}
-	for len(prompts) > 0 && prompts[len(prompts)-1].Seq > rows[0].Seq {
+	for len(prompts) > 0 && prompts[len(prompts)-1].Sequence > rows[0].Sequence {
 		prompts = prompts[:len(prompts)-1]
 	}
 	if len(prompts) == 0 {

@@ -494,7 +494,7 @@ func helperGroup(t *testing.T, first string) (f *groupFixture, g protocol.BotGro
 		case strings.Contains(req.Prompt, "still there?"):
 			return "Yes."
 		case strings.Contains(req.Prompt, "build it"):
-			if _, err := f.sessions.Create(protocol.CreateSessionRequest{Prompt: "helper work", CallerSessionID: req.SessionID, NotifyOnFinish: true, Config: protocol.SessionConfig{Provider: "grouptest", Cwd: t.TempDir()}}); err != nil {
+			if _, err := f.sessions.Create(protocol.CreateSessionRequest{Prompt: "helper work", Cwd: t.TempDir(), CallerSessionID: req.SessionID, NotifyOnFinish: true, Config: protocol.SessionConfig{Provider: "grouptest"}}); err != nil {
 				t.Error(err)
 			}
 			return first
