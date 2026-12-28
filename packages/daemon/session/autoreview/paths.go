@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/cases"
 )
 
 // protectedSystemPrefixes are system directories a write to is a high-impact, host-level change (Cindy's SYSTEM_WRITE_PATH_PATTERNS); /usr/local is deliberately left out because it is the local package prefix.
@@ -62,6 +65,7 @@ func matchesCredentialPath(cand string) bool {
 	if filepath.Separator != '/' {
 		s = filepath.ToSlash(cand)
 	}
+	s = folded(s)
 	// Rule 10: \.(?:pem|p12|pfx|key|keychain|keychain-db)$ (case-insensitive)
 	if isCredentialExt(s) {
 		return true
@@ -190,12 +194,12 @@ func isProtectedSystemPathResolved(p, real string) bool {
 		return false
 	}
 	cleanP := cleanPathFast(p)
-	if matchesProtectedPrefix(cleanP) {
+	if matchesProtectedPrefix(folded(cleanP)) {
 		return true
 	}
 	if real != p {
 		cleanReal := cleanPathFast(real)
-		if matchesProtectedPrefix(cleanReal) {
+		if matchesProtectedPrefix(folded(cleanReal)) {
 			return true
 		}
 	}
@@ -264,6 +268,7 @@ func isAgentConfigPathResolved(real string, resolvedRoots []string) bool {
 		if filepath.Separator != '/' {
 			s = filepath.ToSlash(rel)
 		}
+		s = folded(s)
 		for len(s) > 0 {
 			var part string
 			last := false
@@ -366,6 +371,18 @@ func dotDotAfterLink(p, cwd string) bool {
 		}
 	}
 	return false
+}
+
+// folded spells p as a volume that ignores case compares names, so that a protected name is found in every spelling that opens its file: macOS opens .ssh under .\u00dfh and x.key under x.\u212aey too.
+//
+// Note: why this is done on every system, see .agents/notes/implemented/bug-fix/2026-12-28-protected-names-in-every-spelling.md.
+func folded(p string) string {
+	for i := 0; i < len(p); i++ {
+		if p[i] >= utf8.RuneSelf {
+			return cases.Fold().String(p)
+		}
+	}
+	return p
 }
 
 // insideRoots reports whether the real location of p lies inside one of roots. Both sides are resolved through symlinks, so a symlink inside the workspace that points elsewhere does not count as inside.
