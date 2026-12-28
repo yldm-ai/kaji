@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -75,15 +74,9 @@ func TestUndoBringsARemovedAttachmentBack(t *testing.T) {
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
-		s.Workspaces.Set([]protocol.Workspace{{ID: "ws", Title: "Harbor", Cwd: "/work"}})
-		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "ws", Cwd: "/work"}})
-		s.SelectedWorkspaceID.Set("ws")
-		s.SelectedSessionID.Set("a")
-		s.ActiveNav.Set(state.NavWorkspace)
-		s.ActivePane.Set(state.PaneChat)
-		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, chat.NewConversationState(cx))
-		return dragdrop.Area{Children: []core.Node{chatPane(cx, s, c)}}
+		return dragdrop.Area{Children: []core.Node{ComposerDock(cx, s, nil, func() bool { return true }, func() bool { return true }, nil)}}
 	}, nsgotest.Size(900, 710), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	app.Post(func() { s.SelectedSessionID.Set("a") })
 	app.Settle()
 	app.Post(func() {
 		s.PendingAttachments.Set([]protocol.SessionAttachment{{Type: "uploaded_file", Name: "notes.txt", MimeType: "text/plain", Path: ".kaji/uploads/notes.txt"}})
