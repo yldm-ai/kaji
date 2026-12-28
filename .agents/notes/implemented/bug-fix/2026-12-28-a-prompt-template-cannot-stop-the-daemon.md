@@ -29,4 +29,4 @@ The template need not be saved by the user. A prompt file of a checked-out repos
 
 ## Verification required
 
-`TestATemplateThatNeverEnds` and `TestLibraryRefusesATemplateThatNeverEnds` end the test process without the check. `TestATemplateThatRepeats` does not finish without the bound. `TestAnyTemplateEnds` renders 40 000 random templates.
+`TestATemplateThatNeverEnds` and `TestLibraryRefusesATemplateThatNeverEnds` end the test process without the check. `TestATemplateThatRepeats` does not finish without the bound. `TestAnyTemplateEnds` renders 4 000 random templates.

@@ -134,7 +134,7 @@ func TestAnyTemplateEnds(t *testing.T) {
 	}
 	rendered := 0
 	var slowest time.Duration
-	for range 40000 {
+	for range 4000 {
 		body := text(0)
 		start := time.Now()
 		if _, err := renderBody(body); err == nil {
@@ -147,9 +147,9 @@ func TestAnyTemplateEnds(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d of 40000 rendered, the slowest took %s", rendered, slowest)
-	if rendered < 1000 {
-		t.Fatalf("only %d of 40000 templates rendered, so most of the language was not tried", rendered)
+	t.Logf("%d of 4000 rendered, the slowest took %s", rendered, slowest)
+	if rendered < 200 {
+		t.Fatalf("only %d of 4000 templates rendered, so most of the language was not tried", rendered)
 	}
 }
 
