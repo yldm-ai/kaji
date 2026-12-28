@@ -70,7 +70,7 @@ func (c *CodexProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 	return protocol.ProviderSnapshotEntry{
 		Provider:       "codex",
 		Label:          "Codex",
-		Description:    "OpenAI Codex CLI coding agent (app-server JSON-RPC + exec fallback)",
+		Description:    "OpenAI Codex CLI coding agent",
 		DocsURL:        "https://github.com/openai/codex",
 		InstallCommand: "npm install -g @openai/codex",
 		Source:         "builtin",

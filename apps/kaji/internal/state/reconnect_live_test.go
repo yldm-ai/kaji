@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -30,6 +31,9 @@ import (
 )
 
 const stateTestHelperEnv = "STATE_RECONNECT_TEST_HELPER"
+
+// stateTestSlowStartEnv names a file into which a helper daemon writes its PID before it takes its time to start.
+const stateTestSlowStartEnv = "STATE_TEST_SLOW_START"
 
 func TestMain(m *testing.M) {
 	daemontest.EndWithTests()
@@ -130,6 +134,12 @@ func runStateTestHelperDaemon(args []string) int {
 	desktopManaged := fs.Bool("desktop-managed", false, "")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if started := os.Getenv(stateTestSlowStartEnv); started != "" {
+		if err := os.WriteFile(started, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+			return 2
+		}
+		time.Sleep(3 * time.Second)
 	}
 	exe, _ := os.Executable()
 	intents := make(chan server.LifecycleIntent, 1)

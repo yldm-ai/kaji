@@ -141,10 +141,13 @@ func (r FormRow) face(cx *core.Scope) core.Node {
 		}
 		if field, ok := r.Control.(resizable); ok {
 			_, under := field.(Under)
-			if r.Below == nil && (under || r.Detail != "" || r.DetailFunc != nil) {
-				r.Below, r.Control = core.View{Style: core.Style{Margin: core.Edges{Top: 8, Bottom: 4}}, Children: []core.Node{field.across()}}, nil
-			} else {
+			switch {
+			case r.Below != nil || !under && r.Detail == "" && r.DetailFunc == nil:
 				r.Control = field.within(plainLimit(cx))
+			case under || r.OnPress != nil:
+				r.Below, r.Control = core.View{Style: core.Style{Margin: core.Edges{Top: 8, Bottom: 4}}, Children: []core.Node{field.across()}}, nil
+			default:
+				return plainBeside(cx, r, field)
 			}
 		}
 		return ui.FormRow(r)
@@ -424,6 +427,32 @@ func (b Badge) Render(cx *core.Scope) core.Node {
 	}
 	b.Style = core.Style{CornerRadius: 6, Gradients: []core.Gradient{core.LinearGradient(125, core.RGBA(0xe9c27f, .19), core.Transparent)}}.Merge(b.Style)
 	return ui.Badge(b)
+}
+
+// State is what a row says about its thing, such as "Connected". In the compact layout it is plain words, as a capsule beside buttons and switches reads as one more of them.
+type State ui.Badge
+
+func (s State) Render(cx *core.Scope) core.Node {
+	if !plain(cx) {
+		return Badge(s)
+	}
+	colors := ui.ColorsOf(cx)
+	tint := func() core.Color {
+		v := s.Variant
+		if s.VariantFunc != nil {
+			v = s.VariantFunc()
+		}
+		switch v {
+		case ui.BadgeWarn:
+			return colors.Warn()
+		case ui.BadgeDanger:
+			return colors.Danger()
+		}
+		return colors.Muted()
+	}
+	return core.View{TestID: s.TestID, Style: s.Style, Children: []core.Node{
+		core.Text{Content: s.Text, ContentFunc: s.TextFunc, Style: core.Style{AlignSelf: core.AlignStretch, FontSize: 13, LineHeight: 18, TextAlign: s.Style.TextAlign}, StyleFunc: theme.Colored(tint)},
+	}}
 }
 
 type MenuItem ui.MenuItem

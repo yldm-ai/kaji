@@ -117,7 +117,7 @@ func clusterRolloutBadge(cx *core.Scope, id string, rollout func() *protocol.Dae
 	return core.Show{
 		When: func() bool { r := rollout(); return r != nil && r.State != protocol.RolloutDone },
 		Then: func(cx *core.Scope) core.Node {
-			return motion.Badge{
+			return motion.State{
 				TestID: id,
 				TextFunc: func() string {
 					switch r := rollout(); {

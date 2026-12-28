@@ -43,6 +43,8 @@ type StartOptions struct {
 	Timeout time.Duration
 	// EndLate ends a daemon that is not ready within Timeout, for a caller that has no use for one that comes up later. Otherwise it goes on starting.
 	EndLate bool
+	// GiveUp is asked while the daemon starts. Once it reports true, the daemon is ended and Start returns ErrGivenUp: for a caller that goes away and would leave behind a daemon nobody stops. A daemon that ran already is not ended.
+	GiveUp func() bool
 }
 
 // StartResult reports what Start did.
@@ -73,6 +75,48 @@ type StopResult struct {
 
 // ErrUnresponsive is returned when the recorded daemon process is alive but does not answer /health, so Stop will not signal it without Force.
 var ErrUnresponsive = errors.New("the recorded daemon process does not answer /health")
+
+// ErrGivenUp is returned by Start when StartOptions.GiveUp ended it.
+var ErrGivenUp = errors.New("the start of the daemon was given up")
+
+// endGrace is how long a daemon that is ended while it starts has to exit by itself.
+const endGrace = 5 * time.Second
+
+// LateError is Start's error for a daemon that was not ready within Timeout and goes on starting.
+type LateError struct {
+	PID   int
+	text  string
+	start *starting
+}
+
+func (e *LateError) Error() string { return e.text }
+
+// End ends the daemon, which may be ready by now, and waits until it has exited.
+func (e *LateError) End() { e.start.end() }
+
+// starting is the process of a daemon that Start began.
+type starting struct {
+	cmd    *exec.Cmd
+	err    error         // of Wait, once exited is closed
+	exited chan struct{} // closed when the process has exited
+}
+
+func (s *starting) end() {
+	select {
+	case <-s.exited:
+		return // the PID may be another process by now
+	default:
+	}
+	if terminate(s.cmd.Process.Pid) == nil {
+		select {
+		case <-s.exited:
+			return
+		case <-time.After(endGrace):
+		}
+	}
+	_ = s.cmd.Process.Kill()
+	<-s.exited
+}
 
 // takeoverWait bounds how long find waits for a daemon that is being replaced.
 const takeoverWait = 10 * time.Second
@@ -170,12 +214,18 @@ func Start(opts StartOptions) (StartResult, error) {
 		cmd.Env = opts.Env
 	}
 	detach(cmd)
+	if opts.GiveUp != nil && opts.GiveUp() {
+		return StartResult{}, ErrGivenUp
+	}
 	if err := cmd.Start(); err != nil {
 		return StartResult{}, fmt.Errorf("start daemon: %w", err)
 	}
 	pid := cmd.Process.Pid
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	proc := &starting{cmd: cmd, exited: make(chan struct{})}
+	go func() {
+		proc.err = cmd.Wait()
+		close(proc.exited)
+	}()
 
 	deadline := time.Now().Add(timeout)
 	delay := 10 * time.Millisecond
@@ -183,9 +233,13 @@ func Start(opts StartOptions) (StartResult, error) {
 	defer timer.Stop()
 	for time.Now().Before(deadline) {
 		select {
-		case werr := <-exited:
-			return StartResult{}, startFailure(logPath, werr)
+		case <-proc.exited:
+			return StartResult{}, startFailure(logPath, proc.err)
 		case <-timer.C:
+		}
+		if opts.GiveUp != nil && opts.GiveUp() {
+			proc.end()
+			return StartResult{}, ErrGivenUp
 		}
 		rec, err := mgr.ReadPID()
 		if err == nil && rec.PID == pid {
@@ -201,11 +255,12 @@ func Start(opts StartOptions) (StartResult, error) {
 		}
 		timer.Reset(delay)
 	}
+	late := fmt.Sprintf("daemon (pid %d) was not ready within %s; see %s", pid, timeout, logPath)
 	if opts.EndLate {
-		_ = cmd.Process.Kill()
-		<-exited
+		proc.end()
+		return StartResult{}, errors.New(late)
 	}
-	return StartResult{}, fmt.Errorf("daemon (pid %d) was not ready within %s; see %s", pid, timeout, logPath)
+	return StartResult{}, &LateError{PID: pid, text: late, start: proc}
 }
 
 func startFailure(logPath string, werr error) error {

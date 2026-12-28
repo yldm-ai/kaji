@@ -83,7 +83,7 @@ func pluginDirectory(cx *core.Scope, app *state.AppState, installing func() stri
 							core.Show{
 								When: installed,
 								Then: func(cx *core.Scope) core.Node {
-									return motion.Badge{TestID: "plugin-found-installed-" + id, TextFunc: func() string { return locales.PluginsInstalledSection(cx) }}
+									return motion.State{TestID: "plugin-found-installed-" + id, TextFunc: func() string { return locales.PluginsInstalledSection(cx) }}
 								},
 								Else: func(cx *core.Scope) core.Node {
 									return motion.Action{
