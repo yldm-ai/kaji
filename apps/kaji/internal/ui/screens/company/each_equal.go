@@ -129,6 +129,7 @@ func EqualHomeDispatch(a, b state.HomeDispatch) bool {
 		a.Worktree == b.Worktree &&
 		a.Failed == b.Failed &&
 		a.Automatic == b.Automatic &&
+		a.Target == b.Target &&
 		a.Count == b.Count &&
 		a.BaseWorkspaceID == b.BaseWorkspaceID &&
 		a.BaseBranch == b.BaseBranch &&

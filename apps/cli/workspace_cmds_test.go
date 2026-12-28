@@ -144,6 +144,16 @@ func TestCLIOrganizeWorkspace(t *testing.T) {
 	cliFails(t, addr, "ws-nosuch", "workspace", "color", "ws-nosuch", "red")
 	cliFails(t, addr, `unknown color "beige"`, "workspace", "color", ws.ID, "beige")
 
+	runCLICapture(t, addr, "workspace", "topic", ws.ID, " Payments ")
+	if got := d.readWorkspace(t, ws.ID); got.Topic != "Payments" || got.TopicSource != protocol.TitleSourceUser {
+		t.Fatalf("after topic: %q by %q", got.Topic, got.TopicSource)
+	}
+	runCLICapture(t, addr, "workspace", "topic", ws.ID, "none")
+	if got := d.readWorkspace(t, ws.ID); got.Topic != "" {
+		t.Fatalf("after taking the topic away: %q", got.Topic)
+	}
+	cliFails(t, addr, "ws-nosuch", "workspace", "topic", "ws-nosuch", "Payments")
+
 	// Labels: a rename reaches every workspace, a delete takes the label off it.
 	if got := runCLICapture(t, addr, "workspace", "label", "ls"); strings.TrimSpace(got) != "[]" {
 		t.Fatalf("label ls without labels printed %q", got)

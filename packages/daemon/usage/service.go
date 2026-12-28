@@ -753,7 +753,7 @@ func (s *Service) probeCursor(ctx context.Context, agg localAgg, force bool) rea
 		if raw.PlanUsage.Limit > 0 && snap.UsedPercent == 0 {
 			snap.UsedPercent = 100 * raw.PlanUsage.TotalSpend / raw.PlanUsage.Limit
 		}
-		snap.CostUSD, snap.CostUnknown = raw.PlanUsage.TotalSpend/100.0, false
+		snap.CostUSD, snap.CostUnknown, snap.AccountCost = raw.PlanUsage.TotalSpend/100.0, false, true
 		snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
 			Label:       "Billing period",
 			Used:        raw.PlanUsage.TotalSpend / 100.0,
@@ -946,7 +946,7 @@ func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) reading {
 	if s.request(req, &snap, agg, &body) {
 		snap.Status = "ok"
 		snap.Plan = body.Data.Label
-		snap.CostUSD, snap.CostUnknown = body.Data.Usage, false
+		snap.CostUSD, snap.CostUnknown, snap.AccountCost = body.Data.Usage, false, true
 		if body.Data.Limit != nil && *body.Data.Limit > 0 {
 			snap.UsedPercent = clampPct(100 * body.Data.Usage / *body.Data.Limit)
 		}

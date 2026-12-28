@@ -247,7 +247,15 @@ func TestVerifyProvider(t *testing.T) {
 	p := &scriptedProvider{id: "selected", status: protocol.ProviderStatusReady}
 	src := fakeSource{"selected": p}
 	req := protocol.ProviderVerifyRequest{Provider: p.id, Model: "missing"}
-	if result := VerifyProvider(context.Background(), src, req); result.Reason != protocol.VerifyModel || len(p.reqs) != 0 {
+	noReason := func(error) string { return "" }
+	errWrongKey := errors.New("wrong key")
+	refusal := func(err error) string {
+		if errors.Is(err, errWrongKey) {
+			return protocol.VerifySignIn
+		}
+		return ""
+	}
+	if result := VerifyProvider(context.Background(), src, req, noReason); result.Reason != protocol.VerifyModel || len(p.reqs) != 0 {
 		t.Fatalf("unexpected model accepted: %+v", result)
 	}
 	req.Model = "selected-model"
@@ -260,6 +268,7 @@ func TestVerifyProvider(t *testing.T) {
 		{"", nil, protocol.VerifyUnexpected},
 		{"Sign in first", nil, protocol.VerifyUnexpected},
 		{"", errors.New("private CLI output"), protocol.VerifyFailed},
+		{"", errWrongKey, protocol.VerifySignIn},
 	} {
 		p.reqs = nil
 		p.reply = func(r providers.TurnRequest) (string, error) {
@@ -272,7 +281,7 @@ func TestVerifyProvider(t *testing.T) {
 			}
 			return tc.reply, tc.err
 		}
-		got := VerifyProvider(context.Background(), src, req)
+		got := VerifyProvider(context.Background(), src, req, refusal)
 		if got.Reason != tc.reason || got.Connected != (tc.reason == "") || len(p.reqs) != 1 {
 			t.Fatalf("reply %q: %+v, calls %d", tc.reply, got, len(p.reqs))
 		}

@@ -2,9 +2,12 @@ package state
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,7 +27,7 @@ type UsageHistoryView struct {
 	History protocol.UsageHistory
 }
 
-// UsageHistoryState holds the History tab of the Usage window for the active host.
+// UsageHistoryState holds the History tab of the Usage window, for the computers that UsageFleet.Host stands for.
 type UsageHistoryState struct {
 	app *AppState
 	// Days is the length of the period, today included, or UsageAllTime, and By what its rows stand for.
@@ -34,29 +37,36 @@ type UsageHistoryState struct {
 	View        *core.Signal[*UsageHistoryView]
 	Err         *core.Signal[string]
 	NeedsUpdate *core.Signal[bool]
+	// Unread names the computers whose turns are missing because they do not answer.
+	Unread *core.Signal[[]string]
 	// asked numbers the reads, so a late answer to an older one is dropped. UI thread only.
 	asked int
+	// answers are what the computers said about the period of answered days, by usageSource.ID, so reading it again does not count up from nothing.
+	answers  map[string]protocol.UsageHistory
+	answered int
 }
 
 func newUsageHistoryState(cx *core.Scope, app *AppState) *UsageHistoryState {
 	return &UsageHistoryState{
 		app:         app,
+		answers:     map[string]protocol.UsageHistory{},
 		Days:        core.NewSignal(cx, 30),
 		By:          core.NewSignal(cx, UsageByModel),
 		View:        core.NewSignal(cx, (*UsageHistoryView)(nil)),
 		Err:         core.NewSignal(cx, ""),
 		NeedsUpdate: core.NewSignal(cx, false),
+		Unread:      core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string]),
 	}
 }
 
-// Refresh reads the period again.
+// Refresh reads the period again, on every computer that the usage page is about. The view fills as they answer.
 func (u *UsageHistoryState) Refresh() {
-	cl := u.app.Client()
-	if cl == nil {
+	sources, silent := u.app.usageSources(u.app.Resources.Fleet.Host.GetUntracked())
+	if len(sources) == 0 {
 		return
 	}
 	u.asked++
-	asked, days := u.asked, u.Days.GetUntracked()
+	asked, days, cl := u.asked, u.Days.GetUntracked(), u.app.Client()
 	months := days == UsageAllTime
 	var starts []time.Time
 	if months {
@@ -64,29 +74,75 @@ func (u *UsageHistoryState) Refresh() {
 	} else {
 		starts = protocol.UsageHistoryDays(time.Now(), days)
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		history, err := cl.UsageHistory(ctx, starts)
-		u.app.Scope.Post(func() {
-			if asked != u.asked || u.app.Client() != cl {
-				return
-			}
-			u.NeedsUpdate.Set(protocol.IsUnsupportedRPCError(err))
-			switch {
-			case protocol.IsUnsupportedRPCError(err):
-				u.Err.Set("")
-			case err != nil:
-				u.Err.Set(err.Error())
-			default:
-				u.Err.Set("")
-				if months {
-					starts = monthsSince(starts, history.Since)
+	if u.answered != days {
+		u.answered, u.answers = days, map[string]protocol.UsageHistory{}
+	}
+	waiting := len(sources)
+	for _, src := range sources {
+		go func() {
+			var history protocol.UsageHistory
+			err := src.call(15*time.Second, func(ctx context.Context, cl *client.Client) (err error) {
+				history, err = cl.UsageHistory(ctx, starts)
+				return err
+			})
+			u.app.Scope.Post(func() {
+				if asked != u.asked || u.app.Client() != cl {
+					return
 				}
-				u.View.Set(&UsageHistoryView{Starts: starts, Months: months, History: history})
-			}
-		})
-	}()
+				waiting--
+				if err != nil {
+					silent = append(silent, src.Name)
+					delete(u.answers, src.ID)
+				} else {
+					u.answers[src.ID] = history
+				}
+				alone := waiting == 0 && len(u.answers) == 0
+				u.NeedsUpdate.Set(alone && protocol.IsUnsupportedRPCError(err))
+				if alone && !protocol.IsUnsupportedRPCError(err) {
+					u.Err.Set(err.Error())
+				} else {
+					u.Err.Set("")
+				}
+				if len(u.answers) > 0 {
+					all := joinHistories(u.answers)
+					shown := starts
+					if months {
+						shown = monthsSince(starts, all.Since)
+					}
+					u.View.Set(&UsageHistoryView{Starts: shown, Months: months, History: all})
+				}
+				if waiting == 0 {
+					if alone {
+						silent = nil
+					}
+					u.Unread.Set(silent)
+				}
+			})
+		}()
+	}
+}
+
+// joinHistories is what several computers used together: the rows of all of them, back to the first turn of any.
+func joinHistories(of map[string]protocol.UsageHistory) protocol.UsageHistory {
+	var out protocol.UsageHistory
+	for _, id := range slices.Sorted(maps.Keys(of)) {
+		h := of[id]
+		out.Rows = append(out.Rows, h.Rows...)
+		if h.Since != nil && (out.Since == nil || h.Since.Before(*out.Since)) {
+			out.Since = h.Since
+		}
+	}
+	return out
+}
+
+// clear forgets what was read, for another choice of computers.
+func (u *UsageHistoryState) clear() {
+	u.asked++
+	u.answers = map[string]protocol.UsageHistory{}
+	u.View.Set(nil)
+	u.Err.Set("")
+	u.NeedsUpdate.Set(false)
+	u.Unread.Set(nil)
 }
 
 // monthsSince leaves out the months that ended before the first recorded turn.

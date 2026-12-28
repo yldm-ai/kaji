@@ -132,11 +132,21 @@ func PhoneSendsToAChosenComputer(t *testing.T) {
 	app.Press("id:compose-key")
 	app.WaitFor("id:compose-host >> text:Automatic", 10*time.Second)
 	app.WaitFor("id:compose-to-session-demo", 5*time.Second)
+	// What says where the last task went leaves the choice of the next computer free.
+	apart := func(id string) {
+		t.Helper()
+		app.Settle()
+		notice, choice := app.WaitFor("id:home-placed", 5*time.Second).WindowFrame(), app.Find(id).WindowFrame()
+		if notice.Origin.Y < choice.Origin.Y+choice.Size.Height && choice.Origin.Y < notice.Origin.Y+notice.Size.Height {
+			t.Errorf("the notice at %v covers %s at %v", notice, id, choice)
+		}
+	}
+	apart("id:compose-host")
 	app.ScrollIntoView("id:compose-host")
 	app.Press("id:compose-host")
 	here := "id:compose-host-" + fixture.ReadState(app, st.ActiveHostID.Get)
 	app.WaitFor(here, 10*time.Second)
-	app.Settle()
+	apart(here)
 	app.Post(func() { st.Home.SetModel("kaji-fast") })
 	app.Press(here)
 	app.WaitFor(lead, 5*time.Second)
@@ -365,4 +375,91 @@ func AutomaticPlacement(t *testing.T) {
 		cfg, err := cl.GetDaemonConfig(ctx)
 		return err == nil && cfg.Placement.Disabled && !app.Enabled("id:settings-placement-sessions")
 	})
+}
+
+// PhoneUsageOfEveryComputer reads what two computers used from a phone: together at first, then of the other one alone, and what runs there, which the phone ends.
+func PhoneUsageOfEveryComputer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	t.Cleanup(cancel)
+	laptop, build, cl, link := startShops(ctx, t, 5, 40)
+	t.Setenv("CODEX_HOME", t.TempDir())
+	remote := fixture.DialTestDaemon(t, build)
+	turn := func(cl *client.Client) {
+		t.Helper()
+		a, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}, Prompt: "Say hello"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for {
+			snap, err := cl.GetSession(ctx, a.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snap.Status == protocol.SessionStatusIdle && snap.Usage != nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	turn(cl)
+	turn(remote)
+	turn(remote)
+	ws, err := remote.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Nightly build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	term, err := remote.CreateTerminal(ctx, protocol.CreateTerminalRequest{WorkspaceID: ws.Workspace.ID, Title: "watcher"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: laptop.WSURL(), SkipFirstRun: true})
+		return mobileui.Root{App: st}
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
+	app.WaitUntil(20*time.Second, func() bool {
+		app.Advance(time.Second)
+		return app.Exists("id:tab-bar") && fixture.ReadState(app, st.OnlineComputers) == 2
+	})
+	shows := func(text string) {
+		t.Helper()
+		app.WaitFor("id:usage-history-totals >> text:"+text, 20*time.Second)
+	}
+	app.Post(func() { st.UsageOpen.Set(true) })
+	app.WaitFor("id:usage-host-all", 10*time.Second)
+	app.WaitFor("id:usage-card-demo", 20*time.Second)
+	app.WaitFor("id:usage-totals >> text:3", 20*time.Second)
+	app.WaitFor("id:usage-card-claude >> text:Not signed in on any computer", 20*time.Second)
+	app.Settle()
+	app.Screenshot("fleet-usage/quotas")
+	app.Press("id:usage-tab-history")
+	shows("3")
+	app.Settle()
+	app.Screenshot("fleet-usage/history")
+	app.Press("id:usage-host-" + link.ID)
+	shows("2")
+	app.Press("id:usage-host-here")
+	shows("1")
+	app.Press("id:usage-host-all")
+	app.Press("id:usage-tab-resources")
+	app.WaitFor("id:usage-machine-"+link.ID+" >> text:/CPU 40%/", 20*time.Second)
+	app.WaitFor("id:usage-machine-here >> text:/CPU 5%/", 20*time.Second)
+	app.Settle()
+	app.Screenshot("fleet-usage/machines")
+	app.Press("id:usage-machine-" + link.ID)
+	app.WaitFor("id:usage-resource-row-"+term.ID, 20*time.Second)
+	app.Settle()
+	app.Screenshot("fleet-usage/resources")
+	app.Press("id:usage-resource-end-" + term.ID)
+	app.WaitFor("id:resource-end-dialog", 5*time.Second)
+	app.Press("id:resource-end-confirm")
+	app.WaitForGone("id:usage-resource-row-"+term.ID, 30*time.Second)
+	if terms, err := remote.ListTerminals(ctx, ws.Workspace.ID); err != nil || len(terms) != 0 {
+		t.Errorf("the build server still has %d terminals, %v", len(terms), err)
+	}
+	app.Press("id:btn-mobile-back")
+	app.WaitForGone("id:usage-modal", 5*time.Second)
+	if host := fixture.ReadState(app, st.Resources.Fleet.Host.Get); host != "" {
+		t.Errorf("the closed page is still about %q", host)
+	}
 }

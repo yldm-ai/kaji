@@ -27,6 +27,7 @@ func settingsHistory(cx *core.Scope, app *state.AppState) core.Node {
 		core.Show{When: func() bool { return usageview.HistoryNote(cx, h) != "" }, Then: func(cx *core.Scope) core.Node {
 			return inset("usage-history-note", phone.Label(func() string { return usageview.HistoryNote(cx, h) }, phone.TypeMeta, colors.Muted, 0))
 		}},
+		usageUnread(cx, h.Unread.Get),
 		core.Show{When: func() bool { return total.Get().Turns > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 				usageTotals(cx, "usage-history-totals",

@@ -676,6 +676,8 @@ type AppState struct {
 	Translations *TranslationsState
 	// SuggestedReplies are what the user may want to say next (see suggested_replies.go).
 	SuggestedReplies *SuggestedRepliesState
+	// Topics groups the workspaces by what they are about (see topics.go).
+	Topics *TopicsState
 
 	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
 	hostAhead *core.Signal[time.Duration]
@@ -1062,6 +1064,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.StudioCompany = newStudioCompanyState(cx, s)
 	s.Compaction = newCompactionState(cx)
 	s.Titles = newTitlesState(cx, s)
+	s.Topics = newTopicsState(cx, s)
 	s.StudioApp = newStudioAppState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
 	s.Pulls = newPullsState(cx, s)
