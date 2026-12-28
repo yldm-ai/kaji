@@ -22,6 +22,7 @@ import (
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -113,12 +114,21 @@ func FindIcon(ctx context.Context, root string) (rel string, ok bool, err error)
 }
 
 // ProjectIcon finds the icon of the project in root (FindIcon) and reads it the way the app draws it: an SVG as it is, any other image (an ICO's largest icon) scaled to fit IconSide pixels and encoded as PNG. A project without an icon, or whose icon does not decode, answers an empty response.
-func ProjectIcon(ctx context.Context, root string) (protocol.ProjectIconResponse, error) {
+func ProjectIcon(ctx context.Context, root string, place realpath.Place) (protocol.ProjectIconResponse, error) {
 	rel, ok, err := FindIcon(ctx, root)
 	if err != nil || !ok {
 		return protocol.ProjectIconResponse{}, err
 	}
-	data, err := store.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+	full := filepath.Join(root, filepath.FromSlash(rel))
+	if store.OwnFile(full) {
+		return protocol.ProjectIconResponse{}, store.ErrOwnFile
+	}
+	file, err := place(full)
+	if err != nil {
+		return protocol.ProjectIconResponse{}, err
+	}
+	defer file.Close()
+	data, err := file.ReadFile()
 	if err != nil {
 		return protocol.ProjectIconResponse{}, err
 	}

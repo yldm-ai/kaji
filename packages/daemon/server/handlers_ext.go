@@ -478,7 +478,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			d.sendSessionReply(client, protocol.MsgDirSyncReadResp, sm.RequestID, nil, err)
 			return true
 		}
-		files, err := d.hub.ReadSyncFiles(req)
+		files, err := d.hub.ReadSyncFiles(req, d.readableTo(ctx, client))
 		d.sendSessionReply(client, protocol.MsgDirSyncReadResp, sm.RequestID, protocol.DirSyncReadResponse{Files: files}, err)
 		return true
 

@@ -204,13 +204,35 @@ func onlyFolderDir(full string) (string, bool) {
 	return only.Name(), true
 }
 
-// Read reads a file within root and detects language + binary content.
+// Reader reads the files that a Place finds.
+type Reader struct {
+	svc   *Service
+	place realpath.Place
+}
+
+// Through returns a Reader for whoever may only read what place finds.
+func (s *Service) Through(place realpath.Place) Reader { return Reader{s, place} }
+
 func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
-	_, full, err := s.resolve(root, rel)
+	return s.Through(realpath.Plain).Read(root, rel)
+}
+
+func (r Reader) file(root, rel string) (realpath.File, error) {
+	_, full, err := r.svc.resolve(root, rel)
+	if err != nil {
+		return realpath.File{}, err
+	}
+	return r.place(full)
+}
+
+// Read reads a file within root and detects language + binary content.
+func (r Reader) Read(root, rel string) (protocol.FileReadResponse, error) {
+	file, err := r.file(root, rel)
 	if err != nil {
 		return protocol.FileReadResponse{}, err
 	}
-	info, err := os.Stat(full)
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		return protocol.FileReadResponse{}, err
 	}
@@ -222,7 +244,7 @@ func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
 		return protocol.FileReadResponse{}, errors.New("requested path is not a file")
 	}
 	if info.Size() > MaxEditableFileBytes {
-		kind, mimeType := classifyFile(rel, readSample(full))
+		kind, mimeType := classifyFile(rel, readSample(file))
 		return protocol.FileReadResponse{
 			Path:       rel,
 			Size:       info.Size(),
@@ -233,12 +255,12 @@ func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
 			MimeType:   mimeType,
 		}, nil
 	}
-	b, err := os.ReadFile(full)
+	b, err := file.ReadFile()
 	if err != nil {
 		return protocol.FileReadResponse{}, err
 	}
 	if int64(len(b)) != info.Size() {
-		if fresh, serr := os.Stat(full); serr == nil {
+		if fresh, serr := file.Stat(); serr == nil {
 			info = fresh
 		}
 	}
@@ -343,11 +365,17 @@ func writeUpload(root, name string, data []byte) error {
 
 // ReadBytes reads raw file bytes within root (up to 16 MiB).
 func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
-	_, full, err := s.resolve(root, rel)
+	return s.Through(realpath.Plain).ReadBytes(root, rel)
+}
+
+// ReadBytes is Service.ReadBytes for what the Reader may read.
+func (r Reader) ReadBytes(root, rel string) ([]byte, error) {
+	file, err := r.file(root, rel)
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(full)
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		return nil, err
 	}
@@ -360,19 +388,25 @@ func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
 	if info.Size() > protocol.MaxFileDownloadBytes {
 		return nil, errors.New("file exceeds 16 MiB transfer limit")
 	}
-	return os.ReadFile(full)
+	return file.ReadFile()
 }
 
 // ReadRange reads up to length bytes of a file within root from offset on, at most one download's worth, and returns the size of the whole file with them.
 func (s *Service) ReadRange(root, rel string, offset, length int64) (data []byte, size int64, err error) {
+	return s.Through(realpath.Plain).ReadRange(root, rel, offset, length)
+}
+
+// ReadRange is Service.ReadRange for what the Reader may read.
+func (r Reader) ReadRange(root, rel string, offset, length int64) (data []byte, size int64, err error) {
 	if offset < 0 || length <= 0 || length > protocol.MaxFileDownloadBytes {
 		return nil, 0, errors.New("the range of the file is invalid")
 	}
-	_, full, err := s.resolve(root, rel)
+	file, err := r.file(root, rel)
 	if err != nil {
 		return nil, 0, err
 	}
-	info, err := os.Stat(full)
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -380,7 +414,7 @@ func (s *Service) ReadRange(root, rel string, offset, length int64) (data []byte
 	if !info.Mode().IsRegular() {
 		return nil, 0, errors.New("only a file can be read in parts")
 	}
-	f, err := os.Open(full)
+	f, err := file.Open()
 	if err != nil {
 		return nil, 0, err
 	}
