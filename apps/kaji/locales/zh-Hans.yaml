@@ -186,6 +186,8 @@ repositoryOutsideWorkspace:
   message: "{path} 不在此工作区的文件夹内"
 repositoryNoWorkspace:
   message: "没有打开 {path} 的工作区"
+openPathElsewhere:
+  message: "{name} 在这台电脑上，而 Kaji 正显示 {host}"
 paneFiles:
   message: 文件
 paneNewTab:
@@ -576,6 +578,8 @@ attentionDenyPlaceholder:
   message: 输入理由并发送 = 拒绝并附上理由
 permissionAutoReviewUnavailable:
   message: "自动审查未能运行，此操作需要你确认。"
+permissionAutoReviewUnknownCommand:
+  message: "Kaji 无法确定此命令及其选项是否无害，自动审查也未能运行，需要你确认。"
 permissionAutoReviewCredential:
   message: "自动审查从不批准访问凭据或密钥文件。"
 permissionAutoReviewSystemPath:
@@ -868,6 +872,10 @@ projectsCleanupOff:
   message: 关闭
 projectsCleanupCustom:
   message: 自定义规则
+projectsAgent:
+  message: 新会话使用的智能体
+projectsAgentLast:
+  message: 沿用上次的选择
 projectsShipMode:
   message: 交付方式
 projectsShipBranchPR:
@@ -950,6 +958,8 @@ settingsChatWidthFull:
   message: 占满
 terminalFont:
   message: "终端字体"
+interfaceFontSystem:
+  message: "系统字体"
 terminalFontSystem:
   message: "系统等宽字体"
 terminalFontSize:
@@ -1018,6 +1028,10 @@ settingsStartHidden:
   message: "登录时启动后不打开窗口"
 settingsPrivacy:
   message: "隐私"
+settingsKeepConversations:
+  message: "在此设备上保留对话"
+settingsKeepConversationsDetail:
+  message: "电脑离线时仍可阅读最近的消息。关闭后会立即删除。"
 settingsCrashReports:
   message: "发送崩溃报告"
 settingsCrashReportsDetail:
@@ -1262,6 +1276,8 @@ usageHistoryTurns:
   message: "轮次"
 usageHistorySpend:
   message: "费用"
+usageHistorySpendUnknown:
+  message: "费用未知"
 usageHistoryModels:
   message: "模型"
 usageHistoryProjects:
@@ -1384,14 +1400,18 @@ skillsNoMatch:
   message: 没有匹配的技能。
 skillsRead:
   message: "阅读 {name}"
+skillsStillWith:
+  message: "{agents} 仍会读取"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
-  message: 语音、听写与双工对话
+  message: 听写与朗读
+voiceServiceTitle:
+  message: 语音服务
 voiceSettingsSaved:
   message: 语音设置已保存
 voiceSubtitle:
-  message: 听写提示词并朗读回复。
+  message: 听写后立即发送并朗读回复
 voiceRecognition:
   message: 语音识别
 voiceSystem:
@@ -1409,7 +1429,7 @@ voiceLocalReady:
 voiceLocalUnavailable:
   message: 当前平台不支持本机语音识别。
 voiceModeToggle:
-  message: 双工语音模式（听写自动发送并朗读回复）
+  message: 语音模式
 voiceServerSTTToggle:
   message: 优先使用麦克风 + 服务端 Whisper STT
 voiceSpeechToText:
@@ -1429,17 +1449,17 @@ tunnelsStart:
 tunnelsStop:
   message: 停止隧道
 hubTitle:
-  message: 多机互联与目录同步
+  message: 已连接的主机
 hubSubtitle:
   message: 注册远程 Kaji 守护进程，监控在线状态与延迟并同步工作目录。
 hubAddHost:
   message: 添加主机
 hubProbeAll:
-  message: 全部探测
+  message: 全部检查
 hubHostName:
-  message: 主机名称（如 Mac Studio）
+  message: 主机名称
 hubHostURL:
-  message: 守护进程地址（如 http://100.64.0.2:6767）
+  message: 主机地址
 hubHostsEmpty:
   message: 暂未注册远程主机。
 pushTitle:
@@ -1574,6 +1594,10 @@ questionAttach:
   message: "添加附件"
 questionRemoveAttachment:
   message: "移除 {name}"
+questionAnswerReturned:
+  message: "这个问题已经不在了。你写的回答已放回消息框。"
+questionAnswerStashed:
+  message: "这个问题已经不在了。你写的回答在「暂存的提示词」里。"
 questionAttachmentLimit:
   message: "每个回答最多附加 {count} 个文件"
 planApproveBtn:
@@ -1812,6 +1836,8 @@ browserConsoleSendErrors:
   message: "将错误添加到消息"
 browserDevtoolsHint:
   message: 在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。
+dirSyncSection:
+  message: 目录同步
 dirSyncTitle:
   message: 跨主机目录同步
 dirSyncLocalPlaceholder:
@@ -1880,6 +1906,110 @@ visualSaveAs:
   message: "另存为…"
 visualUnavailable:
   message: "此可视化内容已不可用"
+visualNoBrowser:
+  message: "此电脑上没有可打开网页的程序"
+sharedPagesTitle:
+  message: "共享网页"
+sharedPagesServer:
+  message: "服务器"
+sharedPagesNoServer:
+  message: "没有服务器"
+sharedPagesSetServer:
+  message: "设置服务器"
+sharedPagesAddress:
+  message: "地址"
+sharedPagesKey:
+  message: "密钥"
+sharedPagesKeyKept:
+  message: "密钥（不变）"
+sharedPagesFooter:
+  message: "你共享的可视化内容会成为此服务器上的公开网页。地址和密钥由服务器的运营者提供。"
+sharedPagesForgetTitle:
+  message: "此服务器上还有共享中的网页"
+sharedPagesForgetDetail:
+  message: "它们在到期前仍然公开，并且无法再从这里停止。"
+sharedPagesForget:
+  message: "让它们保持公开"
+sharedPagesEmpty:
+  message: "没有共享的网页"
+sharedPagesElsewhere:
+  message: "从另一台电脑共享"
+sharedPagesViews:
+  message: "浏览 {count} 次"
+sharedPagesUntil:
+  message: "{date} 到期"
+sharedPagesTakenDown:
+  message: "已被服务器的运营者下架"
+sharedPagesPasscode:
+  message: "访问码"
+sharedPagesOpen:
+  message: "打开网页"
+sharedPagesCopy:
+  message: "复制地址"
+sharedPagesCopied:
+  message: "已复制地址"
+sharedPagesStop:
+  message: "停止共享"
+sharedPagesStopTitle:
+  message: "停止共享“{title}”？"
+sharedPagesStopDetail:
+  message: "网页会从服务器上删除，此地址将永久失效。"
+sharedPagesStopLater:
+  message: "已经没有人能打开此网页。服务器会在一小时内删除其内容。"
+sharedPagesDays:
+  message: "{count} 天后"
+sharedPagesUnreachable:
+  message: "共享网页的服务器没有响应。"
+sharedPagesNotAServer:
+  message: "此地址上没有共享网页的服务器。"
+sharedPagesUnauthorized:
+  message: "服务器不接受此密钥。"
+sharedPagesNotFound:
+  message: "此网页已不再共享。"
+sharedPagesTooMany:
+  message: "共享的网页已达到服务器允许的数量。请先停止共享其中一个。"
+sharedPagesNoSpace:
+  message: "共享的网页已用完服务器给你的空间。请先停止共享其中一个。"
+sharedPagesTooLarge:
+  message: "此可视化内容超过了服务器允许的大小。"
+sharedPagesTooOften:
+  message: "过去一小时内共享次数过多。请稍后再试。"
+sharedPagesBlocked:
+  message: "服务器的运营者不允许此内容。"
+sharedPagesChanged:
+  message: "打开之后此可视化内容已更改。请关闭并重新查看。"
+sharedPagesInUse:
+  message: "服务器上还有共享中的网页。"
+visualShare:
+  message: "共享为网页"
+visualSharePublic:
+  message: "任何知道地址的人都可以打开此网页。"
+visualShareTitle:
+  message: "标题"
+visualShareNewAddress:
+  message: "新地址"
+visualShareUpdates:
+  message: "替换“{title}”"
+visualShareExpires:
+  message: "到期时间"
+visualShareNewPasscode:
+  message: "新访问码"
+visualShareShort:
+  message: "访问码至少需要 {count} 个字符。"
+visualShareSecrets:
+  message: "其中可能含有机密信息：{names}"
+visualShareSecret:
+  message: "其中可能含有机密信息。"
+visualShareHome:
+  message: "其中含有你的个人文件夹路径，会暴露账户名。"
+visualShareWebPictures:
+  message: "其中来自网络的图片不会显示。"
+visualSharePress:
+  message: "公开"
+visualSharePressAnyway:
+  message: "仍要公开"
+visualShareDone:
+  message: "网页已公开"
 visualOpenLinkTitle:
   message: "在浏览器中打开链接？"
 visualOpenLink:
@@ -1950,6 +2080,20 @@ modelPriceOutput:
   message: "输出，美元/百万"
 modelPriceCached:
   message: "缓存输入，美元/百万"
+modelPictures:
+  message: "图片"
+modelPicturesListed:
+  message: "以服务提供的信息为准"
+modelPicturesSeen:
+  message: "能看图"
+modelPicturesNot:
+  message: "看不了图"
+modelNoPictures:
+  message: "看不了图片"
+kajiAgentPictureModel:
+  message: "替看不了图片的模型描述图片的模型"
+picturesUnseen:
+  message: "{model} 看不了图片，只会得到图片的位置。"
 contextCompactNow:
   message: 立即压缩上下文
 compactionRunning:
@@ -2625,7 +2769,7 @@ navHome:
 navMore:
   message: "更多"
 navSpaces:
-  message: "空间"
+  message: "工作区"
   description: The phone tab bar tab that lists the workspaces.
 fleetTitle:
   message: 会话调度大盘与看板
@@ -3037,6 +3181,48 @@ wsEnvUnusedHint:
   message: "这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。"
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
+hooksTitle:
+  message: "钩子"
+hooksFooter:
+  message: "这些命令以这台电脑所有者的身份运行，在每个会话使用工具的前后执行。标准输入会收到这次调用的 JSON，环境变量 KAJI_FILE 是涉及的文件。项目不能自行添加。"
+hooksAgents:
+  message: "Claude Code、Codex 和 Kaji 智能体的每个工具都会触发。其他智能体只有在请求许可时，才会在工具之前运行命令。"
+hooksOwnerOnly:
+  message: "只有这台电脑的所有者能查看和修改钩子"
+hooksOldHost:
+  message: "更新这台电脑上的 Kaji 后才能使用钩子"
+hooksEmpty:
+  message: "没有钩子"
+hooksAdd:
+  message: "添加钩子"
+hooksEdit:
+  message: "编辑钩子"
+hooksWhen:
+  message: "时机"
+hooksBefore:
+  message: "工具之前"
+hooksAfter:
+  message: "工具之后"
+hooksTools:
+  message: "工具"
+hooksEveryTool:
+  message: "所有工具"
+hooksCommands:
+  message: "Shell 命令"
+hooksEdits:
+  message: "文件修改"
+hooksNamed:
+  message: "按名称指定"
+hooksTime:
+  message: "时限"
+hooksSeconds:
+  message: "{count, plural, other {# 秒}}"
+hooksCommand:
+  message: "命令"
+hooksBeforeHint:
+  message: "退出码为 2 时会阻止这个工具，智能体会读到命令写入标准错误的内容作为原因。"
+hooksAfterHint:
+  message: "退出码为 2 时，智能体会读到命令写入标准错误的内容。"
 mcpTitle:
   message: "MCP 服务器"
 mcpSubtitle:
@@ -3123,8 +3309,6 @@ secretsNamePlaceholder:
   message: SECRET_NAME
 secretsValuePlaceholder:
   message: 值
-secretsShowValue:
-  message: 输入时显示值
 secretsNameHint:
   message: 仅限大写字母、数字和下划线
 secretsTooShort:
@@ -3579,6 +3763,12 @@ liveApprovalsDetail:
   message: "显示较短的命令，并提供“仅允许一次”和“拒绝”"
 liveApprovalsDetailUnlocked:
   message: "显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效"
+notifyInBackground:
+  message: "在后台不时查看"
+notifyInBackgroundDetail:
+  message: "由 iOS 决定何时查看，因此通知可能会迟到。iOS 关闭 Kaji 后不会再有通知。"
+notifyInBackgroundDetailAndroid:
+  message: "由 Android 决定何时查看，因此通知可能会迟到。Android 关闭 Kaji 后不会再有通知。"
 liveWaitingApproval:
   message: "等待批准"
 liveWaitingAnswer:
@@ -4359,6 +4549,10 @@ metadataTitlesFollow:
   message: "标题跟随对话"
 metadataTitlesFollowHint:
   message: "每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变"
+metadataSortTopics:
+  message: "按主题整理工作区"
+metadataSortTopicsHint:
+  message: "用于按主题分组的侧边栏。新工作区在第一轮之后整理，你自己整理的不会变"
 sessionRecap:
   message: "概要"
 sessionRecapAsk:
@@ -4389,6 +4583,14 @@ backupModelsHint:
   message: "模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。"
 backupModelsAdd:
   message: "添加模型"
+providerFallbackTitle:
+  message: "自动提供商回退"
+providerFallbackDetail:
+  message: "当一轮对话触发速率限制 (429) 或重试后仍无法连接模型时，在 Codex、Claude Code 和 Antigravity 之间自动切换，并带着聊天记录继续。"
+providerFallbackBanner:
+  message: "因提供商错误，已从 {from} 切换至 {to}。"
+providerFallbackSwitchBack:
+  message: "切回原提供商"
 remoteStopWaiting:
   message: "「{name}」仍在 {host} 上运行，连上那台电脑后会立即停止。"
 remoteStopStopped:
@@ -4527,6 +4729,8 @@ editorOfflineCopy:
   message: "离线副本，获取于 {time}"
 fileOfflineUnavailable:
   message: "{path} 还没有离线副本。请在主机连接时打开一次。"
+threadNotKept:
+  message: "此设备上还没有这个对话。请在电脑在线时打开一次。"
 explorerNewFolder:
   message: 新建文件夹
 explorerDuplicate:
@@ -4843,6 +5047,14 @@ schedulesRunQuiet:
   message: "静默"
 schedulesRunAlerted:
   message: "已提醒"
+navScheduleResults:
+  message: "结果"
+schedulesResultsEmpty:
+  message: "最近 7 天没有运行过定时任务。"
+schedulesResultsQuiet:
+  message: "{count, plural, other {最近 7 天另有 # 次运行没有需要报告的内容}}"
+schedulesRunWaiting:
+  message: "等待中"
 schedulesRunInterrupted:
   message: "已中断"
 schedulesRunsProgress:
@@ -5291,10 +5503,10 @@ hostDaemonPort:
   message: "守护进程端口"
 hostDaemonPassword:
   message: "守护进程密码"
-hostShowPassword:
-  message: "显示密码"
-hostHidePassword:
-  message: "隐藏密码"
+fieldShowText:
+  message: "显示内容"
+fieldHideText:
+  message: "隐藏内容"
 hostSSHConfigHost:
   message: "SSH 配置主机"
 hostSSHAdvanced:
@@ -5463,6 +5675,10 @@ linkOpenInKaji:
   message: "在 Kaji 浏览器中打开"
 linkOpenInSystem:
   message: "在系统浏览器中打开"
+signInReturns:
+  message: "该页面会返回 {computer} 的端口 {port}。"
+signInPortTaken:
+  message: "此设备的端口 {port} 已被占用，页面无法返回。"
 browserWindowHeld:
   message: "此网页想要打开 {address}"
 browserDownloaded:
@@ -5532,7 +5748,7 @@ browserCopyHostName:
 settingsBrowserTools:
   message: 会话浏览器工具
 settingsBrowserToolsDetail:
-  message: 允许会话通过 browser_* MCP 工具打开、读取和操作浏览器标签页
+  message: 允许会话打开、读取和操作浏览器标签页
 settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
@@ -5596,7 +5812,7 @@ workflowsStatesCount:
 workflowsGateNote:
   message: 备注
 skillsBundleTitle:
-  message: 编排技能
+  message: Kaji 自带的技能
 skillsBundleNotInstalled:
   message: 未安装
 skillsBundleUpToDate:
@@ -5667,6 +5883,8 @@ sessionArchivedToast:
   message: "已归档 {title}"
 sessionNothingToArchive:
   message: 没有可归档的会话
+handOrder:
+  message: "调整“{name}”的顺序"
 queueOrder:
   message: 调整消息顺序
 queueFirst:
@@ -5731,6 +5949,12 @@ composerAttachmentTooLarge:
   message: "{name} 超过 {limit}"
 composerAttachmentUploading:
   message: 附件还在上传，完成后再发送
+composerHeld:
+  message: "{count, plural, other {# 个文件传完后发送}}"
+composerHeldBack:
+  message: "收回"
+composerHeldFirst:
+  message: "上一条消息还在等文件传完。"
 composerAttachmentMissing:
   message: "{name} 未能添加。请先重试或移除它。"
 composerAttachmentRetry:
@@ -6251,6 +6475,34 @@ shellGroupByStatus:
   message: "按状态分组"
 shellGroupByTime:
   message: "按时间分组"
+shellGroupByTopic:
+  message: "按主题分组"
+topicTitle:
+  message: "主题"
+topicOther:
+  message: "其他"
+topicNone:
+  message: "无主题"
+topicNew:
+  message: "新建主题"
+topicRename:
+  message: "重命名主题"
+topicRemove:
+  message: "移除主题"
+topicName:
+  message: "主题名称"
+topicAutomatic:
+  message: "自动整理"
+topicSortAgain:
+  message: "重新整理"
+topicSorting:
+  message: "正在按主题整理…"
+topicTurnOn:
+  message: "按主题整理"
+topicOffer:
+  message: "{model} 可以整理这个列表。它会读取每个工作区的标题、项目、分支和第一条消息。你自己整理的不会变。"
+topicOfferAnyModel:
+  message: "你的智能体里的一个小模型可以整理这个列表。它会读取每个工作区的标题、项目、分支和第一条消息。你自己整理的不会变。"
 shellGroupFiles:
   message: "文件"
 shellGroupNavigate:
@@ -6564,6 +6816,12 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: 复制会话链接
 
+workspaceCopyBranch:
+  message: 复制分支名
+
+workspaceCopyChangeRequest:
+  message: "复制 {ref}"
+
 sessionIdCopied:
   message: 已复制会话 ID
 
@@ -6708,6 +6966,18 @@ botsChatEdit:
   message: 编辑
 botsChatPrompt:
   message: 此聊天的指令
+botsConnectorPrompt:
+  message: 对由此传入内容的指令
+botsHeld:
+  message: "尚未为 {source} 选择项目，因此机器人只在自己的文件夹中处理从那里传来的工作。"
+botsConnectorByRepository:
+  message: "仓库所属的项目"
+botsConnectorByRepositoryNamed:
+  message: "{project}（仓库所属的项目）"
+botsConnectorOwnFolder:
+  message: "机器人自己的文件夹"
+botsConnectorNoProject:
+  message: "未选择项目"
 botsMayDecide:
   message: 可在聊天中批准
 botsMayDecideForwarded:
@@ -7345,6 +7615,16 @@ remoteDeviceMenu:
   message: "设备"
 remoteDeviceShot:
   message: "保存截图"
+remoteDeviceHome:
+  message: "主屏幕"
+remoteDeviceBack:
+  message: "返回"
+remoteDeviceRecents:
+  message: "最近使用的应用"
+remoteDevicePower:
+  message: "电源键"
+remoteDeviceShake:
+  message: "摇一摇"
 remoteDeviceTurn:
   message: "向左旋转"
 remoteDeviceVolumeUp:
@@ -9206,7 +9486,7 @@ studioAimCloser:
 studioControlRoom:
   message: "中央控制室"
 tabControl:
-  message: "控制室"
+  message: "动态"
 studioControlOverview:
   message: "全层总览"
 studioControlAllFloors:
@@ -9279,6 +9559,8 @@ agentSetUp:
   message: "设置智能体"
 agentSignedOut:
   message: "{agent} 尚未登录。"
+providerSignedOut:
+  message: "未登录"
 shellAgentNotSignedIn:
   message: "未能确认登录状态。请重新登录或测试连接。"
 shellAgentLoginDone:
@@ -9295,6 +9577,8 @@ shellAgentConnected:
   message: "连接成功，模型已回复"
 shellAgentFailed:
   message: "请求失败。请检查登录状态、模型权限和网络后重试。"
+shellAgentLimit:
+  message: "{agent} 的账号已达到用量上限。"
 shellAgentTimeout:
   message: "请求超时。请检查网络后重试。"
 shellAgentUnexpected:
@@ -9405,6 +9689,8 @@ phonePairingLink:
   message: "粘贴配对链接"
 phoneComputers:
   message: "电脑"
+phoneOtherComputers:
+  message: "另有 {count} 台电脑"
 phoneAddComputer:
   message: "添加电脑"
 phoneMoveTitle:
@@ -9466,18 +9752,30 @@ phoneNextRequest:
   message: "下一个请求"
 phoneWaitingElsewhere:
   message: "另有 {count} 个对话等你"
+phoneListShow:
+  message: "显示列表"
+phoneListHide:
+  message: "隐藏列表"
+phoneListResize:
+  message: "调整列表宽度"
 phoneTeam:
   message: "团队"
 phHostsOnline:
   message: "{online}/{total} 在线"
+phComputersOnline:
+  message: "{count} 台在线"
+phWorkHost:
+  message: "在哪台运行"
+phOtherComputers:
+  message: "在其他电脑上"
+phWorkHostOnlyHere:
+  message: "此项目不是 Git 仓库，只能在它所在的电脑上运行。"
 phHostsEmpty:
   message: "还没有主机"
 phHostsEmptyDetail:
   message: "添加一台运行 Kaji 的电脑，即可查看负载并分配工作。"
 phHostCurrent:
   message: "当前主机"
-phHostSwitch:
-  message: "切换到此主机"
 phHostStart:
   message: "在此开始会话"
 phHostLastMinute:
@@ -9541,6 +9839,8 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "新对话"
 # Phone, the Control list and its deck (phControl*)
+phControlNow:
+  message: "重点"
 phControlAll:
   message: "全部"
 phControlWaiting:
@@ -10015,6 +10315,16 @@ nsgoBotAccessKept:
   message: "留空则沿用已保存的访问码"
 agentAccount:
   message: "账号"
+kajiAgentWeb:
+  message: "网页"
+kajiAgentWebSearch:
+  message: "搜索服务"
+kajiAgentWebSearchNone:
+  message: "无"
+kajiAgentWebSearchUrl:
+  message: "SearXNG 地址"
+kajiAgentWebLocal:
+  message: "读取主机及其局域网上的页面"
 kajiAgentServiceAnother:
   message: "再添加一个模型服务"
 kajiAgentServiceAnotherHint:
@@ -10029,6 +10339,8 @@ agentAccountAdd:
   message: "添加"
 agentAccountFolder:
   message: "文件夹"
+agentAccountFolderFailed:
+  message: "无法创建这个账号的文件夹。请检查剩余空间和主目录的权限。"
 shellAgentNoBot:
   message: "请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。"
 forgeCliNotInstalled:
@@ -10223,6 +10535,14 @@ officeEditText:
   message: "编辑文本"
 shortcutFocusComposer:
   message: 写消息
+shortcutPartNext:
+  message: 转到窗口的下一个区域
+shortcutPartPrevious:
+  message: 转到窗口的上一个区域
+shortcutTerminalLeave:
+  message: 离开终端
+shortcutCloseSplitOrTab:
+  message: "关闭分屏，没有分屏时关闭标签页"
 shortcutBranches:
   message: 切换分支
 browserEditAddress:
@@ -10331,7 +10651,183 @@ callHasMicrophone:
   message: "语音通话正在使用麦克风"
 phoneDemoStart:
   message: "不连接电脑，先试一试"
+phoneStartBroken:
+  message: "Kaji 多次在启动时退出"
+phoneStartSafeWhat:
+  message: "安全启动不会自动连接电脑，也不会打开会话。不会删除任何内容，下次仍按正常方式启动。"
+phoneStartSafely:
+  message: "安全启动"
+phoneStartNormally:
+  message: "正常启动"
 phoneDemo:
   message: "这是演示"
 phoneDemoLeave:
   message: "退出"
+writingHeading:
+  message: "标题"
+writingBold:
+  message: "加粗"
+writingItalic:
+  message: "斜体"
+writingList:
+  message: "无序列表"
+writingOrdered:
+  message: "有序列表"
+writingTask:
+  message: "待办清单"
+writingCode:
+  message: "行内代码"
+writingBlock:
+  message: "代码块"
+writingLink:
+  message: "链接"
+sidebarFewer:
+  message: "收起"
+pullsTitle:
+  message: "Pull Requests"
+pullsMergeableCount:
+  message: "{count, plural, other {# 个可合并}}"
+pullsConflictCount:
+  message: "{count, plural, other {# 个冲突}}"
+pullsStaleCount:
+  message: "{count, plural, other {# 个滞留}}"
+pullsTotalCount:
+  message: "{count, plural, other {共 # 个}}"
+pullsFilterAll:
+  message: "全部"
+pullsFilterMergeable:
+  message: "可合并"
+pullsFilterConflict:
+  message: "冲突"
+pullsFilterStale:
+  message: "滞留"
+pullsRefresh:
+  message: "重新读取 Pull Requests"
+pullsSearch:
+  message: "搜索 Pull Requests"
+pullsLoading:
+  message: "正在读取 Pull Requests…"
+pullsEmpty:
+  message: "没有打开的 Pull Request"
+pullsEmptyDetail:
+  message: "这台机器上各项目打开的 Pull Request 会显示在这里。"
+pullsNoMatch:
+  message: "没有符合筛选条件的 Pull Request"
+pullsNotConnected:
+  message: "未连接到这台机器"
+pullsReadFailed:
+  message: "无法读取 {project}"
+pullsCapped:
+  message: "每个仓库只列出最新的 30 个 Pull Request。"
+pullsChoose:
+  message: "选择一个 Pull Request 查看内容"
+pullsDraft:
+  message: "草稿"
+pullsReviewRequired:
+  message: "待评审"
+pullsNoReview:
+  message: "尚未评审"
+pullsReviewRounds:
+  message: "{count, plural, other {{forge} 评审 · 第 # 轮}}"
+pullsShowDescription:
+  message: "展开完整描述"
+pullsHideDescription:
+  message: "收起描述"
+pullsNoDescription:
+  message: "没有描述"
+pullsFiles:
+  message: "{count, plural, other {# 个文件}}"
+pullsSessionWaits:
+  message: "该会话正在等你决定"
+pullsChecksNone:
+  message: "没有 CI 检查"
+pullsChecksPassed:
+  message: "{count, plural, other {CI 已通过 · # 项检查}}"
+pullsChecksRunning:
+  message: "CI 运行中 · {done}/{total} 已通过"
+pullsChecksFailed:
+  message: "CI 失败 · {failed}/{total} 未通过"
+pullsExpand:
+  message: "展开"
+pullsCollapse:
+  message: "收起"
+pullsRequestChanges:
+  message: "改为打回…"
+pullsReviewAgain:
+  message: "重新审查"
+pullsMore:
+  message: "更多…"
+pullsOpenOn:
+  message: "在 {forge} 中打开"
+pullsCopyLink:
+  message: "复制链接"
+pullsLinkCopied:
+  message: "链接已复制"
+pullsBlockClosed:
+  message: "这个 Pull Request 已不再打开"
+pullsBlockDraft:
+  message: "还是草稿"
+pullsBlockConflict:
+  message: "与 {base} 有冲突"
+pullsBlockChanges:
+  message: "评审要求修改"
+pullsBlockReview:
+  message: "需要评审批准"
+pullsBlockChecks:
+  message: "CI 检查未通过"
+pullsBlockBehind:
+  message: "落后于 {base}，请先更新分支"
+pullsBlockForge:
+  message: "{forge} 暂不允许合并"
+pullsBlockUnknown:
+  message: "{forge} 仍在计算能否合并"
+pullsMergeTitle:
+  message: "合并 {ref}？"
+pullsMergeText:
+  message: "“{title}” 将合入 {base}（{method}）。"
+pullsMergePending:
+  message: "{count, plural, other {还有 # 项 CI 检查未完成。}}"
+pullsMerged:
+  message: "#{number} 已合并"
+pullsRequestTitle:
+  message: "打回 {ref}"
+pullsRequestHint:
+  message: "需要修改什么？"
+pullsRequestSend:
+  message: "提交打回意见"
+pullsRequestDetail:
+  message: "评审会以你的账号发布到 {forge}。"
+pullsApproveTitle:
+  message: "批准 {ref}？"
+pullsReviewStarted:
+  message: "已开始审查"
+pullsReviewTask:
+  message: "审查 Pull Request #{number}“{title}”：{url}\n检查正确性、回归和缺失的测试，并报告发现的问题。不要合并。"
+overviewMainChat:
+  message: "主会话"
+overviewToDecide:
+  message: "{count, plural, other {# 待决定}}"
+overviewDecisions:
+  message: "待你决定"
+overviewRunning:
+  message: "进行中"
+overviewMachines:
+  message: "机器"
+overviewRunningCount:
+  message: "{count, plural, other {# 运行中}}"
+overviewOther:
+  message: "其他"
+overviewAllTasks:
+  message: "全部任务"
+overviewBack:
+  message: "返回总览"
+overviewQueued:
+  message: "{count, plural, other {排队 #}}"
+overviewShowAll:
+  message: "{count, plural, other {还有 # 个}}"
+phUsageAllComputers:
+  message: "全部电脑"
+phUsageUnread:
+  message: "不含没有响应的 {computers}。"
+phUsageSignedOut:
+  message: "全部电脑上都未登录"

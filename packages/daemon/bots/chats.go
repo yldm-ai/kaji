@@ -377,7 +377,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 				done()
 				return
 			}
-			setup, err := s.chatSetup(home, b)
+			setup, err := s.chatSetup(home, "", b)
 			if err != nil {
 				done()
 				return
@@ -397,7 +397,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 			Source:         string(conn.Kind) + ":" + outsideName(m.Chat),
 			AskedBy:        name,
 			UntrustedInput: true,
-		}, &outsideMessage{conversation: conversation, chat: home, topic: cmp.Or(chatTopic(m.Text), "(only files)"), ref: ref, service: service, files: files})
+		}, &outsideMessage{conversation: conversation, chat: home, topic: cmp.Or(chatTopic(m.Text), "(only files)"), ref: ref, service: service, files: files, group: m.Place != ""}, nil)
 		if err != nil {
 			slog.Warn("bots: a chat message could not be given to the bot", "connector", connID, "error", err)
 			done()
@@ -513,6 +513,8 @@ func (s *Service) forgetRefused(rule protocol.BotAccessRule) {
 type outsideMessage struct {
 	conversation, chat, topic, ref, service string
 	files                                   []protocol.SessionAttachment
+	// group is set when others than the person who wrote are in the chat.
+	group bool
 }
 
 // chatPart keeps an ID with a colon in one piece where IDs are joined with colons.
@@ -558,8 +560,12 @@ func (s *Service) chatSession(conversation string, fits func(protocol.SessionSna
 }
 
 func (s *Service) askSession(id, prompt string, outside *outsideMessage) (protocol.SessionSnapshot, error) {
+	labels := map[string]string{chatDueLabel: outside.ref}
+	if outside.group {
+		labels[groupChatLabel] = outside.chat
+	}
 	// Before the message, because its turn may end at once.
-	if _, err := s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: id, Labels: map[string]string{chatDueLabel: outside.ref}}); err != nil {
+	if _, err := s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: id, Labels: labels}); err != nil {
 		return protocol.SessionSnapshot{}, err
 	}
 	s.chats.mu.Lock()
@@ -712,7 +718,7 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 			return
 		}
 		if text != "" {
-			s.sendChat(run, connID, to, text)
+			s.sendWith(run, connID, to, text, chatapp.SendAnswer)
 		}
 		s.sendChatFiles(run, connID, to, ev.Session, files)
 	}
@@ -737,10 +743,17 @@ func (s *Service) mayStillAsk(connID string, who chatapp.Person) bool {
 	return err == nil && allowed
 }
 
+// sendChat writes words of Kaji, among them requests for approval, which show as they are.
 func (s *Service) sendChat(run *chatRun, connID string, to chatapp.Address, text string) {
+	s.sendWith(run, connID, to, text, func(ctx context.Context, app chatapp.App, to chatapp.Address, text string) error {
+		return app.Send(ctx, to, text)
+	})
+}
+
+func (s *Service) sendWith(run *chatRun, connID string, to chatapp.Address, text string, send func(context.Context, chatapp.App, chatapp.Address, string) error) {
 	ctx, cancel := context.WithTimeout(context.Background(), chatSendLimit)
 	defer cancel()
-	if err := run.app.Send(ctx, to, text); err != nil {
+	if err := send(ctx, run.app, to, text); err != nil {
 		slog.Warn("bots: an answer did not reach the chat", "connector", connID, "error", err)
 	}
 }

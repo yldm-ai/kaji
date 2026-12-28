@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/handorder"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -44,7 +45,7 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 						Children: []core.Node{
 							motion.Button{
 								TestID:    "sidebar-bots-toggle",
-								LabelFunc: func() string { return locales.BotsSectionTitle(cx) },
+								LabelFunc: func() string { return locales.PhoneTeam(cx) },
 								OnPress:   func(core.PressEvent) { collapsed.Update(func(v bool) bool { return !v }) },
 								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 								Children: []core.Node{
@@ -54,7 +55,7 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 										Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.ChevronDown, 12, colors.Faint) },
 									},
 									core.Text{
-										ContentFunc: func() string { return locales.BotsSectionTitle(cx) },
+										ContentFunc: func() string { return locales.PhoneTeam(cx) },
 										Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold},
 										StyleFunc:   theme.Colored(colors.Muted),
 									},
@@ -87,7 +88,7 @@ func botsSidebarSection(cx *core.Scope, app *state.AppState, onDismiss func()) c
 								Children: []core.Node{
 									core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, equalBot,
 										func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
-											return botSidebarRow(cx, app, item, onDismiss)
+											return handorder.Bot(cx, app, "sidebar-bots", item, core.Style{}, func() core.Node { return botSidebarRow(cx, app, item, onDismiss) })
 										}),
 									core.EachFunc(app.Bots.Groups.Get, func(g protocol.BotGroup) string { return g.ID }, equalBotGroup,
 										func(cx *core.Scope, item func() protocol.BotGroup, _ func() int) core.Node {

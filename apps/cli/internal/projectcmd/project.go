@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
@@ -325,20 +324,14 @@ type PendingPermission struct {
 	// Command and File are what the tool would run or touch. The agent wrote the description, so it is no substitute for them.
 	Command string `json:"command,omitempty"`
 	File    string `json:"file,omitempty"`
+	// Input is all that the agent hands to the tool.
+	Input map[string]any `json:"input,omitempty"`
 }
 
 // operation is the request on one line as its terminal shows it: the whole command or file, or the description of a tool that has neither. Characters that would move the cursor or not be seen are written out, so that nothing hides a part of it.
 func (p PendingPermission) operation() string {
 	text := cmdutil.FirstNonEmpty(p.Command, p.File, p.Description)
-	var b strings.Builder
-	for _, r := range cmdutil.OneLine(text, utf8.RuneCountInString(text)) {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			fmt.Fprintf(&b, "<U+%04X>", r)
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
+	return cmdutil.Visible(cmdutil.OneLine(text, utf8.RuneCountInString(text)))
 }
 
 func collectPermissions(sessions []protocol.SessionSnapshot) []PendingPermission {
@@ -352,6 +345,7 @@ func collectPermissions(sessions []protocol.SessionSnapshot) []PendingPermission
 				Description: cmdutil.FirstNonEmpty(p.Description, p.Command, p.FilePath, p.Title),
 				Command:     p.Command,
 				File:        p.FilePath,
+				Input:       p.Input,
 			})
 		}
 	}

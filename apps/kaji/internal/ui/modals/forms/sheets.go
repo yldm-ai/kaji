@@ -45,9 +45,11 @@ type Sheets struct {
 	SessionFiles    func(cx *core.Scope, app *state.AppState) core.Node
 	SessionMove     func(cx *core.Scope, app *state.AppState, move func() *protocol.SessionMoveSnapshot, hostName func() string) core.Node
 	ShareTarget     func(cx *core.Scope, app *state.AppState, f ShareForm) core.Node
+	SignInLink      func(cx *core.Scope, app *state.AppState, text func() string) core.Node
 	Storage         func(cx *core.Scope, app *state.AppState) core.Node
 	Time            func(cx *core.Scope, choice TimeChoice, day *core.Signal[base.DateValue], clock *core.Signal[base.TimeOfDay], disabled func(time.Time) bool, valid func() bool, closeSheet, save func()) core.Node
 	TitleRegenerate func(cx *core.Scope, app *state.AppState, question func() string) core.Node
+	TopicName       func(cx *core.Scope, app *state.AppState, title func() string, name *core.Signal[string], save func()) core.Node
 	Translation     func(cx *core.Scope, app *state.AppState) core.Node
 	WorkspaceMirror func(cx *core.Scope, app *state.AppState, source func() state.MirrorSource) core.Node
 	WorkspaceRename func(cx *core.Scope, app *state.AppState, name, status *core.Signal[string], save func()) core.Node

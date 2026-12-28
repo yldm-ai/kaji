@@ -41,6 +41,7 @@ func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App,
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SelectedSessionID:   core.NewSignal(cx, ""),
 			SplitSessionID:      core.NewSignal(cx, ""),
+			FocusedTerminalID:   core.NewSignal(cx, ""),
 			FocusedChatPane:     core.NewSignal(cx, state.ChatPaneMain),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
 			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
@@ -69,6 +70,25 @@ func TestHistoryBindingsFollowAvailability(t *testing.T) {
 	ui.Key("mod+alt+left")
 	if !slices.Equal(*ran, []string{"nav.back"}) {
 		t.Fatalf("history actions = %v, want one desktop back", *ran)
+	}
+}
+
+func TestATerminalKeepsF6(t *testing.T) {
+	ui, app, ran := startBindings(t, core.IdiomDesktop, false)
+	keys := func() {
+		ui.Settle()
+		for _, key := range []string{"f6", "shift+f6", "mod+shift+f6"} {
+			ui.Key(key)
+		}
+		*ran = append(*ran, "")
+	}
+	keys()
+	app.FocusedTerminalID.Set("term-1")
+	keys()
+	app.FocusedTerminalID.Set("")
+	keys()
+	if want := []string{"part.next", "part.previous", "", "terminal.leave", "", "part.next", "part.previous", ""}; !slices.Equal(*ran, want) {
+		t.Fatalf("the keys ran %q, want %q", *ran, want)
 	}
 }
 
@@ -166,6 +186,7 @@ func TestFindKeysAreTheAppsOutsideTextInputs(t *testing.T) {
 			SelectedWorkspaceID: core.NewSignal(cx, "ws-1"),
 			SelectedSessionID:   core.NewSignal(cx, ""),
 			SplitSessionID:      core.NewSignal(cx, ""),
+			FocusedTerminalID:   core.NewSignal(cx, ""),
 			FocusedChatPane:     core.NewSignal(cx, state.ChatPaneMain),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
 			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),

@@ -67,6 +67,7 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 	return a.ID == b.ID &&
 		a.SessionID == b.SessionID &&
 		a.ToolName == b.ToolName &&
+		a.ToolKind == b.ToolKind &&
 		a.Title == b.Title &&
 		a.Description == b.Description &&
 		a.Command == b.Command &&
@@ -321,7 +322,7 @@ func EqualTerminalInfo(a, b protocol.TerminalInfo) bool {
 }
 
 func EqualOutboxEntry(a, b state.OutboxEntry) bool {
-	if a.ID != b.ID ||
+	if a.ID != b.ID || a.BotID != b.BotID ||
 		a.SessionID != b.SessionID ||
 		a.WorkspaceID != b.WorkspaceID ||
 		a.Text != b.Text ||

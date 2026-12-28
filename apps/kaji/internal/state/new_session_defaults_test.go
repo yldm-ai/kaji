@@ -47,16 +47,16 @@ func TestNewSessionProvider(t *testing.T) {
 
 func TestNewSessionConfigUsesProviderPreference(t *testing.T) {
 	s := newComposerTestState(mapBackend{})
-	s.Chat.remember("codex", "gpt-6-luna", "full-access", "high")
-	s.Chat.remember("claude", "claude-opus-5-5", "plan", "")
+	s.Chat.remember("codex", "gpt-6-luna", "full-access", "high", protocol.ProjectAgent{})
+	s.Chat.remember("claude", "claude-opus-5-5", "plan", "", protocol.ProjectAgent{})
 	if got := s.DefaultNewSessionProvider(); got != "claude" {
 		t.Fatalf("default provider %q, want the last used claude", got)
 	}
 	want := protocol.SessionConfig{Provider: "codex", Model: "gpt-6-luna", Mode: "full-access", ThinkingOption: "high"}
-	if got := s.NewSessionConfig("codex"); got.Provider != want.Provider || got.Model != want.Model || got.Mode != want.Mode || got.ThinkingOption != want.ThinkingOption {
+	if got := s.NewSessionConfig("codex", protocol.ProjectAgent{}); got.Provider != want.Provider || got.Model != want.Model || got.Mode != want.Mode || got.ThinkingOption != want.ThinkingOption {
 		t.Fatalf("codex config %+v, want %+v", got, want)
 	}
-	if got := s.NewSessionConfig("gemini"); got.Provider != "gemini" || got.Model != "" || got.Mode != "" || got.ThinkingOption != "" {
+	if got := s.NewSessionConfig("gemini", protocol.ProjectAgent{}); got.Provider != "gemini" || got.Model != "" || got.Mode != "" || got.ThinkingOption != "" {
 		t.Fatalf("a provider never used takes its own defaults, got %+v", got)
 	}
 }
@@ -66,16 +66,16 @@ func TestOnboardingAgentPreferences(t *testing.T) {
 	s := newComposerTestState(backend)
 	s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "codex", Enabled: true, Status: protocol.ProviderStatusReady}})
 	h := &HomeState{app: s, Config: core.NewSignalFunc(s.Scope, protocol.SessionConfig{}, nil)}
-	s.Chat.remember("codex", "old", "plan", "high")
+	s.Chat.remember("codex", "old", "plan", "high", protocol.ProjectAgent{})
 	h.SetDefaultProvider("codex")
 	for _, model := range []string{"new", "", "old"} {
 		h.SetDefaultModel(model)
-		got := s.NewSessionConfig("codex")
+		got := s.NewSessionConfig("codex", protocol.ProjectAgent{})
 		if got.Model != model || got.Mode != "plan" || got.ThinkingOption != h.Config.Get().ThinkingOption || (model == "old") != (got.ThinkingOption == "high") {
 			t.Fatalf("new task has %+v after choosing model %q", got, model)
 		}
 	}
-	if got := newComposerTestState(backend).NewSessionConfig("codex"); got.Model != "" || got.Mode != "" {
+	if got := newComposerTestState(backend).NewSessionConfig("codex", protocol.ProjectAgent{}); got.Model != "" || got.Mode != "" {
 		t.Fatal("a host preference leaked to device storage")
 	}
 	s.opts.DaemonURL = "wss://session.example/ws"
@@ -95,19 +95,19 @@ func TestOnboardingAgentPreferences(t *testing.T) {
 // "Default" on Home leaves the model to the agent, for the sessions after it too, and a model takes its own thinking level along.
 func TestHomeGoesBackToTheDefaultModel(t *testing.T) {
 	s := newComposerTestState(mapBackend{})
-	h := &HomeState{app: s, Config: core.NewSignalFunc(s.Scope, protocol.SessionConfig{}, nil)}
-	s.Chat.remember("codex", "small", "plan", "low")
-	s.Chat.remember("codex", "large", "plan", "high")
+	h := &HomeState{app: s, project: core.NewSignal(s.Scope, "p-shop"), Config: core.NewSignalFunc(s.Scope, protocol.SessionConfig{}, nil)}
+	s.Chat.remember("codex", "small", "plan", "low", protocol.ProjectAgent{})
+	s.Chat.remember("codex", "large", "plan", "high", protocol.ProjectAgent{})
 	h.SetProvider("codex")
 	h.SetModel("small")
 	if got := h.Config.Get(); got.Model != "small" || got.ThinkingOption != "low" {
 		t.Fatalf("the model comes with %+v", got)
 	}
-	if got := s.NewSessionConfig("codex").Model; got != "large" {
+	if got := s.NewSessionConfig("codex", protocol.ProjectAgent{}).Model; got != "large" {
 		t.Fatalf("looking at a model changed the saved one to %q", got)
 	}
 	h.SetModel("")
-	for name, got := range map[string]protocol.SessionConfig{"this session": h.Config.Get(), "the next one": s.NewSessionConfig("codex")} {
+	for name, got := range map[string]protocol.SessionConfig{"this session": h.Config.Get(), "the next one": s.NewSessionConfig("codex", protocol.ProjectAgent{})} {
 		if got.Model != "" || got.ThinkingOption != "" || got.Mode != "plan" {
 			t.Errorf("%s has %+v", name, got)
 		}
@@ -145,7 +145,7 @@ func TestProjectWorktreePreference(t *testing.T) {
 
 	// A device reload gets the snapshot from the daemon, including choices for folders without a project.
 	s.RememberProjectWorktree("/tmp/scratch", true)
-	s.Chat.remember("codex", "gpt-6.3-astra", "", "")
+	s.Chat.remember("codex", "gpt-6.3-astra", "", "", protocol.ProjectAgent{})
 	relaunched := newComposerTestState(backend)
 	relaunched.Projects = core.NewSignalFunc(relaunched.Scope, []protocol.Project(nil), nil)
 	if relaunched.ProjectWorktreePreference("/tmp/scratch") {
@@ -196,4 +196,101 @@ func TestComposerTakesTheDefaultModeOfItsProvider(t *testing.T) {
 	mode("a mode the user chose", "plan")
 	s.setProviders(list, 0)
 	mode("the list came again", "plan")
+}
+
+// A project with its own agent starts its sessions with that one, and they change nothing about what the other projects start with.
+func TestProjectAgent(t *testing.T) {
+	s := newComposerTestState(mapBackend{})
+	ready := func(id string, models ...string) protocol.ProviderSnapshotEntry {
+		p := protocol.ProviderSnapshotEntry{Provider: id, Enabled: true, Status: protocol.ProviderStatusReady}
+		for _, m := range models {
+			p.Models = append(p.Models, protocol.AgentModelDefinition{ID: m})
+		}
+		return p
+	}
+	s.Providers.Set([]protocol.ProviderSnapshotEntry{ready("claude", "opus", "sonnet"), ready("codex", "small", "large"), {Provider: "gemini", Enabled: true, Status: protocol.ProviderStatusUnavailable}})
+	s.Projects.Set([]protocol.Project{
+		{ID: "p-shop", Path: "/src/shop", Agent: protocol.ProjectAgent{Provider: "codex", Model: "small"}},
+		{ID: "p-blog", Path: "/src/blog"},
+		{ID: "p-lab", Path: "/src/lab", Agent: protocol.ProjectAgent{Provider: "gemini"}},
+	})
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", ProjectID: "p-shop"}, {ID: "ws-2", ProjectID: "p-blog"}})
+	s.Chat.remember("codex", "large", "plan", "high", protocol.ProjectAgent{})
+	s.Chat.remember("claude", "opus", "", "", protocol.ProjectAgent{})
+
+	if got := s.StartConfig(s.AgentAt("/src/shop/api")); got.Provider != "codex" || got.Model != "small" || got.Mode != "plan" || got.ThinkingOption != "" {
+		t.Fatalf("a folder of the shop starts with %+v, want its own agent and model with the mode last used", got)
+	}
+	for _, dir := range []string{"", "/src/blog", "/src/lab"} {
+		if got := s.StartConfig(s.AgentAt(dir)); got.Provider != "claude" || got.Model != "opus" {
+			t.Fatalf("%q starts with %+v, want what was used last", dir, got)
+		}
+	}
+	s.StartNewSessionDraft()
+	if s.ComposerProvider.Get() != "codex" || s.ComposerModel.Get() != "small" {
+		t.Fatalf("a new session in the shop is set up for %s %s", s.ComposerProvider.Get(), s.ComposerModel.Get())
+	}
+	s.ComposerThinking.Set("low")
+	s.RememberComposerSelection()
+	if got := s.StartConfig(s.workspaceAgent("ws-1")); got.ThinkingOption != "low" {
+		t.Fatalf("the thinking level chosen in the shop was forgotten: %+v", got)
+	}
+	if got := s.StartConfig(s.workspaceAgent("ws-2")); got.Provider != "claude" || got.Model != "opus" {
+		t.Fatalf("a session of the shop changed what the blog starts with to %+v", got)
+	}
+	if got := s.NewSessionConfig("codex", protocol.ProjectAgent{}); got.Model != "large" || got.ThinkingOption != "high" {
+		t.Fatalf("a session of the shop changed the model last used with codex: %+v", got)
+	}
+}
+
+// What the composer holds of the session it showed before is no choice for a new session, and what the user picks for the new one stays when the host sends news.
+func TestProjectAgentKeepsWhatWasChosen(t *testing.T) {
+	s := newComposerTestState(mapBackend{})
+	modes := []protocol.SessionMode{{ID: "default"}, {ID: "plan"}, {ID: "full-access"}}
+	entry := func(id string) protocol.ProviderSnapshotEntry {
+		return protocol.ProviderSnapshotEntry{Provider: id, Enabled: true, Status: protocol.ProviderStatusReady, DefaultModeID: "default", Modes: modes, Models: []protocol.AgentModelDefinition{{ID: id + "-1"}, {ID: id + "-2"}}}
+	}
+	providers := []protocol.ProviderSnapshotEntry{entry("claude"), entry("codex")}
+	s.Providers.Set(providers)
+	s.Projects.Set([]protocol.Project{{ID: "p", Path: "/src/shop", Agent: protocol.ProjectAgent{Provider: "codex"}}})
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", ProjectID: "p"}, {ID: "ws-2", ProjectID: "p"}})
+	news := func() {
+		s.Chat.receivePreferences(nil, s.Chat.Preferences.GetUntracked())
+		s.setProviders(providers, s.providerReads)
+	}
+	is := func(when, provider, model, mode string) {
+		t.Helper()
+		if p, m, d := s.ComposerProvider.GetUntracked(), s.ComposerModel.GetUntracked(), s.ComposerMode.GetUntracked(); p != provider || m != model || d != mode {
+			t.Errorf("%s: the composer is set up for %s %s in %s, want %s %s in %s", when, p, m, d, provider, model, mode)
+		}
+	}
+	for _, shown := range []string{"claude", "codex"} {
+		s.SelectedWorkspaceID.Set("ws-1")
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "ws-1", Provider: shown, Mode: "full-access"}})
+		s.showSession("a")
+		s.StartNewSessionDraft()
+		is("a new session after one of "+shown+" with full access", "codex", "codex-1", "default")
+		s.showSession("a")
+		// As SelectWorkspace does for one without a session.
+		s.SelectedWorkspaceID.Set("ws-2")
+		s.showSession("")
+		s.draftWithProjectAgent()
+		is("a workspace without a session after one of "+shown+" with full access", "codex", "codex-1", "default")
+	}
+	news()
+	is("news before anything was picked", "codex", "codex-1", "default")
+	s.SelectComposerModel("codex-2")
+	news()
+	is("news after another model was picked", "codex", "codex-2", "default")
+	s.SelectComposerProvider("claude")
+	news()
+	is("news after another agent was picked", "claude", "claude-1", "default")
+	s.StartNewSessionDraft()
+	is("the next new session", "codex", "codex-1", "default")
+
+	// The host says which agents it has only after the workspace is open.
+	s.Providers.Set(nil)
+	s.ComposerProvider.Set("demo")
+	s.setProviders(providers, s.providerReads)
+	is("the list of agents came late", "codex", "codex-1", "default")
 }

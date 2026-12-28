@@ -10,7 +10,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	prefsui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/preferences"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/settingsdata"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -71,7 +70,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 	removing := core.NewSignal(cx, false)
 	return core.View{TestID: "settings-host", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, title, back, nil),
-		phone.Column("settings-host-list", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2, Bottom: 16}}, Children: []core.Node{
+		phone.UnderBar(cx, phone.Column("settings-host-list", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2, Bottom: 16}}, Children: []core.Node{
 			settingsCard(cx,
 				prefsui.SettingsLine{Icon: lucide.Monitor, Title: how, Detail: why, End: core.Show{When: connecting, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }}},
 				core.Show{When: func() bool { return !needsPairing() && !(current() && (connecting() || online())) }, Then: func(cx *core.Scope) core.Node {
@@ -106,7 +105,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 			core.Show{When: func() bool { return !host().IsLocal }, Then: func(cx *core.Scope) core.Node {
 				return settingsCard(cx, prefsui.SettingsLine{TestID: "settings-host-remove", Icon: lucide.Trash, Danger: true, Title: func() string { return locales.PhSettingsRemove(cx) }, OnPress: func() { removing.Set(true) }})
 			}},
-		}}),
+		}})),
 		phone.Sheet{TestID: "settings-host-remove-sheet", Open: removing.Get, OnClose: func() { removing.Set(false) }, Title: title, Children: []core.Node{
 			core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 4, Left: phone.Inset, Right: phone.Inset, Bottom: 16}}, Children: []core.Node{
 				phone.DangerAction(cx, "settings-host-remove-confirm", func() string { return locales.PhSettingsRemove(cx) }, nil, func() {
@@ -120,35 +119,19 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 	}}
 }
 
-// PhoneHosts lists the paired computers over any page while ShellUIState.HostsOpen, and adds one.
-func PhoneHosts(cx *core.Scope, app *state.AppState) core.Node {
-	open := navigation.Of(app.Shell).HostsOpen
-	// A computer paired before its name was read this way keeps a container's ID, which every page would show.
-	if cx.Env().Idiom() == core.IdiomPhone {
-		cx.Effect(func() {
-			for _, h := range app.Hosts.Get() {
-				if name := state.ReadableHostName(h.Name, h.URL); !h.IsLocal && name != h.Name {
-					cx.Untrack(func() { app.RenameHost(h.ID, name) })
-					return
-				}
-			}
-		})
+// NameComputers gives a computer that was paired before its name was read this way a readable one. It kept a container's ID, which every page would show.
+func NameComputers(cx *core.Scope, app *state.AppState) {
+	if cx.Env().Idiom() != core.IdiomPhone {
+		return
 	}
-	idx := settingsdata.NewHostListIndex(cx, app)
-	return phone.Sheet{TestID: "hosts-sheet", Open: open.Get, OnClose: func() { open.Set(false) }, Title: func() string { return locales.PhoneComputers(cx) }, Children: []core.Node{
-		core.View{Style: core.Style{Padding: core.Edges{Top: 4, Bottom: 16}}, Children: []core.Node{phone.Card(cx, "",
-			core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
-				return prefsui.SettingsHostRow(cx, app, idx, "home-host-"+item().ID, item, false, func() {
-					h := item()
-					open.Set(false)
-					if h.ID != app.ActiveHostID.GetUntracked() || !core.Untracked(cx, func() bool { return hostview.StateOf(app, h).Online }) {
-						hostview.Connect(app, h)
-					}
-				})
-			}),
-			phone.ActionRow{TestID: "hosts-add", Icon: lucide.Plus, Text: func() string { return locales.PhoneAddComputer(cx) }, OnPress: func() { open.Set(false); app.OpenAddHost() }},
-		)}},
-	}}
+	cx.Effect(func() {
+		for _, h := range app.Hosts.Get() {
+			if name := state.ReadableHostName(h.Name, h.URL); !h.IsLocal && name != h.Name {
+				cx.Untrack(func() { app.RenameHost(h.ID, name) })
+				return
+			}
+		}
+	})
 }
 
 // PhoneNoHost is the phone without a computer it reads from: the saved ones, and what pairs another. The camera comes first, as a code on the computer's screen is all it takes.

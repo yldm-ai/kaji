@@ -29,9 +29,10 @@ func TestSavingSettingsKeepsWhatClientsDoNotSee(t *testing.T) {
 		c.NodeCredentials.GitHub = "off"
 		c.Rollout.Platforms = []string{"linux/arm64"}
 		c.Cloud = map[string]protocol.CloudProviderConfig{"aws": {Region: "ap-northeast-1"}}
-		c.PrivateHosts = true
+		c.PrivateHosts, c.TailnetEntry = true, &off
 		c.WebUI.Enabled = true
 		c.ComputerUseApps = []protocol.ComputerApp{{ID: "com.example.notes", Name: "Notes"}}
+		c.ToolHooks = []protocol.ToolHook{{ID: "hook-1", When: protocol.ToolHookAfter, Command: "gofmt -w ."}}
 	})
 	if err != nil {
 		t.Fatal(err)

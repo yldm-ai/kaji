@@ -187,7 +187,10 @@ func botGroupScreen(cx *core.Scope, app *state.AppState, confirm *core.Signal[sc
 										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 										Children: []core.Node{
 											core.Show{
-												When: func() bool { return len(page.Active.Get()) > 0 },
+												When: func() bool {
+													g := app.Bots.SelectedGroup()
+													return g != nil && app.Bots.GroupCanStop(g.ID)
+												},
 												Then: func(cx *core.Scope) core.Node {
 													return motion.Action{
 														TestID:   "bot-group-stop-btn",
@@ -699,7 +702,8 @@ func botGroupChatTab(
 																		Children: []core.Node{
 																			core.EachFunc(func() []protocol.SessionPermissionRequest { return item().PendingPermissions },
 																				func(p protocol.SessionPermissionRequest) string { return p.ID }, screens.EqualPermissionRequest,
-																				func(cx *core.Scope, pItem func() protocol.SessionPermissionRequest, _ func() int) core.Node {
+																				func(cx *core.Scope, pItem func() protocol.SessionPermissionRequest, index func() int) core.Node {
+																					guarded := state.GuardCard(cx, func() string { return strconv.Itoa(index()) })
 																					p0 := pItem()
 																					return core.View{
 																						TestID: "bot-group-perm-" + p0.ID,
@@ -730,21 +734,21 @@ func botGroupChatTab(
 																										TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
 																										Variant:  ui.ButtonPrimary,
 																										Size:     ui.SizeSmall,
-																										OnPress:  func() { app.ResolvePermission(item().ID, pItem().ID, protocol.PermissionAllowOnce) },
+																										OnPress:  guarded(func() { app.ResolvePermission(item().ID, pItem().ID, protocol.PermissionAllowOnce) }),
 																									},
 																									motion.Action{
 																										TestID:   "bot-group-perm-always-" + p0.ID,
 																										TextFunc: func() string { return locales.PermissionAllowAlways(cx) },
 																										Variant:  ui.ButtonSecondary,
 																										Size:     ui.SizeSmall,
-																										OnPress:  func() { app.ResolvePermission(item().ID, pItem().ID, protocol.PermissionAllowAlways) },
+																										OnPress:  guarded(func() { app.ResolvePermission(item().ID, pItem().ID, protocol.PermissionAllowAlways) }),
 																									},
 																									motion.Action{
 																										TestID:   "bot-group-perm-deny-" + p0.ID,
 																										TextFunc: func() string { return locales.PermissionDeny(cx) },
 																										Variant:  ui.ButtonGhost,
 																										Size:     ui.SizeSmall,
-																										OnPress:  func() { app.DenyPermission(item().ID, pItem().ID, "") },
+																										OnPress:  guarded(func() { app.DenyPermission(item().ID, pItem().ID, "") }),
 																									},
 																								},
 																							},
@@ -1437,14 +1441,14 @@ func botGroupSettingsTab(
 								TextFunc: func() string { return locales.BotsNewBot(cx) },
 								Variant:  ui.ButtonSecondary,
 								Size:     ui.SizeSmall,
-								OnPress:  func() { app.Bots.OpenNewBot("templates") },
+								OnPress:  func() { app.Bots.OpenNewGroupBot(app.Bots.SelectedGroupID.GetUntracked()) },
 							},
 						},
 					},
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
 						Children: []core.Node{
-							core.EachFunc(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID }, screens.EqualBot,
+							core.EachFunc(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, screens.EqualBot,
 								func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 									b0 := item()
 									inGroup := func() bool {
@@ -1453,9 +1457,9 @@ func botGroupSettingsTab(
 									}
 									return motion.Button{
 										TestID:    "bot-group-toggle-member-" + b0.Handle,
-										LabelFunc: func() string { return "@" + item().Handle },
+										LabelFunc: func() string { return "@" + item().Handle + ", " + screens.BotModel(app, item()) },
 										OnPress:   func(core.PressEvent) { toggleGroupMember(item().ID) },
-										Style:     core.Style{Padding: core.Symmetric(6, 12), CornerRadius: 10, BorderWidth: 1},
+										Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 12), CornerRadius: 10, BorderWidth: 1},
 										StyleFunc: func() core.Style {
 											if inGroup() {
 												return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent(), Color: colors.Text()}
@@ -1471,6 +1475,11 @@ func botGroupSettingsTab(
 													return "+ " + item().Name + " (@" + item().Handle + ")"
 												},
 												Style: core.Style{FontSize: 12.5},
+											},
+											core.Text{
+												ContentFunc: func() string { return screens.BotModel(app, item()) },
+												Style:       core.Style{FontSize: 11},
+												StyleFunc:   theme.Colored(colors.Faint),
 											},
 										},
 									}

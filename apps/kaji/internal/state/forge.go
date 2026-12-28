@@ -131,6 +131,7 @@ func (s *AppState) AttachForgeItem(it protocol.ForgeItem) {
 
 // RemovePendingAttachment detaches one pending attachment. A detached forge item is remembered so auto-attachment does not bring it back while its URL is still in the draft.
 func (s *AppState) RemovePendingAttachment(att protocol.SessionAttachment) {
+	s.ComposerUndo().note(att)
 	key := AttachmentKey(att)
 	cur := s.PendingAttachments.GetUntracked()
 	next := make([]protocol.SessionAttachment, 0, len(cur))
@@ -208,6 +209,14 @@ func (s *AppState) UpdateComposerDraft(v string) {
 	if s.Chat.takeSuppressedPaste(v) {
 		return
 	}
+	if strings.TrimSpace(v) != "" {
+		s.beginDraft()
+	}
+	s.editDraft(v)
+}
+
+// editDraft is UpdateComposerDraft for text the user began earlier.
+func (s *AppState) editDraft(v string) {
 	v = s.Prompts.takeMention(v)
 	v = s.rewriteSessionLinks(s.ComposerDraft.GetUntracked(), v)
 	s.ComposerDraft.Set(v)

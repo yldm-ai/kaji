@@ -3,6 +3,7 @@
 package automationcmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -244,6 +245,7 @@ func NewScheduleCmd() *cobra.Command {
 		newScheduleLsCmd(),
 		newScheduleInspectCmd(),
 		newScheduleLogsCmd(),
+		newScheduleResultsCmd(),
 		newSchedulePauseCmd(true),
 		newSchedulePauseCmd(false),
 		newScheduleDeleteCmd(),
@@ -524,17 +526,7 @@ func newScheduleLogsCmd() *cobra.Command {
 						return
 					}
 					for _, r := range runs {
-						detail := r.Error
-						if detail == "" {
-							detail = cmdutil.FirstLine(r.Summary)
-						}
-						if r.DeliveryError != "" {
-							detail = strings.TrimSpace("not delivered: " + cmdutil.FirstLine(r.DeliveryError) + ". " + detail)
-						}
-						if r.Trigger != nil {
-							detail = strings.TrimSpace("[" + r.Trigger.Label() + "] " + detail)
-						}
-						fmt.Printf("%-14s %-22s %-17s %-14s %s\n", r.ID, runStatusLabel(r), r.StartedAt.Local().Format("2006-01-02 15:04"), shortID(r.SessionID), detail)
+						fmt.Printf("%-14s %-22s %-17s %-14s %s\n", r.ID, runStatusLabel(r), r.StartedAt.Local().Format("2006-01-02 15:04"), shortID(r.SessionID), runDetail(r))
 					}
 				})
 				return nil
@@ -543,6 +535,60 @@ func newScheduleLogsCmd() *cobra.Command {
 	}
 	c.Flags().IntVar(&limit, "limit", 20, "Maximum number of runs")
 	return c
+}
+
+// runDetail is what came of a run, on one line.
+func runDetail(r protocol.ScheduleRun) string {
+	detail := r.Error
+	if detail == "" {
+		detail = cmdutil.FirstLine(r.Summary)
+	}
+	if r.DeliveryError != "" {
+		detail = strings.TrimSpace("not delivered: " + cmdutil.FirstLine(r.DeliveryError) + ". " + detail)
+	}
+	if r.Trigger != nil {
+		detail = strings.TrimSpace("[" + r.Trigger.Label() + "] " + detail)
+	}
+	return detail
+}
+
+func newScheduleResultsCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "results",
+		Short: "Show what came of the runs of all schedules in the last 7 days",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				if !cl.ServerInfo().Features.ScheduleResults {
+					return errors.New("the daemon is too old for this; update it, or ask for one schedule with `kaji schedule logs`")
+				}
+				results, err := cl.ScheduleResults(ctx)
+				if err != nil {
+					return err
+				}
+				schedules, err := cl.ListSchedules(ctx)
+				if err != nil {
+					return err
+				}
+				names := map[string]string{}
+				for _, sc := range schedules {
+					names[sc.ID] = sc.Name
+				}
+				cmdutil.PrintOutput(results, func() {
+					if len(results.Runs) == 0 {
+						fmt.Println("No results yet.")
+					}
+					for _, r := range results.Runs {
+						fmt.Printf("%-17s %-22s %-24s %s\n", r.StartedAt.Local().Format("2006-01-02 15:04"), runStatusLabel(r), cmp.Or(names[r.ScheduleID], r.ScheduleID), runDetail(r))
+					}
+					if results.Quiet > 0 {
+						fmt.Printf("Runs with nothing to report: %d\n", results.Quiet)
+					}
+				})
+				return nil
+			})
+		},
+	}
 }
 
 func newSchedulePauseCmd(pause bool) *cobra.Command {

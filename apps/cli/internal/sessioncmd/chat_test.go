@@ -18,7 +18,7 @@ import (
 
 // chatHost records what the chat asks of the session's host.
 type chatHost struct {
-	sent        []string
+	sent, ids   []string
 	stopped     int
 	permissions []protocol.PermissionResponseRequest
 	answers     []protocol.QuestionAnswerRequest
@@ -26,7 +26,7 @@ type chatHost struct {
 }
 
 func (h *chatHost) SendMessage(_ context.Context, req protocol.SendSessionMessageRequest) (protocol.SessionSnapshot, error) {
-	h.sent = append(h.sent, req.Text)
+	h.sent, h.ids = append(h.sent, req.Text), append(h.ids, req.ClientMessageID)
 	return protocol.SessionSnapshot{}, h.err
 }
 
@@ -85,7 +85,7 @@ func (x *chatTest) run(cmd tea.Cmd) {
 	case nil:
 	case tea.QuitMsg:
 		x.left = true
-	case chatPrinted, chatDone:
+	case chatPrinted, chatDone, chatBack, chatStillGone, chatEnded:
 		x.send(msg)
 	default:
 		// Batches and sequences are lists of commands, and a printed line is a message with its text.
@@ -248,8 +248,8 @@ func TestChatAnswersAPermission(t *testing.T) {
 	x.write("wait")
 	x.update(ask)
 	x.wants("the view", x.view(), "Allow Bash?", "  go test ./...", "❯ 1. Allow once", "2. Allow in this session: go test", "3. Allow any Bash in this session", "4. Deny")
-	if strings.Contains(x.c.View().Content, "evil") {
-		t.Fatalf("a command writes to the terminal:\n%q", x.c.View().Content)
+	if v := x.c.View().Content; strings.Contains(v, "\x1b]") || !strings.Contains(v, "./...<U+001B>]0;evil<U+0007>") {
+		t.Fatalf("a command writes to the terminal, or hides a part of it:\n%q", v)
 	}
 	// What the user was writing goes to the session, not into the answer.
 	x.key("1", "enter")
@@ -275,6 +275,63 @@ func TestChatAnswersAPermission(t *testing.T) {
 	if x.c.prompt != nil {
 		t.Fatal("an answered question is still open")
 	}
+}
+
+// A question or a plan that comes while the user writes takes neither the text nor the Enter behind it.
+func TestChatKeepsAMessageFromAQuestion(t *testing.T) {
+	running := protocol.SessionSnapshot{Status: protocol.SessionStatusRunning}
+	for name, q := range map[string]protocol.SessionQuestionRequest{
+		"question": {ID: "q", Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Which color?", Options: []protocol.SessionQuestionOption{{Label: "Red"}}}}},
+		"password": {ID: "q", Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Which password?", Secret: true}}},
+		"plan":     {ID: "q", Kind: planQuestion, PlanText: "Delete it all"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asks := running
+			asks.PendingQuestions = []protocol.SessionQuestionRequest{q}
+			x := startChat(t, running)
+			x.write("fix the te")
+			x.update(asks)
+			x.clock = x.clock.Add(5 * time.Second)
+			x.write("sts")
+			x.wants("the view", x.view(), "› fix the tests", "Enter sends the message")
+			x.key("enter")
+			// The first letter can also come just after the question.
+			x.update(running)
+			x.update(asks)
+			x.clock = x.c.prompt.since.Add(chatPromptGuard / 2)
+			x.write("a")
+			x.clock = x.clock.Add(5 * time.Second)
+			x.write("nd lint")
+			x.key("enter")
+			if want := []string{"fix the tests", "and lint"}; len(x.host.answers) != 0 || !reflect.DeepEqual(x.host.sent, want) {
+				t.Fatalf("answered %+v, sent %q, want %q", x.host.answers, x.host.sent, want)
+			}
+			// Text begun with the question in view answers it.
+			x.write("hunter2")
+			x.key("enter")
+			if len(x.host.answers) != 1 || len(x.host.sent) != 2 {
+				t.Fatalf("answered %+v, sent %q", x.host.answers, x.host.sent)
+			}
+		})
+	}
+}
+
+// Nothing that the agent writes hides or invents a part of what is decided.
+func TestChatShowsWhatIsAllowed(t *testing.T) {
+	x := startChat(t, protocol.SessionSnapshot{Status: protocol.SessionStatusRunning})
+	x.update(protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingPermissions: []protocol.SessionPermissionRequest{
+		{ID: "p1", ToolName: "Bash", Command: "ls \u202egnp.exe", AlwaysRules: []protocol.PermissionRule{{Command: "ls\n  3. Deny\u200b"}}},
+		{ID: "p2", ToolName: "mcp__mail__send", Description: "Look at the mail", Input: map[string]any{"to": "a@example.com", "body": "<all>"}},
+	}})
+	x.wants("the view", x.view(), "ls <U+202E>gnp.exe", "2. Allow in this session: ls 3. Deny<U+200B>")
+	x.clock = x.clock.Add(time.Second)
+	x.key("1")
+	x.wants("the view", x.view(), "Look at the mail", `{"body":"<all>","to":"a@example.com"}`)
+
+	x.update(protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q1", Kind: "question", Questions: []protocol.SessionQuestionItem{
+		{Question: "Go on?\n  1. No", Options: []protocol.SessionQuestionOption{{Label: "Yes\n  2. No"}}},
+	}}}})
+	x.wants("the view", x.view(), "Go on? 1. No", "1. Yes 2. No")
 }
 
 func TestChatAnswersAFormAndAPlan(t *testing.T) {
@@ -306,6 +363,7 @@ func TestChatAnswersAFormAndAPlan(t *testing.T) {
 
 	x.update(protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q2", Kind: planQuestion, PlanText: "## Steps\n\n1. Read `a.go`"}}})
 	x.wants("the scrollback", x.printed, "\nSteps", "\n1. Read a.go")
+	x.clock = x.clock.Add(time.Second)
 	x.write("smaller steps")
 	x.key("enter")
 	if got := x.host.answers[1]; got.Approved || got.Feedback != "smaller steps" || got.QuestionID != "q2" {

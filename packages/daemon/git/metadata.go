@@ -4,10 +4,13 @@ package git
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 )
 
 // DiffStat summarizes one changed file for metadata generation prompts.
@@ -37,7 +40,7 @@ func (s *Service) PendingCommitDiff(ctx context.Context, cwd string) (MetadataDi
 		return MetadataDiff{}, err
 	}
 	if len(staged) > 0 {
-		patch, err := runGit(ctx, cwd, append([]string{"diff", "--cached"}, patchFlags...)...)
+		patch, err := metadataPatch(ctx, cwd, append([]string{"diff", "--cached"}, patchFlags...)...)
 		if err != nil {
 			return MetadataDiff{}, err
 		}
@@ -47,7 +50,7 @@ func (s *Service) PendingCommitDiff(ctx context.Context, cwd string) (MetadataDi
 	if err != nil {
 		return MetadataDiff{}, err
 	}
-	patch, err := runGit(ctx, cwd, append([]string{"diff"}, patchFlags...)...)
+	patch, err := metadataPatch(ctx, cwd, append([]string{"diff"}, patchFlags...)...)
 	if err != nil {
 		return MetadataDiff{}, err
 	}
@@ -88,11 +91,22 @@ func (s *Service) BranchDiff(ctx context.Context, cwd, baseRef string) (Metadata
 	if err != nil {
 		return MetadataDiff{}, err
 	}
-	patch, err := runGit(ctx, cwd, append(append([]string{"diff"}, patchFlags...), rangeArgs...)...)
+	patch, err := metadataPatch(ctx, cwd, append(append([]string{"diff"}, patchFlags...), rangeArgs...)...)
 	if err != nil {
 		return MetadataDiff{}, err
 	}
 	return MetadataDiff{Files: files, Patch: patch}, nil
+}
+
+// longPatch stands for changes whose patch is too long to read. The files are listed beside it.
+const longPatch = "[The changes are too long to show here. Only the list of files is complete.]\n"
+
+func metadataPatch(ctx context.Context, cwd string, args ...string) (string, error) {
+	patch, err := runGit(ctx, cwd, args...)
+	if errors.Is(err, gitbin.ErrLongAnswer) {
+		return longPatch, nil
+	}
+	return patch, err
 }
 
 // countAddedLines counts "+" lines inside the hunks of a unified patch, skipping the "+++" file header.

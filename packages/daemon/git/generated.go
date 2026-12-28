@@ -66,9 +66,9 @@ func generatedAttributes(ctx context.Context, cwd string, paths []string) map[st
 	cmd := gitbin.Command(ctx, "check-attr", "-z", "--stdin", "linguist-generated", "linguist-vendored")
 	cmd.Dir = cwd
 	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	if err := cmd.Run(); err != nil {
+	stdout := gitbin.NewAnswer(maxGitAnswer)
+	cmd.Stdout = stdout
+	if err := stdout.Err(cmd.Run()); err != nil {
 		return nil
 	}
 	return parseCheckAttrZ(stdout.String())

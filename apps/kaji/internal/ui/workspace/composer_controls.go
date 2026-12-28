@@ -18,6 +18,32 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// BotRecipient is shared by the task bar and the first turn in an existing checkout.
+func BotRecipient(cx *core.Scope, app *state.AppState, id string) core.Node {
+	colors := ui.ColorsOf(cx)
+	name := func() string {
+		if b := app.Bots.SessionBot(); b != nil {
+			return b.Name
+		}
+		return locales.BotsSettingsPrimaryBot(cx)
+	}
+	return motion.Menu{TestID: id, LabelFunc: name, Face: motion.MenuFace{
+		TestID:    id + "-face",
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(5, 7), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)},
+		StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+		Children:  []core.Node{theme.Icon(lucide.Bot, 15, colors.Muted), core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)}, theme.Icon(lucide.ChevronDown, 11, colors.Muted)},
+	}, Children: []core.Node{
+		core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+			return motion.MenuItem{
+				TestID: id + "-" + item().Handle, TextFunc: func() string { return item().Name },
+				Disabled: func() bool { return item().Paused },
+				Checked:  func() bool { b := app.Bots.SessionBot(); return b != nil && b.ID == item().ID },
+				OnSelect: func() { app.Home.ChooseBot(item()) },
+			}
+		}),
+	}}
+}
+
 // ComposerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model, thinking effort and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/session-controls) and the profile, all driven by the provider snapshot. room measures the accessory row including the attach button. A custom face replaces the chip.
 func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Points, face *motion.MenuFace) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -94,33 +120,35 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 	profileLabel := func() string {
 		return cmp.Or(app.ComposerProfile(), locales.ComposerModelDefault(cx))
 	}
-	// The submenus name their current choice, so each is rebuilt when its name changes. The names are memos because a provider refresh sets an equal snapshot: rebuilding a submenu gives it a new identity and closes it while it is open. Workaround for https://github.com/nsgo-dev/nsgo/issues/3362.
-	modelText := core.NewMemo(cx, func() string { return locales.ShellSwitchModel(cx, modelLabel()) })
-	modeText := core.NewMemo(cx, func() string {
-		if len(modes()) == 0 {
-			return ""
-		}
-		return locales.ShellSwitchMode(cx, modeLabel())
-	})
-	thinkingText := core.NewMemo(cx, func() string {
-		if len(thinking()) == 0 {
-			return ""
-		}
-		return locales.ShellSwitchThinking(cx, thinkLabel())
-	})
-	profileText := core.NewMemo(cx, func() string {
-		if len(app.ApplicableProfiles()) == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%s: %s", locales.ProfilePickerLabel(cx), profileLabel())
-	})
 	// Keep the full provider and permission in the accessible name even on a split pane.
+	// Keep the nested picker in the configuration menu at every width, including split panes.
+	quickEffort := func() bool { return app.Workbench() && room != nil && room() >= 330 && len(thinking()) > 1 }
+	effortItems := func(prefix string, selectOption func(string)) core.Node {
+		return core.Each(thinking, func(o protocol.AgentSelectOption) string { return o.ID },
+			func(cx *core.Scope, item func() protocol.AgentSelectOption, _ func() int) core.Node {
+				return motion.MenuItem{
+					TestID:   prefix + item().ID,
+					TextFunc: func() string { return item().Label },
+					Checked:  func() bool { return app.ComposerThinking.Get() == item().ID },
+					OnSelect: func() { selectOption(item().ID) },
+				}
+			})
+	}
+	recipient := func() *protocol.Bot {
+		if app.SelectedSessionID.Get() != "" {
+			return nil
+		}
+		return app.Bots.SessionBot()
+	}
 	summary := func(compact bool) string {
 		parts := []string{providerLabel(), modelLabel()}
 		if compact && model() != nil && modelLabel() != "" {
 			parts = parts[1:]
 		}
-		if options := thinking(); len(options) > 1 {
+		if b := recipient(); b != nil {
+			parts = append([]string{b.Name}, parts...)
+		}
+		if options := thinking(); len(options) > 1 && (!compact || !quickEffort()) {
 			cur := app.ComposerThinking.Get()
 			if i := slices.IndexFunc(options, func(o protocol.AgentSelectOption) bool { return o.ID == cur }); i >= 0 {
 				parts = append(parts, options[i].Label)
@@ -197,7 +225,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 			},
 		}
 	}
-	return motion.Menu{
+	config := motion.Menu{
 		TestID: "composer-config",
 		LabelFunc: func() string {
 			if app.Workbench() {
@@ -211,6 +239,16 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
 		Face:         *face,
 		Children: []core.Node{
+			core.Show{When: func() bool { return app.SelectedSessionID.Get() == "" && app.Bots.BotSessions() }, Then: func(cx *core.Scope) core.Node {
+				return core.Group{core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+					return motion.MenuItem{
+						TestID: "composer-bot-" + item().Handle, Icon: lucide.Bot, TextFunc: func() string { return item().Name },
+						Disabled: func() bool { return item().Paused },
+						Checked:  func() bool { b := recipient(); return b != nil && b.ID == item().ID },
+						OnSelect: choose(func() { app.Bots.SessionRecipient.Set(item().ID); app.SelectModel(item().Provider, item().Model) }),
+					}
+				}), ui.MenuSeparator{}}
+			}},
 			core.Each(func() []protocol.ProviderSnapshotEntry {
 				var out []protocol.ProviderSnapshotEntry
 				for _, p := range app.Providers.Get() {
@@ -234,70 +272,64 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 				}),
 			ui.MenuSeparator{},
 
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				return motion.Submenu{
-					TestID: "composer-model",
-					Text:   modelText.Get(),
-					Icon:   lucide.Sparkles,
-					Back:   locales.ShellBack(cx),
-					Children: []core.Node{
-						core.Show{When: func() bool { return len(app.FavoriteModels()) > 0 }, Then: func(cx *core.Scope) core.Node {
-							return core.Group{
-								ui.MenuLabel{Text: locales.ModelFavorites(cx)},
-								core.Each(app.FavoriteModels, state.FavoriteModel.Key, func(cx *core.Scope, item func() state.FavoriteModel, _ func() int) core.Node {
-									f := core.Untracked(cx, item)
-									return motion.MenuItem{
-										TestID:   "composer-favorite-" + f.Model.ID,
-										Icon:     theme.ProviderIcon(cx, f.Provider.Provider, f.Provider.Extends),
-										TextFunc: func() string { return reviewdata.NonEmpty(item().Model.Label, f.Model.ID) },
-										Checked: func() bool {
-											m := model()
-											return app.ComposerProvider.Get() == f.Provider.Provider && m != nil && m.ID == f.Model.ID
-										},
-										OnSelect: choose(func() { app.SelectModel(f.Provider.Provider, f.Model.ID) }),
-									}
-								}),
-								ui.MenuSeparator{},
-							}
-						}},
-						core.Each(func() []protocol.AgentModelDefinition {
-							p := provider()
-							if p == nil {
-								return nil
-							}
-							return state.VisibleModels(*p, app.ComposerModel.Get())
-						}, func(m protocol.AgentModelDefinition) string { return m.ID },
-							func(cx *core.Scope, item func() protocol.AgentModelDefinition, _ func() int) core.Node {
+			motion.Submenu{
+				TestID:   "composer-model",
+				TextFunc: func() string { return locales.ShellSwitchModel(cx, modelLabel()) },
+				Icon:     lucide.Sparkles,
+				Back:     locales.ShellBack(cx),
+				Children: []core.Node{
+					core.Show{When: func() bool { return len(app.FavoriteModels()) > 0 }, Then: func(cx *core.Scope) core.Node {
+						return core.Group{
+							ui.MenuLabel{Text: locales.ModelFavorites(cx)},
+							core.Each(app.FavoriteModels, state.FavoriteModel.Key, func(cx *core.Scope, item func() state.FavoriteModel, _ func() int) core.Node {
+								f := core.Untracked(cx, item)
 								return motion.MenuItem{
-									TestID:   "composer-model-" + item().ID,
-									TextFunc: func() string { return item().Label },
+									TestID:   "composer-favorite-" + f.Model.ID,
+									Icon:     theme.ProviderIcon(cx, f.Provider.Provider, f.Provider.Extends),
+									TextFunc: func() string { return reviewdata.NonEmpty(item().Model.Label, f.Model.ID) },
 									Checked: func() bool {
 										m := model()
-										return m != nil && m.ID == item().ID
+										return app.ComposerProvider.Get() == f.Provider.Provider && m != nil && m.ID == f.Model.ID
 									},
-									OnSelect: choose(func() { app.SelectComposerModel(item().ID) }),
+									OnSelect: choose(func() { app.SelectModel(f.Provider.Provider, f.Model.ID) }),
 								}
 							}),
-						ui.MenuSeparator{},
-						motion.MenuItem{
-							TestID:   "composer-model-browser",
-							TextFunc: func() string { return locales.ModelBrowserTitle(cx) + "…" },
-							OnSelect: choose(func() { app.ModelBrowserOpen.Set(true) }),
-						},
+							ui.MenuSeparator{},
+						}
+					}},
+					core.Each(func() []protocol.AgentModelDefinition {
+						p := provider()
+						if p == nil {
+							return nil
+						}
+						return state.VisibleModels(*p, app.ComposerModel.Get())
+					}, func(m protocol.AgentModelDefinition) string { return m.ID },
+						func(cx *core.Scope, item func() protocol.AgentModelDefinition, _ func() int) core.Node {
+							return motion.MenuItem{
+								TestID:   "composer-model-" + item().ID,
+								TextFunc: func() string { return item().Label },
+								Checked: func() bool {
+									m := model()
+									return m != nil && m.ID == item().ID
+								},
+								OnSelect: choose(func() { app.SelectComposerModel(item().ID) }),
+							}
+						}),
+					ui.MenuSeparator{},
+					motion.MenuItem{
+						TestID:   "composer-model-browser",
+						TextFunc: func() string { return locales.ModelBrowserTitle(cx) + "…" },
+						OnSelect: choose(func() { app.ModelBrowserOpen.Set(true) }),
 					},
-				}
-			}),
+				},
+			},
 
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				text := modeText.Get()
-				if text == "" {
-					return core.Group{}
-				}
+			core.Show{When: func() bool { return len(modes()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return motion.Submenu{
-					TestID: "composer-mode",
-					Text:   text,
-					Icon:   lucide.Shield,
-					Back:   locales.ShellBack(cx),
+					TestID:   "composer-mode",
+					TextFunc: func() string { return locales.ShellSwitchMode(cx, modeLabel()) },
+					Icon:     lucide.Shield,
+					Back:     locales.ShellBack(cx),
 					Children: []core.Node{
 						core.Each(modes, func(m protocol.SessionMode) string { return m.ID },
 							func(cx *core.Scope, item func() protocol.SessionMode, _ func() int) core.Node {
@@ -311,33 +343,21 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 							}),
 					},
 				}
-			}),
+			}},
 
 			allowedMenu(cx, app, choose),
 
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				text := thinkingText.Get()
-				if text == "" {
-					return core.Group{}
-				}
+			core.Show{When: func() bool { return len(thinking()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return motion.Submenu{
-					TestID: "composer-thinking",
-					Text:   text,
-					Icon:   lucide.Brain,
-					Back:   locales.ShellBack(cx),
+					TestID:   "composer-thinking",
+					TextFunc: func() string { return locales.ShellSwitchThinking(cx, thinkLabel()) },
+					Icon:     lucide.Brain,
+					Back:     locales.ShellBack(cx),
 					Children: []core.Node{
-						core.Each(thinking, func(o protocol.AgentSelectOption) string { return o.ID },
-							func(cx *core.Scope, item func() protocol.AgentSelectOption, _ func() int) core.Node {
-								return motion.MenuItem{
-									TestID:   "composer-thinking-" + item().ID,
-									TextFunc: func() string { return item().Label },
-									Checked:  func() bool { return app.ComposerThinking.Get() == item().ID },
-									OnSelect: choose(func() { app.SelectComposerThinking(item().ID) }),
-								}
-							}),
+						effortItems("composer-thinking-", func(id string) { open.Set(false); app.SelectComposerThinking(id) }),
 					},
 				}
-			}),
+			}},
 
 			subagentModelMenu(cx, app, choose),
 
@@ -368,16 +388,12 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 					}
 				}),
 
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				text := profileText.Get()
-				if text == "" {
-					return core.Group{}
-				}
+			core.Show{When: func() bool { return len(app.ApplicableProfiles()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return motion.Submenu{
-					TestID: "composer-profile",
-					Text:   text,
-					Icon:   lucide.UserCheck,
-					Back:   locales.ShellBack(cx),
+					TestID:   "composer-profile",
+					TextFunc: func() string { return fmt.Sprintf("%s: %s", locales.ProfilePickerLabel(cx), profileLabel()) },
+					Icon:     lucide.UserCheck,
+					Back:     locales.ShellBack(cx),
 					Children: []core.Node{
 						core.Show{
 							// An existing session keeps the instructions it was created with, so only a new one can go without a profile.
@@ -402,9 +418,31 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 							}),
 					},
 				}
-			}),
+			}},
 		},
 	}
+	if !app.Workbench() {
+		return config
+	}
+	return core.Group{config, core.Show{When: quickEffort, Then: func(cx *core.Scope) core.Node {
+		shown := core.NewSignal(cx, false)
+		return motion.Menu{
+			TestID: "composer-effort", Placement: core.PlaceTop,
+			Open: shown.Get, OnOpenChange: func(v bool, _ base.Reason) { shown.Set(v) },
+			LabelFunc: func() string { return locales.ShellSwitchThinking(cx, thinkLabel()) },
+			Face: motion.MenuFace{
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 7), CornerRadius: 6, FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+				Children: []core.Node{
+					theme.Icon(lucide.Brain, 14, colors.Muted),
+					core.Text{ContentFunc: thinkLabel, MaxLines: 1, Style: core.Style{MaxWidth: core.Pt(78), FontSize: 12, FontWeight: ui.Medium}, StyleFunc: theme.Colored(colors.Text)},
+					theme.Icon(lucide.ChevronDown, 11, colors.Muted),
+				},
+			},
+			Children: []core.Node{effortItems("composer-effort-", func(id string) { shown.Set(false); app.SelectComposerThinking(id) })},
+		}
+	}}}
+
 }
 
 // subagentModelLabel names what subagents run, "" while they run what their creator runs (tracked).
@@ -513,46 +551,38 @@ func composerSelectControl(cx *core.Scope, app *state.AppState, item func() prot
 		}
 		return ""
 	}
-	// A memo, like the config menu's submenus: rebuilding the submenu on an equal provider snapshot would close it.
-	type face struct{ key, text, icon string }
-	trigger := core.NewMemo(cx, func() face {
-		c := item()
-		text := c.Label
-		cur := current()
-		for _, ch := range c.Choices {
-			if ch.Value == cur {
-				text = fmt.Sprintf("%s: %s", c.Label, ch.Label)
+	return motion.Submenu{
+		TestID: "composer-option-" + core.Untracked(cx, item).Key,
+		TextFunc: func() string {
+			c, cur := item(), current()
+			for _, ch := range c.Choices {
+				if ch.Value == cur {
+					return fmt.Sprintf("%s: %s", c.Label, ch.Label)
+				}
 			}
-		}
-		return face{key: c.Key, text: text, icon: c.Icon}
-	})
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		f := trigger.Get()
-		return motion.Submenu{
-			TestID: "composer-option-" + f.key,
-			Text:   f.text,
-			Icon:   controlIcon(f.icon),
-			Back:   locales.ShellBack(cx),
-			Children: []core.Node{
-				core.Each(func() []protocol.AgentOptionChoice { return item().Choices }, func(ch protocol.AgentOptionChoice) string { return ch.Value },
-					func(cx *core.Scope, choice func() protocol.AgentOptionChoice, _ func() int) core.Node {
-						return motion.MenuItem{
-							TestID:   "composer-option-" + item().Key + "-" + choice().Value,
-							TextFunc: func() string { return choice().Label },
-							Checked:  func() bool { return current() == choice().Value },
-							OnSelect: func() {
-								open.Set(false)
-								if d, ok := item().DefaultValue.(string); ok && d == choice().Value {
-									app.SetComposerOption(item().Key, nil)
-									return
-								}
-								app.SetComposerOption(item().Key, choice().Value)
-							},
-						}
-					}),
-			},
-		}
-	})
+			return c.Label
+		},
+		Icon: func() *core.SVG { return controlIcon(item().Icon)() },
+		Back: locales.ShellBack(cx),
+		Children: []core.Node{
+			core.Each(func() []protocol.AgentOptionChoice { return item().Choices }, func(ch protocol.AgentOptionChoice) string { return ch.Value },
+				func(cx *core.Scope, choice func() protocol.AgentOptionChoice, _ func() int) core.Node {
+					return motion.MenuItem{
+						TestID:   "composer-option-" + item().Key + "-" + choice().Value,
+						TextFunc: func() string { return choice().Label },
+						Checked:  func() bool { return current() == choice().Value },
+						OnSelect: func() {
+							open.Set(false)
+							if d, ok := item().DefaultValue.(string); ok && d == choice().Value {
+								app.SetComposerOption(item().Key, nil)
+								return
+							}
+							app.SetComposerOption(item().Key, choice().Value)
+						},
+					}
+				}),
+		},
+	}
 }
 
 // controlIcon maps a provider control's icon name (Paseo uses lucide names) to an icon.
@@ -584,23 +614,18 @@ func allowedMenu(cx *core.Scope, app *state.AppState, choose func(func()) func()
 		}
 		return strings.Join(strings.Fields(r.Command), " ")
 	}
-	// The name is a memo for the same reason as those of the submenus above.
-	text := core.NewMemo(cx, func() string {
-		var names []string
-		for _, r := range rules() {
-			names = append(names, name(cx, r))
-		}
-		return strings.Join(names, ", ")
-	})
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		if text.Get() == "" {
-			return core.Group{}
-		}
+	return core.Show{When: func() bool { return len(rules()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return motion.Submenu{
 			TestID: "composer-allowed",
-			Text:   locales.ComposerAllowed(cx, ClipLabel(text.Get(), 40)),
-			Icon:   lucide.ShieldCheck,
-			Back:   locales.ShellBack(cx),
+			TextFunc: func() string {
+				var names []string
+				for _, r := range rules() {
+					names = append(names, name(cx, r))
+				}
+				return locales.ComposerAllowed(cx, ClipLabel(strings.Join(names, ", "), 40))
+			},
+			Icon: lucide.ShieldCheck,
+			Back: locales.ShellBack(cx),
 			Children: []core.Node{
 				core.Each(rules, func(r protocol.PermissionRule) string { return r.ID },
 					func(cx *core.Scope, item func() protocol.PermissionRule, _ func() int) core.Node {
@@ -613,7 +638,7 @@ func allowedMenu(cx *core.Scope, app *state.AppState, choose func(func()) func()
 					}),
 			},
 		}
-	})
+	}}
 }
 
 // ClipLabel shortens a command or name of any length to n characters for a button or menu row.

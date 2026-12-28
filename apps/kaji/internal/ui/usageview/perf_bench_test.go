@@ -331,3 +331,42 @@ func TestPass10UsageEqualParity(t *testing.T) {
 		t.Errorf("equalResourceGroup(diff) = %v, want %v", got, want)
 	}
 }
+
+var benchHistory365 = buildBenchHistoryView(365)
+
+func BenchmarkHistoryCalendar365Days(b *testing.B) {
+	bars := historyBars(benchHistory365)
+	b.ReportAllocs()
+	b.ResetTimer()
+	var ws []historyWeek
+	var ms []historyMonth
+	for range b.N {
+		ws = historyWeeks(bars, 0)
+		ms = historyMonths(ws)
+	}
+	if len(ws) == 0 || len(ms) == 0 {
+		b.Fatal("empty calendar")
+	}
+}
+
+func BenchmarkHistoryTotal90Days(b *testing.B) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	b.Cleanup(cx.Dispose)
+	s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	s.Resources.History.View.Set(benchHistory90)
+	total := HistoryTotal(cx, s)
+	_ = total.Get()
+	alt := &state.UsageHistoryView{Starts: benchHistory90.Starts, History: benchHistory90.History}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		if i%2 == 0 {
+			s.Resources.History.View.Set(alt)
+		} else {
+			s.Resources.History.View.Set(benchHistory90)
+		}
+		if total.Get().Turns == 0 {
+			b.Fatal("expected turns")
+		}
+	}
+}

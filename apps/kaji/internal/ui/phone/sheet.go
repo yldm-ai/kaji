@@ -25,6 +25,8 @@ type Sheet struct {
 
 func (s Sheet) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
+	drawHeaders(cx)
+	countSheet(cx, s.Open)
 	kids := s.Children
 	if !s.NoTitle {
 		title := core.Style{MinHeight: core.Pt(Target), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, Inset), FlexShrink: core.NoShrink}
@@ -44,7 +46,7 @@ func (s Sheet) Render(cx *core.Scope) core.Node {
 	} else {
 		content = sheetScroll(cx, kids)
 	}
-	return ui.Sheet{TestID: s.TestID, Open: s.Open, OnClose: s.OnClose, CloseOnSwipe: true, LabelFunc: s.Title, Style: style, Children: []core.Node{content}}
+	return ui.Sheet{TestID: s.TestID, Open: s.Open, OnClose: s.OnClose, CloseOnSwipe: true, LabelFunc: s.Title, Style: style, StyleFunc: func() core.Style { return SheetStyle(cx, colors) }, Children: []core.Node{content}}
 }
 
 // sheetScroll scrolls what a sheet holds once that is higher than the sheet. While all of it fits, nothing in it moves.

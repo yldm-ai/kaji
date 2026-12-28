@@ -70,6 +70,13 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgAccessMCPClientCreateReq,
 		protocol.MsgAccessInviteRevokeReq,
 	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleToolHooksRPC(c, sm)
+	},
+		protocol.MsgToolHooksListReq,
+		protocol.MsgToolHooksSaveReq,
+		protocol.MsgToolHooksDeleteReq,
+	)
 
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleTimelineSyncRPC(ctx, c, sm)
@@ -87,6 +94,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgClearSessionAttentionReq,
 		protocol.MsgWorkspaceClearAttentionReq,
 		protocol.MsgWorkspaceSnoozeReq,
+		protocol.MsgWorkspaceDoneSetReq,
 		protocol.MsgWorkspaceMarkUnreadReq,
 	)
 
@@ -330,6 +338,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgBotUpdateReq,
 		protocol.MsgBotDeleteReq,
 		protocol.MsgBotSetPrimaryReq,
+		protocol.MsgBotOrderReq,
 		protocol.MsgBotTemplatesReq,
 		protocol.MsgBotChatReq,
 		protocol.MsgStudioPackageReq,
@@ -392,6 +401,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgPromptListReq,
 		protocol.MsgPromptUpsertReq,
 		protocol.MsgPromptDeleteReq,
+		protocol.MsgPromptOrderReq,
 		protocol.MsgPromptRenderReq,
 		protocol.MsgPromptRunReq,
 	)
@@ -442,6 +452,16 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSecretListReq,
 		protocol.MsgSecretSetReq,
 		protocol.MsgSecretDeleteReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSharedPagesRPC(ctx, c, sm)
+	},
+		protocol.MsgSharedPageListReq,
+		protocol.MsgSharedPageServerReq,
+		protocol.MsgSharedPagePrepareReq,
+		protocol.MsgSharedPageShareReq,
+		protocol.MsgSharedPageChangeReq,
+		protocol.MsgSharedPageStopReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleMcpServersRPC(ctx, c, sm)
@@ -604,6 +624,13 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSessionTitleRegenerateReq,
 		protocol.MsgWorkspaceTitleRegenerateReq,
 	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleTopicRPC(ctx, c, sm)
+	},
+		protocol.MsgWorkspaceTopicSetReq,
+		protocol.MsgWorkspaceTopicRenameReq,
+		protocol.MsgWorkspaceTopicSortReq,
+	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleRuleProposalRPC(c, sm)
 	},
@@ -688,6 +715,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgNodeCredentialsListReq,
 		protocol.MsgNodeCredentialsPrepareReq,
 		protocol.MsgNodeCredentialsInstallReq,
+		protocol.MsgNodeCredentialsQuotaReq,
 		protocol.MsgNodeCredentialsClearReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
@@ -711,6 +739,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgTaskListReq,
 		protocol.MsgTaskGetReq,
 		protocol.MsgTaskAcceptReq,
+		protocol.MsgTaskArchiveReq,
 		protocol.MsgTaskSyncReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {

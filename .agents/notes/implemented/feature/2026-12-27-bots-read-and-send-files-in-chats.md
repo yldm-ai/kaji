@@ -15,6 +15,7 @@ A bot in Telegram, Discord, Feishu, Lark or DingTalk answered every photo, file 
 - Messengers record Ogg Opus, which whisper.cpp does not read, so it is decoded to WAV first, with at most 15 minutes.
 - A bot sends a file by saving it in `outbox/` and linking it in its answer. Only this folder is read, through `os.Root`, so neither `..` nor a symlink leads out of it. A text that holds a saved secret stays, because the same secret in words would be masked. The person reads what could not be sent.
 - A session that answers in a chat is told that its answer is read there, where files come from, and to send only what was asked for.
+- It is also told that a visual or a made picture is shown only in Kaji. For somebody in the chat it saves the visual as an HTML file with its own colors, or as a picture, and links that. Kaji does not send visuals by itself: a page needs the colors of Kaji, and a chat shows no HTML.
 
 ## Alternatives considered
 

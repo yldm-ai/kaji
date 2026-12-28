@@ -3,6 +3,7 @@
 package thread
 
 import (
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -42,6 +43,42 @@ func TestBrowserTabOfAnotherComputerHasNoWebView(t *testing.T) {
 	away(false)
 	if len(s.QueryMounted(webView)) != 1 {
 		t.Fatal("the page did not come back")
+	}
+}
+
+// TestSideButtonsOfAMouseTurnThePagesOfASite clicks them on the page, which is in a view that would take them for the app's own way back.
+func TestSideButtonsOfAMouseTurnThePagesOfASite(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("WebView2 takes these buttons itself")
+	}
+	var id string
+	left := 0
+	s, _ := startLive(t, nil, func(cx *core.Scope, app *state.AppState) core.Node {
+		id = app.Browser.OpenTab("w1", "https://example.com/", true, false).ID
+		return core.View{OnAuxClick: func(core.AuxClickEvent) { left++ }, Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+			workspace.BrowserTabLayer(cx, app, id, workspace.BrowserTabLayerHooks{Visible: func() bool { return true }, OnMessage: func(string) {}, OnLoad: func() {}}),
+		}}
+	})
+	webView := "id:browser-webview-" + id
+	s.WaitFor(webView, 3*time.Second)
+	click := func(button core.MouseButton) {
+		s.MouseDown(webView, button)
+		s.MouseUp(webView, button)
+	}
+	click(core.MouseButtonBack)
+	click(core.MouseButtonForward)
+	var turned []nsgotest.WebCommandKind
+	for _, c := range s.Find(webView).WebCommands {
+		if c.Command == nsgotest.WebGoBack || c.Command == nsgotest.WebGoForward {
+			turned = append(turned, c.Command)
+		}
+	}
+	if !slices.Equal(turned, []nsgotest.WebCommandKind{nsgotest.WebGoBack, nsgotest.WebGoForward}) || left != 0 {
+		t.Fatalf("the page was turned %v, and the app heard %d clicks", turned, left)
+	}
+	click(core.MouseButtonMiddle)
+	if left != 1 {
+		t.Fatalf("the middle button did not go on to the app: %d clicks", left)
 	}
 }
 

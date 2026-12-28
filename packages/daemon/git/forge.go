@@ -3,7 +3,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -174,6 +174,44 @@ func (r ghStatusRollup) checks() []protocol.CICheck {
 	return out
 }
 
+// ghReviewFields are the gh fields of ghReview.
+const ghReviewFields = "reviewDecision,latestReviews,additions,deletions,changedFiles"
+
+// ghReview is what gh reports about the reviews and the size of a pull request.
+type ghReview struct {
+	ReviewDecision string `json:"reviewDecision"`
+	// LatestReviews has the last review of each reviewer.
+	LatestReviews []struct {
+		State             string `json:"state"`
+		AuthorAssociation string `json:"authorAssociation"`
+	} `json:"latestReviews"`
+	Additions    int `json:"additions"`
+	Deletions    int `json:"deletions"`
+	ChangedFiles int `json:"changedFiles"`
+}
+
+func (r ghReview) fill(pr *protocol.PullRequestInfo) {
+	pr.ReviewDecision = strings.ToLower(r.ReviewDecision)
+	// GitHub decides nothing where the base branch requires no review. The reviews of those who belong to the repository still say it.
+	if pr.ReviewDecision == "" {
+		for _, review := range r.LatestReviews {
+			switch review.AuthorAssociation {
+			case "OWNER", "MEMBER", "COLLABORATOR":
+			default:
+				continue
+			}
+			if review.State == "CHANGES_REQUESTED" {
+				pr.ReviewDecision = "changes_requested"
+				break
+			}
+			if review.State == "APPROVED" {
+				pr.ReviewDecision = "approved"
+			}
+		}
+	}
+	pr.Additions, pr.Deletions, pr.ChangedFiles = r.Additions, r.Deletions, r.ChangedFiles
+}
+
 // ListGitHubPRs lists GitHub pull requests for cwd via `gh pr list`.
 func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]protocol.PullRequestInfo, error) {
 	if _, err := exec.LookPath("gh"); err != nil {
@@ -185,11 +223,11 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 	tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := forgeCommand(tctx, "gh", "pr", "list", "--state", state, "--limit", "30",
-		"--json", "number,title,body,state,url,isDraft,headRefName,baseRefName,author,updatedAt,statusCheckRollup")
+		"--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,updatedAt,statusCheckRollup,mergeable,mergeStateStatus,"+ghReviewFields)
 	cmd.Dir = cwd
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	if err := runForgeCommand(tctx, cmd); err != nil {
+	stdout := gitbin.NewAnswer(maxForgeAnswer)
+	cmd.Stdout = stdout
+	if err := stdout.Err(runForgeCommand(tctx, cmd)); err != nil {
 		return nil, fmt.Errorf("gh pr list: %w", err)
 	}
 	var raw []struct {
@@ -200,12 +238,16 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 		URL         string    `json:"url"`
 		IsDraft     bool      `json:"isDraft"`
 		HeadRefName string    `json:"headRefName"`
+		HeadRefOid  string    `json:"headRefOid"`
 		BaseRefName string    `json:"baseRefName"`
 		UpdatedAt   time.Time `json:"updatedAt"`
 		Author      struct {
 			Login string `json:"login"`
 		} `json:"author"`
+		Mergeable         string         `json:"mergeable"`
+		MergeStateStatus  string         `json:"mergeStateStatus"`
 		StatusCheckRollup ghStatusRollup `json:"statusCheckRollup"`
+		ghReview
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &raw); err != nil {
 		return nil, err
@@ -223,8 +265,12 @@ func (s *Service) ListGitHubPRs(ctx context.Context, cwd, state string) ([]proto
 			BaseBranch: r.BaseRefName,
 			Draft:      r.IsDraft,
 			UpdatedAt:  r.UpdatedAt,
+			HeadSHA:    r.HeadRefOid,
+			Mergeable:  githubMergeable(r.Mergeable),
 		}
+		pr.MergeStateStatus = r.MergeStateStatus
 		pr.Checks = r.StatusCheckRollup.checks()
+		r.ghReview.fill(&pr)
 		res = append(res, pr)
 	}
 	return res, nil
@@ -279,7 +325,7 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 	if number > 0 {
 		args = append(args, strconv.Itoa(number))
 	}
-	args = append(args, "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,author,statusCheckRollup,mergedAt")
+	args = append(args, "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,autoMergeRequest,author,statusCheckRollup,mergedAt,updatedAt,"+ghReviewFields)
 	out, err := runGHTimeout(ctx, cwd, 8*time.Second, args...)
 	if err != nil {
 		return nil, err
@@ -292,6 +338,7 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 		URL              string     `json:"url"`
 		IsDraft          bool       `json:"isDraft"`
 		MergedAt         *time.Time `json:"mergedAt"`
+		UpdatedAt        *time.Time `json:"updatedAt"`
 		HeadRefName      string     `json:"headRefName"`
 		HeadRefOid       string     `json:"headRefOid"`
 		BaseRefName      string     `json:"baseRefName"`
@@ -302,6 +349,7 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 			Login string `json:"login"`
 		} `json:"author"`
 		StatusCheckRollup ghStatusRollup `json:"statusCheckRollup"`
+		ghReview
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, err
@@ -323,6 +371,10 @@ func (s *Service) PRChecks(ctx context.Context, cwd string, number int) (*protoc
 		AutoMerge:        raw.AutoMergeRequest != nil,
 		UpdatedAt:        time.Now().UTC(),
 	}
+	if raw.UpdatedAt != nil {
+		pr.UpdatedAt = *raw.UpdatedAt
+	}
 	pr.Checks = raw.StatusCheckRollup.checks()
+	raw.ghReview.fill(pr)
 	return pr, nil
 }

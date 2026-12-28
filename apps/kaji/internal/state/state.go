@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"path/filepath"
@@ -53,6 +54,8 @@ const (
 	// NavBotHub shows the Orca Bots workspace or Bot Group screen.
 	NavBotHub   NavSection = "bot_hub"
 	NavProjects NavSection = "projects"
+	// NavPulls lists the open change requests of every project (PullsState). Only Kaji Desktop has it.
+	NavPulls NavSection = "pull_requests"
 	// NavAutomations holds the schedules and the workflows, on the tab AutomationsTab names.
 	NavAutomations NavSection = "automations"
 	// NavSessions, NavSchedules, NavWorkflows, NavUsage and NavPlugins are former destinations, kept as aliases a saved destination is read through (MigrateActiveNav).
@@ -156,9 +159,11 @@ type BootOptions struct {
 	LocalListenAddr   string
 	SeedDemo          bool
 	InitialAppearance string           // optional override: "light" | "dark"
+	SafeStart         bool             // a phone connects to no computer by itself and leaves what it keeps on the device alone, after starts that broke (StartGuard)
 	SkipFirstRun      bool             // never open onboarding or the what's-new sheet (tests and secondary windows)
 	Tailnet           *tailnet.Node    // a secondary window shares the first window's node: two nodes cannot run on one saved identity
 	CacheViewedFiles  bool             // keep viewed files for offline reading on a desktop build too; phones always do
+	ConversationsDir  string           // where a desktop build keeps the lists and the last messages of each computer too, "" for nowhere (PhoneCopyState)
 	Cloudflare        *CloudflareLogin // a secondary window shares the first window's, so signing out in one signs out in all
 	CloudflareHTTP    *http.Client     // sends the requests to Cloudflare, for tests that answer them in the process
 	// OpenCallSound stands in for the microphone and the speakers of voice calls, for tests on a platform, where nsgotest opens the real ones.
@@ -175,8 +180,12 @@ type AppState struct {
 	Toasts              *ui.Toaster
 	opts                BootOptions
 	workbench           bool // Workbench
+	closedSessionTabs   *core.Signal[map[sessionTabKey]bool]
+	sessionTabs         *core.Signal[[]string] // SetSessionTabs
+	tabCloses           *core.Memo[bool]       // CanCloseShown, without a split
 	Tailnet             *tailnet.Node
 	entries             fleetEntriesState
+	resumeTailnet       func()                  // starts the Tailscale node the user signed in, once
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
 
 	// Lifecycle controls the local daemon process, its logs and the CLI install.
@@ -225,7 +234,7 @@ type AppState struct {
 	navBeforeSettings NavSection
 	// NavPref remembers the last destination for the next launch (LandingNav).
 	NavPref *core.Persisted[string]
-	// AutomationsTab is the Automations tab that shows (AutomationsSchedules, AutomationsWorkflows), ProjectsTab the Projects one (ProjectsTabList, ProjectsTabCleanup, ProjectsTabArchived).
+	// AutomationsTab is the Automations tab that shows (AutomationsSchedules, AutomationsWorkflows, AutomationsResults), ProjectsTab the Projects one (ProjectsTabList, ProjectsTabCleanup, ProjectsTabArchived).
 	AutomationsTab   *core.Signal[string]
 	ProjectsTab      *core.Signal[string]
 	SidebarOpen      *core.Signal[bool]
@@ -247,7 +256,9 @@ type AppState struct {
 	PairDialogOpen   *core.Signal[bool]
 	NewScheduleOpen  *core.Signal[bool]
 	ArchiveConfirmWS *core.Signal[*protocol.Workspace]
-	SettingsSection  *core.Signal[string]
+	// SignInLink is the pressed link the user is asked about before it opens; nil closes the question (OpenSignIn).
+	SignInLink      *core.Signal[*SignInLink]
+	SettingsSection *core.Signal[string]
 	// SettingsHighlight is the setting (SettingsIndex) OpenSetting brought into view, highlighted for a moment; "" for none.
 	SettingsHighlight *core.Signal[string]
 	// stopSettingHighlight stops the timer that ends the highlight.
@@ -313,6 +324,8 @@ type AppState struct {
 	hubHostPushes int
 	// hubRefreshes counts the calls of refreshTunnelsAndHub, and hubRefreshed is the latest of them whose lists were applied.
 	hubRefreshes, hubRefreshed uint64
+	// entryLinks are the computers that the one the active host is reached through is linked to, nil while the app is connected directly (linkedHosts).
+	entryLinks *core.Signal[[]protocol.ConnectedHost]
 
 	providerPushes int
 
@@ -346,6 +359,8 @@ type AppState struct {
 	ComposerOptions    *core.Signal[map[string]any] // provider option controls (Claude Fast, Codex Speed/Plan, ...)
 	PendingAttachments *core.Signal[[]protocol.SessionAttachment]
 	VoiceRecording     *core.Signal[bool]
+	// draftChosen is set once the user has picked something for the new session's draft, which news from the host then leave alone (followProjectAgent).
+	draftChosen bool
 	// Chat holds per-session composer drafts, create-session preferences and chat display settings.
 	Chat         *ChatUXState
 	designs      map[designKey]*DesignDraft
@@ -360,6 +375,8 @@ type AppState struct {
 	Shares *ShareInState
 	// ViewedFiles keeps files opened on a phone for reading while the host is unreachable (file_cache.go).
 	ViewedFiles *FileCacheState
+	// PhoneCopy keeps the lists and the last messages of each computer on a phone for the time it is unreachable (phone_copy.go).
+	PhoneCopy *PhoneCopyState
 	// GitRecovery hands failed commits, rejected pushes and conflicts to a session (see git_recovery.go).
 	GitRecovery *GitRecoveryState
 	// Ship holds the Ship primary action's runs and the dialogs it opens (see ship.go and ship_run.go).
@@ -430,6 +447,8 @@ type AppState struct {
 	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
 	FocusedTerminalID *core.Signal[string]
 	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
+	// ScheduleResults has what came of the runs of all schedules.
+	ScheduleResults *ScheduleResultsState
 	// ScheduleRuntime is the active host's live schedule run state (see schedule_runtime.go).
 	ScheduleRuntime *core.Signal[protocol.ScheduleRuntimeSnapshot]
 
@@ -441,6 +460,8 @@ type AppState struct {
 	Kept *KeptTexts
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// SharedPages holds the visuals the active host shares as public pages.
+	SharedPages *SharedPagesState
 	// Documents remembers the page each document was left at.
 	Documents *DocumentPlaces
 	// Boards holds the Kanban boards that dispatch cards to their own workspaces and sessions.
@@ -454,6 +475,8 @@ type AppState struct {
 	StudioCompany *StudioCompanyState
 	// Reviews holds the review session runs of the workspaces opened.
 	Reviews *ReviewsState
+	// Pulls holds the Pull Requests page.
+	Pulls *PullsState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
 	Prompts *PromptsState
 	// Improver has a draft written anew by the metadata model (see prompt_improve.go).
@@ -547,16 +570,20 @@ type AppState struct {
 	NotificationSound     *core.Persisted[bool]
 	// NotifyFinishedEvery is the interval, in minutes, over which this device gathers what finished into one notification, 0 for none.
 	NotifyFinishedEvery *core.Persisted[int]
-	gathered            gatheredNotices
-	presence            *presenceTracker
-	attnClear           *attentionClearer
-	notifySound         *notificationSound
+	// Refresh looks at the computers from time to time while the phone app is out of sight.
+	Refresh     *BackgroundRefreshState
+	gathered    gatheredNotices
+	presence    *presenceTracker
+	attnClear   *attentionClearer
+	notifySound *notificationSound
 	// replyWindow names this window in the reply actions of the notifications it shows, empty before the first (see notification_reply.go).
 	replyWindow string
 	// QuestionDrafts holds each pending question's attachment draft (see question_drafts.go).
 	QuestionDrafts *core.Signal[questionDraftMap]
 	// QuestionAnswers holds each pending question's answer as the user builds it (see question_drafts.go).
 	QuestionAnswers *core.Signal[map[string]QuestionAnswer]
+	// openAnswers are the questions being answered, by question ID (see question_return.go).
+	openAnswers map[string]openAnswer
 
 	// Worktree lifecycle: latest setup snapshot and recovery state per workspace ID.
 	WorkspaceSetups   *core.Signal[map[string]protocol.WorkspaceSetupSnapshot]
@@ -625,6 +652,8 @@ type AppState struct {
 
 	// Attention slot above the composer: the selected workspace's waits on the user, one card at a time
 	Slot *AttentionSlotState
+	// draftReasons are the views of the main message box that send its text as the reason to deny a request.
+	draftReasons []*RequestReason
 
 	// Home: the dispatch bar and the triage list of the workspaces that need the user
 	Home *HomeState
@@ -647,6 +676,8 @@ type AppState struct {
 	Translations *TranslationsState
 	// SuggestedReplies are what the user may want to say next (see suggested_replies.go).
 	SuggestedReplies *SuggestedRepliesState
+	// Topics groups the workspaces by what they are about (see topics.go).
+	Topics *TopicsState
 
 	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
 	hostAhead *core.Signal[time.Duration]
@@ -669,11 +700,12 @@ type AppState struct {
 	retrySeq       uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
 	directoryLimit time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
 	refreshRetry   refreshRetry
-	launchMu       sync.Mutex    // held while this computer's daemon starts
-	launched       chan struct{} // tells WatchHostDaemon that launchLocalDaemon found a daemon
-	launchedURL    string        // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
-	shownDial      uint64        // the dial the connection's status is about (UI goroutine)
-	connStopped    bool          // the last dial failed and is not tried again by itself (UI goroutine)
+	listedFrom     *client.Client // the connection whose first sessions and workspaces are in (UI goroutine)
+	launchMu       sync.Mutex     // held while this computer's daemon starts
+	launched       chan struct{}  // tells WatchHostDaemon that launchLocalDaemon found a daemon
+	launchedURL    string         // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
+	shownDial      uint64         // the dial the connection's status is about (UI goroutine)
+	connStopped    bool           // the last dial failed and is not tried again by itself (UI goroutine)
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
@@ -686,8 +718,12 @@ type AppState struct {
 	// keepAwakePushes counts the daemon.keep_awake.changed pushes received, so a keep-awake reply read after a push, which carries the newer status, does not land over it.
 	keepAwakePushes uint64
 	// keepAwakeChoices counts the keep-awake modes chosen in the app, so only the latest choice's reply is applied. UI thread only.
-	keepAwakeChoices  uint64
-	closed            bool
+	keepAwakeChoices uint64
+	closed           bool
+	// starts is held for reading while this computer's daemon is started or replaced, and quit is closed when the app quits and its daemon is to end with it.
+	starts            sync.RWMutex
+	quit              chan struct{}
+	endLate           []func() // end the daemons whose start took too long and that the app has not taken over; guarded by mu
 	tsync             *timelineSync
 	sessionIdx        idIndex
 	wsIdx             idIndex
@@ -731,6 +767,7 @@ type AppState struct {
 func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s := &AppState{
 		Scope:                cx,
+		quit:                 make(chan struct{}),
 		Toasts:               ui.NewToaster(cx),
 		opts:                 opts,
 		DockIcon:             core.NewPersisted(cx, "kaji.dock-icon", "ice", core.PersistOptions{}),
@@ -773,6 +810,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		MCPClientDialogOpen:  core.NewSignal(cx, false),
 		NewScheduleOpen:      core.NewSignal(cx, false),
 		ArchiveConfirmWS:     core.NewSignal[*protocol.Workspace](cx, nil),
+		SignInLink:           core.NewSignal[*SignInLink](cx, nil),
 		SettingsSection:      core.NewSignal(cx, SettingsGeneral),
 		SettingsHighlight:    core.NewSignal(cx, ""),
 		SelectedProjID:       core.NewSignal(cx, ""),
@@ -860,6 +898,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		WorkflowRuns:         core.NewSignalFunc(cx, []protocol.WorkflowRun(nil), nil),
 		Tunnels:              core.NewSignalFunc(cx, []protocol.TunnelStatus(nil), nil),
 		HubHosts:             core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
+		entryLinks:           core.NewSignalFunc(cx, []protocol.ConnectedHost(nil), nil),
 		PushDevices:          core.NewSignalFunc(cx, []protocol.PushDevice(nil), nil),
 		SpeechStatus:         core.NewSignalFunc(cx, protocol.SpeechStatus{}, nil),
 		VoiceModeEnabled:     core.NewSignal(cx, false),
@@ -990,8 +1029,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		}, nil)
 	}
 	s.hostNameIndex = core.NewMemoFunc(cx, func() map[string]hostNameEntry {
-		return buildHostNameIndex(s.Hosts.Get())
-	}, nil)
+		return buildHostNameIndex(s.Computers())
+	}, maps.Equal)
 	s.remoteHostsMemo = core.NewMemoFunc(cx, func() remoteHostsSnapshot {
 		return buildRemoteHostsSnapshot(s.RemoteSessions.Get(), s.ServerInfo.Get().ServerID)
 	}, nil)
@@ -1014,8 +1053,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Outbox = newOutboxState(cx, s)
 	s.Shares = newShareInState(cx, s)
 	s.ViewedFiles = newFileCacheState(cx, s, opts.CacheViewedFiles || mobile.IsAvailable(cx))
+	s.PhoneCopy = newPhoneCopyState(cx, s, opts.ConversationsDir)
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.SharedPages = newSharedPagesState(cx, s)
 	s.Documents = newDocumentPlaces(cx, s)
 	s.Kept = newKeptTexts(cx, s)
 	s.Boards = newBoardsState(cx, s)
@@ -1023,8 +1064,11 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.StudioCompany = newStudioCompanyState(cx, s)
 	s.Compaction = newCompactionState(cx)
 	s.Titles = newTitlesState(cx, s)
+	s.Topics = newTopicsState(cx, s)
 	s.StudioApp = newStudioAppState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
+	s.Pulls = newPullsState(cx, s)
+	s.ScheduleResults = newScheduleResults(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.Improver = newPromptImprover(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
@@ -1072,12 +1116,17 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			_ = s.lastHost.Set(id)
 		}
 	}
-	if opts.Tailnet == nil {
-		go func() {
-			if err := s.Tailnet.Resume(); err != nil && dir != "" {
-				cx.Post(func() { s.NotifyError(err.Error()) })
-			}
-		}()
+	s.resumeTailnet = sync.OnceFunc(func() {
+		if opts.Tailnet == nil {
+			go func() {
+				if err := s.Tailnet.Resume(); err != nil && dir != "" {
+					s.Scope.Post(func() { s.NotifyError(err.Error()) })
+				}
+			}()
+		}
+	})
+	if !opts.SafeStart {
+		s.resumeTailnet()
 	}
 	s.initAttention(cx)
 	s.watchLost(cx)
@@ -1116,7 +1165,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	if opts.Tailnet == nil {
 		s.Live = newLiveState(cx, s)
 	}
+	s.Refresh = newBackgroundRefreshState(cx, s)
 	s.watchDictation(cx)
+	s.watchOpenAnswers(cx)
 	// Before the first dial below: the language goes with the greeting.
 	s.language.Store(new(i18n.Language(cx)))
 	cx.Effect(func() { s.language.Store(new(i18n.Language(cx))) })
@@ -1137,7 +1188,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			s.ActiveHostID.Set("")
 			s.ConnStatus.Set("disconnected")
 			for _, h := range hosts[1:] {
-				if h.ID == s.lastHost.GetUntracked() && h.canReconnect() {
+				if h.ID == s.lastHost.GetUntracked() && h.canReconnect() && !opts.SafeStart {
 					// Set here, not when the dial starts, so the list of computers does not flash first.
 					s.ActiveHostID.Set(h.ID)
 					s.ConnStatus.Set("connecting")
@@ -1152,6 +1203,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			s.Hosts.Set(append([]HostEntry{host}, hosts[1:]...))
 			go s.ConnectHost(host)
 		}
+		s.PhoneCopy.start(cx)
 		// The other computers are looked for whether or not this one answers.
 		s.SyncBackgroundHosts()
 	} else {
@@ -1193,6 +1245,12 @@ func (s *AppState) shutdown() {
 		_ = cl.Close()
 	}
 	s.shutdownHostExt()
+	if keep, _, _ := s.Lifecycle.prefs(); !keep {
+		s.endDaemonStarts()
+		if ld == nil {
+			s.endLateDaemons()
+		}
+	}
 	if ld != nil {
 		ld.Close()
 	}
@@ -1224,8 +1282,19 @@ func (s *AppState) localDaemonURL(seq uint64) (string, error) {
 		}
 		return s.launchedURL, nil
 	}
+	if localdaemon.Supported() {
+		// Only a further window gets here, when the first one had no address to hand on. The usual port is no guess to make: a test that names no address would work on the daemon of whoever runs it.
+		if s.opts.FurtherWindow {
+			if url := localdaemon.Running(s.opts.LocalHomeDir); url != "" {
+				return url, nil
+			}
+		}
+		return "", errNoLocalDaemon
+	}
 	return nonEmptyString(sameOriginDaemonURL(), "ws://127.0.0.1:6767/ws"), nil
 }
+
+var errNoLocalDaemon = errors.New("no daemon is running on this computer")
 
 // dialing reports whether dial seq is still the last one asked for.
 func (s *AppState) dialing(seq uint64) bool {
@@ -1275,6 +1344,8 @@ func (s *AppState) WaitClient(timeout time.Duration) *client.Client {
 
 // ConnectHost connects to the given daemon host (over the embedded Tailscale node with Noise NK encryption when it was paired that way) and hydrates initial state, automatically reconnecting with jittered exponential backoff on drop.
 func (s *AppState) ConnectHost(host HostEntry) {
+	// After a safe start the first computer the user picks brings the network up.
+	s.resumeTailnet()
 	s.connectHostAttempt(host, 0)
 }
 
@@ -1325,7 +1396,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.ConnHelp.Set("")
 				s.ConnError.Set("")
 				s.RefusedHostID.Set("")
-				s.Home.directoryReady = false
+				s.Home.directoryReady.Set(false)
 				s.Home.answered.Set(false)
 				s.swapHostLists(shown.ID)
 				s.StudioCompany.reset()
@@ -1441,7 +1512,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
 			s.adoptIssuedCredential(host, info.IssuedCredential)
 			s.noteAddresses(host, info.Addresses)
-			onHost(func() { s.ServerInfo.Set(info) })
+			onHost(func() {
+				s.ServerInfo.Set(info)
+				s.PhoneCopy.admitted(host.ID, info.Access)
+			})
 		},
 		OnProjectUpdate: func(p protocol.Project) {
 			s.Scope.Post(func() { s.upsertProject(p) })
@@ -1623,6 +1697,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			help := cmp.Or(s.protocolHelp(host, err), s.hostNameHelp(err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
+			if refusedID != "" && !restore {
+				s.PhoneCopy.forget(refusedID)
+			}
 			if refusedID != "" {
 				s.pairedByLink = ""
 			}
@@ -1799,6 +1876,9 @@ func (s *AppState) refreshAll(done func()) {
 				if projErr == nil && wsErr == nil {
 					s.Home.directoryLoaded()
 				}
+				if wsErr == nil && agErr == nil {
+					s.PhoneCopy.land(s.ActiveHostID.GetUntracked())
+				}
 				if lblErr == nil && s.labelWrites.land(at.number) {
 					s.Labels.Set(mergeListed(labels, s.Labels.GetUntracked(), &s.labelWrites, at.labels, func(l protocol.WorkspaceLabel) (string, int64) { return l.ID, l.Sequence }, true))
 				}
@@ -1824,6 +1904,14 @@ func (s *AppState) refreshAll(done func()) {
 				}
 				// No workspace is selected for the user: without one Home shows (HomeShown), which is where the app lands and where a task dispatched with dispatch.send.stay leaves the user.
 			})
+			if s.listedFrom != cl && (agErr == nil || wsErr == nil) {
+				s.Home.hostLoaded("")
+				s.Shell.hostLoaded()
+				if agErr == nil && wsErr == nil {
+					s.listedFrom = cl
+					s.Shell.carryDoneMarks()
+				}
+			}
 			switch {
 			case errors.Is(projErr, context.DeadlineExceeded) || errors.Is(wsErr, context.DeadlineExceeded):
 				s.retryRefresh(cl)
@@ -1867,6 +1955,7 @@ func (s *AppState) refreshAll(done func()) {
 		s.Scope.Post(s.Prompts.Refresh)
 		s.Scope.Post(s.LoadRules)
 		s.Scope.Post(s.Bots.Refresh)
+		s.Scope.Post(s.SharedPages.Refresh)
 	}()
 }
 
@@ -1978,6 +2067,9 @@ func (s *AppState) SelectedSessionArchived() bool {
 func (s *AppState) ProjectName(id string) string {
 	if id == "" {
 		return ""
+	}
+	if _, p, ok := s.elsewhere(id); ok {
+		return p.Name
 	}
 	if s.projectNames != nil {
 		return s.projectNames.Get()[id]
@@ -2098,7 +2190,19 @@ func (s *AppState) SelectWorkspace(wsID string) {
 				}
 			}
 		}
+		if s.Workbench() && s.closedSessionTabs.GetUntracked()[s.tabKey(foundSession)] {
+			foundSession = ""
+			for _, a := range s.Sessions.GetUntracked() {
+				if a.WorkspaceID == wsID && !a.Archived && a.SideChatOf == "" && !s.closedSessionTabs.GetUntracked()[s.tabKey(a.ID)] {
+					foundSession = a.ID
+					break
+				}
+			}
+		}
 		s.showSession(foundSession)
+		if foundSession == "" && prevWS != wsID {
+			s.draftWithItsAgent()
+		}
 	})
 	if !hasWS {
 		return
@@ -2196,11 +2300,15 @@ func (s *AppState) SelectSession(sessionID string) {
 
 // showSession selects a session and gives the composer its settings.
 func (s *AppState) showSession(sessionID string) {
+	if s.Workbench() {
+		s.reopenSessionTab(sessionID)
+	}
 	s.SelectedSessionID.Set(sessionID)
 	if sessionID == "" {
 		return
 	}
 	s.SelectedProfileID.Set("")
+	s.draftChosen = false
 	list := s.Sessions.GetUntracked()
 	idx := s.sessionIdx.findSession(list, sessionID)
 	if idx < 0 {
@@ -2442,7 +2550,11 @@ func (s *AppState) SendPrompt(text string) { s.sendComposerPrompt(text, sendFore
 // sendComposerPrompt sends the composer's text and attachments as how says, after the client slash commands.
 func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	text = strings.TrimSpace(text)
-	if text == "" && len(s.PendingAttachments.GetUntracked()) == 0 || s.Chat.waitsForUpload(s.Chat.ActiveDraftKey()) {
+	// A command acts at once and an edit replaces what was sent, so these wait for the files themselves.
+	key := s.Chat.ActiveDraftKey()
+	_, editing := s.Chat.edit(key)
+	held := !strings.HasPrefix(text, "/") && !editing && s.Chat.holds(key)
+	if !held && (text == "" && len(s.PendingAttachments.GetUntracked()) == 0 || s.Chat.waitsForUpload(key)) || s.Chat.waitsBehindHeld(key) {
 		return
 	}
 	s.EndDictation()
@@ -2471,7 +2583,7 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	if a := s.sessionUntracked(s.SelectedSessionID.GetUntracked()); a != nil && a.Archived && how != sendToNew {
 		s.unarchive(s.ActiveHostID.GetUntracked(), a.ID, nil)
 	}
-	s.dispatchComposer(text, attachments, how)
+	s.dispatchComposer(key, text, attachments, how, held)
 }
 
 func (s *AppState) handleSlashCommand(text string) bool {
@@ -2672,7 +2784,7 @@ func (s *AppState) sendPluginPrompt(sessionID, draft, prompt string) {
 // SendRawPrompt sends text directly to the active session without slash-command interception.
 func (s *AppState) SendRawPrompt(text string) {
 	text = strings.TrimSpace(text)
-	if text == "" || s.Chat.waitsForUpload(s.Chat.ActiveDraftKey()) {
+	if key := s.Chat.ActiveDraftKey(); text == "" || s.Chat.waitsForUpload(key) || s.Chat.waitsBehindHeld(key) {
 		return
 	}
 	attachments := append([]protocol.SessionAttachment(nil), s.PendingAttachments.GetUntracked()...)
@@ -2888,6 +3000,7 @@ func (s *AppState) resolveLocalPermission(req protocol.PermissionResponseRequest
 				s.mu.Unlock()
 				if message != "" {
 					s.Chat.RestoreDraft(draft, message, nil)
+					s.resumeReason(draft, permID, message)
 				}
 				if s.ActiveHostID.GetUntracked() == host {
 					restore()
@@ -3104,6 +3217,20 @@ func (s *AppState) StartDemoWorkspace(done func(error)) {
 	}()
 }
 
+// giveToSessionBot has the bot that gets new sessions take the first one of req, on the agent that req names.
+func (s *AppState) giveToSessionBot(req *protocol.CreateWorkspaceRequest) {
+	first := req.InitialSession
+	if req.BotID != "" || req.ProjectID == "" || req.Placement != nil || first == nil || first.Labels["kaji.bot_id"] != "" {
+		return
+	}
+	req.BotID = core.Untracked(s.Scope, s.Bots.sessionTarget)
+	if req.BotID != "" && first.Provider != "" {
+		cfg := *first
+		cfg.BotModelOverride = true
+		req.InitialSession = &cfg
+	}
+}
+
 // CreateWorkspace creates a new workspace (optionally worktree) and selects it. The request is keyed, so it is resent safely if the connection drops, and its milestones drive WorkspaceCreation.
 func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 	s.CreateWorkspaceInPane(req, "", nil)
@@ -3112,6 +3239,7 @@ func (s *AppState) CreateWorkspace(req protocol.CreateWorkspaceRequest) {
 // CreateWorkspaceInPane keeps the requested destination with this creation, even if the launch selector changes before the daemon replies. onCreated, which may be nil, runs once the workspace exists and not when the creation failed; it reports whether to go there. When it says no, or the user went to another conversation meanwhile, a notice offers the workspace instead.
 func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pane PaneKind, onCreated func() bool) {
 	s.applyCreationRules(&req)
+	s.giveToSessionBot(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
 	}
@@ -3173,6 +3301,7 @@ func (s *AppState) CreateWorkspaceInPane(req protocol.CreateWorkspaceRequest, pa
 // CreateWorkspaceInBackground creates a new workspace and starts its session while the user stays where they are, as Home's dispatch bar does for a task sent with mod+shift+enter; a toast opens the session. A failure puts the prompt back on restore.
 func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceRequest, restore func(prompt string)) {
 	s.applyCreationRules(&req)
+	s.giveToSessionBot(&req)
 	if strings.TrimSpace(req.IdempotencyKey) == "" {
 		req.IdempotencyKey = newIdempotencyKey(protocol.CreationKindWorkspace)
 	}
@@ -3501,6 +3630,7 @@ func (s *AppState) clearScheduleRuns(id string) {
 func (s *AppState) clearHostChoices() {
 	s.Home.configChosen = false
 	s.Home.worktreeChosen = false
+	s.draftChosen = false
 	s.Chat.resetPreferences()
 	s.Projects.Set(nil)
 	s.Providers.Set(nil)
@@ -3509,8 +3639,10 @@ func (s *AppState) clearHostChoices() {
 	s.ProviderSessions.Set(nil)
 	s.Workflows.Set(nil)
 	s.WorkflowRuns.Set(nil)
+	s.ScheduleResults.clear()
 	s.Tunnels.Set(nil)
 	s.PushDevices.Set(nil)
+	s.SharedPages.List.Set(protocol.SharedPageList{})
 	s.SpeechStatus.Set(protocol.SpeechStatus{})
 	s.Profiles.Set(nil)
 	s.Skills.Set(nil)
@@ -3537,6 +3669,7 @@ func (s *AppState) RemoveHost(id string) {
 		s.hostExt.endDemo()
 	}
 	s.Browser.forgetComputer(id)
+	s.PhoneCopy.forget(id)
 	standsOn := s.forgetFleetEntries(id)
 	s.SyncBackgroundHosts()
 	if s.ActiveHostID.GetUntracked() != id && !standsOn {
@@ -3585,6 +3718,15 @@ func (s *AppState) CreateAndAttachTerminal() {
 
 // CreateAndAttachTerminalWithProfile spawns a terminal from a terminal profile ("" for the default shell) and shows it. Its title follows the shell until renamed.
 func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
+	s.createTerminal(profileID, false)
+}
+
+// CreateDockTerminal opens the dock after the chosen shell exists so the empty desk does not also start a default shell.
+func (s *AppState) CreateDockTerminal(profileID string) {
+	s.createTerminal(profileID, true)
+}
+
+func (s *AppState) createTerminal(profileID string, revealDock bool) {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if cl == nil || ws == nil {
@@ -3618,6 +3760,9 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			default:
 				// The desk gives it a tab.
 				s.activateTerminal(info)
+				if revealDock && s.SelectedWorkspaceID.GetUntracked() == ws.ID && core.Untracked(s.Scope, s.DockAvailable) && !core.Untracked(s.Scope, s.DockVisible) {
+					s.Shell.ToggleTerminalDock()
+				}
 			}
 		})
 	}()
@@ -3828,6 +3973,14 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 		prevWSID := prev.WorkspaceID
 		prevParentID := prev.ParentSessionID
 		prevSideChatOf := prev.SideChatOf
+		prevWorking := !prev.Archived && sessionWorkingPtr(prev)
+		newWorking := !a.Archived && sessionWorkingPtr(&a)
+		workUnchanged := prevWSID == a.WorkspaceID &&
+			prevParentID == a.ParentSessionID &&
+			prev.Archived == a.Archived &&
+			prevWorking == newWorking &&
+			EqualTime(prev.CreatedAt, a.CreatedAt) &&
+			EqualTimePtr(prev.TurnStartedAt, a.TurnStartedAt)
 		list[idx] = a
 		s.lastSessionUpsert = sessionUpsertDelta{
 			seq:            s.lastSessionUpsert.seq + 1,
@@ -3845,6 +3998,7 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 			newBadge:       newBadge,
 			prevRetireKind: prevRetire,
 			newRetireKind:  newRetire,
+			workUnchanged:  workUnchanged,
 		}
 		s.Sessions.Set(list)
 		return
@@ -3944,6 +4098,10 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 				meta = &timelineStreamMeta{}
 				s.timelineMeta[ev.SessionID] = meta
 			}
+			// The rows came from somewhere else since the last live one, such as a page read after a reconnect: nothing worked out from the ones before holds any longer.
+			if replaced := sig.GetUntracked(); meta.slicePtr != sliceDataPtr(replaced) || meta.sliceLen != len(replaced) {
+				affectsCheckpoint, affectsPrompts, affectsTodos = true, true, true
+			}
 			meta.applySeq++
 			if affectsCheckpoint {
 				meta.checkpointSeq++
@@ -3958,7 +4116,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			meta.sliceLen = len(rows)
 			sig.Set(rows)
 		}
-		s.noteLiveTimelineRowDelta(*ev.Row, rowIdx, rows)
+		s.noteLiveTimelineRowDelta(ev.Row, rowIdx, rows)
 	}
 	s.voiceTurnEnded(ev)
 	s.Call.follow(ev)

@@ -14,11 +14,28 @@ const (
 	// AnswerHold is how long an answered card shows its outcome before what follows takes its place, and answerWait how long it stays for the host to take the answer.
 	AnswerHold = 700 * time.Millisecond
 	answerWait = 10 * time.Second
-	// CardGuard is how long a card that has just come up ignores taps, which were meant for the one before it.
-	CardGuard = 400 * time.Millisecond
+	// CardGuard is how long a card that has just come up takes no press and no key, which were meant for the one before it.
+	CardGuard = 500 * time.Millisecond
 	// nextOffer is how long a conversation offers the next one that waits, after its own request was answered.
 	nextOffer = 4 * time.Second
 )
+
+// GuardCard returns what makes the press of a card's button: it does nothing until the card has been on show for CardGuard. card names what the button answers and where it stands (tracked), as another request can take the place of an answered one under the pointer. The guard lives as long as cx.
+func GuardCard(cx *core.Scope, card func() string) func(press func()) func() {
+	key, ready := "", time.Time{}
+	cx.Effect(func() {
+		if k := card(); ready.IsZero() || k != key {
+			key, ready = k, cx.Now().Add(CardGuard)
+		}
+	})
+	return func(press func()) func() {
+		return func() {
+			if !cx.Now().Before(ready) {
+				press()
+			}
+		}
+	}
+}
 
 // ControlState is the phone's Control list and its decisions. It outlives the pages that show it, so the filter, and an answer still showing its outcome, are the same in the deck, in the conversation and on a tool's page.
 type ControlState struct {
@@ -97,7 +114,7 @@ type ControlNext struct {
 func newControlState(cx *core.Scope, s *AppState) *ControlState {
 	c := &ControlState{
 		app:    s,
-		Filter: core.NewSignal(cx, ControlAll),
+		Filter: core.NewSignal(cx, ControlNow),
 		DeckAt: core.NewSignal(cx, ""),
 		held:   core.NewSignalFunc(cx, map[string]HeldAnswer{}, nil),
 		next:   core.NewSignalFunc(cx, ControlNext{}, nil),
@@ -128,11 +145,11 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 	}, nil)
 	c.initArchive(cx)
 	c.counts = core.NewMemoFunc(cx, c.count, maps.Equal[map[ControlFilter]int])
-	// The filter that has nothing left to show gives way to the whole list.
+	// A status that empties returns to Activity. Now and All are always available.
 	cx.Effect(func() {
 		f := c.Filter.Get()
-		if f != ControlAll && c.Counts()[f] == 0 && len(c.Rows.Get())+len(c.Archive.Get()) > 0 {
-			cx.Untrack(func() { c.Filter.Set(ControlAll) })
+		if f != ControlNow && f != ControlAll && c.Counts()[f] == 0 && len(c.Rows.Get())+len(c.Archive.Get()) > 0 {
+			cx.Untrack(func() { c.Filter.Set(ControlNow) })
 		}
 	})
 	return c

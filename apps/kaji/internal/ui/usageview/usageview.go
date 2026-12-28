@@ -428,6 +428,24 @@ func HasWindows(u protocol.UsageSnapshot) bool {
 	return false
 }
 
+// MetricValue is FormatMetricValue in the words of the usage history for a cost of which some is not known.
+func MetricValue(cx *core.Scope, m protocol.UsageMetric) string {
+	if m.CostUnknown {
+		return m.Label + ": " + HistoryCost(cx, protocol.UsageTotal{CostUSD: m.Used, CostUnknown: true})
+	}
+	return FormatMetricValue(m)
+}
+
+// SnapshotCost is what a source's turns cost, for HistoryCost and ShortCost.
+func SnapshotCost(snaps ...protocol.UsageSnapshot) protocol.UsageTotal {
+	var t protocol.UsageTotal
+	for i := range snaps {
+		t.CostUSD += snaps[i].CostUSD
+		t.CostUnknown = t.CostUnknown || snaps[i].CostUnknown
+	}
+	return t
+}
+
 // FormatMetricValue writes a non-window metric (counter, spend, balance) as a chip value.
 func FormatMetricValue(m protocol.UsageMetric) string {
 	var buf [64]byte
@@ -502,6 +520,8 @@ func equalUsageSnapshot(a, b protocol.UsageSnapshot) bool {
 		a.Plan == b.Plan &&
 		a.UsedPercent == b.UsedPercent &&
 		a.CostUSD == b.CostUSD &&
+		a.CostUnknown == b.CostUnknown &&
+		a.AccountCost == b.AccountCost &&
 		a.InputTokens == b.InputTokens &&
 		a.OutputToken == b.OutputToken &&
 		a.Sessions == b.Sessions &&

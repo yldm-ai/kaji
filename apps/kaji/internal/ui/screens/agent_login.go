@@ -49,11 +49,16 @@ func AgentLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshot
 	}
 	session := core.NewSignal[*terminal.Terminal](cx, nil)
 	info := core.NewSignal(cx, "")
+	// refused is a sign-in that failed. Its terminal stays, as only the agent's command says why.
+	refused := core.NewSignal(cx, false)
 	stop := func() {
 		if term := session.GetUntracked(); term != nil {
 			session.Set(nil)
 			_ = term.Close()
-			busy(false)
+			if !refused.GetUntracked() {
+				busy(false)
+			}
+			refused.Set(false)
 		}
 	}
 	cx.Cleanup(stop)
@@ -62,6 +67,7 @@ func AgentLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshot
 			return
 		}
 		clearResult()
+		stop()
 		busy(true)
 		info.Set("")
 		app.AskSignIn(p.Provider, func(result state.SignIn) {
@@ -71,7 +77,7 @@ func AgentLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshot
 				case state.SignInUnknown:
 					info.Set(locales.ShellAgentNotSignedIn(cx))
 				case state.SignedIn:
-					if agent == "codex" || p.Provider == protocol.EveryAPICodexProviderID {
+					if agent == "codex" || p.Provider == protocol.EveryAPICodexProviderID || p.SignedOut {
 						refresh()
 					}
 				}
@@ -101,6 +107,7 @@ func AgentLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshot
 			return
 		}
 		clearResult()
+		stop()
 		info.Set("")
 		term, err := terminal.New(terminal.Options{Command: login, Env: env, Scrollback: -1})
 		if err != nil {
@@ -115,12 +122,13 @@ func AgentLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshot
 				if term != session.GetUntracked() {
 					return
 				}
-				code := term.ExitCode()
-				stop()
-				if code != 0 {
+				if term.ExitCode() != 0 {
+					refused.Set(true)
+					busy(false)
 					info.Set(locales.ShellAgentNotSignedIn(cx))
 					return
 				}
+				stop()
 				if len(status) > 0 {
 					check()
 				} else {
@@ -145,7 +153,10 @@ func AgentLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshot
 			if term == nil {
 				return theme.Textf(said, 12, ui.Regular, colors.Text)
 			}
-			return uiterm.View{TestID: "onboarding-login-terminal", Label: locales.TerminalInteractive(cx), Terminal: term, Theme: terminal.DarkTheme(), Font: core.Font{Size: 12}, AutoFocus: true, Style: core.Style{Height: core.Pt(244), MinWidth: core.Pt(0)}}
+			return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+				uiterm.View{TestID: "onboarding-login-terminal", Label: locales.TerminalInteractive(cx), Terminal: term, Theme: terminal.DarkTheme(), Font: core.Font{Size: 12}, AutoFocus: true, Style: core.Style{Height: core.Pt(244), MinWidth: core.Pt(0)}},
+				core.Show{When: refused.Get, Then: func(*core.Scope) core.Node { return theme.Textf(said, 12, ui.Regular, colors.Text) }},
+			}}
 		}),
 	}}
 }

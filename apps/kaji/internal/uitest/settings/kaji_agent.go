@@ -17,6 +17,7 @@ import (
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -34,7 +35,7 @@ func kajiAgentService(t *testing.T, leaked *atomic.Bool) *httptest.Server {
 			leaked.Store(true)
 		}
 		if strings.HasSuffix(r.URL.Path, "/models") {
-			fmt.Fprint(w, `{"data":[{"id":"studio-large"},{"id":"studio-small"}]}`)
+			fmt.Fprint(w, `{"data":[{"id":"studio-large"},{"id":"studio-small","architecture":{"input_modalities":["text"]}}]}`)
 			return
 		}
 		var req struct {
@@ -104,9 +105,20 @@ func KajiAgentSetup(t *testing.T) {
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:kaji-agent-url").Text == "" })
 	app.WaitForGone("id:kaji-agent-get-key", 3*time.Second)
 	app.Type("id:kaji-agent-url", srv.URL+"/v1")
+	// A key that the service refuses is named as that, without the words of the service.
+	app.Type("id:kaji-agent-key", "sk-wrong")
+	app.Press("id:kaji-agent-save")
+	refused := "id:provider-detail-dialog >> text:" + locales.In("en").TurnSignIn("Kaji")
+	app.WaitFor(refused, 10*time.Second)
+	if app.Exists("id:provider-detail-dialog >> text:/401/") {
+		t.Error("the refused key shows what the service answered")
+	}
+	app.Settle()
+	app.Screenshot("kaji-agent/refused")
 	app.Type("id:kaji-agent-key", kajiAgentTestKey)
 	app.Press("id:kaji-agent-save")
 	app.WaitFor("id:provider-model-studio-small", 10*time.Second)
+	app.WaitForGone(refused, 3*time.Second)
 	if got := app.Find("id:kaji-agent-key").Text; got != "" {
 		t.Fatal("the key stays in the form after it was saved")
 	}
@@ -153,6 +165,7 @@ func KajiAgentSetup(t *testing.T) {
 
 	// The price of a model that its service does not tell, without which a cost limit does not hold.
 	app.WaitFor("id:provider-detail-dialog >> text:studio-large · price not known", 5*time.Second)
+	app.WaitFor("id:provider-detail-dialog >> text:studio-small · price not known · no pictures", 5*time.Second)
 	app.ScrollIntoView("id:provider-model-facts-studio-large")
 	app.Press("id:provider-model-facts-studio-large")
 	app.WaitFor("id:model-facts-save", 3*time.Second)
@@ -172,14 +185,50 @@ func KajiAgentSetup(t *testing.T) {
 	app.Settle()
 	app.Screenshot("kaji-agent/price-saved")
 
+	// Another model can describe pictures for the one that cannot see them, which is not offered for it.
+	app.ScrollIntoView("id:kaji-agent-picture-model")
+	app.Press("id:kaji-agent-picture-model")
+	app.WaitFor("id:kaji-agent-picture-model-studio-large", 3*time.Second)
+	if app.Exists("id:kaji-agent-picture-model-studio-small") {
+		t.Fatal("a model that cannot see pictures is offered to describe them")
+	}
+	app.Press("id:kaji-agent-picture-model-studio-large")
+
+	// The agent searches the web only with a service of the user's.
+	app.ScrollIntoView("id:kaji-agent-local-pages")
+	if app.Exists("id:kaji-agent-search-save") {
+		t.Fatal("there is something to save before anything was chosen")
+	}
+	app.Press("id:kaji-agent-search")
+	app.Press("id:kaji-agent-search-brave")
+	app.WaitFor("id:kaji-agent-search-key", 3*time.Second)
+	if app.Enabled("id:kaji-agent-search-save") {
+		t.Fatal("a search service without its key can be saved")
+	}
+	app.Type("id:kaji-agent-search-key", "sk-search-ui-test")
+	app.Settle()
+	app.Screenshot("kaji-agent/web")
+	app.Press("id:kaji-agent-search-save")
+	app.WaitForGone("id:kaji-agent-search-save", 10*time.Second)
+	app.Press("id:kaji-agent-local-pages")
+
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cl := fixture.DialTestDaemon(t, d)
+	app.WaitUntil(10*time.Second, func() bool {
+		cfg, err := cl.GetDaemonConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conf := cfg.Providers[protocol.KajiAgentProviderID]
+		service, _ := protocol.KajiAgentSearch(conf.Options)
+		return service == protocol.KajiAgentSearchBrave && conf.HasSearchKey && conf.HasSecret && conf.Options[protocol.KajiAgentOptionPictureModel] == "studio-large" && conf.Options[protocol.KajiAgentOptionLocalPages] == true
+	})
 	cfg, err := cl.GetDaemonConfig(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if raw, _ := json.Marshal(cfg); strings.Contains(string(raw), kajiAgentTestKey) || strings.Contains(string(raw), "secret-team") {
+	if raw, _ := json.Marshal(cfg); strings.Contains(string(raw), kajiAgentTestKey) || strings.Contains(string(raw), "secret-team") || strings.Contains(string(raw), "sk-search-ui-test") {
 		t.Fatal("the daemon sent the key or a header back to a client")
 	}
 	// Ask before every command, so the test does not depend on the reviewer of auto mode.
@@ -218,6 +267,7 @@ func KajiAgentSetup(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("kaji-agent/permission")
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
 	app.WaitFor("text:The notes file is in place.", 15*time.Second)
 	if _, err := os.Stat(filepath.Join(workDir, "notes.txt")); err != nil {
@@ -241,6 +291,63 @@ func KajiAgentSetup(t *testing.T) {
 	app.Screenshot("kaji-agent/cost-unknown")
 	app.Press("id:cost-enter-price")
 	app.WaitFor("id:provider-detail-dialog >> id:provider-model-facts-studio-small", 5*time.Second)
+}
+
+// KajiAgentPriceOnPhone: the note about a cost that is not known leads to the prices on a phone too, and one entered there is saved.
+func KajiAgentPriceOnPhone(t *testing.T) {
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	t.Setenv("HOME", t.TempDir())
+	srv := kajiAgentService(t, nil)
+	d := fixture.StartTestDaemon(t)
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Providers == nil {
+		cfg.Providers = map[string]protocol.ProviderUserConf{}
+	}
+	conf := cfg.Providers[protocol.KajiAgentProviderID]
+	conf.Env = map[string]string{protocol.KajiAgentAPIKeyEnv: kajiAgentTestKey}
+	conf.Options = map[string]any{protocol.KajiAgentOptionBaseURL: srv.URL + "/v1"}
+	cfg.Providers[protocol.KajiAgentProviderID] = conf
+	cfg.TurnMaxCostUSD = 5
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.RefreshProvider(ctx, protocol.KajiAgentProviderID); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Notes", InitialSession: &protocol.SessionConfig{Provider: protocol.KajiAgentProviderID, Model: "studio-small", Mode: "full-access", Title: "Notes"}, InitialPrompt: "Write the notes file"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true, InitialAppearance: "light"})
+	fixture.PressMobileTab(app, "tab-spaces")
+	fixture.RevealRow(app, ws.Workspace.ID)
+	app.Press("id:ws-row-" + ws.Workspace.ID)
+	app.WaitFor("id:cost-unknown-notice >> text:The cost limits don't hold here: the cost of studio-small is not known.", 15*time.Second)
+	app.WaitFor("text:The notes file is in place.", 15*time.Second)
+	app.Settle()
+	app.Screenshot("kaji-agent/phone-cost-unknown")
+	app.Press("id:cost-enter-price")
+	app.WaitFor("id:provider-model-facts-studio-small", 5*time.Second)
+	app.ScrollIntoView("id:provider-model-facts-studio-small")
+	app.Press("id:provider-model-facts-studio-small")
+	app.WaitFor("id:model-facts-save", 3*time.Second)
+	app.ScrollIntoView("id:model-facts-input")
+	app.Type("id:model-facts-input", "0.5")
+	app.Type("id:model-facts-output", "2")
+	app.ScrollIntoView("id:model-facts-save")
+	app.Settle()
+	app.Screenshot("kaji-agent/phone-price")
+	app.Press("id:model-facts-save")
+	app.WaitUntil(10*time.Second, func() bool {
+		p := d.Config().Providers[protocol.KajiAgentProviderID].ModelFacts["studio-small"].Price
+		return p != nil && p.Input == .5 && p.Output == 2
+	})
 }
 
 // KajiAgentKeyStaysWithItsService: pointing the session at another service without a new key drops the saved one.

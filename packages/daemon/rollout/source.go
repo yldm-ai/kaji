@@ -23,6 +23,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/resources"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/sync/errgroup"
 )
@@ -55,6 +56,10 @@ type Source struct {
 	Platforms func(ctx context.Context) []string
 	// Log tells how long the stages of a build took, and about a check that only passed when it was repeated. It may be nil, and is called from several goroutines.
 	Log func(format string, args ...any)
+	// MinFree is how many bytes the disk of Dir has to have free before something is built or checked. Below it the build waits. 0 never waits.
+	MinFree int64
+	// free returns the free bytes of the disk of a directory; nil asks the system.
+	free func(dir string) (int64, error)
 	// memory is what the commands of a build and of its check share; nil means devrelease.SharedBudget.
 	memory *devrelease.Budget
 }
@@ -210,6 +215,9 @@ func (s Source) Build(ctx context.Context, commit string) (Build, error) {
 	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return b, nil
 	}
+	if err := s.waitForSpace(ctx, commit); err != nil {
+		return Build{}, err
+	}
 	dir := s.buildDir(s.buildName(commit))
 	if err := os.RemoveAll(dir); err != nil {
 		return Build{}, err
@@ -245,6 +253,22 @@ func (s Source) build(ctx context.Context, commit, dir string) (Build, error) {
 // lostEntry matches what the go command says when an entry of its cache went away while it was in use, such as in a cleanup.
 var lostEntry = regexp.MustCompile(`[/\\][0-9a-f]{64}-[ad]: (no such file or directory|The system cannot find)`)
 
+// notInStd matches what the go command says of a package of the standard library that it does not find, with the directory where it should be.
+var notInStd = regexp.MustCompile(`(?m)package \S+ is not in std \((.+)\)\r?$`)
+
+// lostCache reports whether text, what a go command said, comes from a cache that was cleaned while it was in use. The go command also keeps an index of each package of the standard library there, and calls a package "not in std" when it cannot write that index. Such a package is still on disk, unlike one that a commit imports by a wrong name.
+func lostCache(text string) bool {
+	if lostEntry.MatchString(text) {
+		return true
+	}
+	for _, m := range notInStd.FindAllStringSubmatch(text, -1) {
+		if files, _ := filepath.Glob(filepath.Join(m[1], "*.go")); len(files) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // onceMore runs work, and again when it failed for something that says nothing about the commit, because nobody would try it again before the next merge. That is a command that the system killed, most likely because memory ran out, after which only one command runs at a time, and an entry that the cache of Go lost during the build.
 func (s Source) onceMore(ctx context.Context, commit string, work func(Source) error) error {
 	err := work(s)
@@ -254,7 +278,7 @@ func (s Source) onceMore(ctx context.Context, commit string, work func(Source) e
 	case strings.Contains(err.Error(), killed):
 		s.log("the system killed a command of %s, most likely for its memory; it starts once more with one command at a time: %v", short(commit), err)
 		s.memory = devrelease.SingleLane()
-	case lostEntry.MatchString(err.Error()):
+	case lostCache(err.Error()):
 		s.log("the Go cache lost an entry that %s needed; it starts once more: %v", short(commit), err)
 	default:
 		return err
@@ -267,6 +291,9 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 	missing := slices.DeleteFunc(slices.Clone(protocol.RolloutPlatforms), func(p string) bool { _, ok := b.Binaries[p]; return ok })
 	if len(missing) == 0 && (s.Key == nil || b.Index != "") {
 		return b, nil
+	}
+	if err := s.waitForSpace(ctx, b.Commit); err != nil {
+		return b, err
 	}
 	dir := filepath.Join(s.buildDir(s.buildName(b.Commit)), "release")
 	if err := os.RemoveAll(dir); err != nil {
@@ -293,15 +320,75 @@ func (s Source) complete(ctx context.Context, b Build) (Build, error) {
 	return full, nil
 }
 
+// spacePoll is how often a build that waits for free space looks again.
+const spacePoll = 30 * time.Second
+
+// noRoomError says that the disk has too little free space for a build. cause is set when a wait for it ended.
+type noRoomError struct {
+	min   int64
+	cause error
+}
+
+func (e noRoomError) Error() string {
+	return fmt.Sprintf("the disk has less than %.1f GB free, which a build needs", float64(e.min)/1e9)
+}
+
+func (e noRoomError) Unwrap() error { return e.cause }
+
+// Room returns an error while the disk has too little free space to build commit. A build that exists already needs none.
+func (s Source) Room(ctx context.Context, commit string) error {
+	if _, ok := s.space(); ok {
+		return nil
+	}
+	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
+		return nil
+	}
+	return noRoomError{min: s.MinFree}
+}
+
+// space returns the free bytes of the disk, and whether they are enough for a build and its check, which use a few gigabytes for a while. A disk that cannot be asked holds nothing up.
+func (s Source) space() (left int64, ok bool) {
+	free := s.free
+	if free == nil {
+		free = func(dir string) (int64, error) {
+			free, _, err := resources.DiskUsage(dir)
+			return int64(free), err
+		}
+	}
+	left, err := free(s.Dir)
+	return left, err != nil || left >= s.MinFree
+}
+
+// waitForSpace waits until the disk has room. That it is full says nothing about the commit.
+func (s Source) waitForSpace(ctx context.Context, commit string) error {
+	for waited := false; ; waited = true {
+		left, ok := s.space()
+		if ok {
+			if waited {
+				s.log("the disk has room for %s again", short(commit))
+			}
+			return ctx.Err()
+		}
+		if !waited {
+			s.log("%s waits: the disk has %.1f GB free, and a build starts from %.1f GB on", short(commit), float64(left)/1e9, float64(s.MinFree)/1e9)
+		}
+		select {
+		case <-ctx.Done():
+			return noRoomError{min: s.MinFree, cause: ctx.Err()}
+		case <-time.After(spacePoll):
+		}
+	}
+}
+
 // buildAndCheck builds for the nodes and, for a release, checks the commit at the same time. The first of them that fails ends the other.
 func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) (b Build, err error) {
 	started := time.Now()
 	g, ctx := errgroup.WithContext(ctx)
 	procs := runtime.GOMAXPROCS(0)
+	buildDone := make(chan struct{})
 	if release != "" {
-		procs = max(1, procs/2)
 		g.Go(func() error {
-			if err := s.Check(ctx, commit); err != nil {
+			if err := s.check(ctx, commit, buildDone); err != nil {
 				return fmt.Errorf("check the commit: %w", err)
 			}
 			s.log("%s passed the checks in %s", short(commit), time.Since(started).Round(time.Second))
@@ -309,6 +396,7 @@ func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) 
 		})
 	}
 	g.Go(func() error {
+		defer close(buildDone)
 		platforms := protocol.RolloutPlatforms
 		if s.Platforms != nil {
 			platforms = s.Platforms(ctx)

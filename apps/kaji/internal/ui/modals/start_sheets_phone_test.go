@@ -137,8 +137,16 @@ func TestBotSheets(t *testing.T) {
 	app.WaitFor("id:bot-template-use-pr-review", 3*time.Second)
 	app.Press("id:bot-template-use-pr-review")
 	app.WaitForGone("id:new-bot-tabs", 5*time.Second)
-	app.WaitUntil(5*time.Second, func() bool { return len(st.Bots.Bots.GetUntracked()) == 1 })
-	bot := st.Bots.Bots.GetUntracked()[0]
+	// The host has its primary bot beside the one made here.
+	var bot protocol.Bot
+	app.WaitUntil(5*time.Second, func() bool {
+		bots := st.Bots.Bots.GetUntracked()
+		i := slices.IndexFunc(bots, func(b protocol.Bot) bool { return !b.IsPrimary })
+		if i >= 0 {
+			bot = bots[i]
+		}
+		return i >= 0
+	})
 
 	app.Post(func() { st.Bots.NewBotGroupOpen.Set(true) })
 	app.WaitFor("id:bot-group-member-"+bot.Handle, 3*time.Second)

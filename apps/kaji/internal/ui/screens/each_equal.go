@@ -83,6 +83,7 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		a.AutoArchivedPRURL == b.AutoArchivedPRURL &&
 		companydata.EqualPtr(a.UntrustedSource, b.UntrustedSource) &&
 		EqualTimePtr(a.SnoozedUntil, b.SnoozedUntil) &&
+		a.DoneMark == b.DoneMark &&
 		a.Comment == b.Comment &&
 		EqualTimePtr(a.CommentUpdatedAt, b.CommentUpdatedAt) &&
 		a.ParentWorkspaceID == b.ParentWorkspaceID &&
@@ -91,7 +92,9 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		a.BoardCardID == b.BoardCardID &&
 		a.Muted == b.Muted &&
 		EqualTimePtr(a.MutedUntil, b.MutedUntil) &&
-		a.Color == b.Color
+		a.Color == b.Color &&
+		a.Topic == b.Topic &&
+		a.TopicSource == b.TopicSource
 }
 
 func EqualArenaGroupView(a, b ArenaGroupView) bool {
@@ -107,6 +110,8 @@ func equalUsageSnapshot(a, b protocol.UsageSnapshot) bool {
 		a.Plan == b.Plan &&
 		a.UsedPercent == b.UsedPercent &&
 		a.CostUSD == b.CostUSD &&
+		a.CostUnknown == b.CostUnknown &&
+		a.AccountCost == b.AccountCost &&
 		a.InputTokens == b.InputTokens &&
 		a.OutputToken == b.OutputToken &&
 		a.Sessions == b.Sessions &&
@@ -165,6 +170,7 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 	return a.ID == b.ID &&
 		a.SessionID == b.SessionID &&
 		a.ToolName == b.ToolName &&
+		a.ToolKind == b.ToolKind &&
 		a.Whole == b.Whole &&
 		a.Title == b.Title &&
 		a.Description == b.Description &&
@@ -405,6 +411,7 @@ func EqualBot(a, b protocol.Bot) bool {
 		a.PermissionMode == b.PermissionMode &&
 		a.Paused == b.Paused &&
 		a.IsPrimary == b.IsPrimary &&
+		a.DefaultAgent == b.DefaultAgent &&
 		a.TemplateID == b.TemplateID &&
 		a.Dir == b.Dir &&
 		a.HomeSessionID == b.HomeSessionID &&
@@ -417,6 +424,10 @@ func EqualBot(a, b protocol.Bot) bool {
 		a.OpenItemsCount == b.OpenItemsCount &&
 		a.OpenSuggestions == b.OpenSuggestions &&
 		a.ActiveWorkers == b.ActiveWorkers &&
+		a.Order == b.Order &&
+		a.Held.Address == b.Held.Address &&
+		a.Held.Source == b.Held.Source &&
+		companydata.EqualTime(a.Held.At, b.Held.At) &&
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
@@ -526,6 +537,9 @@ func EqualBotConnector(a, b protocol.BotConnector) bool {
 		a.Problem == b.Problem &&
 		slices.Equal(a.Refused, b.Refused) &&
 		a.OpenURL == b.OpenURL &&
+		a.ProjectID == b.ProjectID &&
+		a.Prompt == b.Prompt &&
+		a.DefaultProjectID == b.DefaultProjectID &&
 		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
 

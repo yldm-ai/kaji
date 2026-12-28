@@ -15,10 +15,14 @@ func (s *AppState) ServedElsewhere(rawURL string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && loopbackName(u.Hostname()) && s.forwardHost() != ""
 }
 
-// OpenWebLink opens a link that a session, a document or a terminal shows: in the system's browser, or in Kaji's when only that reaches the computer the link is from.
+// OpenWebLink opens a link that a session, a document or a terminal shows: in the system's browser, or in Kaji's when only that reaches the computer the link is from. A sign-in that returns to a program on that computer asks first (SignInLink).
 func (s *AppState) OpenWebLink(rawURL string) {
 	if s.ServedElsewhere(rawURL) {
 		s.OpenInBrowserTab(rawURL)
+		return
+	}
+	if link, ok := s.signInLink(rawURL); ok {
+		s.SignInLink.Set(&link)
 		return
 	}
 	s.Scope.OpenURL(rawURL, nil)

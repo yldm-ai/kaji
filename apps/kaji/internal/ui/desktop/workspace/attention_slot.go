@@ -242,8 +242,9 @@ func slotCardTone(cx *core.Scope, k state.SlotCardKind) core.Color {
 func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
 	p := c.Permission
 	colors := ui.ColorsOf(cx)
+	guarded := state.GuardCard(cx, func() string { return c.Key })
 	decide := func(dec protocol.PermissionDecision) func() {
-		return func() { app.DecidePermission(c, dec, "") }
+		return guarded(func() { app.DecidePermission(c, dec, "") })
 	}
 	// In a narrow conversation such a button cuts what it covers, which the tip says in full.
 	always := func(id string, text func() string, press func()) core.Node {
@@ -297,7 +298,7 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 						Size:     ui.SizeSmall,
 						OnPress:  decide(protocol.PermissionAllowOnce),
 					}),
-					slotKeyed(cx, app, focused, "attention.approve_always", always("perm-allow-always", func() string { return alwaysAllowText(cx, p) }, func() { app.AlwaysAllowCard(c) })),
+					slotKeyed(cx, app, focused, "attention.approve_always", always("perm-allow-always", func() string { return alwaysAllowText(cx, p) }, guarded(func() { app.AlwaysAllowCard(c) }))),
 					toolWide,
 					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
 						TestID:   "perm-deny",
@@ -328,17 +329,22 @@ func alwaysAllowText(cx *core.Scope, p protocol.SessionPermissionRequest) string
 // slotNextLine is what the emptied slot shows for a few seconds: the next workspace that needs the user, which Enter or Open opens where it waits.
 func slotNextLine(cx *core.Scope, app *state.AppState, focused func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	next := func() (protocol.Workspace, state.AttentionKind) {
+	type nextInfo struct {
+		title string
+		kind  state.AttentionKind
+	}
+	next := core.NewMemo(cx, func() nextInfo {
 		id := app.Slot.Next.Get()
-		for _, w := range app.Workspaces.Get() {
-			if w.ID == id {
-				kind, _, _ := state.WorkspaceAttention(w, app.Sessions.Get(), time.Now())
-				return w, kind
+		ws := app.Workspaces.Get()
+		for i := range ws {
+			if ws[i].ID == id {
+				kind, _, _ := state.WorkspaceAttention(ws[i], app.Sessions.Get(), time.Now())
+				return nextInfo{title: reviewdata.NonEmpty(ws[i].Title, ws[i].Branch), kind: kind}
 			}
 		}
-		return protocol.Workspace{}, state.AttentionIdle
-	}
-	kind := func() state.AttentionKind { _, k := next(); return k }
+		return nextInfo{kind: state.AttentionIdle}
+	}).Get
+	kind := func() state.AttentionKind { return next().kind }
 	return core.View{
 		TestID: "attention-next",
 		Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
@@ -349,8 +355,7 @@ func slotNextLine(cx *core.Scope, app *state.AppState, focused func() bool) core
 			}),
 			core.Text{
 				ContentFunc: func() string {
-					w, _ := next()
-					return locales.AttentionNextWorkspace(cx, reviewdata.NonEmpty(w.Title, w.Branch))
+					return locales.AttentionNextWorkspace(cx, next().title)
 				},
 				MaxLines:  1,
 				Style:     core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},

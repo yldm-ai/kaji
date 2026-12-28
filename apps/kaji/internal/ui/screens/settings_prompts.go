@@ -7,6 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/handorder"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -48,7 +49,9 @@ func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 			core.Each(app.Prompts.List.Get, func(sp protocol.SavedPrompt) string { return sp.Name },
 				func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
 					name := item().Name
-					return motion.FormRow{
+					order := handorder.Row{List: "settings-prompts", ID: name, Text: func() string { return item().DisplayTitle() },
+						IDs: app.Prompts.Names, Disabled: app.Prompts.Ordering.Get, Move: app.Prompts.Move}
+					row := motion.FormRow{
 						TestID:    "settings-prompt-" + name,
 						Icon:      lucide.ScrollText,
 						TitleFunc: func() string { return item().DisplayTitle() },
@@ -110,9 +113,15 @@ func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 										}
 									},
 								},
+								core.Show{When: app.Prompts.CanOrder, Then: func(cx *core.Scope) core.Node {
+									return order.Grip(cx, func() string { return locales.HandOrder(cx, item().DisplayTitle()) }, false)
+								}},
 							},
 						},
 					}
+					return core.Show{When: app.Prompts.CanOrder, Then: func(cx *core.Scope) core.Node {
+						return order.Drop(cx, core.View{Children: []core.Node{row}})
+					}, Else: func(*core.Scope) core.Node { return row }}
 				}),
 		},
 	}, core.Show{When: app.CanEditQuickReplies, Then: func(cx *core.Scope) core.Node { return settingsQuickReplies(cx, app) }}}

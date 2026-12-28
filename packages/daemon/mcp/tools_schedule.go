@@ -48,7 +48,7 @@ type createScheduleInput struct {
 	Until           string `json:"until,omitempty" jsonschema:"Complete the schedule once a run's session finds this condition to hold (e.g. 'the release is live')"`
 	TimeLimit       string `json:"timeLimit,omitempty" jsonschema:"Stop a run that takes longer than this (e.g. 45m); no limit by default"`
 	Paused          bool   `json:"paused,omitempty" jsonschema:"Create the schedule paused"`
-	RunNow          bool   `json:"runNow,omitempty" jsonschema:"Fire one run immediately"`
+	RunNow          bool   `json:"runNow,omitempty" jsonschema:"Fire one run immediately; it does not count toward maxRuns"`
 	PreRun          string `json:"preRun,omitempty" jsonschema:"Shell command run in the working directory before each run, with the run context as JSON on stdin: exit 0 starts the session, exit 2 skips the run, anything else fails it"`
 	PreRunTimeout   string `json:"preRunTimeout,omitempty" jsonschema:"Kill the pre-run command and fail the run after this long (e.g. 2m); no timeout by default"`
 	Silent          *bool  `json:"silent,omitempty" jsonschema:"Successful runs do not notify; the run's session calls schedule_notify when the user must look. Defaults to true when preRun is set"`
@@ -412,7 +412,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "create_heartbeat",
-		Description: "Create a recurring heartbeat that sends an existing session (by default yourself) a prompt on a cron or interval cadence, or once at a time",
+		Description: "Create a recurring heartbeat that sends an existing session (by default yourself) a prompt on a cron or interval cadence, or once at a time. Also use it, with at, when the user asks to be reminded of something: Kaji then notifies the user. Use a reminders or calendar app of the computer only when the user names it",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in createHeartbeatInput) (*sdkmcp.CallToolResult, any, error) {
 		target, err := callerOr(in.SessionID)
 		if err != nil {

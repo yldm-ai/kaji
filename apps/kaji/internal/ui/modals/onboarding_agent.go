@@ -1,6 +1,7 @@
 package modals
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -27,6 +28,8 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 		return protocol.ProviderSnapshotEntry{Provider: id}
 	}
 	ready := func() bool { p := current(); return p.Enabled && p.Status == protocol.ProviderStatusReady }
+	// An agent without an account is there and only wants a sign-in.
+	signedOut := func() bool { p := current(); return p.Enabled && p.SignedOut }
 	available := func() bool {
 		return cl != nil && app.Client() == cl && app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage)
 	}
@@ -35,13 +38,15 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 	success := core.NewSignal(cx, false)
 	clearResult := func() { message.Set(""); success.Set(false) }
 	// The initial inventory can still contain the built-in models while the daemon probes the CLI. Request the result once per ready transition, including after installation.
-	catalogRequested := false
+	catalogRequested, preferred := false, false
 	cx.Effect(func() {
 		if !ready() || !available() {
-			catalogRequested = false
+			catalogRequested, preferred = false, false
 			return
 		}
-		if app.Home.Config.GetUntracked().Provider != id {
+		if !preferred {
+			// Also when the host would start with it anyway: the primary bot may have been given another one before this one was ready.
+			preferred = true
 			app.Home.SetDefaultProvider(id)
 		}
 		if (id == "codex" || id == protocol.EveryAPICodexProviderID) && !catalogRequested {
@@ -103,7 +108,8 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 			})
 		})
 	}
-	model := func() string { return app.Home.Config.Get().Model }
+	model := func() string { return app.HostStart().Model }
+	name := func() string { p := current(); return cmp.Or(p.Label, p.Provider) }
 	verify := func() {
 		if disabled() || !ready() {
 			return
@@ -130,6 +136,12 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 					message.Set(locales.ShellAgentTimeout(cx))
 				case result.Reason == protocol.VerifyModel:
 					message.Set(locales.ShellAgentModelMissing(cx))
+				case result.Reason == protocol.VerifySignIn:
+					message.Set(locales.TurnSignIn(cx, name()))
+				case result.Reason == protocol.VerifyNoCredit:
+					message.Set(locales.TurnNoCredit(cx, name()))
+				case result.Reason == protocol.VerifyLimit:
+					message.Set(locales.ShellAgentLimit(cx, name()))
 				case result.Reason == protocol.VerifyUnexpected:
 					message.Set(locales.ShellAgentUnexpected(cx))
 				default:
@@ -150,7 +162,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 				app.SaveProviderConf(id, func(conf *protocol.ProviderUserConf) { conf.Disabled = false })
 			}}
 		}},
-		core.Show{When: func() bool { return current().Enabled && !ready() && current().InstallCommand != "" }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return current().Enabled && !ready() && !signedOut() && current().InstallCommand != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
 				theme.Textf(func() string { return current().InstallCommand }, 13, ui.Regular, colors.Text),
 				motion.Action{TestID: "onboarding-agent-install", Icon: lucide.Download, TextFunc: func() string { return locales.CliInstall(cx) }, Variant: ui.ButtonPrimary, Disabled: disabled, Busy: busy.Get, OnPress: func() { reload(true) }},
@@ -160,7 +172,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 			saving := core.NewSignal(cx, "")
 			return screens.KajiAgentServiceForm(cx, app, id, saving, func() func() bool { return func() bool { return true } }, message.Set)
 		}},
-		core.Show{When: ready, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return ready() || signedOut() }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 				screens.AgentLogin(cx, app, current(), busy.Set, disabled, clearResult, refresh),
 				core.View{Style: row, Children: []core.Node{
@@ -182,7 +194,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 					motion.Action{TestID: "onboarding-agent-refresh-models", TextFunc: func() string { return locales.ProviderRefresh(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: disabled, OnPress: refresh},
 				}},
 				theme.Textf(func() string { return locales.ShellAgentVerifyCost(cx) }, 12, ui.Regular, colors.Muted),
-				motion.Action{TestID: "onboarding-agent-verify", TextFunc: func() string { return locales.ShellAgentVerify(cx) }, Variant: ui.ButtonSecondary, Disabled: disabled, OnPress: verify},
+				motion.Action{TestID: "onboarding-agent-verify", TextFunc: func() string { return locales.ShellAgentVerify(cx) }, Variant: ui.ButtonSecondary, Disabled: func() bool { return disabled() || !ready() }, OnPress: verify},
 			}}
 		}},
 		core.Show{When: busy.Get, Then: func(cx *core.Scope) core.Node {

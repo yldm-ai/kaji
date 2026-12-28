@@ -60,6 +60,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}})
 
+	mobilepages.NameComputers(cx, app)
 	tab := func(id navigation.MobileTab, content func(*core.Scope) core.Node) core.Node {
 		// A page keeps its scroll and input state while another tab shows.
 		active, seen := func() bool { return sh.MobileTab() == id }, false
@@ -70,6 +71,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 			return core.Style{}
 		}, Children: []core.Node{core.Show{When: func() bool { seen = seen || active(); return seen }, Then: func(cx *core.Scope) core.Node {
 			levels[id] = phone.ProvideLevels(cx, false)
+			phone.ProvideShown(cx, active)
 			return content(cx)
 		}}}}
 	}
@@ -86,12 +88,14 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 	pages := nav.Stack(phone.Fill, func(cx *core.Scope, r navigation.PhoneRoute, _ func() int) base.NavPage {
 		p := base.NavPage{HeaderHidden: true, Style: phone.Fill, StyleFunc: theme.Filled(colors.Background)}
 		if r.Page == "" {
+			phone.UseSystemBar(cx, &p)
 			// The tabs are under the pages, or beside them. Going from one to the other builds the tabs anew and leaves every page as it is, with its draft and its place.
 			p.Children = []core.Node{core.Show{When: columns, Then: noPage, Else: root}}
 			return p
 		}
+		phone.UseSystemBar(cx, &p)
 		l := phone.ProvideLevels(cx, true)
-		phone.ProvideFirst(cx, core.NewMemo(cx, func() bool {
+		phone.ProvideFirst(cx, sh, core.NewMemo(cx, func() bool {
 			over := sh.PhoneRoutes()
 			return columns() && len(over) > 0 && over[0].Same(r)
 		}).Get)
@@ -115,13 +119,25 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 		core.View{Style: phone.Fill.Merge(core.Style{Direction: core.Row}), Children: []core.Node{
 			core.Show{When: columns, Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "phone-tabs-column", Style: core.Style{FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}}, StyleFunc: func() core.Style {
-					return core.Style{Width: core.Pt(tabsWidth(cx.Env().Window().Width)), BorderColors: core.EdgeColors{Right: colors.Line()}}
-				}, Children: []core.Node{root(cx)}}
+				window := func() core.Points { return cx.Env().Window().Width }
+				wanted := core.NewSignal(cx, core.Points(sh.ListWidth.GetUntracked()))
+				width := func() core.Points { return tabsWidth(window(), wanted.Get()) }
+				return core.Group{
+					// Put away, the tabs keep their place and what is typed in them.
+					core.View{TestID: "phone-tabs-column", Style: core.Style{FlexShrink: core.NoShrink, Borders: core.Edges{Right: 1}}, StyleFunc: func() core.Style {
+						if !sh.TabsShown() {
+							return core.Style{Display: core.DisplayNone}
+						}
+						return core.Style{Width: core.Pt(width()), BorderColors: core.EdgeColors{Right: colors.Line()}}
+					}, Children: []core.Node{root(cx)}},
+					core.Show{When: sh.TabsShown, Then: func(cx *core.Scope) core.Node {
+						return tabsHandle(cx, window, width, wanted.Set, func() { _ = sh.ListWidth.Set(float64(wanted.GetUntracked())) })
+					}},
+				}
 			}},
 			pages,
 		}},
-		mobilepages.PhoneCompose(cx, app, company), mobilepages.PhoneHosts(cx, app),
+		mobilepages.PhoneCompose(cx, app, company),
 	}}
 }
 
@@ -136,8 +152,49 @@ func twoColumns(env *core.Env) bool {
 	return (idiom == core.IdiomPhone || idiom == core.IdiomTablet) && w.Width >= columnsWidth && w.Height >= columnsHeight
 }
 
-// tabsWidth is how much of a window the tabs take beside a page: what a phone gives them, and less than half.
-func tabsWidth(window core.Points) core.Points { return min(max(window*.38, 320), 390) }
+// How narrow and how wide the tabs can be made, and what they always leave for the page beside them.
+const (
+	tabsNarrowest core.Points = 280
+	tabsWidest    core.Points = 480
+	pageNarrowest core.Points = 340
+)
+
+// tabsWidth is how much of a window the tabs take beside a page: what the user wants as far as both stay usable, and at 0 what a phone gives them, less than half.
+func tabsWidth(window, wanted core.Points) core.Points {
+	if wanted <= 0 {
+		return min(max(window*.38, 320), 390)
+	}
+	return max(tabsNarrowest, min(wanted, tabsWidest, window-pageNarrowest))
+}
+
+// tabsHandle stands on the line between the tabs and the page and makes the tabs wider or narrower. A double tap gives them their own width again.
+func tabsHandle(cx *core.Scope, window, width func() core.Points, set func(core.Points), keep func()) core.Node {
+	colors := phone.ColorsOf(cx)
+	var start core.Points
+	moved := false
+	// The width follows the finger from what shows, also when the window holds back what was wanted. A tap is a drag that stays where it began and changes nothing.
+	move := func(offset core.Points) {
+		if moved = moved || offset != 0; moved {
+			set(tabsWidth(core.Untracked(cx, window), max(1, start+offset)))
+		}
+	}
+	return base.ResizeHandle{
+		TestID: "phone-tabs-resize", Axis: base.Horizontal, Thickness: 12, LabelFunc: func() string { return locales.PhoneListResize(cx) },
+		OnDragStart: func() { start, moved = core.Untracked(cx, width), false }, OnDragMove: move,
+		OnDragEnd:     func(offset core.Points) { move(offset); keep() },
+		OnDoublePress: func() { set(0); keep() },
+		Value: func() core.AccessibilityValue {
+			return core.AccessibilityValue{Min: float32(tabsNarrowest), Max: float32(min(tabsWidest, window()-pageNarrowest)), Now: float32(width())}
+		},
+		ThumbStyle: core.Style{Width: core.Pt(4), Height: core.Pt(36), CornerRadius: 2},
+		ThumbStyleOf: func(s base.ResizeHandleState) core.Style {
+			if s == base.HandleIdle {
+				return core.Style{Background: colors.Faint()}
+			}
+			return core.Style{Background: colors.Text()}
+		},
+	}
+}
 
 // noPage stands beside the tabs until a page is opened.
 func noPage(cx *core.Scope) core.Node {
@@ -176,7 +233,7 @@ func page(cx *core.Scope, app *state.AppState, company *orderui.PhoneStudio, r n
 	case navigation.PhoneNotifications:
 		return notificationsPage(cx, app)
 	case navigation.PhoneSessions:
-		return mobilepages.PhoneSessions(cx, app)
+		return mobilepages.PhoneSessions(cx, app, r.ID)
 	case navigation.PhoneSettingsDetail:
 		return mobilepages.PhoneSettingsDetail(cx, app, r.ID)
 	}
@@ -189,7 +246,7 @@ func tabBar(cx *core.Scope, app *state.AppState) core.Node {
 	tab := func(id string, icon phone.Icon, text func(*core.Scope) string, of navigation.MobileTab) phone.Tab {
 		return phone.Tab{TestID: id, Icon: icon, Text: func() string { return text(cx) }, Selected: func() bool { return sh.MobileTab() == of }, OnPress: func() { sh.SelectMobileTab(of) }}
 	}
-	control := tab("tab-control", lucide.MessagesSquare, locales.TabControl, navigation.MobileTabControl)
+	control := tab("tab-control", lucide.Activity, locales.TabControl, navigation.MobileTabControl)
 	control.Waits = app.Control.Waiting
 	hosts := tab("tab-hosts", lucide.Server, locales.SettingsHosts, navigation.MobileTabHosts)
 	hosts.Waits = func() int {
@@ -200,9 +257,9 @@ func tabBar(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	return phone.TabBar(cx,
 		phone.IconButton{TestID: "compose-key", Label: func() string { return locales.PhoneNewConversation(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { sh.OpenCompose(navigation.ComposeTarget{}) }},
-		control,
-		tab("tab-spaces", lucide.Layers, locales.NavSpaces, navigation.MobileTabSpaces),
-		hosts,
 		tab("tab-team", lucide.UsersRound, locales.PhoneTeam, navigation.MobileTabTeam),
+		control,
+		tab("tab-spaces", lucide.FolderOpen, locales.NavSpaces, navigation.MobileTabSpaces),
+		hosts,
 	)
 }

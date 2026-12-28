@@ -51,8 +51,8 @@ type liveSession struct {
 	dispatchAfterCancel bool
 	cancelTurn          context.CancelFunc
 	steerCh             chan string
-	permWaiters         map[string]chan protocol.PermissionResponseRequest
-	questionWaiters     map[string]chan protocol.QuestionAnswerRequest
+	permWaiters         map[string]answerWaiter[protocol.PermissionResponseRequest]
+	questionWaiters     map[string]answerWaiter[protocol.QuestionAnswerRequest]
 	// askedBefore is when the requests were made that waited when the last daemon stopped, by ID. A turn that goes on asks them again.
 	askedBefore map[string]time.Time
 	finishChans []chan struct{}
@@ -164,6 +164,9 @@ type Manager struct {
 	handoffBudget atomic.Pointer[func() int]
 	// agentIdle reads how long a quiet agent process stays (DaemonConfig.AgentIdleRelease).
 	agentIdle atomic.Pointer[func() time.Duration]
+	// toolHooks reads the owner's commands around tools (see tool_hooks.go).
+	toolHooks      atomic.Pointer[func() providers.ToolHooks]
+	disabledSkills atomic.Pointer[func(cwd string) []string]
 	// stall aborts running turns that stop making progress (see stall.go).
 	stall turnStallWatch
 	// limits stops turns at their time and cost limits and holds sessions at their cost cap or budget (see limits.go).
@@ -297,8 +300,8 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		la := &liveSession{
 			snap:            a,
 			cutTurnID:       cutTurnID,
-			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
-			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
+			permWaiters:     make(map[string]answerWaiter[protocol.PermissionResponseRequest]),
+			questionWaiters: make(map[string]answerWaiter[protocol.QuestionAnswerRequest]),
 			askedBefore:     askedBefore,
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
@@ -594,8 +597,8 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		snap:            saved,
 		systemPrompt:    req.Config.SystemPrompt,
 		env:             copyStringMap(req.Config.Env),
-		permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
-		questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
+		permWaiters:     make(map[string]answerWaiter[protocol.PermissionResponseRequest]),
+		questionWaiters: make(map[string]answerWaiter[protocol.QuestionAnswerRequest]),
 		createEnv:       createEnv,
 	}
 	m.mu.Lock()
@@ -623,6 +626,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 					log.Printf("session %s: read history of %s session %s: %v", saved.ID, providerID, req.ResumeFrom.ProviderSessionID, herr)
 				}
 				if herr == nil && len(histItems) > 0 {
+					histItems = maskHistory(m.redactorFor(req.WorkspaceID), histItems)
 					if rows, err := m.store.AppendTimelineRows(saved.ID, saved.Epoch, histItems); err == nil && len(rows) > 0 {
 						saved.LastSequence = rows[len(rows)-1].Sequence
 					} else if err != nil {
@@ -1343,6 +1347,9 @@ func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *
 // SetAgentIdleRelease sets where the time is read from that an agent's process may stay without work; each turn takes the value of its start along.
 func (m *Manager) SetAgentIdleRelease(fn func() time.Duration) { m.agentIdle.Store(&fn) }
 
+// SetDisabledSkills sets where the names of the skills are read from that a session in a folder does without.
+func (m *Manager) SetDisabledSkills(fn func(cwd string) []string) { m.disabledSkills.Store(&fn) }
+
 // turnRequest builds the provider request of turn turnID from the session's settings, with permission and question prompts routed through sink; the caller adds the prompt.
 func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sysPrompt string, sessionEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {
 	dirs := m.foldersOf(snap)
@@ -1371,6 +1378,9 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 	if fn := m.agentIdle.Load(); fn != nil {
 		req.IdleRelease = (*fn)()
 	}
+	if fn := m.disabledSkills.Load(); fn != nil {
+		req.DisabledSkills = (*fn)(snap.Cwd)
+	}
 	if snap.ReadOnly {
 		req.SystemPrompt = strings.TrimSpace(readOnlyInstructions + "\n\n" + sysPrompt)
 	}
@@ -1384,6 +1394,7 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		req.AskPermissionResponse = func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 			return protocol.PermissionResponseRequest{Decision: protocol.PermissionDeny, Message: denyMsg}, nil
 		}
+		m.withToolHooks(&req, snap.Provider, sink)
 		return req
 	}
 	req.AskPermission = func(pctx context.Context, permReq protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
@@ -1396,6 +1407,7 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 	req.AskQuestion = func(qctx context.Context, qReq protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 		return m.requestQuestion(qctx, la, sink, qReq)
 	}
+	m.withToolHooks(&req, snap.Provider, sink)
 	return req
 }
 
@@ -1421,6 +1433,15 @@ func (la *liveSession) askTime(id string) time.Time {
 	return time.Now().UTC()
 }
 
+// answerWaiter is the place of a turn that waits for the user.
+type answerWaiter[T any] struct {
+	ctx context.Context
+	ch  chan T
+}
+
+// open reports whether an answer still counts. A stopped turn takes none, also in the moment before it notices the stop and withdraws its request.
+func (w answerWaiter[T]) open() bool { return w.ch != nil && w.ctx.Err() == nil }
+
 func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *managerSink, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
 	if req.ID == "" {
 		req.ID = "qst-" + uuid.NewString()[:8]
@@ -1434,17 +1455,17 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, sink *ma
 		req.CreatedAt = la.askTime(req.ID)
 	}
 	la.mu.Lock()
-	if la.questionWaiters[req.ID] != nil {
+	if _, asked := la.questionWaiters[req.ID]; asked {
 		req.ID += "-" + uuid.NewString()[:8]
 	}
 	la.mu.Unlock()
 	row := sink.asked(req)
 	la.mu.Lock()
 	if la.questionWaiters == nil {
-		la.questionWaiters = make(map[string]chan protocol.QuestionAnswerRequest)
+		la.questionWaiters = make(map[string]answerWaiter[protocol.QuestionAnswerRequest])
 	}
 	ch := make(chan protocol.QuestionAnswerRequest, 1)
-	la.questionWaiters[req.ID] = ch
+	la.questionWaiters[req.ID] = answerWaiter[protocol.QuestionAnswerRequest]{ctx, ch}
 	hadPending := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
 	la.snap.PendingQuestions = append(la.snap.PendingQuestions, req)
 	la.snap.AttentionRequired = true
@@ -1510,10 +1531,10 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 		return fmt.Errorf("session %q not found", req.SessionID)
 	}
 	la.mu.Lock()
-	ch, ok := la.questionWaiters[req.QuestionID]
+	waits := la.questionWaiters[req.QuestionID]
 	cwd := la.snap.Cwd
 	la.mu.Unlock()
-	if !ok {
+	if !waits.open() {
 		return fmt.Errorf("question %q not pending", req.QuestionID)
 	}
 	req, err := foldQuestionAttachments(req, cwd)
@@ -1522,7 +1543,7 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 	}
 	// Only one answer counts. Somebody else may have given theirs meanwhile.
 	la.mu.Lock()
-	first := la.questionWaiters[req.QuestionID] == ch
+	first := la.questionWaiters[req.QuestionID].ch == waits.ch && waits.open()
 	if first {
 		delete(la.questionWaiters, req.QuestionID)
 	}
@@ -1542,7 +1563,7 @@ func (m *Manager) ResolveQuestion(req protocol.QuestionAnswerRequest) error {
 		Timestamp: time.Now().UTC(),
 	})
 	select {
-	case ch <- req:
+	case waits.ch <- req:
 	default:
 	}
 	return nil
@@ -1624,11 +1645,11 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 func (m *Manager) askPermission(ctx context.Context, la *liveSession, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error) {
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
-	if la.permWaiters[req.ID] != nil {
+	if _, asked := la.permWaiters[req.ID]; asked {
 		// Some agents number their requests by the call, which may ask twice at once. An answer has to find the request that was shown.
 		req.ID += "-" + uuid.NewString()[:8]
 	}
-	la.permWaiters[req.ID] = ch
+	la.permWaiters[req.ID] = answerWaiter[protocol.PermissionResponseRequest]{ctx, ch}
 	hadPending := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
 	la.snap.PendingPermissions = append(la.snap.PendingPermissions, req)
 	la.snap.AttentionRequired = true
@@ -1694,11 +1715,11 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 		return fmt.Errorf("session %q not found", req.SessionID)
 	}
 	la.mu.Lock()
-	ch, ok := la.permWaiters[req.PermissionID]
+	waits := la.permWaiters[req.PermissionID]
 	// Only the first answer counts, and whoever comes next hears it.
 	delete(la.permWaiters, req.PermissionID)
 	la.mu.Unlock()
-	if !ok {
+	if !waits.open() {
 		return fmt.Errorf("permission %q not pending", req.PermissionID)
 	}
 	m.clearPendingPermission(la, req.PermissionID, string(req.Decision))
@@ -1714,7 +1735,7 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 		Timestamp: time.Now().UTC(),
 	})
 	select {
-	case ch <- req:
+	case waits.ch <- req:
 	default:
 	}
 	if req.Interrupt && req.Decision == protocol.PermissionDeny {
@@ -1931,12 +1952,13 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	m.broadcastRetired(la, retired)
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
 		red := m.redactorFor(saved.WorkspaceID)
-		errItem := turnErrorItem(turnID, turnErr)
-		if errItem.ErrorCode == "" {
-			errItem.ErrorCode = m.failureCode(la, turnErr)
-		}
-		if errItem.ErrorCode == protocol.ErrorCodeTurnSignIn || errItem.ErrorCode == protocol.ErrorCodeTurnNoCredit {
-			errItem.FromProvider = saved.Provider
+		var errItem protocol.TimelineItem
+		if backup != nil && backup.back {
+			// The session is back on its own model, so the failure of that one is what somebody can do something about.
+			errItem = backup.row
+			errItem.TurnID = turnID
+		} else {
+			errItem = m.failedTurnRow(la, turnID, turnErr, saved.Provider)
 		}
 		errItem.Text = red.Redact(errItem.Text)
 		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, errItem)
@@ -1953,7 +1975,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Type:      protocol.StreamTurnFailed,
 			SessionID: saved.ID,
 			TurnID:    turnID,
-			Error:     red.Redact(turnErr.Error()),
+			Error:     errItem.Text,
 			Timestamp: time.Now().UTC(),
 		})
 	} else if errors.Is(turnErr, context.Canceled) {
@@ -2151,6 +2173,7 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 		la.snap.UsageLimit = nil
 		la.backup = backupState{}
 		la.usage.settle(false)
+		clearProviderFallbackLabelsLocked(la)
 	}
 	if req.Mode != "" {
 		if req.Mode != la.snap.Mode {
@@ -2560,6 +2583,8 @@ type managerSink struct {
 	toolUseMarked atomic.Bool
 	// tryOutput and tryProgress record that the current try of the turn produced anything, and that it finished a tool call (see turn_retry.go).
 	tryOutput, tryProgress atomic.Bool
+	// hooks runs the owner's commands around tools for an agent that does not (see tool_hooks.go).
+	hooks *turnHooks
 }
 
 func (s *managerSink) updateLastSeq(seq int64) {
@@ -2662,6 +2687,8 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 		delete(s.writing, callID)
 		row.Item.Detail = writtenDetail(row.Item.Detail)
 	}
+	// Some agents give the command only after they named the call.
+	row.Item.ToolName = shortCallName(row.Item.ToolName, row.Item.Detail)
 	_ = s.mgr.store.UpdateTimelineRow(*row)
 	s.mgr.invalidateTimelineView(s.sessionID)
 	rowCopy := *row
@@ -2674,6 +2701,9 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	})
 	s.noteCallLocked(row.Item)
 	s.mgr.followFolder(s.la, row.Item)
+	if finished && s.hooks != nil {
+		s.hooks.after(row.Item)
+	}
 }
 
 // openCallLocked returns the row of call callID, which it opens unless the model wrote the call into one already. What the turn wrote before the call is passed on first.
@@ -2698,7 +2728,7 @@ func (s *managerSink) openCallLocked(callID, name string, detail *protocol.ToolC
 		ID:         callID,
 		TurnID:     s.turnID,
 		CallID:     callID,
-		ToolName:   name,
+		ToolName:   callName(s.red, name, detail),
 		ToolStatus: protocol.ToolCallRunning,
 		Detail:     detail,
 	})
@@ -2715,7 +2745,7 @@ func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.passOnTextLocked(true)
-	todos = s.redactTodos(todos)
+	todos = maskTodos(s.red, todos)
 	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:   protocol.TimelineTodo,
 		TurnID: s.turnID,

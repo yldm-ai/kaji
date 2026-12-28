@@ -4,7 +4,6 @@ package shortcuts
 import (
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -86,6 +85,12 @@ func Label(cx *core.Scope, id string) string {
 		return locales.NavigationBack(cx)
 	case "nav.forward":
 		return locales.NavigationForward(cx)
+	case "part.next":
+		return locales.ShortcutPartNext(cx)
+	case "part.previous":
+		return locales.ShortcutPartPrevious(cx)
+	case "terminal.leave":
+		return locales.ShortcutTerminalLeave(cx)
 	case "terminal.dock":
 		return locales.TerminalToolWindow(cx)
 	case "nav.home":
@@ -173,7 +178,7 @@ func Label(cx *core.Scope, id string) string {
 	case "split.review":
 		return locales.PaneSplitReview(cx)
 	case "split.close":
-		return locales.PaneSplitClose(cx)
+		return locales.ShortcutCloseSplitOrTab(cx)
 	case "ship.primary":
 		return locales.ShipPrimaryShortcut(cx)
 	case "session.new":
@@ -308,18 +313,10 @@ var (
 	})
 )
 
-// Bindings registers the current key of every global action, and of every action that works outside text inputs, while it is live (ShortcutAction.Live), and binds them again whenever an override or a liveness changes, so a rebind takes effect at once. While a terminal has the keyboard focus it leaves it the keys the terminal takes, so Control+D, Control+J or Control+W reach the shell where mod is Control. run performs an action by id and reports whether it applied. The other scopes are bound by the views they belong to (ComposerBindings, ScopedBindings).
+// Bindings registers the current key of every global action, and of every action that works outside text inputs, while it is live (ShortcutAction.Live), and binds them again whenever an override or a liveness changes, so a rebind takes effect at once. A terminal with the keyboard focus takes its own keys first, so Control+D, Control+J or Control+W reach the shell where mod is Control. run performs an action by id and reports whether it applied. The other scopes are bound by the views they belong to (ComposerBindings, ScopedBindings).
 func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.Shell.ShortcutsRebind.Get()
-		var terminal map[string]bool
-		var envOS core.OS
-		var apple bool
-		if app.FocusedTerminalID != nil && app.FocusedTerminalID.Get() != "" {
-			env := cx.Env()
-			envOS, apple = env.OS(), env.AppleKeys()
-			terminal = terminalKeys(envOS, apple)
-		}
 		for _, a := range windowActions() {
 			var opts core.KeyOptions
 			if a.Scope == state.ScopeNotEditing {
@@ -336,11 +333,6 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 			if combo == "" {
 				continue
 			}
-			// The dock owns its default toggle even when its PTY has focus. Custom bindings still yield to terminal input.
-			dockToggle := id == "terminal.dock" && combo == a.Default && app.DockVisible()
-			if !dockToggle && terminal != nil && terminal[core.KeyLabel(combo, envOS, apple, "")] {
-				continue
-			}
 			if combo == "escape" {
 				if id == "session.interrupt" && backOnlyNavigates(cx, app) {
 					// On phones, tablets and compact windows back is the navigation gesture, Android's back button and the browser's back, which only go back and never stop the session; the composer's Stop does.
@@ -354,93 +346,6 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 		}
 		return core.Group{}
 	})
-}
-
-type terminalKeysCacheKey struct {
-	os    core.OS
-	apple bool
-}
-
-type terminalKeysEntry struct {
-	key  terminalKeysCacheKey
-	keys map[string]bool
-}
-
-var (
-	hotTermKeys0      atomic.Pointer[terminalKeysEntry]
-	hotTermKeys1      atomic.Pointer[terminalKeysEntry]
-	terminalKeysCache sync.Map // map[terminalKeysCacheKey]map[string]bool
-)
-
-// terminalKeys is the set of keys, as core.KeyLabel names them for os, that a focused terminal view binds itself, as base/terminal's view does while it has the focus: the named keys with any of Control, Alt and Shift, Control's chords of the text keys and, but where Option types characters (apple), Alt's, and its font size keys. NSGo neither exports them nor lets a focused view's own keys win over app-wide keys bound after them, so Kaji copies the list: https://github.com/nsgo-dev/nsgo/issues/3230
-// The returned map is cached and shared; callers must treat it as read-only.
-func terminalKeys(os core.OS, apple bool) map[string]bool {
-	cacheKey := terminalKeysCacheKey{os: os, apple: apple}
-	if e := hotTermKeys0.Load(); e != nil && e.key == cacheKey {
-		return e.keys
-	}
-	if e := hotTermKeys1.Load(); e != nil && e.key == cacheKey {
-		return e.keys
-	}
-	if cached, ok := terminalKeysCache.Load(cacheKey); ok {
-		keys := cached.(map[string]bool)
-		entry := &terminalKeysEntry{key: cacheKey, keys: keys}
-		if e0 := hotTermKeys0.Load(); e0 == nil || e0.key == cacheKey {
-			hotTermKeys0.Store(entry)
-		} else {
-			hotTermKeys1.Store(entry)
-		}
-		return keys
-	}
-	keys := make(map[string]bool, 420)
-	add := func(key string) { keys[core.KeyLabel(key, os, apple, "")] = true }
-	for _, k := range []string{"enter", "escape", "backspace", "tab", "delete", "home", "end", "pageup", "pagedown", "left", "right", "up", "down", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"} {
-		for m := range 8 {
-			key := k
-			if m&4 != 0 {
-				key = "alt+" + key
-			}
-			if m&2 != 0 {
-				key = "ctrl+" + key
-			}
-			if m&1 != 0 {
-				key = "shift+" + key
-			}
-			add(key)
-		}
-	}
-	text := strings.Split("space - = , . / ; ' [ ] \\ `", " ")
-	for c := '0'; c <= '9'; c++ {
-		text = append(text, string(c))
-	}
-	for c := 'a'; c <= 'z'; c++ {
-		text = append(text, string(c))
-	}
-	for _, k := range text {
-		add("ctrl+" + k)
-		add("ctrl+shift+" + k)
-		if !apple {
-			add("alt+" + k)
-			add("alt+shift+" + k)
-		}
-	}
-	for _, k := range []string{"mod+=", "mod+shift+=", "mod+-", "mod+0"} {
-		add(k)
-	}
-	if apple {
-		for _, k := range []string{"meta+c", "meta+a", "meta+v"} {
-			add(k)
-		}
-	}
-	actual, _ := terminalKeysCache.LoadOrStore(cacheKey, keys)
-	resolved := actual.(map[string]bool)
-	entry := &terminalKeysEntry{key: cacheKey, keys: resolved}
-	if e0 := hotTermKeys0.Load(); e0 == nil || e0.key == cacheKey {
-		hotTermKeys0.Store(entry)
-	} else {
-		hotTermKeys1.Store(entry)
-	}
-	return resolved
 }
 
 // backOnlyNavigates reports whether back only navigates where cx shows: on a phone or tablet, or in a compact window (tracked).

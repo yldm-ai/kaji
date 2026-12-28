@@ -100,6 +100,26 @@ func TestEarlyExitSaysWhy(t *testing.T) {
 	}
 }
 
+// A Codex that runs but does not answer in time fails the turn with an error that is tried again, and never goes on as `codex exec`.
+func TestCodexSlowStartIsTriedAgain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake CLIs are shell scripts")
+	}
+	limit := codexStartLimit
+	codexStartLimit = 300 * time.Millisecond
+	t.Cleanup(func() { codexStartLimit = limit })
+	dir := t.TempDir()
+	calls, bin := filepath.Join(dir, "calls"), filepath.Join(dir, "codex")
+	writeScript(t, bin, "#!/bin/sh\necho \"$*\" >> '"+calls+"'\nwhile read -r line; do :; done\n")
+	_, err := NewCodexProvider(protocol.ProviderUserConf{BinaryPath: bin}).RunTurn(t.Context(), TurnRequest{SessionID: "s", TurnID: "t", Prompt: "hi", Cwd: dir}, &recordingSink{})
+	if err == nil || !IsPassingError(err.Error()) || !strings.Contains(err.Error(), "Codex did not start") {
+		t.Fatalf("err = %v, want one that says Codex did not start and is tried again", err)
+	}
+	if got, _ := os.ReadFile(calls); strings.Contains(string(got), "exec") {
+		t.Errorf("Codex went on without its app server: %q", got)
+	}
+}
+
 // An app-server that dies in the middle of its answer has not finished the turn.
 func TestCodexExitMidAnswerFails(t *testing.T) {
 	bin := exitAfter(t, []string{

@@ -4,13 +4,14 @@ package providers
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"math/bits"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -20,7 +21,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
-	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/daemon/toolaction"
+	"github.com/yldm-ai/kaji/packages/daemon/toolhooks"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -1907,7 +1909,7 @@ func (p *ACPProvider) dispatchACPToolCall(
 ) {
 	callID := u.ToolCallID
 	if callID == "" {
-		callID = title
+		callID = acpCallID(title)
 	}
 
 	// An update only names what changed, so the row is made from everything known about the call.
@@ -1951,6 +1953,15 @@ func (p *ACPProvider) dispatchACPToolCall(
 	}
 }
 
+// acpCallID stands for the ID an agent left out. Clients see it, so it does not repeat the title, which can be a command with a secret in it.
+func acpCallID(title string) string {
+	if title == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(title))
+	return "call-" + hex.EncodeToString(sum[:8])
+}
+
 func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, lastText *strings.Builder, seenTools map[string]bool, toolCalls map[string]*ACPToolCall, mcpNames []string) {
 	var params struct {
 		Update map[string]any `json:"update"`
@@ -1984,7 +1995,7 @@ func (p *ACPProvider) handleACPUpdate(raw json.RawMessage, sink EventSink, lastT
 			detail.Output = out
 		}
 		if callID == "" {
-			callID = title
+			callID = acpCallID(title)
 		}
 		name := title
 		if p.vendor.toolCall != nil {
@@ -2049,34 +2060,6 @@ func acpResumeMethods(initResult json.RawMessage) []string {
 	return []string{"session/load"}
 }
 
-// resolveACPPath finds the file an agent names, which must lie in cwd or in one of the further folders of its workspace.
-func resolveACPPath(cwd, requested string, extra ...string) (string, error) {
-	if strings.TrimSpace(requested) == "" {
-		return "", errors.New("empty path")
-	}
-	absCwd, err := filepath.Abs(cwd)
-	if err != nil {
-		return "", err
-	}
-	var target string
-	if filepath.IsAbs(requested) {
-		target = filepath.Clean(requested)
-	} else {
-		target = filepath.Clean(filepath.Join(absCwd, requested))
-	}
-	inside := func(dir string) bool {
-		rel, err := filepath.Rel(dir, target)
-		return err == nil && filepath.IsLocal(rel)
-	}
-	if !inside(absCwd) && !slices.ContainsFunc(extra, inside) {
-		return "", fmt.Errorf("path %q escapes workspace %q", requested, absCwd)
-	}
-	if store.OwnFile(target) {
-		return "", store.ErrOwnFile
-	}
-	return target, nil
-}
-
 func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string, extra ...string) {
 	var params struct {
 		Path  string `json:"path"`
@@ -2084,12 +2067,13 @@ func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string, ext
 		Limit int    `json:"limit,omitempty"`
 	}
 	_ = json.Unmarshal(r.Params, &params)
-	target, err := resolveACPPath(cwd, params.Path, extra...)
+	folder, name, err := openACPFile(cwd, params.Path, extra...)
 	if err != nil {
 		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
 		return
 	}
-	data, err := os.ReadFile(target)
+	defer folder.Close()
+	data, err := folder.ReadFile(name)
 	if err != nil {
 		_ = r.Reply(nil, err)
 		return
@@ -2119,16 +2103,17 @@ func (p *ACPProvider) handleACPWriteTextFile(r *stdiorpc.Request, cwd string, ex
 		Content string `json:"content"`
 	}
 	_ = json.Unmarshal(r.Params, &params)
-	target, err := resolveACPPath(cwd, params.Path, extra...)
+	folder, name, err := openACPFile(cwd, params.Path, extra...)
 	if err != nil {
 		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	defer folder.Close()
+	if err := folder.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		_ = r.Reply(nil, err)
 		return
 	}
-	if err := os.WriteFile(target, []byte(params.Content), 0o644); err != nil {
+	if err := folder.WriteFile(name, []byte(params.Content), 0o644); err != nil {
 		_ = r.Reply(nil, err)
 		return
 	}
@@ -2267,6 +2252,10 @@ func (p *ACPProvider) acpPermissionRequest(raw json.RawMessage, known map[string
 	call := mergeACPToolCall(params.ToolCall, prev)
 	call.MCPServers = mcpNames
 	req := protocol.SessionPermissionRequest{ToolName: call.Title, Description: call.Title, Input: inputMap(call.Input)}
+	switch call.Kind {
+	case "edit", "delete", "move":
+		req.ToolKind = "edit"
+	}
 	if cmd := p.acpShellCommand(call, prev); cmd != "" {
 		req.ToolName, req.Command = acpShellTool, cmd
 	}
@@ -2316,6 +2305,10 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Reque
 		} else {
 			decision = protocol.PermissionDeny
 		}
+	} else if res := req.runToolHooks(ctx, sink, protocol.ToolHookBefore, toolhooks.Call{Provider: p.ID(), Tool: ask.ToolName, Input: ask.Input, Command: ask.Command, Kind: toolaction.Kind(ask.ToolKind)}); res.Blocked {
+		// With full access nobody is asked, so the caller cannot run the commands.
+		decision = protocol.PermissionDeny
+		sink.OnNotice("info", ToolRefusal(res))
 	}
 	outcome := map[string]any{"outcome": "cancelled"}
 	if id, ok := chooseACPPermissionOption(options, decision); ok {

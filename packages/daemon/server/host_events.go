@@ -368,8 +368,8 @@ func deviceAuth(p protocol.AccessPrincipal) *protocol.HookAuth {
 	return &protocol.HookAuth{Kind: protocol.AuthDevice, ID: p.ID, Name: "the access of " + cmp.Or(p.Name, p.ID), ExpiresAt: p.ExpiresAt}
 }
 
-// nodeCredential publishes that a node got a credential, or that it was taken back.
-func (f *hostEvents) nodeCredential(issued bool, c protocol.NodeCredential) {
+// nodeAuth describes a credential of a node.
+func nodeAuth(c protocol.NodeCredential) *protocol.HookAuth {
 	what := "the EveryAPI token"
 	switch c.Kind {
 	case protocol.NodeCredentialGitHub:
@@ -383,7 +383,22 @@ func (f *hostEvents) nodeCredential(issued bool, c protocol.NodeCredential) {
 	if strings.HasPrefix(c.Node, "cloud-") {
 		of = " of the cloud node "
 	}
-	auth := &protocol.HookAuth{Kind: protocol.AuthNode, ID: c.Name, Name: what + of + cmp.Or(c.NodeName, c.Node)}
+	return &protocol.HookAuth{Kind: protocol.AuthNode, ID: c.Name, Name: what + of + cmp.Or(c.NodeName, c.Node)}
+}
+
+// nodeQuota publishes that the token of a node has little or nothing left.
+func (f *hostEvents) nodeQuota(c protocol.NodeCredential) {
+	auth, typ := nodeAuth(c), protocol.HookAuthQuotaLow
+	auth.LimitUSD, auth.LeftUSD = c.LimitUSD, c.LeftUSD
+	if c.Quota == protocol.NodeQuotaUsed {
+		typ = protocol.HookAuthQuotaUsed
+	}
+	f.publish(protocol.HookEvent{Type: typ, Auth: auth})
+}
+
+// nodeCredential publishes that a node got a credential, or that it was taken back.
+func (f *hostEvents) nodeCredential(issued bool, c protocol.NodeCredential) {
+	auth := nodeAuth(c)
 	typ := protocol.HookAuthRevoked
 	if issued {
 		typ = protocol.HookAuthIssued

@@ -1,9 +1,13 @@
 package workspace
 
 import (
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
@@ -11,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -38,6 +43,33 @@ var (
 	sentChip     = core.Style{MaxWidth: core.Pct(100), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 	sentChipText = core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 )
+
+// sentText styles the text of a message the user wrote, with paragraph for its size.
+func sentText(look func() theme.MessageLook, paragraph core.Style) func(textview.Part) core.Style {
+	return func(p textview.Part) core.Style {
+		switch p {
+		case textview.PartRoot:
+			l := look()
+			return core.Style{Color: l.Text, SelectionColor: l.Selection}
+		case textview.PartParagraph:
+			return paragraph
+		}
+		return core.Style{}
+	}
+}
+
+// SentBubble is a message the user wrote where the conversation is small: a side chat and the quick question.
+func SentBubble(cx *core.Scope, text func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	look := func() theme.MessageLook {
+		return theme.MessageLookOf(cx, ui.Mix(colors.Background(), colors.Text(), 0.06))
+	}
+	return core.View{
+		Style:     core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Padding: core.Edges{Top: 9, Right: 14, Bottom: 8, Left: 14}, Gap: 7, CornerRadius: 12},
+		StyleFunc: func() core.Style { l := look(); return core.Style{Background: l.Fill, Color: l.Text} },
+		Children:  []core.Node{ui.TextView{DocumentFunc: func() textview.Document { return PlainDocument(text()) }, Selectable: true, StyleOf: sentText(look, core.Style{FontSize: 13.5})}},
+	}
+}
 
 // sentPicture is a picture a sent message of session sessionID carries, small enough to keep the conversation in view. Pressing it shows the whole picture.
 func sentPicture(cx *core.Scope, app *state.AppState, sessionID string, att protocol.SessionAttachment) core.Node {
@@ -101,6 +133,12 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 			bubble.CornerRadius = 16
 			bubble.Padding = core.Symmetric(12, 16)
 		}
+		sent := func() theme.MessageLook {
+			if app.Workbench() {
+				return theme.MessageLookOf(cx, ui.Mix(colors.Background(), colors.Accent(), 0.10))
+			}
+			return theme.MessageLookOf(cx, ui.Alpha(colors.Accent(), .12))
+		}
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
@@ -110,10 +148,11 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 					core.View{
 						Style: bubble,
 						StyleFunc: func() core.Style {
+							look := sent()
 							if app.Workbench() {
-								return core.Style{Background: ui.Mix(colors.Background(), colors.Accent(), 0.10), Color: colors.Text()}
+								return core.Style{Background: look.Fill, Color: look.Text}
 							}
-							return core.Style{Background: ui.Alpha(colors.Accent(), .12), BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: colors.Text()}
+							return core.Style{Background: look.Fill, BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: look.Text}
 						},
 						Children: []core.Node{
 							// A TextView, not a Text, so the transcript's find reaches prompts; the prompt shows as written.
@@ -123,13 +162,18 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 									return ui.TextView{
 										DocumentFunc: func() textview.Document { return PlainDocument(promptText.Get()) },
 										Selectable:   true,
-										Styles:       textview.Styles{textview.PartParagraph: promptStyle},
+										StyleOf:      sentText(sent, promptStyle),
 									}
 								},
 							},
 							core.Show{
 								When: hasAttachments,
 								Then: func(cx *core.Scope) core.Node {
+									// The buttons stand on the bubble, not on the page.
+									cx.Effect(func() {
+										t := theme.PluginMessageTheme(app.PluginTheme.Get(), app.Plugins.Get())
+										cx.Untrack(func() { cx.SetTheme(t) })
+									})
 									return core.View{
 										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
 										Children: []core.Node{
@@ -495,16 +539,63 @@ var fileLinkPathByteTable = [256]bool{
 
 func isFileLinkPathByte(b byte) bool { return fileLinkPathByteTable[b] }
 
-func isFileLinkExt(ext string) bool {
-	switch ext {
+// isFileLinkName reports whether file has the ending of source code or of a file that Kaji shows in another way.
+func isFileLinkName(file string) bool {
+	ext := path.Ext(file)
+	if ext == "" {
+		return false
+	}
+	switch strings.ToLower(ext[1:]) {
 	case "go", "ts", "tsx", "js", "jsx", "py", "rs", "md", "yaml", "yml", "json", "toml", "sh", "css", "html", "sql",
-		"c", "h", "cc", "cpp", "hpp", "cs", "m", "mm", "swift", "kt", "kts", "java", "rb", "php", "lua", "dart", "vue", "svelte", "scss", "proto", "xml", "txt":
+		"c", "h", "cc", "cpp", "hpp", "cs", "m", "mm", "swift", "kt", "kts", "java", "rb", "php", "lua", "dart", "vue", "svelte", "scss", "proto", "xml", "txt",
+		"mjs", "cjs", "mts", "cts", "jsonc", "astro", "graphql", "prisma", "tf", "ps1", "zig", "scala", "ipynb", "ets":
 		return true
 	}
-	return false
+	return state.IsImagePath(file) || state.PreviewKind(file, "") != "" || state.MediaKind(file) != "" || office.KindOf(file) != ""
 }
 
-func isValidFileLinkToken(tok string) bool {
+// isFileLinkPath reports whether p is written as a path. Names of all languages count, and folders as web frameworks name them: "@types", "[id]", "(group)", "+page". Spaces do not, as nothing tells such a name from a command. paired says that p is certain to be code: without it only plain ASCII names count, since text between two pieces of code may have no spaces either.
+func isFileLinkPath(p string, paired bool) bool {
+	start := true // of a file or folder
+	for i := 0; i < len(p); {
+		b := p[i]
+		if isFileLinkPathByte(b) {
+			start = b == '/'
+			i++
+			continue
+		}
+		if !paired {
+			return false
+		}
+		if b < utf8.RuneSelf {
+			switch b {
+			case '@', '+', '(':
+				if !start {
+					return false
+				}
+			case '[':
+				if !start && p[i-1] != '[' {
+					return false
+				}
+			case ')', ']':
+			default:
+				return false
+			}
+			start = false
+			i++
+			continue
+		}
+		r, n := utf8.DecodeRuneInString(p[i:])
+		if !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsNumber(r) {
+			return false
+		}
+		start = false
+		i += n
+	}
+	return true
+}
+
+func isValidFileLinkToken(tok string, paired bool) bool {
 	if len(tok) < 4 {
 		return false
 	}
@@ -513,18 +604,22 @@ func isValidFileLinkToken(tok string) bool {
 	if last := tok[len(tok)-1]; last >= '0' && last <= '9' {
 		file, _ = chatview.SplitPlace(tok)
 	}
-	dot := strings.LastIndexByte(file, '.')
-	if dot <= 0 || !isFileLinkExt(file[dot+1:]) {
-		return false
-	}
-	for i := 0; i < dot; i++ {
-		if !isFileLinkPathByte(file[i]) {
-			return false
-		}
-	}
-	return true
+	return strings.LastIndexByte(file, '.') > 0 && isFileLinkName(file) && isFileLinkPath(file, paired)
 }
 
+// FileLinkIcon is the icon of a file that a reply names.
+func FileLinkIcon(tok string) func() *core.SVG {
+	file, _ := chatview.SplitPlace(tok)
+	switch {
+	case state.IsImagePath(file):
+		return lucide.Image
+	case state.MediaKind(file) != "" || state.PreviewKind(file, "") != "" || office.KindOf(file) != "":
+		return lucide.FileText
+	}
+	return lucide.FileCode
+}
+
+// ExtractFileLinkTokens returns the files that text names as code, at most eight and each once.
 func ExtractFileLinkTokens(text string) []string {
 	if len(text) < 6 {
 		return nil
@@ -536,6 +631,8 @@ func ExtractFileLinkTokens(text string) []string {
 	var buf [8]string
 	n := 0
 	rawMatches := 0
+	// The first backtick opens a piece of code and the next one closes it, unless one has no partner.
+	paired := true
 	for pos < len(text) && rawMatches < 8 {
 		next := strings.IndexByte(text[pos+1:], '`')
 		if next < 0 {
@@ -543,20 +640,11 @@ func ExtractFileLinkTokens(text string) []string {
 		}
 		closeIdx := pos + 1 + next
 		tok := text[pos+1 : closeIdx]
-		if isValidFileLinkToken(tok) {
+		if isValidFileLinkToken(tok, paired) {
 			rawMatches++
-			if !strings.HasPrefix(tok, "http") {
-				dup := false
-				for i := 0; i < n; i++ {
-					if buf[i] == tok {
-						dup = true
-						break
-					}
-				}
-				if !dup {
-					buf[n] = tok
-					n++
-				}
+			if !slices.Contains(buf[:n], tok) {
+				buf[n] = tok
+				n++
 			}
 			// Resume search after the closing backtick (matching FindAllStringSubmatch non-overlapping consumption).
 			rem := strings.IndexByte(text[closeIdx+1:], '`')
@@ -568,6 +656,7 @@ func ExtractFileLinkTokens(text string) []string {
 		}
 		// Closing backtick could be the opening backtick of the next span.
 		pos = closeIdx
+		paired = !paired
 	}
 	if n == 0 {
 		return nil

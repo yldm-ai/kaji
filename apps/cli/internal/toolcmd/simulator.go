@@ -56,19 +56,17 @@ func NewSimulatorCmd() *cobra.Command {
 	return cmd
 }
 
-var simulatorButtons = []string{protocol.RemoteDeviceTurn, protocol.RemoteDeviceVolumeUp, protocol.RemoteDeviceVolumeDown}
-
 func newSimulatorPressCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:       "press <simulator> <button>",
 		Short:     "Press a button of a running simulator",
-		Long:      "Press a button of a running simulator: " + strings.Join(simulatorButtons, ", ") + ". \"turn\" turns it to the left by a quarter.",
+		Long:      "Press a button of a running simulator: " + strings.Join(protocol.RemoteDeviceButtons, ", ") + ". \"turn\" turns it to the left by a quarter, and \"power\" turns its screen off or on. Only Android has \"back\" and \"recents\", only iOS \"shake\".",
 		Example:   "  kaji simulator press \"iPhone 18\" turn",
 		Args:      cobra.ExactArgs(2),
-		ValidArgs: simulatorButtons,
+		ValidArgs: protocol.RemoteDeviceButtons,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !slices.Contains(simulatorButtons, args[1]) {
-				return fmt.Errorf("a simulator has no button %q; it has %s", args[1], strings.Join(simulatorButtons, ", "))
+			if !slices.Contains(protocol.RemoteDeviceButtons, args[1]) {
+				return fmt.Errorf("there is no button %q, only %s", args[1], strings.Join(protocol.RemoteDeviceButtons, ", "))
 			}
 			return withRunningSimulator(args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
 				if err := cl.PressRemoteDevice(ctx, sim.DisplayID, args[1]); err != nil {

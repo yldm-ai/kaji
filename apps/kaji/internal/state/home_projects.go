@@ -11,6 +11,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -20,6 +21,8 @@ type HomeProject struct {
 	Branch, Owner string
 	Latest        time.Time
 	Checkout      *protocol.CheckoutStatus
+	// Host names the computer it is on when that is not the active one (ProjectsElsewhere), whose ID is then part of the project's.
+	Host string
 }
 
 // ProjectChoices ranks projects by activity, but only reports changes from
@@ -115,11 +118,20 @@ func (h *HomeState) LoadBranches(cx *core.Scope, done func([]string, error)) {
 		done(nil, errors.New(locales.DaemonNotConnected(s.Scope)))
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	call := s.callFor(s.ActiveHostID.GetUntracked(), p.ID)
+	left, cancel := context.WithCancel(context.Background())
 	cx.Cleanup(cancel)
 	go func() {
 		defer cancel()
-		branches, err := cl.CheckoutBranches(ctx, p.Path)
+		var branches []string
+		err := call(12*time.Second, func(ctx context.Context, cl *client.Client) error {
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			defer context.AfterFunc(left, cancel)()
+			var err error
+			branches, err = cl.CheckoutBranches(ctx, p.Path)
+			return err
+		})
 		cx.Post(func() {
 			if cl != s.Client() {
 				done(nil, errors.New(locales.DaemonNotConnected(cx)))

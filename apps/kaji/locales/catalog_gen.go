@@ -189,6 +189,7 @@ var Parameters = map[string][]string{
 	"RepositorySessionDesc":             {"sessions"},
 	"RepositoryOutsideWorkspace":        {"path"},
 	"RepositoryNoWorkspace":             {"path"},
+	"OpenPathElsewhere":                 {"name", "host"},
 	"SessionForked":                     {"title"},
 	"TitleRegenerateConfirmTitle":       {"title"},
 	"SessionMoveHostOffline":            {"name"},
@@ -305,6 +306,7 @@ var Parameters = map[string][]string{
 	"ProfileApplied":                    {"name"},
 	"ProfileAppliedToSession":           {"name"},
 	"SkillsRead":                        {"name"},
+	"SkillsStillWith":                   {"agents"},
 	"PushTestSent":                      {"count"},
 	"SearchChatsUnasked":                {"computers"},
 	"SearchChatsWarnUnknownField":       {"token"},
@@ -343,6 +345,13 @@ var Parameters = map[string][]string{
 	"WorktreeRemovalRunning":            {"title"},
 	"WorkspaceRestoring":                {"title"},
 	"WorkspaceRestoredPartial":          {"title"},
+	"SharedPagesViews":                  {"count"},
+	"SharedPagesUntil":                  {"date"},
+	"SharedPagesStopTitle":              {"title"},
+	"SharedPagesDays":                   {"count"},
+	"VisualShareUpdates":                {"title"},
+	"VisualShareShort":                  {"count"},
+	"VisualShareSecrets":                {"names"},
 	"ContextWindowUsage":                {"percent"},
 	"CostAtLeast":                       {"cost"},
 	"CostUnpriced":                      {"model"},
@@ -350,6 +359,7 @@ var Parameters = map[string][]string{
 	"ModelContext":                      {"tokens"},
 	"ModelPrice":                        {"input", "output"},
 	"ModelFactsEdit":                    {"model"},
+	"PicturesUnseen":                    {"model"},
 	"CompactionTokens":                  {"before", "after"},
 	"CompactionTokensLeft":              {"after"},
 	"ContextAutoCompactAt":              {"percent"},
@@ -397,6 +407,7 @@ var Parameters = map[string][]string{
 	"ArenaKept":                         {"kept", "entered"},
 	"ArenaLaunched":                     {"count"},
 	"BrowserDesignSendAll":              {"count"},
+	"HooksSeconds":                      {"count"},
 	"McpWorks":                          {"count"},
 	"McpFindShort":                      {"count"},
 	"McpFindFrom":                       {"title", "name"},
@@ -494,6 +505,7 @@ var Parameters = map[string][]string{
 	"WorkspaceUntrustedBanner":          {"number", "repository"},
 	"GitForgeIssuesTitle":               {"forge"},
 	"SessionRecapAsk":                   {"ask"},
+	"ProviderFallbackBanner":            {"from", "to"},
 	"RemoteStopWaiting":                 {"name", "host"},
 	"RemoteStopStopped":                 {"name", "host"},
 	"ChatAnswerAllowed":                 {"who", "service", "subject"},
@@ -531,6 +543,7 @@ var Parameters = map[string][]string{
 	"SchedulesWebhookTestLost":          {"reason"},
 	"SchedulesTriggerWebhook":           {"sender"},
 	"SchedulesTriggerPR":                {"pr"},
+	"SchedulesResultsQuiet":             {"count"},
 	"SchedulesRunsProgress":             {"progress"},
 	"SchedulesNextRunAt":                {"time_"},
 	"SchedulesRuntimeRunning":           {"running", "limit"},
@@ -615,6 +628,8 @@ var Parameters = map[string][]string{
 	"PluginsChat":                       {"service"},
 	"PluginsHookPriority":               {"priority"},
 	"BrowserMiniOpen":                   {"page"},
+	"SignInReturns":                     {"port", "computer"},
+	"SignInPortTaken":                   {"port"},
 	"BrowserWindowHeld":                 {"address"},
 	"BrowserDownloaded":                 {"name"},
 	"BrowserDownloadFailed":             {"name", "error_"},
@@ -640,11 +655,13 @@ var Parameters = map[string][]string{
 	"SkillsRepoRemoveTitle":             {"name"},
 	"SessionDeleteTitle":                {"title"},
 	"SessionArchivedToast":              {"title"},
+	"HandOrder":                         {"name"},
 	"TrayOutboxCount":                   {"count"},
 	"OutboxAttachmentCount":             {"count"},
 	"OutboxSendFailed":                  {"error_"},
 	"ShareTooManyItems":                 {"count"},
 	"ComposerAttachmentTooLarge":        {"name", "limit"},
+	"ComposerHeld":                      {"count"},
 	"ComposerAttachmentMissing":         {"name"},
 	"ComposerAttachmentFailed":          {"name", "error_"},
 	"ComposerStashFull":                 {"limit"},
@@ -714,6 +731,7 @@ var Parameters = map[string][]string{
 	"ShellArchiveSelected":              {"count"},
 	"ShellCloning":                      {"repo"},
 	"ShellCopied":                       {"text"},
+	"TopicOffer":                        {"model"},
 	"ShellLinesAdded":                   {"count"},
 	"ShellLinesDeleted":                 {"count"},
 	"HomeShowMore":                      {"count"},
@@ -736,8 +754,11 @@ var Parameters = map[string][]string{
 	"ShellUnpushedCommits":              {"count"},
 	"ShellLocalFilesAtRisk":             {"count", "paths"},
 	"ShellUseProfile":                   {"name"},
+	"WorkspaceCopyChangeRequest":        {"ref"},
 	"SessionIdCopy":                     {"id"},
 	"BotsLookAroundDone":                {"new_", "open"},
+	"BotsHeld":                          {"source"},
+	"BotsConnectorByRepositoryNamed":    {"project"},
 	"BotsMayDecideForwarded":            {"service"},
 	"BotsChatOpen":                      {"service"},
 	"BotsChatHint":                      {"name", "service"},
@@ -814,11 +835,13 @@ var Parameters = map[string][]string{
 	"ShellOnboardHeadcount":             {"count"},
 	"SettingsStudioRepairRounds":        {"count"},
 	"AgentSignedOut":                    {"agent"},
+	"ShellAgentLimit":                   {"agent"},
 	"PhoneNextPerson":                   {"name"},
 	"PhoneMessage":                      {"name"},
 	"PhoneOffline":                      {"host"},
 	"PhoneUnreached":                    {"host"},
 	"PhonePairNeeded":                   {"host"},
+	"PhoneOtherComputers":               {"count"},
 	"PhoneMoveTitle":                    {"name"},
 	"PhoneMoveTo":                       {"place"},
 	"PhoneLostMinutes":                  {"count"},
@@ -832,6 +855,7 @@ var Parameters = map[string][]string{
 	"PhoneAlwaysAllowCommandScope":      {"command"},
 	"PhoneWaitingElsewhere":             {"count"},
 	"PhHostsOnline":                     {"online", "total"},
+	"PhComputersOnline":                 {"count"},
 	"PhHostLinked":                      {"host"},
 	"PhNotifyPush":                      {"host"},
 	"PhNotifyPushRemove":                {"name"},
@@ -952,6 +976,34 @@ var Parameters = map[string][]string{
 	"CloudflareNotForgotten":            {"reason"},
 	"CloudflareNotRead":                 {"reason"},
 	"CallPanel":                         {"name"},
+	"PullsMergeableCount":               {"count"},
+	"PullsConflictCount":                {"count"},
+	"PullsStaleCount":                   {"count"},
+	"PullsTotalCount":                   {"count"},
+	"PullsReadFailed":                   {"project"},
+	"PullsReviewRounds":                 {"count", "forge"},
+	"PullsFiles":                        {"count"},
+	"PullsChecksPassed":                 {"count"},
+	"PullsChecksRunning":                {"done", "total"},
+	"PullsChecksFailed":                 {"failed", "total"},
+	"PullsOpenOn":                       {"forge"},
+	"PullsBlockConflict":                {"base"},
+	"PullsBlockBehind":                  {"base"},
+	"PullsBlockForge":                   {"forge"},
+	"PullsBlockUnknown":                 {"forge"},
+	"PullsMergeTitle":                   {"ref"},
+	"PullsMergeText":                    {"title", "base", "method"},
+	"PullsMergePending":                 {"count"},
+	"PullsMerged":                       {"number"},
+	"PullsRequestTitle":                 {"ref"},
+	"PullsRequestDetail":                {"forge"},
+	"PullsApproveTitle":                 {"ref"},
+	"PullsReviewTask":                   {"number", "title", "url"},
+	"OverviewToDecide":                  {"count"},
+	"OverviewRunningCount":              {"count"},
+	"OverviewQueued":                    {"count"},
+	"OverviewShowAll":                   {"count"},
+	"PhUsageUnread":                     {"computers"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -975,6 +1027,7 @@ type Translation struct {
 	RepositorySessionDesc             func(sessions string) string
 	RepositoryOutsideWorkspace        func(path string) string
 	RepositoryNoWorkspace             func(path string) string
+	OpenPathElsewhere                 func(name string, host string) string
 	SessionForked                     func(title string) string
 	TitleRegenerateConfirmTitle       func(title string) string
 	SessionMoveHostOffline            func(name string) string
@@ -1091,6 +1144,7 @@ type Translation struct {
 	ProfileApplied                    func(name string) string
 	ProfileAppliedToSession           func(name string) string
 	SkillsRead                        func(name string) string
+	SkillsStillWith                   func(agents string) string
 	PushTestSent                      func(count int) string
 	SearchChatsUnasked                func(computers string) string
 	SearchChatsWarnUnknownField       func(token string) string
@@ -1129,6 +1183,13 @@ type Translation struct {
 	WorktreeRemovalRunning            func(title string) string
 	WorkspaceRestoring                func(title string) string
 	WorkspaceRestoredPartial          func(title string) string
+	SharedPagesViews                  func(count int) string
+	SharedPagesUntil                  func(date string) string
+	SharedPagesStopTitle              func(title string) string
+	SharedPagesDays                   func(count int) string
+	VisualShareUpdates                func(title string) string
+	VisualShareShort                  func(count string) string
+	VisualShareSecrets                func(names string) string
 	ContextWindowUsage                func(percent string) string
 	CostAtLeast                       func(cost string) string
 	CostUnpriced                      func(model string) string
@@ -1136,6 +1197,7 @@ type Translation struct {
 	ModelContext                      func(tokens string) string
 	ModelPrice                        func(input string, output string) string
 	ModelFactsEdit                    func(model string) string
+	PicturesUnseen                    func(model string) string
 	CompactionTokens                  func(before string, after string) string
 	CompactionTokensLeft              func(after string) string
 	ContextAutoCompactAt              func(percent string) string
@@ -1183,6 +1245,7 @@ type Translation struct {
 	ArenaKept                         func(kept string, entered string) string
 	ArenaLaunched                     func(count int) string
 	BrowserDesignSendAll              func(count int) string
+	HooksSeconds                      func(count int) string
 	McpWorks                          func(count int) string
 	McpFindShort                      func(count string) string
 	McpFindFrom                       func(title string, name string) string
@@ -1280,6 +1343,7 @@ type Translation struct {
 	WorkspaceUntrustedBanner          func(number string, repository string) string
 	GitForgeIssuesTitle               func(forge string) string
 	SessionRecapAsk                   func(ask string) string
+	ProviderFallbackBanner            func(from string, to string) string
 	RemoteStopWaiting                 func(name string, host string) string
 	RemoteStopStopped                 func(name string, host string) string
 	ChatAnswerAllowed                 func(who string, service string, subject string) string
@@ -1317,6 +1381,7 @@ type Translation struct {
 	SchedulesWebhookTestLost          func(reason string) string
 	SchedulesTriggerWebhook           func(sender string) string
 	SchedulesTriggerPR                func(pr string) string
+	SchedulesResultsQuiet             func(count int) string
 	SchedulesRunsProgress             func(progress string) string
 	SchedulesNextRunAt                func(time_ string) string
 	SchedulesRuntimeRunning           func(running string, limit string) string
@@ -1401,6 +1466,8 @@ type Translation struct {
 	PluginsChat                       func(service string) string
 	PluginsHookPriority               func(priority string) string
 	BrowserMiniOpen                   func(page string) string
+	SignInReturns                     func(port string, computer string) string
+	SignInPortTaken                   func(port string) string
 	BrowserWindowHeld                 func(address string) string
 	BrowserDownloaded                 func(name string) string
 	BrowserDownloadFailed             func(name string, error_ string) string
@@ -1426,11 +1493,13 @@ type Translation struct {
 	SkillsRepoRemoveTitle             func(name string) string
 	SessionDeleteTitle                func(title string) string
 	SessionArchivedToast              func(title string) string
+	HandOrder                         func(name string) string
 	TrayOutboxCount                   func(count int) string
 	OutboxAttachmentCount             func(count int) string
 	OutboxSendFailed                  func(error_ string) string
 	ShareTooManyItems                 func(count int) string
 	ComposerAttachmentTooLarge        func(name string, limit string) string
+	ComposerHeld                      func(count int) string
 	ComposerAttachmentMissing         func(name string) string
 	ComposerAttachmentFailed          func(name string, error_ string) string
 	ComposerStashFull                 func(limit string) string
@@ -1500,6 +1569,7 @@ type Translation struct {
 	ShellArchiveSelected              func(count int) string
 	ShellCloning                      func(repo string) string
 	ShellCopied                       func(text string) string
+	TopicOffer                        func(model string) string
 	ShellLinesAdded                   func(count int) string
 	ShellLinesDeleted                 func(count int) string
 	HomeShowMore                      func(count int) string
@@ -1522,8 +1592,11 @@ type Translation struct {
 	ShellUnpushedCommits              func(count int) string
 	ShellLocalFilesAtRisk             func(count int, paths string) string
 	ShellUseProfile                   func(name string) string
+	WorkspaceCopyChangeRequest        func(ref string) string
 	SessionIdCopy                     func(id string) string
 	BotsLookAroundDone                func(new_ string, open string) string
+	BotsHeld                          func(source string) string
+	BotsConnectorByRepositoryNamed    func(project string) string
 	BotsMayDecideForwarded            func(service string) string
 	BotsChatOpen                      func(service string) string
 	BotsChatHint                      func(name string, service string) string
@@ -1600,11 +1673,13 @@ type Translation struct {
 	ShellOnboardHeadcount             func(count int) string
 	SettingsStudioRepairRounds        func(count int) string
 	AgentSignedOut                    func(agent string) string
+	ShellAgentLimit                   func(agent string) string
 	PhoneNextPerson                   func(name string) string
 	PhoneMessage                      func(name string) string
 	PhoneOffline                      func(host string) string
 	PhoneUnreached                    func(host string) string
 	PhonePairNeeded                   func(host string) string
+	PhoneOtherComputers               func(count int) string
 	PhoneMoveTitle                    func(name string) string
 	PhoneMoveTo                       func(place string) string
 	PhoneLostMinutes                  func(count int) string
@@ -1618,6 +1693,7 @@ type Translation struct {
 	PhoneAlwaysAllowCommandScope      func(command string) string
 	PhoneWaitingElsewhere             func(count int) string
 	PhHostsOnline                     func(online string, total string) string
+	PhComputersOnline                 func(count string) string
 	PhHostLinked                      func(host string) string
 	PhNotifyPush                      func(host string) string
 	PhNotifyPushRemove                func(name string) string
@@ -1738,6 +1814,34 @@ type Translation struct {
 	CloudflareNotForgotten            func(reason string) string
 	CloudflareNotRead                 func(reason string) string
 	CallPanel                         func(name string) string
+	PullsMergeableCount               func(count int) string
+	PullsConflictCount                func(count int) string
+	PullsStaleCount                   func(count int) string
+	PullsTotalCount                   func(count int) string
+	PullsReadFailed                   func(project string) string
+	PullsReviewRounds                 func(count int, forge string) string
+	PullsFiles                        func(count int) string
+	PullsChecksPassed                 func(count int) string
+	PullsChecksRunning                func(done string, total string) string
+	PullsChecksFailed                 func(failed string, total string) string
+	PullsOpenOn                       func(forge string) string
+	PullsBlockConflict                func(base string) string
+	PullsBlockBehind                  func(base string) string
+	PullsBlockForge                   func(forge string) string
+	PullsBlockUnknown                 func(forge string) string
+	PullsMergeTitle                   func(ref string) string
+	PullsMergeText                    func(title string, base string, method string) string
+	PullsMergePending                 func(count int) string
+	PullsMerged                       func(number string) string
+	PullsRequestTitle                 func(ref string) string
+	PullsRequestDetail                func(forge string) string
+	PullsApproveTitle                 func(ref string) string
+	PullsReviewTask                   func(number string, title string, url string) string
+	OverviewToDecide                  func(count int) string
+	OverviewRunningCount              func(count int) string
+	OverviewQueued                    func(count int) string
+	OverviewShowAll                   func(count int) string
+	PhUsageUnread                     func(computers string) string
 }
 
 var supplyMu sync.Mutex
@@ -1950,6 +2054,7 @@ const (
 	textAttentionOpenNext
 	textAttentionDenyPlaceholder
 	textPermissionAutoReviewUnavailable
+	textPermissionAutoReviewUnknownCommand
 	textPermissionAutoReviewCredential
 	textPermissionAutoReviewSystemPath
 	textPermissionAutoReviewPrivilege
@@ -2074,6 +2179,8 @@ const (
 	textProjectsCleanupInherit
 	textProjectsCleanupOff
 	textProjectsCleanupCustom
+	textProjectsAgent
+	textProjectsAgentLast
 	textProjectsShipMode
 	textProjectsShipBranchPR
 	textProjectsShipTrunk
@@ -2114,6 +2221,7 @@ const (
 	textSettingsChatWidthWide
 	textSettingsChatWidthFull
 	textTerminalFont
+	textInterfaceFontSystem
 	textTerminalFontSystem
 	textTerminalFontSize
 	textTerminalFontSizeCode
@@ -2144,6 +2252,8 @@ const (
 	textSettingsShowInDockDetail
 	textSettingsStartHidden
 	textSettingsPrivacy
+	textSettingsKeepConversations
+	textSettingsKeepConversationsDetail
 	textSettingsCrashReports
 	textSettingsCrashReportsDetail
 	textTailnetSignIn
@@ -2254,6 +2364,7 @@ const (
 	textUsageHistoryOutput
 	textUsageHistoryTurns
 	textUsageHistorySpend
+	textUsageHistorySpendUnknown
 	textUsageHistoryModels
 	textUsageHistoryProjects
 	textUsageHistoryYear
@@ -2310,6 +2421,7 @@ const (
 	textSkillsNoMatch
 	textSkillsEmpty
 	textVoiceTitle
+	textVoiceServiceTitle
 	textVoiceSettingsSaved
 	textVoiceSubtitle
 	textVoiceRecognition
@@ -2393,6 +2505,8 @@ const (
 	textAskedNone
 	textPhoneDeclined
 	textQuestionAttach
+	textQuestionAnswerReturned
+	textQuestionAnswerStashed
 	textPlanApproveBtn
 	textPlanReviseBtn
 	textPlanFeedbackPlaceholder
@@ -2491,6 +2605,7 @@ const (
 	textBrowserConsoleQuote
 	textBrowserConsoleSendErrors
 	textBrowserDevtoolsHint
+	textDirSyncSection
 	textDirSyncTitle
 	textDirSyncLocalPlaceholder
 	textDirSyncRemotePlaceholder
@@ -2518,6 +2633,51 @@ const (
 	textVisualCopied
 	textVisualSaveAs
 	textVisualUnavailable
+	textVisualNoBrowser
+	textSharedPagesTitle
+	textSharedPagesServer
+	textSharedPagesNoServer
+	textSharedPagesSetServer
+	textSharedPagesAddress
+	textSharedPagesKey
+	textSharedPagesKeyKept
+	textSharedPagesFooter
+	textSharedPagesForgetTitle
+	textSharedPagesForgetDetail
+	textSharedPagesForget
+	textSharedPagesEmpty
+	textSharedPagesElsewhere
+	textSharedPagesTakenDown
+	textSharedPagesPasscode
+	textSharedPagesOpen
+	textSharedPagesCopy
+	textSharedPagesCopied
+	textSharedPagesStop
+	textSharedPagesStopDetail
+	textSharedPagesStopLater
+	textSharedPagesUnreachable
+	textSharedPagesNotAServer
+	textSharedPagesUnauthorized
+	textSharedPagesNotFound
+	textSharedPagesTooMany
+	textSharedPagesNoSpace
+	textSharedPagesTooLarge
+	textSharedPagesTooOften
+	textSharedPagesBlocked
+	textSharedPagesChanged
+	textSharedPagesInUse
+	textVisualShare
+	textVisualSharePublic
+	textVisualShareTitle
+	textVisualShareNewAddress
+	textVisualShareExpires
+	textVisualShareNewPasscode
+	textVisualShareSecret
+	textVisualShareHome
+	textVisualShareWebPictures
+	textVisualSharePress
+	textVisualSharePressAnyway
+	textVisualShareDone
 	textVisualOpenLinkTitle
 	textVisualOpenLink
 	textWorkerTitle
@@ -2546,6 +2706,12 @@ const (
 	textModelPriceInput
 	textModelPriceOutput
 	textModelPriceCached
+	textModelPictures
+	textModelPicturesListed
+	textModelPicturesSeen
+	textModelPicturesNot
+	textModelNoPictures
+	textKajiAgentPictureModel
 	textContextCompactNow
 	textCompactionRunning
 	textCompactionDone
@@ -3042,6 +3208,26 @@ const (
 	textWsEnvUnused
 	textWsEnvUnusedHint
 	textWsEnvSyncDisk
+	textHooksTitle
+	textHooksFooter
+	textHooksAgents
+	textHooksOwnerOnly
+	textHooksOldHost
+	textHooksEmpty
+	textHooksAdd
+	textHooksEdit
+	textHooksWhen
+	textHooksBefore
+	textHooksAfter
+	textHooksTools
+	textHooksEveryTool
+	textHooksCommands
+	textHooksEdits
+	textHooksNamed
+	textHooksTime
+	textHooksCommand
+	textHooksBeforeHint
+	textHooksAfterHint
 	textMcpTitle
 	textMcpSubtitle
 	textMcpProjectSubtitle
@@ -3080,7 +3266,6 @@ const (
 	textSecretsReplace
 	textSecretsNamePlaceholder
 	textSecretsValuePlaceholder
-	textSecretsShowValue
 	textSecretsNameHint
 	textSecretsShortWarning
 	textSecretsScopeDaemon
@@ -3287,6 +3472,9 @@ const (
 	textLiveApprovals
 	textLiveApprovalsDetail
 	textLiveApprovalsDetailUnlocked
+	textNotifyInBackground
+	textNotifyInBackgroundDetail
+	textNotifyInBackgroundDetailAndroid
 	textLiveWaitingApproval
 	textLiveWaitingAnswer
 	textLiveFinished
@@ -3607,6 +3795,8 @@ const (
 	textMetadataSuggestRepliesHint
 	textMetadataTitlesFollow
 	textMetadataTitlesFollowHint
+	textMetadataSortTopics
+	textMetadataSortTopicsHint
 	textSessionRecap
 	textMetadataInstructions
 	textMetadataInstructionsHint
@@ -3621,6 +3811,9 @@ const (
 	textBackupModelsTitle
 	textBackupModelsHint
 	textBackupModelsAdd
+	textProviderFallbackTitle
+	textProviderFallbackDetail
+	textProviderFallbackSwitchBack
 	textSettingsLimitsTitle
 	textSettingsLimitsFooter
 	textSettingsLimitsTurnTime
@@ -3669,6 +3862,7 @@ const (
 	textArchiveUnreadable
 	textArchiveEmpty
 	textEditorWebPreviewUnavailable
+	textThreadNotKept
 	textExplorerNewFolder
 	textExplorerDuplicate
 	textExplorerToTrash
@@ -3811,6 +4005,9 @@ const (
 	textSchedulesRunSkipped
 	textSchedulesRunQuiet
 	textSchedulesRunAlerted
+	textNavScheduleResults
+	textSchedulesResultsEmpty
+	textSchedulesRunWaiting
 	textSchedulesRunInterrupted
 	textSchedulesDeferredStopped
 	textScriptsHealthPending
@@ -3964,8 +4161,8 @@ const (
 	textHostSSHPort
 	textHostDaemonPort
 	textHostDaemonPassword
-	textHostShowPassword
-	textHostHidePassword
+	textFieldShowText
+	textFieldHideText
 	textHostSSHConfigHost
 	textHostSSHAdvanced
 	textHostSSHPasswordRefused
@@ -4141,6 +4338,8 @@ const (
 	textShareRemoveFile
 	textShareFilesUnsupported
 	textComposerAttachmentUploading
+	textComposerHeldBack
+	textComposerHeldFirst
 	textComposerAttachmentRetry
 	textComposerStash
 	textComposerStashList
@@ -4332,6 +4531,19 @@ const (
 	textShellGroupByProject
 	textShellGroupByStatus
 	textShellGroupByTime
+	textShellGroupByTopic
+	textTopicTitle
+	textTopicOther
+	textTopicNone
+	textTopicNew
+	textTopicRename
+	textTopicRemove
+	textTopicName
+	textTopicAutomatic
+	textTopicSortAgain
+	textTopicSorting
+	textTopicTurnOn
+	textTopicOfferAnyModel
 	textShellGroupFiles
 	textShellGroupNavigate
 	textShellGroupPanes
@@ -4465,6 +4677,7 @@ const (
 	textShellKeepLegacyKeys
 	textComposerSessionLinkCopied
 	textComposerCopySessionLink
+	textWorkspaceCopyBranch
 	textSessionIdCopied
 	textComposerSessionRefArchived
 	textComposerSuggestMentions
@@ -4531,6 +4744,10 @@ const (
 	textBotsWhoCanAskAdd
 	textBotsChatEdit
 	textBotsChatPrompt
+	textBotsConnectorPrompt
+	textBotsConnectorByRepository
+	textBotsConnectorOwnFolder
+	textBotsConnectorNoProject
 	textBotsMayDecide
 	textBotsKeepOnlyMe
 	textBotsGroupMembers
@@ -4798,6 +5015,11 @@ const (
 	textRemoteSimulatorForeign
 	textRemoteDeviceMenu
 	textRemoteDeviceShot
+	textRemoteDeviceHome
+	textRemoteDeviceBack
+	textRemoteDeviceRecents
+	textRemoteDevicePower
+	textRemoteDeviceShake
 	textRemoteDeviceTurn
 	textRemoteDeviceVolumeUp
 	textRemoteDeviceVolumeDown
@@ -5740,6 +5962,7 @@ const (
 	textShellAgentCheckLogin
 	textShellAgentSignedIn
 	textAgentSetUp
+	textProviderSignedOut
 	textShellAgentNotSignedIn
 	textShellAgentLoginDone
 	textShellAgentLoginHost
@@ -5816,11 +6039,16 @@ const (
 	textPhoneApproved
 	textPhoneAccepted
 	textPhoneNextRequest
+	textPhoneListShow
+	textPhoneListHide
+	textPhoneListResize
 	textPhoneTeam
+	textPhWorkHost
+	textPhOtherComputers
+	textPhWorkHostOnlyHere
 	textPhHostsEmpty
 	textPhHostsEmptyDetail
 	textPhHostCurrent
-	textPhHostSwitch
 	textPhHostStart
 	textPhHostLastMinute
 	textPhHostTasks
@@ -5849,6 +6077,7 @@ const (
 	textPhHostGone
 	textPhHostGoneDetail
 	textPhoneNewConversation
+	textPhControlNow
 	textPhControlAll
 	textPhControlWaiting
 	textPhControlRunning
@@ -6016,6 +6245,11 @@ const (
 	textNsgoBotAccess
 	textNsgoBotAccessKept
 	textAgentAccount
+	textKajiAgentWeb
+	textKajiAgentWebSearch
+	textKajiAgentWebSearchNone
+	textKajiAgentWebSearchUrl
+	textKajiAgentWebLocal
 	textKajiAgentServiceAnother
 	textKajiAgentServiceAnotherHint
 	textAgentAccountAnother
@@ -6023,6 +6257,7 @@ const (
 	textAgentAccountHint
 	textAgentAccountAdd
 	textAgentAccountFolder
+	textAgentAccountFolderFailed
 	textShellAgentNoBot
 	textForgeSignInTerminal
 	textForgeAccountSignedIn
@@ -6090,6 +6325,10 @@ const (
 	textOfficeCellPlaceholder
 	textOfficeEditText
 	textShortcutFocusComposer
+	textShortcutPartNext
+	textShortcutPartPrevious
+	textShortcutTerminalLeave
+	textShortcutCloseSplitOrTab
 	textShortcutBranches
 	textBrowserEditAddress
 	textBrowserReloadPage
@@ -6125,8 +6364,68 @@ const (
 	textCallMicOn
 	textCallHasMicrophone
 	textPhoneDemoStart
+	textPhoneStartBroken
+	textPhoneStartSafeWhat
+	textPhoneStartSafely
+	textPhoneStartNormally
 	textPhoneDemo
 	textPhoneDemoLeave
+	textWritingHeading
+	textWritingBold
+	textWritingItalic
+	textWritingList
+	textWritingOrdered
+	textWritingTask
+	textWritingCode
+	textWritingBlock
+	textWritingLink
+	textSidebarFewer
+	textPullsTitle
+	textPullsFilterAll
+	textPullsFilterMergeable
+	textPullsFilterConflict
+	textPullsFilterStale
+	textPullsRefresh
+	textPullsSearch
+	textPullsLoading
+	textPullsEmpty
+	textPullsEmptyDetail
+	textPullsNoMatch
+	textPullsNotConnected
+	textPullsCapped
+	textPullsChoose
+	textPullsDraft
+	textPullsReviewRequired
+	textPullsNoReview
+	textPullsShowDescription
+	textPullsHideDescription
+	textPullsNoDescription
+	textPullsSessionWaits
+	textPullsChecksNone
+	textPullsExpand
+	textPullsCollapse
+	textPullsRequestChanges
+	textPullsReviewAgain
+	textPullsMore
+	textPullsCopyLink
+	textPullsLinkCopied
+	textPullsBlockClosed
+	textPullsBlockDraft
+	textPullsBlockChanges
+	textPullsBlockReview
+	textPullsBlockChecks
+	textPullsRequestHint
+	textPullsRequestSend
+	textPullsReviewStarted
+	textOverviewMainChat
+	textOverviewDecisions
+	textOverviewRunning
+	textOverviewMachines
+	textOverviewOther
+	textOverviewAllTasks
+	textOverviewBack
+	textPhUsageAllComputers
+	textPhUsageSignedOut
 	numTexts
 )
 
@@ -6337,6 +6636,7 @@ var keyOfText = [numTexts]string{
 	"attentionOpenNext",
 	"attentionDenyPlaceholder",
 	"permissionAutoReviewUnavailable",
+	"permissionAutoReviewUnknownCommand",
 	"permissionAutoReviewCredential",
 	"permissionAutoReviewSystemPath",
 	"permissionAutoReviewPrivilege",
@@ -6461,6 +6761,8 @@ var keyOfText = [numTexts]string{
 	"projectsCleanupInherit",
 	"projectsCleanupOff",
 	"projectsCleanupCustom",
+	"projectsAgent",
+	"projectsAgentLast",
 	"projectsShipMode",
 	"projectsShipBranchPR",
 	"projectsShipTrunk",
@@ -6501,6 +6803,7 @@ var keyOfText = [numTexts]string{
 	"settingsChatWidthWide",
 	"settingsChatWidthFull",
 	"terminalFont",
+	"interfaceFontSystem",
 	"terminalFontSystem",
 	"terminalFontSize",
 	"terminalFontSizeCode",
@@ -6531,6 +6834,8 @@ var keyOfText = [numTexts]string{
 	"settingsShowInDockDetail",
 	"settingsStartHidden",
 	"settingsPrivacy",
+	"settingsKeepConversations",
+	"settingsKeepConversationsDetail",
 	"settingsCrashReports",
 	"settingsCrashReportsDetail",
 	"tailnetSignIn",
@@ -6641,6 +6946,7 @@ var keyOfText = [numTexts]string{
 	"usageHistoryOutput",
 	"usageHistoryTurns",
 	"usageHistorySpend",
+	"usageHistorySpendUnknown",
 	"usageHistoryModels",
 	"usageHistoryProjects",
 	"usageHistoryYear",
@@ -6697,6 +7003,7 @@ var keyOfText = [numTexts]string{
 	"skillsNoMatch",
 	"skillsEmpty",
 	"voiceTitle",
+	"voiceServiceTitle",
 	"voiceSettingsSaved",
 	"voiceSubtitle",
 	"voiceRecognition",
@@ -6780,6 +7087,8 @@ var keyOfText = [numTexts]string{
 	"askedNone",
 	"phoneDeclined",
 	"questionAttach",
+	"questionAnswerReturned",
+	"questionAnswerStashed",
 	"planApproveBtn",
 	"planReviseBtn",
 	"planFeedbackPlaceholder",
@@ -6878,6 +7187,7 @@ var keyOfText = [numTexts]string{
 	"browserConsoleQuote",
 	"browserConsoleSendErrors",
 	"browserDevtoolsHint",
+	"dirSyncSection",
 	"dirSyncTitle",
 	"dirSyncLocalPlaceholder",
 	"dirSyncRemotePlaceholder",
@@ -6905,6 +7215,51 @@ var keyOfText = [numTexts]string{
 	"visualCopied",
 	"visualSaveAs",
 	"visualUnavailable",
+	"visualNoBrowser",
+	"sharedPagesTitle",
+	"sharedPagesServer",
+	"sharedPagesNoServer",
+	"sharedPagesSetServer",
+	"sharedPagesAddress",
+	"sharedPagesKey",
+	"sharedPagesKeyKept",
+	"sharedPagesFooter",
+	"sharedPagesForgetTitle",
+	"sharedPagesForgetDetail",
+	"sharedPagesForget",
+	"sharedPagesEmpty",
+	"sharedPagesElsewhere",
+	"sharedPagesTakenDown",
+	"sharedPagesPasscode",
+	"sharedPagesOpen",
+	"sharedPagesCopy",
+	"sharedPagesCopied",
+	"sharedPagesStop",
+	"sharedPagesStopDetail",
+	"sharedPagesStopLater",
+	"sharedPagesUnreachable",
+	"sharedPagesNotAServer",
+	"sharedPagesUnauthorized",
+	"sharedPagesNotFound",
+	"sharedPagesTooMany",
+	"sharedPagesNoSpace",
+	"sharedPagesTooLarge",
+	"sharedPagesTooOften",
+	"sharedPagesBlocked",
+	"sharedPagesChanged",
+	"sharedPagesInUse",
+	"visualShare",
+	"visualSharePublic",
+	"visualShareTitle",
+	"visualShareNewAddress",
+	"visualShareExpires",
+	"visualShareNewPasscode",
+	"visualShareSecret",
+	"visualShareHome",
+	"visualShareWebPictures",
+	"visualSharePress",
+	"visualSharePressAnyway",
+	"visualShareDone",
 	"visualOpenLinkTitle",
 	"visualOpenLink",
 	"workerTitle",
@@ -6933,6 +7288,12 @@ var keyOfText = [numTexts]string{
 	"modelPriceInput",
 	"modelPriceOutput",
 	"modelPriceCached",
+	"modelPictures",
+	"modelPicturesListed",
+	"modelPicturesSeen",
+	"modelPicturesNot",
+	"modelNoPictures",
+	"kajiAgentPictureModel",
 	"contextCompactNow",
 	"compactionRunning",
 	"compactionDone",
@@ -7429,6 +7790,26 @@ var keyOfText = [numTexts]string{
 	"wsEnvUnused",
 	"wsEnvUnusedHint",
 	"wsEnvSyncDisk",
+	"hooksTitle",
+	"hooksFooter",
+	"hooksAgents",
+	"hooksOwnerOnly",
+	"hooksOldHost",
+	"hooksEmpty",
+	"hooksAdd",
+	"hooksEdit",
+	"hooksWhen",
+	"hooksBefore",
+	"hooksAfter",
+	"hooksTools",
+	"hooksEveryTool",
+	"hooksCommands",
+	"hooksEdits",
+	"hooksNamed",
+	"hooksTime",
+	"hooksCommand",
+	"hooksBeforeHint",
+	"hooksAfterHint",
 	"mcpTitle",
 	"mcpSubtitle",
 	"mcpProjectSubtitle",
@@ -7467,7 +7848,6 @@ var keyOfText = [numTexts]string{
 	"secretsReplace",
 	"secretsNamePlaceholder",
 	"secretsValuePlaceholder",
-	"secretsShowValue",
 	"secretsNameHint",
 	"secretsShortWarning",
 	"secretsScopeDaemon",
@@ -7674,6 +8054,9 @@ var keyOfText = [numTexts]string{
 	"liveApprovals",
 	"liveApprovalsDetail",
 	"liveApprovalsDetailUnlocked",
+	"notifyInBackground",
+	"notifyInBackgroundDetail",
+	"notifyInBackgroundDetailAndroid",
 	"liveWaitingApproval",
 	"liveWaitingAnswer",
 	"liveFinished",
@@ -7994,6 +8377,8 @@ var keyOfText = [numTexts]string{
 	"metadataSuggestRepliesHint",
 	"metadataTitlesFollow",
 	"metadataTitlesFollowHint",
+	"metadataSortTopics",
+	"metadataSortTopicsHint",
 	"sessionRecap",
 	"metadataInstructions",
 	"metadataInstructionsHint",
@@ -8008,6 +8393,9 @@ var keyOfText = [numTexts]string{
 	"backupModelsTitle",
 	"backupModelsHint",
 	"backupModelsAdd",
+	"providerFallbackTitle",
+	"providerFallbackDetail",
+	"providerFallbackSwitchBack",
 	"settingsLimitsTitle",
 	"settingsLimitsFooter",
 	"settingsLimitsTurnTime",
@@ -8056,6 +8444,7 @@ var keyOfText = [numTexts]string{
 	"archiveUnreadable",
 	"archiveEmpty",
 	"editorWebPreviewUnavailable",
+	"threadNotKept",
 	"explorerNewFolder",
 	"explorerDuplicate",
 	"explorerToTrash",
@@ -8198,6 +8587,9 @@ var keyOfText = [numTexts]string{
 	"schedulesRunSkipped",
 	"schedulesRunQuiet",
 	"schedulesRunAlerted",
+	"navScheduleResults",
+	"schedulesResultsEmpty",
+	"schedulesRunWaiting",
 	"schedulesRunInterrupted",
 	"schedulesDeferredStopped",
 	"scriptsHealthPending",
@@ -8351,8 +8743,8 @@ var keyOfText = [numTexts]string{
 	"hostSSHPort",
 	"hostDaemonPort",
 	"hostDaemonPassword",
-	"hostShowPassword",
-	"hostHidePassword",
+	"fieldShowText",
+	"fieldHideText",
 	"hostSSHConfigHost",
 	"hostSSHAdvanced",
 	"hostSSHPasswordRefused",
@@ -8528,6 +8920,8 @@ var keyOfText = [numTexts]string{
 	"shareRemoveFile",
 	"shareFilesUnsupported",
 	"composerAttachmentUploading",
+	"composerHeldBack",
+	"composerHeldFirst",
 	"composerAttachmentRetry",
 	"composerStash",
 	"composerStashList",
@@ -8719,6 +9113,19 @@ var keyOfText = [numTexts]string{
 	"shellGroupByProject",
 	"shellGroupByStatus",
 	"shellGroupByTime",
+	"shellGroupByTopic",
+	"topicTitle",
+	"topicOther",
+	"topicNone",
+	"topicNew",
+	"topicRename",
+	"topicRemove",
+	"topicName",
+	"topicAutomatic",
+	"topicSortAgain",
+	"topicSorting",
+	"topicTurnOn",
+	"topicOfferAnyModel",
 	"shellGroupFiles",
 	"shellGroupNavigate",
 	"shellGroupPanes",
@@ -8852,6 +9259,7 @@ var keyOfText = [numTexts]string{
 	"shellKeepLegacyKeys",
 	"composerSessionLinkCopied",
 	"composerCopySessionLink",
+	"workspaceCopyBranch",
 	"sessionIdCopied",
 	"composerSessionRefArchived",
 	"composerSuggestMentions",
@@ -8918,6 +9326,10 @@ var keyOfText = [numTexts]string{
 	"botsWhoCanAskAdd",
 	"botsChatEdit",
 	"botsChatPrompt",
+	"botsConnectorPrompt",
+	"botsConnectorByRepository",
+	"botsConnectorOwnFolder",
+	"botsConnectorNoProject",
 	"botsMayDecide",
 	"botsKeepOnlyMe",
 	"botsGroupMembers",
@@ -9185,6 +9597,11 @@ var keyOfText = [numTexts]string{
 	"remoteSimulatorForeign",
 	"remoteDeviceMenu",
 	"remoteDeviceShot",
+	"remoteDeviceHome",
+	"remoteDeviceBack",
+	"remoteDeviceRecents",
+	"remoteDevicePower",
+	"remoteDeviceShake",
 	"remoteDeviceTurn",
 	"remoteDeviceVolumeUp",
 	"remoteDeviceVolumeDown",
@@ -10127,6 +10544,7 @@ var keyOfText = [numTexts]string{
 	"shellAgentCheckLogin",
 	"shellAgentSignedIn",
 	"agentSetUp",
+	"providerSignedOut",
 	"shellAgentNotSignedIn",
 	"shellAgentLoginDone",
 	"shellAgentLoginHost",
@@ -10203,11 +10621,16 @@ var keyOfText = [numTexts]string{
 	"phoneApproved",
 	"phoneAccepted",
 	"phoneNextRequest",
+	"phoneListShow",
+	"phoneListHide",
+	"phoneListResize",
 	"phoneTeam",
+	"phWorkHost",
+	"phOtherComputers",
+	"phWorkHostOnlyHere",
 	"phHostsEmpty",
 	"phHostsEmptyDetail",
 	"phHostCurrent",
-	"phHostSwitch",
 	"phHostStart",
 	"phHostLastMinute",
 	"phHostTasks",
@@ -10236,6 +10659,7 @@ var keyOfText = [numTexts]string{
 	"phHostGone",
 	"phHostGoneDetail",
 	"phoneNewConversation",
+	"phControlNow",
 	"phControlAll",
 	"phControlWaiting",
 	"phControlRunning",
@@ -10403,6 +10827,11 @@ var keyOfText = [numTexts]string{
 	"nsgoBotAccess",
 	"nsgoBotAccessKept",
 	"agentAccount",
+	"kajiAgentWeb",
+	"kajiAgentWebSearch",
+	"kajiAgentWebSearchNone",
+	"kajiAgentWebSearchUrl",
+	"kajiAgentWebLocal",
 	"kajiAgentServiceAnother",
 	"kajiAgentServiceAnotherHint",
 	"agentAccountAnother",
@@ -10410,6 +10839,7 @@ var keyOfText = [numTexts]string{
 	"agentAccountHint",
 	"agentAccountAdd",
 	"agentAccountFolder",
+	"agentAccountFolderFailed",
 	"shellAgentNoBot",
 	"forgeSignInTerminal",
 	"forgeAccountSignedIn",
@@ -10477,6 +10907,10 @@ var keyOfText = [numTexts]string{
 	"officeCellPlaceholder",
 	"officeEditText",
 	"shortcutFocusComposer",
+	"shortcutPartNext",
+	"shortcutPartPrevious",
+	"shortcutTerminalLeave",
+	"shortcutCloseSplitOrTab",
 	"shortcutBranches",
 	"browserEditAddress",
 	"browserReloadPage",
@@ -10512,8 +10946,68 @@ var keyOfText = [numTexts]string{
 	"callMicOn",
 	"callHasMicrophone",
 	"phoneDemoStart",
+	"phoneStartBroken",
+	"phoneStartSafeWhat",
+	"phoneStartSafely",
+	"phoneStartNormally",
 	"phoneDemo",
 	"phoneDemoLeave",
+	"writingHeading",
+	"writingBold",
+	"writingItalic",
+	"writingList",
+	"writingOrdered",
+	"writingTask",
+	"writingCode",
+	"writingBlock",
+	"writingLink",
+	"sidebarFewer",
+	"pullsTitle",
+	"pullsFilterAll",
+	"pullsFilterMergeable",
+	"pullsFilterConflict",
+	"pullsFilterStale",
+	"pullsRefresh",
+	"pullsSearch",
+	"pullsLoading",
+	"pullsEmpty",
+	"pullsEmptyDetail",
+	"pullsNoMatch",
+	"pullsNotConnected",
+	"pullsCapped",
+	"pullsChoose",
+	"pullsDraft",
+	"pullsReviewRequired",
+	"pullsNoReview",
+	"pullsShowDescription",
+	"pullsHideDescription",
+	"pullsNoDescription",
+	"pullsSessionWaits",
+	"pullsChecksNone",
+	"pullsExpand",
+	"pullsCollapse",
+	"pullsRequestChanges",
+	"pullsReviewAgain",
+	"pullsMore",
+	"pullsCopyLink",
+	"pullsLinkCopied",
+	"pullsBlockClosed",
+	"pullsBlockDraft",
+	"pullsBlockChanges",
+	"pullsBlockReview",
+	"pullsBlockChecks",
+	"pullsRequestHint",
+	"pullsRequestSend",
+	"pullsReviewStarted",
+	"overviewMainChat",
+	"overviewDecisions",
+	"overviewRunning",
+	"overviewMachines",
+	"overviewOther",
+	"overviewAllTasks",
+	"overviewBack",
+	"phUsageAllComputers",
+	"phUsageSignedOut",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -10722,6 +11216,7 @@ Back to the composer
 Open
 Type a reason and send to deny
 Auto review could not run, so this action needs your confirmation.
+Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation.
 Auto review never approves access to credential or key files.
 Auto review never approves writes to system directories.
 Auto review never approves commands run with elevated privileges.
@@ -10846,6 +11341,8 @@ Workspace cleanup
 Use global rules
 Off
 Custom rules
+Agent for new sessions
+Same as last time
 Ship
 Branch and pull request
 Push to trunk
@@ -10886,6 +11383,7 @@ Standard
 Wide
 Full width
 Terminal font
+System font
 System monospaced
 Terminal font size
 Same as code size
@@ -10916,6 +11414,8 @@ Show Kaji in the Dock
 Without it, Kaji is in the menu bar only, and not in the app switcher.
 Start without a window at login
 Privacy
+Keep conversations on this device
+You can read the last messages while a computer is offline. Turning this off deletes them.
 Send crash reports
 Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.
 Sign in to Tailscale
@@ -10975,9 +11475,9 @@ New branch
 Delete
 Workflows
 Usage
-Profiles & Skills
+Profiles & skills
 Prompts
-Tunnels & Hub
+Tunnels & hub
 Session automation
 Browser & computer access
 All off
@@ -11010,7 +11510,7 @@ Verified
 Committed version
 Version
 Open-source licenses
-Software Updates
+Software updates
 Check for updates
 Usage & Quotas
 Real-time rate-limit windows, billing pools, and local daemon token/cost totals across enabled usage sources.
@@ -11026,6 +11526,7 @@ Cached input
 Output
 Turns
 Spend
+Spend not known
 Models
 Projects
 1 year
@@ -11067,13 +11568,13 @@ No workflow runs yet.
 Run
 Cancel
 Approval Required
-Session Profiles
+Session profiles
 Save reusable provider, model, mode, reasoning effort, and system prompt presets.
-New Profile
+New profile
 Profile name (e.g. Go Reviewer)
 System prompt instructions…
 Apply
-Discovered Skills
+Discovered skills
 SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
 Project
 Yours
@@ -11081,9 +11582,10 @@ Kaji
 Search skills
 No skill matches.
 No skills discovered for this workspace.
-Voice, Dictation & Two-Way Speech
+Dictation and replies
+Speech service
 Voice settings saved
-Dictate prompts and hear replies aloud.
+Send dictation at once and read replies aloud
 Speech recognition
 System default
 Server (Whisper)
@@ -11092,31 +11594,31 @@ Chinese and English. First use downloads the model and runtime.
 Preparing X-ASR…
 X-ASR is ready. Press the microphone to dictate.
 On-device recognition is unavailable on this platform.
-Two-way voice mode (auto-send dictation & speak replies)
+Voice mode
 Prefer microphone + server Whisper STT
 Speech to text
 Text to speech
 Test speech
-Stop Audio
-Network Tunnels
+Stop audio
+Network tunnels
 Expose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel.
-Start Tunnel
-Stop Tunnel
-Hub Connected Hosts & Directory Sync
+Start tunnel
+Stop tunnel
+Connected hosts
 Register remote Kaji daemons to monitor health/latency and sync directories.
-Add Host
-Probe All
-Host name (e.g. Mac Studio)
-Daemon URL (e.g. http://100.64.0.2:6767)
+Add host
+Check all
+Host name
+Host address
 No connected hosts registered yet.
-Push Notifications
+Push notifications
 Manage registered mobile Expo/webhook push devices and send test alerts.
-Send Test Push
+Send test push
 Kaji test
 Push notifications are working.
 Push device registered
 No push devices registered yet.
-Plugin Settings
+Plugin settings
 Custom binary path (optional)
 Global Chat Search
 Search chats, or narrow with provider:, file:, in:title, after:3d…
@@ -11165,6 +11667,8 @@ Answered, not kept here
 None of the options
 Declined
 Attach files
+The question is gone. What you wrote for it is back in the message box.
+The question is gone. What you wrote for it is in your stashed prompts.
 Approve Plan & Execute
 Request Changes
 Feedback or requested changes…
@@ -11263,7 +11767,8 @@ Added to your message
 Add to message
 Add errors to message
 Run JavaScript expressions against the active WebView or click Inspect DOM.
-Cross-Host Directory Sync
+Directory sync
+Directory sync between hosts
 /local/workspace
 /remote/workspace
 Remote host ID or name (blank = local)
@@ -11290,6 +11795,51 @@ Copy HTML
 Visual HTML copied to clipboard
 Save as…
 This visual is no longer available
+No program on this computer opens web pages
+Shared pages
+Server
+No server
+Set up a server
+Address
+Key
+Key (unchanged)
+Visuals you share become public pages on this server. Whoever runs it gives you its address and a key.
+Pages are still shared on this server
+They stay public until they expire, and you can no longer stop them from here.
+Leave them public
+Nothing is shared
+Shared from another computer
+Taken down by whoever runs the server
+Passcode
+Open page
+Copy address
+Address copied
+Stop sharing
+The page is deleted from the server, and its address never works again.
+Nobody can open the page any more. The server deletes its content within the hour.
+The server for shared pages does not answer.
+There is no server for shared pages at this address.
+The server does not accept the key.
+This page is not shared any more.
+You share as many pages as the server allows. Stop sharing one first.
+Your shared pages take all the space the server gives you. Stop sharing one first.
+The visual is too large for the server.
+You shared too often in the last hour. Try again later.
+Whoever runs the server does not allow this content.
+The visual has changed since you opened it. Close this and look at it again.
+Pages are still shared on the server.
+Share as a page
+Anyone with the address can open the page.
+Title
+New address
+Expires
+New passcode
+It looks like it holds a secret.
+It names your home folder, and with it your account.
+Its pictures from the web will be missing.
+Make public
+Make public anyway
+The page is public
 Open link in your browser?
 Open
 Worker
@@ -11318,6 +11868,12 @@ Context (tokens)
 Input, $ per 1M
 Output, $ per 1M
 Cached input, $ per 1M
+Pictures
+As the service says
+Can see them
+Can't see them
+no pictures
+Model that describes them for models that can't see them
 Compact context
 Compacting context…
 Compacted
@@ -11335,7 +11891,7 @@ Auto-compact off
 Auto-compact
 Default (off)
 Off
-System Diagnostics
+System diagnostics
 Copy diagnostics JSON
 Diagnostics report copied to clipboard
 Attach to chat
@@ -11638,7 +12194,7 @@ Your first commission starts the company timeline.
 Session Fleet
 Home
 More
-Spaces
+Workspaces
 Session Fleet & Kanban
 Supervise parallel worktree lanes, review blocked approvals, and adopt winning implementations.
 Active Lanes
@@ -11814,6 +12370,26 @@ value
 Not used
 A project may not set this in its .env file, because it steers programs. Add it below to use it.
 Sync .env file
+Hooks
+These commands run on this computer as its owner, around the tools of every session. They get the call as JSON on standard input, and the file in KAJI_FILE. A project cannot add any.
+Claude Code, Codex and the Kaji agent run them for every tool. Other agents run them before a tool only when they ask for permission.
+Only the owner of this computer can see and change its hooks
+Update Kaji on this computer to use hooks
+No hooks
+Add hook
+Edit hook
+When
+Before a tool
+After a tool
+Tools
+Every tool
+Shell commands
+File changes
+Tools by name
+Time limit
+Command
+Exit code 2 stops the tool, and the agent reads what the command wrote to standard error as the reason.
+With exit code 2 the agent reads what the command wrote to standard error.
 MCP servers
 Every session gets the tools of these servers, whatever its agent, from its next turn on. ${NAME} stands for the secret of that name.
 For the sessions of this project. A server replaces the one of the same name in Settings, and one that is off turns that one off.
@@ -11852,7 +12428,6 @@ Add secret
 Replace
 SECRET_NAME
 Value
-Show value while typing
 Upper-case letters, digits and underscores
 Short values are masked wherever they appear, including normal words.
 All workspaces
@@ -12059,6 +12634,9 @@ Shows running sessions by title on the Lock Screen
 Approve from the Lock Screen
 Shows short commands there, with Allow once and Deny
 Shows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runs
+Look now and then in the background
+iOS decides when, so a notification can come late. Nothing comes once iOS has closed Kaji.
+Android decides when, so a notification can come late. Nothing comes once Android has closed Kaji.
 Waiting for approval
 Waiting for an answer
 Finished
@@ -12379,6 +12957,8 @@ Suggest replies
 After each turn of the session on screen, up to three replies you may want to send. Each costs a small request; you pick and send them.
 Titles follow the conversation
 Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay.
+Sort workspaces by topic
+For the sidebar grouped by topic. New workspaces are sorted after their first turn. What you sort yourself stays.
 Recap
 Instructions
 Applied to all generated metadata on this host
@@ -12393,6 +12973,9 @@ Unable to update auto review
 Backup models
 When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history.
 Add a model
+Automatic provider fallback
+When a turn hits a rate limit (429) or cannot connect to the model after retries, switch across Codex, Claude Code and Antigravity and keep going with the chat history.
+Switch back
 Limits
 Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one session with kaji session limits.
 Turn time limit
@@ -12441,6 +13024,7 @@ This archive holds too many files to list.
 This archive could not be read.
 This archive is empty.
 Web preview is not available on this device.
+This conversation is not on this device yet. Open it once while the computer is online.
 New folder
 Duplicate
 It goes to the trash.
@@ -12583,6 +13167,9 @@ Failed
 Skipped
 Quiet
 Alerted
+Results
+No schedule has run in the last 7 days.
+Waiting
 Interrupted
 Paused by the stop until you write to the session
 Starting
@@ -12736,8 +13323,8 @@ SSH host
 SSH port
 Daemon port
 Daemon password
-Show password
-Hide password
+Show text
+Hide text
 SSH config host
 Advanced
 The daemon password is missing or wrong
@@ -12830,7 +13417,7 @@ Delete profile
 Its tabs close, and its cookies and site data are deleted from this device. The other profiles stay as they are.
 Copy browser host name
 Session browser tools
-Let sessions open, read and control browser tabs through the browser_* MCP tools
+Let sessions open, read and control browser tabs
 Continue after usage limits reset
 When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
 Archive finished conversations
@@ -12859,7 +13446,7 @@ Installed
 In use
 State Machine Sample
 Note
-Orchestration Skills
+Skills that come with Kaji
 Not installed
 Up to date
 Update available
@@ -12913,6 +13500,8 @@ Send
 Remove file
 files cannot be shared into this version of Kaji
 An attachment is still uploading. Send again once it is there.
+Take back
+The message before is still waiting for its files.
 Try again
 Stash prompt
 Stashed prompts
@@ -13104,6 +13693,19 @@ Archived workspaces
 Group by project
 Group by status
 Group by time
+Group by topic
+Topic
+Other
+No topic
+New topic
+Rename topic
+Remove topic
+Name of the topic
+Sort automatically
+Sort again
+Sorting by topic…
+Sort by topic
+A small model of your agents can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays.
 Files
 Navigate
 Workspace panes
@@ -13237,6 +13839,7 @@ Home (was Bots)
 Keep previous shortcuts
 Session link copied
 Copy session link
+Copy branch name
 Session ID copied
 Archived
 Mentions
@@ -13303,6 +13906,10 @@ Only you can ask this bot.
 Allow requester
 Edit
 Instructions for this chat
+Instructions for what comes in here
+Project of the repository
+The bot's own folder
+no project chosen
 Can approve in chats
 Keep only me
 Members
@@ -13570,6 +14177,11 @@ Shut down
 Kaji didn't start this one, so something else may be using it.
 Device
 Save a screenshot
+Home
+Back
+Recent apps
+Power
+Shake
 Turn left
 Volume up
 Volume down
@@ -14476,7 +15088,7 @@ View department
 Company overview
 Look closer
 Control Room
-Control
+Activity
 Overview
 All floors
 This floor
@@ -14512,6 +15124,7 @@ Sign in
 Check sign-in
 Signed in
 Set up an agent
+Not signed in
 Sign-in could not be confirmed. Sign in again or test the connection.
 Sign-in command completed. Test the connection to check model access.
 Run on the agent host
@@ -14588,11 +15201,16 @@ Always allowed
 Approved
 Accepted
 Next request
+Show the list
+Hide the list
+Change the width of the list
 Team
+Runs on
+On other computers
+This project has no Git repository, so its sessions run on the computer it is on.
 No hosts yet
 Add a computer that runs Kaji to see its load and give it work.
 Current host
-Switch to this host
 Start a session here
 Last minute
 Automatic tasks
@@ -14621,6 +15239,7 @@ Open system settings
 This host is no longer here
 It was removed, or the current host no longer links to it.
 New conversation
+Now
 All
 Needs input
 Running
@@ -14788,6 +15407,11 @@ Address
 Access code
 Leave empty to keep the saved code
 Account
+Web
+Search service
+None
+SearXNG address
+Read pages on the host and its local network
 Add another model service
 It has its own URL, key and models.
 Add another account
@@ -14795,6 +15419,7 @@ Name
 It signs in on its own, with its own settings and conversations.
 Add
 Folder
+The folder for this account could not be made. Check the free space and your rights in the home folder.
 Set up the connection to your NSGo Bot in Provider settings, then refresh.
 Sign in in a terminal
 Signed in
@@ -14862,6 +15487,10 @@ Sheets
 Value or =formula
 Edit text
 Write a message
+Go to the next part of the window
+Go to the previous part of the window
+Leave the terminal
+Close the split, or the tab without one
 Switch branch
 Edit Address
 Reload Page
@@ -14897,8 +15526,68 @@ Mute microphone
 Unmute microphone
 The voice call is using the microphone
 Try it without a computer
+Kaji keeps closing while it starts
+A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one.
+Start safely
+Start normally
 This is a demo
 Leave
+Heading
+Bold
+Italic
+Bulleted list
+Numbered list
+Checklist
+Inline code
+Code block
+Link
+Show fewer
+Pull Requests
+All
+Mergeable
+Conflict
+Stale
+Read pull requests again
+Search pull requests
+Reading pull requests…
+No open pull requests
+Open pull requests of the projects on this computer show here.
+No pull request matches these filters
+Not connected to this computer
+Only the newest 30 pull requests of each repository are listed.
+Choose a pull request to read it
+Draft
+Review required
+Not reviewed yet
+Show the whole description
+Show less
+No description
+This session waits for your decision
+No CI checks
+Expand
+Collapse
+Request changes…
+Review again
+More…
+Copy link
+Link copied
+This pull request is no longer open
+Still a draft
+Changes were requested
+Needs an approving review
+CI checks failed
+What has to change?
+Request changes
+The review has started
+Main chat
+Decisions for you
+Running
+Machines
+Other
+All tasks
+Back to the overview
+All computers
+Not signed in on any computer
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -15107,6 +15796,7 @@ git サブモジュールを含むリポジトリは移動できません。
 開く
 理由を入力して送信すると拒否します
 自動レビューを実行できなかったため、この操作には確認が必要です。
+このコマンドとオプションが無害かどうかを Kaji は判断できず、自動レビューも実行できませんでした。確認が必要です。
 自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。
 自動レビューはシステムディレクトリへの書き込みを承認しません。
 自動レビューは昇格した権限で実行するコマンドを承認しません。
@@ -15231,6 +15921,8 @@ Worktree セットアップコマンド
 全体のルールを使用
 オフ
 カスタムルール
+新しいセッションのエージェント
+前回と同じ
 シップ方法
 ブランチとプルリクエスト
 トランクへ直接プッシュ
@@ -15271,6 +15963,7 @@ Cron 式
 広い
 全幅
 ターミナルのフォント
+システムフォント
 システムの等幅フォント
 ターミナルの文字サイズ
 コードサイズと同じ
@@ -15301,6 +15994,8 @@ Dock に Kaji を表示
 オフにすると、Kaji はメニューバーだけに表示され、アプリスイッチャーにも出ません。
 ログイン時はウインドウを開かずに起動
 プライバシー
+この端末に会話を保存
+コンピュータがオフラインの間も最近のメッセージを読めます。オフにすると削除されます。
 クラッシュレポートを送信
 アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。
 Tailscale にログイン
@@ -15411,6 +16106,7 @@ Kaji が管理するローカルサービスが必要です。
 出力
 ターン
 費用
+費用は不明
 モデル
 プロジェクト
 1年
@@ -15466,9 +16162,10 @@ Kaji
 スキルを検索
 一致するスキルはありません。
 このワークスペースでスキルが見つかりませんでした。
-音声・ディクテーション・双方向会話
+音声入力と読み上げ
+音声サービス
 音声設定を保存しました
-音声で入力し、返信を読み上げます。
+音声入力をすぐ送信し、応答を読み上げます
 音声認識
 システム標準
 サーバー（Whisper）
@@ -15477,7 +16174,7 @@ Kaji
 X-ASR を準備中…
 X-ASR の準備ができました。マイクを押して音声入力を開始してください。
 この環境では端末内の音声認識は利用できません。
-双方向音声モード（自動送信と応答の読み上げ）
+音声モード
 マイク＋サーバー Whisper STT を優先
 文字起こし
 読み上げ
@@ -15487,12 +16184,12 @@ X-ASR の準備ができました。マイクを押して音声入力を開始�
 Cloudflare Tunnel または Tailscale Funnel でローカル Kaji デーモンを HTTPS 公開します。
 トンネル開始
 トンネル停止
-ハブ接続ホストとディレクトリ同期
+接続ホスト
 リモート Kaji デーモンを登録して状態・レイテンシ監視とディレクトリ同期を行います。
 ホスト追加
 すべて確認
-ホスト名（例 Mac Studio）
-デーモン URL（例 http://100.64.0.2:6767）
+ホスト名
+ホストのアドレス
 登録済みの接続ホストはありません。
 プッシュ通知
 登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。
@@ -15550,6 +16247,8 @@ PR を更新
 どの選択肢も選びませんでした
 回答しませんでした
 ファイルを添付
+質問はなくなりました。書いた回答はメッセージ欄に戻しました。
+質問はなくなりました。書いた回答は「退避したプロンプト」にあります。
 計画を承認して実行
 修正を依頼
 フィードバックや修正内容…
@@ -15648,6 +16347,7 @@ DOM を検査
 メッセージに追加
 エラーをメッセージに追加
 アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。
+ディレクトリ同期
 ホスト間ディレクトリ同期
 /ローカルワークスペース
 /リモートワークスペース
@@ -15675,6 +16375,51 @@ HTML をコピー
 ビジュアルの HTML をコピーしました
 名前を付けて保存…
 このビジュアルは利用できなくなりました
+このコンピューターにはWebページを開くプログラムがありません
+共有ページ
+サーバー
+サーバーなし
+サーバーを設定
+アドレス
+キー
+キー（変更なし）
+共有したビジュアルは、このサーバー上の公開ページになります。アドレスとキーはサーバーの運営者から受け取ります。
+このサーバーにはまだ共有中のページがあります
+有効期限まで公開されたままになり、ここからは停止できなくなります。
+公開したままにする
+共有中のページはありません
+別のコンピューターから共有
+サーバーの運営者が削除しました
+パスコード
+ページを開く
+アドレスをコピー
+アドレスをコピーしました
+共有を停止
+ページはサーバーから削除され、このアドレスは二度と使えなくなります。
+ページはもう開けません。内容は 1 時間以内にサーバーから削除されます。
+共有ページのサーバーが応答しません。
+このアドレスには共有ページのサーバーがありません。
+サーバーがこのキーを受け付けません。
+このページはもう共有されていません。
+共有できるページ数の上限に達しています。先にどれかの共有を停止してください。
+サーバーで使える容量がいっぱいです。先にどれかの共有を停止してください。
+ビジュアルがサーバーの上限より大きすぎます。
+この 1 時間の共有回数が多すぎます。しばらくしてからお試しください。
+サーバーの運営者がこの内容を許可していません。
+開いた後にビジュアルが変更されました。閉じてもう一度確認してください。
+サーバーにまだ共有中のページがあります。
+ページとして共有
+アドレスを知っている人は誰でもこのページを開けます。
+タイトル
+新しいアドレス
+有効期限
+新しいパスコード
+秘密情報が含まれている可能性があります。
+ホームフォルダーの場所が含まれ、アカウント名がわかります。
+Web 上の画像は表示されません。
+公開する
+それでも公開する
+ページを公開しました
 ブラウザーでリンクを開きますか？
 開く
 ワーカー
@@ -15703,6 +16448,12 @@ HTML をコピー
 入力（$ / 100 万）
 出力（$ / 100 万）
 キャッシュ入力（$ / 100 万）
+画像
+サービスの情報に従う
+見られる
+見られない
+画像は不可
+見られないモデルの代わりに説明するモデル
 コンテキストを圧縮
 コンテキストを圧縮中…
 圧縮しました
@@ -16023,7 +16774,7 @@ CEO の確認待ち
 フリート
 ホーム
 その他
-スペース
+ワークスペース
 セッションフリート・カンバン
 並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。
 アクティブ一覧
@@ -16199,6 +16950,26 @@ KEY_NAME
 未使用
 プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。
 .env ファイルに同期
+フック
+これらのコマンドはこのコンピュータの所有者として、すべてのセッションのツールの前後に実行されます。呼び出しの内容は標準入力に JSON で、ファイルは KAJI_FILE で渡されます。プロジェクトが追加することはできません。
+Claude Code、Codex、Kaji エージェントではすべてのツールで実行されます。ほかのエージェントでは、許可を求めたときだけツールの前に実行されます。
+フックを表示・変更できるのは、このコンピュータの所有者だけです
+フックを使うには、このコンピュータの Kaji を更新してください
+フックはありません
+フックを追加
+フックを編集
+タイミング
+ツールの前
+ツールの後
+ツール
+すべてのツール
+シェルコマンド
+ファイルの変更
+名前で指定
+制限時間
+コマンド
+終了コード 2 でツールを止め、標準エラーに書かれた内容を理由としてエージェントに伝えます。
+終了コード 2 のとき、標準エラーに書かれた内容をエージェントが読みます。
 MCP サーバー
 エージェントの種類にかかわらず、すべてのセッションが次のターンからこれらのサーバーのツールを使えます。${NAME} は同じ名前のシークレットに置き換わります。
 このプロジェクトのセッション用です。設定にある同名のサーバーを置き換え、オフにすると同名のサーバーもオフになります。
@@ -16237,7 +17008,6 @@ registry.modelcontextprotocol.io を検索します。誰でも公開できる�
 置き換え
 SECRET_NAME
 値
-入力中に値を表示
 英大文字、数字、アンダースコアのみ
 短い値は、通常の単語を含め、現れるすべての場所でマスクされます。
 すべてのワークスペース
@@ -16444,6 +17214,9 @@ Kaji の通知は有効です
 ロック画面で承認
 短いコマンドを「今回のみ許可」と「拒否」付きで表示します
 短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります
+バックグラウンドで時々確認
+いつ確認するかは iOS が決めるため、通知は遅れることがあります。iOS が Kaji を終了した後は届きません。
+いつ確認するかは Android が決めるため、通知は遅れることがあります。Android が Kaji を終了した後は届きません。
 承認待ち
 回答待ち
 完了
@@ -16764,6 +17537,8 @@ Kaji が使うモデルを選びます
 表示中のセッションのターンが終わるたびに、送りたくなりそうな返信を最大 3 つ示します。毎回小さなリクエストを使います。選んで送るのは自分です。
 タイトルを会話に合わせる
 4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません
+ワークスペースをトピックごとに整理
+サイドバーをトピックでグループ化したときに使います。新しいワークスペースは最初のターンの後に整理されます。自分で整理したものは変わりません
 要約
 指示
 このホストで生成されるすべてのメタデータに適用されます
@@ -16778,6 +17553,9 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 予備のモデル
 利用枠の使い切り、ログインの拒否、長引く障害などでモデルが止まると、ここで最初に使えるモデルがそのターンを続けます。別のエージェントのモデルにはチャット履歴が渡されます。
 モデルを追加
+プロバイダーの自動フォールバック
+ターンがレート制限 (429) に達したり、再試行後もモデルに接続できないときに、Codex・Claude Code・Antigravity の間で自動的に切り替えてチャット履歴のまま続けます。
+元に戻す
 上限
 返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のセッションは kaji session limits で上書きできます。
 ターンの時間上限
@@ -16826,6 +17604,7 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 このアーカイブを読み取れませんでした。
 このアーカイブは空です。
 このデバイスでは Web プレビューを利用できません。
+この会話はまだこの端末にありません。コンピュータがオンラインのときに一度開いてください。
 新規フォルダ
 複製
 ゴミ箱に移動します。
@@ -16968,6 +17747,9 @@ URL
 スキップ
 サイレント
 通知済み
+結果
+過去 7 日間に実行されたスケジュールはありません。
+待機中
 中断
 停止により一時停止中。セッションに送信すると再開します
 起動中
@@ -17121,8 +17903,8 @@ SSH ホスト
 SSH ポート
 デーモンポート
 デーモンパスワード
-パスワードを表示
-パスワードを隠す
+入力内容を表示
+入力内容を隠す
 SSH 設定のホスト
 詳細設定
 デーモンのパスワードがないか、間違っています
@@ -17215,7 +17997,7 @@ Kaji のブラウザーで開く
 タブが閉じ、Cookie とサイトデータがこのデバイスから削除されます。他のプロファイルはそのままです。
 ブラウザーホスト名をコピー
 セッション用ブラウザーツール
-browser_* MCP ツールでセッションがブラウザーのタブを開き、読み取り、操作できるようにします
+セッションがブラウザーのタブを開き、読み取り、操作できるようにします
 使用量上限のリセット後に自動で再開
 Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
 終わった会話をアーカイブ
@@ -17244,7 +18026,7 @@ Claude Code や Codex のターンがアカウントの使用量上限で止ま�
 使用中
 ステートマシンのサンプル
 メモ
-オーケストレーションスキル
+Kaji 付属のスキル
 未インストール
 最新
 更新あり
@@ -17298,6 +18080,8 @@ Kaji に共有
 ファイルを削除
 このバージョンの Kaji ではファイルを共有できません
 添付をアップロード中です。完了してからもう一度送信してください
+取り消す
+前のメッセージがまだファイルの到着を待っています。
 再試行
 プロンプトを退避
 退避したプロンプト
@@ -17489,6 +18273,19 @@ Kaji が予期せず終了したため、このターンは完了していませ
 プロジェクトでグループ化
 状態でグループ化
 時間でグループ化
+トピックでグループ化
+トピック
+その他
+トピックなし
+新しいトピック
+トピック名を変更
+トピックを解除
+トピック名
+自動で整理
+整理し直す
+トピックごとに整理しています…
+トピックごとに整理
+お使いのエージェントの小型モデルがこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。
 ファイル
 移動
 ワークスペースのペイン
@@ -17622,6 +18419,7 @@ Ghostty
 以前のショートカットを使う
 セッションのリンクをコピーしました
 セッションのリンクをコピー
+ブランチ名をコピー
 セッションIDをコピーしました
 アーカイブ済み
 メンション
@@ -17688,6 +18486,10 @@ Soul (SOUL.md)
 許可を追加
 編集
 このチャットへの指示
+ここから届くものへの指示
+リポジトリのプロジェクト
+ボット自身のフォルダー
+プロジェクト未選択
 チャットで承認できる
 自分のみに制限
 メンバー
@@ -17955,6 +18757,11 @@ URL をコピー
 Kaji が起動したものではないため、ほかで使用中かもしれません。
 デバイス
 スクリーンショットを保存
+ホーム
+戻る
+最近使ったアプリ
+電源ボタン
+シェイク
 左に回転
 音量を上げる
 音量を下げる
@@ -18861,7 +19668,7 @@ BGM と効果音、ミックスを制作
 会社の概要
 近くで見る
 中央コントロールルーム
-管制室
+アクティビティ
 フロア全景
 全フロア
 このフロア
@@ -18897,6 +19704,7 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 ログイン状態を確認
 ログイン済み
 エージェントを設定
+未ログイン
 ログインを確認できません。再ログインするか接続をテストしてください。
 ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。
 エージェントのホストで実行
@@ -18973,11 +19781,16 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 承認しました
 検収しました
 次のリクエスト
+一覧を表示
+一覧を隠す
+一覧の幅を変更
 チーム
+実行するコンピュータ
+ほかのコンピュータ
+このプロジェクトはGitリポジトリではないため、置かれているコンピュータでのみ実行できます。
 ホストはまだありません
 Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。
 現在のホスト
-このホストに切り替える
 ここでセッションを開始
 直近 1 分
 自動タスク
@@ -19006,6 +19819,7 @@ https:// または http:// で始まるアドレスを入力してください
 このホストはもうありません
 削除されたか、現在のホストからのリンクがなくなりました。
 新しい会話
+注目
 すべて
 入力待ち
 実行中
@@ -19173,6 +19987,11 @@ API キー
 アクセスコード
 空欄なら保存済みのコードを使います
 アカウント
+ウェブ
+検索サービス
+なし
+SearXNG のアドレス
+ホストとそのローカルネットワークのページを読む
 別のモデルサービスを追加
 URL、キー、モデルは別になります。
 別のアカウントを追加
@@ -19180,6 +19999,7 @@ URL、キー、モデルは別になります。
 別にサインインし、設定と会話も別になります。
 追加
 フォルダ
+このアカウントのフォルダを作成できませんでした。空き容量とホームフォルダの権限を確認してください。
 プロバイダー設定で NSGo Bot への接続を設定してから更新してください。
 ターミナルでサインイン
 サインイン済み
@@ -19247,6 +20067,10 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 値または =数式
 テキストを編集
 メッセージを書く
+ウィンドウの次の領域へ移動
+ウィンドウの前の領域へ移動
+ターミナルから出る
+分割を閉じる（なければタブを閉じる）
 ブランチを切り替え
 アドレスを編集
 ページを再読み込み
@@ -19282,8 +20106,68 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 マイクのミュートを解除
 音声通話がマイクを使用中です
 コンピューターなしで試す
+Kaji が起動中に繰り返し終了しています
+セーフスタートでは、コンピューターへの自動接続も会話の表示も行いません。何も削除されず、次回は通常どおり起動します。
+セーフスタート
+通常どおり起動
 これはデモです
 終了
+見出し
+太字
+斜体
+箇条書き
+番号付きリスト
+チェックリスト
+インラインコード
+コードブロック
+リンク
+表示を減らす
+プルリクエスト
+すべて
+マージ可
+コンフリクト
+停滞
+プルリクエストを再読み込み
+プルリクエストを検索
+プルリクエストを読み込み中…
+オープンなプルリクエストはありません
+このコンピューターのプロジェクトのオープンなプルリクエストがここに表示されます。
+条件に合うプルリクエストはありません
+このコンピューターに接続していません
+リポジトリごとに最新の 30 件だけを表示しています。
+プルリクエストを選ぶと内容が表示されます
+ドラフト
+レビュー待ち
+まだレビューされていません
+説明をすべて表示
+折りたたむ
+説明はありません
+このセッションはあなたの判断を待っています
+CI チェックはありません
+展開
+折りたたむ
+変更を要求…
+再レビュー
+その他…
+リンクをコピー
+リンクをコピーしました
+このプルリクエストはもうオープンではありません
+まだドラフトです
+変更が要求されています
+承認レビューが必要です
+CI チェックが失敗しました
+何を変更する必要がありますか？
+変更を要求
+レビューを開始しました
+メインチャット
+あなたの判断待ち
+実行中
+マシン
+その他
+すべてのタスク
+概要に戻る
+すべてのコンピュータ
+どのコンピューターでもサインインしていません
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -19492,6 +20376,7 @@ tokens
 打开
 输入理由并发送 = 拒绝并附上理由
 自动审查未能运行，此操作需要你确认。
+Kaji 无法确定此命令及其选项是否无害，自动审查也未能运行，需要你确认。
 自动审查从不批准访问凭据或密钥文件。
 自动审查从不批准写入系统目录。
 自动审查从不批准以提升权限运行的命令。
@@ -19616,6 +20501,8 @@ Worktree 初始化命令
 使用全局规则
 关闭
 自定义规则
+新会话使用的智能体
+沿用上次的选择
 交付方式
 分支与 Pull Request
 直接推送到主干
@@ -19656,6 +20543,7 @@ Cron 表达式
 较宽
 占满
 终端字体
+系统字体
 系统等宽字体
 终端字号
 与代码字号相同
@@ -19686,6 +20574,8 @@ Kaji
 关闭后，Kaji 只在菜单栏显示，也不会出现在应用切换器中。
 登录时启动后不打开窗口
 隐私
+在此设备上保留对话
+电脑离线时仍可阅读最近的消息。关闭后会立即删除。
 发送崩溃报告
 报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。
 登录 Tailscale
@@ -19796,6 +20686,7 @@ Token
 输出
 轮次
 费用
+费用未知
 模型
 项目
 1 年
@@ -19851,9 +20742,10 @@ Kaji
 搜索技能
 没有匹配的技能。
 当前工作区未发现技能。
-语音、听写与双工对话
+听写与朗读
+语音服务
 语音设置已保存
-听写提示词并朗读回复。
+听写后立即发送并朗读回复
 语音识别
 系统默认
 服务端（Whisper）
@@ -19862,7 +20754,7 @@ Kaji
 正在准备 X-ASR…
 X-ASR 已就绪，点击麦克风开始听写。
 当前平台不支持本机语音识别。
-双工语音模式（听写自动发送并朗读回复）
+语音模式
 优先使用麦克风 + 服务端 Whisper STT
 语音转文字
 文字转语音
@@ -19872,12 +20764,12 @@ X-ASR 已就绪，点击麦克风开始听写。
 通过 Cloudflare Tunnel 或 Tailscale Funnel 将本地 Kaji 守护进程暴露为 HTTPS。
 启动隧道
 停止隧道
-多机互联与目录同步
+已连接的主机
 注册远程 Kaji 守护进程，监控在线状态与延迟并同步工作目录。
 添加主机
-全部探测
-主机名称（如 Mac Studio）
-守护进程地址（如 http://100.64.0.2:6767）
+全部检查
+主机名称
+主机地址
 暂未注册远程主机。
 推送通知
 管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。
@@ -19935,6 +20827,8 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 未选任何选项
 未作回答
 添加附件
+这个问题已经不在了。你写的回答已放回消息框。
+这个问题已经不在了。你写的回答在「暂存的提示词」里。
 批准计划并执行
 提出修改意见
 输入修改意见…
@@ -20033,6 +20927,7 @@ Kaji 没有麦克风或语音识别的权限。
 添加到消息
 将错误添加到消息
 在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。
+目录同步
 跨主机目录同步
 /本地工作区路径
 /目标工作区路径
@@ -20060,6 +20955,51 @@ Kaji 没有麦克风或语音识别的权限。
 已复制可视化内容的 HTML
 另存为…
 此可视化内容已不可用
+此电脑上没有可打开网页的程序
+共享网页
+服务器
+没有服务器
+设置服务器
+地址
+密钥
+密钥（不变）
+你共享的可视化内容会成为此服务器上的公开网页。地址和密钥由服务器的运营者提供。
+此服务器上还有共享中的网页
+它们在到期前仍然公开，并且无法再从这里停止。
+让它们保持公开
+没有共享的网页
+从另一台电脑共享
+已被服务器的运营者下架
+访问码
+打开网页
+复制地址
+已复制地址
+停止共享
+网页会从服务器上删除，此地址将永久失效。
+已经没有人能打开此网页。服务器会在一小时内删除其内容。
+共享网页的服务器没有响应。
+此地址上没有共享网页的服务器。
+服务器不接受此密钥。
+此网页已不再共享。
+共享的网页已达到服务器允许的数量。请先停止共享其中一个。
+共享的网页已用完服务器给你的空间。请先停止共享其中一个。
+此可视化内容超过了服务器允许的大小。
+过去一小时内共享次数过多。请稍后再试。
+服务器的运营者不允许此内容。
+打开之后此可视化内容已更改。请关闭并重新查看。
+服务器上还有共享中的网页。
+共享为网页
+任何知道地址的人都可以打开此网页。
+标题
+新地址
+到期时间
+新访问码
+其中可能含有机密信息。
+其中含有你的个人文件夹路径，会暴露账户名。
+其中来自网络的图片不会显示。
+公开
+仍要公开
+网页已公开
 在浏览器中打开链接？
 打开
 工作进程
@@ -20088,6 +21028,12 @@ Kaji 没有麦克风或语音识别的权限。
 输入，美元/百万
 输出，美元/百万
 缓存输入，美元/百万
+图片
+以服务提供的信息为准
+能看图
+看不了图
+看不了图片
+替看不了图片的模型描述图片的模型
 立即压缩上下文
 正在压缩上下文…
 已压缩
@@ -20408,7 +21354,7 @@ CEO 指挥台
 会话调度
 主页
 更多
-空间
+工作区
 会话调度大盘与看板
 统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。
 活跃任务流
@@ -20584,6 +21530,26 @@ GitHub 项目
 未使用
 这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。
 同步写入 .env 文件
+钩子
+这些命令以这台电脑所有者的身份运行，在每个会话使用工具的前后执行。标准输入会收到这次调用的 JSON，环境变量 KAJI_FILE 是涉及的文件。项目不能自行添加。
+Claude Code、Codex 和 Kaji 智能体的每个工具都会触发。其他智能体只有在请求许可时，才会在工具之前运行命令。
+只有这台电脑的所有者能查看和修改钩子
+更新这台电脑上的 Kaji 后才能使用钩子
+没有钩子
+添加钩子
+编辑钩子
+时机
+工具之前
+工具之后
+工具
+所有工具
+Shell 命令
+文件修改
+按名称指定
+时限
+命令
+退出码为 2 时会阻止这个工具，智能体会读到命令写入标准错误的内容作为原因。
+退出码为 2 时，智能体会读到命令写入标准错误的内容。
 MCP 服务器
 无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。${NAME} 会替换为同名密钥。
 供本项目的会话使用。它会替换设置中的同名服务器；关闭后，同名服务器也会关闭。
@@ -20622,7 +21588,6 @@ MCP 服务器
 替换
 SECRET_NAME
 值
-输入时显示值
 仅限大写字母、数字和下划线
 过短的值会在任何出现之处被遮盖，包括普通单词。
 所有工作区
@@ -20829,6 +21794,9 @@ Kaji 通知已开启
 在锁屏上批准
 显示较短的命令，并提供“仅允许一次”和“拒绝”
 显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效
+在后台不时查看
+由 iOS 决定何时查看，因此通知可能会迟到。iOS 关闭 Kaji 后不会再有通知。
+由 Android 决定何时查看，因此通知可能会迟到。Android 关闭 Kaji 后不会再有通知。
 等待批准
 等待回答
 已完成
@@ -21149,6 +22117,8 @@ Kaji 会选择一个可用的快速模型
 屏幕上的会话每轮结束后，给出最多三条你可能想发的回复。每次消耗一个小请求；由你选择并发送。
 标题跟随对话
 每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变
+按主题整理工作区
+用于按主题分组的侧边栏。新工作区在第一轮之后整理，你自己整理的不会变
 概要
 指令
 应用于此主机上生成的所有元数据
@@ -21163,6 +22133,9 @@ Kaji 会选择一个可用的快速模型
 备用模型
 模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。
 添加模型
+自动提供商回退
+当一轮对话触发速率限制 (429) 或重试后仍无法连接模型时，在 Codex、Claude Code 和 Antigravity 之间自动切换，并带着聊天记录继续。
+切回原提供商
 上限
 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供商生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供商受时长、轮数和 token 限制。可用 kaji session limits 为单个会话单独设置。
 单轮时长上限
@@ -21211,6 +22184,7 @@ Kaji 会选择一个可用的快速模型
 无法读取这个压缩包。
 这个压缩包是空的。
 此设备不支持网页预览。
+此设备上还没有这个对话。请在电脑在线时打开一次。
 新建文件夹
 创建副本
 会移到废纸篓。
@@ -21353,6 +22327,9 @@ Pull Request
 已跳过
 静默
 已提醒
+结果
+最近 7 天没有运行过定时任务。
+等待中
 已中断
 已随停止暂停，给会话发消息后继续
 启动中
@@ -21506,8 +22483,8 @@ SSH 主机
 SSH 端口
 守护进程端口
 守护进程密码
-显示密码
-隐藏密码
+显示内容
+隐藏内容
 SSH 配置主机
 高级
 守护进程密码缺失或不正确
@@ -21600,7 +22577,7 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 它的标签页会关闭，Cookie 和网站数据会从这台设备上删除。其他配置方案不受影响。
 复制浏览器主机名
 会话浏览器工具
-允许会话通过 browser_* MCP 工具打开、读取和操作浏览器标签页
+允许会话打开、读取和操作浏览器标签页
 用量上限重置后自动继续
 Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
 归档已完成的对话
@@ -21629,7 +22606,7 @@ Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置�
 使用中
 状态机示例
 备注
-编排技能
+Kaji 自带的技能
 未安装
 已是最新
 有可用更新
@@ -21683,6 +22660,8 @@ Kaji 自带同名技能
 移除文件
 此版本的 Kaji 无法接收分享的文件
 附件还在上传，完成后再发送
+收回
+上一条消息还在等文件传完。
 重试
 暂存提示词
 暂存的提示词
@@ -21874,6 +22853,19 @@ token 上限
 按项目分组
 按状态分组
 按时间分组
+按主题分组
+主题
+其他
+无主题
+新建主题
+重命名主题
+移除主题
+主题名称
+自动整理
+重新整理
+正在按主题整理…
+按主题整理
+你的智能体里的一个小模型可以整理这个列表。它会读取每个工作区的标题、项目、分支和第一条消息。你自己整理的不会变。
 文件
 导航
 工作区面板
@@ -22007,6 +22999,7 @@ Ghostty
 保留旧快捷键
 已复制会话链接
 复制会话链接
+复制分支名
 已复制会话 ID
 已归档
 提及
@@ -22073,6 +23066,10 @@ Issue 和 Pull Request
 允许访问
 编辑
 此聊天的指令
+对由此传入内容的指令
+仓库所属的项目
+机器人自己的文件夹
+未选择项目
 可在聊天中批准
 仅限本人
 成员
@@ -22340,6 +23337,11 @@ Webhook 地址
 它不是由 Kaji 启动的，可能正被其他程序使用。
 设备
 保存截图
+主屏幕
+返回
+最近使用的应用
+电源键
+摇一摇
 向左旋转
 调高音量
 调低音量
@@ -23246,7 +24248,7 @@ Dock 图标
 公司总览
 近看
 中央控制室
-控制室
+动态
 全层总览
 全部楼层
 当前楼层
@@ -23282,6 +24284,7 @@ Dock 图标
 检查登录状态
 已登录
 设置智能体
+未登录
 未能确认登录状态。请重新登录或测试连接。
 登录命令已完成。请测试连接以确认模型权限。
 请在智能体所在的主机上执行
@@ -23358,11 +24361,16 @@ Dock 图标
 已批准
 已验收
 下一个请求
+显示列表
+隐藏列表
+调整列表宽度
 团队
+在哪台运行
+在其他电脑上
+此项目不是 Git 仓库，只能在它所在的电脑上运行。
 还没有主机
 添加一台运行 Kaji 的电脑，即可查看负载并分配工作。
 当前主机
-切换到此主机
 在此开始会话
 最近 1 分钟
 自动任务
@@ -23391,6 +24399,7 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 这台主机已不在这里
 它已被移除，或当前主机不再连接它。
 新对话
+重点
 全部
 等待输入
 进行中
@@ -23558,6 +24567,11 @@ API key
 访问码
 留空则沿用已保存的访问码
 账号
+网页
+搜索服务
+无
+SearXNG 地址
+读取主机及其局域网上的页面
 再添加一个模型服务
 网址、密钥和模型各自分开。
 再添加一个账号
@@ -23565,6 +24579,7 @@ API key
 单独登录，设置和对话也各自分开。
 添加
 文件夹
+无法创建这个账号的文件夹。请检查剩余空间和主目录的权限。
 请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。
 在终端里登录
 已登录
@@ -23632,6 +24647,10 @@ CPU 上限
 值或 =公式
 编辑文本
 写消息
+转到窗口的下一个区域
+转到窗口的上一个区域
+离开终端
+关闭分屏，没有分屏时关闭标签页
 切换分支
 编辑地址
 重新加载页面
@@ -23667,8 +24686,68 @@ CPU 上限
 取消麦克风静音
 语音通话正在使用麦克风
 不连接电脑，先试一试
+Kaji 多次在启动时退出
+安全启动不会自动连接电脑，也不会打开会话。不会删除任何内容，下次仍按正常方式启动。
+安全启动
+正常启动
 这是演示
 退出
+标题
+加粗
+斜体
+无序列表
+有序列表
+待办清单
+行内代码
+代码块
+链接
+收起
+Pull Requests
+全部
+可合并
+冲突
+滞留
+重新读取 Pull Requests
+搜索 Pull Requests
+正在读取 Pull Requests…
+没有打开的 Pull Request
+这台机器上各项目打开的 Pull Request 会显示在这里。
+没有符合筛选条件的 Pull Request
+未连接到这台机器
+每个仓库只列出最新的 30 个 Pull Request。
+选择一个 Pull Request 查看内容
+草稿
+待评审
+尚未评审
+展开完整描述
+收起描述
+没有描述
+该会话正在等你决定
+没有 CI 检查
+展开
+收起
+改为打回…
+重新审查
+更多…
+复制链接
+链接已复制
+这个 Pull Request 已不再打开
+还是草稿
+评审要求修改
+需要评审批准
+CI 检查未通过
+需要修改什么？
+提交打回意见
+已开始审查
+主会话
+待你决定
+进行中
+机器
+其他
+全部任务
+返回总览
+全部电脑
+全部电脑上都未登录
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -23758,6 +24837,7 @@ func init() {
 		i18n.MessageSpec{Key: "repositorySessionDesc", Params: []i18n.Param{{Name: "sessions", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryOutsideWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryNoWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "openPathElsewhere", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionForked", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "titleRegenerateConfirmTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionMoveHostOffline", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -23874,6 +24954,7 @@ func init() {
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileAppliedToSession", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRead", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "skillsStillWith", Params: []i18n.Param{{Name: "agents", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "searchChatsUnasked", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
@@ -23912,6 +24993,13 @@ func init() {
 		i18n.MessageSpec{Key: "worktreeRemovalRunning", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceRestoring", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceRestoredPartial", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sharedPagesViews", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "sharedPagesUntil", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sharedPagesStopTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sharedPagesDays", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "visualShareUpdates", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "visualShareShort", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "visualShareSecrets", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contextWindowUsage", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "costAtLeast", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "costUnpriced", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
@@ -23919,6 +25007,7 @@ func init() {
 		i18n.MessageSpec{Key: "modelContext", Params: []i18n.Param{{Name: "tokens", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "modelPrice", Params: []i18n.Param{{Name: "input", Kind: i18n.ParamString}, {Name: "output", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "modelFactsEdit", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "picturesUnseen", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokens", Params: []i18n.Param{{Name: "before", Kind: i18n.ParamString}, {Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "compactionTokensLeft", Params: []i18n.Param{{Name: "after", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "contextAutoCompactAt", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
@@ -23966,6 +25055,7 @@ func init() {
 		i18n.MessageSpec{Key: "arenaKept", Params: []i18n.Param{{Name: "kept", Kind: i18n.ParamString}, {Name: "entered", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaLaunched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "browserDesignSendAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "hooksSeconds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpWorks", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpFindShort", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "mcpFindFrom", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}, {Name: "name", Kind: i18n.ParamString}}},
@@ -24063,6 +25153,7 @@ func init() {
 		i18n.MessageSpec{Key: "workspaceUntrustedBanner", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}, {Name: "repository", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitForgeIssuesTitle", Params: []i18n.Param{{Name: "forge", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionRecapAsk", Params: []i18n.Param{{Name: "ask", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerFallbackBanner", Params: []i18n.Param{{Name: "from", Kind: i18n.ParamString}, {Name: "to", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopWaiting", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopStopped", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatAnswerAllowed", Params: []i18n.Param{{Name: "who", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}, {Name: "subject", Kind: i18n.ParamString}}},
@@ -24100,6 +25191,7 @@ func init() {
 		i18n.MessageSpec{Key: "schedulesWebhookTestLost", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerWebhook", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerPR", Params: []i18n.Param{{Name: "pr", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesResultsQuiet", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "schedulesRunsProgress", Params: []i18n.Param{{Name: "progress", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesNextRunAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesRuntimeRunning", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
@@ -24184,6 +25276,8 @@ func init() {
 		i18n.MessageSpec{Key: "pluginsChat", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pluginsHookPriority", Params: []i18n.Param{{Name: "priority", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserMiniOpen", Params: []i18n.Param{{Name: "page", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInReturns", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "computer", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "signInPortTaken", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserWindowHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloaded", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
@@ -24209,11 +25303,13 @@ func init() {
 		i18n.MessageSpec{Key: "skillsRepoRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionDeleteTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionArchivedToast", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "handOrder", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trayOutboxCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxAttachmentCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxSendFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shareTooManyItems", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "composerAttachmentTooLarge", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerHeld", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "composerAttachmentMissing", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerAttachmentFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerStashFull", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
@@ -24283,6 +25379,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellArchiveSelected", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellCloning", Params: []i18n.Param{{Name: "repo", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellCopied", Params: []i18n.Param{{Name: "text", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "topicOffer", Params: []i18n.Param{{Name: "model", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellLinesAdded", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellLinesDeleted", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "homeShowMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24305,8 +25402,11 @@ func init() {
 		i18n.MessageSpec{Key: "shellUnpushedCommits", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "shellLocalFilesAtRisk", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "paths", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "workspaceCopyChangeRequest", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionIdCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsHeld", Params: []i18n.Param{{Name: "source", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsConnectorByRepositoryNamed", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsMayDecideForwarded", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}}},
@@ -24383,11 +25483,13 @@ func init() {
 		i18n.MessageSpec{Key: "shellOnboardHeadcount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsStudioRepairRounds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "agentSignedOut", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "shellAgentLimit", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneNextPerson", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneMessage", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneOffline", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneUnreached", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phonePairNeeded", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phoneOtherComputers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phoneMoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneMoveTo", Params: []i18n.Param{{Name: "place", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneLostMinutes", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24401,6 +25503,7 @@ func init() {
 		i18n.MessageSpec{Key: "phoneAlwaysAllowCommandScope", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneWaitingElsewhere", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phHostsOnline", Params: []i18n.Param{{Name: "online", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phComputersOnline", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phHostLinked", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phNotifyPush", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phNotifyPushRemove", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -24521,6 +25624,34 @@ func init() {
 		i18n.MessageSpec{Key: "cloudflareNotForgotten", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cloudflareNotRead", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "callPanel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsMergeableCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "pullsConflictCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "pullsStaleCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "pullsTotalCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "pullsReadFailed", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsReviewRounds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "forge", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "pullsChecksPassed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "pullsChecksRunning", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsChecksFailed", Params: []i18n.Param{{Name: "failed", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsOpenOn", Params: []i18n.Param{{Name: "forge", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsBlockConflict", Params: []i18n.Param{{Name: "base", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsBlockBehind", Params: []i18n.Param{{Name: "base", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsBlockForge", Params: []i18n.Param{{Name: "forge", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsBlockUnknown", Params: []i18n.Param{{Name: "forge", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsMergeTitle", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsMergeText", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}, {Name: "base", Kind: i18n.ParamString}, {Name: "method", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsMergePending", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "pullsMerged", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsRequestTitle", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsRequestDetail", Params: []i18n.Param{{Name: "forge", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsApproveTitle", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "pullsReviewTask", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}, {Name: "title", Kind: i18n.ParamString}, {Name: "url", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "overviewToDecide", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "overviewRunningCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "overviewQueued", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "overviewShowAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "phUsageUnread", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -24598,6 +25729,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RepositoryNoWorkspace != nil {
 		s.RepositoryNoWorkspace = t.RepositoryNoWorkspace
+	}
+	if t.OpenPathElsewhere != nil {
+		s.OpenPathElsewhere = t.OpenPathElsewhere
 	}
 	if t.SessionForked != nil {
 		s.SessionForked = t.SessionForked
@@ -24947,6 +26081,9 @@ func Supply(lang string, t Translation) {
 	if t.SkillsRead != nil {
 		s.SkillsRead = t.SkillsRead
 	}
+	if t.SkillsStillWith != nil {
+		s.SkillsStillWith = t.SkillsStillWith
+	}
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
 	}
@@ -25061,6 +26198,27 @@ func Supply(lang string, t Translation) {
 	if t.WorkspaceRestoredPartial != nil {
 		s.WorkspaceRestoredPartial = t.WorkspaceRestoredPartial
 	}
+	if t.SharedPagesViews != nil {
+		s.SharedPagesViews = t.SharedPagesViews
+	}
+	if t.SharedPagesUntil != nil {
+		s.SharedPagesUntil = t.SharedPagesUntil
+	}
+	if t.SharedPagesStopTitle != nil {
+		s.SharedPagesStopTitle = t.SharedPagesStopTitle
+	}
+	if t.SharedPagesDays != nil {
+		s.SharedPagesDays = t.SharedPagesDays
+	}
+	if t.VisualShareUpdates != nil {
+		s.VisualShareUpdates = t.VisualShareUpdates
+	}
+	if t.VisualShareShort != nil {
+		s.VisualShareShort = t.VisualShareShort
+	}
+	if t.VisualShareSecrets != nil {
+		s.VisualShareSecrets = t.VisualShareSecrets
+	}
 	if t.ContextWindowUsage != nil {
 		s.ContextWindowUsage = t.ContextWindowUsage
 	}
@@ -25081,6 +26239,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ModelFactsEdit != nil {
 		s.ModelFactsEdit = t.ModelFactsEdit
+	}
+	if t.PicturesUnseen != nil {
+		s.PicturesUnseen = t.PicturesUnseen
 	}
 	if t.CompactionTokens != nil {
 		s.CompactionTokens = t.CompactionTokens
@@ -25222,6 +26383,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserDesignSendAll != nil {
 		s.BrowserDesignSendAll = t.BrowserDesignSendAll
+	}
+	if t.HooksSeconds != nil {
+		s.HooksSeconds = t.HooksSeconds
 	}
 	if t.McpWorks != nil {
 		s.McpWorks = t.McpWorks
@@ -25514,6 +26678,9 @@ func Supply(lang string, t Translation) {
 	if t.SessionRecapAsk != nil {
 		s.SessionRecapAsk = t.SessionRecapAsk
 	}
+	if t.ProviderFallbackBanner != nil {
+		s.ProviderFallbackBanner = t.ProviderFallbackBanner
+	}
 	if t.RemoteStopWaiting != nil {
 		s.RemoteStopWaiting = t.RemoteStopWaiting
 	}
@@ -25624,6 +26791,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SchedulesTriggerPR != nil {
 		s.SchedulesTriggerPR = t.SchedulesTriggerPR
+	}
+	if t.SchedulesResultsQuiet != nil {
+		s.SchedulesResultsQuiet = t.SchedulesResultsQuiet
 	}
 	if t.SchedulesRunsProgress != nil {
 		s.SchedulesRunsProgress = t.SchedulesRunsProgress
@@ -25877,6 +27047,12 @@ func Supply(lang string, t Translation) {
 	if t.BrowserMiniOpen != nil {
 		s.BrowserMiniOpen = t.BrowserMiniOpen
 	}
+	if t.SignInReturns != nil {
+		s.SignInReturns = t.SignInReturns
+	}
+	if t.SignInPortTaken != nil {
+		s.SignInPortTaken = t.SignInPortTaken
+	}
 	if t.BrowserWindowHeld != nil {
 		s.BrowserWindowHeld = t.BrowserWindowHeld
 	}
@@ -25952,6 +27128,9 @@ func Supply(lang string, t Translation) {
 	if t.SessionArchivedToast != nil {
 		s.SessionArchivedToast = t.SessionArchivedToast
 	}
+	if t.HandOrder != nil {
+		s.HandOrder = t.HandOrder
+	}
 	if t.TrayOutboxCount != nil {
 		s.TrayOutboxCount = t.TrayOutboxCount
 	}
@@ -25966,6 +27145,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerAttachmentTooLarge != nil {
 		s.ComposerAttachmentTooLarge = t.ComposerAttachmentTooLarge
+	}
+	if t.ComposerHeld != nil {
+		s.ComposerHeld = t.ComposerHeld
 	}
 	if t.ComposerAttachmentMissing != nil {
 		s.ComposerAttachmentMissing = t.ComposerAttachmentMissing
@@ -26174,6 +27356,9 @@ func Supply(lang string, t Translation) {
 	if t.ShellCopied != nil {
 		s.ShellCopied = t.ShellCopied
 	}
+	if t.TopicOffer != nil {
+		s.TopicOffer = t.TopicOffer
+	}
 	if t.ShellLinesAdded != nil {
 		s.ShellLinesAdded = t.ShellLinesAdded
 	}
@@ -26240,11 +27425,20 @@ func Supply(lang string, t Translation) {
 	if t.ShellUseProfile != nil {
 		s.ShellUseProfile = t.ShellUseProfile
 	}
+	if t.WorkspaceCopyChangeRequest != nil {
+		s.WorkspaceCopyChangeRequest = t.WorkspaceCopyChangeRequest
+	}
 	if t.SessionIdCopy != nil {
 		s.SessionIdCopy = t.SessionIdCopy
 	}
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
+	}
+	if t.BotsHeld != nil {
+		s.BotsHeld = t.BotsHeld
+	}
+	if t.BotsConnectorByRepositoryNamed != nil {
+		s.BotsConnectorByRepositoryNamed = t.BotsConnectorByRepositoryNamed
 	}
 	if t.BotsMayDecideForwarded != nil {
 		s.BotsMayDecideForwarded = t.BotsMayDecideForwarded
@@ -26474,6 +27668,9 @@ func Supply(lang string, t Translation) {
 	if t.AgentSignedOut != nil {
 		s.AgentSignedOut = t.AgentSignedOut
 	}
+	if t.ShellAgentLimit != nil {
+		s.ShellAgentLimit = t.ShellAgentLimit
+	}
 	if t.PhoneNextPerson != nil {
 		s.PhoneNextPerson = t.PhoneNextPerson
 	}
@@ -26488,6 +27685,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhonePairNeeded != nil {
 		s.PhonePairNeeded = t.PhonePairNeeded
+	}
+	if t.PhoneOtherComputers != nil {
+		s.PhoneOtherComputers = t.PhoneOtherComputers
 	}
 	if t.PhoneMoveTitle != nil {
 		s.PhoneMoveTitle = t.PhoneMoveTitle
@@ -26527,6 +27727,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhHostsOnline != nil {
 		s.PhHostsOnline = t.PhHostsOnline
+	}
+	if t.PhComputersOnline != nil {
+		s.PhComputersOnline = t.PhComputersOnline
 	}
 	if t.PhHostLinked != nil {
 		s.PhHostLinked = t.PhHostLinked
@@ -26887,6 +28090,90 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CallPanel != nil {
 		s.CallPanel = t.CallPanel
+	}
+	if t.PullsMergeableCount != nil {
+		s.PullsMergeableCount = t.PullsMergeableCount
+	}
+	if t.PullsConflictCount != nil {
+		s.PullsConflictCount = t.PullsConflictCount
+	}
+	if t.PullsStaleCount != nil {
+		s.PullsStaleCount = t.PullsStaleCount
+	}
+	if t.PullsTotalCount != nil {
+		s.PullsTotalCount = t.PullsTotalCount
+	}
+	if t.PullsReadFailed != nil {
+		s.PullsReadFailed = t.PullsReadFailed
+	}
+	if t.PullsReviewRounds != nil {
+		s.PullsReviewRounds = t.PullsReviewRounds
+	}
+	if t.PullsFiles != nil {
+		s.PullsFiles = t.PullsFiles
+	}
+	if t.PullsChecksPassed != nil {
+		s.PullsChecksPassed = t.PullsChecksPassed
+	}
+	if t.PullsChecksRunning != nil {
+		s.PullsChecksRunning = t.PullsChecksRunning
+	}
+	if t.PullsChecksFailed != nil {
+		s.PullsChecksFailed = t.PullsChecksFailed
+	}
+	if t.PullsOpenOn != nil {
+		s.PullsOpenOn = t.PullsOpenOn
+	}
+	if t.PullsBlockConflict != nil {
+		s.PullsBlockConflict = t.PullsBlockConflict
+	}
+	if t.PullsBlockBehind != nil {
+		s.PullsBlockBehind = t.PullsBlockBehind
+	}
+	if t.PullsBlockForge != nil {
+		s.PullsBlockForge = t.PullsBlockForge
+	}
+	if t.PullsBlockUnknown != nil {
+		s.PullsBlockUnknown = t.PullsBlockUnknown
+	}
+	if t.PullsMergeTitle != nil {
+		s.PullsMergeTitle = t.PullsMergeTitle
+	}
+	if t.PullsMergeText != nil {
+		s.PullsMergeText = t.PullsMergeText
+	}
+	if t.PullsMergePending != nil {
+		s.PullsMergePending = t.PullsMergePending
+	}
+	if t.PullsMerged != nil {
+		s.PullsMerged = t.PullsMerged
+	}
+	if t.PullsRequestTitle != nil {
+		s.PullsRequestTitle = t.PullsRequestTitle
+	}
+	if t.PullsRequestDetail != nil {
+		s.PullsRequestDetail = t.PullsRequestDetail
+	}
+	if t.PullsApproveTitle != nil {
+		s.PullsApproveTitle = t.PullsApproveTitle
+	}
+	if t.PullsReviewTask != nil {
+		s.PullsReviewTask = t.PullsReviewTask
+	}
+	if t.OverviewToDecide != nil {
+		s.OverviewToDecide = t.OverviewToDecide
+	}
+	if t.OverviewRunningCount != nil {
+		s.OverviewRunningCount = t.OverviewRunningCount
+	}
+	if t.OverviewQueued != nil {
+		s.OverviewQueued = t.OverviewQueued
+	}
+	if t.OverviewShowAll != nil {
+		s.OverviewShowAll = t.OverviewShowAll
+	}
+	if t.PhUsageUnread != nil {
+		s.PhUsageUnread = t.PhUsageUnread
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -28203,6 +29490,53 @@ func (msgs Messages) RepositoryNoWorkspace(path string) string {
 			return path + " を開いているワークスペースはありません"
 		case "zh-Hans":
 			return "没有打开 " + path + " 的工作区"
+		}
+	}
+}
+
+// OpenPathElsewhere says "{name} is on this computer, but Kaji shows {host}"
+// in the language the app shows under cx.
+func OpenPathElsewhere(cx *core.Scope, name string, host string) string {
+	return For(cx).OpenPathElsewhere(name, host)
+}
+
+// OpenPathElsewhere is the package's OpenPathElsewhere in the language of msgs.
+func (msgs Messages) OpenPathElsewhere(name string, host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OpenPathElsewhere(name, host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "openPathElsewhere", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].OpenPathElsewhere; f != nil {
+					return f(name, host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "openPathElsewhere", name, host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].OpenPathElsewhere; f != nil {
+					return f(name, host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " is on this computer, but Kaji shows " + msgs.arg(host)
+		case "ja":
+			return name + " はこのコンピューターにありますが、Kaji は " + host + " を表示しています"
+		case "zh-Hans":
+			return name + " 在这台电脑上，而 Kaji 正显示 " + host
 		}
 	}
 }
@@ -32634,6 +33968,17 @@ func (msgs Messages) PermissionAutoReviewUnavailable() string {
 	return msgs.text(textPermissionAutoReviewUnavailable)
 }
 
+// PermissionAutoReviewUnknownCommand says "Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation."
+// in the language the app shows under cx.
+func PermissionAutoReviewUnknownCommand(cx *core.Scope) string {
+	return textFor(cx, textPermissionAutoReviewUnknownCommand)
+}
+
+// PermissionAutoReviewUnknownCommand is the package's PermissionAutoReviewUnknownCommand in the language of msgs.
+func (msgs Messages) PermissionAutoReviewUnknownCommand() string {
+	return msgs.text(textPermissionAutoReviewUnknownCommand)
+}
+
 // PermissionAutoReviewCredential says "Auto review never approves access to credential or key files."
 // in the language the app shows under cx.
 func PermissionAutoReviewCredential(cx *core.Scope) string {
@@ -34825,6 +36170,20 @@ func ProjectsCleanupCustom(cx *core.Scope) string { return textFor(cx, textProje
 // ProjectsCleanupCustom is the package's ProjectsCleanupCustom in the language of msgs.
 func (msgs Messages) ProjectsCleanupCustom() string { return msgs.text(textProjectsCleanupCustom) }
 
+// ProjectsAgent says "Agent for new sessions"
+// in the language the app shows under cx.
+func ProjectsAgent(cx *core.Scope) string { return textFor(cx, textProjectsAgent) }
+
+// ProjectsAgent is the package's ProjectsAgent in the language of msgs.
+func (msgs Messages) ProjectsAgent() string { return msgs.text(textProjectsAgent) }
+
+// ProjectsAgentLast says "Same as last time"
+// in the language the app shows under cx.
+func ProjectsAgentLast(cx *core.Scope) string { return textFor(cx, textProjectsAgentLast) }
+
+// ProjectsAgentLast is the package's ProjectsAgentLast in the language of msgs.
+func (msgs Messages) ProjectsAgentLast() string { return msgs.text(textProjectsAgentLast) }
+
 // ProjectsShipMode says "Ship"
 // in the language the app shows under cx.
 func ProjectsShipMode(cx *core.Scope) string { return textFor(cx, textProjectsShipMode) }
@@ -35155,6 +36514,13 @@ func TerminalFont(cx *core.Scope) string { return textFor(cx, textTerminalFont) 
 
 // TerminalFont is the package's TerminalFont in the language of msgs.
 func (msgs Messages) TerminalFont() string { return msgs.text(textTerminalFont) }
+
+// InterfaceFontSystem says "System font"
+// in the language the app shows under cx.
+func InterfaceFontSystem(cx *core.Scope) string { return textFor(cx, textInterfaceFontSystem) }
+
+// InterfaceFontSystem is the package's InterfaceFontSystem in the language of msgs.
+func (msgs Messages) InterfaceFontSystem() string { return msgs.text(textInterfaceFontSystem) }
 
 // TerminalFontSystem says "System monospaced"
 // in the language the app shows under cx.
@@ -35575,6 +36941,30 @@ func SettingsPrivacy(cx *core.Scope) string { return textFor(cx, textSettingsPri
 
 // SettingsPrivacy is the package's SettingsPrivacy in the language of msgs.
 func (msgs Messages) SettingsPrivacy() string { return msgs.text(textSettingsPrivacy) }
+
+// SettingsKeepConversations says "Keep conversations on this device"
+// in the language the app shows under cx.
+//
+// Switch of the phone and tablet app.
+func SettingsKeepConversations(cx *core.Scope) string {
+	return textFor(cx, textSettingsKeepConversations)
+}
+
+// SettingsKeepConversations is the package's SettingsKeepConversations in the language of msgs.
+func (msgs Messages) SettingsKeepConversations() string {
+	return msgs.text(textSettingsKeepConversations)
+}
+
+// SettingsKeepConversationsDetail says "You can read the last messages while a computer is offline. Turning this off deletes them."
+// in the language the app shows under cx.
+func SettingsKeepConversationsDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsKeepConversationsDetail)
+}
+
+// SettingsKeepConversationsDetail is the package's SettingsKeepConversationsDetail in the language of msgs.
+func (msgs Messages) SettingsKeepConversationsDetail() string {
+	return msgs.text(textSettingsKeepConversationsDetail)
+}
 
 // SettingsCrashReports says "Send crash reports"
 // in the language the app shows under cx.
@@ -36518,7 +37908,7 @@ func NavUsage(cx *core.Scope) string { return textFor(cx, textNavUsage) }
 // NavUsage is the package's NavUsage in the language of msgs.
 func (msgs Messages) NavUsage() string { return msgs.text(textNavUsage) }
 
-// SettingsProfiles says "Profiles & Skills"
+// SettingsProfiles says "Profiles & skills"
 // in the language the app shows under cx.
 func SettingsProfiles(cx *core.Scope) string { return textFor(cx, textSettingsProfiles) }
 
@@ -36532,7 +37922,7 @@ func SettingsPrompts(cx *core.Scope) string { return textFor(cx, textSettingsPro
 // SettingsPrompts is the package's SettingsPrompts in the language of msgs.
 func (msgs Messages) SettingsPrompts() string { return msgs.text(textSettingsPrompts) }
 
-// SettingsTunnelsHub says "Tunnels & Hub"
+// SettingsTunnelsHub says "Tunnels & hub"
 // in the language the app shows under cx.
 func SettingsTunnelsHub(cx *core.Scope) string { return textFor(cx, textSettingsTunnelsHub) }
 
@@ -36865,7 +38255,7 @@ func SettingsLicenses(cx *core.Scope) string { return textFor(cx, textSettingsLi
 // SettingsLicenses is the package's SettingsLicenses in the language of msgs.
 func (msgs Messages) SettingsLicenses() string { return msgs.text(textSettingsLicenses) }
 
-// SettingsUpdatesTitle says "Software Updates"
+// SettingsUpdatesTitle says "Software updates"
 // in the language the app shows under cx.
 func SettingsUpdatesTitle(cx *core.Scope) string { return textFor(cx, textSettingsUpdatesTitle) }
 
@@ -37023,6 +38413,19 @@ func UsageHistorySpend(cx *core.Scope) string { return textFor(cx, textUsageHist
 
 // UsageHistorySpend is the package's UsageHistorySpend in the language of msgs.
 func (msgs Messages) UsageHistorySpend() string { return msgs.text(textUsageHistorySpend) }
+
+// UsageHistorySpendUnknown says "Spend not known"
+// in the language the app shows under cx.
+//
+// Follows a day and its tokens when nobody knows what its turns cost.
+func UsageHistorySpendUnknown(cx *core.Scope) string {
+	return textFor(cx, textUsageHistorySpendUnknown)
+}
+
+// UsageHistorySpendUnknown is the package's UsageHistorySpendUnknown in the language of msgs.
+func (msgs Messages) UsageHistorySpendUnknown() string {
+	return msgs.text(textUsageHistorySpendUnknown)
+}
 
 // UsageHistoryModels says "Models"
 // in the language the app shows under cx.
@@ -37513,7 +38916,7 @@ func WorkflowsGateWaiting(cx *core.Scope) string { return textFor(cx, textWorkfl
 // WorkflowsGateWaiting is the package's WorkflowsGateWaiting in the language of msgs.
 func (msgs Messages) WorkflowsGateWaiting() string { return msgs.text(textWorkflowsGateWaiting) }
 
-// ProfilesTitle says "Session Profiles"
+// ProfilesTitle says "Session profiles"
 // in the language the app shows under cx.
 func ProfilesTitle(cx *core.Scope) string { return textFor(cx, textProfilesTitle) }
 
@@ -37527,7 +38930,7 @@ func ProfilesSubtitle(cx *core.Scope) string { return textFor(cx, textProfilesSu
 // ProfilesSubtitle is the package's ProfilesSubtitle in the language of msgs.
 func (msgs Messages) ProfilesSubtitle() string { return msgs.text(textProfilesSubtitle) }
 
-// ProfilesNewTitle says "New Profile"
+// ProfilesNewTitle says "New profile"
 // in the language the app shows under cx.
 func ProfilesNewTitle(cx *core.Scope) string { return textFor(cx, textProfilesNewTitle) }
 
@@ -37651,7 +39054,7 @@ func (msgs Messages) ProfileAppliedToSession(name string) string {
 	}
 }
 
-// SkillsTitle says "Discovered Skills"
+// SkillsTitle says "Discovered skills"
 // in the language the app shows under cx.
 func SkillsTitle(cx *core.Scope) string { return textFor(cx, textSkillsTitle) }
 
@@ -37745,6 +39148,51 @@ func (msgs Messages) SkillsRead(name string) string {
 	}
 }
 
+// SkillsStillWith says "{agents} still finds it"
+// in the language the app shows under cx.
+func SkillsStillWith(cx *core.Scope, agents string) string { return For(cx).SkillsStillWith(agents) }
+
+// SkillsStillWith is the package's SkillsStillWith in the language of msgs.
+func (msgs Messages) SkillsStillWith(agents string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsStillWith(agents))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "skillsStillWith", agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SkillsStillWith; f != nil {
+					return f(agents)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "skillsStillWith", agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SkillsStillWith; f != nil {
+					return f(agents)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agents) + " still finds it"
+		case "ja":
+			return agents + " は引き続き参照します"
+		case "zh-Hans":
+			return agents + " 仍会读取"
+		}
+	}
+}
+
 // SkillsEmpty says "No skills discovered for this workspace."
 // in the language the app shows under cx.
 func SkillsEmpty(cx *core.Scope) string { return textFor(cx, textSkillsEmpty) }
@@ -37752,12 +39200,19 @@ func SkillsEmpty(cx *core.Scope) string { return textFor(cx, textSkillsEmpty) }
 // SkillsEmpty is the package's SkillsEmpty in the language of msgs.
 func (msgs Messages) SkillsEmpty() string { return msgs.text(textSkillsEmpty) }
 
-// VoiceTitle says "Voice, Dictation & Two-Way Speech"
+// VoiceTitle says "Dictation and replies"
 // in the language the app shows under cx.
 func VoiceTitle(cx *core.Scope) string { return textFor(cx, textVoiceTitle) }
 
 // VoiceTitle is the package's VoiceTitle in the language of msgs.
 func (msgs Messages) VoiceTitle() string { return msgs.text(textVoiceTitle) }
+
+// VoiceServiceTitle says "Speech service"
+// in the language the app shows under cx.
+func VoiceServiceTitle(cx *core.Scope) string { return textFor(cx, textVoiceServiceTitle) }
+
+// VoiceServiceTitle is the package's VoiceServiceTitle in the language of msgs.
+func (msgs Messages) VoiceServiceTitle() string { return msgs.text(textVoiceServiceTitle) }
 
 // VoiceSettingsSaved says "Voice settings saved"
 // in the language the app shows under cx.
@@ -37766,7 +39221,7 @@ func VoiceSettingsSaved(cx *core.Scope) string { return textFor(cx, textVoiceSet
 // VoiceSettingsSaved is the package's VoiceSettingsSaved in the language of msgs.
 func (msgs Messages) VoiceSettingsSaved() string { return msgs.text(textVoiceSettingsSaved) }
 
-// VoiceSubtitle says "Dictate prompts and hear replies aloud."
+// VoiceSubtitle says "Send dictation at once and read replies aloud"
 // in the language the app shows under cx.
 func VoiceSubtitle(cx *core.Scope) string { return textFor(cx, textVoiceSubtitle) }
 
@@ -37829,7 +39284,7 @@ func VoiceLocalUnavailable(cx *core.Scope) string { return textFor(cx, textVoice
 // VoiceLocalUnavailable is the package's VoiceLocalUnavailable in the language of msgs.
 func (msgs Messages) VoiceLocalUnavailable() string { return msgs.text(textVoiceLocalUnavailable) }
 
-// VoiceModeToggle says "Two-way voice mode (auto-send dictation & speak replies)"
+// VoiceModeToggle says "Voice mode"
 // in the language the app shows under cx.
 func VoiceModeToggle(cx *core.Scope) string { return textFor(cx, textVoiceModeToggle) }
 
@@ -37864,14 +39319,14 @@ func VoiceTestTTS(cx *core.Scope) string { return textFor(cx, textVoiceTestTTS) 
 // VoiceTestTTS is the package's VoiceTestTTS in the language of msgs.
 func (msgs Messages) VoiceTestTTS() string { return msgs.text(textVoiceTestTTS) }
 
-// VoiceStopAudio says "Stop Audio"
+// VoiceStopAudio says "Stop audio"
 // in the language the app shows under cx.
 func VoiceStopAudio(cx *core.Scope) string { return textFor(cx, textVoiceStopAudio) }
 
 // VoiceStopAudio is the package's VoiceStopAudio in the language of msgs.
 func (msgs Messages) VoiceStopAudio() string { return msgs.text(textVoiceStopAudio) }
 
-// TunnelsTitle says "Network Tunnels"
+// TunnelsTitle says "Network tunnels"
 // in the language the app shows under cx.
 func TunnelsTitle(cx *core.Scope) string { return textFor(cx, textTunnelsTitle) }
 
@@ -37885,21 +39340,21 @@ func TunnelsSubtitle(cx *core.Scope) string { return textFor(cx, textTunnelsSubt
 // TunnelsSubtitle is the package's TunnelsSubtitle in the language of msgs.
 func (msgs Messages) TunnelsSubtitle() string { return msgs.text(textTunnelsSubtitle) }
 
-// TunnelsStart says "Start Tunnel"
+// TunnelsStart says "Start tunnel"
 // in the language the app shows under cx.
 func TunnelsStart(cx *core.Scope) string { return textFor(cx, textTunnelsStart) }
 
 // TunnelsStart is the package's TunnelsStart in the language of msgs.
 func (msgs Messages) TunnelsStart() string { return msgs.text(textTunnelsStart) }
 
-// TunnelsStop says "Stop Tunnel"
+// TunnelsStop says "Stop tunnel"
 // in the language the app shows under cx.
 func TunnelsStop(cx *core.Scope) string { return textFor(cx, textTunnelsStop) }
 
 // TunnelsStop is the package's TunnelsStop in the language of msgs.
 func (msgs Messages) TunnelsStop() string { return msgs.text(textTunnelsStop) }
 
-// HubTitle says "Hub Connected Hosts & Directory Sync"
+// HubTitle says "Connected hosts"
 // in the language the app shows under cx.
 func HubTitle(cx *core.Scope) string { return textFor(cx, textHubTitle) }
 
@@ -37913,28 +39368,28 @@ func HubSubtitle(cx *core.Scope) string { return textFor(cx, textHubSubtitle) }
 // HubSubtitle is the package's HubSubtitle in the language of msgs.
 func (msgs Messages) HubSubtitle() string { return msgs.text(textHubSubtitle) }
 
-// HubAddHost says "Add Host"
+// HubAddHost says "Add host"
 // in the language the app shows under cx.
 func HubAddHost(cx *core.Scope) string { return textFor(cx, textHubAddHost) }
 
 // HubAddHost is the package's HubAddHost in the language of msgs.
 func (msgs Messages) HubAddHost() string { return msgs.text(textHubAddHost) }
 
-// HubProbeAll says "Probe All"
+// HubProbeAll says "Check all"
 // in the language the app shows under cx.
 func HubProbeAll(cx *core.Scope) string { return textFor(cx, textHubProbeAll) }
 
 // HubProbeAll is the package's HubProbeAll in the language of msgs.
 func (msgs Messages) HubProbeAll() string { return msgs.text(textHubProbeAll) }
 
-// HubHostName says "Host name (e.g. Mac Studio)"
+// HubHostName says "Host name"
 // in the language the app shows under cx.
 func HubHostName(cx *core.Scope) string { return textFor(cx, textHubHostName) }
 
 // HubHostName is the package's HubHostName in the language of msgs.
 func (msgs Messages) HubHostName() string { return msgs.text(textHubHostName) }
 
-// HubHostURL says "Daemon URL (e.g. http://100.64.0.2:6767)"
+// HubHostURL says "Host address"
 // in the language the app shows under cx.
 func HubHostURL(cx *core.Scope) string { return textFor(cx, textHubHostURL) }
 
@@ -37948,7 +39403,7 @@ func HubHostsEmpty(cx *core.Scope) string { return textFor(cx, textHubHostsEmpty
 // HubHostsEmpty is the package's HubHostsEmpty in the language of msgs.
 func (msgs Messages) HubHostsEmpty() string { return msgs.text(textHubHostsEmpty) }
 
-// PushTitle says "Push Notifications"
+// PushTitle says "Push notifications"
 // in the language the app shows under cx.
 func PushTitle(cx *core.Scope) string { return textFor(cx, textPushTitle) }
 
@@ -37962,7 +39417,7 @@ func PushSubtitle(cx *core.Scope) string { return textFor(cx, textPushSubtitle) 
 // PushSubtitle is the package's PushSubtitle in the language of msgs.
 func (msgs Messages) PushSubtitle() string { return msgs.text(textPushSubtitle) }
 
-// PushSendTest says "Send Test Push"
+// PushSendTest says "Send test push"
 // in the language the app shows under cx.
 func PushSendTest(cx *core.Scope) string { return textFor(cx, textPushSendTest) }
 
@@ -38081,7 +39536,7 @@ func PushDevicesEmpty(cx *core.Scope) string { return textFor(cx, textPushDevice
 // PushDevicesEmpty is the package's PushDevicesEmpty in the language of msgs.
 func (msgs Messages) PushDevicesEmpty() string { return msgs.text(textPushDevicesEmpty) }
 
-// PluginsSettingsTitle says "Plugin Settings"
+// PluginsSettingsTitle says "Plugin settings"
 // in the language the app shows under cx.
 func PluginsSettingsTitle(cx *core.Scope) string { return textFor(cx, textPluginsSettingsTitle) }
 
@@ -38896,6 +40351,20 @@ func (msgs Messages) QuestionRemoveAttachment(name string) string {
 		}
 	}
 }
+
+// QuestionAnswerReturned says "The question is gone. What you wrote for it is back in the message box."
+// in the language the app shows under cx.
+func QuestionAnswerReturned(cx *core.Scope) string { return textFor(cx, textQuestionAnswerReturned) }
+
+// QuestionAnswerReturned is the package's QuestionAnswerReturned in the language of msgs.
+func (msgs Messages) QuestionAnswerReturned() string { return msgs.text(textQuestionAnswerReturned) }
+
+// QuestionAnswerStashed says "The question is gone. What you wrote for it is in your stashed prompts."
+// in the language the app shows under cx.
+func QuestionAnswerStashed(cx *core.Scope) string { return textFor(cx, textQuestionAnswerStashed) }
+
+// QuestionAnswerStashed is the package's QuestionAnswerStashed in the language of msgs.
+func (msgs Messages) QuestionAnswerStashed() string { return msgs.text(textQuestionAnswerStashed) }
 
 // QuestionAttachmentLimit says "An answer takes at most {count} files"
 // in the language the app shows under cx.
@@ -40657,7 +42126,14 @@ func BrowserDevtoolsHint(cx *core.Scope) string { return textFor(cx, textBrowser
 // BrowserDevtoolsHint is the package's BrowserDevtoolsHint in the language of msgs.
 func (msgs Messages) BrowserDevtoolsHint() string { return msgs.text(textBrowserDevtoolsHint) }
 
-// DirSyncTitle says "Cross-Host Directory Sync"
+// DirSyncSection says "Directory sync"
+// in the language the app shows under cx.
+func DirSyncSection(cx *core.Scope) string { return textFor(cx, textDirSyncSection) }
+
+// DirSyncSection is the package's DirSyncSection in the language of msgs.
+func (msgs Messages) DirSyncSection() string { return msgs.text(textDirSyncSection) }
+
+// DirSyncTitle says "Directory sync between hosts"
 // in the language the app shows under cx.
 func DirSyncTitle(cx *core.Scope) string { return textFor(cx, textDirSyncTitle) }
 
@@ -41174,6 +42650,662 @@ func VisualUnavailable(cx *core.Scope) string { return textFor(cx, textVisualUna
 
 // VisualUnavailable is the package's VisualUnavailable in the language of msgs.
 func (msgs Messages) VisualUnavailable() string { return msgs.text(textVisualUnavailable) }
+
+// VisualNoBrowser says "No program on this computer opens web pages"
+// in the language the app shows under cx.
+func VisualNoBrowser(cx *core.Scope) string { return textFor(cx, textVisualNoBrowser) }
+
+// VisualNoBrowser is the package's VisualNoBrowser in the language of msgs.
+func (msgs Messages) VisualNoBrowser() string { return msgs.text(textVisualNoBrowser) }
+
+// SharedPagesTitle says "Shared pages"
+// in the language the app shows under cx.
+func SharedPagesTitle(cx *core.Scope) string { return textFor(cx, textSharedPagesTitle) }
+
+// SharedPagesTitle is the package's SharedPagesTitle in the language of msgs.
+func (msgs Messages) SharedPagesTitle() string { return msgs.text(textSharedPagesTitle) }
+
+// SharedPagesServer says "Server"
+// in the language the app shows under cx.
+func SharedPagesServer(cx *core.Scope) string { return textFor(cx, textSharedPagesServer) }
+
+// SharedPagesServer is the package's SharedPagesServer in the language of msgs.
+func (msgs Messages) SharedPagesServer() string { return msgs.text(textSharedPagesServer) }
+
+// SharedPagesNoServer says "No server"
+// in the language the app shows under cx.
+func SharedPagesNoServer(cx *core.Scope) string { return textFor(cx, textSharedPagesNoServer) }
+
+// SharedPagesNoServer is the package's SharedPagesNoServer in the language of msgs.
+func (msgs Messages) SharedPagesNoServer() string { return msgs.text(textSharedPagesNoServer) }
+
+// SharedPagesSetServer says "Set up a server"
+// in the language the app shows under cx.
+func SharedPagesSetServer(cx *core.Scope) string { return textFor(cx, textSharedPagesSetServer) }
+
+// SharedPagesSetServer is the package's SharedPagesSetServer in the language of msgs.
+func (msgs Messages) SharedPagesSetServer() string { return msgs.text(textSharedPagesSetServer) }
+
+// SharedPagesAddress says "Address"
+// in the language the app shows under cx.
+func SharedPagesAddress(cx *core.Scope) string { return textFor(cx, textSharedPagesAddress) }
+
+// SharedPagesAddress is the package's SharedPagesAddress in the language of msgs.
+func (msgs Messages) SharedPagesAddress() string { return msgs.text(textSharedPagesAddress) }
+
+// SharedPagesKey says "Key"
+// in the language the app shows under cx.
+func SharedPagesKey(cx *core.Scope) string { return textFor(cx, textSharedPagesKey) }
+
+// SharedPagesKey is the package's SharedPagesKey in the language of msgs.
+func (msgs Messages) SharedPagesKey() string { return msgs.text(textSharedPagesKey) }
+
+// SharedPagesKeyKept says "Key (unchanged)"
+// in the language the app shows under cx.
+func SharedPagesKeyKept(cx *core.Scope) string { return textFor(cx, textSharedPagesKeyKept) }
+
+// SharedPagesKeyKept is the package's SharedPagesKeyKept in the language of msgs.
+func (msgs Messages) SharedPagesKeyKept() string { return msgs.text(textSharedPagesKeyKept) }
+
+// SharedPagesFooter says "Visuals you share become public pages on this server. Whoever runs it gives you its address and a key."
+// in the language the app shows under cx.
+func SharedPagesFooter(cx *core.Scope) string { return textFor(cx, textSharedPagesFooter) }
+
+// SharedPagesFooter is the package's SharedPagesFooter in the language of msgs.
+func (msgs Messages) SharedPagesFooter() string { return msgs.text(textSharedPagesFooter) }
+
+// SharedPagesForgetTitle says "Pages are still shared on this server"
+// in the language the app shows under cx.
+func SharedPagesForgetTitle(cx *core.Scope) string { return textFor(cx, textSharedPagesForgetTitle) }
+
+// SharedPagesForgetTitle is the package's SharedPagesForgetTitle in the language of msgs.
+func (msgs Messages) SharedPagesForgetTitle() string { return msgs.text(textSharedPagesForgetTitle) }
+
+// SharedPagesForgetDetail says "They stay public until they expire, and you can no longer stop them from here."
+// in the language the app shows under cx.
+func SharedPagesForgetDetail(cx *core.Scope) string { return textFor(cx, textSharedPagesForgetDetail) }
+
+// SharedPagesForgetDetail is the package's SharedPagesForgetDetail in the language of msgs.
+func (msgs Messages) SharedPagesForgetDetail() string { return msgs.text(textSharedPagesForgetDetail) }
+
+// SharedPagesForget says "Leave them public"
+// in the language the app shows under cx.
+func SharedPagesForget(cx *core.Scope) string { return textFor(cx, textSharedPagesForget) }
+
+// SharedPagesForget is the package's SharedPagesForget in the language of msgs.
+func (msgs Messages) SharedPagesForget() string { return msgs.text(textSharedPagesForget) }
+
+// SharedPagesEmpty says "Nothing is shared"
+// in the language the app shows under cx.
+func SharedPagesEmpty(cx *core.Scope) string { return textFor(cx, textSharedPagesEmpty) }
+
+// SharedPagesEmpty is the package's SharedPagesEmpty in the language of msgs.
+func (msgs Messages) SharedPagesEmpty() string { return msgs.text(textSharedPagesEmpty) }
+
+// SharedPagesElsewhere says "Shared from another computer"
+// in the language the app shows under cx.
+func SharedPagesElsewhere(cx *core.Scope) string { return textFor(cx, textSharedPagesElsewhere) }
+
+// SharedPagesElsewhere is the package's SharedPagesElsewhere in the language of msgs.
+func (msgs Messages) SharedPagesElsewhere() string { return msgs.text(textSharedPagesElsewhere) }
+
+// SharedPagesViews says "{count, plural, one {# view} other {# views}}"
+// in the language the app shows under cx.
+func SharedPagesViews(cx *core.Scope, count int) string { return For(cx).SharedPagesViews(count) }
+
+// SharedPagesViews is the package's SharedPagesViews in the language of msgs.
+func (msgs Messages) SharedPagesViews(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SharedPagesViews(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sharedPagesViews", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SharedPagesViews; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sharedPagesViews", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SharedPagesViews; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" view")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" views")
+			}
+			return b.String()
+		case "ja":
+			return "表示 " + i18n.FormatNumber("ja", float64(count)) + " 回"
+		case "zh-Hans":
+			return "浏览 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 次"
+		}
+	}
+}
+
+// SharedPagesUntil says "Until {date}"
+// in the language the app shows under cx.
+func SharedPagesUntil(cx *core.Scope, date string) string { return For(cx).SharedPagesUntil(date) }
+
+// SharedPagesUntil is the package's SharedPagesUntil in the language of msgs.
+func (msgs Messages) SharedPagesUntil(date string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SharedPagesUntil(date))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sharedPagesUntil", date); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SharedPagesUntil; f != nil {
+					return f(date)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sharedPagesUntil", date); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SharedPagesUntil; f != nil {
+					return f(date)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Until " + msgs.arg(date)
+		case "ja":
+			return date + " まで"
+		case "zh-Hans":
+			return date + " 到期"
+		}
+	}
+}
+
+// SharedPagesTakenDown says "Taken down by whoever runs the server"
+// in the language the app shows under cx.
+func SharedPagesTakenDown(cx *core.Scope) string { return textFor(cx, textSharedPagesTakenDown) }
+
+// SharedPagesTakenDown is the package's SharedPagesTakenDown in the language of msgs.
+func (msgs Messages) SharedPagesTakenDown() string { return msgs.text(textSharedPagesTakenDown) }
+
+// SharedPagesPasscode says "Passcode"
+// in the language the app shows under cx.
+func SharedPagesPasscode(cx *core.Scope) string { return textFor(cx, textSharedPagesPasscode) }
+
+// SharedPagesPasscode is the package's SharedPagesPasscode in the language of msgs.
+func (msgs Messages) SharedPagesPasscode() string { return msgs.text(textSharedPagesPasscode) }
+
+// SharedPagesOpen says "Open page"
+// in the language the app shows under cx.
+func SharedPagesOpen(cx *core.Scope) string { return textFor(cx, textSharedPagesOpen) }
+
+// SharedPagesOpen is the package's SharedPagesOpen in the language of msgs.
+func (msgs Messages) SharedPagesOpen() string { return msgs.text(textSharedPagesOpen) }
+
+// SharedPagesCopy says "Copy address"
+// in the language the app shows under cx.
+func SharedPagesCopy(cx *core.Scope) string { return textFor(cx, textSharedPagesCopy) }
+
+// SharedPagesCopy is the package's SharedPagesCopy in the language of msgs.
+func (msgs Messages) SharedPagesCopy() string { return msgs.text(textSharedPagesCopy) }
+
+// SharedPagesCopied says "Address copied"
+// in the language the app shows under cx.
+func SharedPagesCopied(cx *core.Scope) string { return textFor(cx, textSharedPagesCopied) }
+
+// SharedPagesCopied is the package's SharedPagesCopied in the language of msgs.
+func (msgs Messages) SharedPagesCopied() string { return msgs.text(textSharedPagesCopied) }
+
+// SharedPagesStop says "Stop sharing"
+// in the language the app shows under cx.
+func SharedPagesStop(cx *core.Scope) string { return textFor(cx, textSharedPagesStop) }
+
+// SharedPagesStop is the package's SharedPagesStop in the language of msgs.
+func (msgs Messages) SharedPagesStop() string { return msgs.text(textSharedPagesStop) }
+
+// SharedPagesStopTitle says "Stop sharing “{title}”?"
+// in the language the app shows under cx.
+func SharedPagesStopTitle(cx *core.Scope, title string) string {
+	return For(cx).SharedPagesStopTitle(title)
+}
+
+// SharedPagesStopTitle is the package's SharedPagesStopTitle in the language of msgs.
+func (msgs Messages) SharedPagesStopTitle(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SharedPagesStopTitle(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sharedPagesStopTitle", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SharedPagesStopTitle; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sharedPagesStopTitle", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SharedPagesStopTitle; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Stop sharing “" + msgs.arg(title) + "”?"
+		case "ja":
+			return "「" + title + "」の共有を停止しますか？"
+		case "zh-Hans":
+			return "停止共享“" + title + "”？"
+		}
+	}
+}
+
+// SharedPagesStopDetail says "The page is deleted from the server, and its address never works again."
+// in the language the app shows under cx.
+func SharedPagesStopDetail(cx *core.Scope) string { return textFor(cx, textSharedPagesStopDetail) }
+
+// SharedPagesStopDetail is the package's SharedPagesStopDetail in the language of msgs.
+func (msgs Messages) SharedPagesStopDetail() string { return msgs.text(textSharedPagesStopDetail) }
+
+// SharedPagesStopLater says "Nobody can open the page any more. The server deletes its content within the hour."
+// in the language the app shows under cx.
+func SharedPagesStopLater(cx *core.Scope) string { return textFor(cx, textSharedPagesStopLater) }
+
+// SharedPagesStopLater is the package's SharedPagesStopLater in the language of msgs.
+func (msgs Messages) SharedPagesStopLater() string { return msgs.text(textSharedPagesStopLater) }
+
+// SharedPagesDays says "{count, plural, one {In # day} other {In # days}}"
+// in the language the app shows under cx.
+func SharedPagesDays(cx *core.Scope, count int) string { return For(cx).SharedPagesDays(count) }
+
+// SharedPagesDays is the package's SharedPagesDays in the language of msgs.
+func (msgs Messages) SharedPagesDays(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SharedPagesDays(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sharedPagesDays", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SharedPagesDays; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sharedPagesDays", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SharedPagesDays; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("In ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" day")
+			default:
+				b.WriteString("In ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" days")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + " 日後"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 天后"
+		}
+	}
+}
+
+// SharedPagesUnreachable says "The server for shared pages does not answer."
+// in the language the app shows under cx.
+func SharedPagesUnreachable(cx *core.Scope) string { return textFor(cx, textSharedPagesUnreachable) }
+
+// SharedPagesUnreachable is the package's SharedPagesUnreachable in the language of msgs.
+func (msgs Messages) SharedPagesUnreachable() string { return msgs.text(textSharedPagesUnreachable) }
+
+// SharedPagesNotAServer says "There is no server for shared pages at this address."
+// in the language the app shows under cx.
+func SharedPagesNotAServer(cx *core.Scope) string { return textFor(cx, textSharedPagesNotAServer) }
+
+// SharedPagesNotAServer is the package's SharedPagesNotAServer in the language of msgs.
+func (msgs Messages) SharedPagesNotAServer() string { return msgs.text(textSharedPagesNotAServer) }
+
+// SharedPagesUnauthorized says "The server does not accept the key."
+// in the language the app shows under cx.
+func SharedPagesUnauthorized(cx *core.Scope) string { return textFor(cx, textSharedPagesUnauthorized) }
+
+// SharedPagesUnauthorized is the package's SharedPagesUnauthorized in the language of msgs.
+func (msgs Messages) SharedPagesUnauthorized() string { return msgs.text(textSharedPagesUnauthorized) }
+
+// SharedPagesNotFound says "This page is not shared any more."
+// in the language the app shows under cx.
+func SharedPagesNotFound(cx *core.Scope) string { return textFor(cx, textSharedPagesNotFound) }
+
+// SharedPagesNotFound is the package's SharedPagesNotFound in the language of msgs.
+func (msgs Messages) SharedPagesNotFound() string { return msgs.text(textSharedPagesNotFound) }
+
+// SharedPagesTooMany says "You share as many pages as the server allows. Stop sharing one first."
+// in the language the app shows under cx.
+func SharedPagesTooMany(cx *core.Scope) string { return textFor(cx, textSharedPagesTooMany) }
+
+// SharedPagesTooMany is the package's SharedPagesTooMany in the language of msgs.
+func (msgs Messages) SharedPagesTooMany() string { return msgs.text(textSharedPagesTooMany) }
+
+// SharedPagesNoSpace says "Your shared pages take all the space the server gives you. Stop sharing one first."
+// in the language the app shows under cx.
+func SharedPagesNoSpace(cx *core.Scope) string { return textFor(cx, textSharedPagesNoSpace) }
+
+// SharedPagesNoSpace is the package's SharedPagesNoSpace in the language of msgs.
+func (msgs Messages) SharedPagesNoSpace() string { return msgs.text(textSharedPagesNoSpace) }
+
+// SharedPagesTooLarge says "The visual is too large for the server."
+// in the language the app shows under cx.
+func SharedPagesTooLarge(cx *core.Scope) string { return textFor(cx, textSharedPagesTooLarge) }
+
+// SharedPagesTooLarge is the package's SharedPagesTooLarge in the language of msgs.
+func (msgs Messages) SharedPagesTooLarge() string { return msgs.text(textSharedPagesTooLarge) }
+
+// SharedPagesTooOften says "You shared too often in the last hour. Try again later."
+// in the language the app shows under cx.
+func SharedPagesTooOften(cx *core.Scope) string { return textFor(cx, textSharedPagesTooOften) }
+
+// SharedPagesTooOften is the package's SharedPagesTooOften in the language of msgs.
+func (msgs Messages) SharedPagesTooOften() string { return msgs.text(textSharedPagesTooOften) }
+
+// SharedPagesBlocked says "Whoever runs the server does not allow this content."
+// in the language the app shows under cx.
+func SharedPagesBlocked(cx *core.Scope) string { return textFor(cx, textSharedPagesBlocked) }
+
+// SharedPagesBlocked is the package's SharedPagesBlocked in the language of msgs.
+func (msgs Messages) SharedPagesBlocked() string { return msgs.text(textSharedPagesBlocked) }
+
+// SharedPagesChanged says "The visual has changed since you opened it. Close this and look at it again."
+// in the language the app shows under cx.
+func SharedPagesChanged(cx *core.Scope) string { return textFor(cx, textSharedPagesChanged) }
+
+// SharedPagesChanged is the package's SharedPagesChanged in the language of msgs.
+func (msgs Messages) SharedPagesChanged() string { return msgs.text(textSharedPagesChanged) }
+
+// SharedPagesInUse says "Pages are still shared on the server."
+// in the language the app shows under cx.
+func SharedPagesInUse(cx *core.Scope) string { return textFor(cx, textSharedPagesInUse) }
+
+// SharedPagesInUse is the package's SharedPagesInUse in the language of msgs.
+func (msgs Messages) SharedPagesInUse() string { return msgs.text(textSharedPagesInUse) }
+
+// VisualShare says "Share as a page"
+// in the language the app shows under cx.
+func VisualShare(cx *core.Scope) string { return textFor(cx, textVisualShare) }
+
+// VisualShare is the package's VisualShare in the language of msgs.
+func (msgs Messages) VisualShare() string { return msgs.text(textVisualShare) }
+
+// VisualSharePublic says "Anyone with the address can open the page."
+// in the language the app shows under cx.
+func VisualSharePublic(cx *core.Scope) string { return textFor(cx, textVisualSharePublic) }
+
+// VisualSharePublic is the package's VisualSharePublic in the language of msgs.
+func (msgs Messages) VisualSharePublic() string { return msgs.text(textVisualSharePublic) }
+
+// VisualShareTitle says "Title"
+// in the language the app shows under cx.
+func VisualShareTitle(cx *core.Scope) string { return textFor(cx, textVisualShareTitle) }
+
+// VisualShareTitle is the package's VisualShareTitle in the language of msgs.
+func (msgs Messages) VisualShareTitle() string { return msgs.text(textVisualShareTitle) }
+
+// VisualShareNewAddress says "New address"
+// in the language the app shows under cx.
+func VisualShareNewAddress(cx *core.Scope) string { return textFor(cx, textVisualShareNewAddress) }
+
+// VisualShareNewAddress is the package's VisualShareNewAddress in the language of msgs.
+func (msgs Messages) VisualShareNewAddress() string { return msgs.text(textVisualShareNewAddress) }
+
+// VisualShareUpdates says "Replace “{title}”"
+// in the language the app shows under cx.
+func VisualShareUpdates(cx *core.Scope, title string) string {
+	return For(cx).VisualShareUpdates(title)
+}
+
+// VisualShareUpdates is the package's VisualShareUpdates in the language of msgs.
+func (msgs Messages) VisualShareUpdates(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VisualShareUpdates(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "visualShareUpdates", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].VisualShareUpdates; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "visualShareUpdates", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].VisualShareUpdates; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Replace “" + msgs.arg(title) + "”"
+		case "ja":
+			return "「" + title + "」を置き換える"
+		case "zh-Hans":
+			return "替换“" + title + "”"
+		}
+	}
+}
+
+// VisualShareExpires says "Expires"
+// in the language the app shows under cx.
+func VisualShareExpires(cx *core.Scope) string { return textFor(cx, textVisualShareExpires) }
+
+// VisualShareExpires is the package's VisualShareExpires in the language of msgs.
+func (msgs Messages) VisualShareExpires() string { return msgs.text(textVisualShareExpires) }
+
+// VisualShareNewPasscode says "New passcode"
+// in the language the app shows under cx.
+func VisualShareNewPasscode(cx *core.Scope) string { return textFor(cx, textVisualShareNewPasscode) }
+
+// VisualShareNewPasscode is the package's VisualShareNewPasscode in the language of msgs.
+func (msgs Messages) VisualShareNewPasscode() string { return msgs.text(textVisualShareNewPasscode) }
+
+// VisualShareShort says "A passcode needs at least {count} letters."
+// in the language the app shows under cx.
+func VisualShareShort(cx *core.Scope, count string) string { return For(cx).VisualShareShort(count) }
+
+// VisualShareShort is the package's VisualShareShort in the language of msgs.
+func (msgs Messages) VisualShareShort(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VisualShareShort(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "visualShareShort", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].VisualShareShort; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "visualShareShort", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].VisualShareShort; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "A passcode needs at least " + msgs.arg(count) + " letters."
+		case "ja":
+			return "パスコードは " + count + " 文字以上にしてください。"
+		case "zh-Hans":
+			return "访问码至少需要 " + count + " 个字符。"
+		}
+	}
+}
+
+// VisualShareSecrets says "It looks like it holds a secret: {names}"
+// in the language the app shows under cx.
+func VisualShareSecrets(cx *core.Scope, names string) string {
+	return For(cx).VisualShareSecrets(names)
+}
+
+// VisualShareSecrets is the package's VisualShareSecrets in the language of msgs.
+func (msgs Messages) VisualShareSecrets(names string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.VisualShareSecrets(names))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "visualShareSecrets", names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].VisualShareSecrets; f != nil {
+					return f(names)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "visualShareSecrets", names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].VisualShareSecrets; f != nil {
+					return f(names)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "It looks like it holds a secret: " + msgs.arg(names)
+		case "ja":
+			return "秘密情報が含まれている可能性があります：" + names
+		case "zh-Hans":
+			return "其中可能含有机密信息：" + names
+		}
+	}
+}
+
+// VisualShareSecret says "It looks like it holds a secret."
+// in the language the app shows under cx.
+func VisualShareSecret(cx *core.Scope) string { return textFor(cx, textVisualShareSecret) }
+
+// VisualShareSecret is the package's VisualShareSecret in the language of msgs.
+func (msgs Messages) VisualShareSecret() string { return msgs.text(textVisualShareSecret) }
+
+// VisualShareHome says "It names your home folder, and with it your account."
+// in the language the app shows under cx.
+func VisualShareHome(cx *core.Scope) string { return textFor(cx, textVisualShareHome) }
+
+// VisualShareHome is the package's VisualShareHome in the language of msgs.
+func (msgs Messages) VisualShareHome() string { return msgs.text(textVisualShareHome) }
+
+// VisualShareWebPictures says "Its pictures from the web will be missing."
+// in the language the app shows under cx.
+func VisualShareWebPictures(cx *core.Scope) string { return textFor(cx, textVisualShareWebPictures) }
+
+// VisualShareWebPictures is the package's VisualShareWebPictures in the language of msgs.
+func (msgs Messages) VisualShareWebPictures() string { return msgs.text(textVisualShareWebPictures) }
+
+// VisualSharePress says "Make public"
+// in the language the app shows under cx.
+func VisualSharePress(cx *core.Scope) string { return textFor(cx, textVisualSharePress) }
+
+// VisualSharePress is the package's VisualSharePress in the language of msgs.
+func (msgs Messages) VisualSharePress() string { return msgs.text(textVisualSharePress) }
+
+// VisualSharePressAnyway says "Make public anyway"
+// in the language the app shows under cx.
+func VisualSharePressAnyway(cx *core.Scope) string { return textFor(cx, textVisualSharePressAnyway) }
+
+// VisualSharePressAnyway is the package's VisualSharePressAnyway in the language of msgs.
+func (msgs Messages) VisualSharePressAnyway() string { return msgs.text(textVisualSharePressAnyway) }
+
+// VisualShareDone says "The page is public"
+// in the language the app shows under cx.
+func VisualShareDone(cx *core.Scope) string { return textFor(cx, textVisualShareDone) }
+
+// VisualShareDone is the package's VisualShareDone in the language of msgs.
+func (msgs Messages) VisualShareDone() string { return msgs.text(textVisualShareDone) }
 
 // VisualOpenLinkTitle says "Open link in your browser?"
 // in the language the app shows under cx.
@@ -41708,6 +43840,99 @@ func ModelPriceCached(cx *core.Scope) string { return textFor(cx, textModelPrice
 // ModelPriceCached is the package's ModelPriceCached in the language of msgs.
 func (msgs Messages) ModelPriceCached() string { return msgs.text(textModelPriceCached) }
 
+// ModelPictures says "Pictures"
+// in the language the app shows under cx.
+func ModelPictures(cx *core.Scope) string { return textFor(cx, textModelPictures) }
+
+// ModelPictures is the package's ModelPictures in the language of msgs.
+func (msgs Messages) ModelPictures() string { return msgs.text(textModelPictures) }
+
+// ModelPicturesListed says "As the service says"
+// in the language the app shows under cx.
+func ModelPicturesListed(cx *core.Scope) string { return textFor(cx, textModelPicturesListed) }
+
+// ModelPicturesListed is the package's ModelPicturesListed in the language of msgs.
+func (msgs Messages) ModelPicturesListed() string { return msgs.text(textModelPicturesListed) }
+
+// ModelPicturesSeen says "Can see them"
+// in the language the app shows under cx.
+func ModelPicturesSeen(cx *core.Scope) string { return textFor(cx, textModelPicturesSeen) }
+
+// ModelPicturesSeen is the package's ModelPicturesSeen in the language of msgs.
+func (msgs Messages) ModelPicturesSeen() string { return msgs.text(textModelPicturesSeen) }
+
+// ModelPicturesNot says "Can't see them"
+// in the language the app shows under cx.
+func ModelPicturesNot(cx *core.Scope) string { return textFor(cx, textModelPicturesNot) }
+
+// ModelPicturesNot is the package's ModelPicturesNot in the language of msgs.
+func (msgs Messages) ModelPicturesNot() string { return msgs.text(textModelPicturesNot) }
+
+// ModelNoPictures says "no pictures"
+// in the language the app shows under cx.
+//
+// Part of the same line as modelContext: the model cannot look at pictures.
+func ModelNoPictures(cx *core.Scope) string { return textFor(cx, textModelNoPictures) }
+
+// ModelNoPictures is the package's ModelNoPictures in the language of msgs.
+func (msgs Messages) ModelNoPictures() string { return msgs.text(textModelNoPictures) }
+
+// KajiAgentPictureModel says "Model that describes them for models that can't see them"
+// in the language the app shows under cx.
+//
+// Below the title "Pictures".
+func KajiAgentPictureModel(cx *core.Scope) string { return textFor(cx, textKajiAgentPictureModel) }
+
+// KajiAgentPictureModel is the package's KajiAgentPictureModel in the language of msgs.
+func (msgs Messages) KajiAgentPictureModel() string { return msgs.text(textKajiAgentPictureModel) }
+
+// PicturesUnseen says "{model} can't see pictures. It only learns where they are."
+// in the language the app shows under cx.
+//
+// Warning below the pictures attached to a message, before it is sent.
+func PicturesUnseen(cx *core.Scope, model string) string { return For(cx).PicturesUnseen(model) }
+
+// PicturesUnseen is the package's PicturesUnseen in the language of msgs.
+func (msgs Messages) PicturesUnseen(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PicturesUnseen(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "picturesUnseen", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PicturesUnseen; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "picturesUnseen", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PicturesUnseen; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(model) + " can't see pictures. It only learns where they are."
+		case "ja":
+			return model + " は画像を見られません。保存場所だけが伝わります。"
+		case "zh-Hans":
+			return model + " 看不了图片，只会得到图片的位置。"
+		}
+	}
+}
+
 // ContextCompactNow says "Compact context"
 // in the language the app shows under cx.
 func ContextCompactNow(cx *core.Scope) string { return textFor(cx, textContextCompactNow) }
@@ -42133,7 +44358,7 @@ func (msgs Messages) AutoCompactAt(percent string) string {
 	}
 }
 
-// DiagnosticsTitle says "System Diagnostics"
+// DiagnosticsTitle says "System diagnostics"
 // in the language the app shows under cx.
 func DiagnosticsTitle(cx *core.Scope) string { return textFor(cx, textDiagnosticsTitle) }
 
@@ -44839,7 +47064,7 @@ func NavMore(cx *core.Scope) string { return textFor(cx, textNavMore) }
 // NavMore is the package's NavMore in the language of msgs.
 func (msgs Messages) NavMore() string { return msgs.text(textNavMore) }
 
-// NavSpaces says "Spaces"
+// NavSpaces says "Workspaces"
 // in the language the app shows under cx.
 //
 // The phone tab bar tab that lists the workspaces.
@@ -47855,6 +50080,212 @@ func WsEnvSyncDisk(cx *core.Scope) string { return textFor(cx, textWsEnvSyncDisk
 // WsEnvSyncDisk is the package's WsEnvSyncDisk in the language of msgs.
 func (msgs Messages) WsEnvSyncDisk() string { return msgs.text(textWsEnvSyncDisk) }
 
+// HooksTitle says "Hooks"
+// in the language the app shows under cx.
+func HooksTitle(cx *core.Scope) string { return textFor(cx, textHooksTitle) }
+
+// HooksTitle is the package's HooksTitle in the language of msgs.
+func (msgs Messages) HooksTitle() string { return msgs.text(textHooksTitle) }
+
+// HooksFooter says "These commands run on this computer as its owner, around the tools of every session. They get the call as JSON on standard input, and the file in KAJI_FILE. A project cannot add any."
+// in the language the app shows under cx.
+func HooksFooter(cx *core.Scope) string { return textFor(cx, textHooksFooter) }
+
+// HooksFooter is the package's HooksFooter in the language of msgs.
+func (msgs Messages) HooksFooter() string { return msgs.text(textHooksFooter) }
+
+// HooksAgents says "Claude Code, Codex and the Kaji agent run them for every tool. Other agents run them before a tool only when they ask for permission."
+// in the language the app shows under cx.
+func HooksAgents(cx *core.Scope) string { return textFor(cx, textHooksAgents) }
+
+// HooksAgents is the package's HooksAgents in the language of msgs.
+func (msgs Messages) HooksAgents() string { return msgs.text(textHooksAgents) }
+
+// HooksOwnerOnly says "Only the owner of this computer can see and change its hooks"
+// in the language the app shows under cx.
+func HooksOwnerOnly(cx *core.Scope) string { return textFor(cx, textHooksOwnerOnly) }
+
+// HooksOwnerOnly is the package's HooksOwnerOnly in the language of msgs.
+func (msgs Messages) HooksOwnerOnly() string { return msgs.text(textHooksOwnerOnly) }
+
+// HooksOldHost says "Update Kaji on this computer to use hooks"
+// in the language the app shows under cx.
+func HooksOldHost(cx *core.Scope) string { return textFor(cx, textHooksOldHost) }
+
+// HooksOldHost is the package's HooksOldHost in the language of msgs.
+func (msgs Messages) HooksOldHost() string { return msgs.text(textHooksOldHost) }
+
+// HooksEmpty says "No hooks"
+// in the language the app shows under cx.
+func HooksEmpty(cx *core.Scope) string { return textFor(cx, textHooksEmpty) }
+
+// HooksEmpty is the package's HooksEmpty in the language of msgs.
+func (msgs Messages) HooksEmpty() string { return msgs.text(textHooksEmpty) }
+
+// HooksAdd says "Add hook"
+// in the language the app shows under cx.
+func HooksAdd(cx *core.Scope) string { return textFor(cx, textHooksAdd) }
+
+// HooksAdd is the package's HooksAdd in the language of msgs.
+func (msgs Messages) HooksAdd() string { return msgs.text(textHooksAdd) }
+
+// HooksEdit says "Edit hook"
+// in the language the app shows under cx.
+func HooksEdit(cx *core.Scope) string { return textFor(cx, textHooksEdit) }
+
+// HooksEdit is the package's HooksEdit in the language of msgs.
+func (msgs Messages) HooksEdit() string { return msgs.text(textHooksEdit) }
+
+// HooksWhen says "When"
+// in the language the app shows under cx.
+func HooksWhen(cx *core.Scope) string { return textFor(cx, textHooksWhen) }
+
+// HooksWhen is the package's HooksWhen in the language of msgs.
+func (msgs Messages) HooksWhen() string { return msgs.text(textHooksWhen) }
+
+// HooksBefore says "Before a tool"
+// in the language the app shows under cx.
+func HooksBefore(cx *core.Scope) string { return textFor(cx, textHooksBefore) }
+
+// HooksBefore is the package's HooksBefore in the language of msgs.
+func (msgs Messages) HooksBefore() string { return msgs.text(textHooksBefore) }
+
+// HooksAfter says "After a tool"
+// in the language the app shows under cx.
+func HooksAfter(cx *core.Scope) string { return textFor(cx, textHooksAfter) }
+
+// HooksAfter is the package's HooksAfter in the language of msgs.
+func (msgs Messages) HooksAfter() string { return msgs.text(textHooksAfter) }
+
+// HooksTools says "Tools"
+// in the language the app shows under cx.
+func HooksTools(cx *core.Scope) string { return textFor(cx, textHooksTools) }
+
+// HooksTools is the package's HooksTools in the language of msgs.
+func (msgs Messages) HooksTools() string { return msgs.text(textHooksTools) }
+
+// HooksEveryTool says "Every tool"
+// in the language the app shows under cx.
+func HooksEveryTool(cx *core.Scope) string { return textFor(cx, textHooksEveryTool) }
+
+// HooksEveryTool is the package's HooksEveryTool in the language of msgs.
+func (msgs Messages) HooksEveryTool() string { return msgs.text(textHooksEveryTool) }
+
+// HooksCommands says "Shell commands"
+// in the language the app shows under cx.
+func HooksCommands(cx *core.Scope) string { return textFor(cx, textHooksCommands) }
+
+// HooksCommands is the package's HooksCommands in the language of msgs.
+func (msgs Messages) HooksCommands() string { return msgs.text(textHooksCommands) }
+
+// HooksEdits says "File changes"
+// in the language the app shows under cx.
+func HooksEdits(cx *core.Scope) string { return textFor(cx, textHooksEdits) }
+
+// HooksEdits is the package's HooksEdits in the language of msgs.
+func (msgs Messages) HooksEdits() string { return msgs.text(textHooksEdits) }
+
+// HooksNamed says "Tools by name"
+// in the language the app shows under cx.
+func HooksNamed(cx *core.Scope) string { return textFor(cx, textHooksNamed) }
+
+// HooksNamed is the package's HooksNamed in the language of msgs.
+func (msgs Messages) HooksNamed() string { return msgs.text(textHooksNamed) }
+
+// HooksTime says "Time limit"
+// in the language the app shows under cx.
+func HooksTime(cx *core.Scope) string { return textFor(cx, textHooksTime) }
+
+// HooksTime is the package's HooksTime in the language of msgs.
+func (msgs Messages) HooksTime() string { return msgs.text(textHooksTime) }
+
+// HooksSeconds says "{count, plural, one {# second} other {# seconds}}"
+// in the language the app shows under cx.
+func HooksSeconds(cx *core.Scope, count int) string { return For(cx).HooksSeconds(count) }
+
+// HooksSeconds is the package's HooksSeconds in the language of msgs.
+func (msgs Messages) HooksSeconds(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HooksSeconds(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "hooksSeconds", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].HooksSeconds; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "hooksSeconds", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].HooksSeconds; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" second")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" seconds")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 秒")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 秒")
+			}
+			return b.String()
+		}
+	}
+}
+
+// HooksCommand says "Command"
+// in the language the app shows under cx.
+func HooksCommand(cx *core.Scope) string { return textFor(cx, textHooksCommand) }
+
+// HooksCommand is the package's HooksCommand in the language of msgs.
+func (msgs Messages) HooksCommand() string { return msgs.text(textHooksCommand) }
+
+// HooksBeforeHint says "Exit code 2 stops the tool, and the agent reads what the command wrote to standard error as the reason."
+// in the language the app shows under cx.
+func HooksBeforeHint(cx *core.Scope) string { return textFor(cx, textHooksBeforeHint) }
+
+// HooksBeforeHint is the package's HooksBeforeHint in the language of msgs.
+func (msgs Messages) HooksBeforeHint() string { return msgs.text(textHooksBeforeHint) }
+
+// HooksAfterHint says "With exit code 2 the agent reads what the command wrote to standard error."
+// in the language the app shows under cx.
+func HooksAfterHint(cx *core.Scope) string { return textFor(cx, textHooksAfterHint) }
+
+// HooksAfterHint is the package's HooksAfterHint in the language of msgs.
+func (msgs Messages) HooksAfterHint() string { return msgs.text(textHooksAfterHint) }
+
 // McpTitle says "MCP servers"
 // in the language the app shows under cx.
 func McpTitle(cx *core.Scope) string { return textFor(cx, textMcpTitle) }
@@ -48358,13 +50789,6 @@ func SecretsValuePlaceholder(cx *core.Scope) string { return textFor(cx, textSec
 
 // SecretsValuePlaceholder is the package's SecretsValuePlaceholder in the language of msgs.
 func (msgs Messages) SecretsValuePlaceholder() string { return msgs.text(textSecretsValuePlaceholder) }
-
-// SecretsShowValue says "Show value while typing"
-// in the language the app shows under cx.
-func SecretsShowValue(cx *core.Scope) string { return textFor(cx, textSecretsShowValue) }
-
-// SecretsShowValue is the package's SecretsShowValue in the language of msgs.
-func (msgs Messages) SecretsShowValue() string { return msgs.text(textSecretsShowValue) }
 
 // SecretsNameHint says "Upper-case letters, digits and underscores"
 // in the language the app shows under cx.
@@ -51031,6 +53455,37 @@ func LiveApprovalsDetailUnlocked(cx *core.Scope) string {
 // LiveApprovalsDetailUnlocked is the package's LiveApprovalsDetailUnlocked in the language of msgs.
 func (msgs Messages) LiveApprovalsDetailUnlocked() string {
 	return msgs.text(textLiveApprovalsDetailUnlocked)
+}
+
+// NotifyInBackground says "Look now and then in the background"
+// in the language the app shows under cx.
+//
+// A switch: the phone app asks the computers from time to time whether something waits for the user, while it is not on screen.
+func NotifyInBackground(cx *core.Scope) string { return textFor(cx, textNotifyInBackground) }
+
+// NotifyInBackground is the package's NotifyInBackground in the language of msgs.
+func (msgs Messages) NotifyInBackground() string { return msgs.text(textNotifyInBackground) }
+
+// NotifyInBackgroundDetail says "iOS decides when, so a notification can come late. Nothing comes once iOS has closed Kaji."
+// in the language the app shows under cx.
+func NotifyInBackgroundDetail(cx *core.Scope) string {
+	return textFor(cx, textNotifyInBackgroundDetail)
+}
+
+// NotifyInBackgroundDetail is the package's NotifyInBackgroundDetail in the language of msgs.
+func (msgs Messages) NotifyInBackgroundDetail() string {
+	return msgs.text(textNotifyInBackgroundDetail)
+}
+
+// NotifyInBackgroundDetailAndroid says "Android decides when, so a notification can come late. Nothing comes once Android has closed Kaji."
+// in the language the app shows under cx.
+func NotifyInBackgroundDetailAndroid(cx *core.Scope) string {
+	return textFor(cx, textNotifyInBackgroundDetailAndroid)
+}
+
+// NotifyInBackgroundDetailAndroid is the package's NotifyInBackgroundDetailAndroid in the language of msgs.
+func (msgs Messages) NotifyInBackgroundDetailAndroid() string {
+	return msgs.text(textNotifyInBackgroundDetailAndroid)
 }
 
 // LiveWaitingApproval says "Waiting for approval"
@@ -56856,6 +59311,20 @@ func (msgs Messages) MetadataTitlesFollowHint() string {
 	return msgs.text(textMetadataTitlesFollowHint)
 }
 
+// MetadataSortTopics says "Sort workspaces by topic"
+// in the language the app shows under cx.
+func MetadataSortTopics(cx *core.Scope) string { return textFor(cx, textMetadataSortTopics) }
+
+// MetadataSortTopics is the package's MetadataSortTopics in the language of msgs.
+func (msgs Messages) MetadataSortTopics() string { return msgs.text(textMetadataSortTopics) }
+
+// MetadataSortTopicsHint says "For the sidebar grouped by topic. New workspaces are sorted after their first turn. What you sort yourself stays."
+// in the language the app shows under cx.
+func MetadataSortTopicsHint(cx *core.Scope) string { return textFor(cx, textMetadataSortTopicsHint) }
+
+// MetadataSortTopicsHint is the package's MetadataSortTopicsHint in the language of msgs.
+func (msgs Messages) MetadataSortTopicsHint() string { return msgs.text(textMetadataSortTopicsHint) }
+
 // SessionRecap says "Recap"
 // in the language the app shows under cx.
 func SessionRecap(cx *core.Scope) string { return textFor(cx, textSessionRecap) }
@@ -57008,6 +59477,84 @@ func BackupModelsAdd(cx *core.Scope) string { return textFor(cx, textBackupModel
 
 // BackupModelsAdd is the package's BackupModelsAdd in the language of msgs.
 func (msgs Messages) BackupModelsAdd() string { return msgs.text(textBackupModelsAdd) }
+
+// ProviderFallbackTitle says "Automatic provider fallback"
+// in the language the app shows under cx.
+//
+// Settings switch to rotate across Codex, Claude Code and Antigravity when a turn hits a rate limit (429) or cannot connect after retries.
+func ProviderFallbackTitle(cx *core.Scope) string { return textFor(cx, textProviderFallbackTitle) }
+
+// ProviderFallbackTitle is the package's ProviderFallbackTitle in the language of msgs.
+func (msgs Messages) ProviderFallbackTitle() string { return msgs.text(textProviderFallbackTitle) }
+
+// ProviderFallbackDetail says "When a turn hits a rate limit (429) or cannot connect to the model after retries, switch across Codex, Claude Code and Antigravity and keep going with the chat history."
+// in the language the app shows under cx.
+func ProviderFallbackDetail(cx *core.Scope) string { return textFor(cx, textProviderFallbackDetail) }
+
+// ProviderFallbackDetail is the package's ProviderFallbackDetail in the language of msgs.
+func (msgs Messages) ProviderFallbackDetail() string { return msgs.text(textProviderFallbackDetail) }
+
+// ProviderFallbackBanner says "Switched from {from} to {to} after a provider error."
+// in the language the app shows under cx.
+//
+// Callout shown on a session after automatic provider fallback switched it from {from} to {to}.
+func ProviderFallbackBanner(cx *core.Scope, from string, to string) string {
+	return For(cx).ProviderFallbackBanner(from, to)
+}
+
+// ProviderFallbackBanner is the package's ProviderFallbackBanner in the language of msgs.
+func (msgs Messages) ProviderFallbackBanner(from string, to string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderFallbackBanner(from, to))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerFallbackBanner", from, to); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderFallbackBanner; f != nil {
+					return f(from, to)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerFallbackBanner", from, to); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderFallbackBanner; f != nil {
+					return f(from, to)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Switched from " + msgs.arg(from) + " to " + msgs.arg(to) + " after a provider error."
+		case "ja":
+			return "プロバイダーのエラーにより " + from + " から " + to + " に切り替えました。"
+		case "zh-Hans":
+			return "因提供商错误，已从 " + from + " 切换至 " + to + "。"
+		}
+	}
+}
+
+// ProviderFallbackSwitchBack says "Switch back"
+// in the language the app shows under cx.
+//
+// Button on the provider fallback callout that switches the session back to its original provider.
+func ProviderFallbackSwitchBack(cx *core.Scope) string {
+	return textFor(cx, textProviderFallbackSwitchBack)
+}
+
+// ProviderFallbackSwitchBack is the package's ProviderFallbackSwitchBack in the language of msgs.
+func (msgs Messages) ProviderFallbackSwitchBack() string {
+	return msgs.text(textProviderFallbackSwitchBack)
+}
 
 // RemoteStopWaiting says "{name} is still running on {host}. It will be stopped as soon as that computer can be reached."
 // in the language the app shows under cx.
@@ -58551,6 +61098,15 @@ func (msgs Messages) FileOfflineUnavailable(path string) string {
 		}
 	}
 }
+
+// ThreadNotKept says "This conversation is not on this device yet. Open it once while the computer is online."
+// in the language the app shows under cx.
+//
+// Shown in place of the messages of a conversation while its computer does not answer.
+func ThreadNotKept(cx *core.Scope) string { return textFor(cx, textThreadNotKept) }
+
+// ThreadNotKept is the package's ThreadNotKept in the language of msgs.
+func (msgs Messages) ThreadNotKept() string { return msgs.text(textThreadNotKept) }
 
 // ExplorerNewFolder says "New folder"
 // in the language the app shows under cx.
@@ -60480,6 +63036,97 @@ func SchedulesRunAlerted(cx *core.Scope) string { return textFor(cx, textSchedul
 
 // SchedulesRunAlerted is the package's SchedulesRunAlerted in the language of msgs.
 func (msgs Messages) SchedulesRunAlerted() string { return msgs.text(textSchedulesRunAlerted) }
+
+// NavScheduleResults says "Results"
+// in the language the app shows under cx.
+func NavScheduleResults(cx *core.Scope) string { return textFor(cx, textNavScheduleResults) }
+
+// NavScheduleResults is the package's NavScheduleResults in the language of msgs.
+func (msgs Messages) NavScheduleResults() string { return msgs.text(textNavScheduleResults) }
+
+// SchedulesResultsEmpty says "No schedule has run in the last 7 days."
+// in the language the app shows under cx.
+func SchedulesResultsEmpty(cx *core.Scope) string { return textFor(cx, textSchedulesResultsEmpty) }
+
+// SchedulesResultsEmpty is the package's SchedulesResultsEmpty in the language of msgs.
+func (msgs Messages) SchedulesResultsEmpty() string { return msgs.text(textSchedulesResultsEmpty) }
+
+// SchedulesResultsQuiet says "{count, plural, one {# more run in the last 7 days had nothing to report} other {# more runs in the last 7 days had nothing to report}}"
+// in the language the app shows under cx.
+func SchedulesResultsQuiet(cx *core.Scope, count int) string {
+	return For(cx).SchedulesResultsQuiet(count)
+}
+
+// SchedulesResultsQuiet is the package's SchedulesResultsQuiet in the language of msgs.
+func (msgs Messages) SchedulesResultsQuiet(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesResultsQuiet(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesResultsQuiet", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesResultsQuiet; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesResultsQuiet", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesResultsQuiet; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more run in the last 7 days had nothing to report")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more runs in the last 7 days had nothing to report")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("過去 7 日間に、報告のない実行がほかに ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件ありました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("最近 7 天另有 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次运行没有需要报告的内容")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SchedulesRunWaiting says "Waiting"
+// in the language the app shows under cx.
+func SchedulesRunWaiting(cx *core.Scope) string { return textFor(cx, textSchedulesRunWaiting) }
+
+// SchedulesRunWaiting is the package's SchedulesRunWaiting in the language of msgs.
+func (msgs Messages) SchedulesRunWaiting() string { return msgs.text(textSchedulesRunWaiting) }
 
 // SchedulesRunInterrupted says "Interrupted"
 // in the language the app shows under cx.
@@ -65096,19 +67743,19 @@ func HostDaemonPassword(cx *core.Scope) string { return textFor(cx, textHostDaem
 // HostDaemonPassword is the package's HostDaemonPassword in the language of msgs.
 func (msgs Messages) HostDaemonPassword() string { return msgs.text(textHostDaemonPassword) }
 
-// HostShowPassword says "Show password"
+// FieldShowText says "Show text"
 // in the language the app shows under cx.
-func HostShowPassword(cx *core.Scope) string { return textFor(cx, textHostShowPassword) }
+func FieldShowText(cx *core.Scope) string { return textFor(cx, textFieldShowText) }
 
-// HostShowPassword is the package's HostShowPassword in the language of msgs.
-func (msgs Messages) HostShowPassword() string { return msgs.text(textHostShowPassword) }
+// FieldShowText is the package's FieldShowText in the language of msgs.
+func (msgs Messages) FieldShowText() string { return msgs.text(textFieldShowText) }
 
-// HostHidePassword says "Hide password"
+// FieldHideText says "Hide text"
 // in the language the app shows under cx.
-func HostHidePassword(cx *core.Scope) string { return textFor(cx, textHostHidePassword) }
+func FieldHideText(cx *core.Scope) string { return textFor(cx, textFieldHideText) }
 
-// HostHidePassword is the package's HostHidePassword in the language of msgs.
-func (msgs Messages) HostHidePassword() string { return msgs.text(textHostHidePassword) }
+// FieldHideText is the package's FieldHideText in the language of msgs.
+func (msgs Messages) FieldHideText() string { return msgs.text(textFieldHideText) }
 
 // HostSSHConfigHost says "SSH config host"
 // in the language the app shows under cx.
@@ -66236,6 +68883,100 @@ func LinkOpenInSystem(cx *core.Scope) string { return textFor(cx, textLinkOpenIn
 // LinkOpenInSystem is the package's LinkOpenInSystem in the language of msgs.
 func (msgs Messages) LinkOpenInSystem() string { return msgs.text(textLinkOpenInSystem) }
 
+// SignInReturns says "The page returns to port {port} on {computer}."
+// in the language the app shows under cx.
+//
+// Asked before a sign-in page opens that sends the browser back to a program on the connected computer. {computer} is its name.
+func SignInReturns(cx *core.Scope, port string, computer string) string {
+	return For(cx).SignInReturns(port, computer)
+}
+
+// SignInReturns is the package's SignInReturns in the language of msgs.
+func (msgs Messages) SignInReturns(port string, computer string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SignInReturns(port, computer))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "signInReturns", port, computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SignInReturns; f != nil {
+					return f(port, computer)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "signInReturns", port, computer); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SignInReturns; f != nil {
+					return f(port, computer)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The page returns to port " + msgs.arg(port) + " on " + msgs.arg(computer) + "."
+		case "ja":
+			return "このページは " + computer + " のポート " + port + " に戻ります。"
+		case "zh-Hans":
+			return "该页面会返回 " + computer + " 的端口 " + port + "。"
+		}
+	}
+}
+
+// SignInPortTaken says "Port {port} of this device is in use, so the page cannot return to it."
+// in the language the app shows under cx.
+func SignInPortTaken(cx *core.Scope, port string) string { return For(cx).SignInPortTaken(port) }
+
+// SignInPortTaken is the package's SignInPortTaken in the language of msgs.
+func (msgs Messages) SignInPortTaken(port string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SignInPortTaken(port))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "signInPortTaken", port); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SignInPortTaken; f != nil {
+					return f(port)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "signInPortTaken", port); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SignInPortTaken; f != nil {
+					return f(port)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Port " + msgs.arg(port) + " of this device is in use, so the page cannot return to it."
+		case "ja":
+			return "このデバイスのポート " + port + " は使用中のため、ページから戻れません。"
+		case "zh-Hans":
+			return "此设备的端口 " + port + " 已被占用，页面无法返回。"
+		}
+	}
+}
+
 // BrowserWindowHeld says "This page wants to open {address}"
 // in the language the app shows under cx.
 //
@@ -67030,7 +69771,7 @@ func SettingsBrowserTools(cx *core.Scope) string { return textFor(cx, textSettin
 // SettingsBrowserTools is the package's SettingsBrowserTools in the language of msgs.
 func (msgs Messages) SettingsBrowserTools() string { return msgs.text(textSettingsBrowserTools) }
 
-// SettingsBrowserToolsDetail says "Let sessions open, read and control browser tabs through the browser_* MCP tools"
+// SettingsBrowserToolsDetail says "Let sessions open, read and control browser tabs"
 // in the language the app shows under cx.
 func SettingsBrowserToolsDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsBrowserToolsDetail)
@@ -67425,7 +70166,7 @@ func WorkflowsGateNote(cx *core.Scope) string { return textFor(cx, textWorkflows
 // WorkflowsGateNote is the package's WorkflowsGateNote in the language of msgs.
 func (msgs Messages) WorkflowsGateNote() string { return msgs.text(textWorkflowsGateNote) }
 
-// SkillsBundleTitle says "Orchestration Skills"
+// SkillsBundleTitle says "Skills that come with Kaji"
 // in the language the app shows under cx.
 func SkillsBundleTitle(cx *core.Scope) string { return textFor(cx, textSkillsBundleTitle) }
 
@@ -68082,6 +70823,51 @@ func SessionNothingToArchive(cx *core.Scope) string { return textFor(cx, textSes
 // SessionNothingToArchive is the package's SessionNothingToArchive in the language of msgs.
 func (msgs Messages) SessionNothingToArchive() string { return msgs.text(textSessionNothingToArchive) }
 
+// HandOrder says "Reorder {name}"
+// in the language the app shows under cx.
+func HandOrder(cx *core.Scope, name string) string { return For(cx).HandOrder(name) }
+
+// HandOrder is the package's HandOrder in the language of msgs.
+func (msgs Messages) HandOrder(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HandOrder(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "handOrder", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].HandOrder; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "handOrder", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].HandOrder; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Reorder " + msgs.arg(name)
+		case "ja":
+			return "「" + name + "」を並べ替える"
+		case "zh-Hans":
+			return "调整“" + name + "”的顺序"
+		}
+	}
+}
+
 // QueueOrder says "Reorder message"
 // in the language the app shows under cx.
 func QueueOrder(cx *core.Scope) string { return textFor(cx, textQueueOrder) }
@@ -68532,6 +71318,87 @@ func ComposerAttachmentUploading(cx *core.Scope) string {
 func (msgs Messages) ComposerAttachmentUploading() string {
 	return msgs.text(textComposerAttachmentUploading)
 }
+
+// ComposerHeld says "{count, plural, one {Goes when its file is there} other {Goes when its # files are there}}"
+// in the language the app shows under cx.
+func ComposerHeld(cx *core.Scope, count int) string { return For(cx).ComposerHeld(count) }
+
+// ComposerHeld is the package's ComposerHeld in the language of msgs.
+func (msgs Messages) ComposerHeld(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerHeld(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerHeld", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerHeld; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerHeld", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerHeld; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Goes when its file is there")
+			default:
+				b.WriteString("Goes when its ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files are there")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("ファイル ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件が届きしだい送信します")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件传完后发送")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ComposerHeldBack says "Take back"
+// in the language the app shows under cx.
+func ComposerHeldBack(cx *core.Scope) string { return textFor(cx, textComposerHeldBack) }
+
+// ComposerHeldBack is the package's ComposerHeldBack in the language of msgs.
+func (msgs Messages) ComposerHeldBack() string { return msgs.text(textComposerHeldBack) }
+
+// ComposerHeldFirst says "The message before is still waiting for its files."
+// in the language the app shows under cx.
+func ComposerHeldFirst(cx *core.Scope) string { return textFor(cx, textComposerHeldFirst) }
+
+// ComposerHeldFirst is the package's ComposerHeldFirst in the language of msgs.
+func (msgs Messages) ComposerHeldFirst() string { return msgs.text(textComposerHeldFirst) }
 
 // ComposerAttachmentMissing says "{name} was not attached. Try again or remove it first."
 // in the language the app shows under cx.
@@ -73449,6 +76316,142 @@ func ShellGroupByTime(cx *core.Scope) string { return textFor(cx, textShellGroup
 // ShellGroupByTime is the package's ShellGroupByTime in the language of msgs.
 func (msgs Messages) ShellGroupByTime() string { return msgs.text(textShellGroupByTime) }
 
+// ShellGroupByTopic says "Group by topic"
+// in the language the app shows under cx.
+func ShellGroupByTopic(cx *core.Scope) string { return textFor(cx, textShellGroupByTopic) }
+
+// ShellGroupByTopic is the package's ShellGroupByTopic in the language of msgs.
+func (msgs Messages) ShellGroupByTopic() string { return msgs.text(textShellGroupByTopic) }
+
+// TopicTitle says "Topic"
+// in the language the app shows under cx.
+func TopicTitle(cx *core.Scope) string { return textFor(cx, textTopicTitle) }
+
+// TopicTitle is the package's TopicTitle in the language of msgs.
+func (msgs Messages) TopicTitle() string { return msgs.text(textTopicTitle) }
+
+// TopicOther says "Other"
+// in the language the app shows under cx.
+func TopicOther(cx *core.Scope) string { return textFor(cx, textTopicOther) }
+
+// TopicOther is the package's TopicOther in the language of msgs.
+func (msgs Messages) TopicOther() string { return msgs.text(textTopicOther) }
+
+// TopicNone says "No topic"
+// in the language the app shows under cx.
+func TopicNone(cx *core.Scope) string { return textFor(cx, textTopicNone) }
+
+// TopicNone is the package's TopicNone in the language of msgs.
+func (msgs Messages) TopicNone() string { return msgs.text(textTopicNone) }
+
+// TopicNew says "New topic"
+// in the language the app shows under cx.
+func TopicNew(cx *core.Scope) string { return textFor(cx, textTopicNew) }
+
+// TopicNew is the package's TopicNew in the language of msgs.
+func (msgs Messages) TopicNew() string { return msgs.text(textTopicNew) }
+
+// TopicRename says "Rename topic"
+// in the language the app shows under cx.
+func TopicRename(cx *core.Scope) string { return textFor(cx, textTopicRename) }
+
+// TopicRename is the package's TopicRename in the language of msgs.
+func (msgs Messages) TopicRename() string { return msgs.text(textTopicRename) }
+
+// TopicRemove says "Remove topic"
+// in the language the app shows under cx.
+func TopicRemove(cx *core.Scope) string { return textFor(cx, textTopicRemove) }
+
+// TopicRemove is the package's TopicRemove in the language of msgs.
+func (msgs Messages) TopicRemove() string { return msgs.text(textTopicRemove) }
+
+// TopicName says "Name of the topic"
+// in the language the app shows under cx.
+func TopicName(cx *core.Scope) string { return textFor(cx, textTopicName) }
+
+// TopicName is the package's TopicName in the language of msgs.
+func (msgs Messages) TopicName() string { return msgs.text(textTopicName) }
+
+// TopicAutomatic says "Sort automatically"
+// in the language the app shows under cx.
+func TopicAutomatic(cx *core.Scope) string { return textFor(cx, textTopicAutomatic) }
+
+// TopicAutomatic is the package's TopicAutomatic in the language of msgs.
+func (msgs Messages) TopicAutomatic() string { return msgs.text(textTopicAutomatic) }
+
+// TopicSortAgain says "Sort again"
+// in the language the app shows under cx.
+func TopicSortAgain(cx *core.Scope) string { return textFor(cx, textTopicSortAgain) }
+
+// TopicSortAgain is the package's TopicSortAgain in the language of msgs.
+func (msgs Messages) TopicSortAgain() string { return msgs.text(textTopicSortAgain) }
+
+// TopicSorting says "Sorting by topic…"
+// in the language the app shows under cx.
+func TopicSorting(cx *core.Scope) string { return textFor(cx, textTopicSorting) }
+
+// TopicSorting is the package's TopicSorting in the language of msgs.
+func (msgs Messages) TopicSorting() string { return msgs.text(textTopicSorting) }
+
+// TopicTurnOn says "Sort by topic"
+// in the language the app shows under cx.
+func TopicTurnOn(cx *core.Scope) string { return textFor(cx, textTopicTurnOn) }
+
+// TopicTurnOn is the package's TopicTurnOn in the language of msgs.
+func (msgs Messages) TopicTurnOn() string { return msgs.text(textTopicTurnOn) }
+
+// TopicOffer says "{model} can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+// in the language the app shows under cx.
+func TopicOffer(cx *core.Scope, model string) string { return For(cx).TopicOffer(model) }
+
+// TopicOffer is the package's TopicOffer in the language of msgs.
+func (msgs Messages) TopicOffer(model string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TopicOffer(model))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "topicOffer", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TopicOffer; f != nil {
+					return f(model)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "topicOffer", model); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TopicOffer; f != nil {
+					return f(model)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(model) + " can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+		case "ja":
+			return model + " がこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。"
+		case "zh-Hans":
+			return model + " 可以整理这个列表。它会读取每个工作区的标题、项目、分支和第一条消息。你自己整理的不会变。"
+		}
+	}
+}
+
+// TopicOfferAnyModel says "A small model of your agents can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+// in the language the app shows under cx.
+func TopicOfferAnyModel(cx *core.Scope) string { return textFor(cx, textTopicOfferAnyModel) }
+
+// TopicOfferAnyModel is the package's TopicOfferAnyModel in the language of msgs.
+func (msgs Messages) TopicOfferAnyModel() string { return msgs.text(textTopicOfferAnyModel) }
+
 // ShellGroupFiles says "Files"
 // in the language the app shows under cx.
 func ShellGroupFiles(cx *core.Scope) string { return textFor(cx, textShellGroupFiles) }
@@ -75652,6 +78655,62 @@ func ComposerCopySessionLink(cx *core.Scope) string { return textFor(cx, textCom
 // ComposerCopySessionLink is the package's ComposerCopySessionLink in the language of msgs.
 func (msgs Messages) ComposerCopySessionLink() string { return msgs.text(textComposerCopySessionLink) }
 
+// WorkspaceCopyBranch says "Copy branch name"
+// in the language the app shows under cx.
+func WorkspaceCopyBranch(cx *core.Scope) string { return textFor(cx, textWorkspaceCopyBranch) }
+
+// WorkspaceCopyBranch is the package's WorkspaceCopyBranch in the language of msgs.
+func (msgs Messages) WorkspaceCopyBranch() string { return msgs.text(textWorkspaceCopyBranch) }
+
+// WorkspaceCopyChangeRequest says "Copy {ref}"
+// in the language the app shows under cx.
+//
+// Menu item that copies the number of the workspace's pull or merge request; ref is its name, such as PR #91 or MR !9.
+func WorkspaceCopyChangeRequest(cx *core.Scope, ref string) string {
+	return For(cx).WorkspaceCopyChangeRequest(ref)
+}
+
+// WorkspaceCopyChangeRequest is the package's WorkspaceCopyChangeRequest in the language of msgs.
+func (msgs Messages) WorkspaceCopyChangeRequest(ref string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceCopyChangeRequest(ref))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "workspaceCopyChangeRequest", ref); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].WorkspaceCopyChangeRequest; f != nil {
+					return f(ref)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "workspaceCopyChangeRequest", ref); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].WorkspaceCopyChangeRequest; f != nil {
+					return f(ref)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Copy " + msgs.arg(ref)
+		case "ja":
+			return ref + " をコピー"
+		case "zh-Hans":
+			return "复制 " + ref
+		}
+	}
+}
+
 // SessionIdCopied says "Session ID copied"
 // in the language the app shows under cx.
 func SessionIdCopied(cx *core.Scope) string { return textFor(cx, textSessionIdCopied) }
@@ -76217,6 +79276,142 @@ func BotsChatPrompt(cx *core.Scope) string { return textFor(cx, textBotsChatProm
 
 // BotsChatPrompt is the package's BotsChatPrompt in the language of msgs.
 func (msgs Messages) BotsChatPrompt() string { return msgs.text(textBotsChatPrompt) }
+
+// BotsConnectorPrompt says "Instructions for what comes in here"
+// in the language the app shows under cx.
+//
+// Placeholder of the field with what the owner tells the bot for everything that one connector (Slack, GitHub, Linear, webhook) sends to it.
+func BotsConnectorPrompt(cx *core.Scope) string { return textFor(cx, textBotsConnectorPrompt) }
+
+// BotsConnectorPrompt is the package's BotsConnectorPrompt in the language of msgs.
+func (msgs Messages) BotsConnectorPrompt() string { return msgs.text(textBotsConnectorPrompt) }
+
+// BotsHeld says "No project is chosen for {source}, so the bot works on what comes from there only in its own folder."
+// in the language the app shows under cx.
+//
+// What Home says below a bot's name when it was asked for work from a connector or a group that has no project. {source} is a service and a place there, such as GitHub acme/site or Telegram Family.
+func BotsHeld(cx *core.Scope, source string) string { return For(cx).BotsHeld(source) }
+
+// BotsHeld is the package's BotsHeld in the language of msgs.
+func (msgs Messages) BotsHeld(source string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsHeld(source))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsHeld", source); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsHeld; f != nil {
+					return f(source)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsHeld", source); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsHeld; f != nil {
+					return f(source)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "No project is chosen for " + msgs.arg(source) + ", so the bot works on what comes from there only in its own folder."
+		case "ja":
+			return source + " のプロジェクトが選ばれていないため、ボットはそこから届いた作業を自分のフォルダーの中だけで行います。"
+		case "zh-Hans":
+			return "尚未为 " + source + " 选择项目，因此机器人只在自己的文件夹中处理从那里传来的工作。"
+		}
+	}
+}
+
+// BotsConnectorByRepository says "Project of the repository"
+// in the language the app shows under cx.
+//
+// Choice in the list of projects of a GitHub connector: each event belongs to the project that has its repository.
+func BotsConnectorByRepository(cx *core.Scope) string {
+	return textFor(cx, textBotsConnectorByRepository)
+}
+
+// BotsConnectorByRepository is the package's BotsConnectorByRepository in the language of msgs.
+func (msgs Messages) BotsConnectorByRepository() string {
+	return msgs.text(textBotsConnectorByRepository)
+}
+
+// BotsConnectorByRepositoryNamed says "{project} (project of the repository)"
+// in the language the app shows under cx.
+//
+// As botsConnectorByRepository, when the project is known. {project} is its name.
+func BotsConnectorByRepositoryNamed(cx *core.Scope, project string) string {
+	return For(cx).BotsConnectorByRepositoryNamed(project)
+}
+
+// BotsConnectorByRepositoryNamed is the package's BotsConnectorByRepositoryNamed in the language of msgs.
+func (msgs Messages) BotsConnectorByRepositoryNamed(project string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsConnectorByRepositoryNamed(project))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsConnectorByRepositoryNamed", project); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsConnectorByRepositoryNamed; f != nil {
+					return f(project)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsConnectorByRepositoryNamed", project); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsConnectorByRepositoryNamed; f != nil {
+					return f(project)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(project) + " (project of the repository)"
+		case "ja":
+			return project + "（リポジトリのプロジェクト）"
+		case "zh-Hans":
+			return project + "（仓库所属的项目）"
+		}
+	}
+}
+
+// BotsConnectorOwnFolder says "The bot's own folder"
+// in the language the app shows under cx.
+//
+// Choice in the list of projects of a connector: the bot works in its own folder and in no project.
+func BotsConnectorOwnFolder(cx *core.Scope) string { return textFor(cx, textBotsConnectorOwnFolder) }
+
+// BotsConnectorOwnFolder is the package's BotsConnectorOwnFolder in the language of msgs.
+func (msgs Messages) BotsConnectorOwnFolder() string { return msgs.text(textBotsConnectorOwnFolder) }
+
+// BotsConnectorNoProject says "no project chosen"
+// in the language the app shows under cx.
+//
+// Behind the name of a connector for which the owner has chosen no project yet.
+func BotsConnectorNoProject(cx *core.Scope) string { return textFor(cx, textBotsConnectorNoProject) }
+
+// BotsConnectorNoProject is the package's BotsConnectorNoProject in the language of msgs.
+func (msgs Messages) BotsConnectorNoProject() string { return msgs.text(textBotsConnectorNoProject) }
 
 // BotsMayDecide says "Can approve in chats"
 // in the language the app shows under cx.
@@ -80667,6 +83862,41 @@ func RemoteDeviceShot(cx *core.Scope) string { return textFor(cx, textRemoteDevi
 
 // RemoteDeviceShot is the package's RemoteDeviceShot in the language of msgs.
 func (msgs Messages) RemoteDeviceShot() string { return msgs.text(textRemoteDeviceShot) }
+
+// RemoteDeviceHome says "Home"
+// in the language the app shows under cx.
+func RemoteDeviceHome(cx *core.Scope) string { return textFor(cx, textRemoteDeviceHome) }
+
+// RemoteDeviceHome is the package's RemoteDeviceHome in the language of msgs.
+func (msgs Messages) RemoteDeviceHome() string { return msgs.text(textRemoteDeviceHome) }
+
+// RemoteDeviceBack says "Back"
+// in the language the app shows under cx.
+func RemoteDeviceBack(cx *core.Scope) string { return textFor(cx, textRemoteDeviceBack) }
+
+// RemoteDeviceBack is the package's RemoteDeviceBack in the language of msgs.
+func (msgs Messages) RemoteDeviceBack() string { return msgs.text(textRemoteDeviceBack) }
+
+// RemoteDeviceRecents says "Recent apps"
+// in the language the app shows under cx.
+func RemoteDeviceRecents(cx *core.Scope) string { return textFor(cx, textRemoteDeviceRecents) }
+
+// RemoteDeviceRecents is the package's RemoteDeviceRecents in the language of msgs.
+func (msgs Messages) RemoteDeviceRecents() string { return msgs.text(textRemoteDeviceRecents) }
+
+// RemoteDevicePower says "Power"
+// in the language the app shows under cx.
+func RemoteDevicePower(cx *core.Scope) string { return textFor(cx, textRemoteDevicePower) }
+
+// RemoteDevicePower is the package's RemoteDevicePower in the language of msgs.
+func (msgs Messages) RemoteDevicePower() string { return msgs.text(textRemoteDevicePower) }
+
+// RemoteDeviceShake says "Shake"
+// in the language the app shows under cx.
+func RemoteDeviceShake(cx *core.Scope) string { return textFor(cx, textRemoteDeviceShake) }
+
+// RemoteDeviceShake is the package's RemoteDeviceShake in the language of msgs.
+func (msgs Messages) RemoteDeviceShake() string { return msgs.text(textRemoteDeviceShake) }
 
 // RemoteDeviceTurn says "Turn left"
 // in the language the app shows under cx.
@@ -89630,7 +92860,7 @@ func StudioControlRoom(cx *core.Scope) string { return textFor(cx, textStudioCon
 // StudioControlRoom is the package's StudioControlRoom in the language of msgs.
 func (msgs Messages) StudioControlRoom() string { return msgs.text(textStudioControlRoom) }
 
-// TabControl says "Control"
+// TabControl says "Activity"
 // in the language the app shows under cx.
 func TabControl(cx *core.Scope) string { return textFor(cx, textTabControl) }
 
@@ -89957,6 +93187,13 @@ func (msgs Messages) AgentSignedOut(agent string) string {
 	}
 }
 
+// ProviderSignedOut says "Not signed in"
+// in the language the app shows under cx.
+func ProviderSignedOut(cx *core.Scope) string { return textFor(cx, textProviderSignedOut) }
+
+// ProviderSignedOut is the package's ProviderSignedOut in the language of msgs.
+func (msgs Messages) ProviderSignedOut() string { return msgs.text(textProviderSignedOut) }
+
 // ShellAgentNotSignedIn says "Sign-in could not be confirmed. Sign in again or test the connection."
 // in the language the app shows under cx.
 func ShellAgentNotSignedIn(cx *core.Scope) string { return textFor(cx, textShellAgentNotSignedIn) }
@@ -90012,6 +93249,51 @@ func ShellAgentFailed(cx *core.Scope) string { return textFor(cx, textShellAgent
 
 // ShellAgentFailed is the package's ShellAgentFailed in the language of msgs.
 func (msgs Messages) ShellAgentFailed() string { return msgs.text(textShellAgentFailed) }
+
+// ShellAgentLimit says "{agent} has reached the usage limit of its account."
+// in the language the app shows under cx.
+func ShellAgentLimit(cx *core.Scope, agent string) string { return For(cx).ShellAgentLimit(agent) }
+
+// ShellAgentLimit is the package's ShellAgentLimit in the language of msgs.
+func (msgs Messages) ShellAgentLimit(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellAgentLimit(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "shellAgentLimit", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ShellAgentLimit; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "shellAgentLimit", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ShellAgentLimit; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agent) + " has reached the usage limit of its account."
+		case "ja":
+			return agent + " のアカウントは利用上限に達しています。"
+		case "zh-Hans":
+			return agent + " 的账号已达到用量上限。"
+		}
+	}
+}
 
 // ShellAgentTimeout says "Request timed out. Check the network and retry."
 // in the language the app shows under cx.
@@ -90587,6 +93869,60 @@ func PhoneComputers(cx *core.Scope) string { return textFor(cx, textPhoneCompute
 
 // PhoneComputers is the package's PhoneComputers in the language of msgs.
 func (msgs Messages) PhoneComputers() string { return msgs.text(textPhoneComputers) }
+
+// PhoneOtherComputers says "{count, plural, one {# other computer} other {# other computers}}"
+// in the language the app shows under cx.
+func PhoneOtherComputers(cx *core.Scope, count int) string { return For(cx).PhoneOtherComputers(count) }
+
+// PhoneOtherComputers is the package's PhoneOtherComputers in the language of msgs.
+func (msgs Messages) PhoneOtherComputers(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhoneOtherComputers(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phoneOtherComputers", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhoneOtherComputers; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phoneOtherComputers", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhoneOtherComputers; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" other computer")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" other computers")
+			}
+			return b.String()
+		case "ja":
+			return "ほかに" + i18n.FormatNumber("ja", float64(count)) + "台"
+		case "zh-Hans":
+			return "另有 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 台电脑"
+		}
+	}
+}
 
 // PhoneAddComputer says "Add computer"
 // in the language the app shows under cx.
@@ -91325,6 +94661,27 @@ func (msgs Messages) PhoneWaitingElsewhere(count int) string {
 	}
 }
 
+// PhoneListShow says "Show the list"
+// in the language the app shows under cx.
+func PhoneListShow(cx *core.Scope) string { return textFor(cx, textPhoneListShow) }
+
+// PhoneListShow is the package's PhoneListShow in the language of msgs.
+func (msgs Messages) PhoneListShow() string { return msgs.text(textPhoneListShow) }
+
+// PhoneListHide says "Hide the list"
+// in the language the app shows under cx.
+func PhoneListHide(cx *core.Scope) string { return textFor(cx, textPhoneListHide) }
+
+// PhoneListHide is the package's PhoneListHide in the language of msgs.
+func (msgs Messages) PhoneListHide() string { return msgs.text(textPhoneListHide) }
+
+// PhoneListResize says "Change the width of the list"
+// in the language the app shows under cx.
+func PhoneListResize(cx *core.Scope) string { return textFor(cx, textPhoneListResize) }
+
+// PhoneListResize is the package's PhoneListResize in the language of msgs.
+func (msgs Messages) PhoneListResize() string { return msgs.text(textPhoneListResize) }
+
 // PhoneTeam says "Team"
 // in the language the app shows under cx.
 func PhoneTeam(cx *core.Scope) string { return textFor(cx, textPhoneTeam) }
@@ -91379,6 +94736,72 @@ func (msgs Messages) PhHostsOnline(online string, total string) string {
 	}
 }
 
+// PhComputersOnline says "{count} online"
+// in the language the app shows under cx.
+func PhComputersOnline(cx *core.Scope, count string) string { return For(cx).PhComputersOnline(count) }
+
+// PhComputersOnline is the package's PhComputersOnline in the language of msgs.
+func (msgs Messages) PhComputersOnline(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhComputersOnline(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phComputersOnline", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhComputersOnline; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phComputersOnline", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhComputersOnline; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " online"
+		case "ja":
+			return count + "台オンライン"
+		case "zh-Hans":
+			return count + " 台在线"
+		}
+	}
+}
+
+// PhWorkHost says "Runs on"
+// in the language the app shows under cx.
+func PhWorkHost(cx *core.Scope) string { return textFor(cx, textPhWorkHost) }
+
+// PhWorkHost is the package's PhWorkHost in the language of msgs.
+func (msgs Messages) PhWorkHost() string { return msgs.text(textPhWorkHost) }
+
+// PhOtherComputers says "On other computers"
+// in the language the app shows under cx.
+func PhOtherComputers(cx *core.Scope) string { return textFor(cx, textPhOtherComputers) }
+
+// PhOtherComputers is the package's PhOtherComputers in the language of msgs.
+func (msgs Messages) PhOtherComputers() string { return msgs.text(textPhOtherComputers) }
+
+// PhWorkHostOnlyHere says "This project has no Git repository, so its sessions run on the computer it is on."
+// in the language the app shows under cx.
+func PhWorkHostOnlyHere(cx *core.Scope) string { return textFor(cx, textPhWorkHostOnlyHere) }
+
+// PhWorkHostOnlyHere is the package's PhWorkHostOnlyHere in the language of msgs.
+func (msgs Messages) PhWorkHostOnlyHere() string { return msgs.text(textPhWorkHostOnlyHere) }
+
 // PhHostsEmpty says "No hosts yet"
 // in the language the app shows under cx.
 func PhHostsEmpty(cx *core.Scope) string { return textFor(cx, textPhHostsEmpty) }
@@ -91399,13 +94822,6 @@ func PhHostCurrent(cx *core.Scope) string { return textFor(cx, textPhHostCurrent
 
 // PhHostCurrent is the package's PhHostCurrent in the language of msgs.
 func (msgs Messages) PhHostCurrent() string { return msgs.text(textPhHostCurrent) }
-
-// PhHostSwitch says "Switch to this host"
-// in the language the app shows under cx.
-func PhHostSwitch(cx *core.Scope) string { return textFor(cx, textPhHostSwitch) }
-
-// PhHostSwitch is the package's PhHostSwitch in the language of msgs.
-func (msgs Messages) PhHostSwitch() string { return msgs.text(textPhHostSwitch) }
 
 // PhHostStart says "Start a session here"
 // in the language the app shows under cx.
@@ -91741,6 +95157,13 @@ func PhoneNewConversation(cx *core.Scope) string { return textFor(cx, textPhoneN
 
 // PhoneNewConversation is the package's PhoneNewConversation in the language of msgs.
 func (msgs Messages) PhoneNewConversation() string { return msgs.text(textPhoneNewConversation) }
+
+// PhControlNow says "Now"
+// in the language the app shows under cx.
+func PhControlNow(cx *core.Scope) string { return textFor(cx, textPhControlNow) }
+
+// PhControlNow is the package's PhControlNow in the language of msgs.
+func (msgs Messages) PhControlNow() string { return msgs.text(textPhControlNow) }
 
 // PhControlAll says "All"
 // in the language the app shows under cx.
@@ -96256,6 +99679,41 @@ func AgentAccount(cx *core.Scope) string { return textFor(cx, textAgentAccount) 
 // AgentAccount is the package's AgentAccount in the language of msgs.
 func (msgs Messages) AgentAccount() string { return msgs.text(textAgentAccount) }
 
+// KajiAgentWeb says "Web"
+// in the language the app shows under cx.
+func KajiAgentWeb(cx *core.Scope) string { return textFor(cx, textKajiAgentWeb) }
+
+// KajiAgentWeb is the package's KajiAgentWeb in the language of msgs.
+func (msgs Messages) KajiAgentWeb() string { return msgs.text(textKajiAgentWeb) }
+
+// KajiAgentWebSearch says "Search service"
+// in the language the app shows under cx.
+func KajiAgentWebSearch(cx *core.Scope) string { return textFor(cx, textKajiAgentWebSearch) }
+
+// KajiAgentWebSearch is the package's KajiAgentWebSearch in the language of msgs.
+func (msgs Messages) KajiAgentWebSearch() string { return msgs.text(textKajiAgentWebSearch) }
+
+// KajiAgentWebSearchNone says "None"
+// in the language the app shows under cx.
+func KajiAgentWebSearchNone(cx *core.Scope) string { return textFor(cx, textKajiAgentWebSearchNone) }
+
+// KajiAgentWebSearchNone is the package's KajiAgentWebSearchNone in the language of msgs.
+func (msgs Messages) KajiAgentWebSearchNone() string { return msgs.text(textKajiAgentWebSearchNone) }
+
+// KajiAgentWebSearchUrl says "SearXNG address"
+// in the language the app shows under cx.
+func KajiAgentWebSearchUrl(cx *core.Scope) string { return textFor(cx, textKajiAgentWebSearchUrl) }
+
+// KajiAgentWebSearchUrl is the package's KajiAgentWebSearchUrl in the language of msgs.
+func (msgs Messages) KajiAgentWebSearchUrl() string { return msgs.text(textKajiAgentWebSearchUrl) }
+
+// KajiAgentWebLocal says "Read pages on the host and its local network"
+// in the language the app shows under cx.
+func KajiAgentWebLocal(cx *core.Scope) string { return textFor(cx, textKajiAgentWebLocal) }
+
+// KajiAgentWebLocal is the package's KajiAgentWebLocal in the language of msgs.
+func (msgs Messages) KajiAgentWebLocal() string { return msgs.text(textKajiAgentWebLocal) }
+
 // KajiAgentServiceAnother says "Add another model service"
 // in the language the app shows under cx.
 func KajiAgentServiceAnother(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceAnother) }
@@ -96308,6 +99766,17 @@ func AgentAccountFolder(cx *core.Scope) string { return textFor(cx, textAgentAcc
 
 // AgentAccountFolder is the package's AgentAccountFolder in the language of msgs.
 func (msgs Messages) AgentAccountFolder() string { return msgs.text(textAgentAccountFolder) }
+
+// AgentAccountFolderFailed says "The folder for this account could not be made. Check the free space and your rights in the home folder."
+// in the language the app shows under cx.
+func AgentAccountFolderFailed(cx *core.Scope) string {
+	return textFor(cx, textAgentAccountFolderFailed)
+}
+
+// AgentAccountFolderFailed is the package's AgentAccountFolderFailed in the language of msgs.
+func (msgs Messages) AgentAccountFolderFailed() string {
+	return msgs.text(textAgentAccountFolderFailed)
+}
 
 // ShellAgentNoBot says "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 // in the language the app shows under cx.
@@ -98240,6 +101709,34 @@ func ShortcutFocusComposer(cx *core.Scope) string { return textFor(cx, textShort
 // ShortcutFocusComposer is the package's ShortcutFocusComposer in the language of msgs.
 func (msgs Messages) ShortcutFocusComposer() string { return msgs.text(textShortcutFocusComposer) }
 
+// ShortcutPartNext says "Go to the next part of the window"
+// in the language the app shows under cx.
+func ShortcutPartNext(cx *core.Scope) string { return textFor(cx, textShortcutPartNext) }
+
+// ShortcutPartNext is the package's ShortcutPartNext in the language of msgs.
+func (msgs Messages) ShortcutPartNext() string { return msgs.text(textShortcutPartNext) }
+
+// ShortcutPartPrevious says "Go to the previous part of the window"
+// in the language the app shows under cx.
+func ShortcutPartPrevious(cx *core.Scope) string { return textFor(cx, textShortcutPartPrevious) }
+
+// ShortcutPartPrevious is the package's ShortcutPartPrevious in the language of msgs.
+func (msgs Messages) ShortcutPartPrevious() string { return msgs.text(textShortcutPartPrevious) }
+
+// ShortcutTerminalLeave says "Leave the terminal"
+// in the language the app shows under cx.
+func ShortcutTerminalLeave(cx *core.Scope) string { return textFor(cx, textShortcutTerminalLeave) }
+
+// ShortcutTerminalLeave is the package's ShortcutTerminalLeave in the language of msgs.
+func (msgs Messages) ShortcutTerminalLeave() string { return msgs.text(textShortcutTerminalLeave) }
+
+// ShortcutCloseSplitOrTab says "Close the split, or the tab without one"
+// in the language the app shows under cx.
+func ShortcutCloseSplitOrTab(cx *core.Scope) string { return textFor(cx, textShortcutCloseSplitOrTab) }
+
+// ShortcutCloseSplitOrTab is the package's ShortcutCloseSplitOrTab in the language of msgs.
+func (msgs Messages) ShortcutCloseSplitOrTab() string { return msgs.text(textShortcutCloseSplitOrTab) }
+
 // ShortcutBranches says "Switch branch"
 // in the language the app shows under cx.
 func ShortcutBranches(cx *core.Scope) string { return textFor(cx, textShortcutBranches) }
@@ -99535,6 +103032,40 @@ func PhoneDemoStart(cx *core.Scope) string { return textFor(cx, textPhoneDemoSta
 // PhoneDemoStart is the package's PhoneDemoStart in the language of msgs.
 func (msgs Messages) PhoneDemoStart() string { return msgs.text(textPhoneDemoStart) }
 
+// PhoneStartBroken says "Kaji keeps closing while it starts"
+// in the language the app shows under cx.
+//
+// title of the page a phone shows instead of the app after two starts in a row that crashed
+func PhoneStartBroken(cx *core.Scope) string { return textFor(cx, textPhoneStartBroken) }
+
+// PhoneStartBroken is the package's PhoneStartBroken in the language of msgs.
+func (msgs Messages) PhoneStartBroken() string { return msgs.text(textPhoneStartBroken) }
+
+// PhoneStartSafeWhat says "A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one."
+// in the language the app shows under cx.
+func PhoneStartSafeWhat(cx *core.Scope) string { return textFor(cx, textPhoneStartSafeWhat) }
+
+// PhoneStartSafeWhat is the package's PhoneStartSafeWhat in the language of msgs.
+func (msgs Messages) PhoneStartSafeWhat() string { return msgs.text(textPhoneStartSafeWhat) }
+
+// PhoneStartSafely says "Start safely"
+// in the language the app shows under cx.
+//
+// button
+func PhoneStartSafely(cx *core.Scope) string { return textFor(cx, textPhoneStartSafely) }
+
+// PhoneStartSafely is the package's PhoneStartSafely in the language of msgs.
+func (msgs Messages) PhoneStartSafely() string { return msgs.text(textPhoneStartSafely) }
+
+// PhoneStartNormally says "Start normally"
+// in the language the app shows under cx.
+//
+// button
+func PhoneStartNormally(cx *core.Scope) string { return textFor(cx, textPhoneStartNormally) }
+
+// PhoneStartNormally is the package's PhoneStartNormally in the language of msgs.
+func (msgs Messages) PhoneStartNormally() string { return msgs.text(textPhoneStartNormally) }
+
 // PhoneDemo says "This is a demo"
 // in the language the app shows under cx.
 func PhoneDemo(cx *core.Scope) string { return textFor(cx, textPhoneDemo) }
@@ -99548,6 +103079,1943 @@ func PhoneDemoLeave(cx *core.Scope) string { return textFor(cx, textPhoneDemoLea
 
 // PhoneDemoLeave is the package's PhoneDemoLeave in the language of msgs.
 func (msgs Messages) PhoneDemoLeave() string { return msgs.text(textPhoneDemoLeave) }
+
+// WritingHeading says "Heading"
+// in the language the app shows under cx.
+func WritingHeading(cx *core.Scope) string { return textFor(cx, textWritingHeading) }
+
+// WritingHeading is the package's WritingHeading in the language of msgs.
+func (msgs Messages) WritingHeading() string { return msgs.text(textWritingHeading) }
+
+// WritingBold says "Bold"
+// in the language the app shows under cx.
+func WritingBold(cx *core.Scope) string { return textFor(cx, textWritingBold) }
+
+// WritingBold is the package's WritingBold in the language of msgs.
+func (msgs Messages) WritingBold() string { return msgs.text(textWritingBold) }
+
+// WritingItalic says "Italic"
+// in the language the app shows under cx.
+func WritingItalic(cx *core.Scope) string { return textFor(cx, textWritingItalic) }
+
+// WritingItalic is the package's WritingItalic in the language of msgs.
+func (msgs Messages) WritingItalic() string { return msgs.text(textWritingItalic) }
+
+// WritingList says "Bulleted list"
+// in the language the app shows under cx.
+func WritingList(cx *core.Scope) string { return textFor(cx, textWritingList) }
+
+// WritingList is the package's WritingList in the language of msgs.
+func (msgs Messages) WritingList() string { return msgs.text(textWritingList) }
+
+// WritingOrdered says "Numbered list"
+// in the language the app shows under cx.
+func WritingOrdered(cx *core.Scope) string { return textFor(cx, textWritingOrdered) }
+
+// WritingOrdered is the package's WritingOrdered in the language of msgs.
+func (msgs Messages) WritingOrdered() string { return msgs.text(textWritingOrdered) }
+
+// WritingTask says "Checklist"
+// in the language the app shows under cx.
+func WritingTask(cx *core.Scope) string { return textFor(cx, textWritingTask) }
+
+// WritingTask is the package's WritingTask in the language of msgs.
+func (msgs Messages) WritingTask() string { return msgs.text(textWritingTask) }
+
+// WritingCode says "Inline code"
+// in the language the app shows under cx.
+func WritingCode(cx *core.Scope) string { return textFor(cx, textWritingCode) }
+
+// WritingCode is the package's WritingCode in the language of msgs.
+func (msgs Messages) WritingCode() string { return msgs.text(textWritingCode) }
+
+// WritingBlock says "Code block"
+// in the language the app shows under cx.
+func WritingBlock(cx *core.Scope) string { return textFor(cx, textWritingBlock) }
+
+// WritingBlock is the package's WritingBlock in the language of msgs.
+func (msgs Messages) WritingBlock() string { return msgs.text(textWritingBlock) }
+
+// WritingLink says "Link"
+// in the language the app shows under cx.
+func WritingLink(cx *core.Scope) string { return textFor(cx, textWritingLink) }
+
+// WritingLink is the package's WritingLink in the language of msgs.
+func (msgs Messages) WritingLink() string { return msgs.text(textWritingLink) }
+
+// SidebarFewer says "Show fewer"
+// in the language the app shows under cx.
+func SidebarFewer(cx *core.Scope) string { return textFor(cx, textSidebarFewer) }
+
+// SidebarFewer is the package's SidebarFewer in the language of msgs.
+func (msgs Messages) SidebarFewer() string { return msgs.text(textSidebarFewer) }
+
+// PullsTitle says "Pull Requests"
+// in the language the app shows under cx.
+func PullsTitle(cx *core.Scope) string { return textFor(cx, textPullsTitle) }
+
+// PullsTitle is the package's PullsTitle in the language of msgs.
+func (msgs Messages) PullsTitle() string { return msgs.text(textPullsTitle) }
+
+// PullsMergeableCount says "{count, plural, one {# ready to merge} other {# ready to merge}}"
+// in the language the app shows under cx.
+func PullsMergeableCount(cx *core.Scope, count int) string { return For(cx).PullsMergeableCount(count) }
+
+// PullsMergeableCount is the package's PullsMergeableCount in the language of msgs.
+func (msgs Messages) PullsMergeableCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsMergeableCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsMergeableCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsMergeableCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsMergeableCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsMergeableCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" ready to merge")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" ready to merge")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("マージ可能 ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个可合并")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PullsConflictCount says "{count, plural, one {# conflict} other {# conflicts}}"
+// in the language the app shows under cx.
+func PullsConflictCount(cx *core.Scope, count int) string { return For(cx).PullsConflictCount(count) }
+
+// PullsConflictCount is the package's PullsConflictCount in the language of msgs.
+func (msgs Messages) PullsConflictCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsConflictCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsConflictCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsConflictCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsConflictCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsConflictCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" conflict")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" conflicts")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("コンフリクト ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个冲突")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PullsStaleCount says "{count, plural, one {# stale} other {# stale}}"
+// in the language the app shows under cx.
+func PullsStaleCount(cx *core.Scope, count int) string { return For(cx).PullsStaleCount(count) }
+
+// PullsStaleCount is the package's PullsStaleCount in the language of msgs.
+func (msgs Messages) PullsStaleCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsStaleCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsStaleCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsStaleCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsStaleCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsStaleCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" stale")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" stale")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("停滞 ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个滞留")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PullsTotalCount says "{count, plural, one {# in total} other {# in total}}"
+// in the language the app shows under cx.
+func PullsTotalCount(cx *core.Scope, count int) string { return For(cx).PullsTotalCount(count) }
+
+// PullsTotalCount is the package's PullsTotalCount in the language of msgs.
+func (msgs Messages) PullsTotalCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsTotalCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsTotalCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsTotalCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsTotalCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsTotalCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" in total")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" in total")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("全 ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("共 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PullsFilterAll says "All"
+// in the language the app shows under cx.
+func PullsFilterAll(cx *core.Scope) string { return textFor(cx, textPullsFilterAll) }
+
+// PullsFilterAll is the package's PullsFilterAll in the language of msgs.
+func (msgs Messages) PullsFilterAll() string { return msgs.text(textPullsFilterAll) }
+
+// PullsFilterMergeable says "Mergeable"
+// in the language the app shows under cx.
+func PullsFilterMergeable(cx *core.Scope) string { return textFor(cx, textPullsFilterMergeable) }
+
+// PullsFilterMergeable is the package's PullsFilterMergeable in the language of msgs.
+func (msgs Messages) PullsFilterMergeable() string { return msgs.text(textPullsFilterMergeable) }
+
+// PullsFilterConflict says "Conflict"
+// in the language the app shows under cx.
+func PullsFilterConflict(cx *core.Scope) string { return textFor(cx, textPullsFilterConflict) }
+
+// PullsFilterConflict is the package's PullsFilterConflict in the language of msgs.
+func (msgs Messages) PullsFilterConflict() string { return msgs.text(textPullsFilterConflict) }
+
+// PullsFilterStale says "Stale"
+// in the language the app shows under cx.
+func PullsFilterStale(cx *core.Scope) string { return textFor(cx, textPullsFilterStale) }
+
+// PullsFilterStale is the package's PullsFilterStale in the language of msgs.
+func (msgs Messages) PullsFilterStale() string { return msgs.text(textPullsFilterStale) }
+
+// PullsRefresh says "Read pull requests again"
+// in the language the app shows under cx.
+func PullsRefresh(cx *core.Scope) string { return textFor(cx, textPullsRefresh) }
+
+// PullsRefresh is the package's PullsRefresh in the language of msgs.
+func (msgs Messages) PullsRefresh() string { return msgs.text(textPullsRefresh) }
+
+// PullsSearch says "Search pull requests"
+// in the language the app shows under cx.
+func PullsSearch(cx *core.Scope) string { return textFor(cx, textPullsSearch) }
+
+// PullsSearch is the package's PullsSearch in the language of msgs.
+func (msgs Messages) PullsSearch() string { return msgs.text(textPullsSearch) }
+
+// PullsLoading says "Reading pull requests…"
+// in the language the app shows under cx.
+func PullsLoading(cx *core.Scope) string { return textFor(cx, textPullsLoading) }
+
+// PullsLoading is the package's PullsLoading in the language of msgs.
+func (msgs Messages) PullsLoading() string { return msgs.text(textPullsLoading) }
+
+// PullsEmpty says "No open pull requests"
+// in the language the app shows under cx.
+func PullsEmpty(cx *core.Scope) string { return textFor(cx, textPullsEmpty) }
+
+// PullsEmpty is the package's PullsEmpty in the language of msgs.
+func (msgs Messages) PullsEmpty() string { return msgs.text(textPullsEmpty) }
+
+// PullsEmptyDetail says "Open pull requests of the projects on this computer show here."
+// in the language the app shows under cx.
+func PullsEmptyDetail(cx *core.Scope) string { return textFor(cx, textPullsEmptyDetail) }
+
+// PullsEmptyDetail is the package's PullsEmptyDetail in the language of msgs.
+func (msgs Messages) PullsEmptyDetail() string { return msgs.text(textPullsEmptyDetail) }
+
+// PullsNoMatch says "No pull request matches these filters"
+// in the language the app shows under cx.
+func PullsNoMatch(cx *core.Scope) string { return textFor(cx, textPullsNoMatch) }
+
+// PullsNoMatch is the package's PullsNoMatch in the language of msgs.
+func (msgs Messages) PullsNoMatch() string { return msgs.text(textPullsNoMatch) }
+
+// PullsNotConnected says "Not connected to this computer"
+// in the language the app shows under cx.
+func PullsNotConnected(cx *core.Scope) string { return textFor(cx, textPullsNotConnected) }
+
+// PullsNotConnected is the package's PullsNotConnected in the language of msgs.
+func (msgs Messages) PullsNotConnected() string { return msgs.text(textPullsNotConnected) }
+
+// PullsReadFailed says "{project} could not be read"
+// in the language the app shows under cx.
+func PullsReadFailed(cx *core.Scope, project string) string { return For(cx).PullsReadFailed(project) }
+
+// PullsReadFailed is the package's PullsReadFailed in the language of msgs.
+func (msgs Messages) PullsReadFailed(project string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsReadFailed(project))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsReadFailed", project); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsReadFailed; f != nil {
+					return f(project)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsReadFailed", project); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsReadFailed; f != nil {
+					return f(project)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(project) + " could not be read"
+		case "ja":
+			return project + " を読み込めませんでした"
+		case "zh-Hans":
+			return "无法读取 " + project
+		}
+	}
+}
+
+// PullsCapped says "Only the newest 30 pull requests of each repository are listed."
+// in the language the app shows under cx.
+func PullsCapped(cx *core.Scope) string { return textFor(cx, textPullsCapped) }
+
+// PullsCapped is the package's PullsCapped in the language of msgs.
+func (msgs Messages) PullsCapped() string { return msgs.text(textPullsCapped) }
+
+// PullsChoose says "Choose a pull request to read it"
+// in the language the app shows under cx.
+func PullsChoose(cx *core.Scope) string { return textFor(cx, textPullsChoose) }
+
+// PullsChoose is the package's PullsChoose in the language of msgs.
+func (msgs Messages) PullsChoose() string { return msgs.text(textPullsChoose) }
+
+// PullsDraft says "Draft"
+// in the language the app shows under cx.
+func PullsDraft(cx *core.Scope) string { return textFor(cx, textPullsDraft) }
+
+// PullsDraft is the package's PullsDraft in the language of msgs.
+func (msgs Messages) PullsDraft() string { return msgs.text(textPullsDraft) }
+
+// PullsReviewRequired says "Review required"
+// in the language the app shows under cx.
+func PullsReviewRequired(cx *core.Scope) string { return textFor(cx, textPullsReviewRequired) }
+
+// PullsReviewRequired is the package's PullsReviewRequired in the language of msgs.
+func (msgs Messages) PullsReviewRequired() string { return msgs.text(textPullsReviewRequired) }
+
+// PullsNoReview says "Not reviewed yet"
+// in the language the app shows under cx.
+func PullsNoReview(cx *core.Scope) string { return textFor(cx, textPullsNoReview) }
+
+// PullsNoReview is the package's PullsNoReview in the language of msgs.
+func (msgs Messages) PullsNoReview() string { return msgs.text(textPullsNoReview) }
+
+// PullsReviewRounds says "{count, plural, one {{forge} review · round #} other {{forge} review · round #}}"
+// in the language the app shows under cx.
+func PullsReviewRounds(cx *core.Scope, count int, forge string) string {
+	return For(cx).PullsReviewRounds(count, forge)
+}
+
+// PullsReviewRounds is the package's PullsReviewRounds in the language of msgs.
+func (msgs Messages) PullsReviewRounds(count int, forge string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsReviewRounds(count, forge))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsReviewRounds", count, forge); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsReviewRounds; f != nil {
+					return f(count, forge)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsReviewRounds", count, forge); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsReviewRounds; f != nil {
+					return f(count, forge)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(forge))
+				b.WriteString(" review · round ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+			default:
+				b.WriteString(msgs.arg(forge))
+				b.WriteString(" review · round ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(forge)
+				b.WriteString(" レビュー · ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 回目")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(forge)
+				b.WriteString(" 评审 · 第 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 轮")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PullsShowDescription says "Show the whole description"
+// in the language the app shows under cx.
+func PullsShowDescription(cx *core.Scope) string { return textFor(cx, textPullsShowDescription) }
+
+// PullsShowDescription is the package's PullsShowDescription in the language of msgs.
+func (msgs Messages) PullsShowDescription() string { return msgs.text(textPullsShowDescription) }
+
+// PullsHideDescription says "Show less"
+// in the language the app shows under cx.
+func PullsHideDescription(cx *core.Scope) string { return textFor(cx, textPullsHideDescription) }
+
+// PullsHideDescription is the package's PullsHideDescription in the language of msgs.
+func (msgs Messages) PullsHideDescription() string { return msgs.text(textPullsHideDescription) }
+
+// PullsNoDescription says "No description"
+// in the language the app shows under cx.
+func PullsNoDescription(cx *core.Scope) string { return textFor(cx, textPullsNoDescription) }
+
+// PullsNoDescription is the package's PullsNoDescription in the language of msgs.
+func (msgs Messages) PullsNoDescription() string { return msgs.text(textPullsNoDescription) }
+
+// PullsFiles says "{count, plural, one {# file} other {# files}}"
+// in the language the app shows under cx.
+func PullsFiles(cx *core.Scope, count int) string { return For(cx).PullsFiles(count) }
+
+// PullsFiles is the package's PullsFiles in the language of msgs.
+func (msgs Messages) PullsFiles(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsFiles(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsFiles", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsFiles; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsFiles", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsFiles; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ファイル")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PullsSessionWaits says "This session waits for your decision"
+// in the language the app shows under cx.
+func PullsSessionWaits(cx *core.Scope) string { return textFor(cx, textPullsSessionWaits) }
+
+// PullsSessionWaits is the package's PullsSessionWaits in the language of msgs.
+func (msgs Messages) PullsSessionWaits() string { return msgs.text(textPullsSessionWaits) }
+
+// PullsChecksNone says "No CI checks"
+// in the language the app shows under cx.
+func PullsChecksNone(cx *core.Scope) string { return textFor(cx, textPullsChecksNone) }
+
+// PullsChecksNone is the package's PullsChecksNone in the language of msgs.
+func (msgs Messages) PullsChecksNone() string { return msgs.text(textPullsChecksNone) }
+
+// PullsChecksPassed says "{count, plural, one {CI passed · # check} other {CI passed · # checks}}"
+// in the language the app shows under cx.
+func PullsChecksPassed(cx *core.Scope, count int) string { return For(cx).PullsChecksPassed(count) }
+
+// PullsChecksPassed is the package's PullsChecksPassed in the language of msgs.
+func (msgs Messages) PullsChecksPassed(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsChecksPassed(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsChecksPassed", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsChecksPassed; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsChecksPassed", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsChecksPassed; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("CI passed · ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" check")
+			default:
+				b.WriteString("CI passed · ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" checks")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("CI 成功 · ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件のチェック")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("CI 已通过 · ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 项检查")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PullsChecksRunning says "CI running · {done}/{total} passed"
+// in the language the app shows under cx.
+func PullsChecksRunning(cx *core.Scope, done string, total string) string {
+	return For(cx).PullsChecksRunning(done, total)
+}
+
+// PullsChecksRunning is the package's PullsChecksRunning in the language of msgs.
+func (msgs Messages) PullsChecksRunning(done string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsChecksRunning(done, total))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsChecksRunning", done, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsChecksRunning; f != nil {
+					return f(done, total)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsChecksRunning", done, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsChecksRunning; f != nil {
+					return f(done, total)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "CI running · " + msgs.arg(done) + "/" + msgs.arg(total) + " passed"
+		case "ja":
+			return "CI 実行中 · " + done + "/" + total + " 成功"
+		case "zh-Hans":
+			return "CI 运行中 · " + done + "/" + total + " 已通过"
+		}
+	}
+}
+
+// PullsChecksFailed says "CI failed · {failed}/{total} failed"
+// in the language the app shows under cx.
+func PullsChecksFailed(cx *core.Scope, failed string, total string) string {
+	return For(cx).PullsChecksFailed(failed, total)
+}
+
+// PullsChecksFailed is the package's PullsChecksFailed in the language of msgs.
+func (msgs Messages) PullsChecksFailed(failed string, total string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsChecksFailed(failed, total))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsChecksFailed", failed, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsChecksFailed; f != nil {
+					return f(failed, total)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsChecksFailed", failed, total); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsChecksFailed; f != nil {
+					return f(failed, total)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "CI failed · " + msgs.arg(failed) + "/" + msgs.arg(total) + " failed"
+		case "ja":
+			return "CI 失敗 · " + failed + "/" + total + " 失敗"
+		case "zh-Hans":
+			return "CI 失败 · " + failed + "/" + total + " 未通过"
+		}
+	}
+}
+
+// PullsExpand says "Expand"
+// in the language the app shows under cx.
+func PullsExpand(cx *core.Scope) string { return textFor(cx, textPullsExpand) }
+
+// PullsExpand is the package's PullsExpand in the language of msgs.
+func (msgs Messages) PullsExpand() string { return msgs.text(textPullsExpand) }
+
+// PullsCollapse says "Collapse"
+// in the language the app shows under cx.
+func PullsCollapse(cx *core.Scope) string { return textFor(cx, textPullsCollapse) }
+
+// PullsCollapse is the package's PullsCollapse in the language of msgs.
+func (msgs Messages) PullsCollapse() string { return msgs.text(textPullsCollapse) }
+
+// PullsRequestChanges says "Request changes…"
+// in the language the app shows under cx.
+func PullsRequestChanges(cx *core.Scope) string { return textFor(cx, textPullsRequestChanges) }
+
+// PullsRequestChanges is the package's PullsRequestChanges in the language of msgs.
+func (msgs Messages) PullsRequestChanges() string { return msgs.text(textPullsRequestChanges) }
+
+// PullsReviewAgain says "Review again"
+// in the language the app shows under cx.
+func PullsReviewAgain(cx *core.Scope) string { return textFor(cx, textPullsReviewAgain) }
+
+// PullsReviewAgain is the package's PullsReviewAgain in the language of msgs.
+func (msgs Messages) PullsReviewAgain() string { return msgs.text(textPullsReviewAgain) }
+
+// PullsMore says "More…"
+// in the language the app shows under cx.
+func PullsMore(cx *core.Scope) string { return textFor(cx, textPullsMore) }
+
+// PullsMore is the package's PullsMore in the language of msgs.
+func (msgs Messages) PullsMore() string { return msgs.text(textPullsMore) }
+
+// PullsOpenOn says "Open on {forge}"
+// in the language the app shows under cx.
+func PullsOpenOn(cx *core.Scope, forge string) string { return For(cx).PullsOpenOn(forge) }
+
+// PullsOpenOn is the package's PullsOpenOn in the language of msgs.
+func (msgs Messages) PullsOpenOn(forge string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsOpenOn(forge))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsOpenOn", forge); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsOpenOn; f != nil {
+					return f(forge)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsOpenOn", forge); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsOpenOn; f != nil {
+					return f(forge)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Open on " + msgs.arg(forge)
+		case "ja":
+			return forge + " で開く"
+		case "zh-Hans":
+			return "在 " + forge + " 中打开"
+		}
+	}
+}
+
+// PullsCopyLink says "Copy link"
+// in the language the app shows under cx.
+func PullsCopyLink(cx *core.Scope) string { return textFor(cx, textPullsCopyLink) }
+
+// PullsCopyLink is the package's PullsCopyLink in the language of msgs.
+func (msgs Messages) PullsCopyLink() string { return msgs.text(textPullsCopyLink) }
+
+// PullsLinkCopied says "Link copied"
+// in the language the app shows under cx.
+func PullsLinkCopied(cx *core.Scope) string { return textFor(cx, textPullsLinkCopied) }
+
+// PullsLinkCopied is the package's PullsLinkCopied in the language of msgs.
+func (msgs Messages) PullsLinkCopied() string { return msgs.text(textPullsLinkCopied) }
+
+// PullsBlockClosed says "This pull request is no longer open"
+// in the language the app shows under cx.
+func PullsBlockClosed(cx *core.Scope) string { return textFor(cx, textPullsBlockClosed) }
+
+// PullsBlockClosed is the package's PullsBlockClosed in the language of msgs.
+func (msgs Messages) PullsBlockClosed() string { return msgs.text(textPullsBlockClosed) }
+
+// PullsBlockDraft says "Still a draft"
+// in the language the app shows under cx.
+func PullsBlockDraft(cx *core.Scope) string { return textFor(cx, textPullsBlockDraft) }
+
+// PullsBlockDraft is the package's PullsBlockDraft in the language of msgs.
+func (msgs Messages) PullsBlockDraft() string { return msgs.text(textPullsBlockDraft) }
+
+// PullsBlockConflict says "Conflicts with {base}"
+// in the language the app shows under cx.
+func PullsBlockConflict(cx *core.Scope, base string) string { return For(cx).PullsBlockConflict(base) }
+
+// PullsBlockConflict is the package's PullsBlockConflict in the language of msgs.
+func (msgs Messages) PullsBlockConflict(base string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsBlockConflict(base))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsBlockConflict", base); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsBlockConflict; f != nil {
+					return f(base)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsBlockConflict", base); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsBlockConflict; f != nil {
+					return f(base)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Conflicts with " + msgs.arg(base)
+		case "ja":
+			return base + " とコンフリクトしています"
+		case "zh-Hans":
+			return "与 " + base + " 有冲突"
+		}
+	}
+}
+
+// PullsBlockChanges says "Changes were requested"
+// in the language the app shows under cx.
+func PullsBlockChanges(cx *core.Scope) string { return textFor(cx, textPullsBlockChanges) }
+
+// PullsBlockChanges is the package's PullsBlockChanges in the language of msgs.
+func (msgs Messages) PullsBlockChanges() string { return msgs.text(textPullsBlockChanges) }
+
+// PullsBlockReview says "Needs an approving review"
+// in the language the app shows under cx.
+func PullsBlockReview(cx *core.Scope) string { return textFor(cx, textPullsBlockReview) }
+
+// PullsBlockReview is the package's PullsBlockReview in the language of msgs.
+func (msgs Messages) PullsBlockReview() string { return msgs.text(textPullsBlockReview) }
+
+// PullsBlockChecks says "CI checks failed"
+// in the language the app shows under cx.
+func PullsBlockChecks(cx *core.Scope) string { return textFor(cx, textPullsBlockChecks) }
+
+// PullsBlockChecks is the package's PullsBlockChecks in the language of msgs.
+func (msgs Messages) PullsBlockChecks() string { return msgs.text(textPullsBlockChecks) }
+
+// PullsBlockBehind says "Behind {base}: update the branch first"
+// in the language the app shows under cx.
+func PullsBlockBehind(cx *core.Scope, base string) string { return For(cx).PullsBlockBehind(base) }
+
+// PullsBlockBehind is the package's PullsBlockBehind in the language of msgs.
+func (msgs Messages) PullsBlockBehind(base string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsBlockBehind(base))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsBlockBehind", base); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsBlockBehind; f != nil {
+					return f(base)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsBlockBehind", base); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsBlockBehind; f != nil {
+					return f(base)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Behind " + msgs.arg(base) + ": update the branch first"
+		case "ja":
+			return base + " より遅れています。先にブランチを更新してください"
+		case "zh-Hans":
+			return "落后于 " + base + "，请先更新分支"
+		}
+	}
+}
+
+// PullsBlockForge says "{forge} does not allow the merge yet"
+// in the language the app shows under cx.
+func PullsBlockForge(cx *core.Scope, forge string) string { return For(cx).PullsBlockForge(forge) }
+
+// PullsBlockForge is the package's PullsBlockForge in the language of msgs.
+func (msgs Messages) PullsBlockForge(forge string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsBlockForge(forge))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsBlockForge", forge); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsBlockForge; f != nil {
+					return f(forge)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsBlockForge", forge); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsBlockForge; f != nil {
+					return f(forge)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(forge) + " does not allow the merge yet"
+		case "ja":
+			return forge + " がまだマージを許可していません"
+		case "zh-Hans":
+			return forge + " 暂不允许合并"
+		}
+	}
+}
+
+// PullsBlockUnknown says "{forge} still works out whether it merges"
+// in the language the app shows under cx.
+func PullsBlockUnknown(cx *core.Scope, forge string) string { return For(cx).PullsBlockUnknown(forge) }
+
+// PullsBlockUnknown is the package's PullsBlockUnknown in the language of msgs.
+func (msgs Messages) PullsBlockUnknown(forge string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsBlockUnknown(forge))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsBlockUnknown", forge); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsBlockUnknown; f != nil {
+					return f(forge)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsBlockUnknown", forge); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsBlockUnknown; f != nil {
+					return f(forge)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(forge) + " still works out whether it merges"
+		case "ja":
+			return forge + " がマージできるか確認中です"
+		case "zh-Hans":
+			return forge + " 仍在计算能否合并"
+		}
+	}
+}
+
+// PullsMergeTitle says "Merge {ref}?"
+// in the language the app shows under cx.
+func PullsMergeTitle(cx *core.Scope, ref string) string { return For(cx).PullsMergeTitle(ref) }
+
+// PullsMergeTitle is the package's PullsMergeTitle in the language of msgs.
+func (msgs Messages) PullsMergeTitle(ref string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsMergeTitle(ref))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsMergeTitle", ref); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsMergeTitle; f != nil {
+					return f(ref)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsMergeTitle", ref); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsMergeTitle; f != nil {
+					return f(ref)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Merge " + msgs.arg(ref) + "?"
+		case "ja":
+			return ref + " をマージしますか？"
+		case "zh-Hans":
+			return "合并 " + ref + "？"
+		}
+	}
+}
+
+// PullsMergeText says "“{title}” goes into {base} ({method})."
+// in the language the app shows under cx.
+func PullsMergeText(cx *core.Scope, title string, base string, method string) string {
+	return For(cx).PullsMergeText(title, base, method)
+}
+
+// PullsMergeText is the package's PullsMergeText in the language of msgs.
+func (msgs Messages) PullsMergeText(title string, base string, method string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsMergeText(title, base, method))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsMergeText", title, base, method); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsMergeText; f != nil {
+					return f(title, base, method)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsMergeText", title, base, method); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsMergeText; f != nil {
+					return f(title, base, method)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "“" + msgs.arg(title) + "” goes into " + msgs.arg(base) + " (" + msgs.arg(method) + ")."
+		case "ja":
+			return "「" + title + "」を " + base + " に取り込みます（" + method + "）。"
+		case "zh-Hans":
+			return "“" + title + "” 将合入 " + base + "（" + method + "）。"
+		}
+	}
+}
+
+// PullsMergePending says "{count, plural, one {# CI check has not finished.} other {# CI checks have not finished.}}"
+// in the language the app shows under cx.
+func PullsMergePending(cx *core.Scope, count int) string { return For(cx).PullsMergePending(count) }
+
+// PullsMergePending is the package's PullsMergePending in the language of msgs.
+func (msgs Messages) PullsMergePending(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsMergePending(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsMergePending", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsMergePending; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsMergePending", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsMergePending; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" CI check has not finished.")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" CI checks have not finished.")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件の CI チェックがまだ終わっていません。")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("还有 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 项 CI 检查未完成。")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PullsMerged says "#{number} is merged"
+// in the language the app shows under cx.
+func PullsMerged(cx *core.Scope, number string) string { return For(cx).PullsMerged(number) }
+
+// PullsMerged is the package's PullsMerged in the language of msgs.
+func (msgs Messages) PullsMerged(number string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsMerged(number))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsMerged", number); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsMerged; f != nil {
+					return f(number)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsMerged", number); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsMerged; f != nil {
+					return f(number)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "#" + msgs.arg(number) + " is merged"
+		case "ja":
+			return "#" + number + " をマージしました"
+		case "zh-Hans":
+			return "#" + number + " 已合并"
+		}
+	}
+}
+
+// PullsRequestTitle says "Request changes on {ref}"
+// in the language the app shows under cx.
+func PullsRequestTitle(cx *core.Scope, ref string) string { return For(cx).PullsRequestTitle(ref) }
+
+// PullsRequestTitle is the package's PullsRequestTitle in the language of msgs.
+func (msgs Messages) PullsRequestTitle(ref string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsRequestTitle(ref))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsRequestTitle", ref); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsRequestTitle; f != nil {
+					return f(ref)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsRequestTitle", ref); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsRequestTitle; f != nil {
+					return f(ref)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Request changes on " + msgs.arg(ref)
+		case "ja":
+			return ref + " に変更を要求"
+		case "zh-Hans":
+			return "打回 " + ref
+		}
+	}
+}
+
+// PullsRequestHint says "What has to change?"
+// in the language the app shows under cx.
+func PullsRequestHint(cx *core.Scope) string { return textFor(cx, textPullsRequestHint) }
+
+// PullsRequestHint is the package's PullsRequestHint in the language of msgs.
+func (msgs Messages) PullsRequestHint() string { return msgs.text(textPullsRequestHint) }
+
+// PullsRequestSend says "Request changes"
+// in the language the app shows under cx.
+func PullsRequestSend(cx *core.Scope) string { return textFor(cx, textPullsRequestSend) }
+
+// PullsRequestSend is the package's PullsRequestSend in the language of msgs.
+func (msgs Messages) PullsRequestSend() string { return msgs.text(textPullsRequestSend) }
+
+// PullsRequestDetail says "The review is posted on {forge} under your account."
+// in the language the app shows under cx.
+func PullsRequestDetail(cx *core.Scope, forge string) string {
+	return For(cx).PullsRequestDetail(forge)
+}
+
+// PullsRequestDetail is the package's PullsRequestDetail in the language of msgs.
+func (msgs Messages) PullsRequestDetail(forge string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsRequestDetail(forge))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsRequestDetail", forge); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsRequestDetail; f != nil {
+					return f(forge)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsRequestDetail", forge); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsRequestDetail; f != nil {
+					return f(forge)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The review is posted on " + msgs.arg(forge) + " under your account."
+		case "ja":
+			return "レビューはあなたのアカウントで " + forge + " に投稿されます。"
+		case "zh-Hans":
+			return "评审会以你的账号发布到 " + forge + "。"
+		}
+	}
+}
+
+// PullsApproveTitle says "Approve {ref}?"
+// in the language the app shows under cx.
+func PullsApproveTitle(cx *core.Scope, ref string) string { return For(cx).PullsApproveTitle(ref) }
+
+// PullsApproveTitle is the package's PullsApproveTitle in the language of msgs.
+func (msgs Messages) PullsApproveTitle(ref string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsApproveTitle(ref))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsApproveTitle", ref); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsApproveTitle; f != nil {
+					return f(ref)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsApproveTitle", ref); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsApproveTitle; f != nil {
+					return f(ref)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Approve " + msgs.arg(ref) + "?"
+		case "ja":
+			return ref + " を承認しますか？"
+		case "zh-Hans":
+			return "批准 " + ref + "？"
+		}
+	}
+}
+
+// PullsReviewStarted says "The review has started"
+// in the language the app shows under cx.
+func PullsReviewStarted(cx *core.Scope) string { return textFor(cx, textPullsReviewStarted) }
+
+// PullsReviewStarted is the package's PullsReviewStarted in the language of msgs.
+func (msgs Messages) PullsReviewStarted() string { return msgs.text(textPullsReviewStarted) }
+
+// PullsReviewTask says "Review pull request #{number} “{title}”: {url}\nCheck correctness, regressions and missing tests, and report what you find. Do not merge it."
+// in the language the app shows under cx.
+func PullsReviewTask(cx *core.Scope, number string, title string, url string) string {
+	return For(cx).PullsReviewTask(number, title, url)
+}
+
+// PullsReviewTask is the package's PullsReviewTask in the language of msgs.
+func (msgs Messages) PullsReviewTask(number string, title string, url string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsReviewTask(number, title, url))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsReviewTask", number, title, url); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsReviewTask; f != nil {
+					return f(number, title, url)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsReviewTask", number, title, url); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsReviewTask; f != nil {
+					return f(number, title, url)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Review pull request #" + msgs.arg(number) + " “" + msgs.arg(title) + "”: " + msgs.arg(url) + "\nCheck correctness, regressions and missing tests, and report what you find. Do not merge it."
+		case "ja":
+			return "プルリクエスト #" + number + "「" + title + "」をレビューしてください: " + url + "\n正しさ、リグレッション、不足しているテストを確認し、見つけたことを報告してください。マージはしないでください。"
+		case "zh-Hans":
+			return "审查 Pull Request #" + number + "“" + title + "”：" + url + "\n检查正确性、回归和缺失的测试，并报告发现的问题。不要合并。"
+		}
+	}
+}
+
+// OverviewMainChat says "Main chat"
+// in the language the app shows under cx.
+func OverviewMainChat(cx *core.Scope) string { return textFor(cx, textOverviewMainChat) }
+
+// OverviewMainChat is the package's OverviewMainChat in the language of msgs.
+func (msgs Messages) OverviewMainChat() string { return msgs.text(textOverviewMainChat) }
+
+// OverviewToDecide says "{count, plural, one {# to decide} other {# to decide}}"
+// in the language the app shows under cx.
+func OverviewToDecide(cx *core.Scope, count int) string { return For(cx).OverviewToDecide(count) }
+
+// OverviewToDecide is the package's OverviewToDecide in the language of msgs.
+func (msgs Messages) OverviewToDecide(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OverviewToDecide(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "overviewToDecide", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].OverviewToDecide; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "overviewToDecide", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].OverviewToDecide; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" to decide")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" to decide")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("判断待ち ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 待决定")
+			}
+			return b.String()
+		}
+	}
+}
+
+// OverviewDecisions says "Decisions for you"
+// in the language the app shows under cx.
+func OverviewDecisions(cx *core.Scope) string { return textFor(cx, textOverviewDecisions) }
+
+// OverviewDecisions is the package's OverviewDecisions in the language of msgs.
+func (msgs Messages) OverviewDecisions() string { return msgs.text(textOverviewDecisions) }
+
+// OverviewRunning says "Running"
+// in the language the app shows under cx.
+func OverviewRunning(cx *core.Scope) string { return textFor(cx, textOverviewRunning) }
+
+// OverviewRunning is the package's OverviewRunning in the language of msgs.
+func (msgs Messages) OverviewRunning() string { return msgs.text(textOverviewRunning) }
+
+// OverviewMachines says "Machines"
+// in the language the app shows under cx.
+func OverviewMachines(cx *core.Scope) string { return textFor(cx, textOverviewMachines) }
+
+// OverviewMachines is the package's OverviewMachines in the language of msgs.
+func (msgs Messages) OverviewMachines() string { return msgs.text(textOverviewMachines) }
+
+// OverviewRunningCount says "{count, plural, one {# running} other {# running}}"
+// in the language the app shows under cx.
+func OverviewRunningCount(cx *core.Scope, count int) string {
+	return For(cx).OverviewRunningCount(count)
+}
+
+// OverviewRunningCount is the package's OverviewRunningCount in the language of msgs.
+func (msgs Messages) OverviewRunningCount(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OverviewRunningCount(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "overviewRunningCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].OverviewRunningCount; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "overviewRunningCount", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].OverviewRunningCount; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" running")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" running")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件実行中")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 运行中")
+			}
+			return b.String()
+		}
+	}
+}
+
+// OverviewOther says "Other"
+// in the language the app shows under cx.
+func OverviewOther(cx *core.Scope) string { return textFor(cx, textOverviewOther) }
+
+// OverviewOther is the package's OverviewOther in the language of msgs.
+func (msgs Messages) OverviewOther() string { return msgs.text(textOverviewOther) }
+
+// OverviewAllTasks says "All tasks"
+// in the language the app shows under cx.
+func OverviewAllTasks(cx *core.Scope) string { return textFor(cx, textOverviewAllTasks) }
+
+// OverviewAllTasks is the package's OverviewAllTasks in the language of msgs.
+func (msgs Messages) OverviewAllTasks() string { return msgs.text(textOverviewAllTasks) }
+
+// OverviewBack says "Back to the overview"
+// in the language the app shows under cx.
+func OverviewBack(cx *core.Scope) string { return textFor(cx, textOverviewBack) }
+
+// OverviewBack is the package's OverviewBack in the language of msgs.
+func (msgs Messages) OverviewBack() string { return msgs.text(textOverviewBack) }
+
+// OverviewQueued says "{count, plural, one {Queued #} other {Queued #}}"
+// in the language the app shows under cx.
+func OverviewQueued(cx *core.Scope, count int) string { return For(cx).OverviewQueued(count) }
+
+// OverviewQueued is the package's OverviewQueued in the language of msgs.
+func (msgs Messages) OverviewQueued(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OverviewQueued(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "overviewQueued", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].OverviewQueued; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "overviewQueued", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].OverviewQueued; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Queued ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+			default:
+				b.WriteString("Queued ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("待機中 ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("排队 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+			}
+			return b.String()
+		}
+	}
+}
+
+// OverviewShowAll says "{count, plural, one {# more} other {# more}}"
+// in the language the app shows under cx.
+func OverviewShowAll(cx *core.Scope, count int) string { return For(cx).OverviewShowAll(count) }
+
+// OverviewShowAll is the package's OverviewShowAll in the language of msgs.
+func (msgs Messages) OverviewShowAll(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OverviewShowAll(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "overviewShowAll", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].OverviewShowAll; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "overviewShowAll", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].OverviewShowAll; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("ほか ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("还有 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个")
+			}
+			return b.String()
+		}
+	}
+}
+
+// PhUsageAllComputers says "All computers"
+// in the language the app shows under cx.
+func PhUsageAllComputers(cx *core.Scope) string { return textFor(cx, textPhUsageAllComputers) }
+
+// PhUsageAllComputers is the package's PhUsageAllComputers in the language of msgs.
+func (msgs Messages) PhUsageAllComputers() string { return msgs.text(textPhUsageAllComputers) }
+
+// PhUsageUnread says "Without {computers}, not answering."
+// in the language the app shows under cx.
+func PhUsageUnread(cx *core.Scope, computers string) string { return For(cx).PhUsageUnread(computers) }
+
+// PhUsageUnread is the package's PhUsageUnread in the language of msgs.
+func (msgs Messages) PhUsageUnread(computers string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhUsageUnread(computers))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phUsageUnread", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhUsageUnread; f != nil {
+					return f(computers)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phUsageUnread", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhUsageUnread; f != nil {
+					return f(computers)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Without " + msgs.arg(computers) + ", not answering."
+		case "ja":
+			return computers + "は応答がないため含まれていません。"
+		case "zh-Hans":
+			return "不含没有响应的 " + computers + "。"
+		}
+	}
+}
+
+// PhUsageSignedOut says "Not signed in on any computer"
+// in the language the app shows under cx.
+func PhUsageSignedOut(cx *core.Scope) string { return textFor(cx, textPhUsageSignedOut) }
+
+// PhUsageSignedOut is the package's PhUsageSignedOut in the language of msgs.
+func (msgs Messages) PhUsageSignedOut() string { return msgs.text(textPhUsageSignedOut) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

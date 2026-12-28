@@ -67,6 +67,8 @@ type hostRoute struct {
 	credential string
 	// limit is what the owner of the route may do, here and there.
 	limit sessionPermissions
+	// limited says that the hello has to limit the session.
+	limited bool
 	// out carries owner frames to the destination in arrival order; one writer goroutine drains it.
 	out chan protocol.HostRouteFrame
 }
@@ -144,7 +146,7 @@ func (d *Daemon) startConnectedHosts() {
 	d.sessions.SetHostID(d.cfgMgr.ServerID())
 	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
 	d.mcp.SetPlacer(func(ctx context.Context, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
-		req.CreatedBy = protocol.ProvenanceMCPSession
+		req.CreatedBy, req.OpenRepos = protocol.ProvenanceMCPSession, true
 		return d.placeWorkspace(ctx, nil, req)
 	})
 	d.sessions.SetRemoteSessions(mcpRemoteHosts{d: d})
@@ -160,6 +162,9 @@ type mcpRemoteHosts struct{ d *Daemon }
 func (m mcpRemoteHosts) ListHosts() ([]protocol.ConnectedHost, error) { return m.d.listHosts() }
 func (m mcpRemoteHosts) IsLocal(serverID string) bool                 { return m.d.conn.links.IsLocal(serverID) }
 func (m mcpRemoteHosts) Call(ctx context.Context, serverID, msgType string, req, out any) error {
+	if h, ok := m.d.conn.links.Resolve(serverID); ok {
+		m.d.openReposOf(ctx, h.ID, msgType, req)
+	}
 	return m.d.conn.links.Call(ctx, serverID, msgType, req, out)
 }
 func (m mcpRemoteHosts) ImportProject(ctx context.Context, serverID, remoteURL string) (string, error) {
@@ -633,7 +638,7 @@ func (d *Daemon) openRoute(ctx context.Context, owner *wsClient, req protocol.Ho
 		return protocol.HostRouteOpenResponse{}, err
 	}
 	rctx, cancel := context.WithCancel(context.Background())
-	rt := &hostRoute{id: "route-" + uuid.NewString()[:12], hostID: h.ID, owner: owner, transport: transport, ctx: rctx, cancel: cancel, credential: h.AuthToken, limit: limit, out: make(chan protocol.HostRouteFrame, routeOutboundFrames)}
+	rt := &hostRoute{id: "route-" + uuid.NewString()[:12], hostID: h.ID, owner: owner, transport: transport, ctx: rctx, cancel: cancel, credential: h.AuthToken, limit: limit, limited: req.Limited, out: make(chan protocol.HostRouteFrame, routeOutboundFrames)}
 	d.conn.routesMu.Lock()
 	d.conn.routes[rt.id] = rt
 	d.conn.routesMu.Unlock()
@@ -725,7 +730,7 @@ func (d *Daemon) enqueueRouteFrame(owner *wsClient, sm protocol.SessionMessage) 
 
 // writeRoute drains a route's outbound queue in order; a failed write closes the transport, which ends pumpRoute and reports hub.route.closed.
 func (d *Daemon) writeRoute(rt *hostRoute) {
-	hello := true
+	hello, openRepos := true, false
 	for {
 		select {
 		case <-rt.ctx.Done():
@@ -740,10 +745,16 @@ func (d *Daemon) writeRoute(rt *hostRoute) {
 				}
 				f.Text = text
 			}
+			if hello && !f.IsBin && d.cloud.OwnsHost(rt.hostID) {
+				openRepos = helloMayStartWork(f.Text, rt.limit, rt.limited)
+			}
 			if hello && !f.IsBin {
 				f.Text = withLinkCredential(f.Text, rt.credential)
 			}
 			hello = false
+			if openRepos && !f.IsBin {
+				d.openReposOfFrame(rt.ctx, rt.hostID, f.Text)
+			}
 			wctx, cancel := context.WithTimeout(rt.ctx, 15*time.Second)
 			var err error
 			if f.IsBin {

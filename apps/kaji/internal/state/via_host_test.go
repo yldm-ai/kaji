@@ -3,6 +3,7 @@
 package state
 
 import (
+	"cmp"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -108,6 +109,15 @@ func TestAPhoneOpensTheFleetThroughOneComputer(t *testing.T) {
 			t.Errorf("the phone has %+v there", access)
 		}
 		app.WaitUntil(30*time.Second, whole)
+		// The list of computers holds the fleet from everywhere, each computer once.
+		app.WaitUntil(30*time.Second, func() bool {
+			servers := map[string]bool{}
+			all := core.Untracked(phone.Scope, phone.Computers)
+			for _, h := range all {
+				servers[cmp.Or(h.ServerID, h.ID)] = true
+			}
+			return len(all) == 3 && servers[entry.ServerID()] && servers[others[0]] && servers[others[1]] && len(core.Untracked(phone.Scope, phone.Nodes.List)) == 3
+		})
 	}
 	if len(phone.Hosts.GetUntracked()) != 1 || phone.lastHost.GetUntracked() != saved {
 		t.Errorf("the phone saved %+v", phone.Hosts.GetUntracked())
@@ -125,10 +135,15 @@ func TestAPhoneOpensTheFleetThroughOneComputer(t *testing.T) {
 	})
 	app.WaitUntil(30*time.Second, func() bool { return phone.SelectedSessionID.GetUntracked() == sessions[others[0]] })
 	app.WaitUntil(30*time.Second, whole)
-	app.Post(func() {
+	// Only a phone that has read the linked computers can refuse one, and it reads them again now and then.
+	app.WaitUntil(30*time.Second, func() bool {
+		if phone.ConnStatus.GetUntracked() != "connected" || phone.HubHosts.GetUntracked() == nil {
+			return false
+		}
 		if e, _ := shown(others[1]); list.Open(SessionEntry{ServerID: "kaji-unknown", ID: e.ID}) {
 			t.Error("a computer that nobody leads to is opened")
 		}
+		return true
 	})
 	app.Settle()
 }
@@ -138,11 +153,12 @@ func TestAPhoneKeepsTheFleetWithoutItsComputer(t *testing.T) {
 	for name, linked := range map[string]bool{"on the computer itself": false, "on another one": true} {
 		t.Run(name, func(t *testing.T) {
 			entry, owner := startFleetDaemon(t)
-			sessions := map[string]string{} // by serverId
+			sessions := map[string]string{}   // by serverId
+			workspaces := map[string]string{} // by serverId
 			var shows string
 			for _, name := range []string{"Studio", "Build box"} {
 				d, own := startFleetDaemon(t)
-				_, sessions[d.ServerID()] = startTalk(t, own)
+				workspaces[d.ServerID()], sessions[d.ServerID()] = startTalk(t, own)
 				if _, err := owner.AddHubHost(t.Context(), protocol.ConnectedHost{Name: name, URL: d.WSURL()}); err != nil {
 					t.Fatal(err)
 				}
@@ -200,6 +216,22 @@ func TestAPhoneKeepsTheFleetWithoutItsComputer(t *testing.T) {
 				t.Errorf("the phone saved %+v", saved)
 			}
 
+			// Each computer is listed once, also the one that the phone entered by, and a press on what waits there leads to it.
+			app.WaitUntil(20*time.Second, func() bool { return len(core.Untracked(phone.Scope, phone.Computers)) == 3 })
+			app.Post(func() {
+				for _, h := range core.Untracked(phone.Scope, phone.RemoteHosts) {
+					if ws := workspaces[h.ServerID]; ws != "" {
+						phone.OpenRemoteAttention(h.ID, ws)
+						return
+					}
+				}
+				t.Error("the phone lists no other computer")
+			})
+			app.WaitUntil(30*time.Second, func() bool {
+				now := phone.ServerInfo.GetUntracked().ServerID
+				return phone.ConnStatus.GetUntracked() == "connected" && now != there && sessions[now] != "" && phone.SelectedWorkspaceID.GetUntracked() == workspaces[now]
+			})
+
 			// Without the pairing there is no way in any more.
 			app.Post(func() { phone.RemoveHost(entry.ServerID()) })
 			app.WaitUntil(10*time.Second, func() bool {
@@ -207,4 +239,76 @@ func TestAPhoneKeepsTheFleetWithoutItsComputer(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A cloud node is linked to no other computer. The phone that shows one still lists and opens the sessions of all, through the computer it is paired with.
+func TestAPhoneGoesOnFromACloudNode(t *testing.T) {
+	entry, owner := startFleetDaemon(t)
+	_, first := startTalk(t, owner)
+	sessions := map[string]string{entry.ServerID(): first} // by serverId
+	var others []string
+	for _, h := range []protocol.ConnectedHost{{Name: "Studio"}, {ID: "cloud-1", Name: "Node"}} {
+		d, own := startFleetDaemon(t)
+		_, sessions[d.ServerID()] = startTalk(t, own)
+		others = append(others, d.ServerID())
+		h.URL = d.WSURL()
+		if _, err := owner.AddHubHost(t.Context(), h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	studio, node := others[0], others[1]
+	inv, err := entry.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone, app := startPairingPhone(t)
+	var list *SessionList
+	app.Post(func() {
+		MountTestPages(phone)
+		phone.WatchPendingSessionLinks(phone.Scope)
+		_ = phone.AddHostFromPairing(inv.Link, "Laptop")
+		list = NewSessionList(phone.Scope, phone, func() bool { return true })
+	})
+	shown := func(server string) (SessionEntry, bool) {
+		all := list.Entries.GetUntracked()
+		i := slices.IndexFunc(all, func(e SessionEntry) bool { return e.ServerID == server && e.ID == sessions[server] })
+		if i < 0 {
+			return SessionEntry{}, false
+		}
+		return all[i], all[i].Known && !all[i].Offline
+	}
+	// From the entry to the node, on to the Studio, back to the node and to the entry.
+	for _, server := range []string{node, studio, node, entry.ServerID()} {
+		app.WaitUntil(30*time.Second, func() bool {
+			for server := range sessions {
+				if _, ok := shown(server); !ok {
+					return false
+				}
+			}
+			return len(core.Untracked(phone.Scope, phone.Computers)) == 3 && len(core.Untracked(phone.Scope, phone.Nodes.List)) == 3
+		})
+		app.Post(func() {
+			if e, _ := shown(server); !list.Open(e) {
+				t.Errorf("%s is not opened", e.HostName)
+			}
+		})
+		app.WaitUntil(30*time.Second, func() bool {
+			return phone.ConnStatus.GetUntracked() == "connected" && phone.ServerInfo.GetUntracked().ServerID == server && phone.SelectedSessionID.GetUntracked() == sessions[server]
+		})
+		if server != node {
+			continue
+		}
+		app.WaitUntil(30*time.Second, func() bool {
+			return phone.HubHosts.GetUntracked() != nil && len(core.Untracked(phone.Scope, phone.linkedHosts)) > 0
+		})
+		if own := phone.HubHosts.GetUntracked(); len(own) != 0 {
+			t.Errorf("the node is linked to %+v", own)
+		}
+		for _, n := range core.Untracked(phone.Scope, phone.Nodes.List) {
+			if by := core.Untracked(phone.Scope, func() string { return phone.LinkedBy(n) }); n.ServerID == studio && by != "Laptop" {
+				t.Errorf("%s is linked by %q", n.Name, by)
+			}
+		}
+	}
+	app.Settle()
 }

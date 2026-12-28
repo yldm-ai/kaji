@@ -110,12 +110,28 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 
 // launchLocalDaemon adopts or starts the local daemon, returning its WebSocket URL. With resolveEnv it also reads the login-shell environment, which takes as long as the user's shell needs to start: a daemon that is started waits for it, one that runs already is connected to at once. It runs off the engine goroutine.
 func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
+	done, err := s.daemonStart()
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	var env func()
 	if resolveEnv && shellenv.NeedsResolve() {
-		env = sync.OnceFunc(func() { shellenv.Apply(slog.Default()) })
+		resolve := sync.OnceFunc(func() { shellenv.Apply(slog.Default()) })
+		env = func() {
+			resolved := make(chan struct{})
+			go func() {
+				resolve()
+				close(resolved)
+			}()
+			select {
+			case <-resolved:
+			case <-s.quit:
+			}
+		}
 	}
 	lc := s.Lifecycle
-	keep, manage, own := lc.prefs()
+	_, manage, own := lc.prefs()
 	ld, err := localdaemon.Launch(localdaemon.LaunchOptions{
 		Home:          s.opts.LocalHomeDir,
 		Listen:        s.opts.LocalListenAddr,
@@ -125,13 +141,17 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		AppVersion:    localdaemon.BundledVersion(),
 		Studio:        s.opts.StudioApp,
 		Environment:   env,
+		Quit:          s.quit,
 	})
 	if env != nil {
 		go env()
 	}
 	if err != nil {
+		s.noteLateDaemon(err)
 		return "", err
 	}
+	// Read only now, since the user may have chosen while the daemon started.
+	keep, _, _ := lc.prefs()
 	ld.SetKeepRunning(keep)
 	if s.opts.StudioApp {
 		if err := localdaemon.LinkStage(ld); err != nil {
@@ -149,6 +169,7 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 	}
 	previous := s.localDaemon
 	s.localDaemon = ld
+	s.endLate = nil
 	s.mu.Unlock()
 	previous.Detach()
 	mode, pid, pending := string(ld.Mode()), ld.PID(), ld.PendingUpdate()
@@ -166,6 +187,63 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		}
 	})
 	return ld.WSURL(), nil
+}
+
+// daemonStart announces that the daemon is started or replaced until done is called. shutdown waits for that, so that no daemon comes up after the app has gone, which would then run without anyone to stop it. An app that has quit starts none.
+func (s *AppState) daemonStart() (done func(), err error) {
+	s.starts.RLock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		s.starts.RUnlock()
+		return nil, context.Canceled
+	}
+	return s.starts.RUnlock, nil
+}
+
+// quitStartWait bounds how long quitting waits for a daemon that is being started or replaced.
+const quitStartWait = 10 * time.Second
+
+// endDaemonStarts gives up the daemon that is being started or replaced and waits until its process has gone.
+func (s *AppState) endDaemonStarts() {
+	close(s.quit)
+	for deadline := time.Now().Add(quitStartWait); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if s.starts.TryLock() {
+			s.starts.Unlock()
+			return
+		}
+	}
+	slog.Warn("quit while the local daemon was still being started")
+}
+
+// noteLateDaemon remembers a daemon that err says is still starting, for endLateDaemons.
+func (s *AppState) noteLateDaemon(err error) {
+	if end := localdaemon.LateDaemon(err, s.opts.LocalHomeDir, s.opts.StudioApp); end != nil {
+		s.mu.Lock()
+		s.endLate = append(s.endLate, end)
+		s.mu.Unlock()
+	}
+}
+
+// endLateDaemons ends the daemons whose start took too long, so that the app got no handle to stop them with.
+func (s *AppState) endLateDaemons() {
+	s.mu.Lock()
+	late := s.endLate
+	s.endLate = nil
+	s.mu.Unlock()
+	for _, end := range late {
+		end()
+	}
+}
+
+// replaceDaemon runs replace, which replaces the local daemon, such that the daemon ends with the app also meanwhile.
+func (s *AppState) replaceDaemon(replace func() (localdaemon.ReplaceResult, error)) (localdaemon.ReplaceResult, error) {
+	done, err := s.daemonStart()
+	if err != nil {
+		return localdaemon.ReplaceResult{}, err
+	}
+	defer done()
+	return replace()
 }
 
 func (s *AppState) localHandle() *localdaemon.Handle {
@@ -593,9 +671,7 @@ func (s *AppState) WatchPendingSessionLinks(cx *core.Scope) {
 	})
 }
 
-// --- Open project routing (Finder, Open With, `kaji open`, argv) ---
-
-// OpenProjectPath selects the workspace for dir, creating one when none matches. A file path opens its directory.
+// OpenProjectPath selects the workspace for dir, a folder of the active host, creating one when none matches.
 func (s *AppState) OpenProjectPath(dir string) {
 	go func() {
 		cl := s.WaitClient(15 * time.Second)

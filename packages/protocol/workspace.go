@@ -41,6 +41,23 @@ type Project struct {
 	// ShipMode is how Ship delivers this project's work when its repository's kaji.yaml declares no ship section; empty means branch_pr. ShipPrompt names the saved prompt a custom mode runs.
 	ShipMode   ShipMode `json:"shipMode,omitempty"`
 	ShipPrompt string   `json:"shipPrompt,omitempty"`
+	// Agent is what new sessions of the project start with where nothing else is chosen; without one they start with what was used last on the host.
+	Agent ProjectAgent `json:"agent,omitzero"`
+}
+
+// ProjectAgent is an agent and one of its models. Without a model the agent runs the one used last with it.
+type ProjectAgent struct {
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+}
+
+// Clean is a without blanks around its names, and nothing without an agent, whose model says nothing on its own.
+func (a ProjectAgent) Clean() ProjectAgent {
+	a.Provider, a.Model = strings.TrimSpace(a.Provider), strings.TrimSpace(a.Model)
+	if a.Provider == "" {
+		return ProjectAgent{}
+	}
+	return a
 }
 
 // WorkspaceLabel is a host-local colored tag assigned to workspaces.
@@ -107,6 +124,8 @@ type Workspace struct {
 	UntrustedSource *UntrustedWorkspaceSource `json:"untrustedSource,omitempty"`
 	// SnoozedUntil is when a snoozed workspace returns to the inbox (SnoozeIndefinite for until woken); nil when it is not snoozed.
 	SnoozedUntil *time.Time `json:"snoozedUntil,omitempty"`
+	// DoneMark is the state of the workspace's sessions, as a DoneStamp, at which the user marked the workspace as done; empty when it is not marked. Clients show the workspace as done while its sessions are still at that state, so new work takes the mark away by itself.
+	DoneMark string `json:"doneMark,omitempty"`
 	// Comment is the workspace's live status note, typically a session's checkpoint ("reproduced the auth failure; testing the credential-chain fix"); CommentUpdatedAt is when it last changed.
 	Comment          string     `json:"comment,omitempty"`
 	CommentUpdatedAt *time.Time `json:"commentUpdatedAt,omitempty"`
@@ -122,6 +141,9 @@ type Workspace struct {
 	MutedUntil *time.Time `json:"mutedUntil,omitempty"`
 	// Color tints the workspace's sidebar row and header with a palette token (ColorTokens); empty falls back to the project's IconColor.
 	Color string `json:"color,omitempty"`
+	// Topic is what the workspace is about, empty for none. TopicSource says who sorted it (see WorkspaceTopicSetRequest): the user, whose choice stays, or the metadata model; it is empty while nobody did.
+	Topic       string      `json:"topic,omitempty"`
+	TopicSource TitleSource `json:"topicSource,omitempty"`
 }
 
 // OwnsWorktree reports whether Kaji made the folder of the workspace for it, as a worktree or as a folder of worktrees, so that it can go when the workspace is archived.
@@ -159,6 +181,12 @@ type CheckoutStatus struct {
 	// ConflictFiles are the unmerged paths of a merge, rebase or cherry-pick paused in this checkout, and Operation is that operation ("" when git left no marker, e.g. a conflicted stash pop).
 	ConflictFiles []string     `json:"conflictFiles,omitempty"`
 	Operation     GitOperation `json:"operation,omitempty"`
+}
+
+// CheckoutStatusEvent is the payload of MsgCheckoutStatusEvent.
+type CheckoutStatusEvent struct {
+	Cwd    string         `json:"cwd"`
+	Status CheckoutStatus `json:"status"`
 }
 
 // CheckoutDiffMode selects what a diff compares against.
@@ -277,6 +305,12 @@ type PullRequestInfo struct {
 	Forge string `json:"forge,omitempty"`
 	// ProjectPath is the owner/name (or GitLab group/subgroup/name) path that owns the change request number.
 	ProjectPath string `json:"projectPath,omitempty"`
+	// ReviewDecision is the forge's verdict over all reviews: "approved", "changes_requested" or "review_required"; empty where no review is asked for and from forges and daemons that do not say.
+	ReviewDecision string `json:"reviewDecision,omitempty"`
+	// Additions, Deletions and ChangedFiles are the size of the change, all 0 from forges and daemons that do not say.
+	Additions    int `json:"additions,omitempty"`
+	Deletions    int `json:"deletions,omitempty"`
+	ChangedFiles int `json:"changedFiles,omitempty"`
 }
 
 // FileEntry describes a file or directory inside a workspace.
@@ -441,10 +475,11 @@ type Schedule struct {
 	// Isolation controls where new-session runs execute: "" reuses WorkspaceID/Cwd, "local" or "worktree" create a workspace per run.
 	Isolation string `json:"isolation,omitempty"`
 	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends.
-	ArchiveOnFinish bool       `json:"archiveOnFinish,omitempty"`
-	MaxRuns         int        `json:"maxRuns,omitempty"`
-	ExpiresAt       *time.Time `json:"expiresAt,omitempty"`
-	RunCount        int        `json:"runCount,omitempty"`
+	ArchiveOnFinish bool `json:"archiveOnFinish,omitempty"`
+	// MaxRuns completes the schedule once RunCount reaches it; 0 is no limit. A run the user starts by hand does not count.
+	MaxRuns   int        `json:"maxRuns,omitempty"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	RunCount  int        `json:"runCount,omitempty"`
 	// Until is a condition in the user's words: every run's session checks it, and the schedule completes after the run that reports it holds. It needs a daemon with ServerFeatures.Loops.
 	Until string `json:"until,omitempty"`
 	// Completed is terminal: set when MaxRuns or ExpiresAt is reached, Until holds or the target session is gone.
@@ -630,18 +665,20 @@ type DaemonConfig struct {
 	MergedCleanupVersion int `json:"-" yaml:"merged_cleanup_version,omitempty"`
 	// WorkspaceCleanup holds the other daemon-wide workspace cleanup rules, run daily and on demand.
 	WorkspaceCleanup WorkspaceCleanupConfig `json:"workspaceCleanup" yaml:"workspace_cleanup,omitempty"`
-	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty means DefaultArchiveFinishedAfter and off or 0 never. Read it through ArchiveFinishedDelay.
+	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty, off and 0 disable automatic archiving. Read it through ArchiveFinishedDelay.
 	ArchiveFinishedAfter string `json:"archiveFinishedAfter" yaml:"archive_finished_after,omitempty"`
 	// Hostnames extends the DNS-rebinding Host allowlist beyond the defaults (localhost, *.localhost, IP literals). A leading dot matches a domain and its subdomains; "*" allows any host.
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
 	// Addresses are places where other devices reach this computer that it cannot know itself, such as a name of the user's own or a forwarded port. They go into pairing codes and to the paired apps, and their hosts pass the allowlist of Hostnames.
-	Addresses []string `json:"addresses,omitempty" yaml:"addresses,omitempty"`
+	Addresses []string `json:"addresses" yaml:"addresses,omitempty"`
 	// CORSAllowedOrigins lists browser origins (or "*") allowed to open WebSockets and call HTTP routes besides same-origin loopback pages.
 	CORSAllowedOrigins []string `json:"corsAllowedOrigins,omitempty" yaml:"cors_allowed_origins,omitempty"`
 	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, workspace, schedules, pull_requests, browser, computer, visuals) for every session.
 	DisabledKajiToolGroups []string `json:"disabledKajiToolGroups,omitempty" yaml:"disabled_kaji_tool_groups,omitempty"`
 	// KajiToolSearch starts sessions with the orchestration tools and tool_search, which loads the other groups once a session looks for them, for every provider whose KajiToolsPolicy names no mode of its own. Read it through KajiToolsDeferredFor.
 	KajiToolSearch bool `json:"kajiToolSearch" yaml:"kaji_tool_search,omitempty"`
+	// DisabledSkills are the folder names of the skills that sessions on this computer do without. Kaji's own agent, Claude Code and Codex follow it (see SkillSwitchAgents); the files stay where they are.
+	DisabledSkills []string `json:"disabledSkills" yaml:"disabled_skills,omitempty"`
 	// KajiToolGroupsVersion records which tool group layout DisabledKajiToolGroups was written for (see KajiToolGroupsLayoutVersion); the daemon migrates older layouts once on load and owns this field, so it is not exposed to clients.
 	KajiToolGroupsVersion int `json:"-" yaml:"kaji_tool_groups_version,omitempty"`
 	// AskParentTimeoutMinutes bounds how long a child session waits for its parent to reply to ask_parent before it is told to continue on its own; 0 waits indefinitely.
@@ -680,6 +717,8 @@ type DaemonConfig struct {
 	TurnRetries int `json:"turnRetries" yaml:"turn_retries"`
 	// BackupModels go on, in this order, with a turn whose own model fails for good, such as with a used-up quota, a refused login or a service that stays down. None by default: a model of another provider gets the conversation's history.
 	BackupModels []BackupModel `json:"backupModels" yaml:"backup_models,omitempty"`
+	// ProviderFallback automatically rotates across Codex, Claude Code and Antigravity (and their EveryAPI equivalents) when a turn hits a rate limit (429) or cannot connect to the model after retries; on by default.
+	ProviderFallback bool `json:"providerFallback" yaml:"provider_fallback"`
 	// QuickReplies are the short replies the apps offer to put into the message box; none means the built-in ones in the language of the app.
 	QuickReplies []string `json:"quickReplies" yaml:"quick_replies,omitempty"`
 	// TurnMaxMinutes stops a running turn after this many minutes (0 disables, at most MaxTurnMaxMinutes); time spent waiting for the user or with the machine asleep does not count. Sessions can override it (SessionLimits).
@@ -738,6 +777,8 @@ type DaemonConfig struct {
 	GC GCConfig `json:"-" yaml:"gc"`
 	// AutoApprove is on or off, and empty means on: sessions that were given their work (SessionDispatched) do not wait for an answer before they read, fetch or run the project's tests. It is only set in config.yaml, so that no client can loosen it.
 	AutoApprove string `json:"-" yaml:"auto_approve,omitempty"`
+	// ToolHooks are commands that run before and after the tools of every session. They are no part of what clients read or set with the configuration: only an owner sees and changes them, with the tool_hooks messages.
+	ToolHooks []ToolHook `json:"-" yaml:"tool_hooks,omitempty"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
 	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
 	// ControlCenter makes the daemon report on its connected hosts too. It is only set in config.yaml, for the same reason.
@@ -754,7 +795,12 @@ type DaemonConfig struct {
 	Cloud map[string]CloudProviderConfig `json:"-" yaml:"cloud,omitempty"`
 	// PrivateHosts keeps the connected hosts of this daemon to itself: it neither tells other daemons about them nor learns theirs. It is only set in config.yaml, so that no connected daemon can change it by saving the settings it sees.
 	PrivateHosts bool `json:"-" yaml:"private_hosts,omitempty"`
+	// TailnetEntry set to false keeps paired devices out at the Tailscale address of this computer, where they are let in although the daemon listens on the loopback interface only. As it is about an open port, it is only set in config.yaml.
+	TailnetEntry *bool `json:"-" yaml:"tailnet_entry,omitempty"`
 }
+
+// TailnetEntryOn reports whether paired devices are let in at the Tailscale address of this computer. They are unless config.yaml says otherwise.
+func (c DaemonConfig) TailnetEntryOn() bool { return c.TailnetEntry == nil || *c.TailnetEntry }
 
 // ChildSessionModel is a provider with one of its models and thinking levels, each its own default when empty.
 type ChildSessionModel struct {
@@ -789,7 +835,9 @@ type ProviderUserConf struct {
 	// HasSecret tells a client, which never gets Env, that one of ProviderSecretEnvs is saved. The daemon ignores it in what it is sent.
 	HasSecret bool `json:"hasSecret,omitempty" yaml:"-"`
 	// HeaderNames are the names of the headers in KajiAgentHeadersEnv, for the same reason.
-	HeaderNames      []string               `json:"headerNames,omitempty" yaml:"-"`
+	HeaderNames []string `json:"headerNames,omitempty" yaml:"-"`
+	// HasSearchKey tells it that KajiAgentSearchKeyEnv is saved.
+	HasSearchKey     bool                   `json:"hasSearchKey,omitempty" yaml:"-"`
 	Models           []ProviderProfileModel `json:"models,omitempty" yaml:"models,omitempty"`                      // replaces discovered models
 	AdditionalModels []ProviderProfileModel `json:"additionalModels,omitempty" yaml:"additional_models,omitempty"` // merged into discovered models by id
 	// ModelFacts are what the user says of models, by their IDs.

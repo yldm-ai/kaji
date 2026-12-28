@@ -54,7 +54,7 @@ func notificationsPage(cx *core.Scope, app *state.AppState) core.Node {
 		list.OnRefresh = p.reload
 		return core.View{TestID: "notifications-page", Style: phone.Fill, Children: []core.Node{
 			phone.PageHeader(cx, func() string { return locales.SettingsNotifications(cx) }, phone.Back(cx, app), nil),
-			list,
+			phone.UnderBar(cx, list),
 			p.addSheet(), p.removeSheet(),
 		}}
 	})
@@ -171,9 +171,10 @@ func (p *notifyPage) events() []core.Node {
 	var rows []core.Node
 	for _, kind := range state.NotificationEventKinds {
 		title := func() string { return kind.Title(cx) }
-		rows = append(rows, plainRow{core.View{Style: pushRow, StyleFunc: faded, Children: []core.Node{
+		on := &core.Ref{}
+		rows = append(rows, plainRow{core.View{LabelFor: on, Style: pushRow, StyleFunc: faded, Children: []core.Node{
 			p.lines(title, func() string { return kind.Detail(cx) }),
-			phone.Switch{TestID: "notify-event-" + kind.ID, Label: title, Checked: func() bool { return kind.Get(p.app.NotificationPreferences().Events) }, Disabled: paused, OnChange: func(on bool) {
+			phone.Switch{Ref: on, TestID: "notify-event-" + kind.ID, Label: title, Checked: func() bool { return kind.Get(p.app.NotificationPreferences().Events) }, Disabled: paused, OnChange: func(on bool) {
 				p.app.UpdateNotifications(func(prefs *protocol.NotificationPreferences) { kind.Set(&prefs.Events, on) })
 				if on {
 					p.ask()

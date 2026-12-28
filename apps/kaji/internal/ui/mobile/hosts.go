@@ -21,7 +21,7 @@ func hostsTab(cx *core.Scope, app *state.AppState) core.Node {
 	// A page over the tab hides it, and so does the compose page.
 	app.Nodes.Watch(cx, func() bool {
 		sh := app.Shell
-		return navigation.Of(sh).MobileTab() == navigation.MobileTabHosts && (len(navigation.Of(sh).PhoneRoutes()) == 0 || navigation.Of(sh).PhoneColumns.Get()) && !navigation.Of(sh).ComposeOpen.Get()
+		return navigation.Of(sh).MobileTab() == navigation.MobileTabHosts && navigation.Of(sh).TabsShown() && !navigation.Of(sh).ComposeOpen.Get()
 	})
 	nodes := core.NewMemoFunc(cx, func() []state.Node { return hostOrder(app.Nodes.List(), app.ActiveHostID.Get()) }, nil).Get
 	some := core.NewMemo(cx, func() bool { return len(nodes()) > 0 }).Get
@@ -55,7 +55,7 @@ func hostsTab(cx *core.Scope, app *state.AppState) core.Node {
 		list.OnRefresh = app.Nodes.Refresh
 		list = phone.KeepOffset(cx, list)
 		return core.View{TestID: "hosts-surface", Style: phone.Fill, Children: []core.Node{
-			phone.TabHeader(cx, app, func() string { return locales.SettingsHosts(cx) }), list,
+			phone.TabHeader(cx, app, func() string { return locales.SettingsHosts(cx) }), phone.UnderBar(cx, list, phone.Barred(app)),
 		}}
 	})
 }
@@ -83,6 +83,15 @@ func savedHost(app *state.AppState, id string) (state.HostEntry, bool) {
 	return state.HostEntry{}, false
 }
 
+// computer is the computer with id as the app connects to it, paired or linked (tracked).
+func computer(app *state.AppState, id string) (state.HostEntry, bool) {
+	all := app.Computers()
+	if i := slices.IndexFunc(all, func(h state.HostEntry) bool { return h.ID == id }); i >= 0 {
+		return all[i], true
+	}
+	return state.HostEntry{}, false
+}
+
 // hostWords returns what the computer of n does, or since when it does not answer.
 func hostWords(cx *core.Scope, app *state.AppState, node func() state.Node) func() string {
 	now := usageview.MinuteClock(cx)
@@ -103,6 +112,8 @@ func hostWords(cx *core.Scope, app *state.AppState, node func() state.Node) func
 // hostPlace says that n is the current host, through which one it is linked, or how it is reached.
 func hostPlace(cx *core.Scope, app *state.AppState, n state.Node) string {
 	switch {
+	case n.Through != "":
+		return locales.PhHostLinked(cx, app.LinkedBy(n))
 	case n.Hub:
 		return locales.PhHostLinked(cx, phone.HostName(app))
 	case n.ID == app.ActiveHostID.Get():

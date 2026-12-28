@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp/syntax"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -452,6 +454,98 @@ func TestRedactSecretLinesFastPathParity(t *testing.T) {
 			t.Fatalf("secret was not redacted: %q", s)
 		}
 	}
+}
+
+// The filters in front of secretLinePatterns let everything through that the patterns find. The texts come from the patterns themselves, the shortest of every way to match one, so a new pattern is tested without a word here.
+func TestSecretFiltersPassWhatThePatternsFind(t *testing.T) {
+	for _, re := range secretLinePatterns {
+		parsed, err := syntax.Parse(re.String(), syntax.Perl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		for _, s := range shortestMatches(parsed) {
+			if !re.MatchString(s) {
+				continue // a word boundary that the letter in its place does not make
+			}
+			found++
+			if cleaned, n := RedactSecretLines(s); cleaned != "" || n != 1 {
+				t.Errorf("%q alone: %d lines removed, left %q", s, n, cleaned)
+			}
+			if cleaned, n := RedactSecretLines("before\n" + s); cleaned != "before" || n != 1 {
+				t.Errorf("%q below a line: %d lines removed, left %q", s, n, cleaned)
+			}
+		}
+		if found == 0 {
+			t.Errorf("no text was found for %s", re)
+		}
+	}
+	for _, s := range []string{"xoxb-a1b2c3d4e5f6", "sk-a1b2c3d4e5f6a7b8", "apikey=a1b2c3d4", "pa\u017fsword=a1b2c3d4"} {
+		if _, n := RedactSecretLines(s); n != 1 {
+			t.Errorf("%q: %d lines removed", s, n)
+		}
+	}
+}
+
+// shortestMatches lists texts that re matches, one for each of its ways: every alternative, with and without what is optional, and each fold of a letter outside ASCII. What repeats does so as rarely as it may.
+func shortestMatches(re *syntax.Regexp) []string {
+	switch re.Op {
+	case syntax.OpLiteral:
+		lit := string(re.Rune)
+		if re.Flags&syntax.FoldCase == 0 {
+			return []string{lit}
+		}
+		lit = strings.ToLower(lit)
+		out := []string{lit}
+		for _, other := range []string{strings.ToUpper(lit), strings.Replace(lit, "s", "\u017f", 1), strings.Replace(lit, "k", "\u212a", 1)} {
+			if !slices.Contains(out, other) {
+				out = append(out, other)
+			}
+		}
+		return out
+	case syntax.OpCharClass:
+		var all []string
+		for i := 0; i < len(re.Rune); i += 2 {
+			for r := re.Rune[i]; r <= re.Rune[i+1]; r++ {
+				if len(all) == 16 { // a class for the secret itself, not a choice
+					return []string{"a"}
+				}
+				all = append(all, string(r))
+			}
+		}
+		return all
+	case syntax.OpCapture:
+		return shortestMatches(re.Sub[0])
+	case syntax.OpQuest:
+		return append([]string{""}, shortestMatches(re.Sub[0])...)
+	case syntax.OpPlus:
+		return shortestMatches(re.Sub[0])
+	case syntax.OpRepeat:
+		var out []string
+		for _, s := range shortestMatches(re.Sub[0]) {
+			out = append(out, strings.Repeat(s, re.Min))
+		}
+		return out
+	case syntax.OpAlternate:
+		var out []string
+		for _, sub := range re.Sub {
+			out = append(out, shortestMatches(sub)...)
+		}
+		return out
+	case syntax.OpConcat:
+		out := []string{""}
+		for _, sub := range re.Sub {
+			var next []string
+			for _, head := range out {
+				for _, tail := range shortestMatches(sub) {
+					next = append(next, head+tail)
+				}
+			}
+			out = next
+		}
+		return out
+	}
+	return []string{""} // a boundary, or what may be missing
 }
 
 func TestSanitizeSlugAndLineDiffParity(t *testing.T) {

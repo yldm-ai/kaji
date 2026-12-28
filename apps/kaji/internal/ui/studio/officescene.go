@@ -569,12 +569,13 @@ func (capacity staffCapacity) expand(doc *sceneformat.SceneDoc) error {
 	return fmt.Errorf("missing office staff layer")
 }
 
-// keepStage leaves out the models that this stage never shows: the office's rooms, furniture and staff on the campus, and the campus districts in the office. Their objects stay as empty nodes, which officeNodes and sceneMode go through.
+// keepStage leaves out the models that this stage never shows: the office's rooms, furniture and staff on the campus, and the campus districts and cherry-blossom petals in the office. Their objects stay as empty nodes, which officeNodes and sceneMode go through.
 func keepStage(doc *sceneformat.SceneDoc, office bool) {
 	doc.Layers = slices.DeleteFunc(doc.Layers, func(l sceneformat.LayerDoc) bool { return l.Name == "staff" && !office })
 	for i := range doc.Layers {
 		layer := &doc.Layers[i]
-		if layer.Name != "office" && layer.Name != "campus" || layer.Name == "office" == office {
+		drop := (layer.Name == "office" && !office) || ((layer.Name == "campus" || layer.Name == "petals") && office)
+		if !drop {
 			continue
 		}
 		for j := range layer.Objects {

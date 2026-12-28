@@ -3,6 +3,7 @@
 package rollout
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -13,9 +14,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -204,6 +207,287 @@ func TestAlone(t *testing.T) {
 	}
 }
 
+func TestCheckReusesUnchangedTestBinaries(t *testing.T) {
+	origin, run := newOrigin(t)
+	commit := func(files map[string]string) string {
+		t.Helper()
+		for name, content := range files {
+			p := filepath.Join(origin, name)
+			if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", "update")
+		return run("rev-parse", "HEAD")
+	}
+	counter := filepath.Join(t.TempDir(), "runs")
+	c1 := commit(map[string]string{
+		"go.work":                           "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n",
+		"packages/daemon/go.mod":            "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n",
+		"packages/daemon/a/embed.txt":       "v1",
+		"packages/daemon/a/testdata/in.txt": "d1",
+		"packages/daemon/a/a.go":            "package a\n\nimport _ \"embed\"\n\n//go:embed embed.txt\nvar Text string\n",
+		"packages/daemon/a/a_test.go":       fmt.Sprintf("package a\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestA(t *testing.T) {\n\tf, err := os.OpenFile(%q, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)\n\tif err != nil { t.Fatal(err) }\n\t_, _ = f.WriteString(\"a\")\n\t_ = f.Close()\n\tif Text == \"\" { t.Fatal(\"empty\") }\n\tif data, err := os.ReadFile(\"testdata/in.txt\"); err != nil || len(data) == 0 { t.Fatal(err) }\n}\n", counter),
+		"packages/daemon/b/b_test.go":       "package b\n\nimport (\n\t\"testing\"\n\t\"github.com/yldm-ai/kaji/packages/daemon/a\"\n)\n\nfunc TestB(t *testing.T) {\n\tif a.Text != \"v1\" && a.Text != \"v2\" { t.Fatalf(\"got %q\", a.Text) }\n}\n",
+		"packages/daemon/c/c_test.go":       "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) {}\n",
+	})
+	c2 := commit(map[string]string{
+		"packages/daemon/c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) { _ = 1 }\n",
+	})
+	c3 := commit(map[string]string{
+		"packages/daemon/a/embed.txt": "v2",
+	})
+	c4 := commit(map[string]string{
+		"packages/daemon/a/testdata/in.txt": "d2",
+	})
+	c5 := commit(map[string]string{
+		"apps/kaji/nsgo.yaml": "name: Kaji\nversion: 0.2.0.1\n",
+	})
+	c6 := commit(map[string]string{
+		"packages/daemon/c/c_test.go": "package c\n\nimport \"testing\"\n\nfunc TestC(t *testing.T) { t.Fatal(\"boom\") }\n",
+	})
+
+	var logged string
+	s := Source{
+		URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"),
+		Log: func(format string, args ...any) { logged += fmt.Sprintf(format, args...) + "\n" },
+	}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	// First check compiles and runs all 3 packages.
+	if err := s.Check(t.Context(), c1); err != nil {
+		t.Fatalf("c1: %v", err)
+	}
+	if !strings.Contains(logged, "3 test programs (3 compiled, 0 cached, 0 unchanged)") {
+		t.Errorf("c1 log: %q", logged)
+	}
+	// Second check changes only package c: a and b are unchanged and skipped, while c compiles and runs.
+	logged = ""
+	if err := s.Check(t.Context(), c2); err != nil {
+		t.Fatalf("c2: %v", err)
+	}
+	if !strings.Contains(logged, "3 test programs (1 compiled, 0 cached, 2 unchanged)") {
+		t.Errorf("c2 log: %q", logged)
+	}
+	if ran, err := os.ReadFile(counter); err != nil || string(ran) != "a" {
+		t.Errorf("unchanged package a should have been skipped: got %q, %v", ran, err)
+	}
+	// Third check changes embedded file in a: both a and transitive dependent b recompile and re-run, c stays skipped, stale entries are pruned.
+	logged = ""
+	if err := s.Check(t.Context(), c3); err != nil {
+		t.Fatalf("c3: %v", err)
+	}
+	if !strings.Contains(logged, "3 test programs (2 compiled, 0 cached, 1 unchanged)") {
+		t.Errorf("c3 log: %q", logged)
+	}
+	if ran, err := os.ReadFile(counter); err != nil || string(ran) != "aa" {
+		t.Errorf("package a should have re-run after embed change: got %q, %v", ran, err)
+	}
+	// Fourth check changes only testdata in a: a and b re-run from cached binaries without recompiling, while c stays skipped.
+	logged = ""
+	if err := s.Check(t.Context(), c4); err != nil {
+		t.Fatalf("c4: %v", err)
+	}
+	if !strings.Contains(logged, "3 test programs (0 compiled, 2 cached, 1 unchanged)") {
+		t.Errorf("c4 log: %q", logged)
+	}
+	if ran, err := os.ReadFile(counter); err != nil || string(ran) != "aaa" {
+		t.Errorf("package a should have re-run after testdata change: got %q, %v", ran, err)
+	}
+	// Fifth check changes a repo-level shared file (apps/kaji/nsgo.yaml): all 3 packages re-run from cached binaries without recompiling.
+	logged = ""
+	if err := s.Check(t.Context(), c5); err != nil {
+		t.Fatalf("c5: %v", err)
+	}
+	if !strings.Contains(logged, "3 test programs (0 compiled, 3 cached, 0 unchanged)") {
+		t.Errorf("c5 log: %q", logged)
+	}
+	if ran, err := os.ReadFile(counter); err != nil || string(ran) != "aaaa" {
+		t.Errorf("package a should have re-run after shared file change: got %q, %v", ran, err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(s.Dir, "test-bins")); err != nil || len(entries) != 3 {
+		t.Errorf("test-bins entries = %d, %v, want 3", len(entries), err)
+	}
+	if entries, err := os.ReadDir(filepath.Join(s.Dir, "test-passed")); err != nil || len(entries) != 3 {
+		t.Errorf("test-passed entries = %d, %v, want 3", len(entries), err)
+	}
+	// Sixth check fails in c: c never gets a pass marker and still fails when checked again.
+	if err := s.Check(t.Context(), c6); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("c6 first: %v", err)
+	}
+	if err := s.Check(t.Context(), c6); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("c6 second: %v", err)
+	}
+}
+
+// What passed is only remembered for a package when it passed at once, and with the build tags it was compiled with.
+func TestCheckRemembersOnlyWhatPassedAtOnce(t *testing.T) {
+	origin, run := newOrigin(t)
+	write := func(name, content string) string {
+		t.Helper()
+		p := filepath.Join(origin, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(p), 0o755), os.WriteFile(p, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", name)
+		return run("rev-parse", "HEAD")
+	}
+	runs := filepath.Join(t.TempDir(), "runs")
+	write("go.work", "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n")
+	write("packages/daemon/go.mod", "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n")
+	write("packages/daemon/tagged/tagged_test.go", "//go:build special\n\npackage tagged\n\nimport \"testing\"\n\nfunc TestTagged(t *testing.T) { t.Fatal(\"it fails with the tag\") }\n")
+	write("packages/daemon/tagged/plain_test.go", "package tagged\n\nimport \"testing\"\n\nfunc TestPlain(t *testing.T) {}\n")
+	write("packages/daemon/other/other_test.go", "package other\n\nimport \"testing\"\n\nfunc TestOther(t *testing.T) {}\n")
+	// It fails in the first of each two runs.
+	first := write("packages/daemon/moody/moody_test.go", fmt.Sprintf("package moody\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMoody(t *testing.T) {\n\tran, _ := os.ReadFile(%q)\n\tif err := os.WriteFile(%q, append(ran, '.'), 0o600); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif len(ran) == 0 {\n\t\tt.Fatal(\"it is moody\")\n\t}\n}\n", runs, runs))
+	second := write("packages/daemon/other/more_test.go", "package other\n\nimport \"testing\"\n\nfunc TestMore(t *testing.T) {}\n")
+	third := write("packages/daemon/other/more_test.go", "package other\n\nimport \"testing\"\n\nfunc TestMore(t *testing.T) { _ = 1 }\n")
+
+	// The cache is over its limit after every check. A program that is repeated is still there.
+	limit := testBinCacheLimit
+	testBinCacheLimit = 1
+	t.Cleanup(func() { testBinCacheLimit = limit })
+	var logged string
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"), Log: func(format string, args ...any) { logged += fmt.Sprintf(format, args...) + "\n" }}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(t.Context(), first); err != nil || !strings.Contains(logged, "moody failed once") {
+		t.Fatalf("a test that fails once: %v, logged %q", err, logged)
+	}
+	if left, err := os.ReadDir(filepath.Join(s.Dir, "test-bins")); err != nil || len(left) != 0 {
+		t.Errorf("the cache was not trimmed: %v, %v", left, err)
+	}
+	for i, commit := range []string{second, third} {
+		logged = ""
+		if err := s.Check(t.Context(), commit); err != nil {
+			t.Fatal(err)
+		}
+		// Once it passed at the first try, it is unchanged.
+		if ran, err := os.ReadFile(runs); err != nil || len(ran) != 3 {
+			t.Errorf("commit %d after it: it ran %d times, %v, logged %q", i+1, len(ran), err, logged)
+		}
+	}
+
+	t.Setenv("GOFLAGS", "-tags=special")
+	if err := s.Check(t.Context(), second); err == nil || !strings.Contains(err.Error(), "it fails with the tag") {
+		t.Errorf("with a build tag that breaks an unchanged package: %v", err)
+	}
+}
+
+func TestCheckIncludesKajiStage(t *testing.T) {
+	if !tested("apps/kaji/tools/kaji-stage/main.go") {
+		t.Fatal("kaji-stage is not included in the check inputs")
+	}
+	if !strings.Contains(sparseTested, "/apps/kaji/tools/") {
+		t.Fatal("kaji-stage is not included in the sparse checkout")
+	}
+}
+
+// A full disk is no verdict about a commit: the build waits for room, and says so once.
+func TestBuildWaitsForFreeSpace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		left := []int64{5e9, 5e9, 11.9e9, 12e9}
+		var logged []string
+		s := Source{Dir: t.TempDir(), MinFree: 12e9, Log: func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }}
+		s.free = func(string) (int64, error) {
+			now := left[0]
+			left = left[min(1, len(left)-1):]
+			return now, nil
+		}
+		began := time.Now()
+		if err := s.waitForSpace(t.Context(), "abc"); err != nil || time.Since(began) != 3*spacePoll {
+			t.Fatalf("%v after %s", err, time.Since(began))
+		}
+		if len(logged) != 2 || !strings.Contains(logged[0], "5.0 GB free") || !strings.Contains(logged[1], "room for abc again") {
+			t.Fatalf("logged %q", logged)
+		}
+		s.free = func(string) (int64, error) { return 0, errors.New("unknown") }
+		if err := s.waitForSpace(t.Context(), "abc"); err != nil {
+			t.Fatalf("a disk that cannot be asked: %v", err)
+		}
+
+		// A build that is there already needs no room. Another one waits, also when the service is stopped meanwhile.
+		s.free = func(string) (int64, error) { return 1, nil }
+		if err := errors.Join(os.MkdirAll(s.buildDir("done"), 0o700), devrelease.WriteJSON(filepath.Join(s.buildDir("done"), "build.json"), Build{Commit: "done"})); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := s.Build(t.Context(), "done"); err != nil || b.Commit != "done" {
+			t.Fatalf("%+v, %v", b, err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+		// The end of the wait names the disk, since the publisher shows this as why a release is late.
+		if _, err := s.Build(ctx, "new"); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "12.0 GB free") || strings.Contains(err.Error(), "deadline") {
+			t.Fatalf("a build without room: %v", err)
+		}
+	})
+}
+
+func TestTestBinCacheIsBounded(t *testing.T) {
+	dir := t.TempDir()
+	for name, size := range map[string]int{"old": 7, "new": 6, "keep": 5} {
+		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruneTestBins(dir, map[string]bool{"old": true, "new": true, "keep": true}, 10)
+	var total int64
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += info.Size()
+	}
+	if total > 10 {
+		t.Fatalf("test-bins cache is %d bytes, want at most 10", total)
+	}
+}
+
+func TestCheckKeepsLittleOfALoop(t *testing.T) {
+	const loop = "KAJI_TEST_PRINTS_IN_A_LOOP"
+	if os.Getenv(loop) != "" {
+		fmt.Println("--- FAIL: TestLoop (0.00s)")
+		line := strings.Repeat("x", 1023)
+		for range 256 << 10 {
+			fmt.Println(line)
+		}
+		os.Exit(1)
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCheckKeepsLittleOfALoop$")
+	cmd.Env = append(os.Environ(), loop+"=1")
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	err := runKept(cmd, nil)
+	runtime.ReadMemStats(&after)
+	if err == nil || !strings.HasPrefix(err.Error(), "exit status 1: --- FAIL: TestLoop (0.00s)\nxxx") || len(err.Error()) > maxReport+100 {
+		t.Errorf("a program that prints 256 MB fails with %.200v", err)
+	}
+	if took := (after.TotalAlloc - before.TotalAlloc) >> 20; took > 200 {
+		t.Errorf("256 MB of output took %d MB of memory", took)
+	}
+
+	short := gitbin.NewAnswer(10)
+	if err := runKept(exec.CommandContext(t.Context(), "go", "version"), short); !errors.Is(err, gitbin.ErrLongAnswer) || short.String() != "" {
+		t.Errorf("an answer that is too long gives %q, %v", short, err)
+	}
+}
+
 // A check that ran out of memory is no verdict about the commit. Here the test program is killed, and killed again when it is repeated alone.
 func TestKilledCheckRunsOnceMore(t *testing.T) {
 	origin, run := newOrigin(t)
@@ -260,6 +544,13 @@ func TestKilledCheckRunsOnceMore(t *testing.T) {
 // Something may clean the Go cache while a release is compiled.
 func TestLostCacheEntryRunsOnceMore(t *testing.T) {
 	lost := errors.New("check the commit: go test: exit status 1: # example\nmain.go:7:2: could not import fmt (open /cache/08/" + strings.Repeat("08", 32) + "-d: no such file or directory)")
+	std := t.TempDir()
+	if err := errors.Join(os.Mkdir(filepath.Join(std, "bytes"), 0o700), os.WriteFile(filepath.Join(std, "bytes", "bytes.go"), []byte("package bytes\n"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	notInStd := func(name string) error {
+		return fmt.Errorf("check the commit: go vet: exit status 1: main.go:3:2: package %s is not in std (%s)\nmain.go:4:2: another line", name, filepath.Join(std, name))
+	}
 	var logged []string
 	s := Source{Log: func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }}
 	for _, c := range []struct {
@@ -269,6 +560,8 @@ func TestLostCacheEntryRunsOnceMore(t *testing.T) {
 	}{
 		{"lost once", []error{lost, nil}, 2},
 		{"lost every time", []error{lost, lost}, 2},
+		{"the index of the standard library is lost", []error{notInStd("bytes"), nil}, 2},
+		{"the commit imports a package that does not exist", []error{notInStd("bites")}, 1},
 		{"a file of the commit is missing", []error{errors.New("open testdata/a.json: no such file or directory")}, 1},
 	} {
 		logged = nil

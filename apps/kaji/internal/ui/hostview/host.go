@@ -61,6 +61,14 @@ type State struct {
 	Since time.Time
 }
 
+// LostSince is when the current computer stopped answering, or when the list was kept that a phone shows of one that has not answered since the app started (tracked).
+func LostSince(app *state.AppState) time.Time {
+	if since := app.LostAt.Get(); !since.IsZero() {
+		return since
+	}
+	return app.PhoneCopy.ListAt()
+}
+
 // StateOf reads the state of h: of the current computer from the connection, of another one from the session that keeps its workspaces listed (tracked).
 func StateOf(app *state.AppState, h state.HostEntry) State {
 	if h.ID == app.ActiveHostID.Get() {
@@ -70,7 +78,7 @@ func StateOf(app *state.AppState, h state.HostEntry) State {
 		case "connecting":
 			return State{Connecting: true}
 		}
-		return State{Since: app.LostAt.Get()}
+		return State{Since: LostSince(app)}
 	}
 	remote, ok := app.RemoteSessions.Get()[h.ID]
 	switch {

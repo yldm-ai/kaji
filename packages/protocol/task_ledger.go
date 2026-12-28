@@ -21,6 +21,9 @@ const (
 	// MsgTaskAcceptReq records the outcome of an acceptance check.
 	MsgTaskAcceptReq  = "task.accept.request"
 	MsgTaskAcceptResp = "task.accept.response"
+	// MsgTaskArchiveReq puts away the record of a task that ended without a session.
+	MsgTaskArchiveReq  = "task.archive.request"
+	MsgTaskArchiveResp = "task.archive.response"
 	// MsgTaskSyncReq reads what changed in the daemon's own records since a revision, and has the caller told of later changes (MsgTasksChangedEvent).
 	MsgTaskSyncReq       = "task.sync.request"
 	MsgTaskSyncResp      = "task.sync.response"
@@ -44,7 +47,7 @@ const (
 	TaskNeedsInput = "needs-input" // a permission or question waits for an answer, or it came to a stop and goes on only when someone says so
 	TaskDone       = "done"
 	TaskFailed     = "failed"
-	TaskArchived   = "archived" // the session was archived or deleted; Outcome says how the task had ended
+	TaskArchived   = "archived" // the session was archived or deleted, or somebody put away a task without one; Outcome says how the task had ended
 )
 
 // TaskStatuses lists every status in the order of the lifecycle.
@@ -197,6 +200,7 @@ const (
 	TaskEventRolledOut  = "task.rolled_out"
 	TaskEventAccepted   = "task.accepted"
 	TaskEventRejected   = "task.rejected"
+	TaskEventArchived   = "task.archived"
 )
 
 // MaxTaskEvents bounds the history of a record; the first entry and the newest ones stay.
@@ -376,6 +380,13 @@ func (r *TaskAcceptRequest) Normalize() error {
 		return errors.New("an acceptance check needs the name of who did it")
 	}
 	return nil
+}
+
+// TaskArchiveRequest puts away the record of a task that ended without a session, such as one that no host had room for.
+type TaskArchiveRequest struct {
+	ID string `json:"id"`
+	// ServerID is set between daemons, as TaskAcceptRequest's.
+	ServerID string `json:"serverId,omitempty"`
 }
 
 // TaskSyncRequest asks for the records that changed after a revision; 0 asks for all.

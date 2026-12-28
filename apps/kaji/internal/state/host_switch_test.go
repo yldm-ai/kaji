@@ -22,6 +22,18 @@ import (
 // startSavedPhone starts a phone that has saved hosts and used host last before.
 func startSavedPhone(t *testing.T, last string, hosts ...HostEntry) (*AppState, *nsgotest.App) {
 	t.Helper()
+	return startKeepingPhone(t, "", last, hosts...)
+}
+
+// startKeepingPhone is startSavedPhone for a phone that keeps the conversations in dir.
+func startKeepingPhone(t *testing.T, dir, last string, hosts ...HostEntry) (*AppState, *nsgotest.App) {
+	t.Helper()
+	return startKeepingPhoneWith(t, dir, last, hosts, nil)
+}
+
+// startKeepingPhoneWith is startKeepingPhone on a phone whose storage also has more, by key, and with opts.
+func startKeepingPhoneWith(t *testing.T, dir, last string, hosts []HostEntry, more map[string]any, opts ...nsgotest.Option) (*AppState, *nsgotest.App) {
+	t.Helper()
 	stored := func(v any) string {
 		b, err := json.Marshal(map[string]any{"version": 0, "value": v})
 		if err != nil {
@@ -33,13 +45,16 @@ func startSavedPhone(t *testing.T, last string, hosts ...HostEntry) (*AppState, 
 	if err != nil {
 		t.Fatal(err)
 	}
+	storage := map[string]string{"kaji.remoteHosts": stored(string(list)), "kaji.lastHost": stored(last)}
+	for key, v := range more {
+		storage[key] = stored(v)
+	}
 	var s *AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		s = NewAppState(cx, BootOptions{SkipFirstRun: true})
+		s = NewAppState(cx, BootOptions{SkipFirstRun: true, ConversationsDir: dir})
 		MountTestPages(s)
 		return core.View{}
-	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Secrets(map[string]string{}),
-		nsgotest.Storage(map[string]string{"kaji.remoteHosts": stored(string(list)), "kaji.lastHost": stored(last)}))
+	}, append([]nsgotest.Option{nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), nsgotest.Secrets(map[string]string{}), nsgotest.Storage(storage)}, opts...)...)
 	return s, app
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -29,7 +30,10 @@ var Typing = core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissIntera
 
 // TabPage is a tab's root page: it keeps clear of the status bar and the sides, and its list runs on under the floating tab bar, where it fades out. The list leaves TabClearance free at its end, which it reads as its bottom inset (core.Insets, core.EnvSafeArea). Column does.
 func TabPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
+	barInset(cx)
 	ground := ColorsOf(cx).Background
+	// Glass shows what is behind it, so nothing fades out under the system's bar.
+	fades := !SystemBars(cx)
 	return core.View{Style: Fill.Merge(core.Style{PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Left: core.EnvSafeArea, Right: core.EnvSafeArea}}), Children: []core.Node{
 		inside(func(cx *core.Scope) core.Edges {
 			// The bar is away while the keyboard is up.
@@ -38,8 +42,10 @@ func TabPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 			}
 			return core.Edges{Bottom: TabClearance(cx)}
 		}, page),
-		core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: func() core.Style {
-			return core.Style{Height: core.Pt(TabClearance(cx) + 26), Gradients: []core.Gradient{core.LinearGradient(180, ground().Faded(0), ground())}}
+		core.Show{When: func() bool { return fades }, Then: func(cx *core.Scope) core.Node {
+			return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: func() core.Style {
+				return core.Style{Height: core.Pt(TabClearance(cx) + 26), Gradients: []core.Gradient{core.LinearGradient(180, ground().Faded(0), ground())}}
+			}}
 		}},
 	}}
 }
@@ -66,6 +72,7 @@ func inside(insets func(*core.Scope) core.Edges, page func(*core.Scope) core.Nod
 
 // ListPage is a pushed page that ends in a list: the list runs on under the home indicator and ends clear of it by its bottom inset, which Column reads. A page with something at its foot is a PushPage.
 func ListPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
+	barInset(cx)
 	env := cx.Env()
 	typing := func() bool { return env.KeyboardHeight() > 0 }
 	return core.View{Style: Fill, StyleFunc: func() core.Style {
@@ -82,32 +89,44 @@ func ListPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 	}, page)}}
 }
 
-// TabHeader is the header of a tab's root page: its title, the computer it shows, the page's own actions and the user's portrait, which opens Settings. The title stays whole: a long name of a computer is cut first, and very large text gets smaller. Beside a page the column is too narrow for both, and the computer stands under them. The bar that says the computer is offline stands under it.
+// TabHeader is the header of a tab's root page: its title, the number of computers online, the page's own actions and the user's portrait, which opens Settings. The title stays whole, and very large text gets smaller. Beside a page the column is too narrow for both, and the number stands under them. The bar that says the computer is offline stands under it.
 func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions ...core.Node) core.Node {
 	// room is what the title and the actions leave for the computer. It does not depend on what stands in it.
-	room := core.NewSignal(cx, hostChevronRoom)
+	room := core.NewSignal(cx, hostWordsRoom)
 	name := core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(ColorsOf(cx).Text)}
 	measure := func(b core.Bounds) { room.Set(b.Size.Width) }
 	columns := navigation.Of(app.Shell).PhoneColumns.Get
-	kids := []core.Node{name, core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, OnLayout: measure, Children: []core.Node{
+	about := []core.Node{name, core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, OnLayout: measure, Children: []core.Node{
 		core.Show{When: func() bool { return !columns() }, Then: func(cx *core.Scope) core.Node { return hostScope(cx, app, room.Get, false) }},
 	}}}
-	kids = append(append(kids, actions...), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { navigation.Of(app.Shell).OpenSettings() },
+	keys := append(slices.Clip(actions), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { navigation.Of(app.Shell).OpenSettings() },
 		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx),
 		Children: []core.Node{FaceAvatar{Size: AvatarOwner, Face: func() string { return portraits.Owner }}}})
+	if bar := systemBarKey.Use(cx); bar != nil {
+		bar.put(cx, &barContent{name: title,
+			middle: core.View{Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}), Children: about},
+			right:  core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: keys},
+		})
+		return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{OfflineBar(cx, app), demoBar(cx, app)}}
+	}
 	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: Inset, Right: 8}}, StyleFunc: func() core.Style {
 			if columns() {
 				return core.Style{MinHeight: core.Pt(52)}
 			}
 			return core.Style{}
-		}, Children: kids},
+		}, Children: append(about, Glass(cx, keys...))},
 		core.Show{When: columns, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{Direction: core.Row, Padding: core.Edges{Left: Inset, Right: Inset, Bottom: 6}}, Children: []core.Node{hostScope(cx, app, func() core.Points { return hostChevronRoom }, true)}}
+			return core.View{Style: core.Style{Direction: core.Row, Padding: core.Edges{Left: Inset, Right: Inset, Bottom: 6}}, Children: []core.Node{hostScope(cx, app, func() core.Points { return hostWordsRoom }, true)}}
 		}},
 		OfflineBar(cx, app),
 		demoBar(cx, app),
 	}}
+}
+
+// Barred reports whether TabHeader has a bar under it, OfflineBar or the demo's (tracked).
+func Barred(app *state.AppState) func() bool {
+	return func() bool { return offline(app, app.PhoneCopy.ListAt) || app.InDemo() }
 }
 
 // demoBar says that what the page shows is the demo, and ends it.
@@ -176,26 +195,30 @@ func HostName(app *state.AppState) string {
 	return id
 }
 
-const (
-	// hostNameRoom is the least room in which a few letters of a computer's name stand beside its dot.
-	hostNameRoom core.Points = 63
-	// hostChevronRoom is the least room in which the chevron stands behind the name without cutting it to those few letters.
-	hostChevronRoom core.Points = 106
-)
+// hostWordsRoom is the least room in which the number of computers stands with its word. The digits alone fit beside the dot everywhere.
+const hostWordsRoom core.Points = 80
 
-// hostScope names the computer the page shows, with a dot that goes out while it does not answer, and opens the list of paired ones. Where room is short the chevron gives way first. The name does where not even its first letters fit, and the label still says it. As a line of its own under the title it takes the width of the page, and its target reaches past the text.
+// hostScope says how many computers of the fleet are online, with a dot that goes out while the app reaches none, and opens the list of them. Any of them leads to all, so which one the app is connected to is not for the user to know here. Where room is short the number stands alone. under is the line under the title, which gives it more room and a target reaching from its line into the margin of the list below.
 func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points, under bool) core.Node {
 	colors := ColorsOf(cx)
 	face := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(Target), Padding: core.Symmetric(0, 6), FlexShrink: core.Shrink(1), MinWidth: core.Pt(Target)}
-	label, slop := core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(96)}, core.Edges{}
+	label, slop := core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(120)}, core.Edges{}
 	if under {
 		face.Height, face.Padding, face.MaxWidth = core.Pt(28), core.Edges{Right: 6}, core.Pct(100)
 		label, slop = core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, core.Edges{Top: 4, Bottom: 12}
 	}
-	name := func() string { return HostName(app) }
-	named := core.NewMemo(cx, func() bool { return room() >= hostNameRoom }).Get
-	chevron := core.NewMemo(cx, func() bool { return !named() || room() >= hostChevronRoom }).Get
-	return base.Button{TestID: "home-host", LabelFunc: func() string { return locales.HomeHost(cx) + ", " + name() }, OnPress: func(core.PressEvent) { navigation.Of(app.Shell).HostsOpen.Set(true) },
+	words := func() string {
+		switch {
+		case Online(app):
+			return locales.PhComputersOnline(cx, strconv.Itoa(app.OnlineComputers()))
+		case app.ConnStatus.Get() == "connecting":
+			return locales.PhSettingsConnecting(cx)
+		}
+		return locales.HomeHostOffline(cx)
+	}
+	named := core.NewMemo(cx, func() bool { return room() >= hostWordsRoom }).Get
+	return base.Button{TestID: "home-host", LabelFunc: func() string { return locales.SettingsHosts(cx) + ", " + words() },
+		OnPress: func(core.PressEvent) { navigation.Of(app.Shell).SelectMobileTab(navigation.MobileTabHosts) },
 		HitSlop: slop, Style: face, StyleFunc: Pressed(cx), Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 				if Online(app) {
@@ -204,8 +227,12 @@ func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points, und
 				return core.Style{Background: colors.Faint()}
 			}},
 			core.Show{When: named, Then: func(*core.Scope) core.Node {
-				return Label(name, TypeScope.Merge(label), colors.Muted, 1)
-			}}, core.Show{When: chevron, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.ChevronDown, 15, colors.Muted) }},
+				return Label(words, TypeScope.Merge(label), colors.Muted, 1)
+			}, Else: func(cx *core.Scope) core.Node {
+				return core.Show{When: func() bool { return Online(app) }, Then: func(*core.Scope) core.Node {
+					return core.Text{TestID: "home-host-online", ContentFunc: func() string { return strconv.Itoa(app.OnlineComputers()) }, NoFontScaling: true, MaxLines: 1, Style: TypeScope.Merge(core.Style{FlexShrink: core.NoShrink}), StyleFunc: theme.Colored(colors.Muted)}
+				}}
+			}},
 		}}
 }
 
@@ -237,23 +264,27 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		}
 		return h.Waiting()
 	}
-	back := base.Button{TestID: "btn-mobile-back", LabelFunc: func() string {
-		if n := waiting(); n > 0 {
-			return locales.ShellBack(cx) + ", " + locales.PhoneWaitingElsewhere(cx, n)
-		}
-		return locales.ShellBack(cx)
-	}, OnPress: func(core.PressEvent) {
+	// leading is the key before the title, with the number of conversations that wait where the user does not see them.
+	leading := func(id string, icon Icon, size core.Points, label func() string, waiting func() int, press func()) core.Node {
+		return base.Button{TestID: id, LabelFunc: func() string {
+			if n := waiting(); n > 0 {
+				return label() + ", " + locales.PhoneWaitingElsewhere(cx, n)
+			}
+			return label()
+		}, OnPress: func(core.PressEvent) { press() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(Target), Height: core.Pt(Target), FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx), Children: []core.Node{
+			theme.Icon(icon, size, colors.Text),
+			core.Show{When: func() bool { return waiting() > 0 }, Then: func(*core.Scope) core.Node {
+				return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.WaitingFill), Children: []core.Node{
+					core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: theme.Colored(func() core.Color { return core.RGB(0x1A0C04) })},
+				}}
+			}},
+		}}
+	}
+	back := leading("btn-mobile-back", lucide.ChevronLeft, 27, func() string { return locales.ShellBack(cx) }, waiting, func() {
 		if levels == nil || !levels.Back(cx) {
 			h.Back()
 		}
-	}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(Target), Height: core.Pt(Target), FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx), Children: []core.Node{
-		theme.Icon(lucide.ChevronLeft, 27, colors.Text),
-		core.Show{When: func() bool { return waiting() > 0 }, Then: func(*core.Scope) core.Node {
-			return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.WaitingFill), Children: []core.Node{
-				core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: theme.Colored(func() core.Color { return core.RGB(0x1A0C04) })},
-			}}
-		}},
-	}}
+	})
 	one := core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 	// marked puts the chevron of the target after the line it belongs to.
 	marked := func(line core.Node, icon Icon) core.Node {
@@ -288,16 +319,31 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		}
 		title = base.Button{TestID: h.TitleID, LabelFunc: label, OnPress: func(core.PressEvent) { h.OnTitle() }, Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(Target)}), StyleFunc: Pressed(cx), Children: middle}
 	}
-	kids := []core.Node{back, title}
-	if first := firstKey.Use(cx); first != nil {
-		kids[0] = core.Show{When: func() bool { return !first() || levels != nil && levels.Open() }, Then: func(*core.Scope) core.Node { return back }, Else: func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{Width: core.Pt(Inset - 4), FlexShrink: core.NoShrink}}
-		}}
+	if at := besideKey.Use(cx); at != nil {
+		hidden := at.stack.ListHidden.Get
+		list := leading("phone-list-toggle", lucide.PanelLeft, 21, func() string {
+			if hidden() {
+				return locales.PhoneListShow(cx)
+			}
+			return locales.PhoneListHide(cx)
+		}, func() int {
+			if !hidden() {
+				return 0
+			}
+			return waiting()
+		}, func() { at.stack.ToggleList() })
+		own := back
+		back = core.Show{When: func() bool { return !at.first() || levels != nil && levels.Open() }, Then: func(*core.Scope) core.Node { return own }, Else: func(*core.Scope) core.Node { return list }}
 	}
+	if bar := systemBarKey.Use(cx); bar != nil {
+		bar.put(cx, &barContent{name: h.Title, left: back, middle: title, right: h.Trailing})
+		return nil
+	}
+	kids := []core.Node{Glass(cx, back), title}
 	if h.Trailing != nil {
-		kids = append(kids, h.Trailing)
+		kids = append(kids, Glass(cx, h.Trailing))
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: 4, Right: 6}, Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(56), Padding: core.Edges{Left: 8, Right: 8}, Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 		if h.Lined {
 			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		}
@@ -322,13 +368,26 @@ func Online(app *state.AppState) bool { return app.ConnStatus.Get() == "connecte
 
 // OfflineBar says that the host does not answer and since when, and dials it again. What the page showed last stays readable under it.
 func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
+	return OfflineBarOf(cx, app, app.PhoneCopy.ListAt)
+}
+
+// offline reports whether OfflineBarOf shows (tracked).
+func offline(app *state.AppState, at func() time.Time) bool { return !Online(app) || !at().IsZero() }
+
+// OfflineBarOf is OfflineBar of a page whose content the phone kept at the time that at returns, zero for what the host sent since the app started. It stays until the host has sent that content anew.
+func OfflineBarOf(cx *core.Scope, app *state.AppState, at func() time.Time) core.Node {
 	colors := ColorsOf(cx)
-	return core.Show{When: func() bool { return !Online(app) }, Then: func(cx *core.Scope) core.Node {
+	dialing := func() bool { return app.ConnStatus.Get() == "connecting" || Online(app) }
+	return core.Show{When: func() bool { return offline(app, at) }, Then: func(cx *core.Scope) core.Node {
 		now := usageview.MinuteClock(cx)
 		return core.View{TestID: "phone-offline", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(52), Margin: core.Edges{Left: DeckInset, Right: DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{
 			theme.Icon(lucide.WifiOff, 19, colors.Muted),
 			Label(func() string {
+				now.Get()
+				kept := at()
 				switch lost := app.LostAt.Get(); {
+				case !kept.IsZero() && !app.ActiveHostNeedsPairing():
+					return locales.EditorOfflineCopy(cx, workspace.OfflineCopyTime(cx, kept, cx.WallTime()))
 				case app.ConnStatus.Get() == "connecting":
 					return locales.PhSettingsConnecting(cx)
 				case app.ActiveHostNeedsPairing():
@@ -340,7 +399,7 @@ func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
 					return lostFor(cx, now.Get().Sub(lost))
 				}
 			}, TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
-			core.Show{When: func() bool { return app.ConnStatus.Get() == "connecting" }, Then: func(*core.Scope) core.Node {
+			core.Show{When: dialing, Then: func(*core.Scope) core.Node {
 				return core.View{Style: core.Style{Padding: core.Symmetric(0, 13)}, Children: []core.Node{ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted}}}
 			}, Else: func(cx *core.Scope) core.Node {
 				return core.Show{When: app.ActiveHostNeedsPairing, Then: func(cx *core.Scope) core.Node {

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"os"
 	"testing"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/gitops"
@@ -11,6 +12,13 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/settings"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/workbench"
 )
+
+// A scenario starts this program again for the video sessions of a remote desktop.
+func init() {
+	if hosts.VideoWorker() {
+		os.Exit(0)
+	}
+}
 
 func TestDesktopPet(t *testing.T)      { settings.DesktopPet(t) }
 func TestDesktopPetMoves(t *testing.T) { settings.DesktopPetMoves(t) }
@@ -58,4 +66,11 @@ func TestKajiDesktopLeavesTerminal(t *testing.T) { workbench.LeavesTerminal(t) }
 func TestKajiDesktopTerminalsStay(t *testing.T)  { workbench.TerminalsStay(t) }
 func TestKajiDesktopReviewKeys(t *testing.T)     { workbench.ReviewKeepsItsKeys(t) }
 func TestKajiDesktopLight(t *testing.T)          { workbench.Light(t) }
+func TestKajiDesktopPullRequests(t *testing.T)   { workbench.PullRequests(t) }
+func TestKajiDesktopOverview(t *testing.T)       { workbench.Overview(t) }
+func TestKajiDesktopPullsNarrow(t *testing.T)    { workbench.PullRequestsNarrow(t) }
 func TestKajiChatBesideTools(t *testing.T)       { workbench.ChatBesideTools(t) }
+
+func TestKajiDesktopStartProfile(t *testing.T) { workbench.StartProfile(t) }
+
+func TestRemoteDesktopSharedProcess(t *testing.T) { hosts.RemoteDesktopSharedProcess(t) }

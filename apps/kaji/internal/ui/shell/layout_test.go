@@ -4,6 +4,7 @@ package shell
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -51,6 +52,33 @@ func TestNarrowWindowStaysTheDesktop(t *testing.T) {
 	app.Settle()
 	if !app.Exists("id:usage-modal") {
 		t.Error("a narrow window does not open the usage")
+	}
+}
+
+// A dialog keeps its size while it fades out.
+func TestClosingDialogsKeepTheirSize(t *testing.T) {
+	app, s := startShell(t, nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop))
+	for id, open := range map[string]*core.Signal[bool]{
+		"usage-modal":           s.UsageOpen,
+		"new-bot-dialog":        s.Bots.NewBotOpen,
+		"new-bot-group-dialog":  s.Bots.NewBotGroupOpen,
+		"model-browser-dialog":  s.ModelBrowserOpen,
+		"import-session-dialog": s.ImportSessionOpen,
+	} {
+		app.Post(func() { open.Set(true) })
+		app.WaitFor("id:"+id, 5*time.Second)
+		app.Advance(time.Second)
+		before := app.Find("id:" + id).Bounds().Size
+		app.Post(func() { open.Set(false) })
+		app.Advance(60 * time.Millisecond)
+		if !app.Exists("id:" + id) {
+			t.Errorf("%s was gone before it faded", id)
+			continue
+		}
+		if after := app.Find("id:" + id).Bounds().Size; after.Width < before.Width*.95 || after.Height < before.Height*.95 {
+			t.Errorf("%s went from %v to %v while it closed", id, before, after)
+		}
+		app.WaitForGone("id:"+id, 5*time.Second)
 	}
 }
 

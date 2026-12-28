@@ -15,6 +15,8 @@ func HomeProjectGroupTitle(cx *core.Scope, g state.HomeProjectGroup) string {
 		return locales.ShellPinned(cx)
 	case "all":
 		return locales.NavProjects(cx)
+	case state.ProjectsElsewhereKey:
+		return locales.PhOtherComputers(cx)
 	case "owner-":
 		return locales.HomeOtherProjects(cx)
 	}

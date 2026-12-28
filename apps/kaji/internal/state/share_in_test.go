@@ -68,10 +68,15 @@ func newShareTestState(t *testing.T, backend mapBackend, dir string) (*AppState,
 			{ID: "se-2", WorkspaceID: "ws-1", Title: "Write release notes", Cwd: "/repo", AttentionRequired: true},
 		}, nil),
 		Workspaces: core.NewSignalFunc(cx, []protocol.Workspace{{ID: "ws-1", Title: "kaji", Cwd: "/repo"}}, nil),
+		Projects:   core.NewSignalFunc(cx, []protocol.Project(nil), nil),
 		Providers:  core.NewSignalFunc(cx, []protocol.ProviderSnapshotEntry(nil), nil),
 		tsync:      newTimelineSync(),
+
+		ServerInfo:   core.NewSignal(cx, protocol.ServerInfoPayload{}),
+		DaemonConfig: core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
 	}
 	s.ForgeComposer = newForgeComposerState(cx)
+	s.Bots = newBotsState(cx, s)
 	s.Chat = newChatUXState(cx, s)
 	addDictationTestState(s)
 	s.Outbox = newOutboxState(cx, s)

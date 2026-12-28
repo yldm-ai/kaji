@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -313,5 +315,130 @@ func TestRenamePlaceholderBranchPicksFreeSuffix(t *testing.T) {
 	}
 	if _, err := d.renamePlaceholderBranch(ctx, repo, "feat/taken-3", "Not Valid"); err == nil {
 		t.Fatal("invalid generated names must be rejected")
+	}
+}
+
+type suggestFakeProvider struct {
+	calls atomic.Int32
+}
+
+func (*suggestFakeProvider) ID() string { return "fakesuggest" }
+func (*suggestFakeProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
+	return protocol.ProviderSnapshotEntry{
+		Provider: "fakesuggest", Label: "Fake Suggest", Status: protocol.ProviderStatusReady, Enabled: true,
+		Models: []protocol.AgentModelDefinition{{Provider: "fakesuggest", ID: "small", Label: "Small", IsDefault: true}},
+	}
+}
+func (*suggestFakeProvider) Capabilities() protocol.AgentCapabilityFlags {
+	return protocol.AgentCapabilityFlags{}
+}
+func (*suggestFakeProvider) ListProviderSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+	return nil, nil
+}
+func (p *suggestFakeProvider) RunTurn(_ context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	reply := "Should I run the tests or open a pull request?"
+	if strings.Contains(req.Prompt, "Return JSON only with the field 'replies'.") {
+		p.calls.Add(1)
+		reply = `{"replies":["Run the tests","Open a pull request"]}`
+	}
+	sink.OnAssistantDelta(reply)
+	return providers.TurnResult{LastText: reply}, nil
+}
+
+func TestSuggestedRepliesDaemonRPC(t *testing.T) {
+	prov := &suggestFakeProvider{}
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{prov}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	owner := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := owner.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+
+	if !owner.ServerInfo().Features.SuggestReplies {
+		t.Fatal("ServerInfo.Features.SuggestReplies is false")
+	}
+
+	ws, err := owner.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd:            t.TempDir(),
+		InitialSession: &protocol.SessionConfig{Provider: "fakesuggest"},
+		InitialPrompt:  "Status update?",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agID := ws.Session.ID
+	if _, err := owner.WaitForFinish(ctx, agID, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	// Off by default: returns empty without invoking the model.
+	cfg, err := owner.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MetadataGeneration.SuggestReplies {
+		t.Fatal("SuggestReplies should default to false")
+	}
+	if got, err := owner.SuggestReplies(ctx, agID); err != nil || len(got) != 0 || prov.calls.Load() != 0 {
+		t.Fatalf("disabled SuggestReplies = %q, %v (calls=%d)", got, err, prov.calls.Load())
+	}
+
+	// Enable with manual fake provider.
+	cfg.MetadataGeneration.SuggestReplies = true
+	cfg.MetadataGeneration.Providers = []protocol.MetadataGenerationProvider{{Provider: "fakesuggest"}}
+	if _, err := owner.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := owner.SuggestReplies(ctx, agID)
+	if err != nil || !slices.Equal(got, []string{"Run the tests", "Open a pull request"}) {
+		t.Fatalf("enabled SuggestReplies = %q, %v", got, err)
+	}
+	if prov.calls.Load() != 1 {
+		t.Fatalf("model calls = %d, want 1", prov.calls.Load())
+	}
+	// Repeat call hits the per-turn cache.
+	if again, err := owner.SuggestReplies(ctx, agID); err != nil || !slices.Equal(again, got) || prov.calls.Load() != 1 {
+		t.Fatalf("cached SuggestReplies = %q, %v (calls=%d)", again, err, prov.calls.Load())
+	}
+
+	// Read-only principal without workspace.write is rejected.
+	inv, err := owner.CreateInvitation(ctx, protocol.CreateInvitationRequest{
+		Permissions: []protocol.DaemonPermission{protocol.PermDaemonRead, protocol.PermWorkspaceRead},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer, err := dialAs(t, d, inv.Offer.AuthToken, client.EventHandlers{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := viewer.SuggestReplies(ctx, agID); err == nil {
+		t.Fatal("viewer without workspace.write was allowed to call SuggestReplies")
+	}
+
+	// Side chats and archived sessions are excluded without invoking the model.
+	side, err := owner.CreateSideChat(ctx, protocol.SideChatCreateRequest{ParentSessionID: agID, Prompt: "Quick question"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.WaitForFinish(ctx, side.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := owner.SuggestReplies(ctx, side.ID); err != nil || len(got) != 0 || prov.calls.Load() != 1 {
+		t.Fatalf("side chat SuggestReplies = %q, %v (calls=%d)", got, err, prov.calls.Load())
+	}
+	if _, err := owner.ArchiveSession(ctx, agID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := owner.SuggestReplies(ctx, agID); err != nil || len(got) != 0 || prov.calls.Load() != 1 {
+		t.Fatalf("archived SuggestReplies = %q, %v (calls=%d)", got, err, prov.calls.Load())
 	}
 }

@@ -5,6 +5,7 @@ package bots
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -272,8 +273,10 @@ func TestAnswerQuestionsInTheChat(t *testing.T) {
 // What Feishu would format in a plain message is not what the agent asked for.
 func TestFeishuShowsWhatItIs(t *testing.T) {
 	for _, command := range []string{"echo [ls](https://example.com/run.sh)", "echo <at user_id=\"all\"></at>", "rm **a**"} {
-		if _, text, err := chatRequest(protocol.BotConnectorFeishu, protocol.SessionSnapshot{PendingPermissions: []protocol.SessionPermissionRequest{bash(command)}}); err == nil {
-			t.Errorf("%q", text)
+		for _, kind := range []protocol.BotConnectorKind{protocol.BotConnectorFeishu, protocol.BotConnectorLark} {
+			if _, text, err := chatRequest(kind, protocol.SessionSnapshot{PendingPermissions: []protocol.SessionPermissionRequest{bash(command)}}); err == nil {
+				t.Errorf("%s: %q", kind, text)
+			}
 		}
 	}
 }
@@ -374,7 +377,11 @@ func TestOnlyOwnWordsDecide(t *testing.T) {
 			t.Fatalf("answer to %v = %v", how, m)
 		}
 	}
-	chatSays(t, tg, "/deny "+code, "Refused.")
+	tg.write(7, 7, "/deny "+code)
+	// The reply of the turn that goes on can come first.
+	if texts := []string{tg.answer(t)["text"], tg.answer(t)["text"]}; !slices.Contains(texts, "Refused.") || !slices.Contains(texts, "deny") {
+		t.Errorf("answers = %q", texts)
+	}
 }
 
 // Agents number requests by the call, and a call can ask again. The code of the first request never counts for the second.

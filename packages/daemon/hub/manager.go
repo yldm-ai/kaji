@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
@@ -351,14 +353,14 @@ func (m *Manager) syncLocalDirectory(req protocol.DirectorySyncRequest) (protoco
 	if insideDir(src, dst) || insideDir(dst, src) {
 		return res, errors.New("source and target directories must not contain each other")
 	}
-	from, err := scanSyncDir(src, req.Exclude, true)
+	from, err := scanSyncDir(src, req.Exclude, true, realpath.Plain)
 	if err == nil {
 		err = readableSource(from)
 	}
 	if err != nil {
 		return res, err
 	}
-	to, err := scanSyncDir(dst, req.Exclude, false)
+	to, err := scanSyncDir(dst, req.Exclude, false, realpath.Plain)
 	if err != nil {
 		return res, err
 	}
@@ -988,13 +990,13 @@ func insideDir(root, dir string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-// BuildManifest scans dir and computes SHA-256 hashes for incremental cross-host sync.
-func (m *Manager) BuildManifest(dir string, extraExcludes []string) (protocol.DirSyncManifestResponse, error) {
-	return scanSyncDir(dir, extraExcludes, false)
+// BuildManifest scans dir, as place finds it, and computes SHA-256 hashes for incremental cross-host sync.
+func (m *Manager) BuildManifest(dir string, extraExcludes []string, place realpath.Place) (protocol.DirSyncManifestResponse, error) {
+	return scanSyncDir(dir, extraExcludes, false, place)
 }
 
 // scanSyncDir lists the files of dir with their hashes. A directory that does not exist is an empty manifest without Found. With followLinks a link to a file counts as that file; any other link or special file is left out, and so is Kaji's own database.
-func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol.DirSyncManifestResponse, error) {
+func scanSyncDir(dir string, extraExcludes []string, followLinks bool, place realpath.Place) (protocol.DirSyncManifestResponse, error) {
 	var out protocol.DirSyncManifestResponse
 	root, err := syncRoot(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -1003,6 +1005,24 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 	}
 	if err != nil {
 		return out, err
+	}
+	found, err := place(root)
+	if err != nil {
+		return out, err
+	}
+	defer found.Close()
+	held, err := found.Folder()
+	if err != nil {
+		return out, err
+	}
+	walk := func(fn fs.WalkDirFunc) error { return filepath.WalkDir(root, fn) }
+	if held != nil {
+		defer held.Close()
+		walk = func(fn fs.WalkDirFunc) error {
+			return fs.WalkDir(held.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+				return fn(filepath.Join(root, filepath.FromSlash(p)), d, err)
+			})
+		}
 	}
 	out.Found = true
 	out.FoldsCase, out.FoldsForm = foldsCase(root), foldsForm
@@ -1031,7 +1051,7 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 		rootPrefixLen++
 	}
 	pending := make([]pendingFile, 0, 256)
-	err = filepath.WalkDir(root, func(p string, d os.DirEntry, werr error) error {
+	err = walk(func(p string, d os.DirEntry, werr error) error {
 		if p == root {
 			return werr
 		}
@@ -1114,6 +1134,12 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool) (protocol
 		return out, err
 	}
 	processOne := func(pf *pendingFile, w *hashWorker, arena *stringArena) {
+		if held != nil {
+			if pf.leftOut = pf.needStat && store.OwnFile(pf.abs); !pf.leftOut {
+				pf.leftOut, pf.err = hashHeldFile(held, &pf.meta, w, arena)
+			}
+			return
+		}
 		if pf.needStat {
 			if store.OwnFile(pf.abs) {
 				pf.leftOut = true
@@ -1241,8 +1267,8 @@ func foldsNames(dir, child string) (folds, known bool) {
 	return false, false
 }
 
-// ReadSyncFiles reads a set of relative paths from req.Dir as base64 payloads for remote pull sync.
-func (m *Manager) ReadSyncFiles(req protocol.DirSyncReadRequest) ([]protocol.DirSyncFilePayload, error) {
+// ReadSyncFiles reads a set of relative paths from req.Dir, as place finds them, as base64 payloads for remote pull sync.
+func (m *Manager) ReadSyncFiles(req protocol.DirSyncReadRequest, place realpath.Place) ([]protocol.DirSyncFilePayload, error) {
 	root, err := syncRoot(req.Dir)
 	if err != nil {
 		return nil, err
@@ -1253,11 +1279,20 @@ func (m *Manager) ReadSyncFiles(req protocol.DirSyncReadRequest) ([]protocol.Dir
 		if err != nil {
 			return nil, err
 		}
-		fi, err := os.Stat(full)
+		if store.OwnFile(full) {
+			return nil, store.ErrOwnFile
+		}
+		file, err := place(full)
 		if err != nil {
+			return nil, err
+		}
+		fi, err := file.Stat()
+		if err != nil {
+			file.Close()
 			continue
 		}
-		data, err := store.ReadFile(full)
+		data, err := file.ReadFile()
+		file.Close()
 		if err != nil {
 			return nil, err
 		}
@@ -1449,7 +1484,7 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 	}
 
 	// SourceDir is always this computer's side and TargetDir the host's, whichever way the files go.
-	local, err := m.BuildManifest(req.SourceDir, req.Exclude)
+	local, err := m.BuildManifest(req.SourceDir, req.Exclude, realpath.Plain)
 	if err != nil {
 		return res, err
 	}
@@ -1505,7 +1540,7 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 		return res, err
 	}
 	return res, transferSync(ctx, pushBatchBytes, toSend, toDelete, func(_ context.Context, paths []string) ([]protocol.DirSyncFilePayload, error) {
-		return m.ReadSyncFiles(protocol.DirSyncReadRequest{Dir: req.SourceDir, Paths: paths})
+		return m.ReadSyncFiles(protocol.DirSyncReadRequest{Dir: req.SourceDir, Paths: paths}, realpath.Plain)
 	}, func(ctx context.Context, batch protocol.DirSyncApplyRequest) error {
 		batch.Dir = req.TargetDir
 		_, err := remoteCli.DirSyncApply(ctx, batch)
@@ -1683,6 +1718,26 @@ func fileSHA256With(path string, w *hashWorker, arena *stringArena) (string, err
 		return "", err
 	}
 	defer f.Close()
+	return hashFile(f, w, arena)
+}
+
+// hashHeldFile fills in meta from the file that it names in folder. other tells that there is something else than a regular file.
+func hashHeldFile(folder *os.Root, meta *protocol.DirSyncFileMeta, w *hashWorker, arena *stringArena) (other bool, err error) {
+	f, err := folder.Open(filepath.FromSlash(meta.RelPath))
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return err == nil, err
+	}
+	meta.Size, meta.Mode, meta.ModTime = info.Size(), uint32(info.Mode().Perm()), info.ModTime().Unix()
+	meta.SHA256, err = hashFile(f, w, arena)
+	return false, err
+}
+
+func hashFile(f *os.File, w *hashWorker, arena *stringArena) (string, error) {
 	w.h.Reset()
 	// Read directly into the pooled buffer: io.CopyBuffer invokes os.File.WriteTo,
 	// which ignores buf and allocates a fresh 32 KiB buffer per file.

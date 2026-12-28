@@ -27,9 +27,12 @@ const backupPrompt = "The model that worked on this could not go on, and you tak
 type backupState struct {
 	// tried are the models that failed on it, the session's own first.
 	tried []protocol.BackupModel
-	// ownThinking and ownLimit belong to the session's own model; a limit is kept only when it has a reset to wait for.
+	// ownThinking, ownLimit and ownError belong to the session's own model.
 	ownThinking string
 	ownLimit    *protocol.SessionUsageLimit
+	ownError    string
+	// ownRow is the error row of that model's failure, which the conversation shows when no other model could go on.
+	ownRow protocol.TimelineItem
 	// goingOn is set from the failure of one model until the turn of the next one ends.
 	goingOn bool
 	// output records that any of the models got something done.
@@ -43,8 +46,10 @@ type backupPlan struct {
 	to       protocol.BackupModel
 	thinking string
 	budget   int
-	// back returns to the session's own model, which waits for its usage limit to reset, because no backup could go on.
+	// back returns to the session's own model, because no backup could go on: that model waits for its usage limit to reset, or the last backup was refused or failed before it did anything.
 	back bool
+	// row is the error row of the failure of the session's own model.
+	row protocol.TimelineItem
 }
 
 func currentModel(s *protocol.SessionSnapshot) protocol.BackupModel {
@@ -62,30 +67,85 @@ func (la *liveSession) backupsLeftLocked(cfg protocol.DaemonConfig) []protocol.B
 	return left
 }
 
+func providerTried(tried []protocol.BackupModel, provider string) bool {
+	return slices.ContainsFunc(tried, func(b protocol.BackupModel) bool { return b.Provider == provider })
+}
+
+// providerExtends returns the base provider ID a custom profile extends, or "" for built-in providers.
+func (m *Manager) providerExtends(provider string) string {
+	prov, ok := m.getRegistry().Get(provider)
+	if !ok {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), contextWindowLookupTimeout)
+	defer cancel()
+	return prov.Snapshot(ctx).Extends
+}
+
 // planBackup picks the model that goes on with turn turnID after it failed with err, or returns nil. It reads the provider catalogs, so it runs before the session is locked.
 func (m *Manager) planBackup(la *liveSession, turnID string, err error) *backupPlan {
 	cfg := m.limitConfig()
-	if err == nil || len(cfg.BackupModels) == 0 || !modelFailed(err) {
+	if err == nil {
 		return nil
 	}
 	la.mu.Lock()
-	snap, state := la.snap, la.backup
+	snap, state, output := la.snap, la.backup, la.usage.output
 	left := la.backupsLeftLocked(cfg)
 	blocked := la.rewinding || la.deleted || snap.Archived || snap.ActiveTurnID != turnID || la.stalledTurnID == turnID || snap.Labels[providerSwitchFromLabel] != ""
 	la.mu.Unlock()
 	if blocked {
 		return nil
 	}
-	for _, b := range left {
-		if thinking, ok := m.canTakeOver(b, snap); ok {
-			return &backupPlan{to: b, thinking: thinking, budget: m.handoffBudgetTokens(b.Provider, b.Model)}
+	// A model that took over and is refused or fails before it did anything, because nobody signed in to its provider for example, says nothing about the ones after it. The refusal of the session's own model stays visible.
+	underWay := len(state.tried) > 0
+	neverBegan := underWay && !output && providerFailed(err)
+	if !neverBegan && !modelFailed(err) {
+		return nil
+	}
+	row := state.ownRow
+	if !underWay {
+		row = m.failedTurnRow(la, turnID, err, snap.Provider)
+	}
+	autoRotate := cfg.ProviderFallback && (underWay || isRateLimitOrConnectionError(err))
+	candidates := left
+	if autoRotate {
+		ring := protocol.ProviderFallbackRotation(snap.Provider, "")
+		if ring == nil {
+			ring = protocol.ProviderFallbackRotation(snap.Provider, m.providerExtends(snap.Provider))
+		}
+		for _, provID := range ring {
+			if provID == snap.Provider || providerTried(state.tried, provID) {
+				continue
+			}
+			b := protocol.BackupModel{Provider: provID}
+			if !slices.Contains(candidates, b) {
+				candidates = append(candidates, b)
+			}
 		}
 	}
-	if state.ownLimit != nil {
+	for _, b := range candidates {
+		if thinking, ok := m.canTakeOver(b, snap); ok && (b.Provider == snap.Provider || !m.signedOut(b.Provider)) {
+			return &backupPlan{to: b, thinking: thinking, budget: m.handoffBudgetTokens(b.Provider, b.Model), row: row}
+		}
+	}
+	if state.ownLimit.WaitingForReset() || neverBegan || underWay && !isRateLimitOrConnectionError(err) {
 		own := state.tried[0]
-		return &backupPlan{to: own, thinking: state.ownThinking, budget: m.handoffBudgetTokens(own.Provider, own.Model), back: true}
+		return &backupPlan{to: own, thinking: state.ownThinking, budget: m.handoffBudgetTokens(own.Provider, own.Model), back: true, row: row}
 	}
 	return nil
+}
+
+// signInCheckLimit bounds how long the program of another provider may take to say whether somebody is signed in. Without an answer in time the provider is tried.
+const signInCheckLimit = 10 * time.Second
+
+func (m *Manager) signedOut(provider string) bool {
+	prov, ok := m.getRegistry().Get(provider)
+	if !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), signInCheckLimit)
+	defer cancel()
+	return providers.SignedOut(ctx, prov)
 }
 
 // canTakeOver reports whether b can run a turn of snap now, and the thinking option it runs with. Another provider is passed over when it cannot keep the session's permission mode, since what it does instead could allow more than the user chose, and so is an NSGo Bot, whose work is on a computer of its own.
@@ -120,22 +180,79 @@ func (m *Manager) canTakeOver(b protocol.BackupModel, snap protocol.SessionSnaps
 
 // keepsMode reports whether a provider with these modes can run a session whose permission mode is mode. A session without one asks before it acts, which providers call by different names, such as OpenCode's "build". One that offers no such mode, only full access for example, would act without asking.
 func keepsMode(modes []protocol.SessionMode, mode string) bool {
-	if mode == "" || mode == protocol.SessionModeDefault {
+	switch mode {
+	case "", protocol.SessionModeDefault:
 		return protocol.ResolveSessionMode(modes, protocol.SessionModeDefault) != ""
+	case protocol.SessionModePlan, protocol.SessionModeFullAccess:
+		return protocol.ResolveSessionMode(modes, mode) != ""
+	default:
+		return slices.ContainsFunc(modes, func(m protocol.SessionMode) bool { return m.ID == mode })
 	}
-	return slices.ContainsFunc(modes, func(m protocol.SessionMode) bool { return m.ID == mode })
 }
 
-// modelFailed reports whether another model may succeed where this one ended with err.
-func modelFailed(err error) bool {
-	if errors.Is(err, context.Canceled) || errors.Is(err, providers.ErrTurnDetached) || isContextWindowExceeded(err) || lostSession(err) {
+// isRateLimitOrConnectionError reports whether err is a rate/usage limit, billing depletion, or connection/transient service error that justifies automatic provider rotation.
+func isRateLimitOrConnectionError(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, providers.ErrTurnDetached) || isContextWindowExceeded(err) || lostSession(err) {
 		return false
 	}
 	text := err.Error()
 	if _, limited := classifyUsageLimit(err, nil, time.Now()); limited || isBillingDepletionText(text) {
 		return true
 	}
-	return providers.IsPassingError(text) || providers.IsRefusedError(text)
+	return providers.IsPassingError(text) || providers.IsConnectionRefusedError(text)
+}
+
+// providerFailed reports whether err comes from the provider at all, not from a stop, a limit of the session or its own conversation.
+func providerFailed(err error) bool {
+	return !errors.Is(err, context.Canceled) && !errors.Is(err, providers.ErrTurnDetached) && !isContextWindowExceeded(err) && !lostSession(err) && turnErrorItem("", err).ErrorCode == ""
+}
+
+// modelFailed reports whether another model may succeed where this one ended with err.
+func modelFailed(err error) bool {
+	if isRateLimitOrConnectionError(err) {
+		return true
+	}
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, providers.ErrTurnDetached) || isContextWindowExceeded(err) || lostSession(err) {
+		return false
+	}
+	return providers.IsRefusedError(err.Error())
+}
+
+func setProviderFallbackLabelsLocked(la *liveSession, from protocol.BackupModel, toProvider, errText string) {
+	if existing := la.snap.Labels[protocol.LabelProviderFallbackFrom]; existing != "" {
+		if existing == toProvider {
+			clearProviderFallbackLabelsLocked(la)
+			return
+		}
+		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{
+			protocol.LabelProviderFallbackError: errText,
+		})
+		return
+	}
+	if from.Provider == "" || from.Provider == toProvider {
+		return
+	}
+	la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{
+		protocol.LabelProviderFallbackFrom:  from.Provider,
+		protocol.LabelProviderFallbackModel: from.Model,
+		protocol.LabelProviderFallbackError: errText,
+	})
+}
+
+func clearProviderFallbackLabelsLocked(la *liveSession) {
+	if la.snap.Labels == nil {
+		return
+	}
+	if la.snap.Labels[protocol.LabelProviderFallbackFrom] == "" &&
+		la.snap.Labels[protocol.LabelProviderFallbackModel] == "" &&
+		la.snap.Labels[protocol.LabelProviderFallbackError] == "" {
+		return
+	}
+	la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{
+		protocol.LabelProviderFallbackFrom:  "",
+		protocol.LabelProviderFallbackModel: "",
+		protocol.LabelProviderFallbackError: "",
+	})
 }
 
 // handOverLocked moves the session to plan.to and queues the work of the failed turn turnID as its next turn. from is the provider the session left, or "" when only the model changed. ok is false when the turn's prompt is not known, and nothing changed then. Caller holds la.mu and has applied the turn's result.
@@ -146,18 +263,23 @@ func (m *Manager) handOverLocked(la *liveSession, plan *backupPlan, in usageLimi
 		if !found {
 			return "", false
 		}
-		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption}
-		if lim := in.classifyLocked(la, turnID, cause, time.Now()); lim.WaitingForReset() {
-			b.ownLimit = lim
-		}
+		*b = backupState{prompt: prompt, attachments: attachments, ownThinking: la.snap.ThinkingOption, ownLimit: in.classifyLocked(la, turnID, cause, time.Now()), ownError: m.redactorFor(la.snap.WorkspaceID).Redact(cause.Error()), ownRow: plan.row}
+	}
+	origin := currentModel(&la.snap)
+	if len(b.tried) > 0 {
+		origin = b.tried[0]
 	}
 	b.output = b.output || la.usage.output
+	errText := clip(m.redactorFor(la.snap.WorkspaceID).Redact(strings.TrimSpace(cause.Error())), turnRetryErrorLimit)
 	source := &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindModelBackup, SessionID: la.snap.ID, TurnID: turnID, Handover: &protocol.ModelHandover{
 		FromModel: la.snap.Model,
 		ToModel:   plan.to.Model,
-		Error:     clip(m.redactorFor(la.snap.WorkspaceID).Redact(strings.TrimSpace(cause.Error())), turnRetryErrorLimit),
+		Error:     errText,
 	}, FromProvider: la.snap.Provider}
 	from = m.moveToModelLocked(la, plan)
+	if from != "" {
+		setProviderFallbackLabelsLocked(la, origin, plan.to.Provider, errText)
+	}
 	msg := protocol.QueuedMessage{ID: "q-" + uuid.NewString()[:8], Text: b.prompt, Attachments: b.attachments, CreatedAt: time.Now().UTC(), Source: source, TurnStallMinutes: la.snap.TurnStallMinutes, Spoken: la.promptSpoken}
 	if b.output {
 		msg.Text, msg.Attachments = backupPrompt, nil
@@ -166,14 +288,16 @@ func (m *Manager) handOverLocked(la *liveSession, plan *backupPlan, in usageLimi
 	return from, true
 }
 
-// goBackLocked returns the session to its own model, which goes on once its usage limit has reset. Caller holds la.mu.
+// goBackLocked returns the session to its own model and to the failure of that one. A usage limit that resets lets it go on by itself then. Caller holds la.mu.
 func (m *Manager) goBackLocked(la *liveSession, plan *backupPlan) (from string) {
-	lim := *la.backup.ownLimit
-	if la.backup.output || la.usage.output {
+	lim := la.backup.ownLimit
+	if lim != nil && (la.backup.output || la.usage.output) {
 		lim.Mode = protocol.UsageResumeContinue
 	}
 	from = m.moveToModelLocked(la, plan)
-	la.snap.UsageLimit = &lim
+	clearProviderFallbackLabelsLocked(la)
+	la.snap.UsageLimit = lim
+	la.snap.LastError = la.backup.ownError
 	la.backup = backupState{}
 	return from
 }

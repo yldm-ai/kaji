@@ -31,7 +31,7 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 				t.header(cx),
 				t.sessionLine(cx),
 				core.Show{When: t.Conv.SearchOpen, Then: t.findBar},
-				phone.OfflineBar(cx, app),
+				phone.OfflineBarOf(cx, app, t.keptAt),
 				phoneNotices(cx, app),
 				t.transcript(cx),
 				t.composer.render(cx),
@@ -68,6 +68,8 @@ type phoneThread struct {
 	request        *core.Ref
 	requestBox     *core.Signal[core.Bounds]
 	offset, height *core.Signal[core.Points]
+	// covering is the height of the composer, which floats over the transcript's end.
+	covering *core.Signal[core.Points]
 	// answered is the answer the user gave last in this turn.
 	answered *core.Signal[state.HeldAnswer]
 	// owned opens the list of what the user wrote.
@@ -84,7 +86,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 		held:                core.NewSignal(cx, int64(0)),
 		menu:                newThreadSheet(cx), selecting: newThreadSheet(cx), rewinding: newThreadSheet(cx), forking: newThreadSheet(cx), ruling: newThreadSheet(cx), details: newThreadSheet(cx),
 		steps: core.NewSignal(cx, int64(0)), stepsOpen: core.NewSignal(cx, false), asides: core.NewSignal(cx, false), endingSwarm: core.NewSignal(cx, ""), owned: core.NewSignal(cx, false),
-		request: &core.Ref{}, requestBox: core.NewSignal(cx, core.Bounds{}), offset: core.NewSignal(cx, core.Points(0)), height: core.NewSignal(cx, core.Points(0)),
+		request: &core.Ref{}, requestBox: core.NewSignal(cx, core.Bounds{}), offset: core.NewSignal(cx, core.Points(0)), height: core.NewSignal(cx, core.Points(0)), covering: core.NewSignal(cx, core.Points(0)),
 		answered: core.NewSignalFunc(cx, state.HeldAnswer{}, nil),
 	}
 	t.composer = newPhoneComposer(cx, t)

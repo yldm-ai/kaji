@@ -48,11 +48,13 @@ var SettingsSectionViews = map[string]settingsSectionView{
 	state.SettingsPrompts:       {lucide.ScrollText, locales.SettingsPrompts, settingsPrompts},
 	state.SettingsSessionTools:  {lucide.Wrench, locales.SettingsSessionTools, settingsSessionTools},
 	state.SettingsMcp:           {lucide.Cable, locales.McpTitle, settingsMcp},
+	state.SettingsHooks:         {lucide.Terminal, locales.HooksTitle, settingsToolHooks},
 	state.SettingsBots:          {lucide.Bot, locales.BotsSettingsTitle, settingsBots},
 	state.SettingsStudio:        {lucide.Building, locales.SettingsStudio, settingsStudio},
 	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorktrees},
 	state.SettingsIntegrations:  {lucide.Layers, locales.SettingsIntegrations, settingsIntegrations},
 	state.SettingsSecrets:       {lucide.KeyRound, locales.SecretsTitle, settingsSecrets},
+	state.SettingsSharedPages:   {lucide.Share2, locales.SharedPagesTitle, settingsSharedPages},
 	state.SettingsHosts:         {lucide.Server, locales.SettingsHosts, settingsHosts},
 	state.SettingsDevices:       {lucide.MonitorSmartphone, locales.SettingsDevices, connectedDevicesSection},
 	state.SettingsAccess:        {lucide.ShieldCheck, locales.SettingsAccess, settingsAccess},
@@ -206,7 +208,7 @@ func stationInstrument(id string) string {
 		return "lockbox"
 	case state.SettingsProviders, state.SettingsBots, state.SettingsStudio, state.SettingsProfiles:
 		return "guild"
-	case state.SettingsModels, state.SettingsSessionTools, state.SettingsMcp, state.SettingsPlugins:
+	case state.SettingsModels, state.SettingsSessionTools, state.SettingsMcp, state.SettingsHooks, state.SettingsPlugins:
 		return "flask"
 	case state.SettingsWorktrees:
 		return "pane-git"
@@ -740,6 +742,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		}},
 		crashReportsSection(cx, app),
+		keptConversationsSection(cx, app),
 	}
 }
 
@@ -826,21 +829,14 @@ func appVersion(cx *core.Scope, app *state.AppState) string {
 	if rev := app.LocalRevision(); rev != "" {
 		return locales.SettingsVersionDevelopment(cx, rev[:min(10, len(rev))])
 	}
-	info := core.App()
-	v := info.Version
-	if v == "" {
-		v = "—"
-	}
-	if info.Build != "" && info.Build != info.Version {
-		v += " (" + info.Build + ")"
-	}
-	if info.Development {
+	v := cmp.Or(state.AppVersion(), "—")
+	if core.App().Development {
 		return locales.SettingsVersionDevelopment(cx, v)
 	}
 	return v
 }
 
-// settingsAppearance is Settings → Appearance: theme, sizes and the workspace tab row, the color themes, and how the chat shows a session's work.
+// settingsAppearance is Settings → Appearance: sizes, fonts and the workspace tab row, light or dark with the color schemes, and how the chat shows a session's work.
 func settingsAppearance(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{settingsAppearanceForm(cx, app), motion.FormSection{
 		TitleFunc: func() string { return locales.ShellThemes(cx) },
@@ -856,19 +852,6 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			DockIconPicker(cx, app),
 			dockRow(cx, app),
-			settingsBesideList(cx, settingItem(cx, app, "appearance.theme", motion.FormRow{
-				TitleFunc: func() string { return locales.SettingsTheme(cx) },
-				Control: motion.Select[string]{
-					TestID:   "settings-theme-select",
-					Value:    app.AppearancePref.Get,
-					OnChange: func(v string) { _ = app.AppearancePref.Set(v) },
-					Options: []ui.Option[string]{
-						{Value: "system", Label: locales.SettingsThemeSystem(cx)},
-						{Value: "light", Label: locales.SettingsThemeLight(cx)},
-						{Value: "dark", Label: locales.SettingsThemeDark(cx)},
-					},
-				},
-			})),
 			core.Show{
 				When: func() bool { return len(theme.PluginThemeChoices(app.Plugins.Get())) > 0 },
 				Then: func(cx *core.Scope) core.Node {
@@ -948,7 +931,7 @@ func settingsFields(cx *core.Scope, align core.Align) core.Style {
 	return core.Style{Direction: core.Row, AlignItems: align, Gap: 8}
 }
 
-// settingsBesideList is node, or nothing on a phone, where the grid of themes has light, dark and the system's choice as well, a workspace has no row of tabs, and a conversation is as wide as the screen, always folds its finished turns and has no outline.
+// settingsBesideList is node, or nothing on a phone, where a workspace has no row of tabs, and a conversation is as wide as the screen, always folds its finished turns and has no outline.
 func settingsBesideList(cx *core.Scope, node core.Node) core.Node {
 	if motion.Look.Use(cx) != nil {
 		return nil
@@ -1038,7 +1021,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return app.ActiveHostID.Get() == h.ID },
 										Then: func(cx *core.Scope) core.Node {
-											return motion.Badge{TextFunc: func() string {
+											return motion.State{TextFunc: func() string {
 												switch app.ConnStatus.Get() {
 												case "connected":
 													return locales.HostConnected(cx)
@@ -1188,7 +1171,7 @@ func providerStatusSlotWidth(cx *core.Scope) core.Points {
 	case "ja":
 		return 102
 	default:
-		return 92
+		return 100
 	}
 }
 
@@ -1329,6 +1312,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 									AlignSelf:      core.AlignStretch,
 									AlignItems:     core.AlignCenter,
 									JustifyContent: core.JustifyCenter,
+									TextAlign:      core.TextAlignRight,
 								}
 								detail := func() string {
 									p := item()
@@ -1343,7 +1327,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 								updateBadge := core.Show{
 									When: func() bool { return item().UpdateAvailable },
 									Then: func(cx *core.Scope) core.Node {
-										return motion.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+										return motion.State{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
 									},
 								}
 								installBtn := core.Show{
@@ -1396,14 +1380,14 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 										core.Show{
 											When: func() bool { return !item().Enabled },
 											Then: func(cx *core.Scope) core.Node {
-												return motion.Badge{
+												return motion.State{
 													TestID:   "provider-disabled-" + item().Provider,
 													TextFunc: func() string { return locales.ProviderDisabledBadge(cx) },
 													Style:    statusBadgeStyle,
 												}
 											},
 											Else: func(cx *core.Scope) core.Node {
-												return motion.Badge{
+												return motion.State{
 													TestID: "provider-status-" + p.Provider,
 													TextFunc: func() string {
 														return settingsdata.ProviderStatusBadge(cx, item())

@@ -192,6 +192,9 @@ func (s *AppState) applyDaemonConfigRead(cfg protocol.DaemonConfig) {
 	} else {
 		*q = daemonConfigSave{}
 		s.DaemonConfig.Set(cfg)
+		if cfg.Bots.Disabled && s.ActiveNav.GetUntracked() == NavBotHub {
+			s.ActiveNav.Set(NavHome)
+		}
 	}
 	s.cfgReadHost.Set(s.ActiveHostID.GetUntracked())
 	waiting := s.cfgWaiting

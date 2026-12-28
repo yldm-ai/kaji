@@ -70,6 +70,7 @@ func questionLater(cx *core.Scope, app *state.AppState, c state.SlotCard) core.N
 
 func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool, later bool) core.Node {
 	q := c.DraftQuestion()
+	guarded := state.GuardCard(cx, func() string { return c.Key })
 	colors := ui.ColorsOf(cx)
 	aside := core.Node(core.Group{})
 	if later {
@@ -116,7 +117,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 						TextFunc: func() string { return locales.PlanReviseBtn(cx) },
 						Variant:  ui.ButtonOutline,
 						Size:     ui.SizeSmall,
-						OnPress:  func() { app.DenyCard(c) },
+						OnPress:  guarded(func() { app.DenyCard(c) }),
 					}),
 					slotKeyed(cx, app, focused, "attention.approve", motion.Action{
 						TestID:   "plan-approve-btn",
@@ -124,7 +125,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 						Icon:     lucide.Check,
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
-						OnPress:  func() { app.ApproveCard(c, false) },
+						OnPress:  guarded(func() { app.ApproveCard(c, false) }),
 					}),
 				},
 			},
@@ -135,6 +136,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 // questionFormCard is Paseo's QuestionFormCard with t3code's answering aids: while the attention slot has the keyboard focus the digits pick the options of the active question, a single choice moving on to the next question and sending the answer on the last one, and each question keeps its own attachment draft, filled by picking or pasting files. The answer lives in the app state (AppState.QuestionAnswerOf), so the slot's keys and the card build the same one.
 func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool, later bool) core.Node {
 	q := c.DraftQuestion()
+	guarded := state.GuardCard(cx, func() string { return c.Key })
 	colors := ui.ColorsOf(cx)
 	aside := core.Node(core.Group{})
 	if later {
@@ -180,7 +182,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 			optNodes = append(optNodes, motion.Button{
 				TestID:  "question-opt-" + strings.ToLower(strings.ReplaceAll(o.Label, " ", "-")),
 				Label:   o.Label,
-				OnPress: func(core.PressEvent) { app.ToggleQuestionOption(q, qIndex, o.Label) },
+				OnPress: func(core.PressEvent) { guarded(func() { app.ToggleQuestionOption(q, qIndex, o.Label) })() },
 				Style: core.Style{
 					MaxWidth:     core.Pct(100),
 					Padding:      core.Symmetric(8, 10),
@@ -301,7 +303,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 						TextFunc: func() string { return locales.QuestionDecline(cx) },
 						Variant:  ui.ButtonOutline,
 						Size:     ui.SizeSmall,
-						OnPress:  func() { app.DenyCard(c) },
+						OnPress:  guarded(func() { app.DenyCard(c) }),
 					}),
 					slotKeyed(cx, app, focused, "attention.approve", motion.Action{
 						TestID:   "question-submit-btn",
@@ -310,7 +312,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
 						Disabled: func() bool { return !app.QuestionAnswered(q) },
-						OnPress:  func() { app.ApproveCard(c, false) },
+						OnPress:  guarded(func() { app.ApproveCard(c, false) }),
 					}),
 				},
 			},

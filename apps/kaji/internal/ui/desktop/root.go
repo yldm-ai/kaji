@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -60,7 +58,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 
 	if appicon.Supported && !r.Secondary {
 		cx.Effect(func() {
-			if err := appicon.Apply(app.DockIcon.Get()); err != nil {
+			if !desktop.CanSetAppIcon(cx) {
+				return
+			}
+			if err := desktop.SetAppIcon(cx, appicon.PNG(app.DockIcon.Get())); err != nil {
 				app.NotifyError(err.Error())
 			}
 		})
@@ -142,16 +143,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 
 	if !r.Secondary {
-		// Folders opened from the Finder, the Dock, `kaji open` or the command line select (or create) their workspace.
+		// Files and folders opened from the Finder, the Dock, `kaji open` or the command line.
 		desktop.OnOpenFiles(cx, func(paths []string) {
 			bringBack(window)
-			app.Cloudflare.Leave(func() {
-				for _, p := range paths {
-					if dir := openProjectDir(p); dir != "" {
-						app.OpenProjectPath(dir)
-					}
-				}
-			})
+			app.Cloudflare.Leave(func() { app.OpenPaths(paths) })
 		})
 
 		// Background update checks once a day while automatic checks are on (Sparkle and WinSparkle keep their own schedule).
@@ -384,7 +379,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			// Main screen content, under the notice that this computer is being controlled from another device.
 			core.View{
 				TestID: "destination-host",
-				Style:  core.Style{Animated: destinationMotion, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
+				// The side buttons of a mouse, here rather than on the whole window: a dialog over it keeps its place.
+				OnAuxClick: func(e core.AuxClickEvent) {
+					switch e.Button {
+					case core.MouseButtonBack:
+						dispatchAction("nav.back")
+					case core.MouseButtonForward:
+						dispatchAction("nav.forward")
+					}
+				},
+				Style: core.Style{Animated: destinationMotion, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				StyleFunc: func() core.Style {
 					if top := desktop.TitleBar(cx).Top; top > 0 && len(app.RemoteDesktop.ControlledBy()) > 0 {
 						bar := core.RGB(0x102039)
@@ -432,16 +436,4 @@ func (r Root) Render(cx *core.Scope) core.Node {
 // TrayIcon returns a clean SVG icon for the desktop menu bar / system tray.
 func TrayIcon() *core.SVG {
 	return theme.KajiMarkMonoSVG()
-}
-
-// openProjectDir returns the directory to open for a delivered path: the path itself when it is a directory, else its parent; empty when it no longer exists.
-func openProjectDir(p string) string {
-	info, err := os.Stat(p)
-	if err != nil {
-		return ""
-	}
-	if info.IsDir() {
-		return p
-	}
-	return filepath.Dir(p)
 }

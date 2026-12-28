@@ -3,7 +3,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/daemon/nodecreds"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -25,6 +25,7 @@ import (
 type NodeCredentialOptions struct {
 	Tokens     nodecreds.Tokens
 	DeployKeys cloud.DeployKeys
+	Quotas     nodecreds.Quotas
 	Node       nodecreds.NodeOptions
 }
 
@@ -33,11 +34,19 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 	node := nodecreds.NodeOptions{
 		Dir: filepath.Join(d.cfgMgr.HomeDir(), "node-credentials"), Home: home, EveryAPIFile: providers.EveryAPICredentials(),
 		SignedInToGitHub: d.signedInToGitHub, Projects: d.projectRemotes, Mask: d.secrets.Mask, Changed: d.credentialsChanged,
-		Control: func() string { return d.conn.fleet.Control() },
+		Control: func() string { return d.conn.fleet.Control() }, QuotaUsed: providers.SetEveryAPIQuotaUsed,
 	}
+	account := cloud.NewEveryAPI()
 	o := nodecreds.Options{
-		Store: d.store, Tokens: cloud.NewEveryAPI(), DeployKeys: cloud.NewGitHub(), RunTool: runNodeTool, Hosts: credentialHosts{d}, Projects: d.projectRemotes,
-		Self: d.cfgMgr.ServerID(), Logger: d.logger(), OnCredential: d.hostEvents.nodeCredential,
+		Store: d.store, Tokens: account, DeployKeys: cloud.NewGitHub(), RunTool: runNodeTool, Hosts: credentialHosts{d}, Projects: d.projectRemotes,
+		Self: d.cfgMgr.ServerID(), Logger: d.logger(), OnCredential: d.hostEvents.nodeCredential, OnQuota: d.hostEvents.nodeQuota,
+		Quotas: account,
+		RestoreCloud: func(ctx context.Context, node string) error {
+			if d.cloud == nil {
+				return errors.New("this daemon manages no cloud nodes")
+			}
+			return d.cloud.RestoreToken(ctx, node, account.Key)
+		},
 		Settings: func() protocol.NodeCredentials {
 			// Loading the config checked them already.
 			s, _ := d.cfgMgr.Config().NodeCredentials.Resolve()
@@ -59,11 +68,12 @@ func (d *Daemon) newNodeCredentials() *nodecreds.Manager {
 		},
 	}
 	if t := d.opts.NodeCredentials; t != nil {
-		o.Tokens, o.DeployKeys = t.Tokens, t.DeployKeys
+		o.Tokens, o.DeployKeys, o.Quotas = t.Tokens, t.DeployKeys, t.Quotas
 		node.Home, node.EveryAPIFile, node.SignedInToGitHub, node.Install = t.Node.Home, t.Node.EveryAPIFile, t.Node.SignedInToGitHub, t.Node.Install
+		node.QuotaUsed = t.Node.QuotaUsed
 	} else if d.opts.Cloud != nil {
 		// A test with clouds of its own must not reach the accounts of whoever runs it.
-		o.Tokens, o.DeployKeys = nil, d.opts.Cloud.DeployKeys
+		o.Tokens, o.DeployKeys, o.Quotas = nil, d.opts.Cloud.DeployKeys, nil
 	}
 	o.Node = nodecreds.NewNode(node)
 	d.credNode = o.Node
@@ -123,17 +133,23 @@ func (d *Daemon) credentialsChanged() {
 	}()
 }
 
+// maxCredential is how much a command may print as a credential, which goes to the node as a file.
+const maxCredential = 1 << 20
+
 func runNodeTool(ctx context.Context, command string, env []string) (string, error) {
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
 	cmd.Env = append(os.Environ(), env...)
 	cmd.WaitDelay = time.Second
-	var out, problem bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &problem
+	out, problem := gitbin.NewAnswer(maxCredential), &gitbin.Messages{}
+	cmd.Stdout, cmd.Stderr = out, problem
 	// A process that the command left in the background may hold its output, which is not the command's failure.
 	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		// Not the standard output, which can hold the credential.
 		text := strings.TrimSpace(problem.String())
 		return "", fmt.Errorf("its command failed: %w: %s", err, text[max(len(text)-300, 0):])
+	}
+	if err := out.Err(nil); err != nil {
+		return "", fmt.Errorf("its command printed no credential: %w", err)
 	}
 	return out.String(), nil
 }
@@ -167,6 +183,9 @@ func (d *Daemon) handleNodeCredentialsRPC(ctx context.Context, client *wsClient,
 	case protocol.MsgNodeCredentialsInstallReq:
 		var req protocol.NodeInstallRequest
 		serve(protocol.MsgNodeCredentialsInstallResp, &req, func() (any, error) { return nil, d.credNode.Install(ctx, req) })
+	case protocol.MsgNodeCredentialsQuotaReq:
+		var req protocol.NodeQuotaRequest
+		serve(protocol.MsgNodeCredentialsQuotaResp, &req, func() (any, error) { return nil, d.credNode.Quota(req) })
 	case protocol.MsgNodeCredentialsClearReq:
 		var req protocol.NodeClearRequest
 		serve(protocol.MsgNodeCredentialsClearResp, &req, func() (any, error) {

@@ -153,6 +153,7 @@ type growWait struct {
 type quote struct {
 	protocol.CloudQuote
 	image     string
+	zones     string
 	provision string
 	setup     string
 }
@@ -172,6 +173,8 @@ type node struct {
 	gitHubLacks []string
 	identified  bool
 	accessRetry time.Time
+	// refused has the repositories that the node may not have, and until when that is taken for granted.
+	refused map[string]time.Time
 }
 
 var errDestroying = errors.New("the node is being destroyed")
@@ -522,7 +525,7 @@ func (m *Manager) quote(ctx context.Context, pool protocol.CloudPool, req protoc
 	var id [6]byte
 	_, _ = rand.Read(id[:])
 	now := time.Now().UTC()
-	q := quote{protocol.CloudQuote{ID: hex.EncodeToString(id[:]), Spec: offer.Spec, Arch: offer.Arch, Price: offer.Price, ImageNote: chosen.note, EveryAPIQuotaUSD: quota, ExpiresAt: now.Add(quoteTTL)}, offer.Image, chosen.provision, req.Setup}
+	q := quote{protocol.CloudQuote{ID: hex.EncodeToString(id[:]), Spec: offer.Spec, Arch: offer.Arch, Price: offer.Price, ImageNote: chosen.note, EveryAPIQuotaUSD: quota, ExpiresAt: now.Add(quoteTTL)}, offer.Image, offer.Zones, chosen.provision, req.Setup}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, old := range m.quotes {
@@ -577,7 +580,7 @@ func (m *Manager) Approve(req protocol.CloudApproveRequest) (protocol.CloudNode,
 		return protocol.CloudNode{}, cmp.Or(err, errors.New("the credentials for the account are gone"))
 	}
 	now := time.Now().UTC()
-	rec := store.CloudNodeRecord{Image: q.image, Provision: q.provision, TokenQuotaUSD: q.EveryAPIQuotaUSD, SetupDone: q.setup == "", Node: protocol.CloudNode{
+	rec := store.CloudNodeRecord{Image: q.image, Zones: q.zones, Provision: q.provision, TokenQuotaUSD: q.EveryAPIQuotaUSD, SetupDone: q.setup == "", Node: protocol.CloudNode{
 		ID: q.ID, Spec: q.Spec, Arch: q.Arch, Price: q.Price, Phase: protocol.CloudNodeCreating, CreatedAt: now, HostID: hostID(q.ID), Pool: req.WithinBudget,
 	}}
 	if !req.WithinBudget {
@@ -1104,7 +1107,20 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 			rec.RequestedAt = time.Now().UTC()
 			return nil
 		})
-		if err = errors.Join(err, saved); err != nil {
+		if saved != nil {
+			return errors.Join(err, saved)
+		}
+		if next, rest, _ := strings.Cut(rec.Zones, " "); next != "" && errors.As(err, new(noCapacityError)) {
+			// Saved before the next request, so that its machine is looked for and destroyed in the right zone.
+			if err := m.change(n, func(rec *store.CloudNodeRecord) {
+				rec.Node.Spec.Zone, rec.Zones = next, rest
+				rec.Node.Detail = req.Spec.Zone + " has no machine left, so " + next + " is tried"
+			}); err != nil {
+				return err
+			}
+			return m.create(ctx, n, p)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -1359,6 +1375,8 @@ func (m *Manager) watch(n *node) {
 		if err != nil {
 			// Not idle: it may be working behind a broken connection.
 			m.detail(n, "The node does not answer: "+err.Error())
+			// Its sessions may go on, and need the next token. That goes over SSH, without the node's daemon.
+			m.keepAccess(n)
 			if m.record(n).Node.Pool && m.overBudget(n) {
 				if m.hold(n, protocol.CloudActivity{Working: []string{"unknown"}}); m.record(n).Node.Phase != protocol.CloudNodeReady {
 					return

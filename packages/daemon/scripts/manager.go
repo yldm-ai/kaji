@@ -162,13 +162,13 @@ func immutableTailString(slab []byte) string {
 }
 
 type discoverCacheEntry struct {
-	paths     [4]string
-	sigs      [4]fileSig
+	paths     []string
+	sigs      []fileSig
 	sourceIdx int
 	configs   []protocol.ScriptConfig
 }
 
-// Manager discovers workspace scripts (kaji.yaml / paseo.json / package.json) and runs them with service port allocation, peer service env, process-group shutdown and health probes.
+// Manager discovers workspace scripts (kaji.yaml / paseo.json / what the project declares) and runs them with service port allocation, peer service env, process-group shutdown and health probes.
 type Manager struct {
 	mu       sync.RWMutex
 	running  map[string]*runningScript // key: scopeOf(workspace, directory) + ":" + scriptID
@@ -371,7 +371,7 @@ func (m *Manager) SetListenHost(host string) {
 	m.mu.Unlock()
 }
 
-// Discover reads script definitions from kaji.yaml, paseo.json, or package.json inside cwd. A kaji.yaml that does not parse or declares an unusable script is an error, never a reason to guess from the other files.
+// Discover reads script definitions from kaji.yaml or paseo.json inside cwd, and offers what the project declares for its tools when neither has any (see declared). A kaji.yaml that does not parse or declares an unusable script is an error, never a reason to guess from the other files.
 func (m *Manager) Discover(cwd string) ([]protocol.ScriptConfig, error) {
 	if cwd == "" {
 		return nil, nil
@@ -391,14 +391,12 @@ func (m *Manager) Discover(cwd string) ([]protocol.ScriptConfig, error) {
 			return slices.Clone(cached.configs), nil
 		}
 	}
-	paths := [4]string{
-		filepath.Join(cwd, "kaji.yaml"),
-		filepath.Join(cwd, "paseo.json"),
-		filepath.Join(cwd, "package.json"),
-		filepath.Join(cwd, "go.mod"),
+	paths := []string{filepath.Join(cwd, "kaji.yaml"), filepath.Join(cwd, "paseo.json")}
+	for _, name := range declaringFiles() {
+		paths = append(paths, filepath.Join(cwd, filepath.FromSlash(name)))
 	}
-	var sigs [4]fileSig
-	configs, sourceIdx, err := discoverUncached(cwd, paths, &sigs)
+	sigs := make([]fileSig, len(paths))
+	configs, sourceIdx, err := discoverUncached(cwd, paths, sigs)
 	if err != nil {
 		return nil, err
 	}
@@ -418,7 +416,7 @@ func (m *Manager) Discover(cwd string) ([]protocol.ScriptConfig, error) {
 	return configs, nil
 }
 
-func discoverUncached(cwd string, paths [4]string, sigs *[4]fileSig) ([]protocol.ScriptConfig, int, error) {
+func discoverUncached(cwd string, paths []string, sigs []fileSig) ([]protocol.ScriptConfig, int, error) {
 	// 1. kaji.yaml
 	sigs[0] = statFileSig(paths[0])
 	if sigs[0].exists {
@@ -459,39 +457,11 @@ func discoverUncached(cwd string, paths [4]string, sigs *[4]fileSig) ([]protocol
 			}
 		}
 	}
-	// 3. package.json fallback
-	sigs[2] = statFileSig(paths[2])
-	if sigs[2].exists {
-		if b, err := os.ReadFile(paths[2]); err == nil {
-			var pkg struct {
-				Scripts map[string]string `json:"scripts"`
-			}
-			if json.Unmarshal(b, &pkg) == nil {
-				var out []protocol.ScriptConfig
-				for _, preferred := range []string{"dev", "start", "test", "build", "lint"} {
-					if cmd, ok := pkg.Scripts[preferred]; ok && cmd != "" {
-						sc := protocol.ScriptConfig{ID: preferred, Name: preferred, Command: "npm run " + preferred}
-						if preferred == "dev" {
-							sc.Type = "service"
-						}
-						out = append(out, sc)
-					}
-				}
-				if len(out) > 0 {
-					return out, 2, nil
-				}
-			}
-		}
+	// 3. What the project declares for its tools
+	for i := 2; i < len(paths); i++ {
+		sigs[i] = statFileSig(paths[i])
 	}
-	// 4. go.mod fallback
-	sigs[3] = statFileSig(paths[3])
-	if sigs[3].exists {
-		return []protocol.ScriptConfig{
-			{ID: "test", Name: "go test", Command: "go test ./..."},
-			{ID: "vet", Name: "go vet", Command: "go vet ./..."},
-		}, 3, nil
-	}
-	return nil, 3, nil
+	return declared(cwd), len(paths) - 1, nil
 }
 
 // kajiScript is one entry of kaji.yaml's scripts section.

@@ -34,6 +34,9 @@ const EnvelopeRemoteDesktopVideoHello EnvelopeType = "remote_desktop_video_hello
 // RemoteDesktopViewerSilent is the reason in a RemoteDesktopOpEnd frame when the viewer took no frame for a while, as a phone in standby does. A viewer that is back can start again.
 const RemoteDesktopViewerSilent = "the viewer stopped answering"
 
+// RemoteDesktopRestarts is the reason in a RemoteDesktopOpEnd frame when the program that serves the video sessions ended without being asked to, and all of them with it. A new session starts it again.
+const RemoteDesktopRestarts = "the program that shows this computer's screen ended unexpectedly"
+
 // RemoteDesktopNoEncoder is the reason in a RemoteDesktopOpEnd frame when the computer's video encoder failed. The app goes on with single pictures; an older one shows this sentence.
 const RemoteDesktopNoEncoder = "this computer cannot encode video at the moment"
 
@@ -75,6 +78,8 @@ type RemoteDisplay struct {
 	Primary bool    `json:"primary,omitempty"`
 	// Name is what a device is called; the machine's own displays have none.
 	Name string `json:"name,omitempty"`
+	// Buttons are the buttons the device has, such as RemoteDeviceHome.
+	Buttons []string `json:"buttons,omitempty"`
 }
 
 // FirstDeviceDisplayID is the least RemoteDisplay.ID of a device: a phone, tablet or emulator attached to the machine, which is shown and operated as a display of its own. X and Y are 0 and the size is in the device's pixels.

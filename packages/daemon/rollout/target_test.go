@@ -22,32 +22,9 @@ import (
 	"time"
 
 	"github.com/google/go-github/v94/github"
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
-
-// testBuild is a build of commit whose binaries are shell scripts.
-func testBuild(t *testing.T, commit string) Build {
-	t.Helper()
-	b := Build{Commit: commit, Version: "0.2.0.1-dev.1", Binaries: map[string]devrelease.PlatformBinary{}}
-	dir := t.TempDir()
-	for _, platform := range protocol.RolloutPlatforms {
-		path := filepath.Join(dir, fileName(platform))
-		content := "#!/bin/sh\necho \"" + commit[:12] + " " + platform + " $3\"\n"
-		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		sum, err := devrelease.Digest(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b.Binaries[platform] = devrelease.PlatformBinary{Path: path, SHA256: sum, Size: int64(len(content))}
-	}
-	return b
-}
-
-func commit(i int) string { return fmt.Sprintf("%012x%028x", 0xabc000+i, 0) }
 
 // download lets a node get the build from the target, with a stand-in for ssh that runs the command here.
 func download(t *testing.T, target Target, b Build) (string, error) {
@@ -209,6 +186,10 @@ type releases struct {
 	files  map[int64][]byte
 	tags   []string
 	failOn string
+	// faults is how many uploads of failOn fail, or 0 for all of them. Each leaves an unfinished file.
+	faults int
+	// keep is the tag of a release that cannot be removed.
+	keep   string
 	seen   []string
 	latest string
 }
@@ -258,6 +239,13 @@ func (s *releases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "releases/assets/"):
 		http.Redirect(w, r, s.url+"/signed/"+part[2], http.StatusFound)
+	case r.Method == http.MethodGet && len(part) == 3 && part[2] == "assets":
+		_ = json.NewEncoder(w).Encode(s.list[byID(part[1])].Assets)
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "releases/assets/"):
+		for _, rel := range s.list {
+			rel.Assets = slices.DeleteFunc(rel.Assets, func(a *github.ReleaseAsset) bool { return strconv.FormatInt(a.GetID(), 10) == part[2] })
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && path == "releases":
 		var req github.CreateReleaseRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
@@ -267,11 +255,20 @@ func (s *releases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(rel)
 	case r.Method == http.MethodPost && len(part) == 3 && part[2] == "assets":
 		name := r.URL.Query().Get("name")
-		if name == s.failOn {
-			w.WriteHeader(http.StatusBadGateway)
+		data, _ := io.ReadAll(r.Body)
+		if slices.ContainsFunc(s.list[byID(part[1])].Assets, func(a *github.ReleaseAsset) bool { return a.GetName() == name }) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
 			return
 		}
-		data, _ := io.ReadAll(r.Body)
+		if name == s.failOn {
+			if s.faults--; s.faults == 0 {
+				s.failOn = ""
+			}
+			rel := s.list[byID(part[1])]
+			rel.Assets = append(rel.Assets, &github.ReleaseAsset{ID: new(s.next), Name: &name, State: new("starter")})
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		s.files[s.next] = data
 		a := &github.ReleaseAsset{ID: new(s.next), Name: &name, Size: new(len(data)), State: new("uploaded")}
 		rel := s.list[byID(part[1])]
@@ -291,6 +288,10 @@ func (s *releases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(rel)
 	case r.Method == http.MethodDelete && part[0] == "releases":
 		i := byID(part[1])
+		if s.list[i].TagName == s.keep {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		s.list = slices.Delete(s.list, i, i+1)
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodDelete && strings.HasPrefix(path, "git/refs/tags/"):
@@ -324,6 +325,7 @@ func TestGitHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := made.(*gitHub)
+	target.pause = 0
 	base := srv.URL + "/"
 	if target.client, err = github.NewClient(github.WithAuthToken("gh-token"), github.WithURLs(&base, &base)); err != nil {
 		t.Fatal(err)
@@ -407,20 +409,6 @@ func TestNewTargetSaysWhatIsMissing(t *testing.T) {
 		t.Fatalf("%+v, %v", target, err)
 	}
 }
-
-// fakeTarget fails as long as err is set.
-type fakeTarget struct {
-	err     error
-	uploads int
-}
-
-func (*fakeTarget) String() string { return "the shelf" }
-func (f *fakeTarget) Upload(context.Context, Build) error {
-	f.uploads++
-	return f.err
-}
-func (*fakeTarget) Link(context.Context, Build, string) (string, error) { return "", nil }
-func (*fakeTarget) Prune(context.Context, Build) error                  { return errors.New("no permission") }
 
 func TestNoNodeIsAskedBeforeTheUpload(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

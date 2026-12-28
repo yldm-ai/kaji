@@ -237,8 +237,8 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 // Fast-path field-count guards: if a future change adds a field to one of the three directory structs,
 // hashing automatically falls back to reflection until the typed hasher is updated.
 var (
-	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 18
-	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 42
+	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 19
+	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 45
 	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
 		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
 		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
@@ -297,6 +297,8 @@ func (sh *structHasher) hashProject(p *protocol.Project) valueFingerprint {
 	}
 	sh.writeString(string(p.ShipMode))
 	sh.writeString(p.ShipPrompt)
+	sh.writeString(p.Agent.Provider)
+	sh.writeString(p.Agent.Model)
 	return sh.sum()
 }
 
@@ -359,6 +361,7 @@ func (sh *structHasher) hashWorkspace(w *protocol.Workspace) valueFingerprint {
 		sh.hashValue(reflect.ValueOf(w.UntrustedSource).Elem(), false)
 	}
 	sh.writeTimePtr(w.SnoozedUntil)
+	sh.writeString(w.DoneMark)
 	sh.writeString(w.Comment)
 	sh.writeTimePtr(w.CommentUpdatedAt)
 	sh.writeString(w.ParentWorkspaceID)
@@ -368,6 +371,8 @@ func (sh *structHasher) hashWorkspace(w *protocol.Workspace) valueFingerprint {
 	sh.writeBool(w.Muted)
 	sh.writeTimePtr(w.MutedUntil)
 	sh.writeString(w.Color)
+	sh.writeString(w.Topic)
+	sh.writeString(string(w.TopicSource))
 	return sh.sum()
 }
 

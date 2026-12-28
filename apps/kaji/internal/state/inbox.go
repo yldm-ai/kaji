@@ -20,6 +20,7 @@ type inboxScratch struct {
 	wsSpan      map[string]idxSpan
 	nextIdx     []int
 	previewBest map[string]inboxPrevEntry
+	workStarts  map[string]workStart
 	metas       []rankMeta
 	sortedMetas []rankMeta
 	bucketOf    []uint8
@@ -31,6 +32,7 @@ var inboxScratchPool = sync.Pool{
 		return &inboxScratch{
 			wsSpan:      make(map[string]idxSpan, 64),
 			previewBest: make(map[string]inboxPrevEntry, 64),
+			workStarts:  make(map[string]workStart, 32),
 		}
 	},
 }
@@ -144,10 +146,11 @@ type InboxInput struct {
 	Automated  map[string]bool
 	Completed  map[string]bool
 	// Starts is when the work of the workspaces began (HomeState.workStarts), as the sessions' snapshots tell when nil.
-	Starts  map[string]workStart
-	Query   string
-	LabelID string
-	Now     time.Time
+	Starts         map[string]workStart
+	Query          string
+	SearchSessions bool
+	LabelID        string
+	Now            time.Time
 }
 
 // BuildInbox projects workspaces into the sidebar's status list through the attention ranking (RankWorkspaces), the sidebar's one list. A workspace without sessions that no automation works on is a Draft, and a pinned one stays in Pinned whatever its state, until either is archived or snoozed. Needs you is always present, so its empty state can show; the other sections only when they have rows. Needs you, Failed and Ready list by rank: the longest waiting first within a kind, then idle workspaces most recently active first. Working lists the one that began last first and Drafts the newest, neither of which an update moves, Pinned by rank, Snoozed the next to wake first, Done the most recently archived first.
@@ -160,6 +163,9 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		clear(sc.wsSpan)
 		if len(sc.previewBest) > 0 {
 			clear(sc.previewBest)
+		}
+		if len(sc.workStarts) > 0 {
+			clear(sc.workStarts)
 		}
 		sc.metas = sc.metas[:0]
 		inboxScratchPool.Put(sc)
@@ -185,7 +191,7 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		} else {
 			wsSpan[wsID] = idxSpan{head: i, tail: i}
 		}
-		if hasQuery && a.ParentSessionID == "" && a.LastAssistantText != "" {
+		if hasQuery && !in.SearchSessions && a.ParentSessionID == "" && a.LastAssistantText != "" {
 			cur, ok := previewBest[wsID]
 			if !ok || a.UpdatedAt.After(cur.at) {
 				previewBest[wsID] = inboxPrevEntry{text: a.LastAssistantText, at: a.UpdatedAt}
@@ -205,7 +211,11 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		if in.LabelID != "" && !containsID(w.LabelIDs, in.LabelID) {
 			continue
 		}
-		if hasQuery {
+		if hasQuery && in.SearchSessions {
+			if !matcher.matchesWorkspaceIndexed(w, "", in.Sessions, wsSpan, nextIdx) {
+				continue
+			}
+		} else if hasQuery {
 			preview := previewBest[w.ID].text
 			if !matcher.Matches4(w.Title, w.Branch, w.Cwd, preview) {
 				continue
@@ -216,7 +226,8 @@ func BuildInbox(in InboxInput) []SidebarSection {
 	sc.metas = metas
 	starts := in.Starts
 	if starts == nil {
-		starts = workStarts(nil, in.Sessions, nil)
+		fillWorkStarts(sc.workStarts, nil, in.Sessions, nil, nil)
+		starts = sc.workStarts
 	}
 	setBegan(metas, starts, "", in.Workspaces)
 	metas = sortRankMetasBucketed(metas, &sc.sortedMetas)
@@ -739,12 +750,13 @@ func (sh *ShellUIState) computeInboxSections() cachedInboxSections {
 	now := time.Now()
 	secs := BuildInbox(InboxInput{
 		Workspaces: shown, Completed: completed,
-		Sessions:  sessions,
-		Automated: automated,
-		Starts:    app.Home.workStarts.Get(),
-		Query:     app.SidebarFilter.Get(),
-		LabelID:   app.SelectedLabelID.Get(),
-		Now:       now,
+		Sessions:       sessions,
+		Automated:      automated,
+		Starts:         app.Home.workStarts.Get(),
+		Query:          app.SidebarFilter.Get(),
+		SearchSessions: app.Workbench(),
+		LabelID:        app.SelectedLabelID.Get(),
+		Now:            now,
 	})
 	return cachedInboxSections{
 		sections: secs,

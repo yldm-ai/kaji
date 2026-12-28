@@ -189,6 +189,9 @@ func TestGroupTurnWithoutTextDoesNotRepeatTheLastReply(t *testing.T) {
 	receive(t, f.settled, "first turn end")
 	f.send(t, g.ID, "stay-quiet")
 	receive(t, f.settled, "quiet turn end")
+	if m := receive(t, f.messages, "word about the quiet turn"); m.SenderType != "system" || m.Content != "Ann (@ann) finished without a reply." {
+		t.Fatalf("the group got %+v about a turn without text", m)
+	}
 	f.send(t, g.ID, "speak-again")
 	if m := receive(t, f.messages, "next message of the bot"); m.Content != "reply to speak-again" {
 		t.Fatalf("the group got %q after a turn without text", m.Content)
@@ -466,8 +469,127 @@ func TestSilentPartsStayOutOfTheGroup(t *testing.T) {
 	g, _ := f.group(t, "Ann")
 	f.send(t, g.ID, "first-question")
 	receive(t, f.settled, "end of the silent turn")
+	if m := receive(t, f.messages, "word about the silent turn"); m.SenderType != "system" {
+		t.Fatalf("the group got %+v about a silent turn", m)
+	}
 	f.send(t, g.ID, "second-question")
 	if m := receive(t, f.messages, "answer to the second question"); m.Content != "The build is green." {
 		t.Fatalf("the group got %q", m.Content)
 	}
+}
+
+// helperGroup is a group whose bot gives "build it" to a session of its own, which ends when the returned function is called.
+func helperGroup(t *testing.T, first string) (f *groupFixture, g protocol.BotGroup, finish func()) {
+	t.Helper()
+	release := make(chan struct{})
+	f = newGroupFixture(t, nil)
+	f.provider.turn = func(ctx context.Context, req providers.TurnRequest) string {
+		switch {
+		case req.Prompt == "helper work":
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return "built"
+		case strings.Contains(req.Prompt, "still there?"):
+			return "Yes."
+		case strings.Contains(req.Prompt, "build it"):
+			if _, err := f.sessions.Create(protocol.CreateSessionRequest{Prompt: "helper work", Cwd: t.TempDir(), CallerSessionID: req.SessionID, NotifyOnFinish: true, Config: protocol.SessionConfig{Provider: "grouptest"}}); err != nil {
+				t.Error(err)
+			}
+			return first
+		}
+		return "The helper is done."
+	}
+	g, _ = f.group(t, "Ann")
+	return f, g, sync.OnceFunc(func() { close(release) })
+}
+
+func TestGroupHearsWhatAHelperOfItsBotBrought(t *testing.T) {
+	for _, first := range []string{"", "I gave it to a helper."} {
+		f, g, finish := helperGroup(t, first)
+		asked := f.send(t, g.ID, "build it").Message
+		if end := receive(t, f.settled, "end of the first turn"); end.Session.WaitingOn == nil {
+			t.Fatal("the bot does not wait for its helper")
+		}
+		if first != "" {
+			if m := receive(t, f.messages, "first reply"); m.Content != first {
+				t.Fatalf("the group got %+v first", m)
+			}
+		}
+		finish()
+		if m := receive(t, f.messages, "reply after the helper"); m.Content != "The helper is done." || m.ReplyToID != asked.ID {
+			t.Fatalf("after %q the group got %+v", first, m)
+		}
+	}
+}
+
+// A stop also ends what a bot only waits for. Nothing of it reaches the group, also not once the group goes on.
+func TestStoppingAGroupStopsAHelper(t *testing.T) {
+	f, g, _ := helperGroup(t, "I gave it to a helper.")
+	f.send(t, g.ID, "build it")
+	receive(t, f.messages, "first reply")
+	receive(t, f.settled, "end of the first turn")
+	if stopped, err := f.svc.StopGroup(g.ID); err != nil || stopped != 1 {
+		t.Fatalf("the stop reached %d bots, %v", stopped, err)
+	}
+	if m := receive(t, f.messages, "note of the stop"); m.SenderType != "system" {
+		t.Fatalf("the group got %+v at the stop", m)
+	}
+	// Nobody else ends the helper.
+	receive(t, f.settled, "end of the helper")
+	if stopped, err := f.svc.StopGroup(g.ID); err != nil || stopped != 0 {
+		t.Fatalf("a second stop reached %d bots, %v", stopped, err)
+	}
+	f.send(t, g.ID, "still there?")
+	if m := receive(t, f.messages, "reply after the stop"); m.Content != "Yes." {
+		t.Fatalf("a stopped group got %+v", m)
+	}
+}
+
+// The end of a reply reads whether the group was stopped just before it wakes the bot it names, and the stop can come in between.
+func TestAStopVoidsAWakeOnItsWay(t *testing.T) {
+	f := newGroupFixture(t, func(context.Context, string) string { return "Yes." })
+	g, bots := f.group(t, "Ann", "Ben")
+	before := f.svc.currentGroupRunGen(g.ID)
+	if _, err := f.svc.StopGroup(g.ID); err != nil {
+		t.Fatal(err)
+	}
+	msg := protocol.BotGroupMessage{ID: "gmsg-late", GroupID: g.ID, SenderType: "bot", SenderID: bots[0].ID, Content: "@ben your turn"}
+	if _, sessions := f.svc.wakeGroupBots(g, bots, msg, bots[1:], 2, before, false); len(sessions) > 0 {
+		t.Fatal("a bot woke after the group was stopped")
+	}
+	if _, sessions := f.svc.wakeGroupBots(g, bots, msg, bots[1:], 2, f.svc.currentGroupRunGen(g.ID), false); len(sessions) != 1 {
+		t.Fatal("a wake that nobody stopped did not arrive")
+	}
+}
+
+func TestAStoppedBotWakesNobodyWithItsTool(t *testing.T) {
+	f := newGroupFixture(t, nil)
+	var g protocol.BotGroup
+	late := make(chan error, 1)
+	f.provider.turn = func(ctx context.Context, req providers.TurnRequest) string {
+		if !strings.Contains(req.Prompt, "@ann begin") {
+			t.Error("another bot woke")
+			return "Yes."
+		}
+		<-ctx.Done()
+		// The provider ends, but the call of its tool was on its way.
+		for !f.sessions.Stopped(req.SessionID) {
+			time.Sleep(time.Millisecond)
+		}
+		_, err := f.svc.SendGroupMessage(context.Background(), protocol.BotGroupSendRequest{GroupID: g.ID, SenderType: "bot", SenderID: g.MemberBotIDs[0], Content: "@ben your turn", CallerSessionID: req.SessionID})
+		late <- err
+		return ""
+	}
+	g, _ = f.group(t, "Ann", "Ben")
+	f.send(t, g.ID, "@ann begin")
+	receive(t, f.provider.started, "turn")
+	if stopped, err := f.svc.StopGroup(g.ID); err != nil || stopped != 1 {
+		t.Fatalf("the stop reached %d bots, %v", stopped, err)
+	}
+	if err := receive(t, late, "answer to the late call"); err == nil {
+		t.Fatal("a stopped bot could still post")
+	}
+	receive(t, f.settled, "end of the turn")
 }

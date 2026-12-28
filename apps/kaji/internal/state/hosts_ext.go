@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/demohost"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -47,7 +48,7 @@ type HostWorkspace struct {
 	Workspace protocol.Workspace
 }
 
-// HostGroup is a saved host other than the active one with its workspaces, as the sidebar shows it.
+// HostGroup is a host other than the active one with its workspaces, as the sidebar shows it.
 type HostGroup struct {
 	ID, Name, Color string
 	// Offline says that the host is out of reach; its workspaces are the last ones it listed.
@@ -60,13 +61,8 @@ const hostGroupsOpen = 2
 
 // HostFolded reports whether the sidebar shows only the name of host id's group (tracked): as the user left it, else when there are more than hostGroupsOpen, unless the list is filtered, which leaves only what matches.
 func (sh *ShellUIState) HostFolded(id string) bool {
-	for _, k := range sh.CollapsedSections.Get() {
-		switch k {
-		case "host:" + id:
-			return true
-		case "host-open:" + id:
-			return false
-		}
+	if folded, chosen := sh.hostFoldChoice(id); chosen {
+		return folded
 	}
 	others := 0
 	for _, h := range sh.app.Hosts.Get() {
@@ -77,14 +73,44 @@ func (sh *ShellUIState) HostFolded(id string) bool {
 	return others > hostGroupsOpen && sh.app.SidebarFilter.Get() == ""
 }
 
+// hostFoldChoice is whether the user folded or opened host id's group, and whether they did either (tracked).
+func (sh *ShellUIState) hostFoldChoice(id string) (folded, chosen bool) {
+	for _, k := range sh.CollapsedSections.Get() {
+		switch k {
+		case "host:" + id:
+			return true, true
+		case "host-open:" + id:
+			return false, true
+		}
+	}
+	return false, false
+}
+
+// FleetHostFolded reports whether the phone shows only the name of h, one of FleetHosts (tracked): as the user left it, else when there are more than hostGroupsOpen and nothing there works or waits for the user. A fleet has too many computers to open them all, and what goes on has to show.
+func (sh *ShellUIState) FleetHostFolded(h HostGroup) bool {
+	if folded, chosen := sh.hostFoldChoice(h.ID); chosen {
+		return folded
+	}
+	if sh.app.SidebarFilter.Get() != "" || len(sh.app.FleetHosts("")) <= hostGroupsOpen {
+		return false
+	}
+	return !slices.ContainsFunc(h.Workspaces, func(hw HostWorkspace) bool {
+		kind, _ := sh.app.HostWorkspaceAttention(hw)
+		return kind <= AttentionWorking
+	})
+}
+
 // ToggleHost folds or opens host id's group and remembers it across launches.
 func (sh *ShellUIState) ToggleHost(id string) {
-	next := "host:" + id
-	sh.app.Scope.Untrack(func() {
-		if sh.HostFolded(id) {
-			next = "host-open:" + id
-		}
-	})
+	sh.FoldHost(id, !core.Untracked(sh.app.Scope, func() bool { return sh.HostFolded(id) }))
+}
+
+// FoldHost folds or opens host id's group and remembers it across launches.
+func (sh *ShellUIState) FoldHost(id string, fold bool) {
+	next := "host-open:" + id
+	if fold {
+		next = "host:" + id
+	}
 	_ = sh.CollapsedSections.Update(func(list []string) []string {
 		list = slices.DeleteFunc(slices.Clone(list), func(k string) bool { return k == "host:"+id || k == "host-open:"+id })
 		return append(list, next)
@@ -118,14 +144,46 @@ func (s *AppState) OtherHosts(query string) []HostGroup {
 			}
 		}
 	}
-	slices.SortStableFunc(out, func(a, b HostGroup) int {
+	sortHostGroups(out)
+	return out
+}
+
+func sortHostGroups(list []HostGroup) {
+	slices.SortStableFunc(list, func(a, b HostGroup) int {
 		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
 	})
+}
+
+// FleetHosts are OtherHosts together with the hosts that the app reaches only through a computer linked to them, each once (tracked). A phone is paired with one computer of a fleet and has no other way to the rest.
+func (s *AppState) FleetHosts(query string) []HostGroup {
+	out := s.OtherHosts(query)
+	matcher := NewSearchMatcher(query)
+	for _, h := range s.RemoteHosts() {
+		if !h.Hub {
+			continue
+		}
+		// RemoteHosts names a saved host by its link while only that is up.
+		if h.ServerID != "" {
+			out = slices.DeleteFunc(out, func(g HostGroup) bool { return s.RemoteSessions.Get()[g.ID].ServerID == h.ServerID })
+		}
+		g := HostGroup{ID: h.ID, Name: h.Name, Color: h.Color, Offline: h.Status == RemoteOffline}
+		for _, w := range h.Workspaces {
+			if !w.Archived && (matcher.Empty() || matcher.Matches3(w.Title, w.Branch, h.Name)) {
+				g.Workspaces = append(g.Workspaces, HostWorkspace{HostID: h.ID, HostName: h.Name, HostColor: h.Color, ServerID: h.ServerID, Workspace: w})
+			}
+		}
+		if len(g.Workspaces) == 0 && (g.Offline || !matcher.Empty()) {
+			continue
+		}
+		sortHostWorkspaces(g.Workspaces)
+		out = append(out, g)
+	}
+	sortHostGroups(out)
 	return out
 }
 
 // MultiHost reports whether the app knows another host besides the active one (tracked).
-func (s *AppState) MultiHost() bool { return len(s.Hosts.Get()) > 1 || len(s.HubHosts.Get()) > 0 }
+func (s *AppState) MultiHost() bool { return len(s.Hosts.Get()) > 1 || len(s.linkedHosts()) > 0 }
 
 // HostWorkspaceAttention is the attention kind of another host's workspace, as WorkspaceAttentionKind is of the active host's, and whether that host is out of reach, which leaves the kind at what it last was (tracked).
 func (s *AppState) HostWorkspaceAttention(hw HostWorkspace) (kind AttentionKind, offline bool) {
@@ -229,6 +287,9 @@ func decodeSavedHosts(raw string) []HostEntry {
 	return hosts
 }
 
+// routedURL stands for the address of a host whose connection a dialer opens through another daemon.
+const routedURL = "ws://routed/ws"
+
 // resolveDialURL returns the WebSocket URL for a host, starting its SSH proxy when the host uses SSH.
 func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
 	if host.Transport != HostTransportSSH {
@@ -236,7 +297,7 @@ func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
 			return "", errHostNeedsPairing
 		}
 		if host.Transport == protocol.SessionTransportVia {
-			return "ws://routed/ws", nil // hostDialer opens the connection
+			return routedURL, nil // hostDialer opens the connection
 		}
 		return host.dialURL()
 	}
@@ -384,7 +445,7 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		if json.Unmarshal(sm.Data, &hosts) == nil {
 			s.Scope.Post(func() {
 				s.hubHostPushes++
-				s.HubHosts.Set(hosts)
+				s.HubHosts.Set(knownHosts(hosts))
 				if s.ActiveHostID.GetUntracked() == localHostID {
 					s.Mirror.Hosts.Set(hosts)
 				}
@@ -398,6 +459,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		})
 	case protocol.MsgTunnelExposureChanged:
 		s.RefreshTunnelsAndHub()
+	case protocol.MsgSharedPagesChangedEvent:
+		s.Scope.Post(s.SharedPages.Refresh)
 	case protocol.MsgStudioProfileEvent:
 		s.StudioCompany.handleEvent(sm.Data)
 	case protocol.MsgKeepAwakeChanged:
@@ -432,6 +495,11 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		var run protocol.ReviewRun
 		if json.Unmarshal(sm.Data, &run) == nil {
 			s.Scope.Post(func() { s.Reviews.apply(run) })
+		}
+	case protocol.MsgBotsOrderedEvent:
+		var ev protocol.BotsOrderedEvent
+		if json.Unmarshal(sm.Data, &ev) == nil {
+			s.Scope.Post(func() { s.Bots.ApplyOrder(ev.BotIDs) })
 		}
 	case protocol.MsgPromptsChangedEvent:
 		s.Scope.Post(s.Prompts.Refresh)
@@ -484,7 +552,7 @@ func (s *AppState) swapHostLists(id string) {
 	}
 	left.Workspaces = slices.DeleteFunc(slices.Clone(s.Workspaces.GetUntracked()), func(w protocol.Workspace) bool { return w.Archived })
 	left.Sessions = slices.DeleteFunc(slices.Clone(s.Sessions.GetUntracked()), func(a protocol.SessionSnapshot) bool { return a.Archived })
-	left.Alerts = protocol.AutomationAlerts(s.Schedules.GetUntracked(), s.WorkflowRuns.GetUntracked())
+	left.Alerts = protocol.AutomationAlerts(s.Schedules.GetUntracked(), s.WorkflowRuns.GetUntracked(), s.Bots.Bots.GetUntracked())
 
 	s.leaveWorkspace()
 	// Clones, as an update changes the list of the active host in place.
@@ -498,6 +566,7 @@ func (s *AppState) swapHostLists(id string) {
 	s.Bots.StudioItems.Set(nil)
 	// The connected hosts belong to the daemon the app leaves; the new one lists its own once connected.
 	s.HubHosts.Set(nil)
+	s.entryLinks.Set(nil)
 	// With the server ID of the host the app leaves, that one would not count among the other hosts.
 	s.ServerInfo.Set(protocol.ServerInfoPayload{})
 	s.tsync.switchHost(active, id)
@@ -515,7 +584,7 @@ func (s *AppState) SyncBackgroundHosts() {
 	active := s.ActiveHostID.GetUntracked()
 	want := make(map[string]HostEntry)
 	for _, h := range s.Hosts.GetUntracked() {
-		if h.ID != active && h.listedInBackground() {
+		if h.ID != active && h.listedInBackground() && !s.opts.SafeStart {
 			want[h.ID] = h
 		}
 	}
@@ -641,7 +710,16 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				OnSessionDeleted: func(id string) {
 					pushed(func() { s.removeRemoteSession(host.ID, id) })
 				},
+				OnProjectUpdate: func(p protocol.Project) {
+					pushed(func() { s.upsertRemoteProject(host.ID, p) })
+				},
 				OnEvent: func(sm protocol.SessionMessage) {
+					if sm.Type == protocol.MsgHubHostsChanged {
+						var hosts []protocol.ConnectedHost
+						if json.Unmarshal(sm.Data, &hosts) == nil {
+							post(func() { s.setEntryLinks(host.ID, hosts) })
+						}
+					}
 					// Mirrors live on the local daemon, which is a background host while another one is active.
 					if host.ID == localHostID {
 						s.Scope.Post(func() { s.Mirror.handleLocalEvent(sm) })
@@ -653,6 +731,12 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			err = cl.Connect(cctx)
 			cancel()
 			s.upgradeHost(host, cl, err)
+			if err == nil {
+				access := cl.ServerInfo().Access
+				post(func() { s.PhoneCopy.admitted(host.ID, access) })
+			} else if pairingRefused(host, err) {
+				post(func() { s.PhoneCopy.forget(host.ID) })
+			}
 		}
 		if err == nil {
 			lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -660,6 +744,12 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			var sessions []protocol.SessionSnapshot
 			if lerr == nil {
 				sessions, lerr = cl.ListSessions(lctx, "", false)
+			}
+			// The host is used without its projects if they do not arrive.
+			var projects []protocol.Project
+			perr := lerr
+			if lerr == nil {
+				projects, perr = cl.ListProjects(lctx)
 			}
 			cancel()
 			if lerr == nil {
@@ -669,6 +759,10 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				post(func() {
 					s.setHostWorkspaces(host.ID, host, list)
 					s.setSavedRemoteHost(remote, list, sessions)
+					if perr == nil {
+						s.setRemoteProjects(host.ID, projects)
+					}
+					s.PhoneCopy.land(host.ID)
 					listed = true
 					for _, fn := range early {
 						fn()
@@ -798,17 +892,26 @@ func (s *AppState) upsertHostWorkspace(host HostEntry, w protocol.Workspace) {
 func (s *AppState) OpenHostWorkspace(hw HostWorkspace) {
 	if host, ok := s.savedHost(hw.HostID); ok {
 		s.openOnHost(host, hw.Workspace.ID, s.SelectWorkspace)
+		return
 	}
+	s.openOnRemoteHost(hw.HostID, hw.Workspace.ID, s.SelectWorkspace)
 }
 
-// NewWorkspaceOnHost switches the active host to the saved host id and opens what starts a workspace, for that host, once it is connected.
+// NewWorkspaceOnHost switches the active host to host id, a saved one or one that a computer is linked to, and opens what starts a workspace, for that host, once it is connected.
 func (s *AppState) NewWorkspaceOnHost(id string) {
 	host, ok := s.savedHost(id)
 	if !ok {
-		return
+		if host, ok = s.remoteHostEntry(s.RemoteSessions.GetUntracked()[id]); !ok {
+			return
+		}
 	}
+	s.StartOnHost(host)
+}
+
+// StartOnHost is NewWorkspaceOnHost for any computer the app can show (Computers).
+func (s *AppState) StartOnHost(host HostEntry) {
 	s.switchHost(host, func() bool {
-		if s.ActiveHostID.GetUntracked() != id || s.ConnStatus.GetUntracked() != "connected" {
+		if s.ActiveHostID.GetUntracked() != host.ID || s.ConnStatus.GetUntracked() != "connected" {
 			return false
 		}
 		if pages := s.Shell.Pages; pages != nil {

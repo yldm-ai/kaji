@@ -15,7 +15,7 @@ import (
 // Field-count guards ensure that if a field is ever added to protocol.Workspace or
 // protocol.SessionSnapshot, the fast codec automatically falls back to encoding/json.
 var (
-	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 42
+	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 45
 	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionKept{}).NumField() == 4 &&
@@ -453,6 +453,10 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 			return dst, false
 		}
 	}
+	if w.DoneMark != "" {
+		dst = append(dst, `,"doneMark":`...)
+		dst = appendJSONString(dst, w.DoneMark)
+	}
 	if w.Comment != "" {
 		dst = append(dst, `,"comment":`...)
 		dst = appendJSONString(dst, w.Comment)
@@ -491,6 +495,14 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 	if w.Color != "" {
 		dst = append(dst, `,"color":`...)
 		dst = appendJSONString(dst, w.Color)
+	}
+	if w.Topic != "" {
+		dst = append(dst, `,"topic":`...)
+		dst = appendJSONString(dst, w.Topic)
+	}
+	if w.TopicSource != "" {
+		dst = append(dst, `,"topicSource":`...)
+		dst = appendJSONString(dst, string(w.TopicSource))
 	}
 	return append(dst, '}'), true
 }
@@ -815,6 +827,15 @@ func parseWorkspaceFast(s string, dst *protocol.Workspace) bool {
 				dst.SnoozedUntil = &v
 			}
 			i = n
+		case "doneMark":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return false
+			}
+			if !isNull {
+				dst.DoneMark = v
+			}
+			i = n
 		case "comment":
 			v, isNull, n, ok := parseJSONStringValue(s, i)
 			if !ok {
@@ -898,6 +919,24 @@ func parseWorkspaceFast(s string, dst *protocol.Workspace) bool {
 			}
 			if !isNull {
 				dst.Color = v
+			}
+			i = n
+		case "topic":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return false
+			}
+			if !isNull {
+				dst.Topic = v
+			}
+			i = n
+		case "topicSource":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return false
+			}
+			if !isNull {
+				dst.TopicSource = protocol.TitleSource(v)
 			}
 			i = n
 		case "checkoutStatus":

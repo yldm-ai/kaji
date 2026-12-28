@@ -65,6 +65,7 @@ func (h *HomeState) addAttachment(key string, att protocol.SessionAttachment) {
 }
 
 func (h *HomeState) RemoveAttachment(att protocol.SessionAttachment) {
+	h.Undo().note(att)
 	key := homeKey(h.app.ActiveHostID.Get(), h.Project())
 	b := h.dispatches.GetUntracked().copy()
 	b.Attachments[key] = slices.DeleteFunc(slices.Clone(b.Attachments[key]), func(a protocol.SessionAttachment) bool { return a == att })
@@ -113,7 +114,7 @@ func (h *HomeState) upload(name, mimeType string, data []byte, local string) {
 		mimeType = "application/octet-stream"
 	}
 	send, attachment := h.app.projectUpload(host, *p, name, mimeType)
-	h.app.trackUpload(homeUploadKey(key), name, mimeType, data, local, func() (func([]byte) error, error) { return send, nil }, func(data []byte) {
+	h.app.trackUpload(homeUploadKey(key), name, mimeType, data, local, func() (func([]byte) error, error) { return send, nil }, func(_ string, data []byte) {
 		h.addAttachment(key, attachment(data))
 	})
 }
@@ -123,11 +124,12 @@ func (s *AppState) projectUpload(host string, p protocol.Project, name, mimeType
 	// Keep the original name for display, but never overwrite another draft's bytes.
 	rel := protocol.AttachmentUploadPath(uuid.NewString() + "-" + filepath.Base(name))
 	limit := locales.ComposerAttachmentTooLarge(s.Scope, name, formatMegabytes(FileUploadMaxBytes))
+	call := s.callFor(host, p.ID)
 	send = func(data []byte) error {
 		if len(data) > FileUploadMaxBytes {
 			return errors.New(limit)
 		}
-		return s.callOnHost(host, 30*time.Second, func(ctx context.Context, cl *client.Client) error {
+		return call(30*time.Second, func(ctx context.Context, cl *client.Client) error {
 			return cl.UploadFile(ctx, p.Path, rel, mimeType, data)
 		})
 	}

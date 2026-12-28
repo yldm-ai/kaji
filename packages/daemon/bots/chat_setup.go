@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -26,23 +27,36 @@ const (
 	chatProjectLabel = "kaji.bot_chat_project"
 	// chatProjectFiles is the folder of a project with the files of its chats. It lies in the one for attachments, which stays out of git.
 	chatProjectFiles = protocol.AttachmentUploadDir + "/chat"
+	// eventRepositoryLabel is the address of the repository whose GitHub event a session takes up, and of the workers it starts. Without a choice of the owner it decides the project.
+	eventRepositoryLabel = "kaji.bot_event_repository"
 )
+
+// inboundEvent is what an inbound connector gave to a bot.
+type inboundEvent struct {
+	connector string
+	// repository is its address when the event is of one.
+	repository string
+	// source names the service and the place there for the owner.
+	source string
+}
 
 // chatSetup is what the owner set for a chat: the folder in which the bot answers there, its project, and instructions.
 type chatSetup struct {
 	dir, prompt, mark string
 	project           protocol.Project
+	// open is set when the bot works in its own folder and the owner did not choose that.
+	open bool
 }
 
-// chatSetup reads the settings of a chat. A topic of a group without its own has those of the group.
-func (s *Service) chatSetup(address string, b protocol.Bot) (chatSetup, error) {
+// chatSetup reads the settings of a chat. A topic of a group without its own has those of the group. The events of repository, for which the owner chose nothing, belong to the project that has it.
+func (s *Service) chatSetup(address, repository string, b protocol.Bot) (chatSetup, error) {
 	set := chatSetup{dir: b.Dir}
 	c, _, err := s.deps.Store.GetBotChat(address)
 	if err != nil {
 		return set, err
 	}
-	if parts := strings.Split(address, ":"); c.ProjectID == "" && c.Prompt == "" && len(parts) == 3 {
-		if c, _, err = s.deps.Store.GetBotChat(parts[0] + ":" + parts[1]); err != nil {
+	if group := groupOf(address); c.ProjectID == "" && c.Prompt == "" && group != address {
+		if c, _, err = s.deps.Store.GetBotChat(group); err != nil {
 			return set, err
 		}
 	}
@@ -57,11 +71,95 @@ func (s *Service) chatSetup(address string, b protocol.Bot) (chatSetup, error) {
 			set.dir, set.project = p.Path, p
 		}
 	}
+	set.open = set.project.ID == "" && c.ProjectID != protocol.BotOwnFolder
+	if set.open && repository != "" {
+		p, err := s.projectOf(repository)
+		if err != nil {
+			return set, err
+		}
+		if p.ID != "" {
+			set.dir, set.project, set.open = p.Path, p, false
+		}
+	}
 	if set.project.ID != "" || set.prompt != "" {
 		sum := sha256.Sum256([]byte(set.dir + "\x00" + set.prompt))
 		set.mark = hex.EncodeToString(sum[:8])
 	}
 	return set, nil
+}
+
+// projectOf is the only project whose remote is repository, and none when there are several.
+func (s *Service) projectOf(repository string) (protocol.Project, error) {
+	list, err := s.deps.Store.ListProjects()
+	if err != nil {
+		return protocol.Project{}, err
+	}
+	var found protocol.Project
+	for _, p := range list {
+		if !gitremote.Same(p.RemoteURL, repository) {
+			continue
+		}
+		if found.ID != "" {
+			return protocol.Project{}, nil
+		}
+		found = p
+	}
+	return found, nil
+}
+
+// askForProject tells the owner once that the bot stays in its own folder for a connector or a group because no project is chosen. address is that of the settings, and source names it. A bot tells of one at a time, and of the next one when something comes from there again.
+func (s *Service) askForProject(botID, address, source string) error {
+	connID, _, _ := strings.Cut(address, ":")
+	chats, err := s.deps.Store.ListBotChats(connID, -1)
+	if err != nil {
+		return err
+	}
+	known := false
+	for _, c := range chats {
+		known = known || c.Address == address
+		// The topics of a group are asked for together.
+		if c.ProjectAsked && groupOf(c.Address) == groupOf(address) {
+			return nil
+		}
+	}
+	if !known {
+		if err := s.deps.Store.SaveBotChat(store.BotChat{Address: address, ConnectorID: connID, At: time.Now()}); err != nil {
+			return err
+		}
+	}
+	asks := false
+	b, err := s.updateBot(botID, func(b *protocol.Bot) {
+		if asks = b.Held.Address == ""; asks {
+			b.Held = protocol.BotHeldWork{Address: address, Source: source, At: time.Now().UTC()}
+		}
+	})
+	if err != nil || !asks {
+		return err
+	}
+	s.emitBot(&b, b.ID, false)
+	return s.deps.Store.UpdateBotChat(address, func(set *store.BotChatSettings) { set.ProjectAsked = true })
+}
+
+// groupOf is the address of a chat without its topic.
+func groupOf(address string) string {
+	if parts := strings.Split(address, ":"); len(parts) == 3 {
+		return parts[0] + ":" + parts[1]
+	}
+	return address
+}
+
+// SettleHeld ends what askForProject told of address, of a topic in this chat, or of a chat of this connector.
+func (s *Service) SettleHeld(botID, address string) error {
+	settled := false
+	b, err := s.updateBot(botID, func(b *protocol.Bot) {
+		if settled = address != "" && (b.Held.Address == address || strings.HasPrefix(b.Held.Address, address+":")); settled {
+			b.Held = protocol.BotHeldWork{}
+		}
+	})
+	if err == nil && settled {
+		s.emitBot(&b, b.ID, false)
+	}
+	return err
 }
 
 func (c chatSetup) folder() string {
@@ -135,13 +233,45 @@ func ignoreChatFiles(project *os.Root) error {
 	return errors.Join(err, f.Close())
 }
 
-// SetChat replaces the project and the instructions of a chat. Its conversation begins anew with the next message.
+// chatToSet is the chat at address, or an inbound connector, which has settings and no chat to write to.
+func (s *Service) chatToSet(address string) (store.BotChat, error) {
+	conn, _, ok, err := s.deps.Store.GetBotConnector(address)
+	if err != nil {
+		return store.BotChat{}, err
+	}
+	if ok && conn.Kind.Inbound() {
+		return store.BotChat{Address: conn.ID, ConnectorID: conn.ID, Place: cmp.Or(conn.ChannelOrRepo, string(conn.Kind))}, nil
+	}
+	return s.chatToWrite(address)
+}
+
+// withProject adds what the owner set for an inbound connector, and the project that counts without a choice.
+func (s *Service) withProject(conn *protocol.BotConnector) error {
+	if !conn.Kind.Inbound() {
+		return nil
+	}
+	c, _, err := s.deps.Store.GetBotChat(conn.ID)
+	if err != nil {
+		return err
+	}
+	conn.ProjectID, conn.Prompt = c.ProjectID, c.Prompt
+	if repo := strings.TrimSpace(conn.ChannelOrRepo); conn.Kind == protocol.BotConnectorGitHub && repo != "" {
+		p, err := s.projectOf(gitHubAddress(repo))
+		if err != nil {
+			return err
+		}
+		conn.DefaultProjectID = p.ID
+	}
+	return nil
+}
+
+// SetChat replaces the project and the instructions of a chat or of an inbound connector. Its conversation begins anew with the next message.
 func (s *Service) SetChat(req protocol.BotChatSetRequest) (protocol.BotChat, error) {
 	prompt := strings.TrimSpace(req.Prompt)
 	if utf8.RuneCountInString(prompt) > protocol.MaxBotChatPrompt {
 		return protocol.BotChat{}, fmt.Errorf("the instructions of a chat may have %d characters", protocol.MaxBotChatPrompt)
 	}
-	if req.ProjectID != "" {
+	if req.ProjectID != "" && req.ProjectID != protocol.BotOwnFolder {
 		p, ok, err := s.deps.Store.GetProject(req.ProjectID)
 		if err != nil {
 			return protocol.BotChat{}, err
@@ -153,9 +283,12 @@ func (s *Service) SetChat(req protocol.BotChatSetRequest) (protocol.BotChat, err
 			return protocol.BotChat{}, fmt.Errorf("the folder of %s is not there", cmp.Or(p.Name, p.ID))
 		}
 	}
-	c, err := s.chatToWrite(req.Address)
+	c, err := s.chatToSet(req.Address)
 	if err != nil {
 		return protocol.BotChat{}, err
+	}
+	if req.ProjectID == protocol.BotOwnFolder && c.Address != c.ConnectorID {
+		return protocol.BotChat{}, errors.New("a chat without a project is in the bot's own folder already")
 	}
 	// The chat of a plugin is known before anybody wrote there.
 	if _, known, err := s.deps.Store.GetBotChat(c.Address); err != nil {
@@ -167,6 +300,10 @@ func (s *Service) SetChat(req protocol.BotChatSetRequest) (protocol.BotChat, err
 		}
 	}
 	if err := s.deps.Store.UpdateBotChat(c.Address, func(set *store.BotChatSettings) {
+		if req.ProjectID != "" && req.ProjectID != set.ProjectID {
+			// Should this project go, the owner hears of it again.
+			set.ProjectAsked = false
+		}
 		set.ProjectID, set.Prompt = req.ProjectID, prompt
 		c.BotChatSettings = *set
 	}); err != nil {
@@ -175,6 +312,11 @@ func (s *Service) SetChat(req protocol.BotChatSetRequest) (protocol.BotChat, err
 	conn, _, ok, err := s.deps.Store.GetBotConnector(c.ConnectorID)
 	if err != nil || !ok {
 		return protocol.BotChat{}, cmp.Or(err, errChatGone)
+	}
+	if req.ProjectID != "" {
+		if err := s.SettleHeld(conn.BotID, c.Address); err != nil {
+			return protocol.BotChat{}, err
+		}
 	}
 	b, err := s.GetBot(conn.BotID)
 	if err != nil {

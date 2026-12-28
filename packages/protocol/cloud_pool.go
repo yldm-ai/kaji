@@ -134,7 +134,7 @@ func defaultCloudPool() CloudPool {
 		Types: map[string]float64{}, DiskGB: 40, DiskGBMonthUSD: map[string]float64{}, AddressHourUSD: map[string]float64{},
 		DailyAlertUSD: 20, HourlyCapUSD: 3,
 		IdleDestroy: 30 * time.Minute, SessionsPerNode: 2,
-		Providers: []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID},
+		Providers: []string{EveryAPIClaudeProviderID, EveryAPICodexProviderID, EveryAPIAntigravityProviderID, EveryAPIPiProviderID},
 		GitHub:    CloudGitHubDeployKey,
 	}
 }
@@ -186,7 +186,25 @@ func (c CloudPoolConfig) Resolve(clouds map[string]CloudProviderConfig) (CloudPo
 	}
 	refs, refsKey := c.Accounts, "cloud_pool.accounts"
 	if len(refs) == 0 {
-		refs, refsKey = []string{cmp.Or(c.Provider, "aws")}, "cloud_pool.provider"
+		provider := c.Provider
+		if provider == "" {
+			// Implicit pool accounts come from the configured clouds. Keep GCP first so a configuration with both providers prefers it. A provider without a machine in cloud_pool.types is left out instead of refused, because nobody named it for the pool. When none remains, retain the historical AWS default.
+			for _, candidate := range []string{"gcp", "aws"} {
+				_, usable := clouds[candidate]
+				if usable && len(c.Types) > 0 {
+					usable = slices.ContainsFunc(slices.Collect(maps.Keys(c.Types)), func(name string) bool { return CloudTypeProvider(name) == candidate })
+				}
+				if usable {
+					refs = append(refs, candidate)
+				}
+			}
+			if len(refs) == 0 {
+				refs = []string{"aws"}
+			}
+		} else {
+			refs = []string{provider}
+		}
+		refsKey = "cloud_pool.provider"
 	}
 	add("accounts", len(c.Accounts) > 0 || c.Provider != "", strings.Join(refs, ", "))
 	seen := map[string]bool{}

@@ -145,7 +145,7 @@ func PhaseADVisualAcceptance(t *testing.T) {
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
 		})
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	fixture.OpenJournal(app)
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -278,6 +278,7 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.Screenshot("27-desktop-question-put-aside")
 	app.Press("id:question-take-up")
 	app.WaitFor("id:question-form-card", 3*time.Second)
+	app.Advance(state.CardGuard)
 	app.Press("id:question-opt-sqlite-wal")
 	app.Press("id:question-submit-btn")
 	app.WaitForGone("id:question-form-card", 5*time.Second)
@@ -290,6 +291,7 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:question-form-card", 10*time.Second)
 	app.Type("id:question-other-input", "Neither of them yet")
+	app.Advance(state.CardGuard)
 	app.Press("id:question-decline-btn")
 	app.WaitForGone("id:question-form-card", 5*time.Second)
 	app.WaitFor("id:session-conversation >> text:Declined to answer", 5*time.Second)
@@ -301,6 +303,7 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.Key("enter")
 	app.WaitFor("id:plan-approval-card", 5*time.Second)
 	app.Screenshot("28-desktop-plan-approval-card")
+	app.Advance(state.CardGuard)
 	app.Press("id:plan-approve-btn")
 	app.WaitForGone("id:plan-approval-card", 5*time.Second)
 	app.WaitFor("text:/^Plan approved$/", 5*time.Second)

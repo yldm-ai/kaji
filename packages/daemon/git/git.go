@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -69,15 +70,12 @@ type Service struct {
 
 	// foundPRs is the pull request each checkout's branch had when the forge last answered, as a foundPR by cwd.
 	foundPRs sync.Map
+	// forgeLimited is until when, in Unix nanoseconds, the forge refuses lookups because its quota is used up.
+	forgeLimited atomic.Int64
 	// unmerged is the last count unmergedCommits made for each checkout, as an unmergedCount by cwd.
 	unmerged sync.Map
 
 	folderSearches folderSearches
-}
-
-type foundPR struct {
-	branch string
-	pr     protocol.PullRequestInfo
 }
 
 func NewService() *Service { return &Service{Log: slog.Default()} }
@@ -91,6 +89,10 @@ var (
 	gitGrace = 5 * time.Second
 	// folderPatience is how long git waits for a folder that does not open before it is not started there.
 	folderPatience = 5 * time.Second
+	// maxGitAnswer is how much of what git prints is read into memory. A listing of a million files takes about half of it. A longer answer is an error: work that is not saved, or a protected file, may be named in what is missing.
+	maxGitAnswer = 256 << 20
+	// maxForgeAnswer is maxGitAnswer for the command lines of forges, which answer in pages.
+	maxForgeAnswer = 64 << 20
 )
 
 // execGit runs git once. The end of ctx asks git and what it started to stop, so git removes its locks, and kills what is still there after gitGrace.
@@ -102,19 +104,25 @@ func execGit(ctx context.Context, cwd string, env []string, args ...string) (str
 	cmd := gitbin.Command(ctx, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	stdout, stderr := gitbin.NewAnswer(maxGitAnswer), &gitbin.Messages{}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 	cmd.WaitDelay = gitGrace
+	if j := journalOf(ctx); j != nil {
+		cmd.ExtraFiles = []*os.File{j.file}
+	}
 	procgroup.StopSession(cmd)
 	err := cmd.Run()
 	// ErrWaitDelay is a git that succeeded, while a process its hook left in the background still holds the output.
-	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
-		return stdout.String(), nil
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
 	}
-	if ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil {
 		procgroup.KillSession(cmd)
 		err = ctx.Err()
+	}
+	if err = stdout.Err(err); err == nil {
+		return stdout.String(), nil
 	}
 	return stdout.String(), &gitCmdError{args: args, stdout: stdout.String(), stderr: stderr.String(), err: err}
 }
@@ -185,6 +193,9 @@ func (e *gitCmdError) Error() string {
 	}
 	if errors.Is(e.err, context.DeadlineExceeded) {
 		msg = strings.TrimSuffix("it took too long and was stopped: "+msg, ": ")
+	}
+	if errors.Is(e.err, gitbin.ErrLongAnswer) {
+		msg = strings.TrimSuffix(e.err.Error()+": "+msg, ": ")
 	}
 	if msg == "" {
 		msg = e.err.Error()
@@ -295,6 +306,15 @@ func (s *Service) Status(ctx context.Context, cwd string, baseBranch string) pro
 
 // ReadStatus is Status for a caller that replaces what is known about cwd: the error says that git could not finish, so the status shows less than there is. A forge that does not answer is no error; the branch keeps the pull request it was last seen with.
 func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string) (protocol.CheckoutStatus, error) {
+	return s.readStatus(ctx, ctx, cwd, baseBranch, false)
+}
+
+// WatchStatus is ReadStatus for a status that is read again and again, or for many checkouts at once. It takes what the forge said lately and asks only when HEAD moved since or the answer is old, and never longer than forge lasts.
+func (s *Service) WatchStatus(ctx, forge context.Context, cwd string, baseBranch string) (protocol.CheckoutStatus, error) {
+	return s.readStatus(ctx, forge, cwd, baseBranch, true)
+}
+
+func (s *Service) readStatus(ctx, forge context.Context, cwd string, baseBranch string, reuse bool) (protocol.CheckoutStatus, error) {
 	st, err := s.localStatus(ctx, cwd, baseBranch)
 	if err != nil || !st.IsGitRepo {
 		return st, err
@@ -307,17 +327,25 @@ func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string)
 		return st, ctx.Err()
 	}
 	if st.Branch != "" && st.Branch != st.BaseBranch && st.Branch != "(detached)" {
-		var pr *protocol.PullRequestInfo
-		if st.Forge != nil {
-			pr, err = s.currentPR(ctx, cwd, st.Forge)
-		} else {
-			pr, err = s.lookupGitHubPR(ctx, cwd)
-			pr = stampPR(pr, "github")
+		known := s.knownPR(cwd, st.Branch)
+		pr := known.pr
+		if !reuse || !s.reusable(ctx, cwd, known) {
+			var found *protocol.PullRequestInfo
+			if st.Forge != nil {
+				found, err = s.currentPR(forge, cwd, st.Forge)
+			} else {
+				found, err = s.lookupGitHubPR(forge, cwd)
+				found = stampPR(found, "github")
+			}
+			if err == nil {
+				pr = found
+				s.noteFoundPR(cwd, st.Branch, pr)
+			} else {
+				s.noteForgeFailed(cwd, st.Branch, err)
+			}
 		}
-		if err == nil {
-			s.noteFoundPR(cwd, st.Branch, pr)
-		} else if known, ok := s.foundPRs.Load(filepath.Clean(cwd)); ok && known.(foundPR).branch == st.Branch {
-			last := known.(foundPR).pr
+		if pr != nil {
+			last := *pr
 			pr = stampPR(&last, "github")
 		}
 		st.PullRequest = pr
@@ -327,15 +355,6 @@ func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string)
 		st.Unmerged = s.unmergedCommits(ctx, st)
 	}
 	return st, nil
-}
-
-// noteFoundPR records what the forge answered about branch, checked out at cwd: its pull request, or nil when it has none.
-func (s *Service) noteFoundPR(cwd, branch string, pr *protocol.PullRequestInfo) {
-	if pr == nil {
-		s.foundPRs.Delete(filepath.Clean(cwd))
-		return
-	}
-	s.foundPRs.Store(filepath.Clean(cwd), foundPR{branch: branch, pr: *pr})
 }
 
 // LocalStatus is Status without the forge lookup: branch, ahead/behind, working tree counts and diff stats, read from git alone.
@@ -664,17 +683,22 @@ func (s *Service) Diff(ctx context.Context, cwd string, mode protocol.CheckoutDi
 	return resp.Files, err
 }
 
-// readWorkingFile reads a working tree file the way Git stores it: the content of a symbolic link is the path it points at, never the file behind it, which may lie outside the repository.
-func readWorkingFile(absPath string) ([]byte, error) {
-	info, err := os.Lstat(absPath)
+// readWorkingFile reads the working tree file rel of the checkout at top the way Git stores it: the content of a symbolic link is the path it points at, never the file behind it, which may lie outside the repository. The checkout is held open, so a link that takes the place of the file, or of a folder on the way, after Git listed it leads nowhere outside either.
+func readWorkingFile(top, rel string) ([]byte, error) {
+	root, err := os.OpenRoot(top)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Lstat(rel)
 	if err != nil {
 		return nil, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		target, err := os.Readlink(absPath)
+		target, err := root.Readlink(rel)
 		return []byte(filepath.ToSlash(target)), err
 	}
-	return os.ReadFile(absPath)
+	return root.ReadFile(rel)
 }
 
 // ownFile reports whether path, in the checkout at root, is in the daemon's own home, which the checkout then holds. Closing any file of the process drops the locks SQLite has on it, so after reading kaji.db the next other process to close it, such as the CLI, deletes the write-ahead log still in use, and with it what was saved. A checkout inside the home, such as a bot's, is not affected.
@@ -701,11 +725,10 @@ func (s *Service) ownFile(root, path string) bool {
 
 // readUntracked is readWorkingFile for the untracked file rel of the checkout at root, except that it leaves the daemon's own files alone.
 func (s *Service) readUntracked(root, rel string) ([]byte, error) {
-	path := filepath.Join(root, rel)
-	if s.ownFile(root, path) {
+	if s.ownFile(root, filepath.Join(root, rel)) {
 		return nil, errOwnFile
 	}
-	return readWorkingFile(path)
+	return readWorkingFile(root, rel)
 }
 
 var errOwnFile = errors.New("the file belongs to Kaji itself")
@@ -745,8 +768,8 @@ func exceptPaths(names []string) []string {
 // ignorePattern escapes a path for a gitignore pattern.
 var ignorePattern = strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`, " ", `\ `)
 
-func readWorktreeFile(absPath string) string {
-	b, err := readWorkingFile(absPath)
+func readWorktreeFile(top, rel string) string {
+	b, err := readWorkingFile(top, rel)
 	if err != nil {
 		return ""
 	}
@@ -1075,28 +1098,35 @@ func (s *Service) Push(ctx context.Context, cwd string) error {
 	return nil
 }
 
-// ForcePush pushes the current branch over its upstream with --force-with-lease, which git refuses when the remote branch moved since this checkout last fetched it. Kaji fetches by itself, so --force-if-includes also refuses commits that were fetched but never part of the branch. A rejection becomes PUSH_REJECTED.
+// ForcePush replaces the branch of the same name on the remote with the current branch, never one of another name: a branch that tracks the base it started from would otherwise replace that base. Only a checked out pull request goes to the branch it came from. It uses --force-with-lease, which git refuses when the remote branch moved since this checkout last fetched it. Kaji fetches by itself, so --force-if-includes also refuses commits that were fetched but never part of this branch.
 func (s *Service) ForcePush(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	args := []string{"push", "--force-with-lease", "--force-if-includes"}
-	if branch, dest, tip := renamedPushTarget(mctx, cwd); dest != "" {
+	// The user's own push.default would decide otherwise: "upstream" pushes into the branch that is tracked, and "matching" pushes every branch.
+	args := []string{"-c", "push.default=current", "push", "--force-with-lease"}
+	branch, dest, tip := pullRequestPushTarget(mctx, cwd)
+	if dest != "" {
 		// git looks for the fetched commits in the reflog of the local branch named like the remote one, which is not the branch pushed here.
 		if !everInBranch(mctx, cwd, branch, tip) {
 			return &protocol.CheckoutError{Code: protocol.CheckoutErrPushRejected, Message: behindRemoteMessage}
 		}
-		args = []string{"push", "--force-with-lease=" + dest + ":" + tip}
+		_, err := s.runPush(mctx, cwd, "push", "--force-with-lease="+dest+":"+tip)
+		return pushFailure(err)
 	}
-	_, err := s.runPush(mctx, cwd, args...)
+	if upstream := strings.TrimSpace(runGitOut(mctx, cwd, "config", "--get", "branch."+branch+".merge")); upstream != "" && upstream != "refs/heads/"+branch {
+		// Push does the same: from here on the branch is compared with its own.
+		args = append(args, "-u")
+	}
+	_, err := s.runPush(mctx, cwd, append(args, "--force-if-includes")...)
 	if err != nil && strings.Contains(err.Error(), "unknown option `force-if-includes") {
 		// git before 2.30 has only the lease.
-		_, err = s.runPush(mctx, cwd, "push", "--force-with-lease")
+		_, err = s.runPush(mctx, cwd, args...)
 	}
 	return pushFailure(err)
 }
 
-// renamedPushTarget returns the current branch, the remote ref it is pushed to and the commit its upstream has that ref at, when git pushes it under another name: a checked out pull request (configurePullRequestRemotes), or any branch with push.default=upstream. dest is empty otherwise.
-func renamedPushTarget(ctx context.Context, cwd string) (branch, dest, tip string) {
+// pullRequestPushTarget returns the current branch and, for a checked out pull request whose branch has another name on its remote (configurePullRequestRemotes), the remote ref it is pushed to and the commit its upstream has that ref at. dest is empty otherwise.
+func pullRequestPushTarget(ctx context.Context, cwd string) (branch, dest, tip string) {
 	config := func(key string) string {
 		return strings.TrimSpace(runGitOut(ctx, cwd, "config", "--get", key))
 	}
@@ -1105,7 +1135,7 @@ func renamedPushTarget(ctx context.Context, cwd string) (branch, dest, tip strin
 	if branch == "" || upstream == "" || upstream == "refs/heads/"+branch {
 		return branch, "", ""
 	}
-	if mode := config("push.default"); mode != "upstream" && mode != "tracking" && config("remote."+config("branch."+branch+".pushRemote")+".push") != "HEAD:"+upstream {
+	if config("remote."+config("branch."+branch+".pushRemote")+".push") != "HEAD:"+upstream {
 		return branch, "", ""
 	}
 	tip, err := revParse(ctx, cwd, "@{upstream}")
@@ -1590,8 +1620,8 @@ func (s *Service) CreatePR(ctx context.Context, cwd, title, body, base string, d
 	}
 	cmd := forgeCommand(ctx, "gh", args...)
 	cmd.Dir = cwd
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	out := &gitbin.Messages{}
+	cmd.Stdout, cmd.Stderr = out, out
 	if err := runForgeCommand(ctx, cmd); err != nil {
 		return nil, fmt.Errorf("gh pr create: %s", strings.TrimSpace(out.String()))
 	}
@@ -1654,9 +1684,12 @@ func (s *Service) ListGitHubIssues(ctx context.Context, cwd, state string, limit
 		"--json", "number,title,body,state,url,author,labels,updatedAt",
 	)
 	cmd.Dir = cwd
-	var out, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &stderr
-	if err := runForgeCommand(tctx, cmd); err != nil {
+	out, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
+	cmd.Stdout, cmd.Stderr = out, stderr
+	if err := out.Err(runForgeCommand(tctx, cmd)); err != nil {
+		if errors.Is(err, gitbin.ErrLongAnswer) {
+			return nil, fmt.Errorf("gh issue list: %w", err)
+		}
 		return nil, fmt.Errorf("gh issue list: %s", cmp.Or(strings.TrimSpace(stderr.String()), err.Error()))
 	}
 	var raw []struct {

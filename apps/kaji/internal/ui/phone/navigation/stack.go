@@ -14,18 +14,22 @@ type Stack struct {
 	MoreOpen *core.Signal[bool]
 	// StudioOrder is the mission whose page shows while the orders do, or "" for their list.
 	StudioOrder *core.Signal[string]
-	// HostsOpen shows the compact layout's list of paired computers, and ComposeOpen the page of the tab bar's compose key, which starts with what ComposeTo names.
-	HostsOpen   *core.Signal[bool]
+	// ComposeOpen shows the page of the tab bar's compose key, which starts with what ComposeTo names.
 	ComposeOpen *core.Signal[bool]
 	ComposeTo   *core.Signal[ComposeTarget]
 	// ComposerHeight keeps notices above the visible conversation input.
 	ComposerHeight *core.Signal[core.Points]
+	// ComposeFoot does the same on the page of a new conversation, which lies over the others.
+	ComposeFoot *core.Signal[core.Points]
 	// ComposeDictate has that page start listening once it is known who the text goes to.
 	ComposeDictate *core.Signal[bool]
 	// StaffID is the contact whose page shows under NavStudio in the compact layout (OpenContact), "" for none.
 	StaffID *core.Signal[string]
 	// PhoneColumns is set while the compact layout is wide enough to keep the tabs beside the pages they push.
 	PhoneColumns *core.Signal[bool]
+	// ListHidden puts the tabs beside an open page away, and ListWidth is how wide the user made them, 0 for what the window gives them. Both last beyond this launch.
+	ListHidden *core.Persisted[bool]
+	ListWidth  *core.Persisted[float64]
 	// phoneTab, phoneRoutes and phoneDetail are the compact layout's root tab, the pages over it and the detail page on top (watchPhone). phoneTab tells of the tab chosen again too, which scrolls its page to the top.
 	phoneTab    *core.Signal[MobileTab]
 	phoneRoutes *core.Signal[[]PhoneRoute]
@@ -44,14 +48,16 @@ func Mount(app *state.AppState) *Stack {
 		app:            app,
 		MoreOpen:       core.NewSignal(cx, false),
 		StudioOrder:    core.NewSignal(cx, ""),
-		HostsOpen:      core.NewSignal(cx, false),
 		ComposerHeight: core.NewSignal(cx, core.Points(0)),
+		ComposeFoot:    core.NewSignal(cx, core.Points(0)),
 		ComposeOpen:    core.NewSignal(cx, false),
 		StaffID:        core.NewSignal(cx, ""),
 		ComposeTo:      core.NewSignal(cx, ComposeTarget{}),
 		ComposeDictate: core.NewSignal(cx, false),
-		phoneTab:       core.NewSignalFunc(cx, MobileTabControl, nil),
+		phoneTab:       core.NewSignalFunc(cx, MobileTabTeam, nil),
 		PhoneColumns:   core.NewSignal(cx, false),
+		ListHidden:     core.NewPersisted(cx, "kaji.phoneListHidden", false, core.PersistOptions{}),
+		ListWidth:      core.NewPersisted(cx, "kaji.phoneListWidth", 0.0, core.PersistOptions{}),
 		phoneRoutes:    core.NewSignalFunc(cx, []PhoneRoute(nil), slices.Equal[[]PhoneRoute]),
 		FindInThread:   core.NewSignal(cx, false),
 		phoneDetail:    core.NewSignal(cx, PhoneRoute{}),
@@ -89,7 +95,7 @@ func (sh *Stack) Compose(dictate bool) {
 type MobileTab string
 
 const (
-	// MobileTabControl is the list of everything that works for the user, where a phone lands and back ends.
+	// MobileTabControl is the list of everything that works for the user, across all projects.
 	MobileTabControl MobileTab = "control"
 	// MobileTabSpaces is the workspace list: the sidebar, which the compact layout shows while SidebarOpen.
 	MobileTabSpaces MobileTab = "spaces"
@@ -120,7 +126,7 @@ const (
 	PhoneSettingsPage PhonePage = "settings-page"
 	PhoneSection      PhonePage = "section"
 	PhoneUsage        PhonePage = "usage"
-	// PhoneHost is the load of the state.Node with ID, and PhoneNotifications what tells the user that a session waits. PhoneSessions is every session of every computer. OpenPhoneDetail pushes them.
+	// PhoneHost is the load of the state.Node with ID, and PhoneNotifications what tells the user that a session waits. PhoneSessions is the history of workspace ID on this host, or all computers when ID is empty. OpenPhoneDetail pushes them.
 	PhoneHost          PhonePage = "host"
 	PhoneNotifications PhonePage = "notifications"
 	PhoneSessions      PhonePage = "sessions"
@@ -166,6 +172,8 @@ func (r PhoneRoute) ofWorkspace() bool {
 // ofHost reports whether r shows something of the active host, which another host does not have.
 func (r PhoneRoute) ofHost() bool {
 	switch r.Page {
+	case PhoneSessions:
+		return r.ID != ""
 	case PhoneContact, PhoneOrders, PhoneOrder, PhoneBot, PhoneGroup, PhoneTeamDetail:
 		return true
 	}
@@ -181,7 +189,7 @@ func isMoreDestination(nav state.NavSection) bool {
 
 // ComposeTarget is who and what a new conversation starts with; an empty field leaves the choice to the page.
 type ComposeTarget struct {
-	Staff, Provider, Project string
+	BotID, Staff, Provider, Project string
 }
 
 // phonePlace is where the navigation signals say the compact layout is.
@@ -463,10 +471,25 @@ func (sh *Stack) PhoneShows(page PhonePage, id string) bool {
 	return slices.ContainsFunc(sh.phoneRoutes.Get(), func(r PhoneRoute) bool { return r.Page == page && r.ID == id })
 }
 
-// SelectMobileTab shows tab's root page, without anything that lay over it. In two columns the pages stand beside the tabs and stay.
+// TabsShown reports whether the root page of the tab is on the screen: no page lies over it, or it stands beside them and is not put away (tracked).
+func (sh *Stack) TabsShown() bool {
+	return len(sh.phoneRoutes.Get()) == 0 || sh.PhoneColumns.Get() && !sh.ListHidden.Get()
+}
+
+// ToggleList puts the tabs beside an open page away or brings them back, and reports false where they do not stand beside one.
+func (sh *Stack) ToggleList() bool {
+	if !sh.PhoneColumns.GetUntracked() || len(sh.phoneRoutes.GetUntracked()) == 0 {
+		return false
+	}
+	_ = sh.ListHidden.Set(!sh.ListHidden.GetUntracked())
+	return true
+}
+
+// SelectMobileTab shows tab's root page, without anything that lay over it. In two columns the pages stand beside the tabs and stay, and tabs that were put away come back.
 func (sh *Stack) SelectMobileTab(tab MobileTab) {
 	sh.phoneTab.Set(tab)
 	if sh.PhoneColumns.GetUntracked() && len(sh.phoneRoutes.GetUntracked()) > 0 {
+		_ = sh.ListHidden.Set(false)
 		return
 	}
 	sh.showRoutes(nil)
@@ -538,9 +561,9 @@ func (sh *Stack) LeaveOverlays() {
 	sh.phoneDetail.Set(PhoneRoute{})
 }
 
-// MobileBackTakes reports whether back has a tab to go to in the compact layout: the pages over a tab are the stack's to leave (PhonePopped), and in Control back is the system's.
+// MobileBackTakes reports whether back has a tab to go to in the compact layout: the pages over a tab are the stack's to leave (PhonePopped), and in Team back is the system's.
 func (sh *Stack) MobileBackTakes() bool {
-	return core.Untracked(sh.app.Scope, func() bool { return len(sh.phoneRoutes.Get()) == 0 && sh.phoneTab.Get() != MobileTabControl })
+	return core.Untracked(sh.app.Scope, func() bool { return len(sh.phoneRoutes.Get()) == 0 && sh.phoneTab.Get() != MobileTabTeam })
 }
 
 // PhonePartOpen reports whether the page on top shows a detail in its list's place, which back closes first (tracked).
@@ -557,8 +580,8 @@ func (sh *Stack) MobileBack() bool {
 			sh.app.Shell.DetailOpen.Set(false)
 		case len(routes) > 0:
 			sh.showRoutes(routes[:len(routes)-1])
-		case sh.phoneTab.Get() != MobileTabControl:
-			sh.SelectMobileTab(MobileTabControl)
+		case sh.phoneTab.Get() != MobileTabTeam:
+			sh.SelectMobileTab(MobileTabTeam)
 		default:
 			return false
 		}

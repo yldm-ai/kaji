@@ -111,6 +111,8 @@ type BrowserState struct {
 	ended map[string]bool
 	// forwards maps a tab ID to what its web view reaches another computer's servers through.
 	forwards map[string][]shownForward
+	// returns are the ports that opened sign-ins return to.
+	returns []*signInReturn
 	// folders maps the ID of a tab that shows a file to the workspace folder the file is in.
 	folders map[string]string
 	// proxies maps a computer to what the pages that load through it connect to.
@@ -277,6 +279,21 @@ func (b *BrowserState) CloseTab(id string) {
 	b.removeTab(id)
 }
 
+// CloseTabsBeside closes the tabs of a workspace other than id for the user: those before it, those after it, or all others, as FileTabsBeside.
+func (b *BrowserState) CloseTabsBeside(workspaceID, id, side string) {
+	var ids []string
+	for _, t := range b.Tabs.GetUntracked() {
+		if t.WorkspaceID == workspaceID {
+			ids = append(ids, t.ID)
+		}
+	}
+	b.app.Scope.Batch(func() {
+		for _, other := range sideOf(ids, id, side) {
+			b.CloseTab(other)
+		}
+	})
+}
+
 // CanReopenTab reports whether the user closed a tab of the selected workspace that can open again (tracked).
 func (b *BrowserState) CanReopenTab() bool {
 	return lastClosedTab(b.app.SelectedWorkspaceID.Get(), b.closed.Get()) >= 0
@@ -358,6 +375,7 @@ func (b *BrowserState) removeTab(id string) {
 		return out
 	})
 	b.dropForwards(id)
+	b.endReturns(func(r *signInReturn) bool { return r.tab == id })
 	b.dropConsole(id)
 	b.refStore.Clear(id)
 	b.tabLocks.Delete(id)

@@ -7,9 +7,9 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// MessageField is the shape of a conversation's field at rest: round, on the surface color.
-func MessageField(colors Colors) core.Style {
-	return core.Style{MinHeight: core.Pt(buttonHeight), CornerRadius: buttonHeight / 2, BorderCurve: core.BorderCurveContinuous, BorderWidth: 1, BorderColor: colors.Line(), Background: colors.Surface()}
+// MessageField is the shape of a conversation's field at rest: round, on glass.
+func MessageField(cx *core.Scope, colors Colors) core.Style {
+	return core.Style{MinHeight: core.Pt(buttonHeight), CornerRadius: buttonHeight / 2, BorderCurve: core.BorderCurveContinuous}.Merge(GlassStyle(cx, colors))
 }
 
 // Composer writes to a bot or a group at the page's foot. It looks like a conversation's composer, without the choices only a session has: the field grows with its lines, and Send comes into it with the text.
@@ -34,7 +34,7 @@ func (c Composer) Render(cx *core.Scope) core.Node {
 	field, whole := &core.Ref{}, &WholeDraft{}
 	send := func() { whole.Take(field, c.OnSend) }
 	return core.View{Style: core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8}, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style { return core.Style{Background: colors.Background()} }, Children: []core.Node{
-		core.View{TestID: c.TestID + "-box", Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Width: core.Pct(100), MaxWidth: core.Pt(MaxWidth), Padding: core.Edges{Left: 15}}, StyleFunc: func() core.Style { return MessageField(colors) }, Children: []core.Node{
+		core.View{TestID: c.TestID + "-box", Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Width: core.Pct(100), MaxWidth: core.Pt(MaxWidth), Padding: core.Edges{Left: 15}}, StyleFunc: func() core.Style { return MessageField(cx, colors) }, Children: []core.Node{
 			base.Input{TestID: c.TestID, Ref: field, Value: c.Value, OnChange: c.OnChange, LabelFunc: c.Placeholder, PlaceholderFunc: c.Placeholder, Disabled: c.Disabled, Multiline: true, ContinueLists: true, SubmitBehavior: enter, OnSubmit: func(string) { send() }, OnCompositionChange: whole.Composition,
 				Style: TypeComposer.Merge(Grow).Merge(core.Style{Padding: core.Edges{Top: 9, Right: 10, Bottom: 10}, MinHeight: core.Pt(Target), MaxHeight: core.Pt(144)}),
 				StyleFunc: func() core.Style {

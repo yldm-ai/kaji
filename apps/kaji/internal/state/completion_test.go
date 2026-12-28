@@ -1,11 +1,138 @@
 package state
 
 import (
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// newDoneTest is an app connected to a host with the workspaces a, b and c, each with a settled session.
+func newDoneTest(t *testing.T, perms ...protocol.DaemonPermission) (*AppState, *promptDaemon, *postQueue) {
+	t.Helper()
+	q := &postQueue{}
+	cx := core.NewRoot(core.RootOptions{Post: q.post})
+	t.Cleanup(cx.Dispose)
+	s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	d := connectPromptDaemon(t, s, protocol.ServerFeatures{})
+	s.ServerInfo.Set(protocol.ServerInfoPayload{Access: &protocol.SessionAccess{Permissions: perms}})
+	var spaces []protocol.Workspace
+	var sessions []protocol.SessionSnapshot
+	for _, id := range []string{"a", "b", "c"} {
+		spaces = append(spaces, protocol.Workspace{ID: id, Sequence: 1})
+		sessions = append(sessions, protocol.SessionSnapshot{ID: "se-" + id, WorkspaceID: id, Status: protocol.SessionStatusIdle, LastSequence: 4})
+	}
+	s.Workspaces.Set(spaces)
+	s.Sessions.Set(sessions)
+	return s, d, q
+}
+
+// takeDone waits for the next request to set a done mark and answers as a host does.
+func (d *promptDaemon) takeDone(t *testing.T, seq int64) protocol.WorkspaceDoneRequest {
+	t.Helper()
+	var req protocol.WorkspaceDoneRequest
+	sm := d.next(t, &req)
+	if sm.Type != protocol.MsgWorkspaceDoneSetReq {
+		t.Fatalf("sent %s", sm.Type)
+	}
+	d.answerWith(sm, protocol.Workspace{ID: req.WorkspaceID, DoneMark: req.Stamp, Sequence: seq})
+	return req
+}
+
+func TestHostKeepsTheDoneMark(t *testing.T) {
+	s, d, q := newDoneTest(t, protocol.PermWorkspaceWrite)
+	sh := s.Shell
+	sh.DoneWorkspaces([]string{"a", "b"})
+	if !sh.IsCompleted("a") || !sh.IsCompleted("b") || sh.IsCompleted("c") {
+		t.Fatal("the rows wait for the host")
+	}
+	// Undo comes before the host answered.
+	sh.UndoLast()
+	if sh.IsCompleted("a") {
+		t.Fatal("Undo waits for the host")
+	}
+	var sent []string
+	for i := range 4 {
+		q.drainUntil(t, "the marks", func() bool { return len(d.requests) > 0 })
+		req := d.takeDone(t, int64(i+2))
+		sent = append(sent, req.WorkspaceID+map[bool]string{true: "+", false: "-"}[req.Stamp != ""])
+	}
+	q.drainUntil(t, "the end", func() bool { return len(sh.doneWrites) == 0 })
+	if want := []string{"a+", "b+", "a-", "b-"}; !slices.Equal(sent, want) {
+		t.Fatalf("sent %q, want %q", sent, want)
+	}
+	if sh.IsCompleted("a") || sh.IsCompleted("b") || len(sh.completions.GetUntracked()) != 0 {
+		t.Fatalf("still done, this device holds %v", sh.completions.GetUntracked())
+	}
+
+	// Another device marks c, and new work there takes the mark away.
+	stamp, _ := completionStamp("c", s.Sessions.GetUntracked())
+	s.upsertWorkspace(protocol.Workspace{ID: "c", DoneMark: stamp, Sequence: 9})
+	if !sh.IsCompleted("c") || sh.CanComplete("c") || !sh.CanToggleDone("c") {
+		t.Fatal("the mark of another device does not count")
+	}
+	s.upsertSession(protocol.SessionSnapshot{ID: "se-c", WorkspaceID: "c", Status: protocol.SessionStatusIdle, LastSequence: 5, Sequence: 2})
+	if sh.IsCompleted("c") {
+		t.Fatal("done although the work went on")
+	}
+}
+
+func TestRefusedDoneMarkGoesAway(t *testing.T) {
+	s, d, q := newDoneTest(t, protocol.PermWorkspaceWrite)
+	s.Shell.DoneWorkspaces([]string{"a"})
+	d.answer(d.next(t, new(protocol.WorkspaceDoneRequest)), protocol.SessionSnapshot{}, "no such workspace")
+	q.drainUntil(t, "the refusal", func() bool { return len(s.Shell.doneWrites) == 0 })
+	if s.Shell.IsCompleted("a") {
+		t.Fatal("the row stays done although the host refused it")
+	}
+}
+
+func TestReaderCannotMarkDone(t *testing.T) {
+	s, d, _ := newDoneTest(t, protocol.PermWorkspaceRead)
+	stamp, _ := completionStamp("b", s.Sessions.GetUntracked())
+	s.upsertWorkspace(protocol.Workspace{ID: "b", DoneMark: stamp, Sequence: 2})
+	if !s.Shell.IsCompleted("b") {
+		t.Fatal("a reader does not see what is done")
+	}
+	if s.Shell.CanComplete("a") || s.Shell.CanToggleDone("a") || s.Shell.CanToggleDone("b") {
+		t.Fatal("offers a reader to change it")
+	}
+	s.Shell.DoneWorkspaces([]string{"a"})
+	if s.Shell.IsCompleted("a") || len(d.requests) != 0 {
+		t.Fatal("a reader marked it")
+	}
+}
+
+// Marks that an app kept itself go to the host once. Those that say nothing any more are forgotten.
+func TestOldDoneMarksAreCarriedOver(t *testing.T) {
+	s, d, q := newDoneTest(t, protocol.PermWorkspaceWrite)
+	host := s.ActiveHostID.GetUntracked()
+	stamp, _ := completionStamp("a", s.Sessions.GetUntracked())
+	other := hostDraftKey("elsewhere", "a")
+	// The host has a mark from before the work went on.
+	s.upsertWorkspace(protocol.Workspace{ID: "a", DoneMark: "before", Sequence: 2})
+	running := s.Sessions.GetUntracked()[2]
+	running.Status = protocol.SessionStatusRunning
+	s.upsertSession(running)
+	book := map[string]string{hostDraftKey(host, "a"): stamp, hostDraftKey(host, "b"): "old", hostDraftKey(host, "c"): "working", hostDraftKey(host, "gone"): stamp, other: stamp}
+	if err := s.Shell.completions.Set(book); err != nil {
+		t.Fatal(err)
+	}
+	s.Shell.carryDoneMarks()
+	if req := d.takeDone(t, 3); req.WorkspaceID != "a" || req.Stamp != stamp {
+		t.Fatalf("carried %+v", req)
+	}
+	q.drainUntil(t, "the end", func() bool { return len(s.Shell.doneWrites) == 0 })
+	if got, want := s.Shell.completions.GetUntracked(), map[string]string{hostDraftKey(host, "c"): "working", other: stamp}; !maps.Equal(got, want) {
+		t.Fatalf("this device keeps %v, want %v", got, want)
+	}
+	if !s.Shell.IsCompleted("a") || len(d.requests) != 0 {
+		t.Fatal("the mark got lost, or more was sent")
+	}
+}
 
 func TestCompletionNeedsSettledTree(t *testing.T) {
 	parent := protocol.SessionSnapshot{ID: "p", WorkspaceID: "ws", Status: protocol.SessionStatusIdle, LastSequence: 4}

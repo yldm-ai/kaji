@@ -30,7 +30,7 @@ func startVisualTestApp(t *testing.T, w, h core.Points) (*nsgotest.App, *server.
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(w, h), nsgotest.Environment(core.Environment{HasWebView: true}), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(w, h), nsgotest.Environment(core.Environment{HasWebView: true}), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	fixture.OpenJournal(app)
 	return app, d
 }
@@ -123,11 +123,18 @@ func VisualRepliesVisualAcceptance(t *testing.T) {
 	app.Key("escape")
 	app.WaitForGone("id:visual-expanded-webview-"+shown, 3*time.Second)
 
-	// Copy HTML hands over the stored page, CSP included.
+	// Copy HTML hands over the stored page, CSP included, with the colours that the app gives it here.
 	app.Press("id:visual-copy-" + shown)
 	app.WaitUntil(3*time.Second, func() bool {
-		return strings.Contains(app.Clipboard, "Content-Security-Policy") && strings.Contains(app.Clipboard, "Test time by package")
+		return strings.Contains(app.Clipboard, "Content-Security-Policy") && strings.Contains(app.Clipboard, "--kaji-accent:") && strings.Contains(app.Clipboard, "Test time by package")
 	})
+
+	// A browser gets a document that holds the page in a frame.
+	app.Press("id:visual-browser-" + shown)
+	app.WaitUntil(3*time.Second, func() bool { return len(app.OpenedFiles) == 1 })
+	if doc, err := os.ReadFile(app.OpenedFiles[0].Path); err != nil || !strings.Contains(string(doc), `<iframe sandbox="allow-scripts"`) {
+		t.Fatalf("a browser got %q, %v", doc, err)
+	}
 	// The copy's toast sits in the bottom-right corner over the visuals switch, so let it time out before pressing the switch.
 	fixture.ExpireToasts(app)
 

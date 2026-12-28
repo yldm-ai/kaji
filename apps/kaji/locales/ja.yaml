@@ -186,6 +186,8 @@ repositoryOutsideWorkspace:
   message: "{path} はこのワークスペースのフォルダーの外にあります"
 repositoryNoWorkspace:
   message: "{path} を開いているワークスペースはありません"
+openPathElsewhere:
+  message: "{name} はこのコンピューターにありますが、Kaji は {host} を表示しています"
 paneFiles:
   message: ファイル
 paneNewTab:
@@ -576,6 +578,8 @@ attentionDenyPlaceholder:
   message: 理由を入力して送信すると拒否します
 permissionAutoReviewUnavailable:
   message: "自動レビューを実行できなかったため、この操作には確認が必要です。"
+permissionAutoReviewUnknownCommand:
+  message: "このコマンドとオプションが無害かどうかを Kaji は判断できず、自動レビューも実行できませんでした。確認が必要です。"
 permissionAutoReviewCredential:
   message: "自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。"
 permissionAutoReviewSystemPath:
@@ -868,6 +872,10 @@ projectsCleanupOff:
   message: オフ
 projectsCleanupCustom:
   message: カスタムルール
+projectsAgent:
+  message: 新しいセッションのエージェント
+projectsAgentLast:
+  message: 前回と同じ
 projectsShipMode:
   message: シップ方法
 projectsShipBranchPR:
@@ -950,6 +958,8 @@ settingsChatWidthFull:
   message: 全幅
 terminalFont:
   message: "ターミナルのフォント"
+interfaceFontSystem:
+  message: "システムフォント"
 terminalFontSystem:
   message: "システムの等幅フォント"
 terminalFontSize:
@@ -1018,6 +1028,10 @@ settingsStartHidden:
   message: "ログイン時はウインドウを開かずに起動"
 settingsPrivacy:
   message: "プライバシー"
+settingsKeepConversations:
+  message: "この端末に会話を保存"
+settingsKeepConversationsDetail:
+  message: "コンピュータがオフラインの間も最近のメッセージを読めます。オフにすると削除されます。"
 settingsCrashReports:
   message: "クラッシュレポートを送信"
 settingsCrashReportsDetail:
@@ -1262,6 +1276,8 @@ usageHistoryTurns:
   message: "ターン"
 usageHistorySpend:
   message: "費用"
+usageHistorySpendUnknown:
+  message: "費用は不明"
 usageHistoryModels:
   message: "モデル"
 usageHistoryProjects:
@@ -1384,14 +1400,18 @@ skillsNoMatch:
   message: 一致するスキルはありません。
 skillsRead:
   message: "{name} を読む"
+skillsStillWith:
+  message: "{agents} は引き続き参照します"
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:
-  message: 音声・ディクテーション・双方向会話
+  message: 音声入力と読み上げ
+voiceServiceTitle:
+  message: 音声サービス
 voiceSettingsSaved:
   message: 音声設定を保存しました
 voiceSubtitle:
-  message: 音声で入力し、返信を読み上げます。
+  message: 音声入力をすぐ送信し、応答を読み上げます
 voiceRecognition:
   message: 音声認識
 voiceSystem:
@@ -1409,7 +1429,7 @@ voiceLocalReady:
 voiceLocalUnavailable:
   message: この環境では端末内の音声認識は利用できません。
 voiceModeToggle:
-  message: 双方向音声モード（自動送信と応答の読み上げ）
+  message: 音声モード
 voiceServerSTTToggle:
   message: マイク＋サーバー Whisper STT を優先
 voiceSpeechToText:
@@ -1429,7 +1449,7 @@ tunnelsStart:
 tunnelsStop:
   message: トンネル停止
 hubTitle:
-  message: ハブ接続ホストとディレクトリ同期
+  message: 接続ホスト
 hubSubtitle:
   message: リモート Kaji デーモンを登録して状態・レイテンシ監視とディレクトリ同期を行います。
 hubAddHost:
@@ -1437,9 +1457,9 @@ hubAddHost:
 hubProbeAll:
   message: すべて確認
 hubHostName:
-  message: ホスト名（例 Mac Studio）
+  message: ホスト名
 hubHostURL:
-  message: デーモン URL（例 http://100.64.0.2:6767）
+  message: ホストのアドレス
 hubHostsEmpty:
   message: 登録済みの接続ホストはありません。
 pushTitle:
@@ -1574,6 +1594,10 @@ questionAttach:
   message: "ファイルを添付"
 questionRemoveAttachment:
   message: "{name} を削除"
+questionAnswerReturned:
+  message: "質問はなくなりました。書いた回答はメッセージ欄に戻しました。"
+questionAnswerStashed:
+  message: "質問はなくなりました。書いた回答は「退避したプロンプト」にあります。"
 questionAttachmentLimit:
   message: "1 つの回答に添付できるファイルは {count} 個までです"
 planApproveBtn:
@@ -1812,6 +1836,8 @@ browserConsoleSendErrors:
   message: "エラーをメッセージに追加"
 browserDevtoolsHint:
   message: アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。
+dirSyncSection:
+  message: ディレクトリ同期
 dirSyncTitle:
   message: ホスト間ディレクトリ同期
 dirSyncLocalPlaceholder:
@@ -1880,6 +1906,110 @@ visualSaveAs:
   message: "名前を付けて保存…"
 visualUnavailable:
   message: "このビジュアルは利用できなくなりました"
+visualNoBrowser:
+  message: "このコンピューターにはWebページを開くプログラムがありません"
+sharedPagesTitle:
+  message: "共有ページ"
+sharedPagesServer:
+  message: "サーバー"
+sharedPagesNoServer:
+  message: "サーバーなし"
+sharedPagesSetServer:
+  message: "サーバーを設定"
+sharedPagesAddress:
+  message: "アドレス"
+sharedPagesKey:
+  message: "キー"
+sharedPagesKeyKept:
+  message: "キー（変更なし）"
+sharedPagesFooter:
+  message: "共有したビジュアルは、このサーバー上の公開ページになります。アドレスとキーはサーバーの運営者から受け取ります。"
+sharedPagesForgetTitle:
+  message: "このサーバーにはまだ共有中のページがあります"
+sharedPagesForgetDetail:
+  message: "有効期限まで公開されたままになり、ここからは停止できなくなります。"
+sharedPagesForget:
+  message: "公開したままにする"
+sharedPagesEmpty:
+  message: "共有中のページはありません"
+sharedPagesElsewhere:
+  message: "別のコンピューターから共有"
+sharedPagesViews:
+  message: "表示 {count} 回"
+sharedPagesUntil:
+  message: "{date} まで"
+sharedPagesTakenDown:
+  message: "サーバーの運営者が削除しました"
+sharedPagesPasscode:
+  message: "パスコード"
+sharedPagesOpen:
+  message: "ページを開く"
+sharedPagesCopy:
+  message: "アドレスをコピー"
+sharedPagesCopied:
+  message: "アドレスをコピーしました"
+sharedPagesStop:
+  message: "共有を停止"
+sharedPagesStopTitle:
+  message: "「{title}」の共有を停止しますか？"
+sharedPagesStopDetail:
+  message: "ページはサーバーから削除され、このアドレスは二度と使えなくなります。"
+sharedPagesStopLater:
+  message: "ページはもう開けません。内容は 1 時間以内にサーバーから削除されます。"
+sharedPagesDays:
+  message: "{count} 日後"
+sharedPagesUnreachable:
+  message: "共有ページのサーバーが応答しません。"
+sharedPagesNotAServer:
+  message: "このアドレスには共有ページのサーバーがありません。"
+sharedPagesUnauthorized:
+  message: "サーバーがこのキーを受け付けません。"
+sharedPagesNotFound:
+  message: "このページはもう共有されていません。"
+sharedPagesTooMany:
+  message: "共有できるページ数の上限に達しています。先にどれかの共有を停止してください。"
+sharedPagesNoSpace:
+  message: "サーバーで使える容量がいっぱいです。先にどれかの共有を停止してください。"
+sharedPagesTooLarge:
+  message: "ビジュアルがサーバーの上限より大きすぎます。"
+sharedPagesTooOften:
+  message: "この 1 時間の共有回数が多すぎます。しばらくしてからお試しください。"
+sharedPagesBlocked:
+  message: "サーバーの運営者がこの内容を許可していません。"
+sharedPagesChanged:
+  message: "開いた後にビジュアルが変更されました。閉じてもう一度確認してください。"
+sharedPagesInUse:
+  message: "サーバーにまだ共有中のページがあります。"
+visualShare:
+  message: "ページとして共有"
+visualSharePublic:
+  message: "アドレスを知っている人は誰でもこのページを開けます。"
+visualShareTitle:
+  message: "タイトル"
+visualShareNewAddress:
+  message: "新しいアドレス"
+visualShareUpdates:
+  message: "「{title}」を置き換える"
+visualShareExpires:
+  message: "有効期限"
+visualShareNewPasscode:
+  message: "新しいパスコード"
+visualShareShort:
+  message: "パスコードは {count} 文字以上にしてください。"
+visualShareSecrets:
+  message: "秘密情報が含まれている可能性があります：{names}"
+visualShareSecret:
+  message: "秘密情報が含まれている可能性があります。"
+visualShareHome:
+  message: "ホームフォルダーの場所が含まれ、アカウント名がわかります。"
+visualShareWebPictures:
+  message: "Web 上の画像は表示されません。"
+visualSharePress:
+  message: "公開する"
+visualSharePressAnyway:
+  message: "それでも公開する"
+visualShareDone:
+  message: "ページを公開しました"
 visualOpenLinkTitle:
   message: "ブラウザーでリンクを開きますか？"
 visualOpenLink:
@@ -1950,6 +2080,20 @@ modelPriceOutput:
   message: "出力（$ / 100 万）"
 modelPriceCached:
   message: "キャッシュ入力（$ / 100 万）"
+modelPictures:
+  message: "画像"
+modelPicturesListed:
+  message: "サービスの情報に従う"
+modelPicturesSeen:
+  message: "見られる"
+modelPicturesNot:
+  message: "見られない"
+modelNoPictures:
+  message: "画像は不可"
+kajiAgentPictureModel:
+  message: "見られないモデルの代わりに説明するモデル"
+picturesUnseen:
+  message: "{model} は画像を見られません。保存場所だけが伝わります。"
 contextCompactNow:
   message: コンテキストを圧縮
 compactionRunning:
@@ -2625,7 +2769,7 @@ navHome:
 navMore:
   message: "その他"
 navSpaces:
-  message: "スペース"
+  message: "ワークスペース"
   description: The phone tab bar tab that lists the workspaces.
 fleetTitle:
   message: セッションフリート・カンバン
@@ -3037,6 +3181,48 @@ wsEnvUnusedHint:
   message: "プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。"
 wsEnvSyncDisk:
   message: .env ファイルに同期
+hooksTitle:
+  message: "フック"
+hooksFooter:
+  message: "これらのコマンドはこのコンピュータの所有者として、すべてのセッションのツールの前後に実行されます。呼び出しの内容は標準入力に JSON で、ファイルは KAJI_FILE で渡されます。プロジェクトが追加することはできません。"
+hooksAgents:
+  message: "Claude Code、Codex、Kaji エージェントではすべてのツールで実行されます。ほかのエージェントでは、許可を求めたときだけツールの前に実行されます。"
+hooksOwnerOnly:
+  message: "フックを表示・変更できるのは、このコンピュータの所有者だけです"
+hooksOldHost:
+  message: "フックを使うには、このコンピュータの Kaji を更新してください"
+hooksEmpty:
+  message: "フックはありません"
+hooksAdd:
+  message: "フックを追加"
+hooksEdit:
+  message: "フックを編集"
+hooksWhen:
+  message: "タイミング"
+hooksBefore:
+  message: "ツールの前"
+hooksAfter:
+  message: "ツールの後"
+hooksTools:
+  message: "ツール"
+hooksEveryTool:
+  message: "すべてのツール"
+hooksCommands:
+  message: "シェルコマンド"
+hooksEdits:
+  message: "ファイルの変更"
+hooksNamed:
+  message: "名前で指定"
+hooksTime:
+  message: "制限時間"
+hooksSeconds:
+  message: "{count, plural, other {# 秒}}"
+hooksCommand:
+  message: "コマンド"
+hooksBeforeHint:
+  message: "終了コード 2 でツールを止め、標準エラーに書かれた内容を理由としてエージェントに伝えます。"
+hooksAfterHint:
+  message: "終了コード 2 のとき、標準エラーに書かれた内容をエージェントが読みます。"
 mcpTitle:
   message: "MCP サーバー"
 mcpSubtitle:
@@ -3123,8 +3309,6 @@ secretsNamePlaceholder:
   message: SECRET_NAME
 secretsValuePlaceholder:
   message: 値
-secretsShowValue:
-  message: 入力中に値を表示
 secretsNameHint:
   message: 英大文字、数字、アンダースコアのみ
 secretsTooShort:
@@ -3579,6 +3763,12 @@ liveApprovalsDetail:
   message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します"
 liveApprovalsDetailUnlocked:
   message: "短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります"
+notifyInBackground:
+  message: "バックグラウンドで時々確認"
+notifyInBackgroundDetail:
+  message: "いつ確認するかは iOS が決めるため、通知は遅れることがあります。iOS が Kaji を終了した後は届きません。"
+notifyInBackgroundDetailAndroid:
+  message: "いつ確認するかは Android が決めるため、通知は遅れることがあります。Android が Kaji を終了した後は届きません。"
 liveWaitingApproval:
   message: "承認待ち"
 liveWaitingAnswer:
@@ -4359,6 +4549,10 @@ metadataTitlesFollow:
   message: "タイトルを会話に合わせる"
 metadataTitlesFollowHint:
   message: "4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません"
+metadataSortTopics:
+  message: "ワークスペースをトピックごとに整理"
+metadataSortTopicsHint:
+  message: "サイドバーをトピックでグループ化したときに使います。新しいワークスペースは最初のターンの後に整理されます。自分で整理したものは変わりません"
 sessionRecap:
   message: "要約"
 sessionRecapAsk:
@@ -4389,6 +4583,14 @@ backupModelsHint:
   message: "利用枠の使い切り、ログインの拒否、長引く障害などでモデルが止まると、ここで最初に使えるモデルがそのターンを続けます。別のエージェントのモデルにはチャット履歴が渡されます。"
 backupModelsAdd:
   message: "モデルを追加"
+providerFallbackTitle:
+  message: "プロバイダーの自動フォールバック"
+providerFallbackDetail:
+  message: "ターンがレート制限 (429) に達したり、再試行後もモデルに接続できないときに、Codex・Claude Code・Antigravity の間で自動的に切り替えてチャット履歴のまま続けます。"
+providerFallbackBanner:
+  message: "プロバイダーのエラーにより {from} から {to} に切り替えました。"
+providerFallbackSwitchBack:
+  message: "元に戻す"
 remoteStopWaiting:
   message: "「{name}」は {host} でまだ実行中です。接続でき次第、停止します。"
 remoteStopStopped:
@@ -4527,6 +4729,8 @@ editorOfflineCopy:
   message: "オフラインコピー（{time} に取得）"
 fileOfflineUnavailable:
   message: "{path} のオフラインコピーはまだありません。ホストに接続中に一度開いてください。"
+threadNotKept:
+  message: "この会話はまだこの端末にありません。コンピュータがオンラインのときに一度開いてください。"
 explorerNewFolder:
   message: 新規フォルダ
 explorerDuplicate:
@@ -4843,6 +5047,14 @@ schedulesRunQuiet:
   message: "サイレント"
 schedulesRunAlerted:
   message: "通知済み"
+navScheduleResults:
+  message: "結果"
+schedulesResultsEmpty:
+  message: "過去 7 日間に実行されたスケジュールはありません。"
+schedulesResultsQuiet:
+  message: "{count, plural, other {過去 7 日間に、報告のない実行がほかに # 件ありました}}"
+schedulesRunWaiting:
+  message: "待機中"
 schedulesRunInterrupted:
   message: "中断"
 schedulesRunsProgress:
@@ -5291,10 +5503,10 @@ hostDaemonPort:
   message: "デーモンポート"
 hostDaemonPassword:
   message: "デーモンパスワード"
-hostShowPassword:
-  message: "パスワードを表示"
-hostHidePassword:
-  message: "パスワードを隠す"
+fieldShowText:
+  message: "入力内容を表示"
+fieldHideText:
+  message: "入力内容を隠す"
 hostSSHConfigHost:
   message: "SSH 設定のホスト"
 hostSSHAdvanced:
@@ -5463,6 +5675,10 @@ linkOpenInKaji:
   message: "Kaji のブラウザーで開く"
 linkOpenInSystem:
   message: "システムのブラウザーで開く"
+signInReturns:
+  message: "このページは {computer} のポート {port} に戻ります。"
+signInPortTaken:
+  message: "このデバイスのポート {port} は使用中のため、ページから戻れません。"
 browserWindowHeld:
   message: "このページが {address} を開こうとしています"
 browserDownloaded:
@@ -5532,7 +5748,7 @@ browserCopyHostName:
 settingsBrowserTools:
   message: セッション用ブラウザーツール
 settingsBrowserToolsDetail:
-  message: browser_* MCP ツールでセッションがブラウザーのタブを開き、読み取り、操作できるようにします
+  message: セッションがブラウザーのタブを開き、読み取り、操作できるようにします
 settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
@@ -5596,7 +5812,7 @@ workflowsStatesCount:
 workflowsGateNote:
   message: メモ
 skillsBundleTitle:
-  message: オーケストレーションスキル
+  message: Kaji 付属のスキル
 skillsBundleNotInstalled:
   message: 未インストール
 skillsBundleUpToDate:
@@ -5667,6 +5883,8 @@ sessionArchivedToast:
   message: "{title} をアーカイブしました"
 sessionNothingToArchive:
   message: アーカイブするセッションがありません
+handOrder:
+  message: "「{name}」を並べ替える"
 queueOrder:
   message: メッセージを並べ替える
 queueFirst:
@@ -5731,6 +5949,12 @@ composerAttachmentTooLarge:
   message: "{name} は {limit} を超えています"
 composerAttachmentUploading:
   message: 添付をアップロード中です。完了してからもう一度送信してください
+composerHeld:
+  message: "{count, plural, other {ファイル # 件が届きしだい送信します}}"
+composerHeldBack:
+  message: "取り消す"
+composerHeldFirst:
+  message: "前のメッセージがまだファイルの到着を待っています。"
 composerAttachmentMissing:
   message: "{name} は添付されていません。再試行するか、削除してください。"
 composerAttachmentRetry:
@@ -6251,6 +6475,34 @@ shellGroupByStatus:
   message: "状態でグループ化"
 shellGroupByTime:
   message: "時間でグループ化"
+shellGroupByTopic:
+  message: "トピックでグループ化"
+topicTitle:
+  message: "トピック"
+topicOther:
+  message: "その他"
+topicNone:
+  message: "トピックなし"
+topicNew:
+  message: "新しいトピック"
+topicRename:
+  message: "トピック名を変更"
+topicRemove:
+  message: "トピックを解除"
+topicName:
+  message: "トピック名"
+topicAutomatic:
+  message: "自動で整理"
+topicSortAgain:
+  message: "整理し直す"
+topicSorting:
+  message: "トピックごとに整理しています…"
+topicTurnOn:
+  message: "トピックごとに整理"
+topicOffer:
+  message: "{model} がこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。"
+topicOfferAnyModel:
+  message: "お使いのエージェントの小型モデルがこの一覧を整理できます。各ワークスペースのタイトル、プロジェクト、ブランチ、最初のメッセージを読みます。自分で整理したものは変わりません。"
 shellGroupFiles:
   message: "ファイル"
 shellGroupNavigate:
@@ -6564,6 +6816,12 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: セッションのリンクをコピー
 
+workspaceCopyBranch:
+  message: ブランチ名をコピー
+
+workspaceCopyChangeRequest:
+  message: "{ref} をコピー"
+
 sessionIdCopied:
   message: セッションIDをコピーしました
 
@@ -6708,6 +6966,18 @@ botsChatEdit:
   message: 編集
 botsChatPrompt:
   message: このチャットへの指示
+botsConnectorPrompt:
+  message: ここから届くものへの指示
+botsHeld:
+  message: "{source} のプロジェクトが選ばれていないため、ボットはそこから届いた作業を自分のフォルダーの中だけで行います。"
+botsConnectorByRepository:
+  message: "リポジトリのプロジェクト"
+botsConnectorByRepositoryNamed:
+  message: "{project}（リポジトリのプロジェクト）"
+botsConnectorOwnFolder:
+  message: "ボット自身のフォルダー"
+botsConnectorNoProject:
+  message: "プロジェクト未選択"
 botsMayDecide:
   message: チャットで承認できる
 botsMayDecideForwarded:
@@ -7345,6 +7615,16 @@ remoteDeviceMenu:
   message: "デバイス"
 remoteDeviceShot:
   message: "スクリーンショットを保存"
+remoteDeviceHome:
+  message: "ホーム"
+remoteDeviceBack:
+  message: "戻る"
+remoteDeviceRecents:
+  message: "最近使ったアプリ"
+remoteDevicePower:
+  message: "電源ボタン"
+remoteDeviceShake:
+  message: "シェイク"
 remoteDeviceTurn:
   message: "左に回転"
 remoteDeviceVolumeUp:
@@ -9206,7 +9486,7 @@ studioAimCloser:
 studioControlRoom:
   message: "中央コントロールルーム"
 tabControl:
-  message: "管制室"
+  message: "アクティビティ"
 studioControlOverview:
   message: "フロア全景"
 studioControlAllFloors:
@@ -9279,6 +9559,8 @@ agentSetUp:
   message: "エージェントを設定"
 agentSignedOut:
   message: "{agent} にログインしていません。"
+providerSignedOut:
+  message: "未ログイン"
 shellAgentNotSignedIn:
   message: "ログインを確認できません。再ログインするか接続をテストしてください。"
 shellAgentLoginDone:
@@ -9295,6 +9577,8 @@ shellAgentConnected:
   message: "接続成功・モデルから応答がありました"
 shellAgentFailed:
   message: "応答がありません。ログイン、モデルの権限、ネットワークを確認して再試行してください。"
+shellAgentLimit:
+  message: "{agent} のアカウントは利用上限に達しています。"
 shellAgentTimeout:
   message: "タイムアウトしました。ネットワークを確認して再試行してください。"
 shellAgentUnexpected:
@@ -9405,6 +9689,8 @@ phonePairingLink:
   message: "ペアリングリンクを貼り付け"
 phoneComputers:
   message: "コンピューター"
+phoneOtherComputers:
+  message: "ほかに{count}台"
 phoneAddComputer:
   message: "コンピューターを追加"
 phoneMoveTitle:
@@ -9466,18 +9752,30 @@ phoneNextRequest:
   message: "次のリクエスト"
 phoneWaitingElsewhere:
   message: "ほかに{count}件の会話が待っています"
+phoneListShow:
+  message: "一覧を表示"
+phoneListHide:
+  message: "一覧を隠す"
+phoneListResize:
+  message: "一覧の幅を変更"
 phoneTeam:
   message: "チーム"
 phHostsOnline:
   message: "{total} 台中 {online} 台がオンライン"
+phComputersOnline:
+  message: "{count}台オンライン"
+phWorkHost:
+  message: "実行するコンピュータ"
+phOtherComputers:
+  message: "ほかのコンピュータ"
+phWorkHostOnlyHere:
+  message: "このプロジェクトはGitリポジトリではないため、置かれているコンピュータでのみ実行できます。"
 phHostsEmpty:
   message: "ホストはまだありません"
 phHostsEmptyDetail:
   message: "Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。"
 phHostCurrent:
   message: "現在のホスト"
-phHostSwitch:
-  message: "このホストに切り替える"
 phHostStart:
   message: "ここでセッションを開始"
 phHostLastMinute:
@@ -9541,6 +9839,8 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "新しい会話"
 # Phone, the Control list and its deck (phControl*)
+phControlNow:
+  message: "注目"
 phControlAll:
   message: "すべて"
 phControlWaiting:
@@ -10015,6 +10315,16 @@ nsgoBotAccessKept:
   message: "空欄なら保存済みのコードを使います"
 agentAccount:
   message: "アカウント"
+kajiAgentWeb:
+  message: "ウェブ"
+kajiAgentWebSearch:
+  message: "検索サービス"
+kajiAgentWebSearchNone:
+  message: "なし"
+kajiAgentWebSearchUrl:
+  message: "SearXNG のアドレス"
+kajiAgentWebLocal:
+  message: "ホストとそのローカルネットワークのページを読む"
 kajiAgentServiceAnother:
   message: "別のモデルサービスを追加"
 kajiAgentServiceAnotherHint:
@@ -10029,6 +10339,8 @@ agentAccountAdd:
   message: "追加"
 agentAccountFolder:
   message: "フォルダ"
+agentAccountFolderFailed:
+  message: "このアカウントのフォルダを作成できませんでした。空き容量とホームフォルダの権限を確認してください。"
 shellAgentNoBot:
   message: "プロバイダー設定で NSGo Bot への接続を設定してから更新してください。"
 forgeCliNotInstalled:
@@ -10223,6 +10535,14 @@ officeEditText:
   message: "テキストを編集"
 shortcutFocusComposer:
   message: メッセージを書く
+shortcutPartNext:
+  message: ウィンドウの次の領域へ移動
+shortcutPartPrevious:
+  message: ウィンドウの前の領域へ移動
+shortcutTerminalLeave:
+  message: ターミナルから出る
+shortcutCloseSplitOrTab:
+  message: "分割を閉じる（なければタブを閉じる）"
 shortcutBranches:
   message: ブランチを切り替え
 browserEditAddress:
@@ -10416,7 +10736,183 @@ callHasMicrophone:
   message: "音声通話がマイクを使用中です"
 phoneDemoStart:
   message: "コンピューターなしで試す"
+phoneStartBroken:
+  message: "Kaji が起動中に繰り返し終了しています"
+phoneStartSafeWhat:
+  message: "セーフスタートでは、コンピューターへの自動接続も会話の表示も行いません。何も削除されず、次回は通常どおり起動します。"
+phoneStartSafely:
+  message: "セーフスタート"
+phoneStartNormally:
+  message: "通常どおり起動"
 phoneDemo:
   message: "これはデモです"
 phoneDemoLeave:
   message: "終了"
+writingHeading:
+  message: "見出し"
+writingBold:
+  message: "太字"
+writingItalic:
+  message: "斜体"
+writingList:
+  message: "箇条書き"
+writingOrdered:
+  message: "番号付きリスト"
+writingTask:
+  message: "チェックリスト"
+writingCode:
+  message: "インラインコード"
+writingBlock:
+  message: "コードブロック"
+writingLink:
+  message: "リンク"
+sidebarFewer:
+  message: "表示を減らす"
+pullsTitle:
+  message: "プルリクエスト"
+pullsMergeableCount:
+  message: "{count, plural, other {マージ可能 # 件}}"
+pullsConflictCount:
+  message: "{count, plural, other {コンフリクト # 件}}"
+pullsStaleCount:
+  message: "{count, plural, other {停滞 # 件}}"
+pullsTotalCount:
+  message: "{count, plural, other {全 # 件}}"
+pullsFilterAll:
+  message: "すべて"
+pullsFilterMergeable:
+  message: "マージ可"
+pullsFilterConflict:
+  message: "コンフリクト"
+pullsFilterStale:
+  message: "停滞"
+pullsRefresh:
+  message: "プルリクエストを再読み込み"
+pullsSearch:
+  message: "プルリクエストを検索"
+pullsLoading:
+  message: "プルリクエストを読み込み中…"
+pullsEmpty:
+  message: "オープンなプルリクエストはありません"
+pullsEmptyDetail:
+  message: "このコンピューターのプロジェクトのオープンなプルリクエストがここに表示されます。"
+pullsNoMatch:
+  message: "条件に合うプルリクエストはありません"
+pullsNotConnected:
+  message: "このコンピューターに接続していません"
+pullsReadFailed:
+  message: "{project} を読み込めませんでした"
+pullsCapped:
+  message: "リポジトリごとに最新の 30 件だけを表示しています。"
+pullsChoose:
+  message: "プルリクエストを選ぶと内容が表示されます"
+pullsDraft:
+  message: "ドラフト"
+pullsReviewRequired:
+  message: "レビュー待ち"
+pullsNoReview:
+  message: "まだレビューされていません"
+pullsReviewRounds:
+  message: "{count, plural, other {{forge} レビュー · # 回目}}"
+pullsShowDescription:
+  message: "説明をすべて表示"
+pullsHideDescription:
+  message: "折りたたむ"
+pullsNoDescription:
+  message: "説明はありません"
+pullsFiles:
+  message: "{count, plural, other {# ファイル}}"
+pullsSessionWaits:
+  message: "このセッションはあなたの判断を待っています"
+pullsChecksNone:
+  message: "CI チェックはありません"
+pullsChecksPassed:
+  message: "{count, plural, other {CI 成功 · # 件のチェック}}"
+pullsChecksRunning:
+  message: "CI 実行中 · {done}/{total} 成功"
+pullsChecksFailed:
+  message: "CI 失敗 · {failed}/{total} 失敗"
+pullsExpand:
+  message: "展開"
+pullsCollapse:
+  message: "折りたたむ"
+pullsRequestChanges:
+  message: "変更を要求…"
+pullsReviewAgain:
+  message: "再レビュー"
+pullsMore:
+  message: "その他…"
+pullsOpenOn:
+  message: "{forge} で開く"
+pullsCopyLink:
+  message: "リンクをコピー"
+pullsLinkCopied:
+  message: "リンクをコピーしました"
+pullsBlockClosed:
+  message: "このプルリクエストはもうオープンではありません"
+pullsBlockDraft:
+  message: "まだドラフトです"
+pullsBlockConflict:
+  message: "{base} とコンフリクトしています"
+pullsBlockChanges:
+  message: "変更が要求されています"
+pullsBlockReview:
+  message: "承認レビューが必要です"
+pullsBlockChecks:
+  message: "CI チェックが失敗しました"
+pullsBlockBehind:
+  message: "{base} より遅れています。先にブランチを更新してください"
+pullsBlockForge:
+  message: "{forge} がまだマージを許可していません"
+pullsBlockUnknown:
+  message: "{forge} がマージできるか確認中です"
+pullsMergeTitle:
+  message: "{ref} をマージしますか？"
+pullsMergeText:
+  message: "「{title}」を {base} に取り込みます（{method}）。"
+pullsMergePending:
+  message: "{count, plural, other {# 件の CI チェックがまだ終わっていません。}}"
+pullsMerged:
+  message: "#{number} をマージしました"
+pullsRequestTitle:
+  message: "{ref} に変更を要求"
+pullsRequestHint:
+  message: "何を変更する必要がありますか？"
+pullsRequestSend:
+  message: "変更を要求"
+pullsRequestDetail:
+  message: "レビューはあなたのアカウントで {forge} に投稿されます。"
+pullsApproveTitle:
+  message: "{ref} を承認しますか？"
+pullsReviewStarted:
+  message: "レビューを開始しました"
+pullsReviewTask:
+  message: "プルリクエスト #{number}「{title}」をレビューしてください: {url}\n正しさ、リグレッション、不足しているテストを確認し、見つけたことを報告してください。マージはしないでください。"
+overviewMainChat:
+  message: "メインチャット"
+overviewToDecide:
+  message: "{count, plural, other {判断待ち # 件}}"
+overviewDecisions:
+  message: "あなたの判断待ち"
+overviewRunning:
+  message: "実行中"
+overviewMachines:
+  message: "マシン"
+overviewRunningCount:
+  message: "{count, plural, other {# 件実行中}}"
+overviewOther:
+  message: "その他"
+overviewAllTasks:
+  message: "すべてのタスク"
+overviewBack:
+  message: "概要に戻る"
+overviewQueued:
+  message: "{count, plural, other {待機中 #}}"
+overviewShowAll:
+  message: "{count, plural, other {ほか # 件}}"
+phUsageAllComputers:
+  message: "すべてのコンピュータ"
+phUsageUnread:
+  message: "{computers}は応答がないため含まれていません。"
+phUsageSignedOut:
+  message: "どのコンピューターでもサインインしていません"

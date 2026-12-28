@@ -367,6 +367,7 @@ func AllScreensVisualAcceptance(t *testing.T) {
 			SkipFirstRun:   true,
 		})
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{
+		"kaji.activeNav":  `{"version":0,"value":"home"}`,
 		"kaji.language":   `{"version":0,"value":"zh-Hans"}`,
 		"kaji.appearance": `{"version":0,"value":"dark"}`,
 	}))
@@ -654,6 +655,7 @@ func CompleteCoverageVisualAudit(t *testing.T) {
 	if len(allowBtns) == 0 {
 		t.Fatal("expected inline permission buttons inside bot-home-permissions")
 	}
+	app.Advance(state.CardGuard)
 	app.Press("id:bot-home-permissions >> text:仅允许一次")
 	app.WaitForGone("id:bot-home-permissions", 10*time.Second)
 	app.WaitFor("id:bot-home-messages >> text:Bash", 10*time.Second)

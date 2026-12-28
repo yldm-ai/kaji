@@ -130,7 +130,7 @@ func ExpireToasts(app *nsgotest.App) {
 // EnglishStorage explicitly selects English for tests. A missing preference and an empty value follow the system. Storage replaces the whole store, so a test that seeds other entries passes them here.
 func EnglishStorage(entries map[string]string) nsgotest.Option {
 	// Tool scenarios pin the task list explicitly. Campus uses fresh storage and JournalReturn checks an unpinned tool launch.
-	seed := map[string]string{"kaji.language": `{"version":0,"value":"en"}`, "kaji.campus.startInTools": `{"version":0,"value":true}`, "kaji.home.pinTasks": `{"version":0,"value":true}`}
+	seed := map[string]string{"kaji.activeNav": `{"version":0,"value":"home"}`, "kaji.language": `{"version":0,"value":"en"}`, "kaji.campus.startInTools": `{"version":0,"value":true}`, "kaji.home.pinTasks": `{"version":0,"value":true}`, "kaji.desktop.sidebarTasks": `{"version":0,"value":true}`}
 	maps.Copy(seed, entries)
 	return nsgotest.Storage(seed)
 }
@@ -146,6 +146,21 @@ func DialTestDaemon(t *testing.T, d *server.Daemon) *client.Client {
 	}
 	t.Cleanup(func() { _ = cl.Close() })
 	return cl
+}
+
+// UseDemoProvider keeps a new team's first conversation on the fixture's in-process provider.
+func UseDemoProvider(t *testing.T, cl *client.Client) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.DefaultProvider = "demo"
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func SessionAttention(t *testing.T, cl *client.Client, sessionID string) protocol.SessionSnapshot {
@@ -244,10 +259,14 @@ func SetUpCompany(t *testing.T, d *server.Daemon) protocol.StudioProfile {
 	return p
 }
 
-// OpenJournal follows the first-launch path for scenarios with fresh storage. Kaji Desktop shows its sidebar at once.
+// OpenJournal follows the first-launch path for scenarios with fresh storage. Kaji Desktop starts with the overview in its sidebar, which leads to the list of all tasks.
 func OpenJournal(app *nsgotest.App) {
 	if !studio {
-		app.WaitFor("id:left-sidebar", 8*time.Second)
+		app.WaitUntil(8*time.Second, func() bool { return app.Exists("id:left-sidebar") || app.Exists("id:sidebar-overview") })
+		if app.Exists("id:sidebar-overview") {
+			app.Press("id:nav-tasks")
+			app.WaitFor("id:left-sidebar", 3*time.Second)
+		}
 		return
 	}
 	app.WaitFor("id:campus-journal", 8*time.Second)

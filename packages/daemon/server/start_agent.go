@@ -1,0 +1,44 @@
+//go:build !js
+
+package server
+
+import (
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// startAgent picks from list what the host starts new work with, and the model saved for it: the agent of the session preferences, else the first one that is ready and not the demo. Both are empty when there is none.
+func (d *Daemon) startAgent(list []protocol.ProviderSnapshotEntry) (provider, model string) {
+	prefs, err := d.sessionPreferences(nil)
+	if err != nil {
+		d.log.Warn("read session preferences", "error", err)
+	}
+	for _, p := range list {
+		if !p.Enabled || p.Status != protocol.ProviderStatusReady {
+			continue
+		}
+		if p.Provider == prefs.Provider {
+			provider = p.Provider
+			break
+		}
+		if provider == "" && p.Provider != "demo" {
+			provider = p.Provider
+		}
+	}
+	return provider, prefs.ProviderPreferences[provider].Model
+}
+
+// moveDefaultAgentBot gives the primary bot an agent that list has ready, while its own is not on this host and nobody has chosen it.
+func (d *Daemon) moveDefaultAgentBot(list []protocol.ProviderSnapshotEntry) {
+	b := d.bots.DefaultAgentBot()
+	if b == nil {
+		return
+	}
+	for _, p := range list {
+		if p.Provider == b.Provider && p.Enabled && (p.Status == protocol.ProviderStatusReady || p.Status == protocol.ProviderStatusLoading) {
+			return
+		}
+	}
+	if err := d.bots.FollowDefaultAgent(d.startAgent(list)); err != nil {
+		d.log.Warn("give the primary bot an agent that is ready", "error", err)
+	}
+}

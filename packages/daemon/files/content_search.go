@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"os"
 	"path/filepath"
 	"regexp"
 	"regexp/syntax"
@@ -17,6 +18,7 @@ import (
 	"sync/atomic"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -391,6 +393,29 @@ func (m *lineMatcher) findLineLocs(line []byte, useFast bool, dst [][2]int) [][2
 
 // ContentSearch searches the text of every file under root for req.Query, line by line, in path order (T3 Code WorkspaceSearchIndex.searchContents). It walks with the same Git-ignore aware walk as Search, skips binary files, files over 2 MB and Kaji's own database, and stops at req.Limit matching lines with Truncated set. An invalid regular expression is searched as a literal and reported in RegexError.
 func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.FileContentSearchRequest) (protocol.FileContentSearchResponse, error) {
+	return s.Through(realpath.Plain).ContentSearch(ctx, root, req)
+}
+
+// heldFolder is a folder whose files are opened from there.
+type heldFolder struct {
+	path string
+	root *os.Root
+}
+
+// hold holds dir open for the Reader. Its root is nil when the Reader opens files by their paths.
+func (r Reader) hold(dir string) (heldFolder, error) {
+	found, err := r.place(dir)
+	if err != nil {
+		return heldFolder{}, err
+	}
+	defer found.Close()
+	root, err := found.Folder()
+	return heldFolder{path: dir, root: root}, err
+}
+
+// ContentSearch is Service.ContentSearch for what the Reader may read.
+func (r Reader) ContentSearch(ctx context.Context, root string, req protocol.FileContentSearchRequest) (protocol.FileContentSearchResponse, error) {
+	s := r.svc
 	out := protocol.FileContentSearchResponse{Matches: []protocol.FileContentMatch{}}
 	if root == "" {
 		return out, errors.New("workspace directory is required")
@@ -414,6 +439,23 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 	if err != nil {
 		return out, err
 	}
+	var held []heldFolder
+	defer func() {
+		for _, folder := range held {
+			_ = folder.root.Close()
+		}
+	}()
+	// The walk above may be from before a link changed.
+	hold := func(dir string) error {
+		folder, err := r.hold(dir)
+		if err == nil && folder.root != nil {
+			held = append(held, folder)
+		}
+		return err
+	}
+	if err := hold(absRoot); err != nil {
+		return out, err
+	}
 	capped := walk.capped
 	files := walk.regularFiles
 	for _, dir := range s.searchDirs(root) {
@@ -422,6 +464,9 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 			if ctx.Err() != nil {
 				return out, err
 			}
+			continue
+		}
+		if hold(dir) != nil {
 			continue
 		}
 		capped = capped || walk.capped
@@ -458,7 +503,7 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 			remaining := limit - len(out.Matches)
 			var ms []protocol.FileContentMatch
 			var trunc bool
-			ms, trunc, buf = searchOneFile(files[i], &matcher, remaining, buf)
+			ms, trunc, buf = searchOneFile(held, files[i], &matcher, remaining, buf)
 			if len(ms) == 0 {
 				continue
 			}
@@ -512,7 +557,7 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 					for idx := start; idx < end; idx++ {
 						var ms []protocol.FileContentMatch
 						var trunc bool
-						ms, trunc, buf = searchOneFile(task.batch[idx], &matcher, task.remaining, buf)
+						ms, trunc, buf = searchOneFile(held, task.batch[idx], &matcher, task.remaining, buf)
 						task.results[idx] = fileResult{matches: ms, truncated: trunc}
 					}
 				}
@@ -589,12 +634,36 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 
 var nlByte = []byte{'\n'}
 
-func searchOneFile(file cachedRegularFile, matcher *lineMatcher, maxMatches int, buf []byte) ([]protocol.FileContentMatch, bool, []byte) {
+// readFrom reads the file at path from the one of the folders that holds it.
+func readFrom(held []heldFolder, path string, buf []byte) (data []byte, outBuf []byte, ok bool) {
+	for _, folder := range held {
+		rel, inside := relativeInside(folder.path, path)
+		if !inside {
+			continue
+		}
+		f, err := folder.root.Open(rel)
+		if err != nil {
+			return nil, buf, false
+		}
+		defer f.Close()
+		return readFileForSearch(f, buf, contentSearchMaxFileSize)
+	}
+	return nil, buf, false
+}
+
+// searchOneFile opens the file from held, or by its path when nothing is held.
+func searchOneFile(held []heldFolder, file cachedRegularFile, matcher *lineMatcher, maxMatches int, buf []byte) ([]protocol.FileContentMatch, bool, []byte) {
 	// Before the file is opened, not once it matches: closing it is what drops the locks of the database.
 	if store.OwnFile(file.absPath) {
 		return nil, false, buf
 	}
-	data, buf, ok := readRegularFileForSearch(file.absPath, buf, contentSearchMaxFileSize)
+	var data []byte
+	var ok bool
+	if len(held) > 0 {
+		data, buf, ok = readFrom(held, file.absPath, buf)
+	} else {
+		data, buf, ok = readRegularFileForSearch(file.absPath, buf, contentSearchMaxFileSize)
+	}
 	if !ok {
 		return nil, false, buf
 	}

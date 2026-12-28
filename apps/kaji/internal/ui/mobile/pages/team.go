@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/handorder"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	orderui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/orders"
@@ -32,6 +33,9 @@ const (
 	teamOperations = "operations"
 	teamHire       = "hire"
 )
+
+// teamBots is the key of the room of the bots that belong to no department.
+const teamBots = "bots"
 
 // workLooks is how many portraits there are to pick from (phone.Face).
 const workLooks = 6
@@ -70,16 +74,17 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 		})
 	}).Get
 	list := phone.KeepOffset(cx, phone.Column("team-list",
+		core.Show{When: func() bool { return !searching.Get() && app.Bots.PrimaryBot() != nil }, Then: t.primary},
 		core.Show{When: func() bool { return !searching.Get() }, Then: t.tiles},
 		core.EachFunc(rooms, func(r teamRoom) string { return r.Key }, equalTeamRoom, func(cx *core.Scope, room func() teamRoom, _ func() int) core.Node {
 			return core.View{Children: []core.Node{
 				phone.SectionHeader(cx, func() string { return room().Name }, nil),
 				core.Each(func() []string { return room().People }, func(id string) string { return id }, func(cx *core.Scope, id func() string, _ func() int) core.Node {
-					return t.person(cx, id())
+					return t.member(cx, id(), room)
 				}),
 			}}
 		}),
-		core.Show{When: func() bool { return len(rooms()) == 0 }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return len(rooms()) == 0 && (searching.Get() || app.Bots.PrimaryBot() == nil) }, Then: func(cx *core.Scope) core.Node {
 			return core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
 				return phone.Pad(0, phone.Label(func() string { return locales.CommandNoResults(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
 			}, Else: func(cx *core.Scope) core.Node { return t.nobody(cx) }}
@@ -96,8 +101,32 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 		core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "team-search-field", query.Get, query.Set, find, func() { search(false) })
 		}},
-		list,
+		phone.UnderBar(cx, list, phone.Barred(app), searching.Get),
 	}}
+}
+
+func (t workTeam) primary(cx *core.Scope) core.Node {
+	app := t.app
+	bot := func() protocol.Bot {
+		if b := app.Bots.PrimaryBot(); b != nil {
+			return *b
+		}
+		return protocol.Bot{}
+	}
+	label := func() string {
+		if bot().Paused {
+			return locales.BotsPausedBadge(cx)
+		}
+		return locales.BotsSettingsPrimaryBot(cx)
+	}
+	return orderui.WorkRow{
+		TestID: "team-primary",
+		Avatar: phone.FaceAvatar{Size: phone.AvatarTeam, Face: func() string { return portraits.BotFace(app, bot()) }},
+		Name:   func() string { return bot().Name }, Detail: label,
+		Label:   func() string { return bot().Name + ", " + label() },
+		End:     theme.IconOf(lucide.MessageCircleMore, 20, phone.ColorsOf(cx).Muted),
+		OnPress: func() { cx.Untrack(func() { app.Bots.ActiveTab.Set(state.BotTabHome); app.Bots.SelectBot(bot().ID) }) },
+	}
 }
 
 // nobody stands in for a company without anyone in it, or one the app has not read.
@@ -204,9 +233,10 @@ func (t workTeam) rooms(cx *core.Scope, query string) []teamRoom {
 		level int
 		room  string
 	}
+	primary := t.app.Bots.PrimaryBot()
 	in := map[place][]string{}
 	for _, e := range t.desk.Now() {
-		if e.Standalone {
+		if e.Standalone || query == "" && primary != nil && e.StaffRecord == nil && e.BotID == primary.ID {
 			continue
 		}
 		p := orderui.TeamPlace(e)
@@ -231,10 +261,37 @@ func (t workTeam) rooms(cx *core.Scope, query string) []teamRoom {
 		}
 	}
 	if len(free) > 0 {
-		slices.Sort(free)
-		out = append(out, teamRoom{Key: "bots", Name: locales.BotsSectionTitle(cx), People: free})
+		slices.SortFunc(free, t.byOrder())
+		out = append(out, teamRoom{Key: teamBots, Name: locales.BotsSectionTitle(cx), People: free})
 	}
 	return out
+}
+
+// byOrder compares two people by the order of their bots, those without one last (tracked).
+func (t workTeam) byOrder() func(a, b string) int {
+	place := map[string]int{}
+	for i, id := range t.app.Bots.SortedIDs() {
+		place[id] = i + 1
+	}
+	at := func(id string) int { return cmp.Or(place[t.desk.ByID()[id].BotID], len(place)+1) }
+	return func(a, b string) int { return cmp.Or(cmp.Compare(at(a), at(b)), strings.Compare(a, b)) }
+}
+
+// member is the row of the one with id in room. Holding a bot of no department opens the places it can go to.
+func (t workTeam) member(cx *core.Scope, id string, room func() teamRoom) core.Node {
+	bot := core.Untracked(cx, func() string { return t.desk.ByID()[id].BotID })
+	if core.Untracked(cx, room).Key != teamBots || bot == "" {
+		return t.person(cx, id)
+	}
+	return handorder.PhoneBot(cx, t.app, "team-bots", func() protocol.Bot { return botNamed(t.app, bot) }, func() []string {
+		var ids []string
+		for _, id := range room().People {
+			if b := t.desk.ByID()[id].BotID; b != "" {
+				ids = append(ids, b)
+			}
+		}
+		return ids
+	}, func() core.Node { return t.person(cx, id) })
 }
 
 // row is what e does in Control's words, the most urgent when there is more than one (tracked).
@@ -417,7 +474,7 @@ func (t workTeam) groups(cx *core.Scope) core.Node {
 	list.OnRefresh = app.Bots.Refresh
 	return core.View{TestID: "team-groups-page", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.PhWorkGroups(cx) }, phone.Back(cx, app), phone.IconButton{TestID: "team-new-group", Icon: lucide.Plus, Tint: colors.Text, Label: add, Disabled: away, OnPress: func() { app.Bots.NewBotGroupOpen.Set(true) }}),
-		list,
+		phone.UnderBar(cx, list),
 	}}
 }
 

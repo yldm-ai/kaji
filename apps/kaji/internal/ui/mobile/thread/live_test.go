@@ -414,6 +414,7 @@ func TestPhoneSendDeniesTheRequestOnScreen(t *testing.T) {
 	if got := s.Find("id:session-composer-input").Input.Placeholder; got != "Deny and say why" {
 		t.Errorf("the composer offers %q while a permission shows", got)
 	}
+	s.Advance(time.Second)
 	s.Type("id:session-composer-input", "Not on main")
 	s.Press("id:composer-send")
 	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgPermissionRespReq) == 1 })

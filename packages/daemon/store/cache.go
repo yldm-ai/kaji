@@ -144,6 +144,14 @@ type storeCache struct {
 	botSugGen     uint64
 	botSugByID    map[string]protocol.BotSuggestion
 	botSugLists   map[botSugListKey][]protocol.BotSuggestion
+	botAccessGen  uint64
+	botAccessList map[string][]protocol.BotAccessRule
+	botConnGen    uint64
+	botConnsByID  map[string]cachedBotConnector
+	botConnsByBot map[string][]protocol.BotConnector
+	botChatGen    uint64
+	botChatsByID  map[string]cachedBotChat
+	botChatsList  map[botChatListKey][]BotChat
 
 	// Plugins raw JSON cache (invalidated on SavePlugin/DeletePlugin).
 	pluginGen       uint64
@@ -204,6 +212,7 @@ type compactUsageRec struct {
 	cachedTok  int64
 	outTok     int64
 	costUSD    float64
+	unknown    bool
 	provID     uint16
 	modelID    uint16
 	projID     uint16
@@ -259,6 +268,22 @@ type botSugListKey struct {
 	includeResolved bool
 }
 
+type cachedBotConnector struct {
+	conn   protocol.BotConnector
+	secret string
+	found  bool
+}
+
+type cachedBotChat struct {
+	chat  BotChat
+	found bool
+}
+
+type botChatListKey struct {
+	connectorID string
+	limit       int
+}
+
 func newStoreCache() *storeCache {
 	return &storeCache{
 		projectsByID:        make(map[string]protocol.Project),
@@ -297,6 +322,11 @@ func newStoreCache() *storeCache {
 		botItemLists:        make(map[protocol.BotItemListRequest][]cachedBotItem),
 		botSugByID:          make(map[string]protocol.BotSuggestion),
 		botSugLists:         make(map[botSugListKey][]protocol.BotSuggestion),
+		botAccessList:       make(map[string][]protocol.BotAccessRule),
+		botConnsByID:        make(map[string]cachedBotConnector),
+		botConnsByBot:       make(map[string][]protocol.BotConnector),
+		botChatsByID:        make(map[string]cachedBotChat),
+		botChatsList:        make(map[botChatListKey][]BotChat),
 		pluginsByID:         make(map[string][]byte),
 		usageHistoryCache:   make(map[uint64]cachedUsageHistory),
 		mcpServersByScope:   make(map[mcpScopeKey][]protocol.SharedMcpServer),
@@ -2676,6 +2706,14 @@ func (c *storeCache) deleteBot(id string) {
 	c.botSugGen++
 	clear(c.botSugByID)
 	clear(c.botSugLists)
+	c.botAccessGen++
+	delete(c.botAccessList, id)
+	c.botConnGen++
+	clear(c.botConnsByID)
+	delete(c.botConnsByBot, id)
+	c.botChatGen++
+	clear(c.botChatsByID)
+	clear(c.botChatsList)
 	c.mu.Unlock()
 }
 
@@ -2827,6 +2865,211 @@ func (c *storeCache) setBotSuggestion(sug protocol.BotSuggestion) {
 	c.mu.Unlock()
 }
 
+// --- Bot Access Rules, Connectors, and Chats caches ---
+
+func cloneBotConnector(conn protocol.BotConnector) protocol.BotConnector {
+	if len(conn.Config) > 0 {
+		conn.Config = maps.Clone(conn.Config)
+	}
+	if len(conn.Refused) > 0 {
+		conn.Refused = slices.Clone(conn.Refused)
+	}
+	return conn
+}
+
+func cloneBotConnectors(src []protocol.BotConnector) []protocol.BotConnector {
+	out := make([]protocol.BotConnector, len(src))
+	for i := range src {
+		out[i] = cloneBotConnector(src[i])
+	}
+	return out
+}
+
+func (c *storeCache) getBotAccessRules(botID string) ([]protocol.BotAccessRule, bool, uint64) {
+	c.mu.RLock()
+	gen := c.botAccessGen
+	list, ok := c.botAccessList[botID]
+	if ok {
+		out := make([]protocol.BotAccessRule, len(list))
+		copy(out, list)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setBotAccessRules(botID string, gen uint64, list []protocol.BotAccessRule) {
+	cp := make([]protocol.BotAccessRule, len(list))
+	copy(cp, list)
+	c.mu.Lock()
+	if c.botAccessGen == gen {
+		if len(c.botAccessList) >= 256 {
+			clear(c.botAccessList)
+		}
+		c.botAccessList[botID] = cp
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateBotAccessRules(botID string) {
+	c.mu.Lock()
+	c.botAccessGen++
+	if botID == "" {
+		clear(c.botAccessList)
+	} else {
+		delete(c.botAccessList, botID)
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBotConnector(id string) (protocol.BotConnector, string, bool, bool, uint64) {
+	c.mu.RLock()
+	gen := c.botConnGen
+	entry, ok := c.botConnsByID[id]
+	c.mu.RUnlock()
+	if !ok {
+		return protocol.BotConnector{}, "", false, false, gen
+	}
+	if !entry.found {
+		return protocol.BotConnector{}, "", false, true, gen
+	}
+	return cloneBotConnector(entry.conn), entry.secret, true, true, gen
+}
+
+func (c *storeCache) cacheBotConnectorRead(gen uint64, id string, conn protocol.BotConnector, secret string, found bool) {
+	entry := cachedBotConnector{found: found}
+	if found {
+		entry.conn = cloneBotConnector(conn)
+		entry.secret = secret
+	}
+	c.mu.Lock()
+	if c.botConnGen == gen {
+		if len(c.botConnsByID) >= 512 {
+			clear(c.botConnsByID)
+		}
+		c.botConnsByID[id] = entry
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBotConnectorList(botID string) ([]protocol.BotConnector, bool, uint64) {
+	c.mu.RLock()
+	gen := c.botConnGen
+	list, ok := c.botConnsByBot[botID]
+	if ok {
+		out := cloneBotConnectors(list)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setBotConnectorList(botID string, gen uint64, list []protocol.BotConnector) {
+	cp := cloneBotConnectors(list)
+	c.mu.Lock()
+	if c.botConnGen == gen {
+		if len(c.botConnsByBot) >= 256 {
+			clear(c.botConnsByBot)
+		}
+		c.botConnsByBot[botID] = cp
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateBotConnectors(id, botID string) {
+	c.mu.Lock()
+	c.botConnGen++
+	if id != "" {
+		delete(c.botConnsByID, id)
+	} else {
+		clear(c.botConnsByID)
+	}
+	if botID != "" {
+		delete(c.botConnsByBot, botID)
+	} else {
+		clear(c.botConnsByBot)
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBotChat(address string) (BotChat, bool, bool, uint64) {
+	c.mu.RLock()
+	gen := c.botChatGen
+	entry, ok := c.botChatsByID[address]
+	c.mu.RUnlock()
+	if !ok {
+		return BotChat{}, false, false, gen
+	}
+	return entry.chat, entry.found, true, gen
+}
+
+func (c *storeCache) cacheBotChatRead(gen uint64, address string, chat BotChat, found bool) {
+	c.mu.Lock()
+	if c.botChatGen == gen {
+		if len(c.botChatsByID) >= 1024 {
+			clear(c.botChatsByID)
+		}
+		c.botChatsByID[address] = cachedBotChat{chat: chat, found: found}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getBotChatList(connectorID string, limit int) ([]BotChat, bool, uint64) {
+	key := botChatListKey{connectorID: connectorID, limit: limit}
+	c.mu.RLock()
+	gen := c.botChatGen
+	list, ok := c.botChatsList[key]
+	if ok {
+		var out []BotChat
+		if len(list) > 0 {
+			out = make([]BotChat, len(list))
+			copy(out, list)
+		}
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setBotChatList(connectorID string, limit int, gen uint64, list []BotChat) {
+	key := botChatListKey{connectorID: connectorID, limit: limit}
+	var cp []BotChat
+	if len(list) > 0 {
+		cp = make([]BotChat, len(list))
+		copy(cp, list)
+	}
+	c.mu.Lock()
+	if c.botChatGen == gen {
+		if len(c.botChatsList) >= 256 {
+			clear(c.botChatsList)
+		}
+		c.botChatsList[key] = cp
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setBotChat(chat BotChat) {
+	c.mu.Lock()
+	c.botChatGen++
+	if len(c.botChatsByID) >= 1024 {
+		clear(c.botChatsByID)
+	}
+	c.botChatsByID[chat.Address] = cachedBotChat{chat: chat, found: true}
+	clear(c.botChatsList)
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateBotChats() {
+	c.mu.Lock()
+	c.botChatGen++
+	clear(c.botChatsByID)
+	clear(c.botChatsList)
+	c.mu.Unlock()
+}
+
 // --- Plugins cache (raw JSON) ---
 
 func (c *storeCache) getPlugin(id string) ([]byte, bool, uint64) {
@@ -2914,6 +3157,10 @@ type preparedStmts struct {
 	upsertBot                   *sql.Stmt
 	upsertBotItem               *sql.Stmt
 	upsertBotSuggestion         *sql.Stmt
+	upsertBotAccessRule         *sql.Stmt
+	upsertBotConnectorSecret    *sql.Stmt
+	upsertBotConnectorNoSecret  *sql.Stmt
+	upsertBotChat               *sql.Stmt
 	upsertPlugin                *sql.Stmt
 	insertUsageRecord           *sql.Stmt
 	upsertMcpServer             *sql.Stmt
@@ -2999,6 +3246,11 @@ type preparedStmts struct {
 	getBotSuggestion        *sql.Stmt
 	listBotSugsAll          *sql.Stmt
 	listBotSugsOpen         *sql.Stmt
+	listBotAccessRules      *sql.Stmt
+	getBotConnector         *sql.Stmt
+	listBotConnectors       *sql.Stmt
+	getBotChat              *sql.Stmt
+	listBotChats            *sql.Stmt
 	getPlugin               *sql.Stmt
 	listPlugins             *sql.Stmt
 	usageMinEnded           *sql.Stmt
@@ -3042,7 +3294,7 @@ func (s *Store) prepareHotStmts() error {
 
 	// Writer statements
 	if s.readDB != s.db {
-		prep(w, &ps.beginTx, `BEGIN`)
+		prep(w, &ps.beginTx, `BEGIN IMMEDIATE`)
 		prep(w, &ps.commitTx, `COMMIT`)
 		prep(w, &ps.rollbackTx, `ROLLBACK`)
 	}
@@ -3062,6 +3314,10 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.upsertBot, `INSERT INTO bots(id, handle, data, updated_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET handle=excluded.handle, data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertBotItem, `INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertBotSuggestion, `INSERT INTO bot_suggestions(id, bot_id, status, data, updated_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertBotAccessRule, `INSERT INTO bot_access_rules(id, bot_id, source, principal, data, added_at) VALUES(?,?,?,?,?,?) ON CONFLICT(bot_id, source, principal) DO UPDATE SET id=excluded.id, data=excluded.data, added_at=excluded.added_at`)
+	prep(w, &ps.upsertBotConnectorSecret, `INSERT INTO bot_connectors(id, bot_id, kind, webhook_secret, data, updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, webhook_secret=excluded.webhook_secret, data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertBotConnectorNoSecret, `INSERT INTO bot_connectors(id, bot_id, kind, webhook_secret, data, updated_at) VALUES(?,?,?,'',?,?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.upsertBotChat, `INSERT INTO bot_chats(address, connector_id, data, updated_at) VALUES(?,?,?,?) ON CONFLICT(address) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertPlugin, `INSERT INTO plugins(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.insertUsageRecord, `INSERT INTO usage_records(turn_id, session_id, project_id, project, provider, model, ended_at, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id) DO NOTHING`)
 	prep(w, &ps.upsertMcpServer, `INSERT INTO mcp_servers(scope, scope_id, name, disabled, config, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(scope, scope_id, name) DO UPDATE SET disabled=excluded.disabled, config=excluded.config, updated_at=excluded.updated_at`)
@@ -3146,12 +3402,17 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.getBotSuggestion, `SELECT data FROM bot_suggestions WHERE id = ?`)
 	prep(r, &ps.listBotSugsAll, `SELECT data FROM bot_suggestions WHERE bot_id = ? ORDER BY updated_at DESC`)
 	prep(r, &ps.listBotSugsOpen, `SELECT data FROM bot_suggestions WHERE bot_id = ? AND status = 'open' ORDER BY updated_at DESC`)
+	prep(r, &ps.listBotAccessRules, `SELECT data FROM bot_access_rules WHERE bot_id = ? ORDER BY added_at ASC`)
+	prep(r, &ps.getBotConnector, `SELECT data, webhook_secret FROM bot_connectors WHERE id = ?`)
+	prep(r, &ps.listBotConnectors, `SELECT data FROM bot_connectors WHERE bot_id = ? ORDER BY updated_at DESC`)
+	prep(r, &ps.getBotChat, `SELECT data FROM bot_chats WHERE address = ?`)
+	prep(r, &ps.listBotChats, `SELECT data FROM bot_chats WHERE connector_id = ? ORDER BY updated_at DESC LIMIT ?`)
 	prep(r, &ps.getPlugin, `SELECT data FROM plugins WHERE id = ?`)
 	prep(r, &ps.listPlugins, `SELECT id, data FROM plugins ORDER BY id ASC`)
 	prep(r, &ps.usageMinEnded, `SELECT MIN(ended_at) FROM usage_records`)
-	prep(r, &ps.usageRecordsSince, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd FROM usage_records WHERE ended_at >= ? AND ended_at < ? ORDER BY ended_at ASC`)
-	prep(r, &ps.usageRecordsAll, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd FROM usage_records ORDER BY ended_at ASC LIMIT 65537`)
-	prep(r, &ps.usageHistoryUniform, `SELECT MIN((ended_at - ?) / ?, ?) AS pidx, provider, model, project_id, MAX(project), COUNT(*), SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), SUM(cost_usd) FROM usage_records WHERE ended_at >= ? AND ended_at < ? GROUP BY pidx, provider, model, project_id ORDER BY pidx ASC`)
+	prep(r, &ps.usageRecordsSince, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown FROM usage_records WHERE ended_at >= ? AND ended_at < ? ORDER BY ended_at ASC`)
+	prep(r, &ps.usageRecordsAll, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown FROM usage_records ORDER BY ended_at ASC LIMIT 65537`)
+	prep(r, &ps.usageHistoryUniform, `SELECT MIN((ended_at - ?) / ?, ?) AS pidx, provider, model, project_id, MAX(project), COUNT(*), SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), SUM(cost_usd), MAX(cost_unknown) FROM usage_records WHERE ended_at >= ? AND ended_at < ? GROUP BY pidx, provider, model, project_id ORDER BY pidx ASC`)
 	prep(r, &ps.usageTokens, `SELECT provider, SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens) FROM usage_records GROUP BY provider`)
 	prep(r, &ps.listMcpServers, `SELECT name, disabled, config, updated_at FROM mcp_servers WHERE scope = ? AND scope_id = ? ORDER BY name ASC`)
 	prep(r, &ps.listCloudNodes, `SELECT data FROM cloud_nodes ORDER BY rowid`)
@@ -3208,6 +3469,7 @@ func (ps *preparedStmts) closeReadStmts() {
 		ps.getBoardCard, ps.listBoardCards, ps.boardCardsForSession,
 		ps.getBot, ps.listBots, ps.botItemCountsByBot, ps.botSugCountByBot,
 		ps.getBotItem, ps.listBotItemsByBotOpen, ps.getBotSuggestion, ps.listBotSugsAll, ps.listBotSugsOpen,
+		ps.listBotAccessRules, ps.getBotConnector, ps.listBotConnectors, ps.getBotChat, ps.listBotChats,
 		ps.getPlugin, ps.listPlugins,
 		ps.usageMinEnded, ps.usageRecordsSince, ps.usageRecordsAll, ps.usageHistoryUniform, ps.usageTokens,
 		ps.listMcpServers, ps.listCloudNodes, ps.isRuleSettled, ps.listControlTasks, ps.retiredTimelineSeqs,
@@ -3231,7 +3493,9 @@ func (ps *preparedStmts) closeWriteStmts() {
 		ps.insertTimeline, ps.insertTimelineBatch64, ps.updateTimelineStreaming, ps.updateTimelineFull, ps.selectTimelineMeta, ps.selectTimelineMetaAndSearch,
 		ps.upsertAgent, ps.upsertWorkspace, ps.upsertProject,
 		ps.upsertSchedule, ps.upsertWorkflow, ps.upsertBoard, ps.upsertBoardCard,
-		ps.upsertBot, ps.upsertBotItem, ps.upsertBotSuggestion, ps.upsertPlugin,
+		ps.upsertBot, ps.upsertBotItem, ps.upsertBotSuggestion,
+		ps.upsertBotAccessRule, ps.upsertBotConnectorSecret, ps.upsertBotConnectorNoSecret, ps.upsertBotChat,
+		ps.upsertPlugin,
 		ps.insertUsageRecord, ps.upsertMcpServer, ps.deleteMcpServer,
 		ps.upsertCloudNode, ps.deleteCloudNode, ps.insertSettledRule,
 		ps.upsertControlTask, ps.deleteControlTask, ps.upsertSessionPRRef, ps.deleteSessionPRRefs,
@@ -3277,7 +3541,7 @@ func (c *storeCache) internUsageLocked(s string) (uint16, bool) {
 	return uint16(id), true
 }
 
-func (c *storeCache) noteUsageRecordSaved(endedAt int64, provider, model, projectID, project string, inTok, cachedTok, outTok int64, costUSD float64, inserted bool) {
+func (c *storeCache) noteUsageRecordSaved(endedAt int64, provider, model, projectID, project string, inTok, cachedTok, outTok int64, costUSD float64, costUnknown, inserted bool) {
 	c.mu.Lock()
 	c.usageGen++
 	c.usageTokensValid = false
@@ -3315,6 +3579,7 @@ func (c *storeCache) noteUsageRecordSaved(endedAt int64, provider, model, projec
 						cachedTok:  cachedTok,
 						outTok:     outTok,
 						costUSD:    costUSD,
+						unknown:    costUnknown,
 						provID:     provID,
 						modelID:    modelID,
 						projID:     projID,

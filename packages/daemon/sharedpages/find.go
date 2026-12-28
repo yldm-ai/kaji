@@ -1,0 +1,58 @@
+//go:build !js
+
+package sharedpages
+
+import (
+	"html"
+	"net/url"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// secretsIn names what looks like a secret in text: saved secrets, which redact knows by their value, and keys that show by their shape. Text that is masked already names nothing.
+func secretsIn(text string, redact func(string) string) []string {
+	before := markers(text)
+	var found []string
+	// A page may write the letters of a secret as entities.
+	for _, t := range []string{text, html.UnescapeString(text)} {
+		for name, n := range markers(protocol.MaskKeys(redact(t))) {
+			if n > before[name] && !slices.Contains(found, name) {
+				found = append(found, name)
+			}
+		}
+	}
+	slices.Sort(found)
+	return found
+}
+
+func markers(text string) map[string]int {
+	out := map[string]int{}
+	for _, m := range protocol.RedactedMarkerPattern.FindAllStringSubmatch(text, -1) {
+		out[m[1]]++
+	}
+	return out
+}
+
+// namesHome reports whether text has the path of the user's home folder, which ends in the name of the account.
+func namesHome(text string) bool {
+	home, err := os.UserHomeDir()
+	return err == nil && len(home) > 3 && strings.Contains(html.UnescapeString(text), home)
+}
+
+// webPicture finds what a page loads by an address: attributes that can hold a picture, and url() in styles.
+var webPicture = regexp.MustCompile(`(?i)(?:\b(?:src|srcset|poster)\s*=\s*|\burl\(\s*)["']?\s*((?:https?:)?//[^\s"'<>)]+)`)
+
+// pageHosts are the only hosts a shared page loads anything from: scripts, styles and fonts (apps/pages/src/view.ts).
+var pageHosts = []string{"cdn.jsdelivr.net", "unpkg.com"}
+
+// hasWebPictures reports whether page shows pictures that are missing once it is shared.
+func hasWebPictures(page string) bool {
+	return slices.ContainsFunc(webPicture.FindAllStringSubmatch(page, -1), func(m []string) bool {
+		u, err := url.Parse(html.UnescapeString(m[1]))
+		return err != nil || !slices.Contains(pageHosts, strings.ToLower(u.Hostname()))
+	})
+}

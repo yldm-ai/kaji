@@ -141,11 +141,16 @@ func OpenSecrets(homeDir string) (*Store, error) {
 }
 
 func openDatabase(homeDir string) (*Store, error) {
-	dsn := ":memory:"
+	dsn, writeDSN := ":memory:", ":memory:"
 	if homeDir != "" && homeDir != ":memory:" {
 		dsn = filepath.Join(homeDir, "kaji.db")
+		if abs, err := filepath.Abs(dsn); err == nil {
+			dsn = abs
+		}
+		// Every transaction here writes. One that takes the lock only at its first write fails at once, whatever busy_timeout says, when another connection wrote after its first read. OpenSecrets is such a connection, in the daemon and in the CLI.
+		writeDSN = databaseURL(dsn, "_txlock=immediate")
 	}
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open("sqlite", writeDSN)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
@@ -159,20 +164,7 @@ func openDatabase(homeDir string) (*Store, error) {
 	}
 	readDB := db
 	if dsn != ":memory:" {
-		absPath, absErr := filepath.Abs(dsn)
-		if absErr == nil {
-			dsn = absPath
-		}
-		roPath := filepath.ToSlash(dsn)
-		if !strings.HasPrefix(roPath, "/") {
-			roPath = "/" + roPath
-		}
-		roURL := url.URL{
-			Scheme:   "file",
-			Path:     roPath,
-			RawQuery: "_pragma=busy_timeout(5000)&_pragma=query_only(ON)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-32768)&_pragma=mmap_size(268435456)",
-		}
-		rdb, err := sql.Open("sqlite", roURL.String())
+		rdb, err := sql.Open("sqlite", databaseURL(dsn, "_pragma=busy_timeout(5000)&_pragma=query_only(ON)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-32768)&_pragma=mmap_size(268435456)"))
 		if err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("open sqlite reader pool: %w", err)
@@ -193,6 +185,16 @@ func openDatabase(homeDir string) (*Store, error) {
 		openStores.Store(s, dsn)
 	}
 	return s, nil
+}
+
+// databaseURL names the database at the absolute path to the driver, with its options in query.
+func databaseURL(path, query string) string {
+	path = filepath.ToSlash(path)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: query}
+	return u.String()
 }
 
 func (s *Store) canUseDirectWriteTx() bool {
@@ -294,6 +296,7 @@ CREATE TABLE IF NOT EXISTS schedule_runs (
 	started_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_schedule_runs_sched ON schedule_runs(schedule_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_schedule_runs_started ON schedule_runs(started_at DESC);
 
 CREATE TABLE IF NOT EXISTS plugins (
 	id TEXT PRIMARY KEY,
@@ -373,6 +376,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateSecrets(); err != nil {
 		return err
 	}
+	if err := s.migrateRemovedProjects(); err != nil {
+		return err
+	}
 	if err := s.migrateSettledRules(); err != nil {
 		return err
 	}
@@ -433,7 +439,10 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migratePlacementQueue(); err != nil {
 		return err
 	}
-	return s.migrateFleetMembers()
+	if err := s.migrateFleetMembers(); err != nil {
+		return err
+	}
+	return s.migrateSharedPages()
 }
 
 func (s *Store) migrateTimelineColumns() error {
@@ -551,12 +560,19 @@ func (s *Store) saveProject(p protocol.Project) (protocol.Project, error) {
 	return p, err
 }
 
-// AddProject saves a new project, or returns the one registered at its path since the caller looked; added tells them apart.
+// AddProject saves a new project, or returns the one registered at its path since the caller looked; added tells them apart. Where a project was removed before, the new one takes over its ID.
 func (s *Store) AddProject(p protocol.Project) (saved protocol.Project, added bool, err error) {
 	s.addProjectMu.Lock()
 	defer s.addProjectMu.Unlock()
 	if existing, ok, err := s.FindProjectByPath(p.Path); err != nil || ok {
 		return existing, false, err
+	}
+	id, err := s.removedProjectID(p.Path)
+	if err != nil {
+		return p, false, err
+	}
+	if id != "" {
+		p.ID = id
 	}
 	saved, err = s.SaveProject(p)
 	return saved, err == nil, err
@@ -669,6 +685,9 @@ func (s *Store) DeleteProject(id string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_projects(path, id) SELECT path, id FROM projects WHERE id = ?`, id); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM projects WHERE id = ?`, id); err != nil {
 		return err
 	}
@@ -713,8 +732,37 @@ func (s *Store) UpdateWorkspace(id string, change func(*protocol.Workspace) bool
 	return saved, err == nil, err
 }
 
+// SetWorkspaceDoneMark saves the done mark of the workspace with id. The time of its last change stays, since lists put the workspaces in order by it and nothing happened in this one. ok is false when there is none.
+func (s *Store) SetWorkspaceDoneMark(id, mark string) (w protocol.Workspace, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok, err = s.getWorkspace(id, s.db)
+	if err != nil || !ok {
+		return w, false, err
+	}
+	w.DoneMark = mark
+	saved, err := s.saveWorkspaceAt(w, w.UpdatedAt)
+	return saved, err == nil, err
+}
+
+// SetWorkspaceTopic changes the topic of the workspace with id when change says so. As with the done mark, the time of its last change stays.
+func (s *Store) SetWorkspaceTopic(id string, change func(*protocol.Workspace) bool) (w protocol.Workspace, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok, err = s.getWorkspace(id, s.db)
+	if err != nil || !ok || !change(&w) {
+		return w, false, err
+	}
+	saved, err := s.saveWorkspaceAt(w, w.UpdatedAt)
+	return saved, err == nil, err
+}
+
 func (s *Store) saveWorkspace(w protocol.Workspace) (protocol.Workspace, error) {
-	now := time.Now().UTC()
+	return s.saveWorkspaceAt(w, time.Now().UTC())
+}
+
+// saveWorkspaceAt is saveWorkspace with now as the time of the last change.
+func (s *Store) saveWorkspaceAt(w protocol.Workspace, now time.Time) (protocol.Workspace, error) {
 	if w.CreatedAt.IsZero() {
 		w.CreatedAt = now
 	}

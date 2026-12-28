@@ -82,7 +82,7 @@ func partOf(d protocol.RemoteDisplay, r image.Rectangle, ok bool) *protocol.Remo
 
 // cropTo cuts view out of img, a picture of all of d.
 func cropTo(img *image.RGBA, d, view protocol.RemoteDisplay) *image.RGBA {
-	if view == d || d.Width <= 0 || d.Height <= 0 {
+	if (view.X == d.X && view.Y == d.Y && view.Width == d.Width && view.Height == d.Height) || d.Width <= 0 || d.Height <= 0 {
 		return img
 	}
 	b := img.Bounds()

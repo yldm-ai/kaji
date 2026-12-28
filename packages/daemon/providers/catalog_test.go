@@ -217,6 +217,8 @@ func runFakeCodexCatalogServer() {
 				{"name": "Code", "mode": "code"},
 				{"name": "Plan", "mode": "plan", "developer_instructions": "plan only"},
 			}})
+		case "account/read":
+			reply(map[string]any{"account": nil, "requiresOpenaiAuth": os.Getenv("KAJI_FAKE_CODEX_OWN_PROVIDER") == ""})
 		case "account/rateLimits/read":
 			own := map[string]any{"limitId": "codex", "planType": "pro", "primary": map[string]any{"usedPercent": 12, "windowDurationMins": 300, "resetsAt": 4102444800}, "credits": map[string]any{"balance": "7.5"}}
 			model := map[string]any{"limitId": "codex_spark", "limitName": "Spark", "primary": map[string]any{"usedPercent": 99, "windowDurationMins": 300}}
@@ -343,6 +345,22 @@ func TestCodexExecConfigArgs(t *testing.T) {
 	got := strings.Join(args, " ")
 	if got != `-c approval_policy='never' -c features.web_search=true` {
 		t.Fatalf("args = %q", got)
+	}
+}
+
+func TestSkillsThatAreOff(t *testing.T) {
+	off := TurnRequest{DisabledSkills: []string{"deploy", "pdf"}}
+	if got := strings.Join(claudeOptionArgs(off), " "); got != `--settings {"skillOverrides":{"deploy":"off","pdf":"off"}}` {
+		t.Errorf("Claude Code gets %s", got)
+	}
+	if got := strings.Join(codexExecConfigArgs(off), " "); got != `-c skills.config=[{enabled = false, name = 'deploy'}, {enabled = false, name = 'pdf'}]` {
+		t.Errorf("codex exec gets %s", got)
+	}
+	if got, _ := codexThreadConfig(off)["skills.config"].([]any); len(got) != 2 {
+		t.Errorf("a thread of Codex gets %v", got)
+	}
+	if claudeOptionArgs(TurnRequest{}) != nil || codexThreadConfig(TurnRequest{}) != nil {
+		t.Error("something is sent although every skill is on")
 	}
 }
 

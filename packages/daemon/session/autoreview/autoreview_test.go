@@ -211,8 +211,8 @@ func TestReviewedFailuresAsk(t *testing.T) {
 		if d.Review.Decision != protocol.AutoReviewAsk || d.Review.Source != protocol.AutoReviewSourceUnavailable {
 			t.Errorf("%s: review = %+v, want unavailable ask", name, d.Review)
 		}
-		if d.Review.Reason != "" {
-			t.Errorf("%s: an unavailable reviewer must not carry a model reason, got %q", name, d.Review.Reason)
+		if d.Review.Reason != protocol.AutoReviewCodeUnknownCommand {
+			t.Errorf("%s: the reason is %q, want the one of the static policy", name, d.Review.Reason)
 		}
 	}
 }

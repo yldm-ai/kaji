@@ -26,7 +26,21 @@ import (
 // RootWithOptions builds the root of the phone's app, for its executable and for UI tests.
 func RootWithOptions(cx *core.Scope, opts state.BootOptions) core.Node {
 	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
-	return Root{App: state.NewAppState(cx, opts)}
+	starts := state.NewStartGuard(cx)
+	begin := func(cx *core.Scope) core.Node {
+		starts.Begin(cx, opts.SafeStart)
+		return Root{App: state.NewAppState(cx, opts)}
+	}
+	if !starts.Broken() {
+		return begin(cx)
+	}
+	chosen := core.NewSignal(cx, false)
+	return core.Show{When: chosen.Get, Then: begin, Else: func(cx *core.Scope) core.Node {
+		return safeStart(cx, func(safe bool) {
+			opts.SafeStart = safe
+			chosen.Set(true)
+		})
+	}}
 }
 
 // Root is the phone's app, also on a tablet: its shell over the active host, the pairing page without one, and what opens over any page.
@@ -48,8 +62,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	app.SidebarOpen.Set(false)
 	app.ExplorerOpen.Set(false)
 	app.DiffUnified.Set(true)
-	// The page the last launch ended on is not where the next one starts: what waits for the user is. Only a conversation the system closed in the background comes back (WatchReturn).
-	stack.SelectMobileTab(navigation.MobileTabControl)
+	// Start with the team unless WatchReturn restores an interrupted conversation.
+	stack.SelectMobileTab(navigation.MobileTabTeam)
 	motion.Flat.Provide(cx, func() bool { return true })
 	approot.FollowPreferences(cx, app, palette.PhoneTheme)
 
@@ -60,7 +74,14 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	approot.OpenLinks(cx, app, func() {})
 	stack.WatchReturn(cx)
 
-	run := func(id string) bool { return approot.RunAction(cx, app, id) }
+	run := func(id string) bool {
+		// Beside a page the tabs are what the desktop's sidebar is. In one column the key goes to the Spaces tab.
+		if id == "sidebar.toggle.left" && stack.PhoneColumns.GetUntracked() {
+			return stack.ToggleList()
+		}
+		return approot.RunAction(cx, app, id)
+	}
+	phone.ProvideSheets(cx)
 	// A tablet keeps the dialogs, for which it has the room.
 	var sheets *formdata.Sheets
 	if core.Untracked(cx, cx.Env().Idiom) != core.IdiomTablet {
@@ -106,8 +127,9 @@ func welcome(cx *core.Scope, app *state.AppState) {
 			if !sh.OnboardingCompleted.Get() {
 				sh.CompleteOnboarding(changelog.Latest())
 			}
-			// NSGo does not say whether a phone or a tablet has a keyboard attached, so the change of the default keys is not shown: https://github.com/nsgo-dev/nsgo/issues/3241
-			sh.OpenWhatsNew(changelog.NewerThan(changelog.Latest(), sh.LastSeenRelease.Get()), false)
+			// The change of the default keys is news for a tablet with a keyboard. A phone's sheet has no keys to compare.
+			env := cx.Env()
+			sh.OpenWhatsNew(changelog.NewerThan(changelog.Latest(), sh.LastSeenRelease.Get()), env.Idiom() == core.IdiomTablet && env.HardwareKeyboard())
 		})
 	})
 }

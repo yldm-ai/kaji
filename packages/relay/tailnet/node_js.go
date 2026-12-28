@@ -19,6 +19,7 @@ type Node struct{}
 func New(string, string, http.Handler) *Node { return &Node{} }
 func (*Node) Resume() error                  { return nil }
 func (*Node) Close()                         {}
+func (*Node) Enabled() bool                  { return false }
 func (*Node) Manage(context.Context, protocol.TailnetRequest) (protocol.TailnetStatus, error) {
 	return protocol.TailnetStatus{}, errNative
 }

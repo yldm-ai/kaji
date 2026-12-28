@@ -257,7 +257,15 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 					// Adding a service leads from one form to the next, so each has its own.
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						if id := kajiAgentID.Get(); id != "" {
-							return KajiAgentServiceForm(cx, app, id, busy, opened, report)
+							form := KajiAgentServiceForm(cx, app, id, busy, opened, report)
+							forms := core.Group{form}
+							if app.ServerInfo.Get().Features.ModelPictures {
+								forms = append(forms, pictureModelForm(cx, app, id))
+							}
+							if app.ServerInfo.Get().Features.AgentWeb {
+								forms = append(forms, agentWebForm(cx, app, id))
+							}
+							return forms
 						}
 						return core.Group{}
 					}),
@@ -322,7 +330,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 									}
 									busy.Set("")
 									if err != nil {
-										report(err.Error())
+										report(refusedText(cx, app, id, err))
 									}
 								})
 							}),
@@ -392,7 +400,7 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 									return s
 								}
 								if p := entry(); p != nil {
-									return p.CatalogError
+									return catalogRefusal(cx, *p)
 								}
 								return ""
 							}, 12, ui.Regular, colors.Danger)

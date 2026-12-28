@@ -35,8 +35,8 @@ var paneShortcuts = []ShortcutAction{
 	{ID: "browser.tab.reopen", Default: "mod+alt+shift+t", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.paneShown(PaneBrowser) && app.Browser.CanReopenTab() }, Run: func(app *AppState) bool { return app.Browser.ReopenTab() }},
 
 	{ID: "split.review", Default: "mod+\\", Group: ShortcutGroupPanes, Run: func(app *AppState) bool { return app.ToggleReviewSplit() }},
-	// mod+w is bound only while a split shows, so it closes the window otherwise, as the File menu's Close Window does.
-	{ID: "split.close", Default: "mod+w", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.SplitOpen() }, Run: func(app *AppState) bool { return app.CloseSplit() }},
+	// mod+w is bound only while a split or more than one session tab shows, so it closes the window otherwise, as the File menu's Close Window does.
+	{ID: "split.close", Default: "mod+w", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.CanCloseShown() }, Run: func(app *AppState) bool { return app.CloseShown() }},
 }
 
 // LaunchTerminalPrefix identifies a terminal launch followed by its optional profile ID.
@@ -96,6 +96,9 @@ func (s *AppState) OpenWorkspacePane(id string, k PaneKind) {
 // showPane returns the action that opens the workspace view on pane k.
 func showPane(k PaneKind) func(app *AppState) bool {
 	return func(app *AppState) bool {
+		if k != PaneChat {
+			app.leaveConversation()
+		}
 		app.OpenPane(k)
 		return true
 	}

@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // Feedback affects paint only. The pointer target, caret and focus ring keep their actual geometry.
@@ -94,7 +95,32 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 	}, Else: r.row}
 }
 
+// row is a row whose words name the switch it ends with and flip it when they are pressed.
 func (r FormRow) row(cx *core.Scope) core.Node {
+	on, ok := r.Control.(Switch)
+	if !ok || r.OnPress != nil {
+		return r.face(cx)
+	}
+	if on.Ref == nil {
+		on.Ref = &core.Ref{}
+	}
+	if on.Label == "" && on.LabelFunc == nil {
+		on.Label, on.LabelFunc = r.Title, r.TitleFunc
+	}
+	r.Control = on
+	node := r.face(cx)
+	if row, ok := node.(ui.FormRow); ok {
+		node = row.Render(cx)
+	}
+	// What stands below the words is not the switch's.
+	if v, ok := node.(core.View); ok && r.Below == nil {
+		v.LabelFor = on.Ref
+		return v
+	}
+	return node
+}
+
+func (r FormRow) face(cx *core.Scope) core.Node {
 	if look := Look.Use(cx); look != nil && look.Row != nil {
 		return look.Row(cx, r)
 	}
@@ -115,10 +141,13 @@ func (r FormRow) row(cx *core.Scope) core.Node {
 		}
 		if field, ok := r.Control.(resizable); ok {
 			_, under := field.(Under)
-			if r.Below == nil && (under || r.Detail != "" || r.DetailFunc != nil) {
-				r.Below, r.Control = core.View{Style: core.Style{Margin: core.Edges{Top: 8, Bottom: 4}}, Children: []core.Node{field.across()}}, nil
-			} else {
+			switch {
+			case r.Below != nil || !under && r.Detail == "" && r.DetailFunc == nil:
 				r.Control = field.within(plainLimit(cx))
+			case under || r.OnPress != nil:
+				r.Below, r.Control = core.View{Style: core.Style{Margin: core.Edges{Top: 8, Bottom: 4}}, Children: []core.Node{field.across()}}, nil
+			default:
+				return plainBeside(cx, r, field)
 			}
 		}
 		return ui.FormRow(r)
@@ -205,6 +234,14 @@ type Input ui.Input
 
 func (in Input) Render(cx *core.Scope) core.Node {
 	in.Disabled = Disabled(cx, in.Disabled)
+	// Where a press takes the focus off a field, one that is saved by that would be gone before it is shown.
+	if in.Masked && in.OnBlur == nil && in.Value != nil {
+		return in.revealable(cx)
+	}
+	return in.face(cx)
+}
+
+func (in Input) face(cx *core.Scope) core.Node {
 	if look := Look.Use(cx); look != nil && look.Input != nil {
 		return look.Input(cx, in)
 	}
@@ -215,6 +252,54 @@ func (in Input) Render(cx *core.Scope) core.Node {
 	in.Style = core.Style{CornerRadius: 12, Gradients: []core.Gradient{core.LinearGradient(100, core.RGBA(0x52decc, .085), core.Transparent)}}.Merge(in.Style)
 	in.Style.Transition = Feedback
 	return ui.Input(in)
+}
+
+// revealable is a masked field with an eye at its end that shows what was typed. An emptied field is masked again, so the next secret is not shown by the eye pressed for the last one.
+func (in Input) revealable(cx *core.Scope) core.Node {
+	shown := core.NewSignal(cx, false)
+	empty := core.NewMemo(cx, func() bool { return in.Value() == "" })
+	cx.Effect(func() {
+		if empty.Get() {
+			shown.Set(false)
+		}
+	})
+	size, end := core.Points(24), core.Points(30)
+	if Look.Use(cx) != nil {
+		size, end = 44, 44
+	}
+	// The field's place is the place of both, and what is left of its style is the field's.
+	place := core.Style{
+		Width: in.Style.Width, MinWidth: in.Style.MinWidth, MaxWidth: in.Style.MaxWidth, Margin: in.Style.Margin,
+		FlexGrow: in.Style.FlexGrow, FlexShrink: in.Style.FlexShrink, FlexBasis: in.Style.FlexBasis,
+	}
+	placeFunc := in.StyleFunc
+	in.Style.Width, in.Style.MinWidth, in.Style.MaxWidth, in.Style.Margin = core.Pct(100), core.Length{}, core.Length{}, core.Edges{}
+	in.Style.FlexGrow, in.Style.FlexShrink, in.Style.FlexBasis = 0, core.Style{}.FlexShrink, core.Length{}
+	in.Style.Padding = core.Edges{Left: 10, Right: end}
+	in.StyleFunc = nil
+	in.Masked, in.MaskedFunc = false, func() bool { return !shown.Get() }
+	return core.View{Style: place, StyleFunc: placeFunc, Children: []core.Node{
+		in.face(cx),
+		core.View{
+			Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Bottom: core.Pt(0), Right: core.Pt((end - size) / 2), JustifyContent: core.JustifyCenter},
+			Children: []core.Node{IconButton{
+				TestID: in.TestID + "-eye", Size: size, IconSize: 15, Disabled: in.Disabled,
+				Icon: func() *core.SVG {
+					if shown.Get() {
+						return lucide.EyeOff()
+					}
+					return lucide.Eye()
+				},
+				LabelFunc: func() string {
+					if shown.Get() {
+						return locales.FieldHideText(cx)
+					}
+					return locales.FieldShowText(cx)
+				},
+				OnPress: func() { shown.Set(!shown.GetUntracked()) },
+			}},
+		},
+	}}
 }
 
 // Action keeps the standard busy, focus, label and keyboard semantics. Menu triggers still use the toolkit's concrete button type for focus ownership.
@@ -342,6 +427,32 @@ func (b Badge) Render(cx *core.Scope) core.Node {
 	}
 	b.Style = core.Style{CornerRadius: 6, Gradients: []core.Gradient{core.LinearGradient(125, core.RGBA(0xe9c27f, .19), core.Transparent)}}.Merge(b.Style)
 	return ui.Badge(b)
+}
+
+// State is what a row says about its thing, such as "Connected". In the compact layout it is plain words, as a capsule beside buttons and switches reads as one more of them.
+type State ui.Badge
+
+func (s State) Render(cx *core.Scope) core.Node {
+	if !plain(cx) {
+		return Badge(s)
+	}
+	colors := ui.ColorsOf(cx)
+	tint := func() core.Color {
+		v := s.Variant
+		if s.VariantFunc != nil {
+			v = s.VariantFunc()
+		}
+		switch v {
+		case ui.BadgeWarn:
+			return colors.Warn()
+		case ui.BadgeDanger:
+			return colors.Danger()
+		}
+		return colors.Muted()
+	}
+	return core.View{TestID: s.TestID, Style: s.Style, Children: []core.Node{
+		core.Text{Content: s.Text, ContentFunc: s.TextFunc, Style: core.Style{AlignSelf: core.AlignStretch, FontSize: 13, LineHeight: 18, TextAlign: s.Style.TextAlign}, StyleFunc: theme.Colored(tint)},
+	}}
 }
 
 type MenuItem ui.MenuItem

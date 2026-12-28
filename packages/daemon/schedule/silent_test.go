@@ -32,31 +32,6 @@ func (c *testClock) Advance(d time.Duration) {
 	c.mu.Unlock()
 }
 
-// runAndSettle fires one manual run and waits until it has finished.
-func (f *fixture) runAndSettle(t *testing.T, scheduleID string) protocol.ScheduleRun {
-	t.Helper()
-	started, err := f.runner.RunOnce(scheduleID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		run, ok, err := f.st.GetScheduleRun(started.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ok && run.Status != protocol.ScheduleRunRunning {
-			// finish saves the run and settles the schedule under one lock; wait for the schedule too.
-			f.waitSchedule(t, scheduleID, func(sc protocol.Schedule) bool { return sc.LastStatus == run.Status })
-			return run
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("run %s did not finish: %+v", started.ID, run)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
 func (f *fixture) settledReadSession(t *testing.T) protocol.SessionSnapshot {
 	t.Helper()
 	ag := f.idleSession(t)
@@ -320,7 +295,7 @@ func TestScheduleNotifyAlertsSilentRound(t *testing.T) {
 	if !snap.AttentionRequired || snap.AttentionReason != protocol.AttentionFinished {
 		t.Fatalf("notify did not raise attention: %v/%q", snap.AttentionRequired, snap.AttentionReason)
 	}
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 	run, _, _ := f.st.GetScheduleRun(started.ID)
 	if run.Status != protocol.ScheduleRunCompleted || !run.Notified || run.Quiet() {
 		t.Fatalf("alerted round: %+v", run)

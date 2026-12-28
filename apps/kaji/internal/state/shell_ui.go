@@ -21,6 +21,7 @@ const (
 	SidebarGroupStatus   = "status"
 	SidebarGroupProject  = "project"
 	SidebarGroupTimeline = "timeline"
+	SidebarGroupTopic    = "topic"
 )
 
 // Add-project dialog tabs (Paseo add-project-flow).
@@ -111,6 +112,8 @@ type ShellUIState struct {
 	SidebarGrouping *core.Persisted[string]
 	// SidebarNested nests a project's workspaces under their parents while the sidebar groups by project.
 	SidebarNested *core.Persisted[bool]
+	// SidebarTasks has Kaji Desktop's sidebar list every task, with the places in a rail beside them, in place of the overview.
+	SidebarTasks *core.Persisted[bool]
 	// SidebarShowBranch and SidebarShowSource add a row's branch and where it came from under its title.
 	SidebarShowBranch *core.Persisted[bool]
 	SidebarShowSource *core.Persisted[bool]
@@ -142,6 +145,7 @@ type ShellUIState struct {
 	// HiddenTools lists what the user took out of the tool bar and the menus (Tool*).
 	HiddenTools *core.Persisted[[]string]
 	completions *core.Persisted[map[string]string]
+	doneWrites  []doneWrite // the marks on their way to the host, oldest first (UI goroutine)
 	// removalsTold is when each worktree the user was told about failed to be deleted, by host and workspace (noteWorktreeRemoval).
 	removalsTold *core.Persisted[map[string]string]
 
@@ -183,6 +187,8 @@ type ShellUIState struct {
 	// StepPrompt is raised to go to another prompt of a conversation (chat.prompt.previous and .next); the conversation goes there and clears it.
 	StepPrompt *core.Signal[PromptStep]
 
+	// Parts are the parts of the desktop window that F6 moves between.
+	Parts WindowParts
 	// Pages is supplied by a shell with its own navigation stack.
 	Pages PageNavigation
 	// DetailOpen shows the selected item in a list and detail view.
@@ -249,6 +255,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		app:                       app,
 		SidebarGrouping:           core.NewPersisted(cx, "kaji.sidebarGrouping", "", core.PersistOptions{}),
 		SidebarNested:             core.NewPersisted(cx, "kaji.sidebarNested", true, core.PersistOptions{}),
+		SidebarTasks:              core.NewPersisted(cx, "kaji.desktop.sidebarTasks", false, core.PersistOptions{}),
 		SidebarShowBranch:         core.NewPersisted(cx, "kaji.sidebarShowBranch", true, core.PersistOptions{}),
 		SidebarShowSource:         core.NewPersisted(cx, "kaji.sidebarShowSource", false, core.PersistOptions{}),
 		LastEditor:                core.NewPersisted(cx, "kaji.lastEditor", "", core.PersistOptions{}),

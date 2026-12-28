@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -27,6 +29,7 @@ import (
 const fakeDaemonEnv = "KAJI_LOCALDAEMON_FAKE_DAEMON"
 
 func TestMain(m *testing.M) {
+	daemontest.EndWithTests()
 	if os.Getenv(fakeDaemonEnv) == "1" && len(os.Args) > 3 && os.Args[1] == "daemon" && os.Args[2] == "run" {
 		runFakeDaemon()
 		return
@@ -38,6 +41,10 @@ func runFakeDaemon() {
 	version := strings.TrimPrefix(filepath.Base(os.Args[0]), "kaji-")
 	if version == "broken" {
 		os.Exit(3)
+	}
+	if version == "slow" {
+		_ = os.WriteFile(os.Getenv("KAJI_TEST_STARTED"), []byte(strconv.Itoa(os.Getpid())), 0o600)
+		time.Sleep(2 * time.Second)
 	}
 	home := ""
 	listen := "127.0.0.1:0"
@@ -649,5 +656,101 @@ func TestLaunchDetectsSameVersionDifferentBuildSHA256(t *testing.T) {
 	again, err := Launch(LaunchOptions{Home: home, PreferManaged: true, AppVersion: "0.1.0"})
 	if err != nil || again.PendingUpdate() != nil {
 		t.Fatalf("launch after replace: pending=%+v err=%v", again.PendingUpdate(), err)
+	}
+}
+
+// An app that quits while it replaces its daemon leaves none behind, neither the new one nor the previous one started again. With the other product running, the daemon comes up for that one.
+func TestQuittingGivesUpAReplacement(t *testing.T) {
+	for _, peer := range []bool{false, true} {
+		t.Run("peer "+strconv.FormatBool(peer), func(t *testing.T) {
+			previous, _, _ := fakeCLIs(t)
+			self, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			slow, started := filepath.Join(t.TempDir(), "kaji-slow"), filepath.Join(t.TempDir(), "pid")
+			if err := os.Symlink(self, slow); err != nil {
+				t.Skip("no symbolic links:", err)
+			}
+			t.Setenv("KAJI_CLI_PATH", previous)
+			t.Setenv("KAJI_TEST_STARTED", started)
+			home, _ := startPrevious(t, previous)
+			quit := make(chan struct{})
+			h, err := Launch(LaunchOptions{Home: home, AppVersion: "0.9.0", StartTimeout: 20 * time.Second, Quit: quit})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(h.Detach)
+			if peer {
+				lock, err := config.LockFile(filepath.Join(home, "studio.lock"), 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(lock.Release)
+			}
+			replaced := make(chan error, 1)
+			go func() {
+				_, err := h.ReplaceWith(slow, "1.0.0")
+				replaced <- err
+			}()
+			pid := 0
+			for deadline := time.Now().Add(20 * time.Second); pid == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				data, _ := os.ReadFile(started)
+				pid, _ = strconv.Atoi(string(data))
+			}
+			close(quit)
+			err = <-replaced
+			if pid == 0 {
+				t.Fatalf("the new daemon did not begin: %v", err)
+			}
+			if peer {
+				if err != nil || !control.ProcessAlive(pid) {
+					t.Fatalf("the other product lost its daemon: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, control.ErrGivenUp) || control.ProcessAlive(pid) {
+				t.Fatalf("the replacement ended with %v, its daemon runs: %v", err, control.ProcessAlive(pid))
+			}
+			if inst, ok, _ := control.Find(home); ok {
+				t.Fatalf("a daemon was left: %+v", inst)
+			}
+		})
+	}
+}
+
+// A daemon whose start took too long has no handle, but can still be ended, unless the other product runs and may have taken it over.
+func TestEndingALateDaemon(t *testing.T) {
+	for _, peer := range []bool{false, true} {
+		previous, _, _ := fakeCLIs(t)
+		slow := filepath.Join(filepath.Dir(previous), "kaji-slow")
+		if err := os.Symlink(previous, slow); err != nil {
+			t.Skip("no symbolic links:", err)
+		}
+		t.Setenv("KAJI_CLI_PATH", slow)
+		t.Setenv("KAJI_TEST_STARTED", filepath.Join(t.TempDir(), "pid"))
+		home := t.TempDir()
+		t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Timeout: 3 * time.Second, Force: true}) })
+		_, err := Launch(LaunchOptions{Home: home, Listen: "127.0.0.1:0", StartTimeout: time.Second})
+		var late *control.LateError
+		end := LateDaemon(err, home, false)
+		if !errors.As(err, &late) || end == nil {
+			t.Fatalf("a slow daemon gives %v", err)
+		}
+		if peer {
+			lock, err := config.LockFile(filepath.Join(home, "studio.lock"), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(lock.Release)
+		}
+		end()
+		if alive := control.ProcessAlive(late.PID); alive != peer {
+			t.Errorf("with the other product %v the daemon runs: %v", peer, alive)
+		}
+		late.End()
+	}
+	if LateDaemon(control.ErrGivenUp, "", false) != nil {
+		t.Error("a start that was given up names a daemon")
 	}
 }

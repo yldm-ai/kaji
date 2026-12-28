@@ -20,6 +20,13 @@ func (c *Client) GetTask(ctx context.Context, id string) (protocol.TaskRecord, e
 	return out, err
 }
 
+// ArchiveTask puts away the record of a task that ended without a session.
+func (c *Client) ArchiveTask(ctx context.Context, id string) (protocol.TaskRecord, error) {
+	var out protocol.TaskRecord
+	err := c.Call(ctx, protocol.MsgTaskArchiveReq, protocol.TaskArchiveRequest{ID: id}, &out)
+	return out, err
+}
+
 // AcceptTask records the outcome of an acceptance check.
 func (c *Client) AcceptTask(ctx context.Context, req protocol.TaskAcceptRequest) (protocol.TaskRecord, error) {
 	var out protocol.TaskRecord

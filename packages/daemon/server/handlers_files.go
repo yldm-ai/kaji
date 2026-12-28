@@ -27,7 +27,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 			d.sendSessionReply(client, protocol.MsgFileVersionResp, sm.RequestID, nil, err)
 			return true
 		}
-		d.sendSessionReply(client, protocol.MsgFileVersionResp, sm.RequestID, d.files.Version(req.Cwd, req.Path), nil)
+		d.sendSessionReply(client, protocol.MsgFileVersionResp, sm.RequestID, d.files.Through(d.readableTo(ctx, client)).Version(req.Cwd, req.Path), nil)
 		return true
 
 	case protocol.MsgFileSaveReq:
@@ -100,7 +100,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 			d.sendSessionReply(client, protocol.MsgFileContentSearchResp, sm.RequestID, nil, err)
 			return true
 		}
-		resp, err := d.contentSearch(ctx, req)
+		resp, err := d.contentSearch(ctx, client, req)
 		d.sendSessionReply(client, protocol.MsgFileContentSearchResp, sm.RequestID, resp, err)
 		return true
 
@@ -115,7 +115,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 }
 
 // contentSearch resolves the request's workspace to its checkout and searches it, bounded so a huge tree answers within contentSearchTimeout and stops when the connection goes.
-func (d *Daemon) contentSearch(ctx context.Context, req protocol.FileContentSearchRequest) (protocol.FileContentSearchResponse, error) {
+func (d *Daemon) contentSearch(ctx context.Context, client *wsClient, req protocol.FileContentSearchRequest) (protocol.FileContentSearchResponse, error) {
 	cwd := req.Cwd
 	if cwd == "" && req.WorkspaceID != "" {
 		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
@@ -129,7 +129,7 @@ func (d *Daemon) contentSearch(ctx context.Context, req protocol.FileContentSear
 	}
 	ctx, cancel := context.WithTimeout(ctx, contentSearchTimeout)
 	defer cancel()
-	return d.files.ContentSearch(ctx, cwd, req)
+	return d.files.Through(d.readableTo(ctx, client)).ContentSearch(ctx, cwd, req)
 }
 
 func (d *Daemon) subscribeFile(client *wsClient, req protocol.FileSubscribeRequest) (protocol.FileSubscribeResponse, error) {
@@ -149,12 +149,22 @@ func (d *Daemon) subscribeFile(client *wsClient, req protocol.FileSubscribeReque
 		return protocol.FileSubscribeResponse{}, errors.New("too many file subscriptions")
 	}
 
+	// The observer follows whatever link is at the path now, and a session without workspace.write may not see where each of them leads.
+	seen := func(v protocol.FileVersion) protocol.FileVersion {
+		if client.permissions().has(protocol.PermWorkspaceWrite) {
+			return v
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), contentSearchTimeout)
+		defer cancel()
+		return d.files.Through(d.readableTo(ctx, client)).Version(req.Cwd, req.Path)
+	}
 	initial, unsub, err := d.files.Observer().Subscribe(req.Cwd, req.Path, func(v protocol.FileVersion) {
-		d.sendSessionReply(client, protocol.MsgFileUpdateEvent, "", protocol.FileUpdatePayload{SubscriptionID: subID, Version: v}, nil)
+		d.sendSessionReply(client, protocol.MsgFileUpdateEvent, "", protocol.FileUpdatePayload{SubscriptionID: subID, Version: seen(v)}, nil)
 	})
 	if err != nil {
 		return protocol.FileSubscribeResponse{}, err
 	}
+	initial = seen(initial)
 
 	client.mu.Lock()
 	if client.closed {

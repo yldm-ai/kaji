@@ -4,6 +4,7 @@ package sessions
 
 import (
 	"context"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,7 @@ func MultiSessionSplit(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("multi-session-split/01-split-permission")
+	app.Advance(state.CardGuard)
 	app.Press("id:attention-slot >> id:perm-allow-once")
 	app.WaitForGone("id:attention-slot >> id:permission-card", 8*time.Second)
 	if _, err := cl.WaitForFinish(ctx, review.ID, 10000); err != nil {
@@ -105,6 +107,7 @@ func MultiSessionSplit(t *testing.T) {
 	app.WaitFor("id:attention-header >> text:Write the notes", 8*time.Second)
 	app.Settle()
 	app.Screenshot("multi-session-split/04-another-workspace-asks")
+	app.Advance(state.CardGuard)
 	app.Press("id:attention-slot >> id:perm-allow-once")
 	app.WaitForGone("id:attention-slot >> id:permission-card", 8*time.Second)
 	if _, err := cl.WaitForFinish(ctx, other.Session.ID, 10000); err != nil {

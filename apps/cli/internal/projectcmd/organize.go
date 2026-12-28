@@ -20,7 +20,7 @@ import (
 )
 
 func addWorkspaceOrganizeCommands(cmd *cobra.Command) {
-	cmd.AddCommand(newWorkspacePinCmd(), newWorkspaceColorCmd(), newWorkspaceMarkCmd(true), newWorkspaceMarkCmd(false), newWorkspaceEnvCmd(), newWorkspaceFolderCmd())
+	cmd.AddCommand(newWorkspacePinCmd(), newWorkspaceColorCmd(), newWorkspaceTopicCmd(), newWorkspaceMarkCmd(true), newWorkspaceMarkCmd(false), newWorkspaceEnvCmd(), newWorkspaceFolderCmd())
 }
 
 // printWorkspaceMarks adds to `workspace current` how the user sorts and silences the workspace, one line for each mark it carries.
@@ -30,6 +30,9 @@ func printWorkspaceMarks(w protocol.Workspace, labels []protocol.WorkspaceLabel)
 	}
 	if w.Color != "" {
 		fmt.Printf("color:      %s\n", w.Color)
+	}
+	if w.Topic != "" {
+		fmt.Printf("topic:      %s\n", w.Topic)
 	}
 	var names []string
 	for _, l := range labels {
@@ -106,6 +109,31 @@ func newWorkspaceColorCmd() *cobra.Command {
 					return err
 				}
 				cmdutil.PrintOutput(ws, func() { fmt.Printf("%-12s %s\n", ws.ID, cmdutil.FirstNonEmpty(ws.Color, "none")) })
+				return nil
+			})
+		},
+	}
+}
+
+func newWorkspaceTopicCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "topic <workspace-id> <topic|none>",
+		Short: "Move a workspace to a topic of the list, a new one too, or out of all topics (none)",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			topic, err := protocol.CheckTopic(args[1])
+			if err != nil {
+				return err
+			}
+			if strings.EqualFold(topic, "none") {
+				topic = ""
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				ws, err := cl.SetWorkspaceTopic(ctx, args[0], topic)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(ws, func() { fmt.Printf("%-12s %s\n", ws.ID, cmdutil.FirstNonEmpty(ws.Topic, "none")) })
 				return nil
 			})
 		},

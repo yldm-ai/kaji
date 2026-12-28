@@ -205,6 +205,15 @@ func (k BotConnectorKind) ChatService() bool {
 	return k == BotConnectorTelegram || k == BotConnectorDiscord || k == BotConnectorPlugin || k.NeedsApp()
 }
 
+// Inbound reports whether k gives a bot what another service sends to its address.
+func (k BotConnectorKind) Inbound() bool {
+	switch k {
+	case BotConnectorWebhook, BotConnectorGitHub, BotConnectorSlack, BotConnectorLinear:
+		return true
+	}
+	return false
+}
+
 // NeedsApp reports whether the bot belongs to an app, which has an ID and a secret instead of one token.
 func (k BotConnectorKind) NeedsApp() bool {
 	return k == BotConnectorFeishu || k == BotConnectorLark || k == BotConnectorDingTalk
@@ -287,7 +296,25 @@ type Bot struct {
 	ActiveWorkers      int                      `json:"activeWorkers,omitempty"`
 	CreatedAt          time.Time                `json:"createdAt"`
 	UpdatedAt          time.Time                `json:"updatedAt"`
+	// Order is the bot's place by hand, from 1 on. It is zero without one (see SortBots).
+	Order int `json:"order,omitempty"`
+	// Held is what the bot takes up only in its own folder, until the owner chooses a project for it or has seen it. It is an AutomationAlert.
+	Held BotHeldWork `json:"held,omitzero"`
+	// DefaultAgent marks the bot the host made by itself while nobody has chosen Provider and Model for it. They follow what the host starts new work with.
+	DefaultAgent bool `json:"defaultAgent,omitempty"`
 }
+
+// BotHeldWork is a connector or a group for which no project is chosen.
+type BotHeldWork struct {
+	// Address is that of BotChatSetRequest.
+	Address string `json:"address"`
+	// Source names the service and the place there, as in "GitHub acme/site" or "Telegram Family".
+	Source string    `json:"source"`
+	At     time.Time `json:"at"`
+}
+
+// BotOwnFolder is the ProjectID of an inbound connector whose events the owner keeps in the bot's own folder.
+const BotOwnFolder = "own-folder"
 
 // BotTemplateSchedule describes a schedule shipped paused with a bot template.
 type BotTemplateSchedule struct {
@@ -329,6 +356,7 @@ type BotTemplate struct {
 
 // BotCreateRequest creates a new bot from scratch or from a template.
 type BotCreateRequest struct {
+	EnsurePrimary     bool                     `json:"ensurePrimary,omitempty"`
 	Name              string                   `json:"name"`
 	Handle            string                   `json:"handle,omitempty"`
 	Purpose           string                   `json:"purpose,omitempty"`
@@ -726,6 +754,8 @@ type BotGroupSendRequest struct {
 	Hop        int    `json:"hop,omitempty"`
 	// Kickoff lets a bot-initiated group creation kickoff obey @all and routingMode without waking the sender itself.
 	Kickoff bool `json:"kickoff,omitempty"`
+	// CallerSessionID is the session whose tool posts the message; empty when the user does.
+	CallerSessionID string `json:"callerSessionId,omitempty"`
 }
 
 // BotGroupSendResponse returns the posted message and the member bots woken by routing or @mentions.
@@ -792,6 +822,11 @@ type BotConnector struct {
 	Refused []BotConnectorCaller `json:"refused,omitempty"`
 	// OpenURL is the page of a chat service from which one writes to the bot or adds it to a server.
 	OpenURL string `json:"openUrl,omitempty"`
+	// ProjectID and Prompt are what BotChat has under these names, for everything that comes in through a connector whose kind is Inbound. They are set with BotChatSetRequest and the connector's ID as the address, and ignored on upsert.
+	ProjectID string `json:"projectId,omitempty"`
+	Prompt    string `json:"prompt,omitempty"`
+	// DefaultProjectID is the project that counts while ProjectID is empty: the only one of the host with the repository of a GitHub connector. A connector without a repository has none here, and each event is taken up in the project of its own.
+	DefaultProjectID string `json:"defaultProjectId,omitempty"`
 }
 
 const (
@@ -838,6 +873,7 @@ const MaxBotChatPrompt = 8000
 
 // BotChatSetRequest replaces what the owner set for a chat. The daemon answers with the BotChat. It needs a daemon with ServerFeatures.BotChatSettings.
 type BotChatSetRequest struct {
+	// Address is that of a chat, or the ID of an inbound connector, for which ProjectID may be BotOwnFolder.
 	Address   string `json:"address"`
 	ProjectID string `json:"projectId,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
@@ -1197,3 +1233,6 @@ func FormatBotHowToAsk(kind BotConnectorKind, handle, target string) string {
 		return fmt.Sprintf("Ask @%s in chat", h)
 	}
 }
+
+// PrimaryBotTarget addresses the host's primary bot while its roster is still loading.
+const PrimaryBotTarget = ":primary"

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aymerick/raymond/parser"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -194,7 +195,7 @@ func Merge(repo, daemon, builtin []protocol.SavedPrompt) []protocol.SavedPrompt 
 	return out
 }
 
-// List returns the prompts ws can use, or the daemon's and the built-in ones when ws is nil. repoErr describes repository prompts that could not be read; they are left out.
+// List returns the prompts ws can use in the order the user gave them by hand, or the daemon's and the built-in ones when ws is nil. repoErr describes repository prompts that could not be read; they are left out.
 func (l *Library) List(ws *protocol.Workspace) (prompts []protocol.SavedPrompt, repoErr error, err error) {
 	daemon, err := l.store.ListSavedPrompts()
 	if err != nil {
@@ -204,7 +205,35 @@ func (l *Library) List(ws *protocol.Workspace) (prompts []protocol.SavedPrompt, 
 	if ws != nil {
 		repo, repoErr = LoadRepo(ws.Cwd)
 	}
-	return Merge(repo, daemon, Builtins()), repoErr, nil
+	order, err := l.store.PromptOrder()
+	if err != nil {
+		return nil, nil, err
+	}
+	return byHand(Merge(repo, daemon, Builtins()), order), repoErr, nil
+}
+
+// byHand puts list, sorted by name, into the order the user gave it. Prompts without a place follow by name.
+func byHand(list []protocol.SavedPrompt, order []string) []protocol.SavedPrompt {
+	if len(order) == 0 {
+		return list
+	}
+	place := make(map[string]int, len(order))
+	for i, name := range order {
+		place[name] = i - len(order)
+	}
+	slices.SortStableFunc(list, func(a, b protocol.SavedPrompt) int { return place[a.Name] - place[b.Name] })
+	return list
+}
+
+// Order keeps names, a list of prompts first to last, as the order the user gave by hand.
+func (l *Library) Order(names []string) error {
+	for _, name := range names {
+		if err := protocol.ValidatePromptName(name); err != nil {
+			return err
+		}
+	}
+	_, err := l.store.OrderPrompts(names)
+	return err
 }
 
 // Resolve finds the prompt name resolves to for ws.
@@ -226,6 +255,11 @@ func (l *Library) Save(p protocol.SavedPrompt) (protocol.SavedPrompt, error) {
 	p.Name = strings.TrimSpace(p.Name)
 	if err := p.Validate(); err != nil {
 		return protocol.SavedPrompt{}, err
+	}
+	if prog, err := parser.Parse(p.Body); err == nil {
+		if err := checkTemplate(prog, false); err != nil {
+			return protocol.SavedPrompt{}, err
+		}
 	}
 	saved, err := l.store.SaveSavedPrompt(p)
 	if err != nil {
@@ -282,11 +316,36 @@ func (l *Library) render(ctx context.Context, ws *protocol.Workspace, cwd, name 
 	if err != nil {
 		return protocol.PromptRenderResponse{}, err
 	}
+	if err := checkFieldNames(p, fields); err != nil {
+		return protocol.PromptRenderResponse{}, err
+	}
 	text, err := Render(p, fields, l.Variables(ctx, ws, cwd, p.Body, selection))
 	if err != nil {
 		return protocol.PromptRenderResponse{}, err
 	}
 	return protocol.PromptRenderResponse{Text: text, Settings: p.PromptRunSettings, Scope: p.Scope}, nil
+}
+
+// checkFieldNames refuses a value for a field that p does not declare. Render would leave it out without a word, and the agent would get a prompt with a gap.
+func checkFieldNames(p protocol.SavedPrompt, values map[string]string) error {
+	var unknown []string
+	for name := range values {
+		if !slices.ContainsFunc(p.Fields, func(f protocol.PromptField) bool { return f.Name == name }) {
+			unknown = append(unknown, name)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	slices.Sort(unknown)
+	if len(p.Fields) == 0 {
+		return fmt.Errorf("prompt %s has no fields, but got %s", p.Name, strings.Join(unknown, ", "))
+	}
+	declared := make([]string, 0, len(p.Fields))
+	for _, f := range p.Fields {
+		declared = append(declared, f.Name)
+	}
+	return fmt.Errorf("prompt %s has no field %s; its fields are %s", p.Name, strings.Join(unknown, ", "), strings.Join(declared, ", "))
 }
 
 // Variables computes the built-in variables body uses for a checkout at cwd of ws (nil outside a workspace). Git state is read only for variables the body mentions, and the pull request URL, which asks the forge, only when body uses {{pr_url}}.
@@ -418,6 +477,9 @@ func (l *Library) runNewSession(ctx context.Context, req protocol.PromptRunReque
 	}
 	p, err := l.Resolve(ws, req.Name)
 	if err != nil {
+		return protocol.PromptRunResponse{}, err
+	}
+	if err := checkFieldNames(p, req.Fields); err != nil {
 		return protocol.PromptRunResponse{}, err
 	}
 	text, err := Render(p, req.Fields, l.Variables(ctx, ws, ws.Cwd, p.Body, req.Selection))

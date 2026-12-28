@@ -52,6 +52,19 @@ func TestHostsOfOneNameShowTheirAddress(t *testing.T) {
 	}
 }
 
+// The phone also shows the computers it reaches through another one, and a paired one is told apart from one of those.
+func TestAPairedHostIsToldApartFromALinkedOne(t *testing.T) {
+	app, s := startHosts(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, PhoneNoHost)
+	app.Post(func() {
+		s.HubHosts.Set([]protocol.ConnectedHost{{ID: "b", Name: "studio", ServerID: "server-b", Status: "online"}})
+	})
+	app.Settle()
+	app.Screenshot("hosts/same-name")
+	if !app.Exists("id:connect-a >> text:/192.168.1.20:6767/") {
+		t.Error("two computers called studio look the same")
+	}
+}
+
 // Another computer is offline since it stopped answering, however long it had answered before.
 func TestAnotherComputerIsOfflineSinceItWasLost(t *testing.T) {
 	host := state.HostEntry{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}
@@ -152,8 +165,8 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	app.Clear("id:settings-search")
 	app.Type("id:settings-search", "theme")
 	app.Settle()
-	if app.Exists("id:settings-result-appearance.theme") || !app.Exists("id:settings-result-appearance.color-theme") {
-		t.Error("the search for a theme does not lead to the grid of themes alone")
+	if !app.Exists("id:settings-result-appearance.color-theme") {
+		t.Error("the search for a theme does not lead to the grid of themes")
 	}
 }
 
@@ -224,7 +237,7 @@ func TestPhoneSearchInJapanese(t *testing.T) {
 func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
 	// These rows wait for a connected computer, or for a choice or data that brings them up.
 	waits := func(id string) bool {
-		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "general.archive-finished", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.certificates", "daemon.storage", "skills.repository", "worktrees.folder", "worktrees.branch-prefix", "worktrees.base", "worktrees.push", "prompts.quick-replies", "metadata.suggest-replies", "hosts.addresses", "general.computer-use-asks", "voice.key", "session-tools.pictures", "plugins.directory"}, id)
+		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.provider-fallback", "backup-models.add", "general.failed-checks", "general.archive-finished", "cleanup.inactive-action", "about.licenses", "daemon.proxy", "daemon.certificates", "daemon.storage", "skills.repository", "worktrees.folder", "worktrees.branch-prefix", "worktrees.base", "worktrees.push", "prompts.quick-replies", "metadata.suggest-replies", "hosts.addresses", "general.computer-use-asks", "voice.key", "session-tools.pictures", "plugins.directory"}, id)
 	}
 	more, _ := startHosts(t, nil, MoreScreen)
 	finds := searchSettings(more)

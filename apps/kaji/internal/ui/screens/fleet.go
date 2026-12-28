@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -39,12 +38,6 @@ type fleetWSStats struct {
 	attention    int
 	hasCompleted bool
 	rank         int // 0=needsInput, 1=running/initializing, 2=other active session, 3=none
-}
-
-var fleetStatsScratchPool = sync.Pool{
-	New: func() any {
-		return make(map[string]fleetWSStats, 64)
-	},
 }
 
 func fleetSessionNeedsInputPtr(a *protocol.SessionSnapshot) bool {
@@ -192,24 +185,27 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 		rev  uint64
 		byWS map[string]fleetWSStats
 	}
-	var prevSnap fleetStatsSnapshot
+	var (
+		prevSnap     fleetStatsSnapshot
+		statsScratch map[string]fleetWSStats
+	)
 	wsSessionStatsSnap := core.NewMemoFunc(cx, func() fleetStatsSnapshot {
 		sessions := app.Sessions.Get()
 		if prevSnap.byWS == nil {
 			prevSnap = fleetStatsSnapshot{rev: 1, byWS: BuildFleetSessionStats(sessions)}
 			return prevSnap
 		}
-		scratch := fleetStatsScratchPool.Get().(map[string]fleetWSStats)
-		fillFleetSessionStats(scratch, sessions)
-		if maps.Equal(scratch, prevSnap.byWS) {
-			clear(scratch)
-			fleetStatsScratchPool.Put(scratch)
+		if statsScratch == nil {
+			statsScratch = make(map[string]fleetWSStats, len(prevSnap.byWS))
+		} else {
+			clear(statsScratch)
+		}
+		fillFleetSessionStats(statsScratch, sessions)
+		if maps.Equal(statsScratch, prevSnap.byWS) {
 			return prevSnap
 		}
-		next := make(map[string]fleetWSStats, len(scratch))
-		maps.Copy(next, scratch)
-		clear(scratch)
-		fleetStatsScratchPool.Put(scratch)
+		next := make(map[string]fleetWSStats, len(statsScratch))
+		maps.Copy(next, statsScratch)
 		prevSnap = fleetStatsSnapshot{rev: prevSnap.rev + 1, byWS: next}
 		return prevSnap
 	}, func(a, b fleetStatsSnapshot) bool { return a.rev == b.rev })
@@ -337,6 +333,9 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	})
 
 	isCompact := compactMemo(cx)
+	showObservatory := core.NewMemo(cx, func() bool {
+		return !isCompact.Get() && !app.Workbench() && app.FleetViewMode.Get() == "lanes" && cx.Env().Window().Height >= 760
+	})
 
 	// kpiCard is one counter; one with a Home section opens Home on that section alone (HomeState.Filter).
 	kpiCard := func(testID string, icon func() *core.SVG, label func() string, val func() string, accent func() core.Color, homeSection string) core.Node {
@@ -466,9 +465,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 								}
 							}},
 
-							core.Show{When: func() bool {
-								return !isCompact.Get() && !app.Workbench() && app.FleetViewMode.Get() == "lanes" && cx.Env().Window().Height >= 760
-							}, Then: func(cx *core.Scope) core.Node {
+							core.Show{When: showObservatory.Get, Then: func(cx *core.Scope) core.Node {
 								return core.View{TestID: "observatory-telescope", Style: core.Style{AlignItems: core.AlignCenter, Gradients: []core.Gradient{core.RadialGradient(core.RGBA(0x52decc, .2), core.Transparent)}}, Children: []core.Node{motion.Miniature("observatory", 328, 176)}}
 							}},
 							// Status markers lead to the corresponding host queue where available.

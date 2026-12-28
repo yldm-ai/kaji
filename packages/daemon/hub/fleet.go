@@ -398,15 +398,38 @@ func applyFleetMergeLocal(known map[string]protocol.FleetMember, want protocol.F
 
 // members returns every daemon this one knows of in the order of their IDs, this one without addresses.
 func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
+	out, hosts, err := f.readMembers()
+	if err != nil {
+		return nil, err
+	}
+	// ShareAddress runs ssh, which takes seconds on a busy computer. Every session that is passed on to another host asks for the control computer and so needs mu, which must not be held meanwhile.
+	var wg sync.WaitGroup
+	for i := range out {
+		h, ok := hosts[out[i].ServerID]
+		if !ok || out[i].Left() {
+			continue
+		}
+		wg.Go(func() {
+			if u := f.cfg.ShareAddress(ctx, h); u != "" {
+				out[i].Addresses = []string{u}
+			}
+		})
+	}
+	wg.Wait()
+	return out, nil
+}
+
+// readMembers returns the members without addresses, and the hosts among them by serverId.
+func (f *Fleet) readMembers() ([]protocol.FleetMember, map[string]protocol.ConnectedHost, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	hosts, err := f.cfg.Store.ListConnectedHosts()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	known, err := f.cfg.Store.FleetMembers()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	self := protocol.FleetMember{ServerID: f.cfg.ServerID}
 	dirty := false
@@ -420,7 +443,7 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 		want := protocol.FleetMember{ServerID: h.ServerID, JoinedAt: added}
 		if needsFleetMerge(known, want) {
 			if err := f.cfg.Store.MergeFleetMember(want); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			applyFleetMergeLocal(known, want)
 			dirty = true
@@ -428,7 +451,7 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 	}
 	if needsFleetMerge(known, self) {
 		if err := f.cfg.Store.MergeFleetMember(self); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		applyFleetMergeLocal(known, self)
 		dirty = true
@@ -436,7 +459,7 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 	if dirty {
 		known, err = f.cfg.Store.FleetMembers()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	byServer := make(map[string]protocol.ConnectedHost, len(hosts))
@@ -456,9 +479,6 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 		m.Version, m.Online = online[id], online[id] != ""
 		if h, ok := byServer[id]; ok && !m.Left() {
 			m.Name = h.Name
-			if u := f.cfg.ShareAddress(ctx, h); u != "" {
-				m.Addresses = []string{u}
-			}
 		}
 		if id == f.cfg.ServerID && m.Name == "" {
 			m.Name = f.cfg.Name
@@ -466,7 +486,7 @@ func (f *Fleet) members(ctx context.Context) ([]protocol.FleetMember, error) {
 		out = append(out, m)
 	}
 	slices.SortFunc(out, func(a, b protocol.FleetMember) int { return strings.Compare(a.ServerID, b.ServerID) })
-	return out, nil
+	return out, byServer, nil
 }
 
 // apply takes over what another daemon said: it adds the hosts that are new here, removes those that left and looks for a better address of learned hosts that do not answer.

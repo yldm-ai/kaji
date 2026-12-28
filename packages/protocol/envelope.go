@@ -55,6 +55,7 @@ type ClientCapabilities struct {
 
 // ServerFeatures advertises daemon capabilities returned in status.server_info.
 type ServerFeatures struct {
+	BotSessions     bool `json:"botSessions,omitempty"`
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
 	// Storage means the daemon.storage requests measure and tidy what the daemon keeps on the disk.
 	Storage bool `json:"storage,omitempty"`
@@ -78,6 +79,8 @@ type ServerFeatures struct {
 	QuickReplies bool `json:"quickReplies,omitempty"`
 	// KajiToolSearch means the daemon keeps DaemonConfig.KajiToolSearch.
 	KajiToolSearch bool `json:"kajiToolSearch,omitempty"`
+	// DisabledSkills means the daemon follows DaemonConfig.DisabledSkills.
+	DisabledSkills bool `json:"disabledSkills,omitempty"`
 	// AgentIdle means the daemon follows DaemonConfig.AgentIdleMinutes.
 	AgentIdle bool `json:"agentIdle,omitempty"`
 	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
@@ -127,6 +130,8 @@ type ServerFeatures struct {
 	HostRules bool `json:"hostRules,omitempty"`
 	// HostRoles means the daemon keeps a role and a standby in its placement config and advertises placement.set.request and control.seen.request.
 	HostRoles bool `json:"hostRoles,omitempty"`
+	// ToolHooks advertises the tool_hooks.* requests.
+	ToolHooks bool `json:"toolHooks,omitempty"`
 	// Proxy means the daemon follows DaemonConfig.Proxy.
 	Proxy bool `json:"proxy,omitempty"`
 	// PictureService means the daemon follows DaemonConfig.Pictures.
@@ -163,6 +168,8 @@ type ServerFeatures struct {
 	ProjectIcons bool `json:"projectIcons,omitempty"`
 	// ProjectSetupSuggest advertises project.setup.suggest.request.
 	ProjectSetupSuggest bool `json:"projectSetupSuggest,omitempty"`
+	// ProjectAgents means a project keeps the agent its new sessions start with (Project.Agent).
+	ProjectAgents bool `json:"projectAgents,omitempty"`
 	// Kiln advertises the kiln.* 3D build, stage movie export, and GLB read RPCs.
 	Kiln bool `json:"kiln,omitempty"`
 	// GoogleWork advertises the googlework.* OAuth and Google Workspace RPCs.
@@ -173,6 +180,10 @@ type ServerFeatures struct {
 	RepositorySkills bool `json:"repositorySkills,omitempty"`
 	// ModelFacts means the daemon keeps what the user says of a model (ProviderUserConf.ModelFacts).
 	ModelFacts bool `json:"modelFacts,omitempty"`
+	// ModelPictures means the daemon knows ModelFacts.Pictures and KajiAgentOptionPictureModel.
+	ModelPictures bool `json:"modelPictures,omitempty"`
+	// AgentWeb means Kaji's own agent fetches pages, and searches the web with the service its options name.
+	AgentWeb bool `json:"agentWeb,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.
@@ -237,6 +248,8 @@ type ServerFeatures struct {
 	SwarmMessages bool `json:"swarmMessages,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
+	// ScheduleResults advertises schedule.results.request.
+	ScheduleResults bool `json:"scheduleResults,omitempty"`
 	// PluginCatalog advertises plugin.catalog.request.
 	PluginCatalog bool `json:"pluginCatalog,omitempty"`
 	// Addresses advertises SealedPath and DaemonConfig.Addresses.
@@ -249,6 +262,10 @@ type ServerFeatures struct {
 	NodeCredentials bool `json:"nodeCredentials,omitempty"`
 	// ModelHeaders means Kaji's own agent sends the headers in KajiAgentHeadersEnv, and a KeptHeaderValue in them keeps the saved value.
 	ModelHeaders bool `json:"modelHeaders,omitempty"`
+	// ProviderFallback advertises DaemonConfig.ProviderFallback automatic provider rotation.
+	ProviderFallback bool `json:"providerFallback,omitempty"`
+	// HandOrder advertises prompt.order.request and bot.order.request.
+	HandOrder bool `json:"handOrder,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

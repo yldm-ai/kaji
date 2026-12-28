@@ -1,6 +1,7 @@
 package usageview
 
 import (
+	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -26,13 +27,18 @@ func isHistoryYear(v *state.UsageHistoryView) bool {
 
 // historyWeeks puts the days into weeks that begin on firstDay, 0 for Sunday.
 func historyWeeks(bars []historyBar, firstDay int) []historyWeek {
-	var weeks []historyWeek
-	for i, b := range bars {
-		row := (int(b.Start.Weekday()) + 7 - firstDay%7) % 7
+	if len(bars) == 0 {
+		return nil
+	}
+	weeks := make([]historyWeek, 0, len(bars)/7+2)
+	offset := 7 - firstDay%7
+	for i := range bars {
+		b := &bars[i]
+		row := (int(b.Start.Weekday()) + offset) % 7
 		if i == 0 || row == 0 {
 			weeks = append(weeks, historyWeek{})
 		}
-		weeks[len(weeks)-1][row] = b
+		weeks[len(weeks)-1][row] = *b
 	}
 	return weeks
 }
@@ -57,15 +63,39 @@ func (w historyWeek) key() (key [7]string) {
 
 // historyMonths counts the weeks that begin in each month.
 func historyMonths(weeks []historyWeek) []historyMonth {
-	var months []historyMonth
-	for _, w := range weeks {
-		at := w.first().Start
+	if len(weeks) == 0 {
+		return nil
+	}
+	months := make([]historyMonth, 0, min(len(weeks), 14))
+	for i := range weeks {
+		at := weeks[i].first().Start
 		if n := len(months); n == 0 || months[n-1].Start.Month() != at.Month() {
 			months = append(months, historyMonth{Start: at})
 		}
 		months[len(months)-1].Weeks++
 	}
 	return months
+}
+
+func equalHistoryWeek(a, b historyWeek) bool {
+	for i := range a {
+		if !equalHistoryBar(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func equalHistoryWeeks(a, b []historyWeek) bool {
+	return slices.EqualFunc(a, b, equalHistoryWeek)
+}
+
+func equalHistoryMonth(a, b historyMonth) bool {
+	return a.Weeks == b.Weeks && (a.Start == b.Start || a.Start.Equal(b.Start))
+}
+
+func equalHistoryMonths(a, b []historyMonth) bool {
+	return slices.EqualFunc(a, b, equalHistoryMonth)
 }
 
 // historyLevel is how strongly a day is coloured, from 0 for a day without a turn to 4.
@@ -84,8 +114,8 @@ func historyCalendar(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 	colors := ui.ColorsOf(cx)
 	weeks := core.NewMemoFunc(cx, func() []historyWeek {
 		return historyWeeks(historyBars(h.View.Get()), i18n.Regional(cx).FirstDayOfWeek)
-	}, nil)
-	months := core.NewMemoFunc(cx, func() []historyMonth { return historyMonths(weeks.Get()) }, nil)
+	}, equalHistoryWeeks)
+	months := core.NewMemoFunc(cx, func() []historyMonth { return historyMonths(weeks.Get()) }, equalHistoryMonths)
 	column := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2}
 	return core.View{TestID: "usage-history-calendar", Style: core.Style{Gap: 6}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{

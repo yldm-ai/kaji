@@ -52,12 +52,10 @@ func queueMove(sessionID string, rows []protocol.QueuedMessage, source, target s
 	for i, q := range rows {
 		ids[i] = q.ID
 	}
-	from, to := slices.Index(ids, source), slices.Index(ids, target)
-	if from < 0 || to < 0 || from == to {
+	next, ok := protocol.MoveInOrder(ids, source, target)
+	if !ok {
 		return protocol.QueueReorderRequest{}, false
 	}
-	next := slices.Delete(slices.Clone(ids), from, from+1)
-	next = slices.Insert(next, to, source)
 	return protocol.QueueReorderRequest{SessionID: sessionID, ExpectedIDs: ids, MessageIDs: next}, true
 }
 
@@ -219,6 +217,7 @@ func (s *AppState) UsesProfile(p protocol.SessionProfile) bool {
 func (s *AppState) ApplyProfile(p protocol.SessionProfile) {
 	ag := s.SelectedSession()
 	if ag == nil {
+		s.draftChosen = true
 		s.SelectedProfileID.Set(p.ID)
 		if p.Provider != "" && p.Provider != s.ComposerProvider.GetUntracked() {
 			// The model and options chosen so far belong to the previous provider.
@@ -363,11 +362,17 @@ func (s *AppState) refreshTunnelsAndHub() {
 	hostPushes := s.hubHostPushes
 	s.hubRefreshes++
 	refresh := s.hubRefreshes
+	via := s.activeVia()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		tuns, tunsErr := cl.TunnelStatus(ctx)
 		hosts, hostsErr := cl.ListHubHosts(ctx)
+		var links []protocol.ConnectedHost
+		linksErr := errNotConnected
+		if entry := s.hostClient(via); via != "" && entry != nil {
+			links, linksErr = entry.ListHubHosts(ctx)
+		}
 		devs, devsErr := cl.ListPushDevices(ctx)
 		sp, spErr := cl.SpeechStatus(ctx)
 		profs, profsErr := cl.ListProfiles(ctx)
@@ -385,8 +390,12 @@ func (s *AppState) refreshTunnelsAndHub() {
 			if tunsErr == nil {
 				s.Tunnels.Set(tuns)
 			}
+			// Before HubHosts, with which the app counts as knowing every computer it can reach.
+			if linksErr == nil {
+				s.setEntryLinks(via, links)
+			}
 			if hostsErr == nil && hostPushes == s.hubHostPushes {
-				s.HubHosts.Set(hosts)
+				s.HubHosts.Set(knownHosts(hosts))
 			}
 			if devsErr == nil {
 				s.PushDevices.Set(devs)
@@ -662,11 +671,20 @@ func (s *AppState) AnswerQuestion(req protocol.QuestionAnswerRequest) {
 	if cl == nil {
 		return
 	}
+	// The question goes away with its answer, which is then no longer written in vain.
+	open, begun := s.openAnswers[req.QuestionID]
+	delete(s.openAnswers, req.QuestionID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := cl.AnswerQuestion(ctx, req); err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				if begun {
+					s.openAnswers[req.QuestionID] = open
+					s.returnAnswers()
+				}
+			})
 			return
 		}
 		s.Scope.Post(func() { s.clearQuestionDraft(req.QuestionID) })
@@ -775,4 +793,10 @@ func (s *AppState) SubagentsOf(parentSessionID string) []protocol.SessionSnapsho
 		}
 	}
 	return out
+}
+
+// SkillsInUse are the skills that sessions of the host have, without those switched off.
+func (s *AppState) SkillsInUse() []protocol.AgentSkill {
+	cfg := s.DaemonConfig.GetUntracked()
+	return slices.DeleteFunc(slices.Clone(s.Skills.GetUntracked()), func(sk protocol.AgentSkill) bool { return !cfg.SkillEnabled(sk) })
 }

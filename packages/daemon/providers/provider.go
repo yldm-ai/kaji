@@ -42,7 +42,9 @@ type TurnRequest struct {
 	// Options are the agent's provider options (feature toggles and provider-specific keys), already deep-merged over the provider profile defaults.
 	Options map[string]any
 	// Launch carries a provider profile's command and environment overrides.
-	Launch     LaunchOverride
+	Launch LaunchOverride
+	// ToolHooks run around the tools of the turn, see ToolHookRunner.
+	ToolHooks  ToolHooks
 	Background BackgroundReporter // optional agent-scoped reporter for background work and provider subagents
 	// Detachable marks a turn whose caller can take it up again after a daemon restart, so it may run in a worker process. Such a caller calls TurnResult.Settle once the outcome is stored.
 	Detachable bool
@@ -57,6 +59,8 @@ type TurnRequest struct {
 	ReadOnly bool
 	// IdleRelease is how long a harness process that outlives its turns stays without work; 0 means protocol.DefaultAgentIdleMinutes, and a negative one keeps it.
 	IdleRelease time.Duration
+	// DisabledSkills are the names of skills the session does without, for a harness that can be told so.
+	DisabledSkills []string
 	// CostSoFar is where the session's cost counter stands in USD. A provider that knows only what a turn costs adds that to it, as SessionUsage.TotalCostUSD goes on over turns.
 	CostSoFar float64
 }
@@ -220,7 +224,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 		return NewACPProvider(ACPProviderSpec{
 			ID:             "cursor",
 			Label:          "Cursor Agent",
-			Description:    "Cursor CLI coding agent via Agent Client Protocol",
+			Description:    "Cursor CLI coding agent",
 			Command:        "cursor-agent",
 			Args:           []string{"acp"},
 			DocsURL:        "https://cursor.com",
@@ -235,7 +239,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 		return NewACPProvider(ACPProviderSpec{
 			ID:             "kimi",
 			Label:          "Kimi CLI",
-			Description:    "Moonshot Kimi coding agent via Agent Client Protocol",
+			Description:    "Moonshot Kimi coding agent",
 			Command:        "kimi",
 			Args:           []string{"acp"},
 			DocsURL:        "https://github.com/MoonshotAI/kimi-cli",
@@ -249,7 +253,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 		p := NewPiRPCProvider(PiRPCProviderSpec{
 			ID:             "pi",
 			Label:          "Pi",
-			Description:    "Local Pi JSONL-RPC coding agent",
+			Description:    "Pi CLI coding agent",
 			Command:        "pi",
 			Args:           []string{"--mode", "rpc"},
 			DocsURL:        "https://pi.dev",
@@ -265,7 +269,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 		p := NewPiRPCProvider(PiRPCProviderSpec{
 			ID:             "omp",
 			Label:          "Oh My Pi (OMP)",
-			Description:    "OMP JSONL-RPC coding agent harness with subagents",
+			Description:    "OMP coding agent with subagents",
 			Command:        "omp",
 			Args:           []string{"--mode", "rpc"},
 			DocsURL:        "https://github.com/can1357/oh-my-pi",
@@ -283,7 +287,7 @@ func builtinProvider(kind string, conf protocol.ProviderUserConf, home string) P
 		return NewACPProvider(ACPProviderSpec{
 			ID:             "gemini",
 			Label:          "Gemini CLI",
-			Description:    "Google Gemini CLI coding agent via Agent Client Protocol",
+			Description:    "Google Gemini CLI coding agent",
 			Command:        "gemini",
 			Args:           []string{"--acp"},
 			DocsURL:        "https://github.com/google-gemini/gemini-cli",

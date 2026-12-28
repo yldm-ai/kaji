@@ -51,7 +51,7 @@ func Console(cx *core.Scope, app *state.AppState, details, message func() bool, 
 
 // pages is the page of each destination, apart from the office, which is Studio's own. sheet reports whether the files open over the workspace instead of beside it.
 func pages(cx *core.Scope, app *state.AppState, testID string, sheet, details, message func() bool) core.Node {
-	return core.View{TestID: testID,
+	return core.View{TestID: testID, Ref: &app.Shell.Parts.Page.View,
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			// Home stands in for the workspace view while no workspace is selected (state.AppState.HomeShown).
@@ -69,6 +69,9 @@ func pages(cx *core.Scope, app *state.AppState, testID string, sheet, details, m
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavProjects }, Then: func(cx *core.Scope) core.Node {
 				return screens.ProjectsScreen(cx, app, details())
+			}},
+			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavPulls }, Then: func(cx *core.Scope) core.Node {
+				return deskscreens.PullRequestsScreen(cx, app)
 			}},
 			core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavAutomations }, Then: func(cx *core.Scope) core.Node {
 				return screens.AutomationsScreen(cx, app)

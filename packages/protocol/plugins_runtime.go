@@ -107,7 +107,7 @@ type PluginButton struct {
 	Command string         `json:"command,omitempty" yaml:"command,omitempty"`
 }
 
-// PluginTheme maps palette role names (background, surface, text, accent, ...) to CSS colors for each appearance.
+// PluginTheme maps palette role names (background, surface, text, accent, ...) to CSS colors for each appearance. message is the bubble of what the user wrote, and messageText its text.
 type PluginTheme struct {
 	ID    string            `json:"id" yaml:"id"`
 	Name  string            `json:"name" yaml:"name"`

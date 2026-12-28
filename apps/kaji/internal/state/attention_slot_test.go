@@ -57,6 +57,10 @@ func testSlot(cards []SlotCard) *AttentionSlotState {
 	}
 	sl := &AttentionSlotState{app: app, current: core.NewSignal(cx, ""), AtHand: core.NewSignal(cx, false), held: core.NewSignal(cx, ""), Next: core.NewSignal(cx, ""), Open: core.NewSignal(cx, false), aside: core.NewSignalFunc[map[string]bool](cx, nil, nil)}
 	sl.Cards = core.NewMemoFunc(cx, func() []SlotCard { return cards }, nil)
+	sl.reason = app.NewDraftReason(cx, func() (SlotCard, bool) {
+		c, _, ok := sl.Current()
+		return c, ok
+	})
 	return sl
 }
 
@@ -189,6 +193,8 @@ func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
 			t.Fatalf("%q must not deny", text)
 		}
 	}
+	p.reason.since = time.Time{}
+	p.app.beginDraft()
 	p.app.ComposerDraft.Set("not on this branch")
 	if !p.DenyWithReason("not on this branch") {
 		t.Fatal("a reason denies the permission")

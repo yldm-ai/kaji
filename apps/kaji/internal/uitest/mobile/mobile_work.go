@@ -25,6 +25,7 @@ func MobileWork(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	cl := fixture.DialTestDaemon(t, d)
+	fixture.UseDemoProvider(t, cl)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: t.TempDir(), Name: "harbor"}); err != nil {
@@ -62,7 +63,11 @@ func MobileWork(t *testing.T) {
 
 	// 1. The text stays while the recipient changes, and the practice folder takes an order without a check.
 	app := start(core.Size{Width: 390, Height: 844}, fixture.EnglishStorage(nil))
+	app.WaitFor("id:team-primary", 8*time.Second)
 	fixture.PressCompose(app)
+	app.WaitFor("id:compose-to-bot-"+bots[0], 5*time.Second)
+	app.Press("id:compose-to-bot-" + bots[0])
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:compose-to-bot-" + bots[0]).Props.Selected })
 	app.Type("id:home-dispatch-input", "Plan the calendar")
 	app.WaitFor("id:compose-to-staff-"+ken.ID, 5*time.Second)
 	app.Press("id:compose-to-staff-" + ken.ID)
@@ -122,6 +127,19 @@ func MobileWork(t *testing.T) {
 	app.WaitFor("id:bot-group-composer", 5*time.Second)
 	app.Settle()
 	app.Screenshot("work/group")
+	// A bot made from the group's members joins them, and the page stays.
+	app.Press("id:bot-group-tab-settings")
+	app.Press("id:bot-group-new-bot-btn")
+	app.Press("id:new-bot-tab-scratch")
+	app.Type("id:new-bot-name", "Changelog")
+	app.Press("id:new-bot-create-submit")
+	app.WaitForGone("id:new-bot-dialog", 5*time.Second)
+	app.WaitUntil(8*time.Second, func() bool {
+		gs, err := cl.ListBotGroups(ctx)
+		return err == nil && len(gs) == 1 && len(gs[0].MemberBotIDs) == 3
+	})
+	app.Settle()
+	app.Screenshot("work/group-members")
 	app.Back()
 	app.WaitFor("id:team-groups-page", 3*time.Second)
 	app.Back()
@@ -140,6 +158,7 @@ func MobileWork(t *testing.T) {
 	app.Advance(time.Second)
 	app.Settle()
 	app.Screenshot("work/bot")
+	app.Advance(state.CardGuard)
 	app.Press("id:bot-home-perm-allow")
 	app.WaitUntil(10*time.Second, func() bool { app.Advance(200 * time.Millisecond); return !app.Exists("id:bot-home-perm-card") })
 	app.Press("id:bot-about")

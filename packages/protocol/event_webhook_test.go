@@ -76,7 +76,7 @@ func TestSessionKeptText(t *testing.T) {
 }
 
 func TestArchiveFinishedDelay(t *testing.T) {
-	for raw, want := range map[string]time.Duration{"": 24 * time.Hour, "off": 0, " OFF ": 0, "false": 0, "0": 0, "90m": 90 * time.Minute, "3d": 72 * time.Hour} {
+	for raw, want := range map[string]time.Duration{"": 0, "24h": 24 * time.Hour, "off": 0, " OFF ": 0, "false": 0, "0": 0, "90m": 90 * time.Minute, "3d": 72 * time.Hour} {
 		if got, err := (DaemonConfig{ArchiveFinishedAfter: raw}).ArchiveFinishedDelay(); err != nil || got != want {
 			t.Errorf("%q = %s, %v; want %s", raw, got, err, want)
 		}

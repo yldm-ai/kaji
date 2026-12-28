@@ -12,7 +12,7 @@ Small tasks should go to a cheap model such as DeepSeek through EveryAPI, and Pi
 - **The model travels in `EVERYAPI_PI_MODEL`**, never as an argument. EveryAPI checks it against the key and does not remember it.
 - **Sessions stay in Pi's own store**: the adapter passes `--session-dir` with the folder it also lists sessions from. A session file that is gone is reported as lost, as for Pi itself.
 - **Only models of the provider `everyapi` are offered**, by their plain ID. Pi adds the models of each service it finds a key for, and one of those would leave EveryAPI.
-- **Cloud nodes do not offer it**, because their images do not install Pi.
+- **Cloud nodes** did not offer it at first, because their images did not install Pi. [They come with Pi](2026-12-28-cloud-nodes-come-with-pi.md) since.
 
 ## Alternatives considered
 

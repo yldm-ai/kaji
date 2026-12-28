@@ -35,6 +35,22 @@ func TestRevealSelection(t *testing.T) {
 	}
 }
 
+func TestNamedFilesOfAllKindsAreFound(t *testing.T) {
+	for text, want := range map[string][]string{
+		"`out/chart.png`, `IMG_1.JPG`, `report.pdf`, `prices.xlsx`, `day.csv` and `demo.mp4`": {"out/chart.png", "IMG_1.JPG", "report.pdf", "prices.xlsx", "day.csv", "demo.mp4"},
+		"`http_client.go:7` but not `http://example.com/a.html`":                              {"http_client.go:7"},
+		"`app/(shop)/[...slug]/page.tsx`, `src/routes/+page.svelte` and `@types/a.d.ts`":      {"app/(shop)/[...slug]/page.tsx", "src/routes/+page.svelte", "@types/a.d.ts"},
+		"见 `文档/说明.md:3` 和 `docs/Überblick.md`":                                                {"文档/说明.md:3", "docs/Überblick.md"},
+		"`会话`在说明.md`状态`里":                                                                     nil,
+		"```\ngo build\n```\nwrites `图表.png`":                                                 {"图表.png"},
+		"`go run cmd/main.go`, `open(a.md`, `me@example.md`, `*.go` and `fmt.Println`":        nil,
+	} {
+		if got := ExtractFileLinkTokens(text); !slices.Equal(got, want) {
+			t.Errorf("%s: found %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestReferencesWithRangesAreFound(t *testing.T) {
 	text := "See `pkg/a.go:12-20`, `pkg/a.go#L4`, `App.swift:3:7` and `10:30`."
 	want := []string{"pkg/a.go:12-20", "pkg/a.go#L4", "App.swift:3:7"}

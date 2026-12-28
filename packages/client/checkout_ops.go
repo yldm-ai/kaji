@@ -57,6 +57,12 @@ func rpcError(resp protocol.SessionMessage) error {
 		}
 		return &protocol.GoogleWorkError{Code: resp.Code, Message: resp.Error}
 	}
+	if protocol.IsSharedPageErrorCode(resp.Code) {
+		return &protocol.SharedPageError{Code: resp.Code, Message: resp.Error}
+	}
+	if protocol.IsProviderErrorCode(resp.Code) {
+		return &protocol.ProviderError{Code: resp.Code, Message: resp.Error}
+	}
 	if protocol.IsDeployErrorCode(resp.Code) {
 		return deployError(&protocol.DeployError{Code: resp.Code, Message: resp.Error})
 	}

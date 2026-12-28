@@ -4,7 +4,6 @@ package git
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -73,12 +73,12 @@ func runGHTimeout(ctx context.Context, cwd string, timeout time.Duration, args .
 	defer cancel()
 	cmd := forgeCommand(tctx, "gh", args...)
 	cmd.Dir = cwd
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := runForgeCommand(tctx, cmd); err != nil {
+	stdout, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := stdout.Err(runForgeCommand(tctx, cmd)); err != nil {
 		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
+		if msg == "" || errors.Is(err, gitbin.ErrLongAnswer) {
 			msg = err.Error()
 		}
 		return stdout.Bytes(), fmt.Errorf("gh %s: %s", strings.Join(args[:min(2, len(args))], " "), msg)
@@ -1447,18 +1447,19 @@ func httpURL(raw string) string {
 
 // PullRequestForCheckout looks up the pull request of the branch checked out at cwd, returning a RateLimitError when GitHub throttles the read and (nil, nil) when the branch has no pull request.
 func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*protocol.PullRequestInfo, error) {
-	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,mergedAt")
+	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,autoMergeRequest,mergedAt")
 	if err != nil {
-		msg := strings.ToLower(err.Error())
+		branch := s.CurrentBranch(ctx, cwd)
 		switch {
-		case strings.Contains(msg, "rate limit") || strings.Contains(msg, "http 429") || strings.Contains(msg, "secondary rate"):
+		case isForgeRateLimit(err):
+			s.noteForgeFailed(cwd, branch, err)
 			host := "github.com"
 			if remote := s.RemoteURL(ctx, cwd); remote != "" {
 				host = RemoteHost(remote)
 			}
 			return nil, &RateLimitError{Host: host, ResetAt: time.Now().Add(time.Minute)}
-		case strings.Contains(msg, "no pull requests found"):
-			s.noteFoundPR(cwd, "", nil)
+		case strings.Contains(strings.ToLower(err.Error()), "no pull requests found"):
+			s.noteFoundPR(cwd, branch, nil)
 			return nil, nil
 		}
 		return nil, err
@@ -1474,6 +1475,7 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 		HeadRefName string     `json:"headRefName"`
 		HeadRefOid  string     `json:"headRefOid"`
 		BaseRefName string     `json:"baseRefName"`
+		AutoMerge   any        `json:"autoMergeRequest"`
 		Author      struct {
 			Login string `json:"login"`
 		} `json:"author"`
@@ -1496,6 +1498,7 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 		BaseBranch: raw.BaseRefName,
 		HeadSHA:    raw.HeadRefOid,
 		MergedAt:   raw.MergedAt,
+		AutoMerge:  raw.AutoMerge != nil,
 		Draft:      raw.IsDraft,
 		UpdatedAt:  time.Now().UTC(),
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -36,6 +37,9 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 			return true
 		}
 		prefs, err := d.sessionPreferences(&change)
+		if err == nil && change.Default {
+			err = d.bots.FollowDefaultAgent(change.Provider, prefs.ProviderPreferences[change.Provider].Model)
+		}
 		d.sendSessionReply(client, protocol.MsgSessionPreferencesUpdateResp, sm.RequestID, prefs, err)
 		return true
 	case protocol.MsgProviderVerifyReq:
@@ -44,7 +48,7 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 			d.sendSessionReply(client, protocol.MsgProviderVerifyResp, sm.RequestID, nil, err)
 			return true
 		}
-		result := metadata.VerifyProvider(ctx, d.providers(), req)
+		result := metadata.VerifyProvider(ctx, d.providers(), req, session.RefusalReason)
 		d.sendSessionReply(client, protocol.MsgProviderVerifyResp, sm.RequestID, result, nil)
 		return true
 
@@ -52,6 +56,9 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 		var req protocol.ProviderTargetRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		snap, err := d.providers().RefreshIn(ctx, req.Provider, req.Cwd)
+		if err != nil && providers.IsSignInError(err) {
+			err = &protocol.ProviderError{Code: protocol.ProviderErrSignIn, Message: err.Error()}
+		}
 		d.sendSessionReply(client, protocol.MsgProviderRefreshResp, sm.RequestID, snap, err)
 		return true
 
@@ -262,17 +269,14 @@ func (d *Daemon) addACPCatalogEntry(id string) (protocol.DaemonConfig, error) {
 	return saved, nil
 }
 
-// maxAccountName bounds the name of an account, which every list of agents shows.
-const maxAccountName = 40
-
 // addProviderAccount adds a profile of the agent kind that signs in to an account of its own, and makes the folder for it, or one of Kaji's own agent for another model service.
 func (d *Daemon) addProviderAccount(kind, name string) (string, protocol.DaemonConfig, error) {
 	name = strings.Join(strings.Fields(name), " ")
 	if !protocol.ProviderTakesAnother(kind) {
 		return "", protocol.DaemonConfig{}, fmt.Errorf("provider %q cannot have a second account", kind)
 	}
-	if name == "" || utf8.RuneCountInString(name) > maxAccountName {
-		return "", protocol.DaemonConfig{}, fmt.Errorf("an account needs a name of at most %d characters", maxAccountName)
+	if name == "" || utf8.RuneCountInString(name) > protocol.MaxProviderAccountName {
+		return "", protocol.DaemonConfig{}, fmt.Errorf("an account needs a name of at most %d characters", protocol.MaxProviderAccountName)
 	}
 	var id, dir string
 	saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
@@ -296,7 +300,11 @@ func (d *Daemon) addProviderAccount(kind, name string) (string, protocol.DaemonC
 	if dir != "" {
 		// Codex refuses to start with a folder that is not there.
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return "", protocol.DaemonConfig{}, fmt.Errorf("make the folder of the account: %w", err)
+			// Without its folder it is no account, so it does not stay among the providers.
+			if _, undo := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { delete(c.Providers, id) }); undo != nil {
+				d.logger().Warn("take back an account without a folder", "provider", id, "err", undo)
+			}
+			return "", protocol.DaemonConfig{}, &protocol.ProviderError{Code: protocol.ProviderErrAccountFolder, Message: "make the folder of the account: " + err.Error()}
 		}
 	}
 	d.replaceProviders()
@@ -317,13 +325,19 @@ func (d *Daemon) providers() *providers.Registry { return d.registry.Load() }
 func (d *Daemon) syncPluginProviders() {
 	d.replaceProvidersMu.Lock()
 	defer d.replaceProvidersMu.Unlock()
+	if d.providersClosed {
+		return
+	}
 	d.plugins.SyncProviders(d.providers(), d.cfgMgr.Config())
 }
 
-// replaceProviders rebuilds the provider registry from the current config and retires the previous one: its background probes stop, and its helper processes stop once the turns still running on them finish. Requests that change the config run beside each other, so the config is read here: the registry that is made last has every change.
+// replaceProviders rebuilds the provider registry from the current config and retires the previous one: its background probes stop, and its helper processes and in-flight quota questions stay alive until they finish or the daemon closes. Requests that change the config run beside each other, so the config is read here: the registry that is made last has every change.
 func (d *Daemon) replaceProviders() {
 	d.replaceProvidersMu.Lock()
 	defer d.replaceProvidersMu.Unlock()
+	if d.providersClosed {
+		return
+	}
 	cfg := d.cfgMgr.Config()
 	old := d.providers()
 	reg := d.opts.providerRegistry(cfg, d.cfgMgr.HomeDir(), d.agentWorkers)
@@ -333,8 +347,32 @@ func (d *Daemon) replaceProviders() {
 	d.sessions.SetProviders(reg)
 	if old != nil {
 		old.Retire()
+		d.retiredProviders = append(d.retiredProviders, old)
 	}
 	d.broadcastSessionEvent(protocol.MsgProviderSettingsChanged, struct{}{})
+}
+
+// closeProviders closes the current provider registry together with every registry that replaceProviders retired while the daemon ran, so no in-flight quota question or helper process outlives the daemon.
+func (d *Daemon) closeProviders() {
+	d.replaceProvidersMu.Lock()
+	d.providersClosed = true
+	cur := d.providers()
+	retired := d.retiredProviders
+	d.retiredProviders = nil
+	d.replaceProvidersMu.Unlock()
+
+	var wg sync.WaitGroup
+	closeOne := func(r *providers.Registry) {
+		if r == nil {
+			return
+		}
+		wg.Go(r.Close)
+	}
+	closeOne(cur)
+	for _, r := range retired {
+		closeOne(r)
+	}
+	wg.Wait()
 }
 
 // providerAtWork reports whether a session is working with the provider's program, which an update would replace under it.

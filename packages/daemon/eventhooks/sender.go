@@ -408,15 +408,24 @@ func (s *Sender) sweepLocked(now time.Time, full bool) bool {
 	return true
 }
 
-// outdated reports whether ev, which could not be delivered yet, has to go through sweepLocked: it got too old, or is a summary and more events did.
+// outdated reports whether ev, which could not be delivered yet, should give way: it got too old, is a summary and more events did, or a more urgent event is now waiting.
 func (s *Sender) outdated(ev protocol.HookEvent) bool {
 	now := time.Now()
-	if ev.Backlog == nil {
-		return ev.Stale(now)
+	if ev.Backlog == nil && ev.Stale(now) {
+		return true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.ContainsFunc(s.queue, func(ev protocol.HookEvent) bool { return ev.Stale(now) })
+	if ev.Backlog != nil && slices.ContainsFunc(s.queue, func(ev protocol.HookEvent) bool { return ev.Stale(now) }) {
+		return true
+	}
+	at := mostUrgent(len(s.queue), now, func(i int) *protocol.HookEvent {
+		if s.passed[s.queue[i].ID] != nil {
+			return nil
+		}
+		return &s.queue[i]
+	})
+	return at > 0
 }
 
 // dueLocked moves the event to send next to the front of the queue, or returns how long it takes until there is one. Those that let the others by come last.
@@ -504,10 +513,13 @@ func (s *Sender) next() (protocol.HookEvent, bool) {
 			ev := s.queue[0]
 			if wait := time.Until(s.settled); ev.Backlog != nil && wait > 0 && !closed {
 				s.mu.Unlock()
+				t := time.NewTimer(wait)
 				select {
-				case <-time.After(wait):
+				case <-t.C:
+				case <-s.wake:
 				case <-s.closing:
 				}
+				t.Stop()
 				continue
 			}
 			s.numberLocked()

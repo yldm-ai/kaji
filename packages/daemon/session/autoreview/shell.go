@@ -4,6 +4,7 @@ package autoreview
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -11,7 +12,7 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// readOnlyBins only read files or print information (Cindy's SAFE_READONLY_BINS). env and printenv are left out on purpose: they dump the process environment, provider API keys included. Options that make some of them write files or run programs are checked in unsafeOption.
+// readOnlyBins only read files or print information (Cindy's SAFE_READONLY_BINS). env and printenv are left out on purpose: they dump the process environment, provider API keys included. With some options they write files or run programs, so unsafeOption checks these.
 var readOnlyBins = map[string]bool{
 	"ls": true, "pwd": true, "echo": true, "printf": true, "cat": true, "head": true, "tail": true, "wc": true, "stat": true, "file": true, "which": true,
 	"type": true, "date": true, "whoami": true, "uname": true, "basename": true, "dirname": true,
@@ -129,9 +130,13 @@ func splitSimpleCommand(command string, buf *[16]string) ([]string, bool) {
 				break
 			}
 			switch c {
-			case '|', '&', ';', '<', '>', '(', ')', '$', '`', '\\', '"', '\'', '\n', '\r', '#', '~', '*', '?', '[', '{', '}', '!':
+			case '|', '&', ';', '<', '>', '(', ')', '$', '`', '\\', '"', '\'', '\n', '\r', '#', '~', '*', '?', '[', '{', '}', '!', 0:
+				// The parser leaves out a NUL byte, as the shell does.
 				return nil, false
 			case '=':
+				if i == start {
+					return nil, false
+				}
 				hasEq = true
 			}
 			i++
@@ -262,13 +267,21 @@ func (c *shellCheck) redirect(r *syntax.Redirect) {
 		c.review(reasonExpansion)
 		return
 	}
+	if dotDotAfterLink(target, c.cwd) {
+		c.review(reasonDotDotLink)
+	}
 	switch r.Op {
 	case syntax.RdrIn, syntax.DplIn:
 		if r.Op == syntax.DplIn && isFD(target) {
 			return
 		}
-		if isCredentialPath(absPath(target, c.cwd)) {
+		p := absPath(target, c.cwd)
+		if isCredentialPath(p) {
 			c.note(askVerdict(reasonCredential, protocol.AutoReviewCodeCredentialPath))
+		}
+		if strings.HasPrefix(p, "/dev/tcp/") || strings.HasPrefix(p, "/dev/udp/") {
+			// Bash opens a connection for these names.
+			c.review(reasonNetwork)
 		}
 		return
 	case syntax.DplOut:
@@ -339,7 +352,7 @@ func (c *shellCheck) callArgs(args []string) {
 	case workspaceWriteBins[name]:
 		c.workspaceWrite(name, args[1:])
 	case name == "gofmt":
-		if hasAnyFlag(args[1:], "-cpuprofile", "--cpuprofile") {
+		if !gofmtOptions.parse(args[1:]).known {
 			c.review(reasonUnsafeOption)
 		}
 		for _, op := range operands(args[1:]) {
@@ -354,36 +367,66 @@ func (c *shellCheck) isCredentialOperand(p string) bool {
 	if matchesCredentialPath(p) {
 		return true
 	}
-	if c.cwd != "" {
-		if realP, _, ok := resolvePathWithinRoot(p, c.cwd); ok {
-			return realP != p && matchesCredentialPath(realP)
-		}
-	}
 	realP := resolvePath(p)
 	return realP != p && matchesCredentialPath(realP)
 }
 
-// credentialOperands asks the user when any operand names a credential file, whatever the command does with it.
+// credentialOperands asks the user when any word may name a credential file, whatever the command does with it, and for a review when one goes up from a link. Which words are files is not known, so an option is looked at as a whole, behind its = and, as in -f.env, behind each of its letters.
 func (c *shellCheck) credentialOperands(name string, args []string) {
-	skipPattern := patternFirstBins[name] && !hasAnyFlag(args, "-e", "--regexp", "-f", "--file")
-	for _, a := range args {
-		v := a
-		if strings.HasPrefix(a, "-") {
-			// --file=path style options carry a path after the equals sign.
-			_, after, ok := strings.Cut(a, "=")
-			if !ok {
-				continue
-			}
-			v = after
-		} else if skipPattern {
-			skipPattern = false
+	pattern := -1
+	if patternFirstBins[name] && !hasAnyFlag(args, "-e", "--regexp", "-f", "--file") {
+		// The pattern may look like the name of a secret, but only when it is certain which word it is.
+		if p := binOptions[name].parse(args); p.known {
+			pattern = p.first
+		}
+	}
+	for i, a := range args {
+		if i == pattern || a == "" || a == "-" || a == "--" {
 			continue
 		}
-		if v != "" && c.isCredentialOperand(absPath(v, c.cwd)) {
+		if c.credentialWord(name, a) {
 			c.note(askVerdict(reasonCredential, protocol.AutoReviewCodeCredentialPath))
 			return
 		}
 	}
+}
+
+func (c *shellCheck) credentialWord(name, a string) bool {
+	if a[0] != '-' {
+		if c.credentialPath(a) {
+			return true
+		}
+		// Git names a file of a commit as HEAD:path.
+		_, path, ok := strings.Cut(a, ":")
+		return name == "git" && ok && path != "" && c.credentialPath(path)
+	}
+	if strings.ContainsAny(a, "./") && c.credentialPath(a) {
+		return true
+	}
+	if _, v, ok := strings.Cut(a, "="); ok && v != "" && (c.credentialPath(v) || v[0] == '~' && c.credentialPath("./"+v)) {
+		return true
+	}
+	if a[1] == '-' {
+		return false
+	}
+	for i := 2; i < len(a); i++ {
+		if c.isCredentialOperand(absPath(a[i:], c.cwd)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *shellCheck) credentialPath(p string) bool {
+	if dotDotAfterLink(p, c.cwd) {
+		c.review(reasonDotDotLink)
+	}
+	if c.isCredentialOperand(absPath(p, c.cwd)) {
+		return true
+	}
+	// A pattern for file names, as in -g '*.env'.
+	plain := strings.ReplaceAll(p, "*", "")
+	return plain != p && plain != "" && c.isCredentialOperand(absPath(plain, c.cwd))
 }
 
 func (c *shellCheck) git(args []string) {
@@ -410,6 +453,10 @@ func (c *shellCheck) git(args []string) {
 	if i == len(args) {
 		return
 	}
+	if repositoryWithoutDotGit(c.cwd) {
+		c.review(reasonGitOwnConfig)
+		return
+	}
 	sub, rest := args[i], args[i+1:]
 	for _, a := range rest {
 		for _, opt := range gitExternalOptions {
@@ -421,6 +468,9 @@ func (c *shellCheck) git(args []string) {
 		}
 	}
 	if safeGitSubcommands[sub] {
+		if !gitOptions[sub].parse(rest).known {
+			c.review(reasonUnsafeOption)
+		}
 		return
 	}
 	if allowed, ok := gitListingSubcommands[sub]; ok {
@@ -442,14 +492,36 @@ func (c *shellCheck) git(args []string) {
 	c.review(reasonGitWrite)
 }
 
+// repositoryWithoutDotGit reports a folder in which git would find a repository that is not in a folder named .git. Such a folder can come with a project like any other, and its configuration names programs that git runs.
+func repositoryWithoutDotGit(dir string) bool {
+	exists := func(name string) bool {
+		_, err := os.Stat(filepath.Join(dir, name))
+		return err == nil
+	}
+	for {
+		if exists("HEAD") && (exists("objects") || exists("commondir")) {
+			return true
+		}
+		// An empty folder named .git does not end the search. In a worktree it is a file.
+		if info, err := os.Stat(filepath.Join(dir, ".git")); err == nil && (!info.IsDir() || exists(filepath.Join(".git", "HEAD"))) {
+			return false
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false
+		}
+		dir = parent
+	}
+}
+
 func (c *shellCheck) workspaceWrite(name string, args []string) {
 	ops := operands(args)
 	if len(ops) == 0 {
 		c.review(reasonNotAllowlisted)
 		return
 	}
-	if (name == "cp" || name == "mv") && hasAnyFlag(args, "-t", "--target-directory") {
-		// The target is the value of an option there, not an operand.
+	if !writeOptions[name].parse(args).known {
+		// With -t the target is the value of an option, not an operand.
 		c.review(reasonUnsafeOption)
 	}
 	recursive := name == "rm" && hasRecursiveFlag(args)
@@ -478,9 +550,7 @@ func (c *shellCheck) toolchain(name string, args []string) {
 		return
 	}
 	if name == "pytest" {
-		if hasAnyFlag(args, pytestUnsafeFlags...) {
-			c.review(reasonUnsafeOption)
-		}
+		c.options(name, "", args)
 		return
 	}
 	if len(args) == 0 {
@@ -510,8 +580,9 @@ func (c *shellCheck) toolchain(name string, args []string) {
 	c.options(name, sub, args[1:])
 }
 
-// options reviews the arguments after a toolchain's subcommand that make it run other programs, build another project or write outside the workspace.
+// options reviews the arguments after a toolchain's subcommand unless every option is known to build and test the workspace and nothing else.
 func (c *shellCheck) options(name, sub string, args []string) {
+	known := true
 	switch name {
 	case "npm", "pnpm", "yarn", "bun":
 		// Options before "--" configure the package manager itself (--prefix, --script-shell, --node-options) rather than the script, and can point it at other code or programs.
@@ -519,80 +590,123 @@ func (c *shellCheck) options(name, sub string, args []string) {
 			if a == "--" {
 				break
 			}
-			if strings.HasPrefix(a, "-") {
-				c.review(reasonUnsafeOption)
-				return
-			}
+			known = known && !strings.HasPrefix(a, "-")
 		}
 	case "go":
-		if sub == "env" && hasAnyFlag(args, "-w", "-u") {
-			c.review(reasonUnsafeOption)
-			return
-		}
+		known = goOptions.parse(args).known
 		for i, a := range args {
-			if a == "--" || !strings.HasPrefix(a, "-") {
+			if a == goOptions.stop {
+				break
+			}
+			if !strings.HasPrefix(a, "-") {
 				continue
 			}
 			// The go command accepts every flag with one or two dashes.
 			dashed, _, _ := strings.Cut(a, "=")
 			flag := strings.TrimLeft(dashed, "-")
-			if goUnsafeFlags[flag] || strings.Contains(a, "-extld") {
-				c.review(reasonUnsafeOption)
-				return
+			value, ok := flagValue(args, i, dashed)
+			if !ok {
+				continue
+			}
+			if passed := goPassedFlags[flag]; passed != nil && !passesOnly(value, passed) {
+				known = false
 			}
 			if goOutputFlags[flag] {
-				if out, ok := flagValue(args, i, dashed); ok {
-					c.note(classifyWrite(absPath(out, c.cwd), c.roots, reasonOutsideWriteBuild))
-				}
+				c.note(classifyWrite(absPath(value, c.cwd), c.roots, reasonOutsideWriteBuild))
 			}
 		}
 	case "cargo":
-		if hasAnyFlag(args, "--config", "-Z", "--target-dir", "--manifest-path", "--artifact-dir", "--out-dir") {
-			c.review(reasonUnsafeOption)
+		own, passed, more := args, []string(nil), false
+		if i := slices.Index(args, "--"); i >= 0 {
+			own, passed, more = args[:i], args[i+1:], i+1 < len(args)
 		}
+		known = cargoOptions.parse(own).known
+		if o := cargoPassedOptions[sub]; more {
+			known = known && o != nil && o.parse(passed).known
+		}
+	case "pytest":
+		// It reads more options from a file that is named with @.
+		known = pytestOptions.parse(args).known && !slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "@") })
+	}
+	if !known {
+		c.review(reasonUnsafeOption)
+	}
+	if !c.naming && slices.ContainsFunc(args, c.leavesProject) {
+		c.review(reasonOutsideWorkspace)
 	}
 }
 
-// goUnsafeFlags run other programs, build another module or rewrite the build's inputs; goOutputFlags write a file, which must stay in the workspace. Names are without their leading dash.
-var (
-	goUnsafeFlags = map[string]bool{"exec": true, "toolexec": true, "vettool": true, "overlay": true, "C": true, "modfile": true, "pkgdir": true}
-	goOutputFlags = map[string]bool{"o": true, "coverprofile": true, "cpuprofile": true, "memprofile": true, "blockprofile": true, "mutexprofile": true, "trace": true, "outputdir": true}
-)
+// leavesProject reports an argument that points a build or test at code outside the workspace, or outside the project where LowRisk allows its tests.
+func (c *shellCheck) leavesProject(arg string) bool {
+	if c.testRoot == "" {
+		return c.leavesWorkspace(arg)
+	}
+	in := *c
+	in.roots = []string{c.testRoot}
+	return in.leavesWorkspace(arg)
+}
 
-// pytestUnsafeFlags delete or write paths of the caller's choosing (--basetemp is emptied before the run), upload the session output (--pastebin), or load other code and configuration.
-var pytestUnsafeFlags = []string{"--basetemp", "--pastebin", "--junitxml", "--junit-xml", "--resultlog", "--result-log", "--report-log", "--debug", "--confcutdir", "--rootdir", "--override-ini", "--config-file", "-p", "-c", "-o"}
+// passesOnly reports that a value of -ldflags or -gcflags hands on no option but those in known. The compiler and the linker read more from a file that is named with @.
+func passesOnly(value string, known map[string]bool) bool {
+	for _, f := range strings.Fields(value) {
+		f = strings.Trim(f, `"'`)
+		if packages, first, ok := strings.Cut(f, "="); ok && !strings.HasPrefix(packages, "-") && (first == "" || first[0] == '-' || first[0] == '\'' || first[0] == '"') {
+			// all=-N names the packages first.
+			f = strings.Trim(first, `"'`)
+		}
+		name, _, valued := strings.Cut(f, "=")
+		if strings.HasPrefix(f, "@") || strings.HasPrefix(f, "-") && !known[f] && !(valued && name == "-X" && known[name]) {
+			return false
+		}
+	}
+	return true
+}
 
-// unsafeOption reports read-only tools invoked with an option that writes a file or runs a program.
+// goOutputFlags write a file, which must stay in the workspace. Names are without their leading dash.
+var goOutputFlags = set("o", "coverprofile", "cpuprofile", "memprofile", "blockprofile", "mutexprofile", "trace", "outputdir")
+
+// unsafeOption reports a program of readOnlyBins that is not known to only read with these arguments.
 func unsafeOption(name string, args []string) bool {
+	if harmlessBins[name] {
+		return false
+	}
 	switch name {
-	case "find":
-		return hasAnyFlag(args, "-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls")
-	case "fd":
-		return hasAnyFlag(args, "-x", "--exec", "-X", "--exec-batch")
-	case "rg":
-		return hasAnyFlag(args, "--pre", "--hostname-bin")
-	case "ag":
-		return hasAnyFlag(args, "--pager")
-	case "sort":
-		return hasAnyFlag(args, "-o", "--output", "--compress-program")
-	case "tree":
-		// With -R it writes a 00Tree.html into the folders it lists.
-		return hasAnyFlag(args, "-o", "-R")
-	case "file":
-		return hasAnyFlag(args, "-C", "--compile")
-	case "date":
-		return hasAnyFlag(args, "-s", "--set")
-	case "jq":
-		return slices.ContainsFunc(args, readsEnviron)
-	case "yq":
-		return hasAnyFlag(args, "-i", "--inplace", "-s", "--split-exp") || slices.ContainsFunc(args, readsEnviron)
-	case "base64":
-		return hasAnyFlag(args, "-o", "--output")
+	case "printf":
+		// Its only option writes a variable, and evaluates the subscript in its name. "- x" and "---" are texts.
+		return len(args) > 0 && strings.HasPrefix(args[0], "-") && !strings.HasPrefix(args[0], "--") && !strings.HasPrefix(args[0], "- ")
+	case "test":
+		return slices.ContainsFunc(args, func(a string) bool {
+			return len(a) > 1 && a[0] == '-' && !testOperators[a] && (a[1] < '0' || a[1] > '9')
+		})
+	}
+	o := binOptions[name]
+	if o == nil {
+		return true
+	}
+	p := o.parse(args)
+	if !p.known {
+		return true
+	}
+	switch name {
 	case "uniq":
 		// A second operand is the output file.
-		return len(operands(args)) > 1
+		return p.operands > 1
+	case "date":
+		// Without -j an operand that is no format sets the clock.
+		return p.operands > 0 && (p.operands > 1 || !strings.HasPrefix(args[p.first], "+")) && !slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "-j") })
+	case "jq", "yq":
+		return slices.ContainsFunc(args, readsEnviron) || slices.ContainsFunc(args, func(a string) bool { return readsFiles(name, a) })
 	}
 	return false
+}
+
+// readsFiles reports a jq or yq program that may read a file it names itself, or run text as a program.
+func readsFiles(name, program string) bool {
+	program = strings.ToLower(program)
+	if strings.Contains(program, `"`) && (strings.Contains(program, "import") || strings.Contains(program, "include")) {
+		return true
+	}
+	return name == "yq" && (strings.Contains(program, "load") || strings.Contains(program, "eval") && program != "eval" && program != "eval-all")
 }
 
 // readsEnviron reports a jq or yq program that may print the environment, API keys included.
@@ -604,6 +718,10 @@ func stripWrappers(args []string) []string {
 		switch args[0] {
 		case "time", "command", "builtin":
 			args = args[1:]
+			// time -p and command -p still run the rest of the line.
+			for len(args) > 0 && (args[0] == "-p" || args[0] == "--") {
+				args = args[1:]
+			}
 		case "nice":
 			args = args[1:]
 			if len(args) > 1 && args[0] == "-n" {
@@ -626,47 +744,24 @@ func stripWrappers(args []string) []string {
 	return args
 }
 
-// wordValue returns a word's value when it is a plain literal: unquoted text without escapes, globs or brace expansion, or single- and double-quoted text without expansions.
+// wordValue returns a word's value when the shell passes it on as it stands: text without escapes, globs, expansions or braces that list several words.
 func wordValue(w *syntax.Word) (string, bool) {
 	if w == nil {
 		return "", false
 	}
-	if len(w.Parts) == 1 {
-		switch p := w.Parts[0].(type) {
-		case *syntax.Lit:
-			if strings.ContainsAny(p.Value, `\*?[`) || hasBraceExpansion(p.Value) || (strings.HasPrefix(p.Value, "~") && !strings.HasPrefix(p.Value, "~/") && p.Value != "~") {
-				return "", false
-			}
-			return p.Value, true
-		case *syntax.SglQuoted:
-			if p.Dollar {
-				return "", false
-			}
-			return p.Value, true
-		case *syntax.DblQuoted:
-			if p.Dollar {
-				return "", false
-			}
-			if len(p.Parts) == 0 {
-				return "", true
-			}
-			if len(p.Parts) == 1 {
-				lit, ok := p.Parts[0].(*syntax.Lit)
-				if !ok || strings.IndexByte(lit.Value, '\\') >= 0 {
-					return "", false
-				}
-				return lit.Value, true
-			}
+	var b, bare strings.Builder
+	quoted := false
+	for i, part := range w.Parts {
+		if _, plain := part.(*syntax.Lit); i == 0 {
+			quoted = !plain
 		}
-	}
-	var b strings.Builder
-	for _, part := range w.Parts {
 		switch p := part.(type) {
 		case *syntax.Lit:
-			if strings.ContainsAny(p.Value, `\*?[`) || hasBraceExpansion(p.Value) || (strings.HasPrefix(p.Value, "~") && !strings.HasPrefix(p.Value, "~/") && p.Value != "~") {
+			if strings.ContainsAny(p.Value, `\*?[`) || i == 0 && !plainStart(p.Value, len(w.Parts) == 1) {
 				return "", false
 			}
 			b.WriteString(p.Value)
+			bare.WriteString(p.Value)
 		case *syntax.SglQuoted:
 			if p.Dollar {
 				return "", false
@@ -687,7 +782,27 @@ func wordValue(w *syntax.Word) (string, bool) {
 			return "", false
 		}
 	}
-	return b.String(), true
+	// Quotes inside braces keep nothing together: {"a",b} is two words.
+	if hasBraceExpansion(bare.String()) {
+		return "", false
+	}
+	value := b.String()
+	if quoted && strings.HasPrefix(value, "~") {
+		// A ~ that is quoted, or stands behind quotes, is a name like any other.
+		value = "./" + value
+	}
+	return value, true
+}
+
+// plainStart reports that the shell takes the start of a word as it stands. Of ~ only the home folder is known, and zsh reads =name as the path of that program.
+func plainStart(s string, whole bool) bool {
+	switch {
+	case strings.HasPrefix(s, "~"):
+		return strings.HasPrefix(s, "~/") || s == "~" && whole
+	case strings.HasPrefix(s, "="):
+		return s == "=" && whole || strings.HasPrefix(s, "==")
+	}
+	return true
 }
 
 func hasBraceExpansion(s string) bool {
@@ -734,12 +849,9 @@ func abbreviates(arg, opt string) bool {
 	return len(typed) > 2 && strings.HasPrefix(typed, "--") && strings.HasPrefix(opt, typed) && !fullOptions[typed]
 }
 
-// hasAnyFlag reports whether args contain one of flags, alone, shortened or as --flag=value, or a short flag combined with others (-xo).
+// hasAnyFlag reports whether args contain one of flags, alone, shortened or as --flag=value, or a short flag combined with others (-xo). It goes on behind "--", which may be the value of an option.
 func hasAnyFlag(args []string, flags ...string) bool {
 	for _, a := range args {
-		if a == "--" {
-			return false
-		}
 		if len(a) == 0 || a[0] != '-' {
 			continue
 		}

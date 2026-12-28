@@ -59,6 +59,8 @@ type phoneComposer struct {
 	width *core.Signal[core.Points]
 	// steer sends into the running turn instead of after it.
 	steer *core.Signal[bool]
+	// reason is whether the text is the reason to deny the request on screen.
+	reason *state.RequestReason
 	// whole waits for the word the keyboard composes before the draft goes.
 	whole phone.WholeDraft
 	// Each is a sheet: what to add, how to send, and what else to do with the draft.
@@ -70,7 +72,9 @@ type phoneComposer struct {
 
 func newPhoneComposer(cx *core.Scope, t *phoneThread) *phoneComposer {
 	sheet := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
-	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet(), later: sheet(), zone: core.NewSignal(cx, talkSend), talkDrop: &core.Ref{}, talkToEdit: &core.Ref{}}
+	c := &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet(), later: sheet(), zone: core.NewSignal(cx, talkSend), talkDrop: &core.Ref{}, talkToEdit: &core.Ref{}}
+	c.reason = t.App.NewDraftReason(cx, c.denies)
+	return c
 }
 
 func (c *phoneComposer) blur() {
@@ -94,11 +98,15 @@ func (c *phoneComposer) carries() bool {
 // holds reports whether Send has to wait (tracked).
 func (c *phoneComposer) holds() bool {
 	app := c.t.App
-	return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0
+	return app.SelectedSessionMoved() || app.Chat.SendBlocked(app.SelectedSessionID.Get())
 }
 
 func (c *phoneComposer) open() bool {
-	return c.focused.Get() || c.filled() || c.t.App.Chat.EditingMessage(c.t.App.SelectedSessionID.Get())
+	app := c.t.App
+	session := app.SelectedSessionID.Get()
+	// A message that waits for its files has its line on the open card, as at rest nothing is behind it but the transcript.
+	_, held := app.Chat.HeldInSession(session)
+	return held || c.focused.Get() || c.filled() || app.Chat.EditingMessage(session)
 }
 
 // steers reports whether Send goes into the running turn (tracked). A message with attachments waits for its end, as a steer carries text alone.
@@ -106,7 +114,7 @@ func (c *phoneComposer) steers() bool {
 	return c.steer.Get() && len(c.t.App.PendingAttachments.Get()) == 0
 }
 
-// denies is the permission Send says no to, with the text as the reason: the request on screen, when it is one of the session the composer writes to (tracked).
+// denies is the permission that text written now says no to: the request on screen, when it is one of the session the composer writes to (tracked).
 func (c *phoneComposer) denies() (state.SlotCard, bool) {
 	app := c.t.App
 	all := app.Control.Requests()
@@ -126,7 +134,10 @@ func (c *phoneComposer) send(cx *core.Scope) {
 	if text := strings.TrimSpace(draft); text != "" && !strings.HasPrefix(text, "/") {
 		var card state.SlotCard
 		var denies bool
-		cx.Untrack(func() { card, denies = c.denies() })
+		cx.Untrack(func() {
+			card, denies = c.denies()
+			denies = denies && c.reason.Denies(card.Key)
+		})
 		if denies {
 			// A stale decision must never fall through to sending the reason as a prompt.
 			if app.DecidePermission(card, protocol.PermissionDeny, text) {
@@ -192,10 +203,15 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "composer-add", Icon: lucide.Plus, Size: 24, Tint: colors.Text, Label: func() string { return locales.ComposerAttach(cx) }, OnPress: func() { c.adding.Set(true) }}
 	}
 	height := navigation.Of(app.Shell).ComposerHeight
-	cx.Cleanup(func() { height.Set(0) })
-	return core.View{TestID: "session-composer", OnLayout: func(b core.Bounds) { c.width.Set(b.Size.Width); height.Set(b.Size.Height) }, OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
+	cx.Cleanup(func() { height.Set(0); c.t.covering.Set(0) })
+	// It floats over the end of the transcript, which blurs toward the screen's edge under it.
+	return core.View{TestID: "session-composer", PointerEvents: core.PointerEventsBoxNone, EdgeBar: core.EdgeBar{Scroll: c.t.Conv.Scroll(), Side: core.SideBottom}, OnLayout: func(b core.Bounds) {
+		c.width.Set(b.Size.Width)
+		height.Set(b.Size.Height)
+		c.t.covering.Set(b.Size.Height)
+	}, OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 		Style: core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
-			st := core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Background: colors.Background()}
+			st := core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}}
 			if cx.Env().KeyboardHeight() > 0 {
 				st.PaddingEnv.Bottom = core.EnvKeyboard
 			}
@@ -206,27 +222,33 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			core.Show{When: c.focused.Get, Then: func(cx *core.Scope) core.Node {
 				return shortcuts.ComposerBindings(app, func(id string) { workspace.RunComposerAction(app, id) })
 			}},
+			workspace.AttachmentUndoKey(c.focused.Get, app.ComposerUndo()),
 			improvementLine(workspace.PromptImprovement{App: app, Pane: state.ChatPaneMain}, cx),
 			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), BorderCurve: core.BorderCurveContinuous}, StyleFunc: func() core.Style {
 				if open() {
-					return core.Style{Padding: core.All(4), CornerRadius: 22, BorderWidth: 1, BorderColor: colors.Line(), Background: colors.Surface()}
+					return core.Style{Padding: core.All(4), CornerRadius: 26}.Merge(phone.GlassStyle(cx, colors))
 				}
-				return core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 4}
+				return core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 8}
 			}, Children: []core.Node{
 				core.Show{When: func() bool { return app.Chat.EditingMessage(app.SelectedSessionID.Get()) }, Then: c.editing},
-				core.Show{When: c.carries, Then: c.attachments},
-				core.Show{When: idle, Then: plus},
+				core.Show{When: func() bool { _, ok := app.Chat.HeldInSession(app.SelectedSessionID.Get()); return ok }, Then: c.heldMessage},
+				core.Show{When: c.carries, Then: func(cx *core.Scope) core.Node {
+					return core.View{Children: []core.Node{c.attachments(cx),
+						core.View{Style: core.Style{Padding: core.Symmetric(0, 12)}, Children: []core.Node{workspace.PicturesUnseen(cx, c.t.App, c.t.App.PendingAttachments.Get)}},
+					}}
+				}},
+				core.Show{When: idle, Then: func(cx *core.Scope) core.Node { return phone.Glass(cx, plus(cx)) }},
 				core.View{StyleFunc: func() core.Style {
 					if open() {
 						return core.Style{Padding: core.Edges{Top: 7, Right: 12, Bottom: 5, Left: 12}}
 					}
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: 15}}.Merge(phone.MessageField(colors))
+					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: 15}}.Merge(phone.MessageField(cx, colors))
 				}, Children: []core.Node{
 					c.field(cx, open),
 					core.Show{When: idle, Then: c.mic},
 				}},
 				core.Show{When: func() bool {
-					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && !c.carries()
+					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && !c.carries() && !app.Chat.SendBlocked(app.SelectedSessionID.Get())
 				}, Then: func(cx *core.Scope) core.Node { return c.quickReplies(cx) }},
 				core.Show{When: func() bool { return idle() && app.SelectedSessionRunning() }, Then: func(cx *core.Scope) core.Node { return c.stop(cx, true) }},
 				core.Show{When: open, Then: func(cx *core.Scope) core.Node {
@@ -244,6 +266,22 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			}},
 			c.sheets(cx),
 		}}
+}
+
+// heldMessage is the message that goes once its files have arrived, with a button that takes it back.
+func (c *phoneComposer) heldMessage(cx *core.Scope) core.Node {
+	app, colors := c.t.App, c.t.colors
+	held := func() state.HeldMessage { m, _ := app.Chat.HeldInSession(app.SelectedSessionID.Get()); return m }
+	return core.View{TestID: "message-held", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: 12}}, Children: []core.Node{
+		theme.Icon(lucide.Paperclip, 16, colors.Muted),
+		core.View{Style: phone.Grow, Children: []core.Node{
+			core.Show{When: func() bool { return held().Line() != "" }, Then: func(cx *core.Scope) core.Node {
+				return phone.Label(func() string { return held().Line() }, phone.TypeMeta, colors.Text, 1)
+			}},
+			phone.Label(func() string { return locales.ComposerHeld(cx, held().Files) }, phone.TypeMeta, colors.Muted, 1),
+		}},
+		phone.TextAction(cx, "message-held-back", func() string { return locales.ComposerHeldBack(cx) }, func() { app.Chat.TakeBackHeldInSession(app.SelectedSessionID.GetUntracked()) }),
+	}}
 }
 
 // editing says that the composer changes a sent message, and what sending does.
@@ -426,7 +464,7 @@ func (c *phoneComposer) stop(cx *core.Scope, disc bool) core.Node {
 			st = core.Style{Opacity: core.Alpha(.4)}
 		}
 		if disc {
-			st.Background = colors.Surface2()
+			st = st.Merge(phone.GlassStyle(cx, colors))
 		}
 		return st
 	}, Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), CornerRadius: 4}, StyleFunc: theme.Filled(colors.Danger)}}}

@@ -59,7 +59,7 @@ func MigrateActiveNav(raw string) (NavSection, func(*AppState)) {
 	switch nav := NavSection(raw); nav {
 	case NavHome, NavBots:
 		return NavHome, nil
-	case NavWorkspace, NavStudio, NavFleet, NavBotHub, NavProjects, NavAutomations, NavSettings:
+	case NavWorkspace, NavStudio, NavFleet, NavBotHub, NavProjects, NavPulls, NavAutomations, NavSettings:
 		return nav, nil
 	case NavPlugins:
 		return NavSettings, func(s *AppState) { s.SettingsSection.Set(SettingsPlugins) }
@@ -88,6 +88,9 @@ func LandingNav(saved string) (NavSection, func(*AppState)) {
 func (opts BootOptions) landing(saved string) (NavSection, func(*AppState)) {
 	if opts.LaunchStudio && opts.LaunchSession == nil {
 		return NavStudio, nil
+	}
+	if saved == "" && opts.LaunchSession == nil {
+		return NavBotHub, nil
 	}
 	return LandingNav(saved)
 }
@@ -351,6 +354,10 @@ func WaitSummary(cx *core.Scope, r RankedWorkspace, sessions []protocol.SessionS
 
 // HomeView lays out Home's sections from the ranking they were placed from (HomeSections), with the active host's sessions and the remote hosts' entries: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a section shows its first HomeSectionRows workspaces until its HomeMoreKey is in expanded; a row in expanded shows its sub-rows.
 func HomeView(sections []SidebarSection, ranking []RankedWorkspace, sessions []protocol.SessionSnapshot, remote map[string]RemoteHost, expanded []string) []HomeSectionView {
+	return homeViewWithLocalTree(sections, ranking, sessions, nil, remote, expanded)
+}
+
+func homeViewWithLocalTree(sections []SidebarSection, ranking []RankedWorkspace, sessions []protocol.SessionSnapshot, localTree *sessionTreeIndex, remote map[string]RemoteHost, expanded []string) []HomeSectionView {
 	sc := homeViewScratchPool.Get().(*homeViewScratch)
 	defer func() {
 		clear(sc.rankedIdx)
@@ -388,6 +395,9 @@ func HomeView(sections []SidebarSection, ranking []RankedWorkspace, sessions []p
 	var remoteIdx map[string]*sessionTreeIndex
 	indexFor := func(hostID string) *sessionTreeIndex {
 		if hostID == "" {
+			if localTree != nil {
+				return localTree
+			}
 			if !sc.hasLocal {
 				sc.localTree.reset(sessions)
 				sc.hasLocal = true
@@ -714,7 +724,7 @@ type HomeState struct {
 	quick          *core.Signal[QuickAnswer]
 	QuickShown     *core.Signal[bool]
 	interaction    uint64
-	directoryReady bool
+	directoryReady *core.Signal[bool]
 	// answered is set once the active host answered, or refused, the first reading of its lists: until then empty lists say nothing about it.
 	answered           *core.Signal[bool]
 	pendingNewTaskHost string
@@ -726,6 +736,8 @@ type HomeState struct {
 	worktreeChosen bool
 	// Automatic lets the daemon choose the host of a task with its own worktree (Placed).
 	Automatic *core.Persisted[bool]
+	// target is the serverId of the host the user chose for the next task (SendTo), "" for none.
+	target *core.Signal[string]
 	// Count is how many sessions a dispatched task starts: more than one launches an arena of that many lanes.
 	Count *core.Signal[int]
 	// Config is the new session's provider, model and mode; it follows the create-session preferences until the user picks.
@@ -739,6 +751,9 @@ type HomeState struct {
 	// selected is the key of the selected row; selIndex where it was, so a row that leaves passes the selection to the one after it.
 	selected *core.Signal[string]
 	selIndex int
+	// keyed is the key of the card a key last answered, and keyedAt when that was or a key last met the next card too early.
+	keyed   string
+	keyedAt time.Time
 	// expanded holds the sections and rows the user toggled from their default (HomeSectionCollapsed, HomeView).
 	expanded *core.Signal[[]string]
 	// Marked holds the workspaces marked with x, which Done and Snooze act on together.
@@ -781,10 +796,12 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		quick:          core.NewSignal(cx, QuickAnswer{}),
 		QuickShown:     core.NewSignal(cx, false),
 		answered:       core.NewSignal(cx, false),
+		directoryReady: core.NewSignal(cx, false),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
 		Worktree:       core.NewSignal(cx, false),
 		Automatic:      core.NewPersisted(cx, "kaji.home.automatic-host", true, core.PersistOptions{}),
+		target:         core.NewSignal(cx, ""),
 		Count:          core.NewSignal(cx, 1),
 		Config:         core.NewSignalFunc(cx, protocol.SessionConfig{}, nil),
 		selected:       core.NewSignal(cx, ""),
@@ -819,9 +836,49 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 			}
 		})
 	})
-	var starts map[string]workStart
+	var (
+		starts        map[string]workStart
+		workInit      bool
+		workSessPtr   sliceID
+		workSessLen   int
+		workUpsertSeq uint64
+		workRemotePtr sliceID
+		workRemoteLen int
+	)
 	h.workStarts = core.NewMemoFunc(cx, func() map[string]workStart {
-		starts = workStarts(starts, s.Sessions.Get(), s.RemoteHosts())
+		sessions := s.Sessions.Get()
+		remote := s.RemoteHosts()
+		sPtr := sliceDataPtr(sessions)
+		rPtr := sliceDataPtr(remote)
+		delta := &s.lastSessionUpsert
+		if workInit &&
+			delta.seq == workUpsertSeq+1 &&
+			delta.workUnchanged &&
+			sPtr == workSessPtr && len(sessions) == workSessLen &&
+			sPtr == delta.listPtr && len(sessions) == delta.listLen &&
+			rPtr == workRemotePtr && len(remote) == workRemoteLen {
+			workUpsertSeq = delta.seq
+			return starts
+		}
+		scratch := workStartsScratchPool.Get().(map[string]workStart)
+		fillWorkStarts(scratch, starts, sessions, remote, nil)
+		if workInit && maps.Equal(scratch, starts) {
+			clear(scratch)
+			workStartsScratchPool.Put(scratch)
+			workSessPtr, workSessLen = sPtr, len(sessions)
+			workRemotePtr, workRemoteLen = rPtr, len(remote)
+			workUpsertSeq = delta.seq
+			return starts
+		}
+		next := make(map[string]workStart, len(scratch))
+		maps.Copy(next, scratch)
+		clear(scratch)
+		workStartsScratchPool.Put(scratch)
+		starts = next
+		workInit = true
+		workSessPtr, workSessLen = sPtr, len(sessions)
+		workRemotePtr, workRemoteLen = rPtr, len(remote)
+		workUpsertSeq = delta.seq
 		return starts
 	}, maps.Equal[map[string]workStart])
 	h.ranking = core.NewMemoFunc(cx, func() []RankedWorkspace {
@@ -841,11 +898,13 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		})
 	}, nil)
 	h.Sections = core.NewMemoFunc(cx, func() []HomeSectionView {
-		sections, expanded := FilterHomeSections(h.sections(), h.expanded.Get(), h.Filter.Get())
-		if s.SinglePane.Get() && s.Shell.Pages != nil {
-			sections, expanded = s.Shell.Pages.HomeSections(sections, expanded)
+		sections, expanded := h.laidOut(h.sections())
+		sessions := s.Sessions.Get()
+		var localTree *sessionTreeIndex
+		if s.sessionTree != nil {
+			localTree = s.sessionTree.Get()
 		}
-		view := HomeView(sections, h.shown.Get(), s.Sessions.Get(), s.RemoteSessions.Get(), expanded)
+		view := homeViewWithLocalTree(sections, h.shown.Get(), sessions, localTree, s.RemoteSessions.Get(), expanded)
 		host := s.ActiveHostID.Get()
 		for _, sec := range view {
 			for i := range sec.Rows {
@@ -853,26 +912,51 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 			}
 		}
 		return view
-	}, nil)
+	}, EqualHomeSectionViews)
+	// Rows the user asks for with another host or host filter are not new either.
+	cx.Effect(func() {
+		s.ActiveHostID.Get()
+		h.HostFilter.Get()
+		cx.Untrack(func() {
+			if h.held != 0 {
+				h.hold()
+			}
+		})
+	})
 	cx.Effect(func() {
 		if !s.HomeShown() {
 			cx.Untrack(func() { h.Filter.Set("") })
 		}
 	})
 	h.Rows = core.NewMemoFunc(cx, func() []HomeRow {
-		var out []HomeRow
-		for _, sec := range h.Sections.Get() {
-			out = append(out, sec.Rows...)
+		secs := h.Sections.Get()
+		total := 0
+		for i := range secs {
+			total += len(secs[i].Rows)
+		}
+		if total == 0 {
+			return nil
+		}
+		out := make([]HomeRow, 0, total)
+		for i := range secs {
+			out = append(out, secs[i].Rows...)
 		}
 		return out
 	}, nil)
-	// The new session follows the create-session preferences, and the worktree switch the project's last choice, until the user picks otherwise.
+	agent := core.NewMemo(cx, h.agent)
+	// The new session follows the agent of its project or else the create-session preferences, and the worktree switch the project's last choice, until the user picks otherwise.
 	cx.Effect(func() {
-		s.Providers.Get()
 		s.Chat.Preferences.Get()
+		own := agent.Get()
+		bot := s.Bots.SessionBot()
+		single := h.Count.Get() == 1 && !h.Away()
 		cx.Untrack(func() {
 			if !h.configChosen {
-				h.Config.Set(s.NewSessionConfig(s.DefaultNewSessionProvider()))
+				if bot != nil && single && !projectAgentFirst(bot, own) {
+					h.Config.Set(protocol.SessionConfig{Provider: bot.Provider, Model: bot.Model})
+				} else {
+					h.Config.Set(s.StartConfig(own))
+				}
 			}
 		})
 	})
@@ -911,7 +995,7 @@ func (h *HomeState) Show(dispatch bool) {
 		return
 	}
 	if len(h.app.Projects.GetUntracked()) == 0 && len(h.app.Workspaces.GetUntracked()) == 0 {
-		if !h.directoryReady {
+		if !h.directoryReady.GetUntracked() {
 			h.pendingNewTaskHost = h.app.ActiveHostID.GetUntracked()
 			return
 		}
@@ -930,9 +1014,12 @@ func (h *HomeState) Starting() bool {
 	return false
 }
 
+// DirectoryReady distinguishes a confirmed empty directory from a host still loading its projects (tracked).
+func (h *HomeState) DirectoryReady() bool { return h.directoryReady.Get() }
+
 // An empty startup cache says nothing about the connected host. Resolve the request once both lists arrive.
 func (h *HomeState) directoryLoaded() {
-	h.directoryReady = true
+	h.directoryReady.Set(true)
 	host := h.pendingNewTaskHost
 	h.pendingNewTaskHost = ""
 	if host != "" && host == h.app.ActiveHostID.GetUntracked() && h.app.HomeShown() && !h.app.NewWorkspaceOpen.GetUntracked() {
@@ -953,6 +1040,15 @@ func (h *HomeState) sections() []SidebarSection {
 		return FreezeLayout(fresh, frozen)
 	}
 	return fresh
+}
+
+// laidOut narrows sections to what Home is asked to show, and returns them with the toggled keys that open them (tracked).
+func (h *HomeState) laidOut(sections []SidebarSection) ([]SidebarSection, []string) {
+	sections, toggled := FilterHomeSections(sections, h.expanded.Get(), h.Filter.Get())
+	if h.app.SinglePane.Get() && h.app.Shell.Pages != nil {
+		sections, toggled = h.app.Shell.Pages.HomeSections(sections, toggled)
+	}
+	return sections, toggled
 }
 
 func (h *HomeState) freshSections() []SidebarSection {
@@ -1058,7 +1154,7 @@ func (h *HomeState) Freeze(reason FreezeReason, on bool) {
 	cx := h.app.Scope
 	switch {
 	case was == 0 && h.held != 0:
-		h.frozen.Set(core.Untracked(cx, h.freshSections))
+		h.hold()
 	case was != 0 && h.held == 0:
 		if n := core.Untracked(cx, h.PendingWhileFrozen); n > 0 {
 			cx.Announce(locales.HomeNewWhileFrozen(cx, n))
@@ -1067,14 +1163,69 @@ func (h *HomeState) Freeze(reason FreezeReason, on bool) {
 	}
 }
 
-// PendingWhileFrozen is how many rows the frozen list holds back (tracked).
+// hold keeps the layout the list has now.
+func (h *HomeState) hold() { h.frozen.Set(core.Untracked(h.app.Scope, h.freshSections)) }
+
+// hostLoaded lets the rows of a host into the frozen list once its first lists since the app reached it are in, as they are not new, only loaded late. hostID is "" for the active host. The rows on screen keep their places, since the pointer may rest on an answer.
+func (h *HomeState) hostLoaded(hostID string) {
+	frozen := h.frozen.GetUntracked()
+	if frozen == nil {
+		return
+	}
+	h.frozen.Set(admitRows(core.Untracked(h.app.Scope, h.freshSections), frozen, func(key string) bool {
+		host, _ := SplitRemoteHostKey(key)
+		return host == hostID
+	}))
+}
+
+// admitRows is the layout frozen has with fresh's data (FreezeLayout), where the rows it holds back and let takes join at the end of their sections.
+func admitRows(fresh, frozen []SidebarSection, let func(id string) bool) []SidebarSection {
+	out := FreezeLayout(fresh, frozen)
+	on := map[string]bool{}
+	for _, sec := range out {
+		for _, w := range sec.Workspaces {
+			on[w.ID] = true
+		}
+	}
+	next := 0
+	for _, sec := range fresh {
+		sec.Workspaces = slices.DeleteFunc(slices.Clone(sec.Workspaces), func(w protocol.Workspace) bool { return on[w.ID] || !let(w.ID) })
+		i := slices.IndexFunc(out, func(o SidebarSection) bool { return o.Key == sec.Key })
+		switch {
+		case i >= 0:
+			out[i].Workspaces = slices.Concat(out[i].Workspaces, sec.Workspaces)
+			next = i + 1
+		case len(sec.Workspaces) > 0:
+			out = slices.Insert(out, next, sec)
+			next++
+		}
+	}
+	return out
+}
+
+// PendingWhileFrozen is how many rows the frozen list holds back that show once it lets go (tracked): not those of a folded section or behind Show more.
 func (h *HomeState) PendingWhileFrozen() int {
 	frozen := h.frozen.Get()
 	if frozen == nil {
 		return 0
 	}
 	fresh := h.freshSections()
-	return PendingWhileFrozen(fresh, FreezeLayout(fresh, frozen))
+	return PendingWhileFrozen(homeRowsOpen(h.laidOut(fresh)), FreezeLayout(fresh, frozen))
+}
+
+// homeRowsOpen leaves of sections the rows on show, given the keys the user toggled: none of a folded section, and only the first HomeSectionRows until its HomeMoreKey is toggled.
+func homeRowsOpen(sections []SidebarSection, toggled []string) []SidebarSection {
+	out := make([]SidebarSection, 0, len(sections))
+	for _, sec := range sections {
+		if HomeSectionCollapsed(sec.Key, toggled) {
+			continue
+		}
+		if len(sec.Workspaces) > HomeSectionRows && !slices.Contains(toggled, HomeMoreKey(sec.Key)) {
+			sec.Workspaces = sec.Workspaces[:HomeSectionRows]
+		}
+		out = append(out, sec)
+	}
+	return out
 }
 
 // Toggle opens or collapses section or row key.
@@ -1097,9 +1248,9 @@ func (h *HomeState) Selected() (HomeRow, bool) {
 		return HomeRow{}, false
 	}
 	key := h.selected.Get()
-	for _, r := range rows {
-		if r.Key == key {
-			return r, true
+	for i := range rows {
+		if rows[i].Key == key {
+			return rows[i], true
 		}
 	}
 	return rows[min(h.selIndex, len(rows)-1)], true
@@ -1130,6 +1281,8 @@ func (h *HomeState) Select(key string) {
 		}
 	}
 	h.selected.Set(key)
+	// The user went to this row, so a key is about it at once.
+	h.keyedAt = time.Time{}
 }
 
 // Move selects the row delta places away, and reports whether there was one.
@@ -1176,20 +1329,35 @@ func (h *HomeState) OpenRow(r HomeRow) {
 
 // Approve allows the selected row's permission, for the rest of the session when always, or sends its question's answer or approves its plan, without opening the workspace; a remote host's session hears it through that host (routeToRemote).
 func (h *HomeState) Approve(always bool) bool {
-	r, ok := h.selectedUntracked()
-	return ok && r.Answers() && h.app.ApproveCard(r.Card, always)
+	return h.answer(func(c SlotCard) bool { return h.app.ApproveCard(c, always) })
 }
 
 // Deny denies the selected row's permission, declines its question or sends its plan back.
 func (h *HomeState) Deny() bool {
-	r, ok := h.selectedUntracked()
-	return ok && r.Answers() && h.app.DenyCard(r.Card)
+	return h.answer(h.app.DenyCard)
 }
 
 // Option picks option n of the selected row's question.
 func (h *HomeState) Option(n int) bool {
+	return h.answer(func(c SlotCard) bool { return h.app.PickCardOption(c, n) })
+}
+
+// answer has a key answer the selected row's card. The card that takes the place of one just answered needs a moment of its own first, so that a key pressed twice or held down does not answer it unread.
+func (h *HomeState) answer(act func(SlotCard) bool) bool {
 	r, ok := h.selectedUntracked()
-	return ok && r.Answers() && h.app.PickCardOption(r.Card, n)
+	if !ok || !r.Answers() {
+		return false
+	}
+	now := h.app.Scope.Now()
+	if r.Card.Key != h.keyed && now.Sub(h.keyedAt) < CardGuard {
+		h.keyedAt = now
+		return true
+	}
+	if !act(r.Card) {
+		return false
+	}
+	h.keyed, h.keyedAt = r.Card.Key, now
+	return true
 }
 
 // Answers reports whether row r answers in place: it waits on a card, on a host the app reaches.
@@ -1269,16 +1437,19 @@ func (h *HomeState) ToggleMark() bool {
 // IsMarked reports whether workspace wsID is marked (tracked).
 func (h *HomeState) IsMarked(wsID string) bool { return slices.Contains(h.Marked.Get(), wsID) }
 
-// Reply answers the selected row: text sent while it waits on a permission denies it with text as the reason, else text goes to the row's session as a message. A remote host's row takes only the denial (RepliesTo).
-func (h *HomeState) Reply(text string) bool {
+// Reply answers the selected row: with reason, text denies the permission it waits on, else text goes to the row's session as a message. A remote host's row takes only the denial (RepliesTo).
+func (h *HomeState) Reply(text string, reason bool) bool {
 	app := h.app
 	text = strings.TrimSpace(text)
 	r, ok := h.selectedUntracked()
 	if !ok || text == "" || r.Session.ID == "" || !r.RepliesTo() {
 		return false
 	}
-	if r.HasCard && r.Card.Kind == SlotPermission {
+	if reason && r.HasCard && r.Card.Kind == SlotPermission {
 		return app.DecidePermission(r.Card, protocol.PermissionDeny, text)
+	}
+	if r.HostID != "" {
+		return false
 	}
 	sessionID := r.Session.ID
 	go app.sendSessionMessage(sessionID, text, nil, newClientMessageID(), func(err error) {
@@ -1325,13 +1496,17 @@ func (h *HomeState) Offers(id string) bool {
 // Project returns the current or last saved selection on this host, falling
 // back to the most recently active project and then the first project.
 func (h *HomeState) Project() *protocol.Project {
-	projects := h.app.Projects.Get()
-	if len(projects) == 0 {
-		return nil
-	}
 	id := h.project.Get()
 	if id == "" {
 		id = h.dispatches.Get().Selected[h.app.ActiveHostID.Get()]
+	}
+	if _, p, ok := h.app.elsewhere(id); ok {
+		p.ID = id
+		return &p
+	}
+	projects := h.app.Projects.Get()
+	if len(projects) == 0 {
+		return nil
 	}
 	if id != "" {
 		for i := range projects {
@@ -1362,7 +1537,13 @@ func (h *HomeState) Project() *protocol.Project {
 // SetProject picks the project the dispatch bar starts tasks in.
 func (h *HomeState) SetProject(id string) {
 	h.interaction++
+	before := core.Untracked(h.app.Scope, h.agent)
 	h.project.Set(id)
+	// An agent picked beside one project is not the other's, when one of them has its own.
+	if own := core.Untracked(h.app.Scope, h.agent); own != before {
+		h.configChosen = false
+		h.Config.Set(h.app.StartConfig(own))
+	}
 	if id != "" {
 		h.carryUnassigned(false)
 		host := h.app.ActiveHostID.GetUntracked()
@@ -1377,6 +1558,9 @@ func (h *HomeState) SetProject(id string) {
 		h.Worktree.Set(h.app.ProjectWorktreePreference(p.Path))
 	}
 }
+
+// agent is the agent of its own that the picked project has (tracked).
+func (h *HomeState) agent() protocol.ProjectAgent { return h.app.projectAgent(h.Project()) }
 
 // PickProject picks the project at path once the host lists it, as onboarding does for the project it just added.
 func (h *HomeState) PickProject(path string) {
@@ -1395,16 +1579,63 @@ func (h *HomeState) CanPlace() bool {
 		return false
 	}
 	p := h.Project()
+	if _, away := h.Elsewhere(); away {
+		return false
+	}
 	return p != nil && p.IsGitRepo && slices.ContainsFunc(h.app.HubHosts.Get(), func(c protocol.ConnectedHost) bool { return !c.Disabled })
 }
 
-// Placed reports whether the daemon chooses the host of the next task (tracked). A task that works in the project folder itself, or as an arena beside others, stays on the active host.
+// Placed reports whether the active daemon passes the next task on, to the host it chooses or the one the user chose (Target) (tracked). A task that works in the project folder itself, or as an arena beside others, stays on the active host.
 func (h *HomeState) Placed() bool {
-	return h.CanPlace() && h.Automatic.Get() && h.Worktree.Get() && h.Count.Get() == 1
+	if !h.CanPlace() || !h.Worktree.Get() || h.Count.Get() != 1 {
+		return false
+	}
+	if server := h.target.Get(); server != "" {
+		return server != h.app.ServerInfo.Get().ServerID
+	}
+	return h.Automatic.Get()
+}
+
+// Away reports whether the next task runs on another host than the active one, or may, where the bots of this one cannot follow it (tracked).
+func (h *HomeState) Away() bool {
+	_, elsewhere := h.Elsewhere()
+	return elsewhere || h.Placed()
+}
+
+// Target is the serverId of the host that the next task is passed on to because the user chose it, "" while the daemon chooses or the task stays on the active host (tracked).
+func (h *HomeState) Target() string {
+	if h.Placed() {
+		return h.target.Get()
+	}
+	return ""
+}
+
+// SendTo starts the next task on the host with this serverId. The app stays where it is: the active host passes the task on, as it does to one that it chooses itself, which needs the task to have its own worktree. A task that it cannot pass on goes to a project of that host (ProjectOn).
+func (h *HomeState) SendTo(server string) {
+	var placed bool
+	var project string
+	h.app.Scope.Untrack(func() {
+		if placed = h.PlacedOn(server); !placed {
+			project = h.ProjectOn(server, h.Project())
+		}
+	})
+	if !placed {
+		h.target.Set("")
+		if project != "" {
+			h.MoveTo(project)
+		}
+		return
+	}
+	h.target.Set(server)
+	if server != h.app.ServerInfo.GetUntracked().ServerID {
+		h.SetWorktree(true)
+		h.Count.Set(1)
+	}
 }
 
 // SetAutomatic turns the choice by the daemon on or off. Turning it on gives the task its own worktree, without which it could not leave this host.
 func (h *HomeState) SetAutomatic(on bool) {
+	h.target.Set("")
 	if err := h.Automatic.Set(on); err != nil {
 		h.app.NotifyError(err.Error())
 		return
@@ -1422,24 +1653,35 @@ func (h *HomeState) SetDefaultProvider(id string) {
 		return
 	}
 	h.configChosen = false
-	h.app.Chat.remember(id, "", "", "")
-	h.Config.Set(h.app.NewSessionConfig(id))
+	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Default: true})
+	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
 }
 
 // SetDefaultModel also updates the saved choice when returning to the CLI default (an empty model).
 func (h *HomeState) SetDefaultModel(model string) {
-	id := h.Config.GetUntracked().Provider
+	id := h.app.DefaultNewSessionProvider()
 	if id == "" {
 		return
 	}
-	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Model: &model})
-	h.Config.Set(h.app.NewSessionConfig(id))
+	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Model: &model, Default: true})
+	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
+}
+
+// ChooseBot starts from the bot settings, keeping any later runtime choice local to this task.
+func (h *HomeState) ChooseBot(b protocol.Bot) {
+	h.app.Bots.SessionRecipient.Set(b.ID)
+	h.configChosen = false
+	if own := core.Untracked(h.app.Scope, h.agent); projectAgentFirst(&b, own) {
+		h.Config.Set(h.app.StartConfig(own))
+		return
+	}
+	h.Config.Set(protocol.SessionConfig{Provider: b.Provider, Model: b.Model})
 }
 
 // SetProvider picks the new session's provider with the model and mode last used with it.
 func (h *HomeState) SetProvider(id string) {
 	h.configChosen = true
-	h.Config.Set(h.app.NewSessionConfig(id))
+	h.Config.Set(h.app.NewSessionConfig(id, core.Untracked(h.app.Scope, h.agent)))
 }
 
 // ConfigChosen reports whether the user picked the new session's settings, so that they no longer follow the host's defaults.
@@ -1449,7 +1691,7 @@ func (h *HomeState) ConfigChosen() bool { return h.configChosen }
 func (h *HomeState) SetModel(id string) {
 	h.configChosen = true
 	provider := h.Config.GetUntracked().Provider
-	if id == "" && provider != "" {
+	if id == "" && provider != "" && core.Untracked(h.app.Scope, h.agent).Provider == "" {
 		h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: provider, Model: &id})
 	}
 	thinking := h.app.Chat.Preferences.GetUntracked().ProviderPreferences[provider].ThinkingByModel[id]
@@ -1478,7 +1720,7 @@ func (h *HomeState) SetMode(id string) {
 
 // Dispatch starts the dispatch bar's task in a new workspace of the picked project, with its own worktree when the switch is on, or in Count arena lanes. Unless stay, it opens the workspace (Fleet's lanes for an arena); with stay the user stays on Home with an empty bar, ready for the next task. It reports whether it started one.
 func (h *HomeState) Dispatch(stay bool) bool {
-	if _, ok := h.start(stay); !ok {
+	if _, ok := h.start(stay, ""); !ok {
 		return false
 	}
 	if stay {
@@ -1489,7 +1731,7 @@ func (h *HomeState) Dispatch(stay bool) bool {
 
 // DispatchQuick starts the dispatch bar's task as Dispatch does and leaves the window and its focus alone. It returns the key of the task's record, which stays in Dispatches when the task could not start. One session's answer goes to the quick task panel (QuickAnswer).
 func (h *HomeState) DispatchQuick() (string, bool) {
-	key, ok := h.start(true)
+	key, ok := h.start(true, "")
 	if ok {
 		if b, i := h.lookup(key); i >= 0 && b.Records[i].Count <= 1 {
 			h.quick.Set(QuickAnswer{Key: key, HostID: b.Records[i].HostID, Text: b.Records[i].Text})
@@ -1498,14 +1740,20 @@ func (h *HomeState) DispatchQuick() (string, bool) {
 	return key, ok
 }
 
+// DispatchBot pins this conversation to its bot's host without changing the user's placement preferences.
+func (h *HomeState) DispatchBot(id string) bool {
+	_, ok := h.start(false, id)
+	return ok
+}
+
 // start takes the task from the dispatch bar and launches it.
-func (h *HomeState) start(stay bool) (string, bool) {
-	r, ok := h.takeDispatch()
+func (h *HomeState) start(stay bool, botID string) (string, bool) {
+	r, ok := h.takeDispatchFor(botID)
 	if !ok {
 		return "", false
 	}
 	h.app.RememberProjectWorktree(r.Path, r.Worktree)
-	h.app.Chat.remember(r.Provider, r.Model, r.Mode, r.Thinking)
+	h.app.Chat.remember(r.Provider, r.Model, r.Mode, r.Thinking, h.app.agentOf(r.ProjectID))
 	h.launch(r, stay)
 	return r.Key, true
 }

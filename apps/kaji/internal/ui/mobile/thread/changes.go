@@ -101,7 +101,7 @@ func newPhoneChanges(cx *core.Scope, app *state.AppState) *phoneChanges {
 		chosen: core.NewSignal(cx, ""), reply: core.NewSignal(cx, ""), about: core.NewSignal(cx, diffEntry{}), picked: core.NewSignal(cx, diffEntry{}), discarding: sheet(), posting: sheet(), gitOp: workspace.DiffGitOp(app), view: &basediff.Ref{},
 	}
 	c.files = workspace.VisibleDiffFiles(cx, app, c.loads)
-	c.file = core.NewMemoFunc(cx, func() protocol.CheckoutDiffFile {
+	c.file = core.NewMemo(cx, func() protocol.CheckoutDiffFile {
 		files, at := c.files.Get(), app.SelectedDiffPath.Get()
 		if e := c.picked.Get(); e.path == at {
 			if i := findEntry(files, e); i >= 0 {
@@ -114,17 +114,28 @@ func newPhoneChanges(cx *core.Scope, app *state.AppState) *phoneChanges {
 			return files[0]
 		}
 		return protocol.CheckoutDiffFile{}
-	}, nil)
+	})
 	c.twice = core.NewMemoFunc(cx, func() map[string]bool {
-		staged, twice := map[string]bool{}, map[string]bool{}
-		for _, f := range c.files.Get() {
-			if f.Staged {
-				staged[f.Path] = true
+		files := c.files.Get()
+		var staged map[string]bool
+		for i := range files {
+			if files[i].Staged {
+				if staged == nil {
+					staged = make(map[string]bool, 8)
+				}
+				staged[files[i].Path] = true
 			}
 		}
-		for _, f := range c.files.Get() {
-			if !f.Staged && staged[f.Path] {
-				twice[f.Path] = true
+		if len(staged) == 0 {
+			return nil
+		}
+		var twice map[string]bool
+		for i := range files {
+			if !files[i].Staged && staged[files[i].Path] {
+				if twice == nil {
+					twice = make(map[string]bool, len(staged))
+				}
+				twice[files[i].Path] = true
 			}
 		}
 		return twice
@@ -275,9 +286,10 @@ func closing(open *core.Signal[bool], r phone.ActionRow) phone.ActionRow {
 
 // switchRow is a line of a sheet that is on or off.
 func switchRow(cx *core.Scope, id string, text func() string, on func() bool, set func(bool)) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(3, phone.Inset)}, Children: []core.Node{
+	flips := &core.Ref{}
+	return core.View{LabelFor: flips, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Symmetric(3, phone.Inset)}, Children: []core.Node{
 		phone.Label(text, phone.TypeLabel.Merge(phone.Grow), phone.ColorsOf(cx).Text, 2),
-		phone.Switch{TestID: id, Label: text, Checked: on, OnChange: set},
+		phone.Switch{Ref: flips, TestID: id, Label: text, Checked: on, OnChange: set},
 	}}
 }
 
@@ -285,9 +297,10 @@ func (c *phoneChanges) render(cx *core.Scope) core.Node {
 	type diffTotals struct{ additions, deletions int }
 	totals := core.NewMemo(cx, func() diffTotals {
 		var t diffTotals
-		for _, f := range c.files.Get() {
-			t.additions += f.Additions
-			t.deletions += f.Deletions
+		files := c.files.Get()
+		for i := range files {
+			t.additions += files[i].Additions
+			t.deletions += files[i].Deletions
 		}
 		return t
 	}).Get

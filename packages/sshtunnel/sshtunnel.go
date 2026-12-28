@@ -101,17 +101,30 @@ func (t Target) Normalize() (Target, error) {
 
 // connectOptions are the ssh options every connection to a host shares: non-interactive, trust-on-first-use host keys (a changed key still fails hard), no forwardings of the user's own. As nobody can answer ssh's question about an unknown key, ssh would refuse a new host without accept-new. A target with its own known hosts file is never trusted on first use, nor is one of AskingFirst.
 func (t Target) connectOptions(timeoutSeconds string) []string {
+	return t.appendConnectOptions(nil, timeoutSeconds, 0)
+}
+
+func (t Target) appendConnectOptions(opts []string, timeoutSeconds string, extraCap int) []string {
 	hostKeys := "accept-new"
 	if t.KnownHostsFile != "" || t.refuseNewKeys {
 		hostKeys = "yes"
 	}
-	opts := []string{
+	need := 9 + extraCap
+	if t.KnownHostsFile != "" {
+		need += 14
+	}
+	if cap(opts)-len(opts) < need {
+		grown := make([]string, len(opts), len(opts)+need)
+		copy(grown, opts)
+		opts = grown
+	}
+	opts = append(opts,
 		"-T",
 		"-o", "BatchMode=yes",
-		"-o", "ConnectTimeout=" + timeoutSeconds,
-		"-o", "StrictHostKeyChecking=" + hostKeys,
+		"-o", "ConnectTimeout="+timeoutSeconds,
+		"-o", "StrictHostKeyChecking="+hostKeys,
 		"-o", "ClearAllForwardings=yes",
-	}
+	)
 	if t.KnownHostsFile != "" {
 		opts = append(opts,
 			"-o", "UserKnownHostsFile="+quoteKeyPath(t.KnownHostsFile),
@@ -152,7 +165,12 @@ func (t Target) forwardArgs(connectSeconds int) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := append(t.connectOptions(strconv.Itoa(connectSeconds)), "-o", "ExitOnForwardFailure=yes")
+	extra := 5
+	if t.SSHPort != 0 {
+		extra += 2
+	}
+	args := t.appendConnectOptions(nil, strconv.Itoa(connectSeconds), extra)
+	args = append(args, "-o", "ExitOnForwardFailure=yes")
 	if t.SSHPort != 0 {
 		args = append(args, "-p", strconv.Itoa(t.SSHPort))
 	}

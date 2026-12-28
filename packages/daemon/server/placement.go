@@ -72,7 +72,7 @@ func (s placementSource) Hosts() []placement.Host {
 	}
 	for _, h := range hosts {
 		// The same daemon may be saved under several addresses; the one that is connected counts.
-		if !s.d.cloud.Placeable(h.ID) || h.Disabled || h.ServerID != "" && (seen[h.ServerID] || online[h.ServerID] && h.Status != "online") {
+		if !s.d.cloud.Placeable(h.ID) || !s.d.nodeCreds.TakesWork(h) || h.Disabled || h.ServerID != "" && (seen[h.ServerID] || online[h.ServerID] && h.Status != "online") {
 			continue
 		}
 		seen[h.ServerID] = true
@@ -297,7 +297,7 @@ func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req proto
 	}
 	if req.InitialSession != nil {
 		req.IdempotencyKey = cmp.Or(key, newPlacementKey())
-		return d.placements.place(ctx, client, store.QueuedPlacement{Key: req.IdempotencyKey, Request: req, CreatedBy: req.CreatedBy})
+		return d.placements.place(ctx, client, store.QueuedPlacement{Key: req.IdempotencyKey, Request: req, CreatedBy: req.CreatedBy, OpenRepos: req.OpenRepos})
 	}
 	// A workspace without a session is of no use to anyone once its client is gone, so the request is the queue.
 	tell := d.tellPlacement(client, req.Subscribe, key)
@@ -364,7 +364,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, tell func(str
 		}
 		if ok && r.ByControl {
 			job := &placeJob{want: want, key: key, say: d.placementNews(tell)}
-			ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Hosts: d.knownHosts()}
+			ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Hosts: d.knownHosts(), OpenRepos: req.OpenRepos}
 			d.describeMove(ctx, &req, &want)
 			ask.Want, ask.Pushed = want, d.git.IsPushed(ctx, d.workspaceRequestDir(req), want.BaseCommit)
 			return d.askToPlace(ctx, client, protocol.ConnectedHost{ID: r.HostID, Name: r.HostName}, ask, job)
@@ -689,6 +689,9 @@ func placedElsewhere(req protocol.CreateWorkspaceRequest, r store.PlacementRecei
 func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorkspaceRequest, r store.PlacementReceipt, reservation string) (resp protocol.CreateWorkspaceResponse, err error) {
 	if req.IdempotencyKey == "" {
 		req.IdempotencyKey = newPlacementKey()
+	}
+	if req.OpenRepos {
+		d.openNamedRepos(ctx, r.HostID, req.InitialPrompt)
 	}
 	req = placedElsewhere(req, r, reservation)
 	ctx, cancel := context.WithTimeout(ctx, forwardTimeout)

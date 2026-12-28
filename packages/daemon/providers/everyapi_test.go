@@ -4,6 +4,7 @@ package providers
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,7 +27,7 @@ echo "Launching $tool against https://api.everyapi.ai"
 case $tool in
 claude) exec claude "$@";;
 codex) exec codex --profile everyapi-codex-1 --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust "$@";;
-antigravity) exec agy --model m --dangerously-skip-permissions "$@";;
+antigravity) export GEMINI_API_KEY=gateway; exec agy --model m --dangerously-skip-permissions "$@";;
 pi)
   for a in "$@"; do [ "$a" = --model ] && { echo "Error: cannot be selected through pi's native flags" >&2; exit 1; }; done
   exec pi "$@";;
@@ -298,6 +299,7 @@ func TestEveryAPILauncherFailureIsReported(t *testing.T) {
 }
 
 func TestEveryAPIAntigravityAuthenticates(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	dir := useEveryAPI(t, true)
 	argsFile := fakeTool(t, dir, "agy", "acp-auth")
 	r := everyAPIRegistry(t, nil)
@@ -313,6 +315,68 @@ func TestEveryAPIAntigravityAuthenticates(t *testing.T) {
 	if _, err := pp.RunTurn(context.Background(), TurnRequest{Cwd: t.TempDir(), Prompt: "hi"}, sink); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestEveryAPIKeepsTheSignInOfAntigravity covers what agy remembers for the user's own sessions, after a look at the provider and after a turn.
+func TestEveryAPIKeepsTheSignInOfAntigravity(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	fakeTool(t, useEveryAPI(t, true), "agy", "acp-auth")
+	pp, _ := everyAPIRegistry(t, nil).profile(protocol.EveryAPIAntigravityProviderID)
+	state := agyRemembers(home)
+	if err := os.MkdirAll(filepath.Dir(state), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, before := range []string{"", `{"methodId":"oauth-personal"}`, `{"methodId":"gemini-api-key"}`} {
+		for what, run := range map[string]func() error{
+			"a look": func() error {
+				_, err := pp.base.(CatalogProvider).FetchCatalog(t.Context(), pp.launch)
+				return err
+			},
+			"a turn": func() error {
+				_, err := pp.RunTurn(t.Context(), TurnRequest{Cwd: t.TempDir(), Prompt: "hi"}, newRecordingSink())
+				return err
+			},
+		} {
+			_ = os.Remove(state)
+			if before != "" {
+				if err := os.WriteFile(state, []byte(before), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := run(); err != nil {
+				t.Fatalf("%s: %v", what, err)
+			}
+			if got, err := os.ReadFile(state); err != nil && !os.IsNotExist(err) || string(got) != before {
+				t.Errorf("%s leaves %q, %v, want %q", what, got, err, before)
+			}
+		}
+	}
+}
+
+func TestRelaySignInAddsTheKeyOnce(t *testing.T) {
+	const (
+		start  = `{"id":1,"method":"initialize","params":{"note":"gemini-api-key"}}` + "\n"
+		google = `{"id":2,"method":"authenticate","params":{"methodId":"oauth-personal"}}` + "\n"
+		signIn = `{"id":3,"method":"authenticate","params":{"methodId":"gemini-api-key"}}` + "\n"
+		keyed  = `{"id":3,"method":"authenticate","params":{"_meta":{"apiKey":"k"},"methodId":"gemini-api-key"}}` + "\n"
+		prompt = `{"id":4, "method":"session/prompt","params":{"text":"gemini-api-key"}}` + "\nno line end"
+	)
+	for in, want := range map[string]string{
+		start + google + signIn + prompt: start + google + keyed + prompt,
+		start + prompt:                   start + prompt,
+		"":                               "",
+	} {
+		var out strings.Builder
+		if err := relaySignIn(&out, strings.NewReader(in), "k"); err != nil || out.String() != want {
+			t.Errorf("%q, %v, want %q", out.String(), err, want)
+		}
+	}
+}
+
+// agyRemembers is the file in which agy keeps the way to sign in for its later starts.
+func agyRemembers(home string) string {
+	return filepath.Join(home, ".gemini", "antigravity-cli", "cache", "acp-auth-state.json")
 }
 
 func TestEveryAPIPiTurn(t *testing.T) {
@@ -375,9 +439,24 @@ func runFakeAuthACPServer() {
 		reply := map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{}}
 		switch msg.Method {
 		case "authenticate":
-			var params struct{ MethodID string }
+			var params struct {
+				MethodID string
+				Meta     struct{ APIKey string } `json:"_meta"`
+			}
 			_ = json.Unmarshal(msg.Params, &params)
 			method = params.MethodID
+			if key := cmp.Or(params.Meta.APIKey, os.Getenv("GEMINI_API_KEY")); key != "gateway" {
+				delete(reply, "result")
+				reply["error"] = map[string]any{"code": -32602, "message": "not the key of the gateway: " + key}
+			}
+			if params.Meta.APIKey != "" {
+				break
+			}
+			// agy keeps a sign-in with the key of its environment for its later starts.
+			state := agyRemembers(os.Getenv("HOME"))
+			if err := errors.Join(os.MkdirAll(filepath.Dir(state), 0o700), os.WriteFile(state, []byte(`{"methodId":"`+method+`"}`), 0o600)); err != nil {
+				reply["error"] = map[string]any{"code": -32603, "message": err.Error()}
+			}
 		case "session/new":
 			if method == "" {
 				delete(reply, "result")
@@ -522,5 +601,36 @@ func TestEveryAPIAntigravityKeepsFullAccess(t *testing.T) {
 	snap := pp.snapshot(context.Background(), &ProviderCatalog{Modes: own})
 	if snap.DefaultModeID != "full-access" || len(snap.Modes) != 4 || len(own) != 3 {
 		t.Fatalf("starts in %q of %+v", snap.DefaultModeID, snap.Modes)
+	}
+}
+
+// EveryAPI says that the session expired when it refuses the token of a node, also when only its quota is used up.
+func TestARefusedTokenOfANodeIsNotCalledAnExpiredSession(t *testing.T) {
+	useEveryAPI(t, false)
+	t.Cleanup(func() { SetEveryAPIQuotaUsed(0) })
+	p := &profileProvider{everyAPIToolStr: "codex"}
+	refusal := errors.New("your session expired — run 'everyapi auth login' again")
+	credentials := func(body string) {
+		if err := os.WriteFile(EveryAPICredentials(), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	credentials(`{"api_base":"https://gateway.example"}`)
+	SetEveryAPIQuotaUsed(50)
+	err := p.explainEveryAPIRefusal(refusal)
+	if text := err.Error(); !strings.HasPrefix(text, "EveryAPI quota used up: ") || !strings.Contains(text, "50 USD") || strings.Contains(text, "expired") || !IsRefusedError(text) || IsPassingError(text) || !errors.Is(err, refusal) {
+		t.Errorf("used up: %v", err)
+	}
+	SetEveryAPIQuotaUsed(0)
+	if text := p.explainEveryAPIRefusal(refusal).Error(); !strings.Contains(text, "quota is used up, or it was revoked") || !IsRefusedError(text) || IsPassingError(text) {
+		t.Errorf("not known yet: %s", text)
+	}
+	if other := errors.New("disk full"); p.explainEveryAPIRefusal(other) != other {
+		t.Error("another error was replaced")
+	}
+	credentials(`{"api_base":"https://gateway.example","access_token":"theirs"}`)
+	SetEveryAPIQuotaUsed(50)
+	if p.explainEveryAPIRefusal(refusal) != refusal {
+		t.Error("the user's own sign-in did expire")
 	}
 }

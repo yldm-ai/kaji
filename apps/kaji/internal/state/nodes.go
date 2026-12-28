@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,6 +37,8 @@ const nodesTimeout = 8 * time.Second
 type Node struct {
 	ID, Name, ServerID string
 	Hub                bool
+	// Through is RemoteHost.Through of a Hub.
+	Through string
 	// Control marks the control computer of the active daemon's fleet.
 	Control bool
 	Phase   NodePhase
@@ -169,7 +172,7 @@ func (n *NodesState) remoteReachable(id string) bool {
 	return ok && h.Status != RemoteOffline
 }
 
-// List is every daemon once, the saved hosts first and then those the active daemon links to (tracked).
+// List is every daemon once, the saved hosts first, then the active one if it is not saved and those it links to (tracked).
 func (n *NodesState) List() []Node {
 	s := n.app
 	readings, placement, clusters := n.readings.Get(), n.placement.Get(), n.clusters.answers.Get()
@@ -179,7 +182,10 @@ func (n *NodesState) List() []Node {
 	info := s.ServerInfo.Get()
 	conn := s.ConnStatus.Get()
 	hosts := s.Hosts.Get()
-	hubs := s.HubHosts.Get()
+	if unsaved := s.unsavedHosts(); len(unsaved) > 0 {
+		hosts = append(slices.Clone(hosts), unsaved...)
+	}
+	hubs := s.linkedHosts()
 	out := make([]Node, 0, len(hosts)+len(hubs))
 	var seen map[string]bool
 	if len(hubs) > 0 {
@@ -196,7 +202,9 @@ func (n *NodesState) List() []Node {
 			node.Status, node.Machine, node.NeedsUpdate = r.status, r.machine, r.outdated
 			node.CPU, node.Memory, node.Load = r.cpu, r.memory, r.load
 			var manage bool
-			if node.Hub || node.ID == active {
+			if node.Through != "" {
+				manage = n.canManageRemote(node.Through)
+			} else if node.Hub || node.ID == active {
 				manage = activeCanManage
 			} else if hasBG {
 				manage = n.canManageRemote(node.ID)
@@ -252,7 +260,7 @@ func (n *NodesState) List() []Node {
 		if h.Status == "error" {
 			f.linkError = cmp.Or(h.Error, h.Status)
 		}
-		add(Node{ID: h.ID, Name: cmp.Or(h.Name, h.ID), ServerID: h.ServerID, Hub: true, Version: h.Version}, f)
+		add(Node{ID: h.ID, Name: cmp.Or(h.Name, h.ID), ServerID: h.ServerID, Hub: true, Through: h.through, Version: h.Version}, f)
 	}
 	markBehind(out, localdaemon.BundledVersion())
 	for i := range hosts {
@@ -363,7 +371,7 @@ func (n *NodesState) caller(node Node) nodeCall {
 	}
 	reachable := false
 	if node.Hub {
-		for _, h := range s.HubHosts.GetUntracked() {
+		for _, h := range core.Untracked(s.Scope, s.linkedHosts) {
 			reachable = reachable || h.ID == node.ID && h.Status == "online"
 		}
 	} else {
@@ -372,7 +380,7 @@ func (n *NodesState) caller(node Node) nodeCall {
 	if !reachable {
 		return nil
 	}
-	h := RemoteHost{ID: node.ID, Hub: node.Hub}
+	h := RemoteHost{ID: node.ID, Hub: node.Hub, Through: node.Through}
 	return func(ctx context.Context, msgType string, req, out any) error {
 		return s.callRemoteHost(ctx, h, msgType, req, out)
 	}

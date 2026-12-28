@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -104,16 +105,70 @@ func (s *Service) chooseModel(ctx context.Context, conn protocol.BotConnector, w
 
 func modelName(m protocol.AgentModelDefinition) string { return cmp.Or(m.Label, m.ID) }
 
+func isASCIIOnly(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func asciiLowerByte(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
+
+func containsASCIILower(s, lowerNeedle string) bool {
+	m := len(lowerNeedle)
+	if m == 0 {
+		return true
+	}
+	if len(s) < m {
+		return false
+	}
+	first := lowerNeedle[0]
+	limit := len(s) - m
+	for i := 0; i <= limit; i++ {
+		if asciiLowerByte(s[i]) != first {
+			continue
+		}
+		match := true
+		for j := 1; j < m; j++ {
+			if asciiLowerByte(s[i+j]) != lowerNeedle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
 // findModels is the model with this name, or all whose name or ID contains it.
 func findModels(models []protocol.AgentModelDefinition, name string) []protocol.AgentModelDefinition {
-	name = strings.ToLower(name)
+	lowerName := strings.ToLower(name)
+	asciiNeedle := isASCIIOnly(lowerName)
 	var part []protocol.AgentModelDefinition
-	for _, m := range models {
-		id, label := strings.ToLower(m.ID), strings.ToLower(m.Label)
-		if name == id || name == label || slices.ContainsFunc(m.Aliases, func(a string) bool { return strings.EqualFold(a, name) }) {
+	for i := range models {
+		m := models[i]
+		if strings.EqualFold(m.ID, lowerName) || strings.EqualFold(m.Label, lowerName) {
 			return []protocol.AgentModelDefinition{m}
 		}
-		if strings.Contains(id, name) || strings.Contains(label, name) {
+		for _, a := range m.Aliases {
+			if strings.EqualFold(a, lowerName) {
+				return []protocol.AgentModelDefinition{m}
+			}
+		}
+		if asciiNeedle {
+			if containsASCIILower(m.ID, lowerName) || containsASCIILower(m.Label, lowerName) {
+				part = append(part, m)
+			}
+		} else if strings.Contains(strings.ToLower(m.ID), lowerName) || strings.Contains(strings.ToLower(m.Label), lowerName) {
 			part = append(part, m)
 		}
 	}
@@ -159,7 +214,7 @@ func (s *Service) continueThread(conn protocol.BotConnector, conversation, addre
 	if err != nil {
 		return "This is not possible right now."
 	}
-	setup, err := s.chatSetup(address, b)
+	setup, err := s.chatSetup(address, "", b)
 	if err != nil {
 		return "This is not possible right now."
 	}
@@ -211,9 +266,16 @@ func (s *Service) continueThread(conn protocol.BotConnector, conversation, addre
 // chatTopic is how a message begins, as the name of the conversation that it starts.
 func chatTopic(text string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	r := []rune(strings.TrimSpace(line))
-	if len(r) > chatTopicLimit {
-		return strings.TrimSpace(string(r[:chatTopicLimit])) + "…"
+	line = strings.TrimSpace(line)
+	if len(line) <= chatTopicLimit {
+		return line
 	}
-	return string(r)
+	count := 0
+	for i := range line {
+		if count == chatTopicLimit {
+			return strings.TrimSpace(line[:i]) + "…"
+		}
+		count++
+	}
+	return line
 }

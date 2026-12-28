@@ -112,7 +112,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						OnLinkPress:     func(e textview.LinkPressEvent) { reviewdata.OpenReplyLink(app, core.Untracked(cx, sessionID), e.URL) },
 						LinkMenu:        ReplyLinkMenu(cx, app, sessionID),
 						RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
-							return reviewdata.ReplyImage(cx, app, sessionID(), img)
+							return replyPicture(cx, app, sessionID, img)
 						},
 						OnImagePress: func(img textview.Image) { reviewdata.OpenReplyImage(app, core.Untracked(cx, sessionID), img) },
 						Extensions:   []textview.Extension{reviewdata.RedactedExtension},
@@ -135,12 +135,12 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 								func(cx *core.Scope, item func() string, _ func() int) core.Node {
 									path := item()
 									reference := func() chatview.Link { return reviewdata.ReplyFile(app, sessionID(), path) }
-									return referenceMenu(cx, app, reference, core.View{
+									return referenceMenu(app, reference, core.View{
 										Desktop: app.DragOut(func() string { return reference().Path }),
 										Children: []core.Node{motion.Action{
 											TestID:  "reply-file-" + path,
 											Text:    path,
-											Icon:    lucide.FileCode,
+											Icon:    FileLinkIcon(path),
 											Variant: ui.ButtonOutline,
 											Size:    ui.SizeSmall,
 											OnPress: func() { app.OpenFileReference(core.Untracked(cx, reference)) },

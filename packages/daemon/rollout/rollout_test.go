@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,11 +26,14 @@ type fakeNode struct {
 	id      string
 	results []Result
 	calls   []string
+	// watched says for each call whether the node was to watch a build that it runs already.
+	watched []bool
 }
 
 func (n *fakeNode) ID() string   { return n.id }
 func (n *fakeNode) Name() string { return n.id }
-func (n *fakeNode) Roll(_ context.Context, b Build, retry bool) Result {
+func (n *fakeNode) Roll(_ context.Context, b Build, retry, watch bool) Result {
+	n.watched = append(n.watched, watch)
 	call := b.Commit
 	if retry {
 		call += " new"
@@ -111,7 +116,7 @@ type parallelNode struct {
 
 func (n *parallelNode) ID() string   { return n.id }
 func (n *parallelNode) Name() string { return n.id }
-func (n *parallelNode) Roll(ctx context.Context, b Build, _ bool) Result {
+func (n *parallelNode) Roll(ctx context.Context, b Build, _, _ bool) Result {
 	active := n.active.Add(1)
 	for {
 		max := n.max.Load()
@@ -134,7 +139,7 @@ type slowNode struct {
 	roll func()
 }
 
-func (n *slowNode) Roll(_ context.Context, b Build, _ bool) Result {
+func (n *slowNode) Roll(_ context.Context, b Build, _, _ bool) Result {
 	n.roll()
 	return Result{Outcome: Rolled, Version: b.Version}
 }
@@ -186,20 +191,14 @@ func TestTheNextBuildRunsBesideARollout(t *testing.T) {
 	}
 }
 
-func TestRollUsesBoundedParallelism(t *testing.T) {
-	gate := make(chan struct{})
+func TestRollKeepsCanaryThenOffersRemainingNodes(t *testing.T) {
+	canaryGate, batchGate := make(chan struct{}), make(chan struct{})
 	var active, maximum atomic.Int32
 	nodes := make([]Node, 9)
-	for i := range nodes {
-		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: gate}
+	nodes[0] = &parallelNode{id: "0", active: &active, max: &maximum, gate: canaryGate}
+	for i := 1; i < len(nodes); i++ {
+		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: batchGate}
 	}
-	// The first node gets the build before any other.
-	nodes[0] = &slowNode{roll: func() {
-		time.Sleep(20 * time.Millisecond)
-		if n := maximum.Load(); n != 0 {
-			t.Errorf("%d nodes rolled beside the first one", n)
-		}
-	}}
 	f := &fixture{head: "c1", nodes: nodes}
 	r := f.runner(t, t.TempDir())
 	finished := make(chan Rollout, 1)
@@ -211,25 +210,160 @@ func TestRollUsesBoundedParallelism(t *testing.T) {
 		finished <- ro
 	}()
 	deadline := time.After(time.Second)
-	for maximum.Load() < rolloutParallelism {
+	for maximum.Load() < 1 {
 		select {
 		case <-deadline:
-			t.Fatal("rollout did not start the concurrency cap")
+			t.Fatal("rollout did not offer the canary host first")
 		default:
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if got := active.Load(); got > rolloutParallelism {
-		t.Fatalf("active nodes = %d, cap = %d", got, rolloutParallelism)
+	if got := active.Load(); got != 1 {
+		t.Fatalf("active canary hosts = %d", got)
 	}
-	close(gate)
+	close(canaryGate)
+	for maximum.Load() < int32(len(nodes)-1) {
+		select {
+		case <-deadline:
+			t.Fatal("rollout did not offer the remaining hosts in one batch")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if got := active.Load(); got != int32(len(nodes)-1) {
+		t.Fatalf("active batch hosts = %d, hosts = %d", got, len(nodes)-1)
+	}
+	close(batchGate)
 	select {
 	case <-finished:
 	case <-time.After(time.Second):
 		t.Fatal("rollout did not finish")
 	}
-	if got := maximum.Load(); got != rolloutParallelism {
-		t.Fatalf("maximum active nodes = %d, cap = %d", got, rolloutParallelism)
+	if got := maximum.Load(); got != int32(len(nodes)-1) {
+		t.Fatalf("maximum active batch nodes = %d, hosts = %d", got, len(nodes)-1)
+	}
+}
+
+func TestFailedCanaryDoesNotReachBatch(t *testing.T) {
+	canary := &fakeNode{id: "canary", results: []Result{{Outcome: Failed, Detail: "crashed"}}}
+	other := &fakeNode{id: "other", results: []Result{{Outcome: Rolled, Version: "new"}}}
+	f := &fixture{head: "c1", nodes: []Node{canary, other}}
+	ro, err := f.runner(t, t.TempDir()).Now(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ro.Phase != PhaseFailed || len(canary.calls) != 1 || len(other.calls) != 0 {
+		t.Fatalf("rollout %+v, canary calls %v, other calls %v", ro, canary.calls, other.calls)
+	}
+}
+
+// A node that is busy, takes no builds or runs something newer proves nothing, so the next one gets the build alone, and a build that is bad everywhere reaches no other.
+func TestOnlyAProvenBuildReachesAllNodes(t *testing.T) {
+	node := func(id string, results ...Result) *fakeNode { return &fakeNode{id: id, results: results} }
+	busy, off, newer := node("busy", Result{Outcome: Waiting}), node("off", Result{Outcome: Skipped}), node("newer", Result{Outcome: Current, Version: "v-c9"})
+	bad := node("bad", Result{Outcome: Failed, Detail: "crashed"})
+	others := []*fakeNode{rolled(), rolled()}
+	f := &fixture{head: "c1", nodes: []Node{busy, off, newer, bad, others[0], others[1]}}
+	dir := t.TempDir()
+	ro, err := f.runner(t, dir).Now(t.Context())
+	if err != nil || ro.Phase != PhaseFailed || !strings.Contains(ro.Error, "bad: crashed") || len(ro.Nodes) != 4 {
+		t.Fatalf("rollout %+v, %v", ro, err)
+	}
+	for _, n := range others {
+		if len(n.calls) != 0 {
+			t.Fatalf("a node got the bad build: %v", n.calls)
+		}
+	}
+
+	// Nobody can prove the build: it waits, and says so once.
+	f.nodes = []Node{busy, off, newer}
+	r := f.runner(t, dir)
+	var logged []string
+	r.Log = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+	if ro, err = r.Now(t.Context()); err != nil || ro.Phase != PhaseWaiting || ro.Trial != nil {
+		t.Fatalf("rollout %+v, %v", ro, err)
+	}
+	for range 2 {
+		if err := r.resume(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unproven := slices.DeleteFunc(logged, func(line string) bool { return !strings.Contains(line, "no computer has run v-c1") })
+	if len(unproven) != 1 {
+		t.Fatalf("logged %q", logged)
+	}
+}
+
+// interrupted is a node whose watch does not end before the service is stopped.
+type interrupted struct {
+	fakeNode
+	stop context.CancelFunc
+}
+
+func (n *interrupted) Roll(ctx context.Context, b Build, retry, watch bool) Result {
+	n.fakeNode.Roll(ctx, b, retry, watch)
+	n.stop()
+	return Result{Outcome: Failed, Detail: "context canceled"}
+}
+
+// A service that is stopped while it watches the first node goes on with it: that one is watched again and alone, although it runs the build already.
+func TestRestartGoesOnWatchingTheFirstNode(t *testing.T) {
+	dir := t.TempDir()
+	busy := &fakeNode{id: "busy", results: []Result{{Outcome: Waiting}, {Outcome: Rolled, Version: "v-c1"}}}
+	ctx, stop := context.WithCancel(t.Context())
+	first := &interrupted{fakeNode: fakeNode{id: "first", results: []Result{{}}}, stop: stop}
+	other := rolled()
+	other.id = "other"
+	f := &fixture{head: "c1", nodes: []Node{busy, first, other}}
+	if _, err := f.runner(t, dir).Now(ctx); err == nil {
+		t.Fatal("the service was not stopped")
+	}
+	if trial := state(t, dir).Rollout.Trial; trial == nil || *trial != (Trial{Node: "first", Version: "v-c1"}) {
+		t.Fatalf("trial %+v", trial)
+	}
+
+	// Now it turns out to be bad.
+	bad := &fakeNode{id: "first", results: []Result{{Outcome: Failed, Detail: "crashed"}}}
+	f.nodes = []Node{busy, bad, other}
+	resume := func() Rollout {
+		t.Helper()
+		r := f.runner(t, dir)
+		r.state = state(t, dir)
+		if err := r.resume(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return *state(t, dir).Rollout
+	}
+	saved, err := os.ReadFile(statePath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ro := resume(); ro.Phase != PhaseFailed || fmt.Sprint(bad.watched) != "[true]" || len(busy.calls) != 1 || len(other.calls) != 0 {
+		t.Fatalf("rollout %+v, first %v, busy %v, other %v", ro, bad.watched, busy.calls, other.calls)
+	}
+
+	// It is good, and nobody else is watched.
+	if err := os.WriteFile(statePath(dir), saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	good := &fakeNode{id: "first", results: []Result{{Outcome: Current, Version: "v-c1"}}}
+	f.nodes = []Node{busy, good, other}
+	if ro := resume(); ro.Phase != PhaseDone || ro.Trial == nil || !ro.Trial.Passed || fmt.Sprint(good.watched, other.watched) != "[true] [false]" {
+		t.Fatalf("rollout %+v, first %v, other %v", ro, good.watched, other.watched)
+	}
+	// The next look at the nodes watches none again.
+	if resume(); fmt.Sprint(good.watched) != "[true false]" {
+		t.Fatalf("first %v", good.watched)
+	}
+
+	// The state of a version that did not keep the trial proves nothing.
+	st := state(t, dir)
+	st.Rollout.Trial, st.Rollout.Phase = nil, PhaseRolling
+	if err := devrelease.WriteJSON(statePath(dir), st); err != nil {
+		t.Fatal(err)
+	}
+	if resume(); fmt.Sprint(good.watched) != "[true false false]" || fmt.Sprint(busy.watched[len(busy.watched)-1]) != "true" {
+		t.Fatalf("first %v, busy %v", good.watched, busy.watched)
 	}
 }
 
@@ -270,6 +404,99 @@ func TestWatchDoesNotWaitForeverWhileMergesKeepComing(t *testing.T) {
 		if len(f.builds) != 1 || f.builtAt[0] < 10*time.Minute || f.builtAt[0] > 11*time.Minute {
 			t.Fatalf("built %v at %v", f.builds, f.builtAt)
 		}
+	})
+}
+
+func TestWatchDefaultsRollOutImmediatelyUnderContinuousMerges(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		f := &fixture{head: "c0", nodes: []Node{rolled()}, start: time.Now()}
+		r := f.runner(t, dir)
+		r.Poll, r.Quiet, r.Limit = DefaultPoll, DefaultQuiet, DefaultLimit
+		var logs []string
+		r.Log = func(format string, args ...any) {
+			logs = append(logs, fmt.Sprintf(format, args...))
+		}
+		watchWith(t, r, func() {
+			pause(time.Second)
+			for i := range 10 {
+				f.head = fmt.Sprintf("m%d", i)
+				pause(45 * time.Second)
+			}
+		})
+		if len(f.builds) < 2 {
+			t.Fatalf("expected immediate rollouts under continuous merges, built %v at %v", f.builds, f.builtAt)
+		}
+		if f.builtAt[0] > DefaultPoll+time.Second {
+			t.Fatalf("first merge waited %v before building (poll=%v)", f.builtAt[0], DefaultPoll)
+		}
+		for _, line := range logs {
+			if strings.Contains(line, "waiting for more") {
+				t.Fatalf("unexpected waiting log with default immediate rollout: %q", line)
+			}
+		}
+	})
+}
+
+func TestWatchDoesNotDoubleWaitForPreparedBuildOrResetCapAfterRoll(t *testing.T) {
+	t.Run("prepared build rolls out without a second quiet wait", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			dir := t.TempDir()
+			f := &fixture{head: "c0", start: time.Now()}
+			r := f.runner(t, dir)
+			r.Check = 24 * time.Hour
+			var rolled []string
+			var rolledAt []time.Duration
+			f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() {
+				rolled = append(rolled, state(t, dir).Rollout.Commit)
+				rolledAt = append(rolledAt, time.Since(f.start))
+				pause(5 * time.Minute)
+			}}}
+			watchWith(t, r, func() {
+				pause(time.Second)
+				f.head = "c1"
+				pause(2*time.Minute + 30*time.Second)
+				f.head = "c2"
+				// c1 started rolling around 2m10s and finishes at 7m10s. c2 is built during c1's roll and should start rolling right after 7m10s without waiting another 2m quiet period.
+				pause(6 * time.Minute)
+			})
+			if fmt.Sprint(rolled) != "[c1 c2]" {
+				t.Fatalf("rolled %v at %v", rolled, rolledAt)
+			}
+			if gap := rolledAt[1] - rolledAt[0]; gap > 5*time.Minute+30*time.Second {
+				t.Fatalf("prepared build waited extra debounce: c1 at %v, c2 at %v (gap %v)", rolledAt[0], rolledAt[1], gap)
+			}
+		})
+	})
+
+	t.Run("continuous merges during roll keep their original max-wait clock", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			dir := t.TempDir()
+			f := &fixture{head: "c0", start: time.Now()}
+			f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() { pause(3 * time.Minute) }}}
+			r := f.runner(t, dir)
+			r.Quiet = 2 * time.Minute
+			r.Limit = 4 * time.Minute
+			r.Check = 24 * time.Hour
+			watchWith(t, r, func() {
+				pause(time.Second)
+				f.head = "c1"
+				// Wait for c1 to start rolling (~2m10s).
+				pause(2*time.Minute + 20*time.Second)
+				// Keep merging every minute during c1's 3m roll and after it finishes;
+				// the first post-c1 merge arrives at ~2m21s, so with Limit=4m the second build must start by ~6m30s, not ~9m10s.
+				for i := range 5 {
+					f.head = fmt.Sprintf("m%d", i)
+					pause(time.Minute)
+				}
+			})
+			if len(f.builds) < 2 {
+				t.Fatalf("expected second build within max-wait cap, built %v at %v", f.builds, f.builtAt)
+			}
+			if f.builtAt[1] > 7*time.Minute {
+				t.Fatalf("max-wait cap reset after roll finished: built %v at %v", f.builds, f.builtAt)
+			}
+		})
 	})
 }
 
@@ -340,6 +567,99 @@ func TestBusyNodeIsTriedAgain(t *testing.T) {
 			t.Fatalf("calls %q", busy.calls)
 		}
 	})
+}
+
+// While the disk is short, a host still gets the build that is there already, and the next one is of the newest commit.
+func TestAShortDiskHoldsOnlyTheNextBuildBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		busy := &fakeNode{id: "busy", results: []Result{{Outcome: Waiting}}}
+		other := rolled()
+		other.id = "other"
+		f := &fixture{head: "c0", nodes: []Node{busy, other}, start: time.Now()}
+		short, logged := false, []string{}
+		room := func(_ context.Context, commit string) error {
+			handoff.Lock()
+			defer handoff.Unlock()
+			if short && !slices.Contains(f.builds, commit) {
+				return errors.New("no room")
+			}
+			return nil
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		r := f.runner(t, dir)
+		r.Room = room
+		r.Log = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+		build := r.Build
+		r.Build = func(ctx context.Context, commit string) (Build, error) {
+			// A Source waits here.
+			for room(ctx, commit) != nil {
+				select {
+				case <-ctx.Done():
+					return Build{}, ctx.Err()
+				case <-time.After(spacePoll):
+				}
+			}
+			return build(ctx, commit)
+		}
+		done := make(chan error, 1)
+		go func() { done <- r.Watch(ctx) }()
+		set := func(head string, full bool, d time.Duration) {
+			handoff.Lock()
+			f.head, short = head, full
+			handoff.Unlock()
+			pause(d)
+		}
+		set("c0", false, time.Second)
+		set("c1", false, 3*time.Minute)
+		if ro := state(t, dir).Rollout; ro.Phase != PhaseWaiting || ro.Commit != "c1" {
+			t.Fatalf("rollout %+v", ro)
+		}
+		set("c2", true, 10*time.Minute)
+		busy.results = []Result{{Outcome: Rolled, Version: "v-c1"}, {Outcome: Current, Version: "v-c1"}}
+		pause(3 * time.Minute)
+		if st := state(t, dir); st.Rollout.Commit != "c1" || st.Rollout.Phase != PhaseDone || st.Pending == nil || st.Pending.Commit != "c2" {
+			t.Errorf("the busy host did not get the build that is there: %+v, pending %+v", st.Rollout, st.Pending)
+		}
+		// Somebody asks for the newest commit, which is noticed although it cannot be built yet.
+		set("c3", true, time.Minute)
+		if err := Request(dir); err != nil {
+			t.Fatal(err)
+		}
+		pause(time.Minute)
+		if _, err := os.Stat(requestPath(dir)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the request was not noticed: %v", err)
+		}
+		set("c3", false, time.Minute)
+		if st := state(t, dir); fmt.Sprint(f.builds) != "[c1 c3]" || st.Rollout.Commit != "c3" || st.Rollout.Phase != PhaseDone || st.Pending != nil {
+			t.Errorf("built %v, rollout %+v, pending %+v", f.builds, st.Rollout, st.Pending)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if text := strings.Join(logged, "\n"); strings.Count(text, " waits: no room") != 1 || strings.Count(text, "has room for c3 again") != 1 {
+			t.Errorf("logged %s", text)
+		}
+	})
+}
+
+// A build whose upload failed reaches no host while the disk is short either.
+func TestAShortDiskDoesNotPassOverTheUpload(t *testing.T) {
+	dir, node := t.TempDir(), rolled()
+	now := time.Now()
+	f := &fixture{head: "c2", nodes: []Node{node}}
+	r := f.runner(t, dir)
+	r.Room = func(_ context.Context, commit string) error {
+		if commit == "c2" {
+			return errors.New("no room")
+		}
+		return nil
+	}
+	r.state = State{Head: "c2", Pending: &Pending{Commit: "c2", Since: now.Add(-time.Hour), Changed: now.Add(-time.Hour)}, Rollout: &Rollout{Commit: "c1", Phase: PhaseUploading}}
+	if err := r.step(t.Context()); err != nil || len(node.calls) != 0 {
+		t.Fatalf("%v, calls %v", err, node.calls)
+	}
 }
 
 func TestFinishedRolloutIsChecked(t *testing.T) {
@@ -419,7 +739,7 @@ func TestNodesSkipHostsThatTakeNoBuild(t *testing.T) {
 		t.Fatalf("nodes %+v", nodes)
 	}
 	for _, n := range nodes[1:3] {
-		if r := n.Roll(t.Context(), Build{}, true); r.Outcome != Skipped || r.Detail == "" {
+		if r := n.Roll(t.Context(), Build{}, true, true); r.Outcome != Skipped || r.Detail == "" {
 			t.Errorf("%s: %+v", n.Name(), r)
 		}
 	}
@@ -458,4 +778,56 @@ func pause(d time.Duration) {
 	handoff.Unlock() //nolint:staticcheck // only the order counts
 	time.Sleep(d)
 	synctest.Wait()
+}
+
+// testBuild is a build of commit whose binaries are shell scripts.
+func testBuild(t *testing.T, commit string) Build {
+	t.Helper()
+	b := Build{Commit: commit, Version: "0.2.0.1-dev.1", Binaries: map[string]devrelease.PlatformBinary{}}
+	dir := t.TempDir()
+	for _, platform := range protocol.RolloutPlatforms {
+		path := filepath.Join(dir, fileName(platform))
+		content := "#!/bin/sh\necho \"" + commit[:12] + " " + platform + " $3\"\n"
+		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		sum, err := devrelease.Digest(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Binaries[platform] = devrelease.PlatformBinary{Path: path, SHA256: sum, Size: int64(len(content))}
+	}
+	return b
+}
+
+func commit(i int) string { return fmt.Sprintf("%012x%028x", 0xabc000+i, 0) }
+
+// fakeTarget fails as long as err is set.
+type fakeTarget struct {
+	err     error
+	uploads int
+}
+
+func (*fakeTarget) String() string { return "the shelf" }
+func (f *fakeTarget) Upload(context.Context, Build) error {
+	f.uploads++
+	return f.err
+}
+func (*fakeTarget) Link(context.Context, Build, string) (string, error) { return "", nil }
+func (*fakeTarget) Prune(context.Context, Build) error                  { return errors.New("no permission") }
+
+// promoter is a target that counts promotions, and fails the first times.
+type promoter struct {
+	fakeTarget
+	failures, calls int
+}
+
+func (p *promoter) Complete(_ context.Context, b Build) (Build, error) { return b, nil }
+
+func (p *promoter) Promote(context.Context, Build) error {
+	p.calls++
+	if p.calls <= p.failures {
+		return errors.New("offline")
+	}
+	return nil
 }

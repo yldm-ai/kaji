@@ -26,7 +26,7 @@ func workspacePanels(cx *core.Scope, app *state.AppState, body core.Node) core.N
 			{TestID: "terminal-dock", MinSize: 130, MaxSize: 520, Size: sh.TerminalHeight.Get, OnResize: sh.TerminalHeight.Set, Visible: app.DockVisible,
 				Style: core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				Children: []core.Node{core.Show{When: app.DockVisible, Then: func(cx *core.Scope) core.Node {
-					return terminalPane(cx, app, true)
+					return windowPart(&sh.Parts.Terminals.View, terminalPane(cx, app, true))
 				}}},
 			},
 		},
@@ -115,6 +115,14 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 			}
 		}
 	}
+	rename := func() {
+		if d := app.TerminalDesk.GetUntracked(); d != nil {
+			if t, ok := d.Focused(); ok {
+				renameID.Set(t.ID)
+				renameDraft.Set(t.Title)
+			}
+		}
+	}
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-terminal",
@@ -144,12 +152,20 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 								Children: []core.Node{
 									core.EachFunc(func() []state.TerminalTab { return terminalTabs(app) }, terminalTabKey, equalTerminalTab,
 										func(cx *core.Scope, item func() state.TerminalTab, _ func() int) core.Node {
-											return motion.Button{
+											closeTab := func() {
+												if d := app.TerminalDesk.GetUntracked(); d != nil {
+													d.CloseTab(core.Untracked(cx, item).ID)
+												}
+											}
+											return core.View{OnAuxClick: middleCloses(closeTab), Children: []core.Node{motion.Button{
 												TestID:    "terminal-tab-" + terminalTabKey(core.Untracked(cx, item)),
 												LabelFunc: func() string { return item().Title },
-												OnPress: func(core.PressEvent) {
+												OnPress: func(e core.PressEvent) {
 													if d := app.TerminalDesk.GetUntracked(); d != nil {
 														d.SelectTab(core.Untracked(cx, item).ID)
+														if e.Clicks == 2 {
+															rename()
+														}
 													}
 												},
 												Style: core.Style{
@@ -173,7 +189,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 													theme.Icon(lucide.Terminal, 12, theme.Inherited),
 													core.Text{ContentFunc: func() string { return item().Title }, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(200), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
 												},
-											}
+											}}}
 										}),
 									motion.IconButton{
 										TestID:    "btn-new-terminal",
@@ -234,14 +250,7 @@ func terminalPane(cx *core.Scope, app *state.AppState, dock bool) core.Node {
 											TestID:    "btn-terminal-rename",
 											Icon:      lucide.Pencil,
 											LabelFunc: func() string { return locales.TerminalRename(cx) },
-											OnPress: func() {
-												if d := app.TerminalDesk.GetUntracked(); d != nil {
-													if t, ok := d.Focused(); ok {
-														renameID.Set(t.ID)
-														renameDraft.Set(t.Title)
-													}
-												}
-											},
+											OnPress:   rename,
 										},
 										motion.IconButton{
 											TestID:    "btn-kill-terminal",

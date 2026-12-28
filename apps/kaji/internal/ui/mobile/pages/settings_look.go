@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -25,11 +26,14 @@ var settingsTell = map[string]bool{
 	"settings-remote-desktop-switch":       true,
 	"settings-session-computer-use-switch": true,
 	"settings-live-approvals":              true,
+	"settings-keep-conversations":          true,
+	"settings-notify-in-background":        true,
+	"settings-voice-mode-switch":           true,
 }
 
-// settingsTells reports whether the second line of the row whose control is id stays: besides settingsTell, a skill's and a session's own option, whose names alone say little.
+// settingsTells reports whether the second line of the row whose control is id stays: besides settingsTell, that of a skill, a plugin and a session's own option, whose names alone say little.
 func settingsTells(id string) bool {
-	return settingsTell[id] || strings.HasPrefix(id, "skills-bundle-toggle-") || strings.HasPrefix(id, "profile-option-")
+	return settingsTell[id] || strings.HasPrefix(id, "skills-bundle-toggle-") || strings.HasPrefix(id, "plugin-toggle-") || strings.HasPrefix(id, "profile-option-")
 }
 
 // settingsQuiet are rows without a choice whose second line only explains.
@@ -125,8 +129,17 @@ func settingsCardRow(node core.Node) (core.Node, core.Points) {
 	case prefsui.SettingsLine:
 		return n, n.Edge()
 	case motion.Button:
+		if len(n.Children) == 1 {
+			if _, ok := n.Children[0].(motion.FormRow); ok {
+				return n, phone.Inset
+			}
+		}
 		n.Style.Padding.Left, n.Style.Padding.Right, n.Style.CornerRadius = phone.Inset, phone.Inset, 0
 		return n, phone.Inset
+	case dragdrop.Target:
+		row, inset := settingsCardRow(n.View)
+		n.View = row.(core.View)
+		return n, inset
 	case core.View:
 		if pad := &n.Style.Padding; *pad != (core.Edges{}) {
 			pad.Left, pad.Right = phone.Inset, phone.Inset
@@ -222,7 +235,7 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		if c.Label == "" && c.LabelFunc == nil {
 			c.LabelFunc = title
 		}
-		row.End = c
+		row.End, row.For = c, c.Ref
 	case motion.Action:
 		text := settingsBound(c.Text, c.TextFunc)
 		if r.Title == "" && r.TitleFunc == nil && text != nil {
@@ -247,7 +260,7 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		}
 	case core.View:
 		// Several controls have no room beside a text, but a row that opens something only marks how things stand there.
-		if len(c.Children) > 1 && r.OnPress == nil {
+		if len(c.Children) > 1 && r.OnPress == nil && !settingsIconAndSwitch(c) {
 			if r.Value != nil {
 				row.Value, detail = nil, settingsJoined(r.Value, detail)
 			}
@@ -274,7 +287,7 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 	}
 	if sw, ok := control.(motion.Switch); ok && strings.HasPrefix(sw.TestID, "skills-bundle-toggle-") {
 		row.DetailLines = 2
-	} else if _, ok := control.(motion.Badge); ok {
+	} else if _, ok := control.(motion.State); ok {
 		row.DetailLines = 2
 	}
 	row.Detail = detail
@@ -287,6 +300,16 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		return core.View{TestID: wrap, Children: []core.Node{row}}
 	}
 	return row
+}
+
+// settingsIconAndSwitch reports two controls a phone has room for beside a text: what opens a thing's settings and its switch.
+func settingsIconAndSwitch(v core.View) bool {
+	if len(v.Children) != 2 {
+		return false
+	}
+	_, icon := v.Children[0].(motion.IconButton)
+	_, on := v.Children[1].(motion.Switch)
+	return icon && on
 }
 
 // settingsJoined is a row's value and its second line as one.
@@ -320,7 +343,11 @@ func settingsTextAction(cx *core.Scope, b motion.Action, text func() string) cor
 		}
 		return colors.AccentText()
 	}
-	return base.Button{Ref: b.Ref, TestID: b.TestID, LabelFunc: text, Disabled: b.Disabled, Busy: b.Busy, OnPress: func(core.PressEvent) {
+	label := settingsBound(b.Label, b.LabelFunc)
+	if label == nil {
+		label = text
+	}
+	return base.Button{Ref: b.Ref, TestID: b.TestID, LabelFunc: label, Disabled: b.Disabled, Busy: b.Busy, OnPress: func(core.PressEvent) {
 		if b.OnPress != nil && !core.Untracked(cx, busy) {
 			b.OnPress()
 		}
@@ -335,7 +362,7 @@ func settingsTextAction(cx *core.Scope, b motion.Action, text func() string) cor
 }
 
 func settingsFormSwitch(cx *core.Scope, s motion.Switch) core.Node {
-	return phone.Switch{TestID: s.TestID, Label: settingsBound(s.Label, s.LabelFunc), Checked: s.Checked, Disabled: s.Disabled, OnChange: s.OnChange}
+	return phone.Switch{Ref: s.Ref, TestID: s.TestID, Label: settingsBound(s.Label, s.LabelFunc), Checked: s.Checked, Disabled: s.Disabled, OnChange: s.OnChange}
 }
 
 func settingsFormIcon(cx *core.Scope, b motion.IconButton) core.Node {
@@ -444,7 +471,8 @@ func settingsChoiceScreen(cx *core.Scope, app *state.AppState, id string) core.N
 		return out
 	}, nil)
 	kids := []core.Node{phone.PageHeader(cx, c.Label, back, nil)}
-	if c.Searchable || len(core.Untracked(cx, c.Options)) > 12 {
+	finds := c.Searchable || len(core.Untracked(cx, c.Options)) > 12
+	if finds {
 		kids = append(kids, settingsSearchField(cx, id+"-search", query.Get, query.Set, false))
 	}
 	list := []core.Node{core.View{Style: core.Style{Height: core.Pt(8)}}}
@@ -477,7 +505,7 @@ func settingsChoiceScreen(cx *core.Scope, app *state.AppState, id string) core.N
 			}}
 		})))
 	}))
-	return core.View{TestID: "settings-choice", Style: phone.Fill, Children: append(kids, phone.Column("settings-choice-list", list...))}
+	return core.View{TestID: "settings-choice", Style: phone.Fill, Children: append(kids, phone.UnderBar(cx, phone.Column("settings-choice-list", list...), func() bool { return finds }))}
 }
 
 // settingsMatches reports whether every word of query is in text.

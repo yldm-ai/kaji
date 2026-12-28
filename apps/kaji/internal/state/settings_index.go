@@ -36,11 +36,13 @@ const (
 	SettingsPrompts       = "prompts"
 	SettingsSessionTools  = "session-tools"
 	SettingsMcp           = "mcp"
+	SettingsHooks         = "hooks"
 	SettingsBots          = "bots"
 	SettingsStudio        = "studio"
 	SettingsWorktrees     = "worktrees"
 	SettingsIntegrations  = "integrations"
 	SettingsSecrets       = "secrets"
+	SettingsSharedPages   = "shared-pages"
 	SettingsHosts         = "hosts"
 	SettingsDevices       = "devices"
 	SettingsAccess        = "access"
@@ -69,11 +71,13 @@ var SettingsSections = []SettingsSectionDef{
 	{SettingsPrompts, SettingsGroupSessions},
 	{SettingsSessionTools, SettingsGroupSessions},
 	{SettingsMcp, SettingsGroupSessions},
+	{SettingsHooks, SettingsGroupSessions},
 	{SettingsBots, SettingsGroupSessions},
 	{SettingsStudio, SettingsGroupSessions},
 	{SettingsWorktrees, SettingsGroupCode},
 	{SettingsIntegrations, SettingsGroupCode},
 	{SettingsSecrets, SettingsGroupCode},
+	{SettingsSharedPages, SettingsGroupCode},
 	{SettingsHosts, SettingsGroupConnections},
 	{SettingsDevices, SettingsGroupConnections},
 	{SettingsAccess, SettingsGroupConnections},
@@ -128,9 +132,9 @@ var SettingsIndex = []SettingEntry{
 	{"updates.check", SettingsGeneral, locales.Messages.SettingsCheckUpdates, []string{"update", "version"}},
 	{"updates.mode", SettingsGeneral, locales.Messages.UpdateMode, []string{"update", "automatic"}},
 	{"updates.channel", SettingsGeneral, locales.Messages.UpdateChannel, []string{"update", "beta", "stable"}},
+	{"general.keep-conversations", SettingsGeneral, locales.Messages.SettingsKeepConversations, []string{"offline", "privacy", "cache", "storage", "conversations"}},
 	{"general.crash-reports", SettingsGeneral, locales.Messages.SettingsCrashReports, []string{"privacy", "sentry", "errors", "telemetry"}},
 
-	{"appearance.theme", SettingsAppearance, locales.Messages.SettingsTheme, []string{"dark", "light", "theme"}},
 	{"appearance.dock", SettingsAppearance, locales.Messages.SettingsShowInDock, []string{"dock", "menu bar", "tray", "hide", "icon", "app switcher"}},
 	{"appearance.plugin-theme", SettingsAppearance, locales.Messages.PluginsColorTheme, []string{"theme", "plugin"}},
 	{"appearance.interface-size", SettingsAppearance, locales.Messages.SettingsInterfaceSize, []string{"font", "zoom", "size"}},
@@ -141,7 +145,7 @@ var SettingsIndex = []SettingEntry{
 	{"appearance.desktop-pet", SettingsAppearance, locales.Messages.PetTitle, []string{"companion", "character", "mascot", "floating"}},
 	{"appearance.tools", SettingsAppearance, locales.Messages.SettingsTools, []string{"hide", "show", "sidebar", "tool bar", "menu", "buttons"}},
 	{"appearance.workspace-tabs", SettingsAppearance, locales.Messages.SettingsShowWorkspaceTabs, []string{"tab row", "workspace"}},
-	{"appearance.color-theme", SettingsAppearance, locales.Messages.ShellThemes, []string{"color", "palette", "theme"}},
+	{"appearance.color-theme", SettingsAppearance, locales.Messages.ShellThemes, []string{"dark", "light", "system", "appearance", "color", "palette", "scheme", "theme", "catppuccin", "dracula", "gruvbox", "nord", "solarized", "tokyo night"}},
 	{"terminal.font", SettingsAppearance, locales.Messages.TerminalFont, []string{"terminal", "font", "family"}},
 	{"terminal.font-size", SettingsAppearance, locales.Messages.TerminalFontSize, []string{"terminal", "font", "size"}},
 	{"terminal.dark-theme", SettingsAppearance, locales.Messages.TerminalDarkTheme, []string{"terminal", "color", "ghostty", "theme"}},
@@ -159,6 +163,7 @@ var SettingsIndex = []SettingEntry{
 	{"notifications.play-sound", SettingsNotifications, locales.Messages.NotifyPlaySound, []string{"sound", "audio"}},
 	{"notifications.sound", SettingsNotifications, locales.Messages.NotifySound, []string{"sound", "audio"}},
 	{"notifications.volume", SettingsNotifications, locales.Messages.NotifyVolume, []string{"sound", "loud"}},
+	{"notifications.in-background", SettingsNotifications, locales.Messages.NotifyInBackground, []string{"background", "refresh", "closed", "battery"}},
 	{"notifications.live-activity", SettingsNotifications, locales.Messages.LiveActivity, []string{"lock screen", "dynamic island", "ongoing"}},
 	{"notifications.live-approvals", SettingsNotifications, locales.Messages.LiveApprovals, []string{"lock screen", "approve", "permission"}},
 	{"notifications.test", SettingsNotifications, locales.Messages.NotifyTest, []string{"notify", "try"}},
@@ -181,6 +186,7 @@ var SettingsIndex = []SettingEntry{
 	{"voice.assistant-provider", SettingsVoice, locales.Messages.VoiceAssistantProvider, []string{"voice", "provider"}},
 
 	{"auto-review.model", SettingsModels, locales.Messages.AutoReviewModel, []string{"auto review", "reviewer", "permission", "auto mode"}},
+	{"backup-models.provider-fallback", SettingsModels, locales.Messages.ProviderFallbackTitle, []string{"fallback", "rate limit", "429", "provider", "rotation", "codex", "claude", "antigravity"}},
 	{"backup-models.add", SettingsModels, locales.Messages.BackupModelsTitle, []string{"fallback", "backup", "usage limit", "quota", "outage"}},
 	{"limits.turn-time", SettingsModels, locales.Messages.SettingsLimitsTurnTime, []string{"turn limit", "timeout", "minutes"}},
 	{"limits.turn-cost", SettingsModels, locales.Messages.SettingsLimitsTurnCost, []string{"turn limit", "cost", "budget"}},
@@ -200,6 +206,7 @@ var SettingsIndex = []SettingEntry{
 	{"metadata.model", SettingsModels, locales.Messages.MetadataModel, []string{"metadata", "model"}},
 	{"metadata.recaps", SettingsModels, locales.Messages.MetadataRecaps, []string{"recap", "summary", "idle"}},
 	{"metadata.suggest-replies", SettingsModels, locales.Messages.MetadataSuggestReplies, []string{"suggestions", "quick replies", "next step", "composer"}},
+	{"metadata.sort-topics", SettingsModels, locales.Messages.MetadataSortTopics, []string{"topic", "group", "category", "sidebar", "workspace"}},
 	{"metadata.titles-follow", SettingsModels, locales.Messages.MetadataTitlesFollow, []string{"title", "name", "rename", "session"}},
 	{"metadata.instructions", SettingsModels, locales.Messages.MetadataInstructions, []string{"metadata", "commit messages", "conventions"}},
 
@@ -334,10 +341,14 @@ func (s *AppState) HasSetting(id string) bool {
 		return s.Cloudflare != nil
 	case "general.crash-reports":
 		return errtrack.Supported
+	case "general.keep-conversations":
+		return s.PhoneCopy.Supported()
 	case "appearance.dock":
 		return s.Scope.Env().Desktop() && s.Scope.Env().OS() == core.OSMacOS
 	case "notifications.finished-every":
 		return s.GathersFinished()
+	case "notifications.in-background":
+		return s.Refresh.Supported()
 	case "notifications.live-activity", "notifications.live-approvals":
 		return s.Live != nil && s.Live.Supported
 	}

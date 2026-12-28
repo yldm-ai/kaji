@@ -1,6 +1,8 @@
 package sidebar
 
 import (
+	"maps"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,20 +31,28 @@ type View struct {
 
 // listView is what the rows of one sidebar share: the rows in the order shown, the row the list's keys act on while the list has the keyboard focus, and whether mod is held, which shows each row's jump number.
 type listView struct {
-	order     func() []string
-	cursor    func() string
-	modHeld   func() bool
-	onDismiss func()
-	idx       *sidebar.SidebarIndex
+	qualifiers func() map[string]string
+	pins       *core.Persisted[[]sessionPin]
+	projects   *core.Persisted[[]string]
+	recent     func() []shortcutSession
+	threads    func() map[string][]shortcutSession
+	order      func() []string
+	cursor     func() string
+	modHeld    func() bool
+	onDismiss  func()
+	idx        *sidebar.SidebarIndex
 }
 
 func (v View) Render(cx *core.Scope) core.Node {
 	if !v.App.Workbench() {
 		return v.list(cx)
 	}
-	return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
-		workbenchDestinations(cx, v.App, v.OnDismiss),
-		core.Show{When: v.App.DesktopTasksShown, Then: v.list},
+	// The overview names every place, so the rail is there only beside the list, and alone while the sidebar is folded.
+	return core.Show{When: func() bool { return v.App.DesktopTasksShown() && !tasksListed(v.App) }, Then: v.overview, Else: func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+			workbenchDestinations(cx, v.App, v.OnDismiss),
+			core.Show{When: v.App.DesktopTasksShown, Then: v.list},
+		}}
 	}}
 }
 
@@ -113,8 +123,66 @@ func (v View) list(cx *core.Scope) core.Node {
 	})
 	cx.Cleanup(func() { sh.FreezeSidebar(state.FreezePointer|state.FreezeFocus|state.FreezeModifier, false) })
 
+	searching := func() bool { return app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) != "" }
+	sessionsOnly := core.NewSignal(cx, false)
+	var pins *core.Persisted[[]sessionPin]
+	if app.Workbench() {
+		pins = core.NewPersisted(cx, "kaji.desktop.pinned-sessions", []sessionPin{}, core.PersistOptions{})
+		lv.pins = pins
+		lv.projects = core.NewPersisted(cx, "kaji.desktop.thread-projects", []string{}, core.PersistOptions{})
+		// held are the rows as they stood when the sidebar was frozen, or frozen anew for another host or filter.
+		held := core.NewMemoFunc(cx, func() []shortcutSession {
+			if app.Shell.SidebarFrozen.Get() == nil {
+				return nil
+			}
+			return core.Untracked(cx, func() []shortcutSession { return shortcutSessions(sections.Get(), app.Sessions.Get()) })
+		}, slices.Equal)
+		recent := core.NewMemoFunc(cx, func() []shortcutSession {
+			fresh := shortcutSessions(sections.Get(), app.Sessions.Get())
+			if app.Shell.SidebarFrozen.Get() == nil {
+				return fresh
+			}
+			return holdShortcuts(fresh, held.Get())
+		}, equalShortcutSessions)
+		threads := core.NewMemoFunc(cx, func() map[string][]shortcutSession {
+			all := recent.Get()
+			if len(all) == 0 {
+				return nil
+			}
+			counts := make(map[string]int, min(len(all), 64))
+			for i := range all {
+				counts[all[i].workspaceID]++
+			}
+			slab := make([]shortcutSession, len(all))
+			out := make(map[string][]shortcutSession, len(counts))
+			off := 0
+			for wsID, n := range counts {
+				out[wsID] = slab[off : off : off+n]
+				off += n
+			}
+			for i := range all {
+				row := all[i]
+				row.qualify = false
+				out[row.workspaceID] = append(out[row.workspaceID], row)
+			}
+			return out
+		}, equalShortcutThreads)
+		lv.recent = recent.Get
+		lv.threads = threads.Get
+	}
+	hits := core.NewMemoFunc(cx, func() []sessionHit {
+		if !searching() {
+			return nil
+		}
+		return matchingSessions(app.SidebarFilter.Get(), sections.Get(), app.Sessions.Get())
+	}, slices.Equal)
+	drop := newDropTarget(cx, app)
 	list := core.View{
-		TestID: "left-sidebar",
+		TestID:          "left-sidebar",
+		Ref:             &sh.Parts.Sidebar.View,
+		OnFileDragEnter: drop.enter,
+		OnFileDragLeave: drop.leave,
+		OnFileDrop:      drop.files,
 		Style: core.Style{
 			FlexGrow: 1,
 			MinWidth: core.Pt(0),
@@ -128,10 +196,15 @@ func (v View) list(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
+			drop.outline(colors),
 			motion.QuietSky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss),
 			projectHint(cx, app),
+			topicOffer(cx, app),
 			filterRow(cx, app, filterShown),
-			workbenchGroups(cx, app),
+			core.Show{When: searching, Then: func(cx *core.Scope) core.Node {
+				cx.Cleanup(func() { sessionsOnly.Set(false) })
+				return searchScopes(cx, app, sessionsOnly, hits.Get)
+			}, Else: func(cx *core.Scope) core.Node { return workbenchGroups(cx, app) }},
 			// The label the list is filtered by, clearable wherever the filter came from (the list's options, a chip on a row or the workspace header).
 			shellkit.LabelFilterChip(cx, app),
 
@@ -140,52 +213,60 @@ func (v View) list(cx *core.Scope) core.Node {
 				TestID: "sidebar-scroll",
 				Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
-					core.View{
-						TestID:    "sidebar-list",
-						Focusable: func() bool { return true },
-						LabelFunc: func() string { return locales.NavWorkspaces(cx) },
-						Style:     core.Style{Padding: core.Edges{Top: 2, Right: 8, Bottom: 12, Left: 8}, Gap: 2, CornerRadius: 8},
-						StyleFunc: func() core.Style {
-							// The row the keys act on shows the focus. A ring around the list is for one without rows, inside it, as the scrolling clips what lies outside.
-							if cursor.Get() != "" {
-								return core.Style{}
-							}
-							return core.Style{FocusVisible: ui.FocusRing(-2)}
-						},
-						OnMouseEnter: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, true) },
-						OnMouseLeave: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, false) },
-						OnFocusIn: func() {
-							listFocused.Set(true)
-							sh.FreezeSidebar(state.FreezeFocus, true)
-						},
-						OnFocusOut: func() {
-							listFocused.Set(false)
-							sh.FreezeSidebar(state.FreezeFocus, false)
-						},
-						Children: []core.Node{
-							core.Show{
-								When: listFocused.Get,
-								Then: func(cx *core.Scope) core.Node {
-									return shortcuts.ListBindings(app, state.ListSidebar, func(id string) { sh.RunSidebarKey(id) })
-								},
+					core.Show{When: searching, Then: func(cx *core.Scope) core.Node {
+						return sessionResults(cx, app, pins, sessionsOnly.Get, hits.Get, v.OnDismiss)
+					}},
+					core.Show{When: func() bool { return !sessionsOnly.Get() }, Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							TestID:    "sidebar-list",
+							Ref:       &sh.Parts.SidebarList,
+							Focusable: func() bool { return true },
+							LabelFunc: func() string { return locales.NavWorkspaces(cx) },
+							Style:     core.Style{Padding: core.Edges{Top: 2, Right: 8, Bottom: 12, Left: 8}, Gap: 2, CornerRadius: 8},
+							StyleFunc: func() core.Style {
+								// The row the keys act on shows the focus. A ring around the list is for one without rows, inside it, as the scrolling clips what lies outside.
+								if cursor.Get() != "" {
+									return core.Style{}
+								}
+								return core.Style{FocusVisible: ui.FocusRing(-2)}
 							},
-							core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
-							botsSidebarSection(cx, app, v.OnDismiss),
-							core.Show{
-								When: isEmpty,
-								Then: func(cx *core.Scope) core.Node {
-									return core.Show{When: func() bool { return !app.Home.Starting() }, Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) }}
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, sidebar.EqualSidebarSection,
-										func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
-											return sidebarSection(cx, app, item, lv)
-										})
-								},
+							OnMouseEnter: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, true) },
+							OnMouseLeave: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, false) },
+							OnFocusIn: func() {
+								listFocused.Set(true)
+								sh.FreezeSidebar(state.FreezeFocus, true)
 							},
-							otherHostWorkspaces(cx, app, v.OnDismiss),
-						},
-					},
+							OnFocusOut: func() {
+								listFocused.Set(false)
+								sh.FreezeSidebar(state.FreezeFocus, false)
+							},
+							Children: []core.Node{
+								core.Show{
+									When: listFocused.Get,
+									Then: func(cx *core.Scope) core.Node {
+										return shortcuts.ListBindings(app, state.ListSidebar, func(id string) { sh.RunSidebarKey(id) })
+									},
+								},
+								core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
+								botsSidebarSection(cx, app, v.OnDismiss),
+								conversationHeading(cx, app),
+								sessionShortcuts(cx, app, pins, lv.recent, searching, idx.Now.Get, v.OnDismiss),
+								core.Show{
+									When: isEmpty,
+									Then: func(cx *core.Scope) core.Node {
+										return core.Show{When: func() bool { return !app.Home.Starting() }, Then: func(cx *core.Scope) core.Node { return emptyList(cx, app) }}
+									},
+									Else: func(cx *core.Scope) core.Node {
+										return core.EachFunc(sections.Get, func(sec state.SidebarSection) string { return sec.Key }, sidebar.EqualSidebarSection,
+											func(cx *core.Scope, item func() state.SidebarSection, _ func() int) core.Node {
+												return sidebarSection(cx, app, item, lv)
+											})
+									},
+								},
+								otherHostWorkspaces(cx, app, v.OnDismiss),
+							},
+						}
+					}},
 				},
 			},
 
@@ -284,13 +365,51 @@ func sidebarHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal
 	}
 }
 
-// workbenchHeader starts Kaji Desktop's list with a new task. The search is in the window's title bar.
+// Keep the disclosure beside its conversations as the project list scrolls.
+func conversationHeading(cx *core.Scope, app *state.AppState) core.Node {
+	if !app.Workbench() {
+		return core.Group{}
+	}
+	colors := ui.ColorsOf(cx)
+	return core.Show{When: func() bool {
+		return !app.ShowArchived.Get() && len(app.Sessions.Get()) > 0 && strings.TrimSpace(app.SidebarFilter.Get()) == ""
+	}, Then: func(cx *core.Scope) core.Node {
+		label := func() string { return locales.SettingsGroupSessions(cx) }
+		expanded := func() bool { return !app.Shell.SectionCollapsed("sessions:all") }
+		return motion.Button{TestID: "sidebar-toggle-conversations", LabelFunc: label, Expanded: expanded,
+			OnPress:   func(core.PressEvent) { app.Shell.ToggleSection("sessions:all") },
+			Style:     core.Style{Direction: core.Row, Height: core.Pt(28), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 6, Padding: core.Symmetric(0, 6), Margin: core.Edges{Top: 2}},
+			StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+			Children: []core.Node{
+				core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+				core.Icon{SVGFunc: func() *core.SVG {
+					if expanded() {
+						return lucide.ChevronDown()
+					}
+					return lucide.ChevronRight()
+				}, Style: core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(colors.Muted)},
+			}}
+	}}
+}
+
 func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Signal[bool]) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{TestID: "sidebar-header",
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Top: 10, Right: 9, Bottom: 8, Left: 14}, FlexShrink: core.NoShrink},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Top: 10, Right: 8, Bottom: 6, Left: 10}, FlexShrink: core.NoShrink},
 		Children: []core.Node{
-			core.Text{ContentFunc: func() string { return locales.NavWorkspaces(cx) }, MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+			motion.IconButton{TestID: "sidebar-overview-open", Icon: lucide.ArrowLeft, Size: 26, IconSize: 15, LabelFunc: func() string { return locales.OverviewBack(cx) }, OnPress: func() { listTasks(app, false) }},
+			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Margin: core.Edges{Right: 4}}, Children: []core.Node{
+				core.Show{When: func() bool { return filterShown.Get() || app.SidebarFilter.Get() != "" }, Then: func(cx *core.Scope) core.Node { return filterField(cx, app) }, Else: func(cx *core.Scope) core.Node {
+					return core.Text{ContentFunc: func() string { return locales.NavWorkspaces(cx) }, MaxLines: 1, Style: core.Style{FontSize: 14, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)}
+				}},
+			}},
+			core.Show{When: func() bool { return app.SelectedWorkspaceID.Get() != "" && !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
+				compose := func() string { return locales.SessionNew(cx) }
+				return ui.Tooltip{TextFunc: compose, Trigger: motion.IconButton{
+					TestID: "sidebar-compose", Icon: lucide.SquarePen, Size: 26, IconSize: 16, LabelFunc: compose,
+					OnPress: func() { app.StartNewSessionDraft(); app.OpenPane(state.PaneChat) },
+				}}
+			}},
 			ui.Tooltip{TextFunc: func() string { return locales.ShellSidebarView(cx) }, Trigger: listOptions(cx, app, filterShown)},
 			motion.Button{TestID: "sidebar-new", LabelFunc: func() string { return locales.NewWorkspace(cx) }, Tooltip: core.Text{ContentFunc: shortcuts.Tooltip(cx, app, "workspace.new")}, OnPress: func(core.PressEvent) { app.Home.Show(true) },
 				Style:     core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Height: core.Pt(30), Width: core.Pt(30), FlexShrink: core.NoShrink, CornerRadius: 8},
@@ -329,12 +448,18 @@ func workbenchDestinations(cx *core.Scope, app *state.AppState, dismiss func()) 
 			return core.Style{Background: ui.Mix(theme.SidebarSurface(cx), colors.Text(), 0.045)}
 		},
 		Children: []core.Node{
+			core.Show{When: func() bool {
+				return app.Bots.Enabled() && (app.Shell.ToolShown(string(state.NavBotHub)) || app.ActiveNav.Get() == state.NavBotHub)
+			}, Then: func(cx *core.Scope) core.Node {
+				return navItem(cx, app, compact, "nav-team", lucide.UsersRound, func() string { return locales.PhoneTeam(cx) }, "", func() bool { return app.ActiveNav.Get() == state.NavBotHub }, func() { app.Bots.SelectBot(""); closeSidebar() })
+			}},
 			core.View{Children: []core.Node{
 				navItem(cx, app, compact, "nav-home", lucide.House, home, "", app.HomeShown, func() { app.Home.Show(false); closeSidebar() }),
 				core.Show{When: func() bool { return app.Home.WaitingCount() > 0 }, Then: func(cx *core.Scope) core.Node {
 					return core.Text{TestID: "nav-home-count", ContentFunc: func() string { return strconv.Itoa(app.Home.WaitingCount()) }, Style: core.Style{Position: core.Absolute, Right: core.Pt(-4), Top: core.Pt(-4), FontWeight: ui.Semibold, FontSize: 10, Padding: core.Symmetric(1, 4), CornerRadius: 7}, StyleFunc: func() core.Style { return core.Style{Color: colors.OnAccent(), Background: colors.Accent()} }}
 				}},
 			}},
+			row("nav-pulls", lucide.GitPullRequest, locales.PullsTitle, "", state.NavPulls),
 			row("nav-projects", lucide.FolderGit2, locales.NavProjects, "", state.NavProjects),
 			row("nav-fleet", lucide.LayoutGrid, locales.NavFleet, "nav.fleet", state.NavFleet),
 			row("nav-automations", lucide.Timer, locales.NavAutomations, "", state.NavAutomations),
@@ -475,7 +600,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace an empty circle.
 	summary := lv.idx.SummaryFor(cx, wsID)
 	title := core.NewMemo(cx, func() string {
-		if app.Workbench() {
+		if app.Workbench() && strings.TrimSpace(app.SidebarFilter.Get()) == "" {
 			return desktopRowTitle(item(), summary().RowSessionTitle)
 		}
 		return item().Title
@@ -521,7 +646,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	counts := rowLineCounts(cx, item)
 	if app.Workbench() {
 		lines = 2
-		padding = core.Symmetric(8, 7)
+		padding = core.Symmetric(6, 7)
+		if nest != nil {
+			padding.Left = 18
+		}
 		// Share the trailing column so a diff never takes space from the task name.
 		status = core.View{Style: core.Style{AlignItems: core.AlignEnd, Gap: 2}, Children: []core.Node{status, counts}}
 		counts = core.Group{}
@@ -532,6 +660,10 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		Selected:  isPicked,
 		OnPress: func(ev core.PressEvent) {
 			if sh.PressWorkspaceRow(item().ID, ev.Modifiers, cx.Env().AppleKeys(), core.Untracked(cx, lv.order)) {
+				return
+			}
+			if lv.onDismiss == nil && ev.Clicks == 2 {
+				app.RenameWorkspaceID.Set(item().ID)
 				return
 			}
 			app.OpenAttention(item().ID)
@@ -599,7 +731,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 							}
 						},
 					},
-					rowDetails(cx, app, item, kind, summary, lv.idx, quiet, title),
+					rowDetails(cx, app, item, kind, summary, lv.qualifiers, quiet, title),
 				},
 			},
 			rowUnmergedGlyph(cx, item, quiet),
@@ -679,9 +811,16 @@ func rowActivityFromSummary(cx *core.Scope, st sidebar.WsSessionSummary, kind st
 }
 
 // rowDetails is the line under a row's title with what its sessions do, its branch and where it came from, the last two while the list's Display options show them. The activity stands here and not beside the time, where it would take the title's room.
-func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, idx *sidebar.SidebarIndex, quiet func() core.Color, title func() string) core.Node {
+func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() sidebar.WsSessionSummary, qualifiers func() map[string]string, quiet func() core.Color, title func() string) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
+	showOwner := func() bool { return !app.Workbench() && app.MultiHost() }
+	identity := func() string {
+		if qualifiers == nil || title() != item().Title {
+			return ""
+		}
+		return qualifiers()[item().ID]
+	}
 	showBranch := func() bool {
 		return sh.SidebarShowBranch.Get() && (!app.Workbench() || item().Branch == "" || item().Branch != title())
 	}
@@ -690,7 +829,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 	waits := core.NewMemo(cx, func() bool { return doing.Get() != "" && doing.Get() == sidebar.WaitingLabelFromSummary(cx, summary()) })
 	return core.Show{
 		When: func() bool {
-			return showBranch() || sh.SidebarShowSource.Get() || app.MultiHost() || doing.Get() != ""
+			return showBranch() || sh.SidebarShowSource.Get() || showOwner() || identity() != "" || doing.Get() != ""
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
@@ -703,7 +842,10 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 						When: sh.SidebarShowSource.Get,
 						Then: func(cx *core.Scope) core.Node { return provenanceBadge(cx, app, item, summary, quiet) },
 					},
-					core.Show{When: app.MultiHost, Then: func(cx *core.Scope) core.Node {
+					core.Show{When: func() bool { return identity() != "" }, Then: func(cx *core.Scope) core.Node {
+						return core.Text{TestID: "ws-identity-" + item().ID, ContentFunc: identity, MaxLines: 1, Style: core.Style{FontSize: 11, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(quiet)}
+					}},
+					core.Show{When: showOwner, Then: func(cx *core.Scope) core.Node {
 						return core.Text{TestID: "ws-owner-" + item().ID, ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pt(88)}, StyleFunc: theme.Colored(colors.Muted)}
 					}},
 					core.Show{
@@ -794,6 +936,42 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 // rowHeight is about what a row of the list takes, until it was on screen.
 const rowHeight core.Points = 46
 
+// Only repeated names need a second identifier. Derive these once per section so scrolling does not scan the list for each mounted row.
+func checkoutQualifiers(rows []protocol.Workspace) map[string]string {
+	type key struct{ title, folder string }
+	names := make(map[string]int, len(rows))
+	for _, w := range rows {
+		names[w.Title]++
+	}
+	folders := make(map[key]int)
+	shortIDs := make(map[string]int)
+	for _, w := range rows {
+		if names[w.Title] > 1 {
+			folders[key{w.Title, filepath.Base(w.Cwd)}]++
+			shortIDs[w.ID[max(0, len(w.ID)-4):]]++
+		}
+	}
+	if len(folders) == 0 {
+		return nil
+	}
+	out := make(map[string]string)
+	for _, w := range rows {
+		if names[w.Title] < 2 {
+			continue
+		}
+		folder := filepath.Base(w.Cwd)
+		if folder == "." || folder == "/" || folder == w.Title || folders[key{w.Title, folder}] > 1 {
+			suffix := w.ID[max(0, len(w.ID)-4):]
+			if shortIDs[suffix] > 1 {
+				suffix = strings.TrimPrefix(w.ID, "ws-")
+			}
+			folder = "#" + suffix
+		}
+		out[w.ID] = folder
+	}
+	return out
+}
+
 // sidebarSection renders one group: a collapsible header that remembers its state across launches, then its rows.
 func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, lv listView) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -801,6 +979,9 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	rows := func() []protocol.Workspace { return item().Workspaces }
 	// The switch that nests rows changes a section in place, so its rows always ask for their level, which is the top one while it is off.
 	nested := item().Kind == "project"
+	if app.Workbench() {
+		lv.qualifiers = core.NewMemoFunc(cx, func() map[string]string { return checkoutQualifiers(rows()) }, maps.Equal).Get
+	}
 	var list core.Node = motion.Near[protocol.Workspace, string]{Items: rows, Key: func(w protocol.Workspace) string { return w.ID }, Equal: sidebar.EqualWorkspace, Height: rowHeight, Gap: 2,
 		Row: func(cx *core.Scope, w func() protocol.Workspace) core.Node {
 			var nest func() sidebar.TreeSlot
@@ -840,14 +1021,20 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	}
 	top, bottom, fontSize := core.Points(8), core.Points(3), core.Points(11)
 	if app.Workbench() {
-		top, bottom, fontSize = 10, 6, 12
+		top, bottom, fontSize = 6, 6, 12.5
 	}
 	header := motion.Button{
 		TestID:    "sidebar-section-" + item().Key,
 		LabelFunc: func() string { return sidebar.SectionTitle(cx, item()) },
 		Expanded:  func() bool { return !collapsed() },
-		OnPress:   func(core.PressEvent) { sh.ToggleSection(item().Key) },
-		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: top, Right: 6, Bottom: bottom, Left: 6}},
+		OnPress: func(e core.PressEvent) {
+			if app.Workbench() && nested && e.Modifiers.Alt {
+				sh.FoldProjects(!core.Untracked(cx, collapsed))
+				return
+			}
+			sh.ToggleSection(item().Key)
+		},
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: top, Right: 6, Bottom: bottom, Left: 6}},
 		Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				icon := lucide.ChevronDown
@@ -863,12 +1050,18 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 				Style:       core.Style{FontSize: fontSize, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 				StyleFunc:   theme.Colored(colors.Muted),
 			},
-			core.Text{
-				ContentFunc: func() string { return strconv.Itoa(len(item().Workspaces) + len(terminals())) },
-				Style:       core.Style{FontSize: 11, FontFamily: ui.Mono},
-				StyleFunc:   theme.Colored(colors.Faint),
-			},
+			core.Show{When: func() bool { return !app.Workbench() || !nested || collapsed() }, Then: func(*core.Scope) core.Node {
+				return core.Text{
+					ContentFunc: func() string { return strconv.Itoa(len(item().Workspaces) + len(terminals())) },
+					Style:       core.Style{FontSize: 11, FontFamily: ui.Mono},
+					StyleFunc:   theme.Colored(colors.Faint),
+				}
+			}},
 		},
+	}
+	if app.Workbench() {
+		header.Style.CornerRadius = 6
+		header.StyleFunc = func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} }
 	}
 	var headerNode core.Node = header
 	if item().Kind == "project" && item().ProjectID != "" {
@@ -883,6 +1076,40 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			},
 		}
 	}
+	if topic := item().Name; item().Kind == "topic" && topic != "" {
+		headerNode = ui.ContextMenu{Trigger: header, Children: sidebar.TopicActions(cx, app, topic)}
+	}
+	if app.Workbench() && nested && item().ProjectID != "" {
+		key := func() string { return app.ActiveHostID.Get() + "\x00" + item().ProjectID }
+		showThreads := func() bool { return slices.Contains(lv.projects.Get(), key()) }
+		workspaces := list
+		list = core.Show{When: func() bool {
+			return showThreads() && !app.ShowArchived.Get() && strings.TrimSpace(app.SidebarFilter.Get()) == ""
+		}, Then: func(cx *core.Scope) core.Node {
+			return projectConversations(cx, app, item, lv)
+		}, Else: func(*core.Scope) core.Node { return workspaces }}
+		headerNode = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Margin: core.Edges{Top: 6}}, Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{headerNode}},
+			core.Show{When: func() bool { return !app.ShowArchived.Get() && strings.TrimSpace(app.SidebarFilter.Get()) == "" }, Then: func(cx *core.Scope) core.Node {
+				return motion.IconButton{TestID: "project-sessions-" + item().ProjectID, Icon: lucide.MessageSquare, Size: 25, IconSize: 14, LabelFunc: func() string { return locales.NavSessions(cx) }, Selected: showThreads, OnPress: func() {
+					if core.Untracked(cx, collapsed) {
+						sh.ToggleSection(item().Key)
+						if core.Untracked(cx, showThreads) {
+							return
+						}
+					}
+					id := core.Untracked(cx, key)
+					_ = lv.projects.Update(func(list []string) []string {
+						if i := slices.Index(list, id); i >= 0 {
+							return slices.Delete(slices.Clone(list), i, i+1)
+						}
+						return append(slices.Clone(list), id)
+					})
+				}}
+			}},
+			projectCompose(cx, app, item, lv.onDismiss),
+		}}
+	}
 	group := core.View{
 		TestID: "sidebar-group-" + item().Key,
 		Style:  core.Style{Gap: 2},
@@ -892,6 +1119,46 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		},
 	}
 	return group
+}
+
+// The sidebar shares one index between expanded projects. Keep the workspace rows and their keyboard order even for empty checkouts.
+func projectConversations(cx *core.Scope, app *state.AppState, item func() state.SidebarSection, lv listView) core.Node {
+	return core.EachFunc(func() []protocol.Workspace { return item().Workspaces }, func(w protocol.Workspace) string { return w.ID }, sidebar.EqualWorkspace, func(cx *core.Scope, w func() protocol.Workspace, _ func() int) core.Node {
+		id := w().ID
+		all := func() []shortcutSession { return lv.threads()[id] }
+		expanded := core.NewSignal(cx, false)
+		const preview = 5
+		rows := func() []shortcutSession {
+			list := all()
+			if expanded.Get() {
+				return list
+			}
+			return list[:min(len(list), preview)]
+		}
+		nest := func() sidebar.TreeSlot {
+			sec := item()
+			return sidebar.TreeSlot{Depth: sec.Depth[id], Children: sec.Children[id], Nested: len(sec.Children) > 0}
+		}
+		return core.Group{
+			workspaceRow(cx, app, w, lv, nest),
+			core.Show{When: func() bool { return len(all()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				colors := ui.ColorsOf(cx)
+				return core.View{Style: core.Style{Margin: core.Edges{Left: 16, Bottom: 4}, Padding: core.Edges{Left: 5}, Borders: core.Edges{Left: 1}}, StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Left: colors.Line()}} }, Children: []core.Node{
+					core.EachFunc(rows, func(r shortcutSession) string { return r.id }, equalShortcutSession, func(cx *core.Scope, r func() shortcutSession, _ func() int) core.Node {
+						return shortcutRow(cx, app, lv.pins, r, lv.idx.Now.Get, lv.onDismiss, "project-thread-", "project-actions-")
+					}),
+					core.Show{When: func() bool { return len(all()) > preview }, Then: func(cx *core.Scope) core.Node {
+						return motion.Action{TestID: "project-more-" + id, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string {
+							if expanded.Get() {
+								return locales.StudioLess(cx)
+							}
+							return locales.HomeShowMore(cx, len(all())-preview)
+						}, OnPress: func() { expanded.Update(func(v bool) bool { return !v }) }}
+					}},
+				}}
+			}},
+		}
+	})
 }
 
 // selectionBar is shown while workspaces are selected: count, select all, archive the selection, leave select mode.
@@ -970,4 +1237,66 @@ func splitDragPreview(cx *core.Scope, title string) core.Node {
 			core.Text{Content: title, MaxLines: 1, Style: core.Style{FontSize: 12.5, MaxWidth: core.Pt(220)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 		},
 	}
+}
+
+// A project may contain several checkouts. Ask for the destination before switching away from the current draft.
+func projectCompose(cx *core.Scope, app *state.AppState, section func() state.SidebarSection, dismiss func()) core.Node {
+	id := "project-compose-" + section().ProjectID
+	label := func() string { return locales.SessionNew(cx) + " · " + section().Name }
+	rows := func() []protocol.Workspace { return section().Workspaces }
+	start := func(wsID string) {
+		ws := app.Workspaces.GetUntracked()
+		for i := range ws {
+			w := &ws[i]
+			if w.ID != wsID || w.ProjectID != section().ProjectID || w.Archived {
+				continue
+			}
+			app.Scope.Batch(func() {
+				app.SelectWorkspace(wsID)
+				app.StartNewSessionDraft()
+				app.OpenPane(state.PaneChat)
+				app.Shell.FocusComposer.Set(true)
+			})
+			if dismiss != nil {
+				dismiss()
+			}
+			return
+		}
+	}
+	return core.Show{When: func() bool { return !app.ShowArchived.Get() && len(rows()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.Show{When: func() bool { return len(rows()) == 1 }, Then: func(cx *core.Scope) core.Node {
+			return motion.IconButton{TestID: id, LabelFunc: label, Icon: lucide.Plus, Size: 24, IconSize: 15, OnPress: func() {
+				if list := core.Untracked(cx, rows); len(list) == 1 {
+					start(list[0].ID)
+				}
+			}}
+		}, Else: func(cx *core.Scope) core.Node {
+			open := core.NewSignal(cx, false)
+			colors := ui.ColorsOf(cx)
+			return motion.Menu{TestID: id, Align: core.AlignEnd, LabelFunc: label, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, MaxHeight: 320,
+				Face: motion.MenuFace{Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Plus, 15, colors.Muted)}},
+				Children: []core.Node{core.Each(func() []protocol.Workspace {
+					if !open.Get() {
+						return nil
+					}
+					return rows()
+				}, func(w protocol.Workspace) string { return w.ID }, func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+					wsID := item().ID
+					return motion.MenuItem{TestID: "project-draft-" + wsID, Icon: lucide.GitBranch, Checked: func() bool { return app.SelectedWorkspaceID.Get() == wsID }, TextFunc: func() string {
+						w := item()
+						if w.Branch != "" && !w.UserTitled() {
+							return w.Branch
+						}
+						name := w.Title
+						if name == "" {
+							name = w.Cwd
+						}
+						if w.Branch != "" && name != w.Branch {
+							return name + " · " + w.Branch
+						}
+						return name
+					}, OnSelect: func() { open.Set(false); start(wsID) }}
+				})}}
+		}}
+	}}
 }

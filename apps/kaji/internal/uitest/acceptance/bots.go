@@ -77,19 +77,20 @@ func AcceptBots(t *testing.T) {
 		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 
-	// ---- Empty hub ----
+	// ---- Hub with the host's own bot alone ----
 	app.WaitFor("id:sidebar-bots-section", 10*time.Second)
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 	app.Type("id:command-center-palette >> role:textbox", "Bots")
 	app.Key("enter")
 	app.WaitFor("id:screen-bots", 5*time.Second)
-	app.WaitFor("id:bots-empty-state", 5*time.Second)
+	app.WaitFor("id:bots-hub-list >> id:bots-hub-primary-badge", 5*time.Second)
 	app.Settle()
-	app.Screenshot("accept-bots/01-empty-hub")
+	app.Screenshot("accept-bots/01-first-hub")
 
-	app.Press("id:bots-empty-import-btn")
+	app.Press("id:bots-header-new-btn")
 	app.WaitFor("id:new-bot-dialog", 5*time.Second)
+	app.Press("id:new-bot-tab-import")
 	app.WaitFor("id:bot-import-dir", 5*time.Second)
 	app.Key("Escape")
 	app.WaitForGone("id:new-bot-dialog", 5*time.Second)
@@ -267,7 +268,7 @@ func AcceptBots(t *testing.T) {
 	if !strings.HasPrefix(daemonBots(), prBot.ID+"@") {
 		t.Fatalf("the daemon does not list the most recently updated bot first: %s", daemonBots())
 	}
-	sidebarY := func(handle string) core.Points { return app.Find("id:sidebar-bot-" + handle).Frame.Origin.Y }
+	sidebarY := func(handle string) core.Points { return app.Find("id:sidebar-bot-" + handle).WindowFrame().Origin.Y }
 	if !(sidebarY("captain") < sidebarY("pr-review") && sidebarY("pr-review") < sidebarY("beta-helper")) {
 		t.Fatalf("sidebar bots not in creation order: captain=%.0f pr-review=%.0f beta-helper=%.0f", sidebarY("captain"), sidebarY("pr-review"), sidebarY("beta-helper"))
 	}
@@ -505,6 +506,20 @@ func AcceptBots(t *testing.T) {
 	app.WaitFor("id:bot-group-members-panel", 5*time.Second)
 	app.Settle()
 	app.Screenshot("accept-bots/13c-group-settings")
+
+	// A bot made here joins the group, which stays open.
+	app.Press("id:bot-group-new-bot-btn")
+	app.Press("id:new-bot-tab-scratch")
+	app.Type("id:new-bot-name", "Changelog")
+	app.Press("id:new-bot-create-submit")
+	app.WaitForGone("id:new-bot-dialog", 5*time.Second)
+	acceptBotsWait(t, app, "the new bot is in the group", func(ctx context.Context) bool {
+		gs, err := cl.ListBotGroups(ctx)
+		return err == nil && len(gs) == 1 && len(gs[0].MemberBotIDs) == 3
+	})
+	app.WaitFor("id:bot-group-members-panel >> text:/✓ Changelog/", 5*time.Second)
+	app.Settle()
+	app.Screenshot("accept-bots/13e-group-new-member")
 	app.Press("id:bot-group-tab-chat")
 	app.WaitFor("id:bot-group-composer", 5*time.Second)
 

@@ -189,7 +189,7 @@ func newBoardAddCmd() *cobra.Command {
 					return err
 				}
 				card.Provider = strings.ToLower(strings.TrimSpace(card.Provider))
-				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: card.Model, Mode: card.ModeID, Thinking: card.ThinkingOptionID, CurrentModel: protocol.BoardCardSessionConfig(b, card, "").Model}, card.Provider, b.Provider); err != nil {
+				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: card.Model, Mode: card.ModeID, Thinking: card.ThinkingOptionID, CurrentModel: protocol.BoardCardSessionConfig(b, card, protocol.ProjectAgent{}).Model}, card.Provider, b.Provider); err != nil {
 					return err
 				}
 				card.BoardID = b.ID

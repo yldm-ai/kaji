@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -69,7 +70,7 @@ func (c *CodexProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotE
 	return protocol.ProviderSnapshotEntry{
 		Provider:       "codex",
 		Label:          "Codex",
-		Description:    "OpenAI Codex CLI coding agent (app-server JSON-RPC + exec fallback)",
+		Description:    "OpenAI Codex CLI coding agent",
 		DocsURL:        "https://github.com/openai/codex",
 		InstallCommand: "npm install -g @openai/codex",
 		Source:         "builtin",
@@ -99,6 +100,9 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 			return res, err
 		}
 	}
+	if err := req.ToolHooks.Missing(sink, "Codex runs without its app server"); err != nil {
+		return TurnResult{}, err
+	}
 	return c.runExecTurn(ctx, bin, prefix, req, sink)
 }
 
@@ -114,9 +118,26 @@ type codexRPCMessage struct {
 	} `json:"error,omitempty"`
 }
 
+// codexStartLimit and codexRoutedStartLimit bound how long Codex may take to answer its first request, without and with EveryAPI in front. A busy build computer needs most of a minute.
+var (
+	codexStartLimit       = 45 * time.Second
+	codexRoutedStartLimit = 2 * time.Minute
+)
+
 // runAppServerTurn drives `codex app-server` over bidirectional stdio JSON-RPC 2.0, supporting interactive command/file approval dialogs and request_user_input forms. A non-nil compact compacts the resumed thread with thread/compact/start instead of starting a turn. Returns fallback=true only if startup/initialize failed before any turn work began.
 func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink, compact *CompactRequest) (TurnResult, bool, error) {
-	cmd, end := harnessCommand(ctx, bin, append(prefix, "app-server")...)
+	args := append(slices.Clone(prefix), "app-server")
+	var hooks map[string]any
+	if compact == nil {
+		var removeHooks func()
+		var err error
+		if hooks, removeHooks, err = codexHooks(req, sink); err != nil {
+			return TurnResult{}, false, err
+		}
+		defer removeHooks()
+		args = append(args, codexHookFlags(hooks)...)
+	}
+	cmd, end := harnessCommand(ctx, bin, args...)
 	defer end()
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
@@ -551,6 +572,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if obs, ok := readCodexRateLimitUsage(params["rateLimits"]); ok {
 				observeUsage(sink, obs)
 			}
+		case "hook/completed":
+			for _, p := range codexHookProblems(params) {
+				sink.OnNotice("warning", p)
+			}
 		case "thread/compacted":
 			if compact != nil {
 				signalDone(nil)
@@ -611,17 +636,21 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	// 1. Handshake (`initialize` + `initialized`). If this fails, fall back cleanly to `codex exec`.
-	initTimeout := 8 * time.Second
+	initTimeout := codexStartLimit
 	routed := everyAPITool(req.Launch.Command) != ""
 	if routed {
 		// EveryAPI fetches its model catalog before it starts Codex.
-		initTimeout = 30 * time.Second
+		initTimeout = codexRoutedStartLimit
 	}
 	initCtx, cancelInit := context.WithTimeout(ctx, initTimeout)
 	defer cancelInit()
 	if _, err := callRPC(initCtx, "initialize", map[string]any{
 		"clientInfo": map[string]any{"name": codexClientName, "version": "0.1.0"},
 	}); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			// It runs, but a loaded computer has not got round to it. `codex exec` would start no faster and could not ask for approval. IsPassingError knows the wording, so the turn is tried again.
+			return TurnResult{}, false, fmt.Errorf("Codex did not start: the first request timed out after %s, and this computer may be overloaded", initTimeout)
+		}
 		return TurnResult{}, true, exitError(err)
 	}
 	_ = conn.Notify("initialized", nil)
@@ -645,6 +674,16 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 		for k, v := range mcpConfig {
 			threadConfig[k] = v
+		}
+	}
+	if len(hooks) > 0 {
+		if threadConfig == nil {
+			threadConfig = map[string]any{}
+		}
+		if err := trustCodexHooks(ctx, callRPC, req.Cwd, hooks, threadConfig); err != nil {
+			if err := req.ToolHooks.Missing(sink, "Codex does not call them: "+err.Error()); err != nil {
+				return TurnResult{}, false, err
+			}
 		}
 	}
 	instructions := codexDeveloperInstructions(ctx, callRPC, req)

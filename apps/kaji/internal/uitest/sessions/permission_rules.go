@@ -24,9 +24,8 @@ func PermissionRules(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}).Set("en")
 		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	fixture.OpenJournal(app)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	cl := fixture.DialTestDaemon(t, d)
@@ -72,6 +71,7 @@ func PermissionRules(t *testing.T) {
 	app.WaitFor("id:perm-allow-always-tool >> text:Always allow any Bash", 3*time.Second)
 	app.Settle()
 	app.Screenshot("permission-rules/card")
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-always")
 	app.WaitForGone("id:permission-card", 5*time.Second)
 	idle()
@@ -98,6 +98,7 @@ func PermissionRules(t *testing.T) {
 
 	send("Run shell verification with permission once more")
 	app.WaitFor("id:permission-card", 8*time.Second)
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-deny")
 	idle()
 }

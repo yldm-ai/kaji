@@ -85,7 +85,7 @@ func SettingsList(cx *core.Scope, app *state.AppState, info func(*core.Scope, st
 		cards = append(cards, phone.Card(cx, "", SettingsLine{TestID: "more-cloudflare", Icon: lucide.Cloud, Title: func() string { return "Cloudflare" }, Push: true, OnPress: app.Cloudflare.Show}))
 	}
 	list := phone.Column("more-scroll", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2}}, Children: append(cards, phone.Card(cx, "", own...))})
-	return core.View{TestID: "more-list", Style: phone.Fill, Children: []core.Node{list}}
+	return core.View{TestID: "more-list", Style: phone.Fill, Children: []core.Node{phone.UnderBar(cx, list)}}
 }
 
 // SettingsSectionShown reports whether the settings have the section id here (tracked): keyboard shortcuts are only for a window with a keyboard.

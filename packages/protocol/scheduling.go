@@ -33,7 +33,14 @@ const (
 const (
 	HostLabelOS   = "os"   // GOOS of the daemon, such as linux
 	HostLabelArch = "arch" // GOARCH of the daemon, such as arm64
+	// HostLabelHost is the serverId of the daemon, by which work is sent to this one host. The prefix keeps it apart from a label "host" that users give their machines.
+	HostLabelHost = "kaji/host"
 )
+
+// OnlyOn are the rules of work whose user chose the host with this serverId, whatever its taints say to work without a choice.
+func OnlyOn(serverID string) HostRules {
+	return HostRules{NodeSelector: map[string]string{HostLabelHost: serverID}, Tolerations: []string{TolerateAll}}
+}
 
 // TolerateAll is the toleration that accepts every taint.
 const TolerateAll = "*"

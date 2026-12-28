@@ -5,10 +5,12 @@ package providers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -105,16 +107,24 @@ func TestClaudeOneShotSaysWhyItFailed(t *testing.T) {
 
 func TestSignInErrors(t *testing.T) {
 	for text, want := range map[string]bool{
-		"Failed to authenticate. API Error: 401 Unauthorized":    true,
-		"Invalid API key · Please run /login":                    true,
-		"API Error: 403 This account has no access to the model": false,
-		"unknown model kaji-9":                                   false,
-		"API Error: 529 Overloaded, sign in again later":         false,
-		"cannot read the authors of the commit":                  false,
+		"Failed to authenticate. API Error: 401 Unauthorized":                                            true,
+		"Invalid API key · Please run /login":                                                            true,
+		"API Error: 403 This account has no access to the model":                                         false,
+		"unknown model kaji-9":                                                                           false,
+		"API Error: 529 Overloaded, sign in again later":                                                 false,
+		"cannot read the authors of the commit":                                                          false,
+		"Authentication required. Please run 'cursor-agent login' first, or set CURSOR_API_KEY.":         true,
+		"the everyapi CLI is not signed in; run `everyapi auth login`":                                   true,
+		"list models: the service answered 401 Unauthorized":                                             true,
+		`status 400: {"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}`: true,
+		`status 400: {"error":{"code":400,"message":"Unknown name \"tools\""}}`:                          false,
 	} {
 		if got := IsSignInError(errors.New(text)); got != want {
 			t.Errorf("%q: %v", text, got)
 		}
+	}
+	if !IsSignInError(fmt.Errorf("session/new: %w", &stdiorpc.Error{Method: "session/new", Code: acpAuthRequired, Message: "Please log in"})) || IsSignInError(&stdiorpc.Error{Method: "session/new", Code: acpAuthRequired, Message: "no room"}) {
+		t.Error("an agent's answer that it wants a sign-in is not told from another fault")
 	}
 	if err := codexTurnError(map[string]any{"message": "stream closed", "codexErrorInfo": "unauthorized"}); !IsSignInError(err) || err.Error() != "stream closed" {
 		t.Errorf("Codex's own word for it is lost: %#v", err)

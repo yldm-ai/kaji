@@ -212,6 +212,31 @@ func settingsNotifications(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 				core.Show{
+					When: func() bool { return app.HasSetting("notifications.in-background") },
+					Then: func(cx *core.Scope) core.Node {
+						return settingItem(cx, app, "notifications.in-background", motion.FormRow{
+							TitleFunc: func() string { return locales.NotifyInBackground(cx) },
+							DetailFunc: func() string {
+								if cx.Env().OS() == core.OSAndroid {
+									return locales.NotifyInBackgroundDetailAndroid(cx)
+								}
+								return locales.NotifyInBackgroundDetail(cx)
+							},
+							Control: motion.Switch{
+								TestID:    "settings-notify-in-background",
+								LabelFunc: func() string { return locales.NotifyInBackground(cx) },
+								Disabled:  disabled,
+								Checked:   app.Refresh.On,
+								OnChange: func(v bool) {
+									if err := app.Refresh.SetOn(v); err != nil {
+										app.NotifyError(err.Error())
+									}
+								},
+							},
+						})
+					},
+				},
+				core.Show{
 					When: func() bool { return app.HasSetting("notifications.live-activity") },
 					Then: func(cx *core.Scope) core.Node {
 						return settingItem(cx, app, "notifications.live-activity", motion.FormRow{

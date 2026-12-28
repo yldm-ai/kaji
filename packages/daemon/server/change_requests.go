@@ -176,7 +176,23 @@ func prFingerprint(pr *protocol.PullRequestInfo) string {
 	return string(b)
 }
 
-// syncWorkspaces observes every active git workspace on a feature branch: every interval when it has an open PR, five times less often otherwise so a PR opened outside Kaji is still picked up.
+// pollInterval is how long to wait between two looks at the pull request of a workspace. One without an open pull request is asked about less, and less again the longer nothing happened there: a computer keeps dozens of finished workspaces, and GitHub counts all lookups of an account together.
+func (rt *changeRequestRuntime) pollInterval(ws protocol.Workspace) time.Duration {
+	pr := ws.CheckoutStatus.PullRequest
+	open := pr != nil && pr.State == "open"
+	switch activity := rt.d.git.PullRequestActivity(context.Background(), ws.Cwd); {
+	case open && activity != git.ActivityLongAgo:
+		return rt.interval
+	case open || activity == git.ActivityRecent:
+		return 5 * rt.interval
+	case activity == git.ActivityEarlier:
+		return 15 * rt.interval
+	default:
+		return 45 * rt.interval
+	}
+}
+
+// syncWorkspaces observes every active git workspace on a feature branch, those without a pull request too, so that one opened outside Kaji is still picked up.
 func (rt *changeRequestRuntime) syncWorkspaces() {
 	list, err := rt.d.store.ListWorkspaces(false)
 	if err != nil {
@@ -192,11 +208,7 @@ func (rt *changeRequestRuntime) syncWorkspaces() {
 		if branch == "" || branch == "(detached)" || branch == st.BaseBranch || branch == ws.BaseBranch {
 			continue
 		}
-		interval := 5 * rt.interval
-		if st.PullRequest != nil && st.PullRequest.State == "open" {
-			interval = rt.interval
-		}
-		want[ws.ID] = interval
+		want[ws.ID] = rt.pollInterval(ws)
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()

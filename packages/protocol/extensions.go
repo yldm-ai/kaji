@@ -3,6 +3,7 @@ package protocol
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -313,6 +314,28 @@ type AgentSkill struct {
 	Agents []string `json:"agents,omitempty"`
 }
 
+// SkillSwitchAgents are the provider IDs of the agents that DaemonConfig.DisabledSkills holds for. The others have no way to be told for one session.
+var SkillSwitchAgents = []string{"claude", "codex", KajiAgentProviderID}
+
+// Folder is the name of the folder the skill is in, by which agents tell skills apart.
+func (s AgentSkill) Folder() string {
+	_, folder, _ := strings.Cut(s.ID, ":")
+	return folder
+}
+
+// SetSkillEnabled switches the skill in a folder of this name on or off.
+func (c *DaemonConfig) SetSkillEnabled(folder string, on bool) {
+	c.DisabledSkills = slices.DeleteFunc(slices.Clone(c.DisabledSkills), func(name string) bool { return name == folder })
+	if !on {
+		c.DisabledSkills = append(c.DisabledSkills, folder)
+	}
+}
+
+// SkillEnabled reports whether sessions have the skill sk.
+func (c DaemonConfig) SkillEnabled(sk AgentSkill) bool {
+	return sk.Path == "" || !slices.Contains(c.DisabledSkills, sk.Folder())
+}
+
 // --- GitHub Forge & Worktree ---
 
 type ForgeRepoSummary struct {
@@ -353,6 +376,8 @@ type UsageMetric struct {
 	Model string `json:"model,omitempty"`
 	// Summary marks windows shown in the sidebar usage summary until the user pins windows of their own.
 	Summary bool `json:"summary,omitempty"`
+	// CostUnknown says of a recorded cost that nobody knows what some of it cost, which Used leaves out.
+	CostUnknown bool `json:"costUnknown,omitempty"`
 }
 
 type UsageSnapshot struct {
@@ -369,8 +394,12 @@ type UsageSnapshot struct {
 	Metrics     []UsageMetric `json:"metrics,omitempty"`
 	Error       string        `json:"error,omitempty"`
 	// ErrorCode names a known reason for Error, so a client can say it in the user's language.
-	ErrorCode string    `json:"errorCode,omitempty"`
-	FetchedAt time.Time `json:"fetchedAt"`
+	ErrorCode string `json:"errorCode,omitempty"`
+	// CostUnknown says that nobody knows what some turns cost, which CostUSD leaves out.
+	CostUnknown bool `json:"costUnknown,omitempty"`
+	// AccountCost says that CostUSD is what the provider charged the whole account, which the other computers signed in to it report too.
+	AccountCost bool      `json:"accountCost,omitempty"`
+	FetchedAt   time.Time `json:"fetchedAt"`
 }
 
 // Usage snapshot error codes.
@@ -431,6 +460,8 @@ type WorkflowSpec struct {
 	Steps       []WorkflowStep    `json:"steps" yaml:"steps"`
 	YAMLSource  string            `json:"yamlSource,omitempty" yaml:"-"`
 	UpdatedAt   time.Time         `json:"updatedAt,omitempty" yaml:"-"`
+	// Paused keeps the trigger from starting the workflow, which can still be run by hand. Removing the project it works in sets it.
+	Paused bool `json:"paused,omitempty" yaml:"-"`
 
 	WorkflowMachineFields `yaml:",inline"`
 }

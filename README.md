@@ -126,6 +126,7 @@ kaji host credentials disable                              # revokes everything
 ```
 
 - **EveryAPI:** each host gets a token that spends at most the quota in 30 days and is then replaced. It can use models and cannot manage your account. The `everyapi` CLI and Claude Code are installed on a host that lacks them, unless `node_credentials.install_agents` is false.
+- **When a quota runs out:** the computer that issued the tokens, also those of [cloud nodes](#cloud-nodes), looks every 5 minutes at what each has left, and every minute once one is low. At a quarter it sends `auth.quota_low`. From a tenth on, new sessions go to other hosts. At zero it sends `auth.quota_used`, and sessions on that host fail with "EveryAPI quota used up". Kaji never raises a quota and never replaces a used-up token before its 30 days are over. Raise it in your EveryAPI account, and the host gets its key back and takes work again.
 - **GitHub:** each host gets a deploy key per repository, for those named with `--repo` and for the projects it shares with this computer. The private key is made on the host and never leaves it. Hosts can clone and push but not open pull requests. Your `gh` account needs the right to administer the repositories.
 - **Anything else:** `node_credentials.tools` in `config.yaml` names a command that issues a credential, one that revokes it, and the file it goes to on the host. The commands get `KAJI_CREDENTIAL_NAME`, `KAJI_NODE_NAME` and `KAJI_EXPIRES_AT`:
 
@@ -151,13 +152,13 @@ kaji cloud destroy <node>
 ```
 
 - Every [account](#several-cloud-accounts) has its own daily budget, 30 USD per UTC day by default (`daily_budget_usd`), and `kaji cloud list` shows what each one spends. A node you approve yourself has to fit into it for whole days. The budget counts list prices; traffic, what agents use at EveryAPI, and nodes without a price in USD are not in it. Disks and addresses count at AWS and Google Cloud only.
-- With the pool enabled, the daemon creates nodes by itself from what the budget has left, up to `cloud_pool.hourly_cap_usd` (3) per hour in all accounts together, and shares them between sessions. When the budget is used up it destroys idle nodes, and stops the others until the next day. `kaji cloud pool` shows every setting with its source, and `kaji daemon config set cloud.aws.daily_budget_usd 10` changes one. The pool works with AWS, which it uses by default, and Google Cloud.
+- With the pool enabled, the daemon creates nodes by itself from what the budget has left, up to `cloud_pool.hourly_cap_usd` (3) per hour in all accounts together, and shares them between sessions. When the budget is used up it destroys idle nodes, and stops the others until the next day. `kaji cloud pool` shows every setting with its source, and `kaji daemon config set cloud.aws.daily_budget_usd 10` changes one. When `cloud_pool.accounts` is omitted, the pool uses only providers configured under `cloud`, preferring Google Cloud when both Google Cloud and AWS are configured, and leaves out one of which `cloud_pool.types` names no machine. When none remains it keeps the AWS default.
 - `kaji cloud create --repo owner/repo` creates a node now, `--exclusive` one that automatic placement keeps off, for heavy or untrusted work. If the pool does not cover it, the command shows its hourly price and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Volcengine does not tell its price.
 - Google Cloud needs the Compute Engine and Cloud Billing APIs enabled in the project. Without the second one, prices are unknown.
-- At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, gh, git and the tools of the project's language; see [images](#cloud-node-images). `--repo` clones a repository there, and `--setup`, or `cloud_pool.setup_file` for every node, runs your shell script on the node before it takes work.
+- At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, Pi, gh, git and the tools of the project's language; see [images](#cloud-node-images). `--repo` clones a repository there, and `--setup`, or `cloud_pool.setup_file` for every node, runs your shell script on the node before it takes work.
 - Each node with these tools gets an EveryAPI token of its own, made with the `everyapi` CLI that is signed in on the daemon's computer. The token works only from the node's address, spends at most 50 USD (`cloud.<provider>.everyapi_quota_usd`, 0 for none), ends after 90 days and is revoked with the node. Your account's sign-in never goes to a node.
-- A node takes work once at least one agent works on it (`cloud_pool.providers`, the three of EveryAPI by default), and is destroyed with the reason when none does. `kaji cloud list` shows what a ready node lacks.
-- For its GitHub repositories each node gets deploy keys of its own, which are removed with it. This needs `gh`, signed in on the daemon's computer with the right to administer them. List private dependencies in `cloud_pool.projects`, which every node clones. Commits on a node carry the `user.name` and `user.email` of the daemon's computer, unless the setup script set others.
+- A node takes work once at least one agent works on it (`cloud_pool.providers`, the four of EveryAPI by default), and is destroyed with the reason when none does. `kaji cloud list` shows what a ready node lacks.
+- For its GitHub repositories each node gets deploy keys of its own, which are removed with it. This needs `gh`, signed in on the daemon's computer with the right to administer them. A node gets them for the project of its work and for every repository that the work names, as `owner/repo` or by its address, if you have a project of the same owner on the daemon's computer. List private dependencies in `cloud_pool.projects`, which every node clones. Commits on a node carry the `user.name` and `user.email` of the daemon's computer, unless the setup script set others.
 - Nodes push with these keys. To let them open pull requests too, [create a GitHub App](https://github.com/settings/apps/new) with the repository permissions Pull requests: write and Contents: read (Checks, Actions and Commit statuses: read let a node follow its checks), install it on the repositories, and name it in `config.yaml` on the daemon's computer:
 
   ```yaml
@@ -253,7 +254,7 @@ If the control computer is gone, sessions go on and every other computer starts 
 
 Every computer opens the whole fleet. An app or phone that is connected to one of them lists the sessions, approvals and hosts of all, and opens and answers them through that one, so it needs no way of its own to the others. It has the same rights on all of them: a device that may only look on the computer it is paired with may only look everywhere.
 
-The phone also keeps the fleet when the computer it is paired with goes away: it enters by another one, at any address where that one takes paired devices: at home, over Tailscale, or one you added in Settings. For that, at least one more computer has to listen for other devices (`--listen 0.0.0.0:6767`) or be signed in to Tailscale with `kaji daemon tailscale login`. To revoke a device on one computer revokes it on all.
+The phone also keeps the fleet when the computer it is paired with goes away: it enters by another one, at any address where that one takes paired devices: at home, over Tailscale, or one you added in Settings. For that, at least one more computer has to take them: one that listens for other devices (`--listen 0.0.0.0:6767`), that is signed in with `kaji daemon tailscale login`, or that is on Tailscale already. There the daemon opens port 6767 on the computer's Tailscale address by itself, for encrypted connections of paired devices and nothing else; `kaji daemon config set tailnet_entry false` closes it. To revoke a device on one computer revokes it on all.
 
 ### Automatic placement
 
@@ -387,8 +388,8 @@ Each event has a `severity`, as a log does, which is also in the header `X-Webho
 | `severity` | Events |
 | --- | --- |
 | `critical` | a host is severely short of disk space |
-| `error` | something failed (`session.failed`, `rollout.failed`, `pr.checks_failed` and the like, `daemon.config_error`, `session.prompt_cut`), a question had no answer for too long (`session.stuck` with `no_answer`), a host is severely short of CPU or memory, a sign-in ended (`auth.expired`), a cloud budget is used up |
-| `warning` | a session asks (`session.question`, `session.permission_requested`), stopped or shows no progress, a turn failed that is tried again, a host is short of something, offline or lost an agent, `pr.conflict`, `swarm.budget_hit`, `placement.queued`, `cloud.paused`, `cloud.budget`, `auth.expiring`, `control.moved` |
+| `error` | something failed (`session.failed`, `rollout.failed`, `pr.checks_failed` and the like, `daemon.config_error`, `session.prompt_cut`), a question had no answer for too long (`session.stuck` with `no_answer`), a host is severely short of CPU or memory, a sign-in ended (`auth.expired`), a node's EveryAPI quota (`auth.quota_used`) or a cloud budget is used up |
+| `warning` | a session asks (`session.question`, `session.permission_requested`), stopped or shows no progress, a turn failed that is tried again, a host is short of something, offline or lost an agent, `pr.conflict`, `swarm.budget_hit`, `placement.queued`, `cloud.paused`, `cloud.budget`, `auth.expiring`, `auth.quota_low`, `control.moved` |
 | `info` | something happened that needs nobody, such as `session.idle`, `session.phase`, `session.resolved`, `pr.merged` or `rollout.done` |
 | `debug` | how work goes in detail: `session.progress`, `session.started`, `session.finished` and most of `session.state` |
 
@@ -442,7 +443,7 @@ kaji-cli control follow --file ~/events.jsonl                                   
 kaji-cli control follow --file ~/events.jsonl --cursor ~/manager.cursor --json    # the whole event; each reader has its own cursor
 ```
 
-It prints each event once. The cursor file remembers the last one, so a restart goes on after it; the first start begins with what arrives from then on. The most severe event comes first, also before older ones that are still to print, and warnings and worse that are over 30 minutes old come after the newer ones. Events below `warning` that are over 30 minutes old when their turn comes become one `events.backlog`. Read its output without waiting for the work on an event to end: what your program or, except on Linux, the pipe has already is not sorted again.
+It prints each event once. The cursor file remembers the last one, so a restart goes on after it; the first start begins with what arrives from then on. The most severe event comes first, also before older ones that are still to print. Warnings and worse that are over 30 minutes old come after newer ones, and take turns with new events below `warning`, so a backlog holds up nothing new. Events below `warning` that are over 30 minutes old when their turn comes become one `events.backlog`. Read its output without waiting for the work on an event to end: what your program or, except on Linux, the pipe has already is not sorted again.
 
 To check it, run `kaji-cli control test --event pr.merged`: it prints the status that the receiver answered, and fails when the receiver did not take the sample.
 
@@ -541,6 +542,7 @@ Only a question about pushing, opening a pull request or going on with the next 
 | `daemon.config_error`, `daemon.config_fixed` | `config.yaml` has an error, or no longer has it |
 | `auth.issued`, `auth.revoked` | a device, an MCP client or a link to the control pages was given access, or a connected host or cloud node its EveryAPI token, a deploy key or the credential of a tool (`auth.kind` is `node`); or it was taken back. The credential itself is never in an event |
 | `auth.expiring`, `auth.expired` | the sign-in to GitHub or the access of a paired device ends within three days, or ended. For a sign-in to GitHub without a known end, GitHub refusing it is the first sign |
+| `auth.quota_low`, `auth.quota_used` | the EveryAPI token of a connected host or cloud node has a quarter of its quota left, then a tenth, from which on it gets no new sessions; or nothing is left. `auth.leftUsd` and `auth.limitUsd` say how much |
 
 Error messages in them are shortened, and secrets of known formats are taken out. None has credentials.
 
@@ -595,6 +597,7 @@ kaji-cli tasks list --status running,needs-input        # queued, running, needs
 kaji-cli tasks list --host studio --since 24h --json    # tasks of one host that changed in the last day
 kaji-cli tasks show <task-id>                           # one record with its history; a key or a session ID works too
 kaji-cli tasks accept <task-id> --by QA --note "..."    # or reject; without --by, the calling session or you
+kaji-cli tasks archive <task-id>...                     # put away tasks that ended without a session
 ```
 
 `control digest`, `control status` and the control page show the ledger too, without prompts, the text of questions and failures, and paths. For a pull request of Kaji's own repository the record names the first version with it that runs on the task's host. A host whose daemon is older than the ledger has no records until it is updated; `tasks list` names it.
@@ -688,7 +691,7 @@ kaji-cli daemon devices revoke <id>                             # takes a link b
 
 ### Updates
 
-In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running session turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. The desktop window stays open during a backend update. Remote hosts update themselves, as described below. CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
+In the desktop app, open **Settings → General → Software updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running session turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. The desktop window stays open during a backend update. Remote hosts update themselves, as described below. CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
 
 `kaji daemon swap <binary>` and `kaji daemon upgrade --from <repo>` select a local daemon build for a home. The app keeps using it until the CLI it ships with is newer. `kaji daemon swap --bundled` returns to the daemon of the running app right away (macOS).
 
@@ -740,17 +743,14 @@ Versions that still have `kaji cluster update` run a load balancer in front of t
 
 #### Kaji in the browser of a computer without the app
 
-A server that has only the command can also serve the app itself, for the browser:
+A server that has only the command can also serve the app itself, for the browser. The releases have no build of it for that, so make one, which needs the app's private modules, and give the daemon its folder:
 
 ```sh
-kaji daemon web-ui on   # download the app of this release and serve it at the daemon's address
-kaji daemon web-ui      # where it is, or why it is not there yet
-kaji daemon web-ui off
+go tool nsgo build -target web -installers=false -output /tmp/web apps/kaji
+kaji daemon run --web-ui-dir /tmp/web/Kaji-<version>-web
 ```
 
-It is off until you turn it on, and it changes neither the address the daemon listens on nor who may connect: by default only the computer itself can open `http://127.0.0.1:6767/`. From another computer, forward the port with `ssh -L 6767:127.0.0.1:6767 <server>`. If you open the daemon to a network with `listen_addr`, set a password with `kaji daemon set-password` first.
-
-The app is a signed file of the release, which the daemon checks before it uses it. Releases that change only the command carry the app of an earlier one. When a release speaks a newer protocol than the app, the daemon says that the app for it is not there yet, keeps the one it has as long as that still fits, and looks again by itself. A build of your own has no such file: start it with `--web-ui-dir` and the folder of `go tool nsgo build -target web apps/kaji`.
+The [Docker image](docker/Dockerfile) builds the app and has it in its command. `kaji daemon web-ui` says what the daemon serves. Serving the app changes neither the address the daemon listens on nor who may connect: by default only the computer itself can open `http://127.0.0.1:6767/`. From another computer, forward the port with `ssh -L 6767:127.0.0.1:6767 <server>`. If you open the daemon to a network with `listen_addr`, set a password with `kaji daemon set-password` first.
 
 #### Rolling out merges without CI
 
@@ -764,10 +764,10 @@ kaji rollout status                    # the last rollout and what each host run
 
 `watch` looks at `main` of the remote `origin` every 30 seconds; the checkout itself is not touched. It needs git, Go and the local daemon, and for each new commit it does this:
 
-1. It waits until nothing was merged for two minutes, at most ten minutes, and takes the newest commit (`--quiet-period`, `--max-wait`).
-2. It builds the `kaji` command for the platforms that this computer and your hosts have, and starts the one for this computer in an empty home. A commit that does not build or start reaches no host. A build that becomes a release of Kaji also has to pass `go vet` and the tests of the backend and the CLI, which run at the same time in a separate clone with an empty home. They are left out when nothing they reach changed since they last passed, for example when a merge only changes the desktop app. `kaji rollout watch` logs how long the builds and the tests took.
+1. It starts right away on the newest commit, or waits when `--quiet-period` is set, capped by `--max-wait` (default 2 minutes) even if merges keep coming.
+2. It builds the `kaji` command for the platforms that this computer and your hosts have, and starts the one for this computer in an empty home. A commit that does not build or start reaches no host. A build that becomes a release of Kaji also has to pass `go vet` and the tests of the backend and the CLI, which run at the same time in a separate clone with an empty home. They are left out when nothing they reach changed since they last passed, for example when a merge only changes the desktop app. `kaji rollout watch` logs how long the builds and the tests took. Neither starts while the disk has less than 12 GB free (`--min-free`): the rollout waits and says so in its log.
 3. When you chose R2 or a repository for development builds as the target (see below), it uploads the build, because the hosts download it from there. An upload that fails is tried again every minute, and no host is touched before it worked.
-4. It gives the build to the local daemon and then to one host after the other that you added over SSH. The daemon there replaces itself as described above. The next host follows when the new daemon stayed healthy for 30 seconds (`--soak`).
+4. It gives the build to one host after the other, the local daemon first, until one has run it and stayed healthy for 30 seconds (`--soak`). Then all other hosts that you added over SSH get it at the same time. The daemon there replaces itself as described above. While every host is busy or out of reach, nothing goes out, and the log says so.
 5. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it.
 6. A build that becomes a release of Kaji is uploaded to GitHub now, after it worked on the hosts. The Mac and Linux platforms that no host has are built only then. The next merge does not wait for that.
 
@@ -892,7 +892,7 @@ The Go workspace contains runnable apps (`apps/`) and shared libraries (`package
     - **Diff & Review** (`ui/diff` with Working Tree / Staged / Branch / All / per-turn diff scopes, a changed-file tree beside stacked collapsible file diffs, Hide tests, mark files viewed, Unified/Split reactive toggle, stage/commit, inline review annotations sent to the active session). Each session turn pins start and end git checkpoints (untracked files included) under `refs/kaji/checkpoints/<session>/<turn>/`, so a turn's diff shows exactly what changed in the checkout during it; when several sessions run in the same worktree at once, a turn's diff also holds the other sessions' edits, and the turn is marked as a shared worktree.
     - **Git & Pull Requests** (`ui/commitgraph`, branch switcher, pull/push, PR creation & merge via `gh`)
     - **In-App Browser** (`core.WebView` workspace tabs with mobile viewport emulation, quick localhost service port links, and a live web view per tab that sessions drive through the browser tools)
-    - **Scripts** (auto-discovered from `kaji.yaml`, `paseo.json`, `package.json`, `go.mod` with port allocation, `KAJI_SERVICE_<NAME>_PORT`/`_URL` peer service env, TCP/HTTP health probes, process-group shutdown and live logs)
+    - **Scripts** (from `kaji.yaml` or `paseo.json`, else the scripts of `package.json`, the targets of a Makefile and what cargo and go offer, with port allocation, `KAJI_SERVICE_<NAME>_PORT`/`_URL` peer service env, TCP/HTTP health probes, process-group shutdown and live logs)
     - **Task drawer** with GitHub Issues, Linear, and Jira work items that start an isolated worktree and preloaded session prompt
   - Right Explorer sidebar (`Files`, `Changes`, `Scripts`)
   - Full secondary screens: **Projects**, **Schedules**, **Sessions**, **Plugins**, and **Settings** (the app, sessions and their agents, code, connections)
@@ -978,13 +978,6 @@ nsgo sign updates -o nsgo-update.yaml -app dev.yldm.kaji -version 0.2.1.120 linu
 ```
 
 It is all of them or none, because the signed list of a release names the packages of all. When they are not built, the installers of the release before are attached to the new release again, so downloads and the update check of installed apps go on working.
-
-Such a release also needs the [web app](#kaji-in-the-browser-of-a-computer-without-the-app), which the releases after it carry on in the same way. The workflow builds it. For a build of your own, with the version and the protocol version that `kaji version --json` prints:
-
-```sh
-nsgo build -target web -installers=false -version 0.2.1.120 -output /tmp/web apps/kaji
-.github/scripts/pack-web.sh nsgo 0.2.1.120 2 /tmp/web/Kaji-0.2.1.120-web apps/kaji/dist/releases
-```
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 

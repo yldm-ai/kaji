@@ -3,7 +3,6 @@ package workspace
 import (
 	"strings"
 
-	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -239,9 +238,10 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 func allowChanges(cx *core.Scope, app *state.AppState, side func() *protocol.SessionSnapshot) core.Node {
 	label := func() string { return locales.SideChatAllowChanges(cx) }
 	return core.Show{When: func() bool { a := side(); return a != nil && a.SideChatOf != "" }, Then: func(cx *core.Scope) core.Node {
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 6), FlexShrink: core.NoShrink}, Children: []core.Node{
+		on := &core.Ref{}
+		return core.View{LabelFor: on, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 6), FlexShrink: core.NoShrink}, Children: []core.Node{
 			motion.Switch{
-				TestID: "side-chat-allow-changes", LabelFunc: label, Size: ui.SizeSmall,
+				Ref: on, TestID: "side-chat-allow-changes", LabelFunc: label, Size: ui.SizeSmall,
 				Checked: func() bool { a := side(); return a != nil && !a.ReadOnly },
 				OnChange: func(on bool) {
 					if a := core.Untracked(cx, side); a != nil {
@@ -274,15 +274,7 @@ func sideChatRow(cx *core.Scope, app *state.AppState, item func() protocol.Timel
 					theme.Icon(lucide.Paperclip, 12, ui.ColorsOf(cx).Muted), theme.Textf(fileNames, 12, ui.Regular, ui.ColorsOf(cx).Muted),
 				}}
 			}},
-			chat.Bubble{
-				Children: []core.Node{
-					ui.TextView{
-						DocumentFunc: func() textview.Document { return workspace.PlainDocument(item().Item.Text) },
-						Selectable:   true,
-						Styles:       textview.Styles{textview.PartParagraph: core.Style{FontSize: 13.5}},
-					},
-				},
-			},
+			workspace.SentBubble(cx, func() string { return item().Item.Text }),
 		},
 	}
 }

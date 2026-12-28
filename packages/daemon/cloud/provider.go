@@ -38,7 +38,12 @@ type Offer struct {
 	Arch  string // amd64 or arm64
 	Image string
 	Price protocol.CloudPrice
+	// Zones lists, separated by spaces, the other zones of the region that have the machine type, when the provider chose the zone.
+	Zones string
 }
+
+// noCapacityError is a refusal because the zone has no machine left. The provider keeps nothing of the request.
+type noCapacityError struct{ error }
 
 // Machine is a machine that exists at a provider.
 type Machine struct {

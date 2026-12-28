@@ -353,6 +353,46 @@ func TestRecoverWorkerDelivery(t *testing.T) {
 	}
 }
 
+// The guide may name an agent while the daemon still makes the bot for the first client.
+func TestPrimaryBotTakesTheAgentChosenWhileItIsMade(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	followed := make(chan error, 1)
+	svc.deps.StartAgent = func() (string, string) {
+		go func() { followed <- svc.FollowDefaultAgent("codex", "gpt-6-luna") }()
+		time.Sleep(50 * time.Millisecond)
+		return "claude", ""
+	}
+	made, err := svc.CreateBot(protocol.BotCreateRequest{EnsurePrimary: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-followed; err != nil {
+		t.Fatal(err)
+	}
+	if b, err := svc.GetBot(made.ID); err != nil || b.Provider != "codex" || b.Model != "gpt-6-luna" {
+		t.Fatalf("the primary bot runs on %s %s, want the agent of the guide (%v)", b.Provider, b.Model, err)
+	}
+}
+
+func TestProjectSessionUsesBotContext(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	b, err := svc.CreateBot(protocol.BotCreateRequest{EnsurePrimary: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := svc.ProjectSession(b.ID)
+	if err != nil || !cfg.InjectKajiTools || cfg.Provider != b.Provider || cfg.Mode != mapBotPermToSessionMode(b.PermissionMode) || !strings.Contains(cfg.SystemPrompt, "id="+b.ID) || cfg.Labels["kaji.bot_is_primary"] != "true" {
+		t.Fatalf("project did not use primary bot context: %v", err)
+	}
+	paused := true
+	if _, err := svc.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, Paused: &paused}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ProjectSession(b.ID); err == nil {
+		t.Fatal("paused bot accepted work")
+	}
+}
+
 func TestPrimaryBotWorkContext(t *testing.T) {
 	svc, _ := newTestBotsService(t)
 	b, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout"})

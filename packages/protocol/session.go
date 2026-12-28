@@ -71,7 +71,9 @@ type AgentModelDefinition struct {
 	IsDefault              bool     `json:"isDefault,omitempty"`
 	ContextWindowMaxTokens int      `json:"contextWindowMaxTokens,omitempty"`
 	// Price is what the model costs, for an agent that works out its cost from it; nil when nobody knows.
-	Price                   *ModelPrice         `json:"price,omitempty"`
+	Price *ModelPrice `json:"price,omitempty"`
+	// Pictures says whether the model takes pictures; nil when nobody knows.
+	Pictures                *bool               `json:"pictures,omitempty"`
 	ThinkingOptions         []AgentSelectOption `json:"thinkingOptions,omitempty"`
 	DefaultThinkingOptionID string              `json:"defaultThinkingOptionId,omitempty"`
 	Legacy                  bool                `json:"legacy,omitempty"`
@@ -99,10 +101,14 @@ type ProviderSnapshotEntry struct {
 	DefaultModeID   string                 `json:"defaultModeId,omitempty"`
 	ShownModels     []string               `json:"shownModels,omitempty"`
 	Extends         string                 `json:"extends,omitempty"`
+	// SignedOut says that the agent is installed and has no account to work with, which leaves it unavailable. A daemon older than the field calls such an agent ready.
+	SignedOut bool `json:"signedOut,omitempty"`
 	// AccountDir is the folder of a profile that signs in to an account of its own, as the configuration writes it.
 	AccountDir   string               `json:"accountDir,omitempty"`
 	Controls     []AgentOptionControl `json:"controls,omitempty"`
 	CatalogError string               `json:"catalogError,omitempty"`
+	// CatalogErrorCode names the kind of CatalogError that has a way out a client can offer (see ProviderErrSignIn), "" for any other.
+	CatalogErrorCode string `json:"catalogErrorCode,omitempty"`
 	// ModelsComplete says that a session runs none but the listed models. Without it, as from an older daemon, a model that is not listed may still run.
 	ModelsComplete bool `json:"modelsComplete,omitempty"`
 	// CatalogPending says that the provider has not reported its own models and modes yet, so the listed ones only stand in for them.
@@ -159,12 +165,14 @@ type SessionMetric struct {
 
 // SessionConfig configures how a session is created or updated.
 type SessionConfig struct {
-	Rules          []AppliedRule `json:"rules,omitempty"`
-	Provider       string        `json:"provider"`
-	Model          string        `json:"model,omitempty"`
-	Mode           string        `json:"mode,omitempty"`
-	ThinkingOption string        `json:"thinkingOption,omitempty"`
-	Title          string        `json:"title,omitempty"`
+	// BotModelOverride selects a runtime for this conversation without changing the bot or elevating its permissions.
+	BotModelOverride bool          `json:"botModelOverride,omitempty"`
+	Rules            []AppliedRule `json:"rules,omitempty"`
+	Provider         string        `json:"provider"`
+	Model            string        `json:"model,omitempty"`
+	Mode             string        `json:"mode,omitempty"`
+	ThinkingOption   string        `json:"thinkingOption,omitempty"`
+	Title            string        `json:"title,omitempty"`
 	// TitleSource overrides who Title counts as set by; empty means TitleSourceUser when Title is set and TitleSourceAuto otherwise.
 	TitleSource     TitleSource                `json:"titleSource,omitempty"`
 	SystemPrompt    string                     `json:"systemPrompt,omitempty"`
@@ -263,6 +271,8 @@ type SessionPermissionRequest struct {
 	CreatedAt   time.Time      `json:"createdAt"`
 	Resolved    bool           `json:"resolved,omitempty"`
 	Decision    string         `json:"decision,omitempty"`
+	// ToolKind is "edit" for a tool that changes files and whose name does not say so.
+	ToolKind string `json:"toolKind,omitempty"`
 	// AutoReview is set when auto mode handed the request to the user, with the reviewer's reason or its unavailability.
 	AutoReview *AutoReview `json:"autoReview,omitempty"`
 	// AlwaysRules are what an allow_always answer with PermissionScopeCommand adds to the session's PermissionRules.

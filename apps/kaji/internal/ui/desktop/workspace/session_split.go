@@ -50,9 +50,10 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 		if a == nil || a.WorkspaceID == app.SelectedWorkspaceID.Get() {
 			return ""
 		}
-		for _, w := range app.Workspaces.Get() {
-			if w.ID == a.WorkspaceID {
-				return w.Title
+		ws := app.Workspaces.Get()
+		for i := range ws {
+			if ws[i].ID == a.WorkspaceID {
+				return ws[i].Title
 			}
 		}
 		return ""
@@ -173,6 +174,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneSplit) },
 						Children: []core.Node{
 							queueRecovery(cx, app, sessionID),
+							messageHeld(cx, app, sessionID),
 							messageEditing(cx, app, sessionID),
 							chatRecipient(cx, app, sessionID, "split"),
 							workspace.PromptImprovement{App: app, Pane: state.ChatPaneSplit}.Line(cx),
@@ -182,6 +184,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return shortcuts.ComposerBindings(app, func(id string) { runSplitComposerAction(app, id) })
 								},
 							},
+							workspace.AttachmentUndoKey(composerFocused.Get, app.SplitUndo()),
 							large.Escape(composerFocused.Get),
 							large.ResizeHandle(cx, app, "session-split-resize", editor),
 							chat.Composer{
@@ -201,7 +204,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								SendLabelFunc:      func() string { return locales.SessionSend(cx) },
 								StopLabelFunc:      func() string { return locales.SessionStop(cx) },
 								Running:            conversation.Running,
-								SendDisabled:       func() bool { return len(uploads()) > 0 },
+								SendDisabled:       func() bool { return app.Chat.SendBlocked(sessionID()) },
 								OnSend:             send,
 								OnStop:             app.StopSplitSession,
 								Trailing:           func(cx *core.Scope) core.Node { return large.Button(cx, "session-split-large", editor) },
@@ -216,7 +219,10 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 												if a := core.Untracked(cx, app.SplitSession); a != nil {
 													cwd = a.Cwd
 												}
-												return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpSplitPicture(item()) }, func() { app.RemoveSplitAttachment(item()) })
+												return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpSplitPicture(item()) }, func() {
+													app.RemoveSplitAttachment(item())
+													editor.Focus()
+												})
 											}),
 										workspace.UploadChips(app, uploads))
 								},
@@ -278,8 +284,13 @@ func splitDropTarget(cx *core.Scope, app *state.AppState, pane func() state.Pane
 	width := core.NewSignal(cx, core.Points(0))
 	over := core.NewSignal(cx, false)
 	swap := motion.Swap(cx, func() {
+		kind := pane()
+		// Desktop keeps the same chat surface when the workspace or session changes. Moving its host would also move the start panel and transcript.
+		if app.Workbench() && kind == state.PaneChat {
+			return
+		}
 		app.SelectedWorkspaceID.Get()
-		switch pane() {
+		switch kind {
 		case state.PaneChat:
 			app.SelectedSessionID.Get()
 		case state.PaneTerminal:

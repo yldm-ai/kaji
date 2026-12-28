@@ -233,10 +233,13 @@ func ChatConnectorState(cx *core.Scope, app *state.AppState, item func() protoco
 	}
 }
 
-// ConnectorChats are the chats of a connector, each with the project and the instructions that the owner gives the bot there. field sizes the two in the form.
+// ConnectorChats are the chats of a connector, or the connector itself when a service only sends to it, each with the project and the instructions that the owner gives the bot there. field sizes the two in the form.
 func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.BotConnector, field core.Style, button func(id string, text func() string, press func()) core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	chats := func() []protocol.BotChat {
+		if c := item(); c.Kind.Inbound() {
+			return []protocol.BotChat{{Address: c.ID, BotID: c.BotID, Kind: c.Kind, Name: cmp.Or(c.ChannelOrRepo, ConnectorName(c.Kind)), Group: true, ProjectID: c.ProjectID, Prompt: c.Prompt}}
+		}
 		if !app.Bots.HasChatSettings() || !item().Kind.ChatService() {
 			return nil
 		}
@@ -245,6 +248,7 @@ func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.Bo
 	return core.EachFunc(chats, func(c protocol.BotChat) string { return c.Address }, func(a, b protocol.BotChat) bool { return a == b },
 		func(cx *core.Scope, chat func() protocol.BotChat, _ func() int) core.Node {
 			id := chat().Address
+			inbound := chat().Kind.Inbound()
 			open, project, prompt := core.NewSignal(cx, false), core.NewSignal(cx, ""), core.NewSignal(cx, "")
 			projectName := func(id string) string {
 				list := app.Projects.Get()
@@ -262,7 +266,11 @@ func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.Bo
 						Children: []core.Node{
 							core.Text{
 								ContentFunc: func() string {
-									if p := projectName(chat().ProjectID); p != "" {
+									p := projectName(chat().ProjectID)
+									if inbound && p == "" {
+										p = connectorProject(cx, chat(), projectName(item().DefaultProjectID))
+									}
+									if p != "" {
 										return chat().Name + " · " + p
 									}
 									return chat().Name
@@ -288,7 +296,12 @@ func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.Bo
 					core.Show{
 						When: open.Get,
 						Then: func(cx *core.Scope) core.Node {
-							label := func() string { return locales.BotsChatPrompt(cx) }
+							label := func() string {
+								if inbound {
+									return locales.BotsConnectorPrompt(cx)
+								}
+								return locales.BotsChatPrompt(cx)
+							}
 							return core.View{
 								Style: core.Style{Gap: 8, Padding: core.Edges{Bottom: 6}},
 								Children: []core.Node{
@@ -297,6 +310,12 @@ func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.Bo
 										Value: project.Get, OnChange: project.Set, OnClear: func() { project.Set("") }, Searchable: true, Style: field,
 										OptionsFunc: func() []ui.Option[string] {
 											var out []ui.Option[string]
+											if chat().Kind == protocol.BotConnectorGitHub {
+												out = append(out, ui.Option[string]{Value: "", Label: repositoryProject(cx, projectName(item().DefaultProjectID))})
+											}
+											if inbound {
+												out = append(out, ui.Option[string]{Value: protocol.BotOwnFolder, Label: locales.BotsConnectorOwnFolder(cx)})
+											}
 											for _, p := range app.Projects.Get() {
 												out = append(out, ui.Option[string]{Value: p.ID, Label: p.Name})
 											}
@@ -322,6 +341,25 @@ func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.Bo
 		})
 }
 
+// repositoryProject is the choice that leaves the project to the repository of an event. byDefault is the name of the project that has the connector's repository, if there is one.
+func repositoryProject(cx *core.Scope, byDefault string) string {
+	if byDefault == "" {
+		return locales.BotsConnectorByRepository(cx)
+	}
+	return locales.BotsConnectorByRepositoryNamed(cx, byDefault)
+}
+
+// connectorProject says where the events of a connector without a chosen project are taken up.
+func connectorProject(cx *core.Scope, chat protocol.BotChat, byDefault string) string {
+	switch {
+	case chat.ProjectID == protocol.BotOwnFolder:
+		return locales.BotsConnectorOwnFolder(cx)
+	case chat.Kind == protocol.BotConnectorGitHub:
+		return repositoryProject(cx, byDefault)
+	}
+	return locales.BotsConnectorNoProject(cx)
+}
+
 // hidesForwarding reports whether the messages that a service hands on do not say that somebody else wrote them first.
 func hidesForwarding(kind protocol.BotConnectorKind) bool {
 	return kind == protocol.BotConnectorFeishu || kind == protocol.BotConnectorLark || kind == protocol.BotConnectorDingTalk
@@ -342,11 +380,13 @@ func MayDecide(cx *core.Scope, app *state.AppState, rule func() protocol.BotAcce
 		When: func() bool { return rule().NamesPerson() },
 		Then: func(cx *core.Scope) core.Node {
 			label := func() string { return locales.BotsMayDecide(cx) }
+			on := &core.Ref{}
 			row := core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 0)},
+				LabelFor: on,
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 0)},
 				Children: []core.Node{
 					core.Text{ContentFunc: label, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
-					motion.Switch{TestID: "bot-access-rule-decides-" + rule().ID, LabelFunc: label, Checked: checked, Disabled: disabled, OnChange: func(v bool) {
+					motion.Switch{Ref: on, TestID: "bot-access-rule-decides-" + rule().ID, LabelFunc: label, Checked: checked, Disabled: disabled, OnChange: func(v bool) {
 						r := rule()
 						r.MayDecide = v
 						pressed(v)

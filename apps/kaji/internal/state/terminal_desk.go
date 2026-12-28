@@ -280,6 +280,12 @@ func (d *TerminalDesk) Quote() {
 // SelectTab shows a tab.
 func (d *TerminalDesk) SelectTab(id string) { d.panes.SelectTab(id) }
 
+// CloseTab shows a tab and closes it as the user does, which asks first when something still runs in it.
+func (d *TerminalDesk) CloseTab(id string) {
+	d.panes.SelectTab(id)
+	d.panes.Do(workspace.CloseTab)
+}
+
 // Tabs are the tabs in order (tracked). A tab is named after its focused terminal.
 func (d *TerminalDesk) Tabs() []TerminalTab {
 	infos := map[string]protocol.TerminalInfo{}

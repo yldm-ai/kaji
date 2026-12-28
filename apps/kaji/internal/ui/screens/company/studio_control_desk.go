@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -58,6 +59,30 @@ type ControlDesk struct {
 	BroadcastEnded func(text string, taken bool)
 	// dispatch gives order to its room in the chosen project, and runs sent once the host has it.
 	Dispatch func(order protocol.StudioOrder, beamKind string, sent func())
+
+	// permissionShown and questionShown are the requests on the card, which is built anew with every change of the roster.
+	permissionShown, questionShown shownRequest
+}
+
+// shownRequest is a request on the card and when it came there.
+type shownRequest struct {
+	key string
+	at  time.Time
+}
+
+// guard returns what makes the press of an answer to the request key: it does nothing until the request has been on the card for state.CardGuard, as it can take the place of an answered one under the pointer.
+func (r *shownRequest) guard(cx *core.Scope, key string) func(press func()) func(core.PressEvent) {
+	if r.key != key {
+		*r = shownRequest{key, cx.Now()}
+	}
+	ready := r.at.Add(state.CardGuard)
+	return func(press func()) func(core.PressEvent) {
+		return func(core.PressEvent) {
+			if !cx.Now().Before(ready) {
+				press()
+			}
+		}
+	}
 }
 
 func NewControlDesk(cx *core.Scope, deps ControlRoomDeps) *ControlDesk {
@@ -271,6 +296,7 @@ func (d *ControlDesk) Permission(cx *core.Scope, emp ControlEmployee) core.Node 
 		return nil
 	}
 	perm := emp.Permissions[0]
+	guarded := d.permissionShown.guard(cx, emp.SessionID+" "+perm.ID)
 	permTitle := protocol.ToolLabel(NonEmptyStr(perm.Title, perm.ToolName))
 	permDetail := NonEmptyStr(perm.Command, perm.FilePath, perm.Description)
 	permKids := []core.Node{
@@ -286,29 +312,29 @@ func (d *ControlDesk) Permission(cx *core.Scope, emp ControlEmployee) core.Node 
 		motion.Button{
 			TestID:    "studio-ctrl-perm-allow",
 			LabelFunc: func() string { return locales.PermissionAllowOnce(cx) },
-			OnPress: func(core.PressEvent) {
+			OnPress: guarded(func() {
 				d.Deps.App.ResolvePermission(emp.SessionID, perm.ID, protocol.PermissionAllowOnce)
 				d.Deps.EmitBeam("@ceo", emp.Room, emp.Seat, "approve")
-			},
+			}),
 			Style:    core.Style{FlexGrow: 1, Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, CornerRadius: 9, Background: core.RGB(0x1f7a5c)},
 			Children: []core.Node{theme.Icon(lucide.Check, 13, CtrlWhite), theme.Textf(func() string { return locales.PermissionAllowOnce(cx) }, 11.5, ui.Semibold, CtrlWhite)},
 		},
 		motion.Button{
 			TestID:    "studio-ctrl-perm-always",
 			LabelFunc: func() string { return locales.PermissionAllowAlways(cx) },
-			OnPress: func(core.PressEvent) {
+			OnPress: guarded(func() {
 				d.Deps.App.ResolvePermission(emp.SessionID, perm.ID, protocol.PermissionAllowAlways)
 				d.Deps.EmitBeam("@ceo", emp.Room, emp.Seat, "approve")
-			},
+			}),
 			Style:    core.Style{Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(0, 9), CornerRadius: 9, Background: core.RGBA(0x46f0c8, .18)},
 			Children: []core.Node{theme.Textf(func() string { return locales.PermissionAllowAlways(cx) }, 11.5, ui.Semibold, CtrlTeal)},
 		},
 		motion.Button{
 			TestID:    "studio-ctrl-perm-deny",
 			LabelFunc: func() string { return locales.PermissionDeny(cx) },
-			OnPress: func(core.PressEvent) {
+			OnPress: guarded(func() {
 				d.Deps.App.DenyPermission(emp.SessionID, perm.ID, "")
-			},
+			}),
 			Style:    core.Style{Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, Padding: core.Symmetric(0, 9), CornerRadius: 9, Background: core.RGBA(0xff6b60, .20)},
 			Children: []core.Node{theme.Icon(lucide.Ban, 13, func() core.Color { return core.RGB(0xff8e85) }), theme.Textf(func() string { return locales.PermissionDeny(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0xff8e85) })},
 		},
@@ -350,6 +376,7 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 		opts = q.Questions[at].Options
 		several = q.Questions[at].MultiSelect
 	}
+	guarded := d.questionShown.guard(cx, fmt.Sprint(emp.SessionID, " ", q.ID, " ", replies.given))
 	answer := func(text, feedback string) {
 		answers := maps.Clone(replies.answers)
 		if text != "" {
@@ -374,10 +401,10 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 			motion.Button{
 				TestID:    "studio-ctrl-plan-approve",
 				LabelFunc: func() string { return locales.StudioControlApprovePlan(cx) },
-				OnPress: func(core.PressEvent) {
+				OnPress: guarded(func() {
 					d.Deps.App.AnswerQuestion(protocol.QuestionAnswerRequest{SessionID: emp.SessionID, QuestionID: q.ID, Approved: true})
 					d.Deps.EmitBeam("@ceo", emp.Room, emp.Seat, "approve")
-				},
+				}),
 				Style:    core.Style{FlexGrow: 1, Height: core.Pt(30), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 5, CornerRadius: 9, Background: core.RGB(0x1f7a5c)},
 				Children: []core.Node{theme.Icon(lucide.CheckCheck, 14, CtrlWhite), theme.Textf(func() string { return locales.StudioControlApprovePlan(cx) }, 12, ui.Semibold, CtrlWhite)},
 			},
@@ -389,14 +416,14 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 			button := motion.Button{
 				TestID:    fmt.Sprintf("studio-ctrl-qopt-%d", oi),
 				LabelFunc: func() string { return opt.Label },
-				OnPress:   func(core.PressEvent) { answer(opt.Label, "") },
+				OnPress:   guarded(func() { answer(opt.Label, "") }),
 				Style:     core.Style{Padding: core.Symmetric(5, 10), MinHeight: core.Pt(26), JustifyContent: core.JustifyCenter, CornerRadius: 9, Background: core.RGBA(0x77e6cc, .18)},
 				Children:  []core.Node{theme.Text(opt.Label, 11.5, ui.Semibold, CtrlTeal)},
 			}
 			if several {
 				at := slices.Index(replies.picked, opt.Label)
 				button.Selected = func() bool { return at >= 0 }
-				button.OnPress = func(core.PressEvent) {
+				button.OnPress = guarded(func() {
 					next := replies
 					if at >= 0 {
 						next.picked = slices.Delete(slices.Clone(replies.picked), at, at+1)
@@ -404,7 +431,7 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 						next.picked = append(slices.Clone(replies.picked), opt.Label)
 					}
 					d.replies.Set(next)
-				}
+				})
 				if at >= 0 {
 					button.Style.Background = CtrlTeal()
 					button.Children = []core.Node{theme.Text(opt.Label, 11.5, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })}
@@ -414,7 +441,7 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 		}
 		if several {
 			// None of the options is an answer too, as in the chat.
-			optNodes = append(optNodes, motion.Button{TestID: "studio-ctrl-qopt-send", LabelFunc: func() string { return locales.StudioControlReply(cx) }, OnPress: func(core.PressEvent) { answer(strings.Join(replies.picked, ", "), "") }, Style: core.Style{Padding: core.Symmetric(5, 10), MinHeight: core.Pt(26), JustifyContent: core.JustifyCenter, CornerRadius: 9, Background: CtrlGold()}, Children: []core.Node{theme.Textf(func() string { return locales.StudioControlReply(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })}})
+			optNodes = append(optNodes, motion.Button{TestID: "studio-ctrl-qopt-send", LabelFunc: func() string { return locales.StudioControlReply(cx) }, OnPress: guarded(func() { answer(strings.Join(replies.picked, ", "), "") }), Style: core.Style{Padding: core.Symmetric(5, 10), MinHeight: core.Pt(26), JustifyContent: core.JustifyCenter, CornerRadius: 9, Background: CtrlGold()}, Children: []core.Node{theme.Textf(func() string { return locales.StudioControlReply(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })}})
 		}
 		qKids = append(qKids, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 5}, Children: optNodes})
 	} else {
@@ -425,7 +452,7 @@ func (d *ControlDesk) Question(cx *core.Scope, emp ControlEmployee) core.Node {
 		}
 		qKids = append(qKids, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 			motion.Input{TestID: "studio-ctrl-reply-input", Value: d.replyText.Get, OnChange: d.replyText.Set, OnSubmit: func(string) { submitReply() }, PlaceholderFunc: func() string { return locales.StudioControlReplyPlaceholder(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
-			motion.Button{TestID: "studio-ctrl-reply-send", LabelFunc: func() string { return locales.StudioControlReply(cx) }, OnPress: func(core.PressEvent) { submitReply() }, Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 10), CornerRadius: 9, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: CtrlGold()}, Children: []core.Node{theme.Textf(func() string { return locales.StudioControlReply(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })}},
+			motion.Button{TestID: "studio-ctrl-reply-send", LabelFunc: func() string { return locales.StudioControlReply(cx) }, OnPress: guarded(submitReply), Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 10), CornerRadius: 9, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: CtrlGold()}, Children: []core.Node{theme.Textf(func() string { return locales.StudioControlReply(cx) }, 11.5, ui.Semibold, func() core.Color { return core.RGB(0x0b1a31) })}},
 		}})
 	}
 	return core.View{

@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
@@ -79,7 +81,7 @@ func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderU
 		kind = "acp"
 		auth := ""
 		if everyAPITool(conf.Command) == "antigravity" {
-			auth = "gemini-api-key" // EveryAPI passes the gateway key in GEMINI_API_KEY.
+			auth = geminiKeyMethod // EveryAPI passes the gateway key in GEMINI_API_KEY, and the shim passes it on.
 		}
 		base = NewACPProvider(ACPProviderSpec{
 			ID:         e.id,
@@ -286,6 +288,9 @@ func RunEveryAPIShim(args []string) error {
 	if err != nil {
 		return err
 	}
+	if key := os.Getenv("GEMINI_API_KEY"); key != "" && program == everyAPIPrograms["antigravity"] && slices.Contains(argv, "acp") {
+		return runWithGeminiKey(bin, argv, key)
+	}
 	return replaceProcess(bin, argv)
 }
 
@@ -425,4 +430,49 @@ func prependPath(env []string, dir string) []string {
 func withoutPath(path, dir string) string {
 	list := slices.DeleteFunc(filepath.SplitList(path), func(p string) bool { return p != "" && filepath.Clean(p) == filepath.Clean(dir) })
 	return strings.Join(list, string(os.PathListSeparator))
+}
+
+// everyAPIQuotaUsed holds what the token that Kaji gave this computer could spend, once that is used up.
+var everyAPIQuotaUsed atomic.Uint64
+
+// SetEveryAPIQuotaUsed says that the token that Kaji gave this computer has spent its limit, or with 0 that it has not.
+func SetEveryAPIQuotaUsed(limitUSD float64) { everyAPIQuotaUsed.Store(math.Float64bits(limitUSD)) }
+
+// What the errors of explainEveryAPIRefusal begin with. IsRefusedError knows them, so a backup model takes over.
+const (
+	everyAPIUsedUp  = "EveryAPI quota used up"
+	everyAPIRefused = "EveryAPI refused the token of this computer"
+)
+
+// refusedToken is a refusal of EveryAPI in words that fit a token from Kaji. Unwrap has what EveryAPI said.
+type refusedToken struct {
+	text string
+	err  error
+}
+
+func (e *refusedToken) Error() string { return e.text }
+func (e *refusedToken) Unwrap() error { return e.err }
+
+// explainEveryAPIRefusal replaces what EveryAPI says when it refuses the token that Kaji gave this computer. It calls that an expired session and asks for a sign-in, for a token without quota too, and nobody signs in on a node.
+func (p *profileProvider) explainEveryAPIRefusal(err error) error {
+	if err == nil || p.everyAPIToolStr == "" || !strings.Contains(err.Error(), "everyapi auth login") && !strings.Contains(err.Error(), "invalid_access_token") || !everyAPITokenOfNode() {
+		return err
+	}
+	if limit := math.Float64frombits(everyAPIQuotaUsed.Load()); limit > 0 {
+		return &refusedToken{everyAPIUsedUp + ": the token of this computer has spent its " + protocol.FormatUSD(limit) + " USD. Raise it in the EveryAPI account, or continue on another host.", err}
+	}
+	return &refusedToken{everyAPIRefused + ": its quota is used up, or it was revoked or has expired. `kaji host credentials` on the control computer says which.", err}
+}
+
+// everyAPITokenOfNode reports whether the everyapi CLI here has a sign-in without an account, as Kaji writes it.
+func everyAPITokenOfNode() bool {
+	b, err := os.ReadFile(EveryAPICredentials())
+	if err != nil {
+		return false
+	}
+	var file struct {
+		APIBase     string `json:"api_base"`
+		AccessToken string `json:"access_token"`
+	}
+	return json.Unmarshal(b, &file) == nil && file.APIBase != "" && file.AccessToken == ""
 }

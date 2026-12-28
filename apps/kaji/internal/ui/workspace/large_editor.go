@@ -160,3 +160,6 @@ func (l *LargeEditor) Button(cx *core.Scope, testID string, editor *core.Ref) co
 		},
 	}
 }
+
+// Expanded distinguishes the writing page from a manually resized input.
+func (l *LargeEditor) Expanded() bool { return l.open.Get() }

@@ -29,7 +29,7 @@ func TestMessageThatWasNotTakenComesBack(t *testing.T) {
 		"bot":   {UnsentToBot, func(text string) { b.ChatWithOptions("one", text, true) }},
 		"group": {UnsentToGroup, func(text string) { b.SendGroupMessage("one", text, "question") }},
 		"item":  {UnsentToItem, func(text string) { b.ReplyItem("one", text) }},
-		"home":  {UnsentFromHome, func(text string) { s.Home.Reply(text) }},
+		"home":  {UnsentFromHome, func(text string) { s.Home.Reply(text, false) }},
 	} {
 		// Not a subtest: it would run on another goroutine than the one the app's state belongs to.
 		shown, text := core.NewSignal(s.Scope, "one"), core.NewSignal(s.Scope, "")
@@ -132,7 +132,7 @@ func TestAnswerThatWasNotTakenKeepsItsDraft(t *testing.T) {
 			s.remoteSessions.inFlight, s.remoteSessions.tried = map[string]bool{}, map[string]time.Time{}
 			s.QuestionAnswers = core.NewSignalFunc(s.Scope, map[string]QuestionAnswer(nil), nil)
 			s.QuestionDrafts = core.NewSignalFunc(s.Scope, questionDraftMap(nil), nil)
-			studio := map[string]RemoteHost{"studio": {ID: "studio", Hub: true, Status: RemoteOnline, Sessions: []protocol.SessionSnapshot{ag}}}
+			studio := map[string]RemoteHost{"studio": {ID: "studio", Hub: true, Status: RemoteOnline, Sessions: []protocol.SessionSnapshot{ag}, ProjectsFetched: time.Now()}}
 			// fail sends the answer, has it refused after meanwhile, and lists the host with the question again.
 			fail := func(meanwhile func()) {
 				t.Helper()

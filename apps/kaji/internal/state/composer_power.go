@@ -85,6 +85,15 @@ func (u *ChatUXState) StashSplitComposer() bool {
 	return u.stash(u.splitKey, u.app.SplitDraft, u.app.SplitAttachments)
 }
 
+// keepInStash adds e to the stash as its newest entry.
+func (u *ChatUXState) keepInStash(e ComposerDraftEntry) error {
+	entries := u.stashUntracked()
+	if len(entries) >= PromptStashMax {
+		return errors.New(locales.ComposerStashFull(u.app.Scope, strconv.Itoa(PromptStashMax)))
+	}
+	return u.Stash.Set(append([]PromptStashEntry{{ID: uuid.NewString(), CreatedAt: time.Now().UTC(), Text: e.Text, Attachments: append([]protocol.SessionAttachment(nil), e.Attachments...)}}, entries...))
+}
+
 func (u *ChatUXState) stash(key string, draft *core.Signal[string], attachments *core.Signal[[]protocol.SessionAttachment]) bool {
 	s := u.app
 	text := draft.GetUntracked()
@@ -93,13 +102,7 @@ func (u *ChatUXState) stash(key string, draft *core.Signal[string], attachments 
 	if strings.TrimSpace(text) == "" && len(atts) == 0 || u.waitsForUpload(key) {
 		return false
 	}
-	entries := u.stashUntracked()
-	if len(entries) >= PromptStashMax {
-		s.NotifyError(locales.ComposerStashFull(s.Scope, strconv.Itoa(PromptStashMax)))
-		return false
-	}
-	e := PromptStashEntry{ID: uuid.NewString(), CreatedAt: time.Now().UTC(), Text: text, Attachments: append([]protocol.SessionAttachment(nil), atts...)}
-	if err := u.Stash.Set(append([]PromptStashEntry{e}, entries...)); err != nil {
+	if err := u.keepInStash(ComposerDraftEntry{Text: text, Attachments: atts}); err != nil {
 		// A stash that was not written must not take the composer's content.
 		s.NotifyError(err.Error())
 		return false
@@ -239,25 +242,34 @@ func (s *AppState) SelectedSessionSteers() bool {
 	return p != nil && p.Steers
 }
 
-// dispatchComposer sends the composer's prompt as how says.
-func (s *AppState) dispatchComposer(text string, attachments []protocol.SessionAttachment, how sendMode) {
+// dispatchComposer sends the prompt of composer key as how says, or, when held, has it wait for the files on their way into that composer.
+func (s *AppState) dispatchComposer(key, text string, attachments []protocol.SessionAttachment, how sendMode, held bool) {
+	s.ComposerUndo().forget()
+	dispatch := func(how sendMode) {
+		send := s.preparePrompt(text, true, how, nil)
+		if held {
+			s.Chat.hold(key, text, attachments, send)
+			return
+		}
+		send(attachments)
+	}
 	switch how {
 	case sendAndNew:
-		s.dispatchPrompt(text, attachments, true, sendForeground)
+		dispatch(sendForeground)
 		s.StartNewSessionDraft()
 	case sendToNew:
-		s.dispatchPrompt(text, attachments, true, how)
+		dispatch(how)
 		// The draft it starts from stays set up as it was sent, and the session opens there once it is created.
 		s.SelectedSessionID.Set("")
 	case sendSteer:
 		// A steer joins the turn as text, so a prompt with attachments waits in the queue instead.
-		if len(attachments) > 0 {
+		if len(attachments) > 0 || held {
 			s.NotifyInfo(locales.ComposerSteerQueued(s.Scope))
 			how = sendForeground
 		}
-		s.dispatchPrompt(text, attachments, true, how)
+		dispatch(how)
 	default:
-		s.dispatchPrompt(text, attachments, true, how)
+		dispatch(how)
 	}
 }
 
@@ -282,7 +294,10 @@ func (s *AppState) steerPrompt(sessionID, text, messageID string, fail func(erro
 
 // notifyPlaced says which host a task was placed on, with an action that opens it there.
 func (s *AppState) notifyPlaced(host protocol.PlacedHost, workspaceID string) {
-	s.pollRemoteHost(host.ID)
+	// A host with a background session has already said what started.
+	if h, ok := s.RemoteSessions.GetUntracked()[host.ID]; !ok || h.Hub {
+		s.pollRemoteHost(host.ID)
+	}
 	s.Toasts.Show(ui.ToastContent{
 		ID:       "home-placed",
 		Type:     ui.ToastSuccess,

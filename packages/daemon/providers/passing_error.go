@@ -2,6 +2,8 @@
 
 package providers
 
+import "strings"
+
 // maxPassingErrorText bounds how much of an error is read, from its end: some agents fail with everything they wrote to stderr, and what ended the turn comes last.
 const maxPassingErrorText = 1000
 
@@ -22,9 +24,32 @@ func IsPassingError(text string) bool {
 func IsRefusedError(text string) bool {
 	text = text[max(len(text)-maxPassingErrorText, 0):]
 	if code := lastErrorStatus(text); code != 0 {
-		return code >= 401 && code <= 404
+		return code >= 401 && code <= 404 || code == 400 && matchesRefusedKeyText(text)
 	}
 	return matchesRefusedErrorText(text)
+}
+
+// IsConnectionRefusedError reports whether a turn failed because the connection to the provider endpoint was refused.
+// Retrying the same provider immediately rarely helps, but switching to another provider can continue the work.
+func IsConnectionRefusedError(text string) bool {
+	text = text[max(len(text)-maxPassingErrorText, 0):]
+	if lastErrorStatus(text) != 0 {
+		return false
+	}
+	n := len(text)
+	for i := 0; i < n; i++ {
+		switch errLower(text[i]) {
+		case 'c':
+			if hasFoldPrefixAt(text, i, "connection refused") {
+				return true
+			}
+		case 'e':
+			if hasFoldWordAt(text, i, "econnrefused") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func errLower(c byte) byte {
@@ -159,7 +184,9 @@ func matchesPassingErrorText(s string) bool {
 				return true
 			}
 		case 't':
-			if hasFoldPrefixAt(s, i, "temporarily unavailable") || hasFoldPrefixAt(s, i, "tls handshake timeout") {
+			if hasFoldPrefixAt(s, i, "temporarily unavailable") ||
+				hasFoldPrefixAt(s, i, "tls handshake timeout") ||
+				hasFoldPrefixAt(s, i, "too_many_requests") {
 				return true
 			}
 		case 's':
@@ -199,16 +226,54 @@ func matchesPassingErrorText(s string) bool {
 					hasFoldPrefixAt(s, j, "timed out") {
 					return true
 				}
-			} else if hasFoldPrefixAt(s, i, "could not resolve host") {
-				return true
+			} else if hasFoldPrefixAt(s, i, "could not ") {
+				j := i + len("could not ")
+				if hasFoldPrefixAt(s, j, "resolve host") ||
+					hasFoldPrefixAt(s, j, "connect") ||
+					hasFoldPrefixAt(s, j, "reach") ||
+					hasFoldPrefixAt(s, j, "be reached") {
+					return true
+				}
+			} else if hasFoldPrefixAt(s, i, "cannot ") {
+				j := i + len("cannot ")
+				if hasFoldPrefixAt(s, j, "connect") || hasFoldPrefixAt(s, j, "reach") {
+					return true
+				}
+			} else if hasFoldPrefixAt(s, i, "can't ") {
+				j := i + len("can't ")
+				if hasFoldPrefixAt(s, j, "connect") || hasFoldPrefixAt(s, j, "reach") {
+					return true
+				}
+			}
+		case 'u':
+			if hasFoldPrefixAt(s, i, "unable to ") {
+				j := i + len("unable to ")
+				if hasFoldPrefixAt(s, j, "connect") || hasFoldPrefixAt(s, j, "reach") {
+					return true
+				}
 			}
 		case 'f':
 			if hasFoldPrefixAt(s, i, "fetch failed") {
 				return true
 			}
+			if hasFoldPrefixAt(s, i, "failed to ") {
+				j := i + len("failed to ")
+				if hasFoldPrefixAt(s, j, "connect") || hasFoldPrefixAt(s, j, "reach") {
+					return true
+				}
+			}
 		case 'r':
 			if hasFoldPrefixAt(s, i, "request timed out") {
 				return true
+			}
+			if hasFoldPrefixAt(s, i, "resource") {
+				j := i + len("resource")
+				if j < n && (s[j] == '_' || s[j] == ' ') {
+					j++
+				}
+				if hasFoldPrefixAt(s, j, "exhausted") {
+					return true
+				}
 			}
 		case 'n':
 			if hasFoldPrefixAt(s, i, "network is unreachable") ||
@@ -235,7 +300,17 @@ func matchesPassingErrorText(s string) bool {
 
 // matchesRefusedErrorText matches the words of a refused account, sign-in or model.
 func matchesRefusedErrorText(s string) bool {
-	return matchesSignInErrorText(s) || matchesRefusedModelText(s)
+	return matchesSignInErrorText(s) || matchesRefusedModelText(s) || strings.Contains(s, everyAPIUsedUp) || strings.Contains(s, everyAPIRefused)
+}
+
+// matchesRefusedKeyText matches what Google's models say about a wrong key, which they answer with the status of a malformed request.
+func matchesRefusedKeyText(s string) bool {
+	for i := range len(s) {
+		if errLower(s[i]) == 'a' && (hasFoldPrefixAt(s, i, "api key not valid") || hasFoldPrefixAt(s, i, "api_key_invalid")) {
+			return true
+		}
+	}
+	return false
 }
 
 // matchesSignInErrorText matches the words of a missing or refused sign-in in a single zero-alloc pass.
@@ -258,7 +333,7 @@ func matchesSignInErrorText(s string) bool {
 						return true
 					}
 				}
-			} else if hasFoldPrefixAt(s, i, "incorrect api key") {
+			} else if hasFoldPrefixAt(s, i, "incorrect api key") || hasFoldPrefixAt(s, i, "is not signed in") {
 				return true
 			}
 		case 'n':
@@ -291,10 +366,12 @@ func matchesSignInErrorText(s string) bool {
 			if hasFoldPrefixAt(s, i, "authentication") {
 				j := i + len("authentication")
 				if j < n && (s[j] == '_' || s[j] == ' ') {
-					if hasFoldPrefixAt(s, j+1, "error") || hasFoldPrefixAt(s, j+1, "failed") {
+					if hasFoldPrefixAt(s, j+1, "error") || hasFoldPrefixAt(s, j+1, "failed") || hasFoldPrefixAt(s, j+1, "required") {
 						return true
 					}
 				}
+			} else if hasFoldPrefixAt(s, i, "api key not valid") {
+				return true
 			}
 		case 'u':
 			if hasFoldWordAt(s, i, "unauthorized") {

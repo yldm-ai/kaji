@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io/fs"
 	"os"
 	"path"
@@ -176,7 +177,7 @@ func reconcilePhaseBudget(cwd string, files []protocol.CheckoutDiffFile, isWorkt
 			f.Deferred = true
 			f.Patch, f.OldContent, f.NewContent = "", "", ""
 			if isWorktree && f.Status != diffStatusDeleted && f.NewBlob == "" {
-				if raw, err := readWorkingFile(filepath.Join(cwd, f.Path)); err == nil {
+				if raw, err := readWorkingFile(cwd, f.Path); err == nil {
 					f.NewBlob = blobID(raw)
 				}
 			}
@@ -792,7 +793,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 				for ci, idx := range chunk {
 					f := &kept[idx]
 					if f.Status != diffStatusDeleted {
-						if raw, err := readWorkingFile(filepath.Join(cwd, f.Path)); err == nil {
+						if raw, err := readWorkingFile(cwd, f.Path); err == nil {
 							wtBytes[ci] = raw
 						}
 					}
@@ -820,9 +821,11 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 				patch, hasPatch = patches[f.Path]
 			}
 			if !hasPatch {
-				patch = s.readSingleFilePatch(ctx, cwd, f, spec, ignoreWhitespace)
+				var long bool
+				patch, long = s.readSingleFilePatch(ctx, cwd, f, spec, ignoreWhitespace)
+				f.TooLarge = f.TooLarge || long
 			}
-			if len(patch) > perFileDiffMaxBytes {
+			if f.TooLarge || len(patch) > perFileDiffMaxBytes {
 				f.TooLarge = true
 				if spec.newRef == diffRefWorktree && wtBytes[ci] != nil {
 					worktreeRaw[idx] = wtBytes[ci]
@@ -921,7 +924,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			f.NewBlob = ""
 			if raw, ok := worktreeRaw[i]; ok {
 				f.NewBlob = blobID(raw)
-			} else if raw, err := readWorkingFile(filepath.Join(cwd, f.Path)); err == nil {
+			} else if raw, err := readWorkingFile(cwd, f.Path); err == nil {
 				f.NewBlob = blobID(raw)
 			}
 		}
@@ -936,7 +939,8 @@ func refObjectSpec(ref, path string) string {
 	return ref + ":" + path
 }
 
-func (s *Service) readSingleFilePatch(ctx context.Context, cwd string, f *protocol.CheckoutDiffFile, spec diffSpec, ignoreWhitespace bool) string {
+// readSingleFilePatch returns the patch of f, and whether it is too long to read.
+func (s *Service) readSingleFilePatch(ctx context.Context, cwd string, f *protocol.CheckoutDiffFile, spec diffSpec, ignoreWhitespace bool) (string, bool) {
 	patchArgs := append([]string{"--no-optional-locks"}, spec.args...)
 	if ignoreWhitespace {
 		patchArgs = append(patchArgs, "-w")
@@ -946,8 +950,8 @@ func (s *Service) readSingleFilePatch(ctx context.Context, cwd string, f *protoc
 		patchArgs = append(patchArgs, rootPath(f.OldPath))
 	}
 	patchArgs = append(patchArgs, rootPath(f.Path))
-	patch, _ := runGit(ctx, cwd, patchArgs...)
-	return patch
+	patch, err := runGit(ctx, cwd, patchArgs...)
+	return patch, errors.Is(err, gitbin.ErrLongAnswer)
 }
 
 func (s *Service) readRefFile(ctx context.Context, cwd, ref, path string) string {
@@ -1031,18 +1035,24 @@ func isBinaryImage(f *protocol.CheckoutDiffFile) bool {
 	return f.Binary && protocol.IsImagePath(f.Path)
 }
 
+var sha1Pool = sync.Pool{
+	New: func() any { return sha1.New() },
+}
+
 // blobID is the id git gives content as a blob.
 func blobID(content []byte) string {
 	var hdrBuf [32]byte
 	hdr := append(hdrBuf[:0], "blob "...)
 	hdr = strconv.AppendInt(hdr, int64(len(content)), 10)
 	hdr = append(hdr, 0)
-	h := sha1.New()
+	h := sha1Pool.Get().(hash.Hash)
+	h.Reset()
 	_, _ = h.Write(hdr)
 	_, _ = h.Write(content)
 	var sumBuf [sha1.Size]byte
 	var hexBuf [sha1.Size * 2]byte
 	hex.Encode(hexBuf[:], h.Sum(sumBuf[:0]))
+	sha1Pool.Put(h)
 	return string(hexBuf[:])
 }
 
@@ -1404,21 +1414,7 @@ func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffF
 	}
 	var patches map[string]string
 	if pos < len(out) && len(files) > 0 {
-		headerToPath := make(map[string]string, len(files)*2)
-		for i := range files {
-			f := &files[i]
-			oldP := f.Path
-			if f.OldPath != "" {
-				oldP = f.OldPath
-			}
-			if canBatchDiffPath(oldP) && canBatchDiffPath(f.Path) {
-				headerToPath["diff --git a/"+oldP+" b/"+f.Path] = f.Path
-				headerToPath["diff --git "+oldP+" "+f.Path] = f.Path
-			}
-		}
-		if len(headerToPath) > 0 {
-			patches = splitUnifiedPatches(out[pos:], headerToPath)
-		}
+		patches = splitUnifiedPatchesForFiles(out[pos:], files)
 	}
 	return files, stats, patches
 }

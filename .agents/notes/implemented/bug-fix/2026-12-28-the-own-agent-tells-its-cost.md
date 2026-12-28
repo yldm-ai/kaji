@@ -12,7 +12,7 @@ The limits of a turn, a session, a budget and a swarm count what an agent report
 - The price and the context of a model come from the first that knows them: what the user entered (`ProviderUserConf.ModelFacts`), the service's model list, the library's catalog. The list is read once an hour per process, and only when it can tell something new. OpenRouter, Vercel, Together, DeepInfra, Chutes, Groq, Mistral, vLLM and Anthropic use different words for the same things; prices for a token and for a million are told apart by their size.
 - A model of an Ollama on a computer is free. Any other local address is not taken to be, since a gateway to a paid service may run there; the user can enter a price of 0.
 - Not known is not zero. `CostUnknown` goes along with the usage, the session's limits, the swarm's budget and the usage history, and the interface writes "Not known" or "$1.20 or more".
-- A session with a cost limit whose cost is not known gets one warning in the conversation, for any agent, with a way to the price where one can be entered.
+- A session with a cost limit whose cost is not known gets one warning in the conversation, for any agent, with a way to the price where one can be entered, on the phone as well.
 - A reply tells what its own turn cost. It showed the running total of the session before.
 
 ## Alternatives considered

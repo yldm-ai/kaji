@@ -46,12 +46,16 @@ type ModelFacts struct {
 	ContextWindow int `json:"contextWindow,omitempty" yaml:"context_window,omitempty"`
 	// Price is what the model costs, for an agent that works out its cost from it; nil leaves it to the provider.
 	Price *ModelPrice `json:"price,omitempty" yaml:"price,omitempty"`
+	// Pictures says whether the model takes pictures; nil leaves it to the provider.
+	Pictures *bool `json:"pictures,omitempty" yaml:"pictures,omitempty"`
 }
 
 // Equal reports whether f and o say the same.
 func (f ModelFacts) Equal(o ModelFacts) bool {
-	return f.ContextWindow == o.ContextWindow && (f.Price == o.Price || f.Price != nil && o.Price != nil && *f.Price == *o.Price)
+	return f.ContextWindow == o.ContextWindow && equalPtr(f.Price, o.Price) && equalPtr(f.Pictures, o.Pictures)
 }
+
+func equalPtr[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
 
 // ModelPrice is what a model costs, in USD for a million tokens. A price of zeros is that of a free model.
 type ModelPrice struct {
@@ -258,7 +262,33 @@ const (
 	VerifyTimeout     = "timeout"
 	VerifyFailed      = "failed"
 	VerifyUnexpected  = "unexpected"
+	// VerifySignIn is an agent that is not signed in or whose key was refused, VerifyNoCredit one whose account has no credit left, and VerifyLimit one whose account used up its quota for now.
+	VerifySignIn   = "sign_in"
+	VerifyNoCredit = "no_credit"
+	VerifyLimit    = "limit"
 )
+
+const (
+	providerErrPrefix = "provider_"
+	// ProviderErrSignIn is an agent that is not signed in or whose key was refused.
+	ProviderErrSignIn = providerErrPrefix + "sign_in"
+	// ProviderErrAccountFolder is a further account whose folder could not be made.
+	ProviderErrAccountFolder = providerErrPrefix + "account_folder"
+)
+
+// ProviderError says why a provider or an account of it was refused. Code names the reason and Message keeps the words of the agent or the system.
+type ProviderError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *ProviderError) Error() string { return e.Message }
+
+// IsProviderErrorCode reports whether code is one of a ProviderError.
+func IsProviderErrorCode(code string) bool { return strings.HasPrefix(code, providerErrPrefix) }
+
+// MaxProviderAccountName bounds the name of an account in characters, as every list of agents shows it.
+const MaxProviderAccountName = 40
 
 // ProviderTargetRequest addresses one provider. Force bypasses cached results (update checks). Cwd makes a refresh answer with the models and modes of a session in that directory.
 type ProviderTargetRequest struct {
@@ -337,7 +367,53 @@ const (
 	KajiAgentOptionBaseURL = "baseUrl"
 	// KajiAgentOptionAPI is the protocol the service speaks: one of the KajiAgentAPI values, KajiAgentAPIChat when unset.
 	KajiAgentOptionAPI = "api"
+	// KajiAgentSearchKeyEnv holds the API key of the web search service.
+	KajiAgentSearchKeyEnv = "KAJI_AGENT_SEARCH_KEY"
+	// KajiAgentOptionSearch names the service that searches the web for the agent: one of the KajiAgentSearch values. Unset, the agent cannot search.
+	KajiAgentOptionSearch = "webSearch"
+	// KajiAgentOptionSearchURL is the address of the user's own SearXNG.
+	KajiAgentOptionSearchURL = "webSearchUrl"
+	// KajiAgentOptionLocalPages is true when the agent may fetch pages of its host and of the host's local network.
+	KajiAgentOptionLocalPages = "localPages"
+	// KajiAgentOptionPictureModel names the model of the same service that describes pictures for the ones that take none.
+	KajiAgentOptionPictureModel = "pictureModel"
 )
+
+const (
+	KajiAgentSearchBrave   = "brave"
+	KajiAgentSearchTavily  = "tavily"
+	KajiAgentSearchSearXNG = "searxng"
+)
+
+// KajiAgentSearch returns the search service that options name, and its address when it is one of the user's own.
+func KajiAgentSearch(options map[string]any) (service, address string) {
+	service, _ = options[KajiAgentOptionSearch].(string)
+	if service == KajiAgentSearchSearXNG {
+		address, _ = options[KajiAgentOptionSearchURL].(string)
+	}
+	return strings.TrimSpace(service), strings.TrimRight(strings.TrimSpace(address), "/")
+}
+
+// SetKajiAgentWeb returns options with what Kaji's own agent may do on the web.
+func SetKajiAgentWeb(options map[string]any, service, address string, localPages bool) map[string]any {
+	options = maps.Clone(options)
+	if options == nil {
+		options = make(map[string]any)
+	}
+	for _, name := range []string{KajiAgentOptionSearch, KajiAgentOptionSearchURL, KajiAgentOptionLocalPages} {
+		delete(options, name)
+	}
+	if service != "" {
+		options[KajiAgentOptionSearch] = service
+	}
+	if service == KajiAgentSearchSearXNG {
+		options[KajiAgentOptionSearchURL] = address
+	}
+	if localPages {
+		options[KajiAgentOptionLocalPages] = true
+	}
+	return options
+}
 
 const (
 	KajiAgentAPIChat      = "openai-chat"
@@ -373,4 +449,4 @@ const (
 )
 
 // ProviderSecretEnvs are the variables a settings form sends alone, because it never sees the others of the profile.
-var ProviderSecretEnvs = []string{KajiAgentAPIKeyEnv, KajiAgentHeadersEnv, NSGoBotAccessEnv}
+var ProviderSecretEnvs = []string{KajiAgentAPIKeyEnv, KajiAgentHeadersEnv, KajiAgentSearchKeyEnv, NSGoBotAccessEnv}

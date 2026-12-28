@@ -34,6 +34,19 @@ func TestSessionCategoriesAddUp(t *testing.T) {
 	}
 }
 
+func TestMergeSessionsInOneWorkspace(t *testing.T) {
+	got := mergeSessions([]sessionSource{{serverID: "home", workspace: "docs", reports: []protocol.ControlSessionReport{
+		{ServerID: "home", SessionID: "archived", WorkspaceID: "docs", State: protocol.HookStateArchived},
+		{ServerID: "other", SessionID: "foreign", WorkspaceID: "docs"},
+		{HostID: "linked", SessionID: "linked", WorkspaceID: "docs"},
+		{ServerID: "home", SessionID: "unrelated", WorkspaceID: "code"},
+		{ServerID: "home", SessionID: "unknown"},
+	}}})
+	if len(got) != 1 || got[0].ID != "archived" || !got[0].In(SessionsArchived) {
+		t.Fatalf("workspace reports: %+v", got)
+	}
+}
+
 func TestMergeSessions(t *testing.T) {
 	report := func(server, host, id, state string, minutes int, offline bool) protocol.ControlSessionReport {
 		return protocol.ControlSessionReport{ServerID: server, HostName: host, SessionID: id, State: state, HostOffline: offline, UpdatedAt: new(minutesAgo(minutes))}

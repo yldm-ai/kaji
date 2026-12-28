@@ -376,6 +376,7 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 			InputTokens: demoAgg.inTok,
 			OutputToken: demoAgg.outTok,
 			CostUSD:     demoAgg.cost,
+			CostUnknown: demoAgg.costUnknown,
 			Sessions:    demoAgg.sessions,
 			Metrics: []protocol.UsageMetric{
 				{Label: "Sessions", Used: float64(demoAgg.sessions), Unit: "sessions"},
@@ -485,6 +486,8 @@ type localAgg struct {
 	outTok   int64
 	cost     float64
 	sessions int
+	// costUnknown says that nobody knows what some turns cost, which cost leaves out.
+	costUnknown bool
 }
 
 func (s *Service) aggregateLocalAgentUsage() map[string]localAgg {
@@ -502,7 +505,9 @@ func (s *Service) aggregateLocalAgentUsage() map[string]localAgg {
 		agg.sessions++
 		if a.Usage != nil {
 			agg.cost += a.Usage.TotalCostUSD
+			agg.costUnknown = agg.costUnknown || a.Usage.CostUnknown
 		}
+		agg.costUnknown = agg.costUnknown || a.Limits != nil && a.Limits.CostUnknown
 		res[a.Provider] = agg
 	}
 	tokens, err := s.store.UsageTokens()
@@ -525,6 +530,7 @@ func baseSnap(id, label string, agg localAgg) reading {
 		InputTokens: agg.inTok,
 		OutputToken: agg.outTok,
 		CostUSD:     agg.cost,
+		CostUnknown: agg.costUnknown,
 		Sessions:    agg.sessions,
 		FetchedAt:   time.Now().UTC(),
 	}}
@@ -747,7 +753,7 @@ func (s *Service) probeCursor(ctx context.Context, agg localAgg, force bool) rea
 		if raw.PlanUsage.Limit > 0 && snap.UsedPercent == 0 {
 			snap.UsedPercent = 100 * raw.PlanUsage.TotalSpend / raw.PlanUsage.Limit
 		}
-		snap.CostUSD = raw.PlanUsage.TotalSpend / 100.0
+		snap.CostUSD, snap.CostUnknown, snap.AccountCost = raw.PlanUsage.TotalSpend/100.0, false, true
 		snap.Metrics = append(snap.Metrics, protocol.UsageMetric{
 			Label:       "Billing period",
 			Used:        raw.PlanUsage.TotalSpend / 100.0,
@@ -940,7 +946,7 @@ func (s *Service) probeOpenRouter(ctx context.Context, agg localAgg) reading {
 	if s.request(req, &snap, agg, &body) {
 		snap.Status = "ok"
 		snap.Plan = body.Data.Label
-		snap.CostUSD = body.Data.Usage
+		snap.CostUSD, snap.CostUnknown, snap.AccountCost = body.Data.Usage, false, true
 		if body.Data.Limit != nil && *body.Data.Limit > 0 {
 			snap.UsedPercent = clampPct(100 * body.Data.Usage / *body.Data.Limit)
 		}
@@ -1296,6 +1302,6 @@ func localMetrics(agg localAgg) []protocol.UsageMetric {
 		{Label: "Sessions", Used: float64(agg.sessions), Unit: "sessions"},
 		{Label: "Input tokens", Used: float64(agg.inTok), Unit: "tokens"},
 		{Label: "Output tokens", Used: float64(agg.outTok), Unit: "tokens"},
-		{Label: "Recorded cost", Used: agg.cost, Unit: "usd"},
+		{Label: "Recorded cost", Used: agg.cost, Unit: "usd", CostUnknown: agg.costUnknown},
 	}
 }

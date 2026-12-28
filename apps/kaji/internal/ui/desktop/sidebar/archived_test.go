@@ -27,10 +27,12 @@ func TestArchivedSwitchWhereItApplies(t *testing.T) {
 		grouping string
 		applies  bool
 	}{{state.SidebarGroupProject, true}, {state.SidebarGroupTimeline, true}, {state.SidebarGroupStatus, false}} {
-		if err := s.Shell.SidebarGrouping.Set(tc.grouping); err != nil {
-			t.Fatal(err)
-		}
-		s.ShowArchived.Set(true)
+		app.Post(func() {
+			if err := s.Shell.SidebarGrouping.Set(tc.grouping); err != nil {
+				t.Error(err)
+			}
+			s.ShowArchived.Set(true)
+		})
 		app.Settle()
 		if got := app.Exists("id:sidebar-other-hosts"); got == tc.applies {
 			t.Errorf("grouped by %s with the archived workspaces chosen, the other hosts show: %t", tc.grouping, got)

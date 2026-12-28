@@ -4,6 +4,7 @@
 package metadata
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -156,7 +157,8 @@ func extractFencedJSON(text string) (string, bool) {
 			i++
 		}
 		if i >= len(text) || text[i] != '\n' {
-			pos = pos + idx + 3
+			// One further and not three: a fence of four backticks opens at its second one.
+			pos += idx + 1
 			continue
 		}
 		bodyStart := i + 1
@@ -549,8 +551,11 @@ func GenerateWithFallback[T any](ctx context.Context, src ProviderSource, cwd, p
 	return zero, &FallbackError{Attempts: attempts}
 }
 
-// VerifyProvider uses the same permission-denying caller as metadata generation, without retries, fallback sessions or project files.
-func VerifyProvider(ctx context.Context, src ProviderSource, req protocol.ProviderVerifyRequest) protocol.ProviderVerification {
+// VerifyProvider uses the same permission-denying caller as metadata generation, without retries, fallback sessions or project files. refusal names the reason of a failure that has one of its own, "" for any other.
+func VerifyProvider(ctx context.Context, src ProviderSource, req protocol.ProviderVerifyRequest, refusal func(error) string) protocol.ProviderVerification {
+	failed := func(err error) protocol.ProviderVerification {
+		return protocol.ProviderVerification{Reason: cmp.Or(refusal(err), protocol.VerifyFailed)}
+	}
 	p, ok := src.Get(req.Provider)
 	if !ok || req.Provider == "demo" {
 		return protocol.ProviderVerification{Reason: protocol.VerifyUnavailable}
@@ -581,7 +586,7 @@ func VerifyProvider(ctx context.Context, src ProviderSource, req protocol.Provid
 			case ctx.Err() != nil:
 				return protocol.ProviderVerification{Reason: protocol.VerifyTimeout}
 			case err != nil:
-				return protocol.ProviderVerification{Reason: protocol.VerifyFailed}
+				return failed(err)
 			}
 			return protocol.ProviderVerification{Connected: true}
 		}
@@ -597,7 +602,7 @@ func VerifyProvider(ctx context.Context, src ProviderSource, req protocol.Provid
 		return protocol.ProviderVerification{Reason: protocol.VerifyTimeout}
 	}
 	if err != nil {
-		return protocol.ProviderVerification{Reason: protocol.VerifyFailed}
+		return failed(err)
 	}
 	if strings.TrimSpace(reply) != "KAJI_OK" {
 		return protocol.ProviderVerification{Reason: protocol.VerifyUnexpected}

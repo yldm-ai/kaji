@@ -35,7 +35,7 @@ func newSuggestedRepliesState(cx *core.Scope, s *AppState) *SuggestedRepliesStat
 	r.turn = core.NewMemo(cx, r.finishedTurn).Get
 	cx.Effect(func() {
 		turn, cl := r.turn(), s.Client()
-		if turn == "" || turn == r.asked || cl == nil {
+		if turn == "" || turn == r.asked || cl == nil || !r.kept() {
 			return
 		}
 		r.asked = turn
@@ -46,13 +46,27 @@ func newSuggestedRepliesState(cx *core.Scope, s *AppState) *SuggestedRepliesStat
 			// Without an answer there is nothing to offer, which is not worth a notice.
 			replies, err := cl.SuggestReplies(ctx, id)
 			cx.Post(func() {
-				if err == nil && r.asked == turn {
+				switch {
+				case r.asked != turn:
+				case err != nil:
+					// The host was not reached or did not get to it, so the turn is asked about again after a reconnect. A model that has nothing to say is an empty list.
+					r.asked = ""
+				default:
 					r.got.Set(suggestedReplies{turn, replies})
 				}
 			})
 		}()
 	})
 	return r
+}
+
+// kept reports whether the host's daemon has the switch on (tracked). The app shows an edit before it is saved, and right after a change of the host still the config of the one it left. A daemon that is asked while it has the switch off has nothing to suggest for that turn.
+func (r *SuggestedRepliesState) kept() bool {
+	cfg := r.app.DaemonConfig.Get()
+	if q := &r.app.cfgSave; q.busy && q.host == r.app.ActiveHostID.Get() {
+		cfg = q.confirmed
+	}
+	return cfg.MetadataGeneration.SuggestReplies && r.app.ConfigKnown()
 }
 
 // Available reports whether the host suggests replies for this client when switched on (tracked).
@@ -65,17 +79,28 @@ func (r *SuggestedRepliesState) finishedTurn() string {
 	if !r.app.DaemonConfig.Get().MetadataGeneration.SuggestReplies || !r.Available() || r.app.ConnStatus.Get() != "connected" {
 		return ""
 	}
+	// The daemon suggests nothing for the others, and a turn is asked about once.
 	a := r.app.SelectedSession()
-	if a == nil || a.Status != protocol.SessionStatusIdle || a.ActiveTurnID != "" || len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 || len(a.QueuedMessages) > 0 {
+	if a == nil || a.Archived || a.SideChatOf != "" || a.Provider == "demo" || a.WaitingOn != nil || a.Status != protocol.SessionStatusIdle || a.ActiveTurnID != "" || len(a.PendingPermissions) > 0 || len(a.PendingQuestions) > 0 || len(a.QueuedMessages) > 0 {
 		return ""
 	}
 	return r.app.ActiveHostID.Get() + "/" + a.ID + "/" + strconv.Itoa(a.Epoch) + "/" + strconv.FormatInt(a.LastSequence, 10)
 }
 
-// List is what the message box offers, nothing once it holds a text or an attachment (tracked).
+// started reports whether the message box holds a text or an attachment, or one is on its way into it (tracked).
+func (r *SuggestedRepliesState) started() bool {
+	if r.app.Chat != nil {
+		if _, held := r.app.Chat.Held(r.app.Chat.draftKey()); held || len(r.app.Chat.Uploads()) > 0 {
+			return true
+		}
+	}
+	return strings.TrimSpace(r.app.ComposerDraft.Get()) != "" || len(r.app.PendingAttachments.Get()) > 0
+}
+
+// List is what the message box offers, nothing once a message is started in it (tracked).
 func (r *SuggestedRepliesState) List() []string {
 	got := r.got.Get()
-	if len(got.replies) == 0 || got.turn != r.turn() || strings.TrimSpace(r.app.ComposerDraft.Get()) != "" || len(r.app.PendingAttachments.Get()) > 0 {
+	if len(got.replies) == 0 || got.turn != r.turn() || r.started() {
 		return nil
 	}
 	return got.replies
@@ -84,7 +109,7 @@ func (r *SuggestedRepliesState) List() []string {
 // Offered is what a computer offers over the message box: to go on, after a turn that ended before it was done, and then what the model suggests (tracked). A phone has the first among the quick replies over its box.
 func (r *SuggestedRepliesState) Offered() []string {
 	list := r.List()
-	if !r.cutShort() || strings.TrimSpace(r.app.ComposerDraft.Get()) != "" || len(r.app.PendingAttachments.Get()) > 0 {
+	if !r.cutShort() || r.started() {
 		return list
 	}
 	next := locales.QuickReplyContinue(r.app.Scope)

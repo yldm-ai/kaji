@@ -66,7 +66,7 @@ func newFakeOllama(t *testing.T, own, memory, chosen int, answer func(n int) []s
 			if f.chosen > 0 {
 				parameters += fmt.Sprintf("\nnum_ctx                        %d", f.chosen)
 			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"parameters": parameters, "model_info": map[string]any{"general.architecture": "qwen3", "qwen3.context_length": 40960}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"parameters": parameters, "capabilities": []string{"completion", "tools"}, "model_info": map[string]any{"general.architecture": "qwen3", "qwen3.context_length": 40960}})
 		case "/api/ps":
 			models := []map[string]any{}
 			if f.loaded > 0 {
@@ -216,10 +216,11 @@ func TestOllamaRefusalsReachTheAgent(t *testing.T) {
 	f := newFakeOllama(t, 4096, 1<<20, 0, func(n int) []string {
 		return []string{`{"message":{"role":"assistant","content":"Half"},"done":false}`, `{"error":"the runner stopped"}`}
 	})
-	turn, window, is, _, err := ollamaFor(t.Context(), kajiService{api: builtin.APIChat, baseURL: f.URL + "/v1"}, "qwen3:8b")
-	if err != nil || turn == nil || window != 32768 || !is {
-		t.Fatalf("ollamaFor = %v, %d, %t, %v", turn, window, is, err)
+	m, err := ollamaFor(t.Context(), kajiService{api: builtin.APIChat, baseURL: f.URL + "/v1"}, "qwen3:8b")
+	if err != nil || m.turn == nil || m.window != 32768 || !m.is || m.pictures == nil || *m.pictures {
+		t.Fatalf("ollamaFor = %+v, %v", m, err)
 	}
+	turn := m.turn
 	ask := func() (int, string) {
 		t.Helper()
 		resp, err := (&http.Client{Transport: turn}).Post(f.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{"model":"qwen3:8b","stream":true,"messages":[{"role":"user","content":"Hello"}]}`))

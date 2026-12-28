@@ -21,7 +21,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 		To: core.NewSignal(cx, orderui.WorkTo{}), Recents: core.NewPersisted(cx, "kaji.phone.recipients."+app.ActiveHostID.GetUntracked(), []string(nil), core.PersistOptions{}),
 		Lined: core.NewSignalFunc(cx, []string(nil), slices.Equal[[]string]), All: core.NewSignal(cx, ""),
 		Unsent:  core.NewPersisted(cx, "kaji.phone.unsent."+app.ActiveHostID.GetUntracked(), orderui.UnsentWork{}, core.PersistOptions{}),
-		Finding: closed(), Projects: closed(), Branches: closed(), Checking: closed(), Options: closed(), Text: &core.Ref{},
+		Finding: closed(), Projects: closed(), Branches: closed(), Hosts: closed(), Checking: closed(), Options: closed(), Text: &core.Ref{},
 	}
 	w.KeepUnsent(cx)
 	// What the host does not take of a text for everyone goes back into the page.
@@ -40,6 +40,8 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 				h.FocusDispatch.Set(false)
 				if !sh.ComposeOpen.Get() {
 					sh.OpenCompose(navigation.ComposeTarget{Provider: h.Config.Get().Provider})
+				} else if app.Bots.BotSessions() {
+					w.Begin(cx, navigation.ComposeTarget{Provider: h.Config.Get().Provider})
 				} else if w.To.Get().Provider == "" {
 					w.Choose(cx, orderui.WorkAgent(h.Config.Get().Provider))
 				}
@@ -67,7 +69,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 			}
 			w.Form.Ordering.Set(false)
 			w.Unfill()
-			for _, part := range []*core.Signal[bool]{w.Finding, w.Projects, w.Branches, w.Checking, w.Options} {
+			for _, part := range []*core.Signal[bool]{w.Finding, w.Projects, w.Branches, w.Hosts, w.Checking, w.Options} {
 				part.Set(false)
 			}
 			sh.ComposeTo.Set(navigation.ComposeTarget{})
@@ -83,6 +85,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 		w.People()
 		h.Config.Get()
 		cx.Untrack(func() {
+			w.FollowHost(cx)
 			if w.To.Get().Key == "" {
 				typed := h.Draft()
 				w.Begin(cx, sh.ComposeTo.Get())
@@ -117,7 +120,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 		cx.Untrack(func() {
 			to := w.To.Get()
 			switch {
-			case !sh.ComposeOpen.Get() || to.Provider == "" || provider == "" || provider == to.Provider:
+			case !sh.ComposeOpen.Get() || to.BotID != "" || to.Provider == "" || provider == "" || provider == to.Provider:
 			case !h.ConfigChosen() && slices.Contains(w.Sessions(), to):
 				h.SetProvider(to.Provider)
 			default:

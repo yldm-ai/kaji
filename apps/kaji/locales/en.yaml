@@ -196,6 +196,8 @@ repositoryOutsideWorkspace:
   message: "{path} is outside this workspace's folder"
 repositoryNoWorkspace:
   message: "No workspace is open for {path}"
+openPathElsewhere:
+  message: "{name} is on this computer, but Kaji shows {host}"
 paneFiles:
   message: Files
 paneNewTab:
@@ -608,6 +610,8 @@ attentionDenyPlaceholder:
   message: Type a reason and send to deny
 permissionAutoReviewUnavailable:
   message: "Auto review could not run, so this action needs your confirmation."
+permissionAutoReviewUnknownCommand:
+  message: "Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation."
 permissionAutoReviewCredential:
   message: "Auto review never approves access to credential or key files."
 permissionAutoReviewSystemPath:
@@ -909,6 +913,10 @@ projectsCleanupOff:
   message: Off
 projectsCleanupCustom:
   message: Custom rules
+projectsAgent:
+  message: Agent for new sessions
+projectsAgentLast:
+  message: Same as last time
 projectsShipMode:
   message: Ship
 projectsShipBranchPR:
@@ -991,6 +999,8 @@ settingsChatWidthFull:
   message: Full width
 terminalFont:
   message: "Terminal font"
+interfaceFontSystem:
+  message: "System font"
 terminalFontSystem:
   message: "System monospaced"
 terminalFontSize:
@@ -1059,6 +1069,11 @@ settingsStartHidden:
   message: "Start without a window at login"
 settingsPrivacy:
   message: "Privacy"
+settingsKeepConversations:
+  message: "Keep conversations on this device"
+  description: "Switch of the phone and tablet app."
+settingsKeepConversationsDetail:
+  message: "You can read the last messages while a computer is offline. Turning this off deletes them."
 settingsCrashReports:
   message: "Send crash reports"
 settingsCrashReportsDetail:
@@ -1196,11 +1211,11 @@ navWorkflows:
 navUsage:
   message: Usage
 settingsProfiles:
-  message: Profiles & Skills
+  message: Profiles & skills
 settingsPrompts:
   message: Prompts
 settingsTunnelsHub:
-  message: Tunnels & Hub
+  message: Tunnels & hub
 settingsSessionAutomation:
   message: "Session automation"
 settingsComputerAccess:
@@ -1270,7 +1285,7 @@ settingsVersionDevelopment:
 settingsLicenses:
   message: Open-source licenses
 settingsUpdatesTitle:
-  message: Software Updates
+  message: Software updates
 settingsCheckUpdates:
   message: Check for updates
 settingsUpToDate:
@@ -1303,6 +1318,9 @@ usageHistoryTurns:
   message: "Turns"
 usageHistorySpend:
   message: "Spend"
+usageHistorySpendUnknown:
+  message: "Spend not known"
+  description: 'Follows a day and its tokens when nobody knows what its turns cost.'
 usageHistoryModels:
   message: "Models"
 usageHistoryProjects:
@@ -1394,11 +1412,11 @@ workflowsCancel:
 workflowsGateWaiting:
   message: Approval Required
 profilesTitle:
-  message: Session Profiles
+  message: Session profiles
 profilesSubtitle:
   message: Save reusable provider, model, mode, reasoning effort, and system prompt presets.
 profilesNewTitle:
-  message: New Profile
+  message: New profile
 profilesNamePlaceholder:
   message: Profile name (e.g. Go Reviewer)
 profilesPromptPlaceholder:
@@ -1410,7 +1428,7 @@ profileApplied:
 profileAppliedToSession:
   message: "Applied the model and mode of profile {name}. Its instructions and MCP servers only reach new sessions."
 skillsTitle:
-  message: Discovered Skills
+  message: Discovered skills
 skillsSubtitle:
   message: SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.
 skillsFromProject:
@@ -1425,14 +1443,18 @@ skillsNoMatch:
   message: No skill matches.
 skillsRead:
   message: "Read {name}"
+skillsStillWith:
+  message: "{agents} still finds it"
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:
-  message: Voice, Dictation & Two-Way Speech
+  message: Dictation and replies
+voiceServiceTitle:
+  message: Speech service
 voiceSettingsSaved:
   message: Voice settings saved
 voiceSubtitle:
-  message: Dictate prompts and hear replies aloud.
+  message: Send dictation at once and read replies aloud
 voiceRecognition:
   message: Speech recognition
 voiceSystem:
@@ -1450,7 +1472,7 @@ voiceLocalReady:
 voiceLocalUnavailable:
   message: On-device recognition is unavailable on this platform.
 voiceModeToggle:
-  message: Two-way voice mode (auto-send dictation & speak replies)
+  message: Voice mode
 voiceServerSTTToggle:
   message: Prefer microphone + server Whisper STT
 voiceSpeechToText:
@@ -1460,35 +1482,35 @@ voiceTextToSpeech:
 voiceTestTTS:
   message: Test speech
 voiceStopAudio:
-  message: Stop Audio
+  message: Stop audio
 tunnelsTitle:
-  message: Network Tunnels
+  message: Network tunnels
 tunnelsSubtitle:
   message: Expose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel.
 tunnelsStart:
-  message: Start Tunnel
+  message: Start tunnel
 tunnelsStop:
-  message: Stop Tunnel
+  message: Stop tunnel
 hubTitle:
-  message: Hub Connected Hosts & Directory Sync
+  message: Connected hosts
 hubSubtitle:
   message: Register remote Kaji daemons to monitor health/latency and sync directories.
 hubAddHost:
-  message: Add Host
+  message: Add host
 hubProbeAll:
-  message: Probe All
+  message: Check all
 hubHostName:
-  message: Host name (e.g. Mac Studio)
+  message: Host name
 hubHostURL:
-  message: Daemon URL (e.g. http://100.64.0.2:6767)
+  message: Host address
 hubHostsEmpty:
   message: No connected hosts registered yet.
 pushTitle:
-  message: Push Notifications
+  message: Push notifications
 pushSubtitle:
   message: Manage registered mobile Expo/webhook push devices and send test alerts.
 pushSendTest:
-  message: Send Test Push
+  message: Send test push
 pushTestSent:
   message: "{count, plural, =0 {No devices received the test push} one {Test push sent to # device} other {Test push sent to # devices}}"
 pushTestTitle:
@@ -1500,7 +1522,7 @@ pushDeviceRegistered:
 pushDevicesEmpty:
   message: No push devices registered yet.
 pluginsSettingsTitle:
-  message: Plugin Settings
+  message: Plugin settings
 pluginsBinaryPath:
   message: Custom binary path (optional)
 searchChatsTitle:
@@ -1615,6 +1637,10 @@ questionAttach:
   message: "Attach files"
 questionRemoveAttachment:
   message: "Remove {name}"
+questionAnswerReturned:
+  message: "The question is gone. What you wrote for it is back in the message box."
+questionAnswerStashed:
+  message: "The question is gone. What you wrote for it is in your stashed prompts."
 questionAttachmentLimit:
   message: "An answer takes at most {count} files"
 planApproveBtn:
@@ -1856,8 +1882,10 @@ browserConsoleSendErrors:
   message: "Add errors to message"
 browserDevtoolsHint:
   message: Run JavaScript expressions against the active WebView or click Inspect DOM.
+dirSyncSection:
+  message: Directory sync
 dirSyncTitle:
-  message: Cross-Host Directory Sync
+  message: Directory sync between hosts
 dirSyncLocalPlaceholder:
   message: /local/workspace
 dirSyncRemotePlaceholder:
@@ -1924,6 +1952,110 @@ visualSaveAs:
   message: "Save as…"
 visualUnavailable:
   message: "This visual is no longer available"
+visualNoBrowser:
+  message: "No program on this computer opens web pages"
+sharedPagesTitle:
+  message: "Shared pages"
+sharedPagesServer:
+  message: "Server"
+sharedPagesNoServer:
+  message: "No server"
+sharedPagesSetServer:
+  message: "Set up a server"
+sharedPagesAddress:
+  message: "Address"
+sharedPagesKey:
+  message: "Key"
+sharedPagesKeyKept:
+  message: "Key (unchanged)"
+sharedPagesFooter:
+  message: "Visuals you share become public pages on this server. Whoever runs it gives you its address and a key."
+sharedPagesForgetTitle:
+  message: "Pages are still shared on this server"
+sharedPagesForgetDetail:
+  message: "They stay public until they expire, and you can no longer stop them from here."
+sharedPagesForget:
+  message: "Leave them public"
+sharedPagesEmpty:
+  message: "Nothing is shared"
+sharedPagesElsewhere:
+  message: "Shared from another computer"
+sharedPagesViews:
+  message: "{count, plural, one {# view} other {# views}}"
+sharedPagesUntil:
+  message: "Until {date}"
+sharedPagesTakenDown:
+  message: "Taken down by whoever runs the server"
+sharedPagesPasscode:
+  message: "Passcode"
+sharedPagesOpen:
+  message: "Open page"
+sharedPagesCopy:
+  message: "Copy address"
+sharedPagesCopied:
+  message: "Address copied"
+sharedPagesStop:
+  message: "Stop sharing"
+sharedPagesStopTitle:
+  message: "Stop sharing “{title}”?"
+sharedPagesStopDetail:
+  message: "The page is deleted from the server, and its address never works again."
+sharedPagesStopLater:
+  message: "Nobody can open the page any more. The server deletes its content within the hour."
+sharedPagesDays:
+  message: "{count, plural, one {In # day} other {In # days}}"
+sharedPagesUnreachable:
+  message: "The server for shared pages does not answer."
+sharedPagesNotAServer:
+  message: "There is no server for shared pages at this address."
+sharedPagesUnauthorized:
+  message: "The server does not accept the key."
+sharedPagesNotFound:
+  message: "This page is not shared any more."
+sharedPagesTooMany:
+  message: "You share as many pages as the server allows. Stop sharing one first."
+sharedPagesNoSpace:
+  message: "Your shared pages take all the space the server gives you. Stop sharing one first."
+sharedPagesTooLarge:
+  message: "The visual is too large for the server."
+sharedPagesTooOften:
+  message: "You shared too often in the last hour. Try again later."
+sharedPagesBlocked:
+  message: "Whoever runs the server does not allow this content."
+sharedPagesChanged:
+  message: "The visual has changed since you opened it. Close this and look at it again."
+sharedPagesInUse:
+  message: "Pages are still shared on the server."
+visualShare:
+  message: "Share as a page"
+visualSharePublic:
+  message: "Anyone with the address can open the page."
+visualShareTitle:
+  message: "Title"
+visualShareNewAddress:
+  message: "New address"
+visualShareUpdates:
+  message: "Replace “{title}”"
+visualShareExpires:
+  message: "Expires"
+visualShareNewPasscode:
+  message: "New passcode"
+visualShareShort:
+  message: "A passcode needs at least {count} letters."
+visualShareSecrets:
+  message: "It looks like it holds a secret: {names}"
+visualShareSecret:
+  message: "It looks like it holds a secret."
+visualShareHome:
+  message: "It names your home folder, and with it your account."
+visualShareWebPictures:
+  message: "Its pictures from the web will be missing."
+visualSharePress:
+  message: "Make public"
+visualSharePressAnyway:
+  message: "Make public anyway"
+visualShareDone:
+  message: "The page is public"
 visualOpenLinkTitle:
   message: "Open link in your browser?"
 visualOpenLink:
@@ -2003,6 +2135,23 @@ modelPriceOutput:
   message: "Output, $ per 1M"
 modelPriceCached:
   message: "Cached input, $ per 1M"
+modelPictures:
+  message: "Pictures"
+modelPicturesListed:
+  message: "As the service says"
+modelPicturesSeen:
+  message: "Can see them"
+modelPicturesNot:
+  message: "Can't see them"
+modelNoPictures:
+  message: "no pictures"
+  description: 'Part of the same line as modelContext: the model cannot look at pictures.'
+kajiAgentPictureModel:
+  message: "Model that describes them for models that can't see them"
+  description: 'Below the title "Pictures".'
+picturesUnseen:
+  message: "{model} can't see pictures. It only learns where they are."
+  description: 'Warning below the pictures attached to a message, before it is sent.'
 contextCompactNow:
   message: Compact context
 compactionRunning:
@@ -2050,7 +2199,7 @@ autoCompactOff:
 autoCompactAt:
   message: "At {percent}%"
 diagnosticsTitle:
-  message: System Diagnostics
+  message: System diagnostics
 diagnosticsCopy:
   message: Copy diagnostics JSON
 diagnosticsCopied:
@@ -2678,7 +2827,7 @@ navHome:
 navMore:
   message: "More"
 navSpaces:
-  message: "Spaces"
+  message: "Workspaces"
   description: The phone tab bar tab that lists the workspaces.
 fleetTitle:
   message: Session Fleet & Kanban
@@ -3110,6 +3259,48 @@ wsEnvUnusedHint:
   message: "A project may not set this in its .env file, because it steers programs. Add it below to use it."
 wsEnvSyncDisk:
   message: Sync .env file
+hooksTitle:
+  message: "Hooks"
+hooksFooter:
+  message: "These commands run on this computer as its owner, around the tools of every session. They get the call as JSON on standard input, and the file in KAJI_FILE. A project cannot add any."
+hooksAgents:
+  message: "Claude Code, Codex and the Kaji agent run them for every tool. Other agents run them before a tool only when they ask for permission."
+hooksOwnerOnly:
+  message: "Only the owner of this computer can see and change its hooks"
+hooksOldHost:
+  message: "Update Kaji on this computer to use hooks"
+hooksEmpty:
+  message: "No hooks"
+hooksAdd:
+  message: "Add hook"
+hooksEdit:
+  message: "Edit hook"
+hooksWhen:
+  message: "When"
+hooksBefore:
+  message: "Before a tool"
+hooksAfter:
+  message: "After a tool"
+hooksTools:
+  message: "Tools"
+hooksEveryTool:
+  message: "Every tool"
+hooksCommands:
+  message: "Shell commands"
+hooksEdits:
+  message: "File changes"
+hooksNamed:
+  message: "Tools by name"
+hooksTime:
+  message: "Time limit"
+hooksSeconds:
+  message: "{count, plural, one {# second} other {# seconds}}"
+hooksCommand:
+  message: "Command"
+hooksBeforeHint:
+  message: "Exit code 2 stops the tool, and the agent reads what the command wrote to standard error as the reason."
+hooksAfterHint:
+  message: "With exit code 2 the agent reads what the command wrote to standard error."
 mcpTitle:
   message: "MCP servers"
 mcpSubtitle:
@@ -3196,8 +3387,6 @@ secretsNamePlaceholder:
   message: SECRET_NAME
 secretsValuePlaceholder:
   message: Value
-secretsShowValue:
-  message: Show value while typing
 secretsNameHint:
   message: Upper-case letters, digits and underscores
 secretsTooShort:
@@ -3687,6 +3876,13 @@ liveApprovalsDetail:
 liveApprovalsDetailUnlocked:
   message: "Shows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runs"
   description: "Android only, where the system lets anyone holding the phone press the buttons."
+notifyInBackground:
+  message: "Look now and then in the background"
+  description: "A switch: the phone app asks the computers from time to time whether something waits for the user, while it is not on screen."
+notifyInBackgroundDetail:
+  message: "iOS decides when, so a notification can come late. Nothing comes once iOS has closed Kaji."
+notifyInBackgroundDetailAndroid:
+  message: "Android decides when, so a notification can come late. Nothing comes once Android has closed Kaji."
 liveWaitingApproval:
   message: "Waiting for approval"
 liveWaitingAnswer:
@@ -4477,6 +4673,10 @@ metadataTitlesFollow:
   message: "Titles follow the conversation"
 metadataTitlesFollowHint:
   message: "Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay."
+metadataSortTopics:
+  message: "Sort workspaces by topic"
+metadataSortTopicsHint:
+  message: "For the sidebar grouped by topic. New workspaces are sorted after their first turn. What you sort yourself stays."
 sessionRecap:
   message: "Recap"
 sessionRecapAsk:
@@ -4508,6 +4708,17 @@ backupModelsHint:
   message: "When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history."
 backupModelsAdd:
   message: "Add a model"
+providerFallbackTitle:
+  message: "Automatic provider fallback"
+  description: Settings switch to rotate across Codex, Claude Code and Antigravity when a turn hits a rate limit (429) or cannot connect after retries.
+providerFallbackDetail:
+  message: "When a turn hits a rate limit (429) or cannot connect to the model after retries, switch across Codex, Claude Code and Antigravity and keep going with the chat history."
+providerFallbackBanner:
+  message: "Switched from {from} to {to} after a provider error."
+  description: Callout shown on a session after automatic provider fallback switched it from {from} to {to}.
+providerFallbackSwitchBack:
+  message: "Switch back"
+  description: Button on the provider fallback callout that switches the session back to its original provider.
 remoteStopWaiting:
   message: "{name} is still running on {host}. It will be stopped as soon as that computer can be reached."
   description: "Conversation notice after the user stopped a session whose subagent {name} runs on another computer, {host}, that does not answer."
@@ -4659,6 +4870,9 @@ editorOfflineCopy:
   message: "Offline copy from {time}"
 fileOfflineUnavailable:
   message: "{path} has no offline copy yet. Open it once while the host is connected."
+threadNotKept:
+  message: "This conversation is not on this device yet. Open it once while the computer is online."
+  description: "Shown in place of the messages of a conversation while its computer does not answer."
 explorerNewFolder:
   message: New folder
 explorerDuplicate:
@@ -4975,6 +5189,14 @@ schedulesRunQuiet:
   message: "Quiet"
 schedulesRunAlerted:
   message: "Alerted"
+navScheduleResults:
+  message: "Results"
+schedulesResultsEmpty:
+  message: "No schedule has run in the last 7 days."
+schedulesResultsQuiet:
+  message: "{count, plural, one {# more run in the last 7 days had nothing to report} other {# more runs in the last 7 days had nothing to report}}"
+schedulesRunWaiting:
+  message: "Waiting"
 schedulesRunInterrupted:
   message: "Interrupted"
 schedulesRunsProgress:
@@ -5425,10 +5647,10 @@ hostDaemonPort:
   message: "Daemon port"
 hostDaemonPassword:
   message: "Daemon password"
-hostShowPassword:
-  message: "Show password"
-hostHidePassword:
-  message: "Hide password"
+fieldShowText:
+  message: "Show text"
+fieldHideText:
+  message: "Hide text"
 hostSSHConfigHost:
   message: "SSH config host"
 hostSSHAdvanced:
@@ -5603,6 +5825,11 @@ linkOpenInKaji:
 linkOpenInSystem:
   message: "Open in the system browser"
   description: "Menu of a web link in a reply: opens it in the default browser of this device."
+signInReturns:
+  message: "The page returns to port {port} on {computer}."
+  description: "Asked before a sign-in page opens that sends the browser back to a program on the connected computer. {computer} is its name."
+signInPortTaken:
+  message: "Port {port} of this device is in use, so the page cannot return to it."
 browserWindowHeld:
   message: "This page wants to open {address}"
   description: "A page asked for a new window without a click; the message has an Open button."
@@ -5684,7 +5911,7 @@ browserCopyHostName:
 settingsBrowserTools:
   message: Session browser tools
 settingsBrowserToolsDetail:
-  message: Let sessions open, read and control browser tabs through the browser_* MCP tools
+  message: Let sessions open, read and control browser tabs
 settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
@@ -5748,7 +5975,7 @@ workflowsStatesCount:
 workflowsGateNote:
   message: Note
 skillsBundleTitle:
-  message: Orchestration Skills
+  message: Skills that come with Kaji
 skillsBundleNotInstalled:
   message: Not installed
 skillsBundleUpToDate:
@@ -5819,6 +6046,8 @@ sessionArchivedToast:
   message: "Archived {title}"
 sessionNothingToArchive:
   message: No session to archive
+handOrder:
+  message: "Reorder {name}"
 queueOrder:
   message: Reorder message
 queueFirst:
@@ -5883,6 +6112,12 @@ composerAttachmentTooLarge:
   message: "{name} is larger than {limit}"
 composerAttachmentUploading:
   message: An attachment is still uploading. Send again once it is there.
+composerHeld:
+  message: "{count, plural, one {Goes when its file is there} other {Goes when its # files are there}}"
+composerHeldBack:
+  message: "Take back"
+composerHeldFirst:
+  message: "The message before is still waiting for its files."
 composerAttachmentMissing:
   message: "{name} was not attached. Try again or remove it first."
 composerAttachmentRetry:
@@ -6426,6 +6661,34 @@ shellGroupByStatus:
   message: "Group by status"
 shellGroupByTime:
   message: "Group by time"
+shellGroupByTopic:
+  message: "Group by topic"
+topicTitle:
+  message: "Topic"
+topicOther:
+  message: "Other"
+topicNone:
+  message: "No topic"
+topicNew:
+  message: "New topic"
+topicRename:
+  message: "Rename topic"
+topicRemove:
+  message: "Remove topic"
+topicName:
+  message: "Name of the topic"
+topicAutomatic:
+  message: "Sort automatically"
+topicSortAgain:
+  message: "Sort again"
+topicSorting:
+  message: "Sorting by topic…"
+topicTurnOn:
+  message: "Sort by topic"
+topicOffer:
+  message: "{model} can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+topicOfferAnyModel:
+  message: "A small model of your agents can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
 shellGroupFiles:
   message: "Files"
 shellGroupNavigate:
@@ -6755,6 +7018,13 @@ composerSessionLinkCopied:
 composerCopySessionLink:
   message: Copy session link
 
+workspaceCopyBranch:
+  message: Copy branch name
+
+workspaceCopyChangeRequest:
+  message: "Copy {ref}"
+  description: "Menu item that copies the number of the workspace's pull or merge request; ref is its name, such as PR #91 or MR !9."
+
 sessionIdCopied:
   message: Session ID copied
 
@@ -6901,6 +7171,24 @@ botsChatEdit:
 botsChatPrompt:
   message: Instructions for this chat
   description: "Placeholder of the field with what the owner tells the bot for one chat only."
+botsConnectorPrompt:
+  message: Instructions for what comes in here
+  description: "Placeholder of the field with what the owner tells the bot for everything that one connector (Slack, GitHub, Linear, webhook) sends to it."
+botsHeld:
+  message: "No project is chosen for {source}, so the bot works on what comes from there only in its own folder."
+  description: "What Home says below a bot's name when it was asked for work from a connector or a group that has no project. {source} is a service and a place there, such as GitHub acme/site or Telegram Family."
+botsConnectorByRepository:
+  message: "Project of the repository"
+  description: "Choice in the list of projects of a GitHub connector: each event belongs to the project that has its repository."
+botsConnectorByRepositoryNamed:
+  message: "{project} (project of the repository)"
+  description: "As botsConnectorByRepository, when the project is known. {project} is its name."
+botsConnectorOwnFolder:
+  message: "The bot's own folder"
+  description: "Choice in the list of projects of a connector: the bot works in its own folder and in no project."
+botsConnectorNoProject:
+  message: "no project chosen"
+  description: "Behind the name of a connector for which the owner has chosen no project yet."
 botsMayDecide:
   message: Can approve in chats
   description: "Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat."
@@ -7547,6 +7835,16 @@ remoteDeviceMenu:
   message: "Device"
 remoteDeviceShot:
   message: "Save a screenshot"
+remoteDeviceHome:
+  message: "Home"
+remoteDeviceBack:
+  message: "Back"
+remoteDeviceRecents:
+  message: "Recent apps"
+remoteDevicePower:
+  message: "Power"
+remoteDeviceShake:
+  message: "Shake"
 remoteDeviceTurn:
   message: "Turn left"
 remoteDeviceVolumeUp:
@@ -9431,7 +9729,7 @@ studioControlRoom:
   message: "Control Room"
   description: "3D Central Control Room mode in Studio."
 tabControl:
-  message: "Control"
+  message: "Activity"
 studioControlOverview:
   message: "Overview"
 studioControlAllFloors:
@@ -9505,6 +9803,8 @@ agentSetUp:
 agentSignedOut:
   message: "{agent} is not signed in."
   description: The agent's own command said so. A button to sign in follows.
+providerSignedOut:
+  message: "Not signed in"
 shellAgentNotSignedIn:
   message: "Sign-in could not be confirmed. Sign in again or test the connection."
 shellAgentLoginDone:
@@ -9521,6 +9821,8 @@ shellAgentConnected:
   message: "Connected · Model replied"
 shellAgentFailed:
   message: "No response. Check sign-in, model access and the network, then retry."
+shellAgentLimit:
+  message: "{agent} has reached the usage limit of its account."
 shellAgentTimeout:
   message: "Request timed out. Check the network and retry."
 shellAgentUnexpected:
@@ -9631,6 +9933,8 @@ phonePairingLink:
   message: "Paste a pairing link"
 phoneComputers:
   message: "Computers"
+phoneOtherComputers:
+  message: "{count, plural, one {# other computer} other {# other computers}}"
 phoneAddComputer:
   message: "Add computer"
 phoneMoveTitle:
@@ -9693,18 +9997,30 @@ phoneNextRequest:
   message: "Next request"
 phoneWaitingElsewhere:
   message: "{count, plural, one {# other conversation waits for you} other {# other conversations wait for you}}"
+phoneListShow:
+  message: "Show the list"
+phoneListHide:
+  message: "Hide the list"
+phoneListResize:
+  message: "Change the width of the list"
 phoneTeam:
   message: "Team"
 phHostsOnline:
   message: "{online} of {total} online"
+phComputersOnline:
+  message: "{count} online"
+phWorkHost:
+  message: "Runs on"
+phOtherComputers:
+  message: "On other computers"
+phWorkHostOnlyHere:
+  message: "This project has no Git repository, so its sessions run on the computer it is on."
 phHostsEmpty:
   message: "No hosts yet"
 phHostsEmptyDetail:
   message: "Add a computer that runs Kaji to see its load and give it work."
 phHostCurrent:
   message: "Current host"
-phHostSwitch:
-  message: "Switch to this host"
 phHostStart:
   message: "Start a session here"
 phHostLastMinute:
@@ -9768,6 +10084,8 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "New conversation"
 # Phone, the Control list and its deck (phControl*)
+phControlNow:
+  message: "Now"
 phControlAll:
   message: "All"
 phControlWaiting:
@@ -10245,6 +10563,16 @@ nsgoBotAccessKept:
   message: "Leave empty to keep the saved code"
 agentAccount:
   message: "Account"
+kajiAgentWeb:
+  message: "Web"
+kajiAgentWebSearch:
+  message: "Search service"
+kajiAgentWebSearchNone:
+  message: "None"
+kajiAgentWebSearchUrl:
+  message: "SearXNG address"
+kajiAgentWebLocal:
+  message: "Read pages on the host and its local network"
 kajiAgentServiceAnother:
   message: "Add another model service"
 kajiAgentServiceAnotherHint:
@@ -10259,6 +10587,8 @@ agentAccountAdd:
   message: "Add"
 agentAccountFolder:
   message: "Folder"
+agentAccountFolderFailed:
+  message: "The folder for this account could not be made. Check the free space and your rights in the home folder."
 shellAgentNoBot:
   message: "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 forgeCliNotInstalled:
@@ -10453,6 +10783,14 @@ officeEditText:
   message: "Edit text"
 shortcutFocusComposer:
   message: Write a message
+shortcutPartNext:
+  message: Go to the next part of the window
+shortcutPartPrevious:
+  message: Go to the previous part of the window
+shortcutTerminalLeave:
+  message: Leave the terminal
+shortcutCloseSplitOrTab:
+  message: "Close the split, or the tab without one"
 shortcutBranches:
   message: Switch branch
 browserEditAddress:
@@ -10563,7 +10901,186 @@ callHasMicrophone:
   message: "The voice call is using the microphone"
 phoneDemoStart:
   message: "Try it without a computer"
+phoneStartBroken:
+  message: "Kaji keeps closing while it starts"
+  description: "title of the page a phone shows instead of the app after two starts in a row that crashed"
+phoneStartSafeWhat:
+  message: "A safe start connects to no computer by itself and opens no conversation. Nothing is deleted, and the next start is a normal one."
+phoneStartSafely:
+  message: "Start safely"
+  description: "button"
+phoneStartNormally:
+  message: "Start normally"
+  description: "button"
 phoneDemo:
   message: "This is a demo"
 phoneDemoLeave:
   message: "Leave"
+writingHeading:
+  message: "Heading"
+writingBold:
+  message: "Bold"
+writingItalic:
+  message: "Italic"
+writingList:
+  message: "Bulleted list"
+writingOrdered:
+  message: "Numbered list"
+writingTask:
+  message: "Checklist"
+writingCode:
+  message: "Inline code"
+writingBlock:
+  message: "Code block"
+writingLink:
+  message: "Link"
+sidebarFewer:
+  message: "Show fewer"
+pullsTitle:
+  message: "Pull Requests"
+pullsMergeableCount:
+  message: "{count, plural, one {# ready to merge} other {# ready to merge}}"
+pullsConflictCount:
+  message: "{count, plural, one {# conflict} other {# conflicts}}"
+pullsStaleCount:
+  message: "{count, plural, one {# stale} other {# stale}}"
+pullsTotalCount:
+  message: "{count, plural, one {# in total} other {# in total}}"
+pullsFilterAll:
+  message: "All"
+pullsFilterMergeable:
+  message: "Mergeable"
+pullsFilterConflict:
+  message: "Conflict"
+pullsFilterStale:
+  message: "Stale"
+pullsRefresh:
+  message: "Read pull requests again"
+pullsSearch:
+  message: "Search pull requests"
+pullsLoading:
+  message: "Reading pull requests…"
+pullsEmpty:
+  message: "No open pull requests"
+pullsEmptyDetail:
+  message: "Open pull requests of the projects on this computer show here."
+pullsNoMatch:
+  message: "No pull request matches these filters"
+pullsNotConnected:
+  message: "Not connected to this computer"
+pullsReadFailed:
+  message: "{project} could not be read"
+pullsCapped:
+  message: "Only the newest 30 pull requests of each repository are listed."
+pullsChoose:
+  message: "Choose a pull request to read it"
+pullsDraft:
+  message: "Draft"
+pullsReviewRequired:
+  message: "Review required"
+pullsNoReview:
+  message: "Not reviewed yet"
+pullsReviewRounds:
+  message: "{count, plural, one {{forge} review · round #} other {{forge} review · round #}}"
+pullsShowDescription:
+  message: "Show the whole description"
+pullsHideDescription:
+  message: "Show less"
+pullsNoDescription:
+  message: "No description"
+pullsFiles:
+  message: "{count, plural, one {# file} other {# files}}"
+pullsSessionWaits:
+  message: "This session waits for your decision"
+pullsChecksNone:
+  message: "No CI checks"
+pullsChecksPassed:
+  message: "{count, plural, one {CI passed · # check} other {CI passed · # checks}}"
+pullsChecksRunning:
+  message: "CI running · {done}/{total} passed"
+pullsChecksFailed:
+  message: "CI failed · {failed}/{total} failed"
+pullsExpand:
+  message: "Expand"
+pullsCollapse:
+  message: "Collapse"
+pullsRequestChanges:
+  message: "Request changes…"
+pullsReviewAgain:
+  message: "Review again"
+pullsMore:
+  message: "More…"
+pullsOpenOn:
+  message: "Open on {forge}"
+pullsCopyLink:
+  message: "Copy link"
+pullsLinkCopied:
+  message: "Link copied"
+pullsBlockClosed:
+  message: "This pull request is no longer open"
+pullsBlockDraft:
+  message: "Still a draft"
+pullsBlockConflict:
+  message: "Conflicts with {base}"
+pullsBlockChanges:
+  message: "Changes were requested"
+pullsBlockReview:
+  message: "Needs an approving review"
+pullsBlockChecks:
+  message: "CI checks failed"
+pullsBlockBehind:
+  message: "Behind {base}: update the branch first"
+pullsBlockForge:
+  message: "{forge} does not allow the merge yet"
+pullsBlockUnknown:
+  message: "{forge} still works out whether it merges"
+pullsMergeTitle:
+  message: "Merge {ref}?"
+pullsMergeText:
+  message: "“{title}” goes into {base} ({method})."
+pullsMergePending:
+  message: "{count, plural, one {# CI check has not finished.} other {# CI checks have not finished.}}"
+pullsMerged:
+  message: "#{number} is merged"
+pullsRequestTitle:
+  message: "Request changes on {ref}"
+pullsRequestHint:
+  message: "What has to change?"
+pullsRequestSend:
+  message: "Request changes"
+pullsRequestDetail:
+  message: "The review is posted on {forge} under your account."
+pullsApproveTitle:
+  message: "Approve {ref}?"
+pullsReviewStarted:
+  message: "The review has started"
+pullsReviewTask:
+  message: "Review pull request #{number} “{title}”: {url}\nCheck correctness, regressions and missing tests, and report what you find. Do not merge it."
+overviewMainChat:
+  message: "Main chat"
+overviewToDecide:
+  message: "{count, plural, one {# to decide} other {# to decide}}"
+overviewDecisions:
+  message: "Decisions for you"
+overviewRunning:
+  message: "Running"
+overviewMachines:
+  message: "Machines"
+overviewRunningCount:
+  message: "{count, plural, one {# running} other {# running}}"
+overviewOther:
+  message: "Other"
+overviewAllTasks:
+  message: "All tasks"
+overviewBack:
+  message: "Back to the overview"
+overviewQueued:
+  message: "{count, plural, one {Queued #} other {Queued #}}"
+overviewShowAll:
+  message: "{count, plural, one {# more} other {# more}}"
+phUsageAllComputers:
+  message: "All computers"
+phUsageUnread:
+  message: "Without {computers}, not answering."
+phUsageSignedOut:
+  message: "Not signed in on any computer"

@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -291,7 +292,14 @@ func (p OrdersPage) Order(cx *core.Scope) core.Node {
 func ordersList(cx *core.Scope, p OrdersPage, leave func()) core.Node {
 	app, game := p.App, p.Game
 	colors := phone.ColorsOf(cx)
-	groups := core.NewMemoFunc(cx, func() [orderGroups][]protocol.BotItem { return groupOrders(companydata.OfficeItems(p.Items(), "")) }, func(a, b [orderGroups][]protocol.BotItem) bool { return false }).Get
+	groups := core.NewMemoFunc(cx, func() [orderGroups][]protocol.BotItem { return groupOrders(companydata.OfficeItems(p.Items(), "")) }, func(a, b [orderGroups][]protocol.BotItem) bool {
+		for i := range a {
+			if !slices.EqualFunc(a[i], b[i], workspace.EqualBotItem) {
+				return false
+			}
+		}
+		return true
+	}).Get
 	total := func() int { return len(companydata.OfficeItems(p.Items(), "")) }
 	unsent := func() bool { return !phone.Online(app) || game.Busy.Get() }
 	add := func() string { return locales.PhWorkNewTask(cx) }
@@ -358,7 +366,7 @@ func ordersList(cx *core.Scope, p OrdersPage, leave func()) core.Node {
 	rows.OnRefresh, rows.Refreshing = refresh, refreshing.Get
 	return core.View{Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.PhWorkOrders(cx) }, leave, phone.IconButton{TestID: "studio-new-order", Icon: lucide.SquarePen, Tint: colors.Text, Label: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.NewOrder}),
-		core.Show{When: func() bool { return total() > 0 }, Then: func(*core.Scope) core.Node { return rows }, Else: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return total() > 0 }, Then: func(cx *core.Scope) core.Node { return phone.UnderBar(cx, rows) }, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: game.Ready.Get, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "studio-orders-empty", Style: phone.Fill, Children: []core.Node{phone.EmptyList(cx, lucide.ClipboardList, func() string { return locales.StudioEmpty(cx) },
 					phone.Button{TestID: "studio-first-order", Text: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.NewOrder})}}
