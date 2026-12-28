@@ -19,6 +19,9 @@ import (
 
 // Follower reads the file of a Receiver and hands each event on once, also over restarts: a second file, the cursor, has the last event that was handed on. Events older than protocol.StaleEventAge come as one summary, unless they are important, and the most severe come first (mostUrgent).
 type Follower struct {
+	// Await, if set, returns once the reader took what was handed on before, and whether it had to wait. An event is chosen only then, so that one which arrives meanwhile can still go first.
+	Await func() (waited bool, err error)
+
 	path, cursor string
 	lock         *config.InstanceLock
 	seen         seenEvents
@@ -221,6 +224,15 @@ func (f *Follower) Poll(now time.Time, emit func(FollowedEvent) error) error {
 			}
 			return nil
 		}
+		if f.Await != nil {
+			waited, err := f.Await()
+			if err != nil {
+				return err
+			}
+			if waited {
+				continue
+			}
+		}
 		ev, handedOn, err := f.choose(now.Add(time.Since(began)))
 		if err != nil {
 			return err
@@ -280,7 +292,7 @@ func (f *Follower) settle() {
 // choose returns what to hand on next and which of waiting that is.
 func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
 	var old []int
-	next := mostUrgent(len(f.waiting), func(i int) *protocol.HookEvent {
+	next := mostUrgent(len(f.waiting), now, func(i int) *protocol.HookEvent {
 		w := &f.waiting[i]
 		if !w.done && w.ev.Event.Stale(now) {
 			old = append(old, i)
