@@ -1,8 +1,6 @@
 package desktop
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -145,16 +143,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 
 	if !r.Secondary {
-		// Folders opened from the Finder, the Dock, `kaji open` or the command line select (or create) their workspace.
+		// Files and folders opened from the Finder, the Dock, `kaji open` or the command line.
 		desktop.OnOpenFiles(cx, func(paths []string) {
 			bringBack(window)
-			app.Cloudflare.Leave(func() {
-				for _, p := range paths {
-					if dir := openProjectDir(p); dir != "" {
-						app.OpenProjectPath(dir)
-					}
-				}
-			})
+			app.Cloudflare.Leave(func() { app.OpenPaths(paths) })
 		})
 
 		// Background update checks once a day while automatic checks are on (Sparkle and WinSparkle keep their own schedule).
@@ -435,16 +427,4 @@ func (r Root) Render(cx *core.Scope) core.Node {
 // TrayIcon returns a clean SVG icon for the desktop menu bar / system tray.
 func TrayIcon() *core.SVG {
 	return theme.KajiMarkMonoSVG()
-}
-
-// openProjectDir returns the directory to open for a delivered path: the path itself when it is a directory, else its parent; empty when it no longer exists.
-func openProjectDir(p string) string {
-	info, err := os.Stat(p)
-	if err != nil {
-		return ""
-	}
-	if info.IsDir() {
-		return p
-	}
-	return filepath.Dir(p)
 }

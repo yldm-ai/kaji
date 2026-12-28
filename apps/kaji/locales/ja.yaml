@@ -186,6 +186,8 @@ repositoryOutsideWorkspace:
   message: "{path} はこのワークスペースのフォルダーの外にあります"
 repositoryNoWorkspace:
   message: "{path} を開いているワークスペースはありません"
+openPathElsewhere:
+  message: "{name} はこのコンピューターにありますが、Kaji は {host} を表示しています"
 paneFiles:
   message: ファイル
 paneNewTab:

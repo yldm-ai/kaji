@@ -196,6 +196,8 @@ repositoryOutsideWorkspace:
   message: "{path} is outside this workspace's folder"
 repositoryNoWorkspace:
   message: "No workspace is open for {path}"
+openPathElsewhere:
+  message: "{name} is on this computer, but Kaji shows {host}"
 paneFiles:
   message: Files
 paneNewTab:
