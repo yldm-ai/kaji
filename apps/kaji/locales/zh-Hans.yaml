@@ -999,7 +999,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "翻译回复"
 settingsTranslateRepliesDetail:
-  message: "每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
+  message: "每轮结束时的回复，以及在手机上打开的思考内容，显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
 settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:

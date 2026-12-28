@@ -188,10 +188,19 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 			return reviewdata.ToolOutput(row().Item.Detail)
 		}
 		said := core.Untracked(cx, row).Item.Detail == nil
+		var thought *workspace.ReplyTranslation
+		if core.Untracked(cx, row).Item.Type == protocol.TimelineReasoning {
+			tr := workspace.TranslationOfThought(app, session, id, row)
+			tr.TranslateWhenRead(cx)
+			thought, text = &tr, tr.Text
+		}
 		return core.View{TestID: "thread-output", Style: phone.Fill, Children: []core.Node{
 			header(cx, core.Group{
 				core.Show{When: func() bool { return app.EventSource(row()) != nil }, Then: func(cx *core.Scope) core.Node {
 					return phone.IconButton{TestID: "event-source", Icon: lucide.ArrowUpRight, Label: func() string { return locales.ShellOpen(cx) }, OnPress: func() { app.OpenEventSource(session, core.Untracked(cx, row)) }}
+				}},
+				core.Show{When: func() bool { return thought != nil && thought.Offered() && !thought.Shows() }, Then: func(cx *core.Scope) core.Node {
+					return phone.IconButton{TestID: "thread-output-translate", Icon: lucide.Languages, Label: func() string { return thought.Label(cx) }, OnPress: func() { thought.Toggle(cx) }}
 				}},
 				phone.IconButton{TestID: "thread-output-copy", Icon: lucide.Copy, Label: func() string { return locales.ActionCopy(cx) }, OnPress: func() {
 					cx.SetClipboard(core.Untracked(cx, text))
@@ -200,7 +209,11 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 			}),
 			core.Scroll{Behavior: phone.Typing, TestID: "thread-output-text", Style: phone.Fill, StyleFunc: theme.Filled(colors.CodeFill), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 				if said {
-					return phone.Pad(0, core.View{Style: core.Style{Padding: core.Symmetric(14, 0)}, Children: []core.Node{reviewui.PhoneText(cx, app, text, false, true, nil)}})
+					kids := []core.Node{reviewui.PhoneText(cx, app, text, false, true, nil)}
+					if thought != nil {
+						kids = append([]core.Node{translationLine(*thought, cx)}, kids...)
+					}
+					return phone.Pad(0, core.View{Style: core.Style{Padding: core.Symmetric(14, 0)}, Children: kids})
 				}
 				shown := func() string { return reviewdata.BesidesEdit(row().Item.Detail) }
 				chunks := core.NewMemoFunc(cx, func() []string { return chunksOf(shown(), reviewui.OutputChunk) }, nil).Get
