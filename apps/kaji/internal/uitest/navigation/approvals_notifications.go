@@ -266,6 +266,7 @@ func QuestionDigitKeysAndAttachments(t *testing.T) {
 	app.Key("mod+shift+a")
 	app.Settle()
 	app.Screenshot("approvals-03-question-digits")
+	app.Advance(time.Second)
 	app.Key("2")
 	app.WaitForGone("id:question-form-card", 8*time.Second)
 	if _, err := cl.WaitForFinish(ctx, session.ID, 10000); err != nil {

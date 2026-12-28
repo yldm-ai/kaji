@@ -227,7 +227,7 @@ func (c *chat) View() tea.View {
 	}
 	box := c.input.View()
 	cursor := c.input.Cursor()
-	if c.secret() {
+	if c.secret() && !c.prompt.typed {
 		// A password is not shown while it is typed.
 		n := utf8.RuneCountInString(c.input.Value())
 		box = c.styles.accent.Render("› ") + strings.Repeat("•", min(n, c.width-3))
@@ -390,6 +390,8 @@ func (c *chat) status() string {
 	case c.prompt != nil:
 		state, keys = "waits for you", "↑↓ or a number, then Enter"
 		switch p := c.prompt; {
+		case c.writing() && (!p.own || p.typed):
+			keys = "Enter sends the message"
 		case p.several:
 			keys = "Space chooses · Enter answers"
 		case len(p.choices) == 0:

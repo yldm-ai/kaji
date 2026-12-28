@@ -29,7 +29,7 @@ func TestMessageThatWasNotTakenComesBack(t *testing.T) {
 		"bot":   {UnsentToBot, func(text string) { b.ChatWithOptions("one", text, true) }},
 		"group": {UnsentToGroup, func(text string) { b.SendGroupMessage("one", text, "question") }},
 		"item":  {UnsentToItem, func(text string) { b.ReplyItem("one", text) }},
-		"home":  {UnsentFromHome, func(text string) { s.Home.Reply(text) }},
+		"home":  {UnsentFromHome, func(text string) { s.Home.Reply(text, false) }},
 	} {
 		// Not a subtest: it would run on another goroutine than the one the app's state belongs to.
 		shown, text := core.NewSignal(s.Scope, "one"), core.NewSignal(s.Scope, "")

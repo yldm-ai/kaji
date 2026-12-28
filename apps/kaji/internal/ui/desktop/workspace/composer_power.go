@@ -158,7 +158,7 @@ func composerQuickReplyItems(cx *core.Scope, app *state.AppState, closeMenu func
 						// A typed draft is replaced only once the user says so; its attachments stay either way.
 						key, reply := app.Chat.ActiveDraftKey(), item()
 						if cur := app.Chat.Draft(key); strings.TrimSpace(cur.Text) == "" || cur.Text == reply {
-							app.ComposerDraft.Set(reply)
+							app.UpdateComposerDraft(reply)
 						} else {
 							app.Chat.OfferDraft(key, state.ComposerDraftEntry{Text: reply, Attachments: cur.Attachments}, "")
 						}

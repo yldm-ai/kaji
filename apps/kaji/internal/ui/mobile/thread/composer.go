@@ -59,6 +59,8 @@ type phoneComposer struct {
 	width *core.Signal[core.Points]
 	// steer sends into the running turn instead of after it.
 	steer *core.Signal[bool]
+	// reason is whether the text is the reason to deny the request on screen.
+	reason *state.RequestReason
 	// whole waits for the word the keyboard composes before the draft goes.
 	whole phone.WholeDraft
 	// Each is a sheet: what to add, how to send, and what else to do with the draft.
@@ -70,7 +72,9 @@ type phoneComposer struct {
 
 func newPhoneComposer(cx *core.Scope, t *phoneThread) *phoneComposer {
 	sheet := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
-	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet(), later: sheet(), zone: core.NewSignal(cx, talkSend), talkDrop: &core.Ref{}, talkToEdit: &core.Ref{}}
+	c := &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet(), later: sheet(), zone: core.NewSignal(cx, talkSend), talkDrop: &core.Ref{}, talkToEdit: &core.Ref{}}
+	c.reason = t.App.NewDraftReason(cx, c.denies)
+	return c
 }
 
 func (c *phoneComposer) blur() {
@@ -106,7 +110,7 @@ func (c *phoneComposer) steers() bool {
 	return c.steer.Get() && len(c.t.App.PendingAttachments.Get()) == 0
 }
 
-// denies is the permission Send says no to, with the text as the reason: the request on screen, when it is one of the session the composer writes to (tracked).
+// denies is the permission that text written now says no to: the request on screen, when it is one of the session the composer writes to (tracked).
 func (c *phoneComposer) denies() (state.SlotCard, bool) {
 	app := c.t.App
 	all := app.Control.Requests()
@@ -126,7 +130,10 @@ func (c *phoneComposer) send(cx *core.Scope) {
 	if text := strings.TrimSpace(draft); text != "" && !strings.HasPrefix(text, "/") {
 		var card state.SlotCard
 		var denies bool
-		cx.Untrack(func() { card, denies = c.denies() })
+		cx.Untrack(func() {
+			card, denies = c.denies()
+			denies = denies && c.reason.Denies(card.Key)
+		})
 		if denies {
 			// A stale decision must never fall through to sending the reason as a prompt.
 			if app.DecidePermission(card, protocol.PermissionDeny, text) {

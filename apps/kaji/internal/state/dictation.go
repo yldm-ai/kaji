@@ -25,6 +25,9 @@ type dictationDraft struct {
 }
 
 func (s *AppState) newDictationDraft() *dictationDraft {
+	if !(s.Talk.Phase.GetUntracked() != "" && s.Talk.Words.GetUntracked() != "") {
+		s.beginDraft()
+	}
 	draft := s.ComposerDraft.GetUntracked()
 	return &dictationDraft{app: s, key: s.Chat.ActiveDraftKey(), epoch: s.Speech.epoch, voice: s.VoiceModeEnabled.GetUntracked(), prefix: draft, written: draft, talk: s.Talk.Phase.GetUntracked() != ""}
 }

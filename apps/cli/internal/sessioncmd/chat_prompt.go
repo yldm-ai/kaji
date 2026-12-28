@@ -24,6 +24,8 @@ type chatPrompt struct {
 	choices []chatChoice
 	cursor  int
 	since   time.Time
+	// typed is whether what stands in the message box was begun before this was open long enough to be read. Such text stays a message.
+	typed bool
 
 	// A question with own takes the text of the message box as its answer, and with several more than one choice.
 	question *protocol.SessionQuestionRequest
@@ -41,6 +43,12 @@ type chatChoice struct {
 
 // ask opens the first thing the session waits for, and closes the one that is settled.
 func (c *chat) ask() {
+	before := c.prompt
+	defer func() {
+		if c.prompt != nil && c.prompt != before {
+			c.prompt.typed = c.writing()
+		}
+	}()
 	if c.lost {
 		c.prompt = nil // nothing can be answered now
 		return
@@ -76,6 +84,9 @@ func (c *chat) settle(call func(ctx context.Context) error) tea.Cmd {
 		c.ask()
 	})
 }
+
+// writing reports whether the message box has text.
+func (c *chat) writing() bool { return strings.TrimSpace(c.input.Value()) != "" }
 
 func (c *chat) permissionPrompt(p protocol.SessionPermissionRequest) *chatPrompt {
 	answer := func(d protocol.PermissionDecision, scope string) func() tea.Cmd {
@@ -179,11 +190,11 @@ func (c *chat) answer(text string) tea.Cmd {
 	return c.settle(func(ctx context.Context) error { return c.conn.AnswerQuestion(ctx, req) })
 }
 
-// pressPrompt handles a key for the open prompt. While something is typed, the keys belong to the message box, except that Enter gives the text as the answer where one is wanted.
+// pressPrompt handles a key for the open prompt. While something is typed, the keys belong to the message box, except that Enter gives the text as the answer where one is wanted and the text was begun for it.
 func (c *chat) pressPrompt(name string) (tea.Cmd, bool) {
 	p := c.prompt
 	if text := strings.TrimSpace(c.input.Value()); text != "" {
-		if name != "enter" || !p.own {
+		if name != "enter" || !p.own || p.typed {
 			return nil, false
 		}
 		c.input.Reset()
@@ -200,6 +211,8 @@ func (c *chat) pressPrompt(name string) (tea.Cmd, bool) {
 		return c.answer(answer), true
 	}
 	early := c.now().Sub(p.since) < chatPromptGuard
+	// The questions of a form follow the user's own answer, so only the first one can come as a surprise.
+	p.typed = early && p.item == 0
 	switch {
 	case name == "up" || name == "shift+tab":
 		p.cursor = max(0, p.cursor-1)

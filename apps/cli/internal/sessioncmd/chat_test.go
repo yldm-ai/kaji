@@ -277,6 +277,44 @@ func TestChatAnswersAPermission(t *testing.T) {
 	}
 }
 
+// A question or a plan that comes while the user writes takes neither the text nor the Enter behind it.
+func TestChatKeepsAMessageFromAQuestion(t *testing.T) {
+	running := protocol.SessionSnapshot{Status: protocol.SessionStatusRunning}
+	for name, q := range map[string]protocol.SessionQuestionRequest{
+		"question": {ID: "q", Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Which color?", Options: []protocol.SessionQuestionOption{{Label: "Red"}}}}},
+		"password": {ID: "q", Kind: "question", Questions: []protocol.SessionQuestionItem{{Question: "Which password?", Secret: true}}},
+		"plan":     {ID: "q", Kind: planQuestion, PlanText: "Delete it all"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asks := running
+			asks.PendingQuestions = []protocol.SessionQuestionRequest{q}
+			x := startChat(t, running)
+			x.write("fix the te")
+			x.update(asks)
+			x.clock = x.clock.Add(5 * time.Second)
+			x.write("sts")
+			x.wants("the view", x.view(), "› fix the tests", "Enter sends the message")
+			x.key("enter")
+			// The first letter can also come just after the question.
+			x.update(running)
+			x.update(asks)
+			x.write("a")
+			x.clock = x.clock.Add(5 * time.Second)
+			x.write("nd lint")
+			x.key("enter")
+			if want := []string{"fix the tests", "and lint"}; len(x.host.answers) != 0 || !reflect.DeepEqual(x.host.sent, want) {
+				t.Fatalf("answered %+v, sent %q, want %q", x.host.answers, x.host.sent, want)
+			}
+			// Text begun with the question in view answers it.
+			x.write("hunter2")
+			x.key("enter")
+			if len(x.host.answers) != 1 || len(x.host.sent) != 2 {
+				t.Fatalf("answered %+v, sent %q", x.host.answers, x.host.sent)
+			}
+		})
+	}
+}
+
 // Nothing that the agent writes hides or invents a part of what is decided.
 func TestChatShowsWhatIsAllowed(t *testing.T) {
 	x := startChat(t, protocol.SessionSnapshot{Status: protocol.SessionStatusRunning})
@@ -324,6 +362,7 @@ func TestChatAnswersAFormAndAPlan(t *testing.T) {
 
 	x.update(protocol.SessionSnapshot{Status: protocol.SessionStatusRunning, PendingQuestions: []protocol.SessionQuestionRequest{{ID: "q2", Kind: planQuestion, PlanText: "## Steps\n\n1. Read `a.go`"}}})
 	x.wants("the scrollback", x.printed, "\nSteps", "\n1. Read a.go")
+	x.clock = x.clock.Add(time.Second)
 	x.write("smaller steps")
 	x.key("enter")
 	if got := x.host.answers[1]; got.Approved || got.Feedback != "smaller steps" || got.QuestionID != "q2" {

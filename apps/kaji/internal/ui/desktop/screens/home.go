@@ -1148,8 +1148,15 @@ func homeReply(cx *core.Scope, app *state.AppState, row func() state.HomeRow) co
 		r := row()
 		return r.HasCard && r.Card.Kind == state.SlotPermission
 	}
+	reason := app.NewRequestReason(cx, func() (state.SlotCard, bool) { return row().Card, denies() })
+	write := func(v string) {
+		if strings.TrimSpace(v) != "" && strings.TrimSpace(text.GetUntracked()) == "" {
+			reason.Begin()
+		}
+		text.Set(v)
+	}
 	send := func() {
-		if h.Reply(text.GetUntracked()) {
+		if h.Reply(text.GetUntracked(), core.Untracked(cx, func() bool { return denies() && reason.Denies(row().Card.Key) })) {
 			text.Set("")
 			h.FocusList.Set(true)
 		}
@@ -1170,7 +1177,7 @@ func homeReply(cx *core.Scope, app *state.AppState, row func() state.HomeRow) co
 					return locales.HomeReplyPlaceholder(cx)
 				},
 				LabelFunc: func() string { return locales.HomeReply(cx) },
-				OnChange:  text.Set,
+				OnChange:  write,
 				OnSubmit:  func(string) { send() },
 				Style:     core.Style{FlexGrow: 1},
 			},
