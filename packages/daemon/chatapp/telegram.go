@@ -119,7 +119,9 @@ func telegramMessage(m *models.Message, me *models.BotFullInfo) (Message, bool) 
 	if m.Chat.Type == models.ChatTypePrivate {
 		return out, true
 	}
-	out.Place = m.Chat.Title
+	if out.Place = m.Chat.Title; out.Place == "" {
+		out.Place = "a group"
+	}
 	text, mentioned := cutMention(out.Text, me.Username)
 	out.Text = text
 	reply := m.ReplyToMessage != nil && m.ReplyToMessage.From != nil && m.ReplyToMessage.From.ID == me.ID
