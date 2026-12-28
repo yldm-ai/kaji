@@ -19,6 +19,11 @@ import (
 // startSessions mounts the page on a phone that follows the sessions of its host and of one more.
 func startSessions(t *testing.T, own, other []protocol.SessionSnapshot, opts ...nsgotest.Option) (*nsgotest.App, *state.AppState) {
 	t.Helper()
+	return startSessionList(t, "", own, other, opts...)
+}
+
+func startSessionList(t *testing.T, workspace string, own, other []protocol.SessionSnapshot, opts ...nsgotest.Option) (*nsgotest.App, *state.AppState) {
+	t.Helper()
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
@@ -29,9 +34,10 @@ func startSessions(t *testing.T, own, other []protocol.SessionSnapshot, opts ...
 		})
 		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
 		navigation.Mount(s)
+		s.Workspaces.Set([]protocol.Workspace{{ID: "a", Title: "Demo"}})
 		s.Sessions.Set(own)
 		s.RemoteSessions.Set(map[string]state.RemoteHost{"studio": {ID: "studio", Name: "Studio", ServerID: "srv-studio", Status: state.RemoteOnline, Sessions: other}})
-		return core.View{Style: phone.Fill, Children: []core.Node{PhoneSessions(cx, s)}}
+		return core.View{Style: phone.Fill, Children: []core.Node{PhoneSessions(cx, s, workspace)}}
 	}, append([]nsgotest.Option{nsgotest.Size(390, 844)}, opts...)...)
 	app.Settle()
 	return app, s
@@ -41,6 +47,29 @@ func sessionsSample() (own, other []protocol.SessionSnapshot) {
 	used := func(a *protocol.SessionSnapshot) { a.LastSequence, a.Title = 1, "Task of "+a.WorkspaceID }
 	return []protocol.SessionSnapshot{controlTalk("a", 1, used, controlWorks), controlTalk("b", 2, used, controlAsks("ls")), controlTalk("c", 3, used)},
 		[]protocol.SessionSnapshot{controlTalk("d", 4, used, controlDone(protocol.AttentionError)), controlTalk("e", 5, used, func(a *protocol.SessionSnapshot) { a.Archived = true })}
+}
+
+func TestWorkspaceSessionsStayOnOneComputer(t *testing.T) {
+	own, other := sessionsSample()
+	own[1] = controlTalk("b", 2, func(a *protocol.SessionSnapshot) { a.WorkspaceID = "a"; a.Archived = true })
+	other[0].WorkspaceID = "a"
+	app, s := startSessionList(t, "a", own, other)
+	app.Find("id:sessions-row-session-a")
+	app.Find("id:sessions-row-session-b")
+	if got := app.Find("id:sessions-chips-all").Props.Label; got != "All, 2" {
+		t.Fatal(got)
+	}
+	if app.Exists("id:sessions-row-session-c") || app.Exists("id:sessions-row-session-d") {
+		t.Fatal("another workspace or host leaked into history")
+	}
+	app.Press("id:sessions-chips-archived")
+	app.Settle()
+	app.Find("id:sessions-row-session-b")
+	app.Press("id:workspace-files")
+	app.Settle()
+	if got := s.SelectedWorkspaceID.Get(); got != "a" {
+		t.Fatalf("files opened %q", got)
+	}
 }
 
 func TestSessionsPageFiltersAndCopies(t *testing.T) {

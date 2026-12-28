@@ -17,7 +17,7 @@ func FavoriteModels(t *testing.T) {
 	fixture.InstallFakeCodex(t)
 	app, _, _ := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
 	fixture.NewSessionDraft(app)
-	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.WaitFor("id:session-start", 5*time.Second)
 
 	app.Key("mod+shift+m")
 	app.WaitFor("id:composer-model", 3*time.Second)

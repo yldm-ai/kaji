@@ -40,6 +40,15 @@ func startSpacesOn(t *testing.T, clock *core.ManualClock, nested bool, list ...p
 	return app, s
 }
 
+func TestWorkspaceHistoryDoesNotOpenTheAttentionSession(t *testing.T) {
+	app, s := startSpacesOf(t, false, spaceOf("docs", "", false))
+	app.Press("id:ws-history-docs")
+	app.Settle()
+	if got := navigation.Of(s.Shell).PhoneTop(); got.Page != navigation.PhoneSessions || got.ID != "docs" {
+		t.Fatalf("workspace history opened %+v", got)
+	}
+}
+
 func spaceOf(id, parent string, archived bool) protocol.Workspace {
 	return protocol.Workspace{ID: id, Title: "Talk " + id, ProjectID: "kaji", ParentWorkspaceID: parent, Archived: archived, CreatedAt: time.Now(), UpdatedAt: time.Now()}
 }

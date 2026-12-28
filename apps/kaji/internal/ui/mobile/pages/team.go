@@ -74,6 +74,7 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 		})
 	}).Get
 	list := phone.KeepOffset(cx, phone.Column("team-list",
+		core.Show{When: func() bool { return !searching.Get() && app.Bots.PrimaryBot() != nil }, Then: t.primary},
 		core.Show{When: func() bool { return !searching.Get() }, Then: t.tiles},
 		core.EachFunc(rooms, func(r teamRoom) string { return r.Key }, equalTeamRoom, func(cx *core.Scope, room func() teamRoom, _ func() int) core.Node {
 			return core.View{Children: []core.Node{
@@ -83,7 +84,7 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 				}),
 			}}
 		}),
-		core.Show{When: func() bool { return len(rooms()) == 0 }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return len(rooms()) == 0 && (searching.Get() || app.Bots.PrimaryBot() == nil) }, Then: func(cx *core.Scope) core.Node {
 			return core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
 				return phone.Pad(0, phone.Label(func() string { return locales.CommandNoResults(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
 			}, Else: func(cx *core.Scope) core.Node { return t.nobody(cx) }}
@@ -102,6 +103,30 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 		}},
 		phone.UnderBar(cx, list, phone.Barred(app), searching.Get),
 	}}
+}
+
+func (t workTeam) primary(cx *core.Scope) core.Node {
+	app := t.app
+	bot := func() protocol.Bot {
+		if b := app.Bots.PrimaryBot(); b != nil {
+			return *b
+		}
+		return protocol.Bot{}
+	}
+	label := func() string {
+		if bot().Paused {
+			return locales.BotsPausedBadge(cx)
+		}
+		return locales.BotsSettingsPrimaryBot(cx)
+	}
+	return orderui.WorkRow{
+		TestID: "team-primary",
+		Avatar: phone.FaceAvatar{Size: phone.AvatarTeam, Face: func() string { return portraits.BotFace(app, bot()) }},
+		Name:   func() string { return bot().Name }, Detail: label,
+		Label:   func() string { return bot().Name + ", " + label() },
+		End:     theme.IconOf(lucide.MessageCircleMore, 20, phone.ColorsOf(cx).Muted),
+		OnPress: func() { cx.Untrack(func() { app.Bots.ActiveTab.Set(state.BotTabHome); app.Bots.SelectBot(bot().ID) }) },
+	}
 }
 
 // nobody stands in for a company without anyone in it, or one the app has not read.
@@ -208,9 +233,10 @@ func (t workTeam) rooms(cx *core.Scope, query string) []teamRoom {
 		level int
 		room  string
 	}
+	primary := t.app.Bots.PrimaryBot()
 	in := map[place][]string{}
 	for _, e := range t.desk.Now() {
-		if e.Standalone {
+		if e.Standalone || query == "" && primary != nil && e.StaffRecord == nil && e.BotID == primary.ID {
 			continue
 		}
 		p := orderui.TeamPlace(e)

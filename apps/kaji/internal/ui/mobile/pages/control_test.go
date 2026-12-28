@@ -188,7 +188,7 @@ func TestControlHoldsItsOrderUnderAFinger(t *testing.T) {
 func TestControlHoldsItsOrderJustAfterAScroll(t *testing.T) {
 	var sessions []protocol.SessionSnapshot
 	for i := range 20 {
-		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i))
+		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i, controlWorks))
 	}
 	r := startControl(t, sessions)
 	before := r.order()
@@ -222,7 +222,7 @@ func TestControlRowThatMovedTakesNoTap(t *testing.T) {
 func TestControlHoldsItsOrderWhileRead(t *testing.T) {
 	var sessions []protocol.SessionSnapshot
 	for i := range 20 {
-		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i))
+		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i, controlWorks))
 	}
 	r := startControl(t, sessions)
 	r.ScrollTo("id:control-list", core.Point{Y: 300})
@@ -364,6 +364,35 @@ func TestControlCardThatArrivesLeavesRowsUntapped(t *testing.T) {
 	r.wantOpened("a moment later", "a")
 }
 
+func TestActivityKeepsNewResultsAheadOfReadHistory(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{
+		controlTalk("a", 1), controlTalk("b", 2), controlTalk("c", 3), controlTalk("d", 4),
+		controlTalk("work", 30, controlWorks), controlTalk("new", 40, controlDone(protocol.AttentionFinished)),
+		controlTalk("failed", 50, controlDone(protocol.AttentionError)),
+		controlTalk("old", 60, func(a *protocol.SessionSnapshot) { a.Archived = true }),
+	})
+	r.wantOrder("activity", "failed", "new", "work", "a", "b", "c")
+	if r.Exists("id:control-row-archived:session-old") {
+		t.Fatal("the activity feed includes the archive")
+	}
+	r.set(func() {
+		r.s.Outbox.Enqueue(r.s.ActiveHostID.Get(), state.OutboxEntry{ID: "m1", SessionID: "session-d", WorkspaceID: "d", Text: "Retry"})
+	})
+	if !slices.Contains(r.order(), "d") {
+		t.Fatal("a pending message was hidden with old results")
+	}
+	r.Press("id:control-chips-all")
+	r.Settle()
+	r.Find("id:control-row-archived:session-old")
+}
+
+func TestActivityWithOnlyArchivedResults(t *testing.T) {
+	r := startControl(t, []protocol.SessionSnapshot{controlTalk("past", 8, func(a *protocol.SessionSnapshot) { a.Archived = true })})
+	r.Press("id:control-open-archive")
+	r.Settle()
+	r.Find("id:control-row-archived:session-past")
+}
+
 func TestControlQuietAndBusy(t *testing.T) {
 	r := startControl(t, []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20, controlWorks)})
 	r.wantCounts("a quiet page", map[string]string{"all": "2", "running": "1", "waiting": "0", "done": "1", "failed": "0", "archived": "0"})
@@ -401,6 +430,8 @@ func TestControlRowsSayTheirStatus(t *testing.T) {
 		r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: "Studio"}})
 		r.s.RemoteSessions.Set(map[string]state.RemoteHost{"mini": {ID: "mini", Name: "Mini", Workspaces: []protocol.Workspace{{ID: "m", Title: "Talk m"}}, Sessions: []protocol.SessionSnapshot{controlTalk("m", 50, controlWorks)}}})
 	})
+	r.Press("id:control-chips-all")
+	r.Settle()
 	r.wantCounts("at first", map[string]string{"all": "40", "running": "2", "waiting": "1", "done": "1", "failed": "1", "archived": "35"})
 	for row, want := range map[string][]string{
 		"workspace:a": {"Done", "Studio", "session-a"}, "workspace:b": {"Running", "Studio", "session-b"}, "workspace:c": {"Failed", "Studio", "session-c"},
@@ -489,7 +520,7 @@ func TestControlShowsWhatWaitsForAnotherHost(t *testing.T) {
 func TestControlTabAgainScrollsToTheTop(t *testing.T) {
 	var sessions []protocol.SessionSnapshot
 	for i := range 20 {
-		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i))
+		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i, controlWorks))
 	}
 	r := startControl(t, sessions)
 	r.Advance(time.Second)

@@ -239,6 +239,26 @@ func (h *configSaveHarness) runPost(t *testing.T) {
 	}
 }
 
+func TestDisabledTeamLanding(t *testing.T) {
+	s := newConfigSaveHarness(t, protocol.DaemonConfig{}).s
+	s.ActiveNav = core.NewSignal(s.Scope, NavBotHub)
+	cfg := protocol.DaemonConfig{}
+	s.applyDaemonConfigRead(cfg)
+	if s.ActiveNav.GetUntracked() != NavBotHub {
+		t.Fatal("an enabled team lost its landing page")
+	}
+	cfg.Bots.Disabled = true
+	s.applyDaemonConfigRead(cfg)
+	if s.ActiveNav.GetUntracked() != NavHome {
+		t.Fatal("a disabled team kept its landing page")
+	}
+	s.ActiveNav.Set(NavSettings)
+	s.applyDaemonConfigRead(cfg)
+	if s.ActiveNav.GetUntracked() != NavSettings {
+		t.Fatal("a config refresh replaced a different page")
+	}
+}
+
 func TestDaemonConfigQuickEditsAreBothSavedAndShown(t *testing.T) {
 	h := newConfigSaveHarness(t, protocol.DaemonConfig{})
 	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.TurnMaxMinutes = 5 })

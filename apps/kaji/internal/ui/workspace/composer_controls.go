@@ -18,6 +18,32 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// BotRecipient is shared by the task bar and the first turn in an existing checkout.
+func BotRecipient(cx *core.Scope, app *state.AppState, id string) core.Node {
+	colors := ui.ColorsOf(cx)
+	name := func() string {
+		if b := app.Bots.SessionBot(); b != nil {
+			return b.Name
+		}
+		return locales.BotsSettingsPrimaryBot(cx)
+	}
+	return motion.Menu{TestID: id, LabelFunc: name, Face: motion.MenuFace{
+		TestID:    id + "-face",
+		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(5, 7), CornerRadius: 6, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)},
+		StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+		Children:  []core.Node{theme.Icon(lucide.Bot, 15, colors.Muted), core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)}, theme.Icon(lucide.ChevronDown, 11, colors.Muted)},
+	}, Children: []core.Node{
+		core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+			return motion.MenuItem{
+				TestID: id + "-" + item().Handle, TextFunc: func() string { return item().Name },
+				Disabled: func() bool { return item().Paused },
+				Checked:  func() bool { b := app.Bots.SessionBot(); return b != nil && b.ID == item().ID },
+				OnSelect: func() { app.Home.ChooseBot(item()) },
+			}
+		}),
+	}}
+}
+
 // ComposerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model, thinking effort and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/session-controls) and the profile, all driven by the provider snapshot. room measures the accessory row including the attach button. A custom face replaces the chip.
 func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Points, face *motion.MenuFace) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -108,10 +134,19 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 				}
 			})
 	}
+	recipient := func() *protocol.Bot {
+		if app.SelectedSessionID.Get() != "" {
+			return nil
+		}
+		return app.Bots.SessionBot()
+	}
 	summary := func(compact bool) string {
 		parts := []string{providerLabel(), modelLabel()}
 		if compact && model() != nil && modelLabel() != "" {
 			parts = parts[1:]
+		}
+		if b := recipient(); b != nil {
+			parts = append([]string{b.Name}, parts...)
 		}
 		if options := thinking(); len(options) > 1 && (!compact || !quickEffort()) {
 			cur := app.ComposerThinking.Get()
@@ -204,6 +239,16 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}},
 		Face:         *face,
 		Children: []core.Node{
+			core.Show{When: func() bool { return app.SelectedSessionID.Get() == "" && app.Bots.BotSessions() }, Then: func(cx *core.Scope) core.Node {
+				return core.Group{core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID }, func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
+					return motion.MenuItem{
+						TestID: "composer-bot-" + item().Handle, Icon: lucide.Bot, TextFunc: func() string { return item().Name },
+						Disabled: func() bool { return item().Paused },
+						Checked:  func() bool { b := recipient(); return b != nil && b.ID == item().ID },
+						OnSelect: choose(func() { app.Bots.SessionRecipient.Set(item().ID); app.SelectModel(item().Provider, item().Model) }),
+					}
+				}), ui.MenuSeparator{}}
+			}},
 			core.Each(func() []protocol.ProviderSnapshotEntry {
 				var out []protocol.ProviderSnapshotEntry
 				for _, p := range app.Providers.Get() {

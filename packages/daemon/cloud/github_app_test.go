@@ -23,6 +23,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// tokensIssued lists the repositories of each token so far, also while a manager asks for another one.
+func (w *world) tokensIssued() []string {
+	defer w.lock()()
+	return slices.Clone(w.issued)
+}
+
 // TestNodesOpenPullRequests: at every provider a node gets a token of its own for its repositories, the next one before it ends, and none once it is gone.
 func TestNodesOpenPullRequests(t *testing.T) {
 	for provider, credentials := range map[string]map[string]string{"aws": login("me").Credentials, "gcp": {"serviceAccount": "me"}} {
@@ -48,30 +54,32 @@ func TestNodesOpenPullRequests(t *testing.T) {
 					defer w.lock()()
 					return len(slices.DeleteFunc(slices.Clone(w.scripts), func(s string) bool { return !strings.Contains(s, text) }))
 				}
-				if !slices.Equal(w.issued, []string{"acme/app"}) || has("oauth_token: ghs_0") != 1 || has("user.email 'ada@example.com'") != 1 {
-					t.Fatalf("tokens for %q, scripts %q", w.issued, w.scripts)
+				if issued := w.tokensIssued(); !slices.Equal(issued, []string{"acme/app"}) || has("oauth_token: ghs_0") != 1 || has("user.email 'ada@example.com'") != 1 {
+					t.Fatalf("tokens for %q", issued)
 				}
 				// Work for a second repository has its access at once.
 				if err := m.Prepare(t.Context(), n.HostID, "acme/lib", func(string) {}); err != nil {
 					t.Fatal(err)
 				}
-				if len(w.issued) != 2 || w.issued[1] != "acme/app acme/lib" {
-					t.Fatalf("tokens for %q", w.issued)
+				if issued := w.tokensIssued(); len(issued) != 2 || issued[1] != "acme/app acme/lib" {
+					t.Fatalf("tokens for %q", issued)
 				}
 				pass(28 * time.Minute)
-				if len(w.issued) != 2 {
-					t.Fatalf("renewed too early: %q", w.issued)
+				if issued := w.tokensIssued(); len(issued) != 2 {
+					t.Fatalf("renewed too early: %q", issued)
 				}
 				pass(5 * time.Minute)
-				if len(w.issued) != 3 || has("oauth_token: ghs_2") != 1 || has("user.email") != 1 {
-					t.Fatalf("not renewed: %q", w.issued)
+				if issued := w.tokensIssued(); len(issued) != 3 || has("oauth_token: ghs_2") != 1 || has("user.email") != 1 {
+					t.Fatalf("not renewed: %q", issued)
 				}
 				if err := m.Destroy(t.Context(), protocol.CloudDestroyRequest{NodeID: n.ID, Force: true}); err != nil {
 					t.Fatal(err)
 				}
 				pass(time.Minute)
-				if len(nodesOf(t, m)) != 0 || !slices.Equal(w.ended, []string{"ghs_2"}) {
-					t.Fatalf("nodes %v, ended %v", nodesOf(t, m), w.ended)
+				nodes := nodesOf(t, m)
+				defer w.lock()()
+				if len(nodes) != 0 || !slices.Equal(w.ended, []string{"ghs_2"}) {
+					t.Fatalf("nodes %v, ended %v", nodes, w.ended)
 				}
 			})
 		})
@@ -119,7 +127,9 @@ func TestNodeWithoutAnAppGetsNoToken(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
 		order(t, m, protocol.CloudNodeSpec{Repo: testRepo, Image: "base", IdleMinutes: protocol.CloudIdleNever}, "")
 		pass(2 * time.Hour)
-		if n := onlyNode(t, m, protocol.CloudNodeReady); n.Missing != "" || len(w.issued) != 0 || len(w.deployKeys) != 1 {
+		n := onlyNode(t, m, protocol.CloudNodeReady)
+		defer w.lock()()
+		if n.Missing != "" || len(w.issued) != 0 || len(w.deployKeys) != 1 {
 			t.Fatalf("node %+v, tokens %q, keys %v", n, w.issued, w.deployKeys)
 		}
 	})

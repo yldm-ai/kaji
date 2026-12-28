@@ -17,7 +17,7 @@ import (
 // assertNewSessionDraft checks the composer is on a new-session draft set to provider and mode.
 func assertNewSessionDraft(t *testing.T, app *nsgotest.App, provider, mode string) {
 	t.Helper()
-	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.WaitFor("id:session-start", 5*time.Second)
 	fixture.WaitForConfig(app, provider, 3*time.Second)
 	fixture.WaitForConfig(app, mode, 3*time.Second)
 	if app.Exists("id:chat-more") {
@@ -40,7 +40,7 @@ func NewSessionUnify(t *testing.T) {
 
 	// 1. A new session in the workspace switches to Codex in Plan mode and sends once.
 	fixture.NewSessionDraft(app)
-	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.WaitFor("id:session-start", 5*time.Second)
 	app.Press("id:composer-config")
 	app.WaitFor("id:composer-provider-codex", 5*time.Second)
 	app.Press("id:composer-provider-codex")

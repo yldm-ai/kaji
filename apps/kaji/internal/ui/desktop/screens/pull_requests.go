@@ -34,6 +34,12 @@ const (
 // pullSessionsShown is how many sessions of a change request its card lists.
 const pullSessionsShown = 5
 
+// The list is at least pullsListLeast wide, which holds the names of the filters in every language and leaves the merge buttons two to a row in the smallest window. It tells how many each has from pullsListCounts on. The line under its title has the numbers at any width.
+const (
+	pullsListLeast  core.Points = 240
+	pullsListCounts core.Points = 310
+)
+
 // pullsPage is what the parts of the page share. asked is the change request a question is about, as it was when the question was put: the forge gets the commit the user saw.
 type pullsPage struct {
 	app    *state.AppState
@@ -83,13 +89,14 @@ func PullRequestsScreen(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 	width := core.NewSignal(cx, core.Points(0))
+	pane := core.NewMemo(cx, func() core.Points { return min(330, max(pullsListLeast, width.Get()*0.36)) })
 	return core.View{TestID: "screen-pull-requests", OnLayout: func(b core.Bounds) { width.Set(b.Size.Width) },
 		Style:     core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 		StyleFunc: theme.Filled(p.colors.Background),
 		Children: []core.Node{
 			core.View{TestID: "pulls-list-pane", Style: core.Style{FlexShrink: core.NoShrink, MinHeight: core.Pt(0), Borders: core.Edges{Right: 1}}, StyleFunc: func() core.Style {
-				return core.Style{Width: core.Pt(min(330, max(236, width.Get()*0.36))), BorderColors: core.EdgeColors{Right: p.colors.Line()}}
-			}, Children: []core.Node{p.list(cx)}},
+				return core.Style{Width: core.Pt(pane.Get()), BorderColors: core.EdgeColors{Right: p.colors.Line()}}
+			}, Children: []core.Node{p.list(cx, func() bool { return pane.Get() >= pullsListCounts })}},
 			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(0)}, Children: []core.Node{
 				core.Show{When: func() bool { _, ok := p.pulls.Current(); return ok }, Then: func(*core.Scope) core.Node {
 					// Another change request starts at its top, with nothing expanded.
@@ -129,7 +136,7 @@ func (p *pullsPage) note(_ *core.Scope, id string, icon func() *core.SVG, title,
 	return core.View{TestID: id, Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(24)}, Children: children}
 }
 
-func (p *pullsPage) list(cx *core.Scope) core.Node {
+func (p *pullsPage) list(cx *core.Scope, counts func() bool) core.Node {
 	colors, pulls := p.colors, p.pulls
 	searching := core.NewSignal(cx, pulls.Query.GetUntracked() != "")
 	summary := func() string {
@@ -142,39 +149,39 @@ func (p *pullsPage) list(cx *core.Scope) core.Node {
 	shown := core.NewMemoFunc(cx, pulls.Shown, samePulls)
 	return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 		core.View{Style: core.Style{Padding: core.Edges{Top: 14, Left: 14, Right: 12, Bottom: 8}, Gap: 10, FlexShrink: core.NoShrink}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
-				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
+			core.View{Style: core.Style{Gap: 1}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
 					core.Text{TestID: "pulls-title", ContentFunc: func() string {
 						if !pulls.Loaded.Get() {
 							return locales.PullsTitle(cx)
 						}
 						return locales.PullsMergeableCount(cx, pulls.Count(state.PullsMergeable))
-					}, MaxLines: 1, Style: core.Style{FontSize: 19, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)},
-					core.Show{When: pulls.Loaded.Get, Then: func(cx *core.Scope) core.Node {
-						return core.Text{TestID: "pulls-summary", ContentFunc: summary, MaxLines: 1, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}
+					}, MaxLines: 2, Style: core.Style{FontSize: 19, FontWeight: ui.Semibold, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+					motion.IconButton{TestID: "pulls-search-toggle", Icon: lucide.Search, Size: 28, IconSize: 15, LabelFunc: func() string { return locales.PullsSearch(cx) }, Selected: searching.Get, OnPress: func() {
+						searching.Update(func(on bool) bool { return !on })
+						pulls.Query.Set("")
+					}},
+					core.Show{When: pulls.Loading.Get, Then: func(cx *core.Scope) core.Node {
+						return core.View{TestID: "pulls-loading", Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{
+							ui.Spinner{Size: 14, LabelFunc: func() string { return locales.PullsLoading(cx) }},
+						}}
+					}, Else: func(cx *core.Scope) core.Node {
+						return motion.IconButton{TestID: "pulls-refresh", Icon: lucide.RefreshCw, Size: 28, IconSize: 15, LabelFunc: func() string { return locales.PullsRefresh(cx) }, OnPress: func() {
+							pulls.Refresh()
+							if pulls.Selected.GetUntracked() != "" {
+								pulls.Reload()
+							}
+						}}
 					}},
 				}},
-				motion.IconButton{TestID: "pulls-search-toggle", Icon: lucide.Search, Size: 28, IconSize: 15, LabelFunc: func() string { return locales.PullsSearch(cx) }, Selected: searching.Get, OnPress: func() {
-					searching.Update(func(on bool) bool { return !on })
-					pulls.Query.Set("")
-				}},
-				core.Show{When: pulls.Loading.Get, Then: func(cx *core.Scope) core.Node {
-					return core.View{TestID: "pulls-loading", Style: core.Style{Width: core.Pt(28), Height: core.Pt(28), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{
-						ui.Spinner{Size: 14, LabelFunc: func() string { return locales.PullsLoading(cx) }},
-					}}
-				}, Else: func(cx *core.Scope) core.Node {
-					return motion.IconButton{TestID: "pulls-refresh", Icon: lucide.RefreshCw, Size: 28, IconSize: 15, LabelFunc: func() string { return locales.PullsRefresh(cx) }, OnPress: func() {
-						pulls.Refresh()
-						if pulls.Selected.GetUntracked() != "" {
-							pulls.Reload()
-						}
-					}}
+				core.Show{When: pulls.Loaded.Get, Then: func(cx *core.Scope) core.Node {
+					return core.Text{TestID: "pulls-summary", ContentFunc: summary, MaxLines: 2, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}
 				}},
 			}},
 			core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
 				return motion.Input{TestID: "pulls-search", AutoFocus: true, Value: pulls.Query.Get, OnChange: pulls.Query.Set, LabelFunc: func() string { return locales.PullsSearch(cx) }, PlaceholderFunc: func() string { return locales.PullsSearch(cx) }}
 			}},
-			p.filters(cx),
+			p.filters(cx, counts),
 			p.repositories(cx),
 		}},
 		core.Scroll{TestID: "pulls-scroll", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
@@ -215,8 +222,8 @@ func samePull(a, b state.PullRequest) bool { return reflect.DeepEqual(a, b) }
 
 func samePulls(a, b []state.PullRequest) bool { return reflect.DeepEqual(a, b) }
 
-// filters are the four views of the list, each with how many change requests it has.
-func (p *pullsPage) filters(cx *core.Scope) core.Node {
+// filters are the four views of the list, each with how many change requests it has where counts says there is room.
+func (p *pullsPage) filters(cx *core.Scope, counts func() bool) core.Node {
 	names := map[state.PullFilter]func(*core.Scope) string{
 		state.PullsAll: locales.PullsFilterAll, state.PullsMergeable: locales.PullsFilterMergeable, state.PullsConflict: locales.PullsFilterConflict, state.PullsStale: locales.PullsFilterStale,
 	}
@@ -225,7 +232,7 @@ func (p *pullsPage) filters(cx *core.Scope) core.Node {
 		on := func() bool { return p.pulls.Filter.Get() == f }
 		count := func() string { return strconv.Itoa(p.pulls.Count(f)) }
 		children = append(children, motion.Button{TestID: "pulls-filter-" + string(f), LabelFunc: func() string { return names[f](cx) + " " + count() }, Selected: on, OnPress: func(core.PressEvent) { p.pulls.Filter.Set(f) },
-			Style: core.Style{Direction: core.Row, FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, Height: core.Pt(26), Padding: core.Symmetric(0, 5), CornerRadius: 13},
+			Style: core.Style{Direction: core.Row, FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 4, Height: core.Pt(26), Padding: core.Symmetric(0, 3), CornerRadius: 13},
 			StyleFunc: func() core.Style {
 				if on() {
 					return core.Style{Background: p.marked(0.12), Color: p.colors.Text()}
@@ -233,7 +240,9 @@ func (p *pullsPage) filters(cx *core.Scope) core.Node {
 				return core.Style{Color: p.colors.Muted()}
 			}, Children: []core.Node{
 				core.Text{ContentFunc: func() string { return names[f](cx) }, MaxLines: 1, Style: core.Style{FontSize: 12, FontWeight: ui.Medium}},
-				core.Text{ContentFunc: count, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(p.colors.Faint)},
+				core.Show{When: counts, Then: func(*core.Scope) core.Node {
+					return core.Text{ContentFunc: count, MaxLines: 1, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(p.colors.Faint)}
+				}},
 			}})
 	}
 	return core.View{TestID: "pulls-filters", Style: core.Style{Direction: core.Row, Padding: core.All(2), CornerRadius: 15, BorderWidth: 1}, StyleFunc: func() core.Style {
@@ -370,6 +379,17 @@ func (p *pullsPage) detail(cx *core.Scope) core.Node {
 	}, samePull)
 	it := current.Get
 	info := func() protocol.PullRequestInfo { return it().Info }
+	// Nobody has reviewed it is said only once the reviews were read, and never beside a verdict the forge gives without them.
+	rounds := func() string {
+		d, decision := pulls.Detail.Get(), info().ReviewDecision
+		switch n := d.Verdicts(); {
+		case n > 0:
+			return locales.PullsReviewRounds(cx, n, p.forge(it()))
+		case d.Timeline == nil || decision == "approved" || decision == "changes_requested":
+			return ""
+		}
+		return locales.PullsNoReview(cx)
+	}
 	return core.View{TestID: "pull-detail", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 		core.Scroll{TestID: "pull-detail-scroll", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Edges{Top: 16, Left: 28, Right: 28, Bottom: 24}, Gap: 12, MaxWidth: core.Pt(820), MinWidth: core.Pt(0)}, Children: []core.Node{
@@ -382,19 +402,16 @@ func (p *pullsPage) detail(cx *core.Scope) core.Node {
 						return meta
 					}, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Muted)},
 					core.Show{When: func() bool { return pulls.Detail.Get().Loading }, Then: func(cx *core.Scope) core.Node {
-						return ui.Spinner{Size: 13, LabelFunc: func() string { return locales.PullsLoading(cx) }}
+						return ui.Spinner{TestID: "pull-detail-loading", Size: 13, LabelFunc: func() string { return locales.PullsLoading(cx) }}
 					}},
 					motion.IconButton{TestID: "pull-open", Icon: lucide.ExternalLink, Size: 26, IconSize: 14, LabelFunc: func() string { return locales.PullsOpenOn(cx, p.forge(it())) }, OnPress: func() { p.open(cx, current.GetUntracked().Info.URL) }},
 				}},
 				core.Text{TestID: "pull-detail-title", ContentFunc: func() string { return info().Title }, Selectable: core.SelectableOn, Style: core.Style{FontSize: 21, LineHeight: 28, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)},
-				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(20)}, Children: []core.Node{
 					verdictPill(cx, "pull-detail-verdict", info),
-					core.Text{TestID: "pull-detail-rounds", ContentFunc: func() string {
-						if n := pulls.Detail.Get().Verdicts(); n > 0 {
-							return locales.PullsReviewRounds(cx, n, p.forge(it()))
-						}
-						return locales.PullsNoReview(cx)
-					}, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
+					core.Show{When: func() bool { return rounds() != "" }, Then: func(*core.Scope) core.Node {
+						return core.Text{TestID: "pull-detail-rounds", ContentFunc: rounds, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)}
+					}},
 				}},
 				core.Show{When: func() bool { return pulls.Detail.Get().Err != "" }, Then: func(cx *core.Scope) core.Node {
 					return core.View{TestID: "pull-detail-error", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(8, 10), CornerRadius: 8}, StyleFunc: theme.Filled(colors.Inset), Children: []core.Node{

@@ -2821,7 +2821,7 @@ navHome:
 navMore:
   message: "More"
 navSpaces:
-  message: "Spaces"
+  message: "Workspaces"
   description: The phone tab bar tab that lists the workspaces.
 fleetTitle:
   message: Session Fleet & Kanban
@@ -9679,7 +9679,7 @@ studioControlRoom:
   message: "Control Room"
   description: "3D Central Control Room mode in Studio."
 tabControl:
-  message: "Control"
+  message: "Activity"
 studioControlOverview:
   message: "Overview"
 studioControlAllFloors:
@@ -10024,6 +10024,8 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "New conversation"
 # Phone, the Control list and its deck (phControl*)
+phControlNow:
+  message: "Now"
 phControlAll:
   message: "All"
 phControlWaiting:

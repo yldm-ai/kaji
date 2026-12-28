@@ -33,17 +33,41 @@ type sessionsPage struct {
 	sort              *core.Signal[int]
 }
 
-// PhoneSessions lists every session of every computer by what it does, each with its computer, when it last changed and its ID.
-func PhoneSessions(cx *core.Scope, app *state.AppState) core.Node {
+// PhoneSessions shows the history of one workspace or the fleet when workspace is empty.
+func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.Node {
 	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
 		p := &sessionsPage{cx: cx, app: app, colors: phone.ColorsOf(cx), clock: usageview.MinuteClock(cx), filter: core.NewSignal(cx, state.SessionsAll), sort: core.NewSignal(cx, 0)}
 		// The page stays mounted under the conversation it opens.
-		p.list = state.NewSessionList(cx, app, func() bool {
+		p.list = state.NewWorkspaceSessionList(cx, app, workspace, func() bool {
 			return navigation.Of(app.Shell).PhoneTop().Page == navigation.PhoneSessions && cx.Env().Lifecycle() != core.LifecycleBackground
 		})
 		p.rows = core.NewMemoFunc(cx, p.build, slices.Equal[[]state.SessionEntry])
+		title := func() string { return locales.PhSessionsAll(cx) }
+		var files core.Node
+		if workspace != "" {
+			current := core.NewMemo(cx, func() *protocol.Workspace {
+				list := app.Workspaces.Get()
+				for i := range list {
+					if list[i].ID == workspace {
+						return &list[i]
+					}
+				}
+				return nil
+			}).Get
+			title = func() string {
+				if w := current(); w != nil {
+					return cmp.Or(w.Title, w.Branch, w.ID)
+				}
+				return locales.PhWorkSessions(cx)
+			}
+			files = phone.IconButton{TestID: "workspace-files", Icon: lucide.FolderOpen, Tint: p.colors.Text,
+				Label:    func() string { return locales.PaneFiles(cx) },
+				Disabled: func() bool { return !phone.Online(app) || current() == nil || current().Archived },
+				OnPress:  func() { app.OpenWorkspacePane(workspace, state.PaneEditor) },
+			}
+		}
 		return core.View{TestID: "sessions-page", Style: phone.Fill, Children: []core.Node{
-			phone.PageHeader(cx, func() string { return locales.PhSessionsAll(cx) }, phone.Back(cx, app), nil),
+			phone.PageHeader(cx, title, phone.Back(cx, app), files),
 			phone.OfflineBar(cx, app),
 			p.chips(cx),
 			p.body(cx),

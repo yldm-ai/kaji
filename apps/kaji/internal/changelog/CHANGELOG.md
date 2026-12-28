@@ -289,6 +289,7 @@
 - The phone moves a session to another computer, starts a loop or a side chat from a menu, marks commits that are not merged yet, and comes back to the conversation also when its changes or a file lay over it.
 - On the phone you can change a message you sent or send it again, draw on a picture before it goes out, and quote lines you select in a file.
 - Allow once and Deny on a notification also work after the phone ended the app or you restarted it, and Kaji says when an answer from a notification came too late.
+- The Spaces tab of the phone lists the work of every computer of your fleet, also of those that the phone reaches only through another one, and opens the computers where a session works.
 
 ### Remote desktop
 

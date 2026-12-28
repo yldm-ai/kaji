@@ -569,6 +569,99 @@ func TestBusyNodeIsTriedAgain(t *testing.T) {
 	})
 }
 
+// While the disk is short, a host still gets the build that is there already, and the next one is of the newest commit.
+func TestAShortDiskHoldsOnlyTheNextBuildBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		busy := &fakeNode{id: "busy", results: []Result{{Outcome: Waiting}}}
+		other := rolled()
+		other.id = "other"
+		f := &fixture{head: "c0", nodes: []Node{busy, other}, start: time.Now()}
+		short, logged := false, []string{}
+		room := func(_ context.Context, commit string) error {
+			handoff.Lock()
+			defer handoff.Unlock()
+			if short && !slices.Contains(f.builds, commit) {
+				return errors.New("no room")
+			}
+			return nil
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		r := f.runner(t, dir)
+		r.Room = room
+		r.Log = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+		build := r.Build
+		r.Build = func(ctx context.Context, commit string) (Build, error) {
+			// A Source waits here.
+			for room(ctx, commit) != nil {
+				select {
+				case <-ctx.Done():
+					return Build{}, ctx.Err()
+				case <-time.After(spacePoll):
+				}
+			}
+			return build(ctx, commit)
+		}
+		done := make(chan error, 1)
+		go func() { done <- r.Watch(ctx) }()
+		set := func(head string, full bool, d time.Duration) {
+			handoff.Lock()
+			f.head, short = head, full
+			handoff.Unlock()
+			pause(d)
+		}
+		set("c0", false, time.Second)
+		set("c1", false, 3*time.Minute)
+		if ro := state(t, dir).Rollout; ro.Phase != PhaseWaiting || ro.Commit != "c1" {
+			t.Fatalf("rollout %+v", ro)
+		}
+		set("c2", true, 10*time.Minute)
+		busy.results = []Result{{Outcome: Rolled, Version: "v-c1"}, {Outcome: Current, Version: "v-c1"}}
+		pause(3 * time.Minute)
+		if st := state(t, dir); st.Rollout.Commit != "c1" || st.Rollout.Phase != PhaseDone || st.Pending == nil || st.Pending.Commit != "c2" {
+			t.Errorf("the busy host did not get the build that is there: %+v, pending %+v", st.Rollout, st.Pending)
+		}
+		// Somebody asks for the newest commit, which is noticed although it cannot be built yet.
+		set("c3", true, time.Minute)
+		if err := Request(dir); err != nil {
+			t.Fatal(err)
+		}
+		pause(time.Minute)
+		if _, err := os.Stat(requestPath(dir)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the request was not noticed: %v", err)
+		}
+		set("c3", false, time.Minute)
+		if st := state(t, dir); fmt.Sprint(f.builds) != "[c1 c3]" || st.Rollout.Commit != "c3" || st.Rollout.Phase != PhaseDone || st.Pending != nil {
+			t.Errorf("built %v, rollout %+v, pending %+v", f.builds, st.Rollout, st.Pending)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if text := strings.Join(logged, "\n"); strings.Count(text, " waits: no room") != 1 || strings.Count(text, "has room for c3 again") != 1 {
+			t.Errorf("logged %s", text)
+		}
+	})
+}
+
+// A build whose upload failed reaches no host while the disk is short either.
+func TestAShortDiskDoesNotPassOverTheUpload(t *testing.T) {
+	dir, node := t.TempDir(), rolled()
+	now := time.Now()
+	f := &fixture{head: "c2", nodes: []Node{node}}
+	r := f.runner(t, dir)
+	r.Room = func(_ context.Context, commit string) error {
+		if commit == "c2" {
+			return errors.New("no room")
+		}
+		return nil
+	}
+	r.state = State{Head: "c2", Pending: &Pending{Commit: "c2", Since: now.Add(-time.Hour), Changed: now.Add(-time.Hour)}, Rollout: &Rollout{Commit: "c1", Phase: PhaseUploading}}
+	if err := r.step(t.Context()); err != nil || len(node.calls) != 0 {
+		t.Fatalf("%v, calls %v", err, node.calls)
+	}
+}
+
 func TestFinishedRolloutIsChecked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()

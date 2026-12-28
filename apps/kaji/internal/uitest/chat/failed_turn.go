@@ -56,6 +56,8 @@ func FailedTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.TurnRetries = 0
+	// The machine may have Codex, which would go on with the turn of an empty account instead of showing its error.
+	cfg.ProviderFallback = false
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}

@@ -73,17 +73,19 @@ type Deps struct {
 // multi-bot groups, read-only Look Around suggestions, nightly memory upkeep, access control,
 // connectors, and safe bot import.
 type Service struct {
-	deps          Deps
-	studio        sync.WaitGroup
-	reportWake    chan struct{}
-	practiceStart chan func(error)
-	appLanguage   atomic.Pointer[string] // of the app that connected last, nil until one did
-	lastReport    string                 // Owned by the background scheduler.
-	studioMu      sync.Mutex
-	suggestionMu  sync.Mutex
-	accountMu     sync.Mutex
-	queueWake     chan struct{}
-	studioCancels map[string]context.CancelFunc
+	deps           Deps
+	studio         sync.WaitGroup
+	reportWake     chan struct{}
+	practiceStart  chan func(error)
+	appLanguage    atomic.Pointer[string] // of the app that connected last, nil until one did
+	lastReport     string                 // Owned by the background scheduler.
+	primaryMu      sync.Mutex
+	pendingPrimary string
+	studioMu       sync.Mutex
+	suggestionMu   sync.Mutex
+	accountMu      sync.Mutex
+	queueWake      chan struct{}
+	studioCancels  map[string]context.CancelFunc
 
 	mu              sync.Mutex
 	stopCh          chan struct{}
@@ -320,6 +322,12 @@ func (s *Service) emitBot(bot *protocol.Bot, id string, deleted bool) {
 
 // SetPrimaryBot designates one bot as the global Main / Chief-of-Staff bot, or clears it when idOrHandle is empty.
 func (s *Service) SetPrimaryBot(idOrHandle string) (*protocol.Bot, error) {
+	s.primaryMu.Lock()
+	defer s.primaryMu.Unlock()
+	return s.setPrimaryBot(idOrHandle)
+}
+
+func (s *Service) setPrimaryBot(idOrHandle string) (*protocol.Bot, error) {
 	prevID := s.primaryBotID()
 	var target *protocol.Bot
 	newID := ""
@@ -342,6 +350,7 @@ func (s *Service) SetPrimaryBot(idOrHandle string) (*protocol.Bot, error) {
 		s.mu.Unlock()
 	}
 
+	s.pendingPrimary = ""
 	if prevID != "" && prevID != newID {
 		if oldBot, err := s.GetBot(prevID); err == nil {
 			oldBot.IsPrimary = false
@@ -434,6 +443,73 @@ func (s *Service) updateBot(id string, change func(*protocol.Bot)) (protocol.Bot
 
 // CreateBot creates a persistent bot folder (SOUL.md, MEMORY.md, skills/) and optional paused template schedules.
 func (s *Service) CreateBot(req protocol.BotCreateRequest) (protocol.Bot, error) {
+	if req.EnsurePrimary {
+		return s.ensurePrimary()
+	}
+	return s.createBot(req)
+}
+
+// Two phones can join before either has seen the other's roster. Never promote an arbitrary team member or turn on background work.
+func (s *Service) ensurePrimary() (protocol.Bot, error) {
+	s.primaryMu.Lock()
+	defer s.primaryMu.Unlock()
+	if !s.botsEnabled() {
+		return protocol.Bot{}, errors.New("bots are disabled")
+	}
+	if id := s.primaryBotID(); id != "" {
+		return s.GetBot(id)
+	}
+	if s.pendingPrimary == "" {
+		off := false
+		b, err := s.createBot(protocol.BotCreateRequest{Name: "Kaji", PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off})
+		if err != nil {
+			return protocol.Bot{}, err
+		}
+		s.pendingPrimary = b.ID
+	}
+	b, err := s.setPrimaryBot(s.pendingPrimary)
+	if err != nil {
+		return protocol.Bot{}, err
+	}
+	return *b, nil
+}
+
+// ProjectSession keeps a separate transcript in the project checkout. A project task must never replace the bot's private home conversation.
+func (s *Service) ProjectSession(id string) (protocol.SessionConfig, error) {
+	if !s.botsEnabled() {
+		return protocol.SessionConfig{}, errors.New("bots are disabled")
+	}
+	var b protocol.Bot
+	var err error
+	if id == protocol.PrimaryBotTarget {
+		b, err = s.ensurePrimary()
+	} else {
+		b, err = s.GetBot(id)
+	}
+	if err != nil {
+		return protocol.SessionConfig{}, err
+	}
+	if b.Paused {
+		return protocol.SessionConfig{}, fmt.Errorf("bot @%s is paused", b.Handle)
+	}
+	snap, err := ReadMemorySnapshot(b.ID, b.Dir)
+	if err != nil {
+		return protocol.SessionConfig{}, err
+	}
+	prompt := BuildBotSystemPrompt(b, snap)
+	if b.IsPrimary {
+		all, _ := s.ListBots()
+		groups, _ := s.ListGroups()
+		prompt += "\n\n" + BuildPrimaryBotLiveRoster(b, all, groups)
+	}
+	return protocol.SessionConfig{
+		Provider: b.Provider, Model: b.Model, Mode: mapBotPermToSessionMode(b.PermissionMode),
+		SystemPrompt: prompt, InjectKajiTools: true,
+		Labels: map[string]string{"kaji.bot_id": b.ID, "kaji.bot_handle": b.Handle, "kaji.bot_role": "project", "kaji.bot_is_primary": fmt.Sprint(b.IsPrimary)},
+	}, nil
+}
+
+func (s *Service) createBot(req protocol.BotCreateRequest) (protocol.Bot, error) {
 	var tmpl *protocol.BotTemplate
 	if strings.TrimSpace(req.TemplateID) != "" {
 		found, ok := FindTemplate(req.TemplateID)

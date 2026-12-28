@@ -21,12 +21,14 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
+	"github.com/yldm-ai/kaji/packages/daemon/daemontest"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestMain lets the test binary stand in for the kaji CLI's worker command and for the claude CLI.
 func TestMain(m *testing.M) {
+	daemontest.EndWithTests()
 	switch {
 	case os.Getenv("KAJI_FAKE_CLAUDE") == "1":
 		fakeClaude()

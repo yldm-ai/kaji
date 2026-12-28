@@ -49,7 +49,7 @@ type phoneList struct {
 	idx       *sidebar.SidebarIndex
 }
 
-// PhoneView is the compact layout's Spaces page: every workspace of the computer by project, and beside it the boards, the parallel attempts to compare and the archive.
+// PhoneView is the compact layout's Spaces page: every workspace of the computer by project and of the others by computer, and beside it the boards, the parallel attempts to compare and the archive.
 func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 	sh := app.Shell
 	colors := phone.ColorsOf(cx)
@@ -104,6 +104,9 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 			} else {
 				all++
 			}
+		}
+		for _, h := range app.FleetHosts("") {
+			all += len(h.Workspaces)
 		}
 		return []phone.Chip{
 			{ID: spacesAll, Text: locales.PhSpaceAll(cx), Count: all},
@@ -590,13 +593,16 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		}
 		return sidebar.RowStatusTextFromSummary(cx, app, item(), summary(), kind(), now.Get(), phoneAge(cx, now.Get()))
 	}).Get
-	title := core.NewMemo(cx, func() string { return phone.SpaceName(app, item()) }).Get
+	title := core.NewMemo(cx, func() string {
+		w := item()
+		return cmp.Or(w.Title, w.Branch, w.ID)
+	}).Get
 	branch := func() string {
 		if !sh.SidebarShowBranch.Get() {
 			return ""
 		}
 		switch ws := item(); {
-		case ws.Branch != "":
+		case ws.Branch != "" && ws.Branch != title():
 			return ws.Branch
 		case ws.Kind == protocol.WorkspaceKindWorktree:
 			return locales.WorkspaceKindWorktree(cx)
@@ -646,9 +652,9 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		OnPress: func(core.PressEvent) { open() },
 		// Without a hold of its own the row would also take the tap that ends the menu's.
 		OnLongPress: func(core.PressEvent) { menuOpen.Set(true) },
-		Style:       core.Style{MinHeight: core.Pt(phoneRowHeight), JustifyContent: core.JustifyCenter, Gap: 1},
+		Style:       core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(phoneRowHeight), JustifyContent: core.JustifyCenter, Gap: 1},
 		StyleFunc: func() core.Style {
-			return core.Style{Padding: core.Edges{Top: 8, Left: phoneInset(slot), Right: phone.Inset, Bottom: 8}, Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
+			return core.Style{Padding: core.Edges{Top: 8, Left: phoneInset(slot), Right: 4, Bottom: 8}, Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10}, Children: []core.Node{
@@ -670,7 +676,12 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		},
 		Children: []core.Node{
 			phoneTint(cx, l.idx, item),
-			row,
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 6}}, Children: []core.Node{
+				row,
+				core.Show{When: func() bool { return !choosing() }, Then: func(cx *core.Scope) core.Node {
+					return phone.IconButton{TestID: "ws-history-" + id, Icon: lucide.Clock, Size: 18, Label: func() string { return phone.Spoken(locales.PhWorkSessions(cx), title()) }, OnPress: func() { navigation.Of(sh).OpenPhoneDetail(navigation.PhoneSessions, id) }}
+				}},
+			}},
 			phoneRowBelow(cx, app, item, slot, open),
 			// While rows are being chosen, a mark stands in the column of the projects' tiles.
 			core.Show{When: choosing, Then: func(cx *core.Scope) core.Node {
@@ -839,16 +850,16 @@ func phoneSnoozeKey(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 	}}
 }
 
-// phoneOtherHosts lists the workspaces of the other paired computers under each one's name, which folds them and starts a session there; choosing a workspace switches to its computer and opens it.
+// phoneOtherHosts lists the workspaces of the other computers of the fleet under each one's name, which folds them and starts a session there; choosing a workspace switches to its computer and opens it.
 func phoneOtherHosts(cx *core.Scope, app *state.AppState, onDismiss func()) core.Node {
-	hosts := func() []state.HostGroup { return app.OtherHosts(app.SidebarFilter.Get()) }
+	hosts := core.NewMemoFunc(cx, func() []state.HostGroup { return app.FleetHosts(app.SidebarFilter.Get()) }, func(a, b []state.HostGroup) bool { return slices.EqualFunc(a, b, sidebar.EqualHostGroup) }).Get
 	return core.Show{When: func() bool { return len(hosts()) > 0 && !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "sidebar-other-hosts", Children: []core.Node{
 			core.EachFunc(hosts, func(h state.HostGroup) string { return h.ID }, sidebar.EqualHostGroup, func(cx *core.Scope, item func() state.HostGroup, _ func() int) core.Node {
 				id := item().ID
 				return core.View{TestID: "sidebar-host-" + id, Children: []core.Node{
 					phoneHostHead(cx, app, item),
-					core.Show{When: func() bool { return !app.Shell.HostFolded(id) }, Then: func(cx *core.Scope) core.Node { return phoneHostRows(cx, app, item, onDismiss) }},
+					core.Show{When: func() bool { return !app.Shell.FleetHostFolded(item()) }, Then: func(cx *core.Scope) core.Node { return phoneHostRows(cx, app, item, onDismiss) }},
 				}}
 			}),
 		}}
@@ -859,12 +870,12 @@ func phoneOtherHosts(cx *core.Scope, app *state.AppState, onDismiss func()) core
 func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGroup) core.Node {
 	colors := phone.ColorsOf(cx)
 	id := item().ID
-	folded := func() bool { return app.Shell.HostFolded(id) }
+	folded := func() bool { return app.Shell.FleetHostFolded(item()) }
 	empty := func() bool { return len(item().Workspaces) == 0 }
 	name := func() string { return item().Name }
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Top: 6}, Padding: core.Edges{Right: 4}}, Children: []core.Node{
 		base.Button{
-			TestID: "sidebar-host-toggle-" + id, LabelFunc: func() string { return sidebar.HostGroupLabel(cx, item()) }, Expanded: func() bool { return !folded() }, Disabled: empty, OnPress: func(core.PressEvent) { app.Shell.ToggleHost(id) },
+			TestID: "sidebar-host-toggle-" + id, LabelFunc: func() string { return sidebar.HostGroupLabel(cx, item()) }, Expanded: func() bool { return !folded() }, Disabled: empty, OnPress: func(core.PressEvent) { app.Shell.FoldHost(id, !core.Untracked(cx, folded)) },
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phoneHeadHeight), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: phone.Inset}},
 			StyleFunc: func() core.Style {
 				style := core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}

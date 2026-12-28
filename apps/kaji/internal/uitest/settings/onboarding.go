@@ -362,8 +362,8 @@ func FirstRunOnPhone(t *testing.T) {
 			}
 			d := fixture.StartTestDaemon(t)
 			app := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{}, nsgotest.Locale("ja"), nsgotest.Storage(storage))
-			app.WaitFor("id:tab-control >> text:管制室", 10*time.Second)
-			app.WaitFor("id:control-room-surface", 5*time.Second)
+			app.WaitFor("id:tab-team >> text:チーム", 10*time.Second)
+			app.WaitFor("id:team-surface", 5*time.Second)
 			app.Settle()
 			for _, over := range []string{"id:onboarding-dialog", "id:changelog-dialog"} {
 				if app.Exists(over) {
