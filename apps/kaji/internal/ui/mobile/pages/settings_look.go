@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -127,6 +128,10 @@ func settingsCardRow(node core.Node) (core.Node, core.Points) {
 	case motion.Button:
 		n.Style.Padding.Left, n.Style.Padding.Right, n.Style.CornerRadius = phone.Inset, phone.Inset, 0
 		return n, phone.Inset
+	case dragdrop.Target:
+		row, inset := settingsCardRow(n.View)
+		n.View = row.(core.View)
+		return n, inset
 	case core.View:
 		if pad := &n.Style.Padding; *pad != (core.Edges{}) {
 			pad.Left, pad.Right = phone.Inset, phone.Inset
