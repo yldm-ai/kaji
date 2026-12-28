@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -143,7 +144,32 @@ func workflowRunCommands() []*cobra.Command {
 			})
 		},
 	}
-	return []*cobra.Command{cancelCmd, approveCmd, showCmd, deleteCmd}
+
+	resumeCmd := &cobra.Command{
+		Use:   "resume <workflow-id>",
+		Short: "Let the trigger of a paused workflow start it again",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+				list, err := cl.ListWorkflows(ctx)
+				if err != nil {
+					return err
+				}
+				i := slices.IndexFunc(list, func(w protocol.WorkflowSpec) bool { return w.ID == args[0] })
+				if i < 0 {
+					return fmt.Errorf("workflow %q not found", args[0])
+				}
+				list[i].Paused = false
+				wf, err := cl.SaveWorkflow(ctx, list[i])
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(wf, func() { fmt.Printf("Resumed workflow %s (%s)\n", wf.ID, wf.Name) })
+				return nil
+			})
+		},
+	}
+	return []*cobra.Command{cancelCmd, approveCmd, showCmd, deleteCmd, resumeCmd}
 }
 
 func findWorkflowRun(ctx context.Context, cl *client.Client, runID string) (protocol.WorkflowRun, error) {

@@ -46,6 +46,8 @@ type UsageHistoryRow struct {
 	CachedInputTokens int64   `json:"cachedInputTokens,omitempty"`
 	OutputTokens      int64   `json:"outputTokens,omitempty"`
 	CostUSD           float64 `json:"costUsd,omitempty"`
+	// CostUnknown says that CostUSD leaves out some of the turns, as nobody knows what they cost.
+	CostUnknown bool `json:"costUnknown,omitempty"`
 }
 
 // UsageHistory answers a UsageHistoryRequest with the rows of every period that has any, oldest first. Since is when the daemon recorded its first turn, nil before that.
@@ -85,6 +87,7 @@ type UsageTotal struct {
 	CachedInputTokens int64   `json:"cachedInputTokens"`
 	OutputTokens      int64   `json:"outputTokens"`
 	CostUSD           float64 `json:"costUsd"`
+	CostUnknown       bool    `json:"costUnknown,omitempty"`
 }
 
 // Tokens are the tokens the model read afresh and wrote.
@@ -97,6 +100,7 @@ func (t *UsageTotal) Add(r UsageHistoryRow) {
 	t.CachedInputTokens += r.CachedInputTokens
 	t.OutputTokens += r.OutputTokens
 	t.CostUSD += r.CostUSD
+	t.CostUnknown = t.CostUnknown || r.CostUnknown
 }
 
 // Totals sums the rows by key, in the order the keys first appear.

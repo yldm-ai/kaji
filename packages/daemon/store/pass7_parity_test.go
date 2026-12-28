@@ -49,6 +49,7 @@ func TestPass7UsageHistoryParity_LogVsUniformSQLVsStreamSQL(t *testing.T) {
 			EndedAt:     day1.Add(time.Duration(20-i) * time.Minute),
 			Usage:       protocol.SessionUsage{InputTokens: 100 + i*10, CachedInputTokens: 50, OutputTokens: 25 + i},
 			CostUSD:     0.125 * float64(i+1),
+			CostUnknown: i == 3 || i == 18,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -106,7 +107,7 @@ func TestPass7UsageHistoryParity_LogVsUniformSQLVsStreamSQL(t *testing.T) {
 			if !g.Start.Equal(w.Start) || g.Provider != w.Provider || g.Model != w.Model ||
 				g.ProjectID != w.ProjectID || g.Project != w.Project || g.Turns != w.Turns ||
 				g.InputTokens != w.InputTokens || g.CachedInputTokens != w.CachedInputTokens ||
-				g.OutputTokens != w.OutputTokens || math.Abs(g.CostUSD-w.CostUSD) > 1e-12 {
+				g.OutputTokens != w.OutputTokens || g.CostUnknown != w.CostUnknown || math.Abs(g.CostUSD-w.CostUSD) > 1e-12 {
 				t.Fatalf("%s: row %d mismatch:\n got: %+v\nwant: %+v", label, i, g, w)
 			}
 		}
@@ -122,6 +123,15 @@ func TestPass7UsageHistoryParity_LogVsUniformSQLVsStreamSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertUsageEqual(t, "log vs SQL uniform", fromLog, fromSQLUniform)
+	unknown := map[string]bool{}
+	for _, r := range fromLog.Rows {
+		if r.CostUnknown {
+			unknown[r.Model] = true
+		}
+	}
+	if len(unknown) != 2 || !unknown["model-03"] || !unknown["model-18"] {
+		t.Fatalf("models whose cost is not known: %v", unknown)
+	}
 
 	// Non-uniform starts covering the same records.
 	nonUniformStarts := []time.Time{day0.Add(time.Hour), day1, day2}
@@ -157,6 +167,7 @@ func TestPass7UsageHistoryParity_LogVsUniformSQLVsStreamSQL(t *testing.T) {
 		EndedAt:     day0.Add(5 * time.Minute),
 		Usage:       protocol.SessionUsage{InputTokens: 10, OutputTokens: 5},
 		CostUSD:     0.125,
+		CostUnknown: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -169,6 +180,10 @@ func TestPass7UsageHistoryParity_LogVsUniformSQLVsStreamSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertUsageEqual(t, "after incremental earlier insert", fromLogAfter, fromSQLAfter)
+	// One turn whose cost is not known is enough for its row.
+	if r := fromLogAfter.Rows[0]; r.Turns != 2 || r.CostUSD != 0.625 || !r.CostUnknown {
+		t.Fatalf("first row = %+v", r)
+	}
 }
 
 func TestPass7AppendJSONTimeParity(t *testing.T) {

@@ -1305,6 +1305,9 @@ usageHistoryTurns:
   message: "Turns"
 usageHistorySpend:
   message: "Spend"
+usageHistorySpendUnknown:
+  message: "Spend not known"
+  description: 'Follows a day and its tokens when nobody knows what its turns cost.'
 usageHistoryModels:
   message: "Models"
 usageHistoryProjects:
@@ -5036,6 +5039,14 @@ schedulesRunQuiet:
   message: "Quiet"
 schedulesRunAlerted:
   message: "Alerted"
+navScheduleResults:
+  message: "Results"
+schedulesResultsEmpty:
+  message: "No schedule has run in the last 7 days."
+schedulesResultsQuiet:
+  message: "{count, plural, one {# more run in the last 7 days had nothing to report} other {# more runs in the last 7 days had nothing to report}}"
+schedulesRunWaiting:
+  message: "Waiting"
 schedulesRunInterrupted:
   message: "Interrupted"
 schedulesRunsProgress:

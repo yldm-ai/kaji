@@ -13,6 +13,7 @@ import (
 const (
 	AutomationsSchedules = "schedules"
 	AutomationsWorkflows = "workflows"
+	AutomationsResults   = "results"
 )
 
 // Projects' tabs (ProjectsTab).
