@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -253,6 +254,10 @@ func decodeRequestPaths(data []byte) (requestPaths, bool) {
 				return req, false
 			}
 			if target != nil {
+				// encoding/json replaces bytes that are no UTF-8, so the handler would read another path than this one.
+				if !utf8.Valid(data[vStart:i]) {
+					return req, false
+				}
 				*target = string(data[vStart:i])
 			}
 			i++ // skip '"'
