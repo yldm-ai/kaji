@@ -1010,6 +1010,10 @@ settingsLaunchAtLogin:
   message: "ログイン時に起動"
 settingsLaunchAtLoginRefused:
   message: "システムがオフのままにしています。システムのログイン項目でアプリをオンにしてください。"
+settingsShowInDock:
+  message: "Dock に Kaji を表示"
+settingsShowInDockDetail:
+  message: "オフにすると、Kaji はメニューバーだけに表示され、アプリスイッチャーにも出ません。"
 settingsStartHidden:
   message: "ログイン時はウインドウを開かずに起動"
 settingsPrivacy:

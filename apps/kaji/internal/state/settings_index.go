@@ -131,6 +131,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.crash-reports", SettingsGeneral, locales.Messages.SettingsCrashReports, []string{"privacy", "sentry", "errors", "telemetry"}},
 
 	{"appearance.theme", SettingsAppearance, locales.Messages.SettingsTheme, []string{"dark", "light", "theme"}},
+	{"appearance.dock", SettingsAppearance, locales.Messages.SettingsShowInDock, []string{"dock", "menu bar", "tray", "hide", "icon", "app switcher"}},
 	{"appearance.plugin-theme", SettingsAppearance, locales.Messages.PluginsColorTheme, []string{"theme", "plugin"}},
 	{"appearance.interface-size", SettingsAppearance, locales.Messages.SettingsInterfaceSize, []string{"font", "zoom", "size"}},
 	{"appearance.code-size", SettingsAppearance, locales.Messages.SettingsCodeSize, []string{"font", "editor", "size"}},
@@ -330,6 +331,8 @@ func (s *AppState) HasSetting(id string) bool {
 		return s.Cloudflare != nil
 	case "general.crash-reports":
 		return errtrack.Supported
+	case "appearance.dock":
+		return s.Scope.Env().Desktop() && s.Scope.Env().OS() == core.OSMacOS
 	case "notifications.finished-every":
 		return s.GathersFinished()
 	case "notifications.live-activity", "notifications.live-approvals":
