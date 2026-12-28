@@ -215,7 +215,7 @@ func modelFailed(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, providers.ErrTurnDetached) || isContextWindowExceeded(err) || lostSession(err) {
 		return false
 	}
-	return providers.IsRefusedError(err.Error())
+	return providers.IsRefusedError(err.Error()) || providers.IsSignInError(err)
 }
 
 func setProviderFallbackLabelsLocked(la *liveSession, from protocol.BackupModel, toProvider, errText string) {
