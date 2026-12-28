@@ -307,7 +307,7 @@ func TestWhisperCLIStreamingNeedsBinary(t *testing.T) {
 	if plan.Streaming() {
 		t.Fatal("whisper-cli without a binary must not advertise streaming")
 	}
-	if _, err := (&Service{}).transcribeAudio(context.Background(), plan, []byte("RIFF"), "audio/wav"); err == nil || !strings.Contains(err.Error(), "not installed") {
+	if _, err := (&Service{}).transcribeAudio(context.Background(), plan, []byte("RIFF"), "audio/wav", 0); err == nil || !strings.Contains(err.Error(), "not installed") {
 		t.Fatalf("err = %v", err)
 	}
 	plan.Binary = "/usr/local/bin/whisper-cli"

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/pion/opus"
 	"github.com/pion/opus/pkg/oggreader"
@@ -18,6 +19,8 @@ const (
 	messageRate = 16_000
 	// longestMessage bounds the memory of a decoded voice message.
 	longestMessage = 15 * 60 * messageRate
+	// messageWait is for a message of minutes, where a dictated segment has seconds.
+	messageWait = 5 * time.Minute
 )
 
 // TranscribeMessage turns a recorded voice message into text, with the engine that is set for dictation. An API key alone that the environment has for other work does not count as one, because nobody chose it for what other people say.
@@ -34,7 +37,7 @@ func (s *Service) TranscribeMessage(ctx context.Context, audio []byte, mimeType 
 		}
 		audio, mimeType = encodeWAV16(samples, messageRate), "audio/wav"
 	}
-	return s.transcribeAudio(ctx, plan, audio, mimeType)
+	return s.transcribeAudio(ctx, plan, audio, mimeType, messageWait)
 }
 
 func decodeOggOpus(data []byte) ([]int16, error) {

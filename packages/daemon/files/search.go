@@ -4,6 +4,7 @@ package files
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
@@ -327,7 +328,8 @@ func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*
 	}
 	gitEnvKey := currentGitEnvKey()
 	fileStamps := ancestorIgnoreStamps(absRoot)
-	buckets, dirStamps, ignoreStamps, capped, err := collectWorkspaceEntriesStamped(ctx, absRoot)
+	ignored, ignoredErr := GitIgnoredPaths(absRoot)
+	buckets, dirStamps, ignoreStamps, capped, err := collectWorkspaceEntriesStamped(ctx, absRoot, ignored)
 	if err != nil {
 		return nil, err
 	}
@@ -376,8 +378,8 @@ func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*
 		fileStamps:   fileStamps,
 		gitEnvKey:    gitEnvKey,
 	}
-	// Only cache complete (non-canceled) walks.
-	if ctx.Err() == nil {
+	// Only cache complete (non-canceled) walks. Without Git's answer the walk may hold ignored files, which no stamp would show later.
+	if ctx.Err() == nil && ignoredErr == nil {
 		s.walkCache.set(absRoot, walk)
 	}
 	return walk, nil
@@ -528,19 +530,15 @@ func statRankedRange(ranked []rankedEntry, out []protocol.FileEntry, from, to in
 }
 
 // collectWorkspaceEntriesStamped walks absRoot in parallel across top-level directories while preserving exact
-// lexicographical WalkDir order across the returned buckets, skipping IsSkippedDir and GitIgnoredPaths, and
+// lexicographical WalkDir order across the returned buckets, skipping IsSkippedDir and ignored, and
 // collecting directory and .gitignore stat stamps for immediate cache invalidation.
-func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string) ([][]walkedEntry, []walkDirStamp, []walkFileStamp, bool, error) {
+func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string, ignored map[string]bool) ([][]walkedEntry, []walkDirStamp, []walkFileStamp, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, nil, false, err
 	}
 	rootMeta := fastStat(absRoot)
 	topEntries, err := os.ReadDir(absRoot)
 	if err != nil {
-		return nil, nil, nil, false, err
-	}
-	ignored := GitIgnoredPaths(absRoot)
-	if err := ctx.Err(); err != nil {
 		return nil, nil, nil, false, err
 	}
 
@@ -737,7 +735,7 @@ func collectWorkspaceEntriesStamped(ctx context.Context, absRoot string) ([][]wa
 
 // walkWorkspace calls fn with the slash-separated relative path of every entry under absRoot, skipping Git-ignored paths and the directories IsSkippedDir names, the shared walk of filename and content search. It stops after searchMaxVisited entries, reporting capped, and when ctx ends; fn may return filepath.SkipDir or filepath.SkipAll as a WalkDir callback does.
 func walkWorkspace(ctx context.Context, absRoot string, fn func(rel string, d os.DirEntry) error) (capped bool, err error) {
-	ignored := GitIgnoredPaths(absRoot)
+	ignored, _ := GitIgnoredPaths(absRoot)
 	visited := 0
 	prefix := absRoot + string(filepath.Separator)
 	err = filepath.WalkDir(absRoot, func(path string, d os.DirEntry, err error) error {
@@ -1017,11 +1015,11 @@ func hasAncestorDotGit(absRoot string) bool {
 	}
 }
 
-// GitIgnoredPaths lists untracked ignored files and directories (directories without their trailing slash), empty outside a Git work tree. Each is there as Git names it and composed.
-func GitIgnoredPaths(absRoot string) map[string]bool {
+// GitIgnoredPaths lists untracked ignored files and directories (directories without their trailing slash), empty outside a Git work tree. Each is there as Git names it and composed; IsIgnored looks one up. It fails when Git gives no answer, so that nobody keeps "nothing is ignored" for one.
+func GitIgnoredPaths(absRoot string) (map[string]bool, error) {
 	out := make(map[string]bool)
 	if !hasAncestorDotGit(absRoot) {
-		return out
+		return out, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -1031,7 +1029,7 @@ func GitIgnoredPaths(absRoot string) map[string]bool {
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Run(); err != nil {
-		return out
+		return nil, cmp.Or(ctx.Err(), err)
 	}
 	for p := range strings.SplitSeq(stdout.String(), "\x00") {
 		p = strings.TrimSuffix(p, "/")
@@ -1039,7 +1037,12 @@ func GitIgnoredPaths(absRoot string) map[string]bool {
 			out[p], out[composed(p)] = true, true
 		}
 	}
-	return out
+	return out, nil
+}
+
+// IsIgnored reports whether ignored, which GitIgnoredPaths returned, holds the slash-separated path rel as the disk names it.
+func IsIgnored(ignored map[string]bool, rel string) bool {
+	return ignored[composed(rel)]
 }
 
 // IsSkippedDir reports directory names (dependencies, build output, VCS metadata) that workspace walks never descend into.
