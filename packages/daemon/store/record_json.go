@@ -15,7 +15,7 @@ import (
 // Field-count guards ensure that if a field is ever added to protocol.Workspace or
 // protocol.SessionSnapshot, the fast codec automatically falls back to encoding/json.
 var (
-	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 42
+	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 43
 	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionKept{}).NumField() == 4 &&
@@ -453,6 +453,10 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 			return dst, false
 		}
 	}
+	if w.DoneMark != "" {
+		dst = append(dst, `,"doneMark":`...)
+		dst = appendJSONString(dst, w.DoneMark)
+	}
 	if w.Comment != "" {
 		dst = append(dst, `,"comment":`...)
 		dst = appendJSONString(dst, w.Comment)
@@ -813,6 +817,15 @@ func parseWorkspaceFast(s string, dst *protocol.Workspace) bool {
 				dst.SnoozedUntil = nil
 			} else {
 				dst.SnoozedUntil = &v
+			}
+			i = n
+		case "doneMark":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return false
+			}
+			if !isNull {
+				dst.DoneMark = v
 			}
 			i = n
 		case "comment":

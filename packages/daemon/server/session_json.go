@@ -282,7 +282,7 @@ var (
 		reflect.TypeOf(protocol.CICheck{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.ForgeInfo{}).NumField() == 6
 	checkoutStatusEventFastEncode = reflect.TypeOf(protocol.CheckoutStatusEvent{}).NumField() == 2 && checkoutStatusFastEncode
-	workspaceFastEncode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 42 &&
+	workspaceFastEncode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 43 &&
 		reflect.TypeOf(protocol.ArenaCheck{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.WorktreeRemovalError{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.UntrustedWorkspaceSource{}).NumField() == 4 &&
@@ -2498,6 +2498,10 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 		if dst, ok = appendJSONTime(dst, *w.SnoozedUntil); !ok {
 			return dst, false
 		}
+	}
+	if w.DoneMark != "" {
+		dst = append(dst, `,"doneMark":`...)
+		dst = appendJSONString(dst, w.DoneMark)
 	}
 	if w.Comment != "" {
 		dst = append(dst, `,"comment":`...)

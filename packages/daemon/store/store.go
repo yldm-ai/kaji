@@ -727,8 +727,25 @@ func (s *Store) UpdateWorkspace(id string, change func(*protocol.Workspace) bool
 	return saved, err == nil, err
 }
 
+// SetWorkspaceDoneMark saves the done mark of the workspace with id. The time of its last change stays, since lists put the workspaces in order by it and nothing happened in this one. ok is false when there is none.
+func (s *Store) SetWorkspaceDoneMark(id, mark string) (w protocol.Workspace, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok, err = s.getWorkspace(id, s.db)
+	if err != nil || !ok {
+		return w, false, err
+	}
+	w.DoneMark = mark
+	saved, err := s.saveWorkspaceAt(w, w.UpdatedAt)
+	return saved, err == nil, err
+}
+
 func (s *Store) saveWorkspace(w protocol.Workspace) (protocol.Workspace, error) {
-	now := time.Now().UTC()
+	return s.saveWorkspaceAt(w, time.Now().UTC())
+}
+
+// saveWorkspaceAt is saveWorkspace with now as the time of the last change.
+func (s *Store) saveWorkspaceAt(w protocol.Workspace, now time.Time) (protocol.Workspace, error) {
 	if w.CreatedAt.IsZero() {
 		w.CreatedAt = now
 	}

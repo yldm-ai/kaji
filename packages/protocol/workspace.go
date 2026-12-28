@@ -124,6 +124,8 @@ type Workspace struct {
 	UntrustedSource *UntrustedWorkspaceSource `json:"untrustedSource,omitempty"`
 	// SnoozedUntil is when a snoozed workspace returns to the inbox (SnoozeIndefinite for until woken); nil when it is not snoozed.
 	SnoozedUntil *time.Time `json:"snoozedUntil,omitempty"`
+	// DoneMark is the state of the workspace's sessions, as a DoneStamp, at which the user marked the workspace as done; empty when it is not marked. Clients show the workspace as done while its sessions are still at that state, so new work takes the mark away by itself.
+	DoneMark string `json:"doneMark,omitempty"`
 	// Comment is the workspace's live status note, typically a session's checkpoint ("reproduced the auth failure; testing the credential-chain fix"); CommentUpdatedAt is when it last changed.
 	Comment          string     `json:"comment,omitempty"`
 	CommentUpdatedAt *time.Time `json:"commentUpdatedAt,omitempty"`

@@ -44,7 +44,10 @@ func startTrashApp(t *testing.T) (app *nsgotest.App, s *AppState, work string) {
 	work = t.TempDir()
 	putFile(t, work, "a.txt", "a")
 	putFile(t, work, "b.txt", "b")
+	// The app dials an address that refuses, and its next try would drop this client.
+	app.WaitUntil(10*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "error" })
 	s.mu.Lock()
+	s.reconnectSeq++
 	s.client, s.clientHostID = cl, s.ActiveHostID.GetUntracked()
 	s.mu.Unlock()
 	s.ServerInfo.Set(protocol.ServerInfoPayload{Features: protocol.ServerFeatures{Trash: true}})

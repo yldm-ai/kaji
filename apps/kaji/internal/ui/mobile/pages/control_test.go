@@ -52,6 +52,7 @@ func startControl(t *testing.T, sessions []protocol.SessionSnapshot, opts ...nsg
 		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto})
 		navigation.Mount(s)
 		navigation.Of(s.Shell).SelectMobileTab(navigation.MobileTabControl)
+		s.ServerInfo.Set(protocol.ServerInfoPayload{Access: &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceWrite}}})
 		s.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji"}})
 		r.put(sessions)
 		return core.View{Style: phone.Fill, Children: []core.Node{PhoneControl(cx, s, nil)}}

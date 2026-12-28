@@ -1022,6 +1022,7 @@ func TestPass5StateParity(t *testing.T) {
 	}
 
 	// 3. CanComplete parity vs completionStamp.
+	s.ServerInfo.Set(protocol.ServerInfoPayload{Access: &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceWrite}}})
 	for i := range workspaces {
 		id := workspaces[i].ID
 		got := s.Shell.CanComplete(id)
