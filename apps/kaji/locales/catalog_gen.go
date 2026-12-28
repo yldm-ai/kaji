@@ -6099,6 +6099,7 @@ const (
 	textPhControlSun
 	textPhControlDiscard
 	textPhSessionsAll
+	textPhSessionsActive
 	textPhSessionsNeedsInput
 	textPhSessionsDone
 	textPhSessionsWaiting
@@ -10681,6 +10682,7 @@ var keyOfText = [numTexts]string{
 	"phControlSun",
 	"phControlDiscard",
 	"phSessionsAll",
+	"phSessionsActive",
 	"phSessionsNeedsInput",
 	"phSessionsDone",
 	"phSessionsWaiting",
@@ -15261,6 +15263,7 @@ Sat
 Sun
 Discard this task?
 All sessions
+Active
 Needs input
 Done
 Waiting
@@ -19841,6 +19844,7 @@ https:// または http:// で始まるアドレスを入力してください
 日曜
 このタスクを破棄しますか？
 すべてのセッション
+アクティブ
 要対応
 完了
 待機中
@@ -24421,6 +24425,7 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 周日
 丢弃这个任务？
 所有会话
+活跃
 需要输入
 已完成
 等待中
@@ -95736,6 +95741,13 @@ func PhSessionsAll(cx *core.Scope) string { return textFor(cx, textPhSessionsAll
 
 // PhSessionsAll is the package's PhSessionsAll in the language of msgs.
 func (msgs Messages) PhSessionsAll() string { return msgs.text(textPhSessionsAll) }
+
+// PhSessionsActive says "Active"
+// in the language the app shows under cx.
+func PhSessionsActive(cx *core.Scope) string { return textFor(cx, textPhSessionsActive) }
+
+// PhSessionsActive is the package's PhSessionsActive in the language of msgs.
+func (msgs Messages) PhSessionsActive() string { return msgs.text(textPhSessionsActive) }
 
 // PhSessionsNeedsInput says "Needs input"
 // in the language the app shows under cx.

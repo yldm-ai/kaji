@@ -9906,6 +9906,8 @@ phControlDiscard:
 # Phone, the list of all sessions (phSessions*)
 phSessionsAll:
   message: "すべてのセッション"
+phSessionsActive:
+  message: "アクティブ"
 phSessionsNeedsInput:
   message: "要対応"
 phSessionsDone:

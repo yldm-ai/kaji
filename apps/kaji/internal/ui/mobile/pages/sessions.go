@@ -25,23 +25,35 @@ type sessionsPage struct {
 	list   *state.SessionList
 	clock  *core.Signal[time.Time]
 	filter *core.Signal[state.SessionCategory]
-	rows   *core.Memo[[]state.SessionEntry]
+	rows   *core.Memo[[]sessionRow]
 	// last is what the page showed and under which filter. It keeps its order while touched or scrolled, and sort has it put in order again.
-	last              []state.SessionEntry
+	last              []sessionRow
 	lastFilter        state.SessionCategory
 	touched, scrolled bool
 	sort              *core.Signal[int]
 }
 
-// PhoneSessions shows the history of one workspace or the fleet when workspace is empty.
+// sessionRow is a session in its place in the list.
+type sessionRow struct {
+	state.SessionEntry
+	// Group is the category the row stands under. While the list is held it stays the one the session had, so that no row moves, and the row itself says what the session does now.
+	Group state.SessionCategory
+	// First marks the row that has the name of the group over it.
+	First bool
+}
+
+// PhoneSessions shows the history of one workspace, or of the fleet when workspace is empty. The fleet starts with the sessions that run or need the user, a history with all.
 func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.Node {
 	return phone.ListPage(cx, func(cx *core.Scope) core.Node {
-		p := &sessionsPage{cx: cx, app: app, colors: phone.ColorsOf(cx), clock: usageview.MinuteClock(cx), filter: core.NewSignal(cx, state.SessionsAll), sort: core.NewSignal(cx, 0)}
+		p := &sessionsPage{cx: cx, app: app, colors: phone.ColorsOf(cx), clock: usageview.MinuteClock(cx), filter: navigation.Of(app.Shell).SessionsFilter, sort: core.NewSignal(cx, 0)}
+		if workspace != "" {
+			p.filter = core.NewSignal(cx, state.SessionsAll)
+		}
 		// The page stays mounted under the conversation it opens.
 		p.list = state.NewWorkspaceSessionList(cx, app, workspace, func() bool {
 			return navigation.Of(app.Shell).PhoneTop().Page == navigation.PhoneSessions && cx.Env().Lifecycle() != core.LifecycleBackground
 		})
-		p.rows = core.NewMemoFunc(cx, p.build, slices.Equal[[]state.SessionEntry])
+		p.rows = core.NewMemoFunc(cx, p.build, slices.Equal[[]sessionRow])
 		title := func() string { return locales.PhSessionsAll(cx) }
 		var files core.Node
 		if workspace != "" {
@@ -75,38 +87,59 @@ func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.N
 	})
 }
 
-// build is what the filter leaves (tracked), in the order it had while the list is held.
-func (p *sessionsPage) build() []state.SessionEntry {
+// build is what the filter leaves (tracked), by category and there the one that changed last first, or in the order it had while the list is held.
+func (p *sessionsPage) build() []sessionRow {
 	p.sort.Get()
 	filter := p.filter.Get()
-	next := slices.DeleteFunc(slices.Clone(p.list.Entries.Get()), func(e state.SessionEntry) bool { return !e.In(filter) })
+	var next []sessionRow
+	for _, e := range p.list.Entries.Get() {
+		if e.In(filter) {
+			next = append(next, sessionRow{SessionEntry: e, Group: state.CategoryOf(e.State)})
+		}
+	}
+	slices.SortStableFunc(next, func(a, b sessionRow) int {
+		return cmp.Compare(slices.Index(state.SessionGroups, a.Group), slices.Index(state.SessionGroups, b.Group))
+	})
 	if filter == p.lastFilter && (p.touched || p.scrolled) {
 		at := make(map[string]int, len(p.last))
 		for i, e := range p.last {
 			at[e.Key()] = i
 		}
-		rank := func(e state.SessionEntry) int {
-			if i, ok := at[e.Key()]; ok {
+		rank := func(r sessionRow) int {
+			if i, ok := at[r.Key()]; ok {
 				return i
 			}
 			return len(p.last)
 		}
-		slices.SortStableFunc(next, func(a, b state.SessionEntry) int { return cmp.Compare(rank(a), rank(b)) })
+		slices.SortStableFunc(next, func(a, b sessionRow) int { return cmp.Compare(rank(a), rank(b)) })
+		for i := range next {
+			if at, ok := at[next[i].Key()]; ok {
+				next[i].Group = p.last[at].Group
+			}
+		}
+	}
+	// Under a single category its chip is the title.
+	if filter == state.SessionsActive || filter == state.SessionsAll {
+		for i := range next {
+			next[i].First = i == 0 || next[i].Group != next[i-1].Group
+		}
 	}
 	p.last, p.lastFilter = next, filter
 	return next
 }
 
+// sessionCategoryNames are what the chips and the groups of the list are called.
+var sessionCategoryNames = map[state.SessionCategory]func(*core.Scope) string{
+	state.SessionsActive: locales.PhSessionsActive, state.SessionsAll: locales.PhControlAll, state.SessionsRunning: locales.PhControlRunning, state.SessionsNeedsInput: locales.PhSessionsNeedsInput,
+	state.SessionsDone: locales.PhSessionsDone, state.SessionsFailed: locales.PhControlFailed, state.SessionsArchived: locales.PhSpaceArchived,
+}
+
 func (p *sessionsPage) chips(cx *core.Scope) core.Node {
-	names := map[state.SessionCategory]func(*core.Scope) string{
-		state.SessionsAll: locales.PhControlAll, state.SessionsRunning: locales.PhControlRunning, state.SessionsNeedsInput: locales.PhSessionsNeedsInput,
-		state.SessionsDone: locales.PhSessionsDone, state.SessionsFailed: locales.PhControlFailed, state.SessionsArchived: locales.PhSpaceArchived,
-	}
 	return phone.Chips(cx, "sessions-chips", func() []phone.Chip {
 		counts := state.CountSessions(p.list.Entries.Get())
 		var out []phone.Chip
 		for _, c := range state.SessionCategories {
-			out = append(out, phone.Chip{ID: string(c), Text: names[c](cx), Count: counts[c], Waits: c == state.SessionsNeedsInput})
+			out = append(out, phone.Chip{ID: string(c), Text: sessionCategoryNames[c](cx), Count: counts[c], Waits: c == state.SessionsNeedsInput})
 		}
 		return out
 	}, func() string { return string(p.filter.Get()) }, func(id string) { p.filter.Set(state.SessionCategory(id)) })
@@ -132,7 +165,7 @@ func (p *sessionsPage) body(cx *core.Scope) core.Node {
 		first = false
 	})
 	missing := func() string { return strings.Join(p.list.Missing(), ", ") }
-	key := func(e state.SessionEntry) string { return e.Key() }
+	key := func(r sessionRow) string { return r.Key() }
 	list := phone.Column("sessions-list",
 		core.Show{When: func() bool { return missing() != "" }, Then: func(cx *core.Scope) core.Node {
 			note := phone.Label(func() string { return locales.PhSessionsMissing(cx, missing()) }, phone.TypeMeta.Merge(core.Style{Padding: core.Symmetric(8, phone.Inset)}), p.colors.Waiting, 0)
@@ -148,12 +181,19 @@ func (p *sessionsPage) body(cx *core.Scope) core.Node {
 			Count: func() int { return len(p.rows.Get()) },
 			Key:   func(i int) any { return key(p.rows.Get()[i]) },
 			Row: func(cx *core.Scope, r core.ListRow) core.Node {
-				return core.Each(func() []state.SessionEntry {
+				return core.Each(func() []sessionRow {
 					if rows, i := p.rows.Get(), r.Index(); i < len(rows) {
 						return rows[i : i+1]
 					}
 					return nil
-				}, key, func(cx *core.Scope, item func() state.SessionEntry, _ func() int) core.Node { return p.row(cx, item) })
+				}, key, func(cx *core.Scope, item func() sessionRow, _ func() int) core.Node {
+					return core.Group{
+						core.Show{When: func() bool { return item().First }, Then: func(cx *core.Scope) core.Node {
+							return core.View{TestID: "sessions-group-" + string(core.Untracked(cx, item).Group), Children: []core.Node{phone.SheetTitle(cx, func() string { return sessionCategoryNames[item().Group](cx) })}}
+						}},
+						p.row(cx, func() state.SessionEntry { return item().SessionEntry }),
+					}
+				})
 			},
 		},
 	)
