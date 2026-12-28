@@ -77,7 +77,15 @@ func writingDesk(cx *core.Scope, app *state.AppState, large *workspace.LargeEdit
 	colors := ui.ColorsOf(cx)
 	preview := core.NewSignal(cx, false)
 	var selection core.TextRange
-	composer.OnSelectionChange = func(r core.TextRange) { selection = r }
+	// inserted is the caret that the field reports after an action put its text there, before it selects the range to edit next. The field does not report that range, so the action keeps it.
+	inserted := core.TextRange{Start: -1}
+	composer.OnSelectionChange = func(r core.TextRange) {
+		own := r == inserted
+		inserted = core.TextRange{Start: -1}
+		if !own {
+			selection = r
+		}
+	}
 	cx.Effect(func() {
 		app.ActiveHostID.Get()
 		app.SelectedWorkspaceID.Get()
@@ -97,9 +105,13 @@ func writingDesk(cx *core.Scope, app *state.AppState, large *workspace.LargeEdit
 				TestID: "writing-" + action.id, Icon: action.icon, Size: 26, IconSize: 15, LabelFunc: func() string { return action.label(cx) },
 				OnPress: func() {
 					value, next := action.edit(app.ComposerDraft.GetUntracked(), selection)
+					caret := min(selection.Start, selection.End) + core.UTF16Len(value)
 					editor.Focus()
+					// The text replaces the very range that it was made from.
+					editor.SetSelection(selection.Start, selection.End)
 					editor.InsertText(value)
 					editor.SetSelection(next.Start, next.End)
+					selection, inserted = next, core.TextRange{Start: caret, End: caret}
 				},
 			})
 		}
