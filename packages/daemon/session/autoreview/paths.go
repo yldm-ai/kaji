@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"golang.org/x/text/cases"
 )
 
@@ -341,7 +342,7 @@ func cleanPathFast(p string) string {
 //
 // Note: why nothing of this is remembered between two calls, see .agents/notes/implemented/bug-fix/2026-12-28-approvals-follow-links-afresh.md.
 func resolvePath(p string) string {
-	return followLinks(cleanPathFast(p))
+	return realpath.Follow(cleanPathFast(p))
 }
 
 // dotDotAfterLink reports whether p goes up from a symbolic link, as in link/../x. A program that opens p goes up from the folder the link leads to, while one that cleans the path first drops the link, so the text of p does not say which file is meant.
