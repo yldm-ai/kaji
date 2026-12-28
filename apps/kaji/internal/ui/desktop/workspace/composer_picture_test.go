@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -66,6 +67,48 @@ func TestComposerShowsPicturesAsThumbnails(t *testing.T) {
 	app.Press("id:tower.png >> id:composer-picture")
 	if opened != "tower.png" {
 		t.Fatalf("pressing tower.png opened %q", opened)
+	}
+}
+
+// Undo in the message box brings a removed attachment back, and stays the text's while there is typing to undo.
+func TestUndoBringsARemovedAttachmentBack(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "ws", Title: "Harbor", Cwd: "/work"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "ws", Cwd: "/work"}})
+		s.SelectedWorkspaceID.Set("ws")
+		s.SelectedSessionID.Set("a")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneChat)
+		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, chat.NewConversationState(cx))
+		return dragdrop.Area{Children: []core.Node{chatPane(cx, s, c)}}
+	}, nsgotest.Size(900, 710), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	app.Settle()
+	app.Post(func() {
+		s.PendingAttachments.Set([]protocol.SessionAttachment{{Type: "uploaded_file", Name: "notes.txt", MimeType: "text/plain", Path: ".kaji/uploads/notes.txt"}})
+	})
+	app.Settle()
+	const chip = "id:session-attachments >> text:notes.txt"
+	app.Press("id:session-attachments >> role:button Remove attachment")
+	app.Settle()
+	if app.Exists(chip) {
+		t.Fatal("the attachment is still there")
+	}
+	if !app.Find("id:session-composer-input").Focused {
+		t.Fatal("the message box does not have the keyboard after an attachment was removed")
+	}
+	app.Type("id:session-composer", "x")
+	app.Key("mod+z")
+	app.Settle()
+	if app.Exists(chip) {
+		t.Fatal("undo went to the attachment before the text")
+	}
+	app.Clear("id:session-composer")
+	app.Key("mod+z")
+	app.Settle()
+	if !app.Exists(chip) {
+		t.Fatal("undo did not bring the attachment back")
 	}
 }
 
