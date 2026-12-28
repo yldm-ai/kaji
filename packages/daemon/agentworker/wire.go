@@ -1112,6 +1112,7 @@ type wireRequest struct {
 	ReadOnly       bool                                `json:"readOnly,omitempty"`
 	IdleRelease    time.Duration                       `json:"idleRelease,omitempty"`
 	Pictures       providers.PictureStore              `json:"pictures,omitempty"`
+	DisabledSkills []string                            `json:"disabledSkills,omitempty"`
 	ToolHooks      providers.ToolHooks                 `json:"toolHooks,omitzero"`
 	// Steer marks a turn whose caller may send it messages while it runs.
 	Steer bool `json:"steer,omitempty"`
@@ -1126,7 +1127,7 @@ func requestToWire(r providers.TurnRequest) wireRequest {
 		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, ExtraDirs: r.ExtraDirs, Prompt: r.Prompt, Attachments: r.Attachments,
 		Model: r.Model, Mode: r.Mode, ThinkingOption: r.ThinkingOption, SystemPrompt: r.SystemPrompt,
 		McpServers: r.McpServers, Env: r.Env, Resume: r.Resume, Options: r.Options, Launch: r.Launch,
-		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, ToolHooks: r.ToolHooks, Steer: r.SteerCh != nil, NoQuestions: r.AskQuestion == nil, ReadOnly: r.ReadOnly, IdleRelease: r.IdleRelease, CostSoFar: r.CostSoFar,
+		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, ToolHooks: r.ToolHooks, Steer: r.SteerCh != nil, NoQuestions: r.AskQuestion == nil, ReadOnly: r.ReadOnly, IdleRelease: r.IdleRelease, DisabledSkills: r.DisabledSkills, CostSoFar: r.CostSoFar,
 	}
 }
 
@@ -1135,7 +1136,7 @@ func (r wireRequest) request() providers.TurnRequest {
 		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, ExtraDirs: r.ExtraDirs, Prompt: r.Prompt, Attachments: r.Attachments,
 		Model: r.Model, Mode: r.Mode, ThinkingOption: r.ThinkingOption, SystemPrompt: r.SystemPrompt,
 		McpServers: r.McpServers, Env: r.Env, Resume: r.Resume, Options: r.Options, Launch: r.Launch,
-		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, ToolHooks: r.ToolHooks, ReadOnly: r.ReadOnly, IdleRelease: r.IdleRelease, CostSoFar: r.CostSoFar,
+		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, ToolHooks: r.ToolHooks, ReadOnly: r.ReadOnly, IdleRelease: r.IdleRelease, DisabledSkills: r.DisabledSkills, CostSoFar: r.CostSoFar,
 	}
 }
 

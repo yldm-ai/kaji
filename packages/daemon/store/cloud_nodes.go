@@ -24,6 +24,8 @@ type CloudNodeRecord struct {
 	Node protocol.CloudNode `json:"node"`
 	// Image is the provider's image, chosen with the quote so that a repeated create request is identical.
 	Image string `json:"image,omitempty"`
+	// Zones lists, separated by spaces, the zones that are still to be tried when the node's zone has no machine left.
+	Zones string `json:"zones,omitempty"`
 	// RequestedAt is when the machine was last requested; Seen is whether the provider listed it since.
 	RequestedAt time.Time `json:"requestedAt,omitzero"`
 	Seen        bool      `json:"seen,omitempty"`

@@ -305,6 +305,7 @@ var Parameters = map[string][]string{
 	"ProfileApplied":                    {"name"},
 	"ProfileAppliedToSession":           {"name"},
 	"SkillsRead":                        {"name"},
+	"SkillsStillWith":                   {"agents"},
 	"PushTestSent":                      {"count"},
 	"SearchChatsUnasked":                {"computers"},
 	"SearchChatsWarnUnknownField":       {"token"},
@@ -1095,6 +1096,7 @@ type Translation struct {
 	ProfileApplied                    func(name string) string
 	ProfileAppliedToSession           func(name string) string
 	SkillsRead                        func(name string) string
+	SkillsStillWith                   func(agents string) string
 	PushTestSent                      func(count int) string
 	SearchChatsUnasked                func(computers string) string
 	SearchChatsWarnUnknownField       func(token string) string
@@ -5863,6 +5865,9 @@ const (
 	textPhoneApproved
 	textPhoneAccepted
 	textPhoneNextRequest
+	textPhoneListShow
+	textPhoneListHide
+	textPhoneListResize
 	textPhoneTeam
 	textPhHostsEmpty
 	textPhHostsEmptyDetail
@@ -10294,6 +10299,9 @@ var keyOfText = [numTexts]string{
 	"phoneApproved",
 	"phoneAccepted",
 	"phoneNextRequest",
+	"phoneListShow",
+	"phoneListHide",
+	"phoneListResize",
 	"phoneTeam",
 	"phHostsEmpty",
 	"phHostsEmptyDetail",
@@ -14723,6 +14731,9 @@ Always allowed
 Approved
 Accepted
 Next request
+Show the list
+Hide the list
+Change the width of the list
 Team
 No hosts yet
 Add a computer that runs Kaji to see its load and give it work.
@@ -19152,6 +19163,9 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 承認しました
 検収しました
 次のリクエスト
+一覧を表示
+一覧を隠す
+一覧の幅を変更
 チーム
 ホストはまだありません
 Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。
@@ -23581,6 +23595,9 @@ Dock 图标
 已批准
 已验收
 下一个请求
+显示列表
+隐藏列表
+调整列表宽度
 团队
 还没有主机
 添加一台运行 Kaji 的电脑，即可查看负载并分配工作。
@@ -24102,6 +24119,7 @@ func init() {
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileAppliedToSession", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRead", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "skillsStillWith", Params: []i18n.Param{{Name: "agents", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "searchChatsUnasked", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
@@ -25178,6 +25196,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SkillsRead != nil {
 		s.SkillsRead = t.SkillsRead
+	}
+	if t.SkillsStillWith != nil {
+		s.SkillsStillWith = t.SkillsStillWith
 	}
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
@@ -38043,6 +38064,51 @@ func (msgs Messages) SkillsRead(name string) string {
 			return name + " を読む"
 		case "zh-Hans":
 			return "阅读 " + name
+		}
+	}
+}
+
+// SkillsStillWith says "{agents} still finds it"
+// in the language the app shows under cx.
+func SkillsStillWith(cx *core.Scope, agents string) string { return For(cx).SkillsStillWith(agents) }
+
+// SkillsStillWith is the package's SkillsStillWith in the language of msgs.
+func (msgs Messages) SkillsStillWith(agents string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsStillWith(agents))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "skillsStillWith", agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SkillsStillWith; f != nil {
+					return f(agents)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "skillsStillWith", agents); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SkillsStillWith; f != nil {
+					return f(agents)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agents) + " still finds it"
+		case "ja":
+			return agents + " は引き続き参照します"
+		case "zh-Hans":
+			return agents + " 仍会读取"
 		}
 	}
 }
@@ -92103,6 +92169,27 @@ func (msgs Messages) PhoneWaitingElsewhere(count int) string {
 		}
 	}
 }
+
+// PhoneListShow says "Show the list"
+// in the language the app shows under cx.
+func PhoneListShow(cx *core.Scope) string { return textFor(cx, textPhoneListShow) }
+
+// PhoneListShow is the package's PhoneListShow in the language of msgs.
+func (msgs Messages) PhoneListShow() string { return msgs.text(textPhoneListShow) }
+
+// PhoneListHide says "Hide the list"
+// in the language the app shows under cx.
+func PhoneListHide(cx *core.Scope) string { return textFor(cx, textPhoneListHide) }
+
+// PhoneListHide is the package's PhoneListHide in the language of msgs.
+func (msgs Messages) PhoneListHide() string { return msgs.text(textPhoneListHide) }
+
+// PhoneListResize says "Change the width of the list"
+// in the language the app shows under cx.
+func PhoneListResize(cx *core.Scope) string { return textFor(cx, textPhoneListResize) }
+
+// PhoneListResize is the package's PhoneListResize in the language of msgs.
+func (msgs Messages) PhoneListResize() string { return msgs.text(textPhoneListResize) }
 
 // PhoneTeam says "Team"
 // in the language the app shows under cx.

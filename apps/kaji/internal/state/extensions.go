@@ -777,3 +777,9 @@ func (s *AppState) SubagentsOf(parentSessionID string) []protocol.SessionSnapsho
 	}
 	return out
 }
+
+// SkillsInUse are the skills that sessions of the host have, without those switched off.
+func (s *AppState) SkillsInUse() []protocol.AgentSkill {
+	cfg := s.DaemonConfig.GetUntracked()
+	return slices.DeleteFunc(slices.Clone(s.Skills.GetUntracked()), func(sk protocol.AgentSkill) bool { return !cfg.SkillEnabled(sk) })
+}

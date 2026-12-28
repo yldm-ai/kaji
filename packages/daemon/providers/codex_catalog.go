@@ -24,6 +24,14 @@ func codexThreadConfig(req TurnRequest) map[string]any {
 		}
 		cfg[k] = v
 	}
+	if len(req.DisabledSkills) > 0 {
+		// Codex adds these to the entries of the user's own settings.
+		entries := make([]any, len(req.DisabledSkills))
+		for i, name := range req.DisabledSkills {
+			entries[i] = map[string]any{"name": name, "enabled": false}
+		}
+		cfg["skills.config"] = entries
+	}
 	if len(req.ExtraDirs) > 0 {
 		// The sandbox lets the session write in the folders of its workspace, beside those the options name.
 		sandbox, _ := cfg["sandbox_workspace_write"].(map[string]any)
