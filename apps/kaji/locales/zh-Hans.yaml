@@ -10493,6 +10493,8 @@ shortcutPartPrevious:
   message: 转到窗口的上一个区域
 shortcutTerminalLeave:
   message: 离开终端
+shortcutCloseSplitOrTab:
+  message: "关闭分屏，没有分屏时关闭标签页"
 shortcutBranches:
   message: 切换分支
 browserEditAddress:

@@ -180,6 +180,8 @@ type AppState struct {
 	opts                BootOptions
 	workbench           bool // Workbench
 	closedSessionTabs   *core.Signal[map[sessionTabKey]bool]
+	sessionTabs         *core.Signal[[]string] // SetSessionTabs
+	tabCloses           *core.Memo[bool]       // CanCloseShown, without a split
 	Tailnet             *tailnet.Node
 	entries             fleetEntriesState
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts

@@ -325,13 +325,18 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 	}, nil)
 
 	visible := func() []protocol.SessionSnapshot { return workspaceSessions.Get().visible }
-	closeTabs := func(id, side string) {
-		list := workspaceSessions.GetUntracked().visible
+	idsOf := func(list []protocol.SessionSnapshot) []string {
 		ids := make([]string, len(list))
 		for i, s := range list {
 			ids[i] = s.ID
 		}
-		app.CloseSessionTabs(ids, id, side)
+		return ids
+	}
+	if app.Workbench() {
+		cx.Effect(func() { app.SetSessionTabs(idsOf(visible())) })
+	}
+	closeTabs := func(id, side string) {
+		app.CloseSessionTabs(idsOf(workspaceSessions.GetUntracked().visible), id, side)
 	}
 	tabs := core.EachFunc(visible, func(a protocol.SessionSnapshot) string { return a.ID }, workspace.EqualSessionSnapshot,
 		func(cx *core.Scope, item func() protocol.SessionSnapshot, _ func() int) core.Node {

@@ -178,7 +178,7 @@ func Label(cx *core.Scope, id string) string {
 	case "split.review":
 		return locales.PaneSplitReview(cx)
 	case "split.close":
-		return locales.PaneSplitClose(cx)
+		return locales.ShortcutCloseSplitOrTab(cx)
 	case "ship.primary":
 		return locales.ShipPrimaryShortcut(cx)
 	case "session.new":
