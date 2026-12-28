@@ -93,6 +93,10 @@ func FileReferences(t *testing.T) {
 	app.ClosePopup()
 	app.Press("id:assistant-message >> text:the notes")
 	app.WaitFor("text:/outside this workspace's folder/", 5*time.Second)
+
+	back()
+	app.Press("id:reply-file-表/ferries.csv")
+	app.WaitFor("id:editor-tab-ferries.csv", 5*time.Second)
 }
 
 func popupLabels(app *nsgotest.App) []string {
@@ -103,7 +107,7 @@ func popupLabels(app *nsgotest.App) []string {
 	return out
 }
 
-// referringConversation makes a conversation whose reply refers to lines of a file, to a line of a document and to a file outside its folder. It returns its workspace and folder.
+// referringConversation makes a conversation whose reply refers to lines of a file, to a line of a document, to a table and to a file outside its folder. It returns its workspace and folder.
 func referringConversation(t *testing.T, cl *client.Client) (workspace, dir string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -118,6 +122,9 @@ func referringConversation(t *testing.T, cl *client.Client) (workspace, dir stri
 	if err := os.MkdirAll(filepath.Join(dir, "pkg"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(dir, "表"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	var code, route strings.Builder
 	code.WriteString("package pkg\n")
 	for i := 2; i <= 200; i++ {
@@ -126,7 +133,7 @@ func referringConversation(t *testing.T, cl *client.Client) (workspace, dir stri
 	for i := 1; i <= 90; i++ {
 		fmt.Fprintf(&route, "- step %d\n", i)
 	}
-	for name, text := range map[string]string{"harbor/pkg/ferry.go": code.String(), "harbor/route.md": route.String(), "notes.md": "private\n"} {
+	for name, text := range map[string]string{"harbor/pkg/ferry.go": code.String(), "harbor/route.md": route.String(), "notes.md": "private\n", "harbor/表/ferries.csv": "ferry,late\nNorth,12\n"} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +145,7 @@ func referringConversation(t *testing.T, cl *client.Client) (workspace, dir stri
 	if err := os.WriteFile(filepath.Join(dir, "map.png"), chart.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	prompt := "The ferry leaves late in `pkg/ferry.go:120-122`, as [the route](route.md#L60) says and [the notes](" + root + "/notes.md) do not\n\n![The harbor](map.png)"
+	prompt := "The ferry leaves late in `pkg/ferry.go:120-122`, as [the route](route.md#L60) says and [the notes](" + root + "/notes.md) do not. The times are in `表/ferries.csv`\n\n![The harbor](map.png)"
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Ferry times", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Ferry times"}, InitialPrompt: prompt})
 	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)

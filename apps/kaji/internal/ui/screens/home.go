@@ -76,6 +76,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 							})
 						},
 					},
+					workspace.AttachmentUndoKey(focused.Get, h.Undo()),
 					large.Escape(focused.Get),
 					chat.Composer{
 						TestID:             "home-dispatch",
@@ -100,7 +101,10 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 									if p := core.Untracked(cx, h.Project); p != nil {
 										cwd = p.Path
 									}
-									return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { h.MarkUp(item()) }, func() { h.RemoveAttachment(item()) })
+									return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { h.MarkUp(item()) }, func() {
+										h.RemoveAttachment(item())
+										ref.Focus()
+									})
 								}),
 								workspace.UploadChips(app, h.Uploads))
 						},

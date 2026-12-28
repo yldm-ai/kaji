@@ -3,6 +3,7 @@
 package state
 
 import (
+	"cmp"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -108,6 +109,15 @@ func TestAPhoneOpensTheFleetThroughOneComputer(t *testing.T) {
 			t.Errorf("the phone has %+v there", access)
 		}
 		app.WaitUntil(30*time.Second, whole)
+		// The list of computers holds the fleet from everywhere, each computer once.
+		app.WaitUntil(30*time.Second, func() bool {
+			servers := map[string]bool{}
+			all := core.Untracked(phone.Scope, phone.Computers)
+			for _, h := range all {
+				servers[cmp.Or(h.ServerID, h.ID)] = true
+			}
+			return len(all) == 3 && servers[entry.ServerID()] && servers[others[0]] && servers[others[1]] && len(core.Untracked(phone.Scope, phone.Nodes.List)) == 3
+		})
 	}
 	if len(phone.Hosts.GetUntracked()) != 1 || phone.lastHost.GetUntracked() != saved {
 		t.Errorf("the phone saved %+v", phone.Hosts.GetUntracked())

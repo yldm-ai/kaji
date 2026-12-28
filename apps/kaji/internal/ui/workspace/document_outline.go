@@ -15,8 +15,8 @@ const (
 	// outlineMinHeadings is how many headings make a document long enough for an outline.
 	outlineMinHeadings = 3
 	outlineWidth       = core.Points(200)
-	// outlineMinPane is the narrowest pane with room for the outline beside the document.
-	outlineMinPane = core.Points(620)
+	// outlineMinPane is the narrowest pane with room for the outline beside the document. Half of a window of 1840 points, with the files and the tool rail open, is 613.
+	outlineMinPane = core.Points(600)
 	// outlineReach is how far below the top of the view a heading may be to count as the one being read.
 	outlineReach = core.Points(24)
 )

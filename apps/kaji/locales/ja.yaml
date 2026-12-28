@@ -186,6 +186,8 @@ repositoryOutsideWorkspace:
   message: "{path} はこのワークスペースのフォルダーの外にあります"
 repositoryNoWorkspace:
   message: "{path} を開いているワークスペースはありません"
+openPathElsewhere:
+  message: "{name} はこのコンピューターにありますが、Kaji は {host} を表示しています"
 paneFiles:
   message: ファイル
 paneNewTab:
@@ -1894,6 +1896,8 @@ visualSaveAs:
   message: "名前を付けて保存…"
 visualUnavailable:
   message: "このビジュアルは利用できなくなりました"
+visualNoBrowser:
+  message: "このコンピューターにはWebページを開くプログラムがありません"
 visualOpenLinkTitle:
   message: "ブラウザーでリンクを開きますか？"
 visualOpenLink:
@@ -9501,6 +9505,8 @@ phonePairingLink:
   message: "ペアリングリンクを貼り付け"
 phoneComputers:
   message: "コンピューター"
+phoneOtherComputers:
+  message: "ほかに{count}台"
 phoneAddComputer:
   message: "コンピューターを追加"
 phoneMoveTitle:

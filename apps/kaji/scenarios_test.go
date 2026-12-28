@@ -307,6 +307,7 @@ func TestKajiMobileAppIconMenu(t *testing.T)              { mobile.MobileAppIcon
 func TestKajiMobileTwoColumns(t *testing.T)               { mobile.MobileTwoColumns(t) }
 func TestKajiMobileChangesMessages(t *testing.T)          { mobile.MobileChangesMessages(t) }
 func TestKajiMobileHostSwitch(t *testing.T)               { mobile.MobileHostSwitch(t) }
+func TestKajiMobileFleetFromHeader(t *testing.T)          { mobile.MobileFleetFromHeader(t) }
 func TestKajiMobileOfflineConversation(t *testing.T)      { mobile.MobileOfflineConversation(t) }
 
 func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }
@@ -447,6 +448,7 @@ func TestKajiExplorerTreeMarksAndMergedFolders(t *testing.T) {
 	workspaces.ExplorerTreeMarksAndMergedFolders(t)
 }
 func TestKajiExplorerDropFiles(t *testing.T)             { workspaces.ExplorerDropFiles(t) }
+func TestKajiOpenPaths(t *testing.T)                     { workspaces.OpenPaths(t) }
 func TestKajiExplorerMoveFiles(t *testing.T)             { workspaces.ExplorerMoveFiles(t) }
 func TestKajiProjectAgent(t *testing.T)                  { workspaces.ProjectAgent(t) }
 func TestKajiExplorerFolders(t *testing.T)               { workspaces.ExplorerFolders(t) }

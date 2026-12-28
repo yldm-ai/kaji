@@ -37,6 +37,11 @@ i18n:
 
 url_schemes: [kaji, paseo]
 
+# A folder may be dropped on the app's icon and opened with the app. Kaji does not offer itself for files: only one inside a project can open.
+file_types:
+  - name: Project Folder
+    folders: true
+
 commands:
   - name: kaji-cli
     package: github.com/yldm-ai/kaji/apps/cli

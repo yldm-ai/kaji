@@ -23,7 +23,7 @@ A project icon was read first and its path checked afterwards, with the same gap
 ## Consequences
 
 - Each such read opens the registered folder once more, and only for sessions that may not write.
-- **Listings, watches and the text search still go by the path**: `file.list`, `file.subscribe` and the manifest of a sync can give the names, sizes and hashes behind such a link. `file.content_search` can give the lines that match, because it opens the files that it found by their path.
+- Listings, watches, the manifest of a sync and the text search follow in [the next note](2026-12-28-a-viewer-lists-the-folder-that-was-checked.md).
 - **Requests that git answers stay as they are, which is a known limit.** Git takes the path of a folder and not a folder that is held open, and macOS has no way to hand one over. To mislead git, the folder of the workspace itself has to be replaced between the check and the start of git, not a file in it: git stores a link as a link and does not read what is behind it.
 
 ## Verification

@@ -140,7 +140,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 										Children: []core.Node{motion.Action{
 											TestID:  "reply-file-" + path,
 											Text:    path,
-											Icon:    lucide.FileCode,
+											Icon:    FileLinkIcon(path),
 											Variant: ui.ButtonOutline,
 											Size:    ui.SizeSmall,
 											OnPress: func() { app.OpenFileReference(core.Untracked(cx, reference)) },

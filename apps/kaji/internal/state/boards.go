@@ -697,20 +697,52 @@ func (b *BoardsState) RunInChat(card protocol.BoardCard) {
 	})
 }
 
-// AttachFiles copies files to the shown project's computer, where the session of a card reads them, as the start page does. done runs on the graph goroutine for each one in the order of paths, with false when it could not be copied.
-func (b *BoardsState) AttachFiles(paths []string, done func(att protocol.SessionAttachment, ok bool)) {
+// CardFile is a file for a card: at Path on this computer, or as Data that was pasted.
+type CardFile struct {
+	Path, Name, MIME string
+	Data             []byte
+}
+
+// CardFilesAt are the files that the file: URLs of a drop or a paste name. A folder is none.
+func CardFilesAt(uris []string) []CardFile {
+	var files []CardFile
+	for _, uri := range uris {
+		if f, err := core.FileFromURL(uri); err == nil && f.Path != "" {
+			files = append(files, CardFile{Path: f.Path})
+		}
+	}
+	return files
+}
+
+// PastedCardFiles are the pictures and files of a paste.
+func PastedCardFiles(p core.PasteEvent) []CardFile {
+	var files []CardFile
+	for _, f := range p.Files {
+		if len(f.Data) > 0 {
+			files = append(files, CardFile{Name: pastedFileName(f), MIME: f.MIME, Data: slices.Clone(f.Data)})
+		}
+	}
+	return append(files, CardFilesAt(p.URIs)...)
+}
+
+// AttachFiles copies files to the shown project's computer, where the session of a card reads them, as the start page does. done runs on the graph goroutine for each one in the order of files, with false when it could not be copied.
+func (b *BoardsState) AttachFiles(files []CardFile, done func(att protocol.SessionAttachment, ok bool)) {
 	projectID := core.Untracked(b.app.Scope, b.CurrentProjectID)
 	projects, host := b.app.Projects.GetUntracked(), b.app.ActiveHostID.GetUntracked()
 	i := slices.IndexFunc(projects, func(p protocol.Project) bool { return p.ID == projectID })
 	var copies []func()
-	for _, path := range paths {
-		if i < 0 || path == "" || !b.app.checkUploadSize(path) {
+	for _, f := range files {
+		if i < 0 || f.Path == "" && len(f.Data) == 0 || f.Path != "" && !b.app.checkUploadSize(f.Path) {
 			done(protocol.SessionAttachment{}, false)
 			continue
 		}
-		send, attachment := b.app.projectUpload(host, projects[i], filepath.Base(path), cmp.Or(mime.TypeByExtension(filepath.Ext(path)), "application/octet-stream"))
+		name := cmp.Or(f.Name, filepath.Base(f.Path))
+		send, attachment := b.app.projectUpload(host, projects[i], name, cmp.Or(f.MIME, mime.TypeByExtension(filepath.Ext(name)), "application/octet-stream"))
 		copies = append(copies, func() {
-			data, err := os.ReadFile(path)
+			data, err := f.Data, error(nil)
+			if f.Path != "" {
+				data, err = os.ReadFile(f.Path)
+			}
 			if err == nil {
 				err = send(data)
 			}

@@ -196,6 +196,8 @@ repositoryOutsideWorkspace:
   message: "{path} is outside this workspace's folder"
 repositoryNoWorkspace:
   message: "No workspace is open for {path}"
+openPathElsewhere:
+  message: "{name} is on this computer, but Kaji shows {host}"
 paneFiles:
   message: Files
 paneNewTab:
@@ -1940,6 +1942,8 @@ visualSaveAs:
   message: "Save as…"
 visualUnavailable:
   message: "This visual is no longer available"
+visualNoBrowser:
+  message: "No program on this computer opens web pages"
 visualOpenLinkTitle:
   message: "Open link in your browser?"
 visualOpenLink:
@@ -9736,6 +9740,8 @@ phonePairingLink:
   message: "Paste a pairing link"
 phoneComputers:
   message: "Computers"
+phoneOtherComputers:
+  message: "{count, plural, one {# other computer} other {# other computers}}"
 phoneAddComputer:
   message: "Add computer"
 phoneMoveTitle:

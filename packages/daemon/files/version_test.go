@@ -4,6 +4,7 @@ package files
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -395,6 +396,54 @@ func TestObserverPollsWhenDirectoryMissing(t *testing.T) {
 	rec.waitFor(t, func(v protocol.FileVersion) bool { return v.Status == protocol.FileVersionReady && v.Size == 6 })
 	if _, _, err := obs.Subscribe(root, "../outside", rec.add); err == nil {
 		t.Fatal("subscribed outside the workspace")
+	}
+}
+
+func TestObserverFollowsLinks(t *testing.T) {
+	root, elsewhere := t.TempDir(), t.TempDir()
+	svc := NewService()
+	defer svc.Close()
+	obs := svc.Observer()
+	obs.pollInterval = 50 * time.Millisecond
+	real := filepath.Join(elsewhere, "real.txt")
+	writeFile(t, real, "1")
+	replace := func(name string, make func(tmp string) error) {
+		t.Helper()
+		path := filepath.Join(root, name)
+		if err := errors.Join(make(path+".tmp"), os.Rename(path+".tmp", path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(tmp string) error { return os.Symlink(real, tmp) }
+	watch := func(name string) *versionRecorder {
+		t.Helper()
+		rec := &versionRecorder{}
+		_, unsub, err := obs.Subscribe(root, name, rec.add)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(unsub)
+		return rec
+	}
+	size := func(n int64) func(protocol.FileVersion) bool {
+		return func(v protocol.FileVersion) bool { return v.Status == protocol.FileVersionReady && v.Size == n }
+	}
+	replace("linked.txt", link)
+	writeFile(t, filepath.Join(root, "later.txt"), "a file")
+	linked, later := watch("linked.txt"), watch("later.txt")
+
+	writeFile(t, real, "22")
+	linked.waitFor(t, size(2))
+	replace("later.txt", link)
+	later.waitFor(t, size(2))
+	writeFile(t, real, "333")
+	linked.waitFor(t, size(3))
+	later.waitFor(t, size(3))
+	for name, rec := range map[string]*versionRecorder{"linked.txt": linked, "later.txt": later} {
+		replace(name, func(tmp string) error { return os.WriteFile(tmp, []byte("back"), 0o600) })
+		rec.waitFor(t, size(4))
+		writeFile(t, filepath.Join(root, name), "and on")
+		rec.waitFor(t, size(6))
 	}
 }
 

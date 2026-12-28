@@ -20,7 +20,7 @@ const (
 	observerPollInterval = 5 * time.Second
 )
 
-// Observer watches individual workspace files (Paseo FileObserver): it watches each observed file's parent directory, re-stats the file after a short debounce when an event names it, and notifies listeners only when the file's version fingerprint changes. Files whose directory cannot be watched fall back to polling.
+// Observer watches individual workspace files (Paseo FileObserver): it watches each observed file's parent directory, re-stats the file after a short debounce when an event names it, and notifies listeners only when the file's version fingerprint changes. Files whose directory cannot be watched fall back to polling, and links are polled as well.
 type Observer struct {
 	svc          *Service
 	debounce     time.Duration
@@ -132,6 +132,7 @@ func (o *Observer) Count() int {
 }
 
 func (o *Observer) startWatchingLocked(obs *observedFile) {
+	o.pollLinkLocked(obs)
 	dir := filepath.Dir(obs.target)
 	if o.watcher != nil && !WatchOpensDatabase(dir) {
 		if o.dirs[dir] > 0 {
@@ -148,6 +149,13 @@ func (o *Observer) startWatchingLocked(obs *observedFile) {
 		}
 	}
 	o.startPollingLocked(obs)
+}
+
+// pollLinkLocked polls a link beside the watch of its directory, which tells nothing about a change of the file it leads to, and on macOS not even that a file has taken its place.
+func (o *Observer) pollLinkLocked(obs *observedFile) {
+	if info, err := os.Lstat(obs.target); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		o.startPollingLocked(obs)
+	}
 }
 
 func (o *Observer) startPollingLocked(obs *observedFile) {
@@ -291,6 +299,7 @@ func (o *Observer) restat(obs *observedFile) {
 		o.mu.Unlock()
 		return
 	}
+	o.pollLinkLocked(obs)
 	obs.fingerprint = fp
 	listeners := make([]func(protocol.FileVersion), 0, len(obs.listeners))
 	for _, l := range obs.listeners {
