@@ -51,7 +51,7 @@ func LiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	app.WaitFor("id:workspace-mirror-bar", 10*time.Second)
 	app.WaitFor("text:Mirroring from Build Server · live", 30*time.Second)
 	waitForFile(t, filepath.Join(seed.Checkout, "retry.go"), "package billing\n\nfunc Retry() {}\n")
-	app.WaitFor("text:kaji-mirror/feature/retry-invoices", 15*time.Second)
+	app.WaitFor("id:btn-branch-switcher >> text:kaji-mirror/feature/retry-invoices", 15*time.Second)
 	app.WaitFor("id:workspace-mirror-pause", 3*time.Second)
 	app.Settle()
 	app.Screenshot("live-workspace-mirror/bar-live")

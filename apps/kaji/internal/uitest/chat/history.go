@@ -507,7 +507,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	waitComposer("")
 	app.Settle()
 	app.Screenshot("chat-ux/07-new-session-draft")
-	app.Press("text:Inspect the demo")
+	app.Press("id:sidebar-quick-" + demoSessionID)
 	app.WaitFor("id:chat-more", 3*time.Second)
 	waitComposer("draft for the demo agent")
 	app.Settle()
