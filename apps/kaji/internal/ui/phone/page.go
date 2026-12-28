@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/portraits"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -336,13 +337,23 @@ func Online(app *state.AppState) bool { return app.ConnStatus.Get() == "connecte
 
 // OfflineBar says that the host does not answer and since when, and dials it again. What the page showed last stays readable under it.
 func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
+	return OfflineBarOf(cx, app, app.PhoneCopy.ListAt)
+}
+
+// OfflineBarOf is OfflineBar of a page whose content the phone kept at the time that at returns, zero for what the host sent since the app started. It stays until the host has sent that content anew.
+func OfflineBarOf(cx *core.Scope, app *state.AppState, at func() time.Time) core.Node {
 	colors := ColorsOf(cx)
-	return core.Show{When: func() bool { return !Online(app) }, Then: func(cx *core.Scope) core.Node {
+	dialing := func() bool { return app.ConnStatus.Get() == "connecting" || Online(app) }
+	return core.Show{When: func() bool { return !Online(app) || !at().IsZero() }, Then: func(cx *core.Scope) core.Node {
 		now := usageview.MinuteClock(cx)
 		return core.View{TestID: "phone-offline", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(52), Margin: core.Edges{Left: DeckInset, Right: DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{
 			theme.Icon(lucide.WifiOff, 19, colors.Muted),
 			Label(func() string {
+				now.Get()
+				kept := at()
 				switch lost := app.LostAt.Get(); {
+				case !kept.IsZero() && !app.ActiveHostNeedsPairing():
+					return locales.EditorOfflineCopy(cx, workspace.OfflineCopyTime(cx, kept, cx.WallTime()))
 				case app.ConnStatus.Get() == "connecting":
 					return locales.PhSettingsConnecting(cx)
 				case app.ActiveHostNeedsPairing():
@@ -354,7 +365,7 @@ func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
 					return lostFor(cx, now.Get().Sub(lost))
 				}
 			}, TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
-			core.Show{When: func() bool { return app.ConnStatus.Get() == "connecting" }, Then: func(*core.Scope) core.Node {
+			core.Show{When: dialing, Then: func(*core.Scope) core.Node {
 				return core.View{Style: core.Style{Padding: core.Symmetric(0, 13)}, Children: []core.Node{ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted}}}
 			}, Else: func(cx *core.Scope) core.Node {
 				return core.Show{When: app.ActiveHostNeedsPairing, Then: func(cx *core.Scope) core.Node {

@@ -46,3 +46,29 @@ func TestMaskKeys(t *testing.T) {
 		}
 	}
 }
+
+// TestMaskGrowingText writes texts a letter at a time, as an agent does.
+func TestMaskGrowingText(t *testing.T) {
+	body := strings.Repeat("a1B2c3D4e5", 5)
+	pem := "-----BEGIN PRIVATE KEY-----\n" + body + "\n" + body + "==\n-----END PRIVATE KEY-----"
+	for _, key := range []string{"sk-ant-api03-" + body, "ghp_" + body[:36], "AKIAABCDEFGH12345678", "1234567890:AA" + body[:33], "eyJ" + body[:20] + ".eyJ" + body[:20] + "." + body[:30], pem} {
+		text := "Use KEY=" + key + " and go on。"
+		for n := range len(text) + 1 {
+			got := MaskGrowingText(text[:n])
+			// Six letters of a key say nothing, and are the most that is seen of one.
+			for _, part := range []string{body[:7], "ABCDEFG", "1234567890:AA"} {
+				if strings.Contains(got, part) {
+					t.Fatalf("%q shows %q of the key", got, part)
+				}
+			}
+		}
+		if got, want := MaskGrowingText(text), MaskKeys(text); got != want || got == text {
+			t.Errorf("a whole text: %q, want %q", got, want)
+		}
+	}
+	for _, text := range []string{"", "The class is", "Wait for the end.", "-----BEGIN CERTIFICATE-----\n" + body, "A heading\n-----", "天気", "The word sk- begins"} {
+		if got := MaskGrowingText(text); got != text {
+			t.Errorf("MaskGrowingText(%q) = %q", text, got)
+		}
+	}
+}

@@ -58,6 +58,7 @@ func TestKajiSkills(t *testing.T) {
 	writeSkill(t, filepath.Join(repo, ".agents", "skills"), "build", "of the repository")
 	shared := writeSkill(t, filepath.Join(repo, "shared"), "test", "kept once")
 	writeSkill(t, filepath.Join(home, ".claude", "skills"), "build", "of the user")
+	writeSkill(t, filepath.Join(home, ".claude", "skills"), "off", "switched off")
 	own := writeSkill(t, filepath.Join(home, ".kaji", "skills"), "note", "of Kaji's folder")
 	if err := os.MkdirAll(filepath.Join(home, ".agents", "skills", "empty"), 0o755); err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func TestKajiSkills(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, more := kajiSkills(cwd, home, 0)
+	got, more := kajiSkills(cwd, home, 0, []string{"off"})
 	if strings.Join(got, "\n") != strings.Join(want, "\n") || more != "" {
 		t.Fatalf("skills = %q, more %q, want %q", got, more, want)
 	}
@@ -85,11 +86,11 @@ func TestKajiSkills(t *testing.T) {
 	for i := range 40 {
 		writeSkill(t, filepath.Join(many, ".agents", "skills"), fmt.Sprintf("skill-%02d", i), strings.Repeat("x", 100))
 	}
-	all, more := kajiSkills(repo, many, 200_000)
+	all, more := kajiSkills(repo, many, 200_000, nil)
 	if len(all) < 40 || more != "" {
 		t.Fatalf("a large model hears of %d skills, more %q", len(all), more)
 	}
-	few, more := kajiSkills(repo, many, 8_000)
+	few, more := kajiSkills(repo, many, 8_000, nil)
 	if len(few) == 0 || len(few) > 12 || !strings.Contains(more, filepath.Join(many, ".agents", "skills")) {
 		t.Fatalf("a small model hears of %d skills, more %q", len(few), more)
 	}

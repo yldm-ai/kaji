@@ -29,6 +29,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
@@ -1241,8 +1242,8 @@ func foldsNames(dir, child string) (folds, known bool) {
 	return false, false
 }
 
-// ReadSyncFiles reads a set of relative paths from req.Dir as base64 payloads for remote pull sync.
-func (m *Manager) ReadSyncFiles(req protocol.DirSyncReadRequest) ([]protocol.DirSyncFilePayload, error) {
+// ReadSyncFiles reads a set of relative paths from req.Dir, as place finds them, as base64 payloads for remote pull sync.
+func (m *Manager) ReadSyncFiles(req protocol.DirSyncReadRequest, place realpath.Place) ([]protocol.DirSyncFilePayload, error) {
 	root, err := syncRoot(req.Dir)
 	if err != nil {
 		return nil, err
@@ -1253,11 +1254,20 @@ func (m *Manager) ReadSyncFiles(req protocol.DirSyncReadRequest) ([]protocol.Dir
 		if err != nil {
 			return nil, err
 		}
-		fi, err := os.Stat(full)
+		if store.OwnFile(full) {
+			return nil, store.ErrOwnFile
+		}
+		file, err := place(full)
 		if err != nil {
+			return nil, err
+		}
+		fi, err := file.Stat()
+		if err != nil {
+			file.Close()
 			continue
 		}
-		data, err := store.ReadFile(full)
+		data, err := file.ReadFile()
+		file.Close()
 		if err != nil {
 			return nil, err
 		}
@@ -1505,7 +1515,7 @@ func (m *Manager) syncRemoteDirectory(ctx context.Context, req protocol.Director
 		return res, err
 	}
 	return res, transferSync(ctx, pushBatchBytes, toSend, toDelete, func(_ context.Context, paths []string) ([]protocol.DirSyncFilePayload, error) {
-		return m.ReadSyncFiles(protocol.DirSyncReadRequest{Dir: req.SourceDir, Paths: paths})
+		return m.ReadSyncFiles(protocol.DirSyncReadRequest{Dir: req.SourceDir, Paths: paths}, realpath.Plain)
 	}, func(ctx context.Context, batch protocol.DirSyncApplyRequest) error {
 		batch.Dir = req.TargetDir
 		_, err := remoteCli.DirSyncApply(ctx, batch)

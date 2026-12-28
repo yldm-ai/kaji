@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// tailnetEntry lets paired devices in at the Tailscale addresses of this computer while the daemon itself listens on the loopback interface only, which is the default. The user turns it on with tailnet_entry in config.yaml. It takes the connections that are encrypted to the daemon's key and nothing else.
+// tailnetEntry lets paired devices in at the Tailscale addresses of this computer while the daemon itself listens on the loopback interface only, which is the default. The user turns it off with tailnet_entry: false in config.yaml. It takes the connections that are encrypted to the daemon's key and nothing else.
 //
 // Note: what else was weighed is in .agents/notes/implemented/bug-fix/2026-12-28-tailscale-works-off-wifi.md.
 type tailnetEntry struct {
@@ -120,7 +120,7 @@ func (e *tailnetEntry) sync() {
 }
 
 func (e *tailnetEntry) wanted() []string {
-	if !e.d.cfgMgr.Config().TailnetEntry || e.d.opts.StudioPractice {
+	if !e.d.cfgMgr.Config().TailnetEntryOn() || e.d.opts.StudioPractice {
 		return nil
 	}
 	if t := e.d.opts.Fleet; t != nil && t.EntryListen != nil {

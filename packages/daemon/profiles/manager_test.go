@@ -98,6 +98,13 @@ func TestDiscoverSkillsPrecedence(t *testing.T) {
 	if s, ok := byID["workspace:shared"]; !ok || s.Description != "from agents" {
 		t.Fatalf("workspace .agents/skills must win over .claude/skills: %+v", s)
 	}
+	if got := (&Manager{}).SkillNames(ws, []string{"user-only", "gone"}); strings.Join(got, "|") != "user-only|gone" && strings.Join(got, "|") != "user-only|gone|"+byID["user:user-only"].Name {
+		t.Errorf("names of skills that are off = %q", got)
+	}
+	writeSkill(filepath.Join(home, ".claude", "skills"), "pdf-tools", "---\nname: pdf\n---\nbody")
+	if got := (&Manager{}).SkillNames(ws, []string{"pdf-tools"}); strings.Join(got, "|") != "pdf-tools|pdf" {
+		t.Errorf("names of a skill that is off = %q", got)
+	}
 	if got := strings.Join(byID["workspace:shared"].Agents, " "); got != "codex gemini opencode copilot pi omp kaji claude" {
 		t.Fatalf("a skill in both folders is read by %q", got)
 	}

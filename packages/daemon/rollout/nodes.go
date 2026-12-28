@@ -29,8 +29,8 @@ const (
 type Node interface {
 	ID() string
 	Name() string
-	// Roll brings the build to the node and rolls it in. It can be repeated: a node that has the build reports Current, and one where it failed reports Failed again unless retry is set.
-	Roll(ctx context.Context, b Build, retry bool) Result
+	// Roll brings the build to the node and rolls it in. It can be repeated: a node that has the build reports Current, and one where it failed reports Failed again unless retry is set. With watch, a node that runs the build already is watched like one that just got it.
+	Roll(ctx context.Context, b Build, retry, watch bool) Result
 }
 
 // NodeOptions are the settings all nodes share.
@@ -75,7 +75,7 @@ type localNode struct{ opts NodeOptions }
 func (localNode) ID() string   { return "local" }
 func (localNode) Name() string { return "this computer" }
 
-func (n localNode) Roll(ctx context.Context, b Build, retry bool) Result {
+func (n localNode) Roll(ctx context.Context, b Build, retry, watch bool) Result {
 	bin, ok := b.Binaries[hostPlatform]
 	if !ok {
 		return Result{Outcome: Skipped, Detail: "no build for " + hostPlatform}
@@ -86,7 +86,7 @@ func (n localNode) Roll(ctx context.Context, b Build, retry bool) Result {
 	}
 	ctx, cancel := context.WithTimeout(ctx, nodeTimeout)
 	defer cancel()
-	return Apply(ctx, ApplyOptions{Home: n.opts.Home, Binary: path, Version: b.Version, SHA256: bin.SHA256, Commit: b.Commit, Soak: n.opts.Soak, ReplacePinned: n.opts.ReplacePinned, Retry: retry})
+	return Apply(ctx, ApplyOptions{Home: n.opts.Home, Binary: path, Version: b.Version, SHA256: bin.SHA256, Commit: b.Commit, Soak: n.opts.Soak, ReplacePinned: n.opts.ReplacePinned, Retry: retry, Watch: watch})
 }
 
 type sshNode struct {
@@ -100,7 +100,7 @@ type sshNode struct {
 func (n sshNode) ID() string   { return n.host.ID }
 func (n sshNode) Name() string { return n.host.Name }
 
-func (n sshNode) Roll(ctx context.Context, b Build, retry bool) Result {
+func (n sshNode) Roll(ctx context.Context, b Build, retry, watch bool) Result {
 	if n.skip != "" {
 		return Result{Outcome: Skipped, Detail: n.skip}
 	}
@@ -130,6 +130,9 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry bool) Result {
 	}
 	if retry {
 		args = append(args, "--retry")
+	}
+	if watch {
+		args = append(args, "--watch")
 	}
 	var link sshtunnel.Link
 	if n.opts.Target != nil {

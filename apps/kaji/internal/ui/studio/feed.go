@@ -67,7 +67,17 @@ func (s *officeScene) separateDisplays(scene *scenemodel.Built) []*scenemodel.Dr
 				continue
 			}
 			switch tex.Name {
-			case "studio-engineering", "studio-security", "studio-ops", "studio-data", "studio-build", "studio-wall0", "studio-support", "studio-product", "studio-launch", "studio-meeting", "studio-milestones", "studio-review":
+			case "studio-engineering", "studio-security", "studio-ops", "studio-data", "studio-build", "studio-support", "studio-product", "studio-launch", "studio-meeting", "studio-milestones", "studio-review":
+			case "studio-wall0":
+				// The lounge arcade shares studio-wall0 with room status walls; keep it in base so lounge has no live feed and studio-wall0 stays GPU-resident after DropUploadedData.
+				if room == "lounge" {
+					continue
+				}
+			case "studio-design":
+				// In game studios, launch screens share studio-design; separate only launch so design monitors stay in base and keep studio-design GPU-resident.
+				if room != "launch" {
+					continue
+				}
 			default:
 				continue
 			}
