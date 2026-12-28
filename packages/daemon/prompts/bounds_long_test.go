@@ -20,16 +20,21 @@ func TestALongValueIsNotWrittenOver(t *testing.T) {
 		"a field beside helpers":     "{{#with b}}{{/with}}" + strings.Repeat("{{a}}", uses),
 		"a variable beside helpers":  "{{#with b}}{{/with}}" + strings.Repeat("{{branch}}", uses),
 		"a value with a wide middle": strings.Repeat("{{b}}", uses),
+		"a value after wide space":   strings.Repeat("{{selection}}", uses),
+		"a value before wide space":  "{{#with b}}{{/with}}" + strings.Repeat("{{workspace}}", uses),
 	} {
 		p := protocol.SavedPrompt{Name: "p", Body: body, Fields: []protocol.PromptField{{Name: "a"}, {Name: "b"}}}
-		values := map[string]string{"a": long, "b": "x" + strings.Repeat(" ", len(long)) + "x"}
+		space := strings.Repeat(" ", len(long))
+		values := map[string]string{"a": long, "b": "x" + space + "x"}
+		// Only fields lose the space around them before.
+		vars := map[string]string{protocol.PromptVarBranch: long, protocol.PromptVarSelection: space + "x", protocol.PromptVarWorkspace: "x" + space}
 		// Reading the template takes memory of its own, so it is read before.
 		if _, err := Render(p, nil, nil); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		out, err := Render(p, values, map[string]string{protocol.PromptVarBranch: long})
+		out, err := Render(p, values, vars)
 		runtime.ReadMemStats(&after)
 		if err == nil || !strings.Contains(err.Error(), "more than 10000 characters") {
 			t.Errorf("%s: renders %d characters, error %v", name, len(out), err)
@@ -51,9 +56,11 @@ func TestALongValueThatIsOnlyAskedFor(t *testing.T) {
 		{"{{#with b}}{{/with}}{{#if a}}yes{{/if}}", strings.Repeat("x", 1<<20), "yes"},
 		{"{{a}}", most, most},
 		{"{{#with b}}{{/with}}{{a}}", most, most},
+		{"{{selection}}", strings.Repeat(" ", 1<<20) + "x", "x"},
+		{"{{#with b}}{{/with}}{{selection}}", "x" + strings.Repeat("\n", 1<<20), "x"},
 	} {
 		p := protocol.SavedPrompt{Name: "p", Body: c.body, Fields: []protocol.PromptField{{Name: "a"}, {Name: "b"}}}
-		if got, err := Render(p, map[string]string{"a": c.value}, nil); err != nil || got != c.want {
+		if got, err := Render(p, map[string]string{"a": c.value}, map[string]string{protocol.PromptVarSelection: c.value}); err != nil || got != c.want {
 			t.Errorf("%s renders %d characters, error %v", c.body, len(got), err)
 		}
 	}
