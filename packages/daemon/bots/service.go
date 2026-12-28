@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -73,7 +74,8 @@ type Service struct {
 	studio        sync.WaitGroup
 	reportWake    chan struct{}
 	practiceStart chan func(error)
-	lastReport    string // Owned by the background scheduler.
+	appLanguage   atomic.Pointer[string] // of the app that connected last, nil until one did
+	lastReport    string                 // Owned by the background scheduler.
 	studioMu      sync.Mutex
 	suggestionMu  sync.Mutex
 	accountMu     sync.Mutex
@@ -238,10 +240,10 @@ func (s *Service) runPeriodicChecks(ctx context.Context, now time.Time) {
 		if b.Paused {
 			continue
 		}
-		if b.LookAroundEnabled && b.LookAroundHours > 0 && isWeekdayWorkHour(now) {
+		if b.LookAroundEnabled && b.LookAroundHours > 0 && isWeekdayWorkHour(now) && (s.deps.Sessions == nil || s.deps.Sessions.AutomationsStoppedUntil().IsZero()) {
 			due := b.LastLookAroundAt == nil || now.Sub(*b.LastLookAroundAt) >= time.Duration(b.LookAroundHours)*time.Hour
 			if due {
-				_, _ = s.RunLookAround(ctx, b.ID)
+				_, _ = s.runLookAround(ctx, b.ID, time.Now().UTC(), protocol.AutomationByBot)
 			}
 		}
 		if b.MemoryUpkeep != "" && b.MemoryUpkeep != protocol.BotMemoryUpkeepOff {
@@ -881,6 +883,11 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		}
 		sysPrompt += "\n\n" + chatFilesPrompt(outside.service, setup.folder()) + setup.instructions()
 	}
+	// What somebody outside asks, or an event sends, is work that the bot takes up without the user.
+	automation := req.Automation
+	if automation == "" && (outside != nil || req.UntrustedInput) {
+		automation = protocol.AutomationByBot
+	}
 	work, err := s.workContext(b, req)
 	if err != nil {
 		return protocol.BotChatResponse{}, err
@@ -917,6 +924,7 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 				Text:               turnPrompt,
 				ActiveTurnBehavior: "queue",
 				SentFor:            req.SentFor,
+				Automation:         automation,
 			})
 			if sendErr == nil {
 				ag = sent
@@ -950,6 +958,9 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		}
 		if req.ItemID != "" {
 			labels["kaji.bot_item_id"] = req.ItemID
+		}
+		if automation != protocol.AutomationByHand {
+			labels[protocol.LabelAutomation] = automation
 		}
 		firstPrompt := turnPrompt
 		if outside != nil {
@@ -997,7 +1008,7 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 
 // MessageBot lets one bot (typically the Primary Bot) delegate a task or ask another bot directly,
 // optionally waiting for the target bot's reply.
-func (s *Service) MessageBot(ctx context.Context, callerBotID, targetIDOrHandle, prompt string, newChat, wait bool) (protocol.BotChatResponse, string, error) {
+func (s *Service) MessageBot(ctx context.Context, callerBotID, callerSessionID, targetIDOrHandle, prompt string, newChat, wait bool) (protocol.BotChatResponse, string, error) {
 	target, err := s.GetBot(targetIDOrHandle)
 	if err != nil {
 		return protocol.BotChatResponse{}, "", err
@@ -1014,11 +1025,12 @@ func (s *Service) MessageBot(ctx context.Context, callerBotID, targetIDOrHandle,
 		}
 	}
 	res, err := s.Chat(ctx, protocol.BotChatRequest{
-		BotID:   target.ID,
-		Prompt:  prompt,
-		NewChat: newChat,
-		Source:  source,
-		AskedBy: askedBy,
+		BotID:      target.ID,
+		Prompt:     prompt,
+		NewChat:    newChat,
+		Source:     source,
+		AskedBy:    askedBy,
+		Automation: s.automationOf(callerSessionID),
 	})
 	if err != nil {
 		return protocol.BotChatResponse{}, "", err
@@ -1033,6 +1045,15 @@ func (s *Service) MessageBot(ctx context.Context, callerBotID, targetIDOrHandle,
 		return res, "", nil
 	}
 	return res, strings.TrimSpace(waitRes.LastMessage), nil
+}
+
+// automationOf is the automation that a session works for now, empty when it works for the user.
+func (s *Service) automationOf(sessionID string) string {
+	if s.deps.Sessions == nil || sessionID == "" {
+		return ""
+	}
+	snap, _ := s.deps.Sessions.Get(sessionID)
+	return snap.Labels[protocol.LabelAutomation]
 }
 
 // SpawnWorker delegates code changes from a bot into an isolated git worktree workspace and worker session.
@@ -1506,7 +1527,7 @@ func (s *Service) addSuggestionDedup(botID string, sug protocol.BotSuggestion, s
 // RunLookAround performs a read-only inspection pass combining fast workspace/item
 // checks with an ephemeral read-only (plan mode, kaji.bot_role=look_around) LLM scan.
 func (s *Service) RunLookAround(ctx context.Context, idOrHandle string) (protocol.BotLookAroundResult, error) {
-	return s.runLookAround(ctx, idOrHandle, time.Now().UTC())
+	return s.runLookAround(ctx, idOrHandle, time.Now().UTC(), "")
 }
 
 // appendLowerASCII appends s lowercased into dst if s is pure ASCII; otherwise returns (nil, false).
@@ -1541,7 +1562,7 @@ func hasSeenPrefixedNumberTitle(seen map[string]struct{}, lowerPrefix string, nu
 	return exists
 }
 
-func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time.Time) (protocol.BotLookAroundResult, error) {
+func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time.Time, automation string) (protocol.BotLookAroundResult, error) {
 	if !s.botsEnabled() {
 		return protocol.BotLookAroundResult{}, errors.New("bots are disabled")
 	}
@@ -1691,7 +1712,7 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 	var scanSessionID string
 	ranLLM := false
 	if needBeforeIDs {
-		scanSessionID = s.runLLMLookAround(ctx, b)
+		scanSessionID = s.runLLMLookAround(ctx, b, automation)
 		ranLLM = true
 	}
 
@@ -1731,7 +1752,7 @@ func (s *Service) runLookAround(ctx context.Context, idOrHandle string, now time
 	}, nil
 }
 
-func (s *Service) runLLMLookAround(ctx context.Context, b protocol.Bot) string {
+func (s *Service) runLLMLookAround(ctx context.Context, b protocol.Bot, automation string) string {
 	snap, err := ReadMemorySnapshot(b.ID, b.Dir)
 	if err != nil {
 		return ""
@@ -1827,6 +1848,8 @@ func (s *Service) runLLMLookAround(ctx context.Context, b protocol.Bot) string {
 				"kaji.bot_id":     b.ID,
 				"kaji.bot_handle": b.Handle,
 				"kaji.bot_role":   "look_around",
+
+				protocol.LabelAutomation: automation,
 			},
 		},
 		Prompt: pb.String(),

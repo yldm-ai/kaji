@@ -335,6 +335,7 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 			SessionID: req.SessionID,
 			Kind:      "question",
 			Title:     "Claude needs your input",
+			Open:      true,
 			Questions: answeredApart(items),
 		})
 		if err != nil {

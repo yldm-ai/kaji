@@ -78,6 +78,8 @@ type BoardAutoRun struct {
 	Since *time.Time `json:"since,omitempty"`
 	// Stopped means that the last cards failed one after the other, so auto-run starts no more until the user starts one, or sets auto-run again. The daemon derives it as it sends the board.
 	Stopped bool `json:"stopped,omitempty"`
+	// BudgetUntil is when auto-run goes on after the budget of the day for automations was used up. The daemon derives it as it sends the board.
+	BudgetUntil *time.Time `json:"budgetUntil,omitempty"`
 }
 
 // EffectiveConcurrency is Concurrency within its bounds, DefaultBoardAutoRunConcurrency when unset.
@@ -295,6 +297,8 @@ type BoardCardStartRequest struct {
 	CardID    string `json:"cardId"`
 	SessionID string `json:"sessionId,omitempty"`
 	Send      bool   `json:"send,omitempty"`
+	// Auto marks a card that auto-run starts. The daemon sets it, never the client.
+	Auto bool `json:"-"`
 	// Mode is set by the daemon, never the client: the mode a supervised caller's ceiling pins the new session to, over the card's and board's.
 	Mode string `json:"-"`
 }

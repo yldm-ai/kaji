@@ -25,6 +25,7 @@ func TestDailyPracticeSchedule(t *testing.T) {
 	}
 	step(today, 0)
 	s.deps.StudioPractice = true
+	s.SetAppLanguage("en")
 	day := step(today, len(protocol.StudioCycle))
 	step(today, len(protocol.StudioCycle))
 	tomorrow := today.Add(16 * time.Hour)
@@ -66,6 +67,7 @@ func TestDailyPracticeSchedule(t *testing.T) {
 func TestDailyPracticePreservesApproval(t *testing.T) {
 	s, _ := newTestBotsService(t)
 	s.deps.StudioPractice = true
+	s.SetAppLanguage("en")
 	now := time.Now()
 	if err := s.practiceStep(now); err != nil {
 		t.Fatal(err)
@@ -108,4 +110,59 @@ func TestDailyPracticePreservesApproval(t *testing.T) {
 		return
 	}
 	t.Fatal("release stage missing")
+}
+
+// A company without a work language rehearses in the language of the app that connected last, and the first rehearsal waits for one to connect.
+func TestPracticeSpeaksTheLanguageOfTheApp(t *testing.T) {
+	s, _ := newTestBotsService(t)
+	s.deps.StudioPractice = true
+	now := time.Date(2026, 12, 20, 18, 0, 0, 0, time.Local)
+	open := func(language string) {
+		t.Helper()
+		if err := s.practiceStep(now); err != nil {
+			t.Fatal(err)
+		}
+		list, err := s.ListItems(protocol.BotItemListRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if language == "" {
+			if len(list) != 0 {
+				t.Fatalf("%d orders before an app connected", len(list))
+			}
+			return
+		}
+		brief, objective := practiceScript(protocol.StudioProfile{Kind: protocol.StudioKindGame, Language: language}, now.YearDay())
+		if len(list) != len(protocol.StudioCycle) {
+			t.Fatalf("%s: %d orders", language, len(list))
+		}
+		for _, it := range list {
+			if it.Title != brief || it.Studio.Language != language {
+				t.Fatalf("%s: %q in %q, want %q", language, it.Title, it.Studio.Language, brief)
+			}
+			if m := it.Studio.Mandate; m != nil && m.Objective != objective {
+				t.Fatalf("%s: objective %q", language, m.Objective)
+			}
+			it.Status, it.Studio.Phase = protocol.BotItemClosed, "review"
+			if _, err := s.deps.Store.SaveBotItem(it); err != nil {
+				t.Fatal(err)
+			}
+		}
+		now = now.AddDate(0, 0, 1)
+	}
+	open("")
+	s.SetAppLanguage("ja")
+	open("ja")
+	s.SetAppLanguage("zh-Hans")
+	open("zh-Hans")
+	// After a restart, before an app is back.
+	s.appLanguage.Store(nil)
+	open("zh-Hans")
+	// An app from before it said its language, and one in a language there is no rehearsal in.
+	s.SetAppLanguage("")
+	open("en")
+	s.SetAppLanguage("fr")
+	open("en")
+	setProfile(t, s, func(p *protocol.StudioProfile) { p.Language = "ja" })
+	open("ja")
 }

@@ -48,7 +48,7 @@ func TestCloudSpendKeepsWhatDestroyedNodesCost(t *testing.T) {
 	if len(spans) != 3 || cost["a"] < 0.2099 || cost["a"] > 0.2101 || cost["b"] < 0.999 || cost["b"] > 1.001 {
 		t.Fatalf("spans = %+v, cost = %v", spans, cost)
 	}
-	if spans, err = st.ListCloudSpend(start.Add(4 * time.Hour)); err != nil || len(spans) != 1 || spans[0].NodeID != "b" || spans[0].Provider != "aws" {
+	if spans, err = st.ListCloudSpend(start.Add(4 * time.Hour)); err != nil || len(spans) != 1 || spans[0].NodeID != "b" || spans[0].Account != "aws" {
 		t.Fatalf("later spans = %+v %v", spans, err)
 	}
 }

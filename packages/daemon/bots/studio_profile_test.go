@@ -385,6 +385,7 @@ func TestDailyPracticeOnFewFloors(t *testing.T) {
 func TestPracticeLeadsFollowFloors(t *testing.T) {
 	s, _ := newTestBotsService(t)
 	s.deps.StudioPractice = true
+	s.SetAppLanguage("en")
 	profile := setProfile(t, s, func(p *protocol.StudioProfile) { p.Floors, p.PracticeHour = 1, 0 })
 	day := time.Date(2026, 12, 20, 15, 0, 0, 0, time.Local)
 	closeAll := func() {
@@ -492,6 +493,7 @@ func TestPracticeLeadsFollowFloors(t *testing.T) {
 
 func TestPracticeScripts(t *testing.T) {
 	game := protocol.DefaultStudioProfile()
+	game.Language = "zh-Hans"
 	if brief, objective := practiceScript(game, 0); brief != "新手引导演练 · 从首次进入到完成第一项任务" || objective != "每天完成一次内部协作演练，记录交付、风险和复盘结论。" {
 		t.Fatalf("game practice changed: %q %q", brief, objective)
 	}

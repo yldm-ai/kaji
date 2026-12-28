@@ -67,12 +67,17 @@ func (b *filterBench) check(now time.Time) {
 	b.c.pressureLocked(b.h, cfg, now)
 }
 
-// want compares the events sent since the last call. The sequence tells how many there are, so none has to be waited for in vain.
+// want compares the events sent since the last call. The sequence tells how many there are, so none has to be waited for in vain. What asks for somebody and what else is important go beside the rest, and the more severe of those that wait goes first. So only the order of events of one lane and severity is certain, and that of events about the same condition. The events are returned in that of want.
 func (b *filterBench) want(what string, want ...string) []protocol.HookEvent {
 	b.t.Helper()
 	n := b.c.sender.Sequence()
+	type sent struct {
+		name string
+		ev   protocol.HookEvent
+		at   int
+	}
 	var got []string
-	var evs []protocol.HookEvent
+	lanes := map[string][]sent{}
 	for ; b.sent < n; b.sent++ {
 		select {
 		case ev := <-b.got:
@@ -83,12 +88,40 @@ func (b *filterBench) want(what string, want ...string) []protocol.HookEvent {
 			case ev.Host != nil:
 				s += " " + ev.Host.Level
 			}
-			got, evs = append(got, s), append(evs, ev)
+			lane := "rest " + ev.Severity
+			switch {
+			case ev.Asks():
+				lane = "asking " + ev.Severity
+			case ev.Important():
+				lane = "urgent " + ev.Severity
+			}
+			got, lanes[lane] = append(got, s), append(lanes[lane], sent{s, ev, len(got)})
 		case <-time.After(10 * time.Second):
 			b.t.Fatalf("%s: an event did not arrive after %v", what, got)
 		}
 	}
-	if !slices.Equal(got, want) {
+	var evs []protocol.HookEvent
+	conditions := map[string]int{}
+	for _, name := range want {
+		lane := ""
+		for i, evs := range lanes {
+			if len(evs) > 0 && evs[0].name == name && (lane == "" || evs[0].at < lanes[lane][0].at) {
+				lane = i
+			}
+		}
+		if lane == "" {
+			break
+		}
+		next := lanes[lane][0]
+		evs, lanes[lane] = append(evs, next.ev), lanes[lane][1:]
+		if c := next.ev.Condition(); c != "" {
+			if at, ok := conditions[c]; ok && next.at < at {
+				b.t.Fatalf("%s: events %q, want %q", what, got, want)
+			}
+			conditions[c] = next.at
+		}
+	}
+	if len(got) != len(want) || len(evs) != len(want) {
 		b.t.Fatalf("%s: events %q, want %q", what, got, want)
 	}
 	return evs
@@ -178,7 +211,7 @@ func TestControlCenterLeavesOutWhatIsNoTransition(t *testing.T) {
 	b.state("a", protocol.HookStateNeedsInput, &later)
 	b.want("the next request in the same state")
 	b.state("a", protocol.HookStateDone, nil)
-	if ev := b.want("the end", "session.state a")[0]; ev.State != protocol.HookStateDone {
+	if ev := b.want("the end", "session.state a", "session.resolved a")[0]; ev.State != protocol.HookStateDone {
 		t.Errorf("state %q, want done", ev.State)
 	}
 
@@ -214,7 +247,7 @@ func TestControlCenterEscalatesUnansweredSessions(t *testing.T) {
 	b.want("the next request", "session.stuck a")
 	b.state("a", protocol.HookStateRunning, nil)
 	b.check(next.Add(9 * time.Hour))
-	b.want("an answered session")
+	b.want("an answered session", "session.resolved a")
 
 	b.set("needs_input_after", "30m")
 	b.state("a", protocol.HookStateNeedsInput, &start)

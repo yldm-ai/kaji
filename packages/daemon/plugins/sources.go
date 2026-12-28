@@ -14,7 +14,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -154,10 +156,21 @@ func (m *Manager) stageGit(ctx context.Context, remote, ref, subdir, logID strin
 		_ = os.RemoveAll(staging)
 		return stagedSource{}, err
 	}
-	if _, err := runTool(ctx, staging, "git", "clone", "--quiet", "--", remote, root); err != nil {
+	// The contents of files are fetched as they are checked out, so a plugin in a large repository costs little more than its own folder.
+	if _, err := runTool(ctx, staging, "git", "clone", "--quiet", "--filter=blob:none", "--no-checkout", "--", remote, root); err != nil {
 		return fail(err)
 	}
-	if ref != "" {
+	narrow := false
+	if subdir != "" && !strings.HasPrefix(subdir, "-") {
+		// An older git has everything checked out instead.
+		_, err := runTool(ctx, root, "git", "sparse-checkout", "set", "--cone", subdir)
+		narrow = err == nil
+	}
+	if ref == "" {
+		if _, err := runTool(ctx, root, "git", "reset", "--quiet", "--hard"); err != nil {
+			return fail(err)
+		}
+	} else {
 		if err := checkoutRef(ctx, root, ref); err != nil {
 			return fail(err)
 		}
@@ -166,7 +179,26 @@ func (m *Manager) stageGit(ctx context.Context, remote, ref, subdir, logID strin
 	if err != nil {
 		return fail(err)
 	}
+	if narrow {
+		// A plugin that runs something may use what is beside its folder.
+		dir := filepath.Join(root, filepath.FromSlash(subdir))
+		if manifest, err := loadManifest(dir); err != nil || !onlyText(dir, manifest) {
+			if _, err := runTool(ctx, root, "git", "sparse-checkout", "disable"); err != nil {
+				return fail(err)
+			}
+		}
+	}
 	return m.finishStage(ctx, staging, root, subdir, rev, logID, fail)
+}
+
+// onlyText reports whether nothing of a plugin runs, so that its folder is all it needs.
+func onlyText(dir string, p protocol.PluginManifest) bool {
+	if p.Server != nil || len(p.Build) > 0 || len(p.Hooks) > 0 || slices.ContainsFunc(p.Commands, func(c protocol.SlashCommand) bool { return c.Exec != "" }) {
+		return false
+	}
+	// Scripts in this folder are hooks without being named.
+	_, err := os.Stat(filepath.Join(dir, "hooks"))
+	return errors.Is(err, os.ErrNotExist)
 }
 
 // checkoutRef detaches the clone at ref: a commit or tag already cloned, a remote branch, or anything fetchable from origin.
@@ -412,13 +444,14 @@ func (m *Manager) PreviewUpdates(ctx context.Context, req protocol.PluginUpdateP
 		return nil, errors.New("an explicit target requires one plugin id")
 	}
 	var out []protocol.PluginUpdatePreview
+	directory := sync.OnceValue(func() []protocol.PluginCatalogEntry { return m.Directory(ctx).Entries })
 	found := false
 	for _, p := range list {
 		if p.Source == "builtin" || (req.PluginID != "" && p.ID != req.PluginID) {
 			continue
 		}
 		found = true
-		out = append(out, m.previewOne(ctx, p, req.Ref, req.Version))
+		out = append(out, m.previewOne(ctx, p, req.Ref, req.Version, directory))
 	}
 	if req.PluginID != "" && !found {
 		return nil, fmt.Errorf("plugin %q not found", req.PluginID)
@@ -426,7 +459,7 @@ func (m *Manager) PreviewUpdates(ctx context.Context, req protocol.PluginUpdateP
 	return out, nil
 }
 
-func (m *Manager) previewOne(ctx context.Context, p protocol.PluginManifest, ref, version string) protocol.PluginUpdatePreview {
+func (m *Manager) previewOne(ctx context.Context, p protocol.PluginManifest, ref, version string, directory func() []protocol.PluginCatalogEntry) protocol.PluginUpdatePreview {
 	inst := p.Installation
 	pv := protocol.PluginUpdatePreview{PluginID: p.ID, Kind: "directory"}
 	if inst == nil || (inst.Kind != "git" && inst.Kind != "npm") {
@@ -439,9 +472,16 @@ func (m *Manager) previewOne(ctx context.Context, p protocol.PluginManifest, ref
 	var err error
 	switch inst.Kind {
 	case "git":
-		// Without a choice of its own the update follows the branch or tag the plugin was installed from.
-		ref = nonEmpty(ref, inst.Ref)
-		target, err = gitRemoteRevision(ctx, gitCheckoutDir(inst.Root), inst.Remote, ref)
+		// Without a choice of its own the update follows the branch or tag the plugin was installed from. A commit has no successor but the one the directory names.
+		if ref == "" {
+			if ref = inst.Ref; fullCommit.MatchString(ref) {
+				ref = listedRef(directory(), p)
+			}
+		}
+		target, err = gitRemoteRevision(ctx, gitCheckoutDir(inst.Root), ref)
+		if err == nil && inst.Subdir != "" && onlyText(p.Path, p) && sameTree(ctx, gitCheckoutDir(inst.Root), inst.Subdir, inst.Revision, target) {
+			target = inst.Revision
+		}
 	case "npm":
 		spec := inst.Package + "@" + nonEmpty(version, "latest")
 		target, err = runTool(ctx, m.pluginsRoot(), "npm", "view", spec, "version")
@@ -483,16 +523,26 @@ func gitCheckoutDir(root string) string {
 }
 
 // gitRemoteRevision resolves ref (or the remote's default HEAD) to a commit by fetching into the installed checkout without moving it.
-func gitRemoteRevision(ctx context.Context, root, remote, ref string) (string, error) {
+func gitRemoteRevision(ctx context.Context, root, ref string) (string, error) {
 	if root == "" {
 		return "", errors.New("installed checkout is missing")
 	}
 	target := nonEmpty(ref, "HEAD")
-	if _, err := runTool(ctx, root, "git", "fetch", "--quiet", remote, target); err != nil {
+	if _, err := runTool(ctx, root, "git", "fetch", "--quiet", "origin", target); err != nil {
 		return "", err
 	}
 	// An annotated tag is an object of its own; the checkout is compared by the commit it names.
 	return runTool(ctx, root, "git", "rev-parse", "FETCH_HEAD^{commit}")
+}
+
+// sameTree reports whether a folder is the same at two commits.
+func sameTree(ctx context.Context, root, subdir, a, b string) bool {
+	x, err := runTool(ctx, root, "git", "rev-parse", "--verify", "--quiet", a+":"+subdir)
+	if err != nil {
+		return false
+	}
+	y, err := runTool(ctx, root, "git", "rev-parse", "--verify", "--quiet", b+":"+subdir)
+	return err == nil && x == y
 }
 
 // ApplyUpdates applies reviewed proposals. Each is checked against the installed revision first; a mismatch is reported as stale and nothing changes. A failed build keeps the running version.

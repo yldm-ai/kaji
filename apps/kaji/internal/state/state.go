@@ -22,6 +22,7 @@ import (
 	"github.com/nsgo-dev/nsgo/audio"
 	"github.com/nsgo-dev/nsgo/audio/voice"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/microphone"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -191,8 +192,11 @@ type AppState struct {
 	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
 	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
 	LanguagePref   *core.Persisted[string] // "" (the system's) | "en" | "zh-Hans" | "ja"
-	// TranslateReplies translates the reply that ends a turn of an open conversation into the language of the app without a press.
+	// TranslateReplies translates the reply that ends a turn of an open conversation without a press.
 	TranslateReplies *core.Persisted[bool]
+	// TranslateInto is the language of translations as a BCP 47 tag, "" for that of the app, and TranslateBoth shows the original with them.
+	TranslateInto *core.Persisted[string]
+	TranslateBoth *core.Persisted[bool]
 	// InterfaceSize is the text size of the interface in points, DefaultInterfaceSize for texts as they are written, and CodeSize that of the file editor, terminals and a computer's diffs, whatever the interface size (CodeFontSize).
 	InterfaceSize *core.Persisted[int]
 	CodeSize      *core.Persisted[int]
@@ -207,6 +211,8 @@ type AppState struct {
 	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
 	ShowWorkspaceTabs *core.Persisted[bool]
 	EnterToSend       *core.Persisted[bool]
+	// HideDock keeps Kaji out of the Dock and the app switcher of a Mac, where its icon in the menu bar then leads to it.
+	HideDock *core.Persisted[bool]
 	// StartHidden has a start at login open no window.
 	StartHidden     *core.Persisted[bool]
 	RemoteHostsPref *core.Persisted[string] // JSON-encoded remote HostEntry slice
@@ -263,6 +269,7 @@ type AppState struct {
 	days      *core.Signal[int]
 	ConnGen   *core.Signal[uint64] // monotonic counter incremented on every successful connect
 	ConnError *core.Signal[string]
+	ConnLog   *ConnLog
 	// RefusedHostID is the computer that answered the last dial and did not take the credential, which pairing it again replaces.
 	RefusedHostID *core.Signal[string]
 	dialed        *core.Signal[HostEntry] // DialedHost
@@ -531,14 +538,17 @@ type AppState struct {
 	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
 	JiraIssues           *core.Signal[[]protocol.ForgeIssue]
 	BrowserDesignMode    *core.Signal[bool]
-	BrowserPickedElement *core.Signal[*BrowserElementPick]
+	BrowserSelectedPicks *core.Signal[[]BrowserElementPick]
 
 	// Attention, presence & notifications (see attention.go)
 	NotificationPrefsPref *core.Persisted[string] // JSON protocol.NotificationPreferences
 	NotificationSound     *core.Persisted[bool]
-	presence              *presenceTracker
-	attnClear             *attentionClearer
-	notifySound           *notificationSound
+	// NotifyFinishedEvery is the interval, in minutes, over which this device gathers what finished into one notification, 0 for none.
+	NotifyFinishedEvery *core.Persisted[int]
+	gathered            gatheredNotices
+	presence            *presenceTracker
+	attnClear           *attentionClearer
+	notifySound         *notificationSound
 	// replyWindow names this window in the reply actions of the notifications it shows, empty before the first (see notification_reply.go).
 	replyWindow string
 	// QuestionDrafts holds each pending question's attachment draft (see question_drafts.go).
@@ -574,6 +584,8 @@ type AppState struct {
 	Speech *SpeechState
 	// Call is the voice call with a session.
 	Call *CallState
+	// Talk is the message said while the phone's microphone is held.
+	Talk *HoldTalk
 
 	// Workspace shell UI (sidebar grouping, tab layouts, shortcuts, onboarding, changelog, window state)
 	Shell *ShellUIState
@@ -627,7 +639,7 @@ type AppState struct {
 	Mirror *MirrorState
 	// Deploys holds what the Deploy tabs show and the applies under way (deploy.go).
 	Deploys *DeployState
-	// Translations shows replies in the language of the app (see translations.go).
+	// Translations shows replies in the language the user reads (see translations.go).
 	Translations *TranslationsState
 	// SuggestedReplies are what the user may want to say next (see suggested_replies.go).
 	SuggestedReplies *SuggestedRepliesState
@@ -702,6 +714,9 @@ type AppState struct {
 	cfgReadHost *core.Signal[string]
 	cfgWaiting  []waitingConfigEdit
 
+	// language is the language the app is shown in, for the greeting of a computer: dials run off the graph's goroutine.
+	language atomic.Pointer[string]
+
 	studioSubsMu      sync.Mutex
 	studioSubSeq      uint64
 	kilnProgressSubs  map[uint64]func(protocol.KilnProgressEvent)
@@ -722,14 +737,17 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", "", core.PersistOptions{}),
 		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
+		TranslateInto:        core.NewPersisted(cx, "kaji.translateInto", "", core.PersistOptions{}),
+		TranslateBoth:        core.NewPersisted(cx, "kaji.translateBoth", false, core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", DefaultInterfaceSize, core.PersistOptions{}),
-		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
+		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", DefaultCodeSize, core.PersistOptions{}),
 		CodeFont:             core.NewPersisted(cx, "kaji.codeFont", "", core.PersistOptions{}),
 		BrowserSearch:        core.NewPersisted(cx, "kaji.browserSearch", "", core.PersistOptions{}),
 		InterfaceFont:        core.NewPersisted(cx, "kaji.interfaceFont", "", core.PersistOptions{}),
 		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
+		HideDock:             core.NewPersisted(cx, "kaji.hideDock", false, core.PersistOptions{}),
 		StartHidden:          core.NewPersisted(cx, "kaji.startHidden", false, core.PersistOptions{}),
 		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
 		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),
@@ -761,6 +779,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		days:                 core.NewSignal(cx, 0),
 		ConnGen:              core.NewSignal(cx, uint64(0)),
 		ConnError:            core.NewSignal(cx, ""),
+		ConnLog:              newConnLog(cx),
 		ConnHelp:             core.NewSignal(cx, ""),
 		RefusedHostID:        core.NewSignal(cx, ""),
 		dialed:               core.NewSignal(cx, HostEntry{}),
@@ -900,7 +919,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		TerminalLayout:       core.NewSignalFunc(cx, (*workspace.Layout)(nil), sameTerminalLayout),
 		deskWanted:           core.NewSignal(cx, ""),
 		BrowserDesignMode:    core.NewSignal(cx, false),
-		BrowserPickedElement: core.NewSignal[*BrowserElementPick](cx, nil),
+		BrowserSelectedPicks: core.NewSignalFunc(cx, []BrowserElementPick(nil), nil),
 		WorkspaceSetups:      core.NewSignalFunc(cx, map[string]protocol.WorkspaceSetupSnapshot{}, nil),
 		WorkspaceRecovery:    core.NewSignalFunc(cx, map[string]protocol.WorkspaceRecoveryState{}, nil),
 		ConnectedClients:     core.NewSignalFunc(cx, []protocol.ConnectedClient(nil), nil),
@@ -1055,6 +1074,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	}
 	s.initAttention(cx)
 	s.watchLost(cx)
+	s.logConnection(cx)
 	s.retryStopped(cx)
 	s.checkAfterWake(cx)
 
@@ -1084,10 +1104,14 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initCloudflare(cx)
 	s.initLocalVoice(cx)
 	s.Call = newCallState(cx, s)
+	s.Talk = newHoldTalk(cx, s)
 	if opts.Tailnet == nil {
 		s.Live = newLiveState(cx, s)
 	}
 	s.watchDictation(cx)
+	// Before the first dial below: the language goes with the greeting.
+	s.language.Store(new(i18n.Language(cx)))
+	cx.Effect(func() { s.language.Store(new(i18n.Language(cx))) })
 
 	cx.Cleanup(func() {
 		s.shutdown()
@@ -1135,6 +1159,13 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		go s.bootstrap()
 	}
 	return s
+}
+
+func (s *AppState) shownLanguage() string {
+	if language := s.language.Load(); language != nil {
+		return *language
+	}
+	return ""
 }
 
 func (s *AppState) shutdown() {
@@ -1380,6 +1411,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		Dialer:     s.dialerFor(host, noLAN),
 		ClientName: deviceName(),
 		Platform:   runtime.GOOS,
+		Language:   s.shownLanguage,
 	}, client.EventHandlers{
 		OnEvent: func(sm protocol.SessionMessage) {
 			switch sm.Type {

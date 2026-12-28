@@ -1,10 +1,13 @@
 package demohost
 
 import (
+	"encoding/json"
 	"path"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -119,4 +122,25 @@ func (h *Host) version(cwd, rel string) protocol.FileVersion {
 		return protocol.FileVersion{Status: "missing", Cwd: cwd, Path: rel}
 	}
 	return protocol.FileVersion{Status: "ready", Cwd: cwd, Path: f.Path, Size: f.Size, ModifiedAt: f.ModifiedAt, Revision: f.Revision, Kind: f.Kind}
+}
+
+// download hands out the file that raw asks for, as saving it to the device or sharing it does.
+func (c *conn) download(raw []byte) {
+	f, err := protocol.DecodeFileTransferFrame(raw)
+	var ask protocol.FileBeginMeta
+	if err != nil || f.Opcode != protocol.FileOpBegin || json.Unmarshal(f.Payload, &ask) != nil || ask.Direction != "download" {
+		return
+	}
+	answer := func(op protocol.FileTransferOpcode, payload []byte) {
+		c.send(websocket.MessageBinary, protocol.EncodeFileTransferFrame(op, f.StreamID, payload))
+	}
+	file, ok := c.host.read(ask.Cwd, ask.Path)
+	if !ok || ask.Path == "" {
+		answer(protocol.FileOpError, []byte("not found"))
+		return
+	}
+	begin, _ := json.Marshal(protocol.FileBeginMeta{Path: file.Path, Size: file.Size})
+	answer(protocol.FileOpBegin, begin)
+	answer(protocol.FileOpChunk, []byte(file.Content))
+	answer(protocol.FileOpEnd, nil)
 }

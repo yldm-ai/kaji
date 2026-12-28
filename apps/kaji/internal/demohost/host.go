@@ -538,9 +538,9 @@ func (s *session) page() protocol.FetchTimelineResponse {
 		StartCursor: &protocol.TimelineCursor{Epoch: s.Epoch, Seq: 1}, EndCursor: &protocol.TimelineCursor{Epoch: s.Epoch, Seq: s.LastSequence}}
 }
 
-// info is what the host says of itself on every connection.
+// info is what the host says of itself on every connection. It has no version, being a part of the app.
 func (h *Host) info() protocol.ServerInfoPayload {
-	return protocol.ServerInfoPayload{Status: "server_info", ServerID: ID, Hostname: h.w.host, Version: "demo", ProtocolVersion: protocol.ProtocolVersion, MinProtocolVersion: protocol.MinProtocolVersion, OS: "darwin", Arch: "arm64", HomeDir: root, Generation: 1,
+	return protocol.ServerInfoPayload{Status: "server_info", ServerID: ID, Hostname: h.w.host, ProtocolVersion: protocol.ProtocolVersion, MinProtocolVersion: protocol.MinProtocolVersion, OS: "darwin", Arch: "arm64", HomeDir: root, Generation: 1,
 		Features: protocol.ServerFeatures{OwnedSubscriptions: true, DirectorySync: true, SelectiveSessionTimeline: true, WholeTurnTimeline: true, Worktrees: true},
 		Access:   &protocol.SessionAccess{PrincipalID: "demo", Permissions: []protocol.DaemonPermission{protocol.PermDaemonRead, protocol.PermWorkspaceRead, protocol.PermWorkspaceWrite, protocol.PermWorkspaceManage}}}
 }
@@ -567,12 +567,14 @@ type conn struct {
 func (c *conn) end() { c.once.Do(func() { close(c.done) }) }
 
 func (c *conn) put(e protocol.Envelope) {
-	data, err := json.Marshal(e)
-	if err != nil {
-		return
+	if data, err := json.Marshal(e); err == nil {
+		c.send(websocket.MessageText, data)
 	}
+}
+
+func (c *conn) send(kind websocket.MessageType, data []byte) {
 	c.mu.Lock()
-	c.queue = append(c.queue, frame{websocket.MessageText, data})
+	c.queue = append(c.queue, frame{kind, data})
 	c.mu.Unlock()
 	select {
 	case c.ready <- struct{}{}:
@@ -606,11 +608,15 @@ func (c *conn) Read(ctx context.Context) (websocket.MessageType, []byte, error) 
 	}
 }
 
-func (c *conn) Write(_ context.Context, _ websocket.MessageType, data []byte) error {
+func (c *conn) Write(_ context.Context, kind websocket.MessageType, data []byte) error {
 	select {
 	case <-c.done:
 		return io.ErrClosedPipe
 	default:
+	}
+	if kind == websocket.MessageBinary {
+		c.download(data)
+		return nil
 	}
 	var e protocol.Envelope
 	if err := json.Unmarshal(data, &e); err != nil {

@@ -246,7 +246,7 @@ var (
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
-		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
@@ -583,6 +583,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 			sh.writeFloat64(l.Stop.Limit)
 			sh.writeFloat64(l.Stop.Used)
 			sh.writeString(l.Stop.TurnID)
+			sh.writeTime(l.Stop.Until)
 		}
 	}
 	sh.writeString(a.LastUserText)

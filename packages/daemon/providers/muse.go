@@ -1035,7 +1035,7 @@ func (t *museTurn) question(q msp.Question) {
 		_ = t.conn.Command(t.ctx, "userInput/cancel", map[string]any{"sessionId": t.nativeID, "userInputId": q.UserInputID, "reason": "No one can answer questions for this agent"}, nil)
 		return
 	}
-	qr := protocol.SessionQuestionRequest{ID: "question-" + q.UserInputID, SessionID: t.req.SessionID, Kind: "question", Title: q.ToolName, CreatedAt: time.Now().UTC()}
+	qr := protocol.SessionQuestionRequest{ID: "question-" + q.UserInputID, SessionID: t.req.SessionID, Kind: "question", Title: q.ToolName, CreatedAt: time.Now().UTC(), Open: true}
 	for _, item := range q.Questions {
 		qi := protocol.SessionQuestionItem{Header: item.Header, Question: item.Question, MultiSelect: item.Selection.Mode == "multiple"}
 		for _, o := range item.Options {

@@ -204,7 +204,8 @@ func headerMenuFace(cx *core.Scope, testID string, icon func() *core.SVG, text f
 
 // branchMenu is the checkout's branch, which switches to another branch or opens the PR pane to create one.
 func branchMenu(cx *core.Scope, app *state.AppState) core.Node {
-	open := core.NewSignal(cx, false)
+	open := app.Shell.BranchMenuOpen
+	cx.Cleanup(func() { open.Set(false) })
 	return core.Show{
 		When: func() bool {
 			st := app.CheckoutStatus.Get()
@@ -442,30 +443,13 @@ func externalEditorSubmenu(cx *core.Scope, app *state.AppState, closeThen func(f
 	items := make([]core.Node, 0, len(app.ExternalEditors))
 	for _, ed := range app.ExternalEditors {
 		editor := ed
-		unavailable := func() bool {
-			_, isSSH, remote := app.ActiveHostLocation()
-			return remote && !(isSSH && editor.SupportsRemoteSSH())
-		}
+		unavailable := func() bool { return !app.EditorReaches(editor) }
 		item := motion.MenuItem{
 			TextFunc: func() string { return locales.HeaderOpenInEditor(cx, editor.Label) },
 			Icon:     lucide.ExternalLink,
 			TestID:   "open-external-editor-" + editor.ID,
 			Disabled: unavailable,
-			OnSelect: closeThen(func() {
-				ws := app.SelectedWorkspace()
-				if ws == nil {
-					return
-				}
-				var err error
-				if t, isSSH, remote := app.ActiveHostLocation(); isSSH {
-					err = state.OpenRemoteInExternalEditor(editor, t, ws.Cwd)
-				} else if !remote {
-					err = state.OpenInExternalEditor(editor, ws.Cwd)
-				}
-				if err != nil {
-					app.NotifyError(err.Error())
-				}
-			}),
+			OnSelect: closeThen(func() { app.OpenWorkspaceIn(editor) }),
 		}
 		items = append(items, core.Show{
 			When: unavailable,

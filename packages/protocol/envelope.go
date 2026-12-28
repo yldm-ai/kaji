@@ -131,6 +131,8 @@ type ServerFeatures struct {
 	Proxy bool `json:"proxy,omitempty"`
 	// ProxyTest advertises proxy.test.request.
 	ProxyTest bool `json:"proxyTest,omitempty"`
+	// OwnCertificates means the daemon follows ProxyConfig.CAFile.
+	OwnCertificates bool `json:"ownCertificates,omitempty"`
 	// ArchiveFinished means the daemon archives finished sessions after DaemonConfig.ArchiveFinishedAfter.
 	ArchiveFinished bool `json:"archiveFinished,omitempty"`
 	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
@@ -191,6 +193,8 @@ type ServerFeatures struct {
 	BotChats bool `json:"botChats,omitempty"`
 	// BotChatSettings advertises bot.chat.set.request.
 	BotChatSettings bool `json:"botChatSettings,omitempty"`
+	// SpeechKey advertises speech.key.set.request and speech.voices.request.
+	SpeechKey bool `json:"speechKey,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.
@@ -229,6 +233,8 @@ type ServerFeatures struct {
 	SwarmEnd bool `json:"swarmEnd,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
+	// PluginCatalog advertises plugin.catalog.request.
+	PluginCatalog bool `json:"pluginCatalog,omitempty"`
 	// Addresses advertises SealedPath and DaemonConfig.Addresses.
 	Addresses bool `json:"addresses,omitempty"`
 	// FleetEntry means that the daemon passes every device on to the hosts of the fleet, with the rights that the device has here, and that it follows Envelope.Permissions.

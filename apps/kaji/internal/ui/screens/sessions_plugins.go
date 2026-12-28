@@ -19,7 +19,8 @@ import (
 func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sourceInput := core.NewSignal(cx, "")
-	installing := core.NewSignal(cx, false)
+	// installing says which plugin is being installed: "source" for the one typed in, or its key in the directory.
+	installing := core.NewSignal(cx, "")
 	editingPluginID := core.NewSignal(cx, "")
 	detailPluginID := core.NewSignal(cx, "")
 	binaryPathInput := core.NewSignal(cx, "")
@@ -85,24 +86,23 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
-	installSource := func() {
+	install := func(what string, req protocol.PluginSourceInstallRequest, done func()) {
 		cl := app.Client()
-		src := strings.TrimSpace(sourceInput.GetUntracked())
-		if cl == nil || src == "" || installing.GetUntracked() {
+		if cl == nil || installing.GetUntracked() != "" {
 			return
 		}
-		installing.Set(true)
+		installing.Set(what)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 			defer cancel()
-			p, err := cl.InstallPluginSource(ctx, protocol.PluginSourceInstallRequest{Source: src})
+			p, err := cl.InstallPluginSource(ctx, req)
 			app.Scope.Post(func() {
-				installing.Set(false)
+				installing.Set("")
 				if err != nil {
 					app.NotifyError(err.Error())
 					return
 				}
-				sourceInput.Set("")
+				done()
 				if p.Chat != nil {
 					app.NotifyInfo(locales.PluginsInstalledToast(cx) + ". " + locales.PluginsChat(cx, p.Chat.Service))
 					return
@@ -112,6 +112,13 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 			app.RefreshAll()
 		}()
 	}
+
+	installSource := func() {
+		if src := strings.TrimSpace(sourceInput.GetUntracked()); src != "" {
+			install("source", protocol.PluginSourceInstallRequest{Source: src}, func() { sourceInput.Set("") })
+		}
+	}
+	installListed := func(e protocol.PluginCatalogEntry) { install("listed "+e.ID, e.InstallRequest(), func() {}) }
 
 	globalOn, globalPressed, globalFailed := PressedSwitch(cx, func() bool { return app.DaemonConfig.Get().PluginsEnabled })
 	setGlobal := func(on bool) {
@@ -301,11 +308,13 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 								TestID:   "plugin-install-btn",
 								TextFunc: func() string { return locales.SettingsPluginInstall(cx) },
 								Variant:  ui.ButtonPrimary,
-								Busy:     installing.Get,
+								Busy:     func() bool { return installing.Get() == "source" },
+								Disabled: func() bool { return installing.Get() != "" },
 								OnPress:  installSource,
 							},
 						},
 					}),
+					core.Show{When: app.CanFindPlugins, Then: func(cx *core.Scope) core.Node { return pluginDirectory(cx, app, installing.Get, installListed) }},
 					hostValues{app, []core.Node{settingItem(cx, app, "plugins.enabled", motion.FormRow{
 						TitleFunc:  func() string { return locales.PluginsGlobalTitle(cx) },
 						DetailFunc: func() string { return locales.PluginsGlobalDetail(cx) },

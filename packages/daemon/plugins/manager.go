@@ -25,6 +25,8 @@ import (
 // Manager manages installed Kaji/Paseo plugins: manifests, managed sources, long-running plugin processes, lifecycle hooks, slash commands and UI contributions.
 type Manager struct {
 	store *store.Store
+	// DirectoryURL replaces the address of the plugin directory (tests). It is set before the first use.
+	DirectoryURL string
 
 	mu      sync.Mutex
 	homeDir string

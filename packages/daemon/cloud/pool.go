@@ -3,6 +3,7 @@
 package cloud
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -27,7 +28,8 @@ const (
 	budgetBackoff = time.Minute
 	// waitingFor is how long work that waits is remembered after it last asked for a node.
 	waitingFor = 15 * time.Second
-	alertedKey = "cloud.alerted"
+	// alertedKey is followed by the account, and holds the day of its last alert.
+	alertedKey = "cloud.alerted."
 	// settling is how long a node that became ready still counts as on its way, until placement has seen it and given it the work it was made for.
 	settling = 30 * time.Second
 )
@@ -35,11 +37,16 @@ const (
 // notAllowed reports why the pool's list of machine types does not cover a node.
 func notAllowed(pool protocol.CloudPool, spec protocol.CloudNodeSpec, price protocol.CloudPrice) string {
 	listed, ok := pool.Types[spec.InstanceType]
+	account, pooled := pool.Account(spec.AccountRef())
 	switch {
 	case !pool.Enabled:
 		return "the pool is off; `kaji cloud pool enable` approves its machine types and budget once"
-	case spec.Provider != pool.Provider || spec.Region != pool.Region:
-		return fmt.Sprintf("the pool covers %s in %s only", pool.Provider, pool.Region)
+	case !pooled || spec.Region != account.Region:
+		places := make([]string, len(pool.Accounts))
+		for i, a := range pool.Accounts {
+			places[i] = a.Ref() + " in " + a.Region
+		}
+		return "the pool covers " + strings.Join(places, ", ") + " only"
 	case !ok:
 		return spec.InstanceType + " is not in cloud_pool.types"
 	case price.Known && price.Currency != usd:
@@ -55,39 +62,69 @@ func (m *Manager) coversLocked(pool protocol.CloudPool, spec protocol.CloudNodeS
 	if why := notAllowed(pool, spec, price); why != "" {
 		return why, nil
 	}
-	b, err := m.budgetLocked(pool.Provider, time.Now())
+	all, err := m.budgetsLocked(pool, time.Now())
 	if err != nil {
 		return "", err
 	}
-	return b.admitsNode(pool, spec, price), nil
+	account, _ := pool.Account(spec.AccountRef())
+	return all.admitsNode(pool, account, spec, price), nil
 }
 
-// poolStatus needs m.mu (read or write).
-func (m *Manager) poolStatus() protocol.CloudPoolStatus {
-	pool := m.o.Pool()
-	now := time.Now()
-	if !pool.Enabled {
-		return protocol.CloudPoolStatus{Enabled: pool.Enabled, Provider: pool.Provider, DailyAlertUSD: pool.DailyAlertUSD, HourlyCapUSD: pool.HourlyCapUSD}
+// joinReasons says for each account why nothing is created there, or "" if one of them has no reason against it.
+func joinReasons(pool protocol.CloudPool, reason func(a protocol.CloudPoolAccount) string) string {
+	var out []string
+	for _, a := range pool.Accounts {
+		why := reason(a)
+		if why == "" {
+			return ""
+		}
+		if len(pool.Accounts) > 1 {
+			why = a.Ref() + ": " + why
+		}
+		out = append(out, why)
 	}
-	b, err := m.budgetLocked(pool.Provider, now)
-	return m.poolStatusWithBudget(pool, b, err, now)
+	return strings.Join(out, "; ")
 }
 
-func (m *Manager) poolStatusWithBudget(pool protocol.CloudPool, b budget, spendErr error, now time.Time) protocol.CloudPoolStatus {
-	st := protocol.CloudPoolStatus{Enabled: pool.Enabled, Provider: pool.Provider, DailyAlertUSD: pool.DailyAlertUSD, HourlyCapUSD: pool.HourlyCapUSD}
-	if !pool.Enabled {
-		return st
+// growHeld is why every account is held back, or "".
+func growHeld(pool protocol.CloudPool, waits map[string]growWait, now time.Time) string {
+	return joinReasons(pool, func(a protocol.CloudPoolAccount) string {
+		if w := waits[a.Ref()]; now.Before(w.until) {
+			return w.why
+		}
+		return ""
+	})
+}
+
+// poolBlocked is why no node would be created for waiting work now, or "".
+func poolBlocked(pool protocol.CloudPool, all budgets, signedIn map[string]bool, waits map[string]growWait, now time.Time) string {
+	return joinReasons(pool, func(a protocol.CloudPoolAccount) string {
+		if !signedIn[a.Ref()] {
+			return "there are no credentials; run `kaji cloud login " + a.Ref() + "`"
+		}
+		spec := protocol.CloudNodeSpec{Provider: a.Provider, Account: a.Account, DiskGB: pool.DiskGB}
+		if why := all.admitsNode(pool, a, spec, protocol.CloudPrice{Known: true, Hourly: pool.Types[a.DefaultType], Currency: usd}); why != "" {
+			return why
+		}
+		if w := waits[a.Ref()]; now.Before(w.until) {
+			return w.why
+		}
+		return ""
+	})
+}
+
+// candidates lists the accounts of the pool in the order in which they are tried: the one with the most of today's budget left first, so that new nodes spread over the accounts, and among equals the order of cloud_pool.accounts.
+func (m *Manager) candidates(pool protocol.CloudPool) []protocol.CloudPoolAccount {
+	out := slices.Clone(pool.Accounts)
+	m.mu.RLock()
+	all, err := m.budgetsLocked(pool, time.Now())
+	m.mu.RUnlock()
+	if err != nil {
+		return out // each of them will be refused with this error
 	}
-	if spendErr != nil {
-		st.Blocked = spendErr.Error()
-		return st
-	}
-	spec := protocol.CloudNodeSpec{Provider: pool.Provider, DiskGB: pool.DiskGB}
-	price := protocol.CloudPrice{Known: true, Hourly: pool.Types[pool.DefaultType], Currency: usd}
-	if st.Blocked = b.admitsNode(pool, spec, price); st.Blocked == "" && now.Before(m.growAfter) {
-		st.Blocked = m.growWhy
-	}
-	return st
+	left := func(a protocol.CloudPoolAccount) float64 { return a.DailyCapUSD - all.of(a.Ref()).ahead(budgetAhead) }
+	slices.SortStableFunc(out, func(a, b protocol.CloudPoolAccount) int { return cmp.Compare(left(b), left(a)) })
+	return out
 }
 
 // govern reports once a day that the budget is running out.
@@ -102,31 +139,44 @@ func (m *Manager) govern() {
 
 func (m *Manager) alert() {
 	pool := m.o.Pool()
-	m.mu.Lock()
-	b := m.budgetStatus(pool.Provider, m.o.Config()[pool.Provider], time.Now())
-	m.mu.Unlock()
-	if b == nil || pool.DailyAlertUSD == 0 || b.SpentUSD < pool.DailyAlertUSD {
+	if pool.DailyAlertUSD == 0 {
 		return
 	}
 	today := time.Now().UTC().Format(time.DateOnly)
-	if last, _, err := m.o.Secrets.GetInternal(alertedKey); err != nil || last == today {
-		return
+	for _, c := range m.Budgets(time.Now()) {
+		if _, ok := pool.Account(c.Ref()); !ok || c.Budget.SpentUSD < pool.DailyAlertUSD {
+			continue
+		}
+		key := alertedKey + c.Ref()
+		if last, _, err := m.o.Secrets.GetInternal(key); err != nil || last == today {
+			continue
+		}
+		if err := m.o.Secrets.SetInternal(key, today); err != nil {
+			m.o.Logger.Warn("save cloud alert", "error", err)
+			continue
+		}
+		m.o.Logger.Warn("cloud nodes passed the daily alert", "account", c.Ref(), "spentUsd", fmt.Sprintf("%.2f", c.Budget.SpentUSD), "budgetUsd", c.Budget.DailyUSD)
+		m.o.OnAlert(c)
 	}
-	if err := m.o.Secrets.SetInternal(alertedKey, today); err != nil {
-		m.o.Logger.Warn("save cloud alert", "error", err)
-		return
-	}
-	m.o.Logger.Warn("cloud nodes passed the daily alert", "provider", pool.Provider, "spentUsd", fmt.Sprintf("%.2f", b.SpentUSD), "budgetUsd", b.DailyUSD)
-	m.o.OnAlert(*b)
 }
 
-// overBudget reports whether the nodes of the pool have to stop now. Those the user approved one by one go on, and what they cost until the end of the day is kept for them.
-func (m *Manager) overBudget() bool {
+// pays returns the account that a node of the pool belongs to, also when the pool no longer uses it.
+func (m *Manager) pays(pool protocol.CloudPool, spec protocol.CloudNodeSpec) protocol.CloudPoolAccount {
+	if a, ok := pool.Account(spec.AccountRef()); ok {
+		return a
+	}
+	c, _ := protocol.CloudAccountConfig(m.o.Config(), spec.Provider, spec.Account)
+	return protocol.CloudPoolAccount{Provider: spec.Provider, Account: spec.Account, DailyCapUSD: c.DailyBudget()}
+}
+
+// overBudget reports whether the budget of its account makes a node of the pool stop now. Those the user approved one by one go on, and what they cost until the end of the day is kept for them.
+func (m *Manager) overBudget(n *node) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	pool := m.o.Pool()
-	b, err := m.budgetLocked(pool.Provider, time.Now())
-	return err == nil && b.ahead(budgetReserve) >= pool.DailyCapUSD
+	account := m.pays(pool, n.rec.Node.Spec)
+	all, err := m.budgetsLocked(pool, time.Now())
+	return err == nil && all.of(account.Ref()).ahead(budgetReserve) >= account.DailyCapUSD
 }
 
 // hold stops a ready node of the pool because the budget is used up: one without work or unsaved changes is destroyed, any other is stopped with its disk and goes on later.
@@ -149,7 +199,7 @@ func (m *Manager) hold(n *node, a protocol.CloudActivity) {
 		}
 		return
 	}
-	p, err := m.provider(rec.Node.Spec.Provider)
+	p, err := m.provider(rec.Node.Spec)
 	if err == nil {
 		pauser, ok := p.(Pauser)
 		if !ok {
@@ -179,7 +229,7 @@ func (m *Manager) hold(n *node, a protocol.CloudActivity) {
 func (m *Manager) waitForBudget(n *node) {
 	for sleep(n.step, budgetInterval) == nil {
 		rec := m.record(n)
-		p, err := m.provider(rec.Node.Spec.Provider)
+		p, err := m.provider(rec.Node.Spec)
 		if err != nil {
 			continue
 		}
@@ -190,7 +240,8 @@ func (m *Manager) waitForBudget(n *node) {
 		if !m.resume(n) {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(n.step, callTimeout)
+		// Longer than other calls, as Google Cloud says only at the end whether it has a machine.
+		ctx, cancel := context.WithTimeout(n.step, requestTimeout)
 		err = pauser.Start(ctx, m.request(rec))
 		cancel()
 		if err == nil {
@@ -210,8 +261,8 @@ func (m *Manager) resume(n *node) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	pool := m.o.Pool()
-	b, err := m.budgetLocked(pool.Provider, time.Now())
-	if err != nil || b.admits(pool, nodeHourly(pool, n.rec.Node.Spec, n.rec.Node.Price)-rate(pool, n.rec)) != "" {
+	all, err := m.budgetsLocked(pool, time.Now())
+	if err != nil || all.admits(pool, m.pays(pool, n.rec.Node.Spec), 0, nodeHourly(pool, n.rec.Node.Spec, n.rec.Node.Price)-rate(pool, n.rec)) != "" {
 		return false
 	}
 	return m.changeLocked(n, func(rec *store.CloudNodeRecord) {
@@ -270,38 +321,53 @@ func (m *Manager) Grow(w Want) (coming bool, why string) {
 	if m.growing || nodes*pool.SessionsPerNode >= waiting {
 		return true, ""
 	}
-	if now.Before(m.growAfter) {
-		return nodes > 0, m.growWhy
+	if why := growHeld(pool, m.growWaits, now); why != "" {
+		return nodes > 0, why
 	}
 	m.growing = true
 	m.wg.Go(func() { m.grow(w, pool) })
 	return true, ""
 }
 
+// grow creates one node, in the first account that can have it.
 func (m *Manager) grow(w Want, pool protocol.CloudPool) {
-	ctx, cancel := context.WithTimeout(m.ctx, growTimeout)
-	defer cancel()
-	q, err := m.Quote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Repo: w.Repo, InstanceType: pool.DefaultType}})
-	why, wait := "", growBackoff
-	switch {
-	case err != nil:
-		why = err.Error()
-	case !q.Covered:
-		why, wait = q.NotCovered, budgetBackoff
-	default:
-		if _, err := m.Approve(protocol.CloudApproveRequest{QuoteID: q.ID, WithinBudget: true}); err != nil {
-			why, wait = err.Error(), budgetBackoff
+	for _, a := range m.candidates(pool) {
+		ref := a.Ref()
+		m.mu.RLock()
+		held := time.Now().Before(m.growWaits[ref].until)
+		m.mu.RUnlock()
+		if held {
+			continue
 		}
+		why, wait := m.growIn(a, w)
+		if why == "" || m.ctx.Err() != nil {
+			break
+		}
+		m.mu.Lock()
+		m.growWaits[ref] = growWait{time.Now().Add(wait), why}
+		m.mu.Unlock()
+		m.o.Logger.Warn("no cloud node for waiting work", "account", ref, "reason", why)
 	}
 	m.mu.Lock()
 	m.growing = false
-	if why != "" {
-		m.growWhy, m.growAfter = why, time.Now().Add(wait)
-	}
 	m.mu.Unlock()
-	if why != "" && m.ctx.Err() == nil {
-		m.o.Logger.Warn("no cloud node for waiting work", "reason", why)
+}
+
+// growIn creates a node in one account, or returns why not and how long to leave the account alone.
+func (m *Manager) growIn(a protocol.CloudPoolAccount, w Want) (why string, wait time.Duration) {
+	ctx, cancel := context.WithTimeout(m.ctx, growTimeout)
+	defer cancel()
+	q, err := m.Quote(ctx, protocol.CloudQuoteRequest{Spec: protocol.CloudNodeSpec{Provider: a.Provider, Account: a.Account, Repo: w.Repo, InstanceType: a.DefaultType}})
+	switch {
+	case err != nil:
+		return err.Error(), growBackoff
+	case !q.Covered:
+		return q.NotCovered, budgetBackoff
 	}
+	if _, err := m.Approve(protocol.CloudApproveRequest{QuoteID: q.ID, WithinBudget: true}); err != nil {
+		return err.Error(), budgetBackoff
+	}
+	return "", 0
 }
 
 // Coming describes the pool's nodes that are not ready yet.
