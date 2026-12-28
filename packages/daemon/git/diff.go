@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io/fs"
 	"os"
 	"path"
@@ -1034,18 +1035,24 @@ func isBinaryImage(f *protocol.CheckoutDiffFile) bool {
 	return f.Binary && protocol.IsImagePath(f.Path)
 }
 
+var sha1Pool = sync.Pool{
+	New: func() any { return sha1.New() },
+}
+
 // blobID is the id git gives content as a blob.
 func blobID(content []byte) string {
 	var hdrBuf [32]byte
 	hdr := append(hdrBuf[:0], "blob "...)
 	hdr = strconv.AppendInt(hdr, int64(len(content)), 10)
 	hdr = append(hdr, 0)
-	h := sha1.New()
+	h := sha1Pool.Get().(hash.Hash)
+	h.Reset()
 	_, _ = h.Write(hdr)
 	_, _ = h.Write(content)
 	var sumBuf [sha1.Size]byte
 	var hexBuf [sha1.Size * 2]byte
 	hex.Encode(hexBuf[:], h.Sum(sumBuf[:0]))
+	sha1Pool.Put(h)
 	return string(hexBuf[:])
 }
 
@@ -1407,21 +1414,7 @@ func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffF
 	}
 	var patches map[string]string
 	if pos < len(out) && len(files) > 0 {
-		headerToPath := make(map[string]string, len(files)*2)
-		for i := range files {
-			f := &files[i]
-			oldP := f.Path
-			if f.OldPath != "" {
-				oldP = f.OldPath
-			}
-			if canBatchDiffPath(oldP) && canBatchDiffPath(f.Path) {
-				headerToPath["diff --git a/"+oldP+" b/"+f.Path] = f.Path
-				headerToPath["diff --git "+oldP+" "+f.Path] = f.Path
-			}
-		}
-		if len(headerToPath) > 0 {
-			patches = splitUnifiedPatches(out[pos:], headerToPath)
-		}
+		patches = splitUnifiedPatchesForFiles(out[pos:], files)
 	}
 	return files, stats, patches
 }

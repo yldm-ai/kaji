@@ -5,7 +5,6 @@ package providers
 import (
 	"fmt"
 	"maps"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -46,12 +45,37 @@ var (
 	ompBlockTags   = setOf("address", "article", "aside", "blockquote", "dd", "details", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "legend", "li", "main", "nav", "p", "section", "summary")
 	ompControlTags = setOf("input", "select", "textarea")
 	ompIgnoredIn   = setOf("button", "file", "hidden", "image", "reset", "submit")
-	ompSpaces      = regexp.MustCompile(`\s+`)
-	ompInlineSpace = regexp.MustCompile(`[^\S\n]+`)
-	ompLineSpace   = regexp.MustCompile(` ?\n ?`)
-	ompOtherLabel  = regexp.MustCompile(`(?i)^\s*other\b`)
-	ompCellTag     = regexp.MustCompile(`^t[dh]$`)
 )
+
+func isRE2Space(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\f' || b == '\r'
+}
+
+func isRE2InlineSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\f' || b == '\r'
+}
+
+func isRE2Word(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func isOtherLabel(s string) bool {
+	i := 0
+	for i < len(s) && isRE2Space(s[i]) {
+		i++
+	}
+	if len(s)-i < 5 {
+		return false
+	}
+	if (s[i]|0x20) != 'o' || (s[i+1]|0x20) != 't' || (s[i+2]|0x20) != 'h' || (s[i+3]|0x20) != 'e' || (s[i+4]|0x20) != 'r' {
+		return false
+	}
+	return len(s)-i == 5 || !isRE2Word(s[i+5])
+}
+
+func isCellTag(tag string) bool {
+	return tag == "td" || tag == "th"
+}
 
 func setOf(items ...string) map[string]bool {
 	m := make(map[string]bool, len(items))
@@ -103,33 +127,133 @@ func collectElems(n *html.Node, match func(*html.Node) bool, out []*html.Node) [
 func isControl(n *html.Node) bool { return ompControlTags[n.Data] }
 
 // collapse renders source whitespace, newlines included, as one space; only <br> breaks a line.
-func collapse(s string) string { return ompSpaces.ReplaceAllString(s, " ") }
+func collapse(s string) string {
+	needs := false
+	prevSpace := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == ' ' {
+			if prevSpace {
+				needs = true
+				break
+			}
+			prevSpace = true
+		} else if c == '\t' || c == '\n' || c == '\f' || c == '\r' {
+			needs = true
+			break
+		} else {
+			prevSpace = false
+		}
+	}
+	if !needs {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	writeCollapsed(&b, s)
+	return b.String()
+}
+
+func writeCollapsed(b *strings.Builder, s string) {
+	inSpace := false
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if isRE2Space(s[i]) {
+			if !inSpace {
+				if i > start {
+					b.WriteString(s[start:i])
+				}
+				b.WriteByte(' ')
+				inSpace = true
+			}
+			start = i + 1
+		} else {
+			inSpace = false
+		}
+	}
+	if start < len(s) {
+		b.WriteString(s[start:])
+	}
+}
 
 func normalizeText(s string) string {
-	s = ompInlineSpace.ReplaceAllString(s, " ")
-	s = ompLineSpace.ReplaceAllString(s, "\n")
-	return strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	// Fast check: if s contains no inline whitespace runs/tabs/CR/FF and no space adjacent to '\n', just TrimSpace.
+	needs := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\t' || c == '\f' || c == '\r' {
+			needs = true
+			break
+		}
+		if c == ' ' && ((i+1 < len(s) && (s[i+1] == ' ' || s[i+1] == '\n')) || (i > 0 && s[i-1] == '\n')) {
+			needs = true
+			break
+		}
+	}
+	if !needs {
+		return strings.TrimSpace(s)
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	inInline := false
+	afterNL := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if isRE2InlineSpace(c) {
+			inInline = true
+			continue
+		}
+		if c == '\n' {
+			inInline = false
+			b.WriteByte('\n')
+			afterNL = true
+			continue
+		}
+		if inInline && !afterNL {
+			b.WriteByte(' ')
+		}
+		inInline = false
+		afterNL = false
+		b.WriteByte(c)
+	}
+	if inInline && !afterNL {
+		b.WriteByte(' ')
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func rawText(n *html.Node) string {
+	if n.FirstChild == nil {
+		return ""
+	}
+	if n.FirstChild == n.LastChild && n.FirstChild.Type == html.TextNode {
+		return n.FirstChild.Data
+	}
 	var b strings.Builder
+	writeRawText(&b, n)
+	return b.String()
+}
+
+func writeRawText(b *strings.Builder, n *html.Node) {
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		if c.Type == html.TextNode {
 			b.WriteString(c.Data)
 		} else {
-			b.WriteString(rawText(c))
+			writeRawText(b, c)
 		}
 	}
-	return b.String()
 }
 
 // visibleText is the text of n, skipping controls and, when skipLabels, nested labels.
 func visibleText(n *html.Node, skipLabels bool) string {
-	var parts []string
+	var b strings.Builder
 	var visit func(*html.Node)
 	visit = func(cur *html.Node) {
 		if cur.Type == html.TextNode {
-			parts = append(parts, collapse(cur.Data))
+			writeCollapsed(&b, cur.Data)
 			return
 		}
 		if !isElem(cur) {
@@ -141,15 +265,16 @@ func visibleText(n *html.Node, skipLabels bool) string {
 		}
 		switch tag {
 		case "br":
-			parts = append(parts, "\n")
+			b.WriteByte('\n')
 			return
 		case "img":
-			alt, _ := attrOf(cur, "alt")
-			parts = append(parts, alt)
+			if alt, _ := attrOf(cur, "alt"); alt != "" {
+				b.WriteString(alt)
+			}
 			return
 		}
 		if ompBlockTags[tag] {
-			parts = append(parts, " ")
+			b.WriteByte(' ')
 		}
 		for c := cur.FirstChild; c != nil; c = c.NextSibling {
 			visit(c)
@@ -158,7 +283,7 @@ func visibleText(n *html.Node, skipLabels bool) string {
 	for c := n.FirstChild; c != nil; c = c.NextSibling {
 		visit(c)
 	}
-	return normalizeText(strings.Join(parts, ""))
+	return normalizeText(b.String())
 }
 
 type ompFormReader struct {
@@ -167,7 +292,7 @@ type ompFormReader struct {
 	groups   map[string]*ompFormField
 	labelFor map[string]*html.Node
 	context  []string
-	inline   []string
+	inline   strings.Builder
 }
 
 func parseOMPForm(src string) (ompHTMLForm, error) {
@@ -181,12 +306,25 @@ func parseOMPForm(src string) (ompHTMLForm, error) {
 	}
 	r := &ompFormReader{root: root, groups: map[string]*ompFormField{}, labelFor: map[string]*html.Node{}}
 	ids := map[string]bool{}
-	for _, c := range collectElems(root, isControl, nil) {
-		if id, ok := attrOf(c, "id"); ok && id != "" {
-			ids[id] = true
+	var labels []*html.Node
+	var collect func(*html.Node)
+	collect = func(n *html.Node) {
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if !isElem(c) {
+				continue
+			}
+			if ompControlTags[c.Data] {
+				if id, ok := attrOf(c, "id"); ok && id != "" {
+					ids[id] = true
+				}
+			} else if c.Data == "label" {
+				labels = append(labels, c)
+			}
+			collect(c)
 		}
 	}
-	for _, l := range collectElems(root, func(n *html.Node) bool { return n.Data == "label" }, nil) {
+	collect(root)
+	for _, l := range labels {
 		if target, ok := attrOf(l, "for"); ok && ids[target] && r.labelFor[target] == nil {
 			r.labelFor[target] = l
 		}
@@ -203,7 +341,7 @@ func (r *ompFormReader) read() ompHTMLForm {
 		}
 		hasOther := false
 		for _, o := range f.options {
-			if ompOtherLabel.MatchString(o.label) {
+			if isOtherLabel(o.label) {
 				hasOther = true
 			}
 		}
@@ -231,7 +369,7 @@ func (r *ompFormReader) walk(n *html.Node, label *string) {
 func (r *ompFormReader) visit(n *html.Node, label *string) {
 	if n.Type == html.TextNode {
 		if label == nil {
-			r.inline = append(r.inline, collapse(n.Data))
+			writeCollapsed(&r.inline, n.Data)
 		}
 		return
 	}
@@ -256,11 +394,12 @@ func (r *ompFormReader) visit(n *html.Node, label *string) {
 	}
 	switch tag {
 	case "br":
-		r.inline = append(r.inline, "\n")
+		r.inline.WriteByte('\n')
 		return
 	case "img":
-		alt, _ := attrOf(n, "alt")
-		r.inline = append(r.inline, alt)
+		if alt, _ := attrOf(n, "alt"); alt != "" {
+			r.inline.WriteString(alt)
+		}
 		return
 	case "label":
 		r.label(n)
@@ -329,7 +468,7 @@ func (r *ompFormReader) table(n *html.Node) {
 	r.flush()
 	if findElem(n, isControl) != nil {
 		// A table of controls is layout: each cell reads as its own block.
-		for _, cell := range collectElems(n, func(e *html.Node) bool { return ompCellTag.MatchString(e.Data) }, nil) {
+		for _, cell := range collectElems(n, func(e *html.Node) bool { return isCellTag(e.Data) }, nil) {
 			r.walk(cell, nil)
 			r.flush()
 		}
@@ -339,7 +478,7 @@ func (r *ompFormReader) table(n *html.Node) {
 	for _, row := range collectElems(n, func(e *html.Node) bool { return e.Data == "tr" }, nil) {
 		var cells []string
 		for c := row.FirstChild; c != nil; c = c.NextSibling {
-			if isElem(c) && ompCellTag.MatchString(c.Data) {
+			if isElem(c) && isCellTag(c.Data) {
 				cells = append(cells, visibleText(c, false))
 			}
 		}
@@ -367,7 +506,7 @@ func (r *ompFormReader) control(c *html.Node, wrapping *string) {
 		_, multi := attrOf(c, "multiple")
 		var options []ompFormOption
 		for _, o := range collectElems(c, func(e *html.Node) bool { return e.Data == "option" }, nil) {
-			text := strings.TrimSpace(ompSpaces.ReplaceAllString(rawText(o), " "))
+			text := strings.TrimSpace(collapse(rawText(o)))
 			value, ok := attrOf(o, "value")
 			if !ok {
 				value = text
@@ -474,8 +613,11 @@ func (r *ompFormReader) takeContext() string {
 }
 
 func (r *ompFormReader) flush() {
-	t := normalizeText(strings.Join(r.inline, ""))
-	r.inline = nil
+	if r.inline.Len() == 0 {
+		return
+	}
+	t := normalizeText(r.inline.String())
+	r.inline.Reset()
 	if t != "" {
 		r.context = append(r.context, t)
 	}

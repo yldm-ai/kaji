@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
@@ -98,9 +99,18 @@ func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int,
 }
 
 var (
-	looseZlibPool  sync.Pool
-	looseBufioPool = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 8*1024) }}
+	looseZlibPool     sync.Pool
+	looseBufioPool    = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 8*1024) }}
+	catFileReaderPool = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 64*1024) }}
+	catFileWriterPool = sync.Pool{New: func() any { return bufio.NewWriterSize(nil, 16*1024) }}
 )
+
+func bytesToStringOwned(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(unsafe.SliceData(b), len(b))
+}
 
 // readLooseBlob reads an uncompressed git blob directly from <commonDir>/objects/xx/yyyy...
 // avoiding a `git cat-file --batch` subprocess when the object is stored loose.
@@ -152,7 +162,7 @@ func readLooseBlob(commonDir, oid string, headerOnly bool) (batchedBlob, bool) {
 		if _, err := io.ReadFull(br, buf); err != nil {
 			return batchedBlob{}, false
 		}
-		return batchedBlob{found: true, content: string(buf), size: size}, true
+		return batchedBlob{found: true, content: bytesToStringOwned(buf), size: size}, true
 	}
 	sampleLen := min(size, int64(generatedHeaderSniff))
 	buf := make([]byte, sampleLen)
@@ -163,7 +173,7 @@ func readLooseBlob(commonDir, oid string, headerOnly bool) (batchedBlob, bool) {
 	}
 	return batchedBlob{
 		found:        true,
-		headerSample: string(buf),
+		headerSample: bytesToStringOwned(buf),
 		size:         size,
 		tooLarge:     size > fileContentMaxBytes,
 	}, true
@@ -238,16 +248,24 @@ func batchReadBlobsWithCache(ctx context.Context, cwd, commonDir string, cache *
 	writeDone := make(chan struct{})
 	go func() {
 		defer close(writeDone)
-		bw := bufio.NewWriterSize(stdin, 16*1024)
+		bw := catFileWriterPool.Get().(*bufio.Writer)
+		bw.Reset(stdin)
 		for _, sp := range unique {
 			_, _ = bw.WriteString(sp)
 			_ = bw.WriteByte('\n')
 		}
 		_ = bw.Flush()
+		bw.Reset(nil)
+		catFileWriterPool.Put(bw)
 		_ = stdin.Close()
 	}()
 
-	br := bufio.NewReaderSize(stdout, 64*1024)
+	br := catFileReaderPool.Get().(*bufio.Reader)
+	br.Reset(stdout)
+	defer func() {
+		br.Reset(nil)
+		catFileReaderPool.Put(br)
+	}()
 	readOK := true
 	for _, sp := range unique {
 		line, rerr := br.ReadString('\n')
@@ -296,7 +314,7 @@ func batchReadBlobsWithCache(ctx context.Context, cwd, commonDir string, cache *
 				readOK = false
 				break
 			}
-			b := batchedBlob{found: true, content: string(buf), size: size}
+			b := batchedBlob{found: true, content: bytesToStringOwned(buf), size: size}
 			res[sp] = b
 			if cache != nil && isHexOID(sp) {
 				cache.set(commonDir, sp, b)
@@ -316,7 +334,7 @@ func batchReadBlobsWithCache(ctx context.Context, cwd, commonDir string, cache *
 			}
 			b := batchedBlob{
 				found:        true,
-				headerSample: string(buf),
+				headerSample: bytesToStringOwned(buf),
 				size:         size,
 				tooLarge:     size > fileContentMaxBytes,
 			}
@@ -365,26 +383,111 @@ func batchReadPatches(ctx context.Context, cwd string, spec diffSpec, ignoreWhit
 		args = append(args, "-w")
 	}
 	args = append(append(args, patchFlags...), "-M", "--")
-
-	// Map expected `diff --git ...` header lines to destination paths.
-	headerToPath := make(map[string]string, len(files)*2)
-	for _, f := range files {
-		oldP := f.Path
-		if f.OldPath != "" {
-			oldP = f.OldPath
-			args = append(args, rootPath(f.OldPath))
+	for i := range files {
+		if files[i].OldPath != "" {
+			args = append(args, rootPath(files[i].OldPath))
 		}
-		args = append(args, rootPath(f.Path))
-		if canBatchDiffPath(oldP) && canBatchDiffPath(f.Path) {
-			headerToPath["diff --git a/"+oldP+" b/"+f.Path] = f.Path
-			headerToPath["diff --git "+oldP+" "+f.Path] = f.Path
-		}
+		args = append(args, rootPath(files[i].Path))
 	}
+
 	out, err := runGit(ctx, cwd, args...)
 	if err != nil || out == "" {
 		return nil
 	}
-	return splitUnifiedPatches(out, headerToPath)
+	return splitUnifiedPatchesForFiles(out, files)
+}
+
+// splitUnifiedPatchesForFiles maps each `diff --git` section to its destination file path
+// without allocating per-file header key strings when paths contain no spaces.
+func splitUnifiedPatchesForFiles(out string, files []protocol.CheckoutDiffFile) map[string]string {
+	anySpace := false
+	batchable := 0
+	for i := range files {
+		f := &files[i]
+		oldP := f.Path
+		if f.OldPath != "" {
+			oldP = f.OldPath
+		}
+		if canBatchDiffPath(oldP) && canBatchDiffPath(f.Path) {
+			batchable++
+			if strings.IndexByte(oldP, ' ') >= 0 || strings.IndexByte(f.Path, ' ') >= 0 {
+				anySpace = true
+			}
+		}
+	}
+	if batchable == 0 {
+		return nil
+	}
+	if anySpace {
+		headerToPath := make(map[string]string, batchable*2)
+		for i := range files {
+			f := &files[i]
+			oldP := f.Path
+			if f.OldPath != "" {
+				oldP = f.OldPath
+			}
+			if canBatchDiffPath(oldP) && canBatchDiffPath(f.Path) {
+				headerToPath["diff --git a/"+oldP+" b/"+f.Path] = f.Path
+				headerToPath["diff --git "+oldP+" "+f.Path] = f.Path
+			}
+		}
+		return splitUnifiedPatches(out, headerToPath)
+	}
+
+	// Fast zero-string-alloc path: no path contains spaces, so each header has exact format
+	// "diff --git a/<old> b/<new>" or "diff --git <old> <new>".
+	expectedOld := make(map[string]string, batchable)
+	for i := range files {
+		f := &files[i]
+		oldP := f.Path
+		if f.OldPath != "" {
+			oldP = f.OldPath
+		}
+		if canBatchDiffPath(oldP) && canBatchDiffPath(f.Path) {
+			expectedOld[f.Path] = oldP
+		}
+	}
+	patches := make(map[string]string, batchable)
+	const prefix = "diff --git "
+	const marker = "\ndiff --git "
+	pos := 0
+	if !strings.HasPrefix(out, prefix) {
+		idx := strings.Index(out, marker)
+		if idx < 0 {
+			return patches
+		}
+		pos = idx + 1
+	}
+	for pos < len(out) {
+		next := strings.Index(out[pos:], marker)
+		var sec string
+		if next < 0 {
+			sec = out[pos:]
+			pos = len(out)
+		} else {
+			sec = out[pos : pos+next+1]
+			pos = pos + next + 1
+		}
+		if i := strings.Index(sec, "\n* Unmerged path "); i >= 0 {
+			sec = sec[:i+1]
+		}
+		firstLine, _, _ := strings.Cut(sec, "\n")
+		firstLine = strings.TrimSuffix(firstLine, "\r")
+		if rest, ok := strings.CutPrefix(firstLine, prefix); ok {
+			if lhs, rhs, ok := strings.Cut(rest, " "); ok && strings.IndexByte(rhs, ' ') < 0 {
+				var oldP, newP string
+				if strings.HasPrefix(lhs, "a/") && strings.HasPrefix(rhs, "b/") {
+					oldP, newP = lhs[2:], rhs[2:]
+				} else {
+					oldP, newP = lhs, rhs
+				}
+				if wantOld, ok := expectedOld[newP]; ok && wantOld == oldP {
+					patches[newP] = sec
+				}
+			}
+		}
+	}
+	return patches
 }
 
 // splitUnifiedPatches splits a multi-file `git diff` output at `diff --git ` boundaries
