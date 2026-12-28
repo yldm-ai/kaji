@@ -306,7 +306,7 @@ func AcceptChatComposer(t *testing.T) {
 
 	// 14. A second session: the pill's menu mutes it, opens it in a split and archives it.
 	fixture.NewSessionDraft(app)
-	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.WaitFor("id:session-start", 5*time.Second)
 	app.Press("id:composer-config")
 	app.WaitFor("id:composer-provider-demo", 3*time.Second)
 	app.Press("id:composer-provider-demo")

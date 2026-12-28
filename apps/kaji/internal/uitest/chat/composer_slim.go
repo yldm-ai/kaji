@@ -93,7 +93,7 @@ func ComposerSlim(t *testing.T) {
 
 	// 5. mod+shift+m opens the session configuration on a new session's draft; choosing another model updates the chip.
 	fixture.NewSessionDraft(app)
-	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.WaitFor("id:session-start", 5*time.Second)
 	app.Key("mod+shift+m")
 	app.WaitFor("id:composer-provider-codex", 3*time.Second)
 	app.Settle()

@@ -120,9 +120,9 @@ func UnreadHistoryIsNotEmpty(t *testing.T) {
 	const loading = chat + " >> id:timeline-loading"
 	noExamples := func(when string) {
 		t.Helper()
-		for _, text := range []string{"Start a conversation", "Inspect project structure"} {
-			if app.Exists(chat + " >> text:" + text) {
-				t.Fatalf("%s the chat says %q", when, text)
+		for _, empty := range []string{"id:session-start", "text:Inspect project structure"} {
+			if app.Exists(chat + " >> " + empty) {
+				t.Fatalf("%s the chat shows %s", when, empty)
 			}
 		}
 	}
@@ -156,7 +156,7 @@ func UnreadHistoryIsNotEmpty(t *testing.T) {
 		app.Press("id:session-tab-" + ag.ID)
 	}
 	open("Write the notes")
-	app.WaitFor(chat+" >> text:Start a conversation", 5*time.Second)
+	app.WaitFor(chat+" >> id:session-start", 5*time.Second)
 
 	// 3. A failed read is not an empty history either.
 	host.answer(true)
@@ -167,6 +167,6 @@ func UnreadHistoryIsNotEmpty(t *testing.T) {
 	app.Screenshot("history-loading/02-failed")
 	host.answer(false)
 	app.Press("id:timeline-sync-retry")
-	app.WaitFor(chat+" >> text:Start a conversation", 8*time.Second)
+	app.WaitFor(chat+" >> id:session-start", 8*time.Second)
 	app.WaitForGone("id:timeline-sync-status", 3*time.Second)
 }

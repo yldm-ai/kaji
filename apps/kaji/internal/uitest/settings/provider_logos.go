@@ -51,7 +51,7 @@ func ProviderLogos(t *testing.T) {
 
 	// A fresh session shows the chat's empty state behind the dialog.
 	fixture.NewSessionDraft(app)
-	app.WaitFor("text:Start a conversation", 5*time.Second)
+	app.WaitFor("id:session-start", 5*time.Second)
 
 	openOnboardingProviders(app)
 	assertProviderIcons(t, app, "id:onboarding-providers")
