@@ -29,6 +29,29 @@ func IsRefusedError(text string) bool {
 	return matchesRefusedErrorText(text)
 }
 
+// IsConnectionRefusedError reports whether a turn failed because the connection to the provider endpoint was refused.
+// Retrying the same provider immediately rarely helps, but switching to another provider can continue the work.
+func IsConnectionRefusedError(text string) bool {
+	text = text[max(len(text)-maxPassingErrorText, 0):]
+	if lastErrorStatus(text) != 0 {
+		return false
+	}
+	n := len(text)
+	for i := 0; i < n; i++ {
+		switch errLower(text[i]) {
+		case 'c':
+			if hasFoldPrefixAt(text, i, "connection refused") {
+				return true
+			}
+		case 'e':
+			if hasFoldWordAt(text, i, "econnrefused") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func errLower(c byte) byte {
 	if c >= 'A' && c <= 'Z' {
 		return c + ('a' - 'A')
@@ -161,7 +184,9 @@ func matchesPassingErrorText(s string) bool {
 				return true
 			}
 		case 't':
-			if hasFoldPrefixAt(s, i, "temporarily unavailable") || hasFoldPrefixAt(s, i, "tls handshake timeout") {
+			if hasFoldPrefixAt(s, i, "temporarily unavailable") ||
+				hasFoldPrefixAt(s, i, "tls handshake timeout") ||
+				hasFoldPrefixAt(s, i, "too_many_requests") {
 				return true
 			}
 		case 's':
@@ -201,16 +226,54 @@ func matchesPassingErrorText(s string) bool {
 					hasFoldPrefixAt(s, j, "timed out") {
 					return true
 				}
-			} else if hasFoldPrefixAt(s, i, "could not resolve host") {
-				return true
+			} else if hasFoldPrefixAt(s, i, "could not ") {
+				j := i + len("could not ")
+				if hasFoldPrefixAt(s, j, "resolve host") ||
+					hasFoldPrefixAt(s, j, "connect") ||
+					hasFoldPrefixAt(s, j, "reach") ||
+					hasFoldPrefixAt(s, j, "be reached") {
+					return true
+				}
+			} else if hasFoldPrefixAt(s, i, "cannot ") {
+				j := i + len("cannot ")
+				if hasFoldPrefixAt(s, j, "connect") || hasFoldPrefixAt(s, j, "reach") {
+					return true
+				}
+			} else if hasFoldPrefixAt(s, i, "can't ") {
+				j := i + len("can't ")
+				if hasFoldPrefixAt(s, j, "connect") || hasFoldPrefixAt(s, j, "reach") {
+					return true
+				}
+			}
+		case 'u':
+			if hasFoldPrefixAt(s, i, "unable to ") {
+				j := i + len("unable to ")
+				if hasFoldPrefixAt(s, j, "connect") || hasFoldPrefixAt(s, j, "reach") {
+					return true
+				}
 			}
 		case 'f':
 			if hasFoldPrefixAt(s, i, "fetch failed") {
 				return true
 			}
+			if hasFoldPrefixAt(s, i, "failed to ") {
+				j := i + len("failed to ")
+				if hasFoldPrefixAt(s, j, "connect") || hasFoldPrefixAt(s, j, "reach") {
+					return true
+				}
+			}
 		case 'r':
 			if hasFoldPrefixAt(s, i, "request timed out") {
 				return true
+			}
+			if hasFoldPrefixAt(s, i, "resource") {
+				j := i + len("resource")
+				if j < n && (s[j] == '_' || s[j] == ' ') {
+					j++
+				}
+				if hasFoldPrefixAt(s, j, "exhausted") {
+					return true
+				}
 			}
 		case 'n':
 			if hasFoldPrefixAt(s, i, "network is unreachable") ||

@@ -4473,6 +4473,14 @@ backupModelsHint:
   message: "利用枠の使い切り、ログインの拒否、長引く障害などでモデルが止まると、ここで最初に使えるモデルがそのターンを続けます。別のエージェントのモデルにはチャット履歴が渡されます。"
 backupModelsAdd:
   message: "モデルを追加"
+providerFallbackTitle:
+  message: "プロバイダーの自動フォールバック"
+providerFallbackDetail:
+  message: "ターンがレート制限 (429) に達したり、再試行後もモデルに接続できないときに、Codex・Claude Code・Antigravity の間で自動的に切り替えてチャット履歴のまま続けます。"
+providerFallbackBanner:
+  message: "プロバイダーのエラーにより {from} から {to} に切り替えました。"
+providerFallbackSwitchBack:
+  message: "元に戻す"
 remoteStopWaiting:
   message: "「{name}」は {host} でまだ実行中です。接続でき次第、停止します。"
 remoteStopStopped:
