@@ -12,8 +12,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -306,5 +308,81 @@ func TestVisualToolKeepsGroupFilesOut(t *testing.T) {
 	}
 	if text, _ := json.Marshal(res.Content); !res.IsError || !strings.Contains(string(text), "group of bots") {
 		t.Fatalf("answer: %s", text)
+	}
+}
+
+// A corrected visual stands alone: the wrong one leaves the chat here and in the apps that watch it.
+func TestVisualReplacesAnEarlierOne(t *testing.T) {
+	srv, am, _ := newTestServer(t, protocol.DaemonConfig{})
+	dir := t.TempDir()
+	if _, err := srv.st.SaveWorkspace(protocol.Workspace{ID: "ws-vis", Cwd: dir, Title: "Visuals"}); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, title := range []string{"Lead", "Other"} {
+		snap, err := am.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-vis", Cwd: dir, Config: protocol.SessionConfig{Provider: "demo", Title: title}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, snap.ID)
+	}
+	shown := func(sessionID string) (titles []string) {
+		res, err := am.FetchTimeline(protocol.FetchTimelineRequest{SessionID: sessionID, Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range res.Rows {
+			if row.Item.Type == protocol.TimelineVisual && !row.Retired {
+				titles = append(titles, row.Item.Title)
+			}
+		}
+		return titles
+	}
+	cs := connect(t, srv, ids[0])
+	var wrong, other, right renderVisualResult
+	call(t, cs, "render_visual", map[string]any{"title": "Wrong", "html": "<p>1</p>"}, &wrong)
+	call(t, connect(t, srv, ids[1]), "render_visual", map[string]any{"title": "Other", "html": "<p>2</p>"}, &other)
+	if got := shown(ids[0]); !slices.Equal(got, []string{"Wrong"}) {
+		t.Fatalf("shown first: %v", got)
+	}
+
+	retired := make(chan int64, 8)
+	defer am.Subscribe("visuals", session.Listener{OnStreamEvent: func(ev protocol.SessionStreamEvent) {
+		if ev.Row != nil && ev.Row.Retired && ev.Row.Item.VisualID == wrong.VisualID {
+			retired <- ev.Row.Sequence
+		}
+	}})()
+	call(t, cs, "render_visual", map[string]any{"title": "Right", "html": "<p>3</p>", "replaces": wrong.VisualID}, &right)
+	if got := shown(ids[0]); !slices.Equal(got, []string{"Right"}) {
+		t.Fatalf("shown after the correction: %v", got)
+	}
+	select {
+	case <-retired:
+	case <-time.After(5 * time.Second):
+		t.Fatal("no app heard that the wrong visual left")
+	}
+	// A fork of the session may still show the old page.
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(wrong.Path))); err != nil {
+		t.Fatal(err)
+	}
+
+	// One that is replaced already, one of another chat and one that never was: nothing is shown and no page is left.
+	for _, id := range []string{wrong.VisualID, other.VisualID, "nope"} {
+		res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "render_visual", Arguments: map[string]any{"title": "Again", "html": "<p>4</p>", "replaces": id}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text, _ := json.Marshal(res.Content); !res.IsError || !strings.Contains(string(text), "shows no visual") {
+			t.Fatalf("replaces %q: %s", id, text)
+		}
+	}
+	if got := shown(ids[0]); !slices.Equal(got, []string{"Right"}) {
+		t.Fatalf("shown at the end: %v", got)
+	}
+	if got := shown(ids[1]); !slices.Equal(got, []string{"Other"}) {
+		t.Fatalf("shown in the other chat: %v", got)
+	}
+	if pages, _ := filepath.Glob(filepath.Join(dir, ".kaji", "visuals", "*.html")); len(pages) != 3 {
+		t.Fatalf("pages: %v", pages)
 	}
 }
