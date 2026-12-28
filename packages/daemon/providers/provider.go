@@ -59,6 +59,8 @@ type TurnRequest struct {
 	IdleRelease time.Duration
 	// DisabledSkills are the names of skills the session does without, for a harness that can be told so.
 	DisabledSkills []string
+	// CostSoFar is where the session's cost counter stands in USD. A provider that knows only what a turn costs adds that to it, as SessionUsage.TotalCostUSD goes on over turns.
+	CostSoFar float64
 }
 
 // heldMode is the mode for a harness that has one for reading only.
@@ -118,7 +120,7 @@ type TurnResult struct {
 	Persistence *protocol.SessionPersistenceHandle
 	Usage       *protocol.SessionUsage
 	LastText    string
-	// Model names the model that answered, for a provider whose model is not chosen in Kaji. It is empty when the agent's own model did.
+	// Model names the model that answered, for a provider whose model is not always chosen in Kaji. It is empty when the agent's own model did.
 	Model string
 	// Compaction carries the context window tokens before and after that a provider reported for a compaction; only Compact sets it.
 	Compaction *protocol.CompactionDetail

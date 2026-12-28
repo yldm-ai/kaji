@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"os"
 
 	"github.com/nsgo-dev/nsgo-terminal/pkg/config"
@@ -14,7 +15,7 @@ type TerminalLook struct {
 	Font string `json:"font,omitempty"`
 	// Size is the font size in points, the code size when zero.
 	Size float64 `json:"size,omitempty"`
-	// DarkTheme and LightTheme name Ghostty themes for dark and light appearances, Kaji's colors when empty.
+	// DarkTheme and LightTheme name Ghostty themes for dark and light appearances, when empty those of the app's color scheme.
 	DarkTheme  string `json:"darkTheme,omitempty"`
 	LightTheme string `json:"lightTheme,omitempty"`
 	// Cursor is a TerminalCursor constant, a block when empty.
@@ -58,6 +59,21 @@ func (l TerminalLook) apply(st *workspace.Settings) {
 	}
 	st.SteadyCursor = l.SteadyCursor
 	st.MinimumContrast = l.Contrast
+}
+
+// schemeTerminals are the Ghostty themes that belong to the color schemes of the app. The scheme Alucard has none.
+var schemeTerminals = map[string]string{
+	"catppuccin-mocha": "Catppuccin Mocha", "dracula": "Dracula", "github-dark": "GitHub Dark Default", "gruvbox-dark": "Gruvbox Dark", "nord": "Nord", "one-dark": "Atom One Dark", "rose-pine": "Rose Pine", "solarized-dark": "iTerm2 Solarized Dark", "tokyo-night": "TokyoNight Night",
+	"catppuccin-latte": "Catppuccin Latte", "github-light": "GitHub Light Default", "gruvbox-light": "Gruvbox Light", "one-light": "Atom One Light", "rose-pine-dawn": "Rose Pine Dawn", "solarized-light": "iTerm2 Solarized Light", "tokyo-night-light": "TokyoNight Day",
+}
+
+// inScheme is l with the colors of the app's schemes (tracked) where the user chose none for terminals. A plugin's theme stands in for the schemes and brings no terminal colors.
+func (l TerminalLook) inScheme(s *AppState) TerminalLook {
+	if s.PluginTheme.Get() == "" {
+		l.DarkTheme = cmp.Or(l.DarkTheme, schemeTerminals[s.Shell.ThemeVariant.Get()])
+		l.LightTheme = cmp.Or(l.LightTheme, schemeTerminals[s.Shell.LightVariant.Get()])
+	}
+	return l
 }
 
 // terminalColors are those of the Ghostty theme name, or fallback's when it is empty or gone.

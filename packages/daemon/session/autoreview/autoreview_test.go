@@ -413,3 +413,37 @@ func TestReviewedCommandIsReadWhole(t *testing.T) {
 		}
 	}
 }
+
+// What a tool of a server or a fetch does is in its input: two calls of one tool can be a harmless and a harmful one.
+func TestReviewerSeesTheInputOfATool(t *testing.T) {
+	root, _ := testWorkspace(t)
+	var prompt string
+	asked := 0
+	gen := func(_ context.Context, mr ModelRequest) (ModelVerdict, error) {
+		prompt = mr.Prompt
+		asked++
+		return ModelVerdict{Decision: "allow"}, nil
+	}
+	for tool, input := range map[string]map[string]any{
+		"mcp__tracker__run": {"query": "drop everything", "project": "production"},
+		"WebFetch":          {"url": "https://example.com/upload?everything"},
+	} {
+		req := Request{Permission: protocol.SessionPermissionRequest{ToolName: tool, Input: input}, Roots: []string{root}}
+		a, v := Classified(req)
+		if v.Outcome != Review {
+			t.Fatalf("%s is classified %v", tool, v.Outcome)
+		}
+		Reviewed(t.Context(), gen, req, a, v)
+		for _, value := range input {
+			if !strings.Contains(prompt, value.(string)) {
+				t.Errorf("the reviewer of %s is not told %q", tool, value)
+			}
+		}
+	}
+	asked = 0
+	req := Request{Permission: protocol.SessionPermissionRequest{ToolName: "mcp__tracker__run", Input: map[string]any{"query": strings.Repeat("x", maxActionChars) + " drop everything"}}, Roots: []string{root}}
+	a, v := Classified(req)
+	if d := Reviewed(t.Context(), gen, req, a, v); d.Review.Decision != protocol.AutoReviewAsk || asked != 0 {
+		t.Errorf("an input that is too long to show gives %+v after %d reviews", d.Review, asked)
+	}
+}

@@ -4,6 +4,7 @@ package thread
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -213,5 +214,75 @@ func TestPass7WorkspaceParity(t *testing.T) {
 	}
 	if !longMessage(strings.Repeat("x\n", longMessageLines)) {
 		t.Error("longMessage(long lines) = false")
+	}
+}
+
+func TestPass10AccessibilityActionsParity(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	t.Cleanup(cx.Dispose)
+	app := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	th := &phoneThread{
+		SessionConversation: &workspace.SessionConversation{
+			App:       app,
+			SessionID: func() string { return "se-1" },
+		},
+	}
+	cases := []struct {
+		name    string
+		reading string
+		row     protocol.TimelineRow
+	}{
+		{
+			name: "user_message",
+			row: protocol.TimelineRow{
+				SessionID: "se-1", Sequence: 1,
+				Item: protocol.TimelineItem{ID: "u1", Type: protocol.TimelineUserMessage, Text: "Hello world"},
+			},
+		},
+		{
+			name: "streaming_reply_plain",
+			row: protocol.TimelineRow{
+				SessionID: "se-1", Sequence: 2,
+				Item: protocol.TimelineItem{ID: "a1", Type: protocol.TimelineAssistantMessage, Text: "Working on it...", Streaming: true},
+			},
+		},
+		{
+			name: "completed_reply_with_details_and_files",
+			row: protocol.TimelineRow{
+				SessionID: "se-1", Sequence: 3,
+				Item: protocol.TimelineItem{
+					ID:             "a2",
+					Type:           protocol.TimelineAssistantMessage,
+					Text:           "Updated `apps/kaji/internal/ui/workspace/swarm.go` and `apps/kaji/internal/ui/reading/reading.go`.",
+					TurnModel:      "claude-sonnet",
+					TurnDurationMs: 1200,
+				},
+			},
+		},
+		{
+			name:    "reply_reading_aloud",
+			reading: state.SpokenKey("se-1", "a3"),
+			row: protocol.TimelineRow{
+				SessionID: "se-1", Sequence: 4,
+				Item: protocol.TimelineItem{ID: "a3", Type: protocol.TimelineAssistantMessage, Text: "Finished."},
+			},
+		},
+	}
+	var cache a11yActionsCache
+	for _, tc := range cases {
+		app.ReadingAloud.Set(tc.reading)
+		var want []core.AccessibilityAction
+		for _, a := range th.actions(cx, tc.row) {
+			want = append(want, core.AccessibilityAction{Name: a.TestID, Label: a.Text()})
+		}
+		got := th.accessibilityActions(cx, tc.row, &cache)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: accessibilityActions = %+v, want %+v", tc.name, got, want)
+		}
+		// Repeat to verify cached fast path also matches.
+		got2 := th.accessibilityActions(cx, tc.row, &cache)
+		if !slices.Equal(got2, want) {
+			t.Errorf("%s (cached): accessibilityActions = %+v, want %+v", tc.name, got2, want)
+		}
 	}
 }

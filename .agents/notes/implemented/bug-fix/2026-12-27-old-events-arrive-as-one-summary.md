@@ -11,11 +11,13 @@ The sender could cause the same by itself. It kept [each event for a day](2026-1
 ## Decision
 
 - **An event is worth sending by itself for 30 minutes** (`protocol.StaleEventAge`). Older ones are counted in one `events.backlog` with their types and times. The state of things is in `kaji control status` and the digest, which a manager reads after a gap anyway.
-- **Failures are exempt** (`HookEvent.Failure`): they may need somebody, and no later event repeats them.
+- **What is a warning or worse is exempt** (`HookEvent.Important`, see [severities](../feature/2026-12-27-events-have-a-severity.md)), and so is the end of a wait: they may need somebody, and no later event repeats them.
 - **The sender sums up in its queue.** The summary goes to the end, so that the numbers of a host stay in order, which the receiver relies on. It takes in an earlier one that is still waiting, and has a new ID each time, because the receiver could have the earlier one although its answer got lost. A new summary waits a second for the rest of what a host sends.
 - **`kaji control follow` reads the file.** Its cursor is the ID of the last event and the last number of each host, written after each event was printed. The ID finds the place in a file that was copied or rewritten, and the numbers tell repeated events in one that was begun anew. The rule for repeated events is that of the receiver.
 - **The first start of a reader begins at the end of the file**, and writes its cursor at once.
 - **Latency is measured from the event to the answer of the receiver** for the last 1000 deliveries, in `kaji control status`, and to the output in `kaji control follow`.
+
+What asks for somebody goes before the summary and the rest, see [questions pass the backlog](2026-12-27-questions-pass-the-backlog.md).
 
 ## Alternatives considered
 
@@ -26,8 +28,7 @@ The sender could cause the same by itself. It kept [each event for a day](2026-1
 
 ## Consequences
 
-- A question that waited over 30 minutes for the receiver is only counted. `needsInput` in the status and in the next digest still has it.
-- A gap in `hostSequence` can mean events that were left out for their age. The receiver still logs it.
+- A question that waited over 30 minutes for the receiver is still sent, followed by its `session.resolved` if it is settled.
 - The age is taken from the clock of the host that the event is from. A host whose clock is over 30 minutes behind has all its events counted as old.
 - A crash between printing an event and writing the cursor prints that one event again.
 - A reader that does not use `kaji control follow`, such as `tail -F`, still repeats lines when it restarts.

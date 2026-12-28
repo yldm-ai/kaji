@@ -91,6 +91,18 @@ func describe(evs []protocol.HookEvent) []string {
 
 func isIdle(ev protocol.HookEvent) bool { return ev.Type == protocol.HookSessionIdle }
 
+// idleAfterTurns stops at the last of session.idle and the ends of n turns. session.idle is more severe and may arrive first.
+func idleAfterTurns(n int) func(protocol.HookEvent) bool {
+	idle := false
+	return func(ev protocol.HookEvent) bool {
+		idle = idle || isIdle(ev)
+		if ev.Type == protocol.HookSessionFinished {
+			n--
+		}
+		return idle && n <= 0
+	}
+}
+
 func TestEventWebhookReportsSessions(t *testing.T) {
 	mock := providers.NewMockProvider()
 	mock.StepDelay = 20 * time.Millisecond
@@ -117,13 +129,26 @@ func TestEventWebhookReportsSessions(t *testing.T) {
 	if err := cl.AnswerQuestion(ctx, protocol.QuestionAnswerRequest{SessionID: ag.ID, QuestionID: snap.PendingQuestions[0].ID}); err != nil {
 		t.Fatal(err)
 	}
-	rest := until(t, events, ag.ID, isIdle)
-	want := []string{"session.finished:completed", "session.started", "session.finished:completed", "session.state:done", "session.idle"}
+	rest := until(t, events, ag.ID, idleAfterTurns(2))
+	want := []string{"session.finished:completed", "session.started", "session.finished:completed"}
 	got := slices.DeleteFunc(describe(rest), func(s string) bool {
-		return s == "session.state:running" || s == "session.state:needs_input" || s == "session.progress"
+		return s == "session.state:running" || s == "session.state:done" || s == "session.state:needs_input" || s == "session.progress" || s == "session.idle"
 	})
 	if !slices.Equal(got, want) {
 		t.Fatalf("events after the answer = %v, want %v", got, want)
+	}
+	var ended time.Time
+	idle := 0
+	for _, ev := range rest {
+		switch ev.Type {
+		case protocol.HookSessionFinished:
+			ended = ev.Time
+		case protocol.HookSessionIdle:
+			idle++
+		}
+	}
+	if i := slices.IndexFunc(rest, isIdle); idle != 1 || rest[i].Time.Before(ended) {
+		t.Errorf("idle %d times, want once and after the last turn: %v", idle, describe(rest))
 	}
 	// The to-do list of the session is progress that it need not report.
 	if !slices.ContainsFunc(rest, func(ev protocol.HookEvent) bool {
@@ -170,7 +195,7 @@ func TestEventWebhookReportsATurnAgainAfterItsCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ends []protocol.HookTurn
-	for _, ev := range until(t, events, ag.ID, isIdle) {
+	for _, ev := range until(t, events, ag.ID, idleAfterTurns(2)) {
 		if ev.Type == protocol.HookSessionFinished {
 			ends = append(ends, *ev.Turn)
 		}

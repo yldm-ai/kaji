@@ -19,8 +19,8 @@ import (
 
 // NewSwarmCmd shows what the swarms of the daemon do and why their tasks wait, and ends them.
 func NewSwarmCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "swarm", Short: "See what swarms of parallel sessions do and why their tasks wait, or end one"}
-	cmd.AddCommand(newSwarmStatusCmd(), newSwarmEventsCmd(), newSwarmEndCmd())
+	cmd := &cobra.Command{Use: "swarm", Short: "See what swarms of parallel sessions do and why their tasks wait, tell their workers something, or end one"}
+	cmd.AddCommand(newSwarmStatusCmd(), newSwarmEventsCmd(), newSwarmTellCmd(), newSwarmEndCmd())
 	return cmd
 }
 
@@ -50,6 +50,40 @@ func newSwarmStatusCmd() *cobra.Command {
 			})
 		},
 	}
+}
+
+func newSwarmTellCmd() *cobra.Command {
+	var to []string
+	cmd := &cobra.Command{
+		Use:   "tell <swarm-id> <message>...",
+		Short: "Send the workers of a swarm a message",
+		Long:  "Send workers of a swarm a message. A running worker takes it in as soon as its agent can, at the latest after its turn, and a task that waits gets it with its assignment. kaji swarm status lists the IDs and tasks.",
+		Args:  cobra.MinimumNArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return withSwarmClient(func(ctx context.Context, cl *client.Client) error {
+				if info := cl.ServerInfo(); !info.Features.SwarmMessages {
+					return fmt.Errorf("the daemon %s is too old for this; update it first", info.Version)
+				}
+				res, err := cl.TellSwarm(ctx, strings.TrimSpace(args[0]), to, strings.Join(args[1:], " "))
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(res, func() {
+					for _, line := range []struct {
+						what  string
+						names []string
+					}{{"Sent to", res.Told}, {"With the task of", res.Later}, {"Not sent to", res.Missed}} {
+						if len(line.names) > 0 {
+							fmt.Printf("%s %s\n", line.what, strings.Join(line.names, ", "))
+						}
+					}
+				})
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringArrayVar(&to, "to", nil, "Only the task with this title or ID, or lead; repeat it for more (default all workers)")
+	return cmd
 }
 
 func newSwarmEndCmd() *cobra.Command {
@@ -95,7 +129,11 @@ func printSwarms(swarms []protocol.SwarmInfo, now time.Time) {
 		}
 		fmt.Printf("Swarm %s of session %s: %d waiting, %d running, %d done%s\n", sw.ID, sw.CallerSessionID, count[protocol.SwarmStateWaiting], count[protocol.SwarmStateRunning], count[protocol.SwarmStateDone], limit)
 		b := sw.Budget
-		fmt.Printf("Budget: $%.2f of $%.2f, %.0f of %d min\n", b.CostUSD, b.MaxCostUSD, b.Minutes, b.MaxMinutes)
+		unknown := ""
+		if b.CostUnknown {
+			unknown = " and work whose cost is not known"
+		}
+		fmt.Printf("Budget: $%.2f%s of $%.2f, %.0f of %d min\n", b.CostUSD, unknown, b.MaxCostUSD, b.Minutes, b.MaxMinutes)
 		if b.Stop != nil {
 			fmt.Println(b.Stop.Text() + ".")
 		}

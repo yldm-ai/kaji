@@ -185,3 +185,69 @@ func TestCLICloudCreatesNothingWithoutAnAcceptedPrice(t *testing.T) {
 		t.Fatalf("logout: %v %s", err, out)
 	}
 }
+
+// TestCLICloudAccounts adds a named account, signs in to it and buys a node there, apart from the default account.
+func TestCLICloudAccounts(t *testing.T) {
+	t.Setenv("KAJI_HOST", "")
+	t.Setenv("KAJI_HOME", "")
+	t.Setenv("KAJI_SESSION_ID", "")
+	provider := &bootingCloud{}
+	home := t.TempDir()
+	config := "cloud:\n  aws:\n    accounts:\n      work: {region: eu-west-1, daily_budget_usd: 5}\n"
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", Cloud: &server.CloudOptions{
+		Open: func(_ string, credentials map[string]string) (cloud.Provider, error) {
+			if credentials["accessKeyId"] != "work-id" {
+				return nil, errors.New("the credentials of another account")
+			}
+			return provider, nil
+		},
+		Installable: func(string) error { return nil },
+		Install:     func(context.Context, sshtunnel.Target, func(string)) error { return nil },
+		Run: func(context.Context, sshtunnel.Target, string) (string, error) {
+			return "", errors.New("connection refused")
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	run := func(args ...string) (string, error) {
+		return runCLI(t, append([]string{"--host", d.WSURL()}, args...)...)
+	}
+	t.Setenv("AWS_ACCESS_KEY_ID", "work-id")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "s3cret")
+	if out, err := run("cloud", "login", "aws/home", "--from-env"); err == nil || !strings.Contains(err.Error(), "cloud.aws.accounts.home.daily_budget_usd") {
+		t.Fatalf("login to an unknown account: %v %s", err, out)
+	}
+	if out, err := run("cloud", "login", "aws/work", "--from-env"); err != nil {
+		t.Fatalf("login: %v %s", err, out)
+	}
+	if out, err := run("cloud", "quote", "aws"); err == nil || !strings.Contains(err.Error(), "kaji cloud login aws") {
+		t.Fatalf("the default account has the credentials of another: %v %s", err, out)
+	}
+	if out, err := run("cloud", "create", "aws/work", "--name", "builder", "--max-hourly", "0.1 USD"); err != nil {
+		t.Fatalf("create: %v %s", err, out)
+	}
+	out, err := run("-o", "json", "cloud", "list")
+	var st protocol.CloudStatus
+	if err != nil || json.Unmarshal([]byte(out), &st) != nil || len(st.Nodes) != 1 || st.Nodes[0].Spec.AccountRef() != "aws/work" || st.Nodes[0].Spec.Region != "eu-west-1" {
+		t.Fatalf("list: %v %s", err, out)
+	}
+	for _, p := range st.Providers {
+		if hourly := p.Budget.HourlyUSD; (p.Ref() == "aws/work") != (hourly > 0) || p.Ref() == "aws/work" && p.Budget.DailyUSD != 5 {
+			t.Errorf("budget of %s = %+v", p.Ref(), p.Budget)
+		}
+	}
+	if out, err := run("cloud", "list"); err != nil || strings.Count(out, "aws/work") != 2 {
+		t.Errorf("the table names the account of %v %s", err, out)
+	}
+	if out, err := run("cloud", "logout", "aws/work"); err == nil || !strings.Contains(err.Error(), "still needs") {
+		t.Errorf("logout with a node: %v %s", err, out)
+	}
+	if out, err := run("cloud", "destroy", "builder", "--force"); err != nil {
+		t.Fatalf("destroy: %v %s", err, out)
+	}
+}

@@ -23,7 +23,7 @@ var timelineItemCodecFast = reflect.TypeOf(protocol.TimelineItem{}).NumField() =
 	reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
 	reflect.TypeOf(protocol.ModelHandover{}).NumField() == 3 &&
 	reflect.TypeOf(protocol.TurnDiffStat{}).NumField() == 4 &&
-	reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
+	reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7
 
 // appendJSONFloat64 formats f matching Go's encoding/json floatEncoder rules.
 func appendJSONFloat64(dst []byte, f float64) ([]byte, bool) {
@@ -80,6 +80,13 @@ func appendSessionUsageJSONFast(dst []byte, u *protocol.SessionUsage) ([]byte, b
 		if dst, ok = appendJSONFloat64(dst, u.TotalCostUSD); !ok {
 			return dst, false
 		}
+		wrote = true
+	}
+	if u.CostUnknown {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"costUnknown":true`...)
 		wrote = true
 	}
 	if u.ContextWindowMaxTokens != 0 {
@@ -987,6 +994,15 @@ func parseSessionUsageFast(s string, i int, u *protocol.SessionUsage) (int, bool
 			}
 			if !isNull {
 				u.TotalCostUSD = v
+			}
+			i = n
+		case "costUnknown":
+			v, isNull, n, ok := parseJSONBoolValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				u.CostUnknown = v
 			}
 			i = n
 		case "contextWindowMaxTokens":

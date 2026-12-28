@@ -3,7 +3,9 @@
 package workspace
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -39,4 +41,25 @@ func TestSwarmLimitSaysWhyWorkersStopped(t *testing.T) {
 		t.Error("the card offers to raise a limit that is not the session's")
 	}
 	app.Screenshot("turn-limits/06-swarm-stop")
+}
+
+// TestDayBudgetCardSaysWhenItGoesOn shows a session that waits for the next day. Its limit is a setting of the host, so it offers that and going on once.
+func TestDayBudgetCardSaysWhenItGoesOn(t *testing.T) {
+	until := time.Date(2026, 12, 29, 0, 0, 0, 0, time.Local)
+	day := protocol.TurnLimit{StopID: "lim-1", Kind: protocol.LimitDay, Measure: protocol.LimitMeasureUSD, Limit: 10, Used: 10.18, Until: until}
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-1", Limits: &protocol.SessionLimits{Stop: &day}}})
+		return core.View{Style: core.Style{Padding: core.All(12)}, Children: []core.Node{turnLimitCard(cx, s, "se-1")}}
+	}, nsgotest.Size(700, 180), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":1,"value":"en"}`}))
+	app.Settle()
+	if got := app.Find("id:turn-limit-title").Text; !strings.Contains(got, "$10.18 of $10.00") {
+		t.Errorf("the card says %q", got)
+	}
+	app.Find("id:turn-limit-continue")
+	app.Find("id:turn-limit-day")
+	if app.Exists("id:turn-limit-raise") {
+		t.Error("the card offers to raise a limit that is not the session's")
+	}
+	app.Screenshot("day-budget/card")
 }

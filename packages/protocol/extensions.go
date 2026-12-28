@@ -141,6 +141,10 @@ const (
 	MsgSpeechTranscribeResp = "speech.transcribe.response"
 	MsgSpeechSynthesizeReq  = "speech.synthesize.request"
 	MsgSpeechSynthesizeResp = "speech.synthesize.response"
+	MsgSpeechKeySetReq      = "speech.key.set.request"
+	MsgSpeechKeySetResp     = "speech.key.set.response"
+	MsgSpeechVoicesReq      = "speech.voices.request"
+	MsgSpeechVoicesResp     = "speech.voices.response"
 
 	// Browser Automation Bridge (MCP -> UI WebView)
 	MsgBrowserCommandEvent = "browser.command"
@@ -481,6 +485,8 @@ type WorkflowRun struct {
 	Error       string             `json:"error,omitempty"`
 	StartedAt   time.Time          `json:"startedAt"`
 	FinishedAt  *time.Time         `json:"finishedAt,omitempty"`
+	// Automation is AutomationByWorkflow for a run that its trigger started, and empty for one of the user.
+	Automation string `json:"automation,omitempty"`
 	// Skips is how many starts of a cron trigger in a row a "skipped" run stands for.
 	Skips int `json:"skips,omitempty"`
 	// Unseen is set on a failed run until the user has seen it or a later run of the workflow succeeds.
@@ -659,6 +665,19 @@ type SpeechStatus struct {
 	// ReadAloud has the voice only. Hosts that do not know SpeechSiteReadAloud leave it out.
 	ReadAloud      *SpeechSiteStatus `json:"readAloud,omitempty"`
 	LocalModelsDir string            `json:"localModelsDir,omitempty"`
+	// KeySet means that the host keeps a key that was entered for the speech service of its settings.
+	KeySet bool `json:"keySet,omitempty"`
+}
+
+// SpeechKeySetRequest gives the host the key of the speech service, for the addresses of its settings only. An empty one removes it. No answer ever holds it.
+type SpeechKeySetRequest struct {
+	Key string `json:"key"`
+}
+
+// SpeechVoice is one of the voices of the speech service. Name is empty when it has no other than ID.
+type SpeechVoice struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
 }
 
 type SpeechTranscribeRequest struct {

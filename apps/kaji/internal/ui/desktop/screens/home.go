@@ -152,7 +152,7 @@ func desktopStart(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(432), Gap: 32}, Children: []core.Node{
 				core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 16}, Children: []core.Node{
 					theme.KajiMark{Size: 60, TestID: "home-brand-mark"},
-					core.Text{ContentFunc: func() string { return locales.WelcomeTitle(cx) }, Style: core.Style{FontSize: 28, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
+					core.Text{ContentFunc: func() string { return locales.WelcomeTitle(cx, core.App().Name) }, Style: core.Style{FontSize: 28, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 				}},
 				core.View{TestID: "workbench-start", Style: core.Style{Padding: core.All(6), BorderWidth: 1, CornerRadius: 16}, StyleFunc: func() core.Style {
 					return core.Style{Background: colors.Background(), BorderColor: colors.Line(), Shadows: []core.BoxShadow{ui.Shadow(0, 4, 20, 0, ui.Black(.04))}}
@@ -180,7 +180,7 @@ func homeEmpty(cx *core.Scope, app *state.AppState) core.Node {
 		Children: []core.Node{
 			harbor,
 			mark,
-			theme.Textf(func() string { return locales.WelcomeTitle(cx) }, 28, ui.Semibold, heading),
+			theme.Textf(func() string { return locales.WelcomeTitle(cx, core.App().Name) }, 28, ui.Semibold, heading),
 			core.View{
 				Style: core.Style{MaxWidth: core.Pt(460)},
 				Children: []core.Node{

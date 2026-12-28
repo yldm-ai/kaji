@@ -686,10 +686,12 @@ type DaemonConfig struct {
 	QuickReplies []string `json:"quickReplies" yaml:"quick_replies,omitempty"`
 	// TurnMaxMinutes stops a running turn after this many minutes (0 disables, at most MaxTurnMaxMinutes); time spent waiting for the user or with the machine asleep does not count. Sessions can override it (SessionLimits).
 	TurnMaxMinutes int `json:"turnMaxMinutes,omitempty" yaml:"turn_max_minutes,omitempty"`
-	// TurnMaxCostUSD stops a running turn once its reported cost reaches this many USD (0 disables); providers that report no cost are not limited.
+	// TurnMaxCostUSD stops a running turn once its reported cost reaches this many USD (0 disables). A turn whose cost is not known is not limited, and the session says so.
 	TurnMaxCostUSD float64 `json:"turnMaxCostUsd,omitempty" yaml:"turn_max_cost_usd,omitempty"`
 	// SessionMaxCostUSD holds a session's next turn once its lifetime reported cost reaches this many USD (0 disables), until the user raises its cap.
 	SessionMaxCostUSD float64 `json:"sessionMaxCostUsd,omitempty" yaml:"session_max_cost_usd,omitempty"`
+	// AutomationDailyMaxCostUSD is what schedules, boards and bots may spend together on one day of the host in what they start by themselves (0 disables). Turns at work when it is reached go on to their end, and nothing else of an automation starts before the next day. Turns whose cost is not known count only as such (AutomationSpend.Unpriced).
+	AutomationDailyMaxCostUSD float64 `json:"automationDailyMaxCostUsd,omitempty" yaml:"automation_daily_max_cost_usd,omitempty"`
 	// ChildSessionDefaultBudget is the budget of a session another session creates without giving one (all zero: none).
 	ChildSessionDefaultBudget ChildBudget `json:"childSessionDefaultBudget" yaml:"child_session_default_budget,omitempty"`
 	// ChildSessionModel is what a session runs that another session creates without naming a provider or a model; without a provider it runs what its creator runs.
@@ -728,6 +730,8 @@ type DaemonConfig struct {
 	Projects ProjectsConfig `json:"projects" yaml:"projects,omitempty"`
 	// Proxy is how the daemon and what it starts reach the internet.
 	Proxy ProxyConfig `json:"proxy" yaml:"proxy,omitempty"`
+	// Pictures is the service that makes pictures for sessions.
+	Pictures PictureService `json:"pictures" yaml:"pictures,omitempty"`
 	// Worktrees says where new worktrees go.
 	Worktrees WorktreesConfig `json:"worktrees" yaml:"worktrees,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
@@ -790,9 +794,11 @@ type ProviderUserConf struct {
 	HeaderNames      []string               `json:"headerNames,omitempty" yaml:"-"`
 	Models           []ProviderProfileModel `json:"models,omitempty" yaml:"models,omitempty"`                      // replaces discovered models
 	AdditionalModels []ProviderProfileModel `json:"additionalModels,omitempty" yaml:"additional_models,omitempty"` // merged into discovered models by id
-	Options          map[string]any         `json:"options,omitempty" yaml:"options,omitempty"`                    // provider option defaults, deep-merged under each session's providerOptions
-	DisallowedTools  []string               `json:"disallowedTools,omitempty" yaml:"disallowed_tools,omitempty"`
-	Order            int                    `json:"order,omitempty" yaml:"order,omitempty"`
+	// ModelFacts are what the user says of models, by their IDs.
+	ModelFacts      map[string]ModelFacts `json:"modelFacts,omitempty" yaml:"model_facts,omitempty"`
+	Options         map[string]any        `json:"options,omitempty" yaml:"options,omitempty"` // provider option defaults, deep-merged under each session's providerOptions
+	DisallowedTools []string              `json:"disallowedTools,omitempty" yaml:"disallowed_tools,omitempty"`
+	Order           int                   `json:"order,omitempty" yaml:"order,omitempty"`
 }
 
 // CustomACPProviderConfig lets users register arbitrary ACP-compatible coding agents.

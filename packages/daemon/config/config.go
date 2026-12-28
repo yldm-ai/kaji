@@ -537,6 +537,11 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateLimitSettings(cfg); err != nil {
 		return err
 	}
+	for id, conf := range cfg.Providers {
+		if err := conf.ValidateModelFacts(); err != nil {
+			return fmt.Errorf("provider %s: %w", id, err)
+		}
+	}
 	if err := cfg.Projects.Validate(); err != nil {
 		return err
 	}
@@ -588,7 +593,7 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.PullRequestEvents.Validate(); err != nil {
 		return err
 	}
-	if err := cfg.CloudPool.Validate(); err != nil {
+	if err := cfg.CloudPool.Validate(cfg.Cloud); err != nil {
 		return err
 	}
 	if _, err := cfg.NodeCredentials.Resolve(); err != nil {

@@ -1111,6 +1111,8 @@ type wireRequest struct {
 	Steer bool `json:"steer,omitempty"`
 	// NoQuestions marks a turn without anyone to answer questions.
 	NoQuestions bool `json:"noQuestions,omitempty"`
+	// CostSoFar is TurnRequest.CostSoFar.
+	CostSoFar float64 `json:"costSoFar,omitempty"`
 }
 
 func requestToWire(r providers.TurnRequest) wireRequest {
@@ -1118,7 +1120,7 @@ func requestToWire(r providers.TurnRequest) wireRequest {
 		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, ExtraDirs: r.ExtraDirs, Prompt: r.Prompt, Attachments: r.Attachments,
 		Model: r.Model, Mode: r.Mode, ThinkingOption: r.ThinkingOption, SystemPrompt: r.SystemPrompt,
 		McpServers: r.McpServers, Env: r.Env, Resume: r.Resume, Options: r.Options, Launch: r.Launch,
-		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, Steer: r.SteerCh != nil, NoQuestions: r.AskQuestion == nil, ReadOnly: r.ReadOnly, IdleRelease: r.IdleRelease, DisabledSkills: r.DisabledSkills,
+		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, Steer: r.SteerCh != nil, NoQuestions: r.AskQuestion == nil, ReadOnly: r.ReadOnly, IdleRelease: r.IdleRelease, DisabledSkills: r.DisabledSkills, CostSoFar: r.CostSoFar,
 	}
 }
 
@@ -1127,7 +1129,7 @@ func (r wireRequest) request() providers.TurnRequest {
 		SessionID: r.SessionID, TurnID: r.TurnID, Cwd: r.Cwd, ExtraDirs: r.ExtraDirs, Prompt: r.Prompt, Attachments: r.Attachments,
 		Model: r.Model, Mode: r.Mode, ThinkingOption: r.ThinkingOption, SystemPrompt: r.SystemPrompt,
 		McpServers: r.McpServers, Env: r.Env, Resume: r.Resume, Options: r.Options, Launch: r.Launch,
-		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, ReadOnly: r.ReadOnly, IdleRelease: r.IdleRelease, DisabledSkills: r.DisabledSkills,
+		LaunchEnv: r.LaunchEnv, Wrap: r.Wrap, Pictures: r.Pictures, ReadOnly: r.ReadOnly, IdleRelease: r.IdleRelease, DisabledSkills: r.DisabledSkills, CostSoFar: r.CostSoFar,
 	}
 }
 

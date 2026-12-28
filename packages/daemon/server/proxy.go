@@ -128,6 +128,8 @@ func (d *Daemon) clientConfig(cfg protocol.DaemonConfig) protocol.DaemonConfig {
 		cfg.Proxy.URL = protocol.WithoutPassword(u).String()
 		_, cfg.Proxy.PasswordSet, _ = d.secrets.GetInternal(proxySecret)
 	}
+	key, _ := d.pictureKey(cfg.Pictures)
+	cfg.Pictures.Key, cfg.Pictures.KeySet = "", key != ""
 	return cfg
 }
 
