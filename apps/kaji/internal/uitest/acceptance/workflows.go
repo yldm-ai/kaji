@@ -418,7 +418,7 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 		app.AnswerScript(webView, `"{\"type\":\"kaji-design-pick\",\"tag\":\"body\",\"selector\":\"body\"}"`, "")
 	}
 	app.WaitFor("id:browser-design-card", 5*time.Second)
-	app.Type("id:browser-design-instruction-input", "Increase spacing and align CTA button")
+	app.Type("id:browser-design-note-1", "Increase spacing and align CTA button")
 	app.Screenshot("40-desktop-browser-design-mode")
 
 	// 5. Explorer Live Listening Ports tab

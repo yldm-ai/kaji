@@ -110,6 +110,8 @@ func literalTitle(title string) func(locales.Messages) string {
 var SettingsIndex = []SettingEntry{
 	{"general.language", SettingsGeneral, locales.Messages.Language, []string{"locale", "english", "chinese", "japanese"}},
 	{"general.translate-replies", SettingsGeneral, locales.Messages.SettingsTranslateReplies, []string{"language", "translation", "translate", "automatic"}},
+	{"general.translate-into", SettingsGeneral, locales.Messages.SettingsTranslateInto, []string{"language", "translation", "translate"}},
+	{"general.translate-both", SettingsGeneral, locales.Messages.SettingsTranslateBoth, []string{"language", "translation", "translate", "original", "bilingual"}},
 	{"general.enter-to-send", SettingsGeneral, locales.Messages.SettingsEnterToSend, []string{"return", "newline", "composer"}},
 	{"general.browser-search", SettingsGeneral, locales.Messages.SettingsBrowserSearch, []string{"browser", "address bar", "google", "bing", "duckduckgo", "brave", "baidu"}},
 	{"general.launch-at-login", SettingsGeneral, locales.Messages.SettingsLaunchAtLogin, []string{"login item", "startup", "autostart", "boot"}},
@@ -147,6 +149,7 @@ var SettingsIndex = []SettingEntry{
 	{"terminal.cursor", SettingsAppearance, locales.Messages.TerminalCursor, []string{"terminal", "caret", "cursor"}},
 	{"terminal.contrast", SettingsAppearance, locales.Messages.TerminalContrast, []string{"terminal", "readable", "color"}},
 	{"terminal.cursor-blink", SettingsAppearance, locales.Messages.TerminalCursorBlink, []string{"terminal", "caret", "cursor"}},
+	{"terminal.profiles", SettingsAppearance, locales.Messages.TerminalProfiles, []string{"terminal", "shell", "fish", "zsh", "bash", "powershell", "command"}},
 	{"terminal.import", SettingsAppearance, locales.Messages.TerminalImport, []string{"terminal", "ghostty", "kitty", "alacritty"}},
 	{"chat.display", SettingsAppearance, locales.Messages.ChatDisplayLabel, []string{"chat", "tool calls", "collapse"}},
 	{"chat.outline", SettingsAppearance, locales.Messages.ChatOutlineTitle, []string{"chat", "outline", "prompts"}},
@@ -162,6 +165,7 @@ var SettingsIndex = []SettingEntry{
 	{"notifications.event-session-permission", SettingsNotifications, locales.Messages.NotifyTitleSessionPermission, []string{"notify", "approval", "permission"}},
 	{"notifications.event-session-error", SettingsNotifications, locales.Messages.NotifySessionErrorLabel, []string{"notify", "error", "failed"}},
 	{"notifications.event-session-finished", SettingsNotifications, locales.Messages.NotifyTitleSessionFinished, []string{"notify", "done", "finished"}},
+	{"notifications.finished-every", SettingsNotifications, locales.Messages.NotifyFinishedEvery, []string{"notify", "bundle", "interval", "quiet", "digest"}},
 	{"notifications.event-terminal-needs-input", SettingsNotifications, locales.Messages.NotifyTitleTerminalNeedsInput, []string{"notify", "terminal"}},
 	{"notifications.event-terminal-finished", SettingsNotifications, locales.Messages.NotifyTitleTerminalFinished, []string{"notify", "terminal"}},
 	{"notifications.muted-urgent", SettingsNotifications, locales.Messages.NotifyMutedUrgent, []string{"mute", "urgent"}},
@@ -180,6 +184,7 @@ var SettingsIndex = []SettingEntry{
 	{"limits.turn-time", SettingsModels, locales.Messages.SettingsLimitsTurnTime, []string{"turn limit", "timeout", "minutes"}},
 	{"limits.turn-cost", SettingsModels, locales.Messages.SettingsLimitsTurnCost, []string{"turn limit", "cost", "budget"}},
 	{"limits.session-cost", SettingsModels, locales.Messages.SettingsLimitsSessionCost, []string{"cost", "cap", "budget"}},
+	{"limits.automation-day", SettingsModels, locales.Messages.SettingsLimitsAutomationDay, []string{"cost", "budget", "daily", "schedule", "bot", "board"}},
 	{"limits.subagent-turns", SettingsModels, locales.Messages.SettingsLimitsChildTurns, []string{"subagent", "budget", "turns"}},
 	{"limits.subagent-tokens", SettingsModels, locales.Messages.SettingsLimitsChildTokens, []string{"subagent", "budget", "tokens"}},
 	{"limits.subagent-cost", SettingsModels, locales.Messages.SettingsLimitsChildCost, []string{"subagent", "budget", "cost"}},
@@ -279,6 +284,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.running-work", SettingsDaemon, locales.Messages.DaemonRunningWork, []string{"daemon", "update", "busy"}},
 	{"daemon.update-restarts", SettingsDaemon, locales.Messages.DaemonUpdateRestartsPerDay, []string{"daemon", "update", "restart"}},
 	{"daemon.proxy", SettingsDaemon, locales.Messages.SettingsProxy, []string{"proxy", "network", "http", "https", "socks", "vpn", "firewall"}},
+	{"daemon.certificates", SettingsDaemon, locales.Messages.SettingsCertificates, []string{"certificate", "ca", "tls", "ssl", "pem", "proxy", "network"}},
 	{"daemon.agent-idle", SettingsDaemon, locales.Messages.SettingsAgentIdle, []string{"idle", "memory", "process", "claude code", "timeout"}},
 	{"daemon.resource-warnings", SettingsDaemon, locales.Messages.SettingsHostPressure, []string{"memory", "disk", "cpu"}},
 	{"daemon.placement", SettingsDaemon, locales.Messages.SettingsPlacementAccept, []string{"automatic", "load", "balance", "tasks"}},
@@ -327,6 +333,8 @@ func (s *AppState) HasSetting(id string) bool {
 		return errtrack.Supported
 	case "appearance.dock":
 		return s.Scope.Env().Desktop() && s.Scope.Env().OS() == core.OSMacOS
+	case "notifications.finished-every":
+		return s.GathersFinished()
 	case "notifications.live-activity", "notifications.live-approvals":
 		return s.Live != nil && s.Live.Supported
 	}

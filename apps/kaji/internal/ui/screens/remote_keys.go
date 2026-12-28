@@ -80,13 +80,25 @@ func remoteShortcuts(os string) []remoteShortcut {
 		{"select-all", lucide.SquareDashedText, locales.RemoteDesktopSelectAll, "a", []string{main}},
 		{"switch-app", lucide.AppWindow, locales.RemoteDesktopSwitchApp, protocol.RemoteKeyTab, []string{switcher}},
 	}
+	// What a system has no key for, or takes from its own keyboard only as Windows does the key that locks, is left out.
 	switch os {
 	case "darwin":
-		out = append(out, remoteShortcut{"search", lucide.Search, locales.RemoteDesktopSearch, protocol.RemoteKeySpace, []string{meta}})
+		return append(out,
+			remoteShortcut{"windows", lucide.LayoutGrid, locales.RemoteDesktopWindows, protocol.RemoteKeyUp, []string{ctrl}},
+			remoteShortcut{"search", lucide.Search, locales.RemoteDesktopSearch, protocol.RemoteKeySpace, []string{meta}},
+			remoteShortcut{"screenshot", lucide.Camera, locales.RemoteDesktopScreenshot, "3", []string{meta, shift}},
+			remoteShortcut{"close-window", lucide.SquareX, locales.RemoteDesktopCloseWindow, "w", []string{meta}},
+			remoteShortcut{"lock", lucide.Lock, locales.RemoteDesktopLock, "q", []string{ctrl, meta}})
 	case "windows":
-		out = append(out, remoteShortcut{"search", lucide.Search, locales.RemoteDesktopSearch, "s", []string{meta}})
+		return append(out,
+			remoteShortcut{"windows", lucide.LayoutGrid, locales.RemoteDesktopWindows, protocol.RemoteKeyTab, []string{meta}},
+			remoteShortcut{"search", lucide.Search, locales.RemoteDesktopSearch, "s", []string{meta}},
+			remoteShortcut{"screenshot", lucide.Camera, locales.RemoteDesktopScreenshot, "s", []string{meta, shift}},
+			remoteShortcut{"close-window", lucide.SquareX, locales.RemoteDesktopCloseWindow, "f4", []string{alt}})
 	}
-	return out
+	return append(out,
+		remoteShortcut{"close-window", lucide.SquareX, locales.RemoteDesktopCloseWindow, "f4", []string{alt}},
+		remoteShortcut{"lock", lucide.Lock, locales.RemoteDesktopLock, "l", []string{meta}})
 }
 
 // remoteKeyBar is the phone's keyboard: a field whose text is typed on the host, the usual shortcuts, the keys a phone keyboard lacks, more of them behind fn, and modifiers that hold for the next key.
@@ -160,14 +172,15 @@ func remoteKeyBar(cx *core.Scope, app *state.AppState, mods stickyModifiers, ins
 				key("delete", "⌦", protocol.RemoteKeyDelete),
 				key("enter", "⏎", protocol.RemoteKeyEnter),
 			)),
-			motion.Input{
+			core.Show{When: remoteTalking(app), Then: func(cx *core.Scope) core.Node { return remoteHeard(cx, app) }},
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Margin: core.Edges{Top: 4}}, Children: []core.Node{motion.Input{
 				TestID:          "remote-desktop-type",
 				Value:           draft.Get,
 				OnChange:        draft.Set,
 				PlaceholderFunc: func() string { return locales.RemoteDesktopTypePlaceholder(cx) },
 				AutoFocus:       true,
 				NoAutoCorrect:   true,
-				Style:           core.Style{Height: core.Pt(40), Margin: core.Edges{Top: 4}, Padding: core.Symmetric(0, 14), FontSize: 15, CornerRadius: 10},
+				Style:           core.Style{Height: core.Pt(40), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Symmetric(0, 14), FontSize: 15, CornerRadius: 10},
 				StyleFunc: func() core.Style {
 					c := remoteTheme(cx)
 					return core.Style{Color: c.Text, PlaceholderColor: c.Dim, CaretColor: c.Accent, Background: c.Field, BorderColor: c.Field}
@@ -190,7 +203,7 @@ func remoteKeyBar(cx *core.Scope, app *state.AppState, mods stickyModifiers, ins
 					}
 					draft.Set("")
 				},
-			},
+			}, remoteMicrophone(cx, app)}},
 		},
 	}
 }

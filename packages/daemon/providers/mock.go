@@ -219,6 +219,7 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 			SessionID: req.SessionID,
 			Kind:      "question",
 			Title:     "Clarify architecture preference",
+			Open:      true,
 			Questions: []protocol.SessionQuestionItem{
 				{
 					Header:   "Storage",

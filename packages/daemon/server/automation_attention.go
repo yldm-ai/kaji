@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -63,6 +64,15 @@ func (d *Daemon) noteScheduleTrouble(sc protocol.Schedule) {
 	})
 }
 
+// noteBudgetReached tells the user that the automations used up their budget of the day.
+func (d *Daemon) noteBudgetReached() {
+	spend := d.sessions.AutomationSpend()
+	d.dispatchAutomationAttention("", protocol.AutomationAttentionEvent{
+		Kind: protocol.AutomationBudget, ID: spend.Day, Reason: protocol.AttentionBudget, Spend: &spend,
+		Body: fmt.Sprintf("They spent $%.2f of $%.2f. What is at work finishes, and everything else goes on tomorrow.", spend.SpentUSD, spend.LimitUSD),
+	})
+}
+
 // automationAlerts are the schedules and workflows that need the user.
 func (d *Daemon) automationAlerts() ([]protocol.AutomationAlert, error) {
 	schedules, err := d.store.ListSchedules()
@@ -95,8 +105,11 @@ func (d *Daemon) markAutomationSeen(req protocol.AutomationSeenRequest) error {
 func (d *Daemon) dispatchAutomationAttention(workspaceID string, ev protocol.AutomationAttentionEvent) {
 	ev.ServerID = d.cfgMgr.ServerID()
 	ev.Title = "Automation failed"
-	if ev.Reason == protocol.AttentionPermission {
+	switch ev.Reason {
+	case protocol.AttentionPermission:
 		ev.Title = "Automation needs approval"
+	case protocol.AttentionBudget:
+		ev.Title = "Automations used up their budget of the day"
 	}
 	if ev.Name != "" {
 		ev.Title += " · " + ev.Name

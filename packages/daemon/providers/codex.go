@@ -216,6 +216,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				Command:     cmdStr,
 				Input:       params,
 				CreatedAt:   time.Now().UTC(),
+				Whole:       wholeCall("CodexBash", params),
 			}
 			var decision protocol.PermissionDecision = protocol.PermissionAllowOnce
 			if req.AskPermission != nil {
@@ -276,6 +277,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				Kind:      "question",
 				Title:     "Question from Codex",
 				CreatedAt: time.Now().UTC(),
+				Open:      true,
 			}
 			var qIDs []string
 			if rawQs, ok := params["questions"].([]any); ok {
@@ -289,6 +291,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 						qid = fmt.Sprintf("q-%d", idx+1)
 					}
 					qIDs = append(qIDs, qid)
+					// Codex asks for leave to call the tool of a server this way, also for the whole session.
+					qReq.Open = qReq.Open && !strings.HasPrefix(qid, "mcp_tool_call_approval")
 					field := protocol.SessionQuestionItem{
 						Header:   firstString(qm, "header"),
 						Question: firstString(qm, "question"),

@@ -8,7 +8,7 @@ A task often comes to mind in another app. Starting it meant bringing the window
 
 ## Decision
 
-`task.quick` is the first action of the new scope `ScopeSystem`. Its key is registered with the operating system and shows or hides a panel with Home's dispatch bar over any app. Sending hides the panel and leaves the window on its page.
+`task.quick` is the first action of the new scope `ScopeSystem`. Its key is registered with the operating system and shows or hides a panel with Home's dispatch bar over any app. Sending leaves the window on its page, and the panel shows the answer ([its note](2026-12-28-quick-task-answer.md)).
 
 - **No default key**: a system-wide key is taken away from every other app, so the user picks one. For the same reason the scope refuses keys without Command, Control, Alt or Meta, function keys and Escape.
 - **One draft**: the panel shows the same bar and state as Home, so the project, the session settings and a half-written task are the same in both.

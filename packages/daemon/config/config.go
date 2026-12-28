@@ -588,7 +588,7 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.PullRequestEvents.Validate(); err != nil {
 		return err
 	}
-	if err := cfg.CloudPool.Validate(); err != nil {
+	if err := cfg.CloudPool.Validate(cfg.Cloud); err != nil {
 		return err
 	}
 	if _, err := cfg.NodeCredentials.Resolve(); err != nil {

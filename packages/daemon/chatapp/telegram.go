@@ -111,6 +111,7 @@ func telegramMessage(m *models.Message, me *models.BotFullInfo) (Message, bool) 
 		Address: Address{Chat: strconv.FormatInt(m.Chat.ID, 10), Message: strconv.FormatInt(me.ID, 10) + telegramOf + strconv.Itoa(m.ID)},
 		From:    Person{ID: strconv.FormatInt(m.From.ID, 10), Username: m.From.Username, Name: strings.TrimSpace(m.From.FirstName + " " + m.From.LastName)},
 		Text:    strings.TrimSpace(m.Text + m.Caption),
+		Relayed: m.ForwardOrigin != nil || m.ViaBot != nil,
 	}
 	if m.IsTopicMessage {
 		out.Thread = strconv.Itoa(m.MessageThreadID)

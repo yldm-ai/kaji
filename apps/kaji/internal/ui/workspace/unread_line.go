@@ -20,19 +20,28 @@ type readingPlace struct {
 func newReadingPlace(cx *core.Scope, c *SessionConversation) *readingPlace {
 	r := &readingPlace{conv: c, visit: core.NewSignal(cx, state.ReadVisit{})}
 	r.entry = core.NewMemo(cx, func() string {
-		v := r.visit.Get()
-		if v.Read == 0 || v.Session != c.SessionID() || v.Host != c.App.ActiveHostID.Get() {
+		read, opened := r.Since()
+		if read == 0 {
 			return ""
 		}
-		rows := c.Timeline.Get()
-		// The line needs a read row above it, which older history may still have to bring.
-		if len(rows) == 0 || rows[0].Sequence > v.Read {
-			return ""
-		}
-		return chatview.UnreadEntry(c.projected.Get(), v.Read, v.Opened)
+		return chatview.UnreadEntry(c.projected.Get(), read, opened)
 	})
 	r.isEntry = core.NewSelector(cx, r.entry.Get)
 	return r
+}
+
+// Since is the last row the user had read as the conversation opened, 0 while no line can stand above what came after it, and the last row there was then (tracked).
+func (r *readingPlace) Since() (read, opened int64) {
+	v := r.visit.Get()
+	if v.Read == 0 || v.Session != r.conv.SessionID() || v.Host != r.conv.App.ActiveHostID.Get() {
+		return 0, 0
+	}
+	rows := r.conv.Timeline.Get()
+	// The line needs a read row above it, which older history may still have to bring.
+	if len(rows) == 0 || rows[0].Sequence > v.Read {
+		return 0, 0
+	}
+	return v.Read, v.Opened
 }
 
 // Follow notes what the user reads at place, the main chat or the split, while shown holds: opening the conversation places the line, and being at its end reads it. The line stays until the conversation opens again with something new, or another session's does.

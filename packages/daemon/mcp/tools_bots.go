@@ -602,7 +602,7 @@ func (s *Server) registerBotTools(c *catalog) {
 		if target == "" {
 			return nil, nil, errors.New("botId is required")
 		}
-		res, reply, err := bs.MessageBot(context.WithoutCancel(ctx), callerID, target, in.Prompt, in.NewChat, in.Wait)
+		res, reply, err := bs.MessageBot(context.WithoutCancel(ctx), callerID, c.caller, target, in.Prompt, in.NewChat, in.Wait)
 		if err != nil {
 			return nil, nil, err
 		}

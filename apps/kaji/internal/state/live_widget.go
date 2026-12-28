@@ -100,7 +100,10 @@ func widgetRowsAt(scale float32) int {
 // widgetEntry is the widget at one time; a stale one keeps the titles and says when they were true, without colors or running clocks.
 func (l *LiveState) widgetEntry(v liveView, list []liveSession, asOf string, stale bool) widget.Entry {
 	small, medium := l.widgetSmall(v, list, asOf, stale), l.widgetMedium(v, list, asOf, stale)
-	e := widget.Entry{View: small, Families: map[widget.Family]widget.View{widget.Small: small, widget.Medium: medium}, URL: composeLink}
+	e := widget.Entry{View: small, Families: map[widget.Family]widget.View{
+		widget.Small: small, widget.Medium: medium,
+		widget.Rectangular: l.widgetRectangular(v, list, asOf, stale), widget.Circular: l.widgetCircular(list, stale), widget.Inline: l.widgetInline(v, list, stale),
+	}, URL: composeLink}
 	if len(list) > 0 {
 		e.URL = BuildSessionDeepLink(list[0].ServerID, list[0].ID)
 	}
@@ -193,4 +196,59 @@ func (l *LiveState) widgetMedium(v liveView, list []liveSession, asOf string, st
 	}
 	foot := []widget.View{liveCompose(v.words), liveCaptionFill(last, widget.AlignEnd)}
 	return widget.Column{Style: widget.Style{Gap: 7, AlignItems: widget.AlignStart, FillWidth: true, FillHeight: true}, Children: append(rows, widget.Spacer{}, widget.Row{Style: widget.Style{Gap: 8, FillWidth: true}, Children: foot})}
+}
+
+// widgetRectangular is the Lock Screen's wide widget: the first session with its state, and how many more there are. The system draws it in one color.
+func (l *LiveState) widgetRectangular(v liveView, list []liveSession, asOf string, stale bool) widget.View {
+	style := widget.Style{Gap: 1, AlignItems: widget.AlignStart, FillWidth: true}
+	title := widget.Style{TextStyle: widget.Headline, MaxLines: 1, Accented: true}
+	if len(list) == 0 {
+		title.MaxLines = 2
+		return widget.Column{Style: style, Children: []widget.View{widget.Text{Content: v.words.LiveNone(), Style: title}}}
+	}
+	a := list[0]
+	state := []widget.View{liveCaptionFill(liveStateWord(v.words, a.Kind), widget.AlignStart)}
+	if since := a.timer(v.now); !stale && !since.IsZero() {
+		state = append(state, liveTimer(since, 52))
+	}
+	last := ""
+	if n := len(list) - 1; n > 0 {
+		last = v.words.LiveMore(strconv.Itoa(n))
+	}
+	if stale {
+		// The time takes the place of the count: what is old says so first.
+		last = asOf
+	}
+	views := []widget.View{widget.Text{Content: a.Title, Style: title}, widget.Row{Style: widget.Style{Gap: 6, FillWidth: true}, Children: state}}
+	if last != "" {
+		views = append(views, liveCaption(last, widget.Secondary))
+	}
+	return widget.Column{Style: style, Children: views}
+}
+
+// widgetCircular is the Lock Screen's round widget: the most urgent state and how many sessions run or wait. There is no room to say how old a count is, so a stale one shows none.
+func (l *LiveState) widgetCircular(list []liveSession, stale bool) widget.View {
+	symbol, count := liveSymbol(AttentionWorking), "0"
+	if len(list) > 0 {
+		symbol, count = liveSymbol(list[0].Kind), strconv.Itoa(len(list))
+	}
+	if stale {
+		count = "–"
+	}
+	return widget.Column{Style: widget.Style{Gap: 1, FillWidth: true, FillHeight: true}, Children: []widget.View{
+		widget.Symbol{Name: symbol, Style: widget.Style{FontSize: 14, Accented: true}},
+		widget.Text{Content: count, Style: widget.Style{TextStyle: widget.Headline, MaxLines: 1}},
+	}}
+}
+
+// widgetInline is the line above the Lock Screen's clock, one text: the first session's state and title.
+func (l *LiveState) widgetInline(v liveView, list []liveSession, stale bool) widget.View {
+	text := v.words.LiveNone()
+	if len(list) > 0 {
+		text = list[0].Title
+		if !stale {
+			text = liveStateWord(v.words, list[0].Kind) + " · " + text
+		}
+	}
+	return widget.Text{Content: text, Style: widget.Style{MaxLines: 1}}
 }

@@ -14,7 +14,9 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -459,16 +461,12 @@ func (s *Service) MergeChangeRequest(ctx context.Context, cwd string, number int
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(expectedHeadSHA) == "" {
-		f, err := s.changeRequestForgeFor(ctx, cwd)
-		if err != nil {
-			return err
-		}
-		return f.MergePR(ctx, cwd, number, method, "")
-	}
 	f, number, err := s.changeRequestTarget(ctx, cwd, number)
 	if err != nil {
 		return err
+	}
+	if strings.TrimSpace(expectedHeadSHA) == "" {
+		return f.MergePR(ctx, cwd, number, method, "")
 	}
 	head, err := s.requireHead(ctx, f, cwd, number, expectedHeadSHA)
 	if err != nil {
@@ -571,6 +569,23 @@ func (s *Service) SearchForgeItems(ctx context.Context, req protocol.ForgeSearch
 		return nil, errs[0]
 	}
 	q := strings.ToLower(strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(req.Query), "#!")))
+	if n, err := strconv.Atoi(q); err == nil && n > 0 {
+		// The lists hold only the newest items, so an older one is asked for by its number.
+		listed := func(kind string) bool {
+			return slices.ContainsFunc(items, func(it ranked) bool { return it.item.Kind == kind && it.item.Number == n })
+		}
+		// GitHub numbers issues and pull requests together, and shows a pull request as an issue too.
+		if wantPRs && !listed(protocol.ForgeItemChangeRequest) && (f.ID() != "github" || !listed(protocol.ForgeItemIssue)) {
+			if pr, err := f.GetPR(ctx, req.Cwd, n); err == nil && pr != nil && pr.State == "open" {
+				items = append(items, ranked{item: prItem(f.ID(), info, *pr), updated: pr.UpdatedAt})
+			}
+		}
+		if wantIssues && !listed(protocol.ForgeItemIssue) && (f.ID() != "github" || !listed(protocol.ForgeItemChangeRequest)) {
+			if is, err := f.GetIssue(ctx, req.Cwd, n); err == nil && is != nil && is.State == "open" && !strings.Contains(is.URL, "/pull/") && !strings.Contains(is.URL, "/pulls/") {
+				items = append(items, ranked{item: issueItem(f.ID(), info, *is), updated: is.UpdatedAt})
+			}
+		}
+	}
 	filtered := items[:0]
 	for _, it := range items {
 		if q == "" || strings.Contains(strings.ToLower(it.item.Title), q) || fmt.Sprint(it.item.Number) == q {

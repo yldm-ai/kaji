@@ -152,7 +152,7 @@ func TestControlWebhookTest(t *testing.T) {
 	d, cl, events := startControlCenter(t, "[session.idle]")
 	for _, typ := range protocol.ControlTestTypes {
 		res, err := cl.TestControlWebhook(t.Context(), typ)
-		if err != nil || res.Status != 200 || res.Error != "" || res.LeftOut != (typ != protocol.HookSessionIdle && typ != protocol.HookSessionStuck && typ != protocol.HookControlTest) {
+		if err != nil || res.Status != 200 || res.Error != "" || res.LeftOut != (typ != protocol.HookSessionIdle && typ != protocol.HookSessionStuck && typ != protocol.HookSessionResolved && typ != protocol.HookControlTest) {
 			t.Fatalf("%s: %+v, %v", typ, res, err)
 		}
 		ev := nextControlEvent(t, events, typ, func(ev protocol.HookEvent) bool { return ev.Test })
@@ -207,7 +207,7 @@ func TestControlCenterReportsStoppedSessions(t *testing.T) {
 	b.h.followedSince = time.Now().Add(-time.Minute)
 	b.state("a", protocol.HookStateRunning, nil)
 	b.state("a", protocol.HookStateWaitingInput, nil)
-	b.want("stopped later on", "session.question a")
+	b.want("stopped later on", "session.resolved a", "session.question a")
 	later(time.Hour)
 	b.want("reported once too")
 }

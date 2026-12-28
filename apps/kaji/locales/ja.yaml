@@ -460,6 +460,8 @@ turnLimitCostStopped:
   message: "ターンの費用上限（{amount}）に達したため停止しました"
 turnLimitCostCap:
   message: "費用上限に達しました：{amount}"
+turnLimitDay:
+  message: "自動化が今日の予算を使い切りました：{used} / {limit}"
 turnLimitSwarmCost:
   message: "スウォームの費用上限に達しました：{used} / {limit}"
 turnLimitSwarmTime:
@@ -474,6 +476,10 @@ turnLimitBudgetCost:
   message: "予算を使い切りました：{amount}"
 turnLimitHeldDetail:
   message: 上限が引き上げられるまで、新しいメッセージはキューで待機します。
+turnLimitDayDetail:
+  message: "{time} に自動で再開します。あなたが送るメッセージはすぐに始まります。"
+turnLimitDayRaise:
+  message: 予算を変更
 turnLimitRaise:
   message: 上限を引き上げる
 turnLimitContinueOnce:
@@ -956,6 +962,8 @@ terminalLightTheme:
   message: "ライト時の配色"
 terminalThemeKaji:
   message: "Kaji"
+terminalThemeApp:
+  message: "アプリと同じ"
 terminalCursor:
   message: "カーソル"
 terminalCursorBlock:
@@ -991,7 +999,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "返信を翻訳"
 settingsTranslateRepliesDetail:
-  message: "ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
+  message: "ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
 settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
@@ -1103,7 +1111,7 @@ confirmDeleteTitle:
 confirmDeleteDesc:
   message: この操作は取り消せません。
 welcomeTitle:
-  message: Kaji へようこそ
+  message: "{name} へようこそ"
 welcomeSubtitle:
   message: Claude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントをひとつのネイティブ環境で。
 welcomeGetStarted:
@@ -1260,6 +1268,10 @@ usageHistoryProjects:
   message: "プロジェクト"
 usageHistoryDays:
   message: "{count}日"
+usageHistoryYear:
+  message: "1年"
+usageHistoryAll:
+  message: "全期間"
 usageHistoryEmpty:
   message: "この期間に終わったターンはありません。"
 usageHistoryNoProject:
@@ -1366,6 +1378,12 @@ skillsFromUser:
   message: "自分用"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: スキルを検索
+skillsNoMatch:
+  message: 一致するスキルはありません。
+skillsRead:
+  message: "{name} を読む"
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:
@@ -1832,6 +1850,14 @@ chatExportMarkdown:
   message: 会話を Markdown でコピー
 chatSaveFile:
   message: 会話をファイルに保存…
+chatSaveTitle:
+  message: 会話を保存
+chatSaveMessages:
+  message: メッセージ
+chatSaveWhole:
+  message: 思考とツールも含める
+chatSaveJSON:
+  message: すべてを JSON で
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:
@@ -1954,6 +1980,14 @@ explorerSaveToComputer:
   message: このコンピュータに保存…
 explorerSaveToDevice:
   message: このデバイスに保存…
+explorerShare:
+  message: "共有…"
+explorerShareSelected:
+  message: "{count, plural, other {# 件を共有}}"
+explorerShareDownloading:
+  message: "{count, plural, other {# 件のファイルを取得中…}}"
+explorerShareFailed:
+  message: "{name} を共有できませんでした: {error}"
 explorerSaveDownloading:
   message: "{name} をダウンロードしています…"
 explorerSaveFailed:
@@ -2799,6 +2833,8 @@ boardPause:
   message: "自動で開始しない時間帯"
 boardPausedUntil:
   message: "{time} まで停止中"
+boardBudgetUntil:
+  message: "今日の予算を使い切りました。{time} に再開"
 boardStopped:
   message: "2 件続けて失敗したため停止中"
 boardDelete:
@@ -2926,7 +2962,7 @@ workspaceEnvSaved:
 browserDesignMode:
   message: デザインモード
 browserDesignHint:
-  message: ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
+  message: "要素をクリックするか、範囲をドラッグして囲んでください。いくつでも選べ、それぞれに変更内容を書けます。"
 browserDesignCaptureSample:
   message: 要素を取得
 browserDesignNothing:
@@ -2935,6 +2971,10 @@ browserDesignInstruction:
   message: 修正したいUIの詳細を入力…
 browserDesignSend:
   message: セッションに送信
+browserDesignSendAll:
+  message: "{count, plural, other {#件の変更を送信}}"
+browserDesignArea:
+  message: "範囲"
 explorerPorts:
   message: ポート
 explorerPortsEmpty:
@@ -3431,6 +3471,10 @@ notifyTitleAutomationFailed:
   message: "自動化が失敗しました"
 notifyTitleAutomationApproval:
   message: "自動化が承認を待っています"
+notifyTitleAutomationBudget:
+  message: "自動化が今日の予算を使い切りました"
+notifyBodyAutomationBudget:
+  message: "{limit} のうち {spent} を使いました。作業中のものは最後まで進み、残りは明日再開します。"
 notifyTitleSnoozeOver:
   message: スヌーズが終了
 notifySessionFinishedDetail:
@@ -3449,6 +3493,18 @@ notifyMutedUrgent:
   message: "ミュート中のワークスペースからの確認"
 notifyMutedUrgentDetail:
   message: "ワークスペースやセッションをミュートしても、権限の確認と質問は通知します"
+notifyFinishedEvery:
+  message: "完了の通知をまとめる"
+notifyFinishedEveryDetail:
+  message: "完了したセッションとターミナルを 1 件の通知にまとめます。対応が必要なものは、これまでどおりすぐに届きます。"
+notifyAtOnce:
+  message: "まとめない"
+notifyEveryMinutes:
+  message: "{count, plural, other {# 分ごと}}"
+notifyHourly:
+  message: "1 時間ごと"
+notifyGathered:
+  message: "{count, plural, other {# 件が完了しました}}"
 notifyPermission:
   message: システムの許可
 notifyPermissionGranted:
@@ -4305,6 +4361,10 @@ settingsLimitsSessionCost:
   message: セッションごとの費用上限
 settingsLimitsSessionCostDetail:
   message: 上限を引き上げるまで次のターンを保留します
+settingsLimitsAutomationDay:
+  message: 自動化の 1 日の予算
+settingsLimitsAutomationDayDetail:
+  message: スケジュール、ワークフロー、ボード、ボットで共有します。使い切ると、翌日まで新しい作業は自動では始まりません。
 settingsLimitsChildTurns:
   message: サブエージェントのターン予算
 settingsLimitsChildDetail:
@@ -4467,6 +4527,12 @@ terminalFindNext:
   message: 次の一致
 terminalFindPrevious:
   message: 前の一致
+terminalProfiles:
+  message: "ターミナルのプロファイル"
+terminalProfilesHint:
+  message: "1 行に 1 つ、「名前: コマンド」の形で入力します。新規ターミナルの横のメニューから起動できます。"
+terminalProfilesWrong:
+  message: "名前とコマンドが必要です: {line}"
 terminalNewFromProfile:
   message: プロファイルから新規ターミナル
 newWsLaunch:
@@ -4733,10 +4799,20 @@ schedulesDeferredUserActive:
   message: "セッションが会話中、{time} に再試行"
 schedulesDeferredUsageLimit:
   message: "使用量の上限、{time} に再試行"
+schedulesDeferredDayBudget:
+  message: "今日の予算を使い切りました。{time} に実行"
 schedulesDeferredDaemonRestart:
   message: "デーモンが更新のため再起動中、{time} に再試行"
 schedulesDeferredStopped:
   message: "停止により一時停止中。セッションに送信すると再開します"
+automationSpendToday:
+  message: "今日の費用 {spent}"
+automationSpendOf:
+  message: "今日の費用 {spent}（予算 {limit}）"
+automationSpendStopped:
+  message: "今日の予算を使い切りました：{spent} / {limit}。自動化は {time} に再開します。"
+automationSpendUnknown:
+  message: "費用が不明なターン {count} 件：{providers}"
 scriptsHealthPending:
   message: "起動中"
 scriptsHealthHealthy:
@@ -4779,6 +4855,12 @@ settingsProxyPasswordSaved:
   message: "パスワードはホストに保存されています。"
 settingsProxyBypass:
   message: "直接接続するホスト"
+settingsCertificates:
+  message: "追加の証明書"
+settingsCertificatesDetail:
+  message: "暗号化された通信を検査するネットワーク向けの、このホスト上の PEM ファイル。"
+settingsCertificatesPending:
+  message: "これから起動するプログラムが信頼します。デーモン自身の接続は再起動後に反映されます。"
 settingsProxyConnection:
   message: "接続"
 settingsProxyWorks:
@@ -5081,6 +5163,16 @@ diagnosticsCopyDaemon:
   message: "デーモンレポートをコピー"
 diagnosticsDaemonCopied:
   message: "デーモンレポートをコピーしました"
+phConnLog:
+  message: "接続ログ"
+phConnLogMinutes:
+  message: "{count, plural, other {直近 # 分}}"
+phConnLogHour:
+  message: "直近 1 時間"
+phConnLogAll:
+  message: "すべて"
+phConnLogShare:
+  message: "ログを共有"
 cliToolTitle:
   message: "コマンドラインツール"
 cliInstalledAt:
@@ -5483,6 +5575,10 @@ skillsRepoProblemTooLarge:
   message: "ファイルが多すぎるか、大きすぎます"
 sessionIsArchived:
   message: この会話はアーカイブ済みです
+sessionDeleteTitle:
+  message: "「{title}」を完全に削除しますか？"
+sessionDeleteDetail:
+  message: "メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。"
 sessionRestore:
   message: 復元
 sessionArchivedToast:
@@ -5775,6 +5871,14 @@ windowPictureAllow:
   message: "許可"
 quickTask:
   message: "クイックタスク"
+quickTaskOpenInKaji:
+  message: "Kajiで開く"
+quickTaskNew:
+  message: "新しいタスク"
+quickTaskFollowUp:
+  message: "続けて質問する"
+quickTaskWaiting:
+  message: "エージェントがKajiでの回答または承認を待っています。"
 shortcutScopeSystem:
   message: "すべてのアプリ"
 shortcutSystemTaken:
@@ -6031,6 +6135,12 @@ shellCopyResume:
   message: "再開コマンドをコピー"
 shellCustomize:
   message: "カスタマイズ"
+shellTextLarger:
+  message: "文字を大きく"
+shellTextSmaller:
+  message: "文字を小さく"
+shellTextDefault:
+  message: "標準の文字サイズ"
 shellCycleTheme:
   message: "テーマを切り替え"
 shellDiscard:
@@ -6383,6 +6493,12 @@ composerSessionRefArchived:
 
 composerSuggestMentions:
   message: メンション
+composerMentionAnswer:
+  message: "この会話の回答"
+composerMentionOwn:
+  message: "この会話のあなたのメッセージ"
+searchChatsMention:
+  message: "このメッセージを入力欄に追加"
 
 composerSuggestCommands:
   message: コマンドとプロンプト
@@ -6512,6 +6628,8 @@ botsChatPrompt:
   message: このチャットへの指示
 botsMayDecide:
   message: チャットで承認できる
+botsMayDecideForwarded:
+  message: "{service}は転送されたメッセージを区別しないため、この人が転送した回答も本人の回答として扱われます。"
 botsKeepOnlyMe:
   message: 自分のみに制限
 botsGroupMembers:
@@ -6933,6 +7051,18 @@ readAloudNothing:
   message: 読み上げる内容がありません
 readAloudNoVoice:
   message: このデバイスにはこの言語の音声がありません
+settingsTranslateInto:
+  message: "翻訳先の言語"
+settingsTranslateIntoApp:
+  message: "アプリの言語"
+settingsTranslateBoth:
+  message: "原文も表示"
+translatePassageTitle:
+  message: "翻訳"
+translatePassageFailed:
+  message: "このテキストを翻訳できませんでした: {error}"
+translatePassageNothing:
+  message: "このテキストはすでにあなたの言語です。"
 translateReply:
   message: "翻訳"
 translateShowOriginal:
@@ -6979,6 +7109,8 @@ eventShowMessage:
   message: "メッセージを表示"
 chatTurnTook:
   message: "時間: {time}"
+chatPagesRead:
+  message: "{count, plural, other {#ページを閲覧}}"
 chatTurnTokens:
   message: "トークン: 入力 {read}、出力 {written}"
 chatTurnCost:
@@ -7139,6 +7271,18 @@ remoteDesktopSwitchApp:
   message: "アプリを切り替える"
 remoteDesktopSearch:
   message: "検索"
+remoteDesktopWindows:
+  message: "すべてのウインドウを表示"
+remoteDesktopScreenshot:
+  message: "スクリーンショットを撮る"
+remoteDesktopCloseWindow:
+  message: "ウインドウを閉じる"
+remoteDesktopLock:
+  message: "コンピュータをロック"
+remoteDesktopSpeak:
+  message: "音声で入力"
+remoteDesktopSpeakEnd:
+  message: "話した内容を入力"
 remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:
@@ -9403,6 +9547,8 @@ phThreadUsed:
   message: "ツールを{count}回使用"
 phThreadAllowed:
   message: "{count}件の操作を自動で承認"
+phThreadNew:
+  message: "新着{count}件"
 phThreadSteps:
   message: "{count}ステップ"
 phThreadEarlier:
@@ -9445,6 +9591,12 @@ phThreadPhoto:
   message: "写真"
 phThreadCamera:
   message: "カメラ"
+phThreadVideo:
+  message: "動画"
+phThreadVoice:
+  message: "音声会話"
+phThreadTalkEdit:
+  message: "編集"
 phThreadFile:
   message: "ファイル"
 phThreadProjectFile:
@@ -9723,6 +9875,14 @@ settingsProviderNotSetUp:
   message: "未設定"
 kajiAgentService:
   message: "モデルサービス"
+kajiAgentServiceName:
+  message: "サービス"
+kajiAgentServiceOther:
+  message: "その他"
+kajiAgentServiceMainland:
+  message: "{name}（中国本土）"
+kajiAgentServiceGetKey:
+  message: "キーを取得"
 kajiAgentServiceApi:
   message: "API の種類"
 kajiAgentServiceApiByModel:
@@ -9961,6 +10121,10 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+shortcutFocusComposer:
+  message: メッセージを書く
+shortcutBranches:
+  message: ブランチを切り替え
 browserEditAddress:
   message: アドレスを編集
 browserReloadPage:

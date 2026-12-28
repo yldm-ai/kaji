@@ -44,9 +44,11 @@ const (
 // CloudIdleNever as IdleMinutes keeps a node until someone destroys it.
 const CloudIdleNever = -1
 
-// CloudProvider describes one cloud and whether the daemon has credentials for it.
+// CloudProvider describes one account at a cloud and whether the daemon has credentials for it.
 type CloudProvider struct {
-	ID           string `json:"id"`
+	ID string `json:"id"`
+	// Account is the name of the account in cloud.<provider>.accounts, empty for the provider's default account. The list has the default account of a provider before the named ones.
+	Account      string `json:"account,omitempty"`
 	Name         string `json:"name"`
 	Configured   bool   `json:"configured"`
 	Region       string `json:"region"`
@@ -60,11 +62,14 @@ type CloudProvider struct {
 	// Images are the image layers a node can start from, and Image the one it gets when it names none.
 	Images []string `json:"images,omitempty"`
 	Image  string   `json:"image,omitempty"`
-	// Budget is the provider's own; what other providers cost does not count against it.
+	// Budget is the account's own; what other accounts and providers cost does not count against it.
 	Budget *CloudBudget `json:"budget,omitempty"`
 }
 
-// CloudBudget is what the nodes of one provider may cost per UTC day and what they cost today, by the list price of the machines. The pool's provider also counts disks and addresses. Traffic is in none of the sums.
+// Ref names the account; see CloudAccountRef.
+func (p CloudProvider) Ref() string { return CloudAccountRef(p.ID, p.Account) }
+
+// CloudBudget is what the nodes of one account may cost per UTC day and what they cost today, by the list price of the machines. The providers of CloudPoolProviders also count disks and addresses. Traffic is in none of the sums.
 type CloudBudget struct {
 	DailyUSD float64 `json:"dailyUsd"`
 	SpentUSD float64 `json:"spentUsd"`
@@ -87,7 +92,9 @@ type CloudCredentialField struct {
 
 // CloudNodeSpec is what a node is made of. Empty fields take the provider's defaults.
 type CloudNodeSpec struct {
-	Provider      string `json:"provider"`
+	Provider string `json:"provider"`
+	// Account is the named account of the provider that pays for the node; empty is the default one.
+	Account       string `json:"account,omitempty"`
 	Name          string `json:"name,omitempty"`
 	Region        string `json:"region,omitempty"`
 	Zone          string `json:"zone,omitempty"`
@@ -106,6 +113,9 @@ type CloudNodeSpec struct {
 	// Exclusive keeps placement away from the node: only work that names it runs there.
 	Exclusive bool `json:"exclusive,omitempty"`
 }
+
+// AccountRef names the account that pays for the node; see CloudAccountRef.
+func (s CloudNodeSpec) AccountRef() string { return CloudAccountRef(s.Provider, s.Account) }
 
 // CloudPrice is what a machine costs per hour, in the currency the provider bills.
 type CloudPrice struct {
@@ -159,15 +169,17 @@ type CloudDestroyRequest struct {
 	Forget bool `json:"forget,omitempty"`
 }
 
-// CloudLoginRequest carries a provider's credentials to the daemon.
+// CloudLoginRequest carries the credentials of an account to the daemon. A named account has to be in the configuration, which holds its budget.
 type CloudLoginRequest struct {
 	Provider    string            `json:"provider"`
+	Account     string            `json:"account,omitempty"`
 	Credentials map[string]string `json:"credentials"`
 }
 
-// CloudLogoutRequest forgets a provider's credentials.
+// CloudLogoutRequest forgets the credentials of an account.
 type CloudLogoutRequest struct {
 	Provider string `json:"provider"`
+	Account  string `json:"account,omitempty"`
 }
 
 // CloudNode is a machine the daemon created.
