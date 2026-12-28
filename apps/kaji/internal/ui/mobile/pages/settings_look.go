@@ -229,7 +229,7 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		if c.Label == "" && c.LabelFunc == nil {
 			c.LabelFunc = title
 		}
-		row.End = c
+		row.End, row.For = c, c.Ref
 	case motion.Action:
 		text := settingsBound(c.Text, c.TextFunc)
 		if r.Title == "" && r.TitleFunc == nil && text != nil {
@@ -342,7 +342,7 @@ func settingsTextAction(cx *core.Scope, b motion.Action, text func() string) cor
 }
 
 func settingsFormSwitch(cx *core.Scope, s motion.Switch) core.Node {
-	return phone.Switch{TestID: s.TestID, Label: settingsBound(s.Label, s.LabelFunc), Checked: s.Checked, Disabled: s.Disabled, OnChange: s.OnChange}
+	return phone.Switch{Ref: s.Ref, TestID: s.TestID, Label: settingsBound(s.Label, s.LabelFunc), Checked: s.Checked, Disabled: s.Disabled, OnChange: s.OnChange}
 }
 
 func settingsFormIcon(cx *core.Scope, b motion.IconButton) core.Node {

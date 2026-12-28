@@ -16,9 +16,11 @@ type SettingsLine struct {
 	Leading       core.Node
 	Title, Detail func() string
 	// Label names the row for assistive technology, its title and value when nil.
-	Label  func() string
-	Value  func() string
-	End    core.Node
+	Label func() string
+	Value func() string
+	End   core.Node
+	// For is the control in End that a press on the line runs.
+	For    *core.Ref
 	Below  []core.Node
 	Push   bool
 	Danger bool
@@ -117,7 +119,7 @@ func (l SettingsLine) Render(cx *core.Scope) core.Node {
 	var head core.Node
 	switch {
 	case l.OnPress == nil:
-		head = core.View{TestID: id, Style: style, Children: kids}
+		head = core.View{TestID: id, LabelFor: l.For, Style: style, Children: kids}
 	case l.Role == core.RoleRadio:
 		head = base.Radio{TestID: id, LabelFunc: label, Checked: l.Checked, Disabled: l.Disabled, OnChange: func(bool) { l.OnPress() }, Style: style, StyleFunc: settingsPressed(cx), Children: kids}
 	default:

@@ -238,9 +238,10 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 func allowChanges(cx *core.Scope, app *state.AppState, side func() *protocol.SessionSnapshot) core.Node {
 	label := func() string { return locales.SideChatAllowChanges(cx) }
 	return core.Show{When: func() bool { a := side(); return a != nil && a.SideChatOf != "" }, Then: func(cx *core.Scope) core.Node {
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 6), FlexShrink: core.NoShrink}, Children: []core.Node{
+		on := &core.Ref{}
+		return core.View{LabelFor: on, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 6), FlexShrink: core.NoShrink}, Children: []core.Node{
 			motion.Switch{
-				TestID: "side-chat-allow-changes", LabelFunc: label, Size: ui.SizeSmall,
+				Ref: on, TestID: "side-chat-allow-changes", LabelFunc: label, Size: ui.SizeSmall,
 				Checked: func() bool { a := side(); return a != nil && !a.ReadOnly },
 				OnChange: func(on bool) {
 					if a := core.Untracked(cx, side); a != nil {

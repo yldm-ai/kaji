@@ -464,10 +464,12 @@ func boardSyncError(cx *core.Scope, id string, text func() string) core.Node {
 func boardIssuesPicker(cx *core.Scope, follow, write *core.Signal[bool], label *core.Signal[string]) core.Node {
 	colors := ui.ColorsOf(cx)
 	row := func(id string, on *core.Signal[bool], text func() string) core.Node {
+		flips := &core.Ref{}
 		return core.View{
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+			LabelFor: flips,
+			Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 			Children: []core.Node{
-				motion.Switch{TestID: id, Checked: on.Get, OnChange: on.Set, LabelFunc: text, Size: ui.SizeSmall},
+				motion.Switch{Ref: flips, TestID: id, Checked: on.Get, OnChange: on.Set, LabelFunc: text, Size: ui.SizeSmall},
 				core.Text{ContentFunc: text, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 			},
 		}
@@ -587,7 +589,7 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 	session := boardSession{provider: core.NewSignal(cx, bd.Provider), model: core.NewSignal(cx, bd.Model), mode: core.NewSignal(cx, bd.ModeID), thinking: core.NewSignal(cx, bd.ThinkingOptionID)}
 	deleting := core.NewSignal(cx, false)
 	baseBranch := core.NewSignal(cx, bd.BaseBranch)
-	archive := core.NewSignal(cx, bd.ArchiveOnAccept)
+	archive, archiveSwitch := core.NewSignal(cx, bd.ArchiveOnAccept), &core.Ref{}
 	pause := core.NewSignal(cx, bd.AutoRun.Pause)
 	pauseWrong := core.NewMemo(cx, func() bool {
 		_, err := protocol.NormalizePauseHours(pause.Get())
@@ -639,9 +641,10 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 				Then: func(cx *core.Scope) core.Node { return boardIssuesPicker(cx, followIssues, writeIssues, issueLabel) },
 			},
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+				LabelFor: archiveSwitch,
+				Style:    core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
-					motion.Switch{TestID: "board-archive-on-accept", Checked: archive.Get, OnChange: archive.Set, LabelFunc: func() string { return locales.BoardArchiveOnAccept(cx) }, Size: ui.SizeSmall},
+					motion.Switch{Ref: archiveSwitch, TestID: "board-archive-on-accept", Checked: archive.Get, OnChange: archive.Set, LabelFunc: func() string { return locales.BoardArchiveOnAccept(cx) }, Size: ui.SizeSmall},
 					theme.Textf(func() string { return locales.BoardArchiveOnAccept(cx) }, 12.5, ui.Regular, colors.Text),
 				},
 			},
