@@ -84,7 +84,7 @@ func quickAnswer(cx *core.Scope, app *state.AppState, ref *core.Ref, open func(t
 				core.View{Style: core.Style{Gap: 12, Padding: core.All(16)}, Children: []core.Node{
 					// The question shows before the session has it.
 					core.Show{When: func() bool { return len(rows.Get()) == 0 }, Then: func(cx *core.Scope) core.Node {
-						return quickQuestion(func() string { return h.QuickAnswer().Text })
+						return quickQuestion(cx, func() string { return h.QuickAnswer().Text })
 					}},
 					core.EachFunc(rows.Get, func(r protocol.TimelineRow) int64 { return r.Sequence }, reviewdata.EqualTimelineRow,
 						func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
@@ -126,18 +126,15 @@ func quickAnswer(cx *core.Scope, app *state.AppState, ref *core.Ref, open func(t
 }
 
 // quickQuestion is one question of the user.
-func quickQuestion(text func() string) core.Node {
-	return chat.Message{Outgoing: true, Children: []core.Node{chat.Bubble{Children: []core.Node{ui.TextView{
-		DocumentFunc: func() textview.Document { return workspace.PlainDocument(text()) }, Selectable: true,
-		Styles: textview.Styles{textview.PartParagraph: core.Style{FontSize: 13.5}},
-	}}}}}
+func quickQuestion(cx *core.Scope, text func() string) core.Node {
+	return chat.Message{Outgoing: true, Children: []core.Node{workspace.SentBubble(cx, text)}}
 }
 
 // quickAnswerRow is one row of the conversation. A link to a page opens in the system's browser; what only Kaji can show goes there.
 func quickAnswerRow(cx *core.Scope, app *state.AppState, item func() protocol.TimelineRow, open func(then func())) core.Node {
 	switch item().Item.Type {
 	case protocol.TimelineUserMessage:
-		return quickQuestion(func() string { return state.SentText(item()) })
+		return quickQuestion(cx, func() string { return state.SentText(item()) })
 	case protocol.TimelineAssistantMessage:
 		id := item().SessionID
 		return reading.Text(cx, app, ui.TextView{

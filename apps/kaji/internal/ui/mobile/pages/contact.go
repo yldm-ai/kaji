@@ -699,7 +699,7 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 							return locales.DiffNoteReopen(cx)
 						}
 						return locales.InboxMarkDone(cx)
-					}, Disabled: func() bool { return !sh.IsCompleted(ws().ID) && !sh.CanComplete(ws().ID) }, OnSelect: closeThen(func() {
+					}, Disabled: func() bool { return !sh.CanToggleDone(ws().ID) }, OnSelect: closeThen(func() {
 						if id := c.workspace(cx).ID; core.Untracked(cx, func() bool { return sh.IsCompleted(id) }) {
 							sh.ReopenTask(id)
 						} else {

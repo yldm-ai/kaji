@@ -25,9 +25,16 @@ func TestScanDiscoversLiveLocalListenerAndMatchesWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	found := Scan(context.Background(), []WorkspaceHint{
+	found, err := Scan(context.Background(), []WorkspaceHint{
 		{ID: "ws-self", Cwd: cwd},
 	})
+	for i := 0; err != nil && i < 10; i++ {
+		// A busy computer may need longer than one scan has.
+		found, err = Scan(context.Background(), []WorkspaceHint{{ID: "ws-self", Cwd: cwd}})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	var matched bool
 	for _, p := range found {
 		if p.Port == tcpAddr.Port {

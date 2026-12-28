@@ -150,16 +150,31 @@ func documentTab(cx *core.Scope, app *state.AppState, room func() core.Points, k
 		Children: []core.Node{motion.Crest(icon, 23, active), core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 12.5}}},
 	}
 	children := []core.Node{ui.ContextMenu{Trigger: body, Children: splitItems(cx, app)}}
+	var closeTab func()
 	if k != state.PaneChat {
+		closeTab = func() { app.Shell.CloseToolPane(k) }
 		children = append(children, motion.IconButton{TestID: "tab-close-" + string(k), Icon: lucide.X, Size: 18,
 			LabelFunc: func() string { return locales.PaneCloseTab(cx) + " " + label() },
-			OnPress:   func() { app.Shell.CloseToolPane(k) }})
+			OnPress:   closeTab})
 	}
-	return tabFrame(cx, app, room, active, children...)
+	return tabFrame(cx, app, room, active, closeTab, children...)
 }
 
-// tabFrame keeps the shown tab in sight, also when the strip gets another width: room is that width.
-func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, active func() bool, children ...core.Node) core.Node {
+// middleCloses closes a tab on a middle click, as browsers and editors do. closeTab is what the tab's close button does, nil for a tab without one.
+func middleCloses(closeTab func()) func(core.AuxClickEvent) {
+	if closeTab == nil {
+		return nil
+	}
+	return func(e core.AuxClickEvent) {
+		if e.Button == core.MouseButtonMiddle {
+			e.StopPropagation()
+			closeTab()
+		}
+	}
+}
+
+// tabFrame keeps the shown tab in sight, also when the strip gets another width: room is that width. closeTab is middleCloses'.
+func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, active func() bool, closeTab func(), children ...core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	ref := &core.Ref{}
 	selected := core.NewMemo(cx, active)
@@ -174,7 +189,7 @@ func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, acti
 		}
 	})
 	if app.Workbench() {
-		return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(30), Padding: core.Edges{Right: 3}, CornerRadius: 8, FlexShrink: core.NoShrink, Transition: motion.Feedback},
+		return core.View{Ref: ref, OnAuxClick: middleCloses(closeTab), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(30), Padding: core.Edges{Right: 3}, CornerRadius: 8, FlexShrink: core.NoShrink, Transition: motion.Feedback},
 			StyleFunc: func() core.Style {
 				if selected.Get() {
 					return core.Style{Background: ui.Alpha(colors.Text(), .065)}
@@ -182,7 +197,7 @@ func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, acti
 				return core.Style{Hover: &core.Style{Background: colors.Hover()}}
 			}, Children: children}
 	}
-	return core.View{Ref: ref, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(35), Padding: core.Edges{Right: 3, Top: 2}, Borders: core.Edges{Bottom: 2}, FlexShrink: core.NoShrink},
+	return core.View{Ref: ref, OnAuxClick: middleCloses(closeTab), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(35), Padding: core.Edges{Right: 3, Top: 2}, Borders: core.Edges{Bottom: 2}, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style {
 			if selected.Get() {
 				return core.Style{Background: colors.Now().Selection, CornerRadius: 14, BorderColors: core.EdgeColors{Bottom: colors.Accent()}}
@@ -400,10 +415,10 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 			menu.Children = append(menu.Children, ui.MenuSeparator{})
 			menu.Children = append(menu.Children, splitItems(cx, app)...)
 			if !app.Workbench() {
-				return tabFrame(cx, app, room, active, menu)
+				return tabFrame(cx, app, room, active, nil, menu)
 			}
 			closeTab := func() { closeTabs(item().ID, "") }
-			context := tabContextMenu(cx, pill, "session-tab-"+item().ID, closeTab, func(side string) { closeTabs(item().ID, side) }, append([]core.Node{ui.MenuSeparator{}}, menu.Children...)...)
+			context := tabContextMenu(cx, pill, "session-tab-"+item().ID, nil, closeTab, func(side string) { closeTabs(item().ID, side) }, append([]core.Node{ui.MenuSeparator{}}, menu.Children...)...)
 			dismiss := motion.IconButton{TestID: "session-tab-close-" + item().ID, Icon: lucide.X, Size: closeSize, IconSize: 12,
 				Tint: func() core.Color {
 					if active() {
@@ -412,7 +427,7 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 					return colors.Faint()
 				},
 				LabelFunc: func() string { return locales.ShellCloseTab(cx) + " " + tabTitle(item()) }, OnPress: closeTab}
-			return tabFrame(cx, app, room, active, context, dismiss)
+			return tabFrame(cx, app, room, active, closeTab, context, dismiss)
 		})
 	if !app.Workbench() {
 		return tabs, core.Group{}, visible

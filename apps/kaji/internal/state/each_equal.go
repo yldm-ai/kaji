@@ -178,6 +178,7 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		a.AutoArchivedPRURL == b.AutoArchivedPRURL &&
 		EqualPtr(a.UntrustedSource, b.UntrustedSource) &&
 		EqualTimePtr(a.SnoozedUntil, b.SnoozedUntil) &&
+		a.DoneMark == b.DoneMark &&
 		a.Comment == b.Comment &&
 		EqualTimePtr(a.CommentUpdatedAt, b.CommentUpdatedAt) &&
 		a.ParentWorkspaceID == b.ParentWorkspaceID &&

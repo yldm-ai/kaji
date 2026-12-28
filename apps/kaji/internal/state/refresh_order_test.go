@@ -141,6 +141,7 @@ func TestAnOlderRefreshKeepsTheListsOfALaterOne(t *testing.T) {
 	s.PushDevices = core.NewSignalFunc(s.Scope, []protocol.PushDevice{{Token: "before"}}, nil)
 	s.SpeechStatus = core.NewSignalFunc(s.Scope, protocol.SpeechStatus{}, nil)
 	s.Skills = core.NewSignalFunc(s.Scope, []protocol.AgentSkill(nil), nil)
+	s.dialed = core.NewSignal(s.Scope, HostEntry{})
 	// Most of these requests have no data to decode.
 	next := func() protocol.SessionMessage {
 		t.Helper()

@@ -5,6 +5,7 @@ package ports
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -96,7 +97,7 @@ func resolveSymlinkWithCache(clean string, cache map[string]string, arena *pathA
 	return resolved
 }
 
-func scanPlatform(ctx context.Context, hints []WorkspaceHint) []protocol.ListeningPort {
+func scanPlatform(ctx context.Context, hints []WorkspaceHint) ([]protocol.ListeningPort, error) {
 	tctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 
@@ -104,8 +105,12 @@ func scanPlatform(ctx context.Context, hints []WorkspaceHint) []protocol.Listeni
 	if len(ports) == 0 {
 		ports = scanViaSS(tctx)
 	}
+	if err := tctx.Err(); err != nil {
+		// What a stopped lsof wrote until then may lack any port.
+		return nil, fmt.Errorf("list the listening ports: %w", err)
+	}
 	if len(ports) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	// Resolve process CWDs in bulk (or per PID via /proc on Linux / lsof on macOS) for workspace matching.
@@ -119,7 +124,7 @@ func scanPlatform(ctx context.Context, hints []WorkspaceHint) []protocol.Listeni
 		cwds := resolvePIDCwds(tctx, pidSet)
 		assignWorkspaces(ports, cwds, hints)
 	}
-	return SortAndDedupe(ports)
+	return SortAndDedupe(ports), nil
 }
 
 func scanViaLsof(ctx context.Context) []protocol.ListeningPort {

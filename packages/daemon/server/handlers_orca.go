@@ -96,7 +96,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 		if req.Cwd != "" {
 			hints = append(hints, ports.WorkspaceHint{ID: req.WorkspaceID, Cwd: req.Cwd})
 		}
-		found := ports.Scan(ctx, hints)
+		found, err := ports.Scan(ctx, hints)
 		if req.WorkspaceID != "" {
 			// Prioritize matching workspace ports first while keeping all visible.
 			sort.SliceStable(found, func(i, j int) bool {
@@ -108,7 +108,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 				return found[i].Port < found[j].Port
 			})
 		}
-		d.sendSessionReply(client, protocol.MsgPortsListResp, sm.RequestID, found, nil)
+		d.sendSessionReply(client, protocol.MsgPortsListResp, sm.RequestID, found, err)
 		return true
 
 	// --- Parallel Multi-Session Git Worktree Arena ---

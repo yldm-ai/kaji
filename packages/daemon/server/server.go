@@ -56,6 +56,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/proxyenv"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
+	"github.com/yldm-ai/kaji/packages/daemon/remotevideo"
 	"github.com/yldm-ai/kaji/packages/daemon/resources"
 	"github.com/yldm-ai/kaji/packages/daemon/review"
 	"github.com/yldm-ai/kaji/packages/daemon/schedule"
@@ -63,6 +64,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/secrets"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/session/locks"
+	"github.com/yldm-ai/kaji/packages/daemon/sharedpages"
 	"github.com/yldm-ai/kaji/packages/daemon/skills"
 	"github.com/yldm-ai/kaji/packages/daemon/speech"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -198,6 +200,7 @@ type Daemon struct {
 	simulators RemoteSimulators
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
 	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
+	videoHost          *remotevideo.Host // runs remoteVideo's workers, nil where something else serves it
 	remoteVideoTickets *nettunnel.Service
 	gauge              *placement.Gauge
 	placing            singleflight.Group
@@ -206,6 +209,7 @@ type Daemon struct {
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
 	secrets           *secrets.Service
+	sharedPages       *sharedpages.Service
 	preferencesMu     sync.Mutex
 	preferencesCached protocol.SessionPreferences
 	preferencesRaw    json.RawMessage
@@ -632,6 +636,7 @@ func Start(opts Options) (*Daemon, error) {
 	sched.SetPRTriggers(d.cr.triggers)
 	d.locks = d.newLockTable()
 	d.canvases = canvas.NewBoards(st)
+	d.sharedPages = sharedpages.New(st, d.secrets)
 	d.prompts = prompts.NewLibrary(st, d.git, am, cfgMgr.Config)
 	d.reviews = review.NewRunner(st, am, d.git, d.prompts, cfgMgr.Config, reviewHost{d: d})
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
@@ -980,6 +985,9 @@ func (d *Daemon) Close() {
 	if d.remoteDesktop != nil {
 		// Gives a fitted window its place back.
 		d.remoteDesktop.StopStreams("")
+	}
+	if d.videoHost != nil {
+		d.videoHost.Close()
 	}
 	d.gitHost.Close()
 	d.deploys.Close()
@@ -2305,7 +2313,11 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 		var ke *protocol.KilnError
 		var ge *protocol.GoogleWorkError
 		var de *protocol.DeployError
+		var pe *protocol.SharedPageError
 		switch {
+		case errors.As(err, &pe):
+			code = pe.Code
+			errData = pe
 		case errors.As(err, &ce):
 			errData = ce
 		case errors.As(err, &ke):

@@ -119,6 +119,50 @@ func TestDesktopSessionSearch(t *testing.T) {
 	app.Settle()
 }
 
+// A double click on a workspace opens it and asks for its name, and its menu copies its branch and its pull request's number, each while there is one.
+func TestWorkspaceRowByMouse(t *testing.T) {
+	projects, rows, sessions := seedSidebarBenchData(2, 1)
+	rows[0].CheckoutStatus = &protocol.CheckoutStatus{Branch: "fix/export", PullRequest: &protocol.PullRequestInfo{Forge: "gitlab", Number: 91}}
+	rows[1].Branch = ""
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Projects.Set(projects[:1])
+		s.Workspaces.Set(rows)
+		s.Sessions.Set(sessions)
+		s.SelectedWorkspaceID.Set(rows[1].ID)
+		s.ActiveNav.Set(state.NavWorkspace)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(248, 780), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+	at := "id:ws-row-" + rows[0].ID
+	app.Press(at)
+	app.Settle()
+	app.Advance(2 * time.Second)
+	if id := s.RenameWorkspaceID.GetUntracked(); id != "" {
+		t.Fatalf("one click asks for the name of %q", id)
+	}
+	app.DoublePress(at)
+	app.Settle()
+	if s.RenameWorkspaceID.GetUntracked() != rows[0].ID || s.SelectedWorkspaceID.GetUntracked() != rows[0].ID {
+		t.Errorf("a double click asks for the name of %q", s.RenameWorkspaceID.GetUntracked())
+	}
+	for item, want := range map[string]string{"copy-branch": "fix/export", "copy-change-request": "!91"} {
+		app.RightClick(at)
+		app.Press("id:ws-menu-" + item + "-" + rows[0].ID)
+		app.Settle()
+		if app.Clipboard != want {
+			t.Errorf("%s copied %q, want %q", item, app.Clipboard, want)
+		}
+	}
+	app.RightClick("id:ws-row-" + rows[1].ID)
+	app.WaitFor("id:ws-menu-rename-"+rows[1].ID, time.Second)
+	if app.Exists("id:ws-menu-copy-branch-"+rows[1].ID) || app.Exists("id:ws-menu-copy-change-request-"+rows[1].ID) {
+		t.Error("a workspace without a branch offers to copy one")
+	}
+}
+
 func TestDesktopWorkspaceList(t *testing.T) {
 	projects, rows, sessions := seedSidebarBenchData(32, 1)
 	for i := range rows {
@@ -453,4 +497,43 @@ func TestDesktopChooseProjectDraft(t *testing.T) {
 		}
 	})
 	app.Settle()
+}
+
+func TestDesktopCheckoutIdentity(t *testing.T) {
+	projects, rows, _ := seedSidebarBenchData(4, 0)
+	projects[0].Name = "Release tools"
+	for i := range rows {
+		rows[i].ProjectID = projects[0].ID
+		rows[i].Title, rows[i].Branch = "docs/reports", "docs/reports"
+		rows[i].Cwd = []string{"/demo/docs", "/demo/reports", "/demo/docs", "/demo/release"}[i]
+		rows[i].CheckoutStatus = nil
+	}
+	rows[3].Title = "Prepare release"
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Hosts.Set([]state.HostEntry{{ID: "local", Name: "Local"}, {ID: "build", Name: "Builder"}})
+		s.Projects.Set(projects[:1])
+		s.Workspaces.Set(rows)
+		s.SelectedWorkspaceID.Set(rows[0].ID)
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.Shell.SidebarShowBranch.Set(false)
+		return dragdrop.Area{Children: []core.Node{View{App: s}}}
+	}, nsgotest.Size(316, 620), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+	app.Screenshot("sidebar/identity")
+	if app.Exists("id:ws-owner-ws-0000") || app.Exists("id:ws-identity-ws-0003") {
+		t.Error("the active host belongs in the footer and a unique title needs no qualifier")
+	}
+	for i, want := range []string{"#0000", "reports", "#0002"} {
+		if app.Find(fmt.Sprintf("id:ws-identity-ws-%04d", i)).Text != want {
+			t.Errorf("duplicate checkout %d missing %q", i, want)
+		}
+	}
+	app.Post(func() { s.Workspaces.Set(rows[:1]) })
+	app.Settle()
+	if app.Exists("id:ws-identity-ws-0000") {
+		t.Error("stale qualifier after removing duplicates")
+	}
 }

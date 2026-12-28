@@ -362,11 +362,17 @@ func (s *AppState) refreshTunnelsAndHub() {
 	hostPushes := s.hubHostPushes
 	s.hubRefreshes++
 	refresh := s.hubRefreshes
+	via := s.activeVia()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		tuns, tunsErr := cl.TunnelStatus(ctx)
 		hosts, hostsErr := cl.ListHubHosts(ctx)
+		var links []protocol.ConnectedHost
+		linksErr := errNotConnected
+		if entry := s.hostClient(via); via != "" && entry != nil {
+			links, linksErr = entry.ListHubHosts(ctx)
+		}
 		devs, devsErr := cl.ListPushDevices(ctx)
 		sp, spErr := cl.SpeechStatus(ctx)
 		profs, profsErr := cl.ListProfiles(ctx)
@@ -384,8 +390,12 @@ func (s *AppState) refreshTunnelsAndHub() {
 			if tunsErr == nil {
 				s.Tunnels.Set(tuns)
 			}
+			// Before HubHosts, with which the app counts as knowing every computer it can reach.
+			if linksErr == nil {
+				s.setEntryLinks(via, links)
+			}
 			if hostsErr == nil && hostPushes == s.hubHostPushes {
-				s.HubHosts.Set(hosts)
+				s.HubHosts.Set(knownHosts(hosts))
 			}
 			if devsErr == nil {
 				s.PushDevices.Set(devs)

@@ -175,7 +175,7 @@ func RowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 						}
 						return locales.InboxMarkDone(cx)
 					},
-					Disabled: func() bool { return !sh.IsCompleted(item().ID) && !sh.CanComplete(item().ID) },
+					Disabled: func() bool { return !sh.CanToggleDone(item().ID) },
 					Icon:     lucide.Check,
 					OnSelect: func() {
 						if sh.IsCompleted(item().ID) {
@@ -205,6 +205,7 @@ func RowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 			},
 		},
 		sessionRefMenuItems(cx, app, item, summary, idx),
+		shellkit.CheckoutCopyItems(cx, app, item, func(action string) string { return "ws-menu-" + action + "-" + item().ID }, func(run func()) func() { return run }),
 		core.Show{
 			When: func() bool {
 				return app.ActiveNav.Get() == state.NavWorkspace && summary().canOpenInSplit(app.SelectedSessionID.Get)

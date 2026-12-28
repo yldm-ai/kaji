@@ -150,12 +150,12 @@ func TestSyncHubHostsDegradesOneHost(t *testing.T) {
 		"build":  {ID: "build", Name: "build", ServerID: "srv-build", Hub: true, Status: RemoteOnline, Fetched: now},
 		"laptop": {ID: "laptop", Name: "Laptop", ServerID: "srv-laptop", Status: RemoteOnline},
 	}
-	hubs := []protocol.ConnectedHost{
-		{ID: "studio", Name: "studio", ServerID: "srv-studio", Status: "offline"},
-		{ID: "build", Name: "build box", ServerID: "srv-build", Status: "online"},
-		{ID: "fresh", Name: "fresh", ServerID: "srv-fresh", Status: "online"},
-		{ID: "off", Name: "off", ServerID: "srv-off", Status: "online", Disabled: true},
-		{ID: "me", Name: "me", ServerID: "srv-me", Status: "online"},
+	hubs := []linkedHost{
+		{ConnectedHost: protocol.ConnectedHost{ID: "studio", Name: "studio", ServerID: "srv-studio", Status: "offline"}},
+		{ConnectedHost: protocol.ConnectedHost{ID: "build", Name: "build box", ServerID: "srv-build", Status: "online"}},
+		{ConnectedHost: protocol.ConnectedHost{ID: "fresh", Name: "fresh", ServerID: "srv-fresh", Status: "online"}},
+		{ConnectedHost: protocol.ConnectedHost{ID: "off", Name: "off", ServerID: "srv-off", Status: "online", Disabled: true}},
+		{ConnectedHost: protocol.ConnectedHost{ID: "me", Name: "me", ServerID: "srv-me", Status: "online"}},
 	}
 	next, due := syncHubHosts(cur, hubs, "srv-me")
 	if s := next["studio"]; s.Status != RemoteOffline || len(s.Sessions) != 1 {
@@ -178,7 +178,7 @@ func TestSyncHubHostsDegradesOneHost(t *testing.T) {
 	}
 
 	// Once studio's link is back it is listed again at once.
-	_, due = syncHubHosts(next, []protocol.ConnectedHost{{ID: "studio", Name: "studio", ServerID: "srv-studio", Status: "online"}}, "srv-me")
+	_, due = syncHubHosts(next, []linkedHost{{ConnectedHost: protocol.ConnectedHost{ID: "studio", Name: "studio", ServerID: "srv-studio", Status: "online"}}}, "srv-me")
 	if !reflect.DeepEqual(due, []string{"studio"}) {
 		t.Fatalf("a host back online is due: %v", due)
 	}

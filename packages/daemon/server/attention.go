@@ -309,6 +309,16 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 		d.sendSessionReply(client, protocol.MsgWorkspaceSnoozeResp, sm.RequestID, ws, err)
 		return true
 
+	case protocol.MsgWorkspaceDoneSetReq:
+		var req protocol.WorkspaceDoneRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgWorkspaceDoneSetResp, sm.RequestID, nil, err)
+			return true
+		}
+		ws, err := d.setWorkspaceDone(req)
+		d.sendSessionReply(client, protocol.MsgWorkspaceDoneSetResp, sm.RequestID, ws, err)
+		return true
+
 	case protocol.MsgWorkspaceMarkUnreadReq:
 		var req protocol.WorkspaceMarkUnreadRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
@@ -362,6 +372,26 @@ func (d *Daemon) requireActiveWorkspace(workspaceID string) (protocol.Workspace,
 		return protocol.Workspace{}, fmt.Errorf("workspace not found: %s", workspaceID)
 	}
 	return ws, nil
+}
+
+// setWorkspaceDone marks a workspace as done or takes the mark away, and tells every client.
+func (d *Daemon) setWorkspaceDone(req protocol.WorkspaceDoneRequest) (protocol.Workspace, error) {
+	if err := req.Check(); err != nil {
+		return protocol.Workspace{}, err
+	}
+	ws, err := d.requireActiveWorkspace(req.WorkspaceID)
+	if err != nil || ws.DoneMark == req.Stamp {
+		return ws, err
+	}
+	saved, ok, err := d.store.SetWorkspaceDoneMark(ws.ID, req.Stamp)
+	if err != nil {
+		return ws, err
+	}
+	if !ok {
+		return ws, fmt.Errorf("workspace not found: %s", ws.ID)
+	}
+	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	return saved, nil
 }
 
 func (d *Daemon) clearWorkspaceAttention(workspaceID string) (protocol.WorkspaceClearAttentionResponse, error) {

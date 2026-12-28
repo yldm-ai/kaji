@@ -312,6 +312,88 @@ func TestTaskLedgerOfRegisteredTasks(t *testing.T) {
 	}
 }
 
+// A task that ended without a session has nothing else that could be archived, so its record is, on the host that has it.
+func TestArchivingATaskWithoutASession(t *testing.T) {
+	center, cl, _ := startControlCenter(t, "")
+	home := t.TempDir()
+	a := startMockDaemon(t, home, "127.0.0.1:0")
+	addr := a.Addr()
+	online := addControlHost(t, center, cl, "alpha", a)
+	at := time.Now().UTC()
+	save := func(d *Daemon, id, status, session string) {
+		t.Helper()
+		r := protocol.TaskRecord{ID: id, Title: "Task " + id, SessionID: session, CreatedAt: at, UpdatedAt: at}
+		r.SetStatus(status, protocol.TaskEventDispatched, "", at)
+		if status == protocol.TaskFailed {
+			r.Failure = "no host had room"
+		}
+		if err := d.tasks.save(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(center, "tk-own", protocol.TaskFailed, "")
+	save(center, "tk-open", protocol.TaskQueued, "")
+	save(center, "tk-session", protocol.TaskFailed, "se-1")
+	for _, id := range []string{"tk-there", "tk-gone"} {
+		save(a, id, protocol.TaskFailed, "")
+		waitTask(t, center, id, "the record of alpha", hasStatus(protocol.TaskFailed))
+	}
+	waits := func(id string) bool {
+		t.Helper()
+		digest, err := cl.ControlDigest(t.Context(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return digest.Inbox != nil && slices.ContainsFunc(digest.Inbox.Items, func(i protocol.ControlInboxItem) bool { return i.RecordID == id })
+	}
+	for id, host := range map[string]string{"tk-own": "", "tk-there": "alpha"} {
+		if !waits(id) {
+			t.Errorf("%s is not in the inbox", id)
+		}
+		got, err := cl.ArchiveTask(t.Context(), id)
+		if err != nil || got.Status != protocol.TaskArchived || got.Outcome != protocol.TaskFailed || got.Failure == "" || host != "" && got.HostName != host {
+			t.Errorf("%s: %+v, %v", id, got, err)
+		}
+		waitTask(t, center, id, "the archive", hasStatus(protocol.TaskArchived))
+		if waits(id) {
+			t.Errorf("%s is still in the inbox", id)
+		}
+		if _, err := cl.ArchiveTask(t.Context(), id); err != nil {
+			t.Errorf("%s again: %v", id, err)
+		}
+	}
+	if r := ledgerTask(t, a, "tk-there"); r.Status != protocol.TaskArchived || !slices.Contains(taskEvents(r), protocol.TaskEventArchived+":"+protocol.TaskArchived) {
+		t.Errorf("alpha has %+v", r)
+	}
+	for id, want := range map[string]string{"tk-open": "not ended", "tk-session": "se-1", "tk-nosuch": "tk-nosuch", " ": "required"} {
+		if _, err := cl.ArchiveTask(t.Context(), id); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", id, err)
+		}
+	}
+
+	a.Close()
+	waitFor(t, 15*time.Second, "alpha to go offline", func() bool { return !online() })
+	if _, err := cl.ArchiveTask(t.Context(), "tk-gone"); err == nil || !strings.Contains(err.Error(), "offline") {
+		t.Errorf("while alpha is away: %v", err)
+	}
+	a = startMockDaemon(t, home, addr)
+	hosts, err := cl.ListHubHosts(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hosts {
+		if err := cl.RemoveHubHost(t.Context(), h.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := cl.ArchiveTask(t.Context(), "tk-gone"); err != nil || got.Status != protocol.TaskArchived {
+		t.Errorf("after the removal: %+v, %v", got, err)
+	}
+	if r := ledgerTask(t, center, "tk-gone"); r.Status != protocol.TaskArchived {
+		t.Errorf("after the removal: %+v", r)
+	}
+}
+
 func TestAcceptingATaskSaysWhenItIsNotSaved(t *testing.T) {
 	d, cl, _ := startControlCenter(t, "")
 	if _, err := cl.RegisterControlTask(t.Context(), taskRequest(t, "PROJ-1", "demo")); err != nil {
@@ -475,11 +557,11 @@ func TestTaskLedgerFollowsAMergeToItsRollout(t *testing.T) {
 }
 
 func TestTaskLedgerPermissions(t *testing.T) {
-	types := []string{protocol.MsgTaskListReq, protocol.MsgTaskGetReq, protocol.MsgTaskSyncReq, protocol.MsgTaskAcceptReq}
+	types := []string{protocol.MsgTaskListReq, protocol.MsgTaskGetReq, protocol.MsgTaskSyncReq, protocol.MsgTaskAcceptReq, protocol.MsgTaskArchiveReq}
 	for perm, want := range map[protocol.DaemonPermission][]bool{
-		protocol.PermWorkspaceRead:   {false, false, true, false},
-		protocol.PermDaemonRead:      {true, true, false, false},
-		protocol.PermWorkspaceManage: {false, false, false, true},
+		protocol.PermWorkspaceRead:   {false, false, true, false, false},
+		protocol.PermDaemonRead:      {true, true, false, false, false},
+		protocol.PermWorkspaceManage: {false, false, false, true, true},
 	} {
 		perms := newSessionPermissions([]protocol.DaemonPermission{perm})
 		for i, typ := range types {

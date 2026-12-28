@@ -57,6 +57,15 @@ func (v View) Render(cx *core.Scope) core.Node {
 	renameError := core.NewSignal(cx, "")
 	renameBusy := false
 	openMenuPath := core.NewSignal(cx, "")
+	// The rows share one menu on a right click: a tree can have thousands of them.
+	pointed := core.NewSignalFunc(cx, pointedEntry{}, nil)
+	pointing := core.NewSignal(cx, false)
+	pointAt := func(e protocol.FileEntry, found bool) func(core.ContextMenuEvent) {
+		return func(ev core.ContextMenuEvent) {
+			pointed.Set(pointedEntry{entry: e, found: found, at: ev.PagePosition})
+			pointing.Set(true)
+		}
+	}
 	// deletingPath is the entry the delete confirmation asks about, and trashRefusal why the trash did not take it, so that it would be deleted for good.
 	deletingPath := core.NewSignal(cx, "")
 	trashRefusal := core.NewSignal(cx, "")
@@ -198,6 +207,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			addingFolder.Set(false)
 			cut.Set("")
 			deletingPath.Set("")
+			pointing.Set(false)
 			trashRefusal.Set("")
 			creatingKind.Set("")
 			newEntryName.Set("")
@@ -590,6 +600,37 @@ func (v View) Render(cx *core.Scope) core.Node {
 	dragEnter, dragLeave, dropFiles := drop.into("")
 	// A mouse drags a row, where a finger scrolls.
 	desktop := cx.Env().Idiom() == core.IdiomDesktop
+	entries := rowDeps{
+		app:          app,
+		open:         func(e protocol.FileEntry) bool { return rowOpen(e, expanded.Get()) },
+		openMenuPath: openMenuPath,
+		revealTarget: revealTarget,
+		isSelected:   isSelected,
+		isMenuOpen:   isMenuOpen,
+		isCut:        isCut,
+		isDropTarget: isDropTarget,
+		isRevealed:   isRevealed,
+		scrollRef:    scrollRef,
+		contentRef:   contentRef,
+		gitColor:     gitBadgeColor,
+		onOpen:       openEntry,
+		onAttach:     attachToChat,
+		onCreate:     startCreate,
+		onAddFiles:   pickFiles,
+		drop:         drop,
+		cut:          cut,
+		onDuplicate:  duplicateEntry,
+		onRename: func(e protocol.FileEntry) {
+			renamingPath.Set(e.Path)
+			renameDraft.Set(e.Path)
+			renameError.Set("")
+		},
+		onDelete: func(rel string) {
+			trashRefusal.Set("")
+			deletingPath.Set(rel)
+		},
+		onPoint: pointAt,
+	}
 	panel := core.View{
 		TestID:          "right-explorer",
 		Style:           rootStyle,
@@ -877,38 +918,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 																loadDir(dir)
 															})
 														}
-														return explorerRow(cx, rowDeps{
-															app:          app,
-															row:          item,
-															open:         func(e protocol.FileEntry) bool { return rowOpen(e, expanded.Get()) },
-															openMenuPath: openMenuPath,
-															revealTarget: revealTarget,
-															isSelected:   isSelected,
-															isMenuOpen:   isMenuOpen,
-															isCut:        isCut,
-															isDropTarget: isDropTarget,
-															isRevealed:   isRevealed,
-															scrollRef:    scrollRef,
-															contentRef:   contentRef,
-															gitColor:     gitBadgeColor,
-															onOpen:       openEntry,
-															onAttach:     attachToChat,
-															onCreate:     startCreate,
-															onAddFiles:   pickFiles,
-															drop:         drop,
-															cut:          cut,
-															dragged:      desktop && !core.Untracked(cx, app.FilesOnThisDevice),
-															onDuplicate:  duplicateEntry,
-															onRename: func(e protocol.FileEntry) {
-																renamingPath.Set(e.Path)
-																renameDraft.Set(e.Path)
-																renameError.Set("")
-															},
-															onDelete: func(rel string) {
-																trashRefusal.Set("")
-																deletingPath.Set(rel)
-															},
-														})
+														d := entries
+														d.dragged = desktop && !core.Untracked(cx, app.FilesOnThisDevice)
+														return explorerRow(cx, d, item)
 													})
 											},
 											Else: func(cx *core.Scope) core.Node {
@@ -931,7 +943,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																if e.IsDir {
 																	icon = lucide.Folder
 																}
-																return motion.Button{
+																return core.View{OnContextMenu: pointAt(e, true), Children: []core.Node{motion.Button{
 																	TestID: "explorer-result-" + e.Name,
 																	Label:  e.Path,
 																	OnPress: func(core.PressEvent) {
@@ -962,7 +974,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 																			StyleFunc: func() core.Style { return core.Style{Color: colors.Faint()} },
 																		},
 																	},
-																}
+																}}}
 															})
 													},
 												}
@@ -1085,6 +1097,16 @@ func (v View) Render(cx *core.Scope) core.Node {
 				},
 			},
 
+			ui.ContextMenu{
+				Open:         pointing.Get,
+				OnOpenChange: func(open bool, _ base.Reason) { pointing.Set(open) },
+				AnchorAt:     func() core.Point { return pointed.Get().at },
+				Trigger:      core.View{},
+				Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
+					p := pointed.Get()
+					return entryItems(entries, p.entry, p.found)
+				})},
+			},
 			// Delete takes the entry away, a folder with everything in it, so it asks first.
 			motion.AlertDialog{
 				TestID:          "explorer-delete-confirm",
@@ -1365,7 +1387,6 @@ func unreadRow(cx *core.Scope, row func() treeRow, retry func(dir string)) core.
 
 type rowDeps struct {
 	app          *state.AppState
-	row          func() treeRow
 	open         func(protocol.FileEntry) bool
 	openMenuPath *core.Signal[string]
 	revealTarget *core.Signal[string]
@@ -1387,17 +1408,25 @@ type rowDeps struct {
 	onDuplicate  func(protocol.FileEntry)
 	onRename     func(protocol.FileEntry)
 	onDelete     func(string)
+	onPoint      func(e protocol.FileEntry, found bool) func(core.ContextMenuEvent)
+}
+
+// pointedEntry is the entry a right click opens the menu of, and where. found is one the filter lists, whose folder may not be read.
+type pointedEntry struct {
+	entry protocol.FileEntry
+	found bool
+	at    core.Point
 }
 
 // explorerRow renders one tree row: indentation by depth, a chevron for folders, Git badge, and the actions menu.
-func explorerRow(cx *core.Scope, d rowDeps) core.Node {
+func explorerRow(cx *core.Scope, d rowDeps, row func() treeRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	app := d.app
-	r0 := d.row()
+	r0 := row()
 	e := *r0.Entry
 	depth := r0.Depth
 	// The mark changes while the row stays, so it is read from the row's current entry.
-	gitState := func() string { return d.row().Entry.GitState }
+	gitState := func() string { return row().Entry.GitState }
 	rowRef := &core.Ref{}
 
 	// Scroll a revealed row into view once it is laid out.
@@ -1457,7 +1486,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 	if !e.Extra {
 		dragOut = app.DragOut(func() string { return e.Path })
 	}
-	row := core.View{
+	line := core.View{
 		Ref:   rowRef,
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
 		StyleFunc: func() core.Style {
@@ -1469,6 +1498,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 		OnFileDragEnter: dragEnter,
 		OnFileDragLeave: dragLeave,
 		OnFileDrop:      dropFiles,
+		OnContextMenu:   d.onPoint(e, false),
 		Children: []core.Node{
 			motion.Button{
 				TestID:  "explorer-file-" + e.Name,
@@ -1544,195 +1574,211 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 					Label:   locales.ExplorerEntryActions(cx, e.Name),
 					Style:   core.Style{Padding: core.All(3), MinWidth: core.Pt(20), Height: core.Pt(22)},
 				},
-				Children: []core.Node{
-					core.Show{
-						When: func() bool { return e.IsDir },
-						Then: func(cx *core.Scope) core.Node {
-							return core.Group{
-								motion.MenuItem{
-									TestID:   "explorer-new-file-in-" + e.Name,
-									TextFunc: func() string { return locales.ExplorerNewFile(cx) },
-									Icon:     lucide.FilePlus,
-									OnSelect: func() {
-										d.openMenuPath.Set("")
-										d.onCreate("file", rowDirs(e)...)
-									},
-								},
-								motion.MenuItem{
-									TestID:   "explorer-new-folder-in-" + e.Name,
-									TextFunc: func() string { return locales.ExplorerNewFolder(cx) },
-									Icon:     lucide.FolderPlus,
-									OnSelect: func() {
-										d.openMenuPath.Set("")
-										d.onCreate("directory", rowDirs(e)...)
-									},
-								},
-								motion.MenuItem{
-									TestID:   "explorer-add-files-in-" + e.Name,
-									TextFunc: func() string { return locales.ExplorerAddFiles(cx) },
-									Icon:     lucide.Upload,
-									OnSelect: func() {
-										d.openMenuPath.Set("")
-										d.onAddFiles(rowDirs(e)...)
-									},
-								},
-								ui.MenuSeparator{},
-							}
-						},
-						Else: func(cx *core.Scope) core.Node {
-							return core.Group{
-								core.Show{When: func() bool { return state.WebPageFile(e.Name) && cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
-									return motion.MenuItem{
-										TestID:   "explorer-open-browser-" + e.Name,
-										TextFunc: func() string { return locales.BrowserOpenFile(cx) },
-										Icon:     lucide.Globe,
-										OnSelect: func() {
-											d.openMenuPath.Set("")
-											app.OpenFileInBrowser(e.Path)
-										},
-									}
-								}},
-								motion.MenuItem{
-									TextFunc: func() string { return locales.ExplorerAttachChat(cx) },
-									Icon:     lucide.Paperclip,
-									OnSelect: func() {
-										d.openMenuPath.Set("")
-										d.onAttach(e)
-									},
-								},
-							}
-						},
-					},
-					// What is in a further folder has no path of its own below the workspace.
-					core.Show{When: func() bool { return app.ExtraDirOf(e.Path) == "" }, Then: func(cx *core.Scope) core.Node {
-						return motion.MenuItem{
-							TextFunc: func() string { return locales.ExplorerCopyPath(cx) },
-							Icon:     lucide.Copy,
-							OnSelect: func() {
-								d.openMenuPath.Set("")
-								cx.SetClipboard(e.Path)
-								app.NotifyInfo(locales.ShellCopied(cx, e.Path))
-							},
-						}
-					}},
-					motion.MenuItem{
-						TestID:   "explorer-copy-full-path-" + e.Name,
-						TextFunc: func() string { return locales.ExplorerCopyFullPath(cx) },
-						Icon:     lucide.Copy,
-						OnSelect: func() {
-							d.openMenuPath.Set("")
-							if ws := app.SelectedWorkspace(); ws != nil {
-								path := state.FullPath(*ws, e.Path)
-								cx.SetClipboard(path)
-								app.NotifyInfo(locales.ShellCopied(cx, path))
-							}
-						},
-					},
-					core.Show{
-						When: app.FilesOnThisDevice,
-						Then: func(cx *core.Scope) core.Node {
-							return motion.MenuItem{
-								TestID:   "explorer-reveal-" + e.Name,
-								TextFunc: func() string { return locales.ExplorerRevealFinder(cx) },
-								Icon:     lucide.FolderOpen,
-								OnSelect: func() {
-									d.openMenuPath.Set("")
-									app.RevealInFileManager(e.Path)
-								},
-							}
-						},
-						Else: func(cx *core.Scope) core.Node {
-							if e.IsDir {
-								return nil
-							}
-							return motion.MenuItem{
-								TestID: "explorer-save-" + e.Name,
-								TextFunc: func() string {
-									if cx.Env().Idiom() != core.IdiomDesktop {
-										return locales.ExplorerSaveToDevice(cx)
-									}
-									return locales.ExplorerSaveToComputer(cx)
-								},
-								Icon: lucide.Download,
-								OnSelect: func() {
-									d.openMenuPath.Set("")
-									app.SaveFileHere(e)
-								},
-							}
-						},
-					},
-					core.Show{When: func() bool { return e.Extra }, Then: func(cx *core.Scope) core.Node {
-						return motion.MenuItem{
-							TestID:   "explorer-remove-folder-" + e.Name,
-							TextFunc: func() string { return locales.ExplorerRemoveFolder(cx) },
-							Icon:     lucide.X,
-							OnSelect: func() {
-								d.openMenuPath.Set("")
-								app.RemoveWorkspaceFolder(e.Path)
-							},
-						}
-					}},
-					entryOnly(e, motion.MenuItem{
-						TestID:   "explorer-duplicate-" + e.Name,
-						TextFunc: func() string { return locales.ExplorerDuplicate(cx) },
-						Icon:     lucide.CopyPlus,
-						OnSelect: func() {
-							d.openMenuPath.Set("")
-							d.onDuplicate(e)
-						},
-					}),
-					entryOnly(e, motion.MenuItem{
-						TestID:   "explorer-cut-" + e.Name,
-						TextFunc: func() string { return locales.MenuCut(cx) },
-						Icon:     lucide.Scissors,
-						OnSelect: func() {
-							d.openMenuPath.Set("")
-							d.cut.Set(e.Path)
-						},
-					}),
-					core.Show{
-						When: func() bool { return e.IsDir && state.CanMoveFile(d.cut.Get(), e.Path) },
-						Then: func(cx *core.Scope) core.Node {
-							return motion.MenuItem{
-								TestID:   "explorer-paste-" + e.Name,
-								TextFunc: func() string { return locales.MenuPaste(cx) },
-								Icon:     lucide.ClipboardPaste,
-								OnSelect: func() {
-									d.openMenuPath.Set("")
-									d.drop.move(d.cut.GetUntracked(), e.Path)
-								},
-							}
-						},
-					},
-					entryOnly(e, motion.MenuItem{
-						TestID:   "explorer-rename-" + e.Name,
-						TextFunc: func() string { return locales.ExplorerRename(cx) },
-						Icon:     lucide.Pencil,
-						OnSelect: func() {
-							d.openMenuPath.Set("")
-							d.onRename(e)
-						},
-					}),
-					entryOnly(e, ui.MenuSeparator{}),
-					entryOnly(e, motion.MenuItem{
-						TextFunc: func() string { return locales.ActionDelete(cx) },
-						Icon:     lucide.Trash,
-						OnSelect: func() {
-							d.openMenuPath.Set("")
-							d.onDelete(e.Path)
-						},
-					}),
-				},
+				Children: []core.Node{entryItems(d, e, false)},
 			},
 		},
 	}
 	if !d.dragged {
-		return row
+		return line
 	}
 	if !e.Extra {
-		row.Children[0] = moveSource(row.Children[0], e)
+		line.Children[0] = moveSource(line.Children[0], e)
 	}
-	return d.drop.moveTarget(row, e.Path, lastDir(dropDirs(e)))
+	return d.drop.moveTarget(line, e.Path, lastDir(dropDirs(e)))
+}
+
+// entryItems are the items of an entry's menu, which its "…" button and a right click on it open. They are made as the menu opens. An entry the filter found has those that leave the files as they are, because its folder may not be read and the list of matches would stay as it was.
+func entryItems(d rowDeps, e protocol.FileEntry, found bool) core.Node {
+	app := d.app
+	return core.Func(func(cx *core.Scope) core.Node {
+		items := core.Group{
+			core.Show{
+				When: func() bool { return e.IsDir },
+				Then: func(cx *core.Scope) core.Node {
+					if found {
+						return nil
+					}
+					return core.Group{
+						motion.MenuItem{
+							TestID:   "explorer-new-file-in-" + e.Name,
+							TextFunc: func() string { return locales.ExplorerNewFile(cx) },
+							Icon:     lucide.FilePlus,
+							OnSelect: func() {
+								d.openMenuPath.Set("")
+								d.onCreate("file", rowDirs(e)...)
+							},
+						},
+						motion.MenuItem{
+							TestID:   "explorer-new-folder-in-" + e.Name,
+							TextFunc: func() string { return locales.ExplorerNewFolder(cx) },
+							Icon:     lucide.FolderPlus,
+							OnSelect: func() {
+								d.openMenuPath.Set("")
+								d.onCreate("directory", rowDirs(e)...)
+							},
+						},
+						motion.MenuItem{
+							TestID:   "explorer-add-files-in-" + e.Name,
+							TextFunc: func() string { return locales.ExplorerAddFiles(cx) },
+							Icon:     lucide.Upload,
+							OnSelect: func() {
+								d.openMenuPath.Set("")
+								d.onAddFiles(rowDirs(e)...)
+							},
+						},
+						ui.MenuSeparator{},
+					}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					return core.Group{
+						core.Show{When: func() bool { return state.WebPageFile(e.Name) && cx.Env().HasWebView() }, Then: func(cx *core.Scope) core.Node {
+							return motion.MenuItem{
+								TestID:   "explorer-open-browser-" + e.Name,
+								TextFunc: func() string { return locales.BrowserOpenFile(cx) },
+								Icon:     lucide.Globe,
+								OnSelect: func() {
+									d.openMenuPath.Set("")
+									app.OpenFileInBrowser(e.Path)
+								},
+							}
+						}},
+						motion.MenuItem{
+							TextFunc: func() string { return locales.ExplorerAttachChat(cx) },
+							Icon:     lucide.Paperclip,
+							OnSelect: func() {
+								d.openMenuPath.Set("")
+								d.onAttach(e)
+							},
+						},
+					}
+				},
+			},
+			// What is in a further folder has no path of its own below the workspace.
+			core.Show{When: func() bool { return app.ExtraDirOf(e.Path) == "" }, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TextFunc: func() string { return locales.ExplorerCopyPath(cx) },
+					Icon:     lucide.Copy,
+					OnSelect: func() {
+						d.openMenuPath.Set("")
+						cx.SetClipboard(e.Path)
+						app.NotifyInfo(locales.ShellCopied(cx, e.Path))
+					},
+				}
+			}},
+			motion.MenuItem{
+				TestID:   "explorer-copy-full-path-" + e.Name,
+				TextFunc: func() string { return locales.ExplorerCopyFullPath(cx) },
+				Icon:     lucide.Copy,
+				OnSelect: func() {
+					d.openMenuPath.Set("")
+					if ws := app.SelectedWorkspace(); ws != nil {
+						path := state.FullPath(*ws, e.Path)
+						cx.SetClipboard(path)
+						app.NotifyInfo(locales.ShellCopied(cx, path))
+					}
+				},
+			},
+			core.Show{
+				When: app.FilesOnThisDevice,
+				Then: func(cx *core.Scope) core.Node {
+					return motion.MenuItem{
+						TestID:   "explorer-reveal-" + e.Name,
+						TextFunc: func() string { return locales.ExplorerRevealFinder(cx) },
+						Icon:     lucide.FolderOpen,
+						OnSelect: func() {
+							d.openMenuPath.Set("")
+							app.RevealInFileManager(e.Path)
+						},
+					}
+				},
+				Else: func(cx *core.Scope) core.Node {
+					if e.IsDir {
+						return nil
+					}
+					return motion.MenuItem{
+						TestID: "explorer-save-" + e.Name,
+						TextFunc: func() string {
+							if cx.Env().Idiom() != core.IdiomDesktop {
+								return locales.ExplorerSaveToDevice(cx)
+							}
+							return locales.ExplorerSaveToComputer(cx)
+						},
+						Icon: lucide.Download,
+						OnSelect: func() {
+							d.openMenuPath.Set("")
+							app.SaveFileHere(e)
+						},
+					}
+				},
+			},
+		}
+		if found {
+			return items
+		}
+		return append(items,
+			core.Show{When: func() bool { return e.Extra }, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:   "explorer-remove-folder-" + e.Name,
+					TextFunc: func() string { return locales.ExplorerRemoveFolder(cx) },
+					Icon:     lucide.X,
+					OnSelect: func() {
+						d.openMenuPath.Set("")
+						app.RemoveWorkspaceFolder(e.Path)
+					},
+				}
+			}},
+			entryOnly(e, motion.MenuItem{
+				TestID:   "explorer-duplicate-" + e.Name,
+				TextFunc: func() string { return locales.ExplorerDuplicate(cx) },
+				Icon:     lucide.CopyPlus,
+				OnSelect: func() {
+					d.openMenuPath.Set("")
+					d.onDuplicate(e)
+				},
+			}),
+			entryOnly(e, motion.MenuItem{
+				TestID:   "explorer-cut-" + e.Name,
+				TextFunc: func() string { return locales.MenuCut(cx) },
+				Icon:     lucide.Scissors,
+				OnSelect: func() {
+					d.openMenuPath.Set("")
+					d.cut.Set(e.Path)
+				},
+			}),
+			core.Show{
+				When: func() bool { return e.IsDir && state.CanMoveFile(d.cut.Get(), e.Path) },
+				Then: func(cx *core.Scope) core.Node {
+					return motion.MenuItem{
+						TestID:   "explorer-paste-" + e.Name,
+						TextFunc: func() string { return locales.MenuPaste(cx) },
+						Icon:     lucide.ClipboardPaste,
+						OnSelect: func() {
+							d.openMenuPath.Set("")
+							d.drop.move(d.cut.GetUntracked(), e.Path)
+						},
+					}
+				},
+			},
+			entryOnly(e, motion.MenuItem{
+				TestID:   "explorer-rename-" + e.Name,
+				TextFunc: func() string { return locales.ExplorerRename(cx) },
+				Icon:     lucide.Pencil,
+				OnSelect: func() {
+					d.openMenuPath.Set("")
+					d.onRename(e)
+				},
+			}),
+			entryOnly(e, ui.MenuSeparator{}),
+			entryOnly(e, motion.MenuItem{
+				TextFunc: func() string { return locales.ActionDelete(cx) },
+				Icon:     lucide.Trash,
+				OnSelect: func() {
+					d.openMenuPath.Set("")
+					d.onDelete(e.Path)
+				},
+			}),
+		)
+	})
 }
 
 func withKey(m map[string]bool, key string) map[string]bool {

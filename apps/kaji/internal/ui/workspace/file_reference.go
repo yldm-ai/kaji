@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -22,6 +23,8 @@ type referenceAction struct {
 	label func(*core.Scope) string
 	// shown is nil for an action every reference has (tracked).
 	shown func() bool
+	// named is set for an action that needs only the file's name, as of a deleted one.
+	named bool
 	run   func()
 	// items makes the action a submenu.
 	items []referenceAction
@@ -90,8 +93,8 @@ func referenceActions(cx *core.Scope, app *state.AppState, link func() chatview.
 			app.RevealInExplorer(link().Path)
 		}},
 		{id: "file-manager", icon: lucide.FolderOpen, label: locales.ExplorerRevealFinder, shown: func() bool { return inWorkspace() && app.FilesOnThisDevice() }, run: func() { app.RevealInFileManager(link().Path) }},
-		{id: "copy-path", icon: lucide.Copy, label: locales.ShellCopyFilePath, run: func() { copied(absolute()) }},
-		{id: "copy-reference", icon: lucide.Link, label: locales.ReferenceCopy, run: func() {
+		{id: "copy-path", icon: lucide.Copy, label: locales.ShellCopyFilePath, named: true, run: func() { copied(absolute()) }},
+		{id: "copy-reference", icon: lucide.Link, label: locales.ReferenceCopy, named: true, run: func() {
 			l := link()
 			copied(l.Path + l.Place.String())
 		}},
@@ -105,8 +108,33 @@ func editorReaches(app *state.AppState, ed state.ExternalEditor) bool {
 }
 
 // referenceMenu gives trigger, which stands for the file link names, the menu of referenceActions.
-func referenceMenu(cx *core.Scope, app *state.AppState, link func() chatview.Link, trigger core.Node) core.Node {
-	return ui.ContextMenu{Trigger: trigger, Children: referenceItems(cx, referenceActions(cx, app, link))}
+func referenceMenu(app *state.AppState, link func() chatview.Link, trigger core.Node) ui.ContextMenu {
+	return ui.ContextMenu{Trigger: trigger, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+		return core.Group(referenceItems(cx, referenceActions(cx, app, link)))
+	})}}
+}
+
+// replyPicture shows a picture a reply refers to. One of a file has the file's menu.
+func replyPicture(cx *core.Scope, app *state.AppState, sessionID func() string, img textview.Image) core.Node {
+	picture := reviewdata.ReplyImage(cx, app, sessionID(), img)
+	if _, file := chatview.ImageSource(img.Src, reviewdata.SessionRoot(app, sessionID())); file == "" {
+		return picture
+	}
+	return referenceMenu(app, func() chatview.Link { return reviewdata.ReplyLink(app, sessionID(), img.Src) }, picture)
+}
+
+// changedFileMenu gives trigger, which stands for a file of a diff, the menu of referenceActions. there reports whether the workspace still has the file (tracked). Without it only its name can be copied.
+func changedFileMenu(app *state.AppState, file func() string, there func() bool, trigger core.Node) ui.ContextMenu {
+	link := func() chatview.Link { return chatview.Link{Kind: chatview.LinkFile, Path: app.WorkspacePath(file())} }
+	return ui.ContextMenu{Trigger: trigger, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+		actions := referenceActions(cx, app, link)
+		for i, a := range actions {
+			if !a.named {
+				actions[i].shown = func() bool { return there() && (a.shown == nil || a.shown()) }
+			}
+		}
+		return core.Group(referenceItems(cx, actions))
+	})}}
 }
 
 func referenceItems(cx *core.Scope, actions []referenceAction) []core.Node {

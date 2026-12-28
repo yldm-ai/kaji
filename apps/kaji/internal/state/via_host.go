@@ -27,11 +27,69 @@ func (s *AppState) hubHostEntry(h protocol.ConnectedHost) HostEntry {
 			return e
 		}
 	}
-	entry := s.ActiveHostID.GetUntracked()
-	if d := s.dialed.GetUntracked(); d.ID == entry && d.Transport == protocol.SessionTransportVia {
-		entry = d.Via
+	return HostEntry{ID: h.ID, Name: h.Name, Transport: protocol.SessionTransportVia, Via: cmp.Or(s.activeVia(), s.ActiveHostID.GetUntracked()), ServerID: server}
+}
+
+// linkedHost is a computer that a daemon is linked to: the active one, or the one with the ID through.
+type linkedHost struct {
+	protocol.ConnectedHost
+	through string
+}
+
+// linkedHosts are the computers the active one is linked to, then those that only the computer it is reached through is linked to (tracked). A cloud node knows no other computer, and the app still reaches them all through the one it entered by.
+func (s *AppState) linkedHosts() []linkedHost {
+	own, more := s.HubHosts.Get(), s.entryLinks.Get()
+	if len(own) == 0 && len(more) == 0 {
+		return nil
 	}
-	return HostEntry{ID: h.ID, Name: h.Name, Transport: protocol.SessionTransportVia, Via: entry, ServerID: server}
+	out := make([]linkedHost, 0, len(own)+len(more))
+	seen := make(map[string]bool, 2*len(own)+1)
+	for _, h := range own {
+		out = append(out, linkedHost{ConnectedHost: h})
+		seen[h.ID], seen[h.ServerID] = true, true
+	}
+	if len(more) == 0 {
+		return out
+	}
+	entry := s.dialed.Get().Via
+	seen[s.ServerInfo.Get().ServerID] = true
+	for _, h := range more {
+		if h.ServerID != "" && !seen[h.ID] && !seen[h.ServerID] {
+			out = append(out, linkedHost{ConnectedHost: h, through: entry})
+		}
+	}
+	return out
+}
+
+// activeVia is the ID of the computer that the active one is reached through, "" when the app is connected to it directly.
+func (s *AppState) activeVia() string {
+	if d := s.dialed.GetUntracked(); d.ID == s.ActiveHostID.GetUntracked() && d.Transport == protocol.SessionTransportVia {
+		return d.Via
+	}
+	return ""
+}
+
+// setEntryLinks records the computers that host id is linked to when the active one is reached through it.
+func (s *AppState) setEntryLinks(id string, hosts []protocol.ConnectedHost) {
+	if id != "" && id == s.activeVia() {
+		s.entryLinks.Set(hosts)
+	}
+}
+
+// knownHosts is the list of a daemon that answered, which is not nil when it is linked to none.
+func knownHosts(hosts []protocol.ConnectedHost) []protocol.ConnectedHost {
+	if hosts == nil {
+		return []protocol.ConnectedHost{}
+	}
+	return hosts
+}
+
+// linkClient is the connection to the daemon whose link leads to connected host h, nil while there is none.
+func (s *AppState) linkClient(h RemoteHost) *client.Client {
+	if h.Through != "" {
+		return s.hostClient(h.Through)
+	}
+	return s.Client()
 }
 
 // viaDialer opens a session with host through the daemon of the computer host.Via, once the app is connected to that one: it is dialed anew in the background when the app leaves it for host.

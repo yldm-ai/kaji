@@ -234,7 +234,8 @@ func (p stationPanel) mountOn(scene *scenemodel.Built, d *scenemodel.Drawable, b
 		b.mesh.UVs = append(b.mesh.UVs, math3d.Vec2{X: .5 + (v.X-p.x)/p.width, Y: .5 - (v.Y-p.y)/p.height})
 	}
 	tex := display(p.kind)
-	mat := scenemodel.Material{BaseColor: linearTint(0xffffff), BaseColorTexture: tex, Unlit: true}
+	// The texture can be one that several kinds share (canonicalDisplayContent), so the material says which this is.
+	mat := scenemodel.Material{Name: "studio-" + p.kind, BaseColor: linearTint(0xffffff), BaseColorTexture: tex, Unlit: true}
 	if !strings.HasPrefix(tex.Name, "studio-print-") {
 		setDisplayFrame(&mat, 0, 0)
 	}

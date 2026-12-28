@@ -141,9 +141,13 @@ func (c Colors) GlassSurface(radius core.Points, interactive bool) core.Style {
 // SheetFill is the color in a sheet's glass.
 func (c Colors) SheetFill() core.Color { return c.role(palette.PhoneSheet, c.Surface) }
 
-// Mine is the user's own bubble and OnMine its text.
-func (c Colors) Mine() core.Color   { return c.role(palette.PhoneMine, c.AccentFill) }
-func (c Colors) OnMine() core.Color { return c.role(palette.PhoneOnMine, c.OnAccent) }
+// Mine is the user's own bubble and OnMine its text. A plugin's theme may name them for the desktop and the phone alike.
+func (c Colors) Mine() core.Color {
+	return c.role(palette.PhoneMine, func() core.Color { return c.role(theme.MessageRole, c.AccentFill) })
+}
+func (c Colors) OnMine() core.Color {
+	return c.role(palette.PhoneOnMine, func() core.Color { return c.role(theme.MessageTextRole, c.OnAccent) })
+}
 
 // AddFill, AddText, DelFill and DelText are a diff's lines and counts.
 func (c Colors) AddFill() core.Color {

@@ -840,7 +840,7 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 				k, _ := item.Key().(string)
 				return treeMeta.Get().byKey[k]
 			}).Get
-			return core.View{
+			line := core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(0)},
 				Children: []core.Node{
 					theme.IconOf(func() *core.SVG {
@@ -868,6 +868,13 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 					},
 				},
 			}
+			file := func() string {
+				k, _ := item.Key().(string)
+				return treeStruct.Get().pathByKey[k]
+			}
+			menu := changedFileMenu(app, file, func() bool { return hooks.commit == nil && cur().status != "deleted" }, line)
+			menu.Style = core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0)}
+			return core.Show{When: func() bool { return cur().dir }, Then: func(*core.Scope) core.Node { return line }, Else: func(*core.Scope) core.Node { return menu }}
 		},
 		Style: core.Style{FlexGrow: 1},
 	}
@@ -1090,7 +1097,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 		Style:     core.Style{Borders: core.Edges{Bottom: 1}},
 		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 		Children: []core.Node{
-			core.View{
+			changedFileMenu(app, func() string { return file().Path }, func() bool { return !readOnly && file().Status != "deleted" }, core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 10), MinHeight: core.Pt(34)},
 				StyleFunc: func() core.Style {
 					return core.Style{Background: colors.Inset()}
@@ -1209,7 +1216,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 						},
 					},
 				},
-			},
+			}),
 			core.Show{
 				When: func() bool { return !collapsed() },
 				Then: func(cx *core.Scope) core.Node { return diffFileBody(cx, app, file, slot, notes, hooks) },

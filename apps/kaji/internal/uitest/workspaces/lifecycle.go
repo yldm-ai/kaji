@@ -537,7 +537,9 @@ func DirtyTabCloseConfirm(t *testing.T) {
 	app.Press("id:dirty-close-cancel")
 	app.WaitForGone("id:dirty-close-dialog", 3*time.Second)
 	app.WaitFor("id:editor-tab-notes.md", 3*time.Second)
-	app.Press("id:editor-tab-close-notes.md")
+	// A middle click on the tab asks as its close button does.
+	app.MouseDown("id:editor-tab-notes.md", core.MouseButtonMiddle)
+	app.MouseUp("id:editor-tab-notes.md", core.MouseButtonMiddle)
 	app.WaitFor("id:dirty-close-dialog", 3*time.Second)
 	app.Press("id:dirty-close-discard")
 	app.WaitForGone("id:editor-tab-notes.md", 3*time.Second)

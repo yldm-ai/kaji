@@ -94,6 +94,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgClearSessionAttentionReq,
 		protocol.MsgWorkspaceClearAttentionReq,
 		protocol.MsgWorkspaceSnoozeReq,
+		protocol.MsgWorkspaceDoneSetReq,
 		protocol.MsgWorkspaceMarkUnreadReq,
 	)
 
@@ -453,6 +454,16 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSecretDeleteReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSharedPagesRPC(ctx, c, sm)
+	},
+		protocol.MsgSharedPageListReq,
+		protocol.MsgSharedPageServerReq,
+		protocol.MsgSharedPagePrepareReq,
+		protocol.MsgSharedPageShareReq,
+		protocol.MsgSharedPageChangeReq,
+		protocol.MsgSharedPageStopReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleMcpServersRPC(ctx, c, sm)
 	},
 		protocol.MsgMcpServerListReq,
@@ -721,6 +732,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgTaskListReq,
 		protocol.MsgTaskGetReq,
 		protocol.MsgTaskAcceptReq,
+		protocol.MsgTaskArchiveReq,
 		protocol.MsgTaskSyncReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {

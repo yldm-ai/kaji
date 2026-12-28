@@ -82,7 +82,15 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 													if core.Untracked(cx, item).BySession {
 														tabIcon = lucide.Bot
 													}
-													return core.View{
+													// The last tab stays, for the pane to have a page.
+													last := func() bool { return len(br.WorkspaceTabs(wsID())) <= 1 }
+													closeTab := func() { br.CloseTab(item().ID) }
+													chip := core.View{
+														OnAuxClick: middleCloses(func() {
+															if !core.Untracked(cx, last) {
+																closeTab()
+															}
+														}),
 														Style: core.Style{
 															Direction:    core.Row,
 															AlignItems:   core.AlignCenter,
@@ -131,18 +139,29 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 																},
 															},
 															core.Show{
-																When: func() bool { return len(br.WorkspaceTabs(wsID())) > 1 },
+																When: func() bool { return !last() },
 																Then: func(cx *core.Scope) core.Node {
 																	return motion.IconButton{
+																		TestID:    fmt.Sprintf("browser-tab-close-%d", core.Untracked(cx, item).Seq),
 																		Icon:      lucide.X,
 																		Size:      16,
 																		LabelFunc: func() string { return locales.ActionClose(cx) },
-																		OnPress:   func() { br.CloseTab(item().ID) },
+																		OnPress:   closeTab,
 																	}
 																},
 															},
 														},
 													}
+													return tabContextMenu(cx, chip, fmt.Sprintf("browser-tab-menu-%d", core.Untracked(cx, item).Seq),
+														last, closeTab,
+														func(side string) { br.CloseTabsBeside(item().WorkspaceID, item().ID, side) },
+														motion.MenuItem{
+															TestID:   fmt.Sprintf("browser-tab-copy-url-%d", core.Untracked(cx, item).Seq),
+															TextFunc: func() string { return locales.ExplorerCopyURL(cx) },
+															Icon:     lucide.Copy,
+															Disabled: func() bool { return item().URL == "about:blank" },
+															OnSelect: func() { cx.SetClipboard(item().URL) },
+														})
 												}),
 										},
 									},
