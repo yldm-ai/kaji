@@ -4903,6 +4903,14 @@ schedulesRunQuiet:
   message: "サイレント"
 schedulesRunAlerted:
   message: "通知済み"
+navScheduleResults:
+  message: "結果"
+schedulesResultsEmpty:
+  message: "過去 7 日間に実行されたスケジュールはありません。"
+schedulesResultsQuiet:
+  message: "{count, plural, other {過去 7 日間に、報告のない実行がほかに # 件ありました}}"
+schedulesRunWaiting:
+  message: "待機中"
 schedulesRunInterrupted:
   message: "中断"
 schedulesRunsProgress:

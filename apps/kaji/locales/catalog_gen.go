@@ -533,6 +533,7 @@ var Parameters = map[string][]string{
 	"SchedulesWebhookTestLost":          {"reason"},
 	"SchedulesTriggerWebhook":           {"sender"},
 	"SchedulesTriggerPR":                {"pr"},
+	"SchedulesResultsQuiet":             {"count"},
 	"SchedulesRunsProgress":             {"progress"},
 	"SchedulesNextRunAt":                {"time_"},
 	"SchedulesRuntimeRunning":           {"running", "limit"},
@@ -1322,6 +1323,7 @@ type Translation struct {
 	SchedulesWebhookTestLost          func(reason string) string
 	SchedulesTriggerWebhook           func(sender string) string
 	SchedulesTriggerPR                func(pr string) string
+	SchedulesResultsQuiet             func(count int) string
 	SchedulesRunsProgress             func(progress string) string
 	SchedulesNextRunAt                func(time_ string) string
 	SchedulesRuntimeRunning           func(running string, limit string) string
@@ -3845,6 +3847,9 @@ const (
 	textSchedulesRunSkipped
 	textSchedulesRunQuiet
 	textSchedulesRunAlerted
+	textNavScheduleResults
+	textSchedulesResultsEmpty
+	textSchedulesRunWaiting
 	textSchedulesRunInterrupted
 	textSchedulesDeferredStopped
 	textScriptsHealthPending
@@ -8265,6 +8270,9 @@ var keyOfText = [numTexts]string{
 	"schedulesRunSkipped",
 	"schedulesRunQuiet",
 	"schedulesRunAlerted",
+	"navScheduleResults",
+	"schedulesResultsEmpty",
+	"schedulesRunWaiting",
 	"schedulesRunInterrupted",
 	"schedulesDeferredStopped",
 	"scriptsHealthPending",
@@ -12683,6 +12691,9 @@ Failed
 Skipped
 Quiet
 Alerted
+Results
+No schedule has run in the last 7 days.
+Waiting
 Interrupted
 Paused by the stop until you write to the session
 Starting
@@ -17101,6 +17112,9 @@ URL
 スキップ
 サイレント
 通知済み
+結果
+過去 7 日間に実行されたスケジュールはありません。
+待機中
 中断
 停止により一時停止中。セッションに送信すると再開します
 起動中
@@ -21519,6 +21533,9 @@ Pull Request
 已跳过
 静默
 已提醒
+结果
+最近 7 天没有运行过定时任务。
+等待中
 已中断
 已随停止暂停，给会话发消息后继续
 启动中
@@ -24273,6 +24290,7 @@ func init() {
 		i18n.MessageSpec{Key: "schedulesWebhookTestLost", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerWebhook", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerPR", Params: []i18n.Param{{Name: "pr", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesResultsQuiet", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "schedulesRunsProgress", Params: []i18n.Param{{Name: "progress", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesNextRunAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesRuntimeRunning", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
@@ -25804,6 +25822,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SchedulesTriggerPR != nil {
 		s.SchedulesTriggerPR = t.SchedulesTriggerPR
+	}
+	if t.SchedulesResultsQuiet != nil {
+		s.SchedulesResultsQuiet = t.SchedulesResultsQuiet
 	}
 	if t.SchedulesRunsProgress != nil {
 		s.SchedulesRunsProgress = t.SchedulesRunsProgress
@@ -60982,6 +61003,97 @@ func SchedulesRunAlerted(cx *core.Scope) string { return textFor(cx, textSchedul
 
 // SchedulesRunAlerted is the package's SchedulesRunAlerted in the language of msgs.
 func (msgs Messages) SchedulesRunAlerted() string { return msgs.text(textSchedulesRunAlerted) }
+
+// NavScheduleResults says "Results"
+// in the language the app shows under cx.
+func NavScheduleResults(cx *core.Scope) string { return textFor(cx, textNavScheduleResults) }
+
+// NavScheduleResults is the package's NavScheduleResults in the language of msgs.
+func (msgs Messages) NavScheduleResults() string { return msgs.text(textNavScheduleResults) }
+
+// SchedulesResultsEmpty says "No schedule has run in the last 7 days."
+// in the language the app shows under cx.
+func SchedulesResultsEmpty(cx *core.Scope) string { return textFor(cx, textSchedulesResultsEmpty) }
+
+// SchedulesResultsEmpty is the package's SchedulesResultsEmpty in the language of msgs.
+func (msgs Messages) SchedulesResultsEmpty() string { return msgs.text(textSchedulesResultsEmpty) }
+
+// SchedulesResultsQuiet says "{count, plural, one {# more run in the last 7 days had nothing to report} other {# more runs in the last 7 days had nothing to report}}"
+// in the language the app shows under cx.
+func SchedulesResultsQuiet(cx *core.Scope, count int) string {
+	return For(cx).SchedulesResultsQuiet(count)
+}
+
+// SchedulesResultsQuiet is the package's SchedulesResultsQuiet in the language of msgs.
+func (msgs Messages) SchedulesResultsQuiet(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesResultsQuiet(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesResultsQuiet", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesResultsQuiet; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesResultsQuiet", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesResultsQuiet; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more run in the last 7 days had nothing to report")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more runs in the last 7 days had nothing to report")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("過去 7 日間に、報告のない実行がほかに ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件ありました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("最近 7 天另有 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次运行没有需要报告的内容")
+			}
+			return b.String()
+		}
+	}
+}
+
+// SchedulesRunWaiting says "Waiting"
+// in the language the app shows under cx.
+func SchedulesRunWaiting(cx *core.Scope) string { return textFor(cx, textSchedulesRunWaiting) }
+
+// SchedulesRunWaiting is the package's SchedulesRunWaiting in the language of msgs.
+func (msgs Messages) SchedulesRunWaiting() string { return msgs.text(textSchedulesRunWaiting) }
 
 // SchedulesRunInterrupted says "Interrupted"
 // in the language the app shows under cx.
