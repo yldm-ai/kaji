@@ -669,11 +669,12 @@ type AppState struct {
 	retrySeq       uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
 	directoryLimit time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
 	refreshRetry   refreshRetry
-	launchMu       sync.Mutex    // held while this computer's daemon starts
-	launched       chan struct{} // tells WatchHostDaemon that launchLocalDaemon found a daemon
-	launchedURL    string        // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
-	shownDial      uint64        // the dial the connection's status is about (UI goroutine)
-	connStopped    bool          // the last dial failed and is not tried again by itself (UI goroutine)
+	listedFrom     *client.Client // the connection whose first sessions and workspaces are in (UI goroutine)
+	launchMu       sync.Mutex     // held while this computer's daemon starts
+	launched       chan struct{}  // tells WatchHostDaemon that launchLocalDaemon found a daemon
+	launchedURL    string         // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
+	shownDial      uint64         // the dial the connection's status is about (UI goroutine)
+	connStopped    bool           // the last dial failed and is not tried again by itself (UI goroutine)
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
@@ -1824,6 +1825,13 @@ func (s *AppState) refreshAll(done func()) {
 				}
 				// No workspace is selected for the user: without one Home shows (HomeShown), which is where the app lands and where a task dispatched with dispatch.send.stay leaves the user.
 			})
+			if s.listedFrom != cl && (agErr == nil || wsErr == nil) {
+				s.Home.hostLoaded("")
+				s.Shell.hostLoaded()
+				if agErr == nil && wsErr == nil {
+					s.listedFrom = cl
+				}
+			}
 			switch {
 			case errors.Is(projErr, context.DeadlineExceeded) || errors.Is(wsErr, context.DeadlineExceeded):
 				s.retryRefresh(cl)
