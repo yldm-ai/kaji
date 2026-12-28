@@ -42,6 +42,7 @@ require (
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
+	github.com/yuin/goldmark v1.8.7
 	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/image v0.49.0
 	golang.org/x/mod v0.44.0
@@ -310,7 +311,6 @@ require (
 	github.com/xhit/go-str2duration/v2 v2.2.0 // indirect
 	github.com/xuri/efp v0.0.3-0.20260924042702-217b81952dec // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
-	github.com/yuin/goldmark v1.8.7 // indirect
 	github.com/yuin/gopher-lua v1.1.1 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect

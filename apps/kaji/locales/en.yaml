@@ -1904,6 +1904,14 @@ chatSaveWhole:
   message: With thinking and tools
 chatSaveJSON:
   message: Everything as JSON
+chatSavePicture:
+  message: Picture…
+chatPicture:
+  message: Conversation as a picture
+chatPictureAll:
+  message: All messages
+chatPictureCopied:
+  message: Picture copied
 chatExportedToast:
   message: Conversation Markdown copied to clipboard
 visualExpand:
