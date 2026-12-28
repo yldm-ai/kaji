@@ -106,6 +106,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		AgentIdleMinutes:     protocol.DefaultAgentIdleMinutes,
 		TurnRepeatCalls:      protocol.DefaultTurnRepeatCalls,
 		TurnRetries:          protocol.DefaultTurnRetries,
+		ProviderFallback:     true,
 		UsageLimitAutoResume: true,
 		SendFailedChecks:     true,
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},

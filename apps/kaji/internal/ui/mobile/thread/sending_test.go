@@ -22,10 +22,17 @@ func TestPhoneShowsAPhotoOnItsWay(t *testing.T) {
 			s.WaitFor("id:composer-send", 3*time.Second)
 			s.Type("id:session-composer-input", "Fix this layout")
 			s.Settle()
-			if s.Enabled("id:composer-send") {
-				t.Error("the message can go without its attachment")
-			}
+			s.Press("id:composer-send")
+			s.WaitFor("id:message-held", 3*time.Second)
 			fitsPhone(t, s, 390)
+			if n := host.count(protocol.MsgSendSessionMsgReq); n != 0 {
+				t.Fatal("the message went without its attachment")
+			}
+			s.Press("id:message-held-back")
+			s.WaitForGone("id:message-held", 3*time.Second)
+			if got := s.Find("id:session-composer-input").Text; got != "Fix this layout" {
+				t.Fatalf("the field holds %q", got)
+			}
 			s.Press("id:composer-upload")
 			s.WaitForGone("id:composer-upload", 3*time.Second)
 			s.Press("id:composer-send")

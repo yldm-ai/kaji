@@ -89,7 +89,12 @@ func (r *SuggestedRepliesState) finishedTurn() string {
 
 // started reports whether the message box holds a text or an attachment, or one is on its way into it (tracked).
 func (r *SuggestedRepliesState) started() bool {
-	return strings.TrimSpace(r.app.ComposerDraft.Get()) != "" || len(r.app.PendingAttachments.Get()) > 0 || r.app.Chat != nil && len(r.app.Chat.Uploads()) > 0
+	if r.app.Chat != nil {
+		if _, held := r.app.Chat.Held(r.app.Chat.draftKey()); held || len(r.app.Chat.Uploads()) > 0 {
+			return true
+		}
+	}
+	return strings.TrimSpace(r.app.ComposerDraft.Get()) != "" || len(r.app.PendingAttachments.Get()) > 0
 }
 
 // List is what the message box offers, nothing once a message is started in it (tracked).

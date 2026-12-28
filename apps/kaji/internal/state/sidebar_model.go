@@ -2,7 +2,6 @@ package state
 
 import (
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,15 +12,31 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+type projectWSSortKey struct {
+	idx     int
+	urgency uint8
+	sec     int64
+	nsec    int32
+}
+
 type projectSearchScratch struct {
-	wsSpan  map[string]idxSpan
-	nextIdx []int
+	wsSpan      map[string]idxSpan
+	nextIdx     []int
+	urgencyByWS map[string]uint8
+	pinnedIdx   []int
+	regularIdx  []int
+	sortKeys    []projectWSSortKey
+	projIndex   map[string]int
+	projCounts  []int
+	wsProjSlot  []int
 }
 
 var projectSearchScratchPool = sync.Pool{
 	New: func() any {
 		return &projectSearchScratch{
-			wsSpan: make(map[string]idxSpan, 64),
+			wsSpan:      make(map[string]idxSpan, 64),
+			urgencyByWS: make(map[string]uint8, 64),
+			projIndex:   make(map[string]int, 32),
 		}
 	},
 }
@@ -213,22 +228,37 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 	nested := sh.SidebarNested.Get()
 	hidden := sh.HiddenProvenance.Get()
 	prov := newProvenanceIndex(sessions, hidden)
-	projects := app.Projects.Get()
-	projName := make(map[string]string, len(projects))
-	for i := range projects {
-		projName[projects[i].ID] = projects[i].Name
+	var projName map[string]string
+	if app.projectNames != nil {
+		projName = app.projectNames.Get()
+	} else {
+		projects := app.Projects.Get()
+		projName = make(map[string]string, len(projects))
+		for i := range projects {
+			if _, exists := projName[projects[i].ID]; !exists {
+				projName[projects[i].ID] = projects[i].Name
+			}
+		}
 	}
+
+	sc := projectSearchScratchPool.Get().(*projectSearchScratch)
+	defer func() {
+		clear(sc.wsSpan)
+		clear(sc.urgencyByWS)
+		clear(sc.projIndex)
+		sc.pinnedIdx = sc.pinnedIdx[:0]
+		sc.regularIdx = sc.regularIdx[:0]
+		sc.sortKeys = sc.sortKeys[:0]
+		sc.projCounts = sc.projCounts[:0]
+		sc.wsProjSlot = sc.wsProjSlot[:0]
+		projectSearchScratchPool.Put(sc)
+	}()
 
 	matcher := NewSearchMatcher(query)
 	hasQuery := !matcher.Empty()
 	var queryWSSpan map[string]idxSpan
 	var queryNextIdx []int
 	if hasQuery && len(sessions) > 0 {
-		sc := projectSearchScratchPool.Get().(*projectSearchScratch)
-		defer func() {
-			clear(sc.wsSpan)
-			projectSearchScratchPool.Put(sc)
-		}()
 		queryWSSpan = sc.wsSpan
 		if cap(sc.nextIdx) < len(sessions) {
 			sc.nextIdx = make([]int, len(sessions))
@@ -253,7 +283,8 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 		}
 	}
 
-	var pinned, regular []protocol.Workspace
+	pinnedIdx := sc.pinnedIdx[:0]
+	regularIdx := sc.regularIdx[:0]
 	for i := range all {
 		w := &all[i]
 		if w.Archived != showArch {
@@ -269,15 +300,18 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 			continue
 		}
 		if w.Pinned {
-			pinned = append(pinned, *w)
+			pinnedIdx = append(pinnedIdx, i)
 		} else {
-			regular = append(regular, *w)
+			regularIdx = append(regularIdx, i)
 		}
 	}
-	if activeFirst && len(regular) > 1 {
-		// Precompute urgency bucket per workspace in O(A) instead of scanning sessions inside sort.SliceStable O(W log W * A).
+	sc.pinnedIdx = pinnedIdx
+	sc.regularIdx = regularIdx
+
+	if activeFirst && len(regularIdx) > 1 {
+		// Precompute urgency bucket per workspace in O(A) and sort lightweight 24-byte keys instead of 500-byte Workspace structs with map lookups.
 		// 0 = attention, 1 = running, 2 = idle/inactive (represented as absent or 2).
-		urgencyByWS := make(map[string]uint8, len(regular))
+		urgencyByWS := sc.urgencyByWS
 		for i := range sessions {
 			a := &sessions[i]
 			if a.Archived {
@@ -299,43 +333,113 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 				urgencyByWS[wsID] = 1
 			}
 		}
-		urgencyOf := func(wsID string) uint8 {
-			if u, ok := urgencyByWS[wsID]; ok {
-				return u
+		keys := sc.sortKeys[:0]
+		for _, idx := range regularIdx {
+			w := &all[idx]
+			u, ok := urgencyByWS[w.ID]
+			if !ok {
+				u = 2
 			}
-			return 2
+			t := w.UpdatedAt
+			keys = append(keys, projectWSSortKey{idx: idx, urgency: u, sec: t.Unix(), nsec: int32(t.Nanosecond())})
 		}
-		sort.SliceStable(regular, func(i, j int) bool {
-			ui, uj := urgencyOf(regular[i].ID), urgencyOf(regular[j].ID)
-			if ui != uj {
-				return ui < uj
+		slices.SortStableFunc(keys, func(a, b projectWSSortKey) int {
+			if a.urgency != b.urgency {
+				if a.urgency < b.urgency {
+					return -1
+				}
+				return 1
 			}
-			return regular[i].UpdatedAt.After(regular[j].UpdatedAt)
+			if a.sec != b.sec {
+				if b.sec < a.sec {
+					return -1
+				}
+				return 1
+			}
+			if a.nsec != b.nsec {
+				if b.nsec < a.nsec {
+					return -1
+				}
+				return 1
+			}
+			return 0
 		})
+		for i, k := range keys {
+			regularIdx[i] = k.idx
+		}
+		sc.sortKeys = keys
 	}
 
-	var out []SidebarSection
-	if len(pinned) > 0 {
-		out = append(out, SidebarSection{Kind: "pinned", Key: "pinned", Workspaces: pinned})
-	}
 	if sh.GroupingNow() == SidebarGroupTimeline {
+		var out []SidebarSection
+		if len(pinnedIdx) > 0 {
+			pinned := make([]protocol.Workspace, len(pinnedIdx))
+			for i, idx := range pinnedIdx {
+				pinned[i] = all[idx]
+			}
+			out = append(out, SidebarSection{Kind: "pinned", Key: "pinned", Workspaces: pinned})
+		}
+		regular := make([]protocol.Workspace, len(regularIdx))
+		for i, idx := range regularIdx {
+			regular[i] = all[idx]
+		}
 		return append(out, BuildWorkspaceTimelineSections(regular, time.Now())...)
 	}
-	index := make(map[string]int, len(projects)+1)
-	for _, w := range regular {
+
+	// Count workspaces per project section first so all sections share one flat Workspace backing slab with zero slice growth.
+	projIndex := sc.projIndex
+	projCounts := sc.projCounts[:0]
+	wsProjSlot := sc.wsProjSlot[:0]
+	outCap := len(projName) + 1
+	if len(pinnedIdx) > 0 {
+		outCap++
+	}
+	if outCap > len(regularIdx)+2 {
+		outCap = len(regularIdx) + 2
+	}
+	out := make([]SidebarSection, 0, outCap)
+	if len(pinnedIdx) > 0 {
+		out = append(out, SidebarSection{Kind: "pinned", Key: "pinned"})
+		projCounts = append(projCounts, len(pinnedIdx))
+	}
+	for _, idx := range regularIdx {
+		w := &all[idx]
 		pid := w.ProjectID
-		i, ok := index[pid]
+		secIdx, ok := projIndex[pid]
 		if !ok {
 			name := projName[pid]
 			if name == "" && pid != "" {
 				name = baseName(w.Cwd)
 			}
+			secIdx = len(out)
 			out = append(out, SidebarSection{Kind: "project", Key: "project:" + pid, Name: name, ProjectID: pid})
-			i = len(out) - 1
-			index[pid] = i
+			projIndex[pid] = secIdx
+			projCounts = append(projCounts, 0)
 		}
-		out[i].Workspaces = append(out[i].Workspaces, w)
+		projCounts[secIdx]++
+		wsProjSlot = append(wsProjSlot, secIdx)
 	}
+	sc.projCounts = projCounts
+	sc.wsProjSlot = wsProjSlot
+
+	if totalWS := len(pinnedIdx) + len(regularIdx); totalWS > 0 {
+		slab := make([]protocol.Workspace, totalWS)
+		off := 0
+		for i, c := range projCounts {
+			out[i].Workspaces = slab[off : off : off+c]
+			off += c
+		}
+		if len(pinnedIdx) > 0 {
+			for _, idx := range pinnedIdx {
+				out[0].Workspaces = append(out[0].Workspaces, all[idx])
+			}
+		}
+		for i, idx := range regularIdx {
+			secIdx := wsProjSlot[i]
+			out[secIdx].Workspaces = append(out[secIdx].Workspaces, all[idx])
+		}
+	}
+
 	if nested {
 		collapsedList := sh.CollapsedSections.Get()
 		var collapsedSet map[string]struct{}

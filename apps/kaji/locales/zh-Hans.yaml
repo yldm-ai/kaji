@@ -1590,6 +1590,10 @@ questionAttach:
   message: "添加附件"
 questionRemoveAttachment:
   message: "移除 {name}"
+questionAnswerReturned:
+  message: "这个问题已经不在了。你写的回答已放回消息框。"
+questionAnswerStashed:
+  message: "这个问题已经不在了。你写的回答在「暂存的提示词」里。"
 questionAttachmentLimit:
   message: "每个回答最多附加 {count} 个文件"
 planApproveBtn:
@@ -4469,6 +4473,14 @@ backupModelsHint:
   message: "模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。"
 backupModelsAdd:
   message: "添加模型"
+providerFallbackTitle:
+  message: "自动提供商回退"
+providerFallbackDetail:
+  message: "当一轮对话触发速率限制 (429) 或重试后仍无法连接模型时，在 Codex、Claude Code 和 Antigravity 之间自动切换，并带着聊天记录继续。"
+providerFallbackBanner:
+  message: "因提供商错误，已从 {from} 切换至 {to}。"
+providerFallbackSwitchBack:
+  message: "切回原提供商"
 remoteStopWaiting:
   message: "「{name}」仍在 {host} 上运行，连上那台电脑后会立即停止。"
 remoteStopStopped:
@@ -5825,6 +5837,12 @@ composerAttachmentTooLarge:
   message: "{name} 超过 {limit}"
 composerAttachmentUploading:
   message: 附件还在上传，完成后再发送
+composerHeld:
+  message: "{count, plural, other {# 个文件传完后发送}}"
+composerHeldBack:
+  message: "收回"
+composerHeldFirst:
+  message: "上一条消息还在等文件传完。"
 composerAttachmentMissing:
   message: "{name} 未能添加。请先重试或移除它。"
 composerAttachmentRetry:
@@ -9499,6 +9517,8 @@ phonePairingLink:
   message: "粘贴配对链接"
 phoneComputers:
   message: "电脑"
+phoneOtherComputers:
+  message: "另有 {count} 台电脑"
 phoneAddComputer:
   message: "添加电脑"
 phoneMoveTitle:

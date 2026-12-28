@@ -109,11 +109,7 @@ func botGroupTabLabel(tab state.BotGroupTab) func(*core.Scope) string {
 }
 
 // Reserve space for the equipped tool before framing the live guide.
-func (j *journey) computeGuideWidth() core.Points {
-	win := j.cx.Env().Window()
-	if win.Height < 650 || j.app.Shell.FocusMode.Get() {
-		return 0
-	}
+func (j *journey) guideMinWidth() core.Points {
 	needed := core.Points(780)
 	if j.app.HomeShown() {
 		needed = 610
@@ -127,6 +123,23 @@ func (j *journey) computeGuideWidth() core.Points {
 	if j.current().nav == state.NavWorkspace && (j.app.ExplorerOpen.Get() || j.app.SplitPane.Get() != "") {
 		needed += 260
 	}
+	return needed
+}
+
+func (j *journey) computeHasGuide() bool {
+	win := j.cx.Env().Window()
+	if win.Height < 650 || j.app.Shell.FocusMode.Get() {
+		return false
+	}
+	return win.Width >= j.guideMinWidth()+260
+}
+
+func (j *journey) computeGuideWidth() core.Points {
+	win := j.cx.Env().Window()
+	if win.Height < 650 || j.app.Shell.FocusMode.Get() {
+		return 0
+	}
+	needed := j.guideMinWidth()
 	if win.Width < needed+260 {
 		return 0
 	}
@@ -311,6 +324,9 @@ func (j *journey) ribbon(cx *core.Scope) core.Node {
 		}
 		return core.View{Style: core.Style{Direction: core.Row, Gap: 4, CornerRadius: 24, Padding: core.All(4), Background: core.RGB(0x234059), FlexShrink: core.Shrink(1)}, Children: actions}
 	})
+	showProgress := core.NewMemo(cx, func() bool {
+		return j.bannerHeight() > 65 && cx.Env().Window().Width > 1040
+	})
 	return core.View{TestID: "campus-ribbon", Style: core.Style{FlexShrink: core.NoShrink, Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(0, 14), Gap: 8}, StyleFunc: func() core.Style {
 		return core.Style{Height: core.Pt(j.bannerHeight()), Margin: core.Edges{Left: j.guideWidth()}}
 	}, Children: []core.Node{
@@ -345,7 +361,7 @@ func (j *journey) ribbon(cx *core.Scope) core.Node {
 			return core.Style{}
 		}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
-				core.Show{When: func() bool { return j.bannerHeight() > 65 && cx.Env().Window().Width > 1040 }, Then: func(*core.Scope) core.Node {
+				core.Show{When: showProgress.Get, Then: func(*core.Scope) core.Node {
 					return core.View{Style: core.Style{Background: veil, Padding: core.Symmetric(9, 14), CornerRadius: 22}, Children: []core.Node{line(j.progress, mint(), 12)}}
 				}},
 				j.gearKey("gear-desk", 34), badge("campus-explore", lucide.Compass, func() string { return locales.CampusReturn(cx) }, false, func() { j.here.Set(d().nav); j.speaking.Set(-1); j.setJournal(false) }),

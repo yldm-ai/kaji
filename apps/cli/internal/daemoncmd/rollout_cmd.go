@@ -30,6 +30,7 @@ type rolloutFlags struct {
 	quiet, limit, poll      time.Duration
 	soak                    time.Duration
 	replacePinned           bool
+	minFree                 int64
 	version, sha256, commit string
 	retry, watch            bool
 }
@@ -49,6 +50,7 @@ func NewRolloutCmd() *cobra.Command {
 		c.Flags().StringVar(&f.target, "target", "", "How the build gets to the hosts: ssh, r2, github to publish it as the next release of Kaji, or release to require that it is signed (default: rollout.target in config.yaml, or ssh)")
 		c.Flags().StringSliceVar(&f.platforms, "platforms", nil, "What to build for the hosts, such as linux/amd64,darwin/arm64 (default: rollout.platforms in config.yaml, or the platforms this computer and the hosts have)")
 		c.Flags().DurationVar(&f.soak, "soak", 30*time.Second, "How long a new daemon has to stay healthy before the next host gets it")
+		c.Flags().Int64Var(&f.minFree, "min-free", rollout.DefaultMinFree, "How many GB the disk needs before a build and its tests start; below that they wait (0 never waits)")
 		c.Flags().BoolVar(&f.replacePinned, "replace-pinned", false, "Also replace a build that was selected with `kaji daemon swap`")
 		return c
 	}
@@ -183,6 +185,9 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	if err := refuseRemoteHost(command); err != nil {
 		return err
 	}
+	if f.minFree < 0 {
+		return errors.New("--min-free must not be negative")
+	}
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	dir, err := rolloutDir(f.dir)
@@ -219,7 +224,7 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	if err := rollout.Sweep(dir); err != nil {
 		log("what an earlier rollout left could not be removed: %v", err)
 	}
-	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, Log: log}
+	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, Log: log, MinFree: f.minFree * 1e9}
 	cloud := &rollout.CloudNodes{Dir: dir, Log: log}
 	// The hosts are read again each time, so that new ones take part.
 	listHosts := func(ctx context.Context) (hosts []protocol.ConnectedHost, self string, err error) {

@@ -69,6 +69,86 @@ func TestComposerShowsPicturesAsThumbnails(t *testing.T) {
 	}
 }
 
+// A message in the queue shows its pictures, each of which opens with the others beside it, and names the rest of what it carries.
+func TestQueuedMessageShowsItsPictures(t *testing.T) {
+	data := pngData(t, 4)
+	picture := func(name string) protocol.SessionAttachment {
+		return protocol.SessionAttachment{Type: "image", Name: name, MimeType: "image/png", Path: ".kaji/uploads/" + name, Data: data}
+	}
+	notes := protocol.SessionAttachment{Type: "uploaded_file", Name: "notes.txt", MimeType: "text/plain", Path: ".kaji/uploads/notes.txt"}
+	waiting := []protocol.QueuedMessage{
+		{ID: "few", Text: "Fix this", Attachments: []protocol.SessionAttachment{picture("harbor.png"), notes, picture("tower.png")}},
+		{ID: "many", Attachments: []protocol.SessionAttachment{picture("1.png"), picture("2.png"), picture("3.png"), picture("4.png"), picture("5.png"), picture("6.png")}},
+		{ID: "none", Text: "Then this", Attachments: []protocol.SessionAttachment{notes}},
+	}
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", Cwd: "/work"}})
+		var rows []core.Node
+		for i := range waiting {
+			rows = append(rows, queueRow(cx, s, func() string { return "a" }, func() []protocol.QueuedMessage { return waiting }, func() protocol.QueuedMessage { return waiting[i] }, func() int { return i }))
+		}
+		return core.View{Children: []core.Node{dragdrop.Area{Children: rows}}}
+	}, nsgotest.Size(900, 300))
+	app.Settle()
+	for id, want := range map[string]struct {
+		pictures int
+		text     string
+	}{"few": {2, "Fix this · notes.txt"}, "many": {4, "1.png · 2.png · 3.png · 4.png · 5.png · 6.png"}, "none": {0, "Then this · notes.txt"}} {
+		if got := len(app.QueryMounted("id:queue-row-" + id + " >> id:composer-thumbnail")); got != want.pictures {
+			t.Errorf("%s shows %d pictures, want %d", id, got, want.pictures)
+		}
+		if got := app.Find("id:queue-text-" + id).Text; got != want.text {
+			t.Errorf("%s reads %q, want %q", id, got, want.text)
+		}
+	}
+	if !app.Exists("id:queue-row-many >> text:+2") {
+		t.Error("nothing says that there are two more pictures")
+	}
+	app.Press("id:queue-row-few >> id:composer-attachment-picture >> nth=1")
+	app.Settle()
+	if show := s.PictureShow.GetUntracked(); show == nil || len(show.Pictures) != 2 || show.At != 1 || show.Pictures[1].Name != "tower.png" {
+		t.Fatalf("opened %+v", show)
+	}
+}
+
+// Undo in the message box brings a removed attachment back, and stays the text's while there is typing to undo.
+func TestUndoBringsARemovedAttachmentBack(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		return dragdrop.Area{Children: []core.Node{ComposerDock(cx, s, nil, func() bool { return true }, func() bool { return true }, nil)}}
+	}, nsgotest.Size(900, 710), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	app.Post(func() { s.SelectedSessionID.Set("a") })
+	app.Settle()
+	app.Post(func() {
+		s.PendingAttachments.Set([]protocol.SessionAttachment{{Type: "uploaded_file", Name: "notes.txt", MimeType: "text/plain", Path: ".kaji/uploads/notes.txt"}})
+	})
+	app.Settle()
+	const chip = "id:session-attachments >> text:notes.txt"
+	app.Press("id:session-attachments >> label:Remove attachment")
+	app.Settle()
+	if app.Exists(chip) {
+		t.Fatal("the attachment is still there")
+	}
+	if !app.Find("id:session-composer-input").Focused {
+		t.Fatal("the message box does not have the keyboard after an attachment was removed")
+	}
+	app.Type("id:session-composer", "x")
+	app.Key("mod+z")
+	app.Settle()
+	if app.Exists(chip) {
+		t.Fatal("undo went to the attachment before the text")
+	}
+	app.Clear("id:session-composer")
+	app.Key("mod+z")
+	app.Settle()
+	if !app.Exists(chip) {
+		t.Fatal("undo did not bring the attachment back")
+	}
+}
+
 // Two sessions' drafts can hold different pictures of one name, which are uploaded to one path; each composer shows its own.
 func TestComposerPictureFollowsItsSession(t *testing.T) {
 	shot := func(data string) []protocol.SessionAttachment {

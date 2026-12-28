@@ -569,6 +569,8 @@ type AppState struct {
 	QuestionDrafts *core.Signal[questionDraftMap]
 	// QuestionAnswers holds each pending question's answer as the user builds it (see question_drafts.go).
 	QuestionAnswers *core.Signal[map[string]QuestionAnswer]
+	// openAnswers are the questions being answered, by question ID (see question_return.go).
+	openAnswers map[string]openAnswer
 
 	// Worktree lifecycle: latest setup snapshot and recovery state per workspace ID.
 	WorkspaceSetups   *core.Signal[map[string]protocol.WorkspaceSetupSnapshot]
@@ -1134,6 +1136,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	}
 	s.Refresh = newBackgroundRefreshState(cx, s)
 	s.watchDictation(cx)
+	s.watchOpenAnswers(cx)
 	// Before the first dial below: the language goes with the greeting.
 	s.language.Store(new(i18n.Language(cx)))
 	cx.Effect(func() { s.language.Store(new(i18n.Language(cx))) })
@@ -2492,7 +2495,11 @@ func (s *AppState) SendPrompt(text string) { s.sendComposerPrompt(text, sendFore
 // sendComposerPrompt sends the composer's text and attachments as how says, after the client slash commands.
 func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	text = strings.TrimSpace(text)
-	if text == "" && len(s.PendingAttachments.GetUntracked()) == 0 || s.Chat.waitsForUpload(s.Chat.ActiveDraftKey()) {
+	// A command acts at once and an edit replaces what was sent, so these wait for the files themselves.
+	key := s.Chat.ActiveDraftKey()
+	_, editing := s.Chat.edit(key)
+	held := !strings.HasPrefix(text, "/") && !editing && s.Chat.holds(key)
+	if !held && (text == "" && len(s.PendingAttachments.GetUntracked()) == 0 || s.Chat.waitsForUpload(key)) || s.Chat.waitsBehindHeld(key) {
 		return
 	}
 	s.EndDictation()
@@ -2521,7 +2528,7 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	if a := s.sessionUntracked(s.SelectedSessionID.GetUntracked()); a != nil && a.Archived && how != sendToNew {
 		s.unarchive(s.ActiveHostID.GetUntracked(), a.ID, nil)
 	}
-	s.dispatchComposer(text, attachments, how)
+	s.dispatchComposer(key, text, attachments, how, held)
 }
 
 func (s *AppState) handleSlashCommand(text string) bool {
@@ -2722,7 +2729,7 @@ func (s *AppState) sendPluginPrompt(sessionID, draft, prompt string) {
 // SendRawPrompt sends text directly to the active session without slash-command interception.
 func (s *AppState) SendRawPrompt(text string) {
 	text = strings.TrimSpace(text)
-	if text == "" || s.Chat.waitsForUpload(s.Chat.ActiveDraftKey()) {
+	if key := s.Chat.ActiveDraftKey(); text == "" || s.Chat.waitsForUpload(key) || s.Chat.waitsBehindHeld(key) {
 		return
 	}
 	attachments := append([]protocol.SessionAttachment(nil), s.PendingAttachments.GetUntracked()...)
@@ -3881,6 +3888,14 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 		prevWSID := prev.WorkspaceID
 		prevParentID := prev.ParentSessionID
 		prevSideChatOf := prev.SideChatOf
+		prevWorking := !prev.Archived && sessionWorkingPtr(prev)
+		newWorking := !a.Archived && sessionWorkingPtr(&a)
+		workUnchanged := prevWSID == a.WorkspaceID &&
+			prevParentID == a.ParentSessionID &&
+			prev.Archived == a.Archived &&
+			prevWorking == newWorking &&
+			EqualTime(prev.CreatedAt, a.CreatedAt) &&
+			EqualTimePtr(prev.TurnStartedAt, a.TurnStartedAt)
 		list[idx] = a
 		s.lastSessionUpsert = sessionUpsertDelta{
 			seq:            s.lastSessionUpsert.seq + 1,
@@ -3898,6 +3913,7 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 			newBadge:       newBadge,
 			prevRetireKind: prevRetire,
 			newRetireKind:  newRetire,
+			workUnchanged:  workUnchanged,
 		}
 		s.Sessions.Set(list)
 		return
@@ -4015,7 +4031,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			meta.sliceLen = len(rows)
 			sig.Set(rows)
 		}
-		s.noteLiveTimelineRowDelta(*ev.Row, rowIdx, rows)
+		s.noteLiveTimelineRowDelta(ev.Row, rowIdx, rows)
 	}
 	s.voiceTurnEnded(ev)
 	s.Call.follow(ev)

@@ -305,7 +305,7 @@ func (s *AppState) SteerSplitPrompt(text string) {
 func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 	text = strings.TrimSpace(text)
 	sessionID := s.SplitSessionID.GetUntracked()
-	if text == "" && len(s.SplitAttachments.GetUntracked()) == 0 || sessionID == "" || s.SplitPane.GetUntracked() != PaneSessionChat {
+	if text == "" && len(s.SplitAttachments.GetUntracked()) == 0 && !s.Chat.holds(s.Chat.SessionDraftKey(sessionID)) || sessionID == "" || s.SplitPane.GetUntracked() != PaneSessionChat {
 		return
 	}
 	if s.Client() == nil {
@@ -325,31 +325,44 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 		s.SplitDraft.Set(draft)
 	}
 	key := s.Chat.SessionDraftKey(sessionID)
-	if s.Chat.waitsForUpload(key) {
+	held := !strings.HasPrefix(text, "/") && s.Chat.holds(key)
+	if !held && s.Chat.waitsForUpload(key) || s.Chat.waitsBehindHeld(key) {
 		return
 	}
 	attachments := append([]protocol.SessionAttachment(nil), s.SplitAttachments.GetUntracked()...)
+	s.SplitUndo().forget()
 	s.SplitDraft.Set("")
 	s.SplitAttachments.Set(nil)
-	if how == sendSteer && len(attachments) > 0 {
+	if how == sendSteer && (len(attachments) > 0 || held) {
 		// A steer joins the turn as text, so a prompt with attachments waits in the queue instead.
 		s.NotifyInfo(locales.ComposerSteerQueued(s.Scope))
 		how = sendForeground
 	}
-	fail := func(err error) {
-		s.Scope.Post(func() {
-			s.NotifyError(err.Error())
-			s.Chat.RestoreDraft(key, text, attachments)
-		})
-	}
-	messageID := newClientMessageID()
-	go func() {
-		if how == sendSteer {
-			s.steerPrompt(sessionID, text, messageID, fail)
+	host, messageID := s.ActiveHostID.GetUntracked(), newClientMessageID()
+	send := func(attachments []protocol.SessionAttachment) {
+		if s.ActiveHostID.GetUntracked() != host {
+			s.Outbox.Enqueue(host, OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments})
 			return
 		}
-		s.sendSessionMessage(sessionID, text, attachments, messageID, fail)
-	}()
+		fail := func(err error) {
+			s.Scope.Post(func() {
+				s.NotifyError(err.Error())
+				s.Chat.RestoreDraft(key, text, attachments)
+			})
+		}
+		go func() {
+			if how == sendSteer {
+				s.steerPrompt(sessionID, text, messageID, fail)
+				return
+			}
+			s.sendSessionMessage(sessionID, text, attachments, messageID, fail)
+		}()
+	}
+	if held {
+		s.Chat.hold(key, text, attachments, send)
+		return
+	}
+	send(attachments)
 }
 
 // handleSplitSlashCommand runs the client commands that act on the session a composer belongs to against the split session: /exit archives it, /fork forks it and /loop repeats a prompt in it. The others reach the session as text.
@@ -405,6 +418,7 @@ func (s *AppState) AttachSplitPasted(p core.PasteEvent) {
 
 // RemoveSplitAttachment detaches one attachment from the split composer.
 func (s *AppState) RemoveSplitAttachment(att protocol.SessionAttachment) {
+	s.SplitUndo().note(att)
 	key := AttachmentKey(att)
 	s.SplitAttachments.Set(slices.DeleteFunc(slices.Clone(s.SplitAttachments.GetUntracked()), func(a protocol.SessionAttachment) bool { return AttachmentKey(a) == key }))
 }
