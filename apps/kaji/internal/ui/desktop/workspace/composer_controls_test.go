@@ -352,6 +352,29 @@ func TestDesktopWritingAndResume(t *testing.T) {
 	if got := app.Find(input).Text; got != "**Ship the release**" {
 		t.Fatalf("formatted draft %q", got)
 	}
+	// The text is still selected, so another action adds to it instead of taking its place.
+	app.Press("id:writing-italic")
+	app.Settle()
+	if got := app.Find(input).Text; got != "***Ship the release***" {
+		t.Fatalf("a second action left %q", got)
+	}
+	// Without a selection the actions follow each other between their marks.
+	app.Focus(input)
+	app.Key("cmd+a")
+	app.Key("backspace")
+	app.Settle()
+	for _, id := range []string{"bold", "code"} {
+		app.Press("id:writing-" + id)
+		app.Settle()
+	}
+	if got := app.Find(input).Text; got != "**``**" {
+		t.Fatalf("actions at a caret left %q", got)
+	}
+	app.Focus(input)
+	app.Key("cmd+a")
+	app.Key("backspace")
+	app.Type(input, "**Ship the release**")
+	app.Settle()
 	frame := app.Find("id:writing-tools").WindowFrame()
 	app.Press("id:writing-preview")
 	app.Settle()
