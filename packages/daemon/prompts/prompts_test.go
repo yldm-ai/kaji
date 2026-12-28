@@ -452,3 +452,38 @@ func TestFormatFileRoundTrip(t *testing.T) {
 		t.Fatalf("plain = %q", plain)
 	}
 }
+
+func TestLibraryRefusesUnknownFields(t *testing.T) {
+	lib, st, am := newTestLibrary(t)
+	if _, err := st.SaveWorkspace(protocol.Workspace{ID: "ws-fields", Title: "Fields", Cwd: t.TempDir(), Kind: protocol.WorkspaceKindDirectory, CreatedAt: time.Now(), UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []protocol.SavedPrompt{
+		{Name: "greet", Body: "Say hi to {{who}}", Fields: []protocol.PromptField{{Name: "who"}, {Name: "tone"}}},
+		{Name: "plain", Body: "Say hi to {{who}}"},
+	} {
+		if _, err := lib.Save(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	sessions := len(am.List("", true))
+	for name, want := range map[string]string{
+		"greet": "prompt greet has no field how, whom; its fields are who, tone",
+		"plain": "prompt plain has no fields, but got how, whom",
+	} {
+		fields := map[string]string{"whom": "Ada", "how": "loud"}
+		if _, err := lib.Render(ctx, protocol.PromptRenderRequest{Name: name, Fields: fields}); err == nil || err.Error() != want {
+			t.Errorf("render %s = %v, want %q", name, err, want)
+		}
+		if _, err := lib.Run(ctx, protocol.PromptRunRequest{Name: name, WorkspaceID: "ws-fields", NewSession: true, Fields: fields}, RunOptions{}); err == nil || err.Error() != want {
+			t.Errorf("run %s = %v, want %q", name, err, want)
+		}
+	}
+	if n := len(am.List("", true)); n != sessions {
+		t.Errorf("a refused run left %d sessions, want %d", n, sessions)
+	}
+	if out, err := lib.Render(ctx, protocol.PromptRenderRequest{Name: "greet", Fields: map[string]string{"who": "Ada"}}); err != nil || out.Text != "Say hi to Ada" {
+		t.Errorf("render with a declared field = %q, %v", out.Text, err)
+	}
+}

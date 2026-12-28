@@ -3293,9 +3293,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.watcher != nil {
 			d.watcher.Watch(req.Cwd)
 		}
-		st := d.git.Status(ctx, req.Cwd, d.baseRefFor(req.Cwd, req.BaseBranch))
+		// A status that git did not finish shows less than there is, so whoever asks gets the error and not a checkout without changes.
+		st, err := d.git.ReadStatus(ctx, req.Cwd, d.baseRefFor(req.Cwd, req.BaseBranch))
 		d.noteRepository(ctx, st)
-		d.sendSessionReply(client, protocol.MsgCheckoutStatusResp, sm.RequestID, st, nil)
+		d.sendSessionReply(client, protocol.MsgCheckoutStatusResp, sm.RequestID, st, err)
 
 	case protocol.MsgCheckoutDiffReq:
 		var req protocol.CheckoutDiffRequest
