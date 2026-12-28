@@ -29,6 +29,7 @@ A package is skipped when nothing in its key changed. The key covers the package
 
 - **Groups of four again**: four computers would still get an unproven build when the first one is busy.
 - **Run every test for every commit**: this takes back what #1355 gained.
+- **Put every file that is no Go file and lies outside `testdata` into the key**, so that a test may read such a file of another package: of the last 200 commits, 141 touched what the checks cover. 21 of them ran everything already, and 12 more would. It still misses a test that reads Go files of a package that it does not import, which is more likely.
 - **Forget what passed after a day**: this would also notice another version of git, or a test that depends on the date. No commit is to blame for those, so it is left out.
 
 ## Consequences
