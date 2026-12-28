@@ -22,32 +22,9 @@ import (
 	"time"
 
 	"github.com/google/go-github/v94/github"
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
-
-// testBuild is a build of commit whose binaries are shell scripts.
-func testBuild(t *testing.T, commit string) Build {
-	t.Helper()
-	b := Build{Commit: commit, Version: "0.2.0.1-dev.1", Binaries: map[string]devrelease.PlatformBinary{}}
-	dir := t.TempDir()
-	for _, platform := range protocol.RolloutPlatforms {
-		path := filepath.Join(dir, fileName(platform))
-		content := "#!/bin/sh\necho \"" + commit[:12] + " " + platform + " $3\"\n"
-		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		sum, err := devrelease.Digest(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b.Binaries[platform] = devrelease.PlatformBinary{Path: path, SHA256: sum, Size: int64(len(content))}
-	}
-	return b
-}
-
-func commit(i int) string { return fmt.Sprintf("%012x%028x", 0xabc000+i, 0) }
 
 // download lets a node get the build from the target, with a stand-in for ssh that runs the command here.
 func download(t *testing.T, target Target, b Build) (string, error) {
@@ -407,20 +384,6 @@ func TestNewTargetSaysWhatIsMissing(t *testing.T) {
 		t.Fatalf("%+v, %v", target, err)
 	}
 }
-
-// fakeTarget fails as long as err is set.
-type fakeTarget struct {
-	err     error
-	uploads int
-}
-
-func (*fakeTarget) String() string { return "the shelf" }
-func (f *fakeTarget) Upload(context.Context, Build) error {
-	f.uploads++
-	return f.err
-}
-func (*fakeTarget) Link(context.Context, Build, string) (string, error) { return "", nil }
-func (*fakeTarget) Prune(context.Context, Build) error                  { return errors.New("no permission") }
 
 func TestNoNodeIsAskedBeforeTheUpload(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
