@@ -94,13 +94,6 @@ func (v View) list(cx *core.Scope) core.Node {
 		}
 		return ids
 	}, slices.Equal)
-	var beforeProjects, afterProjects core.Node
-	bots := botsSidebarSection(cx, app, v.OnDismiss)
-	if app.Workbench() {
-		afterProjects = bots
-	} else {
-		beforeProjects = bots
-	}
 	listFocused := core.NewSignal(cx, false)
 	filterShown := core.NewSignal(cx, app.Workbench())
 	cursor := core.NewMemo(cx, func() string {
@@ -233,9 +226,9 @@ func (v View) list(cx *core.Scope) core.Node {
 									},
 								},
 								core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
+								botsSidebarSection(cx, app, v.OnDismiss),
 								conversationHeading(cx, app),
 								sessionShortcuts(cx, app, pins, lv.recent, searching, idx.Now.Get, v.OnDismiss),
-								beforeProjects,
 								core.Show{
 									When: isEmpty,
 									Then: func(cx *core.Scope) core.Node {
@@ -249,7 +242,6 @@ func (v View) list(cx *core.Scope) core.Node {
 									},
 								},
 								otherHostWorkspaces(cx, app, v.OnDismiss),
-								afterProjects,
 							},
 						}
 					}},
@@ -434,6 +426,11 @@ func workbenchDestinations(cx *core.Scope, app *state.AppState, dismiss func()) 
 			return core.Style{Background: ui.Mix(theme.SidebarSurface(cx), colors.Text(), 0.045)}
 		},
 		Children: []core.Node{
+			core.Show{When: func() bool {
+				return app.Bots.Enabled() && (app.Shell.ToolShown(string(state.NavBotHub)) || app.ActiveNav.Get() == state.NavBotHub)
+			}, Then: func(cx *core.Scope) core.Node {
+				return navItem(cx, app, compact, "nav-team", lucide.UsersRound, func() string { return locales.PhoneTeam(cx) }, "", func() bool { return app.ActiveNav.Get() == state.NavBotHub }, func() { app.Bots.SelectBot(""); closeSidebar() })
+			}},
 			core.View{Children: []core.Node{
 				navItem(cx, app, compact, "nav-home", lucide.House, home, "", app.HomeShown, func() { app.Home.Show(false); closeSidebar() }),
 				core.Show{When: func() bool { return app.Home.WaitingCount() > 0 }, Then: func(cx *core.Scope) core.Node {

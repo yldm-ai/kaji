@@ -79,6 +79,8 @@ func newComposerTestWindow(store *core.Store, post func(func())) *AppState {
 	}
 	s.remoteSessions = remoteSessionsState{inFlight: map[string]bool{}, tried: map[string]time.Time{}, answers: map[string][]*remoteAnswer{}}
 	s.ForgeComposer = newForgeComposerState(cx)
+	s.DaemonConfig = core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil)
+	s.Bots = newBotsState(cx, s)
 	s.Chat = newChatUXState(cx, s)
 	s.Home = &HomeState{app: s, running: core.NewSignalFunc(cx, map[string]bool{}, nil), frozen: core.NewSignalFunc(cx, []SidebarSection(nil), nil)}
 	addDictationTestState(s)

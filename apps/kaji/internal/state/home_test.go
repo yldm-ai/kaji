@@ -23,6 +23,9 @@ func TestStudioLauncher(t *testing.T) {
 }
 
 func TestLandingNav(t *testing.T) {
+	if nav, _ := (BootOptions{}).landing(""); nav != NavBotHub {
+		t.Fatalf("fresh landing = %s", nav)
+	}
 	for saved, want := range map[string]NavSection{
 		"":            NavHome,
 		"home":        NavHome,

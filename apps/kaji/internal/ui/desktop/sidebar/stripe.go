@@ -87,6 +87,7 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 				Children: []core.Node{
 					core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 4},
 						Children: []core.Node{
+							place("rail-bots", lucide.UsersRound, locales.PhoneTeam, state.NavBotHub, ""),
 							home,
 							motion.IconButton{
 								TestID: "rail-search", Icon: lucide.Search, Size: 34, IconSize: 18,
@@ -97,7 +98,6 @@ func ToolStripe(cx *core.Scope, app *state.AppState) core.Node {
 							place("rail-projects", lucide.BookOpen, locales.NavProjects, state.NavProjects, ""),
 							place("nav-studio", studioIcon(app), locales.NavStudio, state.NavStudio, ""),
 							place("nav-fleet", lucide.Telescope, locales.NavFleet, state.NavFleet, "nav.fleet"),
-							place("rail-bots", lucide.Crown, locales.BotsSectionTitle, state.NavBotHub, ""),
 							place("nav-automations", lucide.Timer, locales.NavAutomations, state.NavAutomations, ""),
 							moreMenu(cx, app, func() bool { return true }, func() {}, true),
 						}},

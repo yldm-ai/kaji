@@ -501,6 +501,21 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 	prompt := strings.TrimSpace(req.InitialPrompt)
 	operation := d.sessions.OperationOf(req.CallerSessionID)
 	hasSession := req.InitialSession != nil || prompt != ""
+	// Resolve private context only on a new attempt, after the receipt check. Memory changes must not invalidate a replay.
+	prepared := false
+	prepare := func() error {
+		if req.BotID == "" || prepared {
+			return nil
+		}
+		cfg, err := d.bots.ProjectSession(req.BotID)
+		if err != nil {
+			return err
+		}
+		applyBotOptions(&cfg, *req.InitialSession)
+		req.InitialSession = &cfg
+		prepared = true
+		return nil
+	}
 	in := creationInput{
 		kind:            protocol.CreationKindWorkspace,
 		key:             key,
@@ -510,6 +525,9 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 		workspaceExists: d.workspaceExists,
 		sessionExists:   d.sessionExists,
 		provision: func(ctx context.Context, workspaceID string) (protocol.Workspace, error) {
+			if err := prepare(); err != nil {
+				return protocol.Workspace{}, creationRejectedError{err}
+			}
 			if groupID != "" && req.CreateWorktree {
 				entries, err := d.git.ListWorktrees(ctx, req.Cwd)
 				if err != nil {
@@ -526,6 +544,9 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 		createSession: func(sessionID string, ws *protocol.Workspace) (protocol.SessionSnapshot, error) {
 			if ws == nil {
 				return protocol.SessionSnapshot{}, errors.New("created workspace is missing")
+			}
+			if err := prepare(); err != nil {
+				return protocol.SessionSnapshot{}, err
 			}
 			cfg := protocol.SessionConfig{Provider: "demo"}
 			if req.InitialSession != nil {
@@ -562,6 +583,30 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 	return resp, nil
 }
 
+func applyBotOptions(cfg *protocol.SessionConfig, requested protocol.SessionConfig) {
+	cfg.Rules = requested.Rules
+	if requested.BotModelOverride && requested.Provider != "" {
+		cfg.Provider, cfg.Model = requested.Provider, requested.Model
+		cfg.ThinkingOption, cfg.ProviderOptions = requested.ThinkingOption, requested.ProviderOptions
+		cfg.ProfileID = requested.ProfileID
+		if requested.Mode == "plan" {
+			cfg.Mode = requested.Mode
+		}
+	}
+}
+
+func (d *Daemon) createProjectSession(req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
+	if req.BotID != "" {
+		cfg, err := d.bots.ProjectSession(req.BotID)
+		if err != nil {
+			return protocol.SessionSnapshot{}, err
+		}
+		applyBotOptions(&cfg, req.Config)
+		req.Config = cfg
+	}
+	return d.sessions.Create(req)
+}
+
 // createSessionKeyed runs create_session_request through the creation service: the session, then its initial prompt.
 func (d *Daemon) createSessionKeyed(ctx context.Context, client *wsClient, req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
 	key, err := protocol.NormalizeIdempotencyKey(req.IdempotencyKey)
@@ -586,7 +631,7 @@ func (d *Daemon) createSessionKeyed(ctx context.Context, client *wsClient, req p
 			create.SessionID = sessionID
 			create.Prompt = ""
 			create.Attachments = nil
-			return d.sessions.Create(create)
+			return d.createProjectSession(create)
 		},
 		sendPrompt: func(ag protocol.SessionSnapshot, messageID string) (protocol.SessionSnapshot, error) {
 			return d.sessions.SendFirstPrompt(protocol.SendSessionMessageRequest{

@@ -233,7 +233,14 @@ func (v View) overview(cx *core.Scope) core.Node {
 		},
 		Children: []core.Node{
 			drop.outline(colors),
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Top: 10, Left: 8, Right: 8}, FlexShrink: core.NoShrink}, Children: []core.Node{
+			core.Show{When: func() bool {
+				return app.Bots.Enabled() && (app.Shell.ToolShown(string(state.NavBotHub)) || at(state.NavBotHub)())
+			}, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Padding: core.Edges{Top: 8, Left: 8, Right: 8}}, Children: []core.Node{
+					p.place("nav-team", lucide.UsersRound, func() string { return locales.PhoneTeam(cx) }, at(state.NavBotHub), func() { app.Bots.SelectBot(""); dismiss() }, nil),
+				}}
+			}},
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Edges{Top: 2, Left: 8, Right: 8}, FlexShrink: core.NoShrink}, Children: []core.Node{
 				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 					p.place("nav-home", lucide.MessageCircle, func() string { return locales.OverviewMainChat(cx) }, app.HomeShown, func() { app.Home.Show(false); dismiss() }, core.Show{When: func() bool { return app.Home.WaitingCount() > 0 }, Then: func(cx *core.Scope) core.Node {
 						return p.end("nav-home-count", func() string { return locales.OverviewToDecide(cx, app.Home.WaitingCount()) })
