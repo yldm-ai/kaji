@@ -152,14 +152,14 @@ func TestControlWebhookTest(t *testing.T) {
 	d, cl, events := startControlCenter(t, "[session.idle]")
 	for _, typ := range protocol.ControlTestTypes {
 		res, err := cl.TestControlWebhook(t.Context(), typ)
-		if err != nil || res.Status != 200 || res.Error != "" || res.LeftOut != (typ != protocol.HookSessionIdle && typ != protocol.HookSessionStuck && typ != protocol.HookSessionResolved && typ != protocol.HookControlTest) {
+		if err != nil || res.Status != 200 || res.Error != "" || res.LeftOut != (typ != protocol.HookSessionIdle && typ != protocol.HookSessionStuck && typ != protocol.HookSessionResolved && typ != protocol.HookControlMoved && typ != protocol.HookControlTest) {
 			t.Fatalf("%s: %+v, %v", typ, res, err)
 		}
 		ev := nextControlEvent(t, events, typ, func(ev protocol.HookEvent) bool { return ev.Test })
 		if ev.Type != typ || ev.ID != res.Event.ID || ev.ServerID != d.ServerID() || ev.HostName == "" {
 			t.Errorf("%s: received %+v", typ, ev)
 		}
-		payload := map[string]bool{"session": ev.Session != nil, "pr": ev.PullRequest != nil && ev.PullRequest.Number == 1, "rollout": ev.Rollout != nil, "release": ev.Rollout != nil, "worktree": ev.Cleanup != nil, "host": true, "control": true, "swarm": ev.Swarm != nil, "placement": ev.Placement != nil, "cloud": ev.Cloud != nil, "daemon": ev.Daemon != nil, "auth": ev.Auth != nil}
+		payload := map[string]bool{"session": ev.Session != nil, "pr": ev.PullRequest != nil && ev.PullRequest.Number == 1, "rollout": ev.Rollout != nil, "release": ev.Rollout != nil, "worktree": ev.Cleanup != nil, "host": true, "control": ev.Control != nil || typ == protocol.HookControlTest, "swarm": ev.Swarm != nil, "placement": ev.Placement != nil, "cloud": ev.Cloud != nil, "daemon": ev.Daemon != nil, "auth": ev.Auth != nil}
 		if kind, _, _ := strings.Cut(typ, "."); !payload[kind] {
 			b, _ := json.Marshal(ev)
 			t.Errorf("%s has no payload: %s", typ, b)

@@ -171,10 +171,7 @@ func TestCommitFileLoadsBesideThatOfAnotherCommit(t *testing.T) {
 		s.WaitFor("text:Commit "+sha, 3*time.Second)
 		s.WaitFor("id:diff-file-load-big.go", 3*time.Second)
 		s.Press("id:diff-file-load-big.go")
-		s.afterAnswers(t)
-		if got := host.count(protocol.MsgCheckoutCommitFileDiffReq); got != n {
-			t.Fatalf("the file of %s: %d requests, want %d", sha, got, n)
-		}
+		s.WaitUntil(5*time.Second, func() bool { return host.count(protocol.MsgCheckoutCommitFileDiffReq) == n })
 	}
 	load("one", 1)
 	load("two", 2)
