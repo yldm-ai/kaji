@@ -169,17 +169,6 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		}
 	}
-	// A listing says nothing about what is below it, so the folders open one level at a time.
-	closed := func() []string {
-		open := expanded.Get()
-		var dirs []string
-		for _, r := range rows.Get() {
-			if r.Entry != nil && r.Entry.IsDir && !rowOpen(*r.Entry, open) {
-				dirs = append(dirs, rowDirs(*r.Entry)...)
-			}
-		}
-		return dirs[:max(min(len(dirs), openFolders-len(open)), 0)]
-	}
 	// refreshTree reloads the root and every expanded folder.
 	refreshTree := func() {
 		loadDir("")
@@ -251,6 +240,17 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 		return buildTreeRows(all, expanded.Get(), why)
 	}, nil)
+	// A listing says nothing about what is below it, so the folders open one level at a time.
+	closed := func() []string {
+		open := expanded.Get()
+		var dirs []string
+		for _, r := range rows.Get() {
+			if r.Entry != nil && r.Entry.IsDir && !rowOpen(*r.Entry, open) {
+				dirs = append(dirs, rowDirs(*r.Entry)...)
+			}
+		}
+		return dirs[:max(min(len(dirs), openFolders-len(open)), 0)]
+	}
 
 	// Workspace-wide filter backed by the daemon's ranked search, debounced while typing.
 	// searchSeq is read from the debounce timer goroutine, so it is atomic.
