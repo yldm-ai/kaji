@@ -372,7 +372,7 @@ func BuildBotTurnPrompt(bot protocol.Bot, userPrompt, source, askedBy string, un
 		b.Write(strconv.AppendQuote(qbuf[:0], askedBy))
 		b.WriteString(">\n")
 		body := trimmed
-		if strings.IndexByte(body, '<') >= 0 && containsFoldASCII(body, "untrusted_data") {
+		if strings.IndexByte(body, '<') >= 0 && (containsFoldASCII(body, "untrusted_data") || hasUnicodeFold(body)) {
 			body = untrustedTag.ReplaceAllString(body, "&lt;$1")
 		}
 		b.WriteString(body)

@@ -417,7 +417,8 @@ func splitUnifiedPatches(out string, headerToPath map[string]string) map[string]
 		firstLine, _, _ := strings.Cut(sec, "\n")
 		firstLine = strings.TrimSuffix(firstLine, "\r")
 		if p, ok := headerToPath[firstLine]; ok {
-			patches[p] = sec
+			// A file that became a link, or the other way round, has two patches: one takes the old away, one adds the new.
+			patches[p] += sec
 		}
 	}
 	return patches

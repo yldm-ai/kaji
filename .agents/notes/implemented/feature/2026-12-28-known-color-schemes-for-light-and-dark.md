@@ -10,6 +10,7 @@ Kaji had five tints of its dark look and one light look. The choice was a single
 
 - Nine dark schemes and eight light ones come with Kaji, beside its own colors and the five tints: Catppuccin Mocha, Dracula, GitHub Dark, Gruvbox Dark, Nord, One Dark, Rosé Pine, Solarized Dark and Tokyo Night; Alucard, Catppuccin Latte, GitHub Light, Gruvbox Light, One Light, Rosé Pine Dawn, Solarized Light and Tokyo Night Light.
 - Settings > Appearance asks three things: light, dark or as the system; the colors for light; the colors for dark. The two are kept apart, so a change of the mode, also the system's at sunset, brings the scheme chosen for it.
+- The cards are the only place for it. The row "Appearance" above them chose the same light, dark or system once more and is gone; the search finds the cards by those words and by the names of the schemes.
 - Picking a scheme shows it at once. Who follows the system keeps doing so and sees it when its turn comes.
 - `theme.cycle` goes from light to dark to the system's choice and leaves the schemes alone. The welcome dialog asks for the mode only.
 - The phone takes the same schemes for its own surfaces.

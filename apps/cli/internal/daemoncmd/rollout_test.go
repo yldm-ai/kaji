@@ -163,3 +163,38 @@ func TestServiceStartsTheRolledOutBuild(t *testing.T) {
 		}
 	}
 }
+
+func TestRolloutWatchDefaultsAndFlagValidation(t *testing.T) {
+	cmd := NewRolloutCmd()
+	watch, _, err := cmd.Find([]string{"watch"})
+	if err != nil {
+		t.Fatalf("find watch command: %v", err)
+	}
+	for _, tc := range []struct {
+		flag string
+		want string
+	}{
+		{"quiet-period", rollout.DefaultQuiet.String()},
+		{"max-wait", rollout.DefaultLimit.String()},
+		{"poll", rollout.DefaultPoll.String()},
+	} {
+		fl := watch.Flags().Lookup(tc.flag)
+		if fl == nil {
+			t.Fatalf("missing flag --%s", tc.flag)
+		}
+		if fl.DefValue != tc.want {
+			t.Errorf("--%s default = %q, want %q", tc.flag, fl.DefValue, tc.want)
+		}
+	}
+
+	for _, args := range [][]string{
+		{"watch", "--quiet-period", "-1s"},
+		{"watch", "--max-wait", "-1s"},
+	} {
+		c := NewRolloutCmd()
+		c.SetArgs(args)
+		if err := c.Execute(); err == nil {
+			t.Errorf("%v: expected error for negative duration", args)
+		}
+	}
+}

@@ -41,6 +41,23 @@ type Project struct {
 	// ShipMode is how Ship delivers this project's work when its repository's kaji.yaml declares no ship section; empty means branch_pr. ShipPrompt names the saved prompt a custom mode runs.
 	ShipMode   ShipMode `json:"shipMode,omitempty"`
 	ShipPrompt string   `json:"shipPrompt,omitempty"`
+	// Agent is what new sessions of the project start with where nothing else is chosen; without one they start with what was used last on the host.
+	Agent ProjectAgent `json:"agent,omitzero"`
+}
+
+// ProjectAgent is an agent and one of its models. Without a model the agent runs the one used last with it.
+type ProjectAgent struct {
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+}
+
+// Clean is a without blanks around its names, and nothing without an agent, whose model says nothing on its own.
+func (a ProjectAgent) Clean() ProjectAgent {
+	a.Provider, a.Model = strings.TrimSpace(a.Provider), strings.TrimSpace(a.Model)
+	if a.Provider == "" {
+		return ProjectAgent{}
+	}
+	return a
 }
 
 // WorkspaceLabel is a host-local colored tag assigned to workspaces.

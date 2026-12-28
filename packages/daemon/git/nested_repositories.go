@@ -171,6 +171,11 @@ func directNestedLayout(dir string) (layout repoLayout, ok bool) {
 	if !fastStatIdentity(filepath.Join(dotGit, "refs")).isDir && !fastStat(reftablePath).exists {
 		return repoLayout{}, false
 	}
+	// The files may be elsewhere (core.worktree), or the refs (commondir). Then git has to say whose changes it would report.
+	config, err := os.ReadFile(filepath.Join(dotGit, "config"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) || containsBytesASCIIFold(config, "worktree") || fastStat(filepath.Join(dotGit, "commondir")).exists {
+		return repoLayout{}, false
+	}
 	layout = repoLayout{
 		topLevel:     dir,
 		commonDir:    dotGit,

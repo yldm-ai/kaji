@@ -138,7 +138,7 @@ var ghTopics = map[string]bool{"pr": true, "issue": true, "run": true, "release"
 // CommandRules returns the permission rules that "always allow this command" adds for a shell request, nil when it runs no shell command in the workspace. A command made only of grantTools and grantCommands is covered with other arguments too, one rule for each; any other is covered as it is.
 func CommandRules(req protocol.SessionPermissionRequest, cwd string) []protocol.PermissionRule {
 	a := FromRequest(req, cwd)
-	if a.Kind != KindShell || a.Command == "" || len(a.Command) > maxShellChars {
+	if a.Kind != KindShell || a.Command == "" || cwd == "" || len(a.Command) > maxShellChars {
 		return nil
 	}
 	var rootBuf [1]string

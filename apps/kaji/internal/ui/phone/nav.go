@@ -80,10 +80,18 @@ func Back(cx *core.Scope, app *state.AppState) func() {
 	}
 }
 
-var firstKey = core.NewKey[func() bool]("kaji.phone.first", nil)
+// beside is what a page knows of the tabs beside it.
+type beside struct {
+	first func() bool
+	stack *navigation.Stack
+}
 
-// ProvideFirst tells the page built under cx whether it is the lowest one beside the tabs, which has nothing to go back to (tracked).
-func ProvideFirst(cx *core.Scope, first func() bool) { firstKey.Provide(cx, first) }
+var besideKey = core.NewKey[*beside]("kaji.phone.beside", nil)
+
+// ProvideFirst tells the page built under cx whether it is the lowest one beside the tabs, which has nothing to go back to and puts the tabs away instead (tracked).
+func ProvideFirst(cx *core.Scope, stack *navigation.Stack, first func() bool) {
+	besideKey.Provide(cx, &beside{first: first, stack: stack})
+}
 
 var offsetsKey = core.NewKey[map[string]core.Point]("kaji.phone.offsets", nil)
 

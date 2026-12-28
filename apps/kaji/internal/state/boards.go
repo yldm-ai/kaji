@@ -559,6 +559,19 @@ func (b *BoardsState) DeleteBoard(boardID string) {
 	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error { return cl.DeleteBoard(ctx, boardID) })
 }
 
+// Inherited is bd with the agent of its project where it names no provider itself (tracked).
+func (b *BoardsState) Inherited(bd protocol.Board) protocol.Board {
+	if bd.Provider != "" {
+		return bd
+	}
+	for _, p := range b.app.Projects.Get() {
+		if p.ID == bd.ProjectID && p.Agent.Provider != "" {
+			bd.Provider, bd.Model = p.Agent.Provider, cmp.Or(bd.Model, p.Agent.Model)
+		}
+	}
+	return bd
+}
+
 // CardProvider is the provider that cards run on: the first of ids that is not empty, else the daemon's default; empty when it is not known (tracked).
 func (b *BoardsState) CardProvider(ids ...string) protocol.ProviderSnapshotEntry {
 	id := cmp.Or(append(ids, b.app.DaemonConfig.Get().DefaultProvider)...)
