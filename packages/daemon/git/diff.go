@@ -177,7 +177,7 @@ func reconcilePhaseBudget(cwd string, files []protocol.CheckoutDiffFile, isWorkt
 			f.Deferred = true
 			f.Patch, f.OldContent, f.NewContent = "", "", ""
 			if isWorktree && f.Status != diffStatusDeleted && f.NewBlob == "" {
-				if raw, err := readWorkingFile(filepath.Join(cwd, f.Path)); err == nil {
+				if raw, err := readWorkingFile(cwd, f.Path); err == nil {
 					f.NewBlob = blobID(raw)
 				}
 			}
@@ -793,7 +793,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 				for ci, idx := range chunk {
 					f := &kept[idx]
 					if f.Status != diffStatusDeleted {
-						if raw, err := readWorkingFile(filepath.Join(cwd, f.Path)); err == nil {
+						if raw, err := readWorkingFile(cwd, f.Path); err == nil {
 							wtBytes[ci] = raw
 						}
 					}
@@ -924,7 +924,7 @@ func (s *Service) trackedDiff(ctx context.Context, cwd string, spec diffSpec, ig
 			f.NewBlob = ""
 			if raw, ok := worktreeRaw[i]; ok {
 				f.NewBlob = blobID(raw)
-			} else if raw, err := readWorkingFile(filepath.Join(cwd, f.Path)); err == nil {
+			} else if raw, err := readWorkingFile(cwd, f.Path); err == nil {
 				f.NewBlob = blobID(raw)
 			}
 		}

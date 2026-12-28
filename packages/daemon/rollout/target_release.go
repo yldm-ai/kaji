@@ -100,8 +100,26 @@ func (t *Release) Link(ctx context.Context, b Build, platform string) (string, e
 	return t.link(ctx, rel, platform)
 }
 
-// Prune keeps every release: other computers may run it, and its tag numbers the next one.
-func (*Release) Prune(context.Context, Build) error { return nil }
+// Prune removes the drafts of older versions whose upload broke off and was not repeated because b came next. It keeps every release: other computers may run it, and its tag numbers the next one.
+func (t *Release) Prune(ctx context.Context, b Build) error {
+	return t.removeDrafts(ctx, func(tag string) bool {
+		return backendrelease.Version(tag) != "" && backendrelease.Newer(b.Version, strings.TrimPrefix(tag, "v"))
+	})
+}
+
+// removeDrafts removes what interrupted uploads of rollouts left behind for the tags that match. It never touches a release, or a draft that something else made.
+func (t *Release) removeDrafts(ctx context.Context, match func(tag string) bool) error {
+	var failed error
+	for old, err := range t.client.Repositories.ListReleasesIter(ctx, t.owner, t.repo, &github.ListOptions{PerPage: 100}) {
+		if err != nil {
+			return errors.Join(failed, err)
+		}
+		if old.Draft && strings.HasPrefix(old.GetBody(), releaseMark) && match(old.TagName) {
+			failed = errors.Join(failed, t.remove(ctx, old))
+		}
+	}
+	return failed
+}
 
 // publish returns the release of b and creates it as a prerelease when it is not there.
 func (t *Release) publish(ctx context.Context, b Build) (*github.RepositoryRelease, error) {
@@ -116,16 +134,8 @@ func (t *Release) publish(ctx context.Context, b Build) (*github.RepositoryRelea
 	case resp == nil || resp.StatusCode != http.StatusNotFound:
 		return nil, err
 	}
-	for old, err := range t.client.Repositories.ListReleasesIter(ctx, t.owner, t.repo, &github.ListOptions{PerPage: 100}) {
-		if err != nil {
-			return nil, err
-		}
-		// What an interrupted upload left behind.
-		if old.Draft && old.TagName == b.releaseTag() && strings.HasPrefix(old.GetBody(), releaseMark) {
-			if err := t.remove(ctx, old); err != nil {
-				return nil, err
-			}
-		}
+	if err := t.removeDrafts(ctx, func(tag string) bool { return tag == b.releaseTag() }); err != nil {
+		return nil, err
 	}
 
 	dir, err := os.MkdirTemp(filepath.Dir(b.Binaries[hostPlatform].Path), ".carried-")
