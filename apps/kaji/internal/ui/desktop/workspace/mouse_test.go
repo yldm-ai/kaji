@@ -27,8 +27,8 @@ func click(app *nsgotest.App, at string, button core.MouseButton) {
 func menuItems(app *nsgotest.App, prefix string) []string {
 	var ids []string
 	for _, v := range app.Query("role:menuitem") {
-		if strings.HasPrefix(v.TestID, prefix) {
-			ids = append(ids, v.TestID)
+		if strings.HasPrefix(v.Props.TestID, prefix) {
+			ids = append(ids, v.Props.TestID)
 		}
 	}
 	return ids
