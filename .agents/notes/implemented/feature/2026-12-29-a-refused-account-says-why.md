@@ -42,4 +42,4 @@ The daemon names the reason and the app says it in the user's language.
 
 ## Verification
 
-`TestSignInErrors`, `TestIsRefusedError` and `TestRefusedAccountNamesItsReason` cover the wording, `TestVerifyProvider` the answer of the connection test and `TestAddProviderAccount` the account without a folder. `TestKajiAgentSetup`, `TestKajiAgentAccount` and `TestKajiSignInCheck` show the three in the settings.
+`TestSignInErrors`, `TestIsRefusedError` and `TestRefusedAccountNamesItsReason` cover the wording, `TestVerifyProvider` the answer of the connection test and `TestAddProviderAccount` the account without a folder. `TestKajiAgentSetup`, `TestAgentAccount` and `TestKajiSignInCheck` show the three in the settings.
