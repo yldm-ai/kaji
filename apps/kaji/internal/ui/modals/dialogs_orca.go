@@ -47,15 +47,18 @@ func responsiveBodyStyle(cx *core.Scope, gap core.Points, desktopMin, desktopMax
 	}
 }
 
+// clampedDesktopDialogStyle is maxWidth where the window has room for it. A closed dialog follows no window and keeps its last width, with which it fades out.
 func clampedDesktopDialogStyle(cx *core.Scope, open func() bool, maxWidth core.Points) func() core.Style {
+	var last core.Points
 	width := core.NewMemo(cx, func() core.Points {
 		if open != nil && !open() {
-			return 0
+			return last
 		}
+		last = 0
 		if w := cx.Env().Window().Width; w > 0 && w >= theme.CompactBreakpoint {
-			return min(maxWidth, w-40)
+			last = min(maxWidth, w-40)
 		}
-		return 0
+		return last
 	})
 	return func() core.Style {
 		if w := width.Get(); w > 0 {

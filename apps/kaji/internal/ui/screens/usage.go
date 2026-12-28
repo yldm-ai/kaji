@@ -44,20 +44,23 @@ func RefreshUsage(app *state.AppState) {
 
 func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
 	tab := app.Resources.UsageTab
+	// A closed dialog follows no window and keeps its last size, with which it fades out.
+	var lastWidth core.Points
+	lastMaxH := core.Points(240)
 	dialogWidth := core.NewMemo(cx, func() core.Points {
-		if !app.UsageOpen.Get() {
-			return 0
+		if app.UsageOpen.Get() {
+			lastWidth = 0
+			if w := cx.Env().Window().Width; w > 0 {
+				lastWidth = min(820, w-40)
+			}
 		}
-		if w := cx.Env().Window().Width; w > 0 {
-			return min(820, w-40)
-		}
-		return 0
+		return lastWidth
 	})
 	scrollMaxH := core.NewMemo(cx, func() core.Points {
-		if !app.UsageOpen.Get() {
-			return 240
+		if app.UsageOpen.Get() {
+			lastMaxH = max(240, cx.Env().Window().Height-240)
 		}
-		return max(240, cx.Env().Window().Height-240)
+		return lastMaxH
 	})
 	return motion.Dialog{
 		TestID:       "usage-modal",
