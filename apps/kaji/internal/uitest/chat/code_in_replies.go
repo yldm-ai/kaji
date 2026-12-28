@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// CodeInReplies copies the table of a reply, opens its table and its diagram large, and reads a document with front matter.
+// CodeInReplies copies the table of a reply, opens its table and its diagram large, opens the address it has in code, and reads a document with front matter.
 func CodeInReplies(t *testing.T) {
 	t.Run("desktop", func(t *testing.T) {
 		app, d := fixture.StartTestApp(t, 1280, 900)
@@ -46,6 +47,8 @@ func CodeInReplies(t *testing.T) {
 		app.Key("escape")
 		app.WaitForGone("id:picture-viewer", 3*time.Second)
 
+		app.Press("id:assistant-message >> text:http://192.0.2.20:8788")
+		app.WaitUntil(3*time.Second, func() bool { return slices.Contains(app.OpenedURLs, "http://192.0.2.20:8788") })
 		app.Press("id:assistant-message >> text:the guide")
 		app.WaitFor("id:document-properties >> text:Harbor guide", 5*time.Second)
 		app.Settle()
@@ -60,6 +63,8 @@ func CodeInReplies(t *testing.T) {
 		app.WaitFor("id:assistant-message >> id:table-expand", 10*time.Second)
 		app.Settle()
 		app.Screenshot("code-in-replies/phone")
+		app.Press("id:assistant-message >> text:http://192.0.2.20:8788")
+		app.WaitUntil(3*time.Second, func() bool { return slices.Contains(app.OpenedURLs, "http://192.0.2.20:8788") })
 		app.Press("id:assistant-message >> id:diagram-expand")
 		app.WaitFor("id:picture-viewer", 5*time.Second)
 		app.Settle()
@@ -78,7 +83,7 @@ func CodeInReplies(t *testing.T) {
 	})
 }
 
-// codedConversation makes a conversation whose reply has code, a table, a diagram and a link to a document with front matter. It returns its workspace.
+// codedConversation makes a conversation whose reply has code, an address in code, a table, a diagram and a link to a document with front matter. It returns its workspace.
 func codedConversation(t *testing.T, cl *client.Client) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -98,7 +103,7 @@ func codedConversation(t *testing.T, cl *client.Client) string {
 		t.Fatal(err)
 	}
 	// The demo agent puts the prompt between asterisks, so it ends with text rather than with a fence they would leave open.
-	prompt := "As [the guide](guide.md) says:\n\n```go\n// Wait returns how long a ferry waits at the pier.\nfunc Wait(load int) time.Duration {\n\treturn time.Duration(load) * time.Minute\n}\n```\n\n| Port | Load | Pier | Last arrival | Next departure |\n| --- | --- | --- | --- | --- |\n| Oslo | 12 | North | 08:15 | 09:00 |\n| Bergen | 7 | South | 08:40 | 09:20 |\n\n```mermaid\nflowchart LR\n  Arrive --> Unload --> Load --> Leave\n```\n\nEvery ferry does so."
+	prompt := "As [the guide](guide.md) says, live at `http://192.0.2.20:8788`:\n\n```go\n// Wait returns how long a ferry waits at the pier.\nfunc Wait(load int) time.Duration {\n\treturn time.Duration(load) * time.Minute\n}\n```\n\n| Port | Load | Pier | Last arrival | Next departure |\n| --- | --- | --- | --- | --- |\n| Oslo | 12 | North | 08:15 | 09:00 |\n| Bergen | 7 | South | 08:40 | 09:20 |\n\n```mermaid\nflowchart LR\n  Arrive --> Unload --> Load --> Leave\n```\n\nEvery ferry does so."
 	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: "Ferry times", InitialSession: &protocol.SessionConfig{Provider: "demo", Title: "Ferry times"}, InitialPrompt: prompt})
 	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
