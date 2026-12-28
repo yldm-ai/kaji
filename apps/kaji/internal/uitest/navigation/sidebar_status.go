@@ -40,7 +40,7 @@ func sidebarStatus(t *testing.T, studio bool) {
 		return protocol.Workspace{}
 	}
 
-	// 1. In Kaji Studio the command key lives inside the search box with the list options, in Kaji Desktop the search is in the title bar and the list has a filter of its own. Its title folds the recent sessions, and only New workspace sits beside it.
+	// 1. In Kaji Studio the command key lives inside the search box with the list options, in Kaji Desktop the search is in the title bar and the list has a filter of its own. Its title folds the recent sessions, and only New workspace, and in Kaji Desktop the way back to the overview, sit beside it.
 	search, commands := "id:workbench-command", "id:workbench-command"
 	if studio {
 		search, commands = "id:sidebar-search", "id:sidebar-commands"
@@ -57,7 +57,7 @@ func sidebarStatus(t *testing.T, studio bool) {
 		}
 	}
 	for _, b := range app.Query("id:sidebar-header >> role:button") {
-		if !slices.Contains([]string{"Search", "Command Center", "Sessions", "Group and filter", "New workspace"}, b.Props.Label) {
+		if !slices.Contains([]string{"Search", "Command Center", "Sessions", "Group and filter", "New workspace", "Back to the overview"}, b.Props.Label) {
 			t.Fatalf("the sidebar header has a button %q", b.Props.Label)
 		}
 	}

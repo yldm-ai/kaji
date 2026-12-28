@@ -342,6 +342,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.ArenaLauncherOpen.Set(true)
 		case id == "action:open-fleet":
 			app.ActiveNav.Set(state.NavFleet)
+		case id == "nav:pulls":
+			app.ActiveNav.Set(state.NavPulls)
 		case id == "action:new-bot":
 			app.Bots.OpenNewBot("templates")
 		case id == "nav:bots":
@@ -1156,6 +1158,9 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "nav:projects", Label: locales.NavProjects(cx), Group: navGroup, Icon: lucide.FolderGit2()},
 		base.CommandItem{ID: "nav:bots", Label: locales.BotsSectionTitle(cx), Keywords: kwNavBots, Group: navGroup, Icon: lucide.Bot()},
 	)
+	if app.Workbench() {
+		out = append(out, base.CommandItem{ID: "nav:pulls", Label: locales.PullsTitle(cx), Group: navGroup, Icon: lucide.GitPullRequest()})
+	}
 	if app.OffersStudio() {
 		out = append(out, base.CommandItem{ID: "nav:studio", Label: locales.NavStudio(cx), Group: navGroup, Icon: lucide.Gamepad2()})
 	}

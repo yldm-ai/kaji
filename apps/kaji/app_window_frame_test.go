@@ -92,7 +92,7 @@ func TestKajiDefaultLanguage(t *testing.T) {
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.Settle()
 	app.Screenshot("window/default-language")
-	app.WaitFor("id:workbench-navigation >> label:ホーム", 3*time.Second)
+	app.WaitFor("id:sidebar-overview >> label:メインチャット", 3*time.Second)
 }
 
 func TestKajiSavedLanguage(t *testing.T) {

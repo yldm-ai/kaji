@@ -10757,3 +10757,145 @@ writingLink:
   message: "Link"
 sidebarFewer:
   message: "Show fewer"
+pullsTitle:
+  message: "Pull Requests"
+pullsMergeableCount:
+  message: "{count, plural, one {# ready to merge} other {# ready to merge}}"
+pullsConflictCount:
+  message: "{count, plural, one {# conflict} other {# conflicts}}"
+pullsStaleCount:
+  message: "{count, plural, one {# stale} other {# stale}}"
+pullsTotalCount:
+  message: "{count, plural, one {# in total} other {# in total}}"
+pullsFilterAll:
+  message: "All"
+pullsFilterMergeable:
+  message: "Mergeable"
+pullsFilterConflict:
+  message: "Conflict"
+pullsFilterStale:
+  message: "Stale"
+pullsRefresh:
+  message: "Read pull requests again"
+pullsSearch:
+  message: "Search pull requests"
+pullsLoading:
+  message: "Reading pull requests…"
+pullsEmpty:
+  message: "No open pull requests"
+pullsEmptyDetail:
+  message: "Open pull requests of the projects on this computer show here."
+pullsNoMatch:
+  message: "No pull request matches these filters"
+pullsNotConnected:
+  message: "Not connected to this computer"
+pullsReadFailed:
+  message: "{project} could not be read"
+pullsCapped:
+  message: "Only the newest 30 pull requests of each repository are listed."
+pullsChoose:
+  message: "Choose a pull request to read it"
+pullsDraft:
+  message: "Draft"
+pullsReviewRequired:
+  message: "Review required"
+pullsNoReview:
+  message: "Not reviewed yet"
+pullsReviewRounds:
+  message: "{count, plural, one {{forge} review · round #} other {{forge} review · round #}}"
+pullsShowDescription:
+  message: "Show the whole description"
+pullsHideDescription:
+  message: "Show less"
+pullsNoDescription:
+  message: "No description"
+pullsFiles:
+  message: "{count, plural, one {# file} other {# files}}"
+pullsSessionWaits:
+  message: "This session waits for your decision"
+pullsChecksNone:
+  message: "No CI checks"
+pullsChecksPassed:
+  message: "{count, plural, one {CI passed · # check} other {CI passed · # checks}}"
+pullsChecksRunning:
+  message: "CI running · {done}/{total} passed"
+pullsChecksFailed:
+  message: "CI failed · {failed}/{total} failed"
+pullsExpand:
+  message: "Expand"
+pullsCollapse:
+  message: "Collapse"
+pullsRequestChanges:
+  message: "Request changes…"
+pullsReviewAgain:
+  message: "Review again"
+pullsMore:
+  message: "More…"
+pullsOpenOn:
+  message: "Open on {forge}"
+pullsCopyLink:
+  message: "Copy link"
+pullsLinkCopied:
+  message: "Link copied"
+pullsBlockClosed:
+  message: "This pull request is no longer open"
+pullsBlockDraft:
+  message: "Still a draft"
+pullsBlockConflict:
+  message: "Conflicts with {base}"
+pullsBlockChanges:
+  message: "Changes were requested"
+pullsBlockReview:
+  message: "Needs an approving review"
+pullsBlockChecks:
+  message: "CI checks failed"
+pullsBlockBehind:
+  message: "Behind {base}: update the branch first"
+pullsBlockForge:
+  message: "{forge} does not allow the merge yet"
+pullsBlockUnknown:
+  message: "{forge} still works out whether it merges"
+pullsMergeTitle:
+  message: "Merge {ref}?"
+pullsMergeText:
+  message: "“{title}” goes into {base} ({method})."
+pullsMergePending:
+  message: "{count, plural, one {# CI check has not finished.} other {# CI checks have not finished.}}"
+pullsMerged:
+  message: "#{number} is merged"
+pullsRequestTitle:
+  message: "Request changes on {ref}"
+pullsRequestHint:
+  message: "What has to change?"
+pullsRequestSend:
+  message: "Request changes"
+pullsRequestDetail:
+  message: "The review is posted on {forge} under your account."
+pullsApproveTitle:
+  message: "Approve {ref}?"
+pullsReviewStarted:
+  message: "The review has started"
+pullsReviewTask:
+  message: "Review pull request #{number} “{title}”: {url}\nCheck correctness, regressions and missing tests, and report what you find. Do not merge it."
+overviewMainChat:
+  message: "Main chat"
+overviewToDecide:
+  message: "{count, plural, one {# to decide} other {# to decide}}"
+overviewDecisions:
+  message: "Decisions for you"
+overviewRunning:
+  message: "Running"
+overviewMachines:
+  message: "Machines"
+overviewRunningCount:
+  message: "{count, plural, one {# running} other {# running}}"
+overviewOther:
+  message: "Other"
+overviewAllTasks:
+  message: "All tasks"
+overviewBack:
+  message: "Back to the overview"
+overviewQueued:
+  message: "{count, plural, one {Queued #} other {Queued #}}"
+overviewShowAll:
+  message: "{count, plural, one {# more} other {# more}}"

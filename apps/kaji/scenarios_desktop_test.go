@@ -66,6 +66,9 @@ func TestKajiDesktopLeavesTerminal(t *testing.T) { workbench.LeavesTerminal(t) }
 func TestKajiDesktopTerminalsStay(t *testing.T)  { workbench.TerminalsStay(t) }
 func TestKajiDesktopReviewKeys(t *testing.T)     { workbench.ReviewKeepsItsKeys(t) }
 func TestKajiDesktopLight(t *testing.T)          { workbench.Light(t) }
+func TestKajiDesktopPullRequests(t *testing.T)   { workbench.PullRequests(t) }
+func TestKajiDesktopOverview(t *testing.T)       { workbench.Overview(t) }
+func TestKajiDesktopPullsNarrow(t *testing.T)    { workbench.PullRequestsNarrow(t) }
 func TestKajiChatBesideTools(t *testing.T)       { workbench.ChatBesideTools(t) }
 
 func TestKajiDesktopStartProfile(t *testing.T) { workbench.StartProfile(t) }

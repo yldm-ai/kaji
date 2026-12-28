@@ -302,6 +302,12 @@ type PullRequestInfo struct {
 	Forge string `json:"forge,omitempty"`
 	// ProjectPath is the owner/name (or GitLab group/subgroup/name) path that owns the change request number.
 	ProjectPath string `json:"projectPath,omitempty"`
+	// ReviewDecision is the forge's verdict over all reviews: "approved", "changes_requested" or "review_required"; empty where no review is asked for and from forges and daemons that do not say.
+	ReviewDecision string `json:"reviewDecision,omitempty"`
+	// Additions, Deletions and ChangedFiles are the size of the change, all 0 from forges and daemons that do not say.
+	Additions    int `json:"additions,omitempty"`
+	Deletions    int `json:"deletions,omitempty"`
+	ChangedFiles int `json:"changedFiles,omitempty"`
 }
 
 // FileEntry describes a file or directory inside a workspace.

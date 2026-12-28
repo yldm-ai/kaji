@@ -12,7 +12,7 @@ import (
 
 var (
 	checkoutStatusFastDecode = reflect.TypeOf(protocol.CheckoutStatus{}).NumField() == 24 &&
-		reflect.TypeOf(protocol.PullRequestInfo{}).NumField() == 18 &&
+		reflect.TypeOf(protocol.PullRequestInfo{}).NumField() == 22 &&
 		reflect.TypeOf(protocol.CICheck{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.ForgeInfo{}).NumField() == 6
 	checkoutStatusEventFastDecode = reflect.TypeOf(protocol.CheckoutStatusEvent{}).NumField() == 2 && checkoutStatusFastDecode
@@ -535,6 +535,30 @@ func scanFastPullRequestInfo(b []byte, i int, arena *strArena) (*protocol.PullRe
 				return nil, i, false
 			}
 			pr.ProjectPath, i = arena.copyJSON(val), n
+		case "reviewDecision":
+			val, n, ok := scanFastJSONString(b, i)
+			if !ok {
+				return nil, i, false
+			}
+			pr.ReviewDecision, i = arena.copyJSON(val), n
+		case "additions":
+			v, n, ok := parseFastInt(b, i)
+			if !ok {
+				return nil, i, false
+			}
+			pr.Additions, i = v, n
+		case "deletions":
+			v, n, ok := parseFastInt(b, i)
+			if !ok {
+				return nil, i, false
+			}
+			pr.Deletions, i = v, n
+		case "changedFiles":
+			v, n, ok := parseFastInt(b, i)
+			if !ok {
+				return nil, i, false
+			}
+			pr.ChangedFiles, i = v, n
 		default:
 			return nil, i, false
 		}
