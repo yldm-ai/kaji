@@ -11,10 +11,11 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/go-vgo/robotgo/darwin"
+	"golang.org/x/sync/errgroup"
 )
 
 const (
-	// windowsReadTime bounds the list: an app that hangs answers no question, and the apps after it are listed as a whole.
+	// windowsReadTime bounds the list: an app that hangs lets every question run out.
 	windowsReadTime = 4 * time.Second
 	// regularApp is the activation policy of an app that is in the Dock.
 	regularApp = 0
@@ -126,44 +127,58 @@ func (*macBackend) Windows() ([]Window, error) {
 	if !loadWindows() {
 		return nil, errNoWindows
 	}
-	var out []Window
-	until := time.Now().Add(windowsReadTime)
+	var pids []int
+	var front int
 	pooled(func() {
-		_, _, front := darwin.GetActiveApp()
-		for _, pid := range windowOwners(front) {
-			app, ok := appOf(pid)
-			if !ok {
-				continue
-			}
-			whole := Window{ID: macWindowID(pid, wholeApp, ""), App: app.Name, Front: pid == front}
-			el := ax.app(int32(pid))
-			if el == 0 || time.Now().After(until) {
-				out = append(out, whole)
-				continue
-			}
-			ax.timeout(el, axTimeout)
-			var focused uintptr
-			if pid == front {
-				ax.get(el, ax.focused, &focused)
-			}
-			found := 0
-			eachWindow(el, func(w macWindow) {
-				title := w.text(axw.title)
-				at, _ := w.bounds()
-				out = append(out, Window{ID: macWindowID(pid, found, title), App: app.Name, Title: title, Bounds: at,
-					Front: focused != 0 && ax.equal(uintptr(w), focused), Minimized: w.is(axw.minimized)})
-				found++
-			})
-			if focused != 0 {
-				ax.release(focused)
-			}
-			ax.release(el)
-			if found == 0 {
-				out = append(out, whole)
-			}
-		}
+		_, _, front = darwin.GetActiveApp()
+		pids = windowOwners(front)
 	})
-	return out, nil
+	until := time.Now().Add(windowsReadTime)
+	// Side by side, so that one that hangs holds up no other.
+	lists := make([][]Window, len(pids))
+	var asked errgroup.Group
+	asked.SetLimit(8)
+	for i, pid := range pids {
+		asked.Go(func() error {
+			pooled(func() { lists[i] = appWindows(pid, pid == front, until) })
+			return nil
+		})
+	}
+	_ = asked.Wait()
+	return slices.Concat(lists...), nil
+}
+
+// appWindows are the windows of the app pid from front to back, or the app as a whole when it names none.
+func appWindows(pid int, front bool, until time.Time) []Window {
+	app, ok := appOf(pid)
+	if !ok {
+		return nil
+	}
+	whole := []Window{{ID: macWindowID(pid, wholeApp, ""), App: app.Name, Front: front}}
+	el := ax.app(int32(pid))
+	if el == 0 || time.Now().After(until) {
+		return whole
+	}
+	defer ax.release(el)
+	ax.timeout(el, axTimeout)
+	var focused uintptr
+	if front && ax.get(el, ax.focused, &focused) == 0 && focused != 0 {
+		defer ax.release(focused)
+	}
+	var out []Window
+	eachWindow(el, func(w macWindow) {
+		if time.Now().After(until) {
+			return
+		}
+		title := w.text(axw.title)
+		at, _ := w.bounds()
+		out = append(out, Window{ID: macWindowID(pid, len(out), title), App: app.Name, Title: title, Bounds: at,
+			Front: focused != 0 && ax.equal(uintptr(w), focused), Minimized: w.is(axw.minimized)})
+	})
+	if len(out) == 0 {
+		return whole
+	}
+	return out
 }
 
 // windowOwners are the processes with windows: the one in front, the ones on screen from front to back, then the apps of the Dock whose windows are minimized, hidden or on another desktop.
