@@ -19,6 +19,7 @@ import (
 	_ "github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 //go:embed nsgo.yaml
@@ -53,6 +54,9 @@ func Root(cx *core.Scope) core.Node {
 var developmentRevision string
 
 func main() {
+	if sshtunnel.AnswerSSH() {
+		return
+	}
 	if developmentRevision != "" && len(os.Args) == 2 && os.Args[1] == "--kaji-development-probe" {
 		if os.Getenv("KAJI_DESKTOP_PROBE") == "1" && (core.App().ID != "dev.yldm.kaji" || core.App().Name != "Kaji") {
 			fmt.Fprint(os.Stderr, "unexpected desktop application identity")

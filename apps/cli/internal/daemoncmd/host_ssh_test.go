@@ -64,3 +64,76 @@ func TestHostInstallReplacesANewerHostOnlyWhenAsked(t *testing.T) {
 		}
 	}
 }
+
+// newHostSSH stands in for the ssh client and a host that this computer has never seen and that lets it in with a password alone.
+const newHostSSH = `#!/bin/sh
+case "$*" in
+  "-G "*) exit 0 ;;
+  *StrictHostKeyChecking=ask*)
+    "$SSH_ASKPASS" "The authenticity of host 'new-box (10.0.0.8)' can't be established.
+ED25519 key fingerprint is SHA256:newkey.
+Are you sure you want to continue connecting (yes/no/[fingerprint])? " > "$HOME/said"
+    [ "$(cat "$HOME/said")" != SHA256:newkey ] || { touch "$HOME/known"; echo "Permission denied (password)." >&2; exit 255; }
+    echo "Host key verification failed." >&2; exit 255 ;;
+  *PubkeyAuthentication=no*)
+    "$SSH_ASKPASS" "dev@new-box's password: " > "$HOME/said"
+    [ "$(cat "$HOME/said")" != "correct horse" ] || { touch "$HOME/in"; exit 0; }
+    echo "dev@new-box: Permission denied (password)." >&2; exit 255 ;;
+esac
+exit 1
+`
+
+type scriptedPerson struct {
+	trust     bool
+	passwords []string
+	asked     []string
+}
+
+func (p *scriptedPerson) trusts(key sshtunnel.HostKey) bool {
+	p.asked = append(p.asked, key.Fingerprint)
+	return p.trust
+}
+
+func (p *scriptedPerson) password(host string) (string, error) {
+	p.asked = append(p.asked, host)
+	next := p.passwords[0]
+	p.passwords = p.passwords[1:]
+	return next, nil
+}
+
+func TestHostInstallAsksAboutANewHost(t *testing.T) {
+	bin, home := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(newHostSSH), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HOME", home)
+	has := func(name string) bool {
+		_, err := os.Stat(filepath.Join(home, name))
+		return err == nil
+	}
+	runs := 0
+	install := func() error {
+		runs++
+		switch {
+		case !has("known"):
+			return &sshtunnel.BootstrapError{Code: sshtunnel.ErrHostKeyUnverified}
+		case !has("in"):
+			return &sshtunnel.BootstrapError{Code: sshtunnel.ErrAuthFailed}
+		}
+		return nil
+	}
+	target := sshtunnel.Target{Host: "dev@new-box"}
+	var be *sshtunnel.BootstrapError
+	if err := letIn(t.Context(), target, &scriptedPerson{}, install); !errors.As(err, &be) || be.Code != sshtunnel.ErrHostKeyUnverified || has("known") {
+		t.Fatalf("a key that is not trusted: %v", err)
+	}
+	if err := letIn(t.Context(), target, &scriptedPerson{trust: true, passwords: []string{""}}, install); !errors.As(err, &be) || be.Code != sshtunnel.ErrAuthFailed {
+		t.Fatalf("no password: %v", err)
+	}
+	runs = 0
+	person := &scriptedPerson{passwords: []string{"wrong", "correct horse"}}
+	if err := letIn(t.Context(), target, person, install); err != nil || runs != 2 || len(person.asked) != 2 {
+		t.Fatalf("with the password: %v after %d runs, asked %q", err, runs, person.asked)
+	}
+}

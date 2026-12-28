@@ -13,6 +13,14 @@ func startSSHProxy(sshtunnel.Target) (sshProxy, error) {
 	return nil, errors.New("SSH hosts need the desktop app")
 }
 
+func unknownSSHHostKey(context.Context, sshtunnel.Target, sshtunnel.HostKey) (sshtunnel.HostKey, error) {
+	return sshtunnel.HostKey{}, &sshtunnel.BootstrapError{Code: sshtunnel.ErrBootstrapUnsupported}
+}
+
+func signInSSHOnce(context.Context, sshtunnel.Target, string) error {
+	return &sshtunnel.BootstrapError{Code: sshtunnel.ErrBootstrapUnsupported}
+}
+
 // SSHHostsSupported reports whether this build can reach hosts over SSH (it runs the system ssh client).
 func SSHHostsSupported() bool { return false }
 

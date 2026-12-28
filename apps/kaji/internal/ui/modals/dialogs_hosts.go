@@ -55,6 +55,7 @@ func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort,
 					LabelFunc:   func() string { return locales.HostSSHPort(cx) },
 				}),
 			sshAdvancedFields(cx, app, daemonPort, daemonPassword),
+			sshHostKeyQuestion(cx, app),
 			sshJoinResult(cx, app),
 			sshSetupPanel(cx, app, core.Show{
 				When: func() bool { return app.SSHSetup.Join.Get().NeedsInstall() },

@@ -5,6 +5,7 @@ package daemoncmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -19,6 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
+	"golang.org/x/term"
 )
 
 // bootstrapTimeout bounds one SSH host setup, a download on a slow link included.
@@ -88,7 +90,7 @@ func runSSHBootstrap(t sshtunnel.Target, asService, force, downgrade bool) error
 	ctx, cancel := context.WithTimeout(ctx, bootstrapTimeout)
 	defer cancel()
 	jsonOut := cmdutil.OutputFormat() == cmdutil.FormatJSON
-	_, err = sshtunnel.Bootstrap(ctx, opts, func(ev sshtunnel.BootstrapEvent) {
+	onEvent := func(ev sshtunnel.BootstrapEvent) {
 		if jsonOut {
 			b, _ := json.Marshal(ev)
 			fmt.Println(string(b))
@@ -102,8 +104,93 @@ func runSSHBootstrap(t sshtunnel.Target, asService, force, downgrade bool) error
 		case "log":
 			fmt.Println("  " + ev.Message)
 		}
+	}
+	if cmdutil.StructuredOutput() || !term.IsTerminal(int(os.Stdin.Fd())) {
+		_, err = sshtunnel.Bootstrap(ctx, opts, onEvent)
+		return err
+	}
+	opts.Target = sshtunnel.AskingFirst(ctx, t)
+	return letIn(ctx, t, askAtTerminal{}, func() error {
+		_, err := sshtunnel.Bootstrap(ctx, opts, onEvent)
+		return err
 	})
-	return err
+}
+
+// sshAsker is the person who can let this computer in to a new host.
+type sshAsker interface {
+	trusts(key sshtunnel.HostKey) bool
+	password(host string) (string, error)
+}
+
+type askAtTerminal struct{}
+
+func (askAtTerminal) trusts(key sshtunnel.HostKey) bool {
+	fmt.Fprintf(os.Stderr, "This computer does not know %s yet. Compare its key before you trust it:\n  %s %s\n", key.Host, key.Type, key.Fingerprint)
+	return cmdutil.Confirm("Trust it?")
+}
+
+func (askAtTerminal) password(host string) (string, error) {
+	fmt.Fprintf(os.Stderr, "%s does not take a key of this computer. The SSH password installs one there; it is used once and not saved.\nSSH password (empty to give up): ", host)
+	b, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Fprintln(os.Stderr)
+	return string(b), err
+}
+
+// letIn runs work, and again after the person asked has trusted a key that it met or given the password of a host that did not let this computer in.
+func letIn(ctx context.Context, t sshtunnel.Target, person sshAsker, work func() error) error {
+	signedIn := false
+	for {
+		err := work()
+		var failed *sshtunnel.BootstrapError
+		if !errors.As(err, &failed) {
+			return err
+		}
+		switch {
+		case failed.Code == sshtunnel.ErrHostKeyUnverified:
+			key, asked := sshtunnel.UnknownHostKey(ctx, t, sshtunnel.HostKey{})
+			if asked != nil {
+				return asked
+			}
+			if key == (sshtunnel.HostKey{}) {
+				return err
+			}
+			for key != (sshtunnel.HostKey{}) {
+				if !person.trusts(key) {
+					return err
+				}
+				next, asked := sshtunnel.UnknownHostKey(ctx, t, key)
+				if asked != nil {
+					return asked
+				}
+				if next == key {
+					return err
+				}
+				key = next
+			}
+		case failed.Code == sshtunnel.ErrAuthFailed && !signedIn:
+			for !signedIn {
+				password, asked := person.password(t.Host)
+				if asked != nil {
+					return asked
+				}
+				if password == "" {
+					return err
+				}
+				asked = sshtunnel.SignInOnce(ctx, t, password)
+				var refused *sshtunnel.BootstrapError
+				if errors.As(asked, &refused) && refused.Code == sshtunnel.ErrAuthFailed {
+					fmt.Fprintln(os.Stderr, "Not accepted: "+refused.Detail)
+					continue
+				}
+				if asked != nil {
+					return asked
+				}
+				signedIn = true
+			}
+		default:
+			return err
+		}
+	}
 }
 
 // newHostInstallCmd installs or upgrades kaji on an SSH host and starts its daemon (Cindy installer.ts, Orca ssh-host-server-on-connect.ts).
