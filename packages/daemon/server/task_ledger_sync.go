@@ -495,7 +495,10 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest)
 	if err := req.Normalize(); err != nil {
 		return protocol.TaskRecord{}, err
 	}
-	set := func(r *protocol.TaskRecord, now time.Time) {
+	return l.edit(ctx, req.ID, req.ServerID, protocol.MsgTaskAcceptReq, func(id, serverID string) any {
+		req.ID, req.ServerID = id, serverID
+		return req
+	}, func(r *protocol.TaskRecord, now time.Time) error {
 		r.Acceptance = &protocol.TaskAcceptance{Status: req.Status, By: req.By, Note: req.Note, At: now}
 		typ := protocol.TaskEventAccepted
 		if req.Status == protocol.TaskRejected {
@@ -506,14 +509,40 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest)
 			detail += ": " + req.Note
 		}
 		r.AddEvent(protocol.TaskEvent{At: now, Type: typ, Detail: detail})
+		return nil
+	})
+}
+
+// archive puts away a task that ended without a session. The others are archived with theirs, which has the same record.
+func (l *taskLedger) archive(ctx context.Context, req protocol.TaskArchiveRequest) (protocol.TaskRecord, error) {
+	if req.ID = strings.TrimSpace(req.ID); req.ID == "" {
+		return protocol.TaskRecord{}, errors.New("a task ID is required")
 	}
-	if req.ServerID != "" {
-		if req.ServerID != l.serverID {
+	return l.edit(ctx, req.ID, req.ServerID, protocol.MsgTaskArchiveReq, func(id, serverID string) any {
+		return protocol.TaskArchiveRequest{ID: id, ServerID: serverID}
+	}, func(r *protocol.TaskRecord, now time.Time) error {
+		switch {
+		case r.Status == protocol.TaskArchived:
+			return nil
+		case r.SessionID != "":
+			return fmt.Errorf("the task has the session %s; archive that one", r.SessionID)
+		case !protocol.TaskStatusEnded(r.Status):
+			return fmt.Errorf("the task has not ended, it is %s", r.Status)
+		}
+		r.SetStatus(protocol.TaskArchived, protocol.TaskEventArchived, "", now)
+		return nil
+	})
+}
+
+// edit has the daemon that has the record named by id apply set to it, so that every copy gets the change. serverID is set when another daemon asks. msgType and request pass it on.
+func (l *taskLedger) edit(ctx context.Context, id, serverID, msgType string, request func(id, serverID string) any, set func(r *protocol.TaskRecord, now time.Time) error) (protocol.TaskRecord, error) {
+	if serverID != "" {
+		if serverID != l.serverID {
 			return protocol.TaskRecord{}, errors.New("the task belongs to another daemon")
 		}
-		return l.update(req.ID, set)
+		return l.update(id, set)
 	}
-	r, err := l.get(req.ID)
+	r, err := l.get(id)
 	if err != nil {
 		return r, err
 	}
@@ -525,7 +554,9 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest)
 	if i < 0 {
 		// Its host is no longer connected, so this copy is what is left of the task.
 		now := time.Now().UTC()
-		set(&r, now)
+		if err := set(&r, now); err != nil {
+			return r, err
+		}
 		r.UpdatedAt = now
 		return r, l.d.store.ReplaceTaskCopy(r)
 	}
@@ -533,10 +564,9 @@ func (l *taskLedger) accept(ctx context.Context, req protocol.TaskAcceptRequest)
 		return r, fmt.Errorf("the task belongs to %s, which is offline; try again once it is back", hosts[i].Name)
 	}
 	name, offline := r.HostName, r.HostOffline
-	req.ID, req.ServerID = r.ID, r.ServerID
 	ctx, cancel := context.WithTimeout(ctx, taskSyncTimeout)
 	defer cancel()
-	if err := l.d.conn.links.Call(ctx, r.ServerID, protocol.MsgTaskAcceptReq, req, &r); err != nil {
+	if err := l.d.conn.links.Call(ctx, r.ServerID, msgType, request(r.ID, r.ServerID), &r); err != nil {
 		return r, fmt.Errorf("%s: %w", name, err)
 	}
 	r.HostName, r.HostOffline = name, offline
@@ -553,7 +583,8 @@ func (d *Daemon) handleTaskRPC(ctx context.Context, client *wsClient, sm protoco
 	case err != nil:
 	case sm.Type == protocol.MsgTaskListReq && d.passToControl(ctx, client, sm, protocol.MsgTaskListResp),
 		sm.Type == protocol.MsgTaskGetReq && d.passToControl(ctx, client, sm, protocol.MsgTaskGetResp),
-		sm.Type == protocol.MsgTaskAcceptReq && d.passToControl(ctx, client, sm, protocol.MsgTaskAcceptResp):
+		sm.Type == protocol.MsgTaskAcceptReq && d.passToControl(ctx, client, sm, protocol.MsgTaskAcceptResp),
+		sm.Type == protocol.MsgTaskArchiveReq && d.passToControl(ctx, client, sm, protocol.MsgTaskArchiveResp):
 		return true
 	}
 	switch sm.Type {
@@ -578,6 +609,13 @@ func (d *Daemon) handleTaskRPC(ctx context.Context, client *wsClient, sm protoco
 			res, err = d.tasks.accept(ctx, req)
 		}
 		d.sendSessionReply(client, protocol.MsgTaskAcceptResp, sm.RequestID, res, err)
+	case protocol.MsgTaskArchiveReq:
+		var req protocol.TaskArchiveRequest
+		var res protocol.TaskRecord
+		if err = cmp.Or(err, json.Unmarshal(sm.Data, &req)); err == nil {
+			res, err = d.tasks.archive(ctx, req)
+		}
+		d.sendSessionReply(client, protocol.MsgTaskArchiveResp, sm.RequestID, res, err)
 	case protocol.MsgTaskSyncReq:
 		var req protocol.TaskSyncRequest
 		var res protocol.TaskSyncResponse
