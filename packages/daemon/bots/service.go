@@ -176,6 +176,9 @@ func (s *Service) Close() {
 	unsub := s.unsubSessions
 	s.unsubSessions = nil
 	s.mu.Unlock()
+	// A client may have asked for the primary bot a moment ago. Its folder and the settings are written before the host is gone, and no other is begun.
+	s.primaryMu.Lock()
+	s.primaryMu.Unlock()
 	if unsub != nil {
 		unsub()
 	}
@@ -457,6 +460,11 @@ func (s *Service) ensurePrimary() (protocol.Bot, error) {
 	defer s.primaryMu.Unlock()
 	if !s.botsEnabled() {
 		return protocol.Bot{}, errors.New("bots are disabled")
+	}
+	select {
+	case <-s.stopCh:
+		return protocol.Bot{}, errors.New("the host is closing")
+	default:
 	}
 	if id := s.primaryBotID(); id != "" {
 		return s.GetBot(id)

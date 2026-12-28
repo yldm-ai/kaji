@@ -6,6 +6,8 @@ Status: implemented
 
 Every new conversation goes to the primary bot, and the first client that connects has the daemon make that bot. It got the daemon's default provider, Claude Code, without a look at what the host has. On a computer without Claude Code each new task was therefore handed to an agent that is not there, on the phone as well. The first-run guide compared the agent the user chose with Home's configuration, which now followed the bot, so "Finish" stayed disabled for every other agent. A project with an agent of its own lost it to the bot in the same way, and the phone dropped an agent picked for a task when its new-conversation page opened again.
 
+The next save of any host setting then cleared the primary bot, because a client sends the settings as it read them before the host made the bot. The client that connected after that had a second bot named Kaji made.
+
 ## Decision
 
 - The daemon gives the primary bot the agent the host starts new work with: that of the session preferences while it is ready, else the first one that is ready and not the demo. Only without any it falls back to the configured default.
@@ -13,6 +15,8 @@ Every new conversation goes to the primary bot, and the first client that connec
 - The guide shows and checks the host's preference and no longer Home's configuration, so it can be finished also when the user has given the bot another agent.
 - The agent of a project goes before that of the primary bot, who still gets the conversation. A bot picked for the task in place of the primary one brings its own agent.
 - A new workspace whose request names an agent runs on it, with the bot as the recipient.
+- A workspace opened without a session shows the agent its first session runs on, that of the bot or of the project, instead of the one of the session looked at before.
+- Saving the settings leaves the primary bot alone, which has a request of its own.
 - The phone's page sets Home up for a bot only when the recipient changes, so an agent picked for the task stays.
 
 Whether an agent is ready is read from the ordinary status of the provider. Nothing here looks at sign-in by itself.
@@ -29,6 +33,6 @@ Whether an agent is ready is read from the ordinary status of the provider. Noth
 
 ## Verification
 
-- `packages/daemon/server/start_agent_test.go`: a host without Claude Code, an agent installed later, the guide, one session on another agent, and a bot with an agent of its own.
+- `packages/daemon/server/start_agent_test.go`: a host without Claude Code, an agent installed later, the guide, one session on another agent, a bot with an agent of its own, and settings saved from before the bot was made.
 - `apps/kaji/internal/state/home_dispatch_test.go`, `apps/kaji/internal/ui/mobile/pages/host_test.go`: the project's agent on Home and the picked agent on the phone.
-- Scenarios `TestKajiHomeSetsUpAnAgent`, `TestKajiFirstRun*`, `TestKajiProjectAgent` and `TestKajiMobileNewTask`.
+- Scenarios `TestKajiHomeSetsUpAnAgent`, `TestKajiFirstRun*`, `TestKajiProjectAgent`, `TestKajiNewSessionUnify` and `TestKajiMobileNewTask`.
