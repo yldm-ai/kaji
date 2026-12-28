@@ -72,6 +72,7 @@ func PermissionRules(t *testing.T) {
 	app.WaitFor("id:perm-allow-always-tool >> text:Always allow any Bash", 3*time.Second)
 	app.Settle()
 	app.Screenshot("permission-rules/card")
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-always")
 	app.WaitForGone("id:permission-card", 5*time.Second)
 	idle()
@@ -98,6 +99,7 @@ func PermissionRules(t *testing.T) {
 
 	send("Run shell verification with permission once more")
 	app.WaitFor("id:permission-card", 8*time.Second)
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-deny")
 	idle()
 }

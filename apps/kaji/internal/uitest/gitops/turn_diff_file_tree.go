@@ -4,6 +4,7 @@ package gitops
 
 import (
 	"context"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"os"
 	"path/filepath"
 	"testing"
@@ -53,6 +54,7 @@ func TurnDiffFileTree(t *testing.T) {
 	write("app.go", "package app\n\nfunc App() {}\n")
 	write("internal/feature/feature.go", "package feature\n\nfunc Feature() int { return 1 }\n")
 	write("internal/feature/feature_test.go", "package feature\n\nimport \"testing\"\n\nfunc TestFeature(t *testing.T) {}\n")
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
 	app.WaitFor("text:Analysis for", 8*time.Second)
 

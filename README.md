@@ -597,6 +597,7 @@ kaji-cli tasks list --status running,needs-input        # queued, running, needs
 kaji-cli tasks list --host studio --since 24h --json    # tasks of one host that changed in the last day
 kaji-cli tasks show <task-id>                           # one record with its history; a key or a session ID works too
 kaji-cli tasks accept <task-id> --by QA --note "..."    # or reject; without --by, the calling session or you
+kaji-cli tasks archive <task-id>...                     # put away tasks that ended without a session
 ```
 
 `control digest`, `control status` and the control page show the ledger too, without prompts, the text of questions and failures, and paths. For a pull request of Kaji's own repository the record names the first version with it that runs on the task's host. A host whose daemon is older than the ledger has no records until it is updated; `tasks list` names it.

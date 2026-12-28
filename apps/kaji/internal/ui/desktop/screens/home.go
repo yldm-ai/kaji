@@ -851,6 +851,11 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 		return r.HasCard && app.CardOffers(r.Card, verb)
 	}
 	offline := func() bool { return row().Offline }
+	// The list holds its rows in place under the pointer (HomeState.Freeze), but a row's next card takes the place of the one before, as does a form's next question.
+	guarded := state.GuardCard(cx, func() string {
+		c := row().Card
+		return c.Key + " " + strconv.Itoa(app.QuestionAnswerOf(c.DraftQuestion()).Active)
+	})
 	small := func(testID string, text func() string, variant ui.ButtonVariant, press func()) core.Node {
 		return motion.Action{TestID: testID, TextFunc: text, Variant: variant, Size: ui.SizeSmall, Disabled: offline, OnPress: press}
 	}
@@ -873,7 +878,7 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 							return locales.QuestionDecline(cx)
 						}
 						return locales.PermissionDeny(cx)
-					}, ui.ButtonOutline, func() { app.DenyCard(row().Card) })
+					}, ui.ButtonOutline, guarded(func() { app.DenyCard(row().Card) }))
 				},
 			},
 			core.Show{
@@ -881,24 +886,35 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 					return offers("approve") && (row().Card.Kind == state.SlotPermission || row().Card.Question.Kind == state.QuestionKindPlan)
 				},
 				Then: func(cx *core.Scope) core.Node {
-					return small("home-approve-"+key, func() string { return locales.AttentionApprove(cx) }, ui.ButtonPrimary, func() { app.ApproveCard(row().Card, false) })
+					return small("home-approve-"+key, func() string { return locales.AttentionApprove(cx) }, ui.ButtonPrimary, guarded(func() { app.ApproveCard(row().Card, false) }))
 				},
 			},
 			core.Show{
 				When: func() bool { return offers("approve_always") && !offline() },
 				Then: func(cx *core.Scope) core.Node {
 					open := core.NewSignal(cx, false)
+					// Another request can come while the menu is open. It answers the one it was opened for.
+					opened := ""
 					return motion.Menu{
-						TestID:       "home-more-" + key,
-						LabelFunc:    func() string { return locales.HomeMoreActions(cx) },
-						Open:         open.Get,
-						OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
+						TestID:    "home-more-" + key,
+						LabelFunc: func() string { return locales.HomeMoreActions(cx) },
+						Open:      open.Get,
+						OnOpenChange: func(o bool, _ base.Reason) {
+							if o {
+								opened = row().Card.Key
+							}
+							open.Set(o)
+						},
 						Face: motion.MenuFace{
 							Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 							Children: []core.Node{theme.Icon(lucide.Ellipsis, 14, colors.Muted)},
 						},
 						Children: []core.Node{
-							motion.MenuItem{TestID: "home-allow-always-" + key, TextFunc: func() string { return locales.PermissionAllowAlways(cx) }, OnSelect: func() { app.ApproveCard(row().Card, true) }},
+							motion.MenuItem{TestID: "home-allow-always-" + key, TextFunc: func() string { return locales.PermissionAllowAlways(cx) }, OnSelect: func() {
+								if c := row().Card; c.Key == opened {
+									app.ApproveCard(c, true)
+								}
+							}},
 						},
 					}
 				},
@@ -920,7 +936,7 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 						break
 					}
 					label := qs[active].Options[n-1].Label
-					out = append(out, small("home-option-"+key+"-"+strconv.Itoa(n), func() string { return strconv.Itoa(n) + " " + label }, ui.ButtonOutline, func() { app.PickCardOption(row().Card, n) }))
+					out = append(out, small("home-option-"+key+"-"+strconv.Itoa(n), func() string { return strconv.Itoa(n) + " " + label }, ui.ButtonOutline, guarded(func() { app.PickCardOption(row().Card, n) })))
 				}
 				return out
 			}),
@@ -1148,8 +1164,15 @@ func homeReply(cx *core.Scope, app *state.AppState, row func() state.HomeRow) co
 		r := row()
 		return r.HasCard && r.Card.Kind == state.SlotPermission
 	}
+	reason := app.NewRequestReason(cx, func() (state.SlotCard, bool) { return row().Card, denies() })
+	write := func(v string) {
+		if strings.TrimSpace(v) != "" && strings.TrimSpace(text.GetUntracked()) == "" {
+			reason.Begin()
+		}
+		text.Set(v)
+	}
 	send := func() {
-		if h.Reply(text.GetUntracked()) {
+		if h.Reply(text.GetUntracked(), core.Untracked(cx, func() bool { return denies() && reason.Denies(row().Card.Key) })) {
 			text.Set("")
 			h.FocusList.Set(true)
 		}
@@ -1170,7 +1193,7 @@ func homeReply(cx *core.Scope, app *state.AppState, row func() state.HomeRow) co
 					return locales.HomeReplyPlaceholder(cx)
 				},
 				LabelFunc: func() string { return locales.HomeReply(cx) },
-				OnChange:  text.Set,
+				OnChange:  write,
 				OnSubmit:  func(string) { send() },
 				Style:     core.Style{FlexGrow: 1},
 			},

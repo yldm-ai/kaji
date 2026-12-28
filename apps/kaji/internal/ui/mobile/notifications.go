@@ -54,7 +54,7 @@ func notificationsPage(cx *core.Scope, app *state.AppState) core.Node {
 		list.OnRefresh = p.reload
 		return core.View{TestID: "notifications-page", Style: phone.Fill, Children: []core.Node{
 			phone.PageHeader(cx, func() string { return locales.SettingsNotifications(cx) }, phone.Back(cx, app), nil),
-			list,
+			phone.UnderBar(cx, list),
 			p.addSheet(), p.removeSheet(),
 		}}
 	})

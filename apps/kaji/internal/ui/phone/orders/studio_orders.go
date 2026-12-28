@@ -358,7 +358,7 @@ func ordersList(cx *core.Scope, p OrdersPage, leave func()) core.Node {
 	rows.OnRefresh, rows.Refreshing = refresh, refreshing.Get
 	return core.View{Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.PhWorkOrders(cx) }, leave, phone.IconButton{TestID: "studio-new-order", Icon: lucide.SquarePen, Tint: colors.Text, Label: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.NewOrder}),
-		core.Show{When: func() bool { return total() > 0 }, Then: func(*core.Scope) core.Node { return rows }, Else: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { return total() > 0 }, Then: func(cx *core.Scope) core.Node { return phone.UnderBar(cx, rows) }, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: game.Ready.Get, Then: func(cx *core.Scope) core.Node {
 				return core.View{TestID: "studio-orders-empty", Style: phone.Fill, Children: []core.Node{phone.EmptyList(cx, lucide.ClipboardList, func() string { return locales.StudioEmpty(cx) },
 					phone.Button{TestID: "studio-first-order", Text: add, Disabled: func() bool { return !phone.Online(app) }, OnPress: p.NewOrder})}}

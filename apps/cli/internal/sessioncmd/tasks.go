@@ -5,6 +5,7 @@ package sessioncmd
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,7 +26,7 @@ func NewTasksCmd() *cobra.Command {
 		Short: "Look up every task given out on any connected host",
 		Long:  "Every daemon keeps a record of each task that was given to one of its sessions, and copies the records of its connected hosts (kaji hub). The records stay after a session is archived or deleted, a daemon restarts or a host goes away.",
 	}
-	cmd.AddCommand(newTasksListCmd(), newTasksShowCmd(), newTasksCheckCmd("accept", protocol.TaskAccepted, "Record that a task passed its acceptance check"), newTasksCheckCmd("reject", protocol.TaskRejected, "Record that a task did not pass its acceptance check"))
+	cmd.AddCommand(newTasksListCmd(), newTasksShowCmd(), newTasksCheckCmd("accept", protocol.TaskAccepted, "Record that a task passed its acceptance check"), newTasksCheckCmd("reject", protocol.TaskRejected, "Record that a task did not pass its acceptance check"), newTasksArchiveCmd())
 	return cmd
 }
 
@@ -187,6 +188,38 @@ func newTasksCheckCmd(name, status, short string) *cobra.Command {
 	cmd.Flags().StringVar(&by, "by", "", "Who did the check (default: the calling session, else the user of this computer)")
 	cmd.Flags().StringVar(&note, "note", "", "What was checked or found")
 	return cmd
+}
+
+func newTasksArchiveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "archive ID...",
+		Short: "Put away tasks that ended without a session, such as those that no host had room for",
+		Long:  "Put away tasks that ended without a session, such as those that no host had room for. They leave the inbox of the control center, and the ledger keeps their records. A task with a session is archived with it (kaji session archive). The host of the task has to be online, unless it is no longer connected at all.",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return withTaskLedger(func(ctx context.Context, cl *client.Client) error {
+				var done []protocol.TaskRecord
+				var ids []string
+				var failed error
+				for _, id := range args {
+					t, err := cl.ArchiveTask(ctx, id)
+					if err != nil {
+						failed = errors.Join(failed, fmt.Errorf("%s: %w", id, err))
+						continue
+					}
+					done, ids = append(done, t), append(ids, t.ID)
+				}
+				if len(done) > 0 {
+					cmdutil.PrintOutputIDs(done, ids, func() {
+						for _, t := range done {
+							fmt.Printf("Archived %s %s\n", t.ID, cmdutil.PlainText(t.Title))
+						}
+					})
+				}
+				return failed
+			})
+		},
+	}
 }
 
 // warnTaskHosts names the hosts whose records may be missing. The offline ones share a line without their errors: kaji host ls says why a link is down, and a "deadline exceeded" for each reads as if the command itself had failed.

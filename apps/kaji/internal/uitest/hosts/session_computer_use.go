@@ -4,6 +4,7 @@ package hosts
 
 import (
 	"context"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"net/http"
 	"strings"
 	"testing"
@@ -169,6 +170,7 @@ func SessionAsksForAnApp(t *testing.T) {
 	ui.Advance(time.Second)
 	ui.Settle()
 	ui.Screenshot("computer-app-card")
+	ui.Advance(state.CardGuard)
 	ui.Press("id:perm-allow-always")
 	select {
 	case ok := <-clicked:

@@ -721,6 +721,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgTaskListReq,
 		protocol.MsgTaskGetReq,
 		protocol.MsgTaskAcceptReq,
+		protocol.MsgTaskArchiveReq,
 		protocol.MsgTaskSyncReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {

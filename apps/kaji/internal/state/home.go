@@ -746,6 +746,9 @@ type HomeState struct {
 	// selected is the key of the selected row; selIndex where it was, so a row that leaves passes the selection to the one after it.
 	selected *core.Signal[string]
 	selIndex int
+	// keyed is the key of the card a key last answered, and keyedAt when that was or a key last met the next card too early.
+	keyed   string
+	keyedAt time.Time
 	// expanded holds the sections and rows the user toggled from their default (HomeSectionCollapsed, HomeView).
 	expanded *core.Signal[[]string]
 	// Marked holds the workspaces marked with x, which Done and Snooze act on together.
@@ -1262,6 +1265,8 @@ func (h *HomeState) Select(key string) {
 		}
 	}
 	h.selected.Set(key)
+	// The user went to this row, so a key is about it at once.
+	h.keyedAt = time.Time{}
 }
 
 // Move selects the row delta places away, and reports whether there was one.
@@ -1308,20 +1313,35 @@ func (h *HomeState) OpenRow(r HomeRow) {
 
 // Approve allows the selected row's permission, for the rest of the session when always, or sends its question's answer or approves its plan, without opening the workspace; a remote host's session hears it through that host (routeToRemote).
 func (h *HomeState) Approve(always bool) bool {
-	r, ok := h.selectedUntracked()
-	return ok && r.Answers() && h.app.ApproveCard(r.Card, always)
+	return h.answer(func(c SlotCard) bool { return h.app.ApproveCard(c, always) })
 }
 
 // Deny denies the selected row's permission, declines its question or sends its plan back.
 func (h *HomeState) Deny() bool {
-	r, ok := h.selectedUntracked()
-	return ok && r.Answers() && h.app.DenyCard(r.Card)
+	return h.answer(h.app.DenyCard)
 }
 
 // Option picks option n of the selected row's question.
 func (h *HomeState) Option(n int) bool {
+	return h.answer(func(c SlotCard) bool { return h.app.PickCardOption(c, n) })
+}
+
+// answer has a key answer the selected row's card. The card that takes the place of one just answered needs a moment of its own first, so that a key pressed twice or held down does not answer it unread.
+func (h *HomeState) answer(act func(SlotCard) bool) bool {
 	r, ok := h.selectedUntracked()
-	return ok && r.Answers() && h.app.PickCardOption(r.Card, n)
+	if !ok || !r.Answers() {
+		return false
+	}
+	now := h.app.Scope.Now()
+	if r.Card.Key != h.keyed && now.Sub(h.keyedAt) < CardGuard {
+		h.keyedAt = now
+		return true
+	}
+	if !act(r.Card) {
+		return false
+	}
+	h.keyed, h.keyedAt = r.Card.Key, now
+	return true
 }
 
 // Answers reports whether row r answers in place: it waits on a card, on a host the app reaches.
@@ -1401,16 +1421,19 @@ func (h *HomeState) ToggleMark() bool {
 // IsMarked reports whether workspace wsID is marked (tracked).
 func (h *HomeState) IsMarked(wsID string) bool { return slices.Contains(h.Marked.Get(), wsID) }
 
-// Reply answers the selected row: text sent while it waits on a permission denies it with text as the reason, else text goes to the row's session as a message. A remote host's row takes only the denial (RepliesTo).
-func (h *HomeState) Reply(text string) bool {
+// Reply answers the selected row: with reason, text denies the permission it waits on, else text goes to the row's session as a message. A remote host's row takes only the denial (RepliesTo).
+func (h *HomeState) Reply(text string, reason bool) bool {
 	app := h.app
 	text = strings.TrimSpace(text)
 	r, ok := h.selectedUntracked()
 	if !ok || text == "" || r.Session.ID == "" || !r.RepliesTo() {
 		return false
 	}
-	if r.HasCard && r.Card.Kind == SlotPermission {
+	if reason && r.HasCard && r.Card.Kind == SlotPermission {
 		return app.DecidePermission(r.Card, protocol.PermissionDeny, text)
+	}
+	if r.HostID != "" {
+		return false
 	}
 	sessionID := r.Session.ID
 	go app.sendSessionMessage(sessionID, text, nil, newClientMessageID(), func(err error) {

@@ -104,6 +104,7 @@ func PaletteRedesign(t *testing.T) {
 	fixture.ExpireToasts(app)
 	app.Settle()
 	app.Screenshot("palette/after-slot-keys")
+	app.Advance(time.Second)
 	app.Key("d")
 	app.WaitForGone("id:command-center-palette", 3*time.Second)
 	app.WaitForGone("id:attention-slot >> id:permission-card", 5*time.Second)

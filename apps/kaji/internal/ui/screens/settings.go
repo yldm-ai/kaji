@@ -828,15 +828,8 @@ func appVersion(cx *core.Scope, app *state.AppState) string {
 	if rev := app.LocalRevision(); rev != "" {
 		return locales.SettingsVersionDevelopment(cx, rev[:min(10, len(rev))])
 	}
-	info := core.App()
-	v := info.Version
-	if v == "" {
-		v = "—"
-	}
-	if info.Build != "" && info.Build != info.Version {
-		v += " (" + info.Build + ")"
-	}
-	if info.Development {
+	v := cmp.Or(state.AppVersion(), "—")
+	if core.App().Development {
 		return locales.SettingsVersionDevelopment(cx, v)
 	}
 	return v

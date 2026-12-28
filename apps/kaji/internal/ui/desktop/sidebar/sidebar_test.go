@@ -444,6 +444,8 @@ func TestDesktopSessionActions(t *testing.T) {
 func TestDesktopChooseProjectDraft(t *testing.T) {
 	projects, rows, sessions := seedSidebarBenchData(3, 1)
 	rows[1].ProjectID = rows[0].ProjectID
+	sessions[0].Title = "Update release notes"
+	sessions[1].Title = "Review checkout"
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
@@ -456,6 +458,25 @@ func TestDesktopChooseProjectDraft(t *testing.T) {
 		st.ActiveNav.Set(state.NavWorkspace)
 		return dragdrop.Area{Children: []core.Node{View{App: st}}}
 	}, nsgotest.Size(360, 820), nsgotest.Idiom(core.IdiomDesktop))
+	app.Settle()
+	app.Press("id:project-sessions-proj-00")
+	app.Settle()
+	app.Find("id:project-thread-se-0000-0")
+	if app.Exists("id:project-thread-se-0002-0") {
+		t.Fatal("unrelated checkout in project")
+	}
+	app.Screenshot("sidebar/threads")
+	app.Press("id:project-thread-se-0001-0")
+	app.Settle()
+	app.Post(func() {
+		if st.SelectedSessionID.GetUntracked() != sessions[1].ID {
+			t.Error("project did not open session")
+		}
+		st.SelectedWorkspaceID.Set(rows[2].ID)
+		st.SelectedSessionID.Set(sessions[2].ID)
+	})
+	app.Settle()
+	app.Press("id:project-sessions-proj-00")
 	app.Settle()
 	app.Press("id:project-compose-proj-00")
 	app.Settle()

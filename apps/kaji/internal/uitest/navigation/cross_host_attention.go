@@ -170,6 +170,7 @@ func CrossHostAttention(t *testing.T) {
 	app.WaitFor("id:home-approve-"+remoteKey, 5*time.Second)
 
 	// 3. Approve on the row resolves the permission on the build server, through the laptop daemon's link.
+	app.Advance(state.CardGuard)
 	app.Press("id:home-approve-" + remoteKey)
 	app.WaitUntil(10*time.Second, func() bool {
 		return len(fixture.SessionAttention(t, s.remoteCli, s.deploy.Session.ID).PendingPermissions) == 0

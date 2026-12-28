@@ -66,6 +66,11 @@ type AttentionSlotState struct {
 	Open *core.Signal[bool]
 	// aside are the keys of the questions the user put aside, which show as one line until they are taken up again.
 	aside *core.Signal[map[string]bool]
+	// reason is whether the message box's text is the reason to deny the card on show.
+	reason *RequestReason
+	// shown is the key of the card on show, and freshAt when it came there without the user asking for it or a key last met it too early.
+	shown   string
+	freshAt time.Time
 	// stopNext stops the timer that ends the offer.
 	stopNext func() bool
 }
@@ -207,6 +212,13 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 			held = c.Key
 		}
 		sl.held.Set(held)
+		if c.Key != sl.shown {
+			sl.shown, sl.freshAt = c.Key, s.Scope.Now()
+		}
+	})
+	sl.reason = s.NewDraftReason(cx, func() (SlotCard, bool) {
+		c, _, ok := sl.Current()
+		return c, ok
 	})
 	// The slot offers the next workspace when its last card goes, and stops offering it when another workspace opens or a card arrives.
 	prevWS, prevCount := "", 0
@@ -547,12 +559,25 @@ func (sl *AttentionSlotState) Step(delta int) bool {
 	}
 	_, i, _ := sl.currentUntracked()
 	i = ((i+delta)%len(cards) + len(cards)) % len(cards)
-	sl.current.Set(cards[i].Key)
+	sl.Show(cards[i].Key)
 	return true
 }
 
-// Show shows the card with key.
-func (sl *AttentionSlotState) Show(key string) { sl.current.Set(key) }
+// Show shows the card with key, which takes keys at once, as the user asked for it.
+func (sl *AttentionSlotState) Show(key string) {
+	sl.shown, sl.freshAt = key, time.Time{}
+	sl.current.Set(key)
+}
+
+// unread reports whether the card on show came too recently for a key to be about it. Such a key starts the wait again, so that one held down answers nothing more.
+func (sl *AttentionSlotState) unread() bool {
+	now := sl.app.Scope.Now()
+	if now.Sub(sl.freshAt) >= CardGuard {
+		return false
+	}
+	sl.freshAt = now
+	return true
+}
 
 // PutAside folds question card key to one line, so that the user can read on, write and answer later, or takes it up again. The session goes on waiting.
 func (sl *AttentionSlotState) PutAside(key string, aside bool) {
@@ -580,7 +605,7 @@ func (sl *AttentionSlotState) TakeUp() bool {
 
 // Approve allows the permission on show, for the rest of the session when always, or sends the question's answer or approves the plan. It reports whether the card took it.
 func (sl *AttentionSlotState) Approve(always bool) bool {
-	if sl.TakeUp() {
+	if sl.unread() || sl.TakeUp() {
 		return true
 	}
 	c, _, ok := sl.currentUntracked()
@@ -589,7 +614,7 @@ func (sl *AttentionSlotState) Approve(always bool) bool {
 
 // Deny denies the permission on show, declines the question or sends the plan back for revision. It reports whether the card took it.
 func (sl *AttentionSlotState) Deny() bool {
-	if sl.TakeUp() {
+	if sl.unread() || sl.TakeUp() {
 		return true
 	}
 	c, _, ok := sl.currentUntracked()
@@ -598,7 +623,7 @@ func (sl *AttentionSlotState) Deny() bool {
 
 // Option picks option n (from 1) of the question on show (AppState.PickQuestionDigit). It reports whether the card had that option.
 func (sl *AttentionSlotState) Option(n int) bool {
-	if sl.TakeUp() {
+	if sl.unread() || sl.TakeUp() {
 		return true
 	}
 	c, _, ok := sl.currentUntracked()
@@ -689,17 +714,17 @@ func (s *AppState) CardOffers(c SlotCard, verb string) bool {
 	return i < len(c.Question.Questions) && len(n) == 1 && n[0] >= '1' && int(n[0]-'0') <= len(c.Question.Questions[i].Options)
 }
 
-// DeniesOnSend reports whether sending the composer's text denies the permission on show with the text as the reason (tracked).
+// DeniesOnSend reports whether text written into the empty composer now is the reason to deny the permission on show (tracked).
 func (sl *AttentionSlotState) DeniesOnSend() bool {
 	c, _, ok := sl.Current()
 	return ok && c.Kind == SlotPermission && c.HostID == "" && c.Session.ID == sl.app.SelectedSessionID.Get()
 }
 
-// DenyWithReason denies the permission on show with text as the reason and clears the composer, when a permission is on show and text is no slash command. It reports whether it did, else the composer sends text as a prompt.
+// DenyWithReason denies the permission on show with text as the reason and clears the composer, when the user began text with that permission in view (RequestReason) and it is no slash command. It reports whether it did, else the composer sends text as a prompt.
 func (sl *AttentionSlotState) DenyWithReason(text string) bool {
 	text = strings.TrimSpace(text)
 	c, _, ok := sl.currentUntracked()
-	if !ok || c.Kind != SlotPermission || c.HostID != "" || c.Session.ID != sl.app.SelectedSessionID.GetUntracked() || text == "" || strings.HasPrefix(text, "/") {
+	if !ok || c.Kind != SlotPermission || c.HostID != "" || c.Session.ID != sl.app.SelectedSessionID.GetUntracked() || text == "" || strings.HasPrefix(text, "/") || !core.Untracked(sl.app.Scope, func() bool { return sl.reason.Denies(c.Key) }) {
 		return false
 	}
 	// A stale decision must never fall through to sending the reason as a prompt.

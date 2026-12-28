@@ -19,11 +19,7 @@ func (s *AppState) ReportProblem() {
 
 // ProblemURL is the page of a new issue about this app. It names versions and platforms only: no host, account, folder or conversation.
 func (s *AppState) ProblemURL() string {
-	info := core.App()
-	app := info.Name + " " + info.Version
-	if info.Build != "" && info.Build != info.Version {
-		app += " (" + info.Build + ")"
-	}
+	app := core.App().Name + " " + AppVersion()
 	if rev := s.LocalRevision(); rev != "" {
 		app += " " + rev[:min(10, len(rev))]
 	}

@@ -255,6 +255,7 @@ func KajiAgentSetup(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("kaji-agent/permission")
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
 	app.WaitFor("text:The notes file is in place.", 15*time.Second)
 	if _, err := os.Stat(filepath.Join(workDir, "notes.txt")); err != nil {

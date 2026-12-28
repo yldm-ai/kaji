@@ -209,6 +209,14 @@ func (s *AppState) UpdateComposerDraft(v string) {
 	if s.Chat.takeSuppressedPaste(v) {
 		return
 	}
+	if strings.TrimSpace(v) != "" {
+		s.beginDraft()
+	}
+	s.editDraft(v)
+}
+
+// editDraft is UpdateComposerDraft for text the user began earlier.
+func (s *AppState) editDraft(v string) {
 	v = s.Prompts.takeMention(v)
 	v = s.rewriteSessionLinks(s.ComposerDraft.GetUntracked(), v)
 	s.ComposerDraft.Set(v)

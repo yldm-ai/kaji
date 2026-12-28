@@ -126,7 +126,7 @@ func (t *phoneThread) floating(cx *core.Scope, id string, icon phone.Icon, label
 	return base.Button{TestID: id, LabelFunc: label, OnPress: func(core.PressEvent) { press() },
 		Style: core.Style{Direction: core.Row, Gap: 6, MinWidth: core.Pt(phone.Target), Height: core.Pt(phone.Target), CornerRadius: phone.Target / 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 		StyleFunc: func() core.Style {
-			s := phone.Pressed(cx)().Merge(core.Style{Background: t.colors.Surface2(), BorderWidth: 1, BorderColor: t.colors.Line()})
+			s := phone.Pressed(cx)().Merge(phone.GlassStyle(cx, t.colors))
 			if text != nil && text() != "" {
 				s.Padding = core.Edges{Left: 12, Right: 16}
 			}

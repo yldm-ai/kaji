@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -31,8 +32,22 @@ func TestProjectMatchesTheDesktop(t *testing.T) {
 	if phone.ID != "ai.yldm.kaji" || desktop.ID != "dev.yldm.kaji" {
 		t.Errorf("the phone's ID is %s and the desktop's %s, which their updates cannot follow", phone.ID, desktop.ID)
 	}
-	if desktop.Version == "" || phone.Version != desktop.Version || phone.Name != desktop.Name || !slices.Equal(phone.URLSchemes, []string{"kaji"}) || !slices.Contains(desktop.URLSchemes, "kaji") {
+	if phone.Name != desktop.Name || !slices.Equal(phone.URLSchemes, []string{"kaji"}) || !slices.Contains(desktop.URLSchemes, "kaji") {
 		t.Errorf("mobile/nsgo.yaml has %+v, nsgo.yaml %+v", phone, desktop)
+	}
+
+	var listing struct {
+		AppStore struct{ Version string } `yaml:"app_store"`
+	}
+	data, err := os.ReadFile("store/listing.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(data, &listing); err != nil {
+		t.Fatal(err)
+	}
+	if phone.Version == "" || strings.Count(phone.Version, ".") != 2 || listing.AppStore.Version != phone.Version {
+		t.Errorf("nsgo.yaml has version %q and store/listing.yaml %q, want the same three numbers", phone.Version, listing.AppStore.Version)
 	}
 
 	// NSGo ships the resources beside each project and follows no link out of it, so the sounds of the notifications are here twice.

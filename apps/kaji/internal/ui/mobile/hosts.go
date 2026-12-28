@@ -55,7 +55,7 @@ func hostsTab(cx *core.Scope, app *state.AppState) core.Node {
 		list.OnRefresh = app.Nodes.Refresh
 		list = phone.KeepOffset(cx, list)
 		return core.View{TestID: "hosts-surface", Style: phone.Fill, Children: []core.Node{
-			phone.TabHeader(cx, app, func() string { return locales.SettingsHosts(cx) }), list,
+			phone.TabHeader(cx, app, func() string { return locales.SettingsHosts(cx) }), phone.UnderBar(cx, list, phone.Barred(app)),
 		}}
 	})
 }

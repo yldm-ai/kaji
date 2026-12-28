@@ -21,7 +21,7 @@ func TestManyAttachmentsKeepTheirPlace(t *testing.T) {
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 				s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 				return dragdrop.Area{Children: []core.Node{ComposerDock(cx, s, nil, func() bool { return true }, func() bool { return true }, nil)}}
-			}, nsgotest.Size(width, 700), nsgotest.Idiom(core.IdiomDesktop))
+			}, nsgotest.Size(width, 700), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
 			app.Post(func() { s.SelectedSessionID.Set("se-1") })
 			attach := func(n int) {
 				files := make([]protocol.SessionAttachment, n)

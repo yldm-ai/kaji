@@ -150,9 +150,9 @@ func sessionResults(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]
 }
 
 type shortcutSession struct {
-	id, title, workspace, bucket string
-	updated                      time.Time
-	qualify                      bool
+	id, title, workspace, workspaceID, bucket string
+	updated                                   time.Time
+	qualify                                   bool
 }
 
 func (s shortcutSession) caption() string {
@@ -185,7 +185,7 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 		if title == "" {
 			continue
 		}
-		row := shortcutSession{id: s.ID, title: title, workspace: name, bucket: protocol.SessionStateBucket(*s), updated: s.UpdatedAt}
+		row := shortcutSession{id: s.ID, title: title, workspace: name, workspaceID: s.WorkspaceID, bucket: protocol.SessionStateBucket(*s), updated: s.UpdatedAt}
 		if index, ok := first[title]; !ok {
 			first[title] = len(rows)
 		} else if rows[index].qualify || rows[index].workspace != name {
@@ -198,7 +198,7 @@ func shortcutSessions(sections []state.SidebarSection, sessions []protocol.Sessi
 	return rows
 }
 
-func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]sessionPin], sections func() []state.SidebarSection, searching func() bool, now func() time.Time, dismiss func()) core.Node {
+func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]sessionPin], rows func() []shortcutSession, searching func() bool, now func() time.Time, dismiss func()) core.Node {
 	if !app.Workbench() {
 		return core.Group{}
 	}
@@ -206,14 +206,6 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 		return !searching() && !app.ShowArchived.Get() && !app.Shell.SectionCollapsed("sessions:all")
 	}, Then: func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		rows := core.NewMemoFunc(cx, func() []shortcutSession {
-			// Keep the targets still while the user walks the list. A new host or filter still invalidates the set of eligible workspaces.
-			app.ActiveHostID.Get()
-			if app.Shell.SidebarFrozen.Get() != nil {
-				return shortcutSessions(sections(), app.Sessions.GetUntracked())
-			}
-			return shortcutSessions(sections(), app.Sessions.Get())
-		}, slices.Equal)
 		pinned := core.NewMemoFunc(cx, func() map[string]bool {
 			host := app.ActiveHostID.Get()
 			ids := make(map[string]bool)
@@ -230,7 +222,7 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 			items := core.NewMemoFunc(cx, func() []shortcutSession {
 				var out []shortcutSession
 				ids := pinned.Get()
-				for _, s := range rows.Get() {
+				for _, s := range rows() {
 					if shortcutGroup(s.bucket, ids[s.id]) == key {
 						out = append(out, s)
 					}
@@ -257,7 +249,7 @@ func sessionShortcuts(cx *core.Scope, app *state.AppState, pins *core.Persisted[
 					core.Show{When: func() bool { return !collapsed() }, Then: func(cx *core.Scope) core.Node {
 						return core.Group{
 							core.Each(func() []shortcutSession { list := items.Get(); return list[:min(limit.Get(), len(list))] }, func(row shortcutSession) string { return row.id }, func(cx *core.Scope, item func() shortcutSession, _ func() int) core.Node {
-								return shortcutRow(cx, app, pins, item, now, dismiss)
+								return shortcutRow(cx, app, pins, item, now, dismiss, "sidebar-quick-", "sidebar-actions-")
 							}),
 							core.Show{When: func() bool { return len(items.Get()) > limit.Get() }, Then: func(cx *core.Scope) core.Node {
 								label := func() string { return locales.HomeShowMore(cx, min(8, max(0, len(items.Get())-limit.Get()))) }
@@ -332,13 +324,13 @@ func sessionActions(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]
 	}
 }
 
-func shortcutRow(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]sessionPin], item func() shortcutSession, now func() time.Time, dismiss func()) core.Node {
+func shortcutRow(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]sessionPin], item func() shortcutSession, now func() time.Time, dismiss func(), rowID, menuID string) core.Node {
 	colors := ui.ColorsOf(cx)
 	id := item().id
 	active := func() bool { return app.ActiveNav.Get() == state.NavWorkspace && app.SelectedSessionID.Get() == id }
 	name := func() string { return protocol.WorkspaceSessionTitle(item().workspace, item().title) }
 	hovered, open := core.NewSignal(cx, false), core.NewSignal(cx, false)
-	row := motion.Button{TestID: "sidebar-quick-" + id, LabelFunc: name, Tooltip: core.Text{ContentFunc: name}, Selected: active,
+	row := motion.Button{TestID: rowID + id, LabelFunc: name, Tooltip: core.Text{ContentFunc: name}, Selected: active,
 		OnPress: func(core.PressEvent) {
 			if session := app.Session(id); session == nil || session.Archived {
 				return
@@ -372,7 +364,7 @@ func shortcutRow(cx *core.Scope, app *state.AppState, pins *core.Persisted[[]ses
 			core.View{Style: core.Style{Width: core.Pt(32), FlexShrink: core.NoShrink, AlignItems: core.AlignCenter}, Children: []core.Node{
 				core.Show{When: func() bool { return hovered.Get() || open.Get() || active() }, Then: func(cx *core.Scope) core.Node {
 					return motion.Menu{
-						TestID: "sidebar-actions-" + id, LabelFunc: func() string { return locales.NavMore(cx) },
+						TestID: menuID + id, LabelFunc: func() string { return locales.NavMore(cx) },
 						Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 						Face:     motion.MenuFace{Style: core.Style{Height: core.Pt(24), Width: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Ellipsis, 15, colors.Muted)}},
 						Children: sessionActions(cx, app, pins, id),
