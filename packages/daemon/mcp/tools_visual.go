@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -63,17 +64,17 @@ func (s *Server) registerVisualTools(c *catalog) {
 	})
 }
 
-// writeVisualPage stores a visual's page in the workspace's visuals directory, which ignores itself in git so visuals never show up as changes.
+// writeVisualPage stores a visual's page in the workspace's visuals directory, which ignores itself in git so visuals never show up as changes. The directory may be a link within the workspace, but not one that leads out of it.
 func writeVisualPage(root, id string, page []byte) error {
-	dir := filepath.Join(root, filepath.FromSlash(protocol.VisualsDir))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, err := realpath.MakeIn(root, filepath.FromSlash(protocol.VisualsDir), 0o755)
+	if err != nil {
 		return err
 	}
-	ignore := filepath.Join(dir, ".gitignore")
-	if _, err := os.Stat(ignore); errors.Is(err, os.ErrNotExist) {
-		if err := os.WriteFile(ignore, []byte("*\n"), 0o644); err != nil {
+	defer dir.Close()
+	if _, err := dir.Lstat(".gitignore"); errors.Is(err, os.ErrNotExist) {
+		if err := dir.WriteFile(".gitignore", []byte("*\n"), 0o644); err != nil {
 			return err
 		}
 	}
-	return os.WriteFile(filepath.Join(dir, id+".html"), page, 0o644)
+	return dir.WriteFile(id+".html", page, 0o644)
 }

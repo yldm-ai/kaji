@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/internal/move"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -273,10 +274,10 @@ func (s *Service) WriteBytes(root, rel string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		return err
+	if filepath.Dir(full) == filepath.Join(base, filepath.FromSlash(protocol.AttachmentUploadDir)) {
+		return writeUpload(base, filepath.Base(full), data)
 	}
-	if err := ignoreUploads(base, filepath.Dir(full)); err != nil {
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return err
 	}
 	info, err := os.Stat(full)
@@ -298,21 +299,48 @@ func (s *Service) WriteBytes(root, rel string, data []byte) error {
 	return replaceFile(full, data, info.Mode().Perm(), nil)
 }
 
-// ignoreUploads keeps attachments out of git when dir is root's upload directory: they are no part of the project, so they must not be committed with its changes nor make its worktree count as changed. The rule lives in the directory itself, which leaves the project's own ignore files alone.
-func ignoreUploads(root, dir string) error {
-	uploads, err := resolveSafe(root, protocol.AttachmentUploadDir)
-	if err != nil || dir != uploads {
+// writeUpload writes the attachment name into the upload directory of the workspace at root. Nobody chose that directory when they attached a file, so unlike a path that somebody names it must not lead out of the workspace by a link.
+//
+// The directory keeps itself out of git: attachments are no part of the project, so they must not be committed with its changes nor make its worktree count as changed. The rule lives in the directory itself, which leaves the project's own ignore files alone.
+//
+// Note: see .agents/notes/implemented/bug-fix/2026-12-28-links-out-of-bot-folders.md.
+func writeUpload(root, name string, data []byte) error {
+	uploads := filepath.FromSlash(protocol.AttachmentUploadDir)
+	dir, err := realpath.MakeIn(root, uploads, 0o755)
+	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, ".gitignore"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if errors.Is(err, fs.ErrExist) {
-		return nil
+	defer dir.Close()
+	rule, err := dir.OpenFile(".gitignore", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err == nil {
+		_, err = rule.WriteString("*\n")
+		err = errors.Join(err, rule.Close())
+	}
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	folder, name, err := realpath.OpenIn(filepath.Join(root, uploads, name), root)
+	if err != nil {
+		return err
+	}
+	defer folder.Close()
+	info, err := folder.Stat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return folder.WriteFile(name, data, 0o644)
 	}
 	if err != nil {
 		return err
 	}
-	_, err = f.WriteString("*\n")
-	return errors.Join(err, f.Close())
+	if !info.Mode().IsRegular() {
+		return errors.New("requested path is not a file")
+	}
+	// Replacing a file takes no permission to write to it, which its owner may have withheld.
+	f, err := folder.OpenFile(name, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_ = f.Close()
+	return realpath.ReplaceFile(folder, name, data, info.Mode().Perm())
 }
 
 // ReadBytes reads raw file bytes within root (up to 16 MiB).
