@@ -925,6 +925,10 @@ func selectionBar(cx *core.Scope, app *state.AppState, order func() []string) co
 				LabelFunc: func() string { return locales.ShellSelectAll(cx) },
 				OnPress:   func() { sh.SelectAllWorkspaces(core.Untracked(cx, order)) },
 			},
+			sidebar.SelectionMenu(cx, app, motion.MenuFace{
+				Style:    core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6, FlexShrink: core.NoShrink},
+				Children: []core.Node{theme.Icon(lucide.Ellipsis, 15, colors.Muted)},
+			}),
 			motion.IconButton{
 				TestID:    "btn-selection-archive",
 				Icon:      lucide.Archive,

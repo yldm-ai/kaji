@@ -27,11 +27,13 @@ func botPhonePage(cx *core.Scope, app *state.AppState, bot func() protocol.Bot, 
 	tab := func(t state.BotTab, page func(*core.Scope) core.Node) core.Node {
 		return core.Show{When: func() bool { return app.Bots.ActiveTab.Get() == t }, Then: page}
 	}
+	// What is typed stays while another tab shows.
+	soul, memory := screens.BotMemoryDrafts(cx, func() *protocol.BotMemorySnapshot { return app.Bots.MemoryOf(bot().ID) })
 	return core.View{Style: phone.Fill, Children: []core.Node{
 		botPhoneTabs(cx, app, bot),
 		tab(state.BotTabHome, func(cx *core.Scope) core.Node { return botPhoneHome(cx, app, bot, confirms) }),
 		tab(state.BotTabItems, func(cx *core.Scope) core.Node { return botPhoneItems(cx, app) }),
-		tab(state.BotTabMemory, func(cx *core.Scope) core.Node { return botPhoneMemory(cx, app, bot) }),
+		tab(state.BotTabMemory, func(cx *core.Scope) core.Node { return botPhoneMemory(cx, app, bot, soul, memory) }),
 		tab(state.BotTabAccess, func(cx *core.Scope) core.Node { return botPhoneAccess(cx, app) }),
 		botWorkerSheet(cx, app, confirms.Worker),
 	}}
@@ -39,7 +41,7 @@ func botPhonePage(cx *core.Scope, app *state.AppState, bot func() protocol.Bot, 
 
 // botPhoneHome is a bot's conversation over the field that writes to it. What waits for an answer comes last, next to the field.
 func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.Bot, confirms screens.BotsConfirms) core.Node {
-	draft := core.NewSignal(cx, "")
+	draft := screens.BotChatDraft(cx, app, core.Untracked(cx, selected).ID)
 	messages := core.NewMemoFunc(cx, func() []botLine {
 		if confirms.NewChat.Get() {
 			return nil
@@ -58,13 +60,10 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 	sheet := newBotItemSheet(cx)
 	app.ReturnUnsent(cx, func() string { return state.UnsentToBot(selected().ID) }, draft, func(u state.Unsent) { confirms.NewChat.Set(u.NewChat) })
 
-	// The conversation follows its newest message, as a chat does.
-	end := &core.Ref{}
+	follow := &botFollow{}
 	cx.Effect(func() {
 		busy := botSessionBusy(session())
-		if len(messages.Get())+len(request())+len(needsYou.Get()) > 0 || busy {
-			cx.Post(func() { end.ScrollToEnd(false) })
-		}
+		follow.changed(cx, len(messages.Get())+len(request())+len(needsYou.Get()) > 0 || busy)
 	})
 	off := func() bool { return !phone.Online(app) || strings.TrimSpace(draft.Get()) == "" }
 	send := func() {
@@ -72,6 +71,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 		if text == "" || core.Untracked(cx, off) {
 			return
 		}
+		follow.away = false
 		app.Bots.ChatWithOptions(core.Untracked(cx, selected).ID, text, confirms.NewChat.GetUntracked())
 		confirms.NewChat.Set(false)
 		draft.Set("")
@@ -130,12 +130,45 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 			return core.View{TestID: "bot-home-permissions", Style: core.Style{Gap: 10, Padding: core.Edges{Top: 14, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{sessionCard(app, "bot-home-perm", request)}}
 		}},
 	)
-	list.Ref = end
 	return core.Group{
-		list,
+		follow.list(list),
 		botItemSheetOf(cx, app, sheet, app.Bots.Items.Get, "bot-item-"),
 		phone.Composer{TestID: "bot-chat-input", SendID: "bot-chat-send-btn", Value: draft.Get, OnChange: draft.Set, OnSend: send, Placeholder: func() string { return locales.PhoneMessage(cx, selected().Name) }, SendLabel: func() string { return locales.BotsSendChat(cx) }, Disabled: func() bool { return !phone.Online(app) }},
 	}
+}
+
+// botFollow keeps a conversation at its newest message, as a chat does, until the reader scrolls up in it.
+type botFollow struct {
+	end  core.Ref
+	away bool
+	last core.Points
+}
+
+func (f *botFollow) list(s core.Scroll) core.Scroll {
+	s.Ref = &f.end
+	s.OnScroll = func(e core.ScrollEvent) {
+		switch {
+		case e.Offset.Y+e.Size.Height >= e.ContentSize.Height-2:
+			f.away = false
+		case e.Offset.Y < f.last-1:
+			f.away = true
+		}
+		f.last = e.Offset.Y
+	}
+	return s
+}
+
+// changed goes to the end of a conversation that has something new, or starts over with an empty one.
+func (f *botFollow) changed(cx *core.Scope, some bool) {
+	if !some {
+		f.away = false
+		return
+	}
+	cx.Post(func() {
+		if !f.away {
+			f.end.ScrollToEnd(false)
+		}
+	})
 }
 
 func sessionBadge(ag protocol.SessionSnapshot) phone.Badge {

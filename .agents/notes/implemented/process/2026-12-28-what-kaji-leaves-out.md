@@ -38,6 +38,8 @@ Kaji does it in another way:
 - **Boards as files in the repository.** The daemon and every clone would write the same file, and each merge would have to settle it. Boards are in the daemon's database and follow GitHub issues.
 - **Going on by itself when a reply announces a next step.** It would spend a turn on a guess about a sentence. A goal does it because the user asked for it, and `/goal` sets one in the middle of a session.
 - **Private chats that no memory sees.** Kaji collects nothing across sessions by itself, so there is nothing to switch off. What sessions share are rules that the user approved.
+- **Snooze, mute, a color and Done for several selected workspaces.** Read, unread, pin, label and archive work for a selection ([more for selected workspaces](../feature/2026-12-28-more-for-selected-workspaces.md)), as those are what a long list is tidied with. The other four are a decision about one conversation, and each more entry makes the menu of the selection longer for everybody.
+- **Making a .pptx**, with a way to point at an element of a slide. Design makes slides as an HTML page, in the look the user picks, and shows them in the browser of the app, where an element can be pointed at. In a .pptx that exists the app shows the slides and edits their text. A new file for PowerPoint that is good to edit needs layouts and masters, and an agent can write one with a skill when somebody asks for it.
 - **Running inside another terminal multiplexer** and moving chats between the two. Sessions and terminals live in the daemon already and outlast the app.
 - **Switches for the way an agent edits files, picks its tools or keeps pictures.** They belong to the agent, which has its own settings.
 

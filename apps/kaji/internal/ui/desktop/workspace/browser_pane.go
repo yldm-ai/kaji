@@ -26,7 +26,6 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 	devToolsOpen := console.Open
 	profiles := workspace.NewBrowserProfiles(cx, b)
 	jsInput := core.NewSignal(cx, "")
-	designInstruction := core.NewSignal(cx, "")
 
 	tab := core.NewMemo(cx, activeID)
 	landing := func() bool {
@@ -38,7 +37,12 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 		field.SetSelection(0, core.UTF16Len(bar.Text.GetUntracked()))
 	}))
 	address := func() core.Node {
-		return motion.Input{Ref: field, TestID: "browser-url-input", Value: bar.Text.Get, OnChange: bar.Typed, OnSubmit: bar.Submit, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
+		return motion.Input{Ref: field, TestID: "browser-url-input", Value: bar.Text.Get, OnChange: bar.Typed, OnSubmit: bar.Submit, PlaceholderFunc: func() string {
+			if app.BrowserSearch.Get() != "" {
+				return locales.BrowserSearchPlaceholder(cx)
+			}
+			return locales.BrowserUrlPlaceholder(cx)
+		}, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
 	}
 	goButton := func(variant ui.ButtonVariant) core.Node {
 		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: bar.Go}
@@ -334,10 +338,10 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8},
 								Children: []core.Node{
 									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1)},
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1), MaxWidth: core.Pct(100)},
 										Children: []core.Node{
 											theme.Icon(lucide.Crosshair, 14, colors.Accent),
-											theme.Textf(func() string { return locales.BrowserDesignHint(cx) }, 12, ui.Regular, colors.Text),
+											core.Text{ContentFunc: func() string { return locales.BrowserDesignHint(cx) }, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 										},
 									},
 									core.View{
@@ -362,80 +366,8 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							motion.Reveal{
-								When: func() bool { return app.BrowserPickedElement.Get() != nil },
-								Then: func(cx *core.Scope) core.Node {
-									return core.View{
-										TestID: "browser-design-card",
-										Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 8},
-										StyleFunc: func() core.Style {
-											return core.Style{Background: colors.Surface(), BorderColor: colors.Border()}
-										},
-										Children: []core.Node{
-											core.View{
-												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 6},
-												Children: []core.Node{
-													core.Text{
-														ContentFunc: func() string {
-															if p := app.BrowserPickedElement.Get(); p != nil {
-																return fmt.Sprintf("<%s>  %s  (%.0f×%.0f)", p.Tag, p.Selector, p.Rect.W, p.Rect.H)
-															}
-															return ""
-														},
-														MaxLines:  1,
-														Style:     core.Style{FontFamily: ui.Mono, FontSize: 12, FontWeight: core.FontWeightMedium},
-														StyleFunc: func() core.Style { return core.Style{Color: colors.Accent()} },
-													},
-													motion.IconButton{
-														Icon:      lucide.X,
-														Size:      20,
-														LabelFunc: func() string { return locales.BrowserClearCapture(cx) },
-														OnPress:   func() { app.BrowserPickedElement.Set(nil) },
-													},
-												},
-											},
-											core.Text{
-												ContentFunc: func() string {
-													if p := app.BrowserPickedElement.Get(); p != nil {
-														return p.HTML
-													}
-													return ""
-												},
-												MaxLines:  2,
-												Style:     core.Style{FontFamily: ui.Mono, FontSize: 11},
-												StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
-											},
-											core.View{
-												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-												Children: []core.Node{
-													core.View{
-														Style: core.Style{FlexGrow: 1},
-														Children: []core.Node{
-															motion.Input{
-																TestID:          "browser-design-instruction-input",
-																Value:           designInstruction.Get,
-																OnChange:        designInstruction.Set,
-																PlaceholderFunc: func() string { return locales.BrowserDesignInstruction(cx) },
-																LabelFunc:       func() string { return locales.BrowserDesignMode(cx) },
-															},
-														},
-													},
-													motion.Action{
-														TestID:   "btn-browser-design-send",
-														TextFunc: func() string { return locales.BrowserDesignSend(cx) },
-														Icon:     lucide.Send,
-														Variant:  ui.ButtonPrimary,
-														Size:     ui.SizeSmall,
-														OnPress: func() {
-															if p := app.BrowserPickedElement.GetUntracked(); p != nil && app.SendDesignPickToSession(*p, designInstruction.GetUntracked()) {
-																designInstruction.Set("")
-															}
-														},
-													},
-												},
-											},
-										},
-									}
-								},
+								When: func() bool { return len(app.BrowserSelectedPicks.Get()) > 0 },
+								Then: func(cx *core.Scope) core.Node { return browserPicks(cx, app) },
 							},
 						},
 					}

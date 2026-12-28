@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -73,7 +74,8 @@ type Service struct {
 	studio        sync.WaitGroup
 	reportWake    chan struct{}
 	practiceStart chan func(error)
-	lastReport    string // Owned by the background scheduler.
+	appLanguage   atomic.Pointer[string] // of the app that connected last, nil until one did
+	lastReport    string                 // Owned by the background scheduler.
 	studioMu      sync.Mutex
 	suggestionMu  sync.Mutex
 	accountMu     sync.Mutex
@@ -126,7 +128,7 @@ func NewService(deps Deps) *Service {
 			},
 			OnAttention: func(sig session.AttentionSignal) {
 				if sig.Reason == protocol.AttentionPermission && sig.Session.Labels[chatDueLabel] != "" {
-					go s.askInChat(sig.Session, true)
+					go s.askInChat(sig.Session.ID)
 				}
 			},
 			OnSessionUpdate: func(a protocol.SessionSnapshot) {

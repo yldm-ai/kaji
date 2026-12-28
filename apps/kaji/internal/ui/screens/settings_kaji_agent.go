@@ -6,9 +6,11 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -58,6 +60,8 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 	urlEdit := core.NewSignal[*string](cx, nil)
 	headersEdit := core.NewSignal[*string](cx, nil)
 	key := core.NewSignal(cx, "")
+	// other keeps the choice of a service without a name while its address is still empty, which else stands for the vendor of the API.
+	other := core.NewSignal(cx, false)
 	takesHeaders := func() bool { return app.ServerInfo.Get().Features.ModelHeaders }
 	api := func() string {
 		if v := apiEdit.Get(); v != nil {
@@ -70,6 +74,21 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 			return *v
 		}
 		return savedURL()
+	}
+	service := func() protocol.ModelService {
+		if other.Get() {
+			return protocol.ModelService{}
+		}
+		s, _ := protocol.ModelServiceAt(api(), baseURL())
+		return s
+	}
+	choose := func(id string) {
+		s, named := protocol.ModelServiceByID(id)
+		other.Set(!named)
+		urlEdit.Set(&s.BaseURL)
+		if named {
+			apiEdit.Set(&s.API)
+		}
 	}
 	sameService := func() bool {
 		return sameKajiAgentService(savedAPI(), savedURL(), api(), strings.TrimSpace(baseURL()))
@@ -123,6 +142,7 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 		}, func(protocol.DaemonConfig) {
 			apiEdit.Set(nil)
 			urlEdit.Set(nil)
+			other.Set(false)
 			headersEdit.Set(nil)
 			key.Set("")
 			saving.Set("refresh")
@@ -137,6 +157,26 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 	return motion.FormSection{
 		TitleFunc: func() string { return locales.KajiAgentService(cx) },
 		Children: []core.Node{
+			motion.FormRow{
+				TitleFunc: func() string { return locales.KajiAgentServiceName(cx) },
+				Control: motion.Select[string]{
+					TestID:    "kaji-agent-service",
+					LabelFunc: func() string { return locales.KajiAgentServiceName(cx) },
+					Value:     func() string { return service().ID },
+					OnChange:  choose,
+					OptionsFunc: func() []ui.Option[string] {
+						var out []ui.Option[string]
+						for _, s := range protocol.ModelServices {
+							name := s.Name
+							if s.Mainland {
+								name = locales.KajiAgentServiceMainland(cx, s.Name)
+							}
+							out = append(out, ui.Option[string]{TestID: "kaji-agent-service-" + s.ID, Value: s.ID, Label: name, Icon: theme.ProviderIcon(cx, s.Logo(), "")})
+						}
+						return append(out, ui.Option[string]{TestID: "kaji-agent-service-other", Label: locales.KajiAgentServiceOther(cx), Icon: lucide.Server})
+					},
+				},
+			},
 			motion.FormRow{
 				TitleFunc: func() string { return locales.KajiAgentServiceApi(cx) },
 				Control: motion.Select[string]{
@@ -170,6 +210,9 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 			},
 			motion.FormRow{
 				TitleFunc: func() string { return locales.KajiAgentServiceKey(cx) },
+				Below: core.Show{When: func() bool { return service().KeyURL != "" }, Then: func(cx *core.Scope) core.Node {
+					return motion.Action{TestID: "kaji-agent-get-key", TextFunc: func() string { return locales.KajiAgentServiceGetKey(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { cx.OpenURL(core.Untracked(cx, service).KeyURL, nil) }}
+				}},
 				Control: core.View{
 					StyleFunc: fieldWidth(cx, 260),
 					Children: []core.Node{motion.Input{
@@ -220,7 +263,7 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 					Variant:  ui.ButtonPrimary,
 					Size:     ui.SizeSmall,
 					Disabled: func() bool {
-						return saving.Get() != "" || !configured() && strings.TrimSpace(key.Get()) == "" && strings.TrimSpace(baseURL()) == ""
+						return saving.Get() != "" || !configured() && strings.TrimSpace(key.Get()) == "" && (service().KeyURL != "" || strings.TrimSpace(baseURL()) == "")
 					},
 					OnPress: save,
 				}},

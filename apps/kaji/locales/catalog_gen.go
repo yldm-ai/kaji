@@ -301,6 +301,7 @@ var Parameters = map[string][]string{
 	"ResourcesEndTitle":                 {"name"},
 	"ProfileApplied":                    {"name"},
 	"ProfileAppliedToSession":           {"name"},
+	"SkillsRead":                        {"name"},
 	"PushTestSent":                      {"count"},
 	"SearchChatsUnasked":                {"computers"},
 	"SearchChatsWarnUnknownField":       {"token"},
@@ -382,6 +383,7 @@ var Parameters = map[string][]string{
 	"BoardCardClosingIssue":             {"issue"},
 	"ArenaKept":                         {"kept", "entered"},
 	"ArenaLaunched":                     {"count"},
+	"BrowserDesignSendAll":              {"count"},
 	"McpWorks":                          {"count"},
 	"McpFindShort":                      {"count"},
 	"McpFindFrom":                       {"title", "name"},
@@ -505,6 +507,7 @@ var Parameters = map[string][]string{
 	"ExplorerToTrashOf":                 {"host"},
 	"ExplorerNoTrash":                   {"reason"},
 	"ExplorerRenamed":                   {"path"},
+	"TerminalProfilesWrong":             {"line"},
 	"SettingsTerminalHooksFailed":       {"reason"},
 	"SettingsCleanupInactiveDays":       {"days"},
 	"SchedulesOnceAt":                   {"time_"},
@@ -611,6 +614,7 @@ var Parameters = map[string][]string{
 	"SkillsRepoChanges":                 {"files"},
 	"SkillsRepoOmitted":                 {"size"},
 	"SkillsRepoRemoveTitle":             {"name"},
+	"SessionDeleteTitle":                {"title"},
 	"SessionArchivedToast":              {"title"},
 	"TrayOutboxCount":                   {"count"},
 	"OutboxAttachmentCount":             {"count"},
@@ -710,6 +714,7 @@ var Parameters = map[string][]string{
 	"ShellUseProfile":                   {"name"},
 	"SessionIdCopy":                     {"id"},
 	"BotsLookAroundDone":                {"new_", "open"},
+	"BotsMayDecideForwarded":            {"service"},
 	"BotsChatOpen":                      {"service"},
 	"BotsChatHint":                      {"name", "service"},
 	"BotsChatConnecting":                {"service"},
@@ -734,6 +739,7 @@ var Parameters = map[string][]string{
 	"RewindGitCheckpoint":               {"ref"},
 	"BrowserForwardDenied":              {"host", "role"},
 	"BrowserForwardFailed":              {"port", "host", "error_"},
+	"TranslatePassageFailed":            {"error_"},
 	"TranslateFailed":                   {"error_"},
 	"EventSessionFinished":              {"name"},
 	"EventSessionErrored":               {"name"},
@@ -748,6 +754,7 @@ var Parameters = map[string][]string{
 	"EventChecksFailed":                 {"name"},
 	"EventChecksGivenUp":                {"name"},
 	"ChatTurnTook":                      {"time_"},
+	"ChatPagesRead":                     {"count"},
 	"ChatTurnTokens":                    {"read", "written"},
 	"ChatTurnCost":                      {"cost"},
 	"ExplorerEntryActions":              {"name"},
@@ -867,6 +874,7 @@ var Parameters = map[string][]string{
 	"PhSettingsJoining":                 {"name"},
 	"PhSettingsRefused":                 {"name"},
 	"PhSettingsNoAnswer":                {"name"},
+	"KajiAgentServiceMainland":          {"name"},
 	"NsgoBotAccessHint":                 {"command"},
 	"ForgeCliNotInstalled":              {"cli"},
 	"ForgeNotSignedIn":                  {"cli", "host"},
@@ -1052,6 +1060,7 @@ type Translation struct {
 	ResourcesEndTitle                 func(name string) string
 	ProfileApplied                    func(name string) string
 	ProfileAppliedToSession           func(name string) string
+	SkillsRead                        func(name string) string
 	PushTestSent                      func(count int) string
 	SearchChatsUnasked                func(computers string) string
 	SearchChatsWarnUnknownField       func(token string) string
@@ -1133,6 +1142,7 @@ type Translation struct {
 	BoardCardClosingIssue             func(issue string) string
 	ArenaKept                         func(kept string, entered string) string
 	ArenaLaunched                     func(count int) string
+	BrowserDesignSendAll              func(count int) string
 	McpWorks                          func(count int) string
 	McpFindShort                      func(count string) string
 	McpFindFrom                       func(title string, name string) string
@@ -1256,6 +1266,7 @@ type Translation struct {
 	ExplorerToTrashOf                 func(host string) string
 	ExplorerNoTrash                   func(reason string) string
 	ExplorerRenamed                   func(path string) string
+	TerminalProfilesWrong             func(line string) string
 	SettingsTerminalHooksFailed       func(reason string) string
 	SettingsCleanupInactiveDays       func(days int) string
 	SchedulesOnceAt                   func(time_ string) string
@@ -1362,6 +1373,7 @@ type Translation struct {
 	SkillsRepoChanges                 func(files string) string
 	SkillsRepoOmitted                 func(size string) string
 	SkillsRepoRemoveTitle             func(name string) string
+	SessionDeleteTitle                func(title string) string
 	SessionArchivedToast              func(title string) string
 	TrayOutboxCount                   func(count int) string
 	OutboxAttachmentCount             func(count int) string
@@ -1461,6 +1473,7 @@ type Translation struct {
 	ShellUseProfile                   func(name string) string
 	SessionIdCopy                     func(id string) string
 	BotsLookAroundDone                func(new_ string, open string) string
+	BotsMayDecideForwarded            func(service string) string
 	BotsChatOpen                      func(service string) string
 	BotsChatHint                      func(name string, service string) string
 	BotsChatConnecting                func(service string) string
@@ -1485,6 +1498,7 @@ type Translation struct {
 	RewindGitCheckpoint               func(ref string) string
 	BrowserForwardDenied              func(host string, role string) string
 	BrowserForwardFailed              func(port string, host string, error_ string) string
+	TranslatePassageFailed            func(error_ string) string
 	TranslateFailed                   func(error_ string) string
 	EventSessionFinished              func(name string) string
 	EventSessionErrored               func(name string) string
@@ -1499,6 +1513,7 @@ type Translation struct {
 	EventChecksFailed                 func(name string) string
 	EventChecksGivenUp                func(name string) string
 	ChatTurnTook                      func(time_ string) string
+	ChatPagesRead                     func(count int) string
 	ChatTurnTokens                    func(read string, written string) string
 	ChatTurnCost                      func(cost string) string
 	ExplorerEntryActions              func(name string) string
@@ -1618,6 +1633,7 @@ type Translation struct {
 	PhSettingsJoining                 func(name string) string
 	PhSettingsRefused                 func(name string) string
 	PhSettingsNoAnswer                func(name string) string
+	KajiAgentServiceMainland          func(name string) string
 	NsgoBotAccessHint                 func(command string) string
 	ForgeCliNotInstalled              func(cli string) string
 	ForgeNotSignedIn                  func(cli string, host string) string
@@ -1976,6 +1992,11 @@ const (
 	textBrowserReload
 	textBrowserMobileToggle
 	textBrowserUrlPlaceholder
+	textBrowserSearchPlaceholder
+	textSettingsBrowserSearch
+	textSettingsBrowserSearchOff
+	textSettingsBrowserSearchOwn
+	textSettingsBrowserSearchAddress
 	textBrowserGo
 	textScriptsRun
 	textScriptsStop
@@ -2031,6 +2052,7 @@ const (
 	textSettingsThemeDark
 	textSettingsInterfaceSize
 	textSettingsCodeSize
+	textSettingsInterfaceFont
 	textSettingsCodeFont
 	textSettingsChatWidth
 	textSettingsChatWidthStandard
@@ -2043,6 +2065,7 @@ const (
 	textTerminalDarkTheme
 	textTerminalLightTheme
 	textTerminalThemeKaji
+	textTerminalThemeApp
 	textTerminalCursor
 	textTerminalCursorBlock
 	textTerminalCursorBar
@@ -2177,6 +2200,8 @@ const (
 	textUsageHistorySpend
 	textUsageHistoryModels
 	textUsageHistoryProjects
+	textUsageHistoryYear
+	textUsageHistoryAll
 	textUsageHistoryEmpty
 	textUsageHistoryNoProject
 	textUsageHistoryDefaultModel
@@ -2225,6 +2250,8 @@ const (
 	textSkillsFromProject
 	textSkillsFromUser
 	textSkillsFromKaji
+	textSkillsSearch
+	textSkillsNoMatch
 	textSkillsEmpty
 	textVoiceTitle
 	textVoiceSettingsSaved
@@ -2420,6 +2447,10 @@ const (
 	textChatFindPlaceholder
 	textChatExportMarkdown
 	textChatSaveFile
+	textChatSaveTitle
+	textChatSaveMessages
+	textChatSaveWhole
+	textChatSaveJSON
 	textChatExportedToast
 	textVisualExpand
 	textVisualCopyHtml
@@ -2928,6 +2959,7 @@ const (
 	textBrowserDesignNothing
 	textBrowserDesignInstruction
 	textBrowserDesignSend
+	textBrowserDesignArea
 	textExplorerPorts
 	textExplorerPortsEmpty
 	textExplorerPortsPreview
@@ -3571,6 +3603,8 @@ const (
 	textTerminalFindNoMatches
 	textTerminalFindNext
 	textTerminalFindPrevious
+	textTerminalProfiles
+	textTerminalProfilesHint
 	textTerminalNewFromProfile
 	textNewWsLaunch
 	textNewWsLaunchChat
@@ -3708,6 +3742,9 @@ const (
 	textSettingsProxyDetail
 	textSettingsProxyPasswordSaved
 	textSettingsProxyBypass
+	textSettingsCertificates
+	textSettingsCertificatesDetail
+	textSettingsCertificatesPending
 	textSettingsProxyConnection
 	textSettingsHostPressure
 	textSettingsHostPressureDetail
@@ -3973,6 +4010,7 @@ const (
 	textSkillsRepoProblemTwice
 	textSkillsRepoProblemTooLarge
 	textSessionIsArchived
+	textSessionDeleteDetail
 	textSessionRestore
 	textSessionNothingToArchive
 	textQueueOrder
@@ -4092,6 +4130,10 @@ const (
 	textWindowPictureRefused
 	textWindowPictureAllow
 	textQuickTask
+	textQuickTaskOpenInKaji
+	textQuickTaskNew
+	textQuickTaskFollowUp
+	textQuickTaskWaiting
 	textShortcutScopeSystem
 	textShortcutListDown
 	textShortcutListUp
@@ -4172,6 +4214,9 @@ const (
 	textShellCopyFilePath
 	textShellCopyResume
 	textShellCustomize
+	textShellTextLarger
+	textShellTextSmaller
+	textShellTextDefault
 	textShellCycleTheme
 	textShellDiscard
 	textShellDiscardTitle
@@ -4322,6 +4367,9 @@ const (
 	textSessionIdCopied
 	textComposerSessionRefArchived
 	textComposerSuggestMentions
+	textComposerMentionAnswer
+	textComposerMentionOwn
+	textSearchChatsMention
 	textComposerSuggestCommands
 	textComposerSuggestSkills
 	textComposerSuggestForge
@@ -4519,6 +4567,9 @@ const (
 	textMenuRedo
 	textMenuCut
 	textMenuPaste
+	textMenuHelp
+	textReportProblem
+	textReportProblemOpen
 	textMenuView
 	textMenuToggleFullScreen
 	textBotsGroupSettings
@@ -4566,6 +4617,11 @@ const (
 	textChatReadAloudStop
 	textReadAloudNothing
 	textReadAloudNoVoice
+	textSettingsTranslateInto
+	textSettingsTranslateIntoApp
+	textSettingsTranslateBoth
+	textTranslatePassageTitle
+	textTranslatePassageNothing
 	textTranslateReply
 	textTranslateShowOriginal
 	textTranslateStop
@@ -5825,6 +5881,9 @@ const (
 	textPhSettingsRemove
 	textSettingsProviderNotSetUp
 	textKajiAgentService
+	textKajiAgentServiceName
+	textKajiAgentServiceOther
+	textKajiAgentServiceGetKey
 	textKajiAgentServiceApi
 	textKajiAgentServiceApiByModel
 	textKajiAgentServiceUrl
@@ -5913,6 +5972,8 @@ const (
 	textOfficeSheets
 	textOfficeCellPlaceholder
 	textOfficeEditText
+	textShortcutFocusComposer
+	textShortcutBranches
 	textBrowserEditAddress
 	textBrowserReloadPage
 	textBrowserReopenTab
@@ -6255,6 +6316,11 @@ var keyOfText = [numTexts]string{
 	"browserReload",
 	"browserMobileToggle",
 	"browserUrlPlaceholder",
+	"browserSearchPlaceholder",
+	"settingsBrowserSearch",
+	"settingsBrowserSearchOff",
+	"settingsBrowserSearchOwn",
+	"settingsBrowserSearchAddress",
 	"browserGo",
 	"scriptsRun",
 	"scriptsStop",
@@ -6310,6 +6376,7 @@ var keyOfText = [numTexts]string{
 	"settingsThemeDark",
 	"settingsInterfaceSize",
 	"settingsCodeSize",
+	"settingsInterfaceFont",
 	"settingsCodeFont",
 	"settingsChatWidth",
 	"settingsChatWidthStandard",
@@ -6322,6 +6389,7 @@ var keyOfText = [numTexts]string{
 	"terminalDarkTheme",
 	"terminalLightTheme",
 	"terminalThemeKaji",
+	"terminalThemeApp",
 	"terminalCursor",
 	"terminalCursorBlock",
 	"terminalCursorBar",
@@ -6456,6 +6524,8 @@ var keyOfText = [numTexts]string{
 	"usageHistorySpend",
 	"usageHistoryModels",
 	"usageHistoryProjects",
+	"usageHistoryYear",
+	"usageHistoryAll",
 	"usageHistoryEmpty",
 	"usageHistoryNoProject",
 	"usageHistoryDefaultModel",
@@ -6504,6 +6574,8 @@ var keyOfText = [numTexts]string{
 	"skillsFromProject",
 	"skillsFromUser",
 	"skillsFromKaji",
+	"skillsSearch",
+	"skillsNoMatch",
 	"skillsEmpty",
 	"voiceTitle",
 	"voiceSettingsSaved",
@@ -6699,6 +6771,10 @@ var keyOfText = [numTexts]string{
 	"chatFindPlaceholder",
 	"chatExportMarkdown",
 	"chatSaveFile",
+	"chatSaveTitle",
+	"chatSaveMessages",
+	"chatSaveWhole",
+	"chatSaveJSON",
 	"chatExportedToast",
 	"visualExpand",
 	"visualCopyHtml",
@@ -7207,6 +7283,7 @@ var keyOfText = [numTexts]string{
 	"browserDesignNothing",
 	"browserDesignInstruction",
 	"browserDesignSend",
+	"browserDesignArea",
 	"explorerPorts",
 	"explorerPortsEmpty",
 	"explorerPortsPreview",
@@ -7850,6 +7927,8 @@ var keyOfText = [numTexts]string{
 	"terminalFindNoMatches",
 	"terminalFindNext",
 	"terminalFindPrevious",
+	"terminalProfiles",
+	"terminalProfilesHint",
 	"terminalNewFromProfile",
 	"newWsLaunch",
 	"newWsLaunchChat",
@@ -7987,6 +8066,9 @@ var keyOfText = [numTexts]string{
 	"settingsProxyDetail",
 	"settingsProxyPasswordSaved",
 	"settingsProxyBypass",
+	"settingsCertificates",
+	"settingsCertificatesDetail",
+	"settingsCertificatesPending",
 	"settingsProxyConnection",
 	"settingsHostPressure",
 	"settingsHostPressureDetail",
@@ -8252,6 +8334,7 @@ var keyOfText = [numTexts]string{
 	"skillsRepoProblemTwice",
 	"skillsRepoProblemTooLarge",
 	"sessionIsArchived",
+	"sessionDeleteDetail",
 	"sessionRestore",
 	"sessionNothingToArchive",
 	"queueOrder",
@@ -8371,6 +8454,10 @@ var keyOfText = [numTexts]string{
 	"windowPictureRefused",
 	"windowPictureAllow",
 	"quickTask",
+	"quickTaskOpenInKaji",
+	"quickTaskNew",
+	"quickTaskFollowUp",
+	"quickTaskWaiting",
 	"shortcutScopeSystem",
 	"shortcutListDown",
 	"shortcutListUp",
@@ -8451,6 +8538,9 @@ var keyOfText = [numTexts]string{
 	"shellCopyFilePath",
 	"shellCopyResume",
 	"shellCustomize",
+	"shellTextLarger",
+	"shellTextSmaller",
+	"shellTextDefault",
 	"shellCycleTheme",
 	"shellDiscard",
 	"shellDiscardTitle",
@@ -8601,6 +8691,9 @@ var keyOfText = [numTexts]string{
 	"sessionIdCopied",
 	"composerSessionRefArchived",
 	"composerSuggestMentions",
+	"composerMentionAnswer",
+	"composerMentionOwn",
+	"searchChatsMention",
 	"composerSuggestCommands",
 	"composerSuggestSkills",
 	"composerSuggestForge",
@@ -8798,6 +8891,9 @@ var keyOfText = [numTexts]string{
 	"menuRedo",
 	"menuCut",
 	"menuPaste",
+	"menuHelp",
+	"reportProblem",
+	"reportProblemOpen",
 	"menuView",
 	"menuToggleFullScreen",
 	"botsGroupSettings",
@@ -8845,6 +8941,11 @@ var keyOfText = [numTexts]string{
 	"chatReadAloudStop",
 	"readAloudNothing",
 	"readAloudNoVoice",
+	"settingsTranslateInto",
+	"settingsTranslateIntoApp",
+	"settingsTranslateBoth",
+	"translatePassageTitle",
+	"translatePassageNothing",
 	"translateReply",
 	"translateShowOriginal",
 	"translateStop",
@@ -10104,6 +10205,9 @@ var keyOfText = [numTexts]string{
 	"phSettingsRemove",
 	"settingsProviderNotSetUp",
 	"kajiAgentService",
+	"kajiAgentServiceName",
+	"kajiAgentServiceOther",
+	"kajiAgentServiceGetKey",
 	"kajiAgentServiceApi",
 	"kajiAgentServiceApiByModel",
 	"kajiAgentServiceUrl",
@@ -10192,6 +10296,8 @@ var keyOfText = [numTexts]string{
 	"officeSheets",
 	"officeCellPlaceholder",
 	"officeEditText",
+	"shortcutFocusComposer",
+	"shortcutBranches",
 	"browserEditAddress",
 	"browserReloadPage",
 	"browserReopenTab",
@@ -10532,6 +10638,11 @@ Forward
 Reload
 Mobile view
 Enter URL (e.g. http://localhost:3000)
+Search or enter URL
+Search from the address bar
+Off
+Own service
+Address
 Go
 Run
 Stop
@@ -10587,6 +10698,7 @@ Light
 Dark
 Interface size
 Code size
+Interface font
 Code font
 Chat width
 Standard
@@ -10599,6 +10711,7 @@ Same as code size
 Dark colors
 Light colors
 Kaji
+Same as the app
 Cursor
 Block
 Bar
@@ -10613,7 +10726,7 @@ All
 Other addresses for pairing
 Workspace tabs
 Translate replies
-The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
+The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
 Start when you log in
@@ -10733,6 +10846,8 @@ Turns
 Spend
 Models
 Projects
+1 year
+All time
 No turn ended in these days.
 No project
 Default model
@@ -10781,6 +10896,8 @@ SKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and bu
 Project
 Yours
 Kaji
+Search skills
+No skill matches.
 No skills discovered for this workspace.
 Voice, Dictation & Two-Way Speech
 Voice settings saved
@@ -10976,6 +11093,10 @@ Some of its files may already be gone.
 Find in conversation…
 Copy conversation as Markdown
 Save conversation as a file…
+Save conversation
+Messages
+With thinking and tools
+Everything as JSON
 Conversation Markdown copied to clipboard
 Expand
 Copy HTML
@@ -11479,11 +11600,12 @@ Check failed
 Check again
 Saved workspace environment
 Design Mode
-Click any element in the page to capture its selector, HTML, and computed CSS for your session.
+Click an element or draw a frame around an area, as many as you like, and say what to change in each.
 Pick active element
 No element could be picked. Click one in the page.
 Describe the visual tweak you want…
 Send to Session
+Area
 Ports
 No listening TCP ports detected
 Preview
@@ -12127,6 +12249,8 @@ Find
 No matches
 Next match
 Previous match
+Terminal profiles
+One per line, as name: command. The menu beside New terminal starts them.
 New terminal from profile
 Launch
 Chat session
@@ -12264,6 +12388,9 @@ Proxy
 Sessions, terminals and Kaji on this host reach the internet through it.
 The host keeps the password.
 Hosts reached directly
+Extra certificates
+PEM file on this host, for networks that inspect encrypted connections.
+Programs started from now on trust it. Restart the daemon for its own connections.
 Connection
 Resource warnings
 Warn in the sidebar when memory, disk or CPU runs short.
@@ -12529,6 +12656,7 @@ Changed on this host; remove it first to install it again
 Another skill of the repository has the same name
 It has too many or too large files
 This conversation is archived
+Its messages, checkpoints and pictures go. The files it changed stay as they are.
 Restore
 No session to archive
 Reorder message
@@ -12648,6 +12776,10 @@ No window is in front to take a picture of
 Kaji may not see the windows of other apps yet. Allow it in System Settings, then open Kaji again.
 Allow
 Quick task
+Open in Kaji
+New task
+Ask one more question
+The agent needs your answer or approval in Kaji.
 In every app
 Next row
 Previous row
@@ -12728,6 +12860,9 @@ Close tab
 Copy file path
 Copy resume command
 Customize
+Larger text
+Smaller text
+Default text size
 Cycle theme
 Discard
 Discard unsaved changes?
@@ -12878,6 +13013,9 @@ Copy session link
 Session ID copied
 Archived
 Mentions
+Answer in this conversation
+Your message in this conversation
+Add this message to yours
 Commands and prompts
 Skills
 Issues and pull requests
@@ -13075,6 +13213,9 @@ Edit
 Redo
 Cut
 Paste
+Help
+Report a problem
+Open GitHub
 View
 Toggle Full Screen
 Group settings
@@ -13122,6 +13263,11 @@ Read aloud
 Stop reading
 There is nothing to read aloud
 This device has no voice for this language
+Translate into
+The app's language
+Show the original with it
+Translation
+This text is in your language already.
 Translate
 Show original
 Stop translating
@@ -14381,6 +14527,9 @@ Address
 Remove computer
 Not set up
 Model service
+Service
+Other
+Get a key
 API type
 Match the model
 Service URL
@@ -14469,6 +14618,8 @@ This sheet can’t be shown.
 Sheets
 Value or =formula
 Edit text
+Write a message
+Switch branch
 Edit Address
 Reload Page
 Reopen Closed Browser Tab
@@ -14809,6 +14960,11 @@ PR
 再読み込み
 モバイル表示
 URL を入力 (例 http://localhost:3000)
+検索または URL を入力
+アドレスバーから検索
+オフ
+自分のサービス
+アドレス
 移動
 実行
 停止
@@ -14864,6 +15020,7 @@ Cron 式
 ダーク
 インターフェースサイズ
 コードサイズ
+インターフェイスのフォント
 コードフォント
 チャットの幅
 標準
@@ -14876,6 +15033,7 @@ Cron 式
 ダーク時の配色
 ライト時の配色
 Kaji
+アプリと同じ
 カーソル
 ブロック
 縦棒
@@ -14890,7 +15048,7 @@ Kaji
 ペアリング用のほかのアドレス
 ワークスペースのタブ
 返信を翻訳
-ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
+ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
 ログイン時に起動
@@ -15010,6 +15168,8 @@ Kaji が管理するローカルサービスが必要です。
 費用
 モデル
 プロジェクト
+1年
+全期間
 この期間に終わったターンはありません。
 プロジェクトなし
 既定のモデル
@@ -15058,6 +15218,8 @@ YAML を保存
 プロジェクト
 自分用
 Kaji
+スキルを検索
+一致するスキルはありません。
 このワークスペースでスキルが見つかりませんでした。
 音声・ディクテーション・双方向会話
 音声設定を保存しました
@@ -15253,6 +15415,10 @@ DOM を検査
 会話内を検索…
 会話を Markdown でコピー
 会話をファイルに保存…
+会話を保存
+メッセージ
+思考とツールも含める
+すべてを JSON で
 会話の Markdown をクリップボードにコピーしました
 拡大
 HTML をコピー
@@ -15756,11 +15922,12 @@ CLI で作成されたものを隠す
 もう一度チェック
 ワークスペースの環境変数を保存しました
 デザインモード
-ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
+要素をクリックするか、範囲をドラッグして囲んでください。いくつでも選べ、それぞれに変更内容を書けます。
 要素を取得
 要素を選択できませんでした。ページ内の要素をクリックしてください。
 修正したいUIの詳細を入力…
 セッションに送信
+範囲
 ポート
 リッスン中の TCP ポートはありません
 プレビュー
@@ -16404,6 +16571,8 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 一致なし
 次の一致
 前の一致
+ターミナルのプロファイル
+1 行に 1 つ、「名前: コマンド」の形で入力します。新規ターミナルの横のメニューから起動できます。
 プロファイルから新規ターミナル
 起動
 チャットセッション
@@ -16541,6 +16710,9 @@ Kaji を閉じてもセッションが動き続けます
 このホストのセッション、ターミナル、Kaji はこのプロキシを通してインターネットに接続します。
 パスワードはホストに保存されています。
 直接接続するホスト
+追加の証明書
+暗号化された通信を検査するネットワーク向けの、このホスト上の PEM ファイル。
+これから起動するプログラムが信頼します。デーモン自身の接続は再起動後に反映されます。
 接続
 リソース警告
 メモリ、ディスク、CPU が不足したときにサイドバーで警告します。
@@ -16806,6 +16978,7 @@ owner/repo またはアドレス
 リポジトリ内に同じ名前のスキルがもう一つあります
 ファイルが多すぎるか、大きすぎます
 この会話はアーカイブ済みです
+メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。
 復元
 アーカイブするセッションがありません
 メッセージを並べ替える
@@ -16925,6 +17098,10 @@ Kaji に共有
 Kaji はまだほかのアプリのウインドウを見られません。システム設定で許可してから、Kaji を開き直してください。
 許可
 クイックタスク
+Kajiで開く
+新しいタスク
+続けて質問する
+エージェントがKajiでの回答または承認を待っています。
 すべてのアプリ
 次の行
 前の行
@@ -17005,6 +17182,9 @@ Kaji が予期せず終了したため、このターンは完了していませ
 ファイルパスをコピー
 再開コマンドをコピー
 カスタマイズ
+文字を大きく
+文字を小さく
+標準の文字サイズ
 テーマを切り替え
 破棄
 保存していない変更を破棄しますか？
@@ -17155,6 +17335,9 @@ Ghostty
 セッションIDをコピーしました
 アーカイブ済み
 メンション
+この会話の回答
+この会話のあなたのメッセージ
+このメッセージを入力欄に追加
 コマンドとプロンプト
 スキル
 Issue とプルリクエスト
@@ -17352,6 +17535,9 @@ Webhook URL
 やり直す
 切り取り
 ペースト
+ヘルプ
+問題を報告
+GitHub を開く
 表示
 フルスクリーン切替
 グループ設定
@@ -17399,6 +17585,11 @@ notes.md
 読み上げを停止
 読み上げる内容がありません
 このデバイスにはこの言語の音声がありません
+翻訳先の言語
+アプリの言語
+原文も表示
+翻訳
+このテキストはすでにあなたの言語です。
 翻訳
 原文を表示
 翻訳を中止
@@ -18658,6 +18849,9 @@ LAN
 コンピューターを削除
 未設定
 モデルサービス
+サービス
+その他
+キーを取得
 API の種類
 モデルに合わせて選択
 サービス URL
@@ -18746,6 +18940,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 シート
 値または =数式
 テキストを編集
+メッセージを書く
+ブランチを切り替え
 アドレスを編集
 ページを再読み込み
 閉じたブラウザタブを開き直す
@@ -19086,6 +19282,11 @@ Pull Request
 刷新
 移动端视图
 输入网址（例如 http://localhost:3000）
+搜索或输入网址
+从地址栏搜索
+关闭
+自己的服务
+地址
 前往
 运行
 停止
@@ -19141,6 +19342,7 @@ Cron 表达式
 深色
 界面字号
 代码字号
+界面字体
 代码字体
 聊天宽度
 标准
@@ -19153,6 +19355,7 @@ Cron 表达式
 深色配色
 浅色配色
 Kaji
+与应用相同
 光标
 方块
 竖线
@@ -19167,7 +19370,7 @@ Kaji
 配对用的其他地址
 工作区标签行
 翻译回复
-每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
+每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
 登录时启动
@@ -19287,6 +19490,8 @@ Token
 费用
 模型
 项目
+1 年
+全部时间
 这段时间没有结束的轮次。
 无项目
 默认模型
@@ -19335,6 +19540,8 @@ YAML 工作流编辑器
 项目
 你的
 Kaji
+搜索技能
+没有匹配的技能。
 当前工作区未发现技能。
 语音、听写与双工对话
 语音设置已保存
@@ -19530,6 +19737,10 @@ Kaji 没有麦克风或语音识别的权限。
 在当前对话中查找…
 复制对话为 Markdown
 保存对话为文件…
+保存对话
+仅消息
+包含思考和工具内容
+全部内容（JSON）
 已复制对话 Markdown 到剪贴板
 展开
 复制 HTML
@@ -20033,11 +20244,12 @@ GitHub 项目
 重新检查
 已保存工作区环境变量
 设计模式
-点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
+点击元素，或拖动框选一个区域；可以选多处，并分别写明要改什么。
 捕获当前元素
 未能选取元素，请在页面中点击一个元素。
 输入希望会话修改的视觉或交互细节…
 发送给会话
+区域
 端口
 未检测到正在监听的 TCP 端口
 预览
@@ -20681,6 +20893,8 @@ Kaji 会选择一个可用的快速模型
 无匹配
 下一个匹配
 上一个匹配
+终端配置
+每行一个，格式为“名称: 命令”。可从新建终端旁边的菜单启动。
 从配置新建终端
 启动
 聊天会话
@@ -20818,6 +21032,9 @@ Pull Request
 此主机上的会话、终端和 Kaji 都通过它访问互联网。
 密码已保存在主机上。
 直接访问的主机
+额外的证书
+这台主机上的 PEM 文件，用于会检查加密连接的网络。
+之后启动的程序会信任它。守护进程自身的连接要重启后才生效。
 连接
 资源警告
 内存、磁盘或 CPU 不足时在侧边栏提醒。
@@ -21083,6 +21300,7 @@ Kaji 自带同名技能
 仓库中有另一个同名技能
 文件过多或过大
 此对话已归档
+它的消息、检查点和图片会被删除，它改过的文件保持不变。
 恢复
 没有可归档的会话
 调整消息顺序
@@ -21202,6 +21420,10 @@ Kaji 自带同名技能
 Kaji 还不能看到其他应用的窗口。请在系统设置中允许，然后重新打开 Kaji。
 允许
 快速任务
+在 Kaji 中打开
+新任务
+继续提问
+智能体正在 Kaji 中等待你的回答或批准。
 在任何应用中
 下一行
 上一行
@@ -21282,6 +21504,9 @@ token 上限
 复制文件路径
 复制恢复命令
 自定义
+放大文字
+缩小文字
+默认文字大小
 切换主题
 放弃
 放弃未保存的更改？
@@ -21432,6 +21657,9 @@ Ghostty
 已复制会话 ID
 已归档
 提及
+本对话中的回答
+本对话中你的消息
+把这条消息加到输入框
 命令和提示词
 技能
 Issue 和 Pull Request
@@ -21629,6 +21857,9 @@ Webhook 地址
 重做
 剪切
 粘贴
+帮助
+报告问题
+打开 GitHub
 视图
 切换全屏
 群聊设置
@@ -21676,6 +21907,11 @@ Webhook 地址
 停止朗读
 没有可朗读的内容
 此设备没有这种语言的语音
+翻译为
+应用的语言
+同时显示原文
+译文
+这段文字已经是你的语言了。
 翻译
 显示原文
 停止翻译
@@ -22935,6 +23171,9 @@ Token
 移除电脑
 未设置
 模型服务
+服务
+其他
+获取 key
 接口类型
 按模型自动选择
 服务地址
@@ -23023,6 +23262,8 @@ CPU 上限
 工作表
 值或 =公式
 编辑文本
+写消息
+切换分支
 编辑地址
 重新加载页面
 重新打开关闭的浏览器标签页
@@ -23260,6 +23501,7 @@ func init() {
 		i18n.MessageSpec{Key: "resourcesEndTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileAppliedToSession", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "skillsRead", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pushTestSent", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "searchChatsUnasked", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "searchChatsWarnUnknownField", Params: []i18n.Param{{Name: "token", Kind: i18n.ParamString}}},
@@ -23341,6 +23583,7 @@ func init() {
 		i18n.MessageSpec{Key: "boardCardClosingIssue", Params: []i18n.Param{{Name: "issue", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaKept", Params: []i18n.Param{{Name: "kept", Kind: i18n.ParamString}, {Name: "entered", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaLaunched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "browserDesignSendAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpWorks", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpFindShort", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "mcpFindFrom", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}, {Name: "name", Kind: i18n.ParamString}}},
@@ -23464,6 +23707,7 @@ func init() {
 		i18n.MessageSpec{Key: "explorerToTrashOf", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerNoTrash", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRenamed", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "terminalProfilesWrong", Params: []i18n.Param{{Name: "line", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsTerminalHooksFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsCleanupInactiveDays", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "schedulesOnceAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
@@ -23570,6 +23814,7 @@ func init() {
 		i18n.MessageSpec{Key: "skillsRepoChanges", Params: []i18n.Param{{Name: "files", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRepoOmitted", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRepoRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionDeleteTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionArchivedToast", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trayOutboxCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxAttachmentCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23669,6 +23914,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionIdCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsMayDecideForwarded", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatConnecting", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
@@ -23693,6 +23939,7 @@ func init() {
 		i18n.MessageSpec{Key: "rewindGitCheckpoint", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardDenied", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "role", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardFailed", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "translatePassageFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "translateFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventSessionFinished", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventSessionErrored", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -23707,6 +23954,7 @@ func init() {
 		i18n.MessageSpec{Key: "eventChecksFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventChecksGivenUp", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatTurnTook", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "chatPagesRead", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "chatTurnTokens", Params: []i18n.Param{{Name: "read", Kind: i18n.ParamString}, {Name: "written", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatTurnCost", Params: []i18n.Param{{Name: "cost", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -23826,6 +24074,7 @@ func init() {
 		i18n.MessageSpec{Key: "phSettingsJoining", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phSettingsNoAnswer", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "kajiAgentServiceMainland", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nsgoBotAccessHint", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "forgeCliNotInstalled", Params: []i18n.Param{{Name: "cli", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "forgeNotSignedIn", Params: []i18n.Param{{Name: "cli", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
@@ -24290,6 +24539,9 @@ func Supply(lang string, t Translation) {
 	if t.ProfileAppliedToSession != nil {
 		s.ProfileAppliedToSession = t.ProfileAppliedToSession
 	}
+	if t.SkillsRead != nil {
+		s.SkillsRead = t.SkillsRead
+	}
 	if t.PushTestSent != nil {
 		s.PushTestSent = t.PushTestSent
 	}
@@ -24532,6 +24784,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ArenaLaunched != nil {
 		s.ArenaLaunched = t.ArenaLaunched
+	}
+	if t.BrowserDesignSendAll != nil {
+		s.BrowserDesignSendAll = t.BrowserDesignSendAll
 	}
 	if t.McpWorks != nil {
 		s.McpWorks = t.McpWorks
@@ -24902,6 +25157,9 @@ func Supply(lang string, t Translation) {
 	if t.ExplorerRenamed != nil {
 		s.ExplorerRenamed = t.ExplorerRenamed
 	}
+	if t.TerminalProfilesWrong != nil {
+		s.TerminalProfilesWrong = t.TerminalProfilesWrong
+	}
 	if t.SettingsTerminalHooksFailed != nil {
 		s.SettingsTerminalHooksFailed = t.SettingsTerminalHooksFailed
 	}
@@ -25220,6 +25478,9 @@ func Supply(lang string, t Translation) {
 	if t.SkillsRepoRemoveTitle != nil {
 		s.SkillsRepoRemoveTitle = t.SkillsRepoRemoveTitle
 	}
+	if t.SessionDeleteTitle != nil {
+		s.SessionDeleteTitle = t.SessionDeleteTitle
+	}
 	if t.SessionArchivedToast != nil {
 		s.SessionArchivedToast = t.SessionArchivedToast
 	}
@@ -25517,6 +25778,9 @@ func Supply(lang string, t Translation) {
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
 	}
+	if t.BotsMayDecideForwarded != nil {
+		s.BotsMayDecideForwarded = t.BotsMayDecideForwarded
+	}
 	if t.BotsChatOpen != nil {
 		s.BotsChatOpen = t.BotsChatOpen
 	}
@@ -25589,6 +25853,9 @@ func Supply(lang string, t Translation) {
 	if t.BrowserForwardFailed != nil {
 		s.BrowserForwardFailed = t.BrowserForwardFailed
 	}
+	if t.TranslatePassageFailed != nil {
+		s.TranslatePassageFailed = t.TranslatePassageFailed
+	}
 	if t.TranslateFailed != nil {
 		s.TranslateFailed = t.TranslateFailed
 	}
@@ -25630,6 +25897,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ChatTurnTook != nil {
 		s.ChatTurnTook = t.ChatTurnTook
+	}
+	if t.ChatPagesRead != nil {
+		s.ChatPagesRead = t.ChatPagesRead
 	}
 	if t.ChatTurnTokens != nil {
 		s.ChatTurnTokens = t.ChatTurnTokens
@@ -25987,6 +26257,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhSettingsNoAnswer != nil {
 		s.PhSettingsNoAnswer = t.PhSettingsNoAnswer
+	}
+	if t.KajiAgentServiceMainland != nil {
+		s.KajiAgentServiceMainland = t.KajiAgentServiceMainland
 	}
 	if t.NsgoBotAccessHint != nil {
 		s.NsgoBotAccessHint = t.NsgoBotAccessHint
@@ -33498,6 +33771,57 @@ func BrowserUrlPlaceholder(cx *core.Scope) string { return textFor(cx, textBrows
 // BrowserUrlPlaceholder is the package's BrowserUrlPlaceholder in the language of msgs.
 func (msgs Messages) BrowserUrlPlaceholder() string { return msgs.text(textBrowserUrlPlaceholder) }
 
+// BrowserSearchPlaceholder says "Search or enter URL"
+// in the language the app shows under cx.
+func BrowserSearchPlaceholder(cx *core.Scope) string {
+	return textFor(cx, textBrowserSearchPlaceholder)
+}
+
+// BrowserSearchPlaceholder is the package's BrowserSearchPlaceholder in the language of msgs.
+func (msgs Messages) BrowserSearchPlaceholder() string {
+	return msgs.text(textBrowserSearchPlaceholder)
+}
+
+// SettingsBrowserSearch says "Search from the address bar"
+// in the language the app shows under cx.
+func SettingsBrowserSearch(cx *core.Scope) string { return textFor(cx, textSettingsBrowserSearch) }
+
+// SettingsBrowserSearch is the package's SettingsBrowserSearch in the language of msgs.
+func (msgs Messages) SettingsBrowserSearch() string { return msgs.text(textSettingsBrowserSearch) }
+
+// SettingsBrowserSearchOff says "Off"
+// in the language the app shows under cx.
+func SettingsBrowserSearchOff(cx *core.Scope) string {
+	return textFor(cx, textSettingsBrowserSearchOff)
+}
+
+// SettingsBrowserSearchOff is the package's SettingsBrowserSearchOff in the language of msgs.
+func (msgs Messages) SettingsBrowserSearchOff() string {
+	return msgs.text(textSettingsBrowserSearchOff)
+}
+
+// SettingsBrowserSearchOwn says "Own service"
+// in the language the app shows under cx.
+func SettingsBrowserSearchOwn(cx *core.Scope) string {
+	return textFor(cx, textSettingsBrowserSearchOwn)
+}
+
+// SettingsBrowserSearchOwn is the package's SettingsBrowserSearchOwn in the language of msgs.
+func (msgs Messages) SettingsBrowserSearchOwn() string {
+	return msgs.text(textSettingsBrowserSearchOwn)
+}
+
+// SettingsBrowserSearchAddress says "Address"
+// in the language the app shows under cx.
+func SettingsBrowserSearchAddress(cx *core.Scope) string {
+	return textFor(cx, textSettingsBrowserSearchAddress)
+}
+
+// SettingsBrowserSearchAddress is the package's SettingsBrowserSearchAddress in the language of msgs.
+func (msgs Messages) SettingsBrowserSearchAddress() string {
+	return msgs.text(textSettingsBrowserSearchAddress)
+}
+
 // BrowserGo says "Go"
 // in the language the app shows under cx.
 func BrowserGo(cx *core.Scope) string { return textFor(cx, textBrowserGo) }
@@ -34201,6 +34525,13 @@ func SettingsCodeSize(cx *core.Scope) string { return textFor(cx, textSettingsCo
 // SettingsCodeSize is the package's SettingsCodeSize in the language of msgs.
 func (msgs Messages) SettingsCodeSize() string { return msgs.text(textSettingsCodeSize) }
 
+// SettingsInterfaceFont says "Interface font"
+// in the language the app shows under cx.
+func SettingsInterfaceFont(cx *core.Scope) string { return textFor(cx, textSettingsInterfaceFont) }
+
+// SettingsInterfaceFont is the package's SettingsInterfaceFont in the language of msgs.
+func (msgs Messages) SettingsInterfaceFont() string { return msgs.text(textSettingsInterfaceFont) }
+
 // SettingsCodeFont says "Code font"
 // in the language the app shows under cx.
 func SettingsCodeFont(cx *core.Scope) string { return textFor(cx, textSettingsCodeFont) }
@@ -34288,6 +34619,13 @@ func TerminalThemeKaji(cx *core.Scope) string { return textFor(cx, textTerminalT
 
 // TerminalThemeKaji is the package's TerminalThemeKaji in the language of msgs.
 func (msgs Messages) TerminalThemeKaji() string { return msgs.text(textTerminalThemeKaji) }
+
+// TerminalThemeApp says "Same as the app"
+// in the language the app shows under cx.
+func TerminalThemeApp(cx *core.Scope) string { return textFor(cx, textTerminalThemeApp) }
+
+// TerminalThemeApp is the package's TerminalThemeApp in the language of msgs.
+func (msgs Messages) TerminalThemeApp() string { return msgs.text(textTerminalThemeApp) }
 
 // TerminalCursor says "Cursor"
 // in the language the app shows under cx.
@@ -34534,7 +34872,7 @@ func (msgs Messages) SettingsTranslateReplies() string {
 	return msgs.text(textSettingsTranslateReplies)
 }
 
-// SettingsTranslateRepliesDetail says "The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model."
+// SettingsTranslateRepliesDetail says "The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model."
 // in the language the app shows under cx.
 func SettingsTranslateRepliesDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsTranslateRepliesDetail)
@@ -36120,6 +36458,20 @@ func (msgs Messages) UsageHistoryDays(count int) string {
 	}
 }
 
+// UsageHistoryYear says "1 year"
+// in the language the app shows under cx.
+func UsageHistoryYear(cx *core.Scope) string { return textFor(cx, textUsageHistoryYear) }
+
+// UsageHistoryYear is the package's UsageHistoryYear in the language of msgs.
+func (msgs Messages) UsageHistoryYear() string { return msgs.text(textUsageHistoryYear) }
+
+// UsageHistoryAll says "All time"
+// in the language the app shows under cx.
+func UsageHistoryAll(cx *core.Scope) string { return textFor(cx, textUsageHistoryAll) }
+
+// UsageHistoryAll is the package's UsageHistoryAll in the language of msgs.
+func (msgs Messages) UsageHistoryAll() string { return msgs.text(textUsageHistoryAll) }
+
 // UsageHistoryEmpty says "No turn ended in these days."
 // in the language the app shows under cx.
 func UsageHistoryEmpty(cx *core.Scope) string { return textFor(cx, textUsageHistoryEmpty) }
@@ -36699,6 +37051,65 @@ func SkillsFromKaji(cx *core.Scope) string { return textFor(cx, textSkillsFromKa
 
 // SkillsFromKaji is the package's SkillsFromKaji in the language of msgs.
 func (msgs Messages) SkillsFromKaji() string { return msgs.text(textSkillsFromKaji) }
+
+// SkillsSearch says "Search skills"
+// in the language the app shows under cx.
+func SkillsSearch(cx *core.Scope) string { return textFor(cx, textSkillsSearch) }
+
+// SkillsSearch is the package's SkillsSearch in the language of msgs.
+func (msgs Messages) SkillsSearch() string { return msgs.text(textSkillsSearch) }
+
+// SkillsNoMatch says "No skill matches."
+// in the language the app shows under cx.
+func SkillsNoMatch(cx *core.Scope) string { return textFor(cx, textSkillsNoMatch) }
+
+// SkillsNoMatch is the package's SkillsNoMatch in the language of msgs.
+func (msgs Messages) SkillsNoMatch() string { return msgs.text(textSkillsNoMatch) }
+
+// SkillsRead says "Read {name}"
+// in the language the app shows under cx.
+func SkillsRead(cx *core.Scope, name string) string { return For(cx).SkillsRead(name) }
+
+// SkillsRead is the package's SkillsRead in the language of msgs.
+func (msgs Messages) SkillsRead(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SkillsRead(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "skillsRead", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SkillsRead; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "skillsRead", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SkillsRead; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Read " + msgs.arg(name)
+		case "ja":
+			return name + " を読む"
+		case "zh-Hans":
+			return "阅读 " + name
+		}
+	}
+}
 
 // SkillsEmpty says "No skills discovered for this workspace."
 // in the language the app shows under cx.
@@ -40024,6 +40435,34 @@ func ChatSaveFile(cx *core.Scope) string { return textFor(cx, textChatSaveFile) 
 
 // ChatSaveFile is the package's ChatSaveFile in the language of msgs.
 func (msgs Messages) ChatSaveFile() string { return msgs.text(textChatSaveFile) }
+
+// ChatSaveTitle says "Save conversation"
+// in the language the app shows under cx.
+func ChatSaveTitle(cx *core.Scope) string { return textFor(cx, textChatSaveTitle) }
+
+// ChatSaveTitle is the package's ChatSaveTitle in the language of msgs.
+func (msgs Messages) ChatSaveTitle() string { return msgs.text(textChatSaveTitle) }
+
+// ChatSaveMessages says "Messages"
+// in the language the app shows under cx.
+func ChatSaveMessages(cx *core.Scope) string { return textFor(cx, textChatSaveMessages) }
+
+// ChatSaveMessages is the package's ChatSaveMessages in the language of msgs.
+func (msgs Messages) ChatSaveMessages() string { return msgs.text(textChatSaveMessages) }
+
+// ChatSaveWhole says "With thinking and tools"
+// in the language the app shows under cx.
+func ChatSaveWhole(cx *core.Scope) string { return textFor(cx, textChatSaveWhole) }
+
+// ChatSaveWhole is the package's ChatSaveWhole in the language of msgs.
+func (msgs Messages) ChatSaveWhole() string { return msgs.text(textChatSaveWhole) }
+
+// ChatSaveJSON says "Everything as JSON"
+// in the language the app shows under cx.
+func ChatSaveJSON(cx *core.Scope) string { return textFor(cx, textChatSaveJSON) }
+
+// ChatSaveJSON is the package's ChatSaveJSON in the language of msgs.
+func (msgs Messages) ChatSaveJSON() string { return msgs.text(textChatSaveJSON) }
 
 // ChatExportedToast says "Conversation Markdown copied to clipboard"
 // in the language the app shows under cx.
@@ -45957,7 +46396,7 @@ func BrowserDesignMode(cx *core.Scope) string { return textFor(cx, textBrowserDe
 // BrowserDesignMode is the package's BrowserDesignMode in the language of msgs.
 func (msgs Messages) BrowserDesignMode() string { return msgs.text(textBrowserDesignMode) }
 
-// BrowserDesignHint says "Click any element in the page to capture its selector, HTML, and computed CSS for your session."
+// BrowserDesignHint says "Click an element or draw a frame around an area, as many as you like, and say what to change in each."
 // in the language the app shows under cx.
 func BrowserDesignHint(cx *core.Scope) string { return textFor(cx, textBrowserDesignHint) }
 
@@ -45999,6 +46438,84 @@ func BrowserDesignSend(cx *core.Scope) string { return textFor(cx, textBrowserDe
 
 // BrowserDesignSend is the package's BrowserDesignSend in the language of msgs.
 func (msgs Messages) BrowserDesignSend() string { return msgs.text(textBrowserDesignSend) }
+
+// BrowserDesignSendAll says "{count, plural, one {Send # change} other {Send # changes}}"
+// in the language the app shows under cx.
+func BrowserDesignSendAll(cx *core.Scope, count int) string {
+	return For(cx).BrowserDesignSendAll(count)
+}
+
+// BrowserDesignSendAll is the package's BrowserDesignSendAll in the language of msgs.
+func (msgs Messages) BrowserDesignSendAll(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserDesignSendAll(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserDesignSendAll", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserDesignSendAll; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserDesignSendAll", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserDesignSendAll; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Send ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" change")
+			default:
+				b.WriteString("Send ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" changes")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString("件の変更を送信")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("发送 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 处修改")
+			}
+			return b.String()
+		}
+	}
+}
+
+// BrowserDesignArea says "Area"
+// in the language the app shows under cx.
+func BrowserDesignArea(cx *core.Scope) string { return textFor(cx, textBrowserDesignArea) }
+
+// BrowserDesignArea is the package's BrowserDesignArea in the language of msgs.
+func (msgs Messages) BrowserDesignArea() string { return msgs.text(textBrowserDesignArea) }
 
 // ExplorerPorts says "Ports"
 // in the language the app shows under cx.
@@ -56973,6 +57490,67 @@ func TerminalFindPrevious(cx *core.Scope) string { return textFor(cx, textTermin
 // TerminalFindPrevious is the package's TerminalFindPrevious in the language of msgs.
 func (msgs Messages) TerminalFindPrevious() string { return msgs.text(textTerminalFindPrevious) }
 
+// TerminalProfiles says "Terminal profiles"
+// in the language the app shows under cx.
+func TerminalProfiles(cx *core.Scope) string { return textFor(cx, textTerminalProfiles) }
+
+// TerminalProfiles is the package's TerminalProfiles in the language of msgs.
+func (msgs Messages) TerminalProfiles() string { return msgs.text(textTerminalProfiles) }
+
+// TerminalProfilesHint says "One per line, as name: command. The menu beside New terminal starts them."
+// in the language the app shows under cx.
+func TerminalProfilesHint(cx *core.Scope) string { return textFor(cx, textTerminalProfilesHint) }
+
+// TerminalProfilesHint is the package's TerminalProfilesHint in the language of msgs.
+func (msgs Messages) TerminalProfilesHint() string { return msgs.text(textTerminalProfilesHint) }
+
+// TerminalProfilesWrong says "A line needs a name and a command: {line}"
+// in the language the app shows under cx.
+func TerminalProfilesWrong(cx *core.Scope, line string) string {
+	return For(cx).TerminalProfilesWrong(line)
+}
+
+// TerminalProfilesWrong is the package's TerminalProfilesWrong in the language of msgs.
+func (msgs Messages) TerminalProfilesWrong(line string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TerminalProfilesWrong(line))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "terminalProfilesWrong", line); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TerminalProfilesWrong; f != nil {
+					return f(line)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "terminalProfilesWrong", line); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TerminalProfilesWrong; f != nil {
+					return f(line)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "A line needs a name and a command: " + msgs.arg(line)
+		case "ja":
+			return "名前とコマンドが必要です: " + line
+		case "zh-Hans":
+			return "这一行需要名称和命令: " + line
+		}
+	}
+}
+
 // TerminalNewFromProfile says "New terminal from profile"
 // in the language the app shows under cx.
 func TerminalNewFromProfile(cx *core.Scope) string { return textFor(cx, textTerminalNewFromProfile) }
@@ -59017,6 +59595,35 @@ func SettingsProxyBypass(cx *core.Scope) string { return textFor(cx, textSetting
 
 // SettingsProxyBypass is the package's SettingsProxyBypass in the language of msgs.
 func (msgs Messages) SettingsProxyBypass() string { return msgs.text(textSettingsProxyBypass) }
+
+// SettingsCertificates says "Extra certificates"
+// in the language the app shows under cx.
+func SettingsCertificates(cx *core.Scope) string { return textFor(cx, textSettingsCertificates) }
+
+// SettingsCertificates is the package's SettingsCertificates in the language of msgs.
+func (msgs Messages) SettingsCertificates() string { return msgs.text(textSettingsCertificates) }
+
+// SettingsCertificatesDetail says "PEM file on this host, for networks that inspect encrypted connections."
+// in the language the app shows under cx.
+func SettingsCertificatesDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsCertificatesDetail)
+}
+
+// SettingsCertificatesDetail is the package's SettingsCertificatesDetail in the language of msgs.
+func (msgs Messages) SettingsCertificatesDetail() string {
+	return msgs.text(textSettingsCertificatesDetail)
+}
+
+// SettingsCertificatesPending says "Programs started from now on trust it. Restart the daemon for its own connections."
+// in the language the app shows under cx.
+func SettingsCertificatesPending(cx *core.Scope) string {
+	return textFor(cx, textSettingsCertificatesPending)
+}
+
+// SettingsCertificatesPending is the package's SettingsCertificatesPending in the language of msgs.
+func (msgs Messages) SettingsCertificatesPending() string {
+	return msgs.text(textSettingsCertificatesPending)
+}
 
 // SettingsProxyConnection says "Connection"
 // in the language the app shows under cx.
@@ -65263,6 +65870,60 @@ func SessionIsArchived(cx *core.Scope) string { return textFor(cx, textSessionIs
 // SessionIsArchived is the package's SessionIsArchived in the language of msgs.
 func (msgs Messages) SessionIsArchived() string { return msgs.text(textSessionIsArchived) }
 
+// SessionDeleteTitle says "Delete \"{title}\" for good?"
+// in the language the app shows under cx.
+func SessionDeleteTitle(cx *core.Scope, title string) string {
+	return For(cx).SessionDeleteTitle(title)
+}
+
+// SessionDeleteTitle is the package's SessionDeleteTitle in the language of msgs.
+func (msgs Messages) SessionDeleteTitle(title string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionDeleteTitle(title))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionDeleteTitle", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionDeleteTitle; f != nil {
+					return f(title)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionDeleteTitle", title); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionDeleteTitle; f != nil {
+					return f(title)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Delete \"" + msgs.arg(title) + "\" for good?"
+		case "ja":
+			return "「" + title + "」を完全に削除しますか？"
+		case "zh-Hans":
+			return "彻底删除“" + title + "”？"
+		}
+	}
+}
+
+// SessionDeleteDetail says "Its messages, checkpoints and pictures go. The files it changed stay as they are."
+// in the language the app shows under cx.
+func SessionDeleteDetail(cx *core.Scope) string { return textFor(cx, textSessionDeleteDetail) }
+
+// SessionDeleteDetail is the package's SessionDeleteDetail in the language of msgs.
+func (msgs Messages) SessionDeleteDetail() string { return msgs.text(textSessionDeleteDetail) }
+
 // SessionRestore says "Restore"
 // in the language the app shows under cx.
 func SessionRestore(cx *core.Scope) string { return textFor(cx, textSessionRestore) }
@@ -67476,6 +68137,34 @@ func QuickTask(cx *core.Scope) string { return textFor(cx, textQuickTask) }
 
 // QuickTask is the package's QuickTask in the language of msgs.
 func (msgs Messages) QuickTask() string { return msgs.text(textQuickTask) }
+
+// QuickTaskOpenInKaji says "Open in Kaji"
+// in the language the app shows under cx.
+func QuickTaskOpenInKaji(cx *core.Scope) string { return textFor(cx, textQuickTaskOpenInKaji) }
+
+// QuickTaskOpenInKaji is the package's QuickTaskOpenInKaji in the language of msgs.
+func (msgs Messages) QuickTaskOpenInKaji() string { return msgs.text(textQuickTaskOpenInKaji) }
+
+// QuickTaskNew says "New task"
+// in the language the app shows under cx.
+func QuickTaskNew(cx *core.Scope) string { return textFor(cx, textQuickTaskNew) }
+
+// QuickTaskNew is the package's QuickTaskNew in the language of msgs.
+func (msgs Messages) QuickTaskNew() string { return msgs.text(textQuickTaskNew) }
+
+// QuickTaskFollowUp says "Ask one more question"
+// in the language the app shows under cx.
+func QuickTaskFollowUp(cx *core.Scope) string { return textFor(cx, textQuickTaskFollowUp) }
+
+// QuickTaskFollowUp is the package's QuickTaskFollowUp in the language of msgs.
+func (msgs Messages) QuickTaskFollowUp() string { return msgs.text(textQuickTaskFollowUp) }
+
+// QuickTaskWaiting says "The agent needs your answer or approval in Kaji."
+// in the language the app shows under cx.
+func QuickTaskWaiting(cx *core.Scope) string { return textFor(cx, textQuickTaskWaiting) }
+
+// QuickTaskWaiting is the package's QuickTaskWaiting in the language of msgs.
+func (msgs Messages) QuickTaskWaiting() string { return msgs.text(textQuickTaskWaiting) }
 
 // ShortcutScopeSystem says "In every app"
 // in the language the app shows under cx.
@@ -70544,6 +71233,27 @@ func ShellCustomize(cx *core.Scope) string { return textFor(cx, textShellCustomi
 // ShellCustomize is the package's ShellCustomize in the language of msgs.
 func (msgs Messages) ShellCustomize() string { return msgs.text(textShellCustomize) }
 
+// ShellTextLarger says "Larger text"
+// in the language the app shows under cx.
+func ShellTextLarger(cx *core.Scope) string { return textFor(cx, textShellTextLarger) }
+
+// ShellTextLarger is the package's ShellTextLarger in the language of msgs.
+func (msgs Messages) ShellTextLarger() string { return msgs.text(textShellTextLarger) }
+
+// ShellTextSmaller says "Smaller text"
+// in the language the app shows under cx.
+func ShellTextSmaller(cx *core.Scope) string { return textFor(cx, textShellTextSmaller) }
+
+// ShellTextSmaller is the package's ShellTextSmaller in the language of msgs.
+func (msgs Messages) ShellTextSmaller() string { return msgs.text(textShellTextSmaller) }
+
+// ShellTextDefault says "Default text size"
+// in the language the app shows under cx.
+func ShellTextDefault(cx *core.Scope) string { return textFor(cx, textShellTextDefault) }
+
+// ShellTextDefault is the package's ShellTextDefault in the language of msgs.
+func (msgs Messages) ShellTextDefault() string { return msgs.text(textShellTextDefault) }
+
 // ShellCycleTheme says "Cycle theme"
 // in the language the app shows under cx.
 func ShellCycleTheme(cx *core.Scope) string { return textFor(cx, textShellCycleTheme) }
@@ -72915,6 +73625,27 @@ func ComposerSuggestMentions(cx *core.Scope) string { return textFor(cx, textCom
 // ComposerSuggestMentions is the package's ComposerSuggestMentions in the language of msgs.
 func (msgs Messages) ComposerSuggestMentions() string { return msgs.text(textComposerSuggestMentions) }
 
+// ComposerMentionAnswer says "Answer in this conversation"
+// in the language the app shows under cx.
+func ComposerMentionAnswer(cx *core.Scope) string { return textFor(cx, textComposerMentionAnswer) }
+
+// ComposerMentionAnswer is the package's ComposerMentionAnswer in the language of msgs.
+func (msgs Messages) ComposerMentionAnswer() string { return msgs.text(textComposerMentionAnswer) }
+
+// ComposerMentionOwn says "Your message in this conversation"
+// in the language the app shows under cx.
+func ComposerMentionOwn(cx *core.Scope) string { return textFor(cx, textComposerMentionOwn) }
+
+// ComposerMentionOwn is the package's ComposerMentionOwn in the language of msgs.
+func (msgs Messages) ComposerMentionOwn() string { return msgs.text(textComposerMentionOwn) }
+
+// SearchChatsMention says "Add this message to yours"
+// in the language the app shows under cx.
+func SearchChatsMention(cx *core.Scope) string { return textFor(cx, textSearchChatsMention) }
+
+// SearchChatsMention is the package's SearchChatsMention in the language of msgs.
+func (msgs Messages) SearchChatsMention() string { return msgs.text(textSearchChatsMention) }
+
 // ComposerSuggestCommands says "Commands and prompts"
 // in the language the app shows under cx.
 func ComposerSuggestCommands(cx *core.Scope) string { return textFor(cx, textComposerSuggestCommands) }
@@ -73398,6 +74129,55 @@ func BotsMayDecide(cx *core.Scope) string { return textFor(cx, textBotsMayDecide
 
 // BotsMayDecide is the package's BotsMayDecide in the language of msgs.
 func (msgs Messages) BotsMayDecide() string { return msgs.text(textBotsMayDecide) }
+
+// BotsMayDecideForwarded says "{service} does not mark forwarded messages, so an answer that this person forwards counts as their own."
+// in the language the app shows under cx.
+//
+// Below the switch that lets a person approve in chats. {service} is Feishu, Lark or DingTalk.
+func BotsMayDecideForwarded(cx *core.Scope, service string) string {
+	return For(cx).BotsMayDecideForwarded(service)
+}
+
+// BotsMayDecideForwarded is the package's BotsMayDecideForwarded in the language of msgs.
+func (msgs Messages) BotsMayDecideForwarded(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsMayDecideForwarded(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsMayDecideForwarded", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsMayDecideForwarded; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsMayDecideForwarded", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsMayDecideForwarded; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(service) + " does not mark forwarded messages, so an answer that this person forwards counts as their own."
+		case "ja":
+			return service + "は転送されたメッセージを区別しないため、この人が転送した回答も本人の回答として扱われます。"
+		case "zh-Hans":
+			return service + "不会标明转发的消息，因此此人转发的回答也会视为本人的回答。"
+		}
+	}
+}
 
 // BotsKeepOnlyMe says "Keep only me"
 // in the language the app shows under cx.
@@ -75583,6 +76363,27 @@ func MenuPaste(cx *core.Scope) string { return textFor(cx, textMenuPaste) }
 // MenuPaste is the package's MenuPaste in the language of msgs.
 func (msgs Messages) MenuPaste() string { return msgs.text(textMenuPaste) }
 
+// MenuHelp says "Help"
+// in the language the app shows under cx.
+func MenuHelp(cx *core.Scope) string { return textFor(cx, textMenuHelp) }
+
+// MenuHelp is the package's MenuHelp in the language of msgs.
+func (msgs Messages) MenuHelp() string { return msgs.text(textMenuHelp) }
+
+// ReportProblem says "Report a problem"
+// in the language the app shows under cx.
+func ReportProblem(cx *core.Scope) string { return textFor(cx, textReportProblem) }
+
+// ReportProblem is the package's ReportProblem in the language of msgs.
+func (msgs Messages) ReportProblem() string { return msgs.text(textReportProblem) }
+
+// ReportProblemOpen says "Open GitHub"
+// in the language the app shows under cx.
+func ReportProblemOpen(cx *core.Scope) string { return textFor(cx, textReportProblemOpen) }
+
+// ReportProblemOpen is the package's ReportProblemOpen in the language of msgs.
+func (msgs Messages) ReportProblemOpen() string { return msgs.text(textReportProblemOpen) }
+
 // MenuView says "View"
 // in the language the app shows under cx.
 func MenuView(cx *core.Scope) string { return textFor(cx, textMenuView) }
@@ -75939,6 +76740,92 @@ func ReadAloudNoVoice(cx *core.Scope) string { return textFor(cx, textReadAloudN
 
 // ReadAloudNoVoice is the package's ReadAloudNoVoice in the language of msgs.
 func (msgs Messages) ReadAloudNoVoice() string { return msgs.text(textReadAloudNoVoice) }
+
+// SettingsTranslateInto says "Translate into"
+// in the language the app shows under cx.
+func SettingsTranslateInto(cx *core.Scope) string { return textFor(cx, textSettingsTranslateInto) }
+
+// SettingsTranslateInto is the package's SettingsTranslateInto in the language of msgs.
+func (msgs Messages) SettingsTranslateInto() string { return msgs.text(textSettingsTranslateInto) }
+
+// SettingsTranslateIntoApp says "The app's language"
+// in the language the app shows under cx.
+func SettingsTranslateIntoApp(cx *core.Scope) string {
+	return textFor(cx, textSettingsTranslateIntoApp)
+}
+
+// SettingsTranslateIntoApp is the package's SettingsTranslateIntoApp in the language of msgs.
+func (msgs Messages) SettingsTranslateIntoApp() string {
+	return msgs.text(textSettingsTranslateIntoApp)
+}
+
+// SettingsTranslateBoth says "Show the original with it"
+// in the language the app shows under cx.
+func SettingsTranslateBoth(cx *core.Scope) string { return textFor(cx, textSettingsTranslateBoth) }
+
+// SettingsTranslateBoth is the package's SettingsTranslateBoth in the language of msgs.
+func (msgs Messages) SettingsTranslateBoth() string { return msgs.text(textSettingsTranslateBoth) }
+
+// TranslatePassageTitle says "Translation"
+// in the language the app shows under cx.
+func TranslatePassageTitle(cx *core.Scope) string { return textFor(cx, textTranslatePassageTitle) }
+
+// TranslatePassageTitle is the package's TranslatePassageTitle in the language of msgs.
+func (msgs Messages) TranslatePassageTitle() string { return msgs.text(textTranslatePassageTitle) }
+
+// TranslatePassageFailed says "This text could not be translated: {error}"
+// in the language the app shows under cx.
+func TranslatePassageFailed(cx *core.Scope, error_ string) string {
+	return For(cx).TranslatePassageFailed(error_)
+}
+
+// TranslatePassageFailed is the package's TranslatePassageFailed in the language of msgs.
+func (msgs Messages) TranslatePassageFailed(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TranslatePassageFailed(error_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "translatePassageFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TranslatePassageFailed; f != nil {
+					return f(error_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "translatePassageFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TranslatePassageFailed; f != nil {
+					return f(error_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This text could not be translated: " + msgs.arg(error_)
+		case "ja":
+			return "このテキストを翻訳できませんでした: " + error_
+		case "zh-Hans":
+			return "无法翻译这段文字：" + error_
+		}
+	}
+}
+
+// TranslatePassageNothing says "This text is in your language already."
+// in the language the app shows under cx.
+func TranslatePassageNothing(cx *core.Scope) string { return textFor(cx, textTranslatePassageNothing) }
+
+// TranslatePassageNothing is the package's TranslatePassageNothing in the language of msgs.
+func (msgs Messages) TranslatePassageNothing() string { return msgs.text(textTranslatePassageNothing) }
 
 // TranslateReply says "Translate"
 // in the language the app shows under cx.
@@ -76641,6 +77528,75 @@ func (msgs Messages) ChatTurnTook(time_ string) string {
 			return "時間: " + time_
 		case "zh-Hans":
 			return "用时：" + time_
+		}
+	}
+}
+
+// ChatPagesRead says "{count, plural, one {Read # page} other {Read # pages}}"
+// in the language the app shows under cx.
+func ChatPagesRead(cx *core.Scope, count int) string { return For(cx).ChatPagesRead(count) }
+
+// ChatPagesRead is the package's ChatPagesRead in the language of msgs.
+func (msgs Messages) ChatPagesRead(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ChatPagesRead(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "chatPagesRead", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ChatPagesRead; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "chatPagesRead", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ChatPagesRead; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Read ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" page")
+			default:
+				b.WriteString("Read ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" pages")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString("ページを閲覧")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("阅读了 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个网页")
+			}
+			return b.String()
 		}
 	}
 }
@@ -92689,6 +93645,74 @@ func KajiAgentService(cx *core.Scope) string { return textFor(cx, textKajiAgentS
 // KajiAgentService is the package's KajiAgentService in the language of msgs.
 func (msgs Messages) KajiAgentService() string { return msgs.text(textKajiAgentService) }
 
+// KajiAgentServiceName says "Service"
+// in the language the app shows under cx.
+func KajiAgentServiceName(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceName) }
+
+// KajiAgentServiceName is the package's KajiAgentServiceName in the language of msgs.
+func (msgs Messages) KajiAgentServiceName() string { return msgs.text(textKajiAgentServiceName) }
+
+// KajiAgentServiceOther says "Other"
+// in the language the app shows under cx.
+func KajiAgentServiceOther(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceOther) }
+
+// KajiAgentServiceOther is the package's KajiAgentServiceOther in the language of msgs.
+func (msgs Messages) KajiAgentServiceOther() string { return msgs.text(textKajiAgentServiceOther) }
+
+// KajiAgentServiceMainland says "{name} (mainland China)"
+// in the language the app shows under cx.
+func KajiAgentServiceMainland(cx *core.Scope, name string) string {
+	return For(cx).KajiAgentServiceMainland(name)
+}
+
+// KajiAgentServiceMainland is the package's KajiAgentServiceMainland in the language of msgs.
+func (msgs Messages) KajiAgentServiceMainland(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.KajiAgentServiceMainland(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "kajiAgentServiceMainland", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].KajiAgentServiceMainland; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "kajiAgentServiceMainland", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].KajiAgentServiceMainland; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " (mainland China)"
+		case "ja":
+			return name + "（中国本土）"
+		case "zh-Hans":
+			return name + "（中国大陆）"
+		}
+	}
+}
+
+// KajiAgentServiceGetKey says "Get a key"
+// in the language the app shows under cx.
+func KajiAgentServiceGetKey(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceGetKey) }
+
+// KajiAgentServiceGetKey is the package's KajiAgentServiceGetKey in the language of msgs.
+func (msgs Messages) KajiAgentServiceGetKey() string { return msgs.text(textKajiAgentServiceGetKey) }
+
 // KajiAgentServiceApi says "API type"
 // in the language the app shows under cx.
 func KajiAgentServiceApi(cx *core.Scope) string { return textFor(cx, textKajiAgentServiceApi) }
@@ -94833,6 +95857,20 @@ func OfficeEditText(cx *core.Scope) string { return textFor(cx, textOfficeEditTe
 
 // OfficeEditText is the package's OfficeEditText in the language of msgs.
 func (msgs Messages) OfficeEditText() string { return msgs.text(textOfficeEditText) }
+
+// ShortcutFocusComposer says "Write a message"
+// in the language the app shows under cx.
+func ShortcutFocusComposer(cx *core.Scope) string { return textFor(cx, textShortcutFocusComposer) }
+
+// ShortcutFocusComposer is the package's ShortcutFocusComposer in the language of msgs.
+func (msgs Messages) ShortcutFocusComposer() string { return msgs.text(textShortcutFocusComposer) }
+
+// ShortcutBranches says "Switch branch"
+// in the language the app shows under cx.
+func ShortcutBranches(cx *core.Scope) string { return textFor(cx, textShortcutBranches) }
+
+// ShortcutBranches is the package's ShortcutBranches in the language of msgs.
+func (msgs Messages) ShortcutBranches() string { return msgs.text(textShortcutBranches) }
 
 // BrowserEditAddress says "Edit Address"
 // in the language the app shows under cx.

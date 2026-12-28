@@ -798,6 +798,16 @@ browserMobileToggle:
   message: モバイル表示
 browserUrlPlaceholder:
   message: URL を入力 (例 http://localhost:3000)
+browserSearchPlaceholder:
+  message: "検索または URL を入力"
+settingsBrowserSearch:
+  message: "アドレスバーから検索"
+settingsBrowserSearchOff:
+  message: "オフ"
+settingsBrowserSearchOwn:
+  message: "自分のサービス"
+settingsBrowserSearchAddress:
+  message: "アドレス"
 browserGo:
   message: 移動
 scriptsRun:
@@ -920,6 +930,8 @@ settingsInterfaceSize:
   message: インターフェースサイズ
 settingsCodeSize:
   message: コードサイズ
+settingsInterfaceFont:
+  message: "インターフェイスのフォント"
 settingsCodeFont:
   message: コードフォント
 settingsChatWidth:
@@ -944,6 +956,8 @@ terminalLightTheme:
   message: "ライト時の配色"
 terminalThemeKaji:
   message: "Kaji"
+terminalThemeApp:
+  message: "アプリと同じ"
 terminalCursor:
   message: "カーソル"
 terminalCursorBlock:
@@ -979,7 +993,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "返信を翻訳"
 settingsTranslateRepliesDetail:
-  message: "ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
+  message: "ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
 settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
@@ -1244,6 +1258,10 @@ usageHistoryProjects:
   message: "プロジェクト"
 usageHistoryDays:
   message: "{count}日"
+usageHistoryYear:
+  message: "1年"
+usageHistoryAll:
+  message: "全期間"
 usageHistoryEmpty:
   message: "この期間に終わったターンはありません。"
 usageHistoryNoProject:
@@ -1350,6 +1368,12 @@ skillsFromUser:
   message: "自分用"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: スキルを検索
+skillsNoMatch:
+  message: 一致するスキルはありません。
+skillsRead:
+  message: "{name} を読む"
 skillsEmpty:
   message: このワークスペースでスキルが見つかりませんでした。
 voiceTitle:
@@ -1816,6 +1840,14 @@ chatExportMarkdown:
   message: 会話を Markdown でコピー
 chatSaveFile:
   message: 会話をファイルに保存…
+chatSaveTitle:
+  message: 会話を保存
+chatSaveMessages:
+  message: メッセージ
+chatSaveWhole:
+  message: 思考とツールも含める
+chatSaveJSON:
+  message: すべてを JSON で
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:
@@ -2910,7 +2942,7 @@ workspaceEnvSaved:
 browserDesignMode:
   message: デザインモード
 browserDesignHint:
-  message: ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
+  message: "要素をクリックするか、範囲をドラッグして囲んでください。いくつでも選べ、それぞれに変更内容を書けます。"
 browserDesignCaptureSample:
   message: 要素を取得
 browserDesignNothing:
@@ -2919,6 +2951,10 @@ browserDesignInstruction:
   message: 修正したいUIの詳細を入力…
 browserDesignSend:
   message: セッションに送信
+browserDesignSendAll:
+  message: "{count, plural, other {#件の変更を送信}}"
+browserDesignArea:
+  message: "範囲"
 explorerPorts:
   message: ポート
 explorerPortsEmpty:
@@ -4451,6 +4487,12 @@ terminalFindNext:
   message: 次の一致
 terminalFindPrevious:
   message: 前の一致
+terminalProfiles:
+  message: "ターミナルのプロファイル"
+terminalProfilesHint:
+  message: "1 行に 1 つ、「名前: コマンド」の形で入力します。新規ターミナルの横のメニューから起動できます。"
+terminalProfilesWrong:
+  message: "名前とコマンドが必要です: {line}"
 terminalNewFromProfile:
   message: プロファイルから新規ターミナル
 newWsLaunch:
@@ -4763,6 +4805,12 @@ settingsProxyPasswordSaved:
   message: "パスワードはホストに保存されています。"
 settingsProxyBypass:
   message: "直接接続するホスト"
+settingsCertificates:
+  message: "追加の証明書"
+settingsCertificatesDetail:
+  message: "暗号化された通信を検査するネットワーク向けの、このホスト上の PEM ファイル。"
+settingsCertificatesPending:
+  message: "これから起動するプログラムが信頼します。デーモン自身の接続は再起動後に反映されます。"
 settingsProxyConnection:
   message: "接続"
 settingsProxyWorks:
@@ -5467,6 +5515,10 @@ skillsRepoProblemTooLarge:
   message: "ファイルが多すぎるか、大きすぎます"
 sessionIsArchived:
   message: この会話はアーカイブ済みです
+sessionDeleteTitle:
+  message: "「{title}」を完全に削除しますか？"
+sessionDeleteDetail:
+  message: "メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。"
 sessionRestore:
   message: 復元
 sessionArchivedToast:
@@ -5759,6 +5811,14 @@ windowPictureAllow:
   message: "許可"
 quickTask:
   message: "クイックタスク"
+quickTaskOpenInKaji:
+  message: "Kajiで開く"
+quickTaskNew:
+  message: "新しいタスク"
+quickTaskFollowUp:
+  message: "続けて質問する"
+quickTaskWaiting:
+  message: "エージェントがKajiでの回答または承認を待っています。"
 shortcutScopeSystem:
   message: "すべてのアプリ"
 shortcutSystemTaken:
@@ -6015,6 +6075,12 @@ shellCopyResume:
   message: "再開コマンドをコピー"
 shellCustomize:
   message: "カスタマイズ"
+shellTextLarger:
+  message: "文字を大きく"
+shellTextSmaller:
+  message: "文字を小さく"
+shellTextDefault:
+  message: "標準の文字サイズ"
 shellCycleTheme:
   message: "テーマを切り替え"
 shellDiscard:
@@ -6367,6 +6433,12 @@ composerSessionRefArchived:
 
 composerSuggestMentions:
   message: メンション
+composerMentionAnswer:
+  message: "この会話の回答"
+composerMentionOwn:
+  message: "この会話のあなたのメッセージ"
+searchChatsMention:
+  message: "このメッセージを入力欄に追加"
 
 composerSuggestCommands:
   message: コマンドとプロンプト
@@ -6496,6 +6568,8 @@ botsChatPrompt:
   message: このチャットへの指示
 botsMayDecide:
   message: チャットで承認できる
+botsMayDecideForwarded:
+  message: "{service}は転送されたメッセージを区別しないため、この人が転送した回答も本人の回答として扱われます。"
 botsKeepOnlyMe:
   message: 自分のみに制限
 botsGroupMembers:
@@ -6817,6 +6891,12 @@ menuCut:
   message: 切り取り
 menuPaste:
   message: ペースト
+menuHelp:
+  message: ヘルプ
+reportProblem:
+  message: 問題を報告
+reportProblemOpen:
+  message: GitHub を開く
 menuView:
   message: 表示
 menuToggleFullScreen:
@@ -6911,6 +6991,18 @@ readAloudNothing:
   message: 読み上げる内容がありません
 readAloudNoVoice:
   message: このデバイスにはこの言語の音声がありません
+settingsTranslateInto:
+  message: "翻訳先の言語"
+settingsTranslateIntoApp:
+  message: "アプリの言語"
+settingsTranslateBoth:
+  message: "原文も表示"
+translatePassageTitle:
+  message: "翻訳"
+translatePassageFailed:
+  message: "このテキストを翻訳できませんでした: {error}"
+translatePassageNothing:
+  message: "このテキストはすでにあなたの言語です。"
 translateReply:
   message: "翻訳"
 translateShowOriginal:
@@ -6957,6 +7049,8 @@ eventShowMessage:
   message: "メッセージを表示"
 chatTurnTook:
   message: "時間: {time}"
+chatPagesRead:
+  message: "{count, plural, other {#ページを閲覧}}"
 chatTurnTokens:
   message: "トークン: 入力 {read}、出力 {written}"
 chatTurnCost:
@@ -9701,6 +9795,14 @@ settingsProviderNotSetUp:
   message: "未設定"
 kajiAgentService:
   message: "モデルサービス"
+kajiAgentServiceName:
+  message: "サービス"
+kajiAgentServiceOther:
+  message: "その他"
+kajiAgentServiceMainland:
+  message: "{name}（中国本土）"
+kajiAgentServiceGetKey:
+  message: "キーを取得"
 kajiAgentServiceApi:
   message: "API の種類"
 kajiAgentServiceApiByModel:
@@ -9939,6 +10041,10 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+shortcutFocusComposer:
+  message: メッセージを書く
+shortcutBranches:
+  message: ブランチを切り替え
 browserEditAddress:
   message: アドレスを編集
 browserReloadPage:

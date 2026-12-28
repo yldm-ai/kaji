@@ -242,6 +242,19 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 																Style: core.Style{Direction: core.Row, Gap: 6, FlexShrink: core.NoShrink},
 																Children: []core.Node{
 																	core.Show{
+																		When: func() bool { return state.ScriptFailed(item()) },
+																		Then: func(cx *core.Scope) core.Node {
+																			return motion.Action{
+																				TestID:   "script-fix-" + instance.ScriptID,
+																				TextFunc: func() string { return locales.GitRecoveryFix(cx) },
+																				Icon:     lucide.Sparkles,
+																				Variant:  ui.ButtonOutline,
+																				Size:     ui.SizeSmall,
+																				OnPress:  func() { app.FixScript(core.Untracked(cx, item)) },
+																			}
+																		},
+																	},
+																	core.Show{
 																		When: func() bool { return item().Running },
 																		Then: func(cx *core.Scope) core.Node {
 																			return motion.Action{

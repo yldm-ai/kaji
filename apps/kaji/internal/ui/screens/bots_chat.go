@@ -322,6 +322,19 @@ func ConnectorChats(cx *core.Scope, app *state.AppState, item func() protocol.Bo
 		})
 }
 
+// hidesForwarding reports whether the messages that a service hands on do not say that somebody else wrote them first.
+func hidesForwarding(kind protocol.BotConnectorKind) bool {
+	return kind == protocol.BotConnectorFeishu || kind == protocol.BotConnectorLark || kind == protocol.BotConnectorDingTalk
+}
+
+func chatKindLabel(kind protocol.BotConnectorKind) string {
+	i := slices.IndexFunc(chatKinds, func(o ui.Option[string]) bool { return o.Value == string(kind) })
+	if i < 0 {
+		return string(kind)
+	}
+	return chatKinds[i].Label
+}
+
 // MayDecide is the switch that lets a person answer in chats what the bot asks its owner. Rules that do not name a person by ID have none.
 func MayDecide(cx *core.Scope, app *state.AppState, rule func() protocol.BotAccessRule, disabled func() bool) core.Node {
 	checked, pressed, failed := PressedSwitch(cx, func() bool { return rule().MayDecide })
@@ -329,7 +342,7 @@ func MayDecide(cx *core.Scope, app *state.AppState, rule func() protocol.BotAcce
 		When: func() bool { return rule().NamesPerson() },
 		Then: func(cx *core.Scope) core.Node {
 			label := func() string { return locales.BotsMayDecide(cx) }
-			return core.View{
+			row := core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Gap: 8, Padding: core.Symmetric(4, 0)},
 				Children: []core.Node{
 					core.Text{ContentFunc: label, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)},
@@ -341,6 +354,16 @@ func MayDecide(cx *core.Scope, app *state.AppState, rule func() protocol.BotAcce
 					}},
 				},
 			}
+			return core.View{Style: core.Style{Gap: 2}, Children: []core.Node{row, core.Show{
+				When: func() bool { return hidesForwarding(rule().Source) },
+				Then: func(cx *core.Scope) core.Node {
+					return core.Text{
+						TestID:      "bot-access-rule-forwarded-" + rule().ID,
+						ContentFunc: func() string { return locales.BotsMayDecideForwarded(cx, chatKindLabel(rule().Source)) },
+						Style:       core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Faint),
+					}
+				},
+			}}}
 		},
 	}
 }

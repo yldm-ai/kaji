@@ -166,7 +166,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			screens.RemoteControlDot(cx, app)
 		}
 		pet.Run(cx, app, reveal)
-		screens.QuickTask(cx, app)
+		screens.QuickTask(cx, app, func(show func()) { showing(show)() })
 		screens.WindowPicture(cx, app)
 		tray := desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: core.App().Name,
@@ -289,6 +289,11 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
 						{Label: locales.ShellCycleTheme(cx), OnSelect: func() { app.Shell.CycleTheme() }},
 						{Separator: true},
+						// Without their keys, which a macOS menu would take from a focused terminal, where they change the terminal's own size.
+						{Label: locales.ShellTextLarger(cx), OnSelect: func() { app.StepTextSize(1) }},
+						{Label: locales.ShellTextSmaller(cx), OnSelect: func() { app.StepTextSize(-1) }},
+						{Label: locales.ShellTextDefault(cx), OnSelect: func() { app.ResetTextSize() }},
+						{Separator: true},
 						{Label: locales.MenuToggleFullScreen(cx), Disabled: !window.Visible(), OnSelect: func() { desktop.ToggleFullScreen(cx) }},
 					},
 				},
@@ -305,6 +310,14 @@ func (r Root) Render(cx *core.Scope) core.Node {
 							bringBack(window)
 							app.PairDialogOpen.Set(true)
 						}},
+					},
+				},
+				{
+					Label: locales.MenuHelp(cx),
+					Role:  core.MenuHelpMenu,
+					Items: []desktop.MenuItem{
+						{Label: locales.ShortcutsModalTitle(cx), Shortcut: key("shortcuts.dialog.toggle"), OnSelect: showing(func() { app.ShortcutsDialogOpen.Set(true) })},
+						{Label: locales.ReportProblem(cx), OnSelect: app.ReportProblem},
 					},
 				},
 			})
@@ -330,6 +343,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				bottom = kb
 			}
 			return core.Style{
+				// Texts below take it unless they name a font of their own, as code does.
+				FontFamily: app.InterfaceFamily(),
 				Background: colors.Surface(),
 				Padding: core.Edges{
 					Top:    sa.Top,

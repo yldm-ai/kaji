@@ -833,6 +833,16 @@ browserMobileToggle:
   message: Mobile view
 browserUrlPlaceholder:
   message: Enter URL (e.g. http://localhost:3000)
+browserSearchPlaceholder:
+  message: "Search or enter URL"
+settingsBrowserSearch:
+  message: "Search from the address bar"
+settingsBrowserSearchOff:
+  message: "Off"
+settingsBrowserSearchOwn:
+  message: "Own service"
+settingsBrowserSearchAddress:
+  message: "Address"
 browserGo:
   message: Go
 scriptsRun:
@@ -961,6 +971,8 @@ settingsInterfaceSize:
   message: Interface size
 settingsCodeSize:
   message: Code size
+settingsInterfaceFont:
+  message: "Interface font"
 settingsCodeFont:
   message: Code font
 settingsChatWidth:
@@ -985,6 +997,8 @@ terminalLightTheme:
   message: "Light colors"
 terminalThemeKaji:
   message: "Kaji"
+terminalThemeApp:
+  message: "Same as the app"
 terminalCursor:
   message: "Cursor"
 terminalCursorBlock:
@@ -1020,7 +1034,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "Translate replies"
 settingsTranslateRepliesDetail:
-  message: "The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model."
+  message: "The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model."
 settingsEnterToSend:
   message: Press Enter to send
 settingsEnterToSendDetail:
@@ -1285,6 +1299,10 @@ usageHistoryProjects:
   message: "Projects"
 usageHistoryDays:
   message: "{count, plural, one {# day} other {# days}}"
+usageHistoryYear:
+  message: "1 year"
+usageHistoryAll:
+  message: "All time"
 usageHistoryEmpty:
   message: "No turn ended in these days."
 usageHistoryNoProject:
@@ -1391,6 +1409,12 @@ skillsFromUser:
   message: "Yours"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: Search skills
+skillsNoMatch:
+  message: No skill matches.
+skillsRead:
+  message: "Read {name}"
 skillsEmpty:
   message: No skills discovered for this workspace.
 voiceTitle:
@@ -1860,6 +1884,14 @@ chatExportMarkdown:
   message: Copy conversation as Markdown
 chatSaveFile:
   message: Save conversation as a file…
+chatSaveTitle:
+  message: Save conversation
+chatSaveMessages:
+  message: Messages
+chatSaveWhole:
+  message: With thinking and tools
+chatSaveJSON:
+  message: Everything as JSON
 chatExportedToast:
   message: Conversation Markdown copied to clipboard
 visualExpand:
@@ -2975,7 +3007,7 @@ workspaceEnvSaved:
 browserDesignMode:
   message: Design Mode
 browserDesignHint:
-  message: Click any element in the page to capture its selector, HTML, and computed CSS for your session.
+  message: "Click an element or draw a frame around an area, as many as you like, and say what to change in each."
 browserDesignCaptureSample:
   message: Pick active element
 browserDesignNothing:
@@ -2984,6 +3016,10 @@ browserDesignInstruction:
   message: Describe the visual tweak you want…
 browserDesignSend:
   message: Send to Session
+browserDesignSendAll:
+  message: "{count, plural, one {Send # change} other {Send # changes}}"
+browserDesignArea:
+  message: "Area"
 explorerPorts:
   message: Ports
 explorerPortsEmpty:
@@ -4572,6 +4608,12 @@ terminalFindNext:
   message: Next match
 terminalFindPrevious:
   message: Previous match
+terminalProfiles:
+  message: "Terminal profiles"
+terminalProfilesHint:
+  message: "One per line, as name: command. The menu beside New terminal starts them."
+terminalProfilesWrong:
+  message: "A line needs a name and a command: {line}"
 terminalNewFromProfile:
   message: New terminal from profile
 newWsLaunch:
@@ -4884,6 +4926,12 @@ settingsProxyPasswordSaved:
   message: "The host keeps the password."
 settingsProxyBypass:
   message: "Hosts reached directly"
+settingsCertificates:
+  message: "Extra certificates"
+settingsCertificatesDetail:
+  message: "PEM file on this host, for networks that inspect encrypted connections."
+settingsCertificatesPending:
+  message: "Programs started from now on trust it. Restart the daemon for its own connections."
 settingsProxyConnection:
   message: "Connection"
 settingsProxyWorks:
@@ -5603,6 +5651,10 @@ skillsRepoProblemTooLarge:
   message: "It has too many or too large files"
 sessionIsArchived:
   message: This conversation is archived
+sessionDeleteTitle:
+  message: "Delete \"{title}\" for good?"
+sessionDeleteDetail:
+  message: "Its messages, checkpoints and pictures go. The files it changed stay as they are."
 sessionRestore:
   message: Restore
 sessionArchivedToast:
@@ -5897,6 +5949,14 @@ windowPictureAllow:
   message: "Allow"
 quickTask:
   message: "Quick task"
+quickTaskOpenInKaji:
+  message: "Open in Kaji"
+quickTaskNew:
+  message: "New task"
+quickTaskFollowUp:
+  message: "Ask one more question"
+quickTaskWaiting:
+  message: "The agent needs your answer or approval in Kaji."
 shortcutScopeSystem:
   message: "In every app"
 shortcutSystemTaken:
@@ -6174,6 +6234,12 @@ shellCopyResume:
   message: "Copy resume command"
 shellCustomize:
   message: "Customize"
+shellTextLarger:
+  message: "Larger text"
+shellTextSmaller:
+  message: "Smaller text"
+shellTextDefault:
+  message: "Default text size"
 shellCycleTheme:
   message: "Cycle theme"
 shellDiscard:
@@ -6542,6 +6608,12 @@ composerSessionRefArchived:
 
 composerSuggestMentions:
   message: Mentions
+composerMentionAnswer:
+  message: "Answer in this conversation"
+composerMentionOwn:
+  message: "Your message in this conversation"
+searchChatsMention:
+  message: "Add this message to yours"
 
 composerSuggestCommands:
   message: Commands and prompts
@@ -6674,6 +6746,9 @@ botsChatPrompt:
 botsMayDecide:
   message: Can approve in chats
   description: "Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat."
+botsMayDecideForwarded:
+  message: "{service} does not mark forwarded messages, so an answer that this person forwards counts as their own."
+  description: "Below the switch that lets a person approve in chats. {service} is Feishu, Lark or DingTalk."
 botsKeepOnlyMe:
   message: Keep only me
 botsGroupMembers:
@@ -6997,6 +7072,12 @@ menuCut:
   message: Cut
 menuPaste:
   message: Paste
+menuHelp:
+  message: Help
+reportProblem:
+  message: Report a problem
+reportProblemOpen:
+  message: Open GitHub
 menuView:
   message: View
 menuToggleFullScreen:
@@ -7091,6 +7172,18 @@ readAloudNothing:
   message: There is nothing to read aloud
 readAloudNoVoice:
   message: This device has no voice for this language
+settingsTranslateInto:
+  message: "Translate into"
+settingsTranslateIntoApp:
+  message: "The app's language"
+settingsTranslateBoth:
+  message: "Show the original with it"
+translatePassageTitle:
+  message: "Translation"
+translatePassageFailed:
+  message: "This text could not be translated: {error}"
+translatePassageNothing:
+  message: "This text is in your language already."
 translateReply:
   message: "Translate"
 translateShowOriginal:
@@ -7137,6 +7230,8 @@ eventShowMessage:
   message: "Show message"
 chatTurnTook:
   message: "Time: {time}"
+chatPagesRead:
+  message: "{count, plural, one {Read # page} other {Read # pages}}"
 chatTurnTokens:
   message: "Tokens: {read} in, {written} out"
 chatTurnCost:
@@ -9905,6 +10000,14 @@ settingsProviderNotSetUp:
   message: "Not set up"
 kajiAgentService:
   message: "Model service"
+kajiAgentServiceName:
+  message: "Service"
+kajiAgentServiceOther:
+  message: "Other"
+kajiAgentServiceMainland:
+  message: "{name} (mainland China)"
+kajiAgentServiceGetKey:
+  message: "Get a key"
 kajiAgentServiceApi:
   message: "API type"
 kajiAgentServiceApiByModel:
@@ -10143,6 +10246,10 @@ officeCellPlaceholder:
   message: "Value or =formula"
 officeEditText:
   message: "Edit text"
+shortcutFocusComposer:
+  message: Write a message
+shortcutBranches:
+  message: Switch branch
 browserEditAddress:
   message: Edit Address
 browserReloadPage:

@@ -44,6 +44,7 @@ func startBindings(t *testing.T, idiom core.Idiom, compact bool) (*nsgotest.App,
 			FocusedChatPane:     core.NewSignal(cx, state.ChatPaneMain),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
 			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
+			CheckoutStatus:      core.NewSignal[*protocol.CheckoutStatus](cx, nil),
 			ScriptRuns:          core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return nil }, nil),
 		}
 		return Bindings(app, func(id string) bool {
@@ -168,6 +169,7 @@ func TestFindKeysAreTheAppsOutsideTextInputs(t *testing.T) {
 			FocusedChatPane:     core.NewSignal(cx, state.ChatPaneMain),
 			SplitPane:           core.NewSignal(cx, state.PaneKind("")),
 			ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
+			CheckoutStatus:      core.NewSignal[*protocol.CheckoutStatus](cx, nil),
 			ScriptRuns:          core.NewMemoFunc(cx, func() []protocol.ScriptStatus { return nil }, nil),
 		}
 		text := core.NewSignal(cx, "")

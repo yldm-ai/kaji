@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/user"
 	"strings"
@@ -101,7 +102,7 @@ func newTasksListCmd() *cobra.Command {
 				if n := res.Total - len(res.Tasks); n > 0 {
 					fmt.Fprintf(os.Stderr, "%d more tasks match; raise --limit or narrow the filters.\n", n)
 				}
-				warnTaskHosts(res.Hosts)
+				warnTaskHosts(os.Stderr, res.Hosts)
 				return nil
 			})
 		},
@@ -188,12 +189,23 @@ func newTasksCheckCmd(name, status, short string) *cobra.Command {
 	return cmd
 }
 
-// warnTaskHosts names the hosts whose records may be missing.
-func warnTaskHosts(hosts []protocol.TaskHost) {
+// warnTaskHosts names the hosts whose records may be missing. The offline ones share a line without their errors: kaji host ls says why a link is down, and a "deadline exceeded" for each reads as if the command itself had failed.
+func warnTaskHosts(w io.Writer, hosts []protocol.TaskHost) {
+	const named = 5
+	var offline []string
 	for _, h := range hosts {
-		if h.Error != "" || !h.Online {
-			fmt.Fprintf(os.Stderr, "Records of %s may be missing or out of date: %s\n", h.Name, cmp.Or(cmdutil.OneLine(h.Error, 200), "it is offline"))
+		switch {
+		case !h.Online:
+			offline = append(offline, h.Name)
+		case h.Error != "":
+			fmt.Fprintf(w, "Records of %s may be missing or out of date: %s\n", h.Name, cmdutil.OneLine(h.Error, 200))
 		}
+	}
+	if n := len(offline); n > named {
+		offline = append(offline[:named:named], fmt.Sprintf("%d more", n-named))
+	}
+	if len(offline) > 0 {
+		fmt.Fprintf(w, "Records of offline hosts may be missing or out of date: %s (kaji host ls says why they are offline)\n", strings.Join(offline, ", "))
 	}
 }
 

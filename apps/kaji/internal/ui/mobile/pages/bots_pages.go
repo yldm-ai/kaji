@@ -96,10 +96,9 @@ func phoneDraft(cx *core.Scope, title func() string, editor phone.Editor, action
 }
 
 // botPhoneMemory is what a bot reads before every task: its soul, its memory, topics and skills.
-func botPhoneMemory(cx *core.Scope, app *state.AppState, open func() protocol.Bot) core.Node {
+func botPhoneMemory(cx *core.Scope, app *state.AppState, open func() protocol.Bot, soul, memory *core.Signal[string]) core.Node {
 	colors := phone.ColorsOf(cx)
 	saved := func() *protocol.BotMemorySnapshot { return app.Bots.MemoryOf(open().ID) }
-	soul, memory := screens.BotMemoryDrafts(cx, saved)
 	id := func() string {
 		if b := app.Bots.SelectedBot(); b != nil {
 			return b.ID

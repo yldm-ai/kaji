@@ -798,6 +798,16 @@ browserMobileToggle:
   message: 移动端视图
 browserUrlPlaceholder:
   message: 输入网址（例如 http://localhost:3000）
+browserSearchPlaceholder:
+  message: "搜索或输入网址"
+settingsBrowserSearch:
+  message: "从地址栏搜索"
+settingsBrowserSearchOff:
+  message: "关闭"
+settingsBrowserSearchOwn:
+  message: "自己的服务"
+settingsBrowserSearchAddress:
+  message: "地址"
 browserGo:
   message: 前往
 scriptsRun:
@@ -920,6 +930,8 @@ settingsInterfaceSize:
   message: 界面字号
 settingsCodeSize:
   message: 代码字号
+settingsInterfaceFont:
+  message: "界面字体"
 settingsCodeFont:
   message: 代码字体
 settingsChatWidth:
@@ -944,6 +956,8 @@ terminalLightTheme:
   message: "浅色配色"
 terminalThemeKaji:
   message: "Kaji"
+terminalThemeApp:
+  message: "与应用相同"
 terminalCursor:
   message: "光标"
 terminalCursorBlock:
@@ -979,7 +993,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "翻译回复"
 settingsTranslateRepliesDetail:
-  message: "每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
+  message: "每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
 settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
@@ -1244,6 +1258,10 @@ usageHistoryProjects:
   message: "项目"
 usageHistoryDays:
   message: "{count} 天"
+usageHistoryYear:
+  message: "1 年"
+usageHistoryAll:
+  message: "全部时间"
 usageHistoryEmpty:
   message: "这段时间没有结束的轮次。"
 usageHistoryNoProject:
@@ -1350,6 +1368,12 @@ skillsFromUser:
   message: "你的"
 skillsFromKaji:
   message: "Kaji"
+skillsSearch:
+  message: 搜索技能
+skillsNoMatch:
+  message: 没有匹配的技能。
+skillsRead:
+  message: "阅读 {name}"
 skillsEmpty:
   message: 当前工作区未发现技能。
 voiceTitle:
@@ -1816,6 +1840,14 @@ chatExportMarkdown:
   message: 复制对话为 Markdown
 chatSaveFile:
   message: 保存对话为文件…
+chatSaveTitle:
+  message: 保存对话
+chatSaveMessages:
+  message: 仅消息
+chatSaveWhole:
+  message: 包含思考和工具内容
+chatSaveJSON:
+  message: 全部内容（JSON）
 chatExportedToast:
   message: 已复制对话 Markdown 到剪贴板
 visualExpand:
@@ -2910,7 +2942,7 @@ workspaceEnvSaved:
 browserDesignMode:
   message: 设计模式
 browserDesignHint:
-  message: 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
+  message: "点击元素，或拖动框选一个区域；可以选多处，并分别写明要改什么。"
 browserDesignCaptureSample:
   message: 捕获当前元素
 browserDesignNothing:
@@ -2919,6 +2951,10 @@ browserDesignInstruction:
   message: 输入希望会话修改的视觉或交互细节…
 browserDesignSend:
   message: 发送给会话
+browserDesignSendAll:
+  message: "{count, plural, other {发送 # 处修改}}"
+browserDesignArea:
+  message: "区域"
 explorerPorts:
   message: 端口
 explorerPortsEmpty:
@@ -4451,6 +4487,12 @@ terminalFindNext:
   message: 下一个匹配
 terminalFindPrevious:
   message: 上一个匹配
+terminalProfiles:
+  message: "终端配置"
+terminalProfilesHint:
+  message: "每行一个，格式为“名称: 命令”。可从新建终端旁边的菜单启动。"
+terminalProfilesWrong:
+  message: "这一行需要名称和命令: {line}"
 terminalNewFromProfile:
   message: 从配置新建终端
 newWsLaunch:
@@ -4763,6 +4805,12 @@ settingsProxyPasswordSaved:
   message: "密码已保存在主机上。"
 settingsProxyBypass:
   message: "直接访问的主机"
+settingsCertificates:
+  message: "额外的证书"
+settingsCertificatesDetail:
+  message: "这台主机上的 PEM 文件，用于会检查加密连接的网络。"
+settingsCertificatesPending:
+  message: "之后启动的程序会信任它。守护进程自身的连接要重启后才生效。"
 settingsProxyConnection:
   message: "连接"
 settingsProxyWorks:
@@ -5467,6 +5515,10 @@ skillsRepoProblemTooLarge:
   message: "文件过多或过大"
 sessionIsArchived:
   message: 此对话已归档
+sessionDeleteTitle:
+  message: "彻底删除“{title}”？"
+sessionDeleteDetail:
+  message: "它的消息、检查点和图片会被删除，它改过的文件保持不变。"
 sessionRestore:
   message: 恢复
 sessionArchivedToast:
@@ -5759,6 +5811,14 @@ windowPictureAllow:
   message: "允许"
 quickTask:
   message: "快速任务"
+quickTaskOpenInKaji:
+  message: "在 Kaji 中打开"
+quickTaskNew:
+  message: "新任务"
+quickTaskFollowUp:
+  message: "继续提问"
+quickTaskWaiting:
+  message: "智能体正在 Kaji 中等待你的回答或批准。"
 shortcutScopeSystem:
   message: "在任何应用中"
 shortcutSystemTaken:
@@ -6015,6 +6075,12 @@ shellCopyResume:
   message: "复制恢复命令"
 shellCustomize:
   message: "自定义"
+shellTextLarger:
+  message: "放大文字"
+shellTextSmaller:
+  message: "缩小文字"
+shellTextDefault:
+  message: "默认文字大小"
 shellCycleTheme:
   message: "切换主题"
 shellDiscard:
@@ -6367,6 +6433,12 @@ composerSessionRefArchived:
 
 composerSuggestMentions:
   message: 提及
+composerMentionAnswer:
+  message: "本对话中的回答"
+composerMentionOwn:
+  message: "本对话中你的消息"
+searchChatsMention:
+  message: "把这条消息加到输入框"
 
 composerSuggestCommands:
   message: 命令和提示词
@@ -6496,6 +6568,8 @@ botsChatPrompt:
   message: 此聊天的指令
 botsMayDecide:
   message: 可在聊天中批准
+botsMayDecideForwarded:
+  message: "{service}不会标明转发的消息，因此此人转发的回答也会视为本人的回答。"
 botsKeepOnlyMe:
   message: 仅限本人
 botsGroupMembers:
@@ -6817,6 +6891,12 @@ menuCut:
   message: 剪切
 menuPaste:
   message: 粘贴
+menuHelp:
+  message: 帮助
+reportProblem:
+  message: 报告问题
+reportProblemOpen:
+  message: 打开 GitHub
 menuView:
   message: 视图
 menuToggleFullScreen:
@@ -6911,6 +6991,18 @@ readAloudNothing:
   message: 没有可朗读的内容
 readAloudNoVoice:
   message: 此设备没有这种语言的语音
+settingsTranslateInto:
+  message: "翻译为"
+settingsTranslateIntoApp:
+  message: "应用的语言"
+settingsTranslateBoth:
+  message: "同时显示原文"
+translatePassageTitle:
+  message: "译文"
+translatePassageFailed:
+  message: "无法翻译这段文字：{error}"
+translatePassageNothing:
+  message: "这段文字已经是你的语言了。"
 translateReply:
   message: "翻译"
 translateShowOriginal:
@@ -6957,6 +7049,8 @@ eventShowMessage:
   message: "显示消息"
 chatTurnTook:
   message: "用时：{time}"
+chatPagesRead:
+  message: "{count, plural, other {阅读了 # 个网页}}"
 chatTurnTokens:
   message: "Token：输入 {read}，输出 {written}"
 chatTurnCost:
@@ -9701,6 +9795,14 @@ settingsProviderNotSetUp:
   message: "未设置"
 kajiAgentService:
   message: "模型服务"
+kajiAgentServiceName:
+  message: "服务"
+kajiAgentServiceOther:
+  message: "其他"
+kajiAgentServiceMainland:
+  message: "{name}（中国大陆）"
+kajiAgentServiceGetKey:
+  message: "获取 key"
 kajiAgentServiceApi:
   message: "接口类型"
 kajiAgentServiceApiByModel:
@@ -9939,6 +10041,10 @@ officeCellPlaceholder:
   message: "值或 =公式"
 officeEditText:
   message: "编辑文本"
+shortcutFocusComposer:
+  message: 写消息
+shortcutBranches:
+  message: 切换分支
 browserEditAddress:
   message: 编辑地址
 browserReloadPage:

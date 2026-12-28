@@ -3,7 +3,9 @@
 package sessioncmd
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -43,5 +45,23 @@ func TestHostDetailRows(t *testing.T) {
 	}
 	if !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("rows = %q\nwant %q", got, want)
+	}
+}
+
+func TestOfflineHostsShareAWarning(t *testing.T) {
+	hosts := []protocol.TaskHost{{Name: "here", Online: true}, {Name: "old", Online: true, Error: "its task records cannot be read"}}
+	for i := range 7 {
+		hosts = append(hosts, protocol.TaskHost{Name: fmt.Sprintf("node-%d", i), Error: "dial: context deadline exceeded"})
+	}
+	var out strings.Builder
+	warnTaskHosts(&out, hosts)
+	want := "Records of old may be missing or out of date: its task records cannot be read\n" +
+		"Records of offline hosts may be missing or out of date: node-0, node-1, node-2, node-3, node-4, 2 more (kaji host ls says why they are offline)\n"
+	if out.String() != want {
+		t.Errorf("got %q\nwant %q", out.String(), want)
+	}
+	out.Reset()
+	if warnTaskHosts(&out, hosts[:1]); out.String() != "" {
+		t.Errorf("a host in order is warned of: %q", out.String())
 	}
 }

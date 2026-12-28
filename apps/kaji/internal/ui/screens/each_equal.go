@@ -163,6 +163,7 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 	return a.ID == b.ID &&
 		a.SessionID == b.SessionID &&
 		a.ToolName == b.ToolName &&
+		a.Whole == b.Whole &&
 		a.Title == b.Title &&
 		a.Description == b.Description &&
 		a.Command == b.Command &&
@@ -191,6 +192,7 @@ func equalQuestionRequest(a, b protocol.SessionQuestionRequest) bool {
 		a.Kind == b.Kind &&
 		a.Title == b.Title &&
 		a.PlanText == b.PlanText &&
+		a.Open == b.Open &&
 		slices.EqualFunc(a.Questions, b.Questions, equalQuestionItem) &&
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		a.Resolved == b.Resolved
