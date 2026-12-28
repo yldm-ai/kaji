@@ -280,7 +280,7 @@ func TestPhoneCopyLimits(t *testing.T) {
 	if _, ok := k.readChat("near", "ab"); ok {
 		t.Fatal("a conversation shows as another computer's")
 	}
-	w.list.Sessions = w.list.Sessions[1:2]
+	w.list.Sessions = w.list.Sessions[len(w.list.Sessions)-1:]
 	w.list.Projects = []protocol.Project{{ID: "pr-1", Name: "Site"}}
 	w.chats = nil
 	k.store(w)
