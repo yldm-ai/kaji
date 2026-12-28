@@ -239,11 +239,12 @@ func TestPromptFileSheet(t *testing.T) {
 	app.Post(func() { st.SelectedWorkspaceID.Set(res.Workspace.ID) })
 	app.Post(func() { st.Prompts.Start("triage", state.PromptInsert, nil) })
 	app.WaitFor("id:prompt-form-field-since", 3*time.Second)
+	day := time.Date(time.Now().Year(), 6, 15, 12, 0, 0, 0, time.Local)
+	app.Clock.SetWallTime(day)
 	app.Press("id:prompt-form-field-since")
 	app.WaitFor("id:prompt-form-field-since-calendar", 3*time.Second)
 	app.Press("id:prompt-form-field-since-calendar >> text:15")
-	day := time.Now().Format("2006-01") + "-15"
-	app.WaitFor("id:prompt-form-field-since >> text:"+day, 3*time.Second)
+	app.WaitFor("id:prompt-form-field-since >> text:"+day.Format(time.DateOnly), 3*time.Second)
 
 	var dot bytes.Buffer
 	if err := png.Encode(&dot, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
@@ -274,7 +275,7 @@ func TestPromptFileSheet(t *testing.T) {
 	key := st.Chat.ActiveDraftKey()
 	app.WaitUntil(5*time.Second, func() bool {
 		e := st.Chat.Draft(key)
-		return strings.HasPrefix(e.Text, "Since "+day+": ") && len(e.Attachments) == 2 && e.Attachments[0].Name == "step 2.png" && e.Attachments[0].Data != "" && e.Attachments[1].Name == "server.log"
+		return strings.HasPrefix(e.Text, "Since "+day.Format(time.DateOnly)+": ") && len(e.Attachments) == 2 && e.Attachments[0].Name == "step 2.png" && e.Attachments[0].Data != "" && e.Attachments[1].Name == "server.log"
 	})
 }
 
