@@ -26,7 +26,8 @@ func AgentAccount(t *testing.T) {
 	}
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
 	t.Setenv("HOME", home)
-	path := bin + ":" + os.Getenv("PATH")
+	// Only the stand-in is installed: a real agent of this computer would still write into the home folder while the test removes it.
+	path := bin + ":/usr/bin:/bin"
 	t.Setenv("PATH", path)
 	d := fixture.StartTestDaemon(t)
 	t.Setenv("PATH", path)
