@@ -64,6 +64,9 @@ type WindowState struct {
 
 const windowStateKey = "kaji.windowState"
 
+// DefaultTerminalHeight is the height of the terminal dock until the user drags its divider, and again after a double click on it.
+const DefaultTerminalHeight core.Points = 238
+
 // Older versions also saved the zoomed desktop bounds. Use the default restore size for those records.
 func SavedWindowFrame(cx *core.Scope) core.WindowFrame {
 	s := core.NewPersisted(cx, windowStateKey, WindowState{}, core.PersistOptions{}).GetUntracked()
@@ -318,7 +321,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		CanGoBack:                 core.NewSignal(cx, false),
 		CanGoForward:              core.NewSignal(cx, false),
 		TerminalDock:              core.NewSignal(cx, ""),
-		TerminalHeight:            core.NewSignal(cx, core.Points(238)),
+		TerminalHeight:            core.NewSignal(cx, DefaultTerminalHeight),
 		PanePicker:                core.NewSignal(cx, PaneKind("")),
 		NewWorkspaceLaunch:        core.NewSignal(cx, string(PaneChat)),
 		FocusMode:                 core.NewSignal(cx, false),

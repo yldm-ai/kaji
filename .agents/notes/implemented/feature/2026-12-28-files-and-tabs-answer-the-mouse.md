@@ -24,7 +24,7 @@ What other editors and browsers do with the mouse was missing in places. A row o
 ## Consequences
 
 - A double click on a workspace also opens it.
-- The dividers of the split and of the terminal do not go back on a double click yet. They return the size they were dragged to, and NSGo has to say when it wants the default (https://github.com/nsgo-dev/nsgo/issues/7074).
+- A double click on the divider of the split or of the terminal gives back the even split and the first height of the terminal. Both return the size they were dragged to, so NSGo tells them by `OnReset` when it wants the default (https://github.com/nsgo-dev/nsgo/issues/7074).
 
 ## Verification
 

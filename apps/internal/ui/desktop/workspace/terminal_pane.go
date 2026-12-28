@@ -20,11 +20,12 @@ func workspacePanels(cx *core.Scope, app *state.AppState, body core.Node) core.N
 	sh := app.Shell
 	stretch := core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)}
 	return ui.ResizablePanelGroup{
-		Axis: base.Vertical, HandleLabel: locales.WorkspaceResizePanes(cx), Style: stretch,
+		TestID: "workspace-rows", Axis: base.Vertical, HandleLabel: locales.WorkspaceResizePanes(cx), Style: stretch,
 		Panels: []base.ResizablePanel{
 			{MinSize: 240, Style: stretch, Children: []core.Node{body}},
 			{TestID: "terminal-dock", MinSize: 130, MaxSize: 520, Size: sh.TerminalHeight.Get, OnResize: sh.TerminalHeight.Set, Visible: app.DockVisible,
-				Style: core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
+				OnReset: func() { sh.TerminalHeight.Set(state.DefaultTerminalHeight) },
+				Style:   core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0)},
 				Children: []core.Node{core.Show{When: app.DockVisible, Then: func(cx *core.Scope) core.Node {
 					return windowPart(&sh.Parts.Terminals.View, terminalPane(cx, app, true))
 				}}},
