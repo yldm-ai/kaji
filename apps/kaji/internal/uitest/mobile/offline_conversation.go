@@ -74,7 +74,7 @@ func MobileOfflineConversation(t *testing.T) {
 	app, st := start(d.WSURL())
 	app.WaitUntil(20*time.Second, func() bool { return len(st.Sessions.GetUntracked()) == 2 })
 	open(app, st, read)
-	app.WaitFor("id:session-conversation >> text:Rename the parser", 10*time.Second)
+	app.WaitFor("id:user-message >> text:Rename the parser", 10*time.Second)
 	if app.Exists("id:phone-offline") {
 		t.Fatal("a computer that answers counts as offline")
 	}
@@ -87,7 +87,7 @@ func MobileOfflineConversation(t *testing.T) {
 	app.WaitFor(bar, 10*time.Second)
 	app.Screenshot("offline-conversation/list")
 	open(app, st, read)
-	app.WaitFor("id:session-conversation >> text:Rename the parser", 10*time.Second)
+	app.WaitFor("id:user-message >> text:Rename the parser", 10*time.Second)
 	app.WaitFor(bar, 3*time.Second)
 	app.Screenshot("offline-conversation/kept")
 	open(app, st, unread)
