@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// A daemon on the loopback interface opens its Tailscale address only with the setting, and takes nothing but encrypted connections with a credential there.
+// A daemon on the loopback interface opens its Tailscale address unless the setting is off, and takes nothing but encrypted connections with a credential there.
 func TestDevicesEnterOverTheTailscaleOfTheComputer(t *testing.T) {
 	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Fleet: &FleetOptions{
 		SelfAddresses: func(protocol.ConnectedHost) []string { return nil },
@@ -33,10 +33,6 @@ func TestDevicesEnterOverTheTailscaleOfTheComputer(t *testing.T) {
 		}
 		d.tailnetEntry.sync()
 	}
-	if got := d.addresses(); got != "" {
-		t.Fatalf("open at %q without the setting", got)
-	}
-	set(true)
 	inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +73,10 @@ func TestDevicesEnterOverTheTailscaleOfTheComputer(t *testing.T) {
 	if c, err := net.DialTimeout("tcp", entry, time.Second); err == nil {
 		c.Close()
 		t.Error("the port still answers")
+	}
+	set(true)
+	if d.addresses() == "" {
+		t.Error("not open again")
 	}
 }
 

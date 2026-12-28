@@ -543,7 +543,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 	leadOptions := func() []ui.Option[string] {
 		opts := []ui.Option[string]{{Value: "", Label: locales.BotsGroupLeadAuto(cx)}}
 		sel := selectedIDs.Get()
-		for _, b := range app.Bots.Bots.Get() {
+		for _, b := range app.Bots.SortedBots() {
 			if slices.Contains(sel, b.ID) {
 				opts = append(opts, ui.Option[string]{Value: b.ID, Label: fmt.Sprintf("%s (@%s)", b.Name, b.Handle)})
 			}
@@ -707,7 +707,7 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.View{
 										Style: core.Style{Gap: 5},
 										Children: []core.Node{
-											core.Each(app.Bots.Bots.Get, func(b protocol.Bot) string { return b.ID },
+											core.Each(app.Bots.SortedBots, func(b protocol.Bot) string { return b.ID },
 												func(cx *core.Scope, item func() protocol.Bot, _ func() int) core.Node {
 													b0 := item()
 													checked := func() bool { return slices.Contains(selectedIDs.Get(), item().ID) }

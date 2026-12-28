@@ -195,7 +195,7 @@ func Merge(repo, daemon, builtin []protocol.SavedPrompt) []protocol.SavedPrompt 
 	return out
 }
 
-// List returns the prompts ws can use, or the daemon's and the built-in ones when ws is nil. repoErr describes repository prompts that could not be read; they are left out.
+// List returns the prompts ws can use in the order the user gave them by hand, or the daemon's and the built-in ones when ws is nil. repoErr describes repository prompts that could not be read; they are left out.
 func (l *Library) List(ws *protocol.Workspace) (prompts []protocol.SavedPrompt, repoErr error, err error) {
 	daemon, err := l.store.ListSavedPrompts()
 	if err != nil {
@@ -205,7 +205,35 @@ func (l *Library) List(ws *protocol.Workspace) (prompts []protocol.SavedPrompt, 
 	if ws != nil {
 		repo, repoErr = LoadRepo(ws.Cwd)
 	}
-	return Merge(repo, daemon, Builtins()), repoErr, nil
+	order, err := l.store.PromptOrder()
+	if err != nil {
+		return nil, nil, err
+	}
+	return byHand(Merge(repo, daemon, Builtins()), order), repoErr, nil
+}
+
+// byHand puts list, sorted by name, into the order the user gave it. Prompts without a place follow by name.
+func byHand(list []protocol.SavedPrompt, order []string) []protocol.SavedPrompt {
+	if len(order) == 0 {
+		return list
+	}
+	place := make(map[string]int, len(order))
+	for i, name := range order {
+		place[name] = i - len(order)
+	}
+	slices.SortStableFunc(list, func(a, b protocol.SavedPrompt) int { return place[a.Name] - place[b.Name] })
+	return list
+}
+
+// Order keeps names, a list of prompts first to last, as the order the user gave by hand.
+func (l *Library) Order(names []string) error {
+	for _, name := range names {
+		if err := protocol.ValidatePromptName(name); err != nil {
+			return err
+		}
+	}
+	_, err := l.store.OrderPrompts(names)
+	return err
 }
 
 // Resolve finds the prompt name resolves to for ws.

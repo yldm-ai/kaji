@@ -741,6 +741,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		}},
 		crashReportsSection(cx, app),
+		keptConversationsSection(cx, app),
 	}
 }
 

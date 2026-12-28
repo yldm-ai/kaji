@@ -43,6 +43,16 @@ func (d *Daemon) handlePromptsRPC(ctx context.Context, client *wsClient, sm prot
 		if err == nil {
 			d.broadcastSessionEvent(protocol.MsgPromptsChangedEvent, struct{}{})
 		}
+	case protocol.MsgPromptOrderReq:
+		var req protocol.OrderRequest
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			err = d.prompts.Order(req.IDs)
+		}
+		d.sendSessionReply(client, protocol.MsgPromptOrderResp, sm.RequestID, rawJSONOKTrue, err)
+		if err == nil {
+			d.broadcastSessionEvent(protocol.MsgPromptsChangedEvent, struct{}{})
+		}
 	case protocol.MsgPromptRenderReq:
 		var req protocol.PromptRenderRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {

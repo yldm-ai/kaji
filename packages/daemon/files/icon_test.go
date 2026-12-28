@@ -15,6 +15,7 @@ import (
 
 	goico "github.com/sergeymakinen/go-ico"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -110,7 +111,7 @@ func TestProjectIconReadsTheIconTheAppDraws(t *testing.T) {
 	t.Run("an svg as it is", func(t *testing.T) {
 		root := t.TempDir()
 		writeIconTree(t, root, map[string][]byte{"public/favicon.svg": []byte(svgIcon)})
-		got, err := ProjectIcon(context.Background(), root)
+		got, err := ProjectIcon(context.Background(), root, realpath.Plain)
 		if err != nil || got.MimeType != protocol.ProjectIconSVG || string(got.Data) != svgIcon || got.Path != "public/favicon.svg" {
 			t.Fatalf("ProjectIcon = %+v, %v", got, err)
 		}
@@ -118,7 +119,7 @@ func TestProjectIconReadsTheIconTheAppDraws(t *testing.T) {
 	t.Run("a big png scaled down keeping its aspect", func(t *testing.T) {
 		root := t.TempDir()
 		writeIconTree(t, root, map[string][]byte{"assets/icon.png": pngOf(t, 512, 256)})
-		got, err := ProjectIcon(context.Background(), root)
+		got, err := ProjectIcon(context.Background(), root, realpath.Plain)
 		if err != nil || got.MimeType != protocol.ProjectIconPNG {
 			t.Fatalf("ProjectIcon = %+v, %v", got, err)
 		}
@@ -133,7 +134,7 @@ func TestProjectIconReadsTheIconTheAppDraws(t *testing.T) {
 	t.Run("a small png keeps its size", func(t *testing.T) {
 		root := t.TempDir()
 		writeIconTree(t, root, map[string][]byte{"favicon.png": pngOf(t, 32, 32)})
-		got, _ := ProjectIcon(context.Background(), root)
+		got, _ := ProjectIcon(context.Background(), root, realpath.Plain)
 		img, err := png.Decode(bytes.NewReader(got.Data))
 		if err != nil || img.Bounds().Dx() != 32 {
 			t.Fatalf("got %v, %v", img, err)
@@ -148,7 +149,7 @@ func TestProjectIconReadsTheIconTheAppDraws(t *testing.T) {
 		}
 		root := t.TempDir()
 		writeIconTree(t, root, map[string][]byte{"app/favicon.ico": ico.Bytes()})
-		got, err := ProjectIcon(context.Background(), root)
+		got, err := ProjectIcon(context.Background(), root, realpath.Plain)
 		if err != nil || got.MimeType != protocol.ProjectIconPNG {
 			t.Fatalf("ProjectIcon = %+v, %v", got, err)
 		}
@@ -160,13 +161,13 @@ func TestProjectIconReadsTheIconTheAppDraws(t *testing.T) {
 	t.Run("an icon that does not decode is no icon", func(t *testing.T) {
 		root := t.TempDir()
 		writeIconTree(t, root, map[string][]byte{"icon.png": []byte("not a png")})
-		got, err := ProjectIcon(context.Background(), root)
+		got, err := ProjectIcon(context.Background(), root, realpath.Plain)
 		if err != nil || got.MimeType != "" || len(got.Data) != 0 {
 			t.Fatalf("ProjectIcon = %+v, %v", got, err)
 		}
 	})
 	t.Run("none", func(t *testing.T) {
-		got, err := ProjectIcon(context.Background(), t.TempDir())
+		got, err := ProjectIcon(context.Background(), t.TempDir(), realpath.Plain)
 		if err != nil || got.Path != "" {
 			t.Fatalf("ProjectIcon = %+v, %v", got, err)
 		}

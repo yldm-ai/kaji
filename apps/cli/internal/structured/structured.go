@@ -240,7 +240,8 @@ func extractFencedJSON(text string) (string, bool) {
 			}
 			return "", false
 		}
-		search += idx + 3
+		// One further and not three: a fence of four backticks opens at its second one.
+		search += idx + 1
 	}
 	return "", false
 }

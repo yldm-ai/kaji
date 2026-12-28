@@ -507,9 +507,12 @@ func displayFrame(company, kind string, art map[string]image.Image, frame int) *
 	return img
 }
 
-// movieFrames at the 60 frames a second of setDisplayFrameKind make a film of two seconds.
-const movieFrames = 120
-const movieColumns = 12
+// movieFrames at the movieRate frames a second of setDisplayFrameKind make a film of two seconds, matching restRate.
+const (
+	movieFrames  = 60
+	movieColumns = 10
+	movieRate    = 30
+)
 
 func reel(kind string) bool {
 	switch kind {
@@ -535,17 +538,23 @@ func flightFilm(kind string, art map[string]image.Image) image.Image {
 	xdraw.ApproxBiLinear.Scale(bg, bg.Bounds(), base, crop, draw.Src, nil)
 	sheet := image.NewRGBA(image.Rect(0, 0, width*movieColumns, height*(movieFrames/movieColumns)))
 	trailColor := color.RGBA{49, 95, 98, 130}
+	rowBytes := width * 4
+	sPix, sStride := sheet.Pix, sheet.Stride
+	bgPix, bgStride := bg.Pix, bg.Stride
 	for i := range movieFrames {
-		o := image.Pt(i%movieColumns*width, i/movieColumns*height)
-		area := bg.Bounds().Add(o)
-		draw.Draw(sheet, area, bg, image.Point{}, draw.Src)
+		ox, oy := i%movieColumns*width, i/movieColumns*height
+		for dy := range height {
+			dOff := (oy+dy)*sStride + ox*4
+			sOff := dy * bgStride
+			copy(sPix[dOff:dOff+rowBytes], bgPix[sOff:sOff+rowBytes])
+		}
 		// Parallax trails move at two depths behind the shuttle.
 		for j := range 16 {
 			x := left + (j*53+i*(1+j%2)*(width-left)/movieFrames)%(width-left)
 			y := 5 + (j*31)%(height/2)
 			x1 := min(width, x+3+j%5)
 			if y < height && x < x1 {
-				blendRGBARect(sheet, o.X+x, o.Y+y, x1-x, 1, trailColor)
+				blendRGBARect(sheet, ox+x, oy+y, x1-x, 1, trailColor)
 			}
 		}
 		x := left - 15 + i*(width-left+60)/movieFrames
@@ -555,24 +564,26 @@ func flightFilm(kind string, art map[string]image.Image) image.Image {
 			if py < 0 || py >= height {
 				continue
 			}
+			rowOff := (oy + py) * sStride
 			for k := 0; k < len(line); k++ {
 				c := line[k]
 				px := x + k
 				if c == ' ' || px < left || px >= width {
 					continue
 				}
-				tint := color.RGBA{255, 248, 220, 255}
+				var r, g, b uint8 = 255, 248, 220
 				switch c {
 				case '+':
-					tint = color.RGBA{72, 216, 255, 255}
+					r, g, b = 72, 216, 255
 				case '@':
-					tint = color.RGBA{15, 62, 92, 255}
+					r, g, b = 15, 62, 92
 				case '#':
 					if j > 4 {
-						tint = color.RGBA{235, 145, 49, 255}
+						r, g, b = 235, 145, 49
 					}
 				}
-				sheet.SetRGBA(o.X+px, o.Y+py, tint)
+				off := rowOff + (ox+px)*4
+				sPix[off], sPix[off+1], sPix[off+2], sPix[off+3] = r, g, b, 255
 			}
 		}
 	}
@@ -841,7 +852,7 @@ func setDisplayFrameKind(m *scenemodel.Material, kind string, row int, elapsed f
 	switch {
 	case kind == "audio" || kind == "marketing" || kind == "lobby" || kind == "play" || kind == "wall4":
 		const rows = movieFrames / movieColumns
-		i := int(elapsed*60) % movieFrames
+		i := int(elapsed*movieRate) % movieFrames
 		uv.Scale = [2]float32{1.0 / movieColumns, 1.0 / rows}
 		uv.Offset = [2]float32{float32(i%movieColumns) / movieColumns, float32(i/movieColumns) / rows}
 	case reel(kind):

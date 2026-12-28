@@ -95,12 +95,25 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 		return cmp.Or(app.ComposerProfile(), locales.ComposerModelDefault(cx))
 	}
 	// Keep the full provider and permission in the accessible name even on a split pane.
+	// Keep the nested picker in the configuration menu at every width, including split panes.
+	quickEffort := func() bool { return app.Workbench() && room != nil && room() >= 330 && len(thinking()) > 1 }
+	effortItems := func(prefix string, selectOption func(string)) core.Node {
+		return core.Each(thinking, func(o protocol.AgentSelectOption) string { return o.ID },
+			func(cx *core.Scope, item func() protocol.AgentSelectOption, _ func() int) core.Node {
+				return motion.MenuItem{
+					TestID:   prefix + item().ID,
+					TextFunc: func() string { return item().Label },
+					Checked:  func() bool { return app.ComposerThinking.Get() == item().ID },
+					OnSelect: func() { selectOption(item().ID) },
+				}
+			})
+	}
 	summary := func(compact bool) string {
 		parts := []string{providerLabel(), modelLabel()}
 		if compact && model() != nil && modelLabel() != "" {
 			parts = parts[1:]
 		}
-		if options := thinking(); len(options) > 1 {
+		if options := thinking(); len(options) > 1 && (!compact || !quickEffort()) {
 			cur := app.ComposerThinking.Get()
 			if i := slices.IndexFunc(options, func(o protocol.AgentSelectOption) bool { return o.ID == cur }); i >= 0 {
 				parts = append(parts, options[i].Label)
@@ -177,7 +190,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 			},
 		}
 	}
-	return motion.Menu{
+	config := motion.Menu{
 		TestID: "composer-config",
 		LabelFunc: func() string {
 			if app.Workbench() {
@@ -296,15 +309,7 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 					Icon:     lucide.Brain,
 					Back:     locales.ShellBack(cx),
 					Children: []core.Node{
-						core.Each(thinking, func(o protocol.AgentSelectOption) string { return o.ID },
-							func(cx *core.Scope, item func() protocol.AgentSelectOption, _ func() int) core.Node {
-								return motion.MenuItem{
-									TestID:   "composer-thinking-" + item().ID,
-									TextFunc: func() string { return item().Label },
-									Checked:  func() bool { return app.ComposerThinking.Get() == item().ID },
-									OnSelect: choose(func() { app.SelectComposerThinking(item().ID) }),
-								}
-							}),
+						effortItems("composer-thinking-", func(id string) { open.Set(false); app.SelectComposerThinking(id) }),
 					},
 				}
 			}},
@@ -371,6 +376,28 @@ func ComposerConfigMenu(cx *core.Scope, app *state.AppState, room func() core.Po
 			}},
 		},
 	}
+	if !app.Workbench() {
+		return config
+	}
+	return core.Group{config, core.Show{When: quickEffort, Then: func(cx *core.Scope) core.Node {
+		shown := core.NewSignal(cx, false)
+		return motion.Menu{
+			TestID: "composer-effort", Placement: core.PlaceTop,
+			Open: shown.Get, OnOpenChange: func(v bool, _ base.Reason) { shown.Set(v) },
+			LabelFunc: func() string { return locales.ShellSwitchThinking(cx, thinkLabel()) },
+			Face: motion.MenuFace{
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 7), CornerRadius: 6, FlexShrink: core.NoShrink},
+				StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+				Children: []core.Node{
+					theme.Icon(lucide.Brain, 14, colors.Muted),
+					core.Text{ContentFunc: thinkLabel, MaxLines: 1, Style: core.Style{MaxWidth: core.Pt(78), FontSize: 12, FontWeight: ui.Medium}, StyleFunc: theme.Colored(colors.Text)},
+					theme.Icon(lucide.ChevronDown, 11, colors.Muted),
+				},
+			},
+			Children: []core.Node{effortItems("composer-effort-", func(id string) { shown.Set(false); app.SelectComposerThinking(id) })},
+		}
+	}}}
+
 }
 
 // subagentModelLabel names what subagents run, "" while they run what their creator runs (tracked).

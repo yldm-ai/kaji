@@ -55,6 +55,11 @@ func (c *Client) SetPrimaryBot(ctx context.Context, idOrHandle string) (*protoco
 	return out.Bot, err
 }
 
+// OrderBots gives bots their order by hand, by ID and first to last.
+func (c *Client) OrderBots(ctx context.Context, ids []string) error {
+	return c.Call(ctx, protocol.MsgBotOrderReq, protocol.OrderRequest{IDs: ids}, nil)
+}
+
 // ListBotTemplates returns all 24 built-in Orca bot templates.
 func (c *Client) ListBotTemplates(ctx context.Context) ([]protocol.BotTemplate, error) {
 	var out struct {
