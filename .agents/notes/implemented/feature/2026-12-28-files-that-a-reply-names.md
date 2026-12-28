@@ -18,6 +18,12 @@ Below a reply stands a button for each file that it names as code. Only names of
 - Names with spaces: `go run cmd/main.go` cannot be told from a name, and most full paths with spaces are outside the workspace, where a file does not open.
 - Asking the computer which names are files: a question for each reply, also for the old ones that scroll by, and none while the computer is out of reach.
 
+## Consequences
+
+- A reply that names many files has more buttons below it than before.
+- A name with a space in it still gets none, since nothing tells it from a command.
+- A button does not know whether its file is still there.
+
 ## Verification
 
 - `TestNamedFilesOfAllKindsAreFound` has the names of each kind and what is no name.
