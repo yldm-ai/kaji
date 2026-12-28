@@ -519,7 +519,7 @@ func (b *BotsState) LoadChats() {
 // HasChatSettings reports whether a chat can have a project and instructions (tracked).
 func (b *BotsState) HasChatSettings() bool { return b.app.ServerInfo.Get().Features.BotChatSettings }
 
-// SetChat saves the project and the instructions of a chat.
+// SetChat saves the project and the instructions of a chat or of an inbound connector.
 func (b *BotsState) SetChat(req protocol.BotChatSetRequest, failed func()) {
 	cl := b.app.Client()
 	if cl == nil {
@@ -529,13 +529,17 @@ func (b *BotsState) SetChat(req protocol.BotChatSetRequest, failed func()) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, err := cl.SetBotChat(ctx, req)
+		chat, err := cl.SetBotChat(ctx, req)
 		b.app.Scope.Post(func() {
 			if err != nil {
 				b.refused(err.Error(), failed)
 				return
 			}
 			b.LoadChats()
+			if chat.Kind.Inbound() {
+				// Its settings come with the connector.
+				b.LoadBotDetails(chat.BotID)
+			}
 		})
 	}()
 }

@@ -69,7 +69,7 @@ type controlView struct {
 	Stacked bool
 	// Pressure is whether the host runs short of something, which a line says between what needs an answer and what works.
 	Pressure bool
-	// Alerts are the schedules and workflows that failed or wait for an approval.
+	// Alerts are the schedules and workflows that failed or wait for an approval, and the bots without a project for what they are asked.
 	Alerts []state.AutomationAlert
 	// Tasks are the new conversations whose workspace is still being made, or could not be.
 	Tasks []state.HomeDispatch

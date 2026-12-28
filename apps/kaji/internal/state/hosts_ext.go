@@ -489,7 +489,7 @@ func (s *AppState) swapHostLists(id string) {
 	}
 	left.Workspaces = slices.DeleteFunc(slices.Clone(s.Workspaces.GetUntracked()), func(w protocol.Workspace) bool { return w.Archived })
 	left.Sessions = slices.DeleteFunc(slices.Clone(s.Sessions.GetUntracked()), func(a protocol.SessionSnapshot) bool { return a.Archived })
-	left.Alerts = protocol.AutomationAlerts(s.Schedules.GetUntracked(), s.WorkflowRuns.GetUntracked())
+	left.Alerts = protocol.AutomationAlerts(s.Schedules.GetUntracked(), s.WorkflowRuns.GetUntracked(), s.Bots.Bots.GetUntracked())
 
 	s.leaveWorkspace()
 	// Clones, as an update changes the list of the active host in place.
