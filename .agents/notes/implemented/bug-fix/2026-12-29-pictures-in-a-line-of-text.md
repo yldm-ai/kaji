@@ -20,6 +20,7 @@ A picture that shares its paragraph with text, such as one right after the words
 ## Consequences
 
 - A picture in a line makes that line as tall as the picture.
+- It needs the NSGo that keeps an inline image within its text (nsgo-dev/nsgo#7172). Before it, a picture wider than the text ran past the edge of the line.
 
 ## Verification
 

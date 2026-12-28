@@ -152,7 +152,10 @@ func OpenReplyImage(app *state.AppState, sessionID string, img textview.Image) {
 	app.OpenConversationPicture(sessionID, state.LinkedPicture(img.Src, img.Alt, "", app.PictureDirectory(sessionID)))
 }
 
-// linkedPicture shows a picture in its own size, at most 240 points tall and as wide as the text. pixels is zero for one whose size is known only once it is drawn. In a line of text a width in percent is nothing: the line gives the picture the width of its content.
+// AroundPicture is the style of a view around a picture of a text, which stands in the middle on its own and is as wide as it, at most as wide as the text.
+var AroundPicture = core.Style{Width: core.FitContent, MaxWidth: core.Pct(100), AlignSelf: core.AlignCenter}
+
+// linkedPicture shows a picture in its own size, at most 240 points tall and as wide as the text. pixels is zero for one whose size is known only once it is drawn. A width in percent alone is nothing in a line of text, which gives the picture the width of its content.
 func linkedPicture(cx *core.Scope, src core.ImageSource, pixels core.Size) core.Node {
 	size := core.NewSignal(cx, pixels)
 	return core.Image{

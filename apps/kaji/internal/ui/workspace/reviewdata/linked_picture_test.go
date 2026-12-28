@@ -34,7 +34,7 @@ func TestLinkedPictureSize(t *testing.T) {
 					return core.View{Style: core.Style{Width: core.Pt(400)}, Children: []core.Node{textview.TextView{Markdown: markdown, RenderImage: func(cx *core.Scope, _ textview.Image) core.Node {
 						picture := linkedPicture(cx, core.ImageSource{Data: data.Bytes()}, core.Size{Width: core.Points(tc.width), Height: core.Points(tc.height)})
 						if menu {
-							return ui.ContextMenu{Trigger: picture, Children: []core.Node{ui.MenuItem{Text: "Copy"}}}
+							return ui.ContextMenu{Style: AroundPicture, Trigger: picture, Children: []core.Node{ui.MenuItem{Text: "Copy"}}}
 						}
 						return picture
 					}}}}
