@@ -27,7 +27,7 @@ func PromptFieldChoices(f protocol.PromptField) []ui.Option[string] {
 
 // PromptDate is the day in the value of a date field.
 func PromptDate(value string) base.DateValue {
-	day, err := time.ParseInLocation(time.DateOnly, value, time.Local)
+	day, err := time.Parse(time.DateOnly, value)
 	if err != nil {
 		return base.DateValue{}
 	}
