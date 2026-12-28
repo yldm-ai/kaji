@@ -124,7 +124,7 @@ func TestKajiKeepsOffLocalPages(t *testing.T) {
 	if text, err := through.fetch(t.Context(), "http://page.invalid/text"); err != nil || !strings.Contains(text, "from afar") {
 		t.Errorf("a page through the proxy: %v, %q", err, text)
 	}
-	for _, address := range []string{srv.URL + "/page", "http://printer.local/", "http://intranet/", "http://192.168.1.1/", "http://page.invalid/inwards"} {
+	for _, address := range []string{srv.URL + "/page", "http://printer.local/", "http://intranet/", "http://192.168.1.1/", "https://１６９.254.169.２５４/", "https://１２７.0.0.１/", "http://page.invalid/inwards"} {
 		if _, err := through.fetch(t.Context(), address); !errors.Is(err, errKajiLocalPage) {
 			t.Errorf("%s through the proxy: %v", address, err)
 		}

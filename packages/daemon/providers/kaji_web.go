@@ -29,6 +29,7 @@ import (
 	"github.com/nsgo-dev/nsgo-agio/agent/builtin"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
+	"golang.org/x/net/idna"
 
 	"github.com/yldm-ai/kaji/packages/daemon/proxyenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -49,6 +50,7 @@ const (
 var (
 	errKajiLocalPage  = errors.New("this address is on the user's computer or its local network. Only the user can allow such pages, in Kaji's settings under Providers > Kaji")
 	errKajiPageScheme = errors.New("only http and https addresses can be fetched")
+	errKajiPageName   = errors.New("the address holds a name that cannot exist")
 	errKajiPageCircle = errors.New("the address leads from one to the next without an end")
 )
 
@@ -253,7 +255,7 @@ func answered(who string, res *http.Response) error {
 
 // pageError tells the model why a page was not read, in words it can act on.
 func pageError(err error) error {
-	for _, own := range []error{errKajiLocalPage, errKajiPageScheme, errKajiPageCircle, context.Canceled} {
+	for _, own := range []error{errKajiLocalPage, errKajiPageScheme, errKajiPageName, errKajiPageCircle, context.Canceled} {
 		if errors.Is(err, own) {
 			return own
 		}
@@ -341,7 +343,15 @@ func (g pageGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 	if g.web.localPages {
 		return g.Transport.RoundTrip(req)
 	}
-	host := strings.ToLower(strings.TrimSuffix(req.URL.Hostname(), "."))
+	host := req.URL.Hostname()
+	if strings.ContainsFunc(host, func(r rune) bool { return r >= utf8.RuneSelf }) {
+		// The connection is made to the name in this form, in which wide digits have become an address.
+		var err error
+		if host, err = idna.Lookup.ToASCII(host); err != nil {
+			return nil, errKajiPageName
+		}
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if g.web.localName(host) {
 		return nil, errKajiLocalPage
 	}
@@ -372,7 +382,7 @@ func (w kajiWeb) localName(host string) bool {
 		// No name on the internet ends in a number, but 127.1 is an address to some lookups.
 		return true
 	}
-	return slices.ContainsFunc([]string{".localhost", ".local", ".internal", ".lan", ".home.arpa"}, func(end string) bool { return strings.HasSuffix(host, end) })
+	return slices.ContainsFunc([]string{".localhost", ".localdomain", ".local", ".internal", ".intranet", ".corp", ".home", ".lan", ".home.arpa"}, func(end string) bool { return strings.HasSuffix(host, end) })
 }
 
 // leadsHome reports whether the name host is known to lead to this computer or its local network. One that only the proxy can look up is not.
