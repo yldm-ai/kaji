@@ -97,7 +97,12 @@ func picturedConversation(t *testing.T, cl *client.Client) string {
 		t.Fatal(err)
 	}
 	for name, sea := range map[string]color.RGBA{"after": {0x1f, 0x5f, 0x8b, 0xff}, "before": {0x3a, 0x7d, 0x5c, 0xff}} {
-		if err := os.WriteFile(filepath.Join(dir, "shots", name+".png"), seaPicture(t, 1600, 1000, sea), 0o644); err != nil {
+		data := seaPicture(t, 2400, 1500, sea)
+		if name == "before" {
+			// What follows a PNG is not read, and makes this one too large for one download.
+			data = append(data, make([]byte, protocol.MaxFileDownloadBytes)...)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "shots", name+".png"), data, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
