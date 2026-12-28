@@ -268,7 +268,7 @@ func (w *WorkCompose) Sessions() []WorkTo {
 // people are the company's staff and bots, the least busy first (tracked).
 func (w *WorkCompose) People() []WorkTo {
 	list := slices.DeleteFunc(slices.Clone(w.Desk.Now()), func(e companydata.ControlEmployee) bool {
-		return e.Standalone || w.BotsLead() && e.StaffRecord == nil && e.BotID != ""
+		return e.Standalone || w.App.Bots.BotSessions() && e.StaffRecord == nil && e.BotID != ""
 	})
 	busy := func(e companydata.ControlEmployee) int {
 		switch {

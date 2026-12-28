@@ -94,6 +94,8 @@ func MobileComesBack(t *testing.T) {
 	now = again.Clock.WallTime()
 	long := `{"version":0,"value":{"server":` + strconv.Quote(d.ServerID()) + `,"session":` + strconv.Quote(res.Session.ID) + `,"at":` + strconv.FormatInt(now.Add(-2*time.Hour).Unix(), 10) + `}}`
 	later := start(long)
+	later.WaitFor("id:tab-bar", 10*time.Second)
+	fixture.PressMobileTab(later, "tab-control")
 	// Control lists the session, so the app knows it.
 	later.WaitUntil(10*time.Second, func() bool { return later.Exists("text:Login") })
 	later.Settle()

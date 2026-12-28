@@ -106,7 +106,7 @@ func PhoneSendsToAChosenComputer(t *testing.T) {
 	app.Press("id:compose-host-" + link.ID)
 	app.WaitFor("id:compose-host >> text:Build Server", 5*time.Second)
 	app.WaitFor("id:compose-to-session-demo", 5*time.Second)
-	if app.Exists(lead) {
+	if app.Exists(lead) || app.Exists("id:compose-to-staff-"+bots[0].ID) {
 		t.Error("a bot of the laptop is offered for work on another computer")
 	}
 	app.Settle()
@@ -133,8 +133,13 @@ func PhoneSendsToAChosenComputer(t *testing.T) {
 	app.Press("id:compose-host")
 	here := "id:compose-host-" + fixture.ReadState(app, st.ActiveHostID.Get)
 	app.WaitFor(here, 10*time.Second)
+	app.Settle()
+	app.Post(func() { st.Home.SetModel("kaji-fast") })
 	app.Press(here)
 	app.WaitFor(lead, 5*time.Second)
+	if fixture.ReadState(app, st.Home.ConfigChosen) {
+		t.Error("the bot got the model picked for another computer")
+	}
 }
 
 // AutomaticPlacement starts a task from Home on a busy computer that is connected to an idle one: the task goes to the idle one, the app stays where it is and says where the task went. The Hosts cards tell the load and what holds each computer back, and the Daemon settings change its limits.
