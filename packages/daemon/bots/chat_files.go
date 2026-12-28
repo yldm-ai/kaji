@@ -285,7 +285,7 @@ func (s *Service) readUpload(a protocol.SessionSnapshot, name string) (chatapp.U
 	if s.holdsSecret(s.secretsOf(a), data) {
 		return chatapp.Upload{}, errors.New("the file holds a saved secret")
 	}
-	return chatapp.Upload{Name: filepath.Base(name), Data: data}, nil
+	return chatapp.Upload{Name: filepath.Base(name), Data: maskedFile(data)}, nil
 }
 
 // sendChatFiles sends files of the outbox, and says which ones did not go.

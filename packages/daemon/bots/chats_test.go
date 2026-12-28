@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -92,6 +93,11 @@ func newFakeTelegram(t *testing.T) *fakeTelegram {
 			got := map[string]string{"method": method}
 			for _, files := range r.MultipartForm.File {
 				got["file"] = files[0].Filename
+				if in, err := files[0].Open(); err == nil {
+					data, _ := io.ReadAll(in)
+					in.Close()
+					got["data"] = string(data)
+				}
 			}
 			for k, v := range r.MultipartForm.Value {
 				got[k] = v[0]

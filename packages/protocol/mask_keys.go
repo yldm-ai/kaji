@@ -3,6 +3,7 @@ package protocol
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // keyShapes are access keys that say by their shape what they are. The second group is the key, the first what stands before it: nothing that belongs to a longer word, or an escape of JSON.
@@ -62,3 +63,28 @@ func randomPart(s string) bool {
 	}
 	return false
 }
+
+// keyBegins and privateKeyBegins find a key that the end of a text cuts, before MaskKeys knows it by its shape.
+var (
+	keyBegins        = regexp.MustCompile(`(?:^|[.:])((?:sk-|[sr]k_(?:live|test)_|xox[abeoprs]-|gh[opsur]_|github_pat_|glpat-|lin_api_|AKIA|ASIA|AIza|npm_|hf_|[0-9]{8,10}:AA|eyJ)[A-Za-z0-9_.-]*)$`)
+	privateKeyBegins = regexp.MustCompile(`-----BEGIN [A-Z0-9 ]*(?:-{0,4}|PRIVATE KEY-----[A-Za-z0-9+/=\s]*(?:-{0,5}|-----END [A-Z0-9 ]*-{0,4}))$`)
+)
+
+// MaskGrowingText is MaskKeys for a text that is still being written. A word at its end that may become a key, and a private key without its last line, are left out until the rest is there.
+func MaskGrowingText(text string) string {
+	if at := strings.LastIndex(text, "-----BEGIN "); at >= 0 && privateKeyBegins.MatchString(text[at:]) {
+		text = text[:at]
+	}
+	word := strings.LastIndexFunc(text, func(r rune) bool { return !strings.ContainsRune(keyLetters, r) })
+	if word >= 0 {
+		_, size := utf8.DecodeRuneInString(text[word:])
+		word += size
+	}
+	word = max(word, 0)
+	if at := keyBegins.FindStringSubmatchIndex(text[word:]); at != nil {
+		text = text[:word+at[2]]
+	}
+	return MaskKeys(text)
+}
+
+const keyLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.:"
