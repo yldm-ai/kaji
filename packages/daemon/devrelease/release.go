@@ -48,6 +48,12 @@ type Manifest struct {
 	Version string `json:"Version,omitempty"`
 }
 
+type digestCacheKey struct {
+	path    string
+	size    int64
+	modTime int64
+}
+
 var (
 	digestBufPool = sync.Pool{
 		New: func() any {
@@ -60,7 +66,12 @@ var (
 			return sha256.New()
 		},
 	}
+	digestCacheMu sync.RWMutex
+	digestCache   = map[digestCacheKey]string{}
 )
+
+// digestCacheMinSize restricts in-memory Digest caching to large binaries so small files rewritten in place in tests always hash fresh bytes.
+const digestCacheMinSize = 1 << 20
 
 func Hash(data []byte) string {
 	sum := sha256.Sum256(data)
@@ -77,6 +88,22 @@ func Digest(path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
+	var (
+		cacheKey  digestCacheKey
+		cacheable bool
+	)
+	if info, statErr := f.Stat(); statErr == nil && info.Mode().IsRegular() && info.Size() >= digestCacheMinSize {
+		if abs, absErr := filepath.Abs(path); absErr == nil {
+			cacheKey = digestCacheKey{path: abs, size: info.Size(), modTime: info.ModTime().UnixNano()}
+			cacheable = true
+			digestCacheMu.RLock()
+			cached, ok := digestCache[cacheKey]
+			digestCacheMu.RUnlock()
+			if ok {
+				return cached, nil
+			}
+		}
+	}
 	h := sha256Pool.Get().(hash.Hash)
 	h.Reset()
 	bufPtr := digestBufPool.Get().(*[]byte)
@@ -92,7 +119,16 @@ func Digest(path string) (string, error) {
 	sha256Pool.Put(h)
 	var dst [sha256.Size * 2]byte
 	hex.Encode(dst[:], sum[:])
-	return string(dst[:]), nil
+	out := string(dst[:])
+	if cacheable {
+		digestCacheMu.Lock()
+		if len(digestCache) >= 64 {
+			clear(digestCache)
+		}
+		digestCache[cacheKey] = out
+		digestCacheMu.Unlock()
+	}
+	return out, nil
 }
 
 func Binary(dir, name string) string {
@@ -255,9 +291,19 @@ func runIn(ctx context.Context, dir string, env []string, program string, args .
 	return strings.TrimSpace(string(out)), nil
 }
 
+// daemonArchiveExcludes skips non-backend trees when archiving a commit for CLI/daemon builds.
+var daemonArchiveExcludes = []string{"apps/kaji", "apps/site", "docs", ".agents", ".claude"}
+
 // extractGitArchive streams `git archive --format=tar <rev>` directly into `tar -xf -` without writing an intermediate tarball to disk.
-func extractGitArchive(ctx context.Context, repo, rev, dst string) error {
-	gitCmd := exec.CommandContext(ctx, "git", "archive", "--format=tar", rev)
+func extractGitArchive(ctx context.Context, repo, rev, dst string, excludes ...string) error {
+	args := []string{"archive", "--format=tar", rev}
+	if len(excludes) > 0 {
+		args = append(args, "--", ".")
+		for _, ex := range excludes {
+			args = append(args, ":(exclude)"+ex)
+		}
+	}
+	gitCmd := exec.CommandContext(ctx, "git", args...)
 	gitCmd.Dir = repo
 	var gitErr bytes.Buffer
 	gitCmd.Stderr = &gitErr
@@ -387,7 +433,7 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 			return "", err
 		}
 	}
-	if err = extractGitArchive(ctx, repo, rev, src); err != nil {
+	if err = extractGitArchive(ctx, repo, rev, src, daemonArchiveExcludes...); err != nil {
 		return "", err
 	}
 	data, err := os.ReadFile(filepath.Join(src, "apps", "cli", "go.mod"))
@@ -399,13 +445,13 @@ func (l Store) PackDaemon(ctx context.Context, directory, ref string) (string, e
 	if err != nil {
 		return "", err
 	}
-	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
-	// The archived daemon build must not fetch private dependencies of the desktop app.
-	if _, err = runIn(ctx, src, env, "go", "work", "edit", "-dropuse=./apps/kaji"); err != nil {
+	env := append(os.Environ(), "GOWORK="+filepath.Join(src, "go.work"), "CGO_ENABLED=0", "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+	// The archived daemon build must not fetch private or desktop-only dependencies of the desktop app.
+	if _, err = runIn(ctx, src, env, "go", "work", "edit", "-dropuse=./apps/kaji", "-dropuse=./apps/kaji/tools/kaji-stage"); err != nil {
 		return "", err
 	}
 	path := Binary(out, "kaji-cli")
-	ld := "-X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev + " -X main.developmentRevision=" + rev
+	ld := "-s -w -X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + Version(m) + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev + " -X main.developmentRevision=" + rev
 	if _, err = runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-ldflags", ld, "-o", path, "./apps/cli"); err != nil {
 		return "", err
 	}

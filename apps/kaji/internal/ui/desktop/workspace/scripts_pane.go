@@ -325,7 +325,7 @@ func scriptsPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8},
 								Children: []core.Node{
 									core.View{
-										Style: core.Style{Gap: 2},
+										Style: core.Style{Gap: 2, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 										Children: []core.Node{
 											theme.Textf(func() string { return locales.WsEnvTitle(cx) }, 14, ui.Semibold, colors.Text),
 											theme.Textf(func() string { return locales.WsEnvSubtitle(cx) }, 12, ui.Regular, colors.Muted),

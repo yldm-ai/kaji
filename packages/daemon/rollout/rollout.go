@@ -22,13 +22,12 @@ import (
 
 // Phases of a Rollout.
 const (
-	PhaseBuilding      = "building"
-	PhaseUploading     = "uploading"
-	PhaseRolling       = "rolling"
-	PhaseWaiting       = "waiting" // some nodes are busy or out of reach; they are tried again
-	PhaseDone          = "done"
-	PhaseFailed        = "failed" // the remaining nodes keep their version until the next commit
-	rolloutParallelism = 4
+	PhaseBuilding  = "building"
+	PhaseUploading = "uploading"
+	PhaseRolling   = "rolling"
+	PhaseWaiting   = "waiting" // some nodes are busy or out of reach; they are tried again
+	PhaseDone      = "done"
+	PhaseFailed    = "failed" // the remaining nodes keep their version until the next commit
 )
 
 // State is what a watch knows. It is kept in state.json so that a restart goes on where the last one stopped.
@@ -378,7 +377,7 @@ func (r *Runner) fail(ro *Rollout, why string, node *NodeState) error {
 	return r.save()
 }
 
-// roll offers the build to the first node alone and then to batches of rolloutParallelism nodes. It stops after the first batch with a node that it fails on, so a build that is bad everywhere reaches one node only.
+// roll offers the build to the first node alone, then to every remaining node in one concurrent batch. A first-host failure stops the rollout before the build reaches the rest; later failures are collected after that batch reports.
 func (r *Runner) roll(ctx context.Context, build Build) error {
 	ro := r.state.Rollout
 	if err := r.save(); err != nil {
@@ -408,57 +407,72 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 	}
 	waiting := false
 	defer func() { r.ahead = nil }()
-	for i, end := 0, 0; i < len(nodes); i = end {
-		end = min(i+rolloutParallelism, len(nodes))
-		if i == 0 {
-			end = 1
-		}
-		results := make([]Result, end-i)
-		var workers sync.WaitGroup
-		for j := i; j < end; j++ {
-			workers.Go(func() {
-				_, asked := before[nodes[j].ID()]
-				results[j-i] = nodes[j].Roll(ctx, build, !asked)
-			})
-		}
-		workers.Wait()
-		if ctx.Err() != nil {
-			for _, rest := range nodes[i:] {
-				if old, ok := before[rest.ID()]; ok {
-					ro.Nodes = append(ro.Nodes, old)
-				}
+	results := make([]Result, len(nodes))
+	if len(nodes) > 0 {
+		_, asked := before[nodes[0].ID()]
+		results[0] = nodes[0].Roll(ctx, build, !asked)
+	}
+	if ctx.Err() != nil {
+		for _, n := range nodes {
+			if old, ok := before[n.ID()]; ok {
+				ro.Nodes = append(ro.Nodes, old)
 			}
-			return errors.Join(ctx.Err(), r.save())
 		}
-		var failed *NodeState
-		for j := i; j < end; j++ {
-			n := nodes[j]
-			// What is told about n names the nodes that come after it as well.
-			r.ahead = nodes[j+1:]
-			old := before[n.ID()]
-			res := results[j-i]
-			now := NodeState{ID: n.ID(), Name: n.Name(), ServerID: serverIDOf(n), Hostname: hostnameOf(n), At: time.Now(), Result: res}
-			if res.Outcome == Current && old.Outcome == Rolled {
-				now.Result, now.At = old.Result, old.At
-			}
-			if now.Result != old.Result {
-				r.Log("%s: %s", now.Name, Describe(now.Result))
-			}
-			ro.Nodes = append(ro.Nodes, now)
-			if res.Outcome == Rolled || old.Outcome == Waiting && res.Outcome == Current && res.Version == build.Version {
-				r.tellNode(ro, now)
-			}
-			if res.Outcome == Failed && failed == nil {
-				failed = &now
-			}
-			waiting = waiting || res.Outcome == Waiting
+		return errors.Join(ctx.Err(), r.save())
+	}
+	if len(nodes) > 0 && results[0].Outcome == Failed {
+		old := before[nodes[0].ID()]
+		r.ahead = nodes[1:]
+		now := NodeState{ID: nodes[0].ID(), Name: nodes[0].Name(), ServerID: serverIDOf(nodes[0]), Hostname: hostnameOf(nodes[0]), At: time.Now(), Result: results[0]}
+		if now.Result != old.Result {
+			r.Log("%s: %s", now.Name, Describe(now.Result))
 		}
-		if failed != nil {
-			return r.fail(ro, failed.Name+": "+failed.Detail, failed)
+		ro.Nodes = append(ro.Nodes, now)
+		return r.fail(ro, now.Name+": "+now.Detail, &now)
+	}
+	var workers sync.WaitGroup
+	for j := 1; j < len(nodes); j++ {
+		workers.Go(func() {
+			_, asked := before[nodes[j].ID()]
+			results[j] = nodes[j].Roll(ctx, build, !asked)
+		})
+	}
+	workers.Wait()
+	if ctx.Err() != nil {
+		for _, n := range nodes {
+			if old, ok := before[n.ID()]; ok {
+				ro.Nodes = append(ro.Nodes, old)
+			}
 		}
-		if err := r.save(); err != nil {
-			return err
+		return errors.Join(ctx.Err(), r.save())
+	}
+	var failed *NodeState
+	for j, n := range nodes {
+		// What is told about n names the nodes that come after it as well.
+		r.ahead = nodes[j+1:]
+		old := before[n.ID()]
+		res := results[j]
+		now := NodeState{ID: n.ID(), Name: n.Name(), ServerID: serverIDOf(n), Hostname: hostnameOf(n), At: time.Now(), Result: res}
+		if res.Outcome == Current && old.Outcome == Rolled {
+			now.Result, now.At = old.Result, old.At
 		}
+		if now.Result != old.Result {
+			r.Log("%s: %s", now.Name, Describe(now.Result))
+		}
+		ro.Nodes = append(ro.Nodes, now)
+		if res.Outcome == Rolled || old.Outcome == Waiting && res.Outcome == Current && res.Version == build.Version {
+			r.tellNode(ro, now)
+		}
+		if res.Outcome == Failed && failed == nil {
+			failed = &now
+		}
+		waiting = waiting || res.Outcome == Waiting
+	}
+	if failed != nil {
+		return r.fail(ro, failed.Name+": "+failed.Detail, failed)
+	}
+	if err := r.save(); err != nil {
+		return err
 	}
 	r.promote(build)
 	if waiting {

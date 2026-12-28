@@ -454,6 +454,8 @@ type WorkflowSpec struct {
 	Steps       []WorkflowStep    `json:"steps" yaml:"steps"`
 	YAMLSource  string            `json:"yamlSource,omitempty" yaml:"-"`
 	UpdatedAt   time.Time         `json:"updatedAt,omitempty" yaml:"-"`
+	// Paused keeps the trigger from starting the workflow, which can still be run by hand. Removing the project it works in sets it.
+	Paused bool `json:"paused,omitempty" yaml:"-"`
 
 	WorkflowMachineFields `yaml:",inline"`
 }

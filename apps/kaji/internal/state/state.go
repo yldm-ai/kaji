@@ -175,6 +175,7 @@ type AppState struct {
 	Toasts              *ui.Toaster
 	opts                BootOptions
 	workbench           bool // Workbench
+	closedSessionTabs   *core.Signal[map[sessionTabKey]bool]
 	Tailnet             *tailnet.Node
 	entries             fleetEntriesState
 	lastHost            *core.Persisted[string] // the paired computer a phone connects to when it starts
@@ -225,7 +226,7 @@ type AppState struct {
 	navBeforeSettings NavSection
 	// NavPref remembers the last destination for the next launch (LandingNav).
 	NavPref *core.Persisted[string]
-	// AutomationsTab is the Automations tab that shows (AutomationsSchedules, AutomationsWorkflows), ProjectsTab the Projects one (ProjectsTabList, ProjectsTabCleanup, ProjectsTabArchived).
+	// AutomationsTab is the Automations tab that shows (AutomationsSchedules, AutomationsWorkflows, AutomationsResults), ProjectsTab the Projects one (ProjectsTabList, ProjectsTabCleanup, ProjectsTabArchived).
 	AutomationsTab   *core.Signal[string]
 	ProjectsTab      *core.Signal[string]
 	SidebarOpen      *core.Signal[bool]
@@ -247,7 +248,9 @@ type AppState struct {
 	PairDialogOpen   *core.Signal[bool]
 	NewScheduleOpen  *core.Signal[bool]
 	ArchiveConfirmWS *core.Signal[*protocol.Workspace]
-	SettingsSection  *core.Signal[string]
+	// SignInLink is the pressed link the user is asked about before it opens; nil closes the question (OpenSignIn).
+	SignInLink      *core.Signal[*SignInLink]
+	SettingsSection *core.Signal[string]
 	// SettingsHighlight is the setting (SettingsIndex) OpenSetting brought into view, highlighted for a moment; "" for none.
 	SettingsHighlight *core.Signal[string]
 	// stopSettingHighlight stops the timer that ends the highlight.
@@ -430,6 +433,8 @@ type AppState struct {
 	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
 	FocusedTerminalID *core.Signal[string]
 	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
+	// ScheduleResults has what came of the runs of all schedules.
+	ScheduleResults *ScheduleResultsState
 	// ScheduleRuntime is the active host's live schedule run state (see schedule_runtime.go).
 	ScheduleRuntime *core.Signal[protocol.ScheduleRuntimeSnapshot]
 
@@ -669,11 +674,12 @@ type AppState struct {
 	retrySeq       uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
 	directoryLimit time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
 	refreshRetry   refreshRetry
-	launchMu       sync.Mutex    // held while this computer's daemon starts
-	launched       chan struct{} // tells WatchHostDaemon that launchLocalDaemon found a daemon
-	launchedURL    string        // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
-	shownDial      uint64        // the dial the connection's status is about (UI goroutine)
-	connStopped    bool          // the last dial failed and is not tried again by itself (UI goroutine)
+	listedFrom     *client.Client // the connection whose first sessions and workspaces are in (UI goroutine)
+	launchMu       sync.Mutex     // held while this computer's daemon starts
+	launched       chan struct{}  // tells WatchHostDaemon that launchLocalDaemon found a daemon
+	launchedURL    string         // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
+	shownDial      uint64         // the dial the connection's status is about (UI goroutine)
+	connStopped    bool           // the last dial failed and is not tried again by itself (UI goroutine)
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
@@ -773,6 +779,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		MCPClientDialogOpen:  core.NewSignal(cx, false),
 		NewScheduleOpen:      core.NewSignal(cx, false),
 		ArchiveConfirmWS:     core.NewSignal[*protocol.Workspace](cx, nil),
+		SignInLink:           core.NewSignal[*SignInLink](cx, nil),
 		SettingsSection:      core.NewSignal(cx, SettingsGeneral),
 		SettingsHighlight:    core.NewSignal(cx, ""),
 		SelectedProjID:       core.NewSignal(cx, ""),
@@ -1025,6 +1032,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Titles = newTitlesState(cx, s)
 	s.StudioApp = newStudioAppState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
+	s.ScheduleResults = newScheduleResults(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.Improver = newPromptImprover(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
@@ -1824,6 +1832,13 @@ func (s *AppState) refreshAll(done func()) {
 				}
 				// No workspace is selected for the user: without one Home shows (HomeShown), which is where the app lands and where a task dispatched with dispatch.send.stay leaves the user.
 			})
+			if s.listedFrom != cl && (agErr == nil || wsErr == nil) {
+				s.Home.hostLoaded("")
+				s.Shell.hostLoaded()
+				if agErr == nil && wsErr == nil {
+					s.listedFrom = cl
+				}
+			}
 			switch {
 			case errors.Is(projErr, context.DeadlineExceeded) || errors.Is(wsErr, context.DeadlineExceeded):
 				s.retryRefresh(cl)
@@ -2098,6 +2113,15 @@ func (s *AppState) SelectWorkspace(wsID string) {
 				}
 			}
 		}
+		if s.Workbench() && s.closedSessionTabs.GetUntracked()[s.tabKey(foundSession)] {
+			foundSession = ""
+			for _, a := range s.Sessions.GetUntracked() {
+				if a.WorkspaceID == wsID && !a.Archived && a.SideChatOf == "" && !s.closedSessionTabs.GetUntracked()[s.tabKey(a.ID)] {
+					foundSession = a.ID
+					break
+				}
+			}
+		}
 		s.showSession(foundSession)
 	})
 	if !hasWS {
@@ -2196,6 +2220,9 @@ func (s *AppState) SelectSession(sessionID string) {
 
 // showSession selects a session and gives the composer its settings.
 func (s *AppState) showSession(sessionID string) {
+	if s.Workbench() {
+		s.reopenSessionTab(sessionID)
+	}
 	s.SelectedSessionID.Set(sessionID)
 	if sessionID == "" {
 		return
@@ -3509,6 +3536,7 @@ func (s *AppState) clearHostChoices() {
 	s.ProviderSessions.Set(nil)
 	s.Workflows.Set(nil)
 	s.WorkflowRuns.Set(nil)
+	s.ScheduleResults.clear()
 	s.Tunnels.Set(nil)
 	s.PushDevices.Set(nil)
 	s.SpeechStatus.Set(protocol.SpeechStatus{})

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -34,9 +35,21 @@ var heldLock *config.InstanceLock
 // runStandaloneHelper stands in for the kaji CLI: the daemon and its terminal workers. Its file name carries its version.
 func runStandaloneHelper(args []string) int {
 	// Not os.Args[0], which stays when a daemon continues in another build.
-	exe, err := os.Executable()
-	if err != nil {
-		return 1
+	var (
+		exe string
+		err error
+	)
+	if script := os.Getenv(swapHelperScriptEnv); script != "" {
+		exe = script
+		daemonExecutable = func() (string, error) { return script, nil }
+		server.ExecutableSHA256 = sync.OnceValues(func() (string, error) {
+			return devrelease.Digest(script)
+		})
+	} else {
+		exe, err = os.Executable()
+		if err != nil {
+			return 1
+		}
 	}
 	server.Version = strings.TrimPrefix(filepath.Base(exe), "kaji-")
 	if server.Version == "broken" {

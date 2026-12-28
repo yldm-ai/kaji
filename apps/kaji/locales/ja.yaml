@@ -1264,6 +1264,8 @@ usageHistoryTurns:
   message: "ターン"
 usageHistorySpend:
   message: "費用"
+usageHistorySpendUnknown:
+  message: "費用は不明"
 usageHistoryModels:
   message: "モデル"
 usageHistoryProjects:
@@ -4903,6 +4905,14 @@ schedulesRunQuiet:
   message: "サイレント"
 schedulesRunAlerted:
   message: "通知済み"
+navScheduleResults:
+  message: "結果"
+schedulesResultsEmpty:
+  message: "過去 7 日間に実行されたスケジュールはありません。"
+schedulesResultsQuiet:
+  message: "{count, plural, other {過去 7 日間に、報告のない実行がほかに # 件ありました}}"
+schedulesRunWaiting:
+  message: "待機中"
 schedulesRunInterrupted:
   message: "中断"
 schedulesRunsProgress:
@@ -5523,6 +5533,10 @@ linkOpenInKaji:
   message: "Kaji のブラウザーで開く"
 linkOpenInSystem:
   message: "システムのブラウザーで開く"
+signInReturns:
+  message: "このページは {computer} のポート {port} に戻ります。"
+signInPortTaken:
+  message: "このデバイスのポート {port} は使用中のため、ページから戻れません。"
 browserWindowHeld:
   message: "このページが {address} を開こうとしています"
 browserDownloaded:

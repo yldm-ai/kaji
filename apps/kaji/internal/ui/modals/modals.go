@@ -44,6 +44,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		pairDeviceDialog(cx, r.App),
 		mcpClientDialog(cx, r.App),
 		archiveConfirmDialog(cx, r.App),
+		signInLinkDialog(cx, r.App),
 		resourceEndDialog(cx, r.App),
 		sessionMoveDialog(cx, r.App),
 		titleRegenerateDialog(cx, r.App),

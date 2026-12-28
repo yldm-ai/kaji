@@ -1038,32 +1038,9 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 																		func(cx *core.Scope, rItem func() protocol.ScheduleRun, _ func() int) core.Node {
 																			// A run keeps its key while it moves from running to its outcome, so the row reads it reactively.
 																			return motion.FormRow{
-																				Title: rItem().StartedAt.Local().Format("2006-01-02 15:04:05"),
-																				DetailFunc: func() string {
-																					r := rItem()
-																					// A skip's summary is the first line its pre-run check printed.
-																					detail := r.Error
-																					if r.Status == protocol.ScheduleRunSkipped {
-																						detail = r.Summary
-																					}
-																					if r.DeliveryError != "" {
-																						detail = locales.SchedulesNotDelivered(cx, r.DeliveryError)
-																					}
-																					if r.Trigger != nil {
-																						return strings.TrimSuffix(r.Trigger.Label()+" · "+detail, " · ")
-																					}
-																					return detail
-																				},
-																				Control: motion.Badge{
-																					TextFunc: func() string {
-																						text, _ := scheduleRunBadge(cx, rItem())
-																						return text
-																					},
-																					VariantFunc: func() ui.BadgeVariant {
-																						_, variant := scheduleRunBadge(cx, rItem())
-																						return variant
-																					},
-																				},
+																				Title:      rItem().StartedAt.Local().Format("2006-01-02 15:04:05"),
+																				DetailFunc: func() string { return scheduleRunDetail(cx, rItem()) },
+																				Control:    scheduleRunBadgeNode(cx, rItem),
 																			}
 																		}),
 																},
@@ -1294,6 +1271,34 @@ func scheduleRunBadge(cx *core.Scope, r protocol.ScheduleRun) (string, ui.BadgeV
 		return locales.SchedulesRunAlerted(cx), ui.BadgeWarn
 	}
 	return locales.SchedulesStatusCompleted(cx), ui.BadgeSuccess
+}
+
+func scheduleRunBadgeNode(cx *core.Scope, run func() protocol.ScheduleRun) core.Node {
+	return motion.Badge{
+		TextFunc: func() string {
+			text, _ := scheduleRunBadge(cx, run())
+			return text
+		},
+		VariantFunc: func() ui.BadgeVariant {
+			_, variant := scheduleRunBadge(cx, run())
+			return variant
+		},
+	}
+}
+
+// scheduleRunDetail is what came of a run: the beginning of its answer, or why there is none. The summary of a skipped run is the first line that its pre-run check printed.
+func scheduleRunDetail(cx *core.Scope, r protocol.ScheduleRun) string {
+	detail := r.Error
+	if detail == "" {
+		detail = protocol.NotificationPreview(r.Summary)
+	}
+	if r.DeliveryError != "" {
+		detail = locales.SchedulesNotDelivered(cx, r.DeliveryError)
+	}
+	if r.Trigger != nil {
+		return strings.TrimSuffix(r.Trigger.Label()+" · "+detail, " · ")
+	}
+	return detail
 }
 
 // ScheduleCadenceLabel localizes interval and event-only cadences; cron cadences show the expression and its time zone.
