@@ -37,6 +37,9 @@ const (
 	DefaultLimit = 2 * time.Minute
 )
 
+// DefaultMinFree is how many GB the disk needs before a build starts (see Source.MinFree).
+const DefaultMinFree = 12
+
 // State is what a watch knows. It is kept in state.json so that a restart goes on where the last one stopped.
 type State struct {
 	// Head is the newest commit seen on the branch.

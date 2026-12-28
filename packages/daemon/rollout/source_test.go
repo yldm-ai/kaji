@@ -3,6 +3,7 @@
 package rollout
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
@@ -389,6 +391,45 @@ func TestCheckIncludesKajiStage(t *testing.T) {
 	if !strings.Contains(sparseTested, "/apps/kaji/tools/") {
 		t.Fatal("kaji-stage is not included in the sparse checkout")
 	}
+}
+
+// A full disk is no verdict about a commit: the build waits for room, and says so once.
+func TestBuildWaitsForFreeSpace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		left := []int64{5e9, 5e9, 11.9e9, 12e9}
+		var logged []string
+		s := Source{Dir: t.TempDir(), MinFree: 12e9, Log: func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }}
+		s.free = func(string) (int64, error) {
+			now := left[0]
+			left = left[min(1, len(left)-1):]
+			return now, nil
+		}
+		began := time.Now()
+		if err := s.waitForSpace(t.Context(), "abc"); err != nil || time.Since(began) != 3*spacePoll {
+			t.Fatalf("%v after %s", err, time.Since(began))
+		}
+		if len(logged) != 2 || !strings.Contains(logged[0], "5.0 GB free") || !strings.Contains(logged[1], "room for abc again") {
+			t.Fatalf("logged %q", logged)
+		}
+		s.free = func(string) (int64, error) { return 0, errors.New("unknown") }
+		if err := s.waitForSpace(t.Context(), "abc"); err != nil {
+			t.Fatalf("a disk that cannot be asked: %v", err)
+		}
+
+		// A build that is there already needs no room. Another one waits, also when the service is stopped meanwhile.
+		s.free = func(string) (int64, error) { return 1, nil }
+		if err := errors.Join(os.MkdirAll(s.buildDir("done"), 0o700), devrelease.WriteJSON(filepath.Join(s.buildDir("done"), "build.json"), Build{Commit: "done"})); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := s.Build(t.Context(), "done"); err != nil || b.Commit != "done" {
+			t.Fatalf("%+v, %v", b, err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+		if _, err := s.Build(ctx, "new"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("a build without room: %v", err)
+		}
+	})
 }
 
 func TestTestBinCacheIsBounded(t *testing.T) {
