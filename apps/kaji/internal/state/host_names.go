@@ -157,14 +157,14 @@ func buildHostNameIndex(hosts []HostEntry) map[string]hostNameEntry {
 	return idx
 }
 
-// HasDuplicateHostName reports whether another saved host has the same readable name as h (tracked).
+// HasDuplicateHostName reports whether another computer has the same readable name as h (tracked).
 func (s *AppState) HasDuplicateHostName(h HostEntry) bool {
 	name := cmp.Or(ReadableHostName(h.Name, h.URL), h.ID)
 	if s.hostNameIndex != nil {
 		e, ok := s.hostNameIndex.Get()[name]
 		return ok && (e.multi || e.firstID != h.ID)
 	}
-	hosts := s.Hosts.Get()
+	hosts := s.Computers()
 	for i := range hosts {
 		other := &hosts[i]
 		if other.ID != h.ID && cmp.Or(ReadableHostName(other.Name, other.URL), other.ID) == name {

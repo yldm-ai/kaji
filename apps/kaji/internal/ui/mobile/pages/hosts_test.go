@@ -52,17 +52,15 @@ func TestHostsOfOneNameShowTheirAddress(t *testing.T) {
 	}
 }
 
-// The list at the top also has the computers the phone reaches through the one it shows, and a paired one is told apart from one of those.
+// The phone also shows the computers it reaches through another one, and a paired one is told apart from one of those.
 func TestAPairedHostIsToldApartFromALinkedOne(t *testing.T) {
-	app, s := startHosts(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, PhoneHosts)
+	app, s := startHosts(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, PhoneNoHost)
 	app.Post(func() {
 		s.HubHosts.Set([]protocol.ConnectedHost{{ID: "b", Name: "studio", ServerID: "server-b", Status: "online"}})
-		navigation.Of(s.Shell).HostsOpen.Set(true)
 	})
 	app.Settle()
-	app.Find("id:home-host-b")
 	app.Screenshot("hosts/same-name")
-	if !app.Exists("id:home-host-a >> text:/192.168.1.20:6767/") {
+	if !app.Exists("id:connect-a >> text:/192.168.1.20:6767/") {
 		t.Error("two computers called studio look the same")
 	}
 }

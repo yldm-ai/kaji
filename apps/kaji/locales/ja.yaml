@@ -9708,6 +9708,12 @@ phoneTeam:
   message: "チーム"
 phHostsOnline:
   message: "{total} 台中 {online} 台がオンライン"
+phComputersOnline:
+  message: "{count}台オンライン"
+phWorkHost:
+  message: "実行するコンピュータ"
+phWorkHostOnlyHere:
+  message: "このプロジェクトはGitリポジトリではないため、置かれているコンピュータでのみ実行できます。"
 phHostsEmpty:
   message: "ホストはまだありません"
 phHostsEmptyDetail:

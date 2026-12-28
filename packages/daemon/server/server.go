@@ -458,7 +458,7 @@ func Start(opts Options) (*Daemon, error) {
 	d := &Daemon{
 		cfgMgr:           cfgMgr,
 		agentWorkers:     workers,
-		gauge:            placement.NewGauge(),
+		gauge:            placement.NewHostGauge(cfgMgr.ServerID()),
 		store:            st,
 		git:              git.NewService(),
 		files:            files.NewService(),
