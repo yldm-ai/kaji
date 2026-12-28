@@ -109,7 +109,7 @@ func settingsGroupScreen(cx *core.Scope, app *state.AppState, g state.SettingsGr
 	}
 	return core.View{TestID: "settings-group", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return prefsui.SettingsPhoneGroup(cx, g) }, phone.Back(cx, app), nil),
-		phone.Column("settings-group-list", core.View{Style: core.Style{Padding: core.Edges{Top: 2}}, Children: []core.Node{phone.Card(cx, "", rows...)}}),
+		phone.UnderBar(cx, phone.Column("settings-group-list", core.View{Style: core.Style{Padding: core.Edges{Top: 2}}, Children: []core.Node{phone.Card(cx, "", rows...)}})),
 	}}
 }
 

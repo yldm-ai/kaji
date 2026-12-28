@@ -32,8 +32,9 @@ const (
 	PhoneOnMine = "phoneOnMine"
 	// PhoneUnread is a new result's dot and time.
 	PhoneUnread = "phoneUnread"
-	// PhoneBar is the floating tab bar's fill.
-	PhoneBar = "phoneBar"
+	// PhoneBar is the color in the glass of what floats where the system has no Liquid Glass, and PhoneSheet in a sheet's.
+	PhoneBar   = "phoneBar"
+	PhoneSheet = "phoneSheet"
 
 	// The lines of a diff and the words of its code.
 	PhoneAddFill  = "phoneAddFill"
@@ -54,7 +55,7 @@ type phoneTokens struct {
 	waiting, waitingFill, failed, ok, unread                                uint32
 	addFill, addText, delFill, delText                                      uint32
 	keyword, str, comment, function                                         uint32
-	bar                                                                     core.Color
+	bar, sheet                                                              core.Color
 }
 
 var (
@@ -65,7 +66,7 @@ var (
 		waiting: 0xFF8248, waitingFill: 0xFF6A2B, failed: 0xFF6F86, ok: 0x55CB93, unread: 0x74B6FF,
 		addFill: 0x17301F, addText: 0x7FDCA6, delFill: 0x3A1C20, delText: 0xFF9AA8,
 		keyword: 0xD9A6F2, str: 0xA8D59A, comment: 0x8B8277, function: 0x86BDF5,
-		bar: core.RGB(0x2E2A26).Faded(.72),
+		bar: core.RGB(0x2E2A26).Faded(.78), sheet: core.RGB(0x221F1C).Faded(.86),
 	}
 	phoneLight = phoneTokens{
 		ground: 0xF4F0EA, surface1: 0xFFFFFF, surface2: 0xEAE4DB, surface3: 0xDED6CA, button2: 0xEDE7DD, code: 0xFBF9F6, command: 0xF4F0EA, chip: 0xFFFFFF, tab: 0xEAE4DB,
@@ -74,7 +75,7 @@ var (
 		waiting: 0xB93F00, waitingFill: 0xE85400, failed: 0xBE2340, ok: 0x0B7547, unread: 0x1A6BC0,
 		addFill: 0xE2F4E6, addText: 0x0B7547, delFill: 0xFBE5E6, delText: 0xBE2340,
 		keyword: 0x8A3FB0, str: 0x2F7A34, comment: 0x766D61, function: 0x1A5FA8,
-		bar: core.RGB(0xFFFFFF).Faded(.72),
+		bar: core.RGB(0xFFFFFF).Faded(.78), sheet: core.RGB(0xFFFFFF).Faded(.86),
 	}
 )
 
@@ -120,6 +121,7 @@ func (k phoneTokens) fill(p *core.Palette) {
 	p.SetColor(PhoneComment, core.RGB(k.comment))
 	p.SetColor(PhoneFunction, core.RGB(k.function))
 	p.SetColor(PhoneBar, k.bar)
+	p.SetColor(PhoneSheet, k.sheet)
 }
 
 var (

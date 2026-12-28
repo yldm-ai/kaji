@@ -192,10 +192,15 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "composer-add", Icon: lucide.Plus, Size: 24, Tint: colors.Text, Label: func() string { return locales.ComposerAttach(cx) }, OnPress: func() { c.adding.Set(true) }}
 	}
 	height := navigation.Of(app.Shell).ComposerHeight
-	cx.Cleanup(func() { height.Set(0) })
-	return core.View{TestID: "session-composer", OnLayout: func(b core.Bounds) { c.width.Set(b.Size.Width); height.Set(b.Size.Height) }, OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
+	cx.Cleanup(func() { height.Set(0); c.t.covering.Set(0) })
+	// It floats over the end of the transcript, which blurs toward the screen's edge under it.
+	return core.View{TestID: "session-composer", PointerEvents: core.PointerEventsBoxNone, EdgeBar: core.EdgeBar{Scroll: c.t.Conv.Scroll(), Side: core.SideBottom}, OnLayout: func(b core.Bounds) {
+		c.width.Set(b.Size.Width)
+		height.Set(b.Size.Height)
+		c.t.covering.Set(b.Size.Height)
+	}, OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 		Style: core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
-			st := core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Background: colors.Background()}
+			st := core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}}
 			if cx.Env().KeyboardHeight() > 0 {
 				st.PaddingEnv.Bottom = core.EnvKeyboard
 			}
@@ -210,9 +215,9 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			improvementLine(workspace.PromptImprovement{App: app, Pane: state.ChatPaneMain}, cx),
 			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), BorderCurve: core.BorderCurveContinuous}, StyleFunc: func() core.Style {
 				if open() {
-					return core.Style{Padding: core.All(4), CornerRadius: 22, BorderWidth: 1, BorderColor: colors.Line(), Background: colors.Surface()}
+					return core.Style{Padding: core.All(4), CornerRadius: 26}.Merge(phone.GlassStyle(cx, colors))
 				}
-				return core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 4}
+				return core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 8}
 			}, Children: []core.Node{
 				core.Show{When: func() bool { return app.Chat.EditingMessage(app.SelectedSessionID.Get()) }, Then: c.editing},
 				core.Show{When: func() bool { _, ok := app.Chat.HeldInSession(app.SelectedSessionID.Get()); return ok }, Then: c.heldMessage},
@@ -221,12 +226,12 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 						core.View{Style: core.Style{Padding: core.Symmetric(0, 12)}, Children: []core.Node{workspace.PicturesUnseen(cx, c.t.App, c.t.App.PendingAttachments.Get)}},
 					}}
 				}},
-				core.Show{When: idle, Then: plus},
+				core.Show{When: idle, Then: func(cx *core.Scope) core.Node { return phone.Glass(cx, plus(cx)) }},
 				core.View{StyleFunc: func() core.Style {
 					if open() {
 						return core.Style{Padding: core.Edges{Top: 7, Right: 12, Bottom: 5, Left: 12}}
 					}
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: 15}}.Merge(phone.MessageField(colors))
+					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: 15}}.Merge(phone.MessageField(cx, colors))
 				}, Children: []core.Node{
 					c.field(cx, open),
 					core.Show{When: idle, Then: c.mic},
@@ -448,7 +453,7 @@ func (c *phoneComposer) stop(cx *core.Scope, disc bool) core.Node {
 			st = core.Style{Opacity: core.Alpha(.4)}
 		}
 		if disc {
-			st.Background = colors.Surface2()
+			st = st.Merge(phone.GlassStyle(cx, colors))
 		}
 		return st
 	}, Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(15), Height: core.Pt(15), CornerRadius: 4}, StyleFunc: theme.Filled(colors.Danger)}}}

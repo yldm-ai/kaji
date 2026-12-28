@@ -1,0 +1,37 @@
+//go:build !js
+
+package mobile
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
+)
+
+// From iOS 26 the tabs and the headers are the system's bars, and everything in them still works.
+func TestSystemBarsOfThePhone(t *testing.T) {
+	app, s := startRoot(t, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, OSVersion: core.OSVersion{Major: 26}, HeaderHeight: 44, SafeArea: core.Edges{Top: 47, Bottom: 34}}))
+	app.WaitFor("id:tab-bar-system", 3*time.Second)
+	sh := navigation.Of(s.Shell)
+	for i, tab := range []navigation.MobileTab{navigation.MobileTabControl, navigation.MobileTabSpaces, navigation.MobileTabHosts, navigation.MobileTabTeam} {
+		app.SelectTab("id:tab-bar-system", i)
+		app.Settle()
+		var got navigation.MobileTab
+		app.Post(func() { got = sh.MobileTab() })
+		app.Settle()
+		if got != tab {
+			t.Fatalf("tab %d opened %v, want %v", i, got, tab)
+		}
+		if n := len(app.Query("id:open-settings")); n != 1 {
+			t.Errorf("tab %d has the way to Settings %d times", i, n)
+		}
+	}
+	app.Press("id:open-settings")
+	app.WaitFor("id:more-list", 3*time.Second)
+	app.Back()
+	app.WaitForGone("id:more-list", 3*time.Second)
+	app.Find("id:tab-bar-system")
+}

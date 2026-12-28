@@ -30,7 +30,10 @@ var Typing = core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissIntera
 
 // TabPage is a tab's root page: it keeps clear of the status bar and the sides, and its list runs on under the floating tab bar, where it fades out. The list leaves TabClearance free at its end, which it reads as its bottom inset (core.Insets, core.EnvSafeArea). Column does.
 func TabPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
+	barInset(cx)
 	ground := ColorsOf(cx).Background
+	// Glass shows what is behind it, so nothing fades out under the system's bar.
+	fades := !SystemBars(cx)
 	return core.View{Style: Fill.Merge(core.Style{PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Left: core.EnvSafeArea, Right: core.EnvSafeArea}}), Children: []core.Node{
 		inside(func(cx *core.Scope) core.Edges {
 			// The bar is away while the keyboard is up.
@@ -39,8 +42,10 @@ func TabPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 			}
 			return core.Edges{Bottom: TabClearance(cx)}
 		}, page),
-		core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: func() core.Style {
-			return core.Style{Height: core.Pt(TabClearance(cx) + 26), Gradients: []core.Gradient{core.LinearGradient(180, ground().Faded(0), ground())}}
+		core.Show{When: func() bool { return fades }, Then: func(cx *core.Scope) core.Node {
+			return core.View{PointerEvents: core.PointerEventsNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: func() core.Style {
+				return core.Style{Height: core.Pt(TabClearance(cx) + 26), Gradients: []core.Gradient{core.LinearGradient(180, ground().Faded(0), ground())}}
+			}}
 		}},
 	}}
 }
@@ -67,6 +72,7 @@ func inside(insets func(*core.Scope) core.Edges, page func(*core.Scope) core.Nod
 
 // ListPage is a pushed page that ends in a list: the list runs on under the home indicator and ends clear of it by its bottom inset, which Column reads. A page with something at its foot is a PushPage.
 func ListPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
+	barInset(cx)
 	env := cx.Env()
 	typing := func() bool { return env.KeyboardHeight() > 0 }
 	return core.View{Style: Fill, StyleFunc: func() core.Style {
@@ -90,25 +96,37 @@ func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions
 	name := core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(ColorsOf(cx).Text)}
 	measure := func(b core.Bounds) { room.Set(b.Size.Width) }
 	columns := navigation.Of(app.Shell).PhoneColumns.Get
-	kids := []core.Node{name, core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, OnLayout: measure, Children: []core.Node{
+	about := []core.Node{name, core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, OnLayout: measure, Children: []core.Node{
 		core.Show{When: func() bool { return !columns() }, Then: func(cx *core.Scope) core.Node { return hostScope(cx, app, room.Get, false) }},
 	}}}
-	kids = append(append(kids, actions...), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { navigation.Of(app.Shell).OpenSettings() },
+	keys := append(slices.Clip(actions), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { navigation.Of(app.Shell).OpenSettings() },
 		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx),
 		Children: []core.Node{FaceAvatar{Size: AvatarOwner, Face: func() string { return portraits.Owner }}}})
+	if bar := systemBarKey.Use(cx); bar != nil {
+		bar.put(cx, &barContent{name: title,
+			middle: core.View{Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter}), Children: about},
+			right:  core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: keys},
+		})
+		return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{OfflineBar(cx, app), demoBar(cx, app)}}
+	}
 	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: Inset, Right: 8}}, StyleFunc: func() core.Style {
 			if columns() {
 				return core.Style{MinHeight: core.Pt(52)}
 			}
 			return core.Style{}
-		}, Children: kids},
+		}, Children: append(about, Glass(cx, keys...))},
 		core.Show{When: columns, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, Padding: core.Edges{Left: Inset, Right: Inset, Bottom: 6}}, Children: []core.Node{hostScope(cx, app, func() core.Points { return hostChevronRoom + hostCountRoom }, true)}}
 		}},
 		OfflineBar(cx, app),
 		demoBar(cx, app),
 	}}
+}
+
+// Barred reports whether TabHeader has a bar under it, OfflineBar or the demo's (tracked).
+func Barred(app *state.AppState) func() bool {
+	return func() bool { return offline(app, app.PhoneCopy.ListAt) || app.InDemo() }
 }
 
 // demoBar says that what the page shows is the demo, and ends it.
@@ -313,7 +331,6 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		}
 		title = base.Button{TestID: h.TitleID, LabelFunc: label, OnPress: func(core.PressEvent) { h.OnTitle() }, Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(Target)}), StyleFunc: Pressed(cx), Children: middle}
 	}
-	kids := []core.Node{back, title}
 	if at := besideKey.Use(cx); at != nil {
 		hidden := at.stack.ListHidden.Get
 		list := leading("phone-list-toggle", lucide.PanelLeft, 21, func() string {
@@ -327,12 +344,18 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 			}
 			return waiting()
 		}, func() { at.stack.ToggleList() })
-		kids[0] = core.Show{When: func() bool { return !at.first() || levels != nil && levels.Open() }, Then: func(*core.Scope) core.Node { return back }, Else: func(*core.Scope) core.Node { return list }}
+		own := back
+		back = core.Show{When: func() bool { return !at.first() || levels != nil && levels.Open() }, Then: func(*core.Scope) core.Node { return own }, Else: func(*core.Scope) core.Node { return list }}
 	}
+	if bar := systemBarKey.Use(cx); bar != nil {
+		bar.put(cx, &barContent{name: h.Title, left: back, middle: title, right: h.Trailing})
+		return nil
+	}
+	kids := []core.Node{Glass(cx, back), title}
 	if h.Trailing != nil {
-		kids = append(kids, h.Trailing)
+		kids = append(kids, Glass(cx, h.Trailing))
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: 4, Right: 6}, Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(56), Padding: core.Edges{Left: 8, Right: 8}, Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 		if h.Lined {
 			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		}
@@ -360,11 +383,14 @@ func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
 	return OfflineBarOf(cx, app, app.PhoneCopy.ListAt)
 }
 
+// offline reports whether OfflineBarOf shows (tracked).
+func offline(app *state.AppState, at func() time.Time) bool { return !Online(app) || !at().IsZero() }
+
 // OfflineBarOf is OfflineBar of a page whose content the phone kept at the time that at returns, zero for what the host sent since the app started. It stays until the host has sent that content anew.
 func OfflineBarOf(cx *core.Scope, app *state.AppState, at func() time.Time) core.Node {
 	colors := ColorsOf(cx)
 	dialing := func() bool { return app.ConnStatus.Get() == "connecting" || Online(app) }
-	return core.Show{When: func() bool { return !Online(app) || !at().IsZero() }, Then: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return offline(app, at) }, Then: func(cx *core.Scope) core.Node {
 		now := usageview.MinuteClock(cx)
 		return core.View{TestID: "phone-offline", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 11, MinHeight: core.Pt(52), Margin: core.Edges{Left: DeckInset, Right: DeckInset, Bottom: 4}, Padding: core.Edges{Left: 14, Right: 6}, FlexShrink: core.NoShrink}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{
 			theme.Icon(lucide.WifiOff, 19, colors.Muted),

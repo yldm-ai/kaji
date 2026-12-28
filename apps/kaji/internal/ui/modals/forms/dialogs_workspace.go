@@ -375,7 +375,7 @@ func CopyDiagnostics(cx *core.Scope, app *state.AppState) {
 	cx.Untrack(func() { ready, all = ReadyProviders(app) })
 	srv := app.ServerInfo.GetUntracked()
 	b, _ := json.MarshalIndent(map[string]any{
-		"appVersion":      core.App().Version,
+		"appVersion":      state.AppVersion(),
 		"goVersion":       runtime.Version(),
 		"platform":        runtime.GOOS + "/" + runtime.GOARCH,
 		"goroutines":      runtime.NumGoroutine(),

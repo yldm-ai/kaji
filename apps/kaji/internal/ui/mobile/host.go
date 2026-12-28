@@ -52,7 +52,7 @@ func hostPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 			}, Else: func(cx *core.Scope) core.Node {
 				list := phone.Column("host-page-list", hostStatus(cx, app, node), hostCharts(cx, node), hostTasks(cx, node), hostWork(cx, node))
 				list.OnRefresh = app.Nodes.Refresh
-				return list
+				return phone.UnderBar(cx, list)
 			}},
 		}}
 	})

@@ -47,6 +47,8 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 			}
 		}
 	})
+	// What Find leads to stands clear of the composer.
+	cx.Effect(func() { conv.Search().SetRevealMargin(core.Edges{Top: 12, Bottom: t.covered() + 12}) })
 	following := func() bool { return core.Untracked(cx, conv.AtLatest) }
 	// loaded is the height of the transcript when it last asked for older turns, -1 once it left its start.
 	last, loaded := core.Points(0), core.Points(-1)
@@ -60,10 +62,13 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 			app.LoadOlderTimeline(core.Untracked(cx, t.SessionID))
 		}
 	}
-	return core.View{TestID: "pane-chat", Style: phone.Fill, Children: []core.Node{
+	// The transcript reaches to the screen's edge under the composer, which floats over it.
+	return core.View{TestID: "pane-chat", Style: phone.Fill, StyleFunc: func() core.Style {
+		return core.Style{Margin: core.Edges{Bottom: -t.covered()}}
+	}, Children: []core.Node{
 		core.Scroll{
 			TestID: "session-conversation", Ref: conv.Scroll(), AnchorContent: true, Style: phone.Fill,
-			Behavior: phone.Typing,
+			Behavior: phone.Typing, EdgeEffects: core.EdgeEffects{Bottom: core.EdgeEffectSoft},
 			OnScroll: func(e core.ScrollEvent) {
 				switch {
 				case e.Offset.Y+e.Size.Height >= e.ContentSize.Height-2:
@@ -79,7 +84,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 					nearStart(e.Offset.Y, e.Size.Height)
 				}
 			},
-			// The keyboard and the composer take from its height.
+			// The keyboard and the composer take from what shows of it, which the room they leave at its end answers.
 			OnLayout: func(b core.Bounds) {
 				t.height.Set(b.Size.Height)
 				if following() {
@@ -96,7 +101,10 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 						nearStart(0, h)
 					}
 				},
-				Style: core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Padding: core.Edges{Top: 10, Bottom: 18, Left: phone.Inset, Right: phone.Inset}},
+				Style: core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Padding: core.Edges{Top: 10, Left: phone.Inset, Right: phone.Inset}},
+				StyleFunc: func() core.Style {
+					return core.Style{Padding: core.Edges{Top: 10, Bottom: 18 + t.covered(), Left: phone.Inset, Right: phone.Inset}}
+				},
 				Children: []core.Node{core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), Gap: threadGap}, Children: []core.Node{
 					t.older(cx),
 					t.earlierWork(cx),
@@ -123,11 +131,11 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 		t.syncStatus(cx),
 		t.toNew(cx, content.Get),
 		core.Show{When: t.requestAway, Then: func(cx *core.Scope) core.Node {
-			return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(phone.DeckInset), Right: core.Pt(phone.DeckInset), Bottom: core.Pt(8)}, Children: []core.Node{
+			return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(phone.DeckInset), Right: core.Pt(phone.DeckInset)}, StyleFunc: t.overComposer, Children: []core.Node{
 				base.Button{TestID: "thread-waits", LabelFunc: func() string { return t.waitsText(cx) }, OnPress: func(core.PressEvent) { t.showRequest() },
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(8, 14)}.Merge(phone.Rounded(phone.RadiusCard)),
 					StyleFunc: func() core.Style {
-						return phone.Pressed(cx)().Merge(core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()})
+						return phone.Pressed(cx)().Merge(phone.GlassStyle(cx, colors))
 					}, Children: []core.Node{
 						theme.Icon(lucide.Hand, 18, colors.Text), phone.Label(func() string { return t.waitsText(cx) }, phone.TypeButton.Merge(phone.Grow), colors.Text, 1), theme.Icon(lucide.ArrowDown, 18, colors.Muted),
 					}},
@@ -137,6 +145,14 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 		}},
 	}}
 }
+
+// covered is how much of the transcript's end the composer, with the keyboard under it, lies over (tracked).
+func (t *phoneThread) covered() core.Points {
+	return t.covering.Get()
+}
+
+// overComposer stands something that floats over the transcript above the composer.
+func (t *phoneThread) overComposer() core.Style { return core.Style{Bottom: core.Pt(t.covered() + 8)} }
 
 // asks is what the workspace waits for the user with, in the conversation where the work stopped.
 func (t *phoneThread) asks(cx *core.Scope) core.Node {
@@ -176,7 +192,7 @@ func (t *phoneThread) openRequest(req state.ControlRequest) {
 
 func (t *phoneThread) showRequest() {
 	t.Conv.StopFollowing()
-	t.request.Reveal(core.RevealOptions{Vertical: core.ScrollAlignEnd, Animated: true, Margin: core.Edges{Bottom: 18}})
+	t.request.Reveal(core.RevealOptions{Vertical: core.ScrollAlignEnd, Animated: true, Margin: core.Edges{Bottom: 18 + t.covering.GetUntracked()}})
 }
 
 // requestAway reports whether a request waits that the user has scrolled off (tracked).
@@ -188,7 +204,7 @@ func (t *phoneThread) requestAway() bool {
 	if box.Size.Height == 0 || t.height.Get() == 0 {
 		return false
 	}
-	return box.Origin.Y > top+t.height.Get()-requestInView || box.Origin.Y+box.Size.Height < top+requestInView
+	return box.Origin.Y > top+t.height.Get()-t.covered()-requestInView || box.Origin.Y+box.Size.Height < top+requestInView
 }
 
 func (t *phoneThread) waitsText(cx *core.Scope) string {
@@ -220,7 +236,7 @@ func (t *phoneThread) syncStatus(cx *core.Scope) core.Node {
 		return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Left: core.Pt(phone.DeckInset), Right: core.Pt(phone.DeckInset), AlignItems: core.AlignCenter}, Children: []core.Node{
 			core.View{TestID: "timeline-sync-status", Style: core.Style{MaxWidth: core.Pct(100), Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Symmetric(0, 14), CornerRadius: phone.Target / 2},
 				StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Surface2(), BorderWidth: 1, BorderColor: colors.Line()}
+					return phone.GlassStyle(cx, colors)
 				}, Children: []core.Node{
 					core.Show{When: failed, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.CircleAlert, 18, colors.Danger) }, Else: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }},
 					phone.Label(func() string {

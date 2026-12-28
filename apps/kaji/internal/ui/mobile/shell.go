@@ -70,6 +70,7 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 			return core.Style{}
 		}, Children: []core.Node{core.Show{When: func() bool { seen = seen || active(); return seen }, Then: func(cx *core.Scope) core.Node {
 			levels[id] = phone.ProvideLevels(cx, false)
+			phone.ProvideShown(cx, active)
 			return content(cx)
 		}}}}
 	}
@@ -86,10 +87,12 @@ func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 	pages := nav.Stack(phone.Fill, func(cx *core.Scope, r navigation.PhoneRoute, _ func() int) base.NavPage {
 		p := base.NavPage{HeaderHidden: true, Style: phone.Fill, StyleFunc: theme.Filled(colors.Background)}
 		if r.Page == "" {
+			phone.UseSystemBar(cx, &p)
 			// The tabs are under the pages, or beside them. Going from one to the other builds the tabs anew and leaves every page as it is, with its draft and its place.
 			p.Children = []core.Node{core.Show{When: columns, Then: noPage, Else: root}}
 			return p
 		}
+		phone.UseSystemBar(cx, &p)
 		l := phone.ProvideLevels(cx, true)
 		phone.ProvideFirst(cx, sh, core.NewMemo(cx, func() bool {
 			over := sh.PhoneRoutes()

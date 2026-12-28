@@ -1,7 +1,7 @@
 name: Kaji
 # The App Store has it under this ID, which can never change. The desktop keeps dev.yldm.kaji, as its installed copies take no update of another ID.
 id: ai.yldm.kaji
-# The version of ../nsgo.yaml, which a test compares: the two are released together.
+# The version of ../nsgo.yaml, which a test compares: the two are released together. The App Store takes three numbers, so its builds get the fourth as their build number (.github/scripts/phone-version.sh).
 version: 0.2.0.0
 
 # iOS rounds Icon.png itself and shows transparent corners black, so it is full bleed (../assets/wings/ice-ios.svg). Android's layers come from ice-android.svg and ice-android-mono.svg.

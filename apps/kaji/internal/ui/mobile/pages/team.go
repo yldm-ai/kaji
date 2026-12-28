@@ -100,7 +100,7 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 		core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "team-search-field", query.Get, query.Set, find, func() { search(false) })
 		}},
-		list,
+		phone.UnderBar(cx, list, phone.Barred(app), searching.Get),
 	}}
 }
 
@@ -448,7 +448,7 @@ func (t workTeam) groups(cx *core.Scope) core.Node {
 	list.OnRefresh = app.Bots.Refresh
 	return core.View{TestID: "team-groups-page", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.PhWorkGroups(cx) }, phone.Back(cx, app), phone.IconButton{TestID: "team-new-group", Icon: lucide.Plus, Tint: colors.Text, Label: add, Disabled: away, OnPress: func() { app.Bots.NewBotGroupOpen.Set(true) }}),
-		list,
+		phone.UnderBar(cx, list),
 	}}
 }
 

@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: Kaji phone client
-description: "A message app whose contacts work for you. Warm near-black or cream ground, surfaces lifted by colour instead of shadow, an ink for the action that moves work forward, and orange for one thing only: this waits for you. People are round portraits, agents are square tiles."
+description: "A message app whose contacts work for you. Warm near-black or cream ground, surfaces lifted by colour instead of shadow, bars and controls on glass over them, an ink for the action that moves work forward, and orange for one thing only: this waits for you. People are round portraits, agents are square tiles."
 ---
 
 # Kaji phone client
@@ -17,7 +17,7 @@ All numbers are pt, for a 390x844 screen with a 47 status bar and a 34 home indi
 1. There is one list, one conversation per contact, and one place at the bottom to talk. A decision is a message in its conversation, and also stands on top of the list until it is answered.
 2. What is yours is ink: your bubbles, your decisions, compose. What waits for you is orange. Running is green, failed is rose with an x, an unread result is blue. No colour is decoration.
 3. Shape tells a person (circle) from an agent (rounded square), the tile's colour tells the project and its mark the provider.
-4. Status is a dot on the avatar and the words of the second line. No status pills, tinted rows, illustrations, scenes, gradients or ornaments; the one fade is the list's end under the tab bar.
+4. Status is a dot on the avatar and the words of the second line. No status pills, tinted rows, illustrations, scenes, gradients or ornaments; the one fade is the list's end under the drawn tab bar.
 5. A tap never lands on a card that has just come up, a command that is not wholly visible can never be allowed, and the list never re-sorts under a finger.
 6. No text explains the interface. A label, an error, a limit and a confirmation stay; a sentence that repeats what the layout says goes.
 7. Drafts, scroll, the filter and held answers survive a tab change, an opened conversation and a lost connection. Nothing spins forever.
@@ -30,7 +30,7 @@ The app follows its Appearance setting. Read colours through `phone.ColorsOf(cx)
 | Token | Dark | Light | Accessor | Used for |
 |---|---|---|---|---|
 | ground | #161412 | #F4F0EA | Background | page, headers |
-| surface1 | #221F1C | #FFFFFF | Surface | card, deck, attachment, field, sheet |
+| surface1 | #221F1C | #FFFFFF | Surface | card, deck, attachment, field of a form |
 | surface2 | #2E2A26 | #EAE4DB | Surface2 | inline code, chip in Compose, offline bar, comment, Stop's disc |
 | surface3 | #3B3631 | #DED6CA | Surface3 | progress track |
 | button2 | #3B3631 | #EDE7DD | Raised | secondary button |
@@ -38,7 +38,8 @@ The app follows its Appearance setting. Read colours through `phone.ColorsOf(cx)
 | command | #1C1917 | #F4F0EA | CommandFill | command box in a card |
 | chip | #2E2A26 | #FFFFFF | ChipFill | selected filter |
 | tab | #3B3631 | #EAE4DB | TabFill | selected tab |
-| bar | #2E2A26 96% | #FFFFFF 97% | BarFill | floating tab bar |
+| bar | #2E2A26 78% | #FFFFFF 78% | BarFill | the tint of glass where the system has no Liquid Glass |
+| sheet | #221F1C 86% | #FFFFFF 86% | SheetFill | the tint of a sheet's glass |
 | hairline | #2C2824 | #E6E0D6 | Line | separators |
 | hairlineStrong | #4A443D | #CBC1B3 | Border | field and bar border, grabber |
 | text | #F6F1EA | #171411 | Text | names, questions, commands, agent text |
@@ -103,9 +104,19 @@ System font (SF, Roboto, PingFang SC, Hiragino Sans), letter spacing 0 so Chines
 - Page inset 16; deck and offline bar 12. A list is at most 640 wide, centred.
 - Row: avatar 50, gap 12, text edge and hairline from 78. A row with an icon in a card: icon 21, label edge 50.
 - Card padding 14, 10 to 12 between cards, 8 between buttons. Conversation: 19 between turns, 8 between paragraphs.
-- Corners are continuous (`phone.Rounded`): command box 10; button and code block 12; card 16; deck and decision 18; bubble 20 with 6 at the bottom right; sheet 22 at the top; field 23; open composer 22; tab bar and compose key 30; filter 17; tile 28% of its size.
-- Elevation is a change of surface. The one shadow is under the floating bar and the compose key: 0 6 20 black 18%.
+- Corners are continuous (`phone.Rounded`): command box 10; button and code block 12; card 16; deck and decision 18; bubble 20 with 6 at the bottom right; sheet 34 at the top; field 23; open composer 26; tab bar and compose key 30; filter 17; tile 28% of its size.
+- Elevation is a change of surface, or glass for what floats. The one shadow is under the drawn tab bar and its compose key: 0 6 20 black 18%.
 - A target is at least 44x44. Where the drawing is smaller, enlarge the view itself: a hit slop ends at its parent.
+
+## Glass
+
+What floats over a page is on glass: the bars, the keys in them, the composer, the buttons over a transcript, a sheet. What a page lists (rows, cards, bubbles, decisions) is on an opaque surface, and glass never lies on glass.
+
+- `phone.GlassStyle` is the material, `phone.Glass` a capsule of it around the keys of a header, `phone.SheetStyle` a sheet's. A page never sets a glass effect or a blur itself.
+- **From iOS 26** it is Liquid Glass and the bars are the system's (`phone.SystemBars`): the headers put their parts into the navigation bar, and the tabs are a `UITabBar`. The system brings the rim, the shadow and the way content blurs under a bar.
+- **Before iOS 26, on Android and in the browser** the same parts are drawn: a blur of 20 under the bar's tint, with a hairline.
+- **Increase Contrast** gets the opaque surface with a border. Reduce Transparency is the system's to answer.
+- A list right under a header goes through `phone.UnderBar`, so that it scrolls on under the system's bar. Where filters or the offline bar stand between, it starts below them.
 
 ## Components
 
@@ -113,11 +124,11 @@ System font (SF, Roboto, PingFang SC, Hiragino Sans), letter spacing 0 so Chines
 
 **Status dot.** Bottom right, 14, ringed by 3 of the colour behind the avatar. Waiting orange, running green, failed rose (17, with an x). Idle and done have none. The accessibility label says the status in words (`Badge.Words`).
 
-**Tab header** (`TabHeader`), 56. Title, the computer (7 dot, name up to 96 wide, chevron 15; the dot turns faint while it does not answer), the page's own icons (44 each, in the text's colour), the owner's portrait, which opens Settings. The title stays whole and the computer's name is cut first. The offline bar stands under it. The search icon opens a field in the filters' place, on every tab.
+**Tab header** (`TabHeader`), 56. Title, the computer (7 dot, name up to 96 wide, chevron 15; the dot turns faint while it does not answer), the page's own icons (44 each, in the text's colour), the owner's portrait, which opens Settings. The icons and the portrait share one glass capsule. The title stays whole and the computer's name is cut first. The offline bar stands under it. The search icon opens a field in the filters' place, on every tab.
 
-**Pushed header** (`PushHeader`), 56. Back chevron in a 44 target with the orange count of other conversations that wait (hidden at 0); an optional avatar 38; title and faint second line, one target when they open something, with a chevron down at the second line when it chooses what the page shows; trailing actions. A hairline below only over a scrolling conversation.
+**Pushed header** (`PushHeader`), 56. Back chevron in a 44 target with the orange count of other conversations that wait (hidden at 0); an optional avatar 38; title and faint second line, one target when they open something, with a chevron down at the second line when it chooses what the page shows; trailing actions. The way back and the actions are each a glass capsule. A hairline below a drawn header only over a scrolling conversation. In the system's bar the way back stays our own key, as it also closes what the page has open in its own place.
 
-**Tab bar** (`TabBar`). Floats, 16 from the sides: a capsule 60 high with Control `messages-square`, Spaces `layers` and Team `users-round`, icon 22 over the label, the selected one filled; 10 beside it a 60 ink circle with `square-pen`. A 9 orange dot marks a tab where something waits while another shows. Hidden on pushed pages and with the keyboard up. It stands 26 above the edge on iOS and 14 above the navigation bar on Android; lists end `TabClearance` above the edge and fade into the ground under it. Tapping Control again scrolls to the top.
+**Tab bar** (`TabBar`). Floats, 16 from the sides: a capsule 60 high with Control `messages-square`, Spaces `layers` and Team `users-round`, icon 22 over the label, the selected one filled; 10 beside it a 60 ink circle with `square-pen`. A 9 orange dot marks a tab where something waits while another shows. Hidden on pushed pages and with the keyboard up. It stands 26 above the edge on iOS and 14 above the navigation bar on Android; lists end `TabClearance` above the edge and fade into the ground under it. Tapping Control again scrolls to the top. From iOS 26 the capsule is the system's tab bar, 83 high with its distance to the edge, whose badge in waitingFill counts what waits on a tab that does not show, and nothing fades.
 
 **Filters** (`Chips`). 44 line, chips 34, horizontal scroll. Only filters with rows show, with their count, orange for what waits. A chip filters the list in place.
 
@@ -148,7 +159,7 @@ Swiping left shows two actions (Done and Snooze; Stop and Snooze while running).
 
 **Strip** (`Strip`). Whom to write to: columns of 70 with a 58 avatar on a quiet Control page, 66 with 46 in Compose, where the chosen one has an ink ring 2.5, 5 out. Several people at once, a department or everyone, are a mark in a circle. Horizontal scroll.
 
-**Sheet** (`Sheet`). Corners 22, grabber, at most 90% high, one vertical scroll.
+**Sheet** (`Sheet`). Glass, corners 34, grabber, a title of its own instead of the system's bar, at most 90% high, one vertical scroll.
 
 **Offline bar** (`OfflineBar`). Under the header, 52, surface2: `wifi-off`, "Disconnected 12 min ago", Reconnect with a spinner while it dials. It keeps the page's last content in place at full contrast.
 
@@ -195,6 +206,7 @@ Tabs: Control, Spaces, Team. Everything else is a page on the stack, a sheet, or
 - Pages push on the platform's stack: slide, edge swipe and Android's back all pop it. Compose, the computers and other sheets lie over the stack.
 - Back closes, in order: menu or dialog, keyboard, sheet, what the page has open in its own place (`phone.InPage`), the page, then from another tab to Control. In Control it is the system's.
 - A page brings its own insets: `phone.TabPage` for a tab, `phone.ListPage` for a pushed page that ends in a list, which runs on under the home indicator, `phone.PushPage` for one with something at its foot, neither for a page that draws under the keyboard itself.
+- A conversation runs on under its composer to the screen's edge, and ends clear of it.
 
 ## Motion and touch
 
