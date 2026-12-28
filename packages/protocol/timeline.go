@@ -90,6 +90,14 @@ type ToolCallDetail struct {
 	RawInput    map[string]any     `json:"rawInput,omitempty"`
 	// Pictures are what the tool returned besides text, such as a screenshot.
 	Pictures []ToolPicture `json:"pictures,omitempty"`
+	// Writing is set while the model still writes the call: the call is named with its file, and the other fields come with the finished call.
+	Writing *ToolWriting `json:"writing,omitempty"`
+}
+
+// ToolWriting is how far the model is with the text a call puts into a file: the last lines of it and how many lines there are.
+type ToolWriting struct {
+	Tail  string `json:"tail,omitempty"`
+	Lines int    `json:"lines,omitempty"`
 }
 
 // ToolPicture is a picture a tool returned. The host keeps the picture itself, which FileBeginMeta.Picture downloads by its ID, so that a conversation stays small. Width and Height are in pixels.

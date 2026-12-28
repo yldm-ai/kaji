@@ -18,7 +18,7 @@ import (
 )
 
 var timelineItemCodecFast = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 42 &&
-	reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 15 &&
+	reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 16 &&
 	reflect.TypeOf(protocol.TurnRepeat{}).NumField() == 2 &&
 	reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
 	reflect.TypeOf(protocol.ModelHandover{}).NumField() == 3 &&
@@ -329,7 +329,7 @@ func appendJSONString(dst []byte, s string) []byte {
 func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, bool) {
 	if !timelineItemCodecFast ||
 		len(it.Attachments) > 0 ||
-		(it.Detail != nil && (len(it.Detail.RawInput) > 0 || len(it.Detail.Pictures) > 0)) ||
+		(it.Detail != nil && (len(it.Detail.RawInput) > 0 || len(it.Detail.Pictures) > 0 || it.Detail.Writing != nil)) ||
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
 		it.Limit != nil ||

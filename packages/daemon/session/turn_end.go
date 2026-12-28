@@ -15,7 +15,7 @@ import (
 func settleOpenRow(it *protocol.TimelineItem) bool {
 	switch {
 	case it.Type == protocol.TimelineToolCall && unfinishedTool(it.ToolStatus):
-		it.ToolStatus = protocol.ToolCallCanceled
+		it.ToolStatus, it.Detail = protocol.ToolCallCanceled, writtenDetail(it.Detail)
 	case it.Streaming:
 		it.Streaming = false
 		if it.Compaction != nil {
