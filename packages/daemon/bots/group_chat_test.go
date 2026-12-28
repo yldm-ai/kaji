@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -163,17 +164,16 @@ func TestGroupAsksForAProject(t *testing.T) {
 			t.Errorf("a worker for %q: %v", project, err)
 		}
 	}
-	group := map[string]any{"title": "Family"}
 
 	alone := groupSession(t, tg, f, 7, nil)
 	spawn(alone, secret.ID, false)
-	a := groupSession(t, tg, f, -1, group)
+	a := groupSession(t, tg, f, -1, nil)
 	spawn(a, "", false)
 	if h := held(); h != (protocol.BotHeldWork{}) {
 		t.Errorf("held without a refusal: %+v", h)
 	}
 	spawn(a, secret.ID, true)
-	if h := held(); h.Address != chatAddress(conn.ID, chatapp.Address{Chat: "-1"}) || h.Source != "Telegram Family" || h.At.IsZero() {
+	if h := held(); h.Address != chatAddress(conn.ID, chatapp.Address{Chat: "-1"}) || h.Source != "Telegram Team" || h.At.IsZero() {
 		t.Fatalf("held = %+v", h)
 	}
 	if err := f.svc.SettleHeld(b.ID, held().Address); err != nil || held().Address != "" {
@@ -185,15 +185,15 @@ func TestGroupAsksForAProject(t *testing.T) {
 	}
 
 	// Another group is told of on its own, and a project for it ends that.
-	other := groupSession(t, tg, f, -2, map[string]any{"title": "Work"})
+	other := groupSession(t, tg, f, -2, nil)
 	spawn(other, secret.ID, true)
-	if h := held(); h.Source != "Telegram Work" {
+	if h := held(); h.Address != chatAddress(conn.ID, chatapp.Address{Chat: "-2"}) {
 		t.Fatalf("held = %+v", h)
 	}
 	if _, err := f.svc.SetChat(protocol.BotChatSetRequest{Address: chatAddress(conn.ID, chatapp.Address{Chat: "-2"}), ProjectID: shop.ID}); err != nil || held().Address != "" {
 		t.Fatalf("the choice did not end the notice: %v", err)
 	}
-	other = groupSession(t, tg, f, -2, map[string]any{"title": "Work"})
+	other = groupSession(t, tg, f, -2, nil)
 	spawn(other, secret.ID, true)
 	if held().Address != "" {
 		t.Error("the owner hears of a group whose project is chosen")
