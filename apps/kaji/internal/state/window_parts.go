@@ -49,13 +49,13 @@ func (sh *ShellUIState) FocusPart(step int) bool {
 func (sh *ShellUIState) enterPart(part *WindowPart) bool {
 	app := sh.app
 	if part.last != nil {
-		if part.last.Focus(); part.View.HoldsFocus() {
+		if part.last.Focus(); part.last.HoldsFocus() {
 			return true
 		}
 	}
 	switch part {
 	case &sh.Parts.Sidebar:
-		if sh.Parts.SidebarList.Focus(); part.View.HoldsFocus() {
+		if sh.Parts.SidebarList.Focus(); sh.Parts.SidebarList.HoldsFocus() {
 			return true
 		}
 	case &sh.Parts.Page:
