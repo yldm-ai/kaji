@@ -200,7 +200,7 @@ require (
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228025007-7e8f0f600677 // indirect
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228052404-afe342805620 // indirect
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba // indirect
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228014932-765b918da546 // indirect
 	github.com/ollama/ollama v0.40.26 // indirect

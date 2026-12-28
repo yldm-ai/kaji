@@ -577,8 +577,8 @@ github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2K
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 h1:zYyBkD/k9seD2A7fsi6Oo2LfFZAehjjQMERAvZLEDnQ=
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646/go.mod h1:jpp1/29i3P1S/RLdc7JQKbRpFeM1dOBd8T9ki5s+AY8=
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e/go.mod h1:zD1mROLANZcx1PVRCS0qkT7pwLkGfwJo4zjcN/Tysno=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228025007-7e8f0f600677 h1:ttDep2QiPpUXoA5VM8fxEKdKt1lR6sCDDLLe7qIBRwk=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228025007-7e8f0f600677/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228052404-afe342805620 h1:/zJis2/kfmgH+1Z9Q6hSR2wtVWE8XNu0oP/2Cju5NcQ=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228052404-afe342805620/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba h1:vqYv+85hPX+M9v/W64hC59YaGxm0ve3s6G769M7itks=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261227205923-c62fe247f2ba/go.mod h1:IgUWxi87zi+OC8j4ReUpA/bKaET9eUV7qmdSbwrlwcw=
 github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261228010849-b6f7cf3e8637 h1:DaiHa/hKTbSmlTI4Xyt1LuEveocN13m4QYwz8NXTV40=
@@ -603,8 +603,8 @@ github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570 h1:C1Pqzd4Fuzy
 github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570/go.mod h1:AmZ9+QIi8p/QJGiPY7PJOuJ04cp4baBBgvced2eNm74=
 github.com/ollama/ollama v0.40.26 h1:XxGXt0Rw8/c4LFmNIEO1d1yA4UdFr+kF8Awzdo7/EGY=
 github.com/ollama/ollama v0.40.26/go.mod h1:jWxik3+YIH23PZ9IuRX5fkD7piILEV5CxEUhu4A9i2A=
-github.com/oneo-dev/nsgo-office v0.0.0-20261223170841-36982267eb94 h1:DL+2X1KOBrFWhziSRgYguMrYydJJJQS9mvjIefi9QBM=
-github.com/oneo-dev/nsgo-office v0.0.0-20261223170841-36982267eb94/go.mod h1:BsloB+yJqcyoA1hjjRdN1JvfFEyvLxniX+dNVfaCKa8=
+github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611 h1:61+Kiy/rJaWWSPLxwNuObhHvYXb1Au7/KVOevXhhc9s=
+github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611/go.mod h1:BsloB+yJqcyoA1hjjRdN1JvfFEyvLxniX+dNVfaCKa8=
 github.com/onsi/ginkgo/v2 v2.36.0 h1:l8YMuxq4X1Pm4ePlMPUJEtctUbTiy+nsmqhAXMGDulY=
 github.com/onsi/ginkgo/v2 v2.36.0/go.mod h1:kkLpw3y0uKVZHejGixkC77HvXTQt25F6RaUIKHQym4I=
 github.com/onsi/gomega v1.45.0 h1:xpeWdsohlUzRxFUutPre5uxBMq/Nf/P4WjkD652KCsc=

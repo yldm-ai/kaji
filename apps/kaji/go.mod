@@ -19,7 +19,7 @@ require (
 	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228025007-7e8f0f600677
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228052404-afe342805620
 	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261228010849-b6f7cf3e8637
 	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261228022348-ca692fe0261e
@@ -30,7 +30,7 @@ require (
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261227160142-ab7fe62cd272
 	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261227123852-b783e1b4c12d
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570
-	github.com/oneo-dev/nsgo-office v0.0.0-20261223170841-36982267eb94
+	github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/xuri/excelize/v2 v2.11.1
