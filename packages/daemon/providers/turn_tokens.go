@@ -4,7 +4,10 @@ package providers
 
 import (
 	"encoding/json"
+	"strings"
+	"unsafe"
 
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -31,17 +34,6 @@ func (c codexTokenCount) usage() protocol.SessionUsage {
 	return protocol.SessionUsage{InputTokens: max(0, c.Input-c.Cached), CachedInputTokens: c.Cached, OutputTokens: c.Output}
 }
 
-// codexTokenUsage is the payload of thread/tokenUsage/updated: the last request, and the sum of the thread's requests since it began, in earlier turns too.
-type codexTokenUsage struct {
-	ThreadID   string `json:"threadId"`
-	TurnID     string `json:"turnId"`
-	TokenUsage struct {
-		Last          codexTokenCount  `json:"last"`
-		Total         *codexTokenCount `json:"total"`
-		ContextWindow int              `json:"modelContextWindow"`
-	} `json:"tokenUsage"`
-}
-
 // codexTurnTokens adds up a turn's requests over its thread and the threads of its sub-agents. Codex repeats a notification when only its rate limits changed, so it takes the difference of the running totals and never sums the last requests.
 type codexTurnTokens struct {
 	// Single-thread fast path avoids allocating maps when no sub-agent threads report usage.
@@ -53,227 +45,97 @@ type codexTurnTokens struct {
 	max, used int
 }
 
-// parseCodexTokenUsageFast parses thread/tokenUsage/updated directly without reflection.
-func parseCodexTokenUsageFast(raw []byte) (codexTokenUsage, bool) {
-	var n codexTokenUsage
-	i := skipJSONWS(raw, 0)
-	if i >= len(raw) || raw[i] != '{' {
-		return n, false
-	}
-	i = skipJSONWS(raw, i+1)
-	for i < len(raw) && raw[i] != '}' {
-		ks, ke, next, ok := scanSimpleJSONString(raw, i)
-		if !ok {
-			return n, false
-		}
-		i = skipJSONWS(raw, next)
-		if i >= len(raw) || raw[i] != ':' {
-			return n, false
-		}
-		i = skipJSONWS(raw, i+1)
-		switch string(raw[ks:ke]) {
-		case "threadId":
-			if vs, ve, vn, vok := scanSimpleJSONString(raw, i); vok {
-				n.ThreadID = string(raw[vs:ve])
-				i = vn
-			} else if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-				i += 4
-			} else {
-				return n, false
-			}
-		case "turnId":
-			if vs, ve, vn, vok := scanSimpleJSONString(raw, i); vok {
-				n.TurnID = string(raw[vs:ve])
-				i = vn
-			} else if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-				i += 4
-			} else {
-				return n, false
-			}
-		case "tokenUsage":
-			if i >= len(raw) || raw[i] != '{' {
-				return n, false
-			}
-			i = skipJSONWS(raw, i+1)
-			for i < len(raw) && raw[i] != '}' {
-				uks, uke, unext, uok := scanSimpleJSONString(raw, i)
-				if !uok {
-					return n, false
-				}
-				i = skipJSONWS(raw, unext)
-				if i >= len(raw) || raw[i] != ':' {
-					return n, false
-				}
-				i = skipJSONWS(raw, i+1)
-				switch string(raw[uks:uke]) {
-				case "last":
-					var ok2 bool
-					n.TokenUsage.Last, i, ok2 = parseCodexTokenCountFast(raw, i)
-					if !ok2 {
-						return n, false
-					}
-				case "total":
-					if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-						i += 4
-					} else {
-						var tc codexTokenCount
-						var ok2 bool
-						tc, i, ok2 = parseCodexTokenCountFast(raw, i)
-						if !ok2 {
-							return n, false
-						}
-						n.TokenUsage.Total = &tc
-					}
-				case "modelContextWindow":
-					if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-						i += 4
-					} else {
-						v, vn, vok := scanFastJSONNumber(raw, i)
-						if !vok {
-							return n, false
-						}
-						n.TokenUsage.ContextWindow = int(v)
-						i = vn
-					}
-				default:
-					var sok bool
-					i, sok = skipJSONValue(raw, i, 0)
-					if !sok {
-						return n, false
-					}
-				}
-				i = skipJSONWS(raw, i)
-				if i < len(raw) && raw[i] == ',' {
-					i = skipJSONWS(raw, i+1)
-					if i >= len(raw) || raw[i] == '}' {
-						return n, false
-					}
-				} else if i >= len(raw) || raw[i] != '}' {
-					return n, false
-				}
-			}
-			if i >= len(raw) || raw[i] != '}' {
-				return n, false
-			}
-			i++
-		default:
-			var sok bool
-			i, sok = skipJSONValue(raw, i, 0)
-			if !sok {
-				return n, false
-			}
-		}
-		i = skipJSONWS(raw, i)
-		if i < len(raw) && raw[i] == ',' {
-			i = skipJSONWS(raw, i+1)
-			if i >= len(raw) || raw[i] == '}' {
-				return n, false
-			}
-		} else if i >= len(raw) || raw[i] != '}' {
-			return n, false
-		}
-	}
-	if i >= len(raw) || raw[i] != '}' || skipJSONWS(raw, i+1) != len(raw) {
-		return n, false
-	}
-	return n, true
-}
-
-func parseCodexTokenCountFast(raw []byte, i int) (codexTokenCount, int, bool) {
+func parseCodexTokenCount(v gjson.Result) codexTokenCount {
 	var tc codexTokenCount
-	if i >= len(raw) || raw[i] != '{' {
-		return tc, i, false
+	if !v.IsObject() {
+		return tc
 	}
-	i = skipJSONWS(raw, i+1)
-	for i < len(raw) && raw[i] != '}' {
-		ks, ke, next, ok := scanSimpleJSONString(raw, i)
-		if !ok {
-			return tc, i, false
+	v.ForEach(func(k, fv gjson.Result) bool {
+		if fv.Type != gjson.Number {
+			return true
 		}
-		i = skipJSONWS(raw, next)
-		if i >= len(raw) || raw[i] != ':' {
-			return tc, i, false
-		}
-		i = skipJSONWS(raw, i+1)
-		switch string(raw[ks:ke]) {
+		switch k.Str {
 		case "inputTokens":
-			v, vn, vok := scanFastJSONNumber(raw, i)
-			if !vok {
-				return tc, i, false
-			}
-			tc.Input = int(v)
-			i = vn
+			tc.Input = int(fv.Int())
 		case "cachedInputTokens":
-			v, vn, vok := scanFastJSONNumber(raw, i)
-			if !vok {
-				return tc, i, false
-			}
-			tc.Cached = int(v)
-			i = vn
+			tc.Cached = int(fv.Int())
 		case "outputTokens":
-			v, vn, vok := scanFastJSONNumber(raw, i)
-			if !vok {
-				return tc, i, false
-			}
-			tc.Output = int(v)
-			i = vn
+			tc.Output = int(fv.Int())
 		case "totalTokens":
-			v, vn, vok := scanFastJSONNumber(raw, i)
-			if !vok {
-				return tc, i, false
-			}
-			tc.Total = int(v)
-			i = vn
-		default:
-			var sok bool
-			i, sok = skipJSONValue(raw, i, 0)
-			if !sok {
-				return tc, i, false
-			}
+			tc.Total = int(fv.Int())
 		}
-		i = skipJSONWS(raw, i)
-		if i < len(raw) && raw[i] == ',' {
-			i = skipJSONWS(raw, i+1)
-			if i >= len(raw) || raw[i] == '}' {
-				return tc, i, false
-			}
-		} else if i >= len(raw) || raw[i] != '}' {
-			return tc, i, false
-		}
-	}
-	if i >= len(raw) || raw[i] != '}' {
-		return tc, i, false
-	}
-	return tc, i + 1, true
+		return true
+	})
+	return tc
 }
 
 // observe takes in a notification and returns the turn's usage so far. threadID and turnID name the running turn; a resumed thread first repeats the totals of its previous turn, under that turn's id.
 func (c *codexTurnTokens) observe(raw json.RawMessage, threadID, turnID string) (protocol.SessionUsage, bool) {
-	n, ok := parseCodexTokenUsageFast(raw)
-	if !ok {
-		if json.Unmarshal(raw, &n) != nil {
-			return protocol.SessionUsage{}, false
+	p := gjson.Parse(unsafe.String(unsafe.SliceData(raw), len(raw)))
+	if !p.IsObject() {
+		return protocol.SessionUsage{}, false
+	}
+	var (
+		nThreadID     string
+		nTurnID       string
+		lastCount     codexTokenCount
+		totalCount    codexTokenCount
+		hasTotal      bool
+		contextWindow int
+	)
+	p.ForEach(func(k, v gjson.Result) bool {
+		switch k.Str {
+		case "threadId":
+			if v.Type == gjson.String {
+				nThreadID = v.Str
+			}
+		case "turnId":
+			if v.Type == gjson.String {
+				nTurnID = v.Str
+			}
+		case "tokenUsage":
+			if v.IsObject() {
+				v.ForEach(func(uk, uv gjson.Result) bool {
+					switch uk.Str {
+					case "last":
+						lastCount = parseCodexTokenCount(uv)
+					case "total":
+						if uv.IsObject() {
+							totalCount = parseCodexTokenCount(uv)
+							hasTotal = true
+						}
+					case "modelContextWindow":
+						if uv.Type == gjson.Number {
+							contextWindow = int(uv.Int())
+						}
+					}
+					return true
+				})
+			}
 		}
-	}
-	last := n.TokenUsage.Last.usage()
+		return true
+	})
+	last := lastCount.usage()
 	total := last
-	if n.TokenUsage.Total != nil {
-		total = n.TokenUsage.Total.usage()
+	if hasTotal {
+		total = totalCount.usage()
 	}
-	own := n.ThreadID == "" || n.ThreadID == threadID
-	if window := n.TokenUsage.ContextWindow; own && window > 0 {
+	own := nThreadID == "" || nThreadID == threadID
+	if own && contextWindow > 0 {
 		// The last request's total is what the thread holds in the model's context window.
-		c.max, c.used = window, n.TokenUsage.Last.Total
+		c.max, c.used = contextWindow, lastCount.Total
 	}
 	// Fast single-thread path when no sub-agent map has been allocated yet.
-	if c.base == nil && (!c.hasOwn || n.ThreadID == c.ownID) {
+	if c.base == nil && (!c.hasOwn || nThreadID == c.ownID) {
 		switch {
-		case own && n.TurnID != "" && n.TurnID != turnID:
+		case own && nTurnID != "" && nTurnID != turnID:
 			c.ownBase = total
 		case !c.hasOwn:
 			c.ownBase = tokensSince(last, total)
 		}
-		c.ownID = n.ThreadID
+		if !c.hasOwn {
+			c.ownID = strings.Clone(nThreadID)
+		}
 		c.ownNow = total
 		c.hasOwn = true
 		d := tokensSince(c.ownBase, c.ownNow)
@@ -294,13 +156,20 @@ func (c *codexTurnTokens) observe(raw json.RawMessage, threadID, turnID string) 
 			c.now[c.ownID] = c.ownNow
 		}
 	}
-	switch _, seen := c.base[n.ThreadID]; {
-	case own && n.TurnID != "" && n.TurnID != turnID:
-		c.base[n.ThreadID] = total
-	case !seen:
-		c.base[n.ThreadID] = tokensSince(last, total)
+	if _, seen := c.base[nThreadID]; seen {
+		if own && nTurnID != "" && nTurnID != turnID {
+			c.base[nThreadID] = total
+		}
+		c.now[nThreadID] = total
+	} else {
+		tid := strings.Clone(nThreadID)
+		if own && nTurnID != "" && nTurnID != turnID {
+			c.base[tid] = total
+		} else {
+			c.base[tid] = tokensSince(last, total)
+		}
+		c.now[tid] = total
 	}
-	c.now[n.ThreadID] = total
 	u := protocol.SessionUsage{ContextWindowMaxTokens: c.max, ContextWindowUsed: c.used}
 	for id, now := range c.now {
 		d := tokensSince(c.base[id], now)
