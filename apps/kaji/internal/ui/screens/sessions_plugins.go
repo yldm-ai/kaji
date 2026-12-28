@@ -385,9 +385,20 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					}
 				}),
-			core.Each(func() []string { return singleKey(detailPluginID.Get()) }, func(k string) string { return k },
-				func(cx *core.Scope, key func() string, _ func() int) core.Node {
-					return pluginDetail(cx, app, key())
+			core.Each(func() []pluginRevision {
+				id := detailPluginID.Get()
+				if id == "" {
+					return nil
+				}
+				// An update brings other panels and buttons.
+				rev := pluginRevision{id: id}
+				if p, ok := findPlugin(app, id); ok && p.Installation != nil {
+					rev.revision = p.Installation.Revision
+				}
+				return []pluginRevision{rev}
+			}, func(r pluginRevision) pluginRevision { return r },
+				func(cx *core.Scope, item func() pluginRevision, _ func() int) core.Node {
+					return pluginDetail(cx, app, item().id)
 				}),
 			pluginList(builtins, func() string { return locales.PluginsBuiltinSection(cx) }, "plugins-builtin", false),
 		},

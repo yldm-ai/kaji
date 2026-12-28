@@ -22,6 +22,7 @@ func SwarmsMemo(cx *core.Scope, app *state.AppState, sessionID func() string) fu
 func equalSwarmBudget(a, b protocol.SwarmBudget) bool {
 	return a.CostUSD == b.CostUSD &&
 		a.MaxCostUSD == b.MaxCostUSD &&
+		a.CostUnknown == b.CostUnknown &&
 		a.Minutes == b.Minutes &&
 		a.MaxMinutes == b.MaxMinutes &&
 		reviewdata.EqualPtr(a.Stop, b.Stop)
@@ -32,7 +33,16 @@ func EqualSwarm(a, b protocol.SwarmInfo) bool {
 		a.CallerSessionID == b.CallerSessionID &&
 		a.MaxWorkers == b.MaxWorkers &&
 		equalSwarmBudget(a.Budget, b.Budget) &&
-		slices.EqualFunc(a.Tasks, b.Tasks, EqualSwarmTask)
+		slices.EqualFunc(a.Tasks, b.Tasks, EqualSwarmTask) &&
+		slices.EqualFunc(a.Messages, b.Messages, equalSwarmMessage)
+}
+
+func equalSwarmMessage(a, b protocol.SwarmMessage) bool {
+	return a.ID == b.ID &&
+		reviewdata.EqualTime(a.At, b.At) &&
+		a.From == b.From &&
+		slices.Equal(a.To, b.To) &&
+		a.Text == b.Text
 }
 
 // SwarmProgress says how many tasks of the swarms are done, of how many.
