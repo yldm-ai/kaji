@@ -81,6 +81,7 @@ func TestTwoBrokenStartsOfferASafeOne(t *testing.T) {
 	}
 	app := s.start()
 	s.offered(app, true, "after two broken starts")
+	app.Screenshot("safe-start/offer")
 	// Waiting on the page says nothing about the app.
 	app.Advance(time.Minute)
 	s.end(app)
