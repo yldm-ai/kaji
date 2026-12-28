@@ -25,32 +25,39 @@ type SessionPreferences struct {
 	WorktreeByProject   map[string]bool               `json:"worktreeByProject,omitempty"`
 }
 
-// SessionPreferenceChange describes one selection. An omitted model preserves the previous selection. An explicit empty model resets it to the CLI default.
+// SessionPreferenceChange describes one selection. An omitted model preserves the previous selection. An explicit empty model resets it to the CLI default. With FromProject the project's own ProjectAgent gave provider and model, so only the mode and the thinking level of that model are remembered, and the sessions of other projects start as before.
 type SessionPreferenceChange struct {
 	Provider          string          `json:"provider,omitempty"`
 	Model             *string         `json:"model,omitempty"`
 	Mode              string          `json:"mode,omitempty"`
 	Thinking          string          `json:"thinking,omitempty"`
+	FromProject       bool            `json:"fromProject,omitempty"`
 	WorktreeByProject map[string]bool `json:"worktreeByProject,omitempty"`
 }
 
 // With applies only the fields a client edited, without mutating a published snapshot.
 func (p SessionPreferences) With(change SessionPreferenceChange) SessionPreferences {
 	if id := change.Provider; id != "" {
-		p.Provider = id
+		if !change.FromProject {
+			p.Provider = id
+		}
 		entries := make(map[string]ProviderPreference, len(p.ProviderPreferences)+1)
 		maps.Copy(entries, p.ProviderPreferences)
 		pref := entries[id]
+		model := pref.Model
 		if change.Model != nil {
-			pref.Model = *change.Model
+			model = *change.Model
+		}
+		if !change.FromProject {
+			pref.Model = model
 		}
 		if change.Mode != "" {
 			pref.Mode = change.Mode
 		}
-		if change.Thinking != "" && pref.Model != "" {
+		if change.Thinking != "" && model != "" {
 			levels := make(map[string]string, len(pref.ThinkingByModel)+1)
 			maps.Copy(levels, pref.ThinkingByModel)
-			levels[pref.Model] = change.Thinking
+			levels[model] = change.Thinking
 			pref.ThinkingByModel = levels
 		}
 		entries[id] = pref

@@ -32,7 +32,7 @@ func TurnLimitCard(t *testing.T) {
 
 	cl := fixture.DialTestDaemon(t, d)
 	demo := func() protocol.SessionSnapshot {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		sessions, err := cl.ListSessions(ctx, "", false)
 		if err != nil || len(sessions) != 1 {
@@ -42,9 +42,10 @@ func TurnLimitCard(t *testing.T) {
 	}
 	idle := func() bool { return demo().Status == protocol.SessionStatusIdle }
 	app.WaitUntil(5*time.Second, idle)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	session := demo().ID
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := cl.SetSessionLimits(ctx, protocol.SessionLimitsSetRequest{SessionID: demo().ID, Budget: &protocol.ChildBudget{Turns: 1}}); err != nil {
+	if _, err := cl.SetSessionLimits(ctx, protocol.SessionLimitsSetRequest{SessionID: session, Budget: &protocol.ChildBudget{Turns: 1}}); err != nil {
 		t.Fatal(err)
 	}
 

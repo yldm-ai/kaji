@@ -107,6 +107,7 @@ func equalUsageSnapshot(a, b protocol.UsageSnapshot) bool {
 		a.Plan == b.Plan &&
 		a.UsedPercent == b.UsedPercent &&
 		a.CostUSD == b.CostUSD &&
+		a.CostUnknown == b.CostUnknown &&
 		a.InputTokens == b.InputTokens &&
 		a.OutputToken == b.OutputToken &&
 		a.Sessions == b.Sessions &&

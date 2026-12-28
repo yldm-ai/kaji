@@ -151,7 +151,7 @@ func TestRunStopsAtItsTimeLimit(t *testing.T) {
 	}
 	// By the time the session starts the run is almost at its limit.
 	later.Store(int64(30*time.Minute - 2*time.Second))
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 	got := f.runs(t, sc.ID)[0]
 	if got.ID != run.ID || got.Status != protocol.ScheduleRunFailed || !strings.Contains(got.Error, "time limit of 30m") {
 		t.Fatalf("run = %+v", got)

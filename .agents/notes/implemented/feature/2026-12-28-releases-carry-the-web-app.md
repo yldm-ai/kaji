@@ -2,6 +2,8 @@
 
 Status: implemented
 
+No longer in force: the releases have no web app, see [the decision of the same day](../simplification/2026-12-28-releases-without-the-web-app.md). No release was published with one.
+
 ## Problem
 
 A daemon whose user turns the web app on looks for `kaji-web.yaml` in its own release (`2026-12-28-the-web-app-comes-beside-the-command.md`). No release had it.

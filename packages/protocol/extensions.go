@@ -353,6 +353,8 @@ type UsageMetric struct {
 	Model string `json:"model,omitempty"`
 	// Summary marks windows shown in the sidebar usage summary until the user pins windows of their own.
 	Summary bool `json:"summary,omitempty"`
+	// CostUnknown says of a recorded cost that nobody knows what some of it cost, which Used leaves out.
+	CostUnknown bool `json:"costUnknown,omitempty"`
 }
 
 type UsageSnapshot struct {
@@ -369,8 +371,10 @@ type UsageSnapshot struct {
 	Metrics     []UsageMetric `json:"metrics,omitempty"`
 	Error       string        `json:"error,omitempty"`
 	// ErrorCode names a known reason for Error, so a client can say it in the user's language.
-	ErrorCode string    `json:"errorCode,omitempty"`
-	FetchedAt time.Time `json:"fetchedAt"`
+	ErrorCode string `json:"errorCode,omitempty"`
+	// CostUnknown says that nobody knows what some turns cost, which CostUSD leaves out.
+	CostUnknown bool      `json:"costUnknown,omitempty"`
+	FetchedAt   time.Time `json:"fetchedAt"`
 }
 
 // Usage snapshot error codes.
@@ -431,6 +435,8 @@ type WorkflowSpec struct {
 	Steps       []WorkflowStep    `json:"steps" yaml:"steps"`
 	YAMLSource  string            `json:"yamlSource,omitempty" yaml:"-"`
 	UpdatedAt   time.Time         `json:"updatedAt,omitempty" yaml:"-"`
+	// Paused keeps the trigger from starting the workflow, which can still be run by hand. Removing the project it works in sets it.
+	Paused bool `json:"paused,omitempty" yaml:"-"`
 
 	WorkflowMachineFields `yaml:",inline"`
 }

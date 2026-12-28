@@ -41,6 +41,23 @@ type Project struct {
 	// ShipMode is how Ship delivers this project's work when its repository's kaji.yaml declares no ship section; empty means branch_pr. ShipPrompt names the saved prompt a custom mode runs.
 	ShipMode   ShipMode `json:"shipMode,omitempty"`
 	ShipPrompt string   `json:"shipPrompt,omitempty"`
+	// Agent is what new sessions of the project start with where nothing else is chosen; without one they start with what was used last on the host.
+	Agent ProjectAgent `json:"agent,omitzero"`
+}
+
+// ProjectAgent is an agent and one of its models. Without a model the agent runs the one used last with it.
+type ProjectAgent struct {
+	Provider string `json:"provider,omitempty"`
+	Model    string `json:"model,omitempty"`
+}
+
+// Clean is a without blanks around its names, and nothing without an agent, whose model says nothing on its own.
+func (a ProjectAgent) Clean() ProjectAgent {
+	a.Provider, a.Model = strings.TrimSpace(a.Provider), strings.TrimSpace(a.Model)
+	if a.Provider == "" {
+		return ProjectAgent{}
+	}
+	return a
 }
 
 // WorkspaceLabel is a host-local colored tag assigned to workspaces.
@@ -447,10 +464,11 @@ type Schedule struct {
 	// Isolation controls where new-session runs execute: "" reuses WorkspaceID/Cwd, "local" or "worktree" create a workspace per run.
 	Isolation string `json:"isolation,omitempty"`
 	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends.
-	ArchiveOnFinish bool       `json:"archiveOnFinish,omitempty"`
-	MaxRuns         int        `json:"maxRuns,omitempty"`
-	ExpiresAt       *time.Time `json:"expiresAt,omitempty"`
-	RunCount        int        `json:"runCount,omitempty"`
+	ArchiveOnFinish bool `json:"archiveOnFinish,omitempty"`
+	// MaxRuns completes the schedule once RunCount reaches it; 0 is no limit. A run the user starts by hand does not count.
+	MaxRuns   int        `json:"maxRuns,omitempty"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	RunCount  int        `json:"runCount,omitempty"`
 	// Until is a condition in the user's words: every run's session checks it, and the schedule completes after the run that reports it holds. It needs a daemon with ServerFeatures.Loops.
 	Until string `json:"until,omitempty"`
 	// Completed is terminal: set when MaxRuns or ExpiresAt is reached, Until holds or the target session is gone.

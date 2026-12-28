@@ -250,7 +250,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 										return workspace.ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpComposerPicture(item()) }, func() { app.RemovePendingAttachment(item()) })
 									}),
 								workspace.UploadChips(app, app.Chat.Uploads))
-							return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{chips, workspace.PicturesUnseen(cx, app, app.PendingAttachments.Get)}}
+							return core.View{Style: core.Style{Width: core.Pct(100), Gap: 4}, Children: []core.Node{chips, workspace.PicturesUnseen(cx, app, app.PendingAttachments.Get)}}
 						},
 						OnDropFiles: func(uris []string) {
 							for _, uri := range uris {

@@ -226,7 +226,7 @@ type AppState struct {
 	navBeforeSettings NavSection
 	// NavPref remembers the last destination for the next launch (LandingNav).
 	NavPref *core.Persisted[string]
-	// AutomationsTab is the Automations tab that shows (AutomationsSchedules, AutomationsWorkflows), ProjectsTab the Projects one (ProjectsTabList, ProjectsTabCleanup, ProjectsTabArchived).
+	// AutomationsTab is the Automations tab that shows (AutomationsSchedules, AutomationsWorkflows, AutomationsResults), ProjectsTab the Projects one (ProjectsTabList, ProjectsTabCleanup, ProjectsTabArchived).
 	AutomationsTab   *core.Signal[string]
 	ProjectsTab      *core.Signal[string]
 	SidebarOpen      *core.Signal[bool]
@@ -349,6 +349,8 @@ type AppState struct {
 	ComposerOptions    *core.Signal[map[string]any] // provider option controls (Claude Fast, Codex Speed/Plan, ...)
 	PendingAttachments *core.Signal[[]protocol.SessionAttachment]
 	VoiceRecording     *core.Signal[bool]
+	// draftChosen is set once the user has picked something for the new session's draft, which news from the host then leave alone (followProjectAgent).
+	draftChosen bool
 	// Chat holds per-session composer drafts, create-session preferences and chat display settings.
 	Chat         *ChatUXState
 	designs      map[designKey]*DesignDraft
@@ -433,6 +435,8 @@ type AppState struct {
 	// FocusedTerminalID is the terminal whose view has the keyboard focus, "" while none has; the global keys leave a focused terminal the keys it takes (shortcuts.Bindings).
 	FocusedTerminalID *core.Signal[string]
 	ScheduleRuns      *core.Signal[[]protocol.ScheduleRun]
+	// ScheduleResults has what came of the runs of all schedules.
+	ScheduleResults *ScheduleResultsState
 	// ScheduleRuntime is the active host's live schedule run state (see schedule_runtime.go).
 	ScheduleRuntime *core.Signal[protocol.ScheduleRuntimeSnapshot]
 
@@ -550,10 +554,12 @@ type AppState struct {
 	NotificationSound     *core.Persisted[bool]
 	// NotifyFinishedEvery is the interval, in minutes, over which this device gathers what finished into one notification, 0 for none.
 	NotifyFinishedEvery *core.Persisted[int]
-	gathered            gatheredNotices
-	presence            *presenceTracker
-	attnClear           *attentionClearer
-	notifySound         *notificationSound
+	// Refresh looks at the computers from time to time while the phone app is out of sight.
+	Refresh     *BackgroundRefreshState
+	gathered    gatheredNotices
+	presence    *presenceTracker
+	attnClear   *attentionClearer
+	notifySound *notificationSound
 	// replyWindow names this window in the reply actions of the notifications it shows, empty before the first (see notification_reply.go).
 	replyWindow string
 	// QuestionDrafts holds each pending question's attachment draft (see question_drafts.go).
@@ -672,11 +678,12 @@ type AppState struct {
 	retrySeq       uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
 	directoryLimit time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
 	refreshRetry   refreshRetry
-	launchMu       sync.Mutex    // held while this computer's daemon starts
-	launched       chan struct{} // tells WatchHostDaemon that launchLocalDaemon found a daemon
-	launchedURL    string        // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
-	shownDial      uint64        // the dial the connection's status is about (UI goroutine)
-	connStopped    bool          // the last dial failed and is not tried again by itself (UI goroutine)
+	listedFrom     *client.Client // the connection whose first sessions and workspaces are in (UI goroutine)
+	launchMu       sync.Mutex     // held while this computer's daemon starts
+	launched       chan struct{}  // tells WatchHostDaemon that launchLocalDaemon found a daemon
+	launchedURL    string         // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
+	shownDial      uint64         // the dial the connection's status is about (UI goroutine)
+	connStopped    bool           // the last dial failed and is not tried again by itself (UI goroutine)
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
@@ -1029,6 +1036,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Titles = newTitlesState(cx, s)
 	s.StudioApp = newStudioAppState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
+	s.ScheduleResults = newScheduleResults(cx, s)
 	s.Prompts = newPromptsState(cx, s)
 	s.Improver = newPromptImprover(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
@@ -1120,6 +1128,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	if opts.Tailnet == nil {
 		s.Live = newLiveState(cx, s)
 	}
+	s.Refresh = newBackgroundRefreshState(cx, s)
 	s.watchDictation(cx)
 	// Before the first dial below: the language goes with the greeting.
 	s.language.Store(new(i18n.Language(cx)))
@@ -1828,6 +1837,13 @@ func (s *AppState) refreshAll(done func()) {
 				}
 				// No workspace is selected for the user: without one Home shows (HomeShown), which is where the app lands and where a task dispatched with dispatch.send.stay leaves the user.
 			})
+			if s.listedFrom != cl && (agErr == nil || wsErr == nil) {
+				s.Home.hostLoaded("")
+				s.Shell.hostLoaded()
+				if agErr == nil && wsErr == nil {
+					s.listedFrom = cl
+				}
+			}
 			switch {
 			case errors.Is(projErr, context.DeadlineExceeded) || errors.Is(wsErr, context.DeadlineExceeded):
 				s.retryRefresh(cl)
@@ -2112,6 +2128,9 @@ func (s *AppState) SelectWorkspace(wsID string) {
 			}
 		}
 		s.showSession(foundSession)
+		if foundSession == "" && prevWS != wsID {
+			s.draftWithProjectAgent()
+		}
 	})
 	if !hasWS {
 		return
@@ -2217,6 +2236,7 @@ func (s *AppState) showSession(sessionID string) {
 		return
 	}
 	s.SelectedProfileID.Set("")
+	s.draftChosen = false
 	list := s.Sessions.GetUntracked()
 	idx := s.sessionIdx.findSession(list, sessionID)
 	if idx < 0 {
@@ -3517,6 +3537,7 @@ func (s *AppState) clearScheduleRuns(id string) {
 func (s *AppState) clearHostChoices() {
 	s.Home.configChosen = false
 	s.Home.worktreeChosen = false
+	s.draftChosen = false
 	s.Chat.resetPreferences()
 	s.Projects.Set(nil)
 	s.Providers.Set(nil)
@@ -3525,6 +3546,7 @@ func (s *AppState) clearHostChoices() {
 	s.ProviderSessions.Set(nil)
 	s.Workflows.Set(nil)
 	s.WorkflowRuns.Set(nil)
+	s.ScheduleResults.clear()
 	s.Tunnels.Set(nil)
 	s.PushDevices.Set(nil)
 	s.SpeechStatus.Set(protocol.SpeechStatus{})

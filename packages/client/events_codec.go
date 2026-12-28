@@ -18,16 +18,16 @@ var (
 	checkoutStatusEventFastDecode = reflect.TypeOf(protocol.CheckoutStatusEvent{}).NumField() == 2 && checkoutStatusFastDecode
 	workspaceFastDecode           = reflect.TypeOf(protocol.Workspace{}).NumField() == 42 && checkoutStatusFastDecode
 	sessionSnapshotFastDecode     = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
-		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
 		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionTestResults{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
-		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
-		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.AutoCompactSetting{}).NumField() == 2 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
@@ -1165,6 +1165,12 @@ func scanFastSessionUsage(b []byte, i int) (*protocol.SessionUsage, int, bool) {
 				return nil, i, false
 			}
 			u.TotalCostUSD, i = v, n
+		case "costUnknown":
+			v, n, ok := scanFastBool(b, i)
+			if !ok {
+				return nil, i, false
+			}
+			u.CostUnknown, i = v, n
 		case "contextWindowMaxTokens":
 			v, n, ok := parseFastInt(b, i)
 			if !ok {
@@ -1785,6 +1791,12 @@ func scanFastTurnLimit(b []byte, i int, arena *strArena) (*protocol.TurnLimit, i
 				return nil, i, false
 			}
 			tl.TurnID, i = arena.copyJSON(val), n
+		case "until":
+			v, n, ok := scanFastTime(b, i)
+			if !ok {
+				return nil, i, false
+			}
+			tl.Until, i = v, n
 		default:
 			return nil, i, false
 		}
@@ -1861,6 +1873,12 @@ func scanFastSessionLimits(b []byte, i int, arena *strArena) (*protocol.SessionL
 				return nil, i, false
 			}
 			l.CostUsedUSD, i = v, n
+		case "costUnknown":
+			v, n, ok := scanFastBool(b, i)
+			if !ok {
+				return nil, i, false
+			}
+			l.CostUnknown, i = v, n
 		case "stop":
 			if seenStop {
 				return nil, i, false

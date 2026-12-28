@@ -150,7 +150,7 @@ func (s *Service) lastOf(r reading, agg localAgg) reading {
 	if !ok || !hasQuota(prev) || !current(prev.Metrics, time.Now()) && slices.ContainsFunc(prev.Metrics, func(m protocol.UsageMetric) bool { return m.ResetAt != "" }) {
 		return r
 	}
-	prev.InputTokens, prev.OutputToken, prev.CostUSD, prev.Sessions = agg.inTok, agg.outTok, agg.cost, agg.sessions
+	prev.InputTokens, prev.OutputToken, prev.CostUSD, prev.CostUnknown, prev.Sessions = agg.inTok, agg.outTok, agg.cost, agg.costUnknown, agg.sessions
 	return reading{UsageSnapshot: prev, account: r.account}
 }
 

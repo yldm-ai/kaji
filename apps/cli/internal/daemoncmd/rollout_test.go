@@ -20,19 +20,11 @@ import (
 )
 
 func TestRolloutAppliesABuild(t *testing.T) {
-	base, other, broken := makeSwapTestBinaries(t)
+	base, _, broken := makeSwapTestBinaries(t)
 	t.Setenv(standaloneHelperEnv, "1")
 	// Each version has bytes of its own, by which a node tells whether it has the build.
 	release := func(version string) string {
-		data, err := os.ReadFile(other)
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := filepath.Join(filepath.Dir(base), "kaji-"+version)
-		if err := os.WriteFile(path, append(data, version...), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		return path
+		return writeTestHelperScript(t, filepath.Dir(base), "kaji-"+version)
 	}
 	home, err := os.MkdirTemp("/tmp", "kaji-home-")
 	if err != nil {
@@ -120,7 +112,7 @@ func TestRolloutAppliesABuild(t *testing.T) {
 
 	// A daemon that hangs does not crash, so Apply ends it.
 	hanging := options(release("0.5.0.0"), "0.5.0.0")
-	hanging.Soak = 5 * time.Second
+	hanging.Soak = 2 * time.Second
 	if got := during(hanging, syscall.SIGSTOP, func(control.Instance) {}); got.Outcome != rollout.Failed || got.Version != "0.4.0.0" || !strings.Contains(got.Detail, "went back to 0.4.0.0") {
 		t.Fatalf("a hanging daemon: %+v", got)
 	}
@@ -168,6 +160,41 @@ func TestServiceStartsTheRolledOutBuild(t *testing.T) {
 		}
 		if got := newerRelease(home); (got != "") != tt.want {
 			t.Errorf("%s with %s of %s selected: %q", tt.running, tt.selected, tt.repo, got)
+		}
+	}
+}
+
+func TestRolloutWatchDefaultsAndFlagValidation(t *testing.T) {
+	cmd := NewRolloutCmd()
+	watch, _, err := cmd.Find([]string{"watch"})
+	if err != nil {
+		t.Fatalf("find watch command: %v", err)
+	}
+	for _, tc := range []struct {
+		flag string
+		want string
+	}{
+		{"quiet-period", rollout.DefaultQuiet.String()},
+		{"max-wait", rollout.DefaultLimit.String()},
+		{"poll", rollout.DefaultPoll.String()},
+	} {
+		fl := watch.Flags().Lookup(tc.flag)
+		if fl == nil {
+			t.Fatalf("missing flag --%s", tc.flag)
+		}
+		if fl.DefValue != tc.want {
+			t.Errorf("--%s default = %q, want %q", tc.flag, fl.DefValue, tc.want)
+		}
+	}
+
+	for _, args := range [][]string{
+		{"watch", "--quiet-period", "-1s"},
+		{"watch", "--max-wait", "-1s"},
+	} {
+		c := NewRolloutCmd()
+		c.SetArgs(args)
+		if err := c.Execute(); err == nil {
+			t.Errorf("%v: expected error for negative duration", args)
 		}
 	}
 }

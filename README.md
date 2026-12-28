@@ -742,17 +742,14 @@ Versions that still have `kaji cluster update` run a load balancer in front of t
 
 #### Kaji in the browser of a computer without the app
 
-A server that has only the command can also serve the app itself, for the browser:
+A server that has only the command can also serve the app itself, for the browser. The releases have no build of it for that, so make one, which needs the app's private modules, and give the daemon its folder:
 
 ```sh
-kaji daemon web-ui on   # download the app of this release and serve it at the daemon's address
-kaji daemon web-ui      # where it is, or why it is not there yet
-kaji daemon web-ui off
+go tool nsgo build -target web -installers=false -output /tmp/web apps/kaji
+kaji daemon run --web-ui-dir /tmp/web/Kaji-<version>-web
 ```
 
-It is off until you turn it on, and it changes neither the address the daemon listens on nor who may connect: by default only the computer itself can open `http://127.0.0.1:6767/`. From another computer, forward the port with `ssh -L 6767:127.0.0.1:6767 <server>`. If you open the daemon to a network with `listen_addr`, set a password with `kaji daemon set-password` first.
-
-The app is a signed file of the release, which the daemon checks before it uses it. Releases that change only the command carry the app of an earlier one. When a release speaks a newer protocol than the app, the daemon says that the app for it is not there yet, keeps the one it has as long as that still fits, and looks again by itself. A build of your own has no such file: start it with `--web-ui-dir` and the folder of `go tool nsgo build -target web apps/kaji`.
+The [Docker image](docker/Dockerfile) builds the app and has it in its command. `kaji daemon web-ui` says what the daemon serves. Serving the app changes neither the address the daemon listens on nor who may connect: by default only the computer itself can open `http://127.0.0.1:6767/`. From another computer, forward the port with `ssh -L 6767:127.0.0.1:6767 <server>`. If you open the daemon to a network with `listen_addr`, set a password with `kaji daemon set-password` first.
 
 #### Rolling out merges without CI
 
@@ -766,7 +763,7 @@ kaji rollout status                    # the last rollout and what each host run
 
 `watch` looks at `main` of the remote `origin` every 30 seconds; the checkout itself is not touched. It needs git, Go and the local daemon, and for each new commit it does this:
 
-1. It waits until nothing was merged for two minutes, at most ten minutes, and takes the newest commit (`--quiet-period`, `--max-wait`).
+1. It starts right away on the newest commit, or waits when `--quiet-period` is set, capped by `--max-wait` (default 2 minutes) even if merges keep coming.
 2. It builds the `kaji` command for the platforms that this computer and your hosts have, and starts the one for this computer in an empty home. A commit that does not build or start reaches no host. A build that becomes a release of Kaji also has to pass `go vet` and the tests of the backend and the CLI, which run at the same time in a separate clone with an empty home. They are left out when nothing they reach changed since they last passed, for example when a merge only changes the desktop app. `kaji rollout watch` logs how long the builds and the tests took.
 3. When you chose R2 or a repository for development builds as the target (see below), it uploads the build, because the hosts download it from there. An upload that fails is tried again every minute, and no host is touched before it worked.
 4. It gives the build to the local daemon and then to one host after the other that you added over SSH. The daemon there replaces itself as described above. The next host follows when the new daemon stayed healthy for 30 seconds (`--soak`).
@@ -980,13 +977,6 @@ nsgo sign updates -o nsgo-update.yaml -app dev.yldm.kaji -version 0.2.1.120 linu
 ```
 
 It is all of them or none, because the signed list of a release names the packages of all. When they are not built, the installers of the release before are attached to the new release again, so downloads and the update check of installed apps go on working.
-
-Such a release also needs the [web app](#kaji-in-the-browser-of-a-computer-without-the-app), which the releases after it carry on in the same way. The workflow builds it. For a build of your own, with the version and the protocol version that `kaji version --json` prints:
-
-```sh
-nsgo build -target web -installers=false -version 0.2.1.120 -output /tmp/web apps/kaji
-.github/scripts/pack-web.sh nsgo 0.2.1.120 2 /tmp/web/Kaji-0.2.1.120-web apps/kaji/dist/releases
-```
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 

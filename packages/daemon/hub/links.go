@@ -94,6 +94,8 @@ type LinkManager struct {
 	// onEvent receives the push events a linked host sends this daemon, with the saved host's ID.
 	onEvent atomic.Pointer[func(hostID string, sm protocol.SessionMessage)]
 	index   atomic.Pointer[hostIndex]
+	// indexing is held from reading the saved hosts until index has them, and syncing until the links follow them, so that an older list never comes last.
+	indexing, syncing sync.Mutex
 	// standing says whether a host keeps its link; nil means that all do.
 	standing func(protocol.ConnectedHost) bool
 	// reported is what the control computer, whose serverId is reporter, says of the hosts, by serverId.
@@ -241,11 +243,34 @@ func (m *LinkManager) notify() {
 
 // Sync reconciles running links with the saved hosts: it starts the standing links that are missing and stops the links of removed, disabled and changed hosts.
 func (m *LinkManager) Sync() {
-	hosts, err := m.store.ListConnectedHosts()
-	if err != nil {
-		return
+	stop, started := m.follow()
+	for _, l := range stop {
+		l.stop()
 	}
-	m.index.Store(buildHostIndex(hosts))
+	if len(stop) > 0 || started {
+		m.notify()
+	}
+}
+
+// refreshIndex reads the saved hosts and lets Resolve find them.
+func (m *LinkManager) refreshIndex() ([]protocol.ConnectedHost, error) {
+	m.indexing.Lock()
+	defer m.indexing.Unlock()
+	hosts, err := m.store.ListConnectedHosts()
+	if err == nil {
+		m.index.Store(buildHostIndex(hosts))
+	}
+	return hosts, err
+}
+
+// follow starts the links that are missing and returns those to stop.
+func (m *LinkManager) follow() (stop []*hostLink, started bool) {
+	m.syncing.Lock()
+	defer m.syncing.Unlock()
+	hosts, err := m.refreshIndex()
+	if err != nil {
+		return nil, false
+	}
 	m.mu.Lock()
 	standing := m.standing
 	m.mu.Unlock()
@@ -257,11 +282,10 @@ func (m *LinkManager) Sync() {
 		}
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if m.closed {
-		m.mu.Unlock()
-		return
+		return nil, false
 	}
-	var stop []*hostLink
 	for id, l := range m.links {
 		h, ok := want[id]
 		if !ok || linkConfigChanged(l.config(), h) {
@@ -291,19 +315,13 @@ func (m *LinkManager) Sync() {
 			delete(m.links, id)
 		}
 	}
-	var start []*hostLink
 	for id, h := range want {
 		if m.links[id] == nil && stay[id] {
-			start = append(start, m.startLocked(h, false))
+			m.startLocked(h, false)
+			started = true
 		}
 	}
-	m.mu.Unlock()
-	for _, l := range stop {
-		l.stop()
-	}
-	if len(stop) > 0 || len(start) > 0 {
-		m.notify()
-	}
+	return stop, started
 }
 
 func (m *LinkManager) startLocked(h protocol.ConnectedHost, onDemand bool) *hostLink {
@@ -526,9 +544,7 @@ func (m *LinkManager) keepCredential(l *hostLink, credential string) {
 	if err != nil {
 		return
 	}
-	if hosts, err := m.store.ListConnectedHosts(); err == nil {
-		m.index.Store(buildHostIndex(hosts))
-	}
+	_, _ = m.refreshIndex()
 }
 
 // checkIdentity pins the destination serverId on first contact and returns a non-empty error for self, duplicate or changed identities.
@@ -593,9 +609,7 @@ func (m *LinkManager) checkIdentity(l *hostLink, info protocol.ServerInfoPayload
 		})
 		if updated {
 			cfg = saved
-			if hosts, err := m.store.ListConnectedHosts(); err == nil {
-				m.index.Store(buildHostIndex(hosts))
-			}
+			_, _ = m.refreshIndex()
 		} else if err == nil {
 			cfg.ServerID = info.ServerID
 		}
@@ -679,12 +693,10 @@ func (m *LinkManager) Resolve(ref string) (protocol.ConnectedHost, bool) {
 	}
 	idx := m.index.Load()
 	if idx == nil {
-		hosts, err := m.store.ListConnectedHosts()
-		if err != nil {
+		if _, err := m.refreshIndex(); err != nil {
 			return protocol.ConnectedHost{}, false
 		}
-		idx = buildHostIndex(hosts)
-		m.index.Store(idx)
+		idx = m.index.Load()
 	}
 	if h, ok := idx.byExact[ref]; ok {
 		return h, true

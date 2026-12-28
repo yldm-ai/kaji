@@ -64,6 +64,12 @@ func TestNestedRepositories(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, protocol.NestedRepositories{Unreadable: []string{"dist/tool"}}},
+		{"repository whose files are elsewhere", func(t *testing.T, f sharedFixture, dir string) {
+			clean := filepath.Join(filepath.Dir(f.main), "clean")
+			git(t, f.main, "clone", "-q", "-b", "main", filepath.Join(filepath.Dir(f.main), "origin.git"), clean)
+			git(t, dir, "config", "core.worktree", clean)
+			writeFile(t, filepath.Join(dir, "README.md"), "half done\n")
+		}, protocol.NestedRepositories{Unreadable: []string{"dist/tool"}}},
 		{"link to a repository outside", func(t *testing.T, f sharedFixture, dir string) {
 			outside := filepath.Join(filepath.Dir(f.wt), "outside")
 			if err := os.Rename(dir, outside); err != nil {
@@ -78,6 +84,13 @@ func TestNestedRepositories(t *testing.T) {
 			git(t, f.main, "worktree", "add", "-q", "-b", "feat/other", filepath.Join(f.wt, "dist", "other"))
 			git(t, filepath.Join(f.wt, "dist", "other"), "commit", "-q", "--allow-empty", "-m", "feat: other")
 		}, protocol.NestedRepositories{}},
+		{"worktree of a repository outside on a ref of its own", func(t *testing.T, f sharedFixture, _ string) {
+			dir := filepath.Join(f.wt, "dist", "other")
+			git(t, f.main, "worktree", "add", "-q", "--detach", dir)
+			git(t, dir, "commit", "-q", "--allow-empty", "-m", "feat: other")
+			git(t, dir, "update-ref", "refs/worktree/mine", "HEAD")
+			git(t, dir, "symbolic-ref", "HEAD", "refs/worktree/mine")
+		}, protocol.NestedRepositories{Unsaved: []string{"dist/other"}}},
 		{"worktree of a repository outside with a change", func(t *testing.T, f sharedFixture, _ string) {
 			git(t, f.main, "worktree", "add", "-q", "-b", "feat/other", filepath.Join(f.wt, "dist", "other"))
 			writeFile(t, filepath.Join(f.wt, "dist", "other", "README.md"), "half done\n")

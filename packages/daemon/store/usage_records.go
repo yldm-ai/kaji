@@ -112,7 +112,7 @@ func (s *Store) SaveUsageRecord(r UsageRecord) error {
 				inserted = true
 			}
 		}
-		s.cache.noteUsageRecordSaved(endedAt, r.Provider, r.Model, projectID, projectName, int64(r.Usage.InputTokens), int64(r.Usage.CachedInputTokens), int64(r.Usage.OutputTokens), r.CostUSD, inserted)
+		s.cache.noteUsageRecordSaved(endedAt, r.Provider, r.Model, projectID, projectName, int64(r.Usage.InputTokens), int64(r.Usage.CachedInputTokens), int64(r.Usage.OutputTokens), r.CostUSD, r.CostUnknown, inserted)
 	}
 	return nil
 }
@@ -182,7 +182,7 @@ func (s *Store) loadUsageLog(gen uint64) error {
 		rows, err = s.stmts.usageRecordsAll.Query()
 	} else {
 		rows, err = s.roDB().Query(`
-			SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd
+			SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown
 			FROM usage_records
 			ORDER BY ended_at ASC
 			LIMIT 65537
@@ -213,8 +213,9 @@ func (s *Store) loadUsageLog(gen uint64) error {
 		provider, model, projectID, proj string
 		inTok, cachedTok, outTok         int64
 		costUSD                          float64
+		costUnknown                      bool
 	)
-	scanArgs := []any{&endedAt, &provider, &model, &projectID, &proj, &inTok, &cachedTok, &outTok, &costUSD}
+	scanArgs := []any{&endedAt, &provider, &model, &projectID, &proj, &inTok, &cachedTok, &outTok, &costUSD, &costUnknown}
 	recs := make([]compactUsageRec, 0, 256)
 	overflow := false
 	for rows.Next() {
@@ -239,6 +240,7 @@ func (s *Store) loadUsageLog(gen uint64) error {
 			cachedTok:  cachedTok,
 			outTok:     outTok,
 			costUSD:    costUSD,
+			unknown:    costUnknown,
 			provID:     provID,
 			modelID:    modelID,
 			projID:     projID,
@@ -378,6 +380,7 @@ func (c *storeCache) usageHistoryFromLog(starts []time.Time) (protocol.UsageHist
 				r.CachedInputTokens += rec.cachedTok
 				r.OutputTokens += rec.outTok
 				r.CostUSD += rec.costUSD
+				r.CostUnknown = r.CostUnknown || rec.unknown
 				continue
 			}
 			if smallLen < len(smallStack) {
@@ -395,6 +398,7 @@ func (c *storeCache) usageHistoryFromLog(starts []time.Time) (protocol.UsageHist
 					CachedInputTokens: rec.cachedTok,
 					OutputTokens:      rec.outTok,
 					CostUSD:           rec.costUSD,
+					CostUnknown:       rec.unknown,
 				})
 				continue
 			}
@@ -414,6 +418,7 @@ func (c *storeCache) usageHistoryFromLog(starts []time.Time) (protocol.UsageHist
 			r.CachedInputTokens += rec.cachedTok
 			r.OutputTokens += rec.outTok
 			r.CostUSD += rec.costUSD
+			r.CostUnknown = r.CostUnknown || rec.unknown
 		} else {
 			largeMap[k] = len(out.Rows)
 			out.Rows = append(out.Rows, protocol.UsageHistoryRow{
@@ -427,6 +432,7 @@ func (c *storeCache) usageHistoryFromLog(starts []time.Time) (protocol.UsageHist
 				CachedInputTokens: rec.cachedTok,
 				OutputTokens:      rec.outTok,
 				CostUSD:           rec.costUSD,
+				CostUnknown:       rec.unknown,
 			})
 		}
 	}
@@ -566,7 +572,7 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 			rows, err = s.stmts.usageHistoryUniform.Query(queryStart, uniformStep, maxRel, queryStart, usageMaxEndUnix)
 		} else {
 			rows, err = s.roDB().Query(`
-				SELECT MIN((ended_at - ?) / ?, ?) AS pidx, provider, model, project_id, MAX(project), COUNT(*), SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), SUM(cost_usd)
+				SELECT MIN((ended_at - ?) / ?, ?) AS pidx, provider, model, project_id, MAX(project), COUNT(*), SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), SUM(cost_usd), MAX(cost_unknown)
 				FROM usage_records
 				WHERE ended_at >= ? AND ended_at < ?
 				GROUP BY pidx, provider, model, project_id
@@ -584,8 +590,9 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 			turns                            int
 			inTok, cachedTok, outTok         int64
 			costUSD                          float64
+			costUnknown                      bool
 		)
-		scanArgs := []any{&relIdx, &provider, &model, &projectID, &proj, &turns, &inTok, &cachedTok, &outTok, &costUSD}
+		scanArgs := []any{&relIdx, &provider, &model, &projectID, &proj, &turns, &inTok, &cachedTok, &outTok, &costUSD, &costUnknown}
 		curRel := int64(-1)
 		periodStartIdx := 0
 		for rows.Next() {
@@ -608,6 +615,7 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 				CachedInputTokens: cachedTok,
 				OutputTokens:      outTok,
 				CostUSD:           costUSD,
+				CostUnknown:       costUnknown,
 			})
 		}
 		if err := rows.Err(); err != nil {
@@ -627,7 +635,7 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 		rows, err = s.stmts.usageRecordsSince.Query(queryStart, usageMaxEndUnix)
 	} else {
 		rows, err = s.roDB().Query(`
-			SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd
+			SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown
 			FROM usage_records
 			WHERE ended_at >= ? AND ended_at < ?
 			ORDER BY ended_at ASC
@@ -646,8 +654,9 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 		provider, model, projectID, proj string
 		inTok, cachedTok, outTok         int64
 		costUSD                          float64
+		costUnknown                      bool
 	)
-	scanArgs := []any{&endedAt, &provider, &model, &projectID, &proj, &inTok, &cachedTok, &outTok, &costUSD}
+	scanArgs := []any{&endedAt, &provider, &model, &projectID, &proj, &inTok, &cachedTok, &outTok, &costUSD, &costUnknown}
 	for rows.Next() {
 		if err := rows.Scan(scanArgs...); err != nil {
 			return out, err
@@ -673,6 +682,7 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 			r.CachedInputTokens += cachedTok
 			r.OutputTokens += outTok
 			r.CostUSD += costUSD
+			r.CostUnknown = r.CostUnknown || costUnknown
 		} else {
 			aggIdx[k] = len(out.Rows)
 			out.Rows = append(out.Rows, protocol.UsageHistoryRow{
@@ -686,6 +696,7 @@ func (s *Store) usageHistorySQL(starts []time.Time) (protocol.UsageHistory, erro
 				CachedInputTokens: cachedTok,
 				OutputTokens:      outTok,
 				CostUSD:           costUSD,
+				CostUnknown:       costUnknown,
 			})
 		}
 	}
