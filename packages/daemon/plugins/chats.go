@@ -158,7 +158,9 @@ func (m *Manager) chatMessageOf(pluginID string, raw json.RawMessage) (chatapp.M
 		Text:    strings.TrimSpace(in.Text),
 	}
 	if in.Group {
-		out.Place = in.Chat.Name
+		if out.Place = in.Chat.Name; out.Place == "" {
+			out.Place = "a group"
+		}
 	} else if out.From.Name == "" {
 		out.From.Name = in.Chat.Name
 	}

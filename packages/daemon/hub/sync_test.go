@@ -410,7 +410,7 @@ func TestSyncWithLinks(t *testing.T) {
 	if got, want := readTree(t, dst), map[string]string{"real": "r", "file": "outside", "dir/mine": "m"}; !maps.Equal(got, want) {
 		t.Errorf("target = %v, want %v", got, want)
 	}
-	man, err := NewManager(nil).BuildManifest(src, nil)
+	man, err := NewManager(nil).BuildManifest(src, nil, realpath.Plain)
 	if err != nil {
 		t.Fatal(err)
 	}
