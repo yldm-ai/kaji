@@ -11019,3 +11019,9 @@ overviewQueued:
   message: "{count, plural, one {Queued #} other {Queued #}}"
 overviewShowAll:
   message: "{count, plural, one {# more} other {# more}}"
+phUsageAllComputers:
+  message: "All computers"
+phUsageUnread:
+  message: "Without {computers}, not answering."
+phUsageSignedOut:
+  message: "Not signed in on any computer"

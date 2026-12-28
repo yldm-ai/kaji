@@ -10854,3 +10854,9 @@ overviewQueued:
   message: "{count, plural, other {待機中 #}}"
 overviewShowAll:
   message: "{count, plural, other {ほか # 件}}"
+phUsageAllComputers:
+  message: "すべてのコンピュータ"
+phUsageUnread:
+  message: "{computers}は応答がないため含まれていません。"
+phUsageSignedOut:
+  message: "どのコンピューターでもサインインしていません"

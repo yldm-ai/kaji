@@ -10769,3 +10769,9 @@ overviewQueued:
   message: "{count, plural, other {排队 #}}"
 overviewShowAll:
   message: "{count, plural, other {还有 # 个}}"
+phUsageAllComputers:
+  message: "全部电脑"
+phUsageUnread:
+  message: "不含没有响应的 {computers}。"
+phUsageSignedOut:
+  message: "全部电脑上都未登录"

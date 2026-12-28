@@ -67,6 +67,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}
 		return approot.RunAction(cx, app, id)
 	}
+	phone.ProvideSheets(cx)
 	// A tablet keeps the dialogs, for which it has the room.
 	var sheets *formdata.Sheets
 	if core.Untracked(cx, cx.Env().Idiom) != core.IdiomTablet {

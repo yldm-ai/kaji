@@ -1000,6 +1000,7 @@ var Parameters = map[string][]string{
 	"OverviewRunningCount":              {"count"},
 	"OverviewQueued":                    {"count"},
 	"OverviewShowAll":                   {"count"},
+	"PhUsageUnread":                     {"computers"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -1834,6 +1835,7 @@ type Translation struct {
 	OverviewRunningCount              func(count int) string
 	OverviewQueued                    func(count int) string
 	OverviewShowAll                   func(count int) string
+	PhUsageUnread                     func(computers string) string
 }
 
 var supplyMu sync.Mutex
@@ -6391,6 +6393,8 @@ const (
 	textOverviewOther
 	textOverviewAllTasks
 	textOverviewBack
+	textPhUsageAllComputers
+	textPhUsageSignedOut
 	numTexts
 )
 
@@ -10946,6 +10950,8 @@ var keyOfText = [numTexts]string{
 	"overviewOther",
 	"overviewAllTasks",
 	"overviewBack",
+	"phUsageAllComputers",
+	"phUsageSignedOut",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -15499,6 +15505,8 @@ Machines
 Other
 All tasks
 Back to the overview
+All computers
+Not signed in on any computer
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -20052,6 +20060,8 @@ CI チェックが失敗しました
 その他
 すべてのタスク
 概要に戻る
+すべてのコンピュータ
+どのコンピューターでもサインインしていません
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -24605,6 +24615,8 @@ CI 检查未通过
 其他
 全部任务
 返回总览
+全部电脑
+全部电脑上都未登录
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -25505,6 +25517,7 @@ func init() {
 		i18n.MessageSpec{Key: "overviewRunningCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "overviewQueued", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "overviewShowAll", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "phUsageUnread", Params: []i18n.Param{{Name: "computers", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -28015,6 +28028,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.OverviewShowAll != nil {
 		s.OverviewShowAll = t.OverviewShowAll
+	}
+	if t.PhUsageUnread != nil {
+		s.PhUsageUnread = t.PhUsageUnread
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -104476,6 +104492,65 @@ func (msgs Messages) OverviewShowAll(count int) string {
 		}
 	}
 }
+
+// PhUsageAllComputers says "All computers"
+// in the language the app shows under cx.
+func PhUsageAllComputers(cx *core.Scope) string { return textFor(cx, textPhUsageAllComputers) }
+
+// PhUsageAllComputers is the package's PhUsageAllComputers in the language of msgs.
+func (msgs Messages) PhUsageAllComputers() string { return msgs.text(textPhUsageAllComputers) }
+
+// PhUsageUnread says "Without {computers}, not answering."
+// in the language the app shows under cx.
+func PhUsageUnread(cx *core.Scope, computers string) string { return For(cx).PhUsageUnread(computers) }
+
+// PhUsageUnread is the package's PhUsageUnread in the language of msgs.
+func (msgs Messages) PhUsageUnread(computers string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhUsageUnread(computers))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phUsageUnread", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhUsageUnread; f != nil {
+					return f(computers)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phUsageUnread", computers); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhUsageUnread; f != nil {
+					return f(computers)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Without " + msgs.arg(computers) + ", not answering."
+		case "ja":
+			return computers + "は応答がないため含まれていません。"
+		case "zh-Hans":
+			return "不含没有响应的 " + computers + "。"
+		}
+	}
+}
+
+// PhUsageSignedOut says "Not signed in on any computer"
+// in the language the app shows under cx.
+func PhUsageSignedOut(cx *core.Scope) string { return textFor(cx, textPhUsageSignedOut) }
+
+// PhUsageSignedOut is the package's PhUsageSignedOut in the language of msgs.
+func (msgs Messages) PhUsageSignedOut() string { return msgs.text(textPhUsageSignedOut) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {
