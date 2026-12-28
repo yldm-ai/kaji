@@ -270,7 +270,7 @@ func (d *Daemon) dispatchWebhook(ep store.WebhookEndpoint, ev protocol.ScheduleR
 			return protocol.WebhookResultIgnored, nil
 		}
 		_, events, isWebhook := protocol.ParseWorkflowWebhookTrigger(wf.Trigger)
-		if !isWebhook {
+		if !isWebhook || wf.Paused {
 			return protocol.WebhookResultIgnored, nil
 		}
 		if !protocol.WebhookEventMatches(events, ev.Event, ev.Action) {
