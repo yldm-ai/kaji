@@ -25,7 +25,9 @@ const (
 	StepEdge core.Points = 50
 	// failedLines is how much of a failed step's output its row shows, and outputChunk how many lines of a long output go into one text.
 	failedLines = 12
-	OutputChunk = 200
+	// writtenLines is how much of a file its step shows while the model writes it.
+	writtenLines = 6
+	OutputChunk  = 200
 )
 
 // stepIcon draws a step: a tool call by its kind, passed ones of a command in green and failed ones in rose.
@@ -137,7 +139,11 @@ func StepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, sub
 	title := func() string { return StepTitle(cx, step()) }
 	kind := core.Untracked(cx, step).Row().Item.Type
 	delta := func() (int, int) {
-		switch d := detail(); d.Type {
+		d := detail()
+		if d.Writing != nil {
+			return d.Writing.Lines, 0
+		}
+		switch d.Type {
 		case protocol.ToolDetailEdit:
 			return chatview.LineDelta(d.OldString, d.NewString)
 		case protocol.ToolDetailWrite:
@@ -192,6 +198,20 @@ func StepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, sub
 		}})
 	}
 	kids = append(kids, reviewdata.ToolPictures(cx, app, func() protocol.TimelineRow { return step().Row() }, core.Style{Padding: core.Edges{Left: StepEdge, Right: phone.Inset, Bottom: 12}}))
+	// While the model writes a file, its last lines are under the step.
+	written := func() string {
+		if w := detail().Writing; w != nil {
+			return strings.TrimSuffix(w.Tail, "\n")
+		}
+		return ""
+	}
+	kids = append(kids, core.Show{When: func() bool { return written() != "" }, Then: func(*core.Scope) core.Node {
+		return core.View{Style: under.Merge(core.Style{Margin: core.Edges{Bottom: 13}}), Children: []core.Node{
+			core.View{TestID: "thread-step-writing", Style: core.Style{Padding: core.Symmetric(10, 12)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: theme.Filled(colors.CodeFill), Children: []core.Node{
+				phone.Label(func() string { return TailLines(written(), writtenLines) }, phone.TypeMono.Merge(core.Style{LineHeight: 20}), colors.Muted, writtenLines),
+			}},
+		}}
+	}})
 	output := func() string { return strings.TrimRight(detail().Output, "\n") }
 	lineCount := func() int { return strings.Count(output(), "\n") + 1 }
 	kids = append(kids, core.Show{When: func() bool { return step().Failed() && output() != "" }, Then: func(cx *core.Scope) core.Node {

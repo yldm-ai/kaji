@@ -40,6 +40,7 @@ type savedControlHost struct {
 	ReportedOffline bool                               `json:"reportedOffline,omitempty"`
 	Stopped         map[string]time.Time               `json:"stopped,omitempty"`
 	Escalated       map[string]time.Time               `json:"escalated,omitempty"`
+	Told            map[string]toldWait                `json:"told,omitempty"`
 	Stalled         map[string]time.Time               `json:"stalled,omitempty"`
 	UnderPressure   bool                               `json:"underPressure,omitempty"`
 	DiskLow         string                             `json:"diskLow,omitempty"`
@@ -81,7 +82,7 @@ func (c *controlCenter) loadState(now time.Time) {
 	if own.ServerID != c.local.serverID {
 		return
 	}
-	c.local.stopped, c.local.stalled = own.Stopped, own.Stalled
+	c.local.stopped, c.local.stalled, c.local.told = own.Stopped, own.Stalled, own.Told
 	c.local.escalated, c.local.underPressure, c.local.diskLow, c.local.severe = own.Escalated, own.UnderPressure, own.DiskLow, own.Severe
 	c.resume = own.Sessions
 }
@@ -98,7 +99,7 @@ func (c *controlCenter) restoreLocked(h *controlHost, serverID string) {
 	}
 	c.stateRev++
 	h.epoch, h.seq, h.load, h.reportedOffline = old.Epoch, old.Sequence, old.Load, old.ReportedOffline
-	h.stopped, h.stalled = old.Stopped, old.Stalled
+	h.stopped, h.stalled, h.told = old.Stopped, old.Stalled, old.Told
 	h.escalated, h.underPressure, h.diskLow, h.severe = old.Escalated, old.UnderPressure, old.DiskLow, old.Severe
 	if old.Sessions != nil {
 		h.sessions = old.Sessions
@@ -128,6 +129,7 @@ func (c *controlCenter) resumeLocalLocked(now time.Time) {
 		c.local.sessions[id] = last
 		c.changedLocked(c.local, s, last, true)
 	}
+	c.resolvedMeanwhileLocked(c.local)
 	c.resume, c.atStart = nil, nil
 	c.stateRev++
 }
@@ -157,7 +159,7 @@ func (c *controlCenter) saveState() {
 	for _, h := range c.hostsLocked() {
 		s := savedControlHost{
 			ServerID: h.serverID, Epoch: h.epoch, Sequence: h.seq, Sessions: h.sessions, Load: h.load,
-			ReportedOffline: h.reportedOffline, Stopped: h.stopped, Escalated: h.escalated, Stalled: h.stalled, UnderPressure: h.underPressure, DiskLow: h.diskLow, Severe: h.severe,
+			ReportedOffline: h.reportedOffline, Stopped: h.stopped, Escalated: h.escalated, Told: h.told, Stalled: h.stalled, UnderPressure: h.underPressure, DiskLow: h.diskLow, Severe: h.severe,
 		}
 		if h == c.local && c.resume != nil {
 			s.Sessions = c.resume

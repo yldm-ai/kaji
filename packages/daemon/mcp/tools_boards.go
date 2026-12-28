@@ -27,6 +27,7 @@ type createBoardCardInput struct {
 	Provider  string `json:"provider,omitempty" jsonschema:"Agent provider for this card; omitted: the board's"`
 	Model     string `json:"model,omitempty" jsonschema:"Model for this card; omitted: the board's"`
 	Mode      string `json:"mode,omitempty" jsonschema:"Session mode for this card; omitted: the board's"`
+	Thinking  string `json:"thinking,omitempty" jsonschema:"Thinking level of the card's model, as list_models names it; omitted: the board's"`
 }
 
 type updateBoardCardInput struct {
@@ -36,6 +37,7 @@ type updateBoardCardInput struct {
 	Provider *string `json:"provider,omitempty" jsonschema:"New provider override; empty uses the board's"`
 	Model    *string `json:"model,omitempty" jsonschema:"New model override; empty uses the board's"`
 	Mode     *string `json:"mode,omitempty" jsonschema:"New mode override; empty uses the board's"`
+	Thinking *string `json:"thinking,omitempty" jsonschema:"New thinking level; empty uses the board's"`
 }
 
 type moveBoardCardInput struct {
@@ -156,7 +158,7 @@ func (s *Server) registerBoardTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		card := protocol.BoardCard{BoardID: b.ID, Title: in.Title, Prompt: in.Prompt, Provider: in.Provider, Model: in.Model, ModeID: mode}
+		card := protocol.BoardCard{BoardID: b.ID, Title: in.Title, Prompt: in.Prompt, Provider: in.Provider, Model: in.Model, ModeID: mode, ThinkingOptionID: strings.TrimSpace(in.Thinking)}
 		if in.Issue == 0 {
 			card, err = bd.UpsertCard(card)
 		} else {
@@ -179,7 +181,7 @@ func (s *Server) registerBoardTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		for dst, src := range map[*string]*string{&card.Title: in.Title, &card.Prompt: in.Prompt, &card.Provider: in.Provider, &card.Model: in.Model, &card.ModeID: in.Mode} {
+		for dst, src := range map[*string]*string{&card.Title: in.Title, &card.Prompt: in.Prompt, &card.Provider: in.Provider, &card.Model: in.Model, &card.ModeID: in.Mode, &card.ThinkingOptionID: in.Thinking} {
 			if src != nil {
 				*dst = strings.TrimSpace(*src)
 			}

@@ -163,6 +163,7 @@ func (c *attentionClearer) leave(session *protocol.SessionSnapshot) string {
 func (s *AppState) initAttention(cx *core.Scope) {
 	s.NotificationPrefsPref = core.NewPersisted(cx, "kaji.notificationPreferences", "", core.PersistOptions{})
 	s.NotificationSound = core.NewPersisted(cx, "kaji.notificationSound", true, core.PersistOptions{})
+	s.NotifyFinishedEvery = core.NewPersisted(cx, "kaji.notify-finished-every", 0, core.PersistOptions{})
 	deviceType := "desktop"
 	switch cx.Env().Idiom() {
 	case core.IdiomPhone, core.IdiomTablet:
@@ -178,6 +179,9 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	s.initAutomationNotices(cx)
 
 	focusedSession := func() string {
+		if id := s.Home.quickOnScreen(); id != "" {
+			return id
+		}
 		if s.ActiveNav.Get() != NavWorkspace {
 			return ""
 		}
@@ -199,7 +203,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	// Report focus and visibility changes at once.
 	cx.Effect(func() {
 		sessionID, terminalID, splitID := focusedSession(), focusedTerminal(), s.presenceSplitSession()
-		visible := cx.Env().Lifecycle() != core.LifecycleBackground
+		visible := cx.Env().Lifecycle() != core.LifecycleBackground || s.Home.quickOnScreen() != ""
 		cx.Untrack(func() {
 			now := time.Now()
 			changed := s.presence.update(sessionID, terminalID, visible, now)
@@ -211,7 +215,7 @@ func (s *AppState) initAttention(cx *core.Scope) {
 	// Bringing a session on screen marks its finish or error as read; requested is true when the user works in the session's composer, which reads a finish that arrived while the session was already on screen (Paseo's clearOnInputFocus).
 	acknowledgeFocusedSession := func(requested bool) {
 		sessionID := focusedSession()
-		visible := cx.Env().Lifecycle() != core.LifecycleBackground
+		visible := cx.Env().Lifecycle() != core.LifecycleBackground || s.Home.quickOnScreen() != ""
 		ready := s.ConnStatus.Get() == "connected"
 		var session *protocol.SessionSnapshot
 		if sessionID != "" {
@@ -233,6 +237,18 @@ func (s *AppState) initAttention(cx *core.Scope) {
 		})
 	}
 	cx.Effect(func() { acknowledgeFocusedSession(false) })
+	// The answer fills the quick task panel, so one that arrives while it shows was read.
+	cx.Effect(func() {
+		ag := s.Session(s.Home.quickOnScreen())
+		if ag == nil || !ag.AttentionRequired || s.ConnStatus.Get() != "connected" {
+			return
+		}
+		cx.Untrack(func() {
+			if id := s.attnClear.start(ag); id != "" {
+				s.clearSessionAttentionAsync(id)
+			}
+		})
+	})
 	if cx.Env().Idiom() == core.IdiomPhone {
 		shown := ""
 		cx.Effect(func() {
@@ -467,7 +483,11 @@ func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 	}
 	s.offerPermissionActions(ev, &n)
 	s.offerReply(ev, &n)
-	s.showNotification(n, nil)
+	if ev.Reason == protocol.AttentionFinished {
+		s.notifyFinished(n)
+		return
+	}
+	s.notifyNow(n)
 }
 
 // handleTerminalAttention shows a terminal's needs-input or finished notification when the daemon picked this client.
@@ -483,16 +503,24 @@ func (s *AppState) handleTerminalAttention(ev protocol.TerminalAttentionEvent) {
 	if ev.Reason == protocol.TerminalAttentionNeedsInput {
 		title = locales.NotifyTitleTerminalNeedsInput(cx)
 	}
-	s.showNotification(core.Notification{
+	n := core.Notification{
 		ID:    protocol.TerminalNotificationID(ev.WorkspaceID, ev.TerminalID),
 		Title: title,
 		Body:  ev.Body,
-	}, nil)
+	}
+	if ev.Reason != protocol.TerminalAttentionNeedsInput {
+		s.notifyFinished(n)
+		return
+	}
+	s.notifyNow(n)
 }
 
 // OpenNotificationTarget routes Studio notices, session IDs, terminal links and automations to their destination, and runs opened once the session or the terminal shows, which may take until the host has listed it.
 func (s *AppState) OpenNotificationTarget(id string, opened func()) {
 	switch {
+	case id == gatheredNotificationID:
+		s.ActiveNav.Set(NavHome)
+		opened()
 	case strings.HasPrefix(id, "studio:"):
 		if pages := s.Shell.Pages; pages != nil {
 			pages.OpenStudioOrders()

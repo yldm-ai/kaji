@@ -375,6 +375,17 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 													return ""
 												}, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}
 											}},
+											core.Show{When: func() bool {
+												run := current().AutoRun
+												return autoRun() && run.PausedUntil == nil && !run.Stopped && run.BudgetUntil != nil
+											}, Then: func(cx *core.Scope) core.Node {
+												return core.Text{TestID: "board-budget", ContentFunc: func() string {
+													if until := current().AutoRun.BudgetUntil; until != nil {
+														return locales.BoardBudgetUntil(cx, until.Local().Format("15:04"))
+													}
+													return ""
+												}, Style: core.Style{FontSize: 12}, StyleFunc: func() core.Style { return core.Style{Color: theme.StatusWarning(cx.Dark())} }}
+											}},
 											core.Show{When: func() bool { return autoRun() && current().AutoRun.PausedUntil == nil && current().AutoRun.Stopped }, Then: func(cx *core.Scope) core.Node {
 												return core.Text{TestID: "board-stopped", ContentFunc: func() string { return locales.BoardStopped(cx) }, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Danger)}
 											}},
@@ -611,7 +622,7 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 					motion.Input{TestID: "board-base-branch", Value: baseBranch.Get, OnChange: baseBranch.Set, LabelFunc: func() string { return locales.BoardBaseBranch(cx) }, PlaceholderFunc: func() string { return locales.BoardBaseBranch(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}},
 				},
 			},
-			boardSessionPickers(cx, app, "board", session, func() string { return "" }),
+			boardSessionPickers(cx, app, "board", session, func() protocol.Board { return protocol.Board{} }),
 			core.Show{
 				When: app.Boards.HasPause,
 				Then: func(cx *core.Scope) core.Node {
@@ -715,24 +726,25 @@ func boardDeleteDialog(cx *core.Scope, app *state.AppState, bd protocol.Board, o
 	}
 }
 
-// boardSession is what the cards of a board, or one card, start their sessions with while it is edited. A card has no thinking level of its own, so its thinking is nil.
+// boardSession is what the cards of a board, or one card, start their sessions with while it is edited.
 type boardSession struct{ provider, model, mode, thinking *core.Signal[string] }
 
-// boardSessionPickers picks a provider and one of its models, modes and thinking levels; empty values fall back to the board's, or the daemon's default provider. inherited is the provider that an empty one stands for, "" for the default.
-func boardSessionPickers(cx *core.Scope, app *state.AppState, idPrefix string, session boardSession, inherited func() string) core.Node {
+// boardSessionPickers picks a provider and one of its models, modes and thinking levels; empty values fall back to the board's, or the daemon's default provider. inherited is the board whose provider and model empty ones stand for, empty itself for the defaults.
+func boardSessionPickers(cx *core.Scope, app *state.AppState, idPrefix string, session boardSession, inherited func() protocol.Board) core.Node {
 	selected := func() protocol.ProviderSnapshotEntry {
-		return app.Boards.CardProvider(session.provider.Get(), inherited())
+		return app.Boards.CardProvider(session.provider.Get(), inherited().Provider)
 	}
 	levels := func() []protocol.AgentSelectOption {
-		if session.thinking == nil {
-			return nil
+		model := session.model.Get()
+		if from := inherited(); model == "" && (session.provider.Get() == "" || session.provider.Get() == from.Provider) {
+			model = from.Model
 		}
-		return state.ThinkingLevels(selected(), session.model.Get())
+		return state.ThinkingLevels(selected(), model)
 	}
 	// What belongs to the provider or model before goes with it.
 	pickModel := func(v string) {
 		session.model.Set(v)
-		if session.thinking != nil && !slices.ContainsFunc(core.Untracked(cx, levels), func(o protocol.AgentSelectOption) bool { return o.ID == session.thinking.GetUntracked() }) {
+		if !slices.ContainsFunc(core.Untracked(cx, levels), func(o protocol.AgentSelectOption) bool { return o.ID == session.thinking.GetUntracked() }) {
 			session.thinking.Set("")
 		}
 	}
@@ -743,9 +755,7 @@ func boardSessionPickers(cx *core.Scope, app *state.AppState, idPrefix string, s
 		if now.Provider == before {
 			return
 		}
-		if session.thinking != nil {
-			session.thinking.Set("")
-		}
+		session.thinking.Set("")
 		pickModel("")
 		if protocol.ResolveSessionMode(now.Modes, session.mode.GetUntracked()) == "" {
 			session.mode.Set("")
@@ -833,12 +843,12 @@ func boardSessionPickers(cx *core.Scope, app *state.AppState, idPrefix string, s
 	}
 }
 
-// BoardCardForm writes a new card or edits one: title, prompt, attached files and an optional provider, model and mode. It stays open until save says that the daemon has the card.
+// BoardCardForm writes a new card or edits one: title, prompt, attached files and an optional provider, model, mode and thinking level. It stays open until save says that the daemon has the card.
 func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard, save func(card protocol.BoardCard, done func(ok bool)), closeForm func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	title := core.NewSignal(cx, card.Title)
 	prompt := core.NewSignal(cx, card.Prompt)
-	session := boardSession{provider: core.NewSignal(cx, card.Provider), model: core.NewSignal(cx, card.Model), mode: core.NewSignal(cx, card.ModeID)}
+	session := boardSession{provider: core.NewSignal(cx, card.Provider), model: core.NewSignal(cx, card.Model), mode: core.NewSignal(cx, card.ModeID), thinking: core.NewSignal(cx, card.ThinkingOptionID)}
 	attachments := core.NewSignalFunc(cx, slices.Clone(card.Attachments), nil)
 	uploading := core.NewSignal(cx, 0)
 	saving := core.NewSignal(cx, false)
@@ -854,7 +864,7 @@ func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 		Children: []core.Node{
 			motion.Input{TestID: "board-card-title", Value: title.Get, OnChange: title.Set, PlaceholderFunc: func() string { return locales.BoardCardTitle(cx) }, LabelFunc: func() string { return locales.BoardCardTitle(cx) }},
 			motion.Input{TestID: "board-card-prompt", Value: prompt.Get, OnChange: prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.BoardCardPrompt(cx) }, LabelFunc: func() string { return locales.BoardCardPrompt(cx) }},
-			boardSessionPickers(cx, app, "board-card", session, func() string { bd, _ := app.Boards.Current(); return bd.Provider }),
+			boardSessionPickers(cx, app, "board-card", session, func() protocol.Board { bd, _ := app.Boards.Current(); return bd }),
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4},
 				Children: []core.Node{
@@ -912,6 +922,7 @@ func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 							next := card
 							next.Title, next.Prompt = title.GetUntracked(), prompt.GetUntracked()
 							next.Provider, next.Model, next.ModeID = session.provider.GetUntracked(), session.model.GetUntracked(), session.mode.GetUntracked()
+							next.ThinkingOptionID = session.thinking.GetUntracked()
 							next.Attachments = attachments.GetUntracked()
 							saving.Set(true)
 							save(next, func(ok bool) {

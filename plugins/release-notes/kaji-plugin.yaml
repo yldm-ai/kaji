@@ -1,0 +1,20 @@
+id: release-notes
+name: Release notes
+version: 1.0.0
+description: Drafts release notes from the commits since the last tag.
+author: Kaji
+commands:
+  - name: release-notes
+    description: Draft release notes since the last tag
+    argsHint: "[version or range]"
+    template: |-
+      Draft release notes for the users of this project.
+
+      Version or range, if one is given: {{args}}
+
+      1. Take the commits since the last tag that is reachable from HEAD, or the range above. Without a tag, ask which commit to start from.
+      2. Read the change itself wherever a commit message does not say what a user notices.
+      3. Leave out what no user notices, such as refactoring, tests and build changes. Name breaking changes first, with what to do about them.
+      4. Write one plain sentence for each change, grouped as this project groups them in its changelog or its earlier releases. Follow their language and tone.
+
+      Show me the draft. Do not change files, tag or publish anything.

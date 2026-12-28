@@ -36,11 +36,8 @@ func newPass8CloudBenchManager(nNodes, nSpans int) (*Manager, *countingSpendStor
 	}
 	pool := protocol.CloudPool{
 		Enabled:      true,
-		Provider:     "aws",
-		Region:       "us-west-2",
-		DefaultType:  "c7g.xlarge",
+		Accounts:     []protocol.CloudPoolAccount{{Provider: "aws", Region: "us-west-2", DefaultType: "c7g.xlarge", DailyCapUSD: 50}},
 		Types:        map[string]float64{"c7g.xlarge": 0.145},
-		DailyCapUSD:  50,
 		HourlyCapUSD: 10,
 		DiskGB:       50,
 	}
@@ -52,7 +49,7 @@ func newPass8CloudBenchManager(nNodes, nSpans int) (*Manager, *countingSpendStor
 		end := start.Add(30 * time.Minute)
 		w.rates = append(w.rates, store.CloudSpend{
 			NodeID:    fmt.Sprintf("n-%03d", i),
-			Provider:  providers[i%len(providers)],
+			Account:   providers[i%len(providers)],
 			Start:     start,
 			End:       end,
 			HourlyUSD: 0.25,
@@ -130,7 +127,7 @@ func TestPass8CloudBudgetBatchParityAndSingleQuery(t *testing.T) {
 		t.Fatalf("Status() issued %d ListCloudSpend calls, want 1", calls)
 	}
 
-	// Verify Budgets() issues exactly 1 ListCloudSpend query and matches per-provider budgetStatus.
+	// Verify Budgets() issues exactly 1 ListCloudSpend query and matches the budget of each account.
 	cs.spendCalls.Store(0)
 	got := m.Budgets(now)
 	if calls := cs.spendCalls.Load(); calls != 1 {
@@ -143,10 +140,14 @@ func TestPass8CloudBudgetBatchParityAndSingleQuery(t *testing.T) {
 	cfg := m.o.Config()
 	for _, e := range catalog {
 		m.mu.Lock()
-		want := m.budgetStatus(e.ID, cfg[e.ID], now)
+		all, err := m.budgetsLocked(m.o.Pool(), now)
 		m.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := budgetToStatus(all.of(e.ID), cfg[e.ID])
 		gb := gotByProv[e.ID]
-		active := want != nil && (want.SpentUSD > 0 || want.ReservedUSD > 0 || want.Uncounted > 0)
+		active := want.SpentUSD > 0 || want.ReservedUSD > 0 || want.Uncounted > 0
 		if !active {
 			if gb != nil {
 				t.Fatalf("provider %s unexpected budget %+v", e.ID, gb)

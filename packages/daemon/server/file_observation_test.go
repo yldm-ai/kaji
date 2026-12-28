@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/text/unicode/norm"
 )
 
 func runGitCmd(t *testing.T, dir string, args ...string) {
@@ -483,4 +485,34 @@ func TestWorkspaceWatcherObservesAFolderThatIsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.waitFor(t, tree, func(st protocol.CheckoutStatus) bool { return st.Dirty })
+}
+
+// A folder whose name has its accents as characters of their own is not watched when Git ignores it.
+func TestWatcherLeavesOutAnIgnoredFolderWithMarksApart(t *testing.T) {
+	repo := initRepo(t)
+	runGitCmd(t, repo, "config", "core.precomposeunicode", "true")
+	hidden := filepath.Join(repo, norm.NFD.String("ごみ"))
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte(norm.NFC.String("ごみ")+"/\n"+norm.NFD.String("ごみ")+"/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(hidden, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hidden, "a.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w, err := newWorkspaceWatcher(git.NewService(), func(string, protocol.CheckoutStatus) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Watch(repo)
+	waitForCanary(t, w, repo)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for dir := range w.roots[repo].dirs {
+		if strings.HasPrefix(norm.NFC.String(dir), norm.NFC.String(hidden)) {
+			t.Errorf("the ignored folder %+q is watched", filepath.Base(dir))
+		}
+	}
 }

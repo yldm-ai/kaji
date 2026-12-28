@@ -110,6 +110,8 @@ func literalTitle(title string) func(locales.Messages) string {
 var SettingsIndex = []SettingEntry{
 	{"general.language", SettingsGeneral, locales.Messages.Language, []string{"locale", "english", "chinese", "japanese"}},
 	{"general.translate-replies", SettingsGeneral, locales.Messages.SettingsTranslateReplies, []string{"language", "translation", "translate", "automatic"}},
+	{"general.translate-into", SettingsGeneral, locales.Messages.SettingsTranslateInto, []string{"language", "translation", "translate"}},
+	{"general.translate-both", SettingsGeneral, locales.Messages.SettingsTranslateBoth, []string{"language", "translation", "translate", "original", "bilingual"}},
 	{"general.enter-to-send", SettingsGeneral, locales.Messages.SettingsEnterToSend, []string{"return", "newline", "composer"}},
 	{"general.browser-search", SettingsGeneral, locales.Messages.SettingsBrowserSearch, []string{"browser", "address bar", "google", "bing", "duckduckgo", "brave", "baidu"}},
 	{"general.launch-at-login", SettingsGeneral, locales.Messages.SettingsLaunchAtLogin, []string{"login item", "startup", "autostart", "boot"}},
@@ -129,6 +131,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.crash-reports", SettingsGeneral, locales.Messages.SettingsCrashReports, []string{"privacy", "sentry", "errors", "telemetry"}},
 
 	{"appearance.theme", SettingsAppearance, locales.Messages.SettingsTheme, []string{"dark", "light", "theme"}},
+	{"appearance.dock", SettingsAppearance, locales.Messages.SettingsShowInDock, []string{"dock", "menu bar", "tray", "hide", "icon", "app switcher"}},
 	{"appearance.plugin-theme", SettingsAppearance, locales.Messages.PluginsColorTheme, []string{"theme", "plugin"}},
 	{"appearance.interface-size", SettingsAppearance, locales.Messages.SettingsInterfaceSize, []string{"font", "zoom", "size"}},
 	{"appearance.code-size", SettingsAppearance, locales.Messages.SettingsCodeSize, []string{"font", "editor", "size"}},
@@ -162,6 +165,7 @@ var SettingsIndex = []SettingEntry{
 	{"notifications.event-session-permission", SettingsNotifications, locales.Messages.NotifyTitleSessionPermission, []string{"notify", "approval", "permission"}},
 	{"notifications.event-session-error", SettingsNotifications, locales.Messages.NotifySessionErrorLabel, []string{"notify", "error", "failed"}},
 	{"notifications.event-session-finished", SettingsNotifications, locales.Messages.NotifyTitleSessionFinished, []string{"notify", "done", "finished"}},
+	{"notifications.finished-every", SettingsNotifications, locales.Messages.NotifyFinishedEvery, []string{"notify", "bundle", "interval", "quiet", "digest"}},
 	{"notifications.event-terminal-needs-input", SettingsNotifications, locales.Messages.NotifyTitleTerminalNeedsInput, []string{"notify", "terminal"}},
 	{"notifications.event-terminal-finished", SettingsNotifications, locales.Messages.NotifyTitleTerminalFinished, []string{"notify", "terminal"}},
 	{"notifications.muted-urgent", SettingsNotifications, locales.Messages.NotifyMutedUrgent, []string{"mute", "urgent"}},
@@ -171,6 +175,7 @@ var SettingsIndex = []SettingEntry{
 	{"voice.assistant", SettingsVoice, locales.Messages.VoiceAssistantToggle, []string{"voice", "assistant", "session"}},
 	{"voice.stt-endpoint", SettingsVoice, locales.Messages.VoiceSTTEndpoint, []string{"openai", "whisper", "transcription"}},
 	{"voice.tts-endpoint", SettingsVoice, locales.Messages.VoiceTTSEndpoint, []string{"openai", "speech"}},
+	{"voice.key", SettingsVoice, locales.Messages.KajiAgentServiceKey, []string{"openai", "whisper", "speech", "secret"}},
 	{"voice.name", SettingsVoice, locales.Messages.SettingsVoice, []string{"alloy", "nova", "tts"}},
 	{"voice.language", SettingsVoice, locales.Messages.VoiceLanguage, []string{"speech", "language"}},
 	{"voice.assistant-provider", SettingsVoice, locales.Messages.VoiceAssistantProvider, []string{"voice", "provider"}},
@@ -180,6 +185,7 @@ var SettingsIndex = []SettingEntry{
 	{"limits.turn-time", SettingsModels, locales.Messages.SettingsLimitsTurnTime, []string{"turn limit", "timeout", "minutes"}},
 	{"limits.turn-cost", SettingsModels, locales.Messages.SettingsLimitsTurnCost, []string{"turn limit", "cost", "budget"}},
 	{"limits.session-cost", SettingsModels, locales.Messages.SettingsLimitsSessionCost, []string{"cost", "cap", "budget"}},
+	{"limits.automation-day", SettingsModels, locales.Messages.SettingsLimitsAutomationDay, []string{"cost", "budget", "daily", "schedule", "bot", "board"}},
 	{"limits.subagent-turns", SettingsModels, locales.Messages.SettingsLimitsChildTurns, []string{"subagent", "budget", "turns"}},
 	{"limits.subagent-tokens", SettingsModels, locales.Messages.SettingsLimitsChildTokens, []string{"subagent", "budget", "tokens"}},
 	{"limits.subagent-cost", SettingsModels, locales.Messages.SettingsLimitsChildCost, []string{"subagent", "budget", "cost"}},
@@ -212,6 +218,7 @@ var SettingsIndex = []SettingEntry{
 	{"session-tools.group-" + protocol.KajiToolGroupBrowser, SettingsSessionTools, locales.Messages.SettingsToolGroupBrowser, []string{"mcp", "browser"}},
 	{"session-tools.group-" + protocol.KajiToolGroupComputer, SettingsSessionTools, locales.Messages.SettingsToolGroupComputer, []string{"mcp", "computer use", "screenshot", "mouse"}},
 	{"session-tools.group-" + protocol.KajiToolGroupVisuals, SettingsSessionTools, locales.Messages.SettingsToolGroupVisuals, []string{"mcp", "charts", "diagrams"}},
+	{"session-tools.pictures", SettingsSessionTools, locales.Messages.SettingsPicturesService, []string{"mcp", "pictures", "images", "image generation", "openai"}},
 
 	{"bots.enabled", SettingsBots, locales.Messages.BotsSettingsEnable, []string{"bots", "orca", "teammates"}},
 	{"bots.primary", SettingsBots, locales.Messages.BotsSettingsPrimaryBot, []string{"bots", "primary", "main", "chief", "orchestrator"}},
@@ -279,6 +286,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.running-work", SettingsDaemon, locales.Messages.DaemonRunningWork, []string{"daemon", "update", "busy"}},
 	{"daemon.update-restarts", SettingsDaemon, locales.Messages.DaemonUpdateRestartsPerDay, []string{"daemon", "update", "restart"}},
 	{"daemon.proxy", SettingsDaemon, locales.Messages.SettingsProxy, []string{"proxy", "network", "http", "https", "socks", "vpn", "firewall"}},
+	{"daemon.certificates", SettingsDaemon, locales.Messages.SettingsCertificates, []string{"certificate", "ca", "tls", "ssl", "pem", "proxy", "network"}},
 	{"daemon.agent-idle", SettingsDaemon, locales.Messages.SettingsAgentIdle, []string{"idle", "memory", "process", "claude code", "timeout"}},
 	{"daemon.resource-warnings", SettingsDaemon, locales.Messages.SettingsHostPressure, []string{"memory", "disk", "cpu"}},
 	{"daemon.placement", SettingsDaemon, locales.Messages.SettingsPlacementAccept, []string{"automatic", "load", "balance", "tasks"}},
@@ -294,6 +302,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.diagnostics", SettingsDaemon, locales.Messages.DiagnosticsTitle, []string{"diagnostics", "debug"}},
 
 	{"plugins.install", SettingsPlugins, locales.Messages.SettingsPluginInstall, []string{"plugin", "npm", "git"}},
+	{"plugins.directory", SettingsPlugins, locales.Messages.PluginsFind, []string{"plugin", "directory", "catalog", "store", "marketplace"}},
 	{"plugins.enabled", SettingsPlugins, locales.Messages.PluginsGlobalTitle, []string{"plugin", "hooks"}},
 
 	{"about.version", SettingsAbout, locales.Messages.SettingsVersion, []string{"version", "build"}},
@@ -325,6 +334,10 @@ func (s *AppState) HasSetting(id string) bool {
 		return s.Cloudflare != nil
 	case "general.crash-reports":
 		return errtrack.Supported
+	case "appearance.dock":
+		return s.Scope.Env().Desktop() && s.Scope.Env().OS() == core.OSMacOS
+	case "notifications.finished-every":
+		return s.GathersFinished()
 	case "notifications.live-activity", "notifications.live-approvals":
 		return s.Live != nil && s.Live.Supported
 	}

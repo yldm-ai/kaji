@@ -189,7 +189,7 @@ func newBoardAddCmd() *cobra.Command {
 					return err
 				}
 				card.Provider = strings.ToLower(strings.TrimSpace(card.Provider))
-				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: card.Model, Mode: card.ModeID}, card.Provider, b.Provider); err != nil {
+				if err := checkBoardChoice(ctx, cl, b.ProjectID, cmdutil.ProviderChoice{Model: card.Model, Mode: card.ModeID, Thinking: card.ThinkingOptionID, CurrentModel: protocol.BoardCardSessionConfig(b, card, "").Model}, card.Provider, b.Provider); err != nil {
 					return err
 				}
 				card.BoardID = b.ID
@@ -213,6 +213,7 @@ func newBoardAddCmd() *cobra.Command {
 	f.StringVar(&card.Provider, "provider", "", "Agent provider for this card (default: the board's)")
 	f.StringVar(&card.Model, "model", "", "Model for this card (default: the board's)")
 	f.StringVar(&card.ModeID, "mode", "", "Session mode for this card (default: the board's)")
+	f.StringVar(&card.ThinkingOptionID, "thinking", "", "Thinking level for this card (default: the board's)")
 	attach.Bind(f)
 	return cmd
 }
@@ -393,6 +394,9 @@ func boardAutoRunLabel(b protocol.Board) string {
 	}
 	if b.AutoRun.Stopped {
 		return label + ", stopped after two failures"
+	}
+	if until := b.AutoRun.BudgetUntil; until != nil {
+		return label + ", budget of the day used up, goes on at " + until.Local().Format("15:04")
 	}
 	if b.AutoRun.Pause != "" {
 		return label + ", paused " + b.AutoRun.Pause

@@ -763,7 +763,7 @@ func phoneRowEnd(cx *core.Scope, app *state.AppState, item func() protocol.Works
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Margin: core.Edges{Left: 8}, FlexShrink: core.NoShrink}, Children: []core.Node{
 		icon(func() bool { return app.Shell.SidebarShowSource.Get() && provenance() != protocol.ProvenanceUser }, func() *core.SVG { return sidebar.ProvenanceIcon(provenance())() }),
-		icon(func() bool { return item().IsMuted(time.Now()) }, lucide.BellOff),
+		icon(shellkit.WorkspaceMuted(cx, item), lucide.BellOff),
 		icon(func() bool { st := item().CheckoutStatus; return st != nil && st.Unmerged > 0 && !item().Archived }, lucide.GitMerge),
 		count("+", func(st *protocol.CheckoutStatus) int { return st.Additions }, colors.AddText),
 		count("−", func(st *protocol.CheckoutStatus) int { return st.Deletions }, colors.DelText),
@@ -999,7 +999,7 @@ func phoneHintShown(app *state.AppState) bool {
 // phoneNotices are what the computer has to say over the list: it runs short of memory, disk or CPU, its daemon has an update pending, or the list can be grouped by project as it was.
 func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
-		core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return mobilepages.PhonePressure(cx, app) }},
+		core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return mobilepages.PhonePressureLine(cx, app) }},
 		core.Show{When: func() bool { return sidebar.UpdateShown(app) }, Then: func(cx *core.Scope) core.Node { return phoneUpdate(cx, app) }},
 		core.Show{When: func() bool { return phoneHintShown(app) }, Then: func(cx *core.Scope) core.Node {
 			sh := app.Shell

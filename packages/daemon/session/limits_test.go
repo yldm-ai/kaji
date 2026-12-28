@@ -260,8 +260,11 @@ func TestCostLimitsSkipProviderWithoutCost(t *testing.T) {
 		waitTurnFinished(t, mgr, ag.ID)
 	}
 	snap, _ := mgr.Get(ag.ID)
-	if snap.Status != protocol.SessionStatusIdle || snap.Limits != nil || len(snap.QueuedMessages) != 0 {
+	if snap.Status != protocol.SessionStatusIdle || snap.Limits == nil || !snap.Limits.CostUnknown || snap.Limits.Stop != nil || len(snap.QueuedMessages) != 0 {
 		t.Fatalf("status = %s, limits = %+v, queued = %d", snap.Status, snap.Limits, len(snap.QueuedMessages))
+	}
+	if told := costUnknownRows(t, mgr, ag.ID); len(told) != 1 || told[0] != protocol.ErrorCodeCostUnreported+" " {
+		t.Fatalf("the user was told %q, want once that the limits do not hold", told)
 	}
 }
 
@@ -332,7 +335,7 @@ func TestRaisingTurnLimitContinuesStoppedTurn(t *testing.T) {
 	prov := &turnLimitProvider{}
 	mgr := newLimitTestManager(t, prov, protocol.DaemonConfig{TurnMaxMinutes: 1})
 	ag := createLimitSession(t, mgr, protocol.CreateSessionRequest{})
-	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hang"})
+	send(t, mgr, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hang", TurnStallMinutes: new(300)})
 	waitTurnFinished(t, mgr, ag.ID)
 	snap, _ := mgr.Get(ag.ID)
 	stop := snap.Limits.Stop
@@ -350,6 +353,9 @@ func TestRaisingTurnLimitContinuesStoppedTurn(t *testing.T) {
 	snap, _ = mgr.Get(ag.ID)
 	if prov.lastPrompt() != limitContinuePrompt || snap.Status != protocol.SessionStatusIdle || snap.Limits.TurnMinutes(protocol.DaemonConfig{}) != 30 {
 		t.Fatalf("last prompt %q, status %s, limits %+v", prov.lastPrompt(), snap.Status, snap.Limits)
+	}
+	if snap.TurnStallMinutes == nil || *snap.TurnStallMinutes != 300 {
+		t.Errorf("the continued turn may stay silent for %v minutes, want 300", snap.TurnStallMinutes)
 	}
 }
 

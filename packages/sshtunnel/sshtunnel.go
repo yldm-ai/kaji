@@ -24,6 +24,15 @@ type Target struct {
 	// IdentityFile and KnownHostsFile are absolute paths on the machine that runs ssh. A host with both, such as a cloud node, is reached with exactly that key and must present a host key listed there; the user's own keys and known hosts play no part.
 	IdentityFile   string
 	KnownHostsFile string
+	// refuseNewKeys is set by AskingFirst.
+	refuseNewKeys bool
+}
+
+// HostKey is a key with which a host identifies itself, as ssh describes it.
+type HostKey struct {
+	Host        string
+	Type        string
+	Fingerprint string
 }
 
 // validateKeyPath accepts a path that ssh reads back unchanged from a quoted option: ssh expands % and $ in it, and a quote ends it.
@@ -90,10 +99,10 @@ func (t Target) Normalize() (Target, error) {
 	return t, nil
 }
 
-// connectOptions are the ssh options every connection to a host shares: non-interactive, trust-on-first-use host keys (a changed key still fails hard), no forwardings of the user's own. As nobody can answer ssh's question about an unknown key, ssh would refuse a new host without accept-new. A target with its own known hosts file is never trusted on first use.
+// connectOptions are the ssh options every connection to a host shares: non-interactive, trust-on-first-use host keys (a changed key still fails hard), no forwardings of the user's own. As nobody can answer ssh's question about an unknown key, ssh would refuse a new host without accept-new. A target with its own known hosts file is never trusted on first use, nor is one of AskingFirst.
 func (t Target) connectOptions(timeoutSeconds string) []string {
 	hostKeys := "accept-new"
-	if t.KnownHostsFile != "" {
+	if t.KnownHostsFile != "" || t.refuseNewKeys {
 		hostKeys = "yes"
 	}
 	opts := []string{

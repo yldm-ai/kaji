@@ -64,6 +64,9 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	if row.Item.Retry != nil {
 		return turnRetryNotice(cx, app, row)
 	}
+	if CostUnknown(row.Item) {
+		return costUnknownNotice(cx, app, row.Item)
+	}
 	if s := row.Item.SubagentStop(); s != nil {
 		return remoteStopRow(cx, *s)
 	}
@@ -293,6 +296,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 							Children: []core.Node{
+								toolWritingCount(cx, itemFn),
 								theme.ToolStatusMark(cx, func() protocol.TimelineItem { return itemFn().Item }),
 								core.Show{
 									When: func() bool { return subagentID() != "" },
@@ -325,6 +329,7 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 						},
 					},
 				},
+				toolWriting(cx, app, itemFn),
 				reviewdata.ToolPictures(cx, app, itemFn, core.Style{Padding: core.Edges{Left: 10, Right: 10, Bottom: 10}}),
 				motion.Reveal{
 					When: expanded,

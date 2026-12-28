@@ -242,6 +242,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgPushListReq,
 		protocol.MsgPushTestReq,
 		protocol.MsgSpeechStatusReq,
+		protocol.MsgSpeechVoicesReq,
+		protocol.MsgSpeechKeySetReq,
 		protocol.MsgSpeechTranscribeReq,
 		protocol.MsgSpeechSynthesizeReq,
 		protocol.MsgBrowserResultReq,
@@ -567,6 +569,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgPluginLogsReq,
 		protocol.MsgPluginReloadReq,
+		protocol.MsgPluginCatalogReq,
 		protocol.MsgPluginSourceInstallReq,
 		protocol.MsgPluginUpdatePreviewReq,
 		protocol.MsgPluginUpdateApplyReq,
@@ -660,12 +663,13 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgHostReserveReq,
 		protocol.MsgPlacementSetReq,
 	)
-	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handleSwarmRPC(c, sm)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSwarmRPC(ctx, c, sm)
 	},
 		protocol.MsgSwarmStatusReq,
 		protocol.MsgSwarmEventsReq,
 		protocol.MsgSwarmEndReq,
+		protocol.MsgSwarmMessageReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleCloudRPC(ctx, c, sm)

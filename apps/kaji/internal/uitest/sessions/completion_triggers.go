@@ -71,6 +71,14 @@ func startCompletionTriggersApp(t *testing.T) (*nsgotest.App, *state.AppState, s
 	if err := os.WriteFile(filepath.Join(deep, "handler.go"), []byte("package web\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	shop := filepath.Join(dir+"-more", "storefront")
+	if err := os.MkdirAll(shop, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir + "-more") })
+	if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Name: "storefront", Path: shop}); err != nil {
+		t.Fatal(err)
+	}
 	workspace := func(title, provider, model string) string {
 		t.Helper()
 		res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: dir, Title: title, InitialSession: &protocol.SessionConfig{Provider: provider, Model: model, Mode: "default", Title: title + " session"}})
@@ -217,6 +225,33 @@ func CompletionTriggers(t *testing.T) {
 	// A chip runs its prompt in the session on screen.
 	app.Press("id:empty-chat-prompt-make-release")
 	app.WaitFor("text:Prepare the release notes and tag. >> nth=0", 5*time.Second)
+
+	// 4. "@" also lists other projects and the messages of this conversation, which are attached instead of written.
+	app.Type("id:session-composer", "@store")
+	app.WaitFor("id:session-composer-suggestions >> text:@storefront", 5*time.Second)
+	app.Settle()
+	app.Screenshot("completion/after-project")
+	app.Press("id:session-composer-suggestions >> text:@storefront")
+	app.WaitForGone("id:session-composer-suggestions", 3*time.Second)
+	app.Type("id:session-composer", "@release")
+	app.WaitFor("id:session-composer-suggestions >> text:Prepare the release notes and tag.", 5*time.Second)
+	app.Settle()
+	app.Screenshot("completion/after-message")
+	app.Press("id:session-composer-suggestions >> text:Prepare the release notes and tag.")
+	app.WaitForGone("id:session-composer-suggestions", 3*time.Second)
+	var names atomic.Value
+	app.Post(func() {
+		var out []string
+		for _, a := range st.PendingAttachments.GetUntracked() {
+			out = append(out, a.Name)
+		}
+		names.Store(out)
+	})
+	app.Settle()
+	if got, _ := names.Load().([]string); !slices.Equal(got, []string{"@storefront", "“Prepare the release notes and tag.”"}) {
+		t.Fatalf("attached %q", got)
+	}
+	app.Screenshot("completion/after-mentions")
 }
 
 // CompletionForgeTrigger covers "#" in the composer: it lists the forge's open issues and change requests by number or title, and choosing one attaches it to the prompt instead of inserting text.

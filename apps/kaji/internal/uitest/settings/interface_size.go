@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
@@ -138,6 +139,9 @@ func InterfaceSizePhone(t *testing.T) {
 		app.WaitFor("id:settings-page-appearance", 3*time.Second)
 		app.Settle()
 	}
+	// The terminal profiles below come from the host. Its notice is part of the layout until they are read.
+	app.WaitFor("id:settings-terminal-profiles", 10*time.Second)
+	app.WaitForGone("id:settings-host-notice", 10*time.Second)
 	app.ScrollIntoView("id:settings-interface-size")
 	app.Settle()
 	system, layout := label().TextStyle.Font.Size, app.Dump()
@@ -148,5 +152,58 @@ func InterfaceSizePhone(t *testing.T) {
 	textShows(t, app, "a phone's text at 14 points", label, system)
 	if got := app.Dump(); fixture.Headless() && got != layout {
 		t.Errorf("14 points do not bring the layout back:\n%s\nwant\n%s", got, layout)
+	}
+}
+
+// TextSizeKeys makes texts larger and smaller by key, up to the last size, and goes back to the default sizes from the command center.
+func TextSizeKeys(t *testing.T) {
+	d := fixture.StartTestDaemon(t)
+	var st *state.AppState
+	app := nsgotest.StartApp(t, func(root *core.Scope) {
+		root.SetMainView(func(cx *core.Scope) core.Node {
+			r := desktop.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+			st = r.(desktop.Root).App
+			return r
+		})
+	}, nsgotest.Size(1280, 820), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}), fixture.EnglishStorage(nil))
+	app.WaitFor("id:home-surface", 10*time.Second)
+	const label = "id:settings-item-appearance.code-size >> text:Code size"
+	fixture.OpenSettingsSection(app, state.SettingsAppearance)
+	app.WaitFor(label, 3*time.Second)
+	text := func() *nsgotest.View { return app.Find(label) }
+	written := text().TextStyle.Font.Size
+	sizes := func(when string, wantText, wantCode int) {
+		t.Helper()
+		app.Settle()
+		textShows(t, app, when, text, written*core.Points(wantText)/14)
+		if got := fixture.ReadState(app, func() [2]int { return [2]int{st.InterfaceSize.Get(), st.CodeSize.Get()} }); got != [2]int{wantText, wantCode} {
+			t.Fatalf("%s: interface and code size are %v, want %d and %d", when, got, wantText, wantCode)
+		}
+	}
+	sizes("at the start", 14, 13)
+	app.Key("mod+=")
+	sizes("one step larger", 15, 14)
+	app.Key("mod+-")
+	app.Key("mod+-")
+	sizes("one step smaller than at the start", 13, 12)
+	for range 8 {
+		app.Key("mod+=")
+	}
+	sizes("at the last step", 20, 20)
+	app.Screenshot("text-size-keys/settings-20")
+	fixture.LeaveSettings(app)
+	app.WaitFor("id:home-surface", 3*time.Second)
+	fixture.ExpireToasts(app)
+	app.Settle()
+	app.Screenshot("text-size-keys/home-20")
+	app.Key("mod+k")
+	app.WaitFor("id:command-center-palette", 3*time.Second)
+	app.Type("id:command-center-palette >> role:textbox", "default text")
+	app.WaitFor("id:command-center-palette >> text:Default text size", 3*time.Second)
+	app.Key("enter")
+	app.WaitForGone("id:command-center-palette", 3*time.Second)
+	app.Settle()
+	if got := fixture.ReadState(app, func() [2]int { return [2]int{st.InterfaceSize.Get(), st.CodeSize.Get()} }); got != [2]int{14, 13} {
+		t.Fatalf("the default sizes are %v", got)
 	}
 }

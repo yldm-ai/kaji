@@ -57,6 +57,8 @@ type TurnRequest struct {
 	ReadOnly bool
 	// IdleRelease is how long a harness process that outlives its turns stays without work; 0 means protocol.DefaultAgentIdleMinutes, and a negative one keeps it.
 	IdleRelease time.Duration
+	// CostSoFar is where the session's cost counter stands in USD. A provider that knows only what a turn costs adds that to it, as SessionUsage.TotalCostUSD goes on over turns.
+	CostSoFar float64
 }
 
 // heldMode is the mode for a harness that has one for reading only.
@@ -116,7 +118,7 @@ type TurnResult struct {
 	Persistence *protocol.SessionPersistenceHandle
 	Usage       *protocol.SessionUsage
 	LastText    string
-	// Model names the model that answered, for a provider whose model is not chosen in Kaji. It is empty when the agent's own model did.
+	// Model names the model that answered, for a provider whose model is not always chosen in Kaji. It is empty when the agent's own model did.
 	Model string
 	// Compaction carries the context window tokens before and after that a provider reported for a compaction; only Compact sets it.
 	Compaction *protocol.CompactionDetail
@@ -160,6 +162,10 @@ type Registry struct {
 	// ctx bounds background catalog probes; Close cancels it when the registry is replaced or the daemon stops.
 	ctx    context.Context
 	cancel context.CancelFunc
+	// asking bounds the questions for a quota, which go on when the registry is replaced; Close cancels it and waits for asks. mu keeps a question from starting after that.
+	asking   context.Context
+	stopAsks context.CancelFunc
+	asks     sync.WaitGroup
 
 	snapCacheMu sync.RWMutex
 	snapCache   *registrySnapCache
@@ -341,6 +347,7 @@ func NewRegistryWithSessions(cfg protocol.DaemonConfig, home string, host Sessio
 		versionCache: make(map[string]string),
 	}
 	r.ctx, r.cancel = context.WithCancel(context.Background())
+	r.asking, r.stopAsks = context.WithCancel(context.Background())
 	r.shimDir, r.shimErr = everyAPIShims(home)
 	for _, kind := range builtinKinds {
 		conf := cfg.Providers[kind]
@@ -438,7 +445,7 @@ type helperStopper interface {
 // registryProbeStopTimeout bounds how long Close waits for canceled catalog probes to stop their processes.
 const registryProbeStopTimeout = 5 * time.Second
 
-// Close shuts the registry down with the daemon: it cancels background catalog probes, waits for them to stop their processes, and kills every helper process its providers keep, so none outlives the daemon.
+// Close shuts the registry down with the daemon: it cancels background catalog probes and questions for a quota, waits for them to stop their processes, and kills every helper process its providers keep, so none outlives the daemon.
 func (r *Registry) Close() {
 	r.shutdown(true)
 }
@@ -459,6 +466,17 @@ func (r *Registry) shutdown(force bool) {
 	}
 	r.mu.RUnlock()
 	var refreshes []chan struct{}
+	if force && r.stopAsks != nil {
+		r.mu.Lock()
+		r.stopAsks()
+		r.mu.Unlock()
+		answered := make(chan struct{})
+		go func() {
+			r.asks.Wait()
+			close(answered)
+		}()
+		refreshes = append(refreshes, answered)
+	}
 	for _, p := range provs {
 		if pp, ok := p.(*profileProvider); ok {
 			if done := pp.pendingRefresh(); done != nil {

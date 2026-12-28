@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -226,14 +227,18 @@ func (s *AppState) automationsWaiting() int {
 	return n
 }
 
-// handleAutomationAttention shows the OS notification of a schedule or a workflow the daemon picked this client for, when the user's preferences take it.
+// handleAutomationAttention shows the OS notification of a schedule, a workflow or the budget of the day the daemon picked this client for, when the user's preferences take it.
 func (s *AppState) handleAutomationAttention(ev protocol.AutomationAttentionEvent) {
 	if !ev.ShouldNotify || !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "automation", Reason: ev.Reason}) {
 		return
 	}
 	title := locales.NotifyTitleAutomationFailed(s.Scope)
-	if ev.Reason == protocol.AttentionPermission {
+	switch {
+	case ev.Reason == protocol.AttentionPermission:
 		title = locales.NotifyTitleAutomationApproval(s.Scope)
+	case ev.Kind == protocol.AutomationBudget && ev.Spend != nil:
+		title = locales.NotifyTitleAutomationBudget(s.Scope)
+		ev.Body = locales.NotifyBodyAutomationBudget(s.Scope, fmt.Sprintf("$%.2f", ev.Spend.SpentUSD), fmt.Sprintf("$%.2f", ev.Spend.LimitUSD))
 	}
 	if name := strings.TrimSpace(ev.Name); name != "" {
 		title += " · " + name

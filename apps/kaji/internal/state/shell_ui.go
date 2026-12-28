@@ -114,11 +114,15 @@ type ShellUIState struct {
 	// SidebarShowBranch and SidebarShowSource add a row's branch and where it came from under its title.
 	SidebarShowBranch *core.Persisted[bool]
 	SidebarShowSource *core.Persisted[bool]
+	// LastEditor is the external editor a workspace was last opened in (PreferredEditor).
+	LastEditor *core.Persisted[string]
 	// SidebarMigrated records that the list and inbox modes were folded into SidebarGrouping (migrateSidebarModes); SidebarProjectHint offers a list-mode user grouping by project until the user answers it.
 	SidebarMigrated    *core.Persisted[bool]
 	SidebarProjectHint *core.Persisted[bool]
 	CollapsedSections  *core.Persisted[[]string]
-	ThemeVariant       *core.Persisted[string]
+	// ThemeVariant is the color scheme of the dark appearance and LightVariant that of the light one, "" for Kaji's own.
+	ThemeVariant *core.Persisted[string]
+	LightVariant *core.Persisted[string]
 	// ShortcutsRebind counts the requests to bind the app's shortcuts again, ahead of the keys a view that was just shown bound for itself.
 	ShortcutsRebind *core.Signal[int]
 	// QuickTask shows or hides the quick task panel, nil where the app opens none. SystemKeys are the registrations of the ScopeSystem actions that have a key, by action ID.
@@ -155,7 +159,7 @@ type ShellUIState struct {
 	cursorIndex       int
 	SidebarSnoozeMenu *core.Signal[string]
 
-	// Inbox (Cindy task inbox): the PR watches that keep workspaces Working and the workspace whose custom snooze dialog is open.
+	// Inbox (Cindy task inbox): the PR watches that keep workspaces Working, and the workspaces whose custom snooze dialog is open, one ID per line, "" while it is closed.
 	ChangeRequestWatches *core.Signal[[]protocol.ChangeRequestWatch]
 	SnoozeCustomWS       *core.Signal[string]
 	// SendLaterSession is the session whose composer's message gets a custom time in the open dialog, "" while it is closed.
@@ -172,6 +176,8 @@ type ShellUIState struct {
 	FocusAttentionSlot *core.Signal[bool]
 	// FocusComposer is raised when the attention slot hands the keyboard back to the composer (attention.composer); the composer takes focus and lowers it.
 	FocusComposer *core.Signal[bool]
+	// BranchMenuOpen shows the workspace header's list of branches.
+	BranchMenuOpen *core.Signal[bool]
 	// ComposerRooms is the room from the bottom of the window to the top of each composer that stands where the desktop shows its toasts, by chat pane.
 	ComposerRooms *core.Signal[map[string]core.Points]
 	// StepPrompt is raised to go to another prompt of a conversation (chat.prompt.previous and .next); the conversation goes there and clears it.
@@ -245,6 +251,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SidebarNested:             core.NewPersisted(cx, "kaji.sidebarNested", true, core.PersistOptions{}),
 		SidebarShowBranch:         core.NewPersisted(cx, "kaji.sidebarShowBranch", true, core.PersistOptions{}),
 		SidebarShowSource:         core.NewPersisted(cx, "kaji.sidebarShowSource", false, core.PersistOptions{}),
+		LastEditor:                core.NewPersisted(cx, "kaji.lastEditor", "", core.PersistOptions{}),
 		SidebarMigrated:           core.NewPersisted(cx, "kaji.sidebarMigrated", false, core.PersistOptions{}),
 		SidebarProjectHint:        core.NewPersisted(cx, "kaji.sidebarProjectHint", false, core.PersistOptions{}),
 		CollapsedSections:         core.NewPersisted(cx, "kaji.sidebarCollapsed", []string(nil), core.PersistOptions{}),
@@ -253,6 +260,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		HiddenTools:               core.NewPersisted(cx, "kaji.hiddenTools", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
+		LightVariant:              core.NewPersisted(cx, "kaji.lightVariant", "", core.PersistOptions{}),
 		ShortcutsRebind:           core.NewSignal(cx, 0),
 		QuickTask:                 core.NewSignalFunc[func()](cx, nil, nil),
 		WindowPicture:             core.NewSignalFunc[func()](cx, nil, nil),
@@ -276,6 +284,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		GoalDraft:                 core.NewSignal(cx, GoalDraft{}),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
+		BranchMenuOpen:            core.NewSignal(cx, false),
 		ComposerRooms:             core.NewSignalFunc(cx, map[string]core.Points(nil), maps.Equal),
 		StepPrompt:                core.NewSignal(cx, PromptStep{}),
 		DetailOpen:                core.NewSignal(cx, false),
@@ -890,26 +899,10 @@ func (sh *ShellUIState) ToggleFocusMode() {
 	sh.FocusMode.Set(true)
 }
 
-// ThemeChoices are the appearance and dark variant combinations theme.cycle steps through, as Paseo's THEME_OPTIONS order them.
-var ThemeChoices = []struct{ Appearance, Variant string }{
-	{"light", ""}, {"dark", ""}, {"system", ""},
-	{"dark", "zinc"}, {"dark", "midnight"}, {"dark", "claude"}, {"dark", "ghostty"}, {"dark", "pureBlack"},
-}
-
-// CycleTheme moves to the next theme choice (Paseo theme.cycle).
+// CycleTheme goes on from light to dark to the system's choice, each in the colors chosen for it (Paseo theme.cycle).
 func (sh *ShellUIState) CycleTheme() {
-	cur := sh.app.AppearancePref.Get()
-	variant := core.Untracked(sh.app.Scope, sh.ThemeVariant.Get)
-	idx := -1
-	for i, c := range ThemeChoices {
-		if c.Appearance == cur && c.Variant == variant {
-			idx = i
-			break
-		}
-	}
-	next := ThemeChoices[(idx+1)%len(ThemeChoices)]
-	_ = sh.app.AppearancePref.Set(next.Appearance)
-	_ = sh.ThemeVariant.Set(next.Variant)
+	order := []string{"light", "dark", "system"}
+	_ = sh.app.AppearancePref.Set(order[(slices.Index(order, sh.app.AppearancePref.GetUntracked())+1)%len(order)])
 }
 
 // --- Project suggestions & add-project actions ---

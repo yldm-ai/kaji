@@ -1,6 +1,7 @@
 package markup
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -133,6 +134,17 @@ func TestDraw(t *testing.T) {
 	}
 	if texts != 3 {
 		t.Fatalf("%d numbers drawn for 3 notes", texts)
+	}
+}
+
+// A cover takes whole pixels in one color that lets nothing through, whichever way it was drawn.
+func TestCoverHides(t *testing.T) {
+	var d core.Drawing
+	Draw(&d, []Mark{Begin(Cover, core.Point{X: 40.5, Y: 30.2}).To(core.Point{X: 10.7, Y: 12.9}, 2)}, 2)
+	var want core.Drawing
+	want.Save().SetLineCap(core.CapRound).SetLineJoin(core.JoinRound).SetFillColor(core.RGB(0x111827)).BeginPath().Rect(10, 12, 31, 19).Fill().Restore()
+	if !reflect.DeepEqual(d.Ops, want.Ops) {
+		t.Fatalf("a cover draws %+v, want %+v", d.Ops, want.Ops)
 	}
 }
 

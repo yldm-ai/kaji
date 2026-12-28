@@ -26,7 +26,7 @@ import (
 // markupMaxEdge bounds the longer side of a marked copy. RenderDrawing takes at most 16 Mi pixels, which a square of this side has.
 const markupMaxEdge = 4096
 
-// pictureMarkupDialog draws boxes, arrows, strokes and numbered notes over a picture before it is sent.
+// pictureMarkupDialog draws boxes, arrows, strokes, numbered notes and covers over a picture before it is sent.
 func pictureMarkupDialog(cx *core.Scope, app *state.AppState) core.Node {
 	busy := core.NewSignal(cx, false)
 	leave := func() {
@@ -351,6 +351,8 @@ func markupIcon(t markup.Tool) func() *core.SVG {
 		return lucide.Pencil
 	case markup.Note:
 		return lucide.MessageSquare
+	case markup.Cover:
+		return lucide.EyeOff
 	}
 	return lucide.Square
 }
@@ -363,6 +365,8 @@ func markupLabel(cx *core.Scope, t markup.Tool) string {
 		return locales.MarkupPen(cx)
 	case markup.Note:
 		return locales.MarkupNote(cx)
+	case markup.Cover:
+		return locales.MarkupCover(cx)
 	}
 	return locales.MarkupBox(cx)
 }

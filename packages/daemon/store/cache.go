@@ -427,6 +427,10 @@ func cloneTimelineRows(src []protocol.TimelineRow) []protocol.TimelineRow {
 				details[di].RawInput = cloneAnyMap(details[di].RawInput)
 			}
 			details[di].Pictures = slices.Clone(details[di].Pictures)
+			if w := details[di].Writing; w != nil {
+				cp := *w
+				details[di].Writing = &cp
+			}
 			it.Detail = &details[di]
 			di++
 		}
@@ -3059,7 +3063,7 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.upsertBotItem, `INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertBotSuggestion, `INSERT INTO bot_suggestions(id, bot_id, status, data, updated_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertPlugin, `INSERT INTO plugins(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
-	prep(w, &ps.insertUsageRecord, `INSERT INTO usage_records(turn_id, session_id, project_id, project, provider, model, ended_at, input_tokens, cached_input_tokens, output_tokens, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id) DO NOTHING`)
+	prep(w, &ps.insertUsageRecord, `INSERT INTO usage_records(turn_id, session_id, project_id, project, provider, model, ended_at, input_tokens, cached_input_tokens, output_tokens, cost_usd, cost_unknown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id) DO NOTHING`)
 	prep(w, &ps.upsertMcpServer, `INSERT INTO mcp_servers(scope, scope_id, name, disabled, config, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(scope, scope_id, name) DO UPDATE SET disabled=excluded.disabled, config=excluded.config, updated_at=excluded.updated_at`)
 	prep(w, &ps.deleteMcpServer, `DELETE FROM mcp_servers WHERE scope = ? AND scope_id = ? AND name = ?`)
 	prep(w, &ps.upsertCloudNode, `INSERT INTO cloud_nodes(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)

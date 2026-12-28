@@ -84,7 +84,7 @@ func TestPhoneSwipesPastAFileListedTwice(t *testing.T) {
 	for i, step := range []struct {
 		by   int
 		want string
-	}{{1, "b.go"}, {1, "c.go"}, {1, "c.go"}, {-1, "b.go"}, {-1, "a.go"}, {-1, "a.go"}} {
+	}{{1, "b.go"}, {1, "b.go"}, {1, "c.go"}, {1, "c.go"}, {-1, "b.go"}, {-1, "b.go"}, {-1, "a.go"}, {-1, "a.go"}} {
 		s.Post(func() { c.step(step.by) })
 		s.Settle()
 		if got := s.state.SelectedDiffPath.GetUntracked(); got != step.want {

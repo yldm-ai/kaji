@@ -39,10 +39,21 @@ type anchoredNotesIndex struct {
 }
 
 func newAnchoredNotesMemo(cx *core.Scope, app *state.AppState) *core.Memo[anchoredNotesIndex] {
+	var (
+		prevNotes []protocol.ReviewNote
+		prevIdx   anchoredNotesIndex
+		hasPrev   bool
+	)
 	return core.NewMemoFunc(cx, func() anchoredNotesIndex {
 		anchored := app.ReviewNotes.Anchored()
+		if hasPrev && slices.Equal(anchored, prevNotes) {
+			return prevIdx
+		}
 		if len(anchored) == 0 {
-			return anchoredNotesIndex{}
+			prevNotes = nil
+			prevIdx = anchoredNotesIndex{}
+			hasPrev = true
+			return prevIdx
 		}
 		counts := make(map[string]int, len(anchored))
 		for i := range anchored {
@@ -64,6 +75,9 @@ func newAnchoredNotesMemo(cx *core.Scope, app *state.AppState) *core.Memo[anchor
 			idx.byFile[n.File] = append(idx.byFile[n.File], n)
 			idx.byID[n.ID] = n
 		}
+		prevNotes = anchored
+		prevIdx = idx
+		hasPrev = true
 		return idx
 	}, anchoredNotesIndexEqual)
 }

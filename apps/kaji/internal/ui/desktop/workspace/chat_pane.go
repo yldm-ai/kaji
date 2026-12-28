@@ -19,6 +19,15 @@ import (
 func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.SessionConversation) core.Node {
 	colors := ui.ColorsOf(cx)
 	dropActive := core.NewSignal(cx, false)
+	room := core.NewSignal(cx, core.Points(0))
+	transcript := conversation.Viewport(cx, "session-conversation", app.Chat.ColumnWidth(760), func(cx *core.Scope) core.Node { return emptyChatState(cx, app, room.Get) }, func() bool { return true })
+	if app.Workbench() {
+		transcript = core.View{
+			Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+			OnLayout: func(b core.Bounds) { room.Set(b.Size.Height) },
+			Children: []core.Node{transcript},
+		}
+	}
 
 	return core.View{
 		TestID: "pane-chat",
@@ -31,15 +40,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.Sessi
 		},
 		OnFileDrop: func(uris []string) {
 			dropActive.Set(false)
-			attached := 0
-			for _, u := range uris {
-				f, err := core.FileFromURL(u)
-				if err == nil && f.Path != "" {
-					app.AttachLocalFile(f.Path)
-					attached++
-				}
-			}
-			if attached > 0 {
+			if attached := app.AttachDropped(uris); attached > 0 {
 				app.NotifyInfo(locales.ChatFilesAttached(cx, attached))
 			}
 		},
@@ -84,7 +85,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.Sessi
 			sessionArchivedCallout(cx, app),
 
 			// Conversation viewport
-			conversation.Viewport(cx, "session-conversation", app.Chat.ColumnWidth(760), func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
+			transcript,
 
 			// Where the session stands, for a user who comes back to it
 			sessionRecap(cx, app),
@@ -139,7 +140,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	cx.Cleanup(app.EndDictation)
 	large := workspace.NewLargeEditor(cx, app.ComposerDraft.Get, app.SelectedSessionID.Get)
 	large.In(room)
-	mentions, triggers := workspace.ComposerTriggers(cx, app)
+	triggers := workspace.ComposerTriggers(cx, app)
 	// "#" lists the forge's items, which a list asks for once per query, so they load when the composer takes the focus over a checkout with a forge, again once they are a minute old, rather than on each keystroke.
 	cx.Effect(func() {
 		if composerFocused.Get() && app.CurrentForge() != nil {
@@ -168,17 +169,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	}
 	insets := core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}
 	if app.Workbench() {
-		insets = core.Edges{Top: 8, Right: 18, Bottom: 20, Left: 18}
-	}
-	height := large.Height(cx)
-	if app.Workbench() {
-		expanded := height
-		height = func() core.Points {
-			if cx.Env().Window().Height >= 780 && !app.DockVisible() {
-				return max(56, expanded())
-			}
-			return expanded()
-		}
+		insets = core.Edges{Right: 18, Bottom: 16, Left: 18}
 	}
 	return core.View{
 		Ref: dock,
@@ -219,6 +210,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						},
 					},
 					large.Escape(composerFocused.Get),
+					large.ResizeHandle(cx, app, "composer-resize", editor),
 					chat.Composer{
 						TestID:             "session-composer",
 						Ref:                editor,
@@ -228,7 +220,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						State:              conv,
 						Draft:              app.ComposerDraft.Get,
 						OnDraftChange:      large.Typed(app.UpdateComposerDraft),
-						EditorHeight:       height,
+						EditorHeight:       large.Height(cx),
 						ContinueLists:      true,
 						SubmitBehaviorFunc: large.ReturnKey(cx, app),
 						LabelFunc:          func() string { return locales.ComposerPlaceholder(cx) },
@@ -266,9 +258,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 								}
 							}
 						},
-						SuggestLabel: locales.ComposerSuggestMentions(cx),
-						Suggest:      mentions,
-						Triggers:     triggers,
+						Triggers: triggers,
 						Accessory: func(cx *core.Scope) core.Node {
 							return composerAccessories(cx, app)
 						},
@@ -305,7 +295,7 @@ func promptRecall(cx *core.Scope, app *state.AppState, timeline func() []protoco
 	}
 }
 
-func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
+func emptyChatState(cx *core.Scope, app *state.AppState, room func() core.Points) core.Node {
 	colors := ui.ColorsOf(cx)
 	// The example prompts drive the demo provider's scripted turns, so only a demo agent offers them; any other session offers the latest saved prompts.
 	demo := func() bool {
@@ -315,18 +305,47 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 		return app.ComposerProvider.Get() == "demo"
 	}
 	examples := workspace.DemoPrompts(cx)
+	variant := ui.ButtonOutline
+	if app.Workbench() {
+		variant = ui.ButtonSecondary
+	}
 	exampleChips := make([]core.Node, 0, len(examples))
 	for i, ex := range examples {
 		e := ex
 		exampleChips = append(exampleChips, motion.Action{
 			Icon:     []func() *core.SVG{lucide.FolderOpen, lucide.GitBranch, lucide.KeyRound}[i],
 			TextFunc: e.Label,
-			Variant:  ui.ButtonOutline,
+			Variant:  variant,
 			Size:     ui.SizeSmall,
 			OnPress:  func() { app.SendPrompt(e.Prompt) },
 		})
 	}
 	chipRow := core.Style{Gap: 10, Margin: core.Edges{Top: 10}, MinWidth: core.Pt(208)}
+	if app.Workbench() {
+		chipRow = core.Style{Gap: 6, Width: core.Pct(100), MaxWidth: core.Pt(310), MinWidth: core.Pt(0)}
+	}
+	suggestions := core.Show{
+		When: demo,
+		Then: func(cx *core.Scope) core.Node { return core.View{Style: chipRow, Children: exampleChips} },
+		Else: func(cx *core.Scope) core.Node {
+			return core.View{Style: chipRow, Children: []core.Node{
+				core.Each(func() []protocol.SavedPrompt { return app.Prompts.Recent(3) }, func(sp protocol.SavedPrompt) string { return sp.Name },
+					func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
+						return motion.Action{
+							TestID:   "empty-chat-prompt-" + item().Name,
+							TextFunc: func() string { return item().DisplayTitle() },
+							Icon:     lucide.ScrollText,
+							Variant:  variant,
+							Size:     ui.SizeSmall,
+							OnPress:  func() { app.Prompts.Start(item().Name, state.PromptRun, nil) },
+						}
+					}),
+			}}
+		},
+	}
+	if app.Workbench() {
+		return sessionStart(cx, app, room, suggestions)
+	}
 	return core.View{
 		Style: core.Style{
 			Padding:        core.Symmetric(48, 24),
@@ -338,30 +357,79 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 			motion.Miniature("commission", 140, 108),
 			theme.Textf(func() string { return locales.SessionNoMessages(cx) }, 16, ui.Medium, colors.Text),
 			theme.Textf(func() string { return locales.SessionNoMessagesHint(cx) }, 13, ui.Regular, colors.Muted),
-			core.Show{
-				When: demo,
-				Then: func(cx *core.Scope) core.Node { return core.View{Style: chipRow, Children: exampleChips} },
-				Else: func(cx *core.Scope) core.Node {
-					return core.View{Style: chipRow, Children: []core.Node{
-						core.Each(func() []protocol.SavedPrompt { return app.Prompts.Recent(3) }, func(sp protocol.SavedPrompt) string { return sp.Name },
-							func(cx *core.Scope, item func() protocol.SavedPrompt, _ func() int) core.Node {
-								return motion.Action{
-									TestID:   "empty-chat-prompt-" + item().Name,
-									TextFunc: func() string { return item().DisplayTitle() },
-									Icon:     lucide.ScrollText,
-									Variant:  ui.ButtonOutline,
-									Size:     ui.SizeSmall,
-									OnPress:  func() { app.Prompts.Start(item().Name, state.PromptRun, nil) },
-								}
-							}),
-					}}
-				},
-			},
+			suggestions,
 		},
 	}
 }
 
 // composerAccessories are the composer's left controls: attach files, and the session configuration chip.
+// sessionStart stays in the transcript so a short pane can scroll to the last suggestion without moving the composer.
+func sessionStart(cx *core.Scope, app *state.AppState, room func() core.Points, suggestions core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	folder := func() string {
+		if ws := app.SelectedWorkspace(); ws != nil {
+			return ws.Cwd
+		}
+		return ""
+	}
+	filesVisible := func() bool { return app.ExplorerOpen.Get() && app.ExplorerTab.Get() == "files" }
+	toggleFiles := func() {
+		if app.Shell.FocusMode.GetUntracked() {
+			app.Shell.ToggleFocusMode()
+			app.ExplorerTab.Set("files")
+			app.ExplorerOpen.Set(true)
+			return
+		}
+		visible := core.Untracked(cx, filesVisible)
+		app.ExplorerTab.Set("files")
+		app.ExplorerOpen.Set(!visible)
+	}
+	tool := func(id string, icon func() *core.SVG, label func(*core.Scope) string, shown func() bool, toggle func()) core.Node {
+		name := func() string { return label(cx) }
+		ink := func() core.Color {
+			if shown() {
+				return colors.Accent()
+			}
+			return colors.Text()
+		}
+		return motion.Button{
+			TestID: id, LabelFunc: name, Pressed: shown, OnPress: func(core.PressEvent) { toggle() },
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 7, Padding: core.Symmetric(7, 13), CornerRadius: 8, BorderWidth: 1, MaxWidth: core.Pct(100)},
+			StyleFunc: func() core.Style {
+				if shown() {
+					return core.Style{Background: ui.Alpha(colors.Accent(), .09), BorderColor: ui.Alpha(colors.Accent(), .3)}
+				}
+				return core.Style{BorderColor: colors.Line()}
+			},
+			Children: []core.Node{theme.Icon(icon, 15, ink), theme.Textf(name, 13, ui.Medium, ink)},
+		}
+	}
+	return core.View{
+		TestID:    "session-start",
+		Style:     core.Style{Padding: core.Symmetric(14, 4), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 14, MinWidth: core.Pt(0)},
+		StyleFunc: func() core.Style { return core.Style{MinHeight: core.Pt(max(0, room()-72))} },
+		Children: []core.Node{
+			theme.KajiMark{Size: 38, TestID: "session-start-mark"},
+			core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 6, MaxWidth: core.Pct(100)}, Children: []core.Node{
+				core.Text{ContentFunc: func() string { return locales.SessionNoMessages(cx) }, Style: core.Style{FontSize: 19, FontWeight: ui.Semibold, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Text)},
+				core.Text{ContentFunc: func() string { return locales.SessionNoMessagesHint(cx) }, Style: core.Style{FontSize: 13, LineHeight: 19, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Muted)},
+			}},
+			core.Show{When: func() bool { return folder() != "" }, Then: func(*core.Scope) core.Node {
+				return core.Text{TestID: "session-start-folder", ContentFunc: folder, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{MaxWidth: core.Pct(100), FontSize: 12, FontFamily: ui.Mono, TextAlign: core.TextAlignCenter}, StyleFunc: theme.Colored(colors.Muted)}
+			}},
+			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyCenter, Gap: 8, MaxWidth: core.Pct(100)}, Children: []core.Node{
+				tool("session-start-files", lucide.FolderOpen, locales.PaneFiles, filesVisible, toggleFiles),
+				core.Show{When: func() bool {
+					return app.DockAvailable() && (app.Shell.ToolShown(state.ToolTerminalDock) || app.DockVisible())
+				}, Then: func(*core.Scope) core.Node {
+					return tool("session-start-terminal", lucide.Terminal, locales.PaneTerminal, app.DockVisible, func() { app.Shell.ToggleTerminalDock() })
+				}},
+			}},
+			suggestions,
+		},
+	}
+}
+
 func composerAccessories(cx *core.Scope, app *state.AppState) core.Node {
 	room := core.NewSignal(cx, core.Points(0))
 	return core.View{

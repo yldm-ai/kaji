@@ -30,6 +30,7 @@ var boardColumns = []struct {
 func (c workContact) organize(cx *core.Scope) core.Node {
 	app := c.app
 	ws := func() protocol.Workspace { return c.row().Workspace }
+	muted := shellkit.WorkspaceMuted(cx, ws)
 	board, labels, color, mute := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
 	text := func(label func(*core.Scope) string) func() string { return func() string { return label(cx) } }
 	row := func(id string, icon phone.Icon, name func(*core.Scope) string, value func() string, end core.Node, open *core.Signal[bool]) core.Node {
@@ -59,7 +60,7 @@ func (c workContact) organize(cx *core.Scope) core.Node {
 			row("contact-mute", lucide.BellOff, locales.WorkspaceMute, func() string {
 				w := ws()
 				switch {
-				case !w.IsMuted(cx.Now()):
+				case !muted():
 					return ""
 				case w.MutedUntil != nil:
 					return shellkit.MuteEndLabel(cx, *w.MutedUntil, time.Now())
@@ -149,7 +150,7 @@ func (c workContact) muteSheet(cx *core.Scope, open *core.Signal[bool]) core.Nod
 		c.app.SetWorkspaceMute(c.workspace(cx).ID, muted, until)
 		open.Set(false)
 	}
-	muted := func() bool { return c.row().Workspace.IsMuted(cx.Now()) }
+	muted := shellkit.WorkspaceMuted(cx, func() protocol.Workspace { return c.row().Workspace })
 	rows := []core.Node{core.Show{When: muted, Then: func(cx *core.Scope) core.Node {
 		return phone.ActionRow{TestID: "contact-mute-off", Text: func() string { return locales.WorkspaceUnmute(cx) }, OnPress: func() { set(false, nil) }}
 	}}}

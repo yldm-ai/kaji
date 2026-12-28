@@ -136,7 +136,58 @@ func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		return chatview.ProjectReading(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), turnOpen, groupClosed, holdsFn)
 	}, nil)
-	c.days = core.NewMemoFunc(cx, func() map[string]time.Time { return chatview.DayBreaks(c.projected.Get(), time.Local) }, maps.Equal)
+	type dayEntryStamp struct {
+		key string
+		at  time.Time
+	}
+	var (
+		prevDayStamps []dayEntryStamp
+		prevDays      map[string]time.Time
+		hasPrevDays   bool
+	)
+	c.days = core.NewMemoFunc(cx, func() map[string]time.Time {
+		entries := c.projected.Get()
+		if hasPrevDays && len(entries) == len(prevDayStamps) {
+			same := true
+			for i := range entries {
+				e := &entries[i]
+				var at time.Time
+				switch {
+				case len(e.Calls) > 0:
+					at = e.Calls[0].Timestamp
+				case e.Row != nil:
+					at = e.Row.Timestamp
+				}
+				st := &prevDayStamps[i]
+				if e.Key != st.key || !(at == st.at || at.Equal(st.at)) {
+					same = false
+					break
+				}
+			}
+			if same {
+				return prevDays
+			}
+		}
+		if cap(prevDayStamps) < len(entries) {
+			prevDayStamps = make([]dayEntryStamp, len(entries))
+		} else {
+			prevDayStamps = prevDayStamps[:len(entries)]
+		}
+		for i := range entries {
+			e := &entries[i]
+			var at time.Time
+			switch {
+			case len(e.Calls) > 0:
+				at = e.Calls[0].Timestamp
+			case e.Row != nil:
+				at = e.Row.Timestamp
+			}
+			prevDayStamps[i] = dayEntryStamp{key: e.Key, at: at}
+		}
+		prevDays = chatview.DayBreaks(entries, time.Local)
+		hasPrevDays = true
+		return prevDays
+	}, maps.Equal)
 	cx.Effect(func() {
 		id, held := sessionID(), heldTurns{}
 		if !conv.AtLatest() && id != "" && len(c.Timeline.Get()) > 0 {

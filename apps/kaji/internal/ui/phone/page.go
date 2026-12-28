@@ -82,19 +82,29 @@ func ListPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 	}, page)}}
 }
 
-// TabHeader is the header of a tab's root page: its title, the computer it shows, the page's own actions and the user's portrait, which opens Settings. The title stays whole: a long name of a computer is cut first, and very large text gets smaller. The bar that says the computer is offline stands under it.
+// TabHeader is the header of a tab's root page: its title, the computer it shows, the page's own actions and the user's portrait, which opens Settings. The title stays whole: a long name of a computer is cut first, and very large text gets smaller. Beside a page the column is too narrow for both, and the computer stands under them. The bar that says the computer is offline stands under it.
 func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions ...core.Node) core.Node {
 	// room is what the title and the actions leave for the computer. It does not depend on what stands in it.
 	room := core.NewSignal(cx, hostChevronRoom)
-	kids := []core.Node{
-		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(ColorsOf(cx).Text)},
-		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, OnLayout: func(b core.Bounds) { room.Set(b.Size.Width) }, Children: []core.Node{hostScope(cx, app, room.Get)}},
-	}
+	name := core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(ColorsOf(cx).Text)}
+	measure := func(b core.Bounds) { room.Set(b.Size.Width) }
+	columns := navigation.Of(app.Shell).PhoneColumns.Get
+	kids := []core.Node{name, core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, OnLayout: measure, Children: []core.Node{
+		core.Show{When: func() bool { return !columns() }, Then: func(cx *core.Scope) core.Node { return hostScope(cx, app, room.Get, false) }},
+	}}}
 	kids = append(append(kids, actions...), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { navigation.Of(app.Shell).OpenSettings() },
 		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx),
 		Children: []core.Node{FaceAvatar{Size: AvatarOwner, Face: func() string { return portraits.Owner }}}})
 	return core.View{Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: Inset, Right: 8}}, Children: kids},
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: Inset, Right: 8}}, StyleFunc: func() core.Style {
+			if columns() {
+				return core.Style{MinHeight: core.Pt(52)}
+			}
+			return core.Style{}
+		}, Children: kids},
+		core.Show{When: columns, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Direction: core.Row, Padding: core.Edges{Left: Inset, Right: Inset, Bottom: 6}}, Children: []core.Node{hostScope(cx, app, func() core.Points { return hostChevronRoom }, true)}}
+		}},
 		OfflineBar(cx, app),
 		demoBar(cx, app),
 	}}
@@ -173,14 +183,20 @@ const (
 	hostChevronRoom core.Points = 106
 )
 
-// hostScope names the computer the page shows, with a dot that goes out while it does not answer, and opens the list of paired ones. Where room is short the chevron gives way first. The name does where not even its first letters fit, and the label still says it.
-func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points) core.Node {
+// hostScope names the computer the page shows, with a dot that goes out while it does not answer, and opens the list of paired ones. Where room is short the chevron gives way first. The name does where not even its first letters fit, and the label still says it. As a line of its own under the title it takes the width of the page, and its target reaches past the text.
+func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points, under bool) core.Node {
 	colors := ColorsOf(cx)
+	face := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(Target), Padding: core.Symmetric(0, 6), FlexShrink: core.Shrink(1), MinWidth: core.Pt(Target)}
+	label, slop := core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(96)}, core.Edges{}
+	if under {
+		face.Height, face.Padding, face.MaxWidth = core.Pt(28), core.Edges{Right: 6}, core.Pct(100)
+		label, slop = core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, core.Edges{Top: 4, Bottom: 12}
+	}
 	name := func() string { return HostName(app) }
 	named := core.NewMemo(cx, func() bool { return room() >= hostNameRoom }).Get
 	chevron := core.NewMemo(cx, func() bool { return !named() || room() >= hostChevronRoom }).Get
 	return base.Button{TestID: "home-host", LabelFunc: func() string { return locales.HomeHost(cx) + ", " + name() }, OnPress: func(core.PressEvent) { navigation.Of(app.Shell).HostsOpen.Set(true) },
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(Target), Padding: core.Symmetric(0, 6), FlexShrink: core.Shrink(1), MinWidth: core.Pt(Target)}, StyleFunc: Pressed(cx), Children: []core.Node{
+		HitSlop: slop, Style: face, StyleFunc: Pressed(cx), Children: []core.Node{
 			core.View{Style: core.Style{Width: core.Pt(7), Height: core.Pt(7), CornerRadius: 3.5, FlexShrink: core.NoShrink}, StyleFunc: func() core.Style {
 				if Online(app) {
 					return core.Style{Background: colors.Up()}
@@ -188,7 +204,7 @@ func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points) cor
 				return core.Style{Background: colors.Faint()}
 			}},
 			core.Show{When: named, Then: func(*core.Scope) core.Node {
-				return Label(name, TypeScope.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(96)}), colors.Muted, 1)
+				return Label(name, TypeScope.Merge(label), colors.Muted, 1)
 			}}, core.Show{When: chevron, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.ChevronDown, 15, colors.Muted) }},
 		}}
 }

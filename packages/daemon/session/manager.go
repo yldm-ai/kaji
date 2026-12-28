@@ -152,6 +152,7 @@ type Manager struct {
 	receipts     *messageReceipts
 	stops        stoppedSessions
 	elsewhere    elsewhere
+	relay        swarmRelay
 	orch         *orchestration
 	profiles     *profiles.Manager
 	pictureDir   string
@@ -167,6 +168,8 @@ type Manager struct {
 	stall turnStallWatch
 	// limits stops turns at their time and cost limits and holds sessions at their cost cap or budget (see limits.go).
 	limits turnLimitWatch
+	// day sums what automations cost on the current day and holds them once its budget is used up (see day_budget.go).
+	day dayBudget
 	// usageWindows and autoResumeDefault feed usage-limit recovery (see usage_limit.go).
 	usageWindows      func(provider string) []protocol.UsageMetric
 	autoResumeDefault func() bool
@@ -568,7 +571,7 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string, r
 		Status:          protocol.SessionStatusIdle,
 		ParentSessionID: req.Config.ParentSessionID,
 		Persistence:     req.ResumeFrom,
-		Labels:          mergeLabels(req.Config.Labels, map[string]string{startedByLabel: startedBy, startedForLabel: operation, operationLabel: "", stoppedLabel: "", stoppedWithLabel: ""}),
+		Labels:          mergeLabels(req.Config.Labels, map[string]string{startedByLabel: startedBy, startedForLabel: operation, operationLabel: "", stoppedLabel: "", stoppedWithLabel: "", protocol.LabelAutomation: m.startedAutomation(req, startedBy)}),
 		Rules:           append([]protocol.AppliedRule(nil), req.Config.Rules...),
 		ProfileID:       profile.ID,
 		ProfileName:     profile.Name,
@@ -696,6 +699,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	}
 	limitCfg := m.limitConfig()
 	about := m.operationBehind(src)
+	behind := m.automationBehind(src)
 	defer m.beginStart()()
 
 	la.mu.Lock()
@@ -729,15 +733,16 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			return protocol.SessionSnapshot{}, fmt.Errorf("plugin %s cannot continue the session: %s", src.Title, reason)
 		}
 	}
+	automation := la.automationOfLocked(src, req.SentFor, req.Automation, behind)
 	if m.stops.has(req.SessionID) && src != nil && (src.Kind == protocol.SessionMessageKindChecks || src.Kind == protocol.SessionMessageKindPolicy || src.Kind == protocol.SessionMessageKindPlugin) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, ErrStopped
 	}
-	if src != nil && src.Kind == protocol.SessionMessageKindChecks && (!la.checksReadyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+	if src != nil && src.Kind == protocol.SessionMessageKindChecks && (!la.checksReadyLocked() || m.turnsHeldLocked(la) || m.holdLocked(la, limitCfg, automation) != nil) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errChecksNotReady
 	}
-	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+	if src != nil && src.Kind == protocol.SessionMessageKindPolicy && (!la.routineOnlyLocked() || m.turnsHeldLocked(la) || m.holdLocked(la, limitCfg, automation) != nil) {
 		la.mu.Unlock()
 		return protocol.SessionSnapshot{}, errNothingRoutine
 	}
@@ -757,7 +762,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.mu.Unlock()
 		return snap, nil
 	}
-	limitHold := la.limitHoldLocked(limitCfg)
+	limitHold := m.holdLocked(la, limitCfg, automation)
 	if limitHold != nil && src != nil && src.Kind == protocol.SessionMessageKindGoal {
 		// A goal turn is not queued behind a cost cap or budget; the goal continues once the limit is raised. A cap lowered in settings holds the goal without a turn ending in it, so the stop is recorded here then.
 		stop := holdTurnLocked(la, limitHold, "")
@@ -766,7 +771,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			la.mu.Unlock()
 			return snap, nil
 		}
-		markHeldAttention(&la.snap, time.Now().UTC())
+		markHeldAttention(&la.snap, stop, time.Now().UTC())
 		saved, _ := m.saveLocked(la)
 		la.snap = saved
 		la.mu.Unlock()
@@ -800,6 +805,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			TurnStallMinutes: req.TurnStallMinutes,
 			Spoken:           req.Spoken,
 			SentFor:          req.SentFor,
+			Automation:       automation,
 		}
 		if isCompactionSource(src) {
 			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
@@ -815,7 +821,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		var stop *protocol.TurnLimit
 		if limitHold != nil && !busy {
 			if stop = holdTurnLocked(la, limitHold, ""); stop != nil {
-				markHeldAttention(&la.snap, time.Now().UTC())
+				markHeldAttention(&la.snap, stop, time.Now().UTC())
 			}
 		}
 		saved, _ := m.saveLocked(la)
@@ -852,6 +858,9 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	stopNote := ""
 	if !stopped {
 		stopNote = m.takeWorkLocked(la, turnID, src, req.SentFor, about)
+	}
+	if la.snap.Labels[protocol.LabelAutomation] != automation {
+		la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{protocol.LabelAutomation: automation})
 	}
 	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
@@ -965,7 +974,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	if !ok {
 		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", sessionID)
 	}
-	about := m.operationBehind(src)
+	about, behind := m.operationBehind(src), m.automationBehind(src)
 	la.steerRowMu.Lock()
 	la.mu.Lock()
 	if la.deleted || la.snap.Status != protocol.SessionStatusRunning && la.snap.Status != protocol.SessionStatusInitializing {
@@ -994,6 +1003,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		TurnStallMinutes: req.TurnStallMinutes,
 		Spoken:           req.Spoken,
 		SentFor:          req.SentFor,
+		Automation:       la.automationOfLocked(src, req.SentFor, req.Automation, behind),
 	}
 	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
 		la.queueSteerLocked(msg)
@@ -1739,7 +1749,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if stalled {
 		turnErr = la.stallErr
 	}
-	m.recordUsageLocked(la, turnID, res)
+	costUnknown := m.recordUsageLocked(la, turnID, res, turnErr == nil)
 	cut := turnErr != nil
 	if cut {
 		la.cutTurnID = turnID
@@ -1845,11 +1855,28 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.backup = backupState{}
 	}
 	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)
+	var unknownRow *protocol.TimelineItem
+	if costUnknown {
+		unknownRow = la.costUnknownRowLocked(turnID, res, limitCfg)
+	}
 	limitHeld := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
 	if limitHeld && nextQueued != nil {
 		// The cost cap or budget holds the next turn, so the queue stays as it was until the limit is raised.
 		la.snap.QueuedMessages = queue
 		nextQueued = nil
+	}
+	if !limitHeld && nextQueued != nil {
+		if hold := m.holdLocked(la, limitCfg, la.queuedAutomationLocked(*nextQueued)); hold != nil {
+			// The budget of the day holds it, and a prompt of the user behind it would wait as well: that one goes first.
+			la.snap.QueuedMessages = queue
+			nextQueued = nil
+			if i := slices.IndexFunc(queue, func(q protocol.QueuedMessage) bool { return la.queuedAutomationLocked(q) == "" }); i >= 0 {
+				la.snap.QueuedMessages = slices.Concat(queue[i:i+1], queue[:i], queue[i+1:])
+				nextQueued = new(la.takeQueuedLocked())
+			} else {
+				heldStop, limitHeld = holdTurnLocked(la, hold, turnID), true
+			}
+		}
 	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
 	goalFires, goalAchieved := false, (*protocol.TimelineGoal)(nil)
@@ -1874,8 +1901,8 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	m.startWaitLocked(la, waits)
 	attention := settleAttention(&la.snap, failed, continues || waits.on != nil, time.Now().UTC())
 	if heldStop != nil {
-		markHeldAttention(&la.snap, time.Now().UTC())
-		if attention == "" {
+		markHeldAttention(&la.snap, heldStop, time.Now().UTC())
+		if attention == "" && heldStop.Kind != protocol.LimitDay {
 			attention = protocol.AttentionFinished
 		}
 	}
@@ -1952,6 +1979,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Timestamp: time.Now().UTC(),
 		})
 	}
+	if unknownRow != nil {
+		m.recordLimitRow(la, *unknownRow)
+	}
 	if heldStop != nil {
 		m.recordLimitRow(la, limitStopItem(*heldStop))
 	}
@@ -1988,6 +2018,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
 			Spoken:           nextQueued.Spoken,
 			SentFor:          nextQueued.SentFor,
+			Automation:       nextQueued.Automation,
 		}, nextQueued.ClientMessageID, nextQueued.Source, true)
 		delivered()
 	}
@@ -2505,6 +2536,8 @@ type managerSink struct {
 	timerDue    time.Time
 	over        bool
 	tools       map[string]*protocol.TimelineRow
+	// writing holds the calls the model still writes (see tool_input.go).
+	writing map[string]*writtenCall
 	// compacting is the row of the compaction the agent began by itself and has not ended (see compaction.go).
 	compacting *protocol.TimelineRow
 	// doing is what each running tool call does, and lingerTimer clears the activity a while after the last one (see live_activity.go).
@@ -2575,29 +2608,15 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 	s.markToolUse()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.flushSecretBuffersLocked()
-	// Assistant row is immediately persisted below with Streaming=false; skip redundant intermediate save.
-	s.passOnTextWithSaveLocked(true, true, s.assistantText.row == nil)
 	detail = s.red.RedactDetail(detail)
-	// Reset assistant row so prose after a tool call begins a fresh message block.
-	if row := s.assistantText.row; row != nil {
-		s.assistantText.syncRowText()
-		row.Item.Streaming = false
-		_ = s.mgr.store.UpdateTimelineRow(*row)
-		s.mgr.invalidateTimelineView(s.sessionID)
-		s.assistantText = streamedText{}
-	}
-	row, err := s.addRowLocked(protocol.TimelineItem{
-		Type:       protocol.TimelineToolCall,
-		ID:         callID,
-		TurnID:     s.turnID,
-		CallID:     callID,
-		ToolName:   name,
-		ToolStatus: protocol.ToolCallRunning,
-		Detail:     detail,
-	})
+	row, err := s.openCallLocked(callID, name, detail)
 	if err != nil {
 		return
+	}
+	if row.Item.Detail != nil && row.Item.Detail.Writing != nil {
+		row.Item.Detail = detail
+		_ = s.mgr.store.UpdateTimelineRow(row)
+		s.mgr.invalidateTimelineView(s.sessionID)
 	}
 	s.tools[callID] = &row
 	s.repeat.started(callID, detail, time.Now())
@@ -2639,6 +2658,10 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 			row.Item.Detail = detail
 		}
 	}
+	if !unfinishedTool(status) {
+		delete(s.writing, callID)
+		row.Item.Detail = writtenDetail(row.Item.Detail)
+	}
 	_ = s.mgr.store.UpdateTimelineRow(*row)
 	s.mgr.invalidateTimelineView(s.sessionID)
 	rowCopy := *row
@@ -2651,6 +2674,34 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	})
 	s.noteCallLocked(row.Item)
 	s.mgr.followFolder(s.la, row.Item)
+}
+
+// openCallLocked returns the row of call callID, which it opens unless the model wrote the call into one already. What the turn wrote before the call is passed on first.
+func (s *managerSink) openCallLocked(callID, name string, detail *protocol.ToolCallDetail) (protocol.TimelineRow, error) {
+	if s.writing[callID] != nil {
+		delete(s.writing, callID)
+		return *s.tools[callID], nil
+	}
+	s.flushSecretBuffersLocked()
+	// Assistant row is immediately persisted below with Streaming=false; skip redundant intermediate save.
+	s.passOnTextWithSaveLocked(true, true, s.assistantText.row == nil)
+	// Reset assistant row so prose after a tool call begins a fresh message block.
+	if row := s.assistantText.row; row != nil {
+		s.assistantText.syncRowText()
+		row.Item.Streaming = false
+		_ = s.mgr.store.UpdateTimelineRow(*row)
+		s.mgr.invalidateTimelineView(s.sessionID)
+		s.assistantText = streamedText{}
+	}
+	return s.addRowLocked(protocol.TimelineItem{
+		Type:       protocol.TimelineToolCall,
+		ID:         callID,
+		TurnID:     s.turnID,
+		CallID:     callID,
+		ToolName:   name,
+		ToolStatus: protocol.ToolCallRunning,
+		Detail:     detail,
+	})
 }
 
 // turnCut reports whether the sink's turn was stopped or failed, after which a provider can still pass on what its harness sent late.
@@ -2738,6 +2789,13 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 	if s.la.sink == s {
 		s.la.sink = nil
 	}
+	var cost float64
+	if usage != nil {
+		cost = s.la.usage.spend.cost
+		if usage.TotalCostUSD > 0 {
+			cost += s.la.costGrowthLocked(usage.TotalCostUSD)
+		}
+	}
 	s.la.mu.Unlock()
 	if row := s.assistantText.row; row != nil {
 		s.assistantText.syncRowText()
@@ -2747,6 +2805,8 @@ func (s *managerSink) finalize(durationMs int64, model string, usage *protocol.S
 		row.Item.TurnModel = model
 		if usage != nil {
 			uCopy := *usage
+			// The provider's counter goes on over turns, and the reply tells what its own turn cost.
+			uCopy.TotalCostUSD = cost
 			row.Item.TurnUsage = &uCopy
 		}
 		_ = s.mgr.store.UpdateTimelineRow(*row)

@@ -138,6 +138,8 @@ type Options struct {
 	GitHub *GitHubOptions
 	// McpDirectory replaces the registry that the daemon searches for MCP servers (tests).
 	McpDirectory mcpdirectory.Client
+	// PluginDirectoryURL replaces the address of the plugin directory (tests).
+	PluginDirectoryURL string
 }
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
@@ -263,6 +265,9 @@ type Daemon struct {
 	// stopSessionArchive ends the job that archives finished sessions.
 	stopSessionArchive func()
 	moves              sessionMoves
+	// stopAutomationDay ends the watch for the next day of the budget for automations.
+	stopAutomationDay func()
+
 	// stopDatabaseCopies ends the daily copies of the database.
 	stopDatabaseCopies func()
 	// searchBackfill indexes timelines older than the session search index.
@@ -433,6 +438,11 @@ func Start(opts Options) (*Daemon, error) {
 		lock.Release()
 		return nil, err
 	}
+	// Before anything here makes a request of its own.
+	_, certificatesErr := trustCertificates(cfgMgr)
+	if certificatesErr == nil {
+		certificatesErr = proxyenv.UseTrusted()
+	}
 	workerBin := opts.WorkerBinary
 	if workerBin == "" {
 		workerBin = resolvePTYWorkerBinary()
@@ -489,8 +499,19 @@ func Start(opts Options) (*Daemon, error) {
 		Target:  opts.DeployTarget,
 	})
 	d.openLog()
+	if certificatesErr != nil {
+		d.logger().Warn("the certificates of the settings are not in use", "err", certificatesErr)
+	}
 	if err := d.useProxy(nil); err != nil {
 		d.logger().Warn("the proxy is not in use", "err", err)
+	}
+	if err := d.useSpeechKey(); err != nil {
+		d.logger().Warn("the key of the speech service is not in use", "err", err)
+	}
+	if key, err := d.pictureKey(cfgMgr.Config().Pictures); err != nil {
+		d.logger().Warn("the service for pictures is not in use", "err", err)
+	} else {
+		d.secrets.Mask(pictureKeyName, key)
 	}
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.git.WorktreeRoot, d.git.BranchPrefix, d.git.Base = d.worktreeRoot, d.branchPrefix, d.baseBranch
@@ -503,6 +524,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.skills.Snapshot = d.git.RemoteSnapshot
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
+	d.plugins.DirectoryURL = opts.PluginDirectoryURL
 	d.plugins.SeedBuiltins()
 	d.plugins.SyncProviders(d.providers(), cfgMgr.Config())
 	d.registerOptionProviders(d.providers())
@@ -593,6 +615,12 @@ func Start(opts Options) (*Daemon, error) {
 		// A freed run slot may let a board's auto-run start its next card.
 		d.boards.Kick()
 	})
+	am.SetAutomationSpendListener(func(reached bool) {
+		sched.AutomationSpendChanged()
+		if reached {
+			d.noteBudgetReached()
+		}
+	})
 	d.wireKeepAwake()
 	d.wireUpdateGate()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
@@ -604,6 +632,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.mcp = mcp.NewServer(st, am, d.git, mcp.ExtendedDeps{
 		Profiles:       d.profiles,
 		Prompts:        d.prompts,
+		Pictures:       d.pictureService,
 		Reviews:        d.reviews,
 		Workflows:      d.workflows,
 		ChangeRequests: d.cr.watches,
@@ -685,13 +714,14 @@ func Start(opts Options) (*Daemon, error) {
 	d.cr.start()
 	d.startResources()
 	d.startRemoteDesktop(workerBin)
-	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor string) (string, error) {
+	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor, automation string) (string, error) {
 		res, err := d.bots.Chat(ctx, protocol.BotChatRequest{
 			BotID:  botID,
 			Prompt: prompt,
 			Source: source,
 
-			SentFor: sentFor,
+			SentFor:    sentFor,
+			Automation: automation,
 		})
 		if err != nil {
 			return "", err
@@ -712,6 +742,9 @@ func Start(opts Options) (*Daemon, error) {
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
 	d.stopSessionArchive = d.startSessionArchive()
+	dayCtx, stopDay := context.WithCancel(context.Background())
+	d.stopAutomationDay = stopDay
+	d.sessions.WatchAutomationDay(dayCtx)
 	d.startSearchBackfill()
 	d.stopDatabaseCopies = startDatabaseCopies(cfgMgr.HomeDir())
 
@@ -1009,6 +1042,9 @@ func (d *Daemon) Close() {
 		d.stopSessionArchive()
 	}
 	d.stopSearchBackfill()
+	if d.stopAutomationDay != nil {
+		d.stopAutomationDay()
+	}
 	if d.stopDatabaseCopies != nil {
 		d.stopDatabaseCopies()
 		d.stopDatabaseCopies = nil
@@ -1018,6 +1054,7 @@ func (d *Daemon) Close() {
 		d.awake.Close()
 	}
 	proxyenv.Set(nil, nil)
+	_, _ = proxyenv.Trust("", "")
 	if d.screenOn != nil {
 		d.screenOn.Close()
 	}
@@ -1099,6 +1136,7 @@ func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/sessions</code></p><p><a href="%s">Status of all daemons</a></p>%s</body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL(), protocol.FleetPath, d.webAppNote())
 }
 
@@ -1263,6 +1301,10 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			client.mu.Lock()
 			client.meta.clientInfo = env.ClientInfo
 			client.mu.Unlock()
+			switch client.clientType {
+			case protocol.ClientDesktop, protocol.ClientMobile, protocol.ClientBrowser:
+				d.bots.SetAppLanguage(env.ClientInfo.AppLanguage())
+			}
 			d.sendServerInfo(client, version)
 			d.notifyClientsChanged()
 		case protocol.EnvelopeTunnelHello:
@@ -1506,6 +1548,8 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			HostRoles:                true,
 			Proxy:                    true,
 			ProxyTest:                true,
+			OwnCertificates:          true,
+			PictureService:           true,
 			WorktreeFolder:           true,
 			ArchiveFinished:          true,
 			GitDefaults:              true,
@@ -1524,6 +1568,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GoogleWork:               true,
 			ProjectImport:            true,
 			RepositorySkills:         true,
+			ModelFacts:               true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			IssueCards:               true,
@@ -1535,6 +1580,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScheduleProfile:          true,
 			BotChats:                 true,
 			BotChatSettings:          true,
+			SpeechKey:                true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,
@@ -1553,7 +1599,9 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SuggestReplies:           true,
 			SwarmStatus:              true,
 			SwarmEnd:                 true,
+			SwarmMessages:            true,
 			McpDirectory:             true,
+			PluginCatalog:            true,
 			Addresses:                true,
 			FleetSync:                d.sharesHosts(),
 			FleetEntry:               true,
@@ -2995,7 +3043,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			timeout = time.Duration(req.TimeoutMs) * time.Millisecond
 		}
 		wctx, cancel := context.WithTimeout(ctx, timeout)
-		res, err := d.sessions.WaitForQueuedMessage(wctx, req.SessionID, req.QueuedMessageID)
+		var res protocol.WaitForFinishResponse
+		var err error
+		if req.SwarmHeard != nil {
+			res, err = d.sessions.WaitForWorker(wctx, req.SessionID, *req.SwarmHeard)
+		} else {
+			res, err = d.sessions.WaitForQueuedMessage(wctx, req.SessionID, req.QueuedMessageID)
+		}
 		cancel()
 		d.sendSessionReply(client, protocol.MsgWaitForFinishResp, sm.RequestID, res, err)
 
@@ -3553,9 +3607,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies, addresses, computer_use_asks, kaji_tool_search or agent_idle_minutes sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, pictures, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies, addresses, computer_use_asks, kaji_tool_search or agent_idle_minutes sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Pictures: current.Pictures, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
@@ -3564,8 +3618,16 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if err == nil {
 			proxy, err = takeProxyPassword(&next.Proxy)
 		}
+		pictureKey := ""
+		if err == nil {
+			pictureKey, err = takePictureKey(&next.Pictures)
+		}
 		if err == nil && next.Worktrees != current.Worktrees {
 			err = d.checkWorktrees(ctx, &next.Worktrees, current.Worktrees)
+		}
+		// Last, because it replaces the certificates that are in use.
+		if err == nil {
+			err = keepCertificates(d.cfgMgr.HomeDir(), &next.Proxy, current.Proxy)
 		}
 		if err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
@@ -3585,7 +3647,14 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			go d.followBaseBranch(context.WithoutCancel(ctx))
 		}
 		if err == nil {
-			err = d.useProxy(proxy)
+			err = errors.Join(d.useProxy(proxy), d.keepPictureKey(saved.Pictures, pictureKey))
+			if e := d.useCertificates(); e != nil {
+				if saved.Proxy.CAFile != current.Proxy.CAFile {
+					err = errors.Join(err, e)
+				} else {
+					d.logger().Warn("the certificates of the settings are not in use", "err", e)
+				}
+			}
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
@@ -3593,6 +3662,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(saved)
 			d.webAppChanged(saved)
 			go d.schedules.LimitsChanged()
+			go d.sessions.AutomationLimitChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, d.clientConfig(saved), err)
 
@@ -3622,7 +3692,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			if d.baseBranch() != base {
 				go d.followBaseBranch(context.WithoutCancel(ctx))
 			}
-			err = d.useProxy(nil)
+			err = errors.Join(d.useProxy(nil), d.useCertificates())
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())
@@ -3630,6 +3700,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(cfg)
 			d.webAppChanged(cfg)
 			go d.schedules.LimitsChanged()
+			go d.sessions.AutomationLimitChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, d.clientConfig(cfg), err)
 
@@ -3646,7 +3717,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleGCRPC(client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleTaskRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleGCRPC(client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleTaskRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(ctx, client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

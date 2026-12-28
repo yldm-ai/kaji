@@ -369,27 +369,37 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 		core.EachFunc(func() []protocol.BackgroundWorkItem { return session().BackgroundWork }, func(it protocol.BackgroundWorkItem) string { return it.ID + it.StopToken }, workspace.EqualBackgroundWorkItem, func(cx *core.Scope, it func() protocol.BackgroundWorkItem, _ func() int) core.Node {
 			now, stopping := workspace.EverySecond(cx), core.NewSignal(cx, false)
 			first := core.Untracked(cx, it)
-			row := asideRow{Icon: icon(workspace.BackgroundKindIcon(first.Kind)), Text: func() string { return backgroundTitle(cx, it()) }, Detail: func() string {
-				return workspace.BackgroundKindLabel(cx, it().Kind) + " · " + phoneSpan(cx, now().Sub(it().StartedAt))
-			}}
 			open, id := core.NewSignal(cx, false), core.Untracked(cx, t.SessionID)
-			if first.HasOutput {
-				row.TestID, row.OnPress = "background-work-output-"+first.ID, func() { open.Set(!open.GetUntracked()) }
+			makeRow := func(cx *core.Scope, hasOutput bool) core.Node {
+				row := asideRow{Icon: icon(workspace.BackgroundKindIcon(first.Kind)), Text: func() string { return backgroundTitle(cx, it()) }, Detail: func() string {
+					return workspace.BackgroundKindLabel(cx, it().Kind) + " · " + phoneSpan(cx, now().Sub(it().StartedAt))
+				}}
+				if hasOutput {
+					row.TestID, row.OnPress = "background-work-output-"+first.ID, func() { open.Set(!open.GetUntracked()) }
+				}
+				if first.CanStop {
+					row.Action = phone.DangerAction(cx, "background-work-stop-"+first.ID, func() string {
+						if stopping.Get() {
+							return locales.BackgroundWorkStopping(cx)
+						}
+						return locales.BackgroundWorkStop(cx)
+					}, stopping.Get, func() {
+						stopping.Set(true)
+						app.StopBackgroundWork(core.Untracked(cx, session).ID, core.Untracked(cx, it), func() { stopping.Set(false) })
+					})
+				}
+				return row
 			}
-			if first.CanStop {
-				row.Action = phone.DangerAction(cx, "background-work-stop-"+first.ID, func() string {
-					if stopping.Get() {
-						return locales.BackgroundWorkStopping(cx)
-					}
-					return locales.BackgroundWorkStop(cx)
-				}, stopping.Get, func() {
-					stopping.Set(true)
-					app.StopBackgroundWork(core.Untracked(cx, session).ID, core.Untracked(cx, it), func() { stopping.Set(false) })
-				})
+			return core.Group{
+				core.Show{
+					When: func() bool { return it().HasOutput },
+					Then: func(cx *core.Scope) core.Node { return makeRow(cx, true) },
+					Else: func(cx *core.Scope) core.Node { return makeRow(cx, false) },
+				},
+				core.Show{When: func() bool { return open.Get() && it().HasOutput }, Then: func(cx *core.Scope) core.Node {
+					return core.View{Style: core.Style{Padding: core.Symmetric(8, phone.Inset)}, Children: []core.Node{workspace.BackgroundOutput(cx, app, id, first.ID)}}
+				}},
 			}
-			return core.Group{row, core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
-				return core.View{Style: core.Style{Padding: core.Symmetric(8, phone.Inset)}, Children: []core.Node{workspace.BackgroundOutput(cx, app, id, first.ID)}}
-			}}}
 		}),
 		core.EachFunc(func() []protocol.SessionSnapshot { return workspace.ChildSessions(app, t.SessionID()) }, func(a protocol.SessionSnapshot) string { return a.ID }, workspace.EqualSessionSnapshot, func(cx *core.Scope, a func() protocol.SessionSnapshot, _ func() int) core.Node {
 			first, now := core.Untracked(cx, a), workspace.EverySecond(cx)

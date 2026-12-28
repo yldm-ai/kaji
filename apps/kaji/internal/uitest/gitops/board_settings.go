@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// BoardSettings sets a board's mode and thinking level in Kaji Desktop, gives a card a mode of its own, and deletes the board after the app said what goes with it: the conversation of its card stays, and the project gets an empty board on the computer and on the phone.
+// BoardSettings sets a board's mode and thinking level in Kaji Desktop, gives a card a mode and a thinking level of its own, and deletes the board after the app said what goes with it: the conversation of its card stays, and the project gets an empty board on the computer and on the phone.
 func BoardSettings(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
 	cl := fixture.DialTestDaemon(t, d)
@@ -54,22 +54,34 @@ func BoardSettings(t *testing.T) {
 		t.Fatalf("the board was saved as %+v", set)
 	}
 
-	// A card can have another mode than its board.
+	// A card can have another mode and another thinking level than its board.
 	app.Press("id:board-add-card")
 	app.WaitFor("id:board-card-mode", 5*time.Second)
 	app.Type("id:board-card-title", "Describe the refunds")
 	app.Press("id:board-card-mode")
 	app.WaitFor("id:board-card-mode-0", 3*time.Second)
 	app.Press("id:board-card-mode-0")
+	app.WaitFor("id:board-card-thinking", 3*time.Second)
+	app.Press("id:board-card-thinking")
+	app.WaitFor("id:board-card-thinking-0", 3*time.Second)
+	app.Press("id:board-card-thinking-0")
+	app.Settle()
+	app.Screenshot("board-settings/card")
 	app.Press("id:board-card-save")
 	app.WaitUntil(5*time.Second, func() bool { _, cards := saved(); return len(cards) == 1 })
 	_, cards := saved()
 	if c := cards[0]; c.ModeID == "" || c.ModeID == set.ModeID {
 		t.Fatalf("the card was saved with the mode %q beside the board's %q", c.ModeID, set.ModeID)
 	}
+	if c := cards[0]; c.ThinkingOptionID == "" || c.ThinkingOptionID == set.ThinkingOptionID {
+		t.Fatalf("the card was saved with the thinking level %q beside the board's %q", c.ThinkingOptionID, set.ThinkingOptionID)
+	}
 	started, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: cards[0].ID})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if ag, err := cl.GetSession(ctx, started.SessionID); err != nil || ag.ThinkingOption != cards[0].ThinkingOptionID {
+		t.Fatalf("the card's session thinks at %q, want %q: %v", ag.ThinkingOption, cards[0].ThinkingOptionID, err)
 	}
 
 	phone := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))

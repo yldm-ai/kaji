@@ -237,8 +237,13 @@ func (s *Service) SearchGitHubRepos(ctx context.Context, query string, limit int
 		return nil, nil
 	}
 	limit = pageLimit(limit, 15, 30)
-	out, err := runGHTimeout(ctx, "", 10*time.Second, "search", "repos", query, "--limit", strconv.Itoa(limit),
-		"--json", "fullName,description,url,isPrivate,stargazersCount,updatedAt")
+	// gh looks for an argument of several words as one phrase, and takes a word that begins with a hyphen for a flag of its own.
+	words := strings.Fields(query)
+	if strings.Contains(query, `"`) {
+		words = []string{query}
+	}
+	out, err := runGHTimeout(ctx, "", 10*time.Second, append([]string{"search", "repos", "--limit", strconv.Itoa(limit),
+		"--json", "fullName,description,url,isPrivate,stargazersCount,updatedAt", "--"}, words...)...)
 	if err != nil {
 		return nil, err
 	}

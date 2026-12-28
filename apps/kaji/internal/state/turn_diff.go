@@ -3,7 +3,6 @@ package state
 import (
 	"crypto/sha1"
 	"encoding/hex"
-	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -173,6 +172,8 @@ type DiffReviewState struct {
 	Loading *core.Signal[bool]
 	// of is the request DiffFiles answers.
 	of protocol.CheckoutDiffRequest
+	// seen is the selected file that was on screen last.
+	seen string
 	// HideTests leaves test files out of the tree and the stacked diffs.
 	HideTests *core.Persisted[bool]
 	// WrapLines wraps the long lines of the desktop's diffs and file editor instead of scrolling them sideways.
@@ -185,9 +186,6 @@ type DiffReviewState struct {
 	keys       func(id string) bool
 	keysGen    int
 	pendingKey string
-
-	// drafts are the review notes being written, by host and checkout.
-	drafts *core.Signal[map[string]protocol.ReviewNote]
 
 	// modes is the compare mode the user last picked per workspace (ChooseMode), which the pane shows again when the workspace is selected.
 	modes *core.Persisted[map[string]protocol.CheckoutDiffMode]
@@ -205,7 +203,6 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 		TurnID:    core.NewSignal(cx, ""),
 		Error:     core.NewSignal[*protocol.CheckoutError](cx, nil),
 		Loading:   core.NewSignal(cx, false),
-		drafts:    core.NewSignalFunc(cx, map[string]protocol.ReviewNote{}, nil),
 		HideTests: core.NewPersisted(cx, "kaji.diffHideTests", false, core.PersistOptions{}),
 		WrapLines: core.NewPersisted(cx, "kaji.wrapLongLines", false, core.PersistOptions{}),
 		collapsed: core.NewPersisted(cx, "kaji.diffCollapsed", map[string]DiffCollapsedScope{}, core.PersistOptions{}),
@@ -322,12 +319,27 @@ func (d *DiffReviewState) Request(req protocol.CheckoutDiffRequest) (protocol.Ch
 	return req, true
 }
 
-// Show puts the answer to req on screen.
+// Show puts the answer to req on screen, on its first file unless one is selected. The live diff and the refresh of the workspace both answer, in either order. A selected file that was on screen and has no changes in the answer gives way to the first one.
 func (d *DiffReviewState) Show(req protocol.CheckoutDiffRequest, resp protocol.CheckoutDiffResponse) {
+	d.markSeen()
 	d.of = req
 	d.Loading.Set(false)
 	d.app.DiffFiles.Set(resp.Files)
 	d.Error.Set(resp.Error)
+	if selected := d.app.SelectedDiffPath.GetUntracked(); len(resp.Files) > 0 && (selected == "" || selected == d.seen && !listsFile(resp.Files, selected)) {
+		d.app.SelectedDiffPath.Set(resp.Files[0].Path)
+	}
+}
+
+// markSeen remembers that the selected file is on screen, before other files take its place. One that was selected to open it is not there yet, and waits for its diff.
+func (d *DiffReviewState) markSeen() {
+	if selected := d.app.SelectedDiffPath.GetUntracked(); listsFile(d.app.DiffFiles.GetUntracked(), selected) {
+		d.seen = selected
+	}
+}
+
+func listsFile(files []protocol.CheckoutDiffFile, path string) bool {
+	return slices.ContainsFunc(files, func(f protocol.CheckoutDiffFile) bool { return f.Path == path })
 }
 
 // Shows reports whether the answer to req is on screen.
@@ -341,6 +353,7 @@ func (d *DiffReviewState) ReadFailed(req protocol.CheckoutDiffRequest, err error
 	if d.Shows(req) {
 		return
 	}
+	d.markSeen()
 	d.of = protocol.CheckoutDiffRequest{}
 	d.app.DiffFiles.Set(nil)
 	d.Error.Set(&protocol.CheckoutError{Code: protocol.CheckoutErrUnknown, Message: locales.DiffReadFailed(d.app.Scope, d.app.failureReason(err))})
@@ -356,6 +369,7 @@ func (d *DiffReviewState) Retry() {
 
 // clear forgets the diff shown, which another one is about to replace.
 func (d *DiffReviewState) clear() {
+	d.markSeen()
 	d.of = protocol.CheckoutDiffRequest{}
 	if len(d.app.DiffFiles.GetUntracked()) > 0 {
 		d.app.DiffFiles.Set(nil)
@@ -364,34 +378,6 @@ func (d *DiffReviewState) clear() {
 		d.Error.Set(nil)
 	}
 	d.Loading.Set(true)
-}
-
-// Draft is the review note being written in the checkout shown, with what was typed as its body; ok is false when there is none (tracked). It stays while another pane, workspace or host is on screen.
-func (d *DiffReviewState) Draft() (n protocol.ReviewNote, ok bool) {
-	n, ok = d.drafts.Get()[d.draftKey()]
-	return n, ok
-}
-
-// SetDraft keeps n as the review note being written in the checkout shown.
-func (d *DiffReviewState) SetDraft(n protocol.ReviewNote) {
-	d.app.Scope.Untrack(func() {
-		next := maps.Clone(d.drafts.Get())
-		next[d.draftKey()] = n
-		d.drafts.Set(next)
-	})
-}
-
-// DropDraft forgets the review note being written in the checkout shown, once it is saved or cancelled.
-func (d *DiffReviewState) DropDraft() {
-	d.app.Scope.Untrack(func() {
-		next := maps.Clone(d.drafts.Get())
-		delete(next, d.draftKey())
-		d.drafts.Set(next)
-	})
-}
-
-func (d *DiffReviewState) draftKey() string {
-	return d.app.ActiveHostID.Get() + "/" + d.app.CheckoutID()
 }
 
 // OpenTurn shows one turn's changes in the diff pane, as the chat's turn chip does; "" opens the latest turn.

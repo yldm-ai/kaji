@@ -1,6 +1,7 @@
 package mcpview
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -93,6 +94,31 @@ func (f *finder) ask(cursor string) {
 	})
 }
 
+func equalMcpDirectoryInput(a, b protocol.McpDirectoryInput) bool {
+	return a.Name == b.Name &&
+		a.Description == b.Description &&
+		a.Default == b.Default &&
+		a.Hint == b.Hint &&
+		a.Required == b.Required &&
+		a.Secret == b.Secret &&
+		slices.Equal(a.Choices, b.Choices)
+}
+
+func equalMcpDirectoryOption(a, b protocol.McpDirectoryOption) bool {
+	return equalMcpServerConfig(a.Config, b.Config) &&
+		slices.EqualFunc(a.Inputs, b.Inputs, equalMcpDirectoryInput)
+}
+
+func equalMcpDirectoryEntry(a, b protocol.McpDirectoryEntry) bool {
+	return a.Name == b.Name &&
+		a.Title == b.Title &&
+		a.Description == b.Description &&
+		a.Version == b.Version &&
+		a.Website == b.Website &&
+		a.Deprecated == b.Deprecated &&
+		slices.EqualFunc(a.Options, b.Options, equalMcpDirectoryOption)
+}
+
 // render shows the search and its results. use opens the form for a result.
 func (f *finder) render(cx *core.Scope, testID string, closeFinder func(), use func(protocol.McpDirectoryEntry, protocol.McpDirectoryOption)) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -135,7 +161,7 @@ func (f *finder) render(cx *core.Scope, testID string, closeFinder func(), use f
 				theme.Textf(func() string { return locales.McpFindSource(cx) }, 12, ui.Regular, colors.Muted),
 			},
 		},
-		core.Each(f.entries.Get, func(e protocol.McpDirectoryEntry) string { return e.Name },
+		core.EachFunc(f.entries.Get, func(e protocol.McpDirectoryEntry) string { return e.Name }, equalMcpDirectoryEntry,
 			func(cx *core.Scope, item func() protocol.McpDirectoryEntry, _ func() int) core.Node {
 				return result(cx, testID+"-found-"+item().Name, item(), use)
 			}),

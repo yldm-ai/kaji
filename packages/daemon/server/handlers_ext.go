@@ -535,6 +535,21 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgSpeechStatusResp, sm.RequestID, d.speech.Status(), nil)
 		return true
 
+	case protocol.MsgSpeechKeySetReq:
+		var req protocol.SpeechKeySetRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.setSpeechKey(req.Key)
+		d.sendSessionReply(client, protocol.MsgSpeechKeySetResp, sm.RequestID, d.speech.Status(), err)
+		return true
+
+	case protocol.MsgSpeechVoicesReq:
+		voices, err := d.speech.Voices(ctx)
+		if err != nil {
+			err = errors.New(d.secretRedactor("").Redact(err.Error()))
+		}
+		d.sendSessionReply(client, protocol.MsgSpeechVoicesResp, sm.RequestID, voices, err)
+		return true
+
 	case protocol.MsgSpeechTranscribeReq:
 		var req protocol.SpeechTranscribeRequest
 		_ = json.Unmarshal(sm.Data, &req)

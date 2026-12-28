@@ -45,6 +45,21 @@ func documentView(cx *core.Scope, app *state.AppState, file string, open documen
 	colors := ui.ColorsOf(cx)
 	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 	doc, pages := documentPages(cx, app, file, viewer.Reader(open))
+	// The document opens where the reader left it, also when it is read again.
+	places := app.Documents
+	place := core.Untracked(cx, func() string { return places.File(file) })
+	opened := false
+	cx.Effect(func() {
+		if doc.Status() != viewer.Ready {
+			opened = false
+			return
+		}
+		if page := places.Page(place); !opened && page > 0 {
+			doc.GoTo(page)
+		}
+		opened = true
+		places.Leave(place, doc.Current())
+	})
 	outlined := core.NewSignal(cx, false)
 	children := []core.Node{}
 	if finder, ok := doc.(viewer.Finder); ok {

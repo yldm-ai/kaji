@@ -100,6 +100,53 @@ func TestMediumWidgetInLargeText(t *testing.T) {
 	}
 }
 
+// The Lock Screen's widgets name the first session, or count them; a stale count is none.
+func TestLockScreenWidgets(t *testing.T) {
+	v := liveView{words: locales.In("en"), now: liveNow}
+	list := []liveSession{{ServerID: "srv", ID: "a", Title: "Fix login 401", Kind: AttentionPermission, Since: liveNow.Add(-time.Minute)}, {ServerID: "srv", ID: "b", Title: "Bump the SDK", Kind: AttentionWorking}}
+	var says func(v widget.View) []string
+	says = func(v widget.View) (out []string) {
+		var children []widget.View
+		switch v := v.(type) {
+		case widget.Text:
+			return []string{v.Content}
+		case widget.Symbol:
+			return []string{"<" + v.Name + ">"}
+		case widget.Date:
+			return []string{"<timer>"}
+		case widget.Column:
+			children = v.Children
+		case widget.Row:
+			children = v.Children
+		}
+		for _, c := range children {
+			out = append(out, says(c)...)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name                          string
+		list                          []liveSession
+		stale                         bool
+		rectangular, circular, inline string
+	}{
+		{"none", nil, false, "No sessions running", "<terminal.fill> 0", "No sessions running"},
+		{"two", list, false, "Fix login 401 | Waiting for approval | <timer> | 1 more running", "<hand.raised.fill> 2", "Waiting for approval · Fix login 401"},
+		{"two, stale", list, true, "Fix login 401 | Waiting for approval | as of 06:34", "<hand.raised.fill> –", "Fix login 401"},
+	} {
+		e := (&LiveState{}).widgetEntry(v, c.list, "as of 06:34", c.stale)
+		if got := strings.Join(says(e.Families[widget.Rectangular]), " | "); got != c.rectangular {
+			t.Errorf("%s, rectangular: %q, want %q", c.name, got, c.rectangular)
+		}
+		if got := strings.Join(says(e.Families[widget.Circular]), " "); got != c.circular {
+			t.Errorf("%s, circular: %q, want %q", c.name, got, c.circular)
+		}
+		if got := strings.Join(says(e.Families[widget.Inline]), " "); got != c.inline {
+			t.Errorf("%s, inline: %q, want %q", c.name, got, c.inline)
+		}
+	}
+}
+
 // The state stands on its own line in a small widget, whose width it needs.
 func TestSmallWidgetGivesTheStateItsLine(t *testing.T) {
 	v := liveView{words: locales.In("en"), now: liveNow}

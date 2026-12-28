@@ -420,3 +420,118 @@ func TestDiffFilesViewViewportWindowing(t *testing.T) {
 	largeApp.Post(func() { s.SelectedDiffPath.Set("pkg/file_029.go") })
 	largeApp.WaitFor("id:diff-file-pkg/file_029.go >> id:diff-viewer", 3*time.Second)
 }
+
+func TestPass10WorkspaceParity(t *testing.T) {
+	// 1. EqualSwarm and EqualSwarmTask parity vs reflect.DeepEqual.
+	now := time.Now().UTC().Truncate(time.Second)
+	stop := protocol.TurnLimit{Kind: protocol.LimitSwarmCost}
+	sw1 := protocol.SwarmInfo{
+		ID: "sw-1", CallerSessionID: "se-1", MaxWorkers: 4,
+		Budget: protocol.SwarmBudget{CostUSD: 1.25, MaxCostUSD: 10, Minutes: 3.5, MaxMinutes: 30, Stop: &stop},
+		Tasks: []protocol.SwarmTaskState{
+			{TaskID: "t1", Title: "Done", State: protocol.SwarmStateDone},
+			{TaskID: "t2", Title: "Wait low", State: protocol.SwarmStateWaiting, Priority: 1, NotBefore: &now},
+			{TaskID: "t3", Title: "Wait high", State: protocol.SwarmStateWaiting, Priority: 5},
+			{TaskID: "t4", Title: "Run", State: protocol.SwarmStateRunning, SessionID: "se-2"},
+		},
+	}
+	sw2 := sw1
+	sw2.Tasks = append([]protocol.SwarmTaskState(nil), sw1.Tasks...)
+	stopCopy := stop
+	sw2.Budget.Stop = &stopCopy
+	nowCopy := now
+	sw2.Tasks[1].NotBefore = &nowCopy
+	sw3 := sw2
+	sw3.Tasks = append([]protocol.SwarmTaskState(nil), sw2.Tasks...)
+	sw3.Tasks[3].State = protocol.SwarmStateDone
+
+	if got, want := EqualSwarm(sw1, sw2), reflect.DeepEqual(sw1, sw2); got != want {
+		t.Errorf("EqualSwarm(same) = %v, want %v", got, want)
+	}
+	if got, want := EqualSwarm(sw1, sw3), reflect.DeepEqual(sw1, sw3); got != want {
+		t.Errorf("EqualSwarm(diff) = %v, want %v", got, want)
+	}
+	sorted := SwarmTasks(sw1)
+	if len(sorted) != 4 || sorted[0].TaskID != "t4" || sorted[1].TaskID != "t3" || sorted[2].TaskID != "t2" || sorted[3].TaskID != "t1" {
+		t.Fatalf("unexpected SwarmTasks order: %+v", sorted)
+	}
+
+	// 2. completions matchForgeItem parity for numeric and non-numeric queries.
+	forge := []protocol.ForgeItem{
+		{Kind: protocol.ForgeItemIssue, Number: 12, Title: "Fix parser crash"},
+		{Kind: protocol.ForgeItemIssue, Number: 120, Title: "Add cache"},
+		{Kind: protocol.ForgeItemChangeRequest, Number: 45, Title: "Refactor diff tree"},
+	}
+	gotNum := completions(triggerForge, "12", completionSources{Forge: forge})
+	if len(gotNum) != 2 || gotNum[0].Forge.Number != 12 || gotNum[1].Forge.Number != 120 {
+		t.Fatalf("numeric forge completions = %+v", gotNum)
+	}
+	gotWord := completions(triggerForge, "Diff", completionSources{Forge: forge})
+	if len(gotWord) != 1 || gotWord[0].Forge.Number != 45 {
+		t.Fatalf("word forge completions = %+v", gotWord)
+	}
+
+	// 3. DiffFilesView tree single-file line-count update keeps file + ancestor folder totals in sync.
+	files := []protocol.CheckoutDiffFile{
+		{Path: "pkg/a/one.go", Status: "modified", Additions: 2, Deletions: 1, OldContent: "a\n", NewContent: "b\n"},
+		{Path: "pkg/a/two.go", Status: "modified", Additions: 3, Deletions: 2, OldContent: "c\n", NewContent: "d\n"},
+		{Path: "pkg/b/three.go", Status: "added", Additions: 5, Deletions: 0, OldContent: "", NewContent: "e\n"},
+	}
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.DiffFiles.Set(files)
+		hooks := DiffStackHooks{
+			Nav:      &DiffNav{Stack: &core.Ref{}, Hunks: map[*DiffFileHunks]bool{}},
+			Scrolled: core.NewSignal(cx, false),
+			Top:      &core.Ref{},
+		}
+		return DiffFilesView(cx, s, s.DiffFiles.Get, nil, DiffNoteHooks{}, hooks)
+	}, nsgotest.Size(1000, 600), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.WaitFor("id:diff-file-tree >> text:+10", 3*time.Second)
+
+	// Update only pkg/a/one.go additions 2 -> 9 (folder pkg/a total 5 -> 12, folder pkg total 10 -> 17).
+	updated := append([]protocol.CheckoutDiffFile(nil), files...)
+	updated[0].Additions = 9
+	updated[0].NewContent = "b2\n"
+	app.Post(func() { s.DiffFiles.Set(updated) })
+	app.WaitFor("id:diff-file-tree >> text:+17", 3*time.Second)
+	app.WaitFor("id:diff-file-tree >> text:+12", 3*time.Second)
+	app.WaitFor("id:diff-file-tree >> text:+9", 3*time.Second)
+
+	// Structural change (add a new file) rebuilds tree cleanly.
+	added := append(append([]protocol.CheckoutDiffFile(nil), updated...), protocol.CheckoutDiffFile{
+		Path: "pkg/b/four.go", Status: "added", Additions: 7, Deletions: 0, NewContent: "f\n",
+	})
+	app.Post(func() { s.DiffFiles.Set(added) })
+	app.WaitFor("id:diff-file-tree >> text:four.go", 3*time.Second)
+}
+
+func BenchmarkSwarmEqualAndSort(b *testing.B) {
+	now := time.Now().UTC().Truncate(time.Second)
+	tasks := make([]protocol.SwarmTaskState, 64)
+	states := []string{protocol.SwarmStateRunning, protocol.SwarmStateWaiting, protocol.SwarmStateDone}
+	for i := range tasks {
+		tasks[i] = protocol.SwarmTaskState{
+			TaskID:    fmt.Sprintf("task-%03d", i),
+			Title:     fmt.Sprintf("Task %d", i),
+			State:     states[i%3],
+			Priority:  i % 10,
+			NotBefore: &now,
+		}
+	}
+	sw1 := protocol.SwarmInfo{ID: "sw-1", CallerSessionID: "se-1", MaxWorkers: 8, Tasks: tasks}
+	sw2 := sw1
+	sw2.Tasks = append([]protocol.SwarmTaskState(nil), tasks...)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if !EqualSwarm(sw1, sw2) {
+			b.Fatal("expected equal")
+		}
+		sorted := SwarmTasks(sw1)
+		if len(sorted) != len(tasks) {
+			b.Fatal("unexpected len")
+		}
+	}
+}

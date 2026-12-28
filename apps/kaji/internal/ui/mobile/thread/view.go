@@ -27,7 +27,7 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 	t := newPhoneThread(cx, app)
 	return core.View{Style: phone.Fill.Merge(core.Style{PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Left: core.EnvSafeArea, Right: core.EnvSafeArea}}), Children: []core.Node{
 		ofWorkspace(cx, app, func(cx *core.Scope) core.Node {
-			return core.View{TestID: "workspace-surface", Style: phone.Fill, Children: []core.Node{
+			return t.dropTarget(cx, core.View{TestID: "workspace-surface", Style: phone.Fill, Children: []core.Node{
 				t.header(cx),
 				t.sessionLine(cx),
 				core.Show{When: t.Conv.SearchOpen, Then: t.findBar},
@@ -36,7 +36,7 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 				t.transcript(cx),
 				t.composer.render(cx),
 				t.sheets(cx),
-			}}
+			}})
 		}),
 	}}
 }
@@ -74,6 +74,7 @@ type phoneThread struct {
 	owned    *core.Signal[bool]
 	composer *phoneComposer
 	files    *turnFiles
+	arrivals *arrivals
 }
 
 func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
@@ -103,6 +104,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 		}
 		return chatview.PhoneTurns(t.Timeline.Get(), t.Running(), t.Working(), unfolded)
 	}, nil)
+	t.arrivals = newArrivals(cx, t)
 	// A turn that ends folds only once the user is back at the end, so nothing moves under what they read.
 	cx.Effect(func() {
 		if !t.Running() {

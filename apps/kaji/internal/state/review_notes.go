@@ -30,7 +30,7 @@ type ReviewNotesState struct {
 	PRLoading *core.Signal[bool]
 	PRError   *core.Signal[string]
 
-	// drafts maps a checkout (CheckoutID) to the comment the phone's Review page has open, which outlives that page.
+	// drafts maps a checkout (CheckoutID) to the comment being written there, which outlives the page or pane it is written on.
 	drafts *core.Signal[map[string]ReviewDraft]
 
 	pr      *core.Signal[prTimelineLoad]
@@ -441,11 +441,12 @@ func (r *ReviewNotesState) SaveDraft() {
 		switch cur, open := r.drafts.GetUntracked()[checkout]; {
 		case !open || cur.Note.ID != d.Note.ID:
 			// Given up or replaced meanwhile.
-		case ok:
+		case ok && cur.Note.Body == d.Note.Body:
 			r.setDraft(checkout, nil)
 		default:
-			d.Saving = false
-			r.setDraft(checkout, &d)
+			// Not saved, or written on meanwhile.
+			cur.Saving = false
+			r.setDraft(checkout, &cur)
 		}
 	})
 }

@@ -106,6 +106,10 @@ func TestSwarmStatusAndEventsCommands(t *testing.T) {
 	}
 	cliFails(t, addr, "nobody", "swarm", "events", "--session", "nobody")
 	cliFails(t, addr, "this swarm is over", "swarm", "end", "fg-gone")
+	cliFails(t, addr, "this swarm is over", "swarm", "tell", "fg-gone", "use tabs")
+	// The host of the only worker at work is not linked.
+	cliFails(t, addr, "Fix the parser: ", "swarm", "tell", "fg-cli", "use tabs")
+	cliFails(t, addr, `"Write docs" is done already`, "swarm", "tell", "fg-cli", "--to", "Write docs", "use tabs")
 	if out, err := runCLI(t, "--host", addr, "swarm", "end", "fg-cli", "-o", "table"); err != nil || !strings.Contains(out, "Ended swarm fg-cli") {
 		t.Errorf("end: %v\n%s", err, out)
 	}
