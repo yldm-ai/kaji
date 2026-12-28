@@ -447,6 +447,7 @@ func TestKajiExplorerTreeMarksAndMergedFolders(t *testing.T) {
 	workspaces.ExplorerTreeMarksAndMergedFolders(t)
 }
 func TestKajiExplorerDropFiles(t *testing.T)             { workspaces.ExplorerDropFiles(t) }
+func TestKajiOpenPaths(t *testing.T)                     { workspaces.OpenPaths(t) }
 func TestKajiExplorerMoveFiles(t *testing.T)             { workspaces.ExplorerMoveFiles(t) }
 func TestKajiProjectAgent(t *testing.T)                  { workspaces.ProjectAgent(t) }
 func TestKajiExplorerFolders(t *testing.T)               { workspaces.ExplorerFolders(t) }

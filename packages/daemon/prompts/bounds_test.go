@@ -78,6 +78,7 @@ func TestTemplatesWithHelpersStillRender(t *testing.T) {
 		`{{#with a}}<{{this}}>{{/with}}`:                                        "<v>",
 		`{{#each @root}}.{{/each}}`:                                             "....",
 		`{{lookup @root "a"}} {{#if a}}{{lookup @root "branch"}}{{/if}}`:        "v main",
+		`{{[a]}} {{#if [b]}}yes{{else}}{{[branch]}}{{/if}}`:                     "v main",
 		`<{{equal a a}}>`:                                                       "<>",
 		strings.Repeat("{{#if a}}", 200) + "x" + strings.Repeat("{{/if}}", 200): "x",
 	} {

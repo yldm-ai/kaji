@@ -850,15 +850,36 @@ func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 	// The answer for a form that was closed meanwhile must not close the next one.
 	closed := false
 	cx.Cleanup(func() { closed = true })
+	attach := func(files []state.CardFile) {
+		uploading.Set(uploading.GetUntracked() + len(files))
+		app.Boards.AttachFiles(files, func(att protocol.SessionAttachment, ok bool) {
+			uploading.Set(uploading.GetUntracked() - 1)
+			if ok {
+				attachments.Set(append(slices.Clone(attachments.GetUntracked()), att))
+			}
+		})
+	}
+	paste := func(p core.PasteEvent) { attach(state.PastedCardFiles(p)) }
+	dropping := core.NewSignal(cx, false)
 	return core.View{
-		TestID: "board-card-form",
-		Style:  core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 8},
+		TestID:          "board-card-form",
+		OnFileDragEnter: func() { dropping.Set(true) },
+		OnFileDragLeave: func() { dropping.Set(false) },
+		OnFileDrop: func(uris []string) {
+			dropping.Set(false)
+			attach(state.CardFilesAt(uris))
+		},
+		Style: core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1, Gap: 8},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: colors.Surface(), BorderColor: colors.Accent()}
+			style := core.Style{Background: colors.Surface(), BorderColor: colors.Accent()}
+			if dropping.Get() {
+				style.Background = colors.Raised()
+			}
+			return style
 		},
 		Children: []core.Node{
-			motion.Input{TestID: "board-card-title", Value: title.Get, OnChange: title.Set, PlaceholderFunc: func() string { return locales.BoardCardTitle(cx) }, LabelFunc: func() string { return locales.BoardCardTitle(cx) }},
-			motion.Input{TestID: "board-card-prompt", Value: prompt.Get, OnChange: prompt.Set, Multiline: true, PlaceholderFunc: func() string { return locales.BoardCardPrompt(cx) }, LabelFunc: func() string { return locales.BoardCardPrompt(cx) }},
+			motion.Input{TestID: "board-card-title", Value: title.Get, OnChange: title.Set, OnPaste: paste, PlaceholderFunc: func() string { return locales.BoardCardTitle(cx) }, LabelFunc: func() string { return locales.BoardCardTitle(cx) }},
+			motion.Input{TestID: "board-card-prompt", Value: prompt.Get, OnChange: prompt.Set, OnPaste: paste, Multiline: true, PlaceholderFunc: func() string { return locales.BoardCardPrompt(cx) }, LabelFunc: func() string { return locales.BoardCardPrompt(cx) }},
 			boardSessionPickers(cx, app, "board-card", session, func() protocol.Board { bd, _ := app.Boards.Current(); return app.Boards.Inherited(bd) }),
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4},
@@ -874,17 +895,11 @@ func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 									app.NotifyError(err.Error())
 									return
 								}
-								var paths []string
+								var picked []state.CardFile
 								for _, f := range files {
-									paths = append(paths, f.Path)
+									picked = append(picked, state.CardFile{Path: f.Path})
 								}
-								uploading.Set(uploading.GetUntracked() + len(paths))
-								app.Boards.AttachFiles(paths, func(att protocol.SessionAttachment, ok bool) {
-									uploading.Set(uploading.GetUntracked() - 1)
-									if ok {
-										attachments.Set(append(slices.Clone(attachments.GetUntracked()), att))
-									}
-								})
+								attach(picked)
 							})
 						},
 					},
