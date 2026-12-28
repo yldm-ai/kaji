@@ -415,7 +415,11 @@ func TestDesktopChooseProjectDraft(t *testing.T) {
 	app.Settle()
 	app.Press("id:project-compose-proj-00")
 	app.Settle()
-	app.Find("id:project-draft-ws-0000")
+	for _, name := range []string{"ws-0000", "ws-0001"} {
+		if b := app.Find("id:project-draft-" + name).WindowFrame(); b.Origin.X < 0 || b.Origin.X+b.Size.Width > 360 {
+			t.Fatalf("project menu outside the window: %+v", b)
+		}
+	}
 	if app.Exists("id:project-draft-ws-0002") {
 		t.Fatal("another project's checkout is offered")
 	}

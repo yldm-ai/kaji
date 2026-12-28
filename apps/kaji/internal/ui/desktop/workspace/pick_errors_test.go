@@ -21,7 +21,7 @@ func TestAttachingSaysWhyItFailed(t *testing.T) {
 		name, button string
 		node         func(*core.Scope, *state.AppState) core.Node
 	}{
-		{"composer", "btn-attach-file", composerAccessories},
+		{"composer", "btn-attach-file", func(cx *core.Scope, app *state.AppState) core.Node { return composerAccessories(cx, app, &core.Ref{}) }},
 		{"side chat", "side-chat-attach", sideChatPane},
 		{"question", "question-attach-0", func(cx *core.Scope, app *state.AppState) core.Node {
 			return questionFormCard(cx, app, question, func() bool { return true }, false)

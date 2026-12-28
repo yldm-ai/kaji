@@ -1064,7 +1064,7 @@ func projectCompose(cx *core.Scope, app *state.AppState, section func() state.Si
 		}, Else: func(cx *core.Scope) core.Node {
 			open := core.NewSignal(cx, false)
 			colors := ui.ColorsOf(cx)
-			return motion.Menu{TestID: id, LabelFunc: label, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, MaxHeight: 320,
+			return motion.Menu{TestID: id, Align: core.AlignEnd, LabelFunc: label, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, MaxHeight: 320,
 				Face: motion.MenuFace{Style: core.Style{Width: core.Pt(24), Height: core.Pt(24), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Plus, 15, colors.Muted)}},
 				Children: []core.Node{core.Each(func() []protocol.Workspace {
 					if !open.Get() {
@@ -1075,6 +1075,9 @@ func projectCompose(cx *core.Scope, app *state.AppState, section func() state.Si
 					wsID := item().ID
 					return motion.MenuItem{TestID: "project-draft-" + wsID, Icon: lucide.GitBranch, Checked: func() bool { return app.SelectedWorkspaceID.Get() == wsID }, TextFunc: func() string {
 						w := item()
+						if w.Branch != "" && !w.UserTitled() {
+							return w.Branch
+						}
 						name := w.Title
 						if name == "" {
 							name = w.Cwd
