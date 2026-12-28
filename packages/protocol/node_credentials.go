@@ -147,8 +147,11 @@ type NodeCredential struct {
 	// Scope is the repository of a deploy key or GitHub token, or the name of a tool.
 	Scope string `json:"scope,omitempty"`
 	// LimitUSD is what a token may spend.
-	LimitUSD float64   `json:"limitUsd,omitempty"`
-	IssuedAt time.Time `json:"issuedAt"`
+	LimitUSD float64 `json:"limitUsd,omitempty"`
+	// LeftUSD is what it had left when the issuer last looked, and Quota whether that is little.
+	LeftUSD  *float64       `json:"leftUsd,omitempty"`
+	Quota    NodeQuotaState `json:"quota,omitempty"`
+	IssuedAt time.Time      `json:"issuedAt"`
 	// ExpiresAt is when it ends unless it is renewed. The deploy key of a cloud node has none, as it ends with the machine.
 	ExpiresAt time.Time `json:"expiresAt,omitzero"`
 	// InstalledAt is when the node had it. One without is revoked and issued again.
