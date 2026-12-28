@@ -582,6 +582,7 @@ func TestKajiApprovedActions(t *testing.T)    { mobile.ApprovedActions(t) }
 func TestKajiMobileDemo(t *testing.T)         { mobile.MobileDemo(t) }
 func TestKajiMobileComesBack(t *testing.T)    { mobile.MobileComesBack(t) }
 func TestKajiMobileNotify(t *testing.T)       { mobile.MobileNotificationsPage(t) }
+func TestKajiMobileHistory(t *testing.T)      { mobile.MobileWorkspaceHistory(t) }
 func TestKajiMobileSessions(t *testing.T)     { mobile.MobileSessions(t) }
 func TestKajiCity(t *testing.T)               { navigation.City(t) }
 func TestKajiBeach(t *testing.T)              { navigation.Beach(t) }

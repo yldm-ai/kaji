@@ -125,7 +125,7 @@ const (
 	PhoneSettingsPage PhonePage = "settings-page"
 	PhoneSection      PhonePage = "section"
 	PhoneUsage        PhonePage = "usage"
-	// PhoneHost is the load of the state.Node with ID, and PhoneNotifications what tells the user that a session waits. PhoneSessions is every session of every computer. OpenPhoneDetail pushes them.
+	// PhoneHost is the load of the state.Node with ID, and PhoneNotifications what tells the user that a session waits. PhoneSessions is the history of workspace ID on this host, or all computers when ID is empty. OpenPhoneDetail pushes them.
 	PhoneHost          PhonePage = "host"
 	PhoneNotifications PhonePage = "notifications"
 	PhoneSessions      PhonePage = "sessions"
@@ -171,6 +171,8 @@ func (r PhoneRoute) ofWorkspace() bool {
 // ofHost reports whether r shows something of the active host, which another host does not have.
 func (r PhoneRoute) ofHost() bool {
 	switch r.Page {
+	case PhoneSessions:
+		return r.ID != ""
 	case PhoneContact, PhoneOrders, PhoneOrder, PhoneBot, PhoneGroup, PhoneTeamDetail:
 		return true
 	}

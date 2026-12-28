@@ -14,7 +14,7 @@ All numbers are pt, for a 390x844 screen with a 47 status bar and a 34 home indi
 
 ## Rules
 
-1. There is one list, one conversation per contact, and one place at the bottom to talk. A decision is a message in its conversation, and also stands on top of the list until it is answered.
+1. Activity shows what needs attention across computers. Workspaces keeps a stable place for each project and checkout. A decision appears in its conversation and at the top of Activity until answered.
 2. What is yours is ink: your bubbles, your decisions, compose. What waits for you is orange. Running is green, failed is rose with an x, an unread result is blue. No colour is decoration.
 3. Shape tells a person (circle) from an agent (rounded square), the tile's colour tells the project and its mark the provider.
 4. Status is a dot on the avatar and the words of the second line. No status pills, tinted rows, illustrations, scenes, gradients or ornaments; the one fade is the list's end under the drawn tab bar.
@@ -120,7 +120,7 @@ What floats over a page is on glass: the bars, the keys in them, the composer, t
 
 ## Components
 
-**Portrait** (`FaceAvatar`). One of six embedded portraits by `Look % 6`, cropped to its centre 78%, in a circle. **Tile** (`TileAvatar`): the project's colour, the provider's mark at 52%. Sizes: 28 queue, 32 owner, 38 conversation header, 44 deck, 46 team and recipient, 50 row, 58 strip, 96 contact page. `RowAvatar` picks the right one for a row of the Control list.
+**Portrait** (`FaceAvatar`). One of six embedded portraits by `Look % 6`, cropped to its centre 78%, in a circle. **Tile** (`TileAvatar`): the project's colour, the provider's mark at 52%. Sizes: 28 queue, 32 owner, 38 conversation header, 44 deck, 46 team and recipient, 50 row, 58 strip, 96 contact page. `RowAvatar` picks the right one for a row of the Activity list.
 
 **Status dot.** Bottom right, 14, ringed by 3 of the colour behind the avatar. Waiting orange, running green, failed rose (17, with an x). Idle and done have none. The accessibility label says the status in words (`Badge.Words`).
 
@@ -128,7 +128,7 @@ What floats over a page is on glass: the bars, the keys in them, the composer, t
 
 **Pushed header** (`PushHeader`), 56. Back chevron in a 44 target with the orange count of other conversations that wait (hidden at 0); an optional avatar 38; title and faint second line, one target when they open something, with a chevron down at the second line when it chooses what the page shows; trailing actions. The way back and the actions are each a glass capsule. A hairline below a drawn header only over a scrolling conversation. In the system's bar the way back stays our own key, as it also closes what the page has open in its own place.
 
-**Tab bar** (`TabBar`). Floats, 16 from the sides: a capsule 60 high with Control `messages-square`, Spaces `layers` and Team `users-round`, icon 22 over the label, the selected one filled; 10 beside it a 60 ink circle with `square-pen`. A 9 orange dot marks a tab where something waits while another shows. Hidden on pushed pages and with the keyboard up. It stands 26 above the edge on iOS and 14 above the navigation bar on Android; lists end `TabClearance` above the edge and fade into the ground under it. Tapping Control again scrolls to the top. From iOS 26 the capsule is the system's tab bar, 83 high with its distance to the edge, whose badge in waitingFill counts what waits on a tab that does not show, and nothing fades.
+**Tab bar** (`TabBar`). Floats, 16 from the sides: a capsule 60 high with Activity `activity`, Workspaces `folder-open`, Hosts `server` and Team `users-round`, icon 22 over the label, the selected one filled; 10 beside it a 60 ink circle with `square-pen`. A 9 orange dot marks a tab where something waits while another shows. Hidden on pushed pages and with the keyboard up. It stands 26 above the edge on iOS and 14 above the navigation bar on Android; lists end `TabClearance` above the edge and fade into the ground under it. Tapping Activity again scrolls to the top. From iOS 26 the capsule is the system's tab bar, 83 high with its distance to the edge, whose badge in waitingFill counts what waits on a tab that does not show, and nothing fades.
 
 **Filters** (`Chips`). 44 line, chips 34, horizontal scroll. Only filters with rows show, with their count, orange for what waits. A chip filters the list in place.
 
@@ -157,7 +157,7 @@ Swiping left shows two actions (Done and Snooze; Stop and Snooze while running).
 
 **Section** (`SectionHeader`). Name and count, 14/20.
 
-**Strip** (`Strip`). Whom to write to: columns of 70 with a 58 avatar on a quiet Control page, 66 with 46 in Compose, where the chosen one has an ink ring 2.5, 5 out. Several people at once, a department or everyone, are a mark in a circle. Horizontal scroll.
+**Strip** (`Strip`). Whom to write to: columns of 70 with a 58 avatar on an empty Activity page, 66 with 46 in Compose, where the chosen one has an ink ring 2.5, 5 out. Several people at once, a department or everyone, are a mark in a circle. Horizontal scroll.
 
 **Sheet** (`Sheet`). Glass, corners 34, grabber, a title of its own instead of the system's bar, at most 90% high, one vertical scroll.
 
@@ -167,10 +167,13 @@ Swiping left shows two actions (Done and Snooze; Stop and Snooze while running).
 
 ## Pages
 
-Tabs: Control, Spaces, Team. Everything else is a page on the stack, a sheet, or Compose.
+The four tabs are Activity, Workspaces, Hosts and Team. Everything else is a page on the stack, a sheet, or Compose.
 
-**Control.** Header with search; filters when something waits or failed or there are more than 8 rows; the deck; the rows. One row per mission (which absorbs its workspace, child workspaces and seats), bot (which absorbs its home agent) or workspace; sub-agents count as their parent. Order: the last turn event (asked, finished, failed, started, you wrote), which is also the time shown; pinned rows first. A request in the deck is not repeated as a row. All connected computers are in it. The order holds while the list is scrolled or touched. The Waiting filter shows every request as a card. Tapping a row opens its conversation.
-- Quiet: no deck and no filters. The strip of staff, least busy first, then installed providers, takes the deck's place. With 8 rows or fewer, previews take 2 lines, an unread one 3.
+**Activity.** Decisions come first. A request shown on a card has no duplicate row. The default Now view puts rows waiting for input or delivery first, followed by failures, unread results and running work. At most three read results follow, most recent first. Keep the list still while the user touches or reads it. A tap opens the conversation.
+
+- Group work by mission, bot or workspace across connected computers. A mission includes its workspaces and seats, a bot includes its home session and a parent includes its subagents.
+- Filters show counts for each status and All. Now combines statuses, so it carries no count. Needs input shows every open decision as a card. All, Archived and search keep older conversations within reach. All sessions lists individual sessions across computers.
+- When only archived results remain, a shortcut opens them. On an empty connected page the strip offers people and providers to write to. With up to eight rows and nothing urgent, previews can use more lines.
 - Offline: the deck folds into rows that wait, without buttons; running rows say when they were last seen; conversations open; answering, retrying, committing and starting are disabled.
 
 **Conversation.** Header: avatar 38, name, work or project; the target opens the contact page. At the right +N −N in mono, which opens Changes, absent when clean. Text edge 16.
@@ -197,14 +200,16 @@ Tabs: Control, Spaces, Team. Everything else is a page on the stack, a sheet, or
 
 **Team.** Three tiles 82 high (orders, groups, operations), then people and bots by department, rows of 64 with a 46 avatar. A row opens the conversation, or the contact page when there is none.
 
-**Spaces.** Every project and workspace, archived ones too. Filters: all, board, compare, archived. Project header 46 with a 26 tile, rows 58 with a state word and branch and counts in mono.
+**Workspaces.** Group by project, with pinned items first and linked computers available below. Keep the workspace name stable when a different conversation needs attention. Show the branch once, alongside changes and status. Project headers are 46 high with a 26 tile, rows at least 58. Tapping the row resumes work. A separate 44 point clock opens this workspace’s sessions, including archived ones. The folder in that history opens its files. Hide the clock while selecting rows. Board, Compare and Archived remain workspace views.
+
+**Hosts.** Check computers, connections and resource warnings here. The computer picker in a tab header changes the active computer.
 
 **Settings.** Pushed. The computers with the current one checked, usage as bars 6 high with percent and reset time (orange over 80%), then the computer's sections, then the app's.
 
 ## Navigation
 
 - Pages push on the platform's stack: slide, edge swipe and Android's back all pop it. Compose, the computers and other sheets lie over the stack.
-- Back closes, in order: menu or dialog, keyboard, sheet, what the page has open in its own place (`phone.InPage`), the page, then from another tab to Control. In Control it is the system's.
+- Back closes, in order: menu or dialog, keyboard, sheet, what the page has open in its own place (`phone.InPage`), the page, then from another tab to Activity. In Activity the system handles Back.
 - A page brings its own insets: `phone.TabPage` for a tab, `phone.ListPage` for a pushed page that ends in a list, which runs on under the home indicator, `phone.PushPage` for one with something at its foot, neither for a page that draws under the keyboard itself.
 - A conversation runs on under its composer to the screen's edge, and ends clear of it.
 

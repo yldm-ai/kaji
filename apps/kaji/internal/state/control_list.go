@@ -877,6 +877,7 @@ func MissionOfSession(missions []protocol.BotItem, id string, staff []protocol.S
 type ControlFilter string
 
 const (
+	ControlNow      ControlFilter = "now"
 	ControlAll      ControlFilter = ""
 	ControlWaiting  ControlFilter = "waiting"
 	ControlRunning  ControlFilter = "running"
@@ -887,7 +888,7 @@ const (
 )
 
 // ControlStatuses lists the filters by status in the order they show. Every row under ControlAll is under exactly one of them, so their counts add up to its count.
-var ControlStatuses = []ControlFilter{ControlRunning, ControlWaiting, ControlDone, ControlFailed, ControlArchived}
+var ControlStatuses = []ControlFilter{ControlWaiting, ControlRunning, ControlFailed, ControlDone, ControlArchived}
 
 // ControlStatus is the filter that shows the rows with status, one of the protocol.Task constants.
 func ControlStatus(status string) ControlFilter {
@@ -909,7 +910,7 @@ func (r ControlRow) In(f ControlFilter) bool {
 	if r.Kind == AttentionSnoozed {
 		return f == ControlSnoozed
 	}
-	return f == ControlAll || f == ControlStatus(r.Status)
+	return f == ControlNow || f == ControlAll || f == ControlStatus(r.Status)
 }
 
 // CountControl is how many rows show under each filter.

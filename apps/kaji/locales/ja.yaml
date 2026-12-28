@@ -2661,7 +2661,7 @@ navHome:
 navMore:
   message: "その他"
 navSpaces:
-  message: "スペース"
+  message: "ワークスペース"
   description: The phone tab bar tab that lists the workspaces.
 fleetTitle:
   message: セッションフリート・カンバン
@@ -9334,7 +9334,7 @@ studioAimCloser:
 studioControlRoom:
   message: "中央コントロールルーム"
 tabControl:
-  message: "管制室"
+  message: "アクティビティ"
 studioControlOverview:
   message: "フロア全景"
 studioControlAllFloors:
@@ -9677,6 +9677,8 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "新しい会話"
 # Phone, the Control list and its deck (phControl*)
+phControlNow:
+  message: "注目"
 phControlAll:
   message: "すべて"
 phControlWaiting:
