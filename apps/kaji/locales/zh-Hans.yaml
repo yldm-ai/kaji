@@ -3053,6 +3053,48 @@ wsEnvUnusedHint:
   message: "这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。"
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
+hooksTitle:
+  message: "钩子"
+hooksFooter:
+  message: "这些命令以这台电脑所有者的身份运行，在每个会话使用工具的前后执行。标准输入会收到这次调用的 JSON，环境变量 KAJI_FILE 是涉及的文件。项目不能自行添加。"
+hooksAgents:
+  message: "Claude Code、Codex 和 Kaji 智能体的每个工具都会触发。其他智能体只有在请求许可时，才会在工具之前运行命令。"
+hooksOwnerOnly:
+  message: "只有这台电脑的所有者能查看和修改钩子"
+hooksOldHost:
+  message: "更新这台电脑上的 Kaji 后才能使用钩子"
+hooksEmpty:
+  message: "没有钩子"
+hooksAdd:
+  message: "添加钩子"
+hooksEdit:
+  message: "编辑钩子"
+hooksWhen:
+  message: "时机"
+hooksBefore:
+  message: "工具之前"
+hooksAfter:
+  message: "工具之后"
+hooksTools:
+  message: "工具"
+hooksEveryTool:
+  message: "所有工具"
+hooksCommands:
+  message: "Shell 命令"
+hooksEdits:
+  message: "文件修改"
+hooksNamed:
+  message: "按名称指定"
+hooksTime:
+  message: "时限"
+hooksSeconds:
+  message: "{count, plural, other {# 秒}}"
+hooksCommand:
+  message: "命令"
+hooksBeforeHint:
+  message: "退出码为 2 时会阻止这个工具，智能体会读到命令写入标准错误的内容作为原因。"
+hooksAfterHint:
+  message: "退出码为 2 时，智能体会读到命令写入标准错误的内容。"
 mcpTitle:
   message: "MCP 服务器"
 mcpSubtitle:

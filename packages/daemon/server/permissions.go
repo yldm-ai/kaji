@@ -550,6 +550,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAccessInvitesListReq:            reqAccessManage,
 	protocol.MsgAccessInviteCreateReq:           reqAccessManage,
 	protocol.MsgAccessInviteRevokeReq:           reqAccessManage,
+	protocol.MsgToolHooksListReq:                reqAccessManage,
+	protocol.MsgToolHooksSaveReq:                reqAccessManage,
+	protocol.MsgToolHooksDeleteReq:              reqAccessManage,
 	protocol.MsgAccessMCPClientCreateReq:        reqAccessManage,
 
 	// Orca Bots
