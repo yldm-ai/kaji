@@ -126,7 +126,7 @@ func BrowserSessionFiles(t *testing.T) {
 	}
 	take := protocol.BrowserAutomationCommand{BrowserID: tab, DownloadID: list[0].DownloadID}
 	saved := must(beside(func(run browsertools.Execute) protocol.BrowserAutomationResponse {
-		return browsertools.SaveDownload(run, in(take), "data/")
+		return browsertools.SaveDownload(run, in(take), "data/orders.csv")
 	}))
 	if got, err := os.ReadFile(filepath.Join(dir, "data", "orders.csv")); err != nil || string(got) != orders || saved.FilePaths[0] != filepath.Join(dir, "data", "orders.csv") {
 		t.Fatalf("the session's file %v holds %q: %v", saved.FilePaths, got, err)

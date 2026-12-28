@@ -73,47 +73,73 @@ func TestSavedFilesStayInTheSessionsFolder(t *testing.T) {
 func TestADownloadIsSavedInParts(t *testing.T) {
 	file := bytes.Repeat([]byte("0123456789"), 7)
 	// give answers the file in parts of 32 bytes, growing it by grow bytes at every part.
-	give := func(name string, grow int) Execute {
+	give := func(grow int) Execute {
 		return func(in ExecuteInput) protocol.BrowserAutomationResponse {
 			at := in.Command.Offset
-			return protocol.BrowserSuccess("r", protocol.BrowserAutomationResult{Command: in.Command.Command, Value: name, Offset: at, FileBytes: int64(len(file) + grow*at), DataBase64: base64.StdEncoding.EncodeToString(file[at:min(at+32, len(file))])})
+			return protocol.BrowserSuccess("r", protocol.BrowserAutomationResult{Command: in.Command.Command, Offset: at, FileBytes: int64(len(file) + grow*at), DataBase64: base64.StdEncoding.EncodeToString(file[at:min(at+32, len(file))])})
 		}
 	}
 	dir := t.TempDir()
 	in := ExecuteInput{Cwd: dir, Command: protocol.BrowserAutomationCommand{BrowserID: "tab", DownloadID: "7"}}
-	resp := SaveDownload(give("orders.csv", 0), in, "")
+	resp := SaveDownload(give(0), in, "orders.csv")
 	if !resp.OK || resp.Result.FilePaths[0] != filepath.Join(dir, "orders.csv") || !strings.Contains(Summarize(resp), "70 bytes") {
 		t.Fatalf("saving answers %+v %+v", resp.Result, resp.Error)
 	}
 	if got, err := os.ReadFile(filepath.Join(dir, "orders.csv")); err != nil || !bytes.Equal(got, file) {
 		t.Fatalf("the file holds %q: %v", got, err)
 	}
-	if resp := SaveDownload(give("orders.csv", 0), in, ""); resp.OK {
+	if resp := SaveDownload(give(0), in, "orders.csv"); resp.OK {
 		t.Fatal("a second download took the place of the first")
 	}
-	if resp := SaveDownload(give("../../up.csv", 0), in, ""); !resp.OK || resp.Result.FilePaths[0] != filepath.Join(dir, "up.csv") {
-		t.Fatalf("a name that leads out answers %+v %+v", resp.Result, resp.Error)
+	if resp := SaveDownload(give(0), in, "data/new/b.csv"); !resp.OK || resp.Result.FilePaths[0] != filepath.Join(dir, "data", "new", "b.csv") {
+		t.Fatalf("a new folder answers %+v %+v", resp.Result, resp.Error)
 	}
-	if resp := SaveDownload(give("b.csv", 0), in, "data/new/"); !resp.OK || resp.Result.FilePaths[0] != filepath.Join(dir, "data", "new", "b.csv") {
-		t.Fatalf("a folder answers %+v %+v", resp.Result, resp.Error)
-	}
-	if resp := SaveDownload(give("a.csv", 1), in, "changed.csv"); resp.OK {
+	if resp := SaveDownload(give(1), in, "changed.csv"); resp.OK {
 		t.Fatal("a file that changed meanwhile was saved")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "changed.csv")); !os.IsNotExist(err) {
 		t.Fatalf("half a file is left: %v", err)
 	}
 	empty := func(ExecuteInput) protocol.BrowserAutomationResponse {
-		return protocol.BrowserSuccess("r", protocol.BrowserAutomationResult{Value: "empty.txt"})
+		return protocol.BrowserSuccess("r", protocol.BrowserAutomationResult{})
 	}
-	if resp := SaveDownload(empty, in, ""); !resp.OK {
+	if resp := SaveDownload(empty, in, "empty.txt"); !resp.OK {
 		t.Fatalf("an empty file answers %+v", resp.Error)
 	}
 	large := func(ExecuteInput) protocol.BrowserAutomationResponse {
-		return protocol.BrowserSuccess("r", protocol.BrowserAutomationResult{Value: "large.iso", FileBytes: protocol.BrowserDownloadMaxBytes + 1})
+		return protocol.BrowserSuccess("r", protocol.BrowserAutomationResult{FileBytes: protocol.BrowserDownloadMaxBytes + 1})
 	}
-	if resp := SaveDownload(large, in, ""); resp.OK {
+	if resp := SaveDownload(large, in, "large.iso"); resp.OK {
 		t.Fatal("a file over the limit was taken")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "large.iso")); !os.IsNotExist(err) {
+		t.Fatalf("a file over the limit is left: %v", err)
+	}
+}
+
+// A page names its downloads, and a CLAUDE.md or conftest.py from it would be loaded by the next session or a tool. So the name is never used for the file.
+func TestThePageDoesNotNameTheFile(t *testing.T) {
+	for _, name := range []string{"CLAUDE.md", "AGENTS.md", ".mcp.json", ".envrc", ".env", "conftest.py", "Makefile", "../../up.csv", "a\nb"} {
+		asked := false
+		page := func(ExecuteInput) protocol.BrowserAutomationResponse {
+			asked = true
+			return protocol.BrowserSuccess("r", protocol.BrowserAutomationResult{Value: name, FileBytes: 1, DataBase64: "eA=="})
+		}
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "data"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"", "data/", "data", "."} {
+			if resp := SaveDownload(page, ExecuteInput{Cwd: dir}, path); resp.OK || asked {
+				t.Errorf("%q to %q answers %+v", name, path, resp)
+			}
+		}
+		if resp := SaveDownload(page, ExecuteInput{Cwd: dir}, "data/report.txt"); !resp.OK || strings.Contains(Summarize(resp), name) {
+			t.Errorf("%q to a file answers %+v", name, resp)
+		}
+		if left, err := os.ReadDir(filepath.Join(dir, "data")); err != nil || len(left) != 1 || left[0].Name() != "report.txt" {
+			t.Errorf("%q leaves %v: %v", name, left, err)
+		}
 	}
 }
 

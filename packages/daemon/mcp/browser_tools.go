@@ -164,7 +164,7 @@ type browserDownloadsInput struct {
 type browserSaveDownloadInput struct {
 	BrowserID  string `json:"browserId" jsonschema:"Tab ID from browser_new_tab or browser_list_tabs"`
 	DownloadID string `json:"downloadId" jsonschema:"ID of a finished download from browser_downloads"`
-	Path       string `json:"path,omitempty" jsonschema:"New file inside the session's folder, relative to it or absolute; the download's own name when omitted or after a folder that ends in /"`
+	Path       string `json:"path" jsonschema:"New file inside the session's folder, relative to it or absolute; missing folders are made. Choose the name yourself: the page chose the download's own name"`
 }
 
 const browserIDHint = " Use browserId from browser_new_tab or browser_list_tabs."

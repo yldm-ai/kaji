@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -88,16 +89,16 @@ func (b *BrowserState) takeDownloadPart(req protocol.BrowserAutomationRequest) {
 	}
 	d := list[i]
 	if d.State != core.WebDownloadFinished {
-		b.reply(protocol.BrowserFailure(req.RequestID, protocol.BrowserErrUnknown, "The download of "+d.Name+" is "+downloadState(d.State)+", not finished.", d.State == core.WebDownloadStarted))
+		b.reply(protocol.BrowserFailure(req.RequestID, protocol.BrowserErrUnknown, "The download "+strconv.Quote(d.Name)+" is "+downloadState(d.State)+", not finished.", d.State == core.WebDownloadStarted))
 		return
 	}
 	go func() {
 		part, size, err := readPart(d.Path, int64(cmd.Offset))
 		if err != nil {
-			b.reply(protocol.BrowserFailure(req.RequestID, protocol.BrowserErrUnknown, "The download of "+d.Name+" cannot be read: "+err.Error(), false))
+			b.reply(protocol.BrowserFailure(req.RequestID, protocol.BrowserErrUnknown, "The download "+strconv.Quote(d.Name)+" cannot be read: "+err.Error(), false))
 			return
 		}
-		b.reply(protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: cmd.Command, BrowserID: cmd.BrowserID, Value: d.Name, Offset: cmd.Offset, FileBytes: size, DataBase64: base64.StdEncoding.EncodeToString(part)}))
+		b.reply(protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: cmd.Command, BrowserID: cmd.BrowserID, Offset: cmd.Offset, FileBytes: size, DataBase64: base64.StdEncoding.EncodeToString(part)}))
 	}()
 }
 

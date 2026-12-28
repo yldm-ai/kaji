@@ -36,6 +36,9 @@ func createFile(cwd, path string) (*newFile, error) {
 		return nil, err
 	}
 	rel := filepath.Clean(filepath.FromSlash(path))
+	if path == "" || os.IsPathSeparator(path[len(path)-1]) {
+		return nil, errors.New("The path has to name the new file.")
+	}
 	if filepath.IsAbs(rel) {
 		bases := []string{dir}
 		if real, err := filepath.EvalSymlinks(dir); err == nil {
@@ -117,36 +120,28 @@ func ExportPage(run Execute, in ExecuteInput, path string) protocol.BrowserAutom
 	return resp
 }
 
-// SaveDownload writes a finished download of in's tab to path in the session's folder, or under the download's own name when path is empty or ends as a folder.
+// SaveDownload writes a finished download of in's tab to path in the session's folder. The name the page gave it is never used for the file: it could be one that a tool or the next session loads by itself, such as CLAUDE.md or conftest.py.
 func SaveDownload(run Execute, in ExecuteInput, path string) protocol.BrowserAutomationResponse {
 	in.Command.Command = protocol.BrowserCmdTakeDownload
 	in.Timeout = 30 * time.Second
-	var (
-		f    *newFile
-		done int64
-		size int64
-	)
+	f, err := createFile(in.Cwd, path)
+	if err != nil {
+		return notSaved(err)
+	}
+	var done, size int64
 	for {
 		in.Command.Offset = int(done)
 		resp := run(in)
 		if !resp.OK {
-			if f != nil {
-				_ = f.end(errors.New("the download did not arrive"))
-			}
+			_ = f.end(errors.New("the download did not arrive"))
 			return resp
 		}
+		if done == 0 {
+			size = resp.Result.FileBytes
+		}
 		part, err := base64.StdEncoding.DecodeString(resp.Result.DataBase64)
-		if f == nil {
-			if size = resp.Result.FileBytes; size > protocol.BrowserDownloadMaxBytes {
-				return notSaved(fmt.Errorf("The file is larger than %d MB.", protocol.BrowserDownloadMaxBytes>>20))
-			}
-			if path == "" || os.IsPathSeparator(path[len(path)-1]) {
-				path += filepath.Base(filepath.FromSlash(resp.Result.Value))
-			}
-			var ferr error
-			if f, ferr = createFile(in.Cwd, path); ferr != nil {
-				return notSaved(ferr)
-			}
+		if size > protocol.BrowserDownloadMaxBytes {
+			err = fmt.Errorf("The file is larger than %d MB.", protocol.BrowserDownloadMaxBytes>>20)
 		}
 		if err == nil && (resp.Result.FileBytes != size || done+int64(len(part)) > size || len(part) == 0 && done < size) {
 			err = errors.New("The download changed while it was read.")
