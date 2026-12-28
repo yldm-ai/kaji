@@ -44,9 +44,14 @@ func (t *TopicsState) Sorting() bool {
 	return host != "" && host == t.app.ActiveHostID.Get()
 }
 
+// MaySwitch reports whether this device may switch the host's sorting on and off. Reactive.
+func (t *TopicsState) MaySwitch() bool {
+	return t.app.ConnStatus.Get() == "connected" && t.app.ConfigKnown() && t.app.ServerInfo.Get().Access.Allows(protocol.PermDaemonManage)
+}
+
 // OfferShown reports whether the list grouped by topic says that a model can sort it, or that it does so now. Reactive.
 func (t *TopicsState) OfferShown() bool {
-	return t.app.Shell.GroupingNow() == SidebarGroupTopic && t.app.ConfigKnown() && (!t.On() || t.Sorting())
+	return t.app.Shell.GroupingNow() == SidebarGroupTopic && (t.Sorting() || !t.On() && t.MaySwitch())
 }
 
 // ModelName is the model the user chose for short texts, "" while Kaji picks one. Reactive.

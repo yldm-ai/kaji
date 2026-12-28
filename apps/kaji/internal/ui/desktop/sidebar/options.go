@@ -62,7 +62,9 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 			core.Show{When: func() bool { return sh.GroupingNow() == state.SidebarGroupTopic }, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
 					ui.MenuSeparator{},
-					toggle("sidebar-topics-automatic", func() string { return locales.TopicAutomatic(cx) }, app.Topics.On, func() { app.Topics.SetOn(cx, !core.Untracked(cx, app.Topics.On)) }),
+					core.Show{When: app.Topics.MaySwitch, Then: func(cx *core.Scope) core.Node {
+						return toggle("sidebar-topics-automatic", func() string { return locales.TopicAutomatic(cx) }, app.Topics.On, func() { app.Topics.SetOn(cx, !core.Untracked(cx, app.Topics.On)) })
+					}},
 					motion.MenuItem{
 						TestID:   "sidebar-topics-again",
 						TextFunc: func() string { return locales.TopicSortAgain(cx) },
