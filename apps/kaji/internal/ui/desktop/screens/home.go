@@ -374,8 +374,8 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 								return motion.Action{TestID: "home-show-new", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.HomeNewWhileFrozen(cx, h.PendingWhileFrozen()) }, OnPress: func() { h.Freeze(state.FreezePointer|state.FreezeFocus, false); h.FocusDispatch.Set(true) }}
 							}},
 							homeAlerts(cx, app),
-							core.EachFunc(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, equalHomeSectionView, func(cx *core.Scope, sec func() state.HomeSectionView, index func() int) core.Node {
-								return homeSection(cx, app, sec, index, projectNames.Get, isSelected, snoozeOpen)
+							core.EachFunc(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, equalHomeSectionView, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
+								return homeSection(cx, app, sec, projectNames.Get, isSelected, snoozeOpen)
 							}),
 						},
 					},
@@ -509,7 +509,7 @@ func homeSectionTitle(cx *core.Scope, key string) string {
 }
 
 // homeSection is a section's header, which opens and collapses it, and its rows; Needs you starts with the terminals that wait and says all is clear when it is empty.
-func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSectionView, at func() int, projectNames func() map[string]string, isSelected, snoozeOpen func(string) bool) core.Node {
+func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSectionView, projectNames func() map[string]string, isSelected, snoozeOpen func(string) bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	key := sec().Key
@@ -605,8 +605,8 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 			}, func(w state.WaitingTerminal) string { return w.Terminal.ID }, state.EqualWaitingTerminal, func(cx *core.Scope, w func() state.WaitingTerminal, _ func() int) core.Node {
 				return homeTerminalRow(cx, app, w)
 			}),
-			core.EachFunc(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, equalHomeRow, func(cx *core.Scope, row func() state.HomeRow, index func() int) core.Node {
-				return homeRow(cx, app, row, func() string { return strconv.Itoa(at()) + " " + strconv.Itoa(index()) }, projectNames, isSelected, snoozeOpen)
+			core.EachFunc(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, equalHomeRow, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
+				return homeRow(cx, app, row, projectNames, isSelected, snoozeOpen)
 			}),
 			core.Show{
 				When: func() bool { return sec().More > 0 },
@@ -669,7 +669,7 @@ func homeTerminalRow(cx *core.Scope, app *state.AppState, w func() state.Waiting
 }
 
 // homeRow selects a workspace for the detail pane and offers actions on the row.
-func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, place func() string, projectNames func() map[string]string, isSelected, snoozeOpen func(string) bool) core.Node {
+func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, projectNames func() map[string]string, isSelected, snoozeOpen func(string) bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	key := row().Key
@@ -806,7 +806,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, plac
 					}
 				},
 			},
-			homeRowDecisions(cx, app, row, place),
+			homeRowDecisions(cx, app, row),
 			homeRowManage(cx, app, row, snoozeOpen),
 		},
 	}
@@ -842,8 +842,8 @@ func homeRowMenu(cx *core.Scope, app *state.AppState, row func() state.HomeRow) 
 	)
 }
 
-// homeRowDecisions offers answers to the current permission, question or plan. Offline hosts keep their answers disabled. place is where the row stands in the list, as an answered row lets the next one move up under the pointer.
-func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.HomeRow, place func() string) core.Node {
+// homeRowDecisions offers answers to the current permission, question or plan. Offline hosts keep their answers disabled.
+func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	key := row().Key
 	offers := func(verb string) bool {
@@ -851,10 +851,10 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 		return r.HasCard && app.CardOffers(r.Card, verb)
 	}
 	offline := func() bool { return row().Offline }
-	// A form's next question takes the place of the one before, as the next card does.
+	// The list holds its rows in place under the pointer (HomeState.Freeze), but a row's next card takes the place of the one before, as does a form's next question.
 	guarded := state.GuardCard(cx, func() string {
 		c := row().Card
-		return place() + " " + c.Key + " " + strconv.Itoa(app.QuestionAnswerOf(c.DraftQuestion()).Active)
+		return c.Key + " " + strconv.Itoa(app.QuestionAnswerOf(c.DraftQuestion()).Active)
 	})
 	small := func(testID string, text func() string, variant ui.ButtonVariant, press func()) core.Node {
 		return motion.Action{TestID: testID, TextFunc: text, Variant: variant, Size: ui.SizeSmall, Disabled: offline, OnPress: press}
