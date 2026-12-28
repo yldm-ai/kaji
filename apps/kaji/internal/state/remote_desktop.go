@@ -298,6 +298,20 @@ func (r *RemoteDesktopState) SetSessionsEnabled(on bool) {
 	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.SessionComputerUse = on }, func(protocol.DaemonConfig) { r.RefreshStatus() })
 }
 
+// LocksAgainShown reports whether the switch that has the active host locked again after remote control does something there.
+func (r *RemoteDesktopState) LocksAgainShown() bool {
+	st := r.Status.Get()
+	return r.app.DaemonConfig.Get().RemoteDesktop && st != nil && st.CanLockAgain
+}
+
+// SetLocksAgain turns on or off whether the active host is locked again once the devices that unlocked it have left.
+func (r *RemoteDesktopState) SetLocksAgain(on bool) {
+	if r.app.Client() == nil {
+		return
+	}
+	r.app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.RemoteDesktopStaysUnlocked = !on }, nil)
+}
+
 // AsksForAppsShown reports whether the switch that has sessions ask for each app does something on the active host.
 func (r *RemoteDesktopState) AsksForAppsShown() bool {
 	cfg, st := r.app.DaemonConfig.Get(), r.Status.Get()

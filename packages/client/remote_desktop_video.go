@@ -81,3 +81,8 @@ func (v *RemoteDesktopVideo) Reason(wait time.Duration) string {
 	}
 	return v.stream.Reason()
 }
+
+// RemoteDesktopUnlockAnswered tells the daemon that this client gave its locked computer the account it asked for in a video session, so that it is locked again once the client has left.
+func (c *Client) RemoteDesktopUnlockAnswered(ctx context.Context) error {
+	return c.Notify(ctx, protocol.MsgRemoteDesktopUnlockAnswered, nil)
+}

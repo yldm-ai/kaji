@@ -5064,6 +5064,8 @@ const (
 	textRemoteDesktopBeingControlled
 	textSettingsRemoteDesktop
 	textSettingsRemoteDesktopDetail
+	textSettingsRemoteDesktopLocksAgain
+	textSettingsRemoteDesktopLocksAgainDetail
 	textSettingsSessionComputerUse
 	textSettingsSessionComputerUseDetail
 	textSettingsComputerUseAsks
@@ -9647,6 +9649,8 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopBeingControlled",
 	"settingsRemoteDesktop",
 	"settingsRemoteDesktopDetail",
+	"settingsRemoteDesktopLocksAgain",
+	"settingsRemoteDesktopLocksAgainDetail",
 	"settingsSessionComputerUse",
 	"settingsSessionComputerUseDetail",
 	"settingsComputerUseAsks",
@@ -14228,6 +14232,8 @@ Disconnect
 This computer is being controlled remotely
 Allow remote control
 Paired devices with manage access can see this computer's screen and use its mouse and keyboard
+Lock again after remote control
+If another device unlocked this computer, it is locked half a minute after that device has left
 Let sessions control this computer
 Sessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one does
 Ask before a session uses an app
@@ -18809,6 +18815,8 @@ Kaji が起動したものではないため、ほかで使用中かもしれま
 このコンピュータはリモート操作されています
 リモート操作を許可
 管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できます
+リモート操作の後に再びロック
+別のデバイスがこのコンピュータのロックを解除した場合、そのデバイスが離れて 30 秒後に再びロックします
 セッションにこのコンピュータの操作を許可
 セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます
 セッションがアプリを使う前に確認
@@ -23390,6 +23398,8 @@ Webhook 地址
 正在被远程控制
 允许远程控制
 已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘
+远程控制结束后重新锁定
+如果这台电脑是由其他设备解锁的，该设备离开半分钟后会重新锁定
 允许会话操作这台电脑
 会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点
 会话使用应用前先询问
@@ -84614,6 +84624,28 @@ func SettingsRemoteDesktopDetail(cx *core.Scope) string {
 // SettingsRemoteDesktopDetail is the package's SettingsRemoteDesktopDetail in the language of msgs.
 func (msgs Messages) SettingsRemoteDesktopDetail() string {
 	return msgs.text(textSettingsRemoteDesktopDetail)
+}
+
+// SettingsRemoteDesktopLocksAgain says "Lock again after remote control"
+// in the language the app shows under cx.
+func SettingsRemoteDesktopLocksAgain(cx *core.Scope) string {
+	return textFor(cx, textSettingsRemoteDesktopLocksAgain)
+}
+
+// SettingsRemoteDesktopLocksAgain is the package's SettingsRemoteDesktopLocksAgain in the language of msgs.
+func (msgs Messages) SettingsRemoteDesktopLocksAgain() string {
+	return msgs.text(textSettingsRemoteDesktopLocksAgain)
+}
+
+// SettingsRemoteDesktopLocksAgainDetail says "If another device unlocked this computer, it is locked half a minute after that device has left"
+// in the language the app shows under cx.
+func SettingsRemoteDesktopLocksAgainDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsRemoteDesktopLocksAgainDetail)
+}
+
+// SettingsRemoteDesktopLocksAgainDetail is the package's SettingsRemoteDesktopLocksAgainDetail in the language of msgs.
+func (msgs Messages) SettingsRemoteDesktopLocksAgainDetail() string {
+	return msgs.text(textSettingsRemoteDesktopLocksAgainDetail)
 }
 
 // SettingsSessionComputerUse says "Let sessions control this computer"

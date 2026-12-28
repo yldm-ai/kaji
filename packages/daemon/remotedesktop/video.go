@@ -21,6 +21,7 @@ func (s *Service) Video(owner Owner, id uint32, serve func(context.Context) erro
 	}
 	s.streams[st.key] = st
 	s.mu.Unlock()
+	s.watchLock()
 	s.notify()
 	var err error
 	// The switch may have gone off before the stream was listed.
