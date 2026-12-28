@@ -53,8 +53,14 @@ func ProjectAgent(t *testing.T) {
 	// 1. The project's page offers the agents with their models.
 	fixture.OpenFromMore(app, "nav-projects")
 	app.WaitFor("id:screen-projects", 3*time.Second)
-	app.WaitFor("text:storefront >> nth=0", 5*time.Second)
-	app.Press("text:storefront >> nth=0")
+	row := "id:projects-row-" + proj.ID
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists(row) || app.Exists("id:archive-return") })
+	if !app.Exists(row) {
+		// The page of the project on screen is open.
+		app.Press("id:archive-return")
+		app.WaitFor(row, 3*time.Second)
+	}
+	app.Press(row)
 	app.WaitFor("id:projects-agent >> text:Same as last time", 5*time.Second)
 	app.Press("id:projects-agent")
 	option := "role:option /Codex · GPT-6-Luna/"
