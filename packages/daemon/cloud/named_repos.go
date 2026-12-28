@@ -16,8 +16,29 @@ const refusedAgain = 5 * time.Minute
 // repoMention finds owner/repo in a text, alone or in an address of GitHub. What stands before it keeps out paths, packages such as @owner/name, and the addresses of other sites.
 var repoMention = regexp.MustCompile(`(?i)(?:^|[^\w./@~-])(?:(?:https?://(?:[^\s/@]+@)?)?(?:www\.)?github\.com/|(?:ssh://)?git@github\.com[:/])?([a-z0-9][a-z0-9-]*)/([\w.-]+)`)
 
+// hasKnownOwnerBeforeSlash reports whether text contains any known owner immediately followed by '/'.
+func hasKnownOwnerBeforeSlash(text string, owners []string) bool {
+	for pos := 0; pos < len(text); {
+		off := strings.IndexByte(text[pos:], '/')
+		if off < 0 {
+			return false
+		}
+		slash := pos + off
+		for _, o := range owners {
+			if n := len(o); n > 0 && slash >= n && strings.EqualFold(text[slash-n:slash], o) {
+				return true
+			}
+		}
+		pos = slash + 1
+	}
+	return false
+}
+
 // NamedRepos lists the GitHub repositories that a text names, as owner/repo, when one of owners has them. Most of what has a slash in it is no repository, so an owner has to be known.
 func NamedRepos(text string, owners []string) (out []string) {
+	if len(owners) == 0 || !hasKnownOwnerBeforeSlash(text, owners) {
+		return nil
+	}
 	for _, m := range repoMention.FindAllStringSubmatch(text, -1) {
 		if !slices.ContainsFunc(owners, func(o string) bool { return strings.EqualFold(o, m[1]) }) {
 			continue

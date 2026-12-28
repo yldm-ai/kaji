@@ -220,8 +220,23 @@ func (s *Store) PrincipalForCredential(credential string) (protocol.AccessPrinci
 
 // GetPrincipal loads one principal by ID.
 func (s *Store) GetPrincipal(id string) (protocol.AccessPrincipal, bool, error) {
-	var raw []byte
-	err := s.roDB().QueryRow(`SELECT data FROM access_principals WHERE id = ?`, id).Scan(&raw)
+	var gen uint64
+	if s.cache != nil {
+		if p, ok, g := s.cache.getPrincipalByID(id); ok {
+			return p, true, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		raw []byte
+		err error
+	)
+	if s.stmts != nil && s.stmts.getPrincipal != nil {
+		err = s.stmts.getPrincipal.QueryRow(id).Scan(&raw)
+	} else {
+		err = s.roDB().QueryRow(`SELECT data FROM access_principals WHERE id = ?`, id).Scan(&raw)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.AccessPrincipal{}, false, nil
 	}
@@ -229,19 +244,31 @@ func (s *Store) GetPrincipal(id string) (protocol.AccessPrincipal, bool, error) 
 		return protocol.AccessPrincipal{}, false, err
 	}
 	var p protocol.AccessPrincipal
-	return p, true, json.Unmarshal(raw, &p)
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return p, true, err
+	}
+	if s.cache != nil {
+		s.cache.cachePrincipalByID(gen, p)
+	}
+	return p, true, nil
 }
 
 // SavePrincipal updates an existing principal's stored record.
 func (s *Store) SavePrincipal(p protocol.AccessPrincipal) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	p.Online = false
-	b, err := json.Marshal(p)
+	pb, raw, err := encodePooledJSON(&p)
 	if err != nil {
 		return err
 	}
-	res, err := s.db.Exec(`UPDATE access_principals SET data = ? WHERE id = ?`, string(b), p.ID)
+	defer putPooledJSON(pb)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var res sql.Result
+	if s.stmts != nil && s.stmts.updatePrincipal != nil {
+		res, err = s.stmts.updatePrincipal.Exec(bytesToString(raw), p.ID)
+	} else {
+		res, err = s.db.Exec(`UPDATE access_principals SET data = ? WHERE id = ?`, bytesToString(raw), p.ID)
+	}
 	if err != nil {
 		return err
 	}
@@ -256,14 +283,30 @@ func (s *Store) SavePrincipal(p protocol.AccessPrincipal) error {
 
 // ListPrincipals returns every paired principal, oldest first.
 func (s *Store) ListPrincipals() ([]protocol.AccessPrincipal, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM access_principals ORDER BY created_at ASC`)
+	var gen uint64
+	if s.cache != nil {
+		if list, ok, g := s.cache.getPrincipalList(); ok {
+			return list, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listPrincipals != nil {
+		rows, err = s.stmts.listPrincipals.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM access_principals ORDER BY created_at ASC`)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []protocol.AccessPrincipal{}
+	var raw sql.RawBytes
 	for rows.Next() {
-		var raw []byte
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
 		}
@@ -273,7 +316,13 @@ func (s *Store) ListPrincipals() ([]protocol.AccessPrincipal, error) {
 		}
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setPrincipalList(gen, out)
+	}
+	return out, nil
 }
 
 // RevokePrincipal deletes a principal and, by cascade, all of its credentials.

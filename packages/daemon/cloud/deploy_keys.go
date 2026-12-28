@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
 
@@ -83,7 +82,18 @@ func (g GitHub) RemoveKey(ctx context.Context, repo, title string) error {
 	return err
 }
 
-var gitHubName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+func isGitHubName(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
 // GitHubRepo is gitHubRepo for other packages.
 func GitHubRepo(address string) string { return gitHubRepo(address) }
@@ -108,8 +118,32 @@ func gitHubRepo(address string) string {
 	} else {
 		owner, repo, _ = strings.Cut(strings.TrimSuffix(strings.Trim(address, "/"), ".git"), "/")
 	}
-	if !gitHubName.MatchString(owner) || !gitHubName.MatchString(repo) {
+	if !isGitHubName(owner) || !isGitHubName(repo) {
 		return ""
 	}
-	return strings.ToLower(owner + "/" + repo)
+	var buf [128]byte
+	total := len(owner) + 1 + len(repo)
+	var out []byte
+	if total <= len(buf) {
+		out = buf[:total]
+	} else {
+		out = make([]byte, total)
+	}
+	for i := 0; i < len(owner); i++ {
+		c := owner[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		out[i] = c
+	}
+	out[len(owner)] = '/'
+	off := len(owner) + 1
+	for i := 0; i < len(repo); i++ {
+		c := repo[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		out[off+i] = c
+	}
+	return string(out)
 }

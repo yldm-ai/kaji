@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -36,8 +35,19 @@ type Token struct {
 // tokenTTL ends the token of a node that was never destroyed, for example because its daemon is gone.
 const tokenTTL = 90 * day
 
-// tokenKey is what the CLI prints for a key: the gateway's answer as it is, which is 48 letters and digits without the "sk-everyapi-" that its help shows. A key with that prefix is accepted too. A message or a masked key does not match.
-var tokenKey = regexp.MustCompile(`^[A-Za-z0-9_-]{32,}$`)
+// isTokenKey reports whether s matches ^[A-Za-z0-9_-]{32,}$: what the CLI prints for a key (48 letters and digits, with or without the "sk-everyapi-" prefix). A message or a masked key does not match.
+func isTokenKey(s string) bool {
+	if len(s) < 32 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
 // EveryAPI issues tokens with the everyapi CLI of this computer, under the account that is signed in there.
 type EveryAPI struct {
@@ -176,7 +186,7 @@ func (e EveryAPI) key(ctx context.Context, name, gateway string) (Token, error) 
 		return Token{}, err
 	}
 	key = strings.TrimSpace(key)
-	if !tokenKey.MatchString(key) {
+	if !isTokenKey(key) {
 		return Token{}, fmt.Errorf("everyapi printed no key for the token %s", name)
 	}
 	return Token{Key: key, Gateway: gateway}, nil
