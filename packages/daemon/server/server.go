@@ -1560,6 +1560,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GoogleWork:               true,
 			ProjectImport:            true,
 			RepositorySkills:         true,
+			ModelFacts:               true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			IssueCards:               true,

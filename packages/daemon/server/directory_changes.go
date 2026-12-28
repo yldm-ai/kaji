@@ -244,11 +244,11 @@ var (
 		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionTestResults{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
-		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
-		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.RuleProposal{}).NumField() == 4 &&
@@ -421,6 +421,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 		sh.writeUint64(uint64(a.Usage.CachedInputTokens))
 		sh.writeUint64(uint64(a.Usage.OutputTokens))
 		sh.writeFloat64(a.Usage.TotalCostUSD)
+		sh.writeBool(a.Usage.CostUnknown)
 		sh.writeUint64(uint64(a.Usage.ContextWindowMaxTokens))
 		sh.writeUint64(uint64(a.Usage.ContextWindowUsed))
 	}
@@ -571,6 +572,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 			sh.writeFloat64(l.Budget.CostUsedUSD)
 		}
 		sh.writeFloat64(l.CostUsedUSD)
+		sh.writeBool(l.CostUnknown)
 		if l.Stop == nil {
 			sh.writeByte(0)
 		} else {

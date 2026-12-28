@@ -336,7 +336,10 @@ func ImportProviderSession(app *state.AppState, s protocol.ProviderSessionSummar
 // SelectedUsage is what the open session has used, the zero one while none is open (tracked).
 func SelectedUsage(app *state.AppState) protocol.SessionUsage {
 	if ag := app.SelectedSession(); ag != nil && ag.Usage != nil {
-		return *ag.Usage
+		u := *ag.Usage
+		// What an earlier turn cost may be missing too.
+		u.CostUnknown = u.CostUnknown || ag.Limits != nil && ag.Limits.CostUnknown
+		return u
 	}
 	return protocol.SessionUsage{}
 }

@@ -50,6 +50,8 @@ type FinishSubscription struct {
 	// CostUSD is what a swarm worker cost, as last heard from its host or when it ended, and EarlierCostUSD what the attempts before it cost.
 	CostUSD        float64 `json:"costUsd,omitempty"`
 	EarlierCostUSD float64 `json:"earlierCostUsd,omitempty"`
+	// CostUnknown says that nobody knows what some of that cost, which both leave out.
+	CostUnknown bool `json:"costUnknown,omitempty"`
 }
 
 // SwarmTask is one part of a swarm's work.

@@ -60,7 +60,11 @@ func SwarmBudgetText(cx *core.Scope, sw protocol.SwarmInfo) string {
 	if b.Stop != nil && b.Stop.Kind != protocol.LimitSwarmEnded {
 		return TurnLimitText(cx, *b.Stop)
 	}
-	return locales.SwarmBudget(cx, formatUSD(b.CostUSD), formatUSD(b.MaxCostUSD), strconv.Itoa(int(math.Round(b.Minutes))), strconv.Itoa(b.MaxMinutes))
+	cost := formatUSD(b.CostUSD)
+	if b.CostUnknown {
+		cost = locales.CostAtLeast(cx, cost)
+	}
+	return locales.SwarmBudget(cx, cost, formatUSD(b.MaxCostUSD), strconv.Itoa(int(math.Round(b.Minutes))), strconv.Itoa(b.MaxMinutes))
 }
 
 // SwarmCounts says how many tasks of a swarm run and wait.

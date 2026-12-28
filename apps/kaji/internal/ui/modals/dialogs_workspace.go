@@ -852,7 +852,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							metricRow(func() string { return locales.ContextInputTokens(cx) }, func() string { return usageview.CompactTokens(int64(usageOf().InputTokens)) }),
 							metricRow(func() string { return locales.ContextCachedTokens(cx) }, func() string { return usageview.CompactTokens(int64(usageOf().CachedInputTokens)) }),
 							metricRow(func() string { return locales.ContextOutputTokens(cx) }, func() string { return usageview.CompactTokens(int64(usageOf().OutputTokens)) }),
-							metricRow(func() string { return locales.ContextEstCost(cx) }, func() string { return usageview.Spend(usageOf().TotalCostUSD) }),
+							metricRow(func() string { return locales.ContextEstCost(cx) }, func() string { return usageview.Cost(cx, usageOf()) }),
 						},
 					},
 					usageview.AgentAccountUsage(cx, app, func() string {

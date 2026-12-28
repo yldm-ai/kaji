@@ -23,6 +23,14 @@ const LimitWarnPercent = 80
 // ErrorCodeTurnLimit marks the timeline row of a turn a limit stopped, or of a session a cost cap or budget holds.
 const ErrorCodeTurnLimit = "turn_limit"
 
+// Codes of a notification row that says that the session's cost limits do not hold, since the cost of its turns is not known. The row names the agent in FromProvider and the model in TurnModel, and Text says it in English.
+const (
+	// ErrorCodeCostUnpriced is about a model without a known price, which the user can enter.
+	ErrorCodeCostUnpriced = "cost_unpriced"
+	// ErrorCodeCostUnreported is about an agent that does not report what it costs.
+	ErrorCodeCostUnreported = "cost_unreported"
+)
+
 // AttentionBudget is the attention reason of a session whose cost cap or budget holds its next turn.
 const AttentionBudget = "budget"
 
@@ -190,6 +198,8 @@ type SessionLimits struct {
 	Budget         *ChildBudget `json:"budget,omitempty"`
 	// CostUsedUSD is the session's lifetime cost, summed from the turns whose provider reported cost.
 	CostUsedUSD float64 `json:"costUsedUsd,omitempty"`
+	// CostUnknown says that the session had turns whose cost is not known. CostUsedUSD leaves them out, and a cost limit does not hold for them.
+	CostUnknown bool `json:"costUnknown,omitempty"`
 	// Stop is the limit that stopped the session's last turn or holds its next one; it clears when a turn starts.
 	Stop *TurnLimit `json:"stop,omitempty"`
 }

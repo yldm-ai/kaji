@@ -169,6 +169,8 @@ type ServerFeatures struct {
 	ProjectImport bool `json:"projectImport,omitempty"`
 	// RepositorySkills advertises the agent.skills.repository.* requests.
 	RepositorySkills bool `json:"repositorySkills,omitempty"`
+	// ModelFacts means the daemon keeps what the user says of a model (ProviderUserConf.ModelFacts).
+	ModelFacts bool `json:"modelFacts,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.

@@ -1,6 +1,8 @@
 package protocol
 
 import (
+	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -36,6 +38,71 @@ type ProviderProfileModel struct {
 	Description     string                          `json:"description,omitempty" yaml:"description,omitempty"`
 	IsDefault       bool                            `json:"isDefault,omitempty" yaml:"is_default,omitempty"`
 	ThinkingOptions []ProviderProfileThinkingOption `json:"thinkingOptions,omitempty" yaml:"thinking_options,omitempty"`
+}
+
+// ModelFacts is what the user says of a model that its provider does not know, or has wrong.
+type ModelFacts struct {
+	// ContextWindow is how many tokens the model's context holds; 0 leaves it to the provider.
+	ContextWindow int `json:"contextWindow,omitempty" yaml:"context_window,omitempty"`
+	// Price is what the model costs, for an agent that works out its cost from it; nil leaves it to the provider.
+	Price *ModelPrice `json:"price,omitempty" yaml:"price,omitempty"`
+}
+
+// Equal reports whether f and o say the same.
+func (f ModelFacts) Equal(o ModelFacts) bool {
+	return f.ContextWindow == o.ContextWindow && (f.Price == o.Price || f.Price != nil && o.Price != nil && *f.Price == *o.Price)
+}
+
+// ModelPrice is what a model costs, in USD for a million tokens. A price of zeros is that of a free model.
+type ModelPrice struct {
+	Input  float64 `json:"input" yaml:"input"`
+	Output float64 `json:"output" yaml:"output"`
+	// CachedInput and CacheWrite are for input read from a prompt cache and written to it; 0 means as much as Input.
+	CachedInput float64 `json:"cachedInput,omitempty" yaml:"cached_input,omitempty"`
+	CacheWrite  float64 `json:"cacheWrite,omitempty" yaml:"cache_write,omitempty"`
+}
+
+// Validate checks that no price is negative or no number.
+func (p ModelPrice) Validate() error {
+	for _, v := range []float64{p.Input, p.Output, p.CachedInput, p.CacheWrite} {
+		if err := validateUSD("model price", v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ValidateModelFacts checks what the user says of the models.
+func (c ProviderUserConf) ValidateModelFacts() error {
+	for id, f := range c.ModelFacts {
+		if f.ContextWindow < 0 {
+			return fmt.Errorf("model %s: the context window must not be negative", id)
+		}
+		if f.Price == nil {
+			continue
+		}
+		if err := f.Price.Validate(); err != nil {
+			return fmt.Errorf("model %s: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// SetModelFacts keeps what the user says of the model id, or forgets it when f says nothing.
+func (c *ProviderUserConf) SetModelFacts(id string, f ModelFacts) {
+	facts := maps.Clone(c.ModelFacts)
+	if f.Equal(ModelFacts{}) {
+		delete(facts, id)
+	} else {
+		if facts == nil {
+			facts = make(map[string]ModelFacts)
+		}
+		facts[id] = f
+	}
+	if len(facts) == 0 {
+		facts = nil
+	}
+	c.ModelFacts = facts
 }
 
 // AddModel lists the model id, which the provider does not report itself. A profile with a choice of shown models shows it too.
