@@ -27,7 +27,10 @@ type ScheduleResultsView struct {
 	Quiet int
 }
 
-// ScheduleResultDay are the runs that began on one day, the newest first.
+// ScheduleResultsWaiting is the Key of the runs that wait for the user.
+const ScheduleResultsWaiting = "waiting"
+
+// ScheduleResultDay are the runs that began on one day, the newest first, or those that wait for the user.
 type ScheduleResultDay struct {
 	Key  string
 	Runs []protocol.ScheduleRun
@@ -67,6 +70,61 @@ func (r *ScheduleResultsState) Load() {
 			r.View.Set(ScheduleResultsView{Loaded: true, Days: scheduleResultDays(results.Runs), Quiet: results.Quiet})
 		})
 	}()
+}
+
+// Sections are the runs that wait for the user, if there are any, and the others by day (tracked).
+func (r *ScheduleResultsState) Sections() []ScheduleResultDay {
+	return scheduleResultSections(r.View.Get().Days, r.app.Sessions.Get(), r.app.Schedules.Get())
+}
+
+// scheduleResultSections takes the runs that wait for the user out of their days and puts them first: a run with a question or a request that nobody answered, and a failure that nobody has seen.
+func scheduleResultSections(days []ScheduleResultDay, sessions []protocol.SessionSnapshot, schedules []protocol.Schedule) []ScheduleResultDay {
+	kinds := map[string]AttentionKind{}
+	for _, a := range sessions {
+		if k := SessionAttention(a); k <= AttentionFailed {
+			kinds[a.ID] = k
+		}
+	}
+	troubles := map[string]bool{}
+	for _, sc := range schedules {
+		if sc.Trouble != nil {
+			troubles[sc.Trouble.RunID] = true
+		}
+	}
+	waits := func(run protocol.ScheduleRun) bool {
+		if troubles[run.ID] {
+			return true
+		}
+		kind, ok := kinds[run.SessionID]
+		if !ok {
+			return false
+		}
+		if kind == AttentionFailed {
+			// Runs in one conversation share its error, which is the newest one's.
+			delete(kinds, run.SessionID)
+			return run.Status == protocol.ScheduleRunFailed
+		}
+		return run.Status == protocol.ScheduleRunRunning
+	}
+	waiting := ScheduleResultDay{Key: ScheduleResultsWaiting}
+	var out []ScheduleResultDay
+	for _, day := range days {
+		rest := ScheduleResultDay{Key: day.Key}
+		for _, run := range day.Runs {
+			if waits(run) {
+				waiting.Runs = append(waiting.Runs, run)
+			} else {
+				rest.Runs = append(rest.Runs, run)
+			}
+		}
+		if len(rest.Runs) > 0 {
+			out = append(out, rest)
+		}
+	}
+	if len(waiting.Runs) > 0 {
+		out = append([]ScheduleResultDay{waiting}, out...)
+	}
+	return out
 }
 
 // Open shows the conversation of run, which may be archived by now.

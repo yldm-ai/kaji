@@ -3,6 +3,7 @@ package screens
 import (
 	"cmp"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -15,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// scheduleResultsTab is Automations' Results tab: what came of the runs of all schedules, day by day.
+// scheduleResultsTab is Automations' Results tab: the runs of all schedules that wait for the user, and what came of the others, day by day.
 func scheduleResultsTab(cx *core.Scope, app *state.AppState) (actions, body core.Node) {
 	results := app.ScheduleResults
 	// The host tells of every run that begins or ends.
@@ -24,6 +25,7 @@ func scheduleResultsTab(cx *core.Scope, app *state.AppState) (actions, body core
 		cx.Untrack(results.Load)
 	})
 	view := results.View.Get
+	sections := core.NewMemoFunc(cx, results.Sections, func(a, b []state.ScheduleResultDay) bool { return slices.EqualFunc(a, b, equalResultDay) })
 	colors := ui.ColorsOf(cx)
 	line := func(testID string, text func() string) core.Node {
 		return core.Show{When: func() bool { return text() != "" }, Then: func(*core.Scope) core.Node {
@@ -52,7 +54,7 @@ func scheduleResultsTab(cx *core.Scope, app *state.AppState) (actions, body core
 						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), Gap: 20},
 						Children: []core.Node{
 							line("schedule-results-error", func() string { return view().Error }),
-							core.EachFunc(func() []state.ScheduleResultDay { return view().Days }, func(d state.ScheduleResultDay) string { return d.Key }, equalResultDay,
+							core.EachFunc(sections.Get, func(d state.ScheduleResultDay) string { return d.Key }, equalResultDay,
 								func(cx *core.Scope, day func() state.ScheduleResultDay, _ func() int) core.Node {
 									return scheduleResultDay(cx, app, day)
 								}),
@@ -78,8 +80,14 @@ func scheduleResultDay(cx *core.Scope, app *state.AppState, day func() state.Sch
 		}
 		return id
 	}
+	waiting := core.Untracked(cx, day).Key == state.ScheduleResultsWaiting
 	return motion.FormSection{
-		TitleFunc: func() string { return uiworkspace.DayName(cx, app.Today(), day().Runs[0].StartedAt) },
+		TitleFunc: func() string {
+			if waiting {
+				return locales.InboxNeedsYou(cx)
+			}
+			return uiworkspace.DayName(cx, app.Today(), day().Runs[0].StartedAt)
+		},
 		Children: []core.Node{motion.Near[protocol.ScheduleRun, string]{
 			Items: func() []protocol.ScheduleRun { return day().Runs }, Key: func(r protocol.ScheduleRun) string { return r.ID }, Equal: equalScheduleRun, Height: 72, Lined: true,
 			Row: func(cx *core.Scope, run func() protocol.ScheduleRun) core.Node {
@@ -88,9 +96,27 @@ func scheduleResultDay(cx *core.Scope, app *state.AppState, day func() state.Sch
 					TitleFunc: func() string { return name(run().ScheduleID) },
 					DetailFunc: func() string {
 						r := run()
-						return strings.TrimSuffix(uiworkspace.MessageClock(r.StartedAt)+" · "+scheduleRunDetail(cx, r), " · ")
+						when := uiworkspace.MessageClock(r.StartedAt)
+						if waiting {
+							when = uiworkspace.MessageWhen(cx, app, r.StartedAt)
+						}
+						return strings.TrimSuffix(when+" · "+scheduleRunDetail(cx, r), " · ")
 					},
 					Control: scheduleRunBadgeNode(cx, run),
+				}
+				if waiting {
+					row.Control = motion.Badge{TextFunc: func() string {
+						if r := run(); r.Status != protocol.ScheduleRunRunning {
+							text, _ := scheduleRunBadge(cx, r)
+							return text
+						}
+						return locales.SchedulesRunWaiting(cx)
+					}, VariantFunc: func() ui.BadgeVariant {
+						if run().Status != protocol.ScheduleRunRunning {
+							return ui.BadgeDanger
+						}
+						return ui.BadgeWarn
+					}}
 				}
 				if run().SessionID != "" {
 					row.OnPress = func() { app.ScheduleResults.Open(core.Untracked(cx, run)) }

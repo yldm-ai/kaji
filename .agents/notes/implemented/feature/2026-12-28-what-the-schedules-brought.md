@@ -8,7 +8,7 @@ The answer of a scheduled run is kept with the run, but the app never showed it:
 
 ## Decision
 
-Automations has a third page, Results: the runs of all schedules of the last seven days, by day, each with the schedule's name, the time, the outcome and the beginning of the answer or the error. A press opens the conversation. The list of one schedule's runs shows the same beginning.
+Automations has a third page, Results: the runs of all schedules of the last seven days, by day, each with the schedule's name, the time, the outcome and the beginning of the answer or the error. Above the days stand the runs that wait for the user: one with a question or a request nobody answered, and a failure nobody has seen. A press opens the conversation. The list of one schedule's runs shows the same beginning.
 
 A run that a check skipped and a silent one that ended without a notice have nothing to tell. They are counted in one line under the list and stay in the list of their schedule. The daemon leaves them out of its answer, because a check that runs every minute would otherwise fill the hundred runs of an answer within two hours.
 
@@ -29,4 +29,4 @@ The daemon sends the beginning of each answer, not all of it. The page asks when
 
 ## Verification
 
-`store/schedule_results_test.go` covers what counts as a result, `state/schedule_results_test.go` the days, and the scenario `TestKajiResultsOfSchedules` a window and a phone on one daemon.
+`store/schedule_results_test.go` covers what counts as a result, `state/schedule_results_test.go` the days and what waits, and the scenario `TestKajiResultsOfSchedules` a window and a phone on one daemon.

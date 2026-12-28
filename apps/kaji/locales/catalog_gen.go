@@ -3849,6 +3849,7 @@ const (
 	textSchedulesRunAlerted
 	textNavScheduleResults
 	textSchedulesResultsEmpty
+	textSchedulesRunWaiting
 	textSchedulesRunInterrupted
 	textSchedulesDeferredStopped
 	textScriptsHealthPending
@@ -8271,6 +8272,7 @@ var keyOfText = [numTexts]string{
 	"schedulesRunAlerted",
 	"navScheduleResults",
 	"schedulesResultsEmpty",
+	"schedulesRunWaiting",
 	"schedulesRunInterrupted",
 	"schedulesDeferredStopped",
 	"scriptsHealthPending",
@@ -12691,6 +12693,7 @@ Quiet
 Alerted
 Results
 No schedule has run in the last 7 days.
+Waiting
 Interrupted
 Paused by the stop until you write to the session
 Starting
@@ -17111,6 +17114,7 @@ URL
 通知済み
 結果
 過去 7 日間に実行されたスケジュールはありません。
+待機中
 中断
 停止により一時停止中。セッションに送信すると再開します
 起動中
@@ -21531,6 +21535,7 @@ Pull Request
 已提醒
 结果
 最近 7 天没有运行过定时任务。
+等待中
 已中断
 已随停止暂停，给会话发消息后继续
 启动中
@@ -61082,6 +61087,13 @@ func (msgs Messages) SchedulesResultsQuiet(count int) string {
 		}
 	}
 }
+
+// SchedulesRunWaiting says "Waiting"
+// in the language the app shows under cx.
+func SchedulesRunWaiting(cx *core.Scope) string { return textFor(cx, textSchedulesRunWaiting) }
+
+// SchedulesRunWaiting is the package's SchedulesRunWaiting in the language of msgs.
+func (msgs Messages) SchedulesRunWaiting() string { return msgs.text(textSchedulesRunWaiting) }
 
 // SchedulesRunInterrupted says "Interrupted"
 // in the language the app shows under cx.
