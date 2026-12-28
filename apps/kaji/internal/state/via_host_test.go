@@ -148,7 +148,7 @@ func TestAPhoneKeepsTheFleetWithoutItsComputer(t *testing.T) {
 	for name, linked := range map[string]bool{"on the computer itself": false, "on another one": true} {
 		t.Run(name, func(t *testing.T) {
 			entry, owner := startFleetDaemon(t)
-			sessions := map[string]string{} // by serverId
+			sessions := map[string]string{}   // by serverId
 			workspaces := map[string]string{} // by serverId
 			var shows string
 			for _, name := range []string{"Studio", "Build box"} {
@@ -293,7 +293,9 @@ func TestAPhoneGoesOnFromACloudNode(t *testing.T) {
 		if server != node {
 			continue
 		}
-		app.WaitUntil(30*time.Second, func() bool { return phone.HubHosts.GetUntracked() != nil && len(core.Untracked(phone.Scope, phone.linkedHosts)) > 0 })
+		app.WaitUntil(30*time.Second, func() bool {
+			return phone.HubHosts.GetUntracked() != nil && len(core.Untracked(phone.Scope, phone.linkedHosts)) > 0
+		})
 		if own := phone.HubHosts.GetUntracked(); len(own) != 0 {
 			t.Errorf("the node is linked to %+v", own)
 		}
