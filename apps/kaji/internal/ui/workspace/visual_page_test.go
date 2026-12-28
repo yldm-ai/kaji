@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 const storedVisual = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;"><style>:root{--kaji-accent:red}</style></head><body><a href="https://example.com">x</a></body></html>`
@@ -17,7 +18,7 @@ const storedVisual = `<!doctype html><html><head><meta http-equiv="Content-Secur
 func TestAVisualOnItsOwnHasItsColours(t *testing.T) {
 	th := theme.CampusTheme("")
 	page := standaloneVisual(storedVisual, th.Light, th.Dark)
-	policy, colours, own := strings.Index(page, visualCSPStart), strings.Index(page, visualVars(th.Light)), strings.Index(page, "--kaji-accent:red")
+	policy, colours, own := strings.Index(page, protocol.VisualCSPStart), strings.Index(page, visualVars(th.Light)), strings.Index(page, "--kaji-accent:red")
 	if policy < 0 || colours < policy || own < colours {
 		t.Errorf("the policy, the colours and the page's own styles are at %d, %d and %d", policy, colours, own)
 	}
@@ -26,6 +27,17 @@ func TestAVisualOnItsOwnHasItsColours(t *testing.T) {
 	}
 	if got := standaloneVisual("<p>x</p>", th.Light, th.Dark); !strings.Contains(got, visualVars(th.Light)) || !strings.HasSuffix(got, "<p>x</p>") {
 		t.Errorf("a page without a policy = %s", got)
+	}
+}
+
+// The daemon has no theme, so it knows the colours of a shared page by themselves.
+func TestASharedPageHasKajisOwnColours(t *testing.T) {
+	th := theme.DesktopTheme("")
+	if got := visualVars(th.Light); got != protocol.VisualLightColors {
+		t.Errorf("light = %s, want %s", protocol.VisualLightColors, got)
+	}
+	if got := visualVars(th.Dark); got != protocol.VisualDarkColors {
+		t.Errorf("dark = %s, want %s", protocol.VisualDarkColors, got)
 	}
 }
 

@@ -627,6 +627,9 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	if d.handleSkillsSessionRPC(ctx, client, sm) {
 		return true
 	}
+	if d.handleSharedPagesRPC(ctx, client, sm) {
+		return true
+	}
 	if d.handleSecretsRPC(client, sm) {
 		return true
 	}
