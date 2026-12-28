@@ -4909,8 +4909,6 @@ schedulesResultsEmpty:
   message: "最近 7 天没有运行过定时任务。"
 schedulesResultsQuiet:
   message: "{count, plural, other {最近 7 天另有 # 次运行没有需要报告的内容}}"
-schedulesResultGone:
-  message: "这次运行的对话已被删除。"
 schedulesRunInterrupted:
   message: "已中断"
 schedulesRunsProgress:

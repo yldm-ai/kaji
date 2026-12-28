@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ResultsOfSchedules has one schedule answer, one fail and one find nothing to do: the Results page of a window and of a phone shows the first two under today and counts the third, a run that ends while it is open joins them, and a press opens the conversation.
+// ResultsOfSchedules has one schedule answer, one fail and one find nothing to do: the Results page of a window and of a phone shows the first two under today and counts the third, a run that ends while it is open joins them, and a press opens the conversation, an archived one too.
 func ResultsOfSchedules(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -94,5 +94,15 @@ func ResultsOfSchedules(t *testing.T) {
 
 	desktop.Press(row(later))
 	desktop.WaitFor("id:workspace-surface", wait)
+	desktop.WaitFor("text:/Read the issues that were opened/", wait)
+
+	// The lists have no archived session, the results do.
+	if _, err := cl.ArchiveSession(ctx, answered.SessionID, true); err != nil {
+		t.Fatal(err)
+	}
+	fixture.OpenAutomationsTab(desktop, "results")
+	desktop.WaitFor(row(answered), wait)
+	desktop.Press(row(answered))
+	desktop.WaitForGone("id:automations-surface", wait)
 	desktop.WaitFor("text:/Read the issues that were opened/", wait)
 }

@@ -69,6 +69,11 @@ func (r *ScheduleResultsState) Load() {
 	}()
 }
 
+// Open shows the conversation of run, which may be archived by now.
+func (r *ScheduleResultsState) Open(run protocol.ScheduleRun) {
+	r.app.showArchived(run.WorkspaceID, run.SessionID)
+}
+
 // clear drops the results of the previous host.
 func (r *ScheduleResultsState) clear() {
 	r.asked++

@@ -5045,8 +5045,6 @@ schedulesResultsEmpty:
   message: "No schedule has run in the last 7 days."
 schedulesResultsQuiet:
   message: "{count, plural, one {# more run in the last 7 days had nothing to report} other {# more runs in the last 7 days had nothing to report}}"
-schedulesResultGone:
-  message: "The conversation of this run was deleted."
 schedulesRunInterrupted:
   message: "Interrupted"
 schedulesRunsProgress:

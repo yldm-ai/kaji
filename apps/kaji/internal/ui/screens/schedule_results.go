@@ -93,11 +93,7 @@ func scheduleResultDay(cx *core.Scope, app *state.AppState, day func() state.Sch
 					Control: scheduleRunBadgeNode(cx, run),
 				}
 				if run().SessionID != "" {
-					row.OnPress = func() {
-						if !app.OpenSession(core.Untracked(cx, run).SessionID) {
-							app.NotifyInfo(locales.SchedulesResultGone(cx))
-						}
-					}
+					row.OnPress = func() { app.ScheduleResults.Open(core.Untracked(cx, run)) }
 				}
 				return row
 			},
