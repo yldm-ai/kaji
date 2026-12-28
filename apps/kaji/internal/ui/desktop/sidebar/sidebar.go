@@ -322,7 +322,7 @@ func workbenchHeader(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 				expanded := func() bool { return !app.Shell.SectionCollapsed("sessions:all") }
 				return motion.Button{TestID: "sidebar-toggle-conversations", LabelFunc: label, Expanded: expanded,
 					OnPress:   func(core.PressEvent) { app.Shell.ToggleSection("sessions:all") },
-					Style:     core.Style{Direction: core.Row, Height: core.Pt(30), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 6},
+					Style:     core.Style{Direction: core.Row, Height: core.Pt(30), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), AlignItems: core.AlignCenter, Gap: 5, CornerRadius: 6, Padding: core.Symmetric(0, 6), Margin: core.Edges{Left: -6}},
 					StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 					Children: []core.Node{
 						core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
