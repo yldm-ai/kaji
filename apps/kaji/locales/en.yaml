@@ -7958,6 +7958,10 @@ settingsRemoteDesktop:
   message: "Allow remote control"
 settingsRemoteDesktopDetail:
   message: "Paired devices with manage access can see this computer's screen and use its mouse and keyboard"
+settingsRemoteDesktopLocksAgain:
+  message: "Lock again after remote control"
+settingsRemoteDesktopLocksAgainDetail:
+  message: "If another device unlocked this computer, it is locked half a minute after that device has left"
 settingsSessionComputerUse:
   message: "Let sessions control this computer"
 settingsSessionComputerUseDetail:

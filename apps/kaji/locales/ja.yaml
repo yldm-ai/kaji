@@ -7731,6 +7731,10 @@ settingsRemoteDesktop:
   message: "リモート操作を許可"
 settingsRemoteDesktopDetail:
   message: "管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できます"
+settingsRemoteDesktopLocksAgain:
+  message: "リモート操作の後に再びロック"
+settingsRemoteDesktopLocksAgainDetail:
+  message: "別のデバイスがこのコンピュータのロックを解除した場合、そのデバイスが離れて 30 秒後に再びロックします"
 settingsSessionComputerUse:
   message: "セッションにこのコンピュータの操作を許可"
 settingsSessionComputerUseDetail:
