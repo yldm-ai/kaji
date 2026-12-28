@@ -36,12 +36,20 @@ func IsSensitiveImportPath(relPath string) bool {
 	return skippedSecretFileRe.MatchString(filepath.ToSlash(relPath))
 }
 
+// hasUnicodeFold reports whether s holds one of the two characters outside ASCII that a case-insensitive regexp takes for an ASCII letter: ſ for s and the Kelvin sign for k. A filter in front of such a regexp that compares bytes lets such a text pass on to it.
+func hasUnicodeFold(s string) bool {
+	return strings.Contains(s, "\u017f") || strings.Contains(s, "\u212a")
+}
+
 // mayMatchSecretToken is an exact necessary-condition SIMD pre-filter for secretLinePatterns[0]:
 // every branch contains sk- or xox[bpeoa]- (anchored on '-'), ghp_/gho_/github_pat_/lin_api_
 // (anchored on '_'), or case-insensitive AKIA (anchored on 'k'/'K').
 func mayMatchSecretToken(s string) bool {
+	if hasUnicodeFold(s) {
+		return true
+	}
 	n := len(s)
-	if n < 19 {
+	if n < 17 { // the shortest token, xoxb- with 12 characters behind it
 		return false
 	}
 	// Check '-' anchored prefixes: sk-, sk-ant-, xox[bpeoa]-
@@ -116,6 +124,9 @@ func endsWithFoldASCII(s, lowerSuffix string) bool {
 // mayMatchSecretAssignment is an exact necessary-condition SIMD pre-filter for secretLinePatterns[1]:
 // every match has ':' or '=' preceded (ignoring whitespace) by key, token, secret, password, or bearer.
 func mayMatchSecretAssignment(s string) bool {
+	if hasUnicodeFold(s) {
+		return true
+	}
 	n := len(s)
 	if n < 15 {
 		return false

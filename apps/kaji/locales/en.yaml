@@ -3751,6 +3751,13 @@ liveApprovalsDetail:
 liveApprovalsDetailUnlocked:
   message: "Shows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runs"
   description: "Android only, where the system lets anyone holding the phone press the buttons."
+notifyInBackground:
+  message: "Look now and then in the background"
+  description: "A switch: the phone app asks the computers from time to time whether something waits for the user, while it is not on screen."
+notifyInBackgroundDetail:
+  message: "iOS decides when, so a notification can come late. Nothing comes once iOS has closed Kaji."
+notifyInBackgroundDetailAndroid:
+  message: "Android decides when, so a notification can come late. Nothing comes once Android has closed Kaji."
 liveWaitingApproval:
   message: "Waiting for approval"
 liveWaitingAnswer:

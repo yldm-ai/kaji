@@ -176,6 +176,7 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		CanPrivate:    core.NewSignal(cx, false),
 	}
 	r.Simulators = newSimulatorsState(cx, r)
+	r.stayOnWhileWatching(cx)
 	return r
 }
 
