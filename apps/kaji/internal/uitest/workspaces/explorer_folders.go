@@ -84,6 +84,17 @@ func ExplorerFolders(t *testing.T) {
 	app.Press("id:btn-explorer-collapse")
 	app.WaitForGone("id:explorer-file-src", 3*time.Second)
 	app.WaitFor("id:explorer-file-design-system", 3*time.Second)
+	// The other way it goes level by level, until no folder is closed.
+	app.Press("id:btn-explorer-expand")
+	app.WaitFor("id:explorer-file-src", 5*time.Second)
+	if app.Exists("id:explorer-file-colors.css") {
+		t.Fatal("one press opened two levels")
+	}
+	app.Press("id:btn-explorer-expand")
+	app.WaitFor("id:explorer-file-colors.css", 5*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:btn-explorer-expand").Props.Disabled })
+	app.Press("id:btn-explorer-collapse")
+	app.WaitForGone("id:explorer-file-src", 3*time.Second)
 	app.Type("id:explorer-filter-input", "type")
 	app.WaitFor("id:explorer-result-type.css", 5*time.Second)
 	app.Clear("id:explorer-filter-input")

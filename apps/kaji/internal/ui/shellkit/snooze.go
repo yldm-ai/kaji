@@ -2,6 +2,7 @@ package shellkit
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -91,7 +92,7 @@ func SnoozeItems(cx *core.Scope, app *state.AppState, item func() protocol.Works
 				TestID:   "ws-snooze-custom-" + ws.ID,
 				TextFunc: func() string { return locales.InboxSnoozeCustom(cx) },
 				Icon:     lucide.CalendarClock,
-				OnSelect: choose(func() { app.Shell.SnoozeCustomWS.Set(ws.ID) }),
+				OnSelect: choose(func() { app.Shell.SnoozeCustomWS.Set(strings.Join(ids, "\n")) }),
 			},
 		)
 		return core.Group(nodes)

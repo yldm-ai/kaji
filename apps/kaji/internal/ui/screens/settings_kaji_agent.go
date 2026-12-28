@@ -211,7 +211,9 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 			motion.FormRow{
 				TitleFunc: func() string { return locales.KajiAgentServiceKey(cx) },
 				Below: core.Show{When: func() bool { return service().KeyURL != "" }, Then: func(cx *core.Scope) core.Node {
-					return motion.Action{TestID: "kaji-agent-get-key", TextFunc: func() string { return locales.KajiAgentServiceGetKey(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { cx.OpenURL(core.Untracked(cx, service).KeyURL, nil) }}
+					return core.View{Style: core.Style{AlignItems: core.AlignStart, Margin: core.Edges{Top: 6}}, Children: []core.Node{
+						motion.Action{TestID: "kaji-agent-get-key", TextFunc: func() string { return locales.KajiAgentServiceGetKey(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { cx.OpenURL(core.Untracked(cx, service).KeyURL, nil) }},
+					}}
 				}},
 				Control: core.View{
 					StyleFunc: fieldWidth(cx, 260),

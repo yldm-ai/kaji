@@ -603,6 +603,7 @@ var Parameters = map[string][]string{
 	"PhConnLogMinutes":                  {"count"},
 	"CliInstalledAt":                    {"path"},
 	"CliShellUpdated":                   {"file"},
+	"HostSSHNewKey":                     {"host"},
 	"HostSetupReady":                    {"version"},
 	"HostSetupTitle":                    {"host"},
 	"HostSetupNotRunning":               {"host"},
@@ -762,6 +763,8 @@ var Parameters = map[string][]string{
 	"RewindGitCheckpoint":               {"ref"},
 	"BrowserForwardDenied":              {"host", "role"},
 	"BrowserForwardFailed":              {"port", "host", "error_"},
+	"MenuAbout":                         {"name"},
+	"MenuHide":                          {"name"},
 	"TranslatePassageFailed":            {"error_"},
 	"TranslateFailed":                   {"error_"},
 	"EventSessionFinished":              {"name"},
@@ -1386,6 +1389,7 @@ type Translation struct {
 	PhConnLogMinutes                  func(count int) string
 	CliInstalledAt                    func(path string) string
 	CliShellUpdated                   func(file string) string
+	HostSSHNewKey                     func(host string) string
 	HostSetupReady                    func(version string) string
 	HostSetupTitle                    func(host string) string
 	HostSetupNotRunning               func(host string) string
@@ -1545,6 +1549,8 @@ type Translation struct {
 	RewindGitCheckpoint               func(ref string) string
 	BrowserForwardDenied              func(host string, role string) string
 	BrowserForwardFailed              func(port string, host string, error_ string) string
+	MenuAbout                         func(name string) string
+	MenuHide                          func(name string) string
 	TranslatePassageFailed            func(error_ string) string
 	TranslateFailed                   func(error_ string) string
 	EventSessionFinished              func(name string) string
@@ -2471,6 +2477,7 @@ const (
 	textMarkupArrow
 	textMarkupPen
 	textMarkupNote
+	textMarkupCover
 	textMarkupUndo
 	textMarkupRedo
 	textMarkupSave
@@ -2558,6 +2565,7 @@ const (
 	textExplorerAttachChat
 	textExplorerCopyPath
 	textExplorerCopyFullPath
+	textExplorerExpandFolders
 	textExplorerCollapseFolders
 	textExplorerRename
 	textExplorerRevealFinder
@@ -3027,6 +3035,8 @@ const (
 	textWsEnvAddVar
 	textWsEnvKeyPlaceholder
 	textWsEnvValPlaceholder
+	textWsEnvUnused
+	textWsEnvUnusedHint
 	textWsEnvSyncDisk
 	textMcpTitle
 	textMcpSubtitle
@@ -3955,6 +3965,12 @@ const (
 	textHostSSHConfigHost
 	textHostSSHAdvanced
 	textHostSSHPasswordRefused
+	textHostSSHTrust
+	textHostSSHSignIn
+	textHostSSHLoginPassword
+	textHostSSHSignInHelp
+	textHostSSHSignInNewKey
+	textHostSSHSignInRefused
 	textHostSSHInstallKey
 	textHostSSHNoPublicKey
 	textHostSetupInstall
@@ -4653,6 +4669,13 @@ const (
 	textReportProblemOpen
 	textMenuView
 	textMenuToggleFullScreen
+	textMenuWindow
+	textMenuMinimize
+	textMenuZoom
+	textMenuBringAllToFront
+	textMenuServices
+	textMenuHideOthers
+	textMenuShowAll
 	textBotsGroupSettings
 	textBotsGroupRoutingLabel
 	textBotsGroupRoutingLead
@@ -6837,6 +6860,7 @@ var keyOfText = [numTexts]string{
 	"markupArrow",
 	"markupPen",
 	"markupNote",
+	"markupCover",
 	"markupUndo",
 	"markupRedo",
 	"markupSave",
@@ -6924,6 +6948,7 @@ var keyOfText = [numTexts]string{
 	"explorerAttachChat",
 	"explorerCopyPath",
 	"explorerCopyFullPath",
+	"explorerExpandFolders",
 	"explorerCollapseFolders",
 	"explorerRename",
 	"explorerRevealFinder",
@@ -7393,6 +7418,8 @@ var keyOfText = [numTexts]string{
 	"wsEnvAddVar",
 	"wsEnvKeyPlaceholder",
 	"wsEnvValPlaceholder",
+	"wsEnvUnused",
+	"wsEnvUnusedHint",
 	"wsEnvSyncDisk",
 	"mcpTitle",
 	"mcpSubtitle",
@@ -8321,6 +8348,12 @@ var keyOfText = [numTexts]string{
 	"hostSSHConfigHost",
 	"hostSSHAdvanced",
 	"hostSSHPasswordRefused",
+	"hostSSHTrust",
+	"hostSSHSignIn",
+	"hostSSHLoginPassword",
+	"hostSSHSignInHelp",
+	"hostSSHSignInNewKey",
+	"hostSSHSignInRefused",
 	"hostSSHInstallKey",
 	"hostSSHNoPublicKey",
 	"hostSetupInstall",
@@ -9019,6 +9052,13 @@ var keyOfText = [numTexts]string{
 	"reportProblemOpen",
 	"menuView",
 	"menuToggleFullScreen",
+	"menuWindow",
+	"menuMinimize",
+	"menuZoom",
+	"menuBringAllToFront",
+	"menuServices",
+	"menuHideOthers",
+	"menuShowAll",
 	"botsGroupSettings",
 	"botsGroupRoutingLabel",
 	"botsGroupRoutingLead",
@@ -10859,7 +10899,7 @@ All
 Other addresses for pairing
 Workspace tabs
 Translate replies
-The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model.
+The reply that ends a turn shows translated, the original one press away, and so does a thought you open on the phone. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
 Start when you log in
@@ -11201,6 +11241,7 @@ Box
 Arrow
 Pen
 Numbered note
+Cover
 Undo
 Redo
 Add to message
@@ -11288,6 +11329,7 @@ Diagnostics report copied to clipboard
 Attach to chat
 Copy relative path
 Copy absolute path
+Expand folders by one level
 Collapse all folders
 Rename…
 Reveal in file manager
@@ -11757,6 +11799,8 @@ Automatically injected into this workspace's terminals and scripts.
 Add variable
 KEY_NAME
 value
+Not used
+A project may not set this in its .env file, because it steers programs. Add it below to use it.
 Sync .env file
 MCP servers
 Every session gets the tools of these servers, whatever its agent, from its next turn on. ${NAME} stands for the secret of that name.
@@ -12685,6 +12729,12 @@ Hide password
 SSH config host
 Advanced
 The daemon password is missing or wrong
+Trust and connect
+Sign in once
+SSH password
+Or sign in once with the SSH password. That installs your public key on the host. The password is not saved.
+Or sign in once with the SSH password. That creates an SSH key without a passphrase and installs it on the host. The password is not saved.
+The SSH password was not accepted
 Or install your public key on the host:
 There is no public key in ~/.ssh on this computer. Create one first:
 Install / start Kaji
@@ -13383,6 +13433,13 @@ Report a problem
 Open GitHub
 View
 Toggle Full Screen
+Window
+Minimize
+Zoom
+Bring All to Front
+Services
+Hide Others
+Show All
 Group settings
 Reply mode
 Smart lead
@@ -15223,7 +15280,7 @@ Kaji
 ペアリング用のほかのアドレス
 ワークスペースのタブ
 返信を翻訳
-ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
+ターンを締めくくる返信と、スマートフォンで開いた思考を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
 ログイン時に起動
@@ -15565,6 +15622,7 @@ CLI で作成
 矢印
 ペン
 番号付きメモ
+隠す
 元に戻す
 やり直す
 メッセージに追加
@@ -15652,6 +15710,7 @@ HTML をコピー
 チャットに添付
 相対パスをコピー
 絶対パスをコピー
+フォルダを 1 階層開く
 すべてのフォルダを折りたたむ
 名前を変更…
 ファイルマネージャーで表示
@@ -16121,6 +16180,8 @@ CLI で作成されたものを隠す
 変数を追加
 KEY_NAME
 値
+未使用
+プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。
 .env ファイルに同期
 MCP サーバー
 エージェントの種類にかかわらず、すべてのセッションが次のターンからこれらのサーバーのツールを使えます。${NAME} は同じ名前のシークレットに置き換わります。
@@ -17049,6 +17110,12 @@ SSH ポート
 SSH 設定のホスト
 詳細設定
 デーモンのパスワードがないか、間違っています
+信頼して接続
+一度だけサインイン
+SSH パスワード
+または、SSH パスワードで一度だけサインインします。公開鍵がホストに登録され、パスワードは保存されません。
+または、SSH パスワードで一度だけサインインします。パスフレーズなしの SSH 鍵が作成されてホストに登録され、パスワードは保存されません。
+SSH パスワードが受け付けられませんでした
 または、公開鍵をホストに登録します:
 このコンピューターの ~/.ssh に公開鍵がありません。先に作成してください:
 Kaji をインストール / 起動
@@ -17747,6 +17814,13 @@ Webhook URL
 GitHub を開く
 表示
 フルスクリーン切替
+ウインドウ
+しまう
+拡大/縮小
+すべてを手前に移動
+サービス
+ほかを非表示
+すべてを表示
 グループ設定
 返信モード
 リード協調
@@ -19587,7 +19661,7 @@ Kaji
 配对用的其他地址
 工作区标签行
 翻译回复
-每轮结束时的回复显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
+每轮结束时的回复，以及在手机上打开的思考内容，显示为译文，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
 登录时启动
@@ -19929,6 +20003,7 @@ Kaji 没有麦克风或语音识别的权限。
 箭头
 画笔
 编号备注
+遮盖
 撤销
 重做
 加入消息
@@ -20016,6 +20091,7 @@ Kaji 没有麦克风或语音识别的权限。
 附加到对话
 复制相对路径
 复制绝对路径
+再展开一层文件夹
 折叠所有文件夹
 重命名…
 在访达 / 文件管理器中显示
@@ -20485,6 +20561,8 @@ GitHub 项目
 添加变量
 变量名
 变量值
+未使用
+这个变量会影响程序的行为，所以不采用项目 .env 里的值。要使用，请在下面添加。
 同步写入 .env 文件
 MCP 服务器
 无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。${NAME} 会替换为同名密钥。
@@ -21413,6 +21491,12 @@ SSH 端口
 SSH 配置主机
 高级
 守护进程密码缺失或不正确
+信任并连接
+登录一次
+SSH 密码
+或者用 SSH 密码登录一次，把你的公钥装到主机上。密码不会保存。
+或者用 SSH 密码登录一次：会生成一个不带口令的 SSH 密钥并装到主机上。密码不会保存。
+主机没有接受这个 SSH 密码
 或者把你的公钥装到主机上：
 这台电脑的 ~/.ssh 里没有公钥，先生成一个：
 安装 / 启动 Kaji
@@ -22111,6 +22195,13 @@ Webhook 地址
 打开 GitHub
 视图
 切换全屏
+窗口
+最小化
+缩放
+前置全部窗口
+服务
+隐藏其他
+全部显示
 群聊设置
 回复模式
 主控协作
@@ -24061,6 +24152,7 @@ func init() {
 		i18n.MessageSpec{Key: "phConnLogMinutes", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "cliInstalledAt", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cliShellUpdated", Params: []i18n.Param{{Name: "file", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "hostSSHNewKey", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSetupReady", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSetupTitle", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "hostSetupNotRunning", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -24220,6 +24312,8 @@ func init() {
 		i18n.MessageSpec{Key: "rewindGitCheckpoint", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardDenied", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "role", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserForwardFailed", Params: []i18n.Param{{Name: "port", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "menuAbout", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "menuHide", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "translatePassageFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "translateFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "eventSessionFinished", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -25727,6 +25821,9 @@ func Supply(lang string, t Translation) {
 	if t.CliShellUpdated != nil {
 		s.CliShellUpdated = t.CliShellUpdated
 	}
+	if t.HostSSHNewKey != nil {
+		s.HostSSHNewKey = t.HostSSHNewKey
+	}
 	if t.HostSetupReady != nil {
 		s.HostSetupReady = t.HostSetupReady
 	}
@@ -26203,6 +26300,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BrowserForwardFailed != nil {
 		s.BrowserForwardFailed = t.BrowserForwardFailed
+	}
+	if t.MenuAbout != nil {
+		s.MenuAbout = t.MenuAbout
+	}
+	if t.MenuHide != nil {
+		s.MenuHide = t.MenuHide
 	}
 	if t.TranslatePassageFailed != nil {
 		s.TranslatePassageFailed = t.TranslatePassageFailed
@@ -35327,7 +35430,7 @@ func (msgs Messages) SettingsTranslateReplies() string {
 	return msgs.text(textSettingsTranslateReplies)
 }
 
-// SettingsTranslateRepliesDetail says "The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model."
+// SettingsTranslateRepliesDetail says "The reply that ends a turn shows translated, the original one press away, and so does a thought you open on the phone. Each translation uses the metadata model."
 // in the language the app shows under cx.
 func SettingsTranslateRepliesDetail(cx *core.Scope) string {
 	return textFor(cx, textSettingsTranslateRepliesDetail)
@@ -40270,6 +40373,13 @@ func MarkupNote(cx *core.Scope) string { return textFor(cx, textMarkupNote) }
 // MarkupNote is the package's MarkupNote in the language of msgs.
 func (msgs Messages) MarkupNote() string { return msgs.text(textMarkupNote) }
 
+// MarkupCover says "Cover"
+// in the language the app shows under cx.
+func MarkupCover(cx *core.Scope) string { return textFor(cx, textMarkupCover) }
+
+// MarkupCover is the package's MarkupCover in the language of msgs.
+func (msgs Messages) MarkupCover() string { return msgs.text(textMarkupCover) }
+
 // MarkupUndo says "Undo"
 // in the language the app shows under cx.
 func MarkupUndo(cx *core.Scope) string { return textFor(cx, textMarkupUndo) }
@@ -42061,6 +42171,13 @@ func ExplorerCopyFullPath(cx *core.Scope) string { return textFor(cx, textExplor
 
 // ExplorerCopyFullPath is the package's ExplorerCopyFullPath in the language of msgs.
 func (msgs Messages) ExplorerCopyFullPath() string { return msgs.text(textExplorerCopyFullPath) }
+
+// ExplorerExpandFolders says "Expand folders by one level"
+// in the language the app shows under cx.
+func ExplorerExpandFolders(cx *core.Scope) string { return textFor(cx, textExplorerExpandFolders) }
+
+// ExplorerExpandFolders is the package's ExplorerExpandFolders in the language of msgs.
+func (msgs Messages) ExplorerExpandFolders() string { return msgs.text(textExplorerExpandFolders) }
 
 // ExplorerCollapseFolders says "Collapse all folders"
 // in the language the app shows under cx.
@@ -47713,6 +47830,20 @@ func WsEnvValPlaceholder(cx *core.Scope) string { return textFor(cx, textWsEnvVa
 
 // WsEnvValPlaceholder is the package's WsEnvValPlaceholder in the language of msgs.
 func (msgs Messages) WsEnvValPlaceholder() string { return msgs.text(textWsEnvValPlaceholder) }
+
+// WsEnvUnused says "Not used"
+// in the language the app shows under cx.
+func WsEnvUnused(cx *core.Scope) string { return textFor(cx, textWsEnvUnused) }
+
+// WsEnvUnused is the package's WsEnvUnused in the language of msgs.
+func (msgs Messages) WsEnvUnused() string { return msgs.text(textWsEnvUnused) }
+
+// WsEnvUnusedHint says "A project may not set this in its .env file, because it steers programs. Add it below to use it."
+// in the language the app shows under cx.
+func WsEnvUnusedHint(cx *core.Scope) string { return textFor(cx, textWsEnvUnusedHint) }
+
+// WsEnvUnusedHint is the package's WsEnvUnusedHint in the language of msgs.
+func (msgs Messages) WsEnvUnusedHint() string { return msgs.text(textWsEnvUnusedHint) }
 
 // WsEnvSyncDisk says "Sync .env file"
 // in the language the app shows under cx.
@@ -64997,6 +65128,99 @@ func HostSSHPasswordRefused(cx *core.Scope) string { return textFor(cx, textHost
 // HostSSHPasswordRefused is the package's HostSSHPasswordRefused in the language of msgs.
 func (msgs Messages) HostSSHPasswordRefused() string { return msgs.text(textHostSSHPasswordRefused) }
 
+// HostSSHNewKey says "This computer does not know {host} yet. Compare its key before you trust it:"
+// in the language the app shows under cx.
+//
+// Above the type and the fingerprint of the SSH host key of a new host. {host} is its name, or name and address.
+func HostSSHNewKey(cx *core.Scope, host string) string { return For(cx).HostSSHNewKey(host) }
+
+// HostSSHNewKey is the package's HostSSHNewKey in the language of msgs.
+func (msgs Messages) HostSSHNewKey(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HostSSHNewKey(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "hostSSHNewKey", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].HostSSHNewKey; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "hostSSHNewKey", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].HostSSHNewKey; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This computer does not know " + msgs.arg(host) + " yet. Compare its key before you trust it:"
+		case "ja":
+			return host + " はこのコンピューターにとって初めてのホストです。信頼する前に鍵を確認してください:"
+		case "zh-Hans":
+			return "这台电脑还不认识 " + host + "。信任之前请核对它的密钥："
+		}
+	}
+}
+
+// HostSSHTrust says "Trust and connect"
+// in the language the app shows under cx.
+func HostSSHTrust(cx *core.Scope) string { return textFor(cx, textHostSSHTrust) }
+
+// HostSSHTrust is the package's HostSSHTrust in the language of msgs.
+func (msgs Messages) HostSSHTrust() string { return msgs.text(textHostSSHTrust) }
+
+// HostSSHSignIn says "Sign in once"
+// in the language the app shows under cx.
+//
+// Button beside the field hostSSHLoginPassword.
+func HostSSHSignIn(cx *core.Scope) string { return textFor(cx, textHostSSHSignIn) }
+
+// HostSSHSignIn is the package's HostSSHSignIn in the language of msgs.
+func (msgs Messages) HostSSHSignIn() string { return msgs.text(textHostSSHSignIn) }
+
+// HostSSHLoginPassword says "SSH password"
+// in the language the app shows under cx.
+//
+// The password of the user's account on the host, not the daemon password.
+func HostSSHLoginPassword(cx *core.Scope) string { return textFor(cx, textHostSSHLoginPassword) }
+
+// HostSSHLoginPassword is the package's HostSSHLoginPassword in the language of msgs.
+func (msgs Messages) HostSSHLoginPassword() string { return msgs.text(textHostSSHLoginPassword) }
+
+// HostSSHSignInHelp says "Or sign in once with the SSH password. That installs your public key on the host. The password is not saved."
+// in the language the app shows under cx.
+func HostSSHSignInHelp(cx *core.Scope) string { return textFor(cx, textHostSSHSignInHelp) }
+
+// HostSSHSignInHelp is the package's HostSSHSignInHelp in the language of msgs.
+func (msgs Messages) HostSSHSignInHelp() string { return msgs.text(textHostSSHSignInHelp) }
+
+// HostSSHSignInNewKey says "Or sign in once with the SSH password. That creates an SSH key without a passphrase and installs it on the host. The password is not saved."
+// in the language the app shows under cx.
+func HostSSHSignInNewKey(cx *core.Scope) string { return textFor(cx, textHostSSHSignInNewKey) }
+
+// HostSSHSignInNewKey is the package's HostSSHSignInNewKey in the language of msgs.
+func (msgs Messages) HostSSHSignInNewKey() string { return msgs.text(textHostSSHSignInNewKey) }
+
+// HostSSHSignInRefused says "The SSH password was not accepted"
+// in the language the app shows under cx.
+func HostSSHSignInRefused(cx *core.Scope) string { return textFor(cx, textHostSSHSignInRefused) }
+
+// HostSSHSignInRefused is the package's HostSSHSignInRefused in the language of msgs.
+func (msgs Messages) HostSSHSignInRefused() string { return msgs.text(textHostSSHSignInRefused) }
+
 // HostSSHInstallKey says "Or install your public key on the host:"
 // in the language the app shows under cx.
 func HostSSHInstallKey(cx *core.Scope) string { return textFor(cx, textHostSSHInstallKey) }
@@ -78220,6 +78444,145 @@ func MenuToggleFullScreen(cx *core.Scope) string { return textFor(cx, textMenuTo
 
 // MenuToggleFullScreen is the package's MenuToggleFullScreen in the language of msgs.
 func (msgs Messages) MenuToggleFullScreen() string { return msgs.text(textMenuToggleFullScreen) }
+
+// MenuWindow says "Window"
+// in the language the app shows under cx.
+func MenuWindow(cx *core.Scope) string { return textFor(cx, textMenuWindow) }
+
+// MenuWindow is the package's MenuWindow in the language of msgs.
+func (msgs Messages) MenuWindow() string { return msgs.text(textMenuWindow) }
+
+// MenuMinimize says "Minimize"
+// in the language the app shows under cx.
+func MenuMinimize(cx *core.Scope) string { return textFor(cx, textMenuMinimize) }
+
+// MenuMinimize is the package's MenuMinimize in the language of msgs.
+func (msgs Messages) MenuMinimize() string { return msgs.text(textMenuMinimize) }
+
+// MenuZoom says "Zoom"
+// in the language the app shows under cx.
+func MenuZoom(cx *core.Scope) string { return textFor(cx, textMenuZoom) }
+
+// MenuZoom is the package's MenuZoom in the language of msgs.
+func (msgs Messages) MenuZoom() string { return msgs.text(textMenuZoom) }
+
+// MenuBringAllToFront says "Bring All to Front"
+// in the language the app shows under cx.
+func MenuBringAllToFront(cx *core.Scope) string { return textFor(cx, textMenuBringAllToFront) }
+
+// MenuBringAllToFront is the package's MenuBringAllToFront in the language of msgs.
+func (msgs Messages) MenuBringAllToFront() string { return msgs.text(textMenuBringAllToFront) }
+
+// MenuAbout says "About {name}"
+// in the language the app shows under cx.
+func MenuAbout(cx *core.Scope, name string) string { return For(cx).MenuAbout(name) }
+
+// MenuAbout is the package's MenuAbout in the language of msgs.
+func (msgs Messages) MenuAbout(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MenuAbout(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "menuAbout", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].MenuAbout; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "menuAbout", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].MenuAbout; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "About " + msgs.arg(name)
+		case "ja":
+			return name + " について"
+		case "zh-Hans":
+			return "关于 " + name
+		}
+	}
+}
+
+// MenuServices says "Services"
+// in the language the app shows under cx.
+func MenuServices(cx *core.Scope) string { return textFor(cx, textMenuServices) }
+
+// MenuServices is the package's MenuServices in the language of msgs.
+func (msgs Messages) MenuServices() string { return msgs.text(textMenuServices) }
+
+// MenuHide says "Hide {name}"
+// in the language the app shows under cx.
+func MenuHide(cx *core.Scope, name string) string { return For(cx).MenuHide(name) }
+
+// MenuHide is the package's MenuHide in the language of msgs.
+func (msgs Messages) MenuHide(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MenuHide(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "menuHide", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].MenuHide; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "menuHide", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].MenuHide; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Hide " + msgs.arg(name)
+		case "ja":
+			return name + " を非表示"
+		case "zh-Hans":
+			return "隐藏 " + name
+		}
+	}
+}
+
+// MenuHideOthers says "Hide Others"
+// in the language the app shows under cx.
+func MenuHideOthers(cx *core.Scope) string { return textFor(cx, textMenuHideOthers) }
+
+// MenuHideOthers is the package's MenuHideOthers in the language of msgs.
+func (msgs Messages) MenuHideOthers() string { return msgs.text(textMenuHideOthers) }
+
+// MenuShowAll says "Show All"
+// in the language the app shows under cx.
+func MenuShowAll(cx *core.Scope) string { return textFor(cx, textMenuShowAll) }
+
+// MenuShowAll is the package's MenuShowAll in the language of msgs.
+func (msgs Messages) MenuShowAll() string { return msgs.text(textMenuShowAll) }
 
 // BotsGroupSettings says "Group settings"
 // in the language the app shows under cx.

@@ -270,6 +270,8 @@ type HookEvent struct {
 	Cloud     *HookCloud     `json:"cloud,omitempty"`
 	Daemon    *HookDaemon    `json:"daemon,omitempty"`
 	Auth      *HookAuth      `json:"auth,omitempty"`
+	// Control is the control computer now. It is set on control.moved.
+	Control *PlacementControl `json:"control,omitempty"`
 	// Backlog is set on events.backlog.
 	Backlog *HookBacklog `json:"backlog,omitempty"`
 	// Test says that nothing happened: somebody asked for a sample with `kaji control test`.

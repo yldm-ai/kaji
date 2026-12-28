@@ -23,9 +23,13 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/welcome"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 func main() {
+	if sshtunnel.AnswerSSH() {
+		return
+	}
 	root := newRootCmd()
 	// Before the command line is parsed, so that the daemon's build can also run what this one does not know.
 	daemoncmd.ForwardToDaemonBuild(root, os.Args[1:])

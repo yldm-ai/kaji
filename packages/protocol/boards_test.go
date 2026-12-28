@@ -53,6 +53,12 @@ func TestBoardHelpers(t *testing.T) {
 	if cfg := BoardCardSessionConfig(b, BoardCard{Provider: "codex"}, ""); cfg.Provider != "codex" || cfg.Model != "" || cfg.Mode != "" || cfg.ThinkingOption != "" {
 		t.Errorf("a card on another provider inherits the board's model settings: %+v", cfg)
 	}
+	if cfg := BoardCardSessionConfig(b, BoardCard{ThinkingOptionID: "low"}, ""); cfg.Model != "opus" || cfg.ThinkingOption != "low" {
+		t.Errorf("a card with a thinking level of its own: %+v", cfg)
+	}
+	if cfg := BoardCardSessionConfig(b, BoardCard{Provider: "codex", ThinkingOptionID: "low"}, ""); cfg.ThinkingOption != "low" {
+		t.Errorf("a card on another provider with a thinking level of its own: %+v", cfg)
+	}
 	if cfg := BoardCardSessionConfig(Board{}, BoardCard{}, "codex"); cfg.Provider != "codex" {
 		t.Errorf("default provider: %+v", cfg)
 	}

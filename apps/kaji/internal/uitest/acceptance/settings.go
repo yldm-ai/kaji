@@ -462,7 +462,7 @@ func AcceptSettings(t *testing.T) {
 	}
 	app.Type("id:settings-certificates", certificates)
 	app.Submit("id:settings-certificates")
-	waitCfg("certificates", func(c protocol.DaemonConfig) bool { return c.Proxy.CAFile == certificates && c.Proxy.CAPending })
+	waitCfg("certificates", func(c protocol.DaemonConfig) bool { return filepath.Base(c.Proxy.CAFile) == "own-certificates.pem" && c.Proxy.CAPending })
 	app.WaitFor("text:/Restart the daemon/", 5*time.Second)
 	app.Clear("id:settings-certificates")
 	app.Submit("id:settings-certificates")

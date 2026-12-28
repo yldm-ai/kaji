@@ -418,9 +418,6 @@ type AppState struct {
 	terminalRevision     uint64
 	waitingTerminalReads waitingTerminalReads
 
-	// sideChatOpening is what the field of the side chat that opens next starts with (TakeSideChatOpening).
-	sideChatOpening string
-
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
 	// TerminalDesk shows the selected workspace's terminals on the desktop, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
@@ -440,8 +437,12 @@ type AppState struct {
 	DiffIgnoreWhitespace *core.Signal[bool]
 	// DiffReview holds the diff pane's turn scope, collapsed and viewed files, and the Hide tests toggle.
 	DiffReview *DiffReviewState
+	// Kept holds the texts being written in the Git and Review panes.
+	Kept *KeptTexts
 	// ReviewNotes holds each workspace's diff review notes as the daemon keeps them.
 	ReviewNotes *ReviewNotesState
+	// Documents remembers the page each document was left at.
+	Documents *DocumentPlaces
 	// Boards holds the Kanban boards that dispatch cards to their own workspaces and sessions.
 	Boards *BoardsState
 	// canvasView is the canvas on show, nil without one.
@@ -533,6 +534,7 @@ type AppState struct {
 	ListeningPorts       *core.Signal[[]protocol.ListeningPort]
 	WorkspaceEnv         *core.Signal[map[string]string]
 	WorkspaceEnvPath     *core.Signal[string]
+	WorkspaceEnvUnused   *core.Signal[[]string]              // names in .env that no process gets
 	WorkspaceSecrets     *core.Signal[[]protocol.SecretInfo] // names of the secrets in effect, never values: locked rows in the env editor
 	ForgeIssues          *core.Signal[[]protocol.ForgeIssue]
 	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
@@ -909,6 +911,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ListeningPorts:       core.NewSignalFunc(cx, []protocol.ListeningPort(nil), nil),
 		WorkspaceEnv:         core.NewSignalFunc(cx, map[string]string{}, nil),
 		WorkspaceEnvPath:     core.NewSignal(cx, ""),
+		WorkspaceEnvUnused:   core.NewSignalFunc[[]string](cx, nil, slices.Equal[[]string]),
 		WorkspaceSecrets:     core.NewSignalFunc(cx, []protocol.SecretInfo(nil), nil),
 		ForgeIssues:          core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		LinearIssues:         core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
@@ -1011,6 +1014,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ViewedFiles = newFileCacheState(cx, s, opts.CacheViewedFiles || mobile.IsAvailable(cx))
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
+	s.Documents = newDocumentPlaces(cx, s)
+	s.Kept = newKeptTexts(cx, s)
 	s.Boards = newBoardsState(cx, s)
 	s.Bots = newBotsState(cx, s)
 	s.StudioCompany = newStudioCompanyState(cx, s)
@@ -2139,6 +2144,7 @@ func (s *AppState) swapWorkspaceSession(prev, next string) {
 	if len(s.WorkspaceEnv.GetUntracked()) > 0 {
 		s.WorkspaceEnv.Set(map[string]string{})
 	}
+	s.WorkspaceEnvUnused.Set(nil)
 	if len(s.WorkspaceSecrets.GetUntracked()) > 0 {
 		s.WorkspaceSecrets.Set(nil)
 	}
@@ -2337,9 +2343,6 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 				return
 			}
 			s.DiffReview.Show(diffReq, resp)
-			if len(resp.Files) > 0 && s.SelectedDiffPath.GetUntracked() == "" {
-				s.SelectedDiffPath.Set(resp.Files[0].Path)
-			}
 		}
 	})
 	readGit(func(ctx context.Context) func() {

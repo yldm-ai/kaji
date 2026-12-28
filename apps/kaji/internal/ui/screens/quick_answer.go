@@ -59,7 +59,7 @@ func quickAnswer(cx *core.Scope, app *state.AppState, ref *core.Ref, open func(t
 			return
 		}
 		draft.Set("")
-		app.SendSideChatPrompt(to, text, func(text string) {
+		app.SendQuickFollowUp(to, text, func(text string) {
 			if strings.TrimSpace(draft.GetUntracked()) == "" {
 				draft.Set(text)
 			}

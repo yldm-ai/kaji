@@ -1,8 +1,6 @@
 package thread
 
 import (
-	"strings"
-
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -23,13 +21,12 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 	open := func() bool {
 		return app.SplitPane.Get() == state.PaneSideChat && app.SideChatID.Get() != "" && navigation.Of(app.Shell).PhoneTop().Page == navigation.PhoneThread
 	}
-	conv, draft := chat.NewConversationState(cx), core.NewSignal(cx, "")
+	conv := chat.NewConversationState(cx)
 	// The side chat stays while the sheet slides out, so its content does not vanish before it.
 	shown := core.NewSignal(cx, "")
 	cx.Effect(func() {
 		if id := app.SideChatID.Get(); id != "" && id != shown.GetUntracked() {
 			shown.Set(id)
-			draft.Set(app.TakeSideChatOpening())
 		}
 	})
 	side := func() protocol.SessionSnapshot {
@@ -50,15 +47,7 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 		return s == protocol.SessionStatusRunning || s == protocol.SessionStatusInitializing
 	}
 	main := func() { app.OpenSideChatInMain(shown.GetUntracked()) }
-	send := func() {
-		text := draft.GetUntracked()
-		draft.Set("")
-		app.SendSideChatPrompt(shown.GetUntracked(), text, func(text string) {
-			if strings.TrimSpace(draft.GetUntracked()) == "" {
-				draft.Set(text)
-			}
-		})
-	}
+	send := func() { app.SendSideChatPrompt(shown.GetUntracked()) }
 	return phone.Sheet{TestID: "compact-side-chat-sheet", Open: open, OnClose: app.CloseSideChat, Fill: true,
 		Title: func() string { return reviewdata.NonEmpty(side().Title, locales.SideChatTitle(cx)) },
 		Trailing: core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.NoShrink}, Children: []core.Node{
@@ -102,6 +91,6 @@ func sideChatSheet(cx *core.Scope, app *state.AppState) core.Node {
 				}}
 			}},
 			switchRow(cx, "side-chat-allow-changes", reviewdata.Saying(cx, locales.SideChatAllowChanges), func() bool { return !side().ReadOnly }, func(on bool) { app.AllowSideChatChanges(shown.GetUntracked(), on) }),
-			phone.Composer{TestID: "side-chat-composer", SendID: "side-chat-send", Value: draft.Get, OnChange: draft.Set, Placeholder: reviewdata.Saying(cx, locales.SideChatPlaceholder), SendLabel: reviewdata.Saying(cx, locales.SessionSend), Disabled: func() bool { return !phone.Online(app) }, OnSend: send},
+			phone.Composer{TestID: "side-chat-composer", SendID: "side-chat-send", Value: func() string { return app.SideChatText(shown.Get()) }, OnChange: func(text string) { app.SetSideChatText(shown.GetUntracked(), text) }, Placeholder: reviewdata.Saying(cx, locales.SideChatPlaceholder), SendLabel: reviewdata.Saying(cx, locales.SessionSend), Disabled: func() bool { return !phone.Online(app) }, OnSend: send},
 		}}
 }

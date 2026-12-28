@@ -999,7 +999,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "返信を翻訳"
 settingsTranslateRepliesDetail:
-  message: "ターンを締めくくる返信を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
+  message: "ターンを締めくくる返信と、スマートフォンで開いた思考を翻訳して表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
 settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
@@ -1778,6 +1778,8 @@ markupPen:
   message: ペン
 markupNote:
   message: 番号付きメモ
+markupCover:
+  message: 隠す
 markupUndo:
   message: 元に戻す
 markupRedo:
@@ -2000,6 +2002,8 @@ explorerCopyPath:
   message: 相対パスをコピー
 explorerCopyFullPath:
   message: 絶対パスをコピー
+explorerExpandFolders:
+  message: フォルダを 1 階層開く
 explorerCollapseFolders:
   message: すべてのフォルダを折りたたむ
 explorerRename:
@@ -3021,6 +3025,10 @@ wsEnvKeyPlaceholder:
   message: KEY_NAME
 wsEnvValPlaceholder:
   message: 値
+wsEnvUnused:
+  message: "未使用"
+wsEnvUnusedHint:
+  message: "プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。"
 wsEnvSyncDisk:
   message: .env ファイルに同期
 mcpTitle:
@@ -5287,6 +5295,20 @@ hostSSHAdvanced:
   message: "詳細設定"
 hostSSHPasswordRefused:
   message: "デーモンのパスワードがないか、間違っています"
+hostSSHNewKey:
+  message: "{host} はこのコンピューターにとって初めてのホストです。信頼する前に鍵を確認してください:"
+hostSSHTrust:
+  message: "信頼して接続"
+hostSSHSignIn:
+  message: "一度だけサインイン"
+hostSSHLoginPassword:
+  message: "SSH パスワード"
+hostSSHSignInHelp:
+  message: "または、SSH パスワードで一度だけサインインします。公開鍵がホストに登録され、パスワードは保存されません。"
+hostSSHSignInNewKey:
+  message: "または、SSH パスワードで一度だけサインインします。パスフレーズなしの SSH 鍵が作成されてホストに登録され、パスワードは保存されません。"
+hostSSHSignInRefused:
+  message: "SSH パスワードが受け付けられませんでした"
 hostSSHInstallKey:
   message: "または、公開鍵をホストに登録します:"
 hostSSHNoPublicKey:
@@ -7013,6 +7035,24 @@ menuView:
   message: 表示
 menuToggleFullScreen:
   message: フルスクリーン切替
+menuWindow:
+  message: ウインドウ
+menuMinimize:
+  message: しまう
+menuZoom:
+  message: 拡大/縮小
+menuBringAllToFront:
+  message: すべてを手前に移動
+menuAbout:
+  message: "{name} について"
+menuServices:
+  message: サービス
+menuHide:
+  message: "{name} を非表示"
+menuHideOthers:
+  message: ほかを非表示
+menuShowAll:
+  message: すべてを表示
 botsGroupSettings:
   message: グループ設定
 botsGroupRoutingLabel:

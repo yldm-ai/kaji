@@ -308,6 +308,12 @@ func botGroupChatTab(
 		draft.Set(prefix + "@" + handle + " ")
 	}
 
+	conversation := &followEnd{}
+	send := func() {
+		sendGroup()
+		conversation.toEnd()
+	}
+
 	return core.View{
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
@@ -387,11 +393,15 @@ func botGroupChatTab(
 
 			// Message Stream + Live Streaming Bot Turn Cards
 			core.Scroll{
-				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
+				TestID:   "bot-group-conversation",
+				Ref:      &conversation.scroll,
+				OnScroll: conversation.scrolled,
+				Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						TestID: "bot-group-messages",
-						Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Padding: core.Edges{Top: 18, Right: 24, Bottom: 24, Left: 24}, Gap: 12},
+						TestID:   "bot-group-messages",
+						OnLayout: conversation.grown,
+						Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(880), AlignSelf: core.AlignCenter, Padding: core.Edges{Top: 18, Right: 24, Bottom: 24, Left: 24}, Gap: 12},
 						Children: []core.Node{
 							core.Show{
 								When: func() bool { return len(app.Bots.GroupMessages.Get()) == 0 && len(activeSessions.Get()) == 0 },
@@ -965,7 +975,7 @@ func botGroupChatTab(
 														TestID:          "bot-group-composer",
 														Value:           draft.Get,
 														OnChange:        draft.Set,
-														OnSubmit:        func(string) { sendGroup() },
+														OnSubmit:        func(string) { send() },
 														PlaceholderFunc: func() string { return locales.BotsGroupComposerPlaceholder(cx) },
 													},
 													core.View{
@@ -989,7 +999,7 @@ func botGroupChatTab(
 																		TextFunc: func() string { return locales.BotsSendChat(cx) },
 																		Variant:  ui.ButtonPrimary,
 																		Size:     ui.SizeSmall,
-																		OnPress:  sendGroup,
+																		OnPress:  send,
 																	},
 																},
 															},
