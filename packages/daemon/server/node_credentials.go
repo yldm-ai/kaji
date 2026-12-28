@@ -3,7 +3,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
 	"github.com/yldm-ai/kaji/packages/daemon/nodecreds"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -133,17 +133,23 @@ func (d *Daemon) credentialsChanged() {
 	}()
 }
 
+// maxCredential is how much a command may print as a credential, which goes to the node as a file.
+const maxCredential = 1 << 20
+
 func runNodeTool(ctx context.Context, command string, env []string) (string, error) {
 	cmd := exec.CommandContext(ctx, "sh", "-c", command)
 	cmd.Env = append(os.Environ(), env...)
 	cmd.WaitDelay = time.Second
-	var out, problem bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &problem
+	out, problem := gitbin.NewAnswer(maxCredential), &gitbin.Messages{}
+	cmd.Stdout, cmd.Stderr = out, problem
 	// A process that the command left in the background may hold its output, which is not the command's failure.
 	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		// Not the standard output, which can hold the credential.
 		text := strings.TrimSpace(problem.String())
 		return "", fmt.Errorf("its command failed: %w: %s", err, text[max(len(text)-300, 0):])
+	}
+	if err := out.Err(nil); err != nil {
+		return "", fmt.Errorf("its command printed no credential: %w", err)
 	}
 	return out.String(), nil
 }

@@ -370,7 +370,7 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 		sc.sortKeys = keys
 	}
 
-	if sh.GroupingNow() == SidebarGroupTimeline {
+	if mode := sh.GroupingNow(); mode == SidebarGroupTimeline || mode == SidebarGroupTopic {
 		var out []SidebarSection
 		if len(pinnedIdx) > 0 {
 			pinned := make([]protocol.Workspace, len(pinnedIdx))
@@ -382,6 +382,9 @@ func (sh *ShellUIState) sidebarSectionsProject() []SidebarSection {
 		regular := make([]protocol.Workspace, len(regularIdx))
 		for i, idx := range regularIdx {
 			regular[i] = all[idx]
+		}
+		if mode == SidebarGroupTopic {
+			return append(out, BuildWorkspaceTopicSections(regular)...)
 		}
 		return append(out, BuildWorkspaceTimelineSections(regular, time.Now())...)
 	}

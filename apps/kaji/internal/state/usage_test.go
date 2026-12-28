@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -82,5 +83,73 @@ func TestKeptUsageStaysPinned(t *testing.T) {
 	}
 	if !UsageWindowReset(kept.Metrics[0], now) || UsageWindowReset(kept.Metrics[1], now) || UsageWindowReset(protocol.UsageMetric{UsedPercent: 5}, now) {
 		t.Fatal("a window has reset once its reset time has passed")
+	}
+}
+
+// TestUsageCards joins the quotas of several computers: one account counts once, with the sessions of all of them, and another account of the same provider has a card of its own.
+func TestUsageCards(t *testing.T) {
+	h := dispatchHome(t, mapBackend{})
+	s := h.app
+	now := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	claude := func(sessions int, used float64, reset, fetched time.Duration) protocol.UsageSnapshot {
+		return protocol.UsageSnapshot{Provider: "claude", Label: "Claude", Status: "ok", Plan: "max", Sessions: sessions, InputTokens: 100, CostUSD: 1, FetchedAt: now.Add(fetched), Metrics: []protocol.UsageMetric{{ID: "five_hour", UsedPercent: used, ResetAt: now.Add(reset).Format(time.RFC3339)}}}
+	}
+	history := func(provider string, sessions int) protocol.UsageSnapshot {
+		return protocol.UsageSnapshot{Provider: provider, Status: "ok", Plan: protocol.UsagePlanLocalHistory, Sessions: sessions, Metrics: []protocol.UsageMetric{{Label: "Sessions", Unit: "sessions", Used: float64(sessions)}}}
+	}
+	cursor := protocol.UsageSnapshot{Provider: "cursor", Status: "ok", CostUSD: 12, AccountCost: true, Sessions: 1}
+	remote := func(id string, status RemoteHostStatus) RemoteHost {
+		return RemoteHost{ID: id, Name: id, ServerID: "kaji-" + id, Hub: true, Status: status}
+	}
+	s.RemoteSessions.Set(map[string]RemoteHost{"attic": remote("attic", RemoteOffline), "build": remote("build", RemoteOnline), "studio": remote("studio", RemoteOnline)})
+	s.UsageSnapshots = core.NewSignalFunc(s.Scope, []protocol.UsageSnapshot(nil), nil)
+	s.UsageSnapshots.Set([]protocol.UsageSnapshot{claude(2, 40, 3*time.Hour, -time.Minute), history("codex", 1), cursor})
+	fleet := newUsageFleet(s.Scope, s)
+	fleet.snapshots.Set(map[string][]protocol.UsageSnapshot{
+		"attic":  {claude(50, 99, time.Hour, 0)},
+		"build":  {claude(3, 45, 3*time.Hour+time.Minute, 0), history("codex", 4), cursor},
+		"studio": {claude(5, 10, time.Hour, 0), {Provider: "codex", Status: "unavailable", Error: "no sign-in"}},
+	})
+
+	if got := fleet.Cards(); len(got) != 3 || got[0].Sessions != 2 || !got[0].Here || got[0].Hosts != nil {
+		t.Errorf("the active computer has %+v", got)
+	}
+	fleet.Host.Set(UsageAllHosts)
+	cards := map[string]UsageCard{}
+	for _, c := range fleet.Cards() {
+		cards[c.Key] = c
+	}
+	if len(cards) != 4 {
+		t.Fatalf("cards %+v", cards)
+	}
+	if c := cards["claude"]; c.Sessions != 5 || c.InputTokens != 200 || c.CostUSD != 2 || c.Metrics[0].UsedPercent != 45 || len(c.Hosts) != 2 || !c.Here {
+		t.Errorf("the shared account: %+v", c)
+	}
+	if c := cards["claude@studio"]; c.Sessions != 5 || c.Metrics[0].UsedPercent != 10 || c.Here {
+		t.Errorf("the account of the studio: %+v", c)
+	}
+	if c := cards["codex"]; c.Sessions != 5 || c.Metrics[0].Used != 5 || c.Status != "ok" || c.Hosts != nil {
+		t.Errorf("codex: %+v", c)
+	}
+	if c := cards["cursor"]; c.CostUSD != 12 || c.Sessions != 2 {
+		t.Errorf("what the account was charged counts twice: %+v", c)
+	}
+	fleet.Host.Set("studio")
+	if got := fleet.Cards(); len(got) != 2 || got[0].Key != "claude" || got[0].Here {
+		t.Errorf("the studio has %+v", got)
+	}
+	s.RemoteSessions.Set(nil)
+	fleet.Host.Set(UsageAllHosts)
+	if host := fleet.Shown(); host != "" {
+		t.Errorf("without another computer it shows %q", host)
+	}
+}
+
+func TestJoinHistories(t *testing.T) {
+	early, late := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	row := protocol.UsageHistoryRow{Start: late, Turns: 1}
+	got := joinHistories(map[string]protocol.UsageHistory{"": {Rows: []protocol.UsageHistoryRow{row}, Since: &late}, "build": {Rows: []protocol.UsageHistoryRow{row, row}, Since: &early}, "new": {}})
+	if len(got.Rows) != 3 || got.Since != &early {
+		t.Errorf("joined to %+v", got)
 	}
 }

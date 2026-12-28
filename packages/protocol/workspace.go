@@ -141,6 +141,9 @@ type Workspace struct {
 	MutedUntil *time.Time `json:"mutedUntil,omitempty"`
 	// Color tints the workspace's sidebar row and header with a palette token (ColorTokens); empty falls back to the project's IconColor.
 	Color string `json:"color,omitempty"`
+	// Topic is what the workspace is about, empty for none. TopicSource says who sorted it (see WorkspaceTopicSetRequest): the user, whose choice stays, or the metadata model; it is empty while nobody did.
+	Topic       string      `json:"topic,omitempty"`
+	TopicSource TitleSource `json:"topicSource,omitempty"`
 }
 
 // OwnsWorktree reports whether Kaji made the folder of the workspace for it, as a worktree or as a folder of worktrees, so that it can go when the workspace is archived.

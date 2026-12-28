@@ -224,7 +224,7 @@ func museActionableError(err error) error {
 	case me.Kind == "sessionNotFound":
 		return &SessionLostError{Message: "This Muse session no longer exists."}
 	case me.Kind == "authRequired" || me.Kind == "credentials":
-		return errors.New("Run `muse login` or set META_API_KEY.")
+		return &SignInError{Message: "Run `muse login` or set META_API_KEY."}
 	case me.Kind == "internal" && strings.Contains(me.Message, "UnsafePath"):
 		return errors.New("The Muse data directory (~/.local/share/muse) requires mode 0700. Set its permissions before retrying.")
 	}

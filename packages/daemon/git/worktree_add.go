@@ -41,6 +41,11 @@ var (
 
 // addWorktree runs git worktree add with args, which make dir a worktree on branch. When it fails, what it created is removed again, and so is branch when newBranch says that it did not exist before this creation. A directory or a branch that was there already stays.
 func (s *Service) addWorktree(ctx context.Context, repoRoot, dir, branch string, newBranch bool, args ...string) error {
+	// The last argument is the start of a new branch or the branch itself, and without a start it is dir.
+	start := args[len(args)-1]
+	if start == dir {
+		start = "HEAD"
+	}
 	if !filepath.IsAbs(dir) {
 		// git reads a relative path from the directory it runs in.
 		dir = filepath.Join(repoRoot, dir)
@@ -53,13 +58,31 @@ func (s *Service) addWorktree(ctx context.Context, repoRoot, dir, branch string,
 		return s.worktreeAddFailed(ctx, repoRoot, branch, newBranch, &WorktreeAddError{Message: stopped, Err: err})
 	}
 	dirTaken := "the folder " + dir + " already exists"
-	before, statErr := os.Stat(dir)
+	info, statErr := os.Stat(dir)
 	if statErr != nil && !errors.Is(statErr, fs.ErrNotExist) {
 		return s.worktreeAddFailed(ctx, repoRoot, branch, newBranch, &WorktreeAddError{Message: statErr.Error(), Err: statErr})
 	}
 	if entries, err := os.ReadDir(dir); statErr == nil && (err != nil || len(entries) > 0) {
 		// git would notice only after it had created the branch.
 		return s.worktreeAddFailed(ctx, repoRoot, branch, newBranch, &WorktreeAddError{Message: dirTaken, Err: fs.ErrExist})
+	}
+	var before *fs.FileMode
+	if statErr == nil {
+		mode := info.Mode().Perm()
+		before = &mode
+	}
+	journal := journalOf(ctx)
+	made := unfinishedWorktree{RepoRoot: repoRoot, Dir: dir, DirMode: before, Branch: branch, NewBranch: newBranch}
+	if journal != nil {
+		// git refuses a start that is no commit before it makes anything.
+		made.Commit, _ = revParse(ctx, repoRoot, start+"^{commit}")
+		// git keeps the path without links, which nobody can resolve once the folder is gone.
+		if parent, err := filepath.EvalSymlinks(filepath.Dir(dir)); err == nil {
+			made.Dir = filepath.Join(parent, filepath.Base(dir))
+		}
+		if err := journal.write(made); err != nil {
+			return s.worktreeAddFailed(ctx, repoRoot, branch, newBranch, &WorktreeAddError{Message: err.Error(), Err: err})
+		}
 	}
 
 	actx, cancel := context.WithTimeout(ctx, worktreeAddTimeout)
@@ -78,7 +101,14 @@ func (s *Service) addWorktree(ctx context.Context, repoRoot, dir, branch string,
 		gitErr = runWorktreeAdd(actx, repoRoot, args...)
 	}
 	if gitErr == nil {
-		return nil
+		err := journal.clear()
+		if err == nil {
+			return nil
+		}
+		// The next daemon could take the finished worktree for an unfinished one.
+		failed := &WorktreeAddError{Message: err.Error(), Err: err}
+		failed.Left = s.discardWorktree(ctx, repoRoot, dir, before) != nil
+		return s.worktreeAddFailed(ctx, repoRoot, branch, newBranch, failed)
 	}
 	failed := &WorktreeAddError{Message: gitErr.Error(), Err: gitErr}
 	output := gitErr.output()
@@ -108,6 +138,11 @@ func (s *Service) addWorktree(ctx context.Context, repoRoot, dir, branch string,
 			}
 		}
 	}
+	made.NewBranch, made.Removing = newBranch, true
+	if refused {
+		made.Dir = ""
+	}
+	_ = journal.write(made)
 	if !refused {
 		if err := s.discardWorktree(ctx, repoRoot, dir, before); err != nil {
 			s.Log.Warn("a worktree that could not be created was not removed completely", "dir", dir, "err", err)
@@ -115,7 +150,13 @@ func (s *Service) addWorktree(ctx context.Context, repoRoot, dir, branch string,
 			failed.Message += "; some of its files may be left in " + dir
 		}
 	}
-	return s.worktreeAddFailed(ctx, repoRoot, branch, newBranch, failed)
+	err := s.worktreeAddFailed(ctx, repoRoot, branch, newBranch, failed)
+	if failed.Left {
+		_ = journal.clear()
+	} else {
+		_ = journal.write(unfinishedWorktree{})
+	}
+	return err
 }
 
 // branchMissing reports that branch does not exist. It is false as well when git could not tell, because a branch is deleted on the strength of it.
@@ -137,8 +178,8 @@ func (s *Service) worktreeAddFailed(ctx context.Context, repoRoot, branch string
 	return failed
 }
 
-// discardWorktree removes the worktree at dir and git's record of it. before describes the empty directory that was there first, which is put back.
-func (s *Service) discardWorktree(ctx context.Context, repoRoot, dir string, before fs.FileInfo) error {
+// discardWorktree removes the worktree at dir and git's record of it. before is the mode of the empty directory that was there first, which is put back.
+func (s *Service) discardWorktree(ctx context.Context, repoRoot, dir string, before *fs.FileMode) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return err
 	}
@@ -148,7 +189,7 @@ func (s *Service) discardWorktree(ctx context.Context, repoRoot, dir string, bef
 		return err
 	}
 	if before != nil {
-		return os.Mkdir(dir, before.Mode().Perm())
+		return os.Mkdir(dir, *before)
 	}
 	return nil
 }

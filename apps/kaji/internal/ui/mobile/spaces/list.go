@@ -458,6 +458,9 @@ func phoneSection(cx *core.Scope, app *state.AppState, item func() state.Sidebar
 				OnSelect: func() { sh.ArchiveProjectWorkspaces(item().ProjectID) },
 			}}}
 		}
+		if topic := item().Name; item().Kind == "topic" && topic != "" {
+			header = ui.ContextMenu{Trigger: header, Children: sidebar.TopicActions(cx, app, topic)}
+		}
 		return core.View{TestID: "sidebar-group-" + item().Key, Children: []core.Node{
 			header,
 			core.Show{When: func() bool { return !collapsed() }, Then: func(cx *core.Scope) core.Node {
@@ -516,6 +519,8 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 		icon := lucide.CircleDot
 		if item().Kind == "pinned" || item().Key == "inbox:pinned" {
 			icon = lucide.Pin
+		} else if item().Kind == "topic" {
+			icon = lucide.Shapes
 		}
 		tile.Children = []core.Node{theme.Icon(icon, 18, colors.Muted)}
 	}
@@ -1037,6 +1042,7 @@ func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return mobilepages.PhonePressureLine(cx, app) }},
 		core.Show{When: func() bool { return sidebar.UpdateShown(app) }, Then: func(cx *core.Scope) core.Node { return phoneUpdate(cx, app) }},
+		core.Show{When: app.Topics.OfferShown, Then: func(cx *core.Scope) core.Node { return phoneTopicOffer(cx, app) }},
 		core.Show{When: func() bool { return phoneHintShown(app) }, Then: func(cx *core.Scope) core.Node {
 			sh := app.Shell
 			return core.View{TestID: "sidebar-project-hint", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 4}}, Children: []core.Node{
@@ -1045,6 +1051,17 @@ func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 			}}
 		}},
 	}
+}
+
+// phoneTopicOffer says that a model can sort the list by topic and what it reads, and then that it is at it.
+func phoneTopicOffer(cx *core.Scope, app *state.AppState) core.Node {
+	colors := phone.ColorsOf(cx)
+	return phone.Notice{TestID: "sidebar-topic-offer", Title: func() string { return locales.ShellGroupByTopic(cx) }, Icon: lucide.Shapes, Tint: colors.Muted, Children: []core.Node{
+		core.Text{ContentFunc: func() string { return sidebar.TopicOfferText(cx, app) }, Style: phone.TypeBody.Merge(core.Style{Margin: core.Edges{Top: -8, Bottom: 3}}), StyleFunc: theme.Colored(colors.Muted)},
+		core.Show{When: func() bool { return !app.Topics.On() }, Then: func(cx *core.Scope) core.Node {
+			return core.View{Style: core.Style{Direction: core.Row, Margin: core.Edges{Left: -8}}, Children: []core.Node{phone.TextAction(cx, "sidebar-topic-turn-on", func() string { return locales.TopicTurnOn(cx) }, func() { app.Topics.SetOn(cx, true) })}}
+		}},
+	}}
 }
 
 // phoneUpdate says what the local daemon's pending update waits for, with a Restart now, or how it failed.

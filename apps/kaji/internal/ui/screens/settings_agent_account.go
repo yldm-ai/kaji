@@ -1,6 +1,8 @@
 package screens
 
 import (
+	"cmp"
+	"errors"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -11,6 +13,43 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// refusedText is err in the user's words when the account of the provider id was refused, else as it came.
+func refusedText(cx *core.Scope, app *state.AppState, id string, err error) string {
+	if refused, ok := errors.AsType[*protocol.ProviderError](err); ok {
+		switch refused.Code {
+		case protocol.ProviderErrSignIn:
+			return locales.TurnSignIn(cx, providerName(app, id))
+		case protocol.ProviderErrAccountFolder:
+			return locales.AgentAccountFolderFailed(cx)
+		}
+	}
+	return err.Error()
+}
+
+// catalogRefusal is why the models of p could not be read, "" when they were.
+func catalogRefusal(cx *core.Scope, p protocol.ProviderSnapshotEntry) string {
+	if p.CatalogErrorCode == protocol.ProviderErrSignIn {
+		return locales.TurnSignIn(cx, cmp.Or(p.Label, p.Provider))
+	}
+	return p.CatalogError
+}
+
+// providerName is what the lists call the provider id.
+func providerName(app *state.AppState, id string) string {
+	if p := app.ProviderByID(id); p != nil {
+		return cmp.Or(p.Label, id)
+	}
+	return id
+}
+
+// firstRunes cuts s to its first n characters.
+func firstRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
 
 // agentAccountForm adds a further account of the agent id, or a further model service of Kaji's own agent, which becomes a provider of its own; added gets that provider. opened returns whether the dialog still shows what it showed then, as a late answer says nothing about the next provider.
 func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core.Signal[string], opened func() (still func() bool), failed, added func(string)) core.Node {
@@ -25,7 +64,7 @@ func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core
 			}
 			busy.Set("")
 			if err != nil {
-				failed(err.Error())
+				failed(refusedText(cx, app, id, err))
 				return
 			}
 			name.Set("")
@@ -50,7 +89,7 @@ func agentAccountForm(cx *core.Scope, app *state.AppState, id string, busy *core
 							Children: []core.Node{motion.Input{
 								TestID:    "agent-account-name",
 								Value:     name.Get,
-								OnChange:  name.Set,
+								OnChange:  func(s string) { name.Set(firstRunes(s, protocol.MaxProviderAccountName)) },
 								LabelFunc: func() string { return locales.AgentAccountName(cx) },
 							}},
 						},
@@ -81,7 +120,7 @@ func agentAccount(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapsh
 			}
 			busy.Set("")
 			if err != nil {
-				failed(err.Error())
+				failed(refusedText(cx, app, p.Provider, err))
 			}
 		})
 	}
