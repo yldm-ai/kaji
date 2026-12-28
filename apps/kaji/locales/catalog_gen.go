@@ -833,6 +833,7 @@ var Parameters = map[string][]string{
 	"ShellOnboardHeadcount":             {"count"},
 	"SettingsStudioRepairRounds":        {"count"},
 	"AgentSignedOut":                    {"agent"},
+	"ShellAgentLimit":                   {"agent"},
 	"PhoneNextPerson":                   {"name"},
 	"PhoneMessage":                      {"name"},
 	"PhoneOffline":                      {"host"},
@@ -1666,6 +1667,7 @@ type Translation struct {
 	ShellOnboardHeadcount             func(count int) string
 	SettingsStudioRepairRounds        func(count int) string
 	AgentSignedOut                    func(agent string) string
+	ShellAgentLimit                   func(agent string) string
 	PhoneNextPerson                   func(name string) string
 	PhoneMessage                      func(name string) string
 	PhoneOffline                      func(host string) string
@@ -6221,6 +6223,7 @@ const (
 	textAgentAccountHint
 	textAgentAccountAdd
 	textAgentAccountFolder
+	textAgentAccountFolderFailed
 	textShellAgentNoBot
 	textForgeSignInTerminal
 	textForgeAccountSignedIn
@@ -10769,6 +10772,7 @@ var keyOfText = [numTexts]string{
 	"agentAccountHint",
 	"agentAccountAdd",
 	"agentAccountFolder",
+	"agentAccountFolderFailed",
 	"shellAgentNoBot",
 	"forgeSignInTerminal",
 	"forgeAccountSignedIn",
@@ -15315,6 +15319,7 @@ Name
 It signs in on its own, with its own settings and conversations.
 Add
 Folder
+The folder for this account could not be made. Check the free space and your rights in the home folder.
 Set up the connection to your NSGo Bot in Provider settings, then refresh.
 Sign in in a terminal
 Signed in
@@ -19861,6 +19866,7 @@ URL、キー、モデルは別になります。
 別にサインインし、設定と会話も別になります。
 追加
 フォルダ
+このアカウントのフォルダを作成できませんでした。空き容量とホームフォルダの権限を確認してください。
 プロバイダー設定で NSGo Bot への接続を設定してから更新してください。
 ターミナルでサインイン
 サインイン済み
@@ -24407,6 +24413,7 @@ SearXNG 地址
 单独登录，设置和对话也各自分开。
 添加
 文件夹
+无法创建这个账号的文件夹。请检查剩余空间和主目录的权限。
 请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。
 在终端里登录
 已登录
@@ -25301,6 +25308,7 @@ func init() {
 		i18n.MessageSpec{Key: "shellOnboardHeadcount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsStudioRepairRounds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "agentSignedOut", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "shellAgentLimit", Params: []i18n.Param{{Name: "agent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneNextPerson", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneMessage", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneOffline", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
@@ -27476,6 +27484,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.AgentSignedOut != nil {
 		s.AgentSignedOut = t.AgentSignedOut
+	}
+	if t.ShellAgentLimit != nil {
+		s.ShellAgentLimit = t.ShellAgentLimit
 	}
 	if t.PhoneNextPerson != nil {
 		s.PhoneNextPerson = t.PhoneNextPerson
@@ -92786,6 +92797,51 @@ func ShellAgentFailed(cx *core.Scope) string { return textFor(cx, textShellAgent
 // ShellAgentFailed is the package's ShellAgentFailed in the language of msgs.
 func (msgs Messages) ShellAgentFailed() string { return msgs.text(textShellAgentFailed) }
 
+// ShellAgentLimit says "{agent} has reached the usage limit of its account."
+// in the language the app shows under cx.
+func ShellAgentLimit(cx *core.Scope, agent string) string { return For(cx).ShellAgentLimit(agent) }
+
+// ShellAgentLimit is the package's ShellAgentLimit in the language of msgs.
+func (msgs Messages) ShellAgentLimit(agent string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ShellAgentLimit(agent))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "shellAgentLimit", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ShellAgentLimit; f != nil {
+					return f(agent)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "shellAgentLimit", agent); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ShellAgentLimit; f != nil {
+					return f(agent)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(agent) + " has reached the usage limit of its account."
+		case "ja":
+			return agent + " のアカウントは利用上限に達しています。"
+		case "zh-Hans":
+			return agent + " 的账号已达到用量上限。"
+		}
+	}
+}
+
 // ShellAgentTimeout says "Request timed out. Check the network and retry."
 // in the language the app shows under cx.
 func ShellAgentTimeout(cx *core.Scope) string { return textFor(cx, textShellAgentTimeout) }
@@ -99198,6 +99254,17 @@ func AgentAccountFolder(cx *core.Scope) string { return textFor(cx, textAgentAcc
 
 // AgentAccountFolder is the package's AgentAccountFolder in the language of msgs.
 func (msgs Messages) AgentAccountFolder() string { return msgs.text(textAgentAccountFolder) }
+
+// AgentAccountFolderFailed says "The folder for this account could not be made. Check the free space and your rights in the home folder."
+// in the language the app shows under cx.
+func AgentAccountFolderFailed(cx *core.Scope) string {
+	return textFor(cx, textAgentAccountFolderFailed)
+}
+
+// AgentAccountFolderFailed is the package's AgentAccountFolderFailed in the language of msgs.
+func (msgs Messages) AgentAccountFolderFailed() string {
+	return msgs.text(textAgentAccountFolderFailed)
+}
 
 // ShellAgentNoBot says "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 // in the language the app shows under cx.

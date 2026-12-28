@@ -105,6 +105,8 @@ type ProviderSnapshotEntry struct {
 	AccountDir   string               `json:"accountDir,omitempty"`
 	Controls     []AgentOptionControl `json:"controls,omitempty"`
 	CatalogError string               `json:"catalogError,omitempty"`
+	// CatalogErrorCode names the kind of CatalogError that has a way out a client can offer (see ProviderErrSignIn), "" for any other.
+	CatalogErrorCode string `json:"catalogErrorCode,omitempty"`
 	// ModelsComplete says that a session runs none but the listed models. Without it, as from an older daemon, a model that is not listed may still run.
 	ModelsComplete bool `json:"modelsComplete,omitempty"`
 	// CatalogPending says that the provider has not reported its own models and modes yet, so the listed ones only stand in for them.

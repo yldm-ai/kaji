@@ -64,6 +64,21 @@ func (m *Manager) failureCode(la *liveSession, err error) string {
 	return ""
 }
 
+// RefusalReason names why the account behind an agent refused a request, in the words of protocol.ProviderVerification, "" for a failure of another kind.
+func RefusalReason(err error) string {
+	text := err.Error()
+	if isBillingDepletionText(text) {
+		return protocol.VerifyNoCredit
+	}
+	if _, limited := classifyUsageLimit(err, nil, time.Now()); limited && (isAccountLimitText(text) || !providers.IsPassingError(text)) {
+		return protocol.VerifyLimit
+	}
+	if providers.IsSignInError(err) {
+		return protocol.VerifySignIn
+	}
+	return ""
+}
+
 // runProviderTurn runs a turn on prov and tries it again after passing failures. The result covers all tries.
 func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov providers.Provider, req providers.TurnRequest, sink *managerSink) (providers.TurnResult, error) {
 	retries := m.limitConfig().TurnRetries

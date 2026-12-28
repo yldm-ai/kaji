@@ -17,6 +17,7 @@ import (
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -104,9 +105,20 @@ func KajiAgentSetup(t *testing.T) {
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:kaji-agent-url").Text == "" })
 	app.WaitForGone("id:kaji-agent-get-key", 3*time.Second)
 	app.Type("id:kaji-agent-url", srv.URL+"/v1")
+	// A key that the service refuses is named as that, without the words of the service.
+	app.Type("id:kaji-agent-key", "sk-wrong")
+	app.Press("id:kaji-agent-save")
+	refused := "id:provider-detail-dialog >> text:" + locales.In("en").TurnSignIn("Kaji")
+	app.WaitFor(refused, 10*time.Second)
+	if app.Exists("id:provider-detail-dialog >> text:/401/") {
+		t.Error("the refused key shows what the service answered")
+	}
+	app.Settle()
+	app.Screenshot("kaji-agent/refused")
 	app.Type("id:kaji-agent-key", kajiAgentTestKey)
 	app.Press("id:kaji-agent-save")
 	app.WaitFor("id:provider-model-studio-small", 10*time.Second)
+	app.WaitForGone(refused, 3*time.Second)
 	if got := app.Find("id:kaji-agent-key").Text; got != "" {
 		t.Fatal("the key stays in the form after it was saved")
 	}

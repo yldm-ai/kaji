@@ -24,6 +24,7 @@ case "$1" in
 --version) echo "2.1.358 (Claude Code)";;
 auth)
   if [ -e "$KAJI_TEST_ACCOUNT/account" ]; then echo '{"loggedIn": true}'; exit 0; fi
+  if [ "$2" = login ]; then echo 'This account has been disabled.'; exit 1; fi
   echo '{"loggedIn": false}'; exit 1;;
 *) exit 1;;
 esac
@@ -78,6 +79,17 @@ func SignInCheck(t *testing.T) {
 	app.WaitFor("id:provider-detail-dialog >> text:"+texts.AgentSignedOut("Claude Code"), 10*time.Second)
 	app.Settle()
 	app.Screenshot("sign-in-check/agent-details")
+
+	// A refused sign-in keeps the terminal, as only the agent's command says why.
+	app.Press("id:onboarding-agent-login")
+	app.WaitFor("id:provider-detail-dialog >> text:"+texts.ShellAgentNotSignedIn(), 10*time.Second)
+	if !app.Exists("id:onboarding-login-terminal") {
+		t.Error("the terminal of a refused sign-in is gone with its reason")
+	}
+	app.Settle()
+	app.Screenshot("sign-in-check/refused")
+	app.Press("id:onboarding-agent-close-login")
+	app.WaitForGone("id:onboarding-login-terminal", 3*time.Second)
 
 	if err := os.WriteFile(filepath.Join(account, "account"), nil, 0o600); err != nil {
 		t.Fatal(err)

@@ -2314,10 +2314,14 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 		var ge *protocol.GoogleWorkError
 		var de *protocol.DeployError
 		var pe *protocol.SharedPageError
+		var ae *protocol.ProviderError
 		switch {
 		case errors.As(err, &pe):
 			code = pe.Code
 			errData = pe
+		case errors.As(err, &ae):
+			code = ae.Code
+			errData = ae
 		case errors.As(err, &ce):
 			errData = ce
 		case errors.As(err, &ke):

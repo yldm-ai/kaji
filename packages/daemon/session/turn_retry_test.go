@@ -296,6 +296,21 @@ func TestRowsOfLastTry(t *testing.T) {
 	}
 }
 
+func TestRefusedAccountNamesItsReason(t *testing.T) {
+	for text, want := range map[string]string{
+		"Invalid API key · Please run /login":                       protocol.VerifySignIn,
+		"Credit balance is too low":                                 protocol.VerifyNoCredit,
+		"You've hit your usage limit. Try again at 3:05 PM.":        protocol.VerifyLimit,
+		"API Error: 429 usage_limit_reached":                        protocol.VerifyLimit,
+		"API Error: 529 Overloaded":                                 "",
+		"unexpected status 404 Not Found: The model does not exist": "",
+	} {
+		if got := RefusalReason(errors.New(text)); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestFailedTurnNamesItsKind(t *testing.T) {
 	for _, c := range []struct {
 		name, code string

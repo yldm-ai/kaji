@@ -155,7 +155,7 @@ func KajiAgentServiceForm(cx *core.Scope, app *state.AppState, id string, saving
 				}
 				saving.Set("")
 				if err != nil {
-					failed(err.Error())
+					failed(refusedText(cx, app, id, err))
 				}
 			})
 		})

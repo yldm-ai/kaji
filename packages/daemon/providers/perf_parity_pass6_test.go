@@ -23,7 +23,7 @@ func TestPassingAndRefusedErrorParity(t *testing.T) {
 		`|connection (?:reset|dropped|lost|error|aborted|timed out)|stream (?:disconnected|ended unexpectedly)|socket hang up|fetch failed|request timed out|i/o timeout|tls handshake timeout` +
 		`|(?:cannot|can't|could not|unable to|failed to) (?:connect|reach)|could not be reached|resource[_ ]?exhausted|too_many_requests` +
 		`|network is unreachable|no route to host|no such host|could not resolve host|\b(?:econnreset|etimedout|enetdown|enetunreach|ehostunreach|eai_again|enotfound)\b`)
-	refRefused := regexp.MustCompile(`(?i)invalid (?:x-)?api[- ]?key|incorrect api key|not logged in|please run /login|log ?in again|sign in again|failed to authenticate|authentication[_ ](?:error|failed)|\bunauthorized\b|permission_error` +
+	refRefused := regexp.MustCompile(`(?i)invalid (?:x-)?api[- ]?key|incorrect api key|not logged in|please run /login|log ?in again|sign in again|failed to authenticate|authentication[_ ](?:error|failed|required)|is not signed in|api key not valid|\bunauthorized\b|permission_error` +
 		`|model[^\n]{0,80}(?:not found|not exist|not supported|not available)|unknown model|issue with the selected model`)
 	passCodes := []int{408, 429, 500, 502, 503, 504, 529}
 	refCodes := []int{401, 402, 403, 404}

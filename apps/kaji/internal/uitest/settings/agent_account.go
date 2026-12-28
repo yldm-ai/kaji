@@ -11,6 +11,7 @@ import (
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // AgentAccount: a second account of Claude Code is added from its settings, which then open on the new account, with its folder and how to sign in to it. Removing it leaves the folder. Kaji's own agent gets another model service the same way, whose form starts empty.
@@ -46,6 +47,16 @@ func AgentAccount(t *testing.T) {
 	if app.Enabled("id:agent-account-add") {
 		t.Fatal("an account without a name can be added")
 	}
+	// An account whose folder cannot be made says why, and leaves the form as it was.
+	if err := os.WriteFile(filepath.Join(home, ".claude-held"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app.Type("id:agent-account-name", "Held")
+	app.Press("id:agent-account-add")
+	app.WaitFor("id:provider-detail-dialog >> text:"+locales.In("en").AgentAccountFolderFailed(), 10*time.Second)
+	app.Settle()
+	app.Screenshot("agent-account/refused")
+	app.Clear("id:agent-account-name")
 	app.Type("id:agent-account-name", "Work")
 	app.Settle()
 	app.Screenshot("agent-account/add")

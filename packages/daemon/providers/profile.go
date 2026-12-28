@@ -5,7 +5,6 @@ package providers
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -45,7 +44,7 @@ type profileProvider struct {
 	mu          sync.Mutex
 	catalog     *ProviderCatalog
 	catalogAt   time.Time
-	catalogErr  string
+	catalogErr  error
 	refreshing  bool
 	refreshDone chan struct{}
 	// remapSrc is the list of base that remappedModels was made from. Keeping it keeps its memory from being given to another list, which would pass for the same one.
@@ -142,9 +141,9 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		p.describeEveryAPI(&snap, launchResolved, launchOK)
 	}
 
-	cat, errText := inProject, ""
+	cat, catalogErr := inProject, error(nil)
 	if cat == nil {
-		cat, errText = p.cachedCatalog(snap.Status == protocol.ProviderStatusReady && snap.Enabled)
+		cat, catalogErr = p.cachedCatalog(snap.Status == protocol.ProviderStatusReady && snap.Enabled)
 		_, snap.ProjectCatalog = p.base.(ProjectCatalogProvider)
 	}
 	if cat != nil {
@@ -161,10 +160,14 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 		if len(cat.Controls) > 0 {
 			snap.Controls = cat.Controls
 		}
-		snap.CatalogError = errText
 	} else {
 		_, snap.CatalogPending = p.base.(CatalogProvider)
-		snap.CatalogError = errText
+	}
+	if catalogErr != nil {
+		snap.CatalogError = catalogErr.Error()
+		if IsSignInError(catalogErr) {
+			snap.CatalogErrorCode = protocol.ProviderErrSignIn
+		}
 	}
 
 	hasOverrides := len(p.conf.Models) > 0 || len(p.conf.AdditionalModels) > 0
@@ -377,14 +380,14 @@ func profileModelDefinition(m protocol.ProviderProfileModel, known *protocol.Age
 }
 
 // cachedCatalog returns the last discovered catalog and starts a background refresh when it is missing or older than catalogTTL.
-func (p *profileProvider) cachedCatalog(canRefresh bool) (*ProviderCatalog, string) {
+func (p *profileProvider) cachedCatalog(canRefresh bool) (*ProviderCatalog, error) {
 	if _, ok := p.base.(CatalogProvider); !ok {
-		return nil, ""
+		return nil, nil
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	stale := p.catalog == nil || time.Since(p.catalogAt) > catalogTTL
-	if stale && canRefresh && autoRefreshEnabled() && !p.refreshing && (p.catalogErr == "" || time.Since(p.catalogAt) > catalogTTL) {
+	if stale && canRefresh && autoRefreshEnabled() && !p.refreshing && (p.catalogErr == nil || time.Since(p.catalogAt) > catalogTTL) {
 		p.startRefreshLocked()
 	}
 	return p.catalog, p.catalogErr
@@ -419,10 +422,10 @@ func (p *profileProvider) startRefreshLocked() chan struct{} {
 		p.catalogAt = time.Now()
 		catalogCacheGen.Add(1)
 		if err != nil {
-			p.catalogErr = err.Error()
+			p.catalogErr = err
 			return
 		}
-		p.catalogErr = ""
+		p.catalogErr = nil
 		p.catalog = &cat
 	}()
 	return done
@@ -453,10 +456,7 @@ func (p *profileProvider) Refresh(ctx context.Context) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.catalogErr != "" {
-		return errors.New(p.catalogErr)
-	}
-	return nil
+	return p.catalogErr
 }
 
 func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
