@@ -706,7 +706,7 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 			return
 		}
 		if text != "" {
-			s.sendChat(run, connID, to, text)
+			s.sendWith(run, connID, to, text, chatapp.SendAnswer)
 		}
 		s.sendChatFiles(run, connID, to, ev.Session, files)
 	}
@@ -731,10 +731,17 @@ func (s *Service) mayStillAsk(connID string, who chatapp.Person) bool {
 	return err == nil && allowed
 }
 
+// sendChat writes words of Kaji, among them requests for approval, which show as they are.
 func (s *Service) sendChat(run *chatRun, connID string, to chatapp.Address, text string) {
+	s.sendWith(run, connID, to, text, func(ctx context.Context, app chatapp.App, to chatapp.Address, text string) error {
+		return app.Send(ctx, to, text)
+	})
+}
+
+func (s *Service) sendWith(run *chatRun, connID string, to chatapp.Address, text string, send func(context.Context, chatapp.App, chatapp.Address, string) error) {
 	ctx, cancel := context.WithTimeout(context.Background(), chatSendLimit)
 	defer cancel()
-	if err := run.app.Send(ctx, to, text); err != nil {
+	if err := send(ctx, run.app, to, text); err != nil {
 		slog.Warn("bots: an answer did not reach the chat", "connector", connID, "error", err)
 	}
 }

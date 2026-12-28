@@ -9,12 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 
+	"github.com/yldm-ai/kaji/packages/daemon/chatapp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -27,8 +29,9 @@ const (
 type feishuSent struct {
 	// Reply is the message it answers, and Chat the chat it was written to otherwise.
 	Reply, Chat string
-	Text        string
-	InThread    bool
+	// Kind is the kind of the message, and Text its words, or its Markdown.
+	Kind, Text string
+	InThread   bool
 	// Key is that of the picture or file it shows.
 	Key  string
 	UUID string
@@ -45,6 +48,8 @@ type fakeFeishu struct {
 	// full makes Feishu refuse one more connection of the app.
 	full bool
 	next int
+	// plain refuses messages with formatting.
+	plain atomic.Bool
 }
 
 func newFakeFeishu(t *testing.T) *fakeFeishu {
@@ -90,13 +95,28 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 			Text  string `json:"text"`
 			Image string `json:"image_key"`
 			File  string `json:"file_key"`
+			Post  struct {
+				Content [][]struct {
+					Tag  string `json:"tag"`
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"zh_cn"`
 		}
 		_ = json.Unmarshal([]byte(in.Content), &content)
 		if out.Reply != "" && out.Reply == f.gone {
 			answer(w, http.StatusBadRequest, map[string]any{"code": 230011, "msg": "The message was withdrawn."})
 			return
 		}
-		out.Chat, out.Text, out.InThread, out.UUID = in.ReceiveID, content.Text, in.InThread, in.UUID
+		if in.MsgType == "post" {
+			if f.plain.Load() {
+				answer(w, http.StatusBadRequest, map[string]any{"code": 230001, "msg": "invalid content"})
+				return
+			}
+			if p := content.Post.Content; len(p) == 1 && len(p[0]) == 1 && p[0][0].Tag == "md" {
+				content.Text = p[0][0].Text
+			}
+		}
+		out.Kind, out.Chat, out.Text, out.InThread, out.UUID = in.MsgType, in.ReceiveID, content.Text, in.InThread, in.UUID
 		out.Key = content.Image + content.File
 		f.sent <- out
 		answer(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"message_id": "om_answer"}})
@@ -287,6 +307,33 @@ func TestFeishuConversation(t *testing.T) {
 	fs.write(feishuWrite{from: "ou_7", chat: "oc_1", kind: "sticker", content: map[string]string{"file_key": "sticker"}})
 	if m := fs.answer(t); !strings.Contains(m.Text, "cannot be read") {
 		t.Errorf("answer to a sticker = %+v", m)
+	}
+}
+
+func TestFeishuShowsFormatting(t *testing.T) {
+	const answer = "## Result\n\n| Test | Time |\n|---|--:|\n| all | 3 s |\n\n**All** good,\nask <at user_id=\"all\"></at>"
+	fs := newFakeFeishu(t)
+	f, b, conn := feishuFixture(t, fs, func(string) string { return answer }, protocol.BotConnector{})
+	allowChat(t, f, b, protocol.BotConnectorFeishu, "ou_7")
+	id := fs.write(feishuWrite{from: "ou_7", chat: "oc_1", content: feishuPlain("how is it?")})
+	m := fs.answer(t)
+	if m.Kind != "post" || m.Reply != id || !strings.HasPrefix(m.Text, "## Result\n\n| Test | Time |\n|---|--:|\n") || !strings.Contains(m.Text, "**All** good,  \nask <\u200bat") {
+		t.Errorf("answer = %+v", m)
+	}
+	fs.plain.Store(true)
+	fs.write(feishuWrite{from: "ou_7", chat: "oc_1", content: feishuPlain("and now?")})
+	if m := fs.answer(t); m.Kind != "text" || !strings.HasPrefix(m.Text, "## Result") || !strings.Contains(m.Text, "good,\nask") {
+		t.Errorf("answer after formatting was refused = %+v", m)
+	}
+	fs.plain.Store(false)
+
+	// What Kaji itself writes, such as a request for approval, is not formatted.
+	f.svc.chats.mu.Lock()
+	run := f.svc.chats.runs[conn.ID]
+	f.svc.chats.mu.Unlock()
+	f.svc.sendChat(run, conn.ID, chatapp.Address{Chat: "oc_1"}, "Bash waits for approval:\n\n# rm -r build\n- *.go")
+	if m := fs.answer(t); m.Kind != "text" || m.Text != "Bash waits for approval:\n\n# rm -r build\n- *.go" {
+		t.Errorf("a request for approval = %+v", m)
 	}
 }
 
