@@ -106,8 +106,9 @@ func welcome(cx *core.Scope, app *state.AppState) {
 			if !sh.OnboardingCompleted.Get() {
 				sh.CompleteOnboarding(changelog.Latest())
 			}
-			// NSGo does not say whether a phone or a tablet has a keyboard attached, so the change of the default keys is not shown: https://github.com/nsgo-dev/nsgo/issues/3241
-			sh.OpenWhatsNew(changelog.NewerThan(changelog.Latest(), sh.LastSeenRelease.Get()), false)
+			// The change of the default keys is news for a tablet with a keyboard. A phone's sheet has no keys to compare.
+			env := cx.Env()
+			sh.OpenWhatsNew(changelog.NewerThan(changelog.Latest(), sh.LastSeenRelease.Get()), env.Idiom() == core.IdiomTablet && env.HardwareKeyboard())
 		})
 	})
 }
