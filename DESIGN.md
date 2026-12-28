@@ -128,7 +128,7 @@ What floats over a page is on glass: the bars, the keys in them, the composer, t
 
 **Pushed header** (`PushHeader`), 56. Back chevron in a 44 target with the orange count of other conversations that wait (hidden at 0); an optional avatar 38; title and faint second line, one target when they open something, with a chevron down at the second line when it chooses what the page shows; trailing actions. The way back and the actions are each a glass capsule. A hairline below a drawn header only over a scrolling conversation. In the system's bar the way back stays our own key, as it also closes what the page has open in its own place.
 
-**Tab bar** (`TabBar`). Floats, 16 from the sides: a capsule 60 high with Activity `activity`, Workspaces `folder-open`, Hosts `server` and Team `users-round`, icon 22 over the label, the selected one filled; 10 beside it a 60 ink circle with `square-pen`. A 9 orange dot marks a tab where something waits while another shows. Hidden on pushed pages and with the keyboard up. It stands 26 above the edge on iOS and 14 above the navigation bar on Android; lists end `TabClearance` above the edge and fade into the ground under it. Tapping Activity again scrolls to the top. From iOS 26 the capsule is the system's tab bar, 83 high with its distance to the edge, whose badge in waitingFill counts what waits on a tab that does not show, and nothing fades.
+**Tab bar** (`TabBar`). Floats, 16 from the sides: a capsule 60 high with Team `users-round`, Activity `activity`, Workspaces `folder-open` and Hosts `server`, icon 22 over the label, the selected one filled; 10 beside it a 60 ink circle with `square-pen`. A 9 orange dot marks a tab where something waits while another shows. Hidden on pushed pages and with the keyboard up. It stands 26 above the edge on iOS and 14 above the navigation bar on Android; lists end `TabClearance` above the edge and fade into the ground under it. Tapping Activity again scrolls to the top. From iOS 26 the capsule is the system's tab bar, 83 high with its distance to the edge, whose badge in waitingFill counts what waits on a tab that does not show, and nothing fades.
 
 **Filters** (`Chips`). 44 line, chips 34, horizontal scroll. Only filters with rows show, with their count, orange for what waits. A chip filters the list in place.
 
@@ -167,13 +167,13 @@ Swiping left shows two actions (Done and Snooze; Stop and Snooze while running).
 
 ## Pages
 
-The four tabs are Activity, Workspaces, Hosts and Team. Everything else is a page on the stack, a sheet, or Compose.
+The four tabs are Team, Activity, Workspaces and Hosts. Open Team on a fresh launch. Everything else is a page on the stack, a sheet, or Compose.
 
 **Activity.** Decisions come first. A request shown on a card has no duplicate row. The default Now view puts rows waiting for input or delivery first, followed by failures, unread results and running work. At most three read results follow, most recent first. Keep the list still while the user touches or reads it. A tap opens the conversation.
 
 - Group work by mission, bot or workspace across connected computers. A mission includes its workspaces and seats, a bot includes its home session and a parent includes its subagents.
 - Filters show counts for each status and All. Now combines statuses, so it carries no count. Needs input shows every open decision as a card. All, Archived and search keep older conversations within reach. All sessions lists individual sessions across computers.
-- When only archived results remain, a shortcut opens them. On an empty connected page the strip offers people and providers to write to. With up to eight rows and nothing urgent, previews can use more lines.
+- When only archived results remain, a shortcut opens them. On an empty connected page the strip offers bots and staff to write to. With up to eight rows and nothing urgent, previews can use more lines.
 - Offline: the deck folds into rows that wait, without buttons; running rows say when they were last seen; conversations open; answering, retrying, committing and starting are disabled.
 
 **Conversation.** Header: avatar 38, name, work or project; the target opens the contact page. At the right +N −N in mono, which opens Changes, absent when clean. Text edge 16.
@@ -194,11 +194,11 @@ The four tabs are Activity, Workspaces, Hosts and Team. Everything else is a pag
 
 **Changes.** Scope under the title, a strip of files, the diff on the code surface with wrapped lines and folded unchanged runs. Tapping a line comments on it. The dock has one Primary, by state: send the comments, commit and push, create the pull request, merge, fix the checks. The pull request's link stays after delivery.
 
-**Compose.** A full page: recipients (recent, providers, others, Everyone last), the text, chips for project, branch, verification and options, then plus, microphone and the Primary: Start for an agent, Assign to {name} for a person, Send to all for Everyone, with Meeting beside it. The text is kept until the host has taken it. Offline, the Primary says that it sends once connected and is disabled.
+**Compose.** A full page: recipients (primary bot, recent recipients, other bots and staff, Everyone last), the text, chips for project, branch, verification and options, then plus, microphone and the Primary: Start for an agent, Assign to {name} for a person, Send to all for Everyone, with Meeting beside it. The text is kept until the host has taken it. Offline, the Primary says that it sends once connected and is disabled.
 
 **Contact.** Portrait or tile 96, name, role and place; four actions 64 high (new task, find, later, stop while running); cards for current work, tools, settings and earlier orders. A free agent's page also lists its workspace's agents.
 
-**Team.** Three tiles 82 high (orders, groups, operations), then people and bots by department, rows of 64 with a 46 avatar. A row opens the conversation, or the contact page when there is none.
+**Team.** The primary bot opens its conversation in one tap. Below it are three tiles 82 high (orders, groups, operations), then people and bots by department, rows of 64 with a 46 avatar. A row opens the conversation, or the contact page when there is none.
 
 **Workspaces.** Group by project, with pinned items first and linked computers available below. Keep the workspace name stable when a different conversation needs attention. Show the branch once, alongside changes and status. Project headers are 46 high with a 26 tile, rows at least 58. Tapping the row resumes work. A separate 44 point clock opens this workspace’s sessions, including archived ones. The folder in that history opens its files. Hide the clock while selecting rows. Board, Compare and Archived remain workspace views.
 
@@ -209,7 +209,7 @@ The four tabs are Activity, Workspaces, Hosts and Team. Everything else is a pag
 ## Navigation
 
 - Pages push on the platform's stack: slide, edge swipe and Android's back all pop it. Compose, the computers and other sheets lie over the stack.
-- Back closes, in order: menu or dialog, keyboard, sheet, what the page has open in its own place (`phone.InPage`), the page, then from another tab to Activity. In Activity the system handles Back.
+- Back closes, in order: menu or dialog, keyboard, sheet, what the page has open in its own place (`phone.InPage`), the page, then from another tab to Team. In Team the system handles Back.
 - A page brings its own insets: `phone.TabPage` for a tab, `phone.ListPage` for a pushed page that ends in a list, which runs on under the home indicator, `phone.PushPage` for one with something at its foot, neither for a page that draws under the keyboard itself.
 - A conversation runs on under its composer to the screen's edge, and ends clear of it.
 

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
@@ -63,6 +64,24 @@ func (p *pagesServer) upload() string {
 	return p.sent
 }
 
+// drawn is the share of the pixels of a view that differ from the color of its corner, 0 for an empty one, in a window as wide as windowWidth.
+func drawn(app *nsgotest.App, windowWidth float64, selector string) float64 {
+	img, f := app.Capture(), app.Find(selector).WindowFrame()
+	scale := float64(img.Bounds().Dx()) / windowWidth
+	x0, y0 := int(float64(f.Origin.X)*scale)+4, int(float64(f.Origin.Y)*scale)+4
+	x1, y1 := min(int(float64(f.Origin.X+f.Size.Width)*scale)-4, img.Bounds().Dx()), min(int(float64(f.Origin.Y+f.Size.Height)*scale)-4, img.Bounds().Dy())
+	empty, other, all := img.At(x0, y0), 0, 0
+	for y := y0; y < y1; y += 2 {
+		for x := x0; x < x1; x += 2 {
+			if img.At(x, y) != empty {
+				other++
+			}
+			all++
+		}
+	}
+	return float64(other) / float64(max(all, 1))
+}
+
 // SharedPageVisualAcceptance sets a server up, makes a visual public with a passcode, and stops it.
 func SharedPageVisualAcceptance(t *testing.T) {
 	const key = "kjp_the-key-of-the-test"
@@ -76,6 +95,10 @@ func SharedPageVisualAcceptance(t *testing.T) {
 		app.Press("id:ws-row-" + res.Workspace.ID)
 		app.WaitFor("id:visual-webview-"+id, 5*time.Second)
 		app.ScrollIntoView("id:timeline-visual-" + id)
+		// The card is there before its page is. Where there are pixels, the chart itself has to come, also when the view is built anew.
+		if !fixture.Headless() {
+			app.WaitUntil(10*time.Second, func() bool { return drawn(app, 1280, "id:visual-webview-"+id) > 0.02 })
+		}
 	}
 	open()
 	if app.Exists("id:visual-share-" + id) {

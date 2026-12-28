@@ -40,6 +40,8 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 				h.FocusDispatch.Set(false)
 				if !sh.ComposeOpen.Get() {
 					sh.OpenCompose(navigation.ComposeTarget{Provider: h.Config.Get().Provider})
+				} else if app.Bots.BotSessions() {
+					w.Begin(cx, navigation.ComposeTarget{Provider: h.Config.Get().Provider})
 				} else if w.To.Get().Provider == "" {
 					w.Choose(cx, orderui.WorkAgent(h.Config.Get().Provider))
 				}
@@ -83,7 +85,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 		w.People()
 		h.Config.Get()
 		cx.Untrack(func() {
-			if w.To.Get().Key == "" {
+			if w.To.Get().Key == "" || app.Bots.BotSessions() && w.To.Get().Provider != "" && w.To.Get().BotID == "" {
 				typed := h.Draft()
 				w.Begin(cx, sh.ComposeTo.Get())
 				// What was typed for nobody yet goes to who is chosen now. What waited here for a session stays.
@@ -117,7 +119,7 @@ func PhoneCompose(cx *core.Scope, app *state.AppState, s *orderui.PhoneStudio) c
 		cx.Untrack(func() {
 			to := w.To.Get()
 			switch {
-			case !sh.ComposeOpen.Get() || to.Provider == "" || provider == "" || provider == to.Provider:
+			case !sh.ComposeOpen.Get() || to.BotID != "" || to.Provider == "" || provider == "" || provider == to.Provider:
 			case !h.ConfigChosen() && slices.Contains(w.Sessions(), to):
 				h.SetProvider(to.Provider)
 			default:

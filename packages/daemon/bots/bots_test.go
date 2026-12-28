@@ -353,6 +353,25 @@ func TestRecoverWorkerDelivery(t *testing.T) {
 	}
 }
 
+func TestProjectSessionUsesBotContext(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	b, err := svc.CreateBot(protocol.BotCreateRequest{EnsurePrimary: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := svc.ProjectSession(b.ID)
+	if err != nil || !cfg.InjectKajiTools || cfg.Provider != b.Provider || cfg.Mode != mapBotPermToSessionMode(b.PermissionMode) || !strings.Contains(cfg.SystemPrompt, "id="+b.ID) || cfg.Labels["kaji.bot_is_primary"] != "true" {
+		t.Fatalf("project did not use primary bot context: %v", err)
+	}
+	paused := true
+	if _, err := svc.UpdateBot(protocol.BotUpdateRequest{BotID: b.ID, Paused: &paused}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ProjectSession(b.ID); err == nil {
+		t.Fatal("paused bot accepted work")
+	}
+}
+
 func TestPrimaryBotWorkContext(t *testing.T) {
 	svc, _ := newTestBotsService(t)
 	b, _ := svc.CreateBot(protocol.BotCreateRequest{Name: "Scout"})

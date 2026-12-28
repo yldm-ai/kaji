@@ -89,6 +89,9 @@ func (opts BootOptions) landing(saved string) (NavSection, func(*AppState)) {
 	if opts.LaunchStudio && opts.LaunchSession == nil {
 		return NavStudio, nil
 	}
+	if saved == "" && opts.LaunchSession == nil {
+		return NavBotHub, nil
+	}
 	return LandingNav(saved)
 }
 
@@ -721,7 +724,7 @@ type HomeState struct {
 	quick          *core.Signal[QuickAnswer]
 	QuickShown     *core.Signal[bool]
 	interaction    uint64
-	directoryReady bool
+	directoryReady *core.Signal[bool]
 	// answered is set once the active host answered, or refused, the first reading of its lists: until then empty lists say nothing about it.
 	answered           *core.Signal[bool]
 	pendingNewTaskHost string
@@ -791,6 +794,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		quick:          core.NewSignal(cx, QuickAnswer{}),
 		QuickShown:     core.NewSignal(cx, false),
 		answered:       core.NewSignal(cx, false),
+		directoryReady: core.NewSignal(cx, false),
 		project:        core.NewSignal(cx, ""),
 		pendingProject: core.NewSignal(cx, ""),
 		Worktree:       core.NewSignal(cx, false),
@@ -941,9 +945,15 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	cx.Effect(func() {
 		s.Chat.Preferences.Get()
 		own := agent.Get()
+		bot := s.Bots.SessionBot()
+		single := h.Count.Get() == 1 && !h.Placed()
 		cx.Untrack(func() {
 			if !h.configChosen {
-				h.Config.Set(s.StartConfig(own))
+				if bot != nil && single {
+					h.Config.Set(protocol.SessionConfig{Provider: bot.Provider, Model: bot.Model})
+				} else {
+					h.Config.Set(s.StartConfig(own))
+				}
 			}
 		})
 	})
@@ -982,7 +992,7 @@ func (h *HomeState) Show(dispatch bool) {
 		return
 	}
 	if len(h.app.Projects.GetUntracked()) == 0 && len(h.app.Workspaces.GetUntracked()) == 0 {
-		if !h.directoryReady {
+		if !h.directoryReady.GetUntracked() {
 			h.pendingNewTaskHost = h.app.ActiveHostID.GetUntracked()
 			return
 		}
@@ -1001,9 +1011,12 @@ func (h *HomeState) Starting() bool {
 	return false
 }
 
+// DirectoryReady distinguishes a confirmed empty directory from a host still loading its projects (tracked).
+func (h *HomeState) DirectoryReady() bool { return h.directoryReady.Get() }
+
 // An empty startup cache says nothing about the connected host. Resolve the request once both lists arrive.
 func (h *HomeState) directoryLoaded() {
-	h.directoryReady = true
+	h.directoryReady.Set(true)
 	host := h.pendingNewTaskHost
 	h.pendingNewTaskHost = ""
 	if host != "" && host == h.app.ActiveHostID.GetUntracked() && h.app.HomeShown() && !h.app.NewWorkspaceOpen.GetUntracked() {
@@ -1600,6 +1613,13 @@ func (h *HomeState) SetDefaultModel(model string) {
 	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
 }
 
+// ChooseBot starts from the bot settings, keeping any later runtime choice local to this task.
+func (h *HomeState) ChooseBot(b protocol.Bot) {
+	h.app.Bots.SessionRecipient.Set(b.ID)
+	h.configChosen = false
+	h.Config.Set(protocol.SessionConfig{Provider: b.Provider, Model: b.Model})
+}
+
 // SetProvider picks the new session's provider with the model and mode last used with it.
 func (h *HomeState) SetProvider(id string) {
 	h.configChosen = true
@@ -1642,7 +1662,7 @@ func (h *HomeState) SetMode(id string) {
 
 // Dispatch starts the dispatch bar's task in a new workspace of the picked project, with its own worktree when the switch is on, or in Count arena lanes. Unless stay, it opens the workspace (Fleet's lanes for an arena); with stay the user stays on Home with an empty bar, ready for the next task. It reports whether it started one.
 func (h *HomeState) Dispatch(stay bool) bool {
-	if _, ok := h.start(stay); !ok {
+	if _, ok := h.start(stay, ""); !ok {
 		return false
 	}
 	if stay {
@@ -1653,7 +1673,7 @@ func (h *HomeState) Dispatch(stay bool) bool {
 
 // DispatchQuick starts the dispatch bar's task as Dispatch does and leaves the window and its focus alone. It returns the key of the task's record, which stays in Dispatches when the task could not start. One session's answer goes to the quick task panel (QuickAnswer).
 func (h *HomeState) DispatchQuick() (string, bool) {
-	key, ok := h.start(true)
+	key, ok := h.start(true, "")
 	if ok {
 		if b, i := h.lookup(key); i >= 0 && b.Records[i].Count <= 1 {
 			h.quick.Set(QuickAnswer{Key: key, HostID: b.Records[i].HostID, Text: b.Records[i].Text})
@@ -1662,9 +1682,15 @@ func (h *HomeState) DispatchQuick() (string, bool) {
 	return key, ok
 }
 
+// DispatchBot pins this conversation to its bot's host without changing the user's placement preferences.
+func (h *HomeState) DispatchBot(id string) bool {
+	_, ok := h.start(false, id)
+	return ok
+}
+
 // start takes the task from the dispatch bar and launches it.
-func (h *HomeState) start(stay bool) (string, bool) {
-	r, ok := h.takeDispatch()
+func (h *HomeState) start(stay bool, botID string) (string, bool) {
+	r, ok := h.takeDispatchFor(botID)
 	if !ok {
 		return "", false
 	}
