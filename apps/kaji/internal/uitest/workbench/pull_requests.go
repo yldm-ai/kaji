@@ -201,6 +201,10 @@ func PullRequests(t *testing.T) {
 	app.Press("id:pull-nsh-8631")
 	app.WaitFor("id:pull-block", 5*time.Second)
 	expect("pull-block", "Conflicts with main")
+	app.WaitForGone("id:pull-detail-loading", 5*time.Second)
+	if app.Exists("id:pull-detail-rounds") {
+		t.Errorf("beside Approved stands %q", text("pull-detail-rounds"))
+	}
 	app.Key("1")
 	app.Settle()
 	if app.Exists("id:pull-merge-confirm") {
@@ -238,6 +242,8 @@ func PullRequests(t *testing.T) {
 	// Sending one back needs a text.
 	app.Press("id:pull-gpui-kit-5259")
 	app.WaitUntil(5*time.Second, func() bool { return strings.HasPrefix(text("pull-detail-title"), "carousel") })
+	app.WaitFor("id:pull-detail-rounds", 5*time.Second)
+	expect("pull-detail-rounds", "Not reviewed yet")
 	app.Settle()
 	app.Key("2")
 	app.WaitFor("id:pull-changes", 3*time.Second)
@@ -326,5 +332,28 @@ func PullRequestsNarrow(t *testing.T) {
 	}
 	if w := app.Find("id:pull-detail").WindowFrame().Size.Width; w < 280 {
 		t.Errorf("the pull request has %v points", w)
+	}
+	// The filters keep their whole names, each inside its own part of the bar.
+	names := map[string]string{"all": "All", "mergeable": "Mergeable", "conflict": "Conflict", "stale": "Stale"}
+	frame := func(id string) core.Bounds {
+		return app.Find("id:pulls-filter-" + id + " >> text:" + names[id]).WindowFrame()
+	}
+	narrow := map[string]core.Points{}
+	for id := range names {
+		name, button := frame(id), app.Find("id:pulls-filter-"+id).WindowFrame()
+		if name.Origin.X < button.Origin.X || name.Origin.X+name.Size.Width > button.Origin.X+button.Size.Width {
+			t.Errorf("%s at %+v leaves its button at %+v", id, name, button)
+		}
+		narrow[id] = name.Size.Width
+	}
+	app.Resize(1440, 900)
+	app.Settle()
+	for id := range names {
+		if wide := frame(id).Size.Width; narrow[id] < wide-1 {
+			t.Errorf("%s has %v of %v points", id, narrow[id], wide)
+		}
+	}
+	if !app.Exists("id:pulls-filter-all >> text:4") {
+		t.Error("the wide list does not count beside its filters")
 	}
 }
