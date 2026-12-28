@@ -259,6 +259,7 @@ func TestRemoteDesktopUnlockCard(t *testing.T)             { hosts.RemoteDesktop
 func TestRemoteDesktopUnlock(t *testing.T)                 { hosts.RemoteDesktopUnlock(t) }
 func TestRemoteDesktopNoScreenSharing(t *testing.T)        { hosts.RemoteDesktopNoScreenSharing(t) }
 func TestRemoteDesktopVideoFromPhone(t *testing.T)         { hosts.RemoteDesktopVideoFromPhone(t) }
+func TestRemoteDesktopKeepsThePhoneOn(t *testing.T)        { hosts.RemoteDesktopKeepsThePhoneOn(t) }
 func TestRemoteDesktopPhoneClipboard(t *testing.T)         { hosts.RemoteDesktopPhoneClipboard(t) }
 func TestRemoteDesktopVideoResumes(t *testing.T)           { hosts.RemoteDesktopResumes(t, true) }
 func TestRemoteDesktopFramesResume(t *testing.T)           { hosts.RemoteDesktopResumes(t, false) }
@@ -427,6 +428,8 @@ func TestKajiTextSizeKeys(t *testing.T)              { settings.TextSizeKeys(t) 
 func TestKajiInterfaceSizePhone(t *testing.T)        { settings.InterfaceSizePhone(t) }
 func TestKajiUsageHistory(t *testing.T)              { settings.UsageHistory(t) }
 func TestKajiUsageHistoryPhone(t *testing.T)         { settings.UsageHistoryPhone(t) }
+func TestKajiUsageCostNotKnown(t *testing.T)         { settings.UsageCostNotKnown(t) }
+func TestKajiUsageCostNotKnownPhone(t *testing.T)    { settings.UsageCostNotKnownPhone(t) }
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	settings.UsagePaceAndPinsVisualAcceptance(t)
 }
@@ -443,6 +446,7 @@ func TestKajiExplorerTreeMarksAndMergedFolders(t *testing.T) {
 }
 func TestKajiExplorerDropFiles(t *testing.T)             { workspaces.ExplorerDropFiles(t) }
 func TestKajiExplorerMoveFiles(t *testing.T)             { workspaces.ExplorerMoveFiles(t) }
+func TestKajiProjectAgent(t *testing.T)                  { workspaces.ProjectAgent(t) }
 func TestKajiExplorerFolders(t *testing.T)               { workspaces.ExplorerFolders(t) }
 func TestKajiOfficeDocuments(t *testing.T)               { workspaces.OfficeDocuments(t) }
 func TestKajiOfficeDocumentAfterRestart(t *testing.T)    { workspaces.OfficeDocumentAfterRestart(t) }

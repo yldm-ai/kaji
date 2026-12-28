@@ -763,7 +763,7 @@ kaji rollout status                    # the last rollout and what each host run
 
 `watch` looks at `main` of the remote `origin` every 30 seconds; the checkout itself is not touched. It needs git, Go and the local daemon, and for each new commit it does this:
 
-1. It waits until nothing was merged for two minutes, at most ten minutes, and takes the newest commit (`--quiet-period`, `--max-wait`).
+1. It starts right away on the newest commit, or waits when `--quiet-period` is set, capped by `--max-wait` (default 2 minutes) even if merges keep coming.
 2. It builds the `kaji` command for the platforms that this computer and your hosts have, and starts the one for this computer in an empty home. A commit that does not build or start reaches no host. A build that becomes a release of Kaji also has to pass `go vet` and the tests of the backend and the CLI, which run at the same time in a separate clone with an empty home. They are left out when nothing they reach changed since they last passed, for example when a merge only changes the desktop app. `kaji rollout watch` logs how long the builds and the tests took.
 3. When you chose R2 or a repository for development builds as the target (see below), it uploads the build, because the hosts download it from there. An upload that fails is tried again every minute, and no host is touched before it worked.
 4. It gives the build to the local daemon and then to one host after the other that you added over SSH. The daemon there replaces itself as described above. The next host follows when the new daemon stayed healthy for 30 seconds (`--soak`).

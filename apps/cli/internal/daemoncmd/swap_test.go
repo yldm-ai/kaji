@@ -21,6 +21,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 const (
@@ -29,6 +30,10 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	// ssh runs this binary to ask its question. Without this it would run all tests instead, among them the one that starts ssh, and so on without an end.
+	if sshtunnel.AnswerSSH() {
+		return
+	}
 	if os.Getenv(standaloneHelperEnv) == "1" && len(os.Args) > 2 {
 		os.Exit(runStandaloneHelper(os.Args[1:]))
 	}

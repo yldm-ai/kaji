@@ -185,7 +185,7 @@ func TestSessionArchiveKeepsASharedWorktree(t *testing.T) {
 func TestScheduleArchiveStopsItsWorkspace(t *testing.T) {
 	f := newParityFixture(t)
 	f.occupy()
-	if err := (scheduleWorkspaceOps{d: f.d}).ArchiveWorkspace(f.ctx, f.ws.ID); err != nil {
+	if err := (&scheduleWorkspaceOps{d: f.d}).ArchiveWorkspace(f.ctx, f.ws.ID); err != nil {
 		t.Fatal(err)
 	}
 	f.check("archived by a schedule", true)

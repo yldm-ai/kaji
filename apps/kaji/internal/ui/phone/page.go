@@ -237,23 +237,27 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		}
 		return h.Waiting()
 	}
-	back := base.Button{TestID: "btn-mobile-back", LabelFunc: func() string {
-		if n := waiting(); n > 0 {
-			return locales.ShellBack(cx) + ", " + locales.PhoneWaitingElsewhere(cx, n)
-		}
-		return locales.ShellBack(cx)
-	}, OnPress: func(core.PressEvent) {
+	// leading is the key before the title, with the number of conversations that wait where the user does not see them.
+	leading := func(id string, icon Icon, size core.Points, label func() string, waiting func() int, press func()) core.Node {
+		return base.Button{TestID: id, LabelFunc: func() string {
+			if n := waiting(); n > 0 {
+				return label() + ", " + locales.PhoneWaitingElsewhere(cx, n)
+			}
+			return label()
+		}, OnPress: func(core.PressEvent) { press() }, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(Target), Height: core.Pt(Target), FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx), Children: []core.Node{
+			theme.Icon(icon, size, colors.Text),
+			core.Show{When: func() bool { return waiting() > 0 }, Then: func(*core.Scope) core.Node {
+				return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.WaitingFill), Children: []core.Node{
+					core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: theme.Colored(func() core.Color { return core.RGB(0x1A0C04) })},
+				}}
+			}},
+		}}
+	}
+	back := leading("btn-mobile-back", lucide.ChevronLeft, 27, func() string { return locales.ShellBack(cx) }, waiting, func() {
 		if levels == nil || !levels.Back(cx) {
 			h.Back()
 		}
-	}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, MinWidth: core.Pt(Target), Height: core.Pt(Target), FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx), Children: []core.Node{
-		theme.Icon(lucide.ChevronLeft, 27, colors.Text),
-		core.Show{When: func() bool { return waiting() > 0 }, Then: func(*core.Scope) core.Node {
-			return core.View{TestID: "back-waiting", Style: core.Style{MinWidth: core.Pt(22), Height: core.Pt(22), CornerRadius: 11, Padding: core.Symmetric(0, 6), Margin: core.Edges{Right: 6}, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: theme.Filled(colors.WaitingFill), Children: []core.Node{
-				core.Text{ContentFunc: func() string { return strconv.Itoa(waiting()) }, NoFontScaling: true, Style: TypeMeta.Merge(core.Style{FontWeight: ui.Bold}), StyleFunc: theme.Colored(func() core.Color { return core.RGB(0x1A0C04) })},
-			}}
-		}},
-	}}
+	})
 	one := core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 	// marked puts the chevron of the target after the line it belongs to.
 	marked := func(line core.Node, icon Icon) core.Node {
@@ -289,10 +293,20 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		title = base.Button{TestID: h.TitleID, LabelFunc: label, OnPress: func(core.PressEvent) { h.OnTitle() }, Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(Target)}), StyleFunc: Pressed(cx), Children: middle}
 	}
 	kids := []core.Node{back, title}
-	if first := firstKey.Use(cx); first != nil {
-		kids[0] = core.Show{When: func() bool { return !first() || levels != nil && levels.Open() }, Then: func(*core.Scope) core.Node { return back }, Else: func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{Width: core.Pt(Inset - 4), FlexShrink: core.NoShrink}}
-		}}
+	if at := besideKey.Use(cx); at != nil {
+		hidden := at.stack.ListHidden.Get
+		list := leading("phone-list-toggle", lucide.PanelLeft, 21, func() string {
+			if hidden() {
+				return locales.PhoneListShow(cx)
+			}
+			return locales.PhoneListHide(cx)
+		}, func() int {
+			if !hidden() {
+				return 0
+			}
+			return waiting()
+		}, func() { at.stack.ToggleList() })
+		kids[0] = core.Show{When: func() bool { return !at.first() || levels != nil && levels.Open() }, Then: func(*core.Scope) core.Node { return back }, Else: func(*core.Scope) core.Node { return list }}
 	}
 	if h.Trailing != nil {
 		kids = append(kids, h.Trailing)

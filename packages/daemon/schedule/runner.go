@@ -22,9 +22,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// WorkspaceOps lets the runner create and archive the per-run workspaces used by isolated schedules, and gives pre-run gates their workspace environment.
+// WorkspaceOps lets the runner create and archive the per-run workspaces used by isolated schedules, finds the workspace of a folder, and gives pre-run gates their workspace environment.
 type WorkspaceOps interface {
 	CreateRunWorkspace(ctx context.Context, sc protocol.Schedule) (protocol.Workspace, error)
+	// FolderWorkspace returns the ID of the workspace of a folder, which it makes when the folder never had one. It is empty when the user archived it.
+	FolderWorkspace(ctx context.Context, dir string) (string, error)
 	ArchiveWorkspace(ctx context.Context, workspaceID string) error
 	ProcessEnv(workspaceID, cwd string) map[string]string
 	// RedactOutput masks the workspace's secrets, which ProcessEnv injects, in a pre-run gate's output before it is stored or shown.
@@ -853,6 +855,9 @@ func (r *Runner) Results() (protocol.ScheduleResults, error) {
 	}
 	for i := range runs {
 		runs[i].Summary = protocol.NotificationPreview(runs[i].Summary)
+		if snap, ok := r.sessions.Get(runs[i].SessionID); ok {
+			runs[i].WorkspaceID = snap.WorkspaceID
+		}
 	}
 	return protocol.ScheduleResults{Runs: append([]protocol.ScheduleRun{}, runs...), Quiet: quiet}, nil
 }
@@ -1512,7 +1517,8 @@ func (r *Runner) launchNewSession(sc protocol.Schedule, run *protocol.ScheduleRu
 	if err := checkRunCwd(cwd); err != nil {
 		return "", err
 	}
-	if sc.Isolation != protocol.ScheduleIsolationNone {
+	switch {
+	case sc.Isolation != protocol.ScheduleIsolationNone:
 		if ops == nil {
 			return "", errors.New("per-run workspaces are unavailable")
 		}
@@ -1523,6 +1529,12 @@ func (r *Runner) launchNewSession(sc protocol.Schedule, run *protocol.ScheduleRu
 		cwd, wsID = ws.Cwd, ws.ID
 		run.WorkspaceID = ws.ID
 		_ = r.store.SaveScheduleRun(*run)
+	case wsID == "" && cwd != "" && ops != nil:
+		// The app shows a conversation in its workspace. It is not the run's own, so it is not archived with it.
+		var err error
+		if wsID, err = ops.FolderWorkspace(r.ctx, cwd); err != nil {
+			return "", err
+		}
 	}
 	title := "[Schedule] " + sc.Name
 	if sc.Name == "" {

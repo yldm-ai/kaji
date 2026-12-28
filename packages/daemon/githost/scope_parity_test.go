@@ -90,3 +90,41 @@ func TestWithinPathFastPathParity(t *testing.T) {
 		}
 	}
 }
+
+// The scope makes the git directories readable, and .git and commondir are files that can name any directory, so what is no repository to git is none here.
+func TestOpenScopeTakesOnlyRepositories(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// make lays out the workspace at dir; outside holds a file that must stay out of reach.
+		make func(t *testing.T, dir, outside string)
+	}{
+		{"a commondir that names another folder", func(t *testing.T, dir, outside string) {
+			gitT(t, dir, "init", "-q", "-b", "main")
+			writeT(t, filepath.Join(dir, ".git", "commondir"), outside+"\n")
+		}},
+		{"a .git file that names another folder", func(t *testing.T, dir, outside string) {
+			writeT(t, filepath.Join(outside, "HEAD"), "ref: refs/heads/main\n")
+			writeT(t, filepath.Join(dir, ".git"), "gitdir: "+outside+"\n")
+		}},
+		{"a HEAD that names nothing", func(t *testing.T, dir, outside string) {
+			gitT(t, dir, "init", "-q", "-b", "main")
+			writeT(t, filepath.Join(dir, ".git", "HEAD"), "main\n")
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir, outside := filepath.Join(base, "app"), filepath.Join(base, "private")
+			writeT(t, filepath.Join(dir, "a.txt"), "one\n")
+			writeT(t, filepath.Join(outside, "secret.txt"), "secret\n")
+			c.make(t, dir, outside)
+			sc, err := openScope(t.Context(), dir)
+			if err == nil {
+				_, find := sc.find(filepath.Join(outside, "secret.txt"))
+				t.Fatalf("it is a repository with the git directories %v; the file outside: %v", sc.gitDirs, find)
+			}
+		})
+	}
+}

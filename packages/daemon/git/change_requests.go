@@ -1447,18 +1447,19 @@ func httpURL(raw string) string {
 
 // PullRequestForCheckout looks up the pull request of the branch checked out at cwd, returning a RateLimitError when GitHub throttles the read and (nil, nil) when the branch has no pull request.
 func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*protocol.PullRequestInfo, error) {
-	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,mergedAt")
+	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup,autoMergeRequest,mergedAt")
 	if err != nil {
-		msg := strings.ToLower(err.Error())
+		branch := s.CurrentBranch(ctx, cwd)
 		switch {
-		case strings.Contains(msg, "rate limit") || strings.Contains(msg, "http 429") || strings.Contains(msg, "secondary rate"):
+		case isForgeRateLimit(err):
+			s.noteForgeFailed(cwd, branch, err)
 			host := "github.com"
 			if remote := s.RemoteURL(ctx, cwd); remote != "" {
 				host = RemoteHost(remote)
 			}
 			return nil, &RateLimitError{Host: host, ResetAt: time.Now().Add(time.Minute)}
-		case strings.Contains(msg, "no pull requests found"):
-			s.noteFoundPR(cwd, "", nil)
+		case strings.Contains(strings.ToLower(err.Error()), "no pull requests found"):
+			s.noteFoundPR(cwd, branch, nil)
 			return nil, nil
 		}
 		return nil, err
@@ -1474,6 +1475,7 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 		HeadRefName string     `json:"headRefName"`
 		HeadRefOid  string     `json:"headRefOid"`
 		BaseRefName string     `json:"baseRefName"`
+		AutoMerge   any        `json:"autoMergeRequest"`
 		Author      struct {
 			Login string `json:"login"`
 		} `json:"author"`
@@ -1496,6 +1498,7 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 		BaseBranch: raw.BaseRefName,
 		HeadSHA:    raw.HeadRefOid,
 		MergedAt:   raw.MergedAt,
+		AutoMerge:  raw.AutoMerge != nil,
 		Draft:      raw.IsDraft,
 		UpdatedAt:  time.Now().UTC(),
 	}

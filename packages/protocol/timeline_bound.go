@@ -72,8 +72,11 @@ func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 	if h := item.Handover; h != nil {
 		strLen += len(h.FromModel) + len(h.ToModel) + len(h.Error)
 	}
+	if a := item.ChatAnswer; a != nil {
+		strLen += len(a.Service) + len(a.Person) + len(a.PersonID) + len(a.Decision) + len(a.Subject) + len(a.Answer)
+	}
 	if c := item.Compaction; c != nil {
-		strLen += len(c.Trigger) + len(c.Instructions) + len(c.Kept) + len(c.Error)
+		strLen += len(c.Trigger) + len(c.Instructions) + len(c.Kept) + len(c.Error) + len(c.NeverReopens)
 	}
 	if c := item.Cancel; c != nil {
 		strLen += len(c.Reason)
@@ -223,6 +226,14 @@ func (m *directMeasure) addStr(keyLen int, s string, always bool) {
 	}
 }
 
+// addRareStr is addStr for a text that cutTimelineItemDirect leaves alone. When it is long, the item is cut through its JSON.
+func (m *directMeasure) addRareStr(keyLen int, s string, always bool) {
+	m.addStr(keyLen, s, always)
+	if len(s) > boundShortString {
+		m.hasComplex = true
+	}
+}
+
 func (m *directMeasure) addScalar(keyLen int, present bool) {
 	if present {
 		m.nodeCost += keyLen + boundNodeCost
@@ -310,14 +321,14 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 			for i := range d.Pictures {
 				p := &d.Pictures[i]
 				m.nodeCost += boundNodeCost
-				m.addStr(2, p.ID, true)
+				m.addRareStr(2, p.ID, true)
 				m.addScalar(5, p.Width != 0)
 				m.addScalar(6, p.Height != 0)
 			}
 		}
 		if w := d.Writing; w != nil {
 			m.nodeCost += 7 + boundNodeCost
-			m.addStr(4, w.Tail, false)
+			m.addRareStr(4, w.Tail, false)
 			m.addScalar(5, w.Lines != 0)
 		}
 		if len(d.RawInput) > 0 {
@@ -416,6 +427,16 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addStr(7, h.ToModel, false)
 		m.addStr(5, h.Error, false)
 	}
+	if a := item.ChatAnswer; a != nil {
+		m.hasComplex = true
+		m.nodeCost += 10 + boundNodeCost // "chatAnswer": {...}
+		m.addStr(7, string(a.Service), true)
+		m.addStr(6, a.Person, false)
+		m.addStr(8, a.PersonID, true)
+		m.addStr(8, a.Decision, true)
+		m.addStr(7, a.Subject, false)
+		m.addStr(6, a.Answer, false)
+	}
 	m.addStr(8, item.Severity, false)
 	m.addStr(12, item.FromProvider, false)
 	m.addStr(10, item.ToProvider, false)
@@ -450,7 +471,7 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 	}
 	m.addStr(8, item.VisualID, false)
 	m.addScalar(12, item.VisualHeight != 0)
-	m.addStr(11, item.Interrupted, false)
+	m.addRareStr(11, item.Interrupted, false)
 	if g := item.Goal; g != nil {
 		m.hasComplex = true
 		m.nodeCost += 4 + boundNodeCost // "goal": {...}
