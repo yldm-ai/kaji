@@ -82,7 +82,7 @@ type PhoneCopyState struct {
 	// due says that a write is planned.
 	due bool
 
-	// mu guards the files. epochs count how often a computer's were deleted, so that a write that was under way does not bring them back.
+	// mu guards the files. epochs count how often a computer's were deleted, so that a write or a read that was under way does not bring them back.
 	mu     sync.Mutex
 	epochs map[string]int
 }
@@ -168,8 +168,13 @@ func (k *PhoneCopyState) start(cx *core.Scope) {
 				if h.ID == active {
 					continue
 				}
+				epoch := k.epoch(h.ID)
 				if l, ok := k.readList(h.ID); ok {
-					k.app.Scope.Post(func() { k.showList(l) })
+					k.app.Scope.Post(func() {
+						if k.epoch(h.ID) == epoch {
+							k.showList(l)
+						}
+					})
 				}
 			}
 		}()
@@ -243,6 +248,7 @@ func (k *PhoneCopyState) showChat(sessionID string) {
 	}
 	s, host := k.app, k.app.ActiveHostID.GetUntracked()
 	go func() {
+		epoch := k.epoch(host)
 		c, ok := k.readChat(host, sessionID)
 		if !ok {
 			return
@@ -250,7 +256,7 @@ func (k *PhoneCopyState) showChat(sessionID string) {
 		s.Scope.Post(func() {
 			sig := s.TimelineSignal(sessionID)
 			_, read := s.tsync.window(sessionID)
-			if !k.enabled() || s.ActiveHostID.GetUntracked() != host || read || len(sig.GetUntracked()) > 0 {
+			if !k.enabled() || k.epoch(host) != epoch || s.ActiveHostID.GetUntracked() != host || read || len(sig.GetUntracked()) > 0 {
 				return
 			}
 			shown := shownChat{host: host, at: c.At, seqs: make(map[int64]bool, len(c.Rows))}
@@ -401,9 +407,7 @@ func (k *PhoneCopyState) write() {
 				w.chats = append(w.chats, c)
 			}
 		}
-		k.mu.Lock()
-		w.epoch = k.epochs[host]
-		k.mu.Unlock()
+		w.epoch = k.epoch(host)
 		out = append(out, w)
 	}
 	if s.ConnStatus.GetUntracked() == "connected" {
@@ -423,6 +427,13 @@ func (k *PhoneCopyState) write() {
 		}
 		k.trim()
 	}()
+}
+
+// epoch is how often what was kept of host was deleted. What was read or gathered before it changed is dropped.
+func (k *PhoneCopyState) epoch(host string) int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.epochs[host]
 }
 
 // changedChat is what is kept of conversation sessionID, when the app has read it and it changed since it was written.
@@ -452,7 +463,10 @@ func (k *PhoneCopyState) changedChat(host, sessionID string, now time.Time) (cop
 			c.Older = true
 			break
 		}
-		kept.Item.Text = cutText(kept.Item.Text, copiedChatBytes)
+		if len(kept.Item.Text) > copiedChatBytes {
+			// Masked here already, as the cut could leave a key without the part that tells it.
+			kept.Item.Text = cutText(protocol.MaskKeys(kept.Item.Text), copiedChatBytes)
+		}
 		size += len(kept.Item.Text)
 		c.Rows = append(c.Rows, kept)
 	}
@@ -482,6 +496,13 @@ func (k *PhoneCopyState) store(w copiedWrite) {
 	dir := k.hostDir(host)
 	if os.MkdirAll(dir, 0o700) != nil {
 		return
+	}
+	if len(w.list.Projects) == 0 {
+		// Another computer than the active one lists no projects, and the active one none before it has answered.
+		var old copiedList
+		if data, err := os.ReadFile(filepath.Join(dir, "list.json")); err == nil && json.Unmarshal(data, &old) == nil {
+			w.list.Projects = old.Projects
+		}
 	}
 	k.put(filepath.Join(dir, "list.json"), w.list)
 	for _, c := range w.chats {

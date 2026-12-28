@@ -281,8 +281,14 @@ func TestPhoneCopyLimits(t *testing.T) {
 		t.Fatal("a conversation shows as another computer's")
 	}
 	w.list.Sessions = w.list.Sessions[1:2]
+	w.list.Projects = []protocol.Project{{ID: "pr-1", Name: "Site"}}
 	w.chats = nil
 	k.store(w)
+	w.list.Projects = nil
+	k.store(w)
+	if l, ok := k.readList("far"); !ok || len(l.Projects) != 1 {
+		t.Fatalf("the projects went with a write that knew none: %+v", l.Projects)
+	}
 	if files := keptFiles(t, k.dir); len(files) != 2 {
 		t.Fatalf("%d files after the computer listed one conversation", len(files))
 	}
