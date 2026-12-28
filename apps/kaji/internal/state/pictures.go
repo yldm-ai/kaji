@@ -57,7 +57,9 @@ func (s *AppState) ModelBlindToPictures(attachments []protocol.SessionAttachment
 	if m == nil || m.Pictures == nil || *m.Pictures {
 		return ""
 	}
-	if by, _ := s.DaemonConfig.Get().Providers[m.Provider].Options[protocol.KajiAgentOptionPictureModel].(string); by != "" && by != m.ID {
+	// Not every daemon names the provider in its models.
+	provider := s.ComposerProviderEntry().Provider
+	if by, _ := s.DaemonConfig.Get().Providers[provider].Options[protocol.KajiAgentOptionPictureModel].(string); by != "" && by != m.ID {
 		return ""
 	}
 	return m.Label
