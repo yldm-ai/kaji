@@ -132,11 +132,21 @@ func PhoneSendsToAChosenComputer(t *testing.T) {
 	app.Press("id:compose-key")
 	app.WaitFor("id:compose-host >> text:Automatic", 10*time.Second)
 	app.WaitFor("id:compose-to-session-demo", 5*time.Second)
+	// What says where the last task went leaves the choice of the next computer free.
+	apart := func(id string) {
+		t.Helper()
+		app.Settle()
+		notice, choice := app.WaitFor("id:home-placed", 5*time.Second).WindowFrame(), app.Find(id).WindowFrame()
+		if notice.Origin.Y < choice.Origin.Y+choice.Size.Height && choice.Origin.Y < notice.Origin.Y+notice.Size.Height {
+			t.Errorf("the notice at %v covers %s at %v", notice, id, choice)
+		}
+	}
+	apart("id:compose-host")
 	app.ScrollIntoView("id:compose-host")
 	app.Press("id:compose-host")
 	here := "id:compose-host-" + fixture.ReadState(app, st.ActiveHostID.Get)
 	app.WaitFor(here, 10*time.Second)
-	app.Settle()
+	apart(here)
 	app.Post(func() { st.Home.SetModel("kaji-fast") })
 	app.Press(here)
 	app.WaitFor(lead, 5*time.Second)
