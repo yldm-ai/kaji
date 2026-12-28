@@ -60,7 +60,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	approot.OpenLinks(cx, app, func() {})
 	stack.WatchReturn(cx)
 
-	run := func(id string) bool { return approot.RunAction(cx, app, id) }
+	run := func(id string) bool {
+		// Beside a page the tabs are what the desktop's sidebar is. In one column the key goes to the Spaces tab.
+		if id == "sidebar.toggle.left" && stack.PhoneColumns.GetUntracked() {
+			return stack.ToggleList()
+		}
+		return approot.RunAction(cx, app, id)
+	}
 	// A tablet keeps the dialogs, for which it has the room.
 	var sheets *formdata.Sheets
 	if core.Untracked(cx, cx.Env().Idiom) != core.IdiomTablet {

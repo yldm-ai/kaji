@@ -9710,6 +9710,12 @@ phoneNextRequest:
   message: "Next request"
 phoneWaitingElsewhere:
   message: "{count, plural, one {# other conversation waits for you} other {# other conversations wait for you}}"
+phoneListShow:
+  message: "Show the list"
+phoneListHide:
+  message: "Hide the list"
+phoneListResize:
+  message: "Change the width of the list"
 phoneTeam:
   message: "Team"
 phHostsOnline:
