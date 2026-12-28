@@ -750,7 +750,11 @@ func wordValue(w *syntax.Word) (string, bool) {
 		return "", false
 	}
 	var b, bare strings.Builder
+	quoted := false
 	for i, part := range w.Parts {
+		if _, plain := part.(*syntax.Lit); i == 0 {
+			quoted = !plain
+		}
 		switch p := part.(type) {
 		case *syntax.Lit:
 			if strings.ContainsAny(p.Value, `\*?[`) || i == 0 && !plainStart(p.Value, len(w.Parts) == 1) {
@@ -783,7 +787,7 @@ func wordValue(w *syntax.Word) (string, bool) {
 		return "", false
 	}
 	value := b.String()
-	if _, bareStart := w.Parts[0].(*syntax.Lit); !bareStart && strings.HasPrefix(value, "~") {
+	if quoted && strings.HasPrefix(value, "~") {
 		// A ~ that is quoted, or stands behind quotes, is a name like any other.
 		value = "./" + value
 	}
