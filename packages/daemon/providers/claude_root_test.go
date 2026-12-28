@@ -5,7 +5,6 @@ package providers
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -56,36 +55,32 @@ func TestClaudeExitErrorKeepsOtherMessages(t *testing.T) {
 	}
 }
 
-func TestClaudeDeprecatedAdvisorDefaultVersionHandling(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		version string
-		want    bool
-	}{
-		{name: "before minimum", version: "2.1.352", want: false},
-		{name: "minimum", version: "2.1.353", want: true},
-		{name: "newer", version: "2.2.0", want: true},
-		{name: "prerelease minimum", version: "2.1.353-beta.1", want: false},
-		{name: "unreadable", version: "development", want: false},
+// Claude Code gets the advisor's variable unless somebody set it, and is started once for a turn, so no turn waits for it twice.
+func TestClaudeDeprecatedAdvisorDefault(t *testing.T) {
+	bin := scriptedAgent(t, `echo "$CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR" >> "$OUT"
+echo '{"type":"result","subtype":"success","session_id":"s"}'
+`)
+	for _, tc := range []struct{ name, ambient, turn, want string }{
+		{name: "default", want: "1"},
+		{name: "daemon's environment", ambient: "0", want: "0"},
+		{name: "turn's environment", turn: "0", want: "0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(claudeDeprecatedAdvisorEnv, "")
-			bin := filepath.Join(t.TempDir(), "claude")
-			if err := writeProgram(bin, "#!/bin/sh\necho 'Claude Code "+tc.version+"'\n"); err != nil {
+			t.Setenv(claudeDeprecatedAdvisorEnv, tc.ambient)
+			if tc.ambient == "" {
+				_ = os.Unsetenv(claudeDeprecatedAdvisorEnv)
+			}
+			out := filepath.Join(t.TempDir(), "out")
+			env := map[string]string{"OUT": out}
+			if tc.turn != "" {
+				env[claudeDeprecatedAdvisorEnv] = tc.turn
+			}
+			cl := NewClaudeProvider(protocol.ProviderUserConf{BinaryPath: bin})
+			if _, err := cl.RunTurn(t.Context(), TurnRequest{SessionID: "a", Cwd: t.TempDir(), Prompt: "hi", Env: env}, newRecordingSink()); err != nil {
 				t.Fatal(err)
 			}
-			// An unset ambient value is the defaulting case; explicit profile and turn envs are applied afterward by the caller.
-			_ = os.Unsetenv(claudeDeprecatedAdvisorEnv)
-			cmd := exec.Command("true")
-			applyClaudeDeprecatedAdvisorDefault(t.Context(), cmd, bin, nil)
-			got := false
-			for _, value := range cmd.Env {
-				if value == claudeDeprecatedAdvisorEnv+"=1" {
-					got = true
-				}
-			}
-			if got != tc.want {
-				t.Fatalf("default env present = %v, want %v; env=%v", got, tc.want, cmd.Env)
+			if got, _ := os.ReadFile(out); string(got) != tc.want+"\n" {
+				t.Errorf("starts of Claude Code saw %q, want one with %q", got, tc.want)
 			}
 		})
 	}

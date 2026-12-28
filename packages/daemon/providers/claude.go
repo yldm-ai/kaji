@@ -17,13 +17,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/protocol"
-	"golang.org/x/mod/semver"
 )
 
-const (
-	claudeDeprecatedAdvisorEnv = "CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR"
-	claudeDeprecatedAdvisorMin = "v2.1.353"
-)
+const claudeDeprecatedAdvisorEnv = "CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR"
 
 // ClaudeProvider invokes the local `claude` CLI in stream-json mode and scans ~/.claude/projects sessions.
 type ClaudeProvider struct {
@@ -127,7 +123,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 
 	cmd := oneShotCommand(ctx, bin, args...)
 	cmd.Dir = req.Cwd
-	applyClaudeDeprecatedAdvisorDefault(ctx, cmd, bin, prefix)
+	applyClaudeDeprecatedAdvisorDefault(cmd)
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
 	applyLaunch(cmd, req)
@@ -232,14 +228,9 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	return result, nil
 }
 
-// applyClaudeDeprecatedAdvisorDefault enables Claude Code's deprecated advisor compatibility only in versions that support the setting. It runs before profile and turn environments are applied so explicit values continue to win.
-func applyClaudeDeprecatedAdvisorDefault(ctx context.Context, cmd *exec.Cmd, bin string, prefix []string) {
+// applyClaudeDeprecatedAdvisorDefault keeps the advisor working that Claude Code has turned off by default since 2.1.353. Older releases do not know the variable, so their version need not be asked for: that starts the whole program once more before each turn. It runs before the environments of the profile and the turn are applied, so explicit values win.
+func applyClaudeDeprecatedAdvisorDefault(cmd *exec.Cmd) {
 	if _, present := os.LookupEnv(claudeDeprecatedAdvisorEnv); present {
-		return
-	}
-	args := append(append([]string(nil), prefix...), "--version")
-	version := parseReleaseVersion(readVersion(ctx, bin, args))
-	if version == "" || semver.Compare(version, claudeDeprecatedAdvisorMin) < 0 {
 		return
 	}
 	if cmd.Env == nil {
