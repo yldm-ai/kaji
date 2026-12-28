@@ -10,12 +10,19 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/mod/semver"
+)
+
+const (
+	claudeDeprecatedAdvisorEnv = "CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR"
+	claudeDeprecatedAdvisorMin = "v2.1.353"
 )
 
 // ClaudeProvider invokes the local `claude` CLI in stream-json mode and scans ~/.claude/projects sessions.
@@ -120,6 +127,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 
 	cmd := oneShotCommand(ctx, bin, args...)
 	cmd.Dir = req.Cwd
+	applyClaudeDeprecatedAdvisorDefault(ctx, cmd, bin, prefix)
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
 	applyLaunch(cmd, req)
@@ -222,6 +230,22 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 		return result, errors.New(cmp.Or(strings.TrimSpace(failure), "Claude Code did not finish the turn"))
 	}
 	return result, nil
+}
+
+// applyClaudeDeprecatedAdvisorDefault enables Claude Code's deprecated advisor compatibility only in versions that support the setting. It runs before profile and turn environments are applied so explicit values continue to win.
+func applyClaudeDeprecatedAdvisorDefault(ctx context.Context, cmd *exec.Cmd, bin string, prefix []string) {
+	if _, present := os.LookupEnv(claudeDeprecatedAdvisorEnv); present {
+		return
+	}
+	args := append(append([]string(nil), prefix...), "--version")
+	version := parseReleaseVersion(readVersion(ctx, bin, args))
+	if version == "" || semver.Compare(version, claudeDeprecatedAdvisorMin) < 0 {
+		return
+	}
+	if cmd.Env == nil {
+		cmd.Env = os.Environ()
+	}
+	cmd.Env = append(cmd.Env, claudeDeprecatedAdvisorEnv+"=1")
 }
 
 // claudeRootHint names the ways past Claude Code's refusal to skip permissions as root. Kaji does not set IS_SANDBOX itself: only the user knows whether the machine is disposable.
