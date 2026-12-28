@@ -111,6 +111,10 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		case protocol.HookPRChecksFailed:
 			ev.PullRequest.FailedChecks = []protocol.HookCheck{{Name: "test", URL: url + "/checks"}}
 		}
+	case "control":
+		if eventType == protocol.HookControlMoved {
+			ev.Control = &protocol.PlacementControl{ServerID: "srv-sample", Name: "Sample computer", Online: true}
+		}
 	case "swarm":
 		ev.Swarm = &protocol.HookSwarm{SwarmID: "sw-sample", LeadSessionID: session.ID}
 		switch eventType {

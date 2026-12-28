@@ -69,7 +69,9 @@ func newControlPromoteCmd() *cobra.Command {
 						fmt.Println("No webhook is set: kaji daemon config set control_center.webhook_url URL")
 					}
 					if before.ServerID != "" {
-						fmt.Println("Node credentials, cloud pools and `kaji rollout watch` do not move by themselves; set those up here if " + cmp.Or(before.Name, "the other computer") + " had them.")
+						name := cmp.Or(before.Name, "the other computer")
+						fmt.Printf("Events go to the webhook of this computer from now on. If %s had one, its receiver hears nothing more: have whoever reads there read here, with kaji control follow.\n", name)
+						fmt.Println("Node credentials, cloud pools and `kaji rollout watch` do not move by themselves; set those up here if " + name + " had them.")
 					}
 				})
 				return nil
