@@ -11,47 +11,46 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/tdewolff/parse/v2"
+	"github.com/tdewolff/parse/v2/css"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
-	"github.com/yldm-ai/kaji/packages/daemon/store"
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	xhtml "golang.org/x/net/html"
 )
 
 // Limits on a published visual. A page stays within the size file.read returns as text, so every client can fetch it.
 const (
-	visualMaxBytes      = files.MaxEditableFileBytes
-	visualMaxImages     = 20
-	visualMaxImageBytes = 8 << 20
+	visualMaxBytes     = files.MaxEditableFileBytes
+	visualMaxFiles     = 20
+	visualMaxFileBytes = 8 << 20
 )
 
 var visualCSPMeta = `<meta http-equiv="Content-Security-Policy" content="` + html.EscapeString(protocol.VisualCSP) + `">`
 
 // visualPage is a visual prepared for storage.
 type visualPage struct {
-	HTML   []byte
-	Images int
+	HTML []byte
+	// Files is how many files of the workspace the page took in.
+	Files int
 }
 
-// buildVisualPage prepares a session's HTML for storage: it drops <base> and meta refreshes, inlines <img> files under root as data: URIs so the visual survives the files moving, and injects the visual CSP. Relative image paths resolve against cwd.
-func buildVisualPage(src, root, cwd string) (visualPage, error) {
+// buildVisualPage prepares a session's HTML for storage: it drops <base> and meta refreshes, takes the files under root that it shows or plays in as data: URIs so the visual survives the files moving, and injects the visual CSP. Relative paths resolve against cwd. Files in one of the shut folders are refused.
+func buildVisualPage(src, root, cwd string, shut ...string) (visualPage, error) {
 	if strings.TrimSpace(src) == "" {
 		return visualPage{}, errors.New("html is required")
-	}
-	realRoot, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		return visualPage{}, fmt.Errorf("workspace root: %w", err)
 	}
 	if cwd == "" {
 		cwd = root
 	}
-	in := &visualInliner{root: realRoot, cwd: cwd}
+	in := &visualInliner{root: root, cwd: cwd, shut: shut}
 	var out bytes.Buffer
 	// cspAt is where the CSP meta goes: after <head>, else after <html>, else after the doctype, else first. It never moves past markup the page renders or runs, as a meta CSP only guards what follows it; fixed records that such markup was seen.
-	cspAt, headSeen, htmlSeen, fixed := 0, false, false, false
+	cspAt, headSeen, htmlSeen, fixed, style := 0, false, false, false, false
 	z := xhtml.NewTokenizer(strings.NewReader(src))
 	for {
 		tt := z.Next()
@@ -73,16 +72,24 @@ func buildVisualPage(src, root, cwd string) (visualPage, error) {
 			out.Write(raw)
 			continue
 		case xhtml.TextToken:
+			if style {
+				css, _, err := in.css(string(raw))
+				if err != nil {
+					return visualPage{}, err
+				}
+				raw = []byte(css)
+			}
 			out.Write(raw)
 			fixed = fixed || strings.TrimSpace(string(raw)) != ""
 			continue
 		case xhtml.StartTagToken, xhtml.SelfClosingTagToken:
 		default:
 			out.Write(raw)
-			fixed = true
+			fixed, style = true, false
 			continue
 		}
 		tok := z.Token()
+		style = tok.Data == "style" && tt == xhtml.StartTagToken
 		switch {
 		case tok.Data == "head" && !headSeen && !fixed:
 			out.Write(raw)
@@ -101,15 +108,14 @@ func buildVisualPage(src, root, cwd string) (visualPage, error) {
 			if strings.EqualFold(strings.TrimSpace(attr(tok, "http-equiv")), "refresh") {
 				continue
 			}
-		case "img":
-			changed, err := in.inline(&tok)
-			if err != nil {
-				return visualPage{}, err
-			}
-			if changed {
-				out.WriteString(tok.String())
-				continue
-			}
+		}
+		changed, err := in.inline(&tok)
+		if err != nil {
+			return visualPage{}, err
+		}
+		if changed {
+			out.WriteString(tok.String())
+			continue
 		}
 		out.Write(raw)
 	}
@@ -119,9 +125,9 @@ func buildVisualPage(src, root, cwd string) (visualPage, error) {
 	page = append(page, visualCSPMeta...)
 	page = append(page, b[cspAt:]...)
 	if len(page) > visualMaxBytes {
-		return visualPage{}, fmt.Errorf("the visual is %d bytes after inlining images; the limit is %d bytes", len(page), visualMaxBytes)
+		return visualPage{}, fmt.Errorf("the visual is %d bytes with the files it shows; the limit is %d bytes", len(page), visualMaxBytes)
 	}
-	return visualPage{HTML: page, Images: in.count}, nil
+	return visualPage{HTML: page, Files: in.count}, nil
 }
 
 func attr(tok xhtml.Token, key string) string {
@@ -133,72 +139,197 @@ func attr(tok xhtml.Token, key string) string {
 	return ""
 }
 
-// visualInliner turns <img> sources that name workspace files into data: URIs.
+// visualInliner turns references to workspace files into data: URIs.
 type visualInliner struct {
 	root, cwd string
+	shut      []string
 	count     int
 	bytes     int
 }
 
-// inline rewrites tok's src when it names a local file, reporting whether it did.
+// visualKinds are the kinds of files that an attribute of an element shows or plays.
+var visualKinds = map[string][]string{
+	"img src": {"image/"}, "input src": {"image/"}, "image href": {"image/"}, "image xlink:href": {"image/"},
+	"source src": {"image/", "audio/", "video/"}, "video src": {"video/", "audio/"}, "audio src": {"audio/", "video/"},
+	"video poster": {"image/"}, "track src": {"text/vtt"},
+}
+
+// visualParts say what to do instead for the files that a page cannot take in.
+var visualParts = map[string]string{
+	"script src": "put its code into a <script>", "link href": "put its rules into a <style>",
+	"iframe src": "put its content into the page", "embed src": "put its content into the page", "object data": "put its content into the page",
+}
+
+// inline rewrites the references of tok that name local files, reporting whether there were any. A reference that would stay empty is an error, so that the agent hears of it.
 func (in *visualInliner) inline(tok *xhtml.Token) (bool, error) {
+	changed := false
 	for i, a := range tok.Attr {
-		if a.Key != "src" {
-			continue
+		key := a.Key
+		if a.Namespace != "" {
+			key = a.Namespace + ":" + key
 		}
-		path, ok := localImagePath(a.Val, in.cwd)
-		if !ok {
-			return false, nil
+		val, did, err := a.Val, false, error(nil)
+		switch name := tok.Data + " " + key; {
+		case key == "style":
+			val, did, err = in.css(a.Val)
+		case name == "img srcset" || name == "source srcset":
+			val, did, err = in.srcset(a.Val)
+		case visualKinds[name] != nil:
+			val, did, err = in.take(a.Val, visualKinds[name]...)
+		case visualParts[name] != "":
+			if name == "link href" && !strings.Contains(strings.ToLower(attr(*tok, "rel")), "stylesheet") {
+				continue
+			}
+			if _, local := localFilePath(a.Val, in.cwd); local {
+				err = fmt.Errorf("a visual takes in no %q: %s", a.Val, visualParts[name])
+			}
 		}
-		uri, err := in.dataURI(a.Val, path)
 		if err != nil {
 			return false, err
 		}
-		tok.Attr[i].Val = uri
-		return true, nil
+		if did {
+			tok.Attr[i].Val, changed = val, true
+		}
 	}
-	return false, nil
+	return changed, nil
 }
 
-func (in *visualInliner) dataURI(src, path string) (string, error) {
-	real, err := filepath.EvalSymlinks(path)
+// srcset rewrites the local files of a list of pictures with their widths or densities.
+func (in *visualInliner) srcset(list string) (string, bool, error) {
+	var out []string
+	changed := false
+	for rest := list; ; {
+		rest = strings.TrimLeft(rest, " \t\r\n\f,")
+		if rest == "" {
+			return strings.Join(out, ", "), changed, nil
+		}
+		src, more := rest, ""
+		if i := strings.IndexAny(rest, " \t\r\n\f"); i >= 0 {
+			src, more = rest[:i], rest[i:]
+		}
+		// An address may hold commas, one at its end divides it from the next.
+		bare := strings.TrimRight(src, ",")
+		size := ""
+		if bare == src {
+			size, rest, _ = strings.Cut(more, ",")
+		} else {
+			rest = more
+		}
+		val, did, err := in.take(bare, "image/")
+		if err != nil {
+			return "", false, err
+		}
+		changed = changed || did
+		out = append(out, strings.TrimSpace(val+" "+strings.TrimSpace(size)))
+	}
+}
+
+// css rewrites the local pictures and fonts of a stylesheet or of a style attribute.
+func (in *visualInliner) css(sheet string) (string, bool, error) {
+	var out strings.Builder
+	changed, imports := false, false
+	for lex := css.NewLexer(parse.NewInputString(sheet)); ; {
+		kind, data := lex.Next()
+		if kind == css.ErrorToken {
+			if err := lex.Err(); err != io.EOF {
+				return "", false, err
+			}
+			return out.String(), changed, nil
+		}
+		text := string(data)
+		switch kind {
+		case css.AtKeywordToken:
+			imports = strings.EqualFold(text, "@import")
+		case css.SemicolonToken:
+			imports = false
+		case css.StringToken, css.URLToken:
+			if kind == css.StringToken && !imports {
+				break
+			}
+			src := text
+			if kind == css.URLToken {
+				src = strings.TrimSpace(strings.TrimSuffix(text[len("url("):], ")"))
+			}
+			src = strings.Trim(src, `"'`)
+			if _, local := localFilePath(src, in.cwd); !local {
+				break
+			}
+			if imports {
+				return "", false, fmt.Errorf("a visual takes in no %q: %s", src, visualParts["link href"])
+			}
+			if strings.Contains(src, `\`) {
+				return "", false, fmt.Errorf("write the path %q without a backslash", src)
+			}
+			uri, _, err := in.take(src, "image/", "font/")
+			if err != nil {
+				return "", false, err
+			}
+			text, changed = `url("`+uri+`")`, true
+		}
+		out.WriteString(text)
+	}
+}
+
+// take is the data: URI for src when it names a local file of one of the kinds, and src itself otherwise.
+func (in *visualInliner) take(src string, kinds ...string) (string, bool, error) {
+	path, local := localFilePath(src, in.cwd)
+	if !local {
+		return src, false, nil
+	}
+	for _, dir := range in.shut {
+		if r, _, err := realpath.OpenIn(path, dir); err == nil {
+			r.Close()
+			return "", false, fmt.Errorf("file %q belongs to a group of bots", src)
+		}
+	}
+	root, name, err := realpath.OpenIn(path, in.root)
+	if link := (*realpath.LinkError)(nil); errors.As(err, &link) {
+		return "", false, fmt.Errorf("file %q is outside the workspace", src)
+	}
 	if err != nil {
-		return "", fmt.Errorf("image %q: %w", src, err)
+		return "", false, fmt.Errorf("file %q: %w", src, err)
 	}
-	if !withinDir(in.root, real) {
-		return "", fmt.Errorf("image %q is outside the workspace", src)
-	}
-	info, err := os.Stat(real)
+	defer root.Close()
+	info, err := root.Stat(name)
 	if err != nil {
-		return "", fmt.Errorf("image %q: %w", src, err)
+		return "", false, fmt.Errorf("file %q: %w", src, err)
 	}
-	if info.IsDir() {
-		return "", fmt.Errorf("image %q is a directory", src)
+	if !info.Mode().IsRegular() {
+		return "", false, fmt.Errorf("%q is not a file", src)
 	}
-	if in.count+1 > visualMaxImages {
-		return "", fmt.Errorf("a visual can inline at most %d images", visualMaxImages)
+	if in.count+1 > visualMaxFiles {
+		return "", false, fmt.Errorf("a visual can take in at most %d files", visualMaxFiles)
 	}
-	if in.bytes+int(info.Size()) > visualMaxImageBytes {
-		return "", fmt.Errorf("inlined images exceed %d bytes", visualMaxImageBytes)
+	if int64(in.bytes)+info.Size() > visualMaxFileBytes {
+		return "", false, fmt.Errorf("the files of a visual exceed %d bytes", visualMaxFileBytes)
 	}
-	data, err := store.ReadFile(real)
+	data, err := root.ReadFile(name)
 	if err != nil {
-		return "", fmt.Errorf("image %q: %w", src, err)
+		return "", false, fmt.Errorf("file %q: %w", src, err)
 	}
-	mimeType := http.DetectContentType(data)
-	if strings.EqualFold(filepath.Ext(real), ".svg") && !strings.HasPrefix(mimeType, "image/") {
-		mimeType = "image/svg+xml"
-	}
-	if !strings.HasPrefix(mimeType, "image/") {
-		return "", fmt.Errorf("image %q is not an image (%s)", src, mimeType)
+	mimeType := visualFileType(name, data)
+	if !slices.ContainsFunc(kinds, func(kind string) bool { return strings.HasPrefix(mimeType, kind) }) {
+		return "", false, fmt.Errorf("file %q is %s, which cannot be shown here", src, mimeType)
 	}
 	in.count++
 	in.bytes += len(data)
-	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data), true, nil
 }
 
-// localImagePath resolves an <img> src naming a local file (a relative or absolute path, or a file: URL) to an absolute path; remote, data: and other URLs are not local.
-func localImagePath(src, cwd string) (string, bool) {
+// visualFileTypes are the types of files whose content does not say what they are, or says it too broadly.
+var visualFileTypes = map[string]string{".svg": "image/svg+xml", ".avif": "image/avif", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".vtt": "text/vtt"}
+
+func visualFileType(name string, data []byte) string {
+	found, _, _ := strings.Cut(http.DetectContentType(data), ";")
+	known := visualFileTypes[strings.ToLower(filepath.Ext(name))]
+	if kind, _, _ := strings.Cut(found, "/"); known == "" || kind == "image" || kind == "audio" {
+		return found
+	}
+	return known
+}
+
+// localFilePath resolves an address naming a local file (a relative or absolute path, or a file: URL) to an absolute path; remote, data: and other URLs are not local.
+func localFilePath(src, cwd string) (string, bool) {
 	s := strings.TrimSpace(src)
 	if s == "" || strings.HasPrefix(s, "//") {
 		return "", false
@@ -230,13 +361,4 @@ func localImagePath(src, cwd string) (string, bool) {
 		p = filepath.Join(cwd, p)
 	}
 	return filepath.Clean(p), true
-}
-
-// withinDir reports whether path is dir or inside it.
-func withinDir(dir, path string) bool {
-	rel, err := filepath.Rel(dir, path)
-	if err != nil || filepath.IsAbs(rel) {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
