@@ -35,7 +35,8 @@ The tries follow Alma (MIT), which closed gaps of this kind in its own rules at 
 
 - An option missing from the lists leads to the reviewer or to the user, not to a refusal. It is added to `options.go` after a look at what it does in the GNU, BSD and macOS versions of the program.
 - Test flags that a project defines itself, such as `go test ./... -update`, are not known and ask.
-- A search through a whole folder still shows lines of a secret file in it. No rule about names can see that.
+- **Known limit:** a search through a whole folder, such as `grep -r x .`, goes on without a question and can still show lines of a secret file in that folder. The rules judge the names in the command, and this one names no file. Asking for every search of a folder would ask for most of what an agent does.
+- The reviewing model is told that an option is not known to be harmless, and gives the user its reason in words.
 - What "Always allow this command" keeps for `git commit`, `git rebase` and other commands that change something is still checked against a list of dangerous options.
 
 ## Verification

@@ -54,7 +54,7 @@ const (
 	reasonGitWrite          = "git subcommand changes the repository or contacts a remote"
 	reasonDeleteOutside     = "deletes files outside the workspace"
 	reasonDeleteWorkspace   = "deletes the workspace root"
-	reasonUnsafeOption      = "command option can write files or run programs"
+	reasonUnsafeOption      = "the command has an option or argument that is not known to be harmless: it may write files, run programs or show secrets"
 	reasonRedirectOutside   = "redirects output outside the workspace"
 	reasonOutsideWriteBuild = "build output goes outside the workspace"
 	reasonGitOwnConfig      = "the folder is a git repository of its own, whose configuration can run programs"
