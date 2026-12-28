@@ -359,6 +359,7 @@ func EqualScriptStatus(a, b protocol.ScriptStatus) bool {
 func EqualFileEntry(a, b protocol.FileEntry) bool {
 	return a.Name == b.Name &&
 		a.Path == b.Path &&
+		a.Extra == b.Extra &&
 		a.IsDir == b.IsDir &&
 		a.Size == b.Size &&
 		a.GitState == b.GitState &&
