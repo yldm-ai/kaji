@@ -38,6 +38,9 @@ func (m *Manager) passingFailure(la *liveSession, err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, providers.ErrTurnDetached) || isBillingDepletionText(err.Error()) {
 		return false
 	}
+	if providers.IsSignInError(err) {
+		return false
+	}
 	in := m.usageLimitInputs()
 	la.mu.Lock()
 	provider, model, windows := la.snap.Provider, la.snap.Model, la.usage.windows
