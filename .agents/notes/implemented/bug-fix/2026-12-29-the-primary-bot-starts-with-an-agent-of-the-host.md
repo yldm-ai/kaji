@@ -13,6 +13,7 @@ The next save of any host setting then cleared the primary bot, because a client
 - The daemon gives the primary bot the agent the host starts new work with: that of the session preferences while it is ready, else the first one that is ready and not the demo. Only without any it falls back to the configured default.
 - Such a bot carries `defaultAgent` until somebody changes its provider or model. While it does, it follows the agent and the model chosen in the guide (`SessionPreferenceChange.Default`), and it moves to one that is ready when its own is not on the host. Using another agent for one session does not move it, because a new provider also starts a new home conversation.
 - A choice in the guide waits for a bot that is being made, so it is not lost when both happen at once.
+- A client that lists the bots applies the changes the host pushed since over that list, as it does for bot items. Before, the list from before the guide's choice could land last, and new sessions went on with the old agent until the next refresh.
 - The guide shows and checks the host's preference and no longer Home's configuration, so it can be finished also when the user has given the bot another agent.
 - The agent of a project goes before that of the primary bot, who still gets the conversation. A bot picked for the task in place of the primary one brings its own agent.
 - A new workspace whose request names an agent runs on it, with the bot as the recipient.
@@ -37,6 +38,7 @@ Whether an agent is ready is read from the ordinary status of the provider. Noth
 ## Verification
 
 - `packages/daemon/bots/bots_test.go`: an agent chosen while the bot is made.
+- `apps/kaji/internal/state/bots_items_after_test.go`: a refresh that listed the bots before a change.
 - `packages/daemon/server/start_agent_test.go`: a host without Claude Code, an agent installed later, the guide, one session on another agent, a bot with an agent of its own, and settings saved from before the bot was made.
 - `apps/kaji/internal/state/home_dispatch_test.go`, `apps/kaji/internal/ui/mobile/pages/host_test.go`: the project's agent on Home and the picked agent on the phone.
 - Scenarios `TestKajiHomeSetsUpAnAgent`, `TestKajiFirstRun*`, `TestKajiProjectAgent`, `TestKajiNewSessionUnify` and `TestKajiMobileNewTask`.
