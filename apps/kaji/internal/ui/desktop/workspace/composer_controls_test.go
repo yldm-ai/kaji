@@ -488,7 +488,7 @@ func TestDesktopSessionStartStaysPut(t *testing.T) {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.UseWorkbench()
 		motion.Flat.Provide(cx, s.Workbench)
-		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Harbor", Cwd: "/projects/harbor", Branch: "release"}})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Harbor", Cwd: "/projects/harbor", Branch: "release"}, {ID: "other", Title: "Marina", Cwd: "/projects/marina", Branch: "release"}})
 		s.SelectedWorkspaceID.Set("w")
 		s.ActiveNav.Set(state.NavWorkspace)
 		s.ActivePane.Set(state.PaneChat)
@@ -504,8 +504,8 @@ func TestDesktopSessionStartStaysPut(t *testing.T) {
 		}
 		conv := chat.NewConversationState(cx)
 		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
-		return dragdrop.Area{Children: []core.Node{documentTabs(cx, s, c), chatPane(cx, s, c), ComposerDock(cx, s, conv, func() bool { return true }, func() bool { return false }, nil)}}
-	}, nsgotest.Size(800, 760), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+		return dragdrop.Area{Children: []core.Node{documentTabs(cx, s, c), splitDropTarget(cx, s, s.ActivePane.Get, chatPane(cx, s, c)), ComposerDock(cx, s, conv, func() bool { return true }, func() bool { return false }, nil)}}
+	}, nsgotest.Size(800, 760), nsgotest.ManualFrames(), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Settle()
 	app.Find("id:resume-more")
 	app.Screenshot("anchor/draft")
@@ -516,6 +516,14 @@ func TestDesktopSessionStartStaysPut(t *testing.T) {
 	check := func(name string) {
 		t.Helper()
 		app.Settle()
+		// WindowFrame alone misses the transform applied to the entire pane during a switch.
+		for _, step := range []time.Duration{0, 16 * time.Millisecond, 48 * time.Millisecond, 160 * time.Millisecond} {
+			app.Advance(step)
+			style := app.Animated("id:primary-pane-host")
+			if style.Transform.TranslateY != 0 || style.Opacity != 1 {
+				t.Errorf("%s animated the conversation: y=%.2f opacity=%.3f", name, style.Transform.TranslateY, style.Opacity)
+			}
+		}
 		got := frames()
 		if got != first {
 			t.Errorf("%s moved the start panel from %+v to %+v", name, first, got)
@@ -538,4 +546,9 @@ func TestDesktopSessionStartStaysPut(t *testing.T) {
 	app.Press("id:workbench-new-chat")
 	check("new chat")
 	app.Find("id:resume-more")
+	app.Post(func() { s.SelectWorkspace("other") })
+	check("switch workspace")
+	if got := app.Find("id:session-start-folder").Text; got != "/projects/marina" {
+		t.Fatalf("workspace switch showed %q", got)
+	}
 }
