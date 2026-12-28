@@ -34,7 +34,7 @@ func ConversationPicture(t *testing.T) {
 	html := func() string { return app.FindMounted(page).Web.Source.HTML }
 	// The last question and its answer are chosen, and turns the chat has not loaded are there to choose.
 	if got := html(); !strings.Contains(got, "Follow-up 30") || strings.Contains(got, "Follow-up 29") {
-		t.Fatalf("the picture starts with\n%s", got)
+		t.Fatalf("the picture starts with %.1500q", got)
 	}
 	if app.Enabled("id:chat-picture-save") {
 		t.Fatal("the picture can be saved before its page is loaded")
