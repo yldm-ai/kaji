@@ -17,10 +17,7 @@ import (
 // maxCodeAddress is how long an address in code may be, in bytes.
 const maxCodeAddress = 2048
 
-// localNames end the names that only a local network knows.
-var localNames = []string{".local", ".lan", ".internal", ".home.arpa", ".localhost"}
-
-// CodeAddress is the address that code is wholly one of, "" for any other code: a web address, or a host with a port as servers print it, which is "localhost", an IP address or a name of the local network. A plain name with a number is left alone (main.go:12 reads the same), and so are an address a server listens on (0.0.0.0:8080) and one with a gap to fill in (http://localhost:<port>).
+// CodeAddress is the address that code is wholly one of, "" for any other code: a web address with its http or https, or this computer with a port as servers print it (localhost:5173, 127.0.0.1:8080). A name with a number is left alone (main.go:12 reads the same), and so are an address a server listens on (0.0.0.0:8080), one with a gap to fill in (http://localhost:<port>) and one with a user before the host, which can pass for another host.
 func CodeAddress(code string) string {
 	code = strings.TrimSpace(code)
 	if code == "" || len(code) > maxCodeAddress || strings.ContainsAny(code, " \t\r\n<>{}|\\`*\"") {
@@ -31,7 +28,7 @@ func CodeAddress(code string) string {
 		raw = "http://" + code
 	}
 	u, err := url.Parse(raw)
-	if err != nil {
+	if err != nil || u.User != nil {
 		return ""
 	}
 	host := strings.ToLower(u.Hostname())
@@ -46,7 +43,7 @@ func CodeAddress(code string) string {
 	if !bare {
 		return raw
 	}
-	if u.User != nil || u.Port() == "" || !localHost(host) {
+	if u.Port() == "" || !loopbackHost(host) {
 		return ""
 	}
 	return raw
@@ -57,19 +54,11 @@ func hasWebScheme(s string) bool {
 	return ok && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https"))
 }
 
-func localHost(host string) bool {
+func loopbackHost(host string) bool {
 	if ip, err := netip.ParseAddr(host); err == nil {
-		return !ip.IsUnspecified()
+		return ip.IsLoopback()
 	}
-	if host == "localhost" {
-		return true
-	}
-	for _, end := range localNames {
-		if strings.HasSuffix(host, end) && len(host) > len(end) {
-			return true
-		}
-	}
-	return false
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") && len(host) > len(".localhost")
 }
 
 var (
