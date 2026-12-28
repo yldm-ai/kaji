@@ -112,6 +112,21 @@ func (sh *ShellUIState) ToggleSelectionLabel(labelID string) {
 	})
 }
 
+// SelectedIDs are the selected workspaces that still exist (tracked).
+func (sh *ShellUIState) SelectedIDs() []string {
+	var ids []string
+	for _, w := range sh.selectedWorkspaces() {
+		ids = append(ids, w.ID)
+	}
+	return ids
+}
+
+// SelectionInTopic reports whether every selected workspace has the topic, "" for none (tracked).
+func (sh *ShellUIState) SelectionInTopic(topic string) bool {
+	selected := sh.selectedWorkspaces()
+	return len(selected) > 0 && !slices.ContainsFunc(selected, func(w protocol.Workspace) bool { return w.Topic != topic })
+}
+
 // forWorkspaces runs do for each workspace, one after the other, and shows the first error. The daemon's events bring the new state.
 func (s *AppState) forWorkspaces(ids []string, do func(ctx context.Context, cl *client.Client, workspaceID string) error) {
 	cl := s.Client()

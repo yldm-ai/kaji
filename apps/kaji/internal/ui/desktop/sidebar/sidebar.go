@@ -1103,6 +1103,9 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			core.Show{When: func() bool { return !collapsed() }, Then: func(*core.Scope) core.Node { return list }},
 		},
 	}
+	if item().Kind == "topic" {
+		return topicDrop(cx, app, item, group)
+	}
 	return group
 }
 

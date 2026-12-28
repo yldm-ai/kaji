@@ -1056,7 +1056,9 @@ func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 // phoneTopicOffer says that a model can sort the list by topic and what it reads, and then that it is at it.
 func phoneTopicOffer(cx *core.Scope, app *state.AppState) core.Node {
 	colors := phone.ColorsOf(cx)
-	return phone.Notice{TestID: "sidebar-topic-offer", Title: func() string { return locales.ShellGroupByTopic(cx) }, Icon: lucide.Shapes, Tint: colors.Muted, Children: []core.Node{
+	return phone.Notice{TestID: "sidebar-topic-offer", Title: func() string { return locales.ShellGroupByTopic(cx) }, Icon: lucide.Shapes, Tint: colors.Muted, End: core.Show{When: func() bool { return !app.Topics.On() }, Then: func(cx *core.Scope) core.Node {
+		return phone.IconButton{TestID: "sidebar-topic-by-hand", Icon: lucide.X, Size: 20, Label: func() string { return locales.ActionClose(cx) }, OnPress: func() { _ = app.Topics.ByHand.Set(true) }}
+	}}, Children: []core.Node{
 		core.Text{ContentFunc: func() string { return sidebar.TopicOfferText(cx, app) }, Style: phone.TypeBody.Merge(core.Style{Margin: core.Edges{Top: -8, Bottom: 3}}), StyleFunc: theme.Colored(colors.Muted)},
 		core.Show{When: func() bool { return !app.Topics.On() }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, Margin: core.Edges{Left: -8}}, Children: []core.Node{phone.TextAction(cx, "sidebar-topic-turn-on", func() string { return locales.TopicTurnOn(cx) }, func() { app.Topics.SetOn(cx, true) })}}

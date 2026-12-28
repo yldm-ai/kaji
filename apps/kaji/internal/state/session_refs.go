@@ -24,7 +24,7 @@ const (
 	remoteSessionRefsTimeout = 5 * time.Second
 )
 
-// SessionRefDrag is what dragging a sidebar row carries: dropping it on the composer mentions the row's session, and dropping it on the chat's right edge opens workspace WorkspaceID in the session split (SessionSplitDrag).
+// SessionRefDrag is what dragging a sidebar row carries: dropping it on the composer mentions the row's session, dropping it on the chat's right edge opens workspace WorkspaceID in the session split (SessionSplitDrag), and dropping it on a topic of the list moves the workspace there.
 type SessionRefDrag struct {
 	SessionID   string
 	Title       string

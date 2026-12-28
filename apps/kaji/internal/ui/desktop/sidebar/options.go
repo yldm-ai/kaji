@@ -303,7 +303,7 @@ func projectHint(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// topicOffer says over the list grouped by topic that a model can sort it and what it reads, with the button that switches that on, and then that it is at it.
+// topicOffer says over the list grouped by topic that a model can sort it and what it reads, with the button that switches that on and one that puts the offer away, and then that it is at it.
 func topicOffer(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{When: app.Topics.OfferShown, Then: func(cx *core.Scope) core.Node {
@@ -314,14 +314,25 @@ func topicOffer(cx *core.Scope, app *state.AppState) core.Node {
 			Children: []core.Node{
 				core.Text{ContentFunc: func() string { return sidebar.TopicOfferText(cx, app) }, Style: core.Style{FontSize: 12, LineHeight: 17}, StyleFunc: theme.Colored(colors.Muted)},
 				core.Show{When: func() bool { return !app.Topics.On() }, Then: func(cx *core.Scope) core.Node {
-					return motion.Action{
-						TestID:   "sidebar-topic-turn-on",
-						TextFunc: func() string { return locales.TopicTurnOn(cx) },
-						Icon:     lucide.Sparkles,
-						Variant:  ui.ButtonSecondary,
-						Size:     ui.SizeSmall,
-						OnPress:  func() { app.Topics.SetOn(cx, true) },
-					}
+					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+						motion.Action{
+							TestID:   "sidebar-topic-turn-on",
+							TextFunc: func() string { return locales.TopicTurnOn(cx) },
+							Icon:     lucide.Sparkles,
+							Variant:  ui.ButtonSecondary,
+							Size:     ui.SizeSmall,
+							Flex:     1,
+							OnPress:  func() { app.Topics.SetOn(cx, true) },
+						},
+						motion.IconButton{
+							TestID:    "sidebar-topic-by-hand",
+							Icon:      lucide.X,
+							Size:      28,
+							IconSize:  13,
+							LabelFunc: func() string { return locales.ActionClose(cx) },
+							OnPress:   func() { _ = app.Topics.ByHand.Set(true) },
+						},
+					}}
 				}},
 			},
 		}

@@ -268,7 +268,7 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 			Then: func(cx *core.Scope) core.Node { return shellkit.ColorMenu(cx, app, item) },
 		},
 		core.Show{
-			When: func() bool { return !item().Archived && shellkit.TopicsUsed(app, item()) },
+			When: func() bool { return !item().Archived },
 			Then: func(cx *core.Scope) core.Node { return shellkit.TopicMenu(cx, app, item) },
 		},
 		motion.MenuItem{
