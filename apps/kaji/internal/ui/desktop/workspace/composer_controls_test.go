@@ -9,8 +9,10 @@ import (
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -173,5 +175,110 @@ func TestDesktopSessionStart(t *testing.T) {
 	app.Settle()
 	if got := app.Find("id:session-composer-input").Text; got != "Keep my draft" {
 		t.Fatalf("opening files left draft %q", got)
+	}
+}
+
+func TestDesktopQuickControls(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		motion.Flat.Provide(cx, s.Workbench)
+		s.Workspaces.Set([]protocol.Workspace{{ID: "one", Title: "Harbor", Cwd: "/projects/harbor", Branch: "release"}, {ID: "two", Title: "Beacon", Cwd: "/projects/beacon"}})
+		s.SelectedWorkspaceID.Set("one")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneChat)
+		s.Providers.Set([]protocol.ProviderSnapshotEntry{{Provider: "harbor", Label: "Harbor", Enabled: true, Models: []protocol.AgentModelDefinition{{ID: "deep", Label: "Deep", ThinkingOptions: []protocol.AgentSelectOption{{ID: "low", Label: "Low"}, {ID: "high", Label: "High"}}}, {ID: "plain", Label: "Plain"}}}})
+		s.ComposerProvider.Set("harbor")
+		s.ComposerModel.Set("deep")
+		s.ComposerThinking.Set("low")
+		conv := chat.NewConversationState(cx)
+		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, conv)
+		colors := ui.ColorsOf(cx)
+		return dragdrop.Area{Children: []core.Node{core.View{
+			Style:     core.Style{Direction: core.Row, FlexGrow: 1},
+			StyleFunc: func() core.Style { return core.Style{Background: colors.Surface()} },
+			Children: []core.Node{
+				core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+					documentTabs(cx, s, c), chatPane(cx, s, c), ComposerDock(cx, s, conv, func() bool { return true }, func() bool { return false }, nil)}},
+				desktopToolRail(cx, s),
+			}}}}
+	}, nsgotest.Size(900, 710), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	app.Settle()
+	app.Press("id:composer-effort")
+	app.Settle()
+	app.Press("id:composer-effort-high")
+	app.Settle()
+	app.Post(func() {
+		if s.ComposerThinking.GetUntracked() != "high" {
+			t.Error("effort was not applied")
+		}
+	})
+	app.Settle()
+	app.Screenshot("workbench/controls")
+	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en", Dark: true})
+	app.Settle()
+	app.Screenshot("workbench/dark")
+	app.SetEnvironment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"})
+	app.Settle()
+	// Drain the graph read before a second press can toggle the pane again.
+	pressPane := func(id string, want state.PaneKind) {
+		t.Helper()
+		app.Press("id:" + id)
+		app.Settle()
+		app.Post(func() {
+			if got := s.SplitPane.GetUntracked(); got != want {
+				t.Errorf("%s opened %q, want %q", id, got, want)
+			}
+		})
+		app.Settle()
+	}
+	pressPane("session-start-review", state.PaneDiff)
+	pressPane("session-start-review", "")
+	pressPane("composer-branch", state.PaneDiff)
+	pressPane("rail-git", state.PaneGit)
+	pressPane("rail-git", "")
+	app.Press("id:rail-tools")
+	app.Settle()
+	app.Press("id:rail-pins")
+	app.Settle()
+	app.Press("id:rail-pin-browser")
+	app.Settle()
+	if app.Exists("id:rail-browser") {
+		t.Error("browser remained pinned")
+	}
+	app.Press("id:rail-tools")
+	app.Settle()
+	app.Screenshot("workbench/toolbox")
+	pressPane("rail-open-browser", state.PaneBrowser)
+	if app.Exists("id:rail-browser") {
+		t.Error("opening a tool once must not re-pin it")
+	}
+	app.Post(func() { s.ComposerDraft.Set("keep this draft") })
+	app.Settle()
+	app.Press("id:composer-workspace")
+	app.Settle()
+	app.Press("id:composer-workspace-two")
+	app.Settle()
+	app.Post(func() {
+		if s.SelectedWorkspaceID.GetUntracked() != "two" {
+			t.Error("workspace did not switch")
+		}
+	})
+	app.Settle()
+	app.Press("id:composer-workspace")
+	app.Settle()
+	app.Press("id:composer-workspace-one")
+	app.Settle()
+	app.Post(func() {
+		if s.ComposerDraft.GetUntracked() != "keep this draft" {
+			t.Error("workspace picker lost the draft")
+		}
+	})
+	app.Settle()
+	app.Resize(340, 620)
+	app.Settle()
+	if app.Exists("id:composer-effort") || !app.Exists("id:composer-config") {
+		t.Error("narrow composer must keep its full configuration menu")
 	}
 }

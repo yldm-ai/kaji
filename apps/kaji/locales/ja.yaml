@@ -5755,6 +5755,8 @@ sessionArchivedToast:
   message: "{title} をアーカイブしました"
 sessionNothingToArchive:
   message: アーカイブするセッションがありません
+handOrder:
+  message: "「{name}」を並べ替える"
 queueOrder:
   message: メッセージを並べ替える
 queueFirst:

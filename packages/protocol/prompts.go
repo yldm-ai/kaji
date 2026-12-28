@@ -207,7 +207,7 @@ type PromptListRequest struct {
 	WorkspaceID string `json:"workspaceId,omitempty"`
 }
 
-// PromptListResponse holds the resolved prompts sorted by name, one per name, each with the scopes it shadows. RepoError reports a repository prompt file that could not be read; the other prompts are still listed.
+// PromptListResponse holds the resolved prompts in the order the user gave them by hand, the others after them by name, one per name, each with the scopes it shadows. RepoError reports a repository prompt file that could not be read; the other prompts are still listed.
 type PromptListResponse struct {
 	Prompts   []SavedPrompt `json:"prompts"`
 	RepoError string        `json:"repoError,omitempty"`

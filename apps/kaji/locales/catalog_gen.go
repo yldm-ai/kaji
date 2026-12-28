@@ -645,6 +645,7 @@ var Parameters = map[string][]string{
 	"SkillsRepoRemoveTitle":             {"name"},
 	"SessionDeleteTitle":                {"title"},
 	"SessionArchivedToast":              {"title"},
+	"HandOrder":                         {"name"},
 	"TrayOutboxCount":                   {"count"},
 	"OutboxAttachmentCount":             {"count"},
 	"OutboxSendFailed":                  {"error_"},
@@ -1436,6 +1437,7 @@ type Translation struct {
 	SkillsRepoRemoveTitle             func(name string) string
 	SessionDeleteTitle                func(title string) string
 	SessionArchivedToast              func(title string) string
+	HandOrder                         func(name string) string
 	TrayOutboxCount                   func(count int) string
 	OutboxAttachmentCount             func(count int) string
 	OutboxSendFailed                  func(error_ string) string
@@ -24469,6 +24471,7 @@ func init() {
 		i18n.MessageSpec{Key: "skillsRepoRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionDeleteTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionArchivedToast", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "handOrder", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "trayOutboxCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxAttachmentCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "outboxSendFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
@@ -26226,6 +26229,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SessionArchivedToast != nil {
 		s.SessionArchivedToast = t.SessionArchivedToast
+	}
+	if t.HandOrder != nil {
+		s.HandOrder = t.HandOrder
 	}
 	if t.TrayOutboxCount != nil {
 		s.TrayOutboxCount = t.TrayOutboxCount
@@ -68936,6 +68942,51 @@ func SessionNothingToArchive(cx *core.Scope) string { return textFor(cx, textSes
 
 // SessionNothingToArchive is the package's SessionNothingToArchive in the language of msgs.
 func (msgs Messages) SessionNothingToArchive() string { return msgs.text(textSessionNothingToArchive) }
+
+// HandOrder says "Reorder {name}"
+// in the language the app shows under cx.
+func HandOrder(cx *core.Scope, name string) string { return For(cx).HandOrder(name) }
+
+// HandOrder is the package's HandOrder in the language of msgs.
+func (msgs Messages) HandOrder(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.HandOrder(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "handOrder", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].HandOrder; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "handOrder", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].HandOrder; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Reorder " + msgs.arg(name)
+		case "ja":
+			return "「" + name + "」を並べ替える"
+		case "zh-Hans":
+			return "调整“" + name + "”的顺序"
+		}
+	}
+}
 
 // QueueOrder says "Reorder message"
 // in the language the app shows under cx.

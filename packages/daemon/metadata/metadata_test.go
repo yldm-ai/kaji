@@ -23,6 +23,7 @@ func TestExtractJSON(t *testing.T) {
 		"Sure! Here it is: {\"a\":\"}{\"} trailing words":        `{"a":"}{"}`,
 		"noise {not json} then {\"title\":\"x\",\"body\":\"y\"}": `{"title":"x","body":"y"}`,
 		"  plain text  ": "plain text",
+		"As in [1]:\n````json\n{\"message\":\"Fix bug\"}\n````": `{"message":"Fix bug"}`,
 	}
 	for in, want := range cases {
 		if got := ExtractJSON(in); got != want {
