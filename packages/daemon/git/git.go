@@ -1075,28 +1075,35 @@ func (s *Service) Push(ctx context.Context, cwd string) error {
 	return nil
 }
 
-// ForcePush pushes the current branch over its upstream with --force-with-lease, which git refuses when the remote branch moved since this checkout last fetched it. Kaji fetches by itself, so --force-if-includes also refuses commits that were fetched but never part of the branch. A rejection becomes PUSH_REJECTED.
+// ForcePush replaces the branch of the same name on the remote with the current branch, never one of another name: a branch that tracks the base it started from would otherwise replace that base. Only a checked out pull request goes to the branch it came from. It uses --force-with-lease, which git refuses when the remote branch moved since this checkout last fetched it. Kaji fetches by itself, so --force-if-includes also refuses commits that were fetched but never part of this branch.
 func (s *Service) ForcePush(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	args := []string{"push", "--force-with-lease", "--force-if-includes"}
-	if branch, dest, tip := renamedPushTarget(mctx, cwd); dest != "" {
+	// The user's own push.default would decide otherwise: "upstream" pushes into the branch that is tracked, and "matching" pushes every branch.
+	args := []string{"-c", "push.default=current", "push", "--force-with-lease"}
+	branch, dest, tip := pullRequestPushTarget(mctx, cwd)
+	if dest != "" {
 		// git looks for the fetched commits in the reflog of the local branch named like the remote one, which is not the branch pushed here.
 		if !everInBranch(mctx, cwd, branch, tip) {
 			return &protocol.CheckoutError{Code: protocol.CheckoutErrPushRejected, Message: behindRemoteMessage}
 		}
-		args = []string{"push", "--force-with-lease=" + dest + ":" + tip}
+		_, err := s.runPush(mctx, cwd, "push", "--force-with-lease="+dest+":"+tip)
+		return pushFailure(err)
 	}
-	_, err := s.runPush(mctx, cwd, args...)
+	if upstream := strings.TrimSpace(runGitOut(mctx, cwd, "config", "--get", "branch."+branch+".merge")); upstream != "" && upstream != "refs/heads/"+branch {
+		// Push does the same: from here on the branch is compared with its own.
+		args = append(args, "-u")
+	}
+	_, err := s.runPush(mctx, cwd, append(args, "--force-if-includes")...)
 	if err != nil && strings.Contains(err.Error(), "unknown option `force-if-includes") {
 		// git before 2.30 has only the lease.
-		_, err = s.runPush(mctx, cwd, "push", "--force-with-lease")
+		_, err = s.runPush(mctx, cwd, args...)
 	}
 	return pushFailure(err)
 }
 
-// renamedPushTarget returns the current branch, the remote ref it is pushed to and the commit its upstream has that ref at, when git pushes it under another name: a checked out pull request (configurePullRequestRemotes), or any branch with push.default=upstream. dest is empty otherwise.
-func renamedPushTarget(ctx context.Context, cwd string) (branch, dest, tip string) {
+// pullRequestPushTarget returns the current branch and, for a checked out pull request whose branch has another name on its remote (configurePullRequestRemotes), the remote ref it is pushed to and the commit its upstream has that ref at. dest is empty otherwise.
+func pullRequestPushTarget(ctx context.Context, cwd string) (branch, dest, tip string) {
 	config := func(key string) string {
 		return strings.TrimSpace(runGitOut(ctx, cwd, "config", "--get", key))
 	}
@@ -1105,7 +1112,7 @@ func renamedPushTarget(ctx context.Context, cwd string) (branch, dest, tip strin
 	if branch == "" || upstream == "" || upstream == "refs/heads/"+branch {
 		return branch, "", ""
 	}
-	if mode := config("push.default"); mode != "upstream" && mode != "tracking" && config("remote."+config("branch."+branch+".pushRemote")+".push") != "HEAD:"+upstream {
+	if config("remote."+config("branch."+branch+".pushRemote")+".push") != "HEAD:"+upstream {
 		return branch, "", ""
 	}
 	tip, err := revParse(ctx, cwd, "@{upstream}")

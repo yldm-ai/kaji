@@ -24,3 +24,15 @@ func TestScriptsPaneMarksUnusedVariables(t *testing.T) {
 		t.Fatal("the mark stays after the user has set the variable")
 	}
 }
+
+// TestScriptsPaneKeepsTheVariablesInTheirCard gives the pane the width of a narrow side panel.
+func TestScriptsPaneKeepsTheVariablesInTheirCard(t *testing.T) {
+	s, _ := startTwoWorkspaces(t, func(cx *core.Scope, app *state.AppState) core.Node { return toolPane(cx, app, state.PaneScripts) })
+	s.WaitFor("id:ws-env-section", 3*time.Second)
+	s.Resize(300, 900)
+	s.Settle()
+	card, text := s.Find("id:ws-env-section").WindowFrame(), s.Find("id:ws-env-section >> text:/injected into/").WindowFrame()
+	if end := card.Origin.X + card.Size.Width; text.Origin.X+text.Size.Width > end {
+		t.Fatalf("the text ends at %v, outside its card, which ends at %v", text.Origin.X+text.Size.Width, end)
+	}
+}

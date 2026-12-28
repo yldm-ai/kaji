@@ -377,7 +377,7 @@ func (r *Runner) fail(ro *Rollout, why string, node *NodeState) error {
 	return r.save()
 }
 
-// roll offers the build to every node in one concurrent batch. A build failure still stops the rollout after all nodes in that batch have reported, so no host is left waiting behind an arbitrary batch boundary.
+// roll offers the build to the first node alone, then to every remaining node in one concurrent batch. A first-host failure stops the rollout before the build reaches the rest; later failures are collected after that batch reports.
 func (r *Runner) roll(ctx context.Context, build Build) error {
 	ro := r.state.Rollout
 	if err := r.save(); err != nil {
@@ -408,8 +408,30 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 	waiting := false
 	defer func() { r.ahead = nil }()
 	results := make([]Result, len(nodes))
+	if len(nodes) > 0 {
+		_, asked := before[nodes[0].ID()]
+		results[0] = nodes[0].Roll(ctx, build, !asked)
+	}
+	if ctx.Err() != nil {
+		for _, n := range nodes {
+			if old, ok := before[n.ID()]; ok {
+				ro.Nodes = append(ro.Nodes, old)
+			}
+		}
+		return errors.Join(ctx.Err(), r.save())
+	}
+	if len(nodes) > 0 && results[0].Outcome == Failed {
+		old := before[nodes[0].ID()]
+		r.ahead = nodes[1:]
+		now := NodeState{ID: nodes[0].ID(), Name: nodes[0].Name(), ServerID: serverIDOf(nodes[0]), Hostname: hostnameOf(nodes[0]), At: time.Now(), Result: results[0]}
+		if now.Result != old.Result {
+			r.Log("%s: %s", now.Name, Describe(now.Result))
+		}
+		ro.Nodes = append(ro.Nodes, now)
+		return r.fail(ro, now.Name+": "+now.Detail, &now)
+	}
 	var workers sync.WaitGroup
-	for j := range nodes {
+	for j := 1; j < len(nodes); j++ {
 		workers.Go(func() {
 			_, asked := before[nodes[j].ID()]
 			results[j] = nodes[j].Roll(ctx, build, !asked)

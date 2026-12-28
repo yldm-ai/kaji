@@ -112,7 +112,7 @@ func (s Source) check(ctx context.Context, commit string, buildDone <-chan struc
 
 // tested reports whether a file of the repository can matter to the tests of the backend and the CLI. The clone they run in lacks the others, so a test that needs one of those fails instead of missing a change of it.
 func tested(name string) bool {
-	if name == "apps/kaji/nsgo.yaml" {
+	if name == "apps/kaji/nsgo.yaml" || strings.HasPrefix(name, "apps/kaji/tools/") {
 		return true
 	}
 	for _, dir := range []string{".agents/", ".claude/", "apps/kaji/", "apps/site/", "docs/"} {
@@ -124,7 +124,7 @@ func tested(name string) bool {
 }
 
 // sparseTested matches tested so git checkout skips writing untested trees (the desktop app, docs, site and notes) only to delete them.
-const sparseTested = "/*\n!/*.md\n!/.agents/\n!/.claude/\n!/apps/kaji/\n/apps/kaji/nsgo.yaml\n!/apps/site/\n!/docs/\n"
+const sparseTested = "/*\n!/*.md\n!/.agents/\n!/.claude/\n!/apps/kaji/\n/apps/kaji/nsgo.yaml\n/apps/kaji/tools/\n!/apps/site/\n!/docs/\n"
 
 // testBinVersion tags the key of cached test programs so changing flags or key inputs invalidates old entries.
 const testBinVersion = "testbin-v1\x00-trimpath\x00-ldflags=-s -w\x00CGO_ENABLED=0\x00"
@@ -239,8 +239,8 @@ func (s Source) runTests(ctx context.Context, commit, tree, treeKey string, unte
 		return out, err
 	}
 
-	// The desktop app and its stage tool are tested in separate CI jobs and need private or desktop-only modules.
-	if _, err := run("work", "edit", "-dropuse=./apps/kaji", "-dropuse=./apps/kaji/tools/kaji-stage"); err != nil {
+	// The desktop app needs private modules, but kaji-stage remains in this workspace because this check is the release gate for it.
+	if _, err := run("work", "edit", "-dropuse=./apps/kaji"); err != nil {
 		return err
 	}
 	if _, err := run("mod", "edit", "-tool=github.com/nsgo-dev/nsgo/cmd/nsgo", "packages/daemon/go.mod"); err != nil {

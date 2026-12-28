@@ -323,6 +323,15 @@ func TestCheckReusesUnchangedTestBinaries(t *testing.T) {
 	}
 }
 
+func TestCheckIncludesKajiStage(t *testing.T) {
+	if !tested("apps/kaji/tools/kaji-stage/main.go") {
+		t.Fatal("kaji-stage is not included in the check inputs")
+	}
+	if !strings.Contains(sparseTested, "/apps/kaji/tools/") {
+		t.Fatal("kaji-stage is not included in the sparse checkout")
+	}
+}
+
 // A check that ran out of memory is no verdict about the commit. Here the test program is killed, and killed again when it is repeated alone.
 func TestKilledCheckRunsOnceMore(t *testing.T) {
 	origin, run := newOrigin(t)
