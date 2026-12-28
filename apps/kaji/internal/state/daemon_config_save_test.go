@@ -32,11 +32,13 @@ type fakeConfigDaemon struct {
 	keepAwakeSets chan configSaveReq
 	// asks are the request IDs of the ACP presets the client added and the primary bots it chose.
 	asks chan string
-	done chan struct{}
+	// suggests are the request IDs of the suggested replies the client asked for.
+	suggests chan string
+	done     chan struct{}
 }
 
 func newFakeConfigDaemon() *fakeConfigDaemon {
-	return &fakeConfigDaemon{toClient: make(chan []byte, 16), saves: make(chan configSaveReq, 16), reads: make(chan string, 16), keepAwakeSets: make(chan configSaveReq, 16), asks: make(chan string, 16), done: make(chan struct{})}
+	return &fakeConfigDaemon{toClient: make(chan []byte, 16), saves: make(chan configSaveReq, 16), reads: make(chan string, 16), keepAwakeSets: make(chan configSaveReq, 16), asks: make(chan string, 16), suggests: make(chan string, 16), done: make(chan struct{})}
 }
 
 func (d *fakeConfigDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
@@ -66,6 +68,9 @@ func (d *fakeConfigDaemon) Write(_ context.Context, _ websocket.MessageType, dat
 		}
 		if sm.Type == protocol.MsgACPCatalogAddReq || sm.Type == protocol.MsgBotSetPrimaryReq {
 			d.asks <- sm.RequestID
+		}
+		if sm.Type == protocol.MsgMetadataSuggestRepliesReq {
+			d.suggests <- sm.RequestID
 		}
 		if sm.Type == protocol.MsgDaemonConfigSetReq {
 			var cfg protocol.DaemonConfig

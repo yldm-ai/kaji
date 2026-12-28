@@ -3,6 +3,7 @@ package state
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -48,5 +49,40 @@ func TestATurnCutShortOffersToGoOn(t *testing.T) {
 				t.Errorf("offers %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestSuggestedRepliesWaitForTheSavedSwitch(t *testing.T) {
+	h := newConfigSaveHarness(t, protocol.DaemonConfig{})
+	s := h.s
+	s.ServerInfo = core.NewSignalFunc(s.Scope, protocol.ServerInfoPayload{Features: protocol.ServerFeatures{SuggestReplies: true}, Access: &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceWrite}}}, nil)
+	s.ConnStatus = core.NewSignal(s.Scope, "connected")
+	s.SelectedSessionID = core.NewSignal(s.Scope, "se-1")
+	s.Sessions = core.NewSignalFunc(s.Scope, []protocol.SessionSnapshot{{ID: "se-1", Status: protocol.SessionStatusIdle, LastSequence: 4}}, nil)
+	s.SuggestedReplies = newSuggestedRepliesState(s.Scope, s)
+	asked := func() bool {
+		select {
+		case <-h.daemon.suggests:
+			return true
+		case <-time.After(100 * time.Millisecond):
+			return false
+		}
+	}
+	s.UpdateDaemonConfig(func(c *protocol.DaemonConfig) { c.MetadataGeneration.SuggestReplies = true }, nil)
+	save := h.daemon.nextSave(t)
+	if asked() {
+		t.Fatal("the daemon was asked before it had the switch")
+	}
+	h.daemon.reply(save, save.cfg, "")
+	h.runPost(t)
+	if !asked() {
+		t.Fatal("the turn on screen was not asked about once the switch was saved")
+	}
+	s.UpdateDaemonConfig(func(c *protocol.DaemonConfig) { c.MetadataGeneration.Instructions = "Short titles" }, nil)
+	save = h.daemon.nextSave(t)
+	h.daemon.reply(save, save.cfg, "")
+	h.runPost(t)
+	if asked() {
+		t.Fatal("one turn was asked about twice")
 	}
 }

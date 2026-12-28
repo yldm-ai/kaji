@@ -35,7 +35,7 @@ func newSuggestedRepliesState(cx *core.Scope, s *AppState) *SuggestedRepliesStat
 	r.turn = core.NewMemo(cx, r.finishedTurn).Get
 	cx.Effect(func() {
 		turn, cl := r.turn(), s.Client()
-		if turn == "" || turn == r.asked || cl == nil {
+		if turn == "" || turn == r.asked || cl == nil || !r.kept() {
 			return
 		}
 		r.asked = turn
@@ -53,6 +53,15 @@ func newSuggestedRepliesState(cx *core.Scope, s *AppState) *SuggestedRepliesStat
 		}()
 	})
 	return r
+}
+
+// kept reports whether the host's daemon has the switch on (tracked). The app shows an edit before it is saved, and a daemon that is asked before the save arrives has nothing to suggest for that turn.
+func (r *SuggestedRepliesState) kept() bool {
+	cfg := r.app.DaemonConfig.Get()
+	if q := &r.app.cfgSave; q.busy {
+		cfg = q.confirmed
+	}
+	return cfg.MetadataGeneration.SuggestReplies
 }
 
 // Available reports whether the host suggests replies for this client when switched on (tracked).
