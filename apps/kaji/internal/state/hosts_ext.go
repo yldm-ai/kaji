@@ -287,6 +287,9 @@ func decodeSavedHosts(raw string) []HostEntry {
 	return hosts
 }
 
+// routedURL stands for the address of a host whose connection a dialer opens through another daemon.
+const routedURL = "ws://routed/ws"
+
 // resolveDialURL returns the WebSocket URL for a host, starting its SSH proxy when the host uses SSH.
 func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
 	if host.Transport != HostTransportSSH {
@@ -294,7 +297,7 @@ func (s *AppState) resolveDialURL(host HostEntry) (string, error) {
 			return "", errHostNeedsPairing
 		}
 		if host.Transport == protocol.SessionTransportVia {
-			return "ws://routed/ws", nil // hostDialer opens the connection
+			return routedURL, nil // hostDialer opens the connection
 		}
 		return host.dialURL()
 	}
@@ -707,6 +710,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				OnSessionDeleted: func(id string) {
 					pushed(func() { s.removeRemoteSession(host.ID, id) })
 				},
+				OnProjectUpdate: func(p protocol.Project) {
+					pushed(func() { s.upsertRemoteProject(host.ID, p) })
+				},
 				OnEvent: func(sm protocol.SessionMessage) {
 					if sm.Type == protocol.MsgHubHostsChanged {
 						var hosts []protocol.ConnectedHost
@@ -739,6 +745,12 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 			if lerr == nil {
 				sessions, lerr = cl.ListSessions(lctx, "", false)
 			}
+			// The host is used without its projects if they do not arrive.
+			var projects []protocol.Project
+			perr := lerr
+			if lerr == nil {
+				projects, perr = cl.ListProjects(lctx)
+			}
 			cancel()
 			if lerr == nil {
 				attempt = 0
@@ -747,6 +759,9 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <
 				post(func() {
 					s.setHostWorkspaces(host.ID, host, list)
 					s.setSavedRemoteHost(remote, list, sessions)
+					if perr == nil {
+						s.setRemoteProjects(host.ID, projects)
+					}
 					s.PhoneCopy.land(host.ID)
 					listed = true
 					for _, fn := range early {
@@ -890,6 +905,11 @@ func (s *AppState) NewWorkspaceOnHost(id string) {
 			return
 		}
 	}
+	s.StartOnHost(host)
+}
+
+// StartOnHost is NewWorkspaceOnHost for any computer the app can show (Computers).
+func (s *AppState) StartOnHost(host HostEntry) {
 	s.switchHost(host, func() bool {
 		if s.ActiveHostID.GetUntracked() != host.ID || s.ConnStatus.GetUntracked() != "connected" {
 			return false

@@ -179,6 +179,7 @@ func EqualHomeProject(a, b state.HomeProject) bool {
 		a.Draft == b.Draft &&
 		a.Branch == b.Branch &&
 		a.Owner == b.Owner &&
+		a.Host == b.Host &&
 		EqualTime(a.Latest, b.Latest) &&
 		EqualCheckoutStatusPtr(a.Checkout, b.Checkout)
 }

@@ -2056,6 +2056,9 @@ func (s *AppState) ProjectName(id string) string {
 	if id == "" {
 		return ""
 	}
+	if _, p, ok := s.elsewhere(id); ok {
+		return p.Name
+	}
 	if s.projectNames != nil {
 		return s.projectNames.Get()[id]
 	}

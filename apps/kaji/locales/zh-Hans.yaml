@@ -9720,6 +9720,8 @@ phComputersOnline:
   message: "{count} 台在线"
 phWorkHost:
   message: "在哪台运行"
+phOtherComputers:
+  message: "在其他电脑上"
 phWorkHostOnlyHere:
   message: "此项目不是 Git 仓库，只能在它所在的电脑上运行。"
 phHostsEmpty:
@@ -9728,8 +9730,6 @@ phHostsEmptyDetail:
   message: "添加一台运行 Kaji 的电脑，即可查看负载并分配工作。"
 phHostCurrent:
   message: "当前主机"
-phHostSwitch:
-  message: "切换到此主机"
 phHostStart:
   message: "在此开始会话"
 phHostLastMinute:

@@ -4,8 +4,10 @@ package hosts
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	mobileui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/navigation"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -140,6 +143,116 @@ func PhoneSendsToAChosenComputer(t *testing.T) {
 	if fixture.ReadState(app, st.Home.ConfigChosen) {
 		t.Error("the bot got the model picked for another computer")
 	}
+}
+
+// PhoneWorksInAProjectElsewhere starts a session from a phone in a project that only another computer has, with a file and from that project's branches, and opens it from the Spaces page.
+func PhoneWorksInAProjectElsewhere(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	t.Cleanup(cancel)
+	laptop, build, _, link := startShops(ctx, t, 5, 40)
+	remote := fixture.DialTestDaemon(t, build)
+	books := filepath.Join(t.TempDir(), "books")
+	if err := os.MkdirAll(books, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixture.RunGitT(t, books, "init", "--quiet", "-b", "main")
+	fixture.RunGitT(t, books, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--quiet", "--allow-empty", "-m", "Start")
+	fixture.RunGitT(t, books, "branch", "second-edition")
+	project, err := remote.CreateProject(ctx, protocol.CreateProjectRequest{Path: books})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: laptop.WSURL(), SkipFirstRun: true})
+		return mobileui.Root{App: st}
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
+	app.WaitUntil(20*time.Second, func() bool {
+		app.Advance(time.Second)
+		return app.Exists("id:tab-bar") && app.Enabled("id:compose-key")
+	})
+	home := fixture.ReadState(app, st.ActiveHostID.Get)
+
+	// The clone of the shop there is not listed, because the shop on this computer runs there too.
+	app.Press("id:compose-key")
+	app.WaitFor("id:home-project", 10*time.Second)
+	app.Type("id:home-dispatch-input", "Proofread")
+	app.Press("id:home-project")
+	row := "id:home-project-" + state.RemoteHostKey(link.ID, project.ID)
+	app.WaitFor(row+" >> text:Build Server", 20*time.Second)
+	projects, err := remote.ListProjects(ctx)
+	if err != nil || len(projects) != 2 {
+		t.Fatalf("the build server has %d projects, %v", len(projects), err)
+	}
+	for _, p := range projects {
+		if p.ID != project.ID && app.Exists("id:home-project-"+state.RemoteHostKey(link.ID, p.ID)) {
+			t.Errorf("%s is listed for the build server too", p.Name)
+		}
+	}
+	app.Settle()
+	app.Screenshot("project-elsewhere/projects")
+	app.Press(row)
+	app.WaitFor("id:compose-host >> text:Build Server", 5*time.Second)
+	if got := app.Find("id:home-dispatch-input").Text; got != "Proofread" {
+		t.Errorf("the text stayed behind: %q", got)
+	}
+	app.Press("id:home-branch")
+	app.WaitFor("id:home-worktree", 5*time.Second)
+	if !fixture.ReadState(app, st.Home.Worktree.Get) {
+		app.Press("id:home-worktree")
+	}
+	app.WaitFor("id:home-branch-item-second-edition", 10*time.Second)
+	app.Press("id:home-branch-item-second-edition")
+	notes := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(notes, []byte("Chapter one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	app.Post(func() { st.Home.AttachFile(notes) })
+	app.WaitUntil(20*time.Second, func() bool {
+		return fixture.ReadState(app, func() bool { return len(st.Home.Attachments()) == 1 && !st.Home.Uploading() })
+	})
+	app.Settle()
+	app.Screenshot("project-elsewhere/compose")
+	att := fixture.ReadState(app, st.Home.Attachments)[0]
+	if data, err := os.ReadFile(att.Path); err != nil || string(data) != "Chapter one" || !strings.HasPrefix(att.Path, project.Path) {
+		t.Errorf("the file is %q at %s, %v", data, att.Path, err)
+	}
+	app.WaitUntil(20*time.Second, func() bool { return app.Enabled("id:home-dispatch-send") })
+	app.Press("id:home-dispatch-send")
+	var made []protocol.Workspace
+	app.WaitUntil(30*time.Second, func() bool {
+		app.Advance(time.Second)
+		made, err = remote.ListWorkspaces(ctx, true)
+		return err == nil && len(made) == 1
+	})
+	if w := made[0]; w.ProjectID != project.ID || w.BaseBranch != "second-edition" {
+		t.Errorf("the workspace is of project %s, from %s", w.ProjectID, w.BaseBranch)
+	}
+	if fixture.ReadState(app, st.ActiveHostID.Get) != home {
+		t.Error("the phone moved to the other computer")
+	}
+
+	// It is on the Spaces page under its computer, and opens from there.
+	app.WaitUntil(20*time.Second, func() bool {
+		app.Advance(time.Second)
+		return !fixture.ReadState(app, navigation.Of(st.Shell).ComposeOpen.Get)
+	})
+	fixture.PressMobileTab(app, "tab-spaces")
+	space := "id:host-ws-row-" + link.ID + "-" + made[0].ID
+	app.WaitUntil(30*time.Second, func() bool { app.Advance(time.Second); return app.Exists(space) })
+	if !app.Exists("id:spaces-this-host") {
+		t.Error("the first computer has no name")
+	}
+	app.Settle()
+	app.Screenshot("project-elsewhere/spaces")
+	app.ScrollIntoView(space)
+	app.Press(space)
+	app.WaitUntil(30*time.Second, func() bool {
+		app.Advance(time.Second)
+		return fixture.ReadState(app, func() bool {
+			return st.ServerInfo.Get().ServerID == build.ServerID() && st.SelectedWorkspaceID.Get() == made[0].ID
+		})
+	})
 }
 
 // AutomaticPlacement starts a task from Home on a busy computer that is connected to an idle one: the task goes to the idle one, the app stays where it is and says where the task went. The Hosts cards tell the load and what holds each computer back, and the Daemon settings change its limits.

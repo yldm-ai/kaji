@@ -294,7 +294,10 @@ func (s *AppState) steerPrompt(sessionID, text, messageID string, fail func(erro
 
 // notifyPlaced says which host a task was placed on, with an action that opens it there.
 func (s *AppState) notifyPlaced(host protocol.PlacedHost, workspaceID string) {
-	s.pollRemoteHost(host.ID)
+	// A host with a background session has already said what started.
+	if h, ok := s.RemoteSessions.GetUntracked()[host.ID]; !ok || h.Hub {
+		s.pollRemoteHost(host.ID)
+	}
 	s.Toasts.Show(ui.ToastContent{
 		ID:       "home-placed",
 		Type:     ui.ToastSuccess,
