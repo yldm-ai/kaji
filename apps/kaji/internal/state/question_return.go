@@ -29,18 +29,30 @@ func (s *AppState) watchOpenAnswers(cx *core.Scope) {
 
 // noteOpenAnswer remembers question questionID while the user answers it, in words or with files, when a session of the active host asks it. A question on another host keeps its answer, as that host's sessions come and go with the connection.
 func (s *AppState) noteOpenAnswer(questionID string) {
-	if _, ok := s.openAnswers[questionID]; ok {
-		return
+	if _, ok := s.openAnswers[questionID]; !ok {
+		s.keepOpenAnswer(s.openAnswerOf(questionID))
 	}
+}
+
+// openAnswerOf is question questionID with the session of the active host that asks it, empty when none does.
+func (s *AppState) openAnswerOf(questionID string) openAnswer {
 	for _, a := range s.Sessions.GetUntracked() {
 		if i := asked(a, questionID); i >= 0 {
-			if s.openAnswers == nil {
-				s.openAnswers = map[string]openAnswer{}
-			}
-			s.openAnswers[questionID] = openAnswer{host: s.ActiveHostID.GetUntracked(), sessionID: a.ID, question: a.PendingQuestions[i]}
-			return
+			return openAnswer{host: s.ActiveHostID.GetUntracked(), sessionID: a.ID, question: a.PendingQuestions[i]}
 		}
 	}
+	return openAnswer{}
+}
+
+// keepOpenAnswer remembers that the user is answering o, unless it is empty.
+func (s *AppState) keepOpenAnswer(o openAnswer) {
+	if o.question.ID == "" {
+		return
+	}
+	if s.openAnswers == nil {
+		s.openAnswers = map[string]openAnswer{}
+	}
+	s.openAnswers[o.question.ID] = o
 }
 
 // asked is the place of question questionID among those a waits for, -1 when it does not ask it.
@@ -63,7 +75,7 @@ func (s *AppState) returnAnswers() {
 	}
 }
 
-// returnAnswer puts what was written and attached for a question that is gone into the session's message box when that is empty, else into the stash. It is never sent by itself.
+// returnAnswer brings back what was written and attached for a question that is gone.
 func (s *AppState) returnAnswer(o openAnswer) {
 	id := o.question.ID
 	e := ComposerDraftEntry{Text: s.QuestionAnswers.GetUntracked()[id].written(o.question)}
@@ -71,6 +83,11 @@ func (s *AppState) returnAnswer(o openAnswer) {
 		e.Attachments = append(e.Attachments, s.QuestionDrafts.GetUntracked()[id][QuestionAnswerKey(item)]...)
 	}
 	s.clearQuestionDraft(id)
+	s.bringBack(o, e)
+}
+
+// bringBack puts e, which was meant for question o, into the session's message box when that is empty, else into the stash. It is never sent by itself.
+func (s *AppState) bringBack(o openAnswer, e ComposerDraftEntry) {
 	if e.empty() {
 		return
 	}
