@@ -260,7 +260,7 @@ func (s *StudioState) Accept(item protocol.BotItem) {
 		return
 	}
 	item.Status = protocol.BotItemClosed
-	s.app.Bots.UpsertItem(item)
+	s.app.Bots.UpsertItem(item, nil)
 }
 
 // CommandSession sends a direct prompt or live steering instruction to any managed session without leaving Studio.

@@ -3,7 +3,9 @@
 package workspace
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -59,4 +61,29 @@ func TestTheBrowserTakesTheKeysOfABrowser(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestLocalPageFollowsItsScript starts a script again on another port, which its button names and opens.
+func TestLocalPageFollowsItsScript(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Orders", Cwd: "/work", CreatedAt: cx.WallTime()}})
+		s.SelectedWorkspaceID.Set("w")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneBrowser)
+		return BrowserPane(cx, s)
+	}, nsgotest.Size(900, 700), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Locale: "en", HasWebView: true}))
+	for _, port := range []int{3000, 3001} {
+		app.Post(func() {
+			s.WorkspaceScripts.Set([]protocol.ScriptStatus{{ScriptID: "dev", Name: "dev", Running: true, Port: port}})
+		})
+		app.Settle()
+		app.Find(fmt.Sprintf("text:dev :%d", port))
+	}
+	app.Press("text:dev :3001")
+	app.Settle()
+	if got := app.Find("id:browser-url-input").Text; !strings.Contains(got, ":3001") {
+		t.Errorf("the button for port 3001 opened %q", got)
+	}
 }

@@ -19,7 +19,7 @@ One daemon of a fleet is the control computer (`hub.Fleet.Control`). The others 
 
 ### When the control computer is gone
 
-Nothing that runs depends on it. A worker starts new work itself and says so in `placedBecause`, drops the last report and links to the other hosts directly. `kaji control promote` on any other computer moves the role, except on one with the [role `worker`](../feature/2026-12-27-hosts-have-a-role.md). The settings that belong to one computer do not move: the webhook, node credentials, cloud pools and `kaji rollout watch`. A node accepts credentials from the new control computer in place of those of the former issuer, which then issues no more and lets what it issued expire.
+Nothing that runs depends on it. A worker starts new work itself and says so in `placedBecause`, drops the last report and links to the other hosts directly. `kaji control promote` on any other computer moves the role, except on one with the [role `worker`](../feature/2026-12-27-hosts-have-a-role.md). The settings that belong to one computer do not move: the webhook, node credentials, cloud pools and `kaji rollout watch`. A former control computer therefore tells its own webhook once, with `control.moved`, which computer it is now, as soon as it hears of it. A receiver that only stops getting events looks like a quiet fleet: after a move, the old receiver got nothing more and nobody was told. A report of events that were 25 hours late most likely came from its file, which is not proven. A node accepts credentials from the new control computer in place of those of the former issuer, which then issues no more and lets what it issued expire.
 
 ### A standby
 
@@ -31,6 +31,8 @@ A user can name a standby (`placement.standby`). It promotes itself when it has 
 - **A list of hosts on the control computer only**: no merging of members. Workers could not find each other, or a new control computer, once it is gone. The list is small and rarely changes, so [every daemon keeps it](../feature/2026-12-26-joining-once-meshes-the-fleet.md).
 - **Let workers refuse new work while the control computer is away**: every placement would have one author. A restart of one computer would then stop all others.
 - **Route all traffic between hosts through the control computer**: workers would need no other link at all. Mirrors and moves carry whole repositories, which would cross its network twice.
+- **Pass the webhook on to the new control computer**: readers would notice nothing. The address is often one of the old computer itself (`127.0.0.1`), where the new one has another program or none.
+- **Have `kaji control follow` warn about a file that nobody feeds**: it needs no event. In the file, a quiet fleet and a receiver that was left behind look the same.
 - **A separate control program**: a clear border. It needs its own service, updates and storage on a computer that has a daemon with all of that already.
 
 ## Consequences
@@ -43,5 +45,7 @@ A user can name a standby (`placement.standby`). It promotes itself when it has 
 - A daemon of an earlier version never has the role and places work as before. While a fleet is updated, `control_center.enabled` gives the role to its computer as soon as that one has the new version, also when another took it a moment earlier.
 
 ## Verification
+
+`TestTheFormerControlComputerTellsItsReceiver` moves the role while the former control computer runs and while it is away.
 
 `packages/daemon/server/control_role_test.go` runs three hosts: work asked for on a worker that goes to a third host, to the control computer and back to the worker, repeated requests, the loss of the control computer, promotion, two promotions in a row, and the return of the former one. `TestAStandbyTakesOver` and `TestAStandbyOfTwoWaitsForAPerson` cover the standby, and `TestTheControlComputerReplacesAnotherIssuer` covers credentials.

@@ -885,7 +885,10 @@ func (c *controlCenter) hostsChanged() {
 	if c.closed {
 		return
 	}
-	c.enabled = c.on()
+	was := c.enabled
+	if c.enabled = c.on(); was && !c.enabled {
+		c.movedLocked()
+	}
 	var list []protocol.ConnectedHost
 	if c.enabled {
 		var err error
@@ -954,6 +957,12 @@ func (c *controlCenter) hostsChanged() {
 		c.saved = nil
 	}
 	c.rebuildHostServerIndexLocked()
+}
+
+// movedLocked tells the webhook of a computer that was the control computer that nothing more comes, and which one is it now. Whoever reads there would otherwise take the silence for a quiet fleet. Without a webhook, or when the setting was turned off here, nothing is sent.
+func (c *controlCenter) movedLocked() {
+	_, h, _ := c.d.controlLink()
+	c.sender.Emit(protocol.HookEvent{Type: protocol.HookControlMoved, HostName: c.local.name, Control: &protocol.PlacementControl{ServerID: c.d.conn.fleet.Control(), Name: h.Name, Online: h.Status == "online"}})
 }
 
 func offlineRank(h protocol.ConnectedHost) int {

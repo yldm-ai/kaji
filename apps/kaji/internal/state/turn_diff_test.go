@@ -3,6 +3,8 @@ package state
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -104,5 +106,44 @@ func TestPruneOldestKeepsNewest(t *testing.T) {
 		if v.At < 5 {
 			t.Fatalf("kept an old entry at %d", v.At)
 		}
+	}
+}
+
+// Whichever answer comes first, the live diff or the refresh, selects the first file, and later ones keep what the user selected.
+func TestTheFirstAnswerSelectsTheFirstFile(t *testing.T) {
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+		return core.View{}
+	})
+	files := []protocol.CheckoutDiffFile{{Path: "alpha.go"}, {Path: "beta.go"}}
+	show := func(files []protocol.CheckoutDiffFile) string {
+		app.Post(func() {
+			s.DiffReview.Show(protocol.CheckoutDiffRequest{Cwd: "/w"}, protocol.CheckoutDiffResponse{Files: files})
+		})
+		app.Settle()
+		return s.SelectedDiffPath.GetUntracked()
+	}
+	if got := show(nil); got != "" {
+		t.Errorf("without files %q is selected", got)
+	}
+	if got := show(files); got != "alpha.go" {
+		t.Errorf("the first answer selects %q", got)
+	}
+	app.Post(func() { s.SelectedDiffPath.Set("beta.go") })
+	if got := show(files); got != "beta.go" {
+		t.Errorf("an update selects %q", got)
+	}
+	if got := show(files[:1]); got != "alpha.go" {
+		t.Errorf("without the selected file %q is selected", got)
+	}
+	app.Post(func() { s.DiffReview.clear() })
+	if got := show(files[1:]); got != "beta.go" {
+		t.Errorf("another scope without the selected file selects %q", got)
+	}
+	// A file that is selected before its changes are there waits for them.
+	app.Post(func() { s.SelectedDiffPath.Set("gamma.go") })
+	if got := show(files); got != "gamma.go" {
+		t.Errorf("a file that has not come yet gives way to %q", got)
 	}
 }
