@@ -156,11 +156,16 @@ func TestQueuedWorkSurvivesARestartWithoutItsClient(t *testing.T) {
 	}
 }
 
-// The daemon of the chosen host is replaced while it makes the worktree. The work goes on there, without the client having to do anything.
+// The daemon of the chosen host is replaced while it makes the worktree. The work goes on there, without the client having to do anything, also when the daemon was gone before it had cleaned up.
 func TestPlacedWorkSurvivesARestartOfItsHost(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the hook is a shell script")
 	}
+	t.Run("cleaned up", func(t *testing.T) { restartHostOfPlacedWork(t, time.Minute) })
+	t.Run("cut off", func(t *testing.T) { restartHostOfPlacedWork(t, 0) })
+}
+
+func restartHostOfPlacedWork(t *testing.T, grace time.Duration) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	here, there, link := newPlacedHosts(t, ctx, 8)
@@ -183,6 +188,7 @@ func TestPlacedWorkSurvivesARestartOfItsHost(t *testing.T) {
 		done <- result{resp, err}
 	}()
 	waitFor(t, 20*time.Second, "the worktree to be made", func() bool { _, err := os.Stat(started); return err == nil })
+	there.creationService().grace = grace
 	there.Close()
 	if err := os.Remove(hook); err != nil {
 		t.Fatal(err)
