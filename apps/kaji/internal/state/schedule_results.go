@@ -128,7 +128,7 @@ func scheduleResultSections(days []ScheduleResultDay, sessions []protocol.Sessio
 	return out
 }
 
-// Opens reports whether the conversation of run can be shown (tracked). The app shows one in its workspace, which a run has not when its schedule only names a folder.
+// Opens reports whether the conversation of run can be shown (tracked). The app shows one in its workspace, which a run has not when its schedule only names a folder whose workspace the user archived.
 func (r *ScheduleResultsState) Opens(run protocol.ScheduleRun) bool {
 	return scheduleRunOpens(run, r.app.Sessions.Get(), r.app.Schedules.Get())
 }
