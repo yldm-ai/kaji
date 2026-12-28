@@ -197,6 +197,14 @@ func (a *api) input(w window, root id, v element, op string, args []string, o op
 		}
 		return post(ev, pos, kind == 2 || kind == 4 || kind == 26)
 	}
+	// A press comes after the pointer has arrived, as with a hand: controls that show or arm themselves under the pointer are ready then.
+	arrive := func() error {
+		if err := mouse(5, 0, p, 0); err != nil {
+			return err
+		}
+		time.Sleep(35 * time.Millisecond)
+		return nil
+	}
 	switch op {
 	case "move":
 		return mouse(5, 0, p, 0)
@@ -224,6 +232,9 @@ func (a *api) input(w window, root id, v element, op string, args []string, o op
 		default:
 			return fmt.Errorf("unknown button %q", o.button)
 		}
+		if err := arrive(); err != nil {
+			return err
+		}
 		for i := 1; i <= o.count; i++ {
 			if err := mouse(down, button, p, i); err != nil {
 				return err
@@ -242,6 +253,9 @@ func (a *api) input(w window, root id, v element, op string, args []string, o op
 		}
 		if o.duration < 0 || o.duration > 30*time.Second {
 			return errors.New("drag duration must be between 0 and 30s")
+		}
+		if err := arrive(); err != nil {
+			return err
 		}
 		if err := mouse(1, 0, p, 1); err != nil {
 			return err
