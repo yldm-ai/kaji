@@ -1021,7 +1021,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{
 										When: func() bool { return app.ActiveHostID.Get() == h.ID },
 										Then: func(cx *core.Scope) core.Node {
-											return motion.Badge{TextFunc: func() string {
+											return motion.State{TextFunc: func() string {
 												switch app.ConnStatus.Get() {
 												case "connected":
 													return locales.HostConnected(cx)
@@ -1171,7 +1171,7 @@ func providerStatusSlotWidth(cx *core.Scope) core.Points {
 	case "ja":
 		return 102
 	default:
-		return 92
+		return 100
 	}
 }
 
@@ -1312,6 +1312,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 									AlignSelf:      core.AlignStretch,
 									AlignItems:     core.AlignCenter,
 									JustifyContent: core.JustifyCenter,
+									TextAlign:      core.TextAlignRight,
 								}
 								detail := func() string {
 									p := item()
@@ -1326,7 +1327,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 								updateBadge := core.Show{
 									When: func() bool { return item().UpdateAvailable },
 									Then: func(cx *core.Scope) core.Node {
-										return motion.Badge{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
+										return motion.State{TextFunc: func() string { return locales.ProviderUpdateBadge(cx) }, Variant: ui.BadgeWarn}
 									},
 								}
 								installBtn := core.Show{
@@ -1379,14 +1380,14 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 										core.Show{
 											When: func() bool { return !item().Enabled },
 											Then: func(cx *core.Scope) core.Node {
-												return motion.Badge{
+												return motion.State{
 													TestID:   "provider-disabled-" + item().Provider,
 													TextFunc: func() string { return locales.ProviderDisabledBadge(cx) },
 													Style:    statusBadgeStyle,
 												}
 											},
 											Else: func(cx *core.Scope) core.Node {
-												return motion.Badge{
+												return motion.State{
 													TestID: "provider-status-" + p.Provider,
 													TextFunc: func() string {
 														return settingsdata.ProviderStatusBadge(cx, item())
