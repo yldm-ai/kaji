@@ -126,7 +126,14 @@ func phoneProjectPicker(cx *core.Scope, app *state.AppState, open *core.Signal[b
 		if !open.Get() {
 			return nil
 		}
-		return h.ProjectGroups(query.Get())
+		groups := h.ProjectGroups(query.Get())
+		// An order runs on this computer only.
+		if !w.practice() {
+			if more := h.ProjectsElsewhere(query.Get()); len(more) > 0 {
+				groups = append(groups, state.HomeProjectGroup{Key: state.ProjectsElsewhereKey, Items: more})
+			}
+		}
+		return groups
 	}, nil)
 	colors := phone.ColorsOf(cx)
 	title := func() string { return locales.ProjectsTitle(cx) }
@@ -204,6 +211,9 @@ func phoneProjectRow(cx *core.Scope, app *state.AppState, item func() state.Home
 	selected := func() bool { return picked() == id }
 	detail := func() string {
 		out := []string{companydata.ProjectPlace(item().Project.Path)}
+		if host := item().Host; host != "" {
+			out = []string{host}
+		}
 		if b := item().Branch; b != "" {
 			out = append(out, b)
 		}
@@ -229,6 +239,9 @@ func phoneProjectRow(cx *core.Scope, app *state.AppState, item func() state.Home
 				core.Show{When: selected, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 18, colors.AccentText) }},
 			}},
 		core.Dynamic(func(cx *core.Scope) core.Node {
+			if item().Host != "" {
+				return nil
+			}
 			icon, verb := lucide.Pin, locales.ActionPin(cx)
 			if item().Pinned {
 				icon, verb = lucide.PinOff, locales.ActionUnpin(cx)
@@ -293,6 +306,9 @@ func phoneBranchPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 // workHost names where the next task runs: the computer the user chose, the one whose project it is, or that the daemon chooses.
 func workHost(cx *core.Scope, app *state.AppState) string {
 	h := app.Home
+	if on, away := h.Elsewhere(); away {
+		return on.Name
+	}
 	if !h.Placed() {
 		return phone.HostName(app)
 	}
@@ -319,14 +335,19 @@ func phoneHostPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bool
 				phone.Hairline(cx, 50),
 			}
 		}, Else: func(cx *core.Scope) core.Node {
-			return phone.Pad(phone.Inset, phone.Label(func() string { return locales.PhWorkHostOnlyHere(cx) }, phone.TypeMeta, phone.ColorsOf(cx).Muted, 0))
+			return core.Show{When: func() bool { p := h.Project(); return p != nil && !p.IsGitRepo }, Then: func(cx *core.Scope) core.Node {
+				return phone.Pad(phone.Inset, phone.Label(func() string { return locales.PhWorkHostOnlyHere(cx) }, phone.TypeMeta, phone.ColorsOf(cx).Muted, 0))
+			}}
 		}},
 		core.Each(app.Nodes.List, func(n state.Node) string { return n.ID }, func(cx *core.Scope, item func() state.Node, _ func() int) core.Node {
 			away := func() bool { return item().Phase == state.NodeOffline || item().Phase == state.NodeFailed }
-			// A computer that takes no placed work runs what is started on it directly, which only works on the one the app is connected to.
+			// A computer that takes no placed work still runs what is started on it directly.
 			closed := func() bool {
-				p := item().Placement
-				return !here(item()) && (!h.CanPlace() || item().ServerID == "" || p != nil && (protocol.PlacementClosed(p.Reason) || p.Reason == state.NodeNotLinked))
+				n := item()
+				if here(n) || !h.PlacedOn(n.ServerID) {
+					return !h.CanSendTo(n.ServerID)
+				}
+				return n.Placement != nil && protocol.PlacementClosed(n.Placement.Reason)
 			}
 			return phone.ActionRow{TestID: "compose-host-" + item().ID, Icon: lucide.Server, Text: func() string { return item().Name }, Value: func() string {
 				switch p := item().Placement; {
@@ -335,8 +356,15 @@ func phoneHostPicker(cx *core.Scope, app *state.AppState, open *core.Signal[bool
 				case p != nil && p.Reason != "":
 					return hostview.PlacementWords(cx, *p)
 				}
+				// Work that cannot be passed on goes to a project of that computer.
+				if n := item(); !h.PlacedOn(n.ServerID) {
+					return app.ProjectName(h.ProjectOn(n.ServerID, h.Project()))
+				}
 				return ""
 			}, Checked: func() bool {
+				if on, away := h.Elsewhere(); away {
+					return on.ServerID == item().ServerID
+				}
 				if here(item()) && !h.Placed() {
 					return true
 				}

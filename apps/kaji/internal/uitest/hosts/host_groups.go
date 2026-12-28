@@ -111,12 +111,15 @@ func HostGroupsPhone(t *testing.T) {
 	app.Settle()
 	app.Screenshot("host-groups/phone")
 
+	active := fixture.ReadState(app, st.ActiveHostID.GetUntracked)
 	app.Press("id:sidebar-host-toggle-build")
 	app.WaitForGone("id:host-ws-row-build-"+ids[0], 3*time.Second)
 	app.Press("id:sidebar-host-new-build")
 	app.WaitFor("id:compose", 15*time.Second)
-	if host := fixture.ReadState(app, st.ActiveHostID.GetUntracked); host != "build" {
-		t.Fatalf("the session starts on %q", host)
+	// The page sends to that computer, and the app stays with the one it is connected to.
+	app.WaitFor("id:compose-host >> text:Build Server", 15*time.Second)
+	if host := fixture.ReadState(app, st.ActiveHostID.GetUntracked); host != active {
+		t.Fatalf("the app went from %q to %q", active, host)
 	}
 }
 

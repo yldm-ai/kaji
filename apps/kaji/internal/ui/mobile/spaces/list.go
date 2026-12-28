@@ -393,6 +393,7 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 	// A finger, a phone's keyboard or a narrow desktop window holds the list still as the sidebar does.
 	cx.Cleanup(func() { sh.FreezeSidebar(state.FreezePointer|state.FreezeFocus|state.FreezeTouch, false) })
 	hand := phone.NewListHold(cx, func(held bool) { sh.FreezeSidebar(state.FreezeTouch, held) })
+	others := func() bool { return !app.ShowArchived.Get() && len(app.FleetHosts(app.SidebarFilter.Get())) > 0 }
 	isEmpty := func() bool {
 		return !slices.ContainsFunc(sections.Get(), func(sec state.SidebarSection) bool { return len(sec.Workspaces) > 0 })
 	}
@@ -414,7 +415,8 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 			core.Show{When: listFocused.Get, Then: func(cx *core.Scope) core.Node {
 				return shortcuts.ListBindings(app, state.ListSidebar, func(id string) { sh.RunSidebarKey(id) })
 			}},
-			core.Show{When: isEmpty, Then: func(cx *core.Scope) core.Node { return phoneEmpty(cx, app) }, Else: func(cx *core.Scope) core.Node {
+			core.Show{When: others, Then: func(cx *core.Scope) core.Node { return phoneThisHost(cx, app) }},
+			core.Show{When: func() bool { return isEmpty() && !others() }, Then: func(cx *core.Scope) core.Node { return phoneEmpty(cx, app) }, Else: func(cx *core.Scope) core.Node {
 				// A section is built for its view: the archive starts no sessions, and only a nested list indents its rows.
 				key := func(sec state.SidebarSection) sectionKey {
 					return sectionKey{sec.Key, app.ShowArchived.Get(), sec.Depth != nil}
@@ -866,6 +868,39 @@ func phoneOtherHosts(cx *core.Scope, app *state.AppState, onDismiss func()) core
 	}}
 }
 
+// phoneThisHost names the computer whose workspaces come first, above those of the others.
+func phoneThisHost(cx *core.Scope, app *state.AppState) core.Node {
+	colors := phone.ColorsOf(cx)
+	name := func() string { return phone.HostName(app) }
+	color := func() string {
+		for _, h := range app.Hosts.Get() {
+			if h.ID == app.ActiveHostID.Get() {
+				return h.Color
+			}
+		}
+		return ""
+	}
+	return core.View{TestID: "spaces-this-host", Role: core.RoleHeader, LabelFunc: name, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phoneHeadHeight), Margin: core.Edges{Top: 6}, Padding: core.Symmetric(0, phone.Inset)}, Children: []core.Node{
+		phoneHostTile(name, color),
+		phone.Label(name, phone.TypeName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
+	}}
+}
+
+// phoneHostTile is a computer's icon on its color, which its name decides unless the user did.
+func phoneHostTile(name, color func() string) core.Node {
+	return core.View{
+		Style: core.Style{Width: core.Pt(phoneTile), Height: core.Pt(phoneTile), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}.Merge(phone.Rounded(7)),
+		StyleFunc: func() core.Style {
+			c := color()
+			if c == "" {
+				c = theme.DeriveIdentityName(name())
+			}
+			return core.Style{Background: theme.IdentityFill(c)}
+		},
+		Children: []core.Node{theme.Icon(lucide.Server, 16, func() core.Color { return core.RGB(0xFFFFFF) })},
+	}
+}
+
 // phoneHostHead is the header of another computer's group, as phoneHead is of a project's.
 func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGroup) core.Node {
 	colors := phone.ColorsOf(cx)
@@ -885,17 +920,7 @@ func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGr
 				return style
 			},
 			Children: []core.Node{
-				core.View{
-					Style: core.Style{Width: core.Pt(phoneTile), Height: core.Pt(phoneTile), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}.Merge(phone.Rounded(7)),
-					StyleFunc: func() core.Style {
-						color := item().Color
-						if color == "" {
-							color = theme.DeriveIdentityName(name())
-						}
-						return core.Style{Background: theme.IdentityFill(color)}
-					},
-					Children: []core.Node{theme.Icon(lucide.Server, 16, func() core.Color { return core.RGB(0xFFFFFF) })},
-				},
+				phoneHostTile(name, func() string { return item().Color }),
 				phone.Label(name, phone.TypeName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
 				core.Show{When: func() bool { return !empty() }, Then: func(cx *core.Scope) core.Node {
 					return core.Group{
@@ -907,7 +932,7 @@ func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGr
 				}},
 			},
 		},
-		phone.IconButton{TestID: "sidebar-host-new-" + id, Icon: lucide.Plus, Label: func() string { return locales.PhWorkNewSession(cx) + ", " + name() }, Tint: colors.Muted, Disabled: func() bool { return item().Offline }, OnPress: func() { app.NewWorkspaceOnHost(id) }},
+		phone.IconButton{TestID: "sidebar-host-new-" + id, Icon: lucide.Plus, Label: func() string { return locales.PhWorkNewSession(cx) + ", " + name() }, Tint: colors.Muted, Disabled: func() bool { return item().Offline }, OnPress: func() { app.StartWorkOn(id) }},
 	}}
 }
 

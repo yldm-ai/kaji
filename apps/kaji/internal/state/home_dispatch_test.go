@@ -1,6 +1,7 @@
 package state
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -390,5 +391,58 @@ func TestHomeSendsATaskToAChosenComputer(t *testing.T) {
 	h.SetAutomatic(true)
 	if !h.Placed() || h.Target() != "" {
 		t.Errorf("an automatic task goes to %q", h.Target())
+	}
+}
+
+// The projects of other computers are offered where this one has no clone, each repository once, and a computer that no task can be passed on to is still chosen with a project of its own.
+func TestHomeProjectsOfOtherComputers(t *testing.T) {
+	h := dispatchHome(t, mapBackend{})
+	s := h.app
+	now := time.Now()
+	remote := func(id string, status RemoteHostStatus, projects ...protocol.Project) RemoteHost {
+		return RemoteHost{ID: id, Name: id, ServerID: "kaji-" + id, Hub: true, Status: status, Projects: projects}
+	}
+	books := protocol.Project{ID: "p1", Name: "Books", Path: "/srv/books", IsGitRepo: true, RemoteURL: "https://github.com/me/books.git"}
+	studio := remote("studio", RemoteOnline, protocol.Project{ID: "p1", Name: "Atlas", Path: "/srv/atlas", RemoteURL: "git@github.com:me/atlas.git"}, books, protocol.Project{ID: "p9", Name: "Notes", Path: "/srv/notes"})
+	studio.Workspaces = []protocol.Workspace{{ID: "w", ProjectID: "p9", UpdatedAt: now}}
+	studio.Projects[1].ID = "p2"
+	build := remote("build", RemoteOnline, books)
+	build.Workspaces = []protocol.Workspace{{ID: "w", ProjectID: "p1", UpdatedAt: now.Add(-time.Hour)}}
+	s.RemoteSessions.Set(map[string]RemoteHost{"studio": studio, "build": build, "attic": remote("attic", RemoteOffline, protocol.Project{ID: "x", Name: "Lost"})})
+	s.ServerInfo.Set(protocol.ServerInfoPayload{ServerID: "kaji-laptop"})
+	s.Projects.Set([]protocol.Project{{ID: "a", Name: "Atlas", Path: "/a", IsGitRepo: true, RemoteURL: "https://github.com/me/atlas"}})
+
+	list := func(query string) (keys []string) {
+		for _, p := range h.ProjectsElsewhere(query) {
+			keys = append(keys, p.Host+"/"+p.Project.Name)
+		}
+		return keys
+	}
+	if got := list(""); !slices.Equal(got, []string{"studio/Notes", "build/Books"}) {
+		t.Errorf("projects elsewhere = %v", got)
+	}
+	if got := list("build boo"); !slices.Equal(got, []string{"build/Books"}) {
+		t.Errorf("found %v", got)
+	}
+
+	h.SetProject("a")
+	h.SetDraft("Say hello")
+	h.SendTo("kaji-studio")
+	if p := h.Project(); p.Path != "/srv/atlas" || h.Draft() != "Say hello" {
+		t.Errorf("the task goes to %+v with the text %q", p, h.Draft())
+	}
+	if on, ok := h.Elsewhere(); !ok || on.ID != "studio" || h.Placed() {
+		t.Errorf("it runs on %q, placed %v", on.ID, h.Placed())
+	}
+	r, ok := h.takeDispatch()
+	if !ok || r.ProjectID != RemoteHostKey("studio", "p1") || r.ProjectName != "Atlas" || r.Automatic {
+		t.Errorf("dispatch = %+v, %v", r, ok)
+	}
+	h.SendTo("kaji-laptop")
+	if p := h.Project(); p == nil || p.ID != "a" {
+		t.Errorf("back on this computer the project is %+v", p)
+	}
+	if h.CanSendTo("kaji-attic") || h.CanSendTo("") {
+		t.Error("work can go to a computer that does not answer")
 	}
 }

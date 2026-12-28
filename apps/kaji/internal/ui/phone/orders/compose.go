@@ -425,18 +425,7 @@ func (w *WorkCompose) setProject(id string) {
 		w.aim(to, id)
 		return
 	}
-	text := h.Draft()
-	move := text != "" && len(h.Attachments()) == 0 && !h.Uploading()
-	from := h.Project()
-	h.SetProject(id)
-	if move && h.Draft() == "" {
-		h.SetDraft(text)
-		if from != nil && from.ID != id {
-			h.SetProject(from.ID)
-			h.SetDraft("")
-			h.SetProject(id)
-		}
-	}
+	h.MoveTo(id)
 }
 
 // choose has the work go to t. The text on the page stays, and one that waited for t takes the place it came from.

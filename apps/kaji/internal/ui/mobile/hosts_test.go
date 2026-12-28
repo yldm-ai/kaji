@@ -99,12 +99,12 @@ func TestHostPageOfRemovedHost(t *testing.T) {
 	})
 	app.Post(func() { navigation.Of(s.Shell).OpenPhoneDetail(navigation.PhoneHost, "a") })
 	app.Settle()
-	if !app.Exists("id:host-switch") || !app.Exists("id:host-settings") {
-		t.Fatal("the page of another paired computer does not offer to go to it")
+	if !app.Exists("id:host-settings") {
+		t.Fatal("the page of another paired computer does not lead to its settings")
 	}
 	app.Post(func() { s.Hosts.Set(nil) })
 	app.Settle()
-	if !app.Exists("id:host-gone") || app.Exists("id:host-switch") || app.Exists("id:host-settings") {
+	if !app.Exists("id:host-gone") || app.Exists("id:host-start") || app.Exists("id:host-settings") {
 		t.Fatal("the page does not say that its computer is gone")
 	}
 	if !app.Exists("id:host-page >> text:studio") {

@@ -9965,6 +9965,8 @@ phComputersOnline:
   message: "{count} online"
 phWorkHost:
   message: "Runs on"
+phOtherComputers:
+  message: "On other computers"
 phWorkHostOnlyHere:
   message: "This project has no Git repository, so its sessions run on the computer it is on."
 phHostsEmpty:
@@ -9973,8 +9975,6 @@ phHostsEmptyDetail:
   message: "Add a computer that runs Kaji to see its load and give it work."
 phHostCurrent:
   message: "Current host"
-phHostSwitch:
-  message: "Switch to this host"
 phHostStart:
   message: "Start a session here"
 phHostLastMinute:
