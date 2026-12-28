@@ -25,6 +25,7 @@ var settingsTell = map[string]bool{
 	"settings-remote-desktop-switch":       true,
 	"settings-session-computer-use-switch": true,
 	"settings-live-approvals":              true,
+	"settings-keep-conversations":          true,
 	"settings-notify-in-background":        true,
 }
 

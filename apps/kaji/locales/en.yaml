@@ -1065,6 +1065,11 @@ settingsStartHidden:
   message: "Start without a window at login"
 settingsPrivacy:
   message: "Privacy"
+settingsKeepConversations:
+  message: "Keep conversations on this device"
+  description: "Switch of the phone and tablet app."
+settingsKeepConversationsDetail:
+  message: "You can read the last messages while a computer is offline. Turning this off deletes them."
 settingsCrashReports:
   message: "Send crash reports"
 settingsCrashReportsDetail:
@@ -4736,6 +4741,9 @@ editorOfflineCopy:
   message: "Offline copy from {time}"
 fileOfflineUnavailable:
   message: "{path} has no offline copy yet. Open it once while the host is connected."
+threadNotKept:
+  message: "This conversation is not on this device yet. Open it once while the computer is online."
+  description: "Shown in place of the messages of a conversation while its computer does not answer."
 explorerNewFolder:
   message: New folder
 explorerDuplicate:
