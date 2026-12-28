@@ -121,6 +121,9 @@ func (s *AppState) openTimeline(sessionID string) {
 	t.opened[sessionID] = true
 	_, hasWindow := t.windows[sessionID]
 	t.mu.Unlock()
+	if !hasWindow {
+		s.PhoneCopy.showChat(sessionID)
+	}
 	cl := s.Client()
 	if cl == nil {
 		// restoreTimelineSync loads it once the host connects.
@@ -424,9 +427,10 @@ func (s *AppState) installTimelineTail(cl *client.Client, sessionID string, resp
 	t.mu.Lock()
 	prev := t.windows[sessionID]
 	t.mu.Unlock()
-	// Without a window the held rows can only be live rows that arrived while the tail was in flight (the subscription attaches first), so they are as current as the page.
+	// Without a window the held rows can only be live rows that arrived while the tail was in flight (the subscription attaches first), so they are as current as the page, once those of a copy are gone.
+	held := s.PhoneCopy.chatLanded(sessionID, sig.GetUntracked())
 	if prev == nil || prev.epoch == resp.Epoch {
-		rows = keepLiveTimelineRows(rows, sig.GetUntracked(), resp.Epoch, end)
+		rows = keepLiveTimelineRows(rows, held, resp.Epoch, end)
 	}
 	sig.Set(rows)
 	w := &timelineWindow{epoch: resp.Epoch, endSeq: end}
@@ -879,6 +883,16 @@ func (t *timelineSync) forget(host string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delete(t.elsewhere, host)
+}
+
+// window is the range session sessionID's chat holds, ok false while its history was not read.
+func (t *timelineSync) window(sessionID string) (w timelineWindow, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if held := t.windows[sessionID]; held != nil {
+		return *held, true
+	}
+	return timelineWindow{}, false
 }
 
 func (t *timelineSync) openedIDs() []string {

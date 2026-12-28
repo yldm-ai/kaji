@@ -1024,6 +1024,10 @@ settingsStartHidden:
   message: "登录时启动后不打开窗口"
 settingsPrivacy:
   message: "隐私"
+settingsKeepConversations:
+  message: "在此设备上保留对话"
+settingsKeepConversationsDetail:
+  message: "电脑离线时仍可阅读最近的消息。关闭后会立即删除。"
 settingsCrashReports:
   message: "发送崩溃报告"
 settingsCrashReportsDetail:
@@ -4601,6 +4605,8 @@ editorOfflineCopy:
   message: "离线副本，获取于 {time}"
 fileOfflineUnavailable:
   message: "{path} 还没有离线副本。请在主机连接时打开一次。"
+threadNotKept:
+  message: "此设备上还没有这个对话。请在电脑在线时打开一次。"
 explorerNewFolder:
   message: 新建文件夹
 explorerDuplicate:
@@ -5751,6 +5757,8 @@ sessionArchivedToast:
   message: "已归档 {title}"
 sessionNothingToArchive:
   message: 没有可归档的会话
+handOrder:
+  message: "调整“{name}”的顺序"
 queueOrder:
   message: 调整消息顺序
 queueFirst:

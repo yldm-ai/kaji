@@ -31,7 +31,7 @@ type rolloutFlags struct {
 	soak                    time.Duration
 	replacePinned           bool
 	version, sha256, commit string
-	retry                   bool
+	retry, watch            bool
 }
 
 // NewRolloutCmd builds what is merged on this computer and rolls it in on all hosts.
@@ -40,7 +40,7 @@ func NewRolloutCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rollout",
 		Short: "Build every merge here and roll it in on this computer and all SSH hosts",
-		Long:  "Follow a branch of the Kaji repository without CI. As merges land (or after an optional --quiet-period), the kaji CLI is built on this computer for the platforms that this computer and the hosts have, or those of rollout.platforms or --platforms. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket, from which the hosts download it; otherwise they receive it over SSH. The targets github and release make it the next release of Kaji, such as v0.2.0.171, when the tests of the backend and the CLI pass: the hosts receive it over SSH, and once a host runs it and none failed, it is uploaded as the latest release in the background, together with the platforms no host has, which holds back neither the hosts nor the next build. Every other daemon updates itself to a signed one. release needs the key for that in NSGO_UPDATES_KEY; github also publishes without it. A repository set as rollout.github.repo gets development builds as prereleases instead, from which the hosts download them. The build goes to this computer's daemon and, one after the other, to each host added over SSH, where the daemon checks it, replaces itself by it, and goes back when it does not work. The first host that fails stops the rollout. It needs git, Go and access to the repository. The desktop apps are not built.",
+		Long:  "Follow a branch of the Kaji repository without CI. As merges land (or after an optional --quiet-period), the kaji CLI is built on this computer for the platforms that this computer and the hosts have, or those of rollout.platforms or --platforms. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket, from which the hosts download it; otherwise they receive it over SSH. The targets github and release make it the next release of Kaji, such as v0.2.0.171, when the tests of the backend and the CLI pass: the hosts receive it over SSH, and once a host runs it and none failed, it is uploaded as the latest release in the background, together with the platforms no host has, which holds back neither the hosts nor the next build. Every other daemon updates itself to a signed one. release needs the key for that in NSGO_UPDATES_KEY; github also publishes without it. A repository set as rollout.github.repo gets development builds as prereleases instead, from which the hosts download them. The build goes to this computer's daemon and then to the hosts added over SSH, where the daemon checks it, replaces itself by it, and goes back when it does not work. Until it stayed healthy on one computer, only one at a time gets it, and a failure stops the rollout; then the others get it at the same time. It needs git, Go and access to the repository. The desktop apps are not built.",
 	}
 	cmd.PersistentFlags().StringVar(&f.dir, "dir", "", "Where the source, the builds and the state are kept (default: rollouts in the Kaji home)")
 	build := func(c *cobra.Command) *cobra.Command {
@@ -142,7 +142,7 @@ func NewRolloutCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		fmt.Println(rollout.FormatResult(rollout.Apply(cmd.Context(), rollout.ApplyOptions{Home: cmdutil.FlagHome, Binary: exe, Version: f.version, SHA256: f.sha256, Commit: f.commit, Soak: f.soak, ReplacePinned: f.replacePinned, Retry: f.retry})))
+		fmt.Println(rollout.FormatResult(rollout.Apply(cmd.Context(), rollout.ApplyOptions{Home: cmdutil.FlagHome, Binary: exe, Version: f.version, SHA256: f.sha256, Commit: f.commit, Soak: f.soak, ReplacePinned: f.replacePinned, Retry: f.retry, Watch: f.watch})))
 		return nil
 	}}
 	apply.Flags().StringVar(&f.version, "build-version", "", "")
@@ -151,6 +151,7 @@ func NewRolloutCmd() *cobra.Command {
 	apply.Flags().DurationVar(&f.soak, "soak", 30*time.Second, "")
 	apply.Flags().BoolVar(&f.replacePinned, "replace-pinned", false, "")
 	apply.Flags().BoolVar(&f.retry, "retry", false, "")
+	apply.Flags().BoolVar(&f.watch, "watch", false, "")
 
 	cloudNodes := &cobra.Command{Use: rollout.CloudNodesCommand, Short: "Print the cloud nodes of this computer and their keys, for a watch on another one", Hidden: true, Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
 		if err := refuseRemoteHost("kaji rollout " + rollout.CloudNodesCommand); err != nil {

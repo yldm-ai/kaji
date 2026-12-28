@@ -52,17 +52,22 @@ func ReadModel(path string) ([]byte, error) {
 
 // ReadModelChunk reads up to limit bytes of a GLB model starting at offset, rejecting files exceeding protocol.MaxKilnModelBytes.
 func ReadModelChunk(path string, offset int64, limit int) (data []byte, totalSize int64, eof bool, err error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	defer file.Close()
+	return ReadChunkOf(file, offset, limit)
+}
+
+// ReadChunkOf is ReadModelChunk for a model that is open already.
+func ReadChunkOf(file *os.File, offset int64, limit int) (data []byte, totalSize int64, eof bool, err error) {
 	if offset < 0 {
 		return nil, 0, false, ErrInput
 	}
 	if limit <= 0 || limit > protocol.DefaultKilnModelChunkBytes {
 		limit = protocol.DefaultKilnModelChunkBytes
 	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, 0, false, err
-	}
-	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
 		return nil, 0, false, err

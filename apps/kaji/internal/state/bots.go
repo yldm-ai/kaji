@@ -74,6 +74,8 @@ type BotsState struct {
 	LookAroundBotIDs *core.Signal[[]string]
 	UpkeepBusy       *core.Signal[bool]
 	WorkerBusy       *core.Signal[bool]
+	// Ordering is set while a new order by hand is on its way to the host.
+	Ordering *core.Signal[bool]
 
 	// refreshSeq and detailsSeq number the Refresh and LoadBotDetails loads, so a slow older load never lands over a newer one: its lists were read before the change that started the newer load, such as a deleted item, and would bring that back.
 	refreshSeq atomic.Uint64
@@ -227,6 +229,7 @@ func newBotsState(cx *core.Scope, app *AppState) *BotsState {
 		LookAroundBotIDs:     core.NewSignalFunc(cx, []string(nil), nil),
 		UpkeepBusy:           core.NewSignal(cx, false),
 		WorkerBusy:           core.NewSignal(cx, false),
+		Ordering:             core.NewSignal(cx, false),
 	}
 }
 
@@ -246,31 +249,15 @@ func (b *BotsState) PrimaryBot() *protocol.Bot {
 	return nil
 }
 
-// SortedBots returns all bots with the primary bot pinned first, the rest in creation order (tracked). The daemon lists bots most recently updated first and live events keep positions, so without a stable order a row would jump whenever its bot is paused, renamed or scanned.
+// SortedBots returns all bots in the order the user gave them by hand, without one the primary bot first and the rest in creation order (tracked). The daemon lists bots most recently updated first and live events keep positions, so without a stable order a row would jump whenever its bot is paused, renamed or scanned.
 func (b *BotsState) SortedBots() []protocol.Bot {
 	list := b.Bots.Get()
 	if len(list) <= 1 {
 		return list
 	}
 	list = slices.Clone(list)
-	slices.SortStableFunc(list, func(x, y protocol.Bot) int {
-		if c := x.CreatedAt.Compare(y.CreatedAt); c != 0 {
-			return c
-		}
-		return strings.Compare(x.ID, y.ID)
-	})
-	out := make([]protocol.Bot, 0, len(list))
-	for _, bot := range list {
-		if bot.IsPrimary {
-			out = append(out, bot)
-		}
-	}
-	for _, bot := range list {
-		if !bot.IsPrimary {
-			out = append(out, bot)
-		}
-	}
-	return out
+	protocol.SortBots(list)
+	return list
 }
 
 // SelectedBot returns the currently selected bot, or nil (tracked).

@@ -110,6 +110,19 @@ func TestRolloutAppliesABuild(t *testing.T) {
 	crashing.Retry, crashing.Soak = true, time.Second
 	expect(crashing, rollout.Rolled, "0.4.0.0", "")
 
+	// Whoever watched the build before was stopped, so it is watched to its end, although it runs already.
+	resumed := crashing
+	resumed.Retry, resumed.Watch = false, true
+	expect(resumed, rollout.Current, "0.4.0.0", "")
+	resumed.Soak = 30 * time.Second
+	_, running := connectTo(t, ctx, home)
+	crash := time.AfterFunc(3*time.Second, func() { _ = syscall.Kill(running.PID, syscall.SIGKILL) })
+	defer crash.Stop()
+	if got := rollout.Apply(ctx, resumed); got.Outcome != rollout.Failed || got.Version != "0.2.0.0" || !strings.Contains(got.Detail, "went back") {
+		t.Fatalf("a running build that crashes: %+v", got)
+	}
+	expect(crashing, rollout.Rolled, "0.4.0.0", "")
+
 	// A daemon that hangs does not crash, so Apply ends it.
 	hanging := options(release("0.5.0.0"), "0.5.0.0")
 	hanging.Soak = 2 * time.Second

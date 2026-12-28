@@ -159,6 +159,7 @@ type BootOptions struct {
 	SkipFirstRun      bool             // never open onboarding or the what's-new sheet (tests and secondary windows)
 	Tailnet           *tailnet.Node    // a secondary window shares the first window's node: two nodes cannot run on one saved identity
 	CacheViewedFiles  bool             // keep viewed files for offline reading on a desktop build too; phones always do
+	ConversationsDir  string           // where a desktop build keeps the lists and the last messages of each computer too, "" for nowhere (PhoneCopyState)
 	Cloudflare        *CloudflareLogin // a secondary window shares the first window's, so signing out in one signs out in all
 	CloudflareHTTP    *http.Client     // sends the requests to Cloudflare, for tests that answer them in the process
 	// OpenCallSound stands in for the microphone and the speakers of voice calls, for tests on a platform, where nsgotest opens the real ones.
@@ -365,6 +366,8 @@ type AppState struct {
 	Shares *ShareInState
 	// ViewedFiles keeps files opened on a phone for reading while the host is unreachable (file_cache.go).
 	ViewedFiles *FileCacheState
+	// PhoneCopy keeps the lists and the last messages of each computer on a phone for the time it is unreachable (phone_copy.go).
+	PhoneCopy *PhoneCopyState
 	// GitRecovery hands failed commits, rejected pushes and conflicts to a session (see git_recovery.go).
 	GitRecovery *GitRecoveryState
 	// Ship holds the Ship primary action's runs and the dialogs it opens (see ship.go and ship_run.go).
@@ -1025,6 +1028,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Outbox = newOutboxState(cx, s)
 	s.Shares = newShareInState(cx, s)
 	s.ViewedFiles = newFileCacheState(cx, s, opts.CacheViewedFiles || mobile.IsAvailable(cx))
+	s.PhoneCopy = newPhoneCopyState(cx, s, opts.ConversationsDir)
 	s.DiffReview = newDiffReviewState(cx, s)
 	s.ReviewNotes = newReviewNotesState(cx, s)
 	s.Documents = newDocumentPlaces(cx, s)
@@ -1165,6 +1169,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 			s.Hosts.Set(append([]HostEntry{host}, hosts[1:]...))
 			go s.ConnectHost(host)
 		}
+		s.PhoneCopy.start(cx)
 		// The other computers are looked for whether or not this one answers.
 		s.SyncBackgroundHosts()
 	} else {
@@ -1454,7 +1459,10 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		OnServerInfo: func(info protocol.ServerInfoPayload) {
 			s.adoptIssuedCredential(host, info.IssuedCredential)
 			s.noteAddresses(host, info.Addresses)
-			onHost(func() { s.ServerInfo.Set(info) })
+			onHost(func() {
+				s.ServerInfo.Set(info)
+				s.PhoneCopy.admitted(host.ID, info.Access)
+			})
 		},
 		OnProjectUpdate: func(p protocol.Project) {
 			s.Scope.Post(func() { s.upsertProject(p) })
@@ -1636,6 +1644,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			help := cmp.Or(s.protocolHelp(host, err), s.hostNameHelp(err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
+			if refusedID != "" && !restore {
+				s.PhoneCopy.forget(refusedID)
+			}
 			if refusedID != "" {
 				s.pairedByLink = ""
 			}
@@ -1811,6 +1822,9 @@ func (s *AppState) refreshAll(done func()) {
 				s.Home.answered.Set(true)
 				if projErr == nil && wsErr == nil {
 					s.Home.directoryLoaded()
+				}
+				if wsErr == nil && agErr == nil {
+					s.PhoneCopy.land(s.ActiveHostID.GetUntracked())
 				}
 				if lblErr == nil && s.labelWrites.land(at.number) {
 					s.Labels.Set(mergeListed(labels, s.Labels.GetUntracked(), &s.labelWrites, at.labels, func(l protocol.WorkspaceLabel) (string, int64) { return l.ID, l.Sequence }, true))
@@ -3575,6 +3589,7 @@ func (s *AppState) RemoveHost(id string) {
 		s.hostExt.endDemo()
 	}
 	s.Browser.forgetComputer(id)
+	s.PhoneCopy.forget(id)
 	standsOn := s.forgetFleetEntries(id)
 	s.SyncBackgroundHosts()
 	if s.ActiveHostID.GetUntracked() != id && !standsOn {
@@ -3981,6 +3996,10 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			if meta == nil {
 				meta = &timelineStreamMeta{}
 				s.timelineMeta[ev.SessionID] = meta
+			}
+			// The rows came from somewhere else since the last live one, such as a page read after a reconnect: nothing worked out from the ones before holds any longer.
+			if replaced := sig.GetUntracked(); meta.slicePtr != sliceDataPtr(replaced) || meta.sliceLen != len(replaced) {
+				affectsCheckpoint, affectsPrompts, affectsTodos = true, true, true
 			}
 			meta.applySeq++
 			if affectsCheckpoint {

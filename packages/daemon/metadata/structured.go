@@ -156,7 +156,8 @@ func extractFencedJSON(text string) (string, bool) {
 			i++
 		}
 		if i >= len(text) || text[i] != '\n' {
-			pos = pos + idx + 3
+			// One further and not three: a fence of four backticks opens at its second one.
+			pos += idx + 1
 			continue
 		}
 		bodyStart := i + 1
