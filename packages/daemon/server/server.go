@@ -255,8 +255,10 @@ type Daemon struct {
 	attnDispatch sync.WaitGroup
 
 	lifecycle worktreeLifecycle
-	// replaceProvidersMu orders the changes of the provider registry (replaceProviders, syncPluginProviders).
+	// replaceProvidersMu orders the changes of the provider registry (replaceProviders, syncPluginProviders, closeProviders).
 	replaceProvidersMu sync.Mutex
+	providersClosed    bool
+	retiredProviders   []*providers.Registry
 	// worktreeOwnersMu guards the record of worktree manager plugins (recordWorktreeOwner).
 	worktreeOwnersMu sync.Mutex
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
@@ -957,9 +959,7 @@ func (d *Daemon) Close() {
 		d.agentWorkers.Detach()
 	}
 	// After running turns were marked for resume: stopping the providers kills their helper processes (Claude sessions), which ends those turns.
-	if d.providers() != nil {
-		d.providers().Close()
-	}
+	d.closeProviders()
 	d.stopMirrors()
 	if d.placements != nil {
 		d.placements.interrupt()
