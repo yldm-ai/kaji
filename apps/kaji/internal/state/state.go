@@ -3223,7 +3223,7 @@ func (s *AppState) giveToSessionBot(req *protocol.CreateWorkspaceRequest) {
 	if req.BotID != "" || req.ProjectID == "" || req.Placement != nil || first == nil || first.Labels["kaji.bot_id"] != "" {
 		return
 	}
-	req.BotID = core.Untracked(s.Scope, s.Bots.sessionTarget)
+	req.BotID = core.Untracked(s.Scope, func() string { return s.Bots.sessionTarget(req.ProjectID) })
 	if req.BotID != "" && first.Provider != "" {
 		cfg := *first
 		cfg.BotModelOverride = true

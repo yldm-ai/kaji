@@ -39,7 +39,8 @@ func PhoneBot(cx *core.Scope, app *state.AppState, id string) core.Node {
 				Detail:  func() string { return botAbout(cx, app, bot()) },
 				Avatar:  phone.FaceAvatar{Size: phone.AvatarThread, Face: func() string { return portraits.BotFace(app, bot()) }, Badge: func() phone.Badge { return botBadge(app, bot()) }},
 				TitleID: "bot-about", OnTitle: func() { navigation.Of(app.Shell).OpenContact(id) },
-				Lined: true, Trailing: botPhoneMenu(cx, app, confirms), Back: phone.Back(cx, app),
+				Lined: true, Back: phone.Back(cx, app),
+				Trailing: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{botCallButton(cx, app, bot), botPhoneMenu(cx, app, confirms)}},
 			},
 			core.Show{When: func() bool { return bot().Name != "" }, Then: func(cx *core.Scope) core.Node { return botPhonePage(cx, app, bot, confirms) }, Else: func(cx *core.Scope) core.Node {
 				return core.Show{When: func() bool { return !phone.Online(app) }, Then: func(cx *core.Scope) core.Node { return phone.Unreached(cx, app) }}

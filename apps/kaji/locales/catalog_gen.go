@@ -982,10 +982,12 @@ var Parameters = map[string][]string{
 	"CloudflareNotForgotten":            {"reason"},
 	"CloudflareNotRead":                 {"reason"},
 	"CallPanel":                         {"name"},
+	"CallReturn":                        {"name"},
 	"PullsMergeableCount":               {"count"},
 	"PullsConflictCount":                {"count"},
 	"PullsStaleCount":                   {"count"},
 	"PullsTotalCount":                   {"count"},
+	"PullsOpenNumber":                   {"number", "repository"},
 	"PullsReadFailed":                   {"project"},
 	"PullsReviewRounds":                 {"count", "forge"},
 	"PullsFiles":                        {"count"},
@@ -1826,10 +1828,12 @@ type Translation struct {
 	CloudflareNotForgotten            func(reason string) string
 	CloudflareNotRead                 func(reason string) string
 	CallPanel                         func(name string) string
+	CallReturn                        func(name string) string
 	PullsMergeableCount               func(count int) string
 	PullsConflictCount                func(count int) string
 	PullsStaleCount                   func(count int) string
 	PullsTotalCount                   func(count int) string
+	PullsOpenNumber                   func(number string, repository string) string
 	PullsReadFailed                   func(project string) string
 	PullsReviewRounds                 func(count int, forge string) string
 	PullsFiles                        func(count int) string
@@ -5042,6 +5046,9 @@ const (
 	textRemoteDesktopSimulators
 	textRemoteSimulatorShutDown
 	textRemoteSimulatorForeign
+	textRemoteOpenWindows
+	textRemoteWindowsNone
+	textRemoteWindowMinimized
 	textRemoteDeviceMenu
 	textRemoteDeviceShot
 	textRemoteDeviceHome
@@ -6394,6 +6401,8 @@ const (
 	textCallSpeakerOn
 	textCallMicOff
 	textCallMicOn
+	textCallInterrupt
+	textCallShrink
 	textCallHasMicrophone
 	textPhoneDemoStart
 	textPhoneStartBroken
@@ -6420,6 +6429,10 @@ const (
 	textPullsRefresh
 	textPullsSearch
 	textPullsLoading
+	textPullsSearchHint
+	textPullsElsewhere
+	textPullsStateMerged
+	textPullsStateClosed
 	textPullsEmpty
 	textPullsEmptyDetail
 	textPullsNoMatch
@@ -9644,6 +9657,9 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopSimulators",
 	"remoteSimulatorShutDown",
 	"remoteSimulatorForeign",
+	"remoteOpenWindows",
+	"remoteWindowsNone",
+	"remoteWindowMinimized",
 	"remoteDeviceMenu",
 	"remoteDeviceShot",
 	"remoteDeviceHome",
@@ -10996,6 +11012,8 @@ var keyOfText = [numTexts]string{
 	"callSpeakerOn",
 	"callMicOff",
 	"callMicOn",
+	"callInterrupt",
+	"callShrink",
 	"callHasMicrophone",
 	"phoneDemoStart",
 	"phoneStartBroken",
@@ -11022,6 +11040,10 @@ var keyOfText = [numTexts]string{
 	"pullsRefresh",
 	"pullsSearch",
 	"pullsLoading",
+	"pullsSearchHint",
+	"pullsElsewhere",
+	"pullsStateMerged",
+	"pullsStateClosed",
 	"pullsEmpty",
 	"pullsEmptyDetail",
 	"pullsNoMatch",
@@ -14244,6 +14266,9 @@ The computer's screen is visible again.
 Simulators
 Shut down
 Kaji didn't start this one, so something else may be using it.
+Open windows
+No window is open.
+minimized
 Device
 Save a screenshot
 Home
@@ -15596,6 +15621,8 @@ Turn speaker off
 Turn speaker on
 Mute microphone
 Unmute microphone
+Stop speaking
+Keep the call in a bar
 The voice call is using the microphone
 Try it without a computer
 Kaji keeps closing while it starts
@@ -15622,11 +15649,15 @@ Stale
 Read pull requests again
 Search pull requests
 Reading pull requests…
+Title, #number or address
+No project on this computer has this repository
+Merged
+Closed
 No open pull requests
 Open pull requests of the projects on this computer show here.
 No pull request matches these filters
 Not connected to this computer
-Only the newest 30 pull requests of each repository are listed.
+Only the newest 30 pull requests of each repository are listed. The search opens any other by its number or address.
 Choose a pull request to read it
 Draft
 Review required
@@ -18844,6 +18875,9 @@ URL をコピー
 シミュレータ
 終了
 Kaji が起動したものではないため、ほかで使用中かもしれません。
+開いているウィンドウ
+開いているウィンドウはありません。
+最小化
 デバイス
 スクリーンショットを保存
 ホーム
@@ -20196,6 +20230,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 スピーカーをオン
 マイクをミュート
 マイクのミュートを解除
+読み上げを止める
+通話を小さく表示
 音声通話がマイクを使用中です
 コンピューターなしで試す
 Kaji が起動中に繰り返し終了しています
@@ -20222,11 +20258,15 @@ Kaji が起動中に繰り返し終了しています
 プルリクエストを再読み込み
 プルリクエストを検索
 プルリクエストを読み込み中…
+タイトル、#番号、またはアドレス
+このリポジトリのプロジェクトはこのコンピューターにありません
+マージ済み
+クローズ済み
 オープンなプルリクエストはありません
 このコンピューターのプロジェクトのオープンなプルリクエストがここに表示されます。
 条件に合うプルリクエストはありません
 このコンピューターに接続していません
-リポジトリごとに最新の 30 件だけを表示しています。
+リポジトリごとに最新の 30 件だけを表示しています。ほかは検索に番号かアドレスを入力すると開けます。
 プルリクエストを選ぶと内容が表示されます
 ドラフト
 レビュー待ち
@@ -20258,7 +20298,7 @@ CI チェックが失敗しました
 その他
 すべてのタスク
 概要に戻る
-すべてのコンピュータ
+すべてのコンピューター
 どのコンピューターでもサインインしていません
 `)
 
@@ -23444,6 +23484,9 @@ Webhook 地址
 模拟器
 关机
 它不是由 Kaji 启动的，可能正被其他程序使用。
+打开的窗口
+没有打开的窗口。
+已最小化
 设备
 保存截图
 主屏幕
@@ -24796,6 +24839,8 @@ CPU 上限
 打开扬声器
 麦克风静音
 取消麦克风静音
+打断发言
+把通话缩小
 语音通话正在使用麦克风
 不连接电脑，先试一试
 Kaji 多次在启动时退出
@@ -24822,11 +24867,15 @@ Pull Requests
 重新读取 Pull Requests
 搜索 Pull Requests
 正在读取 Pull Requests…
+标题、#编号或网址
+这台电脑上没有该仓库的项目
+已合并
+已关闭
 没有打开的 Pull Request
 这台机器上各项目打开的 Pull Request 会显示在这里。
 没有符合筛选条件的 Pull Request
 未连接到这台机器
-每个仓库只列出最新的 30 个 Pull Request。
+每个仓库只列出最新的 30 个 Pull Request。在搜索中输入编号或网址即可打开其他的。
 选择一个 Pull Request 查看内容
 草稿
 待评审
@@ -25742,10 +25791,12 @@ func init() {
 		i18n.MessageSpec{Key: "cloudflareNotForgotten", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cloudflareNotRead", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "callPanel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "callReturn", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsMergeableCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "pullsConflictCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "pullsStaleCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "pullsTotalCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "pullsOpenNumber", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}, {Name: "repository", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsReadFailed", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsReviewRounds", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "forge", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pullsFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -28227,6 +28278,9 @@ func Supply(lang string, t Translation) {
 	if t.CallPanel != nil {
 		s.CallPanel = t.CallPanel
 	}
+	if t.CallReturn != nil {
+		s.CallReturn = t.CallReturn
+	}
 	if t.PullsMergeableCount != nil {
 		s.PullsMergeableCount = t.PullsMergeableCount
 	}
@@ -28238,6 +28292,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PullsTotalCount != nil {
 		s.PullsTotalCount = t.PullsTotalCount
+	}
+	if t.PullsOpenNumber != nil {
+		s.PullsOpenNumber = t.PullsOpenNumber
 	}
 	if t.PullsReadFailed != nil {
 		s.PullsReadFailed = t.PullsReadFailed
@@ -84434,6 +84491,31 @@ func RemoteSimulatorForeign(cx *core.Scope) string { return textFor(cx, textRemo
 // RemoteSimulatorForeign is the package's RemoteSimulatorForeign in the language of msgs.
 func (msgs Messages) RemoteSimulatorForeign() string { return msgs.text(textRemoteSimulatorForeign) }
 
+// RemoteOpenWindows says "Open windows"
+// in the language the app shows under cx.
+//
+// Menu in the remote desktop view that brings a window of the computer to the front
+func RemoteOpenWindows(cx *core.Scope) string { return textFor(cx, textRemoteOpenWindows) }
+
+// RemoteOpenWindows is the package's RemoteOpenWindows in the language of msgs.
+func (msgs Messages) RemoteOpenWindows() string { return msgs.text(textRemoteOpenWindows) }
+
+// RemoteWindowsNone says "No window is open."
+// in the language the app shows under cx.
+func RemoteWindowsNone(cx *core.Scope) string { return textFor(cx, textRemoteWindowsNone) }
+
+// RemoteWindowsNone is the package's RemoteWindowsNone in the language of msgs.
+func (msgs Messages) RemoteWindowsNone() string { return msgs.text(textRemoteWindowsNone) }
+
+// RemoteWindowMinimized says "minimized"
+// in the language the app shows under cx.
+//
+// Behind the name of an app: this window of it is minimized
+func RemoteWindowMinimized(cx *core.Scope) string { return textFor(cx, textRemoteWindowMinimized) }
+
+// RemoteWindowMinimized is the package's RemoteWindowMinimized in the language of msgs.
+func (msgs Messages) RemoteWindowMinimized() string { return msgs.text(textRemoteWindowMinimized) }
+
 // RemoteDeviceMenu says "Device"
 // in the language the app shows under cx.
 func RemoteDeviceMenu(cx *core.Scope) string { return textFor(cx, textRemoteDeviceMenu) }
@@ -103632,6 +103714,71 @@ func CallMicOn(cx *core.Scope) string { return textFor(cx, textCallMicOn) }
 // CallMicOn is the package's CallMicOn in the language of msgs.
 func (msgs Messages) CallMicOn() string { return msgs.text(textCallMicOn) }
 
+// CallInterrupt says "Stop speaking"
+// in the language the app shows under cx.
+//
+// Accessible name of the face in a voice call; pressing it silences what the agent is saying.
+func CallInterrupt(cx *core.Scope) string { return textFor(cx, textCallInterrupt) }
+
+// CallInterrupt is the package's CallInterrupt in the language of msgs.
+func (msgs Messages) CallInterrupt() string { return msgs.text(textCallInterrupt) }
+
+// CallShrink says "Keep the call in a bar"
+// in the language the app shows under cx.
+//
+// Accessible name of the button that makes the phone's voice call a small bar, so the app can be used meanwhile.
+func CallShrink(cx *core.Scope) string { return textFor(cx, textCallShrink) }
+
+// CallShrink is the package's CallShrink in the language of msgs.
+func (msgs Messages) CallShrink() string { return msgs.text(textCallShrink) }
+
+// CallReturn says "Back to the call with {name}"
+// in the language the app shows under cx.
+//
+// Accessible name of the bar that opens the phone's voice call again; name is the session or the bot.
+func CallReturn(cx *core.Scope, name string) string { return For(cx).CallReturn(name) }
+
+// CallReturn is the package's CallReturn in the language of msgs.
+func (msgs Messages) CallReturn(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CallReturn(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "callReturn", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CallReturn; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "callReturn", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CallReturn; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Back to the call with " + msgs.arg(name)
+		case "ja":
+			return name + " との通話に戻る"
+		case "zh-Hans":
+			return "回到与 " + name + " 的通话"
+		}
+	}
+}
+
 // CallHasMicrophone says "The voice call is using the microphone"
 // in the language the app shows under cx.
 func CallHasMicrophone(cx *core.Scope) string { return textFor(cx, textCallHasMicrophone) }
@@ -104089,6 +104236,81 @@ func PullsLoading(cx *core.Scope) string { return textFor(cx, textPullsLoading) 
 // PullsLoading is the package's PullsLoading in the language of msgs.
 func (msgs Messages) PullsLoading() string { return msgs.text(textPullsLoading) }
 
+// PullsSearchHint says "Title, #number or address"
+// in the language the app shows under cx.
+func PullsSearchHint(cx *core.Scope) string { return textFor(cx, textPullsSearchHint) }
+
+// PullsSearchHint is the package's PullsSearchHint in the language of msgs.
+func (msgs Messages) PullsSearchHint() string { return msgs.text(textPullsSearchHint) }
+
+// PullsOpenNumber says "Open #{number} in {repository}"
+// in the language the app shows under cx.
+func PullsOpenNumber(cx *core.Scope, number string, repository string) string {
+	return For(cx).PullsOpenNumber(number, repository)
+}
+
+// PullsOpenNumber is the package's PullsOpenNumber in the language of msgs.
+func (msgs Messages) PullsOpenNumber(number string, repository string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PullsOpenNumber(number, repository))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "pullsOpenNumber", number, repository); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PullsOpenNumber; f != nil {
+					return f(number, repository)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "pullsOpenNumber", number, repository); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PullsOpenNumber; f != nil {
+					return f(number, repository)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Open #" + msgs.arg(number) + " in " + msgs.arg(repository)
+		case "ja":
+			return repository + " の #" + number + " を開く"
+		case "zh-Hans":
+			return "打开 " + repository + " 的 #" + number
+		}
+	}
+}
+
+// PullsElsewhere says "No project on this computer has this repository"
+// in the language the app shows under cx.
+func PullsElsewhere(cx *core.Scope) string { return textFor(cx, textPullsElsewhere) }
+
+// PullsElsewhere is the package's PullsElsewhere in the language of msgs.
+func (msgs Messages) PullsElsewhere() string { return msgs.text(textPullsElsewhere) }
+
+// PullsStateMerged says "Merged"
+// in the language the app shows under cx.
+func PullsStateMerged(cx *core.Scope) string { return textFor(cx, textPullsStateMerged) }
+
+// PullsStateMerged is the package's PullsStateMerged in the language of msgs.
+func (msgs Messages) PullsStateMerged() string { return msgs.text(textPullsStateMerged) }
+
+// PullsStateClosed says "Closed"
+// in the language the app shows under cx.
+func PullsStateClosed(cx *core.Scope) string { return textFor(cx, textPullsStateClosed) }
+
+// PullsStateClosed is the package's PullsStateClosed in the language of msgs.
+func (msgs Messages) PullsStateClosed() string { return msgs.text(textPullsStateClosed) }
+
 // PullsEmpty says "No open pull requests"
 // in the language the app shows under cx.
 func PullsEmpty(cx *core.Scope) string { return textFor(cx, textPullsEmpty) }
@@ -104162,7 +104384,7 @@ func (msgs Messages) PullsReadFailed(project string) string {
 	}
 }
 
-// PullsCapped says "Only the newest 30 pull requests of each repository are listed."
+// PullsCapped says "Only the newest 30 pull requests of each repository are listed. The search opens any other by its number or address."
 // in the language the app shows under cx.
 func PullsCapped(cx *core.Scope) string { return textFor(cx, textPullsCapped) }
 

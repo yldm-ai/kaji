@@ -161,7 +161,7 @@ func (w *WorkCompose) Begin(cx *core.Scope, target navigation.ComposeTarget) {
 		w.Choose(cx, to)
 	case w.BotsLead():
 		w.To.Set(WorkTo{})
-		if b := w.App.Bots.PrimaryBot(); b != nil {
+		if b := w.App.Bots.SessionBot(); b != nil {
 			w.Choose(cx, workBot(*b))
 		}
 	default:
@@ -229,11 +229,21 @@ func (w *WorkCompose) BotsLead() bool { return w.App.Bots.BotSessions() && !w.Ap
 // FollowHost changes who the session is with once it runs where the other kind leads: from a bot to a provider, or back to the primary bot.
 func (w *WorkCompose) FollowHost(cx *core.Scope) {
 	to, lead := w.To.Get(), w.BotsLead()
-	if to.Provider == "" || (to.BotID != "") == lead {
+	if to.Provider == "" {
+		return
+	}
+	if lead && to.BotID != "" {
+		if b := w.App.Bots.SessionBot(); b != nil && b.ID != to.BotID {
+			w.Choose(cx, workBot(*b))
+			w.Line()
+		}
+		return
+	}
+	if !lead && to.BotID == "" {
 		return
 	}
 	var next WorkTo
-	if b := w.App.Bots.PrimaryBot(); lead && b != nil {
+	if b := w.App.Bots.SessionBot(); lead && b != nil {
 		// The agent picked for the other computer does not come along.
 		w.App.Home.ChooseBot(*b)
 		next = workBot(*b)
@@ -252,7 +262,7 @@ func (w *WorkCompose) FollowHost(cx *core.Scope) {
 func (w *WorkCompose) Sessions() []WorkTo {
 	var out []WorkTo
 	if w.BotsLead() {
-		for _, b := range w.App.Bots.SortedBots() {
+		for _, b := range w.App.Bots.ProjectBots(w.App.Bots.HomeProjectID()) {
 			out = append(out, workBot(b))
 		}
 		return out
@@ -497,6 +507,8 @@ func (w *WorkCompose) aim(t WorkTo, id string) {
 	}
 	if real(staff.BotID) {
 		lead = staff.BotID
+	} else if team := w.App.Bots.ProjectTeam(id); team != nil && real(team.ProjectLead()) {
+		lead = team.ProjectLead()
 	} else if i := slices.IndexFunc(d.Roster(), func(e companydata.ControlEmployee) bool {
 		return e.Room == room && e.Level == level && e.Seat == 0 && e.StaffRecord != nil && real(e.BotID)
 	}); i >= 0 {

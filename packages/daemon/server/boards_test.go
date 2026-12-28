@@ -306,6 +306,52 @@ func TestBoardPermissions(t *testing.T) {
 }
 
 // A card whose board names no provider runs on the agent of its project, and on the daemon's default provider when the project has none.
+func TestProjectTeamBoardAndWorker(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientID: "team-board"}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	proj := boardTestRepo(t, ctx, cl)
+	bot, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Atlas", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := cl.UpsertBotGroup(ctx, protocol.BotGroup{Name: "Atlas team", ProjectID: &proj.ID, MemberBotIDs: []string{bot.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	boards, err := cl.ListBoards(ctx, proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, err := cl.UpsertBoardCard(ctx, protocol.BoardCard{BoardID: boards[0].ID, Title: "Read the guide"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: card.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := cl.GetSession(ctx, started.SessionID)
+	if err != nil || a.Labels["kaji.project_team"] != team.ID || a.Labels["kaji.bot_id"] != bot.ID || a.Provider != "demo" {
+		t.Fatalf("board lead: %v %s %v", a.Labels, a.Provider, err)
+	}
+	worker, err := d.bots.SpawnWorker(ctx, protocol.BotWorkerSpawnRequest{CallerSessionID: a.ID, BotID: bot.ID, Prompt: "Review the guide"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worker.Session.ParentSessionID != a.ID || worker.Session.Labels["kaji.project_team"] != team.ID || worker.Workspace.ProjectID != proj.ID || worker.Workspace.ID == a.WorkspaceID || worker.Workspace.Kind != protocol.WorkspaceKindWorktree {
+		t.Fatal("worker lost its project or parent")
+	}
+	if _, err = d.bots.SpawnWorker(ctx, protocol.BotWorkerSpawnRequest{CallerSessionID: a.ID, BotID: bot.ID, ProjectID: "other", Prompt: "Read the guide"}); err == nil {
+		t.Fatal("worker escaped the project")
+	}
+}
+
 func TestBoardCardRunsOnTheAgentOfItsProject(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

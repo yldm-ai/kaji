@@ -7657,6 +7657,12 @@ remoteSimulatorShutDown:
   message: "終了"
 remoteSimulatorForeign:
   message: "Kaji が起動したものではないため、ほかで使用中かもしれません。"
+remoteOpenWindows:
+  message: "開いているウィンドウ"
+remoteWindowsNone:
+  message: "開いているウィンドウはありません。"
+remoteWindowMinimized:
+  message: "最小化"
 remoteDeviceMenu:
   message: "デバイス"
 remoteDeviceShot:
@@ -10784,6 +10790,12 @@ callMicOff:
   message: "マイクをミュート"
 callMicOn:
   message: "マイクのミュートを解除"
+callInterrupt:
+  message: "読み上げを止める"
+callShrink:
+  message: "通話を小さく表示"
+callReturn:
+  message: "{name} との通話に戻る"
 callHasMicrophone:
   message: "音声通話がマイクを使用中です"
 phoneDemoStart:
@@ -10844,6 +10856,16 @@ pullsSearch:
   message: "プルリクエストを検索"
 pullsLoading:
   message: "プルリクエストを読み込み中…"
+pullsSearchHint:
+  message: "タイトル、#番号、またはアドレス"
+pullsOpenNumber:
+  message: "{repository} の #{number} を開く"
+pullsElsewhere:
+  message: "このリポジトリのプロジェクトはこのコンピューターにありません"
+pullsStateMerged:
+  message: "マージ済み"
+pullsStateClosed:
+  message: "クローズ済み"
 pullsEmpty:
   message: "オープンなプルリクエストはありません"
 pullsEmptyDetail:
@@ -10855,7 +10877,7 @@ pullsNotConnected:
 pullsReadFailed:
   message: "{project} を読み込めませんでした"
 pullsCapped:
-  message: "リポジトリごとに最新の 30 件だけを表示しています。"
+  message: "リポジトリごとに最新の 30 件だけを表示しています。ほかは検索に番号かアドレスを入力すると開けます。"
 pullsChoose:
   message: "プルリクエストを選ぶと内容が表示されます"
 pullsDraft:
@@ -10963,7 +10985,7 @@ overviewQueued:
 overviewShowAll:
   message: "{count, plural, other {ほか # 件}}"
 phUsageAllComputers:
-  message: "すべてのコンピュータ"
+  message: "すべてのコンピューター"
 phUsageUnread:
   message: "{computers}は応答がないため含まれていません。"
 phUsageSignedOut:

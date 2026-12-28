@@ -66,3 +66,19 @@ func (d *Daemon) handleRemoteDeviceRPC(client *wsClient, sm protocol.SessionMess
 	d.sendSessionReply(client, protocol.MsgRemoteDeviceShotResp, sm.RequestID, shot, err)
 	return true
 }
+
+// handleRemoteWindowRPC lists the open windows of this computer and brings one to the front.
+func (d *Daemon) handleRemoteWindowRPC(client *wsClient, sm protocol.SessionMessage) bool {
+	if sm.Type == protocol.MsgRemoteWindowsReq {
+		list, err := d.remoteDesktop.Windows()
+		d.sendSessionReply(client, protocol.MsgRemoteWindowsResp, sm.RequestID, protocol.RemoteWindowList{Windows: list}, err)
+		return true
+	}
+	var req protocol.RemoteWindowFrontRequest
+	err := json.Unmarshal(sm.Data, &req)
+	if err == nil {
+		err = d.remoteDesktop.ShowWindow(req.ID)
+	}
+	d.sendSessionReply(client, protocol.MsgRemoteWindowFrontResp, sm.RequestID, nil, err)
+	return true
+}
