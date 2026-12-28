@@ -19,7 +19,7 @@ func ConversationPicture(t *testing.T) {
 	if !fixture.Headless() {
 		t.Skip("saving opens the system's dialog")
 	}
-	app, d := fixture.StartTestApp(t, 1280, 820, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, HasWebView: true}))
+	app, d := fixture.StartTestApp(t, 1280, 820, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, HasWebView: true, WebViewCapabilities: core.WebViewCapabilities{FilterNavigation: true, RestrictSubresources: true}}))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	res := seedLongConversation(t, d, 30)
 	app.WaitFor("id:ws-row-"+res.Workspace.ID, 5*time.Second)
