@@ -144,8 +144,9 @@ func chatPicturePage(cx *core.Scope, p *state.ChatPictureState) string {
 	for _, m := range p.Chosen() {
 		messages = append(messages, chatpicture.Message{User: m.User, Text: m.Text})
 	}
+	sent := theme.MessageLookOf(cx, ui.Mix(colors.Background(), colors.Accent(), 0.10))
 	return chatpicture.Page(messages, chatpicture.Theme{
 		Background: hex(colors.Background()), Text: hex(colors.Text()), Muted: hex(colors.Muted()),
-		Bubble: hex(ui.Mix(colors.Background(), colors.Accent(), 0.10)), Code: hex(colors.Inset()), Line: hex(colors.Line()),
+		Bubble: hex(sent.Fill), BubbleText: hex(sent.Text), Code: hex(colors.Inset()), Line: hex(colors.Line()),
 	})
 }

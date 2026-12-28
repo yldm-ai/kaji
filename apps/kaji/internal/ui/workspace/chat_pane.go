@@ -44,6 +44,33 @@ var (
 	sentChipText = core.Style{NumberOfLines: 1, TextOverflow: core.EllipsizeTail, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}
 )
 
+// sentText styles the text of a message the user wrote, with paragraph for its size.
+func sentText(look func() theme.MessageLook, paragraph core.Style) func(textview.Part) core.Style {
+	return func(p textview.Part) core.Style {
+		switch p {
+		case textview.PartRoot:
+			l := look()
+			return core.Style{Color: l.Text, SelectionColor: l.Selection}
+		case textview.PartParagraph:
+			return paragraph
+		}
+		return core.Style{}
+	}
+}
+
+// SentBubble is a message the user wrote where the conversation is small: a side chat and the quick question.
+func SentBubble(cx *core.Scope, text func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	look := func() theme.MessageLook {
+		return theme.MessageLookOf(cx, ui.Mix(colors.Background(), colors.Text(), 0.06))
+	}
+	return core.View{
+		Style:     core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Padding: core.Edges{Top: 9, Right: 14, Bottom: 8, Left: 14}, Gap: 7, CornerRadius: 12},
+		StyleFunc: func() core.Style { l := look(); return core.Style{Background: l.Fill, Color: l.Text} },
+		Children:  []core.Node{ui.TextView{DocumentFunc: func() textview.Document { return PlainDocument(text()) }, Selectable: true, StyleOf: sentText(look, core.Style{FontSize: 13.5})}},
+	}
+}
+
 // sentPicture is a picture a sent message of session sessionID carries, small enough to keep the conversation in view. Pressing it shows the whole picture.
 func sentPicture(cx *core.Scope, app *state.AppState, sessionID string, att protocol.SessionAttachment) core.Node {
 	return motion.Button{
@@ -106,6 +133,12 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 			bubble.CornerRadius = 16
 			bubble.Padding = core.Symmetric(12, 16)
 		}
+		sent := func() theme.MessageLook {
+			if app.Workbench() {
+				return theme.MessageLookOf(cx, ui.Mix(colors.Background(), colors.Accent(), 0.10))
+			}
+			return theme.MessageLookOf(cx, ui.Alpha(colors.Accent(), .12))
+		}
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
@@ -115,10 +148,11 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 					core.View{
 						Style: bubble,
 						StyleFunc: func() core.Style {
+							look := sent()
 							if app.Workbench() {
-								return core.Style{Background: ui.Mix(colors.Background(), colors.Accent(), 0.10), Color: colors.Text()}
+								return core.Style{Background: look.Fill, Color: look.Text}
 							}
-							return core.Style{Background: ui.Alpha(colors.Accent(), .12), BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: colors.Text()}
+							return core.Style{Background: look.Fill, BorderColors: core.EdgeColors{Right: colors.Accent()}, Color: look.Text}
 						},
 						Children: []core.Node{
 							// A TextView, not a Text, so the transcript's find reaches prompts; the prompt shows as written.
@@ -128,13 +162,18 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 									return ui.TextView{
 										DocumentFunc: func() textview.Document { return PlainDocument(promptText.Get()) },
 										Selectable:   true,
-										Styles:       textview.Styles{textview.PartParagraph: promptStyle},
+										StyleOf:      sentText(sent, promptStyle),
 									}
 								},
 							},
 							core.Show{
 								When: hasAttachments,
 								Then: func(cx *core.Scope) core.Node {
+									// The buttons stand on the bubble, not on the page.
+									cx.Effect(func() {
+										t := theme.PluginMessageTheme(app.PluginTheme.Get(), app.Plugins.Get())
+										cx.Untrack(func() { cx.SetTheme(t) })
+									})
 									return core.View{
 										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Margin: core.Edges{Top: 6}},
 										Children: []core.Node{

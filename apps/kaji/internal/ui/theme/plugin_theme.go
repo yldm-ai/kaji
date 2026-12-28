@@ -13,6 +13,8 @@ type cachedPluginTheme struct {
 	light map[string]string
 	dark  map[string]string
 	theme *core.Theme
+	// message is the theme inside the bubble of the user's messages, nil for the same (insideMessage).
+	message *core.Theme
 }
 
 var (
@@ -51,12 +53,21 @@ func PluginThemeChoices(plugins []protocol.PluginManifest) []PluginThemeChoice {
 
 // PluginTheme builds the NSGo theme for selection, NSGo's default palettes with the plugin's role overrides; nil means no plugin theme (unknown selection, or its plugin is disabled or removed).
 func PluginTheme(selection string, plugins []protocol.PluginManifest) *core.Theme {
+	return pluginTheme(selection, plugins).theme
+}
+
+// PluginMessageTheme is PluginTheme inside the bubble of the user's messages; nil when it is the same as around it.
+func PluginMessageTheme(selection string, plugins []protocol.PluginManifest) *core.Theme {
+	return pluginTheme(selection, plugins).message
+}
+
+func pluginTheme(selection string, plugins []protocol.PluginManifest) cachedPluginTheme {
 	if selection == "" {
-		return nil
+		return cachedPluginTheme{}
 	}
 	pluginID, themeID, ok := strings.Cut(selection, "/")
 	if !ok {
-		return nil
+		return cachedPluginTheme{}
 	}
 	for i := range plugins {
 		p := &plugins[i]
@@ -71,7 +82,7 @@ func PluginTheme(selection string, plugins []protocol.PluginManifest) *core.Them
 			pluginThemeMu.RLock()
 			if entry, hit := pluginThemeCache[selection]; hit && maps.Equal(entry.light, t.Light) && maps.Equal(entry.dark, t.Dark) {
 				pluginThemeMu.RUnlock()
-				return entry.theme
+				return entry
 			}
 			pluginThemeMu.RUnlock()
 
@@ -79,10 +90,14 @@ func PluginTheme(selection string, plugins []protocol.PluginManifest) *core.Them
 			applyRoles(&th.Light, t.Light)
 			applyRoles(&th.Dark, t.Dark)
 
+			settleMessage(&th.Light)
+			settleMessage(&th.Dark)
+
 			entry := cachedPluginTheme{
-				light: maps.Clone(t.Light),
-				dark:  maps.Clone(t.Dark),
-				theme: th,
+				light:   maps.Clone(t.Light),
+				dark:    maps.Clone(t.Dark),
+				theme:   th,
+				message: insideMessage(th),
 			}
 			pluginThemeMu.Lock()
 			if len(pluginThemeCache) >= maxPluginThemeCache {
@@ -90,10 +105,10 @@ func PluginTheme(selection string, plugins []protocol.PluginManifest) *core.Them
 			}
 			pluginThemeCache[selection] = entry
 			pluginThemeMu.Unlock()
-			return th
+			return entry
 		}
 	}
-	return nil
+	return cachedPluginTheme{}
 }
 
 // applyRoles sets each named palette role whose value parses as a color; invalid values are ignored so a bad token cannot break the app.

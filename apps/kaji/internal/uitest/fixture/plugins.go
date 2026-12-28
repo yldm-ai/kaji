@@ -74,12 +74,14 @@ themes:
       selection: "#e6dcfa"
       background: "#f4f0fb"
       surface: "#faf8fe"
+      message: "#5b3bb0"
     dark:
       accent: "#a58bf0"
       accentFill: "#8a6be0"
       selection: "#3a2f5c"
       background: "#16131f"
       surface: "#1e1a2b"
+      message: "#cbb8ff"
 `
 
 // InstallDemoPlugin writes the demo plugin into a temp directory and installs it through the daemon.
