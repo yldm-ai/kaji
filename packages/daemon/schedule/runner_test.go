@@ -225,6 +225,10 @@ func (w *fakeWorkspaces) CreateRunWorkspace(_ context.Context, sc protocol.Sched
 	return protocol.Workspace{ID: id, Cwd: w.dir}, nil
 }
 
+func (w *fakeWorkspaces) FolderWorkspace(_ context.Context, dir string) (string, error) {
+	return "ws-of-" + filepath.Base(dir), nil
+}
+
 func (w *fakeWorkspaces) ArchiveWorkspace(_ context.Context, id string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -264,6 +268,36 @@ func TestIsolatedRunUsesAndArchivesRunWorkspace(t *testing.T) {
 	}
 	if snap, _ := f.sessions.Get(run.SessionID); snap.WorkspaceID != run.WorkspaceID {
 		t.Fatalf("session ran in %q, want %q", snap.WorkspaceID, run.WorkspaceID)
+	}
+}
+
+// A run in a folder belongs to the folder's workspace, which outlives it.
+func TestFolderRunKeepsTheFoldersWorkspace(t *testing.T) {
+	f := newFixture(t)
+	ws := &fakeWorkspaces{dir: t.TempDir()}
+	f.runner.SetWorkspaceOps(ws)
+	sc, err := f.runner.Create(protocol.Schedule{Cron: "0 0 1 1 *", Prompt: "hello", Provider: "demo", Cwd: ws.dir, ArchiveOnFinish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.runner.RunOnce(sc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
+	want := "ws-of-" + filepath.Base(ws.dir)
+	if snap, _ := f.sessions.Get(run.SessionID); snap.WorkspaceID != want || !snap.Archived {
+		t.Fatalf("session of the run: workspace %q, archived %v", snap.WorkspaceID, snap.Archived)
+	}
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if run.WorkspaceID != "" || len(ws.created)+len(ws.archived) != 0 {
+		t.Fatalf("the folder's workspace was taken for the run's own: %+v %v %v", run, ws.created, ws.archived)
+	}
+	// The app finds the archived conversation by the workspace that the results name.
+	res, err := f.runner.Results()
+	if err != nil || len(res.Runs) != 1 || res.Runs[0].WorkspaceID != want {
+		t.Fatalf("results %+v, %v", res, err)
 	}
 }
 

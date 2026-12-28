@@ -384,7 +384,7 @@ func RemoteDesktopGrants(t *testing.T) {
 	// Leaving the page ends the checks for a grant nobody gave.
 	ui.Press(askInput)
 	screen.waitInput(t, ui, "grant input")
-	ui.Post(func() { app.OpenSetting("appearance.theme") })
+	ui.Post(func() { app.OpenSetting("appearance.color-theme") })
 	ui.WaitForGone(askInput, 5*time.Second)
 	ui.Settle()
 	before = screen.checked()

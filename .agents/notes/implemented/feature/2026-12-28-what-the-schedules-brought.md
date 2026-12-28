@@ -19,6 +19,7 @@ The daemon sends the beginning of each answer, not all of it. The page asks when
 - **Results on Home**: Home is for what needs the user. What went well would push that down.
 - **A model that sums up the day**: it costs a call for every look and can leave out the one line that mattered.
 - **One request per schedule from the app**: works with older daemons, but reads up to a thousand runs of each schedule to show a few.
+- **A page that only shows such a conversation**: a run that asks for something could be read there and not answered.
 - **Runs of workflows on the same page**: they have steps and no answer, and their own page lists the runs of all workflows already.
 
 ## Consequences
@@ -26,8 +27,9 @@ The daemon sends the beginning of each answer, not all of it. The page asks when
 - With an older daemon the page is not there.
 - Runs that are older than a week, or beyond the newest hundred, are found under their schedule.
 - The page shows the schedules of the computer the app is connected to, as the other two do.
-- A schedule that names only a folder, as `kaji schedule` can make one, runs outside a workspace, and the app has no page for its conversation. Such a row shows its result and opens nothing.
+- A schedule that names only a folder, as `kaji schedule` makes one, runs in the workspace that has this folder as its root, and the first run makes one when the folder never had any. So the folder appears in the sidebar, its runs open like any conversation, and they get what every session of that workspace gets: its secrets, rules and MCP servers. What the agent may do without asking stays with the schedule.
+- A workspace that the user archived is not brought back by a run. The runs then go on outside a workspace, as all of them did before, and their rows show the result and open nothing.
 
 ## Verification
 
-`store/schedule_results_test.go` covers what counts as a result, `state/schedule_results_test.go` the days and what waits, and the scenario `TestKajiResultsOfSchedules` a window and a phone on one daemon.
+`TestScheduleRunsInTheWorkspaceOfItsFolder` covers two runs that start together, a link to the folder, an archived workspace and a folder that is gone. `store/schedule_results_test.go` covers what counts as a result, `state/schedule_results_test.go` the days and what waits, and the scenario `TestKajiResultsOfSchedules` a window and a phone on one daemon.

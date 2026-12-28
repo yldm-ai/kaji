@@ -16,7 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ResultsOfSchedules has one schedule answer, one fail, one ask for a permission and one find nothing to do: the Results page of a window and of a phone shows the first two under today, the third on top and counts the last, a run that ends while it is open joins them, and a press opens the conversation, an archived one too.
+// ResultsOfSchedules has one schedule answer, one fail, one ask for a permission and one find nothing to do: the Results page of a window and of a phone shows the first two under today, the third on top and counts the last, a run that ends while it is open joins them, and a press opens the conversation, an archived one and one of a schedule that only names a folder too.
 func ResultsOfSchedules(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -34,9 +34,10 @@ func ResultsOfSchedules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	workspace := place.Workspace.ID
 	create := func(name, prompt, cwd, preRun string) protocol.Schedule {
 		t.Helper()
-		sc := protocol.Schedule{Name: name, Prompt: prompt, Provider: "demo", Cwd: cwd, WorkspaceID: place.Workspace.ID, EveryMs: (6 * time.Hour).Milliseconds()}
+		sc := protocol.Schedule{Name: name, Prompt: prompt, Provider: "demo", Cwd: cwd, WorkspaceID: workspace, EveryMs: (6 * time.Hour).Milliseconds()}
 		if preRun != "" {
 			sc.PreRun = &protocol.ScheduleHook{Command: preRun}
 		}
@@ -59,7 +60,8 @@ func ResultsOfSchedules(t *testing.T) {
 	morning := create("Morning issues", "Read the issues that were opened since yesterday, group them by what they are about, say which of them need an answer today and which can wait until the end of the week", dir, "")
 	backup := create("Backup of the notes", "Copy the notes", gone, "")
 	watch := create("CI watch", "Fix the failing checks", dir, "exit 2")
-	release := create("Release check", "Publish the package when the checks have passed", dir, "")
+	workspace = ""
+	release := create("Release check", "Publish the package when the checks have passed", t.TempDir(), "")
 	if err := os.Remove(gone); err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +109,12 @@ func ResultsOfSchedules(t *testing.T) {
 	desktop.Press(row(later))
 	desktop.WaitFor("id:workspace-surface", wait)
 	desktop.WaitFor("text:/Read the issues that were opened/ >> nth=0", wait)
+
+	fixture.OpenAutomationsTab(desktop, "results")
+	desktop.WaitFor(row(asks), wait)
+	desktop.Press(row(asks))
+	desktop.WaitForGone("id:automations-surface", wait)
+	desktop.WaitFor("text:/Publish the package when/ >> nth=0", wait)
 
 	// The lists have no archived session, the results do.
 	if _, err := cl.ArchiveSession(ctx, answered.SessionID, true); err != nil {
