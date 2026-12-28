@@ -189,7 +189,7 @@ func promptUsesButton(cx *core.Scope, f formdata.PromptForm) core.Node {
 				}
 				return locales.SavedPromptUsed(cx)
 			},
-			Icon: lucide.History, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { f.Listing.Set(!f.Listing.GetUntracked()) },
+			Icon: lucide.RotateCcwClock, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { f.Listing.Set(!f.Listing.GetUntracked()) },
 		}
 	}}
 }

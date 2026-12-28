@@ -45,7 +45,7 @@ func PromptFormSheet(cx *core.Scope, app *state.AppState, f formdata.PromptForm)
 			return rows
 		}),
 		core.Show{When: func() bool { return len(f.Used()) > 0 }, Then: func(cx *core.Scope) core.Node {
-			return phone.ActionRow{TestID: "prompt-form-used", Icon: lucide.History, Text: func() string { return locales.SavedPromptUsed(cx) }, Push: true, OnPress: func() { f.Listing.Set(true) }}
+			return phone.ActionRow{TestID: "prompt-form-used", Icon: lucide.RotateCcwClock, Text: func() string { return locales.SavedPromptUsed(cx) }, Push: true, OnPress: func() { f.Listing.Set(true) }}
 		}},
 		sheetEnd(phone.Button{TestID: "prompt-form-submit", Kind: phone.Primary, Text: whileOpen(cx, open, f.SubmitLabel), Disabled: func() bool { return !f.Ready() }, OnPress: f.Submit}),
 	}}, phone.Sheet{TestID: "prompt-form-uses", Open: f.Listing.Get, OnClose: func() { f.Listing.Set(false) }, Title: func() string { return locales.SavedPromptUsed(cx) }, Children: []core.Node{
