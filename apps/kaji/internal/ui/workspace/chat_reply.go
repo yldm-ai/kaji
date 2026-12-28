@@ -114,7 +114,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						Extensions:   []textview.Extension{reviewdata.RedactedExtension},
 						RenderCustom: reviewdata.RedactedChip,
 					}),
-					quoteSelectionButton(cx, selection, func(text string) {
+					quoteSelectionButton(cx, app, selection, func(text string) {
 						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
 					}, app.AskAboutInSideChat),
 				},
@@ -147,6 +147,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 					}
 				},
 			},
+			turnPages(cx, app, NewTurnPages(cx, app, sessionID, itemFn)),
 			core.Show{
 				When: func() bool { return lastMemo() || metrics.Get() != "" },
 				Then: func(cx *core.Scope) core.Node {
@@ -225,7 +226,7 @@ func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.Time
 					}
 				},
 			},
-			core.Show{When: last, Then: func(cx *core.Scope) core.Node { return replyTime(cx, itemFn) }},
+			core.Show{When: last, Then: func(cx *core.Scope) core.Node { return replyTime(cx, app, itemFn) }},
 		},
 	}
 }

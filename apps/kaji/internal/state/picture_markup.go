@@ -31,6 +31,24 @@ func (s *AppState) MarkUpComposerPicture(att protocol.SessionAttachment) {
 	}
 }
 
+// MarkUpFoundPicture opens a picture to draw on that no message carries, such as one an agent made or a file of the project. Its marked copy joins the message in the main composer.
+func (s *AppState) MarkUpFoundPicture(name, mimeType string, data []byte) {
+	ws := s.SelectedWorkspace()
+	if ws == nil {
+		return
+	}
+	s.markUp(s.Chat.ActiveDraftKey(), ws.Cwd, protocol.SessionAttachment{Type: "image", Name: name, MimeType: mimeType, Data: base64.StdEncoding.EncodeToString(data)})
+	m := s.Markup.GetUntracked()
+	put := m.put
+	m.put = func(marked protocol.SessionAttachment, notes string) {
+		put(marked, notes)
+		if s.ActivePane.GetUntracked() != PaneChat {
+			// The composer it went to is behind the file.
+			s.NotifyInfo(locales.ComposerQuoteAdded(s.Scope, marked.Name))
+		}
+	}
+}
+
 // MarkUpSplitPicture opens a picture waiting in the split pane's composer.
 func (s *AppState) MarkUpSplitPicture(att protocol.SessionAttachment) {
 	if a := s.sessionUntracked(s.SplitSessionID.GetUntracked()); a != nil {

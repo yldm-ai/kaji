@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -494,12 +495,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				if errMsg, _ := raw["errorMessage"].(string); errMsg != "" {
 					done.Error = errMsg
 				} else if result, ok := raw["result"].(map[string]any); ok {
-					if before, ok := finiteNumber(result["tokensBefore"]); ok && before > 0 {
-						done.BeforeTokens = int(before)
-					}
-					if after, ok := finiteNumber(result["estimatedTokensAfter"]); ok && after > 0 {
-						done.AfterTokens = int(after)
-					}
+					done = piCompaction(result)
 				} else {
 					done.Canceled = true
 				}
@@ -688,6 +684,9 @@ func piRunError(ev map[string]any) error {
 	return errors.New(cmp.Or(firstString(last, "errorMessage"), "the model request failed"))
 }
 
+// piChoiceWait is how long a session in full access waits for the user to pick one of the choices of an extension.
+const piChoiceWait = 5 * time.Minute
+
 func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[string]any, req TurnRequest, sendJSON func(any) error) {
 	id, _ := raw["id"].(string)
 	method, _ := raw["method"].(string)
@@ -704,8 +703,31 @@ func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[st
 		desc = method
 	}
 
+	// Pi goes on without an answer after this time.
+	if ms, _ := raw["timeout"].(float64); ms > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(ms)*time.Millisecond)
+		defer cancel()
+	}
+	if options, _ := raw["options"].([]any); method == "select" || len(options) > 0 {
+		if req.heldMode() == protocol.SessionModeFullAccess {
+			// Work in full access often runs with nobody there, as on a schedule. It goes on without the choice.
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, piChoiceWait)
+			defer cancel()
+		}
+		reply := map[string]any{"type": "extension_ui_response", "id": id}
+		if picked, ok := askPiChoice(ctx, id, strings.TrimSpace(title+"\n\n"+message), options, req); ok {
+			reply["value"] = picked
+		} else {
+			reply["cancelled"] = true
+		}
+		_ = sendJSON(reply)
+		return
+	}
+
 	decision := protocol.PermissionAllowOnce
-	if req.AskPermission != nil && (method == "confirm" || method == "select" || strings.Contains(strings.ToLower(method), "permission")) {
+	if req.AskPermission != nil && (method == "confirm" || strings.Contains(strings.ToLower(method), "permission")) {
 		d, err := req.AskPermission(ctx, protocol.SessionPermissionRequest{
 			ToolName:    title,
 			Description: desc,
@@ -727,10 +749,41 @@ func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[st
 	if !confirmed {
 		resp["cancelled"] = true
 	}
-	if options, ok := raw["options"].([]any); ok && len(options) > 0 && confirmed {
-		resp["value"] = options[0]
-	}
 	_ = sendJSON(resp)
+}
+
+// askPiChoice shows the choices of an extension and returns the one that the user picks. An extension can guard commands with them, so without a pick there is none, and it is never open for a chat.
+func askPiChoice(ctx context.Context, id, text string, options []any, req TurnRequest) (string, bool) {
+	item := protocol.SessionQuestionItem{Question: cmp.Or(text, "Pick one"), OptionsOnly: true}
+	for _, o := range options {
+		var choice protocol.SessionQuestionOption
+		switch o := o.(type) {
+		case string:
+			choice.Label = o
+		case map[string]any:
+			choice.Label, choice.Description = firstString(o, "label"), firstString(o, "description")
+		}
+		if choice.Label == "" {
+			return "", false
+		}
+		item.Options = append(item.Options, choice)
+	}
+	if req.AskQuestion == nil || len(item.Options) == 0 {
+		return "", false
+	}
+	ans, err := req.AskQuestion(ctx, protocol.SessionQuestionRequest{
+		ID:        "pi-select-" + id,
+		SessionID: req.SessionID,
+		Kind:      "question",
+		Title:     strings.SplitN(item.Question, "\n", 2)[0],
+		Questions: []protocol.SessionQuestionItem{item},
+		CreatedAt: time.Now().UTC(),
+	})
+	if err != nil || !ans.Approved {
+		return "", false
+	}
+	picked := ans.Answers[item.Question]
+	return picked, slices.ContainsFunc(item.Options, func(o protocol.SessionQuestionOption) bool { return o.Label == picked })
 }
 
 func buildPiPromptAndImages(cwd, prompt string, attachments []protocol.SessionAttachment) (string, []map[string]any) {

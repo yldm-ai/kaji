@@ -249,6 +249,49 @@ func TestReportsAfterAReconnect(t *testing.T) {
 	})
 }
 
+// TestRaiseTakesOnlyValidNumbers types limits that the host would not take for a mission that ran out of its budget.
+func TestRaiseTakesOnlyValidNumbers(t *testing.T) {
+	item := swarmMission("m1", 0)
+	item.Studio.Phase, item.Status = "stopped", protocol.BotItemNeedsYou
+	item.Studio.BudgetUSD, item.Studio.PriorUSD = 5, 5
+	o := startOffice(t, item, func(h *fakehost.Host) { h.Always(protocol.MsgStudioControlReq, item) })
+	o.openDesk()
+	o.Type("id:studio-raise", "12.5")
+	o.Type("id:studio-raise-turns", "4o")
+	if o.Enabled("id:studio-fund") {
+		o.Press("id:studio-fund")
+		o.WaitUntil(5*time.Second, func() bool { return len(o.controls(t)) > 0 })
+		t.Fatalf("with the turns 4o the host was sent %+v", o.controls(t))
+	}
+	o.Clear("id:studio-raise-turns")
+	o.Type("id:studio-raise-turns", "40")
+	o.Press("id:studio-fund")
+	o.WaitUntil(5*time.Second, func() bool { return len(o.controls(t)) > 0 })
+	if got := o.controls(t)[0]; got.BudgetUSD != 12.5 || got.MaxTurns != 40 {
+		t.Fatalf("sent %+v", got)
+	}
+}
+
+// TestTodayEndsAtMidnight leaves the office open over midnight without news from the host.
+func TestTodayEndsAtMidnight(t *testing.T) {
+	y, m, d := time.Now().Date()
+	noon := time.Date(y, m, d, 12, 0, 0, 0, time.Local)
+	item := deskMission("m1", 0, protocol.BotItemClosed, protocol.StudioMission{Phase: "review"})
+	item.UpdatedAt = noon
+	o := startOffice(t, item, nil)
+	o.Clock.SetWallTime(noon)
+	o.FastForward(time.Minute)
+	o.Press("id:studio-company")
+	accepted := func() string { return o.Find("id:studio-today").Props.Label }
+	if got := accepted(); !strings.HasSuffix(got, " 1") {
+		t.Fatalf("on the day of the work the office shows %q", got)
+	}
+	o.FastForward(13 * time.Hour)
+	if got := accepted(); !strings.HasSuffix(got, " 0") {
+		t.Fatalf("on the next day the office shows %q", got)
+	}
+}
+
 // An order that was written and not sent is there again in its department after the app was closed, and gone once it was sent.
 func TestOfficeKeepsAnUnsentOrder(t *testing.T) {
 	const brief = "Plan the summer sale"
@@ -277,5 +320,113 @@ func TestOfficeKeepsAnUnsentOrder(t *testing.T) {
 	o.WaitUntil(5*time.Second, func() bool { return !strings.Contains(kept(o), brief) })
 	if got := open().Find("id:studio-brief").Text; got != "" {
 		t.Fatalf("an order that was taken away is back: %q", got)
+	}
+}
+
+// stoppedSwarm is a swarm that ran out of its budget, in a workspace of its own.
+func stoppedSwarm(id string, n int) protocol.BotItem {
+	item := swarmMission(id, n)
+	item.WorkspaceID = "w-" + id
+	item.Studio.Phase, item.Status = "stopped", protocol.BotItemNeedsYou
+	item.Studio.BudgetUSD, item.Studio.PriorUSD = 5, 5
+	return item
+}
+
+// openMission opens a mission from the board.
+func (o *officeApp) openMission(t *testing.T, id string) {
+	t.Helper()
+	o.Post(func() { o.talk(officefloor.ProjectBoard) })
+	o.WaitFor("id:studio-item-"+id, 5*time.Second)
+	o.Press("id:studio-item-" + id)
+	o.Settle()
+}
+
+// TestRaisedLimitsBelongToTheirMission types new limits for one stopped mission and looks at another one.
+func TestRaisedLimitsBelongToTheirMission(t *testing.T) {
+	first, second := stoppedSwarm("m1", 0), stoppedSwarm("m2", 5)
+	o := startOffice(t, first, nil)
+	o.push(first, second)
+	o.openMission(t, "m1")
+	o.Type("id:studio-raise", "12.5")
+	o.Type("id:studio-raise-turns", "40")
+	limits := func() [2]string {
+		return [2]string{o.Find("id:studio-raise").Text, o.Find("id:studio-raise-turns").Text}
+	}
+	o.openMission(t, "m2")
+	if got := limits(); got != [2]string{} {
+		t.Errorf("the second mission shows the limits %q of the first", got)
+	}
+	o.openMission(t, "m1")
+	if got := limits(); got != [2]string{"12.5", "40"} {
+		t.Errorf("the first mission shows the limits %q", got)
+	}
+}
+
+// TestHireFormBelongsToItsMission fills in the form for a new member of one swarm and opens the form of another.
+func TestHireFormBelongsToItsMission(t *testing.T) {
+	first, second := stoppedSwarm("m1", 0), stoppedSwarm("m2", 5)
+	o := startOffice(t, first, func(h *fakehost.Host) { h.Always(protocol.MsgStudioControlReq, second) })
+	o.push(first, second)
+	form := func(id string) {
+		o.openMission(t, id)
+		if !o.Exists("id:studio-manage-0") && !o.Exists("id:studio-edit-title") {
+			o.Press("id:studio-view-tasks")
+		}
+		if !o.Exists("id:studio-edit-title") {
+			o.Press("id:studio-manage-0")
+		}
+	}
+	form("m1")
+	o.Type("id:studio-edit-title", "Try every button")
+	form("m2")
+	if got := o.Find("id:studio-edit-title").Text; got != "" {
+		t.Errorf("the second mission shows the assignment %q of the first", got)
+	}
+	o.Type("id:studio-edit-title", "Write the manual")
+	form("m1")
+	if got := o.Find("id:studio-edit-title").Text; got != "Try every button" {
+		t.Errorf("the assignment of the first mission reads %q", got)
+	}
+	// The first press asks to confirm, and holds for this mission only.
+	o.Press("id:studio-edit-reinforce")
+	form("m2")
+	o.Press("id:studio-edit-reinforce")
+	o.Settle()
+	if got := o.controls(t); len(got) != 0 {
+		t.Errorf("one press hired somebody: %+v", got)
+	}
+}
+
+// TestProjectCommandBelongsToItsOrder writes an objective and a command for one project and starts an order for another.
+func TestProjectCommandBelongsToItsOrder(t *testing.T) {
+	o := startOffice(t, deskMission("m1", 0, protocol.BotItemInProgress, protocol.StudioMission{Phase: "building"}), nil)
+	o.Post(func() {
+		o.State.Projects.Set([]protocol.Project{{ID: "kaji", Name: "kaji", Path: "/kaji", IsGitRepo: true}, {ID: "shop", Name: "shop", Path: "/shop", IsGitRepo: true}})
+	})
+	o.openDesk()
+	o.Press("id:studio-map")
+	o.Press("id:studio-room-product")
+	o.WaitFor("id:studio-brief", 5*time.Second)
+	pick := func(id string) {
+		o.Press("id:studio-project")
+		o.WaitFor("id:studio-project-"+id, 5*time.Second)
+		o.Press("id:studio-project-" + id)
+		o.Settle()
+	}
+	pick("kaji")
+	o.Press("id:studio-cycle")
+	o.Press("id:studio-managed")
+	o.Type("id:studio-objective", "Make the launch repeatable")
+	o.Type("id:studio-signals", "gh issue list")
+	texts := func() [2]string {
+		return [2]string{o.Find("id:studio-objective").Text, o.Find("id:studio-signals").Text}
+	}
+	pick("shop")
+	if got := texts(); got != [2]string{} {
+		t.Errorf("the order for the second project shows %q", got)
+	}
+	pick("kaji")
+	if got := texts(); got != [2]string{"Make the launch repeatable", "gh issue list"} {
+		t.Errorf("the order for the first project shows %q", got)
 	}
 }

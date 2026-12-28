@@ -29,6 +29,8 @@ type slowWorkspaceRig struct {
 	st *state.AppState
 	// repo is where the worktree comes from, and gate the file its creation waits for.
 	repo, gate string
+	// other is a second workspace, that the user can go to.
+	other string
 	// launch is what the worktree's creation starts, "" for a chat.
 	launch string
 }
@@ -69,6 +71,11 @@ func startSlowWorkspace(t *testing.T, idiom core.Idiom) *slowWorkspaceRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	other, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Notes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.other = other.Workspace.ID
 
 	size := core.Size{Width: 1100, Height: 860}
 	if idiom == core.IdiomPhone {
@@ -87,7 +94,7 @@ func startSlowWorkspace(t *testing.T, idiom core.Idiom) *slowWorkspaceRig {
 		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{newWorkspaceDialog(cx, r.st), ui.Toasts{Toaster: r.st.Toasts}}}
 	}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(idiom), nsgotest.Environment(core.Environment{Idiom: idiom, Locale: "en"}))
 	r.WaitUntil(30*time.Second, func() bool {
-		return r.st.ConnStatus.GetUntracked() == "connected" && len(r.st.Workspaces.GetUntracked()) == 1
+		return r.st.ConnStatus.GetUntracked() == "connected" && len(r.st.Workspaces.GetUntracked()) == 2
 	})
 	r.Post(func() { r.st.SelectWorkspace(open.Workspace.ID) })
 	r.Settle()
@@ -197,5 +204,28 @@ func TestCreatedWorkspaceIsNotOfferedAgain(t *testing.T) {
 				t.Fatalf("the form still holds %q and %q", path, title)
 			}
 		})
+	}
+}
+
+// TestCreationLeavesWhereTheUserWent has the user open another workspace while git is at work: the new one, with its terminal, waits in a notice.
+func TestCreationLeavesWhereTheUserWent(t *testing.T) {
+	r := startSlowWorkspace(t, core.IdiomDesktop)
+	r.launch = state.LaunchTerminalPrefix
+	r.submitWorktree()
+	r.Post(func() { r.st.SelectWorkspace(r.other) })
+	r.Settle()
+	pane := r.st.ActivePane.GetUntracked()
+	r.finish(t)
+	if got := r.selected(); got != "Notes" {
+		t.Fatalf("the user was taken to %q", got)
+	}
+	if now := r.st.ActivePane.GetUntracked(); now != pane {
+		t.Fatalf("pane %q came up over %q", now, pane)
+	}
+	r.WaitFor("text:Created Invoices", 3*time.Second)
+	r.Press(`text:"Open"`)
+	r.WaitUntil(5*time.Second, func() bool { return r.selected() == "Invoices" })
+	if now := r.st.ActivePane.GetUntracked(); now != state.PaneTerminal {
+		t.Fatalf("the new workspace opens on %q", now)
 	}
 }

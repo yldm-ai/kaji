@@ -21,7 +21,7 @@ func DesktopFullWorkflow(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 
 	// 1. Welcome screen renders before any workspace is created.
-	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Screenshot("01-desktop-welcome")
 
 	// 2. Click "Try interactive demo workspace" -> creates real workspace, files, and runs demo agent.
@@ -92,7 +92,8 @@ func DesktopFullWorkflow(t *testing.T) {
 	fixture.ToggleReviewSplit(app)
 	app.WaitForGone("id:split-pane-host", 2*time.Second)
 
-	// 7. Open Command Center via shortcut and navigate to Settings.
+	// 7. Open Command Center via shortcut and navigate to Settings. A terminal with the keyboard keeps Control+K for itself on Linux and Windows.
+	app.Press("id:session-composer-input")
 	app.Key("mod+k")
 	app.WaitFor("id:command-center-palette", 3*time.Second)
 	app.Screenshot("09-desktop-command-center")
@@ -186,9 +187,7 @@ func PhaseADVisualAcceptance(t *testing.T) {
 	app.WaitForGone("id:label-manager-dialog", 2*time.Second)
 
 	// 3. Editor In-Pane Find & Replace bar + Multi-tab Browser
-	// The journal opens with the file explorer folded away; the desk's Files toggle shows it.
-	app.Press("id:atelier-files")
-	app.WaitFor("id:desktop-explorer-panel", 3*time.Second)
+	fixture.ShowFiles(app)
 	app.Press("id:explorer-file-main.go")
 	app.WaitFor("id:code-editor", 5*time.Second)
 	app.Press("id:editor-find-toggle")
@@ -419,7 +418,7 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 		app.AnswerScript(webView, `"{\"type\":\"kaji-design-pick\",\"tag\":\"body\",\"selector\":\"body\"}"`, "")
 	}
 	app.WaitFor("id:browser-design-card", 5*time.Second)
-	app.Type("id:browser-design-instruction-input", "Increase spacing and align CTA button")
+	app.Type("id:browser-design-note-1", "Increase spacing and align CTA button")
 	app.Screenshot("40-desktop-browser-design-mode")
 
 	// 5. Explorer Live Listening Ports tab

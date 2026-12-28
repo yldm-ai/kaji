@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -43,14 +44,60 @@ func deafHost(t *testing.T, addr string) (listening string, dials *atomic.Int64,
 	return l.Addr().String(), dials, func() { l.Close() }
 }
 
+// switchedHost is a host at one address that hangs up at once, counting the dials, while target is empty, and passes connections on to the address in target otherwise. Its port is never free, so no other process can take it in between.
+type switchedHost struct {
+	addr   string
+	dials  atomic.Int64
+	target atomic.Pointer[string]
+}
+
+func startSwitchedHost(t *testing.T) *switchedHost {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	h := &switchedHost{addr: l.Addr().String()}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			h.dials.Add(1)
+			go h.serve(c)
+		}
+	}()
+	return h
+}
+
+func (h *switchedHost) serve(c net.Conn) {
+	defer c.Close()
+	target := h.target.Load()
+	if target == nil {
+		return
+	}
+	up, err := net.Dial("tcp", *target)
+	if err != nil {
+		return
+	}
+	defer up.Close()
+	go func() {
+		_, _ = io.Copy(up, c)
+		up.Close()
+	}()
+	_, _ = io.Copy(c, up)
+}
+
 // A host that does not answer keeps its reason on screen while the app goes on trying, loses it once the host answers, and never hands it to another host.
 func TestConnectionReasonStaysUntilTheHostAnswers(t *testing.T) {
 	other, _ := startPairingDaemon(t)
 	s, app := startPairingPhone(t)
-	addr, dials, stop := deafHost(t, "127.0.0.1:0")
+	host := startSwitchedHost(t)
 	status, reason := s.ConnStatus.GetUntracked, s.ConnError.GetUntracked
 
-	go s.ConnectHost(HostEntry{ID: "far", Name: "Build box", URL: "ws://" + addr + "/ws"})
+	go s.ConnectHost(HostEntry{ID: "far", Name: "Build box", URL: "ws://" + host.addr + "/ws"})
 	app.WaitUntil(10*time.Second, func() bool { return status() == "error" && reason() != "" })
 	var blinked atomic.Bool
 	app.Post(func() {
@@ -60,29 +107,30 @@ func TestConnectionReasonStaysUntilTheHostAnswers(t *testing.T) {
 			}
 		})
 	})
-	before := dials.Load()
-	app.WaitUntil(15*time.Second, func() bool { return dials.Load() >= before+2 })
+	before := host.dials.Load()
+	app.WaitUntil(15*time.Second, func() bool { return host.dials.Load() >= before+2 })
 	app.Settle()
 	if blinked.Load() {
 		t.Fatal("the reason went away while the app tried again by itself")
 	}
 
-	stop()
-	far, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: addr})
+	far, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer far.Close()
+	host.target.Store(new(far.Addr()))
 	app.WaitUntil(20*time.Second, func() bool { return status() == "connected" })
 	if reason() != "" || s.ConnHelp.GetUntracked() != "" {
 		t.Fatalf("a connected host still shows %q", reason())
 	}
 
 	// A drop counts as reconnecting for a moment, and then says why.
+	host.target.Store(nil)
+	before = host.dials.Load()
 	far.Close()
 	app.WaitUntil(10*time.Second, func() bool { return status() != "connected" })
-	_, dials, stop = deafHost(t, addr)
-	app.WaitUntil(15*time.Second, func() bool { return dials.Load() >= 2 })
+	app.WaitUntil(15*time.Second, func() bool { return host.dials.Load() >= before+2 })
 	if status() == "error" {
 		t.Fatal("a drop of a moment already counts as a failure")
 	}
@@ -188,12 +236,19 @@ func TestDialReasonIsWhatTheSystemSaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Close()
-	err = client.New(client.Options{URL: "ws://" + l.Addr().String() + "/ws"}, client.EventHandlers{}).Connect(t.Context())
+	defer l.Close()
+	// The near end of a connection holds a port on which nobody listens, and no other program can take it.
+	held, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	addr := held.LocalAddr().String()
+	err = client.New(client.Options{URL: "ws://" + addr + "/ws"}, client.EventHandlers{}).Connect(t.Context())
 	if err == nil {
 		t.Fatal("nobody listens there")
 	}
-	if got := dialReason(err); !strings.HasPrefix(got, "dial tcp "+l.Addr().String()+": ") {
+	if got := dialReason(err); !strings.HasPrefix(got, "dial tcp "+addr+": ") {
 		t.Fatalf("reason = %q, from %q", got, err)
 	}
 	if got := dialReason(fmt.Errorf("dial ws://10.0.0.2:6767/ws: %w", &anytls.UnreachableError{Reason: "no route to host"})); got != "the AnyTLS server could not reach the computer: no route to host" {

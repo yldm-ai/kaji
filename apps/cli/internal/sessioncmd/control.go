@@ -412,9 +412,9 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 			if w.HostOffline {
 				host += " (offline)"
 			}
-			rows = append(rows, []string{waitedFor(w), cmdutil.OrDash(cmdutil.OneLine(w.Session.Title, 40)), w.Session.ID, host, cmdutil.OrDash(w.TaskKey)})
+			rows = append(rows, []string{waitedFor(w), cmdutil.OrDash(cmdutil.OneLine(w.Session.Title, 40)), w.Session.ID, host, cmdutil.OrDash(w.TaskKey), cmdutil.OneLine(w.WaitsFor(), 200)})
 		}
-		cmdutil.PrintTable([]string{"NEEDS INPUT FOR", "TITLE", "SESSION", "HOST", "TASK"}, rows)
+		cmdutil.PrintTable([]string{"NEEDS INPUT FOR", "TITLE", "SESSION", "HOST", "TASK", "WAITS FOR"}, rows)
 		fmt.Println()
 	}
 	if inbox != nil {
@@ -477,7 +477,7 @@ func printLedger(l *protocol.ControlLedger) {
 	if n := l.Total - len(l.Tasks); n > 0 {
 		fmt.Printf("%d more tasks: kaji tasks list\n", n)
 	}
-	warnTaskHosts(l.Hosts)
+	warnTaskHosts(os.Stderr, l.Hosts)
 }
 
 // ledgerLine counts the tasks by status in the order of the lifecycle.
@@ -545,11 +545,11 @@ func hostDetailRows(hosts []protocol.ControlDigestHost) (rows [][]string) {
 			if why := cmp.Or(n.Error, n.Missing, n.Detail); why != "" {
 				state += ": " + why
 			}
-			add("cloud node "+cmp.Or(n.Spec.Name, n.ID)+" at "+n.Spec.Provider, state)
+			add("cloud node "+cmp.Or(n.Spec.Name, n.ID)+" at "+n.Spec.AccountRef(), state)
 		}
 		for _, b := range d.CloudBudgets {
 			if b.Budget != nil {
-				add("cloud budget of "+b.Provider, fmt.Sprintf("%.2f of %.2f USD used today", b.Budget.SpentUSD, b.Budget.DailyUSD))
+				add("cloud budget of "+b.Ref(), fmt.Sprintf("%.2f of %.2f USD used today", b.Budget.SpentUSD, b.Budget.DailyUSD))
 			}
 		}
 	}

@@ -53,11 +53,16 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 		failure.Set(err)
 		success.Set("")
 	}
-	begin := func(action string) {
+	// opening counts the providers the dialog showed. begin returns whether it still shows the one an action began for, as a late answer says nothing about the next.
+	opening := 0
+	begin := func(action string) (still func() bool) {
 		busy.Set(action)
 		report("")
+		began := opening
+		return func() bool { return opening == began }
 	}
 	reset := func() {
+		opening++
 		busy.Set("")
 		report("")
 		diagnostic.Set("")
@@ -219,8 +224,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 													Disabled: func() bool { return busy.Get() != "" },
 													OnPress: func() {
 														id := providerID.GetUntracked()
-														begin("update")
+														still := begin("update")
 														app.UpdateProviderCLI(id, func(res protocol.ProviderUpdateResult, err error) {
+															if !still() {
+																return
+															}
 															busy.Set("")
 															diagnostic.Set(res.Output)
 															if err != nil {
@@ -259,13 +267,17 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							return core.Group{}
 						}
 						return core.Untracked(cx, func() core.Node {
-							return agentAccount(cx, app, *app.ProviderByID(id), busy, begin, report)
+							return agentAccount(cx, app, *app.ProviderByID(id), busy, func(action string) { begin(action) }, report)
 						})
 					}),
 					core.Show{
 						When: func() bool { p := entry(); return p != nil && protocol.ProviderTakesAnother(p.Provider) },
 						Then: func(cx *core.Scope) core.Node {
-							return agentAccountForm(cx, app, providerID.GetUntracked(), busy, report, func(provider string) {
+							id := providerID.GetUntracked()
+							return agentAccountForm(cx, app, id, busy, report, func(provider string) {
+								if providerID.GetUntracked() != id {
+									return
+								}
 								reset()
 								providerID.Set(provider)
 							})
@@ -296,8 +308,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							},
 							actionButton("provider-refresh-btn", lucide.RefreshCw, func() string { return locales.ProviderRefresh(cx) }, func() {
 								id := providerID.GetUntracked()
-								begin("refresh")
+								still := begin("refresh")
 								app.RefreshProviderCatalog(id, func(err error) {
+									if !still() {
+										return
+									}
 									busy.Set("")
 									if err != nil {
 										report(err.Error())
@@ -309,8 +324,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 								Then: func(cx *core.Scope) core.Node {
 									return actionButton("provider-check-update-btn", lucide.Download, func() string { return locales.ProviderCheckUpdate(cx) }, func() {
 										id := providerID.GetUntracked()
-										begin("check")
+										still := begin("check")
 										app.CheckProviderUpdate(id, func(c protocol.ProviderUpdateCheck, err error) {
+											if !still() {
+												return
+											}
 											busy.Set("")
 											if err != nil {
 												report(err.Error())
@@ -323,8 +341,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							},
 							actionButton("provider-diagnostic-btn", lucide.Stethoscope, func() string { return locales.ProviderDiagnostic(cx) }, func() {
 								id := providerID.GetUntracked()
-								begin("diagnostic")
+								still := begin("diagnostic")
 								app.LoadProviderDiagnostic(id, func(d protocol.ProviderDiagnostic, err error) {
+									if !still() {
+										return
+									}
 									busy.Set("")
 									if err != nil {
 										report(err.Error())

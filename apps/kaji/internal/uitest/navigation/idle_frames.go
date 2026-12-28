@@ -23,6 +23,7 @@ func (c *commitCount) Write(p []byte) (int, error) {
 
 // IdleScreens checks what each main screen asks of a 120 Hz display while nothing happens: the work screens rest, and the living scenes slow down until the player moves.
 func IdleScreens(t *testing.T) {
+	fixture.InStudio(t)
 	if !fixture.Headless() {
 		t.Skip("a native host drives its own display frames")
 	}

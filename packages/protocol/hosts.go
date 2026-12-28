@@ -46,6 +46,16 @@ const EnvelopeTunnelHello EnvelopeType = "tunnel_hello"
 type HelloClientInfo struct {
 	Name     string `json:"name,omitempty"`
 	Platform string `json:"platform,omitempty"`
+	// Language is the BCP 47 tag of the language the app shows, "" from a client without one and from apps older than the field.
+	Language string `json:"language,omitempty"`
+}
+
+// AppLanguage is the language the app shows, "" when i is nil or does not say.
+func (i *HelloClientInfo) AppLanguage() string {
+	if i == nil {
+		return ""
+	}
+	return i.Language
 }
 
 // Session transports reported for connected clients.

@@ -14,7 +14,7 @@ import (
 
 func AttentionVisualAcceptance(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
-	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("text:Analysis for", fixture.DemoStart)
 
@@ -59,7 +59,9 @@ func AttentionVisualAcceptance(t *testing.T) {
 	})
 
 	// Coming back to the session reads it again.
-	fixture.ShowDocument(app, "chat")
+	app.Press("id:nav-home")
+	app.WaitFor("id:home-surface", 3*time.Second)
+	app.Press("id:ws-row-" + wsID)
 	app.WaitUntil(5*time.Second, func() bool { return !fixture.SessionAttention(t, cl, sessionID).AttentionRequired })
 	app.Press("id:explorer-file-README.md")
 	app.WaitFor("id:pane-editor", 3*time.Second)
@@ -72,11 +74,13 @@ func AttentionVisualAcceptance(t *testing.T) {
 }
 
 // AttentionNotificationRouting checks that the daemon picks this app to notify when another session finishes while the user works elsewhere, that the preference gates it, and that pressing the notification opens the session.
-func AttentionNotificationRouting(t *testing.T) {
+func AttentionNotificationRouting(t *testing.T) { fixture.InShells(t, attentionNotificationRouting) }
+
+func attentionNotificationRouting(t *testing.T, studio bool) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	// The test grants notifications itself, so under -target the model answers the request and shows the notification instead of the system prompt, which nobody answers on an unattended machine.
 	app.NotificationAnswer = core.NotificationsGranted
-	app.WaitFor("id:home-surface", 3*time.Second)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("text:Analysis for", fixture.DemoStart)
 	app.WaitFor("id:explorer-file-README.md", 3*time.Second)
@@ -120,11 +124,15 @@ func AttentionNotificationRouting(t *testing.T) {
 		return false
 	})
 
-	// From the map the notification leads back to the page, though it was the app's page all along.
-	app.Press("id:campus-explore")
-	app.WaitForGone("id:campus-explore", 3*time.Second)
+	if studio {
+		// From the map the notification leads back to the page, though it was the app's page all along.
+		app.Press("id:campus-explore")
+		app.WaitForGone("id:campus-explore", 3*time.Second)
+	}
 	app.PressNotification(noteID)
-	app.WaitFor("id:campus-explore", 3*time.Second)
+	if studio {
+		app.WaitFor("id:campus-explore", 3*time.Second)
+	}
 	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("text:Review the attention flow")) > 0 })
 	// Opening the session from the notification reads its finish.
 	app.WaitUntil(5*time.Second, func() bool { return !fixture.SessionAttention(t, cl, res.Session.ID).AttentionRequired })

@@ -102,6 +102,7 @@ func settingsBackupModels(cx *core.Scope, app *state.AppState) core.Node {
 						LabelFunc:       func() string { return locales.BackupModelsAdd(cx) },
 						PlaceholderFunc: func() string { return locales.MetadataModelPlaceholder(cx) },
 						Value:           func() string { return "" },
+						Searchable:      true,
 						Disabled:        func() bool { return len(list()) >= protocol.MaxBackupModels },
 						OptionsFunc:     availableOptions.Get,
 						OnChange: func(v string) {

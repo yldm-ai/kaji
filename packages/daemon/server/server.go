@@ -70,6 +70,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/trash"
 	"github.com/yldm-ai/kaji/packages/daemon/tunnels"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
+	"github.com/yldm-ai/kaji/packages/daemon/webapp"
 	"github.com/yldm-ai/kaji/packages/daemon/workflows"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
@@ -95,6 +96,8 @@ type Options struct {
 	// Scripts are those the daemon that this process was before left running.
 	Scripts      []scripts.Handed
 	WebUIHandler http.Handler // optional embedded web client handler
+	// WebUI serves the web app as web_ui.enabled does. WebUIHandler goes first.
+	WebUI bool
 	// ChangeRequestPollInterval overrides the 20s PR polling interval (tests).
 	ChangeRequestPollInterval time.Duration
 	// RecapIdle overrides how long a session must be quiet before it gets a recap (tests).
@@ -196,6 +199,7 @@ type Daemon struct {
 	remoteVideoTickets *nettunnel.Service
 	gauge              *placement.Gauge
 	placing            singleflight.Group
+	placements         *placementQueue
 	conn               *connectedHostsState // connected clients, host links/routes, network tunnel
 
 	// secrets keeps the write-only secrets injected into workspace processes and masked in their output (see handlers_secrets.go).
@@ -259,6 +263,9 @@ type Daemon struct {
 	// stopSessionArchive ends the job that archives finished sessions.
 	stopSessionArchive func()
 	moves              sessionMoves
+	// stopAutomationDay ends the watch for the next day of the budget for automations.
+	stopAutomationDay func()
+
 	// stopDatabaseCopies ends the daily copies of the database.
 	stopDatabaseCopies func()
 	// searchBackfill indexes timelines older than the session search index.
@@ -291,6 +298,7 @@ type Daemon struct {
 	localCredential string
 	fleet           fleetState
 	pages           *controlPagesServer
+	webApp          *webapp.App // nil when the daemon was given its web build
 	// accessMu serializes principal-bound admission with grant updates and revocation.
 	accessMu sync.Mutex
 	// mcpAuthFailures throttles failed bearer attempts on /mcp/sessions per remote address.
@@ -428,6 +436,11 @@ func Start(opts Options) (*Daemon, error) {
 		lock.Release()
 		return nil, err
 	}
+	// Before anything here makes a request of its own.
+	_, certificatesErr := trustCertificates(cfgMgr)
+	if certificatesErr == nil {
+		certificatesErr = proxyenv.UseTrusted()
+	}
 	workerBin := opts.WorkerBinary
 	if workerBin == "" {
 		workerBin = resolvePTYWorkerBinary()
@@ -484,6 +497,9 @@ func Start(opts Options) (*Daemon, error) {
 		Target:  opts.DeployTarget,
 	})
 	d.openLog()
+	if certificatesErr != nil {
+		d.logger().Warn("the certificates of the settings are not in use", "err", certificatesErr)
+	}
 	if err := d.useProxy(nil); err != nil {
 		d.logger().Warn("the proxy is not in use", "err", err)
 	}
@@ -588,6 +604,12 @@ func Start(opts Options) (*Daemon, error) {
 		// A freed run slot may let a board's auto-run start its next card.
 		d.boards.Kick()
 	})
+	am.SetAutomationSpendListener(func(reached bool) {
+		sched.AutomationSpendChanged()
+		if reached {
+			d.noteBudgetReached()
+		}
+	})
 	d.wireKeepAwake()
 	d.wireUpdateGate()
 	d.cr = d.newChangeRequestRuntime(opts.ChangeRequestPollInterval)
@@ -680,13 +702,14 @@ func Start(opts Options) (*Daemon, error) {
 	d.cr.start()
 	d.startResources()
 	d.startRemoteDesktop(workerBin)
-	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor string) (string, error) {
+	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source, sentFor, automation string) (string, error) {
 		res, err := d.bots.Chat(ctx, protocol.BotChatRequest{
 			BotID:  botID,
 			Prompt: prompt,
 			Source: source,
 
-			SentFor: sentFor,
+			SentFor:    sentFor,
+			Automation: automation,
 		})
 		if err != nil {
 			return "", err
@@ -707,6 +730,9 @@ func Start(opts Options) (*Daemon, error) {
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
 	d.stopSessionArchive = d.startSessionArchive()
+	dayCtx, stopDay := context.WithCancel(context.Background())
+	d.stopAutomationDay = stopDay
+	d.sessions.WatchAutomationDay(dayCtx)
 	d.startSearchBackfill()
 	d.stopDatabaseCopies = startDatabaseCopies(cfgMgr.HomeDir())
 
@@ -738,6 +764,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.pages = newControlPagesServer(d)
 	// Connected hosts wake it, and cloud nodes write to its record.
 	d.nodeCreds = d.newNodeCredentials()
+	d.placements = newPlacementQueue(d)
 	d.startConnectedHosts()
 	// Placement asks it which hosts take work.
 	if err := d.startCloud(); err != nil {
@@ -746,6 +773,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.nodeCreds.Start()
 	d.startPlacement()
 	d.hostEvents.start()
+	d.placements.resume()
 	mux.HandleFunc("/health", d.handleHealth)
 	d.handlePages(mux, false)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
@@ -759,7 +787,12 @@ func Start(opts Options) (*Daemon, error) {
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
 	} else {
-		mux.HandleFunc("/", d.handleIndex)
+		release := ""
+		if BuildChannel() == ChannelRelease {
+			release = Version
+		}
+		d.webApp = webapp.New(cfgMgr.HomeDir(), release, d.logger())
+		mux.HandleFunc("/", d.handleWebApp)
 	}
 
 	d.scripts.Adopt(opts.Scripts)
@@ -798,6 +831,7 @@ func Start(opts Options) (*Daemon, error) {
 		_ = d.httpServer.Serve(ln)
 	}()
 	d.pages.start()
+	d.webAppChanged(cfgMgr.Config())
 	d.startPluginRuntime()
 	d.schedules.ResumeRuns()
 	// Prompts the previous daemon held for its restart start now.
@@ -892,6 +926,9 @@ func (d *Daemon) Close() {
 	if d.pages != nil {
 		d.pages.close()
 	}
+	if d.webApp != nil {
+		d.webApp.Turn(false)
+	}
 	if d.hostEvents != nil {
 		d.hostEvents.close()
 	}
@@ -911,6 +948,9 @@ func (d *Daemon) Close() {
 		d.providers().Close()
 	}
 	d.stopMirrors()
+	if d.placements != nil {
+		d.placements.interrupt()
+	}
 	if d.cloud != nil {
 		d.cloud.Close()
 	}
@@ -967,6 +1007,9 @@ func (d *Daemon) Close() {
 	}
 	// After the clients are gone, so that they resend the request instead of being told that it failed.
 	d.creationService().close()
+	if d.placements != nil {
+		d.placements.close()
+	}
 	if d.workflows != nil {
 		d.workflows.Close()
 	}
@@ -987,6 +1030,9 @@ func (d *Daemon) Close() {
 		d.stopSessionArchive()
 	}
 	d.stopSearchBackfill()
+	if d.stopAutomationDay != nil {
+		d.stopAutomationDay()
+	}
 	if d.stopDatabaseCopies != nil {
 		d.stopDatabaseCopies()
 		d.stopDatabaseCopies = nil
@@ -996,6 +1042,7 @@ func (d *Daemon) Close() {
 		d.awake.Close()
 	}
 	proxyenv.Set(nil, nil)
+	_, _ = proxyenv.Trust("", "")
 	if d.screenOn != nil {
 		d.screenOn.Close()
 	}
@@ -1077,7 +1124,7 @@ func (d *Daemon) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/sessions</code></p><p><a href="%s">Status of all daemons</a></p></body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL(), protocol.FleetPath)
+	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/sessions</code></p><p><a href="%s">Status of all daemons</a></p>%s</body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL(), protocol.FleetPath, d.webAppNote())
 }
 
 // authMiddleware lets the owner in: with the local credential, with the password, or on a daemon without one from this computer.
@@ -1241,6 +1288,10 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 			client.mu.Lock()
 			client.meta.clientInfo = env.ClientInfo
 			client.mu.Unlock()
+			switch client.clientType {
+			case protocol.ClientDesktop, protocol.ClientMobile, protocol.ClientBrowser:
+				d.bots.SetAppLanguage(env.ClientInfo.AppLanguage())
+			}
 			d.sendServerInfo(client, version)
 			d.notifyClientsChanged()
 		case protocol.EnvelopeTunnelHello:
@@ -1481,8 +1532,10 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			AgentWorker:              d.agentWorkers != nil,
 			Placement:                true,
 			HostRules:                true,
+			HostRoles:                true,
 			Proxy:                    true,
 			ProxyTest:                true,
+			OwnCertificates:          true,
 			WorktreeFolder:           true,
 			ArchiveFinished:          true,
 			GitDefaults:              true,
@@ -1511,6 +1564,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Loops:                    true,
 			ScheduleProfile:          true,
 			BotChats:                 true,
+			BotChatSettings:          true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,
@@ -2609,6 +2663,7 @@ type daemonStatusResponse struct {
 	Workers         *int                     `json:"workers,omitempty"`
 	Versions        *protocol.DaemonVersions `json:"versions,omitempty"`
 	GC              protocol.GCStatus        `json:"gc"`
+	WebUI           protocol.WebUIStatus     `json:"webUi"`
 }
 
 func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) {
@@ -3283,6 +3338,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			for _, p := range d.cfgMgr.Config().TerminalProfiles {
 				if p.ID == req.ProfileID {
 					cp := p
+					// The app writes ~ for the home directory of this host, which it does not know.
+					cp.Shell, cp.Args = expandHome(p.Shell), slices.Clone(p.Args)
+					for i, arg := range cp.Args {
+						cp.Args[i] = expandHome(arg)
+					}
 					profile = &cp
 					break
 				}
@@ -3509,6 +3569,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			KeepAwake:       d.awake.Status(),
 			Draining:        d.restartHeld(),
 			GC:              d.gcStatus(),
+			WebUI:           d.webAppStatus(),
 		}
 		if d.agentWorkers != nil {
 			wc := d.agentWorkers.Count()
@@ -3524,7 +3585,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgDaemonConfigSetReq:
 		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models, archive_finished_after, quick_replies, addresses, computer_use_asks, kaji_tool_search or agent_idle_minutes sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, AgentIdleMinutes: current.AgentIdleMinutes}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter, QuickReplies: slices.Clone(current.QuickReplies), Addresses: slices.Clone(current.Addresses), ComputerUseAsks: current.ComputerUseAsks, KajiToolSearch: current.KajiToolSearch, AgentIdleMinutes: current.AgentIdleMinutes, WebUI: current.WebUI}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
@@ -3532,6 +3593,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var proxy *url.URL
 		if err == nil {
 			proxy, err = takeProxyPassword(&next.Proxy)
+		}
+		if err == nil {
+			err = checkCertificates(&next.Proxy, current.Proxy)
 		}
 		if err == nil && next.Worktrees != current.Worktrees {
 			err = d.checkWorktrees(ctx, &next.Worktrees, current.Worktrees)
@@ -3555,12 +3619,21 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		if err == nil {
 			err = d.useProxy(proxy)
+			if e := d.useCertificates(); e != nil {
+				if saved.Proxy.CAFile != current.Proxy.CAFile {
+					err = errors.Join(err, e)
+				} else {
+					d.logger().Warn("the certificates of the settings are not in use", "err", e)
+				}
+			}
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
 			d.resources.SetEnabled(saved.HostPressureWarnings)
 			d.remoteDesktopConfigChanged(saved)
+			d.webAppChanged(saved)
 			go d.schedules.LimitsChanged()
+			go d.sessions.AutomationLimitChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, d.clientConfig(saved), err)
 
@@ -3581,19 +3654,24 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonPairingResp, sm.RequestID, offer, nil)
 
 	case protocol.MsgDaemonReloadReq:
-		base := d.baseBranch()
+		base, hooksWereEnabled := d.baseBranch(), d.cfgMgr.Config().EnableTerminalAgentHooks
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
+			if cfg.EnableTerminalAgentHooks != hooksWereEnabled {
+				d.applyTerminalAgentHooks(cfg.EnableTerminalAgentHooks)
+			}
 			if d.baseBranch() != base {
 				go d.followBaseBranch(context.WithoutCancel(ctx))
 			}
-			err = d.useProxy(nil)
+			err = errors.Join(d.useProxy(nil), d.useCertificates())
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())
 			d.resources.SetEnabled(cfg.HostPressureWarnings)
 			d.remoteDesktopConfigChanged(cfg)
+			d.webAppChanged(cfg)
 			go d.schedules.LimitsChanged()
+			go d.sessions.AutomationLimitChanged()
 		}
 		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, d.clientConfig(cfg), err)
 

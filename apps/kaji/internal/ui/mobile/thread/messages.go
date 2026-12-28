@@ -108,7 +108,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 							Key:     e.Key,
 						}
 					}, equalPhoneEntry, func(cx *core.Scope, item func() chatview.PhoneEntry, _ func() int) core.Node {
-						return t.entry(cx, item)
+						return core.Group{t.newLine(cx, func() string { return item().Key }), t.entry(cx, item)}
 					}),
 					t.empty(cx),
 					t.recap(cx),
@@ -120,6 +120,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 			}},
 		},
 		t.syncStatus(cx),
+		t.toNew(cx, content.Get),
 		core.Show{When: t.requestAway, Then: func(cx *core.Scope) core.Node {
 			return core.View{PointerEvents: core.PointerEventsBoxNone, Style: core.Style{Position: core.Absolute, Left: core.Pt(phone.DeckInset), Right: core.Pt(phone.DeckInset), Bottom: core.Pt(8)}, Children: []core.Node{
 				base.Button{TestID: "thread-waits", LabelFunc: func() string { return t.waitsText(cx) }, OnPress: func(core.PressEvent) { t.showRequest() },
@@ -240,7 +241,7 @@ func (t *phoneThread) entry(cx *core.Scope, item func() chatview.PhoneEntry) cor
 	first := core.Untracked(cx, item)
 	switch first.Kind {
 	case chatview.PhoneTime:
-		return core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return workspace.MessageWhen(cx, first.At) }, phone.TypeMeta, t.colors.Faint, 1)}}
+		return core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{phone.Label(func() string { return workspace.MessageWhen(cx, t.App, first.At) }, phone.TypeMeta, t.colors.Faint, 1)}}
 	case chatview.PhoneWork:
 		return t.work(cx, item)
 	case chatview.PhoneAllowed:
@@ -290,6 +291,9 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		}
 		return core.View{TestID: "remote-stop-row", Children: []core.Node{phoneNote(cx, icon, color, func() string { return workspace.RemoteStopText(cx, *s) })}}
 	}
+	if a := first.Item.ChatAnswer; a != nil {
+		return core.View{TestID: "chat-answer-row", Children: []core.Node{phoneNote(cx, workspace.ChatAnswerIcon(*a), colors.Faint, func() string { return workspace.ChatAnswerText(cx, *a) })}}
+	}
 	if h := first.Item.Handover; h != nil {
 		return core.View{TestID: "model-handover-row", Children: []core.Node{phoneNote(cx, lucide.ArrowRightLeft, colors.Waiting, func() string { return withReason(workspace.ModelHandoverText(cx, app, first.Item), h.Error) })}}
 	}
@@ -303,7 +307,7 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 	case protocol.TimelineUsageResumed:
 		return phoneNote(cx, lucide.TimerReset, colors.Faint, func() string { return locales.UsageLimitResumed(cx) })
 	case protocol.TimelineCompaction:
-		return phoneNote(cx, lucide.FoldVertical, colors.Faint, func() string {
+		return t.compaction(cx, row, func() string {
 			d := protocol.CompactionDetail{Trigger: protocol.CompactionManual}
 			if c := item().Compaction; c != nil {
 				d = *c
@@ -418,6 +422,24 @@ func (t *phoneThread) event(cx *core.Scope, row func() protocol.TimelineRow) cor
 	}, Else: func(*core.Scope) core.Node { return note }}
 }
 
+// compaction is the line of a compaction, which opens what the agent wrote down to go on from.
+func (t *phoneThread) compaction(cx *core.Scope, row func() protocol.TimelineRow, text func() string) core.Node {
+	app, colors := t.App, t.colors
+	kept := workspace.KeptText(cx, app, t.SessionID, row)
+	note := func() core.Node { return phoneNote(cx, lucide.FoldVertical, colors.Faint, text) }
+	return core.Show{When: kept.Has, Then: func(cx *core.Scope) core.Node {
+		return core.View{Children: []core.Node{
+			base.Button{TestID: "compaction-open", LabelFunc: text, Expanded: kept.Open, OnPress: func(core.PressEvent) { kept.Toggle() }, StyleFunc: phone.Pressed(cx),
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(phone.Target)}, Children: []core.Node{
+					core.View{Style: phone.Grow, Children: []core.Node{note()}}, theme.IconOf(kept.Chevron, 18, colors.Faint),
+				}},
+			core.Show{When: kept.Open, Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "compaction-kept", Style: core.Style{Padding: core.Edges{Left: 27, Bottom: 8}}, Children: []core.Node{reviewui.PhoneText(cx, app, kept.Text, false, true, nil)}}
+			}},
+		}}
+	}, Else: func(*core.Scope) core.Node { return note() }}
+}
+
 // phoneNote is a line of the transcript that nobody said: what happened to the turn.
 func phoneNote(cx *core.Scope, icon phone.Icon, tint func() core.Color, text func() string) core.Node {
 	colors := phone.ColorsOf(cx)
@@ -519,7 +541,10 @@ func sentAttachment(cx *core.Scope, app *state.AppState, sessionID string, att p
 // reply is what the session says: text on the page, without a bubble, a name or a portrait.
 func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
 	translation := workspace.TranslationOf(t.App, t.SessionID, row, readableReply)
-	return t.quotable(cx, row, t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, reviewui.PhoneText(cx, t.App, translation.Text, core.Untracked(cx, row).Item.Streaming, false, nil), translationLine(translation, cx)))
+	return core.Group{
+		t.quotable(cx, row, t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, reviewui.PhoneText(cx, t.App, translation.Text, core.Untracked(cx, row).Item.Streaming, false, nil), translationLine(translation, cx))),
+		t.pagesRead(cx, row),
+	}
 }
 
 // failure is why a turn broke off. The last one offers a way on.

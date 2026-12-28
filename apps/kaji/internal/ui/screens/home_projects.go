@@ -1,7 +1,6 @@
 package screens
 
 import (
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -134,7 +133,10 @@ func projectCard(cx *core.Scope, app *state.AppState, item func() state.HomeProj
 	h := app.Home
 	id := item().Project.ID
 	selected := func() bool { p := h.Project(); return p != nil && p.ID == id }
-	name := func() string { p := item().Project; return companydata.NonEmptyStr(p.Name, filepath.Base(p.Path)) }
+	name := func() string {
+		p := item().Project
+		return companydata.NonEmptyStr(p.Name, companydata.FolderName(p.Path))
+	}
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Padding: core.All(5), CornerRadius: 9, BorderWidth: 1, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
@@ -162,7 +164,7 @@ func projectCard(cx *core.Scope, app *state.AppState, item func() state.HomeProj
 							}),
 							core.Text{ContentFunc: name, MaxLines: 1, Style: core.Style{FontWeight: core.FontWeightSemibold, FontSize: 13, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 						}},
-						core.Text{ContentFunc: func() string { return filepath.Dir(item().Project.Path) }, MaxLines: 1, EllipsizeMode: core.EllipsizeHead, Style: core.Style{FontSize: 11}, StyleFunc: theme.Colored(colors.Muted)},
+						core.Text{ContentFunc: func() string { return companydata.ParentFolder(item().Project.Path) }, MaxLines: 1, EllipsizeMode: core.EllipsizeHead, Style: core.Style{FontSize: 11}, StyleFunc: theme.Colored(colors.Muted)},
 						projectCardInfo(cx, item),
 					},
 				}},

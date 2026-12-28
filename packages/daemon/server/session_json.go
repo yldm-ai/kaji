@@ -242,7 +242,7 @@ func appendJSONStringMap(dst []byte, m map[string]string) []byte {
 
 // Field-count guards ensure that adding fields to protocol structs safely falls back to encoding/json.
 var (
-	timelineItemFastEncode = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 41 &&
+	timelineItemFastEncode = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 42 &&
 		reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 15 &&
 		reflect.TypeOf(protocol.TurnRepeat{}).NumField() == 2 &&
 		reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
@@ -252,7 +252,7 @@ var (
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12 && reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 14
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 60 &&
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionKept{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
@@ -261,7 +261,7 @@ var (
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionLimits{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.ChildBudget{}).NumField() == 6 &&
-		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.TurnLimit{}).NumField() == 7 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
@@ -400,7 +400,7 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
 		it.Limit != nil ||
-		it.RemoteStop != nil || it.RemoteRuns != nil ||
+		it.RemoteStop != nil || it.RemoteRuns != nil || it.ChatAnswer != nil ||
 		len(it.PluginData) > 0 ||
 		it.Goal != nil ||
 		it.AutoReview != nil ||
@@ -1148,6 +1148,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		}
 		dst = append(dst, '}')
 	}
+	if a.TurnStallMinutes != nil {
+		dst = append(dst, `,"turnStallMinutes":`...)
+		dst = strconv.AppendInt(dst, int64(*a.TurnStallMinutes), 10)
+	}
 	return append(dst, '}'), true
 }
 
@@ -1409,6 +1413,12 @@ func appendSessionLimitsJSONFast(dst []byte, l *protocol.SessionLimits) ([]byte,
 		if st.TurnID != "" {
 			dst = append(dst, `,"turnId":`...)
 			dst = appendJSONString(dst, st.TurnID)
+		}
+		if !st.Until.IsZero() {
+			dst = append(dst, `,"until":`...)
+			if dst, ok = appendJSONTime(dst, st.Until); !ok {
+				return dst, false
+			}
 		}
 		dst = append(dst, '}')
 	}

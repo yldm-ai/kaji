@@ -52,7 +52,7 @@ func TerminalQuotes(t *testing.T) {
 	fixture.ShowDocument(app, "terminal")
 	app.WaitFor("id:terminal-active", 10*time.Second)
 	sayInTerminal(t, app, cl, list[0].ID, "3 failed, 41 passed")
-	app.Press("id:terminal-active")
+	app.Press("id:terminal-active-screen")
 	app.Settle()
 	if app.Exists("id:btn-terminal-quote") {
 		t.Fatal("a quote is offered while nothing is selected")
@@ -77,7 +77,7 @@ func TerminalQuotes(t *testing.T) {
 		t.Fatal("the menu does not quote what is selected")
 	}
 	app.ChoosePopup("Quote")
-	app.WaitFor("text:/added to your message/", 3*time.Second)
+	app.WaitFor("id:composer-context-attachment-terminal_quote", 3*time.Second)
 	// The same text again is the same quote.
 	app.Press("id:btn-terminal-quote")
 

@@ -24,6 +24,7 @@ func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 			Children: []core.Node{
 				screenTabs(cx, "automations-tabs", tabs, app.AutomationsTab, actions),
+				automationSpend(cx, app),
 				body,
 			},
 		}
@@ -115,8 +116,8 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									motion.FormSection{
 										Children: []core.Node{
-											core.EachFunc(archived.Get, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
-												func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
+											motion.Near[protocol.Workspace, string]{Items: archived.Get, Key: func(w protocol.Workspace) string { return w.ID }, Equal: EqualWorkspace, Height: 56, Lined: true,
+												Row: func(cx *core.Scope, item func() protocol.Workspace) core.Node {
 													id := item().ID
 													return motion.FormRow{
 														TestID:    "projects-archived-" + id,
@@ -153,7 +154,7 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 															},
 														}},
 													}
-												}),
+												}},
 										},
 									},
 								},

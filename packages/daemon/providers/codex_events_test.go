@@ -80,7 +80,8 @@ func TestCodexToolRowsSayWhatHappened(t *testing.T) {
 {"method":"item/completed","params":{"threadId":"th","item":{"type":"commandExecution","id":"denied","command":"rm x","status":"declined","exitCode":null}}}
 {"method":"item/completed","params":{"threadId":"th","item":{"type":"mcpToolCall","id":"mcp","server":"docs","tool":"find","arguments":{"q":"go"},"status":"completed","result":{"content":[{"type":"text","text":"found"}]},"error":null}}}
 {"method":"item/completed","params":{"threadId":"th","item":{"type":"mcpToolCall","id":"mcp-failed","server":"docs","tool":"find","arguments":{},"status":"failed","result":null,"error":{"message":"offline"}}}}
-{"method":"item/completed","params":{"threadId":"th","item":{"type":"webSearch","id":"web","query":"golang"}}}`)
+{"method":"item/completed","params":{"threadId":"th","item":{"type":"webSearch","id":"web","query":"golang"}}}
+{"method":"item/completed","params":{"threadId":"th","item":{"type":"webSearch","id":"page","query":"https://go.dev/doc","action":{"type":"openPage","url":"https://go.dev/doc"}}}}`)
 	for id, want := range map[string]toolRow{
 		"edit":       {"edit", protocol.ToolCallCompleted, protocol.ToolCallDetail{Type: protocol.ToolDetailEdit, FilePath: "/w/a.go", Output: "/w/a.go\n/w/b.go\n/w/c.go"}},
 		"refused":    {"edit", protocol.ToolCallFailed, protocol.ToolCallDetail{Type: protocol.ToolDetailEdit, FilePath: "/w/a.go"}},
@@ -88,9 +89,10 @@ func TestCodexToolRowsSayWhatHappened(t *testing.T) {
 		"mcp":        {"mcp__docs__find", protocol.ToolCallCompleted, protocol.ToolCallDetail{Type: protocol.ToolDetailUnknown, Output: "found"}},
 		"mcp-failed": {"mcp__docs__find", protocol.ToolCallFailed, protocol.ToolCallDetail{Type: protocol.ToolDetailUnknown, Output: "offline"}},
 		"web":        {"web_search", protocol.ToolCallCompleted, protocol.ToolCallDetail{Type: protocol.ToolDetailSearch, Query: "golang"}},
+		"page":       {"web_search", protocol.ToolCallCompleted, protocol.ToolCallDetail{Type: protocol.ToolDetailFetch, URL: "https://go.dev/doc"}},
 	} {
 		got := sink.rows[id]
-		if got.name != want.name || got.status != want.status || got.detail.Type != want.detail.Type || got.detail.FilePath != want.detail.FilePath || got.detail.Command != want.detail.Command || got.detail.Query != want.detail.Query || got.detail.Output != want.detail.Output {
+		if got.name != want.name || got.status != want.status || got.detail.Type != want.detail.Type || got.detail.FilePath != want.detail.FilePath || got.detail.Command != want.detail.Command || got.detail.Query != want.detail.Query || got.detail.URL != want.detail.URL || got.detail.Output != want.detail.Output {
 			t.Errorf("%s: got %+v, want %+v", id, got, want)
 		}
 	}
@@ -105,6 +107,9 @@ func TestCodexFileApprovalNamesTheFiles(t *testing.T) {
 	}, `{"method":"item/started","params":{"threadId":"th","item":{"type":"fileChange","id":"edit","status":"inProgress","changes":[{"path":"/w/a.go","kind":{"type":"update","move_path":"/elsewhere/a.go"},"diff":"x"}]}}}
 {"jsonrpc":"2.0","id":"ask","method":"item/fileChange/requestApproval","params":{"threadId":"th","turnId":"tu","itemId":"edit","reason":null,"grantRoot":null}}`,
 		`{"method":"item/completed","params":{"threadId":"th","item":{"type":"fileChange","id":"edit","status":"declined","changes":[]}}}`)
+	if asked.Whole {
+		t.Error("a chat can allow a change that it does not show")
+	}
 	var paths []string
 	changes, _ := asked.Input["changes"].([]any)
 	for _, c := range changes {
@@ -355,7 +360,7 @@ func TestHistoryWithAVeryLongLine(t *testing.T) {
 	}
 }
 
-// Claude Code keeps notes to itself, compaction summaries and what sub-agents said in the same transcript.
+// Claude Code keeps notes to itself, compaction summaries and what sub-agents said in the same transcript. Of a compaction the line stays, with its summary folded.
 func TestClaudeHistoryLeavesOutWhatNobodySaid(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	body := `{"type":"user","isMeta":true,"message":{"role":"user","content":"Caveat: local commands"}}
@@ -369,7 +374,7 @@ func TestClaudeHistoryLeavesOutWhatNobodySaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	items, err := parseClaudeJSONLFile(path)
-	if got := historyLines(items); err != nil || !slices.Equal(got, []string{"user_message: hello", "assistant_message: hi"}) {
+	if got := historyLines(items); err != nil || !slices.Equal(got, []string{"user_message: hello", "compaction: ", "assistant_message: hi"}) {
 		t.Fatalf("history = %q, err = %v", got, err)
 	}
 }

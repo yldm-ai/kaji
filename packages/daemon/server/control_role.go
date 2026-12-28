@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -21,6 +20,9 @@ import (
 // One daemon of a fleet is the control computer (hub.Fleet.Control). It places new work, watches the hosts and keeps a link to each. The others hand it the work that can run anywhere and pass on the questions about the fleet that they are asked. While it is away, they start such work themselves.
 //
 // Note: why one computer, and why a person chooses it, is in .agents/notes/implemented/architecture/2026-12-27-one-control-computer.md.
+
+// controlAnswerTimeout bounds how long this daemon waits for the control computer to tell of the fleet. It is more than that one waits for its slowest host (controlSessionsTimeout), and leaves this daemon the time to answer itself (controlGitTimeout) before the CLI gives up after 15 seconds. A computer that froze keeps its link for up to half a minute.
+const controlAnswerTimeout = 8 * time.Second
 
 // isControl reports whether this daemon is the control computer. One without a fleet is its own.
 func (d *Daemon) isControl() bool {
@@ -51,10 +53,10 @@ func (d *Daemon) promote() error {
 	if !d.sharesHosts() {
 		return errors.New("this daemon keeps its hosts to itself, so it has no fleet to control")
 	}
-	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ControlCenter.Enabled = true }); err != nil {
-		return err
+	if d.cfgMgr.Config().Placement.Role == protocol.HostRoleWorker {
+		return errors.New("this computer has the role worker, so it cannot become the control computer; change placement.role first")
 	}
-	return d.conn.fleet.Promote()
+	return d.control.promote()
 }
 
 // viaLink reports whether c is another daemon. Its questions are answered here, never passed on, so that two daemons that disagree about the role do not ask each other forever.
@@ -90,7 +92,17 @@ func (d *Daemon) askControl(ctx context.Context, c *wsClient, sm protocol.Sessio
 	if len(sm.Data) > 0 {
 		data = sm.Data
 	}
-	err = cli.Call(ctx, sm.Type, data, &out)
+	actx := ctx
+	switch sm.Type {
+	case protocol.MsgControlStatusReq, protocol.MsgControlDigestReq, protocol.MsgControlSessionsReq:
+		var cancel context.CancelFunc
+		actx, cancel = context.WithTimeout(ctx, controlAnswerTimeout)
+		defer cancel()
+	}
+	err = cli.Call(actx, sm.Type, data, &out)
+	if err != nil && actx.Err() != nil && ctx.Err() == nil {
+		return nil, false, nil
+	}
 	return out, true, err
 }
 
@@ -165,7 +177,7 @@ func (d *Daemon) placeByControl(ctx context.Context, c *wsClient, req protocol.C
 	ask := protocol.PlacementPlaceRequest{ServerID: d.cfgMgr.ServerID(), Workspace: req, Want: job.want, Hosts: d.knownHosts(), Pushed: job.pushed()}
 	ask.Workspace.IdempotencyKey = job.key
 	if job.key == "" {
-		ask.Workspace.IdempotencyKey = "placed-" + uuid.NewString()
+		ask.Workspace.IdempotencyKey = newPlacementKey()
 	} else if err := d.store.SavePlacementReceipt(job.key, store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ByControl: true, TaskLabels: job.labels, HostRules: job.want.HostRules}); err != nil {
 		// Asked again, the same work has to go to the same computer.
 		return resp, err
@@ -303,7 +315,10 @@ func (d *Daemon) placeForKeyed(ctx context.Context, c *wsClient, ask protocol.Pl
 		return res, err
 	}
 	if !ok {
-		job := &placeJob{want: ask.Want, movable: true, askedBy: append(slices.Clone(ask.Hosts), ask.ServerID, d.cfgMgr.ServerID()), pushed: func() bool { return ask.Pushed }, key: receiptKey, say: d.placementNews(c, true, req.IdempotencyKey)}
+		job := &placeJob{want: ask.Want, movable: true, askedBy: append(slices.Clone(ask.Hosts), ask.ServerID, d.cfgMgr.ServerID()), pushed: func() bool { return ask.Pushed }, key: receiptKey, say: d.placementNews(d.tellPlacement(c, true, req.IdempotencyKey))}
+		if s := req.InitialSession; s != nil {
+			job.task = s.Labels[protocol.LabelTaskID]
+		}
 		job.work = d.hostEvents.place(req, ask.Want.Provider)
 		defer func() { job.work.done(res.CreateWorkspaceResponse, err, ctx.Err() != nil) }()
 		var h placement.Host

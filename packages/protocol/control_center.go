@@ -30,6 +30,9 @@ const (
 	// MsgControlPromoteReq makes the daemon that is asked the control computer of its fleet. The answer is a PlacementControl for the one before, empty when there was none.
 	MsgControlPromoteReq  = "control.promote.request"
 	MsgControlPromoteResp = "control.promote.response"
+	// MsgControlSeenReq asks a daemon which control computer it follows and whether that answers it. A standby asks before it takes over.
+	MsgControlSeenReq  = "control.seen.request"
+	MsgControlSeenResp = "control.seen.response"
 	// MsgControlDigestReq reads the digest as it is now, and can send it.
 	MsgControlDigestReq  = "control.digest.request"
 	MsgControlDigestResp = "control.digest.response"
@@ -38,12 +41,13 @@ const (
 	MsgControlTestResp = "control.test.response"
 )
 
-// Event types only the control center sends. control_center.events does not list the last three: two have switches of their own, and the test is sent when asked for.
+// Event types only the control center sends. control_center.events does not list the last four: session.resolved ends what an event before it told, two have switches of their own, and the test is sent when asked for.
 const (
 	HookSessionQuestion = "session.question" // the session waits for a permission or an answer, said that it needs something, or came to a stop and goes on only when somebody says so (HookStateWaitingInput)
 	HookHostOffline     = "host.offline"     // the control center lost a host, or never reached it
 	HookHostOnline      = "host.online"      // a host reported offline is back
 	HookSessionStuck    = "session.stuck"    // the session has waited for an answer for control_center.needs_input_after, or shown no progress for control_center.no_progress_after
+	HookSessionResolved = "session.resolved" // the session no longer waits for what session.question, session.permission_requested or session.stuck told
 	HookControlDigest   = "control.digest"   // the periodic digest, every control_center.digest_interval
 	HookControlTest     = "control.test"     // the sample that `kaji control test` sends unless it names another type
 )
@@ -197,7 +201,7 @@ func (c ControlCenterConfig) Webhook() EventWebhookConfig {
 	if len(events) == 0 {
 		events = DefaultControlEvents
 	}
-	return EventWebhookConfig{URL: c.WebhookURL, Secret: c.Secret, Events: append(slices.Clone(events), HookSessionStuck, HookControlDigest)}
+	return EventWebhookConfig{URL: c.WebhookURL, Secret: c.Secret, Events: append(slices.Clone(events), HookSessionStuck, HookSessionResolved, HookControlDigest)}
 }
 
 // Validate rejects a URL the daemon cannot post to, event types it does not have and an unusable interval. Its errors leave the URL out, which may hold a credential.
@@ -474,7 +478,7 @@ type ControlTestResponse struct {
 }
 
 // ControlTestTypes lists the events that `kaji control test` has samples of.
-var ControlTestTypes = append(slices.Clone(ControlEventTypes), HookSessionStuck, HookControlTest)
+var ControlTestTypes = append(slices.Clone(ControlEventTypes), HookSessionStuck, HookSessionResolved, HookControlTest)
 
 // ControlTaskRegisterRequest registers a task under Key. It names either the session that works on it or the workspace to create for it.
 type ControlTaskRegisterRequest struct {

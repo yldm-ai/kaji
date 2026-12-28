@@ -69,7 +69,7 @@ func (t *phoneThread) earlierWork(cx *core.Scope) core.Node {
 				id := core.Untracked(cx, it).ID
 				return line(cx, "thread-earlier-order", lucide.CircleCheck, colors.Up, func() string { return it().Title }, func() string {
 					at := it().UpdatedAt
-					switch workspace.DaysAgo(cx.WallTime(), at) {
+					switch workspace.DaysAgo(app.Today(), at) {
 					case 0:
 						return locales.PhThreadAcceptedToday(cx)
 					case 1:

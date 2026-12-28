@@ -91,3 +91,28 @@ func TestScrollbackRingExactSemantics(t *testing.T) {
 		t.Fatal("oversized write mismatch")
 	}
 }
+
+func TestStripANSITakesATitleWhole(t *testing.T) {
+	// 本 is e6 9c ac, and 0x9c alone ends a sequence.
+	if got := stripANSI("\x1b]0;日本語 – ~/資料\x07$ ls\x1b]2;本\x1b\\"); got != "$ ls" {
+		t.Errorf("stripANSI = %q", got)
+	}
+}
+
+// Backspaces go back over cells: not past the start of a line, and two for one wide character, as shells send them.
+func TestStripANSIBackspacesGoOverCells(t *testing.T) {
+	for in, want := range map[string]string{
+		"one\n\btwo":                 "one\ntwo",
+		"one\n\b\b\btwo":             "one\ntwo",
+		"a本\b\bb":                    "ab",
+		"a本\b\b  \b\b":               "a",
+		"a本\x1b[1D\x1b[0m\bb":        "ab",
+		"cafe\u0301\bx":              "cafx",
+		"\x1b[1mab\x1b[0m\b\bcd\r\n": "cd\n",
+		"ab\t\bc":                    "abc",
+	} {
+		if got := stripANSI(in); got != want {
+			t.Errorf("%q becomes %q, want %q", in, got, want)
+		}
+	}
+}

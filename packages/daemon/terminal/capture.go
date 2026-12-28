@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/charmbracelet/x/ansi/parser"
+	"github.com/mattn/go-runewidth"
 )
 
 const (
@@ -232,6 +233,22 @@ func stripANSIBytes(src, dst []byte) []byte {
 	return stripANSIFrom(src, i, out)
 }
 
+// cellWidth measures like the emulator: a character of unsure width takes one cell.
+var cellWidth = &runewidth.Condition{StrictEmojiNeutral: true}
+
+// eraseCells returns the length of b without the characters in its last cells, as backspaces take them back. They stop at the start of the line, and two of them go over one wide character.
+func eraseCells(b []byte, cells int) int {
+	w := len(b)
+	for cells > 0 && w > 0 && b[w-1] != '\n' {
+		r, sz := utf8.DecodeLastRune(b[:w])
+		w -= sz
+		if !unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
+			cells -= max(1, cellWidth.RuneWidth(r))
+		}
+	}
+	return w
+}
+
 func stripANSIFrom(s []byte, i int, out []byte) []byte {
 	// Stripping ANSI/CR/BS never produces more bytes than len(s), so sizing dst to len(s) up front
 	// allows direct indexed writes without append/growslice checks in the hot loop.
@@ -276,11 +293,12 @@ func stripANSIFrom(s []byte, i int, out []byte) []byte {
 				i++
 				continue
 			case '\b':
-				if w > 0 {
-					_, sz := utf8.DecodeLastRune(dst[:w])
-					w -= sz
+				run := 1
+				for i+run < n && s[i+run] == '\b' {
+					run++
 				}
-				i++
+				w = eraseCells(dst[:w], run)
+				i += run
 				continue
 			case 0x1b:
 				if i+1 < n {
@@ -321,6 +339,11 @@ func stripANSIFrom(s []byte, i int, out []byte) []byte {
 								}
 								fastOK = false
 								break
+							}
+							// A character's later bytes are no controls, though they may look like the 8-bit ones: 本 holds 0x9c, which ends a sequence.
+							if rw := utf8LeadLen(c); c >= 0xc2 && c <= 0xf4 && j+rw <= n && validUTF8ContBytes(s[j+1:j+rw]) {
+								j += rw
+								continue
 							}
 							if c == 0x18 || c == 0x1a || (c >= 0x80 && c <= 0x9f) {
 								fastOK = false
@@ -365,10 +388,7 @@ func stripANSIFrom(s []byte, i int, out []byte) []byte {
 			switch b {
 			case '\r':
 			case '\b':
-				if w > 0 {
-					_, sz := utf8.DecodeLastRune(dst[:w])
-					w -= sz
-				}
+				w = eraseCells(dst[:w], 1)
 			default:
 				dst[w] = b
 				w++

@@ -96,3 +96,51 @@ func TestRuntimeToolsPointAtListenAddress(t *testing.T) {
 		}
 	}
 }
+
+// An agent in a worker keeps its MCP session while the daemon restarts, and not every client starts a new one.
+func TestSessionMCPGoesOnAfterARestart(t *testing.T) {
+	home := t.TempDir()
+	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := d.Addr()
+	ag, err := d.sessions.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	base := "http://" + addr + "/mcp/sessions"
+	transport := &sdkmcp.StreamableClientTransport{Endpoint: base + "?callerSessionId=" + ag.ID, HTTPClient: &http.Client{Transport: bearerTransport{token: d.sessions.SessionToken(ag.ID)}}}
+	cs, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, transport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside, err := connectSessionMCP(ctx, base, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if d, err = Start(Options{HomeDir: home, ListenAddr: addr}); err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	// Long enough for the client's stream to come back too, which ends the session when it is refused.
+	time.Sleep(3 * time.Second)
+	for range 2 {
+		res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "report_progress", Arguments: map[string]any{"activity": "Still here"}})
+		if err != nil || res.IsError {
+			t.Fatalf("after the restart: %+v, %v", res, err)
+		}
+	}
+	if got, _ := d.sessions.Get(ag.ID); got.Progress == nil || got.Progress.Activity != "Still here" {
+		t.Errorf("the report did not arrive: %+v", got.Progress)
+	}
+	if _, err := outside.ListTools(ctx, nil); err == nil {
+		t.Error("the session of an outside client went on")
+	}
+	if _, err := connectSessionMCP(ctx, base+"?callerSessionId="+ag.ID, "wrong"); err == nil {
+		t.Error("a wrong token was accepted")
+	}
+}

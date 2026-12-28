@@ -22,6 +22,7 @@ import (
 )
 
 func StudioTeam(t *testing.T) {
+	fixture.InStudio(t)
 	app, cl, repo := startHomeTestApp(t, 1280, 840, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -119,6 +120,7 @@ func waitStudioReady(app *nsgotest.App) {
 }
 
 func StudioPractice(t *testing.T) {
+	fixture.InStudio(t)
 	for _, practice := range []bool{false, true} {
 		name := "before"
 		if practice {
@@ -191,6 +193,7 @@ func StudioManaged(t *testing.T) { studioCycle(t, true, false) }
 func StudioStrategy(t *testing.T) { studioCycle(t, true, true) }
 
 func studioCycle(t *testing.T, managed, strategy bool) {
+	fixture.InStudio(t)
 	opts := []nsgotest.Option{fixture.FocusingViews()}
 	if fixture.Headless() {
 		opts = append(opts, nsgotest.NoGPU())
@@ -405,6 +408,7 @@ func studioCycle(t *testing.T, managed, strategy bool) {
 }
 
 func StudioFloors(t *testing.T) {
+	fixture.InStudio(t)
 	opts := []nsgotest.Option{fixture.FocusingViews()}
 	if fixture.Headless() {
 		opts = append(opts, nsgotest.NoGPU())
@@ -556,7 +560,9 @@ func studioRequest(t *testing.T) context.Context {
 }
 
 func StudioCompany(t *testing.T) {
-	opts := []nsgotest.Option{fixture.FocusingViews()}
+	fixture.InStudio(t)
+	// The office tells what was accepted today by the clock of the app, and the daemon stamps it by the real one.
+	opts := []nsgotest.Option{fixture.FocusingViews(), nsgotest.WallTime(time.Now())}
 	if fixture.Headless() {
 		opts = append(opts, nsgotest.NoGPU())
 	}
@@ -666,6 +672,7 @@ func StudioCompany(t *testing.T) {
 
 // StudioAtrium checks the full floor and both cast rigs without starting an assignment.
 func StudioAtrium(t *testing.T) {
+	fixture.InStudio(t)
 	if !office.StudioFixture() {
 		t.Skip("needs -tags kajistudiofixture")
 	}
@@ -704,6 +711,7 @@ func StudioAtrium(t *testing.T) {
 }
 
 func StudioPinch(t *testing.T) {
+	fixture.InStudio(t)
 	opts := []nsgotest.Option{nsgotest.Size(1280, 800), nsgotest.Idiom(core.IdiomDesktop)}
 	if fixture.Headless() {
 		opts = append(opts, nsgotest.NoGPU())
@@ -725,6 +733,7 @@ func StudioPinch(t *testing.T) {
 }
 
 func StudioGame(t *testing.T) {
+	fixture.InStudio(t)
 	// The native suite renders the Kiln meshes. Exercise the same camera,
 	// picking, movement and orders without software-rasterizing every frame in CI.
 	opts := []nsgotest.Option{fixture.FocusingViews()}
@@ -887,6 +896,7 @@ func StudioGame(t *testing.T) {
 
 // StudioDecisions checks the cross-product inbox and the three independent detail views.
 func StudioDecisions(t *testing.T) {
+	fixture.InStudio(t)
 	if !office.StudioFixture() {
 		t.Skip("needs -tags kajistudiofixture")
 	}
@@ -939,6 +949,7 @@ func StudioDecisions(t *testing.T) {
 
 // StudioOffice photographs the busy office floor for review. It needs the screenshot fixture (-tags kajistudiofixture), which fills every room with a fake assignment in a different phase and rests four bots in the lounge.
 func StudioOffice(t *testing.T) {
+	fixture.InStudio(t)
 	if !office.StudioFixture() {
 		t.Skip("needs -tags kajistudiofixture")
 	}
@@ -1030,6 +1041,7 @@ func StudioOffice(t *testing.T) {
 
 // Returning from settings used to retain the outgoing page over the inbox and automatically open the first task.
 func JournalReturn(t *testing.T) {
+	fixture.InStudio(t)
 	app, cl, repo := startHomeTestApp(t, 1280, 855, map[string]string{"kaji.home.pinTasks": `{"version":0,"value":false}`})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -1091,6 +1103,7 @@ func JournalReturn(t *testing.T) {
 // Campus starts with the same empty game preferences as a new installation.
 // Every destination has a reachable operational panel and a return route.
 func Campus(t *testing.T) {
+	fixture.InStudio(t)
 	// Seed the project before the initial snapshot. The tour must not race project discovery when it reaches the archive.
 	app, host, repo := startHomeTestApp(t, 1440, 960, map[string]string{"kaji.campus.startInTools": `{"version":0,"value":false}`, "kaji.home.pinTasks": `{"version":0,"value":false}`})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -1254,6 +1267,7 @@ func Campus(t *testing.T) {
 }
 
 func CampusLandscape(t *testing.T) {
+	fixture.InStudio(t)
 	app, _ := fixture.StartTestApp(t, 844, 390, nsgotest.Idiom(core.IdiomPhone))
 	app.WaitFor("id:tabbar", 6*time.Second)
 	app.WaitFor("id:control-room-surface", 5*time.Second)
@@ -1267,6 +1281,7 @@ func CampusLandscape(t *testing.T) {
 
 // CampusQuest commissions and accepts a team without mounting the desktop tools.
 func CampusQuest(t *testing.T) {
+	fixture.InStudio(t)
 	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	host := fixture.DialTestDaemon(t, daemon)
 	app.WaitFor("id:campus-map", 8*time.Second)
@@ -1335,6 +1350,7 @@ func CampusQuest(t *testing.T) {
 // CampusStars clicks the seven visible beacons in the starting camera of
 // each district. The award requires approaching them on foot, not visiting.
 func CampusStars(t *testing.T) {
+	fixture.InStudio(t)
 	app, _ := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.WaitFor("id:campus-map", 8*time.Second)
 	for i, d := range []struct {
@@ -1364,6 +1380,7 @@ func CampusStars(t *testing.T) {
 
 // CampusEquipment checks navigation from the world, the quick slots and the compact settings against one host. Looking through equipment must never run work.
 func CampusEquipment(t *testing.T) {
+	fixture.InStudio(t)
 	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	host := fixture.DialTestDaemon(t, daemon)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -1428,6 +1445,7 @@ func CampusEquipment(t *testing.T) {
 
 // StudioReactions captures the same seat and framing across the six rigs and work phases.
 func StudioReactions(t *testing.T) {
+	fixture.InStudio(t)
 	if fixture.Headless() {
 		t.Skip("requires the native 3D renderer")
 	}
@@ -1472,6 +1490,7 @@ func StudioReactions(t *testing.T) {
 
 // StudioSmallCompany: a three-floor software company with two specialists per room shows only its own floors, in the lift and in the tower, names its rooms as a software company and offers no more seats than a room has desks. A company that closes a floor while the CEO stands on it moves the view to the top floor left.
 func StudioSmallCompany(t *testing.T) {
+	fixture.InStudio(t)
 	opts := []nsgotest.Option{fixture.FocusingViews(), nsgotest.Size(1100, 760)}
 	if fixture.Headless() {
 		opts = append(opts, nsgotest.NoGPU())
@@ -1541,6 +1560,7 @@ func StudioSmallCompany(t *testing.T) {
 
 // Beach checks the round trip without changing the active district or starting a task.
 func Beach(t *testing.T) {
+	fixture.InStudio(t)
 	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.WaitFor("id:campus-map", 10*time.Second)
 	app.Press("id:sky-compass")
@@ -1579,6 +1599,7 @@ func Beach(t *testing.T) {
 
 // City visits both sides of the boulevard and returns without starting a task.
 func City(t *testing.T) {
+	fixture.InStudio(t)
 	app, daemon := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	waitFrame := func() {
 		// GPU callbacks on a target need the simulation clock to advance, not just a settled layout.
@@ -1682,6 +1703,7 @@ func City(t *testing.T) {
 }
 
 func CampusWalk(t *testing.T) {
+	fixture.InStudio(t)
 	app, _ := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.WaitFor("id:campus-map", 10*time.Second)
 	app.Advance(time.Second)
@@ -1723,6 +1745,7 @@ func CampusWalk(t *testing.T) {
 }
 
 func CampusGate(t *testing.T) {
+	fixture.InStudio(t)
 	app, _ := fixture.StartTestApp(t, 1440, 960, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.WaitFor("id:campus-map", 12*time.Second)
 	app.Advance(time.Second)

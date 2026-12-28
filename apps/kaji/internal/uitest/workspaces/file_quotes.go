@@ -32,7 +32,7 @@ func FileQuotes(t *testing.T) {
 		app.WaitFor("id:quote-selection", 3*time.Second)
 		app.Press("id:quote-selection")
 		app.WaitForGone("id:quote-selection", 3*time.Second)
-		app.WaitFor("text:README.md:3 added to your message", 3*time.Second)
+		app.WaitFor("id:composer-context-attachment-file_quote >> text:README.md:3", 3*time.Second)
 	}
 
 	app.Press("id:editor-view-source")

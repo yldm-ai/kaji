@@ -238,9 +238,11 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 							LabelFunc: func() string { return locales.QuestionAttach(cx) },
 							OnPress: func() {
 								cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.QuestionAttach(cx)}, func(files []core.File, err error) {
-									if err == nil {
-										app.AttachQuestionFiles(q.SessionID, q.ID, key, files)
+									if err != nil {
+										app.NotifyError(err.Error())
+										return
 									}
+									app.AttachQuestionFiles(q.SessionID, q.ID, key, files)
 								})
 							},
 						},

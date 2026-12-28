@@ -55,6 +55,9 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		case protocol.HookSessionQuestion, protocol.HookSessionStuck:
 			ev.State, ev.PreviousState, ev.NeedsInputSince = protocol.HookStateNeedsInput, protocol.HookStateRunning, &now
 			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Text: "A sample question?", Since: now}}}
+		case protocol.HookSessionResolved:
+			ev.State, ev.PreviousState, ev.NeedsInputSince = protocol.HookStateRunning, protocol.HookStateNeedsInput, &now
+			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Text: "A sample question?", Since: now}}}
 		case protocol.HookSessionPermission:
 			ev.State, ev.NeedsInputSince = protocol.HookStateNeedsInput, &now
 			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "Bash: a sample command", Since: now}, RequestID: "request-sample", Request: &protocol.ControlRequest{Tool: "Bash", Description: "A sample request", Command: "a sample command", Directory: "/sample/app"}}}

@@ -335,6 +335,7 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 			SessionID: req.SessionID,
 			Kind:      "question",
 			Title:     "Claude needs your input",
+			Open:      true,
 			Questions: answeredApart(items),
 		})
 		if err != nil {
@@ -390,6 +391,7 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 			FilePath:    firstString(input, "file_path", "path"),
 			Description: firstString(input, "description", "command", "file_path"),
 			Input:       input,
+			Whole:       wholeCall(toolName, input),
 		})
 		if err != nil || resp.Decision == protocol.PermissionDeny {
 			reason := strings.TrimSpace(resp.Message)

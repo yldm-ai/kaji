@@ -95,13 +95,7 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 							})
 						},
 						OptionsFunc: func() []ui.Option[string] {
-							return []ui.Option[string]{
-								{Value: "-1", Label: locales.BotsUpkeepOff(cx)},
-								{Value: "2", Label: "2h"},
-								{Value: "4", Label: "4h"},
-								{Value: "8", Label: "8h"},
-								{Value: "12", Label: "12h"},
-							}
+							return lookAroundOptions(cx, "-1", app.DaemonConfig.Get().Bots.EffectiveLookAroundHours())
 						},
 					},
 				}),
@@ -127,4 +121,21 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 			},
 		},
 	)
+}
+
+// lookAroundOptions are the hours between two looks, with off as the value that ends them. current is offered too, as a bot made elsewhere may have any number of hours.
+func lookAroundOptions(cx *core.Scope, off string, current int) []ui.Option[string] {
+	out := []ui.Option[string]{{Value: off, Label: locales.BotsUpkeepOff(cx)}}
+	return append(out, numberOptions([]int{2, 4, 8, 12}, current, "h")...)
+}
+
+// numberOptions are choices and, when it is positive, current, each followed by unit.
+func numberOptions(choices []int, current int, unit string) []ui.Option[string] {
+	var out []ui.Option[string]
+	for _, o := range limitOptions(choices, max(current, 0), strconv.Itoa) {
+		if o.Value > 0 {
+			out = append(out, ui.Option[string]{Value: o.Label, Label: o.Label + unit})
+		}
+	}
+	return out
 }

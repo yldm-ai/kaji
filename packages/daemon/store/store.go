@@ -391,6 +391,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateUsageRecords(); err != nil {
 		return err
 	}
+	if err := s.migrateAutomationDays(); err != nil {
+		return err
+	}
 	if err := s.migrateBoards(); err != nil {
 		return err
 	}
@@ -425,6 +428,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 		return err
 	}
 	if err := s.migrateTaskRecords(); err != nil {
+		return err
+	}
+	if err := s.migratePlacementQueue(); err != nil {
 		return err
 	}
 	return s.migrateFleetMembers()

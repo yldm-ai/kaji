@@ -30,6 +30,15 @@ func ShowDocument(app *nsgotest.App, kind string) {
 	}
 }
 
+// ShowFiles shows the files of the workspace beside it, unless they show already.
+func ShowFiles(app *nsgotest.App) {
+	app.WaitFor("id:workspace-surface", 5*time.Second)
+	if !app.Exists("id:desktop-explorer-panel") {
+		app.Press("id:workbench-files")
+	}
+	app.WaitFor("id:desktop-explorer-panel", 3*time.Second)
+}
+
 func NewSessionDraft(app *nsgotest.App) {
 	if app.Exists("id:ws-new-tab") {
 		app.Press("id:ws-new-tab")

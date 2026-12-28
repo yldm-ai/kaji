@@ -92,6 +92,9 @@ func TestCLISessionExport(t *testing.T) {
 	if err != nil || !strings.HasPrefix(md, "# ") || strings.Count(md, "## User") != 2 || !strings.Contains(md, "second prompt") || !strings.Contains(md, "## Assistant") {
 		t.Fatalf("markdown: %v\n%s", err, md)
 	}
+	if md, err = runCLI(t, "--host", f.d.Addr(), "session", "export", id, "--full"); err != nil || strings.Count(md, "## User") != 2 || !strings.Contains(md, "second prompt") {
+		t.Fatalf("the full markdown: %v\n%s", err, md)
+	}
 	var got struct {
 		Session protocol.SessionSnapshot
 		Rows    []protocol.TimelineRow

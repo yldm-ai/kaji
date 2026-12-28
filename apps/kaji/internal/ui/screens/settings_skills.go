@@ -3,14 +3,19 @@ package screens
 import (
 	"cmp"
 	"context"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -47,6 +52,148 @@ func skillWhere(app *state.AppState, sk protocol.AgentSkill) string {
 		return folder
 	}
 	return where + " · " + folder
+}
+
+// manySkills is how many skills a list has before it offers a search.
+const manySkills = 6
+
+// skillsMatching are the skills whose name or description has every word of query.
+func skillsMatching(skills []protocol.AgentSkill, query string) []protocol.AgentSkill {
+	words := strings.Fields(strings.ToLower(query))
+	if len(words) == 0 {
+		return skills
+	}
+	var out []protocol.AgentSkill
+	for _, sk := range skills {
+		in := strings.ToLower(sk.Name + "\n" + sk.Description)
+		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(in, w) }) {
+			out = append(out, sk)
+		}
+	}
+	return out
+}
+
+// skillText is a skill's instructions without the front matter, which has its name and description.
+func skillText(content string) string {
+	content = strings.ReplaceAll(strings.TrimPrefix(content, "\ufeff"), "\r\n", "\n")
+	if head, body, ok := strings.Cut(content, "\n---\n"); ok && strings.HasPrefix(head, "---\n") {
+		content = body
+	}
+	return strings.TrimSpace(content)
+}
+
+// settingsDiscoveredSkills lists the skills that agents find in the workspace and on its host, to search and to read.
+func settingsDiscoveredSkills(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	query := core.NewSignal(cx, "")
+	opened := core.NewSignal[*protocol.AgentSkill](cx, nil)
+	shown := func() []protocol.AgentSkill { return skillsMatching(app.Skills.Get(), query.Get()) }
+	many := core.NewMemo(cx, func() bool { return len(app.Skills.Get()) > manySkills }).Get
+	return core.Group{
+		motion.FormSection{
+			TitleFunc: func() string { return locales.SkillsTitle(cx) },
+			Children: []core.Node{
+				core.Show{When: many, Then: func(cx *core.Scope) core.Node {
+					label := func() string { return locales.SkillsSearch(cx) }
+					return core.View{Style: core.Style{Padding: core.Symmetric(8, 14)}, Children: []core.Node{
+						motion.Input{TestID: "skills-search", Value: query.Get, OnChange: query.Set, LabelFunc: label, PlaceholderFunc: label},
+					}}
+				}},
+				core.Show{
+					When: func() bool { return len(shown()) == 0 },
+					Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Padding: core.All(14)},
+							Children: []core.Node{theme.Textf(func() string {
+								if len(app.Skills.Get()) > 0 {
+									return locales.SkillsNoMatch(cx)
+								}
+								return locales.SkillsEmpty(cx)
+							}, 12.5, ui.Regular, colors.Muted)},
+						}
+					},
+					Else: func(cx *core.Scope) core.Node {
+						return core.Each(shown, func(sk protocol.AgentSkill) string { return sk.ID },
+							func(cx *core.Scope, item func() protocol.AgentSkill, _ func() int) core.Node {
+								return motion.FormRow{
+									TitleFunc:  func() string { return item().Name },
+									DetailFunc: func() string { return item().Description },
+									Below: core.Show{When: func() bool { return skillWhere(app, item()) != "" }, Then: func(cx *core.Scope) core.Node {
+										return theme.Textf(func() string { return skillWhere(app, item()) }, 11.5, ui.Regular, colors.Muted)
+									}},
+									Control: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+										motion.Badge{TextFunc: func() string { return skillSource(cx, item().Source) }},
+										core.Show{When: func() bool { return skillText(item().Content) != "" }, Then: func(cx *core.Scope) core.Node {
+											return motion.IconButton{TestID: "skill-read-" + core.Untracked(cx, item).ID, Icon: lucide.BookOpen, Size: 24, LabelFunc: func() string { return locales.SkillsRead(cx, item().Name) }, OnPress: func() {
+												now := core.Untracked(cx, item)
+												opened.Set(&now)
+											}}
+										}},
+									}},
+								}
+							})
+					},
+				},
+			},
+		},
+		skillDialog(cx, app, opened),
+	}
+}
+
+// skillDialog shows the instructions of the skill in open.
+func skillDialog(cx *core.Scope, app *state.AppState, open *core.Signal[*protocol.AgentSkill]) core.Node {
+	var last protocol.AgentSkill
+	skill := func() protocol.AgentSkill {
+		if sk := open.Get(); sk != nil {
+			last = *sk
+		}
+		return last
+	}
+	return motion.Dialog{
+		TestID:    "skill-dialog",
+		Open:      func() bool { return open.Get() != nil },
+		TitleFunc: func() string { return skill().Name },
+		OnOpenChange: func(o bool, _ base.Reason) {
+			if !o {
+				open.Set(nil)
+			}
+		},
+		StyleFunc: func() core.Style {
+			w := cx.Env().Window().Width
+			if w < theme.CompactBreakpoint {
+				return core.Style{}
+			}
+			return core.Style{Width: core.Pt(min(720, w-48))}
+		},
+		Children: []core.Node{
+			core.Scroll{
+				StyleFunc: func() core.Style { return core.Style{MaxHeight: core.Pt(cx.Env().Window().Height * 0.6)} },
+				Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+					// A picture would be fetched from wherever the skill says, so its description stands for it.
+					return reading.Text(cx, app, ui.TextView{Markdown: skillText(skill().Content), Selectable: true, RenderImage: func(_ *core.Scope, img textview.Image) core.Node {
+						return core.Text{Content: img.Alt}
+					}})
+				})},
+			},
+			core.Show{When: func() bool { return skill().Path != "" && app.FilesOnThisDevice() }, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{motion.Action{
+					TestID:   "skill-reveal",
+					TextFunc: func() string { return locales.ShellRevealInFiles(cx) },
+					Icon:     lucide.FolderOpen,
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					OnPress: func() {
+						file := core.Untracked(cx, skill).Path
+						app.Scope.RevealFile(file, func(err error) {
+							if err != nil {
+								app.NotifyError(locales.ExplorerRevealFailed(app.Scope, filepath.Base(file), err.Error()))
+							}
+						})
+					},
+				}}}
+			}},
+		},
+	}
 }
 
 // settingsBundledSkills manages the orchestration skills the daemon installs into agent provider skill folders (Paseo's Settings > Skills).
