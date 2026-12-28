@@ -351,6 +351,29 @@ func TestComposeLinesUpWhoArrivesLate(t *testing.T) {
 	want("with another provider", "session-codex", "staff-ken", "session-claude", "everyone")
 }
 
+func TestProjectTeamPhone(t *testing.T) {
+	sessions, ready := phoneCompany()
+	r := startPhoneHost(t, sessions, ready, PhoneCompose)
+	id := "atlas"
+	r.s.Projects.Set([]protocol.Project{{ID: id, Name: "Atlas", Path: "/atlas"}, {ID: "books", Name: "Books", Path: "/books"}})
+	info := r.s.ServerInfo.GetUntracked()
+	info.Features.BotSessions, info.Features.ProjectTeams = true, true
+	r.s.ServerInfo.Set(info)
+	r.s.Bots.Bots.Set([]protocol.Bot{{ID: "main", Name: "Kaji", Provider: "claude", IsPrimary: true}, {ID: "lead", Name: "Luna", Provider: "codex"}})
+	r.s.Bots.Groups.Set([]protocol.BotGroup{{ID: "team", ProjectID: &id, LeadBotID: "lead", MemberBotIDs: []string{"lead"}}})
+	r.s.Home.SetProject(id)
+	navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{})
+	r.WaitFor("id:compose-to-bot-lead", 5*time.Second)
+	if !r.Find("id:compose-to-bot-lead").Props.Selected || r.Exists("id:compose-to-bot-main") {
+		t.Fatal("the phone did not start with the project team")
+	}
+	r.s.Home.SetProject("books")
+	r.WaitFor("id:compose-to-bot-main", 5*time.Second)
+	if !r.Find("id:compose-to-bot-main").Props.Selected {
+		t.Fatal("the previous project's lead followed the composer")
+	}
+}
+
 // TestComposeKeepsThePickedAgent opens the page for the primary bot, picks another agent for the task and comes back to the page, as a task taken back from Home does.
 func TestComposeKeepsThePickedAgent(t *testing.T) {
 	sessions, ready := phoneCompany()

@@ -545,7 +545,7 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 		if req.BotID == "" || prepared {
 			return nil
 		}
-		cfg, err := d.bots.ProjectSession(req.BotID)
+		cfg, err := d.bots.ProjectSession(req.BotID, req.ProjectID)
 		if err != nil {
 			return err
 		}
@@ -635,7 +635,14 @@ func applyBotOptions(cfg *protocol.SessionConfig, requested protocol.SessionConf
 
 func (d *Daemon) createProjectSession(req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
 	if req.BotID != "" {
-		cfg, err := d.bots.ProjectSession(req.BotID)
+		ws, ok, err := d.store.GetWorkspace(req.WorkspaceID)
+		if err != nil {
+			return protocol.SessionSnapshot{}, err
+		}
+		if !ok {
+			return protocol.SessionSnapshot{}, errors.New("workspace not found")
+		}
+		cfg, err := d.bots.ProjectSession(req.BotID, ws.ProjectID)
 		if err != nil {
 			return protocol.SessionSnapshot{}, err
 		}

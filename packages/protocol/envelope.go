@@ -55,6 +55,7 @@ type ClientCapabilities struct {
 
 // ServerFeatures advertises daemon capabilities returned in status.server_info.
 type ServerFeatures struct {
+	ProjectTeams    bool `json:"projectTeams,omitempty"`
 	BotSessions     bool `json:"botSessions,omitempty"`
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
 	// Storage means the daemon.storage requests measure and tidy what the daemon keeps on the disk.
