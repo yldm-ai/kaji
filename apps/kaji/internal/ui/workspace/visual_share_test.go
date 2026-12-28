@@ -36,7 +36,8 @@ func shareDialog(t *testing.T, found protocol.SharedPagePrepared, answer func(js
 			}
 		})
 		return core.Show{When: s.SharedPages.CanShare, Then: func(cx *core.Scope) core.Node {
-			s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", Cwd: "/work"}})
+			s.Workspaces.Set([]protocol.Workspace{{ID: "w", Cwd: "/work"}})
+			s.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Cwd: "/work"}})
 			v := workspace.NewVisual(cx, s, protocol.TimelineRow{SessionID: "a", Item: protocol.TimelineItem{Type: protocol.TimelineVisual, VisualID: "v1", Title: "Sales"}})
 			return core.Show{When: v.CanShare, Then: func(cx *core.Scope) core.Node {
 				return workspace.VisualShareDialog(cx, v.ShareForm(cx), func() {})
