@@ -19,17 +19,17 @@ require (
 	github.com/kardianos/xls v0.1.0
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228063056-2ace70f1cafb
-	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261228010849-b6f7cf3e8637
-	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261226231535-c1a4f41f8e6b
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261228022348-ca692fe0261e
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228014932-765b918da546
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228151906-7347c7940e37
+	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261228155817-c25b3401983f
+	github.com/nsgo-dev/nsgo-deployer v0.2.1-0.20261228065553-128a4f04b9a4
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261228163556-62efee9dd4fe
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228155728-978f97bdb15f
 	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261228015529-22a91ab59604
-	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261227024219-bdf8ad7761e4
+	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261228055355-552d7a001d43
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261228004450-99eaf5199e05
-	github.com/nsgo-dev/nsgo-rich v0.0.0-20261227160142-ab7fe62cd272
-	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261227123852-b783e1b4c12d
-	github.com/nsgo-dev/nsgo-voice v0.0.0-20261226231531-7677676ca570
+	github.com/nsgo-dev/nsgo-rich v0.0.0-20261228095533-329fc846c03b
+	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261228113640-253b9be42f69
+	github.com/nsgo-dev/nsgo-voice v0.0.0-20261228051055-d7aa8ae30766
 	github.com/oneo-dev/nsgo-office v0.0.0-20261228035512-7193b88ae611
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/shirou/gopsutil/v4 v4.26.11

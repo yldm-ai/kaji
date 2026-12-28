@@ -3,33 +3,29 @@ module github.com/yldm-ai/kaji/apps/kaji/tools/kaji-stage
 go 1.27.5
 
 require (
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228063056-2ace70f1cafb
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261227.0.20261228151906-7347c7940e37
 	github.com/nsgo-dev/nsgo-stage/audio v0.0.0
 	github.com/nsgo-dev/nsgo-stage/motion v0.0.0
 	github.com/nsgo-dev/nsgo-stage/stage3d v0.0.0-20261226112740-47b6bd98a58a
 )
 
 require (
-	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
-	github.com/gdamore/encoding v1.0.1 // indirect
-	github.com/gdamore/tcell/v3 v3.6.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
 	github.com/google/jsonschema-go v0.4.4 // indirect
 	github.com/google/pprof v0.0.0-20261207092506-5fc685c84086 // indirect
 	github.com/hschendel/stl v1.0.5 // indirect
 	github.com/icza/bitio v1.1.0 // indirect
-	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/makiuchi-d/gozxing v0.1.1 // indirect
 	github.com/mewkiz/flac v1.0.14 // indirect
 	github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d // indirect
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
 	github.com/nsgo-dev/headless-kiln/apps/kiln v0.0.0-20261225202141-90e163662d8c // indirect
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261228022348-ca692fe0261e // indirect
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228014932-765b918da546 // indirect
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261228163556-62efee9dd4fe // indirect
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261228155728-978f97bdb15f // indirect
 	github.com/nsgo-dev/nsgo-tsx v0.2.1-0.20261226152632-eb8bfca15460 // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
@@ -40,7 +36,6 @@ require (
 	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 )
