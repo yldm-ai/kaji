@@ -25,6 +25,8 @@ type QueuedPlacement struct {
 	Key       string                          `json:"key"`
 	Request   protocol.CreateWorkspaceRequest `json:"request"`
 	CreatedBy protocol.WorkspaceProvenance    `json:"createdBy,omitempty"`
+	// OpenRepos is the one of Request, which is not written with it.
+	OpenRepos bool `json:"openRepos,omitempty"`
 }
 
 func (s *Store) migratePlacementQueue() error {

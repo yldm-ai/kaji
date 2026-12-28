@@ -170,7 +170,11 @@ func (d *Daemon) callHost(ctx context.Context, c *wsClient, ref, msgType string,
 	if err != nil {
 		return err
 	}
-	if perms := c.permissions(); !perms.isOwner() {
+	perms := c.permissions()
+	if perms.mayStartWork() {
+		d.openReposOf(ctx, h.ID, msgType, req)
+	}
+	if !perms.isOwner() {
 		cli, err := d.limitedSession(ctx, h, perms)
 		if err != nil {
 			return err

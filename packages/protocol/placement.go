@@ -400,6 +400,8 @@ type PlacementPlaceRequest struct {
 	Hosts []string `json:"hosts,omitempty"`
 	// Pushed says that the base commit is on the remote, so that a clone has it.
 	Pushed bool `json:"pushed,omitempty"`
+	// OpenRepos is CreateWorkspaceRequest.OpenRepos.
+	OpenRepos bool `json:"openRepos,omitempty"`
 }
 
 // PlacementGiveUpRequest names a PlacementPlaceRequest by its sender and the idempotency key of its workspace.

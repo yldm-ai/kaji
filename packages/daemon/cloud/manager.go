@@ -173,6 +173,8 @@ type node struct {
 	gitHubLacks []string
 	identified  bool
 	accessRetry time.Time
+	// refused has the repositories that the node may not have, and until when that is taken for granted.
+	refused map[string]time.Time
 }
 
 var errDestroying = errors.New("the node is being destroyed")

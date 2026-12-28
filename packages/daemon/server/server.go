@@ -3007,8 +3007,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgCreateWorkspaceResp, sm.RequestID, nil, err)
 			return
 		}
+		// The text of an issue is not that of whoever starts the work: anybody may write one.
+		written := req.Issue == nil || strings.TrimSpace(req.InitialPrompt) != ""
 		req = d.applyIssuePrompt(ctx, req)
-		req.CreatedBy = workspaceCreator(client)
+		req.CreatedBy, req.OpenRepos = workspaceCreator(client), written && client.permissions().mayStartWork()
 		create := d.createWorkspaceHere
 		if req.Placement != nil {
 			create = d.placeWorkspace

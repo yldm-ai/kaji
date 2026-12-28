@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -202,13 +203,22 @@ func TestGitHubAppToken(t *testing.T) {
 func TestGitHubSignInScript(t *testing.T) {
 	home := t.TempDir()
 	hosts := filepath.Join(home, ".config", "gh", "hosts.yml")
+	bin := t.TempDir()
+	program := func(name, script string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	program("timeout", "shift\nexec \"$@\"\n")
+	program("gh", "exit 0\n")
 	run := func(token string) string {
 		t.Helper()
 		script, err := ghScript(GitHubToken{Value: token, Login: "acme-nodes[bot]"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return shell(t, script, "HOME="+home, "PATH="+os.Getenv("PATH"))
+		return shell(t, script, "HOME="+home, "PATH="+bin+":"+os.Getenv("PATH"))
 	}
 	read := func() string {
 		t.Helper()
@@ -233,6 +243,25 @@ func TestGitHubSignInScript(t *testing.T) {
 	}
 	if out := run("ghs_4"); !strings.Contains(out, ownSignIn) || read() != own {
 		t.Fatalf("%q, %s", out, read())
+	}
+	// Nobody can tell while GitHub does not answer.
+	program("gh", "echo 'error connecting to api.github.com' >&2\nexit 1\n")
+	if out := run("ghs_4"); !strings.Contains(out, ownSignIn) || read() != own {
+		t.Fatalf("%q, %s", out, read())
+	}
+	// A sign-in that ended does not keep the node without access.
+	for i, answer := range []string{"echo 'gh: Bad credentials (HTTP 401)' >&2\nexit 1\n", "echo 'please run:  gh auth login' >&2\nexit 4\n"} {
+		if err := os.WriteFile(hosts, []byte(own), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		program("gh", answer)
+		token := fmt.Sprintf("ghs_%d", 5+i)
+		if out := run(token); out != "" || strings.Count(read(), "oauth_token: "+token+"\n") != 2 {
+			t.Fatalf("%q, %s", out, read())
+		}
+		if b, err := os.ReadFile(filepath.Join(home, ".config", "kaji-node", "gh-ended")); err != nil || string(b) != own {
+			t.Fatalf("the user's file is gone: %s, %v", b, err)
+		}
 	}
 	if _, err := ghScript(GitHubToken{Value: "x\nKAJI_GITHUB\nrm -rf ~"}); err == nil {
 		t.Fatal("a token with a line break was taken")
