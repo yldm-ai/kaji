@@ -186,20 +186,13 @@ func TestTheNextBuildRunsBesideARollout(t *testing.T) {
 	}
 }
 
-func TestRollUsesBoundedParallelism(t *testing.T) {
+func TestRollOffersEveryNodeInOneBatch(t *testing.T) {
 	gate := make(chan struct{})
 	var active, maximum atomic.Int32
 	nodes := make([]Node, 9)
 	for i := range nodes {
 		nodes[i] = &parallelNode{id: fmt.Sprint(i), active: &active, max: &maximum, gate: gate}
 	}
-	// The first node gets the build before any other.
-	nodes[0] = &slowNode{roll: func() {
-		time.Sleep(20 * time.Millisecond)
-		if n := maximum.Load(); n != 0 {
-			t.Errorf("%d nodes rolled beside the first one", n)
-		}
-	}}
 	f := &fixture{head: "c1", nodes: nodes}
 	r := f.runner(t, t.TempDir())
 	finished := make(chan Rollout, 1)
@@ -211,16 +204,16 @@ func TestRollUsesBoundedParallelism(t *testing.T) {
 		finished <- ro
 	}()
 	deadline := time.After(time.Second)
-	for maximum.Load() < rolloutParallelism {
+	for maximum.Load() < int32(len(nodes)) {
 		select {
 		case <-deadline:
-			t.Fatal("rollout did not start the concurrency cap")
+			t.Fatal("rollout did not offer every node in one batch")
 		default:
 			time.Sleep(time.Millisecond)
 		}
 	}
-	if got := active.Load(); got > rolloutParallelism {
-		t.Fatalf("active nodes = %d, cap = %d", got, rolloutParallelism)
+	if got := active.Load(); got != int32(len(nodes)) {
+		t.Fatalf("active nodes = %d, hosts = %d", got, len(nodes))
 	}
 	close(gate)
 	select {
@@ -228,8 +221,8 @@ func TestRollUsesBoundedParallelism(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("rollout did not finish")
 	}
-	if got := maximum.Load(); got != rolloutParallelism {
-		t.Fatalf("maximum active nodes = %d, cap = %d", got, rolloutParallelism)
+	if got := maximum.Load(); got != int32(len(nodes)) {
+		t.Fatalf("maximum active nodes = %d, hosts = %d", got, len(nodes))
 	}
 }
 
@@ -301,7 +294,7 @@ func TestFailedNodeStopsTheRollout(t *testing.T) {
 			pause(time.Second)
 			f.head = "c1"
 			pause(time.Hour)
-			if ro := state(t, dir).Rollout; ro.Phase != PhaseFailed || !strings.Contains(ro.Error, "bad: crashed") || len(bad.calls) != 1 || len(last.calls) != 0 {
+			if ro := state(t, dir).Rollout; ro.Phase != PhaseFailed || !strings.Contains(ro.Error, "bad: crashed") || len(bad.calls) != 1 || len(last.calls) != 1 {
 				t.Fatalf("rollout %+v, calls %v %v", ro, bad.calls, last.calls)
 			}
 			// It is tried again only on request.
@@ -310,7 +303,7 @@ func TestFailedNodeStopsTheRollout(t *testing.T) {
 			}
 			pause(time.Minute)
 		})
-		if ro := state(t, dir).Rollout; ro.Phase != PhaseDone || bad.calls[1] != "c1 new" || len(last.calls) != 1 {
+		if ro := state(t, dir).Rollout; ro.Phase != PhaseDone || bad.calls[1] != "c1 new" || last.calls[1] != "c1 new" {
 			t.Fatalf("rollout %+v, calls %v %v", ro, bad.calls, last.calls)
 		}
 	})

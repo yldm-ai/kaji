@@ -27,20 +27,22 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/daemon/selfupdate"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
-	"github.com/yldm-ai/kaji/packages/daemon/service"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
+// daemonExecutable returns the path to the running daemon executable; overridden in tests that invoke the test binary through a lightweight wrapper script.
+var daemonExecutable = os.Executable
+
 // RunDaemon runs a standalone daemon, which replaces itself by other versions, until SIGINT/SIGTERM or a shutdown RPC.
-func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler, fetchWebApp bool) error {
+func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler) error {
 	inherited, replaced, err := selfupdate.Inherit()
 	if err != nil {
 		slog.Warn("take over from the previous daemon", "err", err)
 	}
 	prepareDaemonEnv()
-	exe, err := os.Executable()
+	exe, err := daemonExecutable()
 	if err != nil {
 		return err
 	}
@@ -65,7 +67,7 @@ func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler, fetc
 			return err
 		}
 	}
-	r := &standalone{home: home, exe: exe, serviceManaged: serviceManaged, webHandler: webHandler, fetchWebApp: fetchWebApp, inherited: inherited,
+	r := &standalone{home: home, exe: exe, serviceManaged: serviceManaged, webHandler: webHandler, inherited: inherited,
 		intents: make(chan server.LifecycleIntent, 1), closed: make(chan error, 1), ready: make(chan struct{})}
 	started := func() {}
 	if replaced {
@@ -86,11 +88,6 @@ func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler, fetc
 			return selfupdate.GoBack(home, inherited, err)
 		}
 		return err
-	}
-	if serviceManaged {
-		if err := service.RaisePriority(home); err != nil {
-			slog.Warn("give the installed service normal priority", "err", err)
-		}
 	}
 	return r.run(d)
 }
@@ -162,7 +159,6 @@ type standalone struct {
 	home, exe      string
 	serviceManaged bool
 	webHandler     http.Handler
-	fetchWebApp    bool
 	inherited      selfupdate.Handover
 	intents        chan server.LifecycleIntent
 	// closed delivers why the process ends after its daemon closed for a replacement that did not come.
@@ -185,7 +181,6 @@ func (r *standalone) start() (*server.Daemon, error) {
 		ServiceManaged: r.serviceManaged,
 		WorkerBinary:   r.exe,
 		WebUIHandler:   r.webHandler,
-		WebUI:          r.fetchWebApp,
 		Listener:       ln,
 		Scripts:        r.inherited.Scripts,
 		Versions:       r.versions,
