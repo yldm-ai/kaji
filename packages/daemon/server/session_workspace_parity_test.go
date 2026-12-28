@@ -230,7 +230,8 @@ func TestSessionStartsScriptsWithTheUsersEnvironment(t *testing.T) {
 	if err := f.ops.WriteTerminal(term.ID, []byte("echo \"port:$KAJI_WORKTREE_PORT:\"\r")); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, 10*time.Second, "the port in the session's terminal", func() bool {
+	// The login shell reads the profile of whoever runs the test before it takes the line, which alone took 12 s on a busy Mac.
+	waitFor(t, time.Minute, "the port in the session's terminal", func() bool {
 		text, err := f.ops.CaptureTerminal(term.ID)
 		return err == nil && strings.Contains(text, "port:"+strconv.Itoa(f.ws.WorktreePort)+":")
 	})

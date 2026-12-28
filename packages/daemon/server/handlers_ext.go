@@ -468,7 +468,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			d.sendSessionReply(client, protocol.MsgDirSyncManifestResp, sm.RequestID, nil, err)
 			return true
 		}
-		res, err := d.hub.BuildManifest(req.Dir, req.Exclude)
+		res, err := d.hub.BuildManifest(req.Dir, req.Exclude, d.readableTo(ctx, client))
 		d.sendSessionReply(client, protocol.MsgDirSyncManifestResp, sm.RequestID, res, err)
 		return true
 

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/internal/realpath"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -44,7 +45,7 @@ func BenchmarkBuildManifest(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		man, err := m.BuildManifest(dir, []string{"dist", "build", "tmp"})
+		man, err := m.BuildManifest(dir, []string{"dist", "build", "tmp"}, realpath.Plain)
 		if err != nil {
 			b.Fatal(err)
 		}
