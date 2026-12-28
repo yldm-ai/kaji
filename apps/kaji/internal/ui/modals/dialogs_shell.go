@@ -438,7 +438,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 	canAdvance := func() bool {
 		if id := setup.Get(); step.Get() == state.OnboardingProviders && id != "" {
 			p := app.ProviderByID(id)
-			return !settingUp.Get() && p != nil && p.Enabled && p.Status == protocol.ProviderStatusReady && app.Home.Config.Get().Provider == id
+			return !settingUp.Get() && p != nil && p.Enabled && p.Status == protocol.ProviderStatusReady && app.HostStart().Provider == id
 		}
 		// From the agents on every step needs the host.
 		return step.Get() != state.OnboardingProviders || !app.Home.Starting()
@@ -1005,7 +1005,7 @@ func onboardingProviders(cx *core.Scope, app *state.AppState, manage func(), con
 			func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
 				id := item().Provider
 				ready := func() bool { return item().Enabled && item().Status == protocol.ProviderStatusReady }
-				chosen := func() bool { return ready() && app.Home.Config.Get().Provider == id }
+				chosen := func() bool { return ready() && app.HostStart().Provider == id }
 				label := func() string { return formdata.ProviderTitle(item()) }
 				return motion.Button{
 					TestID: "onboarding-provider-" + id, LabelFunc: label, Selected: chosen, Disabled: func() bool { return !ready() && !canManage() },
@@ -1103,7 +1103,7 @@ func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, fa
 	return core.View{TestID: "onboarding-summary", Style: core.Style{Gap: 14}, Children: []core.Node{
 		core.View{Style: core.Style{Gap: 12, Padding: core.All(12), CornerRadius: 10, BorderWidth: 1}, StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} }, Children: []core.Node{
 			row(lucide.Bot, locales.ShellOnboardDefaultAgent, func() string {
-				if p := app.ProviderByID(app.Home.Config.Get().Provider); p != nil && p.Enabled && p.Status == protocol.ProviderStatusReady {
+				if p := app.ProviderByID(app.HostStart().Provider); p != nil && p.Enabled && p.Status == protocol.ProviderStatusReady {
 					return formdata.ProviderTitle(*p)
 				}
 				return locales.ShellOnboardNoAgents(cx)

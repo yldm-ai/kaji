@@ -25,13 +25,14 @@ type SessionPreferences struct {
 	WorktreeByProject   map[string]bool               `json:"worktreeByProject,omitempty"`
 }
 
-// SessionPreferenceChange describes one selection. An omitted model preserves the previous selection. An explicit empty model resets it to the CLI default. With FromProject the project's own ProjectAgent gave provider and model, so only the mode and the thinking level of that model are remembered, and the sessions of other projects start as before.
+// SessionPreferenceChange describes one selection. An omitted model preserves the previous selection. An explicit empty model resets it to the CLI default. With FromProject the project's own ProjectAgent gave provider and model, so only the mode and the thinking level of that model are remembered, and the sessions of other projects start as before. Default says that the user set the agent up as the one the host starts with, not only used it for one session, so that the primary bot follows it (see Bot.DefaultAgent).
 type SessionPreferenceChange struct {
 	Provider          string          `json:"provider,omitempty"`
 	Model             *string         `json:"model,omitempty"`
 	Mode              string          `json:"mode,omitempty"`
 	Thinking          string          `json:"thinking,omitempty"`
 	FromProject       bool            `json:"fromProject,omitempty"`
+	Default           bool            `json:"default,omitempty"`
 	WorktreeByProject map[string]bool `json:"worktreeByProject,omitempty"`
 }
 

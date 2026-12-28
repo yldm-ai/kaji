@@ -613,7 +613,8 @@ func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, re
 	var botID string
 	if sessionID == "" {
 		botID = core.Untracked(s.Scope, s.Bots.sessionTarget)
-		config.BotModelOverride = botID != "" && s.draftChosen && how != sendToNew
+		ofProject := projectAgentFirst(core.Untracked(s.Scope, s.Bots.SessionBot), s.workspaceAgent(wsID))
+		config.BotModelOverride = botID != "" && (s.draftChosen || ofProject) && how != sendToNew
 		messageID = newIdempotencyKey(protocol.CreationKindSession)
 		config.Rules = s.taskRules(s.projectForTask(wsID, ""))
 		config.ProfileID = s.SelectedProfileID.GetUntracked()
@@ -900,7 +901,8 @@ func (s *AppState) knownProfile(id string) string {
 func (s *AppState) StartNewSessionDraft() {
 	s.SelectedSessionID.Set("")
 	s.SelectedProfileID.Set("")
-	if b := core.Untracked(s.Scope, s.Bots.SessionBot); b != nil {
+	own := s.workspaceAgent(s.SelectedWorkspaceID.GetUntracked())
+	if b := core.Untracked(s.Scope, s.Bots.SessionBot); b != nil && !projectAgentFirst(b, own) {
 		if p := s.ProviderByID(b.Provider); p != nil {
 			s.draftChosen = false
 			s.ComposerMode.Set("")

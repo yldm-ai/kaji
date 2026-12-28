@@ -3288,6 +3288,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	case protocol.MsgProvidersListReq:
 		list := d.providers().Snapshots(ctx)
+		d.moveDefaultAgentBot(list)
 		d.sendSessionReply(client, protocol.MsgProvidersListResp, sm.RequestID, list, nil)
 
 	case protocol.MsgListCommandsReq:
