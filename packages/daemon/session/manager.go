@@ -1952,13 +1952,13 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	m.broadcastRetired(la, retired)
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) {
 		red := m.redactorFor(saved.WorkspaceID)
-		errItem := turnErrorItem(turnID, turnErr)
-		if errItem.ErrorCode == "" {
-			errItem.ErrorCode = m.failureCode(la, turnErr)
-		}
-		if errItem.ErrorCode == protocol.ErrorCodeTurnSignIn || errItem.ErrorCode == protocol.ErrorCodeTurnNoCredit {
-			// The session may have left the provider that failed and be back on its own.
-			errItem.FromProvider = cmp.Or(backupFrom, saved.Provider)
+		var errItem protocol.TimelineItem
+		if backup != nil && backup.back {
+			// The session is back on its own model, so the failure of that one is what somebody can do something about.
+			errItem = backup.row
+			errItem.TurnID = turnID
+		} else {
+			errItem = m.failedTurnRow(la, turnID, turnErr, saved.Provider)
 		}
 		errItem.Text = red.Redact(errItem.Text)
 		errRow, err := m.store.AppendTimelineRow(saved.ID, saved.Epoch, errItem)
@@ -1975,7 +1975,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Type:      protocol.StreamTurnFailed,
 			SessionID: saved.ID,
 			TurnID:    turnID,
-			Error:     red.Redact(turnErr.Error()),
+			Error:     errItem.Text,
 			Timestamp: time.Now().UTC(),
 		})
 	} else if errors.Is(turnErr, context.Canceled) {
