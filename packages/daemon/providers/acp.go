@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"maps"
 	"math/bits"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -20,7 +19,6 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
-	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/daemon/toolaction"
 	"github.com/yldm-ai/kaji/packages/daemon/toolhooks"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -2051,34 +2049,6 @@ func acpResumeMethods(initResult json.RawMessage) []string {
 	return []string{"session/load"}
 }
 
-// resolveACPPath finds the file an agent names, which must lie in cwd or in one of the further folders of its workspace.
-func resolveACPPath(cwd, requested string, extra ...string) (string, error) {
-	if strings.TrimSpace(requested) == "" {
-		return "", errors.New("empty path")
-	}
-	absCwd, err := filepath.Abs(cwd)
-	if err != nil {
-		return "", err
-	}
-	var target string
-	if filepath.IsAbs(requested) {
-		target = filepath.Clean(requested)
-	} else {
-		target = filepath.Clean(filepath.Join(absCwd, requested))
-	}
-	inside := func(dir string) bool {
-		rel, err := filepath.Rel(dir, target)
-		return err == nil && filepath.IsLocal(rel)
-	}
-	if !inside(absCwd) && !slices.ContainsFunc(extra, inside) {
-		return "", fmt.Errorf("path %q escapes workspace %q", requested, absCwd)
-	}
-	if store.OwnFile(target) {
-		return "", store.ErrOwnFile
-	}
-	return target, nil
-}
-
 func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string, extra ...string) {
 	var params struct {
 		Path  string `json:"path"`
@@ -2086,12 +2056,13 @@ func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string, ext
 		Limit int    `json:"limit,omitempty"`
 	}
 	_ = json.Unmarshal(r.Params, &params)
-	target, err := resolveACPPath(cwd, params.Path, extra...)
+	folder, name, err := openACPFile(cwd, params.Path, extra...)
 	if err != nil {
 		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
 		return
 	}
-	data, err := os.ReadFile(target)
+	defer folder.Close()
+	data, err := folder.ReadFile(name)
 	if err != nil {
 		_ = r.Reply(nil, err)
 		return
@@ -2121,16 +2092,17 @@ func (p *ACPProvider) handleACPWriteTextFile(r *stdiorpc.Request, cwd string, ex
 		Content string `json:"content"`
 	}
 	_ = json.Unmarshal(r.Params, &params)
-	target, err := resolveACPPath(cwd, params.Path, extra...)
+	folder, name, err := openACPFile(cwd, params.Path, extra...)
 	if err != nil {
 		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	defer folder.Close()
+	if err := folder.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		_ = r.Reply(nil, err)
 		return
 	}
-	if err := os.WriteFile(target, []byte(params.Content), 0o644); err != nil {
+	if err := folder.WriteFile(name, []byte(params.Content), 0o644); err != nil {
 		_ = r.Reply(nil, err)
 		return
 	}

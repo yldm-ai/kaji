@@ -35,7 +35,11 @@ func NewWorkflowCmd() *cobra.Command {
 			}
 			cmdutil.PrintOutput(list, func() {
 				for _, w := range list {
-					fmt.Printf("%-14s %-24s steps=%d\n", w.ID, w.Name, len(w.Steps))
+					paused := ""
+					if w.Paused {
+						paused = " paused"
+					}
+					fmt.Printf("%-14s %-24s steps=%d%s\n", w.ID, w.Name, len(w.Steps), paused)
 				}
 			})
 			return nil

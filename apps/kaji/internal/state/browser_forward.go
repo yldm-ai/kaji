@@ -130,7 +130,7 @@ func (f *browserForward) serve(ln net.Listener) {
 // relisten opens the listener again on its port and reports whether it could. iOS takes a suspended app's listening sockets.
 func (f *browserForward) relisten() bool {
 	_ = f.listener.Close()
-	ln, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(f.local)))
+	ln, err := net.Listen("tcp", f.listener.Addr().String())
 	if err != nil {
 		return false
 	}
@@ -256,6 +256,7 @@ func (b *BrowserState) watch(cx *core.Scope) {
 		for _, f := range b.proxies {
 			f.close()
 		}
+		b.endReturns(func(*signInReturn) bool { return true })
 	})
 	b.followUses(cx)
 	b.followSight(cx)
@@ -282,6 +283,13 @@ func (b *BrowserState) relisten() {
 	for _, f := range b.proxies {
 		f.relisten()
 	}
+	b.endReturns(func(r *signInReturn) bool {
+		if r.relisten() {
+			return false
+		}
+		b.app.NotifyError(locales.SignInPortTaken(b.app.Scope, strconv.Itoa(r.port)))
+		return true
+	})
 	open := map[*browserForward]bool{}
 	var lost []string
 	for id, list := range b.forwards {
@@ -313,6 +321,7 @@ func (b *BrowserState) hostChanged(host string) {
 		}
 	}
 	b.host = host
+	b.endReturns(func(r *signInReturn) bool { return r.host != host })
 	for _, t := range b.Tabs.GetUntracked() {
 		switch {
 		case t.HostID == "":

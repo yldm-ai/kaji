@@ -226,7 +226,7 @@ func (s *Server) registerBoardTools(c *catalog) {
 			return nil, nil, err
 		}
 		// The card's session runs in the card's or board's mode, which a supervised client's ceiling pins, as create_session does.
-		mode := protocol.BoardCardSessionConfig(b, card, "").Mode
+		mode := protocol.BoardCardSessionConfig(b, card, protocol.ProjectAgent{}).Mode
 		clamped, err := c.clampMode(mode)
 		if err != nil {
 			return nil, nil, err

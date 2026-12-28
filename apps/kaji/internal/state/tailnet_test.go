@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -83,6 +84,25 @@ func TestPhoneTailnetReconnect(t *testing.T) {
 	prefs := phone.RemoteHostsPref.GetUntracked()
 	if strings.Contains(prefs, hosts[0].Token) || strings.Contains(prefs, inv.Offer.AuthToken) {
 		t.Fatal("credentials leaked into preferences")
+	}
+	// Once the computer has told its addresses, the app's own node still takes the one on Tailscale, which the system of this test cannot reach.
+	phone.noteAddresses(hosts[0], "192.0.2.1:6767 "+hosts[0].URL)
+	app.WaitUntil(5*time.Second, func() bool { return phone.Hosts.GetUntracked()[0].Addresses != "" })
+	ways := phone.waysTo(hosts[0], false)
+	conn, err := ways[len(ways)-1].Dial(ctx)
+	if err != nil || ways[len(ways)-1].Name != hosts[0].URL {
+		t.Fatalf("no way over the app's own node among %d: %v", len(ways), err)
+	}
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+	// So does it for a computer of the fleet that was not paired over Tailscale.
+	entry := HostEntry{ID: "entry", URL: "ws://192.0.2.1:6767/relay/ws", PubKey: hosts[0].PubKey, Addresses: hosts[0].URL}
+	for _, way := range phone.waysTo(entry, false) {
+		if way.Name == hosts[0].URL {
+			if conn, err = way.Dial(ctx); err != nil {
+				t.Fatal(err)
+			}
+			_ = conn.Close(websocket.StatusNormalClosure, "")
+		}
 	}
 	gen := phone.ConnGen.GetUntracked()
 	snap, err := local.ListConnectedClients(ctx, false, false)

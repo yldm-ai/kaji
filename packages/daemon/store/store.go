@@ -294,6 +294,7 @@ CREATE TABLE IF NOT EXISTS schedule_runs (
 	started_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_schedule_runs_sched ON schedule_runs(schedule_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_schedule_runs_started ON schedule_runs(started_at DESC);
 
 CREATE TABLE IF NOT EXISTS plugins (
 	id TEXT PRIMARY KEY,
@@ -371,6 +372,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 		return err
 	}
 	if err := s.migrateSecrets(); err != nil {
+		return err
+	}
+	if err := s.migrateRemovedProjects(); err != nil {
 		return err
 	}
 	if err := s.migrateSettledRules(); err != nil {
@@ -551,12 +555,19 @@ func (s *Store) saveProject(p protocol.Project) (protocol.Project, error) {
 	return p, err
 }
 
-// AddProject saves a new project, or returns the one registered at its path since the caller looked; added tells them apart.
+// AddProject saves a new project, or returns the one registered at its path since the caller looked; added tells them apart. Where a project was removed before, the new one takes over its ID.
 func (s *Store) AddProject(p protocol.Project) (saved protocol.Project, added bool, err error) {
 	s.addProjectMu.Lock()
 	defer s.addProjectMu.Unlock()
 	if existing, ok, err := s.FindProjectByPath(p.Path); err != nil || ok {
 		return existing, false, err
+	}
+	id, err := s.removedProjectID(p.Path)
+	if err != nil {
+		return p, false, err
+	}
+	if id != "" {
+		p.ID = id
 	}
 	saved, err = s.SaveProject(p)
 	return saved, err == nil, err
@@ -669,6 +680,9 @@ func (s *Store) DeleteProject(id string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO removed_projects(path, id) SELECT path, id FROM projects WHERE id = ?`, id); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`DELETE FROM projects WHERE id = ?`, id); err != nil {
 		return err
 	}

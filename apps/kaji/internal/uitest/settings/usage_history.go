@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -26,6 +27,9 @@ func demoUsageHistory(starts []time.Time) *state.UsageHistoryView {
 		v.History.Rows = append(v.History.Rows,
 			protocol.UsageHistoryRow{Start: at, Provider: "claude", Model: "claude-opus-5-6", ProjectID: "p1", Project: "payments-api", Turns: 6, InputTokens: wave * 9_000, CachedInputTokens: wave * 210_000, OutputTokens: wave * 1_100, CostUSD: float64(wave) * .13},
 			protocol.UsageHistoryRow{Start: at, Provider: "codex", ProjectID: "p2", Project: "storefront", Turns: 4, InputTokens: wave * 3_500, CachedInputTokens: wave * 95_000, OutputTokens: wave * 420},
+			// The service of Kaji's own agent has a price for one of two models.
+			protocol.UsageHistoryRow{Start: at, Provider: "kaji", Model: "studio-large", ProjectID: "p2", Project: "storefront", Turns: 2, InputTokens: wave * 700, OutputTokens: wave * 90, CostUSD: float64(wave) * .01, CostUnknown: i%4 == 0},
+			protocol.UsageHistoryRow{Start: at, Provider: "kaji", Model: "studio-small", Turns: 1, InputTokens: wave * 200, OutputTokens: wave * 30, CostUnknown: true},
 		)
 		if i%3 == 0 {
 			v.History.Rows = append(v.History.Rows, protocol.UsageHistoryRow{Start: at, Provider: "claude", Model: "claude-haiku-5-5", Turns: 2, InputTokens: wave * 900, CachedInputTokens: wave * 8_000, OutputTokens: wave * 150, CostUSD: float64(wave) * .004})
@@ -98,7 +102,8 @@ func UsageHistory(t *testing.T) {
 	app.Post(func() {
 		st.Resources.History.View.Set(demoUsageHistory(protocol.UsageHistoryDays(time.Now(), 365)))
 	})
-	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:usage-history-row")) == 3 })
+	// The calendar leaves room for some of the five rows.
+	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:usage-history-row")) >= 2 })
 	fixture.ExpireToasts(app)
 	app.Screenshot("usage-history/year")
 	// Everything recorded is one turn of this month.
@@ -114,7 +119,39 @@ func UsageHistory(t *testing.T) {
 		st.Resources.History.View.Set(demoUsageHistory(protocol.UsageHistoryDays(time.Now(), 30)))
 		st.Resources.History.By.Set(state.UsageByModel)
 	})
-	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:usage-history-row")) == 3 })
+	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:usage-history-row")) == 5 })
+	for _, cost := range []string{"/^\\$[0-9.]+ or more$/", "Not known"} {
+		app.WaitFor("id:usage-history-table >> text:"+cost, 3*time.Second)
+	}
+	app.WaitFor("id:usage-history-spend >> text:/ or more$/", 3*time.Second)
 	fixture.ExpireToasts(app)
 	app.Screenshot("usage-history/after")
+}
+
+// UsageHistoryPhone covers the same on a phone: the totals, the days and each model with its cost, which says when it is not known.
+func UsageHistoryPhone(t *testing.T) {
+	isolateUsageSources(t)
+	d := fixture.StartTestDaemon(t)
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return mobile.Root{App: st}
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
+	fixture.PressMobileTab(app, "tab-settings")
+	app.WaitFor("id:more-usage", 5*time.Second)
+	app.Press("id:more-usage")
+	app.WaitFor("id:usage-tab-history", 3*time.Second)
+	app.Press("id:usage-tab-history")
+	app.WaitFor("id:usage-history-note", 5*time.Second)
+	app.Post(func() {
+		st.Resources.History.View.Set(demoUsageHistory(protocol.UsageHistoryDays(time.Now(), 30)))
+	})
+	app.WaitUntil(3*time.Second, func() bool { return len(app.Query("id:usage-history-row")) == 5 })
+	app.WaitFor("id:usage-history-totals >> text:/^\\$[0-9.]+\\+$/", 3*time.Second)
+	app.WaitFor("id:usage-history-table >> text:Not known", 3*time.Second)
+	fixture.ExpireToasts(app)
+	app.Settle()
+	app.Screenshot("usage-history/phone")
+	app.Press("id:usage-history-by-project")
+	app.WaitFor("id:usage-history-row >> text:payments-api", 3*time.Second)
 }

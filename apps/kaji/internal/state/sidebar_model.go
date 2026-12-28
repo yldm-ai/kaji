@@ -1,6 +1,7 @@
 package state
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,11 +61,12 @@ func (sh *ShellUIState) SidebarSections() []SidebarSection {
 	return fresh
 }
 
-// SidebarPendingWhileFrozen is how many rows the frozen sidebar holds back (tracked).
+// SidebarPendingWhileFrozen is how many rows the frozen sidebar holds back that show once it lets go (tracked): not those of a folded section.
 func (sh *ShellUIState) SidebarPendingWhileFrozen() int {
 	fresh := sh.sidebarSectionsNow()
 	if frozen := sh.SidebarFrozen.Get(); frozen != nil && sh.frozenView == sh.sidebarView() {
-		return PendingWhileFrozen(fresh, FreezeLayout(fresh, frozen))
+		open := slices.DeleteFunc(slices.Clone(fresh), func(sec SidebarSection) bool { return sh.SectionCollapsed(sec.Key) })
+		return PendingWhileFrozen(open, FreezeLayout(fresh, frozen))
 	}
 	return 0
 }
@@ -89,6 +91,13 @@ func (sh *ShellUIState) FreezeSidebar(reason FreezeReason, on bool) {
 	}
 }
 
+// hostLoaded holds the layout anew once the active host's first lists since the app reached it are in, as its rows are not new, only loaded late.
+func (sh *ShellUIState) hostLoaded() {
+	if sh.freezeHeld != 0 {
+		sh.snapshotSidebar()
+	}
+}
+
 // snapshotSidebar holds the layout the sidebar shows now.
 func (sh *ShellUIState) snapshotSidebar() {
 	cx := sh.app.Scope
@@ -96,7 +105,7 @@ func (sh *ShellUIState) snapshotSidebar() {
 	sh.SidebarFrozen.Set(core.Untracked(cx, sh.sidebarSectionsNow))
 }
 
-// watchSidebarFreeze holds the new layout when the user changes what the sidebar shows while it is frozen (a grouping, filter, collapsed tree or pin), or opens a workspace the frozen layout does not have (one just made from the empty list's demo button, the New Workspace dialog or the command palette), so rows the user brought in show at once instead of waiting as new rows.
+// watchSidebarFreeze holds the new layout when the user changes what the sidebar shows while it is frozen (another host, a grouping, filter, collapsed tree or pin), or opens a workspace the frozen layout does not have (one just made from the empty list's demo button, the New Workspace dialog or the command palette), so rows the user brought in show at once instead of waiting as new rows.
 func (sh *ShellUIState) watchSidebarFreeze(cx *core.Scope) {
 	cx.Effect(func() {
 		frozen := sh.SidebarFrozen.Get()
@@ -129,7 +138,7 @@ func sectionsHave(secs []SidebarSection, wsID string) bool {
 	return false
 }
 
-// sidebarView names what the sidebar is asked to show (tracked), apart from the workspaces' state: the grouping, filters, collapsed trees and the pinned workspaces, which only the user changes, so a row the user pins or unpins from its menu moves at once.
+// sidebarView names what the sidebar is asked to show (tracked), apart from the workspaces' state: the active host, the grouping, filters, collapsed trees and the pinned workspaces, which only the user changes, so a row the user pins or unpins from its menu moves at once.
 func (sh *ShellUIState) sidebarView() string {
 	app := sh.app
 	workspaces := app.Workspaces.Get()
@@ -137,6 +146,8 @@ func (sh *ShellUIState) sidebarView() string {
 	hidden := sh.HiddenProvenance.Get()
 	var b strings.Builder
 	b.Grow(64)
+	b.WriteString(app.ActiveHostID.Get())
+	b.WriteByte(0)
 	b.WriteString(sh.GroupingNow())
 	b.WriteByte(0)
 	b.WriteString(strconv.FormatBool(sh.SidebarNested.Get()))

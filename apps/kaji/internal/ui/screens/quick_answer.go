@@ -145,7 +145,7 @@ func quickAnswerRow(cx *core.Scope, app *state.AppState, item func() protocol.Ti
 			Options: textview.Options{Streaming: item().Item.Streaming},
 			OnLinkPress: func(e textview.LinkPressEvent) {
 				l := core.Untracked(cx, func() chatview.Link { return reviewdata.ReplyLink(app, id, e.URL) })
-				if l.Kind == chatview.LinkExternal && !app.ServedElsewhere(l.URL) {
+				if l.Kind == chatview.LinkExternal && !app.ServedElsewhere(l.URL) && !app.ReturnsToComputer(l.URL) {
 					app.OpenWebLink(l.URL)
 					return
 				}

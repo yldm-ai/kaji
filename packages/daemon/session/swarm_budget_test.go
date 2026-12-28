@@ -151,7 +151,8 @@ func TestSwarmEndsWhenItsMoneyIsSpent(t *testing.T) {
 
 func TestSwarmEndsWhenItsTimeIsOver(t *testing.T) {
 	m, st, _ := budgetManager(t, protocol.DaemonConfig{})
-	m.SetSwarmBudgetClock(5*time.Millisecond, 100*time.Millisecond)
+	// A slow computer must not use up the time before the worker asks.
+	m.SetSwarmBudgetClock(5*time.Millisecond, time.Minute)
 	stops := make(chan *protocol.TurnLimit, 10)
 	m.Subscribe("budget-test", Listener{OnSwarm: func(_ protocol.SwarmEvent, stop *protocol.TurnLimit) {
 		if stop != nil {
@@ -186,6 +187,7 @@ func TestSwarmEndsWhenItsTimeIsOver(t *testing.T) {
 	if err := m.ResolvePermission(protocol.PermissionResponseRequest{SessionID: w.ID, PermissionID: snap.PendingPermissions[0].ID, Decision: protocol.PermissionAllowOnce}); err != nil {
 		t.Fatal(err)
 	}
+	m.SetSwarmBudgetClock(5*time.Millisecond, time.Millisecond)
 	waitFor(t, "the message", func() bool {
 		heard := heardOfSwarm(t, st, lead.ID)
 		return len(heard) > 0 && strings.Contains(heard[len(heard)-1], "Swarm time limit reached (5 min)")

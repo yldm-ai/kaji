@@ -35,6 +35,8 @@ type Follower struct {
 	// waiting has the events that were read, from the first that is still to hand on, and saved the cursor before them.
 	waiting []waitingEvent
 	saved   followCursor
+	// oldLast says that the last event was important and older than protocol.StaleEventAge, so that a new one of less severity has its turn.
+	oldLast bool
 	// ahead has the IDs of the cursor file that were handed on before older events.
 	ahead map[string]bool
 }
@@ -210,7 +212,7 @@ func (f *Follower) readOn() (out []followedLine, err error) {
 	}
 }
 
-// Poll hands on what arrived since the last call and while it runs: the most severe first, and a summary of what is too old after all that is important. The age of an event counts when its turn comes, as emit can take long. The cursor moves on after each event that emit took; an error of emit ends the follower, whose next start repeats that event.
+// Poll hands on what arrived since the last call and while it runs: the most severe first, and a summary of what is too old after all that is important. New events that are not important take turns with old ones that are. The age of an event counts when its turn comes, as emit can take long. The cursor moves on after each event that emit took; an error of emit ends the follower, whose next start repeats that event.
 func (f *Follower) Poll(now time.Time, emit func(FollowedEvent) error) error {
 	began := time.Now()
 	for {
@@ -301,6 +303,23 @@ func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
 		}
 		return nil
 	})
+	isOld := func(ev *protocol.HookEvent) bool {
+		return ev.Important() && now.Sub(ev.Time) > protocol.StaleEventAge
+	}
+	if next >= 0 && f.oldLast && isOld(&f.waiting[next].ev.Event) {
+		// Old important events never expire. The ones below them do, and would do so behind a long backlog.
+		if turn := mostUrgent(len(f.waiting), now, func(i int) *protocol.HookEvent {
+			w := &f.waiting[i]
+			if w.done || w.ev.Event.Important() || w.ev.Event.Stale(now) {
+				return nil
+			}
+			return &w.ev.Event
+		}); turn >= 0 {
+			f.oldLast = false
+			return f.waiting[turn].ev, []int{turn}, nil
+		}
+	}
+	f.oldLast = next >= 0 && isOld(&f.waiting[next].ev.Event)
 	if len(old) == 0 || next >= 0 && f.waiting[next].ev.Event.Important() {
 		return f.waiting[next].ev, []int{next}, nil
 	}

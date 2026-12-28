@@ -24,7 +24,7 @@ func newDaemonWebUICmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "web-ui [on|off]",
 		Short: "Show, start or stop the Kaji app for the browser at the daemon's address",
-		Long: "Show, start or stop the Kaji app for the browser at the daemon's address. The daemon downloads it from its own release once it is on, and changes neither its address nor who may connect: by default only this computer can open it.\n\n" +
+		Long: "Show, start or stop the Kaji app for the browser at the daemon's address. Official releases have no web app: start the daemon with --web-ui-dir and the folder of a web build, or use the Docker image, which has one built in. Once it is on, the daemon also takes one from its own release, if that has one. Neither its address nor who may connect changes: by default only this computer can open it.\n\n" +
 			"To open it from another computer, forward the port, for example with ssh -L 6767:127.0.0.1:6767 <this computer>.",
 		Args:      cobra.MaximumNArgs(1),
 		ValidArgs: []string{"on", "off"},
@@ -81,7 +81,7 @@ func waitWebUI(ctx context.Context, on bool) error {
 			return nil
 		}
 		if !told {
-			fmt.Fprintln(os.Stderr, "Downloading the web app...")
+			fmt.Fprintln(os.Stderr, "Looking for the web app of this release...")
 			told = true
 		}
 		select {
@@ -135,9 +135,11 @@ func webUILine(st protocol.WebUIStatus, addr string) string {
 		}
 		return line
 	case protocol.WebUIFetching:
-		return "the web app is being downloaded"
-	case protocol.WebUIMissing, protocol.WebUIFailed:
+		return "looking for the web app of this release"
+	case protocol.WebUIMissing:
+		return "on, but " + st.Error + ". `kaji daemon run --web-ui-dir <folder>` serves a web build, and the Docker image has one built in"
+	case protocol.WebUIFailed:
 		return "on, but the web app is not here: " + st.Error + ". The daemon keeps looking for it"
 	}
-	return "off (kaji daemon web-ui on starts it)"
+	return "off"
 }

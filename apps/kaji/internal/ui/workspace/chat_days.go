@@ -21,14 +21,14 @@ func (c *SessionConversation) dayLine(key string) core.Node {
 		}
 		return core.View{TestID: "day-line", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(0, 8), Margin: core.Edges{Bottom: 14}}, Children: []core.Node{
 			rule(),
-			theme.Textf(func() string { return dayName(cx, c.App.Today(), c.days.Get()[key]) }, 12, ui.Regular, colors.Muted),
+			theme.Textf(func() string { return DayName(cx, c.App.Today(), c.days.Get()[key]) }, 12, ui.Regular, colors.Muted),
 			rule(),
 		}}
 	}}
 }
 
-// dayName is a day as a conversation calls it: by name for today and yesterday, otherwise by its weekday and date.
-func dayName(cx *core.Scope, now, at time.Time) string {
+// DayName is a day as a conversation calls it: by name for today and yesterday, otherwise by its weekday and date.
+func DayName(cx *core.Scope, now, at time.Time) string {
 	switch DaysAgo(now, at) {
 	case 0:
 		return locales.ChatDayToday(cx)
