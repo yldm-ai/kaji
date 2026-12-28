@@ -29,7 +29,7 @@ func remoteWindows(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
 		Then: func(cx *core.Scope) core.Node {
 			return motion.Menu{
 				TestID:    "remote-desktop-windows",
-				LabelFunc: func() string { return locales.RemoteDesktopWindows(cx) },
+				LabelFunc: func() string { return locales.RemoteOpenWindows(cx) },
 				Align:     core.AlignEnd,
 				MaxHeight: 420,
 				Face:      remoteRoundFace(cx, lucide.AppWindow),
