@@ -3294,7 +3294,7 @@ func (s *Store) prepareHotStmts() error {
 
 	// Writer statements
 	if s.readDB != s.db {
-		prep(w, &ps.beginTx, `BEGIN`)
+		prep(w, &ps.beginTx, `BEGIN IMMEDIATE`)
 		prep(w, &ps.commitTx, `COMMIT`)
 		prep(w, &ps.rollbackTx, `ROLLBACK`)
 	}
