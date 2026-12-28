@@ -63,6 +63,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		attachmentLightboxDialog(cx, r.App),
 		pictures.Viewer(cx, r.App),
 		pictureMarkupDialog(cx, r.App),
+		chatPictureDialog(cx, r.App),
 		modelBrowserDialog(cx, r.App),
 		importSessionDialog(cx, r.App),
 		realtimeVoiceOverlay(cx, r.App),
@@ -454,7 +455,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 	overSSH := func() bool { return method.Get() == state.HostTransportSSH }
 	submitSSH := func() {
 		join := app.SSHSetup.Join.GetUntracked()
-		if join.Connecting {
+		if join.Connecting || join.AsksHostKey() {
 			return
 		}
 		errVal.Set("")
@@ -539,100 +540,108 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 				app.ResetSSHSetup()
 			}
 		},
-		OnConfirm: submit,
+		NoAutoFocus: true,
 		Children: []core.Node{
-			core.View{
-				Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
-				Children: []core.Node{
-					core.Show{
-						When: func() bool { return state.SSHHostsSupported() || anytls.Supported },
-						Then: func(cx *core.Scope) core.Node {
-							methods := []ui.Option[string]{{Value: "pairing", LabelFunc: func() string { return locales.HostMethodPairing(cx) }, TestID: "add-host-method-pairing"}}
-							if state.SSHHostsSupported() {
-								methods = append(methods, ui.Option[string]{Value: state.HostTransportSSH, LabelFunc: func() string { return locales.HostMethodSSH(cx) }, TestID: "add-host-method-ssh"})
-							}
-							if anytls.Supported {
-								methods = append(methods, ui.Option[string]{Value: state.HostTransportAnyTLS, LabelFunc: func() string { return locales.HostMethodAnyTLS(cx) }, TestID: "add-host-method-anytls"})
-							}
-							return motion.Tabs[string]{
-								TestID:    "add-host-method",
-								LabelFunc: func() string { return locales.HostAdd(cx) },
-								Equal:     true,
-								Value:     method.Get,
-								OnChange: func(v string) {
-									method.Set(v)
-									errVal.Set("")
-									if !app.SSHSetup.Run.GetUntracked().Running {
-										app.ResetSSHSetup()
-									}
-									if v == state.HostTransportSSH {
-										app.LoadSSHConfigHosts()
-									}
-								},
-								Options: methods,
-							}
-						},
-					},
-					formdata.ModalField(cx, func() string { return locales.ProjectsName(cx) }, "",
-						motion.Input{
-							TestID:      "add-host-name",
-							Value:       nameVal.Get,
-							OnChange:    nameVal.Set,
-							Placeholder: "Workstation",
-							LabelFunc:   func() string { return locales.ProjectsName(cx) },
-						}),
-					motion.Reveal{
-						When: func() bool { return method.Get() == state.HostTransportSSH },
-						Then: func(cx *core.Scope) core.Node {
-							return sshHostFields(cx, app, errVal, sshTarget, sshPort, daemonPort, daemonPassword)
-						},
-						Else: func(cx *core.Scope) core.Node {
-							return core.Show{When: func() bool { return method.Get() == state.HostTransportAnyTLS }, Then: func(cx *core.Scope) core.Node {
-								return anyTLSHostFields(cx, anyTLS, errVal)
-							}, Else: func(cx *core.Scope) core.Node {
-								return core.Show{When: func() bool { return scanned.Get().link != "" }, Then: func(cx *core.Scope) core.Node {
-									return formdata.ModalFieldErr(cx, func() string { return scanned.Get().host }, errVal.Get, core.Group{})
-								}, Else: func(cx *core.Scope) core.Node {
-									return formdata.ModalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
-										motion.Input{
-											TestID:      "add-host-url",
-											Value:       urlVal.Get,
-											OnChange:    urlVal.Set,
-											Placeholder: "kaji://pair?offer=... or ws://host:6767/ws",
-											LabelFunc:   func() string { return locales.SettingsPairingCode(cx) },
-										})
-								}}
-							}}
-						},
-					},
-					core.Show{
-						When: func() bool {
-							return app.AddHostOpen.Get() && method.Get() == "pairing" && tailnet.Supported && (scanned.Get().link == "" || scanned.Get().tailnet)
-						},
-						Then: func(cx *core.Scope) core.Node {
-							tailnetReady.Set(false)
-							return shellkit.TailnetPanel(cx, app, false, func(st protocol.TailnetStatus) {
-								tailnetReady.Set(st.IP != "")
-								if st.IP != "" && errVal.GetUntracked() == locales.TailnetLoginNeeded(cx) {
-									errVal.Set("")
+			core.Func(func(cx *core.Scope) core.Node {
+				// OnConfirm would close the dialog whatever submit comes to, with a wrong address or a question of the host in it.
+				cx.OnKey("enter", func() {
+					if app.AddHostOpen.GetUntracked() {
+						submit()
+					}
+				})
+				return core.View{
+					Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
+					Children: []core.Node{
+						core.Show{
+							When: func() bool { return state.SSHHostsSupported() || anytls.Supported },
+							Then: func(cx *core.Scope) core.Node {
+								methods := []ui.Option[string]{{Value: "pairing", LabelFunc: func() string { return locales.HostMethodPairing(cx) }, TestID: "add-host-method-pairing"}}
+								if state.SSHHostsSupported() {
+									methods = append(methods, ui.Option[string]{Value: state.HostTransportSSH, LabelFunc: func() string { return locales.HostMethodSSH(cx) }, TestID: "add-host-method-ssh"})
 								}
-							})
+								if anytls.Supported {
+									methods = append(methods, ui.Option[string]{Value: state.HostTransportAnyTLS, LabelFunc: func() string { return locales.HostMethodAnyTLS(cx) }, TestID: "add-host-method-anytls"})
+								}
+								return motion.Tabs[string]{
+									TestID:    "add-host-method",
+									LabelFunc: func() string { return locales.HostAdd(cx) },
+									Equal:     true,
+									Value:     method.Get,
+									OnChange: func(v string) {
+										method.Set(v)
+										errVal.Set("")
+										if !app.SSHSetup.Run.GetUntracked().Running {
+											app.ResetSSHSetup()
+										}
+										if v == state.HostTransportSSH {
+											app.LoadSSHConfigHosts()
+										}
+									},
+									Options: methods,
+								}
+							},
+						},
+						formdata.ModalField(cx, func() string { return locales.ProjectsName(cx) }, "",
+							motion.Input{
+								TestID:      "add-host-name",
+								Value:       nameVal.Get,
+								OnChange:    nameVal.Set,
+								Placeholder: "Workstation",
+								LabelFunc:   func() string { return locales.ProjectsName(cx) },
+							}),
+						motion.Reveal{
+							When: func() bool { return method.Get() == state.HostTransportSSH },
+							Then: func(cx *core.Scope) core.Node {
+								return sshHostFields(cx, app, errVal, sshTarget, sshPort, daemonPort, daemonPassword)
+							},
+							Else: func(cx *core.Scope) core.Node {
+								return core.Show{When: func() bool { return method.Get() == state.HostTransportAnyTLS }, Then: func(cx *core.Scope) core.Node {
+									return anyTLSHostFields(cx, anyTLS, errVal)
+								}, Else: func(cx *core.Scope) core.Node {
+									return core.Show{When: func() bool { return scanned.Get().link != "" }, Then: func(cx *core.Scope) core.Node {
+										return formdata.ModalFieldErr(cx, func() string { return scanned.Get().host }, errVal.Get, core.Group{})
+									}, Else: func(cx *core.Scope) core.Node {
+										return formdata.ModalFieldErr(cx, func() string { return locales.SettingsPairingCode(cx) }, errVal.Get,
+											motion.Input{
+												TestID:      "add-host-url",
+												Value:       urlVal.Get,
+												OnChange:    urlVal.Set,
+												Placeholder: "kaji://pair?offer=... or ws://host:6767/ws",
+												LabelFunc:   func() string { return locales.SettingsPairingCode(cx) },
+											})
+									}}
+								}}
+							},
+						},
+						core.Show{
+							When: func() bool {
+								return app.AddHostOpen.Get() && method.Get() == "pairing" && tailnet.Supported && (scanned.Get().link == "" || scanned.Get().tailnet)
+							},
+							Then: func(cx *core.Scope) core.Node {
+								tailnetReady.Set(false)
+								return shellkit.TailnetPanel(cx, app, false, func(st protocol.TailnetStatus) {
+									tailnetReady.Set(st.IP != "")
+									if st.IP != "" && errVal.GetUntracked() == locales.TailnetLoginNeeded(cx) {
+										errVal.Set("")
+									}
+								})
+							},
+						},
+						core.Show{
+							When: func() bool { return cx.Env().CanScanCode() && method.Get() == "pairing" },
+							Then: func(cx *core.Scope) core.Node {
+								return motion.Action{
+									TextFunc: func() string { return locales.SettingsPairingScan(cx) },
+									Icon:     lucide.QrCode,
+									Variant:  ui.ButtonOutline,
+									TestID:   "add-host-scan",
+									OnPress:  scan,
+								}
+							},
 						},
 					},
-					core.Show{
-						When: func() bool { return cx.Env().CanScanCode() && method.Get() == "pairing" },
-						Then: func(cx *core.Scope) core.Node {
-							return motion.Action{
-								TextFunc: func() string { return locales.SettingsPairingScan(cx) },
-								Icon:     lucide.QrCode,
-								Variant:  ui.ButtonOutline,
-								TestID:   "add-host-scan",
-								OnPress:  scan,
-							}
-						},
-					},
-				},
-			},
+				}
+			}),
 		},
 		Footer: []core.Node{
 			motion.Action{
@@ -654,7 +663,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 				TextFunc: func() string {
 					if join := app.SSHSetup.Join.Get(); overSSH() && join.NeedsInstall() {
 						return locales.HostSetupInstall(cx)
-					} else if overSSH() && join.Failed() {
+					} else if overSSH() && join.Failed() && !join.AsksHostKey() {
 						return locales.PhSettingsRetry(cx)
 					}
 					return locales.HostAdd(cx)
@@ -673,7 +682,10 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 					if scanned.Get().tailnet && method.Get() == "pairing" {
 						return tailnet.Supported && !tailnetReady.Get()
 					}
-					return !overSSH() && app.SSHSetup.Run.Get().Running
+					if overSSH() {
+						return app.SSHSetup.Join.Get().AsksHostKey()
+					}
+					return app.SSHSetup.Run.Get().Running
 				},
 				OnPress: submit,
 			},

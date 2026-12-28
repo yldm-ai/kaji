@@ -143,6 +143,7 @@ func TestKajiAgentWorker(t *testing.T)             { chat.AgentWorker(t) }
 func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
 func TestKajiUnreadHistoryIsNotEmpty(t *testing.T) { chat.UnreadHistoryIsNotEmpty(t) }
 func TestKajiTimelineHistoryWindow(t *testing.T)   { chat.TimelineHistoryWindow(t) }
+func TestKajiConversationPicture(t *testing.T)     { chat.ConversationPicture(t) }
 func TestKajiFindInOlderTurns(t *testing.T)        { chat.FindInOlderTurns(t) }
 func TestKajiOpenAnOldSearchMatch(t *testing.T)    { chat.OpenAnOldSearchMatch(t) }
 func TestKajiRewindShowsFiles(t *testing.T)        { chat.RewindShowsFiles(t) }
@@ -167,6 +168,7 @@ func TestKajiMessageActions(t *testing.T)            { chat.MessageActions(t) }
 func TestKajiCalmTranscript(t *testing.T)            { chat.CalmTranscript(t) }
 func TestKajiFileReferences(t *testing.T)            { chat.FileReferences(t) }
 func TestKajiClaudeLiveReply(t *testing.T)           { chat.ClaudeLiveReply(t) }
+func TestKajiClaudeLiveFile(t *testing.T)            { chat.ClaudeLiveFile(t) }
 
 func TestKajiVoiceCall(t *testing.T)                  { chat.VoiceCall(t) }
 func TestKajiVoiceCallLight(t *testing.T)             { chat.VoiceCallLight(t) }
@@ -334,6 +336,7 @@ func TestKajiHomeRecovery(t *testing.T)                 { navigation.HomeRecover
 func TestKajiQuickTask(t *testing.T)                    { navigation.QuickTask(t) }
 func TestKajiWindowPicture(t *testing.T)                { navigation.WindowPicture(t) }
 func TestKajiWithoutWindow(t *testing.T)                { navigation.WithoutWindow(t) }
+func TestKajiMacMenus(t *testing.T)                     { navigation.MacMenus(t) }
 func TestKajiHomeCompact(t *testing.T)                  { navigation.HomeCompact(t) }
 func TestKajiNavConsolidation(t *testing.T)             { navigation.NavConsolidation(t) }
 func TestKajiHideTools(t *testing.T)                    { navigation.HideTools(t) }
@@ -503,6 +506,7 @@ func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatRet
 
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }
 func TestSidebarShowsEachProjectsOwnIcon(t *testing.T) { settings.SidebarShowsEachProjectsOwnIcon(t) }
+func TestKajiPictureService(t *testing.T)              { settings.PictureService(t) }
 func TestKajiProviderLogos(t *testing.T)               { settings.ProviderLogos(t) }
 func TestKajiProviderLogosDark(t *testing.T)           { settings.ProviderLogosDark(t) }
 func TestKajiAgentSetup(t *testing.T)                  { settings.KajiAgentSetup(t) }

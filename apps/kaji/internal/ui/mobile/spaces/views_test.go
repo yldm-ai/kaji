@@ -16,6 +16,11 @@ import (
 
 func startSpacesOf(t *testing.T, nested bool, list ...protocol.Workspace) (*nsgotest.App, *state.AppState) {
 	t.Helper()
+	return startSpacesOn(t, core.NewManualClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)), nested, list...)
+}
+
+func startSpacesOn(t *testing.T, clock *core.ManualClock, nested bool, list ...protocol.Workspace) (*nsgotest.App, *state.AppState) {
+	t.Helper()
 	var s *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
@@ -30,7 +35,7 @@ func startSpacesOf(t *testing.T, nested bool, list ...protocol.Workspace) (*nsgo
 		s.Workspaces.Set(list)
 		s.Shell.SidebarNested.Set(nested)
 		return core.View{Style: phone.Fill, Children: []core.Node{PhoneView(cx, s)}}
-	}, nsgotest.Size(390, 700), nsgotest.Idiom(core.IdiomPhone))
+	}, nsgotest.Size(390, 700), nsgotest.Idiom(core.IdiomPhone), nsgotest.Clock(clock))
 	app.Settle()
 	return app, s
 }
@@ -87,5 +92,29 @@ func TestPhoneSpacesOtherViewEndsChoosing(t *testing.T) {
 	app.Settle()
 	if app.Exists("id:sidebar-selection-bar") {
 		t.Error("the archive still chooses rows")
+	}
+}
+
+// TestPhoneSpacesMuteMarkEndsWithTheMute waits for the end of a mute, which the host takes back only when something happens in the workspace.
+func TestPhoneSpacesMuteMarkEndsWithTheMute(t *testing.T) {
+	const wait = 1500 * time.Millisecond
+	muted := spaceOf("a", "", false)
+	end := time.Now().Add(wait)
+	muted.Muted, muted.MutedUntil = true, &end
+	app, _ := startSpacesOn(t, core.NewManualClock(time.Now()), false, muted)
+	var views func(v *nsgotest.View) int
+	views = func(v *nsgotest.View) int {
+		n := 1
+		for _, c := range v.Children {
+			n += views(c)
+		}
+		return n
+	}
+	before := views(app.Find("id:ws-row-a"))
+	time.Sleep(wait)
+	app.Advance(2 * wait)
+	app.Settle()
+	if after := views(app.Find("id:ws-row-a")); after >= before {
+		t.Errorf("the row has %d views after the mute, as many as the %d with its mark", after, before)
 	}
 }

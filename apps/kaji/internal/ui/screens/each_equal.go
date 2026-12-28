@@ -128,6 +128,7 @@ func EqualBoardCard(a, b protocol.BoardCard) bool {
 		a.Provider == b.Provider &&
 		a.Model == b.Model &&
 		a.ModeID == b.ModeID &&
+		a.ThinkingOptionID == b.ThinkingOptionID &&
 		a.WorkspaceID == b.WorkspaceID &&
 		a.SessionID == b.SessionID &&
 		a.LastMessage == b.LastMessage &&
@@ -602,6 +603,7 @@ func equalToolCallDetailPtr(a, b *protocol.ToolCallDetail) bool {
 		a.SubAgentID == b.SubAgentID &&
 		a.Description == b.Description &&
 		slices.Equal(a.Pictures, b.Pictures) &&
+		companydata.EqualPtr(a.Writing, b.Writing) &&
 		equalAnyMap(a.RawInput, b.RawInput)
 }
 

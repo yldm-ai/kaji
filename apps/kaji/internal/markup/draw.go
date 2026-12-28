@@ -12,6 +12,8 @@ import (
 var (
 	ink = core.RGB(0xff3b30)
 	rim = core.RGBA(0xffffff, .9)
+	// cover lets nothing through.
+	cover = core.RGB(0x111827)
 )
 
 const (
@@ -45,6 +47,8 @@ func Draw(d *core.Drawing, marks []Mark, unit float32) {
 				if len(m.Points) >= 2 {
 					estOps += 8
 				}
+			case Cover:
+				estOps += 4
 			}
 		}
 		d.Ops = slices.Grow(d.Ops, estOps)
@@ -68,6 +72,8 @@ func Draw(d *core.Drawing, marks []Mark, unit float32) {
 			number++
 			outline(d, m, unit)
 			badge(d, m.Points[0], number, unit)
+		case Cover:
+			hide(d, m)
 		}
 	}
 	d.Restore()
@@ -82,11 +88,24 @@ func outline(d *core.Drawing, m Mark, unit float32) {
 	if len(m.Points) < 2 {
 		return
 	}
-	a, b := m.Points[0], m.Points[1]
-	minX, maxX := min(a.X, b.X), max(a.X, b.X)
-	minY, maxY := min(a.Y, b.Y), max(a.Y, b.Y)
-	d.BeginPath().RoundRect(float32(minX), float32(minY), float32(maxX-minX), float32(maxY-minY), unit)
+	x, y, right, bottom := corners(m)
+	d.BeginPath().RoundRect(x, y, right-x, bottom-y, unit)
 	stroke(d, unit)
+}
+
+func corners(m Mark) (left, top, right, bottom float32) {
+	a, b := m.Points[0], m.Points[1]
+	return float32(min(a.X, b.X)), float32(min(a.Y, b.Y)), float32(max(a.X, b.X)), float32(max(a.Y, b.Y))
+}
+
+// hide covers whole pixels, as one that is covered in part would still show some of the picture.
+func hide(d *core.Drawing, m Mark) {
+	if len(m.Points) < 2 {
+		return
+	}
+	x, y, right, bottom := corners(m)
+	left, top := math.Floor(float64(x)), math.Floor(float64(y))
+	d.SetFillColor(cover).BeginPath().Rect(float32(left), float32(top), float32(math.Ceil(float64(right))-left), float32(math.Ceil(float64(bottom))-top)).Fill()
 }
 
 func arrow(d *core.Drawing, m Mark, unit float32) {

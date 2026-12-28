@@ -62,6 +62,8 @@ func IdleScreens(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
+	// The clock of a turn that still runs draws too.
+	app.WaitForGone("id:turn-elapsed", 8*time.Second)
 	rests("thread")
 
 	// A gpu.View renders on each display frame the surface gets, as this counter does.

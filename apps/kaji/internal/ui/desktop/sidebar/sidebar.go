@@ -799,7 +799,8 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	rows := func() []protocol.Workspace { return item().Workspaces }
-	nested := item().Depth != nil
+	// The switch that nests rows changes a section in place, so its rows always ask for their level, which is the top one while it is off.
+	nested := item().Kind == "project"
 	var list core.Node = motion.Near[protocol.Workspace, string]{Items: rows, Key: func(w protocol.Workspace) string { return w.ID }, Equal: sidebar.EqualWorkspace, Height: rowHeight, Gap: 2,
 		Row: func(cx *core.Scope, w func() protocol.Workspace) core.Node {
 			var nest func() sidebar.TreeSlot

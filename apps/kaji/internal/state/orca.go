@@ -138,16 +138,27 @@ func (s *AppState) RefreshWorkspaceEnv(workspaceID string) {
 				}
 				s.WorkspaceEnv.Set(resp.Env)
 				s.WorkspaceEnvPath.Set(resp.DotEnvPath)
+				s.WorkspaceEnvUnused.Set(resp.Unused)
 				s.WorkspaceSecrets.Set(resp.Secrets)
 			}
 		})
 	}()
 }
 
-// SaveWorkspaceEnv gives the workspace's variable key a value, or removes it when value is nil. It keeps the variables in Kaji, or writes them to the .env file with syncDotEnv.
-func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *string, syncDotEnv bool) {
+// SaveWorkspaceEnv gives the workspace's variable key a value, or removes it when value is nil. It keeps the variables in Kaji, or writes them to the .env file with syncDotEnv. failed, when set, runs if that did not work.
+func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *string, syncDotEnv bool, failed func()) {
+	if ws.ID == "" {
+		return
+	}
+	refused := func(why string) {
+		if failed != nil {
+			failed()
+		}
+		s.NotifyError(why)
+	}
 	cl := s.Client()
-	if cl == nil || ws.ID == "" {
+	if cl == nil {
+		refused(locales.DaemonNotConnected(s.Scope))
 		return
 	}
 	env := map[string]string{}
@@ -159,7 +170,7 @@ func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *st
 			// An older daemon replaces the file, so start from what it holds now, not from what the pane last showed.
 			cur, err := cl.GetWorkspaceEnv(ctx, ws.ID)
 			if err != nil {
-				s.Scope.Post(func() { s.NotifyError(err.Error()) })
+				s.Scope.Post(func() { refused(err.Error()) })
 				return
 			}
 			clear(env)
@@ -177,7 +188,7 @@ func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *st
 			Names:       []string{key},
 		})
 		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+			s.Scope.Post(func() { refused(err.Error()) })
 			return
 		}
 		s.Scope.Post(func() {
@@ -187,6 +198,7 @@ func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *st
 				}
 				s.WorkspaceEnv.Set(resp.Env)
 				s.WorkspaceEnvPath.Set(resp.DotEnvPath)
+				s.WorkspaceEnvUnused.Set(resp.Unused)
 				s.WorkspaceSecrets.Set(resp.Secrets)
 			}
 			s.NotifyInfo(locales.WorkspaceEnvSaved(s.Scope))

@@ -319,7 +319,7 @@ func CheckLogsPrompt(d protocol.CheckDetails) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "The CI check %q failed (%s). Please investigate and fix it.\n", d.Name, d.URL)
 	for _, j := range d.FailedJobs {
-		fmt.Fprintf(&b, "\n### %s (%s)\n```\n%s\n```\n", j.Name, j.Conclusion, j.LogTail)
+		fmt.Fprintf(&b, "\n### %s (%s)\n%s\n", j.Name, j.Conclusion, state.CodeBlock("", j.LogTail))
 	}
 	return b.String()
 }

@@ -1040,7 +1040,7 @@ settingsShowWorkspaceTabs:
 settingsTranslateReplies:
   message: "Translate replies"
 settingsTranslateRepliesDetail:
-  message: "The reply that ends a turn shows translated, the original one press away. Each translation uses the metadata model."
+  message: "The reply that ends a turn shows translated, the original one press away, and so does a thought you open on the phone. Each translation uses the metadata model."
 settingsEnterToSend:
   message: Press Enter to send
 settingsEnterToSendDetail:
@@ -1820,6 +1820,8 @@ markupPen:
   message: Pen
 markupNote:
   message: Numbered note
+markupCover:
+  message: Cover
 markupUndo:
   message: Undo
 markupRedo:
@@ -1902,6 +1904,14 @@ chatSaveWhole:
   message: With thinking and tools
 chatSaveJSON:
   message: Everything as JSON
+chatSavePicture:
+  message: Picture…
+chatPicture:
+  message: Conversation as a picture
+chatPictureAll:
+  message: All messages
+chatPictureCopied:
+  message: Picture copied
 chatExportedToast:
   message: Conversation Markdown copied to clipboard
 visualExpand:
@@ -2051,6 +2061,8 @@ explorerCopyPath:
   message: Copy relative path
 explorerCopyFullPath:
   message: Copy absolute path
+explorerExpandFolders:
+  message: Expand folders by one level
 explorerCollapseFolders:
   message: Collapse all folders
 explorerRename:
@@ -3092,6 +3104,10 @@ wsEnvKeyPlaceholder:
   message: KEY_NAME
 wsEnvValPlaceholder:
   message: value
+wsEnvUnused:
+  message: "Not used"
+wsEnvUnusedHint:
+  message: "A project may not set this in its .env file, because it steers programs. Add it below to use it."
 wsEnvSyncDisk:
   message: Sync .env file
 mcpTitle:
@@ -3722,6 +3738,18 @@ settingsToolGroupBrowser:
   message: Browser
 settingsToolGroupVisuals:
   message: "Visual replies"
+settingsPictures:
+  message: "Pictures"
+settingsPicturesService:
+  message: "Service for pictures"
+settingsPicturesServiceDetail:
+  message: "Makes and edits pictures for sessions through the OpenAI Images API. Descriptions and the pictures to edit go to it."
+settingsPicturesModel:
+  message: "Model"
+settingsPicturesKey:
+  message: "Key"
+settingsPicturesKeyKept:
+  message: "The host keeps a key"
 settingsToolGroupVisualsDesc:
   message: "Charts, tables and diagrams sessions show in the chat"
 composerSubagents:
@@ -5407,6 +5435,23 @@ hostSSHAdvanced:
   message: "Advanced"
 hostSSHPasswordRefused:
   message: "The daemon password is missing or wrong"
+hostSSHNewKey:
+  message: "This computer does not know {host} yet. Compare its key before you trust it:"
+  description: "Above the type and the fingerprint of the SSH host key of a new host. {host} is its name, or name and address."
+hostSSHTrust:
+  message: "Trust and connect"
+hostSSHSignIn:
+  message: "Sign in once"
+  description: "Button beside the field hostSSHLoginPassword."
+hostSSHLoginPassword:
+  message: "SSH password"
+  description: "The password of the user's account on the host, not the daemon password."
+hostSSHSignInHelp:
+  message: "Or sign in once with the SSH password. That installs your public key on the host. The password is not saved."
+hostSSHSignInNewKey:
+  message: "Or sign in once with the SSH password. That creates an SSH key without a passphrase and installs it on the host. The password is not saved."
+hostSSHSignInRefused:
+  message: "The SSH password was not accepted"
 hostSSHInstallKey:
   message: "Or install your public key on the host:"
 hostSSHNoPublicKey:
@@ -7195,6 +7240,24 @@ menuView:
   message: View
 menuToggleFullScreen:
   message: Toggle Full Screen
+menuWindow:
+  message: Window
+menuMinimize:
+  message: Minimize
+menuZoom:
+  message: Zoom
+menuBringAllToFront:
+  message: Bring All to Front
+menuAbout:
+  message: "About {name}"
+menuServices:
+  message: Services
+menuHide:
+  message: "Hide {name}"
+menuHideOthers:
+  message: Hide Others
+menuShowAll:
+  message: Show All
 botsGroupSettings:
   message: Group settings
 botsGroupRoutingLabel:

@@ -234,6 +234,9 @@ func MediaFiles(t *testing.T) {
 	app.Press("id:document-fit-width")
 
 	open("locked.pdf", "id:document-password")
+	// The first document opens again at the page it was left at.
+	open("guide.pdf", "text:3 / 3")
+	open("locked.pdf", "id:document-password")
 	shoot("pdf-locked")
 	app.Type("id:document-password", "wrong")
 	app.Press("id:document-unlock")

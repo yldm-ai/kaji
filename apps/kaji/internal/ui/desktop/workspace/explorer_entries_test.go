@@ -102,13 +102,13 @@ func TestFolderInPlaceOfAFile(t *testing.T) {
 	}
 	list(protocol.FileEntry{Name: "config", Path: "config"})
 	s.WaitFor("id:explorer-file-config", 3*time.Second)
-	list(protocol.FileEntry{Name: "config", Path: "config", IsDir: true})
+	list(protocol.FileEntry{Name: "config", Path: "config", IsDir: true}, protocol.FileEntry{Name: "go.mod", Path: "go.mod"})
+	// The new listing is on screen with its other entry. Until then the row still is the file.
+	s.WaitFor("id:explorer-file-go.mod", 5*time.Second)
 	s.Press("id:explorer-file-config")
 	s.afterAnswers(t)
 	if at := s.state.OpenFilePath.GetUntracked(); at != "" {
 		t.Errorf("the folder %s is opened as a file", at)
 	}
-	if !s.Exists("id:explorer-file-a.yaml") {
-		t.Error("the folder does not open")
-	}
+	s.WaitFor("id:explorer-file-a.yaml", 5*time.Second)
 }

@@ -132,35 +132,8 @@ func EffectiveBoardStatusWith(app *state.AppState, ws protocol.Workspace, stats 
 	return effectiveBoardStatusFromStat(app, ws, stats[ws.ID])
 }
 
-func fleetCheckoutEqual(a, b *protocol.CheckoutStatus) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return a.Dirty == b.Dirty && a.Additions == b.Additions && a.Deletions == b.Deletions
-}
-
-func fleetWorkspaceEqual(a, b protocol.Workspace) bool {
-	return a.ID == b.ID &&
-		a.ProjectID == b.ProjectID &&
-		a.Title == b.Title &&
-		a.Branch == b.Branch &&
-		a.Comment == b.Comment &&
-		a.Kind == b.Kind &&
-		a.Archived == b.Archived &&
-		a.BoardStatus == b.BoardStatus &&
-		a.BoardCardID == b.BoardCardID &&
-		a.ArenaGroupID == b.ArenaGroupID &&
-		a.ArenaPrompt == b.ArenaPrompt &&
-		a.ArenaCheck.Equal(b.ArenaCheck) &&
-		a.UpdatedAt.Equal(b.UpdatedAt) &&
-		fleetCheckoutEqual(a.CheckoutStatus, b.CheckoutStatus)
-}
-
 func fleetWorkspacesEqual(a, b []protocol.Workspace) bool {
-	return slices.EqualFunc(a, b, fleetWorkspaceEqual)
+	return slices.EqualFunc(a, b, EqualWorkspace)
 }
 
 func arenaGroupsEqual(a, b []ArenaGroupView) bool {

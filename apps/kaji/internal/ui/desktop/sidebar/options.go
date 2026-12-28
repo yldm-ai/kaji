@@ -96,13 +96,20 @@ func listOptionsMenu(cx *core.Scope, app *state.AppState, filterShown *core.Sign
 					toggle("sidebar-show-source", func() string { return locales.SidebarShowSource(cx) }, sh.SidebarShowSource.Get, persisted(sh.SidebarShowSource)),
 				},
 			},
-			// Grouped by status, the list orders rows by whose move it is and lists archived workspaces under Done, so it has no use for these.
+			// Grouped by status, the list orders rows by whose move it is and lists archived workspaces under Done, so it has no use for these. By time it still shows either the archived workspaces or the others.
 			core.Show{
-				When: byProject,
+				When: func() bool { return sh.GroupingNow() != state.SidebarGroupStatus },
 				Then: func(cx *core.Scope) core.Node {
 					return core.Group{
 						ui.MenuSeparator{},
 						toggle("sidebar-show-archived", func() string { return locales.SidebarArchived(cx) }, app.ShowArchived.Get, func() { app.ShowArchived.Update(func(v bool) bool { return !v }) }),
+					}
+				},
+			},
+			core.Show{
+				When: byProject,
+				Then: func(cx *core.Scope) core.Node {
+					return core.Group{
 						toggle("sidebar-active-first", func() string { return locales.SidebarActiveFirst(cx) }, app.SidebarActiveFirst.Get, func() { app.SidebarActiveFirst.Update(func(v bool) bool { return !v }) }),
 						toggle("sidebar-nested", func() string { return locales.SidebarNested(cx) }, sh.SidebarNested.Get, persisted(sh.SidebarNested)),
 						motion.MenuItem{

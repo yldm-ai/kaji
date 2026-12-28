@@ -23,6 +23,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// openFolders bounds the folders that "expand folders" opens, because every open one is read again on each refresh.
+const openFolders = 100
+
 // View renders Paseo's Explorer sidebar/sheet: Files (with Git status badges, filter, create/delete), Git Changes, and Workspace Scripts.
 type View struct {
 	App        *state.AppState
@@ -237,6 +240,17 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 		return buildTreeRows(all, expanded.Get(), why)
 	}, nil)
+	// A listing says nothing about what is below it, so the folders open one level at a time.
+	closed := func() []string {
+		open := expanded.Get()
+		var dirs []string
+		for _, r := range rows.Get() {
+			if r.Entry != nil && r.Entry.IsDir && !rowOpen(*r.Entry, open) {
+				dirs = append(dirs, rowDirs(*r.Entry)...)
+			}
+		}
+		return dirs[:max(min(len(dirs), openFolders-len(open)), 0)]
+	}
 
 	// Workspace-wide filter backed by the daemon's ranked search, debounced while typing.
 	// searchSeq is read from the debounce timer goroutine, so it is atomic.
@@ -648,6 +662,14 @@ func (v View) Render(cx *core.Scope) core.Node {
 					core.View{
 						Style: core.Style{Direction: core.Row, Gap: 2},
 						Children: []core.Node{
+							motion.IconButton{
+								TestID:    "btn-explorer-expand",
+								Icon:      lucide.ListChevronsUpDown,
+								Size:      24,
+								Disabled:  func() bool { return app.ExplorerTab.Get() != "files" || len(closed()) == 0 },
+								LabelFunc: func() string { return locales.ExplorerExpandFolders(cx) },
+								OnPress:   func() { setExpanded(true, core.Untracked(cx, closed)...) },
+							},
 							motion.IconButton{
 								TestID:    "btn-explorer-collapse",
 								Icon:      lucide.ListChevronsDownUp,

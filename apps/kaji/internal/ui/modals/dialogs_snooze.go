@@ -1,6 +1,7 @@
 package modals
 
 import (
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -21,7 +22,7 @@ func snoozeCustomDialog(cx *core.Scope, app *state.AppState) core.Node {
 		ID: "snooze-custom", Subject: sh.SnoozeCustomWS,
 		Title:  func() string { return locales.InboxSnoozeCustomTitle(cx) },
 		Action: func() string { return locales.InboxSnooze(cx) },
-		Save:   func(ws string, t time.Time) { sh.SnoozeWorkspaces([]string{ws}, t, false) },
+		Save:   func(ids string, t time.Time) { sh.SnoozeWorkspaces(strings.Split(ids, "\n"), t, false) },
 	})
 }
 

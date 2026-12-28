@@ -336,7 +336,7 @@ func printBoardCardDetail(b protocol.Board, c protocol.BoardCard) {
 	fmt.Printf("%s (%s)\n", c.Title, c.ID)
 	fmt.Printf("  board:      %s\n", c.BoardID)
 	fmt.Printf("  status:     %s\n", state)
-	for _, row := range [][2]string{{"provider", c.Provider}, {"model", c.Model}, {"mode", c.ModeID}, {"workspace", c.WorkspaceID}, {"session", c.SessionID}, {"error", c.Error}} {
+	for _, row := range [][2]string{{"provider", c.Provider}, {"model", c.Model}, {"mode", c.ModeID}, {"thinking", c.ThinkingOptionID}, {"workspace", c.WorkspaceID}, {"session", c.SessionID}, {"error", c.Error}} {
 		if row[1] != "" {
 			fmt.Printf("  %-11s %s\n", row[0]+":", row[1])
 		}
@@ -384,12 +384,12 @@ func newBoardEditCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "edit <card>",
 		Short: "Change a card's title, prompt, attachments or session settings",
-		Long:  "Change a card's title, prompt, attachments or session settings. Only the flags given change; an empty --provider, --model or --mode goes back to the board's. Another provider also clears the card's model, and a mode it does not have, unless they are given too. --image and --file add to what is attached, or replace it together with --clear-attachments.",
+		Long:  "Change a card's title, prompt, attachments or session settings. Only the flags given change; an empty --provider, --model, --mode or --thinking goes back to the board's. Another provider also clears the card's model and thinking level, and a mode it does not have, unless they are given too. --image and --file add to what is attached, or replace it together with --clear-attachments.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := cmd.Flags().Changed
-			if !slices.ContainsFunc([]string{"title", "prompt", "provider", "model", "mode", "image", "file", "clear-attachments"}, changed) {
-				return errors.New("nothing to change; pass --title, --prompt, --provider, --model, --mode, --image, --file or --clear-attachments")
+			if !slices.ContainsFunc([]string{"title", "prompt", "provider", "model", "mode", "thinking", "image", "file", "clear-attachments"}, changed) {
+				return errors.New("nothing to change; pass --title, --prompt, --provider, --model, --mode, --thinking, --image, --file or --clear-attachments")
 			}
 			files, err := attach.Read()
 			if err != nil {
@@ -420,10 +420,16 @@ func newBoardEditCmd() *cobra.Command {
 				if changed("mode") {
 					c.ModeID = want.ModeID
 				}
+				if changed("thinking") {
+					c.ThinkingOptionID = want.ThinkingOptionID
+				}
 				if provider != "" {
-					// Models belong to a provider.
+					// Models and thinking levels belong to a provider.
 					if !changed("model") {
 						c.Model = ""
+					}
+					if !changed("thinking") {
+						c.ThinkingOptionID = ""
 					}
 					if !changed("mode") {
 						if c.ModeID, err = modeOnProvider(ctx, cl, provider, c.ModeID); err != nil {
@@ -431,7 +437,11 @@ func newBoardEditCmd() *cobra.Command {
 						}
 					}
 				}
-				if err := checkBoardChoice(ctx, cl, board.ProjectID, cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID}, want.Provider, c.Provider, board.Provider); err != nil {
+				choice := cmdutil.ProviderChoice{Model: want.Model, Mode: want.ModeID, CurrentModel: protocol.BoardCardSessionConfig(board, c, "").Model}
+				if changed("model") || changed("thinking") {
+					choice.Thinking = c.ThinkingOptionID
+				}
+				if err := checkBoardChoice(ctx, cl, board.ProjectID, choice, want.Provider, c.Provider, board.Provider); err != nil {
 					return err
 				}
 				if clearAttachments {
@@ -460,6 +470,7 @@ func newBoardEditCmd() *cobra.Command {
 	f.StringVar(&want.Provider, "provider", "", "Agent provider for this card")
 	f.StringVar(&want.Model, "model", "", "Model for this card")
 	f.StringVar(&want.ModeID, "mode", "", "Session mode for this card")
+	f.StringVar(&want.ThinkingOptionID, "thinking", "", "Thinking level for this card")
 	attach.Bind(f)
 	f.BoolVar(&clearAttachments, "clear-attachments", false, "Take off what is attached to the card")
 	return cmd

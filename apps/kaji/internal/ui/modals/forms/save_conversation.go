@@ -20,6 +20,8 @@ func ConversationFileLook(kind state.ConversationFile) ConversationChoice {
 		return ConversationChoice{"save-conversation-whole", lucide.ListTree, locales.ChatSaveWhole}
 	case state.ConversationJSON:
 		return ConversationChoice{"save-conversation-json", lucide.Braces, locales.ChatSaveJSON}
+	case state.ConversationPicture:
+		return ConversationChoice{"save-conversation-picture", lucide.Image, locales.ChatSavePicture}
 	}
 	return ConversationChoice{"save-conversation-messages", lucide.MessageSquareText, locales.ChatSaveMessages}
 }

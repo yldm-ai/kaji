@@ -292,9 +292,15 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 													go func() {
 														ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 														defer cancel()
-														if err := cl.DeleteProfile(ctx, id); err != nil {
-															app.Scope.Post(func() { app.NotifyError(err.Error()) })
-														}
+														err := cl.DeleteProfile(ctx, id)
+														app.Scope.Post(func() {
+															if err != nil {
+																app.NotifyError(err.Error())
+															} else if editingID.GetUntracked() == id {
+																// Saving it would bring the profile back.
+																resetForm()
+															}
+														})
 														app.RefreshTunnelsAndHub()
 													}()
 												},
@@ -730,7 +736,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 							TitleFunc: func() string { return locales.KajiAgentServiceKey(cx) },
 							Control: core.View{
 								Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
-								StyleFunc: fieldWidth(cx, 240),
+								StyleFunc: fieldWidth(cx, 290),
 								Children: []core.Node{
 									motion.Input{
 										TestID:        "settings-voice-key",
@@ -979,7 +985,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	probeHubHosts := func() {
-		cl := app.Client()
+		cl, host := app.Client(), app.ActiveHostID.GetUntracked()
 		if cl == nil {
 			return
 		}
@@ -988,6 +994,9 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 			defer cancel()
 			hosts, err := cl.ProbeHubHosts(ctx)
 			app.Scope.Post(func() {
+				if app.ActiveHostID.GetUntracked() != host {
+					return
+				}
 				if err != nil {
 					app.NotifyError(err.Error())
 					return

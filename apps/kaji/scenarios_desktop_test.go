@@ -50,6 +50,7 @@ func TestKajiRepositoryViewFinishesWriteAfterReconnect(t *testing.T) {
 	gitops.RepositoryViewFinishesWriteAfterReconnect(t)
 }
 
+func TestKajiDesktopSplitComposer(t *testing.T)  { workbench.SplitComposer(t) }
 func TestKajiDesktopWorkbench(t *testing.T)      { workbench.Workbench(t) }
 func TestKajiDesktopHasNoWorld(t *testing.T)     { workbench.HasNoWorld(t) }
 func TestKajiDesktopNarrowWindow(t *testing.T)   { workbench.NarrowWindow(t) }

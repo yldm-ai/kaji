@@ -72,14 +72,18 @@ func (d *Daemon) useProxy(given *url.URL) error {
 	return nil
 }
 
-// checkCertificates refuses a file of certificates that programs could not use. One that was set before may be gone by now, which must not keep other settings from being saved.
-func checkCertificates(next *protocol.ProxyConfig, current protocol.ProxyConfig) error {
+// keepCertificates copies the certificates of a file that the user chose into the daemon's home and sets the copy, or refuses a file that programs could not use. Programs read the file whenever they start, and an agent may be able to write the chosen one, such as one in a project. A file that was set before may be gone by now, which must not keep other settings from being saved.
+func keepCertificates(home string, next *protocol.ProxyConfig, current protocol.ProxyConfig) error {
 	next.CAFile = expandHome(strings.TrimSpace(next.CAFile))
 	if next.CAFile == "" || next.CAFile == current.CAFile {
 		return nil
 	}
-	_, err := proxyenv.ReadCertificates(next.CAFile)
-	return err
+	kept := filepath.Join(home, "own-certificates.pem")
+	if err := proxyenv.KeepCertificates(next.CAFile, kept); err != nil {
+		return err
+	}
+	next.CAFile = kept
+	return nil
 }
 
 // trustCertificates lets the programs started from now on trust the certificates of the settings.
@@ -128,6 +132,8 @@ func (d *Daemon) clientConfig(cfg protocol.DaemonConfig) protocol.DaemonConfig {
 		cfg.Proxy.URL = protocol.WithoutPassword(u).String()
 		_, cfg.Proxy.PasswordSet, _ = d.secrets.GetInternal(proxySecret)
 	}
+	key, _ := d.pictureKey(cfg.Pictures)
+	cfg.Pictures.Key, cfg.Pictures.KeySet = "", key != ""
 	return cfg
 }
 
