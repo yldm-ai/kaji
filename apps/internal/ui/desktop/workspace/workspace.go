@@ -262,6 +262,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 							Style: core.Style{Direction: core.Row, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 							Children: []core.Node{
 								ui.ResizablePanelGroup{
+									TestID:      "workspace-columns",
 									Axis:        base.Horizontal,
 									HandleLabel: locales.WorkspaceResizePanes(cx),
 									Style:       core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
@@ -296,6 +297,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 													app.SplitRatio.Set(float64(size / w))
 												}
 											},
+											OnReset: func() { app.SplitRatio.Set(0) },
 											Visible: func() bool { return app.SplitPane.Get() != "" },
 											Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Animated: motion.Swap(cx, func() {
 												app.SplitPane.Get()

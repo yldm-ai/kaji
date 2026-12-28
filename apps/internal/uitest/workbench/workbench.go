@@ -185,6 +185,10 @@ func Workbench(t *testing.T) {
 	app.Settle()
 	chatInTheMiddle(t, app, st, "workbench-tools")
 	app.Screenshot("workbench/03-editor")
+	dividerGoesBack(t, app, "workspace-columns-handle-0", "split-pane-host", core.Point{X: -60})
+	if share := fixture.ReadState(app, st.SplitRatio.GetUntracked); share != 0 {
+		t.Fatalf("after a double click on its divider the split keeps %v of the row, want the even split", share)
+	}
 
 	// So does the review, in the same place, and the tabs go between them.
 	app.Press("id:workbench-review")
@@ -208,6 +212,7 @@ func Workbench(t *testing.T) {
 	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ActiveTerminalID.GetUntracked() != "" })
 	app.Settle()
 	app.Screenshot("workbench/05-terminal")
+	dividerGoesBack(t, app, "workspace-rows-handle-0", "terminal-dock", core.Point{Y: -60})
 	app.Post(func() { st.Shell.TogglePane(state.PaneTerminal) })
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return !st.DockVisible() })
 	app.Post(func() { st.OpenPane(state.PaneTerminal) })
@@ -258,6 +263,23 @@ func Workbench(t *testing.T) {
 	app.WaitFor("id:home-surface", 3*time.Second)
 	app.Settle()
 	app.Screenshot("workbench/09-home")
+}
+
+// dividerGoesBack drags a divider and checks that a double click gives the panel beside it the size it had before.
+func dividerGoesBack(t *testing.T, app *nsgotest.App, handle, panel string, by core.Point) {
+	t.Helper()
+	size := func() core.Size { return app.Find("id:" + panel).WindowFrame().Size }
+	before := size()
+	app.Pan("id:"+handle, by)
+	app.Settle()
+	if size() == before {
+		t.Fatalf("dragging %s leaves %s at %+v", handle, panel, before)
+	}
+	app.DoublePress("id:" + handle)
+	app.Settle()
+	if after := size(); after != before {
+		t.Fatalf("a double click on %s gives %s %+v, want %+v", handle, panel, after, before)
+	}
 }
 
 // SplitComposer checks that each side owns its draft and height, including when the terminal takes some of the available room.
