@@ -36,7 +36,7 @@ func TestADoubleClickAnswersOneRequest(t *testing.T) {
 			var workspaces []protocol.Workspace
 			for i, id := range []string{"a", "b"} {
 				if asks := c.waiting[id]; asks != nil {
-					workspaces = append(workspaces, protocol.Workspace{ID: id, ProjectID: "kaji", Name: id, Cwd: "/kaji/" + id})
+					workspaces = append(workspaces, protocol.Workspace{ID: id, ProjectID: "kaji", Title: id, Cwd: "/kaji/" + id})
 					sessions = append(sessions, protocol.SessionSnapshot{ID: "s" + id, WorkspaceID: id, Status: protocol.SessionStatusRunning, PendingPermissions: asks, UpdatedAt: at.Add(-time.Duration(i) * time.Minute)})
 				}
 			}
