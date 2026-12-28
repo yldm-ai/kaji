@@ -2497,7 +2497,11 @@ func (s *AppState) SendPrompt(text string) { s.sendComposerPrompt(text, sendFore
 // sendComposerPrompt sends the composer's text and attachments as how says, after the client slash commands.
 func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	text = strings.TrimSpace(text)
-	if text == "" && len(s.PendingAttachments.GetUntracked()) == 0 || s.Chat.waitsForUpload(s.Chat.ActiveDraftKey()) {
+	// A command acts at once and an edit replaces what was sent, so these wait for the files themselves.
+	key := s.Chat.ActiveDraftKey()
+	_, editing := s.Chat.edit(key)
+	held := !strings.HasPrefix(text, "/") && !editing && s.Chat.holds(key)
+	if !held && (text == "" && len(s.PendingAttachments.GetUntracked()) == 0 || s.Chat.waitsForUpload(key)) || s.Chat.waitsBehindHeld(key) {
 		return
 	}
 	s.EndDictation()
@@ -2526,7 +2530,7 @@ func (s *AppState) sendComposerPrompt(text string, how sendMode) {
 	if a := s.sessionUntracked(s.SelectedSessionID.GetUntracked()); a != nil && a.Archived && how != sendToNew {
 		s.unarchive(s.ActiveHostID.GetUntracked(), a.ID, nil)
 	}
-	s.dispatchComposer(text, attachments, how)
+	s.dispatchComposer(key, text, attachments, how, held)
 }
 
 func (s *AppState) handleSlashCommand(text string) bool {
@@ -2727,7 +2731,7 @@ func (s *AppState) sendPluginPrompt(sessionID, draft, prompt string) {
 // SendRawPrompt sends text directly to the active session without slash-command interception.
 func (s *AppState) SendRawPrompt(text string) {
 	text = strings.TrimSpace(text)
-	if text == "" || s.Chat.waitsForUpload(s.Chat.ActiveDraftKey()) {
+	if key := s.Chat.ActiveDraftKey(); text == "" || s.Chat.waitsForUpload(key) || s.Chat.waitsBehindHeld(key) {
 		return
 	}
 	attachments := append([]protocol.SessionAttachment(nil), s.PendingAttachments.GetUntracked()...)
@@ -3644,6 +3648,15 @@ func (s *AppState) CreateAndAttachTerminal() {
 
 // CreateAndAttachTerminalWithProfile spawns a terminal from a terminal profile ("" for the default shell) and shows it. Its title follows the shell until renamed.
 func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
+	s.createTerminal(profileID, false)
+}
+
+// CreateDockTerminal opens the dock after the chosen shell exists so the empty desk does not also start a default shell.
+func (s *AppState) CreateDockTerminal(profileID string) {
+	s.createTerminal(profileID, true)
+}
+
+func (s *AppState) createTerminal(profileID string, revealDock bool) {
 	cl := s.Client()
 	ws := s.SelectedWorkspace()
 	if cl == nil || ws == nil {
@@ -3677,6 +3690,9 @@ func (s *AppState) CreateAndAttachTerminalWithProfile(profileID string) {
 			default:
 				// The desk gives it a tab.
 				s.activateTerminal(info)
+				if revealDock && s.SelectedWorkspaceID.GetUntracked() == ws.ID && core.Untracked(s.Scope, s.DockAvailable) && !core.Untracked(s.Scope, s.DockVisible) {
+					s.Shell.ToggleTerminalDock()
+				}
 			}
 		})
 	}()

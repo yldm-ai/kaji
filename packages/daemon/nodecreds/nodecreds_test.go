@@ -91,6 +91,8 @@ func (w *world) Revoke(_ context.Context, name string) error {
 	return w.down
 }
 
+func (w *world) Administers(context.Context, string) (bool, error) { return true, nil }
+
 func (w *world) AddKey(_ context.Context, repo, title, public string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()

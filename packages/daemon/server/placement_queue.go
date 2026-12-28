@@ -132,7 +132,7 @@ func (q *placementQueue) awaitControl() {
 
 func (q *placementQueue) run(run *placementRun, w store.QueuedPlacement) {
 	req := w.Request
-	req.CreatedBy, req.Subscribe = w.CreatedBy, false
+	req.CreatedBy, req.OpenRepos, req.Subscribe = w.CreatedBy, w.OpenRepos, false
 	run.resp, run.err = q.d.placeKeyed(q.ctx, nil, func(msg string) { q.say(run, w.Key, msg) }, req, w.Key)
 	// What fails while the daemon stops is for the next one.
 	if run.err == nil || !q.d.stopping() {

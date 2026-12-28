@@ -68,12 +68,16 @@ func terminalRenameDialog(cx *core.Scope, app *state.AppState, id, draft *core.S
 
 // terminalProfileMenu launches a terminal from one of the daemon's terminal profiles; it shows only when there is more than the default.
 func terminalProfileMenu(cx *core.Scope, app *state.AppState) core.Node {
+	return profilePicker(cx, app, "", app.CreateAndAttachTerminalWithProfile)
+}
+
+func profilePicker(cx *core.Scope, app *state.AppState, prefix string, launch func(string)) core.Node {
 	open := core.NewSignal(cx, false)
 	return core.Show{
 		When: func() bool { return len(app.TerminalProfiles()) > 1 },
 		Then: func(cx *core.Scope) core.Node {
 			return motion.Menu{
-				TestID:       "btn-new-terminal-profile",
+				TestID:       prefix + "btn-new-terminal-profile",
 				Open:         open.Get,
 				OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 				LabelFunc:    func() string { return locales.TerminalNewFromProfile(cx) },
@@ -86,12 +90,12 @@ func terminalProfileMenu(cx *core.Scope, app *state.AppState) core.Node {
 					core.Each(app.TerminalProfiles, func(p protocol.TerminalProfile) string { return p.ID },
 						func(cx *core.Scope, item func() protocol.TerminalProfile, _ func() int) core.Node {
 							return motion.MenuItem{
-								TestID:   "terminal-profile-" + item().ID,
+								TestID:   prefix + "terminal-profile-" + item().ID,
 								TextFunc: func() string { return workspace.ProfileLabel(item()) },
 								Icon:     lucide.Terminal,
 								OnSelect: func() {
 									open.Set(false)
-									app.CreateAndAttachTerminalWithProfile(item().ID)
+									launch(item().ID)
 								},
 							}
 						}),

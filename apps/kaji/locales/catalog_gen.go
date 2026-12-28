@@ -653,6 +653,7 @@ var Parameters = map[string][]string{
 	"OutboxSendFailed":                  {"error_"},
 	"ShareTooManyItems":                 {"count"},
 	"ComposerAttachmentTooLarge":        {"name", "limit"},
+	"ComposerHeld":                      {"count"},
 	"ComposerAttachmentMissing":         {"name"},
 	"ComposerAttachmentFailed":          {"name", "error_"},
 	"ComposerStashFull":                 {"limit"},
@@ -746,6 +747,8 @@ var Parameters = map[string][]string{
 	"ShellUseProfile":                   {"name"},
 	"SessionIdCopy":                     {"id"},
 	"BotsLookAroundDone":                {"new_", "open"},
+	"BotsHeld":                          {"source"},
+	"BotsConnectorByRepositoryNamed":    {"project"},
 	"BotsMayDecideForwarded":            {"service"},
 	"BotsChatOpen":                      {"service"},
 	"BotsChatHint":                      {"name", "service"},
@@ -1448,6 +1451,7 @@ type Translation struct {
 	OutboxSendFailed                  func(error_ string) string
 	ShareTooManyItems                 func(count int) string
 	ComposerAttachmentTooLarge        func(name string, limit string) string
+	ComposerHeld                      func(count int) string
 	ComposerAttachmentMissing         func(name string) string
 	ComposerAttachmentFailed          func(name string, error_ string) string
 	ComposerStashFull                 func(limit string) string
@@ -1541,6 +1545,8 @@ type Translation struct {
 	ShellUseProfile                   func(name string) string
 	SessionIdCopy                     func(id string) string
 	BotsLookAroundDone                func(new_ string, open string) string
+	BotsHeld                          func(source string) string
+	BotsConnectorByRepositoryNamed    func(project string) string
 	BotsMayDecideForwarded            func(service string) string
 	BotsChatOpen                      func(service string) string
 	BotsChatHint                      func(name string, service string) string
@@ -4204,6 +4210,8 @@ const (
 	textShareRemoveFile
 	textShareFilesUnsupported
 	textComposerAttachmentUploading
+	textComposerHeldBack
+	textComposerHeldFirst
 	textComposerAttachmentRetry
 	textComposerStash
 	textComposerStashList
@@ -4594,6 +4602,10 @@ const (
 	textBotsWhoCanAskAdd
 	textBotsChatEdit
 	textBotsChatPrompt
+	textBotsConnectorPrompt
+	textBotsConnectorByRepository
+	textBotsConnectorOwnFolder
+	textBotsConnectorNoProject
 	textBotsMayDecide
 	textBotsKeepOnlyMe
 	textBotsGroupMembers
@@ -6161,6 +6173,9 @@ const (
 	textOfficeCellPlaceholder
 	textOfficeEditText
 	textShortcutFocusComposer
+	textShortcutPartNext
+	textShortcutPartPrevious
+	textShortcutTerminalLeave
 	textShortcutBranches
 	textBrowserEditAddress
 	textBrowserReloadPage
@@ -6198,6 +6213,16 @@ const (
 	textPhoneDemoStart
 	textPhoneDemo
 	textPhoneDemoLeave
+	textWritingHeading
+	textWritingBold
+	textWritingItalic
+	textWritingList
+	textWritingOrdered
+	textWritingTask
+	textWritingCode
+	textWritingBlock
+	textWritingLink
+	textSidebarFewer
 	numTexts
 )
 
@@ -8644,6 +8669,8 @@ var keyOfText = [numTexts]string{
 	"shareRemoveFile",
 	"shareFilesUnsupported",
 	"composerAttachmentUploading",
+	"composerHeldBack",
+	"composerHeldFirst",
 	"composerAttachmentRetry",
 	"composerStash",
 	"composerStashList",
@@ -9034,6 +9061,10 @@ var keyOfText = [numTexts]string{
 	"botsWhoCanAskAdd",
 	"botsChatEdit",
 	"botsChatPrompt",
+	"botsConnectorPrompt",
+	"botsConnectorByRepository",
+	"botsConnectorOwnFolder",
+	"botsConnectorNoProject",
 	"botsMayDecide",
 	"botsKeepOnlyMe",
 	"botsGroupMembers",
@@ -10601,6 +10632,9 @@ var keyOfText = [numTexts]string{
 	"officeCellPlaceholder",
 	"officeEditText",
 	"shortcutFocusComposer",
+	"shortcutPartNext",
+	"shortcutPartPrevious",
+	"shortcutTerminalLeave",
 	"shortcutBranches",
 	"browserEditAddress",
 	"browserReloadPage",
@@ -10638,6 +10672,16 @@ var keyOfText = [numTexts]string{
 	"phoneDemoStart",
 	"phoneDemo",
 	"phoneDemoLeave",
+	"writingHeading",
+	"writingBold",
+	"writingItalic",
+	"writingList",
+	"writingOrdered",
+	"writingTask",
+	"writingCode",
+	"writingBlock",
+	"writingLink",
+	"sidebarFewer",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -13082,6 +13126,8 @@ Send
 Remove file
 files cannot be shared into this version of Kaji
 An attachment is still uploading. Send again once it is there.
+Take back
+The message before is still waiting for its files.
 Try again
 Stash prompt
 Stashed prompts
@@ -13472,6 +13518,10 @@ Only you can ask this bot.
 Allow requester
 Edit
 Instructions for this chat
+Instructions for what comes in here
+Project of the repository
+The bot's own folder
+no project chosen
 Can approve in chats
 Keep only me
 Members
@@ -15039,6 +15089,9 @@ Sheets
 Value or =formula
 Edit text
 Write a message
+Go to the next part of the window
+Go to the previous part of the window
+Leave the terminal
 Switch branch
 Edit Address
 Reload Page
@@ -15076,6 +15129,16 @@ The voice call is using the microphone
 Try it without a computer
 This is a demo
 Leave
+Heading
+Bold
+Italic
+Bulleted list
+Numbered list
+Checklist
+Inline code
+Code block
+Link
+Show fewer
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -17520,6 +17583,8 @@ Kaji に共有
 ファイルを削除
 このバージョンの Kaji ではファイルを共有できません
 添付をアップロード中です。完了してからもう一度送信してください
+取り消す
+前のメッセージがまだファイルの到着を待っています。
 再試行
 プロンプトを退避
 退避したプロンプト
@@ -17910,6 +17975,10 @@ Soul (SOUL.md)
 許可を追加
 編集
 このチャットへの指示
+ここから届くものへの指示
+リポジトリのプロジェクト
+ボット自身のフォルダー
+プロジェクト未選択
 チャットで承認できる
 自分のみに制限
 メンバー
@@ -19477,6 +19546,9 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 値または =数式
 テキストを編集
 メッセージを書く
+ウィンドウの次の領域へ移動
+ウィンドウの前の領域へ移動
+ターミナルから出る
 ブランチを切り替え
 アドレスを編集
 ページを再読み込み
@@ -19514,6 +19586,16 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 コンピューターなしで試す
 これはデモです
 終了
+見出し
+太字
+斜体
+箇条書き
+番号付きリスト
+チェックリスト
+インラインコード
+コードブロック
+リンク
+表示を減らす
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -21958,6 +22040,8 @@ Kaji 自带同名技能
 移除文件
 此版本的 Kaji 无法接收分享的文件
 附件还在上传，完成后再发送
+收回
+上一条消息还在等文件传完。
 重试
 暂存提示词
 暂存的提示词
@@ -22348,6 +22432,10 @@ Issue 和 Pull Request
 允许访问
 编辑
 此聊天的指令
+对由此传入内容的指令
+仓库所属的项目
+机器人自己的文件夹
+未选择项目
 可在聊天中批准
 仅限本人
 成员
@@ -23915,6 +24003,9 @@ CPU 上限
 值或 =公式
 编辑文本
 写消息
+转到窗口的下一个区域
+转到窗口的上一个区域
+离开终端
 切换分支
 编辑地址
 重新加载页面
@@ -23952,6 +24043,16 @@ CPU 上限
 不连接电脑，先试一试
 这是演示
 退出
+标题
+加粗
+斜体
+无序列表
+有序列表
+待办清单
+行内代码
+代码块
+链接
+收起
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -24505,6 +24606,7 @@ func init() {
 		i18n.MessageSpec{Key: "outboxSendFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shareTooManyItems", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "composerAttachmentTooLarge", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerHeld", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "composerAttachmentMissing", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerAttachmentFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerStashFull", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
@@ -24598,6 +24700,8 @@ func init() {
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionIdCopy", Params: []i18n.Param{{Name: "id", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsHeld", Params: []i18n.Param{{Name: "source", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsConnectorByRepositoryNamed", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsMayDecideForwarded", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}}},
@@ -26283,6 +26387,9 @@ func Supply(lang string, t Translation) {
 	if t.ComposerAttachmentTooLarge != nil {
 		s.ComposerAttachmentTooLarge = t.ComposerAttachmentTooLarge
 	}
+	if t.ComposerHeld != nil {
+		s.ComposerHeld = t.ComposerHeld
+	}
 	if t.ComposerAttachmentMissing != nil {
 		s.ComposerAttachmentMissing = t.ComposerAttachmentMissing
 	}
@@ -26561,6 +26668,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
+	}
+	if t.BotsHeld != nil {
+		s.BotsHeld = t.BotsHeld
+	}
+	if t.BotsConnectorByRepositoryNamed != nil {
+		s.BotsConnectorByRepositoryNamed = t.BotsConnectorByRepositoryNamed
 	}
 	if t.BotsMayDecideForwarded != nil {
 		s.BotsMayDecideForwarded = t.BotsMayDecideForwarded
@@ -69623,6 +69736,87 @@ func (msgs Messages) ComposerAttachmentUploading() string {
 	return msgs.text(textComposerAttachmentUploading)
 }
 
+// ComposerHeld says "{count, plural, one {Goes when its file is there} other {Goes when its # files are there}}"
+// in the language the app shows under cx.
+func ComposerHeld(cx *core.Scope, count int) string { return For(cx).ComposerHeld(count) }
+
+// ComposerHeld is the package's ComposerHeld in the language of msgs.
+func (msgs Messages) ComposerHeld(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerHeld(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerHeld", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerHeld; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerHeld", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerHeld; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Goes when its file is there")
+			default:
+				b.WriteString("Goes when its ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files are there")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("ファイル ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件が届きしだい送信します")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件传完后发送")
+			}
+			return b.String()
+		}
+	}
+}
+
+// ComposerHeldBack says "Take back"
+// in the language the app shows under cx.
+func ComposerHeldBack(cx *core.Scope) string { return textFor(cx, textComposerHeldBack) }
+
+// ComposerHeldBack is the package's ComposerHeldBack in the language of msgs.
+func (msgs Messages) ComposerHeldBack() string { return msgs.text(textComposerHeldBack) }
+
+// ComposerHeldFirst says "The message before is still waiting for its files."
+// in the language the app shows under cx.
+func ComposerHeldFirst(cx *core.Scope) string { return textFor(cx, textComposerHeldFirst) }
+
+// ComposerHeldFirst is the package's ComposerHeldFirst in the language of msgs.
+func (msgs Messages) ComposerHeldFirst() string { return msgs.text(textComposerHeldFirst) }
+
 // ComposerAttachmentMissing says "{name} was not attached. Try again or remove it first."
 // in the language the app shows under cx.
 func ComposerAttachmentMissing(cx *core.Scope, name string) string {
@@ -77307,6 +77501,142 @@ func BotsChatPrompt(cx *core.Scope) string { return textFor(cx, textBotsChatProm
 
 // BotsChatPrompt is the package's BotsChatPrompt in the language of msgs.
 func (msgs Messages) BotsChatPrompt() string { return msgs.text(textBotsChatPrompt) }
+
+// BotsConnectorPrompt says "Instructions for what comes in here"
+// in the language the app shows under cx.
+//
+// Placeholder of the field with what the owner tells the bot for everything that one connector (Slack, GitHub, Linear, webhook) sends to it.
+func BotsConnectorPrompt(cx *core.Scope) string { return textFor(cx, textBotsConnectorPrompt) }
+
+// BotsConnectorPrompt is the package's BotsConnectorPrompt in the language of msgs.
+func (msgs Messages) BotsConnectorPrompt() string { return msgs.text(textBotsConnectorPrompt) }
+
+// BotsHeld says "No project is chosen for {source}, so the bot works on what comes from there only in its own folder."
+// in the language the app shows under cx.
+//
+// What Home says below a bot's name when it was asked for work from a connector or a group that has no project. {source} is a service and a place there, such as GitHub acme/site or Telegram Family.
+func BotsHeld(cx *core.Scope, source string) string { return For(cx).BotsHeld(source) }
+
+// BotsHeld is the package's BotsHeld in the language of msgs.
+func (msgs Messages) BotsHeld(source string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsHeld(source))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsHeld", source); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsHeld; f != nil {
+					return f(source)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsHeld", source); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsHeld; f != nil {
+					return f(source)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "No project is chosen for " + msgs.arg(source) + ", so the bot works on what comes from there only in its own folder."
+		case "ja":
+			return source + " のプロジェクトが選ばれていないため、ボットはそこから届いた作業を自分のフォルダーの中だけで行います。"
+		case "zh-Hans":
+			return "尚未为 " + source + " 选择项目，因此机器人只在自己的文件夹中处理从那里传来的工作。"
+		}
+	}
+}
+
+// BotsConnectorByRepository says "Project of the repository"
+// in the language the app shows under cx.
+//
+// Choice in the list of projects of a GitHub connector: each event belongs to the project that has its repository.
+func BotsConnectorByRepository(cx *core.Scope) string {
+	return textFor(cx, textBotsConnectorByRepository)
+}
+
+// BotsConnectorByRepository is the package's BotsConnectorByRepository in the language of msgs.
+func (msgs Messages) BotsConnectorByRepository() string {
+	return msgs.text(textBotsConnectorByRepository)
+}
+
+// BotsConnectorByRepositoryNamed says "{project} (project of the repository)"
+// in the language the app shows under cx.
+//
+// As botsConnectorByRepository, when the project is known. {project} is its name.
+func BotsConnectorByRepositoryNamed(cx *core.Scope, project string) string {
+	return For(cx).BotsConnectorByRepositoryNamed(project)
+}
+
+// BotsConnectorByRepositoryNamed is the package's BotsConnectorByRepositoryNamed in the language of msgs.
+func (msgs Messages) BotsConnectorByRepositoryNamed(project string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsConnectorByRepositoryNamed(project))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsConnectorByRepositoryNamed", project); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsConnectorByRepositoryNamed; f != nil {
+					return f(project)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsConnectorByRepositoryNamed", project); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsConnectorByRepositoryNamed; f != nil {
+					return f(project)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(project) + " (project of the repository)"
+		case "ja":
+			return project + "（リポジトリのプロジェクト）"
+		case "zh-Hans":
+			return project + "（仓库所属的项目）"
+		}
+	}
+}
+
+// BotsConnectorOwnFolder says "The bot's own folder"
+// in the language the app shows under cx.
+//
+// Choice in the list of projects of a connector: the bot works in its own folder and in no project.
+func BotsConnectorOwnFolder(cx *core.Scope) string { return textFor(cx, textBotsConnectorOwnFolder) }
+
+// BotsConnectorOwnFolder is the package's BotsConnectorOwnFolder in the language of msgs.
+func (msgs Messages) BotsConnectorOwnFolder() string { return msgs.text(textBotsConnectorOwnFolder) }
+
+// BotsConnectorNoProject says "no project chosen"
+// in the language the app shows under cx.
+//
+// Behind the name of a connector for which the owner has chosen no project yet.
+func BotsConnectorNoProject(cx *core.Scope) string { return textFor(cx, textBotsConnectorNoProject) }
+
+// BotsConnectorNoProject is the package's BotsConnectorNoProject in the language of msgs.
+func (msgs Messages) BotsConnectorNoProject() string { return msgs.text(textBotsConnectorNoProject) }
 
 // BotsMayDecide says "Can approve in chats"
 // in the language the app shows under cx.
@@ -99440,6 +99770,27 @@ func ShortcutFocusComposer(cx *core.Scope) string { return textFor(cx, textShort
 // ShortcutFocusComposer is the package's ShortcutFocusComposer in the language of msgs.
 func (msgs Messages) ShortcutFocusComposer() string { return msgs.text(textShortcutFocusComposer) }
 
+// ShortcutPartNext says "Go to the next part of the window"
+// in the language the app shows under cx.
+func ShortcutPartNext(cx *core.Scope) string { return textFor(cx, textShortcutPartNext) }
+
+// ShortcutPartNext is the package's ShortcutPartNext in the language of msgs.
+func (msgs Messages) ShortcutPartNext() string { return msgs.text(textShortcutPartNext) }
+
+// ShortcutPartPrevious says "Go to the previous part of the window"
+// in the language the app shows under cx.
+func ShortcutPartPrevious(cx *core.Scope) string { return textFor(cx, textShortcutPartPrevious) }
+
+// ShortcutPartPrevious is the package's ShortcutPartPrevious in the language of msgs.
+func (msgs Messages) ShortcutPartPrevious() string { return msgs.text(textShortcutPartPrevious) }
+
+// ShortcutTerminalLeave says "Leave the terminal"
+// in the language the app shows under cx.
+func ShortcutTerminalLeave(cx *core.Scope) string { return textFor(cx, textShortcutTerminalLeave) }
+
+// ShortcutTerminalLeave is the package's ShortcutTerminalLeave in the language of msgs.
+func (msgs Messages) ShortcutTerminalLeave() string { return msgs.text(textShortcutTerminalLeave) }
+
 // ShortcutBranches says "Switch branch"
 // in the language the app shows under cx.
 func ShortcutBranches(cx *core.Scope) string { return textFor(cx, textShortcutBranches) }
@@ -100748,6 +101099,76 @@ func PhoneDemoLeave(cx *core.Scope) string { return textFor(cx, textPhoneDemoLea
 
 // PhoneDemoLeave is the package's PhoneDemoLeave in the language of msgs.
 func (msgs Messages) PhoneDemoLeave() string { return msgs.text(textPhoneDemoLeave) }
+
+// WritingHeading says "Heading"
+// in the language the app shows under cx.
+func WritingHeading(cx *core.Scope) string { return textFor(cx, textWritingHeading) }
+
+// WritingHeading is the package's WritingHeading in the language of msgs.
+func (msgs Messages) WritingHeading() string { return msgs.text(textWritingHeading) }
+
+// WritingBold says "Bold"
+// in the language the app shows under cx.
+func WritingBold(cx *core.Scope) string { return textFor(cx, textWritingBold) }
+
+// WritingBold is the package's WritingBold in the language of msgs.
+func (msgs Messages) WritingBold() string { return msgs.text(textWritingBold) }
+
+// WritingItalic says "Italic"
+// in the language the app shows under cx.
+func WritingItalic(cx *core.Scope) string { return textFor(cx, textWritingItalic) }
+
+// WritingItalic is the package's WritingItalic in the language of msgs.
+func (msgs Messages) WritingItalic() string { return msgs.text(textWritingItalic) }
+
+// WritingList says "Bulleted list"
+// in the language the app shows under cx.
+func WritingList(cx *core.Scope) string { return textFor(cx, textWritingList) }
+
+// WritingList is the package's WritingList in the language of msgs.
+func (msgs Messages) WritingList() string { return msgs.text(textWritingList) }
+
+// WritingOrdered says "Numbered list"
+// in the language the app shows under cx.
+func WritingOrdered(cx *core.Scope) string { return textFor(cx, textWritingOrdered) }
+
+// WritingOrdered is the package's WritingOrdered in the language of msgs.
+func (msgs Messages) WritingOrdered() string { return msgs.text(textWritingOrdered) }
+
+// WritingTask says "Checklist"
+// in the language the app shows under cx.
+func WritingTask(cx *core.Scope) string { return textFor(cx, textWritingTask) }
+
+// WritingTask is the package's WritingTask in the language of msgs.
+func (msgs Messages) WritingTask() string { return msgs.text(textWritingTask) }
+
+// WritingCode says "Inline code"
+// in the language the app shows under cx.
+func WritingCode(cx *core.Scope) string { return textFor(cx, textWritingCode) }
+
+// WritingCode is the package's WritingCode in the language of msgs.
+func (msgs Messages) WritingCode() string { return msgs.text(textWritingCode) }
+
+// WritingBlock says "Code block"
+// in the language the app shows under cx.
+func WritingBlock(cx *core.Scope) string { return textFor(cx, textWritingBlock) }
+
+// WritingBlock is the package's WritingBlock in the language of msgs.
+func (msgs Messages) WritingBlock() string { return msgs.text(textWritingBlock) }
+
+// WritingLink says "Link"
+// in the language the app shows under cx.
+func WritingLink(cx *core.Scope) string { return textFor(cx, textWritingLink) }
+
+// WritingLink is the package's WritingLink in the language of msgs.
+func (msgs Messages) WritingLink() string { return msgs.text(textWritingLink) }
+
+// SidebarFewer says "Show fewer"
+// in the language the app shows under cx.
+func SidebarFewer(cx *core.Scope) string { return textFor(cx, textSidebarFewer) }
+
+// SidebarFewer is the package's SidebarFewer in the language of msgs.
+func (msgs Messages) SidebarFewer() string { return msgs.text(textSidebarFewer) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

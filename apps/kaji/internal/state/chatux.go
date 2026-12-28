@@ -81,6 +81,8 @@ type ChatUXState struct {
 	pendingLink *core.Signal[*PromptLink]
 	// uploads are the files on their way into a draft, which its message waits for.
 	uploads *core.Signal[[]ComposerUpload]
+	// held are the messages that go once their files have arrived, by draft key (see held_send.go).
+	held *core.Signal[map[string]HeldMessage]
 	// removed are the attachments the user took out of a draft, oldest first, which can come back (AttachmentUndo).
 	removed *core.Signal[[]removedAttachment]
 	// suppressedPaste is a large paste attached as a file, whose text the composer's next edit must not insert.
@@ -124,12 +126,14 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		SaveChoice:         core.NewSignal(cx, false),
 		pendingLink:        core.NewSignal[*PromptLink](cx, nil),
 		uploads:            core.NewSignalFunc(cx, []ComposerUpload(nil), nil),
+		held:               core.NewSignalFunc(cx, map[string]HeldMessage(nil), nil),
 		removed:            core.NewSignalFunc(cx, []removedAttachment(nil), nil),
 	}
 	u.drafts = make(map[string]ComposerDraftEntry)
 	u.unsaved = make(map[string]bool)
 	u.legacy = make(map[string]ComposerDraftEntry)
 	u.removedSessionRefs = make(map[string]bool)
+	u.returnUnsentHeld()
 	for k, v := range core.Untracked(cx, u.store.Get) {
 		if !v.empty() && isLegacyDraftKey(k) {
 			u.legacy[k] = v
@@ -372,6 +376,10 @@ func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.SessionAtta
 
 // appendAttachment adds an attachment to a composer's draft.
 func (u *ChatUXState) appendAttachment(key string, att protocol.SessionAttachment) {
+	if held, ok := strings.CutPrefix(key, heldPrefix); ok {
+		u.addToHeld(held, att)
+		return
+	}
 	if _, atts := u.live(key); atts != nil {
 		atts.Set(append(append([]protocol.SessionAttachment(nil), atts.GetUntracked()...), att))
 		return
@@ -390,8 +398,8 @@ type ComposerUpload struct {
 	// Error says why the file did not arrive, "" while it is on its way.
 	Error string
 	key   string
-	// arrived puts the file into the draft. It is set once the file is in the workspace, where it waits for the files attached before it.
-	arrived func()
+	// arrived puts the file into the draft of composer key. It is set once the file is in the workspace, where it waits for the files attached before it.
+	arrived func(key string)
 	// again uploads the file once more.
 	again func()
 }
@@ -432,14 +440,16 @@ func (u *ChatUXState) CancelUpload(id string) bool {
 		return false
 	}
 	u.uploads.Set(next)
-	u.takeArrived(cur[slices.IndexFunc(cur, func(up ComposerUpload) bool { return up.ID == id })].key)
+	key := cur[slices.IndexFunc(cur, func(up ComposerUpload) bool { return up.ID == id })].key
+	u.takeArrived(key)
+	u.settleHeld(key)
 	return true
 }
 
 // takeArrived puts the files that arrived into draft key in the order they were attached in, so a small file waits for a larger one before it. One that failed holds none back.
 func (u *ChatUXState) takeArrived(key string) {
 	var left []ComposerUpload
-	var arrived []func()
+	var arrived []func(key string)
 	waits := false
 	for _, up := range u.uploads.GetUntracked() {
 		if up.key == key && up.arrived != nil && !waits {
@@ -454,7 +464,7 @@ func (u *ChatUXState) takeArrived(key string) {
 	}
 	u.uploads.Set(left)
 	for _, put := range arrived {
-		put()
+		put(key)
 	}
 }
 
@@ -507,11 +517,14 @@ func (u *ChatUXState) waitsForUpload(key string) bool {
 func (u *ChatUXState) dropDraft(key string) {
 	u.setEdit(key, nil)
 	u.put(key, ComposerDraftEntry{})
+	if _, held := u.held.GetUntracked()[key]; held {
+		u.setHeld(key, nil)
+	}
 	cur := u.uploads.GetUntracked()
 	if len(cur) == 0 {
 		return
 	}
-	next := slices.DeleteFunc(slices.Clone(cur), func(up ComposerUpload) bool { return up.key == key })
+	next := slices.DeleteFunc(slices.Clone(cur), func(up ComposerUpload) bool { return up.key == key || up.key == heldPrefix+key })
 	if len(next) != len(cur) {
 		u.uploads.Set(next)
 	}
@@ -567,6 +580,11 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.SessionAtt
 
 // dispatchPromptOr is dispatchPrompt for a caller with something of its own to put back: refused, when not nil, runs on the UI thread when the message did not arrive and does not wait in the outbox either.
 func (s *AppState) dispatchPromptOr(text string, attachments []protocol.SessionAttachment, restoreText bool, how sendMode, refused func()) {
+	s.preparePrompt(text, restoreText, how, refused)(attachments)
+}
+
+// preparePrompt is dispatchPromptOr up to the moment the message goes, which is when the function it returns gets the attachments. The message goes to the session that is on screen now, or starts one as the composer is set up now, whatever is on screen by then.
+func (s *AppState) preparePrompt(text string, restoreText bool, how sendMode, refused func()) (send func([]protocol.SessionAttachment)) {
 	key := s.Chat.ActiveDraftKey()
 	host := s.ActiveHostID.GetUntracked()
 	wsID := s.SelectedWorkspaceID.GetUntracked()
@@ -597,92 +615,95 @@ func (s *AppState) dispatchPromptOr(text string, attachments []protocol.SessionA
 		config.Rules = s.taskRules(s.projectForTask(wsID, ""))
 		config.ProfileID = s.SelectedProfileID.GetUntracked()
 	}
-	outboxEntry := func() OutboxEntry {
-		e := OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments}
-		if sessionID == "" {
-			cfg := config
-			e.WorkspaceID, e.Config = wsID, &cfg
+	return func(attachments []protocol.SessionAttachment) {
+		outboxEntry := func() OutboxEntry {
+			e := OutboxEntry{ID: messageID, SessionID: sessionID, Text: text, Attachments: attachments}
+			if sessionID == "" {
+				cfg := config
+				e.WorkspaceID, e.Config = wsID, &cfg
+			}
+			return e
 		}
-		return e
-	}
-	if s.Client() == nil {
-		if sessionID == "" && wsID == "" {
-			s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		// The outbox also takes what became ready while another host shows.
+		if s.Client() == nil || s.ActiveHostID.GetUntracked() != host {
+			if sessionID == "" && wsID == "" {
+				s.NotifyError(locales.DaemonNotConnected(s.Scope))
+				return
+			}
+			s.Outbox.Enqueue(host, outboxEntry())
 			return
 		}
-		s.Outbox.Enqueue(host, outboxEntry())
-		return
-	}
-	// A message to a session that still has messages waiting goes out behind them, so the session gets them in the order they were written.
-	if sessionID != "" && how != sendSteer && s.Outbox.waitingFor(host, sessionID) {
-		s.Outbox.Enqueue(host, outboxEntry())
-		return
-	}
-	fail := func(err error) {
-		s.Scope.Post(func() {
-			if outboxRetryable(err) {
-				s.Outbox.Enqueue(host, outboxEntry())
-				return
-			}
-			if refused != nil {
-				refused()
-			}
-			restored := ""
-			if restoreText {
-				restored = text
-			}
-			if how == sendBackground {
-				// The user already moved on to the next draft, so the prompt comes back only when asked for.
-				s.notifyRestorablePrompt(err, key, restored, attachments)
-				return
-			}
-			s.NotifyError(err.Error())
-			if restored != "" || len(attachments) > 0 {
-				s.Chat.RestoreDraft(key, restored, attachments)
-			}
-		})
-	}
-	go func() {
-		if sessionID == "" {
-			createReq := protocol.CreateSessionRequest{
-				WorkspaceID:    wsID,
-				Config:         config,
-				Prompt:         text,
-				Attachments:    attachments,
-				IdempotencyKey: messageID,
-			}
-			var ag protocol.SessionSnapshot
-			err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-				var err error
-				ag, err = createSession(ctx, cl, createReq)
-				return err
-			})
-			if err != nil {
-				fail(err)
-				return
-			}
+		// A message to a session that still has messages waiting goes out behind them, so the session gets them in the order they were written.
+		if sessionID != "" && how != sendSteer && s.Outbox.waitingFor(host, sessionID) {
+			s.Outbox.Enqueue(host, outboxEntry())
+			return
+		}
+		fail := func(err error) {
 			s.Scope.Post(func() {
-				if s.ActiveHostID.GetUntracked() != host {
+				if outboxRetryable(err) {
+					s.Outbox.Enqueue(host, outboxEntry())
 					return
 				}
-				s.Chat.remember(provider, model, mode, thinking, s.workspaceAgent(wsID))
-				s.upsertSession(ag)
-				// The new session opens where its draft was. A conversation opened meanwhile stays.
-				open := s.SelectedSessionID.GetUntracked()
-				if how == sendBackground || s.SelectedWorkspaceID.GetUntracked() != wsID || open != "" && open != ag.ID {
-					s.notifyBackgroundStart(ag)
+				if refused != nil {
+					refused()
+				}
+				restored := ""
+				if restoreText {
+					restored = text
+				}
+				if how == sendBackground {
+					// The user already moved on to the next draft, so the prompt comes back only when asked for.
+					s.notifyRestorablePrompt(err, key, restored, attachments)
 					return
 				}
-				s.SelectSession(ag.ID)
+				s.NotifyError(err.Error())
+				if restored != "" || len(attachments) > 0 {
+					s.Chat.RestoreDraft(key, restored, attachments)
+				}
 			})
-			return
 		}
-		if how == sendSteer {
-			s.steerPrompt(sessionID, text, messageID, fail)
-			return
-		}
-		s.sendSessionMessage(sessionID, text, attachments, messageID, fail)
-	}()
+		go func() {
+			if sessionID == "" {
+				createReq := protocol.CreateSessionRequest{
+					WorkspaceID:    wsID,
+					Config:         config,
+					Prompt:         text,
+					Attachments:    attachments,
+					IdempotencyKey: messageID,
+				}
+				var ag protocol.SessionSnapshot
+				err := s.callAcrossReconnect(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+					var err error
+					ag, err = createSession(ctx, cl, createReq)
+					return err
+				})
+				if err != nil {
+					fail(err)
+					return
+				}
+				s.Scope.Post(func() {
+					if s.ActiveHostID.GetUntracked() != host {
+						return
+					}
+					s.Chat.remember(provider, model, mode, thinking, s.workspaceAgent(wsID))
+					s.upsertSession(ag)
+					// The new session opens where its draft was. A conversation opened meanwhile stays.
+					open := s.SelectedSessionID.GetUntracked()
+					if how == sendBackground || s.SelectedWorkspaceID.GetUntracked() != wsID || open != "" && open != ag.ID {
+						s.notifyBackgroundStart(ag)
+						return
+					}
+					s.SelectSession(ag.ID)
+				})
+				return
+			}
+			if how == sendSteer {
+				s.steerPrompt(sessionID, text, messageID, fail)
+				return
+			}
+			s.sendSessionMessage(sessionID, text, attachments, messageID, fail)
+		}()
+	}
 }
 
 // sendSessionMessage sends text with attachments to sessionID, which queues it while it runs; fail gets the error of a send that did not arrive. It runs off the UI thread.
@@ -1054,14 +1075,14 @@ func (s *AppState) uploadAttachment(key, cwd, name, mimeType string, data []byte
 			defer cancel()
 			return cl.UploadFile(ctx, cwd, relUpload, mimeType, data)
 		}, nil
-	}, func(sent []byte) {
+	}, func(key string, sent []byte) {
 		// The upload belongs to the composer it was attached in, even if the user switched sessions meanwhile.
 		s.Chat.appendAttachment(key, attachmentFor(name, mimeType, relUpload, sent))
 	})
 }
 
 // trackUpload sends a file with what open returns, and hands it to arrived, in the order the files of a composer were attached in. Until then it stands in the draft of composer key, also after it failed, to be sent again or removed.
-func (s *AppState) trackUpload(key, name, mimeType string, data []byte, local string, open func() (func([]byte) error, error), arrived func([]byte)) {
+func (s *AppState) trackUpload(key, name, mimeType string, data []byte, local string, open func() (func([]byte) error, error), arrived func(key string, sent []byte)) {
 	up := ComposerUpload{ID: uuid.NewString(), Name: name, key: key}
 	if strings.HasPrefix(mimeType, "image/") && len(data) > 0 {
 		up.Preview = data
@@ -1086,17 +1107,20 @@ func (s *AppState) trackUpload(key, name, mimeType string, data []byte, local st
 				err = send(sent)
 			}
 			s.Scope.Post(func() {
-				if _, ok := s.Chat.upload(up.ID); !ok {
+				now, ok := s.Chat.upload(up.ID)
+				if !ok {
 					return
 				}
+				up.key = now.key
 				if err != nil {
 					up.Error = err.Error()
 					s.NotifyError(locales.ComposerAttachmentFailed(s.Scope, name, up.Error))
 				} else {
-					up.arrived = func() { arrived(sent) }
+					up.arrived = func(key string) { arrived(key, sent) }
 				}
 				s.Chat.putUpload(up)
-				s.Chat.takeArrived(key)
+				s.Chat.takeArrived(up.key)
+				s.Chat.settleHeld(up.key)
 			})
 		}()
 	}

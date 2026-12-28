@@ -70,13 +70,14 @@ func newBotChatsCmd() *cobra.Command {
 
 func newBotChatSetCmd() *cobra.Command {
 	var project, prompt string
+	var ownFolder bool
 	c := &cobra.Command{
-		Use:   "chat-set <chat>",
+		Use:   "chat-set <chat-or-connector>",
 		Short: "Tie a chat to a project, or give its bot instructions for this chat only (see kaji bot chats)",
-		Long:  "Tie a chat to a project, or give its bot instructions for this chat only. The bot then answers there in the folder of the project. What is not given stays as it is, and an empty value removes it. The next message in the chat begins a new conversation.",
+		Long:  "Tie a chat to a project, or give its bot instructions for this chat only. The bot then answers there in the folder of the project. For Slack, GitHub, Linear and webhooks give the ID of the connector, which kaji bot connector ls shows. What comes in there is worked on only in its project. A GitHub event without one belongs to the project that has its repository, if there is only one, and all others stay in the bot's own folder, which --own-folder chooses for good. What is not given stays as it is, and an empty value removes it. The next message in the chat begins a new conversation.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !cmd.Flags().Changed("project") && !cmd.Flags().Changed("prompt") {
+			if !cmd.Flags().Changed("project") && !cmd.Flags().Changed("prompt") && !ownFolder {
 				return errors.New("give a --project, a --prompt or both")
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -87,6 +88,11 @@ func newBotChatSetCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				inbound, err := inboundConnectors(ctx, cl)
+				if err != nil {
+					return err
+				}
+				list = append(list, inbound...)
 				i := slices.IndexFunc(list, func(c protocol.BotChat) bool { return c.Address == args[0] })
 				if i < 0 {
 					return fmt.Errorf("chat not found: %s", args[0])
@@ -100,6 +106,12 @@ func newBotChatSetCmd() *cobra.Command {
 						return err
 					}
 				}
+				if ownFolder {
+					if !slices.ContainsFunc(inbound, func(c protocol.BotChat) bool { return c.Address == args[0] }) {
+						return errors.New("--own-folder is for a Slack, GitHub, Linear or webhook connector; for a chat give an empty --project")
+					}
+					req.ProjectID = protocol.BotOwnFolder
+				}
 				saved, err := cl.SetBotChat(ctx, req)
 				if err != nil {
 					return err
@@ -111,7 +123,30 @@ func newBotChatSetCmd() *cobra.Command {
 	}
 	c.Flags().StringVar(&project, "project", "", "Project ID, name or path")
 	c.Flags().StringVar(&prompt, "prompt", "", "Instructions for this chat")
+	c.Flags().BoolVar(&ownFolder, "own-folder", false, "Keep what a connector sends in the bot's own folder")
+	c.MarkFlagsMutuallyExclusive("project", "own-folder")
 	return c
+}
+
+// inboundConnectors are the connectors that have the settings of a chat, as chats.
+func inboundConnectors(ctx context.Context, cl *client.Client) ([]protocol.BotChat, error) {
+	bots, err := cl.ListBots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []protocol.BotChat
+	for _, b := range bots {
+		conns, err := cl.ListBotConnectors(ctx, b.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range conns {
+			if c.Kind.Inbound() {
+				out = append(out, protocol.BotChat{Address: c.ID, ProjectID: c.ProjectID, Prompt: c.Prompt})
+			}
+		}
+	}
+	return out, nil
 }
 
 func chatProjectID(ctx context.Context, cl *client.Client, name string) (string, error) {

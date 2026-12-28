@@ -265,6 +265,8 @@ type CreateWorkspaceRequest struct {
 	CallerSessionID string `json:"callerSessionId,omitempty"`
 	// CreatedBy is set by the daemon from the requesting connection or tool, never by the client.
 	CreatedBy WorkspaceProvenance `json:"-"`
+	// OpenRepos lets the prompt give a cloud node access to the repositories it names. The daemon sets it for whoever may start work on it, never the client.
+	OpenRepos bool `json:"-"`
 	// Issue starts the workspace from a forge or tracker issue: the daemon renders the repository's issue prompt (the git-ignored .kaji/issue-prompt override, else worktree.issuePrompt, else the default) into an empty InitialPrompt and derives an empty BranchName and Title from the issue.
 	Issue *ForgeIssue `json:"issue,omitempty"`
 	// Placement lets the daemon create the workspace on the least loaded host instead of its own; nil creates it here. CreateWorkspaceResponse.Host names the host when it is another one.

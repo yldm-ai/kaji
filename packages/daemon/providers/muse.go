@@ -909,10 +909,14 @@ func (t *museTurn) applyDelta(itemID, field, delta string) {
 				return
 			}
 		} else {
+			if st.synced {
+				// What was sent so far, before an earlier part changes, or textDelta sends all of it again.
+				t.emitted[itemID] = st.materialize()
+				st.synced = false
+			}
 			if delta != "" {
 				writeBuilderString2x(st.summary[idx], delta)
 			}
-			st.synced = false
 		}
 		full := st.materialize()
 		t.mu.Unlock()

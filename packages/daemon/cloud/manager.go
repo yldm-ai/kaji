@@ -173,6 +173,8 @@ type node struct {
 	gitHubLacks []string
 	identified  bool
 	accessRetry time.Time
+	// refused has the repositories that the node may not have, and until when that is taken for granted.
+	refused map[string]time.Time
 }
 
 var errDestroying = errors.New("the node is being destroyed")
@@ -1373,6 +1375,8 @@ func (m *Manager) watch(n *node) {
 		if err != nil {
 			// Not idle: it may be working behind a broken connection.
 			m.detail(n, "The node does not answer: "+err.Error())
+			// Its sessions may go on, and need the next token. That goes over SSH, without the node's daemon.
+			m.keepAccess(n)
 			if m.record(n).Node.Pool && m.overBudget(n) {
 				if m.hold(n, protocol.CloudActivity{Working: []string{"unknown"}}); m.record(n).Node.Phase != protocol.CloudNodeReady {
 					return

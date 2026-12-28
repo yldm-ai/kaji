@@ -242,26 +242,34 @@ func (s *AppState) SelectedSessionSteers() bool {
 	return p != nil && p.Steers
 }
 
-// dispatchComposer sends the composer's prompt as how says.
-func (s *AppState) dispatchComposer(text string, attachments []protocol.SessionAttachment, how sendMode) {
+// dispatchComposer sends the prompt of composer key as how says, or, when held, has it wait for the files on their way into that composer.
+func (s *AppState) dispatchComposer(key, text string, attachments []protocol.SessionAttachment, how sendMode, held bool) {
 	s.ComposerUndo().forget()
+	dispatch := func(how sendMode) {
+		send := s.preparePrompt(text, true, how, nil)
+		if held {
+			s.Chat.hold(key, text, attachments, send)
+			return
+		}
+		send(attachments)
+	}
 	switch how {
 	case sendAndNew:
-		s.dispatchPrompt(text, attachments, true, sendForeground)
+		dispatch(sendForeground)
 		s.StartNewSessionDraft()
 	case sendToNew:
-		s.dispatchPrompt(text, attachments, true, how)
+		dispatch(how)
 		// The draft it starts from stays set up as it was sent, and the session opens there once it is created.
 		s.SelectedSessionID.Set("")
 	case sendSteer:
 		// A steer joins the turn as text, so a prompt with attachments waits in the queue instead.
-		if len(attachments) > 0 {
+		if len(attachments) > 0 || held {
 			s.NotifyInfo(locales.ComposerSteerQueued(s.Scope))
 			how = sendForeground
 		}
-		s.dispatchPrompt(text, attachments, true, how)
+		dispatch(how)
 	default:
-		s.dispatchPrompt(text, attachments, true, how)
+		dispatch(how)
 	}
 }
 

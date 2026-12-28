@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -131,10 +132,16 @@ func TestSignInReturnsToTheComputer(t *testing.T) {
 	if _, err := fetchPage(back); err != nil || len(phone.Browser.Tabs.GetUntracked()) != 0 {
 		t.Fatalf("the system's browser does not return: %v", err)
 	}
-	// Begun again, the sign-in takes the port over from itself.
+	// Begun again, the sign-in takes the port over from itself, also while a program this device starts holds a copy of the listener.
+	var held *os.File
+	app.Post(func() { held, _ = phone.Browser.returns[0].listener.(*net.TCPListener).File() }) // Windows makes no copy.
+	app.Settle()
 	again()
 	press()
 	choose(false)
+	if held != nil {
+		_ = held.Close()
+	}
 	if _, err := fetchPage(back); err != nil {
 		t.Fatal(err)
 	}

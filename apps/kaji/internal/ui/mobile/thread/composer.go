@@ -98,7 +98,7 @@ func (c *phoneComposer) carries() bool {
 // holds reports whether Send has to wait (tracked).
 func (c *phoneComposer) holds() bool {
 	app := c.t.App
-	return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0
+	return app.SelectedSessionMoved() || app.Chat.SendBlocked(app.SelectedSessionID.Get())
 }
 
 func (c *phoneComposer) open() bool {
@@ -222,6 +222,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 4}
 			}, Children: []core.Node{
 				core.Show{When: func() bool { return app.Chat.EditingMessage(app.SelectedSessionID.Get()) }, Then: c.editing},
+				core.Show{When: func() bool { _, ok := app.Chat.HeldInSession(app.SelectedSessionID.Get()); return ok }, Then: c.heldMessage},
 				core.Show{When: c.carries, Then: func(cx *core.Scope) core.Node {
 					return core.View{Children: []core.Node{c.attachments(cx),
 						core.View{Style: core.Style{Padding: core.Symmetric(0, 12)}, Children: []core.Node{workspace.PicturesUnseen(cx, c.t.App, c.t.App.PendingAttachments.Get)}},
@@ -238,7 +239,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 					core.Show{When: idle, Then: c.mic},
 				}},
 				core.Show{When: func() bool {
-					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && !c.carries()
+					return open() && strings.TrimSpace(app.ComposerDraft.Get()) == "" && !c.carries() && !app.Chat.SendBlocked(app.SelectedSessionID.Get())
 				}, Then: func(cx *core.Scope) core.Node { return c.quickReplies(cx) }},
 				core.Show{When: func() bool { return idle() && app.SelectedSessionRunning() }, Then: func(cx *core.Scope) core.Node { return c.stop(cx, true) }},
 				core.Show{When: open, Then: func(cx *core.Scope) core.Node {
@@ -256,6 +257,22 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			}},
 			c.sheets(cx),
 		}}
+}
+
+// heldMessage is the message that goes once its files have arrived, with a button that takes it back.
+func (c *phoneComposer) heldMessage(cx *core.Scope) core.Node {
+	app, colors := c.t.App, c.t.colors
+	held := func() state.HeldMessage { m, _ := app.Chat.HeldInSession(app.SelectedSessionID.Get()); return m }
+	return core.View{TestID: "message-held", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(phone.Target), Padding: core.Edges{Left: 12}}, Children: []core.Node{
+		theme.Icon(lucide.Paperclip, 16, colors.Muted),
+		core.View{Style: phone.Grow, Children: []core.Node{
+			core.Show{When: func() bool { return held().Line() != "" }, Then: func(cx *core.Scope) core.Node {
+				return phone.Label(func() string { return held().Line() }, phone.TypeMeta, colors.Text, 1)
+			}},
+			phone.Label(func() string { return locales.ComposerHeld(cx, held().Files) }, phone.TypeMeta, colors.Muted, 1),
+		}},
+		phone.TextAction(cx, "message-held-back", func() string { return locales.ComposerHeldBack(cx) }, func() { app.Chat.TakeBackHeldInSession(app.SelectedSessionID.GetUntracked()) }),
+	}}
 }
 
 // editing says that the composer changes a sent message, and what sending does.

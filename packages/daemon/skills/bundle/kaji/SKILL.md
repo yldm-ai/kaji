@@ -98,7 +98,7 @@ kaji schedule ls
 kaji schedule create "<prompt>" --cron "0 9 * * 1-5" --deliver-to <chat>   # sends each answer to a chat
 kaji bot chats   # chats in Telegram, Discord and other services that the bots may write to
 kaji bot write <chat> "<message>" --file report.pdf   # only when the user asked for it
-kaji bot chat-set <chat> --project <project> --prompt "<instructions>"   # only when the user asked for it: outsiders then ask in that folder
+kaji bot chat-set <chat-or-connector> --project <project> --prompt "<instructions>"   # only when the user asked for it: outsiders then ask in that folder; --own-folder keeps a connector out of all projects
 kaji deploy targets | plan <target> | status <target> | releases <target> | logs <target> --since 10m   # apply, rollback and destroy are for a person
 kaji workflow ls | apply <file.yaml> | run <id> | runs | cancel <run-id> | approve <run-id> --choice <id> | resume <id>
 kaji skill status | install | uninstall

@@ -214,7 +214,7 @@ func (s *Service) continueThread(conn protocol.BotConnector, conversation, addre
 	if err != nil {
 		return "This is not possible right now."
 	}
-	setup, err := s.chatSetup(address, b)
+	setup, err := s.chatSetup(address, "", b)
 	if err != nil {
 		return "This is not possible right now."
 	}

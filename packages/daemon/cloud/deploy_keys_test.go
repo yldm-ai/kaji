@@ -27,6 +27,8 @@ func (f *fakeGH) run(_ context.Context, args ...string) (string, error) {
 		for id, title := range f.keys {
 			out += id + "\t" + title + "\n"
 		}
+	case strings.HasSuffix(line, "--jq .permissions.admin"):
+		out = "true\n"
 	case strings.HasPrefix(line, "api -X DELETE"):
 		delete(f.keys, filepath.Base(args[3]))
 	}
@@ -39,7 +41,13 @@ func TestDeployKeysOfANode(t *testing.T) {
 	if err := g.RemoveKey(t.Context(), "acme/app", "kaji-node-a"); err != nil || len(f.keys) != 1 {
 		t.Fatalf("left keys = %v, %v", f.keys, err)
 	}
+	if ok, err := g.Administers(t.Context(), "acme/app"); !ok || err != nil {
+		t.Fatalf("administers: %v, %v", ok, err)
+	}
 	f.err = errors.New("gh: Not Found (HTTP 404)")
+	if ok, err := g.Administers(t.Context(), "acme/gone"); ok || err != nil {
+		t.Fatalf("administers a repository that is not there: %v, %v", ok, err)
+	}
 	if err := g.RemoveKey(t.Context(), "acme/app", "kaji-node-a"); err != nil {
 		t.Fatalf("a deleted repository keeps the node: %v", err)
 	}

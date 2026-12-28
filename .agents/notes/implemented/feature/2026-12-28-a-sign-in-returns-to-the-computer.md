@@ -12,7 +12,8 @@ Command line tools sign in through a page that sends the browser back to `http:/
 - **A press asks first** (`AppState.SignInLink`). The user sees the site, the port and the name of the computer, and chooses Kaji's browser or the system's. No session can open the question or answer it.
 - **Only that port, only on the connected computer.** The device listens on the same port of its loopback address, as the page knows no other, and carries connections through the tunnel of `browser_forward.go`. If something on the device uses the port, Kaji says so. Kaji opens no port in its place.
 - **Only a device that may already reach the computer's ports is asked** (`tunnel.manage`). For any other the link opens like every link.
-- **The port closes** with the tab, after ten minutes, when the same sign-in starts again, when the app goes to another computer, and with the app.
+- **The port closes** with the tab, after ten minutes, when the app goes to another computer, and with the app.
+- **The same sign-in started again keeps the open port**, with ten new minutes and its new tab. Closing the port and opening it again failed at times: a program the device starts at that moment holds a copy of the closed listener until it runs, so something still answers there and the port looks taken.
 - **The desktop app asks too.** Connected to another computer it had the same fault, and all links go through `OpenWebLink`.
 
 ## Alternatives considered
@@ -29,4 +30,4 @@ Command line tools sign in through a page that sends the browser back to `http:/
 
 ## Verification
 
-`browser_return_test.go` reads return addresses, among them ones that only look right, and has a phone sign in against a daemon in both browsers: nothing opens before the answer, the return reaches the program, and the port closes with the tab, after ten minutes and with the computer. It also covers a port in use and a device without access to ports. `TestWorkspaceSheetsFitSmallPhone` checks the sheet on the narrowest phone.
+`browser_return_test.go` reads return addresses, among them ones that only look right, and has a phone sign in against a daemon in both browsers: nothing opens before the answer, the return reaches the program, and the port closes with the tab, after ten minutes and with the computer. The repeated sign-in runs with a copy of the listener held open. It also covers a port in use and a device without access to ports. `TestWorkspaceSheetsFitSmallPhone` checks the sheet on the narrowest phone.

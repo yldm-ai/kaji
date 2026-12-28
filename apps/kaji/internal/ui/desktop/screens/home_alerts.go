@@ -12,7 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// homeAlerts are the schedules and workflows that need the user, on the hosts the list takes, above the workspaces.
+// homeAlerts are the schedules, workflows and bots that need the user, on the hosts the list takes, above the workspaces.
 func homeAlerts(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Each(app.ScopedAutomationAlerts, state.AutomationAlert.Key, func(cx *core.Scope, alert func() state.AutomationAlert, _ func() int) core.Node {
 		return homeAlert(cx, app, alert)
@@ -26,7 +26,7 @@ func homeAlert(cx *core.Scope, app *state.AppState, alert func() state.Automatio
 	open := func() { app.OpenAutomationAlert(core.Untracked(cx, alert)) }
 	offline := func() bool { return alert().Offline }
 	actions := []core.Node{}
-	if kind == state.AttentionFailed {
+	if alert().CanDismiss() {
 		actions = append(actions, motion.IconButton{
 			TestID: "home-alert-done-" + key, Icon: lucide.Check, Size: 26, IconSize: 14,
 			LabelFunc: func() string { return locales.InboxMarkDone(cx) },
@@ -85,7 +85,7 @@ func homeAlert(cx *core.Scope, app *state.AppState, alert func() state.Automatio
 									}},
 								},
 							},
-							core.Text{TestID: "home-alert-text-" + key, ContentFunc: func() string { return alert().Text }, MaxLines: 2, Style: core.Style{FontSize: 12.5}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
+							core.Text{TestID: "home-alert-text-" + key, ContentFunc: func() string { return alert().Detail(cx) }, MaxLines: 2, Style: core.Style{FontSize: 12.5}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
 						},
 					},
 				},

@@ -114,7 +114,7 @@ func (h *HomeState) upload(name, mimeType string, data []byte, local string) {
 		mimeType = "application/octet-stream"
 	}
 	send, attachment := h.app.projectUpload(host, *p, name, mimeType)
-	h.app.trackUpload(homeUploadKey(key), name, mimeType, data, local, func() (func([]byte) error, error) { return send, nil }, func(data []byte) {
+	h.app.trackUpload(homeUploadKey(key), name, mimeType, data, local, func() (func([]byte) error, error) { return send, nil }, func(_ string, data []byte) {
 		h.addAttachment(key, attachment(data))
 	})
 }

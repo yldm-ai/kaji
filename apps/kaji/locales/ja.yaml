@@ -5837,6 +5837,12 @@ composerAttachmentTooLarge:
   message: "{name} は {limit} を超えています"
 composerAttachmentUploading:
   message: 添付をアップロード中です。完了してからもう一度送信してください
+composerHeld:
+  message: "{count, plural, other {ファイル # 件が届きしだい送信します}}"
+composerHeldBack:
+  message: "取り消す"
+composerHeldFirst:
+  message: "前のメッセージがまだファイルの到着を待っています。"
 composerAttachmentMissing:
   message: "{name} は添付されていません。再試行するか、削除してください。"
 composerAttachmentRetry:
@@ -6814,6 +6820,18 @@ botsChatEdit:
   message: 編集
 botsChatPrompt:
   message: このチャットへの指示
+botsConnectorPrompt:
+  message: ここから届くものへの指示
+botsHeld:
+  message: "{source} のプロジェクトが選ばれていないため、ボットはそこから届いた作業を自分のフォルダーの中だけで行います。"
+botsConnectorByRepository:
+  message: "リポジトリのプロジェクト"
+botsConnectorByRepositoryNamed:
+  message: "{project}（リポジトリのプロジェクト）"
+botsConnectorOwnFolder:
+  message: "ボット自身のフォルダー"
+botsConnectorNoProject:
+  message: "プロジェクト未選択"
 botsMayDecide:
   message: チャットで承認できる
 botsMayDecideForwarded:
@@ -10347,6 +10365,12 @@ officeEditText:
   message: "テキストを編集"
 shortcutFocusComposer:
   message: メッセージを書く
+shortcutPartNext:
+  message: ウィンドウの次の領域へ移動
+shortcutPartPrevious:
+  message: ウィンドウの前の領域へ移動
+shortcutTerminalLeave:
+  message: ターミナルから出る
 shortcutBranches:
   message: ブランチを切り替え
 browserEditAddress:
@@ -10544,3 +10568,23 @@ phoneDemo:
   message: "これはデモです"
 phoneDemoLeave:
   message: "終了"
+writingHeading:
+  message: "見出し"
+writingBold:
+  message: "太字"
+writingItalic:
+  message: "斜体"
+writingList:
+  message: "箇条書き"
+writingOrdered:
+  message: "番号付きリスト"
+writingTask:
+  message: "チェックリスト"
+writingCode:
+  message: "インラインコード"
+writingBlock:
+  message: "コードブロック"
+writingLink:
+  message: "リンク"
+sidebarFewer:
+  message: "表示を減らす"

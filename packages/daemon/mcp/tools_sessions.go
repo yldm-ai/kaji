@@ -659,7 +659,11 @@ func (s *Server) registerSessionTools(c *catalog) {
 		Name:        "git_status",
 		Description: "Inspect git branch, dirty state, and diff summary for a workspace directory",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in gitStatusInput) (*sdkmcp.CallToolResult, any, error) {
-		return jsonTextResult(s.git.Status(ctx, in.Cwd, "")), nil, nil
+		st, err := s.git.ReadStatus(ctx, in.Cwd, "")
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonTextResult(st), nil, nil
 	})
 
 	addTool(c, g, &sdkmcp.Tool{

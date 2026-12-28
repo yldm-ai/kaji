@@ -44,6 +44,9 @@ func equalBot(a, b protocol.Bot) bool {
 		a.OpenSuggestions == b.OpenSuggestions &&
 		a.ActiveWorkers == b.ActiveWorkers &&
 		a.Order == b.Order &&
+		a.Held.Address == b.Held.Address &&
+		a.Held.Source == b.Held.Source &&
+		sidebar.EqualTime(a.Held.At, b.Held.At) &&
 		sidebar.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		sidebar.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }

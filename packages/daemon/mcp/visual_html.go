@@ -60,10 +60,12 @@ func rawStartTagKind(raw []byte) (kind uint8, needInline bool) {
 		return visualTagOther, false
 	}
 	end := 1
+name:
 	for end < len(raw) {
-		c := raw[end]
-		if c <= ' ' || c == '>' || c == '/' {
-			break
+		// Only these end a name in HTML. Any other control character belongs to it: a browser takes "<head\x01>" for an unknown element of the body, where it ignores the policy.
+		switch raw[end] {
+		case ' ', '\n', '\r', '\t', '\f', '/', '>':
+			break name
 		}
 		end++
 	}

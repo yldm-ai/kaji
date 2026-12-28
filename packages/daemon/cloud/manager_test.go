@@ -74,6 +74,8 @@ type world struct {
 	deployKeys map[string]string
 	addingKey  func(context.Context) // runs before a deploy key is added
 	gitHubErr  error
+	foreign    []string // repositories that the account does not administer
+	looked     []string // repositories that were asked about
 	pool       protocol.CloudPoolConfig
 	signInErr  error
 	// issued are the GitHub tokens in order, by their value, with the repositories they are for.
@@ -291,6 +293,12 @@ func (w *world) Call(_ context.Context, id, msgType string, req, out any) error 
 		return errors.New("unexpected call " + msgType)
 	}
 	return nil
+}
+
+func (w *world) Administers(_ context.Context, repo string) (bool, error) {
+	defer w.lock()()
+	w.looked = append(w.looked, repo)
+	return !slices.Contains(w.foreign, repo), w.gitHubErr
 }
 
 func (w *world) AddKey(ctx context.Context, repo, title, publicKey string) error {

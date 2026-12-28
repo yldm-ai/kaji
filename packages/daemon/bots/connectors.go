@@ -46,13 +46,20 @@ type ConnectorDeliveryResult struct {
 }
 
 func connectorUsesInboundWebhook(kind protocol.BotConnectorKind) bool {
-	switch kind {
-	case protocol.BotConnectorWebhook, protocol.BotConnectorGitHub, protocol.BotConnectorSlack, protocol.BotConnectorLinear:
-		return true
-	default:
-		return false
-	}
+	return kind.Inbound()
 }
+
+// eventOf is an event of conn. repository is "owner/name" when it is of one, and page its address, which a GitHub of a company has on a server of its own.
+func eventOf(conn protocol.BotConnector, repository, page string) *inboundEvent {
+	name := map[protocol.BotConnectorKind]string{protocol.BotConnectorGitHub: "GitHub", protocol.BotConnectorSlack: "Slack", protocol.BotConnectorLinear: "Linear"}[conn.Kind]
+	ev := &inboundEvent{connector: conn.ID, source: strings.TrimSpace(firstNonEmpty(name, "Webhook") + " " + firstNonEmpty(repository, strings.TrimSpace(conn.ChannelOrRepo)))}
+	if repository != "" {
+		ev.repository = firstNonEmpty(strings.TrimSpace(page), gitHubAddress(repository))
+	}
+	return ev
+}
+
+func gitHubAddress(repository string) string { return "https://github.com/" + repository }
 
 // VerifyConnectorDelivery validates connector existence, enabled state, and platform-native
 // HMAC-SHA256 signatures (GitHub X-Hub-Signature-256, Slack v0 timestamped signing,
@@ -91,12 +98,12 @@ func (s *Service) HandleConnectorDelivery(ctx context.Context, botID, connectorI
 	case protocol.BotConnectorLinear:
 		return s.handleLinearDelivery(ctx, conn, headers, body)
 	default:
-		res, err := s.Chat(ctx, protocol.BotChatRequest{
+		res, err := s.chat(ctx, protocol.BotChatRequest{
 			BotID:          botID,
 			Prompt:         string(body),
 			Source:         "webhook:" + connectorID,
 			UntrustedInput: true,
-		})
+		}, nil, eventOf(conn, "", ""))
 		if err != nil {
 			return ConnectorDeliveryResult{}, err
 		}
@@ -148,14 +155,16 @@ func (s *Service) handleSlackDelivery(ctx context.Context, conn protocol.BotConn
 		Challenge string `json:"challenge"`
 		TeamID    string `json:"team_id"`
 		Event     struct {
-			Type     string `json:"type"`
-			SubType  string `json:"subtype"`
-			BotID    string `json:"bot_id"`
-			User     string `json:"user"`
-			Channel  string `json:"channel"`
-			Text     string `json:"text"`
-			TS       string `json:"ts"`
-			ThreadTS string `json:"thread_ts"`
+			Type    string `json:"type"`
+			SubType string `json:"subtype"`
+			BotID   string `json:"bot_id"`
+			User    string `json:"user"`
+			Channel string `json:"channel"`
+			// ChannelType is "im" for a person alone with the app.
+			ChannelType string `json:"channel_type"`
+			Text        string `json:"text"`
+			TS          string `json:"ts"`
+			ThreadTS    string `json:"thread_ts"`
 		} `json:"event"`
 	}
 	if err := json.Unmarshal(body, &env); err != nil {
@@ -209,13 +218,17 @@ func (s *Service) handleSlackDelivery(ctx context.Context, conn protocol.BotConn
 		caller,
 		strings.TrimSpace(env.Event.Text),
 	)
-	res, err := s.Chat(ctx, protocol.BotChatRequest{
+	from := eventOf(conn, "", "")
+	if env.Event.ChannelType == "im" {
+		from = nil
+	}
+	res, err := s.chat(ctx, protocol.BotChatRequest{
 		BotID:          conn.BotID,
 		Prompt:         prompt,
 		Source:         "slack:" + firstNonEmpty(env.Event.Channel, conn.ID),
 		AskedBy:        caller,
 		UntrustedInput: true,
-	})
+	}, nil, from)
 	if err != nil {
 		if delivery != "" {
 			// Slack's retry must not be taken for a duplicate of a message the bot never got.
@@ -235,6 +248,7 @@ func (s *Service) handleGitHubDelivery(ctx context.Context, conn protocol.BotCon
 		Action     string `json:"action"`
 		Repository struct {
 			FullName string `json:"full_name"`
+			HTMLURL  string `json:"html_url"`
 		} `json:"repository"`
 		Sender struct {
 			Login string `json:"login"`
@@ -305,7 +319,7 @@ func (s *Service) handleGitHubDelivery(ctx context.Context, conn protocol.BotCon
 		fmt.Fprintf(&b, "\nReview [%s] (%s):\n%s", payload.Review.State, payload.Review.HTMLURL, truncateExcerpt(payload.Review.Body, 1200))
 	}
 
-	return s.chatOnce(ctx, conn, headers.Get("X-GitHub-Delivery"), body, protocol.BotChatRequest{
+	return s.chatOnce(ctx, eventOf(conn, repo, payload.Repository.HTMLURL), headers.Get("X-GitHub-Delivery"), body, protocol.BotChatRequest{
 		BotID:          conn.BotID,
 		Prompt:         b.String(),
 		Source:         "github:" + firstNonEmpty(repo, conn.ID),
@@ -374,7 +388,7 @@ func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotCon
 		fmt.Fprintf(&b, "\nDetails:\n%s", detail)
 	}
 
-	return s.chatOnce(ctx, conn, headers.Get("Linear-Delivery"), body, protocol.BotChatRequest{
+	return s.chatOnce(ctx, eventOf(conn, "", ""), headers.Get("Linear-Delivery"), body, protocol.BotChatRequest{
 		BotID:          conn.BotID,
 		Prompt:         b.String(),
 		Source:         "linear:" + firstNonEmpty(team, conn.ID),
@@ -384,7 +398,7 @@ func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotCon
 }
 
 // chatOnce hands a delivery to the bot unless it already did. A retry keeps the sender's delivery id, but only the body is signed, so a recorded delivery sent again under a new id is recognized by its body.
-func (s *Service) chatOnce(ctx context.Context, conn protocol.BotConnector, id string, body []byte, req protocol.BotChatRequest) (ConnectorDeliveryResult, error) {
+func (s *Service) chatOnce(ctx context.Context, from *inboundEvent, id string, body []byte, req protocol.BotChatRequest) (ConnectorDeliveryResult, error) {
 	sum := sha256.Sum256(body)
 	claims := []string{"body:" + hex.EncodeToString(sum[:])}
 	if id = strings.TrimSpace(id); id != "" {
@@ -393,11 +407,11 @@ func (s *Service) chatOnce(ctx context.Context, conn protocol.BotConnector, id s
 	// The sender's retry must not be taken for a duplicate of an event the bot never got.
 	release := func(held []string) {
 		for _, claim := range held {
-			_ = s.deps.Store.ReleaseWebhookDelivery(conn.ID, claim)
+			_ = s.deps.Store.ReleaseWebhookDelivery(from.connector, claim)
 		}
 	}
 	for i, claim := range claims {
-		fresh, err := s.deps.Store.ClaimWebhookDelivery(conn.ID, claim, time.Now(), schedule.WebhookReceiptTTL)
+		fresh, err := s.deps.Store.ClaimWebhookDelivery(from.connector, claim, time.Now(), schedule.WebhookReceiptTTL)
 		if err != nil {
 			release(claims[:i])
 			return ConnectorDeliveryResult{}, err
@@ -407,7 +421,7 @@ func (s *Service) chatOnce(ctx context.Context, conn protocol.BotConnector, id s
 			return ConnectorDeliveryResult{Ignored: true, Reason: "event was already delivered"}, nil
 		}
 	}
-	res, err := s.Chat(ctx, req)
+	res, err := s.chat(ctx, req, nil, from)
 	if err != nil {
 		release(claims)
 		return ConnectorDeliveryResult{}, err

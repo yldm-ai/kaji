@@ -170,7 +170,7 @@ const ownSignIn = "own sign-in"
 
 var gitHubTokenChars = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
-// ghScript signs gh in on a node. gh reads the file each time it runs, so sessions that are under way get the next token too. A file that is not as Kaji left it has a sign-in of the user, and stays. Two copies tell that, because the script may stop between any two steps.
+// ghScript signs gh in on a node. gh reads the file each time it runs, so sessions that are under way get the next token too. A file that is not as Kaji left it has a sign-in of the user, and stays while it works: one that ended would keep the node without access for good. Two copies tell that, because the script may stop between any two steps.
 func ghScript(t GitHubToken) (string, error) {
 	if !gitHubTokenChars.MatchString(t.Value) || strings.ContainsAny(t.Login, "\"\\\r\n") {
 		return "", errors.New("GitHub answered with a token that cannot be used")
@@ -181,8 +181,16 @@ dir=$HOME/.config/kaji-node
 gh=$HOME/.config/gh
 mkdir -p "$dir" "$gh"
 if [ -s "$gh/hosts.yml" ] && ! cmp -s "$gh/hosts.yml" "$dir/gh-last" && ! cmp -s "$gh/hosts.yml" "$dir/gh-next"; then
-  echo '` + ownSignIn + `'
-  exit 0
+  code=0
+  problem=$(env -u GH_TOKEN -u GITHUB_TOKEN timeout 20 gh api --hostname github.com rate_limit 2>&1 >/dev/null) || code=$?
+  # 4 means that nobody is signed in to github.com.
+  case "$code $problem" in
+  "4 "* | *"(HTTP 401)"*) cp "$gh/hosts.yml" "$dir/gh-ended" ;;
+  *)
+    echo '` + ownSignIn + `'
+    exit 0
+    ;;
+  esac
 fi
 [ ! -s "$gh/hosts.yml" ] || cp "$gh/hosts.yml" "$dir/gh-last"
 [ -e "$gh/config.yml" ] || echo 'version: "1"' >"$gh/config.yml"

@@ -15,7 +15,7 @@ import (
 // AutomationAlert is an alert of the active host or of a remote one.
 type AutomationAlert struct {
 	protocol.AutomationAlert
-	// Kind is AttentionPermission or AttentionFailed.
+	// Kind is AttentionPermission, AttentionFailed, or AttentionQuestion for a bot without a project.
 	Kind AttentionKind
 	// HostID is the remote host the alert comes from, "" for the active host, and Offline says that the app does not reach that host.
 	HostID  string
@@ -26,8 +26,21 @@ func automationAlertOn(hostID string, offline bool, a protocol.AutomationAlert) 
 	kind := AttentionFailed
 	if a.Reason == protocol.AttentionPermission {
 		kind = AttentionPermission
+	} else if a.Automation == protocol.AutomationBot {
+		kind = AttentionQuestion
 	}
 	return AutomationAlert{AutomationAlert: a, Kind: kind, HostID: hostID, Offline: offline}
+}
+
+// CanDismiss reports whether the user can tick the alert off. What waits for an approval stays until it is answered.
+func (a AutomationAlert) CanDismiss() bool { return a.Kind != AttentionPermission }
+
+// Detail is what the alert says below its name.
+func (a AutomationAlert) Detail(cx *core.Scope) string {
+	if a.Automation == protocol.AutomationBot {
+		return locales.BotsHeld(cx, a.Text)
+	}
+	return a.Text
 }
 
 // Key identifies the alert in a list. Every waiting run needs an answer of its own.
@@ -61,7 +74,7 @@ func mergeAutomationAlerts(local []protocol.AutomationAlert, hosts []RemoteHost)
 
 // localAutomationAlerts are the alerts of the active host (tracked).
 func (s *AppState) localAutomationAlerts() []protocol.AutomationAlert {
-	return protocol.AutomationAlerts(s.Schedules.Get(), s.WorkflowRuns.Get())
+	return protocol.AutomationAlerts(s.Schedules.Get(), s.WorkflowRuns.Get(), s.Bots.Bots.Get())
 }
 
 // AutomationAlerts are the alerts of every host (tracked).
@@ -79,8 +92,13 @@ func (s *AppState) ScopedAutomationAlerts() []AutomationAlert {
 	return mergeAutomationAlerts(local, hosts)
 }
 
-// OpenAutomationAlert shows the automation a is about, on the host it belongs to, which ends the alert of a failure.
+// OpenAutomationAlert shows the automation a is about, on the host it belongs to, which ends the alert of a failure. For a bot without a project it shows where to choose one, which ends that alert.
 func (s *AppState) OpenAutomationAlert(a AutomationAlert) {
+	if a.HostID == "" && a.Automation == protocol.AutomationBot {
+		s.Bots.ActiveTab.Set(BotTabAccess)
+		s.Bots.SelectBot(a.ID)
+		return
+	}
 	if a.HostID == "" {
 		s.DismissAutomationAlert(a)
 		s.openAutomation(a.Automation)
@@ -112,14 +130,17 @@ func (s *AppState) openAutomation(kind string) {
 	s.OpenAutomations(tab)
 }
 
-// DismissAutomationAlert tells the host that the user has seen a failure. What waits for an approval stays until it is answered.
+// DismissAutomationAlert tells the host that the user has seen it, if CanDismiss.
 func (s *AppState) DismissAutomationAlert(a AutomationAlert) {
-	if a.Kind != AttentionFailed {
+	if !a.CanDismiss() {
 		return
 	}
 	req := protocol.AutomationSeenRequest{WorkflowID: a.ID}
-	if a.Automation == protocol.AutomationSchedule {
+	switch a.Automation {
+	case protocol.AutomationSchedule:
 		req = protocol.AutomationSeenRequest{ScheduleID: a.ID}
+	case protocol.AutomationBot:
+		req = protocol.AutomationSeenRequest{BotID: a.ID, Address: a.RunID}
 	}
 	send := func(ctx context.Context) error {
 		cl := s.Client()

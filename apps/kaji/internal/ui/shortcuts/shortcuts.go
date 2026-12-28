@@ -85,6 +85,12 @@ func Label(cx *core.Scope, id string) string {
 		return locales.NavigationBack(cx)
 	case "nav.forward":
 		return locales.NavigationForward(cx)
+	case "part.next":
+		return locales.ShortcutPartNext(cx)
+	case "part.previous":
+		return locales.ShortcutPartPrevious(cx)
+	case "terminal.leave":
+		return locales.ShortcutTerminalLeave(cx)
 	case "terminal.dock":
 		return locales.TerminalToolWindow(cx)
 	case "nav.home":

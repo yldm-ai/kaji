@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// alert is a schedule or a workflow that failed or waits for an approval.
+// alert is a schedule or a workflow that failed or waits for an approval, or a bot without a project for what it is asked.
 func (c *controlPage) alert(cx *core.Scope, alert func() state.AutomationAlert, _ func() int) core.Node {
 	app := c.app
 	key, kind := alert().Key(), alert().Kind
@@ -23,16 +23,17 @@ func (c *controlPage) alert(cx *core.Scope, alert func() state.AutomationAlert, 
 		return phone.HostLine(cx, app, alert().HostID, "", offline())
 	}
 	var end core.Node
-	if kind == state.AttentionFailed {
+	if alert().CanDismiss() {
 		end = phone.IconButton{TestID: "control-alert-done-" + key, Icon: lucide.Check, Size: 20, Label: func() string { return locales.InboxMarkDone(cx) }, Disabled: offline, OnPress: func() { app.DismissAutomationAlert(core.Untracked(cx, alert)) }}
-	} else {
+	}
+	if kind != state.AttentionFailed {
 		tint = c.colors.Waiting
 	}
 	return phone.Notice{
 		TestID: "control-alert-" + key, Icon: theme.AttentionGlyph(kind), Tint: tint, End: end,
 		Title: func() string { return alert().Name },
 		Children: []core.Node{
-			phone.Label(func() string { return alert().Text }, phone.TypeBody, c.colors.Muted, 3),
+			phone.Label(func() string { return alert().Detail(cx) }, phone.TypeBody, c.colors.Muted, 3),
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween}, Children: []core.Node{
 				phone.Label(func() string {
 					return phone.Spoken(theme.AttentionLabel(cx, kind), uiworkspace.MessageWhen(cx, app, alert().At), host())
