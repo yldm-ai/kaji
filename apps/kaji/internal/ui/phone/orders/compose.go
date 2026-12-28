@@ -192,7 +192,11 @@ func (w *WorkCompose) Line() {
 	}
 	// A department shows once it was written to.
 	rooms := slices.DeleteFunc(append(w.departments(), WorkTo{Key: workAuto}), func(t WorkTo) bool { return recent(t) == workRecents })
-	known := slices.Concat(w.Sessions(), rooms, w.People())
+	people, sessions := w.People(), w.Sessions()
+	known := slices.Concat(rooms, people, sessions)
+	if w.App.Bots.BotSessions() {
+		known = slices.Concat(sessions, rooms, people)
+	}
 	slices.SortStableFunc(known, func(a, b WorkTo) int { return cmp.Compare(recent(a), recent(b)) })
 	for _, t := range known {
 		if !slices.Contains(keys, t.Key) {
@@ -429,10 +433,10 @@ func (w *WorkCompose) Choose(cx *core.Scope, t WorkTo) {
 			w.App.Home.SetProject(project)
 		}
 		if t.BotID != "" {
-			w.App.Bots.SessionRecipient.Set(t.BotID)
-
-		}
-		if t.Provider != "" && t.Provider != w.App.Home.Config.Get().Provider {
+			if from.BotID != t.BotID || w.App.Bots.SessionRecipient.Get() != t.BotID {
+				w.App.Home.ChooseBot(w.bot(t.BotID))
+			}
+		} else if t.Provider != "" && t.Provider != w.App.Home.Config.Get().Provider {
 			w.App.Home.SetProvider(t.Provider)
 		}
 	}

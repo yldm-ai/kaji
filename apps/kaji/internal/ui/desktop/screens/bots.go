@@ -82,7 +82,9 @@ func BotsScreen(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Show{
 								When: func() bool { return len(app.Bots.Bots.Get()) > 0 || len(app.Bots.Groups.Get()) > 0 },
 								Then: func(cx *core.Scope) core.Node { return botsHubListScreen(cx, app) },
-								Else: func(cx *core.Scope) core.Node { return botsEmptyScreen(cx, app) },
+								Else: func(cx *core.Scope) core.Node {
+									return core.Show{When: app.Home.Starting, Then: func(cx *core.Scope) core.Node { return homeStarting(cx, app) }, Else: func(cx *core.Scope) core.Node { return botsEmptyScreen(cx, app) }}
+								},
 							}
 						},
 					}

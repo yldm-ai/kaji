@@ -286,18 +286,13 @@ func (w *WorkCompose) sessionOptions(cx *core.Scope) core.Node {
 	}
 	return core.View{Style: core.Style{Padding: core.Edges{Bottom: 8}}, Children: []core.Node{
 		phone.Actions(cx,
-			core.Show{When: func() bool { return w.To.Get().BotID != "" }, Then: func(cx *core.Scope) core.Node {
-				return line(lucide.Bot, locales.HomeSessionConfig, phone.Label(func() string {
-					b := w.bot(w.To.Get().BotID)
-					return cmp.Or(b.Model, b.Provider)
-				}, phone.TypeBody, colors.Muted, 1))
-			}, Else: func(cx *core.Scope) core.Node {
-				return core.Group{
-					line(lucide.Bot, locales.HomeSessionConfig, companydata.HomeConfigPicker(cx, app, func(_ func() *core.SVG, session, model func() string) core.Node {
-						return phone.PickerFace(cx, nil, func() string { return cmp.Or(model(), session()) }, core.Style{MaxWidth: core.Pt(190)})
-					})),
-					line(lucide.Copy, locales.PhWorkCopies, companydata.HomeCountPicker(cx, app, phone.PickerFace(cx, nil, func() string { return strconv.Itoa(h.Count.Get()) }, core.Style{}))),
-				}
+			core.Show{When: func() bool { return w.To.Get().BotID == "" || h.Project() != nil }, Then: func(cx *core.Scope) core.Node {
+				return line(lucide.Bot, locales.HomeSessionConfig, companydata.HomeConfigPicker(cx, app, func(_ func() *core.SVG, session, model func() string) core.Node {
+					return phone.PickerFace(cx, nil, func() string { return cmp.Or(model(), session()) }, core.Style{MaxWidth: core.Pt(190)})
+				}))
+			}},
+			core.Show{When: func() bool { return w.To.Get().BotID == "" }, Then: func(cx *core.Scope) core.Node {
+				return line(lucide.Copy, locales.PhWorkCopies, companydata.HomeCountPicker(cx, app, phone.PickerFace(cx, nil, func() string { return strconv.Itoa(h.Count.Get()) }, core.Style{})))
 			}},
 			phone.ActionRow{TestID: "home-dispatch-host", Icon: lucide.Monitor, Text: func() string { return locales.HomeHost(cx) }, Value: func() string { return phone.HostName(app) }, Push: true, OnPress: func() {
 				w.Close()

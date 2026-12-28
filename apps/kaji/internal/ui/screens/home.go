@@ -303,7 +303,7 @@ func FirstTask(cx *core.Scope, app *state.AppState, busy func() bool, runDemo, f
 
 func taskRecipient(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{When: func() bool { return app.Bots.BotSessions() && app.Home.Count.Get() == 1 && !app.Home.Placed() }, Then: func(cx *core.Scope) core.Node {
-		return workspace.BotRecipient(cx, app, "home-recipient")
+		return core.Group{workspace.BotRecipient(cx, app, "home-recipient"), HomeConfigMenu(cx, app)}
 	}, Else: func(cx *core.Scope) core.Node { return HomeConfigMenu(cx, app) }}
 }
 

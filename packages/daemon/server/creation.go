@@ -511,7 +511,7 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 		if err != nil {
 			return err
 		}
-		cfg.Rules = req.InitialSession.Rules
+		applyBotOptions(&cfg, *req.InitialSession)
 		req.InitialSession = &cfg
 		prepared = true
 		return nil
@@ -583,13 +583,25 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 	return resp, nil
 }
 
+func applyBotOptions(cfg *protocol.SessionConfig, requested protocol.SessionConfig) {
+	cfg.Rules = requested.Rules
+	if requested.BotModelOverride && requested.Provider != "" {
+		cfg.Provider, cfg.Model = requested.Provider, requested.Model
+		cfg.ThinkingOption, cfg.ProviderOptions = requested.ThinkingOption, requested.ProviderOptions
+		cfg.ProfileID = requested.ProfileID
+		if requested.Mode == "plan" {
+			cfg.Mode = requested.Mode
+		}
+	}
+}
+
 func (d *Daemon) createProjectSession(req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
 	if req.BotID != "" {
 		cfg, err := d.bots.ProjectSession(req.BotID)
 		if err != nil {
 			return protocol.SessionSnapshot{}, err
 		}
-		cfg.Rules = req.Config.Rules
+		applyBotOptions(&cfg, req.Config)
 		req.Config = cfg
 	}
 	return d.sessions.Create(req)

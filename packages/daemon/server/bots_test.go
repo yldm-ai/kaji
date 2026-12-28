@@ -1051,6 +1051,14 @@ func TestBotGroupChatEndToEndAutoRepliesAndHandoffs(t *testing.T) {
 	}
 }
 
+func TestBotModelOverrideKeepsIdentityAndPermissions(t *testing.T) {
+	cfg := protocol.SessionConfig{Provider: "first", Mode: "default", SystemPrompt: "bot context", InjectKajiTools: true}
+	applyBotOptions(&cfg, protocol.SessionConfig{BotModelOverride: true, Provider: "second", Model: "chosen", Mode: "full-access"})
+	if cfg.Provider != "second" || cfg.Model != "chosen" || cfg.Mode != "default" || cfg.SystemPrompt != "bot context" || !cfg.InjectKajiTools {
+		t.Fatalf("runtime override = %+v", cfg)
+	}
+}
+
 func TestPhoneBotSessions(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

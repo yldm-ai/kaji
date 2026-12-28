@@ -18,6 +18,7 @@ import (
 
 // Only persist explicit composer selections. Provider credentials and environment overrides never belong in a draft.
 type HomeDispatch struct {
+	BotModelOverride                                          bool
 	BotID                                                     string
 	Rules                                                     []protocol.AppliedRule
 	Attachments                                               []protocol.SessionAttachment
@@ -145,11 +146,11 @@ func (h *HomeState) takeDispatchFor(explicit string) (HomeDispatch, bool) {
 	var botID string
 	if explicit != "" || h.Count.GetUntracked() <= 1 && !core.Untracked(s.Scope, h.Placed) {
 		botID = core.Untracked(s.Scope, s.Bots.sessionTarget)
-		if bot := core.Untracked(s.Scope, s.Bots.SessionBot); bot != nil {
+		if bot := core.Untracked(s.Scope, s.Bots.SessionBot); bot != nil && !h.ConfigChosen() {
 			cfg.Provider, cfg.Model, cfg.ThinkingOption = bot.Provider, bot.Model, ""
 		}
 	}
-	r := HomeDispatch{BotID: botID, Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Automatic: core.Untracked(s.Scope, h.Placed), Stage: protocol.CreationStageWorkspace}
+	r := HomeDispatch{BotModelOverride: botID != "" && h.ConfigChosen(), BotID: botID, Rules: s.taskRules(p.ID), Attachments: b.Attachments[key], Key: newIdempotencyKey(protocol.CreationKindWorkspace), HostID: host, HostName: core.Untracked(s.Scope, s.ActiveHostName), ProjectID: p.ID, ProjectName: p.Name, Path: p.Path, Text: text, Provider: cfg.Provider, Model: cfg.Model, Mode: cfg.Mode, Thinking: cfg.ThinkingOption, Count: h.Count.GetUntracked(), Worktree: h.Worktree.GetUntracked(), Automatic: core.Untracked(s.Scope, h.Placed), Stage: protocol.CreationStageWorkspace}
 	if explicit != "" {
 		r.BotID, r.Count, r.Automatic = explicit, 1, false
 	}
@@ -184,7 +185,7 @@ func (h *HomeState) takeDispatchFor(explicit string) (HomeDispatch, bool) {
 func (prev HomeDispatch) matchesDraft(r HomeDispatch, selectedBranch string) bool {
 	// Receipts from before the branch picker left the base to the daemon.
 	sameBranch := prev.BaseBranch == r.BaseBranch || (prev.BaseBranch == "" && selectedBranch == "")
-	return prev.BotID == r.BotID && sameBranch && prev.Count == r.Count && prev.Worktree == r.Worktree && prev.Automatic == r.Automatic &&
+	return prev.BotModelOverride == r.BotModelOverride && prev.BotID == r.BotID && sameBranch && prev.Count == r.Count && prev.Worktree == r.Worktree && prev.Automatic == r.Automatic &&
 		prev.Provider == r.Provider && prev.Model == r.Model && prev.Mode == r.Mode && prev.Thinking == r.Thinking &&
 		strings.TrimSpace(prev.Text) == strings.TrimSpace(r.Text) && slices.Equal(prev.Attachments, r.Attachments)
 }
@@ -242,7 +243,7 @@ func (h *HomeState) RestoreDispatch(key string) bool {
 		return false
 	}
 	h.SetProject(r.ProjectID)
-	h.configChosen = true
+	h.configChosen = r.BotID == "" || r.BotModelOverride
 	h.app.Bots.SessionRecipient.Set(r.BotID)
 	h.Config.Set(r.config())
 	h.Count.Set(r.Count)
@@ -366,7 +367,7 @@ func (h *HomeState) progress(snap protocol.CreationSnapshot) {
 }
 
 func (r HomeDispatch) config() protocol.SessionConfig {
-	return protocol.SessionConfig{Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking}
+	return protocol.SessionConfig{BotModelOverride: r.BotModelOverride, Provider: r.Provider, Model: r.Model, Mode: r.Mode, ThinkingOption: r.Thinking}
 }
 
 func (r HomeDispatch) arena() protocol.ArenaLaunchRequest {

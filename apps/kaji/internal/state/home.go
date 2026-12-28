@@ -944,9 +944,15 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 	cx.Effect(func() {
 		s.Chat.Preferences.Get()
 		own := agent.Get()
+		bot := s.Bots.SessionBot()
+		single := h.Count.Get() == 1 && !h.Placed()
 		cx.Untrack(func() {
 			if !h.configChosen {
-				h.Config.Set(s.StartConfig(own))
+				if bot != nil && single {
+					h.Config.Set(protocol.SessionConfig{Provider: bot.Provider, Model: bot.Model})
+				} else {
+					h.Config.Set(s.StartConfig(own))
+				}
 			}
 		})
 	})
@@ -1601,6 +1607,13 @@ func (h *HomeState) SetDefaultModel(model string) {
 	}
 	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Model: &model})
 	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
+}
+
+// ChooseBot starts from the bot settings, keeping any later runtime choice local to this task.
+func (h *HomeState) ChooseBot(b protocol.Bot) {
+	h.app.Bots.SessionRecipient.Set(b.ID)
+	h.configChosen = false
+	h.Config.Set(protocol.SessionConfig{Provider: b.Provider, Model: b.Model})
 }
 
 // SetProvider picks the new session's provider with the model and mode last used with it.

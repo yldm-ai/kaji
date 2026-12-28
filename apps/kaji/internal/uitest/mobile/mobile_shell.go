@@ -150,6 +150,26 @@ func MobileShell(t *testing.T) {
 
 // MobileNewTask covers starting work on the phone: the compose key opens the workspace composer over Spaces, a dispatched task opens its workspace over the tab bar, and back returns to Spaces.
 func MobileNewTask(t *testing.T) {
+	t.Run("without a project", func(t *testing.T) {
+		d := fixture.StartTestDaemon(t)
+		cl := fixture.DialTestDaemon(t, d)
+		fixture.UseDemoProvider(t, cl)
+		app := fixture.StartPhoneTestAppOn(t, d, state.BootOptions{SkipFirstRun: true})
+		app.WaitFor("id:team-primary", 10*time.Second)
+		fixture.PressCompose(app)
+		app.WaitFor("id:compose-to >> text:Kaji", 8*time.Second)
+		app.Type("id:home-dispatch-input", "Plan a release")
+		app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:home-dispatch-send") })
+		app.Press("id:home-dispatch-send")
+		app.WaitFor("id:bot-chat-input", 8*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		app.WaitUntil(10*time.Second, func() bool {
+			bots, err := cl.ListBots(ctx)
+			return err == nil && len(bots) == 1 && bots[0].IsPrimary && bots[0].HomeSessionID != ""
+		})
+	})
+
 	app, cl, _ := startMobileShellApp(t)
 	app.WaitFor("id:tabbar", 5*time.Second)
 	fixture.PressMobileTab(app, "tab-spaces")
