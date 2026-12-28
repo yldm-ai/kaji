@@ -81,7 +81,7 @@ func (r *Registry) newEveryAPIProfile(e everyAPIProfile, conf protocol.ProviderU
 		kind = "acp"
 		auth := ""
 		if everyAPITool(conf.Command) == "antigravity" {
-			auth = "gemini-api-key" // EveryAPI passes the gateway key in GEMINI_API_KEY.
+			auth = geminiKeyMethod // EveryAPI passes the gateway key in GEMINI_API_KEY, and the shim passes it on.
 		}
 		base = NewACPProvider(ACPProviderSpec{
 			ID:         e.id,
@@ -287,6 +287,9 @@ func RunEveryAPIShim(args []string) error {
 	argv, err := everyAPIToolArgs(args[2:], os.Getenv("CODEX_HOME"))
 	if err != nil {
 		return err
+	}
+	if key := os.Getenv("GEMINI_API_KEY"); key != "" && program == everyAPIPrograms["antigravity"] && slices.Contains(argv, "acp") {
+		return runWithGeminiKey(bin, argv, key)
 	}
 	return replaceProcess(bin, argv)
 }
