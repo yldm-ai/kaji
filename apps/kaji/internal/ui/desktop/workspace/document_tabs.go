@@ -265,6 +265,7 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 			nameStyle := core.Style{FontSize: 12, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(180)}
 			if app.Workbench() {
 				nameStyle.FontSize = 13
+				// A heavier active title would shift the tabs to its right on every selection.
 				nameStyle.FontWeight = ui.Medium
 				nameStyle.MaxWidth = core.Pt(250)
 			}
@@ -300,12 +301,6 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 						ContentFunc: func() string { return item().Title },
 						MaxLines:    1,
 						Style:       nameStyle,
-						StyleFunc: func() core.Style {
-							if app.Workbench() && active() {
-								return core.Style{FontWeight: ui.Semibold}
-							}
-							return core.Style{}
-						},
 					},
 					sessionMutedGlyph(cx, item),
 					core.Show{
