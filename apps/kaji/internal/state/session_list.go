@@ -76,6 +76,7 @@ func CountSessions(list []SessionEntry) map[SessionCategory]int {
 
 // sessionSource is a host the app reaches: what it follows of the host's sessions, and what the host last answered to control.sessions.request, which from a control center covers its hosts too.
 type sessionSource struct {
+	workspace      string
 	serverID, name string
 	offline        bool
 	sessions       []protocol.SessionSnapshot
@@ -107,6 +108,9 @@ func mergeSessions(sources []sessionSource) []SessionEntry {
 		s := &sources[si]
 		for i := range s.reports {
 			r := &s.reports[i]
+			if s.workspace != "" && (r.WorkspaceID != s.workspace || r.HostID != "" || r.ServerID != "" && r.ServerID != s.serverID) {
+				continue
+			}
 			e := SessionEntry{ServerID: cmp.Or(r.ServerID, s.serverID), HostName: r.HostName, ID: r.SessionID, Title: r.Title, Provider: r.Provider, State: r.State, Offline: r.HostOffline || s.offline}
 			switch {
 			case r.UpdatedAt != nil:
@@ -123,6 +127,9 @@ func mergeSessions(sources []sessionSource) []SessionEntry {
 		s := &sources[si]
 		for i := range s.sessions {
 			a := &s.sessions[i]
+			if s.workspace != "" && a.WorkspaceID != s.workspace {
+				continue
+			}
 			add(SessionEntry{ServerID: s.serverID, HostName: s.name, ID: a.ID, Title: a.Title, Provider: a.Provider, State: protocol.SessionHookState(*a), Updated: a.UpdatedAt, Offline: s.offline})
 		}
 	}
@@ -147,8 +154,9 @@ func mergeSessions(sources []sessionSource) []SessionEntry {
 
 // SessionList is every session of every host, for the page that shows it.
 type SessionList struct {
-	app *AppState
-	cx  *core.Scope
+	workspace string
+	app       *AppState
+	cx        *core.Scope
 	// Entries are the sessions, the one that changed last first (tracked).
 	Entries *core.Memo[[]SessionEntry]
 	// reports are the answers by host, and failed the hosts whose last request got none.
@@ -163,7 +171,12 @@ type SessionList struct {
 
 // NewSessionList lists the sessions while cx lives, and keeps asking the hosts for them while shown.
 func NewSessionList(cx *core.Scope, app *AppState, shown func() bool) *SessionList {
-	l := &SessionList{app: app, cx: cx, reports: core.NewSignalFunc(cx, map[string][]protocol.ControlSessionReport{}, nil), failed: core.NewSignalFunc(cx, map[string]bool{}, maps.Equal[map[string]bool])}
+	return NewWorkspaceSessionList(cx, app, "", shown)
+}
+
+// NewWorkspaceSessionList scopes both live sessions and archive reports to one workspace of the active computer. An empty workspace requests the fleet.
+func NewWorkspaceSessionList(cx *core.Scope, app *AppState, workspace string, shown func() bool) *SessionList {
+	l := &SessionList{workspace: workspace, app: app, cx: cx, reports: core.NewSignalFunc(cx, map[string][]protocol.ControlSessionReport{}, nil), failed: core.NewSignalFunc(cx, map[string]bool{}, maps.Equal[map[string]bool])}
 	cx.Cleanup(func() { l.gone = true })
 	l.Entries = core.NewMemoFunc(cx, func() []SessionEntry { return mergeSessions(l.sources()) }, slices.Equal[[]SessionEntry])
 	// A host that comes back is asked at once, and so is everybody when a session leaves what the app follows: it was archived or deleted, which only the host can tell.
@@ -196,7 +209,7 @@ func NewSessionList(cx *core.Scope, app *AppState, shown func() bool) *SessionLi
 				sum += fnvPair("host", s.serverID)
 			}
 			for i := range s.sessions {
-				if !s.sessions[i].Archived {
+				if !s.sessions[i].Archived && (s.workspace == "" || s.sessions[i].WorkspaceID == s.workspace) {
 					sum += fnvPair(s.serverID, s.sessions[i].ID)
 				}
 			}
@@ -231,7 +244,10 @@ func (l *SessionList) sources() []sessionSource {
 	if i := slices.IndexFunc(reports[id], func(r protocol.ControlSessionReport) bool { return r.HostID == "" && r.ServerID != "" }); server == "" && i >= 0 {
 		server = reports[id][i].ServerID
 	}
-	out := []sessionSource{{serverID: cmp.Or(server, id), name: s.ActiveHostName(), offline: s.ConnStatus.Get() != "connected", sessions: s.Sessions.Get(), reports: reports[id]}}
+	out := []sessionSource{{workspace: l.workspace, serverID: cmp.Or(server, id), name: s.ActiveHostName(), offline: s.ConnStatus.Get() != "connected", sessions: s.Sessions.Get(), reports: reports[id]}}
+	if l.workspace != "" {
+		return out
+	}
 	for _, h := range s.RemoteHosts() {
 		out = append(out, sessionSource{serverID: cmp.Or(h.ServerID, h.ID), name: h.Name, offline: h.Status == RemoteOffline, sessions: h.Sessions, reports: reports[h.ID]})
 	}
@@ -247,6 +263,9 @@ func (l *SessionList) Missing() []string {
 	var out []string
 	if failed[l.app.ActiveHostID.Get()] {
 		out = append(out, l.app.ActiveHostName())
+	}
+	if l.workspace != "" {
+		return out
 	}
 	for _, h := range l.app.RemoteHosts() {
 		if failed[h.ID] || h.Status == RemoteOffline && !listed[cmp.Or(h.ServerID, h.ID)] {
@@ -266,7 +285,7 @@ func (l *SessionList) Refresh(done func()) {
 		return
 	}
 	s := l.app
-	req := protocol.ControlSessionsRequest{Archived: true, Brief: true}
+	req := protocol.ControlSessionsRequest{Archived: true, Brief: true, Local: l.workspace != ""}
 	ask := func(id string, call func(ctx context.Context, out *protocol.ControlSessionsResponse) error) {
 		l.asking++
 		go func() {
@@ -285,6 +304,12 @@ func (l *SessionList) Refresh(done func()) {
 		ask(s.ActiveHostID.GetUntracked(), func(ctx context.Context, out *protocol.ControlSessionsResponse) error {
 			return cl.Call(ctx, protocol.MsgControlSessionsReq, req, out)
 		})
+	}
+	if req.Local {
+		if l.asking == 0 {
+			l.finish()
+		}
+		return
 	}
 	fleet := map[string]bool{}
 	for _, h := range s.HubHosts.GetUntracked() {
@@ -360,8 +385,15 @@ func (l *SessionList) finish() {
 // Open shows the session of e on its host, which becomes the active one. It reports false when the app does not reach the host. Right after the app went to another computer it does not know yet which ones that is linked to, and the session opens once it does.
 func (l *SessionList) Open(e SessionEntry) bool {
 	s := l.app
-	if e.ServerID == cmp.Or(s.ServerInfo.GetUntracked().ServerID, s.ActiveHostID.GetUntracked()) && s.OpenSession(e.ID) {
-		return true
+	if e.ServerID == cmp.Or(s.ServerInfo.GetUntracked().ServerID, s.ActiveHostID.GetUntracked()) {
+		if s.OpenSession(e.ID) {
+			return true
+		}
+		// A cold connection omits archived sessions, so a link waiting for the live directory would never open.
+		if e.In(SessionsArchived) && !e.Offline {
+			s.showArchived(l.workspace, e.ID)
+			return true
+		}
 	}
 	linksKnown := s.ConnStatus.GetUntracked() != "connected" || s.HubHosts.GetUntracked() != nil
 	if e.Offline || !e.Known && linksKnown {

@@ -590,13 +590,16 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		}
 		return sidebar.RowStatusTextFromSummary(cx, app, item(), summary(), kind(), now.Get(), phoneAge(cx, now.Get()))
 	}).Get
-	title := core.NewMemo(cx, func() string { return phone.SpaceName(app, item()) }).Get
+	title := core.NewMemo(cx, func() string {
+		w := item()
+		return cmp.Or(w.Title, w.Branch, w.ID)
+	}).Get
 	branch := func() string {
 		if !sh.SidebarShowBranch.Get() {
 			return ""
 		}
 		switch ws := item(); {
-		case ws.Branch != "":
+		case ws.Branch != "" && ws.Branch != title():
 			return ws.Branch
 		case ws.Kind == protocol.WorkspaceKindWorktree:
 			return locales.WorkspaceKindWorktree(cx)
@@ -646,9 +649,9 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		OnPress: func(core.PressEvent) { open() },
 		// Without a hold of its own the row would also take the tap that ends the menu's.
 		OnLongPress: func(core.PressEvent) { menuOpen.Set(true) },
-		Style:       core.Style{MinHeight: core.Pt(phoneRowHeight), JustifyContent: core.JustifyCenter, Gap: 1},
+		Style:       core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(phoneRowHeight), JustifyContent: core.JustifyCenter, Gap: 1},
 		StyleFunc: func() core.Style {
-			return core.Style{Padding: core.Edges{Top: 8, Left: phoneInset(slot), Right: phone.Inset, Bottom: 8}, Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
+			return core.Style{Padding: core.Edges{Top: 8, Left: phoneInset(slot), Right: 4, Bottom: 8}, Active: &core.Style{Background: colors.Surface()}, FocusVisible: ui.FocusRing(-2)}
 		},
 		Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10}, Children: []core.Node{
@@ -670,7 +673,12 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		},
 		Children: []core.Node{
 			phoneTint(cx, l.idx, item),
-			row,
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 6}}, Children: []core.Node{
+				row,
+				core.Show{When: func() bool { return !choosing() }, Then: func(cx *core.Scope) core.Node {
+					return phone.IconButton{TestID: "ws-history-" + id, Icon: lucide.Clock, Size: 18, Label: func() string { return phone.Spoken(locales.PhWorkSessions(cx), title()) }, OnPress: func() { navigation.Of(sh).OpenPhoneDetail(navigation.PhoneSessions, id) }}
+				}},
+			}},
 			phoneRowBelow(cx, app, item, slot, open),
 			// While rows are being chosen, a mark stands in the column of the projects' tiles.
 			core.Show{When: choosing, Then: func(cx *core.Scope) core.Node {

@@ -6041,6 +6041,7 @@ const (
 	textPhHostGone
 	textPhHostGoneDetail
 	textPhoneNewConversation
+	textPhControlNow
 	textPhControlAll
 	textPhControlWaiting
 	textPhControlRunning
@@ -10588,6 +10589,7 @@ var keyOfText = [numTexts]string{
 	"phHostGone",
 	"phHostGoneDetail",
 	"phoneNewConversation",
+	"phControlNow",
 	"phControlAll",
 	"phControlWaiting",
 	"phControlRunning",
@@ -12111,7 +12113,7 @@ Your first commission starts the company timeline.
 Session Fleet
 Home
 More
-Spaces
+Workspaces
 Session Fleet & Kanban
 Supervise parallel worktree lanes, review blocked approvals, and adopt winning implementations.
 Active Lanes
@@ -14985,7 +14987,7 @@ View department
 Company overview
 Look closer
 Control Room
-Control
+Activity
 Overview
 All floors
 This floor
@@ -15133,6 +15135,7 @@ Open system settings
 This host is no longer here
 It was removed, or the current host no longer links to it.
 New conversation
+Now
 All
 Needs input
 Running
@@ -16656,7 +16659,7 @@ CEO の確認待ち
 フリート
 ホーム
 その他
-スペース
+ワークスペース
 セッションフリート・カンバン
 並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。
 アクティブ一覧
@@ -19530,7 +19533,7 @@ BGM と効果音、ミックスを制作
 会社の概要
 近くで見る
 中央コントロールルーム
-管制室
+アクティビティ
 フロア全景
 全フロア
 このフロア
@@ -19678,6 +19681,7 @@ https:// または http:// で始まるアドレスを入力してください
 このホストはもうありません
 削除されたか、現在のホストからのリンクがなくなりました。
 新しい会話
+注目
 すべて
 入力待ち
 実行中
@@ -21201,7 +21205,7 @@ CEO 指挥台
 会话调度
 主页
 更多
-空间
+工作区
 会话调度大盘与看板
 统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。
 活跃任务流
@@ -24075,7 +24079,7 @@ Dock 图标
 公司总览
 近看
 中央控制室
-控制室
+动态
 全层总览
 全部楼层
 当前楼层
@@ -24223,6 +24227,7 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 这台主机已不在这里
 它已被移除，或当前主机不再连接它。
 新对话
+重点
 全部
 等待输入
 进行中
@@ -46834,7 +46839,7 @@ func NavMore(cx *core.Scope) string { return textFor(cx, textNavMore) }
 // NavMore is the package's NavMore in the language of msgs.
 func (msgs Messages) NavMore() string { return msgs.text(textNavMore) }
 
-// NavSpaces says "Spaces"
+// NavSpaces says "Workspaces"
 // in the language the app shows under cx.
 //
 // The phone tab bar tab that lists the workspaces.
@@ -92398,7 +92403,7 @@ func StudioControlRoom(cx *core.Scope) string { return textFor(cx, textStudioCon
 // StudioControlRoom is the package's StudioControlRoom in the language of msgs.
 func (msgs Messages) StudioControlRoom() string { return msgs.text(textStudioControlRoom) }
 
-// TabControl says "Control"
+// TabControl says "Activity"
 // in the language the app shows under cx.
 func TabControl(cx *core.Scope) string { return textFor(cx, textTabControl) }
 
@@ -94584,6 +94589,13 @@ func PhoneNewConversation(cx *core.Scope) string { return textFor(cx, textPhoneN
 
 // PhoneNewConversation is the package's PhoneNewConversation in the language of msgs.
 func (msgs Messages) PhoneNewConversation() string { return msgs.text(textPhoneNewConversation) }
+
+// PhControlNow says "Now"
+// in the language the app shows under cx.
+func PhControlNow(cx *core.Scope) string { return textFor(cx, textPhControlNow) }
+
+// PhControlNow is the package's PhControlNow in the language of msgs.
+func (msgs Messages) PhControlNow() string { return msgs.text(textPhControlNow) }
 
 // PhControlAll says "All"
 // in the language the app shows under cx.

@@ -2763,7 +2763,7 @@ navHome:
 navMore:
   message: "更多"
 navSpaces:
-  message: "空间"
+  message: "工作区"
   description: The phone tab bar tab that lists the workspaces.
 fleetTitle:
   message: 会话调度大盘与看板
@@ -9436,7 +9436,7 @@ studioAimCloser:
 studioControlRoom:
   message: "中央控制室"
 tabControl:
-  message: "控制室"
+  message: "动态"
 studioControlOverview:
   message: "全层总览"
 studioControlAllFloors:
@@ -9779,6 +9779,8 @@ phHostGoneDetail:
 phoneNewConversation:
   message: "新对话"
 # Phone, the Control list and its deck (phControl*)
+phControlNow:
+  message: "重点"
 phControlAll:
   message: "全部"
 phControlWaiting:

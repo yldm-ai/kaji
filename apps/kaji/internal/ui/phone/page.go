@@ -89,14 +89,20 @@ func ListPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 	}, page)}}
 }
 
-// TabHeader is the header of a tab's root page: its title, the computer it shows, the page's own actions and the user's portrait, which opens Settings. The title stays whole: a long name of a computer is cut first, and very large text gets smaller. Beside a page the column is too narrow for both, and the computer stands under them. The bar that says the computer is offline stands under it.
+// TabHeader is the header of a tab's root page: its title, the computer it shows, the page's own actions and the user's portrait, which opens Settings. The title fits beside the actions and the computer, whose name keeps a minimum width on larger phones. Beside a page the column is too narrow for both, and the computer stands under them. The bar that says the computer is offline stands under it.
 func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions ...core.Node) core.Node {
 	// room is what the title and the actions leave for the computer. It does not depend on what stands in it.
 	room := core.NewSignal(cx, hostChevronRoom+hostCountRoom)
 	name := core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(ColorsOf(cx).Text)}
 	measure := func(b core.Bounds) { room.Set(b.Size.Width) }
 	columns := navigation.Of(app.Shell).PhoneColumns.Get
-	about := []core.Node{name, core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, OnLayout: measure, Children: []core.Node{
+	about := []core.Node{name, core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, StyleFunc: func() core.Style {
+		// At phone widths of 390 and up, reserve a legible name beside the status dot before fitting the tab title.
+		if !columns() && cx.Env().Window().Width >= 390 {
+			return core.Style{MinWidth: core.Pt(hostNameRoom)}
+		}
+		return core.Style{}
+	}, OnLayout: measure, Children: []core.Node{
 		core.Show{When: func() bool { return !columns() }, Then: func(cx *core.Scope) core.Node { return hostScope(cx, app, room.Get, false) }},
 	}}}
 	keys := append(slices.Clip(actions), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { navigation.Of(app.Shell).OpenSettings() },
@@ -197,7 +203,7 @@ func HostName(app *state.AppState) string {
 
 const (
 	// hostNameRoom is the least room in which a few letters of a computer's name stand beside its dot.
-	hostNameRoom core.Points = 63
+	hostNameRoom core.Points = Target + 7 + 6 + 2*6
 	// hostChevronRoom is the least room in which the chevron stands behind the name without cutting it to those few letters.
 	hostChevronRoom core.Points = 106
 	// hostCountRoom is what the number of the other computers takes beside the name.

@@ -226,7 +226,7 @@ func MobileControlRoom(t *testing.T) {
 		app.Resize(size.Width, size.Height)
 		app.Settle()
 		app.Screenshot("control/needs-you-" + strconv.Itoa(int(size.Width)))
-		for _, id := range []string{"home-host", "control-search", "open-settings", "control-chips-all", "control-chips-waiting", "request-deny", "request-allow", "control-deck-next"} {
+		for _, id := range []string{"home-host", "control-search", "open-settings", "control-chips-now", "control-chips-waiting", "request-deny", "request-allow", "control-deck-next"} {
 			f := app.Find(page + id).WindowFrame()
 			if f.Size.Width < 44 || f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > size.Width+1 {
 				t.Fatalf("%s is clipped or too small for a finger at %v: %v", id, size, f)
