@@ -344,6 +344,10 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 	case command == "/model":
 		say(s.chooseModel(run.ctx, conn, who, conversation, home, rest))
 	case command == "/approve", command == "/deny", command == "/answer":
+		if m.Relayed {
+			say("Only an answer that you write yourself counts.")
+			return
+		}
 		say(s.decideInChat(conn, m.From, conversation, command, rest))
 	case m.Text == "/threads":
 		say(s.listThreads(conversation))
@@ -387,7 +391,7 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 				return
 			}
 		}
-		_, err := s.chat(run.ctx, protocol.BotChatRequest{
+		res, err := s.chat(run.ctx, protocol.BotChatRequest{
 			BotID:          conn.BotID,
 			Prompt:         fmt.Sprintf("%s message from %s%s:\n%s", service, name, where, cmp.Or(text, "(only files)")),
 			Source:         string(conn.Kind) + ":" + outsideName(m.Chat),
@@ -398,6 +402,11 @@ func (s *Service) receiveChat(run *chatRun, connID string, m chatapp.Message) {
 			slog.Warn("bots: a chat message could not be given to the bot", "connector", connID, "error", err)
 			done()
 			say("This cannot be answered right now.")
+			return
+		}
+		if l := res.Session.Limits; l != nil && l.Stop != nil && l.Stop.Kind == protocol.LimitDay {
+			s.stopTyping(run, ref)
+			say("The budget for today is used up. This is answered tomorrow.")
 		}
 	}
 }
@@ -556,7 +565,7 @@ func (s *Service) askSession(id, prompt string, outside *outsideMessage) (protoc
 	s.chats.mu.Lock()
 	delete(s.chats.halted, id)
 	s.chats.mu.Unlock()
-	return s.deps.Sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: prompt, Attachments: outside.files, ClientMessageID: outside.ref, ActiveTurnBehavior: "queue"})
+	return s.deps.Sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: prompt, Attachments: outside.files, ClientMessageID: outside.ref, ActiveTurnBehavior: "queue", Automation: protocol.AutomationByBot})
 }
 
 // endChat makes the next message of a conversation start a new session. The old one stays, and still sends the answers it owes.
@@ -655,7 +664,8 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 		return r.Item.Type == protocol.TimelineUserMessage && strings.HasPrefix(r.Item.ID, chatPrefix)
 	}); i >= 0 {
 		ref = rows[i].Item.ID
-	} else if !ev.Continues {
+	} else if !ev.Continues && !slices.ContainsFunc(ev.Session.QueuedMessages, func(q protocol.QueuedMessage) bool { return q.ClientMessageID == due }) {
+		// A message that still waits, for the next day or for its place, has no answer yet: this turn was asked in Kaji.
 		ref = due
 	}
 	connID, to, ok := parseChatRef(ref)
@@ -692,6 +702,7 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 	if s.deps.RedactOutput != nil {
 		text = s.deps.RedactOutput(s.secretsOf(ev.Session), text)
 	}
+	text = protocol.MaskKeys(text)
 	if ref == due {
 		_, _ = s.deps.Sessions.Update(protocol.UpdateSessionRequest{SessionID: ev.Session.ID, Labels: map[string]string{chatDueLabel: ""}})
 	}

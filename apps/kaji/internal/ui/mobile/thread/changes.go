@@ -282,19 +282,19 @@ func switchRow(cx *core.Scope, id string, text func() string, on func() bool, se
 }
 
 func (c *phoneChanges) render(cx *core.Scope) core.Node {
-	total := func(n func(protocol.CheckoutDiffFile) int) func() int {
-		return func() int {
-			sum := 0
-			for _, f := range c.files.Get() {
-				sum += n(f)
-			}
-			return sum
+	type diffTotals struct{ additions, deletions int }
+	totals := core.NewMemo(cx, func() diffTotals {
+		var t diffTotals
+		for _, f := range c.files.Get() {
+			t.additions += f.Additions
+			t.deletions += f.Deletions
 		}
-	}
+		return t
+	}).Get
 	return core.View{TestID: "pane-diff", Style: phone.Fill, Children: []core.Node{
 		phone.PushHeader{Title: func() string { return locales.PhThreadFiles(cx, len(c.files.Get())) }, Detail: func() string { return c.scope(cx) }, TitleID: "diff-mode-select", Scoped: true, OnTitle: func() { c.scopes.Set(true) }, Back: phone.Back(cx, c.app),
 			Trailing: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, FlexShrink: core.NoShrink}, Children: []core.Node{
-				reviewui.PhoneCounts(cx, "diff-total", phone.TypeMonoName, total(func(f protocol.CheckoutDiffFile) int { return f.Additions }), total(func(f protocol.CheckoutDiffFile) int { return f.Deletions })),
+				reviewui.PhoneCounts(cx, "diff-total", phone.TypeMonoName, func() int { return totals().additions }, func() int { return totals().deletions }),
 				phone.IconButton{TestID: "diff-more", Icon: lucide.Ellipsis, Label: func() string { return locales.WorkspaceHeaderMore(cx) }, OnPress: func() {
 					c.about.Set(entryOf(c.file.GetUntracked()))
 					c.menu.Set(true)
@@ -355,9 +355,10 @@ func (c *phoneChanges) strip(cx *core.Scope) core.Node {
 			}
 		})
 	})
+	isCurrent := core.NewSelector(cx, func() diffEntry { return entryOf(c.file.Get()) })
 	return phoneStrip(cx, "diff-file-strip", c.eachFile(core.List{Ref: tabs, Horizontal: true, Gap: 20, EstimatedSize: 150, Style: core.Style{Height: core.Pt(46), FlexShrink: core.NoShrink}}, func(cx *core.Scope, f func() protocol.CheckoutDiffFile) core.Node {
 		file := entryOf(core.Untracked(cx, f))
-		return stripTab{TestID: "diff-file-" + file.path, Text: func() string { return c.name(cx, f()) }, Label: func() string { return c.label(cx, f()) }, On: func() bool { return entryOf(c.file.Get()) == file }, OnPress: func() { c.pick(core.Untracked(cx, f)) },
+		return stripTab{TestID: "diff-file-" + file.path, Text: func() string { return c.name(cx, f()) }, Label: func() string { return c.label(cx, f()) }, On: func() bool { return isCurrent(file) }, OnPress: func() { c.pick(core.Untracked(cx, f)) },
 			Lead:  core.Show{When: func() bool { return app.DiffReview.Viewed(app.CheckoutID(), f()) }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 14, colors.Muted) }},
 			Trail: reviewui.PhoneCounts(cx, "", phone.TypeMonoName, func() int { return f().Additions }, func() int { return f().Deletions }),
 		}

@@ -4,6 +4,7 @@ package acceptance
 
 import (
 	"context"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -441,6 +442,8 @@ func AcceptSettings(t *testing.T) {
 	// A test of the proxy says what is wrong with it. This one turns everybody away.
 	strict := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusProxyAuthRequired) }))
 	t.Cleanup(strict.Close)
+	site := httptest.NewTLSServer(strict.Config.Handler)
+	t.Cleanup(site.Close)
 	app.Clear("id:settings-proxy")
 	app.Type("id:settings-proxy", strict.URL)
 	app.Submit("id:settings-proxy")
@@ -451,6 +454,19 @@ func AcceptSettings(t *testing.T) {
 	app.Clear("id:settings-proxy")
 	app.Submit("id:settings-proxy")
 	waitCfg("no proxy", func(c protocol.DaemonConfig) bool { return c.Proxy.URL == "" && !c.Proxy.PasswordSet })
+	// Programs trust a file of certificates at once, and the row says that the daemon itself waits for its next start.
+	app.ScrollIntoView("id:settings-certificates")
+	certificates := filepath.Join(t.TempDir(), "company.pem")
+	if err := os.WriteFile(certificates, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: site.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app.Type("id:settings-certificates", certificates)
+	app.Submit("id:settings-certificates")
+	waitCfg("certificates", func(c protocol.DaemonConfig) bool { return filepath.Base(c.Proxy.CAFile) == "own-certificates.pem" && c.Proxy.CAPending })
+	app.WaitFor("text:/Restart the daemon/", 5*time.Second)
+	app.Clear("id:settings-certificates")
+	app.Submit("id:settings-certificates")
+	waitCfg("no certificates", func(c protocol.DaemonConfig) bool { return c.Proxy.CAFile == "" && !c.Proxy.CAPending })
 	app.ScrollIntoView("id:settings-daemon-logs")
 	app.Press("id:settings-daemon-logs")
 	app.WaitFor("id:daemon-logs-dialog", 3*time.Second)
@@ -461,6 +477,10 @@ func AcceptSettings(t *testing.T) {
 	// About.
 	section(state.SettingsAbout)
 	shot("35-about")
+	app.Press("id:settings-report-problem")
+	app.WaitUntil(3*time.Second, func() bool {
+		return len(app.OpenedURLs) > 0 && strings.HasPrefix(app.OpenedURLs[len(app.OpenedURLs)-1], state.ProblemPage+"?body=")
+	})
 	app.Press("id:settings-whats-new")
 	app.WaitFor("id:changelog-dialog", 3*time.Second)
 	app.Press("id:changelog-close")

@@ -345,6 +345,20 @@ func (c *Client) SpeechStatus(ctx context.Context) (protocol.SpeechStatus, error
 	return out, err
 }
 
+// SetSpeechKey gives the daemon the key of the speech service, or takes it away with an empty one.
+func (c *Client) SetSpeechKey(ctx context.Context, key string) (protocol.SpeechStatus, error) {
+	var out protocol.SpeechStatus
+	err := c.Call(ctx, protocol.MsgSpeechKeySetReq, protocol.SpeechKeySetRequest{Key: key}, &out)
+	return out, err
+}
+
+// SpeechVoices lists the voices of the speech service, none when it does not tell them.
+func (c *Client) SpeechVoices(ctx context.Context) ([]protocol.SpeechVoice, error) {
+	var out []protocol.SpeechVoice
+	err := c.Call(ctx, protocol.MsgSpeechVoicesReq, nil, &out)
+	return out, err
+}
+
 func (c *Client) SpeechTranscribe(ctx context.Context, req protocol.SpeechTranscribeRequest) (protocol.SpeechTranscribeResponse, error) {
 	var out protocol.SpeechTranscribeResponse
 	err := c.Call(ctx, protocol.MsgSpeechTranscribeReq, req, &out)

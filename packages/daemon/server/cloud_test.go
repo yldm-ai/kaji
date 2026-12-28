@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -449,5 +450,29 @@ func TestCloudProjectByName(t *testing.T) {
 		if got, err := d.cloudProject(ref, ""); err == nil {
 			t.Errorf("%q = %q", ref, got)
 		}
+	}
+}
+
+func TestCloudHostsRemoveIsIdempotent(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	if err := d.store.DeleteConnectedHost("cloud-missing"); !errors.Is(err, protocol.ErrHostNotFound) {
+		t.Fatalf("DeleteConnectedHost(missing) = %v, want ErrHostNotFound", err)
+	}
+	hosts := cloudHosts{d}
+	if err := hosts.Remove("cloud-missing"); err != nil {
+		t.Fatalf("Remove(missing) = %v, want nil", err)
+	}
+	if err := hosts.Add("cloud-abc", "builder", "ws://127.0.0.1:6767/ws"); err != nil {
+		t.Fatal(err)
+	}
+	if err := hosts.Remove("cloud-abc"); err != nil {
+		t.Fatalf("first Remove = %v, want nil", err)
+	}
+	if err := hosts.Remove("cloud-abc"); err != nil {
+		t.Fatalf("second Remove = %v, want nil", err)
+	}
+	list, err := d.store.ListConnectedHosts()
+	if err != nil || len(list) != 0 {
+		t.Fatalf("connected hosts = %+v %v, want empty", list, err)
 	}
 }

@@ -83,20 +83,25 @@ func (l *Lab) check(ctx context.Context, name, scenario, change string, argv []s
 	cmd := exec.CommandContext(checkCtx, argv[0], argv[1:]...)
 	cmd.Dir = g.Cwd
 	cmd.Env = append(l.env(l.home(name), g.Owner), "KAJI_LAB_APP="+devrelease.Binary(l.Release(g.Owner), "kaji"), "KAJI_LAB_REVISION="+m.Revision)
-	var output tail
-	cmd.Stdout = &output
-	cmd.Stderr = &output
-	result := "pass"
-	if err = cmd.Run(); err != nil {
-		result = "fail"
-		_, _ = fmt.Fprintf(&output, "\n%v", err)
-	}
-	g.Rounds[n].Result = result
-	g.Rounds[n].Output = strings.ToValidUTF8(string(output), "?")
+	g.Rounds[n].Result, g.Rounds[n].Output = runCheck(cmd)
 	if err = l.save(); err != nil {
 		return err
 	}
 	return l.report(ctx, name)
+}
+
+// runCheck runs a verification command and returns its result and the end of its output. A process that the command leaves behind may hold the output for a moment only, as the registry is locked meanwhile.
+func runCheck(cmd *exec.Cmd) (result, text string) {
+	var output tail
+	cmd.Stdout = &output
+	cmd.Stderr = &output
+	cmd.WaitDelay = 2 * time.Second
+	result = "pass"
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		result = "fail"
+		_, _ = fmt.Fprintf(&output, "\n%v", err)
+	}
+	return result, strings.ToValidUTF8(string(output), "?")
 }
 
 func (l *Lab) report(ctx context.Context, name string) error {

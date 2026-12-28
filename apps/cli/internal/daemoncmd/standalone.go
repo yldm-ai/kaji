@@ -27,6 +27,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/daemon/selfupdate"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/daemon/service"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
@@ -85,6 +86,11 @@ func RunDaemon(listen string, serviceManaged bool, webHandler http.Handler, fetc
 			return selfupdate.GoBack(home, inherited, err)
 		}
 		return err
+	}
+	if serviceManaged {
+		if err := service.RaisePriority(home); err != nil {
+			slog.Warn("give the installed service normal priority", "err", err)
+		}
 	}
 	return r.run(d)
 }

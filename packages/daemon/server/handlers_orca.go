@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -55,7 +56,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgWorkspaceEnvGetResp, sm.RequestID, nil, err)
 			return true
 		}
-		merged, _, dotEnvPath, dotEnvErr := mergeWorkspaceEnvWith(&ws, ws.Cwd)
+		merged, dotEnv, dotEnvPath, dotEnvErr := mergeWorkspaceEnvWith(&ws, ws.Cwd)
 		dotEnvError := ""
 		if dotEnvErr != nil {
 			dotEnvError = dotEnvErr.Error()
@@ -65,6 +66,7 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			Env:         merged,
 			DotEnvPath:  dotEnvPath,
 			DotEnvError: dotEnvError,
+			Unused:      unusedOf(dotEnv, ws.Env),
 			Secrets:     d.effectiveSecretNames(client, ws.ID),
 		}, nil)
 		return true
@@ -237,16 +239,31 @@ func (d *Daemon) setWorkspaceEnv(req protocol.WorkspaceEnvRequest) (protocol.Wor
 		}
 		clean[k] = v
 	}
-	kept := clean
+	// brought reports a variable that steers programs and is in clean only because the .env file has it: saving the others does not make it the user's.
+	brought := func(k string) bool {
+		_, before := ws.Env[k]
+		was, inIt := inFile[k]
+		return steersPrograms(k) && inIt && was == clean[k] && !before && !slices.Contains(req.Names, k)
+	}
+	kept := maps.Clone(clean)
+	maps.DeleteFunc(kept, func(k, _ string) bool { return brought(k) })
 	var dotEnvErr error
 	var finalEnv map[string]string
 	if ws.Cwd != "" && req.SyncDotEnv {
 		if dotEnvErr = readErr; dotEnvErr == nil {
 			dotEnvErr = writeDotEnvFile(dotEnvPath, clean)
 		}
-		// A second copy here would win over later edits of the file.
+		// A second copy here would win over later edits of the file, so only what no process takes from the file stays here too: what the user just set, and not what the file brought.
 		if dotEnvErr == nil {
 			kept = nil
+			for k, v := range clean {
+				if steersPrograms(k) && !brought(k) {
+					if kept == nil {
+						kept = map[string]string{}
+					}
+					kept[k] = v
+				}
+			}
 			finalEnv = clean
 		} else {
 			maps.DeleteFunc(kept, func(k, v string) bool { cur, ok := inFile[k]; return ok && cur == v })
@@ -259,12 +276,15 @@ func (d *Daemon) setWorkspaceEnv(req protocol.WorkspaceEnvRequest) (protocol.Wor
 	if dotEnvErr != nil {
 		return protocol.WorkspaceEnvResponse{}, fmt.Errorf("the variables are saved, but .env is not: %w", dotEnvErr)
 	}
-	if finalEnv == nil {
+	unused := unusedOf(inFile, saved.Env)
+	if finalEnv != nil {
+		unused = unusedOf(clean, saved.Env)
+	} else {
 		finalEnv = make(map[string]string, len(inFile)+len(saved.Env))
 		maps.Copy(finalEnv, inFile)
 		maps.Copy(finalEnv, saved.Env)
 	}
-	return protocol.WorkspaceEnvResponse{WorkspaceID: saved.ID, Env: finalEnv, DotEnvPath: dotEnvPath}, nil
+	return protocol.WorkspaceEnvResponse{WorkspaceID: saved.ID, Env: finalEnv, DotEnvPath: dotEnvPath, Unused: unused}, nil
 }
 
 // mergeWorkspaceEnvWith merges a workspace's .env file and saved Env overrides in a single disk read and without re-fetching ws from the store.

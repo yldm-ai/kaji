@@ -24,3 +24,10 @@ func (c *Client) SwarmEvents(ctx context.Context, req protocol.SwarmEventsReques
 func (c *Client) EndSwarm(ctx context.Context, swarmID string) error {
 	return c.Call(ctx, protocol.MsgSwarmEndReq, protocol.SwarmEndRequest{SwarmID: swarmID}, nil)
 }
+
+// TellSwarm gives workers of a swarm a message of the user, all of them when to is empty (ServerFeatures.SwarmMessages).
+func (c *Client) TellSwarm(ctx context.Context, swarmID string, to []string, text string) (protocol.SwarmMessageResponse, error) {
+	var out protocol.SwarmMessageResponse
+	err := c.Call(ctx, protocol.MsgSwarmMessageReq, protocol.SwarmMessageRequest{SwarmID: swarmID, To: to, Text: text}, &out)
+	return out, err
+}

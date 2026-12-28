@@ -139,9 +139,9 @@ func TestDesignInstructionStaysWhileAnUploadHoldsItBack(t *testing.T) {
 	s.Post(func() {
 		s.state.AttachBytes("notes.txt", "text/plain", []byte("notes"))
 		s.state.BrowserDesignMode.Set(true)
-		s.state.BrowserPickedElement.Set(&state.BrowserElementPick{Tag: "button", Selector: "#pay"})
+		s.state.AddBrowserPick(state.BrowserElementPick{Tag: "button", Selector: "#pay"})
 	})
-	const input = "id:browser-design-instruction-input"
+	const input = "id:browser-design-note-1"
 	s.WaitFor(input, 3*time.Second)
 	s.Type(input, "Make it blue")
 	s.Press("id:btn-browser-design-send")

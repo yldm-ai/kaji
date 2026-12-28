@@ -71,3 +71,36 @@ func TestUsageHistoryOutlivesTheProject(t *testing.T) {
 		t.Fatalf("history = %+v, %v", h, err)
 	}
 }
+
+// A store of an earlier version keeps its records, and they count as ones whose cost is known.
+func TestUsageRecordsOfAnEarlierVersion(t *testing.T) {
+	dir := t.TempDir()
+	old, err := openDatabase(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.db.Exec(`
+		CREATE TABLE usage_records (turn_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, project_id TEXT NOT NULL, project TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, ended_at INTEGER NOT NULL, input_tokens INTEGER NOT NULL, cached_input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cost_usd REAL NOT NULL) WITHOUT ROWID;
+		INSERT INTO usage_records VALUES ('old', 's', '', '', 'claude', 'm', 1000, 1, 0, 1, 0.5);`); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		st, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SaveUsageRecord(UsageRecord{TurnID: "new", SessionID: "s", Provider: "kaji", EndedAt: time.Now(), Usage: protocol.SessionUsage{InputTokens: 1}, CostUnknown: true}); err != nil {
+			t.Fatal(err)
+		}
+		var known, unknown string
+		if err := st.db.QueryRow(`SELECT (SELECT group_concat(turn_id) FROM usage_records WHERE cost_unknown = 0), (SELECT group_concat(turn_id) FROM usage_records WHERE cost_unknown = 1)`).Scan(&known, &unknown); err != nil || known != "old" || unknown != "new" {
+			t.Fatalf("known %q, unknown %q, %v", known, unknown, err)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

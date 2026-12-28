@@ -19,6 +19,11 @@ type SessionCostKeeper interface {
 	KeepsSessionCost() bool
 }
 
+// CostTeller is implemented by providers that say with SessionUsage.CostUnknown when they cannot tell a cost, so that without it a turn that cost nothing was free. Of the others a turn that used something and told no cost counts as one of unknown cost.
+type CostTeller interface {
+	TellsUnknownCost() bool
+}
+
 // SteeringProvider is implemented by providers that can take a message into a running turn through TurnRequest.SteerCh.
 type SteeringProvider interface {
 	SupportsSteering() bool
@@ -76,6 +81,9 @@ func codexMcpConfig(servers map[string]protocol.McpServerConfig) map[string]any 
 	return codexMcpTables(servers, codexMcpServer)
 }
 
+// codexKajiToolSeconds is how long Codex waits for a tool of Kaji. It gives up after a minute by itself, and a picture takes longer than that.
+const codexKajiToolSeconds = 330
+
 func codexMcpTables(servers map[string]protocol.McpServerConfig, table func(protocol.McpServerConfig) map[string]any) map[string]any {
 	if len(servers) == 0 {
 		return nil
@@ -85,6 +93,13 @@ func codexMcpTables(servers map[string]protocol.McpServerConfig, table func(prot
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	serverTable := func(name string) map[string]any {
+		t := table(servers[name])
+		if name == "kaji" {
+			t["tool_timeout_sec"] = codexKajiToolSeconds
+		}
+		return t
+	}
 	out := map[string]any{}
 	dotted := false
 	for _, n := range names {
@@ -96,13 +111,13 @@ func codexMcpTables(servers map[string]protocol.McpServerConfig, table func(prot
 	if dotted {
 		whole := map[string]any{}
 		for _, n := range names {
-			whole[n] = table(servers[n])
+			whole[n] = serverTable(n)
 		}
 		out["mcp_servers"] = whole
 		return out
 	}
 	for _, n := range names {
-		out["mcp_servers."+n] = table(servers[n])
+		out["mcp_servers."+n] = serverTable(n)
 	}
 	return out
 }

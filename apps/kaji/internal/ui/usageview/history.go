@@ -22,7 +22,10 @@ const (
 )
 
 // historyPeriods are the lengths of the period to choose from, in days.
-var historyPeriods = []int{7, 30, 90}
+var historyPeriods = []int{7, 30, 90, historyYear, state.UsageAllTime}
+
+// historyYear is the period that shows as a calendar.
+const historyYear = 365
 
 // History is the History tab: what the turns of the chosen days used, by day and by model or project.
 func History(cx *core.Scope, app *state.AppState) core.Node {
@@ -52,7 +55,14 @@ func History(cx *core.Scope, app *state.AppState) core.Node {
 				OptionsFunc: func() []ui.Option[int] {
 					opts := make([]ui.Option[int], len(historyPeriods))
 					for i, n := range historyPeriods {
-						opts[i] = ui.Option[int]{Value: n, Label: locales.UsageHistoryDays(cx, n), TestID: "usage-history-days-" + strconv.Itoa(n)}
+						label := locales.UsageHistoryDays(cx, n)
+						switch n {
+						case historyYear:
+							label = locales.UsageHistoryYear(cx)
+						case state.UsageAllTime:
+							label = locales.UsageHistoryAll(cx)
+						}
+						opts[i] = ui.Option[int]{Value: n, Label: label, TestID: "usage-history-days-" + strconv.Itoa(n)}
 					}
 					return opts
 				},
@@ -70,7 +80,11 @@ func History(cx *core.Scope, app *state.AppState) core.Node {
 						historyFigure("spend", colors, func() string { return locales.UsageHistorySpend(cx) }, func() string { return Spend(total.Get().CostUSD) }),
 						historyFigure("turns", colors, func() string { return locales.UsageHistoryTurns(cx) }, func() string { return i18n.FormatInteger(i18n.Language(cx), float64(total.Get().Turns)) }),
 					}},
-					historyChart(cx, h),
+					core.Show{
+						When: func() bool { return isHistoryYear(h.View.Get()) },
+						Then: func(cx *core.Scope) core.Node { return historyCalendar(cx, h) },
+						Else: func(cx *core.Scope) core.Node { return historyChart(cx, h) },
+					},
 					historyTable(cx, app, h),
 				}}
 			}},
@@ -93,7 +107,11 @@ func historyNote(cx *core.Scope, h *state.UsageHistoryState) string {
 	case len(v.History.Rows) == 0:
 		return locales.UsageHistoryEmpty(cx)
 	case v.History.Since != nil && v.History.Since.After(v.Starts[0]):
-		return locales.UsageHistorySince(cx, historyDay(cx, v.History.Since.Local()))
+		since := v.History.Since.Local()
+		if v.Months && since.Year() != v.Starts[len(v.Starts)-1].Year() {
+			return locales.UsageHistorySince(cx, historyDate(cx, since, "yMMMd"))
+		}
+		return locales.UsageHistorySince(cx, historyDay(cx, since))
 	}
 	return ""
 }
@@ -105,12 +123,14 @@ func historyFigure(id string, colors ui.Colors, label, value func() string) core
 	}}
 }
 
-// historyBar is one day of the chart.
+// historyBar is one day of the chart, or one month.
 type historyBar struct {
 	Start   time.Time
 	dateKey string
 	protocol.UsageTotal
-	// Share is the day's part of the highest day.
+	// Month says that the bar stands for the month that begins at Start.
+	Month bool
+	// Share is the bar's part of the highest one.
 	Share float32
 }
 
@@ -179,7 +199,7 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 	for i, at := range v.Starts {
 		u := at.Unix()
 		startsUnix[i] = u
-		bars[i].Start = at
+		bars[i].Start, bars[i].Month = at, v.Months
 		dateOff[i] = len(dateBuf)
 		dateBuf = appendDateOnly(dateBuf, at)
 		if i > 0 && u <= startsUnix[i-1] {
@@ -287,9 +307,9 @@ func historyChart(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 				return ""
 			}
 			if last {
-				return historyDay(cx, b[len(b)-1].Start)
+				return b[len(b)-1].when(cx)
 			}
-			return historyDay(cx, b[0].Start)
+			return b[0].when(cx)
 		}
 	}
 	return core.View{TestID: "usage-history-chart", Style: core.Style{Gap: 6}, Children: []core.Node{
@@ -330,11 +350,19 @@ func historyChart(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 	}}
 }
 
-// historyBarText is what a day's bar says to the pointer and to a screen reader.
+// when names the day or the month of b.
+func (b historyBar) when(cx *core.Scope) string {
+	if b.Month {
+		return historyDate(cx, b.Start, "yMMM")
+	}
+	return historyDay(cx, b.Start)
+}
+
+// historyBarText is what a bar says to the pointer and to a screen reader.
 func historyBarText(cx *core.Scope, b historyBar) string {
 	var out strings.Builder
 	out.Grow(48)
-	out.WriteString(historyDay(cx, b.Start))
+	out.WriteString(b.when(cx))
 	out.WriteString(" · ")
 	out.WriteString(CompactTokens(b.Tokens()))
 	out.WriteByte(' ')
@@ -503,8 +531,10 @@ func historyTable(cx *core.Scope, app *state.AppState, h *state.UsageHistoryStat
 func historyModelKey(r protocol.UsageHistoryRow) string   { return r.Provider + "\x00" + r.Model }
 func historyProjectKey(r protocol.UsageHistoryRow) string { return cmp.Or(r.Project, r.ProjectID) }
 
-func historyDay(cx *core.Scope, at time.Time) string {
-	return i18n.FormatDate(i18n.Language(cx), at, i18n.DateOptions{Skeleton: "MMMd"})
+func historyDay(cx *core.Scope, at time.Time) string { return historyDate(cx, at, "MMMd") }
+
+func historyDate(cx *core.Scope, at time.Time, skeleton string) string {
+	return i18n.FormatDate(i18n.Language(cx), at, i18n.DateOptions{Skeleton: skeleton})
 }
 
 // Spend writes a cost in cents, and a dash for agents that report none.
@@ -519,6 +549,17 @@ func Spend(usd float64) string {
 	buf[0] = '$'
 	b := strconv.AppendFloat(buf[:1], usd, 'f', 2, 64)
 	return string(b)
+}
+
+// Cost writes what the turns of a session cost, and says so when the cost of some is not known.
+func Cost(cx *core.Scope, u protocol.SessionUsage) string {
+	switch {
+	case !u.CostUnknown:
+		return Spend(u.TotalCostUSD)
+	case u.TotalCostUSD == 0:
+		return locales.CostNotKnown(cx)
+	}
+	return locales.CostAtLeast(cx, Spend(u.TotalCostUSD))
 }
 
 // CompactTokens writes a token count in three digits or so: 940, 12.4k, 3.1M.

@@ -303,6 +303,7 @@ func providerConfEqual(a, b protocol.ProviderUserConf) bool {
 		!slices.Equal(a.DisallowedTools, b.DisallowedTools) ||
 		!slices.EqualFunc(a.Models, b.Models, providerProfileModelEqual) ||
 		!slices.EqualFunc(a.AdditionalModels, b.AdditionalModels, providerProfileModelEqual) ||
+		!maps.EqualFunc(a.ModelFacts, b.ModelFacts, protocol.ModelFacts.Equal) ||
 		!maps.Equal(a.Env, b.Env) ||
 		!kajiToolsPolicyEqual(a.KajiTools, b.KajiTools) {
 		return false

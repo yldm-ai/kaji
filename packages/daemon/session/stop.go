@@ -182,7 +182,7 @@ func (m *Manager) OperationOf(sessionID string) string {
 // SendFirstPrompt sends the prompt that a session was created for, when that did not come with its creation. It is a message of whoever started the session. When that one was stopped meanwhile, the session goes again, since it would stay empty.
 func (m *Manager) SendFirstPrompt(req protocol.SendSessionMessageRequest) (protocol.SessionSnapshot, error) {
 	if snap, ok := m.Get(req.SessionID); ok {
-		req.SentFor = snap.Labels[startedByLabel]
+		req.SentFor, req.Automation = snap.Labels[startedByLabel], snap.Labels[protocol.LabelAutomation]
 	}
 	snap, err := m.SendMessage(req)
 	if errors.Is(err, errSenderStopped) {

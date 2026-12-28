@@ -675,7 +675,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 							return onboardingCompany(cx, draft, failure.Get)
 						}),
 						page(state.OnboardingAppearance, func(cx *core.Scope) core.Node {
-							return shellkit.ThemePicker(cx, app)
+							return shellkit.ThemeModes(cx, app)
 						}),
 						page(state.OnboardingProviders, func(cx *core.Scope) core.Node {
 							return core.Show{

@@ -983,6 +983,7 @@ func phoneSelection(cx *core.Scope, app *state.AppState, order func() []string, 
 	}, Children: []core.Node{
 		phone.Label(func() string { return locales.ShellSelectedCount(cx, len(sh.SelectedWorkspaceIDs.Get())) }, phone.TypeButton.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1),
 		button("btn-selection-all", lucide.CheckCheck, func() string { return locales.ShellSelectAll(cx) }, nil, func() { sh.SelectAllWorkspaces(core.Untracked(cx, order)) }),
+		sidebar.SelectionMenu(cx, app, core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Ellipsis, 22, colors.Muted)}}),
 		button("btn-selection-archive", lucide.Archive, func() string { return locales.ShellArchiveSelected(cx, len(sh.SelectedWorkspaceIDs.Get())) }, off, func() { sh.RequestArchiveWorkspaces(sh.SelectedWorkspaceIDs.GetUntracked()) }),
 		core.Show{When: func() bool { return len(sh.ActiveDescendants(sh.SelectedWorkspaceIDs.Get())) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return button("btn-selection-archive-tree", lucide.FolderTree, func() string { return locales.ShellArchiveWithDescendants(cx) }, off, func() { sh.RequestArchiveWithDescendants(sh.SelectedWorkspaceIDs.GetUntracked()) })
@@ -998,7 +999,7 @@ func phoneHintShown(app *state.AppState) bool {
 // phoneNotices are what the computer has to say over the list: it runs short of memory, disk or CPU, its daemon has an update pending, or the list can be grouped by project as it was.
 func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
-		core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return mobilepages.PhonePressure(cx, app) }},
+		core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return mobilepages.PhonePressureLine(cx, app) }},
 		core.Show{When: func() bool { return sidebar.UpdateShown(app) }, Then: func(cx *core.Scope) core.Node { return phoneUpdate(cx, app) }},
 		core.Show{When: func() bool { return phoneHintShown(app) }, Then: func(cx *core.Scope) core.Node {
 			sh := app.Shell

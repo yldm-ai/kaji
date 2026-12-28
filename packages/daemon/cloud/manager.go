@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,8 +60,8 @@ type Store interface {
 	SaveCloudNode(store.CloudNodeRecord) error
 	DeleteCloudNode(id string) error
 	ListCloudNodes() ([]store.CloudNodeRecord, error)
-	// SetCloudRate and ListCloudSpend keep what the nodes cost.
-	SetCloudRate(node, provider string, at time.Time, hourly float64) error
+	// SetCloudRate and ListCloudSpend keep what the nodes cost each account.
+	SetCloudRate(node, account string, at time.Time, hourly float64) error
 	ListCloudSpend(since time.Time) ([]store.CloudSpend, error)
 }
 
@@ -120,8 +121,8 @@ type Options struct {
 	OnEvent func(eventType string, c protocol.HookCloud)
 	// OnCredential hears that a node got a credential, once it exists, or that it was taken back; it may be nil.
 	OnCredential func(issued bool, c protocol.NodeCredential)
-	// OnAlert reports that the day's cost at the pool's provider passed cloud_pool.daily_alert_usd.
-	OnAlert func(protocol.CloudBudget)
+	// OnAlert reports that the day's cost of an account of the pool passed cloud_pool.daily_alert_usd.
+	OnAlert func(protocol.HookCloud)
 	Logger  *slog.Logger
 }
 
@@ -137,11 +138,16 @@ type Manager struct {
 	quotes map[string]quote
 	nodes  map[string]*node
 
-	// waiting is the work that asked for a node, with the last time it did. After a failure nothing is created before growAfter, for the reason growWhy.
+	// waiting is the work that asked for a node, with the last time it did. growWaits holds back the accounts in which the pool could not create one.
 	waiting   map[string]time.Time
 	growing   bool
-	growAfter time.Time
-	growWhy   string
+	growWaits map[string]growWait
+}
+
+// growWait is why the pool creates nothing in an account until a time.
+type growWait struct {
+	until time.Time
+	why   string
 }
 
 type quote struct {
@@ -178,7 +184,7 @@ func NewManager(o Options) *Manager {
 	if o.Pool == nil {
 		o.Pool = func() protocol.CloudPool { return protocol.CloudPool{} }
 	}
-	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]time.Time{}}
+	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, waiting: map[string]time.Time{}, growWaits: map[string]growWait{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	return m
 }
@@ -189,14 +195,30 @@ func (m *Manager) Start() error {
 	if err != nil {
 		return err
 	}
+	now := time.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rec := range recs {
 		// The prices in the configuration may have changed while the daemon was off.
-		if err := m.o.Store.SetCloudRate(rec.Node.ID, rec.Node.Spec.Provider, time.Now(), rate(m.o.Pool(), rec)); err != nil {
+		if err := m.o.Store.SetCloudRate(rec.Node.ID, rec.Node.Spec.AccountRef(), now, rate(m.o.Pool(), rec)); err != nil {
 			m.o.Logger.Error("save what a cloud node costs", "node", rec.Node.ID, "error", err)
 		}
 		m.launch(rec)
+	}
+	// Open spend spans for nodes that are no longer in cloud_nodes would otherwise accrue phantom cost against the budget on every later day.
+	if spans, err := m.o.Store.ListCloudSpend(now); err != nil {
+		m.o.Logger.Warn("read cloud spend", "error", err)
+	} else {
+		for _, s := range spans {
+			if !s.End.IsZero() || m.nodes[s.NodeID] != nil {
+				continue
+			}
+			if err := m.o.Store.SetCloudRate(s.NodeID, s.Account, now, 0); err != nil {
+				m.o.Logger.Warn("close cloud spend of a missing node", "node", s.NodeID, "account", s.Account, "error", err)
+			} else {
+				m.o.Logger.Warn("closed cloud spend of a missing node", "node", s.NodeID, "account", s.Account)
+			}
+		}
 	}
 	m.wg.Go(m.govern)
 	return nil
@@ -221,8 +243,9 @@ func (m *Manager) launch(rec store.CloudNodeRecord) {
 
 func (m *Manager) dir(id string) string { return filepath.Join(m.o.Dir, id) }
 
-func credentialsKey(provider string) string { return "cloud.credentials." + provider }
-func setupKey(id string) string             { return "cloud.setup." + id }
+// credentialsKey takes an account as protocol.CloudAccountRef names it, so the default account keeps the key it had before there were named ones.
+func credentialsKey(ref string) string { return "cloud.credentials." + ref }
+func setupKey(id string) string        { return "cloud.setup." + id }
 
 // hostID names the connected host of a node.
 func hostID(id string) string { return "cloud-" + id }
@@ -231,46 +254,53 @@ func displayName(n protocol.CloudNode) string {
 	return cmp.Or(n.Spec.Name, n.Spec.Provider+"-"+n.ID)
 }
 
-// provider opens a node's cloud with the stored credentials.
-func (m *Manager) provider(id string) (Provider, error) {
-	e, err := lookup(id)
+// provider opens the cloud of a node, or of one that could be made, with the stored credentials of its account.
+func (m *Manager) provider(spec protocol.CloudNodeSpec) (Provider, error) {
+	e, err := lookup(spec.Provider)
 	if err != nil {
 		return nil, err
 	}
-	raw, ok, err := m.o.Secrets.GetInternal(credentialsKey(id))
+	e.Account = spec.Account
+	raw, ok, err := m.o.Secrets.GetInternal(credentialsKey(e.Ref()))
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("there are no credentials for %s; run `kaji cloud login %s`", e.Name, id)
+		return nil, fmt.Errorf("there are no credentials for %s; run `kaji cloud login %s`", e.title(), e.Ref())
 	}
 	var credentials map[string]string
 	if err := json.Unmarshal([]byte(raw), &credentials); err != nil {
-		return nil, fmt.Errorf("the stored credentials for %s are damaged", e.Name)
+		return nil, fmt.Errorf("the stored credentials for %s are damaged", e.title())
 	}
-	return m.o.Open(id, credentials)
+	return m.o.Open(e.ID, credentials)
 }
 
-// Status lists the providers and nodes.
+// Status lists the accounts and nodes.
 func (m *Manager) Status() (protocol.CloudStatus, error) {
-	out := protocol.CloudStatus{Providers: make([]protocol.CloudProvider, len(catalog))}
+	var out protocol.CloudStatus
 	now := time.Now()
 	cfg := m.o.Config()
 	pool := m.o.Pool()
-	var provCfgsBuf [8]protocol.CloudProviderConfig
-	var provCfgs []protocol.CloudProviderConfig
-	if len(catalog) <= len(provCfgsBuf) {
-		provCfgs = provCfgsBuf[:len(catalog)]
-	} else {
-		provCfgs = make([]protocol.CloudProviderConfig, len(catalog))
+	m.mu.RLock()
+	all, spendErr := m.budgetsLocked(pool, now)
+	out.Nodes = make([]protocol.CloudNode, 0, len(m.nodes))
+	for _, n := range m.nodes {
+		out.Nodes = append(out.Nodes, n.rec.Node)
+		all.entry(n.rec.Node.Spec.AccountRef()) // listed also when the costs are not known
 	}
-	for i, e := range catalog {
-		e, c := configuredWith(e, cfg)
-		provCfgs[i] = c
-		_, ok, err := m.o.Secrets.GetInternal(e.credKey)
+	waits := maps.Clone(m.growWaits)
+	m.mu.RUnlock()
+	if spendErr != nil {
+		m.o.Logger.Warn("read cloud spend", "error", spendErr)
+	}
+	signedIn := map[string]bool{}
+	for _, e := range accounts(cfg, all) {
+		_, c, _ := configuredWith(e, e.Account, cfg)
+		_, ok, err := m.o.Secrets.GetInternal(credentialsKey(e.Ref()))
 		if err != nil {
 			return out, err
 		}
+		signedIn[e.Ref()] = ok
 		p := e.CloudProvider
 		p.Configured = ok
 		p.Images = e.layers(c)
@@ -281,58 +311,50 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 				p.Image = autoImage
 			}
 		}
-		out.Providers[i] = p
-	}
-	m.mu.RLock()
-	budgets, spendErr := m.allBudgetsLocked(pool, now)
-	if spendErr != nil {
-		m.o.Logger.Warn("read cloud spend", "error", spendErr)
-	} else {
-		for i := range catalog {
-			out.Providers[i].Budget = budgetToStatus(budgets[i], provCfgs[i])
+		if spendErr == nil {
+			p.Budget = budgetToStatus(all.of(e.Ref()), c)
 		}
+		out.Providers = append(out.Providers, p)
 	}
-	if pool.Enabled {
-		if spendErr != nil {
-			out.Pool = m.poolStatusWithBudget(pool, budget{}, spendErr, now)
-		} else if idx, ok := catalogIdxByID[pool.Provider]; ok {
-			out.Pool = m.poolStatusWithBudget(pool, budgets[idx], nil, now)
-		} else {
-			b, err := m.budgetLocked(pool.Provider, now)
-			out.Pool = m.poolStatusWithBudget(pool, b, err, now)
-		}
-	} else {
-		out.Pool = m.poolStatusWithBudget(pool, budget{}, nil, now)
+	out.Pool = protocol.CloudPoolStatus{Enabled: pool.Enabled, Accounts: pool.AccountRefs(), DailyAlertUSD: pool.DailyAlertUSD, HourlyCapUSD: pool.HourlyCapUSD}
+	if len(pool.Accounts) > 0 {
+		out.Pool.Provider = pool.Accounts[0].Provider
 	}
-	out.Nodes = make([]protocol.CloudNode, 0, len(m.nodes))
-	for _, n := range m.nodes {
-		out.Nodes = append(out.Nodes, n.rec.Node)
+	switch {
+	case !pool.Enabled:
+	case spendErr != nil:
+		out.Pool.Blocked = spendErr.Error()
+	default:
+		out.Pool.Blocked = poolBlocked(pool, all, signedIn, waits, now)
 	}
-	m.mu.RUnlock()
 	slices.SortFunc(out.Nodes, func(a, b protocol.CloudNode) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
 	})
 	return out, nil
 }
 
-// machines returns the nodes of a provider that may have a machine.
-func (m *Manager) machines(provider string) []store.CloudNodeRecord {
+// machines returns the nodes of an account that may have a machine.
+func (m *Manager) machines(ref string) []store.CloudNodeRecord {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []store.CloudNodeRecord
 	for _, n := range m.nodes {
-		if n.rec.Node.Spec.Provider == provider && n.rec.Node.Phase != protocol.CloudNodeFailed {
+		if n.rec.Node.Spec.AccountRef() == ref && n.rec.Node.Phase != protocol.CloudNodeFailed {
 			out = append(out, n.rec)
 		}
 	}
 	return out
 }
 
-// Login stores the credentials of a provider. Those of another account would make the daemon believe that its machines are gone, so new credentials have to show the machines that exist.
+// Login stores the credentials of an account. Those of another account would make the daemon believe that its machines are gone, so new credentials have to show the machines that exist.
 func (m *Manager) Login(ctx context.Context, req protocol.CloudLoginRequest) error {
 	e, err := lookup(req.Provider)
 	if err != nil {
 		return err
+	}
+	e, _, known := m.configured(e, req.Account)
+	if !known {
+		return protocol.UnknownCloudAccount(e.ID, req.Account)
 	}
 	credentials, err := e.checkCredentials(req.Credentials)
 	if err != nil {
@@ -342,7 +364,7 @@ func (m *Manager) Login(ctx context.Context, req protocol.CloudLoginRequest) err
 	if err != nil {
 		return err
 	}
-	for _, rec := range m.machines(e.ID) {
+	for _, rec := range m.machines(e.Ref()) {
 		machine, err := p.Find(ctx, Request{NodeID: rec.Node.ID, Spec: rec.Node.Spec})
 		if err != nil {
 			return fmt.Errorf("looking up node %s with these credentials: %w", rec.Node.ID, err)
@@ -355,23 +377,32 @@ func (m *Manager) Login(ctx context.Context, req protocol.CloudLoginRequest) err
 	if err != nil {
 		return err
 	}
-	if err := m.o.Secrets.SetInternal(credentialsKey(e.ID), string(b)); err != nil {
+	if err := m.o.Secrets.SetInternal(credentialsKey(e.Ref()), string(b)); err != nil {
 		return err
 	}
+	m.mu.Lock()
+	delete(m.growWaits, e.Ref()) // the reason may have been the credentials
+	m.mu.Unlock()
 	m.o.OnChange()
 	return nil
 }
 
-// Logout forgets the credentials of a provider without machines.
+// Logout forgets the credentials of an account without machines. One that was taken out of the configuration can still have some.
 func (m *Manager) Logout(req protocol.CloudLogoutRequest) error {
 	e, err := lookup(req.Provider)
 	if err != nil {
 		return err
 	}
-	if recs := m.machines(e.ID); len(recs) > 0 {
-		return fmt.Errorf("node %s still needs the %s credentials; destroy it first", recs[0].Node.ID, e.Name)
+	e, _, known := m.configured(e, req.Account)
+	if recs := m.machines(e.Ref()); len(recs) > 0 {
+		return fmt.Errorf("node %s still needs the credentials for %s; destroy it first", recs[0].Node.ID, e.title())
 	}
-	if err := m.o.Secrets.DeleteInternal(credentialsKey(e.ID)); err != nil {
+	if !known {
+		if _, ok, err := m.o.Secrets.GetInternal(credentialsKey(e.Ref())); err != nil || !ok {
+			return cmp.Or(err, fmt.Errorf("there is no cloud account %q", e.Ref()))
+		}
+	}
+	if err := m.o.Secrets.DeleteInternal(credentialsKey(e.Ref())); err != nil {
 		return err
 	}
 	m.o.OnChange()
@@ -395,15 +426,48 @@ func validNodeName(s string) bool {
 	return true
 }
 
-// Quote prices a node. It creates nothing, here or at the provider. What the request leaves out takes the settings of the provider and of the pool.
+// Quote prices a node. It creates nothing, here or at the provider. What the request leaves out takes the settings of the account and of the pool. Without a provider, the pool chooses the account.
 func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (protocol.CloudQuote, error) {
 	pool := m.o.Pool()
-	req.Spec.Provider = cmp.Or(req.Spec.Provider, pool.Provider)
+	if req.Spec.Provider != "" {
+		return m.quote(ctx, pool, req)
+	}
+	if req.Spec.Account != "" {
+		return protocol.CloudQuote{}, fmt.Errorf("the account %q needs its provider, such as gcp/%s", req.Spec.Account, req.Spec.Account)
+	}
+	candidates := m.candidates(pool)
+	if t := req.Spec.InstanceType; slices.ContainsFunc(candidates, func(a protocol.CloudPoolAccount) bool { return a.Provider == protocol.CloudTypeProvider(t) }) && t != "" {
+		candidates = slices.DeleteFunc(candidates, func(a protocol.CloudPoolAccount) bool { return a.Provider != protocol.CloudTypeProvider(t) })
+	}
+	// The first account that the pool may use, else the first that has an offer to approve, else the first error.
+	var offered *protocol.CloudQuote
+	var failed error
+	for _, a := range candidates {
+		req.Spec.Provider, req.Spec.Account = a.Provider, a.Account
+		q, err := m.quote(ctx, pool, req)
+		if err == nil && (q.Covered || !pool.Enabled) {
+			return q, nil
+		}
+		if err == nil && offered == nil {
+			offered = &q
+		}
+		failed = cmp.Or(failed, err)
+	}
+	if offered != nil {
+		return *offered, nil
+	}
+	return protocol.CloudQuote{}, cmp.Or(failed, errors.New("cloud_pool.accounts names no account"))
+}
+
+func (m *Manager) quote(ctx context.Context, pool protocol.CloudPool, req protocol.CloudQuoteRequest) (protocol.CloudQuote, error) {
 	e, err := lookup(req.Spec.Provider)
 	if err != nil {
 		return protocol.CloudQuote{}, err
 	}
-	e, c := m.configured(e)
+	e, c, known := m.configured(e, req.Spec.Account)
+	if !known {
+		return protocol.CloudQuote{}, protocol.UnknownCloudAccount(e.ID, e.Account)
+	}
 	req.Spec.DiskGB = cmp.Or(req.Spec.DiskGB, pool.DiskGB)
 	req.Spec.IdleMinutes = cmp.Or(req.Spec.IdleMinutes, int(pool.IdleDestroy/time.Minute))
 	spec, err := e.complete(req.Spec)
@@ -430,13 +494,13 @@ func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (pr
 	if err != nil {
 		return protocol.CloudQuote{}, err
 	}
-	p, err := m.provider(e.ID)
+	p, err := m.provider(spec)
 	if err != nil {
 		return protocol.CloudQuote{}, err
 	}
 	offer, err := p.Offer(ctx, spec)
 	if err != nil {
-		return protocol.CloudQuote{}, fmt.Errorf("%s: %w", e.Name, err)
+		return protocol.CloudQuote{}, fmt.Errorf("%s: %w", e.title(), err)
 	}
 	chosen, err := e.image(ctx, p, c, offer, dir)
 	if err != nil {
@@ -451,7 +515,8 @@ func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (pr
 	if err := m.o.Installable(offer.Arch); err != nil {
 		return protocol.CloudQuote{}, err
 	}
-	if listed, ok := pool.Types[offer.Spec.InstanceType]; ok && !offer.Price.Known && e.ID == pool.Provider && offer.Spec.Region == pool.Region {
+	account, pooled := pool.Account(e.Ref())
+	if listed, ok := pool.Types[offer.Spec.InstanceType]; ok && !offer.Price.Known && pooled && offer.Spec.Region == account.Region {
 		offer.Price = protocol.CloudPrice{Known: true, Hourly: listed, Currency: usd, Note: "the price is the one in cloud_pool.types; " + offer.Price.Note}
 	}
 	var id [6]byte
@@ -489,7 +554,7 @@ func (m *Manager) Approve(req protocol.CloudApproveRequest) (protocol.CloudNode,
 		return protocol.CloudNode{}, err
 	}
 	// Again and not only with the quote: the configuration may have changed since, and other nodes may have been created.
-	e, c := m.configured(e)
+	e, c, _ := m.configured(e, q.Spec.Account)
 	if err := e.allows(q.Spec.InstanceType); err != nil {
 		return protocol.CloudNode{}, err
 	}
@@ -508,8 +573,8 @@ func (m *Manager) Approve(req protocol.CloudApproveRequest) (protocol.CloudNode,
 	} else if !req.AcceptUnknownPrice {
 		return protocol.CloudNode{}, errors.New("the price of this quote is unknown; the approval has to accept that")
 	}
-	if _, ok, err := m.o.Secrets.GetInternal(credentialsKey(q.Spec.Provider)); err != nil || !ok {
-		return protocol.CloudNode{}, cmp.Or(err, errors.New("the credentials for the provider are gone"))
+	if _, ok, err := m.o.Secrets.GetInternal(credentialsKey(e.Ref())); err != nil || !ok {
+		return protocol.CloudNode{}, cmp.Or(err, errors.New("the credentials for the account are gone"))
 	}
 	now := time.Now().UTC()
 	rec := store.CloudNodeRecord{Image: q.image, Provision: q.provision, TokenQuotaUSD: q.EveryAPIQuotaUSD, SetupDone: q.setup == "", Node: protocol.CloudNode{
@@ -719,7 +784,7 @@ func (m *Manager) saveLocked(n *node, fn func(*store.CloudNodeRecord) error) err
 		return nil
 	}
 	// First, so that no machine is requested whose cost is not written down.
-	if err := m.o.Store.SetCloudRate(rec.Node.ID, rec.Node.Spec.Provider, time.Now(), rate(m.o.Pool(), rec)); err != nil {
+	if err := m.o.Store.SetCloudRate(rec.Node.ID, rec.Node.Spec.AccountRef(), time.Now(), rate(m.o.Pool(), rec)); err != nil {
 		return fmt.Errorf("save what the node costs: %w", err)
 	}
 	if err := m.o.Store.SaveCloudNode(rec); err != nil {
@@ -735,7 +800,7 @@ func (m *Manager) drop(n *node) error {
 	m.mu.Lock()
 	id := n.rec.Node.ID
 	// The cost ends first: once the node is forgotten, nothing would end it any more.
-	err := m.o.Store.SetCloudRate(id, n.rec.Node.Spec.Provider, time.Now(), 0)
+	err := m.o.Store.SetCloudRate(id, n.rec.Node.Spec.AccountRef(), time.Now(), 0)
 	if err == nil {
 		err = m.o.Store.DeleteCloudNode(id)
 	}
@@ -778,7 +843,7 @@ func (m *Manager) drive(n *node) {
 				m.o.Logger.Warn("cloud node did not come up", "node", id, "error", err)
 				if m.record(n).Node.Pool {
 					m.mu.Lock()
-					m.growWhy, m.growAfter = "the last node did not come up: "+err.Error(), time.Now().Add(growBackoff)
+					m.growWaits[rec.Node.Spec.AccountRef()] = growWait{time.Now().Add(growBackoff), "the last node did not come up: " + err.Error()}
 					m.mu.Unlock()
 				}
 				failed := protocol.HookCloud{Step: "setup", Error: err.Error(), Fatal: !m.record(n).Prepared}
@@ -793,7 +858,7 @@ func (m *Manager) drive(n *node) {
 				if m.record(n).Prepared {
 					// It holds work from before it was stopped, which is not destroyed for a machine that is slow to start.
 					m.detail(n, "It could not be started again: "+err.Error())
-					if m.overBudget() {
+					if m.overBudget(n) {
 						m.hold(n, protocol.CloudActivity{Working: []string{"what it was stopped with"}})
 						continue
 					}
@@ -844,7 +909,7 @@ func (m *Manager) bringUp(n *node) error {
 	ctx := n.step
 	rec := m.record(n)
 	id := rec.Node.ID
-	p, err := m.provider(rec.Node.Spec.Provider)
+	p, err := m.provider(rec.Node.Spec)
 	if err != nil {
 		return err
 	}
@@ -965,7 +1030,7 @@ func (m *Manager) event(eventType string, n protocol.CloudNode, more protocol.Ho
 	if m.o.OnEvent == nil {
 		return
 	}
-	more.Provider, more.NodeID, more.Name, more.Region, more.InstanceType, more.Missing = n.Spec.Provider, n.ID, displayName(n), n.Spec.Region, n.Spec.InstanceType, n.Missing
+	more.Provider, more.Account, more.NodeID, more.Name, more.Region, more.InstanceType, more.Missing = n.Spec.Provider, n.Spec.Account, n.ID, displayName(n), n.Spec.Region, n.Spec.InstanceType, n.Missing
 	more.Price, more.Pool = &n.Price, n.Pool
 	if n.Phase == protocol.CloudNodeReady {
 		more.HostID = n.HostID
@@ -1294,7 +1359,7 @@ func (m *Manager) watch(n *node) {
 		if err != nil {
 			// Not idle: it may be working behind a broken connection.
 			m.detail(n, "The node does not answer: "+err.Error())
-			if m.record(n).Node.Pool && m.overBudget() {
+			if m.record(n).Node.Pool && m.overBudget(n) {
 				if m.hold(n, protocol.CloudActivity{Working: []string{"unknown"}}); m.record(n).Node.Phase != protocol.CloudNodeReady {
 					return
 				}
@@ -1304,7 +1369,7 @@ func (m *Manager) watch(n *node) {
 			}
 			askedProvider = time.Now()
 			rec := m.record(n)
-			p, err := m.provider(rec.Node.Spec.Provider)
+			p, err := m.provider(rec.Node.Spec)
 			if err != nil {
 				continue
 			}
@@ -1321,7 +1386,7 @@ func (m *Manager) watch(n *node) {
 			continue
 		}
 		missing = 0
-		if m.record(n).Node.Pool && m.overBudget() {
+		if m.record(n).Node.Pool && m.overBudget(n) {
 			if m.hold(n, a); m.record(n).Node.Phase != protocol.CloudNodeReady {
 				return
 			}
@@ -1443,7 +1508,7 @@ func (m *Manager) destroyOnce(rec store.CloudNodeRecord) (gone bool, err error) 
 	if rec.RequestedAt.IsZero() {
 		return true, nil
 	}
-	p, err := m.provider(rec.Node.Spec.Provider)
+	p, err := m.provider(rec.Node.Spec)
 	if err != nil {
 		return false, err
 	}

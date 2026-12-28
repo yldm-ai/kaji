@@ -75,6 +75,8 @@ type ChatUXState struct {
 	resending map[string]bool
 	// ConfigOpen shows the main composer's session configuration menu: provider, model, mode, thinking, the provider's options and profile (session.config).
 	ConfigOpen *core.Signal[bool]
+	// SaveChoice asks what the file of a conversation is to hold.
+	SaveChoice *core.Signal[bool]
 
 	pendingLink *core.Signal[*PromptLink]
 	// uploads are the files on their way into a draft, which its message waits for.
@@ -117,6 +119,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		PendingResend:      core.NewSignal[*MessageResend](cx, nil),
 		resending:          make(map[string]bool),
 		ConfigOpen:         core.NewSignal(cx, false),
+		SaveChoice:         core.NewSignal(cx, false),
 		pendingLink:        core.NewSignal[*PromptLink](cx, nil),
 		uploads:            core.NewSignalFunc(cx, []ComposerUpload(nil), nil),
 	}

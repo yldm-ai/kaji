@@ -24,7 +24,7 @@ func TestCodexMcpConfig(t *testing.T) {
 	}
 	cfg := codexMcpConfig(servers)
 	want := map[string]any{
-		"mcp_servers.kaji": map[string]any{"url": "http://127.0.0.1:6767/mcp/sessions?callerSessionId=se-1", "http_headers": map[string]string{"Authorization": "Bearer tok"}},
+		"mcp_servers.kaji": map[string]any{"url": "http://127.0.0.1:6767/mcp/sessions?callerSessionId=se-1", "http_headers": map[string]string{"Authorization": "Bearer tok"}, "tool_timeout_sec": 330},
 		"mcp_servers.docs": map[string]any{"command": "docs-mcp", "args": []string{"--stdio"}, "env": map[string]string{"A": "1"}},
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -45,7 +45,7 @@ func TestCodexMcpConfig(t *testing.T) {
 	args, env := codexMcpConfigArgs(servers)
 	wantArgs := []string{
 		"-c", `mcp_servers.docs={args = ['-c', 'export A="$KAJI_MCP_TOKEN_1"; unset KAJI_MCP_TOKEN_1; exec "$0" "$@"', 'docs-mcp', '--stdio'], command = '/bin/sh', env_vars = ['KAJI_MCP_TOKEN_1']}`,
-		"-c", `mcp_servers.kaji={env_http_headers = {Authorization = 'KAJI_MCP_TOKEN_2'}, url = 'http://127.0.0.1:6767/mcp/sessions?callerSessionId=se-1'}`,
+		"-c", `mcp_servers.kaji={env_http_headers = {Authorization = 'KAJI_MCP_TOKEN_2'}, tool_timeout_sec = 330, url = 'http://127.0.0.1:6767/mcp/sessions?callerSessionId=se-1'}`,
 	}
 	if !slices.Equal(args, wantArgs) {
 		t.Fatalf("args mismatch:\n got %q\nwant %q", args, wantArgs)

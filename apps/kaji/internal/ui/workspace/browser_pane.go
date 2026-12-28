@@ -45,6 +45,22 @@ type BrowserModel struct {
 	loaded func(id string)
 }
 
+// samePage reports whether two addresses name one page, whatever part of it they point to.
+func samePage(a, b string) bool {
+	a, _, _ = strings.Cut(a, "#")
+	b, _, _ = strings.Cut(b, "#")
+	return strings.TrimSuffix(a, "/") == strings.TrimSuffix(b, "/")
+}
+
+// designMark is one pick as the page draws it, in the page's coordinates.
+type designMark struct {
+	N int     `json:"n"`
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
 func NewBrowserModel(cx *core.Scope, app *state.AppState) *BrowserModel {
 	br := app.Browser
 	wsID := func() string { return app.SelectedWorkspaceID.Get() }
@@ -121,29 +137,81 @@ function snapshot(el){
       borderRadius:cs.borderRadius
     },
     rect:{x:r.x,y:r.y,w:r.width,h:r.height},
+    view:{w:innerWidth,h:innerHeight},
+    scroll:{x:scrollX,y:scrollY},
     url:location.href
   };
 }
+function send(pick){
+  if(window.nsgo&&window.nsgo.postMessage){window.nsgo.postMessage(JSON.stringify(pick));}
+}
+function outline(x,y,w,h){
+  box.style.left=x+'px';box.style.top=y+'px';box.style.width=w+'px';box.style.height=h+'px';
+}
+// An area is found in the code by the innermost element around it.
+function area(a){
+  var el=document.elementFromPoint(a.x+a.w/2,a.y+a.h/2)||document.body;
+  while(el.parentElement){
+    var r=el.getBoundingClientRect();
+    if(r.left<=a.x&&r.top<=a.y&&r.right>=a.x+a.w&&r.bottom>=a.y+a.h)break;
+    el=el.parentElement;
+  }
+  return {type:'kaji-design-pick',kind:'area',tag:el.tagName.toLowerCase(),selector:cssPath(el),rect:a,view:{w:innerWidth,h:innerHeight},scroll:{x:scrollX,y:scrollY},url:location.href};
+}
+var from=null,drawn=null,swallow=false;
 window.__kajiDesignCapture=function(){
   var el=window.__kajiDesignOver;
   if(!el||!el.isConnected)el=document.querySelector('h1,button,a,main,section')||document.body;
   return JSON.stringify(snapshot(el));
 };
 window.__kajiDesignMove=function(e){
+  if(from){
+    var a={x:Math.min(from.x,e.clientX),y:Math.min(from.y,e.clientY),w:Math.abs(e.clientX-from.x),h:Math.abs(e.clientY-from.y)};
+    if(drawn||a.w>6||a.h>6){drawn=a;e.preventDefault();e.stopPropagation();outline(a.x,a.y,a.w,a.h);return;}
+  }
   var el=document.elementFromPoint(e.clientX,e.clientY);
   if(!el||el.id==='__kaji_design_box')return;
   window.__kajiDesignOver=el;
   var r=el.getBoundingClientRect();
-  box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px';
+  outline(r.left,r.top,r.width,r.height);
+};
+window.__kajiDesignDown=function(e){
+  if(e.button!==0)return;
+  e.preventDefault();e.stopPropagation();
+  from={x:e.clientX,y:e.clientY};drawn=null;swallow=false;
+};
+window.__kajiDesignUp=function(e){
+  if(!from)return;
+  e.preventDefault();e.stopPropagation();
+  var a=drawn;from=drawn=null;
+  if(!a)return;
+  // The click that ends the drawing picks no element.
+  swallow=true;
+  if(a.w>6&&a.h>6)send(area(a));
+};
+window.__kajiDesignMark=function(marks){
+  document.querySelectorAll('[data-kaji-design-mark]').forEach(function(m){m.remove();});
+  marks.forEach(function(p){
+    var m=document.createElement('div'),n=document.createElement('span');
+    m.setAttribute('data-kaji-design-mark','');
+    m.style.cssText='position:absolute;pointer-events:none;box-sizing:border-box;z-index:2147483646;border:2px dashed #6366f1;border-radius:4px;';
+    m.style.left=p.x+'px';m.style.top=p.y+'px';m.style.width=p.w+'px';m.style.height=p.h+'px';
+    n.textContent=p.n;
+    n.style.cssText='position:absolute;left:-2px;top:-2px;min-width:18px;padding:0 5px;box-sizing:border-box;border-radius:4px;background:#6366f1;color:#fff;font:600 12px/18px sans-serif;text-align:center;';
+    m.appendChild(n);
+    document.documentElement.appendChild(m);
+  });
 };
 window.__kajiDesignClick=function(e){
   e.preventDefault();e.stopPropagation();
+  if(swallow){swallow=false;return;}
   var el=document.elementFromPoint(e.clientX,e.clientY);
   if(!el||el.id==='__kaji_design_box')return;
-  var payload=JSON.stringify(snapshot(el));
-  if(window.nsgo&&window.nsgo.postMessage){window.nsgo.postMessage(payload);}
+  send(snapshot(el));
 };
 document.addEventListener('mousemove',window.__kajiDesignMove,true);
+document.addEventListener('mousedown',window.__kajiDesignDown,true);
+document.addEventListener('mouseup',window.__kajiDesignUp,true);
 document.addEventListener('click',window.__kajiDesignClick,true);
 return 'design-mode-enabled';
 })()`
@@ -151,7 +219,10 @@ return 'design-mode-enabled';
 	const designModeDisableJS = `(function(){
 window.__kajiDesignOn=false;
 if(window.__kajiDesignMove)document.removeEventListener('mousemove',window.__kajiDesignMove,true);
+if(window.__kajiDesignDown)document.removeEventListener('mousedown',window.__kajiDesignDown,true);
+if(window.__kajiDesignUp)document.removeEventListener('mouseup',window.__kajiDesignUp,true);
 if(window.__kajiDesignClick)document.removeEventListener('click',window.__kajiDesignClick,true);
+if(window.__kajiDesignMark)window.__kajiDesignMark([]);
 var b=document.getElementById('__kaji_design_box');if(b)b.remove();
 return 'design-mode-disabled';
 })()`
@@ -163,17 +234,26 @@ return 'design-mode-disabled';
 		var envelope struct {
 			Type string `json:"type"`
 		}
-		if json.Unmarshal([]byte(raw), &envelope) != nil || envelope.Type != "kaji-design-pick" || !app.BrowserDesignMode.GetUntracked() {
+		if json.Unmarshal([]byte(raw), &envelope) != nil || envelope.Type != "kaji-design-pick" || !app.BrowserDesignMode.GetUntracked() || id != core.Untracked(cx, activeID) {
 			return
 		}
 		var pick state.BrowserElementPick
 		if json.Unmarshal([]byte(raw), &pick) == nil && pick.Selector != "" {
 			pick.URL = br.PageURL(core.Untracked(cx, activeID), pick.URL)
 			cx.Capture(activeRef(), func(png []byte, err error) {
-				if err == nil && len(png) > 0 {
-					pick.ScreenshotData = base64.StdEncoding.EncodeToString(png)
+				if !app.BrowserDesignMode.GetUntracked() {
+					return
 				}
-				app.BrowserPickedElement.Set(&pick)
+				if err != nil || len(png) == 0 {
+					app.AddBrowserPick(pick)
+					return
+				}
+				pick.ScreenshotData = base64.StdEncoding.EncodeToString(png)
+				key := app.AddBrowserPick(pick)
+				go func() {
+					cut := base64.StdEncoding.EncodeToString(state.CropBrowserPick(png, pick))
+					cx.Post(func() { app.PictureBrowserPick(key, cut) })
+				}()
 			})
 		}
 	}
@@ -182,7 +262,7 @@ return 'design-mode-disabled';
 		next := !app.BrowserDesignMode.GetUntracked()
 		app.BrowserDesignMode.Set(next)
 		if !next {
-			app.BrowserPickedElement.Set(nil)
+			app.BrowserSelectedPicks.Set(nil)
 		}
 	}
 	// Design mode takes every click of its page, so only the shown tab has it: another tab and the end of the mode, which sending a pick is too, give the page back.
@@ -205,6 +285,39 @@ return 'design-mode-disabled';
 			run(tab, designModeEnableJS)
 			designTab = tab
 		})
+	})
+
+	// The page shows what waits to be sent with the numbers of the list. A page without marks is not asked to draw none.
+	marked := map[string]string{}
+	mark := func(id string, loaded bool) {
+		ref := br.WebViewRef(id)
+		if ref == nil {
+			return
+		}
+		marks := []designMark{}
+		page := core.Untracked(cx, pageURL)
+		for i, p := range app.BrowserSelectedPicks.GetUntracked() {
+			if p.URL == "" || samePage(p.URL, page) {
+				marks = append(marks, designMark{N: i + 1, X: p.Rect.X + p.Scroll.X, Y: p.Rect.Y + p.Scroll.Y, W: p.Rect.W, H: p.Rect.H})
+			}
+		}
+		list, _ := json.Marshal(marks)
+		// Writing a note changes no mark.
+		if _, known := marked[id]; loaded || !known {
+			marked[id] = "[]"
+		}
+		if marked[id] == string(list) {
+			return
+		}
+		marked[id] = string(list)
+		ref.Evaluate("window.__kajiDesignMark&&window.__kajiDesignMark("+string(list)+")", func(string, error) {})
+	}
+	cx.Effect(func() {
+		app.BrowserSelectedPicks.Get()
+		if id := activeID(); app.BrowserDesignMode.Get() && id != "" {
+			pageURL()
+			cx.Untrack(func() { mark(id, false) })
+		}
 	})
 
 	captureActiveElement := func() {
@@ -253,7 +366,7 @@ return 'design-mode-disabled';
 	lastURL := app.BrowserURL.GetUntracked()
 
 	navigate := func(raw string) {
-		u := state.BrowserAddress(raw)
+		u := state.BrowserAddress(raw, app.BrowserSearch.GetUntracked())
 		if u == "" {
 			return
 		}
@@ -393,6 +506,7 @@ return 'design-mode-disabled';
 		loaded: func(id string) {
 			if app.BrowserDesignMode.GetUntracked() && core.Untracked(cx, activeID) == id {
 				evalActive(designModeEnableJS, func(_ string, _ error) {})
+				mark(id, true)
 			}
 		},
 	}

@@ -137,6 +137,12 @@ func writeXMLText(b *strings.Builder, s string) {
 }
 
 const (
+	// plistProcessType has launchd run the daemon, and with it the agents and terminals it starts, at the priority of a program that somebody started. Without it, launchd gives its jobs a lower one, and on a busy computer the daemon does not answer.
+	plistProcessType = `	<key>ProcessType</key>
+	<string>Interactive</string>
+`
+	plistRunAtLoad = `	<key>RunAtLoad</key>`
+
 	plistHeader = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -157,7 +163,7 @@ const (
 	plistMid1 = `</string>
 		<string>--service-managed</string>
 	</array>
-	<key>RunAtLoad</key>
+` + plistProcessType + plistRunAtLoad + `
 	<true/>
 	<key>KeepAlive</key>
 	<dict>

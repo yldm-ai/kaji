@@ -447,6 +447,13 @@ func appendSessionUsageJSON(dst []byte, u *protocol.SessionUsage) ([]byte, bool)
 			return dst, false
 		}
 	}
+	if u.CostUnknown {
+		if !first {
+			dst = append(dst, ',')
+		}
+		first = false
+		dst = append(dst, `"costUnknown":true`...)
+	}
 	addInt(`"contextWindowMaxTokens":`, u.ContextWindowMaxTokens)
 	addInt(`"contextWindowUsedTokens":`, u.ContextWindowUsed)
 	return append(dst, '}'), true

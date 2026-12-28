@@ -3,6 +3,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -39,7 +40,7 @@ func (m *Manager) leaveCutTurn(la *liveSession, sink *managerSink, res providers
 	la.mu.Unlock()
 	sink.leave()
 	la.mu.Lock()
-	m.recordUsageLocked(la, turnID, &res)
+	m.recordUsageLocked(la, turnID, &res, false)
 	if res.Persistence != nil {
 		la.snap.Persistence = res.Persistence
 	}
@@ -106,6 +107,8 @@ func (m *Manager) reattach(la *liveSession, host providers.SessionHost) {
 	sysPrompt := la.systemPrompt
 	env := la.env
 	la.mu.Unlock()
+	// What the agent asks for is answered by the mode it works in and the one the session has now (see requestPermission).
+	snap.Mode = cmp.Or(host.ModeOf(snap.ID), snap.Mode)
 	turns, _ := host.LiveTurns(snap.ID)
 	active := ""
 	for _, t := range turns {

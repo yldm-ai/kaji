@@ -93,7 +93,7 @@ func TestBrowserToolsEndToEnd(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names[tool.Name] = true
 	}
-	for _, want := range []string{"browser_list_hosts", "browser_list_tabs", "browser_new_tab", "browser_close_tab", "browser_resize", "browser_snapshot", "browser_screenshot", "browser_logs", "browser_wait", "browser_click", "browser_fill", "browser_type", "browser_keypress", "browser_hover", "browser_select", "browser_drag", "browser_upload", "browser_scroll", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_evaluate", "browser_read", "browser_dialog"} {
+	for _, want := range []string{"browser_list_hosts", "browser_list_tabs", "browser_new_tab", "browser_close_tab", "browser_resize", "browser_snapshot", "browser_screenshot", "browser_logs", "browser_wait", "browser_click", "browser_fill", "browser_type", "browser_keypress", "browser_hover", "browser_select", "browser_drag", "browser_upload", "browser_scroll", "browser_navigate", "browser_back", "browser_forward", "browser_reload", "browser_evaluate", "browser_read", "browser_dialog", "browser_export", "browser_downloads", "browser_save_download"} {
 		if !names[want] {
 			t.Errorf("tool %s is not registered", want)
 		}

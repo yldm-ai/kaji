@@ -10,7 +10,6 @@ import (
 // DarkVariant is one of Paseo's dark theme tints (app/src/styles/theme.ts: zinc, midnight, claude, ghostty and pure black), applied over NSGo's default theme while the app shows dark.
 type DarkVariant struct {
 	Name                                             string
-	Swatch                                           core.Color
 	Surface0, Surface1, Surface2, Surface3, Surface4 core.Color
 	SurfaceSidebar, ForegroundMuted, ForegroundFaint core.Color
 	Border, BorderAccent, Accent, AccentBright       core.Color
@@ -23,7 +22,7 @@ type DarkVariant struct {
 // DarkVariants lists the variants in Paseo's THEME_OPTIONS order.
 var DarkVariants = []DarkVariant{
 	{
-		Name: "zinc", Swatch: core.RGB(0x808080),
+		Name:     "zinc",
 		Surface0: core.RGB(0x18181b), Surface1: core.RGB(0x1f1f22), Surface2: core.RGB(0x27272a), Surface3: core.RGB(0x3f3f46), Surface4: core.RGB(0x52525b),
 		SurfaceSidebar: core.RGB(0x131316), ForegroundMuted: core.RGB(0xa1a1aa), ForegroundFaint: core.RGB(0x71717a),
 		Border: core.RGB(0x27272a), BorderAccent: core.RGB(0x303036), Accent: core.RGB(0xe4e4e7), AccentBright: core.RGB(0xfafafa),
@@ -32,28 +31,28 @@ var DarkVariants = []DarkVariant{
 		Selected: 0.14,
 	},
 	{
-		Name: "midnight", Swatch: core.RGB(0x4a6ba8),
+		Name:     "midnight",
 		Surface0: core.RGB(0x161820), Surface1: core.RGB(0x1c1e27), Surface2: core.RGB(0x252731), Surface3: core.RGB(0x3c3e4c), Surface4: core.RGB(0x535564),
 		SurfaceSidebar: core.RGB(0x121420), ForegroundMuted: core.RGB(0x9a9db0), ForegroundFaint: core.RGB(0x6b6e82),
 		Border: core.RGB(0x242636), BorderAccent: core.RGB(0x2e3040), Accent: core.RGB(0x3b6fcf), AccentBright: core.RGB(0x7eaaeb),
 		AccentFill: core.RGB(0x5081d8), Destructive: core.RGB(0xc44a52),
 	},
 	{
-		Name: "claude", Swatch: core.RGB(0xd97757),
+		Name:     "claude",
 		Surface0: core.RGB(0x1f1f1e), Surface1: core.RGB(0x262523), Surface2: core.RGB(0x2f2d2b), Surface3: core.RGB(0x4a4745), Surface4: core.RGB(0x605d5b),
 		SurfaceSidebar: core.RGB(0x1a1918), ForegroundMuted: core.RGB(0xada9a5), ForegroundFaint: core.RGB(0x78746f),
 		Border: core.RGB(0x2c2a27), BorderAccent: core.RGB(0x36332f), Accent: core.RGB(0xd97757), AccentBright: core.RGB(0xe89a7f),
 		AccentFill: core.RGB(0xd97757), Destructive: core.RGB(0xcf513e),
 	},
 	{
-		Name: "ghostty", Swatch: core.RGB(0x8caaee),
+		Name:     "ghostty",
 		Surface0: core.RGB(0x282c34), Surface1: core.RGB(0x2f333d), Surface2: core.RGB(0x383c48), Surface3: core.RGB(0x4a4f5e), Surface4: core.RGB(0x5b6175),
 		SurfaceSidebar: core.RGB(0x21252d), ForegroundMuted: core.RGB(0xc8ccd8), ForegroundFaint: core.RGB(0xa0a4b2),
 		Border: core.RGB(0x353a47), BorderAccent: core.RGB(0x3f4454), Accent: core.RGB(0x3570e0), AccentBright: core.RGB(0xb4d0fc),
 		AccentFill: core.RGB(0x6494ea), Destructive: core.RGB(0xc44a55),
 	},
 	{
-		Name: "pureBlack", Swatch: core.RGB(0x000000),
+		Name:     "pureBlack",
 		Surface0: core.RGB(0x000000), Surface1: core.RGB(0x0a0a0a), Surface2: core.RGB(0x181818), Surface3: core.RGB(0x202020), Surface4: core.RGB(0x2d2d2d),
 		SurfaceSidebar: core.RGB(0x000000), ForegroundMuted: core.RGB(0xa1a1aa), ForegroundFaint: core.RGB(0x71717a),
 		Border: core.RGB(0x1c1c1c), BorderAccent: core.RGB(0x242424), Accent: core.RGB(0x20744a), AccentBright: core.RGB(0x7ccba0),
@@ -113,15 +112,20 @@ func buildVariantTheme(v *DarkVariant) *core.Theme {
 	return t
 }
 
-// VariantTheme returns the theme for a dark variant name, or nil for the default look.
+// VariantTheme returns the theme for the name of a dark variant or a dark scheme, or nil for the default look.
 func VariantTheme(name string) *core.Theme {
 	if name == "" {
 		return nil
 	}
 	variantThemesOnce.Do(func() {
-		variantThemeCache = make(map[string]*core.Theme, len(DarkVariants))
+		variantThemeCache = make(map[string]*core.Theme, len(DarkVariants)+len(darkSchemes))
 		for i := range DarkVariants {
 			variantThemeCache[DarkVariants[i].Name] = buildVariantTheme(&DarkVariants[i])
+		}
+		for i := range darkSchemes {
+			t := baseDefaultTheme().Clone()
+			t.Dark = darkSchemes[i].palette(t.Dark, true)
+			variantThemeCache[darkSchemes[i].name] = t
 		}
 	})
 	return variantThemeCache[name]
@@ -169,9 +173,8 @@ func buildCampusBase() *core.Theme {
 func CampusTheme(variant string) *core.Theme {
 	campusThemesOnce.Do(func() {
 		campusBaseTheme = buildCampusBase()
-		campusCache = make(map[string]*core.Theme, len(DarkVariants))
-		for i := range DarkVariants {
-			name := DarkVariants[i].Name
+		campusCache = make(map[string]*core.Theme, len(DarkVariants)+len(darkSchemes))
+		for _, name := range DarkNames() {
 			t := campusBaseTheme.Clone()
 			t.Dark = VariantTheme(name).Dark
 			campusCache[name] = t
@@ -219,10 +222,10 @@ var desktopThemes = sync.OnceValue(func() map[string]*core.Theme {
 	p.SetColor("accentFill", p.Accent)
 
 	themes := map[string]*core.Theme{"": t}
-	for _, v := range DarkVariants {
+	for _, name := range DarkNames() {
 		custom := t.Clone()
-		custom.Dark = VariantTheme(v.Name).Dark
-		themes[v.Name] = custom
+		custom.Dark = VariantTheme(name).Dark
+		themes[name] = custom
 	}
 	return themes
 })

@@ -62,14 +62,16 @@ type AgentSelectOption struct {
 
 // AgentModelDefinition describes a model exposed by a provider.
 type AgentModelDefinition struct {
-	Provider                string              `json:"provider"`
-	ID                      string              `json:"id"`
-	Aliases                 []string            `json:"aliases,omitempty"`
-	IsSelectable            bool                `json:"isSelectable,omitempty"`
-	Label                   string              `json:"label"`
-	Description             string              `json:"description,omitempty"`
-	IsDefault               bool                `json:"isDefault,omitempty"`
-	ContextWindowMaxTokens  int                 `json:"contextWindowMaxTokens,omitempty"`
+	Provider               string   `json:"provider"`
+	ID                     string   `json:"id"`
+	Aliases                []string `json:"aliases,omitempty"`
+	IsSelectable           bool     `json:"isSelectable,omitempty"`
+	Label                  string   `json:"label"`
+	Description            string   `json:"description,omitempty"`
+	IsDefault              bool     `json:"isDefault,omitempty"`
+	ContextWindowMaxTokens int      `json:"contextWindowMaxTokens,omitempty"`
+	// Price is what the model costs, for an agent that works out its cost from it; nil when nobody knows.
+	Price                   *ModelPrice         `json:"price,omitempty"`
 	ThinkingOptions         []AgentSelectOption `json:"thinkingOptions,omitempty"`
 	DefaultThinkingOptionID string              `json:"defaultThinkingOptionId,omitempty"`
 	Legacy                  bool                `json:"legacy,omitempty"`
@@ -138,12 +140,14 @@ type SessionPersistenceHandle struct {
 // SessionUsage captures token and cost metrics of a turn. The tokens are those of all requests the turn made; TotalCostUSD is a running total that goes on over turns.
 type SessionUsage struct {
 	// InputTokens leaves out what the model read from its cache, which CachedInputTokens counts and which costs a fraction of it.
-	InputTokens            int     `json:"inputTokens,omitempty"`
-	CachedInputTokens      int     `json:"cachedInputTokens,omitempty"`
-	OutputTokens           int     `json:"outputTokens,omitempty"`
-	TotalCostUSD           float64 `json:"totalCostUsd,omitempty"`
-	ContextWindowMaxTokens int     `json:"contextWindowMaxTokens,omitempty"`
-	ContextWindowUsed      int     `json:"contextWindowUsedTokens,omitempty"`
+	InputTokens       int     `json:"inputTokens,omitempty"`
+	CachedInputTokens int     `json:"cachedInputTokens,omitempty"`
+	OutputTokens      int     `json:"outputTokens,omitempty"`
+	TotalCostUSD      float64 `json:"totalCostUsd,omitempty"`
+	// CostUnknown says that the cost of some of the turn is not known, so that TotalCostUSD leaves it out.
+	CostUnknown            bool `json:"costUnknown,omitempty"`
+	ContextWindowMaxTokens int  `json:"contextWindowMaxTokens,omitempty"`
+	ContextWindowUsed      int  `json:"contextWindowUsedTokens,omitempty"`
 }
 
 // SessionMetric is a provider-owned label/value row.
@@ -265,6 +269,8 @@ type SessionPermissionRequest struct {
 	AlwaysRules []PermissionRule `json:"alwaysRules,omitempty"`
 	// App is set when the session asks to use an app of the computer. An allow_once answer then counts for this session and an allow_always one for every session; ToolName is the name of the app.
 	App *ComputerApp `json:"app,omitempty"`
+	// Whole is set by a provider that knows this kind of request in full: Command, FilePath and Input tell all that an allow_once answer allows, and it allows it only once. A chat service, where only the request itself is shown, decides nothing else. It never leaves the daemon.
+	Whole bool `json:"-"`
 }
 
 // SessionQuestionOption represents a selectable choice in a structured session question.
@@ -298,6 +304,8 @@ type SessionQuestionRequest struct {
 	Questions []SessionQuestionItem `json:"questions,omitempty"`
 	CreatedAt time.Time             `json:"createdAt"`
 	Resolved  bool                  `json:"resolved,omitempty"`
+	// Open is set by a provider that knows that the agent only wants to know something, and that no answer lets it do more. A chat service takes answers to no other question. It never leaves the daemon.
+	Open bool `json:"-"`
 }
 
 // QuestionAnswerRequest submits the user's structured answers to a SessionQuestionRequest.
@@ -355,6 +363,8 @@ type QueuedMessage struct {
 	Spoken bool `json:"spoken,omitempty"`
 	// SentFor is SendSessionMessageRequest.SentFor.
 	SentFor string `json:"sentFor,omitempty"`
+	// Automation is SendSessionMessageRequest.Automation.
+	Automation string `json:"automation,omitempty"`
 }
 
 // SessionSnapshot is the daemon's authoritative view of a managed session.

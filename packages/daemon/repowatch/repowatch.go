@@ -415,6 +415,10 @@ func (w *Watcher) Merged(ref protocol.ChangeRequestRef, owner Owner) {
 			return
 		}
 		p.State, p.Owner = stateMerged, &owner
+		if now := time.Now().UTC(); now.After(p.UpdatedAt) {
+			// The merge is its newest update. By an older one the next read would forget it and report the merge again.
+			p.UpdatedAt = now
+		}
 		pr = p.HookPullRequest
 	}
 	// Switching the watch off leaves the merges of the sessions' own pull requests; switching them off for a repository does not.

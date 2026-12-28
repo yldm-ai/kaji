@@ -403,6 +403,10 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 			active := maps.Clone(h.running.GetUntracked())
 			delete(active, r.Key)
 			h.running.Set(active)
+			quick := h.quick.GetUntracked().Key == r.Key
+			if quick {
+				h.quick.Set(QuickAnswer{})
+			}
 			if i < 0 {
 				return
 			}
@@ -436,12 +440,16 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 				if one.Session != nil {
 					s.upsertSession(*one.Session)
 				}
+				if quick && one.Session != nil {
+					h.quick.Set(QuickAnswer{Key: r.Key, HostID: r.HostID, Text: r.Text, SessionID: one.Session.ID})
+					s.LoadTimeline(one.Session.ID)
+				}
 				if open {
 					s.SelectWorkspace(one.Workspace.ID)
 					if one.Session != nil {
 						s.SelectSession(one.Session.ID)
 					}
-				} else if one.Session != nil {
+				} else if one.Session != nil && !quick {
 					s.notifyBackgroundStart(*one.Session)
 				}
 			}

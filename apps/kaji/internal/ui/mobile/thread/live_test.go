@@ -29,11 +29,13 @@ type recordingHost struct {
 	// held are the replies kept back for the types in holding, oldest first.
 	holding map[string]bool
 	held    map[string][]func(answer any)
+	// files are the workspace's files it hands out.
+	files map[string][]byte
 }
 
 func newRecordingHost(t *testing.T) *recordingHost {
 	t.Helper()
-	h := &recordingHost{calls: map[string][]json.RawMessage{}, answers: map[string]any{}, holding: map[string]bool{}, held: map[string][]func(any){}}
+	h := &recordingHost{calls: map[string][]json.RawMessage{}, answers: map[string]any{}, holding: map[string]bool{}, held: map[string][]func(any){}, files: map[string][]byte{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
@@ -41,9 +43,13 @@ func newRecordingHost(t *testing.T) *recordingHost {
 		}
 		defer conn.CloseNow()
 		for {
-			_, data, err := conn.Read(r.Context())
+			kind, data, err := conn.Read(r.Context())
 			if err != nil {
 				return
+			}
+			if kind == websocket.MessageBinary {
+				h.download(data, func(b []byte) { _ = conn.Write(r.Context(), websocket.MessageBinary, b) })
+				continue
 			}
 			var env protocol.Envelope
 			if json.Unmarshal(data, &env) != nil {
@@ -630,4 +636,36 @@ func TestPhoneDockButtonsAreOneHeight(t *testing.T) {
 			}
 		}
 	}
+}
+
+// file makes the host hand out content for the workspace's file at path.
+func (h *recordingHost) file(path string, content []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.files[path] = content
+}
+
+// download answers a file transfer frame that asks for a file, and leaves every other unanswered.
+func (h *recordingHost) download(raw []byte, write func([]byte)) {
+	f, err := protocol.DecodeFileTransferFrame(raw)
+	if err != nil || f.Opcode != protocol.FileOpBegin {
+		return
+	}
+	var ask protocol.FileBeginMeta
+	if json.Unmarshal(f.Payload, &ask) != nil || ask.Direction != "download" {
+		return
+	}
+	h.mu.Lock()
+	content, ok := h.files[ask.Path]
+	h.mu.Unlock()
+	if !ok {
+		write(protocol.EncodeFileTransferFrame(protocol.FileOpError, f.StreamID, []byte("no such file")))
+		return
+	}
+	begin, _ := json.Marshal(protocol.FileBeginMeta{Path: ask.Path, Size: int64(len(content))})
+	write(protocol.EncodeFileTransferFrame(protocol.FileOpBegin, f.StreamID, begin))
+	if len(content) > 0 {
+		write(protocol.EncodeFileTransferFrame(protocol.FileOpChunk, f.StreamID, content))
+	}
+	write(protocol.EncodeFileTransferFrame(protocol.FileOpEnd, f.StreamID, nil))
 }

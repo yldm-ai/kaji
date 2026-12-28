@@ -125,6 +125,29 @@ func CodeFont(t *testing.T) {
 	if width <= 760 || !slices.Contains(families, family) {
 		t.Fatalf("the reply is %v wide and shown in %q", width, families)
 	}
+
+	// The font of the interface reaches the sidebar, the conversation and what opens over them, and leaves code alone.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:settings-interface-font", 5*time.Second)
+	app.Press("id:settings-interface-font")
+	app.WaitFor("role:option >> text:"+font, 5*time.Second)
+	app.Press("role:option >> text:" + font)
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.InterfaceFont.GetUntracked() == font })
+	app.Settle()
+	app.Screenshot("code-font/interface-settings")
+	app.Press("id:btn-settings-back")
+	_, families = session("code-font/interface-session")
+	own := strconv.Quote(font) + ", system-ui"
+	if !slices.Contains(families, own) || !slices.Contains(families, family) {
+		t.Fatalf("the reply is shown in %q", families)
+	}
+	app.RightClick("id:ws-row-ws-orders")
+	app.WaitFor("id:ws-menu-rename-ws-orders", 3*time.Second)
+	for _, sel := range []string{"id:ws-row-ws-orders", "id:ws-menu-rename-ws-orders"} {
+		if got := familiesIn(app.Find(sel)); !slices.Contains(got, own) {
+			t.Errorf("%s is shown in %q", sel, got)
+		}
+	}
 }
 
 // familiesIn are the font families of the texts in and below v.

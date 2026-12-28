@@ -154,7 +154,7 @@ func (p fakeProvider) Destroy(_ context.Context, r Request) error {
 	return nil
 }
 
-func (w *world) SetCloudRate(node, provider string, at time.Time, hourly float64) error {
+func (w *world) SetCloudRate(node, account string, at time.Time, hourly float64) error {
 	defer w.lock()()
 	if w.ledgerErr != nil {
 		return w.ledgerErr
@@ -168,7 +168,7 @@ func (w *world) SetCloudRate(node, provider string, at time.Time, hourly float64
 		}
 	}
 	if hourly > 0 {
-		w.rates = append(w.rates, store.CloudSpend{NodeID: node, Provider: provider, Start: at, HourlyUSD: hourly})
+		w.rates = append(w.rates, store.CloudSpend{NodeID: node, Account: account, Start: at, HourlyUSD: hourly})
 	}
 	return nil
 }
@@ -378,7 +378,7 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 			}
 			return "", w.runErr
 		},
-		OnAlert: func(protocol.CloudBudget) {
+		OnAlert: func(protocol.HookCloud) {
 			defer w.lock()()
 			w.alerts++
 		},
@@ -938,4 +938,67 @@ func TestUserData(t *testing.T) {
 			t.Errorf("%s: %v %v", name, info.Mode(), err)
 		}
 	}
+}
+
+func TestStartClosesOrphanedSpendSpans(t *testing.T) {
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		live := order(t, m, protocol.CloudNodeSpec{IdleMinutes: protocol.CloudIdleNever}, "")
+		pass(2 * time.Minute)
+		onlyNode(t, m, protocol.CloudNodeReady)
+		m.Close()
+
+		// Seed an open spend span for a node that is no longer in cloud_nodes.
+		orphanStart := time.Now().Add(-time.Hour)
+		if err := w.SetCloudRate("orphan-node", "aws", orphanStart, 0.5); err != nil {
+			t.Fatal(err)
+		}
+
+		again := w.manager(t, m.o.Dir)
+		defer again.Close()
+		restartedAt := time.Now()
+
+		spans, err := w.ListCloudSpend(orphanStart.Add(-time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sawOrphan, sawLive bool
+		for _, s := range spans {
+			switch s.NodeID {
+			case "orphan-node":
+				sawOrphan = true
+				if s.End.IsZero() || s.End.Before(restartedAt) {
+					t.Fatalf("orphan spend span not closed at restart: %+v (restarted %s)", s, restartedAt)
+				}
+			case live.ID:
+				sawLive = true
+				if !s.End.IsZero() {
+					t.Fatalf("live node spend span was closed unexpectedly: %+v", s)
+				}
+			}
+		}
+		if !sawOrphan || !sawLive {
+			t.Fatalf("expected both orphan and live spans, got %+v", spans)
+		}
+
+		// After advancing into the next UTC day, only the live node accrues spend; the closed orphan span contributes nothing.
+		pass(25 * time.Hour)
+		st, err := again.Status()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var awsBudget *protocol.CloudBudget
+		for _, p := range st.Providers {
+			if p.ID == "aws" {
+				awsBudget = p.Budget
+			}
+		}
+		if awsBudget == nil {
+			t.Fatal("missing aws budget")
+		}
+		today := time.Now().UTC().Truncate(day)
+		wantSpent := time.Now().UTC().Sub(today).Hours() * awsBudget.HourlyUSD
+		if diff := awsBudget.SpentUSD - wantSpent; diff < -1e-3 || diff > 1e-3 {
+			t.Fatalf("spent = %v, want %v (live node only at %v USD/h)", awsBudget.SpentUSD, wantSpent, awsBudget.HourlyUSD)
+		}
+	})
 }

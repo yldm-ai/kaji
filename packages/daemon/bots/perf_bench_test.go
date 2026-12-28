@@ -317,7 +317,7 @@ func BenchmarkRunLookAroundDedup(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		res, err := svc.runLookAround(context.Background(), bot.ID, now)
+		res, err := svc.runLookAround(context.Background(), bot.ID, now, "")
 		if err != nil || res.NewSuggestions != 0 {
 			b.Fatalf("res=%+v err=%v", res, err)
 		}

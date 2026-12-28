@@ -21,11 +21,12 @@ type dictationDraft struct {
 	skip    string // the recognized words the prefix already has, as the user left them
 	heard   string // all the words written so far
 	written string // the draft as it was last read or written here
+	talk    bool   // whether its words belong to HoldTalk and stay out of the draft
 }
 
 func (s *AppState) newDictationDraft() *dictationDraft {
 	draft := s.ComposerDraft.GetUntracked()
-	return &dictationDraft{app: s, key: s.Chat.ActiveDraftKey(), epoch: s.Speech.epoch, voice: s.VoiceModeEnabled.GetUntracked(), prefix: draft, written: draft}
+	return &dictationDraft{app: s, key: s.Chat.ActiveDraftKey(), epoch: s.Speech.epoch, voice: s.VoiceModeEnabled.GetUntracked(), prefix: draft, written: draft, talk: s.Talk.Phase.GetUntracked() != ""}
 }
 
 // live reports whether the recording may still write: its composer is on screen, and dictation into it has not ended since (tracked). Sending does not end a voice conversation.
@@ -35,6 +36,10 @@ func (d *dictationDraft) live() bool {
 
 // write puts text, all that was recognized so far, into the draft and returns the part of it that stands behind the user's own version.
 func (d *dictationDraft) write(text string) string {
+	if d.talk {
+		d.app.Talk.hear(strings.TrimSpace(text))
+		return ""
+	}
 	if cur := d.app.ComposerDraft.GetUntracked(); cur != d.written {
 		d.prefix, d.skip = cur, d.heard
 	}
@@ -43,6 +48,13 @@ func (d *dictationDraft) write(text string) string {
 	d.written = joinDictated(d.prefix, added)
 	d.app.ComposerDraft.Set(d.written)
 	return added
+}
+
+// end tells HoldTalk that nothing more comes, and with err that the recognition failed.
+func (d *dictationDraft) end(err error) {
+	if d.talk && d.live() {
+		d.app.Talk.ended(err)
+	}
 }
 
 // undo takes the recognized words out of the draft again, unless the user has changed it since.
@@ -62,6 +74,7 @@ func (s *AppState) EndDictation() {
 
 func (s *AppState) cancelRecording() {
 	s.Speech.epoch++
+	s.Talk.reset()
 	if s.Speech.stopLocal != nil {
 		s.Speech.stopLocal(false)
 		return
