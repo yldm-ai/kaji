@@ -4673,6 +4673,10 @@ metadataTitlesFollow:
   message: "Titles follow the conversation"
 metadataTitlesFollowHint:
   message: "Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay."
+metadataSortTopics:
+  message: "Sort workspaces by topic"
+metadataSortTopicsHint:
+  message: "For the sidebar grouped by topic. New workspaces are sorted after their first turn. What you sort yourself stays."
 sessionRecap:
   message: "Recap"
 sessionRecapAsk:
@@ -6655,6 +6659,34 @@ shellGroupByStatus:
   message: "Group by status"
 shellGroupByTime:
   message: "Group by time"
+shellGroupByTopic:
+  message: "Group by topic"
+topicTitle:
+  message: "Topic"
+topicOther:
+  message: "Other"
+topicNone:
+  message: "No topic"
+topicNew:
+  message: "New topic"
+topicRename:
+  message: "Rename topic"
+topicRemove:
+  message: "Remove topic"
+topicName:
+  message: "Name of the topic"
+topicAutomatic:
+  message: "Sort automatically"
+topicSortAgain:
+  message: "Sort again"
+topicSorting:
+  message: "Sorting by topic…"
+topicTurnOn:
+  message: "Sort by topic"
+topicOffer:
+  message: "{model} can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
+topicOfferAnyModel:
+  message: "A small model of your agents can sort this list. It reads the title, project, branch and first message of each workspace. What you sort yourself stays."
 shellGroupFiles:
   message: "Files"
 shellGroupNavigate:

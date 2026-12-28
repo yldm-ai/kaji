@@ -2558,6 +2558,14 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 		dst = append(dst, `,"color":`...)
 		dst = appendJSONString(dst, w.Color)
 	}
+	if w.Topic != "" {
+		dst = append(dst, `,"topic":`...)
+		dst = appendJSONString(dst, w.Topic)
+	}
+	if w.TopicSource != "" {
+		dst = append(dst, `,"topicSource":`...)
+		dst = appendJSONString(dst, string(w.TopicSource))
+	}
 	return append(dst, '}'), true
 }
 

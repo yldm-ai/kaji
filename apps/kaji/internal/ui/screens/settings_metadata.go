@@ -154,6 +154,16 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
+			settingItem(cx, app, "metadata.sort-topics", motion.FormRow{
+				TitleFunc:  func() string { return locales.MetadataSortTopics(cx) },
+				DetailFunc: func() string { return locales.MetadataSortTopicsHint(cx) },
+				Control: motion.Switch{
+					TestID:    "settings-metadata-sort-topics",
+					LabelFunc: func() string { return locales.MetadataSortTopics(cx) },
+					Checked:   app.Topics.On,
+					OnChange:  func(on bool) { app.Topics.SetOn(cx, on) },
+				},
+			}),
 			settingItem(cx, app, "metadata.instructions", core.View{
 				Style: core.Style{Gap: 8, Padding: core.Symmetric(10, 12)},
 				Children: []core.Node{

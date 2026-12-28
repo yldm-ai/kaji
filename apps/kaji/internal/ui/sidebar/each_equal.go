@@ -176,7 +176,9 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		a.BoardCardID == b.BoardCardID &&
 		a.Muted == b.Muted &&
 		EqualTimePtr(a.MutedUntil, b.MutedUntil) &&
-		a.Color == b.Color
+		a.Color == b.Color &&
+		a.Topic == b.Topic &&
+		a.TopicSource == b.TopicSource
 }
 
 func EqualSidebarSection(a, b state.SidebarSection) bool {

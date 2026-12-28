@@ -743,6 +743,18 @@ func (s *Store) SetWorkspaceDoneMark(id, mark string) (w protocol.Workspace, ok 
 	return saved, err == nil, err
 }
 
+// SetWorkspaceTopic changes the topic of the workspace with id when change says so. As with the done mark, the time of its last change stays.
+func (s *Store) SetWorkspaceTopic(id string, change func(*protocol.Workspace) bool) (w protocol.Workspace, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, ok, err = s.getWorkspace(id, s.db)
+	if err != nil || !ok || !change(&w) {
+		return w, false, err
+	}
+	saved, err := s.saveWorkspaceAt(w, w.UpdatedAt)
+	return saved, err == nil, err
+}
+
 func (s *Store) saveWorkspace(w protocol.Workspace) (protocol.Workspace, error) {
 	return s.saveWorkspaceAt(w, time.Now().UTC())
 }

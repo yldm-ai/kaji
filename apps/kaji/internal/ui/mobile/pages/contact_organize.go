@@ -31,7 +31,7 @@ func (c workContact) organize(cx *core.Scope) core.Node {
 	app := c.app
 	ws := func() protocol.Workspace { return c.row().Workspace }
 	muted := shellkit.WorkspaceMuted(cx, ws)
-	board, labels, color, mute := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
+	board, labels, color, mute, topic := core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false), core.NewSignal(cx, false)
 	text := func(label func(*core.Scope) string) func() string { return func() string { return label(cx) } }
 	row := func(id string, icon phone.Icon, name func(*core.Scope) string, value func() string, end core.Node, open *core.Signal[bool]) core.Node {
 		return phone.ActionRow{TestID: id, Icon: icon, Text: text(name), Value: value, End: end, Push: true, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() {
@@ -57,6 +57,9 @@ func (c workContact) organize(cx *core.Scope) core.Node {
 			}, nil, board),
 			row("contact-labels", lucide.Tag, locales.WorkspaceLabelsMenu, func() string { return c.labelNames() }, nil, labels),
 			row("contact-color", lucide.Palette, locales.WorkspaceColor, nil, colored, color),
+			core.Show{When: func() bool { return shellkit.TopicsUsed(app, ws()) }, Then: func(*core.Scope) core.Node {
+				return row("contact-topic", lucide.Shapes, locales.TopicTitle, func() string { return ws().Topic }, nil, topic)
+			}},
 			row("contact-mute", lucide.BellOff, locales.WorkspaceMute, func() string {
 				w := ws()
 				switch {
@@ -68,7 +71,7 @@ func (c workContact) organize(cx *core.Scope) core.Node {
 				return locales.MuteAlways(cx)
 			}, nil, mute),
 		)),
-		c.boardSheet(cx, board), c.labelSheet(cx, labels), c.colorSheet(cx, color), c.muteSheet(cx, mute),
+		c.boardSheet(cx, board), c.labelSheet(cx, labels), c.colorSheet(cx, color), c.muteSheet(cx, mute), c.topicSheet(cx, topic),
 	}
 }
 
@@ -167,4 +170,24 @@ func (c workContact) muteSheet(cx *core.Scope, open *core.Signal[bool]) core.Nod
 		}})
 	}
 	return phone.Sheet{TestID: "contact-mute-sheet", Open: open.Get, OnClose: func() { open.Set(false) }, Title: func() string { return locales.WorkspaceMute(cx) }, Children: rows}
+}
+
+func (c workContact) topicSheet(cx *core.Scope, open *core.Signal[bool]) core.Node {
+	row := func(id, topic string, text func() string) core.Node {
+		return phone.ActionRow{TestID: id, Text: text, Checked: func() bool { return c.row().Workspace.Topic == topic }, OnPress: func() {
+			cx.PlayHaptic(core.HapticSelection)
+			c.app.Topics.Move(c.workspace(cx).ID, topic)
+			open.Set(false)
+		}}
+	}
+	return phone.Sheet{TestID: "contact-topic-sheet", Open: open.Get, OnClose: func() { open.Set(false) }, Title: func() string { return locales.TopicTitle(cx) }, Children: []core.Node{
+		row("contact-topic-none", "", func() string { return locales.TopicNone(cx) }),
+		core.Each(c.app.Topics.Names, func(name string) string { return name }, func(_ *core.Scope, name func() string, _ func() int) core.Node {
+			return row("contact-topic-"+name(), name(), name)
+		}),
+		phone.ActionRow{TestID: "contact-topic-new", Icon: lucide.Plus, Text: func() string { return locales.TopicNew(cx) }, Push: true, OnPress: func() {
+			open.Set(false)
+			c.app.Topics.Edit.Set(&state.TopicEdit{WorkspaceID: c.workspace(cx).ID})
+		}},
+	}}
 }

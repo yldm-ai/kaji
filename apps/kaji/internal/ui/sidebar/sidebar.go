@@ -267,6 +267,10 @@ func rowMoreMenu(cx *core.Scope, app *state.AppState, item func() protocol.Works
 			When: func() bool { return !item().Archived },
 			Then: func(cx *core.Scope) core.Node { return shellkit.ColorMenu(cx, app, item) },
 		},
+		core.Show{
+			When: func() bool { return !item().Archived && shellkit.TopicsUsed(app, item()) },
+			Then: func(cx *core.Scope) core.Node { return shellkit.TopicMenu(cx, app, item) },
+		},
 		motion.MenuItem{
 			TestID:   "ws-menu-regenerate-title-" + item().ID,
 			TextFunc: func() string { return locales.TitleRegenerate(cx) },
@@ -370,6 +374,8 @@ func SectionTitle(cx *core.Scope, sec state.SidebarSection) string {
 		return inboxSectionTitle(cx, sec.Name)
 	case "timeline":
 		return sec.Name
+	case "topic":
+		return cmp.Or(sec.Name, locales.TopicOther(cx))
 	}
 	return ""
 }

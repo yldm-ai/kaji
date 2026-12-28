@@ -1126,6 +1126,18 @@ func parseFastWorkspace(data []byte, out *protocol.Workspace) bool {
 				return false
 			}
 			w.Color, i = arena.copyJSON(val), n
+		case "topic":
+			val, n, ok := scanFastJSONString(data, i)
+			if !ok {
+				return false
+			}
+			w.Topic, i = arena.copyJSON(val), n
+		case "topicSource":
+			val, n, ok := scanFastJSONString(data, i)
+			if !ok {
+				return false
+			}
+			w.TopicSource, i = protocol.TitleSource(arena.copyJSON(val)), n
 		default:
 			return false
 		}

@@ -18,6 +18,8 @@ type MetadataGenerationConfig struct {
 	TitlesFollow bool `json:"titlesFollow,omitempty" yaml:"titles_follow,omitempty"`
 	// SuggestReplies has the metadata model write what the user may want to say next after a turn, for the message box of the apps (see MetadataSuggestRepliesRequest).
 	SuggestReplies bool `json:"suggestReplies,omitempty" yaml:"suggest_replies,omitempty"`
+	// SortTopics has the metadata model sort the host's workspaces by topic, new ones as they come (see WorkspaceTopicSortRequest).
+	SortTopics bool `json:"sortTopics,omitempty" yaml:"sort_topics,omitempty"`
 }
 
 // MetadataGenerationProvider is one candidate in a Manual metadata generation list. Model and ThinkingOptionID are optional; an empty Model uses the provider's default model.

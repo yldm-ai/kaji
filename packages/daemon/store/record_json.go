@@ -496,6 +496,14 @@ func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 		dst = append(dst, `,"color":`...)
 		dst = appendJSONString(dst, w.Color)
 	}
+	if w.Topic != "" {
+		dst = append(dst, `,"topic":`...)
+		dst = appendJSONString(dst, w.Topic)
+	}
+	if w.TopicSource != "" {
+		dst = append(dst, `,"topicSource":`...)
+		dst = appendJSONString(dst, string(w.TopicSource))
+	}
 	return append(dst, '}'), true
 }
 
@@ -911,6 +919,24 @@ func parseWorkspaceFast(s string, dst *protocol.Workspace) bool {
 			}
 			if !isNull {
 				dst.Color = v
+			}
+			i = n
+		case "topic":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return false
+			}
+			if !isNull {
+				dst.Topic = v
+			}
+			i = n
+		case "topicSource":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return false
+			}
+			if !isNull {
+				dst.TopicSource = protocol.TitleSource(v)
 			}
 			i = n
 		case "checkoutStatus":

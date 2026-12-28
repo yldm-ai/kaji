@@ -4549,6 +4549,10 @@ metadataTitlesFollow:
   message: "标题跟随对话"
 metadataTitlesFollowHint:
   message: "每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变"
+metadataSortTopics:
+  message: "按主题整理工作区"
+metadataSortTopicsHint:
+  message: "用于按主题分组的侧边栏。新工作区在第一轮之后整理，你自己整理的不会变"
 sessionRecap:
   message: "概要"
 sessionRecapAsk:
@@ -6469,6 +6473,34 @@ shellGroupByStatus:
   message: "按状态分组"
 shellGroupByTime:
   message: "按时间分组"
+shellGroupByTopic:
+  message: "按主题分组"
+topicTitle:
+  message: "主题"
+topicOther:
+  message: "其他"
+topicNone:
+  message: "无主题"
+topicNew:
+  message: "新建主题"
+topicRename:
+  message: "重命名主题"
+topicRemove:
+  message: "移除主题"
+topicName:
+  message: "主题名称"
+topicAutomatic:
+  message: "自动整理"
+topicSortAgain:
+  message: "重新整理"
+topicSorting:
+  message: "正在按主题整理…"
+topicTurnOn:
+  message: "按主题整理"
+topicOffer:
+  message: "{model} 可以整理这个列表。它会读取每个工作区的标题、项目、分支和第一条消息。你自己整理的不会变。"
+topicOfferAnyModel:
+  message: "你的智能体里的一个小模型可以整理这个列表。它会读取每个工作区的标题、项目、分支和第一条消息。你自己整理的不会变。"
 shellGroupFiles:
   message: "文件"
 shellGroupNavigate:
