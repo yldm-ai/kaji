@@ -63,6 +63,8 @@ func TestQuestionPassesAnEventWithoutAnswer(t *testing.T) {
 	if ids[0] != "question" {
 		t.Fatalf("got %q first", ids)
 	}
+	// The receiver has the event before its answer reaches the sender.
+	waitUntil(t, func() bool { return s.Delivery().Latency != nil })
 	if d := s.Delivery(); d.Waiting != 2 || d.Latency == nil || d.Latency.MaxMillis > 5000 || s.Sequence() != 3 {
 		t.Errorf("delivery = %+v, sequence %d", d, s.Sequence())
 	}
