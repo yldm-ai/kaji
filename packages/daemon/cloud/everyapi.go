@@ -73,18 +73,25 @@ func runEveryAPI(ctx context.Context, args ...string) (string, error) {
 
 // find returns the IDs of the tokens called name. A line of the list is "  [#42] name — Enabled, group=(auto)".
 func (e EveryAPI) find(ctx context.Context, name string) ([]string, error) {
+	ids, err := e.ids(ctx)
+	return ids[name], err
+}
+
+// ids returns the IDs of all tokens by their name.
+func (e EveryAPI) ids(ctx context.Context) (map[string][]string, error) {
 	out, err := e.Run(ctx, "token", "list")
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
+	ids := map[string][]string{}
 	for line := range strings.Lines(out) {
 		id, rest, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(line), "[#"), "] ")
-		if !ok || !strings.HasPrefix(rest, name+" — ") {
+		if !ok {
 			continue
 		}
-		if _, err := strconv.Atoi(id); err == nil {
-			ids = append(ids, id)
+		at := strings.LastIndex(rest, " — ")
+		if _, err := strconv.Atoi(id); err == nil && at >= 0 {
+			ids[rest[:at]] = append(ids[rest[:at]], id)
 		}
 	}
 	return ids, nil
@@ -152,13 +159,17 @@ func (e EveryAPI) IssueFor(ctx context.Context, name, address string, quotaUSD f
 	if _, err := e.Run(ctx, args...); err != nil {
 		return Token{}, err
 	}
-	// The CLI does not tell the ID of a new token.
+	return e.key(ctx, name, gateway)
+}
+
+// key reads the key of the only token called name. The CLI does not tell the ID of a new one.
+func (e EveryAPI) key(ctx context.Context, name, gateway string) (Token, error) {
 	ids, err := e.find(ctx, name)
 	if err != nil {
 		return Token{}, err
 	}
 	if len(ids) != 1 {
-		return Token{}, fmt.Errorf("everyapi lists %d tokens called %s after creating one", len(ids), name)
+		return Token{}, fmt.Errorf("everyapi lists %d tokens called %s instead of one", len(ids), name)
 	}
 	key, err := e.Run(ctx, "token", "key", ids[0])
 	if err != nil {

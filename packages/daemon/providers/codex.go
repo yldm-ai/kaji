@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -99,6 +100,9 @@ func (c *CodexProvider) RunTurn(ctx context.Context, req TurnRequest, sink Event
 			return res, err
 		}
 	}
+	if err := req.ToolHooks.Missing(sink, "Codex runs without its app server"); err != nil {
+		return TurnResult{}, err
+	}
 	return c.runExecTurn(ctx, bin, prefix, req, sink)
 }
 
@@ -116,7 +120,18 @@ type codexRPCMessage struct {
 
 // runAppServerTurn drives `codex app-server` over bidirectional stdio JSON-RPC 2.0, supporting interactive command/file approval dialogs and request_user_input forms. A non-nil compact compacts the resumed thread with thread/compact/start instead of starting a turn. Returns fallback=true only if startup/initialize failed before any turn work began.
 func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink, compact *CompactRequest) (TurnResult, bool, error) {
-	cmd, end := harnessCommand(ctx, bin, append(prefix, "app-server")...)
+	args := append(slices.Clone(prefix), "app-server")
+	var hooks map[string]any
+	if compact == nil {
+		var removeHooks func()
+		var err error
+		if hooks, removeHooks, err = codexHooks(req, sink); err != nil {
+			return TurnResult{}, false, err
+		}
+		defer removeHooks()
+		args = append(args, codexHookFlags(hooks)...)
+	}
+	cmd, end := harnessCommand(ctx, bin, args...)
 	defer end()
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
@@ -551,6 +566,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if obs, ok := readCodexRateLimitUsage(params["rateLimits"]); ok {
 				observeUsage(sink, obs)
 			}
+		case "hook/completed":
+			for _, p := range codexHookProblems(params) {
+				sink.OnNotice("warning", p)
+			}
 		case "thread/compacted":
 			if compact != nil {
 				signalDone(nil)
@@ -645,6 +664,16 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		}
 		for k, v := range mcpConfig {
 			threadConfig[k] = v
+		}
+	}
+	if len(hooks) > 0 {
+		if threadConfig == nil {
+			threadConfig = map[string]any{}
+		}
+		if err := trustCodexHooks(ctx, callRPC, req.Cwd, hooks, threadConfig); err != nil {
+			if err := req.ToolHooks.Missing(sink, "Codex does not call them: "+err.Error()); err != nil {
+				return TurnResult{}, false, err
+			}
 		}
 	}
 	instructions := codexDeveloperInstructions(ctx, callRPC, req)

@@ -334,11 +334,6 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 						Then: func(cx *core.Scope) core.Node {
 							autoRun, autoRunPressed, autoRunFailed := PressedSwitch(cx, func() bool { return current().AutoRun.Enabled })
 							// A press on one board says nothing about the next one shown.
-							// On touch each stepper button is a 44-point square, which 96 points would clip the + of (https://github.com/nsgo-dev/nsgo/issues/3469).
-							concurrencyWidth := core.Pt(96)
-							if ui.Touch(cx) {
-								concurrencyWidth = core.Pt(130)
-							}
 							boardID := core.NewMemo(cx, func() string { return current().ID })
 							cx.Effect(func() {
 								boardID.Get()
@@ -401,7 +396,7 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 											Max:       protocol.MaxBoardAutoRunConcurrency,
 											Step:      1,
 											LabelFunc: func() string { return locales.BoardConcurrency(cx) },
-											Style:     core.Style{Width: concurrencyWidth},
+											Style:     core.Style{Width: core.Pt(96)},
 										}
 									}},
 									motion.IconButton{

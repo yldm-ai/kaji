@@ -1481,7 +1481,7 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 	case protocol.MsgWorkspaceUpdateEvent:
 		if c.handlers.OnWorkspaceUpdate != nil {
 			var w protocol.Workspace
-			if json.Unmarshal(sm.Data, &w) == nil {
+			if parseFastWorkspace(sm.Data, &w) || json.Unmarshal(sm.Data, &w) == nil {
 				c.handlers.OnWorkspaceUpdate(w)
 			}
 		}
@@ -1495,7 +1495,7 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 	case protocol.MsgSessionUpdateEvent:
 		if c.handlers.OnSessionUpdate != nil {
 			var a protocol.SessionSnapshot
-			if json.Unmarshal(sm.Data, &a) == nil {
+			if parseFastSessionSnapshot(sm.Data, &a) || json.Unmarshal(sm.Data, &a) == nil {
 				c.handlers.OnSessionUpdate(a)
 			}
 		}
@@ -1542,11 +1542,8 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 		}
 	case protocol.MsgCheckoutStatusEvent:
 		if c.handlers.OnCheckoutStatus != nil {
-			var ev struct {
-				Cwd    string                  `json:"cwd"`
-				Status protocol.CheckoutStatus `json:"status"`
-			}
-			if json.Unmarshal(sm.Data, &ev) == nil {
+			var ev protocol.CheckoutStatusEvent
+			if parseFastCheckoutStatusEvent(sm.Data, &ev) || json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnCheckoutStatus(ev.Cwd, ev.Status)
 			}
 		}

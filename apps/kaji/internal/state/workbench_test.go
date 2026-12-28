@@ -91,3 +91,36 @@ func TestStudioShowsToolsInTheConversationsPlace(t *testing.T) {
 	s.ShowPane(PaneTerminal)
 	wantPanes(t, s, PaneTerminal, "", PaneEditor, PaneTerminal)
 }
+
+func TestWorkbenchSessionTabsKeepSplitAndDrafts(t *testing.T) {
+	s := newWorkbenchTestState(t)
+	s.OpenSessionSplit("se-review")
+	s.ComposerDraft.Set("finish the lexer")
+	s.SplitDraft.Set("check errors")
+	s.CloseSessionTabs([]string{"se-impl", "se-review"}, "se-impl", "")
+	if s.SelectedSessionID.GetUntracked() != "" || s.SplitSessionID.GetUntracked() != "se-review" || s.SplitDraft.GetUntracked() != "check errors" {
+		t.Fatal("closing the main tab took the split's conversation")
+	}
+	s.SelectSession("se-impl")
+	if s.ComposerDraft.GetUntracked() != "finish the lexer" || s.SessionTabClosed("se-impl") {
+		t.Fatal("the sidebar did not restore the tab and draft")
+	}
+}
+
+func TestWorkbenchSessionTabsStayInOneHost(t *testing.T) {
+	s := newWorkbenchTestState(t)
+	ids := []string{"before", "se-impl", "se-review"}
+	s.CloseSessionTabs(ids, "missing", "others")
+	s.CloseSessionTabs(ids, "se-impl", "left")
+	if !s.SessionTabClosed("before") || s.SessionTabClosed("se-review") || s.SessionTabClosed("se-impl") {
+		t.Fatal("closed tabs outside the requested range")
+	}
+	s.CloseSessionTabs(ids[1:], "se-impl", "others")
+	if !s.SessionTabClosed("se-review") || s.SelectedSessionID.GetUntracked() != "se-impl" {
+		t.Fatal("close others lost the current session")
+	}
+	s.ActiveHostID.Set("other")
+	if s.SessionTabClosed("before") || s.SessionTabClosed("se-review") {
+		t.Fatal("another host inherited closed tabs")
+	}
+}
