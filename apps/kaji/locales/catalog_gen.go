@@ -826,6 +826,7 @@ var Parameters = map[string][]string{
 	"PhoneOffline":                      {"host"},
 	"PhoneUnreached":                    {"host"},
 	"PhonePairNeeded":                   {"host"},
+	"PhoneOtherComputers":               {"count"},
 	"PhoneMoveTitle":                    {"name"},
 	"PhoneMoveTo":                       {"place"},
 	"PhoneLostMinutes":                  {"count"},
@@ -1619,6 +1620,7 @@ type Translation struct {
 	PhoneOffline                      func(host string) string
 	PhoneUnreached                    func(host string) string
 	PhonePairNeeded                   func(host string) string
+	PhoneOtherComputers               func(count int) string
 	PhoneMoveTitle                    func(name string) string
 	PhoneMoveTo                       func(place string) string
 	PhoneLostMinutes                  func(count int) string
@@ -2413,6 +2415,8 @@ const (
 	textAskedNone
 	textPhoneDeclined
 	textQuestionAttach
+	textQuestionAnswerReturned
+	textQuestionAnswerStashed
 	textPlanApproveBtn
 	textPlanReviseBtn
 	textPlanFeedbackPlaceholder
@@ -6848,6 +6852,8 @@ var keyOfText = [numTexts]string{
 	"askedNone",
 	"phoneDeclined",
 	"questionAttach",
+	"questionAnswerReturned",
+	"questionAnswerStashed",
 	"planApproveBtn",
 	"planReviseBtn",
 	"planFeedbackPlaceholder",
@@ -11281,6 +11287,8 @@ Answered, not kept here
 None of the options
 Declined
 Attach files
+The question is gone. What you wrote for it is back in the message box.
+The question is gone. What you wrote for it is in your stashed prompts.
 Approve Plan & Execute
 Request Changes
 Feedback or requested changes…
@@ -15714,6 +15722,8 @@ PR を更新
 どの選択肢も選びませんでした
 回答しませんでした
 ファイルを添付
+質問はなくなりました。書いた回答はメッセージ欄に戻しました。
+質問はなくなりました。書いた回答は「退避したプロンプト」にあります。
 計画を承認して実行
 修正を依頼
 フィードバックや修正内容…
@@ -20147,6 +20157,8 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 未选任何选项
 未作回答
 添加附件
+这个问题已经不在了。你写的回答已放回消息框。
+这个问题已经不在了。你写的回答在「暂存的提示词」里。
 批准计划并执行
 提出修改意见
 输入修改意见…
@@ -24649,6 +24661,7 @@ func init() {
 		i18n.MessageSpec{Key: "phoneOffline", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneUnreached", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phonePairNeeded", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phoneOtherComputers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phoneMoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneMoveTo", Params: []i18n.Param{{Name: "place", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneLostMinutes", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -26770,6 +26783,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhonePairNeeded != nil {
 		s.PhonePairNeeded = t.PhonePairNeeded
+	}
+	if t.PhoneOtherComputers != nil {
+		s.PhoneOtherComputers = t.PhoneOtherComputers
 	}
 	if t.PhoneMoveTitle != nil {
 		s.PhoneMoveTitle = t.PhoneMoveTitle
@@ -39328,6 +39344,20 @@ func (msgs Messages) QuestionRemoveAttachment(name string) string {
 		}
 	}
 }
+
+// QuestionAnswerReturned says "The question is gone. What you wrote for it is back in the message box."
+// in the language the app shows under cx.
+func QuestionAnswerReturned(cx *core.Scope) string { return textFor(cx, textQuestionAnswerReturned) }
+
+// QuestionAnswerReturned is the package's QuestionAnswerReturned in the language of msgs.
+func (msgs Messages) QuestionAnswerReturned() string { return msgs.text(textQuestionAnswerReturned) }
+
+// QuestionAnswerStashed says "The question is gone. What you wrote for it is in your stashed prompts."
+// in the language the app shows under cx.
+func QuestionAnswerStashed(cx *core.Scope) string { return textFor(cx, textQuestionAnswerStashed) }
+
+// QuestionAnswerStashed is the package's QuestionAnswerStashed in the language of msgs.
+func (msgs Messages) QuestionAnswerStashed() string { return msgs.text(textQuestionAnswerStashed) }
 
 // QuestionAttachmentLimit says "An answer takes at most {count} files"
 // in the language the app shows under cx.
@@ -91548,6 +91578,60 @@ func PhoneComputers(cx *core.Scope) string { return textFor(cx, textPhoneCompute
 
 // PhoneComputers is the package's PhoneComputers in the language of msgs.
 func (msgs Messages) PhoneComputers() string { return msgs.text(textPhoneComputers) }
+
+// PhoneOtherComputers says "{count, plural, one {# other computer} other {# other computers}}"
+// in the language the app shows under cx.
+func PhoneOtherComputers(cx *core.Scope, count int) string { return For(cx).PhoneOtherComputers(count) }
+
+// PhoneOtherComputers is the package's PhoneOtherComputers in the language of msgs.
+func (msgs Messages) PhoneOtherComputers(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhoneOtherComputers(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phoneOtherComputers", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhoneOtherComputers; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phoneOtherComputers", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhoneOtherComputers; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" other computer")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" other computers")
+			}
+			return b.String()
+		case "ja":
+			return "ほかに" + i18n.FormatNumber("ja", float64(count)) + "台"
+		case "zh-Hans":
+			return "另有 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 台电脑"
+		}
+	}
+}
 
 // PhoneAddComputer says "Add computer"
 // in the language the app shows under cx.

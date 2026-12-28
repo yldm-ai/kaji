@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -190,6 +191,7 @@ func TestRolloutWatchDefaultsAndFlagValidation(t *testing.T) {
 		{"quiet-period", rollout.DefaultQuiet.String()},
 		{"max-wait", rollout.DefaultLimit.String()},
 		{"poll", rollout.DefaultPoll.String()},
+		{"min-free", strconv.Itoa(rollout.DefaultMinFree)},
 	} {
 		fl := watch.Flags().Lookup(tc.flag)
 		if fl == nil {
@@ -203,6 +205,7 @@ func TestRolloutWatchDefaultsAndFlagValidation(t *testing.T) {
 	for _, args := range [][]string{
 		{"watch", "--quiet-period", "-1s"},
 		{"watch", "--max-wait", "-1s"},
+		{"now", "--min-free", "-1"},
 	} {
 		c := NewRolloutCmd()
 		c.SetArgs(args)

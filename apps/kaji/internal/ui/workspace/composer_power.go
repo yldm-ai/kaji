@@ -24,6 +24,14 @@ func RunComposerAction(app *state.AppState, id string) {
 	}
 }
 
+// AttachmentUndoKey has the undo key bring the last removed attachment back while the message box has the keyboard focus and undo's text is as it was then. At any other time the key stays the text's.
+func AttachmentUndoKey(focused func() bool, undo state.AttachmentUndo) core.Node {
+	return core.Show{When: func() bool { return focused() && undo.Can() }, Then: func(cx *core.Scope) core.Node {
+		cx.OnKeyWith("mod+z", core.KeyOptions{When: core.KeyAlways}, undo.Undo)
+		return core.Group{}
+	}}
+}
+
 func ContextAttachmentIcon(a protocol.SessionAttachment) func() *core.SVG {
 	switch a.Type {
 	case protocol.AttachmentSessionRef:

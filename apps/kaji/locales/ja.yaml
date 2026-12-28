@@ -1590,6 +1590,10 @@ questionAttach:
   message: "ファイルを添付"
 questionRemoveAttachment:
   message: "{name} を削除"
+questionAnswerReturned:
+  message: "質問はなくなりました。書いた回答はメッセージ欄に戻しました。"
+questionAnswerStashed:
+  message: "質問はなくなりました。書いた回答は「退避したプロンプト」にあります。"
 questionAttachmentLimit:
   message: "1 つの回答に添付できるファイルは {count} 個までです"
 planApproveBtn:
@@ -9499,6 +9503,8 @@ phonePairingLink:
   message: "ペアリングリンクを貼り付け"
 phoneComputers:
   message: "コンピューター"
+phoneOtherComputers:
+  message: "ほかに{count}台"
 phoneAddComputer:
   message: "コンピューターを追加"
 phoneMoveTitle:

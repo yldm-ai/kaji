@@ -120,7 +120,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 	}}
 }
 
-// PhoneHosts lists the paired computers over any page while ShellUIState.HostsOpen, and adds one.
+// PhoneHosts lists the computers of the fleet over any page while ShellUIState.HostsOpen, and adds one.
 func PhoneHosts(cx *core.Scope, app *state.AppState) core.Node {
 	open := navigation.Of(app.Shell).HostsOpen
 	// A computer paired before its name was read this way keeps a container's ID, which every page would show.
@@ -137,7 +137,7 @@ func PhoneHosts(cx *core.Scope, app *state.AppState) core.Node {
 	idx := settingsdata.NewHostListIndex(cx, app)
 	return phone.Sheet{TestID: "hosts-sheet", Open: open.Get, OnClose: func() { open.Set(false) }, Title: func() string { return locales.PhoneComputers(cx) }, Children: []core.Node{
 		core.View{Style: core.Style{Padding: core.Edges{Top: 4, Bottom: 16}}, Children: []core.Node{phone.Card(cx, "",
-			core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
+			core.Each(app.Computers, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 				return prefsui.SettingsHostRow(cx, app, idx, "home-host-"+item().ID, item, false, func() {
 					h := item()
 					open.Set(false)

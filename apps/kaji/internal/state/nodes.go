@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -169,7 +170,7 @@ func (n *NodesState) remoteReachable(id string) bool {
 	return ok && h.Status != RemoteOffline
 }
 
-// List is every daemon once, the saved hosts first and then those the active daemon links to (tracked).
+// List is every daemon once, the saved hosts first, then the active one if it is not saved and those it links to (tracked).
 func (n *NodesState) List() []Node {
 	s := n.app
 	readings, placement, clusters := n.readings.Get(), n.placement.Get(), n.clusters.answers.Get()
@@ -179,6 +180,9 @@ func (n *NodesState) List() []Node {
 	info := s.ServerInfo.Get()
 	conn := s.ConnStatus.Get()
 	hosts := s.Hosts.Get()
+	if h, ok := s.unsavedHost(); ok {
+		hosts = append(slices.Clone(hosts), h)
+	}
 	hubs := s.HubHosts.Get()
 	out := make([]Node, 0, len(hosts)+len(hubs))
 	var seen map[string]bool

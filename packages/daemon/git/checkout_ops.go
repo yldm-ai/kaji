@@ -3,7 +3,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -775,15 +775,15 @@ func runGH(ctx context.Context, cwd string, args ...string) ([]byte, error) {
 	cmd := forgeCommand(ctx, "gh", args...)
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := runForgeCommand(ctx, cmd); err != nil {
+	stdout, stderr := gitbin.NewAnswer(maxForgeAnswer), &gitbin.Messages{}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := stdout.Err(runForgeCommand(ctx, cmd)); err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = strings.TrimSpace(stdout.String())
 		}
-		if msg == "" {
+		if msg == "" || errors.Is(err, gitbin.ErrLongAnswer) {
 			msg = err.Error()
 		}
 		return stdout.Bytes(), fmt.Errorf("gh %s: %s", args[0], msg)

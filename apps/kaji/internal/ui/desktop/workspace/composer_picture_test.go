@@ -113,6 +113,42 @@ func TestQueuedMessageShowsItsPictures(t *testing.T) {
 	}
 }
 
+// Undo in the message box brings a removed attachment back, and stays the text's while there is typing to undo.
+func TestUndoBringsARemovedAttachmentBack(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		return dragdrop.Area{Children: []core.Node{ComposerDock(cx, s, nil, func() bool { return true }, func() bool { return true }, nil)}}
+	}, nsgotest.Size(900, 710), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	app.Post(func() { s.SelectedSessionID.Set("a") })
+	app.Settle()
+	app.Post(func() {
+		s.PendingAttachments.Set([]protocol.SessionAttachment{{Type: "uploaded_file", Name: "notes.txt", MimeType: "text/plain", Path: ".kaji/uploads/notes.txt"}})
+	})
+	app.Settle()
+	const chip = "id:session-attachments >> text:notes.txt"
+	app.Press("id:session-attachments >> label:Remove attachment")
+	app.Settle()
+	if app.Exists(chip) {
+		t.Fatal("the attachment is still there")
+	}
+	if !app.Find("id:session-composer-input").Focused {
+		t.Fatal("the message box does not have the keyboard after an attachment was removed")
+	}
+	app.Type("id:session-composer", "x")
+	app.Key("mod+z")
+	app.Settle()
+	if app.Exists(chip) {
+		t.Fatal("undo went to the attachment before the text")
+	}
+	app.Clear("id:session-composer")
+	app.Key("mod+z")
+	app.Settle()
+	if !app.Exists(chip) {
+		t.Fatal("undo did not bring the attachment back")
+	}
+}
+
 // Two sessions' drafts can hold different pictures of one name, which are uploaded to one path; each composer shows its own.
 func TestComposerPictureFollowsItsSession(t *testing.T) {
 	shot := func(data string) []protocol.SessionAttachment {
