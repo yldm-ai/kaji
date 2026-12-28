@@ -306,46 +306,47 @@ func TestControlTitleStaysWhole(t *testing.T) {
 	}
 }
 
-// The page says which computer it shows on phones from 390 points on, however many actions stand beside it. The chevron does not cost a wider phone the letters a narrower one shows.
-func TestControlNamesItsComputer(t *testing.T) {
-	for _, width := range []core.Points{390, 402, 430} {
+// The header counts the computers that answer on the widest phones, however many actions stand beside it, and leads to the list of them. Where the title leaves less room, the number stands alone.
+func TestControlCountsTheComputers(t *testing.T) {
+	for _, width := range []core.Points{320, 390, 402, 430} {
 		r := startControl(t, nil, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(width, 800))
-		r.set(func() { r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: "Host computer"}}) })
-		if !r.Exists("id:home-host >> text:Host computer") {
-			t.Errorf("%v wide: the header does not name the computer", width)
-			continue
+		r.set(func() {
+			r.s.RemoteSessions.Set(map[string]state.RemoteHost{
+				"studio": {ID: "studio", Name: "Studio", ServerID: "kaji-studio", Hub: true},
+				"attic":  {ID: "attic", Name: "Attic", ServerID: "kaji-attic", Hub: true, Status: state.RemoteOffline},
+			})
+		})
+		want := "2 online"
+		if width < 430 {
+			want = "2"
 		}
-		if f := r.Find("id:home-host >> text:Host computer").Bounds(); f.Size.Width < 44 {
-			t.Errorf("%v wide: the name has only %v", width, f.Size.Width)
+		if !r.Exists("id:home-host >> text:" + want) {
+			t.Errorf("%v wide: the header does not say %q", width, want)
 		}
 		if f := r.Find("id:open-settings").WindowFrame(); f.Origin.X+f.Size.Width > width {
 			t.Errorf("%v wide: the header leaves the screen", width)
 		}
+		r.Press("id:home-host")
+		if tab := core.Untracked(r.s.Scope, navigation.Of(r.s.Shell).MobileTab); tab != navigation.MobileTabHosts {
+			t.Errorf("%v wide: the header leads to %s", width, tab)
+		}
 	}
 }
 
-// Beside a page the computer stands under the title, and its name takes the line instead of a rest of it.
-func TestControlNamesItsComputerInANarrowColumn(t *testing.T) {
-	const name = "MacBook Pro in the studio"
-	place := func(columns bool, width core.Points) (title, host core.Bounds, named core.Points) {
+// Beside a page the number stands under the title.
+func TestControlCountsTheComputersInANarrowColumn(t *testing.T) {
+	place := func(columns bool, width core.Points) (title, host core.Bounds) {
 		t.Helper()
 		r := startControl(t, nil, nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Size(width, 800))
-		r.set(func() {
-			r.s.Hosts.Set([]state.HostEntry{{ID: r.s.ActiveHostID.Get(), Name: name}})
-			navigation.Of(r.s.Shell).PhoneColumns.Set(columns)
-		})
-		return r.Find("id:control-room-surface >> role:header").WindowFrame(), r.Find("id:home-host").WindowFrame(), r.Find("id:home-host >> text:" + name).Bounds().Size.Width
+		r.set(func() { navigation.Of(r.s.Shell).PhoneColumns.Set(columns) })
+		return r.Find("id:control-room-surface >> role:header").WindowFrame(), r.Find("id:home-host").WindowFrame()
 	}
-	_, _, whole := place(true, 800)
-	title, host, named := place(true, 320)
-	if named != whole {
-		t.Errorf("the name has %v of the %v it needs", named, whole)
-	}
+	title, host := place(true, 320)
 	if host.Origin.Y < title.Origin.Y+title.Size.Height-1 || host.Origin.X != title.Origin.X {
-		t.Errorf("the computer stands at %v, the title at %v", host, title)
+		t.Errorf("the computers stand at %v, the title at %v", host, title)
 	}
-	if title, host, _ := place(false, 390); host.Origin.X < title.Origin.X+title.Size.Width {
-		t.Errorf("a phone's header has the computer at %v and the title at %v", host, title)
+	if title, host := place(false, 390); host.Origin.X < title.Origin.X+title.Size.Width {
+		t.Errorf("a phone's header has the computers at %v and the title at %v", host, title)
 	}
 }
 

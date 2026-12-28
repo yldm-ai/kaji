@@ -93,7 +93,7 @@ func MobileHostsTab(t *testing.T) {
 	}{{"dark", 390}, {"light", 320}} {
 		t.Run(tc.appearance, func(t *testing.T) {
 			app, st, links := startHostsTab(t, tc.width, 844, state.BootOptions{InitialAppearance: tc.appearance}, nil)
-			current := core.Untracked(st.Scope, st.ActiveHostID.Get)
+			current := fixture.ReadState(app, st.ActiveHostID.Get)
 			card := func(id string) string { return "id:host-card-" + id }
 			shot := func(name string) {
 				app.Settle()
@@ -150,10 +150,10 @@ func MobileHostsTab(t *testing.T) {
 			app.ScrollTo("id:host-page-list", core.Point{})
 			app.Settle()
 			app.Press("id:host-start")
-			app.WaitUntil(5*time.Second, func() bool { return core.Untracked(st.Scope, navigation.Of(st.Shell).ComposeOpen.Get) })
+			app.WaitUntil(5*time.Second, func() bool { return fixture.ReadState(app, navigation.Of(st.Shell).ComposeOpen.Get) })
 			app.Settle()
 			app.Back()
-			app.WaitUntil(5*time.Second, func() bool { return !core.Untracked(st.Scope, navigation.Of(st.Shell).ComposeOpen.Get) })
+			app.WaitUntil(5*time.Second, func() bool { return !fixture.ReadState(app, navigation.Of(st.Shell).ComposeOpen.Get) })
 
 			// 3. The gear opens how it is connected, and back leads through the page to the tab.
 			app.Press("id:host-settings")
@@ -224,46 +224,30 @@ func MobileHostSwitch(t *testing.T) {
 	app.Press("id:host-switch")
 	app.WaitUntil(20*time.Second, func() bool {
 		app.Advance(time.Second)
-		return core.Untracked(st.Scope, func() bool { return st.ActiveHostID.Get() == "studio" && st.ConnStatus.Get() == "connected" })
+		return fixture.ReadState(app, func() bool { return st.ActiveHostID.Get() == "studio" && st.ConnStatus.Get() == "connected" })
 	})
 }
 
-// MobileFleetFromHeader opens the list of computers at the top of a phone that is paired with one computer, and goes to another one of its fleet and back.
+// MobileFleetFromHeader looks at the fleet of a phone that is paired with one computer, chooses another one for the next session, which leaves the app where it is, and goes to that one from its page.
 func MobileFleetFromHeader(t *testing.T) {
 	app, st, links := startHostsTab(t, 390, 844, state.BootOptions{}, nil)
 	connected := func(id string) {
 		t.Helper()
 		app.WaitUntil(20*time.Second, func() bool {
 			app.Advance(time.Second)
-			return core.Untracked(st.Scope, func() bool { return st.ActiveHostID.Get() == id && st.ConnStatus.Get() == "connected" })
+			return fixture.ReadState(app, func() bool { return st.ActiveHostID.Get() == id && st.ConnStatus.Get() == "connected" })
 		})
 		app.Settle()
 	}
-	home := core.Untracked(st.Scope, st.ActiveHostID.Get)
+	home := fixture.ReadState(app, st.ActiveHostID.Get)
 	connected(home)
-	app.WaitFor("id:home-host >> text:+2", 10*time.Second)
+	// A header this narrow has room for the number alone.
+	app.WaitFor("id:home-host >> text:2", 10*time.Second)
 	app.Screenshot("fleet-header/header")
 	app.Press("id:home-host")
-	for _, id := range []string{home, links.build, links.gone} {
-		app.WaitFor("id:home-host-"+id, 5*time.Second)
-	}
-	app.WaitFor("id:home-host-"+links.gone+" >> text:/Offline|Off since/", 5*time.Second)
-	app.Settle()
-	app.Screenshot("fleet-header/sheet")
-	app.Press("id:home-host-" + links.build)
-	connected(links.build)
-	fixture.PressMobileTab(app, "tab-hosts") // It has room for the name.
-	app.WaitFor("id:home-host >> text:Build Server", 5*time.Second)
-	app.Press("id:home-host")
-	app.WaitFor("id:home-host-"+home, 5*time.Second)
-	app.Settle()
-	app.Screenshot("fleet-header/elsewhere")
-	app.Press("id:home-host-" + home)
-	connected(home)
-
-	// The page of a linked computer goes there too.
-	fixture.PressMobileTab(app, "tab-hosts")
 	app.WaitFor("id:host-card-"+links.build, 5*time.Second)
+	app.Settle()
+
 	app.ScrollIntoView("id:host-card-" + links.build)
 	app.Press("id:host-card-" + links.build)
 	app.WaitFor("id:host-switch", 5*time.Second)
@@ -274,11 +258,11 @@ func MobileFleetFromHeader(t *testing.T) {
 	app.Settle()
 	app.Back()
 	fixture.PressMobileTab(app, "tab-control")
-	// Computers at a loopback address are not shared in a fleet, so this one does not know the third.
-	app.WaitFor("id:home-host >> text:+1", 5*time.Second)
+	// Computers at a loopback address are not shared in a fleet, but the paired one leads to them all.
+	app.WaitFor("id:home-host >> text:2", 5*time.Second)
 	host, settings := app.Find("id:home-host").WindowFrame(), app.Find("id:open-settings").WindowFrame()
 	if host.Origin.X < 0 || host.Origin.X+host.Size.Width > settings.Origin.X {
-		t.Errorf("the computer at %+v runs into the settings at %+v", host, settings)
+		t.Errorf("the computers at %+v run into the settings at %+v", host, settings)
 	}
 	app.Screenshot("fleet-header/narrow")
 }

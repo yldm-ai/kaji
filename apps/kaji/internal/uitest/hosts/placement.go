@@ -12,21 +12,22 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	mobileui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// AutomaticPlacement starts a task from Home on a busy computer that is connected to an idle one: the task goes to the idle one, the app stays where it is and says where the task went. The Hosts cards tell the load and what holds each computer back, and the Daemon settings change its limits.
-func AutomaticPlacement(t *testing.T) {
+// startShops starts two computers with the project shop, of which the first one is linked to the second as Build Server and is as busy as the first CPU reading.
+func startShops(ctx context.Context, t *testing.T, laptopCPU, buildCPU float64) (laptop, build *server.Daemon, cl *client.Client, link protocol.ConnectedHost) {
+	t.Helper()
 	t.Setenv("SHELL", "/bin/sh")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	t.Cleanup(cancel)
 	origin := filepath.Join(home, "shop.git")
 	fixture.RunGitT(t, home, "init", "--quiet", "--bare", "-b", "main", origin)
-	start := func(name string, cpu float64) (*server.Daemon, protocol.Project) {
+	start := func(name string, cpu float64) *server.Daemon {
 		repo := filepath.Join(home, name, "shop")
 		fixture.RunGitT(t, home, "clone", "--quiet", origin, repo)
 		if name == "laptop" {
@@ -41,19 +42,111 @@ func AutomaticPlacement(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(d.Close)
-		p, err := fixture.DialTestDaemon(t, d).CreateProject(ctx, protocol.CreateProjectRequest{Path: repo})
-		if err != nil {
+		if _, err := fixture.DialTestDaemon(t, d).CreateProject(ctx, protocol.CreateProjectRequest{Path: repo}); err != nil {
 			t.Fatal(err)
 		}
-		return d, p
+		return d
 	}
-	laptop, _ := start("laptop", 96)
-	build, _ := start("build", 12)
-	cl := fixture.DialTestDaemon(t, laptop)
-	link, err := cl.AddHubHost(ctx, protocol.ConnectedHost{Name: "Build Server", URL: build.WSURL()})
+	laptop, build = start("laptop", laptopCPU), start("build", buildCPU)
+	cl = fixture.DialTestDaemon(t, laptop)
+	var err error
+	link, err = cl.AddHubHost(ctx, protocol.ConnectedHost{Name: "Build Server", URL: build.WSURL()})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return laptop, build, cl, link
+}
+
+// PhoneSendsToAChosenComputer starts a session from a phone on the busier of two computers because the user chose it, once from the new conversation and once from the page of that computer. The phone stays connected where it is, and the choice counts for one session.
+func PhoneSendsToAChosenComputer(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	t.Cleanup(cancel)
+	laptop, build, cl, link := startShops(ctx, t, 5, 40)
+	fixture.UseDemoProvider(t, cl)
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: laptop.WSURL(), SkipFirstRun: true})
+		return mobileui.Root{App: st}
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil))
+	app.WaitUntil(20*time.Second, func() bool {
+		app.Advance(time.Second)
+		return app.Exists("id:tab-bar") && app.Enabled("id:compose-key")
+	})
+	remote := fixture.DialTestDaemon(t, build)
+	send := func(text string, want int) {
+		t.Helper()
+		app.Type("id:home-dispatch-input", text)
+		app.WaitUntil(20*time.Second, func() bool { return app.Enabled("id:home-dispatch-send") })
+		app.Press("id:home-dispatch-send")
+		app.WaitUntil(30*time.Second, func() bool {
+			app.Advance(time.Second)
+			list, err := remote.ListWorkspaces(ctx, true)
+			return err == nil && len(list) == want
+		})
+		if list, err := cl.ListWorkspaces(ctx, true); err != nil || len(list) != 0 {
+			t.Errorf("the laptop has %d workspaces, %v", len(list), err)
+		}
+	}
+
+	app.Press("id:compose-key")
+	app.WaitFor("id:compose-host", 10*time.Second)
+	// The team's bot leads what runs on its own computer. Elsewhere a provider does.
+	app.WaitFor("id:compose-to >> text:Kaji", 10*time.Second)
+	bots, err := cl.ListBots(ctx)
+	if err != nil || len(bots) != 1 {
+		t.Fatalf("the laptop has the bots %+v, %v", bots, err)
+	}
+	lead := "id:compose-to-bot-" + bots[0].ID
+	app.WaitFor(lead, 5*time.Second)
+	app.ScrollIntoView("id:compose-host")
+	app.Press("id:compose-host")
+	app.WaitFor("id:compose-host-"+link.ID, 10*time.Second)
+	app.Settle()
+	app.Screenshot("chosen-computer/sheet")
+	app.Press("id:compose-host-" + link.ID)
+	app.WaitFor("id:compose-host >> text:Build Server", 5*time.Second)
+	app.WaitFor("id:compose-to-session-demo", 5*time.Second)
+	if app.Exists(lead) || app.Exists("id:compose-to-staff-"+bots[0].ID) {
+		t.Error("a bot of the laptop is offered for work on another computer")
+	}
+	app.Settle()
+	app.Screenshot("chosen-computer/compose")
+	send("Say hello", 1)
+
+	fixture.PressMobileTab(app, "tab-hosts")
+	app.WaitFor("id:host-card-"+link.ID, 10*time.Second)
+	app.Press("id:host-card-" + link.ID)
+	app.WaitFor("id:host-start", 10*time.Second)
+	app.Settle()
+	app.Screenshot("chosen-computer/host")
+	app.Press("id:host-start")
+	app.WaitFor("id:compose-host >> text:Build Server", 10*time.Second)
+	send("Say hello again", 2)
+
+	// The next one goes where the least runs again.
+	app.Back()
+	app.WaitFor("id:tab-bar", 10*time.Second)
+	app.Press("id:compose-key")
+	app.WaitFor("id:compose-host >> text:Automatic", 10*time.Second)
+	app.WaitFor("id:compose-to-session-demo", 5*time.Second)
+	app.ScrollIntoView("id:compose-host")
+	app.Press("id:compose-host")
+	here := "id:compose-host-" + fixture.ReadState(app, st.ActiveHostID.Get)
+	app.WaitFor(here, 10*time.Second)
+	app.Settle()
+	app.Post(func() { st.Home.SetModel("kaji-fast") })
+	app.Press(here)
+	app.WaitFor(lead, 5*time.Second)
+	if fixture.ReadState(app, st.Home.ConfigChosen) {
+		t.Error("the bot got the model picked for another computer")
+	}
+}
+
+// AutomaticPlacement starts a task from Home on a busy computer that is connected to an idle one: the task goes to the idle one, the app stays where it is and says where the task went. The Hosts cards tell the load and what holds each computer back, and the Daemon settings change its limits.
+func AutomaticPlacement(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	t.Cleanup(cancel)
+	laptop, build, cl, link := startShops(ctx, t, 96, 12)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return fixture.Root(cx, state.BootOptions{DaemonURL: laptop.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))

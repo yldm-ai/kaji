@@ -9957,6 +9957,12 @@ phoneTeam:
   message: "Team"
 phHostsOnline:
   message: "{online} of {total} online"
+phComputersOnline:
+  message: "{count} online"
+phWorkHost:
+  message: "Runs on"
+phWorkHostOnlyHere:
+  message: "This project has no Git repository, so its sessions run on the computer it is on."
 phHostsEmpty:
   message: "No hosts yet"
 phHostsEmptyDetail:
