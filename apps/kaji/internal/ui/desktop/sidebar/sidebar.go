@@ -185,6 +185,7 @@ func (v View) list(cx *core.Scope) core.Node {
 									},
 								},
 								core.Show{When: func() bool { return !v.WithStripe && !app.Workbench() }, Then: func(cx *core.Scope) core.Node { return homeRow(cx, app, v.OnDismiss) }},
+								sessionShortcuts(cx, app, sections.Get, searching, idx.Now.Get, v.OnDismiss),
 								botsSidebarSection(cx, app, v.OnDismiss),
 								core.Show{
 									When: isEmpty,

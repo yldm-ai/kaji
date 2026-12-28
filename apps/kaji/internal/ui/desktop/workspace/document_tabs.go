@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"slices"
+
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -33,6 +35,7 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *workspace.SessionConve
 	// Fit one complete tab before scrolling the rest. Keep the new-tab button reachable even when the strip overflows.
 	tabWidth := core.NewSignal(cx, core.Points(210))
 	room := core.NewSignal(cx, core.Points(0))
+	compact := core.NewSignal(cx, false)
 	scroll := core.Scroll{Horizontal: true, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}}
 	var gap core.Node = core.View{Style: core.Style{FlexGrow: 1}}
 	if app.Workbench() {
@@ -59,11 +62,12 @@ func documentTabs(cx *core.Scope, app *state.AppState, c *workspace.SessionConve
 	scroll.Children = []core.Node{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: tabs}}
 	return core.View{
 		TestID:    "workspace-documents",
+		OnLayout:  func(b core.Bounds) { compact.Set(b.Size.Width < 300) },
 		Style:     tabStripStyle(app),
 		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 		Children: []core.Node{
 			scroll,
-			newDocumentMenu(cx, app),
+			newDocumentMenu(cx, app, compact.Get),
 			restore,
 			gap,
 			canvasButton(cx, app),
@@ -120,6 +124,9 @@ func documentLabel(cx *core.Scope, app *state.AppState, k state.PaneKind) func()
 func documentTab(cx *core.Scope, app *state.AppState, room func() core.Points, k state.PaneKind) core.Node {
 	colors := ui.ColorsOf(cx)
 	label := documentLabel(cx, app, k)
+	if app.Workbench() && k == state.PaneChat {
+		label = func() string { return locales.SessionNew(cx) }
+	}
 	icon, _ := shellkit.PaneMeta(cx, k)
 	active := func() bool { return app.PaneOpen(k) }
 	bodyStyle := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(3, 6), Gap: 4}
@@ -183,7 +190,7 @@ func tabFrame(cx *core.Scope, app *state.AppState, room func() core.Points, acti
 		}, Children: children}
 }
 
-func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
+func newDocumentMenu(cx *core.Scope, app *state.AppState, compact func() bool) core.Node {
 	open := core.NewSignal(cx, false)
 	items := []core.Node{motion.MenuItem{
 		TestID: "btn-new-session", TextFunc: func() string { return locales.SessionNew(cx) }, Icon: lucide.MessageSquare,
@@ -218,8 +225,25 @@ func newDocumentMenu(cx *core.Scope, app *state.AppState) core.Node {
 		icon, label := shellkit.PaneMeta(cx, state.PaneDeploy)
 		return motion.MenuItem{TestID: "ws-more-pane-deploy", TextFunc: label, Icon: icon, Shortcut: app.Shell.ShortcutCombo("pane.deploy"), Checked: func() bool { return app.PaneOpen(state.PaneDeploy) }, OnSelect: func() { open.Set(false); app.OpenPane(state.PaneDeploy) }}
 	}})
-	return motion.Menu{TestID: "ws-new-tab", Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
-		LabelFunc: func() string { return locales.PaneNewTab(cx) }, Face: headerMenuFace(cx, "ws-new-tab-icon", lucide.Plus, nil, open.Get), Children: items}
+
+	menu := func(cx *core.Scope, icon func() *core.SVG) core.Node {
+		align := core.AlignStart
+		if app.Workbench() {
+			align = core.AlignEnd
+		}
+		return motion.Menu{TestID: "ws-new-tab", Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+			LabelFunc: func() string { return locales.PaneNewTab(cx) }, Align: align, Face: headerMenuFace(cx, "ws-new-tab-icon", icon, nil, open.Get), Children: items}
+	}
+	if !app.Workbench() {
+		return menu(cx, lucide.Plus)
+	}
+	return core.Show{When: compact, Then: func(cx *core.Scope) core.Node { return menu(cx, lucide.Plus) }, Else: func(cx *core.Scope) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, FlexShrink: core.NoShrink}, Children: []core.Node{
+			motion.IconButton{TestID: "workbench-new-chat", Icon: lucide.Plus, Size: 26, IconSize: 16, LabelFunc: func() string { return locales.SessionNew(cx) }, OnPress: func() { app.StartNewSessionDraft(); app.OpenPane(state.PaneChat) }},
+			menu(cx, lucide.ChevronDown),
+		}}
+	}}
+
 }
 
 func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core.Points) (core.Node, core.Node) {
@@ -227,8 +251,7 @@ func sessionTabs(cx *core.Scope, app *state.AppState, room, tabWidth func() core
 	type strip struct{ visible, closed []protocol.SessionSnapshot }
 	workspaceSessions := core.NewMemoFunc(cx, func() strip {
 		wsID := app.SelectedWorkspaceID.Get()
-		// Only fold chats reachable in the current navigator. Independent
-		// sessions and the active child's tab keep their menus and shortcuts.
+		// Only fold chats reachable in the current navigator. Independent sessions and the active child's tab keep their menus and shortcuts.
 		family := app.Shell.TaskFamily.Get()
 		selected := app.SelectedSessionID.Get()
 		folded := make(map[string]bool)
@@ -388,4 +411,65 @@ func restoreSessionMenu(cx *core.Scope, app *state.AppState, closed func() []pro
 		return motion.Menu{TestID: "session-tabs-restore", Align: core.AlignEnd, MaxHeight: 320, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 			LabelFunc: func() string { return locales.SessionRestore(cx) }, Face: headerMenuFace(cx, "session-tabs-restore-icon", lucide.RotateCcw, nil, open.Get), Children: []core.Node{items}}
 	}}
+}
+
+// The title bar owns files, review and the terminal dock. The rail keeps the other tools within reach without taking over the conversation.
+func desktopToolRail(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	pinned := core.NewPersisted(cx, "kaji.desktop.rail", []state.PaneKind{state.PaneGit, state.PaneBrowser, state.PaneScripts}, core.PersistOptions{})
+	open := core.NewSignal(cx, false)
+	var buttons, choices []core.Node
+	for _, k := range []state.PaneKind{state.PaneGit, state.PaneEditor, state.PaneBrowser, state.PaneScripts, state.PaneDesign, state.PaneRepository, state.PaneDeploy} {
+		icon, label := shellkit.PaneMeta(cx, k)
+		if k == state.PaneGit {
+			icon = lucide.GitPullRequest
+		}
+		available := func() bool {
+			if !app.Shell.ToolShown(state.PaneTool(k)) {
+				return false
+			}
+			switch k {
+			case state.PaneRepository:
+				return app.RepositoryPaneAvailable()
+			case state.PaneDeploy:
+				return app.DeployPaneAvailable()
+			}
+			return true
+		}
+		selected := func() bool { return slices.Contains(pinned.Get(), k) }
+		toggle := func() {
+			open.Set(false)
+			_ = pinned.Update(func(list []state.PaneKind) []state.PaneKind {
+				if i := slices.Index(list, k); i >= 0 {
+					return slices.Delete(slices.Clone(list), i, i+1)
+				}
+				return append(slices.Clone(list), k)
+			})
+		}
+		choices = append(choices, core.Show{When: available, Then: func(cx *core.Scope) core.Node {
+			return motion.MenuItem{TestID: "rail-pin-" + string(k), TextFunc: label, Icon: icon, Checked: selected, OnSelect: toggle}
+		}})
+		buttons = append(buttons, core.Show{When: func() bool { return available() && selected() }, Then: func(cx *core.Scope) core.Node {
+			active := func() bool { return app.PaneOpen(k) }
+			button := motion.IconButton{
+				TestID: "rail-" + string(k), LabelFunc: label, Icon: icon, IconSize: 17, Size: 32, Selected: active,
+				Tint: func() core.Color {
+					if active() {
+						return colors.Accent()
+					}
+					return colors.Muted()
+				},
+				OnPress: func() { app.Shell.TogglePane(k) },
+			}
+			return ui.ContextMenu{Trigger: button, Children: []core.Node{motion.MenuItem{TestID: "rail-unpin-" + string(k), TextFunc: func() string { return locales.ActionUnpin(cx) }, OnSelect: toggle}}}
+		}})
+	}
+	buttons = append(buttons, motion.Menu{
+		TestID: "rail-tools", Placement: core.PlaceLeft, Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
+		LabelFunc: func() string { return locales.SettingsTools(cx) }, Face: headerMenuFace(cx, "rail-options", lucide.SlidersHorizontal, nil, open.Get),
+		Children: append([]core.Node{ui.MenuLabel{TextFunc: func() string { return locales.ShellPinned(cx) }}}, choices...),
+	})
+	return core.View{TestID: "desktop-tool-rail", Style: core.Style{Width: core.Pt(42), MinHeight: core.Pt(0), FlexShrink: core.NoShrink, Padding: core.Edges{Top: 5}, AlignItems: core.AlignCenter, Gap: 5, Borders: core.Edges{Left: 1}}, StyleFunc: func() core.Style {
+		return core.Style{Background: theme.SidebarSurface(cx), BorderColors: core.EdgeColors{Left: colors.Line()}}
+	}, Children: buttons}
 }
