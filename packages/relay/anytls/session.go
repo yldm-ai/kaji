@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,8 +81,10 @@ type session struct {
 func newSession(conn net.Conn, password string, pad *padding, seq uint64, onIdle func(*session), onPad func(*padding)) (*session, error) {
 	sum := sha256.Sum256([]byte(password))
 	fill := pad.authPadding()
-	auth := binary.BigEndian.AppendUint16(sum[:], uint16(fill))
-	if _, err := conn.Write(append(auth, make([]byte, fill)...)); err != nil {
+	auth := make([]byte, 34+fill)
+	copy(auth, sum[:])
+	binary.BigEndian.PutUint16(auth[32:34], uint16(fill))
+	if _, err := conn.Write(auth); err != nil {
 		return nil, err
 	}
 	s := &session{conn: conn, pad: pad, seq: seq, onIdle: onIdle, onPad: onPad, packet: 1, done: make(chan struct{}), version: make(chan struct{})}
@@ -267,7 +270,7 @@ func (s *session) handle(cmd byte, id uint32, data []byte) error {
 					close(st.opened)
 				})
 			}
-			_, _ = st.feed.Write(data)
+			_, _ = st.pipe.Write(data)
 		}
 	case cmdFIN:
 		if st := s.current(id); st != nil {
@@ -350,14 +353,15 @@ func (s *session) open(ctx context.Context, address string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	near, feed := net.Pipe()
+	pipe := newStreamPipe()
 	s.mu.Lock()
 	if s.err != nil {
 		s.mu.Unlock()
+		pipe.closeRead()
 		return nil, s.err
 	}
 	s.lastID++
-	st := &stream{Conn: near, feed: feed, id: s.lastID, s: s, opened: make(chan struct{}), ended: make(chan struct{})}
+	st := &stream{pipe: pipe, id: s.lastID, s: s, opened: make(chan struct{}), ended: make(chan struct{})}
 	s.stream = st
 	s.active.Store(st)
 	s.mu.Unlock()
@@ -442,12 +446,239 @@ func socksAddress(address string) ([]byte, error) {
 	return b, nil
 }
 
-// stream is the net.Conn handed out. Reads come from a pipe the session feeds, which gives them deadlines and makes a slow reader slow the server down.
+const (
+	streamPipeSize = 128 << 10
+	streamPipeMask = streamPipeSize - 1
+)
+
+var streamPipeBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, streamPipeSize)
+		return &b
+	},
+}
+
+// streamPipe is a bounded circular-buffer pipe with read deadlines and backpressure.
+// Unlike unbuffered net.Pipe, the session reader can pipeline incoming PSH frames
+// into the ring buffer without a lockstep goroutine handoff on every consumer Read.
+type streamPipe struct {
+	mu           sync.Mutex
+	bufPtr       *[]byte
+	buf          []byte
+	rPos         int
+	wPos         int
+	length       int
+	readClosed   bool
+	writeClosed  bool
+	writeErr     error
+	readWaiting  bool
+	writeWaiting bool
+	readSig      chan struct{}
+	writeSig     chan struct{}
+
+	readTimer   *time.Timer
+	readCancel  chan struct{}
+	readExpired bool
+}
+
+func newStreamPipe() *streamPipe {
+	bp := streamPipeBufPool.Get().(*[]byte)
+	return &streamPipe{
+		bufPtr:     bp,
+		buf:        *bp,
+		readSig:    make(chan struct{}, 1),
+		writeSig:   make(chan struct{}, 1),
+		readCancel: make(chan struct{}),
+	}
+}
+
+func notifySig(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+func (p *streamPipe) Read(dst []byte) (int, error) {
+	for {
+		p.mu.Lock()
+		if p.readClosed {
+			p.mu.Unlock()
+			return 0, net.ErrClosed
+		}
+		if p.readExpired {
+			p.mu.Unlock()
+			return 0, os.ErrDeadlineExceeded
+		}
+		if p.length > 0 {
+			if len(dst) == 0 {
+				p.mu.Unlock()
+				return 0, nil
+			}
+			n := min(len(dst), p.length)
+			first := min(n, streamPipeSize-p.rPos)
+			copy(dst[:first], p.buf[p.rPos:p.rPos+first])
+			if n > first {
+				copy(dst[first:n], p.buf[:n-first])
+			}
+			p.rPos = (p.rPos + n) & streamPipeMask
+			p.length -= n
+			if p.writeWaiting {
+				p.writeWaiting = false
+				notifySig(p.writeSig)
+			}
+			p.mu.Unlock()
+			return n, nil
+		}
+		if p.writeClosed {
+			err := p.writeErr
+			p.mu.Unlock()
+			return 0, err
+		}
+		if len(dst) == 0 {
+			p.mu.Unlock()
+			return 0, nil
+		}
+		cancel := p.readCancel
+		p.readWaiting = true
+		p.mu.Unlock()
+		select {
+		case <-p.readSig:
+		case <-cancel:
+		}
+	}
+}
+
+func (p *streamPipe) Write(src []byte) (int, error) {
+	written := 0
+	for len(src) > 0 {
+		p.mu.Lock()
+		if p.readClosed || p.writeClosed {
+			p.mu.Unlock()
+			return written, io.ErrClosedPipe
+		}
+		avail := streamPipeSize - p.length
+		if avail > 0 {
+			n := min(len(src), avail)
+			first := min(n, streamPipeSize-p.wPos)
+			copy(p.buf[p.wPos:p.wPos+first], src[:first])
+			if n > first {
+				copy(p.buf[:n-first], src[first:n])
+			}
+			p.wPos = (p.wPos + n) & streamPipeMask
+			p.length += n
+			src = src[n:]
+			written += n
+			if p.readWaiting {
+				p.readWaiting = false
+				notifySig(p.readSig)
+			}
+			p.mu.Unlock()
+			continue
+		}
+		p.writeWaiting = true
+		p.mu.Unlock()
+		<-p.writeSig
+	}
+	return written, nil
+}
+
+func (p *streamPipe) closeWrite(err error) {
+	p.mu.Lock()
+	if !p.writeClosed {
+		p.writeClosed = true
+		if err == nil {
+			err = io.EOF
+		}
+		p.writeErr = err
+		if p.readWaiting {
+			p.readWaiting = false
+			notifySig(p.readSig)
+		}
+		if p.writeWaiting {
+			p.writeWaiting = false
+			notifySig(p.writeSig)
+		}
+	}
+	p.mu.Unlock()
+}
+
+func (p *streamPipe) closeRead() {
+	p.mu.Lock()
+	var bp *[]byte
+	if !p.readClosed {
+		p.readClosed = true
+		if p.readTimer != nil {
+			p.readTimer.Stop()
+			p.readTimer = nil
+		}
+		bp = p.bufPtr
+		p.bufPtr = nil
+		p.buf = nil
+		p.length = 0
+		if p.readWaiting {
+			p.readWaiting = false
+			notifySig(p.readSig)
+		}
+		if p.writeWaiting {
+			p.writeWaiting = false
+			notifySig(p.writeSig)
+		}
+	}
+	p.mu.Unlock()
+	if bp != nil {
+		streamPipeBufPool.Put(bp)
+	}
+}
+
+func (p *streamPipe) SetReadDeadline(t time.Time) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.readClosed {
+		return net.ErrClosed
+	}
+	if p.readTimer != nil {
+		p.readTimer.Stop()
+		p.readTimer = nil
+	}
+	if p.readExpired {
+		p.readCancel = make(chan struct{})
+		p.readExpired = false
+	}
+	if t.IsZero() {
+		if p.readWaiting {
+			p.readWaiting = false
+			notifySig(p.readSig)
+		}
+		return nil
+	}
+	d := time.Until(t)
+	if d <= 0 {
+		p.readExpired = true
+		close(p.readCancel)
+		return nil
+	}
+	ch := p.readCancel
+	p.readTimer = time.AfterFunc(d, func() {
+		p.mu.Lock()
+		if p.readCancel == ch && !p.readExpired {
+			p.readExpired = true
+			close(ch)
+		}
+		p.mu.Unlock()
+	})
+	if p.readWaiting {
+		p.readWaiting = false
+		notifySig(p.readSig)
+	}
+	return nil
+}
+
+// stream is the net.Conn handed out. Reads come from a bounded ring pipe the session feeds, which gives them deadlines and makes a slow reader slow the server down once buffered.
 type stream struct {
-	net.Conn // the reading end of the pipe
-	feed     net.Conn
-	id       uint32
-	s        *session
+	pipe *streamPipe
+	id   uint32
+	s    *session
 
 	opened     chan struct{}
 	openedFlag atomic.Bool
@@ -459,23 +690,22 @@ type stream struct {
 	once       sync.Once
 }
 
-// end stops the reading side: what has arrived was read already, as the pipe holds nothing back.
+// end stops the reading side once all buffered bytes have been read.
 func (st *stream) end(err error) {
 	st.endOnce.Do(func() {
 		st.err = err
 		st.endedFlag.Store(true)
 		close(st.ended)
-		_ = st.feed.Close()
+		st.pipe.closeWrite(err)
 	})
 }
 
 func (st *stream) Read(b []byte) (int, error) {
-	n, err := st.Conn.Read(b)
-	if err == io.EOF {
-		<-st.ended
-		err = st.err
-	}
-	return n, err
+	return st.pipe.Read(b)
+}
+
+func (st *stream) SetReadDeadline(t time.Time) error {
+	return st.pipe.SetReadDeadline(t)
 }
 
 func (st *stream) Write(b []byte) (int, error) {
@@ -510,7 +740,7 @@ func (st *stream) Close() error {
 		}
 		s.mu.Unlock()
 		st.end(net.ErrClosed)
-		_ = st.Conn.Close()
+		st.pipe.closeRead()
 		if !mine {
 			return
 		}

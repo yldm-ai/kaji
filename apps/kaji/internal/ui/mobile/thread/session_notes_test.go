@@ -66,8 +66,16 @@ func TestPhoneSessionNotes(t *testing.T) {
 				a.Sequence++
 				a.RuleProposals = nil
 				a.SkillProposal = &protocol.SkillProposal{ID: "s", Name: "release-notes", Description: "Write the notes of a release.", Instructions: "Collect the merged pull requests.", Reason: "Every release needs them."}
+				a.Provider = "claude"
+				a.Labels = map[string]string{
+					protocol.LabelProviderFallbackFrom:  "codex",
+					protocol.LabelProviderFallbackError: overloaded,
+				}
 				return []protocol.SessionSnapshot{a}
 			})
+			s.WaitFor("id:provider-fallback-callout >> text:/(?s)codex.*claude.*"+overloaded+"/", 3*time.Second)
+			s.WaitFor("id:provider-fallback-restore", 3*time.Second)
+			s.WaitFor("id:provider-fallback-dismiss", 3*time.Second)
 			s.WaitFor("id:skill-proposal >> text:/release-notes/", 3*time.Second)
 			s.Press("id:skill-proposal-review")
 			s.WaitFor("id:skill-dialog >> id:skill-install", 3*time.Second)

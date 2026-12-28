@@ -14,7 +14,9 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -77,12 +79,60 @@ func init() {
 	}
 }
 
-func signedSum(key []byte, parts ...string) []byte {
-	mac := hmac.New(sha256.New, key)
-	for _, p := range parts {
-		mac.Write([]byte(p))
+var (
+	stdHMACPoolsMu sync.RWMutex
+	stdHMACPools   = make(map[string]*sync.Pool, 8)
+)
+
+func standardHMACPoolFor(secret string) (*sync.Pool, error) {
+	stdHMACPoolsMu.RLock()
+	p := stdHMACPools[secret]
+	stdHMACPoolsMu.RUnlock()
+	if p != nil {
+		return p, nil
 	}
-	return mac.Sum(nil)
+	key, err := standardKey(secret)
+	if err != nil {
+		return nil, err
+	}
+	np := &sync.Pool{
+		New: func() any {
+			return &hmacScratch{mac: hmac.New(sha256.New, key)}
+		},
+	}
+	stdHMACPoolsMu.Lock()
+	if existing := stdHMACPools[secret]; existing != nil {
+		stdHMACPoolsMu.Unlock()
+		return existing, nil
+	}
+	if len(stdHMACPools) >= maxHMACPools {
+		clear(stdHMACPools)
+	}
+	stdHMACPools[secret] = np
+	stdHMACPoolsMu.Unlock()
+	return np, nil
+}
+
+func writeStringNoAlloc(w interface{ Write([]byte) (int, error) }, s string) {
+	if len(s) > 0 {
+		_, _ = w.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
+	}
+}
+
+func decodeHexSHA256(s string, dst *[sha256.Size]byte) ([]byte, error) {
+	if len(s) == sha256.Size*2 {
+		_, err := hex.Decode(dst[:], unsafe.Slice(unsafe.StringData(s), len(s)))
+		return dst[:], err
+	}
+	return hex.DecodeString(s)
+}
+
+func decodeBase64SHA256(s string, dst *[sha256.Size + 4]byte) ([]byte, error) {
+	if base64.StdEncoding.DecodedLen(len(s)) <= len(dst) {
+		n, err := base64.StdEncoding.Decode(dst[:], unsafe.Slice(unsafe.StringData(s), len(s)))
+		return dst[:n], err
+	}
+	return base64.StdEncoding.DecodeString(s)
 }
 
 // freshTimestamp checks the signed Unix seconds of a delivery, so a captured one cannot be sent again later.
@@ -100,52 +150,107 @@ func freshTimestamp(ts string, now time.Time) error {
 // verifyStripe checks "Stripe-Signature: t=<ts>,v1=<hex>[,v1=<hex>]" over "<ts>.<body>".
 func verifyStripe(secret string, h http.Header, payload []byte, now time.Time) error {
 	var ts string
-	var sigs []string
-	for _, part := range strings.Split(h.Get(stripeSignatureHeader), ",") {
+	var sigs [maxSenderSignatures]string
+	nSigs := 0
+	hdr := headerGetCanonical(h, stripeSignatureHeader)
+	for rest := hdr; rest != ""; {
+		var part string
+		part, rest, _ = strings.Cut(rest, ",")
 		k, v, _ := strings.Cut(strings.TrimSpace(part), "=")
 		switch {
 		case k == "t":
 			ts = v
-		case k == "v1" && len(sigs) < maxSenderSignatures:
-			sigs = append(sigs, v)
+		case k == "v1" && nSigs < maxSenderSignatures:
+			sigs[nSigs] = v
+			nSigs++
 		}
 	}
-	if ts == "" || len(sigs) == 0 {
+	if ts == "" || nSigs == 0 {
 		return errWebhookUnsigned
 	}
-	want := signedSum([]byte(secret), ts, ".", string(payload))
-	for _, s := range sigs {
-		if got, err := hex.DecodeString(s); err == nil && hmac.Equal(got, want) {
-			return freshTimestamp(ts, now)
+	pool := hmacPoolFor(secret)
+	sc := pool.Get().(*hmacScratch)
+	sc.mac.Reset()
+	writeStringNoAlloc(sc.mac, ts)
+	sc.tsBuf[0] = '.'
+	_, _ = sc.mac.Write(sc.tsBuf[:1])
+	_, _ = sc.mac.Write(payload)
+	want := sc.mac.Sum(sc.sum[:0])
+	matched := false
+	for i := range nSigs {
+		if got, err := decodeHexSHA256(sigs[i], &sc.want); err == nil && hmac.Equal(got, want) {
+			matched = true
+			break
 		}
+	}
+	pool.Put(sc)
+	if matched {
+		return freshTimestamp(ts, now)
 	}
 	return errWebhookBadSignature
 }
 
 func signStripe(secret, _ string, payload []byte, ts string) http.Header {
+	pool := hmacPoolFor(secret)
+	sc := pool.Get().(*hmacScratch)
+	sc.mac.Reset()
+	writeStringNoAlloc(sc.mac, ts)
+	sc.tsBuf[0] = '.'
+	_, _ = sc.mac.Write(sc.tsBuf[:1])
+	_, _ = sc.mac.Write(payload)
+	digest := sc.mac.Sum(sc.sum[:0])
+	hex.Encode(sc.gotBuf[:], digest)
+	val := "t=" + ts + ",v1=" + string(sc.gotBuf[:])
+	pool.Put(sc)
 	h := http.Header{}
-	h.Set(stripeSignatureHeader, "t="+ts+",v1="+hex.EncodeToString(signedSum([]byte(secret), ts, ".", string(payload))))
+	h.Set(stripeSignatureHeader, val)
 	return h
 }
 
 // verifySlack checks "X-Slack-Signature: v0=<hex>" over "v0:<ts>:<body>".
 func verifySlack(secret string, h http.Header, payload []byte, now time.Time) error {
-	ts := h.Get(slackTimestampHeader)
-	sig, ok := strings.CutPrefix(h.Get(slackSignatureHeader), "v0=")
+	ts := headerGetCanonical(h, slackTimestampHeader)
+	sig, ok := strings.CutPrefix(headerGetCanonical(h, slackSignatureHeader), "v0=")
 	if ts == "" || !ok {
 		return errWebhookUnsigned
 	}
-	got, err := hex.DecodeString(sig)
-	if err != nil || !hmac.Equal(got, signedSum([]byte(secret), "v0:", ts, ":", string(payload))) {
+	pool := hmacPoolFor(secret)
+	sc := pool.Get().(*hmacScratch)
+	sc.mac.Reset()
+	sc.tsBuf[0], sc.tsBuf[1], sc.tsBuf[2] = 'v', '0', ':'
+	_, _ = sc.mac.Write(sc.tsBuf[:3])
+	writeStringNoAlloc(sc.mac, ts)
+	sc.tsBuf[0] = ':'
+	_, _ = sc.mac.Write(sc.tsBuf[:1])
+	_, _ = sc.mac.Write(payload)
+	want := sc.mac.Sum(sc.sum[:0])
+	got, err := decodeHexSHA256(sig, &sc.want)
+	matched := err == nil && hmac.Equal(got, want)
+	pool.Put(sc)
+	if !matched {
 		return errWebhookBadSignature
 	}
 	return freshTimestamp(ts, now)
 }
 
 func signSlack(secret, _ string, payload []byte, ts string) http.Header {
+	pool := hmacPoolFor(secret)
+	sc := pool.Get().(*hmacScratch)
+	sc.mac.Reset()
+	sc.tsBuf[0], sc.tsBuf[1], sc.tsBuf[2] = 'v', '0', ':'
+	_, _ = sc.mac.Write(sc.tsBuf[:3])
+	writeStringNoAlloc(sc.mac, ts)
+	sc.tsBuf[0] = ':'
+	_, _ = sc.mac.Write(sc.tsBuf[:1])
+	_, _ = sc.mac.Write(payload)
+	digest := sc.mac.Sum(sc.sum[:0])
+	var out [3 + sha256.Size*2]byte
+	out[0], out[1], out[2] = 'v', '0', '='
+	hex.Encode(out[3:], digest)
+	pool.Put(sc)
 	h := http.Header{}
 	h.Set(slackTimestampHeader, ts)
-	h.Set(slackSignatureHeader, "v0="+hex.EncodeToString(signedSum([]byte(secret), "v0:", ts, ":", string(payload))))
+	h.Set(slackSignatureHeader, string(out[:]))
 	return h
 }
 
@@ -156,37 +261,90 @@ func standardKey(secret string) ([]byte, error) {
 
 // verifyStandard checks "Webhook-Signature: v1,<base64>[ v1,<base64>]" over "<id>.<ts>.<body>"; Svix sends the same under its own header names.
 func verifyStandard(secret string, h http.Header, payload []byte, now time.Time) error {
-	id, ts, sigs := h.Get(standardIDHeader), h.Get(standardTimeHeader), h.Get(standardSigHeader)
+	id, ts, sigs := headerGetCanonical(h, standardIDHeader), headerGetCanonical(h, standardTimeHeader), headerGetCanonical(h, standardSigHeader)
 	if sigs == "" {
-		id, ts, sigs = h.Get(svixIDHeader), h.Get(svixTimeHeader), h.Get(svixSigHeader)
+		id, ts, sigs = headerGetCanonical(h, svixIDHeader), headerGetCanonical(h, svixTimeHeader), headerGetCanonical(h, svixSigHeader)
 	}
 	if id == "" || ts == "" || sigs == "" {
 		return errWebhookUnsigned
 	}
-	key, err := standardKey(secret)
+	pool, err := standardHMACPoolFor(secret)
 	if err != nil {
 		return errWebhookBadSignature
 	}
-	want := signedSum(key, id, ".", ts, ".", string(payload))
-	list := strings.Fields(sigs)
-	for _, s := range list[:min(len(list), maxSenderSignatures)] {
-		v, ok := strings.CutPrefix(s, "v1,")
+	sc := pool.Get().(*hmacScratch)
+	sc.mac.Reset()
+	writeStringNoAlloc(sc.mac, id)
+	sc.tsBuf[0] = '.'
+	_, _ = sc.mac.Write(sc.tsBuf[:1])
+	writeStringNoAlloc(sc.mac, ts)
+	_, _ = sc.mac.Write(sc.tsBuf[:1])
+	_, _ = sc.mac.Write(payload)
+	want := sc.mac.Sum(sc.sum[:0])
+
+	var decBuf [sha256.Size + 4]byte
+	matched := false
+	seen := 0
+	for i := 0; i < len(sigs) && seen < maxSenderSignatures; {
+		for i < len(sigs) && (sigs[i] == ' ' || sigs[i] == '\t' || sigs[i] == '\n' || sigs[i] == '\r') {
+			i++
+		}
+		if i >= len(sigs) {
+			break
+		}
+		start := i
+		for i < len(sigs) && sigs[i] != ' ' && sigs[i] != '\t' && sigs[i] != '\n' && sigs[i] != '\r' {
+			i++
+		}
+		seen++
+		v, ok := strings.CutPrefix(sigs[start:i], "v1,")
 		if !ok {
 			continue
 		}
-		if got, err := base64.StdEncoding.DecodeString(v); err == nil && hmac.Equal(got, want) {
-			return freshTimestamp(ts, now)
+		if got, err := decodeBase64SHA256(v, &decBuf); err == nil && hmac.Equal(got, want) {
+			matched = true
+			break
 		}
+	}
+	pool.Put(sc)
+	if matched {
+		return freshTimestamp(ts, now)
 	}
 	return errWebhookBadSignature
 }
 
 func signStandard(secret, id string, payload []byte, ts string) http.Header {
-	key, _ := standardKey(secret)
+	pool, err := standardHMACPoolFor(secret)
+	var digest []byte
+	var sum [sha256.Size]byte
+	if err == nil {
+		sc := pool.Get().(*hmacScratch)
+		sc.mac.Reset()
+		writeStringNoAlloc(sc.mac, id)
+		sc.tsBuf[0] = '.'
+		_, _ = sc.mac.Write(sc.tsBuf[:1])
+		writeStringNoAlloc(sc.mac, ts)
+		_, _ = sc.mac.Write(sc.tsBuf[:1])
+		_, _ = sc.mac.Write(payload)
+		copy(sum[:], sc.mac.Sum(sc.sum[:0]))
+		pool.Put(sc)
+		digest = sum[:]
+	} else {
+		mac := hmac.New(sha256.New, nil)
+		writeStringNoAlloc(mac, id)
+		mac.Write([]byte{'.'})
+		writeStringNoAlloc(mac, ts)
+		mac.Write([]byte{'.'})
+		mac.Write(payload)
+		digest = mac.Sum(sum[:0])
+	}
+	var out [3 + 44]byte
+	out[0], out[1], out[2] = 'v', '1', ','
+	base64.StdEncoding.Encode(out[3:], digest)
 	h := http.Header{}
 	h.Set(standardIDHeader, id)
 	h.Set(standardTimeHeader, ts)
-	h.Set(standardSigHeader, "v1,"+base64.StdEncoding.EncodeToString(signedSum(key, id, ".", ts, ".", string(payload))))
+	h.Set(standardSigHeader, string(out[:]))
 	return h
 }
 

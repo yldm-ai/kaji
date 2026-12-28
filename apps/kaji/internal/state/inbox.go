@@ -20,6 +20,7 @@ type inboxScratch struct {
 	wsSpan      map[string]idxSpan
 	nextIdx     []int
 	previewBest map[string]inboxPrevEntry
+	workStarts  map[string]workStart
 	metas       []rankMeta
 	sortedMetas []rankMeta
 	bucketOf    []uint8
@@ -31,6 +32,7 @@ var inboxScratchPool = sync.Pool{
 		return &inboxScratch{
 			wsSpan:      make(map[string]idxSpan, 64),
 			previewBest: make(map[string]inboxPrevEntry, 64),
+			workStarts:  make(map[string]workStart, 32),
 		}
 	},
 }
@@ -162,6 +164,9 @@ func BuildInbox(in InboxInput) []SidebarSection {
 		if len(sc.previewBest) > 0 {
 			clear(sc.previewBest)
 		}
+		if len(sc.workStarts) > 0 {
+			clear(sc.workStarts)
+		}
 		sc.metas = sc.metas[:0]
 		inboxScratchPool.Put(sc)
 	}()
@@ -221,7 +226,8 @@ func BuildInbox(in InboxInput) []SidebarSection {
 	sc.metas = metas
 	starts := in.Starts
 	if starts == nil {
-		starts = workStarts(nil, in.Sessions, nil)
+		fillWorkStarts(sc.workStarts, nil, in.Sessions, nil, nil)
+		starts = sc.workStarts
 	}
 	setBegan(metas, starts, "", in.Workspaces)
 	metas = sortRankMetasBucketed(metas, &sc.sortedMetas)

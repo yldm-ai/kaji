@@ -298,11 +298,11 @@ func (s *AppState) OpenPromptLink(l PromptLink) {
 func (s *AppState) WatchPendingPromptLinks(cx *core.Scope) {
 	cx.Effect(func() {
 		l := s.Chat.pendingLink.Get()
-		projects := s.Projects.Get()
-		workspaces := s.Workspaces.Get()
 		if l == nil {
 			return
 		}
+		projects := s.Projects.Get()
+		workspaces := s.Workspaces.Get()
 		cx.Untrack(func() {
 			if ws, _ := pickPromptLinkWorkspace(l.Repo, s.SelectedWorkspaceID.GetUntracked(), projects, workspaces); ws != nil {
 				s.Chat.pendingLink.Set(nil)

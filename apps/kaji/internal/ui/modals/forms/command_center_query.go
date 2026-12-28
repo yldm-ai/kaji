@@ -100,35 +100,60 @@ func ContainsFoldASCIIAnchored(s, lowerNeedle string, anchorIdx int) bool {
 		}
 		return false
 	}
-	// All needle bytes are ASCII letters 'a'..'z'. Scan s in a single pass, falling back to strings.ToLower only if a non-ASCII byte is encountered.
-	first := lowerNeedle[0]
-	limit := len(s) - n
-	for i := 0; i <= limit; i++ {
-		b := s[i]
-		if b >= utf8.RuneSelf {
-			return strings.Contains(strings.ToLower(s), lowerNeedle)
-		}
-		if (b | 0x20) != first {
-			continue
+	// All needle bytes are ASCII letters 'a'..'z'.
+	// Verify ASCII via 8-byte SWAR scan first so Unicode lowercasing collisions (e.g. U+212A -> 'k', U+0130 -> "i\u0307") fall back cleanly,
+	// then use SIMD strings.IndexByte on the first letter's lower/upper case bytes.
+	if !IsASCII(s) {
+		return strings.Contains(strings.ToLower(s), lowerNeedle)
+	}
+	firstLo := lowerNeedle[0]
+	firstHi := firstLo - ('a' - 'A')
+	end := len(s) - n + 1
+	loPos := strings.IndexByte(s[:end], firstLo)
+	if n == 1 {
+		return loPos >= 0 || strings.IndexByte(s[:end], firstHi) >= 0
+	}
+	if loPos < 0 {
+		loPos = end
+	}
+	hiPos := strings.IndexByte(s[:end], firstHi)
+	if hiPos < 0 {
+		hiPos = end
+	}
+	for loPos < end || hiPos < end {
+		var i int
+		if loPos < hiPos {
+			i = loPos
+			if next := i + 1; next < end {
+				if off := strings.IndexByte(s[next:end], firstLo); off >= 0 {
+					loPos = next + off
+				} else {
+					loPos = end
+				}
+			} else {
+				loPos = end
+			}
+		} else {
+			i = hiPos
+			if next := i + 1; next < end {
+				if off := strings.IndexByte(s[next:end], firstHi); off >= 0 {
+					hiPos = next + off
+				} else {
+					hiPos = end
+				}
+			} else {
+				hiPos = end
+			}
 		}
 		matched := true
 		for j := 1; j < n; j++ {
-			bj := s[i+j]
-			if bj >= utf8.RuneSelf {
-				return strings.Contains(strings.ToLower(s), lowerNeedle)
-			}
-			if (bj | 0x20) != lowerNeedle[j] {
+			if (s[i+j] | 0x20) != lowerNeedle[j] {
 				matched = false
 				break
 			}
 		}
 		if matched {
 			return true
-		}
-	}
-	for i := limit + 1; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			return strings.Contains(strings.ToLower(s), lowerNeedle)
 		}
 	}
 	return false

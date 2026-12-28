@@ -3888,6 +3888,14 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 		prevWSID := prev.WorkspaceID
 		prevParentID := prev.ParentSessionID
 		prevSideChatOf := prev.SideChatOf
+		prevWorking := !prev.Archived && sessionWorkingPtr(prev)
+		newWorking := !a.Archived && sessionWorkingPtr(&a)
+		workUnchanged := prevWSID == a.WorkspaceID &&
+			prevParentID == a.ParentSessionID &&
+			prev.Archived == a.Archived &&
+			prevWorking == newWorking &&
+			EqualTime(prev.CreatedAt, a.CreatedAt) &&
+			EqualTimePtr(prev.TurnStartedAt, a.TurnStartedAt)
 		list[idx] = a
 		s.lastSessionUpsert = sessionUpsertDelta{
 			seq:            s.lastSessionUpsert.seq + 1,
@@ -3905,6 +3913,7 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 			newBadge:       newBadge,
 			prevRetireKind: prevRetire,
 			newRetireKind:  newRetire,
+			workUnchanged:  workUnchanged,
 		}
 		s.Sessions.Set(list)
 		return
@@ -4022,7 +4031,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			meta.sliceLen = len(rows)
 			sig.Set(rows)
 		}
-		s.noteLiveTimelineRowDelta(*ev.Row, rowIdx, rows)
+		s.noteLiveTimelineRowDelta(ev.Row, rowIdx, rows)
 	}
 	s.voiceTurnEnded(ev)
 	s.Call.follow(ev)

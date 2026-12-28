@@ -498,6 +498,7 @@ var Parameters = map[string][]string{
 	"WorkspaceUntrustedBanner":          {"number", "repository"},
 	"GitForgeIssuesTitle":               {"forge"},
 	"SessionRecapAsk":                   {"ask"},
+	"ProviderFallbackBanner":            {"from", "to"},
 	"RemoteStopWaiting":                 {"name", "host"},
 	"RemoteStopStopped":                 {"name", "host"},
 	"ChatAnswerAllowed":                 {"who", "service", "subject"},
@@ -1293,6 +1294,7 @@ type Translation struct {
 	WorkspaceUntrustedBanner          func(number string, repository string) string
 	GitForgeIssuesTitle               func(forge string) string
 	SessionRecapAsk                   func(ask string) string
+	ProviderFallbackBanner            func(from string, to string) string
 	RemoteStopWaiting                 func(name string, host string) string
 	RemoteStopStopped                 func(name string, host string) string
 	ChatAnswerAllowed                 func(who string, service string, subject string) string
@@ -3677,6 +3679,9 @@ const (
 	textBackupModelsTitle
 	textBackupModelsHint
 	textBackupModelsAdd
+	textProviderFallbackTitle
+	textProviderFallbackDetail
+	textProviderFallbackSwitchBack
 	textSettingsLimitsTitle
 	textSettingsLimitsFooter
 	textSettingsLimitsTurnTime
@@ -8116,6 +8121,9 @@ var keyOfText = [numTexts]string{
 	"backupModelsTitle",
 	"backupModelsHint",
 	"backupModelsAdd",
+	"providerFallbackTitle",
+	"providerFallbackDetail",
+	"providerFallbackSwitchBack",
 	"settingsLimitsTitle",
 	"settingsLimitsFooter",
 	"settingsLimitsTurnTime",
@@ -12553,6 +12561,9 @@ Unable to update auto review
 Backup models
 When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history.
 Add a model
+Automatic provider fallback
+When a turn hits a rate limit (429) or cannot connect to the model after retries, switch across Codex, Claude Code and Antigravity and keep going with the chat history.
+Switch back
 Limits
 Time spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one session with kaji session limits.
 Turn time limit
@@ -16990,6 +17001,9 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 予備のモデル
 利用枠の使い切り、ログインの拒否、長引く障害などでモデルが止まると、ここで最初に使えるモデルがそのターンを続けます。別のエージェントのモデルにはチャット履歴が渡されます。
 モデルを追加
+プロバイダーの自動フォールバック
+ターンがレート制限 (429) に達したり、再試行後もモデルに接続できないときに、Codex・Claude Code・Antigravity の間で自動的に切り替えてチャット履歴のまま続けます。
+元に戻す
 上限
 返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のセッションは kaji session limits で上書きできます。
 ターンの時間上限
@@ -21427,6 +21441,9 @@ Kaji 会选择一个可用的快速模型
 备用模型
 模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。
 添加模型
+自动提供商回退
+当一轮对话触发速率限制 (429) 或重试后仍无法连接模型时，在 Codex、Claude Code 和 Antigravity 之间自动切换，并带着聊天记录继续。
+切回原提供商
 上限
 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供商生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供商受时长、轮数和 token 限制。可用 kaji session limits 为单个会话单独设置。
 单轮时长上限
@@ -24345,6 +24362,7 @@ func init() {
 		i18n.MessageSpec{Key: "workspaceUntrustedBanner", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}, {Name: "repository", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitForgeIssuesTitle", Params: []i18n.Param{{Name: "forge", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionRecapAsk", Params: []i18n.Param{{Name: "ask", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "providerFallbackBanner", Params: []i18n.Param{{Name: "from", Kind: i18n.ParamString}, {Name: "to", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopWaiting", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteStopStopped", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "chatAnswerAllowed", Params: []i18n.Param{{Name: "who", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}, {Name: "subject", Kind: i18n.ParamString}}},
@@ -25812,6 +25830,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.SessionRecapAsk != nil {
 		s.SessionRecapAsk = t.SessionRecapAsk
+	}
+	if t.ProviderFallbackBanner != nil {
+		s.ProviderFallbackBanner = t.ProviderFallbackBanner
 	}
 	if t.RemoteStopWaiting != nil {
 		s.RemoteStopWaiting = t.RemoteStopWaiting
@@ -57823,6 +57844,84 @@ func BackupModelsAdd(cx *core.Scope) string { return textFor(cx, textBackupModel
 
 // BackupModelsAdd is the package's BackupModelsAdd in the language of msgs.
 func (msgs Messages) BackupModelsAdd() string { return msgs.text(textBackupModelsAdd) }
+
+// ProviderFallbackTitle says "Automatic provider fallback"
+// in the language the app shows under cx.
+//
+// Settings switch to rotate across Codex, Claude Code and Antigravity when a turn hits a rate limit (429) or cannot connect after retries.
+func ProviderFallbackTitle(cx *core.Scope) string { return textFor(cx, textProviderFallbackTitle) }
+
+// ProviderFallbackTitle is the package's ProviderFallbackTitle in the language of msgs.
+func (msgs Messages) ProviderFallbackTitle() string { return msgs.text(textProviderFallbackTitle) }
+
+// ProviderFallbackDetail says "When a turn hits a rate limit (429) or cannot connect to the model after retries, switch across Codex, Claude Code and Antigravity and keep going with the chat history."
+// in the language the app shows under cx.
+func ProviderFallbackDetail(cx *core.Scope) string { return textFor(cx, textProviderFallbackDetail) }
+
+// ProviderFallbackDetail is the package's ProviderFallbackDetail in the language of msgs.
+func (msgs Messages) ProviderFallbackDetail() string { return msgs.text(textProviderFallbackDetail) }
+
+// ProviderFallbackBanner says "Switched from {from} to {to} after a provider error."
+// in the language the app shows under cx.
+//
+// Callout shown on a session after automatic provider fallback switched it from {from} to {to}.
+func ProviderFallbackBanner(cx *core.Scope, from string, to string) string {
+	return For(cx).ProviderFallbackBanner(from, to)
+}
+
+// ProviderFallbackBanner is the package's ProviderFallbackBanner in the language of msgs.
+func (msgs Messages) ProviderFallbackBanner(from string, to string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ProviderFallbackBanner(from, to))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "providerFallbackBanner", from, to); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ProviderFallbackBanner; f != nil {
+					return f(from, to)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "providerFallbackBanner", from, to); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ProviderFallbackBanner; f != nil {
+					return f(from, to)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Switched from " + msgs.arg(from) + " to " + msgs.arg(to) + " after a provider error."
+		case "ja":
+			return "プロバイダーのエラーにより " + from + " から " + to + " に切り替えました。"
+		case "zh-Hans":
+			return "因提供商错误，已从 " + from + " 切换至 " + to + "。"
+		}
+	}
+}
+
+// ProviderFallbackSwitchBack says "Switch back"
+// in the language the app shows under cx.
+//
+// Button on the provider fallback callout that switches the session back to its original provider.
+func ProviderFallbackSwitchBack(cx *core.Scope) string {
+	return textFor(cx, textProviderFallbackSwitchBack)
+}
+
+// ProviderFallbackSwitchBack is the package's ProviderFallbackSwitchBack in the language of msgs.
+func (msgs Messages) ProviderFallbackSwitchBack() string {
+	return msgs.text(textProviderFallbackSwitchBack)
+}
 
 // RemoteStopWaiting says "{name} is still running on {host}. It will be stopped as soon as that computer can be reached."
 // in the language the app shows under cx.

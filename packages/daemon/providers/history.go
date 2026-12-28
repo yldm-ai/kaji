@@ -71,10 +71,192 @@ type claudeHistoryRow struct {
 	Message          *claudeHistoryMessage `json:"message"`
 }
 
+func trimASCIIBytes(b []byte) []byte {
+	start := 0
+	for start < len(b) && (b[start] == ' ' || b[start] == '\t' || b[start] == '\r' || b[start] == '\n') {
+		start++
+	}
+	end := len(b)
+	for end > start && (b[end-1] == ' ' || b[end-1] == '\t' || b[end-1] == '\r' || b[end-1] == '\n') {
+		end--
+	}
+	return b[start:end]
+}
+
+func scanFastJSONBool(b []byte, i int) (bool, int, bool) {
+	if i+4 <= len(b) && string(b[i:i+4]) == "true" {
+		return true, i + 4, true
+	}
+	if i+5 <= len(b) && string(b[i:i+5]) == "false" {
+		return false, i + 5, true
+	}
+	return false, 0, false
+}
+
+func fastExtractTextBlocks(b []byte, codexMode bool) (string, bool) {
+	if len(b) == 0 {
+		return "", true
+	}
+	switch b[0] {
+	case '"':
+		s, next, ok := readFastJSONString(b, 0)
+		if !ok || skipJSONWS(b, next) != len(b) {
+			return "", false
+		}
+		if codexMode {
+			return strings.TrimSpace(s), true
+		}
+		return s, true
+	case '[':
+		i := skipJSONWS(b, 1)
+		if i < len(b) && b[i] == ']' {
+			return "", skipJSONWS(b, i+1) == len(b)
+		}
+		var sb strings.Builder
+		var first string
+		count := 0
+		for i < len(b) {
+			if b[i] != '{' {
+				return "", false
+			}
+			i = skipJSONWS(b, i+1)
+			var text, inputText, outputText string
+			for i < len(b) && b[i] != '}' {
+				ks, ke, next, kok := scanSimpleJSONString(b, i)
+				if !kok {
+					return "", false
+				}
+				i = skipJSONWS(b, next)
+				if i >= len(b) || b[i] != ':' {
+					return "", false
+				}
+				i = skipJSONWS(b, i+1)
+				key := b[ks:ke]
+				switch string(key) {
+				case "text":
+					if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+						i += 4
+					} else {
+						v, vnext, vok := readFastJSONString(b, i)
+						if !vok {
+							return "", false
+						}
+						text, i = v, vnext
+					}
+				case "input_text":
+					if codexMode {
+						if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+							i += 4
+						} else {
+							v, vnext, vok := readFastJSONString(b, i)
+							if !vok {
+								return "", false
+							}
+							inputText, i = v, vnext
+						}
+					} else {
+						var sok bool
+						i, sok = skipJSONValue(b, i, 0)
+						if !sok {
+							return "", false
+						}
+					}
+				case "output_text":
+					if codexMode {
+						if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+							i += 4
+						} else {
+							v, vnext, vok := readFastJSONString(b, i)
+							if !vok {
+								return "", false
+							}
+							outputText, i = v, vnext
+						}
+					} else {
+						var sok bool
+						i, sok = skipJSONValue(b, i, 0)
+						if !sok {
+							return "", false
+						}
+					}
+				default:
+					var sok bool
+					i, sok = skipJSONValue(b, i, 0)
+					if !sok {
+						return "", false
+					}
+				}
+				i = skipJSONWS(b, i)
+				if i < len(b) && b[i] == ',' {
+					i = skipJSONWS(b, i+1)
+					if i >= len(b) || b[i] == '}' {
+						return "", false
+					}
+				} else if i >= len(b) || b[i] != '}' {
+					return "", false
+				}
+			}
+			if i >= len(b) || b[i] != '}' {
+				return "", false
+			}
+			i = skipJSONWS(b, i+1)
+			t := text
+			if codexMode {
+				if t == "" {
+					t = inputText
+				}
+				if t == "" {
+					t = outputText
+				}
+				t = strings.TrimSpace(t)
+			}
+			if t != "" {
+				if count == 0 {
+					first = t
+				} else {
+					if count == 1 {
+						sb.Grow(len(first) + len(t) + 1)
+						sb.WriteString(first)
+					}
+					sb.WriteByte('\n')
+					sb.WriteString(t)
+				}
+				count++
+			}
+			if i < len(b) && b[i] == ',' {
+				i = skipJSONWS(b, i+1)
+				continue
+			}
+			if i < len(b) && b[i] == ']' {
+				if skipJSONWS(b, i+1) != len(b) {
+					return "", false
+				}
+				if count == 0 {
+					return "", true
+				}
+				if count == 1 {
+					return first, true
+				}
+				if codexMode {
+					return strings.TrimSpace(sb.String()), true
+				}
+				return sb.String(), true
+			}
+			return "", false
+		}
+		return "", false
+	default:
+		return "", true
+	}
+}
+
 func extractBlockTextRaw(raw json.RawMessage) string {
-	b := bytes.TrimSpace(raw)
+	b := trimASCIIBytes(raw)
 	if len(b) == 0 {
 		return ""
+	}
+	if s, ok := fastExtractTextBlocks(b, false); ok {
+		return s
 	}
 	switch b[0] {
 	case '"':
@@ -103,9 +285,12 @@ func extractBlockTextRaw(raw json.RawMessage) string {
 }
 
 func extractCodexMessageContentRaw(raw json.RawMessage) string {
-	b := bytes.TrimSpace(raw)
+	b := trimASCIIBytes(raw)
 	if len(b) == 0 {
 		return ""
+	}
+	if s, ok := fastExtractTextBlocks(b, true); ok {
+		return s
 	}
 	switch b[0] {
 	case '"':
@@ -142,6 +327,586 @@ func extractCodexMessageContentRaw(raw json.RawMessage) string {
 	return ""
 }
 
+func fastScanMessageObject(b []byte, i int, msg *claudeHistoryMessage) (int, bool) {
+	if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+		return i + 4, true
+	}
+	if i >= len(b) || b[i] != '{' {
+		return 0, false
+	}
+	*msg = claudeHistoryMessage{}
+	i = skipJSONWS(b, i+1)
+	for i < len(b) && b[i] != '}' {
+		ks, ke, next, kok := scanSimpleJSONString(b, i)
+		if !kok {
+			return 0, false
+		}
+		i = skipJSONWS(b, next)
+		if i >= len(b) || b[i] != ':' {
+			return 0, false
+		}
+		i = skipJSONWS(b, i+1)
+		switch string(b[ks:ke]) {
+		case "role":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return 0, false
+				}
+				msg.Role, i = v, vnext
+			}
+		case "content":
+			start := i
+			end, sok := skipJSONValue(b, i, 0)
+			if !sok {
+				return 0, false
+			}
+			msg.Content, i = b[start:end], end
+		default:
+			var sok bool
+			i, sok = skipJSONValue(b, i, 0)
+			if !sok {
+				return 0, false
+			}
+		}
+		i = skipJSONWS(b, i)
+		if i < len(b) && b[i] == ',' {
+			i = skipJSONWS(b, i+1)
+			if i >= len(b) || b[i] == '}' {
+				return 0, false
+			}
+		} else if i >= len(b) || b[i] != '}' {
+			return 0, false
+		}
+	}
+	if i >= len(b) || b[i] != '}' {
+		return 0, false
+	}
+	return i + 1, true
+}
+
+func fastScanClaudeHistoryRow(b []byte, row *claudeHistoryRow, msg *claudeHistoryMessage) bool {
+	i := skipJSONWS(b, 0)
+	if i >= len(b) || b[i] != '{' {
+		return false
+	}
+	*row = claudeHistoryRow{}
+	i = skipJSONWS(b, i+1)
+	for i < len(b) && b[i] != '}' {
+		ks, ke, next, kok := scanSimpleJSONString(b, i)
+		if !kok {
+			return false
+		}
+		i = skipJSONWS(b, next)
+		if i >= len(b) || b[i] != ':' {
+			return false
+		}
+		i = skipJSONWS(b, i+1)
+		switch string(b[ks:ke]) {
+		case "type":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return false
+				}
+				row.Type, i = v, vnext
+			}
+		case "subtype":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return false
+				}
+				row.Subtype, i = v, vnext
+			}
+		case "isMeta":
+			v, vnext, vok := scanFastJSONBool(b, i)
+			if !vok {
+				return false
+			}
+			row.IsMeta, i = v, vnext
+		case "isSidechain":
+			v, vnext, vok := scanFastJSONBool(b, i)
+			if !vok {
+				return false
+			}
+			row.IsSidechain, i = v, vnext
+		case "isCompactSummary":
+			v, vnext, vok := scanFastJSONBool(b, i)
+			if !vok {
+				return false
+			}
+			row.IsCompactSummary, i = v, vnext
+		case "message":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				vnext, vok := fastScanMessageObject(b, i, msg)
+				if !vok {
+					return false
+				}
+				row.Message = msg
+				i = vnext
+			}
+		default:
+			var sok bool
+			i, sok = skipJSONValue(b, i, 0)
+			if !sok {
+				return false
+			}
+		}
+		i = skipJSONWS(b, i)
+		if i < len(b) && b[i] == ',' {
+			i = skipJSONWS(b, i+1)
+			if i >= len(b) || b[i] == '}' {
+				return false
+			}
+		} else if i >= len(b) || b[i] != '}' {
+			return false
+		}
+	}
+	if i >= len(b) || b[i] != '}' {
+		return false
+	}
+	return skipJSONWS(b, i+1) == len(b)
+}
+
+func fastScanClaudeBlocks(b []byte, dst []claudeHistoryBlock) ([]claudeHistoryBlock, bool) {
+	dst = dst[:0]
+	i := skipJSONWS(b, 0)
+	if i >= len(b) || b[i] != '[' {
+		return nil, false
+	}
+	i = skipJSONWS(b, i+1)
+	if i < len(b) && b[i] == ']' {
+		return dst, skipJSONWS(b, i+1) == len(b)
+	}
+	for i < len(b) {
+		if b[i] != '{' {
+			return nil, false
+		}
+		i = skipJSONWS(b, i+1)
+		var blk claudeHistoryBlock
+		for i < len(b) && b[i] != '}' {
+			ks, ke, next, kok := scanSimpleJSONString(b, i)
+			if !kok {
+				return nil, false
+			}
+			i = skipJSONWS(b, next)
+			if i >= len(b) || b[i] != ':' {
+				return nil, false
+			}
+			i = skipJSONWS(b, i+1)
+			switch string(b[ks:ke]) {
+			case "type":
+				if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+					i += 4
+				} else {
+					v, vnext, vok := readFastJSONString(b, i)
+					if !vok {
+						return nil, false
+					}
+					blk.Type, i = v, vnext
+				}
+			case "text":
+				if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+					i += 4
+				} else {
+					v, vnext, vok := readFastJSONString(b, i)
+					if !vok {
+						return nil, false
+					}
+					blk.Text, i = v, vnext
+				}
+			case "thinking":
+				if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+					i += 4
+				} else {
+					v, vnext, vok := readFastJSONString(b, i)
+					if !vok {
+						return nil, false
+					}
+					blk.Thinking, i = v, vnext
+				}
+			case "id":
+				if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+					i += 4
+				} else {
+					v, vnext, vok := readFastJSONString(b, i)
+					if !vok {
+						return nil, false
+					}
+					blk.ID, i = v, vnext
+				}
+			case "name":
+				if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+					i += 4
+				} else {
+					v, vnext, vok := readFastJSONString(b, i)
+					if !vok {
+						return nil, false
+					}
+					blk.Name, i = v, vnext
+				}
+			case "tool_use_id":
+				if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+					i += 4
+				} else {
+					v, vnext, vok := readFastJSONString(b, i)
+					if !vok {
+						return nil, false
+					}
+					blk.ToolUseID, i = v, vnext
+				}
+			case "is_error":
+				v, vnext, vok := scanFastJSONBool(b, i)
+				if !vok {
+					return nil, false
+				}
+				blk.IsError, i = v, vnext
+			case "content":
+				start := i
+				end, sok := skipJSONValue(b, i, 0)
+				if !sok {
+					return nil, false
+				}
+				blk.Content, i = b[start:end], end
+			case "input":
+				start := i
+				end, sok := skipJSONValue(b, i, 0)
+				if !sok {
+					return nil, false
+				}
+				if string(b[start:end]) != "null" {
+					var m map[string]any
+					if json.Unmarshal(b[start:end], &m) != nil {
+						return nil, false
+					}
+					blk.Input = m
+				}
+				i = end
+			default:
+				var sok bool
+				i, sok = skipJSONValue(b, i, 0)
+				if !sok {
+					return nil, false
+				}
+			}
+			i = skipJSONWS(b, i)
+			if i < len(b) && b[i] == ',' {
+				i = skipJSONWS(b, i+1)
+				if i >= len(b) || b[i] == '}' {
+					return nil, false
+				}
+			} else if i >= len(b) || b[i] != '}' {
+				return nil, false
+			}
+		}
+		if i >= len(b) || b[i] != '}' {
+			return nil, false
+		}
+		dst = append(dst, blk)
+		i = skipJSONWS(b, i+1)
+		if i < len(b) && b[i] == ',' {
+			i = skipJSONWS(b, i+1)
+			continue
+		}
+		if i < len(b) && b[i] == ']' {
+			return dst, skipJSONWS(b, i+1) == len(b)
+		}
+		return nil, false
+	}
+	return nil, false
+}
+
+func fastScanCodexPayload(b []byte, i int, p *codexHistoryPayload) (int, bool) {
+	if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+		return i + 4, true
+	}
+	if i >= len(b) || b[i] != '{' {
+		return 0, false
+	}
+	*p = codexHistoryPayload{}
+	i = skipJSONWS(b, i+1)
+	for i < len(b) && b[i] != '}' {
+		ks, ke, next, kok := scanSimpleJSONString(b, i)
+		if !kok {
+			return 0, false
+		}
+		i = skipJSONWS(b, next)
+		if i >= len(b) || b[i] != ':' {
+			return 0, false
+		}
+		i = skipJSONWS(b, i+1)
+		switch string(b[ks:ke]) {
+		case "type":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return 0, false
+				}
+				p.Type, i = v, vnext
+			}
+		case "role":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return 0, false
+				}
+				p.Role, i = v, vnext
+			}
+		case "call_id":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return 0, false
+				}
+				p.CallID, i = v, vnext
+			}
+		case "id":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return 0, false
+				}
+				p.ID, i = v, vnext
+			}
+		case "name":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return 0, false
+				}
+				p.Name, i = v, vnext
+			}
+		case "arguments":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return 0, false
+				}
+				p.Arguments, i = v, vnext
+			}
+		case "message":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return 0, false
+				}
+				p.Message, i = v, vnext
+			}
+		case "text":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return 0, false
+				}
+				p.Text, i = v, vnext
+			}
+		case "content":
+			start := i
+			end, sok := skipJSONValue(b, i, 0)
+			if !sok {
+				return 0, false
+			}
+			p.Content, i = b[start:end], end
+		case "summary":
+			start := i
+			end, sok := skipJSONValue(b, i, 0)
+			if !sok {
+				return 0, false
+			}
+			p.Summary, i = b[start:end], end
+		case "output":
+			start := i
+			end, sok := skipJSONValue(b, i, 0)
+			if !sok {
+				return 0, false
+			}
+			p.Output, i = b[start:end], end
+		case "item":
+			start := i
+			end, sok := skipJSONValue(b, i, 0)
+			if !sok {
+				return 0, false
+			}
+			p.Item, i = b[start:end], end
+		default:
+			var sok bool
+			i, sok = skipJSONValue(b, i, 0)
+			if !sok {
+				return 0, false
+			}
+		}
+		i = skipJSONWS(b, i)
+		if i < len(b) && b[i] == ',' {
+			i = skipJSONWS(b, i+1)
+			if i >= len(b) || b[i] == '}' {
+				return 0, false
+			}
+		} else if i >= len(b) || b[i] != '}' {
+			return 0, false
+		}
+	}
+	if i >= len(b) || b[i] != '}' {
+		return 0, false
+	}
+	return i + 1, true
+}
+
+func fastScanCodexHistoryRow(b []byte, row *codexHistoryRow, payload *codexHistoryPayload) bool {
+	i := skipJSONWS(b, 0)
+	if i >= len(b) || b[i] != '{' {
+		return false
+	}
+	*row = codexHistoryRow{}
+	i = skipJSONWS(b, i+1)
+	for i < len(b) && b[i] != '}' {
+		ks, ke, next, kok := scanSimpleJSONString(b, i)
+		if !kok {
+			return false
+		}
+		i = skipJSONWS(b, next)
+		if i >= len(b) || b[i] != ':' {
+			return false
+		}
+		i = skipJSONWS(b, i+1)
+		switch string(b[ks:ke]) {
+		case "type":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return false
+				}
+				row.Type, i = v, vnext
+			}
+		case "payload":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				vnext, vok := fastScanCodexPayload(b, i, payload)
+				if !vok {
+					return false
+				}
+				row.Payload = payload
+				i = vnext
+			}
+		case "item":
+			start := i
+			end, sok := skipJSONValue(b, i, 0)
+			if !sok {
+				return false
+			}
+			row.Item, i = b[start:end], end
+		default:
+			var sok bool
+			i, sok = skipJSONValue(b, i, 0)
+			if !sok {
+				return false
+			}
+		}
+		i = skipJSONWS(b, i)
+		if i < len(b) && b[i] == ',' {
+			i = skipJSONWS(b, i+1)
+			if i >= len(b) || b[i] == '}' {
+				return false
+			}
+		} else if i >= len(b) || b[i] != '}' {
+			return false
+		}
+	}
+	if i >= len(b) || b[i] != '}' {
+		return false
+	}
+	return skipJSONWS(b, i+1) == len(b)
+}
+
+func fastScanPiHistoryRow(b []byte, row *piHistoryRow, msg *claudeHistoryMessage) bool {
+	i := skipJSONWS(b, 0)
+	if i >= len(b) || b[i] != '{' {
+		return false
+	}
+	*row = piHistoryRow{}
+	i = skipJSONWS(b, i+1)
+	for i < len(b) && b[i] != '}' {
+		ks, ke, next, kok := scanSimpleJSONString(b, i)
+		if !kok {
+			return false
+		}
+		i = skipJSONWS(b, next)
+		if i >= len(b) || b[i] != ':' {
+			return false
+		}
+		i = skipJSONWS(b, i+1)
+		switch string(b[ks:ke]) {
+		case "type":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				v, vnext, vok := readFastJSONString(b, i)
+				if !vok {
+					return false
+				}
+				row.Type, i = v, vnext
+			}
+		case "message":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				vnext, vok := fastScanMessageObject(b, i, msg)
+				if !vok {
+					return false
+				}
+				row.Message = msg
+				i = vnext
+			}
+		default:
+			var sok bool
+			i, sok = skipJSONValue(b, i, 0)
+			if !sok {
+				return false
+			}
+		}
+		i = skipJSONWS(b, i)
+		if i < len(b) && b[i] == ',' {
+			i = skipJSONWS(b, i+1)
+			if i >= len(b) || b[i] == '}' {
+				return false
+			}
+		} else if i >= len(b) || b[i] != '}' {
+			return false
+		}
+	}
+	if i >= len(b) || b[i] != '}' {
+		return false
+	}
+	return skipJSONWS(b, i+1) == len(b)
+}
+
 // claudeCompaction is the line a compaction leaves in the conversation, read from the compact_boundary row that Claude Code wrote about it.
 func claudeCompaction(row []byte) protocol.TimelineItem {
 	var ev map[string]any
@@ -164,21 +929,29 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 	}
 	defer f.Close()
 
-	var items []protocol.TimelineItem
+	var (
+		items     []protocol.TimelineItem
+		row       claudeHistoryRow
+		msgBuf    claudeHistoryMessage
+		blocksBuf []claudeHistoryBlock
+		textParts []string
+	)
 	toolIndex := make(map[string]int)
 
 	lines := stdiorpc.NewLineReader(f)
 	for raw := range lines.Lines() {
-		line := bytes.TrimSpace(raw)
+		line := trimASCIIBytes(raw)
 		if len(line) == 0 {
 			continue
 		}
 		if !bytes.Contains(line, claudeMessageKeyBytes) && !bytes.Contains(line, claudeCompactBytes) && !bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
-		var row claudeHistoryRow
-		if json.Unmarshal(line, &row) != nil {
-			continue
+		if !fastScanClaudeHistoryRow(line, &row, &msgBuf) {
+			row = claudeHistoryRow{}
+			if json.Unmarshal(line, &row) != nil {
+				continue
+			}
 		}
 		if row.Type == "system" && row.Subtype == "compact_boundary" && !row.IsSidechain {
 			items = append(items, claudeCompaction(line))
@@ -203,7 +976,7 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		if role == "" {
 			role = row.Type
 		}
-		contentRaw := bytes.TrimSpace(row.Message.Content)
+		contentRaw := trimASCIIBytes(row.Message.Content)
 		if len(contentRaw) == 0 {
 			continue
 		}
@@ -212,8 +985,11 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		case "user":
 			switch contentRaw[0] {
 			case '"':
-				var content string
-				if json.Unmarshal(contentRaw, &content) == nil {
+				content, next, ok := readFastJSONString(contentRaw, 0)
+				if !ok || skipJSONWS(contentRaw, next) != len(contentRaw) {
+					ok = json.Unmarshal(contentRaw, &content) == nil
+				}
+				if ok {
 					if txt := strings.TrimSpace(content); txt != "" {
 						items = append(items, protocol.TimelineItem{
 							Type: protocol.TimelineUserMessage,
@@ -223,10 +999,16 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 				}
 			case '[':
 				var blocks []claudeHistoryBlock
-				if json.Unmarshal(contentRaw, &blocks) != nil {
-					continue
+				var ok bool
+				if blocks, ok = fastScanClaudeBlocks(contentRaw, blocksBuf); ok {
+					blocksBuf = blocks
+				} else {
+					blocks = nil
+					if json.Unmarshal(contentRaw, &blocks) != nil {
+						continue
+					}
 				}
-				var textParts []string
+				textParts = textParts[:0]
 				for i := range blocks {
 					bm := &blocks[i]
 					switch bm.Type {
@@ -264,8 +1046,11 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		case "assistant":
 			switch contentRaw[0] {
 			case '"':
-				var content string
-				if json.Unmarshal(contentRaw, &content) == nil {
+				content, next, ok := readFastJSONString(contentRaw, 0)
+				if !ok || skipJSONWS(contentRaw, next) != len(contentRaw) {
+					ok = json.Unmarshal(contentRaw, &content) == nil
+				}
+				if ok {
 					if txt := strings.TrimSpace(content); txt != "" {
 						items = append(items, protocol.TimelineItem{
 							Type: protocol.TimelineAssistantMessage,
@@ -275,10 +1060,16 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 				}
 			case '[':
 				var blocks []claudeHistoryBlock
-				if json.Unmarshal(contentRaw, &blocks) != nil {
-					continue
+				var ok bool
+				if blocks, ok = fastScanClaudeBlocks(contentRaw, blocksBuf); ok {
+					blocksBuf = blocks
+				} else {
+					blocks = nil
+					if json.Unmarshal(contentRaw, &blocks) != nil {
+						continue
+					}
 				}
-				var textParts []string
+				textParts = textParts[:0]
 				for i := range blocks {
 					bm := &blocks[i]
 					switch bm.Type {
@@ -423,9 +1214,13 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		}
 	}
 
+	var (
+		row        codexHistoryRow
+		payloadBuf codexHistoryPayload
+	)
 	lines := stdiorpc.NewLineReader(f)
 	for raw := range lines.Lines() {
-		line := bytes.TrimSpace(raw)
+		line := trimASCIIBytes(raw)
 		if len(line) == 0 {
 			continue
 		}
@@ -436,9 +1231,11 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 			!bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
-		var row codexHistoryRow
-		if json.Unmarshal(line, &row) != nil {
-			continue
+		if !fastScanCodexHistoryRow(line, &row, &payloadBuf) {
+			row = codexHistoryRow{}
+			if json.Unmarshal(line, &row) != nil {
+				continue
+			}
 		}
 		switch row.Type {
 		case "compacted":
@@ -615,25 +1412,34 @@ func parsePiJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		return nil, err
 	}
 	defer f.Close()
-	var items []protocol.TimelineItem
+	var (
+		items  []protocol.TimelineItem
+		row    piHistoryRow
+		msgBuf claudeHistoryMessage
+	)
 	lines := stdiorpc.NewLineReader(f)
 	for raw := range lines.Lines() {
-		line := bytes.TrimSpace(raw)
+		line := trimASCIIBytes(raw)
 		if len(line) == 0 {
 			continue
 		}
 		if bytes.Contains(line, piCompactionBytes) {
-			var row map[string]any
-			if json.Unmarshal(line, &row) == nil && firstString(row, "type") == "compaction" {
-				items = append(items, protocol.TimelineItem{Type: protocol.TimelineCompaction, Compaction: piCompaction(row)})
+			var rawRow map[string]any
+			if json.Unmarshal(line, &rawRow) == nil && firstString(rawRow, "type") == "compaction" {
+				items = append(items, protocol.TimelineItem{Type: protocol.TimelineCompaction, Compaction: piCompaction(rawRow)})
 				continue
 			}
 		}
 		if !bytes.Contains(line, claudeMessageKeyBytes) && !bytes.Contains(line, unicodeEscapeBytes) {
 			continue
 		}
-		var row piHistoryRow
-		if json.Unmarshal(line, &row) != nil || row.Type != "message" || row.Message == nil {
+		if !fastScanPiHistoryRow(line, &row, &msgBuf) {
+			row = piHistoryRow{}
+			if json.Unmarshal(line, &row) != nil {
+				continue
+			}
+		}
+		if row.Type != "message" || row.Message == nil {
 			continue
 		}
 		txt := extractCodexMessageContentRaw(row.Message.Content)
