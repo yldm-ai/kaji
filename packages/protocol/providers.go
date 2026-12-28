@@ -337,7 +337,51 @@ const (
 	KajiAgentOptionBaseURL = "baseUrl"
 	// KajiAgentOptionAPI is the protocol the service speaks: one of the KajiAgentAPI values, KajiAgentAPIChat when unset.
 	KajiAgentOptionAPI = "api"
+	// KajiAgentSearchKeyEnv holds the API key of the web search service.
+	KajiAgentSearchKeyEnv = "KAJI_AGENT_SEARCH_KEY"
+	// KajiAgentOptionSearch names the service that searches the web for the agent: one of the KajiAgentSearch values. Unset, the agent cannot search.
+	KajiAgentOptionSearch = "webSearch"
+	// KajiAgentOptionSearchURL is the address of the user's own SearXNG.
+	KajiAgentOptionSearchURL = "webSearchUrl"
+	// KajiAgentOptionLocalPages is true when the agent may fetch pages of its host and of the host's local network.
+	KajiAgentOptionLocalPages = "localPages"
 )
+
+const (
+	KajiAgentSearchBrave   = "brave"
+	KajiAgentSearchTavily  = "tavily"
+	KajiAgentSearchSearXNG = "searxng"
+)
+
+// KajiAgentSearch returns the search service that options name, and its address when it is one of the user's own.
+func KajiAgentSearch(options map[string]any) (service, address string) {
+	service, _ = options[KajiAgentOptionSearch].(string)
+	if service == KajiAgentSearchSearXNG {
+		address, _ = options[KajiAgentOptionSearchURL].(string)
+	}
+	return strings.TrimSpace(service), strings.TrimRight(strings.TrimSpace(address), "/")
+}
+
+// SetKajiAgentWeb returns options with what Kaji's own agent may do on the web.
+func SetKajiAgentWeb(options map[string]any, service, address string, localPages bool) map[string]any {
+	options = maps.Clone(options)
+	if options == nil {
+		options = make(map[string]any)
+	}
+	for _, name := range []string{KajiAgentOptionSearch, KajiAgentOptionSearchURL, KajiAgentOptionLocalPages} {
+		delete(options, name)
+	}
+	if service != "" {
+		options[KajiAgentOptionSearch] = service
+	}
+	if service == KajiAgentSearchSearXNG {
+		options[KajiAgentOptionSearchURL] = address
+	}
+	if localPages {
+		options[KajiAgentOptionLocalPages] = true
+	}
+	return options
+}
 
 const (
 	KajiAgentAPIChat      = "openai-chat"
@@ -373,4 +417,4 @@ const (
 )
 
 // ProviderSecretEnvs are the variables a settings form sends alone, because it never sees the others of the profile.
-var ProviderSecretEnvs = []string{KajiAgentAPIKeyEnv, KajiAgentHeadersEnv, NSGoBotAccessEnv}
+var ProviderSecretEnvs = []string{KajiAgentAPIKeyEnv, KajiAgentHeadersEnv, KajiAgentSearchKeyEnv, NSGoBotAccessEnv}

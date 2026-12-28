@@ -6014,6 +6014,11 @@ const (
 	textNsgoBotAccess
 	textNsgoBotAccessKept
 	textAgentAccount
+	textKajiAgentWeb
+	textKajiAgentWebSearch
+	textKajiAgentWebSearchNone
+	textKajiAgentWebSearchUrl
+	textKajiAgentWebLocal
 	textKajiAgentServiceAnother
 	textKajiAgentServiceAnotherHint
 	textAgentAccountAnother
@@ -10401,6 +10406,11 @@ var keyOfText = [numTexts]string{
 	"nsgoBotAccess",
 	"nsgoBotAccessKept",
 	"agentAccount",
+	"kajiAgentWeb",
+	"kajiAgentWebSearch",
+	"kajiAgentWebSearchNone",
+	"kajiAgentWebSearchUrl",
+	"kajiAgentWebLocal",
 	"kajiAgentServiceAnother",
 	"kajiAgentServiceAnotherHint",
 	"agentAccountAnother",
@@ -14786,6 +14796,11 @@ Address
 Access code
 Leave empty to keep the saved code
 Account
+Web
+Search service
+None
+SearXNG address
+Read pages on the host and its local network
 Add another model service
 It has its own URL, key and models.
 Add another account
@@ -19171,6 +19186,11 @@ API キー
 アクセスコード
 空欄なら保存済みのコードを使います
 アカウント
+ウェブ
+検索サービス
+なし
+SearXNG のアドレス
+ホストとそのローカルネットワークのページを読む
 別のモデルサービスを追加
 URL、キー、モデルは別になります。
 別のアカウントを追加
@@ -23556,6 +23576,11 @@ API key
 访问码
 留空则沿用已保存的访问码
 账号
+网页
+搜索服务
+无
+SearXNG 地址
+读取主机及其局域网上的页面
 再添加一个模型服务
 网址、密钥和模型各自分开。
 再添加一个账号
@@ -96202,6 +96227,41 @@ func AgentAccount(cx *core.Scope) string { return textFor(cx, textAgentAccount) 
 
 // AgentAccount is the package's AgentAccount in the language of msgs.
 func (msgs Messages) AgentAccount() string { return msgs.text(textAgentAccount) }
+
+// KajiAgentWeb says "Web"
+// in the language the app shows under cx.
+func KajiAgentWeb(cx *core.Scope) string { return textFor(cx, textKajiAgentWeb) }
+
+// KajiAgentWeb is the package's KajiAgentWeb in the language of msgs.
+func (msgs Messages) KajiAgentWeb() string { return msgs.text(textKajiAgentWeb) }
+
+// KajiAgentWebSearch says "Search service"
+// in the language the app shows under cx.
+func KajiAgentWebSearch(cx *core.Scope) string { return textFor(cx, textKajiAgentWebSearch) }
+
+// KajiAgentWebSearch is the package's KajiAgentWebSearch in the language of msgs.
+func (msgs Messages) KajiAgentWebSearch() string { return msgs.text(textKajiAgentWebSearch) }
+
+// KajiAgentWebSearchNone says "None"
+// in the language the app shows under cx.
+func KajiAgentWebSearchNone(cx *core.Scope) string { return textFor(cx, textKajiAgentWebSearchNone) }
+
+// KajiAgentWebSearchNone is the package's KajiAgentWebSearchNone in the language of msgs.
+func (msgs Messages) KajiAgentWebSearchNone() string { return msgs.text(textKajiAgentWebSearchNone) }
+
+// KajiAgentWebSearchUrl says "SearXNG address"
+// in the language the app shows under cx.
+func KajiAgentWebSearchUrl(cx *core.Scope) string { return textFor(cx, textKajiAgentWebSearchUrl) }
+
+// KajiAgentWebSearchUrl is the package's KajiAgentWebSearchUrl in the language of msgs.
+func (msgs Messages) KajiAgentWebSearchUrl() string { return msgs.text(textKajiAgentWebSearchUrl) }
+
+// KajiAgentWebLocal says "Read pages on the host and its local network"
+// in the language the app shows under cx.
+func KajiAgentWebLocal(cx *core.Scope) string { return textFor(cx, textKajiAgentWebLocal) }
+
+// KajiAgentWebLocal is the package's KajiAgentWebLocal in the language of msgs.
+func (msgs Messages) KajiAgentWebLocal() string { return msgs.text(textKajiAgentWebLocal) }
 
 // KajiAgentServiceAnother says "Add another model service"
 // in the language the app shows under cx.

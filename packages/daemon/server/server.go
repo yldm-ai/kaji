@@ -1569,6 +1569,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ProjectImport:            true,
 			RepositorySkills:         true,
 			ModelFacts:               true,
+			AgentWeb:                 true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			IssueCards:               true,

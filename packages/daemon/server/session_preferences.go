@@ -123,7 +123,10 @@ func (d *Daemon) sessionPreferences(change *protocol.SessionPreferenceChange) (p
 func publicDaemonConfig(cfg protocol.DaemonConfig) protocol.DaemonConfig {
 	cfg.Providers = maps.Clone(cfg.Providers)
 	for id, p := range cfg.Providers {
-		p.HasSecret = slices.ContainsFunc(protocol.ProviderSecretEnvs, func(name string) bool { return name != protocol.KajiAgentHeadersEnv && p.Env[name] != "" })
+		p.HasSecret = slices.ContainsFunc(protocol.ProviderSecretEnvs, func(name string) bool {
+			return name != protocol.KajiAgentHeadersEnv && name != protocol.KajiAgentSearchKeyEnv && p.Env[name] != ""
+		})
+		p.HasSearchKey = p.Env[protocol.KajiAgentSearchKeyEnv] != ""
 		// Headers that cannot be read are reported by the provider itself.
 		headers, _ := protocol.ParseHeaderLines(p.Env[protocol.KajiAgentHeadersEnv])
 		p.HeaderNames = slices.Sorted(maps.Keys(headers))
@@ -145,12 +148,26 @@ func isKajiAgentConf(id string, p protocol.ProviderUserConf) bool {
 	return id == protocol.KajiAgentProviderID || p.Extends == protocol.KajiAgentProviderID
 }
 
-// nextEnvironment is the environment a profile has once a client sent it with sent. moved means that its model service is another one now, which does not get the key and the headers entered for the last.
-func nextEnvironment(sent, old map[string]string, moved bool) map[string]string {
-	if moved && (old[protocol.KajiAgentAPIKeyEnv] != "" || old[protocol.KajiAgentHeadersEnv] != "") {
+// outdatedSecrets are the variables of Kaji's own agent that were entered for a service it no longer uses, so that the next one does not get them.
+func outdatedSecrets(next, old map[string]any) []string {
+	var names []string
+	if protocol.KajiAgentServiceOrigin(next) != protocol.KajiAgentServiceOrigin(old) {
+		names = append(names, protocol.KajiAgentAPIKeyEnv, protocol.KajiAgentHeadersEnv)
+	}
+	service, address := protocol.KajiAgentSearch(next)
+	if oldService, oldAddress := protocol.KajiAgentSearch(old); service != oldService || address != oldAddress {
+		names = append(names, protocol.KajiAgentSearchKeyEnv)
+	}
+	return names
+}
+
+// nextEnvironment is the environment a profile has once a client sent it with sent. outdated names the saved variables that do not stay.
+func nextEnvironment(sent, old map[string]string, outdated []string) map[string]string {
+	if slices.ContainsFunc(outdated, func(name string) bool { return old[name] != "" }) {
 		old = maps.Clone(old)
-		delete(old, protocol.KajiAgentAPIKeyEnv)
-		delete(old, protocol.KajiAgentHeadersEnv)
+		for _, name := range outdated {
+			delete(old, name)
+		}
 	}
 	if sent == nil {
 		return old
@@ -184,9 +201,13 @@ func nextEnvironment(sent, old map[string]string, moved bool) map[string]string 
 // Omitted environments in a settings round trip keep their previous values. Removing a profile removes its environment too.
 func preserveEnvironments(next *protocol.DaemonConfig, previous protocol.DaemonConfig) {
 	for id, p := range next.Providers {
-		p.HasSecret, p.HeaderNames = false, nil
+		p.HasSecret, p.HasSearchKey, p.HeaderNames = false, false, nil
 		old := previous.Providers[id]
-		p.Env = nextEnvironment(p.Env, old.Env, isKajiAgentConf(id, p) && protocol.KajiAgentServiceOrigin(p.Options) != protocol.KajiAgentServiceOrigin(old.Options))
+		var outdated []string
+		if isKajiAgentConf(id, p) {
+			outdated = outdatedSecrets(p.Options, old.Options)
+		}
+		p.Env = nextEnvironment(p.Env, old.Env, outdated)
 		next.Providers[id] = p
 	}
 	for i, p := range next.CustomACP {
