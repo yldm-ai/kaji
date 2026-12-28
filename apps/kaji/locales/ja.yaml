@@ -10796,6 +10796,16 @@ pullsSearch:
   message: "プルリクエストを検索"
 pullsLoading:
   message: "プルリクエストを読み込み中…"
+pullsSearchHint:
+  message: "タイトル、#番号、またはアドレス"
+pullsOpenNumber:
+  message: "{repository} の #{number} を開く"
+pullsElsewhere:
+  message: "このリポジトリのプロジェクトはこのコンピューターにありません"
+pullsStateMerged:
+  message: "マージ済み"
+pullsStateClosed:
+  message: "クローズ済み"
 pullsEmpty:
   message: "オープンなプルリクエストはありません"
 pullsEmptyDetail:
@@ -10807,7 +10817,7 @@ pullsNotConnected:
 pullsReadFailed:
   message: "{project} を読み込めませんでした"
 pullsCapped:
-  message: "リポジトリごとに最新の 30 件だけを表示しています。"
+  message: "リポジトリごとに最新の 30 件だけを表示しています。ほかは検索に番号かアドレスを入力すると開けます。"
 pullsChoose:
   message: "プルリクエストを選ぶと内容が表示されます"
 pullsDraft:

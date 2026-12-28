@@ -3,6 +3,7 @@ package screens
 import (
 	"cmp"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -147,6 +148,7 @@ func (p *pullsPage) list(cx *core.Scope, counts func() bool) core.Node {
 		}, " · ")
 	}
 	shown := core.NewMemoFunc(cx, pulls.Shown, samePulls)
+	targets := core.NewMemoFunc(cx, pulls.Targets, slices.Equal)
 	return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 		core.View{Style: core.Style{Padding: core.Edges{Top: 14, Left: 14, Right: 12, Bottom: 8}, Gap: 10, FlexShrink: core.NoShrink}, Children: []core.Node{
 			core.View{Style: core.Style{Gap: 1}, Children: []core.Node{
@@ -179,7 +181,12 @@ func (p *pullsPage) list(cx *core.Scope, counts func() bool) core.Node {
 				}},
 			}},
 			core.Show{When: searching.Get, Then: func(cx *core.Scope) core.Node {
-				return motion.Input{TestID: "pulls-search", AutoFocus: true, Value: pulls.Query.Get, OnChange: pulls.Query.Set, LabelFunc: func() string { return locales.PullsSearch(cx) }, PlaceholderFunc: func() string { return locales.PullsSearch(cx) }}
+				return motion.Input{TestID: "pulls-search", AutoFocus: true, Value: pulls.Query.Get, OnChange: pulls.Query.Set, LabelFunc: func() string { return locales.PullsSearch(cx) }, PlaceholderFunc: func() string { return locales.PullsSearchHint(cx) }, OnSubmit: func(string) {
+					// Enter opens what the search names when nothing else could be meant.
+					if found := targets.GetUntracked(); len(found) == 1 && len(shown.GetUntracked()) == 0 {
+						pulls.Open(found[0])
+					}
+				}}
 			}},
 			p.filters(cx, counts),
 			p.repositories(cx),
@@ -193,11 +200,12 @@ func (p *pullsPage) list(cx *core.Scope, counts func() bool) core.Node {
 					}}
 				}),
 				core.EachFunc(shown.Get, state.PullRequest.Key, samePull, func(cx *core.Scope, item func() state.PullRequest, _ func() int) core.Node { return p.card(cx, item) }),
+				core.Each(targets.Get, state.PullTarget.Key, func(cx *core.Scope, item func() state.PullTarget, _ func() int) core.Node { return p.target(cx, item) }),
 				core.Show{When: pulls.Capped.Get, Then: func(cx *core.Scope) core.Node {
 					return core.Text{TestID: "pulls-capped", ContentFunc: func() string { return locales.PullsCapped(cx) }, Style: core.Style{FontSize: 12, Padding: core.Symmetric(8, 6)}, StyleFunc: theme.Colored(colors.Faint)}
 				}},
 			}},
-			core.Show{When: func() bool { return len(shown.Get()) == 0 && len(pulls.Failures.Get()) == 0 }, Then: func(cx *core.Scope) core.Node { return p.empty(cx) }},
+			core.Show{When: func() bool { return len(shown.Get()) == 0 && len(targets.Get()) == 0 && len(pulls.Failures.Get()) == 0 }, Then: func(cx *core.Scope) core.Node { return p.empty(cx) }},
 		}},
 	}}
 }
@@ -207,6 +215,8 @@ func (p *pullsPage) empty(cx *core.Scope) core.Node {
 	connected := func() bool { return p.app.ConnStatus.Get() == "connected" }
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		switch {
+		case p.pulls.Elsewhere():
+			return p.note(cx, "pulls-elsewhere", lucide.GitPullRequest, func() string { return locales.PullsElsewhere(cx) }, nil)
 		case len(p.pulls.Items.Get()) > 0:
 			return p.note(cx, "pulls-no-match", lucide.ListFilter, func() string { return locales.PullsNoMatch(cx) }, nil)
 		case p.pulls.Loaded.Get():
@@ -334,6 +344,8 @@ func (p *pullsPage) card(cx *core.Scope, item func() state.PullRequest) core.Nod
 		}, Children: []core.Node{
 			core.Text{ContentFunc: func() string { return item().Info.Title }, MaxLines: 2, Style: core.Style{FontSize: 13.5, LineHeight: 18, FontWeight: ui.Medium}, StyleFunc: theme.Colored(p.colors.Text)},
 			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+				tag("merged", func() bool { return item().Info.State == "merged" }, locales.PullsStateMerged, func(bool) core.Color { return p.colors.Muted() }),
+				tag("closed", func() bool { return item().Info.State == "closed" }, locales.PullsStateClosed, func(bool) core.Color { return p.colors.Muted() }),
 				verdictPill(cx, "pull-verdict-"+id, func() protocol.PullRequestInfo { return item().Info }),
 				tag("conflict", func() bool { return item().Conflicts() }, locales.PullsFilterConflict, theme.TextWarning),
 				tag("checks", func() bool { return item().Block() == state.PullBlockChecks }, locales.PullsBlockChecks, theme.TextDanger),
@@ -346,6 +358,21 @@ func (p *pullsPage) card(cx *core.Scope, item func() state.PullRequest) core.Nod
 					return item().ShortRepository() + "#" + strconv.Itoa(item().Info.Number) + p.age(item().Info.UpdatedAt, " · ")
 				}, MaxLines: 1, Style: core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(p.colors.Muted)},
 			}},
+		}}
+}
+
+// target is a change request the search names that the list does not have, which a press opens.
+func (p *pullsPage) target(cx *core.Scope, item func() state.PullTarget) core.Node {
+	t := core.Untracked(cx, item)
+	text := func() string {
+		return locales.PullsOpenNumber(cx, strconv.Itoa(t.Number), t.ShortRepository())
+	}
+	return motion.Button{TestID: "pulls-open-" + t.ShortRepository() + "-" + strconv.Itoa(t.Number), LabelFunc: text, Disabled: func() bool { return p.pulls.Opening.Get() != "" }, OnPress: func(core.PressEvent) { p.pulls.Open(t) },
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(8, 10), Gap: 8, CornerRadius: 10}, Children: []core.Node{
+			core.Show{When: func() bool { return p.pulls.Opening.Get() == t.Key() }, Then: func(cx *core.Scope) core.Node {
+				return ui.Spinner{Size: 14, LabelFunc: func() string { return locales.PullsLoading(cx) }}
+			}, Else: func(*core.Scope) core.Node { return theme.Icon(lucide.GitPullRequest, 14, p.colors.Muted) }},
+			core.Text{ContentFunc: text, MaxLines: 1, Style: core.Style{FontSize: 13, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(p.colors.Text)},
 		}}
 }
 

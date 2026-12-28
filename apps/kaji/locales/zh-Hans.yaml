@@ -10711,6 +10711,16 @@ pullsSearch:
   message: "搜索 Pull Requests"
 pullsLoading:
   message: "正在读取 Pull Requests…"
+pullsSearchHint:
+  message: "标题、#编号或网址"
+pullsOpenNumber:
+  message: "打开 {repository} 的 #{number}"
+pullsElsewhere:
+  message: "这台电脑上没有该仓库的项目"
+pullsStateMerged:
+  message: "已合并"
+pullsStateClosed:
+  message: "已关闭"
 pullsEmpty:
   message: "没有打开的 Pull Request"
 pullsEmptyDetail:
@@ -10722,7 +10732,7 @@ pullsNotConnected:
 pullsReadFailed:
   message: "无法读取 {project}"
 pullsCapped:
-  message: "每个仓库只列出最新的 30 个 Pull Request。"
+  message: "每个仓库只列出最新的 30 个 Pull Request。在搜索中输入编号或网址即可打开其他的。"
 pullsChoose:
   message: "选择一个 Pull Request 查看内容"
 pullsDraft:

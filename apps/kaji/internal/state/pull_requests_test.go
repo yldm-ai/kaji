@@ -3,6 +3,7 @@ package state
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -182,6 +183,78 @@ func TestPullSessionsOpenedItFirst(t *testing.T) {
 		}
 		if want := []string{"opened", "named"}; !slices.Equal(ids, want) {
 			t.Errorf("sessions %v, want %v", ids, want)
+		}
+	})
+}
+
+func TestPullTargets(t *testing.T) {
+	sources := []pullSource{{id: "a", name: "nsh", path: "/nsh", remote: "git@github.com:acme/nsh"}, {id: "b", name: "kit", path: "/kit", remote: "https://git.acme.dev/ui/kit"}, {id: "c", name: "scratch", path: "/scratch"}}
+	for query, want := range map[string][]string{
+		"12":                                  {"a#12", "b#12"},
+		" #12 ":                               {"a#12", "b#12"},
+		"https://github.com/Acme/nsh/pull/12": {"a#12"},
+		"https://github.com/acme/nsh/pull/12/files":      {"a#12"},
+		"https://git.acme.dev/ui/kit/-/merge_requests/4": {"b#4"},
+		"https://github.com/acme/other/pull/12":          nil,
+		"0":                                              nil,
+		"#":                                              nil,
+		"-3":                                             nil,
+		"android 14":                                     nil,
+		"99999999999":                                    nil,
+		"":                                               nil,
+	} {
+		var got []string
+		for _, target := range pullTargets(query, sources) {
+			got = append(got, target.Key())
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q names %q, want %q", query, got, want)
+		}
+	}
+}
+
+func TestAnOpenedPullStaysAndIsNotCounted(t *testing.T) {
+	app, s := pullsState(t)
+	onGraph(app, func() {
+		p, now := s.Pulls, s.Scope.Now()
+		s.Projects.Set([]protocol.Project{{ID: "a", Name: "nsh", Path: "/nsh", IsGitRepo: true, RemoteURL: "https://github.com/acme/nsh.git"}})
+		sources := pullSources(s.Projects.GetUntracked())
+		pr := func(n int, state string, age time.Duration) protocol.PullRequestInfo {
+			return protocol.PullRequestInfo{Number: n, State: state, Title: "Change", URL: "https://github.com/acme/nsh/pull/" + strconv.Itoa(n), UpdatedAt: now.Add(-age)}
+		}
+		targets := func(query string) int {
+			p.Query.Set(query)
+			return len(core.Untracked(s.Scope, p.Targets))
+		}
+		numbers := func() (out []int) {
+			for _, it := range core.Untracked(s.Scope, p.Shown) {
+				out = append(out, it.Info.Number)
+			}
+			return out
+		}
+		list := [][]protocol.PullRequestInfo{{pr(9, "open", time.Hour), pr(7, "open", 3*time.Hour)}}
+		p.apply(sources, list, []error{nil})
+		if targets("9") != 0 || targets("3") != 1 {
+			t.Error("the search offers one of the list, or not the other")
+		}
+		opened := newPullRequest(sources[0], pr(3, "merged", 2*time.Hour))
+		opened.Opened = true
+		p.Filter.Set(PullsConflict)
+		p.insert(opened)
+		if p.Selected.GetUntracked() != opened.Key() || p.Filter.GetUntracked() != PullsAll || targets("3") != 0 {
+			t.Error("the opened one is not on show")
+		}
+		p.Query.Set("https://github.com/acme/nsh/pull/3/files")
+		if got := numbers(); !slices.Equal(got, []int{3}) {
+			t.Errorf("its address shows %v", got)
+		}
+		p.Query.Set("")
+		p.apply(sources, list, []error{nil})
+		if got := numbers(); !slices.Equal(got, []int{9, 3, 7}) || p.Selected.GetUntracked() != opened.Key() {
+			t.Errorf("read again, the list has %v and %q is selected", got, p.Selected.GetUntracked())
+		}
+		if n := core.Untracked(s.Scope, func() int { return p.Count(PullsAll) }); n != 2 {
+			t.Errorf("%d open, want 2", n)
 		}
 	})
 }

@@ -10964,6 +10964,16 @@ pullsSearch:
   message: "Search pull requests"
 pullsLoading:
   message: "Reading pull requests…"
+pullsSearchHint:
+  message: "Title, #number or address"
+pullsOpenNumber:
+  message: "Open #{number} in {repository}"
+pullsElsewhere:
+  message: "No project on this computer has this repository"
+pullsStateMerged:
+  message: "Merged"
+pullsStateClosed:
+  message: "Closed"
 pullsEmpty:
   message: "No open pull requests"
 pullsEmptyDetail:
@@ -10975,7 +10985,7 @@ pullsNotConnected:
 pullsReadFailed:
   message: "{project} could not be read"
 pullsCapped:
-  message: "Only the newest 30 pull requests of each repository are listed."
+  message: "Only the newest 30 pull requests of each repository are listed. The search opens any other by its number or address."
 pullsChoose:
   message: "Choose a pull request to read it"
 pullsDraft:
