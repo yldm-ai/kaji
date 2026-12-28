@@ -239,6 +239,19 @@ func TestRollKeepsCanaryThenOffersRemainingNodes(t *testing.T) {
 	}
 }
 
+func TestFailedCanaryDoesNotReachBatch(t *testing.T) {
+	canary := &fakeNode{id: "canary", results: []Result{{Outcome: Failed, Detail: "crashed"}}}
+	other := &fakeNode{id: "other", results: []Result{{Outcome: Rolled, Version: "new"}}}
+	f := &fixture{head: "c1", nodes: []Node{canary, other}}
+	ro, err := f.runner(t, t.TempDir()).Now(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ro.Phase != PhaseFailed || len(canary.calls) != 1 || len(other.calls) != 0 {
+		t.Fatalf("rollout %+v, canary calls %v, other calls %v", ro, canary.calls, other.calls)
+	}
+}
+
 func TestWatchWaitsUntilMergesPause(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir, node := t.TempDir(), rolled()

@@ -332,6 +332,31 @@ func TestCheckIncludesKajiStage(t *testing.T) {
 	}
 }
 
+func TestTestBinCacheIsBounded(t *testing.T) {
+	dir := t.TempDir()
+	for name, size := range map[string]int{"old": 7, "new": 6, "keep": 5} {
+		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, size), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruneTestBins(dir, map[string]bool{"old": true, "new": true, "keep": true}, 10)
+	var total int64
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += info.Size()
+	}
+	if total > 10 {
+		t.Fatalf("test-bins cache is %d bytes, want at most 10", total)
+	}
+}
+
 // A check that ran out of memory is no verdict about the commit. Here the test program is killed, and killed again when it is repeated alone.
 func TestKilledCheckRunsOnceMore(t *testing.T) {
 	origin, run := newOrigin(t)
