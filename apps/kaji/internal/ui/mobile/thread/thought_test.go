@@ -23,6 +23,7 @@ func thoughtOf(t *testing.T, automatic bool) (phoneScene, *recordingHost) {
 	s.Post(func() {
 		s.state.ServerInfo.Update(func(i protocol.ServerInfoPayload) protocol.ServerInfoPayload {
 			i.Features.TranslateReplies = true
+			i.Access = &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceWrite}}
 			return i
 		})
 		s.state.TranslateReplies.Set(automatic)
