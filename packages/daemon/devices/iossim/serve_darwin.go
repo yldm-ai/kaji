@@ -31,6 +31,7 @@ const (
 	targetButton   = 0x33
 	targetKeyboard = 0x64
 	buttonHome     = 0x0
+	buttonLock     = 0x1
 	// pageConsumer is the USB HID page with the volume buttons.
 	pageConsumer = 0x0c
 
@@ -248,11 +249,9 @@ func (s *simulator) do(op Op) (*image.RGBA, error) {
 		}
 		return nil, s.send(s.touch(&at, nil, targetTouch, event, 1, 1, 0))
 	case OpHome:
-		if err := s.send(s.button(buttonHome, pressed, targetButton)); err != nil {
-			return nil, err
-		}
-		time.Sleep(80 * time.Millisecond)
-		return nil, s.send(s.button(buttonHome, released, targetButton))
+		return nil, s.push(buttonHome)
+	case OpLock:
+		return nil, s.push(buttonLock)
 	case OpKey:
 		state := uint32(pressed)
 		if op.Up {
@@ -342,6 +341,15 @@ func (s *simulator) capture() (*image.RGBA, error) {
 		return nil, errors.New("the simulator shows no picture yet")
 	}
 	return turnBGRA(unsafe.Slice((*byte)(base), stride*h), stride, w, h, quarterTurns(s.orientation)), nil
+}
+
+// push presses and releases a button of the device.
+func (s *simulator) push(button uint32) error {
+	if err := s.send(s.button(button, pressed, targetButton)); err != nil {
+		return err
+	}
+	time.Sleep(80 * time.Millisecond)
+	return s.send(s.button(button, released, targetButton))
 }
 
 // rotate sends the message Simulator.app sends to SpringBoard when its user turns the device, in the format that idb documents.

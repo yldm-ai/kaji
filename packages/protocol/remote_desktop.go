@@ -78,6 +78,8 @@ type RemoteDisplay struct {
 	Primary bool    `json:"primary,omitempty"`
 	// Name is what a device is called; the machine's own displays have none.
 	Name string `json:"name,omitempty"`
+	// Buttons are the buttons the device has, such as RemoteDeviceHome.
+	Buttons []string `json:"buttons,omitempty"`
 }
 
 // FirstDeviceDisplayID is the least RemoteDisplay.ID of a device: a phone, tablet or emulator attached to the machine, which is shown and operated as a display of its own. X and Y are 0 and the size is in the device's pixels.

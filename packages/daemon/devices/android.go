@@ -531,15 +531,33 @@ func (d *android) pressKey(key string, modifiers []string) error {
 	return d.shell("input", "keyevent", code)
 }
 
-// Press presses a button on the side of the device. An emulator can also be turned.
+// androidButtons are the keys of the buttons.
+var androidButtons = map[string]string{
+	protocol.RemoteDeviceHome:       "KEYCODE_HOME",
+	protocol.RemoteDeviceBack:       "KEYCODE_BACK",
+	protocol.RemoteDeviceRecents:    "KEYCODE_APP_SWITCH",
+	protocol.RemoteDevicePower:      "KEYCODE_POWER",
+	protocol.RemoteDeviceVolumeUp:   "KEYCODE_VOLUME_UP",
+	protocol.RemoteDeviceVolumeDown: "KEYCODE_VOLUME_DOWN",
+}
+
+func (d *android) emulator() bool { return strings.HasPrefix(d.serial, "emulator-") }
+
+func (d *android) buttons() []string {
+	out := []string{protocol.RemoteDeviceHome, protocol.RemoteDeviceBack, protocol.RemoteDeviceRecents, protocol.RemoteDevicePower, protocol.RemoteDeviceVolumeUp, protocol.RemoteDeviceVolumeDown}
+	if d.emulator() {
+		out = append(out, protocol.RemoteDeviceTurn)
+	}
+	return out
+}
+
+// Press presses a button of the device. An emulator can also be turned.
 func (d *android) Press(button string) error {
-	switch button {
-	case protocol.RemoteDeviceVolumeUp:
-		return d.shell("input", "keyevent", "KEYCODE_VOLUME_UP")
-	case protocol.RemoteDeviceVolumeDown:
-		return d.shell("input", "keyevent", "KEYCODE_VOLUME_DOWN")
-	case protocol.RemoteDeviceTurn:
-		if !strings.HasPrefix(d.serial, "emulator-") {
+	if code := androidButtons[button]; code != "" {
+		return d.shell("input", "keyevent", code)
+	}
+	if button == protocol.RemoteDeviceTurn {
+		if !d.emulator() {
 			return errors.New("a real device cannot be turned from here")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), adbTimeout)

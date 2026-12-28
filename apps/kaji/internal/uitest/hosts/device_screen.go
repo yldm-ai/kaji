@@ -29,7 +29,7 @@ type fakePhone struct {
 }
 
 func (*fakePhone) Displays() []protocol.RemoteDisplay {
-	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: 540, Height: 1170, Scale: 1, Name: "Pixel 9"}}
+	return []protocol.RemoteDisplay{{ID: protocol.FirstDeviceDisplayID, Width: 540, Height: 1170, Scale: 1, Name: "Pixel 9", Buttons: []string{protocol.RemoteDeviceHome, protocol.RemoteDeviceBack, protocol.RemoteDeviceRecents, protocol.RemoteDevicePower, protocol.RemoteDeviceVolumeUp, protocol.RemoteDeviceVolumeDown}}}
 }
 
 func (p *fakePhone) Screen(int) remotedesktop.DeviceScreen { return p }
@@ -123,14 +123,18 @@ func RemoteDesktopShowsDevice(t *testing.T) {
 	ui.WaitUntil(5*time.Second, func() bool {
 		return phone.got("down 0.5,0.5 ") && phone.got("up 0.5,0.5 ") && phone.got("key 0.0,0.0 escape")
 	})
-	// A real phone is turned by hand.
+	// A real phone is turned and shaken by hand.
 	ui.Press("id:remote-desktop-device")
 	ui.WaitFor("id:remote-device-volume-up", 5*time.Second)
-	if ui.Exists("id:remote-device-turn") {
-		t.Fatal("offers to turn a real phone")
+	if ui.Exists("id:remote-device-turn") || ui.Exists("id:remote-device-shake") {
+		t.Fatal("offers to turn or shake a real phone")
 	}
-	ui.Press("id:remote-device-volume-up")
-	ui.WaitUntil(5*time.Second, func() bool { return phone.got("press volume-up") })
+	ui.Settle()
+	ui.Screenshot("device-screens/buttons")
+	for _, button := range phone.Displays()[0].Buttons {
+		ui.Press("id:remote-device-" + button)
+		ui.WaitUntil(5*time.Second, func() bool { return phone.got("press " + button) })
+	}
 	ui.Key("escape")
 	ui.WaitForGone("id:remote-device-volume-up", 5*time.Second)
 	if in := screen.all(); len(in) != 0 {

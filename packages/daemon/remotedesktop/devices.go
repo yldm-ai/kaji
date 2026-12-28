@@ -7,6 +7,8 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"slices"
+	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -31,36 +33,39 @@ type DeviceScreen interface {
 // deviceShotBytes is the largest PNG of a device that is sent. A message holds 16 MB, of which base64 takes a third.
 const deviceShotBytes = 10 << 20
 
-// attached returns the screen of the device display id while the remote desktop is on.
-func (s *Service) attached(id int) (DeviceScreen, error) {
+// attached returns the device display id and its screen while the remote desktop is on.
+func (s *Service) attached(id int) (protocol.RemoteDisplay, DeviceScreen, error) {
 	if !s.opts.Enabled() {
-		return nil, ErrDisabled
+		return protocol.RemoteDisplay{}, nil, ErrDisabled
 	}
 	d, err := s.admit(id)
 	if err != nil {
-		return nil, err
+		return d, nil, err
 	}
 	if !d.IsDevice() {
-		return nil, errors.New("only a phone, a tablet or a simulator has these buttons")
+		return d, nil, errors.New("only a phone, a tablet or a simulator has these buttons")
 	}
 	if screen := s.device(d); screen != nil {
-		return screen, nil
+		return d, screen, nil
 	}
-	return nil, errDeviceGone
+	return d, nil, errDeviceGone
 }
 
 // PressDevice presses a button of the device display id.
 func (s *Service) PressDevice(id int, button string) error {
-	screen, err := s.attached(id)
+	d, screen, err := s.attached(id)
 	if err != nil {
 		return err
+	}
+	if !slices.Contains(d.Buttons, button) {
+		return fmt.Errorf("%s has no button %q; it has %s", d.Name, button, strings.Join(d.Buttons, ", "))
 	}
 	return screen.Press(button)
 }
 
 // DeviceShot takes a picture of the device display id in its full size.
 func (s *Service) DeviceShot(id int) (protocol.RemoteDeviceShot, error) {
-	screen, err := s.attached(id)
+	_, screen, err := s.attached(id)
 	if err != nil {
 		return protocol.RemoteDeviceShot{}, err
 	}

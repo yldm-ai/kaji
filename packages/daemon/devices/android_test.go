@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -69,8 +70,8 @@ func attach(f *fakeADB) *Attached {
 func TestAndroidList(t *testing.T) {
 	f := &fakeADB{listing: phoneListing, w: 1080, h: 2400}
 	at := attach(f)
-	want := protocol.RemoteDisplay{ID: protocol.FirstDeviceDisplayID, Width: 1080, Height: 2400, Scale: 1, Name: "Pixel 3 XL"}
-	if got := at.Displays(); len(got) != 1 || got[0] != want {
+	want := protocol.RemoteDisplay{ID: protocol.FirstDeviceDisplayID, Width: 1080, Height: 2400, Scale: 1, Name: "Pixel 3 XL", Buttons: []string{"home", "back", "recents", "power", "volume-up", "volume-down"}}
+	if got := at.Displays(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Fatalf("displays = %+v", got)
 	}
 	// The size follows the turned screen, and an ID stays with its device.
@@ -186,10 +187,13 @@ func TestAndroidButtons(t *testing.T) {
 	}
 	phone, emulator := at.Screen(list[0].ID), at.Screen(list[1].ID)
 	f.took()
-	for _, button := range []string{protocol.RemoteDeviceVolumeUp, protocol.RemoteDeviceVolumeDown} {
+	for _, button := range list[0].Buttons {
 		if err := phone.Press(button); err != nil {
 			t.Fatalf("%s: %v", button, err)
 		}
+	}
+	if want := append(slices.Clone(list[0].Buttons), protocol.RemoteDeviceTurn); !slices.Equal(list[1].Buttons, want) {
+		t.Errorf("an emulator has the buttons %q, want %q", list[1].Buttons, want)
 	}
 	if err := emulator.Press(protocol.RemoteDeviceTurn); err != nil {
 		t.Fatal(err)
@@ -199,7 +203,7 @@ func TestAndroidButtons(t *testing.T) {
 			t.Errorf("a real phone took %q", button)
 		}
 	}
-	if got, want := f.took(), []string{"keyevent KEYCODE_VOLUME_UP", "keyevent KEYCODE_VOLUME_DOWN", "-s emulator-5554 emu rotate"}; !slices.Equal(got, want) {
+	if got, want := f.took(), []string{"keyevent KEYCODE_HOME", "keyevent KEYCODE_BACK", "keyevent KEYCODE_APP_SWITCH", "keyevent KEYCODE_POWER", "keyevent KEYCODE_VOLUME_UP", "keyevent KEYCODE_VOLUME_DOWN", "-s emulator-5554 emu rotate"}; !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
 	}
 }
