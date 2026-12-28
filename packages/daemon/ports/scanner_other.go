@@ -9,8 +9,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func scanPlatform(_ context.Context, _ []WorkspaceHint) []protocol.ListeningPort {
-	return nil
+func scanPlatform(_ context.Context, _ []WorkspaceHint) ([]protocol.ListeningPort, error) {
+	return nil, nil
 }
 
 func resolveSymlinkWithCache(clean string, _ map[string]string, _ *pathArena, _ *[512]byte, _ bool) string {

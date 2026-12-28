@@ -201,7 +201,7 @@ func SortAndDedupe(in []protocol.ListeningPort) []protocol.ListeningPort {
 	return out
 }
 
-// Scan discovers active local TCP listening ports and tags any that belong to known workspaces.
-func Scan(ctx context.Context, hints []WorkspaceHint) []protocol.ListeningPort {
+// Scan discovers active local TCP listening ports and tags any that belong to known workspaces. It returns an error when the system did not list them in time, as on a busy computer, which is not the same as a computer without any.
+func Scan(ctx context.Context, hints []WorkspaceHint) ([]protocol.ListeningPort, error) {
 	return scanPlatform(ctx, hints)
 }
