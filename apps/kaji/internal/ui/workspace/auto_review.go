@@ -119,6 +119,9 @@ func AutoReviewNote(cx *core.Scope, r *protocol.AutoReview) string {
 	}
 	switch r.Source {
 	case protocol.AutoReviewSourceUnavailable:
+		if r.Reason == protocol.AutoReviewCodeUnknownCommand {
+			return locales.PermissionAutoReviewUnknownCommand(cx)
+		}
 		return locales.PermissionAutoReviewUnavailable(cx)
 	case protocol.AutoReviewSourcePolicy:
 		switch r.Reason {

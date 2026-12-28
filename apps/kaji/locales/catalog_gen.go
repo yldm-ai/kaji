@@ -2046,6 +2046,7 @@ const (
 	textAttentionOpenNext
 	textAttentionDenyPlaceholder
 	textPermissionAutoReviewUnavailable
+	textPermissionAutoReviewUnknownCommand
 	textPermissionAutoReviewCredential
 	textPermissionAutoReviewSystemPath
 	textPermissionAutoReviewPrivilege
@@ -5933,6 +5934,7 @@ const (
 	textShellAgentCheckLogin
 	textShellAgentSignedIn
 	textAgentSetUp
+	textProviderSignedOut
 	textShellAgentNotSignedIn
 	textShellAgentLoginDone
 	textShellAgentLoginHost
@@ -6598,6 +6600,7 @@ var keyOfText = [numTexts]string{
 	"attentionOpenNext",
 	"attentionDenyPlaceholder",
 	"permissionAutoReviewUnavailable",
+	"permissionAutoReviewUnknownCommand",
 	"permissionAutoReviewCredential",
 	"permissionAutoReviewSystemPath",
 	"permissionAutoReviewPrivilege",
@@ -10485,6 +10488,7 @@ var keyOfText = [numTexts]string{
 	"shellAgentCheckLogin",
 	"shellAgentSignedIn",
 	"agentSetUp",
+	"providerSignedOut",
 	"shellAgentNotSignedIn",
 	"shellAgentLoginDone",
 	"shellAgentLoginHost",
@@ -11148,6 +11152,7 @@ Back to the composer
 Open
 Type a reason and send to deny
 Auto review could not run, so this action needs your confirmation.
+Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation.
 Auto review never approves access to credential or key files.
 Auto review never approves writes to system directories.
 Auto review never approves commands run with elevated privileges.
@@ -15035,6 +15040,7 @@ Sign in
 Check sign-in
 Signed in
 Set up an agent
+Not signed in
 Sign-in could not be confirmed. Sign in again or test the connection.
 Sign-in command completed. Test the connection to check model access.
 Run on the agent host
@@ -15698,6 +15704,7 @@ git サブモジュールを含むリポジトリは移動できません。
 開く
 理由を入力して送信すると拒否します
 自動レビューを実行できなかったため、この操作には確認が必要です。
+このコマンドとオプションが無害かどうかを Kaji は判断できず、自動レビューも実行できませんでした。確認が必要です。
 自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。
 自動レビューはシステムディレクトリへの書き込みを承認しません。
 自動レビューは昇格した権限で実行するコマンドを承認しません。
@@ -19585,6 +19592,7 @@ CLI が見つかりません。ホストの PATH を確認するか、プロバ�
 ログイン状態を確認
 ログイン済み
 エージェントを設定
+未ログイン
 ログインを確認できません。再ログインするか接続をテストしてください。
 ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。
 エージェントのホストで実行
@@ -20248,6 +20256,7 @@ tokens
 打开
 输入理由并发送 = 拒绝并附上理由
 自动审查未能运行，此操作需要你确认。
+Kaji 无法确定此命令及其选项是否无害，自动审查也未能运行，需要你确认。
 自动审查从不批准访问凭据或密钥文件。
 自动审查从不批准写入系统目录。
 自动审查从不批准以提升权限运行的命令。
@@ -24135,6 +24144,7 @@ Dock 图标
 检查登录状态
 已登录
 设置智能体
+未登录
 未能确认登录状态。请重新登录或测试连接。
 登录命令已完成。请测试连接以确认模型权限。
 请在智能体所在的主机上执行
@@ -33792,6 +33802,17 @@ func PermissionAutoReviewUnavailable(cx *core.Scope) string {
 // PermissionAutoReviewUnavailable is the package's PermissionAutoReviewUnavailable in the language of msgs.
 func (msgs Messages) PermissionAutoReviewUnavailable() string {
 	return msgs.text(textPermissionAutoReviewUnavailable)
+}
+
+// PermissionAutoReviewUnknownCommand says "Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation."
+// in the language the app shows under cx.
+func PermissionAutoReviewUnknownCommand(cx *core.Scope) string {
+	return textFor(cx, textPermissionAutoReviewUnknownCommand)
+}
+
+// PermissionAutoReviewUnknownCommand is the package's PermissionAutoReviewUnknownCommand in the language of msgs.
+func (msgs Messages) PermissionAutoReviewUnknownCommand() string {
+	return msgs.text(textPermissionAutoReviewUnknownCommand)
 }
 
 // PermissionAutoReviewCredential says "Auto review never approves access to credential or key files."
@@ -92769,6 +92790,13 @@ func (msgs Messages) AgentSignedOut(agent string) string {
 		}
 	}
 }
+
+// ProviderSignedOut says "Not signed in"
+// in the language the app shows under cx.
+func ProviderSignedOut(cx *core.Scope) string { return textFor(cx, textProviderSignedOut) }
+
+// ProviderSignedOut is the package's ProviderSignedOut in the language of msgs.
+func (msgs Messages) ProviderSignedOut() string { return msgs.text(textProviderSignedOut) }
 
 // ShellAgentNotSignedIn says "Sign-in could not be confirmed. Sign in again or test the connection."
 // in the language the app shows under cx.

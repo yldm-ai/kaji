@@ -610,6 +610,8 @@ attentionDenyPlaceholder:
   message: Type a reason and send to deny
 permissionAutoReviewUnavailable:
   message: "Auto review could not run, so this action needs your confirmation."
+permissionAutoReviewUnknownCommand:
+  message: "Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation."
 permissionAutoReviewCredential:
   message: "Auto review never approves access to credential or key files."
 permissionAutoReviewSystemPath:
@@ -9757,6 +9759,8 @@ agentSetUp:
 agentSignedOut:
   message: "{agent} is not signed in."
   description: The agent's own command said so. A button to sign in follows.
+providerSignedOut:
+  message: "Not signed in"
 shellAgentNotSignedIn:
   message: "Sign-in could not be confirmed. Sign in again or test the connection."
 shellAgentLoginDone:

@@ -578,6 +578,8 @@ attentionDenyPlaceholder:
   message: 理由を入力して送信すると拒否します
 permissionAutoReviewUnavailable:
   message: "自動レビューを実行できなかったため、この操作には確認が必要です。"
+permissionAutoReviewUnknownCommand:
+  message: "このコマンドとオプションが無害かどうかを Kaji は判断できず、自動レビューも実行できませんでした。確認が必要です。"
 permissionAutoReviewCredential:
   message: "自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。"
 permissionAutoReviewSystemPath:
@@ -9513,6 +9515,8 @@ agentSetUp:
   message: "エージェントを設定"
 agentSignedOut:
   message: "{agent} にログインしていません。"
+providerSignedOut:
+  message: "未ログイン"
 shellAgentNotSignedIn:
   message: "ログインを確認できません。再ログインするか接続をテストしてください。"
 shellAgentLoginDone:

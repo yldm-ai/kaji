@@ -89,7 +89,7 @@ func AutoPermissionMode(t *testing.T) {
 	}
 	app.WaitFor("id:permission-card", 8*time.Second)
 	app.WaitFor("id:permission-card >> text:npm publish --access public", 3*time.Second)
-	app.WaitFor("id:perm-auto-review-note >> text:Auto review could not run, so this action needs your confirmation.", 3*time.Second)
+	app.WaitFor("id:perm-auto-review-note >> text:Kaji does not know this command, with these options, to be harmless, and auto review could not run. It needs your confirmation.", 3*time.Second)
 	app.WaitFor("id:auto-review-unavailable", 3*time.Second)
 	app.Settle()
 	app.Screenshot("auto-permission-mode/review-unavailable-card")
