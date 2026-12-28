@@ -11,7 +11,9 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/cenkalti/backoff/v5"
 	"github.com/cli/go-gh/v2/pkg/auth"
 	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/google/go-github/v94/github"
@@ -24,6 +26,8 @@ type gitHub struct {
 	owner, repo string
 	// tagCommit is set when the repository has the commits that are built, so that the tags can point to them.
 	tagCommit bool
+	// pause is the wait before a file is sent again that GitHub did not take.
+	pause time.Duration
 }
 
 const gitHubHost = "github.com"
@@ -51,7 +55,7 @@ func newGitHub(c protocol.RolloutGitHubConfig, source string) (*gitHub, error) {
 		return nil, err
 	}
 	same := originErr == nil && strings.EqualFold(origin.Host+"/"+origin.Owner+"/"+origin.Name, repo.Host+"/"+repo.Owner+"/"+repo.Name)
-	return &gitHub{client: client, owner: repo.Owner, repo: repo.Name, tagCommit: same}, nil
+	return &gitHub{client: client, owner: repo.Owner, repo: repo.Name, tagCommit: same, pause: 5 * time.Second}, nil
 }
 
 func (t *gitHub) String() string { return "the GitHub releases of " + t.owner + "/" + t.repo }
@@ -151,7 +155,40 @@ func (t *gitHub) create(ctx context.Context, req github.CreateReleaseRequest, fi
 	return err
 }
 
+// attach uploads one file and tries a second time when GitHub has a fault, as it does now and then. Without that, one bad moment costs the files that are there already.
 func (t *gitHub) attach(ctx context.Context, release int64, path, name string) error {
+	again := false
+	_, err := backoff.Retry(ctx, func() (struct{}, error) {
+		if again {
+			if err := t.detach(ctx, release, name); err != nil {
+				return struct{}{}, err
+			}
+		}
+		again = true
+		err := t.send(ctx, release, path, name)
+		if fault, ok := errors.AsType[*github.ErrorResponse](err); !ok || fault.Response.StatusCode < http.StatusInternalServerError {
+			err = backoff.Permanent(err)
+		}
+		return struct{}{}, err
+	}, backoff.WithBackOff(backoff.NewConstantBackOff(t.pause)), backoff.WithMaxTries(2), backoff.WithMaxElapsedTime(0))
+	return err
+}
+
+// detach removes the unfinished file that a failed upload can leave in a release, because its name is taken as long as it is there.
+func (t *gitHub) detach(ctx context.Context, release int64, name string) error {
+	for a, err := range t.client.Repositories.ListReleaseAssetsIter(ctx, t.owner, t.repo, release, &github.ListOptions{PerPage: 100}) {
+		if err != nil {
+			return err
+		}
+		if a.GetName() == name {
+			_, err := t.client.Repositories.DeleteReleaseAsset(ctx, t.owner, t.repo, a.GetID())
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *gitHub) send(ctx context.Context, release int64, path, name string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
