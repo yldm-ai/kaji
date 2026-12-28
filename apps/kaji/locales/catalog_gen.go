@@ -2261,6 +2261,7 @@ const (
 	textUsageHistoryOutput
 	textUsageHistoryTurns
 	textUsageHistorySpend
+	textUsageHistorySpendUnknown
 	textUsageHistoryModels
 	textUsageHistoryProjects
 	textUsageHistoryYear
@@ -6680,6 +6681,7 @@ var keyOfText = [numTexts]string{
 	"usageHistoryOutput",
 	"usageHistoryTurns",
 	"usageHistorySpend",
+	"usageHistorySpendUnknown",
 	"usageHistoryModels",
 	"usageHistoryProjects",
 	"usageHistoryYear",
@@ -11097,6 +11099,7 @@ Cached input
 Output
 Turns
 Spend
+Spend not known
 Models
 Projects
 1 year
@@ -15514,6 +15517,7 @@ Kaji が管理するローカルサービスが必要です。
 出力
 ターン
 費用
+費用は不明
 モデル
 プロジェクト
 1年
@@ -19931,6 +19935,7 @@ Token
 输出
 轮次
 费用
+费用未知
 模型
 项目
 1 年
@@ -37208,6 +37213,19 @@ func UsageHistorySpend(cx *core.Scope) string { return textFor(cx, textUsageHist
 
 // UsageHistorySpend is the package's UsageHistorySpend in the language of msgs.
 func (msgs Messages) UsageHistorySpend() string { return msgs.text(textUsageHistorySpend) }
+
+// UsageHistorySpendUnknown says "Spend not known"
+// in the language the app shows under cx.
+//
+// Follows a day and its tokens when nobody knows what its turns cost.
+func UsageHistorySpendUnknown(cx *core.Scope) string {
+	return textFor(cx, textUsageHistorySpendUnknown)
+}
+
+// UsageHistorySpendUnknown is the package's UsageHistorySpendUnknown in the language of msgs.
+func (msgs Messages) UsageHistorySpendUnknown() string {
+	return msgs.text(textUsageHistorySpendUnknown)
+}
 
 // UsageHistoryModels says "Models"
 // in the language the app shows under cx.

@@ -271,7 +271,7 @@ var (
 		reflect.TypeOf(protocol.PermissionRule{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.LaterMessage{}).NumField() == 6
 	connectedClientFastEncode    = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
-	usageHistoryFastEncode       = reflect.TypeOf(protocol.UsageHistory{}).NumField() == 2 && reflect.TypeOf(protocol.UsageHistoryRow{}).NumField() == 10
+	usageHistoryFastEncode       = reflect.TypeOf(protocol.UsageHistory{}).NumField() == 2 && reflect.TypeOf(protocol.UsageHistoryRow{}).NumField() == 11
 	remoteDesktopInputFastDecode = reflect.TypeOf(protocol.RemoteDesktopInput{}).NumField() == 13
 	terminalInfoFastEncode       = reflect.TypeOf(protocol.TerminalInfo{}).NumField() == 16 &&
 		reflect.TypeOf(protocol.TerminalActivity{}).NumField() == 3
@@ -1512,6 +1512,9 @@ func appendUsageHistoryJSONFast(dst []byte, h *protocol.UsageHistory) ([]byte, b
 				if dst, ok = appendJSONFloat64(dst, r.CostUSD); !ok {
 					return dst, false
 				}
+			}
+			if r.CostUnknown {
+				dst = append(dst, `,"costUnknown":true`...)
 			}
 			dst = append(dst, '}')
 		}

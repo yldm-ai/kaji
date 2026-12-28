@@ -1305,6 +1305,9 @@ usageHistoryTurns:
   message: "Turns"
 usageHistorySpend:
   message: "Spend"
+usageHistorySpendUnknown:
+  message: "Spend not known"
+  description: 'Follows a day and its tokens when nobody knows what its turns cost.'
 usageHistoryModels:
   message: "Models"
 usageHistoryProjects:

@@ -1264,6 +1264,8 @@ usageHistoryTurns:
   message: "ターン"
 usageHistorySpend:
   message: "費用"
+usageHistorySpendUnknown:
+  message: "費用は不明"
 usageHistoryModels:
   message: "モデル"
 usageHistoryProjects:

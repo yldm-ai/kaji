@@ -164,6 +164,21 @@ func TestKajiLeavesLocalPagesToTheirAddress(t *testing.T) {
 	if got := strings.Join(referers, ""); len(referers) != 5 || got != "" {
 		t.Errorf("a redirect told the address before: %q", referers)
 	}
+	// The same without a proxy, from one host to another.
+	next := make(chan string, 1)
+	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next <- r.Referer()
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "from next door")
+	}))
+	defer second.Close()
+	first := httptest.NewServer(http.RedirectHandler(second.URL+"/", http.StatusFound))
+	defer first.Close()
+	if text, err := direct.fetch(t.Context(), first.URL+"/?token=secret"); err != nil || !strings.Contains(text, "from next door") {
+		t.Errorf("a redirect to another host: %v, %q", err, text)
+	} else if told := <-next; told != "" {
+		t.Errorf("a redirect told the next host the address before: %q", told)
+	}
 	for _, address := range []string{srv.URL + "/page", "http://192.168.1.1/", "http://router.lan/", "http://169.254.169.254/"} {
 		for _, first := range []string{"http://page.invalid/?to=", "http://192.168.1.1/?to=http://page.invalid/?to="} {
 			if _, err := through.fetch(t.Context(), first+address); !errors.Is(err, errKajiLedInside) {
