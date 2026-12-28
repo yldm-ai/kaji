@@ -31,3 +31,15 @@ func (c *Client) RemoteDeviceShot(ctx context.Context, displayID int) (protocol.
 	err := c.Call(ctx, protocol.MsgRemoteDeviceShotReq, protocol.RemoteDeviceShotRequest{DisplayID: displayID}, &out)
 	return out, err
 }
+
+// RemoteWindows lists the windows open on the daemon's machine, the ones that were in front last first.
+func (c *Client) RemoteWindows(ctx context.Context) ([]protocol.RemoteWindow, error) {
+	var out protocol.RemoteWindowList
+	err := c.Call(ctx, protocol.MsgRemoteWindowsReq, nil, &out)
+	return out.Windows, err
+}
+
+// ShowRemoteWindow brings a window of the list to the front.
+func (c *Client) ShowRemoteWindow(ctx context.Context, id string) error {
+	return c.Call(ctx, protocol.MsgRemoteWindowFrontReq, protocol.RemoteWindowFrontRequest{ID: id}, nil)
+}

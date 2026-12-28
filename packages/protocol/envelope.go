@@ -165,6 +165,8 @@ type ServerFeatures struct {
 	RemoteDesktopFit bool `json:"remoteDesktopFit,omitempty"`
 	// RemoteSimulators advertises remote_desktop.simulators.request and remote_desktop.simulator.set.request.
 	RemoteSimulators bool `json:"remoteSimulators,omitempty"`
+	// RemoteWindows advertises remote_desktop.windows.request and remote_desktop.window.front.request.
+	RemoteWindows bool `json:"remoteWindows,omitempty"`
 	// RemoteDeviceButtons advertises remote_desktop.device.press.request and remote_desktop.device.shot.request.
 	RemoteDeviceButtons bool `json:"remoteDeviceButtons,omitempty"`
 	// ProjectIcons advertises project.icon.request.

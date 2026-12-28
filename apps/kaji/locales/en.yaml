@@ -7829,6 +7829,14 @@ remoteSimulatorShutDown:
   message: "Shut down"
 remoteSimulatorForeign:
   message: "Kaji didn't start this one, so something else may be using it."
+remoteOpenWindows:
+  message: "Open windows"
+  description: "Menu in the remote desktop view that brings a window of the computer to the front"
+remoteWindowsNone:
+  message: "No window is open."
+remoteWindowMinimized:
+  message: "minimized"
+  description: "Behind the name of an app: this window of it is minimized"
 remoteDeviceMenu:
   message: "Device"
 remoteDeviceShot:
