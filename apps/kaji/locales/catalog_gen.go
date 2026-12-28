@@ -4359,6 +4359,9 @@ const (
 	textSessionIdCopied
 	textComposerSessionRefArchived
 	textComposerSuggestMentions
+	textComposerMentionAnswer
+	textComposerMentionOwn
+	textSearchChatsMention
 	textComposerSuggestCommands
 	textComposerSuggestSkills
 	textComposerSuggestForge
@@ -8674,6 +8677,9 @@ var keyOfText = [numTexts]string{
 	"sessionIdCopied",
 	"composerSessionRefArchived",
 	"composerSuggestMentions",
+	"composerMentionAnswer",
+	"composerMentionOwn",
+	"searchChatsMention",
 	"composerSuggestCommands",
 	"composerSuggestSkills",
 	"composerSuggestForge",
@@ -12987,6 +12993,9 @@ Copy session link
 Session ID copied
 Archived
 Mentions
+Answer in this conversation
+Your message in this conversation
+Add this message to yours
 Commands and prompts
 Skills
 Issues and pull requests
@@ -17300,6 +17309,9 @@ Ghostty
 セッションIDをコピーしました
 アーカイブ済み
 メンション
+この会話の回答
+この会話のあなたのメッセージ
+このメッセージを入力欄に追加
 コマンドとプロンプト
 スキル
 Issue とプルリクエスト
@@ -21613,6 +21625,9 @@ Ghostty
 已复制会话 ID
 已归档
 提及
+本对话中的回答
+本对话中你的消息
+把这条消息加到输入框
 命令和提示词
 技能
 Issue 和 Pull Request
@@ -73460,6 +73475,27 @@ func ComposerSuggestMentions(cx *core.Scope) string { return textFor(cx, textCom
 
 // ComposerSuggestMentions is the package's ComposerSuggestMentions in the language of msgs.
 func (msgs Messages) ComposerSuggestMentions() string { return msgs.text(textComposerSuggestMentions) }
+
+// ComposerMentionAnswer says "Answer in this conversation"
+// in the language the app shows under cx.
+func ComposerMentionAnswer(cx *core.Scope) string { return textFor(cx, textComposerMentionAnswer) }
+
+// ComposerMentionAnswer is the package's ComposerMentionAnswer in the language of msgs.
+func (msgs Messages) ComposerMentionAnswer() string { return msgs.text(textComposerMentionAnswer) }
+
+// ComposerMentionOwn says "Your message in this conversation"
+// in the language the app shows under cx.
+func ComposerMentionOwn(cx *core.Scope) string { return textFor(cx, textComposerMentionOwn) }
+
+// ComposerMentionOwn is the package's ComposerMentionOwn in the language of msgs.
+func (msgs Messages) ComposerMentionOwn() string { return msgs.text(textComposerMentionOwn) }
+
+// SearchChatsMention says "Add this message to yours"
+// in the language the app shows under cx.
+func SearchChatsMention(cx *core.Scope) string { return textFor(cx, textSearchChatsMention) }
+
+// SearchChatsMention is the package's SearchChatsMention in the language of msgs.
+func (msgs Messages) SearchChatsMention() string { return msgs.text(textSearchChatsMention) }
 
 // ComposerSuggestCommands says "Commands and prompts"
 // in the language the app shows under cx.

@@ -6594,6 +6594,12 @@ composerSessionRefArchived:
 
 composerSuggestMentions:
   message: Mentions
+composerMentionAnswer:
+  message: "Answer in this conversation"
+composerMentionOwn:
+  message: "Your message in this conversation"
+searchChatsMention:
+  message: "Add this message to yours"
 
 composerSuggestCommands:
   message: Commands and prompts

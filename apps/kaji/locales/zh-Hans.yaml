@@ -6419,6 +6419,12 @@ composerSessionRefArchived:
 
 composerSuggestMentions:
   message: 提及
+composerMentionAnswer:
+  message: "本对话中的回答"
+composerMentionOwn:
+  message: "本对话中你的消息"
+searchChatsMention:
+  message: "把这条消息加到输入框"
 
 composerSuggestCommands:
   message: 命令和提示词
