@@ -54,7 +54,7 @@ func SwarmTalk(cx *core.Scope, app *state.AppState, sw func() protocol.SwarmInfo
 		core.EachFunc(func() []protocol.SwarmMessage {
 			all := sw().Messages
 			return all[max(0, len(all)-swarmTalkShown):]
-		}, func(m protocol.SwarmMessage) int64 { return m.ID }, func(a, b protocol.SwarmMessage) bool { return a.ID == b.ID }, func(cx *core.Scope, m func() protocol.SwarmMessage, _ func() int) core.Node {
+		}, func(m protocol.SwarmMessage) int64 { return m.ID }, equalSwarmMessage, func(cx *core.Scope, m func() protocol.SwarmMessage, _ func() int) core.Node {
 			return core.View{TestID: "swarm-message", Style: core.Style{Gap: 2}, Children: []core.Node{
 				core.Text{ContentFunc: func() string { return SwarmMessageRoute(cx, m()) }, MaxLines: 1, Style: core.Style{FontSize: 11}, StyleFunc: theme.Colored(colors.Muted)},
 				core.Text{ContentFunc: func() string { return m().Text }, MaxLines: 6, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(colors.Text)},

@@ -213,17 +213,8 @@ func equalControlEmployee(a, b ControlEmployee) bool {
 			return false
 		}
 	}
-	for i := range a.Permissions {
-		if a.Permissions[i].ID != b.Permissions[i].ID || a.Permissions[i].Title != b.Permissions[i].Title || a.Permissions[i].ToolName != b.Permissions[i].ToolName || a.Permissions[i].Command != b.Permissions[i].Command {
-			return false
-		}
-	}
-	for i := range a.Questions {
-		if a.Questions[i].ID != b.Questions[i].ID || a.Questions[i].Title != b.Questions[i].Title || len(a.Questions[i].Questions) != len(b.Questions[i].Questions) {
-			return false
-		}
-	}
-	return true
+	// Few people wait for an answer at once, and what they ask has many parts.
+	return (len(a.Permissions) == 0 || reflect.DeepEqual(a.Permissions, b.Permissions)) && (len(a.Questions) == 0 || reflect.DeepEqual(a.Questions, b.Questions))
 }
 
 func equalControlEmployees(a, b []ControlEmployee) bool {
