@@ -44,6 +44,12 @@ type Passage struct {
 	cancel       context.CancelFunc
 }
 
+// thoughtItem is where the items begin that are a thought of the model and not a reply.
+const thoughtItem = "thought:"
+
+// ThoughtItem is the item under which the translation of a thought is kept. key names the thought within its session.
+func ThoughtItem(key string) string { return thoughtItem + key }
+
 // translation is what is known of one reply in one language.
 type translation struct {
 	// source and language are what was asked for. The translation of another text, or in another language, is as good as none.
@@ -186,6 +192,10 @@ func (t *TranslationsState) ask(sessionID, itemID, source string, automatic bool
 	if old := t.replies.GetUntracked()[key]; old.cancel != nil {
 		old.cancel()
 	}
+	failed, nothing := locales.TranslateFailed, locales.TranslateNothing
+	if strings.HasPrefix(itemID, thoughtItem) {
+		failed, nothing = locales.TranslatePassageFailed, locales.TranslatePassageNothing
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), translateTimeout)
 	t.seq++
 	asked := translation{source: source, language: t.Language(), asked: t.seq, cancel: cancel, quiet: automatic}
@@ -212,12 +222,12 @@ func (t *TranslationsState) ask(sessionID, itemID, source string, automatic bool
 				t.drop(key)
 				if !errors.Is(err, context.Canceled) && !(automatic && err.Error() == t.failure) {
 					t.failure = err.Error()
-					t.app.NotifyError(locales.TranslateFailed(t.app.Scope, err.Error()))
+					t.app.NotifyError(failed(t.app.Scope, err.Error()))
 				}
 			case strings.TrimSpace(text) == strings.TrimSpace(source):
 				t.drop(key)
 				if !automatic {
-					t.app.NotifyInfo(locales.TranslateNothing(t.app.Scope))
+					t.app.NotifyInfo(nothing(t.app.Scope))
 				}
 			default:
 				t.failure = ""
