@@ -217,6 +217,8 @@ func runFakeCodexCatalogServer() {
 				{"name": "Code", "mode": "code"},
 				{"name": "Plan", "mode": "plan", "developer_instructions": "plan only"},
 			}})
+		case "account/read":
+			reply(map[string]any{"account": nil, "requiresOpenaiAuth": os.Getenv("KAJI_FAKE_CODEX_OWN_PROVIDER") == ""})
 		case "account/rateLimits/read":
 			own := map[string]any{"limitId": "codex", "planType": "pro", "primary": map[string]any{"usedPercent": 12, "windowDurationMins": 300, "resetsAt": 4102444800}, "credits": map[string]any{"balance": "7.5"}}
 			model := map[string]any{"limitId": "codex_spark", "limitName": "Spark", "primary": map[string]any{"usedPercent": 99, "windowDurationMins": 300}}

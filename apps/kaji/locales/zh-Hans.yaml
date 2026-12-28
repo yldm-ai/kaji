@@ -9515,6 +9515,8 @@ agentSetUp:
   message: "设置智能体"
 agentSignedOut:
   message: "{agent} 尚未登录。"
+providerSignedOut:
+  message: "未登录"
 shellAgentNotSignedIn:
   message: "未能确认登录状态。请重新登录或测试连接。"
 shellAgentLoginDone:

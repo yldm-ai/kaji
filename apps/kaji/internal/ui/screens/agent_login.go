@@ -71,7 +71,7 @@ func AgentLogin(cx *core.Scope, app *state.AppState, p protocol.ProviderSnapshot
 				case state.SignInUnknown:
 					info.Set(locales.ShellAgentNotSignedIn(cx))
 				case state.SignedIn:
-					if agent == "codex" || p.Provider == protocol.EveryAPICodexProviderID {
+					if agent == "codex" || p.Provider == protocol.EveryAPICodexProviderID || p.SignedOut {
 						refresh()
 					}
 				}

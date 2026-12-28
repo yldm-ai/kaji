@@ -96,6 +96,9 @@ func ProviderStatusText(cx *core.Scope, p protocol.ProviderSnapshotEntry) string
 	case protocol.ProviderStatusError:
 		return locales.UsageStatusError(cx)
 	}
+	if p.SignedOut {
+		return locales.ProviderSignedOut(cx)
+	}
 	if p.NeedsNoProgram() {
 		return locales.SettingsProviderNotSetUp(cx)
 	}
