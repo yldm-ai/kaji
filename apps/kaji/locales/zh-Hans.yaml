@@ -6820,6 +6820,8 @@ botsChatEdit:
   message: 编辑
 botsChatPrompt:
   message: 此聊天的指令
+botsConnectorPrompt:
+  message: 对由此传入内容的指令
 botsMayDecide:
   message: 可在聊天中批准
 botsMayDecideForwarded:

@@ -10,12 +10,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// groupChatLabel is the group of a chat service that a session answers, as the address of the chat. Workers that it starts have it too. Only the daemon sets it.
+// groupChatLabel is the group of a chat service that a session answers, as the address of the chat, or the inbound connector whose event it takes up. Workers that it starts have it too. Only the daemon sets it.
 const groupChatLabel = "kaji.bot_group_chat"
 
-var errOutsideGroup = errors.New("this work was asked for in a group, whose bot may work only in the project that its owner set for that chat, or in the bot's own folder when none is set; the owner can choose another project under Connectors")
+var errOutsideGroup = errors.New("this work was asked for in a group or came through a connector, where the bot may work only in the project that its owner set for it, or in the bot's own folder when none is set; the owner can choose another project under Connectors")
 
-// GroupChat is the address of the group that a session works for, empty when it works for nobody in a group.
+// GroupChat is the address of the group, or the inbound connector, that a session works for, empty when it works for neither.
 func GroupChat(a protocol.SessionSnapshot) string { return a.Labels[groupChatLabel] }
 
 // InFolder reports whether path is dir or something in it, after following the links of both. A path that is not there is not in it.

@@ -880,11 +880,11 @@ func (s *Service) UndoMemory(idOrHandle string) (protocol.BotMemorySnapshot, err
 
 // Chat sends a prompt to a bot, reusing its home session or starting a fresh chat with Soul + Memory injected.
 func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protocol.BotChatResponse, error) {
-	return s.chat(ctx, req, nil)
+	return s.chat(ctx, req, nil, "")
 }
 
-// chat is Chat, and with outside for a message of a chat service, whose conversation goes on in one session.
-func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside *outsideMessage) (protocol.BotChatResponse, error) {
+// chat is Chat, and with outside for a message of a chat service, whose conversation goes on in one session. from is the connector through which somebody else than the owner asks, which holds the work to its project as a group does.
+func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside *outsideMessage, from string) (protocol.BotChatResponse, error) {
 	if !s.botsEnabled() {
 		return protocol.BotChatResponse{}, errors.New("bots are currently disabled in Settings -> Bots")
 	}
@@ -910,6 +910,11 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 			return protocol.BotChatResponse{}, err
 		}
 		sysPrompt += "\n\n" + chatFilesPrompt(outside.service, setup.folder()) + setup.instructions()
+	} else if from != "" {
+		if setup, err = s.chatSetup(from, b); err != nil {
+			return protocol.BotChatResponse{}, err
+		}
+		sysPrompt += setup.instructions()
 	}
 	// What somebody outside asks, or an event sends, is work that the bot takes up without the user.
 	automation := req.Automation
@@ -989,6 +994,10 @@ func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside
 		}
 		if automation != protocol.AutomationByHand {
 			labels[protocol.LabelAutomation] = automation
+		}
+		if from != "" {
+			labels[groupChatLabel] = from
+			setup.label(labels)
 		}
 		firstPrompt := turnPrompt
 		if outside != nil {
@@ -2122,7 +2131,15 @@ func (s *Service) ListConnectors(idOrHandle string) ([]protocol.BotConnector, er
 		return nil, err
 	}
 	conns, err := s.deps.Store.ListBotConnectors(b.ID)
-	return s.withChatState(conns), err
+	if err != nil {
+		return nil, err
+	}
+	for i := range conns {
+		if err := s.withProject(&conns[i]); err != nil {
+			return nil, err
+		}
+	}
+	return s.withChatState(conns), nil
 }
 
 func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConnector, error) {
@@ -2132,6 +2149,8 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 	}
 	conn.BotID = b.ID
 	conn.Problem, conn.Refused, conn.OpenURL = "", nil, ""
+	// Whoever may edit a connector may not let outsiders into a project.
+	conn.ProjectID, conn.Prompt = "", ""
 	if conn.ID == "" {
 		conn.ID = "conn-" + uuid.NewString()[:8]
 	}
@@ -2185,6 +2204,9 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 	if err == nil && conn.Kind.ChatService() {
 		s.syncChats()
 	}
+	if err == nil {
+		err = s.withProject(&saved)
+	}
 	return saved, err
 }
 
@@ -2207,6 +2229,9 @@ func (s *Service) RotateConnectorKey(connectorID string) (protocol.BotConnectorR
 	conn.SigningEnabled = true
 	conn.WebhookURL = s.webhookURL(conn.BotID, conn.ID)
 	saved, err := s.deps.Store.SaveBotConnector(conn, secret)
+	if err == nil {
+		err = s.withProject(&saved)
+	}
 	if err != nil {
 		return protocol.BotConnectorRotateKeyResponse{}, err
 	}
@@ -2245,12 +2270,12 @@ func (s *Service) HandleWebhook(ctx context.Context, botID, connectorID, signatu
 	if err := s.VerifyWebhook(botID, connectorID, signatureHeader, body); err != nil {
 		return protocol.BotChatResponse{}, err
 	}
-	return s.Chat(ctx, protocol.BotChatRequest{
+	return s.chat(ctx, protocol.BotChatRequest{
 		BotID:          botID,
 		Prompt:         string(body),
 		Source:         "webhook:" + connectorID,
 		UntrustedInput: true,
-	})
+	}, nil, connectorID)
 }
 
 // --- Safe Import from Another Bot App / Folder ---

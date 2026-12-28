@@ -205,6 +205,15 @@ func (k BotConnectorKind) ChatService() bool {
 	return k == BotConnectorTelegram || k == BotConnectorDiscord || k == BotConnectorPlugin || k.NeedsApp()
 }
 
+// Inbound reports whether k gives a bot what another service sends to its address.
+func (k BotConnectorKind) Inbound() bool {
+	switch k {
+	case BotConnectorWebhook, BotConnectorGitHub, BotConnectorSlack, BotConnectorLinear:
+		return true
+	}
+	return false
+}
+
 // NeedsApp reports whether the bot belongs to an app, which has an ID and a secret instead of one token.
 func (k BotConnectorKind) NeedsApp() bool {
 	return k == BotConnectorFeishu || k == BotConnectorLark || k == BotConnectorDingTalk
@@ -794,6 +803,9 @@ type BotConnector struct {
 	Refused []BotConnectorCaller `json:"refused,omitempty"`
 	// OpenURL is the page of a chat service from which one writes to the bot or adds it to a server.
 	OpenURL string `json:"openUrl,omitempty"`
+	// ProjectID and Prompt are what BotChat has under these names, for everything that comes in through a connector whose kind is Inbound. They are set with BotChatSetRequest and the connector's ID as the address, and ignored on upsert.
+	ProjectID string `json:"projectId,omitempty"`
+	Prompt    string `json:"prompt,omitempty"`
 }
 
 const (
@@ -840,6 +852,7 @@ const MaxBotChatPrompt = 8000
 
 // BotChatSetRequest replaces what the owner set for a chat. The daemon answers with the BotChat. It needs a daemon with ServerFeatures.BotChatSettings.
 type BotChatSetRequest struct {
+	// Address is that of a chat, or with ServerFeatures.BotConnectorProject the ID of an inbound connector.
 	Address   string `json:"address"`
 	ProjectID string `json:"projectId,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`

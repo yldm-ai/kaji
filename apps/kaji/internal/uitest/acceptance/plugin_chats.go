@@ -170,4 +170,25 @@ func PluginChats(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("plugin-chats/removed")
+
+	// What GitHub sends has a project too, beside the connector.
+	conn, err := cl.UpsertBotConnector(ctx, protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorGitHub, Enabled: true, ChannelOrRepo: "acme/shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Press("id:bot-tab-memory")
+	app.Press("id:bot-tab-access")
+	app.WaitFor("id:bot-chat-edit-"+conn.ID, 10*time.Second)
+	app.Press("id:bot-chat-edit-" + conn.ID)
+	app.WaitFor("id:bot-chat-prompt-"+conn.ID, 5*time.Second)
+	pickSelectOption(t, app, "bot-chat-project-"+conn.ID, "Shop")
+	app.Settle()
+	app.Screenshot("plugin-chats/connector-project")
+	app.Press("id:bot-chat-save-" + conn.ID)
+	app.WaitForGone("id:bot-chat-prompt-"+conn.ID, 5*time.Second)
+	app.WaitFor("id:bot-chat-"+conn.ID+" >> text:acme/shop · Shop", 5*time.Second)
+	conns, err = cl.ListBotConnectors(ctx, b.ID)
+	if err != nil || !slices.ContainsFunc(conns, func(c protocol.BotConnector) bool { return c.ID == conn.ID && c.ProjectID == project.ID }) {
+		t.Fatalf("the connector has no project: %+v, %v", conns, err)
+	}
 }

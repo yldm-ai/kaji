@@ -71,9 +71,9 @@ func newBotChatsCmd() *cobra.Command {
 func newBotChatSetCmd() *cobra.Command {
 	var project, prompt string
 	c := &cobra.Command{
-		Use:   "chat-set <chat>",
+		Use:   "chat-set <chat-or-connector>",
 		Short: "Tie a chat to a project, or give its bot instructions for this chat only (see kaji bot chats)",
-		Long:  "Tie a chat to a project, or give its bot instructions for this chat only. The bot then answers there in the folder of the project. What is not given stays as it is, and an empty value removes it. The next message in the chat begins a new conversation.",
+		Long:  "Tie a chat to a project, or give its bot instructions for this chat only. The bot then answers there in the folder of the project. For Slack, GitHub, Linear and webhooks give the ID of the connector, which kaji bot connector ls shows. What is not given stays as it is, and an empty value removes it. The next message in the chat begins a new conversation.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("project") && !cmd.Flags().Changed("prompt") {
@@ -87,6 +87,11 @@ func newBotChatSetCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				inbound, err := inboundConnectors(ctx, cl)
+				if err != nil {
+					return err
+				}
+				list = append(list, inbound...)
 				i := slices.IndexFunc(list, func(c protocol.BotChat) bool { return c.Address == args[0] })
 				if i < 0 {
 					return fmt.Errorf("chat not found: %s", args[0])
@@ -112,6 +117,30 @@ func newBotChatSetCmd() *cobra.Command {
 	c.Flags().StringVar(&project, "project", "", "Project ID, name or path")
 	c.Flags().StringVar(&prompt, "prompt", "", "Instructions for this chat")
 	return c
+}
+
+// inboundConnectors are the connectors that have the settings of a chat, as chats. An older daemon has none.
+func inboundConnectors(ctx context.Context, cl *client.Client) ([]protocol.BotChat, error) {
+	if !cl.ServerInfo().Features.BotConnectorProject {
+		return nil, nil
+	}
+	bots, err := cl.ListBots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []protocol.BotChat
+	for _, b := range bots {
+		conns, err := cl.ListBotConnectors(ctx, b.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range conns {
+			if c.Kind.Inbound() {
+				out = append(out, protocol.BotChat{Address: c.ID, ProjectID: c.ProjectID, Prompt: c.Prompt})
+			}
+		}
+	}
+	return out, nil
 }
 
 func chatProjectID(ctx context.Context, cl *client.Client, name string) (string, error) {

@@ -46,12 +46,7 @@ type ConnectorDeliveryResult struct {
 }
 
 func connectorUsesInboundWebhook(kind protocol.BotConnectorKind) bool {
-	switch kind {
-	case protocol.BotConnectorWebhook, protocol.BotConnectorGitHub, protocol.BotConnectorSlack, protocol.BotConnectorLinear:
-		return true
-	default:
-		return false
-	}
+	return kind.Inbound()
 }
 
 // VerifyConnectorDelivery validates connector existence, enabled state, and platform-native
@@ -91,12 +86,12 @@ func (s *Service) HandleConnectorDelivery(ctx context.Context, botID, connectorI
 	case protocol.BotConnectorLinear:
 		return s.handleLinearDelivery(ctx, conn, headers, body)
 	default:
-		res, err := s.Chat(ctx, protocol.BotChatRequest{
+		res, err := s.chat(ctx, protocol.BotChatRequest{
 			BotID:          botID,
 			Prompt:         string(body),
 			Source:         "webhook:" + connectorID,
 			UntrustedInput: true,
-		})
+		}, nil, conn.ID)
 		if err != nil {
 			return ConnectorDeliveryResult{}, err
 		}
@@ -148,14 +143,16 @@ func (s *Service) handleSlackDelivery(ctx context.Context, conn protocol.BotConn
 		Challenge string `json:"challenge"`
 		TeamID    string `json:"team_id"`
 		Event     struct {
-			Type     string `json:"type"`
-			SubType  string `json:"subtype"`
-			BotID    string `json:"bot_id"`
-			User     string `json:"user"`
-			Channel  string `json:"channel"`
-			Text     string `json:"text"`
-			TS       string `json:"ts"`
-			ThreadTS string `json:"thread_ts"`
+			Type    string `json:"type"`
+			SubType string `json:"subtype"`
+			BotID   string `json:"bot_id"`
+			User    string `json:"user"`
+			Channel string `json:"channel"`
+			// ChannelType is "im" for a person alone with the app.
+			ChannelType string `json:"channel_type"`
+			Text        string `json:"text"`
+			TS          string `json:"ts"`
+			ThreadTS    string `json:"thread_ts"`
 		} `json:"event"`
 	}
 	if err := json.Unmarshal(body, &env); err != nil {
@@ -209,13 +206,17 @@ func (s *Service) handleSlackDelivery(ctx context.Context, conn protocol.BotConn
 		caller,
 		strings.TrimSpace(env.Event.Text),
 	)
-	res, err := s.Chat(ctx, protocol.BotChatRequest{
+	from := conn.ID
+	if env.Event.ChannelType == "im" {
+		from = ""
+	}
+	res, err := s.chat(ctx, protocol.BotChatRequest{
 		BotID:          conn.BotID,
 		Prompt:         prompt,
 		Source:         "slack:" + firstNonEmpty(env.Event.Channel, conn.ID),
 		AskedBy:        caller,
 		UntrustedInput: true,
-	})
+	}, nil, from)
 	if err != nil {
 		if delivery != "" {
 			// Slack's retry must not be taken for a duplicate of a message the bot never got.
@@ -407,7 +408,7 @@ func (s *Service) chatOnce(ctx context.Context, conn protocol.BotConnector, id s
 			return ConnectorDeliveryResult{Ignored: true, Reason: "event was already delivered"}, nil
 		}
 	}
-	res, err := s.Chat(ctx, req)
+	res, err := s.chat(ctx, req, nil, conn.ID)
 	if err != nil {
 		release(claims)
 		return ConnectorDeliveryResult{}, err

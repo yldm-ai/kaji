@@ -135,7 +135,29 @@ func ignoreChatFiles(project *os.Root) error {
 	return errors.Join(err, f.Close())
 }
 
-// SetChat replaces the project and the instructions of a chat. Its conversation begins anew with the next message.
+// chatToSet is the chat at address, or an inbound connector, which has settings and no chat to write to.
+func (s *Service) chatToSet(address string) (store.BotChat, error) {
+	conn, _, ok, err := s.deps.Store.GetBotConnector(address)
+	if err != nil {
+		return store.BotChat{}, err
+	}
+	if ok && conn.Kind.Inbound() {
+		return store.BotChat{Address: conn.ID, ConnectorID: conn.ID, Place: cmp.Or(conn.ChannelOrRepo, string(conn.Kind))}, nil
+	}
+	return s.chatToWrite(address)
+}
+
+// withProject adds what the owner set for an inbound connector.
+func (s *Service) withProject(conn *protocol.BotConnector) error {
+	if !conn.Kind.Inbound() {
+		return nil
+	}
+	c, _, err := s.deps.Store.GetBotChat(conn.ID)
+	conn.ProjectID, conn.Prompt = c.ProjectID, c.Prompt
+	return err
+}
+
+// SetChat replaces the project and the instructions of a chat or of an inbound connector. Its conversation begins anew with the next message.
 func (s *Service) SetChat(req protocol.BotChatSetRequest) (protocol.BotChat, error) {
 	prompt := strings.TrimSpace(req.Prompt)
 	if utf8.RuneCountInString(prompt) > protocol.MaxBotChatPrompt {
@@ -153,7 +175,7 @@ func (s *Service) SetChat(req protocol.BotChatSetRequest) (protocol.BotChat, err
 			return protocol.BotChat{}, fmt.Errorf("the folder of %s is not there", cmp.Or(p.Name, p.ID))
 		}
 	}
-	c, err := s.chatToWrite(req.Address)
+	c, err := s.chatToSet(req.Address)
 	if err != nil {
 		return protocol.BotChat{}, err
 	}

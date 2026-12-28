@@ -529,6 +529,8 @@ func EqualBotConnector(a, b protocol.BotConnector) bool {
 		a.Problem == b.Problem &&
 		slices.Equal(a.Refused, b.Refused) &&
 		a.OpenURL == b.OpenURL &&
+		a.ProjectID == b.ProjectID &&
+		a.Prompt == b.Prompt &&
 		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
 

@@ -205,6 +205,8 @@ type ServerFeatures struct {
 	BotChats bool `json:"botChats,omitempty"`
 	// BotChatSettings advertises bot.chat.set.request.
 	BotChatSettings bool `json:"botChatSettings,omitempty"`
+	// BotConnectorProject says that BotChatSetRequest also takes the ID of an inbound connector.
+	BotConnectorProject bool `json:"botConnectorProject,omitempty"`
 	// SpeechKey advertises speech.key.set.request and speech.voices.request.
 	SpeechKey bool `json:"speechKey,omitempty"`
 	// SessionBrief advertises session.brief.request.

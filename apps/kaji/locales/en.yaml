@@ -7024,6 +7024,9 @@ botsChatEdit:
 botsChatPrompt:
   message: Instructions for this chat
   description: "Placeholder of the field with what the owner tells the bot for one chat only."
+botsConnectorPrompt:
+  message: Instructions for what comes in here
+  description: "Placeholder of the field with what the owner tells the bot for everything that one connector (Slack, GitHub, Linear, webhook) sends to it."
 botsMayDecide:
   message: Can approve in chats
   description: "Switch beside a person under Who can ask: they may answer approvals and questions of the bot in its chat."

@@ -4598,6 +4598,7 @@ const (
 	textBotsWhoCanAskAdd
 	textBotsChatEdit
 	textBotsChatPrompt
+	textBotsConnectorPrompt
 	textBotsMayDecide
 	textBotsKeepOnlyMe
 	textBotsGroupMembers
@@ -9043,6 +9044,7 @@ var keyOfText = [numTexts]string{
 	"botsWhoCanAskAdd",
 	"botsChatEdit",
 	"botsChatPrompt",
+	"botsConnectorPrompt",
 	"botsMayDecide",
 	"botsKeepOnlyMe",
 	"botsGroupMembers",
@@ -13486,6 +13488,7 @@ Only you can ask this bot.
 Allow requester
 Edit
 Instructions for this chat
+Instructions for what comes in here
 Can approve in chats
 Keep only me
 Members
@@ -17929,6 +17932,7 @@ Soul (SOUL.md)
 許可を追加
 編集
 このチャットへの指示
+ここから届くものへの指示
 チャットで承認できる
 自分のみに制限
 メンバー
@@ -22372,6 +22376,7 @@ Issue 和 Pull Request
 允许访问
 编辑
 此聊天的指令
+对由此传入内容的指令
 可在聊天中批准
 仅限本人
 成员
@@ -77419,6 +77424,15 @@ func BotsChatPrompt(cx *core.Scope) string { return textFor(cx, textBotsChatProm
 
 // BotsChatPrompt is the package's BotsChatPrompt in the language of msgs.
 func (msgs Messages) BotsChatPrompt() string { return msgs.text(textBotsChatPrompt) }
+
+// BotsConnectorPrompt says "Instructions for what comes in here"
+// in the language the app shows under cx.
+//
+// Placeholder of the field with what the owner tells the bot for everything that one connector (Slack, GitHub, Linear, webhook) sends to it.
+func BotsConnectorPrompt(cx *core.Scope) string { return textFor(cx, textBotsConnectorPrompt) }
+
+// BotsConnectorPrompt is the package's BotsConnectorPrompt in the language of msgs.
+func (msgs Messages) BotsConnectorPrompt() string { return msgs.text(textBotsConnectorPrompt) }
 
 // BotsMayDecide says "Can approve in chats"
 // in the language the app shows under cx.
