@@ -3279,8 +3279,6 @@ secretsNamePlaceholder:
   message: SECRET_NAME
 secretsValuePlaceholder:
   message: Value
-secretsShowValue:
-  message: Show value while typing
 secretsNameHint:
   message: Upper-case letters, digits and underscores
 secretsTooShort:
@@ -5537,10 +5535,10 @@ hostDaemonPort:
   message: "Daemon port"
 hostDaemonPassword:
   message: "Daemon password"
-hostShowPassword:
-  message: "Show password"
-hostHidePassword:
-  message: "Hide password"
+fieldShowText:
+  message: "Show text"
+fieldHideText:
+  message: "Hide text"
 hostSSHConfigHost:
   message: "SSH config host"
 hostSSHAdvanced:

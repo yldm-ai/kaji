@@ -295,3 +295,41 @@ func TestSkyportArtwork(t *testing.T) {
 		}
 	}
 }
+
+// A secret can be read while it is typed, and the next one is masked again.
+func TestMaskedInputHasAnEye(t *testing.T) {
+	var value *core.Signal[string]
+	saved := 0
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		value = core.NewSignal(cx, "")
+		return core.View{Style: core.Style{Width: core.Pt(300), Gap: 8}, Children: []core.Node{
+			Input{TestID: "secret", Masked: true, Value: value.Get, OnChange: value.Set, Style: core.Style{Width: core.Pt(240)}},
+			Input{TestID: "plain", Value: value.Get, OnChange: value.Set},
+			Input{TestID: "on-leave", Masked: true, Value: value.Get, OnChange: value.Set, OnBlur: func() { saved++ }},
+		}}
+	})
+	masked := func() bool { return app.Find("id:secret").Input.Masked }
+	app.Type("id:secret", "harbor")
+	if !masked() || app.Exists("id:plain-eye") || app.Exists("id:on-leave-eye") {
+		t.Fatal("a field shows its secret by itself, or an eye stands at a field that takes none")
+	}
+	field, eye := app.Find("id:secret").Frame, app.Find("id:secret-eye").Frame
+	if field.Size.Width != 240 || eye.Origin.X < field.Origin.X || eye.Origin.X+eye.Size.Width > field.Origin.X+field.Size.Width {
+		t.Fatalf("the eye at %v is not inside the field at %v", eye, field)
+	}
+	app.Press("id:secret-eye")
+	if masked() || app.Find("id:secret").Text != "harbor" {
+		t.Fatal("the eye did not show what was typed")
+	}
+	app.Press("id:secret-eye")
+	if !masked() {
+		t.Fatal("the eye did not hide it again")
+	}
+	app.Press("id:secret-eye")
+	app.Post(func() { value.Set("") })
+	app.Settle()
+	app.Type("id:secret", "lagoon")
+	if !masked() {
+		t.Fatal("the next secret is shown by the eye pressed for the last one")
+	}
+}

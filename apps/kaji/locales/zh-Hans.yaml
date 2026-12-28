@@ -3201,8 +3201,6 @@ secretsNamePlaceholder:
   message: SECRET_NAME
 secretsValuePlaceholder:
   message: 值
-secretsShowValue:
-  message: 输入时显示值
 secretsNameHint:
   message: 仅限大写字母、数字和下划线
 secretsTooShort:
@@ -5393,10 +5391,10 @@ hostDaemonPort:
   message: "守护进程端口"
 hostDaemonPassword:
   message: "守护进程密码"
-hostShowPassword:
-  message: "显示密码"
-hostHidePassword:
-  message: "隐藏密码"
+fieldShowText:
+  message: "显示内容"
+fieldHideText:
+  message: "隐藏内容"
 hostSSHConfigHost:
   message: "SSH 配置主机"
 hostSSHAdvanced:

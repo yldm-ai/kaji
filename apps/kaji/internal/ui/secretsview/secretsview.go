@@ -40,7 +40,6 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	editing := core.NewSignal(cx, (*draft)(nil))
 	name := core.NewSignal(cx, "")
 	value := core.NewSignal(cx, "")
-	reveal := core.NewSignal(cx, false)
 
 	scopeID := func() string {
 		if opts.ScopeID == nil {
@@ -52,7 +51,6 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 		editing.Set(nil)
 		name.Set("")
 		value.Set("")
-		reveal.Set(false)
 	}
 	// place is the computer and scope the section shows. A secret typed for one of them, and an answer about it, does not belong to the next.
 	place := ""
@@ -97,7 +95,6 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	open := func(d draft) {
 		name.Set(d.name)
 		value.Set("")
-		reveal.Set(false)
 		editing.Set(&d)
 	}
 	save := func() {
@@ -199,7 +196,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 			core.Show{
 				When: func() bool { return editing.Get() != nil },
 				Then: func(cx *core.Scope) core.Node {
-					return form(cx, opts.TestID, editing, name, value, reveal, save, closeForm)
+					return form(cx, opts.TestID, editing, name, value, save, closeForm)
 				},
 				Else: func(cx *core.Scope) core.Node {
 					return core.Show{
@@ -220,23 +217,9 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 }
 
 // form is the add or replace form: the name (fixed when replacing), the value masked unless shown while typing, and a hint while either is not acceptable.
-func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, value *core.Signal[string], reveal *core.Signal[bool], save, cancel func()) core.Node {
+func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, value *core.Signal[string], save, cancel func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	replacing := core.NewMemo(cx, func() bool { d := editing.Get(); return d != nil && d.replace }).Get
-	valueInput := func(masked bool) core.Node {
-		return motion.Input{
-			TestID:          testID + "-value",
-			Value:           value.Get,
-			OnChange:        value.Set,
-			OnSubmit:        func(string) { save() },
-			Masked:          masked,
-			AutoFocus:       replacing(),
-			NoAutoCorrect:   true,
-			AutoCapitalize:  core.AutoCapitalizeNone,
-			PlaceholderFunc: func() string { return locales.SecretsValuePlaceholder(cx) },
-			LabelFunc:       func() string { return locales.SecretsValuePlaceholder(cx) },
-		}
-	}
 	hint := core.NewMemo(cx, func() string {
 		n, v := name.Get(), value.Get()
 		switch {
@@ -284,24 +267,25 @@ func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, val
 					core.View{
 						Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 						Children: []core.Node{
-							core.Show{
-								When: reveal.Get,
-								Then: func(cx *core.Scope) core.Node { return valueInput(false) },
-								Else: func(cx *core.Scope) core.Node { return valueInput(true) },
+							motion.Input{
+								TestID:          testID + "-value",
+								Value:           value.Get,
+								OnChange:        value.Set,
+								OnSubmit:        func(string) { save() },
+								Masked:          true,
+								AutoFocus:       replacing(),
+								NoAutoCorrect:   true,
+								AutoCapitalize:  core.AutoCapitalizeNone,
+								PlaceholderFunc: func() string { return locales.SecretsValuePlaceholder(cx) },
+								LabelFunc:       func() string { return locales.SecretsValuePlaceholder(cx) },
 							},
 						},
 					},
 				},
 			},
 			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8},
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Wrap: core.Wrap, Gap: 8},
 				Children: []core.Node{
-					motion.Checkbox{
-						TestID:   testID + "-reveal",
-						TextFunc: func() string { return locales.SecretsShowValue(cx) },
-						Checked:  reveal.Get,
-						OnChange: reveal.Set,
-					},
 					core.View{
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{

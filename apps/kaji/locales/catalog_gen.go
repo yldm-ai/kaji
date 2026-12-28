@@ -3139,7 +3139,6 @@ const (
 	textSecretsReplace
 	textSecretsNamePlaceholder
 	textSecretsValuePlaceholder
-	textSecretsShowValue
 	textSecretsNameHint
 	textSecretsShortWarning
 	textSecretsScopeDaemon
@@ -4033,8 +4032,8 @@ const (
 	textHostSSHPort
 	textHostDaemonPort
 	textHostDaemonPassword
-	textHostShowPassword
-	textHostHidePassword
+	textFieldShowText
+	textFieldHideText
 	textHostSSHConfigHost
 	textHostSSHAdvanced
 	textHostSSHPasswordRefused
@@ -7598,7 +7597,6 @@ var keyOfText = [numTexts]string{
 	"secretsReplace",
 	"secretsNamePlaceholder",
 	"secretsValuePlaceholder",
-	"secretsShowValue",
 	"secretsNameHint",
 	"secretsShortWarning",
 	"secretsScopeDaemon",
@@ -8492,8 +8490,8 @@ var keyOfText = [numTexts]string{
 	"hostSSHPort",
 	"hostDaemonPort",
 	"hostDaemonPassword",
-	"hostShowPassword",
-	"hostHidePassword",
+	"fieldShowText",
+	"fieldHideText",
 	"hostSSHConfigHost",
 	"hostSSHAdvanced",
 	"hostSSHPasswordRefused",
@@ -12055,7 +12053,6 @@ Add secret
 Replace
 SECRET_NAME
 Value
-Show value while typing
 Upper-case letters, digits and underscores
 Short values are masked wherever they appear, including normal words.
 All workspaces
@@ -12949,8 +12946,8 @@ SSH host
 SSH port
 Daemon port
 Daemon password
-Show password
-Hide password
+Show text
+Hide text
 SSH config host
 Advanced
 The daemon password is missing or wrong
@@ -16512,7 +16509,6 @@ registry.modelcontextprotocol.io を検索します。誰でも公開できる�
 置き換え
 SECRET_NAME
 値
-入力中に値を表示
 英大文字、数字、アンダースコアのみ
 短い値は、通常の単語を含め、現れるすべての場所でマスクされます。
 すべてのワークスペース
@@ -17406,8 +17402,8 @@ SSH ホスト
 SSH ポート
 デーモンポート
 デーモンパスワード
-パスワードを表示
-パスワードを隠す
+入力内容を表示
+入力内容を隠す
 SSH 設定のホスト
 詳細設定
 デーモンのパスワードがないか、間違っています
@@ -20969,7 +20965,6 @@ MCP 服务器
 替换
 SECRET_NAME
 值
-输入时显示值
 仅限大写字母、数字和下划线
 过短的值会在任何出现之处被遮盖，包括普通单词。
 所有工作区
@@ -21863,8 +21858,8 @@ SSH 主机
 SSH 端口
 守护进程端口
 守护进程密码
-显示密码
-隐藏密码
+显示内容
+隐藏内容
 SSH 配置主机
 高级
 守护进程密码缺失或不正确
@@ -49261,13 +49256,6 @@ func SecretsValuePlaceholder(cx *core.Scope) string { return textFor(cx, textSec
 // SecretsValuePlaceholder is the package's SecretsValuePlaceholder in the language of msgs.
 func (msgs Messages) SecretsValuePlaceholder() string { return msgs.text(textSecretsValuePlaceholder) }
 
-// SecretsShowValue says "Show value while typing"
-// in the language the app shows under cx.
-func SecretsShowValue(cx *core.Scope) string { return textFor(cx, textSecretsShowValue) }
-
-// SecretsShowValue is the package's SecretsShowValue in the language of msgs.
-func (msgs Messages) SecretsShowValue() string { return msgs.text(textSecretsShowValue) }
-
 // SecretsNameHint says "Upper-case letters, digits and underscores"
 // in the language the app shows under cx.
 func SecretsNameHint(cx *core.Scope) string { return textFor(cx, textSecretsNameHint) }
@@ -66207,19 +66195,19 @@ func HostDaemonPassword(cx *core.Scope) string { return textFor(cx, textHostDaem
 // HostDaemonPassword is the package's HostDaemonPassword in the language of msgs.
 func (msgs Messages) HostDaemonPassword() string { return msgs.text(textHostDaemonPassword) }
 
-// HostShowPassword says "Show password"
+// FieldShowText says "Show text"
 // in the language the app shows under cx.
-func HostShowPassword(cx *core.Scope) string { return textFor(cx, textHostShowPassword) }
+func FieldShowText(cx *core.Scope) string { return textFor(cx, textFieldShowText) }
 
-// HostShowPassword is the package's HostShowPassword in the language of msgs.
-func (msgs Messages) HostShowPassword() string { return msgs.text(textHostShowPassword) }
+// FieldShowText is the package's FieldShowText in the language of msgs.
+func (msgs Messages) FieldShowText() string { return msgs.text(textFieldShowText) }
 
-// HostHidePassword says "Hide password"
+// FieldHideText says "Hide text"
 // in the language the app shows under cx.
-func HostHidePassword(cx *core.Scope) string { return textFor(cx, textHostHidePassword) }
+func FieldHideText(cx *core.Scope) string { return textFor(cx, textFieldHideText) }
 
-// HostHidePassword is the package's HostHidePassword in the language of msgs.
-func (msgs Messages) HostHidePassword() string { return msgs.text(textHostHidePassword) }
+// FieldHideText is the package's FieldHideText in the language of msgs.
+func (msgs Messages) FieldHideText() string { return msgs.text(textFieldHideText) }
 
 // HostSSHConfigHost says "SSH config host"
 // in the language the app shows under cx.
