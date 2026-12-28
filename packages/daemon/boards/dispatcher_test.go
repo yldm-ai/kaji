@@ -21,25 +21,27 @@ import (
 
 // recordingOps is the daemon side of the dispatcher reduced to what these tests watch: the workspaces it starts, the messages it sends and the schedule cap.
 type recordingOps struct {
-	mu        sync.Mutex
-	started   []string
-	sent      []string
-	archived  []string
-	failStart error
-	capFull   bool
-	limits    []time.Duration // how long each StartWorkspace was given
-	sessions  map[string]protocol.SessionSnapshot
-	replies   map[string]string
-	st        *store.Store
-	project   fakeProject
-	changes   []protocol.BoardChanged
-	repo      fakeRepo
-	removed   bool // the project of the boards is no longer in Kaji
+	mu          sync.Mutex
+	started     []string
+	sent        []string
+	archived    []string
+	failStart   error
+	capFull     bool
+	auto        []string // the cards of started that auto-run started
+	budgetUntil time.Time
+	limits      []time.Duration // how long each StartWorkspace was given
+	sessions    map[string]protocol.SessionSnapshot
+	replies     map[string]string
+	st          *store.Store
+	project     fakeProject
+	changes     []protocol.BoardChanged
+	repo        fakeRepo
+	removed     bool // the project of the boards is no longer in Kaji
 }
 
 func (o *recordingOps) ProjectExists(string) bool { return !o.removed }
 
-func (o *recordingOps) StartWorkspace(ctx context.Context, _ protocol.Board, c protocol.BoardCard) error {
+func (o *recordingOps) StartWorkspace(ctx context.Context, _ protocol.Board, c protocol.BoardCard, auto bool) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if until, ok := ctx.Deadline(); ok {
@@ -49,6 +51,9 @@ func (o *recordingOps) StartWorkspace(ctx context.Context, _ protocol.Board, c p
 		return o.failStart
 	}
 	o.started = append(o.started, c.ID)
+	if auto {
+		o.auto = append(o.auto, c.ID)
+	}
 	o.sessions[c.SessionID] = protocol.SessionSnapshot{ID: c.SessionID, WorkspaceID: c.WorkspaceID, Status: protocol.SessionStatusRunning}
 	_, err := o.st.SaveWorkspace(protocol.Workspace{ID: c.WorkspaceID, Title: c.Title, BoardCardID: c.ID})
 	return err
@@ -101,6 +106,12 @@ func (o *recordingOps) DefaultProvider() string { return "claude" }
 
 func (o *recordingOps) ProviderModes(string) []protocol.SessionMode {
 	return []protocol.SessionMode{{ID: "default"}, {ID: "full-access"}}
+}
+
+func (o *recordingOps) AutomationsStoppedUntil() time.Time {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.budgetUntil
 }
 
 func (o *recordingOps) ScheduleCapReached() bool {
@@ -234,22 +245,22 @@ func TestDispatcherProviderChangeFitsTheCardsThatFollowTheBoard(t *testing.T) {
 		}
 		return saved
 	}
-	follows := add(protocol.BoardCard{Title: "Follows", Model: "opus", ModeID: "plan"})
+	follows := add(protocol.BoardCard{Title: "Follows", Model: "opus", ModeID: "plan", ThinkingOptionID: "high"})
 	keeps := add(protocol.BoardCard{Title: "Keeps its mode", Model: "opus", ModeID: "full-access"})
-	own := add(protocol.BoardCard{Title: "Own provider", Provider: "claude", Model: "opus", ModeID: "plan"})
+	own := add(protocol.BoardCard{Title: "Own provider", Provider: "claude", Model: "opus", ModeID: "plan", ThinkingOptionID: "high"})
 	started := add(protocol.BoardCard{Title: "Started", Model: "opus"})
 	if _, err := d.StartCard(t.Context(), protocol.BoardCardStartRequest{CardID: started.ID}); err != nil {
 		t.Fatal(err)
 	}
-	expect := func(what string, want map[string][2]string) {
+	expect := func(what string, want map[string][3]string) {
 		t.Helper()
 		for id, w := range want {
 			c, err := d.Card(id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c.Model != w[0] || c.ModeID != w[1] {
-				t.Errorf("%s: %q has model %q and mode %q, want %v", what, c.Title, c.Model, c.ModeID, w)
+			if c.Model != w[0] || c.ModeID != w[1] || c.ThinkingOptionID != w[2] {
+				t.Errorf("%s: %q has model %q, mode %q and thinking level %q, want %v", what, c.Title, c.Model, c.ModeID, c.ThinkingOptionID, w)
 			}
 		}
 	}
@@ -258,11 +269,11 @@ func TestDispatcherProviderChangeFitsTheCardsThatFollowTheBoard(t *testing.T) {
 	if _, err := d.UpsertBoard(protocol.Board{ID: b.ID, Name: b.Name, Provider: "claude"}); err != nil {
 		t.Fatal(err)
 	}
-	expect("on the same provider", map[string][2]string{follows.ID: {"opus", "plan"}, keeps.ID: {"opus", "full-access"}})
+	expect("on the same provider", map[string][3]string{follows.ID: {"opus", "plan", "high"}, keeps.ID: {"opus", "full-access"}})
 	if _, err := d.UpsertBoard(protocol.Board{ID: b.ID, Name: b.Name, Provider: "codex"}); err != nil {
 		t.Fatal(err)
 	}
-	expect("on another provider", map[string][2]string{follows.ID: {"", ""}, keeps.ID: {"", "full-access"}, own.ID: {"opus", "plan"}, started.ID: {"opus", ""}})
+	expect("on another provider", map[string][3]string{follows.ID: {}, keeps.ID: {"", "full-access"}, own.ID: {"opus", "plan", "high"}, started.ID: {"opus"}})
 }
 
 func TestDispatcherAutoRunRestsInThePauseHours(t *testing.T) {

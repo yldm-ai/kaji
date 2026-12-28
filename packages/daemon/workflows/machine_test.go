@@ -805,7 +805,7 @@ states:
 		t.Errorf("queued run of the deleted workflow = %q", final.Status)
 	}
 	// What Run goes on with when the workflow is deleted right after it was read.
-	if late, err := eng.startMachineRun(wf, "", vars()); err == nil {
+	if late, err := eng.startMachineRun(wf, "", vars(), ""); err == nil {
 		t.Errorf("a run queued up for the deleted workflow: %+v", late)
 	}
 	if err := eng.ResolveGate(active.ID, "approve"); err != nil {

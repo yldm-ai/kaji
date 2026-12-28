@@ -1,0 +1,19 @@
+id: standup
+name: Standup
+version: 1.0.0
+description: Sums up what you did in this repository since the last working day.
+author: Kaji
+commands:
+  - name: standup
+    description: Sum up my work since the last working day
+    argsHint: "[since when]"
+    template: |-
+      Sum up my work in this repository for a standup.
+
+      Since when, if it is given: {{args}}
+
+      1. Take my commits on all branches since the start of the last working day, or since the time above. I am the author that `git config user.email` names. Count a commit once that is on several branches.
+      2. Look at the uncommitted changes and at branches of mine that are not merged for what is still open.
+      3. Answer with three short lists: done, in progress, blocked. One line for each piece of work, in words a teammate understands without the code; several commits for the same thing are one line. Leave out a list that would be empty, and do not guess at blockers.
+
+      Do not change anything.

@@ -10,6 +10,21 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
+// dockRow has the Dock show Kaji or not. Without it the icon in the menu bar leads to Kaji.
+func dockRow(cx *core.Scope, app *state.AppState) core.Node {
+	return core.Show{When: func() bool { return app.HasSetting("appearance.dock") }, Then: func(cx *core.Scope) core.Node {
+		return settingItem(cx, app, "appearance.dock", motion.FormRow{
+			TitleFunc:  func() string { return locales.SettingsShowInDock(cx) },
+			DetailFunc: func() string { return locales.SettingsShowInDockDetail(cx) },
+			Control: motion.Switch{
+				TestID:   "settings-show-in-dock",
+				Checked:  func() bool { return !app.HideDock.Get() },
+				OnChange: func(v bool) { _ = app.HideDock.Set(!v) },
+			},
+		})
+	}}
+}
+
 func DockIconPicker(cx *core.Scope, app *state.AppState) core.Node {
 	if !appicon.Supported {
 		return core.Group{}

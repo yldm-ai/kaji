@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 )
 
 // Turn limits and session budgets keep unattended sessions from running away with time or money (Alma's per-run guard rails): each turn has a wall-time and a cost ceiling, each session an optional lifetime cost cap, and child sessions a budget of turns, tokens and cost they are warned about before it runs out.
@@ -22,6 +23,14 @@ const LimitWarnPercent = 80
 // ErrorCodeTurnLimit marks the timeline row of a turn a limit stopped, or of a session a cost cap or budget holds.
 const ErrorCodeTurnLimit = "turn_limit"
 
+// Codes of a notification row that says that the session's cost limits do not hold, since the cost of its turns is not known. The row names the agent in FromProvider and the model in TurnModel, and Text says it in English.
+const (
+	// ErrorCodeCostUnpriced is about a model without a known price, which the user can enter.
+	ErrorCodeCostUnpriced = "cost_unpriced"
+	// ErrorCodeCostUnreported is about an agent that does not report what it costs.
+	ErrorCodeCostUnreported = "cost_unreported"
+)
+
 // AttentionBudget is the attention reason of a session whose cost cap or budget holds its next turn.
 const AttentionBudget = "budget"
 
@@ -35,6 +44,8 @@ const (
 	LimitCostCap = "cost_cap"
 	// LimitBudget holds the next turn of a session that used up its budget.
 	LimitBudget = "budget"
+	// LimitDay holds the next turn of an automation until the day ends or the budget of the day is raised (DaemonConfig.AutomationDailyMaxCostUSD).
+	LimitDay = "day"
 	// LimitSwarmCost and LimitSwarmTime stop all workers of a swarm that used up its budget.
 	LimitSwarmCost = "swarm_cost"
 	LimitSwarmTime = "swarm_time"
@@ -60,11 +71,13 @@ type TurnLimit struct {
 	Used    float64 `json:"used"`
 	// TurnID is the turn that was stopped or warned; empty when a held turn never started.
 	TurnID string `json:"turnId,omitempty"`
+	// Until is when a LimitDay ends by itself.
+	Until time.Time `json:"until,omitzero"`
 }
 
-// Holds reports whether the stop holds the session's next turn until the limit is raised (a cost cap or budget), rather than ending one turn.
+// Holds reports whether the stop holds the session's next turn until the limit is raised (a cost cap or budget) or its day ends, rather than ending one turn.
 func (l *TurnLimit) Holds() bool {
-	return l != nil && (l.Kind == LimitCostCap || l.Kind == LimitBudget)
+	return l != nil && (l.Kind == LimitCostCap || l.Kind == LimitBudget || l.Kind == LimitDay)
 }
 
 // OfSwarm reports whether the stop is one of a whole swarm, which no setting of a single session raises.
@@ -122,6 +135,8 @@ func (l TurnLimit) Text() string {
 		return fmt.Sprintf("Swarm time limit reached (%s) — its workers were stopped", amount(l.Limit))
 	case LimitSwarmEnded:
 		return "The user ended the swarm"
+	case LimitDay:
+		return fmt.Sprintf("Daily budget of the automations used up (%s of %s): this goes on tomorrow", amount(l.Used), amount(l.Limit))
 	}
 	return "Budget used up: " + amount(l.Limit)
 }
@@ -183,6 +198,8 @@ type SessionLimits struct {
 	Budget         *ChildBudget `json:"budget,omitempty"`
 	// CostUsedUSD is the session's lifetime cost, summed from the turns whose provider reported cost.
 	CostUsedUSD float64 `json:"costUsedUsd,omitempty"`
+	// CostUnknown says that the session had turns whose cost is not known. CostUsedUSD leaves them out, and a cost limit does not hold for them.
+	CostUnknown bool `json:"costUnknown,omitempty"`
 	// Stop is the limit that stopped the session's last turn or holds its next one; it clears when a turn starts.
 	Stop *TurnLimit `json:"stop,omitempty"`
 }
@@ -243,7 +260,7 @@ func validateUSD(name string, v float64) error {
 	return nil
 }
 
-// ValidateLimitSettings checks the daemon's turn_max_minutes, turn_max_cost_usd, session_max_cost_usd and child_session_default_budget.
+// ValidateLimitSettings checks the daemon's turn_max_minutes, turn_max_cost_usd, session_max_cost_usd, automation_daily_max_cost_usd and child_session_default_budget.
 func ValidateLimitSettings(cfg DaemonConfig) error {
 	if err := ValidateTurnMaxMinutes(cfg.TurnMaxMinutes); err != nil {
 		return err
@@ -252,6 +269,9 @@ func ValidateLimitSettings(cfg DaemonConfig) error {
 		return err
 	}
 	if err := validateUSD("session max cost", cfg.SessionMaxCostUSD); err != nil {
+		return err
+	}
+	if err := validateUSD("automation daily max cost", cfg.AutomationDailyMaxCostUSD); err != nil {
 		return err
 	}
 	return cfg.ChildSessionDefaultBudget.Validate()

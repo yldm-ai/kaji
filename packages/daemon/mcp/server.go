@@ -20,6 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/canvas"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/picturemaker"
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
 	"github.com/yldm-ai/kaji/packages/daemon/review"
@@ -58,6 +59,8 @@ type ExtendedDeps struct {
 	Bots *bots.Service
 	// Prompts backs list_prompts and run_prompt; nil leaves them out.
 	Prompts *prompts.Library
+	// Pictures gives make_picture the service the user set up, with its key; nil leaves the tool out.
+	Pictures func() (picturemaker.Service, error)
 	// Reviews backs run_review and the reviewer's add_review_note and finish_review; nil leaves them out.
 	Reviews *review.Runner
 	// Principal re-reads an outside client's access principal at call time; ok is false once it is revoked or expired. Nil trusts the principal fixed at session start.
@@ -114,6 +117,7 @@ type sessionCacheKey struct {
 	hasBrowser     bool
 	hasComputer    bool
 	hasOps         bool
+	makesPictures  bool
 	profiles       *profiles.Manager
 	workflows      *workflows.Engine
 	changeRequests *prwatch.Watches
@@ -131,6 +135,7 @@ type sessionCacheKey struct {
 	isAdvisor      bool
 	hasParent      bool
 	inSwarm        bool
+	swarmRelay     bool
 	canvasMode     uint8 // 0=none, 1=lead, 2=painter
 	hasBotID       bool
 	botRole        string
@@ -382,6 +387,7 @@ func (s *Server) staticSessionCacheKey(cfg protocol.DaemonConfig, principal *pro
 		hasBrowser:     s.deps.Browser != nil,
 		hasComputer:    s.deps.Computer != nil,
 		hasOps:         s.deps.Ops != nil,
+		makesPictures:  s.deps.Pictures != nil && cfg.Pictures.Ready(),
 		profiles:       s.deps.Profiles,
 		workflows:      s.deps.Workflows,
 		changeRequests: s.deps.ChangeRequests,
@@ -500,6 +506,7 @@ func (s *Server) callerToolNamesCacheKey(cfg protocol.DaemonConfig, callerID str
 		k.hasParent = snap.ParentSessionID != ""
 		if snap.Labels != nil {
 			k.inSwarm = snap.Labels[session.LabelSwarm] != ""
+			k.swarmRelay = snap.Labels[session.LabelSwarmRelay] != ""
 			if lead := snap.Labels[protocol.LabelCanvas]; lead != "" {
 				if lead == callerID {
 					k.canvasMode = 1
@@ -655,6 +662,7 @@ func (s *Server) buildCatalog(callerID string, principal *protocol.AccessPrincip
 	registerBrowserTools(c, s.sessions, s.deps.Browser)
 	s.registerComputerTools(c)
 	s.registerVisualTools(c)
+	s.registerPictureTools(c)
 	if s.deps.ChangeRequests != nil {
 		registerChangeRequestTools(c, s.deps.ChangeRequests)
 	}

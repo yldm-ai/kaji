@@ -111,6 +111,17 @@ func SwarmPanel(t *testing.T) {
 	app.Settle()
 	app.Screenshot("swarm-panel/01-queue")
 
+	// What the user tells the workers shows in the panel, and those that have not begun get it with their task.
+	app.Type("id:swarm-message-text", "Use warm colors")
+	app.Press("id:swarm-message-send")
+	app.WaitFor("id:swarm-message >> text:Use warm colors", 5*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:swarm-message-text").Text == "" })
+	if swarms, err := cl.SwarmStatus(ctx); err != nil || len(swarms) != 1 || len(swarms[0].Messages) != 1 || len(swarms[0].Messages[0].To) < 3 || swarms[0].Messages[0].From != protocol.SwarmUser {
+		t.Fatalf("the message: %+v, %v", swarms, err)
+	}
+	app.Settle()
+	app.Screenshot("swarm-panel/01-message")
+
 	// No question is answered by leaving it.
 	app.Press("id:swarm-end")
 	app.WaitFor("id:swarm-end-confirm", 3*time.Second)

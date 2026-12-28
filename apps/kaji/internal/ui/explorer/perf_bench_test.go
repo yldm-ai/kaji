@@ -4,7 +4,11 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -145,5 +149,51 @@ func BenchmarkExplorerRevealScan1000(b *testing.B) {
 	}
 	if hits != 1 {
 		b.Fatalf("got %d hits, want 1", hits)
+	}
+}
+
+func TestEqualTreeRowParity(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	e1 := protocol.FileEntry{Name: "a.go", Path: "pkg/a.go", Size: 100, GitState: "M", ModTime: now}
+	e2 := e1
+	e3 := e1
+	e3.GitState = "A"
+	if !equalTreeRow(treeRow{Entry: &e1, Depth: 1}, treeRow{Entry: &e2, Depth: 1}) {
+		t.Fatal("expected equal rows with distinct pointers and equal fields")
+	}
+	if equalTreeRow(treeRow{Entry: &e1, Depth: 1}, treeRow{Entry: &e3, Depth: 1}) {
+		t.Fatal("expected unequal rows when GitState differs")
+	}
+	if equalTreeRow(treeRow{Entry: &e1, Depth: 1}, treeRow{Entry: nil, Dir: "pkg", Depth: 1}) {
+		t.Fatal("expected unequal rows when one entry is nil")
+	}
+}
+
+// BenchmarkExplorerSelectSwitch300 measures switching OpenFilePath across 300 mounted explorer rows.
+func BenchmarkExplorerSelectSwitch300(b *testing.B) {
+	files := make([]protocol.FileEntry, 300)
+	for i := range files {
+		files[i] = protocol.FileEntry{
+			Name: fmt.Sprintf("file_%03d.go", i),
+			Path: fmt.Sprintf("file_%03d.go", i),
+		}
+	}
+	var s *state.AppState
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Main", Cwd: "/repo"}})
+		s.SelectedWorkspaceID.Set("ws-1")
+		s.WorkspaceFiles.Set(files)
+		s.OpenFilePath.Set(files[0].Path)
+		return View{App: s, FullWidth: true}
+	}, nsgotest.Size(300, 900), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		p := files[i%len(files)].Path
+		app.Post(func() { s.OpenFilePath.Set(p) })
+		app.Settle()
 	}
 }

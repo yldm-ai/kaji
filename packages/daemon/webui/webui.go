@@ -34,6 +34,9 @@ var (
 	hdrEncGzip       = []string{"gzip"}
 	hdrAllowGetHead  = []string{"GET, HEAD"}
 	hdrAcceptRanges  = []string{"bytes"}
+	// The app is its user's: a page of another origin that shows it in a frame could lead their clicks.
+	hdrFrameOptions   = []string{"SAMEORIGIN"}
+	hdrFrameAncestors = []string{"frame-ancestors 'self'"}
 )
 
 var (
@@ -253,6 +256,8 @@ func (s *assetServer) serveIndex(w http.ResponseWriter, h http.Header, r *http.R
 	}
 	h["Content-Type"] = hdrHTML
 	h["Cache-Control"] = hdrNoCache
+	h["X-Frame-Options"] = hdrFrameOptions
+	h["Content-Security-Policy"] = hdrFrameAncestors
 	h["Etag"] = ci.etagVal
 	if inm := headerFirst(r.Header, "If-None-Match"); inm != "" && etagMatch(inm, ci.etag) {
 		w.WriteHeader(http.StatusNotModified)

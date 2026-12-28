@@ -128,6 +128,7 @@ func EqualBoardCard(a, b protocol.BoardCard) bool {
 		a.Provider == b.Provider &&
 		a.Model == b.Model &&
 		a.ModeID == b.ModeID &&
+		a.ThinkingOptionID == b.ThinkingOptionID &&
 		a.WorkspaceID == b.WorkspaceID &&
 		a.SessionID == b.SessionID &&
 		a.LastMessage == b.LastMessage &&
@@ -152,7 +153,8 @@ func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
 		companydata.EqualPtr(a.Source, b.Source) &&
 		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes) &&
 		a.Spoken == b.Spoken &&
-		a.SentFor == b.SentFor
+		a.SentFor == b.SentFor &&
+		a.Automation == b.Automation
 }
 
 func equalLaterMessage(a, b protocol.LaterMessage) bool {
@@ -297,6 +299,7 @@ func equalSessionLimitsPtr(a, b *protocol.SessionLimits) bool {
 		companydata.EqualPtr(a.MaxCostUSD, b.MaxCostUSD) &&
 		companydata.EqualPtr(a.Budget, b.Budget) &&
 		a.CostUsedUSD == b.CostUsedUSD &&
+		a.CostUnknown == b.CostUnknown &&
 		companydata.EqualPtr(a.Stop, b.Stop)
 }
 

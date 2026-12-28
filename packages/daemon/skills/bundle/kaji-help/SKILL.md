@@ -22,10 +22,11 @@ Provider binaries, credentials, `PATH`, workspaces, and the daemon's files live 
 kaji daemon status --json   # server ID, listen URL, sessions, terminals
 kaji provider ls            # installed providers and their binaries
 kaji plugin ls              # installed plugins and whether they are enabled
+kaji plugin find            # the plugins to install by name
 kaji skill status           # bundled orchestration skills and their install state
 kaji skill added            # skills installed from repositories, with their commits
 kaji host ls                # connected remote hosts
-kaji cloud list             # machines Kaji created in the user's cloud account, and their budget
+kaji cloud list             # machines Kaji created in the user's cloud accounts, and what each account spends today
 kaji cloud pool             # settings of the machines Kaji creates by itself; only the user may enable it
 kaji control status         # hosts, sessions that wait for an answer, registered tasks, swarms, waiting work and cloud nodes, on a daemon that is a control center
 kaji tasks list             # every task given out on any connected host; --status, --host, --since, --json

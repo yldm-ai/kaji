@@ -138,6 +138,7 @@ func (s *AppState) RefreshWorkspaceEnv(workspaceID string) {
 				}
 				s.WorkspaceEnv.Set(resp.Env)
 				s.WorkspaceEnvPath.Set(resp.DotEnvPath)
+				s.WorkspaceEnvUnused.Set(resp.Unused)
 				s.WorkspaceSecrets.Set(resp.Secrets)
 			}
 		})
@@ -187,6 +188,7 @@ func (s *AppState) SaveWorkspaceEnv(ws protocol.Workspace, key string, value *st
 				}
 				s.WorkspaceEnv.Set(resp.Env)
 				s.WorkspaceEnvPath.Set(resp.DotEnvPath)
+				s.WorkspaceEnvUnused.Set(resp.Unused)
 				s.WorkspaceSecrets.Set(resp.Secrets)
 			}
 			s.NotifyInfo(locales.WorkspaceEnvSaved(s.Scope))
