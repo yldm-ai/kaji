@@ -145,7 +145,7 @@ func PhaseADVisualAcceptance(t *testing.T) {
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
 		})
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	fixture.OpenJournal(app)
 
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)

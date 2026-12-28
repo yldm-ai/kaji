@@ -44,9 +44,7 @@ func SideChats(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-	}, nsgotest.Size(1440, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Storage(map[string]string{
-		"kaji.language": `{"version":0,"value":"en"}`,
-	}))
+	}, nsgotest.Size(1440, 860), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{Locale: "en"}), fixture.EnglishStorage(nil))
 	fixture.OpenJournal(app)
 	cl := fixture.DialTestDaemon(t, d)
 

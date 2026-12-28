@@ -10773,6 +10773,8 @@ shortcutPartPrevious:
   message: Go to the previous part of the window
 shortcutTerminalLeave:
   message: Leave the terminal
+shortcutCloseSplitOrTab:
+  message: "Close the split, or the tab without one"
 shortcutBranches:
   message: Switch branch
 browserEditAddress:

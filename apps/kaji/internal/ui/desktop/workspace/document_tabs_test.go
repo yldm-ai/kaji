@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -254,4 +255,45 @@ func TestWorkbenchCloseSessionTabs(t *testing.T) {
 	if f := app.Find("id:session-tab-restore-b").WindowFrame(); f.Origin.X < 0 || f.Origin.X+f.Size.Width > 320 {
 		t.Errorf("narrow restore menu clipped: %+v", f)
 	}
+}
+
+func TestClosingKeyTakesTheSplitThenTheShownTab(t *testing.T) {
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.UseWorkbench()
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Workbench"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{
+			{ID: "a", WorkspaceID: "w", Title: "Review dependencies"},
+			{ID: "b", WorkspaceID: "w", Title: "Export"},
+			{ID: "c", WorkspaceID: "w", Title: "Release notes"},
+		})
+		s.SelectedWorkspaceID.Set("w")
+		s.SelectedSessionID.Set("b")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneChat)
+		s.SplitPane.Set(state.PaneDiff)
+		c := workspace.NewSessionConversation(cx, s, s.SelectedSessionID.Get, chat.NewConversationState(cx))
+		return core.Group{documentTabs(cx, s, c), shortcuts.Bindings(s, func(id string) bool { return id == "split.close" && s.CloseShown() })}
+	}, nsgotest.Size(900, 320), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, Locale: "en"}))
+	app.Settle()
+	for i, want := range []struct{ selected, tabs string }{{"b", "abc"}, {"c", "ac"}, {"a", "a"}, {"a", "a"}} {
+		app.Key("mod+w")
+		app.Settle()
+		app.Post(func() {
+			if got := s.SelectedSessionID.GetUntracked(); got != want.selected || s.SplitPane.GetUntracked() != "" {
+				t.Errorf("press %d selected %q with the split %q, want %q without one", i+1, got, s.SplitPane.GetUntracked(), want.selected)
+			}
+		})
+		for _, id := range []string{"a", "b", "c"} {
+			if app.Exists("id:session-tab-"+id) != strings.Contains(want.tabs, id) {
+				t.Fatalf("press %d: tab %s disagrees with %q", i+1, id, want.tabs)
+			}
+		}
+	}
+	app.Post(func() {
+		if s.CanCloseShown() {
+			t.Error("the only tab keeps the key from the window")
+		}
+	})
 }

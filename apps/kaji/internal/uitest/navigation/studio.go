@@ -856,8 +856,11 @@ func StudioGame(t *testing.T) {
 	}
 	visit("lounge")
 	app.WaitFor("id:studio-lounge", 4*time.Second)
-	if app.Exists("id:studio-lounge >> text:/Resting/") {
-		t.Fatal("an employee at their desk cannot also be resting")
+	// The host's primary bot rests here, as it has no work.
+	for _, employee := range staff {
+		if app.Exists("id:studio-lounge-" + employee.ID) {
+			t.Fatalf("%s is at their desk and cannot also be resting", employee.Name)
+		}
 	}
 	if app.Exists("id:studio-brief") || app.Exists("id:studio-assign") {
 		t.Fatal("the lounge takes no assignments")
@@ -876,7 +879,7 @@ func StudioGame(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	list, err := cl.ListBots(ctx)
-	if err != nil || len(list) != 1 {
+	if err != nil || len(list) == 0 {
 		t.Fatal("no employee", err)
 	}
 	app.Press("id:studio-bot-" + list[0].ID)

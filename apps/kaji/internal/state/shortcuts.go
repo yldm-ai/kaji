@@ -18,7 +18,7 @@ type ShortcutAction struct {
 	Scope ShortcutScope
 	// Lists are the lists a ScopeList action works in: Home's, the sidebar's or both, each of which binds only its own (shortcuts.ListBindings).
 	Lists ListKind
-	// Live, when set, says whether the action's key is bound now (tracked), so the key does something else while the action has nothing to act on: split.close leaves mod+w to the File menu's Close Window while no split shows.
+	// Live, when set, says whether the action's key is bound now (tracked), so the key does something else while the action has nothing to act on: split.close leaves mod+w to the File menu's Close Window while no split and no second tab shows.
 	Live func(app *AppState) bool
 	// InText binds the key in a text input too, though it is one of the keys that move the caret there: the composer has the focus most of the time.
 	InText bool

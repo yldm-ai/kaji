@@ -10525,6 +10525,8 @@ shortcutPartPrevious:
   message: ウィンドウの前の領域へ移動
 shortcutTerminalLeave:
   message: ターミナルから出る
+shortcutCloseSplitOrTab:
+  message: "分割を閉じる（なければタブを閉じる）"
 shortcutBranches:
   message: ブランチを切り替え
 browserEditAddress:
