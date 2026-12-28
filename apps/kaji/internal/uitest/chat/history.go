@@ -479,6 +479,7 @@ func ChatUXVisualAcceptance(t *testing.T) {
 	waitComposer("Queued follow-up")
 	app.Settle()
 	app.Screenshot("chat-ux/05-queue-edited")
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
 	app.WaitForGone("id:permission-card", 8*time.Second)
 	app.Focus("id:session-composer-input")

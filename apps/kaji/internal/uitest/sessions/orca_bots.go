@@ -654,6 +654,7 @@ func CompleteCoverageVisualAudit(t *testing.T) {
 	if len(allowBtns) == 0 {
 		t.Fatal("expected inline permission buttons inside bot-home-permissions")
 	}
+	app.Advance(state.CardGuard)
 	app.Press("id:bot-home-permissions >> text:仅允许一次")
 	app.WaitForGone("id:bot-home-permissions", 10*time.Second)
 	app.WaitFor("id:bot-home-messages >> text:Bash", 10*time.Second)

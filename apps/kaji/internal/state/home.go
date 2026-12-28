@@ -1273,7 +1273,7 @@ func (h *HomeState) answer(act func(SlotCard) bool) bool {
 		return false
 	}
 	now := h.app.Scope.Now()
-	if r.Card.Key != h.keyed && now.Sub(h.keyedAt) < requestUnseen {
+	if r.Card.Key != h.keyed && now.Sub(h.keyedAt) < CardGuard {
 		h.keyedAt = now
 		return true
 	}

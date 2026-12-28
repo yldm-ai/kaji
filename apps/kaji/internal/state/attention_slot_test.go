@@ -194,7 +194,8 @@ func TestAttentionSlotDenyWithReasonOnlyForPermissions(t *testing.T) {
 		}
 	}
 	p.reason.since = time.Time{}
-	p.app.UpdateComposerDraft("not on this branch")
+	p.app.beginDraft()
+	p.app.ComposerDraft.Set("not on this branch")
 	if !p.DenyWithReason("not on this branch") {
 		t.Fatal("a reason denies the permission")
 	}

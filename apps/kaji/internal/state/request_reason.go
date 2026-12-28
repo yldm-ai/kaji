@@ -8,12 +8,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-const (
-	// requestRead is how long a request has to be on show before text begun in an empty message box can be about it: what is written sooner was meant for something else.
-	requestRead = time.Second
-	// requestUnseen is how long a card that just came on show takes no key, so that one pressed for the card before it, or held down, does not answer it unread.
-	requestUnseen = 500 * time.Millisecond
-)
+// requestRead is how long a request has to be on show before text begun in an empty message box can be about it: what is written sooner was meant for something else.
+const requestRead = time.Second
 
 // RequestReason tells for one message box whether its text is the reason to deny the request on show. It is only when the user began to write it with that request in view: a request that comes while they write, or finds text in the box, leaves the text a message, and Return never answers it.
 type RequestReason struct {

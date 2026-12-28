@@ -95,6 +95,7 @@ func AutoPermissionMode(t *testing.T) {
 	app.Settle()
 	app.Screenshot("auto-permission-mode/review-unavailable-card")
 
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-deny")
 	if wait, err := cl.WaitForFinish(ctx, sessionID, 20000); err != nil || wait.Session.Status != protocol.SessionStatusIdle {
 		t.Fatalf("denied turn: %v", err)
@@ -106,6 +107,7 @@ func AutoPermissionMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.WaitFor("id:perm-auto-review-note", 8*time.Second)
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-deny")
 	if _, err := cl.WaitForFinish(ctx, sessionID, 20000); err != nil {
 		t.Fatal(err)

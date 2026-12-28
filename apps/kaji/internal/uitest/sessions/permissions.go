@@ -38,6 +38,7 @@ func SessionPermissionPromptFlow(t *testing.T) {
 	app.WaitFor("id:perm-allow-once", 15*time.Second)
 	app.Settle()
 	app.Screenshot("12-desktop-permission-prompt")
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
 	app.WaitForGone("id:permission-card", 15*time.Second)
 	app.WaitFor("text:Analysis for", 20*time.Second)

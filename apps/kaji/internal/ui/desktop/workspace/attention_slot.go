@@ -242,8 +242,9 @@ func slotCardTone(cx *core.Scope, k state.SlotCardKind) core.Color {
 func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focused func() bool) core.Node {
 	p := c.Permission
 	colors := ui.ColorsOf(cx)
+	guarded := state.GuardCard(cx, func() string { return c.Key })
 	decide := func(dec protocol.PermissionDecision) func() {
-		return func() { app.DecidePermission(c, dec, "") }
+		return guarded(func() { app.DecidePermission(c, dec, "") })
 	}
 	// In a narrow conversation such a button cuts what it covers, which the tip says in full.
 	always := func(id string, text func() string, press func()) core.Node {
@@ -297,7 +298,7 @@ func permissionCard(cx *core.Scope, app *state.AppState, c state.SlotCard, focus
 						Size:     ui.SizeSmall,
 						OnPress:  decide(protocol.PermissionAllowOnce),
 					}),
-					slotKeyed(cx, app, focused, "attention.approve_always", always("perm-allow-always", func() string { return alwaysAllowText(cx, p) }, func() { app.AlwaysAllowCard(c) })),
+					slotKeyed(cx, app, focused, "attention.approve_always", always("perm-allow-always", func() string { return alwaysAllowText(cx, p) }, guarded(func() { app.AlwaysAllowCard(c) }))),
 					toolWide,
 					slotKeyed(cx, app, focused, "attention.deny", motion.Action{
 						TestID:   "perm-deny",

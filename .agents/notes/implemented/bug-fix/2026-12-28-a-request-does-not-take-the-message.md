@@ -12,6 +12,8 @@ While a permission waits, sending the composer's text denies it with the text as
 
 A card that came by itself takes no key for half a second. A key that arrives in that time is swallowed and starts the time again, so that a key held down answers nothing. A card the user goes to with the stepper, the palette or a press takes keys at once. Home's list does the same for the card that follows an answered one.
 
+The buttons that answer follow the same half second, `state.CardGuard`, which the phone's cards already had: the second half of a double click lands on the request that took the place of the first. `state.GuardCard` holds them for a card's own key and, in lists, for the row's place, as an answered row lets the next one move up. It covers the attention slot, questions and plans, Home, the pages of bots and groups, and the control desk of the Studio. The menu with Always allow on a row of Home answers only the request it was opened for. Presses that come too early do not start the time again, so a click that is repeated soon works.
+
 `kaji attach` asks on the line where the user types. Text begun before a question appeared, or within the half second after it, stays a message, and the hint says that Enter sends it.
 
 ## Alternatives considered
@@ -22,4 +24,4 @@ A card that came by itself takes no key for half a second. A key that arrives in
 
 ## Consequences
 
-Whoever has a draft in the box and wants to deny with a reason empties the box first or presses Deny. A quick run through several cards by key waits half a second at each. Presses with the mouse on a button are not held back; a double click on Allow can still meet the next card.
+Whoever has a draft in the box and wants to deny with a reason empties the box first or presses Deny. A quick run through several cards waits half a second at each, by key and by click. The buttons do not look disabled in that time, as they would flicker with every new card.

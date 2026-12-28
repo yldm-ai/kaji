@@ -677,7 +677,8 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 														Style:  core.Style{Gap: 6},
 														Children: []core.Node{
 															core.EachFunc(homePendingPerms.Get, func(p protocol.SessionPermissionRequest) string { return p.ID }, screens.EqualPermissionRequest,
-																func(cx *core.Scope, item func() protocol.SessionPermissionRequest, _ func() int) core.Node {
+																func(cx *core.Scope, item func() protocol.SessionPermissionRequest, index func() int) core.Node {
+																	guarded := state.GuardCard(cx, func() string { return strconv.Itoa(index()) })
 																	p0 := item()
 																	return core.View{
 																		TestID: "bot-home-perm-" + p0.ID,
@@ -708,33 +709,33 @@ func BotHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																						TextFunc: func() string { return locales.PermissionAllowOnce(cx) },
 																						Variant:  ui.ButtonPrimary,
 																						Size:     ui.SizeSmall,
-																						OnPress: func() {
+																						OnPress: guarded(func() {
 																							if b := app.Bots.SelectedBot(); b != nil && b.HomeSessionID != "" {
 																								app.ResolvePermission(b.HomeSessionID, item().ID, protocol.PermissionAllowOnce)
 																							}
-																						},
+																						}),
 																					},
 																					motion.Action{
 																						TestID:   "bot-home-perm-always-" + p0.ID,
 																						TextFunc: func() string { return locales.PermissionAllowAlways(cx) },
 																						Variant:  ui.ButtonSecondary,
 																						Size:     ui.SizeSmall,
-																						OnPress: func() {
+																						OnPress: guarded(func() {
 																							if b := app.Bots.SelectedBot(); b != nil && b.HomeSessionID != "" {
 																								app.ResolvePermission(b.HomeSessionID, item().ID, protocol.PermissionAllowAlways)
 																							}
-																						},
+																						}),
 																					},
 																					motion.Action{
 																						TestID:   "bot-home-perm-deny-" + p0.ID,
 																						TextFunc: func() string { return locales.PermissionDeny(cx) },
 																						Variant:  ui.ButtonGhost,
 																						Size:     ui.SizeSmall,
-																						OnPress: func() {
+																						OnPress: guarded(func() {
 																							if b := app.Bots.SelectedBot(); b != nil && b.HomeSessionID != "" {
 																								app.DenyPermission(b.HomeSessionID, item().ID, "")
 																							}
-																						},
+																						}),
 																					},
 																				},
 																			},

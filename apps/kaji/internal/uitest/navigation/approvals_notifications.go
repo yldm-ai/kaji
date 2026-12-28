@@ -5,6 +5,7 @@ package navigation
 import (
 	"context"
 	"encoding/json"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,6 +54,7 @@ func ChildApprovalsInParent(t *testing.T) {
 	app.Settle()
 	app.Screenshot("approvals-01-child-approval-in-parent")
 
+	app.Advance(state.CardGuard)
 	app.Press(approval + " >> id:perm-allow-once")
 	app.WaitForGone(approval+" >> id:permission-card", 8*time.Second)
 	if _, err := cl.WaitForFinish(ctx, child.ID, 10000); err != nil {

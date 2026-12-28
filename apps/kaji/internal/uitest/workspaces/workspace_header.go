@@ -148,6 +148,7 @@ func WorkspaceHeader(t *testing.T) {
 	if a, err := cl.GetSession(ctx, session.ID); err != nil || len(a.PendingPermissions) != 1 || !app.Exists("id:pane-diff") {
 		t.Fatalf("mod+g answered the request or left Review: %v, %d waiting", err, len(a.PendingPermissions))
 	}
+	app.Advance(state.CardGuard)
 	app.Press("id:attention-slot >> id:perm-allow-once")
 	app.WaitForGone("id:attention-slot >> id:permission-card", 10*time.Second)
 	app.WaitUntil(15*time.Second, func() bool {

@@ -4,6 +4,7 @@ package navigation
 
 import (
 	"context"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"testing"
 	"time"
 
@@ -75,6 +76,7 @@ func OpenAttention(t *testing.T) {
 	landsOnCard("Home Open")
 
 	// 3. With nothing pending, the row opens the workspace as it was left.
+	app.Advance(state.CardGuard)
 	app.Press("id:attention-slot >> id:perm-allow-once")
 	app.WaitForGone("id:attention-slot >> id:permission-card", 8*time.Second)
 	fixture.ReadWorkspaceFinish(t, app, cl, wsID)

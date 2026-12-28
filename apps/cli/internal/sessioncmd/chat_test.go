@@ -298,6 +298,7 @@ func TestChatKeepsAMessageFromAQuestion(t *testing.T) {
 			// The first letter can also come just after the question.
 			x.update(running)
 			x.update(asks)
+			x.clock = x.c.prompt.since.Add(chatPromptGuard / 2)
 			x.write("a")
 			x.clock = x.clock.Add(5 * time.Second)
 			x.write("nd lint")

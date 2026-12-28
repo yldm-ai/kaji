@@ -4,6 +4,7 @@ package navigation
 
 import (
 	"context"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"testing"
 	"time"
 
@@ -79,6 +80,7 @@ func TaskFamily(t *testing.T) {
 	app.Press("id:task-row-main")
 	app.WaitForGone("id:subagent-parent-callout", wait)
 	app.WaitUntil(wait, func() bool { return app.Find("id:session-composer-input").Text == "Keep the release draft" })
+	app.Advance(state.CardGuard)
 	app.Press("id:perm-allow-once")
 	app.WaitForGone("id:permission-card", wait)
 	app.WaitFor("id:task-group-completed >> "+row(tests), 10*time.Second)

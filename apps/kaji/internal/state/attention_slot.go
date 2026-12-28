@@ -572,7 +572,7 @@ func (sl *AttentionSlotState) Show(key string) {
 // unread reports whether the card on show came too recently for a key to be about it. Such a key starts the wait again, so that one held down answers nothing more.
 func (sl *AttentionSlotState) unread() bool {
 	now := sl.app.Scope.Now()
-	if now.Sub(sl.freshAt) >= requestUnseen {
+	if now.Sub(sl.freshAt) >= CardGuard {
 		return false
 	}
 	sl.freshAt = now
