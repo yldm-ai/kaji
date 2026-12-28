@@ -17,8 +17,8 @@ const kajiSkillsLimit = 16 << 10
 // skillFolders are the folders of a project and of a home directory that hold the skills agents share, the one that wins first.
 var skillFolders = []string{".agents", ".claude"}
 
-// kajiSkills returns the folders of the skills that a session in cwd has: those of the project, then the user's own, a name counting once. window is the size of the model's context in tokens, 0 when unknown, of which their descriptions take a twentieth at most. more says where the skills are that found no room, "" when all did.
-func kajiSkills(cwd, home string, window int64) (skills []string, more string) {
+// kajiSkills returns the folders of the skills that a session in cwd has: those of the project, then the user's own, a name counting once. window is the size of the model's context in tokens, 0 when unknown, of which their descriptions take a twentieth at most. Those named in off are left out. more says where the skills are that found no room, "" when all did.
+func kajiSkills(cwd, home string, window int64, off []string) (skills []string, more string) {
 	room := kajiSkillsLimit
 	if window > 0 {
 		// A token is about four bytes.
@@ -33,7 +33,7 @@ func kajiSkills(cwd, home string, window int64) (skills []string, more string) {
 		}
 		for _, e := range entries {
 			dir := filepath.Join(root, e.Name())
-			if seen[e.Name()] || agent.CheckSkill(dir) != nil || within != "" && !leadsInto(within, filepath.Join(dir, agent.SkillFile)) {
+			if seen[e.Name()] || slices.Contains(off, e.Name()) || agent.CheckSkill(dir) != nil || within != "" && !leadsInto(within, filepath.Join(dir, agent.SkillFile)) {
 				continue
 			}
 			seen[e.Name()] = true

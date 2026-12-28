@@ -659,13 +659,15 @@ type DaemonConfig struct {
 	// Hostnames extends the DNS-rebinding Host allowlist beyond the defaults (localhost, *.localhost, IP literals). A leading dot matches a domain and its subdomains; "*" allows any host.
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
 	// Addresses are places where other devices reach this computer that it cannot know itself, such as a name of the user's own or a forwarded port. They go into pairing codes and to the paired apps, and their hosts pass the allowlist of Hostnames.
-	Addresses []string `json:"addresses,omitempty" yaml:"addresses,omitempty"`
+	Addresses []string `json:"addresses" yaml:"addresses,omitempty"`
 	// CORSAllowedOrigins lists browser origins (or "*") allowed to open WebSockets and call HTTP routes besides same-origin loopback pages.
 	CORSAllowedOrigins []string `json:"corsAllowedOrigins,omitempty" yaml:"cors_allowed_origins,omitempty"`
 	// DisabledKajiToolGroups switches off Kaji MCP tool groups (orchestration, workspace, schedules, pull_requests, browser, computer, visuals) for every session.
 	DisabledKajiToolGroups []string `json:"disabledKajiToolGroups,omitempty" yaml:"disabled_kaji_tool_groups,omitempty"`
 	// KajiToolSearch starts sessions with the orchestration tools and tool_search, which loads the other groups once a session looks for them, for every provider whose KajiToolsPolicy names no mode of its own. Read it through KajiToolsDeferredFor.
 	KajiToolSearch bool `json:"kajiToolSearch" yaml:"kaji_tool_search,omitempty"`
+	// DisabledSkills are the folder names of the skills that sessions on this computer do without. Kaji's own agent, Claude Code and Codex follow it (see SkillSwitchAgents); the files stay where they are.
+	DisabledSkills []string `json:"disabledSkills" yaml:"disabled_skills,omitempty"`
 	// KajiToolGroupsVersion records which tool group layout DisabledKajiToolGroups was written for (see KajiToolGroupsLayoutVersion); the daemon migrates older layouts once on load and owns this field, so it is not exposed to clients.
 	KajiToolGroupsVersion int `json:"-" yaml:"kaji_tool_groups_version,omitempty"`
 	// AskParentTimeoutMinutes bounds how long a child session waits for its parent to reply to ask_parent before it is told to continue on its own; 0 waits indefinitely.

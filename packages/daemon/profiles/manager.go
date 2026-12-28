@@ -369,6 +369,20 @@ var (
 	kajiFolderReaders          = []string{protocol.KajiAgentProviderID}
 )
 
+// SkillNames are the names that agents know the skills in folders of these names by: the folder's own, and the one a skill gives itself.
+func (m *Manager) SkillNames(workspaceCwd string, folders []string) []string {
+	if len(folders) == 0 {
+		return nil
+	}
+	names := slices.Clone(folders)
+	for _, sk := range m.DiscoverSkills(workspaceCwd) {
+		if sk.Path != "" && slices.Contains(folders, sk.Folder()) && !slices.Contains(names, sk.Name) {
+			names = append(names, sk.Name)
+		}
+	}
+	return names
+}
+
 // DiscoverSkills scans workspace and user skill folders (*.md / SKILL.md) and includes built-in orchestration skills.
 func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 	home, homeErr := os.UserHomeDir()
