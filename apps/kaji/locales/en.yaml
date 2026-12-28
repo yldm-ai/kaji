@@ -9733,6 +9733,8 @@ phonePairingLink:
   message: "Paste a pairing link"
 phoneComputers:
   message: "Computers"
+phoneOtherComputers:
+  message: "{count, plural, one {# other computer} other {# other computers}}"
 phoneAddComputer:
   message: "Add computer"
 phoneMoveTitle:

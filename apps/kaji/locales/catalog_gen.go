@@ -826,6 +826,7 @@ var Parameters = map[string][]string{
 	"PhoneOffline":                      {"host"},
 	"PhoneUnreached":                    {"host"},
 	"PhonePairNeeded":                   {"host"},
+	"PhoneOtherComputers":               {"count"},
 	"PhoneMoveTitle":                    {"name"},
 	"PhoneMoveTo":                       {"place"},
 	"PhoneLostMinutes":                  {"count"},
@@ -1619,6 +1620,7 @@ type Translation struct {
 	PhoneOffline                      func(host string) string
 	PhoneUnreached                    func(host string) string
 	PhonePairNeeded                   func(host string) string
+	PhoneOtherComputers               func(count int) string
 	PhoneMoveTitle                    func(name string) string
 	PhoneMoveTo                       func(place string) string
 	PhoneLostMinutes                  func(count int) string
@@ -24649,6 +24651,7 @@ func init() {
 		i18n.MessageSpec{Key: "phoneOffline", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneUnreached", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phonePairNeeded", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "phoneOtherComputers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "phoneMoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneMoveTo", Params: []i18n.Param{{Name: "place", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phoneLostMinutes", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -26770,6 +26773,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhonePairNeeded != nil {
 		s.PhonePairNeeded = t.PhonePairNeeded
+	}
+	if t.PhoneOtherComputers != nil {
+		s.PhoneOtherComputers = t.PhoneOtherComputers
 	}
 	if t.PhoneMoveTitle != nil {
 		s.PhoneMoveTitle = t.PhoneMoveTitle
@@ -91548,6 +91554,60 @@ func PhoneComputers(cx *core.Scope) string { return textFor(cx, textPhoneCompute
 
 // PhoneComputers is the package's PhoneComputers in the language of msgs.
 func (msgs Messages) PhoneComputers() string { return msgs.text(textPhoneComputers) }
+
+// PhoneOtherComputers says "{count, plural, one {# other computer} other {# other computers}}"
+// in the language the app shows under cx.
+func PhoneOtherComputers(cx *core.Scope, count int) string { return For(cx).PhoneOtherComputers(count) }
+
+// PhoneOtherComputers is the package's PhoneOtherComputers in the language of msgs.
+func (msgs Messages) PhoneOtherComputers(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhoneOtherComputers(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phoneOtherComputers", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PhoneOtherComputers; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phoneOtherComputers", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PhoneOtherComputers; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" other computer")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" other computers")
+			}
+			return b.String()
+		case "ja":
+			return "ほかに" + i18n.FormatNumber("ja", float64(count)) + "台"
+		case "zh-Hans":
+			return "另有 " + i18n.FormatNumber("zh-Hans", float64(count)) + " 台电脑"
+		}
+	}
+}
 
 // PhoneAddComputer says "Add computer"
 // in the language the app shows under cx.
