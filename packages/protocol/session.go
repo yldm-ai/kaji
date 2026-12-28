@@ -71,7 +71,9 @@ type AgentModelDefinition struct {
 	IsDefault              bool     `json:"isDefault,omitempty"`
 	ContextWindowMaxTokens int      `json:"contextWindowMaxTokens,omitempty"`
 	// Price is what the model costs, for an agent that works out its cost from it; nil when nobody knows.
-	Price                   *ModelPrice         `json:"price,omitempty"`
+	Price *ModelPrice `json:"price,omitempty"`
+	// Pictures says whether the model takes pictures; nil when nobody knows.
+	Pictures                *bool               `json:"pictures,omitempty"`
 	ThinkingOptions         []AgentSelectOption `json:"thinkingOptions,omitempty"`
 	DefaultThinkingOptionID string              `json:"defaultThinkingOptionId,omitempty"`
 	Legacy                  bool                `json:"legacy,omitempty"`
@@ -263,6 +265,8 @@ type SessionPermissionRequest struct {
 	CreatedAt   time.Time      `json:"createdAt"`
 	Resolved    bool           `json:"resolved,omitempty"`
 	Decision    string         `json:"decision,omitempty"`
+	// ToolKind is "edit" for a tool that changes files and whose name does not say so.
+	ToolKind string `json:"toolKind,omitempty"`
 	// AutoReview is set when auto mode handed the request to the user, with the reviewer's reason or its unavailability.
 	AutoReview *AutoReview `json:"autoReview,omitempty"`
 	// AlwaysRules are what an allow_always answer with PermissionScopeCommand adds to the session's PermissionRules.

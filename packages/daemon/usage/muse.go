@@ -866,7 +866,7 @@ func (s *Service) probeAntigravity(ctx context.Context, agg localAgg, force bool
 	snap := baseSnap("antigravity", "Antigravity", agg)
 	if !force && (!s.agentDue("antigravity") || !s.antigravityUsed()) {
 		if prev, ok := s.cachedSnapshot("antigravity"); ok {
-			prev.InputTokens, prev.OutputToken, prev.CostUSD, prev.Sessions = agg.inTok, agg.outTok, agg.cost, agg.sessions
+			prev.InputTokens, prev.OutputToken, prev.CostUSD, prev.CostUnknown, prev.Sessions = agg.inTok, agg.outTok, agg.cost, agg.costUnknown, agg.sessions
 			return reading{UsageSnapshot: prev}
 		}
 		snap.Error = "Refresh to read Antigravity usage"

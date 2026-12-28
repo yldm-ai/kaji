@@ -9,6 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
+	"github.com/yldm-ai/kaji/packages/relay/tailnet"
 )
 
 // hostRoads is where a paired computer said it can be reached last, and which of these ways worked.
@@ -94,7 +95,19 @@ func (s *AppState) waysTo(host HostEntry, noLAN bool) []client.Road {
 	if !slices.ContainsFunc(ways, func(w client.Road) bool { return w.Name == paired.Name }) {
 		ways = slices.Insert(ways, min(1, len(ways)), paired)
 	}
+	for i := range ways {
+		ways[i] = s.overTailnet(host, ways[i])
+	}
 	return slices.DeleteFunc(ways, func(w client.Road) bool { return noLAN && lanHost(w.Name) != "" })
+}
+
+// overTailnet lets way, if it leads to a Tailscale address, go through the app's own Tailscale node first. The system reaches such an address only while a Tailscale app is connected on this device, which a phone away from home often has not. Both prove the key of host.
+func (s *AppState) overTailnet(host HostEntry, way client.Road) client.Road {
+	if !tailnet.ValidEndpoint(way.Name) || s.Tailnet == nil || host.Transport != protocol.SessionTransportTailscale && !s.Tailnet.Enabled() {
+		return way
+	}
+	both := []client.Road{{Name: "own node", Dial: client.TailnetDialer(s.Tailnet, way.Name, host.PubKey)}, client.SealedRoad(way.Name, host.PubKey)}
+	return client.Road{Name: way.Name, Dial: func(ctx context.Context) (relay.Transport, error) { return new(client.Roads).Dial(ctx, both) }}
 }
 
 // hostDialer connects to a host that has more than the one address its URL names, or whose URL needs more than a plain connection. It is nil for the others.

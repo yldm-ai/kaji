@@ -1481,7 +1481,7 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 	case protocol.MsgWorkspaceUpdateEvent:
 		if c.handlers.OnWorkspaceUpdate != nil {
 			var w protocol.Workspace
-			if json.Unmarshal(sm.Data, &w) == nil {
+			if parseFastWorkspace(sm.Data, &w) || json.Unmarshal(sm.Data, &w) == nil {
 				c.handlers.OnWorkspaceUpdate(w)
 			}
 		}
@@ -1495,7 +1495,7 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 	case protocol.MsgSessionUpdateEvent:
 		if c.handlers.OnSessionUpdate != nil {
 			var a protocol.SessionSnapshot
-			if json.Unmarshal(sm.Data, &a) == nil {
+			if parseFastSessionSnapshot(sm.Data, &a) || json.Unmarshal(sm.Data, &a) == nil {
 				c.handlers.OnSessionUpdate(a)
 			}
 		}
@@ -1542,11 +1542,8 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 		}
 	case protocol.MsgCheckoutStatusEvent:
 		if c.handlers.OnCheckoutStatus != nil {
-			var ev struct {
-				Cwd    string                  `json:"cwd"`
-				Status protocol.CheckoutStatus `json:"status"`
-			}
-			if json.Unmarshal(sm.Data, &ev) == nil {
+			var ev protocol.CheckoutStatusEvent
+			if parseFastCheckoutStatusEvent(sm.Data, &ev) || json.Unmarshal(sm.Data, &ev) == nil {
 				c.handlers.OnCheckoutStatus(ev.Cwd, ev.Status)
 			}
 		}
@@ -2499,6 +2496,12 @@ func (c *Client) uploadFrom(ctx context.Context, begin protocol.FileBeginMeta, r
 // DownloadFile streams raw file bytes over the binary file transfer protocol from cwd/relPath.
 func (c *Client) DownloadFile(ctx context.Context, cwd, relPath string) ([]byte, error) {
 	data, _, err := c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath})
+	return data, err
+}
+
+// DownloadPicture downloads the picture cwd/relPath to show it. One with a side longer than maxSide comes smaller, except from a host that does not do this yet.
+func (c *Client) DownloadPicture(ctx context.Context, cwd, relPath string, maxSide int) ([]byte, error) {
+	data, _, err := c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, MaxSide: maxSide})
 	return data, err
 }
 

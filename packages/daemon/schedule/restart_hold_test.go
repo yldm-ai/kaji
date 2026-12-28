@@ -34,5 +34,5 @@ func TestRestartHoldDefersDueRunsAndRefusesManualOnes(t *testing.T) {
 	if _, err := f.runner.RunOnce(sc.ID); err != nil {
 		t.Fatal(err)
 	}
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 && s.Deferred == nil })
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" && s.Deferred == nil })
 }

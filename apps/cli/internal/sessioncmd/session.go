@@ -239,6 +239,16 @@ func NewRunCmd() *cobra.Command {
 					return err
 				}
 			}
+			if target.callerSessionID == "" && o.profile == "" && !cmd.Flags().Changed("provider") {
+				own, err := projectAgent(rctx, cl.Client, where.workspaceID, dir)
+				if err != nil {
+					return err
+				}
+				if own.Provider != "" {
+					provider = own.Provider
+					cfg.Provider, cfg.Model = own.Provider, cmp.Or(model, own.Model)
+				}
+			}
 			// Checked before the workspace is created, so that a refused run leaves none behind.
 			if cfg.ProviderOptions, err = checkRunConfig(rctx, cl.Client, cfg, dir, target.callerSessionID, cmd.Flags().Changed("mode"), o.options); err != nil {
 				return err
@@ -435,7 +445,7 @@ func NewRunCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&o.profile, "profile", "", "Session profile to start from, by name or ID (see kaji profile ls); other flags override it")
-	f.StringVar(&o.provider, "provider", "demo", "Provider or provider/model (e.g. claude/opus, codex, demo); inside a session the default is that session's own")
+	f.StringVar(&o.provider, "provider", "demo", "Provider or provider/model (e.g. claude/opus, codex, demo); the default is the agent set for the project, and inside a session that session's own")
 	f.StringVar(&o.model, "model", "", "Model ID")
 	f.StringVar(&o.mode, "mode", "", "Execution mode: default (asks first), plan, auto or full-access (default: the provider's)")
 	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID for this run")
@@ -1202,7 +1212,7 @@ func NewAttachCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "attach <session-id>",
 		Short: "Chat with a session in the terminal: read along, write, approve and stop",
-		Long:  "Open a session as a chat in the terminal. Read what it does as it happens, send messages, answer its permissions, questions and plans, and stop it. The session goes on when you leave.\n\nWith --plain, with --json, or when the output is not a terminal, the command only prints the session's output as it comes.",
+		Long:  "Open a session as a chat in the terminal. Read what it does as it happens, send messages, answer its permissions, questions and plans, and stop it. When the connection is lost, it comes back by itself and shows what you missed. The session goes on when you leave.\n\nWith --plain, with --json, or when the output is not a terminal, the command only prints the session's output as it comes.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := cmdutil.ValidateStreamFormat("attach"); err != nil {

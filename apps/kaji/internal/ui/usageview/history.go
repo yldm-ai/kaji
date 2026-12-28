@@ -19,24 +19,36 @@ import (
 const (
 	historyChartHeight = 132
 	historyColumnWidth = 76
+	// historySpendWidth holds an amount and the words that it leaves something out.
+	historySpendWidth = 124
 )
 
-// historyPeriods are the lengths of the period to choose from, in days.
-var historyPeriods = []int{7, 30, 90, historyYear, state.UsageAllTime}
+// HistoryPeriods are the lengths of the period to choose from, in days.
+var HistoryPeriods = []int{7, 30, 90, historyYear, state.UsageAllTime}
 
 // historyYear is the period that shows as a calendar.
 const historyYear = 365
 
-// History is the History tab: what the turns of the chosen days used, by day and by model or project.
-func History(cx *core.Scope, app *state.AppState) core.Node {
-	h, colors := app.Resources.History, ui.ColorsOf(cx)
-	// Reading again when the host changes, and on opening the tab.
+// HistoryPeriodLabel names the period of n days of HistoryPeriods.
+func HistoryPeriodLabel(cx *core.Scope, n int) string {
+	switch n {
+	case historyYear:
+		return locales.UsageHistoryYear(cx)
+	case state.UsageAllTime:
+		return locales.UsageHistoryAll(cx)
+	}
+	return locales.UsageHistoryDays(cx, n)
+}
+
+// HistoryTotal reads the history now and again when the host changes, and returns what all its turns used.
+func HistoryTotal(cx *core.Scope, app *state.AppState) *core.Memo[protocol.UsageTotal] {
+	h := app.Resources.History
 	cx.Effect(func() {
 		if app.Client() != nil {
 			cx.Untrack(h.Refresh)
 		}
 	})
-	total := core.NewMemo(cx, func() protocol.UsageTotal {
+	return core.NewMemo(cx, func() protocol.UsageTotal {
 		var t protocol.UsageTotal
 		if v := h.View.Get(); v != nil {
 			for _, r := range v.History.Rows {
@@ -45,6 +57,12 @@ func History(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return t
 	})
+}
+
+// History is the History tab: what the turns of the chosen days used, by day and by model or project.
+func History(cx *core.Scope, app *state.AppState) core.Node {
+	h, colors := app.Resources.History, ui.ColorsOf(cx)
+	total := HistoryTotal(cx, app)
 	return core.View{
 		TestID: "usage-history",
 		Style:  core.Style{Gap: 16},
@@ -53,38 +71,27 @@ func History(cx *core.Scope, app *state.AppState) core.Node {
 				TestID: "usage-history-days",
 				Size:   ui.SizeSmall,
 				OptionsFunc: func() []ui.Option[int] {
-					opts := make([]ui.Option[int], len(historyPeriods))
-					for i, n := range historyPeriods {
-						label := locales.UsageHistoryDays(cx, n)
-						switch n {
-						case historyYear:
-							label = locales.UsageHistoryYear(cx)
-						case state.UsageAllTime:
-							label = locales.UsageHistoryAll(cx)
-						}
-						opts[i] = ui.Option[int]{Value: n, Label: label, TestID: "usage-history-days-" + strconv.Itoa(n)}
+					opts := make([]ui.Option[int], len(HistoryPeriods))
+					for i, n := range HistoryPeriods {
+						opts[i] = ui.Option[int]{Value: n, Label: HistoryPeriodLabel(cx, n), TestID: "usage-history-days-" + strconv.Itoa(n)}
 					}
 					return opts
 				},
 				Value:    h.Days.Get,
 				OnChange: h.SetDays,
 			},
-			core.Show{When: func() bool { return historyNote(cx, h) != "" }, Then: func(cx *core.Scope) core.Node {
-				return core.View{TestID: "usage-history-note", Children: []core.Node{theme.Textf(func() string { return historyNote(cx, h) }, 12.5, ui.Regular, colors.Muted)}}
+			core.Show{When: func() bool { return HistoryNote(cx, h) != "" }, Then: func(cx *core.Scope) core.Node {
+				return core.View{TestID: "usage-history-note", Children: []core.Node{theme.Textf(func() string { return HistoryNote(cx, h) }, 12.5, ui.Regular, colors.Muted)}}
 			}},
 			core.Show{When: func() bool { return total.Get().Turns > 0 }, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Gap: 20}, Children: []core.Node{
 					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 28}, Children: []core.Node{
 						historyFigure("tokens", colors, func() string { return locales.UsageHistoryTokens(cx) }, func() string { return CompactTokens(total.Get().Tokens()) }),
 						historyFigure("cached", colors, func() string { return locales.UsageHistoryCached(cx) }, func() string { return CompactTokens(total.Get().CachedInputTokens) }),
-						historyFigure("spend", colors, func() string { return locales.UsageHistorySpend(cx) }, func() string { return Spend(total.Get().CostUSD) }),
+						historyFigure("spend", colors, func() string { return locales.UsageHistorySpend(cx) }, func() string { return HistoryCost(cx, total.Get()) }),
 						historyFigure("turns", colors, func() string { return locales.UsageHistoryTurns(cx) }, func() string { return i18n.FormatInteger(i18n.Language(cx), float64(total.Get().Turns)) }),
 					}},
-					core.Show{
-						When: func() bool { return isHistoryYear(h.View.Get()) },
-						Then: func(cx *core.Scope) core.Node { return historyCalendar(cx, h) },
-						Else: func(cx *core.Scope) core.Node { return historyChart(cx, h) },
-					},
+					HistoryDays(cx, h),
 					historyTable(cx, app, h),
 				}}
 			}},
@@ -92,8 +99,8 @@ func History(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// historyNote says why the tab shows no figures, or that they do not reach back over the whole period.
-func historyNote(cx *core.Scope, h *state.UsageHistoryState) string {
+// HistoryNote says why the tab shows no figures, or that they do not reach back over the whole period.
+func HistoryNote(cx *core.Scope, h *state.UsageHistoryState) string {
 	if h.NeedsUpdate.Get() {
 		return locales.UsageHistoryNeedsUpdate(cx)
 	}
@@ -114,6 +121,15 @@ func historyNote(cx *core.Scope, h *state.UsageHistoryState) string {
 		return locales.UsageHistorySince(cx, historyDay(cx, since))
 	}
 	return ""
+}
+
+// HistoryDays shows how much was used when: a bar for each day or month, or a calendar of a year.
+func HistoryDays(cx *core.Scope, h *state.UsageHistoryState) core.Node {
+	return core.Show{
+		When: func() bool { return isHistoryYear(h.View.Get()) },
+		Then: func(cx *core.Scope) core.Node { return historyCalendar(cx, h) },
+		Else: func(cx *core.Scope) core.Node { return historyChart(cx, h) },
+	}
 }
 
 func historyFigure(id string, colors ui.Colors, label, value func() string) core.Node {
@@ -160,6 +176,7 @@ func addHistoryRow(t *protocol.UsageTotal, r *protocol.UsageHistoryRow) {
 	t.CachedInputTokens += r.CachedInputTokens
 	t.OutputTokens += r.OutputTokens
 	t.CostUSD += r.CostUSD
+	t.CostUnknown = t.CostUnknown || r.CostUnknown
 }
 
 // historyBars sums the view's rows per day, days without a turn included.
@@ -369,7 +386,10 @@ func historyBarText(cx *core.Scope, b historyBar) string {
 	out.WriteString(locales.UsageHistoryTokens(cx))
 	if b.CostUSD > 0 {
 		out.WriteString(" · ")
-		out.WriteString(Spend(b.CostUSD))
+		out.WriteString(HistoryCost(cx, b.UsageTotal))
+	} else if b.CostUnknown {
+		out.WriteString(" · ")
+		out.WriteString(locales.UsageHistorySpendUnknown(cx))
 	}
 	return out.String()
 }
@@ -472,13 +492,30 @@ func historyTotals(v *state.UsageHistoryView, by string) []protocol.UsageTotal {
 	return totals
 }
 
-func historyTable(cx *core.Scope, app *state.AppState, h *state.UsageHistoryState) core.Node {
-	colors := ui.ColorsOf(cx)
-	rows := core.NewMemoFunc(cx, func() []protocol.UsageTotal {
+// HistoryRows are the models or projects of the period, those that used the most first (tracked).
+func HistoryRows(cx *core.Scope, h *state.UsageHistoryState) *core.Memo[[]protocol.UsageTotal] {
+	return core.NewMemoFunc(cx, func() []protocol.UsageTotal {
 		return historyTotals(h.View.Get(), h.By.Get())
 	}, nil)
+}
+
+// HistoryRowName is what the row of key stands for. provider is empty for a project.
+func HistoryRowName(cx *core.Scope, key string) (provider string, name func() string) {
+	first, second, model := strings.Cut(key, "\x00")
+	if model {
+		return first, func() string { return cmp.Or(second, locales.UsageHistoryDefaultModel(cx)) }
+	}
+	return "", func() string { return cmp.Or(first, locales.UsageHistoryNoProject(cx)) }
+}
+
+func historyTable(cx *core.Scope, app *state.AppState, h *state.UsageHistoryState) core.Node {
+	colors := ui.ColorsOf(cx)
+	rows := HistoryRows(cx, h)
+	column := func(width core.Points, value func() string, color func() core.Color) core.Node {
+		return core.View{Style: core.Style{Width: core.Pt(width), AlignItems: core.AlignEnd, FlexShrink: core.NoShrink}, Children: []core.Node{theme.Textf(value, 12.5, ui.Regular, color)}}
+	}
 	number := func(value func() string, color func() core.Color) core.Node {
-		return core.View{Style: core.Style{Width: core.Pt(historyColumnWidth), AlignItems: core.AlignEnd, FlexShrink: core.NoShrink}, Children: []core.Node{theme.Textf(value, 12.5, ui.Regular, color)}}
+		return column(historyColumnWidth, value, color)
 	}
 	return core.View{TestID: "usage-history-table", Style: core.Style{Gap: 2}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Bottom: 6}}, Children: []core.Node{
@@ -497,16 +534,14 @@ func historyTable(cx *core.Scope, app *state.AppState, h *state.UsageHistoryStat
 			core.View{Style: core.Style{FlexGrow: 1}},
 			number(func() string { return locales.UsageHistoryTokens(cx) }, colors.Muted),
 			number(func() string { return locales.UsageHistoryOutput(cx) }, colors.Muted),
-			number(func() string { return locales.UsageHistorySpend(cx) }, colors.Muted),
+			column(historySpendWidth, func() string { return locales.UsageHistorySpend(cx) }, colors.Muted),
 			number(func() string { return locales.UsageHistoryTurns(cx) }, colors.Muted),
 		}},
 		core.Each(rows.Get, func(t protocol.UsageTotal) string { return t.Key }, func(cx *core.Scope, row func() protocol.UsageTotal, _ func() int) core.Node {
-			first, second, model := strings.Cut(row().Key, "\x00")
-			name := func() string { return cmp.Or(first, locales.UsageHistoryNoProject(cx)) }
+			provider, name := HistoryRowName(cx, row().Key)
 			mark := core.Node(nil)
-			if model {
-				name = func() string { return cmp.Or(second, locales.UsageHistoryDefaultModel(cx)) }
-				mark = theme.ProviderMark{Provider: first, Extends: app.ProviderExtends(first), Size: 14}
+			if provider != "" {
+				mark = theme.ProviderMark{Provider: provider, Extends: app.ProviderExtends(provider), Size: 14}
 			}
 			return core.View{
 				TestID:    "usage-history-row",
@@ -519,7 +554,7 @@ func historyTable(cx *core.Scope, app *state.AppState, h *state.UsageHistoryStat
 					}},
 					number(func() string { return CompactTokens(row().Tokens()) }, colors.Text),
 					number(func() string { return CompactTokens(row().OutputTokens) }, colors.Text),
-					number(func() string { return Spend(row().CostUSD) }, colors.Text),
+					column(historySpendWidth, func() string { return HistoryCost(cx, row()) }, colors.Text),
 					number(func() string { return i18n.FormatInteger(i18n.Language(cx), float64(row().Turns)) }, colors.Text),
 				},
 			}
@@ -560,6 +595,19 @@ func Cost(cx *core.Scope, u protocol.SessionUsage) string {
 		return locales.CostNotKnown(cx)
 	}
 	return locales.CostAtLeast(cx, Spend(u.TotalCostUSD))
+}
+
+// HistoryCost writes what the turns of t cost, and says so when the cost of some is not known.
+func HistoryCost(cx *core.Scope, t protocol.UsageTotal) string {
+	return Cost(cx, protocol.SessionUsage{TotalCostUSD: t.CostUSD, CostUnknown: t.CostUnknown})
+}
+
+// ShortCost is HistoryCost for a narrow place, with a plus sign for the words that some cost is not known.
+func ShortCost(cx *core.Scope, t protocol.UsageTotal) string {
+	if t.CostUnknown && t.CostUSD != 0 {
+		return Spend(t.CostUSD) + "+"
+	}
+	return HistoryCost(cx, t)
 }
 
 // CompactTokens writes a token count in three digits or so: 940, 12.4k, 3.1M.

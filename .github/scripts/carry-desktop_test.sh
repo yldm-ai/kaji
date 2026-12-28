@@ -55,12 +55,6 @@ refuse() {
   if got=$("$script" "$2" "$3" 2>&1 >/dev/null); then echo "$1: accepted" >&2; exit 1; fi
   [[ "$got" == *"$4"* ]] || { echo "$1: said \"$got\", want \"$4\"" >&2; exit 1; }
 }
-# web FOLDER: adds the web app and its signed list to FOLDER.
-web=(kaji-web-0.1.1.20.zip kaji-web.yaml)
-web() {
-  echo app > "$1/${web[0]}"
-  printf 'format: 1\napp: dev.yldm.kaji.web.p2\nversion: "0.1.1.20"\ntargets:\n  linux_x64:\n    - url: %s\n      size: 4\n      sha256: "%s"\n      kind: binary\nsignatures:\n  - algorithm: ed25519\n    signature: "x"\n' "${web[0]}" "$(sha256 "$1/${web[0]}")" > "$1/kaji-web.yaml"
-}
 all=macos_arm64,linux_x64,linux_arm64
 # The latest release still has files for Windows, which are left behind, and as the one before the first with Linux has none for it.
 list "$LATEST" "${packages[0]}"
@@ -68,8 +62,10 @@ expect 'nothing built, no Linux yet' '' 'macOS 0.1.1.20' "${mac[@]}" "${lists[@]
 for file in "${linux[@]}"; do echo old > "$LATEST/$file"; done
 list "$LATEST" "${packages[@]}"
 expect 'nothing built' '' $'macOS 0.1.1.20\nLinux 0.1.1.20' "${mac[@]}" "${linux[@]}" "${lists[@]}"
-web "$LATEST"
-expect 'nothing built, with a web app' '' $'macOS 0.1.1.20\nLinux 0.1.1.20' "${mac[@]}" "${linux[@]}" "${lists[@]}" "${web[@]}"
+# A release has no web app, also when the one before it has.
+for file in kaji-web-0.1.1.20.zip kaji-web.yaml; do echo old > "$LATEST/$file"; done
+expect 'nothing built, a web app before' '' $'macOS 0.1.1.20\nLinux 0.1.1.20' "${mac[@]}" "${linux[@]}" "${lists[@]}"
+rm "$LATEST"/kaji-web*
 for targets in macos_arm64 linux_x64,linux_arm64 windows_x64; do refuse "built $targets" "$targets" "$dir/some" 'are not the desktop targets'; done
 
 # The apps would find an update they cannot download, on whichever way the file is missing.
@@ -78,18 +74,10 @@ refuse 'a package is missing' '' "$dir/missing" 'names kaji-0.1.1.20-linux-arm64
 echo other > "$LATEST/kaji-0.1.1.20-linux-arm64.AppImage"
 refuse 'a package is another one' '' "$dir/other" 'kaji-0.1.1.20-linux-arm64.AppImage is not the file'
 mv "$dir/kaji-0.1.1.20-linux-arm64.AppImage" "$LATEST/"
-mv "$LATEST/${web[0]}" "$dir/"
-refuse 'the web app is missing' '' "$dir/no-web" "kaji-web.yaml names ${web[0]}"
-echo other > "$LATEST/${web[0]}"
-refuse 'the web app is another one' '' "$dir/other-web" "${web[0]} is not the file that kaji-web.yaml names"
-mv "$dir/${web[0]}" "$LATEST/"
 
 # A release that builds the app has nothing to carry, and its own list is checked the same way.
 cp -R "$LATEST" "$dir/built"
 [[ -z "$("$script" "$all" "$dir/built")" ]]
-mv "$dir/built/kaji-web.yaml" "$dir/"
-refuse 'the web app was not built' "$all" "$dir/built" 'not the web app'
-mv "$dir/kaji-web.yaml" "$dir/built/"
 rm "$dir/built/kaji-0.1.1.20-linux-x64.deb"
 refuse 'a built package is missing' "$all" "$dir/built" 'names kaji-0.1.1.20-linux-x64.deb'
 list "$dir/built" "${packages[0]}"
@@ -100,7 +88,6 @@ export CARRY_CACHE="$dir/cache"
 # Each file has contents of its own, since the cache keeps equal ones once.
 for file in "$LATEST"/*; do echo "$file" > "$file"; done
 list "$LATEST" "${packages[@]}"
-web "$LATEST"
 "$script" '' "$dir/first" >/dev/null
 count=$(ls "$CARRY_CACHE" | wc -l)
 SOURCE=/nowhere "$script" '' "$dir/second" >/dev/null

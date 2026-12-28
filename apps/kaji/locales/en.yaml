@@ -909,6 +909,10 @@ projectsCleanupOff:
   message: Off
 projectsCleanupCustom:
   message: Custom rules
+projectsAgent:
+  message: Agent for new sessions
+projectsAgentLast:
+  message: Same as last time
 projectsShipMode:
   message: Ship
 projectsShipBranchPR:
@@ -991,6 +995,8 @@ settingsChatWidthFull:
   message: Full width
 terminalFont:
   message: "Terminal font"
+interfaceFontSystem:
+  message: "System font"
 terminalFontSystem:
   message: "System monospaced"
 terminalFontSize:
@@ -1303,6 +1309,9 @@ usageHistoryTurns:
   message: "Turns"
 usageHistorySpend:
   message: "Spend"
+usageHistorySpendUnknown:
+  message: "Spend not known"
+  description: 'Follows a day and its tokens when nobody knows what its turns cost.'
 usageHistoryModels:
   message: "Models"
 usageHistoryProjects:
@@ -2003,6 +2012,23 @@ modelPriceOutput:
   message: "Output, $ per 1M"
 modelPriceCached:
   message: "Cached input, $ per 1M"
+modelPictures:
+  message: "Pictures"
+modelPicturesListed:
+  message: "As the service says"
+modelPicturesSeen:
+  message: "Can see them"
+modelPicturesNot:
+  message: "Can't see them"
+modelNoPictures:
+  message: "no pictures"
+  description: 'Part of the same line as modelContext: the model cannot look at pictures.'
+kajiAgentPictureModel:
+  message: "Model that describes them for models that can't see them"
+  description: 'Below the title "Pictures".'
+picturesUnseen:
+  message: "{model} can't see pictures. It only learns where they are."
+  description: 'Warning below the pictures attached to a message, before it is sent.'
 contextCompactNow:
   message: Compact context
 compactionRunning:
@@ -3110,6 +3136,48 @@ wsEnvUnusedHint:
   message: "A project may not set this in its .env file, because it steers programs. Add it below to use it."
 wsEnvSyncDisk:
   message: Sync .env file
+hooksTitle:
+  message: "Hooks"
+hooksFooter:
+  message: "These commands run on this computer as its owner, around the tools of every session. They get the call as JSON on standard input, and the file in KAJI_FILE. A project cannot add any."
+hooksAgents:
+  message: "Claude Code, Codex and the Kaji agent run them for every tool. Other agents run them before a tool only when they ask for permission."
+hooksOwnerOnly:
+  message: "Only the owner of this computer can see and change its hooks"
+hooksOldHost:
+  message: "Update Kaji on this computer to use hooks"
+hooksEmpty:
+  message: "No hooks"
+hooksAdd:
+  message: "Add hook"
+hooksEdit:
+  message: "Edit hook"
+hooksWhen:
+  message: "When"
+hooksBefore:
+  message: "Before a tool"
+hooksAfter:
+  message: "After a tool"
+hooksTools:
+  message: "Tools"
+hooksEveryTool:
+  message: "Every tool"
+hooksCommands:
+  message: "Shell commands"
+hooksEdits:
+  message: "File changes"
+hooksNamed:
+  message: "Tools by name"
+hooksTime:
+  message: "Time limit"
+hooksSeconds:
+  message: "{count, plural, one {# second} other {# seconds}}"
+hooksCommand:
+  message: "Command"
+hooksBeforeHint:
+  message: "Exit code 2 stops the tool, and the agent reads what the command wrote to standard error as the reason."
+hooksAfterHint:
+  message: "With exit code 2 the agent reads what the command wrote to standard error."
 mcpTitle:
   message: "MCP servers"
 mcpSubtitle:
@@ -3687,6 +3755,13 @@ liveApprovalsDetail:
 liveApprovalsDetailUnlocked:
   message: "Shows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runs"
   description: "Android only, where the system lets anyone holding the phone press the buttons."
+notifyInBackground:
+  message: "Look now and then in the background"
+  description: "A switch: the phone app asks the computers from time to time whether something waits for the user, while it is not on screen."
+notifyInBackgroundDetail:
+  message: "iOS decides when, so a notification can come late. Nothing comes once iOS has closed Kaji."
+notifyInBackgroundDetailAndroid:
+  message: "Android decides when, so a notification can come late. Nothing comes once Android has closed Kaji."
 liveWaitingApproval:
   message: "Waiting for approval"
 liveWaitingAnswer:
@@ -4975,6 +5050,14 @@ schedulesRunQuiet:
   message: "Quiet"
 schedulesRunAlerted:
   message: "Alerted"
+navScheduleResults:
+  message: "Results"
+schedulesResultsEmpty:
+  message: "No schedule has run in the last 7 days."
+schedulesResultsQuiet:
+  message: "{count, plural, one {# more run in the last 7 days had nothing to report} other {# more runs in the last 7 days had nothing to report}}"
+schedulesRunWaiting:
+  message: "Waiting"
 schedulesRunInterrupted:
   message: "Interrupted"
 schedulesRunsProgress:
@@ -5603,6 +5686,11 @@ linkOpenInKaji:
 linkOpenInSystem:
   message: "Open in the system browser"
   description: "Menu of a web link in a reply: opens it in the default browser of this device."
+signInReturns:
+  message: "The page returns to port {port} on {computer}."
+  description: "Asked before a sign-in page opens that sends the browser back to a program on the connected computer. {computer} is its name."
+signInPortTaken:
+  message: "Port {port} of this device is in use, so the page cannot return to it."
 browserWindowHeld:
   message: "This page wants to open {address}"
   description: "A page asked for a new window without a click; the message has an Open button."
@@ -10243,6 +10331,16 @@ nsgoBotAccessKept:
   message: "Leave empty to keep the saved code"
 agentAccount:
   message: "Account"
+kajiAgentWeb:
+  message: "Web"
+kajiAgentWebSearch:
+  message: "Search service"
+kajiAgentWebSearchNone:
+  message: "None"
+kajiAgentWebSearchUrl:
+  message: "SearXNG address"
+kajiAgentWebLocal:
+  message: "Read pages on the host and its local network"
 kajiAgentServiceAnother:
   message: "Add another model service"
 kajiAgentServiceAnotherHint:

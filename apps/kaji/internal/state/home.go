@@ -841,10 +841,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		})
 	}, nil)
 	h.Sections = core.NewMemoFunc(cx, func() []HomeSectionView {
-		sections, expanded := FilterHomeSections(h.sections(), h.expanded.Get(), h.Filter.Get())
-		if s.SinglePane.Get() && s.Shell.Pages != nil {
-			sections, expanded = s.Shell.Pages.HomeSections(sections, expanded)
-		}
+		sections, expanded := h.laidOut(h.sections())
 		view := HomeView(sections, h.shown.Get(), s.Sessions.Get(), s.RemoteSessions.Get(), expanded)
 		host := s.ActiveHostID.Get()
 		for _, sec := range view {
@@ -854,6 +851,16 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		}
 		return view
 	}, nil)
+	// Rows the user asks for with another host or host filter are not new either.
+	cx.Effect(func() {
+		s.ActiveHostID.Get()
+		h.HostFilter.Get()
+		cx.Untrack(func() {
+			if h.held != 0 {
+				h.hold()
+			}
+		})
+	})
 	cx.Effect(func() {
 		if !s.HomeShown() {
 			cx.Untrack(func() { h.Filter.Set("") })
@@ -866,13 +873,14 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		}
 		return out
 	}, nil)
-	// The new session follows the create-session preferences, and the worktree switch the project's last choice, until the user picks otherwise.
+	agent := core.NewMemo(cx, h.agent)
+	// The new session follows the agent of its project or else the create-session preferences, and the worktree switch the project's last choice, until the user picks otherwise.
 	cx.Effect(func() {
-		s.Providers.Get()
 		s.Chat.Preferences.Get()
+		own := agent.Get()
 		cx.Untrack(func() {
 			if !h.configChosen {
-				h.Config.Set(s.NewSessionConfig(s.DefaultNewSessionProvider()))
+				h.Config.Set(s.StartConfig(own))
 			}
 		})
 	})
@@ -953,6 +961,15 @@ func (h *HomeState) sections() []SidebarSection {
 		return FreezeLayout(fresh, frozen)
 	}
 	return fresh
+}
+
+// laidOut narrows sections to what Home is asked to show, and returns them with the toggled keys that open them (tracked).
+func (h *HomeState) laidOut(sections []SidebarSection) ([]SidebarSection, []string) {
+	sections, toggled := FilterHomeSections(sections, h.expanded.Get(), h.Filter.Get())
+	if h.app.SinglePane.Get() && h.app.Shell.Pages != nil {
+		sections, toggled = h.app.Shell.Pages.HomeSections(sections, toggled)
+	}
+	return sections, toggled
 }
 
 func (h *HomeState) freshSections() []SidebarSection {
@@ -1058,7 +1075,7 @@ func (h *HomeState) Freeze(reason FreezeReason, on bool) {
 	cx := h.app.Scope
 	switch {
 	case was == 0 && h.held != 0:
-		h.frozen.Set(core.Untracked(cx, h.freshSections))
+		h.hold()
 	case was != 0 && h.held == 0:
 		if n := core.Untracked(cx, h.PendingWhileFrozen); n > 0 {
 			cx.Announce(locales.HomeNewWhileFrozen(cx, n))
@@ -1067,14 +1084,69 @@ func (h *HomeState) Freeze(reason FreezeReason, on bool) {
 	}
 }
 
-// PendingWhileFrozen is how many rows the frozen list holds back (tracked).
+// hold keeps the layout the list has now.
+func (h *HomeState) hold() { h.frozen.Set(core.Untracked(h.app.Scope, h.freshSections)) }
+
+// hostLoaded lets the rows of a host into the frozen list once its first lists since the app reached it are in, as they are not new, only loaded late. hostID is "" for the active host. The rows on screen keep their places, since the pointer may rest on an answer.
+func (h *HomeState) hostLoaded(hostID string) {
+	frozen := h.frozen.GetUntracked()
+	if frozen == nil {
+		return
+	}
+	h.frozen.Set(admitRows(core.Untracked(h.app.Scope, h.freshSections), frozen, func(key string) bool {
+		host, _ := SplitRemoteHostKey(key)
+		return host == hostID
+	}))
+}
+
+// admitRows is the layout frozen has with fresh's data (FreezeLayout), where the rows it holds back and let takes join at the end of their sections.
+func admitRows(fresh, frozen []SidebarSection, let func(id string) bool) []SidebarSection {
+	out := FreezeLayout(fresh, frozen)
+	on := map[string]bool{}
+	for _, sec := range out {
+		for _, w := range sec.Workspaces {
+			on[w.ID] = true
+		}
+	}
+	next := 0
+	for _, sec := range fresh {
+		sec.Workspaces = slices.DeleteFunc(slices.Clone(sec.Workspaces), func(w protocol.Workspace) bool { return on[w.ID] || !let(w.ID) })
+		i := slices.IndexFunc(out, func(o SidebarSection) bool { return o.Key == sec.Key })
+		switch {
+		case i >= 0:
+			out[i].Workspaces = slices.Concat(out[i].Workspaces, sec.Workspaces)
+			next = i + 1
+		case len(sec.Workspaces) > 0:
+			out = slices.Insert(out, next, sec)
+			next++
+		}
+	}
+	return out
+}
+
+// PendingWhileFrozen is how many rows the frozen list holds back that show once it lets go (tracked): not those of a folded section or behind Show more.
 func (h *HomeState) PendingWhileFrozen() int {
 	frozen := h.frozen.Get()
 	if frozen == nil {
 		return 0
 	}
 	fresh := h.freshSections()
-	return PendingWhileFrozen(fresh, FreezeLayout(fresh, frozen))
+	return PendingWhileFrozen(homeRowsOpen(h.laidOut(fresh)), FreezeLayout(fresh, frozen))
+}
+
+// homeRowsOpen leaves of sections the rows on show, given the keys the user toggled: none of a folded section, and only the first HomeSectionRows until its HomeMoreKey is toggled.
+func homeRowsOpen(sections []SidebarSection, toggled []string) []SidebarSection {
+	out := make([]SidebarSection, 0, len(sections))
+	for _, sec := range sections {
+		if HomeSectionCollapsed(sec.Key, toggled) {
+			continue
+		}
+		if len(sec.Workspaces) > HomeSectionRows && !slices.Contains(toggled, HomeMoreKey(sec.Key)) {
+			sec.Workspaces = sec.Workspaces[:HomeSectionRows]
+		}
+		out = append(out, sec)
+	}
+	return out
 }
 
 // Toggle opens or collapses section or row key.
@@ -1362,7 +1434,13 @@ func (h *HomeState) Project() *protocol.Project {
 // SetProject picks the project the dispatch bar starts tasks in.
 func (h *HomeState) SetProject(id string) {
 	h.interaction++
+	before := core.Untracked(h.app.Scope, h.agent)
 	h.project.Set(id)
+	// An agent picked beside one project is not the other's, when one of them has its own.
+	if own := core.Untracked(h.app.Scope, h.agent); own != before {
+		h.configChosen = false
+		h.Config.Set(h.app.StartConfig(own))
+	}
 	if id != "" {
 		h.carryUnassigned(false)
 		host := h.app.ActiveHostID.GetUntracked()
@@ -1377,6 +1455,9 @@ func (h *HomeState) SetProject(id string) {
 		h.Worktree.Set(h.app.ProjectWorktreePreference(p.Path))
 	}
 }
+
+// agent is the agent of its own that the picked project has (tracked).
+func (h *HomeState) agent() protocol.ProjectAgent { return h.app.projectAgent(h.Project()) }
 
 // PickProject picks the project at path once the host lists it, as onboarding does for the project it just added.
 func (h *HomeState) PickProject(path string) {
@@ -1422,8 +1503,8 @@ func (h *HomeState) SetDefaultProvider(id string) {
 		return
 	}
 	h.configChosen = false
-	h.app.Chat.remember(id, "", "", "")
-	h.Config.Set(h.app.NewSessionConfig(id))
+	h.app.Chat.remember(id, "", "", "", protocol.ProjectAgent{})
+	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
 }
 
 // SetDefaultModel also updates the saved choice when returning to the CLI default (an empty model).
@@ -1433,13 +1514,13 @@ func (h *HomeState) SetDefaultModel(model string) {
 		return
 	}
 	h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: id, Model: &model})
-	h.Config.Set(h.app.NewSessionConfig(id))
+	h.Config.Set(h.app.NewSessionConfig(id, protocol.ProjectAgent{}))
 }
 
 // SetProvider picks the new session's provider with the model and mode last used with it.
 func (h *HomeState) SetProvider(id string) {
 	h.configChosen = true
-	h.Config.Set(h.app.NewSessionConfig(id))
+	h.Config.Set(h.app.NewSessionConfig(id, core.Untracked(h.app.Scope, h.agent)))
 }
 
 // ConfigChosen reports whether the user picked the new session's settings, so that they no longer follow the host's defaults.
@@ -1449,7 +1530,7 @@ func (h *HomeState) ConfigChosen() bool { return h.configChosen }
 func (h *HomeState) SetModel(id string) {
 	h.configChosen = true
 	provider := h.Config.GetUntracked().Provider
-	if id == "" && provider != "" {
+	if id == "" && provider != "" && core.Untracked(h.app.Scope, h.agent).Provider == "" {
 		h.app.Chat.changePreferences(protocol.SessionPreferenceChange{Provider: provider, Model: &id})
 	}
 	thinking := h.app.Chat.Preferences.GetUntracked().ProviderPreferences[provider].ThinkingByModel[id]
@@ -1505,7 +1586,7 @@ func (h *HomeState) start(stay bool) (string, bool) {
 		return "", false
 	}
 	h.app.RememberProjectWorktree(r.Path, r.Worktree)
-	h.app.Chat.remember(r.Provider, r.Model, r.Mode, r.Thinking)
+	h.app.Chat.remember(r.Provider, r.Model, r.Mode, r.Thinking, h.app.agentOf(r.ProjectID))
 	h.launch(r, stay)
 	return r.Key, true
 }

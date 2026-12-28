@@ -52,8 +52,8 @@ type Ops interface {
 	ArchiveWorkspace(workspaceID string) error
 	// MirrorWorkspaceStatus shows a card's column on the workspace started for it.
 	MirrorWorkspaceStatus(workspaceID, cardID string, status protocol.WorkspaceBoardStatus)
-	// DefaultProvider is the provider of a card when neither it nor its board names one.
-	DefaultProvider() string
+	// DefaultAgent is what a card of the project runs on when neither it nor its board names a provider.
+	DefaultAgent(projectID string) protocol.ProjectAgent
 	// ProviderModes lists the modes a provider offers, none when they are not known.
 	ProviderModes(providerID string) []protocol.SessionMode
 	// ScheduleCapReached reports that the schedule runner holds every global run slot, which pauses auto-run.
@@ -246,7 +246,7 @@ func (d *Dispatcher) fitCards(old, now protocol.Board) ([]protocol.BoardCard, er
 	if old.Provider == now.Provider {
 		return nil, nil
 	}
-	fallback := d.ops.DefaultProvider()
+	fallback := d.ops.DefaultAgent(now.ProjectID).Provider
 	provider := nonEmpty(now.Provider, fallback)
 	if strings.EqualFold(nonEmpty(old.Provider, fallback), provider) {
 		return nil, nil

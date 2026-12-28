@@ -430,23 +430,12 @@ func (s *AppState) SetNotificationPreferences(p protocol.NotificationPreferences
 
 // handleSessionAttention shows the OS notification the daemon picked this client for, when the user's preferences take it.
 func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
+	s.Refresh.heard(ev)
 	if !ev.ShouldNotify {
 		return
 	}
 	if !s.NotificationPreferences().ShouldDeliver(protocol.NotificationKind{Kind: "session", Reason: ev.Reason, Muted: ev.Muted}) {
 		return
-	}
-	cx := s.Scope
-	var title string
-	switch ev.Reason {
-	case protocol.AttentionPermission:
-		title = locales.NotifyTitleSessionPermission(cx)
-	case protocol.AttentionError:
-		title = locales.NotifyTitleSessionError(cx)
-	case protocol.AttentionBack:
-		title = locales.NotifyTitleSnoozeOver(cx)
-	default:
-		title = locales.NotifyTitleSessionFinished(cx)
 	}
 	sessionTitle := ""
 	for _, a := range s.Sessions.GetUntracked() {
@@ -464,21 +453,19 @@ func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 			}
 		}
 	}
-	if strings.TrimSpace(sessionTitle) != "" {
-		title += " · " + sessionTitle
-	}
-	// A finish names where it happened, "<workspace> · <session>", and its body is the workspace status or the reply's first sentence the daemon chose.
+	workspaceTitle := ""
 	if ev.Reason == protocol.AttentionFinished {
+		// The body of a finish is the workspace status or the reply's first sentence the daemon chose.
 		for _, w := range s.Workspaces.GetUntracked() {
-			if w.ID == ev.WorkspaceID && strings.TrimSpace(w.Title) != "" {
-				title = protocol.WorkspaceSessionTitle(w.Title, sessionTitle)
+			if w.ID == ev.WorkspaceID {
+				workspaceTitle = w.Title
 				break
 			}
 		}
 	}
 	n := core.Notification{
 		ID:    protocol.SessionNotificationID(ev.SessionID),
-		Title: title,
+		Title: s.attentionTitle(ev.Reason, sessionTitle, workspaceTitle),
 		Body:  ev.Notification.Body,
 	}
 	s.offerPermissionActions(ev, &n)
@@ -488,6 +475,29 @@ func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 		return
 	}
 	s.notifyNow(n)
+}
+
+// attentionTitle is the title of the notification about a session that waits for reason. A finish names where it happened, "<workspace> · <session>".
+func (s *AppState) attentionTitle(reason, sessionTitle, workspaceTitle string) string {
+	if reason == protocol.AttentionFinished && strings.TrimSpace(workspaceTitle) != "" {
+		return protocol.WorkspaceSessionTitle(workspaceTitle, sessionTitle)
+	}
+	cx := s.Scope
+	var title string
+	switch reason {
+	case protocol.AttentionPermission:
+		title = locales.NotifyTitleSessionPermission(cx)
+	case protocol.AttentionError:
+		title = locales.NotifyTitleSessionError(cx)
+	case protocol.AttentionBack:
+		title = locales.NotifyTitleSnoozeOver(cx)
+	default:
+		title = locales.NotifyTitleSessionFinished(cx)
+	}
+	if strings.TrimSpace(sessionTitle) != "" {
+		title += " · " + sessionTitle
+	}
+	return title
 }
 
 // handleTerminalAttention shows a terminal's needs-input or finished notification when the daemon picked this client.

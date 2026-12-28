@@ -236,10 +236,13 @@ func timelineRowMaxJSONBytes(r *protocol.TimelineRow) (int, bool) {
 			len(ar.Target) + len(ar.Reason) + len(ar.PluginID)
 	}
 	if cp := it.Compaction; cp != nil {
-		strBytes += len(cp.Trigger) + len(cp.Instructions) + len(cp.Kept) + len(cp.Error)
+		strBytes += len(cp.Trigger) + len(cp.Instructions) + len(cp.Kept) + len(cp.Error) + len(cp.NeverReopens)
 	}
 	if cn := it.Cancel; cn != nil {
 		strBytes += len(cn.Reason)
+	}
+	if ca := it.ChatAnswer; ca != nil {
+		strBytes += len(ca.Service) + len(ca.Person) + len(ca.PersonID) + len(ca.Decision) + len(ca.Subject) + len(ca.Answer)
 	}
 	// Worst-case JSON escaping expands each byte to at most 6 bytes (\u00xx).
 	return overhead + strBytes*6, true

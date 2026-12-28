@@ -245,6 +245,9 @@ func withModelFacts(models []protocol.AgentModelDefinition, facts map[string]pro
 		if f.Price != nil {
 			models[i].Price = f.Price
 		}
+		if f.Pictures != nil {
+			models[i].Pictures = f.Pictures
+		}
 	}
 	return models
 }
@@ -344,6 +347,7 @@ func profileModelDefinition(m protocol.ProviderProfileModel, known *protocol.Age
 	if known != nil {
 		md.ContextWindowMaxTokens = known.ContextWindowMaxTokens
 		md.Price = known.Price
+		md.Pictures = known.Pictures
 		md.ThinkingOptions = known.ThinkingOptions
 		md.DefaultThinkingOptionID = known.DefaultThinkingOptionID
 		if md.Description == "" {
@@ -466,6 +470,7 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 	req.Options = MergeProviderOptions(p.conf.Options, req.Options)
 	res, err := p.turns.RunTurn(ctx, req, sink)
 	err = p.explainCodexLaunch(err, cmp.Or(req.LaunchEnv["PATH"], req.Env["PATH"], p.launch.Env["PATH"]))
+	err = p.explainEveryAPIRefusal(err)
 	if res.Persistence != nil {
 		res.Persistence.Provider = p.id
 	}

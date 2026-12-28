@@ -102,10 +102,14 @@ func botGroupPhoneMembers(cx *core.Scope, app *state.AppState, g screens.BotGrou
 	}}}}
 }
 
-// botGroupLine is a member's line of the conversation: its avatar, its name, what is at the right of it, and what it wrote.
-func botGroupLine(cx *core.Scope, id string, avatar core.Node, name func() string, place core.Node, body ...core.Node) core.Node {
+// botGroupLine is a member's line of the conversation: its avatar, its name, the agent and model that write for it, what is at the right of them, and what it wrote.
+func botGroupLine(cx *core.Scope, id string, avatar core.Node, name, model func() string, place core.Node, body ...core.Node) core.Node {
 	colors := phone.ColorsOf(cx)
-	head := []core.Node{phone.Label(name, phone.TypeName.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Text, 1)}
+	head := []core.Node{
+		phone.Label(name, phone.TypeName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
+		// On a narrow phone it gives way before the name does.
+		phone.Label(model, phone.TypeMeta.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Faint, 1),
+	}
 	if place != nil {
 		head = append(head, place)
 	}
@@ -182,7 +186,11 @@ func botGroupPhoneMessage(cx *core.Scope, app *state.AppState, g screens.BotGrou
 		}, phone.TypeMeta, colors.Faint, 1),
 		menu,
 	}}
-	return botGroupLine(cx, id, orderui.BotAvatar(app, from, phone.AvatarThread, nil), func() string { return screens.BotGroupSenderDisplay(cx, item().SenderType, item().SenderName) }, place, quoted, phoneMarkdown(cx, app, func() string { return item().Content }))
+	// The message keeps what it was written with, whatever the bot uses now.
+	model := func() string {
+		return screens.BotModel(app, protocol.Bot{Provider: item().Provider, Model: item().Model})
+	}
+	return botGroupLine(cx, id, orderui.BotAvatar(app, from, phone.AvatarThread, nil), func() string { return screens.BotGroupSenderDisplay(cx, item().SenderType, item().SenderName) }, model, place, quoted, phoneMarkdown(cx, app, func() string { return item().Content }))
 }
 
 // botGroupPhoneTurn is a member's running turn: what it asks, what it ran and what it has written so far.
@@ -204,7 +212,10 @@ func botGroupPhoneTurn(cx *core.Scope, app *state.AppState, item func() protocol
 		return out
 	}
 	return core.View{TestID: "bot-group-live-" + id, Children: []core.Node{
-		botGroupLine(cx, "", orderui.BotAvatar(app, from, phone.AvatarThread, func() phone.Badge { return sessionBadge(item()) }), func() string { name, _ := screens.BotLabelForSession(app, item()); return name }, nil,
+		botGroupLine(cx, "", orderui.BotAvatar(app, from, phone.AvatarThread, func() phone.Badge { return sessionBadge(item()) }), func() string { name, _ := screens.BotLabelForSession(app, item()); return name },
+			func() string {
+				return screens.BotModel(app, protocol.Bot{Provider: item().Provider, Model: item().Model})
+			}, nil,
 			core.Show{When: func() bool { return len(work()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return threadui.WorkLine(cx, "bot-group-work-"+id, work)
 			}},
@@ -353,9 +364,9 @@ func botGroupPhoneSettings(cx *core.Scope, app *state.AppState, g screens.BotGro
 					open := app.Bots.SelectedGroup()
 					return open != nil && slices.Contains(open.MemberBotIDs, item().ID)
 				}
-				return core.Group{phone.ActionRow{TestID: "bot-group-toggle-member-" + item().Handle, Leading: orderui.BotAvatar(app, item, phone.AvatarQueue, nil), Text: func() string { return item().Name }, Checked: in, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { g.ToggleMember(item().ID) }}, phone.Hairline(cx, 50)}
+				return core.Group{phone.ActionRow{TestID: "bot-group-toggle-member-" + item().Handle, Leading: orderui.BotAvatar(app, item, phone.AvatarQueue, nil), Text: func() string { return item().Name }, Value: func() string { return screens.BotModel(app, item()) }, Checked: in, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { g.ToggleMember(item().ID) }}, phone.Hairline(cx, 50)}
 			}),
-			phone.ActionRow{TestID: "bot-group-new-bot-btn", Icon: lucide.Plus, Text: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { app.Bots.OpenNewBot("templates") }},
+			phone.ActionRow{TestID: "bot-group-new-bot-btn", Icon: lucide.Plus, Text: func() string { return locales.BotsNewBot(cx) }, OnPress: func() { app.Bots.OpenNewGroupBot(app.Bots.SelectedGroupID.GetUntracked()) }},
 		}},
 	)
 }

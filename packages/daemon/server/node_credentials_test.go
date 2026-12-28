@@ -4,8 +4,10 @@ package server
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/nodecreds"
+	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -136,5 +139,77 @@ func TestNodeToolThatLeavesAProcessBehindSucceeds(t *testing.T) {
 	out, err := runNodeTool(t.Context(), "sleep 6 & echo issued", nil)
 	if err != nil || out != "issued\n" {
 		t.Fatalf("command = %q, %v", out, err)
+	}
+}
+
+// usedUp is an account whose tokens have nothing left. It says so once answer is closed.
+type usedUp struct {
+	*credentialAccounts
+	answer chan struct{}
+}
+
+func (a usedUp) Quota(ctx context.Context, names []string) (map[string]cloud.TokenQuota, error) {
+	select {
+	case <-a.answer:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	out := map[string]cloud.TokenQuota{}
+	for _, name := range names {
+		out[name] = cloud.TokenQuota{LeftUSD: -0.08}
+	}
+	return out, nil
+}
+
+func (usedUp) Key(context.Context, string) (cloud.Token, error) {
+	return cloud.Token{}, errors.New("a used-up token was given back")
+}
+
+func TestPlacementLeavesOutAComputerWithoutQuota(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	accounts := usedUp{&credentialAccounts{have: map[string]string{}}, make(chan struct{})}
+	recv := newReceiverBench(t)
+	told := make(chan float64, 10)
+	var all []*fleetDaemon
+	for i := range 2 {
+		f, home := newFleetDaemon(t), t.TempDir()
+		f.credentials = &NodeCredentialOptions{Node: nodecreds.NodeOptions{
+			Home: home, EveryAPIFile: filepath.Join(home, "everyapi.json"),
+			SignedInToGitHub: func(context.Context) bool { return true },
+			Install:          func(context.Context, string, string) error { return nil },
+		}}
+		if i == 0 {
+			f.credentials.Tokens, f.credentials.Quotas = accounts, accounts
+			if err := os.WriteFile(filepath.Join(f.home, "config.yaml"), []byte("node_credentials:\n  enabled: true\ncontrol_center:\n  enabled: true\n  webhook_url: "+recv.url+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			f.credentials.Node.QuotaUsed = func(limit float64) {
+				if limit > 0 {
+					told <- limit
+				}
+			}
+		}
+		all = append(all, f.start(t))
+	}
+	issuer, node := all[0], all[1]
+	issuer.add(t, "node", node)
+	placeable := func() bool {
+		return slices.ContainsFunc(placementSource{issuer.Daemon}.Hosts(), func(h placement.Host) bool { return h.ServerID == node.ServerID() })
+	}
+	waitFor(t, 30*time.Second, "placement to know the computer", placeable)
+	close(accounts.answer)
+	waitFor(t, 90*time.Second, "placement to leave the computer out", func() bool { return !placeable() })
+	ev := recv.wait("the used-up quota", func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookAuthQuotaUsed })
+	if ev.Severity != protocol.SeverityError || ev.Auth.LimitUSD != 50 || ev.Auth.LeftUSD == nil || *ev.Auth.LeftUSD != -0.08 || !strings.Contains(ev.Summary, "has spent its 50 USD") {
+		t.Errorf("event %+v %+v", ev, ev.Auth)
+	}
+	select {
+	case limit := <-told:
+		if limit != 50 {
+			t.Errorf("the node was told %v", limit)
+		}
+	case <-time.After(30 * time.Second):
+		t.Error("the node was not told")
 	}
 }

@@ -25,6 +25,8 @@ type FleetOptions struct {
 	ShareAddress  func(h protocol.ConnectedHost) string
 	// SelfEntry are the addresses at which paired devices reach this daemon, and may be nil.
 	SelfEntry func() string
+	// EntryListen replaces the Tailscale addresses of this computer at which paired devices enter, and lets every peer try. It may be nil.
+	EntryListen func() []string
 }
 
 // sharesHosts reports whether this daemon exchanges its connected hosts with them.

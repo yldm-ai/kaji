@@ -17,14 +17,14 @@ import (
 )
 
 const (
-	// WebIndex is the signed list of the web app in a release. Only a release that builds the desktop app builds the web app; the releases after it carry both on, so the web app can be older than the daemon.
+	// WebIndex is the signed list of the web app in a release that has one. The official releases have none.
 	WebIndex   = "kaji-web.yaml"
 	webApp     = "dev.yldm.kaji.web.p"
 	webMaxSize = 256 << 20
 )
 
 // ErrNoWebApp is why a daemon has no web app to fetch: its release has none, or none that speaks a protocol the daemon knows.
-var ErrNoWebApp = errors.New("there is no web app for this version of kaji yet")
+var ErrNoWebApp = errors.New("there is no web app for this version of kaji")
 
 // WebApp is the web app of a release, the build of apps/kaji for the browser as a zip archive.
 type WebApp struct {

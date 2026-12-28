@@ -107,6 +107,7 @@ func equalUsageSnapshot(a, b protocol.UsageSnapshot) bool {
 		a.Plan == b.Plan &&
 		a.UsedPercent == b.UsedPercent &&
 		a.CostUSD == b.CostUSD &&
+		a.CostUnknown == b.CostUnknown &&
 		a.InputTokens == b.InputTokens &&
 		a.OutputToken == b.OutputToken &&
 		a.Sessions == b.Sessions &&
@@ -165,6 +166,7 @@ func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 	return a.ID == b.ID &&
 		a.SessionID == b.SessionID &&
 		a.ToolName == b.ToolName &&
+		a.ToolKind == b.ToolKind &&
 		a.Whole == b.Whole &&
 		a.Title == b.Title &&
 		a.Description == b.Description &&

@@ -103,7 +103,7 @@ func TestHeartbeatPromptsExistingSession(t *testing.T) {
 	if run.SessionID != ag.ID {
 		t.Fatalf("heartbeat started session %q, want existing %q", run.SessionID, ag.ID)
 	}
-	got := f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	got := f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 	if got.LastStatus != protocol.ScheduleRunCompleted || got.Completed {
 		t.Fatalf("unexpected schedule after manual run: %+v", got)
 	}
@@ -150,6 +150,37 @@ func TestHeartbeatCompletesWhenTargetArchived(t *testing.T) {
 	}
 }
 
+// A run the user starts by hand leaves the schedule all of its own runs.
+func TestManualRunsDoNotCountTowardTheLimit(t *testing.T) {
+	f := newFixture(t)
+	sc, err := f.runner.Create(protocol.Schedule{Name: "twice", Cron: "0 0 1 1 *", MaxRuns: 2, Prompt: "hello", Provider: "demo", Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	step := func(manual bool, count int, completed bool) {
+		t.Helper()
+		if manual {
+			if _, err := f.runner.RunOnce(sc.ID); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			f.runner.fire(sc.ID)
+		}
+		total++
+		f.waitRuns(t, sc.ID, total)
+		f.waitRuntime(t, func(s protocol.ScheduleRuntimeSnapshot) bool { return s.SlotsInUse == 0 })
+		if got, err := f.runner.Get(sc.ID); err != nil || got.RunCount != count || got.Completed != completed {
+			t.Fatalf("after %d runs: counted %d, completed %v, %v", total, got.RunCount, got.Completed, err)
+		}
+	}
+	step(true, 0, false)
+	step(false, 1, false)
+	step(true, 1, false)
+	step(true, 1, false)
+	step(false, 2, true)
+}
+
 func TestIntervalScheduleCompletesAtMaxRunsAndArchives(t *testing.T) {
 	f := newFixture(t)
 	sc, err := f.runner.Create(protocol.Schedule{
@@ -194,6 +225,10 @@ func (w *fakeWorkspaces) CreateRunWorkspace(_ context.Context, sc protocol.Sched
 	return protocol.Workspace{ID: id, Cwd: w.dir}, nil
 }
 
+func (w *fakeWorkspaces) FolderWorkspace(_ context.Context, dir string) (string, error) {
+	return "ws-of-" + filepath.Base(dir), nil
+}
+
 func (w *fakeWorkspaces) ArchiveWorkspace(_ context.Context, id string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -225,7 +260,7 @@ func TestIsolatedRunUsesAndArchivesRunWorkspace(t *testing.T) {
 	if run.WorkspaceID != "ws-run-"+sc.ID {
 		t.Fatalf("run workspace %q", run.WorkspaceID)
 	}
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 	if len(ws.archived) != 1 || ws.archived[0] != run.WorkspaceID {
@@ -233,6 +268,36 @@ func TestIsolatedRunUsesAndArchivesRunWorkspace(t *testing.T) {
 	}
 	if snap, _ := f.sessions.Get(run.SessionID); snap.WorkspaceID != run.WorkspaceID {
 		t.Fatalf("session ran in %q, want %q", snap.WorkspaceID, run.WorkspaceID)
+	}
+}
+
+// A run in a folder belongs to the folder's workspace, which outlives it.
+func TestFolderRunKeepsTheFoldersWorkspace(t *testing.T) {
+	f := newFixture(t)
+	ws := &fakeWorkspaces{dir: t.TempDir()}
+	f.runner.SetWorkspaceOps(ws)
+	sc, err := f.runner.Create(protocol.Schedule{Cron: "0 0 1 1 *", Prompt: "hello", Provider: "demo", Cwd: ws.dir, ArchiveOnFinish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.runner.RunOnce(sc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
+	want := "ws-of-" + filepath.Base(ws.dir)
+	if snap, _ := f.sessions.Get(run.SessionID); snap.WorkspaceID != want || !snap.Archived {
+		t.Fatalf("session of the run: workspace %q, archived %v", snap.WorkspaceID, snap.Archived)
+	}
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if run.WorkspaceID != "" || len(ws.created)+len(ws.archived) != 0 {
+		t.Fatalf("the folder's workspace was taken for the run's own: %+v %v %v", run, ws.created, ws.archived)
+	}
+	// The app finds the archived conversation by the workspace that the results name.
+	res, err := f.runner.Results()
+	if err != nil || len(res.Runs) != 1 || res.Runs[0].WorkspaceID != want {
+		t.Fatalf("results %+v, %v", res, err)
 	}
 }
 
@@ -251,7 +316,7 @@ func TestScheduleWithoutProviderKeepsRunningTheDemoSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 	if snap, ok := f.sessions.Get(run.SessionID); !ok || snap.Provider != "demo" || len(snap.Rules) != 0 {
 		t.Fatalf("scheduled session = %+v", snap)
 	}
@@ -468,7 +533,7 @@ func TestScheduleStartsAgainOnceItsDirectoryIsBack(t *testing.T) {
 	if run, err := f.runner.RunOnce(sc.ID); err != nil || run.Status == protocol.ScheduleRunFailed {
 		t.Fatalf("a run in the directory = %+v, %v", run, err)
 	}
-	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 2 })
+	f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus == protocol.ScheduleRunCompleted })
 
 	// A schedule that ended for another reason stays ended, although its directory exists.
 	sc, _ = f.runner.Get(sc.ID)
@@ -500,7 +565,7 @@ func TestStoppedRunFailsAndKeepsItsSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.abortAndWait(t, run.SessionID)
-		f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.RunCount == 1 })
+		f.waitSchedule(t, sc.ID, func(s protocol.Schedule) bool { return s.LastStatus != "" })
 		if got := f.runs(t, sc.ID)[0]; got.Status != protocol.ScheduleRunFailed || !strings.Contains(got.Error, "stopped") {
 			t.Fatalf("silent %v: run = %+v", silent, got)
 		}

@@ -48,6 +48,7 @@ var SettingsSectionViews = map[string]settingsSectionView{
 	state.SettingsPrompts:       {lucide.ScrollText, locales.SettingsPrompts, settingsPrompts},
 	state.SettingsSessionTools:  {lucide.Wrench, locales.SettingsSessionTools, settingsSessionTools},
 	state.SettingsMcp:           {lucide.Cable, locales.McpTitle, settingsMcp},
+	state.SettingsHooks:         {lucide.Terminal, locales.HooksTitle, settingsToolHooks},
 	state.SettingsBots:          {lucide.Bot, locales.BotsSettingsTitle, settingsBots},
 	state.SettingsStudio:        {lucide.Building, locales.SettingsStudio, settingsStudio},
 	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorktrees},
@@ -206,7 +207,7 @@ func stationInstrument(id string) string {
 		return "lockbox"
 	case state.SettingsProviders, state.SettingsBots, state.SettingsStudio, state.SettingsProfiles:
 		return "guild"
-	case state.SettingsModels, state.SettingsSessionTools, state.SettingsMcp, state.SettingsPlugins:
+	case state.SettingsModels, state.SettingsSessionTools, state.SettingsMcp, state.SettingsHooks, state.SettingsPlugins:
 		return "flask"
 	case state.SettingsWorktrees:
 		return "pane-git"
