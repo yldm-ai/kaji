@@ -3007,7 +3007,7 @@ workspaceEnvSaved:
 browserDesignMode:
   message: Design Mode
 browserDesignHint:
-  message: Click any element in the page to capture its selector, HTML, and computed CSS for your session.
+  message: "Click an element or draw a frame around an area, as many as you like, and say what to change in each."
 browserDesignCaptureSample:
   message: Pick active element
 browserDesignNothing:
@@ -3016,6 +3016,10 @@ browserDesignInstruction:
   message: Describe the visual tweak you want…
 browserDesignSend:
   message: Send to Session
+browserDesignSendAll:
+  message: "{count, plural, one {Send # change} other {Send # changes}}"
+browserDesignArea:
+  message: "Area"
 explorerPorts:
   message: Ports
 explorerPortsEmpty:

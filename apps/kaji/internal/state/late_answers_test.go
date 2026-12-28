@@ -61,7 +61,8 @@ func TestDesignPickKeepsTheComposersAttachments(t *testing.T) {
 	app.Settle()
 	s.PendingAttachments.Set([]protocol.SessionAttachment{{Type: "file", Name: "notes.md", Path: "notes.md"}})
 	app.Settle()
-	if !s.SendDesignPickToSession(BrowserElementPick{Selector: "#save", Tag: "button", ScreenshotData: "aGk="}, "make it larger") {
+	s.NoteBrowserPick(s.AddBrowserPick(BrowserElementPick{Selector: "#save", Tag: "button", ScreenshotData: "aGk="}), "make it larger")
+	if !s.SendBrowserPicks() {
 		t.Fatal("nothing went out")
 	}
 	app.WaitUntil(5*time.Second, func() bool { return len(d.promptsTo("session-a")) == 1 })

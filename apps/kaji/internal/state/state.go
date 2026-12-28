@@ -534,7 +534,7 @@ type AppState struct {
 	LinearIssues         *core.Signal[[]protocol.ForgeIssue]
 	JiraIssues           *core.Signal[[]protocol.ForgeIssue]
 	BrowserDesignMode    *core.Signal[bool]
-	BrowserPickedElement *core.Signal[*BrowserElementPick]
+	BrowserSelectedPicks *core.Signal[[]BrowserElementPick]
 
 	// Attention, presence & notifications (see attention.go)
 	NotificationPrefsPref *core.Persisted[string] // JSON protocol.NotificationPreferences
@@ -905,7 +905,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		TerminalLayout:       core.NewSignalFunc(cx, (*workspace.Layout)(nil), sameTerminalLayout),
 		deskWanted:           core.NewSignal(cx, ""),
 		BrowserDesignMode:    core.NewSignal(cx, false),
-		BrowserPickedElement: core.NewSignal[*BrowserElementPick](cx, nil),
+		BrowserSelectedPicks: core.NewSignalFunc(cx, []BrowserElementPick(nil), nil),
 		WorkspaceSetups:      core.NewSignalFunc(cx, map[string]protocol.WorkspaceSetupSnapshot{}, nil),
 		WorkspaceRecovery:    core.NewSignalFunc(cx, map[string]protocol.WorkspaceRecoveryState{}, nil),
 		ConnectedClients:     core.NewSignalFunc(cx, []protocol.ConnectedClient(nil), nil),
