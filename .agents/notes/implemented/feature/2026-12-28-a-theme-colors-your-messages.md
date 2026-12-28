@@ -19,6 +19,12 @@ The bubble of what the user wrote was a mix of the accent color and the page, fi
 - A setting for the user to pick the color: one more setting for something few change, and it would not follow the theme.
 - Refusing a theme whose text is hard to read: the plugin's author would see an error, and its users nothing at all.
 
+## Consequences
+
+- A theme's colors for the text can come out darker or lighter than its author wrote them.
+- The bubble in Kaji's side chat no longer follows changes that NSGo makes to its own.
+- Kaji's built-in schemes name no bubble and look as before.
+
 ## Verification
 
 `TestThemeSetsTheUsersBubble`, `TestBubbleWithoutAWordOfTheTheme` and `TestThemeSetsTheBubbleOnThePhone`; the scenario of plugins applies a theme that names a bubble.
