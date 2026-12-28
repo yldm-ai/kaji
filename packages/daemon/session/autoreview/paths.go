@@ -332,33 +332,40 @@ func cleanPathFast(p string) string {
 	return filepath.Clean(p)
 }
 
-// resolvePath resolves symlinks in the longest existing prefix of an absolute path and re-appends the rest, so a path to a file that does not exist yet still follows a symlinked directory out of the workspace.
+// resolvePath returns the place a write to the absolute path p would reach: every symbolic link is followed, also one whose target does not exist yet, and what does not exist is kept as written. It is "", which lies in no folder, for links that lead in a circle.
+//
+// Note: why nothing of this is remembered between two calls, see .agents/notes/implemented/bug-fix/2026-12-28-approvals-follow-links-afresh.md.
 func resolvePath(p string) string {
-	p = cleanPathFast(p)
-	return resolvePathPlatform(p)
+	return followLinks(cleanPathFast(p))
 }
 
-func resolvePathFallback(p string) string {
-	rest := ""
-	cur := p
-	for {
-		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
-			if rest == "" {
-				return resolved
-			}
-			return filepath.Join(resolved, rest)
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return p
-		}
-		if rest == "" {
-			rest = filepath.Base(cur)
-		} else {
-			rest = filepath.Join(filepath.Base(cur), rest)
-		}
-		cur = parent
+// dotDotAfterLink reports whether p goes up from a symbolic link, as in link/../x. A program that opens p goes up from the folder the link leads to, while one that cleans the path first drops the link, so the text of p does not say which file is meant.
+func dotDotAfterLink(p, cwd string) bool {
+	p = filepath.ToSlash(p)
+	if !hasDotDotSegment(p) {
+		return false
 	}
+	cur := filepath.Clean(cwd)
+	switch {
+	case strings.HasPrefix(p, "~/"):
+		cur, p = absPath("~", cwd), p[2:]
+	case filepath.IsAbs(filepath.FromSlash(p)):
+		vol := filepath.VolumeName(filepath.FromSlash(p))
+		cur, p = vol+string(filepath.Separator), p[len(vol):]
+	}
+	for _, part := range strings.Split(p, "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			if _, err := os.Readlink(cur); err == nil {
+				return true
+			}
+			cur = filepath.Dir(cur)
+		default:
+			cur = filepath.Join(cur, part)
+		}
+	}
+	return false
 }
 
 // insideRoots reports whether the real location of p lies inside one of roots. Both sides are resolved through symlinks, so a symlink inside the workspace that points elsewhere does not count as inside.
