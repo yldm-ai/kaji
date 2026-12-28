@@ -29,8 +29,8 @@ type SignInLink struct {
 // signInReturn is the port that one opened SignInLink returns to.
 type signInReturn struct {
 	*browserForward
-	tab  string // the tab with the page, "" for the system's browser
-	stop func() // ends the timer
+	tab  string      // the tab with the page, "" for the system's browser
+	stop func() bool // ends the timer
 }
 
 // returnAddress is the program that the page at rawURL returns to: its redirect_uri, when that is one plain address with a port on the computer the link is from.
