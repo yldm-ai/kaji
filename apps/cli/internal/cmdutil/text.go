@@ -56,6 +56,7 @@ func FirstNonEmpty(vals ...string) string {
 	return ""
 }
 
+// OneLine is text on one line of at most max characters. Escape sequences stay in it: a request that somebody decides over shows them written out.
 func OneLine(s string, max int) string {
 	if s == "" {
 		return ""
