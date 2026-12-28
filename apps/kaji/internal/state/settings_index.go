@@ -123,6 +123,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.terminal-hooks", SettingsGeneral, locales.Messages.SettingsTerminalHooks, []string{"claude code", "codex", "opencode", "terminal"}},
 	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
 	{"general.remote-desktop", SettingsGeneral, locales.Messages.SettingsRemoteDesktop, []string{"remote desktop", "screen", "control", "vnc"}},
+	{"general.remote-desktop-locks-again", SettingsGeneral, locales.Messages.SettingsRemoteDesktopLocksAgain, []string{"remote desktop", "lock", "screen", "unlock", "password"}},
 	{"general.session-computer-use", SettingsGeneral, locales.Messages.SettingsSessionComputerUse, []string{"computer use", "sessions", "bots", "mouse", "keyboard", "screenshot"}},
 	{"general.computer-use-asks", SettingsGeneral, locales.Messages.SettingsComputerUseAsks, []string{"computer use", "apps", "allow", "permission"}},
 	{"general.failed-checks", SettingsGeneral, locales.Messages.SettingsFailedChecks, []string{"ci", "checks", "pull request", "pipeline"}},

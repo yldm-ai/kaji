@@ -1035,16 +1035,40 @@ func (s *Store) SaveLabel(l protocol.WorkspaceLabel) (protocol.WorkspaceLabel, e
 	defer s.mu.Unlock()
 	s.labelSeq++
 	l.Sequence = s.labelSeq
-	_, err := s.db.Exec(`
-		INSERT INTO workspace_labels(id, name, color, seq)
-		VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color, seq=excluded.seq
-	`, l.ID, l.Name, l.Color, l.Sequence)
+	var err error
+	if s.stmts != nil && s.stmts.upsertLabel != nil {
+		_, err = s.stmts.upsertLabel.Exec(l.ID, l.Name, l.Color, l.Sequence)
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO workspace_labels(id, name, color, seq)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET name=excluded.name, color=excluded.color, seq=excluded.seq
+		`, l.ID, l.Name, l.Color, l.Sequence)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateLabels()
+	}
 	return l, err
 }
 
 func (s *Store) ListLabels() ([]protocol.WorkspaceLabel, error) {
-	rows, err := s.roDB().Query(`SELECT id, name, color, seq FROM workspace_labels ORDER BY name ASC`)
+	var gen uint64
+	if s.cache != nil {
+		if list, ok, g := s.cache.getLabels(); ok {
+			return list, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listLabels != nil {
+		rows, err = s.stmts.listLabels.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT id, name, color, seq FROM workspace_labels ORDER BY name ASC`)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1057,7 +1081,13 @@ func (s *Store) ListLabels() ([]protocol.WorkspaceLabel, error) {
 		}
 		out = append(out, l)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setLabels(gen, out)
+	}
+	return out, nil
 }
 
 func (s *Store) DeleteLabel(id string) error {
@@ -1124,6 +1154,7 @@ func (s *Store) DeleteLabel(id string) error {
 		return err
 	}
 	if s.cache != nil {
+		s.cache.invalidateLabels()
 		for _, u := range changedWS {
 			s.cache.setWorkspace(u.w)
 		}

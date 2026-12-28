@@ -1,9 +1,9 @@
 package protocol
 
 import (
+	"bytes"
 	"regexp"
 	"strings"
-	"unicode/utf8"
 )
 
 // keyShapes are access keys that say by their shape what they are. The second group is the key, the first what stands before it: nothing that belongs to a longer word, or an escape of JSON.
@@ -32,31 +32,86 @@ const (
 	MaskedPrivateKey = "PRIVATE_KEY"
 )
 
+var (
+	maskedKeyMarker      = RedactedMarker(MaskedKey)
+	maskedPrivateKeyRepl = "${1}" + RedactedMarker(MaskedPrivateKey) + "${2}"
+	privateKeyBytes      = []byte("PRIVATE KEY-----")
+	isKeyLetterByte      = buildKeyLetterTable()
+)
+
+func buildKeyLetterTable() [256]bool {
+	var t [256]bool
+	for i := 0; i < len(keyLetters); i++ {
+		t[keyLetters[i]] = true
+	}
+	return t
+}
+
 // MaskKeys replaces access keys and private keys that show by their shape with RedactedMarker, in text that leaves Kaji. It takes plain text and JSON, which stays valid. A key without a known shape, such as a password, passes: saved secrets are what the daemon knows by value.
 func MaskKeys(text string) string {
 	if strings.Contains(text, "PRIVATE KEY-----") {
-		text = privateKeys.ReplaceAllString(text, "${1}"+RedactedMarker(MaskedPrivateKey)+"${2}")
+		text = privateKeys.ReplaceAllString(text, maskedPrivateKeyRepl)
 	}
-	return keyShapes.ReplaceAllStringFunc(text, func(m string) string {
-		at := keyShapes.FindStringSubmatchIndex(m)
-		before, key := m[:at[4]], m[at[4]:]
+	return maskKeyShapes(text)
+}
+
+// MaskKeysBytes is MaskKeys on a byte slice, returning data unchanged with zero allocations when no access key or private key is present.
+func MaskKeysBytes(data []byte) []byte {
+	hasPEM := bytes.Contains(data, privateKeyBytes)
+	if !hasPEM && !keyShapes.Match(data) {
+		return data
+	}
+	s := string(data)
+	masked := s
+	if hasPEM {
+		masked = privateKeys.ReplaceAllString(masked, maskedPrivateKeyRepl)
+	}
+	masked = maskKeyShapes(masked)
+	if masked == s {
+		return data
+	}
+	return []byte(masked)
+}
+
+func maskKeyShapes(text string) string {
+	matches := keyShapes.FindAllStringSubmatchIndex(text, -1)
+	if len(matches) == 0 {
+		return text
+	}
+	var b strings.Builder
+	last := 0
+	changed := false
+	for _, at := range matches {
+		key := text[at[4]:at[5]]
 		if rest, ok := strings.CutPrefix(key, "sk-"); ok && !randomPart(rest) {
-			return m
+			continue
 		}
-		return before + RedactedMarker(MaskedKey)
-	})
+		if !changed {
+			b.Grow(len(text))
+			changed = true
+		}
+		b.WriteString(text[last:at[4]])
+		b.WriteString(maskedKeyMarker)
+		last = at[5]
+	}
+	if !changed {
+		return text
+	}
+	b.WriteString(text[last:])
+	return b.String()
 }
 
 // randomPart reports whether s has a run of letters and digits as keys do. A name that starts like a key, such as a style class, is made of short words.
 func randomPart(s string) bool {
 	run, digit := 0, false
-	for _, c := range []byte(s) {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
 		if c == '-' || c == '_' {
 			run, digit = 0, false
 			continue
 		}
 		run++
-		digit = digit || c >= '0' && c <= '9'
+		digit = digit || (c >= '0' && c <= '9')
 		if run >= 12 && digit {
 			return true
 		}
@@ -75,14 +130,14 @@ func MaskGrowingText(text string) string {
 	if at := strings.LastIndex(text, "-----BEGIN "); at >= 0 && privateKeyBegins.MatchString(text[at:]) {
 		text = text[:at]
 	}
-	word := strings.LastIndexFunc(text, func(r rune) bool { return !strings.ContainsRune(keyLetters, r) })
-	if word >= 0 {
-		_, size := utf8.DecodeRuneInString(text[word:])
-		word += size
+	word := len(text)
+	for word > 0 && isKeyLetterByte[text[word-1]] {
+		word--
 	}
-	word = max(word, 0)
-	if at := keyBegins.FindStringSubmatchIndex(text[word:]); at != nil {
-		text = text[:word+at[2]]
+	if tail := text[word:]; len(tail) >= 3 {
+		if at := keyBegins.FindStringSubmatchIndex(tail); at != nil {
+			text = text[:word+at[2]]
+		}
 	}
 	return MaskKeys(text)
 }

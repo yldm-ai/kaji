@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+	"unsafe"
 
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/daemon/msp"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -668,144 +671,6 @@ func (t *museTurn) ensureStreamLocked(itemID string, prev msp.Item) *museStreamS
 	return st
 }
 
-func parseMuseSummaryIdx(s string) (int, bool) {
-	if len(s) == 0 || len(s) > 4 {
-		return 0, false
-	}
-	n := 0
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < '0' || c > '9' {
-			return 0, false
-		}
-		n = n*10 + int(c-'0')
-	}
-	return n, true
-}
-
-// fastExtractMuseSessionID extracts top-level "sessionId" from a notification JSON object without reflection.
-func fastExtractMuseSessionID(raw []byte) (string, bool) {
-	i := skipJSONWS(raw, 0)
-	if i >= len(raw) || raw[i] != '{' {
-		return "", false
-	}
-	i = skipJSONWS(raw, i+1)
-	for i < len(raw) && raw[i] != '}' {
-		kStart, kEnd, next, ok := scanSimpleJSONString(raw, i)
-		if !ok {
-			return "", false
-		}
-		i = skipJSONWS(raw, next)
-		if i >= len(raw) || raw[i] != ':' {
-			return "", false
-		}
-		i = skipJSONWS(raw, i+1)
-		if string(raw[kStart:kEnd]) == "sessionId" {
-			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-				return "", true
-			}
-			v, _, vok := readFastJSONString(raw, i)
-			if !vok {
-				return "", false
-			}
-			return v, true
-		}
-		var sok bool
-		i, sok = skipJSONValue(raw, i, 0)
-		if !sok {
-			return "", false
-		}
-		i = skipJSONWS(raw, i)
-		if i < len(raw) && raw[i] == ',' {
-			i = skipJSONWS(raw, i+1)
-		} else if i >= len(raw) || raw[i] != '}' {
-			return "", false
-		}
-	}
-	return "", i < len(raw) && raw[i] == '}'
-}
-
-// fastParseMuseDelta parses an item/delta notification in a single zero-reflection pass.
-func fastParseMuseDelta(raw []byte) (sessionID, itemID, field, delta string, ok bool) {
-	i := skipJSONWS(raw, 0)
-	if i >= len(raw) || raw[i] != '{' {
-		return "", "", "", "", false
-	}
-	i = skipJSONWS(raw, i+1)
-	for i < len(raw) && raw[i] != '}' {
-		kStart, kEnd, next, kok := scanSimpleJSONString(raw, i)
-		if !kok {
-			return "", "", "", "", false
-		}
-		i = skipJSONWS(raw, next)
-		if i >= len(raw) || raw[i] != ':' {
-			return "", "", "", "", false
-		}
-		i = skipJSONWS(raw, i+1)
-		switch string(raw[kStart:kEnd]) {
-		case "sessionId":
-			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-				i += 4
-			} else {
-				v, vnext, vok := readFastJSONString(raw, i)
-				if !vok {
-					return "", "", "", "", false
-				}
-				sessionID, i = v, vnext
-			}
-		case "itemId":
-			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-				i += 4
-			} else {
-				v, vnext, vok := readFastJSONString(raw, i)
-				if !vok {
-					return "", "", "", "", false
-				}
-				itemID, i = v, vnext
-			}
-		case "field":
-			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-				i += 4
-			} else {
-				v, vnext, vok := readFastJSONString(raw, i)
-				if !vok {
-					return "", "", "", "", false
-				}
-				field, i = v, vnext
-			}
-		case "delta":
-			if i+4 <= len(raw) && string(raw[i:i+4]) == "null" {
-				i += 4
-			} else {
-				v, vnext, vok := readFastJSONString(raw, i)
-				if !vok {
-					return "", "", "", "", false
-				}
-				delta, i = v, vnext
-			}
-		default:
-			var sok bool
-			i, sok = skipJSONValue(raw, i, 0)
-			if !sok {
-				return "", "", "", "", false
-			}
-		}
-		i = skipJSONWS(raw, i)
-		if i < len(raw) && raw[i] == ',' {
-			i = skipJSONWS(raw, i+1)
-			if i >= len(raw) || raw[i] == '}' {
-				return "", "", "", "", false
-			}
-		} else if i >= len(raw) || raw[i] != '}' {
-			return "", "", "", "", false
-		}
-	}
-	if i >= len(raw) || raw[i] != '}' {
-		return "", "", "", "", false
-	}
-	return sessionID, itemID, field, delta, skipJSONWS(raw, i+1) == len(raw)
-}
-
 // consume folds notifications into sink events until the host exits.
 func (t *museTurn) consume() {
 	for n := range t.conn.Notifications() {
@@ -814,25 +679,37 @@ func (t *museTurn) consume() {
 }
 
 func (t *museTurn) handleNotification(n msp.Notification) {
+	rawStr := unsafe.String(unsafe.SliceData(n.Params), len(n.Params))
 	if n.Method == "item/delta" {
-		if sid, itemID, field, delta, ok := fastParseMuseDelta(n.Params); ok {
+		p := gjson.Parse(rawStr)
+		if p.IsObject() && len(p.Raw) >= 2 && p.Raw[len(p.Raw)-1] == '}' {
+			var sid, itemID, field, delta string
+			p.ForEach(func(k, v gjson.Result) bool {
+				if v.Type != gjson.String {
+					return true
+				}
+				switch k.Str {
+				case "sessionId":
+					sid = v.Str
+				case "itemId":
+					itemID = v.Str
+				case "field":
+					field = v.Str
+				case "delta":
+					delta = v.Str
+				}
+				return true
+			})
 			if sid != "" && sid != t.nativeID {
 				return
 			}
-			t.applyDelta(itemID, field, delta)
+			t.applyDelta(itemID, field, strings.Clone(delta))
 			return
 		}
 	}
-	sid, ok := fastExtractMuseSessionID(n.Params)
-	if !ok {
-		var env struct {
-			SessionID string `json:"sessionId"`
-		}
-		_ = json.Unmarshal(n.Params, &env)
-		sid = env.SessionID
-	}
+	sid := gjson.Get(rawStr, "sessionId")
 	// Child sessions (subagents) stream their own views; their parent item carries the summary.
-	if sid != "" && sid != t.nativeID {
+	if sid.Type == gjson.String && sid.Str != "" && sid.Str != t.nativeID {
 		return
 	}
 	t.notify(n)
@@ -848,13 +725,14 @@ func (t *museTurn) applyDelta(itemID, field, delta string) {
 		t.mu.Unlock()
 		return
 	}
+	ownedID := prev.ItemID
 	switch {
 	case prev.Kind == "agentMessage" && field == "text":
-		st := t.ensureStreamLocked(itemID, prev)
+		st := t.ensureStreamLocked(ownedID, prev)
 		if delta != "" {
 			writeBuilderString2x(&st.text, delta)
 		}
-		t.lastTextID = itemID
+		t.lastTextID = ownedID
 		if st.synced {
 			t.mu.Unlock()
 			if delta != "" {
@@ -864,17 +742,18 @@ func (t *museTurn) applyDelta(itemID, field, delta string) {
 		}
 		full := st.text.String()
 		t.mu.Unlock()
-		if d := t.textDelta(itemID, full); d != "" {
+		if d := t.textDelta(ownedID, full); d != "" {
 			t.sink.OnAssistantDelta(d)
 		}
 		return
 	case prev.Kind == "reasoning" && strings.HasPrefix(field, "summary."):
-		idx, valid := parseMuseSummaryIdx(field[len("summary."):])
-		if !valid {
+		idxU, err := strconv.ParseUint(field[len("summary."):], 10, 16)
+		if err != nil || idxU > 9999 {
 			t.mu.Unlock()
 			return
 		}
-		st := t.ensureStreamLocked(itemID, prev)
+		idx := int(idxU)
+		st := t.ensureStreamLocked(ownedID, prev)
 		prevLen := len(st.summary)
 		if idx == prevLen-1 && st.synced {
 			if delta != "" {
@@ -911,7 +790,7 @@ func (t *museTurn) applyDelta(itemID, field, delta string) {
 		} else {
 			if st.synced {
 				// What was sent so far, before an earlier part changes, or textDelta sends all of it again.
-				t.emitted[itemID] = st.materialize()
+				t.emitted[ownedID] = st.materialize()
 				st.synced = false
 			}
 			if delta != "" {
@@ -920,12 +799,12 @@ func (t *museTurn) applyDelta(itemID, field, delta string) {
 		}
 		full := st.materialize()
 		t.mu.Unlock()
-		if d := t.textDelta(itemID, full); d != "" {
+		if d := t.textDelta(ownedID, full); d != "" {
 			t.sink.OnReasoningDelta(d)
 		}
 		return
 	}
-	d := msp.Delta{ItemID: itemID, Field: field, Delta: delta}
+	d := msp.Delta{ItemID: ownedID, Field: strings.Clone(field), Delta: delta}
 	if next, applied := d.Apply(prev); applied {
 		t.items[next.ItemID] = next
 		t.mu.Unlock()

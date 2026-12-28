@@ -179,8 +179,17 @@ func (p SavedPrompt) ShadowsBuiltin() bool { return slices.Contains(p.Shadows, P
 
 var promptSelectionRe = regexp.MustCompile(`\{\{[^{}]*\b` + PromptVarSelection + `\b[^{}]*\}\}`)
 
+func isASCIIWordByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
 // UsesSelection reports whether the prompt says where a selected text goes, so that it can be offered on one.
-func (p SavedPrompt) UsesSelection() bool { return promptSelectionRe.MatchString(p.Body) }
+func (p SavedPrompt) UsesSelection() bool {
+	if !strings.Contains(p.Body, PromptVarSelection) || !strings.Contains(p.Body, "{{") {
+		return false
+	}
+	return promptSelectionRe.MatchString(p.Body)
+}
 
 // Editable reports whether the daemon's library can change this prompt: a daemon prompt, or a built-in one, which an edit copies into the library. Repository prompts are changed in their files.
 func (p SavedPrompt) Editable() bool { return p.Scope != PromptScopeRepo }
@@ -201,17 +210,45 @@ func PromptNameOf(name string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-var promptNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+func isValidPromptName(name string) bool {
+	if len(name) == 0 || len(name) > 48 {
+		return false
+	}
+	c0 := name[0]
+	if !((c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9')) {
+		return false
+	}
+	for i := 1; i < len(name); i++ {
+		c := name[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
-// promptFieldNameRe is a Handlebars identifier, so {{name}} resolves the field.
-var promptFieldNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,47}$`)
+func isValidPromptFieldName(name string) bool {
+	if len(name) == 0 || len(name) > 48 {
+		return false
+	}
+	c0 := name[0]
+	if !((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z') || c0 == '_') {
+		return false
+	}
+	for i := 1; i < len(name); i++ {
+		if !isASCIIWordByte(name[i]) {
+			return false
+		}
+	}
+	return true
+}
 
 // promptReservedNames are identifiers Handlebars resolves before a field of the same name: the stock helpers, the context keyword and the literals, so {{if}} or {{true}} could never render the field.
 var promptReservedNames = []string{"if", "unless", "with", "each", "log", "lookup", "equal", "else", "this", "true", "false", "null", "undefined"}
 
 // ValidatePromptName reports whether name is a prompt handle: lowercase letters, digits and dashes, starting with a letter or digit, at most 48 characters.
 func ValidatePromptName(name string) error {
-	if !promptNameRe.MatchString(name) {
+	if !isValidPromptName(name) {
 		return fmt.Errorf("invalid prompt name %q: use lowercase letters, digits and dashes, starting with a letter or digit, at most 48 characters", name)
 	}
 	return nil
@@ -231,9 +268,8 @@ func (p SavedPrompt) Validate() error {
 	if len(p.Fields) > PromptFieldsMax {
 		return fmt.Errorf("prompt declares %d fields, more than %d", len(p.Fields), PromptFieldsMax)
 	}
-	seen := map[string]bool{}
-	for _, f := range p.Fields {
-		if !promptFieldNameRe.MatchString(f.Name) {
+	for i, f := range p.Fields {
+		if !isValidPromptFieldName(f.Name) {
 			return fmt.Errorf("invalid field name %q: use letters, digits and underscores, starting with a letter or underscore", f.Name)
 		}
 		if slices.Contains(PromptVariables, f.Name) {
@@ -242,10 +278,11 @@ func (p SavedPrompt) Validate() error {
 		if slices.Contains(promptReservedNames, f.Name) {
 			return fmt.Errorf("field %q has a name the template language reserves", f.Name)
 		}
-		if seen[f.Name] {
-			return fmt.Errorf("field %q is declared twice", f.Name)
+		for j := 0; j < i; j++ {
+			if p.Fields[j].Name == f.Name {
+				return fmt.Errorf("field %q is declared twice", f.Name)
+			}
 		}
-		seen[f.Name] = true
 		switch f.EffectiveType() {
 		case PromptFieldText, PromptFieldMultiline, PromptFieldBool, PromptFieldNumber:
 		case PromptFieldSelect:

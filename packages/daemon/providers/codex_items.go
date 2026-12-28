@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/klauspost/compress/zstd"
+	"github.com/tidwall/gjson"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -83,93 +83,13 @@ func codexThreadID(id string) string {
 	return id
 }
 
-// codexNoteThreadBytes scans the top-level JSON object for an unescaped "threadId" string value
-// without allocating. Returns ok=false if the object is malformed, nested too deeply, or has an
-// escaped threadId value so the caller can fall back to encoding/json.
-func codexNoteThreadBytes(raw []byte) (val []byte, ok bool) {
-	i := skipJSONWS(raw, 0)
-	if i >= len(raw) || raw[i] != '{' {
-		return nil, false
-	}
-	i = skipJSONWS(raw, i+1)
-	if i >= len(raw) {
-		return nil, false
-	}
-	if raw[i] == '}' {
-		return nil, true
-	}
-	// Fast path: threadId is usually the first key in streamed Codex notifications.
-	kStart, kEnd, next, kok := scanSimpleJSONString(raw, i)
-	if !kok {
-		return nil, false
-	}
-	next = skipJSONWS(raw, next)
-	if next >= len(raw) || raw[next] != ':' {
-		return nil, false
-	}
-	valPos := skipJSONWS(raw, next+1)
-	if string(raw[kStart:kEnd]) == "threadId" {
-		if vStart, vEnd, _, vok := scanSimpleJSONString(raw, valPos); vok {
-			return raw[vStart:vEnd], true
-		}
-		return nil, false
-	}
-	return codexNoteThreadScanBytes(raw, valPos)
-}
-
-func codexNoteThreadScanBytes(raw []byte, valPos int) (val []byte, ok bool) {
-	i, sok := skipJSONValue(raw, valPos, 0)
-	if !sok {
-		return nil, false
-	}
-	for {
-		i = skipJSONWS(raw, i)
-		if i >= len(raw) {
-			return nil, false
-		}
-		if raw[i] == '}' {
-			return nil, true
-		}
-		if raw[i] != ',' {
-			return nil, false
-		}
-		i = skipJSONWS(raw, i+1)
-		kStart, kEnd, next, kok := scanSimpleJSONString(raw, i)
-		if !kok {
-			return nil, false
-		}
-		i = skipJSONWS(raw, next)
-		if i >= len(raw) || raw[i] != ':' {
-			return nil, false
-		}
-		i = skipJSONWS(raw, i+1)
-		if string(raw[kStart:kEnd]) == "threadId" {
-			vStart, vEnd, _, vok := scanSimpleJSONString(raw, i)
-			if !vok {
-				return nil, false
-			}
-			return raw[vStart:vEnd], true
-		}
-		i, sok = skipJSONValue(raw, i, 0)
-		if !sok {
-			return nil, false
-		}
-	}
-}
-
 // codexNoteThread reads the thread a notification is about, "" when it names none.
 func codexNoteThread(raw []byte) string {
-	if tb, ok := codexNoteThreadBytes(raw); ok {
-		if len(tb) == 0 {
-			return ""
-		}
-		return string(tb)
+	r := gjson.GetBytes(raw, "threadId")
+	if r.Type != gjson.String {
+		return ""
 	}
-	var note struct {
-		ThreadID string `json:"threadId"`
-	}
-	_ = json.Unmarshal(raw, &note)
-	return note.ThreadID
+	return r.Str
 }
 
 // codexToolItem describes a thread item that is a tool call, from the app-server (camel case) or a rollout file (the names of Codex's own types). ok is false for every other item.

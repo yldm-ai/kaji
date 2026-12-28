@@ -7763,6 +7763,10 @@ settingsRemoteDesktop:
   message: "允许远程控制"
 settingsRemoteDesktopDetail:
   message: "已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘"
+settingsRemoteDesktopLocksAgain:
+  message: "远程控制结束后重新锁定"
+settingsRemoteDesktopLocksAgainDetail:
+  message: "如果这台电脑是由其他设备解锁的，该设备离开半分钟后会重新锁定"
 settingsSessionComputerUse:
   message: "允许会话操作这台电脑"
 settingsSessionComputerUseDetail:

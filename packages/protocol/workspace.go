@@ -699,6 +699,8 @@ type DaemonConfig struct {
 	BrowserTools bool `json:"browserTools" yaml:"browser_tools"`
 	// RemoteDesktop lets paired clients with daemon.manage see this machine's screen and drive its pointer and keyboard; off by default.
 	RemoteDesktop bool `json:"remoteDesktop" yaml:"remote_desktop"`
+	// RemoteDesktopStaysUnlocked leaves a computer unlocked that a remote desktop client unlocked and left, as for sessions that go on using its screen. Off by default, when it is locked again.
+	RemoteDesktopStaysUnlocked bool `json:"remoteDesktopStaysUnlocked" yaml:"remote_desktop_stays_unlocked,omitempty"`
 	// SessionComputerUse lets sessions on this daemon see the screen and drive the pointer and keyboard through the computer_* MCP tools; off by default, independent of RemoteDesktop.
 	SessionComputerUse bool `json:"sessionComputerUse" yaml:"session_computer_use"`
 	// ComputerUseAsks has a session ask the user before it acts in an app that is not in ComputerUseApps. It still sees the whole screen. Off by default.

@@ -122,6 +122,8 @@ type Options struct {
 	Fleet *FleetOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
 	RemoteDesktopBackend remotedesktop.Backend
+	// RemoteDesktopRelockGrace shortens remotedesktop.Options.RelockGrace (tests).
+	RemoteDesktopRelockGrace time.Duration
 	// RemoteDesktopDevices replaces the attached phones and emulators (tests); with a RemoteDesktopBackend and without this there are none.
 	RemoteDesktopDevices remotedesktop.Devices
 	// RemoteSimulators replaces the installed simulators in the same way.

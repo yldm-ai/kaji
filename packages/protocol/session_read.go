@@ -36,22 +36,39 @@ const SessionReadMaxRounds = 3
 // SessionReadTimeout bounds one read as its callers wait for it: up to SessionReadMaxRounds model rounds plus a citation retry, each within the metadata generation timeout.
 const SessionReadTimeout = 20 * time.Minute
 
-// sessionRefPattern is a session reference: a session ID of this host, or <serverId>/<sessionId> for a session on a connected host. The local form keeps the charset of the original @session: token, so drafts written before remote references still parse.
-var sessionRefPattern = regexp.MustCompile(`^([A-Za-z0-9_.-]+)(?:/([A-Za-z0-9_.-]+))?$`)
-
 // SessionRefTokenPattern matches an @session: mention in a draft; group 1 is the reference.
 var SessionRefTokenPattern = regexp.MustCompile(`@session:([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)`)
 
+func isSessionRefChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'
+}
+
+func isSessionRefPart(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if !isSessionRefChar(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
 // ParseSessionRef splits a session reference into the host's server ID (empty for this host) and the session ID; ok is false for anything else.
 func ParseSessionRef(ref string) (serverID, sessionID string, ok bool) {
-	m := sessionRefPattern.FindStringSubmatch(strings.TrimSpace(ref))
-	if m == nil {
+	s := strings.TrimSpace(ref)
+	if slash := strings.IndexByte(s, '/'); slash >= 0 {
+		left, right := s[:slash], s[slash+1:]
+		if isSessionRefPart(left) && isSessionRefPart(right) {
+			return left, right, true
+		}
 		return "", "", false
 	}
-	if m[2] == "" {
-		return "", m[1], true
+	if isSessionRefPart(s) {
+		return "", s, true
 	}
-	return m[1], m[2], true
+	return "", "", false
 }
 
 // SessionRef formats a session reference: the bare session ID for this host (serverID empty), <serverId>/<sessionId> otherwise.
@@ -64,8 +81,7 @@ func SessionRef(serverID, sessionID string) string {
 
 // ValidSessionRefPart reports whether s can be a server or session ID inside a session reference.
 func ValidSessionRefPart(s string) bool {
-	m := sessionRefPattern.FindStringSubmatch(s)
-	return m != nil && m[2] == ""
+	return isSessionRefPart(s)
 }
 
 // SessionReadRequest asks a question about another session's conversation. SessionID is a reference (ParseSessionRef). Provider and Model name the asking session's model, which the read prefers among the metadata generation candidates.
