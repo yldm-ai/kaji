@@ -868,6 +868,10 @@ projectsCleanupOff:
   message: オフ
 projectsCleanupCustom:
   message: カスタムルール
+projectsAgent:
+  message: 新しいセッションのエージェント
+projectsAgentLast:
+  message: 前回と同じ
 projectsShipMode:
   message: シップ方法
 projectsShipBranchPR:

@@ -237,7 +237,7 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 // Fast-path field-count guards: if a future change adds a field to one of the three directory structs,
 // hashing automatically falls back to reflection until the typed hasher is updated.
 var (
-	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 18
+	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 19
 	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 42
 	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
 		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
@@ -297,6 +297,8 @@ func (sh *structHasher) hashProject(p *protocol.Project) valueFingerprint {
 	}
 	sh.writeString(string(p.ShipMode))
 	sh.writeString(p.ShipPrompt)
+	sh.writeString(p.Agent.Provider)
+	sh.writeString(p.Agent.Model)
 	return sh.sum()
 }
 

@@ -39,6 +39,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 	cleanupRulesDraft := core.NewSignal(cx, protocol.WorkspaceCleanupRules{})
 	shipModeDraft := core.NewSignal(cx, protocol.ShipBranchPR)
 	shipPromptDraft := core.NewSignal(cx, "")
+	agentDraft := core.NewSignal(cx, protocol.ProjectAgent{})
 	openAddProject := func(tab string) {
 		app.Shell.AddProjectTab.Set(tab)
 		app.Shell.AddProjectOpen.Set(true)
@@ -79,6 +80,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 		shipMode                            protocol.ShipMode
 		cleanupMode                         protocol.ProjectCleanupMode
 		cleanupRules                        protocol.WorkspaceCleanupRules
+		agent                               protocol.ProjectAgent
 	}
 	cx.Effect(func() {
 		p := selectedProj.Get()
@@ -104,6 +106,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 				followDraft(cleanupRulesDraft, &loaded.cleanupRules, app.CleanupRulesFor(*p), same)
 				followDraft(shipModeDraft, &loaded.shipMode, cmp.Or(p.ShipMode, protocol.ShipBranchPR), same)
 				followDraft(shipPromptDraft, &loaded.shipPrompt, p.ShipPrompt, same)
+				followDraft(agentDraft, &loaded.agent, p.Agent, same)
 			}
 		})
 	})
@@ -295,6 +298,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																						return ""
 																					},
 																				},
+																				projectAgentRow(app, agentDraft),
 																				motion.FormRow{
 																					TitleFunc: func() string { return locales.ProjectsWorktreeSetup(cx) },
 																					Control: core.View{
@@ -372,6 +376,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																			},
 																			Children: []core.Node{
 																				motion.Action{
+																					TestID:   "projects-save",
 																					TextFunc: func() string { return locales.ActionSave(cx) },
 																					Variant:  ui.ButtonPrimary,
 																					OnPress: func() {
@@ -390,6 +395,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																						nameDraft.Set(updated.Name)
 																						updated.WorktreeSetup = strings.TrimSpace(setupDraft.GetUntracked())
 																						updated.SharedPaths = shellkit.ParseSharedPaths(sharedDraft.GetUntracked())
+																						updated.Agent = agentDraft.GetUntracked()
 																						updated.ShipMode = shipModeDraft.GetUntracked()
 																						updated.ShipPrompt = ""
 																						if updated.ShipMode == protocol.ShipCustom {
