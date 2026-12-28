@@ -27,9 +27,9 @@ func HandOrder(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	ids, handles := map[string]string{}, map[string]string{}
-	for _, name := range []string{"Ada", "Bea", "Cid"} {
-		// Ada is the primary bot, so that the host makes none of its own.
-		b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: name, Handle: name, Provider: "demo", IsPrimary: name == "Ada"})
+	// Kaji is the primary bot, which the host would make by itself: the first in the list until the user moves another, and apart from the others on the phone.
+	for _, name := range []string{"Kaji", "Ada", "Bea", "Cid"} {
+		b, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: name, Handle: name, Provider: "demo", IsPrimary: name == "Kaji"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,16 +54,20 @@ func HandOrder(t *testing.T) {
 	// Bots in the sidebar.
 	side := func(name string) string { return "id:sidebar-bots-drag-" + ids[name] }
 	app.WaitFor(side("Ada"), 10*time.Second)
-	inOrder(app, side("Ada"), side("Bea"), side("Cid"))
-	app.RightClick(side("Ada"))
+	inOrder(app, side("Kaji"), side("Ada"), side("Bea"), side("Cid"))
+	app.RightClick(side("Kaji"))
 	app.WaitFor("id:sidebar-bots-down", 3*time.Second)
 	if app.Enabled("id:sidebar-bots-up") || app.Enabled("id:sidebar-bots-first") {
 		t.Fatal("the first bot can move farther up")
 	}
+	app.Key("escape")
+	app.WaitForGone("id:sidebar-bots-down", 3*time.Second)
+	app.RightClick(side("Ada"))
+	app.WaitFor("id:sidebar-bots-down", 3*time.Second)
 	app.Settle()
 	app.Screenshot("hand-order/01-bot-menu")
 	app.Press("id:sidebar-bots-down")
-	inOrder(app, side("Bea"), side("Ada"), side("Cid"))
+	inOrder(app, side("Kaji"), side("Bea"), side("Ada"), side("Cid"))
 	app.DragTo(side("Cid"), side("Bea"))
 	inOrder(app, side("Cid"), side("Bea"), side("Ada"))
 	hostBots := func(want ...string) {
@@ -77,7 +81,7 @@ func HandOrder(t *testing.T) {
 			return slices.EqualFunc(list, want, func(b protocol.Bot, name string) bool { return b.Name == name })
 		})
 	}
-	hostBots("Cid", "Bea", "Ada")
+	hostBots("Kaji", "Cid", "Bea", "Ada")
 	// A drag is no press.
 	if app.Exists("id:bot-workspace") {
 		t.Fatal("the drag opened the bot")
@@ -95,7 +99,7 @@ func HandOrder(t *testing.T) {
 	phone.Screenshot("hand-order/02-phone-menu")
 	phone.Press("id:team-bots-first")
 	inOrder(phone, hub("Ada"), hub("Cid"), hub("Bea"))
-	hostBots("Ada", "Cid", "Bea")
+	hostBots("Ada", "Kaji", "Cid", "Bea")
 	inOrder(app, side("Ada"), side("Cid"), side("Bea"))
 
 	// Saved prompts in the settings, first with the keyboard's way.
