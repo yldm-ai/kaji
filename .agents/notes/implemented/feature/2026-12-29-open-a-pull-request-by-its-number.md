@@ -1,4 +1,6 @@
-# Open a pull request by its number
+# Agent Note: Open a pull request by its number
+
+Status: implemented
 
 ## Problem
 
