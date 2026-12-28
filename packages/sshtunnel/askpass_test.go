@@ -303,3 +303,24 @@ func TestHostKeyAsked(t *testing.T) {
 		}
 	}
 }
+
+// TestAQuestionWithoutTheTokenGetsNoAnswer lets another program of this user ask on the socket.
+func TestAQuestionWithoutTheTokenGetsNoAnswer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("runs a shell script as ssh")
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\n" + askpassTokenVar + "=other \"$SSH_ASKPASS\" question\necho \"$?\"\n\"$SSH_ASKPASS\" question\n"
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	asked := 0
+	out, _, err := runAsking(t.Context(), nil, "", func(bool, string) (string, bool) {
+		asked++
+		return "secret", true
+	})
+	if err != nil || out != "1\nsecret" || asked != 1 {
+		t.Fatalf("got %q after %d questions, %v", out, asked, err)
+	}
+}

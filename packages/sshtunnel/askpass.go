@@ -5,6 +5,8 @@ package sshtunnel
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,11 +22,16 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// askpassVar names the socket on which the Kaji that started ssh answers its questions.
-const askpassVar = "KAJI_SSH_ASKPASS"
+const (
+	// askpassVar names the socket on which the Kaji that started ssh answers its questions.
+	askpassVar = "KAJI_SSH_ASKPASS"
+	// askpassTokenVar has what a question must carry. Only that ssh and what it starts know it, so another program of this user that finds the socket gets no answer.
+	askpassTokenVar = "KAJI_SSH_ASKPASS_TOKEN"
+)
 
 // sshQuestion is what an ssh process wants to know. PID is that process: ssh starts another one for a jump host, which inherits the environment and asks for itself.
 type sshQuestion struct {
+	Token  string
 	PID    int
 	Prompt string
 }
@@ -46,7 +53,7 @@ func AnswerSSH() bool {
 	}
 	defer conn.Close()
 	var answer sshAnswer
-	if json.NewEncoder(conn).Encode(sshQuestion{PID: os.Getppid(), Prompt: os.Args[1]}) != nil || json.NewDecoder(conn).Decode(&answer) != nil || !answer.Known {
+	if json.NewEncoder(conn).Encode(sshQuestion{Token: os.Getenv(askpassTokenVar), PID: os.Getppid(), Prompt: os.Args[1]}) != nil || json.NewDecoder(conn).Decode(&answer) != nil || !answer.Known {
 		os.Exit(1)
 	}
 	fmt.Println(answer.Text)
@@ -75,7 +82,8 @@ func runAsking(ctx context.Context, args []string, stdin string, answer func(own
 	}
 	defer ln.Close()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = append(os.Environ(), askpassVar+"="+socket, "SSH_ASKPASS="+self, "SSH_ASKPASS_REQUIRE=force")
+	token := rand.Text()
+	cmd.Env = append(os.Environ(), askpassVar+"="+socket, askpassTokenVar+"="+token, "SSH_ASKPASS="+self, "SSH_ASKPASS_REQUIRE=force")
 	cmd.Stdin = strings.NewReader(stdin)
 	var out, problems limitedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &problems
@@ -95,7 +103,7 @@ func runAsking(ctx context.Context, args []string, stdin string, answer func(own
 			go func() {
 				defer conn.Close()
 				var q sshQuestion
-				if json.NewDecoder(conn).Decode(&q) != nil {
+				if json.NewDecoder(conn).Decode(&q) != nil || subtle.ConstantTimeCompare([]byte(q.Token), []byte(token)) != 1 {
 					return
 				}
 				asked.Lock()
