@@ -264,6 +264,9 @@ func printWorkspaceEnv(env protocol.WorkspaceEnvResponse) {
 	if env.DotEnvError != "" {
 		fmt.Fprintf(os.Stderr, "The variables of .env are missing: %s\n", env.DotEnvError)
 	}
+	if len(env.Unused) > 0 {
+		fmt.Fprintf(os.Stderr, "Not used from .env, because a project may not set them: %s. Set them with kaji workspace env set if you want them.\n", strings.Join(env.Unused, ", "))
+	}
 	cmdutil.PrintOutput(env, func() {
 		for _, name := range slices.Sorted(maps.Keys(env.Env)) {
 			fmt.Printf("%s=%s\n", name, env.Env[name])

@@ -3019,6 +3019,10 @@ wsEnvKeyPlaceholder:
   message: KEY_NAME
 wsEnvValPlaceholder:
   message: 値
+wsEnvUnused:
+  message: "未使用"
+wsEnvUnusedHint:
+  message: "プログラムの動きを変える変数なので、プロジェクトの .env からは使いません。使うには下で追加してください。"
 wsEnvSyncDisk:
   message: .env ファイルに同期
 mcpTitle:

@@ -3092,6 +3092,10 @@ wsEnvKeyPlaceholder:
   message: KEY_NAME
 wsEnvValPlaceholder:
   message: value
+wsEnvUnused:
+  message: "Not used"
+wsEnvUnusedHint:
+  message: "A project may not set this in its .env file, because it steers programs. Add it below to use it."
 wsEnvSyncDisk:
   message: Sync .env file
 mcpTitle:
