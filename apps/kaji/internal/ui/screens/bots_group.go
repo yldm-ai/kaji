@@ -385,7 +385,6 @@ func ProjectTeamWork(cx *core.Scope, app *state.AppState, compose func(string, s
 						app.Home.SetProject(p.ID)
 						app.Home.SendTo(app.ServerInfo.GetUntracked().ServerID)
 						app.Home.Count.Set(1)
-						app.Home.SetWorktree(p.IsGitRepo)
 						app.Home.ChooseBot(bot)
 						compose(p.ID, bot.ID)
 					})

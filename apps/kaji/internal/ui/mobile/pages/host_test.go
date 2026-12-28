@@ -353,14 +353,20 @@ func TestComposeLinesUpWhoArrivesLate(t *testing.T) {
 
 func TestProjectTeamPhone(t *testing.T) {
 	sessions, ready := phoneCompany()
-	r := startPhoneHost(t, sessions, ready, PhoneCompose)
 	id := "atlas"
+	bots := []protocol.Bot{{ID: "main", Name: "Kaji", Provider: "claude", IsPrimary: true}, {ID: "lead", Name: "Luna", Provider: "codex"}}
+	teams := []protocol.BotGroup{{ID: "team", ProjectID: &id, LeadBotID: "lead", MemberBotIDs: []string{"lead"}}}
+	r := startPhoneHost(t, sessions, func(h *phoneHost) {
+		ready(h)
+		h.always(protocol.MsgBotListReq, map[string]any{"bots": bots})
+		h.always(protocol.MsgBotGroupListReq, map[string]any{"groups": teams})
+	}, PhoneCompose)
 	r.s.Projects.Set([]protocol.Project{{ID: id, Name: "Atlas", Path: "/atlas"}, {ID: "books", Name: "Books", Path: "/books"}})
 	info := r.s.ServerInfo.GetUntracked()
 	info.Features.BotSessions, info.Features.ProjectTeams = true, true
 	r.s.ServerInfo.Set(info)
-	r.s.Bots.Bots.Set([]protocol.Bot{{ID: "main", Name: "Kaji", Provider: "claude", IsPrimary: true}, {ID: "lead", Name: "Luna", Provider: "codex"}})
-	r.s.Bots.Groups.Set([]protocol.BotGroup{{ID: "team", ProjectID: &id, LeadBotID: "lead", MemberBotIDs: []string{"lead"}}})
+	r.WaitUntil(5*time.Second, func() bool { return len(r.s.Bots.Bots.GetUntracked()) == 2 })
+	r.s.Bots.Groups.Set(teams)
 	r.s.Home.SetProject(id)
 	navigation.Of(r.s.Shell).OpenCompose(navigation.ComposeTarget{})
 	r.WaitFor("id:compose-to-bot-lead", 5*time.Second)
@@ -371,6 +377,11 @@ func TestProjectTeamPhone(t *testing.T) {
 	r.WaitFor("id:compose-to-bot-main", 5*time.Second)
 	if !r.Find("id:compose-to-bot-main").Props.Selected {
 		t.Fatal("the previous project's lead followed the composer")
+	}
+	r.s.Home.SetProject(id)
+	r.WaitForGone("id:compose-to-bot-main", 5*time.Second)
+	if !r.Find("id:compose-to-bot-lead").Props.Selected {
+		t.Fatal("the phone lost the team after returning to the project")
 	}
 }
 
