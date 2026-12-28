@@ -71,6 +71,10 @@ func TestTheFirstListsOfAComputerAreNotNew(t *testing.T) {
 
 	finishTask(t, owner, "While the pointer rests")
 	app.WaitUntil(20*time.Second, fresh(4))
+	// A task shows at first in the folded section of those at work, whose rows are not counted, until the app hears that it finished.
+	app.WaitUntil(20*time.Second, func() bool {
+		return s.Home.PendingWhileFrozen() == 1 && s.Shell.SidebarPendingWhileFrozen() == 1
+	})
 	check("a task that finished since", 3, 1)
 
 	first := s.Client()
@@ -154,4 +158,37 @@ func TestNewRowsCountOnlyWhatWillShow(t *testing.T) {
 		}
 	})
 	app.Settle()
+}
+
+// A task that starts while the list is held is not counted while it is at work, whose section is folded, and is once it finished.
+func TestATaskAtWorkIsNewOnceItFinishes(t *testing.T) {
+	s, app := startPairingPhone(t)
+	app.Post(func() {
+		w, a := listed("here", protocol.SessionStatusIdle)
+		s.Workspaces.Set([]protocol.Workspace{w})
+		s.Sessions.Set([]protocol.SessionSnapshot{a})
+		s.Home.Freeze(FreezePointer, true)
+		s.Shell.FreezeSidebar(FreezePointer, true)
+	})
+	app.Settle()
+	for i := range 3 {
+		id := fmt.Sprintf("later-%d", i)
+		for _, step := range []struct {
+			status protocol.SessionStatus
+			fresh  int
+		}{{protocol.SessionStatusRunning, i}, {protocol.SessionStatusRunning, i}, {protocol.SessionStatusIdle, i + 1}} {
+			app.Post(func() {
+				w, a := listed(id, step.status)
+				s.upsertWorkspace(w)
+				s.upsertSession(a)
+			})
+			app.Settle()
+			app.Post(func() {
+				if home, side := s.Home.PendingWhileFrozen(), s.Shell.SidebarPendingWhileFrozen(); home != step.fresh || side != step.fresh {
+					t.Errorf("%s is %s: Home says %d are new and the sidebar %d, want %d", id, step.status, home, side, step.fresh)
+				}
+			})
+			app.Settle()
+		}
+	}
 }
