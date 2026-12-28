@@ -339,10 +339,10 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, Wrap: core.Wrap, Gap: 8},
 								Children: []core.Node{
 									core.View{
-										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1)},
+										Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.Shrink(1), MaxWidth: core.Pct(100)},
 										Children: []core.Node{
 											theme.Icon(lucide.Crosshair, 14, colors.Accent),
-											theme.Textf(func() string { return locales.BrowserDesignHint(cx) }, 12, ui.Regular, colors.Text),
+											core.Text{ContentFunc: func() string { return locales.BrowserDesignHint(cx) }, Style: core.Style{FontSize: 12, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Text)},
 										},
 									},
 									core.View{

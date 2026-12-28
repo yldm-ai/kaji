@@ -186,3 +186,24 @@ func TestSeveralPicksAreListedAndMarked(t *testing.T) {
 		t.Fatalf("the note of the area became %q", got)
 	}
 }
+
+// TestDesignHintFitsANarrowPane opens the design mode in a pane that is narrower than its hint.
+func TestDesignHintFitsANarrowPane(t *testing.T) {
+	const width = 400
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
+		s.Projects.Set([]protocol.Project{{ID: "p", Name: "orders"}})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "w", ProjectID: "p", Title: "Orders", Cwd: "/work", CreatedAt: cx.WallTime()}})
+		s.SelectedWorkspaceID.Set("w")
+		s.ActiveNav.Set(state.NavWorkspace)
+		s.ActivePane.Set(state.PaneBrowser)
+		s.Browser.OpenTab("w", "http://localhost:3000/", true, false)
+		return BrowserPane(cx, s)
+	}, nsgotest.Size(width, 700), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Locale: "en", HasWebView: true}))
+	app.Settle()
+	app.Press("id:btn-browser-design-mode")
+	app.Settle()
+	if b := app.Find("text:/Click an element/").Bounds(); b.Origin.X < 0 || b.Origin.X+b.Size.Width > width-12 || b.Size.Height < 20 {
+		t.Fatalf("the hint is at %+v in a pane %d wide", b, width)
+	}
+}
