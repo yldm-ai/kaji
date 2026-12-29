@@ -708,7 +708,7 @@ func phoneHead(cx *core.Scope, app *state.AppState, item func() state.SidebarSec
 		if app.ShowArchived.Get() {
 			return c
 		}
-		for _, w := range item().Workspaces {
+		for _, w := range sidebar.SectionWorkspaces(app, item()) {
 			sum := idx.SummarySnapshot(w.ID)
 			kind := sidebar.KindFromSummaryNow(w, sum)
 			c.add(statusOfKind(kind, w.Archived, sh.IsCompleted(w.ID)))
@@ -997,7 +997,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 					}
 				}},
 			}},
-			phoneRowBelow(cx, app, item, slot, open),
+			phoneRowBelow(cx, app, l.idx, item, slot, open),
 			phoneSnoozeKey(cx, app, item),
 		},
 	}
@@ -1086,7 +1086,7 @@ func phoneRowEnd(cx *core.Scope, app *state.AppState, item func() protocol.Works
 }
 
 // phoneRowBelow holds what only some workspaces have: the user's note, the workspaces nested under it, which its mark folds, and its labels, each of which filters the list.
-func phoneRowBelow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, slot func() sidebar.TreeSlot, open func()) core.Node {
+func phoneRowBelow(cx *core.Scope, app *state.AppState, idx *sidebar.SidebarIndex, item func() protocol.Workspace, slot func() sidebar.TreeSlot, open func()) core.Node {
 	sh := app.Shell
 	id := item().ID
 	labels := func() []protocol.WorkspaceLabel { return app.WorkspaceLabels(item()) }
@@ -1107,14 +1107,16 @@ func phoneRowBelow(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 			core.Show{When: marks, Then: func(cx *core.Scope) core.Node {
 				return phone.Marks(
 					core.Show{When: func() bool { return slot().Children > 0 }, Then: func(cx *core.Scope) core.Node {
+						waits := idx.NestedWaits(cx, id)
 						return phone.Mark(cx, "ws-tree-toggle-"+id, func() string {
 							if folded() {
-								return locales.SidebarExpandNested(cx)
+								return sidebar.WithWaits(cx, locales.SidebarExpandNested(cx), waits())
 							}
 							return locales.SidebarCollapseNested(cx)
 						}, func() bool { return !folded() }, func() { sh.ToggleSection(state.WorkspaceTreeKey(id)) },
 							theme.Icon(lucide.ListTree, 15, colors.Muted),
 							phone.Label(func() string { return strconv.Itoa(slot().Children) }, phone.TypeMeta, colors.Muted, 1),
+							sidebar.WaitsGlyph(cx, "ws-tree-waits-"+id, waits, 14),
 							theme.IconOf(func() *core.SVG {
 								if folded() {
 									return lucide.ChevronRight()

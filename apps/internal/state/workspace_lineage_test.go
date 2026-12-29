@@ -2,6 +2,7 @@ package state
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -47,6 +48,22 @@ func TestNestWorkspaces(t *testing.T) {
 	loop := []protocol.Workspace{{ID: "x", ParentWorkspaceID: "y"}, {ID: "y", ParentWorkspaceID: "x"}}
 	if rows, _, _ := NestWorkspaces(loop, nil); len(rows) != 2 {
 		t.Fatalf("loop rows %v", lineageIDs(rows))
+	}
+}
+
+// TestNestedUnderIsWhatAFoldedParentHides takes all levels, but no pinned or archived workspace and no other project's, and ends in a cycle.
+func TestNestedUnderIsWhatAFoldedParentHides(t *testing.T) {
+	all := []protocol.Workspace{
+		{ID: "p"}, {ID: "c1", ParentWorkspaceID: "p"}, {ID: "g", ParentWorkspaceID: "c1"}, {ID: "c2", ParentWorkspaceID: "p"},
+		{ID: "x", ParentWorkspaceID: "y"}, {ID: "y", ParentWorkspaceID: "x"},
+		{ID: "pin", ParentWorkspaceID: "p", Pinned: true}, {ID: "gone", ParentWorkspaceID: "p", Archived: true}, {ID: "far", ParentWorkspaceID: "p", ProjectID: "other"},
+	}
+	for id, want := range map[string]string{"p": "c1,c2,g", "c1": "g", "g": "", "x": "y", "nowhere": ""} {
+		ids := lineageIDs(NestedUnder(all, id))
+		slices.Sort(ids)
+		if got := strings.Join(ids, ","); got != want {
+			t.Errorf("a folded %s hides %s, want %s", id, got, want)
+		}
 	}
 }
 
