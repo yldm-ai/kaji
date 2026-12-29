@@ -118,7 +118,7 @@ func AcceptChatComposer(t *testing.T) {
 	app.WaitFor("text:/Permission was denied/ >> nth=0", 8*time.Second)
 	app.WaitUntil(10*time.Second, idle)
 
-	// 4. Question: an option and a note answer it.
+	// 4. Question: the chosen option answers it, and the session goes on with it.
 	send("Ask me a question about storage")
 	app.WaitFor("id:question-form-card", 8*time.Second)
 	app.Advance(state.CardGuard)
@@ -127,7 +127,7 @@ func AcceptChatComposer(t *testing.T) {
 	app.Screenshot("accept-chat/06-question-card")
 	app.Press("id:question-submit-btn")
 	app.WaitForGone("id:question-form-card", 8*time.Second)
-	app.WaitFor("text:/SQLite WAL/ >> nth=0", 8*time.Second)
+	app.WaitFor("id:assistant-message >> text:/SQLite WAL/ >> nth=0", 8*time.Second)
 	app.WaitUntil(10*time.Second, idle)
 
 	// 5. Plan: Revise with feedback sends it back to the session.

@@ -431,7 +431,7 @@ func StudioFloors(t *testing.T) {
 	if app.Exists(receptionist) {
 		t.Fatal("the office behind the live board is still named")
 	}
-	if app.Exists("id:campus-leave-studio") {
+	if app.Exists("id:campus-map") {
 		t.Fatal("campus navigation overlaps the live board")
 	}
 	for _, id := range []string{"studio-wall-1", "studio-wall-2", "studio-wall-3", "studio-wall-0"} {
@@ -604,7 +604,8 @@ func StudioCompany(t *testing.T) {
 	app.Press(person)
 	app.WaitFor("id:studio-shift", 5*time.Second)
 	app.Press("id:studio-shift")
-	app.WaitFor("id:studio-roster", 6*time.Second)
+	app.WaitFor("id:studio-roster >> text:/Ari/", 6*time.Second)
+	app.WaitForGone("id:studio-roster >> text:/Off duty/", 6*time.Second)
 	app.Press("id:studio-map")
 	app.Press("id:studio-room-product")
 	app.Type("id:studio-brief", "Plan and build a calendar")
@@ -1232,8 +1233,8 @@ func Campus(t *testing.T) {
 	app.Press("id:sky-compass")
 	app.Press("id:travel-product")
 	app.WaitFor("id:studio-floor", 5*time.Second)
-	if app.Exists("id:campus-leave-studio") {
-		t.Fatal("campus shortcut visible in office")
+	if app.Exists("id:campus-map") {
+		t.Fatal("campus navigation visible in office")
 	}
 	// The floor map button sits under the opening overlay until the scene has loaded and faded in.
 	waitStudioReady(app)

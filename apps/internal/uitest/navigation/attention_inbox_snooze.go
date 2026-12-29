@@ -107,10 +107,10 @@ func AttentionInboxSnooze(t *testing.T) {
 	app.Hover("id:ws-row-" + release.Workspace.ID)
 	app.WaitFor("id:ws-done-"+release.Workspace.ID, 3*time.Second)
 	app.Press("id:ws-done-" + release.Workspace.ID)
+	app.WaitUntil(5*time.Second, func() bool { return !fixture.SessionAttention(t, cl, docs.Session.ID).AttentionRequired })
 	if workspace(release.Workspace.ID).Archived {
 		t.Fatal("completion archived the checkout")
 	}
-	app.WaitUntil(5*time.Second, func() bool { return !fixture.SessionAttention(t, cl, docs.Session.ID).AttentionRequired })
 	// Show the diff rather than the chat, whose demo reply names the host's temp directory.
 	fixture.ShowDocument(app, "diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)

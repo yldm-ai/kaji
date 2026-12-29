@@ -421,11 +421,10 @@ func AcceptSettings(t *testing.T) {
 	pressure := cfg().HostPressureWarnings
 	app.Press("id:settings-host-pressure")
 	waitCfg("host pressure", func(c protocol.DaemonConfig) bool { return c.HostPressureWarnings != pressure })
-	if app.Exists("id:settings-daemon-update-restarts") {
-		app.Press("id:settings-daemon-update-restarts")
-		app.Press("id:settings-daemon-update-restarts-4")
-		waitCfg("update restarts", func(c protocol.DaemonConfig) bool { return c.UpdateRestartWindow.EffectiveMaxPerDay() == 6 })
-	}
+	app.ScrollIntoView("id:settings-daemon-update-restarts")
+	app.Press("id:settings-daemon-update-restarts")
+	app.Press("id:settings-daemon-update-restarts-4")
+	waitCfg("update restarts", func(c protocol.DaemonConfig) bool { return c.UpdateRestartWindow.EffectiveMaxPerDay() == 6 })
 	// The password of the proxy goes to the host and does not come back.
 	app.ScrollIntoView("id:settings-proxy")
 	app.Type("id:settings-proxy", "http://me:let-me-out-9@127.0.0.1:7890")
