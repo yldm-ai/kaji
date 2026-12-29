@@ -155,6 +155,7 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
       { id: "forward", command: "kaji forward", example: 'kaji forward 3000 127.0.0.1:3000 --host "<pairing-link>"' },
       { id: "mirror", command: "kaji mirror", example: "kaji mirror se-9f2a41c8 ~/code/api" },
       { id: "tunnel", command: "kaji tunnel", example: "kaji tunnel expose 3000 --provider cloudflared" },
+      { id: "simulator", command: "kaji simulator", example: 'kaji simulator screenshot "iPhone 18" --save home.png' },
     ],
   },
   {

@@ -39,6 +39,16 @@ describe("translations", () => {
   );
 });
 
+describe("the privacy page", () => {
+  it.each([
+    ["en", "pages server"],
+    ["ja", "ページサーバー"],
+    ["zh-Hans", "网页服务器"],
+  ] as const)("says in %s where a shared page goes", (code, server) => {
+    expect(MESSAGES[code].privacy.sections.map(({ text }) => text).join(" ")).toContain(server);
+  });
+});
+
 describe("languages in addresses", () => {
   it("prefers the saved language, then the browser's first known one", () => {
     expect(preferredPrefix("ja", ["zh-CN"])).toBe("ja");
@@ -90,6 +100,7 @@ describe("command line reference", () => {
     const commands = CLI_GROUPS.flatMap((group) => group.commands);
     expect(commands.map((item) => item.id).sort()).toEqual(Object.keys(MESSAGES.en.cli.commands).sort());
     for (const { command, example } of commands) expect(example.startsWith(command)).toBe(true);
+    expect(commands.map((item) => item.command)).toContain("kaji simulator");
   });
 });
 
