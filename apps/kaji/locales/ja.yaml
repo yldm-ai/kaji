@@ -6361,6 +6361,10 @@ goalTokenBudgetReached:
   message: トークン予算に達しました。予算を上げると再開できます。
 goalNoProgress:
   message: "{count, plural, other {# ターン連続で進展なし}}"
+goalCheck:
+  message: "チェック: {command}"
+goalCheckFailed:
+  message: "{count, plural, other {チェックが # 回失敗: {command}}}"
 goalResumesAt:
   message: "{time} に再開"
 goalPause:

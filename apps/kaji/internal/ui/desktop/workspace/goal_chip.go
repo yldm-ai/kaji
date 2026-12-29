@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// goalChip is the strip above the composer for a session with a goal: its status and objective, the turns, tokens and running time against the goal's limits, why it stopped, and the pause, resume, change and clear actions (Cindy's GoalIndicator).
+// goalChip is the strip above the composer for a session with a goal: its status and objective, the turns, tokens and running time against the goal's limits, its check, why it stopped, and the pause, resume, change and clear actions (Cindy's GoalIndicator).
 func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
 	goal := func() *protocol.SessionGoal {
 		if ag := app.Session(sessionID()); ag != nil {
@@ -59,6 +59,7 @@ func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core
 				return colors.Accent()
 			}
 			note := func() string { return workspace.GoalNote(cx, current()) }
+			check := func() string { return workspace.GoalCheck(cx, current()) }
 			return core.View{
 				TestID: "goal-chip",
 				Style: core.Style{
@@ -104,6 +105,18 @@ func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 							},
 							core.Show{
+								When: func() bool { return check() != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Text{
+										TestID:      "goal-chip-check",
+										ContentFunc: check,
+										MaxLines:    1,
+										Style:       core.Style{FontSize: 11.5},
+										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+									}
+								},
+							},
+							core.Show{
 								When: func() bool { return note() != "" },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Text{
@@ -111,6 +124,17 @@ func goalChip(cx *core.Scope, app *state.AppState, sessionID func() string) core
 										ContentFunc: note,
 										MaxLines:    2,
 										Style:       core.Style{FontSize: 11.5},
+										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+									}
+								},
+							},
+							core.Show{
+								When: func() bool { return current().CheckOutput != "" },
+								Then: func(cx *core.Scope) core.Node {
+									return core.Text{
+										TestID:      "goal-chip-check-output",
+										ContentFunc: func() string { return workspace.LastLines(current().CheckOutput, 4) },
+										Style:       core.Style{FontFamily: ui.Mono, FontSize: 11},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
 									}
 								},

@@ -141,7 +141,7 @@ func TestStopDuringAGoalCheckPausesTheGoal(t *testing.T) {
 	<-began
 	// The session is at work, so a message waits.
 	snap, err := m.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "and the docs"})
-	if err != nil || snap.Status != protocol.SessionStatusRunning || len(snap.QueuedMessages) != 1 {
+	if err != nil || snap.Status != protocol.SessionStatusRunning || len(snap.QueuedMessages) != 1 || snap.Activity != protocol.ActivityTesting {
 		t.Fatalf("during the check: %+v %v", snap, err)
 	}
 	if err := m.Abort(ag.ID); err != nil {

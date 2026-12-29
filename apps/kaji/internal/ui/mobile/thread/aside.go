@@ -327,8 +327,10 @@ func (t *phoneThread) besideSheet(cx *core.Scope) core.Node {
 			return core.Group{
 				asideRow{TestID: "goal-row", Icon: icon(lucide.Goal), Text: func() string { return goal().Objective }, Detail: func() string {
 					text := workspace.GoalStatusLabel(cx, goal().Status) + " · " + workspace.GoalProgress(cx, goal(), now())
-					if note := workspace.GoalNote(cx, goal()); note != "" {
-						text += "\n" + note
+					for _, more := range []string{workspace.GoalCheck(cx, goal()), workspace.GoalNote(cx, goal()), workspace.LastLines(goal().CheckOutput, 4)} {
+						if more != "" {
+							text += "\n" + more
+						}
 					}
 					return text
 				}},
