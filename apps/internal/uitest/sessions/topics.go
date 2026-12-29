@@ -200,6 +200,8 @@ func TopicsByHand(t *testing.T) {
 	app.Type("id:topic-name-input", "Payments")
 	app.Press("id:topic-name-save")
 	app.WaitFor(inTopic("Payments", 0), 3*time.Second)
+	// The bots above the topics come once the host has made its primary one, and would move the topic away under the pointer.
+	app.WaitFor("id:sidebar-bot-kaji", 10*time.Second)
 	app.Settle()
 	app.DragTo("id:ws-drag-ws-1", "id:sidebar-section-topic:Payments")
 	app.WaitFor(inTopic("Payments", 1), 3*time.Second)
