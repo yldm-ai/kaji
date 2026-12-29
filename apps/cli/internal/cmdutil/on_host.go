@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/coder/websocket"
@@ -62,10 +61,13 @@ func (v *namedValue) Set(s string) error {
 	return nil
 }
 
-var windowsPath = regexp.MustCompile(`^(?:[A-Za-z]:[\\/]|\\\\)`)
-
 // IsWindowsPath reports whether p is an absolute path of a Windows computer, whatever this one runs.
-func IsWindowsPath(p string) bool { return windowsPath.MatchString(p) }
+func IsWindowsPath(p string) bool {
+	if len(p) >= 2 && p[0] == '\\' && p[1] == '\\' {
+		return true
+	}
+	return len(p) >= 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
+}
 
 // WorkingDir is the directory a command sends to the daemon: explicit, or the current directory. A relative path starts here, not where the daemon runs, whether or not it exists. A path for a connected host or for the computer of a remote --host is sent as written, because that computer may run another system than this one, and has to be absolute, because this computer's directories mean nothing there.
 func WorkingDir(explicit string) (string, error) {

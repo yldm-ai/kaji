@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/charmbracelet/x/ansi"
 )
@@ -44,21 +45,70 @@ var (
 	rainbow16  = []ansi.BasicColor{ansi.Cyan, ansi.BrightBlue, ansi.Magenta, ansi.BrightRed}
 )
 
+var bannerCache [2][4]struct {
+	once  sync.Once
+	lines []string
+}
+
 // bannerLines draws the largest banner that fits into width columns, one string for each line, or nothing when none does.
 func bannerLines(width int, p palette) []string {
 	shape := largeBanner
+	sizeIdx := 0
 	if width < len(shape[0])+1 {
 		shape = smallBanner
+		sizeIdx = 1
 	}
 	if width < len(shape[0])+1 {
 		return nil
 	}
-	var lines []string
-	for y, row := range shadowed(shape) {
+	if p >= 0 && int(p) < len(bannerCache[sizeIdx]) {
+		entry := &bannerCache[sizeIdx][p]
+		entry.once.Do(func() {
+			rendered := buildBannerLines(shape, p)
+			entry.lines = rendered[:len(rendered):len(rendered)]
+		})
+		return entry.lines
+	}
+	return buildBannerLines(shape, p)
+}
+
+func blockCellStr(cell rune) string {
+	switch cell {
+	case '█':
+		return "█"
+	case '╔':
+		return "╔"
+	case '║':
+		return "║"
+	case '╗':
+		return "╗"
+	case '═':
+		return "═"
+	case '╚':
+		return "╚"
+	case '╝':
+		return "╝"
+	default:
+		return string(cell)
+	}
+}
+
+func buildBannerLines(shape []string, p palette) []string {
+	grid := shadowed(shape)
+	var letters []int
+	if p == color16 {
+		letters = make([]int, len(grid[0]))
+		for x := range letters {
+			letters[x] = letterAt(shape, x)
+		}
+	}
+	lines := make([]string, 0, len(grid))
+	for y, row := range grid {
 		var line strings.Builder
+		line.Grow(len(row) * 24)
 		for x, cell := range row {
 			if cell == ' ' {
-				line.WriteRune(cell)
+				line.WriteByte(' ')
 				continue
 			}
 			// Each line starts a little further on, so that the colors run aslant.
@@ -66,7 +116,7 @@ func bannerLines(width int, p palette) []string {
 			var c ansi.Color
 			switch {
 			case p == color16:
-				c = rainbow16[letterAt(shape, x)]
+				c = rainbow16[letters[x]]
 			case p == color256:
 				c = rainbow256[int(at*float64(len(rainbow256)))]
 			case cell == '█':
@@ -74,7 +124,7 @@ func bannerLines(width int, p palette) []string {
 			default:
 				c = mix(gradient(at), color.NRGBA{0x80, 0x80, 0x80, 0xff}, 0.45)
 			}
-			line.WriteString(p.apply(ansi.Style{}.ForegroundColor(c), string(cell)))
+			line.WriteString(p.apply(ansi.Style{}.ForegroundColor(c), blockCellStr(cell)))
 		}
 		lines = append(lines, line.String())
 	}

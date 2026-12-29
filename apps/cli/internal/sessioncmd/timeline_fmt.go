@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	jsonv2 "github.com/go-json-experiment/json"
@@ -33,7 +34,7 @@ func matchesTimelineFilter(item protocol.TimelineItem, filter string) bool {
 		case "errors":
 			return item.Type == protocol.TimelineError || (item.Type == protocol.TimelineNotification && item.Severity == "error")
 		case "permissions":
-			return item.ToolStatus == protocol.ToolCallWaiting || strings.Contains(strings.ToLower(string(item.Type)), "permission")
+			return item.ToolStatus == protocol.ToolCallWaiting || containsLowerSubstr(string(item.Type), "permission")
 		}
 		lowerASCII := true
 		for i := 0; i < len(filter); i++ {
@@ -50,6 +51,43 @@ func matchesTimelineFilter(item protocol.TimelineItem, filter string) bool {
 	return matchesNormalizedTimelineFilter(&item, strings.ToLower(strings.TrimSpace(filter)))
 }
 
+// containsLowerSubstr reports whether strings.ToLower(s) contains lowerNeedle (which must already be lowercase ASCII) without allocating when s is ASCII.
+func containsLowerSubstr(s, lowerNeedle string) bool {
+	if lowerNeedle == "" {
+		return true
+	}
+	ascii := true
+	hasUpper := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x80 {
+			ascii = false
+			break
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
+		}
+	}
+	if !ascii {
+		return strings.Contains(strings.ToLower(s), lowerNeedle)
+	}
+	if !hasUpper {
+		return strings.Contains(s, lowerNeedle)
+	}
+	if len(s) <= 64 {
+		var buf [64]byte
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			buf[i] = c
+		}
+		return bytes.Contains(buf[:len(s)], []byte(lowerNeedle))
+	}
+	return strings.Contains(strings.ToLower(s), lowerNeedle)
+}
+
 func matchesNormalizedTimelineFilter(item *protocol.TimelineItem, f string) bool {
 	if f == "" {
 		return true
@@ -62,9 +100,9 @@ func matchesNormalizedTimelineFilter(item *protocol.TimelineItem, f string) bool
 	case "errors":
 		return item.Type == protocol.TimelineError || (item.Type == protocol.TimelineNotification && item.Severity == "error")
 	case "permissions":
-		return item.ToolStatus == protocol.ToolCallWaiting || strings.Contains(strings.ToLower(string(item.Type)), "permission")
+		return item.ToolStatus == protocol.ToolCallWaiting || containsLowerSubstr(string(item.Type), "permission")
 	default:
-		return strings.Contains(strings.ToLower(string(item.Type)), f)
+		return containsLowerSubstr(string(item.Type), f)
 	}
 }
 
@@ -196,19 +234,54 @@ func appendToolCall(dst []byte, item *protocol.TimelineItem) []byte {
 	dst = append(dst, "] "...)
 	dst = append(dst, status...)
 	if d := item.Detail; d != nil {
-		target := cmdutil.FirstNonEmpty(d.Command, d.FilePath, d.Query, d.URL, d.Description)
+		target := firstNonEmptyDetail(d)
 		if target != "" {
 			dst = append(dst, ' ')
-			dst = append(dst, cmdutil.OneLine(target, 120)...)
+			dst = cmdutil.AppendOneLine(dst, target, 120)
 		}
 	}
 	return dst
+}
+
+func firstNonEmptyDetail(d *protocol.ToolCallDetail) string {
+	if strings.TrimSpace(d.Command) != "" {
+		return d.Command
+	}
+	if strings.TrimSpace(d.FilePath) != "" {
+		return d.FilePath
+	}
+	if strings.TrimSpace(d.Query) != "" {
+		return d.Query
+	}
+	if strings.TrimSpace(d.URL) != "" {
+		return d.URL
+	}
+	if strings.TrimSpace(d.Description) != "" {
+		return d.Description
+	}
+	return ""
+}
+
+type pooledTimelineJSON struct {
+	buf bytes.Buffer
+	enc *jsontext.Encoder
 }
 
 var (
 	timelineJSONOpts = jsonv1.DefaultOptionsV1()
 	digestSeed1      = maphash.MakeSeed()
 	digestSeed2      = maphash.MakeSeed()
+	timelineJSONPool = sync.Pool{
+		New: func() any {
+			return &pooledTimelineJSON{}
+		},
+	}
+	timelineScratchPool = sync.Pool{
+		New: func() any {
+			b := make([]byte, 0, 4096)
+			return &b
+		},
+	}
 )
 
 type renderedDigest struct {
@@ -274,10 +347,12 @@ type timelineWriter struct {
 	toolStatus   map[int64]protocol.ToolCallStatus
 	printed      map[int64]renderedDigest
 
-	buf     []byte
-	jsonBuf bytes.Buffer
-	jsonEnc *jsontext.Encoder
-	scratch protocol.TimelineItem
+	buf       []byte
+	jsonBuf   bytes.Buffer
+	jsonEnc   *jsontext.Encoder
+	batchJSON *pooledTimelineJSON // non-nil only during writeHistory/rememberRows batch calls
+	batchOut  []byte              // non-nil only during writeHistory to coalesce writes
+	scratch   protocol.TimelineItem
 }
 
 func newTimelineWriter(w io.Writer, filter string, jsonLines, includeEvents bool) *timelineWriter {
@@ -289,8 +364,8 @@ func newTimelineWriter(w io.Writer, filter string, jsonLines, includeEvents bool
 	}
 }
 
-func (t *timelineWriter) initForBatch(rows []protocol.TimelineRow) {
-	if t.buf == nil {
+func (t *timelineWriter) initForBatch(rows []protocol.TimelineRow, allocBuf bool) {
+	if allocBuf && t.buf == nil {
 		t.buf = make([]byte, 0, 1024)
 	}
 	if len(t.denseState) == 0 && len(rows) > 0 {
@@ -307,9 +382,26 @@ func (t *timelineWriter) initForBatch(rows []protocol.TimelineRow) {
 		span := maxSeq - minSeq + 1
 		if span > 0 && span <= int64(len(rows))*2+64 && span <= 1<<20 {
 			t.denseBase = minSeq
-			t.denseState = make([]uint8, int(span))
+			// Leave small spare capacity for subsequent live-streamed sequences right after history.
+			t.denseState = make([]uint8, int(span), int(span)+32)
 		}
 	}
+}
+
+func (t *timelineWriter) growDenseState(idx int64) bool {
+	if len(t.denseState) == 0 || idx < 0 {
+		return false
+	}
+	if idx < int64(len(t.denseState)) {
+		return true
+	}
+	if idx < int64(cap(t.denseState)) {
+		oldLen := len(t.denseState)
+		t.denseState = t.denseState[:int(idx)+1]
+		clear(t.denseState[oldLen:])
+		return true
+	}
+	return false
 }
 
 func (t *timelineWriter) isStreamed(seq int64) bool {
@@ -323,7 +415,7 @@ func (t *timelineWriter) isStreamed(seq int64) bool {
 
 func (t *timelineWriter) markStreamed(seq int64) {
 	if len(t.denseState) > 0 {
-		if idx := seq - t.denseBase; idx >= 0 && idx < int64(len(t.denseState)) {
+		if idx := seq - t.denseBase; t.growDenseState(idx) {
 			t.denseState[idx] = (t.denseState[idx] & denseRowPrintedBit) | denseRowStreamed
 			return
 		}
@@ -355,8 +447,10 @@ func (t *timelineWriter) setStored(seq int64, n int) {
 			if t.denseStored == nil {
 				t.denseStored = make([]int, len(t.denseState))
 			}
-			t.denseStored[idx] = n
-			return
+			if idx < int64(len(t.denseStored)) {
+				t.denseStored[idx] = n
+				return
+			}
 		}
 	}
 	if t.stored == nil {
@@ -368,7 +462,7 @@ func (t *timelineWriter) setStored(seq int64, n int) {
 func (t *timelineWriter) checkAndSetToolStatus(seq int64, st protocol.ToolCallStatus) bool {
 	code := encodeToolStatusByte(st)
 	if code != denseRowToolOther && len(t.denseState) > 0 {
-		if idx := seq - t.denseBase; idx >= 0 && idx < int64(len(t.denseState)) {
+		if idx := seq - t.denseBase; t.growDenseState(idx) {
 			if t.denseState[idx]&denseRowStatusMask == code {
 				return true
 			}
@@ -390,7 +484,7 @@ func (t *timelineWriter) checkAndSetToolStatus(seq int64, st protocol.ToolCallSt
 func (t *timelineWriter) setToolStatus(seq int64, st protocol.ToolCallStatus) {
 	code := encodeToolStatusByte(st)
 	if code != denseRowToolOther && len(t.denseState) > 0 {
-		if idx := seq - t.denseBase; idx >= 0 && idx < int64(len(t.denseState)) {
+		if idx := seq - t.denseBase; t.growDenseState(idx) {
 			t.denseState[idx] = (t.denseState[idx] & denseRowPrintedBit) | code
 			return
 		}
@@ -403,7 +497,7 @@ func (t *timelineWriter) setToolStatus(seq int64, st protocol.ToolCallStatus) {
 
 func (t *timelineWriter) hasPrintedSame(seq int64, dig renderedDigest) bool {
 	if len(t.denseState) > 0 {
-		if idx := seq - t.denseBase; idx >= 0 && idx < int64(len(t.denseState)) {
+		if idx := seq - t.denseBase; idx >= 0 && idx < int64(len(t.densePrinted)) {
 			return t.denseState[idx]&denseRowPrintedBit != 0 && t.densePrinted[idx] == dig
 		}
 	}
@@ -421,9 +515,11 @@ func (t *timelineWriter) setPrinted(seq int64, dig renderedDigest, hint int) {
 			if t.densePrinted == nil {
 				t.densePrinted = make([]renderedDigest, len(t.denseState))
 			}
-			t.densePrinted[idx] = dig
-			t.denseState[idx] |= denseRowPrintedBit
-			return
+			if idx < int64(len(t.densePrinted)) {
+				t.densePrinted[idx] = dig
+				t.denseState[idx] |= denseRowPrintedBit
+				return
+			}
 		}
 	}
 	if t.printed == nil {
@@ -450,12 +546,6 @@ func (t *timelineWriter) closeChain() {
 }
 
 func (t *timelineWriter) marshalJSONLineWithText(item *protocol.TimelineItem, stripCheckpoints bool, textVal string, overrideText bool) []byte {
-	t.jsonBuf.Reset()
-	if t.jsonEnc == nil {
-		t.jsonEnc = jsontext.NewEncoder(&t.jsonBuf, timelineJSONOpts)
-	} else {
-		t.jsonEnc.Reset(&t.jsonBuf, timelineJSONOpts)
-	}
 	target := item
 	if stripCheckpoints || overrideText {
 		t.scratch = *item
@@ -466,6 +556,22 @@ func (t *timelineWriter) marshalJSONLineWithText(item *protocol.TimelineItem, st
 			t.scratch.CheckpointRef, t.scratch.EndCheckpointRef, t.scratch.TurnDiff = "", "", nil
 		}
 		target = &t.scratch
+	}
+	if pj := t.batchJSON; pj != nil {
+		pj.buf.Reset()
+		if pj.enc == nil {
+			pj.enc = jsontext.NewEncoder(&pj.buf, timelineJSONOpts)
+		} else {
+			pj.enc.Reset(&pj.buf, timelineJSONOpts)
+		}
+		_ = jsonv2.MarshalEncode(pj.enc, target, timelineJSONOpts)
+		return pj.buf.Bytes()
+	}
+	t.jsonBuf.Reset()
+	if t.jsonEnc == nil {
+		t.jsonEnc = jsontext.NewEncoder(&t.jsonBuf, timelineJSONOpts)
+	} else {
+		t.jsonEnc.Reset(&t.jsonBuf, timelineJSONOpts)
 	}
 	_ = jsonv2.MarshalEncode(t.jsonEnc, target, timelineJSONOpts)
 	return t.jsonBuf.Bytes()
@@ -494,6 +600,15 @@ func (t *timelineWriter) renderIntoBuf(item *protocol.TimelineItem) []byte {
 
 func (t *timelineWriter) writeLineBytes(b []byte) {
 	if len(b) == 0 {
+		return
+	}
+	if t.batchOut != nil {
+		t.batchOut = append(t.batchOut, b...)
+		t.batchOut = append(t.batchOut, '\n')
+		if len(t.batchOut) >= 32*1024 {
+			_, _ = t.w.Write(t.batchOut)
+			t.batchOut = t.batchOut[:0]
+		}
 		return
 	}
 	// If b is t.buf, append '\n' in-place and write once.
@@ -531,7 +646,14 @@ func (t *timelineWriter) emitRendered(item *protocol.TimelineItem, rendered []by
 		return
 	}
 	if item.CheckpointRef == "" && item.EndCheckpointRef == "" && item.TurnDiff == nil {
-		t.writeLineBytes(rendered)
+		// rendered is backed by the JSON buffer whose byte at len(rendered) is already '\n'.
+		if len(rendered) > 0 {
+			if cap(rendered) > len(rendered) && rendered[:len(rendered)+1][len(rendered)] == '\n' {
+				_, _ = t.w.Write(rendered[:len(rendered)+1])
+				return
+			}
+			t.writeLineBytes(rendered)
+		}
 		return
 	}
 	t.emitItem(item)
@@ -539,7 +661,29 @@ func (t *timelineWriter) emitRendered(item *protocol.TimelineItem, rendered []by
 
 // rememberRows records persisted rows as already seen without printing them, so later stream updates of older rows are not reprinted.
 func (t *timelineWriter) rememberRows(rows []protocol.TimelineRow) {
-	t.initForBatch(rows)
+	t.initForBatch(rows, false)
+	var pooledScratch *[]byte
+	if !t.jsonLines && t.buf == nil {
+		pooledScratch = timelineScratchPool.Get().(*[]byte)
+		t.buf = (*pooledScratch)[:0]
+		defer func() {
+			if cap(t.buf) <= 64*1024 {
+				*pooledScratch = t.buf[:0]
+				timelineScratchPool.Put(pooledScratch)
+			}
+			t.buf = nil
+		}()
+	}
+	if t.jsonLines && t.jsonEnc == nil {
+		pj := timelineJSONPool.Get().(*pooledTimelineJSON)
+		t.batchJSON = pj
+		defer func() {
+			t.batchJSON = nil
+			if pj.buf.Cap() <= 1<<20 {
+				timelineJSONPool.Put(pj)
+			}
+		}()
+	}
 	printedHint := max(8, len(rows)/4)
 	for i := range rows {
 		r := &rows[i]
@@ -558,7 +702,44 @@ func (t *timelineWriter) rememberRows(rows []protocol.TimelineRow) {
 
 // writeHistory prints already persisted rows, remembering which ones were complete so later stream updates do not repeat them.
 func (t *timelineWriter) writeHistory(rows []protocol.TimelineRow) {
-	t.initForBatch(rows)
+	t.initForBatch(rows, false)
+	var pooledScratch *[]byte
+	if !t.jsonLines && t.buf == nil {
+		pooledScratch = timelineScratchPool.Get().(*[]byte)
+		t.buf = (*pooledScratch)[:0]
+		defer func() {
+			if cap(t.buf) <= 64*1024 {
+				*pooledScratch = t.buf[:0]
+				timelineScratchPool.Put(pooledScratch)
+			}
+			t.buf = nil
+		}()
+	}
+	if t.jsonLines && t.jsonEnc == nil {
+		pj := timelineJSONPool.Get().(*pooledTimelineJSON)
+		t.batchJSON = pj
+		defer func() {
+			t.batchJSON = nil
+			if pj.buf.Cap() <= 1<<20 {
+				timelineJSONPool.Put(pj)
+			}
+		}()
+	}
+	if !t.jsonLines {
+		outBP := timelineScratchPool.Get().(*[]byte)
+		t.batchOut = (*outBP)[:0]
+		defer func() {
+			if len(t.batchOut) > 0 {
+				_, _ = t.w.Write(t.batchOut)
+			}
+			if cap(t.batchOut) <= 256*1024 {
+				*outBP = t.batchOut[:0]
+				timelineScratchPool.Put(outBP)
+			}
+			t.batchOut = nil
+		}()
+	}
+
 	printedHint := max(8, len(rows)/4)
 	for i := range rows {
 		r := &rows[i]

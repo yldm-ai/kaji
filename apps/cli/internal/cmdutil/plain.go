@@ -4,7 +4,6 @@ package cmdutil
 
 import (
 	"bufio"
-	"bytes"
 	"cmp"
 	"io"
 	"os"
@@ -20,12 +19,18 @@ func PlainText(s string) string {
 	if !hasDrives(s) {
 		return s
 	}
+	if strings.IndexByte(s, '\x1b') >= 0 || strings.IndexByte(s, 0xc2) >= 0 {
+		s = ansi.Strip(s)
+		if !hasDrives(s) {
+			return s
+		}
+	}
 	return strings.Map(func(r rune) rune {
 		if drives(r) {
 			return -1
 		}
 		return r
-	}, ansi.Strip(s))
+	}, s)
 }
 
 // PlainChunk is PlainText for a part of a text that is still being written. A sequence may go on in the next part, so only the characters that make it one are taken out.
@@ -46,14 +51,21 @@ func drives(r rune) bool { return r != '\n' && r != '\t' && unicode.IsControl(r)
 func hasDrives(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
+		if c >= 0x20 && c < 0x7f {
+			continue
+		}
 		if c < 0x20 {
 			if c != '\n' && c != '\t' {
 				return true
 			}
 			continue
 		}
-		if c >= 0x7f {
-			return strings.ContainsFunc(s[i:], drives)
+		if c == 0x7f {
+			return true
+		}
+		// Unicode C1 control characters U+0080..U+009F are UTF-8 encoded as 0xC2 0x80..0x9F.
+		if c == 0xc2 && i+1 < len(s) && s[i+1] >= 0x80 && s[i+1] <= 0x9f {
+			return true
 		}
 	}
 	return false
@@ -63,14 +75,20 @@ func hasDrives(s string) bool {
 func NeedsPlainTextBytes(b []byte) bool {
 	for i := 0; i < len(b); i++ {
 		c := b[i]
+		if c >= 0x20 && c < 0x7f {
+			continue
+		}
 		if c < 0x20 {
 			if c != '\n' && c != '\t' {
 				return true
 			}
 			continue
 		}
-		if c >= 0x7f {
-			return bytes.ContainsFunc(b[i:], drives)
+		if c == 0x7f {
+			return true
+		}
+		if c == 0xc2 && i+1 < len(b) && b[i+1] >= 0x80 && b[i+1] <= 0x9f {
+			return true
 		}
 	}
 	return false
@@ -140,9 +158,8 @@ func colorsOnly(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	var state byte
-	p := ansi.NewParser()
 	for s != "" {
-		seq, width, n, next := ansi.DecodeSequence(s, state, p)
+		seq, width, n, next := ansi.DecodeSequence(s, state, nil)
 		if n <= 0 {
 			break
 		}
@@ -150,12 +167,22 @@ func colorsOnly(s string) string {
 		switch {
 		case width > 0, seq == "\n", seq == "\t":
 			b.WriteString(seq)
-		case strings.HasPrefix(seq, "\x1b[") && strings.HasSuffix(seq, "m") && strings.Trim(seq[2:len(seq)-1], "0123456789;:") == "":
+		case len(seq) >= 3 && seq[0] == '\x1b' && seq[1] == '[' && seq[len(seq)-1] == 'm' && isSGRParams(seq[2:len(seq)-1]):
 			b.WriteString(seq)
-		case !strings.ContainsFunc(seq, drives):
+		case !hasDrives(seq):
 			// Such as a mark that joins the letter before it.
 			b.WriteString(seq)
 		}
 	}
 	return b.String()
+}
+
+func isSGRParams(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && c != ';' && c != ':' {
+			return false
+		}
+	}
+	return true
 }
