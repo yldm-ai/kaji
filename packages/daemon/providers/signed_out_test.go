@@ -22,6 +22,11 @@ while IFS= read -r line; do
 	esac
 done
 `
+	const pi = `#!/bin/sh
+while IFS= read -r line; do
+	echo '{"id":"probe-1","type":"response","success":true,"data":%s}'
+done
+`
 	// Without the version it would take "auth status" for a prompt, so it notes that it was asked.
 	const claude = `#!/bin/sh
 case $1 in
@@ -46,6 +51,10 @@ esac
 		{name: "Claude Code with a notice before the answer", provider: "claude", program: fmt.Sprintf(claude, "2.1.358", `echo "A new version is available"; echo '{"loggedIn": false}'; exit 1`), want: true, asked: true},
 		{name: "Claude Code without a clear answer", provider: "claude", program: fmt.Sprintf(claude, "2.1.358", `echo 'Not logged in'; exit 1`), asked: true},
 		{name: "Claude Code that would take it for a prompt", provider: "claude", program: fmt.Sprintf(claude, "2.1.40", `echo '{"loggedIn": false}'; exit 1`)},
+		{name: "Pi without a model to use", provider: "pi", program: fmt.Sprintf(pi, `{"models":[]}`), want: true},
+		{name: "Pi with a model", provider: "pi", program: fmt.Sprintf(pi, `{"models":[{"provider":"anthropic","id":"claude-x"}]}`)},
+		{name: "Pi without a clear answer", provider: "pi", program: fmt.Sprintf(pi, `{}`)},
+		{name: "Pi that ends at once", provider: "pi", program: "#!/bin/sh\nexit 1\n"},
 		{name: "an agent that cannot tell", provider: "opencode", program: "#!/bin/sh\nexit 1\n"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
