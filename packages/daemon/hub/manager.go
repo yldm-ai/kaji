@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"hash"
@@ -225,6 +224,10 @@ func (m *Manager) saveProbe(h *protocol.ConnectedHost, found func(*protocol.Conn
 // maxHealthAnswer bounds what a probe reads of the answer to /health, which is one short JSON object.
 const maxHealthAnswer = 4 << 10
 
+var healthBufPool = sync.Pool{
+	New: func() any { return new([maxHealthAnswer]byte) },
+}
+
 func (m *Manager) probeOneHost(ctx context.Context, h *protocol.ConnectedHost) {
 	healthURL := wsToHealthURL(h.URL)
 	httpCli := m.httpCli
@@ -273,9 +276,19 @@ func (m *Manager) probeOneHost(ctx context.Context, h *protocol.ConnectedHost) {
 		ServerID string `json:"serverId"`
 		Version  string `json:"version"`
 	}
-	answer := io.LimitReader(resp.Body, maxHealthAnswer)
-	_ = json.NewDecoder(answer).Decode(&info)
-	_, _ = io.Copy(io.Discard, answer)
+	healthBuf := healthBufPool.Get().(*[maxHealthAnswer]byte)
+	n := 0
+	for n < len(healthBuf) {
+		nr, rerr := resp.Body.Read(healthBuf[n:])
+		n += nr
+		if rerr != nil {
+			break
+		}
+	}
+	if n > 0 {
+		_ = jsonv2.Unmarshal(healthBuf[:n], &info, pushJSONOpts)
+	}
+	healthBufPool.Put(healthBuf)
 	_ = resp.Body.Close()
 	now := time.Now().UTC()
 	latency := now.Sub(start).Milliseconds()
@@ -600,11 +613,178 @@ func forEachFolderAbove(p string, fn func(dir string) bool) {
 	}
 }
 
+// appendFoldPathCaseNFD appends the NFD+case-folded form of p to dst when it differs from p,
+// returning (newDst, true). When p is already folded, it returns (dst, false) with zero writes.
+func appendFoldPathCaseNFD(dst []byte, p string, fold cases.Caser, midCache map[string]string, buf1, buf2, buf3 *[]byte) ([]byte, bool) {
+	firstNonASCII := -1
+	hasUpper := false
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if c >= 0x80 {
+			firstNonASCII = i
+			break
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
+		}
+	}
+	if firstNonASCII < 0 {
+		if !hasUpper {
+			return dst, false
+		}
+		off := len(dst)
+		dst = append(dst, p...)
+		for i := off; i < len(dst); i++ {
+			if dst[i] >= 'A' && dst[i] <= 'Z' {
+				dst[i] += 'a' - 'A'
+			}
+		}
+		return dst, true
+	}
+
+	lastNonASCII := len(p) - 1
+	for lastNonASCII > firstNonASCII && p[lastNonASCII] < 0x80 {
+		lastNonASCII--
+	}
+	midStart := firstNonASCII
+	if midStart > 0 && p[midStart-1] != '/' {
+		midStart--
+	}
+	midEnd := lastNonASCII + 1
+	midRaw := p[midStart:midEnd]
+
+	midFolded, hit := midCache[midRaw]
+	if !hit {
+		b1 := norm.NFD.AppendString((*buf1)[:0], midRaw)
+		*buf1 = b1
+
+		b2 := *buf2
+		if cap(b2) < len(b1)*2+16 {
+			b2 = make([]byte, len(b1)*2+16)
+		} else {
+			b2 = b2[:cap(b2)]
+		}
+		var nDst int
+		for {
+			fold.Reset()
+			var err error
+			nDst, _, err = fold.Transform(b2, b1, true)
+			if err == transform.ErrShortDst {
+				b2 = make([]byte, len(b2)*2)
+				continue
+			}
+			break
+		}
+		*buf2 = b2
+		foldedBytes := b2[:nDst]
+		if !norm.NFD.IsNormal(foldedBytes) {
+			b3 := norm.NFD.Append((*buf3)[:0], foldedBytes...)
+			*buf3 = b3
+			foldedBytes = b3
+		}
+		midFolded = string(foldedBytes)
+		if len(midCache) < 1024 {
+			midCache[midRaw] = midFolded
+		}
+	}
+
+	if midFolded == midRaw {
+		tailUpper := false
+		for i := 0; i < midStart; i++ {
+			if p[i] >= 'A' && p[i] <= 'Z' {
+				tailUpper = true
+				break
+			}
+		}
+		if !tailUpper {
+			for i := midEnd; i < len(p); i++ {
+				if p[i] >= 'A' && p[i] <= 'Z' {
+					tailUpper = true
+					break
+				}
+			}
+		}
+		if !tailUpper {
+			return dst, false
+		}
+	}
+
+	off := len(dst)
+	dst = append(dst, p[:midStart]...)
+	if hasUpper {
+		for i := off; i < len(dst); i++ {
+			if dst[i] >= 'A' && dst[i] <= 'Z' {
+				dst[i] += 'a' - 'A'
+			}
+		}
+	}
+	dst = append(dst, midFolded...)
+	tailOff := len(dst)
+	dst = append(dst, p[midEnd:]...)
+	for i := tailOff; i < len(dst); i++ {
+		if dst[i] >= 'A' && dst[i] <= 'Z' {
+			dst[i] += 'a' - 'A'
+		}
+	}
+	if string(dst[off:]) == p {
+		return dst[:off], false
+	}
+	return dst, true
+}
+
+func appendFoldPathNFD(dst []byte, p string) ([]byte, bool) {
+	firstNonASCII := -1
+	for i := 0; i < len(p); i++ {
+		if p[i] >= 0x80 {
+			firstNonASCII = i
+			break
+		}
+	}
+	if firstNonASCII < 0 {
+		return dst, false
+	}
+	off := len(dst)
+	dst = norm.NFD.AppendString(dst, p)
+	if string(dst[off:]) == p {
+		return dst[:off], false
+	}
+	return dst, true
+}
+
+func appendFoldPathCase(dst []byte, p string) ([]byte, bool) {
+	hasUpper := false
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if c >= 0x80 {
+			lower := strings.ToLower(p)
+			if lower == p {
+				return dst, false
+			}
+			return append(dst, lower...), true
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
+		}
+	}
+	if !hasUpper {
+		return dst, false
+	}
+	off := len(dst)
+	dst = append(dst, p...)
+	for i := off; i < len(dst); i++ {
+		if dst[i] >= 'A' && dst[i] <= 'Z' {
+			dst[i] += 'a' - 'A'
+		}
+	}
+	return dst, true
+}
+
 type planSyncScratch struct {
 	fold cases.Caser
 	buf1 []byte
 	buf2 []byte
 	buf3 []byte
+	slab []byte
 }
 
 var planSyncScratchPool = sync.Pool{
@@ -614,6 +794,7 @@ var planSyncScratchPool = sync.Pool{
 			buf1: make([]byte, 0, 256),
 			buf2: make([]byte, 0, 512),
 			buf3: make([]byte, 0, 256),
+			slab: make([]byte, 0, 4096),
 		}
 	},
 }
@@ -631,9 +812,10 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 	res.TargetReadError = to.ReadError
 	// place is what tells one path from another on the target's disk.
 	var (
-		place   func(string) string
-		arena   stringArena
-		scratch *planSyncScratch
+		place    func(string) string
+		arena    stringArena
+		scratch  *planSyncScratch
+		midCache map[string]string
 	)
 	if to.FoldsForm || to.FoldsCase {
 		scratch = planSyncScratchPool.Get().(*planSyncScratch)
@@ -647,31 +829,22 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 			if cap(scratch.buf3) > 16*1024 {
 				scratch.buf3 = nil
 			}
+			if cap(scratch.slab) > 256*1024 {
+				scratch.slab = nil
+			}
 			planSyncScratchPool.Put(scratch)
 		}()
 	}
 	switch {
 	case to.FoldsForm && to.FoldsCase:
 		// The Mac's disks also take ß for ss. Pure ASCII spans skip NFD and full Unicode case folding.
-		cache := make(map[string]string, max(len(from.Files), len(to.Files)))
-		midCache := make(map[string]string, 16)
+		midCache = make(map[string]string, 16)
 		place = func(p string) string {
-			if cached, ok := cache[p]; ok {
-				return cached
-			}
-			out := foldPathCaseNFD(p, scratch.fold, &arena, midCache, &scratch.buf1, &scratch.buf2, &scratch.buf3)
-			cache[p] = out
-			return out
+			return foldPathCaseNFD(p, scratch.fold, &arena, midCache, &scratch.buf1, &scratch.buf2, &scratch.buf3)
 		}
 	case to.FoldsForm:
-		cache := make(map[string]string, max(len(from.Files), len(to.Files)))
 		place = func(p string) string {
-			if cached, ok := cache[p]; ok {
-				return cached
-			}
-			out := foldPathNFD(p, &arena, &scratch.buf1)
-			cache[p] = out
-			return out
+			return foldPathNFD(p, &arena, &scratch.buf1)
 		}
 	case to.FoldsCase:
 		place = func(p string) string {
@@ -680,6 +853,72 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 	default:
 		place = func(p string) string { return p }
 	}
+
+	// batchPlaceFiles folds all file paths into a single contiguous string slab (zero unsafe)
+	// so N folded paths allocate 1 slab string instead of N individual strings.
+	// When refFiles/refPlaced are provided, matching paths in order reuse refPlaced with zero map allocations.
+	batchPlaceFiles := func(files []protocol.DirSyncFileMeta, refFiles []protocol.DirSyncFileMeta, refPlaced []string, refSorted bool) []string {
+		out := make([]string, len(files))
+		if !to.FoldsForm && !to.FoldsCase {
+			for i := range files {
+				out[i] = files[i].RelPath
+			}
+			return out
+		}
+		type span struct{ off, end int }
+		var spanStack [512]span
+		var spans []span
+		if len(files) <= len(spanStack) {
+			spans = spanStack[:len(files)]
+		} else {
+			spans = make([]span, len(files))
+		}
+		slab := scratch.slab[:0]
+		ri := 0
+		for i := range files {
+			rel := files[i].RelPath
+			if ri < len(refFiles) {
+				if refSorted {
+					for ri < len(refFiles) && refFiles[ri].RelPath < rel {
+						ri++
+					}
+				}
+				if ri < len(refFiles) && refFiles[ri].RelPath == rel {
+					out[i] = refPlaced[ri]
+					ri++
+					spans[i].off = -1
+					continue
+				}
+			}
+			off := len(slab)
+			var changed bool
+			switch {
+			case to.FoldsForm && to.FoldsCase:
+				slab, changed = appendFoldPathCaseNFD(slab, rel, scratch.fold, midCache, &scratch.buf1, &scratch.buf2, &scratch.buf3)
+			case to.FoldsForm:
+				slab, changed = appendFoldPathNFD(slab, rel)
+			default:
+				slab, changed = appendFoldPathCase(slab, rel)
+			}
+			if !changed {
+				out[i] = rel
+				spans[i].off = -1
+			} else {
+				spans[i] = span{off: off, end: len(slab)}
+			}
+		}
+		scratch.slab = slab
+		if len(slab) > 0 {
+			slabStr := string(slab)
+			for i := range files {
+				if sp := spans[i]; sp.off >= 0 {
+					out[i] = slabStr[sp.off:sp.end]
+				}
+			}
+		}
+		return out
+	}
+
 	type placedSet struct {
 		exact    map[string]bool
 		hasSlash bool
@@ -699,36 +938,19 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		}
 		return placedSet{exact: out, hasSlash: hasSlash}
 	}
-	withinPlaced := func(set placedSet, placed string) bool {
-		if len(set.exact) == 0 {
-			return false
-		}
-		if set.exact[placed] {
-			return true
-		}
-		if !set.hasSlash {
-			if slash := strings.IndexByte(placed, '/'); slash > 0 {
-				return set.exact[placed[:slash]]
-			}
-			return false
-		}
-		for i := strings.LastIndexByte(placed, '/'); i > 0; i = strings.LastIndexByte(placed[:i], '/') {
-			if set.exact[placed[:i]] {
-				return true
-			}
-		}
-		return false
-	}
 	sourceLeftOut, targetLeftOut := places(from.LeftOut), places(to.LeftOut)
 
-	toPlaced := make([]string, len(to.Files))
+	toPlaced := batchPlaceFiles(to.Files, nil, nil, false)
+	toSorted := true
 	target := make(map[string]int, len(to.Files))
 	// folders tells which of the target's folders hold something that sync leaves out, and so cannot make way for a file.
 	folders := make(map[string]bool, len(to.Files)/4+len(to.LeftOut)+8)
 	var targetDepthMask, folderDepthMask uint64
 	for i := range to.Files {
-		at := place(to.Files[i].RelPath)
-		toPlaced[i] = at
+		if i > 0 && to.Files[i].RelPath < to.Files[i-1].RelPath {
+			toSorted = false
+		}
+		at := toPlaced[i]
 		target[at] = i
 		targetDepthMask |= slashDepthBit(at)
 		for idx := strings.LastIndexByte(at, '/'); idx > 0; idx = strings.LastIndexByte(at[:idx], '/') {
@@ -769,6 +991,26 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 	for _, p := range to.LeftOut {
 		keepAbove(p)
 	}
+	withinPlaced := func(set placedSet, placed string) bool {
+		if len(set.exact) == 0 {
+			return false
+		}
+		if set.exact[placed] {
+			return true
+		}
+		if !set.hasSlash {
+			if slash := strings.IndexByte(placed, '/'); slash > 0 {
+				return set.exact[placed[:slash]]
+			}
+			return false
+		}
+		for i := strings.LastIndexByte(placed, '/'); i > 0; i = strings.LastIndexByte(placed[:i], '/') {
+			if set.exact[placed[:i]] {
+				return true
+			}
+		}
+		return false
+	}
 	if len(sourceLeftOut.exact) > 0 {
 		for i := range to.Files {
 			if withinPlaced(sourceLeftOut, toPlaced[i]) {
@@ -791,8 +1033,14 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 	}
 
 	// Of source files that would share a place, the one the target has already gets it.
-	fromPlaced := make([]string, len(from.Files))
-	fromDepths := make([]uint8, len(from.Files))
+	fromPlaced := batchPlaceFiles(from.Files, to.Files, toPlaced, toSorted)
+	var fromDepthsStack [512]uint8
+	var fromDepths []uint8
+	if len(from.Files) <= len(fromDepthsStack) {
+		fromDepths = fromDepthsStack[:len(from.Files)]
+	} else {
+		fromDepths = make([]uint8, len(from.Files))
+	}
 	var fromInTarget []string
 	if len(kept) > 0 {
 		fromInTarget = make([]string, len(from.Files))
@@ -807,8 +1055,7 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 			it = inTarget(rel)
 			fromInTarget[i] = it
 		}
-		at := place(rel)
-		fromPlaced[i] = at
+		at := fromPlaced[i]
 		d := strings.Count(at, "/")
 		if d > 63 {
 			d = 63
@@ -1044,6 +1291,7 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool, place rea
 	if rootPrefixLen > 0 && root[rootPrefixLen-1] != filepath.Separator {
 		rootPrefixLen++
 	}
+	ownFiles := store.NewOwnFileMatcher()
 	pending := make([]pendingFile, 0, 256)
 	err = walk(func(p string, d os.DirEntry, werr error) error {
 		if p == root {
@@ -1109,7 +1357,7 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool, place rea
 		if filepath.Separator != '/' {
 			rel = filepath.ToSlash(rel)
 		}
-		if !info.Mode().IsRegular() || store.OwnFile(p) {
+		if !info.Mode().IsRegular() || ownFiles.Match(p) {
 			out.LeftOut = append(out.LeftOut, rel)
 			return nil
 		}
@@ -1129,13 +1377,13 @@ func scanSyncDir(dir string, extraExcludes []string, followLinks bool, place rea
 	}
 	processOne := func(pf *pendingFile, w *hashWorker, arena *stringArena) {
 		if held != nil {
-			if pf.leftOut = pf.needStat && store.OwnFile(pf.abs); !pf.leftOut {
+			if pf.leftOut = pf.needStat && ownFiles.Match(pf.abs); !pf.leftOut {
 				pf.leftOut, pf.err = hashHeldFile(held, &pf.meta, w, arena)
 			}
 			return
 		}
 		if pf.needStat {
-			if store.OwnFile(pf.abs) {
+			if ownFiles.Match(pf.abs) {
 				pf.leftOut = true
 				return
 			}

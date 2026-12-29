@@ -3,6 +3,7 @@
 package store
 
 import (
+	"database/sql"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -42,27 +43,54 @@ func (s *Store) migrateFleetMembers() error {
 
 // FleetMembers returns every daemon that is or was in the fleet, by serverId, without addresses.
 func (s *Store) FleetMembers() (map[string]protocol.FleetMember, error) {
-	rows, err := s.roDB().Query(`SELECT server_id, name, joined_at, removed_at, control_at, entry_addresses, entry_key, entry_at FROM fleet_members`)
+	var gen uint64
+	if s.cache != nil {
+		if m, ok, g := s.cache.getFleetMembers(); ok {
+			return m, nil
+		} else {
+			gen = g
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listFleetMembers != nil {
+		rows, err = s.stmts.listFleetMembers.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT server_id, name, joined_at, removed_at, control_at, entry_addresses, entry_key, entry_at FROM fleet_members`)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]protocol.FleetMember{}
+	out := make(map[string]protocol.FleetMember, 16)
+	var m protocol.FleetMember
+	scanArgs := []any{&m.ServerID, &m.Name, &m.JoinedAt, &m.RemovedAt, &m.ControlAt, &m.EntryAddresses, &m.EntryKey, &m.EntryAt}
 	for rows.Next() {
-		var m protocol.FleetMember
-		if err := rows.Scan(&m.ServerID, &m.Name, &m.JoinedAt, &m.RemovedAt, &m.ControlAt, &m.EntryAddresses, &m.EntryKey, &m.EntryAt); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		out[m.ServerID] = m
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setFleetMembers(gen, out)
+	}
+	return out, nil
 }
 
 // MergeFleetMember takes over the times and the name of m where they are news. The first name stays.
 func (s *Store) MergeFleetMember(m protocol.FleetMember) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`
+	var err error
+	if s.stmts != nil && s.stmts.mergeFleetMember != nil {
+		_, err = s.stmts.mergeFleetMember.Exec(m.ServerID, m.Name, m.JoinedAt, m.RemovedAt, m.ControlAt, m.EntryAddresses, m.EntryKey, m.EntryAt)
+	} else {
+		_, err = s.db.Exec(`
 		INSERT INTO fleet_members(server_id, name, joined_at, removed_at, control_at, entry_addresses, entry_key, entry_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(server_id) DO UPDATE SET
 			name = CASE WHEN name = '' THEN excluded.name ELSE name END,
@@ -73,6 +101,10 @@ func (s *Store) MergeFleetMember(m protocol.FleetMember) error {
 			entry_key = CASE WHEN excluded.entry_at > entry_at THEN excluded.entry_key ELSE entry_key END,
 			entry_at = max(entry_at, excluded.entry_at)
 	`, m.ServerID, m.Name, m.JoinedAt, m.RemovedAt, m.ControlAt, m.EntryAddresses, m.EntryKey, m.EntryAt)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateFleetMembers()
+	}
 	return err
 }
 
@@ -84,6 +116,9 @@ func (s *Store) JoinFleet(serverID string) error {
 		INSERT INTO fleet_members(server_id, joined_at) VALUES (?, ?)
 		ON CONFLICT(server_id) DO UPDATE SET joined_at = max(joined_at, excluded.joined_at, removed_at + 1)
 	`, serverID, time.Now().UnixMilli())
+	if err == nil && s.cache != nil {
+		s.cache.invalidateFleetMembers()
+	}
 	return err
 }
 
@@ -96,6 +131,9 @@ func (s *Store) SetFleetControl(serverID string) error {
 		WHERE true
 		ON CONFLICT(server_id) DO UPDATE SET control_at = excluded.control_at
 	`, serverID, time.Now().UnixMilli())
+	if err == nil && s.cache != nil {
+		s.cache.invalidateFleetMembers()
+	}
 	return err
 }
 
@@ -107,5 +145,8 @@ func (s *Store) LeaveFleet(serverID string) error {
 		INSERT INTO fleet_members(server_id, removed_at) VALUES (?, ?)
 		ON CONFLICT(server_id) DO UPDATE SET removed_at = max(removed_at, excluded.removed_at, joined_at)
 	`, serverID, time.Now().UnixMilli())
+	if err == nil && s.cache != nil {
+		s.cache.invalidateFleetMembers()
+	}
 	return err
 }

@@ -186,7 +186,7 @@ func (s *Store) getBot(db *sql.DB, idOrHandle string) (protocol.Bot, bool, error
 		botGen, countGen = bg, cg
 	}
 	var (
-		raw []byte
+		raw string
 		err error
 	)
 	q := strings.TrimSpace(idOrHandle)
@@ -203,7 +203,7 @@ func (s *Store) getBot(db *sql.DB, idOrHandle string) (protocol.Bot, bool, error
 		return protocol.Bot{}, false, err
 	}
 	var b protocol.Bot
-	if err := json.Unmarshal(raw, &b); err != nil {
+	if err := unmarshalStoreJSONString(raw, &b); err != nil {
 		return protocol.Bot{}, false, err
 	}
 	s.populateBotCounts(db, &b)
@@ -243,17 +243,20 @@ func (s *Store) ListBots() ([]protocol.Bot, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	out := make([]protocol.Bot, 0, 16)
-	var raw sql.RawBytes
+	var raw string
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
-		var b protocol.Bot
-		if err := json.Unmarshal(raw, &b); err != nil {
+		out = append(out, protocol.Bot{})
+		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
+			out = out[:len(out)-1]
 			continue
 		}
-		out = append(out, b)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

@@ -18,9 +18,12 @@ type pooledRowPageEncoder struct {
 	enc jsontext.Encoder
 }
 
-var rowPageEncPool = sync.Pool{
-	New: func() any { return &pooledRowPageEncoder{} },
-}
+var (
+	rowPageEncPool = sync.Pool{
+		New: func() any { return &pooledRowPageEncoder{} },
+	}
+	rowPageJSONOptions = jsonv1.DefaultOptionsV1()
+)
 
 // promptPreviewRunes caps a prompt preview in session.timeline.list_prompts.
 const promptPreviewRunes = 120
@@ -284,7 +287,7 @@ func rowsInPage(rows []protocol.TimelineRow, newest bool) int {
 		return len(rows)
 	}
 	pe := rowPageEncPool.Get().(*pooledRowPageEncoder)
-	pe.enc.Reset(&pe.cw)
+	pe.enc.Reset(&pe.cw, rowPageJSONOptions)
 	defer rowPageEncPool.Put(pe)
 	size := 0
 	for n := range rows {
@@ -293,7 +296,7 @@ func rowsInPage(rows []protocol.TimelineRow, newest bool) int {
 			i = len(rows) - 1 - n
 		}
 		pe.cw.n = 0
-		err := jsonv2.MarshalEncode(&pe.enc, &rows[i], jsonv1.DefaultOptionsV1())
+		err := jsonv2.MarshalEncode(&pe.enc, &rows[i])
 		if size += pe.cw.n; n > 0 && (err != nil || size > protocol.TimelinePageBudget) {
 			return n
 		}
@@ -320,10 +323,14 @@ type ChangeRequestMention struct {
 func ChangeRequestMentions(rows []protocol.TimelineRow) []ChangeRequestMention {
 	var out []ChangeRequestMention
 	var index map[string]int
-	add := func(text string, createdFn func(protocol.ChangeRequestRef) bool) {
+	add := func(text string, command string) {
 		refs := protocol.ExtractChangeRequestRefs(text)
 		if len(refs) == 0 {
 			return
+		}
+		var createdFn func(protocol.ChangeRequestRef) bool
+		if command != "" {
+			createdFn = changeRequestCreatedBy(command, text)
 		}
 		if index == nil {
 			index = make(map[string]int, len(refs))
@@ -342,11 +349,11 @@ func ChangeRequestMentions(rows []protocol.TimelineRow) []ChangeRequestMention {
 		r := &rows[i]
 		switch r.Item.Type {
 		case protocol.TimelineAssistantMessage:
-			add(r.Item.Text, nil)
+			add(r.Item.Text, "")
 		case protocol.TimelineToolCall:
 			if d := r.Item.Detail; d != nil && r.Item.ToolStatus != protocol.ToolCallRunning {
-				add(d.Output, changeRequestCreatedBy(d.Command, d.Output))
-				add(d.Content, nil)
+				add(d.Output, d.Command)
+				add(d.Content, "")
 			}
 		}
 	}

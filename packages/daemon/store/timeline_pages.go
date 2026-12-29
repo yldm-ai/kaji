@@ -300,6 +300,8 @@ func startsTurn(row protocol.TimelineRow) bool {
 
 func scanTimelineRows(sessionID string, q *sql.Rows, capHint int) ([]protocol.TimelineRow, error) {
 	defer q.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []protocol.TimelineRow
 	if capHint > 0 {
 		out = make([]protocol.TimelineRow, 0, capHint)
@@ -323,7 +325,7 @@ func scanTimelineRows(sessionID string, q *sql.Rows, capHint int) ([]protocol.Ti
 			Retired:   retired != 0,
 			Timestamp: time.Unix(0, tsNano).UTC(),
 		})
-		if err := unmarshalStoreJSONString(itemJSON, &out[len(out)-1].Item); err != nil {
+		if err := unmarshalStoreJSONStringWith(bp, itemJSON, &out[len(out)-1].Item); err != nil {
 			return nil, err
 		}
 	}

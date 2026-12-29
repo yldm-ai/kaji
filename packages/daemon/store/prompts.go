@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -93,17 +92,19 @@ func (s *Store) ListSavedPrompts() ([]protocol.SavedPrompt, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []protocol.SavedPrompt
-	var raw sql.RawBytes
+	var raw string
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
-		var p protocol.SavedPrompt
-		if err := json.Unmarshal(raw, &p); err != nil {
+		out = append(out, protocol.SavedPrompt{})
+		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
 			return nil, err
 		}
-		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

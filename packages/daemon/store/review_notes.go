@@ -4,7 +4,6 @@ package store
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -68,7 +67,7 @@ func (s *Store) GetReviewNote(id string) (protocol.ReviewNote, bool, error) {
 		}
 	}
 	var (
-		raw []byte
+		raw string
 		err error
 	)
 	if s.stmts != nil && s.stmts.getReviewNote != nil {
@@ -83,7 +82,7 @@ func (s *Store) GetReviewNote(id string) (protocol.ReviewNote, bool, error) {
 		return protocol.ReviewNote{}, false, err
 	}
 	var n protocol.ReviewNote
-	if err := json.Unmarshal(raw, &n); err != nil {
+	if err := unmarshalStoreJSONString(raw, &n); err != nil {
 		return n, true, err
 	}
 	if s.cache != nil {
@@ -115,17 +114,19 @@ func (s *Store) ListReviewNotes(workspaceID string) ([]protocol.ReviewNote, erro
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []protocol.ReviewNote
-	var raw sql.RawBytes
+	var raw string
+	scanArgs := []any{&raw}
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
-		var n protocol.ReviewNote
-		if err := json.Unmarshal(raw, &n); err != nil {
+		out = append(out, protocol.ReviewNote{})
+		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
 			return nil, err
 		}
-		out = append(out, n)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

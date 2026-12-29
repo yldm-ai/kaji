@@ -3,14 +3,17 @@
 package session
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+var activityJSONOptions = jsonv1.DefaultOptionsV1()
 
 const (
 	defaultActivityLimit  = 20
@@ -189,7 +192,7 @@ func activityLine(item protocol.TimelineItem) string {
 				sep = " "
 				suffix = d.URL
 			case len(d.RawInput) > 0:
-				if raw, err := json.Marshal(d.RawInput); err == nil {
+				if raw, err := jsonv2.Marshal(d.RawInput, activityJSONOptions); err == nil {
 					sep = " "
 					suffix = clip(string(raw), activityToolInputSize)
 				}

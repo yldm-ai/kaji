@@ -106,6 +106,17 @@ func InWorkspace(root, name string) (string, error) {
 }
 
 func relativeInside(dir, path string) (string, bool) {
+	if len(dir) > 0 && len(path) > len(dir) && strings.HasPrefix(path, dir) {
+		var rel string
+		if dir[len(dir)-1] == filepath.Separator {
+			rel = path[len(dir):]
+		} else if path[len(dir)] == filepath.Separator {
+			rel = path[len(dir)+1:]
+		}
+		if rel != "" && !strings.Contains(rel, "..") && !strings.Contains(rel, "//") && filepath.IsLocal(rel) {
+			return rel, true
+		}
+	}
 	rel, err := filepath.Rel(dir, path)
 	return rel, err == nil && filepath.IsLocal(rel)
 }

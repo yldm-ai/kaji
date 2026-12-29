@@ -225,6 +225,16 @@ type storeCache struct {
 	// Plugin settings cache keyed by pluginID (stores raw JSON bytes for full map[string]any isolation).
 	pluginSettingsGen  uint64
 	pluginSettingsByID map[string][]byte
+
+	// Fleet members cache (maps.Clone on read; invalidated on Merge/Join/SetControl/Leave).
+	fleetMembersGen   uint64
+	fleetMembersValid bool
+	fleetMembers      map[string]protocol.FleetMember
+
+	// Connected hosts cache (cloned on read; invalidated on Save/Update/Delete).
+	connectedHostsGen   uint64
+	connectedHostsValid bool
+	connectedHosts      []protocol.ConnectedHost
 }
 
 type cachedProfile struct {
@@ -1283,6 +1293,12 @@ func (c *storeCache) clearAll() {
 	c.usageInternMap = nil
 	c.secretsGen++
 	clear(c.secretsByScope)
+	c.fleetMembersGen++
+	c.fleetMembersValid = false
+	c.fleetMembers = nil
+	c.connectedHostsGen++
+	c.connectedHostsValid = false
+	c.connectedHosts = nil
 }
 
 func cloneProject(p protocol.Project) protocol.Project {
@@ -2252,8 +2268,116 @@ func cloneSchedules(src []protocol.Schedule) []protocol.Schedule {
 		return nil
 	}
 	out := make([]protocol.Schedule, len(src))
-	for i := range src {
-		out[i] = cloneSchedule(src[i])
+	copy(out, src)
+	var nTimes, nPreRun, nDeferred, nWebhook, nWebhookEvents, nPRTrigger, nTrouble int
+	for i := range out {
+		sc := &out[i]
+		if sc.LastRunAt != nil {
+			nTimes++
+		}
+		if sc.NextRunAt != nil {
+			nTimes++
+		}
+		if sc.ExpiresAt != nil {
+			nTimes++
+		}
+		if sc.PreRun != nil {
+			nPreRun++
+		}
+		if sc.Deferred != nil {
+			nDeferred++
+		}
+		if sc.Webhook != nil {
+			nWebhook++
+			nWebhookEvents += len(sc.Webhook.Events)
+		}
+		if sc.PRTrigger != nil {
+			nPRTrigger++
+		}
+		if sc.Trouble != nil {
+			nTrouble++
+		}
+	}
+	var times []time.Time
+	if nTimes > 0 {
+		times = make([]time.Time, nTimes)
+	}
+	var preRuns []protocol.ScheduleHook
+	if nPreRun > 0 {
+		preRuns = make([]protocol.ScheduleHook, nPreRun)
+	}
+	var deferreds []protocol.ScheduleDeferral
+	if nDeferred > 0 {
+		deferreds = make([]protocol.ScheduleDeferral, nDeferred)
+	}
+	var webhooks []protocol.ScheduleWebhookTrigger
+	if nWebhook > 0 {
+		webhooks = make([]protocol.ScheduleWebhookTrigger, nWebhook)
+	}
+	var events []string
+	if nWebhookEvents > 0 {
+		events = make([]string, nWebhookEvents)
+	}
+	var prTriggers []protocol.SchedulePRTrigger
+	if nPRTrigger > 0 {
+		prTriggers = make([]protocol.SchedulePRTrigger, nPRTrigger)
+	}
+	var troubles []protocol.ScheduleTrouble
+	if nTrouble > 0 {
+		troubles = make([]protocol.ScheduleTrouble, nTrouble)
+	}
+	ti, pi, di, wi, ei, ri, tri := 0, 0, 0, 0, 0, 0, 0
+	for i := range out {
+		sc := &out[i]
+		if sc.LastRunAt != nil {
+			times[ti] = *sc.LastRunAt
+			sc.LastRunAt = &times[ti]
+			ti++
+		}
+		if sc.NextRunAt != nil {
+			times[ti] = *sc.NextRunAt
+			sc.NextRunAt = &times[ti]
+			ti++
+		}
+		if sc.ExpiresAt != nil {
+			times[ti] = *sc.ExpiresAt
+			sc.ExpiresAt = &times[ti]
+			ti++
+		}
+		if sc.PreRun != nil {
+			preRuns[pi] = *sc.PreRun
+			sc.PreRun = &preRuns[pi]
+			pi++
+		}
+		if sc.Deferred != nil {
+			deferreds[di] = *sc.Deferred
+			sc.Deferred = &deferreds[di]
+			di++
+		}
+		if sc.Webhook != nil {
+			webhooks[wi] = *sc.Webhook
+			if ev := webhooks[wi].Events; ev != nil {
+				if len(ev) == 0 {
+					webhooks[wi].Events = []string{}
+				} else {
+					copy(events[ei:], ev)
+					webhooks[wi].Events = events[ei : ei+len(ev) : ei+len(ev)]
+					ei += len(ev)
+				}
+			}
+			sc.Webhook = &webhooks[wi]
+			wi++
+		}
+		if sc.PRTrigger != nil {
+			prTriggers[ri] = *sc.PRTrigger
+			sc.PRTrigger = &prTriggers[ri]
+			ri++
+		}
+		if sc.Trouble != nil {
+			troubles[tri] = *sc.Trouble
+			sc.Trouble = &troubles[tri]
+			tri++
+		}
 	}
 	return out
 }
@@ -2397,6 +2521,13 @@ func makeCachedWorkflow(wf protocol.WorkflowSpec, raw []byte) cachedWorkflow {
 	return cachedWorkflow{raw: slices.Clone(raw), hasRaw: true}
 }
 
+func makeCachedWorkflowString(wf protocol.WorkflowSpec, raw string) cachedWorkflow {
+	if workflowCacheable(wf) {
+		return cachedWorkflow{wf: cloneLinearWorkflow(wf)}
+	}
+	return cachedWorkflow{raw: []byte(raw), hasRaw: true}
+}
+
 func (c *storeCache) getWorkflow(id string) (cachedWorkflow, bool, uint64) {
 	c.mu.RLock()
 	gen := c.workflowGen
@@ -2413,6 +2544,15 @@ func (c *storeCache) getWorkflow(id string) (cachedWorkflow, bool, uint64) {
 
 func (c *storeCache) cacheWorkflowRead(gen uint64, wf protocol.WorkflowSpec, raw []byte) {
 	entry := makeCachedWorkflow(wf, raw)
+	c.mu.Lock()
+	if c.workflowGen == gen {
+		c.workflowsByID[wf.ID] = entry
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) cacheWorkflowReadString(gen uint64, wf protocol.WorkflowSpec, raw string) {
+	entry := makeCachedWorkflowString(wf, raw)
 	c.mu.Lock()
 	if c.workflowGen == gen {
 		c.workflowsByID[wf.ID] = entry
@@ -3312,6 +3452,14 @@ type preparedStmts struct {
 	upsertRule                  *sql.Stmt
 	saveTaskRecord              *sql.Stmt
 	replaceTaskCopy             *sql.Stmt
+	selectTaskData              *sql.Stmt
+	selectTaskAcceptBatch64     *sql.Stmt
+	upsertTaskCopy              *sql.Stmt
+	upsertTaskCopyBatch64       *sql.Stmt
+	mergeFleetMember            *sql.Stmt
+	getConnectedHostWrite       *sql.Stmt
+	upsertConnectedHost         *sql.Stmt
+	deleteConnectedHost         *sql.Stmt
 	saveArenaResult             *sql.Stmt
 	maxBotItemNum               *sql.Stmt
 	selectSearchText            *sql.Stmt
@@ -3436,6 +3584,8 @@ type preparedStmts struct {
 	listLabels              *sql.Stmt
 	listProfiles            *sql.Stmt
 	getPluginSettings       *sql.Stmt
+	listFleetMembers        *sql.Stmt
+	listConnectedHosts      *sql.Stmt
 }
 
 func (s *Store) prepareHotStmts() error {
@@ -3490,6 +3640,14 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.upsertRule, `INSERT INTO rules(id, project_id, data, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, data=excluded.data`)
 	prep(w, &ps.saveTaskRecord, `INSERT INTO task_records(server_id, id, session_id, rev, data) VALUES (?1, ?2, ?3, max(?4, (SELECT coalesce(max(rev), 0) + 1 FROM task_records WHERE server_id = ?1)), ?5) ON CONFLICT(server_id, id) DO UPDATE SET session_id=excluded.session_id, rev=excluded.rev, data=excluded.data`)
 	prep(w, &ps.replaceTaskCopy, `UPDATE task_records SET data = ? WHERE server_id = ? AND id = ?`)
+	prep(w, &ps.selectTaskData, `SELECT data FROM task_records WHERE server_id = ? AND id = ?`)
+	prep(w, &ps.selectTaskAcceptBatch64, `SELECT id, data FROM task_records WHERE server_id = ? AND id IN (`+strings.TrimSuffix(strings.Repeat(`?,`, 64), `,`)+`) AND instr(data, '"acceptance"') > 0`)
+	prep(w, &ps.upsertTaskCopy, `INSERT OR REPLACE INTO task_records(server_id, id, session_id, rev, data) VALUES (?, ?, ?, ?, ?)`)
+	prep(w, &ps.upsertTaskCopyBatch64, `INSERT OR REPLACE INTO task_records(server_id, id, session_id, rev, data) VALUES `+strings.TrimSuffix(strings.Repeat(`(?, ?, ?, ?, ?),`, 64), `,`))
+	prep(w, &ps.mergeFleetMember, `INSERT INTO fleet_members(server_id, name, joined_at, removed_at, control_at, entry_addresses, entry_key, entry_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(server_id) DO UPDATE SET name = CASE WHEN name = '' THEN excluded.name ELSE name END, joined_at = max(joined_at, excluded.joined_at), removed_at = max(removed_at, excluded.removed_at), control_at = max(control_at, excluded.control_at), entry_addresses = CASE WHEN excluded.entry_at > entry_at THEN excluded.entry_addresses ELSE entry_addresses END, entry_key = CASE WHEN excluded.entry_at > entry_at THEN excluded.entry_key ELSE entry_key END, entry_at = max(entry_at, excluded.entry_at)`)
+	prep(w, &ps.getConnectedHostWrite, `SELECT data FROM connected_hosts WHERE id = ?`)
+	prep(w, &ps.upsertConnectedHost, `INSERT INTO connected_hosts(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.deleteConnectedHost, `DELETE FROM connected_hosts WHERE id = ?`)
 	prep(w, &ps.saveArenaResult, `INSERT INTO arena_results(group_id, project_id, decided_at, data) VALUES (?, ?, ?, ?) ON CONFLICT(group_id) DO UPDATE SET decided_at = excluded.decided_at, data = excluded.data`)
 	prep(w, &ps.maxBotItemNum, `SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`)
 	prep(w, &ps.selectSearchText, `SELECT kind, text FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`)
@@ -3613,6 +3771,8 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.listLabels, `SELECT id, name, color, seq FROM workspace_labels ORDER BY name ASC`)
 	prep(r, &ps.listProfiles, `SELECT data FROM session_profiles ORDER BY updated_at DESC`)
 	prep(r, &ps.getPluginSettings, `SELECT data FROM plugin_settings WHERE plugin_id = ?`)
+	prep(r, &ps.listFleetMembers, `SELECT server_id, name, joined_at, removed_at, control_at, entry_addresses, entry_key, entry_at FROM fleet_members`)
+	prep(r, &ps.listConnectedHosts, `SELECT data FROM connected_hosts ORDER BY updated_at DESC`)
 	if s.searchFTS {
 		prep(r, &ps.searchTextFTSSingleTerm, `
 			SELECT s.session_id, s.seq, s.kind, s.ts
@@ -3657,7 +3817,7 @@ func (ps *preparedStmts) closeReadStmts() {
 		ps.listRules, ps.taskRevision, ps.taskRecordsAfter, ps.taskRecordsAll, ps.ownTaskRecords,
 		ps.taskRecordByID, ps.taskRecordOfSession, ps.arenaResultsAll, ps.arenaResultsByProject,
 		ps.listSavedPrompts, ps.getReviewNote, ps.listReviewNotes, ps.getLaunchConfig, ps.getPrincipal, ps.listPrincipals,
-		ps.listLabels, ps.listProfiles, ps.getPluginSettings,
+		ps.listLabels, ps.listProfiles, ps.getPluginSettings, ps.listFleetMembers, ps.listConnectedHosts,
 	} {
 		if st != nil {
 			_ = st.Close()
@@ -3680,7 +3840,9 @@ func (ps *preparedStmts) closeWriteStmts() {
 		ps.insertUsageRecord, ps.upsertMcpServer, ps.deleteMcpServer,
 		ps.upsertCloudNode, ps.deleteCloudNode, ps.insertSettledRule,
 		ps.upsertControlTask, ps.deleteControlTask, ps.upsertSessionPRRef, ps.deleteSessionPRRefs,
-		ps.upsertRule, ps.saveTaskRecord, ps.replaceTaskCopy, ps.saveArenaResult, ps.maxBotItemNum,
+		ps.upsertRule, ps.saveTaskRecord, ps.replaceTaskCopy, ps.selectTaskData, ps.selectTaskAcceptBatch64,
+		ps.upsertTaskCopy, ps.upsertTaskCopyBatch64, ps.mergeFleetMember, ps.getConnectedHostWrite,
+		ps.upsertConnectedHost, ps.deleteConnectedHost, ps.saveArenaResult, ps.maxBotItemNum,
 		ps.selectSearchText, ps.updateSearchText, ps.deleteSearchText, ps.insertSearchText, ps.insertSearchTextBatch64,
 		ps.deleteAgentFileTool, ps.insertAgentFile, ps.insertAgentFileBatch64,
 		ps.cloneSrcMeta, ps.cloneSrcMetaMax, ps.cloneTimelineFull, ps.cloneTimelineMax,
@@ -4464,5 +4626,96 @@ func (c *storeCache) setPluginSettingsRaw(pluginID string, raw []byte) {
 		clear(c.pluginSettingsByID)
 	}
 	c.pluginSettingsByID[pluginID] = cp
+	c.mu.Unlock()
+}
+
+// --- Fleet members & Connected hosts caches ---
+
+func (c *storeCache) getFleetMembers() (map[string]protocol.FleetMember, bool, uint64) {
+	c.mu.RLock()
+	gen := c.fleetMembersGen
+	if c.fleetMembersValid {
+		out := maps.Clone(c.fleetMembers)
+		if out == nil {
+			out = map[string]protocol.FleetMember{}
+		}
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setFleetMembers(gen uint64, m map[string]protocol.FleetMember) {
+	cloned := maps.Clone(m)
+	c.mu.Lock()
+	if c.fleetMembersGen == gen {
+		c.fleetMembers = cloned
+		c.fleetMembersValid = true
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateFleetMembers() {
+	c.mu.Lock()
+	c.fleetMembersGen++
+	c.fleetMembersValid = false
+	c.fleetMembers = nil
+	c.mu.Unlock()
+}
+
+func cloneConnectedHosts(src []protocol.ConnectedHost) []protocol.ConnectedHost {
+	if src == nil {
+		return nil
+	}
+	out := make([]protocol.ConnectedHost, len(src))
+	copy(out, src)
+	nTimes := 0
+	for i := range out {
+		if out[i].LastSeenAt != nil {
+			nTimes++
+		}
+	}
+	if nTimes > 0 {
+		timeBuf := make([]time.Time, nTimes)
+		ti := 0
+		for i := range out {
+			if out[i].LastSeenAt != nil {
+				timeBuf[ti] = *out[i].LastSeenAt
+				out[i].LastSeenAt = &timeBuf[ti]
+				ti++
+			}
+		}
+	}
+	return out
+}
+
+func (c *storeCache) getConnectedHosts() ([]protocol.ConnectedHost, bool, uint64) {
+	c.mu.RLock()
+	gen := c.connectedHostsGen
+	if c.connectedHostsValid {
+		out := cloneConnectedHosts(c.connectedHosts)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setConnectedHosts(gen uint64, list []protocol.ConnectedHost) {
+	cloned := cloneConnectedHosts(list)
+	c.mu.Lock()
+	if c.connectedHostsGen == gen {
+		c.connectedHosts = cloned
+		c.connectedHostsValid = true
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateConnectedHosts() {
+	c.mu.Lock()
+	c.connectedHostsGen++
+	c.connectedHostsValid = false
+	c.connectedHosts = nil
 	c.mu.Unlock()
 }

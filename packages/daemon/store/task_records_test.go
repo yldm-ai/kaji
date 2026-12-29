@@ -83,3 +83,77 @@ func TestTaskRecordsSurviveAndSync(t *testing.T) {
 		t.Error("a page without its revisions was taken")
 	}
 }
+
+func TestCopyTaskRecordsBatchAcceptanceAndDuplicates(t *testing.T) {
+	home := t.TempDir()
+	st, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	const n = 75 // > 64 to exercise both batch-64 and tail paths
+	base := time.Now().UTC().Truncate(time.Second)
+	initial := make([]protocol.TaskRecord, n)
+	revs := make([]int64, n)
+	for i := range n {
+		id := "tk-batch-" + string(rune('a'+i/26)) + string(rune('a'+i%26))
+		initial[i] = protocol.TaskRecord{
+			ID:        id,
+			SessionID: "se-" + id,
+			Title:     "v1",
+			Status:    protocol.TaskRunning,
+		}
+		if i == 5 || i == 70 {
+			initial[i].Acceptance = &protocol.TaskAcceptance{
+				Status: protocol.TaskAccepted,
+				By:     "local-reviewer",
+				At:     base,
+			}
+		}
+		revs[i] = int64(i + 1)
+	}
+	if err := st.CopyTaskRecords("remote-1", initial, revs); err != nil {
+		t.Fatal(err)
+	}
+
+	// Second batch: update all 75 records plus duplicate IDs within the same batch.
+	// - idx 5 has older acceptance -> must preserve "local-reviewer"
+	// - idx 70 has newer acceptance -> must update to "remote-reviewer"
+	// - idx 10 appears twice in the same batch: first with newer acceptance, second with nil -> must keep newer
+	update := make([]protocol.TaskRecord, n+1)
+	updateRevs := make([]int64, n+1)
+	for i := range n {
+		r := initial[i]
+		r.Title = "v2"
+		r.Acceptance = nil
+		if i == 5 {
+			r.Acceptance = &protocol.TaskAcceptance{Status: protocol.TaskRejected, By: "stale", At: base.Add(-time.Minute)}
+		} else if i == 70 {
+			r.Acceptance = &protocol.TaskAcceptance{Status: protocol.TaskRejected, By: "remote-reviewer", At: base.Add(time.Minute)}
+		} else if i == 10 {
+			r.Acceptance = &protocol.TaskAcceptance{Status: protocol.TaskAccepted, By: "in-batch", At: base.Add(2 * time.Minute)}
+		}
+		update[i] = r
+		updateRevs[i] = int64(100 + i)
+	}
+	// Duplicate idx 10 at the end without acceptance.
+	dup := initial[10]
+	dup.Title = "v3-dup"
+	dup.Acceptance = nil
+	update[n] = dup
+	updateRevs[n] = 200
+
+	if err := st.CopyTaskRecords("remote-1", update, updateRevs); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok, err := st.TaskRecord("remote-1", initial[5].ID); err != nil || !ok || r.Acceptance == nil || r.Acceptance.By != "local-reviewer" {
+		t.Fatalf("idx 5 acceptance = %+v, err=%v; want local-reviewer", r.Acceptance, err)
+	}
+	if r, ok, err := st.TaskRecord("remote-1", initial[70].ID); err != nil || !ok || r.Acceptance == nil || r.Acceptance.By != "remote-reviewer" {
+		t.Fatalf("idx 70 acceptance = %+v, err=%v; want remote-reviewer", r.Acceptance, err)
+	}
+	if r, ok, err := st.TaskRecord("remote-1", initial[10].ID); err != nil || !ok || r.Title != "v3-dup" || r.Acceptance == nil || r.Acceptance.By != "in-batch" {
+		t.Fatalf("idx 10 dup = title=%q acc=%+v err=%v; want v3-dup + in-batch", r.Title, r.Acceptance, err)
+	}
+}

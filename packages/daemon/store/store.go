@@ -183,7 +183,7 @@ func openDatabase(homeDir string) (*Store, error) {
 		generation: time.Now().UnixNano(),
 	}
 	if dsn != ":memory:" {
-		openStores.Store(s, dsn)
+		registerOpenStore(s, dsn)
 	}
 	return s, nil
 }
@@ -235,7 +235,7 @@ func (s *Store) Close() error {
 	defer s.mu.Unlock()
 	// sql.DB.Close does not wait for a connection that is in use. Taking the only one does.
 	conn, _ := s.db.Conn(ctx)
-	defer openStores.Delete(s)
+	defer unregisterOpenStore(s)
 	err = errors.Join(err, s.db.Close())
 	if conn != nil {
 		err = errors.Join(err, conn.Close())
@@ -606,7 +606,7 @@ func (s *Store) GetProject(id string) (protocol.Project, bool, error) {
 		}
 		gen = g
 	}
-	var raw []byte
+	var raw string
 	var err error
 	if s.stmts != nil && s.stmts.getProject != nil {
 		err = s.stmts.getProject.QueryRow(id).Scan(&raw)
@@ -620,7 +620,7 @@ func (s *Store) GetProject(id string) (protocol.Project, bool, error) {
 		return protocol.Project{}, false, err
 	}
 	var p protocol.Project
-	if err := unmarshalStoreJSON(raw, &p); err != nil {
+	if err := unmarshalStoreJSONString(raw, &p); err != nil {
 		return p, true, err
 	}
 	if s.cache != nil {
@@ -638,7 +638,7 @@ func (s *Store) FindProjectByPath(path string) (protocol.Project, bool, error) {
 		}
 		gen = g
 	}
-	var raw []byte
+	var raw string
 	var err error
 	if s.stmts != nil && s.stmts.findProjectByPath != nil {
 		err = s.stmts.findProjectByPath.QueryRow(path).Scan(&raw)
@@ -652,7 +652,7 @@ func (s *Store) FindProjectByPath(path string) (protocol.Project, bool, error) {
 		return protocol.Project{}, false, err
 	}
 	var p protocol.Project
-	if err := unmarshalStoreJSON(raw, &p); err != nil {
+	if err := unmarshalStoreJSONString(raw, &p); err != nil {
 		return p, true, err
 	}
 	if s.cache != nil {
@@ -966,6 +966,8 @@ func (s *Store) ScanWorkspaces(includeArchived bool) ([]protocol.Workspace, []Un
 		return nil, nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var list []protocol.Workspace
 	var unreadable []UnreadableRow
 	var badRowIDs []int64
@@ -981,7 +983,7 @@ func (s *Store) ScanWorkspaces(includeArchived bool) ([]protocol.Workspace, []Un
 			list = make([]protocol.Workspace, 0, 48)
 		}
 		list = append(list, protocol.Workspace{})
-		if err := unmarshalStoreJSONString(raw, &list[len(list)-1]); err != nil {
+		if err := unmarshalStoreJSONStringWith(bp, raw, &list[len(list)-1]); err != nil {
 			list = list[:len(list)-1]
 			badRowIDs = append(badRowIDs, rowid)
 			badErrs = append(badErrs, err)
@@ -1367,6 +1369,8 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 		return nil, nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var out []protocol.SessionSnapshot
 	var unreadable []UnreadableRow
 	var entries []cachedAgent
@@ -1383,7 +1387,7 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 			out = make([]protocol.SessionSnapshot, 0, 8)
 		}
 		out = append(out, protocol.SessionSnapshot{})
-		if err := unmarshalStoreJSONString(raw, &out[len(out)-1]); err != nil {
+		if err := unmarshalStoreJSONStringWith(bp, raw, &out[len(out)-1]); err != nil {
 			out = out[:len(out)-1]
 			badRowIDs = append(badRowIDs, rowid)
 			badErrs = append(badErrs, err)
@@ -2247,6 +2251,8 @@ func (s *Store) FetchTimeline(sessionID string, afterSeq int64, limit int, inclu
 		return nil, false, 0, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	out := make([]protocol.TimelineRow, 0, min(limit+1, 256))
 	var (
 		epoch    int
@@ -2272,7 +2278,7 @@ func (s *Store) FetchTimeline(sessionID string, afterSeq int64, limit int, inclu
 			Retired:   includeRetired && retired != 0,
 			Timestamp: time.Unix(0, tsNano).UTC(),
 		})
-		if err := unmarshalStoreJSONString(itemJSON, &out[len(out)-1].Item); err != nil {
+		if err := unmarshalStoreJSONStringWith(bp, itemJSON, &out[len(out)-1].Item); err != nil {
 			return nil, false, 0, err
 		}
 	}
@@ -2389,7 +2395,7 @@ func (s *Store) GetSchedule(id string) (protocol.Schedule, bool, error) {
 		}
 	}
 	var (
-		raw []byte
+		raw string
 		err error
 	)
 	if s.stmts != nil && s.stmts.getSchedule != nil {
@@ -2404,7 +2410,7 @@ func (s *Store) GetSchedule(id string) (protocol.Schedule, bool, error) {
 		return protocol.Schedule{}, false, err
 	}
 	var sc protocol.Schedule
-	if err := unmarshalStoreJSON(raw, &sc); err != nil {
+	if err := unmarshalStoreJSONString(raw, &sc); err != nil {
 		return protocol.Schedule{}, false, err
 	}
 	if s.cache != nil {
@@ -2553,7 +2559,7 @@ func (s *Store) GetPlugin(id string) (protocol.PluginManifest, bool, error) {
 		}
 	}
 	var (
-		raw []byte
+		raw string
 		err error
 	)
 	if s.stmts != nil && s.stmts.getPlugin != nil {
@@ -2568,11 +2574,11 @@ func (s *Store) GetPlugin(id string) (protocol.PluginManifest, bool, error) {
 		return protocol.PluginManifest{}, false, err
 	}
 	var p protocol.PluginManifest
-	if err := unmarshalStoreJSON(raw, &p); err != nil {
+	if err := unmarshalStoreJSONString(raw, &p); err != nil {
 		return protocol.PluginManifest{}, false, err
 	}
 	if s.cache != nil {
-		s.cache.cachePluginRead(gen, id, raw)
+		s.cache.cachePluginRead(gen, id, []byte(raw))
 	}
 	return p, true, nil
 }
@@ -2608,28 +2614,29 @@ func (s *Store) ListPlugins() ([]protocol.PluginManifest, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	bp := getStoreJSONDecScratch()
+	defer putStoreJSONDecScratch(bp)
 	var (
 		out  []protocol.PluginManifest
 		ids  []string
 		raws [][]byte
 		id   string
-		raw  sql.RawBytes
+		raw  string
 	)
+	scanArgs := []any{&id, &raw}
 	for rows.Next() {
-		if err := rows.Scan(&id, &raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		var p protocol.PluginManifest
-		if err := unmarshalStoreJSON(raw, &p); err != nil {
+		if err := unmarshalStoreJSONStringWith(bp, raw, &p); err != nil {
 			s.tellUnreadable("plugins", id, err)
 			continue
 		}
 		out = append(out, p)
 		if s.cache != nil {
 			ids = append(ids, id)
-			cp := make([]byte, len(raw))
-			copy(cp, raw)
-			raws = append(raws, cp)
+			raws = append(raws, []byte(raw))
 		}
 	}
 	if err := rows.Err(); err != nil {
