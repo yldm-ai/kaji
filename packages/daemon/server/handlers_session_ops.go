@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -14,7 +13,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 	switch sm.Type {
 	case protocol.MsgSessionReloadReq:
 		var req protocol.SessionReloadRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionReloadResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -27,7 +26,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		return true
 	case protocol.MsgSessionUsageLimitSetReq:
 		var req protocol.SessionUsageLimitSetRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionUsageLimitSetResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -40,7 +39,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		return true
 	case protocol.MsgSessionLimitsSetReq:
 		var req protocol.SessionLimitsSetRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionLimitsSetResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -54,7 +53,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		return true
 	case protocol.MsgSessionCompactReq:
 		var req protocol.SessionCompactRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionCompactResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -67,7 +66,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		return true
 	case protocol.MsgSessionAutoCompactSetReq:
 		var req protocol.SessionAutoCompactSetRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionAutoCompactSetResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -80,7 +79,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		return true
 	case protocol.MsgSessionPermissionRuleRemoveReq:
 		var req protocol.PermissionRuleRemoveRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionPermissionRuleRemoveResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -93,7 +92,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		return true
 	case protocol.MsgSessionLaterAddReq:
 		var req protocol.LaterAddRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		var snap protocol.SessionSnapshot
 		if err == nil {
 			snap, err = d.sessions.AddLater(req)
@@ -106,7 +105,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		return true
 	case protocol.MsgSessionLaterChangeReq:
 		var req protocol.LaterChangeRequest
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		var snap protocol.SessionSnapshot
 		if err == nil {
 			snap, err = d.sessions.ChangeLater(req)
@@ -119,7 +118,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		return true
 	case protocol.MsgSessionSideChatCreateReq:
 		var req protocol.SideChatCreateRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionSideChatCreateResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -133,7 +132,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		return true
 	case protocol.MsgSessionGoalSetReq:
 		var req protocol.SessionGoalSetRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionGoalSetResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -149,7 +148,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		return true
 	case protocol.MsgSessionGoalUpdateReq:
 		var req protocol.SessionGoalUpdateRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionGoalUpdateResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -166,7 +165,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 	case protocol.MsgSessionProgressReportReq:
 		var req protocol.SessionProgressReport
 		var res protocol.SessionProgressResponse
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			res.Session, err = d.sessions.ReportProgress(req)
 		}
@@ -175,7 +174,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 	case protocol.MsgSessionAutoAnswerReq:
 		var req protocol.SessionAutoAnswerRequest
 		var res protocol.SessionAutoAnswerResponse
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		if err == nil {
 			res, err = d.autoAnswer(req.SessionID)
 		}
@@ -183,7 +182,7 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		return true
 	case protocol.MsgSessionGoalClearReq:
 		var req protocol.SessionGoalClearRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionGoalClearResp, sm.RequestID, nil, err)
 			return true
 		}

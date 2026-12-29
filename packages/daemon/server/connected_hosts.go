@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	jsonv2 "github.com/go-json-experiment/json"
 	"github.com/go-json-experiment/json/jsontext"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
@@ -291,33 +290,57 @@ type flushBaseEntry struct {
 	obsIdx   int
 }
 
-type clientsChangedWire struct {
-	Type    protocol.EnvelopeType `json:"type"`
-	Payload clientsChangedPayload `json:"payload"`
-}
-
-type clientsChangedPayload struct {
-	Type string                  `json:"type"`
-	Data clientsChangedEventData `json:"data"`
-}
-
-type clientsChangedEventData struct {
-	Sessions []jsontext.Value `json:"sessions"`
+type byteRange struct {
+	off int
+	end int
 }
 
 type clientsFlushScratch struct {
-	observers []flushObserver
-	entries   []flushBaseEntry
-	normalRaw []jsontext.Value
-	pubRaw    []jsontext.Value
-	pubIdx    []int
-	viewRaw   []jsontext.Value
+	observers  []flushObserver
+	entries    []flushBaseEntry
+	normalSpan []byteRange
+	curSpan    []byteRange
+	normalRaw  []jsontext.Value
+	pubRaw     []jsontext.Value
+	pubIdx     []int
+	curRaw     []jsontext.Value
 }
 
 var clientsFlushPool = sync.Pool{
 	New: func() any {
 		return &clientsFlushScratch{}
 	},
+}
+
+func encodeClientsChangedFrame(frameBuf *wireJSONBuf, estSize int, first jsontext.Value, hasFirst bool, part1, part2 []jsontext.Value) []byte {
+	frameBuf.resetFor(estSize)
+	enc := frameBuf.enc
+	enc.Reset(&frameBuf.buf, wireJSONOpts)
+	_ = enc.WriteToken(jsontext.BeginObject)
+	_ = enc.WriteToken(jsontext.String("type"))
+	_ = enc.WriteToken(jsontext.String(string(protocol.EnvelopeSession)))
+	_ = enc.WriteToken(jsontext.String("payload"))
+	_ = enc.WriteToken(jsontext.BeginObject)
+	_ = enc.WriteToken(jsontext.String("type"))
+	_ = enc.WriteToken(jsontext.String(protocol.MsgDaemonClientsChanged))
+	_ = enc.WriteToken(jsontext.String("data"))
+	_ = enc.WriteToken(jsontext.BeginObject)
+	_ = enc.WriteToken(jsontext.String("sessions"))
+	_ = enc.WriteToken(jsontext.BeginArray)
+	if hasFirst {
+		_ = enc.WriteValue(first)
+	}
+	for _, v := range part1 {
+		_ = enc.WriteValue(v)
+	}
+	for _, v := range part2 {
+		_ = enc.WriteValue(v)
+	}
+	_ = enc.WriteToken(jsontext.EndArray)
+	_ = enc.WriteToken(jsontext.EndObject)
+	_ = enc.WriteToken(jsontext.EndObject)
+	_ = enc.WriteToken(jsontext.EndObject)
+	return frameBuf.cloneBytes()
 }
 
 // flushClientsChanged computes the sorted authenticated session list once and projects per-observer snapshots without O(M*N) locking or sorting.
@@ -389,13 +412,15 @@ func (d *Daemon) flushClientsChanged() {
 		clear(entries)
 		clear(sc.normalRaw)
 		clear(sc.pubRaw)
-		clear(sc.viewRaw)
+		clear(sc.curRaw)
 		sc.observers = observers[:0]
 		sc.entries = entries[:0]
+		sc.normalSpan = sc.normalSpan[:0]
+		sc.curSpan = sc.curSpan[:0]
 		sc.normalRaw = sc.normalRaw[:0]
 		sc.pubRaw = sc.pubRaw[:0]
 		sc.pubIdx = sc.pubIdx[:0]
-		sc.viewRaw = sc.viewRaw[:0]
+		sc.curRaw = sc.curRaw[:0]
 		clientsFlushPool.Put(sc)
 	}()
 
@@ -412,14 +437,54 @@ func (d *Daemon) flushClientsChanged() {
 		}
 	}
 
-	// Pre-marshal each ConnectedClient once via go-json-experiment/json so every observer
-	// frame reuses the already-encoded JSON values without O(M*N) marshaling.
+	// Pre-marshal every ConnectedClient (and each observer's isCurrentSession:true variant)
+	// into one pooled bytes.Buffer via go-json-experiment/json without per-entry allocations.
+	itemBuf := getWireJSONBuf()
+	defer putWireJSONBuf(itemBuf)
+	itemBuf.resetFor((len(entries) + len(observers)) * 384)
+
+	normalSpan := sc.normalSpan[:0]
+	if cap(normalSpan) < len(entries) {
+		normalSpan = make([]byteRange, 0, len(entries))
+	}
+	curSpan := sc.curSpan[:0]
+	if cap(curSpan) < len(entries) {
+		curSpan = make([]byteRange, len(entries))
+	} else {
+		curSpan = curSpan[:len(entries)]
+		clear(curSpan)
+	}
+	totalNormalBytes := 0
+	for i := range entries {
+		s := &entries[i].summary
+		s.Permissions = entries[i].perms.cachedList()
+		off, end, _ := itemBuf.encodeValue(s)
+		normalSpan = append(normalSpan, byteRange{off: off, end: end})
+		totalNormalBytes += end - off + 1
+		if entries[i].obsIdx >= 0 {
+			s.IsCurrentSession = true
+			cOff, cEnd, _ := itemBuf.encodeValue(s)
+			curSpan[i] = byteRange{off: cOff, end: cEnd}
+			s.IsCurrentSession = false
+		}
+		s.Permissions = nil
+	}
+	sc.normalSpan = normalSpan
+	sc.curSpan = curSpan
+
+	itemBytes := itemBuf.buf.Bytes()
 	normalRaw := sc.normalRaw[:0]
-	pubRaw := sc.pubRaw[:0]
-	pubIdx := sc.pubIdx[:0]
 	if cap(normalRaw) < len(entries) {
 		normalRaw = make([]jsontext.Value, 0, len(entries))
 	}
+	curRaw := sc.curRaw[:0]
+	if cap(curRaw) < len(entries) {
+		curRaw = make([]jsontext.Value, len(entries))
+	} else {
+		curRaw = curRaw[:len(entries)]
+	}
+	pubRaw := sc.pubRaw[:0]
+	pubIdx := sc.pubIdx[:0]
 	if hasHiddenInternal {
 		if cap(pubRaw) < len(entries) {
 			pubRaw = make([]jsontext.Value, 0, len(entries))
@@ -430,31 +495,33 @@ func (d *Daemon) flushClientsChanged() {
 			pubIdx = pubIdx[:len(entries)]
 		}
 	}
-	for i := range entries {
-		s := entries[i].summary
-		s.Permissions = entries[i].perms.list()
-		raw, _ := jsonv2.Marshal(&s, wireJSONOpts)
-		normalRaw = append(normalRaw, jsontext.Value(raw))
+	for i, sp := range normalSpan {
+		v := jsontext.Value(itemBytes[sp.off:sp.end])
+		normalRaw = append(normalRaw, v)
+		if cs := curSpan[i]; cs.end > cs.off {
+			curRaw[i] = jsontext.Value(itemBytes[cs.off:cs.end])
+		} else {
+			curRaw[i] = nil
+		}
 		if hasHiddenInternal {
 			if entries[i].internal && !entries[i].summary.ViaHostLink {
 				pubIdx[i] = -1
 			} else {
 				pubIdx[i] = len(pubRaw)
-				pubRaw = append(pubRaw, jsontext.Value(raw))
+				pubRaw = append(pubRaw, v)
 			}
 		}
 	}
 	sc.normalRaw = normalRaw
+	sc.curRaw = curRaw
 	sc.pubRaw = pubRaw
 	sc.pubIdx = pubIdx
 
-	var sharedAllFrame, sharedPubFrame []byte
-	var currentRawCache []jsontext.Value
-	viewRaw := sc.viewRaw[:0]
-	if cap(viewRaw) < len(entries) {
-		viewRaw = make([]jsontext.Value, 0, len(entries))
-	}
+	frameBuf := getWireJSONBuf()
+	defer putWireJSONBuf(frameBuf)
+	estFrameBytes := totalNormalBytes + 128
 
+	var sharedAllFrame, sharedPubFrame []byte
 	for _, obs := range observers {
 		curIdx := obs.entryIdx
 		useAll := obs.includeInternal || !hasHiddenInternal
@@ -462,72 +529,31 @@ func (d *Daemon) flushClientsChanged() {
 		if curIdx < 0 {
 			if useAll {
 				if sharedAllFrame == nil {
-					sessions := normalRaw
-					if sessions == nil {
-						sessions = []jsontext.Value{}
-					}
-					wire := clientsChangedWire{
-						Type: protocol.EnvelopeSession,
-						Payload: clientsChangedPayload{
-							Type: protocol.MsgDaemonClientsChanged,
-							Data: clientsChangedEventData{Sessions: sessions},
-						},
-					}
-					sharedAllFrame, _ = jsonv2.Marshal(&wire, wireJSONOpts)
+					sharedAllFrame = encodeClientsChangedFrame(frameBuf, estFrameBytes, nil, false, normalRaw, nil)
 				}
 				obs.client.enqueue(websocket.MessageText, sharedAllFrame)
 			} else {
 				if sharedPubFrame == nil {
-					sessions := pubRaw
-					if sessions == nil {
-						sessions = []jsontext.Value{}
-					}
-					wire := clientsChangedWire{
-						Type: protocol.EnvelopeSession,
-						Payload: clientsChangedPayload{
-							Type: protocol.MsgDaemonClientsChanged,
-							Data: clientsChangedEventData{Sessions: sessions},
-						},
-					}
-					sharedPubFrame, _ = jsonv2.Marshal(&wire, wireJSONOpts)
+					sharedPubFrame = encodeClientsChangedFrame(frameBuf, estFrameBytes, nil, false, pubRaw, nil)
 				}
 				obs.client.enqueue(websocket.MessageText, sharedPubFrame)
 			}
 			continue
 		}
 
-		if currentRawCache == nil {
-			currentRawCache = make([]jsontext.Value, len(entries))
-		}
-		if currentRawCache[curIdx] == nil {
-			s := entries[curIdx].summary
-			s.Permissions = entries[curIdx].perms.list()
-			s.IsCurrentSession = true
-			raw, _ := jsonv2.Marshal(&s, wireJSONOpts)
-			currentRawCache[curIdx] = jsontext.Value(raw)
-		}
-
-		viewRaw = append(viewRaw[:0], currentRawCache[curIdx])
+		var part1, part2 []jsontext.Value
 		if useAll {
-			viewRaw = append(viewRaw, normalRaw[:curIdx]...)
-			viewRaw = append(viewRaw, normalRaw[curIdx+1:]...)
+			part1 = normalRaw[:curIdx]
+			part2 = normalRaw[curIdx+1:]
 		} else if pIdx := pubIdx[curIdx]; pIdx >= 0 {
-			viewRaw = append(viewRaw, pubRaw[:pIdx]...)
-			viewRaw = append(viewRaw, pubRaw[pIdx+1:]...)
+			part1 = pubRaw[:pIdx]
+			part2 = pubRaw[pIdx+1:]
 		} else {
-			viewRaw = append(viewRaw, pubRaw...)
+			part1 = pubRaw
 		}
-		wire := clientsChangedWire{
-			Type: protocol.EnvelopeSession,
-			Payload: clientsChangedPayload{
-				Type: protocol.MsgDaemonClientsChanged,
-				Data: clientsChangedEventData{Sessions: viewRaw},
-			},
-		}
-		frame, _ := jsonv2.Marshal(&wire, wireJSONOpts)
+		frame := encodeClientsChangedFrame(frameBuf, estFrameBytes, curRaw[curIdx], true, part1, part2)
 		obs.client.enqueue(websocket.MessageText, frame)
 	}
-	sc.viewRaw = viewRaw
 }
 
 func (d *Daemon) disconnectClients(current *wsClient, req protocol.DisconnectClientRequest) (int, error) {
@@ -606,9 +632,31 @@ func (d *Daemon) broadcastHostsChanged() {
 	if err != nil {
 		return
 	}
-	for _, c := range d.clientsSnapshot() {
-		if perms := c.permissions(); perms.allowsOutbound(protocol.MsgHubHostsChanged) {
-			_ = d.sendSessionEvent(c, protocol.MsgHubHostsChanged, hostsFor(perms, list))
+	all := d.clientsSnapshot()
+	if len(all) == 0 {
+		return
+	}
+	outMask := outboundPermMask(protocol.MsgHubHostsChanged)
+	var manageFrame, redactedFrame []byte
+	for _, c := range all {
+		perms := c.permissions()
+		if !perms.allowsMask(outMask) {
+			continue
+		}
+		if perms.has(protocol.PermDaemonManage) {
+			if manageFrame == nil {
+				if manageFrame, err = marshalSessionEvent(protocol.MsgHubHostsChanged, list); err != nil {
+					return
+				}
+			}
+			c.enqueue(websocket.MessageText, manageFrame)
+		} else {
+			if redactedFrame == nil {
+				if redactedFrame, err = marshalSessionEvent(protocol.MsgHubHostsChanged, hostsFor(perms, list)); err != nil {
+					return
+				}
+			}
+			c.enqueue(websocket.MessageText, redactedFrame)
 		}
 	}
 }
@@ -707,7 +755,7 @@ func (d *Daemon) routeFor(owner *wsClient, routeID string) (*hostRoute, error) {
 // enqueueRouteFrame queues one owner frame for its route. The owner's read loop calls it directly (not on a per-message goroutine) so frames reach the destination in the order they were sent; it waits while the route's buffer is full.
 func (d *Daemon) enqueueRouteFrame(owner *wsClient, sm protocol.SessionMessage) {
 	var f protocol.HostRouteFrame
-	if err := json.Unmarshal(sm.Data, &f); err != nil {
+	if err := unmarshalWireJSON(sm.Data, &f); err != nil {
 		return
 	}
 	rt, err := d.routeFor(owner, f.RouteID)
@@ -767,14 +815,14 @@ func (d *Daemon) writeRoute(rt *hostRoute) {
 // withLinkCredential adds the credential this daemon holds for a connected host to the hello that opens a routed session, because the client does not have it. A hello with a token of its own keeps it.
 func withLinkCredential(hello, credential string) string {
 	var env map[string]json.RawMessage
-	if credential == "" || json.Unmarshal([]byte(hello), &env) != nil {
+	if credential == "" || unmarshalWireJSON([]byte(hello), &env) != nil {
 		return hello
 	}
 	if string(env["type"]) != `"`+string(protocol.EnvelopeHello)+`"` || env["authToken"] != nil {
 		return hello
 	}
-	env["authToken"], _ = json.Marshal(credential)
-	out, err := json.Marshal(env)
+	env["authToken"], _ = marshalWireJSON(credential)
+	out, err := marshalWireJSON(env)
 	if err != nil {
 		return hello
 	}
@@ -831,7 +879,7 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 	switch sm.Type {
 	case protocol.MsgDaemonClientsListReq:
 		var req protocol.ConnectedClientsRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		if req.Observe {
 			client.mu.Lock()
 			client.clientsSub = true
@@ -843,14 +891,14 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgDaemonClientKickReq:
 		var req protocol.DisconnectClientRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		n, err := d.disconnectClients(client, req)
 		d.sendSessionReply(client, protocol.MsgDaemonClientKickResp, sm.RequestID, map[string]int{"disconnected": n}, err)
 		return true
 
 	case protocol.MsgHubUpdateHostReq:
 		var req protocol.UpdateConnectedHostRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgHubUpdateHostResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -870,7 +918,7 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgHubFleetSyncReq:
 		var req protocol.FleetSync
-		err := json.Unmarshal(sm.Data, &req)
+		err := unmarshalWireJSON(sm.Data, &req)
 		var res protocol.FleetSync
 		if err == nil {
 			res, err = d.conn.fleet.Receive(ctx, req, client.permissions().isOwner())
@@ -880,7 +928,7 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgHubRouteOpenReq:
 		var req protocol.HostRouteOpenRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		res, err := d.openRoute(ctx, client, req)
 		d.sendSessionReply(client, protocol.MsgHubRouteOpenResp, sm.RequestID, res, err)
 		return true
@@ -892,7 +940,7 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 
 	case protocol.MsgHubRouteCloseReq:
 		var req protocol.HostRouteCloseRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.closeRoute(client, req.RouteID)
 		d.sendSessionReply(client, protocol.MsgHubRouteCloseResp, sm.RequestID, map[string]bool{"closed": err == nil}, err)
 		return true
@@ -903,7 +951,7 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 			Type   string          `json:"type"`
 			Data   json.RawMessage `json:"data,omitempty"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		var out json.RawMessage
 		var data any
 		if len(req.Data) > 0 {
@@ -924,7 +972,7 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 // attachNetTunnel redeems a tunnel_hello ticket and hands the socket to a tunnel session. It returns true when the socket was consumed (served or rejected).
 func (d *Daemon) attachNetTunnel(ctx context.Context, client *wsClient, env protocol.Envelope) bool {
 	var hello protocol.TunnelHelloPayload
-	_ = json.Unmarshal(env.Payload, &hello)
+	_ = unmarshalWireJSON(env.Payload, &hello)
 	// The session's writer goroutine cancels ctx once sendCh closes, so the tunnel runs on its own context and ends when the socket closes.
 	serve, ok := d.conn.net.ServeTicket(context.WithoutCancel(ctx), client.transport, hello.Ticket)
 	if !ok {

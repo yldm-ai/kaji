@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -12,7 +11,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -237,38 +236,43 @@ func (r *attentionRouter) clearTerminalAttention(terminalID string) bool {
 
 // --- Session RPCs ---
 
+// applyClientHeartbeat updates a client's presence and triggers recap/terminal-attention updates.
+func (d *Daemon) applyClientHeartbeat(client *wsClient, hb protocol.ClientHeartbeat) {
+	hb.FocusedSessionID = strings.TrimSpace(hb.FocusedSessionID)
+	hb.SplitSessionID = strings.TrimSpace(hb.SplitSessionID)
+	hb.FocusedTerminalID = strings.TrimSpace(hb.FocusedTerminalID)
+	var prevBuf protocol.ClientHeartbeat
+	var prev *protocol.ClientHeartbeat
+	client.mu.Lock()
+	if client.presence == nil {
+		cp := hb
+		client.presence = &cp
+	} else {
+		prevBuf = *client.presence
+		prev = &prevBuf
+		*client.presence = hb
+	}
+	client.mu.Unlock()
+	d.writeRecaps(prev, &hb)
+	if hb.AppVisible && hb.FocusedTerminalID != "" && d.attn.clearTerminalAttention(hb.FocusedTerminalID) {
+		d.retireTerminalPush(hb.FocusedTerminalID)
+	}
+}
+
 // handleAttentionSessionRPC handles client heartbeats and the attention/unread/snooze RPCs. It returns false for other message types.
 func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgClientHeartbeat:
 		var hb protocol.ClientHeartbeat
-		if err := jsonv2.Unmarshal(sm.Data, &hb, wireJSONOpts); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &hb); err != nil {
 			return true
 		}
-		hb.FocusedSessionID = strings.TrimSpace(hb.FocusedSessionID)
-		hb.SplitSessionID = strings.TrimSpace(hb.SplitSessionID)
-		hb.FocusedTerminalID = strings.TrimSpace(hb.FocusedTerminalID)
-		var prevBuf protocol.ClientHeartbeat
-		var prev *protocol.ClientHeartbeat
-		client.mu.Lock()
-		if client.presence == nil {
-			cp := hb
-			client.presence = &cp
-		} else {
-			prevBuf = *client.presence
-			prev = &prevBuf
-			*client.presence = hb
-		}
-		client.mu.Unlock()
-		d.writeRecaps(prev, &hb)
-		if hb.AppVisible && hb.FocusedTerminalID != "" && d.attn.clearTerminalAttention(hb.FocusedTerminalID) {
-			d.retireTerminalPush(hb.FocusedTerminalID)
-		}
+		d.applyClientHeartbeat(client, hb)
 		return true
 
 	case protocol.MsgClearSessionAttentionReq:
 		var req protocol.ClearSessionAttentionRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.replyIfRequested(client, protocol.MsgClearSessionAttentionResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -279,7 +283,7 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 
 	case protocol.MsgWorkspaceClearAttentionReq:
 		var req protocol.WorkspaceClearAttentionRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkspaceClearAttentionResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -289,7 +293,7 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 
 	case protocol.MsgWorkspaceSnoozeReq:
 		var req protocol.WorkspaceSnoozeRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkspaceSnoozeResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -299,7 +303,7 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 
 	case protocol.MsgWorkspaceDoneSetReq:
 		var req protocol.WorkspaceDoneRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkspaceDoneSetResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -309,7 +313,7 @@ func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.Session
 
 	case protocol.MsgWorkspaceMarkUnreadReq:
 		var req protocol.WorkspaceMarkUnreadRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgWorkspaceMarkUnreadResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -635,47 +639,138 @@ func (d *Daemon) dispatchSessionAttention(sig session.AttentionSignal) {
 	}
 }
 
-type sessionAttentionWire struct {
-	Type    protocol.EnvelopeType   `json:"type"`
-	Payload sessionAttentionPayload `json:"payload"`
-}
-
-type sessionAttentionPayload struct {
-	Type string                          `json:"type"`
-	Data *protocol.SessionAttentionEvent `json:"data"`
+func encodeSessionAttentionSharedFrame(pb *wireJSONBuf, base *protocol.SessionAttentionEvent, shouldNotify bool, tsRaw, notifRaw jsontext.Value) ([]byte, error) {
+	pb.buf.Reset()
+	enc := pb.enc
+	enc.Reset(&pb.buf, wireJSONOpts)
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String("type")); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String(string(protocol.EnvelopeSession))); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String("payload")); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String("type")); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String(protocol.MsgSessionAttentionEvent)); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String("data")); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String("sessionId")); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String(base.SessionID)); err != nil {
+		return nil, err
+	}
+	if base.WorkspaceID != "" {
+		if err := enc.WriteToken(jsontext.String("workspaceId")); err != nil {
+			return nil, err
+		}
+		if err := enc.WriteToken(jsontext.String(base.WorkspaceID)); err != nil {
+			return nil, err
+		}
+	}
+	if err := enc.WriteToken(jsontext.String("reason")); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String(base.Reason)); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String("timestamp")); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteValue(tsRaw); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String("shouldNotify")); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.Bool(shouldNotify)); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.String("notification")); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteValue(notifRaw); err != nil {
+		return nil, err
+	}
+	if base.Muted {
+		if err := enc.WriteToken(jsontext.String("muted")); err != nil {
+			return nil, err
+		}
+		if err := enc.WriteToken(jsontext.Bool(true)); err != nil {
+			return nil, err
+		}
+	}
+	if err := enc.WriteToken(jsontext.EndObject); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.EndObject); err != nil {
+		return nil, err
+	}
+	if err := enc.WriteToken(jsontext.EndObject); err != nil {
+		return nil, err
+	}
+	return pb.cloneBytes(), nil
 }
 
 // marshalSessionAttentionFrames encodes the notify (shouldNotify:true) and silent (shouldNotify:false)
 // SessionAttentionEvent wire frames once per broadcast using go-json-experiment/json.
+// When both variants are needed, Timestamp and Notification (including its sorted Data map) are encoded once and reused via jsontext.Value.
 func marshalSessionAttentionFrames(base *protocol.SessionAttentionEvent, needNotify, needSilent bool) (frameNotify, frameSilent []byte, err error) {
 	if !needNotify && !needSilent {
 		return nil, nil, nil
 	}
-	if needNotify {
-		ev := *base
-		ev.ShouldNotify = true
-		wire := sessionAttentionWire{
-			Type: protocol.EnvelopeSession,
-			Payload: sessionAttentionPayload{
-				Type: protocol.MsgSessionAttentionEvent,
-				Data: &ev,
-			},
+	if needNotify && needSilent {
+		partBuf := getWireJSONBuf()
+		defer putWireJSONBuf(partBuf)
+		tsOff, tsEnd, err := partBuf.encodeValue(&base.Timestamp)
+		if err != nil {
+			return nil, nil, err
 		}
-		if frameNotify, err = jsonv2.Marshal(&wire, wireJSONOpts); err != nil {
+		nOff, nEnd, err := partBuf.encodeValue(&base.Notification)
+		if err != nil {
+			return nil, nil, err
+		}
+		partBytes := partBuf.buf.Bytes()
+		tsRaw := jsontext.Value(partBytes[tsOff:tsEnd])
+		notifRaw := jsontext.Value(partBytes[nOff:nEnd])
+
+		frameBuf := getWireJSONBuf()
+		defer putWireJSONBuf(frameBuf)
+		if frameNotify, err = encodeSessionAttentionSharedFrame(frameBuf, base, true, tsRaw, notifRaw); err != nil {
+			return nil, nil, err
+		}
+		if frameSilent, err = encodeSessionAttentionSharedFrame(frameBuf, base, false, tsRaw, notifRaw); err != nil {
+			return nil, nil, err
+		}
+		return frameNotify, frameSilent, nil
+	}
+
+	ev := *base
+	if needNotify {
+		ev.ShouldNotify = true
+		if frameNotify, err = marshalSessionEvent(protocol.MsgSessionAttentionEvent, ev); err != nil {
 			return nil, nil, err
 		}
 	}
 	if needSilent {
-		ev := *base
 		ev.ShouldNotify = false
-		wire := sessionAttentionWire{
-			Type: protocol.EnvelopeSession,
-			Payload: sessionAttentionPayload{
-				Type: protocol.MsgSessionAttentionEvent,
-				Data: &ev,
-			},
-		}
-		if frameSilent, err = jsonv2.Marshal(&wire, wireJSONOpts); err != nil {
+		if frameSilent, err = marshalSessionEvent(protocol.MsgSessionAttentionEvent, ev); err != nil {
 			return nil, nil, err
 		}
 	}

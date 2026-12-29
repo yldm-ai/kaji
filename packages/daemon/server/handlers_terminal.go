@@ -113,7 +113,7 @@ func (d *Daemon) handleTerminalSessionRPC(ctx context.Context, client *wsClient,
 	switch sm.Type {
 	case protocol.MsgTerminalRenameReq:
 		var req protocol.TerminalRenameRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgTerminalRenameResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -123,7 +123,7 @@ func (d *Daemon) handleTerminalSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgTerminalInputReq:
 		var req protocol.TerminalInputRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgTerminalInputResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -137,7 +137,7 @@ func (d *Daemon) handleTerminalSessionRPC(ctx context.Context, client *wsClient,
 		var req struct {
 			TerminalID string `json:"terminalId"`
 		}
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgTerminalFocusResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -147,7 +147,7 @@ func (d *Daemon) handleTerminalSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgTerminalRunningReq:
 		var req protocol.TerminalRunningRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgTerminalRunningResp, sm.RequestID, nil, err)
 			return true
 		}

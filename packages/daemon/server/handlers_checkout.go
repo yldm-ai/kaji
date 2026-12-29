@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -21,7 +20,7 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 	switch sm.Type {
 	case protocol.MsgCheckoutMergeToBaseReq:
 		var req protocol.MergeToBaseRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgCheckoutMergeToBaseResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -43,7 +42,7 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 
 	case protocol.MsgCheckoutMergeFromBaseReq:
 		var req protocol.MergeFromBaseRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgCheckoutMergeFromBaseResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -57,7 +56,7 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 
 	case protocol.MsgCheckoutRenameBranchReq:
 		var req protocol.RenameBranchRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgCheckoutRenameBranchResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -73,7 +72,7 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 
 	case protocol.MsgCheckoutFetchUpstreamReq:
 		var req protocol.CheckoutFetchUpstreamRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		resp, err := d.git.FetchUpstream(ctx, req.Cwd)
 		if resp.Moved {
 			d.notifyCheckoutMutation(req.Cwd)
@@ -83,7 +82,7 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 
 	case protocol.MsgCheckoutInitReq:
 		var req protocol.CheckoutInitRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		var st protocol.CheckoutStatus
 		err := d.git.Init(ctx, req.Cwd)
 		if err == nil {
@@ -95,13 +94,13 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 
 	case protocol.MsgValidateBranchReq:
 		var req protocol.ValidateBranchRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		d.sendSessionReply(client, protocol.MsgValidateBranchResp, sm.RequestID, d.git.ValidateBranch(ctx, req.Cwd, req.BranchName), nil)
 		return true
 
 	case protocol.MsgCheckoutCommitDiffReq, protocol.MsgCheckoutCommitFileDiffReq:
 		var req protocol.CommitDiffRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		respType := protocol.MsgCheckoutCommitDiffResp
 		if sm.Type == protocol.MsgCheckoutCommitFileDiffReq {
 			respType = protocol.MsgCheckoutCommitFileDiffResp
@@ -116,7 +115,7 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 
 	case protocol.MsgCheckoutDiffSubscribeReq:
 		var req protocol.CheckoutDiffSubscribeRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgCheckoutDiffSubscribeResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -128,14 +127,14 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 		var req struct {
 			SubscriptionID string `json:"subscriptionId"`
 		}
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		removed := d.unsubscribeCheckoutDiff(client, req.SubscriptionID)
 		d.sendSessionReply(client, protocol.MsgCheckoutDiffUnsubscribeResp, sm.RequestID, rawJSONBool(rawJSONRemovedTrue, rawJSONRemovedFalse, removed), nil)
 		return true
 
 	case protocol.MsgCheckoutSetAutoMergeReq:
 		var req protocol.SetAutoMergeRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		err := d.git.SetPRAutoMerge(ctx, req.Cwd, req.Number, req.Enabled, req.MergeMethod)
 		if err == nil {
 			d.notifyCheckoutMutation(req.Cwd)
@@ -145,21 +144,21 @@ func (d *Daemon) handleCheckoutOpsRPC(ctx context.Context, client *wsClient, sm 
 
 	case protocol.MsgCheckoutCheckDetailsReq:
 		var req protocol.CheckDetailsRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		details, err := d.git.CheckDetails(ctx, req)
 		d.sendSessionReply(client, protocol.MsgCheckoutCheckDetailsResp, sm.RequestID, details, err)
 		return true
 
 	case protocol.MsgPullRequestTimelineReq:
 		var req protocol.PullRequestTimelineRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		items, err := d.git.PRTimeline(ctx, req.Cwd, req.Number)
 		d.sendSessionReply(client, protocol.MsgPullRequestTimelineResp, sm.RequestID, protocol.PullRequestTimelineResponse{Cwd: req.Cwd, Number: req.Number, Items: items}, err)
 		return true
 
 	case protocol.MsgWorkspaceSetBaseBranchReq:
 		var req protocol.WorkspaceSetBaseBranchRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		d.sendSessionReply(client, protocol.MsgWorkspaceSetBaseBranchResp, sm.RequestID, d.setWorkspaceBaseBranch(ctx, req), nil)
 		return true
 	}
@@ -184,7 +183,7 @@ func (d *Daemon) notifyCheckoutMutation(cwd string) {
 		defer cancel()
 		if st, err := d.git.ReadStatus(ctx, cwd, d.storedBaseRef(cwd)); err == nil {
 			d.noteRepository(ctx, st)
-			d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, map[string]any{"cwd": cwd, "status": st})
+			d.broadcastSessionEvent(protocol.MsgCheckoutStatusEvent, protocol.CheckoutStatusEvent{Cwd: cwd, Status: st})
 		}
 		d.refreshCheckoutDiffs(absRoot(cwd))
 	}()

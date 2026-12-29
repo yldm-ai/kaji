@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"sync"
@@ -492,7 +491,7 @@ func (d *Daemon) handleTimelineSyncRPC(_ context.Context, client *wsClient, sm p
 	switch sm.Type {
 	case protocol.MsgTimelineSetSubscriptionReq:
 		var req protocol.SetTimelineSubscriptionRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgTimelineSetSubscriptionResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -524,7 +523,7 @@ func (d *Daemon) handleTimelineSyncRPC(_ context.Context, client *wsClient, sm p
 
 	case protocol.MsgSessionEventsSetSubscriptionReq:
 		var req protocol.SetSessionEventsSubscriptionRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgSessionEventsSetSubscriptionResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -540,7 +539,7 @@ func (d *Daemon) handleTimelineSyncRPC(_ context.Context, client *wsClient, sm p
 
 	case protocol.MsgUnsubscribeReq:
 		var req protocol.SubscriptionReleaseRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		// Releasing an unknown id is not an error: the release is idempotent across reconnects.
 		released := client.subs.release(req.SubscriptionID)
 		d.sendSessionReply(client, protocol.MsgUnsubscribeResp, sm.RequestID, protocol.SubscriptionReleaseResponse{SubscriptionID: req.SubscriptionID, Released: released, OK: true}, nil)
@@ -548,7 +547,7 @@ func (d *Daemon) handleTimelineSyncRPC(_ context.Context, client *wsClient, sm p
 
 	case protocol.MsgTimelineListPromptsReq:
 		var req protocol.ListTimelinePromptsRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgTimelineListPromptsResp, sm.RequestID, nil, err)
 			return true
 		}

@@ -4,7 +4,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -23,7 +22,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 	switch sm.Type {
 	case protocol.MsgFileVersionReq:
 		var req protocol.FileVersionRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgFileVersionResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -32,7 +31,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgFileSaveReq:
 		var req protocol.FileSaveRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgFileSaveResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -41,7 +40,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgFileSubscribeReq:
 		var req protocol.FileSubscribeRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgFileSubscribeResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -51,7 +50,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgFileUnsubscribeReq:
 		var req protocol.FileUnsubscribeRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		client.mu.Lock()
 		unsub := client.fileSubs[req.SubscriptionID]
 		delete(client.fileSubs, req.SubscriptionID)
@@ -66,7 +65,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgFileEntryCreateReq:
 		var req protocol.FileEntryCreateRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgFileEntryCreateResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -76,7 +75,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgFileEntryDuplicateReq:
 		var req protocol.FileEntryDuplicateRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgFileEntryDuplicateResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -86,7 +85,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgFileSearchReq:
 		var req protocol.FileSearchRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgFileSearchResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -96,7 +95,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgFileContentSearchReq:
 		var req protocol.FileContentSearchRequest
-		if err := json.Unmarshal(sm.Data, &req); err != nil {
+		if err := unmarshalWireJSON(sm.Data, &req); err != nil {
 			d.sendSessionReply(client, protocol.MsgFileContentSearchResp, sm.RequestID, nil, err)
 			return true
 		}
@@ -106,7 +105,7 @@ func (d *Daemon) handleFileObservationRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgDirectoryChangesReq:
 		var req protocol.DirectoryChangesRequest
-		_ = json.Unmarshal(sm.Data, &req)
+		_ = unmarshalWireJSON(sm.Data, &req)
 		resp, err := d.directoryChanges(req)
 		d.sendSessionReply(client, protocol.MsgDirectoryChangesResp, sm.RequestID, resp, err)
 		return true
