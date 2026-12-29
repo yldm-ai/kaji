@@ -1,7 +1,8 @@
 package state
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -81,7 +82,8 @@ func BuildWorkspaceScrubGrid(workspaces []protocol.Workspace, now time.Time, max
 	hasUndated := false
 	countsByProject := map[string]int{}
 	projectIDs := make([]string, 0)
-	for _, workspace := range workspaces {
+	for i := range workspaces {
+		workspace := &workspaces[i]
 		if workspace.UpdatedAt.IsZero() {
 			hasUndated = true
 			continue
@@ -97,57 +99,72 @@ func BuildWorkspaceScrubGrid(workspaces []protocol.Workspace, now time.Time, max
 			countsByProject[workspace.ProjectID]++
 		}
 	}
-	sort.Slice(projectIDs, func(i, j int) bool {
-		left, right := countsByProject[projectIDs[i]], countsByProject[projectIDs[j]]
-		if left != right {
-			return left > right
+	slices.SortFunc(projectIDs, func(a, b string) int {
+		if c := cmp.Compare(countsByProject[b], countsByProject[a]); c != 0 {
+			return c
 		}
-		return projectIDs[i] < projectIDs[j]
+		return cmp.Compare(a, b)
 	})
 	if len(projectIDs) > maxProjects {
 		projectIDs = projectIDs[:maxProjects]
 	}
 	columns := make([]WorkspaceScrubColumn, 0, len(projectIDs)+1)
 	columns = append(columns, WorkspaceScrubColumn{Title: "All"})
-	for _, projectID := range projectIDs {
+	projectCol := make(map[string]int, len(projectIDs))
+	for i, projectID := range projectIDs {
 		columns = append(columns, WorkspaceScrubColumn{ProjectID: projectID, Title: projectID})
+		projectCol[projectID] = i + 1
 	}
 	rows := scrubRows(oldest, hasUndated, current)
+	countSlab := make([]int, len(rows)*len(columns))
+	firstSlab := make([]string, len(rows)*len(columns))
 	counts := make([][]int, len(rows))
 	first := make([][]string, len(rows))
 	for i := range rows {
-		counts[i] = make([]int, len(columns))
-		first[i] = make([]string, len(columns))
+		off := i * len(columns)
+		counts[i] = countSlab[off : off+len(columns) : off+len(columns)]
+		first[i] = firstSlab[off : off+len(columns) : off+len(columns)]
 	}
-	ordered := append([]protocol.Workspace(nil), workspaces...)
-	sort.SliceStable(ordered, func(i, j int) bool {
-		return workspaceTime(ordered[i], current).After(workspaceTime(ordered[j], current))
+	type wsOrder struct {
+		idx int
+		at  time.Time
+	}
+	ordered := make([]wsOrder, len(workspaces))
+	for i := range workspaces {
+		ordered[i] = wsOrder{idx: i, at: workspaceTime(workspaces[i], current)}
+	}
+	slices.SortStableFunc(ordered, func(a, b wsOrder) int {
+		return b.at.Compare(a.at)
 	})
-	for _, workspace := range ordered {
-		at := workspaceTime(workspace, current)
+	undatedRow := -1
+	if hasUndated && len(rows) > 0 && rows[len(rows)-1].ID == "undated" {
+		undatedRow = len(rows) - 1
+	}
+	for _, entry := range ordered {
+		workspace := &workspaces[entry.idx]
 		row := -1
-		for i, candidate := range rows {
-			if workspace.UpdatedAt.IsZero() {
-				if candidate.ID == "undated" {
+		if workspace.UpdatedAt.IsZero() {
+			row = undatedRow
+		} else {
+			at := entry.at
+			for i := range rows {
+				if rows[i].Contains(at) {
 					row = i
+					break
 				}
-			} else if candidate.Contains(at) {
-				row = i
-			}
-			if row >= 0 {
-				break
 			}
 		}
 		if row < 0 {
 			continue
 		}
-		for column := range columns {
-			if column > 0 && columns[column].ProjectID != workspace.ProjectID {
-				continue
-			}
-			counts[row][column]++
-			if first[row][column] == "" {
-				first[row][column] = workspace.ID
+		counts[row][0]++
+		if first[row][0] == "" {
+			first[row][0] = workspace.ID
+		}
+		if col, ok := projectCol[workspace.ProjectID]; ok {
+			counts[row][col]++
+			if first[row][col] == "" {
+				first[row][col] = workspace.ID
 			}
 		}
 	}

@@ -3,7 +3,6 @@ package state
 import (
 	"math/bits"
 	"strings"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -161,15 +160,7 @@ func (m *SearchMatcher) init(query string) {
 		}
 		src := query
 		if hasUpper {
-			buf := make([]byte, len(query))
-			for i := 0; i < len(query); i++ {
-				c := query[i]
-				if c >= 'A' && c <= 'Z' {
-					c += 'a' - 'A'
-				}
-				buf[i] = c
-			}
-			src = unsafe.String(unsafe.SliceData(buf), len(buf))
+			src = strings.ToLower(query)
 		}
 		i := 0
 		for i < len(src) {

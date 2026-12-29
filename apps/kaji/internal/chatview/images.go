@@ -9,9 +9,24 @@ import (
 
 var imageType = reflect.TypeFor[textview.Image]()
 
+func containsImgTag(s string) bool {
+	for i := 0; i < len(s); {
+		rel := strings.IndexByte(s[i:], '<')
+		if rel < 0 {
+			return false
+		}
+		at := i + rel
+		if at+4 <= len(s) && strings.EqualFold(s[at:at+4], "<img") {
+			return true
+		}
+		i = at + 1
+	}
+	return false
+}
+
 // Images are the images Markdown shows, in its order.
 func Images(markdown string) []textview.Image {
-	if !strings.Contains(markdown, "![") && !strings.Contains(strings.ToLower(markdown), "<img") {
+	if !strings.Contains(markdown, "![") && !containsImgTag(markdown) {
 		return nil
 	}
 	var out []textview.Image

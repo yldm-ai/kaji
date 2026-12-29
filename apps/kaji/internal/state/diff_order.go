@@ -4,7 +4,6 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"slices"
-	"sort"
 	"strconv"
 	"time"
 
@@ -223,7 +222,18 @@ func OrderedPaths(files []protocol.CheckoutDiffFile, order []string) []string {
 		add(p)
 	}
 	if hasGenerated {
-		sort.SliceStable(out, func(i, j int) bool { return !generated[out[i]] && generated[out[j]] })
+		reordered := make([]string, 0, len(out))
+		for _, p := range out {
+			if !generated[p] {
+				reordered = append(reordered, p)
+			}
+		}
+		for _, p := range out {
+			if generated[p] {
+				reordered = append(reordered, p)
+			}
+		}
+		out = reordered
 	}
 	return out
 }

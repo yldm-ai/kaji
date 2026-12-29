@@ -1428,3 +1428,63 @@ func TestPass7StateParity(t *testing.T) {
 		t.Fatalf("Control.MainWorkspaceRow(w2) = (%+v, %v)", row, ok)
 	}
 }
+
+func BenchmarkBuildDiffTree_500Files(b *testing.B) {
+	files := make([]protocol.CheckoutDiffFile, 500)
+	for i := range files {
+		files[i] = protocol.CheckoutDiffFile{
+			Path:      fmt.Sprintf("apps/kaji/internal/pkg%02d/sub%d/file_%03d.go", i%20, i%4, i),
+			Status:    "modified",
+			Additions: (i % 40) + 1,
+			Deletions: i % 15,
+			Generated: i%17 == 0,
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		tree := BuildDiffTree(files)
+		paths := DiffTreeFiles(tree)
+		if len(paths) != 500 {
+			b.Fatalf("paths = %d", len(paths))
+		}
+	}
+}
+
+func BenchmarkBuildWorkspaceScrubGrid_200WS(b *testing.B) {
+	_, workspaces, _ := makeBenchFleet(10, 200, 0)
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	for i := range workspaces {
+		workspaces[i].UpdatedAt = now.Add(-time.Duration(i*6) * time.Hour)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		g := BuildWorkspaceScrubGrid(workspaces, now, 6)
+		if len(g.Rows) == 0 {
+			b.Fatal("expected rows")
+		}
+	}
+}
+
+func BenchmarkMergeTimelineRows_2000Rows(b *testing.B) {
+	held := makeBenchTimeline("se-0", 100, 20)
+	lastSeq := held[len(held)-1].Sequence
+	page := make([]protocol.TimelineRow, 20)
+	for i := range page {
+		page[i] = protocol.TimelineRow{
+			SessionID: "se-0",
+			Epoch:     1,
+			Sequence:  lastSeq + int64(i+1),
+			Item:      protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "appended row"},
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		merged := mergeTimelineRows(held, page)
+		if len(merged) != len(held)+len(page) {
+			b.Fatalf("len = %d", len(merged))
+		}
+	}
+}
