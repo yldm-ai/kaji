@@ -61,49 +61,6 @@ func (b *answerBook) scan(output []byte, subs map[string]*Subscriber) {
 				break
 			}
 			i += esc
-			// Inline fast-skip for complete CSI and OSC sequences that can never be terminal questions
-			// (e.g. SGR color codes, cursor motion, OSC 0/2 titles, OSC 8 hyperlinks, OSC 633 shell markers).
-			if i+1 < n {
-				switch output[i+1] {
-				case '[':
-					j := i + 2
-					for j < n && output[j]-0x30 <= 0x0f {
-						j++
-					}
-					if j < n && output[j]-0x20 <= 0x0f {
-						j++
-						for j < n && output[j]-0x20 <= 0x0f {
-							j++
-						}
-					}
-					if j < n && output[j]-0x40 <= 0x3e {
-						switch output[j] {
-						case 'c', 'n', 'p', 't', 'S', 'u', 'q':
-						default:
-							i = j
-							continue
-						}
-					}
-				case ']':
-					p := i + 2
-					if p < n {
-						c0 := output[p]
-						if c0 != '1' && c0 != '4' && !(c0 == '2' && (p+1 >= n || output[p+1] == '1')) {
-							t := scanOSCBodyBytes(output, p+1)
-							if t < n {
-								if output[t] == ansi.BEL {
-									i = t
-									continue
-								}
-								if output[t] == ansi.ESC && t+1 < n && output[t+1] == '\\' {
-									i = t + 1
-									continue
-								}
-							}
-						}
-					}
-				}
-			}
 		}
 		if b.output == nil {
 			b.output = newAnswerParser()
