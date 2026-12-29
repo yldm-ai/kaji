@@ -61,6 +61,8 @@ func (e appRefusal) Error() string { return string(e) }
 
 // GitHubTokens issues tokens of the user's GitHub App, whose private key never leaves this computer.
 type GitHubTokens interface {
+	// Owners lists the accounts that the app is installed on.
+	Owners(ctx context.Context, app protocol.CloudGitHubApp) ([]string, error)
 	// FindAccess returns what the app may do in those of repos, named owner/repo, that belong to the installation of the first one with the app.
 	FindAccess(ctx context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubAccess, error)
 	IssueToken(ctx context.Context, app protocol.CloudGitHubApp, access GitHubAccess) (GitHubToken, error)
@@ -112,6 +114,23 @@ func (g GitHubApp) appClient(app protocol.CloudGitHubApp) (*github.Client, error
 	return g.client(signed)
 }
 
+func (g GitHubApp) Owners(ctx context.Context, app protocol.CloudGitHubApp) ([]string, error) {
+	client, err := g.appClient(app)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for at, err := range client.Apps.ListInstallationsIter(ctx, &github.ListOptions{PerPage: 100}) {
+		if err != nil {
+			return nil, err
+		}
+		if owner := at.GetAccount().GetLogin(); owner != "" && at.SuspendedAt == nil {
+			out = append(out, owner)
+		}
+	}
+	return out, nil
+}
+
 func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, repos []string) (GitHubAccess, error) {
 	client, err := g.appClient(app)
 	if err != nil {
@@ -143,11 +162,10 @@ func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, 
 	if len(candidates) == 0 {
 		return GitHubAccess{}, appRefusal(fmt.Sprintf("the GitHub App %d is not installed on %s", app.ID, strings.Join(repos, ", ")))
 	}
-	// Prefer an installation that can write, then one covering more requested
-	// repositories. The order remains the tie-breaker when both are equivalent.
+	// Prefer an installation that can write, and then the one of the repository that was asked for first. How many repositories an owner has here says nothing about which of them the work needs.
 	best := candidates[0]
 	for _, c := range candidates[1:] {
-		if betterInstallation(c.installation, len(c.repos), best.installation, len(best.repos)) {
+		if betterInstallation(c.installation, best.installation) {
 			best = c
 		}
 	}
@@ -166,7 +184,7 @@ func (g GitHubApp) FindAccess(ctx context.Context, app protocol.CloudGitHubApp, 
 	return out, nil
 }
 
-func betterInstallation(a *github.Installation, aRepos int, b *github.Installation, bRepos int) bool {
+func betterInstallation(a, b *github.Installation) bool {
 	aValid := a.GetPermissions().GetPullRequests() == "write" && a.GetPermissions().GetContents() != ""
 	bValid := b.GetPermissions().GetPullRequests() == "write" && b.GetPermissions().GetContents() != ""
 	if aValid != bValid {
@@ -174,10 +192,7 @@ func betterInstallation(a *github.Installation, aRepos int, b *github.Installati
 	}
 	aWrite := a.GetPermissions().GetContents() == "write"
 	bWrite := b.GetPermissions().GetContents() == "write"
-	if aWrite != bWrite {
-		return aWrite
-	}
-	return aRepos > bRepos
+	return aWrite && !bWrite
 }
 
 func (g GitHubApp) IssueToken(ctx context.Context, app protocol.CloudGitHubApp, access GitHubAccess) (GitHubToken, error) {
@@ -350,6 +365,24 @@ func tokenRepos(rec store.CloudNodeRecord) []string {
 		repos = append([]string{preferred}, slices.DeleteFunc(repos, func(repo string) bool { return strings.EqualFold(repo, preferred) })...)
 	}
 	return repos
+}
+
+// tokenFor has the node's token follow work for repo, which the node opens already, when the token is for another owner. The caller holds n.prepare.
+func (m *Manager) tokenFor(ctx context.Context, n *node, repo string) error {
+	rec := m.record(n)
+	if m.o.Pool().GitHubApp.ID == 0 || rec.Node.Phase != protocol.CloudNodeReady || !hasRepo(rec.DeployRepos, repo) || sameGitHubOwner(tokenRepos(rec)[0], repo) {
+		return nil
+	}
+	target, err := nodeTarget(m.dir(rec.Node.ID), rec.Node.Address)
+	if err != nil {
+		return err
+	}
+	if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.TokenRepository = repo }); err != nil {
+		return err
+	}
+	n.accessRetry = time.Time{}
+	m.equip(ctx, n, target)
+	return nil
 }
 
 func sameGitHubOwner(a, b string) bool {

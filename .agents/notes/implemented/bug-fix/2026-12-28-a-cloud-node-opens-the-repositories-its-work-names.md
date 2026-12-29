@@ -14,7 +14,7 @@ Sessions on cloud nodes could not clone a private repository, and `gh auth statu
 ## Decision
 
 - **The work decides.** Before a request with work goes to a cloud node, the daemon that owns the node reads the repositories out of its prompt and gives the node a deploy key and a new token for them. That daemon is the only way to the node, so it sees the work of placement, of sessions, of other computers and of apps.
-- **Only what is known.** An owner counts when the daemon has a project of theirs or `cloud_pool.projects` names one, and the GitHub account of its computer has to administer the repository. Other text with a slash in it is ignored without a word.
+- **Only what is known.** An owner counts when the daemon has a project of theirs or `cloud_pool.projects` names one, or when the GitHub App [is installed](2026-12-29-cloud-node-github-app-tokens-follow-the-requested-owner.md) on their account, and the GitHub account of its computer has to administer the repository. Other text with a slash in it is ignored without a word.
 - **Only from those who may start work here.** They can have an agent use this computer's GitHub account anyway. A device that may only read gives a node nothing. A routed session is judged by the rights in its hello.
 - **The text of an issue does not count.** Work can start from an issue, whose text becomes the prompt, and anybody may write one.
 - **A node cannot ask.** It has no request for more access, so an agent there stays with the repositories that its work named.

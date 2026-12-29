@@ -138,6 +138,12 @@ type Manager struct {
 	quotes map[string]quote
 	nodes  map[string]*node
 
+	// owners are the accounts that the app ownersOf was installed on at ownersAt.
+	ownersMu sync.Mutex
+	owners   []string
+	ownersOf protocol.CloudGitHubApp
+	ownersAt time.Time
+
 	// waiting is the work that asked for a node, with the last time it did. growWaits holds back the accounts in which the pool could not create one.
 	waiting   map[string]time.Time
 	growing   bool
