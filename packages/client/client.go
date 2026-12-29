@@ -587,8 +587,8 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 		msgType, data, err := transport.Read(readCtx)
 		live.setReading(false)
 		if err != nil {
-			if context.Cause(ctx) == errSilent {
-				err = errSilent
+			if context.Cause(ctx) == ErrSilent {
+				err = ErrSilent
 			}
 			errCh <- err
 			c.mu.Lock()

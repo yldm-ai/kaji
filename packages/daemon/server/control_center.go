@@ -1029,6 +1029,12 @@ func (c *controlCenter) reportOffline(h *controlHost) {
 	if c.closed || h.online || h.reportedOffline || c.hosts[h.id] != h {
 		return
 	}
+	// It is on and catches up. The link gives up on it after a while, and then it is reported.
+	if c.d.conn.links.Busy(h.id) {
+		grace, _ := c.config().OfflineGrace()
+		h.offline = time.AfterFunc(max(grace, time.Second), func() { c.reportOffline(h) })
+		return
+	}
 	h.offline, h.reportedOffline = nil, true
 	c.stateRev++
 	c.emitLocked(h, protocol.HookEvent{Type: protocol.HookHostOffline, Error: h.err})

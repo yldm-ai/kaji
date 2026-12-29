@@ -9,6 +9,7 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -681,5 +682,51 @@ func TestWorkForOneHost(t *testing.T) {
 	own := protocol.HostRules{NodeSelector: map[string]string{"host": "studio"}, Tolerations: []string{protocol.TolerateAll}}
 	if reason, detail := own.Mismatch(caps.Labels, caps.Taints); reason != "" {
 		t.Errorf("the user's own label is lost: %s, %s", reason, detail)
+	}
+}
+
+// A cloud machine out of CPU credits gets a third of its cores. Once its build ends it looks idle, but takes work only after a while.
+func TestAThrottledMachineTakesNoWorkUntilItRecovers(t *testing.T) {
+	c := &clock{t: time.Unix(1_800_000_000, 0)}
+	g := NewGauge()
+	g.now = c.now
+	r := Reading{Cores: 2, MemoryTotal: 8 << 30, CPUPercent: ptr(100.0), CPUStolen: ptr(70.0), MemoryPercent: ptr(30.0), DiskFree: ptr(uint64(100 << 30))}
+	load := func(d time.Duration) protocol.HostLoad {
+		var l protocol.HostLoad
+		for end := c.t.Add(d); c.t.Before(end); {
+			c.t = c.t.Add(3 * time.Second)
+			l = g.Load(r, protocol.PlacementConfig{})
+		}
+		return l
+	}
+	if l := load(time.Minute); l.Reason != protocol.PlacementCPU {
+		t.Fatalf("while it is throttled: %q", l.Reason)
+	}
+	r.CPUPercent, r.CPUStolen = ptr(2.0), ptr(0.0)
+	l := load(2 * time.Minute)
+	if l.Reason != protocol.PlacementNoSlot || !strings.Contains(protocol.PlacementReasonText(l.Reason, &l, anyWork), "held back 6") {
+		t.Fatalf("soon after: %q, %s", l.Reason, protocol.PlacementReasonText(l.Reason, &l, anyWork))
+	}
+	if l := load(30 * time.Minute); !l.Accepting || *l.Slots != 1 {
+		t.Fatalf("half an hour later: %q with %d slots", l.Reason, *l.Slots)
+	}
+	// A short theft of one reading changes nothing.
+	g = NewGauge()
+	g.now = c.now
+	load(time.Minute)
+	r.CPUStolen = ptr(50.0)
+	load(3 * time.Second)
+	r.CPUStolen = ptr(0.0)
+	if l := load(3 * time.Second); !l.Accepting {
+		t.Fatalf("after a short theft: %q", l.Reason)
+	}
+}
+
+func TestABusyHostDoesNotAnswer(t *testing.T) {
+	if got := reasonFor(Host{Busy: true}, nil, time.Now(), anyWork); got != protocol.PlacementNoAnswer {
+		t.Errorf("busy: %q", got)
+	}
+	if got := reasonFor(Host{}, nil, time.Now(), anyWork); got != protocol.PlacementOffline {
+		t.Errorf("away: %q", got)
 	}
 }

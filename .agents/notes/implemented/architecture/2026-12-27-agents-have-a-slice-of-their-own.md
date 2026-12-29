@@ -16,7 +16,7 @@ The builds also wrote their temporary files to `/tmp`, which is in memory on man
 
 - **One slice for all agents, one scope for each worker**: `ownSlice` in `packages/daemon/agentworker/slice_linux.go` asks the user's systemd for a transient scope `kaji-agent-….scope` in `kaji-agents.slice` and moves the worker there, before it gets its first turn. The process stays the same child of the daemon with the same PID and socket, so a later daemon joins it as before.
 - **A worker from before the update** is moved with everything it started when the new daemon attaches to it.
-- **Kaji sets no limit**. The administrator gives the slice one, with `systemctl --user set-property kaji-agents.slice MemoryHigh=12G MemoryMax=16G`, and systemd keeps it.
+- **Kaji sets no limit for the memory**, and [one for the CPU](../bug-fix/2026-12-29-a-busy-computer-stays-online.md). The administrator gives the slice one, with `systemctl --user set-property kaji-agents.slice MemoryHigh=12G MemoryMax=16G`, and systemd keeps it.
 - **The agent outlives its build**: the scope has `OOMPolicy=continue`, and so has the unit of `kaji daemon service install`.
 - **The reason is in the conversation**: `memory.events` of the scope counts what the kernel ended. A turn that fails after that number grew says so, also when the worker itself was ended.
 - **`TMPDIR=/var/tmp`** for a worker when it has no `TMPDIR`, `/tmp` is in memory and `/var/tmp` is not.
@@ -32,7 +32,7 @@ The builds also wrote their temporary files to `/tmp`, which is in memory on man
 ## Consequences
 
 - `systemd-cgls --user` and `systemd-cgtop` show what each agent uses.
-- `kaji-agents.slice` has the same CPU weight as all services of the user together, so the daemon gets its share while agents build.
+- The agents get less of the CPU than the daemon and never all of it, see [a busy computer stays online](../bug-fix/2026-12-29-a-busy-computer-stays-online.md).
 - A unit installed before this change has no `OOMPolicy=continue` until `kaji daemon service install` runs again.
 - The daemon module uses `github.com/coreos/go-systemd/v22`.
 

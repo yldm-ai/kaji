@@ -22,7 +22,8 @@ const (
 	slowestUplink = 8 * 1024
 )
 
-var errSilent = errors.New("the computer stopped answering")
+// ErrSilent is why a connection ended on which the daemon owed an answer and nothing came for too long.
+var ErrSilent = errors.New("the computer stopped answering")
 
 // liveness knows how long a connection has brought nothing while the daemon owes an answer. A write to a computer that went to sleep or off the network still succeeds, and a read only fails minutes later.
 type liveness struct {
@@ -128,7 +129,7 @@ func (l *liveness) end() {
 	drop := l.drop
 	l.mu.Unlock()
 	if drop != nil {
-		drop(errSilent)
+		drop(ErrSilent)
 	}
 }
 
@@ -189,7 +190,7 @@ func (c *Client) Probe(limit time.Duration) (answered <-chan struct{}) {
 			}
 			over, failed := h.live.probed(timestamp, limit)
 			if failed {
-				h.live.drop(errSilent)
+				h.live.drop(ErrSilent)
 			}
 			if over {
 				return
@@ -234,7 +235,7 @@ func (c *Client) watchSilence(ctx context.Context, transport relay.Transport, li
 			continue
 		}
 		if live.silent(c.silenceLimit) {
-			drop(errSilent)
+			drop(ErrSilent)
 			return
 		}
 	}
