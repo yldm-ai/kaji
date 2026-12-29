@@ -3220,6 +3220,8 @@ const (
 	textArenaCheckRunning
 	textArenaCheckPassed
 	textArenaCheckFailed
+	textArenaCheckTimedOut
+	textArenaCheckNotStarted
 	textArenaCheckAgain
 	textWorkspaceEnvSaved
 	textBrowserDesignMode
@@ -7856,6 +7858,8 @@ var keyOfText = [numTexts]string{
 	"arenaCheckRunning",
 	"arenaCheckPassed",
 	"arenaCheckFailed",
+	"arenaCheckTimedOut",
+	"arenaCheckNotStarted",
 	"arenaCheckAgain",
 	"workspaceEnvSaved",
 	"browserDesignMode",
@@ -12490,6 +12494,8 @@ A command that must pass, such as make test
 Checking
 Check passed
 Check failed
+Check timed out
+Check did not start
 Check again
 Saved workspace environment
 Design Mode
@@ -17124,6 +17130,8 @@ CLI で作成されたものを隠す
 チェック中
 チェック成功
 チェック失敗
+チェックがタイムアウト
+チェックを開始できず
 もう一度チェック
 ワークスペースの環境変数を保存しました
 デザインモード
@@ -21758,6 +21766,8 @@ GitHub 项目
 检查中
 检查通过
 检查未通过
+检查超时
+检查未能启动
 重新检查
 已保存工作区环境变量
 设计模式
@@ -50110,6 +50120,20 @@ func ArenaCheckFailed(cx *core.Scope) string { return textFor(cx, textArenaCheck
 
 // ArenaCheckFailed is the package's ArenaCheckFailed in the language of msgs.
 func (msgs Messages) ArenaCheckFailed() string { return msgs.text(textArenaCheckFailed) }
+
+// ArenaCheckTimedOut says "Check timed out"
+// in the language the app shows under cx.
+func ArenaCheckTimedOut(cx *core.Scope) string { return textFor(cx, textArenaCheckTimedOut) }
+
+// ArenaCheckTimedOut is the package's ArenaCheckTimedOut in the language of msgs.
+func (msgs Messages) ArenaCheckTimedOut() string { return msgs.text(textArenaCheckTimedOut) }
+
+// ArenaCheckNotStarted says "Check did not start"
+// in the language the app shows under cx.
+func ArenaCheckNotStarted(cx *core.Scope) string { return textFor(cx, textArenaCheckNotStarted) }
+
+// ArenaCheckNotStarted is the package's ArenaCheckNotStarted in the language of msgs.
+func (msgs Messages) ArenaCheckNotStarted() string { return msgs.text(textArenaCheckNotStarted) }
 
 // ArenaCheckAgain says "Check again"
 // in the language the app shows under cx.

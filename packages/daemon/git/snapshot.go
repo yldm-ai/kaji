@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
@@ -372,4 +373,32 @@ func ArchiveCheckpoint(ctx context.Context, cwd, commit, tree, dest string) erro
 	}
 	_, err = runGit(ctx, cwd, "archive", "--format=zip", "--output="+dest, commit)
 	return err
+}
+
+// WorkSince counts the commits of branch that base does not have, and the files of the worktree cwd that are changed but not committed. An untracked link, such as a shared directory of the main checkout, is no work.
+func WorkSince(ctx context.Context, cwd, base, branch string) (commits, files int, err error) {
+	out, err := runGit(ctx, cwd, "rev-list", "--count", base+"..refs/heads/"+branch)
+	if err != nil {
+		return 0, 0, err
+	}
+	if commits, err = strconv.Atoi(strings.TrimSpace(out)); err != nil {
+		return 0, 0, err
+	}
+	// Without renames each entry is one path.
+	out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain", "--no-renames", "--untracked-files=all", "-z")
+	if err != nil {
+		return 0, 0, err
+	}
+	for entry := range strings.SplitSeq(out, "\x00") {
+		if entry == "" {
+			continue
+		}
+		if rel, untracked := strings.CutPrefix(entry, "?? "); untracked {
+			if info, err := os.Lstat(filepath.Join(cwd, rel)); err == nil && info.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+		}
+		files++
+	}
+	return commits, files, nil
 }

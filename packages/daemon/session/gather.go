@@ -4,6 +4,7 @@ package session
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -113,7 +115,7 @@ func (m *Manager) joinFinishGroup(callerID string, sessionIDs []string) (groupID
 // endSubscription reports that a child is done and ends the subscription. turnID is the turn that ended, which needs no message when the child reported it itself. The report of a gathered child waits for the others of its group, except that an error is also told at once.
 func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.SessionSnapshot, n finishNotice, turnID string) {
 	if n.work == "" && sub.Branch != "" {
-		n.work = fmt.Sprintf("Its work is on branch %s of your repository.", sub.Branch)
+		n.work = m.workHere(sub, child.Cwd)
 	}
 	if n.work != "" && sub.Earlier != "" {
 		n.work += " "
@@ -157,6 +159,30 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.S
 		m.deliverNotice(cur, child, n)
 	}
 	m.sendGathered(cur.GroupID, n.wait)
+}
+
+// workHere says what a swarm worker on this computer left in its worktree cwd. Without an answer from Git it only names the branch.
+func (m *Manager) workHere(sub store.FinishSubscription, cwd string) string {
+	there := fmt.Sprintf("Its work is on branch %s of your repository.", sub.Branch)
+	m.orch.mu.Lock()
+	base := m.orch.swarms[sub.GroupID].BaseSHA
+	m.orch.mu.Unlock()
+	if base == "" || cwd == "" {
+		return there
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), workHereTimeout)
+	defer cancel()
+	commits, files, err := git.WorkSince(ctx, cwd, base, sub.Branch)
+	if err != nil {
+		return there
+	}
+	if commits == 0 {
+		there = fmt.Sprintf("It made no commits on branch %s of your repository.", sub.Branch)
+	}
+	if files > 0 {
+		there += fmt.Sprintf(" It left %d uncommitted files in its worktree %s.", files, cwd)
+	}
+	return there
 }
 
 // deliverGathered sends the caller the reports of a group and ends its subscriptions, once every child of it is done.
@@ -241,7 +267,7 @@ func shareOfReports(report string, n int) string {
 	count := 0
 	for i := range report {
 		if count == limit {
-			return report[:i] + "\n[shortened; use get_session_activity for the full response]"
+			return report[:i] + "\n[shortened; use get_session_status for the full response]"
 		}
 		count++
 	}

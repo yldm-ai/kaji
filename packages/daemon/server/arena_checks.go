@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -183,7 +184,7 @@ func (c *arenaChecks) start(workspaceID string) {
 			return
 		}
 		started := time.Now()
-		code, output := schedule.RunCheck(ctx, ws.ArenaCheck.Command, ws.Cwd, c.d.workspaceProcessEnv(ws.ID, ws.Cwd), arenaCheckTimeout, arenaCheckOutput)
+		code, output, unfinished := schedule.RunCheck(ctx, ws.ArenaCheck.Command, ws.Cwd, c.d.workspaceProcessEnv(ws.ID, ws.Cwd), arenaCheckTimeout, arenaCheckOutput)
 		// The command has the workspace's secrets, and its output goes to every client.
 		output = c.d.secretRedactor(ws.ID).Redact(output)
 		if ctx.Err() != nil {
@@ -191,7 +192,7 @@ func (c *arenaChecks) start(workspaceID string) {
 		}
 		now := time.Now().UTC()
 		c.set(workspaceID, seq, func(check *protocol.ArenaCheck) {
-			*check = protocol.ArenaCheck{Command: ws.ArenaCheck.Command, Status: protocol.ArenaCheckPassed, ExitCode: code, Output: strings.TrimSpace(output), DurationMs: now.Sub(started).Milliseconds(), FinishedAt: &now}
+			*check = protocol.ArenaCheck{Command: ws.ArenaCheck.Command, Status: protocol.ArenaCheckPassed, ExitCode: code, Unfinished: unfinished, Output: strings.TrimSpace(output), DurationMs: now.Sub(started).Milliseconds(), FinishedAt: &now}
 			if code != 0 {
 				check.Status = protocol.ArenaCheckFailed
 			}
@@ -240,10 +241,12 @@ func (d *Daemon) recordArena(winner protocol.Workspace) error {
 		return err
 	}
 	kept := map[string]bool{winner.ID: true}
+	checks := map[string]string{}
 	for _, r := range results {
 		if r.GroupID == winner.ArenaGroupID {
 			for _, e := range r.Entries {
 				kept[e.WorkspaceID] = kept[e.WorkspaceID] || e.Kept
+				checks[e.WorkspaceID] = e.Check
 			}
 		}
 	}
@@ -266,9 +269,8 @@ func (d *Daemon) recordArena(winner protocol.Workspace) error {
 			continue
 		}
 		entry := protocol.ArenaEntry{WorkspaceID: ws.ID, Provider: first.Provider, Model: first.Model, Kept: kept[ws.ID]}
-		if ws.ArenaCheck != nil {
-			entry.Check = ws.ArenaCheck.Status
-		}
+		// An entry that was archived since then lost its outcome, so the one noted before stays.
+		entry.Check = cmp.Or(ws.ArenaCheck.Outcome(), checks[ws.ID])
 		out.Entries = append(out.Entries, entry)
 	}
 	return d.store.SaveArenaResult(out)
