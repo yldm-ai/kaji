@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,8 @@ import (
 
 func newControlSessionsCmd() *cobra.Command {
 	var req protocol.ControlSessionsRequest
+	// Archived sessions are not asked for here.
+	states := slices.DeleteFunc(slices.Clone(sessionStates), func(s string) bool { return s == protocol.HookStateArchived })
 	cmd := &cobra.Command{
 		Use:   "sessions [session-id]...",
 		Short: "Show how the work of every session goes and what it needs",
@@ -24,6 +27,11 @@ func newControlSessionsCmd() *cobra.Command {
 			"A session is stuck when it has waited for an answer for control_center.needs_input_after, or when it is unfinished and has shown no progress for control_center.no_progress_after. With --json everything is printed; without it, name sessions to see all of their details.",
 		Example: "  kaji control sessions\n  kaji control sessions --stuck --json\n  kaji control sessions se-1a2b3c4d",
 		RunE: func(_ *cobra.Command, args []string) error {
+			for _, state := range req.States {
+				if !slices.Contains(states, state) {
+					return fmt.Errorf("--state must be one of %s", strings.Join(states, ", "))
+				}
+			}
 			req.SessionIDs = args
 			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.ControlSessions(ctx, req)
@@ -58,7 +66,7 @@ func newControlSessionsCmd() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&req.Host, "from", "", "Only the sessions of this host, by name or ID")
-	f.StringSliceVar(&req.States, "state", nil, "Only sessions in these states: running, needs_input, waiting, waiting_reset, failed, done, closed")
+	f.StringSliceVar(&req.States, "state", nil, "Only sessions in these states: "+strings.Join(states, ", "))
 	f.BoolVar(&req.Stuck, "stuck", false, "Only sessions that are stuck")
 	f.BoolVar(&req.NeedsInput, "needs-input", false, "Only sessions that need something from a person")
 	return cmd

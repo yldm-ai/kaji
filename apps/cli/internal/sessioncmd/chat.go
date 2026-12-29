@@ -119,7 +119,7 @@ type chat struct {
 	styles        chatStyles
 	markdown      *chatMarkdown
 
-	unsure   chatMessage // the last message that failed
+	unsure   map[string]string // the ID of each message that failed, by its text: the host may or may not have got it
 	notice   string
 	stopAt   time.Time // of the first Esc
 	ticking  bool
@@ -142,7 +142,7 @@ func newChat(conn chatConn, session protocol.SessionSnapshot, history []protocol
 	in.DynamicHeight, in.MinHeight, in.MaxHeight, in.MaxContentHeight = true, 1, 8, 100_000
 	in.CharLimit = 0
 	in.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("shift+enter", "alt+enter", "ctrl+j"))
-	c := &chat{conn: conn, session: session, history: history, input: in, shown: map[int64]string{}, settled: map[string]bool{}, dark: true, profile: colorprofile.TrueColor, now: time.Now, retry: newChatRetry()}
+	c := &chat{conn: conn, session: session, history: history, input: in, shown: map[int64]string{}, settled: map[string]bool{}, unsure: map[string]string{}, dark: true, profile: colorprofile.TrueColor, now: time.Now, retry: newChatRetry()}
 	c.input.Focus()
 	c.restyle()
 	return c
@@ -445,9 +445,12 @@ func (c *chat) send() tea.Cmd {
 		_, err := c.conn.SendMessage(ctx, req)
 		return err
 	}, func() {
-		c.unsure = chatMessage{req.ClientMessageID, text}
+		c.unsure[text] = req.ClientMessageID
 		if c.input.Value() == "" {
 			c.input.SetValue(text)
+		} else {
+			// The next message is being written already, so this one stays where it can be copied from.
+			c.print(c.styles.dim.Render("Not sent: " + chatText(text)))
 		}
 	})
 }

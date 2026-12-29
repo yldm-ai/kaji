@@ -16,6 +16,9 @@ import (
 // scriptedReply answers a request by what it asks for.
 type scriptedReply func(req json.RawMessage) (any, error)
 
+// noReply ends the connection without an answer, as a daemon that crashed while it worked on the request does.
+type noReply struct{}
+
 // startScriptedDaemon answers each request type with a fixed reply or a scriptedReply, as often as it is asked, and drops the connection right after it answered the request named last, as a daemon that crashed does.
 func startScriptedDaemon(t *testing.T, last string, replies map[string]any) string {
 	t.Helper()
@@ -49,7 +52,7 @@ func startScriptedDaemon(t *testing.T, last string, replies map[string]any) stri
 			}
 			switch env.Type {
 			case protocol.EnvelopeHello:
-				send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ServerID: "srv", ProtocolVersion: protocol.ProtocolVersion, Features: protocol.ServerFeatures{Loops: true}})
+				send(protocol.EnvelopeStatus, protocol.ServerInfoPayload{Status: "server_info", ServerID: "srv", ProtocolVersion: protocol.ProtocolVersion, Features: protocol.ServerFeatures{ControlCenter: true, Loops: true, SwarmStatus: true, SwarmMessages: true}})
 			case protocol.EnvelopeSession:
 				var req protocol.SessionMessage
 				if err := json.Unmarshal(env.Payload, &req); err != nil {
@@ -58,6 +61,9 @@ func startScriptedDaemon(t *testing.T, last string, replies map[string]any) stri
 				}
 				res := protocol.SessionMessage{Type: strings.TrimSuffix(req.Type, "request") + "response", RequestID: req.RequestID}
 				reply, ok := replies[req.Type]
+				if _, gone := reply.(noReply); gone {
+					return
+				}
 				var err error
 				if answer, isFunc := reply.(scriptedReply); isFunc {
 					reply, err = answer(req.Data)

@@ -166,7 +166,7 @@ func newSessionSubagentsCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				var children []protocol.SessionSnapshot
+				children := []protocol.SessionSnapshot{}
 				for _, child := range sessions {
 					if child.ParentSessionID == a.ID {
 						children = append(children, child)

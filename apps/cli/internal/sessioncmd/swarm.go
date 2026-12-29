@@ -78,6 +78,9 @@ func newSwarmTellCmd() *cobra.Command {
 						}
 					}
 				})
+				if len(res.Missed) > 0 {
+					return fmt.Errorf("not everyone got the message: %s", strings.Join(res.Missed, "; "))
+				}
 				return nil
 			})
 		},
