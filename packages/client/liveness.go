@@ -35,6 +35,8 @@ type liveness struct {
 	watching atomic.Bool
 
 	mu sync.Mutex
+	// lastTS is the last ping/probe timestamp issued on this connection, kept strictly increasing across clock steps.
+	lastTS int64
 	// acked counts the bytes that an answered ping proves received.
 	acked int64
 	// ping is the timestamp of the oldest unanswered ping, 0 when there is none, and pingEnd what was sent ahead of it.
@@ -55,6 +57,21 @@ func (l *liveness) wrote(n int) {
 	l.sent.Add(int64(n))
 }
 
+// nextTimestamp returns a strictly increasing non-zero ping timestamp, immune to backward wall-clock jumps or same-millisecond collisions between pingLoop and Probe.
+func (l *liveness) nextTimestamp() int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ts := time.Now().UnixMilli()
+	if ts <= l.lastTS {
+		ts = l.lastTS + 1
+	}
+	if ts < 1 {
+		ts = 1
+	}
+	l.lastTS = ts
+	return ts
+}
+
 // pinged records a ping about to be written. A later one does not restart the wait for the first.
 func (l *liveness) pinged(timestamp int64) {
 	l.mu.Lock()
@@ -65,16 +82,26 @@ func (l *liveness) pinged(timestamp int64) {
 	}
 }
 
+// pingSent refreshes the silence timer once the ping frame has been written, so local write queuing does not consume the daemon's silenceLimit.
+func (l *liveness) pingSent(timestamp int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.ping == timestamp {
+		l.since = time.Now()
+	}
+}
+
 func (l *liveness) answered(timestamp int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if timestamp == l.ping {
+	if l.ping != 0 && (timestamp == 0 || timestamp >= l.ping) {
 		l.ping, l.acked = 0, l.pingEnd
 	}
 	if l.probe != 0 && timestamp >= l.probe {
 		l.probe = 0
 		close(l.probeDone)
 	}
+	l.since = time.Now()
 	l.watching.Store(l.ping != 0 || l.probe != 0)
 }
 
@@ -185,7 +212,7 @@ func (c *Client) Probe(limit time.Duration) (answered <-chan struct{}) {
 	if h == nil {
 		return nil
 	}
-	timestamp := time.Now().UnixMilli()
+	timestamp := h.live.nextTimestamp()
 	if answered = h.live.startProbe(timestamp); answered == nil {
 		return nil
 	}
@@ -246,8 +273,10 @@ func (c *Client) watchSilence(ctx context.Context, transport relay.Transport, li
 		if h := c.activeTransport.Load(); h == nil || h.live != live || c.lostAtomic.Load() {
 			return
 		}
-		// The process was suspended, and answers may be waiting in the socket.
-		if time.Since(wait) > 2*every {
+		// The process or machine was suspended (monotonic pauses on macOS sleep while wall clock jumps), and answers may be waiting in the socket.
+		now := time.Now()
+		wall := now.Round(0).Sub(wait.Round(0))
+		if now.Sub(wait) > 2*every || wall > 2*every || wall < -every {
 			live.heard()
 			continue
 		}

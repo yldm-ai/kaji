@@ -1,9 +1,11 @@
 package sshtunnel
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestArgsMatchPaseoSSHTransport(t *testing.T) {
@@ -94,5 +96,26 @@ func TestPinnedTargetRejectsPathsSSHWouldInterpret(t *testing.T) {
 	}
 	if _, err := ParseURI("ssh://box?identityFile=/tmp/key"); err == nil {
 		t.Error("an identity without pinned host keys was accepted")
+	}
+}
+
+func TestConnectSecondsHonorsContextDeadline(t *testing.T) {
+	if got := connectSeconds(context.Background()); got != 10 {
+		t.Fatalf("default connectSeconds = %d, want 10", got)
+	}
+	ctx30, cancel30 := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel30()
+	if n30 := connectSeconds(ctx30); n30 < 25 || n30 > 30 {
+		t.Fatalf("30s context connectSeconds = %d, want 25..30 (not clamped to 10)", n30)
+	}
+	ctxLong, cancelLong := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancelLong()
+	if got := connectSeconds(ctxLong); got != 60 {
+		t.Fatalf("5m context connectSeconds = %d, want cap 60", got)
+	}
+	ctxShort, cancelShort := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancelShort()
+	if got := connectSeconds(ctxShort); got != 1 {
+		t.Fatalf("500ms context connectSeconds = %d, want 1", got)
 	}
 }

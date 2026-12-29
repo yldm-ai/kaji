@@ -4,13 +4,23 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
@@ -53,15 +63,236 @@ func TestABusyHostIsNotAway(t *testing.T) {
 
 func TestSSHThatIsNotGreetedRanOutOfTime(t *testing.T) {
 	for detail, want := range map[string]bool{
-		"Connection timed out during banner exchange":            true,
-		"ssh: connect to host box port 22: Connection refused":   false,
-		"ssh: Could not resolve hostname box: Name not known":    false,
-		"ssh: connect to host box port 22: Connection timed out": true,
+		"Connection timed out during banner exchange":                  true,
+		"banner exchange: Connection to 10.0.0.2 port 22: Broken pipe": true,
+		"kex_exchange_identification: read: Connection reset by peer":  true,
+		"ssh: connect to host box port 22: Connection refused":         false,
+		"ssh: Could not resolve hostname box: Name not known":          false,
+		"ssh: connect to host box port 22: Connection timed out":       true,
+		"ssh: connect to host box port 22: Operation timed out":        true,
 	} {
 		err := fmt.Errorf("dial: %w", &sshtunnel.BootstrapError{Code: sshtunnel.ErrUnreachable, Detail: detail})
 		if ranOutOfTime(err) != want {
 			t.Errorf("%s: want %v", detail, want)
 		}
+	}
+	if ranOutOfTime(&sshtunnel.BootstrapError{Code: sshtunnel.ErrDaemonNotRunning, Detail: "timed out"}) {
+		t.Error("ErrDaemonNotRunning must not count as ranOutOfTime")
+	}
+	if !ranOutOfTime(fmt.Errorf("read: %w", os.ErrDeadlineExceeded)) {
+		t.Error("os.ErrDeadlineExceeded must count as ranOutOfTime")
+	}
+	if !ranOutOfTime(timeoutNetErr{timeout: true}) {
+		t.Error("net.Error timeout must count as ranOutOfTime")
+	}
+	if ranOutOfTime(timeoutNetErr{timeout: false}) {
+		t.Error("non-timeout net.Error must not count as ranOutOfTime")
+	}
+}
+
+type timeoutNetErr struct{ timeout bool }
+
+func (e timeoutNetErr) Error() string   { return "net err" }
+func (e timeoutNetErr) Timeout() bool   { return e.timeout }
+func (e timeoutNetErr) Temporary() bool { return false }
+
+func TestTransientDropReconnectsWithoutFlashingOffline(t *testing.T) {
+	var dropFirst atomic.Bool
+	dropFirst.Store(true)
+	var mu sync.Mutex
+	var activeConn *websocket.Conn
+	connected := make(chan int, 8)
+	var count atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		n := int(count.Add(1))
+		mu.Lock()
+		activeConn = conn
+		mu.Unlock()
+		for {
+			_, data, err := conn.Read(r.Context())
+			if err != nil {
+				return
+			}
+			var env protocol.Envelope
+			_ = json.Unmarshal(data, &env)
+			switch env.Type {
+			case protocol.EnvelopeHello:
+				info, _ := json.Marshal(protocol.ServerInfoPayload{
+					Status:          "server_info",
+					ServerID:        "remote-mac",
+					Version:         "1.2.3",
+					ProtocolVersion: protocol.ProtocolVersion,
+				})
+				b, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeStatus, Payload: info})
+				_ = conn.Write(r.Context(), websocket.MessageText, b)
+				connected <- n
+			case protocol.EnvelopePing:
+				b, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopePong, Timestamp: env.Timestamp})
+				_ = conn.Write(r.Context(), websocket.MessageText, b)
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
+	h, err := st.SaveConnectedHost(protocol.ConnectedHost{ID: "mac", Name: "macbook", URL: wsURL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var statusMu sync.Mutex
+	var seenStatuses []string
+	var m *LinkManager
+	m = NewLinkManager(st, "local", func() {
+		if m == nil {
+			return
+		}
+		s := m.hostStatus(h)
+		statusMu.Lock()
+		seenStatuses = append(seenStatuses, s)
+		statusMu.Unlock()
+	})
+	t.Cleanup(m.Close)
+	m.Sync()
+
+	select {
+	case <-connected:
+	case <-time.After(10 * time.Second):
+		t.Fatal("initial connection did not complete")
+	}
+	for deadline := time.Now().Add(5 * time.Second); m.hostStatus(h) != LinkOnline; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("status = %q, want %q", m.hostStatus(h), LinkOnline)
+		}
+	}
+
+	// Clear history after initial online, then sever the socket once while the daemon stays up.
+	statusMu.Lock()
+	seenStatuses = nil
+	statusMu.Unlock()
+	mu.Lock()
+	first := activeConn
+	mu.Unlock()
+	if dropFirst.Swap(false) && first != nil {
+		_ = first.CloseNow()
+	}
+
+	select {
+	case n := <-connected:
+		if n < 2 {
+			t.Fatalf("expected reconnect, got connection #%d", n)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("transient drop did not reconnect promptly")
+	}
+	for deadline := time.Now().Add(5 * time.Second); m.hostStatus(h) != LinkOnline; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("status after reconnect = %q, want %q", m.hostStatus(h), LinkOnline)
+		}
+	}
+	statusMu.Lock()
+	got := append([]string(nil), seenStatuses...)
+	statusMu.Unlock()
+	for _, s := range got {
+		if s == LinkOffline {
+			t.Fatalf("transient drop flashed %q (history: %v)", LinkOffline, got)
+		}
+	}
+}
+
+func TestReportedOnlineIncludesBusyAndReconnecting(t *testing.T) {
+	m := &LinkManager{links: map[string]*hostLink{
+		"a": {status: LinkOnline, cli: client.New(client.Options{}, client.EventHandlers{}), serverID: "srv-online", version: "1.0.0"},
+		"b": {status: LinkBusy, serverID: "srv-busy", version: ""},
+		"c": {status: LinkConnecting, reconnecting: true, serverID: "srv-reconnecting", version: "1.0.0"},
+		"d": {status: LinkConnecting, reconnecting: false, serverID: "srv-initial"},
+		"e": {status: LinkOffline, serverID: "srv-offline", version: "1.0.0"},
+		"f": {status: LinkError, serverID: "srv-error", version: "1.0.0"},
+	}}
+	got := m.reportedOnline()
+	for _, id := range []string{"srv-online", "srv-busy", "srv-reconnecting"} {
+		if _, ok := got[id]; !ok {
+			t.Errorf("%s missing from reportedOnline: %+v", id, got)
+		}
+	}
+	for _, id := range []string{"srv-initial", "srv-offline", "srv-error"} {
+		if _, ok := got[id]; ok {
+			t.Errorf("%s unexpectedly present in reportedOnline: %+v", id, got)
+		}
+	}
+}
+
+func TestProbeMarksTimedOutReachableHostBusy(t *testing.T) {
+	// A listener that accepts TCP connections but never writes an HTTP response simulates a busy daemon.
+	silentLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var accepted []net.Conn
+	go func() {
+		for {
+			c, err := silentLn.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			accepted = append(accepted, c)
+			mu.Unlock()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = silentLn.Close()
+		mu.Lock()
+		for _, c := range accepted {
+			_ = c.Close()
+		}
+		mu.Unlock()
+	})
+	closedLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedAddr := closedLn.Addr().String()
+	_ = closedLn.Close()
+
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	m := NewManager(st)
+	m.httpCli = &http.Client{Timeout: 250 * time.Millisecond}
+	if _, err := m.AddHost(protocol.ConnectedHost{ID: "busy", Name: "busy-mac", URL: "ws://" + silentLn.Addr().String() + "/ws"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.AddHost(protocol.ConnectedHost{ID: "down", Name: "down-mac", URL: "ws://" + closedAddr + "/ws"}); err != nil {
+		t.Fatal(err)
+	}
+	probed, err := m.ProbeHosts(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]protocol.ConnectedHost{}
+	for _, h := range probed {
+		byID[h.ID] = h
+	}
+	if h := byID["busy"]; h.Status != LinkBusy || h.Error != busyMessage {
+		t.Fatalf("busy host probed as %q (%q), want %q (%q)", h.Status, h.Error, LinkBusy, busyMessage)
+	}
+	if h := byID["down"]; h.Status != LinkOffline {
+		t.Fatalf("down host probed as %q, want %q", h.Status, LinkOffline)
 	}
 }
 

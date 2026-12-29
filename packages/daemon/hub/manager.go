@@ -268,7 +268,14 @@ func (m *Manager) probeOneHost(ctx context.Context, h *protocol.ConnectedHost) {
 	}
 	resp, err := httpCli.Do(req)
 	if err != nil {
-		m.saveProbe(h, func(h *protocol.ConnectedHost) { h.Status = "offline" })
+		status, errMsg := LinkOffline, ""
+		if ranOutOfTime(err) && takesConnections(ctx, h.URL) {
+			status, errMsg = LinkBusy, busyMessage
+		}
+		m.saveProbe(h, func(h *protocol.ConnectedHost) {
+			h.Status = status
+			h.Error = errMsg
+		})
 		return
 	}
 	var info struct {

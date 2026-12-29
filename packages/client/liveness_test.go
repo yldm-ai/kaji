@@ -312,3 +312,94 @@ func TestSilenceAllowsForWhatIsSentAhead(t *testing.T) {
 		t.Error("the time spent on a frame counts as silence")
 	}
 }
+
+func TestNextTimestampMonotonicAcrossClockSteps(t *testing.T) {
+	l := &liveness{}
+	first := l.nextTimestamp()
+	if first < 1 {
+		t.Fatalf("first timestamp = %d, want >= 1", first)
+	}
+	second := l.nextTimestamp()
+	if second <= first {
+		t.Fatalf("second timestamp %d did not advance past %d", second, first)
+	}
+	// Simulate wall clock stepping backward relative to the last issued timestamp.
+	l.mu.Lock()
+	l.lastTS = time.Now().Add(time.Hour).UnixMilli()
+	ahead := l.lastTS
+	l.mu.Unlock()
+	if next := l.nextTimestamp(); next != ahead+1 {
+		t.Fatalf("nextTimestamp after backward clock step = %d, want %d", next, ahead+1)
+	}
+}
+
+func TestAnsweredClearsPingOnNewerOrZeroPong(t *testing.T) {
+	l := &liveness{drop: func(error) {}}
+	l.setReading(true)
+	l.wrote(4096)
+	l.pinged(100)
+	// An older pong must not clear a newer unanswered ping.
+	l.answered(99)
+	l.mu.Lock()
+	stillPending := l.ping
+	l.mu.Unlock()
+	if stillPending != 100 {
+		t.Fatalf("older pong cleared ping: got %d, want 100", stillPending)
+	}
+	// A newer pong (such as from a concurrent Probe or subsequent ping) proves the server is alive and clears the earlier ping.
+	l.answered(101)
+	l.mu.Lock()
+	ping, acked := l.ping, l.acked
+	l.mu.Unlock()
+	if ping != 0 || acked != 4096 {
+		t.Fatalf("newer pong: ping=%d acked=%d, want 0, 4096", ping, acked)
+	}
+
+	// A zero-timestamp pong still clears periodic ping, but must not satisfy an active Probe.
+	l.pinged(200)
+	done := l.startProbe(300)
+	if done == nil {
+		t.Fatal("startProbe returned nil")
+	}
+	l.answered(0)
+	l.mu.Lock()
+	ping, probe := l.ping, l.probe
+	l.mu.Unlock()
+	if ping != 0 {
+		t.Fatalf("zero-timestamp pong did not clear ping: %d", ping)
+	}
+	if probe != 300 {
+		t.Fatalf("zero-timestamp pong cleared probe: %d", probe)
+	}
+	l.answered(299)
+	select {
+	case <-done:
+		t.Fatal("older pong closed probe")
+	default:
+	}
+	l.answered(300)
+	select {
+	case <-done:
+	default:
+		t.Fatal("matching pong did not close probe")
+	}
+}
+
+func TestPingSentRefreshesSilenceAfterWriteQueueDelay(t *testing.T) {
+	l := &liveness{}
+	l.setReading(true)
+	l.pinged(10)
+	l.mu.Lock()
+	l.since = time.Now().Add(-silenceLimit - time.Second)
+	l.mu.Unlock()
+	// Wrong timestamp must not reset the wait.
+	l.pingSent(9)
+	if !l.silent(silenceLimit) {
+		t.Fatal("pingSent with non-matching timestamp reset silence")
+	}
+	// Completing the write of ping 10 restarts the wait from when the frame actually went out.
+	l.pingSent(10)
+	if l.silent(silenceLimit) {
+		t.Fatal("silent immediately after pingSent refreshed timer")
+	}
+}

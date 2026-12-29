@@ -1032,8 +1032,8 @@ func (c *controlCenter) reportOffline(h *controlHost) {
 	if c.closed || h.online || h.reportedOffline || c.hosts[h.id] != h {
 		return
 	}
-	// It is on and catches up. The link gives up on it after a while, and then it is reported.
-	if c.d.conn.links.Busy(h.id) {
+	// It is on and catches up or reconnecting after a drop. The link gives up on it after a while, and then it is reported.
+	if c.d.conn.links.Busy(h.id) || c.d.conn.links.Reconnecting(h.id) {
 		grace, _ := c.config().OfflineGrace()
 		h.offline = time.AfterFunc(max(grace, time.Second), func() { c.reportOffline(h) })
 		return
