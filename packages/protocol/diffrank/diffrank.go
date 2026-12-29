@@ -7,7 +7,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -78,22 +77,35 @@ func containsFoldASCII(s, lower string) bool {
 	return false
 }
 
+// splitDirBaseIdx returns the index of the last path separator before the trimmed end
+// (-1 if none) and the trimmed end length without trailing slashes.
+func splitDirBaseIdx(p string) (slash, end int32) {
+	e := len(p)
+	for e > 0 && (p[e-1] == '/' || p[e-1] == '\\') {
+		e--
+	}
+	if e == 0 {
+		return -1, 0
+	}
+	for i := e - 1; i >= 0; i-- {
+		if p[i] == '/' || p[i] == '\\' {
+			return int32(i), int32(e)
+		}
+	}
+	return -1, int32(e)
+}
+
 // splitDirBase splits p into its directory portion (without trailing slash, "" if none) and base name,
 // handling both '/' and '\\' separators without allocating.
 func splitDirBase(p string) (dir, base string) {
-	end := len(p)
-	for end > 0 && (p[end-1] == '/' || p[end-1] == '\\') {
-		end--
-	}
+	slash, end := splitDirBaseIdx(p)
 	if end == 0 {
 		return "", ""
 	}
-	for i := end - 1; i >= 0; i-- {
-		if p[i] == '/' || p[i] == '\\' {
-			return p[:i], p[i+1 : end]
-		}
+	if slash < 0 {
+		return "", p[:end]
 	}
-	return "", p[:end]
+	return p[:slash], p[slash+1 : end]
 }
 
 // pathExt returns the extension of base (including leading '.'), or "".
@@ -211,32 +223,29 @@ func scanDirFlags(dir string) uint8 {
 	return flags
 }
 
-// testSubjectBuf writes the source base name for test file base into buf (when it fits)
-// and returns a string view for immediate map lookup without allocating.
-func testSubjectBuf(base string, buf *[128]byte) string {
-	ext := pathExt(base)
-	stem := base[:len(base)-len(ext)]
-	var s string
-	var matched bool
-	if trimmed, ok := strings.CutSuffix(stem, ".test"); ok {
-		s, matched = trimmed, true
-	} else if trimmed, ok := strings.CutSuffix(stem, ".spec"); ok {
-		s, matched = trimmed, true
-	} else if trimmed, ok := strings.CutSuffix(stem, "_test"); ok {
-		s, matched = trimmed, true
-	} else if trimmed, ok := strings.CutPrefix(stem, "test_"); ok {
-		s, matched = trimmed, true
+// splitStemExt splits base into its stem and extension (including leading '.').
+func splitStemExt(base string) (stem, ext string) {
+	ext = pathExt(base)
+	return base[:len(base)-len(ext)], ext
+}
+
+// testSubjectParts returns the source (stem, ext) pair for test file base without allocating.
+func testSubjectParts(base string) (stem, ext string) {
+	ext = pathExt(base)
+	s := base[:len(base)-len(ext)]
+	if trimmed, ok := strings.CutSuffix(s, ".test"); ok {
+		return trimmed, ext
 	}
-	if !matched {
-		return base
+	if trimmed, ok := strings.CutSuffix(s, ".spec"); ok {
+		return trimmed, ext
 	}
-	need := len(s) + len(ext)
-	if need <= len(buf) {
-		copy(buf[:len(s)], s)
-		copy(buf[len(s):need], ext)
-		return unsafe.String(&buf[0], need)
+	if trimmed, ok := strings.CutSuffix(s, "_test"); ok {
+		return trimmed, ext
 	}
-	return s + ext
+	if trimmed, ok := strings.CutPrefix(s, "test_"); ok {
+		return trimmed, ext
+	}
+	return s, ext
 }
 
 func isDocExt(ext string) bool {
@@ -333,10 +342,33 @@ func KindOf(p string, generated bool) Kind {
 
 type rankedFile struct {
 	path    string
-	dir     string
-	base    string
 	lines   int32
 	origIdx int32
+	slash   int32
+	end     int32
+}
+
+func (f rankedFile) base() string {
+	if f.end == 0 {
+		return path.Base(f.path)
+	}
+	return f.path[f.slash+1 : f.end]
+}
+
+func (f rankedFile) dir() string {
+	if f.end == 0 {
+		return path.Dir(f.path)
+	}
+	if f.slash < 0 {
+		return ""
+	}
+	return f.path[:f.slash]
+}
+
+type fileSplitMeta struct {
+	slash int32
+	end   int32
+	tier  uint8
 }
 
 // Heuristic orders files by tier; within a tier the larger change comes first, then the path. Each test follows the source file it covers when that file changed too.
@@ -346,18 +378,25 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 		return []string{}
 	}
 	const numTiers = tierGenerated + 1
-	var tiersBuf [256]uint8
-	var tiers []uint8
-	if n <= len(tiersBuf) {
-		tiers = tiersBuf[:n]
+	var metaBuf [256]fileSplitMeta
+	var meta []fileSplitMeta
+	if n <= len(metaBuf) {
+		meta = metaBuf[:n]
 	} else {
-		tiers = make([]uint8, n)
+		meta = make([]fileSplitMeta, n)
 	}
 	var tierCounts [numTiers]int
 	for i, f := range files {
-		dir, base := splitDirBase(f.Path)
+		slash, end := splitDirBaseIdx(f.Path)
+		var dir, base string
+		if end > 0 {
+			if slash >= 0 {
+				dir = f.Path[:slash]
+			}
+			base = f.Path[slash+1 : end]
+		}
 		t := uint8(tierOfSplit(f.Generated, dir, base))
-		tiers[i] = t
+		meta[i] = fileSplitMeta{slash: slash, end: end, tier: t}
 		tierCounts[t]++
 	}
 	var tierStart [numTiers]int
@@ -371,16 +410,15 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 
 	ranked := make([]rankedFile, n)
 	for i, f := range files {
-		t := tiers[i]
-		dir, base := splitDirBase(f.Path)
-		pos := tierWrite[t]
-		tierWrite[t] = pos + 1
+		m := meta[i]
+		pos := tierWrite[m.tier]
+		tierWrite[m.tier] = pos + 1
 		ranked[pos] = rankedFile{
 			path:    f.Path,
-			dir:     dir,
-			base:    base,
 			lines:   int32(f.Additions + f.Deletions),
 			origIdx: int32(i),
+			slash:   m.slash,
+			end:     m.end,
 		}
 	}
 	// Sort each tier bucket independently using total order (lines desc, path asc, origIdx asc).
@@ -414,30 +452,25 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	//   [0, sourceCount)                      = tierEntry, tierSource, tierInterface
 	//   [sourceCount, sourceCount+testCount)  = tierTest
 	//   [sourceCount+testCount, n)            = tierDocs, tierGenerated
-	// Pair each test with a changed source of the same name, preferring one in the same folder.
-	// A single map byBase + compact int32 linked list eliminates the second 32-byte-key dirBase map.
+	// Pair each test with a changed source of the same base name, preferring one in the same folder.
+	// Keying by stem (16-byte string) and verifying ext on the tiny linked-list chain avoids any
+	// string concatenation or unsafe view when stripping test suffixes.
 	links := make([]int32, 4*sourceCount+testCount)
 	baseTail := links[:sourceCount]
-	sameBaseNext := links[sourceCount : 2*sourceCount]
+	sameStemNext := links[sourceCount : 2*sourceCount]
 	head := links[2*sourceCount : 3*sourceCount]
 	tail := links[3*sourceCount : 4*sourceCount]
 	next := links[4*sourceCount:]
 
-	byBase := make(map[string]int32, sourceCount)
+	byStem := make(map[string]int32, sourceCount)
 	for i := range sourceCount {
-		f := &ranked[i]
-		b := f.base
-		if b == "" {
-			b = path.Base(f.path)
-			f.base = b
-			f.dir = path.Dir(f.path)
-		}
-		if first, exists := byBase[b]; !exists {
-			byBase[b] = int32(i)
+		stem, _ := splitStemExt(ranked[i].base())
+		if first, exists := byStem[stem]; !exists {
+			byStem[stem] = int32(i)
 			baseTail[i] = int32(i)
 		} else {
 			prevTail := baseTail[first]
-			sameBaseNext[prevTail] = int32(i + 1)
+			sameStemNext[prevTail] = int32(i + 1)
 			baseTail[first] = int32(i)
 		}
 	}
@@ -445,23 +478,30 @@ func Heuristic(files []protocol.CheckoutDiffRankFile) []string {
 	paired := make([]bool, testCount)
 	testEnd := sourceCount + testCount
 	anyPaired := false
-	var subjBuf [128]byte
 	for i := sourceCount; i < testEnd; i++ {
-		f := &ranked[i]
-		subj := testSubjectBuf(f.base, &subjBuf)
-		first, ok := byBase[subj]
+		f := ranked[i]
+		subjStem, subjExt := testSubjectParts(f.base())
+		first, ok := byStem[subjStem]
 		if !ok {
 			continue
 		}
-		srcIdx := int(first)
-		if ranked[srcIdx].dir != f.dir {
-			for cur := sameBaseNext[srcIdx]; cur != 0; cur = sameBaseNext[cur-1] {
-				cand := int(cur - 1)
-				if ranked[cand].dir == f.dir {
-					srcIdx = cand
-					break
-				}
+		fDir := f.dir()
+		srcIdx := -1
+		for cur := int(first) + 1; cur != 0; cur = int(sameStemNext[cur-1]) {
+			cand := cur - 1
+			if pathExt(ranked[cand].base()) != subjExt {
+				continue
 			}
+			if srcIdx < 0 {
+				srcIdx = cand
+			}
+			if ranked[cand].dir() == fDir {
+				srcIdx = cand
+				break
+			}
+		}
+		if srcIdx < 0 {
+			continue
 		}
 		anyPaired = true
 		ti := i - sourceCount

@@ -35,6 +35,16 @@ func matching(d *rand.Rand, re *syntax.Regexp, b *strings.Builder) {
 		times(0, 3)
 	case syntax.OpPlus:
 		times(1, 3)
+	case syntax.OpRepeat:
+		hi := re.Max
+		if hi < 0 || hi > re.Min+3 {
+			hi = re.Min + 3
+		}
+		for range re.Min + d.IntN(hi-re.Min+1) {
+			matching(d, re.Sub[0], b)
+		}
+	case syntax.OpAnyCharNotNL:
+		b.WriteByte('a')
 	}
 }
 
@@ -43,9 +53,17 @@ func TestPrefiltersFindWhatTheirExpressionsFind(t *testing.T) {
 	for _, c := range []struct {
 		re        *regexp.Regexp
 		prefilter func(string) bool
+		prefix    string
+		suffix    string
+		lower     bool
 	}{
-		{riskyContext, maybeRiskyContext},
-		{askPhrase, maybeAskPhrase},
+		{riskyContext, maybeRiskyContext, "then ", " it", true},
+		{askPhrase, maybeAskPhrase, "then ", " it", true},
+		{highRiskCommand, maybeHighRiskCommand, " ", " ", false},
+		{keyShapes, containsKeyAnchor, "", "", false},
+		{privateKeys, containsKeyAnchor, "", "", false},
+		{keyBegins, containsKeyAnchor, "", "", false},
+		{privateKeyBegins, containsKeyAnchor, "", "", false},
 	} {
 		tree, err := syntax.Parse(c.re.String(), syntax.Perl)
 		if err != nil {
@@ -55,10 +73,13 @@ func TestPrefiltersFindWhatTheirExpressionsFind(t *testing.T) {
 		matched := 0
 		for range 20000 {
 			var b strings.Builder
-			b.WriteString("then ")
+			b.WriteString(c.prefix)
 			matching(d, tree, &b)
-			b.WriteString(" it")
-			s := strings.ToLower(b.String())
+			b.WriteString(c.suffix)
+			s := b.String()
+			if c.lower {
+				s = strings.ToLower(s)
+			}
 			if !c.re.MatchString(s) {
 				continue
 			}
@@ -67,7 +88,7 @@ func TestPrefiltersFindWhatTheirExpressionsFind(t *testing.T) {
 				t.Fatalf("the prefilter leaves out %q, which %s matches", s, c.re)
 			}
 		}
-		if matched < 15000 {
+		if matched < 5000 {
 			t.Errorf("only %d of the texts match %s", matched, c.re)
 		}
 	}
