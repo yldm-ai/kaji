@@ -138,3 +138,28 @@ func TestKindOf(t *testing.T) {
 		}
 	}
 }
+
+func TestHeuristicSameStemDifferentExtensionsAndLongNames(t *testing.T) {
+	longName := "very_long_component_name_" + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	files := []protocol.CheckoutDiffRankFile{
+		{Path: "pkg/a/util.go", Additions: 100},
+		{Path: "pkg/a/util.ts", Additions: 50},
+		{Path: "pkg/b/util.ts", Additions: 20},
+		{Path: "pkg/b/util.test.ts", Additions: 10},
+		{Path: "pkg/a/util_test.go", Additions: 15},
+		{Path: "pkg/c/" + longName + ".go", Additions: 30},
+		{Path: "pkg/c/" + longName + "_test.go", Additions: 5},
+	}
+	want := []string{
+		"pkg/a/util.go",
+		"pkg/a/util_test.go",
+		"pkg/a/util.ts",
+		"pkg/c/" + longName + ".go",
+		"pkg/c/" + longName + "_test.go",
+		"pkg/b/util.ts",
+		"pkg/b/util.test.ts",
+	}
+	if got := Heuristic(files); !slices.Equal(got, want) {
+		t.Fatalf("same-stem/long-name Heuristic =\n%q\nwant\n%q", got, want)
+	}
+}

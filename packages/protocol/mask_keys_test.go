@@ -72,3 +72,46 @@ func TestMaskGrowingText(t *testing.T) {
 		}
 	}
 }
+
+func TestMaskKeysChunkBoundaries(t *testing.T) {
+	body := strings.Repeat("a1B2c3D4e5", 5)
+	marker := RedactedMarker(MaskedKey)
+	pem := "-----BEGIN RSA PRIVATE KEY-----\n" + body + "\n-----END RSA PRIVATE KEY-----"
+	pemWant := "-----BEGIN RSA PRIVATE KEY-----" + RedactedMarker(MaskedPrivateKey) + "-----END RSA PRIVATE KEY-----"
+
+	// Place anchors straddling 256B, 2048B, and 4096B stack/chunk boundaries.
+	keys := []struct {
+		raw  string
+		want string
+	}{
+		{"sk-" + body[:24], marker},
+		{"rk_test_" + body[:20], marker},
+		{"github_pat_" + body[:32], marker},
+		{"1234567890:AA" + body[:33], marker},
+		{pem, pemWant},
+	}
+	for _, boundary := range []int{256, 2048, 4096} {
+		for offset := -12; offset <= 4; offset += 2 {
+			padLen := boundary + offset
+			if padLen < 1 {
+				continue
+			}
+			pad := strings.Repeat("x", padLen-1) + " "
+			for _, tc := range keys {
+				in := pad + tc.raw + " tail"
+				want := pad + tc.want + " tail"
+				if got := MaskKeys(in); got != want {
+					t.Fatalf("MaskKeys boundary=%d offset=%d: did not mask %q", boundary, offset, tc.raw[:min(len(tc.raw), 16)])
+				}
+				if got := string(MaskKeysBytes([]byte(in))); got != want {
+					t.Fatalf("MaskKeysBytes boundary=%d offset=%d: did not mask %q", boundary, offset, tc.raw[:min(len(tc.raw), 16)])
+				}
+			}
+			// Growing trailing partial prefix straddling chunk boundary.
+			growIn := pad + "github_pat_abc"
+			if got := MaskGrowingText(growIn); got != pad {
+				t.Fatalf("MaskGrowingText boundary=%d offset=%d: got suffix %q, want trimmed", boundary, offset, got[max(0, len(got)-20):])
+			}
+		}
+	}
+}
