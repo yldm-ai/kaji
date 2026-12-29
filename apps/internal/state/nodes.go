@@ -180,7 +180,7 @@ func (n *NodesState) List() []Node {
 	remote := s.RemoteSessions.Get()
 	active := s.ActiveHostID.Get()
 	info := s.ServerInfo.Get()
-	conn := s.ConnStatus.Get()
+	conn := s.ShownStatus()
 	hosts := s.Hosts.Get()
 	if unsaved := s.unsavedHosts(); len(unsaved) > 0 {
 		hosts = append(slices.Clone(hosts), unsaved...)

@@ -26,7 +26,11 @@ import (
 )
 
 const (
-	adbTimeout = 15 * time.Second
+	adbTimeout        = 15 * time.Second
+	adbInstallTimeout = 2 * time.Minute
+	maxLogcatBytes    = 512 << 10
+	defaultLogcatRows = 200
+	maxLogcatRows     = 2000
 	// longPress is how long a right click holds a finger down.
 	longPress = 700 * time.Millisecond
 	// A finger that moved less than one part in tapSlop of the screen and lifted within tapTime tapped.
@@ -115,10 +119,12 @@ func (a *adb) devices() []device {
 	for _, at := range parseDevices(string(out)) {
 		d := a.known[at.serial]
 		if d == nil {
-			d = &android{adb: a, path: path, serial: at.serial}
+			d = &android{adb: a, path: path, serial: at.serial, tinydroid: isTinydroidDevice(at)}
 			if d.w, d.h, err = d.screenSize(ctx); err != nil {
 				continue
 			}
+		} else if isTinydroidDevice(at) {
+			d.tinydroid = true
 		}
 		d.setName(at.model)
 		known[at.serial] = d
@@ -128,7 +134,68 @@ func (a *adb) devices() []device {
 	return list
 }
 
-type attachedDevice struct{ serial, model string }
+type attachedDevice struct{ serial, model, product, device string }
+
+func isTinydroidDevice(at attachedDevice) bool {
+	return strings.EqualFold(at.model, "Tinydroid") ||
+		strings.EqualFold(at.product, "tinydroid") ||
+		strings.EqualFold(at.device, "tinydroid")
+}
+
+// tinydroidTCPSerials lists every TCP serial (e.g. 127.0.0.1:5555 or localhost:5555) attached to Tinydroid in adb,
+// including offline transports left behind when a user connected explicitly alongside emulator-5554.
+func (a *adb) tinydroidTCPSerials(ctx context.Context) []string {
+	path := a.path()
+	if path == "" {
+		return nil
+	}
+	out, err := a.run(ctx, path, "devices", "-l")
+	if err != nil {
+		return nil
+	}
+	return parseTinydroidTCPSerials(string(out))
+}
+
+func parseTinydroidTCPSerials(out string) []string {
+	var serials []string
+	for len(out) > 0 {
+		var line string
+		if nl := strings.IndexByte(out, '\n'); nl >= 0 {
+			line = out[:nl]
+			out = out[nl+1:]
+		} else {
+			line = out
+			out = ""
+		}
+		serial, rest, ok := nextField(line)
+		if !ok || !strings.ContainsRune(serial, ':') {
+			continue
+		}
+		state, rest, ok := nextField(rest)
+		if !ok || (state != "device" && state != "offline") {
+			continue
+		}
+		at := attachedDevice{serial: serial}
+		for {
+			var kv string
+			kv, rest, ok = nextField(rest)
+			if !ok {
+				break
+			}
+			if m, found := strings.CutPrefix(kv, "model:"); found && m != "" {
+				at.model = strings.ReplaceAll(m, "_", " ")
+			} else if p, found := strings.CutPrefix(kv, "product:"); found && p != "" {
+				at.product = p
+			} else if dv, found := strings.CutPrefix(kv, "device:"); found && dv != "" {
+				at.device = dv
+			}
+		}
+		if isTinydroidDevice(at) && !slices.Contains(serials, serial) {
+			serials = append(serials, serial)
+		}
+	}
+	return serials
+}
 
 // nextField returns the next ASCII whitespace-delimited token in s and the remainder.
 func nextField(s string) (field, rest string, ok bool) {
@@ -179,12 +246,35 @@ func parseDevices(out string) []attachedDevice {
 				} else {
 					at.model = m
 				}
+			} else if p, found := strings.CutPrefix(kv, "product:"); found && p != "" {
+				at.product = p
+			} else if dv, found := strings.CutPrefix(kv, "device:"); found && dv != "" {
+				at.device = dv
 			}
 		}
 		if list == nil {
 			list = make([]attachedDevice, 0, 4)
 		}
 		list = append(list, at)
+	}
+	// Tinydroid allows one device per computer, yet adb can expose port 5555 simultaneously
+	// as auto-discovered emulator-5554 and an explicit localhost:5555 / 127.0.0.1:5555 transport.
+	// Keep one Tinydroid entry (preferring the auto-discovered non-TCP serial when present).
+	tinydroidIdx := -1
+	for i := 0; i < len(list); {
+		if !isTinydroidDevice(list[i]) {
+			i++
+			continue
+		}
+		if tinydroidIdx < 0 {
+			tinydroidIdx = i
+			i++
+			continue
+		}
+		if strings.ContainsRune(list[tinydroidIdx].serial, ':') && !strings.ContainsRune(list[i].serial, ':') {
+			list[tinydroidIdx] = list[i]
+		}
+		list = slices.Delete(list, i, i+1)
 	}
 	// Two of one model are told apart by their serial numbers.
 	if len(list) <= 1 {
@@ -224,15 +314,16 @@ func parseDevices(out string) []attachedDevice {
 
 // android is one device adb reaches.
 type android struct {
-	adb     *adb
-	path    string
-	serial  string
-	shownMu sync.Mutex // model, w and h
-	model   string
-	w, h    int
-	inputMu sync.Mutex
-	down    *protocol.RemoteDesktopInput
-	downAt  time.Time
+	adb       *adb
+	path      string
+	serial    string
+	tinydroid bool
+	shownMu   sync.Mutex // model, w and h
+	model     string
+	w, h      int
+	inputMu   sync.Mutex
+	down      *protocol.RemoteDesktopInput
+	downAt    time.Time
 }
 
 func (d *android) key() string { return "adb:" + d.serial }
@@ -543,20 +634,25 @@ var androidButtons = map[string]string{
 
 func (d *android) emulator() bool { return strings.HasPrefix(d.serial, "emulator-") }
 
+func (d *android) turnable() bool { return d.emulator() || d.tinydroid }
+
 func (d *android) buttons() []string {
 	out := []string{protocol.RemoteDeviceHome, protocol.RemoteDeviceBack, protocol.RemoteDeviceRecents, protocol.RemoteDevicePower, protocol.RemoteDeviceVolumeUp, protocol.RemoteDeviceVolumeDown}
-	if d.emulator() {
+	if d.turnable() {
 		out = append(out, protocol.RemoteDeviceTurn)
 	}
 	return out
 }
 
-// Press presses a button of the device. An emulator can also be turned.
+// Press presses a button of the device. An emulator or Tinydroid can also be turned.
 func (d *android) Press(button string) error {
 	if code := androidButtons[button]; code != "" {
 		return d.shell("input", "keyevent", code)
 	}
 	if button == protocol.RemoteDeviceTurn {
+		if d.tinydroid {
+			return d.turnTinydroid()
+		}
 		if !d.emulator() {
 			return errors.New("a real device cannot be turned from here")
 		}
@@ -566,6 +662,162 @@ func (d *android) Press(button string) error {
 		return err
 	}
 	return fmt.Errorf("an Android device has no button %q", button)
+}
+
+func (d *android) turnTinydroid() error {
+	ctx, cancel := context.WithTimeout(context.Background(), adbTimeout)
+	defer cancel()
+	cur := 0
+	if out, err := d.command(ctx, "shell", "wm", "user-rotation"); err == nil {
+		cur = parseWMUserRotation(string(out))
+	}
+	next := (cur + 1) % 4
+	_, err := d.command(ctx, "shell", "wm", "set-user-rotation", "lock", strconv.Itoa(next))
+	return err
+}
+
+func parseWMUserRotation(out string) int {
+	fields := strings.Fields(out)
+	for i := 0; i < len(fields); i++ {
+		if fields[i] == "lock" && i+1 < len(fields) {
+			if n, err := strconv.Atoi(fields[i+1]); err == nil && n >= 0 && n <= 3 {
+				return n
+			}
+		}
+	}
+	return 0
+}
+
+// InstallAPK installs apkPath on the device via adb. For Tinydroid, only debuggable APKs are allowed.
+func (d *android) InstallAPK(ctx context.Context, apkPath string, replace bool) (string, error) {
+	info, err := os.Stat(apkPath)
+	if err != nil {
+		return "", fmt.Errorf("cannot read APK: %w", err)
+	}
+	if info.IsDir() {
+		return "", fmt.Errorf("%q is a directory, not an APK file", apkPath)
+	}
+	if d.tinydroid {
+		debuggable, err := apkDebuggable(apkPath)
+		if err != nil {
+			return "", fmt.Errorf("cannot verify APK manifest: %w", err)
+		}
+		if !debuggable {
+			return "", errors.New("Tinydroid only allows installing debuggable apps (android:debuggable=\"true\" is not set in AndroidManifest.xml)")
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, adbInstallTimeout)
+	defer cancel()
+	args := make([]string, 0, 3)
+	args = append(args, "install")
+	if replace {
+		args = append(args, "-r")
+	}
+	args = append(args, apkPath)
+	out, err := d.command(ctx, args...)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// Logcat dumps or clears adb logcat. When req.Package is set, it verifies the package is debuggable via run-as and filters by its PID.
+func (d *android) Logcat(ctx context.Context, req protocol.RemoteDeviceLogcatRequest) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, adbTimeout)
+	defer cancel()
+	if req.Clear {
+		_, err := d.command(ctx, "logcat", "-c")
+		return "", err
+	}
+	lines := req.Lines
+	if lines <= 0 {
+		lines = defaultLogcatRows
+	}
+	if lines > maxLogcatRows {
+		lines = maxLogcatRows
+	}
+	args := []string{"logcat", "-d", "-t", strconv.Itoa(lines)}
+	if pkg := strings.TrimSpace(req.Package); pkg != "" {
+		if !isValidAndroidPackage(pkg) {
+			return "", fmt.Errorf("invalid Android package name %q", pkg)
+		}
+		if _, err := d.command(ctx, "shell", "run-as", pkg, "true"); err != nil {
+			return "", fmt.Errorf("package %q is not installed or not debuggable: %w", pkg, err)
+		}
+		out, err := d.command(ctx, "shell", "pidof", pkg)
+		if err != nil {
+			return "", fmt.Errorf("debuggable package %q is not running", pkg)
+		}
+		pid := firstNumericField(string(out))
+		if pid == "" {
+			return "", fmt.Errorf("debuggable package %q is not running", pkg)
+		}
+		args = append(args, "--pid="+pid)
+	}
+	if filter := strings.TrimSpace(req.Filter); filter != "" {
+		for tok := range strings.FieldsSeq(filter) {
+			if !isValidLogcatFilter(tok) {
+				return "", fmt.Errorf("invalid logcat filter %q", tok)
+			}
+			args = append(args, tok)
+		}
+	}
+	out, err := d.command(ctx, args...)
+	if err != nil {
+		return "", err
+	}
+	if len(out) > maxLogcatBytes {
+		out = out[len(out)-maxLogcatBytes:]
+		if nl := bytes.IndexByte(out, '\n'); nl >= 0 && nl+1 < len(out) {
+			out = out[nl+1:]
+		}
+	}
+	return strings.TrimRight(string(out), "\r\n"), nil
+}
+
+func isValidAndroidPackage(pkg string) bool {
+	if len(pkg) == 0 || len(pkg) > 255 || !strings.ContainsRune(pkg, '.') {
+		return false
+	}
+	if pkg[0] == '.' || pkg[len(pkg)-1] == '.' || strings.Contains(pkg, "..") {
+		return false
+	}
+	for i := 0; i < len(pkg); i++ {
+		c := pkg[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidLogcatFilter(tok string) bool {
+	if len(tok) == 0 || len(tok) > 128 || tok[0] == '-' {
+		return false
+	}
+	for i := 0; i < len(tok); i++ {
+		c := tok[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '*' || c == ':' || c == '-' || c == '/') {
+			return false
+		}
+	}
+	return true
+}
+
+func firstNumericField(s string) string {
+	for tok := range strings.FieldsSeq(s) {
+		ok := len(tok) > 0
+		for i := 0; i < len(tok); i++ {
+			if tok[i] < '0' || tok[i] > '9' {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return tok
+		}
+	}
+	return ""
 }
 
 func isKeyChar(c byte) bool {

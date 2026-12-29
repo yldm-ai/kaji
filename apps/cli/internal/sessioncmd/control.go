@@ -278,7 +278,7 @@ func newControlRegisterCmd() *cobra.Command {
 					if err != nil {
 						return err
 					}
-					cfg := protocol.SessionConfig{ProfileID: profile, Mode: mode, ThinkingOption: strings.TrimSpace(thinking), Title: req.Title}
+					cfg := protocol.SessionConfig{ProfileID: profile, Mode: cmdutil.StartMode(mode, profile), ThinkingOption: strings.TrimSpace(thinking), Title: req.Title}
 					cfg.Provider, cfg.Model = cmdutil.SplitProviderModel(provider)
 					cfg.Model = cmp.Or(model, cfg.Model)
 					if profile != "" {
@@ -320,7 +320,7 @@ func newControlRegisterCmd() *cobra.Command {
 	placement.bind(f)
 	f.StringVar(&provider, "provider", "demo", "Session provider, or provider/model")
 	f.StringVar(&model, "model", "", "Model ID")
-	f.StringVar(&mode, "mode", "", "Session mode (default: the provider's)")
+	f.StringVar(&mode, "mode", "", "Session mode, or supervised to approve each step (default: the provider's)")
 	f.StringVar(&thinking, "thinking", "", "Thinking option")
 	f.StringVar(&profile, "profile", "", "Session profile")
 	f.StringArrayVar(&options, "option", nil, "Provider option as key=value (repeatable)")

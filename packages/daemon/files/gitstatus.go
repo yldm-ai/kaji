@@ -28,15 +28,32 @@ type gitStates struct {
 	paths map[string]string
 	// dirs marks every folder with a change somewhere below it: the mark its changes share, "M" when they differ.
 	dirs map[string]string
+	// hasNonASCII records whether any key in paths or dirs contains a non-ASCII byte, allowing ASCII-only workspaces to skip norm.NFC normalization on lookups.
+	hasNonASCII bool
+}
+
+func hasNonASCIIByte(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return true
+		}
+	}
+	return false
 }
 
 func (g gitStates) of(rel string, isDir bool) string {
+	if len(g.paths) == 0 && len(g.dirs) == 0 {
+		return ""
+	}
 	for {
 		if state := g.paths[rel]; state != "" {
 			return state
 		}
 		if isDir && g.dirs[rel] != "" {
 			return g.dirs[rel]
+		}
+		if !g.hasNonASCII {
+			return ""
 		}
 		// Git names a file composed that is not on the disk.
 		name := composed(rel)
@@ -121,10 +138,11 @@ func readGitStates(absRoot string) gitStates {
 
 	ctx, cancel := context.WithTimeout(context.Background(), gitStatusTimeout)
 	defer cancel()
+	env := append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	git := func(args ...string) ([]byte, bool) {
 		cmd := gitbin.Command(ctx, args...)
 		cmd.Dir = absRoot
-		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+		cmd.Env = env
 		stdout := gitbin.NewAnswer(gitStatusAnswer)
 		cmd.Stdout = stdout
 		err := stdout.Err(cmd.Run())
@@ -202,15 +220,21 @@ func readGitStates(absRoot string) gitStates {
 			state = "R"
 		}
 		rel := string(relBytes)
+		if !out.hasNonASCII && hasNonASCIIByte(rel) {
+			out.hasNonASCII = true
+		}
 		out.paths[rel] = state
 		if slash := strings.LastIndexByte(rel, '/'); slash > 0 {
 			if out.dirs == nil {
 				out.dirs = make(map[string]string, 16)
 			}
 			for dir := rel[:slash]; ; {
-				if have := out.dirs[dir]; have == "" {
+				have := out.dirs[dir]
+				if have == "" {
 					out.dirs[dir] = state
-				} else if have != state {
+				} else if have == state || have == "M" {
+					break
+				} else {
 					out.dirs[dir] = "M"
 				}
 				next := strings.LastIndexByte(dir, '/')

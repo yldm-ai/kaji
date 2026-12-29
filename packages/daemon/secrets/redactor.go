@@ -1,212 +1,18 @@
 package secrets
 
 import (
+	"cmp"
 	"encoding/base64"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"unsafe"
 
+	"github.com/cloudflare/ahocorasick"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
-
-type trieEdge struct {
-	b    byte
-	next int32
-}
-
-// trieNode is pointer-free (12 bytes, noscan) for dense L1 cache packing and zero GC scanning.
-// markerIdx == 0 means no marker; non-zero indexes into Redactor.markers.
-type trieNode struct {
-	edgeStart uint32
-	edgeCount uint32
-	markerIdx uint32
-}
-
-type flatTrie struct {
-	rootFast [256]uint8
-	rootNext [256]int32
-	nodes    []trieNode
-	edges    []trieEdge
-}
-
-func (t *flatTrie) step(node int32, c byte) int32 {
-	n := &t.nodes[node]
-	cnt := n.edgeCount
-	if cnt == 0 {
-		return 0
-	}
-	start := n.edgeStart
-	if cnt == 1 {
-		if t.edges[start].b == c {
-			return t.edges[start].next
-		}
-		return 0
-	}
-	if cnt <= 8 {
-		end := start + cnt
-		for i := start; i < end; i++ {
-			e := t.edges[i]
-			if e.b == c {
-				return e.next
-			}
-			if e.b > c {
-				return 0
-			}
-		}
-		return 0
-	}
-	lo, hi := start, start+cnt
-	for lo < hi {
-		mid := lo + (hi-lo)/2
-		b := t.edges[mid].b
-		if b < c {
-			lo = mid + 1
-		} else if b > c {
-			hi = mid
-		} else {
-			return t.edges[mid].next
-		}
-	}
-	return 0
-}
-
-type triePattern struct {
-	pattern   string
-	markerIdx uint32
-}
-
-type trieBuildEdge struct {
-	b        byte
-	next     int32
-	nextEdge int32
-}
-
-type trieBuildNode struct {
-	firstEdge int32
-	edgeCount uint32
-	markerIdx uint32
-}
-
-type trieBuildScratch struct {
-	nodes []trieBuildNode
-	edges []trieBuildEdge
-}
-
-var trieBuildScratchPool = sync.Pool{
-	New: func() any {
-		return &trieBuildScratch{
-			nodes: make([]trieBuildNode, 0, 2048),
-			edges: make([]trieBuildEdge, 0, 2048),
-		}
-	},
-}
-
-func buildFlatTrie(pats []triePattern, reverse bool) flatTrie {
-	sc := trieBuildScratchPool.Get().(*trieBuildScratch)
-	bnodes := append(sc.nodes[:0], trieBuildNode{firstEdge: -1})
-	bedges := sc.edges[:0]
-
-	for _, tp := range pats {
-		p := tp.pattern
-		if len(p) == 0 {
-			continue
-		}
-		cur := int32(0)
-		if !reverse {
-			for i := 0; i < len(p); i++ {
-				c := p[i]
-				next := int32(0)
-				for ei := bnodes[cur].firstEdge; ei >= 0; ei = bedges[ei].nextEdge {
-					if bedges[ei].b == c {
-						next = bedges[ei].next
-						break
-					}
-				}
-				if next == 0 {
-					next = int32(len(bnodes))
-					bnodes = append(bnodes, trieBuildNode{firstEdge: -1})
-					ei := int32(len(bedges))
-					bedges = append(bedges, trieBuildEdge{b: c, next: next, nextEdge: bnodes[cur].firstEdge})
-					bnodes[cur].firstEdge = ei
-					bnodes[cur].edgeCount++
-				}
-				cur = next
-			}
-		} else {
-			for i := len(p) - 1; i >= 0; i-- {
-				c := p[i]
-				next := int32(0)
-				for ei := bnodes[cur].firstEdge; ei >= 0; ei = bedges[ei].nextEdge {
-					if bedges[ei].b == c {
-						next = bedges[ei].next
-						break
-					}
-				}
-				if next == 0 {
-					next = int32(len(bnodes))
-					bnodes = append(bnodes, trieBuildNode{firstEdge: -1})
-					ei := int32(len(bedges))
-					bedges = append(bedges, trieBuildEdge{b: c, next: next, nextEdge: bnodes[cur].firstEdge})
-					bnodes[cur].firstEdge = ei
-					bnodes[cur].edgeCount++
-				}
-				cur = next
-			}
-		}
-		if bnodes[cur].markerIdx == 0 {
-			bnodes[cur].markerIdx = tp.markerIdx
-		}
-	}
-
-	var ft flatTrie
-	ft.nodes = make([]trieNode, len(bnodes))
-	ft.edges = make([]trieEdge, 0, len(bedges))
-
-	for i := range bnodes {
-		cnt := bnodes[i].edgeCount
-		start := uint32(len(ft.edges))
-		if cnt == 1 {
-			e := bedges[bnodes[i].firstEdge]
-			ft.edges = append(ft.edges, trieEdge{b: e.b, next: e.next})
-		} else if cnt > 1 {
-			for ei := bnodes[i].firstEdge; ei >= 0; ei = bedges[ei].nextEdge {
-				e := bedges[ei]
-				ft.edges = append(ft.edges, trieEdge{b: e.b, next: e.next})
-			}
-			// Insertion sort in-place on the small per-node edge slice (typically 2-16 edges).
-			seg := ft.edges[start : start+cnt]
-			for j := 1; j < len(seg); j++ {
-				key := seg[j]
-				k := j - 1
-				for k >= 0 && seg[k].b > key.b {
-					seg[k+1] = seg[k]
-					k--
-				}
-				seg[k+1] = key
-			}
-		}
-		ft.nodes[i] = trieNode{
-			edgeStart: start,
-			edgeCount: cnt,
-			markerIdx: bnodes[i].markerIdx,
-		}
-		if i == 0 {
-			for j := start; j < start+cnt; j++ {
-				e := ft.edges[j]
-				ft.rootFast[e.b] = 1
-				ft.rootNext[e.b] = e.next
-			}
-		}
-	}
-	if cap(bnodes) <= 32768 && cap(bedges) <= 32768 {
-		sc.nodes = bnodes[:0]
-		sc.edges = bedges[:0]
-		trieBuildScratchPool.Put(sc)
-	}
-	return ft
-}
 
 // isURLUnreserved reports whether every byte in s is RFC 3986 unreserved ([A-Za-z0-9._~-]),
 // for which url.QueryEscape, url.PathEscape, and url.UserPassword escaping are all identity no-ops.
@@ -223,42 +29,17 @@ func isURLUnreserved(s string) bool {
 
 // Redactor replaces every registered secret value, and its common encodings, with protocol.RedactedMarker of the secret's name. A nil Redactor redacts nothing.
 type Redactor struct {
-	fwd     flatTrie
-	rev     flatTrie
-	markers []string
-	minLen  int
-	maxLen  int
-
-	// Fast prefilters:
-	// - rootCount <= 2 enables SIMD strings.IndexByte screening.
-	// - inPattern marks every byte occurring anywhere in any registered pattern, letting SafeCut, CutTail, ValueStart and isCleanPiece stop at the first non-pattern delimiter (spaces, newlines, punctuation) in O(1).
-	// - fwdPair / revPair are exact 65536-bit (8 KB) 2-byte prefix/suffix bitmaps that reject >99.9% of false starts without touching trie nodes.
-	// - wmShift is a Wu-Manber shift table (8 KB, L1-resident): 3-byte blocks when minLen >= 4 (eliminating 2-byte base64 collisions), 2-byte blocks when minLen in [2, 3].
-	rootCount int
-	rootB0    byte
-	rootB1    byte
+	matcher   *ahocorasick.Matcher
+	patterns  []string // sorted longest-first for deterministic leftmost-longest replacement
+	markers   []string // parallel to patterns
+	byFirst   [256][]int
+	byLast    [256][]int
 	inPattern [256]uint8
-	fwdPair   [1024]uint64
-	revPair   [1024]uint64
-	wmShift   [16384]uint8
-}
+	minLen    int
+	maxLen    int
 
-func wmHash2(a, b byte) uint32 {
-	return ((uint32(a) << 7) ^ uint32(b) ^ (uint32(a) >> 1)) & 16383
-}
-
-func wmHash3(a, b, c byte) uint32 {
-	return ((uint32(a) << 11) ^ (uint32(b) << 6) ^ uint32(c) ^ (uint32(a) >> 2) ^ (uint32(b) >> 3)) & 16383
-}
-
-func (r *Redactor) hasFwdPair(a, b byte) bool {
-	idx := uint16(a)<<8 | uint16(b)
-	return r.fwdPair[idx>>6]&(1<<(idx&63)) != 0
-}
-
-func (r *Redactor) hasRevPair(a, b byte) bool {
-	idx := uint16(a)<<8 | uint16(b)
-	return r.revPair[idx>>6]&(1<<(idx&63)) != 0
+	replacerOnce sync.Once
+	replacer     *strings.Replacer
 }
 
 // NewRedactor builds the redactor for values by secret name, or nil when there are none. Each value is matched as written, in standard and URL base64 (padded and not) and URL-escaped. Where two forms overlap the longest wins, and where two secrets share a form the first name in order does.
@@ -318,141 +99,50 @@ func newRedactor(values []namedValue) *Redactor {
 	if len(owner) == 0 {
 		return nil
 	}
-	pats := make([]triePattern, 0, len(owner))
-	markers := make([]string, 1, len(values)+1) // index 0 is ""
-	markerIdxByName := make(map[string]uint32, len(values))
-	minLen := int(^uint(0) >> 1)
-	maxLen := 0
-	for f, name := range owner {
-		if len(f) < minLen {
-			minLen = len(f)
-		}
-		if len(f) > maxLen {
-			maxLen = len(f)
-		}
-		idx, ok := markerIdxByName[name]
-		if !ok {
-			idx = uint32(len(markers))
-			markers = append(markers, protocol.RedactedMarker(name))
-			markerIdxByName[name] = idx
-		}
-		pats = append(pats, triePattern{
-			pattern:   f,
-			markerIdx: idx,
-		})
+
+	patterns := make([]string, 0, len(owner))
+	for f := range owner {
+		patterns = append(patterns, f)
 	}
+	slices.SortFunc(patterns, func(a, b string) int {
+		return cmp.Or(cmp.Compare(len(b), len(a)), cmp.Compare(a, b))
+	})
+
+	markerByName := make(map[string]string, len(values))
+	markers := make([]string, len(patterns))
 	r := &Redactor{
-		fwd:     buildFlatTrie(pats, false),
-		rev:     buildFlatTrie(pats, true),
-		markers: markers,
-		minLen:  minLen,
-		maxLen:  maxLen,
+		matcher:  ahocorasick.NewStringMatcher(patterns),
+		patterns: patterns,
+		markers:  markers,
+		minLen:   len(patterns[len(patterns)-1]),
+		maxLen:   len(patterns[0]),
 	}
-	for b := 0; b < 256; b++ {
-		if r.fwd.rootFast[b] != 0 {
-			switch r.rootCount {
-			case 0:
-				r.rootB0 = byte(b)
-			case 1:
-				r.rootB1 = byte(b)
-			}
-			r.rootCount++
+	for i, p := range patterns {
+		name := owner[p]
+		mk, ok := markerByName[name]
+		if !ok {
+			mk = protocol.RedactedMarker(name)
+			markerByName[name] = mk
 		}
-	}
-	for _, tp := range pats {
-		p := tp.pattern
-		for i := 0; i < len(p); i++ {
-			r.inPattern[p[i]] = 1
-		}
-	}
-	if minLen >= 4 {
-		maxShift := minLen - 2
-		if maxShift > 255 {
-			maxShift = 255
-		}
-		r.wmShift[0] = uint8(maxShift)
-		for filled := 1; filled < len(r.wmShift); filled *= 2 {
-			copy(r.wmShift[filled:], r.wmShift[:filled])
-		}
-		for _, tp := range pats {
-			p := tp.pattern
-			fp := uint16(p[0])<<8 | uint16(p[1])
-			r.fwdPair[fp>>6] |= 1 << (fp & 63)
-			rp := uint16(p[len(p)-1])<<8 | uint16(p[len(p)-2])
-			r.revPair[rp>>6] |= 1 << (rp & 63)
-			for j := 0; j < minLen-2; j++ {
-				d := (minLen - 3) - j
-				if d > 255 {
-					d = 255
-				}
-				h := wmHash3(p[j], p[j+1], p[j+2])
-				if uint8(d) < r.wmShift[h] {
-					r.wmShift[h] = uint8(d)
-				}
-			}
-		}
-	} else if minLen >= 2 {
-		maxShift := minLen - 1
-		if maxShift > 255 {
-			maxShift = 255
-		}
-		r.wmShift[0] = uint8(maxShift)
-		for filled := 1; filled < len(r.wmShift); filled *= 2 {
-			copy(r.wmShift[filled:], r.wmShift[:filled])
-		}
-		for _, tp := range pats {
-			p := tp.pattern
-			fp := uint16(p[0])<<8 | uint16(p[1])
-			r.fwdPair[fp>>6] |= 1 << (fp & 63)
-			rp := uint16(p[len(p)-1])<<8 | uint16(p[len(p)-2])
-			r.revPair[rp>>6] |= 1 << (rp & 63)
-			for j := 0; j < minLen-1; j++ {
-				d := (minLen - 2) - j
-				if d > 255 {
-					d = 255
-				}
-				h := wmHash2(p[j], p[j+1])
-				if uint8(d) < r.wmShift[h] {
-					r.wmShift[h] = uint8(d)
-				}
-			}
+		markers[i] = mk
+		r.byFirst[p[0]] = append(r.byFirst[p[0]], i)
+		r.byLast[p[len(p)-1]] = append(r.byLast[p[len(p)-1]], i)
+		for j := 0; j < len(p); j++ {
+			r.inPattern[p[j]] = 1
 		}
 	}
 	return r
 }
 
-func (r *Redactor) matchAt(s string, i int) (bestEnd int, bestMarker string) {
-	node := r.fwd.rootNext[s[i]]
-	var bestIdx uint32
-	if idx := r.fwd.nodes[node].markerIdx; idx != 0 {
-		bestEnd = i + 1
-		bestIdx = idx
-	}
-	n := len(s)
-	for j := i + 1; j < n; j++ {
-		node = r.fwd.step(node, s[j])
-		if node == 0 {
-			break
+func (r *Redactor) getReplacer() *strings.Replacer {
+	r.replacerOnce.Do(func() {
+		oldnew := make([]string, 0, len(r.patterns)*2)
+		for i, p := range r.patterns {
+			oldnew = append(oldnew, p, r.markers[i])
 		}
-		if idx := r.fwd.nodes[node].markerIdx; idx != 0 {
-			bestEnd = j + 1
-			bestIdx = idx
-		}
-	}
-	if bestIdx != 0 {
-		bestMarker = r.markers[bestIdx]
-	}
-	return bestEnd, bestMarker
-}
-
-func (r *Redactor) noRootByte(s string) bool {
-	if r.rootCount == 1 {
-		return strings.IndexByte(s, r.rootB0) < 0
-	}
-	if r.rootCount == 2 {
-		return strings.IndexByte(s, r.rootB0) < 0 && strings.IndexByte(s, r.rootB1) < 0
-	}
-	return false
+		r.replacer = strings.NewReplacer(oldnew...)
+	})
+	return r.replacer
 }
 
 // Redact returns s with every secret value masked.
@@ -460,103 +150,19 @@ func (r *Redactor) Redact(s string) string {
 	if r == nil || len(s) < r.minLen {
 		return s
 	}
-	n := len(s)
-	m := r.minLen
-	if r.rootCount == 1 || (r.rootCount == 2 && (m < 4 || n <= 64)) {
-		if r.noRootByte(s) {
-			return s
-		}
-	}
-	if m < 2 {
-		return r.redactSimple(s)
-	}
-	var b strings.Builder
-	lastCopied := 0
-	pos := m - 1
-	if m >= 4 {
-		wm := &r.wmShift
-		for pos < n {
-			c := s[pos]
-			sh := int(wm[wmHash3(s[pos-2], s[pos-1], c)])
-			if sh > 0 {
-				pos += sh
-				continue
-			}
-			start := pos - m + 1
-			if r.hasFwdPair(s[start], s[start+1]) {
-				if bestEnd, bestMarker := r.matchAt(s, start); bestEnd > 0 {
-					if b.Cap() == 0 {
-						b.Grow(n)
-					}
-					b.WriteString(s[lastCopied:start])
-					b.WriteString(bestMarker)
-					lastCopied = bestEnd
-					pos = bestEnd + m - 1
-					continue
-				}
-			}
-			pos++
-		}
-	} else {
-		wm := &r.wmShift
-		for pos < n {
-			sh := int(wm[wmHash2(s[pos-1], s[pos])])
-			if sh > 0 {
-				pos += sh
-				continue
-			}
-			start := pos - m + 1
-			if r.hasFwdPair(s[start], s[start+1]) {
-				if bestEnd, bestMarker := r.matchAt(s, start); bestEnd > 0 {
-					if b.Cap() == 0 {
-						b.Grow(n)
-					}
-					b.WriteString(s[lastCopied:start])
-					b.WriteString(bestMarker)
-					lastCopied = bestEnd
-					pos = bestEnd + m - 1
-					continue
-				}
-			}
-			pos++
-		}
-	}
-	if lastCopied == 0 {
+	sb := unsafe.Slice(unsafe.StringData(s), len(s))
+	if !r.matcher.Contains(sb) {
 		return s
 	}
-	b.WriteString(s[lastCopied:])
-	return b.String()
-}
-
-func (r *Redactor) redactSimple(s string) string {
-	n := len(s)
-	var b strings.Builder
-	lastCopied := 0
-	i := 0
-	for i < n {
-		for i < n && r.fwd.rootFast[s[i]] == 0 {
-			i++
-		}
-		if i >= n {
-			break
-		}
-		if bestEnd, bestMarker := r.matchAt(s, i); bestEnd > 0 {
-			if b.Cap() == 0 {
-				b.Grow(n)
-			}
-			b.WriteString(s[lastCopied:i])
-			b.WriteString(bestMarker)
-			lastCopied = bestEnd
-			i = bestEnd
-			continue
-		}
-		i++
-	}
-	if lastCopied == 0 {
+	hits := r.matcher.MatchThreadSafe(sb)
+	if len(hits) == 0 {
 		return s
 	}
-	b.WriteString(s[lastCopied:])
-	return b.String()
+	if len(hits) == 1 {
+		idx := hits[0]
+		return strings.ReplaceAll(s, r.patterns[idx], r.markers[idx])
+	}
+	return r.getReplacer().Replace(s)
 }
 
 // isCleanPiece reports whether s contains no complete secret pattern and no trailing proper prefix
@@ -566,112 +172,12 @@ func (r *Redactor) isCleanPiece(s string) bool {
 	if n == 0 {
 		return true
 	}
-	m := r.minLen
-	lastInPat := r.inPattern[s[n-1]] != 0
-	if n < m {
-		// Shorter than minLen: no complete match can exist. If the last byte does not occur
-		// anywhere in any pattern, no suffix can be a proper prefix either.
-		if !lastInPat {
-			return true
-		}
-		if r.rootCount <= 2 && r.noRootByte(s) {
-			return true
-		}
-		if m < 2 {
-			return r.isCleanSimple(s)
-		}
-		// Check 1-byte trailing prefix at s[n-1] first (O(1)).
-		if r.fwd.rootFast[s[n-1]] != 0 {
-			node := r.fwd.rootNext[s[n-1]]
-			if r.fwd.nodes[node].edgeCount > 0 || r.fwd.nodes[node].markerIdx != 0 {
-				return false
-			}
-		}
-		// Tighten tailStart to the last non-pattern barrier byte.
-		tailStart := max(0, n-r.maxLen+1)
-		for k := n - 2; k >= tailStart; k-- {
-			if r.inPattern[s[k]] == 0 {
-				tailStart = k + 1
-				break
-			}
-		}
-		for i := tailStart; i < n-1; i++ {
-			if r.fwd.rootFast[s[i]] == 0 || !r.hasFwdPair(s[i], s[i+1]) {
-				continue
-			}
-			node := r.fwd.rootNext[s[i]]
-			j := i + 1
-			for j < n {
-				node = r.fwd.step(node, s[j])
-				if node == 0 {
-					break
-				}
-				if r.fwd.nodes[node].markerIdx != 0 {
-					return false
-				}
-				j++
-			}
-			if node != 0 && r.fwd.nodes[node].edgeCount > 0 {
-				return false
-			}
-		}
+	if n >= r.minLen && r.matcher.Contains(unsafe.Slice(unsafe.StringData(s), n)) {
+		return false
+	}
+	if r.inPattern[s[n-1]] == 0 {
 		return true
 	}
-	if r.rootCount == 1 || (r.rootCount == 2 && (m < 4 || n <= 64)) {
-		if r.noRootByte(s) {
-			return true
-		}
-	}
-	if m < 2 {
-		return r.isCleanSimple(s)
-	}
-	// Check 1-byte trailing prefix at s[n-1] first (O(1)).
-	if lastInPat && r.fwd.rootFast[s[n-1]] != 0 {
-		node := r.fwd.rootNext[s[n-1]]
-		if r.fwd.nodes[node].edgeCount > 0 || r.fwd.nodes[node].markerIdx != 0 {
-			return false
-		}
-	}
-	// Check complete matches anywhere in s using Wu-Manber shift skips.
-	pos := m - 1
-	if m >= 4 {
-		wm := &r.wmShift
-		for pos < n {
-			c := s[pos]
-			sh := int(wm[wmHash3(s[pos-2], s[pos-1], c)])
-			if sh > 0 {
-				pos += sh
-				continue
-			}
-			start := pos - m + 1
-			if r.hasFwdPair(s[start], s[start+1]) {
-				if bestEnd, _ := r.matchAt(s, start); bestEnd > 0 {
-					return false
-				}
-			}
-			pos++
-		}
-	} else {
-		wm := &r.wmShift
-		for pos < n {
-			sh := int(wm[wmHash2(s[pos-1], s[pos])])
-			if sh > 0 {
-				pos += sh
-				continue
-			}
-			start := pos - m + 1
-			if r.hasFwdPair(s[start], s[start+1]) {
-				if bestEnd, _ := r.matchAt(s, start); bestEnd > 0 {
-					return false
-				}
-			}
-			pos++
-		}
-	}
-	if !lastInPat {
-		return true
-	}
-	// Check trailing proper prefixes of length >= 2 starting after the last non-pattern byte.
 	tailStart := max(0, n-r.maxLen+1)
 	for k := n - 2; k >= tailStart; k-- {
 		if r.inPattern[s[k]] == 0 {
@@ -679,52 +185,20 @@ func (r *Redactor) isCleanPiece(s string) bool {
 			break
 		}
 	}
-	for i := tailStart; i < n-1; i++ {
-		if r.fwd.rootFast[s[i]] == 0 || !r.hasFwdPair(s[i], s[i+1]) {
+	for i := tailStart; i < n; i++ {
+		bucket := r.byFirst[s[i]]
+		if len(bucket) == 0 {
 			continue
 		}
-		node := r.fwd.rootNext[s[i]]
-		j := i + 1
-		for j < n {
-			node = r.fwd.step(node, s[j])
-			if node == 0 {
+		tail := s[i:n]
+		for _, idx := range bucket {
+			p := r.patterns[idx]
+			if len(p) <= len(tail) {
 				break
 			}
-			if r.fwd.nodes[node].markerIdx != 0 {
+			if strings.HasPrefix(p, tail) {
 				return false
 			}
-			j++
-		}
-		if node != 0 && r.fwd.nodes[node].edgeCount > 0 {
-			return false
-		}
-	}
-	return true
-}
-
-func (r *Redactor) isCleanSimple(s string) bool {
-	n := len(s)
-	for i := 0; i < n; i++ {
-		if r.fwd.rootFast[s[i]] == 0 {
-			continue
-		}
-		node := r.fwd.rootNext[s[i]]
-		if r.fwd.nodes[node].markerIdx != 0 {
-			return false
-		}
-		j := i + 1
-		for j < n {
-			node = r.fwd.step(node, s[j])
-			if node == 0 {
-				break
-			}
-			if r.fwd.nodes[node].markerIdx != 0 {
-				return false
-			}
-			j++
-		}
-		if node != 0 && r.fwd.nodes[node].edgeCount > 0 {
-			return false
 		}
 	}
 	return true
@@ -881,34 +355,25 @@ func (r *Redactor) SafeCut(s string) int {
 			break
 		}
 	}
-	if r.rootCount <= 2 && r.noRootByte(s[start:]) {
-		return cut
-	}
-	usePair := r.minLen >= 2
 	for i := start; i < cut; i++ {
-		if r.fwd.rootFast[s[i]] == 0 {
+		bucket := r.byFirst[s[i]]
+		if len(bucket) == 0 {
 			continue
 		}
-		if i+1 < cut && usePair && !r.hasFwdPair(s[i], s[i+1]) {
-			continue
-		}
-		node := r.fwd.rootNext[s[i]]
-		j := i + 1
-		for j < cut {
-			node = r.fwd.step(node, s[j])
-			if node == 0 {
+		tail := s[i:cut]
+		for _, idx := range bucket {
+			p := r.patterns[idx]
+			if len(p) <= len(tail) {
 				break
 			}
-			j++
-		}
-		if node != 0 && r.fwd.nodes[node].edgeCount > 0 {
-			cut = i
-			break
+			if strings.HasPrefix(p, tail) {
+				cut = i
+				goto foundPrefix
+			}
 		}
 	}
-	if cut == len(s) {
-		return cut
-	}
+	return cut
+foundPrefix:
 	return r.ValueStart(s, cut)
 }
 
@@ -918,12 +383,11 @@ func (r *Redactor) ValueStart(s string, i int) int {
 		return i
 	}
 	n := len(s)
-	usePair := r.minLen >= 2
+	sb := unsafe.Slice(unsafe.StringData(s), n)
 	for {
 		if i <= 0 || r.inPattern[s[i]] == 0 || r.inPattern[s[i-1]] == 0 {
 			return i
 		}
-		moved := false
 		start := max(0, i-r.maxLen+1)
 		for k := i - 2; k >= start; k-- {
 			if r.inPattern[s[k]] == 0 {
@@ -931,24 +395,24 @@ func (r *Redactor) ValueStart(s string, i int) int {
 				break
 			}
 		}
-		if r.rootCount <= 2 && r.noRootByte(s[start:i]) {
+		end := min(n, i+r.maxLen-1)
+		if end-start < r.minLen || !r.matcher.Contains(sb[start:end]) {
 			return i
 		}
+		moved := false
 		for pos := start; pos < i; pos++ {
-			if r.fwd.rootFast[s[pos]] == 0 {
+			bucket := r.byFirst[s[pos]]
+			if len(bucket) == 0 {
 				continue
 			}
-			if usePair && !r.hasFwdPair(s[pos], s[pos+1]) {
-				continue
-			}
-			node := r.fwd.rootNext[s[pos]]
-			limit := min(n, pos+r.maxLen)
-			for j := pos + 1; j < limit; j++ {
-				node = r.fwd.step(node, s[j])
-				if node == 0 {
+			minNeed := i - pos + 1
+			maxAvail := n - pos
+			for _, idx := range bucket {
+				p := r.patterns[idx]
+				if len(p) < minNeed {
 					break
 				}
-				if j+1 > i && r.fwd.nodes[node].markerIdx != 0 {
+				if len(p) <= maxAvail && strings.HasPrefix(s[pos:], p) {
 					i = pos
 					moved = true
 					break
@@ -979,25 +443,20 @@ func (r *Redactor) CutTail(s string) int {
 	if maxN == 0 {
 		return 0
 	}
-	usePair := r.minLen >= 2
 	for n := maxN; n > 0; n-- {
-		if r.rev.rootFast[s[n-1]] == 0 {
+		bucket := r.byLast[s[n-1]]
+		if len(bucket) == 0 {
 			continue
 		}
-		if n >= 2 && usePair && !r.hasRevPair(s[n-1], s[n-2]) {
-			continue
-		}
-		node := r.rev.rootNext[s[n-1]]
-		ok := true
-		for k := n - 2; k >= 0; k-- {
-			node = r.rev.step(node, s[k])
-			if node == 0 {
-				ok = false
+		head := s[:n]
+		for _, idx := range bucket {
+			p := r.patterns[idx]
+			if len(p) <= n {
 				break
 			}
-		}
-		if ok && r.rev.nodes[node].edgeCount > 0 {
-			return n
+			if strings.HasSuffix(p, head) {
+				return n
+			}
 		}
 	}
 	return 0

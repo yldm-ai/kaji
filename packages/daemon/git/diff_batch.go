@@ -5,7 +5,6 @@ package git
 import (
 	"bufio"
 	"bytes"
-	"compress/zlib"
 	"context"
 	"errors"
 	"io"
@@ -15,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unsafe"
 
+	"github.com/klauspost/compress/zlib"
 	"github.com/yldm-ai/kaji/packages/daemon/gitbin"
 	"github.com/yldm-ai/kaji/packages/daemon/internal/procgroup"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -45,8 +44,9 @@ func runGitBounded(ctx context.Context, cwd string, maxBytes int, args ...string
 		ctx, cancel = context.WithTimeout(ctx, gitTimeout)
 		defer cancel()
 	}
+	env := gitEnv()
 	for attempt := 1; ; attempt++ {
-		out, truncated, gerr := execGitBounded(ctx, cwd, gitEnv(), maxBytes, args...)
+		out, truncated, gerr := execGitBounded(ctx, cwd, env, maxBytes, args...)
 		if gerr == nil || truncated {
 			return out, truncated, nil
 		}
@@ -101,15 +101,29 @@ func execGitBounded(ctx context.Context, cwd string, env []string, maxBytes int,
 var (
 	looseZlibPool     sync.Pool
 	looseBufioPool    = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 8*1024) }}
+	blobCopyBufPool   = sync.Pool{New: func() any { b := make([]byte, 32*1024); return &b }}
 	catFileReaderPool = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 64*1024) }}
 	catFileWriterPool = sync.Pool{New: func() any { return bufio.NewWriterSize(nil, 16*1024) }}
 )
 
-func bytesToStringOwned(b []byte) string {
-	if len(b) == 0 {
-		return ""
+// readStringExact reads exactly n bytes from r into a pre-sized strings.Builder using a pooled copy buffer,
+// avoiding an extra byte-to-string copy without using unsafe.
+func readStringExact(r io.Reader, n int64) (string, error) {
+	if n == 0 {
+		return "", nil
 	}
-	return unsafe.String(unsafe.SliceData(b), len(b))
+	var sb strings.Builder
+	sb.Grow(int(n))
+	bp := blobCopyBufPool.Get().(*[]byte)
+	written, err := io.CopyBuffer(&sb, io.LimitReader(r, n), *bp)
+	blobCopyBufPool.Put(bp)
+	if err != nil {
+		return "", err
+	}
+	if written != n {
+		return "", io.ErrUnexpectedEOF
+	}
+	return sb.String(), nil
 }
 
 // readLooseBlob reads an uncompressed git blob directly from <commonDir>/objects/xx/yyyy...
@@ -149,7 +163,7 @@ func readLooseBlob(commonDir, oid string, headerOnly bool) (batchedBlob, bool) {
 		br.Reset(nil)
 		looseBufioPool.Put(br)
 	}()
-	hdr, err := br.ReadBytes(0)
+	hdr, err := br.ReadSlice(0)
 	if err != nil || len(hdr) < 7 || !bytes.HasPrefix(hdr, []byte("blob ")) {
 		return batchedBlob{}, false
 	}
@@ -158,22 +172,20 @@ func readLooseBlob(commonDir, oid string, headerOnly bool) (batchedBlob, bool) {
 		return batchedBlob{}, false
 	}
 	if size <= fileContentMaxBytes && !headerOnly {
-		buf := make([]byte, size)
-		if _, err := io.ReadFull(br, buf); err != nil {
+		content, err := readStringExact(br, size)
+		if err != nil {
 			return batchedBlob{}, false
 		}
-		return batchedBlob{found: true, content: bytesToStringOwned(buf), size: size}, true
+		return batchedBlob{found: true, content: content, size: size}, true
 	}
 	sampleLen := min(size, int64(generatedHeaderSniff))
-	buf := make([]byte, sampleLen)
-	if sampleLen > 0 {
-		if _, err := io.ReadFull(br, buf); err != nil {
-			return batchedBlob{}, false
-		}
+	sample, err := readStringExact(br, sampleLen)
+	if err != nil {
+		return batchedBlob{}, false
 	}
 	return batchedBlob{
 		found:        true,
-		headerSample: bytesToStringOwned(buf),
+		headerSample: sample,
 		size:         size,
 		tooLarge:     size > fileContentMaxBytes,
 	}, true
@@ -305,8 +317,8 @@ func batchReadBlobsWithCache(ctx context.Context, cwd, commonDir string, cache *
 			continue
 		}
 		if size <= fileContentMaxBytes && !headerOnly[sp] {
-			buf := make([]byte, size)
-			if _, rerr := io.ReadFull(br, buf); rerr != nil {
+			content, rerr := readStringExact(br, size)
+			if rerr != nil {
 				readOK = false
 				break
 			}
@@ -314,19 +326,17 @@ func batchReadBlobsWithCache(ctx context.Context, cwd, commonDir string, cache *
 				readOK = false
 				break
 			}
-			b := batchedBlob{found: true, content: bytesToStringOwned(buf), size: size}
+			b := batchedBlob{found: true, content: content, size: size}
 			res[sp] = b
 			if cache != nil && isHexOID(sp) {
 				cache.set(commonDir, sp, b)
 			}
 		} else {
 			sampleLen := min(size, int64(generatedHeaderSniff))
-			buf := make([]byte, sampleLen)
-			if sampleLen > 0 {
-				if _, rerr := io.ReadFull(br, buf); rerr != nil {
-					readOK = false
-					break
-				}
+			sample, rerr := readStringExact(br, sampleLen)
+			if rerr != nil {
+				readOK = false
+				break
 			}
 			if _, derr := io.CopyN(io.Discard, br, size-sampleLen+1); derr != nil {
 				readOK = false
@@ -334,7 +344,7 @@ func batchReadBlobsWithCache(ctx context.Context, cwd, commonDir string, cache *
 			}
 			b := batchedBlob{
 				found:        true,
-				headerSample: bytesToStringOwned(buf),
+				headerSample: sample,
 				size:         size,
 				tooLarge:     size > fileContentMaxBytes,
 			}

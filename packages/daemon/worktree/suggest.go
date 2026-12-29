@@ -27,10 +27,15 @@ func SuggestSetup(dir string, shared []string) (string, error) {
 			files[e.Name()] = true
 		}
 	}
+	var linked map[string]bool
+	if len(shared) > 0 {
+		linked = make(map[string]bool, len(shared))
+		for _, p := range shared {
+			linked[path.Clean(filepath.ToSlash(strings.TrimSpace(p)))] = true
+		}
+	}
 	links := func(folder string) bool {
-		return slices.ContainsFunc(shared, func(p string) bool {
-			return path.Clean(filepath.ToSlash(strings.TrimSpace(p))) == folder
-		})
+		return linked[folder]
 	}
 	var commands []string
 	if !links("node_modules") {
@@ -66,7 +71,7 @@ func nodeInstall(dir string, files map[string]bool) string {
 	if !files["package.json"] {
 		return ""
 	}
-	switch manager := PackageManager(dir); {
+	switch manager := packageManagerFromFiles(dir, files); {
 	case manager == "bun" && (files["bun.lock"] || files["bun.lockb"]), manager == "pnpm" && files["pnpm-lock.yaml"]:
 		return manager + " install --frozen-lockfile"
 	case manager == "npm" && (files["package-lock.json"] || files["npm-shrinkwrap.json"]):
@@ -75,6 +80,28 @@ func nodeInstall(dir string, files map[string]bool) string {
 		// The switch that keeps to the lockfile differs between Yarn 1 and later ones.
 		return manager + " install"
 	}
+}
+
+func packageManagerFromFiles(dir string, files map[string]bool) string {
+	for _, lock := range NodeLockfiles {
+		if files[lock.File] {
+			return lock.Manager
+		}
+	}
+	var manifest struct {
+		PackageManager string `json:"packageManager"`
+	}
+	name := filepath.Join(dir, "package.json")
+	if info, err := os.Stat(name); err == nil && info.Mode().IsRegular() && info.Size() <= maxManifestBytes {
+		if b, err := os.ReadFile(name); err == nil {
+			_ = json.Unmarshal(b, &manifest)
+		}
+	}
+	manager, _, _ := strings.Cut(manifest.PackageManager, "@")
+	if slices.Contains([]string{"bun", "pnpm", "yarn"}, manager) {
+		return manager
+	}
+	return "npm"
 }
 
 // PackageManager is the one that the package.json in dir is used with, one of bun, pnpm, yarn and npm: that of its lockfile, or the one it names, or npm.

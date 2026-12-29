@@ -1055,13 +1055,12 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 		},
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Edges{Top: top, Right: 6, Bottom: bottom, Left: 6}},
 		Children: []core.Node{
-			core.Dynamic(func(cx *core.Scope) core.Node {
-				icon := lucide.ChevronDown
+			theme.IconOf(func() *core.SVG {
 				if collapsed() {
-					icon = lucide.ChevronRight
+					return lucide.ChevronRight()
 				}
-				return theme.Icon(icon, 12, colors.Faint)
-			}),
+				return lucide.ChevronDown()
+			}, 12, colors.Faint),
 			mark,
 			core.Text{
 				ContentFunc: func() string { return sidebar.SectionTitle(cx, item()) },

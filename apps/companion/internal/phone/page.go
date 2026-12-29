@@ -211,7 +211,7 @@ func hostScope(cx *core.Scope, app *state.AppState, room func() core.Points, und
 		switch {
 		case Online(app):
 			return locales.PhComputersOnline(cx, strconv.Itoa(app.OnlineComputers()))
-		case app.ConnStatus.Get() == "connecting":
+		case app.ShownStatus() == "connecting":
 			return locales.PhSettingsConnecting(cx)
 		}
 		return locales.HomeHostOffline(cx)
@@ -366,13 +366,15 @@ func Column(id string, children ...core.Node) core.Scroll {
 // Online reports whether the host answers (tracked). Everything that sends is disabled while it does not.
 func Online(app *state.AppState) bool { return app.ConnStatus.Get() == "connected" }
 
-// OfflineBar says that the host does not answer and since when, and dials it again. What the page showed last stays readable under it.
+// OfflineBar says that the host does not answer and since when, and dials it again. It leaves the app the time to get a lost connection back by itself. What the page showed last stays readable under it.
 func OfflineBar(cx *core.Scope, app *state.AppState) core.Node {
 	return OfflineBarOf(cx, app, app.PhoneCopy.ListAt)
 }
 
 // offline reports whether OfflineBarOf shows (tracked).
-func offline(app *state.AppState, at func() time.Time) bool { return !Online(app) || !at().IsZero() }
+func offline(app *state.AppState, at func() time.Time) bool {
+	return !app.Regaining() && (!Online(app) || !at().IsZero())
+}
 
 // OfflineBarOf is OfflineBar of a page whose content the phone kept at the time that at returns, zero for what the host sent since the app started. It stays until the host has sent that content anew.
 func OfflineBarOf(cx *core.Scope, app *state.AppState, at func() time.Time) core.Node {
@@ -432,7 +434,7 @@ func reconnect(cx *core.Scope, app *state.AppState) core.Node {
 func Unreached(cx *core.Scope, app *state.AppState) core.Node {
 	failed := core.NewSignal(cx, false)
 	cx.Effect(func() {
-		if status := app.ConnStatus.Get(); status != "connecting" {
+		if status := app.ShownStatus(); status != "connecting" {
 			failed.Set(status != "connected")
 		}
 	})

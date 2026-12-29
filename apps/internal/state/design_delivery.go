@@ -4,12 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"hash"
 	"maps"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/apps/internal/design"
 )
@@ -39,15 +39,13 @@ var (
 )
 
 func designHTMLDigest(html string) string {
-	if e := lastDesignDigest.Load(); e != nil && len(e.html) == len(html) &&
-		(len(html) == 0 || unsafe.StringData(e.html) == unsafe.StringData(html) || e.html == html) {
+	if e := lastDesignDigest.Load(); e != nil && e.html == html {
 		return e.digest
 	}
 	designDigestMu.Lock()
 	for i := range designDigestRing {
 		e := &designDigestRing[i]
-		if e.digest != "" && len(e.html) == len(html) &&
-			(len(html) == 0 || unsafe.StringData(e.html) == unsafe.StringData(html) || e.html == html) {
+		if e.digest != "" && e.html == html {
 			digest := e.digest
 			hit := *e
 			designDigestMu.Unlock()
@@ -61,8 +59,11 @@ func designHTMLDigest(html string) string {
 	if len(html) == 0 {
 		sum = sha256.Sum256(nil)
 	} else {
-		// sha256.Sum256 only reads the slice and never retains or mutates it.
-		sum = sha256.Sum256(unsafe.Slice(unsafe.StringData(html), len(html)))
+		h := sha256HashPool.Get().(hash.Hash)
+		h.Reset()
+		writeStringToHash(h, html)
+		h.Sum(sum[:0])
+		sha256HashPool.Put(h)
 	}
 	digest := hex.EncodeToString(sum[:])
 	if len(html) <= maxCachedDesignHTMLSize {

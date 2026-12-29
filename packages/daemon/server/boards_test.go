@@ -352,6 +352,70 @@ func TestProjectTeamBoardAndWorker(t *testing.T) {
 	}
 }
 
+// What a card leaves open comes from the lead of the project's team, and from the project alone while bots are off.
+func TestProjectTeamBoardFollowsTheLead(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL(), ClientID: "team-lead"}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	proj := boardTestRepo(t, ctx, cl)
+	bot, err := cl.CreateBot(ctx, protocol.BotCreateRequest{Name: "Atlas", Provider: "demo", Model: "kaji-careful"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.UpsertBotGroup(ctx, protocol.BotGroup{Name: "Atlas team", ProjectID: &proj.ID, MemberBotIDs: []string{bot.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	boards, err := cl.ListBoards(ctx, proj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := func(t *testing.T, card protocol.BoardCard) protocol.SessionSnapshot {
+		t.Helper()
+		card.BoardID, card.Title = boards[0].ID, "Read the guide"
+		card, err := cl.UpsertBoardCard(ctx, card)
+		if err != nil {
+			t.Fatal(err)
+		}
+		started, err := cl.StartBoardCard(ctx, protocol.BoardCardStartRequest{CardID: card.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := cl.GetSession(ctx, started.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	for name, c := range map[string]struct {
+		card  protocol.BoardCard
+		model string
+	}{
+		"nothing chosen":  {protocol.BoardCard{}, "kaji-careful"},
+		"plan mode":       {protocol.BoardCard{ModeID: "plan"}, "kaji-careful"},
+		"thinking":        {protocol.BoardCard{ThinkingOptionID: "high"}, "kaji-careful"},
+		"a model as well": {protocol.BoardCard{ModeID: "plan", Model: "kaji-fast"}, "kaji-fast"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if a := start(t, c.card); a.Labels["kaji.bot_id"] != bot.ID || a.Provider != "demo" || a.Model != c.model {
+				t.Errorf("bot %q runs on %s %q, want the model %s", a.Labels["kaji.bot_id"], a.Provider, a.Model, c.model)
+			}
+		})
+	}
+	t.Run("bots off", func(t *testing.T) {
+		if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.Bots.Disabled = true }); err != nil {
+			t.Fatal(err)
+		}
+		if a := start(t, protocol.BoardCard{Provider: "demo"}); a.Labels["kaji.bot_id"] != "" {
+			t.Errorf("a bot works while bots are off: %v", a.Labels)
+		}
+	})
+}
+
 func TestBoardCardRunsOnTheAgentOfItsProject(t *testing.T) {
 	d := startTestDaemon(t, t.TempDir())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

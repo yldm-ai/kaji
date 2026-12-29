@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +22,8 @@ const (
 	// simulatorTimeout is a little longer than the daemon waits for a simulator.
 	simulatorTimeout = 5 * time.Minute
 	simulatorCheck   = time.Second
+	// maxInlineAPKBytes caps inline APK bytes uploaded over the RPC socket; larger local files use APKPath.
+	maxInlineAPKBytes = 10 << 20
 )
 
 // NewSimulatorCmd starts and shuts down the simulators and emulators of the daemon's computer.
@@ -52,7 +55,7 @@ func NewSimulatorCmd() *cobra.Command {
 				return nil
 			})
 		},
-	}, newSimulatorSetCmd("start <simulator>", "Start a simulator and wait until it runs", true, new(bool)), stop, newSimulatorPressCmd(), newSimulatorScreenshotCmd())
+	}, newSimulatorSetCmd("start <simulator>", "Start a simulator and wait until it runs", true, new(bool)), stop, newSimulatorPressCmd(), newSimulatorScreenshotCmd(), newSimulatorInstallCmd(), newSimulatorLogcatCmd())
 	return cmd
 }
 
@@ -107,6 +110,111 @@ func newSimulatorScreenshotCmd() *cobra.Command {
 	return cmd
 }
 
+func newSimulatorInstallCmd() *cobra.Command {
+	var replace bool
+	cmd := &cobra.Command{
+		Use:     "install <simulator> <apk>",
+		Short:   "Install a debuggable APK on a running Android device or Tinydroid",
+		Example: "  kaji simulator install Tinydroid ./app-debug.apk",
+		Args:    cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			apkPath := args[1]
+			info, err := os.Stat(apkPath)
+			if err != nil {
+				return err
+			}
+			if info.IsDir() {
+				return fmt.Errorf("%q is a directory, not an APK file", apkPath)
+			}
+			absPath, err := filepath.Abs(apkPath)
+			if err != nil {
+				absPath = apkPath
+			}
+			var payload []byte
+			if info.Size() <= maxInlineAPKBytes {
+				payload, err = os.ReadFile(absPath)
+				if err != nil {
+					return err
+				}
+			}
+			return withRunningSimulator(args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
+				if !cl.ServerInfo().Features.RemoteDeviceADB {
+					return errors.New("this daemon is too old for adb install; update it first")
+				}
+				req := protocol.RemoteDeviceInstallRequest{
+					DisplayID: sim.DisplayID,
+					FileName:  filepath.Base(absPath),
+					Replace:   replace,
+				}
+				if len(payload) > 0 {
+					req.APKData = payload
+				} else {
+					req.APKPath = absPath
+				}
+				resp, err := cl.InstallRemoteDeviceAPK(ctx, req)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutputIDs(map[string]string{"id": sim.ID, "file": req.FileName, "output": resp.Output}, []string{sim.ID}, func() {
+					if resp.Output != "" {
+						fmt.Println(resp.Output)
+					} else {
+						fmt.Printf("Installed %s on %s\n", req.FileName, sim.Name)
+					}
+				})
+				return nil
+			})
+		},
+	}
+	cmd.Flags().BoolVarP(&replace, "replace", "r", true, "Replace an existing app (-r)")
+	return cmd
+}
+
+func newSimulatorLogcatCmd() *cobra.Command {
+	var (
+		pkg    string
+		lines  int
+		filter string
+		clear  bool
+	)
+	cmd := &cobra.Command{
+		Use:     "logcat <simulator>",
+		Short:   "Read or clear adb logcat for a running Android device or Tinydroid",
+		Example: "  kaji simulator logcat Tinydroid --package com.example.debug --lines 100",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withRunningSimulator(args[0], func(ctx context.Context, cl *client.Client, sim protocol.RemoteSimulator) error {
+				if !cl.ServerInfo().Features.RemoteDeviceADB {
+					return errors.New("this daemon is too old for adb logcat; update it first")
+				}
+				resp, err := cl.RemoteDeviceLogcat(ctx, protocol.RemoteDeviceLogcatRequest{
+					DisplayID: sim.DisplayID,
+					Package:   pkg,
+					Lines:     lines,
+					Filter:    filter,
+					Clear:     clear,
+				})
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutputIDs(map[string]string{"id": sim.ID, "output": resp.Output}, []string{sim.ID}, func() {
+					if clear {
+						fmt.Printf("Cleared logcat on %s\n", sim.Name)
+					} else if resp.Output != "" {
+						fmt.Println(resp.Output)
+					}
+				})
+				return nil
+			})
+		},
+	}
+	cmd.Flags().StringVarP(&pkg, "package", "p", "", "Filter logs to a running debuggable app package")
+	cmd.Flags().IntVarP(&lines, "lines", "n", 200, "Number of recent log lines to return (1-2000)")
+	cmd.Flags().StringVarP(&filter, "filter", "f", "", "Optional logcat filter specs (e.g. \"MyTag:D *:S\")")
+	cmd.Flags().BoolVarP(&clear, "clear", "c", false, "Clear the device logcat buffer instead of reading")
+	return cmd
+}
+
 // withRunningSimulator calls do with the simulator that is given by its ID or name and has a picture.
 func withRunningSimulator(given string, do func(context.Context, *client.Client, protocol.RemoteSimulator) error) error {
 	return cmdutil.WithClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
@@ -120,6 +228,9 @@ func withRunningSimulator(given string, do func(context.Context, *client.Client,
 		sim, err := findSimulator(list, given)
 		if err != nil {
 			return err
+		}
+		if sim.State == protocol.RemoteSimulatorUnsupported && sim.Reason != "" {
+			return errors.New(sim.Reason)
 		}
 		if sim.State != protocol.RemoteSimulatorOn || sim.DisplayID == 0 {
 			return fmt.Errorf("%s is %s; run kaji simulator start first", sim.Name, sim.State)
@@ -143,6 +254,9 @@ func newSimulatorSetCmd(use, short string, on bool, foreign *bool) *cobra.Comman
 				sim, err := findSimulator(list, args[0])
 				if err != nil {
 					return err
+				}
+				if sim.State == protocol.RemoteSimulatorUnsupported && sim.Reason != "" {
+					return errors.New(sim.Reason)
 				}
 				if !on && sim.State == protocol.RemoteSimulatorOn && !sim.Started && !*foreign {
 					return fmt.Errorf("%s was not started by Kaji and may be in use; add --foreign to shut it down", sim.Name)
@@ -218,9 +332,40 @@ func waitForSimulator(ctx context.Context, cl *client.Client, list []protocol.Re
 }
 
 func printSimulators(list []protocol.RemoteSimulator) {
+	hasDetail := false
+	for _, sim := range list {
+		if simulatorDetail(sim) != "" {
+			hasDetail = true
+			break
+		}
+	}
 	rows := make([][]string, len(list))
+	if hasDetail {
+		for i, sim := range list {
+			rows[i] = []string{sim.ID, sim.Name, sim.System, sim.State, simulatorDetail(sim)}
+		}
+		cmdutil.PrintTable([]string{"ID", "NAME", "SYSTEM", "STATE", "DETAIL"}, rows)
+		return
+	}
 	for i, sim := range list {
 		rows[i] = []string{sim.ID, sim.Name, sim.System, sim.State}
 	}
 	cmdutil.PrintTable([]string{"ID", "NAME", "SYSTEM", "STATE"}, rows)
+}
+
+func simulatorDetail(sim protocol.RemoteSimulator) string {
+	if sim.State == protocol.RemoteSimulatorUnsupported && sim.Reason != "" {
+		return sim.Reason
+	}
+	var parts []string
+	if sim.WebURL != "" {
+		parts = append(parts, "web: "+sim.WebURL)
+	}
+	if sim.ADBAddr != "" {
+		parts = append(parts, "adb: "+sim.ADBAddr)
+	}
+	if sim.Failed != "" {
+		parts = append(parts, sim.Failed)
+	}
+	return strings.Join(parts, " · ")
 }

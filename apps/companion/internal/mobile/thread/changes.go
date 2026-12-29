@@ -369,13 +369,32 @@ func (c *phoneChanges) strip(cx *core.Scope) core.Node {
 		})
 	})
 	isCurrent := core.NewSelector(cx, func() diffEntry { return entryOf(c.file.Get()) })
-	return phoneStrip(cx, "diff-file-strip", c.eachFile(core.List{Ref: tabs, Horizontal: true, Gap: 20, EstimatedSize: 150, Style: core.Style{Height: core.Pt(46), FlexShrink: core.NoShrink}}, func(cx *core.Scope, f func() protocol.CheckoutDiffFile) core.Node {
-		file := entryOf(core.Untracked(cx, f))
-		return stripTab{TestID: "diff-file-" + file.path, Text: func() string { return c.name(cx, f()) }, Label: func() string { return c.label(cx, f()) }, On: func() bool { return isCurrent(file) }, OnPress: func() { c.pick(core.Untracked(cx, f)) },
-			Lead:  core.Show{When: func() bool { return app.DiffReview.Viewed(app.CheckoutID(), f()) }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 14, colors.Muted) }},
-			Trail: reviewui.PhoneCounts(cx, "", phone.TypeMonoName, func() int { return f().Additions }, func() int { return f().Deletions }),
-		}
-	}), phone.IconButton{TestID: "diff-files", Icon: lucide.FolderTree, Label: func() string { return locales.DiffChangedFiles(cx) }, OnPress: func() { c.list.Set(true) }})
+	return phoneStrip(cx, "diff-file-strip", core.List{
+		Ref: tabs, Horizontal: true, Gap: 20, EstimatedSize: 150,
+		Viewport: core.ListViewportParent, MaxCells: 8,
+		Style: core.Style{Height: core.Pt(46), FlexShrink: core.NoShrink},
+		Count: func() int { return len(c.files.Get()) },
+		Key:   func(i int) any { return entryOf(c.files.Get()[i]) },
+		Row: func(cx *core.Scope, r core.ListRow) core.Node {
+			f := core.NewMemo(cx, func() protocol.CheckoutDiffFile {
+				if files, i := c.files.Get(), r.Index(); i >= 0 && i < len(files) {
+					return files[i]
+				}
+				return protocol.CheckoutDiffFile{}
+			}).Get
+			return core.View{
+				TestIDFunc: func() string { return "diff-file-" + f().Path },
+				Children: []core.Node{stripTab{
+					Text:    func() string { return c.name(cx, f()) },
+					Label:   func() string { return c.label(cx, f()) },
+					On:      func() bool { return isCurrent(entryOf(f())) },
+					OnPress: func() { c.pick(core.Untracked(cx, f)) },
+					Lead:    core.Show{When: func() bool { return app.DiffReview.Viewed(app.CheckoutID(), f()) }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 14, colors.Muted) }},
+					Trail:   reviewui.PhoneCounts(cx, "", phone.TypeMonoName, func() int { return f().Additions }, func() int { return f().Deletions }),
+				}},
+			}
+		},
+	}, phone.IconButton{TestID: "diff-files", Icon: lucide.FolderTree, Label: func() string { return locales.DiffChangedFiles(cx) }, OnPress: func() { c.list.Set(true) }})
 }
 
 // label is what assistive technology reads of f's row (tracked).
@@ -468,9 +487,10 @@ func diffStyles(cx *core.Scope) func() basediff.Styles {
 func (c *phoneChanges) diff(cx *core.Scope, file func() protocol.CheckoutDiffFile) core.Node {
 	app := c.app
 	at := func() string { return file().Path }
+	lang := core.NewMemo(cx, func() string { return workspace.DiffLanguageForPath(at()) }).Get
 	notes := workspace.ReviewNoteAnnotations(app, at)
 	view := basediff.DiffView{
-		LanguageFunc: at, UnifiedFunc: func() bool { return !c.split.Get() }, SoftWrap: true, Indicators: basediff.IndicatorNone, Selectable: true,
+		LanguageFunc: lang, UnifiedFunc: func() bool { return !c.split.Get() }, SoftWrap: true, Indicators: basediff.IndicatorNone, Selectable: true,
 		FontFamily: phone.TypeMono.FontFamily, FontSize: phone.TypeMono.FontSize, LineHeight: phone.TypeMono.LineHeight, SeparatorHeight: phone.Target,
 		StylesFunc: diffStyles(cx), Style: phone.Fill, Ref: c.view,
 		RenderSeparator: func(cx *core.Scope, s basediff.Separator) core.Node { return c.fold(cx, s) },
@@ -768,7 +788,7 @@ func (c *phoneChanges) fileRows(cx *core.Scope) core.Node {
 			}
 		}
 		return folders
-	}, nil).Get
+	}, maps.Equal).Get
 	return c.eachFile(core.List{EstimatedSize: 48}, func(cx *core.Scope, f func() protocol.CheckoutDiffFile) core.Node {
 		file := entryOf(core.Untracked(cx, f))
 		on := func() bool { return entryOf(c.file.Get()) == file }

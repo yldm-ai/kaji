@@ -169,7 +169,7 @@ func DiffShowsPatch(app *state.AppState, f protocol.CheckoutDiffFile) bool {
 }
 
 // diffFileNotice explains why a withheld file has no diff body, and offers to load a deferred one.
-func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hooks DiffStackHooks) core.Node {
+func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hooks DiffStackHooks, recycled bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
 		When: func() bool { f := file(); return f != nil && DiffWithheld(*f) && !DiffShowsImages(*f) },
@@ -188,8 +188,12 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hook
 					core.Show{
 						When: func() bool { f := file(); return f != nil && f.Deferred && !f.Binary },
 						Then: func(cx *core.Scope) core.Node {
+							testID := ""
+							if !recycled {
+								testID = "diff-file-load-" + core.Untracked(cx, file).Path
+							}
 							return motion.Action{
-								TestID:   "diff-file-load-" + core.Untracked(cx, file).Path,
+								TestID:   testID,
 								TextFunc: func() string { return locales.DiffLoadDiff(cx) },
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,

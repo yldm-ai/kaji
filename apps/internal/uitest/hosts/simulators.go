@@ -95,6 +95,7 @@ func RemoteDesktopStartsSimulators(t *testing.T) {
 		{ID: "ios:P", Name: "iPhone 18 Pro", System: "iOS 27.0", State: protocol.RemoteSimulatorOff},
 		{ID: "ios:T", Name: "iPad Air", System: "iOS 27.0", State: protocol.RemoteSimulatorOn, DisplayID: protocol.FirstDeviceDisplayID},
 		{ID: "avd:Pixel_9", Name: "Pixel 9", System: "Android API 36", State: protocol.RemoteSimulatorOff},
+		{ID: "tinydroid:default", Name: "Tinydroid", System: "Android 11 (API 30)", State: protocol.RemoteSimulatorUnsupported, Reason: "Tinydroid is not supported on macOS; it requires a Linux x86-64 host."},
 	}}
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", RemoteDesktopBackend: &fakeHostScreen{}, RemoteDesktopDevices: sims, RemoteSimulators: sims})
 	if err != nil {
@@ -137,6 +138,7 @@ func RemoteDesktopStartsSimulators(t *testing.T) {
 	ui.Press("id:remote-desktop-simulators")
 	ui.WaitFor("id:remote-simulator-ios-P", 5*time.Second)
 	ui.WaitFor("id:remote-simulator-ios-T-off", 5*time.Second)
+	ui.WaitFor("id:remote-simulator-tinydroid-default-reason", 5*time.Second)
 	ui.Settle()
 	ui.Screenshot("simulators/menu")
 	ui.Press("id:remote-simulator-ios-P")

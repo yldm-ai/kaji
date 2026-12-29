@@ -25,7 +25,7 @@ type HostListIndex struct {
 	stateSigs map[string]*keyedHostState
 }
 
-func resolveHostState(hostID, activeID, connStatus string, lostAt time.Time, remotes map[string]state.RemoteHost, dialing map[string]bool) hostview.State {
+func resolveHostState(hostID, activeID, connStatus string, unreachable bool, lostAt time.Time, remotes map[string]state.RemoteHost, dialing map[string]bool) hostview.State {
 	if hostID == activeID {
 		switch connStatus {
 		case "connected":
@@ -39,7 +39,7 @@ func resolveHostState(hostID, activeID, connStatus string, lostAt time.Time, rem
 	switch {
 	case ok && remote.Status == state.RemoteOnline:
 		return hostview.State{Online: true}
-	case dialing[hostID]:
+	case ok && remote.Status == state.RemoteStale && !unreachable, dialing[hostID]:
 		return hostview.State{Connecting: true}
 	case remote.Hub:
 		return hostview.State{Since: remote.Fetched}
@@ -79,12 +79,12 @@ func NewHostListIndex(cx *core.Scope, app *state.AppState) *HostListIndex {
 	// Single effect fans out host status changes only to the specific host row(s) whose hostview.State changed.
 	cx.Effect(func() {
 		activeID := app.ActiveHostID.Get()
-		connStatus := app.ConnStatus.Get()
+		connStatus, unreachable := app.ShownStatus(), app.Unreachable()
 		lostAt := hostview.LostSince(app)
 		remotes := app.RemoteSessions.Get()
 		dialing := app.DialingHosts.Get()
 		for hostID, entry := range idx.stateSigs {
-			next := resolveHostState(hostID, activeID, connStatus, lostAt, remotes, dialing)
+			next := resolveHostState(hostID, activeID, connStatus, unreachable, lostAt, remotes, dialing)
 			if entry.sig.GetUntracked() != next {
 				entry.sig.Set(next)
 			}
@@ -99,7 +99,8 @@ func (idx *HostListIndex) StateFor(rowScope *core.Scope, hostID string) func() h
 		initial := resolveHostState(
 			hostID,
 			idx.app.ActiveHostID.GetUntracked(),
-			idx.app.ConnStatus.GetUntracked(),
+			core.Untracked(rowScope, idx.app.ShownStatus),
+			core.Untracked(rowScope, idx.app.Unreachable),
 			core.Untracked(rowScope, func() time.Time { return hostview.LostSince(idx.app) }),
 			idx.app.RemoteSessions.GetUntracked(),
 			idx.app.DialingHosts.GetUntracked(),

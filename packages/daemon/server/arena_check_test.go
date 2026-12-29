@@ -87,6 +87,23 @@ func TestArenaCheckJudgesEachEntry(t *testing.T) {
 	}
 }
 
+func TestArenaCheckMasksSecrets(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	cl, repo := arenaDaemon(t)
+	const secret = "arena-secret-value-1234"
+	if _, err := cl.SetSecret(t.Context(), protocol.SecretSetRequest{Scope: protocol.SecretScopeDaemon, Name: "ARENA_TOKEN", Value: secret}); err != nil {
+		t.Fatal(err)
+	}
+	req := arenaRequest(repo, "demo", "demo")
+	req.Check = `test -n "$ARENA_TOKEN" && echo "token is $ARENA_TOKEN"`
+	for _, ws := range launchArena(t, cl, req) {
+		c := waitArenaCheck(t, cl, ws.ID, settled(protocol.ArenaCheckPassed))
+		if strings.Contains(c.Output, secret) || !strings.HasPrefix(c.Output, "token is ") {
+			t.Fatalf("output %q", c.Output)
+		}
+	}
+}
+
 func TestArenaCheckStartsOverWithEachTurn(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	cl, repo := arenaDaemon(t)

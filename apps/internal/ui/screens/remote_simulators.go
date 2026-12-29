@@ -94,22 +94,72 @@ func remoteSimulatorItem(cx *core.Scope, rd *state.RemoteDesktopState, sim func(
 		return func() bool { return slices.Contains(states, sim().State) }
 	}
 	busy := is(protocol.RemoteSimulatorStarting, protocol.RemoteSimulatorStopping)
-	return motion.MenuItem{
-		TestID:   id,
-		TextFunc: func() string { return sim().Name },
-		Checked:  func() bool { return sim().DisplayID != 0 && sim().DisplayID == rd.DisplayID.Get() },
-		Disabled: busy,
-		OnSelect: func() { rd.Simulators.Open(sim()) },
-		Trailing: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Margin: core.Edges{Left: 16}, FlexShrink: core.NoShrink}, Children: []core.Node{
-			core.Text{ContentFunc: func() string { return sim().System }, MaxLines: 1, Style: ui.TypeCaption, StyleFunc: theme.Colored(muted)},
-			core.View{Style: core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{
-				core.Show{When: busy, Then: func(*core.Scope) core.Node {
-					return ui.Spinner{TestID: id + "-busy", Size: 14, LineWidth: 2, Tint: muted}
-				}},
-				core.Show{When: is(protocol.RemoteSimulatorOn), Then: func(cx *core.Scope) core.Node {
-					return motion.IconButton{TestID: id + "-off", Icon: lucide.Power, Size: 26, LabelFunc: func() string { return locales.RemoteSimulatorShutDown(cx) }, OnPress: func() { shutDown(sim()) }}
+	unsupported := is(protocol.RemoteSimulatorUnsupported)
+	endpointDetail := func() string {
+		s := sim()
+		var parts []string
+		if s.ADBAddr != "" {
+			parts = append(parts, "ADB "+s.ADBAddr)
+		}
+		if s.WebURL != "" {
+			parts = append(parts, s.WebURL)
+		}
+		return strings.Join(parts, " · ")
+	}
+	return core.View{Children: []core.Node{
+		motion.MenuItem{
+			TestID:   id,
+			TextFunc: func() string { return sim().Name },
+			Checked:  func() bool { return sim().DisplayID != 0 && sim().DisplayID == rd.DisplayID.Get() },
+			Disabled: func() bool { return busy() || unsupported() },
+			OnSelect: func() { rd.Simulators.Open(sim()) },
+			Trailing: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Margin: core.Edges{Left: 16}, FlexShrink: core.NoShrink}, Children: []core.Node{
+				core.Text{
+					ContentFunc: func() string {
+						if unsupported() {
+							return locales.RemoteSimulatorUnsupported(cx)
+						}
+						return sim().System
+					},
+					MaxLines:  1,
+					Style:     ui.TypeCaption,
+					StyleFunc: theme.Colored(muted),
+				},
+				core.Show{When: func() bool { return !unsupported() }, Then: func(cx *core.Scope) core.Node {
+					return core.View{Style: core.Style{Width: core.Pt(26), Height: core.Pt(26), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{
+						core.Show{When: busy, Then: func(*core.Scope) core.Node {
+							return ui.Spinner{TestID: id + "-busy", Size: 14, LineWidth: 2, Tint: muted}
+						}},
+						core.Show{When: is(protocol.RemoteSimulatorOn), Then: func(cx *core.Scope) core.Node {
+							return motion.IconButton{TestID: id + "-off", Icon: lucide.Power, Size: 26, LabelFunc: func() string { return locales.RemoteSimulatorShutDown(cx) }, OnPress: func() { shutDown(sim()) }}
+						}},
+					}}
 				}},
 			}},
-		}},
-	}
+		},
+		core.Show{
+			When: func() bool { return unsupported() && sim().Reason != "" },
+			Then: func(cx *core.Scope) core.Node {
+				return core.View{
+					TestID: id + "-reason",
+					Style:  core.Style{Padding: core.Edges{Left: 12, Right: 12, Bottom: 6}},
+					Children: []core.Node{
+						core.Text{ContentFunc: func() string { return sim().Reason }, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(muted)},
+					},
+				}
+			},
+		},
+		core.Show{
+			When: func() bool { return is(protocol.RemoteSimulatorOn)() && endpointDetail() != "" },
+			Then: func(cx *core.Scope) core.Node {
+				return core.View{
+					TestID: id + "-detail",
+					Style:  core.Style{Padding: core.Edges{Left: 12, Right: 12, Bottom: 6}},
+					Children: []core.Node{
+						core.Text{ContentFunc: endpointDetail, Style: core.Style{FontSize: 11, FontFamily: ui.Mono}, StyleFunc: theme.Colored(muted)},
+					},
+				}
+			},
+		},
+	}}
 }

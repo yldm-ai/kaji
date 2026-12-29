@@ -200,7 +200,8 @@ func CrossHostAttention(t *testing.T) {
 
 	// 5. With the build server gone its rows grey out as offline, their answers and Open off; the laptop's rows still answer.
 	s.remote.Close()
-	app.WaitFor("id:home-offline-"+migrateKey, 20*time.Second)
+	// The laptop has to notice first, and the build server then has 20 seconds to come back.
+	app.WaitFor("id:home-offline-"+migrateKey, 45*time.Second)
 	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:home-approve-" + migrateKey).Props.Disabled })
 	if !app.Find("id:home-deny-"+migrateKey).Props.Disabled || !app.Find("id:home-open-"+migrateKey).Props.Disabled {
 		t.Fatal("an offline host's row still offers its actions")

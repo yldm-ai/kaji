@@ -78,11 +78,12 @@ func (s *AppState) MessageMentions(query string) []MessageMention {
 		return nil
 	}
 	rows := s.TimelineSignal(session).GetUntracked()
+	matcher := newLowerQueryMatcher(q)
 	var out []MessageMention
 	for i := len(rows) - 1; i >= 0 && len(out) < messageMentions; i-- {
 		it := &rows[i].Item
 		own := it.Type == protocol.TimelineUserMessage
-		if rows[i].Retired || it.Streaming || !own && it.Type != protocol.TimelineAssistantMessage || !strings.Contains(strings.ToLower(it.Text), q) {
+		if rows[i].Retired || it.Streaming || !own && it.Type != protocol.TimelineAssistantMessage || !matcher.matches(it.Text) {
 			continue
 		}
 		out = append(out, MessageMention{ItemID: cmp.Or(it.ID, strconv.FormatInt(rows[i].Sequence, 10)), Text: it.Text, Excerpt: excerptAround(it.Text, q), Own: own})

@@ -97,6 +97,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *workspace.Sessi
 			providerFallbackCallout(cx, app),
 			sessionFolderCallout(cx, app),
 			sessionArchivedCallout(cx, app),
+			sessionNeedsCallout(cx, app),
 
 			// Conversation viewport
 			body,

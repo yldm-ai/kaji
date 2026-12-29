@@ -75,6 +75,12 @@ type RemoteDesktopState struct {
 	Still    *core.Signal[core.ImageSource]
 	// Simulators are the installed ones of the active host.
 	Simulators *SimulatorsState
+	// Logcat state for the currently viewed Android / Tinydroid device.
+	LogcatOpen    *core.Signal[bool]
+	LogcatLoading *core.Signal[bool]
+	LogcatOutput  *core.Signal[string]
+	LogcatError   *core.Signal[string]
+	LogcatPackage *core.Signal[string]
 	// Windows are the ones open on the active host.
 	Windows *RemoteWindowsState
 	// Computers are those whose screens the view can show.
@@ -141,25 +147,30 @@ type RemoteDesktopState struct {
 
 func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 	r := &RemoteDesktopState{
-		app:        app,
-		Open:       core.NewSignal(cx, false),
-		Status:     core.NewSignal(cx, (*protocol.RemoteDesktopStatus)(nil)),
-		StatusErr:  core.NewSignal(cx, ""),
-		Phase:      core.NewSignal(cx, RemoteDesktopIdle),
-		EndReason:  core.NewSignal(cx, ""),
-		DisplayID:  core.NewSignal(cx, 0),
-		Frame:      core.NewSignalFunc(cx, core.ImageSource{}, nil),
-		FrameSize:  core.NewSignal(cx, core.Size{}),
-		Cursor:     core.NewSignal(cx, core.Point{X: -1, Y: -1}),
-		InputError: core.NewSignal(cx, ""),
-		Fit:        core.NewSignal(cx, false),
-		Full:       core.NewSignal(cx, false),
-		ViewSize:   core.NewSignal(cx, core.Size{}),
-		Touch:      core.NewSignal(cx, RemoteTouchScroll),
-		trackpad:   core.NewPersisted(cx, "kaji.remoteDesktopTrackpad", false, core.PersistOptions{}),
-		Resuming:   core.NewSignal(cx, false),
-		Still:      core.NewSignalFunc(cx, core.ImageSource{}, nil),
-		Sessions:   core.NewSignalFunc(cx, []protocol.RemoteDesktopSession(nil), nil),
+		app:           app,
+		Open:          core.NewSignal(cx, false),
+		Status:        core.NewSignal(cx, (*protocol.RemoteDesktopStatus)(nil)),
+		StatusErr:     core.NewSignal(cx, ""),
+		Phase:         core.NewSignal(cx, RemoteDesktopIdle),
+		EndReason:     core.NewSignal(cx, ""),
+		DisplayID:     core.NewSignal(cx, 0),
+		Frame:         core.NewSignalFunc(cx, core.ImageSource{}, nil),
+		FrameSize:     core.NewSignal(cx, core.Size{}),
+		Cursor:        core.NewSignal(cx, core.Point{X: -1, Y: -1}),
+		InputError:    core.NewSignal(cx, ""),
+		Fit:           core.NewSignal(cx, false),
+		Full:          core.NewSignal(cx, false),
+		ViewSize:      core.NewSignal(cx, core.Size{}),
+		Touch:         core.NewSignal(cx, RemoteTouchScroll),
+		trackpad:      core.NewPersisted(cx, "kaji.remoteDesktopTrackpad", false, core.PersistOptions{}),
+		Resuming:      core.NewSignal(cx, false),
+		Still:         core.NewSignalFunc(cx, core.ImageSource{}, nil),
+		Sessions:      core.NewSignalFunc(cx, []protocol.RemoteDesktopSession(nil), nil),
+		LogcatOpen:    core.NewSignal(cx, false),
+		LogcatLoading: core.NewSignal(cx, false),
+		LogcatOutput:  core.NewSignal(cx, ""),
+		LogcatError:   core.NewSignal(cx, ""),
+		LogcatPackage: core.NewSignal(cx, ""),
 
 		Video:         core.NewSignal(cx, 0),
 		VideoStats:    core.NewSignal(cx, RemoteVideoStats{}),
@@ -376,6 +387,7 @@ func (r *RemoteDesktopState) Close() {
 	r.Fit.Set(false)
 	r.Full.Set(false)
 	r.Private.Set(false)
+	r.LogcatOpen.Set(false)
 	r.Computers.Choosing.Set(false)
 	r.Computers.target = HostEntry{}
 	r.Stop()

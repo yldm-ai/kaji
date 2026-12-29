@@ -40,6 +40,15 @@ func (s *AppState) decisionTarget(c SlotCard) (RemoteHost, bool) {
 	return h, ok && h.Status != RemoteOffline && h.ServerID == c.ServerID && matchesDecision(c, h.Sessions)
 }
 
+// takesAnswer reports whether an answer can go to h now, and says so when it cannot. The request stays on screen then.
+func (s *AppState) takesAnswer(h RemoteHost) bool {
+	if !h.connected() {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
+		return false
+	}
+	return true
+}
+
 // DecidePermission answers permission card c. An "always" covers the whole tool, whatever it runs (AlwaysAllowCard covers less).
 func (s *AppState) DecidePermission(c SlotCard, dec protocol.PermissionDecision, message string) bool {
 	return s.decidePermission(c, dec, "", message)
@@ -71,6 +80,9 @@ func (s *AppState) decidePermission(c SlotCard, dec protocol.PermissionDecision,
 		}
 		s.resolveLocalPermission(protocol.PermissionResponseRequest{SessionID: c.Session.ID, PermissionID: c.Permission.ID, Decision: dec, Scope: scope, Message: message})
 		return true
+	}
+	if !s.takesAnswer(h) {
+		return false
 	}
 	req := protocol.PermissionResponseRequest{SessionID: c.Session.ID, PermissionID: c.Permission.ID, Decision: dec, Scope: scope, Message: message}
 	s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.SessionSnapshot) {
@@ -108,6 +120,9 @@ func (s *AppState) answerCard(c SlotCard, approved bool) bool {
 			s.DeclineQuestion(q)
 		}
 		return true
+	}
+	if !s.takesAnswer(h) {
+		return false
 	}
 	a := s.QuestionAnswerOf(q)
 	req := protocol.QuestionAnswerRequest{SessionID: c.Session.ID, QuestionID: c.Question.ID, Approved: approved}

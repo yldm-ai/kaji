@@ -14,16 +14,22 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+type b64DecodeScratch struct {
+	src []byte
+	dst []byte
+}
+
 var (
 	b64DecodePool = sync.Pool{
 		New: func() any {
-			b := make([]byte, 0, 16*1024)
-			return &b
+			return &b64DecodeScratch{
+				src: make([]byte, 0, 24*1024),
+				dst: make([]byte, 0, 16*1024),
+			}
 		},
 	}
 	pendingPCMPool = sync.Pool{
@@ -70,26 +76,26 @@ func putScratchPCM(bp *[]int16, s []int16) {
 	}
 }
 
-func decodeBase64Pooled(s string) ([]byte, *[]byte, error) {
-	bp := b64DecodePool.Get().(*[]byte)
-	maxLen := base64.StdEncoding.DecodedLen(len(s))
-	if cap(*bp) < maxLen {
-		*bp = make([]byte, maxLen)
+func decodeBase64Pooled(s string) ([]byte, *b64DecodeScratch, error) {
+	sc := b64DecodePool.Get().(*b64DecodeScratch)
+	sc.src = append(sc.src[:0], s...)
+	maxLen := base64.StdEncoding.DecodedLen(len(sc.src))
+	if cap(sc.dst) < maxLen {
+		sc.dst = make([]byte, maxLen)
 	} else {
-		*bp = (*bp)[:maxLen]
+		sc.dst = sc.dst[:maxLen]
 	}
-	src := unsafe.Slice(unsafe.StringData(s), len(s))
-	n, err := base64.StdEncoding.Decode(*bp, src)
+	n, err := base64.StdEncoding.Decode(sc.dst, sc.src)
 	if err != nil {
-		b64DecodePool.Put(bp)
+		putB64Buf(sc)
 		return nil, nil, err
 	}
-	return (*bp)[:n], bp, nil
+	return sc.dst[:n], sc, nil
 }
 
-func putB64Buf(bp *[]byte) {
-	if bp != nil && cap(*bp) <= 256*1024 {
-		b64DecodePool.Put(bp)
+func putB64Buf(sc *b64DecodeScratch) {
+	if sc != nil && cap(sc.dst) <= 256*1024 && cap(sc.src) <= 384*1024 {
+		b64DecodePool.Put(sc)
 	}
 }
 
@@ -306,21 +312,13 @@ func (m *DictationManager) Chunk(msg protocol.DictationChunkMessage) bool {
 	}
 	if msg.Seq >= st.nextSeq {
 		if msg.Seq == st.nextSeq {
-			// In-order fast path: bypass map insert/delete and avoid extra PCM copies on little-endian hosts.
+			// In-order fast path: bypass map insert/delete and reuse stream scratch PCM buffer.
 			raw, bp, err := decodeBase64Pooled(msg.AudioBase64)
 			var samples []int16
 			if err == nil {
-				if len(raw)%2 != 0 {
-					err = errors.New("PCM16 chunk length must be even")
-				} else if hostLittleEndian && (len(raw) == 0 || uintptr(unsafe.Pointer(unsafe.SliceData(raw)))%2 == 0) {
-					if len(raw) > 0 {
-						samples = unsafe.Slice((*int16)(unsafe.Pointer(unsafe.SliceData(raw))), len(raw)/2)
-					}
-				} else {
-					samples, err = decodePCM16LEInto(st.scratchPCM, raw)
-					if err == nil {
-						st.scratchPCM = samples
-					}
+				samples, err = decodePCM16LEInto(st.scratchPCM, raw)
+				if err == nil {
+					st.scratchPCM = samples
 				}
 			}
 			if err != nil {

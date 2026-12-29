@@ -72,7 +72,7 @@ func LostSince(app *state.AppState) time.Time {
 // StateOf reads the state of h: of the current computer from the connection, of another one from the session that keeps its workspaces listed (tracked).
 func StateOf(app *state.AppState, h state.HostEntry) State {
 	if h.ID == app.ActiveHostID.Get() {
-		switch app.ConnStatus.Get() {
+		switch app.ShownStatus() {
 		case "connected":
 			return State{Online: true}
 		case "connecting":
@@ -84,7 +84,7 @@ func StateOf(app *state.AppState, h state.HostEntry) State {
 	switch {
 	case ok && remote.Status == state.RemoteOnline:
 		return State{Online: true}
-	case app.DialingHosts.Get()[h.ID]:
+	case ok && remote.Status == state.RemoteStale && !app.Unreachable(), app.DialingHosts.Get()[h.ID]:
 		return State{Connecting: true}
 	case remote.Hub:
 		// One that is polled was there when its last list came.

@@ -40,7 +40,7 @@ func (c *CodexProvider) Compact(ctx context.Context, req CompactRequest, sink Ev
 	if strings.ToLower(strings.TrimSpace(os.Getenv("KAJI_CODEX_TRANSPORT"))) == "exec" {
 		return TurnResult{}, ErrCompactionUnsupported
 	}
-	res, fallback, err := c.runAppServerTurn(ctx, bin, prefix, req.TurnRequest, sink, &req)
+	res, fallback, err := c.runAppServerTurn(ctx, bin, prefix, req.TurnRequest, sink, &req, &codexModelPick{})
 	if fallback {
 		return TurnResult{}, ErrCompactionUnsupported
 	}

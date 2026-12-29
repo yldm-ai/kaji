@@ -74,3 +74,71 @@ func TestRestartHoldKeepsQueueAfterTurnEndsAndSurvivesRestart(t *testing.T) {
 		t.Fatalf("held sessions left after resuming: %v, %v", ids, err)
 	}
 }
+
+// A prompt held for a restart does not start in a session that was archived meanwhile, also not in the next daemon. It starts when the session comes back.
+func TestRestartHoldStartsNothingInAnArchivedSession(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.HoldTurns(true)
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "held"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.Archive(ag.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	waits := func(m *Manager, when string) {
+		t.Helper()
+		if s, _ := m.Get(ag.ID); !s.Archived || s.Status == protocol.SessionStatusRunning || len(s.QueuedMessages) != 1 {
+			t.Fatalf("%s: archived %v, status %s, queue %d; want an idle archived session with one queued", when, s.Archived, s.Status, len(s.QueuedMessages))
+		}
+	}
+	mgr.HoldTurns(false)
+	waits(mgr, "after the hold")
+
+	next, err := NewManager(mgr.store, mgr.registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next.ResumeHeldTurns()
+	waits(next, "after a restart")
+
+	if _, err := next.Archive(ag.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the held prompt to run once the session is back", func() bool {
+		s, _ := next.Get(ag.ID)
+		return len(s.QueuedMessages) == 0 && s.Status == protocol.SessionStatusIdle && s.LastUserText == "held"
+	})
+	if ids, err := next.store.RestartHeldSessions(); err != nil || len(ids) != 0 {
+		t.Fatalf("held sessions left: %v, %v", ids, err)
+	}
+}
+
+// A session that comes back while the hold is still in effect goes on waiting for its end.
+func TestRestartHoldOutlivesAnUndoneArchive(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.HoldTurns(true)
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "held"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, archived := range []bool{true, false} {
+		if _, err := mgr.Archive(ag.ID, archived); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s, _ := mgr.Get(ag.ID); len(s.QueuedMessages) != 1 {
+		t.Fatalf("the prompt did not wait for the end of the hold: %+v", s)
+	}
+	mgr.HoldTurns(false)
+	waitFor(t, "the held prompt to run", func() bool {
+		s, _ := mgr.Get(ag.ID)
+		return len(s.QueuedMessages) == 0 && s.Status == protocol.SessionStatusIdle && s.LastUserText == "held"
+	})
+}

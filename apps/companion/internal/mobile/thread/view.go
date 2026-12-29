@@ -32,7 +32,7 @@ func PhoneView(cx *core.Scope, app *state.AppState) core.Node {
 				t.header(cx),
 				t.sessionLine(cx),
 				core.Show{When: t.Conv.SearchOpen, Then: t.findBar},
-				phone.OfflineBarOf(cx, app, t.keptAt),
+				phone.OfflineBarOf(cx, app, t.lateCopy(cx)),
 				phoneNotices(cx, app),
 				t.transcript(cx),
 				t.composer.render(cx),
@@ -327,6 +327,7 @@ func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 		phoneParentNotice(cx, app),
 		phoneFolderNotice(cx, app),
 		phoneArchivedNotice(cx, app),
+		phoneNeedsNotice(cx, app),
 	}
 }
 

@@ -1,11 +1,11 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1244,17 +1244,26 @@ func (sh *ShellUIState) SearchWorkspaceFiles(query string, done func([]protocol.
 		if err != nil {
 			list = nil
 		}
-		files := make([]protocol.DirectorySuggestion, 0, len(list))
+		type rankedFile struct {
+			item protocol.DirectorySuggestion
+			rank int
+		}
+		ranked := make([]rankedFile, 0, len(list))
+		lowerQ := strings.ToLower(q)
 		for _, e := range list {
 			if !e.IsDir {
-				files = append(files, e)
+				ranked = append(ranked, rankedFile{item: e, rank: fileMatchRankLower(e.Path, lowerQ)})
 			}
 		}
-		sort.SliceStable(files, func(i, j int) bool {
-			return fileMatchRank(files[i].Path, q) < fileMatchRank(files[j].Path, q)
+		slices.SortStableFunc(ranked, func(a, b rankedFile) int {
+			return cmp.Compare(a.rank, b.rank)
 		})
-		if len(files) > 20 {
-			files = files[:20]
+		if len(ranked) > 20 {
+			ranked = ranked[:20]
+		}
+		files := make([]protocol.DirectorySuggestion, len(ranked))
+		for i := range ranked {
+			files[i] = ranked[i].item
 		}
 		app.Scope.Post(func() { done(files) })
 	}()
@@ -1262,15 +1271,19 @@ func (sh *ShellUIState) SearchWorkspaceFiles(query string, done func([]protocol.
 
 // fileMatchRank orders file hits: a base name starting with the query first, then a base name containing it, then the rest.
 func fileMatchRank(path, query string) int {
-	q := strings.ToLower(query)
-	base := strings.ToLower(path)
-	if i := strings.LastIndex(base, "/"); i >= 0 {
+	return fileMatchRankLower(path, strings.ToLower(query))
+}
+
+func fileMatchRankLower(path, lowerQ string) int {
+	base := path
+	if i := strings.LastIndexByte(base, '/'); i >= 0 {
 		base = base[i+1:]
 	}
+	base = strings.ToLower(base)
 	switch {
-	case strings.HasPrefix(base, q):
+	case strings.HasPrefix(base, lowerQ):
 		return 0
-	case strings.Contains(base, q):
+	case strings.Contains(base, lowerQ):
 		return 1
 	}
 	return 2

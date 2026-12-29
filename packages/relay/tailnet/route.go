@@ -74,6 +74,12 @@ func interfaceWith(ip netip.Addr) string {
 	for _, i := range ifaces {
 		addrs, _ := i.Addrs()
 		for _, a := range addrs {
+			if ipNet, ok := a.(*net.IPNet); ok {
+				if addr, ok := netip.AddrFromSlice(ipNet.IP); ok && addr.Unmap() == ip {
+					return i.Name
+				}
+				continue
+			}
 			if p, err := netip.ParsePrefix(a.String()); err == nil && p.Addr().Unmap() == ip {
 				return i.Name
 			}

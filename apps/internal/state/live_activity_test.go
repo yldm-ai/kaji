@@ -705,7 +705,7 @@ func TestLiveActivityLinkedComputerDrops(t *testing.T) {
 	far.d.Close()
 	l.app.WaitUntil(10*time.Second, func() bool {
 		h, ok := l.state.RemoteSessions.GetUntracked()["far"]
-		return ok && h.Status == RemoteOffline
+		return ok && !h.connected()
 	})
 	// The active computer goes on vouching for its own lists, and only for those.
 	// The reply may arrive while the clock still advances, so any time after the drop counts.

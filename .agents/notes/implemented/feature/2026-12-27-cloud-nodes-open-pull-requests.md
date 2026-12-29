@@ -10,7 +10,7 @@ A cloud node could push with its [deploy keys](2026-12-26-cloud-nodes-take-work-
 
 - **The keys push, a token does the rest.** `cloud_pool.github_app` names a GitHub App of the user by its ID and private key. The daemon makes an installation token for each node and signs `gh` in there with it, over SSH.
 - **A token opens the node's repositories only**, the ones that it has deploy keys for. Work for another repository brings a new token at once.
-- **A node cannot merge.** The token asks for `pull_requests: write` and `contents: read`, and for reading checks, actions and statuses where the app may. This holds even when the app itself may do more.
+- **A node cannot merge** ([no longer so](../bug-fix/2026-12-29-cloud-nodes-push-and-merge-with-the-apps-permissions.md): the token has the permissions of the app, and pushes where a deploy key is refused). The token asks for `pull_requests: write` and `contents: read`, and for reading checks, actions and statuses where the app may. This holds even when the app itself may do more.
 - **The app's key stays on the daemon's computer**, in a file that other users cannot read. The daemon refuses one that they can.
 - **Renewed half an hour before its end**, by the check that each node gets every minute. The state is the token in memory: after a restart the daemon makes a new one, and the former ends by itself.
 - **`gh` reads its file each time**, so sessions that are under way go on with the next token. An environment variable would keep the first one.

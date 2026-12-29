@@ -91,37 +91,53 @@ func ResolveServiceBindHost(daemonListenHost string) string {
 
 // ServiceEnv builds HOST, PASEO_PORT/URL and PASEO_SERVICE_<NAME>_PORT/URL (plus KAJI_* aliases) for one service among its workspace peers.
 func ServiceEnv(scriptName, bindHost string, peers map[string]int) (map[string]string, error) {
-	names := make([]string, 0, len(peers))
+	self, hasSelf := peers[scriptName]
+	normKeys := make(map[string]string, len(peers))
+	seen := make(map[string]string, len(peers))
+	hasCollision := false
 	for name := range peers {
-		names = append(names, name)
+		key := NormalizeServiceEnvName(name)
+		normKeys[name] = key
+		if _, dup := seen[key]; dup {
+			hasCollision = true
+		} else {
+			seen[key] = name
+		}
 	}
-	if err := CheckServiceEnvCollisions(names); err != nil {
-		return nil, err
+	if hasCollision {
+		names := make([]string, 0, len(peers))
+		for name := range peers {
+			names = append(names, name)
+		}
+		if err := CheckServiceEnvCollisions(names); err != nil {
+			return nil, err
+		}
 	}
-	self, ok := peers[scriptName]
-	if !ok {
+	if !hasSelf {
 		return nil, fmt.Errorf("service %q is missing from workspace service peers", scriptName)
 	}
-	url := func(port int) string { return "http://localhost:" + strconv.Itoa(port) }
-	env := map[string]string{
-		"HOST":       bindHost,
-		"PASEO_PORT": strconv.Itoa(self),
-		"PASEO_URL":  url(self),
-		"KAJI_URL":   url(self),
-	}
+	selfPort := strconv.Itoa(self)
+	selfURL := "http://localhost:" + selfPort
+	env := make(map[string]string, 4+4*len(peers))
+	env["HOST"] = bindHost
+	env["PASEO_PORT"] = selfPort
+	env["PASEO_URL"] = selfURL
+	env["KAJI_URL"] = selfURL
 	for name, port := range peers {
-		key := NormalizeServiceEnvName(name)
-		env["PASEO_SERVICE_"+key+"_PORT"] = strconv.Itoa(port)
-		env["PASEO_SERVICE_"+key+"_URL"] = url(port)
-		env["KAJI_SERVICE_"+key+"_PORT"] = strconv.Itoa(port)
-		env["KAJI_SERVICE_"+key+"_URL"] = url(port)
+		key := normKeys[name]
+		portStr := strconv.Itoa(port)
+		u := "http://localhost:" + portStr
+		env["PASEO_SERVICE_"+key+"_PORT"] = portStr
+		env["PASEO_SERVICE_"+key+"_URL"] = u
+		env["KAJI_SERVICE_"+key+"_PORT"] = portStr
+		env["KAJI_SERVICE_"+key+"_URL"] = u
 	}
 	return env, nil
 }
 
 // FreePort asks the OS for an unused loopback TCP port.
 func FreePort() (int, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return 0, err
 	}
@@ -131,7 +147,10 @@ func FreePort() (int, error) {
 
 // PortAvailable reports whether port can be bound on loopback right now.
 func PortAvailable(port int) bool {
-	ln, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if port < 0 || port > 65535 {
+		return false
+	}
+	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
 	if err != nil {
 		return false
 	}

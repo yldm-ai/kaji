@@ -428,6 +428,73 @@ func TestProjectTeamBoundary(t *testing.T) {
 	}
 }
 
+// Clients send back the whole group, so a link to a project that was removed must not stop other changes.
+func TestTeamOfARemovedProjectCanBeChanged(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	path := t.TempDir()
+	p, _, err := svc.deps.Store.AddProject(protocol.Project{ID: "atlas", Name: "Atlas", Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Lead", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := svc.UpsertGroup(protocol.BotGroup{Name: "Atlas team", MemberBotIDs: []string{bot.ID}, ProjectID: &p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.deps.Store.DeleteProject(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	team.Name = "Former Atlas team"
+	if team, err = svc.UpsertGroup(team); err != nil || team.Name != "Former Atlas team" {
+		t.Fatalf("rename after the project was removed: %q %v", team.Name, err)
+	}
+	if _, err := svc.UpsertGroup(protocol.BotGroup{Name: "Second", MemberBotIDs: []string{bot.ID}, ProjectID: &p.ID}); err == nil || err.Error() != "project not found" {
+		t.Fatalf("new link to a removed project: %v", err)
+	}
+	back, _, err := svc.deps.Store.AddProject(protocol.Project{ID: "other", Name: "Atlas", Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := svc.ProjectSession(protocol.PrimaryBotTarget, back.ID); err != nil || cfg.Labels["kaji.project_team"] != team.ID {
+		t.Fatalf("the project came back without its team: %v %v", cfg.Labels, err)
+	}
+	none := ""
+	team.ProjectID = &none
+	if team, err = svc.UpsertGroup(team); err != nil || team.ProjectKey() != "" {
+		t.Fatalf("unlink: %q %v", team.ProjectKey(), err)
+	}
+}
+
+// Deleting the last bot of a team leaves its project to the primary bot, as one without a team.
+func TestProjectTeamWithoutBots(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	p, err := svc.deps.Store.SaveProject(protocol.Project{ID: "atlas", Name: "Atlas", Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	primary, err := svc.CreateBot(protocol.BotCreateRequest{EnsurePrimary: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Atlas", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpsertGroup(protocol.BotGroup{Name: "Atlas team", MemberBotIDs: []string{b.ID}, ProjectID: &p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteBot(b.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := svc.ProjectSession(protocol.PrimaryBotTarget, p.ID)
+	if err != nil || cfg.Labels["kaji.bot_id"] != primary.ID || cfg.Labels["kaji.project_team"] != "" {
+		t.Errorf("the work of the project goes to %v: %v", cfg.Labels, err)
+	}
+}
+
 func TestProjectSessionUsesBotContext(t *testing.T) {
 	svc, _ := newTestBotsService(t)
 	b, err := svc.CreateBot(protocol.BotCreateRequest{EnsurePrimary: true})

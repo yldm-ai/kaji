@@ -314,8 +314,8 @@ func orderDiffFiles(files []protocol.CheckoutDiffFile, order []string) []protoco
 	return out
 }
 
-// diffLanguageForPath maps common file extensions to Chroma canonical lexer names so uidiff.View hits O(1) lexers.Get instead of scanning 300+ glob patterns in lexers.Match. Unrecognized paths fall back to p unchanged.
-func diffLanguageForPath(p string) string {
+// DiffLanguageForPath maps common file extensions to Chroma canonical lexer names so uidiff.View hits O(1) lexers.Get instead of scanning 300+ glob patterns in lexers.Match. Unrecognized paths fall back to p unchanged.
+func DiffLanguageForPath(p string) string {
 	dot := strings.LastIndexByte(p, '.')
 	if dot < 0 || dot == len(p)-1 {
 		return p
@@ -896,7 +896,7 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 				delete(refs, path)
 			}
 		})
-		return core.View{Ref: ref, Children: []core.Node{diffFileSection(cx, app, checkout, item, slot, runGitOp, notes, hooks)}}
+		return core.View{Ref: ref, Children: []core.Node{diffFileSection(cx, app, checkout, item, slot, runGitOp, notes, hooks, false, false)}}
 	}
 	sectionKey := func(f protocol.CheckoutDiffFile) diffSectionKey {
 		return diffSectionKey{staged: f.Staged, path: f.Path}
@@ -976,6 +976,12 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 			hooks.Scrolled.Set(scrolled)
 		}
 	}
+	type diffListRowKind uint8
+	const (
+		diffListRowGenHeader diffListRowKind = iota
+		diffListRowWithheld
+		diffListRowFile
+	)
 	list := core.List{
 		Ref:      hooks.Nav.Stack,
 		TestID:   "diff-file-stack",
@@ -988,20 +994,48 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 			}
 			return diffSectionKey{}
 		},
-		RowType:       func(i int) any { _, ok := row(i); return ok },
+		RowType: func(i int) any {
+			f, ok := row(i)
+			if !ok {
+				return diffListRowGenHeader
+			}
+			if DiffWithheld(f) && !DiffShowsImages(f) {
+				return diffListRowWithheld
+			}
+			return diffListRowFile
+		},
 		EstimatedSize: 80,
-		// What a cell built for one file goes with it.
-		MaxCells: 8,
+		MaxCells:      8,
 		Row: func(cx *core.Scope, r core.ListRow) core.Node {
-			if r.Type() == false {
+			if r.Type() == diffListRowGenHeader {
 				return diffGeneratedGroupHeader(cx, func() int { return len(generated()) }, generatedOpen)
 			}
-			return core.Each(func() []protocol.CheckoutDiffFile {
-				if f, ok := row(r.Index()); ok {
-					return []protocol.CheckoutDiffFile{f}
+			item := core.NewMemoFunc(cx, func() protocol.CheckoutDiffFile {
+				f, _ := row(r.Index())
+				return f
+			}, diffFileEqual).Get
+			ref := &core.Ref{}
+			var trackedPath string
+			cx.Effect(func() {
+				p := item().Path
+				cx.Untrack(func() {
+					if trackedPath != "" && trackedPath != p && refs[trackedPath] == ref {
+						delete(refs, trackedPath)
+					}
+					trackedPath = p
+					if p != "" && refs[p] == nil {
+						refs[p] = ref
+					}
+				})
+			})
+			cx.Cleanup(func() {
+				if trackedPath != "" && refs[trackedPath] == ref {
+					delete(refs, trackedPath)
 				}
-				return nil
-			}, sectionKey, section)
+			})
+			return core.View{Ref: ref, Children: []core.Node{
+				diffFileSection(cx, app, checkout, item, nil, runGitOp, notes, hooks, true, r.Type() == diffListRowWithheld),
+			}}
 		},
 	}
 	stack := core.Scroll{
@@ -1060,7 +1094,7 @@ func DiffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 }
 
 // diffFileSection is one file of the stacked diffs: a header with its path, counts and actions, and its diff unless collapsed.
-func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string, file func() protocol.CheckoutDiffFile, slot *diffSectionSlot, runGitOp GitOp, notes DiffNoteHooks, hooks DiffStackHooks) core.Node {
+func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string, file func() protocol.CheckoutDiffFile, slot *diffSectionSlot, runGitOp GitOp, notes DiffNoteHooks, hooks DiffStackHooks, recycled bool, withheldOnly bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	readOnly := hooks.commit != nil
 	var collapsed func() bool
@@ -1072,9 +1106,18 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 		collapsed = core.NewMemo(cx, func() bool { return app.DiffReview.Collapsed(checkout(), file()) }).Get
 		toggle = func() { app.DiffReview.SetCollapsed(checkout(), file().Path, !collapsed()) }
 	}
-	// The stack keys sections by path, so a section's test IDs stay put.
-	path := core.Untracked(cx, file).Path
-	id := func(part string) string { return "diff-file-" + part + "-" + path }
+	// In non-recycled stack mode, sections are keyed per file so static per-path button TestIDs stay put.
+	// In recycled list mode, the root view updates its TestID dynamically via TestIDFunc.
+	var staticTestID string
+	var testIDFunc func() string
+	id := func(part string) string { return "" }
+	if recycled {
+		testIDFunc = func() string { return "diff-file-" + file().Path }
+	} else {
+		path := core.Untracked(cx, file).Path
+		staticTestID = "diff-file-" + path
+		id = func(part string) string { return "diff-file-" + part + "-" + path }
+	}
 	gitButton := func(part string, icon func() *core.SVG, label func() string, op func(cl *client.Client, ctx context.Context, cwd string, paths []string) error) core.Node {
 		return motion.IconButton{
 			TestID:    id(part),
@@ -1093,9 +1136,10 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 	}
 
 	return core.View{
-		TestID:    "diff-file-" + path,
-		Style:     core.Style{Borders: core.Edges{Bottom: 1}},
-		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
+		TestID:     staticTestID,
+		TestIDFunc: testIDFunc,
+		Style:      core.Style{Borders: core.Edges{Bottom: 1}},
+		StyleFunc:  func() core.Style { return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}} },
 		Children: []core.Node{
 			changedFileMenu(app, func() string { return file().Path }, func() bool { return !readOnly && file().Status != "deleted" }, core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 10), MinHeight: core.Pt(34)},
@@ -1219,17 +1263,37 @@ func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string
 			}),
 			core.Show{
 				When: func() bool { return !collapsed() },
-				Then: func(cx *core.Scope) core.Node { return diffFileBody(cx, app, file, slot, notes, hooks) },
+				Then: func(cx *core.Scope) core.Node {
+					if withheldOnly {
+						fileFn := func() *protocol.CheckoutDiffFile { f := file(); return &f }
+						return diffFileNotice(cx, fileFn, hooks, recycled)
+					}
+					return diffFileBody(cx, app, file, slot, notes, hooks, recycled)
+				},
 			},
 		},
 	}
 }
 
 // diffFileBody is one stacked file's diff, with its inline review annotations. A uidiff.View has no height of its own: its rows scroll in an absolutely positioned core.Scroll (nsgo base/diff/view.go:453-455), so the body starts at an estimated height, takes the content height the view reports through OnScroll, and the pane's scroll view scrolls the whole stack (https://github.com/nsgo-dev/nsgo/issues/3021). Each file gets its own view, built from the file's whole old and new content, under the stack's own header with its viewed state, collapse and notices, rather than one multi-file Patch view. For large stacks, offscreen files hold their height with a lightweight placeholder until scrolled near the viewport.
-func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, slot *diffSectionSlot, notes DiffNoteHooks, hooks DiffStackHooks) core.Node {
-	at := diffSectionKey{staged: core.Untracked(cx, file).Staged, path: core.Untracked(cx, file).Path}
+func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.CheckoutDiffFile, slot *diffSectionSlot, notes DiffNoteHooks, hooks DiffStackHooks, recycled bool) core.Node {
+	at := core.NewMemo(cx, func() diffSectionKey {
+		f := file()
+		return diffSectionKey{staged: f.Staged, path: f.Path}
+	})
 	height := core.NewSignal(cx, core.Points(160))
-	if known := hooks.heights[at]; known > 0 {
+	if recycled {
+		cx.Effect(func() {
+			k := at.Get()
+			cx.Untrack(func() {
+				if known := hooks.heights[k]; known > 0 {
+					height.Set(known)
+				} else {
+					height.Set(160)
+				}
+			})
+		})
+	} else if known := hooks.heights[at.GetUntracked()]; known > 0 {
 		height.Set(known)
 	}
 	sized := core.Style{Width: core.Pct(100)}
@@ -1237,89 +1301,99 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 	onScroll := func(e core.ScrollEvent) {
 		if h := e.ContentSize.Height; h > 0 {
 			height.Set(h)
-			hooks.heights[at] = h
+			hooks.heights[at.GetUntracked()] = h
 		}
 	}
 	fileFn := func() *protocol.CheckoutDiffFile { f := file(); return &f }
 	withheld := core.NewMemo(cx, func() bool { return DiffWithheld(file()) }).Get
 	showsImages := core.NewMemo(cx, func() bool { return DiffShowsImages(file()) }).Get
+	renderMounted := func(cx *core.Scope) core.Node {
+		path := core.NewMemo(cx, func() string { return file().Path }).Get
+		lang := core.NewMemo(cx, func() string { return DiffLanguageForPath(path()) }).Get
+		showsPatch := core.NewMemo(cx, func() bool { return DiffShowsPatch(app, file()) }).Get
+		var annotations func() []basediff.Annotation
+		if notes.anchored != nil {
+			annotations = reviewNoteAnnotationsWith(cx, notes.anchored, path)
+		} else {
+			annotations = core.NewMemoFunc(cx, ReviewNoteAnnotations(app, path), slices.Equal).Get
+		}
+		selectLines := func(lines *basediff.LineRange) { notes.SelectLines(file().Path, lines) }
+		renderAnnotation := func(cx *core.Scope, a basediff.Annotation) core.Node {
+			return reviewNoteCardWith(cx, app, notes.anchored, path, a.ID)
+		}
+		renderAdd := func(cx *core.Scope, lines basediff.LineRange) core.Node {
+			return motion.IconButton{
+				Icon:    lucide.MessageSquarePlus,
+				Size:    20,
+				Label:   locales.DiffReviewComment(cx),
+				OnPress: func() { notes.Start(file().Path, lines) },
+			}
+		}
+		// The notes and the whitespace choice belong to the review of the workspace's own changes.
+		if hooks.commit != nil {
+			showsPatch = core.NewMemo(cx, func() bool { return file().TooLarge }).Get
+			annotations, selectLines, renderAnnotation, renderAdd = nil, nil, nil, nil
+		}
+		oldVal := core.NewMemo(cx, func() string { return file().OldContent }).Get
+		newVal := core.NewMemo(cx, func() string { return file().NewContent }).Get
+		// The view reports its changes' boxes, which n and p step through across the stack.
+		hunks := &DiffFileHunks{path: core.Untracked(cx, file).Path, body: &core.Ref{}, view: &basediff.Ref{}}
+		if recycled {
+			cx.Effect(func() {
+				p := path()
+				cx.Untrack(func() { hunks.path = p })
+			})
+		}
+		hooks.Nav.Hunks[hunks] = true
+		cx.Cleanup(func() { delete(hooks.Nav.Hunks, hunks) })
+		onHunks := func(b []basediff.HunkBounds) {
+			hunks.bounds = b
+			if slot != nil && slot.jump != 0 && len(b) > 0 {
+				cx.Post(func() { finishJump(app, slot) })
+			}
+		}
+		return core.View{Ref: hunks.body, Children: []core.Node{core.Show{
+			When: showsPatch,
+			Then: func(cx *core.Scope) core.Node {
+				return PatchDiffView(cx, app, fileFn, onScroll, styleFunc, hunks.view, onHunks)
+			},
+			Else: func(cx *core.Scope) core.Node {
+				return uidiff.View{
+					TestID:                "diff-viewer",
+					OldValue:              oldVal,
+					NewValue:              newVal,
+					LanguageFunc:          lang,
+					UnifiedFunc:           app.DiffUnified.Get,
+					SoftWrapFunc:          app.DiffReview.WrapLines.Get,
+					Selectable:            true,
+					FontFamily:            app.CodeFamily(),
+					FontSizeFunc:          app.CodeFontSize,
+					Annotations:           annotations,
+					RenderAnnotation:      renderAnnotation,
+					RenderAddAnnotation:   renderAdd,
+					OnLineSelectionChange: selectLines,
+					OnScroll:              onScroll,
+					OnHunkBoundsChange:    onHunks,
+					Ref:                   hunks.view,
+					Style:                 sized,
+					StyleFunc:             styleFunc,
+				}
+			},
+		}}}
+	}
 	return core.View{
 		Children: []core.Node{
-			diffFileNotice(cx, fileFn, hooks),
+			diffFileNotice(cx, fileFn, hooks, recycled),
 			core.Show{When: showsImages, Then: func(cx *core.Scope) core.Node { return DiffImages(cx, app, file, false) }},
 			core.Show{
 				When: func() bool { return !withheld() },
 				Then: func(cx *core.Scope) core.Node {
+					if slot == nil {
+						return renderMounted(cx)
+					}
 					return core.Show{
 						When: slot.mounted.Get,
-						Then: func(cx *core.Scope) core.Node {
-							path := core.NewMemo(cx, func() string { return file().Path }).Get
-							lang := core.NewMemo(cx, func() string { return diffLanguageForPath(path()) }).Get
-							showsPatch := core.NewMemo(cx, func() bool { return DiffShowsPatch(app, file()) }).Get
-							var annotations func() []basediff.Annotation
-							if notes.anchored != nil {
-								annotations = reviewNoteAnnotationsWith(cx, notes.anchored, path)
-							} else {
-								annotations = core.NewMemoFunc(cx, ReviewNoteAnnotations(app, path), slices.Equal).Get
-							}
-							selectLines := func(lines *basediff.LineRange) { notes.SelectLines(file().Path, lines) }
-							renderAnnotation := func(cx *core.Scope, a basediff.Annotation) core.Node {
-								return reviewNoteCardWith(cx, app, notes.anchored, path, a.ID)
-							}
-							renderAdd := func(cx *core.Scope, lines basediff.LineRange) core.Node {
-								return motion.IconButton{
-									Icon:    lucide.MessageSquarePlus,
-									Size:    20,
-									Label:   locales.DiffReviewComment(cx),
-									OnPress: func() { notes.Start(file().Path, lines) },
-								}
-							}
-							// The notes and the whitespace choice belong to the review of the workspace's own changes.
-							if hooks.commit != nil {
-								showsPatch = core.NewMemo(cx, func() bool { return file().TooLarge }).Get
-								annotations, selectLines, renderAnnotation, renderAdd = nil, nil, nil, nil
-							}
-							oldVal := core.NewMemo(cx, func() string { return file().OldContent }).Get
-							newVal := core.NewMemo(cx, func() string { return file().NewContent }).Get
-							// The view reports its changes' boxes, which n and p step through across the stack.
-							hunks := &DiffFileHunks{path: core.Untracked(cx, file).Path, body: &core.Ref{}, view: &basediff.Ref{}}
-							hooks.Nav.Hunks[hunks] = true
-							cx.Cleanup(func() { delete(hooks.Nav.Hunks, hunks) })
-							onHunks := func(b []basediff.HunkBounds) {
-								hunks.bounds = b
-								if slot.jump != 0 && len(b) > 0 {
-									cx.Post(func() { finishJump(app, slot) })
-								}
-							}
-							return core.View{Ref: hunks.body, Children: []core.Node{core.Show{
-								When: showsPatch,
-								Then: func(cx *core.Scope) core.Node {
-									return PatchDiffView(cx, app, fileFn, onScroll, styleFunc, hunks.view, onHunks)
-								},
-								Else: func(cx *core.Scope) core.Node {
-									return uidiff.View{
-										TestID:                "diff-viewer",
-										OldValue:              oldVal,
-										NewValue:              newVal,
-										LanguageFunc:          lang,
-										UnifiedFunc:           app.DiffUnified.Get,
-										SoftWrapFunc:          app.DiffReview.WrapLines.Get,
-										Selectable:            true,
-										FontFamily:            app.CodeFamily(),
-										FontSizeFunc:          app.CodeFontSize,
-										Annotations:           annotations,
-										RenderAnnotation:      renderAnnotation,
-										RenderAddAnnotation:   renderAdd,
-										OnLineSelectionChange: selectLines,
-										OnScroll:              onScroll,
-										OnHunkBoundsChange:    onHunks,
-										Ref:                   hunks.view,
-										Style:                 sized,
-										StyleFunc:             styleFunc,
-									}
-								},
-							}}}
-						},
+						Then: renderMounted,
 						Else: func(cx *core.Scope) core.Node {
 							w := &diffWaiting{slot: slot, file: file, body: &core.Ref{}}
 							hooks.Nav.waiting[w] = true

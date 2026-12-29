@@ -27,6 +27,26 @@ const (
 	SessionModeFullAccess = "full-access"
 )
 
+// SessionModeSupervised is the name by which commands and tools ask for SessionModeDefault, the mode that waits for a person to approve. It never goes over the wire.
+const SessionModeSupervised = "supervised"
+
+// StartModeNamed is the mode to request for a new session when a command or a tool names one. SessionModeDefault reads like "the provider's default mode" and is passed for that, so there it means a mode left out; who wants to approve what the session does names SessionModeSupervised. Beside a profile, whose mode it replaces, it stays the mode that asks.
+// Note: see .agents/notes/implemented/bug-fix/2026-12-27-everyapi-sessions-do-not-ask.md.
+func StartModeNamed(mode, profile string) string {
+	if strings.TrimSpace(mode) == SessionModeDefault && strings.TrimSpace(profile) == "" {
+		return ""
+	}
+	return SessionModeNamed(mode)
+}
+
+// SessionModeNamed is the mode that a command or a tool names for a session that exists.
+func SessionModeNamed(mode string) string {
+	if strings.TrimSpace(mode) == SessionModeSupervised {
+		return SessionModeDefault
+	}
+	return mode
+}
+
 // SessionModeAliases lists the IDs that providers give one of Kaji's generic modes, the best match first. Auto has those of the ask-before-acting modes it runs on; a provider's own mode has none.
 func SessionModeAliases(mode string) []string {
 	switch mode {

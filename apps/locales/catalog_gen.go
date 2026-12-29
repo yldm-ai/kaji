@@ -653,6 +653,9 @@ var Parameters = map[string][]string{
 	"SkillsRepoChanges":                 {"files"},
 	"SkillsRepoOmitted":                 {"size"},
 	"SkillsRepoRemoveTitle":             {"name"},
+	"SessionArchivedMerged":             {"number"},
+	"SessionNeedsYou":                   {"what"},
+	"SessionNeedsRechecked":             {"count"},
 	"SessionDeleteTitle":                {"title"},
 	"SessionArchivedToast":              {"title"},
 	"HandOrder":                         {"name"},
@@ -817,6 +820,8 @@ var Parameters = map[string][]string{
 	"RemoteDesktopClipTake":             {"host"},
 	"RemoteDesktopClipGive":             {"host"},
 	"RemoteDesktopClipGiven":            {"host"},
+	"RemoteDeviceInstalled":             {"file"},
+	"RemoteDeviceWebUICopied":           {"url"},
 	"RemoteDesktopLocked":               {"host"},
 	"RemoteDesktopNoScreenSharing":      {"host"},
 	"RemoteDesktopTransferProgress":     {"done", "total"},
@@ -1502,6 +1507,9 @@ type Translation struct {
 	SkillsRepoChanges                 func(files string) string
 	SkillsRepoOmitted                 func(size string) string
 	SkillsRepoRemoveTitle             func(name string) string
+	SessionArchivedMerged             func(number string) string
+	SessionNeedsYou                   func(what string) string
+	SessionNeedsRechecked             func(count int) string
 	SessionDeleteTitle                func(title string) string
 	SessionArchivedToast              func(title string) string
 	HandOrder                         func(name string) string
@@ -1666,6 +1674,8 @@ type Translation struct {
 	RemoteDesktopClipTake             func(host string) string
 	RemoteDesktopClipGive             func(host string) string
 	RemoteDesktopClipGiven            func(host string) string
+	RemoteDeviceInstalled             func(file string) string
+	RemoteDeviceWebUICopied           func(url string) string
 	RemoteDesktopLocked               func(host string) string
 	RemoteDesktopNoScreenSharing      func(host string) string
 	RemoteDesktopTransferProgress     func(done string, total string) string
@@ -4331,6 +4341,7 @@ const (
 	textSkillsRepoProblemTwice
 	textSkillsRepoProblemTooLarge
 	textSessionIsArchived
+	textSessionArchivedFinished
 	textSessionDeleteDetail
 	textSessionRestore
 	textSessionNothingToArchive
@@ -5054,6 +5065,7 @@ const (
 	textRemoteDesktopSimulators
 	textRemoteSimulatorShutDown
 	textRemoteSimulatorForeign
+	textRemoteSimulatorUnsupported
 	textRemoteOpenWindows
 	textRemoteWindowsNone
 	textRemoteWindowMinimized
@@ -5067,6 +5079,15 @@ const (
 	textRemoteDeviceTurn
 	textRemoteDeviceVolumeUp
 	textRemoteDeviceVolumeDown
+	textRemoteDeviceInstallAPK
+	textRemoteDeviceInstallTitle
+	textRemoteDeviceLogcat
+	textRemoteDeviceLogcatPackage
+	textRemoteDeviceLogcatEmpty
+	textRemoteDeviceLogcatRefresh
+	textRemoteDeviceLogcatClear
+	textRemoteDeviceLogcatCleared
+	textRemoteDeviceWebUICopy
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
 	textRemoteDesktopUndo
@@ -5130,6 +5151,11 @@ const (
 	textSettingsRemoteDesktopDenied
 	textSettingsRemoteDesktopNotNeeded
 	textSettingsRemoteDesktopRequest
+	textSettingsTinydroid
+	textSettingsTinydroidMacOSUnsupported
+	textSettingsTinydroidLinuxDetail
+	textSettingsTinydroidReady
+	textSettingsTinydroidRunning
 	textTrayStopRemoteControl
 	textPaneDesign
 	textDesignNew
@@ -8951,6 +8977,7 @@ var keyOfText = [numTexts]string{
 	"skillsRepoProblemTwice",
 	"skillsRepoProblemTooLarge",
 	"sessionIsArchived",
+	"sessionArchivedFinished",
 	"sessionDeleteDetail",
 	"sessionRestore",
 	"sessionNothingToArchive",
@@ -9674,6 +9701,7 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopSimulators",
 	"remoteSimulatorShutDown",
 	"remoteSimulatorForeign",
+	"remoteSimulatorUnsupported",
 	"remoteOpenWindows",
 	"remoteWindowsNone",
 	"remoteWindowMinimized",
@@ -9687,6 +9715,15 @@ var keyOfText = [numTexts]string{
 	"remoteDeviceTurn",
 	"remoteDeviceVolumeUp",
 	"remoteDeviceVolumeDown",
+	"remoteDeviceInstallAPK",
+	"remoteDeviceInstallTitle",
+	"remoteDeviceLogcat",
+	"remoteDeviceLogcatPackage",
+	"remoteDeviceLogcatEmpty",
+	"remoteDeviceLogcatRefresh",
+	"remoteDeviceLogcatClear",
+	"remoteDeviceLogcatCleared",
+	"remoteDeviceWebUICopy",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
 	"remoteDesktopUndo",
@@ -9750,6 +9787,11 @@ var keyOfText = [numTexts]string{
 	"settingsRemoteDesktopDenied",
 	"settingsRemoteDesktopNotNeeded",
 	"settingsRemoteDesktopRequest",
+	"settingsTinydroid",
+	"settingsTinydroidMacOSUnsupported",
+	"settingsTinydroidLinuxDetail",
+	"settingsTinydroidReady",
+	"settingsTinydroidRunning",
 	"trayStopRemoteControl",
 	"paneDesign",
 	"designNew",
@@ -13569,6 +13611,7 @@ Changed on this host; remove it first to install it again
 Another skill of the repository has the same name
 It has too many or too large files
 This conversation is archived
+This conversation is archived: it was finished
 Its messages, checkpoints and pictures go. The files it changed stay as they are.
 Restore
 No session to archive
@@ -14292,6 +14335,7 @@ The computer's screen is visible again.
 Simulators
 Shut down
 Kaji didn't start this one, so something else may be using it.
+Unsupported
 Open windows
 No window is open.
 minimized
@@ -14305,6 +14349,15 @@ Shake
 Turn left
 Volume up
 Volume down
+Install debuggable APK…
+Choose a debuggable APK
+Logcat
+Debuggable package (optional)
+No log output.
+Refresh
+Clear
+Cleared device logcat.
+Copy web UI URL
 Fit the window in front to this screen
 Keyboard
 Undo
@@ -14368,6 +14421,11 @@ Allowed
 Not allowed
 Not needed
 Request
+Tinydroid (Android)
+Not supported on macOS. Requires a Linux x86-64 host (one device per computer, ADB port 5555).
+Linux x86-64 only · one device per computer · ADB 5555 · web UI
+Ready
+Running
 Stop remote control
 Design
 New design
@@ -18187,6 +18245,7 @@ owner/repo またはアドレス
 リポジトリ内に同じ名前のスキルがもう一つあります
 ファイルが多すぎるか、大きすぎます
 この会話はアーカイブ済みです
+この会話はアーカイブ済みです：作業が完了しました
 メッセージ、チェックポイント、画像が削除されます。変更されたファイルはそのまま残ります。
 復元
 アーカイブするセッションがありません
@@ -18910,6 +18969,7 @@ URL をコピー
 シミュレータ
 終了
 Kaji が起動したものではないため、ほかで使用中かもしれません。
+非対応
 開いているウィンドウ
 開いているウィンドウはありません。
 最小化
@@ -18923,6 +18983,15 @@ Kaji が起動したものではないため、ほかで使用中かもしれま
 左に回転
 音量を上げる
 音量を下げる
+デバッグ可能 APK をインストール…
+デバッグ可能 APK を選択
+Logcat
+デバッグ可能パッケージ（任意）
+ログ出力はありません。
+更新
+クリア
+デバイスの logcat をクリアしました。
+Web UI の URL をコピー
 手前のウインドウをこの画面に合わせる
 キーボード
 取り消す
@@ -18986,6 +19055,11 @@ Kaji が起動したものではないため、ほかで使用中かもしれま
 未許可
 不要
 要求
+Tinydroid（Android）
+macOS ではサポートされていません。Linux x86-64 ホストが必要です（1 台につき 1 デバイス、ADB ポート 5555）。
+Linux x86-64 専用・1 台につき 1 デバイス・ADB 5555・Web UI
+準備完了
+実行中
 リモート操作を終了
 デザイン
 新規デザイン
@@ -22805,6 +22879,7 @@ Kaji 自带同名技能
 仓库中有另一个同名技能
 文件过多或过大
 此对话已归档
+此对话已归档：工作已完成
 它的消息、检查点和图片会被删除，它改过的文件保持不变。
 恢复
 没有可归档的会话
@@ -23528,6 +23603,7 @@ Webhook 地址
 模拟器
 关机
 它不是由 Kaji 启动的，可能正被其他程序使用。
+不支持
 打开的窗口
 没有打开的窗口。
 已最小化
@@ -23541,6 +23617,15 @@ Webhook 地址
 向左旋转
 调高音量
 调低音量
+安装可调试 APK…
+选择可调试 APK
+Logcat
+可调试包名（可选）
+暂无日志输出。
+刷新
+清空
+已清空设备 logcat。
+复制 Web UI 地址
 让最前面的窗口适应这块屏幕
 键盘
 撤销
@@ -23604,6 +23689,11 @@ Webhook 地址
 未允许
 无需授权
 请求授权
+Tinydroid（Android）
+macOS 不支持。需要 Linux x86-64 主机（每台电脑仅限一台设备，ADB 端口 5555）。
+仅支持 Linux x86-64 · 每台电脑一台设备 · ADB 5555 · Web UI
+就绪
+运行中
 结束远程控制
 设计
 新建设计
@@ -25513,6 +25603,9 @@ func init() {
 		i18n.MessageSpec{Key: "skillsRepoChanges", Params: []i18n.Param{{Name: "files", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRepoOmitted", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "skillsRepoRemoveTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionArchivedMerged", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionNeedsYou", Params: []i18n.Param{{Name: "what", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionNeedsRechecked", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "sessionDeleteTitle", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sessionArchivedToast", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "handOrder", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -25677,6 +25770,8 @@ func init() {
 		i18n.MessageSpec{Key: "remoteDesktopClipTake", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipGive", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipGiven", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDeviceInstalled", Params: []i18n.Param{{Name: "file", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDeviceWebUICopied", Params: []i18n.Param{{Name: "url", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopLocked", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopNoScreenSharing", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopTransferProgress", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
@@ -27345,6 +27440,15 @@ func Supply(lang string, t Translation) {
 	if t.SkillsRepoRemoveTitle != nil {
 		s.SkillsRepoRemoveTitle = t.SkillsRepoRemoveTitle
 	}
+	if t.SessionArchivedMerged != nil {
+		s.SessionArchivedMerged = t.SessionArchivedMerged
+	}
+	if t.SessionNeedsYou != nil {
+		s.SessionNeedsYou = t.SessionNeedsYou
+	}
+	if t.SessionNeedsRechecked != nil {
+		s.SessionNeedsRechecked = t.SessionNeedsRechecked
+	}
 	if t.SessionDeleteTitle != nil {
 		s.SessionDeleteTitle = t.SessionDeleteTitle
 	}
@@ -27836,6 +27940,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteDesktopClipGiven != nil {
 		s.RemoteDesktopClipGiven = t.RemoteDesktopClipGiven
+	}
+	if t.RemoteDeviceInstalled != nil {
+		s.RemoteDeviceInstalled = t.RemoteDeviceInstalled
+	}
+	if t.RemoteDeviceWebUICopied != nil {
+		s.RemoteDeviceWebUICopied = t.RemoteDeviceWebUICopied
 	}
 	if t.RemoteDesktopLocked != nil {
 		s.RemoteDesktopLocked = t.RemoteDesktopLocked
@@ -70971,6 +71081,175 @@ func SessionIsArchived(cx *core.Scope) string { return textFor(cx, textSessionIs
 // SessionIsArchived is the package's SessionIsArchived in the language of msgs.
 func (msgs Messages) SessionIsArchived() string { return msgs.text(textSessionIsArchived) }
 
+// SessionArchivedMerged says "This conversation is archived: pull request #{number} is merged"
+// in the language the app shows under cx.
+func SessionArchivedMerged(cx *core.Scope, number string) string {
+	return For(cx).SessionArchivedMerged(number)
+}
+
+// SessionArchivedMerged is the package's SessionArchivedMerged in the language of msgs.
+func (msgs Messages) SessionArchivedMerged(number string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionArchivedMerged(number))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionArchivedMerged", number); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionArchivedMerged; f != nil {
+					return f(number)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionArchivedMerged", number); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionArchivedMerged; f != nil {
+					return f(number)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This conversation is archived: pull request #" + msgs.arg(number) + " is merged"
+		case "ja":
+			return "この会話はアーカイブ済みです：プルリクエスト #" + number + " はマージされました"
+		case "zh-Hans":
+			return "此对话已归档：Pull Request #" + number + " 已合并"
+		}
+	}
+}
+
+// SessionArchivedFinished says "This conversation is archived: it was finished"
+// in the language the app shows under cx.
+func SessionArchivedFinished(cx *core.Scope) string { return textFor(cx, textSessionArchivedFinished) }
+
+// SessionArchivedFinished is the package's SessionArchivedFinished in the language of msgs.
+func (msgs Messages) SessionArchivedFinished() string { return msgs.text(textSessionArchivedFinished) }
+
+// SessionNeedsYou says "Waiting for you: {what}"
+// in the language the app shows under cx.
+func SessionNeedsYou(cx *core.Scope, what string) string { return For(cx).SessionNeedsYou(what) }
+
+// SessionNeedsYou is the package's SessionNeedsYou in the language of msgs.
+func (msgs Messages) SessionNeedsYou(what string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionNeedsYou(what))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionNeedsYou", what); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionNeedsYou; f != nil {
+					return f(what)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionNeedsYou", what); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionNeedsYou; f != nil {
+					return f(what)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Waiting for you: " + msgs.arg(what)
+		case "ja":
+			return "対応待ち：" + what
+		case "zh-Hans":
+			return "等你处理：" + what
+		}
+	}
+}
+
+// SessionNeedsRechecked says "{count, plural, one {Kaji asked once whether this still applies} other {Kaji asked # times whether this still applies}}"
+// in the language the app shows under cx.
+func SessionNeedsRechecked(cx *core.Scope, count int) string {
+	return For(cx).SessionNeedsRechecked(count)
+}
+
+// SessionNeedsRechecked is the package's SessionNeedsRechecked in the language of msgs.
+func (msgs Messages) SessionNeedsRechecked(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionNeedsRechecked(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionNeedsRechecked", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionNeedsRechecked; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionNeedsRechecked", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionNeedsRechecked; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Kaji asked once whether this still applies")
+			default:
+				b.WriteString("Kaji asked ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" times whether this still applies")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("まだ必要かどうかを Kaji が ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 回確認しました")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("Kaji 已询问 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 次是否仍然需要")
+			}
+			return b.String()
+		}
+	}
+}
+
 // SessionDeleteTitle says "Delete \"{title}\" for good?"
 // in the language the app shows under cx.
 func SessionDeleteTitle(cx *core.Scope, title string) string {
@@ -84617,6 +84896,17 @@ func RemoteSimulatorForeign(cx *core.Scope) string { return textFor(cx, textRemo
 // RemoteSimulatorForeign is the package's RemoteSimulatorForeign in the language of msgs.
 func (msgs Messages) RemoteSimulatorForeign() string { return msgs.text(textRemoteSimulatorForeign) }
 
+// RemoteSimulatorUnsupported says "Unsupported"
+// in the language the app shows under cx.
+func RemoteSimulatorUnsupported(cx *core.Scope) string {
+	return textFor(cx, textRemoteSimulatorUnsupported)
+}
+
+// RemoteSimulatorUnsupported is the package's RemoteSimulatorUnsupported in the language of msgs.
+func (msgs Messages) RemoteSimulatorUnsupported() string {
+	return msgs.text(textRemoteSimulatorUnsupported)
+}
+
 // RemoteOpenWindows says "Open windows"
 // in the language the app shows under cx.
 //
@@ -84711,6 +85001,179 @@ func RemoteDeviceVolumeDown(cx *core.Scope) string { return textFor(cx, textRemo
 
 // RemoteDeviceVolumeDown is the package's RemoteDeviceVolumeDown in the language of msgs.
 func (msgs Messages) RemoteDeviceVolumeDown() string { return msgs.text(textRemoteDeviceVolumeDown) }
+
+// RemoteDeviceInstallAPK says "Install debuggable APK…"
+// in the language the app shows under cx.
+func RemoteDeviceInstallAPK(cx *core.Scope) string { return textFor(cx, textRemoteDeviceInstallAPK) }
+
+// RemoteDeviceInstallAPK is the package's RemoteDeviceInstallAPK in the language of msgs.
+func (msgs Messages) RemoteDeviceInstallAPK() string { return msgs.text(textRemoteDeviceInstallAPK) }
+
+// RemoteDeviceInstallTitle says "Choose a debuggable APK"
+// in the language the app shows under cx.
+func RemoteDeviceInstallTitle(cx *core.Scope) string {
+	return textFor(cx, textRemoteDeviceInstallTitle)
+}
+
+// RemoteDeviceInstallTitle is the package's RemoteDeviceInstallTitle in the language of msgs.
+func (msgs Messages) RemoteDeviceInstallTitle() string {
+	return msgs.text(textRemoteDeviceInstallTitle)
+}
+
+// RemoteDeviceInstalled says "Installed {file}"
+// in the language the app shows under cx.
+func RemoteDeviceInstalled(cx *core.Scope, file string) string {
+	return For(cx).RemoteDeviceInstalled(file)
+}
+
+// RemoteDeviceInstalled is the package's RemoteDeviceInstalled in the language of msgs.
+func (msgs Messages) RemoteDeviceInstalled(file string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDeviceInstalled(file))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDeviceInstalled", file); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDeviceInstalled; f != nil {
+					return f(file)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDeviceInstalled", file); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDeviceInstalled; f != nil {
+					return f(file)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Installed " + msgs.arg(file)
+		case "ja":
+			return file + " をインストールしました"
+		case "zh-Hans":
+			return "已安装 " + file
+		}
+	}
+}
+
+// RemoteDeviceLogcat says "Logcat"
+// in the language the app shows under cx.
+func RemoteDeviceLogcat(cx *core.Scope) string { return textFor(cx, textRemoteDeviceLogcat) }
+
+// RemoteDeviceLogcat is the package's RemoteDeviceLogcat in the language of msgs.
+func (msgs Messages) RemoteDeviceLogcat() string { return msgs.text(textRemoteDeviceLogcat) }
+
+// RemoteDeviceLogcatPackage says "Debuggable package (optional)"
+// in the language the app shows under cx.
+func RemoteDeviceLogcatPackage(cx *core.Scope) string {
+	return textFor(cx, textRemoteDeviceLogcatPackage)
+}
+
+// RemoteDeviceLogcatPackage is the package's RemoteDeviceLogcatPackage in the language of msgs.
+func (msgs Messages) RemoteDeviceLogcatPackage() string {
+	return msgs.text(textRemoteDeviceLogcatPackage)
+}
+
+// RemoteDeviceLogcatEmpty says "No log output."
+// in the language the app shows under cx.
+func RemoteDeviceLogcatEmpty(cx *core.Scope) string { return textFor(cx, textRemoteDeviceLogcatEmpty) }
+
+// RemoteDeviceLogcatEmpty is the package's RemoteDeviceLogcatEmpty in the language of msgs.
+func (msgs Messages) RemoteDeviceLogcatEmpty() string { return msgs.text(textRemoteDeviceLogcatEmpty) }
+
+// RemoteDeviceLogcatRefresh says "Refresh"
+// in the language the app shows under cx.
+func RemoteDeviceLogcatRefresh(cx *core.Scope) string {
+	return textFor(cx, textRemoteDeviceLogcatRefresh)
+}
+
+// RemoteDeviceLogcatRefresh is the package's RemoteDeviceLogcatRefresh in the language of msgs.
+func (msgs Messages) RemoteDeviceLogcatRefresh() string {
+	return msgs.text(textRemoteDeviceLogcatRefresh)
+}
+
+// RemoteDeviceLogcatClear says "Clear"
+// in the language the app shows under cx.
+func RemoteDeviceLogcatClear(cx *core.Scope) string { return textFor(cx, textRemoteDeviceLogcatClear) }
+
+// RemoteDeviceLogcatClear is the package's RemoteDeviceLogcatClear in the language of msgs.
+func (msgs Messages) RemoteDeviceLogcatClear() string { return msgs.text(textRemoteDeviceLogcatClear) }
+
+// RemoteDeviceLogcatCleared says "Cleared device logcat."
+// in the language the app shows under cx.
+func RemoteDeviceLogcatCleared(cx *core.Scope) string {
+	return textFor(cx, textRemoteDeviceLogcatCleared)
+}
+
+// RemoteDeviceLogcatCleared is the package's RemoteDeviceLogcatCleared in the language of msgs.
+func (msgs Messages) RemoteDeviceLogcatCleared() string {
+	return msgs.text(textRemoteDeviceLogcatCleared)
+}
+
+// RemoteDeviceWebUICopy says "Copy web UI URL"
+// in the language the app shows under cx.
+func RemoteDeviceWebUICopy(cx *core.Scope) string { return textFor(cx, textRemoteDeviceWebUICopy) }
+
+// RemoteDeviceWebUICopy is the package's RemoteDeviceWebUICopy in the language of msgs.
+func (msgs Messages) RemoteDeviceWebUICopy() string { return msgs.text(textRemoteDeviceWebUICopy) }
+
+// RemoteDeviceWebUICopied says "Copied {url}"
+// in the language the app shows under cx.
+func RemoteDeviceWebUICopied(cx *core.Scope, url string) string {
+	return For(cx).RemoteDeviceWebUICopied(url)
+}
+
+// RemoteDeviceWebUICopied is the package's RemoteDeviceWebUICopied in the language of msgs.
+func (msgs Messages) RemoteDeviceWebUICopied(url string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDeviceWebUICopied(url))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDeviceWebUICopied", url); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDeviceWebUICopied; f != nil {
+					return f(url)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDeviceWebUICopied", url); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDeviceWebUICopied; f != nil {
+					return f(url)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Copied " + msgs.arg(url)
+		case "ja":
+			return url + " をコピーしました"
+		case "zh-Hans":
+			return "已复制 " + url
+		}
+	}
+}
 
 // RemoteDesktopFit says "Fit the window in front to this screen"
 // in the language the app shows under cx.
@@ -85877,6 +86340,53 @@ func (msgs Messages) SettingsRemoteDesktopAsksOnHost(host string) string {
 			return "请求会显示在 " + host + " 上"
 		}
 	}
+}
+
+// SettingsTinydroid says "Tinydroid (Android)"
+// in the language the app shows under cx.
+func SettingsTinydroid(cx *core.Scope) string { return textFor(cx, textSettingsTinydroid) }
+
+// SettingsTinydroid is the package's SettingsTinydroid in the language of msgs.
+func (msgs Messages) SettingsTinydroid() string { return msgs.text(textSettingsTinydroid) }
+
+// SettingsTinydroidMacOSUnsupported says "Not supported on macOS. Requires a Linux x86-64 host (one device per computer, ADB port 5555)."
+// in the language the app shows under cx.
+func SettingsTinydroidMacOSUnsupported(cx *core.Scope) string {
+	return textFor(cx, textSettingsTinydroidMacOSUnsupported)
+}
+
+// SettingsTinydroidMacOSUnsupported is the package's SettingsTinydroidMacOSUnsupported in the language of msgs.
+func (msgs Messages) SettingsTinydroidMacOSUnsupported() string {
+	return msgs.text(textSettingsTinydroidMacOSUnsupported)
+}
+
+// SettingsTinydroidLinuxDetail says "Linux x86-64 only · one device per computer · ADB 5555 · web UI"
+// in the language the app shows under cx.
+func SettingsTinydroidLinuxDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsTinydroidLinuxDetail)
+}
+
+// SettingsTinydroidLinuxDetail is the package's SettingsTinydroidLinuxDetail in the language of msgs.
+func (msgs Messages) SettingsTinydroidLinuxDetail() string {
+	return msgs.text(textSettingsTinydroidLinuxDetail)
+}
+
+// SettingsTinydroidReady says "Ready"
+// in the language the app shows under cx.
+func SettingsTinydroidReady(cx *core.Scope) string { return textFor(cx, textSettingsTinydroidReady) }
+
+// SettingsTinydroidReady is the package's SettingsTinydroidReady in the language of msgs.
+func (msgs Messages) SettingsTinydroidReady() string { return msgs.text(textSettingsTinydroidReady) }
+
+// SettingsTinydroidRunning says "Running"
+// in the language the app shows under cx.
+func SettingsTinydroidRunning(cx *core.Scope) string {
+	return textFor(cx, textSettingsTinydroidRunning)
+}
+
+// SettingsTinydroidRunning is the package's SettingsTinydroidRunning in the language of msgs.
+func (msgs Messages) SettingsTinydroidRunning() string {
+	return msgs.text(textSettingsTinydroidRunning)
 }
 
 // TrayStopRemoteControl says "Stop remote control"

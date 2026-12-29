@@ -335,3 +335,24 @@ func TestWorkspaceCleanupSquashMerged(t *testing.T) {
 		t.Fatalf("branches after the cleanup = %q, want only feat/open", out)
 	}
 }
+
+// A daily run that finds another one at work, such as that of garbage collection, comes again soon and not a day later.
+func TestDailyCleanupComesBackAfterABusyRun(t *testing.T) {
+	d, _, _ := startCheckoutDaemon(t)
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.AutoArchiveMerge = true }); err != nil {
+		t.Fatal(err)
+	}
+	busy := func(on bool) {
+		d.cleanup.mu.Lock()
+		d.cleanup.running = on
+		d.cleanup.mu.Unlock()
+	}
+	busy(true)
+	if next := d.scheduledWorkspaceCleanup(); next != workspaceCleanupBusyRetry {
+		t.Fatalf("the next run after a busy one is in %s, want %s", next, workspaceCleanupBusyRetry)
+	}
+	busy(false)
+	if next := d.scheduledWorkspaceCleanup(); next != workspaceCleanupInterval {
+		t.Fatalf("the next run is in %s, want %s", next, workspaceCleanupInterval)
+	}
+}

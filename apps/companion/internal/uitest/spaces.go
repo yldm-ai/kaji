@@ -160,6 +160,11 @@ func MobileSpaces(t *testing.T) {
 
 	// 8. While the host does not answer the list stays, and what needs the host is off.
 	app.Post(func() { st.ConnStatus.Set("disconnected") })
+	app.Settle()
+	if app.Exists("id:phone-offline") {
+		t.Fatal("a connection lost this moment counts as offline")
+	}
+	app.FastForward(20 * time.Second)
 	app.WaitFor("id:phone-offline", 3*time.Second)
 	app.WaitFor(row("fix"), 2*time.Second)
 }

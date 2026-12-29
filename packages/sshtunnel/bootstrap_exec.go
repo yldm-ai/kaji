@@ -20,7 +20,7 @@ import (
 
 // runSSH runs the system ssh client; its stderr is kept (bounded) for failure classification.
 func runSSH(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) (string, error) {
-	bin, err := exec.LookPath("ssh")
+	bin, err := lookPathSSH()
 	if err != nil {
 		return "", errors.New("ssh client not found on PATH")
 	}

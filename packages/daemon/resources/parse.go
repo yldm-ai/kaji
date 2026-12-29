@@ -76,16 +76,22 @@ func onBatteryFromSupplies(supplies []powerSupply) bool {
 // parseReclaimableARC reads what the ZFS cache holds above its minimum from arcstats, whose lines are "name type value".
 func parseReclaimableARC(stats string) uint64 {
 	var size, least uint64
+	var gotSize, gotMin bool
 	for line := range strings.Lines(stats) {
-		f := strings.Fields(line)
-		if len(f) != 3 {
-			continue
+		switch {
+		case !gotSize && strings.HasPrefix(line, "size") && len(line) > 4 && (line[4] == ' ' || line[4] == '\t'):
+			if f := strings.Fields(line); len(f) == 3 {
+				size, _ = strconv.ParseUint(f[2], 10, 64)
+				gotSize = true
+			}
+		case !gotMin && strings.HasPrefix(line, "c_min") && len(line) > 5 && (line[5] == ' ' || line[5] == '\t'):
+			if f := strings.Fields(line); len(f) == 3 {
+				least, _ = strconv.ParseUint(f[2], 10, 64)
+				gotMin = true
+			}
 		}
-		switch f[0] {
-		case "size":
-			size, _ = strconv.ParseUint(f[2], 10, 64)
-		case "c_min":
-			least, _ = strconv.ParseUint(f[2], 10, 64)
+		if gotSize && gotMin {
+			break
 		}
 	}
 	return size - min(least, size)

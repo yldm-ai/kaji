@@ -16,10 +16,11 @@ const (
 
 // States of a simulator.
 const (
-	RemoteSimulatorOff      = "off"
-	RemoteSimulatorStarting = "starting"
-	RemoteSimulatorOn       = "on"
-	RemoteSimulatorStopping = "stopping"
+	RemoteSimulatorOff         = "off"
+	RemoteSimulatorStarting    = "starting"
+	RemoteSimulatorOn          = "on"
+	RemoteSimulatorStopping    = "stopping"
+	RemoteSimulatorUnsupported = "unsupported"
 )
 
 // RemoteSimulator is an installed simulator or emulator.
@@ -35,6 +36,12 @@ type RemoteSimulator struct {
 	DisplayID int `json:"displayId,omitempty"`
 	// Failed says why it did not start or shut down when last asked to.
 	Failed string `json:"failed,omitempty"`
+	// Reason explains why this option cannot run on this host when State is RemoteSimulatorUnsupported.
+	Reason string `json:"reason,omitempty"`
+	// WebURL is the local web UI address served while running, such as Tinydroid's --serve page.
+	WebURL string `json:"webUrl,omitempty"`
+	// ADBAddr is the local adb TCP endpoint when exposed, such as 127.0.0.1:5555 for Tinydroid.
+	ADBAddr string `json:"adbAddr,omitempty"`
 }
 
 // RemoteSimulatorList answers both requests.
@@ -57,6 +64,12 @@ const (
 	// MsgRemoteDeviceShotReq takes a picture of a device display in its full size.
 	MsgRemoteDeviceShotReq  = "remote_desktop.device.shot.request"
 	MsgRemoteDeviceShotResp = "remote_desktop.device.shot.response"
+	// MsgRemoteDeviceInstallReq installs an APK on an attached Android device display.
+	MsgRemoteDeviceInstallReq  = "remote_desktop.device.install.request"
+	MsgRemoteDeviceInstallResp = "remote_desktop.device.install.response"
+	// MsgRemoteDeviceLogcatReq reads or clears logcat on an attached Android device display.
+	MsgRemoteDeviceLogcatReq  = "remote_desktop.device.logcat.request"
+	MsgRemoteDeviceLogcatResp = "remote_desktop.device.logcat.response"
 )
 
 // Buttons of a device.
@@ -93,6 +106,40 @@ type RemoteDeviceShotRequest struct {
 type RemoteDeviceShot struct {
 	MIMEType string `json:"mimeType"`
 	Data     []byte `json:"data"`
+}
+
+// RemoteDeviceInstallRequest installs an APK on an attached Android device display.
+// Give APKPath (a file on the daemon's machine) or APKData (the APK bytes, for clients on another computer).
+type RemoteDeviceInstallRequest struct {
+	DisplayID int    `json:"displayId"`
+	APKPath   string `json:"apkPath,omitempty"`
+	APKData   []byte `json:"apkData,omitempty"`
+	FileName  string `json:"fileName,omitempty"`
+	// Replace passes -r to adb install so an already installed debug build is updated in place.
+	Replace bool `json:"replace,omitempty"`
+}
+
+// RemoteDeviceInstallResponse holds adb install's output.
+type RemoteDeviceInstallResponse struct {
+	Output string `json:"output,omitempty"`
+}
+
+// RemoteDeviceLogcatRequest dumps or clears logcat from an attached Android device display.
+type RemoteDeviceLogcatRequest struct {
+	DisplayID int `json:"displayId"`
+	// Package limits the dump to one debuggable app package.
+	Package string `json:"package,omitempty"`
+	// Lines caps the tail lines returned (default 200, max 2000).
+	Lines int `json:"lines,omitempty"`
+	// Filter is an optional adb logcat filter spec, such as "*:W" or "MyTag:D *:S".
+	Filter string `json:"filter,omitempty"`
+	// Clear clears the logcat buffer instead of dumping it.
+	Clear bool `json:"clear,omitempty"`
+}
+
+// RemoteDeviceLogcatResponse holds the logcat output.
+type RemoteDeviceLogcatResponse struct {
+	Output string `json:"output"`
 }
 
 // FileName is a name for the picture of the device called name, taken at at.

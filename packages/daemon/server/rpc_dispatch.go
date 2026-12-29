@@ -772,10 +772,12 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgRemoteWindowFrontReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handleRemoteDeviceRPC(c, sm)
+		return d.handleRemoteDeviceRPC(ctx, c, sm)
 	},
 		protocol.MsgRemoteDevicePressReq,
 		protocol.MsgRemoteDeviceShotReq,
+		protocol.MsgRemoteDeviceInstallReq,
+		protocol.MsgRemoteDeviceLogcatReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleSessionMoveRPC(ctx, c, sm)

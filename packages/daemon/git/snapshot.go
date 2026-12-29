@@ -195,34 +195,16 @@ func RestorePreview(ctx context.Context, cwd, ref string) (preview protocol.Rewi
 	if err != nil {
 		return protocol.RewindPreview{}, true, err
 	}
-	diff := func(format string) (string, error) {
-		// Submodules are left out, since git restore does not write into them.
-		return runGit(ctx, cwd, "--no-optional-locks", "diff", format, "-z", "--no-renames", "--relative", "--ignore-submodules=all", tree, ref, "--", ".")
-	}
-	status, err := diff("--name-status")
+	// Submodules are left out, since git restore does not write into them.
+	// Combine --raw and --numstat into a single git diff subprocess.
+	combined, err := runGit(ctx, cwd, "--no-optional-locks", "diff", "--raw", "--numstat", "--no-abbrev", "-z", "--no-renames", "--relative", "--ignore-submodules=all", tree, ref, "--", ".")
 	if err != nil {
 		return protocol.RewindPreview{}, true, err
 	}
-	numstat, err := diff("--numstat")
-	if err != nil {
-		return protocol.RewindPreview{}, true, err
-	}
-	lines := parseNumstatZ(numstat)
-	rest := status
-	for len(rest) > 0 {
-		nul1 := strings.IndexByte(rest, 0)
-		if nul1 < 0 {
-			break
-		}
-		code := rest[:nul1]
-		rest = rest[nul1+1:]
-		nul2 := strings.IndexByte(rest, 0)
-		if nul2 < 0 {
-			break
-		}
-		path := rest[:nul2]
-		rest = rest[nul2+1:]
-		if code == "D" {
+	files, stats := parseRawAndNumstatZ(combined, false)
+	for i := range files {
+		f := &files[i]
+		if f.Status == diffStatusDeleted {
 			preview.Kept++
 			continue
 		}
@@ -230,8 +212,14 @@ func RestorePreview(ctx context.Context, cwd, ref string) (preview protocol.Rewi
 		if len(preview.Files) == protocol.RewindPreviewFiles {
 			continue
 		}
-		st := lines[path]
-		preview.Files = append(preview.Files, protocol.RewindFile{Path: path, Additions: st.add, Deletions: st.del, Binary: st.binary, Restored: code == "A" && !onDisk(cwd, path)})
+		st := stats[f.Path]
+		preview.Files = append(preview.Files, protocol.RewindFile{
+			Path:      f.Path,
+			Additions: st.add,
+			Deletions: st.del,
+			Binary:    st.binary,
+			Restored:  f.Status == diffStatusAdded && !onDisk(cwd, f.Path),
+		})
 	}
 	return preview, true, nil
 }

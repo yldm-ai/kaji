@@ -41,13 +41,14 @@ type Attached struct {
 	listed   time.Time
 }
 
-// New returns the Android devices and emulators adb knows and, on a Mac, the booted iOS simulators, which kaji, the command line program, operates.
+// New returns the Android devices and emulators adb knows, Tinydroid (Linux x86-64; reported as unsupported elsewhere), and, on a Mac, the booted iOS simulators, which kaji, the command line program, operates.
 func New(kaji string) *Attached {
 	android := newADB()
 	avds := namedMaker{"avd:", newAVDs(android)}
+	td := namedMaker{"tinydroid:", newTinydroid(android)}
 	if runtime.GOOS != "darwin" {
 		a := newAttached(android.devices)
-		a.Simulators = newSimulators(a, avds)
+		a.Simulators = newSimulators(a, avds, td)
 		return a
 	}
 	ios := newSimctl(kaji)
@@ -56,7 +57,7 @@ func New(kaji string) *Attached {
 		go func() { sims <- ios.devices() }()
 		return append(android.devices(), <-sims...)
 	})
-	a.Simulators = newSimulators(a, namedMaker{"ios:", iosMaker{ios}}, avds)
+	a.Simulators = newSimulators(a, namedMaker{"ios:", iosMaker{ios}}, avds, td)
 	return a
 }
 
@@ -91,7 +92,8 @@ func (a *Attached) Displays() []protocol.RemoteDisplay {
 				a.ids[d.key()] = id
 			}
 			a.byID[id] = d
-			a.shown = append(a.shown, protocol.RemoteDisplay{ID: id, Scale: 1, Name: d.name(), Buttons: d.buttons()})
+			_, hasADB := d.(remotedesktop.ADBDevice)
+			a.shown = append(a.shown, protocol.RemoteDisplay{ID: id, Scale: 1, Name: d.name(), Buttons: d.buttons(), ADB: hasADB})
 			a.shownDev = append(a.shownDev, d)
 		}
 		a.listed = time.Now()

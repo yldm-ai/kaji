@@ -78,20 +78,27 @@ func chatPictureBody(cx *core.Scope, app *state.AppState) core.Node {
 						TestID: "chat-picture-messages",
 						Style:  core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0)},
 						Count:  func() int { return len(p.Messages.Get()) },
+						RowType: func(i int) any {
+							messages := p.Messages.Get()
+							return i >= 0 && i < len(messages) && messages[i].User
+						},
 						Row: func(cx *core.Scope, row core.ListRow) core.Node {
-							return core.Dynamic(func(cx *core.Scope) core.Node {
+							isUser, _ := row.Type().(bool)
+							icon := lucide.Bot
+							if isUser {
+								icon = lucide.User
+							}
+							msg := core.NewMemo(cx, func() state.ChatPictureMessage {
 								messages, i := p.Messages.Get(), row.Index()
-								if i >= len(messages) {
-									return nil
+								if i >= 0 && i < len(messages) {
+									return messages[i]
 								}
-								m, icon := messages[i], lucide.Bot
-								if m.User {
-									icon = lucide.User
-								}
-								line := chatPictureLine(m.Text)
-								return chatPictureRow(cx, fmt.Sprintf("chat-picture-%d", i), func() string { return line }, icon,
-									func() bool { return p.Has(m.Row) }, func(on bool) { p.Choose(m.Row, on) })
-							})
+								return state.ChatPictureMessage{}
+							}).Get
+							line := core.NewMemo(cx, func() string { return chatPictureLine(msg().Text) }).Get
+							return chatPictureRow(cx, "", line, icon,
+								func() bool { return p.Has(msg().Row) },
+								func(on bool) { p.Choose(core.Untracked(cx, msg).Row, on) })
 						},
 					},
 				}},

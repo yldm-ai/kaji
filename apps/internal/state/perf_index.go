@@ -1,38 +1,69 @@
 package state
 
 import (
+	"crypto/sha1"
+	"crypto/sha256"
+	"hash"
 	"slices"
 	"strings"
+	"sync"
 	"time"
-	"unsafe"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// sliceID tells the backing array of a list a cache was built from. It is a pointer and not a number, so it keeps that array alive: the address of a freed one goes to the next list of the same size, which would pass for the cached one.
-type sliceID = unsafe.Pointer
-
-// sliceDataPtr returns the backing array of a non-empty slice, or nil for an empty slice.
-func sliceDataPtr[T any](s []T) sliceID {
+// sliceHead returns a typed pointer to the first element of a non-empty slice, or nil for an empty slice.
+// Keeping this pointer keeps the backing array alive for GC, preventing ABA address reuse without unsafe.
+func sliceHead[T any](s []T) *T {
 	if len(s) == 0 {
 		return nil
 	}
-	return unsafe.Pointer(unsafe.SliceData(s))
+	return &s[0]
+}
+
+var (
+	hashChunkPool = sync.Pool{
+		New: func() any {
+			return new([4096]byte)
+		},
+	}
+	sha1HashPool = sync.Pool{
+		New: func() any {
+			return sha1.New()
+		},
+	}
+	sha256HashPool = sync.Pool{
+		New: func() any {
+			return sha256.New()
+		},
+	}
+)
+
+// writeStringToHash feeds s into h via a pooled scratch buffer without allocating a []byte copy or using unsafe.
+func writeStringToHash(h hash.Hash, s string) {
+	buf := hashChunkPool.Get().(*[4096]byte)
+	for i := 0; i < len(s); i += len(buf) {
+		n := copy(buf[:], s[i:])
+		_, _ = h.Write(buf[:n])
+	}
+	hashChunkPool.Put(buf)
 }
 
 // idIndex caches an O(1) ID-to-index lookup over a slice signal, self-rebuilding whenever the slice header's backing pointer or length changes. UI goroutine only.
 type idIndex struct {
-	ptr    sliceID
-	length int
-	byID   map[string]int
+	sessPtr *protocol.SessionSnapshot
+	wsPtr   *protocol.Workspace
+	length  int
+	byID    map[string]int
 }
 
 func (ix *idIndex) findSession(list []protocol.SessionSnapshot, id string) int {
 	if len(list) == 0 || id == "" {
 		return -1
 	}
-	ptr := sliceDataPtr(list)
-	if ix.ptr != ptr || ix.length != len(list) || ix.byID == nil {
+	ptr := sliceHead(list)
+	if ix.sessPtr != ptr || ix.length != len(list) || ix.byID == nil {
 		if ix.byID == nil {
 			ix.byID = make(map[string]int, len(list))
 		} else {
@@ -44,7 +75,7 @@ func (ix *idIndex) findSession(list []protocol.SessionSnapshot, id string) int {
 				ix.byID[list[i].ID] = i
 			}
 		}
-		ix.ptr = ptr
+		ix.sessPtr = ptr
 		ix.length = len(list)
 	}
 	if idx, ok := ix.byID[id]; ok && idx < len(list) && list[idx].ID == id {
@@ -57,8 +88,8 @@ func (ix *idIndex) findWorkspace(list []protocol.Workspace, id string) int {
 	if len(list) == 0 || id == "" {
 		return -1
 	}
-	ptr := sliceDataPtr(list)
-	if ix.ptr != ptr || ix.length != len(list) || ix.byID == nil {
+	ptr := sliceHead(list)
+	if ix.wsPtr != ptr || ix.length != len(list) || ix.byID == nil {
 		if ix.byID == nil {
 			ix.byID = make(map[string]int, len(list))
 		} else {
@@ -69,7 +100,7 @@ func (ix *idIndex) findWorkspace(list []protocol.Workspace, id string) int {
 				ix.byID[list[i].ID] = i
 			}
 		}
-		ix.ptr = ptr
+		ix.wsPtr = ptr
 		ix.length = len(list)
 	}
 	if idx, ok := ix.byID[id]; ok && idx < len(list) && list[idx].ID == id {
@@ -84,7 +115,7 @@ type timelineStreamMeta struct {
 	checkpointSeq uint64
 	promptSeq     uint64
 	todoSeq       uint64
-	slicePtr      sliceID
+	slicePtr      *protocol.TimelineRow
 	sliceLen      int
 }
 
@@ -245,7 +276,7 @@ func buildWSAgentSummaryIndex(sessions []protocol.SessionSnapshot) *wsSessionSum
 // sessionUpsertDelta records the most recent single-session in-place mutation in upsertSession so reactive observers (badge count, notification retirement) can short-circuit in O(1) instead of rescanning all sessions. UI goroutine only.
 type sessionUpsertDelta struct {
 	seq            uint64
-	listPtr        sliceID
+	listPtr        *protocol.SessionSnapshot
 	listLen        int
 	idx            int
 	id             string
@@ -264,13 +295,13 @@ type sessionUpsertDelta struct {
 
 // badgeWSIndex caches non-archived, non-snoozed workspace indices for O(A) zero-alloc badge counting while Workspaces does not change and no snooze wakes, plus an O(1) fast path when a single session upserts in place without changing badge eligibility. UI goroutine only.
 type badgeWSIndex struct {
-	ptr            sliceID
+	ptr            *protocol.Workspace
 	length         int
 	nextWake       time.Time
 	hasPast        bool // true if a snooze had already expired when built
 	byID           map[string]int
 	count          int
-	sessPtr        sliceID
+	sessPtr        *protocol.SessionSnapshot
 	sessLen        int
 	sessUpsertSeq  uint64
 	lastBadgeCount int
@@ -282,7 +313,7 @@ func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, sessions []p
 		bx.hasLastBadge = false
 		return 0
 	}
-	ptr := sliceDataPtr(workspaces)
+	ptr := sliceHead(workspaces)
 	wsValid := bx.ptr == ptr && bx.length == len(workspaces) && bx.byID != nil && (bx.nextWake.IsZero() || now.Before(bx.nextWake))
 	if !wsValid {
 		bx.hasLastBadge = false
@@ -320,7 +351,7 @@ func (bx *badgeWSIndex) countBadge(workspaces []protocol.Workspace, sessions []p
 		bx.hasLastBadge = false
 		return 0
 	}
-	sPtr := sliceDataPtr(sessions)
+	sPtr := sliceHead(sessions)
 	if wsValid && bx.hasLastBadge && delta != nil &&
 		delta.seq == bx.sessUpsertSeq+1 &&
 		sPtr == bx.sessPtr && len(sessions) == bx.sessLen &&
@@ -591,18 +622,10 @@ func (px *provenanceIndex) hiddenWorkspace(w protocol.Workspace) bool {
 	return f != "" && containsID(px.hidden, f)
 }
 
-// hasNonASCIIByte reports whether s contains any byte >= 0x80 using 8-byte SWAR checks.
+// hasNonASCIIByte reports whether s contains any non-ASCII byte (>= utf8.RuneSelf).
 func hasNonASCIIByte(s string) bool {
-	i := 0
-	for ; i+8 <= len(s); i += 8 {
-		v := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
-			uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
-		if v&0x8080808080808080 != 0 {
-			return true
-		}
-	}
-	for ; i < len(s); i++ {
-		if s[i] >= 0x80 {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
 			return true
 		}
 	}

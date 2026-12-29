@@ -253,9 +253,10 @@ var (
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12 && reflect.TypeOf(protocol.SessionUsage{}).NumField() == 7
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 14
 	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
-		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
+		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.SessionKept{}).NumField() == 4 &&
-		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
+		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 11 &&
+		reflect.TypeOf(protocol.SessionRecheck{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionTestResults{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
@@ -1165,6 +1166,13 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		if a.Finish.AutoArchived {
 			dst = append(dst, `,"autoArchived":true`...)
 		}
+		if a.Finish.MergedPR != 0 {
+			dst = append(dst, `,"mergedPr":`...)
+			dst = strconv.AppendInt(dst, int64(a.Finish.MergedPR), 10)
+		}
+		if a.Finish.Restored {
+			dst = append(dst, `,"restored":true`...)
+		}
 		dst = append(dst, '}')
 	}
 	if a.TurnStallMinutes != nil {
@@ -1319,6 +1327,19 @@ func appendSessionProgressJSONFast(dst []byte, p *protocol.SessionProgress) ([]b
 		dst = append(dst, `,"at":`...)
 		if dst, ok = appendJSONTime(dst, td.At); !ok {
 			return dst, false
+		}
+		dst = append(dst, '}')
+	}
+	if r := p.Recheck; r != nil {
+		comma()
+		dst = append(dst, `"recheck":{"times":`...)
+		dst = strconv.AppendInt(dst, int64(r.Times), 10)
+		dst = append(dst, `,"at":`...)
+		if dst, ok = appendJSONTime(dst, r.At); !ok {
+			return dst, false
+		}
+		if r.Restarted {
+			dst = append(dst, `,"restarted":true`...)
 		}
 		dst = append(dst, '}')
 	}

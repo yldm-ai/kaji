@@ -24,6 +24,7 @@ func TestKajiAcceptPhoneThread(t *testing.T)     { acceptance.AcceptPhoneThread(
 func TestKajiAcceptPhoneTools(t *testing.T)      { acceptance.AcceptPhoneTools(t) }
 func TestKajiAcceptDeployPhone(t *testing.T)     { acceptance.AcceptDeployPhone(t) }
 
+func TestKajiSessionReasons(t *testing.T)   { sessions.SessionReasons(t) }
 func TestKajiSessionBrief(t *testing.T)     { sessions.SessionBrief(t) }
 func TestKajiImprovePrompt(t *testing.T)    { sessions.ImprovePrompt(t) }
 func TestKajiReplyTranslation(t *testing.T) { sessions.ReplyTranslation(t) }

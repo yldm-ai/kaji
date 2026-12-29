@@ -70,7 +70,7 @@ func attach(f *fakeADB) *Attached {
 func TestAndroidList(t *testing.T) {
 	f := &fakeADB{listing: phoneListing, w: 1080, h: 2400}
 	at := attach(f)
-	want := protocol.RemoteDisplay{ID: protocol.FirstDeviceDisplayID, Width: 1080, Height: 2400, Scale: 1, Name: "Pixel 3 XL", Buttons: []string{"home", "back", "recents", "power", "volume-up", "volume-down"}}
+	want := protocol.RemoteDisplay{ID: protocol.FirstDeviceDisplayID, Width: 1080, Height: 2400, Scale: 1, Name: "Pixel 3 XL", Buttons: []string{"home", "back", "recents", "power", "volume-up", "volume-down"}, ADB: true}
 	if got := at.Displays(); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Fatalf("displays = %+v", got)
 	}
@@ -93,6 +93,15 @@ func TestAndroidList(t *testing.T) {
 	twins := parseDevices("A device model:Pixel_9\nB device model:Pixel_9\nC device\n")
 	if len(twins) != 3 || twins[0].model != "Pixel 9 (A)" || twins[1].model != "Pixel 9 (B)" || twins[2].model != "C" {
 		t.Fatalf("devices of one model = %+v", twins)
+	}
+	// Tinydroid exposed as both emulator-5554 and localhost:5555 deduplicates to one display.
+	tdDup := parseDevices("List of devices attached\nlocalhost:5555 device product:tinydroid model:Tinydroid device:tinydroid\nemulator-5554 device product:tinydroid model:Tinydroid device:tinydroid\n")
+	if len(tdDup) != 1 || tdDup[0].serial != "emulator-5554" || tdDup[0].model != "Tinydroid" {
+		t.Fatalf("deduplicated Tinydroid = %+v", tdDup)
+	}
+	tcpSerials := parseTinydroidTCPSerials("List of devices attached\nemulator-5554 device product:tinydroid model:Tinydroid device:tinydroid\nlocalhost:5555 device product:tinydroid model:Tinydroid device:tinydroid\n127.0.0.1:5555 offline product:tinydroid model:Tinydroid device:tinydroid\n")
+	if !slices.Equal(tcpSerials, []string{"localhost:5555", "127.0.0.1:5555"}) {
+		t.Fatalf("tcp serials = %q", tcpSerials)
 	}
 }
 
@@ -205,5 +214,123 @@ func TestAndroidButtons(t *testing.T) {
 	}
 	if got, want := f.took(), []string{"keyevent KEYCODE_HOME", "keyevent KEYCODE_BACK", "keyevent KEYCODE_APP_SWITCH", "keyevent KEYCODE_POWER", "keyevent KEYCODE_VOLUME_UP", "keyevent KEYCODE_VOLUME_DOWN", "-s emulator-5554 emu rotate"}; !slices.Equal(got, want) {
 		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+func TestTinydroidTurnInstallAndLogcat(t *testing.T) {
+	var calls []string
+	rotation := "lock 0\n"
+	a := newADB()
+	a.path = func() string { return "adb" }
+	a.run = func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		line := strings.Join(args, " ")
+		switch {
+		case line == "devices -l":
+			return []byte("List of devices attached\n127.0.0.1:5555 device product:tinydroid model:Tinydroid device:tinydroid transport_id:1\n"), nil
+		case strings.HasSuffix(line, "wm size"):
+			return []byte("Physical size: 1080x2400\n"), nil
+		case line == "-s 127.0.0.1:5555 shell wm user-rotation":
+			calls = append(calls, line)
+			return []byte(rotation), nil
+		case strings.HasPrefix(line, "-s 127.0.0.1:5555 shell wm set-user-rotation "):
+			calls = append(calls, line)
+			return nil, nil
+		case strings.HasPrefix(line, "-s 127.0.0.1:5555 install "):
+			calls = append(calls, line)
+			return []byte("Success\n"), nil
+		case line == "-s 127.0.0.1:5555 shell run-as com.example.debug true":
+			calls = append(calls, line)
+			return nil, nil
+		case line == "-s 127.0.0.1:5555 shell run-as com.example.release true":
+			calls = append(calls, line)
+			return nil, errors.New("adb: run-as: package not debuggable: com.example.release")
+		case line == "-s 127.0.0.1:5555 shell pidof com.example.debug":
+			calls = append(calls, line)
+			return []byte("4242\n"), nil
+		case strings.HasPrefix(line, "-s 127.0.0.1:5555 logcat "):
+			calls = append(calls, line)
+			if strings.HasSuffix(line, "-c") {
+				return nil, nil
+			}
+			return []byte("01-01 00:00:01.000  4242  4242 I Demo    : hello\n"), nil
+		default:
+			return nil, errors.New("unexpected " + line)
+		}
+	}
+
+	at := newAttached(a.devices)
+	displays := at.Displays()
+	if len(displays) != 1 || !displays[0].ADB || !slices.Contains(displays[0].Buttons, protocol.RemoteDeviceTurn) {
+		t.Fatalf("displays = %+v", displays)
+	}
+	dev := at.Screen(displays[0].ID).(*android)
+	if !dev.tinydroid {
+		t.Fatal("expected tinydroid device flag to be set")
+	}
+
+	// Turn uses wm user-rotation on Tinydroid rather than emu rotate.
+	if err := dev.Press(protocol.RemoteDeviceTurn); err != nil {
+		t.Fatalf("Press(turn): %v", err)
+	}
+	if !slices.Equal(calls, []string{
+		"-s 127.0.0.1:5555 shell wm user-rotation",
+		"-s 127.0.0.1:5555 shell wm set-user-rotation lock 1",
+	}) {
+		t.Fatalf("turn calls = %q", calls)
+	}
+	calls = nil
+
+	// InstallAPK allows debuggable APK and rejects non-debuggable release APK on Tinydroid.
+	debugAPK := writeTestAPK(t, buildTestAXML(t, true, true, true, true))
+	releaseAPK := writeTestAPK(t, buildTestAXML(t, true, true, true, false))
+	out, err := dev.InstallAPK(t.Context(), debugAPK, true)
+	if err != nil || out != "Success" {
+		t.Fatalf("InstallAPK(debug): %q, %v", out, err)
+	}
+	if len(calls) != 1 || !strings.Contains(calls[0], "install -r ") {
+		t.Fatalf("install calls = %q", calls)
+	}
+	calls = nil
+	if _, err := dev.InstallAPK(t.Context(), releaseAPK, true); err == nil || !strings.Contains(err.Error(), "debuggable") {
+		t.Fatalf("InstallAPK(release) = %v, want debuggable error", err)
+	}
+	if len(calls) != 0 {
+		t.Fatalf("release APK should be rejected before calling adb: %q", calls)
+	}
+
+	// Logcat for debuggable package verifies run-as and filters by pid.
+	logs, err := dev.Logcat(t.Context(), protocol.RemoteDeviceLogcatRequest{Package: "com.example.debug", Lines: 50, Filter: "Demo:I *:S"})
+	if err != nil || !strings.Contains(logs, "hello") {
+		t.Fatalf("Logcat(debug): %q, %v", logs, err)
+	}
+	if !slices.Equal(calls, []string{
+		"-s 127.0.0.1:5555 shell run-as com.example.debug true",
+		"-s 127.0.0.1:5555 shell pidof com.example.debug",
+		"-s 127.0.0.1:5555 logcat -d -t 50 --pid=4242 Demo:I *:S",
+	}) {
+		t.Fatalf("logcat calls = %q", calls)
+	}
+	calls = nil
+
+	// Logcat rejects non-debuggable package.
+	if _, err := dev.Logcat(t.Context(), protocol.RemoteDeviceLogcatRequest{Package: "com.example.release"}); err == nil || !strings.Contains(err.Error(), "not debuggable") {
+		t.Fatalf("Logcat(release) = %v", err)
+	}
+
+	// Logcat rejects shell injection / invalid package or flag injection in filter.
+	if _, err := dev.Logcat(t.Context(), protocol.RemoteDeviceLogcatRequest{Package: "com.bad;rm"}); err == nil {
+		t.Fatal("accepted invalid package name")
+	}
+	if _, err := dev.Logcat(t.Context(), protocol.RemoteDeviceLogcatRequest{Filter: "-f /tmp/x"}); err == nil {
+		t.Fatal("accepted flag in logcat filter")
+	}
+
+	// Logcat clear.
+	calls = nil
+	if _, err := dev.Logcat(t.Context(), protocol.RemoteDeviceLogcatRequest{Clear: true}); err != nil {
+		t.Fatalf("Logcat(clear): %v", err)
+	}
+	if !slices.Equal(calls, []string{"-s 127.0.0.1:5555 logcat -c"}) {
+		t.Fatalf("clear calls = %q", calls)
 	}
 }

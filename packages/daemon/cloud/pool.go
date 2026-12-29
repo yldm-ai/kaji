@@ -102,7 +102,7 @@ func poolBlocked(pool protocol.CloudPool, all budgets, signedIn map[string]bool,
 		if !signedIn[a.Ref()] {
 			return "there are no credentials; run `kaji cloud login " + a.Ref() + "`"
 		}
-		spec := protocol.CloudNodeSpec{Provider: a.Provider, Account: a.Account, DiskGB: pool.DiskGB}
+		spec := protocol.CloudNodeSpec{Provider: a.Provider, Account: a.Account, Region: a.Region, InstanceType: a.DefaultType, DiskGB: pool.DiskGB}
 		if why := all.admitsNode(pool, a, spec, protocol.CloudPrice{Known: true, Hourly: pool.Types[a.DefaultType], Currency: usd}); why != "" {
 			return why
 		}

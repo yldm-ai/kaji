@@ -4,7 +4,6 @@ package eventhooks
 
 import (
 	"bufio"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,9 +11,19 @@ import (
 	"os"
 	"time"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+var (
+	eventJSONMarshalOpts   = jsonv1.DefaultOptionsV1()
+	eventJSONUnmarshalOpts = jsonv2.JoinOptions(
+		jsonv1.DefaultOptionsV1(),
+		jsonv1.ReportErrorsWithLegacySemantics(false),
+	)
 )
 
 // Follower reads the file of a Receiver, or the events of a Feed, and hands each event on once, also over restarts: a second file, the cursor, has the last event that was handed on. Events older than protocol.StaleEventAge come as one summary, unless they are important, and the most severe come first (mostUrgent).
@@ -114,7 +123,7 @@ func (f *Follower) resume() error {
 	b, err := os.ReadFile(f.cursor)
 	first := errors.Is(err, fs.ErrNotExist)
 	if err == nil {
-		err = json.Unmarshal(b, &c)
+		err = jsonv2.Unmarshal(b, &c, eventJSONUnmarshalOpts)
 	}
 	if err != nil && !first {
 		return fmt.Errorf("read the cursor: %w", err)
@@ -220,9 +229,9 @@ func (f *Follower) readOn() (out []followedLine, err error) {
 		}
 		var l receivedLine
 		var head eventHead
-		if json.Unmarshal(line, &l) == nil {
+		if jsonv2.Unmarshal(line, &l, eventJSONUnmarshalOpts) == nil {
 			body := []byte(l.Body)
-			if json.Unmarshal(body, &head) == nil && head.ID != "" {
+			if jsonv2.Unmarshal(body, &head, eventJSONUnmarshalOpts) == nil && head.ID != "" {
 				out = append(out, followedLine{head: head, body: body, offset: f.offset})
 			}
 		}
@@ -309,10 +318,10 @@ func (f *Follower) add(lines []followedLine) {
 		w := waitingEvent{done: repeated || f.ahead[l.head.ID], after: f.position()}
 		if !w.done {
 			ev := protocol.HookEvent{}
-			if err := json.Unmarshal(l.body, &ev); err != nil {
+			if err := jsonv2.Unmarshal(l.body, &ev, eventJSONUnmarshalOpts); err != nil {
 				// A newer Kaji may give a field another form. What every event has is enough to hand it on.
 				ev = protocol.HookEvent{ID: l.head.ID, Type: l.head.Type, Time: l.head.Time, ServerID: l.head.ServerID}
-				_ = json.Unmarshal(l.body, &struct{ Severity *string }{&ev.Severity})
+				_ = jsonv2.Unmarshal(l.body, &struct{ Severity *string }{&ev.Severity}, eventJSONUnmarshalOpts)
 			}
 			if ev.Severity == "" {
 				ev.Severity = ev.Level()
@@ -375,7 +384,7 @@ func (f *Follower) choose(now time.Time) (FollowedEvent, []int, error) {
 	}
 	ev := protocol.HookEvent{ID: uuid.NewString(), Type: protocol.HookEventsBacklog, Time: now.UTC(), Backlog: backlog}
 	ev.Severity, ev.Summary = ev.Level(), ev.Describe()
-	body, err := json.Marshal(ev)
+	body, err := jsonv2.Marshal(ev, eventJSONMarshalOpts)
 	return FollowedEvent{ev, body}, old, err
 }
 
@@ -398,7 +407,7 @@ func (f *Follower) save() error {
 }
 
 func (f *Follower) write(c followCursor) error {
-	b, err := json.Marshal(c)
+	b, err := jsonv2.Marshal(c, eventJSONMarshalOpts)
 	if err != nil {
 		return err
 	}

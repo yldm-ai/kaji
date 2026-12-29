@@ -1,6 +1,7 @@
 package devices
 
 import (
+	"os"
 	"os/exec"
 	"syscall"
 
@@ -16,3 +17,15 @@ func hideWindow(cmd *exec.Cmd) {
 func detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP}
 }
+
+func terminateProcess(pid int) error {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return err
+	}
+	return p.Kill()
+}
+
+func killProcess(pid int) error { return terminateProcess(pid) }
+
+func processAlive(int) bool { return false }

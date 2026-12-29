@@ -145,7 +145,7 @@ func TestWhatATokenHasLeft(t *testing.T) {
 	if err != nil || len(got) != 1 || got["kaji-node-1"].LeftUSD != -0.07815 || got["kaji-node-1"].State(50) != protocol.NodeQuotaUsed {
 		t.Fatalf("quota = %+v, %v", got, err)
 	}
-	quota = "unlimited"
+	quota = "unlimited (used 1578052)"
 	if got, err = e.Quota(t.Context(), names); err != nil || got["kaji-node-1"].State(50) != "" {
 		t.Errorf("unlimited = %+v, %v", got, err)
 	}
@@ -170,6 +170,33 @@ func TestWhatATokenHasLeft(t *testing.T) {
 	for _, call := range a.calls {
 		if !slices.Contains([]string{"auth credential", "token list", "token key"}, call) {
 			t.Errorf("reading a quota ran everyapi %s", call)
+		}
+	}
+}
+
+// The lines are those of everyapi 3.48.2 in each language of its settings.
+func TestWhatATokenHasLeftInEveryLanguage(t *testing.T) {
+	for language, lines := range map[string][2]string{
+		"en":    {"quota:       -129554 remain / 25129554 used", "quota:       unlimited (used 1578052)"},
+		"zh":    {"额度：          剩余 -129554 / 已用 25129554", "额度：          无限制（已用 1578052）"},
+		"zh-TW": {"額度：          剩餘 -129554 / 已用 25129554", "額度：          無限制（已用 1578052）"},
+		"ja":    {"クォータ:        残り -129554 / 使用 25129554", "クォータ:        無制限 (使用 1578052)"},
+		"ko":    {"쿼터:          남은 -129554 / 사용 25129554", "쿼터:          제한 없음 (사용 1578052)"},
+		"es":    {"cuota:       -129554 restante / 25129554 usado", "cuota:       ilimitada (usado 1578052)"},
+		"de":    {"Quota:       -129554 übrig / 25129554 verwendet", "Quota:       unbegrenzt (verwendet 1578052)"},
+		"fr":    {"quota :      -129554 restant / 25129554 utilisé", "quota :      illimité (utilisé 1578052)"},
+	} {
+		show := func(line string) string {
+			return "Token #2\n  name:        kaji-node-1\n  expires:     2027-03-29 13:58:05\n  " + line + "\n  models:      (all)\n  allowed ips: 10.0.0.0/8\n  cross-group: false\n"
+		}
+		if q, err := parseQuota(show(lines[0]), 500000); err != nil || q != (TokenQuota{LeftUSD: -0.259108}) {
+			t.Errorf("%s: %+v, %v", language, q, err)
+		}
+		if q, err := parseQuota(show(lines[1]), 500000); err != nil || !q.Unlimited {
+			t.Errorf("%s without a limit: %+v, %v", language, q, err)
+		}
+		if q, err := parseQuota(show(""), 500000); err == nil {
+			t.Errorf("%s: another line counts as the quota: %+v", language, q)
 		}
 	}
 }

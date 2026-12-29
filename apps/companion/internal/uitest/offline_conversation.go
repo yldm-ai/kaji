@@ -95,6 +95,8 @@ func MobileOfflineConversation(t *testing.T) {
 	app, st = start("ws://127.0.0.1:1/ws")
 	app.WaitUntil(20*time.Second, func() bool { return len(st.Sessions.GetUntracked()) == 2 })
 	const bar = "id:phone-offline >> text:Offline copy from"
+	// The app first gets the time in which a computer that is there answers.
+	app.FastForward(20 * time.Second)
 	app.WaitFor(bar, 10*time.Second)
 	app.Screenshot("offline-conversation/list")
 	fixture.PressMobileTab(app, "tab-hosts")

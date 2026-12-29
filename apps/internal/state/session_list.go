@@ -252,7 +252,7 @@ func (l *SessionList) sources() []sessionSource {
 	if i := slices.IndexFunc(reports[id], func(r protocol.ControlSessionReport) bool { return r.HostID == "" && r.ServerID != "" }); server == "" && i >= 0 {
 		server = reports[id][i].ServerID
 	}
-	out := []sessionSource{{workspace: l.workspace, serverID: cmp.Or(server, id), name: s.ActiveHostName(), offline: s.ConnStatus.Get() != "connected", sessions: s.Sessions.Get(), reports: reports[id]}}
+	out := []sessionSource{{workspace: l.workspace, serverID: cmp.Or(server, id), name: s.ActiveHostName(), offline: s.Unreachable(), sessions: s.Sessions.Get(), reports: reports[id]}}
 	if l.workspace != "" {
 		return out
 	}

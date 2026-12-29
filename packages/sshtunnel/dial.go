@@ -19,7 +19,7 @@ func DialContext(ctx context.Context, t Target) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	bin, err := exec.LookPath("ssh")
+	bin, err := lookPathSSH()
 	if err != nil {
 		return nil, errors.New("ssh client not found on PATH")
 	}

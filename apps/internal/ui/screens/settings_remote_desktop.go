@@ -14,7 +14,13 @@ import (
 // remoteDesktopSettings is the host's switch for remote control and, while it is on, the OS grants it needs with a way to ask for them.
 func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 	rd := app.RemoteDesktop
+	colors := ui.ColorsOf(cx)
 	cx.Untrack(rd.RefreshStatus)
+	cx.Effect(func() {
+		if app.DaemonConfig.Get().RemoteDesktop && rd.Supported() {
+			cx.Untrack(rd.Simulators.Load)
+		}
+	})
 	cx.Cleanup(rd.StopWatchingGrants)
 	grantRow := func(grant string, title func() string, perm func(*protocol.RemoteDesktopStatus) string) core.Node {
 		colors := ui.ColorsOf(cx)
@@ -120,6 +126,51 @@ func remoteDesktopSettings(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							grantRow(protocol.RemoteDesktopGrantScreen, func() string { return locales.SettingsRemoteDesktopScreen(cx) }, func(s *protocol.RemoteDesktopStatus) string { return s.ScreenPermission }),
 							grantRow(protocol.RemoteDesktopGrantInput, func() string { return locales.SettingsRemoteDesktopInput(cx) }, func(s *protocol.RemoteDesktopStatus) string { return s.InputPermission }),
+						},
+					}
+				},
+			},
+			core.Show{
+				When: func() bool { return rd.Connected() && rd.Supported() },
+				Then: func(cx *core.Scope) core.Node {
+					return motion.FormRow{
+						TestID:    "settings-tinydroid",
+						TitleFunc: func() string { return locales.SettingsTinydroid(cx) },
+						DetailFunc: func() string {
+							if sim, ok := rd.Simulators.Tinydroid(); ok {
+								if sim.State == protocol.RemoteSimulatorUnsupported && sim.Reason != "" {
+									return sim.Reason
+								}
+								if sim.State == protocol.RemoteSimulatorOn && sim.WebURL != "" {
+									return locales.SettingsTinydroidLinuxDetail(cx) + " · " + sim.WebURL
+								}
+								return locales.SettingsTinydroidLinuxDetail(cx)
+							}
+							if s := rd.Status.Get(); s != nil && s.OS == "darwin" {
+								return locales.SettingsTinydroidMacOSUnsupported(cx)
+							}
+							return locales.SettingsTinydroidLinuxDetail(cx)
+						},
+						Control: core.View{
+							TestID: "settings-tinydroid-status",
+							Children: []core.Node{
+								theme.Textf(func() string {
+									if sim, ok := rd.Simulators.Tinydroid(); ok {
+										switch sim.State {
+										case protocol.RemoteSimulatorOn:
+											return locales.SettingsTinydroidRunning(cx)
+										case protocol.RemoteSimulatorOff:
+											return locales.SettingsTinydroidReady(cx)
+										case protocol.RemoteSimulatorUnsupported:
+											return locales.RemoteSimulatorUnsupported(cx)
+										}
+									}
+									if s := rd.Status.Get(); s != nil && s.OS == "darwin" {
+										return locales.RemoteSimulatorUnsupported(cx)
+									}
+									return locales.SettingsTinydroidReady(cx)
+								}, 12.5, ui.Regular, colors.Muted),
+							},
 						},
 					}
 				},

@@ -90,6 +90,22 @@ func PhoneSessions(cx *core.Scope, app *state.AppState, workspace string) core.N
 	})
 }
 
+func sessionGroupRank(g state.SessionCategory) int {
+	switch g {
+	case state.SessionsRunning:
+		return 0
+	case state.SessionsNeedsInput:
+		return 1
+	case state.SessionsDone:
+		return 2
+	case state.SessionsFailed:
+		return 3
+	case state.SessionsArchived:
+		return 4
+	}
+	return slices.Index(state.SessionGroups, g)
+}
+
 // build is what the filter leaves (tracked), by category and there the one that changed last first, or in the order it had while the list is held. Under a finger no row leaves: one that the filter no longer has stays until the finger is up.
 func (p *sessionsPage) build() []sessionRow {
 	p.sort.Get()
@@ -100,9 +116,10 @@ func (p *sessionsPage) build() []sessionRow {
 			at[e.Key()] = i
 		}
 	}
-	var next []sessionRow
+	entries := p.list.Entries.Get()
+	next := make([]sessionRow, 0, len(entries))
 	there := map[string]bool{}
-	for _, e := range p.list.Entries.Get() {
+	for _, e := range entries {
 		_, shown := at[e.Key()]
 		if e.In(filter) || shown && p.touched {
 			next = append(next, sessionRow{SessionEntry: e, Group: state.CategoryOf(e.State)})
@@ -117,7 +134,7 @@ func (p *sessionsPage) build() []sessionRow {
 		}
 	}
 	slices.SortStableFunc(next, func(a, b sessionRow) int {
-		return cmp.Compare(slices.Index(state.SessionGroups, a.Group), slices.Index(state.SessionGroups, b.Group))
+		return cmp.Compare(sessionGroupRank(a.Group), sessionGroupRank(b.Group))
 	})
 	if len(at) > 0 {
 		rank := func(r sessionRow) int {
@@ -239,11 +256,11 @@ func (p *sessionsPage) row(cx *core.Scope, item func() state.SessionEntry) core.
 	when := func() string { return controlWhen(cx, item().Updated, p.clock.Get()) }
 	says := func() string {
 		e := item()
-		parts := []string{sessionStateText(cx, e.State), e.HostName}
+		s := sessionStateText(cx, e.State)
 		if e.Offline {
-			parts = append(parts, locales.HomeHostOffline(cx))
+			return s + " · " + e.HostName + " · " + locales.HomeHostOffline(cx)
 		}
-		return strings.Join(parts, " · ")
+		return s + " · " + e.HostName
 	}
 	provider := func() string { return item().Provider }
 	row := phone.Row{

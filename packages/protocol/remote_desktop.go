@@ -82,6 +82,8 @@ type RemoteDisplay struct {
 	Name string `json:"name,omitempty"`
 	// Buttons are the buttons the device has, such as RemoteDeviceHome.
 	Buttons []string `json:"buttons,omitempty"`
+	// ADB is set for Android devices that support adb install and logcat.
+	ADB bool `json:"adb,omitempty"`
 }
 
 // FirstDeviceDisplayID is the least RemoteDisplay.ID of a device: a phone, tablet or emulator attached to the machine, which is shown and operated as a display of its own. X and Y are 0 and the size is in the device's pixels.

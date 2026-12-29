@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -97,7 +96,7 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		prevHost      string
 		prevHand      string
 		prevFail      *GitFailure
-		prevSessPtr   sliceID
+		prevSessPtr   *protocol.SessionSnapshot
 		prevSessLen   int
 		prevUpsertSeq uint64
 		prevIndices   []int
@@ -119,7 +118,7 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		handoff := s.Compaction.HandoffOffer.Get()
 		host := s.ActiveHostID.Get()
 
-		sPtr := sliceDataPtr(sessions)
+		sPtr := sliceHead(sessions)
 		delta := &s.lastSessionUpsert
 		// O(1) fast path when a single session upserts in place outside the selected workspace's scope.
 		if hasPrev &&
@@ -198,7 +197,7 @@ func newAttentionSlotState(cx *core.Scope, s *AppState) *AttentionSlotState {
 		if len(a) != len(b) {
 			return false
 		}
-		if len(a) == 0 || unsafe.SliceData(a) == unsafe.SliceData(b) {
+		if len(a) == 0 || &a[0] == &b[0] {
 			return true
 		}
 		return slices.EqualFunc(a, b, func(x, y SlotCard) bool {

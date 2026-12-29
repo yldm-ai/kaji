@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -31,20 +32,28 @@ type unfinishedWorktree struct {
 }
 
 // worktreeJournal is a file with the unfinishedWorktree of one creation, for the daemon that follows one that was stopped or killed in between. An empty file says nothing: either git was not asked for a worktree yet, or the worktree is finished and may be in use. A nil journal keeps nothing.
-type worktreeJournal struct{ file *os.File }
+type worktreeJournal struct {
+	mu     sync.Mutex
+	file   *os.File
+	closed bool
+}
 
 type worktreeJournalKey struct{}
 
 // WithWorktreeJournal makes the creation of one worktree under ctx keep in file what it has made so far, for DiscardUnfinishedWorktree. Every git that runs under ctx inherits file, so a lock on it is held for as long as one of them, or a hook, is still at work, even when the daemon is gone. A nil file ends this.
 func WithWorktreeJournal(ctx context.Context, file *os.File) context.Context {
-	return context.WithValue(ctx, worktreeJournalKey{}, file)
+	if file == nil {
+		return context.WithValue(ctx, worktreeJournalKey{}, (*worktreeJournal)(nil))
+	}
+	return context.WithValue(ctx, worktreeJournalKey{}, &worktreeJournal{file: file})
 }
 
 func journalOf(ctx context.Context) *worktreeJournal {
-	if file, _ := ctx.Value(worktreeJournalKey{}).(*os.File); file != nil {
-		return &worktreeJournal{file}
+	j, _ := ctx.Value(worktreeJournalKey{}).(*worktreeJournal)
+	if j == nil || j.file == nil {
+		return nil
 	}
-	return nil
+	return j
 }
 
 func (j *worktreeJournal) write(u unfinishedWorktree) error {
@@ -54,6 +63,11 @@ func (j *worktreeJournal) write(u unfinishedWorktree) error {
 	b, err := json.Marshal(u)
 	if err != nil {
 		return err
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.closed {
+		return os.ErrClosed
 	}
 	if err := j.file.Truncate(0); err != nil {
 		return err
@@ -66,6 +80,11 @@ func (j *worktreeJournal) write(u unfinishedWorktree) error {
 func (j *worktreeJournal) clear() error {
 	if j == nil {
 		return nil
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.closed {
+		return os.ErrClosed
 	}
 	return errors.Join(j.file.Truncate(0), j.file.Sync())
 }
@@ -98,7 +117,7 @@ func (s *Service) DiscardUnfinishedWorktree(ctx context.Context, journal *os.Fil
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	j := &worktreeJournal{journal}
+	j := &worktreeJournal{file: journal}
 	u.Removing = true
 	if err := j.write(u); err != nil {
 		return err

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/yldm-ai/kaji/apps/internal/uitest/fieldcheck"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -174,4 +175,8 @@ func TestProjectAndPhoneCacheConcurrentRace(t *testing.T) {
 		}(g)
 	}
 	wg.Wait()
+}
+
+func TestSameRowChecksEveryField(t *testing.T) {
+	fieldcheck.EveryField(t, sameRow)
 }

@@ -6038,6 +6038,14 @@ skillsRepoProblemTooLarge:
   message: "It has too many or too large files"
 sessionIsArchived:
   message: This conversation is archived
+sessionArchivedMerged:
+  message: "This conversation is archived: pull request #{number} is merged"
+sessionArchivedFinished:
+  message: "This conversation is archived: it was finished"
+sessionNeedsYou:
+  message: "Waiting for you: {what}"
+sessionNeedsRechecked:
+  message: "{count, plural, one {Kaji asked once whether this still applies} other {Kaji asked # times whether this still applies}}"
 sessionDeleteTitle:
   message: "Delete \"{title}\" for good?"
 sessionDeleteDetail:
@@ -7885,6 +7893,8 @@ remoteSimulatorShutDown:
   message: "Shut down"
 remoteSimulatorForeign:
   message: "Kaji didn't start this one, so something else may be using it."
+remoteSimulatorUnsupported:
+  message: "Unsupported"
 remoteOpenWindows:
   message: "Open windows"
   description: "Menu in the remote desktop view that brings a window of the computer to the front"
@@ -7913,6 +7923,28 @@ remoteDeviceVolumeUp:
   message: "Volume up"
 remoteDeviceVolumeDown:
   message: "Volume down"
+remoteDeviceInstallAPK:
+  message: "Install debuggable APK…"
+remoteDeviceInstallTitle:
+  message: "Choose a debuggable APK"
+remoteDeviceInstalled:
+  message: "Installed {file}"
+remoteDeviceLogcat:
+  message: "Logcat"
+remoteDeviceLogcatPackage:
+  message: "Debuggable package (optional)"
+remoteDeviceLogcatEmpty:
+  message: "No log output."
+remoteDeviceLogcatRefresh:
+  message: "Refresh"
+remoteDeviceLogcatClear:
+  message: "Clear"
+remoteDeviceLogcatCleared:
+  message: "Cleared device logcat."
+remoteDeviceWebUICopy:
+  message: "Copy web UI URL"
+remoteDeviceWebUICopied:
+  message: "Copied {url}"
 remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
@@ -8072,6 +8104,16 @@ settingsRemoteDesktopRequest:
   message: "Request"
 settingsRemoteDesktopAsksOnHost:
   message: "The request shows on {host}"
+settingsTinydroid:
+  message: "Tinydroid (Android)"
+settingsTinydroidMacOSUnsupported:
+  message: "Not supported on macOS. Requires a Linux x86-64 host (one device per computer, ADB port 5555)."
+settingsTinydroidLinuxDetail:
+  message: "Linux x86-64 only · one device per computer · ADB 5555 · web UI"
+settingsTinydroidReady:
+  message: "Ready"
+settingsTinydroidRunning:
+  message: "Running"
 trayStopRemoteControl:
   message: "Stop remote control"
 paneDesign:

@@ -19,7 +19,7 @@ import (
 // providerSliceIndex caches an O(1) provider-ID-to-index map for a []protocol.ProviderSnapshotEntry
 // snapshot. Retaining list prevents GC from reusing its backing array at the same address (ABA-safe).
 type providerSliceIndex struct {
-	ptr    sliceID
+	ptr    *protocol.ProviderSnapshotEntry
 	length int
 	list   []protocol.ProviderSnapshotEntry
 	byID   map[string]int
@@ -32,7 +32,7 @@ func getProviderSliceIndex(list []protocol.ProviderSnapshotEntry) *providerSlice
 	if n == 0 {
 		return nil
 	}
-	ptr := sliceDataPtr(list)
+	ptr := sliceHead(list)
 	if ix := cachedProviderSliceIndex.Load(); ix != nil && ix.ptr == ptr && ix.length == n {
 		return ix
 	}

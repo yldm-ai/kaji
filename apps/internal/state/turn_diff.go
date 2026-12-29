@@ -3,13 +3,13 @@ package state
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"hash"
 	"reflect"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/locales"
@@ -37,7 +37,7 @@ func sameTurnDiffs(a, b []TurnDiff) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	if len(a) == 0 || unsafe.SliceData(a) == unsafe.SliceData(b) {
+	if len(a) == 0 || &a[0] == &b[0] {
 		return true
 	}
 	for i := range a {
@@ -111,7 +111,8 @@ func DiffFileFingerprint(f protocol.CheckoutDiffFile) string {
 	if status == "untracked" {
 		status = "added"
 	}
-	h := sha1.New()
+	h := sha1HashPool.Get().(hash.Hash)
+	h.Reset()
 	var hdr [64]byte
 	b := hdr[:0]
 	b = append(b, status...)
@@ -122,27 +123,30 @@ func DiffFileFingerprint(f protocol.CheckoutDiffFile) string {
 	b = append(b, 0)
 	h.Write(b)
 	if len(f.Patch) > 0 {
-		h.Write(unsafe.Slice(unsafe.StringData(f.Patch), len(f.Patch)))
+		writeStringToHash(h, f.Patch)
 	}
 	var sum [sha1.Size]byte
 	var dst [sha1.Size * 2]byte
 	hex.Encode(dst[:], h.Sum(sum[:0]))
+	sha1HashPool.Put(h)
 	return string(dst[:])
 }
 
 func gitBlobSHA1Hex(content string) string {
-	h := sha1.New()
+	h := sha1HashPool.Get().(hash.Hash)
+	h.Reset()
 	var hdr [32]byte
 	b := append(hdr[:0], "blob "...)
 	b = strconv.AppendInt(b, int64(len(content)), 10)
 	b = append(b, 0)
 	h.Write(b)
 	if len(content) > 0 {
-		h.Write(unsafe.Slice(unsafe.StringData(content), len(content)))
+		writeStringToHash(h, content)
 	}
 	var sum [sha1.Size]byte
 	var dst [sha1.Size * 2]byte
 	hex.Encode(dst[:], h.Sum(sum[:0]))
+	sha1HashPool.Put(h)
 	return string(dst[:])
 }
 
@@ -239,7 +243,7 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 		rows := s.TimelineSignal(sessionID).Get()
 		if meta := s.timelineMeta[sessionID]; meta != nil && sessionID == cachedSession &&
 			meta.applySeq != cachedApplySeq && meta.checkpointSeq == cachedCheckpointSeq &&
-			meta.slicePtr == sliceDataPtr(rows) && meta.sliceLen == len(rows) {
+			meta.slicePtr == sliceHead(rows) && meta.sliceLen == len(rows) {
 			cachedApplySeq = meta.applySeq
 			return cachedTurns
 		}

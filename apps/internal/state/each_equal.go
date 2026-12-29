@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"slices"
 	"time"
-	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -479,7 +478,7 @@ func EqualHomeSectionViews(a, b []HomeSectionView) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	if len(a) == 0 || unsafe.SliceData(a) == unsafe.SliceData(b) {
+	if len(a) == 0 || &a[0] == &b[0] {
 		return true
 	}
 	for i := range a {

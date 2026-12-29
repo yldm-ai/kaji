@@ -240,7 +240,8 @@ var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 19
 	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 45
 	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 61 &&
-		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 10 &&
+		reflect.TypeOf(protocol.SessionProgress{}).NumField() == 11 &&
+		reflect.TypeOf(protocol.SessionRecheck{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionNeed{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionTestResults{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.SessionTodoProgress{}).NumField() == 4 &&
@@ -540,6 +541,14 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 			sh.writeUint64(uint64(p.Todo.Total))
 			sh.writeString(p.Todo.Current)
 			sh.writeTime(p.Todo.At)
+		}
+		if p.Recheck == nil {
+			sh.writeByte(0)
+		} else {
+			sh.writeByte(1)
+			sh.writeUint64(uint64(p.Recheck.Times))
+			sh.writeTime(p.Recheck.At)
+			sh.writeBool(p.Recheck.Restarted)
 		}
 	}
 	if a.Limits == nil {

@@ -8,7 +8,7 @@ A session between two turns was "idle", whether its work was done, its goal was 
 
 ## Decision
 
-`protocol.SessionHookState` is the one place that names a session's state, for the CLI, `/status`, `/control`, the webhooks and the digest. The daemon archives a finished session only when `archive_finished_after` names a duration. An unset value, `off` or `0` leaves finished conversations in place.
+`protocol.SessionHookState` is the one place that names a session's state, for the CLI, `/status`, `/control`, the webhooks and the digest. The daemon archives a finished session only when `archive_finished_after` names a duration. An unset value, `off` or `0` leaves finished conversations in place, except for a session whose pull requests are merged ([old waits are checked again](2026-12-29-old-waits-are-checked-again.md)).
 
 - **There is no idle state.** `done` means that nothing is left to do. `waiting_input` means that the session goes on only when somebody says so: no message yet, a goal that is paused, blocked or at its budget, a limit it stopped at, a turn that was cut off, a queue that does not start, or a proposed move or project rule. `needs_input` stays for open questions and permissions. A session with a message for later is `waiting`. The event type `session.idle` keeps its name, as webhooks subscribe to it, and is sent for `done` only.
 - **`SessionStateFinished` decides what counts as active.** `done`, `closed` and `archived` sessions are left out of the active counts.

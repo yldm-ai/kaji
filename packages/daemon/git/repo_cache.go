@@ -3,6 +3,7 @@
 package git
 
 import (
+	"bufio"
 	"bytes"
 	"container/list"
 	"context"
@@ -15,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"gopkg.in/ini.v1"
 )
 
 // repoLayout holds the static path layout of a git work tree resolved from a single `git rev-parse` call.
@@ -336,6 +338,71 @@ func isSharedRef(ref string) bool {
 		!strings.HasPrefix(ref, "refs/worktree/") && !strings.HasPrefix(ref, "refs/bisect/") && !strings.HasPrefix(ref, "refs/rewritten/")
 }
 
+type cachedPackedRefsEntry struct {
+	id   fastFileIdentity
+	refs map[string]string
+}
+
+var (
+	packedRefsCacheMu sync.RWMutex
+	packedRefsCache   = make(map[string]cachedPackedRefsEntry, 16)
+)
+
+// readPackedRefCached resolves ref from <commonDir>/packed-refs using a file-identity-validated map cache.
+// Returns (oid, found, ok) where ok=false means packed-refs could not be read directly (e.g. > maxDirectPackedRefsBytes).
+func readPackedRefCached(packedPath, ref string) (oid string, found bool, ok bool) {
+	id := fastStatIdentity(packedPath)
+	if !id.exists {
+		return "", false, true
+	}
+	if id.isDir || id.size > maxDirectPackedRefsBytes {
+		return "", false, false
+	}
+	packedRefsCacheMu.RLock()
+	cached, hit := packedRefsCache[packedPath]
+	packedRefsCacheMu.RUnlock()
+	if hit && cached.id.sameVersion(id) {
+		v, exists := cached.refs[ref]
+		return v, exists, true
+	}
+	f, err := os.Open(packedPath)
+	if err != nil {
+		return "", false, false
+	}
+	defer f.Close()
+	refs := make(map[string]string, 64)
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 16*1024), 1<<20)
+	for sc.Scan() {
+		line := strings.TrimSuffix(sc.Text(), "\r")
+		if len(line) == 0 || line[0] == '#' || line[0] == '^' {
+			continue
+		}
+		sp := strings.IndexByte(line, ' ')
+		if sp <= 0 || sp+1 >= len(line) {
+			continue
+		}
+		oidPart := line[:sp]
+		refPart := line[sp+1:]
+		if isHexOID(oidPart) {
+			refs[refPart] = strings.ToLower(oidPart)
+		}
+	}
+	if sc.Err() != nil {
+		return "", false, false
+	}
+	if id.sameVersion(id) {
+		packedRefsCacheMu.Lock()
+		if len(packedRefsCache) >= 64 {
+			clear(packedRefsCache)
+		}
+		packedRefsCache[packedPath] = cachedPackedRefsEntry{id: id, refs: refs}
+		packedRefsCacheMu.Unlock()
+	}
+	v, exists := refs[ref]
+	return v, exists, true
+}
+
 // readDirectRefExists checks whether ref (e.g. "refs/heads/main") resolves to an object in the files backend.
 func readDirectRefExists(layout repoLayout, ref string) (exists bool, ok bool) {
 	if !isFilesRefBackend(layout) || !isSharedRef(ref) {
@@ -357,37 +424,8 @@ func readDirectRefExists(layout repoLayout, ref string) (exists bool, ok bool) {
 		return false, false
 	}
 	packedPath := filepath.Join(layout.commonDir, "packed-refs")
-	meta := fastStat(packedPath)
-	if !meta.exists {
-		return false, true
-	}
-	if meta.size > maxDirectPackedRefsBytes {
-		return false, false
-	}
-	data, err := os.ReadFile(packedPath)
-	if err != nil {
-		return false, false
-	}
-	target := []byte(" " + ref)
-	for len(data) > 0 {
-		line := data
-		if i := bytes.IndexByte(data, '\n'); i >= 0 {
-			line, data = data[:i], data[i+1:]
-		} else {
-			data = nil
-		}
-		line = bytes.TrimSuffix(line, []byte("\r"))
-		if len(line) == 0 || line[0] == '#' || line[0] == '^' {
-			continue
-		}
-		if bytes.HasSuffix(line, target) && len(line) > len(target) {
-			oidPart := line[:len(line)-len(target)]
-			if isHexOID(string(oidPart)) {
-				return true, true
-			}
-		}
-	}
-	return false, true
+	_, found, ok := readPackedRefCached(packedPath, ref)
+	return found, ok
 }
 
 // readDirectDefaultBranch resolves DefaultBranch directly from .git refs when using the files backend.
@@ -455,19 +493,19 @@ func readDirectRefOID(layout repoLayout, ref string) (string, bool) {
 }
 
 type cachedHeadEntry struct {
-	id       fastFileIdentity
-	isRef    bool
-	refName  string // e.g. "refs/heads/main"
-	refPath  string // e.g. "<commonDir>/refs/heads/main"
-	branch   string // e.g. "main"
-	oid      string // lowercase hex when detached
+	id      fastFileIdentity
+	isRef   bool
+	refName string // e.g. "refs/heads/main"
+	refPath string // e.g. "<commonDir>/refs/heads/main"
+	branch  string // e.g. "main"
+	oid     string // lowercase hex when detached
 }
 
 type cachedLooseRefEntry struct {
-	id      fastFileIdentity
-	isSym   bool
-	symRef  string
-	oid     string
+	id     fastFileIdentity
+	isSym  bool
+	symRef string
+	oid    string
 }
 
 type cachedWTMeta struct {
@@ -484,14 +522,14 @@ type cachedWTListEntry struct {
 }
 
 var (
-	headFileCacheMu  sync.RWMutex
-	headFileCache    = make(map[string]cachedHeadEntry, 32)
-	looseRefCacheMu  sync.RWMutex
-	looseRefCache    = make(map[string]cachedLooseRefEntry, 64)
-	wtListCacheMu    sync.RWMutex
-	wtListCache      = make(map[string]cachedWTListEntry, 16)
-	wtGitdirCacheMu  sync.RWMutex
-	wtGitdirCache    = make(map[string]struct {
+	headFileCacheMu sync.RWMutex
+	headFileCache   = make(map[string]cachedHeadEntry, 32)
+	looseRefCacheMu sync.RWMutex
+	looseRefCache   = make(map[string]cachedLooseRefEntry, 64)
+	wtListCacheMu   sync.RWMutex
+	wtListCache     = make(map[string]cachedWTListEntry, 16)
+	wtGitdirCacheMu sync.RWMutex
+	wtGitdirCache   = make(map[string]struct {
 		id     fastFileIdentity
 		wtPath string
 	}, 32)
@@ -609,32 +647,8 @@ func readDirectRefOIDAtPath(layout repoLayout, curRef, prejoinedPath string) (st
 			return "", false
 		}
 		packedPath := filepath.Join(layout.commonDir, "packed-refs")
-		meta := fastStat(packedPath)
-		if !meta.exists || meta.size > maxDirectPackedRefsBytes {
-			return "", false
-		}
-		data, err := os.ReadFile(packedPath)
-		if err != nil {
-			return "", false
-		}
-		target := []byte(" " + cur)
-		for len(data) > 0 {
-			line := data
-			if i := bytes.IndexByte(data, '\n'); i >= 0 {
-				line, data = data[:i], data[i+1:]
-			} else {
-				data = nil
-			}
-			line = bytes.TrimSuffix(line, []byte("\r"))
-			if len(line) == 0 || line[0] == '#' || line[0] == '^' {
-				continue
-			}
-			if bytes.HasSuffix(line, target) && len(line) > len(target) {
-				oid := string(line[:len(line)-len(target)])
-				if isHexOID(oid) {
-					return strings.ToLower(oid), true
-				}
-			}
+		if oid, found, ok := readPackedRefCached(packedPath, cur); ok && found {
+			return oid, true
 		}
 		return "", false
 	}
@@ -698,61 +712,100 @@ func readDirectHeadAndBranch(layout repoLayout, headFile string) (headOID, branc
 	return entry.oid, "", true
 }
 
-type bareConfigEntry struct {
-	meta fastFileMeta
-	bare bool
+type repoConfigEntry struct {
+	meta              fastFileMeta
+	bare              bool
+	originURL         string
+	hasOriginURL      bool
+	hasDynamicRewrite bool
 }
 
 var (
-	bareConfigMu    sync.RWMutex
-	bareConfigCache = make(map[string]bareConfigEntry, 16)
+	repoConfigMu    sync.RWMutex
+	repoConfigCache = make(map[string]repoConfigEntry, 16)
 )
+
+func loadRepoConfigCached(cfgPath string) (repoConfigEntry, bool) {
+	meta := fastStat(cfgPath)
+	if !meta.exists {
+		return repoConfigEntry{}, false
+	}
+	repoConfigMu.RLock()
+	cached, hit := repoConfigCache[cfgPath]
+	repoConfigMu.RUnlock()
+	if hit && cached.meta == meta {
+		return cached, true
+	}
+	cfg, err := ini.LoadSources(ini.LoadOptions{
+		Loose:                     true,
+		InsensitiveKeys:           true,
+		AllowBooleanKeys:          true,
+		AllowShadows:              true,
+		IgnoreInlineComment:       false,
+		UnescapeValueDoubleQuotes: true,
+	}, cfgPath)
+	if err != nil {
+		return repoConfigEntry{}, false
+	}
+	entry := repoConfigEntry{meta: meta}
+	for _, sec := range cfg.Sections() {
+		name := sec.Name()
+		lower := strings.ToLower(name)
+		switch {
+		case lower == "core":
+			if k, err := sec.GetKey("bare"); err == nil && strings.EqualFold(strings.TrimSpace(k.String()), "true") {
+				entry.bare = true
+			}
+		case lower == `remote "origin"`:
+			if k, err := sec.GetKey("url"); err == nil {
+				entry.originURL = strings.TrimSpace(k.String())
+				entry.hasOriginURL = entry.originURL != ""
+			}
+		case lower == "include" || strings.HasPrefix(lower, "includeif ") || strings.HasPrefix(lower, "url "):
+			entry.hasDynamicRewrite = true
+		}
+	}
+	repoConfigMu.Lock()
+	if len(repoConfigCache) >= 128 {
+		clear(repoConfigCache)
+	}
+	repoConfigCache[cfgPath] = entry
+	repoConfigMu.Unlock()
+	return entry, true
+}
 
 // isBareConfig reports whether commonDir/config explicitly sets bare = true,
 // caching the result keyed by the config file's stat metadata.
 func isBareConfig(cfgPath string) (bare bool, ok bool) {
-	meta := fastStat(cfgPath)
-	if !meta.exists {
+	entry, ok := loadRepoConfigCached(cfgPath)
+	if !ok {
 		return false, false
 	}
-	bareConfigMu.RLock()
-	cached, hit := bareConfigCache[cfgPath]
-	bareConfigMu.RUnlock()
-	if hit && cached.meta == meta {
-		return cached.bare, true
+	return entry.bare, true
+}
+
+func hasGitConfigEnvOverride() bool {
+	return os.Getenv("GIT_CONFIG_COUNT") != "" ||
+		os.Getenv("GIT_CONFIG_PARAMETERS") != "" ||
+		os.Getenv("GIT_CONFIG_GLOBAL") != "" ||
+		os.Getenv("GIT_CONFIG_SYSTEM") != ""
+}
+
+// readDirectRemoteOriginURL reads remote.origin.url from the repository's config file when no
+// global/env config overrides or dynamic includes/url rewrites are in effect.
+func readDirectRemoteOriginURL(layout repoLayout) (string, bool) {
+	if layout.configPath == "" || hasGitConfigEnvOverride() {
+		return "", false
 	}
-	b, err := os.ReadFile(cfgPath)
-	if err != nil {
-		return false, false
+	entry, ok := loadRepoConfigCached(layout.configPath)
+	if !ok || entry.hasDynamicRewrite {
+		return "", false
 	}
-	isBare := false
-	for len(b) > 0 {
-		line := b
-		if i := bytes.IndexByte(b, '\n'); i >= 0 {
-			line, b = b[:i], b[i+1:]
-		} else {
-			b = nil
-		}
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) == 0 || trimmed[0] == '#' || trimmed[0] == ';' || trimmed[0] == '[' {
-			continue
-		}
-		k, v, hasEq := bytes.Cut(trimmed, []byte("="))
-		if !hasEq {
-			continue
-		}
-		if bytes.EqualFold(bytes.TrimSpace(k), []byte("bare")) && bytes.EqualFold(bytes.TrimSpace(v), []byte("true")) {
-			isBare = true
-			break
-		}
+	// If no origin URL is present in repo config, let git verify (or return empty fast when we know it's absent).
+	if !entry.hasOriginURL {
+		return "", true
 	}
-	bareConfigMu.Lock()
-	if len(bareConfigCache) >= 128 {
-		clear(bareConfigCache)
-	}
-	bareConfigCache[cfgPath] = bareConfigEntry{meta: meta, bare: isBare}
-	bareConfigMu.Unlock()
-	return isBare, true
+	return entry.originURL, true
 }
 
 func readWorktreePathCached(gitdirPath string) (string, bool) {

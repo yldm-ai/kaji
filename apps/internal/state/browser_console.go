@@ -3,7 +3,6 @@ package state
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/apps/internal/browserauto"
 	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -42,6 +43,11 @@ const (
 	consolePageChars    = 64
 )
 
+var consoleUnmarshalOpts = jsonv2.JoinOptions(
+	jsonv1.DefaultOptionsV1(),
+	jsonv1.ReportErrorsWithLegacySemantics(false),
+)
+
 // NoteConsole takes a message from the page of tab id that its console, its color scheme or its selection changed. It reports whether raw is one. The page can say anything, so only a count, the short name of its load, its scheme and whether something is selected are taken from it.
 func (b *BrowserState) NoteConsole(id, raw string) bool {
 	if !strings.Contains(raw, browserauto.ConsoleMessage) {
@@ -54,7 +60,7 @@ func (b *BrowserState) NoteConsole(id, raw string) bool {
 		Dark     bool   `json:"dark"`
 		Selected bool   `json:"selected"`
 	}
-	if json.Unmarshal([]byte(raw), &m) != nil || m.Type != browserauto.ConsoleMessage || len(m.Page) > consolePageChars {
+	if jsonv2.UnmarshalRead(strings.NewReader(raw), &m, consoleUnmarshalOpts) != nil || m.Type != browserauto.ConsoleMessage || len(m.Page) > consolePageChars {
 		return false
 	}
 	cur := b.Console.GetUntracked()
@@ -97,7 +103,7 @@ func (b *BrowserState) ReadConsole(id string, done func([]BrowserConsoleEntry, e
 	ref.Evaluate(browserauto.ConsoleScript, func(out string, err error) {
 		var entries []BrowserConsoleEntry
 		if err == nil {
-			err = json.Unmarshal([]byte(out), &entries)
+			err = jsonv2.UnmarshalRead(strings.NewReader(out), &entries, consoleUnmarshalOpts)
 		}
 		if err != nil {
 			done(nil, errors.Join(errors.New("read the console"), err))
