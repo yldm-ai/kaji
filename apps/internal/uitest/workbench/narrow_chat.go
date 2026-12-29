@@ -102,7 +102,7 @@ func ChatBesideTools(t *testing.T) {
 	app.WaitFor("id:workbench-tools >> id:tab-diff", 5*time.Second)
 	app.Settle()
 	app.Screenshot("chat-beside-tools/04-tabs")
-	shown, next := app.Find(tab).WindowFrame(), app.Find("id:ws-new-tab").WindowFrame()
+	shown, next := app.Find(tab).WindowFrame(), app.Find("id:workbench-new-chat").WindowFrame()
 	if shown.Origin.X+shown.Size.Width > next.Origin.X {
 		t.Errorf("the tab of the conversation at %+v goes on under the button at %+v", shown, next)
 	}

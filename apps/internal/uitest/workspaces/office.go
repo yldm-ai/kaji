@@ -179,7 +179,7 @@ func OfficeDocuments(t *testing.T) {
 	app.Settle()
 	app.Screenshot("office/document")
 	const revenue = "word/document.xml#2"
-	app.Press("id:office-text-" + revenue)
+	app.Press("id:office-text-" + revenue + " >> role:button")
 	app.WaitFor("id:office-text-input", 3*time.Second)
 	fill("id:office-text-input", "Revenue grew by 15 percent over the last quarter.")
 	app.Press("id:editor-revert")
@@ -204,7 +204,7 @@ func OfficeDocuments(t *testing.T) {
 	app.Press("id:editor-view-source")
 	app.WaitFor("id:office-slide-2", 10*time.Second)
 	app.WaitFor("text:Show the demo here.", 3*time.Second)
-	app.Press("id:office-text-ppt/slides/slide1.xml#0")
+	app.Press("id:office-text-ppt/slides/slide1.xml#0 >> role:button")
 	app.WaitFor("id:office-text-input", 3*time.Second)
 	fill("id:office-text-input", "Kaji roadmap 2027")
 	app.Settle()
@@ -244,7 +244,7 @@ func OfficeDocumentAfterRestart(t *testing.T) {
 	app.WaitFor(title, 10*time.Second)
 	app.Post(st.SaveOpenFile)
 	app.Settle()
-	app.Press(title)
+	app.Press(title + " >> role:button")
 	app.WaitFor("id:office-text-input", 3*time.Second)
 	if now, err := os.ReadFile(filepath.Join(root, "report.docx")); err != nil || !bytes.Equal(now, before) {
 		t.Fatalf("saving an unchanged document wrote it: %v", err)
