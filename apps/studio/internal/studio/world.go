@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"math"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -355,12 +356,26 @@ var (
 	})
 )
 
-// maxStudioTextureDim caps decoded glTF texture dimensions on GPU upload (e.g. 2048x2048 cast albedos -> 1024x1024, saving ~112 MB VRAM across the 7 cast heroes).
-const maxStudioTextureDim = 1024
+const (
+	// maxStudioTextureDim caps decoded glTF texture dimensions on GPU upload (e.g. 2048x2048 cast albedos -> 1024x1024, saving ~112 MB VRAM across the 7 cast heroes).
+	maxStudioTextureDim = 1024
+	// maxStudioBackgroundTextureDim caps background furniture props (models/prop_*.glb) and the campus street backdrop (models/waterfront.glb) at 512px while keeping hero characters, room posters/signs, exhibits, and procedural displays crisp at 1024px.
+	maxStudioBackgroundTextureDim = 512
+)
+
+func studioTextureDimCap(modelPath, _ string) int {
+	if modelPath == city.StreetModel || strings.HasPrefix(modelPath, "models/prop_") {
+		return maxStudioBackgroundTextureDim
+	}
+	return 0
+}
 
 // loadAssets returns the models in files for one scene. Each scene loads its own, which takes a fraction of a second, because setup frees them once the graphics card has them.
 func loadAssets(files fs.FS) *scenemodel.Assets {
-	return scenemodel.NewAssets(files).KeepImagesPacked().MaxTextureDimension(maxStudioTextureDim)
+	return scenemodel.NewAssets(files).
+		KeepImagesPacked().
+		MaxTextureDimension(maxStudioTextureDim).
+		MaxTextureDimensionFor(studioTextureDimCap)
 }
 
 func cloneObjectDocs(src []sceneformat.ObjectDoc) []sceneformat.ObjectDoc {

@@ -59,6 +59,15 @@ func gpuTexBytes(t *scenemodel.Texture) int64 {
 	if w <= 0 || h <= 0 {
 		return 0
 	}
+	if t.MaxDimension > 0 && max(w, h) > t.MaxDimension {
+		if w >= h {
+			h = max(1, (h*t.MaxDimension+w/2)/w)
+			w = t.MaxDimension
+		} else {
+			w = max(1, (w*t.MaxDimension+h/2)/h)
+			h = t.MaxDimension
+		}
+	}
 	b := int64(w) * int64(h) * 4
 	if t.Mipmaps {
 		b = b * 4 / 3
@@ -1126,13 +1135,109 @@ func TestStudioRound3GPUSkinAndVRAM(t *testing.T) {
 				label, bonePerFrame, visibleSkinnedChars, visibleSkinnedParts)
 		}
 
-		t.Logf("[ROUND3 %s] setup=%v streamSteps=%d streamDur=%v frame1Prep=%v animPrepAvg=%v | GPU tex=%.1f MB buf=%.1f MB | skinnedChars=%d skinnedParts=%d visibleChars=%d visibleParts=%d boneUploads/frame=%.1f | skinnedCPUAttrs: %.1f MB -> %.1f KB (pos+idx kept=%.1f MB)",
+		t.Logf("[ROUND3 %s] setup=%v streamSteps=%d streamDur=%v frame1Prep=%v animPrepAvg=%v | GPU tex=%.1f MB buf=%.1f MB | drawables=%d skinnedChars=%d skinnedParts=%d visibleChars=%d visibleParts=%d boneUploads/frame=%.1f | skinnedCPUAttrs: %.1f MB -> %.1f KB (pos+idx kept=%.1f MB)",
 			label, setupDur, steps, streamDur, frame1Dur, animDur/animFrames,
 			float64(st1.TextureBytes)/(1<<20), float64(st1.BufferBytes)/(1<<20),
-			skinnedDrawables, skinnedParts, visibleSkinnedChars, visibleSkinnedParts, bonePerFrame,
+			len(scene.Drawables), skinnedDrawables, skinnedParts, visibleSkinnedChars, visibleSkinnedParts, bonePerFrame,
 			float64(preAttrBytes)/(1<<20), float64(postAttrBytes)/1024, float64(postPosIdxBytes)/(1<<20))
 	}
 
 	t.Run("Campus", func(t *testing.T) { measureStage(t, "Campus", false) })
 	t.Run("Office1F", func(t *testing.T) { measureStage(t, "Office1F", true) })
+}
+
+// TestStudioRound7PerModelTextureCaps verifies that background furniture props (models/prop_*.glb)
+// and the campus street backdrop (models/waterfront.glb) are capped at 512px via Assets.MaxTextureDimensionFor
+// while hero characters, room posters/signs, exhibits, and procedural displays stay crisp at 1024px / uncapped.
+func TestStudioRound7PerModelTextureCaps(t *testing.T) {
+	if testing.Short() {
+		t.Skip("scene build")
+	}
+	if got := studioTextureDimCap(city.StreetModel, "grey_plaster_diff_1k"); got != maxStudioBackgroundTextureDim {
+		t.Fatalf("studioTextureDimCap(%q) = %d, want %d", city.StreetModel, got, maxStudioBackgroundTextureDim)
+	}
+	if got := studioTextureDimCap("models/prop_chair.glb", "chair"); got != maxStudioBackgroundTextureDim {
+		t.Fatalf("studioTextureDimCap(prop_chair) = %d, want %d", got, maxStudioBackgroundTextureDim)
+	}
+	for _, keep := range []string{"models/ceo.glb", "models/mira_staff.glb", "models/office_lobby.glb", "models/exhibit_award.glb"} {
+		if got := studioTextureDimCap(keep, ""); got != 0 {
+			t.Fatalf("studioTextureDimCap(%q) = %d, want 0 (fallback to %d)", keep, got, maxStudioTextureDim)
+		}
+	}
+
+	campus, err := prepareStage(false, staffCapacity{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waterfrontTex := 0
+	campusHeroTex := 0
+	for _, d := range campus.Drawables {
+		for i := range d.Parts {
+			m := &d.Parts[i].Material
+			for _, tx := range []*scenemodel.Texture{m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture, m.OcclusionTexture} {
+				if tx == nil {
+					continue
+				}
+				switch {
+				case d.Object == "waterfront":
+					waterfrontTex++
+					if tx.MaxDimension != maxStudioBackgroundTextureDim {
+						t.Errorf("campus waterfront texture %q MaxDimension = %d, want %d", tx.Name, tx.MaxDimension, maxStudioBackgroundTextureDim)
+					}
+				case d.Object == "ceo" || d.Object == "mira" || d.Object == "ken" || d.Object == "luna" || strings.HasPrefix(d.Object, "hire"):
+					campusHeroTex++
+					if tx.MaxDimension != maxStudioTextureDim {
+						t.Errorf("campus hero %s texture %q MaxDimension = %d, want %d", d.Object, tx.Name, tx.MaxDimension, maxStudioTextureDim)
+					}
+				}
+			}
+		}
+	}
+	if waterfrontTex == 0 || campusHeroTex == 0 {
+		t.Fatalf("expected waterfront (%d) and hero (%d) textures in campus", waterfrontTex, campusHeroTex)
+	}
+
+	office1F, err := prepareLevel(true, staffCapacity{}, building(0, false), protocol.StudioKindGame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	propTex := 0
+	heroTex := 0
+	posterTex := 0
+	displayTex := 0
+	for _, d := range office1F.Drawables {
+		for i := range d.Parts {
+			m := &d.Parts[i].Material
+			for _, tx := range []*scenemodel.Texture{m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture, m.OcclusionTexture} {
+				if tx == nil {
+					continue
+				}
+				switch {
+				case strings.HasPrefix(tx.Name, "studio-"):
+					displayTex++
+					if tx.MaxDimension != 0 {
+						t.Errorf("office display texture %q MaxDimension = %d, want 0", tx.Name, tx.MaxDimension)
+					}
+				case strings.HasPrefix(d.Object, "prop_") && d.Object != "prop_lobby_ken" && d.Object != "prop_lobby_luna":
+					propTex++
+					if tx.MaxDimension != maxStudioBackgroundTextureDim {
+						t.Errorf("office prop %s texture %q MaxDimension = %d, want %d", d.Object, tx.Name, tx.MaxDimension, maxStudioBackgroundTextureDim)
+					}
+				case d.Object == "ceo" || d.Object == "mira" || d.Object == "ken" || d.Object == "luna" || strings.HasPrefix(d.Object, "hire") || strings.HasPrefix(d.Object, "staff_"):
+					heroTex++
+					if tx.MaxDimension != maxStudioTextureDim {
+						t.Errorf("office hero/staff %s texture %q MaxDimension = %d, want %d", d.Object, tx.Name, tx.MaxDimension, maxStudioTextureDim)
+					}
+				case strings.HasPrefix(d.Object, "room_") && (strings.HasPrefix(d.Node.Name, "guide-") || strings.HasPrefix(d.Node.Name, "party-") || d.Node.Name == "harbor"):
+					posterTex++
+					if tx.MaxDimension != maxStudioTextureDim {
+						t.Errorf("office room poster %s/%s texture %q MaxDimension = %d, want %d", d.Object, d.Node.Name, tx.Name, tx.MaxDimension, maxStudioTextureDim)
+					}
+				}
+			}
+		}
+	}
+	if propTex == 0 || heroTex == 0 || posterTex == 0 || displayTex == 0 {
+		t.Fatalf("expected prop (%d), hero (%d), poster (%d), and display (%d) textures in office 1F", propTex, heroTex, posterTex, displayTex)
+	}
 }
