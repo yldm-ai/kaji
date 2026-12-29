@@ -468,6 +468,33 @@ func TestTeamOfARemovedProjectCanBeChanged(t *testing.T) {
 	}
 }
 
+// Deleting the last bot of a team leaves its project to the primary bot, as one without a team.
+func TestProjectTeamWithoutBots(t *testing.T) {
+	svc, _ := newTestBotsService(t)
+	p, err := svc.deps.Store.SaveProject(protocol.Project{ID: "atlas", Name: "Atlas", Path: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	primary, err := svc.CreateBot(protocol.BotCreateRequest{EnsurePrimary: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Atlas", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpsertGroup(protocol.BotGroup{Name: "Atlas team", MemberBotIDs: []string{b.ID}, ProjectID: &p.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteBot(b.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := svc.ProjectSession(protocol.PrimaryBotTarget, p.ID)
+	if err != nil || cfg.Labels["kaji.bot_id"] != primary.ID || cfg.Labels["kaji.project_team"] != "" {
+		t.Errorf("the work of the project goes to %v: %v", cfg.Labels, err)
+	}
+}
+
 func TestProjectSessionUsesBotContext(t *testing.T) {
 	svc, _ := newTestBotsService(t)
 	b, err := svc.CreateBot(protocol.BotCreateRequest{EnsurePrimary: true})
