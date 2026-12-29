@@ -167,8 +167,7 @@ func TestBotSheets(t *testing.T) {
 func TestPromptSheets(t *testing.T) {
 	app, st, _ := startPhone(t, core.Size{Width: 390, Height: 844}, 1)
 	app.Post(func() {
-		st.Prompts.EditorNew.Set(true)
-		st.Prompts.Editor.Set(&protocol.SavedPrompt{})
+		st.Prompts.OpenEditor(protocol.SavedPrompt{})
 	})
 	app.WaitFor("id:prompt-editor-name", 3*time.Second)
 	app.Type("id:prompt-editor-name", "triage")

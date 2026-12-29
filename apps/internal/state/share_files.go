@@ -65,12 +65,7 @@ func (s *AppState) share(o core.ShareOptions) {
 
 // AttachDropped attaches the files another app dropped on a conversation, and returns how many.
 func (s *AppState) AttachDropped(uris []string) int {
-	n := 0
-	for _, u := range uris {
-		if f, err := core.FileFromURL(u); err == nil && f.Path != "" {
-			s.AttachLocalFile(f.Path)
-			n++
-		}
-	}
-	return n
+	files := CardFilesAt(uris)
+	s.AttachFiles(files)
+	return len(files)
 }

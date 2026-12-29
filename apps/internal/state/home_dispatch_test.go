@@ -354,7 +354,7 @@ func TestHomeKeepsAFileThatDidNotArrive(t *testing.T) {
 	h := s.Home
 	h.SetProject("a")
 	h.SetDraft("Rebuild this page")
-	h.upload("shot.png", "image/png", []byte("png"), "")
+	h.AttachFiles([]CardFile{{Name: "shot.png", MIME: "image/png", Data: []byte("png")}})
 	if up := h.Uploads(); len(up) != 1 || up[0].Name != "shot.png" || !h.Uploading() || len(s.Chat.Uploads()) != 0 {
 		t.Fatalf("on its way: %+v", up)
 	}
@@ -376,7 +376,7 @@ func TestHomeKeepsAFileThatDidNotArrive(t *testing.T) {
 		t.Fatalf("attached %+v", h.Attachments())
 	}
 
-	h.upload("notes.txt", "text/plain", []byte("notes"), "")
+	h.AttachFiles([]CardFile{{Name: "notes.txt", MIME: "text/plain", Data: []byte("notes")}})
 	d.upload(t, "disk full")
 	q.drainUntil(t, "the second failure", func() bool { up := h.Uploads(); return len(up) == 1 && up[0].Error != "" })
 	s.Chat.CancelUpload(h.Uploads()[0].ID)

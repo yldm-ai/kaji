@@ -6135,6 +6135,8 @@ savedPromptProviderAny:
   message: 沿用输入框的选择
 savedPromptSaved:
   message: "已保存 {name}"
+savedPromptElsewhere:
+  message: "这个提示词属于 {host}。切换回那台电脑后再保存。"
 savedPromptInsert:
   message: 插入
 savedPromptRun:

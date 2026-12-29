@@ -52,4 +52,15 @@ func PictureService(t *testing.T) {
 	app.Submit("id:settings-pictures-url")
 	pictures("no service", func(p protocol.PictureService) bool { return p.URL == "" })
 	app.WaitForGone("id:settings-pictures-key", 5*time.Second)
+
+	// So does clearing it while the key is still on its way.
+	app.Type("id:settings-pictures-url", "https://pictures.example.com/v1")
+	app.Submit("id:settings-pictures-url")
+	app.WaitFor("id:settings-pictures-key", 5*time.Second)
+	app.Type("id:settings-pictures-key", "picture-key-ui")
+	app.Submit("id:settings-pictures-key")
+	app.Clear("id:settings-pictures-url")
+	app.Submit("id:settings-pictures-url")
+	pictures("no service after a key", func(p protocol.PictureService) bool { return p.URL == "" })
+	app.WaitForGone("id:settings-pictures-key", 5*time.Second)
 }

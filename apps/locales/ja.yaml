@@ -6135,6 +6135,8 @@ savedPromptProviderAny:
   message: コンポーザーの選択
 savedPromptSaved:
   message: "{name} を保存しました"
+savedPromptElsewhere:
+  message: "このプロンプトは {host} のものです。保存するには、そのコンピューターに戻ってください。"
 savedPromptInsert:
   message: 挿入
 savedPromptRun:

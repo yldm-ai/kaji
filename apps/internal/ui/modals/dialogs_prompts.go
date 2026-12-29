@@ -408,6 +408,11 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 			})
 		})
 	})
+	// Why it was not saved may no longer hold on another computer.
+	cx.Effect(func() {
+		app.ActiveHostID.Get()
+		cx.Untrack(func() { errText.Set("") })
+	})
 	updateRow := func(key string, edit func(*protocol.PromptField)) {
 		next := slices.Clone(rows.GetUntracked())
 		for i := range next {

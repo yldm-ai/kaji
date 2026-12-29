@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/internal/state"
 	"github.com/yldm-ai/kaji/apps/internal/uitest/fakehost"
+	"github.com/yldm-ai/kaji/apps/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -103,5 +104,52 @@ func TestSharedPagesServerNeedsItsKey(t *testing.T) {
 	r.Settle()
 	if r.Enabled("id:shared-pages-save") {
 		t.Error("another address takes the key of this one")
+	}
+}
+
+// TestSharedPageQuestionsStayWithTheirComputer has the active computer change while the page asks whether to stop a page or to forget the ones on the old server, and before the answer that leads to the second question.
+func TestSharedPageQuestionsStayWithTheirComputer(t *testing.T) {
+	r := sharing(t, protocol.SharedPageList{Server: "https://pages.example.com", Pages: []protocol.SharedPage{{ID: "one", Address: "https://pages.example.com/p/one", Title: "Sales by month", ExpiresAt: time.Now().AddDate(0, 0, 5)}}})
+	gate := make(chan struct{}, 1)
+	r.Host.Answer(protocol.MsgSharedPageServerReq, func(json.RawMessage) (any, string) {
+		<-gate
+		return fakehost.Code(protocol.SharedPageErrInUse), "pages are shared there"
+	})
+	r.WaitFor("id:shared-page-one", 5*time.Second)
+	leave := func(id string) {
+		r.Post(func() { r.State.ActiveHostID.Set(id) })
+		r.Settle()
+	}
+
+	r.Press("id:shared-page-stop-one")
+	r.WaitFor("id:shared-page-stop-confirm", 3*time.Second)
+	leave("second")
+	closes := func(dialog string) {
+		t.Helper()
+		// A closing dialog leaves at the end of its transition, which only the clock brings on.
+		r.Advance(time.Second)
+		if !r.Exists("id:" + dialog) {
+			return
+		}
+		t.Errorf("%s stays open for the next computer", dialog)
+		r.Key("escape")
+		r.Settle()
+	}
+	closes("shared-page-stop-confirm")
+
+	r.Press("id:shared-pages-remove")
+	gate <- struct{}{}
+	r.WaitFor("id:shared-pages-forget-confirm", 5*time.Second)
+	leave("third")
+	closes("shared-pages-forget-confirm")
+
+	r.Press("id:shared-pages-remove")
+	r.WaitUntil(5*time.Second, func() bool { return len(r.Host.Got(protocol.MsgSharedPageServerReq)) == 2 })
+	leave("fourth")
+	gate <- struct{}{}
+	said := "text:" + locales.SharedPagesInUse(r.State.Scope)
+	r.WaitUntil(5*time.Second, func() bool { return r.Exists("id:shared-pages-forget-confirm") || r.Exists(said) })
+	if r.Exists("id:shared-pages-forget-confirm") {
+		t.Error("the answer of the computer before asks about the next one")
 	}
 }

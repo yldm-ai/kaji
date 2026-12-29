@@ -130,29 +130,39 @@ func (p *PromptsState) Export(name string) {
 	}()
 }
 
-// ImportFiles adds the prompt files at paths on this computer to the host's prompts. It asks first when they would take the place of some.
-func (p *PromptsState) ImportFiles(paths []string) {
-	if len(paths) == 0 {
+// ImportFiles adds prompt files the user picked to the host's prompts. It asks first when they would take the place of some.
+func (p *PromptsState) ImportFiles(picked []CardFile) {
+	if len(picked) == 0 {
 		return
 	}
 	go func() {
 		var files []protocol.PromptFile
-		for _, at := range paths {
-			info, err := os.Stat(at)
-			if err == nil && info.Size() <= protocol.PromptFileMaxBytes {
-				var data []byte
-				data, err = os.ReadFile(at)
-				files = append(files, protocol.PromptFile{Name: filepath.Base(at), Content: string(data)})
-			} else if err == nil {
-				p.app.Scope.Post(func() {
-					p.app.NotifyError(locales.SavedPromptFileTooLarge(p.app.Scope, filepath.Base(at), protocol.FormatBytes(protocol.PromptFileMaxBytes)))
-				})
-				return
+		for _, f := range picked {
+			name, _ := f.kind()
+			size := f.size
+			var err error
+			if f.Path != "" {
+				var info os.FileInfo
+				if info, err = os.Stat(f.Path); err == nil {
+					size = info.Size()
+				}
+			}
+			var data []byte
+			if err == nil && size <= protocol.PromptFileMaxBytes {
+				data, err = f.read()
+				size = int64(len(data))
 			}
 			if err != nil {
 				p.app.Scope.Post(func() { p.app.NotifyError(err.Error()) })
 				return
 			}
+			if size > protocol.PromptFileMaxBytes {
+				p.app.Scope.Post(func() {
+					p.app.NotifyError(locales.SavedPromptFileTooLarge(p.app.Scope, name, protocol.FormatBytes(protocol.PromptFileMaxBytes)))
+				})
+				return
+			}
+			files = append(files, protocol.PromptFile{Name: name, Content: string(data)})
 		}
 		p.app.Scope.Post(func() { p.importFiles(files, false) })
 	}()

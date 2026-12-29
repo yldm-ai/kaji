@@ -3927,8 +3927,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.TailnetRequest
 		var status protocol.TailnetStatus
 		err := json.Unmarshal(sm.Data, &req)
-		if !client.meta.onThisComputer() || d.conn.tailnet == nil {
+		if !client.meta.onThisComputer() {
 			err = fmt.Errorf("manage Tailscale from the host computer")
+		} else if d.conn.tailnet == nil {
+			err = fmt.Errorf("a demo daemon does not join a Tailscale network")
 		}
 		if err == nil {
 			status, err = d.conn.tailnet.Manage(ctx, req)
