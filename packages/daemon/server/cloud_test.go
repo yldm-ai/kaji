@@ -247,11 +247,11 @@ func TestCloudActivityOfTheHomeFolder(t *testing.T) {
 	}
 	unsaved := func() string {
 		t.Helper()
-		work, err := d.unsavedWork(ctx)
+		work, err := d.cloudActivity(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return strings.Join(work, "\n")
+		return strings.Join(work.Unsaved, "\n")
 	}
 	for _, rel := range []string{".claude/projects/a.jsonl", ".config/everyapi/credentials.json", ".cache/go/x", ".bashrc", "notes.txt"} {
 		write(rel)
@@ -280,7 +280,7 @@ func TestCloudActivityOfTheHomeFolder(t *testing.T) {
 
 // TestCloudRequestsThatChangeNeedManage: tokens with less than the right to manage the daemon can read about nodes at most.
 func TestCloudRequestsThatChangeNeedManage(t *testing.T) {
-	for _, msg := range []string{protocol.MsgCloudLoginReq, protocol.MsgCloudLogoutReq, protocol.MsgCloudQuoteReq, protocol.MsgCloudApproveReq, protocol.MsgCloudDestroyReq} {
+	for _, msg := range []string{protocol.MsgCloudLoginReq, protocol.MsgCloudLogoutReq, protocol.MsgCloudQuoteReq, protocol.MsgCloudApproveReq, protocol.MsgCloudDestroyReq, protocol.MsgCloudSalvageReq} {
 		if got := inboundPermissions[msg]; len(got) != 1 || got[0] != protocol.PermDaemonManage {
 			t.Errorf("%s needs %v", msg, got)
 		}
