@@ -77,7 +77,8 @@ func (s *Service) watchLock() {
 				s.relock.unlocked = true
 			}
 			wasLocked = locked
-			if alone < s.opts.RelockGrace {
+			// Whoever came during this look found the watch running and relies on it.
+			if alone < s.opts.RelockGrace || s.ScreenWatched() {
 				s.relockMu.Unlock()
 				continue
 			}
