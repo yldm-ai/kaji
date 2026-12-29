@@ -151,10 +151,15 @@ func hookEnviron(env map[string]string) []string {
 	return out
 }
 
+// Mask hides the secrets in what a command printed. cut says that the beginning was dropped, so that text may start in the middle of one.
+type Mask func(text string, cut bool) string
+
 // tailBuffer keeps the last limit bytes written to it.
 type tailBuffer struct {
 	buf   []byte
 	limit int
+	cut   bool // more was written than buf has
+	mask  Mask // may be nil
 }
 
 func (b *tailBuffer) Write(p []byte) (int, error) {
@@ -162,6 +167,7 @@ func (b *tailBuffer) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	if len(p) >= b.limit {
+		b.cut = b.cut || len(b.buf) > 0 || len(p) > b.limit
 		if cap(b.buf) < b.limit {
 			b.buf = make([]byte, b.limit)
 		} else {
@@ -171,6 +177,7 @@ func (b *tailBuffer) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	if over := len(b.buf) + len(p) - b.limit; over > 0 {
+		b.cut = true
 		n := copy(b.buf, b.buf[over:])
 		b.buf = b.buf[:n]
 	}
@@ -178,12 +185,18 @@ func (b *tailBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// String returns the tail as text, dropping a character the cut split.
+// String returns the tail as text without its secrets, dropping a character the cut split.
 func (b *tailBuffer) String() string {
-	return strings.ToValidUTF8(string(b.buf), "")
+	text := strings.ToValidUTF8(string(b.buf), "")
+	if b.mask != nil {
+		text = b.mask(text, b.cut)
+	}
+	return text
 }
 
-func newTailBuffer() *tailBuffer { return &tailBuffer{limit: protocol.ScheduleHookOutputLimit} }
+func newTailBuffer(mask Mask) *tailBuffer {
+	return &tailBuffer{limit: protocol.ScheduleHookOutputLimit, mask: mask}
+}
 
 // hookCommand builds a gate process in its own process group, so cancelling ctx kills everything the command started.
 func hookCommand(ctx context.Context, shell string, args []string, cwd string, environ []string) *exec.Cmd {
@@ -208,7 +221,7 @@ func firstLine(s string) string {
 }
 
 // runPreRun runs a schedule's gate with the run context on stdin and maps its outcome, as Claude Code hooks do: exit 0 runs the round, exit 2 skips it, and a shell syntax error, any other exit, a timeout or a failure to start blocks it (fail-closed). For a blocked gate it also returns the reason recorded as the run's error. The syntax pass comes first because a POSIX shell's syntax error also exits 2, which would otherwise read as a skip.
-func runPreRun(ctx context.Context, hook protocol.ScheduleHook, in protocol.ScheduleHookInput, cwd string, env map[string]string) (protocol.ScheduleHookResult, string) {
+func runPreRun(ctx context.Context, hook protocol.ScheduleHook, in protocol.ScheduleHookInput, cwd string, env map[string]string, mask Mask) (protocol.ScheduleHookResult, string) {
 	started := time.Now()
 	res := protocol.ScheduleHookResult{ExitCode: -1, Decision: protocol.ScheduleHookBlock}
 	if hook.TimeoutMs > 0 {
@@ -225,7 +238,7 @@ func runPreRun(ctx context.Context, hook protocol.ScheduleHook, in protocol.Sche
 
 	if checkArgs != nil {
 		checkCtx, cancel := context.WithTimeout(ctx, syntaxCheckTimeout)
-		stderr := newTailBuffer()
+		stderr := newTailBuffer(mask)
 		cmd := hookCommand(checkCtx, shell, checkArgs, cwd, environ)
 		cmd.Stderr = stderr
 		err := cmd.Run()
@@ -247,7 +260,7 @@ func runPreRun(ctx context.Context, hook protocol.ScheduleHook, in protocol.Sche
 	if err != nil {
 		return done(err.Error())
 	}
-	stdout, stderr := newTailBuffer(), newTailBuffer()
+	stdout, stderr := newTailBuffer(mask), newTailBuffer(mask)
 	cmd := hookCommand(ctx, shell, runArgs, cwd, environ)
 	cmd.Stdin = bytes.NewReader(payload)
 	cmd.Stdout = stdout
@@ -287,11 +300,11 @@ func runPreRun(ctx context.Context, hook protocol.ScheduleHook, in protocol.Sche
 }
 
 // RunCheck runs command in cwd as a pre-run gate runs and returns its exit code with the last limit bytes it printed. unfinished is protocol.ArenaCheckNotStarted when it could not start and protocol.ArenaCheckTimedOut when it did not end within timeout, and empty otherwise. The code is -1 for both and for a command that a signal ended, and the output then says why.
-func RunCheck(ctx context.Context, command, cwd string, env map[string]string, timeout time.Duration, limit int) (exitCode int, output, unfinished string) {
+func RunCheck(ctx context.Context, command, cwd string, env map[string]string, timeout time.Duration, limit int, mask Mask) (exitCode int, output, unfinished string) {
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	shell, args, _ := hookShell(command)
-	out := &tailBuffer{limit: limit}
+	out := &tailBuffer{limit: limit, mask: mask}
 	cmd := hookCommand(runCtx, shell, args, cwd, hookEnviron(env))
 	cmd.Stdout, cmd.Stderr = out, out
 	err := cmd.Run()

@@ -37,7 +37,7 @@ func TestRunPreRunExitCodes(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: c.command}, hookInput(), t.TempDir(), nil)
+			res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: c.command}, hookInput(), t.TempDir(), nil, nil)
 			if res.Decision != c.decision || res.ExitCode != c.exitCode {
 				t.Fatalf("decision %q exit %d, want %q exit %d (reason %q)", res.Decision, res.ExitCode, c.decision, c.exitCode, reason)
 			}
@@ -53,7 +53,7 @@ func TestRunPreRunGetsContextEnvAndCwd(t *testing.T) {
 	dir := t.TempDir()
 	in := hookInput()
 	in.WorkingDir = dir
-	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: `cat > stdin.json; printf '%s|%s' "$KAJI_TEST_VAR" "$(pwd -P)"`}, in, dir, map[string]string{"KAJI_TEST_VAR": "from-workspace"})
+	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: `cat > stdin.json; printf '%s|%s' "$KAJI_TEST_VAR" "$(pwd -P)"`}, in, dir, map[string]string{"KAJI_TEST_VAR": "from-workspace"}, nil)
 	if res.Decision != protocol.ScheduleHookRun {
 		t.Fatalf("decision %q: %s", res.Decision, reason)
 	}
@@ -78,7 +78,7 @@ func TestRunPreRunGetsContextEnvAndCwd(t *testing.T) {
 func TestRunPreRunSyntaxErrorBlocks(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
 	dir := t.TempDir()
-	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: `touch ran; if then fi "`}, hookInput(), dir, nil)
+	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: `touch ran; if then fi "`}, hookInput(), dir, nil, nil)
 	if res.Decision != protocol.ScheduleHookBlock || !strings.HasPrefix(reason, "pre-run command has a shell syntax error") {
 		t.Fatalf("decision %q reason %q", res.Decision, reason)
 	}
@@ -97,7 +97,7 @@ func TestRunPreRunTimeoutKillsProcessGroup(t *testing.T) {
 	for _, limit := range []time.Duration{400 * time.Millisecond, 3 * time.Second, 15 * time.Second} {
 		dir := t.TempDir()
 		started := time.Now()
-		res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: `sleep 60 & echo $! > child.pid; wait`, TimeoutMs: int(limit.Milliseconds())}, hookInput(), dir, nil)
+		res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: `sleep 60 & echo $! > child.pid; wait`, TimeoutMs: int(limit.Milliseconds())}, hookInput(), dir, nil, nil)
 		if res.Decision != protocol.ScheduleHookBlock || res.ExitCode != -1 || !strings.HasPrefix(reason, "pre-run command timed out after "+limit.String()) {
 			t.Fatalf("decision %q exit %d reason %q", res.Decision, res.ExitCode, reason)
 		}
@@ -124,7 +124,7 @@ func TestRunPreRunTimeoutKillsProcessGroup(t *testing.T) {
 
 func TestRunPreRunMissingCwdBlocks(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
-	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: "true"}, hookInput(), filepath.Join(t.TempDir(), "gone"), nil)
+	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: "true"}, hookInput(), filepath.Join(t.TempDir(), "gone"), nil, nil)
 	if res.Decision != protocol.ScheduleHookBlock || !strings.HasPrefix(reason, "pre-run command could not start") {
 		t.Fatalf("decision %q reason %q", res.Decision, reason)
 	}
@@ -132,9 +132,29 @@ func TestRunPreRunMissingCwdBlocks(t *testing.T) {
 
 func TestRunPreRunCapsOutput(t *testing.T) {
 	t.Setenv("SHELL", "/bin/sh")
-	res, _ := runPreRun(context.Background(), protocol.ScheduleHook{Command: `i=0; while [ $i -lt 2000 ]; do echo "line $i"; i=$((i+1)); done; echo last`}, hookInput(), t.TempDir(), nil)
+	res, _ := runPreRun(context.Background(), protocol.ScheduleHook{Command: `i=0; while [ $i -lt 2000 ]; do echo "line $i"; i=$((i+1)); done; echo last`}, hookInput(), t.TempDir(), nil, nil)
 	if len(res.StdoutTail) > protocol.ScheduleHookOutputLimit || !strings.HasSuffix(res.StdoutTail, "last\n") {
 		t.Fatalf("stdout tail of %d bytes ends %q", len(res.StdoutTail), res.StdoutTail[len(res.StdoutTail)-10:])
+	}
+}
+
+// TestCutOutputIsMaskedAsCut runs commands that print more than is kept: the mask has to hear of the cut, and has to see the text before the reason of a failure shortens it.
+func TestCutOutputIsMaskedAsCut(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	mask := func(text string, cut bool) string {
+		if cut {
+			return "cut"
+		}
+		return strings.ReplaceAll(text, strings.Repeat("k", 300), "[key]")
+	}
+	for command, want := range map[string]string{"printf 1234567890": "1234567890", "printf 12345678901": "cut", "printf 123456; printf 78901": "cut"} {
+		if _, output, _ := RunCheck(context.Background(), command, t.TempDir(), nil, time.Minute, 10, mask); output != want {
+			t.Errorf("%s: output %q, want %q", command, output, want)
+		}
+	}
+	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: "echo " + strings.Repeat("k", 300) + " >&2; exit 1"}, hookInput(), t.TempDir(), nil, mask)
+	if res.StderrTail != "[key]\n" || !strings.HasSuffix(reason, ": [key]") {
+		t.Fatalf("stderr %q, reason %q", res.StderrTail, reason)
 	}
 }
 
@@ -195,7 +215,7 @@ func TestShouldEscalateTransient(t *testing.T) {
 
 // TestRunPreRunWithAProcessLeftBehind lets the round run after a command that succeeds and leaves a server in the background, which keeps the command's output open.
 func TestRunPreRunWithAProcessLeftBehind(t *testing.T) {
-	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: "sleep 6 & echo ready"}, hookInput(), t.TempDir(), nil)
+	res, reason := runPreRun(context.Background(), protocol.ScheduleHook{Command: "sleep 6 & echo ready"}, hookInput(), t.TempDir(), nil, nil)
 	if res.Decision != protocol.ScheduleHookRun || res.ExitCode != 0 || reason != "" {
 		t.Fatalf("result = %+v, %q", res, reason)
 	}
@@ -203,7 +223,7 @@ func TestRunPreRunWithAProcessLeftBehind(t *testing.T) {
 
 // TestRunCheckWithAProcessLeftBehind is the same for a check.
 func TestRunCheckWithAProcessLeftBehind(t *testing.T) {
-	code, output, unfinished := RunCheck(context.Background(), "sleep 6 & echo ready", t.TempDir(), nil, time.Minute, 1000)
+	code, output, unfinished := RunCheck(context.Background(), "sleep 6 & echo ready", t.TempDir(), nil, time.Minute, 1000, nil)
 	if code != 0 || unfinished != "" || strings.TrimSpace(output) != "ready" {
 		t.Fatalf("exit code %d, output %q, unfinished %q", code, output, unfinished)
 	}
@@ -224,7 +244,7 @@ func TestRunCheckTellsWhyThereIsNoVerdict(t *testing.T) {
 		{name: "no folder", command: "true", cwd: "gone", code: -1, unfinished: protocol.ArenaCheckNotStarted, output: "no such file"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			code, output, unfinished := RunCheck(context.Background(), c.command, filepath.Join(t.TempDir(), c.cwd), nil, cmp.Or(c.timeout, time.Minute), 1000)
+			code, output, unfinished := RunCheck(context.Background(), c.command, filepath.Join(t.TempDir(), c.cwd), nil, cmp.Or(c.timeout, time.Minute), 1000, nil)
 			if code != c.code || unfinished != c.unfinished || !strings.Contains(output, c.output) {
 				t.Fatalf("exit code %d, output %q, unfinished %q", code, output, unfinished)
 			}
