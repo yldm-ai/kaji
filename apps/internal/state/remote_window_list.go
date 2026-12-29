@@ -17,8 +17,10 @@ type RemoteWindowsState struct {
 	Known *core.Signal[bool]
 
 	client *client.Client
-	// asked numbers the questions: only the answer to the last one counts.
+	// asked numbers the questions: only the list that answers the last one is shown.
 	asked int
+	// shown numbers the windows that were asked for: only the last one moves the picture.
+	shown int
 }
 
 func newRemoteWindowsState(cx *core.Scope, rd *RemoteDesktopState) *RemoteWindowsState {
@@ -29,27 +31,37 @@ func newRemoteWindowsState(cx *core.Scope, rd *RemoteDesktopState) *RemoteWindow
 func (w *RemoteWindowsState) Load() {
 	w.call(func(ctx context.Context, cl *client.Client) ([]protocol.RemoteWindow, error) {
 		return cl.RemoteWindows(ctx)
-	}, func(list []protocol.RemoteWindow, err error) {
-		if err == nil {
+	}, func(list []protocol.RemoteWindow, err error, last bool) {
+		if err == nil && last {
 			w.apply(list)
 		}
 	})
 }
 
-// Show brings a window to the front of its computer and into the picture.
+// Show brings a window to the front of its computer and into the picture. The status of the host reads the list again whenever it comes, which takes nothing from what happened here.
 func (w *RemoteWindowsState) Show(win protocol.RemoteWindow) {
+	w.shown++
+	shown := w.shown
 	w.call(func(ctx context.Context, cl *client.Client) ([]protocol.RemoteWindow, error) {
 		if err := cl.ShowRemoteWindow(ctx, win.ID); err != nil {
 			return nil, err
 		}
 		return cl.RemoteWindows(ctx)
-	}, func(list []protocol.RemoteWindow, err error) {
+	}, func(list []protocol.RemoteWindow, err error, last bool) {
+		if shown != w.shown {
+			return
+		}
 		if err != nil {
 			w.rd.app.NotifyError(err.Error())
 			w.Load()
 			return
 		}
-		w.apply(list)
+		if last {
+			w.apply(list)
+		} else {
+			// The host may have answered the later question before the window came to the front.
+			w.Load()
+		}
 		if !w.rd.Open.GetUntracked() || w.rd.ShowsDevice() {
 			return
 		}
@@ -69,7 +81,7 @@ func (w *RemoteWindowsState) apply(list []protocol.RemoteWindow) {
 	w.Known.Set(true)
 }
 
-func (w *RemoteWindowsState) call(ask func(context.Context, *client.Client) ([]protocol.RemoteWindow, error), done func([]protocol.RemoteWindow, error)) {
+func (w *RemoteWindowsState) call(ask func(context.Context, *client.Client) ([]protocol.RemoteWindow, error), done func(list []protocol.RemoteWindow, err error, last bool)) {
 	cl := w.rd.app.Client()
 	if cl != w.client {
 		w.client = cl
@@ -86,8 +98,8 @@ func (w *RemoteWindowsState) call(ask func(context.Context, *client.Client) ([]p
 		defer cancel()
 		list, err := ask(ctx, cl)
 		w.rd.app.Scope.Post(func() {
-			if w.client == cl && w.asked == asked {
-				done(list, err)
+			if w.client == cl {
+				done(list, err, w.asked == asked)
 			}
 		})
 	}()
