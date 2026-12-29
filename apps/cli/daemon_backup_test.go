@@ -60,7 +60,7 @@ func TestCLIDaemonBackup(t *testing.T) {
 		}
 		return names
 	}
-	if out, err := runCLI(t, "--home", home, "daemon", "backup"); err == nil || !strings.Contains(err.Error(), "no Kaji home") {
+	if out, err := runCLI(t, "--home", home, "daemon", "backup", "list"); err == nil || !strings.Contains(err.Error(), "no Kaji home") {
 		t.Fatalf("copies of no home: %v\n%s", err, out)
 	}
 	var copies []store.Copy
