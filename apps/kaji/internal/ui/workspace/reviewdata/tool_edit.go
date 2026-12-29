@@ -1,10 +1,9 @@
 package reviewdata
 
 import (
-	"bytes"
-	"encoding/json"
-	"strings"
-
+	jsonv2 "github.com/go-json-experiment/json"
+	"github.com/go-json-experiment/json/jsontext"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -36,12 +35,9 @@ func ToolInput(d *protocol.ToolCallDetail) string {
 	if len(d.RawInput) == 0 {
 		return ""
 	}
-	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if enc.Encode(d.RawInput) != nil {
+	b, err := jsonv2.Marshal(d.RawInput, jsonv1.DefaultOptionsV1(), jsontext.EscapeForHTML(false), jsontext.WithIndent("  "))
+	if err != nil {
 		return ""
 	}
-	return strings.TrimRight(out.String(), "\n")
+	return string(b)
 }

@@ -3,12 +3,10 @@ package logo
 import (
 	"archive/zip"
 	"bytes"
-	"compress/zlib"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash/crc32"
 	"image"
+	"image/png"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,7 +15,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jackmordaunt/icns/v3"
 	"github.com/nsgo-dev/nsgo/image/svg"
+	goico "github.com/sergeymakinen/go-ico"
 )
 
 // androidDensities are the folders of a layer's bitmaps and the pixels its 108 units take there.
@@ -33,21 +33,10 @@ const adaptiveIcon = `<?xml version="1.0" encoding="utf-8"?>
 </adaptive-icon>
 `
 
-type macIconSpec struct {
-	id   [4]byte
-	side int
-}
-
 // macIcons are the pictures of an .icns. The 16 and 32 px entries at the normal scale are left out: macOS shows PNGs scrambled there and takes them from the ones for a sharp screen.
-var macIcons = [...]macIconSpec{
-	{id: [4]byte{'i', 'c', '1', '1'}, side: 32},
-	{id: [4]byte{'i', 'c', '1', '2'}, side: 64},
-	{id: [4]byte{'i', 'c', '0', '7'}, side: 128},
-	{id: [4]byte{'i', 'c', '0', '8'}, side: 256},
-	{id: [4]byte{'i', 'c', '1', '3'}, side: 256},
-	{id: [4]byte{'i', 'c', '0', '9'}, side: 512},
-	{id: [4]byte{'i', 'c', '1', '4'}, side: 512},
-	{id: [4]byte{'i', 'c', '1', '0'}, side: 1024},
+var macIcons = []icns.OsType{
+	{ID: "ic11", Size: 32}, {ID: "ic12", Size: 64}, {ID: "ic07", Size: 128}, {ID: "ic08", Size: 256},
+	{ID: "ic13", Size: 256}, {ID: "ic09", Size: 512}, {ID: "ic14", Size: 512}, {ID: "ic10", Size: 1024},
 }
 
 var (
@@ -55,27 +44,25 @@ var (
 	faviconSides = []int{16, 32, 48}
 )
 
+type pngBufferPool struct {
+	pool sync.Pool
+}
+
+func (p *pngBufferPool) Get() *png.EncoderBuffer {
+	if v := p.pool.Get(); v != nil {
+		return v.(*png.EncoderBuffer)
+	}
+	return nil
+}
+
+func (p *pngBufferPool) Put(b *png.EncoderBuffer) {
+	p.pool.Put(b)
+}
+
 var (
-	pngSig   = [8]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
-	pngIEND  = [12]byte{0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82}
-	zlibPool = sync.Pool{
-		New: func() any {
-			zw, _ := zlib.NewWriterLevel(nil, zlib.BestSpeed)
-			return zw
-		},
-	}
-	pngRowPool = sync.Pool{
-		New: func() any {
-			b := make([]byte, 0, (Canvas*4+1)*16)
-			return &b
-		},
-	}
-	idatBufPool = sync.Pool{
-		New: func() any {
-			b := new(bytes.Buffer)
-			b.Grow(32 * 1024)
-			return b
-		},
+	fastPNGEncoder = png.Encoder{
+		CompressionLevel: png.BestSpeed,
+		BufferPool:       &pngBufferPool{},
 	}
 	rgbaArenaPool = sync.Pool{
 		New: func() any {
@@ -198,9 +185,6 @@ type rasterJob struct {
 	key   rasterKey
 	img   *image.RGBA
 	nrgba *image.NRGBA
-	// encoded holds the cached PNG or ICO-entry bytes for variants shared across entries (macOS ICNS duplicate sizes, Windows/favicon ICO entries).
-	encoded []byte
-	encErr  error
 }
 
 type exportEntry struct {
@@ -257,34 +241,18 @@ func (c Concept) Export() ([]byte, error) {
 	entries := make([]exportEntry, 0, 20)
 	entries = append(entries, exportEntry{name: "logo.svg", data: master})
 
-	var macJobIdxs []int
-	var icoJobIdxs []int
-	icoJobSeen := make(map[int]struct{}, len(windowsSides))
-	trackICOJob := func(idx int) {
-		if _, ok := icoJobSeen[idx]; !ok {
-			icoJobSeen[idx] = struct{}{}
-			icoJobIdxs = append(icoJobIdxs, idx)
-		}
-	}
-
 	for _, f := range ready {
 		switch f {
 		case MacOS:
 			idxs := make([]int, len(macIcons))
-			macUnique := make(map[int]struct{}, 6)
 			for i, kind := range macIcons {
-				idx := needRaster(variantMac, kind.side)
-				idxs[i] = idx
-				if _, ok := macUnique[idx]; !ok {
-					macUnique[idx] = struct{}{}
-					macJobIdxs = append(macJobIdxs, idx)
-				}
+				idxs[i] = needRaster(variantMac, int(kind.Size))
 			}
 			entries = append(entries, exportEntry{
 				name:  "macos/AppIcon.icns",
 				store: true,
 				encode: func() ([]byte, error) {
-					return packICNS(jobs, idxs)
+					return encodeICNS(jobs, idxs)
 				},
 			})
 		case IOS:
@@ -310,14 +278,14 @@ func (c Concept) Export() ([]byte, error) {
 						name:  res + "mipmap-" + d.name + "/ic_launcher_background.png",
 						store: true,
 						encode: func() ([]byte, error) {
-							return encodeRGBAPNG(jobs[bgIdx].img)
+							return encodePNG(jobs[bgIdx].img)
 						},
 					},
 					exportEntry{
 						name:  res + "mipmap-" + d.name + "/ic_launcher_foreground.png",
 						store: true,
 						encode: func() ([]byte, error) {
-							return encodeNRGBAPNG(jobs[fgIdx].nrgba, false)
+							return encodePNG(jobs[fgIdx].nrgba)
 						},
 					},
 				)
@@ -325,22 +293,18 @@ func (c Concept) Export() ([]byte, error) {
 		case Windows:
 			idxs := make([]int, len(windowsSides))
 			for i, side := range windowsSides {
-				idx := needRaster(variantRounded, side)
-				idxs[i] = idx
-				trackICOJob(idx)
+				idxs[i] = needRaster(variantRounded, side)
 			}
 			entries = append(entries, exportEntry{
 				name: "windows/app.ico",
 				encode: func() ([]byte, error) {
-					return packICO(jobs, idxs)
+					return encodeICO(jobs, idxs)
 				},
 			})
 		case Web:
 			idxs := make([]int, len(faviconSides))
 			for i, side := range faviconSides {
-				idx := needRaster(variantRounded, side)
-				idxs[i] = idx
-				trackICOJob(idx)
+				idxs[i] = needRaster(variantRounded, side)
 			}
 			rounded := getSource(variantRounded)
 			touchIdx := needRaster(variantMaster, 180)
@@ -348,7 +312,7 @@ func (c Concept) Export() ([]byte, error) {
 				exportEntry{
 					name: "web/favicon.ico",
 					encode: func() ([]byte, error) {
-						return packICO(jobs, idxs)
+						return encodeICO(jobs, idxs)
 					},
 				},
 				exportEntry{
@@ -589,29 +553,7 @@ func (c Concept) Export() ([]byte, error) {
 		}
 	}
 
-	// Phase 2a: encode shared macOS PNGs (6 unique sizes instead of 8) and ICO entries (9 unique sizes shared with favicon.ico) in parallel.
-	sharedTasks := len(macJobIdxs) + len(icoJobIdxs)
-	runParallel(sharedTasks, func(i int) {
-		if i < len(macJobIdxs) {
-			idx := macJobIdxs[i]
-			jobs[idx].encoded, jobs[idx].encErr = encodeNRGBAPNG(jobs[idx].nrgba, false)
-			return
-		}
-		idx := icoJobIdxs[i-len(macJobIdxs)]
-		jobs[idx].encoded, jobs[idx].encErr = encodeICOEntry(jobs[idx].nrgba)
-	})
-	for _, idx := range macJobIdxs {
-		if jobs[idx].encErr != nil {
-			return nil, jobs[idx].encErr
-		}
-	}
-	for _, idx := range icoJobIdxs {
-		if jobs[idx].encErr != nil {
-			return nil, jobs[idx].encErr
-		}
-	}
-
-	// Phase 2b: encode remaining PNG entries and pack ICNS/ICO archives concurrently.
+	// Phase 2: encode all PNG, ICNS, and ICO entries concurrently using stdlib image/png, icns/v3, and go-ico.
 	runParallel(len(entries), func(i int) {
 		if entries[i].encode != nil {
 			entries[i].data, entries[i].err = entries[i].encode()
@@ -989,253 +931,43 @@ func rgbaToNRGBAInPlace(m *image.RGBA) *image.NRGBA {
 	return &image.NRGBA{Pix: pix, Stride: m.Stride, Rect: m.Rect}
 }
 
-func isOpaquePix(pix []uint8) bool {
-	for i := 3; i < len(pix); i += 4 {
-		if pix[i] != 0xff {
-			return false
-		}
-	}
-	return true
-}
-
-// encodeFastPNG writes a standard PNG with single-pass Sub filtering and pooled zlib BestSpeed compression,
-// avoiding image/png's 5-filter brute-force search (including Paeth) on every scanline.
-func encodeFastPNG(pix []uint8, stride, w, h int, opaque bool) ([]byte, error) {
-	colorType := byte(6) // TrueColorAlpha
-	bpp := 4
-	if opaque {
-		colorType = 2 // TrueColor (no alpha channel)
-		bpp = 3
-	}
-
-	rowLen := 1 + w*bpp
-	batchRows := min(16, max(h, 1))
-	batchCap := rowLen * batchRows
-	rowPtr := pngRowPool.Get().(*[]byte)
-	buf := *rowPtr
-	if cap(buf) < batchCap {
-		buf = make([]byte, batchCap)
-	} else {
-		buf = buf[:batchCap]
-	}
-	defer func() {
-		*rowPtr = buf
-		pngRowPool.Put(rowPtr)
-	}()
-
-	idat := idatBufPool.Get().(*bytes.Buffer)
-	idat.Reset()
-	defer func() {
-		if idat.Cap() <= 1024*1024 {
-			idatBufPool.Put(idat)
-		}
-	}()
-	zw := zlibPool.Get().(*zlib.Writer)
-	zw.Reset(idat)
-	defer zlibPool.Put(zw)
-
-	if opaque {
-		for y0 := 0; y0 < h; y0 += batchRows {
-			yEnd := min(y0+batchRows, h)
-			off := 0
-			for y := y0; y < yEnd; y++ {
-				s := pix[y*stride : y*stride+w*4]
-				row := buf[off : off+rowLen]
-				_ = row[rowLen-1]
-				row[0] = 1 // Sub filter
-				var pr, pg, pb byte
-				di := 1
-				for si := 0; si < len(s); si += 4 {
-					r, g, b := s[si], s[si+1], s[si+2]
-					row[di] = r - pr
-					row[di+1] = g - pg
-					row[di+2] = b - pb
-					pr, pg, pb = r, g, b
-					di += 3
-				}
-				off += rowLen
-			}
-			if _, err := zw.Write(buf[:off]); err != nil {
-				return nil, err
-			}
-		}
-	} else {
-		for y0 := 0; y0 < h; y0 += batchRows {
-			yEnd := min(y0+batchRows, h)
-			off := 0
-			for y := y0; y < yEnd; y++ {
-				s := pix[y*stride : y*stride+w*4]
-				row := buf[off : off+rowLen]
-				_ = row[rowLen-1]
-				row[0] = 1 // Sub filter
-				var pr, pg, pb, pa byte
-				di := 1
-				for si := 0; si < len(s); si += 4 {
-					r, g, b, a := s[si], s[si+1], s[si+2], s[si+3]
-					row[di] = r - pr
-					row[di+1] = g - pg
-					row[di+2] = b - pb
-					row[di+3] = a - pa
-					pr, pg, pb, pa = r, g, b, a
-					di += 4
-				}
-				off += rowLen
-			}
-			if _, err := zw.Write(buf[:off]); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if err := zw.Close(); err != nil {
+func encodePNG(m image.Image) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := fastPNGEncoder.Encode(&buf, m); err != nil {
 		return nil, err
 	}
-
-	idatBytes := idat.Bytes()
-	// 8 (sig) + 25 (IHDR) + 12+len(idat) (IDAT) + 12 (IEND)
-	out := make([]byte, 8+25+12+len(idatBytes)+12)
-	copy(out[0:8], pngSig[:])
-
-	// IHDR chunk
-	binary.BigEndian.PutUint32(out[8:12], 13)
-	copy(out[12:16], "IHDR")
-	binary.BigEndian.PutUint32(out[16:20], uint32(w))
-	binary.BigEndian.PutUint32(out[20:24], uint32(h))
-	out[24] = 8 // bit depth
-	out[25] = colorType
-	// out[26]=0 (deflate), out[27]=0 (adaptive filter), out[28]=0 (no interlace)
-	binary.BigEndian.PutUint32(out[29:33], crc32.ChecksumIEEE(out[12:29]))
-
-	// IDAT chunk
-	off := 33
-	binary.BigEndian.PutUint32(out[off:off+4], uint32(len(idatBytes)))
-	copy(out[off+4:off+8], "IDAT")
-	copy(out[off+8:off+8+len(idatBytes)], idatBytes)
-	crc := crc32.ChecksumIEEE(out[off+4 : off+8+len(idatBytes)])
-	binary.BigEndian.PutUint32(out[off+8+len(idatBytes):off+12+len(idatBytes)], crc)
-
-	// IEND chunk
-	copy(out[off+12+len(idatBytes):], pngIEND[:])
-	return out, nil
-}
-
-func encodeRGBAPNG(m *image.RGBA) ([]byte, error) {
-	if isOpaquePix(m.Pix) {
-		return encodeFastPNG(m.Pix, m.Stride, m.Rect.Dx(), m.Rect.Dy(), true)
-	}
-	nrgba := rgbaToNRGBAInPlace(m)
-	return encodeFastPNG(nrgba.Pix, nrgba.Stride, nrgba.Rect.Dx(), nrgba.Rect.Dy(), false)
-}
-
-func encodeNRGBAPNG(m *image.NRGBA, forceRGBA bool) ([]byte, error) {
-	opaque := !forceRGBA && isOpaquePix(m.Pix)
-	return encodeFastPNG(m.Pix, m.Stride, m.Rect.Dx(), m.Rect.Dy(), opaque)
+	return buf.Bytes(), nil
 }
 
 func encodeOpaquePNG(name string, m *image.RGBA) ([]byte, error) {
-	if !isOpaquePix(m.Pix) {
+	if !m.Opaque() {
 		return nil, fmt.Errorf("%s is transparent", name)
 	}
-	return encodeFastPNG(m.Pix, m.Stride, m.Rect.Dx(), m.Rect.Dy(), true)
+	return encodePNG(m)
 }
 
-// packICNS writes an Apple .icns container directly from pre-encoded PNG payloads without re-encoding duplicates.
-func packICNS(jobs []rasterJob, idxs []int) ([]byte, error) {
-	total := 8
-	for _, idx := range idxs {
-		total += 8 + len(jobs[idx].encoded)
-	}
-	out := make([]byte, total)
-	copy(out[0:4], "icns")
-	binary.BigEndian.PutUint32(out[4:8], uint32(total))
-	off := 8
+func encodeICNS(jobs []rasterJob, idxs []int) ([]byte, error) {
+	set := icns.IconSet{Icons: make([]*icns.Icon, len(macIcons))}
 	for i, kind := range macIcons {
-		data := jobs[idxs[i]].encoded
-		copy(out[off:off+4], kind.id[:])
-		binary.BigEndian.PutUint32(out[off+4:off+8], uint32(8+len(data)))
-		copy(out[off+8:], data)
-		off += 8 + len(data)
+		set.Icons[i] = &icns.Icon{Type: kind, Image: jobs[idxs[i]].nrgba}
 	}
-	return out, nil
+	var buf bytes.Buffer
+	if _, err := set.WriteTo(&buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
-// encodeICOEntry encodes one square icon entry: 256x256 as 32-bit RGBA PNG, smaller sizes as 32-bit BGRA DIB + 1-bit AND mask.
-func encodeICOEntry(m *image.NRGBA) ([]byte, error) {
-	side := m.Rect.Dx()
-	if side == 256 {
-		return encodeNRGBAPNG(m, true)
-	}
-	const dibHeaderLen = 40
-	pixBytes := side * side * 4
-	maskStride := ((side+7)/8 + 3) &^ 3
-	maskBytes := maskStride * side
-	out := make([]byte, dibHeaderLen+pixBytes+maskBytes)
-
-	binary.LittleEndian.PutUint32(out[0:4], dibHeaderLen)
-	binary.LittleEndian.PutUint32(out[4:8], uint32(side))
-	binary.LittleEndian.PutUint32(out[8:12], uint32(side*2))
-	binary.LittleEndian.PutUint16(out[12:14], 1)
-	binary.LittleEndian.PutUint16(out[14:16], 32)
-	binary.LittleEndian.PutUint32(out[20:24], uint32(pixBytes+maskBytes))
-
-	src := m.Pix
-	stride := m.Stride
-	dstOff := dibHeaderLen
-	maskOff := dibHeaderLen + pixBytes
-	for y := side - 1; y >= 0; y-- {
-		sRow := y * stride
-		mRow := out[maskOff : maskOff+maskStride]
-		for x := range side {
-			si := sRow + x*4
-			a := src[si+3]
-			out[dstOff] = src[si+2]
-			out[dstOff+1] = src[si+1]
-			out[dstOff+2] = src[si]
-			out[dstOff+3] = a
-			dstOff += 4
-			if a == 0 {
-				mRow[x>>3] |= 1 << (7 - (x & 7))
-			}
-		}
-		maskOff += maskStride
-	}
-	return out, nil
-}
-
-// packICO writes a Windows .ico container from pre-encoded ICO entries.
-func packICO(jobs []rasterJob, idxs []int) ([]byte, error) {
-	const (
-		headerLen = 6
-		dirLen    = 16
-	)
-	n := len(idxs)
-	dataOff := headerLen + n*dirLen
-	total := dataOff
-	for _, idx := range idxs {
-		total += len(jobs[idx].encoded)
-	}
-	out := make([]byte, total)
-	out[2] = 1 // ICO type
-	binary.LittleEndian.PutUint16(out[4:6], uint16(n))
-
-	off := dataOff
+func encodeICO(jobs []rasterJob, idxs []int) ([]byte, error) {
+	images := make([]image.Image, len(idxs))
 	for i, idx := range idxs {
-		side := jobs[idx].key.side
-		data := jobs[idx].encoded
-		dim := byte(side)
-		if side >= 256 {
-			dim = 0
-		}
-		dir := out[headerLen+i*dirLen : headerLen+(i+1)*dirLen]
-		dir[0] = dim
-		dir[1] = dim
-		binary.LittleEndian.PutUint16(dir[4:6], 1)
-		binary.LittleEndian.PutUint16(dir[6:8], 32)
-		binary.LittleEndian.PutUint32(dir[8:12], uint32(len(data)))
-		binary.LittleEndian.PutUint32(dir[12:16], uint32(off))
-		copy(out[off:], data)
-		off += len(data)
+		images[i] = jobs[idx].nrgba
 	}
-	return out, nil
+	var buf bytes.Buffer
+	if err := goico.EncodeAll(&buf, images); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // Find returns the index of the concept with that name, or 0.

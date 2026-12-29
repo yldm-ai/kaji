@@ -443,7 +443,7 @@ func TestRGBAToNRGBAInPlaceParity(t *testing.T) {
 	}
 }
 
-func TestEncodeFastPNGParity(t *testing.T) {
+func TestEncodePNGParity(t *testing.T) {
 	opaqueImg := image.NewRGBA(image.Rect(0, 0, 37, 29))
 	alphaImg := image.NewNRGBA(image.Rect(0, 0, 37, 29))
 	for y := range 29 {
@@ -454,7 +454,7 @@ func TestEncodeFastPNGParity(t *testing.T) {
 		}
 	}
 
-	rawOpaque, err := encodeFastPNG(opaqueImg.Pix, opaqueImg.Stride, 37, 29, true)
+	rawOpaque, err := encodePNG(opaqueImg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +473,7 @@ func TestEncodeFastPNGParity(t *testing.T) {
 		}
 	}
 
-	rawAlpha, err := encodeFastPNG(alphaImg.Pix, alphaImg.Stride, 37, 29, false)
+	rawAlpha, err := encodePNG(alphaImg)
 	if err != nil {
 		t.Fatal(err)
 	}

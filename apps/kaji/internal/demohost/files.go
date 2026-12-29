@@ -1,13 +1,14 @@
 package demohost
 
 import (
-	"encoding/json"
 	"path"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/coder/websocket"
+	jsonv2 "github.com/go-json-experiment/json"
+	jsonv1 "github.com/go-json-experiment/json/v1"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -128,7 +129,7 @@ func (h *Host) version(cwd, rel string) protocol.FileVersion {
 func (c *conn) download(raw []byte) {
 	f, err := protocol.DecodeFileTransferFrame(raw)
 	var ask protocol.FileBeginMeta
-	if err != nil || f.Opcode != protocol.FileOpBegin || json.Unmarshal(f.Payload, &ask) != nil || ask.Direction != "download" {
+	if err != nil || f.Opcode != protocol.FileOpBegin || jsonv2.Unmarshal(f.Payload, &ask, jsonv1.DefaultOptionsV1()) != nil || ask.Direction != "download" {
 		return
 	}
 	answer := func(op protocol.FileTransferOpcode, payload []byte) {
@@ -139,7 +140,7 @@ func (c *conn) download(raw []byte) {
 		answer(protocol.FileOpError, []byte("not found"))
 		return
 	}
-	begin, _ := json.Marshal(protocol.FileBeginMeta{Path: file.Path, Size: file.Size})
+	begin, _ := jsonv2.Marshal(protocol.FileBeginMeta{Path: file.Path, Size: file.Size}, jsonv1.DefaultOptionsV1())
 	answer(protocol.FileOpBegin, begin)
 	answer(protocol.FileOpChunk, []byte(file.Content))
 	answer(protocol.FileOpEnd, nil)

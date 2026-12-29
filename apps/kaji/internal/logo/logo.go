@@ -399,32 +399,11 @@ func external(value string) bool {
 }
 
 func writeHTMLEscaped(w *strings.Builder, s string) {
-	last := 0
-	for i := 0; i < len(s); i++ {
-		var esc string
-		switch s[i] {
-		case '&':
-			esc = "&amp;"
-		case '\'':
-			esc = "&#39;"
-		case '<':
-			esc = "&lt;"
-		case '>':
-			esc = "&gt;"
-		case '"':
-			esc = "&#34;"
-		default:
-			continue
-		}
-		if i > last {
-			w.WriteString(s[last:i])
-		}
-		w.WriteString(esc)
-		last = i + 1
+	if !strings.ContainsAny(s, "&'<>\"") {
+		w.WriteString(s)
+		return
 	}
-	if last < len(s) {
-		w.WriteString(s[last:])
-	}
+	w.WriteString(html.EscapeString(s))
 }
 
 func (c *Concept) report(p Problem, detail string) {
