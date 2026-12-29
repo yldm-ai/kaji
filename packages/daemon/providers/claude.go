@@ -396,7 +396,7 @@ func (c *ClaudeProvider) handleClaudeControlTool(
 	}
 
 	// Standard tool permission check
-	if req.AskPermission != nil || req.AskPermissionResponse != nil {
+	if req.heldMode() != protocol.SessionModeFullAccess && (req.AskPermission != nil || req.AskPermissionResponse != nil) {
 		resp, err := req.AskPermissionDetailed(ctx, protocol.SessionPermissionRequest{
 			ID:          reqID,
 			SessionID:   req.SessionID,

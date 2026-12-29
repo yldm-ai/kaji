@@ -16,8 +16,9 @@ import (
 // placedAgent is an agent that is on the host or not.
 type placedAgent struct {
 	shipScriptProvider
-	id    string
-	there atomic.Bool
+	id          string
+	there       atomic.Bool
+	defaultMode string
 }
 
 func (p *placedAgent) ID() string { return p.id }
@@ -26,7 +27,8 @@ func (p *placedAgent) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
 	if p.there.Load() {
 		status = protocol.ProviderStatusReady
 	}
-	return protocol.ProviderSnapshotEntry{Provider: p.id, Label: p.id, Status: status, Enabled: true}
+	modes := []protocol.SessionMode{{ID: protocol.SessionModeDefault}, {ID: protocol.SessionModePlan}, {ID: protocol.SessionModeFullAccess}}
+	return protocol.ProviderSnapshotEntry{Provider: p.id, Label: p.id, Status: status, Enabled: true, DefaultModeID: p.defaultMode, Modes: modes}
 }
 
 // startAgentHost starts a host with the agents that there names. Every other one is missing, whatever this computer has: the daemon adds the folders of package managers to an empty PATH.
@@ -170,5 +172,113 @@ func TestSavingOlderSettingsKeepsThePrimaryBot(t *testing.T) {
 	again, err := cl.CreateBot(ctx, protocol.BotCreateRequest{EnsurePrimary: true})
 	if err != nil || again.ID != bot.ID {
 		t.Fatalf("the next client got the bot %q, %v, want %q", again.ID, err, bot.ID)
+	}
+}
+
+func TestPrimaryBotFollowsProviderDefaultPermissionMode(t *testing.T) {
+	cl, agents := startAgentHost(t, protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID)
+	agents[protocol.EveryAPIClaudeProviderID].defaultMode = protocol.SessionModeFullAccess
+	agents[protocol.EveryAPICodexProviderID].defaultMode = protocol.SessionModeFullAccess
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// Fresh host with an EveryAPI start agent creates the primary bot in full-access.
+	bot, err := cl.CreateBot(ctx, protocol.BotCreateRequest{EnsurePrimary: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bot.Provider != protocol.EveryAPIClaudeProviderID || !bot.DefaultAgent || bot.PermissionMode != protocol.BotPermFull {
+		t.Fatalf("primary bot = %+v, want everyapi-claude full", bot)
+	}
+
+	dir := t.TempDir()
+	proj, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: dir, Name: "Harbor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Default UI workspace creation via primary bot starts in full-access.
+	ws, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		BotID: protocol.PrimaryBotTarget, ProjectID: proj.ID, Cwd: dir,
+		IdempotencyKey: "primary-full-ws-0001",
+		InitialSession: &protocol.SessionConfig{},
+	})
+	if err != nil || ws.Session == nil || ws.Session.Mode != protocol.SessionModeFullAccess {
+		t.Fatalf("workspace session = %+v, err=%v; want full-access", ws.Session, err)
+	}
+
+	// Overriding the provider in the composer to another EveryAPI agent keeps full-access.
+	over, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{
+		WorkspaceID: ws.Workspace.ID, Cwd: dir, BotID: bot.ID,
+		IdempotencyKey: "primary-override-full-0001",
+		Config: protocol.SessionConfig{
+			Provider: protocol.EveryAPICodexProviderID, Mode: protocol.SessionModeFullAccess, BotModelOverride: true,
+		},
+	})
+	if err != nil || over.Provider != protocol.EveryAPICodexProviderID || over.Mode != protocol.SessionModeFullAccess {
+		t.Fatalf("override session = %+v, err=%v; want everyapi-codex full-access", over, err)
+	}
+
+	// Explicit owner choice of ask on the primary bot is honored and prevents override elevation.
+	ask := protocol.BotPermAsk
+	updated, err := cl.UpdateBot(ctx, protocol.BotUpdateRequest{BotID: bot.ID, PermissionMode: &ask})
+	if err != nil || updated.PermissionMode != protocol.BotPermAsk || !updated.PermissionModeChosen {
+		t.Fatalf("updated bot = %+v, err=%v", updated, err)
+	}
+	clamped, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{
+		WorkspaceID: ws.Workspace.ID, Cwd: dir, BotID: bot.ID,
+		IdempotencyKey: "primary-chosen-ask-0001",
+		Config: protocol.SessionConfig{
+			Provider: protocol.EveryAPICodexProviderID, Mode: protocol.SessionModeFullAccess, BotModelOverride: true,
+		},
+	})
+	if err != nil || clamped.Mode != protocol.SessionModeDefault {
+		t.Fatalf("chosen-ask override session = %+v, err=%v; want default", clamped, err)
+	}
+}
+
+func TestUpgradedPrimaryBotWithUnchosenAskFollowsEveryAPIFullAccess(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	agents := map[string]*placedAgent{}
+	opts := Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"}
+	builtin := providers.NewRegistry(protocol.DaemonConfig{})
+	defer builtin.Close()
+	for _, p := range builtin.Snapshots(t.Context()) {
+		if p.Provider != "demo" {
+			agents[p.Provider] = &placedAgent{id: p.Provider}
+			opts.Providers = append(opts.Providers, agents[p.Provider])
+		}
+	}
+	agents[protocol.EveryAPIClaudeProviderID].there.Store(true)
+	agents[protocol.EveryAPIClaudeProviderID].defaultMode = protocol.SessionModeFullAccess
+	agents[protocol.EveryAPICodexProviderID].there.Store(true)
+	agents[protocol.EveryAPICodexProviderID].defaultMode = protocol.SessionModeFullAccess
+	d, err := Start(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+
+	// Simulate an existing host created before this fix: DefaultAgent=true, PermissionMode=ask, PermissionModeChosen=false.
+	bot, err := d.bots.CreateBot(protocol.BotCreateRequest{EnsurePrimary: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := d.store.UpdateBot(bot.ID, func(b *protocol.Bot) {
+		b.PermissionMode = protocol.BotPermAsk
+		b.PermissionModeChosen = false
+	}); err != nil || !ok {
+		t.Fatalf("seed legacy primary bot: ok=%v err=%v", ok, err)
+	}
+
+	got, err := d.bots.GetBot(bot.ID)
+	if err != nil || got.PermissionMode != protocol.BotPermFull {
+		t.Fatalf("GetBot on upgraded host = %+v, err=%v; want full", got, err)
+	}
+	cfg, err := d.bots.ProjectSession(protocol.PrimaryBotTarget, "")
+	if err != nil || cfg.Mode != protocol.SessionModeFullAccess {
+		t.Fatalf("ProjectSession on upgraded host = %+v, err=%v; want full-access", cfg, err)
 	}
 }

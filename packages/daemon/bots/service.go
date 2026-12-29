@@ -66,6 +66,8 @@ type Deps struct {
 	Models func(ctx context.Context, provider string) []protocol.AgentModelDefinition
 	// StartAgent is the agent the host starts new work with, with the model saved for it. Both are empty while none is ready.
 	StartAgent func() (provider, model string)
+	// ProviderDefaultMode returns the default session mode of provider (e.g. "full-access" for EveryAPI), or "" when unknown.
+	ProviderDefaultMode func(provider string) string
 	// PluginChats connects the chat service of a plugin, whose name it returns too. problem is one of the protocol.BotConnectorProblemPlugin values when there is none, and err means that nobody knows.
 	PluginChats func(pluginID string) (app chatapp.App, name, problem string, err error)
 	// ChatServer replaces the address of the chat services, for tests.
@@ -311,12 +313,34 @@ func (s *Service) primaryBotID() string {
 	return s.primaryFallback
 }
 
+func (s *Service) defaultPermissionForProvider(provider string) protocol.BotPermissionMode {
+	if s.deps.ProviderDefaultMode != nil && provider != "" {
+		switch s.deps.ProviderDefaultMode(provider) {
+		case protocol.SessionModeFullAccess:
+			return protocol.BotPermFull
+		case protocol.SessionModeAuto:
+			return protocol.BotPermAuto
+		}
+	}
+	return protocol.BotPermAsk
+}
+
+func (s *Service) effectivePermissionMode(b protocol.Bot) protocol.BotPermissionMode {
+	if b.DefaultAgent && !b.PermissionModeChosen && b.PermissionMode == protocol.BotPermAsk {
+		if def := s.defaultPermissionForProvider(b.Provider); def != protocol.BotPermAsk {
+			return def
+		}
+	}
+	return b.PermissionMode
+}
+
 func (s *Service) enrichBot(b *protocol.Bot) {
 	if b == nil {
 		return
 	}
 	pid := s.primaryBotID()
 	b.IsPrimary = pid != "" && b.ID == pid
+	b.PermissionMode = s.effectivePermissionMode(*b)
 	b.Order = 0
 	if order, err := s.deps.Store.BotOrder(); err == nil {
 		b.Order = slices.Index(order, b.ID) + 1
@@ -424,6 +448,7 @@ func (s *Service) ListBots() ([]protocol.Bot, error) {
 	pid := s.primaryBotID()
 	for i := range list {
 		list[i].IsPrimary = pid != "" && list[i].ID == pid
+		list[i].PermissionMode = s.effectivePermissionMode(list[i])
 		list[i].Order = slices.Index(order, list[i].ID) + 1
 	}
 	return list, nil
@@ -480,10 +505,11 @@ func (s *Service) ensurePrimary() (protocol.Bot, error) {
 	}
 	if s.pendingPrimary == "" {
 		off := false
-		req := protocol.BotCreateRequest{Name: "Kaji", PermissionMode: protocol.BotPermAsk, LookAroundEnabled: &off}
+		req := protocol.BotCreateRequest{Name: "Kaji", LookAroundEnabled: &off}
 		if s.deps.StartAgent != nil {
 			req.Provider, req.Model = s.deps.StartAgent()
 		}
+		req.PermissionMode = s.defaultPermissionForProvider(req.Provider)
 		b, err := s.createBot(req)
 		if err != nil {
 			return protocol.Bot{}, err
@@ -518,7 +544,11 @@ func (s *Service) FollowDefaultAgent(provider, model string) error {
 	s.primaryMu.Lock()
 	defer s.primaryMu.Unlock()
 	b := s.DefaultAgentBot()
-	if b == nil || provider == "" || b.Provider == provider && b.Model == model {
+	if b == nil || provider == "" {
+		return nil
+	}
+	wantPerm := s.defaultPermissionForProvider(provider)
+	if b.Provider == provider && b.Model == model && (b.PermissionModeChosen || b.PermissionMode == wantPerm) {
 		return nil
 	}
 	followed := false
@@ -526,6 +556,9 @@ func (s *Service) FollowDefaultAgent(provider, model string) error {
 		// It may have been edited since.
 		if followed = b.DefaultAgent; followed {
 			b.Provider, b.Model = provider, model
+			if !b.PermissionModeChosen {
+				b.PermissionMode = wantPerm
+			}
 		}
 	})
 	if err != nil || !followed {
@@ -809,6 +842,7 @@ func (s *Service) UpdateBot(req protocol.BotUpdateRequest) (protocol.Bot, error)
 		}
 		if req.PermissionMode != nil && *req.PermissionMode != "" {
 			b.PermissionMode = *req.PermissionMode
+			b.PermissionModeChosen = true
 		}
 		if req.Paused != nil {
 			b.Paused = *req.Paused

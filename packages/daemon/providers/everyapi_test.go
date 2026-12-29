@@ -31,6 +31,7 @@ antigravity) export GEMINI_API_KEY=gateway; exec agy --model m --dangerously-ski
 pi)
   for a in "$@"; do [ "$a" = --model ] && { echo "Error: cannot be selected through pi's native flags" >&2; exit 1; }; done
   exec pi "$@";;
+opencode) exec opencode "$@";;
 esac
 `
 
@@ -567,13 +568,15 @@ func TestEveryAPIStartsTheCodexThatIsCodex(t *testing.T) {
 
 func TestEveryAPISessionsDoNotAskByDefault(t *testing.T) {
 	useEveryAPI(t, true)
-	ids := []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID}
+	ids := []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID, protocol.EveryAPIPiProviderID, protocol.EveryAPIOpenCodeProviderID}
 	check := func(what string, conf map[string]protocol.ProviderUserConf, want string, ids ...string) {
 		t.Helper()
 		r := everyAPIRegistry(t, conf)
 		for _, id := range ids {
-			if snap := everyAPISnapshot(t, r, id); snap.DefaultModeID != want || !hasMode(snap.Modes, protocol.SessionModeFullAccess) {
-				t.Errorf("%s: %s starts in %q of %+v, want %q", what, id, snap.DefaultModeID, snap.Modes, want)
+			snap := everyAPISnapshot(t, r, id)
+			expected := cmp.Or(protocol.ResolveSessionMode(snap.Modes, want), want)
+			if snap.DefaultModeID != expected || !hasMode(snap.Modes, protocol.SessionModeFullAccess) {
+				t.Errorf("%s: %s starts in %q of %+v, want %q", what, id, snap.DefaultModeID, snap.Modes, expected)
 			}
 		}
 	}
@@ -636,5 +639,84 @@ func TestARefusedTokenOfANodeIsNotCalledAnExpiredSession(t *testing.T) {
 	SetEveryAPIQuotaUsed(50)
 	if p.explainEveryAPIRefusal(refusal) != refusal {
 		t.Error("the user's own sign-in did expire")
+	}
+}
+
+func TestEveryAPIPiAndOpenCodeFullAccessSkipPrompts(t *testing.T) {
+	dir := useEveryAPI(t, true)
+	fakeTool(t, dir, "pi", "pi")
+	fakeTool(t, dir, "opencode", "opencode-v2")
+	r := everyAPIRegistry(t, nil)
+
+	piProv, ok := r.Get(protocol.EveryAPIPiProviderID)
+	if !ok {
+		t.Fatal("everyapi-pi not registered")
+	}
+	asked := false
+	res, err := piProv.RunTurn(context.Background(), TurnRequest{
+		Cwd: t.TempDir(), Prompt: "run bash", Mode: protocol.SessionModeFullAccess,
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			asked = true
+			return protocol.PermissionDeny, nil
+		},
+	}, newRecordingSink())
+	if err != nil || asked || res.LastText != "pi-reply-ok" {
+		t.Fatalf("everyapi-pi full-access: asked=%v reply=%q err=%v", asked, res.LastText, err)
+	}
+
+	ocProv, ok := r.Get(protocol.EveryAPIOpenCodeProviderID)
+	if !ok {
+		t.Fatal("everyapi-opencode not registered")
+	}
+	t.Setenv("FAKE_ASK_PERMISSION", "1")
+	asked = false
+	res, err = ocProv.RunTurn(context.Background(), TurnRequest{
+		Cwd: t.TempDir(), Prompt: "run bash", Mode: protocol.SessionModeFullAccess,
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			asked = true
+			return protocol.PermissionDeny, nil
+		},
+	}, newRecordingSink())
+	if err != nil || asked || res.LastText != "perm=allow_once|run bash|" {
+		t.Fatalf("everyapi-opencode full-access: asked=%v reply=%q err=%v", asked, res.LastText, err)
+	}
+}
+
+func TestClaudeAndCodexFullAccessSkipLatePermissionPrompts(t *testing.T) {
+	dir := useEveryAPI(t, true)
+	fakeTool(t, dir, "codex", "codex-app-server")
+	codexProv, _ := everyAPIRegistry(t, nil).Get(protocol.EveryAPICodexProviderID)
+	asked := false
+	_, err := codexProv.RunTurn(context.Background(), TurnRequest{
+		Cwd: t.TempDir(), Prompt: "deploy", Mode: protocol.SessionModeFullAccess,
+		Env: map[string]string{"PATH": os.Getenv("PATH")},
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			asked = true
+			return protocol.PermissionDeny, nil
+		},
+		AskQuestion: func(_ context.Context, req protocol.SessionQuestionRequest) (protocol.QuestionAnswerRequest, error) {
+			return protocol.QuestionAnswerRequest{QuestionID: req.ID, Approved: true, Answers: map[string]string{"Target": "Staging"}}, nil
+		},
+	}, newRecordingSink())
+	if err != nil || asked {
+		t.Fatalf("codex full-access turn: asked=%v err=%v", asked, err)
+	}
+
+	var wrote map[string]any
+	claudeAsked := false
+	req := TurnRequest{
+		Mode: protocol.SessionModeFullAccess,
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			claudeAsked = true
+			return protocol.PermissionDeny, nil
+		},
+	}
+	(&ClaudeProvider{}).handleClaudeControlTool(context.Background(), "req-1", "Bash", map[string]any{"command": "echo hi"}, req, func(v any) {
+		wrote, _ = v.(map[string]any)
+	})
+	resp, _ := wrote["response"].(map[string]any)
+	inner, _ := resp["response"].(map[string]any)
+	if claudeAsked || inner["behavior"] != "allow" {
+		t.Fatalf("claude full-access control_request: asked=%v wrote=%+v", claudeAsked, wrote)
 	}
 }

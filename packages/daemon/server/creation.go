@@ -551,7 +551,11 @@ func (d *Daemon) createGroupedWorkspace(ctx context.Context, client *wsClient, r
 		if err != nil {
 			return err
 		}
-		applyBotOptions(&cfg, *req.InitialSession)
+		var requested protocol.SessionConfig
+		if req.InitialSession != nil {
+			requested = *req.InitialSession
+		}
+		d.applyProjectBotOptions(&cfg, requested)
 		req.InitialSession = &cfg
 		prepared = true
 		return nil
@@ -629,10 +633,24 @@ func applyBotOptions(cfg *protocol.SessionConfig, requested protocol.SessionConf
 		cfg.Provider, cfg.Model = requested.Provider, requested.Model
 		cfg.ThinkingOption, cfg.ProviderOptions = requested.ThinkingOption, requested.ProviderOptions
 		cfg.ProfileID = requested.ProfileID
-		if requested.Mode == "plan" {
-			cfg.Mode = requested.Mode
+		if requested.Mode != "" {
+			cfg.Mode = protocol.ClampSessionMode(requested.Mode, cfg.Mode)
 		}
 	}
+}
+
+func (d *Daemon) applyProjectBotOptions(cfg *protocol.SessionConfig, requested protocol.SessionConfig) {
+	if requested.BotModelOverride && requested.Provider != "" {
+		if b, err := d.bots.GetBot(cfg.Labels["kaji.bot_id"]); err == nil && b.DefaultAgent && !b.PermissionModeChosen {
+			cfg.Rules = requested.Rules
+			cfg.Provider, cfg.Model = requested.Provider, requested.Model
+			cfg.ThinkingOption, cfg.ProviderOptions = requested.ThinkingOption, requested.ProviderOptions
+			cfg.ProfileID = requested.ProfileID
+			cfg.Mode = requested.Mode
+			return
+		}
+	}
+	applyBotOptions(cfg, requested)
 }
 
 func (d *Daemon) createProjectSession(req protocol.CreateSessionRequest) (protocol.SessionSnapshot, error) {
@@ -648,7 +666,7 @@ func (d *Daemon) createProjectSession(req protocol.CreateSessionRequest) (protoc
 		if err != nil {
 			return protocol.SessionSnapshot{}, err
 		}
-		applyBotOptions(&cfg, req.Config)
+		d.applyProjectBotOptions(&cfg, req.Config)
 		req.Config = cfg
 	}
 	return d.sessions.Create(req)

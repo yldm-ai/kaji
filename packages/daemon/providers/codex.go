@@ -243,7 +243,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				Whole:       wholeCall("CodexBash", params),
 			}
 			var decision protocol.PermissionDecision = protocol.PermissionAllowOnce
-			if req.AskPermission != nil {
+			if req.AskPermission != nil && req.heldMode() != protocol.SessionModeFullAccess {
 				if d, err := req.AskPermission(ctx, permReq); err == nil {
 					decision = d
 				} else {
@@ -281,7 +281,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				CreatedAt:   time.Now().UTC(),
 			}
 			var decision protocol.PermissionDecision = protocol.PermissionAllowOnce
-			if req.AskPermission != nil {
+			if req.AskPermission != nil && req.heldMode() != protocol.SessionModeFullAccess {
 				if d, err := req.AskPermission(ctx, permReq); err == nil {
 					decision = d
 				} else {

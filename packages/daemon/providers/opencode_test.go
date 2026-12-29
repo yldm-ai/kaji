@@ -180,3 +180,24 @@ func TestACPResumeDoesNotRepeatHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenCodeFullAccessSkipsPermissionPrompts(t *testing.T) {
+	bin := writeHelperWrapper(t, "opencode-v2")
+	oc := NewOpenCodeProvider(protocol.ProviderUserConf{BinaryPath: bin})
+	snap := oc.Snapshot(context.Background())
+	if !hasMode(snap.Modes, protocol.SessionModeFullAccess) {
+		t.Fatalf("openCodeModes missing full-access: %+v", snap.Modes)
+	}
+	t.Setenv("FAKE_ASK_PERMISSION", "1")
+	asked := false
+	res, err := oc.RunTurn(context.Background(), TurnRequest{
+		Cwd: t.TempDir(), Prompt: "run bash", Mode: protocol.SessionModeFullAccess,
+		AskPermission: func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+			asked = true
+			return protocol.PermissionDeny, nil
+		},
+	}, newRecordingSink())
+	if err != nil || asked || res.LastText != "perm=allow_once|run bash|" {
+		t.Fatalf("full-access OpenCode turn: asked=%v reply=%q err=%v", asked, res.LastText, err)
+	}
+}

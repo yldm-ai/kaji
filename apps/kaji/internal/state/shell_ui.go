@@ -1314,6 +1314,8 @@ func ResumeCommand(a protocol.SessionSnapshot) string {
 		return "omp --session " + sid
 	case "opencode":
 		return "opencode --session " + sid
+	case protocol.EveryAPIOpenCodeProviderID:
+		return "everyapi use opencode -- --session " + sid
 	}
 	return ""
 }
