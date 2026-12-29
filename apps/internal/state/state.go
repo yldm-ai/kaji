@@ -1443,8 +1443,13 @@ func (s *AppState) ConnectHost(host HostEntry) {
 }
 
 func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
+	s.dialHost(host, attempt, 0)
+}
+
+// dialHost is connectHostAttempt for the next try after dial after, which is dropped once another dial was asked for; 0 is a dial of its own.
+func (s *AppState) dialHost(host HostEntry, attempt int, after uint64) {
 	s.mu.Lock()
-	if s.closed {
+	if s.closed || after != 0 && s.reconnectSeq != after {
 		s.mu.Unlock()
 		return
 	}
@@ -1890,14 +1895,7 @@ func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
 	s.mu.Lock()
 	s.retrySeq = max(s.retrySeq, seq)
 	s.mu.Unlock()
-	time.AfterFunc(delay, func() {
-		s.mu.Lock()
-		ok := !s.closed && s.reconnectSeq == seq
-		s.mu.Unlock()
-		if ok {
-			s.connectHostAttempt(host, attempt)
-		}
-	})
+	time.AfterFunc(delay, func() { s.dialHost(host, attempt, seq) })
 }
 
 // RefreshAll fetches directory, sessions, providers, commands, schedules, plugins, and config from the connected daemon. It may be called from any goroutine: connection and action goroutines call it, so the signal reads it starts from run on the graph goroutine through Scope.Post.
