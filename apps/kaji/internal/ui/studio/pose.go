@@ -73,33 +73,38 @@ func (w *world) pose(f Floor) {
 			s.wingR.SetRotation(quatFromEulerFast(0, 0, flap))
 		}
 	}
-	for i, petal := range s.petals {
-		// Blossom only drifts over the open campus; the office floor is indoors.
-		petal.SetVisible(!w.office)
-		if w.office {
-			continue
-		}
-		age := float32(math.Mod(float64(w.elapsed+float32(i)*2.39), 7))
-		x := float32(i%7)*1.5 - 5 + age*.28
-		petal.SetPosition(vec{X: x + .33*sin(age*2+float32(i)), Y: 4.72 - age*.66, Z: float32(i%9) - 4 + .36*cos(age)})
-		petal.SetRotation(math3d.QuatFromEuler(age*2, age*3, age))
-	}
 	if w.office {
-		floorPlan := w.storey()
-		for _, lr := range s.leaderRooms {
-			fr, ok := floorPlan.officeFrame(lr.id)
-			lr.node.SetVisible(ok)
-			if ok {
-				if lr.node.Local.Pos != fr.origin {
-					lr.node.SetPosition(fr.origin)
-				}
-				if rot := quatRotY(fr.yaw); lr.node.Local.Rot != rot {
-					lr.node.SetRotation(rot)
+		if !s.officePosed || s.officePosedLevel != w.level || s.officePosedUpper != w.upper {
+			for _, petal := range s.petals {
+				petal.SetVisible(false)
+			}
+			floorPlan := w.storey()
+			for _, lr := range s.leaderRooms {
+				fr, ok := floorPlan.officeFrame(lr.id)
+				lr.node.SetVisible(ok)
+				if ok {
+					if lr.node.Local.Pos != fr.origin {
+						lr.node.SetPosition(fr.origin)
+					}
+					if rot := quatRotY(fr.yaw); lr.node.Local.Rot != rot {
+						lr.node.SetRotation(rot)
+					}
 				}
 			}
+			s.bay.SetVisible(false)
+			s.officePosed = true
+			s.officePosedLevel = w.level
+			s.officePosedUpper = w.upper
 		}
-		s.bay.SetVisible(false)
 	} else {
+		s.officePosed = false
+		for i, petal := range s.petals {
+			petal.SetVisible(true)
+			age := float32(math.Mod(float64(w.elapsed+float32(i)*2.39), 7))
+			x := float32(i%7)*1.5 - 5 + age*.28
+			petal.SetPosition(vec{X: x + .33*sin(age*2+float32(i)), Y: 4.72 - age*.66, Z: float32(i%9) - 4 + .36*cos(age)})
+			petal.SetRotation(math3d.QuatFromEuler(age*2, age*3, age))
+		}
 		w.posePromenade(f.Room)
 	}
 	s.hall.SetVisible(w.office)
@@ -1293,22 +1298,29 @@ func (c *crowd) transfer(id string, at crewLocation, model string, target stance
 }
 
 type crowd struct {
-	level     int
-	upper     bool
-	locations map[string]crewLocation
-	trips     map[string]*commute
-	seenEmp   map[string]int
-	empGen    int
-	product   string
-	rigs      map[*scene3d.Node]*rig
-	errands   map[string]*errand
-	breaks    map[string]*[4]errand
-	spots     map[string][4]crewSpot
-	spotGen   map[string]int
-	spotTick  int
-	poses     [][4]stance
-	models    [][4]string
-	last      float32
+	level        int
+	upper        bool
+	locations    map[string]crewLocation
+	trips        map[string]*commute
+	seenEmp      map[string]int
+	empGen       int
+	lastEmp      [16][4]string
+	lastNames    [16][4]string
+	empSynced    bool
+	product      string
+	rigs         map[*scene3d.Node]*rig
+	errands      map[string]*errand
+	breaks       map[string]*[4]errand
+	spots        map[string][4]crewSpot
+	spotGen      map[string]int
+	errandsByIdx [16]*errand
+	breaksByIdx  [16]*[4]errand
+	spotsByIdx   [16][4]crewSpot
+	spotGenByIdx [16]int
+	spotTick     int
+	poses        [][4]stance
+	models       [][4]string
+	last         float32
 	// castShades are the outlined cast's seat shadows, shade1..shade4; shade0 is the CEO's.
 	castShades  [4]string
 	slotScratch []staffSlot
@@ -1341,10 +1353,20 @@ func (c *crowd) rig(root *scene3d.Node) *rig {
 
 // crewSpot reports where a seat's person is this frame; false for an empty seat or before the first office frame.
 func (w *world) crewSpot(room string, n int) (crewSpot, bool) {
-	if w.crowd == nil || n < 0 || n > 3 {
+	if w.crowd == nil || n < 0 || n > 3 || w.crowd.spotTick == 0 {
 		return crewSpot{}, false
 	}
-	if w.crowd.spotGen[room] != w.crowd.spotTick || w.crowd.spotTick == 0 {
+	if ri := roomSlot(room); ri >= 0 && ri < len(w.crowd.spotsByIdx) {
+		if w.crowd.spotGenByIdx[ri] != w.crowd.spotTick {
+			return crewSpot{}, false
+		}
+		sp := w.crowd.spotsByIdx[ri][n]
+		if !sp.on {
+			return crewSpot{}, false
+		}
+		return sp, true
+	}
+	if w.crowd.spotGen[room] != w.crowd.spotTick {
 		return crewSpot{}, false
 	}
 	spots, ok := w.crowd.spots[room]
@@ -1419,9 +1441,40 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 		clear(c.trips)
 		clear(c.errands)
 		clear(c.breaks)
+		c.errandsByIdx = [16]*errand{}
+		c.breaksByIdx = [16]*[4]errand{}
+		c.lastEmp = [16][4]string{}
+		c.lastNames = [16][4]string{}
+		c.empSynced = false
 		c.product = f.Product
 	}
-	if len(c.locations) > 0 {
+	floorPlan := w.storey()
+	// Fast-path: when no transfer trips are active and every room's employee IDs match last frame, skip 48+ string map lookups.
+	empUnchanged := c.empSynced && len(c.trips) == 0
+	if empUnchanged {
+		var seenRooms uint16
+		for i := range crews {
+			ri := floorPlan.roomIdx(crews[i].Room)
+			if ri < 0 || ri >= len(c.lastEmp) {
+				empUnchanged = false
+				break
+			}
+			if c.lastEmp[ri] != crews[i].Employees || c.lastNames[ri] != crews[i].Names {
+				empUnchanged = false
+				break
+			}
+			seenRooms |= 1 << uint(ri)
+		}
+		if empUnchanged {
+			for ri := range len(floorPlan.Rooms) {
+				if seenRooms&(1<<uint(ri)) == 0 && (c.lastEmp[ri] != ([4]string{}) || c.lastNames[ri] != ([4]string{})) {
+					empUnchanged = false
+					break
+				}
+			}
+		}
+	}
+	if !empUnchanged && len(c.locations) > 0 {
 		c.empGen++
 		gen := c.empGen
 		for i := range crews {
@@ -1441,36 +1494,50 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 	c.poses = slices.Grow(c.poses[:0], len(crews))[:len(crews)]
 	c.models = slices.Grow(c.models[:0], len(crews))[:len(crews)]
 	c.spotTick++
-	floorPlan := w.storey()
 	current := -1
 	for i := range crews {
 		cr := &crews[i]
 		c.models[i] = [4]string{}
-		r, ok := floorPlan.room(cr.Room)
-		if !ok {
+		ri := floorPlan.roomIdx(cr.Room)
+		if ri < 0 {
 			continue
 		}
+		r := &floorPlan.Rooms[ri]
 		if cr.Room == f.Room {
 			current = i
 		}
 		want := leadErrand(r, *cr)
-		id := cr.Employees[0]
-		if before, ok := c.locations[id]; ok && (before.room != cr.Room || c.trips[id] != nil) {
-			want = errandNone
+		if !empUnchanged {
+			id := cr.Employees[0]
+			if before, ok := c.locations[id]; ok && (before.room != cr.Room || c.trips[id] != nil) {
+				want = errandNone
+			}
 		}
-		e := c.errands[r.ID]
+		var e *errand
+		if ri < len(c.errandsByIdx) {
+			e = c.errandsByIdx[ri]
+		} else {
+			e = c.errands[r.ID]
+		}
 		if e == nil {
 			// A lead seen for the first time is already where the work puts them.
 			e = &errand{}
 			e.plan(r, want)
 			e.p = e.total()
 			c.errands[r.ID] = e
+			if ri < len(c.errandsByIdx) {
+				c.errandsByIdx[ri] = e
+			}
 		}
 		e.advance(r, want, dt)
 		c.models[i] = crewModels(*cr)
 		var breaks *[4]errand
 		if _, ok := breakSpot(r, 0); ok {
-			breaks = c.breaks[r.ID]
+			if ri < len(c.breaksByIdx) {
+				breaks = c.breaksByIdx[ri]
+			} else {
+				breaks = c.breaks[r.ID]
+			}
 			if breaks == nil {
 				breaks = &[4]errand{}
 				for n := range breaks {
@@ -1478,6 +1545,9 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 					breaks[n].spot, _ = breakSpot(r, n)
 				}
 				c.breaks[r.ID] = breaks
+				if ri < len(c.breaksByIdx) {
+					c.breaksByIdx[ri] = breaks
+				}
 			}
 			for n, m := range c.models[i] {
 				want := errandNone
@@ -1500,15 +1570,37 @@ func (w *world) poseOffice(f Floor, cam *scene3d.Camera) {
 				brk = &breaks[n]
 			}
 			st := crewStance(r, cr, n, m, e, brk, lead, t, w.player)
-			st = c.transfer(cr.Employees[n], crewLocation{r.ID, n}, m, st, t, dt)
+			if !empUnchanged {
+				st = c.transfer(cr.Employees[n], crewLocation{r.ID, n}, m, st, t, dt)
+			}
 			c.poses[i][n] = st
 			if n == 0 {
 				lead = &c.poses[i][0]
 			}
 			spots[n] = crewSpot{Pos: vec{X: st.pos.X, Z: st.pos.Z}, Yaw: st.yaw, Head: st.pos.Add(vec{Y: 1.62}), Standing: st.standing, Calling: n == 0 && (e.goal == errandCall || e.goal == errandReport) && e.p >= riseTime+e.walkTime() && !e.back, on: true}
 		}
-		c.spots[r.ID] = spots
-		c.spotGen[r.ID] = c.spotTick
+		if ri < len(c.spotsByIdx) {
+			c.spotsByIdx[ri] = spots
+			c.spotGenByIdx[ri] = c.spotTick
+		} else {
+			c.spots[r.ID] = spots
+			c.spotGen[r.ID] = c.spotTick
+		}
+	}
+	if !empUnchanged {
+		c.lastEmp = [16][4]string{}
+		c.lastNames = [16][4]string{}
+		allIndexed := true
+		for i := range crews {
+			ri := floorPlan.roomIdx(crews[i].Room)
+			if ri < 0 || ri >= len(c.lastEmp) {
+				allIndexed = false
+				break
+			}
+			c.lastEmp[ri] = crews[i].Employees
+			c.lastNames[ri] = crews[i].Names
+		}
+		c.empSynced = allIndexed && len(c.trips) == 0
 	}
 	// Tier A: the current room on the outlined cast.
 	var shown [4]bool

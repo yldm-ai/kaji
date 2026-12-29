@@ -891,7 +891,8 @@ func companyFilm(company, kind string) image.Image {
 		h, crop.Max.Y = 90, 216
 	}
 	sheet := image.NewRGBA(image.Rect(0, 0, w*movieColumns, h*(movieFrames/movieColumns)))
-	canvas := image.NewRGBA(crop.Union(image.Rect(0, 0, 768, 432)))
+	canvas := getRGBA768x432()
+	defer putRGBA768x432(canvas)
 	s := newSketch(canvas, company)
 	s.scratch.cachePano = true
 	for i := range movieFrames {
