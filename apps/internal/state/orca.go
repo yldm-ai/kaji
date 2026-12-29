@@ -22,7 +22,7 @@ func (s *AppState) EffectiveBoardStatus(ws protocol.Workspace) protocol.Workspac
 	}
 	var hasRunning, hasAttention, hasCompleted bool
 	if s.wsSessionSummary != nil && s.Scope != nil {
-		idx := core.Untracked(s.Scope, s.wsSessionSummary.Get)
+		idx := core.Untracked(s.Scope, s.wsSessionSummary.Get).idx
 		if st, ok := idx.byWS[ws.ID]; ok {
 			hasAttention, hasRunning, hasCompleted = st.hasAttention, st.hasRunning, st.hasCompleted
 		}

@@ -377,6 +377,106 @@ func equalMoveProposalPtr(a, b *protocol.SessionMoveProposal) bool {
 		EqualTime(a.RequestedAt, b.RequestedAt)
 }
 
+func equalSessionNeed(a, b protocol.SessionNeed) bool {
+	return a.Kind == b.Kind &&
+		a.Text == b.Text &&
+		EqualTime(a.Since, b.Since) &&
+		a.Routine == b.Routine
+}
+
+func equalSessionTestResultsPtr(a, b *protocol.SessionTestResults) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Passed == b.Passed &&
+		a.Failed == b.Failed &&
+		a.Skipped == b.Skipped &&
+		a.Summary == b.Summary &&
+		EqualTime(a.At, b.At)
+}
+
+func equalSessionTodoProgressPtr(a, b *protocol.SessionTodoProgress) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Done == b.Done &&
+		a.Total == b.Total &&
+		a.Current == b.Current &&
+		EqualTime(a.At, b.At)
+}
+
+func equalSessionRecheckPtr(a, b *protocol.SessionRecheck) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Times == b.Times &&
+		EqualTime(a.At, b.At) &&
+		a.Restarted == b.Restarted
+}
+
+func equalSessionProgressPtr(a, b *protocol.SessionProgress) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Phase == b.Phase &&
+		a.Activity == b.Activity &&
+		EqualPtr(a.Percent, b.Percent) &&
+		a.Step == b.Step &&
+		a.Steps == b.Steps &&
+		slices.EqualFunc(a.Needs, b.Needs, equalSessionNeed) &&
+		a.PullRequest == b.PullRequest &&
+		equalSessionTestResultsPtr(a.Tests, b.Tests) &&
+		EqualTimePtr(a.ReportedAt, b.ReportedAt) &&
+		equalSessionTodoProgressPtr(a.Todo, b.Todo) &&
+		equalSessionRecheckPtr(a.Recheck, b.Recheck)
+}
+
+func equalSessionFinishPtr(a, b *protocol.SessionFinish) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return EqualTime(a.At, b.At) &&
+		EqualPtr(a.Kept, b.Kept) &&
+		a.AutoArchived == b.AutoArchived &&
+		a.MergedPR == b.MergedPR &&
+		a.Restored == b.Restored
+}
+
+func EqualWorkspacePtr(a, b *protocol.Workspace) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return EqualWorkspace(*a, *b)
+}
+
+func EqualSessionSnapshotPtr(a, b *protocol.SessionSnapshot) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return EqualSessionSnapshot(*a, *b)
+}
+
 func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 	return a.ID == b.ID &&
 		a.WorkspaceID == b.WorkspaceID &&
@@ -434,11 +534,11 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		a.ProfileID == b.ProfileID &&
 		a.ProfileName == b.ProfileName &&
 		slices.Equal(a.Rules, b.Rules) &&
-		equalDeepPtr(a.Progress, b.Progress) &&
+		equalSessionProgressPtr(a.Progress, b.Progress) &&
 		slices.Equal(a.FilesBeforeRewind, b.FilesBeforeRewind) &&
 		a.WorkFolder == b.WorkFolder &&
 		a.Work.Equal(b.Work) &&
-		equalDeepPtr(a.Finish, b.Finish) &&
+		equalSessionFinishPtr(a.Finish, b.Finish) &&
 		EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
 }
 

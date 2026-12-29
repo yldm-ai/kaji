@@ -24,6 +24,14 @@ var (
 	phoneCache     [projCacheSlots]*phoneCacheEntry
 	phoneCacheNext int
 
+	openProjCacheMu   sync.RWMutex
+	openProjCache     [projCacheSlots]*openProjCacheEntry
+	openProjCacheNext int
+
+	openPhoneCacheMu   sync.RWMutex
+	openPhoneCache     [projCacheSlots]*openPhoneCacheEntry
+	openPhoneCacheNext int
+
 	entryTailPool = sync.Pool{
 		New: func() any {
 			s := make([]Entry, 0, 32)
@@ -508,6 +516,9 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 		settledLen = findLastTurnStart(rows)
 	}
 	if settledLen < minCachedChatRows/2 {
+		if latestTurnOpen && pinned == nil {
+			return projectOpenTurnCached(rows, display, expanded, held)
+		}
 		return nil, false
 	}
 	settledRows := rows[:settledLen]
@@ -895,6 +906,9 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 		settledLen = findLastPhoneTurnStart(rows)
 	}
 	if settledLen < minCachedChatRows/2 {
+		if open {
+			return phoneOpenTurnCached(rows, working, unfolded)
+		}
 		return nil, false
 	}
 	settledRows := rows[:settledLen]
@@ -1048,4 +1062,513 @@ func appendPhoneTurnsSlice(out, restScratch []PhoneEntry, visible []*protocol.Ti
 		start = end
 	}
 	return out
+}
+
+type openProjTailSnapshot struct {
+	rawHash uint64
+	detHash uint64
+	row     *protocol.TimelineRow
+	out     []Entry
+}
+
+type openProjCacheEntry struct {
+	ptr           *protocol.TimelineRow
+	display       Display
+	prefixLen     int
+	firstSeq      int64
+	prefixLastSeq int64
+	prefixRawHash uint64
+	prefixDetHash uint64
+	hasHeld       bool
+	turns         []cachedTurnCheck
+	prefixEntries []Entry
+	lastReplyIdx  int
+
+	tail atomic.Pointer[openProjTailSnapshot]
+}
+
+func storeOpenProjCache(entry *openProjCacheEntry) {
+	openProjCacheMu.Lock()
+	replaced := false
+	for i, slot := range openProjCache {
+		if slot != nil && slot.ptr == entry.ptr && slot.display == entry.display {
+			openProjCache[i] = entry
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		openProjCache[openProjCacheNext] = entry
+		openProjCacheNext = (openProjCacheNext + 1) % projCacheSlots
+	}
+	openProjCacheMu.Unlock()
+}
+
+func combineOpenProjTail(e *openProjCacheEntry, rows []protocol.TimelineRow, th1, th2 uint64) ([]Entry, bool) {
+	lastRow := &rows[e.prefixLen]
+	prevRow := &rows[e.prefixLen-1]
+	if hiddenByApprovalPtr(lastRow) || isTurnBoundary(prevRow, lastRow) {
+		return nil, false
+	}
+	var tailPtr *protocol.TimelineRow
+	if snap := e.tail.Load(); snap != nil && snap.row != nil && sameRow(snap.row, lastRow) {
+		tailPtr = snap.row
+	} else {
+		cp := *lastRow
+		tailPtr = &cp
+	}
+
+	var out []Entry
+	if !isGroupablePtr(lastRow) {
+		out = make([]Entry, len(e.prefixEntries)+1)
+		copy(out, e.prefixEntries)
+		out[len(e.prefixEntries)] = Entry{Kind: EntryRow, Key: rowKey(tailPtr.Sequence), Row: tailPtr}
+		if isRowReply(tailPtr) {
+			if e.lastReplyIdx < 0 {
+				out[len(e.prefixEntries)].FirstReply = true
+				out[len(e.prefixEntries)].LastReply = true
+			} else {
+				out[e.lastReplyIdx].LastReply = false
+				out[len(e.prefixEntries)].LastReply = true
+			}
+		}
+	} else {
+		lastIdx := len(e.prefixEntries) - 1
+		if lastIdx >= 0 && e.prefixEntries[lastIdx].Kind == EntryToolGroup {
+			lastEntry := &e.prefixEntries[lastIdx]
+			out = make([]Entry, len(e.prefixEntries))
+			copy(out, e.prefixEntries)
+			calls := make([]*protocol.TimelineRow, len(lastEntry.Calls)+1)
+			copy(calls, lastEntry.Calls)
+			calls[len(lastEntry.Calls)] = tailPtr
+			sum := lastEntry.Summary
+			needFullSum := false
+			if tailPtr.Item.Type == protocol.TimelineReasoning {
+				sum.Thoughts++
+			} else if tailPtr.Item.Type == protocol.TimelineToolCall && !isTurnTriggerPtr(tailPtr) {
+				if callFailed(&tailPtr.Item) {
+					sum.Failed++
+				}
+				var kind protocol.ToolCallDetailType
+				if tailPtr.Item.Detail != nil {
+					kind = tailPtr.Item.Detail.Type
+				}
+				switch {
+				case kind == protocol.ToolDetailEdit || kind == protocol.ToolDetailWrite || kind == protocol.ToolDetailRead:
+					needFullSum = true
+				case kind == protocol.ToolDetailShell:
+					sum.Commands++
+				case kind == protocol.ToolDetailSearch || isDirectSearchTool(tailPtr.Item.ToolName):
+					sum.Searches++
+				default:
+					sum.OtherTools++
+				}
+			}
+			if needFullSum {
+				sum, _ = summarizeRowsAndReply(calls)
+			}
+			out[lastIdx].Calls = calls
+			out[lastIdx].Summary = sum
+			out[lastIdx].Live = true
+		} else if lastIdx >= 0 && e.prefixEntries[lastIdx].Kind == EntryRow && isGroupablePtr(e.prefixEntries[lastIdx].Row) {
+			out = make([]Entry, len(e.prefixEntries))
+			copy(out, e.prefixEntries)
+			calls := []*protocol.TimelineRow{e.prefixEntries[lastIdx].Row, tailPtr}
+			sum, _ := summarizeRowsAndReply(calls)
+			out[lastIdx] = Entry{Kind: EntryToolGroup, Key: groupKey(calls[0].Sequence), Calls: calls, Summary: sum, Live: true}
+		} else {
+			out = make([]Entry, len(e.prefixEntries)+1)
+			copy(out, e.prefixEntries)
+			out[len(e.prefixEntries)] = Entry{Kind: EntryRow, Key: rowKey(tailPtr.Sequence), Row: tailPtr}
+		}
+	}
+
+	e.tail.Store(&openProjTailSnapshot{
+		rawHash: th1,
+		detHash: th2,
+		row:     tailPtr,
+		out:     out,
+	})
+	return out[:len(out):len(out)], true
+}
+
+func projectOpenTurnCached(rows []protocol.TimelineRow, display Display, expanded func(int64) bool, held func(hostSeq, lastSeq int64) bool) ([]Entry, bool) {
+	if len(rows) < minCachedChatRows {
+		return nil, false
+	}
+	prefixLen := len(rows) - 1
+	lastRow := &rows[prefixLen]
+	prevRow := &rows[prefixLen-1]
+	if hiddenByApprovalPtr(lastRow) || isTurnBoundary(prevRow, lastRow) {
+		return nil, false
+	}
+	ptr := &rows[0]
+	firstSeq := rows[0].Sequence
+	prefixLastSeq := prevRow.Sequence
+
+	var hit *openProjCacheEntry
+	var fallback *openProjCacheEntry
+	openProjCacheMu.RLock()
+	for _, slot := range openProjCache {
+		if slot == nil || slot.display != display || slot.prefixLen != prefixLen {
+			continue
+		}
+		if slot.ptr == ptr {
+			hit = slot
+			break
+		}
+		if fallback == nil && slot.firstSeq == firstSeq && slot.prefixLastSeq == prefixLastSeq {
+			fallback = slot
+		}
+	}
+	openProjCacheMu.RUnlock()
+
+	matchesEntry := func(e *openProjCacheEntry) bool {
+		return e.hasHeld == (held != nil) && checksMatch(e.turns, nil, expanded, nil, held)
+	}
+
+	if hit != nil && matchesEntry(hit) {
+		h1, h2 := hashRowsSlice(rows[:prefixLen])
+		if h1 == hit.prefixRawHash && h2 == hit.prefixDetHash {
+			th1, th2 := hashRowsSlice(rows[prefixLen:])
+			if snap := hit.tail.Load(); snap != nil && snap.out != nil && snap.rawHash == th1 && snap.detHash == th2 {
+				return snap.out[:len(snap.out):len(snap.out)], true
+			}
+			return combineOpenProjTail(hit, rows, th1, th2)
+		}
+	}
+
+	if hit == nil && fallback != nil && matchesEntry(fallback) {
+		h1, h2 := hashRowsSlice(rows[:prefixLen])
+		if h1 == fallback.prefixRawHash && h2 == fallback.prefixDetHash {
+			th1, th2 := hashRowsSlice(rows[prefixLen:])
+			cloned := &openProjCacheEntry{
+				ptr:           ptr,
+				display:       display,
+				prefixLen:     prefixLen,
+				firstSeq:      fallback.firstSeq,
+				prefixLastSeq: fallback.prefixLastSeq,
+				prefixRawHash: fallback.prefixRawHash,
+				prefixDetHash: fallback.prefixDetHash,
+				hasHeld:       fallback.hasHeld,
+				turns:         fallback.turns,
+				prefixEntries: fallback.prefixEntries,
+				lastReplyIdx:  fallback.lastReplyIdx,
+			}
+			out, ok := combineOpenProjTail(cloned, rows, th1, th2)
+			if ok {
+				storeOpenProjCache(cloned)
+				return out, true
+			}
+		}
+	}
+
+	prefixRows := rows[:prefixLen]
+	for i := range prefixRows {
+		if hiddenByApprovalPtr(&prefixRows[i]) {
+			return nil, false
+		}
+	}
+	var prefixEntries []Entry
+	var turns []cachedTurnCheck
+	if display == DisplayCollapseTurns {
+		prefixEntries, turns = projectCollapseTurnsRecording(viewRows(prefixRows), true, expanded, nil, held)
+	} else {
+		prefixEntries = groupToolCalls(viewRows(prefixRows), nil)
+	}
+	if len(prefixEntries) > 0 && prefixEntries[len(prefixEntries)-1].Kind == EntryToolGroup {
+		prefixEntries[len(prefixEntries)-1].Live = false
+	}
+	ownEntries(prefixEntries)
+	markReplies(prefixEntries)
+
+	lastReplyIdx := -1
+	var prevRep *protocol.TimelineRow
+	for i := range prefixEntries {
+		row := prefixEntries[i].rep()
+		if row == nil {
+			continue
+		}
+		if isTurnBoundary(prevRep, row) {
+			lastReplyIdx = -1
+		}
+		prevRep = row
+		if isReplyPtr(&prefixEntries[i]) {
+			lastReplyIdx = i
+		}
+	}
+
+	h1, h2 := hashRowsSlice(prefixRows)
+	th1, th2 := hashRowsSlice(rows[prefixLen:])
+	cachedPrefix := make([]Entry, len(prefixEntries))
+	copy(cachedPrefix, prefixEntries)
+	entry := &openProjCacheEntry{
+		ptr:           ptr,
+		display:       display,
+		prefixLen:     prefixLen,
+		firstSeq:      firstSeq,
+		prefixLastSeq: prefixLastSeq,
+		prefixRawHash: h1,
+		prefixDetHash: h2,
+		hasHeld:       held != nil,
+		turns:         turns,
+		prefixEntries: cachedPrefix,
+		lastReplyIdx:  lastReplyIdx,
+	}
+	out, ok := combineOpenProjTail(entry, rows, th1, th2)
+	if !ok {
+		return nil, false
+	}
+	storeOpenProjCache(entry)
+	return out, true
+}
+
+type openPhoneTailSnapshot struct {
+	working bool
+	rawHash uint64
+	detHash uint64
+	row     *protocol.TimelineRow
+	out     []PhoneEntry
+}
+
+type openPhoneCacheEntry struct {
+	ptr             *protocol.TimelineRow
+	prefixLen       int
+	firstSeq        int64
+	prefixLastSeq   int64
+	prefixRawHash   uint64
+	prefixDetHash   uint64
+	turns           []phoneTurnCheck
+	prefixEntries   []PhoneEntry
+	turnStartTime   time.Time
+	hasTurnDuration bool
+	workIdx         int
+	insertRestAt    int
+
+	tail atomic.Pointer[openPhoneTailSnapshot]
+}
+
+func storeOpenPhoneCache(entry *openPhoneCacheEntry) {
+	openPhoneCacheMu.Lock()
+	replaced := false
+	for i, slot := range openPhoneCache {
+		if slot != nil && slot.ptr == entry.ptr {
+			openPhoneCache[i] = entry
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		openPhoneCache[openPhoneCacheNext] = entry
+		openPhoneCacheNext = (openPhoneCacheNext + 1) % projCacheSlots
+	}
+	openPhoneCacheMu.Unlock()
+}
+
+func combineOpenPhoneTail(e *openPhoneCacheEntry, rows []protocol.TimelineRow, th1, th2 uint64, working bool) ([]PhoneEntry, bool) {
+	lastRow := &rows[e.prefixLen]
+	prevRow := &rows[e.prefixLen-1]
+	if hiddenByApprovalPtr(lastRow) || isTurnTriggerPtr(lastRow) || !continuesTurnPtr(prevRow, lastRow) {
+		return nil, false
+	}
+	if lastRow.Item.TurnDurationMs > 0 || isAllowedPtr(lastRow) || e.workIdx < 0 {
+		return nil, false
+	}
+	var tailPtr *protocol.TimelineRow
+	if snap := e.tail.Load(); snap != nil && snap.row != nil && sameRow(snap.row, lastRow) {
+		tailPtr = snap.row
+	} else {
+		cp := *lastRow
+		tailPtr = &cp
+	}
+
+	var out []PhoneEntry
+	if !isStepPtr(lastRow) {
+		out = make([]PhoneEntry, len(e.prefixEntries)+1)
+		copy(out, e.prefixEntries[:e.insertRestAt])
+		out[e.insertRestAt] = PhoneEntry{Kind: PhoneRow, Key: rowKey(tailPtr.Sequence), Row: tailPtr}
+		copy(out[e.insertRestAt+1:], e.prefixEntries[e.insertRestAt:])
+		w := &out[e.workIdx+1]
+		w.Live = working
+		if !e.hasTurnDuration {
+			w.Elapsed = tailPtr.Timestamp.Sub(e.turnStartTime)
+		}
+	} else {
+		out = make([]PhoneEntry, len(e.prefixEntries))
+		copy(out, e.prefixEntries)
+		w := &out[e.workIdx]
+		steps := make([]*protocol.TimelineRow, len(w.Steps)+1)
+		copy(steps, w.Steps)
+		steps[len(w.Steps)] = tailPtr
+		w.Steps = steps
+		w.Live = working
+		if !e.hasTurnDuration {
+			w.Elapsed = tailPtr.Timestamp.Sub(e.turnStartTime)
+		}
+	}
+
+	e.tail.Store(&openPhoneTailSnapshot{
+		working: working,
+		rawHash: th1,
+		detHash: th2,
+		row:     tailPtr,
+		out:     out,
+	})
+	return out[:len(out):len(out)], true
+}
+
+func phoneOpenTurnCached(rows []protocol.TimelineRow, working bool, unfolded func(turn int64) bool) ([]PhoneEntry, bool) {
+	if len(rows) < minCachedChatRows {
+		return nil, false
+	}
+	prefixLen := len(rows) - 1
+	lastRow := &rows[prefixLen]
+	prevRow := &rows[prefixLen-1]
+	if hiddenByApprovalPtr(lastRow) || isTurnTriggerPtr(lastRow) || !continuesTurnPtr(prevRow, lastRow) {
+		return nil, false
+	}
+	if lastRow.Item.TurnDurationMs > 0 || isAllowedPtr(lastRow) {
+		return nil, false
+	}
+	ptr := &rows[0]
+	firstSeq := rows[0].Sequence
+	prefixLastSeq := prevRow.Sequence
+
+	var hit *openPhoneCacheEntry
+	var fallback *openPhoneCacheEntry
+	openPhoneCacheMu.RLock()
+	for _, slot := range openPhoneCache {
+		if slot == nil || slot.prefixLen != prefixLen {
+			continue
+		}
+		if slot.ptr == ptr {
+			hit = slot
+			break
+		}
+		if fallback == nil && slot.firstSeq == firstSeq && slot.prefixLastSeq == prefixLastSeq {
+			fallback = slot
+		}
+	}
+	openPhoneCacheMu.RUnlock()
+
+	if hit != nil && phoneChecksMatch(hit.turns, unfolded) {
+		h1, h2 := hashRowsSlice(rows[:prefixLen])
+		if h1 == hit.prefixRawHash && h2 == hit.prefixDetHash {
+			th1, th2 := hashRowsSlice(rows[prefixLen:])
+			if snap := hit.tail.Load(); snap != nil && snap.out != nil && snap.working == working && snap.rawHash == th1 && snap.detHash == th2 {
+				return snap.out[:len(snap.out):len(snap.out)], true
+			}
+			return combineOpenPhoneTail(hit, rows, th1, th2, working)
+		}
+	}
+
+	if hit == nil && fallback != nil && phoneChecksMatch(fallback.turns, unfolded) {
+		h1, h2 := hashRowsSlice(rows[:prefixLen])
+		if h1 == fallback.prefixRawHash && h2 == fallback.prefixDetHash {
+			th1, th2 := hashRowsSlice(rows[prefixLen:])
+			cloned := &openPhoneCacheEntry{
+				ptr:             ptr,
+				prefixLen:       prefixLen,
+				firstSeq:        fallback.firstSeq,
+				prefixLastSeq:   fallback.prefixLastSeq,
+				prefixRawHash:   fallback.prefixRawHash,
+				prefixDetHash:   fallback.prefixDetHash,
+				turns:           fallback.turns,
+				prefixEntries:   fallback.prefixEntries,
+				turnStartTime:   fallback.turnStartTime,
+				hasTurnDuration: fallback.hasTurnDuration,
+				workIdx:         fallback.workIdx,
+				insertRestAt:    fallback.insertRestAt,
+			}
+			out, ok := combineOpenPhoneTail(cloned, rows, th1, th2, working)
+			if ok {
+				storeOpenPhoneCache(cloned)
+				return out, true
+			}
+		}
+	}
+
+	prefixRows := rows[:prefixLen]
+	for i := range prefixRows {
+		if hiddenByApprovalPtr(&prefixRows[i]) {
+			return nil, false
+		}
+	}
+	initCap := len(prefixRows) / 3
+	if initCap < 8 {
+		initCap = len(prefixRows)
+	}
+	prefixEntries := make([]PhoneEntry, 0, initCap)
+	var restScratch []PhoneEntry
+	var last time.Time
+	var turnChecks []phoneTurnCheck
+	recUnfolded := func(turn int64) bool {
+		v := unfolded != nil && unfolded(turn)
+		turnChecks = append(turnChecks, phoneTurnCheck{turn: turn, unfolded: v})
+		return v
+	}
+	prefixView := viewRows(prefixRows)
+	var lastTurnStart int
+	for start := 0; start < len(prefixView); {
+		end := start + 1
+		for end < len(prefixView) && !isTurnTriggerPtr(prefixView[end]) && continuesTurnPtr(prefixView[end-1], prefixView[end]) {
+			end++
+		}
+		turn := prefixView[start:end]
+		if first := turn[0]; !first.Timestamp.IsZero() && first.Timestamp.Sub(last) >= timeGap {
+			prefixEntries = append(prefixEntries, PhoneEntry{Kind: PhoneTime, Key: atKey(first.Sequence), At: first.Timestamp})
+		}
+		latest := end == len(prefixView)
+		if latest {
+			lastTurnStart = start
+		}
+		prefixEntries, restScratch = appendPhoneTurn(prefixEntries, restScratch[:0], turn, latest, latest && working, recUnfolded)
+		last = turn[len(turn)-1].Timestamp
+		start = end
+	}
+	// Only cache when the open turn has a PhoneWork entry with >=1 steps (so shown is always true regardless of working).
+	workIdx := -1
+	if len(prefixEntries) > 0 && prefixEntries[len(prefixEntries)-1].Kind == PhoneWork && len(prefixEntries[len(prefixEntries)-1].Steps) > 0 {
+		workIdx = len(prefixEntries) - 1
+	} else {
+		return nil, false
+	}
+	insertRestAt := workIdx
+	if insertRestAt > 0 && prefixEntries[insertRestAt-1].Kind == PhoneAllowed {
+		insertRestAt--
+	}
+	hasTurnDuration := false
+	for i := lastTurnStart; i < len(prefixRows); i++ {
+		if prefixRows[i].Item.TurnDurationMs > 0 {
+			hasTurnDuration = true
+			break
+		}
+	}
+	turnStartTime := prefixRows[lastTurnStart].Timestamp
+
+	ownPhoneEntries(prefixEntries)
+	h1, h2 := hashRowsSlice(prefixRows)
+	th1, th2 := hashRowsSlice(rows[prefixLen:])
+	cachedPrefix := make([]PhoneEntry, len(prefixEntries))
+	copy(cachedPrefix, prefixEntries)
+	entry := &openPhoneCacheEntry{
+		ptr:             ptr,
+		prefixLen:       prefixLen,
+		firstSeq:        firstSeq,
+		prefixLastSeq:   prefixLastSeq,
+		prefixRawHash:   h1,
+		prefixDetHash:   h2,
+		turns:           turnChecks,
+		prefixEntries:   cachedPrefix,
+		turnStartTime:   turnStartTime,
+		hasTurnDuration: hasTurnDuration,
+		workIdx:         workIdx,
+		insertRestAt:    insertRestAt,
+	}
+	out, ok := combineOpenPhoneTail(entry, rows, th1, th2, working)
+	if !ok {
+		return nil, false
+	}
+	storeOpenPhoneCache(entry)
+	return out, true
 }

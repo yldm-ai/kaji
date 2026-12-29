@@ -169,10 +169,10 @@ func DiffShowsPatch(app *state.AppState, f protocol.CheckoutDiffFile) bool {
 }
 
 // diffFileNotice explains why a withheld file has no diff body, and offers to load a deferred one.
-func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hooks DiffStackHooks, recycled bool) core.Node {
+func diffFileNotice(cx *core.Scope, file func() protocol.CheckoutDiffFile, hooks DiffStackHooks, recycled bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Show{
-		When: func() bool { f := file(); return f != nil && DiffWithheld(*f) && !DiffShowsImages(*f) },
+		When: func() bool { f := file(); return DiffWithheld(f) && !DiffShowsImages(f) },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				TestID: "diff-file-notice",
@@ -180,20 +180,17 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hook
 				Children: []core.Node{
 					theme.Icon(lucide.FileText, 14, colors.Muted),
 					theme.Textf(func() string {
-						if f := file(); f != nil {
-							return DiffWithheldReason(cx, *f)
-						}
-						return ""
+						return DiffWithheldReason(cx, file())
 					}, 12.5, ui.Regular, colors.Muted),
 					core.Show{
-						When: func() bool { f := file(); return f != nil && f.Deferred && !f.Binary },
+						When: func() bool { f := file(); return f.Deferred && !f.Binary },
 						Then: func(cx *core.Scope) core.Node {
 							var testID string
 							var testIDFunc func() string
 							if recycled {
 								testIDFunc = func() string {
-									if f := file(); f != nil {
-										return "diff-file-load-" + f.Path
+									if p := file().Path; p != "" {
+										return "diff-file-load-" + p
 									}
 									return ""
 								}
@@ -206,8 +203,8 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hook
 								TextFunc:   func() string { return locales.DiffLoadDiff(cx) },
 								Variant:    ui.ButtonOutline,
 								Size:       ui.SizeSmall,
-								Busy:       func() bool { return hooks.Loading(*file()) },
-								OnPress:    func() { hooks.Load(*file()) },
+								Busy:       func() bool { return hooks.Loading(file()) },
+								OnPress:    func() { hooks.Load(file()) },
 							}
 						},
 					},

@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -20,5 +21,70 @@ func TestAnIndexTellsANewListFromAFreedOne(t *testing.T) {
 			t.Fatalf("workspace %s of list %d is at %d, want 0", id, i, got)
 		}
 		runtime.GC()
+	}
+}
+
+func TestSelectedSessionAndWorkspaceMemoIsolation(t *testing.T) {
+	root := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	t.Cleanup(root.Dispose)
+
+	app := NewAppState(root, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+	app.Workspaces.Set([]protocol.Workspace{
+		{ID: "ws-1", Title: "One", Cwd: "/one"},
+		{ID: "ws-2", Title: "Two", Cwd: "/two"},
+	})
+	app.Sessions.Set([]protocol.SessionSnapshot{
+		{ID: "s-1", WorkspaceID: "ws-1", Title: "S1", Status: protocol.SessionStatusIdle},
+		{ID: "s-2", WorkspaceID: "ws-2", Title: "S2", Status: protocol.SessionStatusIdle},
+		{ID: "s-3", WorkspaceID: "ws-1", Title: "S3", Status: protocol.SessionStatusRunning},
+	})
+	app.SelectedWorkspaceID.Set("ws-1")
+	app.SelectedSessionID.Set("s-1")
+
+	var wsRuns, sesRuns int
+	root.Effect(func() {
+		_ = app.SelectedWorkspace()
+		wsRuns++
+	})
+	root.Effect(func() {
+		_ = app.SelectedSession()
+		sesRuns++
+	})
+	if wsRuns != 1 || sesRuns != 1 {
+		t.Fatalf("initial runs = (%d, %d), want (1, 1)", wsRuns, sesRuns)
+	}
+
+	// Updating an unrelated session in-place via upsertSession must not notify SelectedSession or SelectedWorkspace observers.
+	app.upsertSession(protocol.SessionSnapshot{
+		ID:          "s-2",
+		WorkspaceID: "ws-2",
+		Title:       "S2 updated",
+		Status:      protocol.SessionStatusRunning,
+	})
+	if wsRuns != 1 || sesRuns != 1 {
+		t.Fatalf("unrelated upsert woke observers: (%d, %d), want (1, 1)", wsRuns, sesRuns)
+	}
+
+	// Updating the selected session in-place via upsertSession MUST notify SelectedSession observers.
+	app.upsertSession(protocol.SessionSnapshot{
+		ID:          "s-1",
+		WorkspaceID: "ws-1",
+		Title:       "S1 updated",
+		Status:      protocol.SessionStatusRunning,
+	})
+	if sesRuns != 2 {
+		t.Fatalf("selected session upsert runs = %d, want 2", sesRuns)
+	}
+	if got := app.SelectedSession(); got == nil || got.Title != "S1 updated" || got.Status != protocol.SessionStatusRunning {
+		t.Fatalf("SelectedSession() = %+v, want updated S1", got)
+	}
+
+	// Verify ForEachWorkspaceSession visits only workspace ws-1's sessions in order.
+	var gotIDs []string
+	app.ForEachWorkspaceSession("ws-1", func(a *protocol.SessionSnapshot) {
+		gotIDs = append(gotIDs, a.ID)
+	})
+	if len(gotIDs) != 2 || gotIDs[0] != "s-1" || gotIDs[1] != "s-3" {
+		t.Fatalf("ForEachWorkspaceSession(ws-1) = %v, want [s-1 s-3]", gotIDs)
 	}
 }

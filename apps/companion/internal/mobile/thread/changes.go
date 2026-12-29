@@ -37,6 +37,8 @@ type phoneChanges struct {
 	ship   *phoneShip
 	loads  *workspace.GeneratedLoads
 	files  *core.Memo[[]protocol.CheckoutDiffFile]
+	// fileIdx indexes files by entry and path for O(1) lookups across large diffs.
+	fileIdx *core.Memo[phoneFileIndex]
 	// file is the one on screen, without a path when there is none.
 	file *core.Memo[protocol.CheckoutDiffFile]
 	// place is where the comment being written stands, and focusing asks its field to take the keyboard.
@@ -64,6 +66,22 @@ type phoneChanges struct {
 type diffEntry struct {
 	path   string
 	staged bool
+}
+
+type phoneFileIndex struct {
+	byEntry map[diffEntry]int
+	byPath  map[string]int
+	rev     uint64
+}
+
+func (ix phoneFileIndex) find(e diffEntry) int {
+	if i, ok := ix.byEntry[e]; ok {
+		return i
+	}
+	if i, ok := ix.byPath[e.path]; ok {
+		return i
+	}
+	return -1
 }
 
 func entryOf(f protocol.CheckoutDiffFile) diffEntry { return diffEntry{f.Path, f.Staged} }
@@ -101,13 +119,76 @@ func newPhoneChanges(cx *core.Scope, app *state.AppState) *phoneChanges {
 		chosen: core.NewSignal(cx, ""), reply: core.NewSignal(cx, ""), about: core.NewSignal(cx, diffEntry{}), picked: core.NewSignal(cx, diffEntry{}), discarding: sheet(), posting: sheet(), gitOp: workspace.DiffGitOp(app), view: &basediff.Ref{},
 	}
 	c.files = workspace.VisibleDiffFiles(cx, app, c.loads)
+	{
+		var (
+			prevStamps []diffEntry
+			ix         phoneFileIndex
+			hasPrev    bool
+		)
+		c.fileIdx = core.NewMemoFunc(cx, func() phoneFileIndex {
+			files := c.files.Get()
+			if len(files) == 0 {
+				if hasPrev && len(prevStamps) == 0 {
+					return ix
+				}
+				prevStamps = prevStamps[:0]
+				if ix.byEntry != nil {
+					clear(ix.byEntry)
+				}
+				if ix.byPath != nil {
+					clear(ix.byPath)
+				}
+				ix.rev++
+				hasPrev = true
+				return ix
+			}
+			if hasPrev && len(files) == len(prevStamps) {
+				same := true
+				for i := range files {
+					if files[i].Path != prevStamps[i].path || files[i].Staged != prevStamps[i].staged {
+						same = false
+						break
+					}
+				}
+				if same {
+					return ix
+				}
+			}
+			if cap(prevStamps) < len(files) {
+				prevStamps = make([]diffEntry, len(files))
+			} else {
+				prevStamps = prevStamps[:len(files)]
+			}
+			if ix.byEntry == nil {
+				ix.byEntry = make(map[diffEntry]int, len(files))
+				ix.byPath = make(map[string]int, len(files))
+			} else {
+				clear(ix.byEntry)
+				clear(ix.byPath)
+			}
+			for i := range files {
+				f := &files[i]
+				e := diffEntry{f.Path, f.Staged}
+				prevStamps[i] = e
+				if _, ok := ix.byEntry[e]; !ok {
+					ix.byEntry[e] = i
+				}
+				if _, ok := ix.byPath[f.Path]; !ok {
+					ix.byPath[f.Path] = i
+				}
+			}
+			ix.rev++
+			hasPrev = true
+			return ix
+		}, func(a, b phoneFileIndex) bool { return a.rev == b.rev })
+	}
 	c.file = core.NewMemo(cx, func() protocol.CheckoutDiffFile {
-		files, at := c.files.Get(), app.SelectedDiffPath.Get()
+		files, ix, at := c.files.Get(), c.fileIdx.Get(), app.SelectedDiffPath.Get()
 		if e := c.picked.Get(); e.path == at {
-			if i := findEntry(files, e); i >= 0 {
+			if i := ix.find(e); i >= 0 && i < len(files) {
 				return files[i]
 			}
-		} else if i := slices.IndexFunc(files, func(f protocol.CheckoutDiffFile) bool { return f.Path == at }); i >= 0 {
+		} else if i, ok := ix.byPath[at]; ok && i < len(files) {
 			return files[i]
 		}
 		if len(files) > 0 {
@@ -188,8 +269,8 @@ func newPhoneChanges(cx *core.Scope, app *state.AppState) *phoneChanges {
 
 // asked is the file the menu is about, without a path once it has left the diff (tracked).
 func (c *phoneChanges) asked() protocol.CheckoutDiffFile {
-	files := c.files.Get()
-	if i := findEntry(files, c.about.Get()); i >= 0 {
+	files, ix := c.files.Get(), c.fileIdx.Get()
+	if i := ix.find(c.about.Get()); i >= 0 && i < len(files) {
 		return files[i]
 	}
 	return protocol.CheckoutDiffFile{}
@@ -246,8 +327,8 @@ func (c *phoneChanges) start(side protocol.ReviewNoteSide, line int) {
 
 // step shows the next file, or the one before.
 func (c *phoneChanges) step(by int) {
-	files := c.files.GetUntracked()
-	if at := findEntry(files, entryOf(c.file.GetUntracked())) + by; at >= 0 && at < len(files) {
+	files, ix := c.files.GetUntracked(), c.fileIdx.GetUntracked()
+	if at := ix.find(entryOf(c.file.GetUntracked())) + by; at >= 0 && at < len(files) {
 		c.pick(files[at])
 	}
 }
@@ -319,10 +400,8 @@ func (c *phoneChanges) render(cx *core.Scope) core.Node {
 			return core.View{Style: phone.Fill, Children: []core.Node{
 				c.strip(cx),
 				c.shared(cx),
-				// The file on screen starts at its first line, whatever was read before it.
-				core.Each(func() []protocol.CheckoutDiffFile { return []protocol.CheckoutDiffFile{c.file.Get()} }, entryOf, func(cx *core.Scope, f func() protocol.CheckoutDiffFile, _ func() int) core.Node {
-					return c.diff(cx, f)
-				}),
+				// Keep one mounted diff view and reset its scroll position when switching files instead of tearing down and rebuilding the subtree.
+				c.diff(cx, c.file.Get),
 			}}
 		}},
 		c.dock(cx),
@@ -363,7 +442,7 @@ func (c *phoneChanges) strip(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		at := entryOf(c.file.Get())
 		cx.Post(func() {
-			if i := findEntry(c.files.GetUntracked(), at); i >= 0 {
+			if i := c.fileIdx.GetUntracked().find(at); i >= 0 {
 				tabs.ScrollToIndexAt(i, .5, 0, true)
 			}
 		})
@@ -388,7 +467,7 @@ func (c *phoneChanges) strip(cx *core.Scope) core.Node {
 				Label:      func() string { return c.label(cx, f()) },
 				On:         func() bool { return isCurrent(entryOf(f())) },
 				OnPress:    func() { c.pick(core.Untracked(cx, f)) },
-				Lead:       core.Show{When: func() bool { return app.DiffReview.Viewed(app.CheckoutID(), f()) }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 14, colors.Muted) }},
+				Lead:       core.Show{When: func() bool { return app.DiffReview.HasViewed() && app.DiffReview.Viewed(app.CheckoutID(), f()) }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 14, colors.Muted) }},
 				Trail:      reviewui.PhoneCounts(cx, "", phone.TypeMonoName, func() int { return f().Additions }, func() int { return f().Deletions }),
 			}
 		},
@@ -486,7 +565,17 @@ func diffStyles(cx *core.Scope) func() basediff.Styles {
 // diff is one file: its lines wrap, unchanged ones fold, and a tap on a line's number writes a comment under it. Moving the page sideways changes the file.
 func (c *phoneChanges) diff(cx *core.Scope, file func() protocol.CheckoutDiffFile) core.Node {
 	app := c.app
-	at := func() string { return file().Path }
+	imgScroll := &core.Ref{}
+	entry := core.NewMemo(cx, func() diffEntry { return entryOf(file()) })
+	cx.Effect(func() {
+		entry.Get()
+		cx.Untrack(func() {
+			c.view.SetScrollOffset(0)
+			c.view.SetSidewaysOffset(0)
+			imgScroll.ScrollTo(core.Point{}, false)
+		})
+	})
+	at := core.NewMemo(cx, func() string { return file().Path }).Get
 	lang := core.NewMemo(cx, func() string { return workspace.DiffLanguageForPath(at()) }).Get
 	notes := workspace.ReviewNoteAnnotations(app, at)
 	view := basediff.DiffView{
@@ -534,7 +623,7 @@ func (c *phoneChanges) diff(cx *core.Scope, file func() protocol.CheckoutDiffFil
 		core.Show{When: func() bool { return workspace.DiffWithheld(file()) }, Then: func(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return workspace.DiffShowsImages(file()) }, Then: func(cx *core.Scope) core.Node {
 				// Swiping sideways goes to another file, so the divider moves up and down.
-				return core.Scroll{Style: phone.Fill, Children: []core.Node{workspace.DiffImages(cx, app, file, true)}}
+				return core.Scroll{Ref: imgScroll, Style: phone.Fill, Children: []core.Node{workspace.DiffImages(cx, app, file, true)}}
 			}, Else: func(cx *core.Scope) core.Node { return c.withheld(cx, file) }}
 		}, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return workspace.DiffShowsPatch(app, file()) }, Then: func(*core.Scope) core.Node { return patch }, Else: func(*core.Scope) core.Node { return plain }}

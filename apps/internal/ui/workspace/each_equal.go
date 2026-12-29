@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"bytes"
-	"maps"
 	"reflect"
 	"slices"
 	"time"
@@ -223,68 +222,7 @@ func equalMoveProposalPtr(a, b *protocol.SessionMoveProposal) bool {
 }
 
 func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
-	return a.ID == b.ID &&
-		a.WorkspaceID == b.WorkspaceID &&
-		a.ProjectID == b.ProjectID &&
-		a.Cwd == b.Cwd &&
-		a.Title == b.Title &&
-		a.TitleSource == b.TitleSource &&
-		a.Provider == b.Provider &&
-		a.Model == b.Model &&
-		a.Mode == b.Mode &&
-		a.ThinkingOption == b.ThinkingOption &&
-		a.Status == b.Status &&
-		a.ActiveTurnID == b.ActiveTurnID &&
-		a.ParentSessionID == b.ParentSessionID &&
-		a.Archived == b.Archived &&
-		a.AttentionRequired == b.AttentionRequired &&
-		a.AttentionReason == b.AttentionReason &&
-		equalTimePtr(a.AttentionTimestamp, b.AttentionTimestamp) &&
-		a.LastError == b.LastError &&
-		equalPersistencePtr(a.Persistence, b.Persistence) &&
-		reviewdata.EqualPtr(a.Usage, b.Usage) &&
-		slices.Equal(a.Metrics, b.Metrics) &&
-		slices.EqualFunc(a.PendingPermissions, b.PendingPermissions, EqualPermissionRequest) &&
-		slices.EqualFunc(a.PendingQuestions, b.PendingQuestions, EqualQuestionRequest) &&
-		slices.EqualFunc(a.QueuedMessages, b.QueuedMessages, EqualQueuedMessage) &&
-		slices.EqualFunc(a.LaterMessages, b.LaterMessages, EqualLaterMessage) &&
-		maps.Equal(a.Labels, b.Labels) &&
-		reviewdata.EqualAnyMap(a.ProviderOptions, b.ProviderOptions) &&
-		a.Epoch == b.Epoch &&
-		a.LastSequence == b.LastSequence &&
-		a.Sequence == b.Sequence &&
-		reviewdata.EqualTime(a.CreatedAt, b.CreatedAt) &&
-		reviewdata.EqualTime(a.UpdatedAt, b.UpdatedAt) &&
-		equalTimePtr(a.TurnStartedAt, b.TurnStartedAt) &&
-		a.Activity == b.Activity &&
-		slices.EqualFunc(a.BackgroundWork, b.BackgroundWork, EqualBackgroundWorkItem) &&
-		slices.EqualFunc(a.ProviderSubagents, b.ProviderSubagents, EqualProviderSubagent) &&
-		equalWaitingOnPtr(a.WaitingOn, b.WaitingOn) &&
-		equalUsageLimitPtr(a.UsageLimit, b.UsageLimit) &&
-		equalSessionGoalPtr(a.Goal, b.Goal) &&
-		equalSessionLimitsPtr(a.Limits, b.Limits) &&
-		a.LastUserText == b.LastUserText &&
-		a.LastAssistantText == b.LastAssistantText &&
-		reviewdata.EqualPtr(a.Recap, b.Recap) &&
-		a.SideChatOf == b.SideChatOf &&
-		a.ReadOnly == b.ReadOnly &&
-		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
-		slices.Equal(a.RuleProposals, b.RuleProposals) &&
-		reviewdata.EqualPtr(a.SkillProposal, b.SkillProposal) &&
-		reviewdata.EqualPtr(a.AutoCompact, b.AutoCompact) &&
-		slices.Equal(a.PermissionRules, b.PermissionRules) &&
-		a.CompactionCount == b.CompactionCount &&
-		a.Muted == b.Muted &&
-		equalTimePtr(a.MutedUntil, b.MutedUntil) &&
-		a.ProfileID == b.ProfileID &&
-		a.ProfileName == b.ProfileName &&
-		slices.Equal(a.Rules, b.Rules) &&
-		reflect.DeepEqual(a.Progress, b.Progress) &&
-		slices.Equal(a.FilesBeforeRewind, b.FilesBeforeRewind) &&
-		a.WorkFolder == b.WorkFolder &&
-		a.Work.Equal(b.Work) &&
-		reflect.DeepEqual(a.Finish, b.Finish) &&
-		reviewdata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
+	return state.EqualSessionSnapshot(a, b)
 }
 
 func EqualOpenFileTab(a, b state.OpenFileTab) bool {

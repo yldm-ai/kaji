@@ -743,8 +743,10 @@ type AppState struct {
 	wsIdx             idIndex
 	badgeWS           badgeWSIndex
 	lastSessionUpsert sessionUpsertDelta
-	wsSessionSummary  *core.Memo[*wsSessionSummaryIndex]
+	wsSessionSummary  *core.Memo[wsSessionSummaryRef]
 	sessionTree       *core.Memo[*sessionTreeIndex]
+	selectedWorkspace *core.Memo[*protocol.Workspace]
+	selectedSession   *core.Memo[*protocol.SessionSnapshot]
 	hostNameIndex     *core.Memo[map[string]hostNameEntry]
 	remoteHostsMemo   *core.Memo[remoteHostsSnapshot]
 	projectNames      *core.Memo[map[string]string]
@@ -1010,9 +1012,85 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.rememberNav(cx)
 	s.rememberNavBeforeSettings(cx)
 
-	s.wsSessionSummary = core.NewMemoFunc(cx, func() *wsSessionSummaryIndex {
-		return buildWSAgentSummaryIndex(s.Sessions.Get())
-	}, nil)
+	{
+		var (
+			summary          wsSessionSummaryIndex
+			summaryPtr       *protocol.SessionSnapshot
+			summaryLen       int
+			summaryUpsertSeq uint64
+			summaryRev       uint64
+			summaryBuilt     bool
+		)
+		s.wsSessionSummary = core.NewMemoFunc(cx, func() wsSessionSummaryRef {
+			sessions := s.Sessions.Get()
+			sPtr := sliceHead(sessions)
+			delta := &s.lastSessionUpsert
+			if summaryBuilt &&
+				delta.seq == summaryUpsertSeq+1 &&
+				sPtr == summaryPtr && len(sessions) == summaryLen &&
+				sPtr == delta.listPtr && len(sessions) == delta.listLen &&
+				delta.summaryUnchanged {
+				summaryUpsertSeq = delta.seq
+				summary.sessions = sessions
+				return wsSessionSummaryRef{idx: &summary, rev: summaryRev}
+			}
+			summary.reset(sessions)
+			summaryPtr = sPtr
+			summaryLen = len(sessions)
+			summaryUpsertSeq = delta.seq
+			summaryRev++
+			summaryBuilt = true
+			return wsSessionSummaryRef{idx: &summary, rev: summaryRev}
+		}, func(a, b wsSessionSummaryRef) bool { return a.rev == b.rev })
+	}
+	{
+		var (
+			slots [2]protocol.Workspace
+			cur   *protocol.Workspace
+			slot  int
+		)
+		s.selectedWorkspace = core.NewMemoFunc(cx, func() *protocol.Workspace {
+			ws := s.selectedWorkspaceRef()
+			if ws == nil {
+				cur = nil
+				return nil
+			}
+			if cur != nil && EqualWorkspace(*cur, *ws) {
+				return cur
+			}
+			slot ^= 1
+			slots[slot] = *ws
+			cur = &slots[slot]
+			return cur
+		}, EqualWorkspacePtr)
+	}
+	{
+		var (
+			slots [2]protocol.SessionSnapshot
+			cur   *protocol.SessionSnapshot
+			slot  int
+		)
+		s.selectedSession = core.NewMemoFunc(cx, func() *protocol.SessionSnapshot {
+			id := s.SelectedSessionID.Get()
+			if id == "" {
+				cur = nil
+				return nil
+			}
+			list := s.Sessions.Get()
+			idx := s.sessionIdx.findSession(list, id)
+			if idx < 0 {
+				cur = nil
+				return nil
+			}
+			if cur != nil && EqualSessionSnapshot(*cur, list[idx]) {
+				return cur
+			}
+			slot ^= 1
+			slots[slot] = list[idx]
+			cur = &slots[slot]
+			return cur
+		}, EqualSessionSnapshotPtr)
+	}
 	{
 		var (
 			tree          sessionTreeIndex
@@ -2049,6 +2127,9 @@ func (s *AppState) selectedWorkspaceRef() *protocol.Workspace {
 
 // SelectedWorkspace returns the currently selected workspace (tracked).
 func (s *AppState) SelectedWorkspace() *protocol.Workspace {
+	if s.selectedWorkspace != nil {
+		return s.selectedWorkspace.Get()
+	}
 	if ws := s.selectedWorkspaceRef(); ws != nil {
 		cp := *ws
 		return &cp
@@ -2058,6 +2139,9 @@ func (s *AppState) SelectedWorkspace() *protocol.Workspace {
 
 // SelectedSession returns the currently selected session (tracked).
 func (s *AppState) SelectedSession() *protocol.SessionSnapshot {
+	if s.selectedSession != nil {
+		return s.selectedSession.Get()
+	}
 	id := s.SelectedSessionID.Get()
 	if id == "" {
 		return nil
@@ -2068,6 +2152,30 @@ func (s *AppState) SelectedSession() *protocol.SessionSnapshot {
 		return &cp
 	}
 	return nil
+}
+
+// ForEachWorkspaceSession visits every session in workspaceID in slice order via the indexed session tree (tracked).
+func (s *AppState) ForEachWorkspaceSession(workspaceID string, fn func(*protocol.SessionSnapshot)) {
+	if workspaceID == "" {
+		return
+	}
+	if s.sessionTree != nil {
+		ix := s.sessionTree.Get()
+		sp, ok := ix.wsSpan[workspaceID]
+		if !ok {
+			return
+		}
+		for idx := sp.head; idx >= 0; idx = ix.wsNext[idx] {
+			fn(&ix.sessions[idx])
+		}
+		return
+	}
+	sessions := s.Sessions.Get()
+	for i := range sessions {
+		if sessions[i].WorkspaceID == workspaceID {
+			fn(&sessions[i])
+		}
+	}
 }
 
 // SelectedSessionArchived reports whether the session on screen is archived (tracked). Its workspace's own notice says it for a session archived along with that.
@@ -2195,7 +2303,7 @@ func (s *AppState) SelectWorkspace(wsID string) {
 		if preferred := s.Shell.preferredSession(wsID); preferred != "" {
 			foundSession = preferred
 		} else if s.wsSessionSummary != nil {
-			idx := core.Untracked(s.Scope, s.wsSessionSummary.Get)
+			idx := core.Untracked(s.Scope, s.wsSessionSummary.Get).idx
 			if st, ok := idx.byWS[wsID]; ok && st.firstLiveIdx >= 0 && st.firstLiveIdx < len(idx.sessions) {
 				foundSession = idx.sessions[st.firstLiveIdx].ID
 			}
@@ -4002,24 +4110,37 @@ func (s *AppState) upsertSession(a protocol.SessionSnapshot) {
 			prevWorking == newWorking &&
 			EqualTime(prev.CreatedAt, a.CreatedAt) &&
 			EqualTimePtr(prev.TurnStartedAt, a.TurnStartedAt)
+		prevRunning := prev.Status == protocol.SessionStatusRunning || prev.Status == protocol.SessionStatusInitializing
+		newRunning := a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing
+		prevCompleted := !prevRunning && prev.LastSequence > 0 && prev.Status == protocol.SessionStatusIdle
+		newCompleted := !newRunning && a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle
+		summaryUnchanged := prevWSID == a.WorkspaceID &&
+			prevParentID == a.ParentSessionID &&
+			prev.Archived == a.Archived &&
+			prevRunning == newRunning &&
+			prevCompleted == newCompleted &&
+			sessionBucketPtr(prev) == sessionBucketPtr(&a) &&
+			sessionAttentionPtr(prev) == sessionAttentionPtr(&a) &&
+			sessionNeedsInputPtr(prev) == sessionNeedsInputPtr(&a)
 		list[idx] = a
 		s.lastSessionUpsert = sessionUpsertDelta{
-			seq:            s.lastSessionUpsert.seq + 1,
-			listPtr:        sliceHead(list),
-			listLen:        len(list),
-			idx:            idx,
-			id:             a.ID,
-			prevWSID:       prevWSID,
-			newWSID:        a.WorkspaceID,
-			prevParentID:   prevParentID,
-			newParentID:    a.ParentSessionID,
-			prevSideChatOf: prevSideChatOf,
-			newSideChatOf:  a.SideChatOf,
-			prevBadge:      prevBadge,
-			newBadge:       newBadge,
-			prevRetireKind: prevRetire,
-			newRetireKind:  newRetire,
-			workUnchanged:  workUnchanged,
+			seq:              s.lastSessionUpsert.seq + 1,
+			listPtr:          sliceHead(list),
+			listLen:          len(list),
+			idx:              idx,
+			id:               a.ID,
+			prevWSID:         prevWSID,
+			newWSID:          a.WorkspaceID,
+			prevParentID:     prevParentID,
+			newParentID:      a.ParentSessionID,
+			prevSideChatOf:   prevSideChatOf,
+			newSideChatOf:    a.SideChatOf,
+			prevBadge:        prevBadge,
+			newBadge:         newBadge,
+			prevRetireKind:   prevRetire,
+			newRetireKind:    newRetire,
+			workUnchanged:    workUnchanged,
+			summaryUnchanged: summaryUnchanged,
 		}
 		s.Sessions.Set(list)
 		return
