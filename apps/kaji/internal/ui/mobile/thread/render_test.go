@@ -257,3 +257,17 @@ func TestPhoneThreadOpensChangesWithoutLines(t *testing.T) {
 		t.Errorf("the button opened %q", pane)
 	}
 }
+
+func TestPhoneComposerShowsOnlyDistinctFileDetails(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, loginTurn(), PhoneView)
+	s.Post(func() {
+		s.state.WorkspaceFiles.Set([]protocol.FileEntry{{Name: "books.csv", Path: "books.csv"}, {Name: "books.csv", Path: "archive/books.csv"}})
+	})
+	s.Settle()
+	s.Type("id:session-composer-input", "@books")
+	const list = "id:session-composer-suggestions >> "
+	s.WaitFor(list+"text:archive/books.csv", 3*time.Second)
+	if got := len(s.Query(list + `text:"books.csv"`)); got != 2 {
+		t.Fatalf("two files should show two names, got %d", got)
+	}
+}

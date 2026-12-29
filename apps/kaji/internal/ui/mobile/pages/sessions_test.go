@@ -259,3 +259,31 @@ func TestSessionsPageHoldsStillUnderAFinger(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceHistoryKeepsTheWayBackFromAnEmptyFilter(t *testing.T) {
+	own, _ := sessionsSample()
+	app, s := startSessionList(t, "a", own[:1], nil)
+	if app.Exists("id:sessions-chips") {
+		t.Fatal("one state cannot narrow the list")
+	}
+	own[1].WorkspaceID = "a"
+	app.Post(func() { s.Sessions.Set(own[:2]) })
+	app.Settle()
+	if app.Exists("id:sessions-chips-active") || app.Exists("id:sessions-chips-archived") {
+		t.Fatal("history offered an identical or empty filter")
+	}
+	app.Press("id:sessions-chips-needs-input")
+	app.Settle()
+	app.Post(func() { s.Sessions.Set(own[:1]) })
+	app.Settle()
+	app.Find("id:sessions-nothing")
+	if app.Exists("id:sessions-start") {
+		t.Fatal("an empty filter is not an empty workspace")
+	}
+	app.Press("id:sessions-chips-all")
+	app.Settle()
+	app.Find("id:sessions-row-session-a")
+	if app.Exists("id:sessions-chips") {
+		t.Fatal("obsolete filters stayed after returning to all")
+	}
+}
