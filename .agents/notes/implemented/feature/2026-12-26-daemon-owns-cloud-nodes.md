@@ -31,7 +31,7 @@ A daemon creates virtual machines at AWS, Google Cloud, Azure, Alibaba Cloud, Te
 
 ### Idle
 
-The manager asks a ready node every minute with `cloud.activity.get.request`. The node reports what runs or is scheduled, how long ago a session last changed, and unsaved work: changed files, commits on no remote and stashes in every project, workspace and worktree. Either one keeps the node. The home folder and the folders of tools below it, such as `.claude` and `.config`, are no project even when a session ran there: only the repositories in the home folder count. A node that does not answer is not idle, and after a gap of three minutes its idle time starts over.
+The manager asks a ready node every minute with `cloud.activity.get.request`. The node reports what runs or is scheduled, how long ago a session last changed, and unsaved work: changed files, commits on no remote and stashes in every project, workspace and worktree. Work keeps the node. Unsaved work keeps it until [the owner has copied that](../bug-fix/2026-12-29-unsaved-work-does-not-keep-a-cloud-node.md). The home folder and the folders of tools below it, such as `.claude` and `.config`, are no project even when a session ran there: only the repositories in the home folder count. A node that does not answer is not idle, and after a gap of three minutes its idle time starts over.
 
 Before a destruction the manager holds new work with the request that also prepares a daemon restart, and asks once more, so a session that starts in between is not lost. `destroy` runs the same check unless it is forced.
 
@@ -64,7 +64,7 @@ Before a destruction the manager holds new work with the request that also prepa
 - **Idle nodes are destroyed only while the daemon that created them runs.** One on a laptop that sleeps leaves them running, and an unreachable node is kept too. This becomes worth a second guard, such as an expiry at the provider, if nodes are found running for days.
 - The sessions of a node are destroyed with it. Their pushed branches remain.
 - A fresh node has no project, so placement gives it nothing until `--repo` provides one. `kaji project sync` brings the repository of a project of this daemon to a node that is up.
-- An open terminal, an active schedule or a forgotten uncommitted file keeps a node and its cost. `kaji cloud list` names the reason.
+- An open terminal or an active schedule keeps a node and its cost. `kaji cloud list` names the reason.
 - A setup script can run twice, when the daemon stops between its end and the saved record.
 - SSH of a node is open to every address, by key only, since a daemon's own address changes.
 - Known prices are list prices of the machine. Disk, address and traffic can come on top.
