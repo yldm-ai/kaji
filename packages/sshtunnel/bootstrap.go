@@ -6,6 +6,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -360,13 +362,15 @@ const (
 	probeSHA     = "__KAJI_PROBE_SHA256__"
 	probeStatus  = "__KAJI_PROBE_STATUS__"
 	probeBusy    = "__KAJI_PROBE_BUSY__"
+	probeListen  = "__KAJI_PROBE_LISTEN__"
 	probeHome    = "__KAJI_PROBE_HOME__"
 	probeCommand = "__KAJI_PROBE_COMMAND__"
 	probeEnd     = "__KAJI_PROBE_END__"
 )
 
 // probeScript reports the platform, the installed kaji and its daemon without changing anything; it runs in `sh -s` so the login shell's syntax does not matter.
-const probeScript = `bin="$HOME/.kaji/bin/kaji"
+const probeScript = `unset KAJI_HOST
+bin="$HOME/.kaji/bin/kaji"
 echo ` + probeUname + `
 uname -sm
 echo ` + probeVersion + `
@@ -384,6 +388,9 @@ echo
 echo ` + probeBusy + `
 [ -x "$bin" ] && "$bin" daemon busy --json 2>/dev/null
 echo
+echo ` + probeListen + `
+[ -x "$bin" ] && "$bin" daemon config get listen_addr --json 2>/dev/null
+echo
 echo ` + probeEnd + `
 `
 
@@ -399,11 +406,14 @@ type ProbeResult struct {
 	// Command is the path of that kaji. Probe leaves it empty.
 	Command string `json:"command,omitempty"`
 	// Daemon state from `kaji daemon status --json` on the host.
-	DaemonRunning   bool   `json:"daemonRunning"`
-	DaemonHealthy   bool   `json:"daemonHealthy"`
-	ServiceManaged  bool   `json:"serviceManaged"`
-	DesktopManaged  bool   `json:"desktopManaged"`
-	DaemonVersion   string `json:"daemonVersion,omitempty"`
+	DaemonRunning  bool   `json:"daemonRunning"`
+	DaemonHealthy  bool   `json:"daemonHealthy"`
+	ServiceManaged bool   `json:"serviceManaged"`
+	DesktopManaged bool   `json:"desktopManaged"`
+	DaemonVersion  string `json:"daemonVersion,omitempty"`
+	// ListenAddr is where the running daemon listens, and ConfigListen the listen_addr of the host's config.yaml. Both are empty when the host did not say.
+	ListenAddr      string `json:"listenAddr,omitempty"`
+	ConfigListen    string `json:"configListen,omitempty"`
 	RunningSessions int    `json:"runningSessions"`
 	Terminals       int    `json:"terminals"`
 	// Busy is the daemon's own report of the work a restart would cut short, from `kaji daemon busy --json`; nil when it gave none.
@@ -438,6 +448,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		secSHA
 		secStatus
 		secBusy
+		secListen
 		secHome
 		secCommand
 	)
@@ -457,6 +468,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		statBuf    strings.Builder
 		busySingle string
 		busyBuf    strings.Builder
+		listen     string
 	)
 	appendSection := func(single *string, buf *strings.Builder, line string) {
 		if buf.Len() > 0 {
@@ -508,6 +520,9 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 			case probeBusy:
 				cur = secBusy
 				continue
+			case probeListen:
+				cur = secListen
+				continue
 			case probeHome:
 				cur = secHome
 				continue
@@ -540,6 +555,8 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 			appendSection(&statSingle, &statBuf, line)
 		case secBusy:
 			appendSection(&busySingle, &busyBuf, line)
+		case secListen:
+			listen += line
 		case secHome:
 			if !hasHome {
 				homeLine = line
@@ -588,6 +605,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 			} `json:"process"`
 			RPC struct {
 				Version         string `json:"version"`
+				ListenAddr      string `json:"listenAddr"`
 				RunningSessions int    `json:"runningSessions"`
 				Terminals       int    `json:"terminals"`
 			} `json:"rpc"`
@@ -598,6 +616,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 			r.ServiceManaged = status.Process.ServiceManaged
 			r.DesktopManaged = status.Process.DesktopManaged
 			r.DaemonVersion = status.RPC.Version
+			r.ListenAddr = status.RPC.ListenAddr
 			r.RunningSessions = status.RPC.RunningSessions
 			r.Terminals = status.RPC.Terminals
 		}
@@ -606,6 +625,15 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		var busy BusyReport
 		if unmarshalSectionJSON(&jsonBuf, b, &busy) == nil {
 			r.Busy = &busy
+		}
+	}
+	if listen != "" {
+		var setting struct {
+			Set   bool   `json:"set"`
+			Value string `json:"value"`
+		}
+		if unmarshalSectionJSON(&jsonBuf, listen, &setting) == nil && setting.Set {
+			r.ConfigListen = setting.Value
 		}
 	}
 	if cap(jsonBuf) <= 16*1024 {
@@ -722,6 +750,44 @@ type InstallPlan struct {
 	UpToDate bool
 	// Service runs the daemon as a user service: when asked, or when the host already does, since setup never takes a service away.
 	Service bool
+	// Listen is the address the daemon is started with, "" for the one in the host's config.yaml.
+	Listen string
+	// OutOfReach is the address the daemon listened on before when the tunnel does not end there.
+	OutOfReach string
+}
+
+// planListen decides where the daemon listens. Setup never widens who can reach it: it keeps the address of the daemon that runs, or for one that is stopped that of config.yaml, and otherwise takes the loopback address where the tunnel ends. An address that config.yaml has as well is left to it, so that a later change there still counts.
+func planListen(probe ProbeResult, daemonPort int) (listen, outOfReach string) {
+	loopback := net.JoinHostPort("127.0.0.1", strconv.Itoa(daemonPort))
+	before := probe.ListenAddr
+	if !probe.DaemonRunning {
+		before = probe.ConfigListen
+	}
+	if before == "" {
+		return loopback, ""
+	}
+	addr := bindAddr(before)
+	if addr != loopback && addr != net.JoinHostPort("", strconv.Itoa(daemonPort)) {
+		return loopback, before
+	}
+	if addr == bindAddr(probe.ConfigListen) {
+		return "", ""
+	}
+	return before, ""
+}
+
+// bindAddr writes a listen address in one way: without a host for every address of the computer, as Go listens on both IP versions for each of them, and with 127.0.0.1 for localhost.
+func bindAddr(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+		host = ""
+	} else if strings.EqualFold(host, "localhost") {
+		host = "127.0.0.1"
+	}
+	return net.JoinHostPort(host, port)
 }
 
 // PlanInstall decides how to bring a probed host to opts.Version, in the reviewer-ordered sources: the local binary when the platform matches, then the configured URL templates, then the official release, else a typed no_binary_for_platform error.
@@ -738,17 +804,22 @@ func PlanInstall(probe ProbeResult, opts BootstrapOptions) (InstallPlan, error) 
 		// Same version string, different build (development binaries): replace it like an update.
 		sameBinary = false
 	}
+	listen, outOfReach := planListen(probe, cmp.Or(opts.Target.DaemonPort, DefaultDaemonPort))
+	if opts.UpdateFrom != "" && outOfReach != "" {
+		// Something else on the host leads the tunnel to the daemon, and would be in the way of one on loopback.
+		return InstallPlan{}, &BootstrapError{Code: ErrNotManaged, Detail: "it listens on " + outOfReach}
+	}
 	service := opts.Service || probe.ServiceManaged
 	running := probe.DaemonRunning && probe.DaemonHealthy
 	if sameBinary && running && probe.DaemonVersion == opts.Version && probe.ServiceManaged == service {
-		return InstallPlan{Source: SourceNone, UpToDate: true, Service: service}, nil
+		return InstallPlan{Source: SourceNone, UpToDate: true, Service: service, OutOfReach: outOfReach}, nil
 	}
 	outdated := running && (!sameBinary || (probe.DaemonVersion != "" && probe.DaemonVersion != opts.Version))
 	restart := outdated || (running && probe.ServiceManaged != service)
 	if work := probe.BlockingWork(); restart && work != "" && !opts.Force {
 		return InstallPlan{}, &BootstrapError{Code: ErrSessionsBlockUpdate, Detail: work}
 	}
-	plan := InstallPlan{Restart: restart, Force: opts.Force, Service: service}
+	plan := InstallPlan{Restart: restart, Force: opts.Force, Service: service, Listen: listen, OutOfReach: outOfReach}
 	if restart && probe.DaemonVersion != opts.Version {
 		plan.RollBackTo = probe.DaemonVersion
 	}
@@ -772,7 +843,7 @@ func PlanInstall(probe ProbeResult, opts BootstrapOptions) (InstallPlan, error) 
 }
 
 // installArgs are the bootstrap script's positional arguments for a plan.
-func installArgs(plan InstallPlan, opts BootstrapOptions, daemonPort int) []string {
+func installArgs(plan InstallPlan, opts BootstrapOptions) []string {
 	arg1, arg2 := "", ""
 	switch plan.Source {
 	case SourceStdin:
@@ -790,7 +861,7 @@ func installArgs(plan InstallPlan, opts BootstrapOptions, daemonPort int) []stri
 	if plan.Restart && plan.Force {
 		restart = "force"
 	}
-	return []string{opts.Version, fmt.Sprint(daemonPort), string(plan.Source), arg1, arg2, flag(plan.Service), restart, plan.RollBackTo}
+	return []string{opts.Version, plan.Listen, string(plan.Source), arg1, arg2, flag(plan.Service), restart, plan.RollBackTo}
 }
 
 // isPlainPOSIXWord reports whether s is non-empty and consists only of characters that syntax.Quote(..., syntax.LangPOSIX) leaves unquoted.
