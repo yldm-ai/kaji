@@ -4,6 +4,7 @@ package server
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,8 @@ const (
 	watchDebounce = 350 * time.Millisecond
 	// watchHealthyRescan is the safety rescan for roots whose watcher is healthy, recovering events the platform coalesced or dropped.
 	watchHealthyRescan = 30 * time.Second
+	// watchTreeRescan is watchHealthyRescan where the system watches whole trees. That needs no watch for each file and reports what it lost, and with dozens of workspaces the rescans were most of what an idle daemon did.
+	watchTreeRescan = 2 * time.Minute
 	// watchDegradedPoll is the status poll for roots whose watcher failed, was capped, or never delivered its canary.
 	watchDegradedPoll = 5 * time.Second
 	// watchReadShare keeps the periodic reads of one root to a twentieth of the time. A read starts git several times, which takes seconds instead of milliseconds on a busy computer, and the polls of a few large roots would keep it busy.
@@ -56,6 +59,7 @@ type workspaceWatcher struct {
 	// chosen is closed once watcher is the one to stay. No folder is watched before.
 	chosen     chan struct{}
 	opensFiles bool // watcher opens every file of a watched folder
+	wholeTrees bool // watcher came from the system's own watch of whole trees, see choose
 	maxPerRoot int  // most entries of one root
 
 	git      *git.Service
@@ -152,8 +156,17 @@ type watchedRoot struct {
 	canaryAt    time.Time
 	nextRefresh time.Time
 	readTook    time.Duration // how long the last status read took
+	rescan      time.Duration // from one read to the next while the watches are healthy, 0 for watchHealthyRescan
+	known       *knownStatus  // what the last read found, nil when it failed
 	ignored     map[string]bool
 	ignoredAt   time.Time
+}
+
+// knownStatus is the status of a root as of began, when its read began.
+type knownStatus struct {
+	status protocol.CheckoutStatus
+	base   string
+	began  time.Time
 }
 
 func newWorkspaceWatcher(gitSvc *git.Service, onChange func(cwd string, status protocol.CheckoutStatus)) (*workspaceWatcher, error) {
@@ -212,7 +225,7 @@ func (w *workspaceWatcher) choose(better func() (folderWatcher, <-chan fsnotify.
 	}
 	old := w.watcher
 	w.watcher, w.events, w.errors = next, events, errs
-	w.opensFiles, w.maxPerRoot, w.budget = false, treeWatcherMaxFolders, math.MaxInt
+	w.wholeTrees, w.opensFiles, w.maxPerRoot, w.budget = true, false, treeWatcherMaxFolders, math.MaxInt
 	w.mu.Unlock()
 	_ = old.Close()
 }
@@ -264,6 +277,9 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 	}
 	w.mu.Lock()
 	wr.ignored, wr.ignoredAt = ignored, time.Now()
+	if w.wholeTrees {
+		wr.rescan = watchTreeRescan
+	}
 	w.mu.Unlock()
 
 	ok := w.addTree(wr, abs, ignored)
@@ -277,6 +293,12 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 			refsRoot = filepath.Join(wr.gitDir, "refs", "heads")
 		}
 		ok = w.addTree(wr, refsRoot, nil) && ok
+		// A push or fetch moves only these. A watch that opens files leaves them to the rescan, as a repository can have thousands.
+		if !w.opensFiles {
+			for _, dir := range []string{filepath.Join("refs", "remotes"), "reftable"} {
+				ok = w.addTree(wr, filepath.Join(cmp.Or(wr.commonDir, wr.gitDir), dir), nil) && ok
+			}
+		}
 	}
 
 	w.mu.Lock()
@@ -325,6 +347,8 @@ func (w *workspaceWatcher) setup(wr *watchedRoot) {
 // addTree watches dir and every descendant directory that is neither a skipped dependency/build directory nor Git-ignored. It returns false when a watch failed or the budget of the root or of all roots ran out, in which case the root is polled instead; a larger tree would otherwise exhaust file descriptors or inotify watches.
 func (w *workspaceWatcher) addTree(wr *watchedRoot, dir string, ignored map[string]bool) bool {
 	ok := true
+	// The folders of refs are named after branches, which may be called build or dist.
+	refs := wr.refPath(dir)
 	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -333,7 +357,7 @@ func (w *workspaceWatcher) addTree(wr *watchedRoot, dir string, ignored map[stri
 			return nil
 		}
 		if path != dir {
-			if files.IsSkippedDir(d.Name()) {
+			if !refs && files.IsSkippedDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			if ignored != nil {
@@ -580,10 +604,23 @@ func (w *workspaceWatcher) handleEvent(ev fsnotify.Event) {
 	}
 	// A directory created inside a workspace tree gets watched too, so edits in new folders refresh status.
 	if ev.Op&fsnotify.Create != 0 {
-		if info, err := os.Stat(ev.Name); err == nil && info.IsDir() && !files.IsSkippedDir(base) {
+		if info, err := os.Stat(ev.Name); err == nil && info.IsDir() {
 			for _, r := range roots {
 				w.mu.Lock()
 				wr := w.roots[r]
+				if wr != nil && wr.refPath(ev.Name) {
+					w.mu.Unlock()
+					if !w.addTree(wr, ev.Name, nil) {
+						w.mu.Lock()
+						w.markDegradedLocked(wr)
+						w.mu.Unlock()
+					}
+					continue
+				}
+				if files.IsSkippedDir(base) {
+					w.mu.Unlock()
+					continue
+				}
 				var ignored map[string]bool
 				needIgnored := false
 				if wr != nil && hasPathPrefix(ev.Name, wr.root) {
@@ -633,6 +670,11 @@ func (w *workspaceWatcher) handleEvent(ev fsnotify.Event) {
 // gitPath reports whether path is the root's .git or in its Git directories, whose files come and go with every Git command.
 func (wr *watchedRoot) gitPath(path string) bool {
 	return hasPathPrefix(path, filepath.Join(wr.root, ".git")) || wr.gitDir != "" && hasPathPrefix(path, wr.gitDir) || wr.commonDir != "" && hasPathPrefix(path, wr.commonDir)
+}
+
+// refPath reports whether path is in the folder of the branches and remote branches of the root's repository.
+func (wr *watchedRoot) refPath(path string) bool {
+	return wr.gitDir != "" && hasPathPrefix(path, filepath.Join(cmp.Or(wr.commonDir, wr.gitDir), "refs"))
 }
 
 func (w *workspaceWatcher) rootsFor(path string) []string {
@@ -758,7 +800,7 @@ func (w *workspaceWatcher) tickLoop() {
 
 // rescanAfter is the time from one periodic read to the next.
 func (wr *watchedRoot) rescanAfter() time.Duration {
-	interval := watchHealthyRescan
+	interval := cmp.Or(wr.rescan, watchHealthyRescan)
 	if wr.degraded {
 		interval = watchDegradedPoll
 	}
@@ -805,6 +847,9 @@ func (w *workspaceWatcher) refresh(root string) {
 		delete(w.inFlight, root)
 		again := w.missed[root]
 		delete(w.missed, root)
+		if wr := w.roots[root]; again && wr != nil {
+			wr.known = nil
+		}
 		w.mu.Unlock()
 		if again {
 			w.scheduleRoot(root)
@@ -1029,6 +1074,10 @@ func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
 	st, err := w.git.WatchStatus(ctx, ctx, root, base)
 	w.mu.Lock()
 	if wr := w.roots[root]; wr != nil {
+		wr.known = nil
+		if err == nil {
+			wr.known = &knownStatus{status: cloneCheckoutStatus(st), base: base, began: start}
+		}
 		wr.readTook = time.Since(start)
 		// The time of the next read was set by the read before this one. After a single slow one, such as a question to the forge, a quick one brings it forward again.
 		if next := time.Now().Add(wr.rescanAfter()); next.Before(wr.nextRefresh) {
@@ -1037,6 +1086,32 @@ func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
 	}
 	w.mu.Unlock()
 	return st, err
+}
+
+// Unchanged returns the status of the root cwd when its watches report every change and there was none since it was read against base.
+func (w *workspaceWatcher) Unchanged(cwd, base string) (protocol.CheckoutStatus, bool) {
+	if w == nil {
+		return protocol.CheckoutStatus{}, false
+	}
+	root := absRootFast(cwd)
+	w.mu.Lock()
+	wr := w.roots[root]
+	// A watch that opens files does not see the remote branches.
+	if w.closed || w.opensFiles || wr == nil || !wr.ready || wr.degraded || wr.canary != "" || wr.known == nil || wr.known.base != base || w.timers[root] != nil || w.inFlight[root] {
+		w.mu.Unlock()
+		return protocol.CheckoutStatus{}, false
+	}
+	known, gitDir := *wr.known, wr.gitDir
+	w.mu.Unlock()
+	// An event takes a moment to arrive. Somebody who lists the workspaces right after a commit must see it.
+	if gitDir != "" {
+		for _, name := range []string{"HEAD", "index", filepath.Join("logs", "HEAD")} {
+			if fi, err := os.Stat(filepath.Join(gitDir, name)); err == nil && !fi.ModTime().Before(known.began) {
+				return protocol.CheckoutStatus{}, false
+			}
+		}
+	}
+	return cloneCheckoutStatus(known.status), true
 }
 
 func isCleanAbsUnixPath(p string) bool {
