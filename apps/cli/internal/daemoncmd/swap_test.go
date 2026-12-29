@@ -315,6 +315,66 @@ func TestSwapKeepsTheWebApp(t *testing.T) {
 	}
 }
 
+// TestSwapOfAServiceDaemon swaps a daemon with the mark of a service. The one that the service runs goes on in its process. Otherwise the next one starts beside the service and must not have the mark.
+func TestSwapOfAServiceDaemon(t *testing.T) {
+	base, _, _ := makeSwapTestBinaries(t)
+	t.Setenv(standaloneHelperEnv, "1")
+	dir := filepath.Dir(base)
+	first := writeTestHelperScript(t, dir, "kaji-0.1.0.0")
+	// It has no `kaji daemon rehearse`, as a build from before the daemon replaced itself.
+	old := writeTestHelperScript(t, dir, "kaji-0.2.5.0")
+	script, err := os.ReadFile(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(old, []byte(strings.Replace(string(script), "exec ", "[ \"$2\" != rehearse ] || exit 1\nexec ", 1)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runs := runsAsService
+	t.Cleanup(func() { runsAsService = runs })
+	for _, c := range []struct {
+		name, binary string
+		service      bool
+		// stays is that the process and its mark do, and fails that the build cannot start.
+		stays, fails bool
+	}{
+		{"the service runs it", writeTestHelperScript(t, dir, "kaji-0.2.0.0"), true, true, false},
+		{"a build that cannot start", writeTestHelperScript(t, dir, "kaji-0.8.0.0"), true, true, true},
+		{"a build that cannot take over", old, true, false, false},
+		{"the mark is wrong already", writeTestHelperScript(t, dir, "kaji-0.3.0.0"), false, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			runsAsService = func(string) bool { return c.service }
+			home := t.TempDir()
+			t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Timeout: 20 * time.Second, Force: true}) })
+			started, err := control.Start(control.StartOptions{Home: home, Binary: first, Args: []string{"--listen", "127.0.0.1:0", "--service-managed"}, Timeout: time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
+			res, err := SwapDaemon(ctx, SwapOptions{Home: home, Binary: c.binary, SkipProbe: true, Target: devrelease.DaemonTarget{Version: strings.TrimPrefix(filepath.Base(c.binary), "kaji-")}, Timeout: time.Minute})
+			if (err != nil) != c.fails {
+				t.Fatalf("swap: %+v, %v", res, err)
+			}
+			want, selected := strings.TrimPrefix(filepath.Base(c.binary), "kaji-"), c.binary
+			if c.fails {
+				want, selected = "0.1.0.0", ""
+			}
+			inst, ok, err := control.Find(home)
+			if err != nil || !ok || !inst.Healthy || inst.Version != want || inst.ListenAddr != started.Instance.ListenAddr {
+				t.Fatalf("after the swap: %+v, %v, %v; want %s", inst, ok, err, want)
+			}
+			if stays := inst.PID == started.Instance.PID; stays != c.stays || inst.ServiceManaged != c.stays {
+				t.Errorf("same process %v, mark %v; want both %v", stays, inst.ServiceManaged, c.stays)
+			}
+			if got := devrelease.ActiveDaemonBinary(home); got != selected {
+				t.Errorf("selected %q, want %q", got, selected)
+			}
+		})
+	}
+}
+
 func TestStopWhenIdleLeavesABusyDaemonAlone(t *testing.T) {
 	v1, _, _ := makeSwapTestBinaries(t)
 	home := t.TempDir()
