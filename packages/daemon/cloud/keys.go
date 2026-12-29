@@ -84,6 +84,7 @@ type cloudConfig struct {
 	DisableRoot   bool              `yaml:"disable_root"`
 	SSHPwauth     bool              `yaml:"ssh_pwauth"`
 	SSHDeleteKeys bool              `yaml:"ssh_deletekeys"`
+	ResizeRootFS  bool              `yaml:"resize_rootfs"`
 	SSHKeys       map[string]string `yaml:"ssh_keys"`
 	PackageUpdate bool              `yaml:"package_update"`
 	Packages      []string          `yaml:"packages"`
@@ -102,7 +103,7 @@ func userData(dir string) (doc, publicKey string, err error) {
 	}
 	b, err := yaml.Marshal(cloudConfig{
 		Users:       []cloudUser{{Name: nodeUser, Shell: "/bin/bash", Sudo: "ALL=(ALL) NOPASSWD:ALL", LockPasswd: true, Keys: []string{identity}}},
-		DisableRoot: true, SSHDeleteKeys: true,
+		DisableRoot: true, SSHDeleteKeys: true, ResizeRootFS: true,
 		SSHKeys:       map[string]string{"ed25519_private": hostPrivate, "ed25519_public": hostPublic},
 		PackageUpdate: true, Packages: []string{"ca-certificates", "curl", "git"},
 		// The daemon is a user service and has to go on without a login.
