@@ -191,6 +191,65 @@ func TestTheNextBuildRunsBesideARollout(t *testing.T) {
 	}
 }
 
+// A build that is done when something newer is merged has passed minutes of checks. It goes out first, and the newer commit is built beside that.
+func TestAPreparedBuildGoesOutBeforeANewerCommit(t *testing.T) {
+	for name, c := range map[string]struct {
+		buildErr error
+		setBack  bool
+		want     string
+	}{
+		"it passed":                  {want: "[c1 c2 c3]"},
+		"it did not pass":            {buildErr: errors.New("does not compile"), want: "[c1 c3]"},
+		"the branch lost its commit": {setBack: true, want: "[c1 c3]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				f := &fixture{head: "c0", start: time.Now()}
+				r := f.runner(t, dir)
+				r.Check = 24 * time.Hour
+				r.Before = func(_ context.Context, older, newer string) (bool, error) {
+					return older < newer && !(c.setBack && older == "c2"), nil
+				}
+				var rolled, builds []string
+				var rolledAt []time.Duration
+				f.nodes = []Node{&slowNode{fakeNode: fakeNode{id: "a"}, roll: func() {
+					rolled, rolledAt = append(rolled, state(t, dir).Rollout.Commit), append(rolledAt, time.Since(f.start))
+					pause(5 * time.Minute)
+				}}}
+				r.Build = func(_ context.Context, commit string) (Build, error) {
+					builds = append(builds, commit)
+					pause(2 * time.Minute)
+					if commit == "c2" && c.buildErr != nil {
+						return Build{}, c.buildErr
+					}
+					return Build{Commit: commit, Version: "v-" + commit}, nil
+				}
+				watchWith(t, r, func() {
+					pause(time.Second)
+					f.head = "c1"
+					// Its nodes get it after 2 minutes of quiet and 2 of the build.
+					pause(4*time.Minute + 30*time.Second)
+					f.head = "c2"
+					// It is due after 2 minutes and builds for 2 more.
+					pause(3 * time.Minute)
+					f.head = "c3"
+					pause(30 * time.Minute)
+				})
+				if fmt.Sprint(rolled) != c.want || fmt.Sprint(builds) != "[c1 c2 c3]" {
+					t.Fatalf("rolled %v at %v, built %v", rolled, rolledAt, builds)
+				}
+				if len(rolled) == 3 && rolledAt[2]-rolledAt[1] > 5*time.Minute+30*time.Second {
+					t.Errorf("c3 was not built beside the rollout of c2: %v", rolledAt)
+				}
+				if st := state(t, dir); st.Pending != nil || st.Rollout.Commit != "c3" || st.Rollout.Phase != PhaseDone || st.Live != "c3" {
+					t.Errorf("rollout %+v, pending %+v, live %s", st.Rollout, st.Pending, st.Live)
+				}
+			})
+		})
+	}
+}
+
 func TestRollKeepsCanaryThenOffersRemainingNodes(t *testing.T) {
 	canaryGate, batchGate := make(chan struct{}), make(chan struct{})
 	var active, maximum atomic.Int32

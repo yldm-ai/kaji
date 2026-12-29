@@ -196,6 +196,33 @@ func (g *collector) upkeepDueLocked() time.Time {
 	return next
 }
 
+// cacheShare is the part of its disk that a build cache may take at most, whatever gc.build_cache_max_gb says: 20 GB are half of a small disk.
+const cacheShare = 4
+
+// cacheLimit is the size that a build cache is cut down to on a disk with total bytes, 0 when that is unknown.
+func cacheLimit(maxGB float64, total uint64) int64 {
+	limit := int64(maxGB * (1 << 30))
+	if total > 0 {
+		limit = min(limit, int64(total/cacheShare))
+	}
+	return limit
+}
+
+// gcDiskTotal is the size of the disk that holds dir, 0 when it is unknown.
+func (d *Daemon) gcDiskTotal(dir string) uint64 {
+	if d.opts.GCDiskFree != nil {
+		return 0
+	}
+	_, total, _ := resources.DiskUsage(dir)
+	return total
+}
+
+// gcLowAt reports whether the disk that holds dir is short of space.
+func (d *Daemon) gcLowAt(cfg protocol.GCConfig, dir string) bool {
+	free, ok := d.gcDiskFree(dir)
+	return ok && free < uint64(cfg.LowDiskGB)<<30
+}
+
 func (d *Daemon) gcDiskFree(dir string) (uint64, bool) {
 	if d.opts.GCDiskFree != nil {
 		return d.opts.GCDiskFree(dir), true
@@ -224,7 +251,7 @@ func (d *Daemon) gcDiskLow(cfg protocol.GCConfig) bool {
 	dirs = append(dirs, d.gc.caches...)
 	d.gc.mu.Unlock()
 	for _, dir := range dirs {
-		if free, ok := d.gcDiskFree(dir); ok && free < uint64(cfg.LowDiskGB)<<30 {
+		if d.gcLowAt(cfg, dir) {
 			return true
 		}
 	}
@@ -290,7 +317,7 @@ func (d *Daemon) collectGarbage(ctx context.Context, trigger string, dryRun bool
 					short -= rep.FreedBytes
 				}
 			}
-			add(collectCache(ctx, dir, int64(cfg.BuildCacheMaxGB*(1<<30)), short, dryRun))
+			add(collectCache(ctx, dir, cacheLimit(cfg.BuildCacheMaxGB, d.gcDiskTotal(dir)), short, dryRun))
 		}
 	}
 	rep.DiskFree, _ = d.gcDiskFree(home)
@@ -347,7 +374,7 @@ func (d *Daemon) gcDone(rep protocol.GCReport, complete bool) {
 	}
 }
 
-// collectWorktrees removes the worktrees of merged pull requests and of workspaces that were archived days ago, 0 for none, by the rules of workspace cleanup: uncommitted and unpushed work, local files, running sessions and pinned workspaces keep theirs, and so do projects with cleanup switched off.
+// collectWorktrees removes the worktrees of merged pull requests and of workspaces that were archived days ago, or on a low disk an hour ago, 0 for none, by the rules of workspace cleanup: uncommitted and unpushed work, local files, running sessions and pinned workspaces keep theirs, and so do projects with cleanup switched off.
 func (d *Daemon) collectWorktrees(ctx context.Context, days int, dryRun bool) (items []protocol.GCItem, kept []protocol.GCKept, err error) {
 	mode := cleanupMode{gc: true, archivedDays: days}
 	if !dryRun {

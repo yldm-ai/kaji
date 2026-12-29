@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -160,7 +161,7 @@ func (s *Service) RequestGrant(grant string) error {
 // Status reports whether remote desktop can run, the grants, the displays and the sessions.
 func (s *Service) Status() protocol.RemoteDesktopStatus {
 	ok, reason := s.opts.Backend.Supported()
-	st := protocol.RemoteDesktopStatus{Supported: ok, Reason: reason, Enabled: s.opts.Enabled(), Sessions: s.Sessions(), KnowsApps: s.CanReadControls(), CanLockAgain: s.CanLockAgain()}
+	st := protocol.RemoteDesktopStatus{Supported: ok, Reason: reason, OS: runtime.GOOS, Enabled: s.opts.Enabled(), Sessions: s.Sessions(), KnowsApps: s.CanReadControls(), CanLockAgain: s.CanLockAgain()}
 	st.Displays = s.displays()
 	if !ok {
 		st.ScreenPermission, st.InputPermission = protocol.RemoteDesktopPermDenied, protocol.RemoteDesktopPermDenied

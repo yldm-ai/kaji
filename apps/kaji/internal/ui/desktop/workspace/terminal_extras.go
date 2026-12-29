@@ -76,16 +76,17 @@ func profilePicker(cx *core.Scope, app *state.AppState, prefix string, launch fu
 	return core.Show{
 		When: func() bool { return len(app.TerminalProfiles()) > 1 },
 		Then: func(cx *core.Scope) core.Node {
+			trigger := ui.Button{Icon: lucide.ChevronDown, Variant: ui.ButtonOutline, Size: ui.SizeSmall}
+			if prefix == "start-" {
+				trigger.Icon = lucide.Terminal
+				trigger.TextFunc = func() string { return locales.TerminalNewFromProfile(cx) }
+			}
 			return motion.Menu{
 				TestID:       prefix + "btn-new-terminal-profile",
 				Open:         open.Get,
 				OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) },
 				LabelFunc:    func() string { return locales.TerminalNewFromProfile(cx) },
-				Trigger: ui.Button{
-					Icon:    lucide.ChevronDown,
-					Variant: ui.ButtonOutline,
-					Size:    ui.SizeSmall,
-				},
+				Trigger:      trigger,
 				Children: []core.Node{
 					core.Each(app.TerminalProfiles, func(p protocol.TerminalProfile) string { return p.ID },
 						func(cx *core.Scope, item func() protocol.TerminalProfile, _ func() int) core.Node {

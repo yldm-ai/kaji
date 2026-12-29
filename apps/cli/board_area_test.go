@@ -5,11 +5,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -606,4 +608,54 @@ func TestStudioDetailOutput(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, out.String())
 		}
 	}
+}
+
+// Every line of a recording goes to the speech service by itself, which gives it its time.
+func TestVideoTranscriptCLI(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("no ffmpeg to make a recording with")
+	}
+	lines, fail := 0, false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if fail {
+			http.Error(w, "out of credit", http.StatusPaymentRequired)
+			return
+		}
+		lines++
+		_ = json.NewEncoder(w).Encode(map[string]string{"text": fmt.Sprintf("line %d in %s", lines, r.FormValue("language"))})
+	}))
+	defer srv.Close()
+	c, _ := startAreaDaemon(t, "speech:\n  enabled: true\n  stt_endpoint: "+srv.URL+"/hear\n")
+	clip := filepath.Join(t.TempDir(), "talk.m4a")
+	if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=440:d=30:r=44100", "-af", "volume='between(t,5,10)+between(t,20,24)':eval=frame", clip).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	type report struct {
+		Seconds    float64
+		Pictures   []any
+		Transcript []struct {
+			At   float64
+			Text string
+		}
+		Engine, TranscriptError string
+	}
+	var got report
+	c.run(&got, "video", clip, "--language", "fr")
+	if len(got.Transcript) != 2 || got.Transcript[0].Text != "line 1 in fr" || got.Transcript[1].Text != "line 2 in fr" || got.Engine == "" || got.TranscriptError != "" || len(got.Pictures) != 0 {
+		t.Fatalf("report = %+v", got)
+	}
+	if a, b := got.Transcript[0].At, got.Transcript[1].At; a < 4 || a > 5.1 || b < 19 || b > 20.1 {
+		t.Errorf("the lines begin at %v and %v, want about 5 and 20", a, b)
+	}
+	c.run(&got, "video", clip, "--from", "0:15")
+	if len(got.Transcript) != 1 || got.Transcript[0].At < 19 {
+		t.Errorf("from 0:15 on: %+v", got)
+	}
+	fail = true
+	c.run(&got, "video", clip)
+	if !strings.Contains(got.TranscriptError, "at 0:04") && !strings.Contains(got.TranscriptError, "at 0:05") {
+		t.Errorf("the error is %q", got.TranscriptError)
+	}
+	c.refused("has no pictures", "video", clip, "--at", "3")
 }
