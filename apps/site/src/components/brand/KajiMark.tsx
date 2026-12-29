@@ -2,58 +2,57 @@ import { useId } from "react";
 
 interface KajiMarkProps {
   className?: string;
-  variant?: "mark" | "icon";
+  /** The ground the mark stands on. */
+  on?: "light" | "dark";
 }
 
-export function KajiMark({ className = "h-7 w-7", variant = "mark" }: KajiMarkProps) {
+/** Colors of the apps' own marks, `kaji-mark-light.svg` and `kaji-mark-dark.svg` in `apps/internal/ui/theme/brand`. */
+const COLORS = {
+  light: {
+    stem: ["#2373FC", "#084CDE"],
+    tail: ["#041F91", "#0043FF", "#1062F9"],
+    wing: ["#59DBFA", "#00ADFF", "#00E9E1"],
+  },
+  dark: {
+    stem: ["#FFFFFF", "#DCEAFF"],
+    tail: ["#1635AD", "#1856FC", "#3489FF"],
+    wing: ["#4EC8FF", "#00CAFF", "#35FFEE"],
+  },
+};
+
+export function KajiMark({ className = "h-7 w-7", on = "light" }: KajiMarkProps) {
   const id = useId();
-  const arcId = `${id}-arc`;
-  const bgId = `${id}-bg`;
-
-  if (variant === "icon") {
-    return (
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" className={className} aria-hidden="true">
-        <defs>
-          <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#20242D" />
-            <stop offset="1" stopColor="#12151B" />
-          </linearGradient>
-          <linearGradient id={arcId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#8AB4FF" />
-            <stop offset="1" stopColor="#5B8DF8" />
-          </linearGradient>
-        </defs>
-        <rect x="100" y="100" width="824" height="824" rx="185" fill={`url(#${bgId})`} />
-        <g fill="none" strokeLinecap="round" strokeLinejoin="round" transform="translate(-63 0)">
-          <path d="M633 300 A240 240 0 0 1 633 724" stroke={`url(#${arcId})`} strokeWidth="44" />
-          <line x1="760" y1="512" x2="826" y2="512" stroke="#73A0FC" strokeWidth="44" />
-          <line x1="360" y1="296" x2="360" y2="728" stroke="#EEF2FA" strokeWidth="80" />
-          <path d="M360 512 L633 300 M360 512 L633 724" stroke="#EEF2FA" strokeWidth="68" />
-          <circle cx="633" cy="300" r="46" fill="#5B8DF8" stroke="none" />
-          <circle cx="633" cy="724" r="46" fill="#5B8DF8" stroke="none" />
-          <circle cx="360" cy="512" r="58" fill="#5B8DF8" stroke="none" />
-        </g>
-      </svg>
-    );
-  }
-
+  const { stem, tail, wing } = COLORS[on];
   return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="292 236 586 552" className={className} aria-hidden="true">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="232 205 618 581" className={className} aria-hidden="true">
       <defs>
-        <linearGradient id={arcId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#8AB4FF" />
-          <stop offset="1" stopColor="#5B8DF8" />
+        <linearGradient id={`${id}-stem`} x2="1" y2=".35">
+          <stop stopColor={stem[0]} />
+          <stop offset="1" stopColor={stem[1]} />
+        </linearGradient>
+        <linearGradient id={`${id}-tail`} x1=".18" y1=".06" x2=".63" y2=".8">
+          <stop stopColor={tail[0]} />
+          <stop offset=".45" stopColor={tail[1]} />
+          <stop offset="1" stopColor={tail[2]} />
+        </linearGradient>
+        <linearGradient id={`${id}-wing`} x1="0" y1=".8" x2=".87" y2=".07">
+          <stop stopColor={wing[0]} />
+          <stop offset=".24" stopColor={wing[1]} />
+          <stop offset="1" stopColor={wing[2]} />
         </linearGradient>
       </defs>
-      <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M633 300 A240 240 0 0 1 633 724" stroke={`url(#${arcId})`} strokeWidth="44" />
-        <line x1="760" y1="512" x2="826" y2="512" stroke="#73A0FC" strokeWidth="44" />
-        <line x1="360" y1="296" x2="360" y2="728" stroke="currentColor" strokeWidth="80" />
-        <path d="M360 512 L633 300 M360 512 L633 724" stroke="currentColor" strokeWidth="68" />
-        <circle cx="633" cy="300" r="46" fill="#5B8DF8" stroke="none" />
-        <circle cx="633" cy="724" r="46" fill="#5B8DF8" stroke="none" />
-        <circle cx="360" cy="512" r="58" fill="#5B8DF8" stroke="none" />
-      </g>
+      <path
+        fill={`url(#${id}-stem)`}
+        d="M236 743L296 331Q305 266 359 266H423Q456 266 450 299L378 750Q373 782 350 782H267Q231 782 236 743Z"
+      />
+      <path
+        fill={`url(#${id}-tail)`}
+        d="M359 597Q367 550 448 551Q531 601 709 782L496 741Q482 739 471 730L373 645Q356 628 359 597Z"
+      />
+      <path
+        fill={`url(#${id}-wing)`}
+        d="M359 618C347 591 393 468 419 419C484 360 698 269 846 209C677 408 628 493 535 525C455 554 355 561 359 618Z"
+      />
     </svg>
   );
 }
