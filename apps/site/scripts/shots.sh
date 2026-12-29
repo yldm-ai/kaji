@@ -4,7 +4,7 @@
 #   scripts/shots.sh            the app images, captured from TestKajiSiteShots on macOS, and the Skyport ones
 #   scripts/shots.sh --skyport  only the Skyport images, from docs/skyport
 #
-# Needs cwebp (brew install webp), and for the app images a built CLI: make cli.
+# Needs cwebp (brew install webp), and for the app images a built CLI, make cli, and a Mac somebody is logged in to: the test opens a window.
 set -eu
 site=$(cd "$(dirname "$0")/.." && pwd)
 root=$(cd "$site/../.." && pwd)
@@ -28,6 +28,6 @@ shots=.nsgo/test/screenshots/macos/site
 convert $shots/hero.png hero 2400
 convert $shots/crew.png crew 2400
 # These are shown at half the page's width, so they are cut down to the part that matters.
-convert $shots/review.png review 1712 "-crop 576 370 1712 684"
-convert $shots/control.png control 1712 "-crop 576 580 1712 1070"
-convert $shots/board.png board 2272 "-crop 592 752 2272 1048"
+convert $shots/review.png review 1652 "-crop 632 94 1652 1080"
+convert $shots/control.png control 1652 "-crop 632 1140 1652 640"
+convert $shots/board.png board 2200 "-crop 656 572 2200 850"
