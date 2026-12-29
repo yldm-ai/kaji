@@ -147,6 +147,9 @@ func AnswerDialogScript(accept bool, text string) string {
 
 // ParseDialogs reads EndCommandScript's result.
 func ParseDialogs(resultJSON string) []protocol.BrowserDialogEvent {
+	if resultJSON == "[]" {
+		return []protocol.BrowserDialogEvent{}
+	}
 	var out []protocol.BrowserDialogEvent
 	if jsonv2.UnmarshalRead(strings.NewReader(resultJSON), &out, snapshotJSONUnmarshalOpts) != nil {
 		return nil
@@ -234,11 +237,15 @@ func refScript(resolveExpr, body string) string {
 })()`
 }
 
-// FillScript sets an input-like element's value the way frameworks observe it, as Paseo's fill.
-func FillScript(resolveExpr, value string) string {
-	return refScript(resolveExpr, `  element.scrollIntoView({ block: 'center', inline: 'center' });
+const (
+	refScriptPrefix = "(() => {\n  const element = "
+	refScriptMid    = ";\n  if (!element || !element.isConnected) return { ok: false, reason: 'stale_ref' };\n"
+	refScriptSuffix = "\n})()"
+
+	fillScriptBeforeValue = `  element.scrollIntoView({ block: 'center', inline: 'center' });
   element.focus();
-  const nextValue = `+jsonString(value)+`;
+  const nextValue = `
+	fillScriptAfterValue = `;
   if ('value' in element) {
     const view = element.ownerDocument.defaultView;
     let prototype = null;
@@ -253,12 +260,10 @@ func FillScript(resolveExpr, value string) string {
   }
   element.textContent = nextValue;
   element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: nextValue }));
-  return { ok: true };`)
-}
+  return { ok: true };`
 
-// SelectScript chooses the option whose value, or failing that whose label, is value.
-func SelectScript(resolveExpr, value string) string {
-	return refScript(resolveExpr, `  const nextValue = `+jsonString(value)+`;
+	selectScriptBeforeValue = `  const nextValue = `
+	selectScriptAfterValue  = `;
   if (element.tagName !== 'SELECT') return { ok: false, reason: 'unsupported', detail: 'element is not a select' };
   element.scrollIntoView({ block: 'center', inline: 'center' });
   element.focus();
@@ -268,7 +273,61 @@ func SelectScript(resolveExpr, value string) string {
   element.value = option.value;
   element.dispatchEvent(new Event('input', { bubbles: true }));
   element.dispatchEvent(new Event('change', { bubbles: true }));
-  return { ok: true, detail: option.value };`)
+  return { ok: true, detail: option.value };`
+
+	insertTextBefore = `(() => {
+  const el = document.activeElement;
+  if (!el || el === document.body) return { ok: false, reason: 'unsupported', detail: 'no element has focus' };
+  const text = `
+	insertTextAfter = `;
+  if (document.execCommand && document.execCommand('insertText', false, text)) return { ok: true };
+  if ('value' in el) {
+    const start = el.selectionStart ?? el.value.length, end = el.selectionEnd ?? el.value.length;
+    el.value = el.value.slice(0, start) + text + el.value.slice(end);
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    return { ok: true };
+  }
+  return { ok: false, reason: 'unsupported', detail: 'focused element does not accept text' };
+})()`
+
+	keyScriptBefore = `(() => {
+  const el = document.activeElement || document.body;
+  const key = `
+	keyScriptAfter = `;
+  const init = { key, bubbles: true, cancelable: true, composed: true };
+  const down = el.dispatchEvent(new KeyboardEvent('keydown', init));
+  el.dispatchEvent(new KeyboardEvent('keyup', init));
+  if (down && key === 'Enter' && el.form && el.tagName === 'INPUT') el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit();
+  return { ok: true };
+})()`
+)
+
+func refScriptWithQuoted(resolveExpr, before, value, after string) string {
+	qb := jsonQuotePool.Get().(*jsonQuoteBuf)
+	defer func() {
+		qb.buf.Reset()
+		jsonQuotePool.Put(qb)
+	}()
+	var b strings.Builder
+	b.Grow(len(refScriptPrefix) + len(resolveExpr) + len(refScriptMid) + len(before) + len(value) + 16 + len(after) + len(refScriptSuffix))
+	b.WriteString(refScriptPrefix)
+	b.WriteString(resolveExpr)
+	b.WriteString(refScriptMid)
+	b.WriteString(before)
+	writeJSONString(&b, qb, value)
+	b.WriteString(after)
+	b.WriteString(refScriptSuffix)
+	return b.String()
+}
+
+// FillScript sets an input-like element's value the way frameworks observe it, as Paseo's fill.
+func FillScript(resolveExpr, value string) string {
+	return refScriptWithQuoted(resolveExpr, fillScriptBeforeValue, value, fillScriptAfterValue)
+}
+
+// SelectScript chooses the option whose value, or failing that whose label, is value.
+func SelectScript(resolveExpr, value string) string {
+	return refScriptWithQuoted(resolveExpr, selectScriptBeforeValue, value, selectScriptAfterValue)
 }
 
 // FocusScript focuses the element so trusted typing reaches it.
@@ -282,32 +341,32 @@ func FocusScript(resolveExpr string) string {
 
 // InsertTextScript types text into the focused element with script events, for hosts that cannot send trusted input.
 func InsertTextScript(text string) string {
-	return `(() => {
-  const el = document.activeElement;
-  if (!el || el === document.body) return { ok: false, reason: 'unsupported', detail: 'no element has focus' };
-  const text = ` + jsonString(text) + `;
-  if (document.execCommand && document.execCommand('insertText', false, text)) return { ok: true };
-  if ('value' in el) {
-    const start = el.selectionStart ?? el.value.length, end = el.selectionEnd ?? el.value.length;
-    el.value = el.value.slice(0, start) + text + el.value.slice(end);
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
-    return { ok: true };
-  }
-  return { ok: false, reason: 'unsupported', detail: 'focused element does not accept text' };
-})()`
+	qb := jsonQuotePool.Get().(*jsonQuoteBuf)
+	defer func() {
+		qb.buf.Reset()
+		jsonQuotePool.Put(qb)
+	}()
+	var b strings.Builder
+	b.Grow(len(insertTextBefore) + len(text) + 16 + len(insertTextAfter))
+	b.WriteString(insertTextBefore)
+	writeJSONString(&b, qb, text)
+	b.WriteString(insertTextAfter)
+	return b.String()
 }
 
 // KeyScript dispatches a key press with script events to the focused element, for hosts that cannot send trusted input.
 func KeyScript(key string) string {
-	return `(() => {
-  const el = document.activeElement || document.body;
-  const key = ` + jsonString(key) + `;
-  const init = { key, bubbles: true, cancelable: true, composed: true };
-  const down = el.dispatchEvent(new KeyboardEvent('keydown', init));
-  el.dispatchEvent(new KeyboardEvent('keyup', init));
-  if (down && key === 'Enter' && el.form && el.tagName === 'INPUT') el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit();
-  return { ok: true };
-})()`
+	qb := jsonQuotePool.Get().(*jsonQuoteBuf)
+	defer func() {
+		qb.buf.Reset()
+		jsonQuotePool.Put(qb)
+	}()
+	var b strings.Builder
+	b.Grow(len(keyScriptBefore) + len(key) + 16 + len(keyScriptAfter))
+	b.WriteString(keyScriptBefore)
+	writeJSONString(&b, qb, key)
+	b.WriteString(keyScriptAfter)
+	return b.String()
 }
 
 func modifierInit(mods []string) string {

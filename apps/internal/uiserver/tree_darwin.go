@@ -5,7 +5,6 @@ package uiserver
 import (
 	"cmp"
 	"errors"
-	"slices"
 	"strconv"
 	"sync"
 
@@ -24,6 +23,172 @@ var errTooLarge = errors.New("the window has too many controls to list")
 
 var sel = objc.RegisterName
 
+type actionSpec struct {
+	sel     objc.SEL
+	axName  string
+	viewIMP uintptr
+	elemIMP uintptr
+}
+
+type objcCache struct {
+	selMainQueue                     objc.SEL
+	selAddOperationWithBlock         objc.SEL
+	selStringWithUTF8String          objc.SEL
+	selRetain                        objc.SEL
+	selIsKindOfClass                 objc.SEL
+	selStringValue                   objc.SEL
+	selUTF8String                    objc.SEL
+	selRespondsToSelector            objc.SEL
+	selCount                         objc.SEL
+	selObjectAtIndex                 objc.SEL
+	selNew                           objc.SEL
+	selDrain                         objc.SEL
+	selSharedApplication             objc.SEL
+	selWindowWithWindowNumber        objc.SEL
+	selFrame                         objc.SEL
+	selBoolValue                     objc.SEL
+	selPointValue                    objc.SEL
+	selSizeValue                     objc.SEL
+	selAccessibilityRole             objc.SEL
+	selAccessibilityTitle            objc.SEL
+	selAccessibilityLabel            objc.SEL
+	selAccessibilityPlaceholderValue objc.SEL
+	selIsAccessibilityEnabled        objc.SEL
+	selIsAccessibilityFocused        objc.SEL
+	selIsAccessibilitySelected       objc.SEL
+	selIsAccessibilityExpanded       objc.SEL
+	selAccessibilitySubrole          objc.SEL
+	selAccessibilityValue            objc.SEL
+	selAccessibilityActionNames      objc.SEL
+	selAccessibilityIdentifier       objc.SEL
+	selControlView                   objc.SEL
+	selAccessibilityAttributeNames   objc.SEL
+	selContainsObject                objc.SEL
+	selAccessibilityAttributeValue   objc.SEL
+	selIsAccessibilitySelectorAllow  objc.SEL
+	selMethodForSelector             objc.SEL
+	selInstanceMethodForSelector     objc.SEL
+
+	clsNSOperationQueue               objc.Class
+	clsNSString                       objc.Class
+	clsNSNumber                       objc.Class
+	clsNSArray                        objc.Class
+	clsNSValue                        objc.Class
+	clsNSAutoreleasePool              objc.Class
+	clsNSApplication                  objc.Class
+	clsNSAccessibilityRemoteUIElement objc.Class
+
+	keyAXRole             objc.ID
+	keyAXTitle            objc.ID
+	keyAXDescription      objc.ID
+	keyAXPlaceholderValue objc.ID
+	keyAXPosition         objc.ID
+	keyAXSize             objc.ID
+	keyAXEnabled          objc.ID
+	keyAXFocused          objc.ID
+	keyAXSelected         objc.ID
+	keyAXExpanded         objc.ID
+	keyAXSubrole          objc.ID
+	keyAXValue            objc.ID
+	keyAXChildren         objc.ID
+
+	actions [6]actionSpec
+}
+
+var (
+	ocOnce sync.Once
+	oc     objcCache
+)
+
+func initObjCCache() *objcCache {
+	ocOnce.Do(func() {
+		oc.selMainQueue = sel("mainQueue")
+		oc.selAddOperationWithBlock = sel("addOperationWithBlock:")
+		oc.selStringWithUTF8String = sel("stringWithUTF8String:")
+		oc.selRetain = sel("retain")
+		oc.selIsKindOfClass = sel("isKindOfClass:")
+		oc.selStringValue = sel("stringValue")
+		oc.selUTF8String = sel("UTF8String")
+		oc.selRespondsToSelector = sel("respondsToSelector:")
+		oc.selCount = sel("count")
+		oc.selObjectAtIndex = sel("objectAtIndex:")
+		oc.selNew = sel("new")
+		oc.selDrain = sel("drain")
+		oc.selSharedApplication = sel("sharedApplication")
+		oc.selWindowWithWindowNumber = sel("windowWithWindowNumber:")
+		oc.selFrame = sel("frame")
+		oc.selBoolValue = sel("boolValue")
+		oc.selPointValue = sel("pointValue")
+		oc.selSizeValue = sel("sizeValue")
+		oc.selAccessibilityRole = sel("accessibilityRole")
+		oc.selAccessibilityTitle = sel("accessibilityTitle")
+		oc.selAccessibilityLabel = sel("accessibilityLabel")
+		oc.selAccessibilityPlaceholderValue = sel("accessibilityPlaceholderValue")
+		oc.selIsAccessibilityEnabled = sel("isAccessibilityEnabled")
+		oc.selIsAccessibilityFocused = sel("isAccessibilityFocused")
+		oc.selIsAccessibilitySelected = sel("isAccessibilitySelected")
+		oc.selIsAccessibilityExpanded = sel("isAccessibilityExpanded")
+		oc.selAccessibilitySubrole = sel("accessibilitySubrole")
+		oc.selAccessibilityValue = sel("accessibilityValue")
+		oc.selAccessibilityActionNames = sel("accessibilityActionNames")
+		oc.selAccessibilityIdentifier = sel("accessibilityIdentifier")
+		oc.selControlView = sel("controlView")
+		oc.selAccessibilityAttributeNames = sel("accessibilityAttributeNames")
+		oc.selContainsObject = sel("containsObject:")
+		oc.selAccessibilityAttributeValue = sel("accessibilityAttributeValue:")
+		oc.selIsAccessibilitySelectorAllow = sel("isAccessibilitySelectorAllowed:")
+		oc.selMethodForSelector = sel("methodForSelector:")
+		oc.selInstanceMethodForSelector = sel("instanceMethodForSelector:")
+
+		oc.clsNSOperationQueue = objc.GetClass("NSOperationQueue")
+		oc.clsNSString = objc.GetClass("NSString")
+		oc.clsNSNumber = objc.GetClass("NSNumber")
+		oc.clsNSArray = objc.GetClass("NSArray")
+		oc.clsNSValue = objc.GetClass("NSValue")
+		oc.clsNSAutoreleasePool = objc.GetClass("NSAutoreleasePool")
+		oc.clsNSApplication = objc.GetClass("NSApplication")
+		oc.clsNSAccessibilityRemoteUIElement = objc.GetClass("NSAccessibilityRemoteUIElement")
+
+		retainKey := func(s string) objc.ID {
+			return objc.ID(oc.clsNSString).Send(oc.selStringWithUTF8String, s).Send(oc.selRetain)
+		}
+		oc.keyAXRole = retainKey("AXRole")
+		oc.keyAXTitle = retainKey("AXTitle")
+		oc.keyAXDescription = retainKey("AXDescription")
+		oc.keyAXPlaceholderValue = retainKey("AXPlaceholderValue")
+		oc.keyAXPosition = retainKey("AXPosition")
+		oc.keyAXSize = retainKey("AXSize")
+		oc.keyAXEnabled = retainKey("AXEnabled")
+		oc.keyAXFocused = retainKey("AXFocused")
+		oc.keyAXSelected = retainKey("AXSelected")
+		oc.keyAXExpanded = retainKey("AXExpanded")
+		oc.keyAXSubrole = retainKey("AXSubrole")
+		oc.keyAXValue = retainKey("AXValue")
+		oc.keyAXChildren = retainKey("AXChildren")
+
+		clsNSView := objc.ID(objc.GetClass("NSView"))
+		clsNSAccElem := objc.ID(objc.GetClass("NSAccessibilityElement"))
+		names := [6]string{"Press", "Increment", "Decrement", "Cancel", "Confirm", "ShowMenu"}
+		for i, name := range names {
+			s := sel("accessibilityPerform" + name)
+			var viewIMP, elemIMP uintptr
+			if clsNSView != 0 {
+				viewIMP = objc.Send[uintptr](clsNSView, oc.selInstanceMethodForSelector, s)
+			}
+			if clsNSAccElem != 0 {
+				elemIMP = objc.Send[uintptr](clsNSAccElem, oc.selInstanceMethodForSelector, s)
+			}
+			oc.actions[i] = actionSpec{
+				sel:     s,
+				axName:  "AX" + name,
+				viewIMP: viewIMP,
+				elemIMP: elemIMP,
+			}
+		}
+	})
+	return &oc
+}
+
 // unignored is NSAccessibilityUnignoredChildren: it puts the children of an element that only groups others in its place, as other programs see it.
 var unignored = sync.OnceValues(func() (func(objc.ID) objc.ID, error) {
 	lib, err := purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_NOW|purego.RTLD_GLOBAL)
@@ -37,8 +202,9 @@ var unignored = sync.OnceValues(func() (func(objc.ID) objc.ID, error) {
 
 // onMain runs fn on the main thread, where AppKit has to be asked.
 func onMain(fn func()) {
+	c := initObjCCache()
 	block := objc.NewBlock(func(objc.Block) { fn() })
-	objc.ID(objc.GetClass("NSOperationQueue")).Send(sel("mainQueue")).Send(sel("addOperationWithBlock:"), block)
+	objc.ID(c.clsNSOperationQueue).Send(c.selMainQueue).Send(c.selAddOperationWithBlock, block)
 	block.Release()
 }
 
@@ -50,38 +216,55 @@ type (
 )
 
 func nsString(s string) objc.ID {
-	return objc.ID(objc.GetClass("NSString")).Send(sel("stringWithUTF8String:"), s)
+	c := initObjCCache()
+	return objc.ID(c.clsNSString).Send(c.selStringWithUTF8String, s)
 }
 
-func isA(v objc.ID, class string) bool {
-	c := objc.GetClass(class)
-	return v != 0 && c != 0 && objc.Send[bool](v, sel("isKindOfClass:"), c)
+func isClass(v objc.ID, cls objc.Class, selKind objc.SEL) bool {
+	return v != 0 && cls != 0 && objc.Send[bool](v, selKind, cls)
 }
 
-func goString(v objc.ID) string {
-	if isA(v, "NSNumber") {
-		v = v.Send(sel("stringValue"))
-	}
-	if !isA(v, "NSString") {
+func goString(c *objcCache, v objc.ID) string {
+	if v == 0 {
 		return ""
 	}
-	return objc.Send[string](v, sel("UTF8String"))
-}
-
-func answers(v objc.ID, method string) bool {
-	return v != 0 && objc.Send[bool](v, sel("respondsToSelector:"), sel(method))
-}
-
-func each(list objc.ID, fn func(int, objc.ID) error) error {
-	if !isA(list, "NSArray") {
-		return nil
+	if isClass(v, c.clsNSString, c.selIsKindOfClass) {
+		return objc.Send[string](v, c.selUTF8String)
 	}
-	for i := range objc.Send[uint](list, sel("count")) {
-		if err := fn(int(i), list.Send(sel("objectAtIndex:"), i)); err != nil {
-			return err
+	if isClass(v, c.clsNSNumber, c.selIsKindOfClass) {
+		v = v.Send(c.selStringValue)
+		if isClass(v, c.clsNSString, c.selIsKindOfClass) {
+			return objc.Send[string](v, c.selUTF8String)
 		}
 	}
-	return nil
+	return ""
+}
+
+func answersSel(c *objcCache, v objc.ID, method objc.SEL) bool {
+	return v != 0 && objc.Send[bool](v, c.selRespondsToSelector, method)
+}
+
+func attrVal(c *objcCache, ref, attrNames objc.ID, hasAttrNames bool, key objc.ID) objc.ID {
+	if !hasAttrNames || !objc.Send[bool](attrNames, c.selContainsObject, key) {
+		return 0
+	}
+	return ref.Send(c.selAccessibilityAttributeValue, key)
+}
+
+func textVal(c *objcCache, ref, attrNames objc.ID, hasAttrNames bool, method objc.SEL, key objc.ID) string {
+	if answersSel(c, ref, method) {
+		if s := goString(c, ref.Send(method)); s != "" && s != "AXUnknown" {
+			return s
+		}
+	}
+	return goString(c, attrVal(c, ref, attrNames, hasAttrNames, key))
+}
+
+func boolVal(c *objcCache, ref, attrNames objc.ID, hasAttrNames bool, method objc.SEL, key objc.ID) bool {
+	if v := attrVal(c, ref, attrNames, hasAttrNames, key); isClass(v, c.clsNSNumber, c.selIsKindOfClass) {
+		return objc.Send[bool](v, c.selBoolValue)
+	}
+	return answersSel(c, ref, method) && objc.Send[bool](ref, method)
 }
 
 // readTree lists the controls of a window of this app as AppKit describes them to other programs. It runs on the main thread.
@@ -90,122 +273,124 @@ func readTree(number int, values bool) ([]uilink.Element, error) {
 	if err != nil {
 		return nil, err
 	}
-	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
-	defer pool.Send(sel("drain"))
-	window := objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication")).Send(sel("windowWithWindowNumber:"), number)
+	c := initObjCCache()
+	pool := objc.ID(c.clsNSAutoreleasePool).Send(c.selNew)
+	defer pool.Send(c.selDrain)
+	window := objc.ID(c.clsNSApplication).Send(c.selSharedApplication).Send(c.selWindowWithWindowNumber, number)
 	if window == 0 {
 		return nil, errNoWindow
 	}
-	frame := objc.Send[rect](window, sel("frame"))
-	var out []uilink.Element
+	frame := objc.Send[rect](window, c.selFrame)
+	out := make([]uilink.Element, 0, 64)
 	var walk func(objc.ID, string, int) error
 	walk = func(ref objc.ID, path string, depth int) error {
 		if depth > maxDepth || len(out) >= maxElements {
 			return errTooLarge
 		}
 		// A page in a web view belongs to another process, which must not hold up the main thread.
-		if isA(ref, "NSAccessibilityRemoteUIElement") {
+		if isClass(ref, c.clsNSAccessibilityRemoteUIElement, c.selIsKindOfClass) {
 			return nil
 		}
-		attr := attributes(ref)
-		text := func(method, name string) string {
-			if answers(ref, method) {
-				if s := goString(ref.Send(sel(method))); s != "" && s != "AXUnknown" {
-					return s
-				}
-			}
-			return goString(attr(name))
+		attrNames := ref.Send(c.selAccessibilityAttributeNames)
+		hasAttrNames := isClass(attrNames, c.clsNSArray, c.selIsKindOfClass)
+
+		e := uilink.Element{
+			Path: path,
+			Role: textVal(c, ref, attrNames, hasAttrNames, c.selAccessibilityRole, c.keyAXRole),
+			ID:   identifier(c, ref),
 		}
-		on := func(method, name string) bool {
-			if v := attr(name); isA(v, "NSNumber") {
-				return objc.Send[bool](v, sel("boolValue"))
+		e.Name = cmp.Or(
+			textVal(c, ref, attrNames, hasAttrNames, c.selAccessibilityTitle, c.keyAXTitle),
+			textVal(c, ref, attrNames, hasAttrNames, c.selAccessibilityLabel, c.keyAXDescription),
+			textVal(c, ref, attrNames, hasAttrNames, c.selAccessibilityPlaceholderValue, c.keyAXPlaceholderValue),
+		)
+		if pos := attrVal(c, ref, attrNames, hasAttrNames, c.keyAXPosition); isClass(pos, c.clsNSValue, c.selIsKindOfClass) {
+			if size := attrVal(c, ref, attrNames, hasAttrNames, c.keyAXSize); isClass(size, c.clsNSValue, c.selIsKindOfClass) {
+				p, s := objc.Send[nsPoint](pos, c.selPointValue), objc.Send[nsSize](size, c.selSizeValue)
+				// AppKit counts from the bottom of the screen.
+				e.Bounds = uilink.Bounds{X: p.X - frame.X, Y: frame.Y + frame.Height - p.Y - s.Height, Width: s.Width, Height: s.Height}
 			}
-			return answers(ref, method) && objc.Send[bool](ref, sel(method))
-		}
-		e := uilink.Element{Path: path, Role: text("accessibilityRole", "AXRole"), ID: identifier(ref)}
-		e.Name = cmp.Or(text("accessibilityTitle", "AXTitle"), text("accessibilityLabel", "AXDescription"), text("accessibilityPlaceholderValue", "AXPlaceholderValue"))
-		if pos, size := attr("AXPosition"), attr("AXSize"); isA(pos, "NSValue") && isA(size, "NSValue") {
-			p, s := objc.Send[nsPoint](pos, sel("pointValue")), objc.Send[nsSize](size, sel("sizeValue"))
-			// AppKit counts from the bottom of the screen.
-			e.Bounds = uilink.Bounds{X: p.X - frame.X, Y: frame.Y + frame.Height - p.Y - s.Height, Width: s.Width, Height: s.Height}
 		}
 		// A window or group that does not name the attribute has no such state, though its method says that it is off.
-		if isA(attr("AXEnabled"), "NSNumber") || e.Role != "AXWindow" && e.Role != "AXGroup" {
-			e.Disabled = !on("isAccessibilityEnabled", "AXEnabled")
+		if enabledAttr := attrVal(c, ref, attrNames, hasAttrNames, c.keyAXEnabled); isClass(enabledAttr, c.clsNSNumber, c.selIsKindOfClass) {
+			e.Disabled = !objc.Send[bool](enabledAttr, c.selBoolValue)
+		} else if e.Role != "AXWindow" && e.Role != "AXGroup" {
+			e.Disabled = !(answersSel(c, ref, c.selIsAccessibilityEnabled) && objc.Send[bool](ref, c.selIsAccessibilityEnabled))
 		}
-		e.Focused = on("isAccessibilityFocused", "AXFocused")
-		e.Selected = on("isAccessibilitySelected", "AXSelected")
-		e.Expanded = on("isAccessibilityExpanded", "AXExpanded")
-		if values && !slices.Contains([]string{e.Role, text("accessibilitySubrole", "AXSubrole")}, "AXSecureTextField") {
-			e.Value = text("accessibilityValue", "AXValue")
+		e.Focused = boolVal(c, ref, attrNames, hasAttrNames, c.selIsAccessibilityFocused, c.keyAXFocused)
+		e.Selected = boolVal(c, ref, attrNames, hasAttrNames, c.selIsAccessibilitySelected, c.keyAXSelected)
+		e.Expanded = boolVal(c, ref, attrNames, hasAttrNames, c.selIsAccessibilityExpanded, c.keyAXExpanded)
+		if values && e.Role != "AXSecureTextField" && textVal(c, ref, attrNames, hasAttrNames, c.selAccessibilitySubrole, c.keyAXSubrole) != "AXSecureTextField" {
+			e.Value = textVal(c, ref, attrNames, hasAttrNames, c.selAccessibilityValue, c.keyAXValue)
 		}
-		e.Actions = actions(ref)
+		e.Actions = actions(c, ref)
 		out = append(out, e)
-		list := attr("AXChildren")
-		if !isA(list, "NSArray") {
+		list := attrVal(c, ref, attrNames, hasAttrNames, c.keyAXChildren)
+		if !isClass(list, c.clsNSArray, c.selIsKindOfClass) {
 			return nil
 		}
-		return each(children(list), func(i int, child objc.ID) error {
-			return walk(child, path+"."+strconv.Itoa(i), depth+1)
-		})
+		unignoredList := children(list)
+		if !isClass(unignoredList, c.clsNSArray, c.selIsKindOfClass) {
+			return nil
+		}
+		count := objc.Send[uint](unignoredList, c.selCount)
+		for i := range count {
+			child := unignoredList.Send(c.selObjectAtIndex, i)
+			if err := walk(child, path+"."+strconv.Itoa(int(i)), depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	return out, walk(window, "0", 0)
 }
 
 // offers reports whether ref has a method of its own for an action and allows it now. All views inherit one that does nothing.
-func offers(ref objc.ID, method string) bool {
-	if !answers(ref, method) || !objc.Send[bool](ref, sel("isAccessibilitySelectorAllowed:"), sel(method)) {
+func offers(c *objcCache, ref objc.ID, spec actionSpec) bool {
+	if !answersSel(c, ref, spec.sel) || !objc.Send[bool](ref, c.selIsAccessibilitySelectorAllow, spec.sel) {
 		return false
 	}
-	own := objc.Send[uintptr](ref, sel("methodForSelector:"), sel(method))
-	for _, class := range []string{"NSView", "NSAccessibilityElement"} {
-		if own == objc.Send[uintptr](objc.ID(objc.GetClass(class)), sel("instanceMethodForSelector:"), sel(method)) {
-			return false
-		}
+	own := objc.Send[uintptr](ref, c.selMethodForSelector, spec.sel)
+	if (spec.viewIMP != 0 && own == spec.viewIMP) || (spec.elemIMP != 0 && own == spec.elemIMP) {
+		return false
 	}
 	return true
 }
 
 // actions names what ref can do. Controls of AppKit name it themselves, and for those of NSGo macOS goes by their methods.
-func actions(ref objc.ID) []string {
-	var out []string
-	_ = each(ref.Send(sel("accessibilityActionNames")), func(_ int, name objc.ID) error {
-		out = append(out, goString(name))
-		return nil
-	})
-	if out != nil {
-		return out
+func actions(c *objcCache, ref objc.ID) []string {
+	list := ref.Send(c.selAccessibilityActionNames)
+	if isClass(list, c.clsNSArray, c.selIsKindOfClass) {
+		if count := objc.Send[uint](list, c.selCount); count > 0 {
+			out := make([]string, count)
+			for i := range count {
+				out[i] = goString(c, list.Send(c.selObjectAtIndex, i))
+			}
+			return out
+		}
 	}
-	for _, name := range []string{"Press", "Increment", "Decrement", "Cancel", "Confirm", "ShowMenu"} {
-		if offers(ref, "accessibilityPerform"+name) {
-			out = append(out, "AX"+name)
+	var out []string
+	for _, spec := range c.actions {
+		if offers(c, ref, spec) {
+			out = append(out, spec.axName)
 		}
 	}
 	return out
 }
 
 // identifier asks ref itself, because its attribute names leave the identifier out. A cell has that of its control.
-func identifier(ref objc.ID) string {
-	read := func(v objc.ID) string {
-		if !answers(v, "accessibilityIdentifier") {
-			return ""
+func identifier(c *objcCache, ref objc.ID) string {
+	if answersSel(c, ref, c.selAccessibilityIdentifier) {
+		if own := goString(c, ref.Send(c.selAccessibilityIdentifier)); own != "" {
+			return own
 		}
-		return goString(v.Send(sel("accessibilityIdentifier")))
 	}
-	if own := read(ref); own != "" || !answers(ref, "controlView") {
-		return own
+	if !answersSel(c, ref, c.selControlView) {
+		return ""
 	}
-	return read(ref.Send(sel("controlView")))
-}
-
-// attributes returns how to read the accessibility attributes of ref. Those it does not name are left alone, as a control may throw an exception for them.
-func attributes(ref objc.ID) func(name string) objc.ID {
-	names := ref.Send(sel("accessibilityAttributeNames"))
-	return func(name string) objc.ID {
-		key := nsString(name)
-		if !isA(names, "NSArray") || !objc.Send[bool](names, sel("containsObject:"), key) {
-			return 0
-		}
-		return ref.Send(sel("accessibilityAttributeValue:"), key)
+	cv := ref.Send(c.selControlView)
+	if !answersSel(c, cv, c.selAccessibilityIdentifier) {
+		return ""
 	}
+	return goString(c, cv.Send(c.selAccessibilityIdentifier))
 }

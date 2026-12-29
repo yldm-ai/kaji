@@ -2,9 +2,8 @@
 package chatpicture
 
 import (
-	"bytes"
-	"html"
 	"strings"
+	"sync"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
@@ -24,33 +23,88 @@ type Theme struct {
 }
 
 // markdown leaves out HTML and the addresses of scripts, which goldmark does unless told otherwise.
-var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.CJK), goldmark.WithRendererOptions(ghtml.WithHardWraps()))
+var (
+	markdown = goldmark.New(goldmark.WithExtensions(extension.GFM, extension.CJK), goldmark.WithRendererOptions(ghtml.WithHardWraps()))
+
+	// htmlEscaper matches html.EscapeString while writing directly into a strings.Builder.
+	htmlEscaper = strings.NewReplacer(
+		"&", "&amp;",
+		"'", "&#39;",
+		"<", "&lt;",
+		">", "&gt;",
+		`"`, "&#34;",
+	)
+
+	mdInputPool = sync.Pool{
+		New: func() any {
+			b := make([]byte, 0, 2048)
+			return &b
+		},
+	}
+)
+
+const pageHeadPrefix = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{--bg:`
 
 // Page returns the HTML page of messages. It loads nothing: a picture that an answer links to would tell its server who reads it.
 func Page(messages []Message, t Theme) string {
-	var b strings.Builder
-	b.WriteString(`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{--bg:`)
-	for i, v := range []string{t.Background, t.Text, t.Muted, t.Bubble, t.BubbleText, t.Code, t.Line} {
-		if i > 0 {
-			b.WriteString([]string{";--text:", ";--muted:", ";--bubble:", ";--bubble-text:", ";--code:", ";--line:"}[i-1])
+	est := len(pageHeadPrefix) + len(style) + 96 +
+		len(t.Background) + len(t.Text) + len(t.Muted) + len(t.Bubble) + len(t.BubbleText) + len(t.Code) + len(t.Line)
+	hasAssistant := false
+	for _, m := range messages {
+		est += len(m.Text) + len(m.Text)/4 + 32
+		if !m.User {
+			hasAssistant = true
 		}
-		b.WriteString(v)
 	}
-	b.WriteString("}")
+	var b strings.Builder
+	b.Grow(est)
+	b.WriteString(pageHeadPrefix)
+	b.WriteString(t.Background)
+	b.WriteString(";--text:")
+	b.WriteString(t.Text)
+	b.WriteString(";--muted:")
+	b.WriteString(t.Muted)
+	b.WriteString(";--bubble:")
+	b.WriteString(t.Bubble)
+	b.WriteString(";--bubble-text:")
+	b.WriteString(t.BubbleText)
+	b.WriteString(";--code:")
+	b.WriteString(t.Code)
+	b.WriteString(";--line:")
+	b.WriteString(t.Line)
+	b.WriteByte('}')
 	b.WriteString(style)
 	b.WriteString("</style><body>")
+
+	var srcPtr *[]byte
+	var src []byte
+	if hasAssistant {
+		srcPtr = mdInputPool.Get().(*[]byte)
+		src = *srcPtr
+		defer func() {
+			if cap(src) <= 1<<20 {
+				*srcPtr = src[:0]
+				mdInputPool.Put(srcPtr)
+			}
+		}()
+	}
+
 	for _, m := range messages {
 		if m.User {
 			b.WriteString(`<div class="user">`)
-			b.WriteString(html.EscapeString(strings.TrimSpace(m.Text)))
+			trimmed := strings.TrimSpace(m.Text)
+			if !strings.ContainsAny(trimmed, "&'<>\"") {
+				b.WriteString(trimmed)
+			} else {
+				_, _ = htmlEscaper.WriteString(&b, trimmed)
+			}
 			b.WriteString("</div>")
 			continue
 		}
-		var out bytes.Buffer
-		// Writing to a buffer does not fail, and goldmark reads any text.
-		_ = markdown.Convert([]byte(m.Text), &out)
+		src = append(src[:0], m.Text...)
 		b.WriteString(`<div class="answer">`)
-		b.Write(out.Bytes())
+		// Writing to a strings.Builder does not fail, and goldmark reads any text.
+		_ = markdown.Convert(src, &b)
 		b.WriteString("</div>")
 	}
 	return b.String()

@@ -39,12 +39,10 @@ type Release struct {
 }
 
 var (
-	releaseHeading = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^ {0,3}##(?:[ \t]+(.*?))?[ \t]*$`) })
-	sectionHeading = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^ {0,3}###(?:[ \t]+(.*?))?[ \t]*$`) })
-	fenceOpen      = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile("^\\s*(`{3,}|~{3,})") })
-	markdownLink   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`) })
-	dashedDate     = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(.*?)\s+[-–—]\s+(.+)$`) })
-	parenDate      = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(.*?)\s*\((.+)\)$`) })
+	fenceOpen    = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile("^\\s*(`{3,}|~{3,})") })
+	markdownLink = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`) })
+	dashedDate   = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(.*?)\s+[-–—]\s+(.+)$`) })
+	parenDate    = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`^(.*?)\s*\((.+)\)$`) })
 
 	embeddedOnce     sync.Once
 	embeddedReleases []Release
@@ -100,26 +98,43 @@ func flushBody(doc string, cur *Release, hasSec *bool, sec *Section, bodyStart, 
 }
 
 func headingMatch(line string, level int) (string, bool) {
-	if len(line) < level || (line[0] != '#' && line[0] != ' ') || !strings.Contains(line, "##") {
+	i := 0
+	for i < 3 && i < len(line) && line[i] == ' ' {
+		i++
+	}
+	if i+level > len(line) {
 		return "", false
 	}
-	var re *regexp.Regexp
-	if level == 3 {
-		re = sectionHeading()
-	} else {
-		re = releaseHeading()
+	for range level {
+		if line[i] != '#' {
+			return "", false
+		}
+		i++
 	}
-	m := re.FindStringSubmatch(line)
-	if m == nil {
+	if i == len(line) {
+		return "", true
+	}
+	if line[i] != ' ' && line[i] != '\t' {
 		return "", false
 	}
-	return m[1], true
+	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+		i++
+	}
+	end := len(line)
+	for end > i && (line[end-1] == ' ' || line[end-1] == '\t') {
+		end--
+	}
+	return line[i:end], true
 }
 
 // Parse reads a CHANGELOG.md: a "##" heading starts a release and a "###" heading a section in it; everything else is carried through verbatim. Fenced code is tracked so a heading-like line inside it stays text.
 func Parse(doc string) []Release {
+	return parseDoc(doc, false)
+}
+
+func parseDoc(doc string, startInRelease bool) []Release {
 	out := make([]Release, 0, 4)
-	hasCur := false
+	hasCur := startInRelease
 	var cur Release
 	hasSec := false
 	var sec Section

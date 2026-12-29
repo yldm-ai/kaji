@@ -155,13 +155,17 @@ func (t *Table) Find(line, column int) (row, col int, ok bool) {
 		record = max(sort.SearchInts(t.starts, at+1)-1, 0)
 	}
 	start := t.starts[record]
+	recText := t.text[start:]
+	if record+1 < len(t.starts) && t.starts[record+1] > start {
+		recText = t.text[start:t.starts[record+1]]
+	}
 	br := bufioPool.Get().(*bufio.Reader)
 	defer func() {
 		br.Reset(nil)
 		bufioPool.Put(br)
 	}()
 	var sr strings.Reader
-	sr.Reset(t.text[start:])
+	sr.Reset(recText)
 	br.Reset(&sr)
 	r := csv.NewReader(br)
 	r.Comma, r.FieldsPerRecord, r.LazyQuotes, r.ReuseRecord = rune(t.comma), -1, true, true
@@ -203,6 +207,9 @@ func separator(text string) byte {
 	}()
 	var sr strings.Reader
 	for _, comma := range candidateSeparators {
+		if strings.IndexByte(sample, comma) < 0 {
+			continue
+		}
 		sr.Reset(sample)
 		br.Reset(&sr)
 		r := csv.NewReader(br)
@@ -234,6 +241,9 @@ func separator(text string) byte {
 		}
 		if same > most {
 			best, most = comma, same
+			if most == sampleRecords {
+				break
+			}
 		}
 	}
 	return best

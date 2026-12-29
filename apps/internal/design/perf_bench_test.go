@@ -66,6 +66,17 @@ func BenchmarkValidPath(b *testing.B) {
 	}
 }
 
+func BenchmarkHandoff(b *testing.B) {
+	b.ReportAllocs()
+	var sink string
+	for range b.N {
+		sink = Handoff("designs/web-pricing-abcdef.html")
+	}
+	if sink == "" {
+		b.Fatal("empty")
+	}
+}
+
 func TestPreviewEscapingCases(t *testing.T) {
 	samples := []string{
 		`<a href="#details" data-x="&'<=?>" title="a#b&'c<=d>?e">text</a>`,
