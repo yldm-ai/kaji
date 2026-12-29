@@ -43,8 +43,12 @@ func MobileGoalCheck(t *testing.T) {
 	app.WaitFor("id:thread-beside", 10*time.Second)
 	app.Press("id:thread-beside")
 	app.WaitFor("id:goal-row >> text:/Check failed 3 times: echo/", 5*time.Second)
-	app.WaitFor("id:goal-row >> text:/\nlexer_test.go: want 3, got 2$/", 3*time.Second)
+	const detail = "id:goal-row >> text:/\nlexer_test.go: want 3, got 2$/"
+	app.WaitFor(detail, 3*time.Second)
 	app.Settle()
+	if h := app.Find(detail).Frame.Size.Height; h < 4*18 {
+		t.Fatalf("the goal's status, check, note and output take at least 4 lines, got a height of %v", h)
+	}
 	app.Screenshot("mobile-goal/check-failed")
 
 	app.Press("id:goal-change")
